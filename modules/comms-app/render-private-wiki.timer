@@ -1,0 +1,9 @@
+[Unit]
+Description=Re-render the private wiki copy every 30 min (#69)
+
+[Timer]
+OnCalendar=*:0/30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

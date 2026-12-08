@@ -25,3 +25,7 @@ Private wiki copy (#69 c): /wiki/ serves static HTML from WIKI_HTML
 (default ~/.local/share/claude-setup/wiki-html), built by
 modules/wiki-viewer/render-wiki-as-html.py. Only files inside that
 folder (no .., no symlinks out) and only html/css/js/svg/png/txt.
+
+Install the re-render timer (user units):
+    cp render-private-wiki.service render-private-wiki.timer ~/.config/systemd/user/
+    systemctl --user enable --now render-private-wiki.timer
