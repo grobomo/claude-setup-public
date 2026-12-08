@@ -64,6 +64,7 @@ Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
 - [Modular VPS builder: secure a new server to our standard](plans/vps-builder.md) -- draft, #68
 - [Wiki viewer: browse the wiki like Wikipedia from the phone](plans/wiki-viewer.md) -- draft, #69
+- [Multi-Claude: several Claudes on the same projects](plans/multi-claude.md) -- draft, #68
 - [Module layout (draft)](plans/modules.md)
 - [Install prerequisites script](plans/install-prereqs.md)
 - [Backup and disaster recovery](plans/backup-and-recovery.md)

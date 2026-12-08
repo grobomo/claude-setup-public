@@ -709,3 +709,11 @@ plan with the next one; gsu showed the old plan again. They noticed
 and stopped. A "yes" would have re-run every old command. Fix (card):
 gsu marks a plan as used after running it and refuses a used plan.
 Until then: replace or remove the plan file right after a window.
+
+## Lesson 66: an interrupted command may already have finished (2026-12-08)
+The user stopped a `tools/ship` run. I reported "nothing pushed,
+nothing live". Wrong: the push had finished before the stop arrived,
+and GitHub Pages went live for ~25 min. Seen only later, when the next
+ship plan listed the file as a deletion. Fix: after any interrupted
+command, check its effects (remote state, logs) BEFORE reporting what
+happened. "Stopped" is not "did not run".

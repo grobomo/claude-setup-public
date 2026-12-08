@@ -1,0 +1,7 @@
+# Account the builder logs in as once root login is closed (#68, option a).
+vps_deploy_user: deploy
+# Public key (file on the CONTROL machine) allowed to log in as it.
+vps_deploy_pubkey_file: "~/.ssh/id_ed25519_vps2.pub"
+# REQUIRED, set in your private inventory: the address(es) the builder
+# connects from, as sshd's from= pattern list, e.g. "203.0.113.5".
+vps_deploy_from: ""

@@ -36,7 +36,10 @@ failed logins by count, sudo commands, audit `rootcmd` events once 4 is
 in), posted as a comment on one digest issue in claude-setup-private.
 Off-box copy: not real time, but out of reach of a later root attacker.
 
-## 1. FSS sealing (sudo)
+## 1. FSS sealing (sudo) -- DROPPED 2026-12-08 (user, #7: "Yes close")
+Not possible on AlmaLinux 10: systemd 257 is built without GCRYPT
+(`systemctl --version`: -GCRYPT); `journalctl --setup-keys` says
+"compiled without FSS support". Off-server copy: the daily digest.
 `journalctl --setup-keys` makes the sealing key (stays on host, in the
 journal folder) and prints the verification key (man journalctl). The
 user stores the verification key OFF the server (password manager);

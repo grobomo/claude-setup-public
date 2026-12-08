@@ -1,0 +1,41 @@
+- name: Refuse without a from= address (the key must work only from the builder)
+  ansible.builtin.assert:
+    that:
+      - vps_deploy_from | length > 0
+      - vps_deploy_from is match('^[0-9a-fA-F.:/*?,!]+$')
+    fail_msg: "Set vps_deploy_from in the private inventory (builder's IP)."
+
+- name: Deploy account, no password (key login only)
+  ansible.builtin.user:
+    name: "{{ vps_deploy_user }}"
+    shell: /bin/bash
+    create_home: true
+    password: "!"
+    update_password: always
+
+- name: ~deploy/.ssh, private
+  ansible.builtin.file:
+    path: "/home/{{ vps_deploy_user }}/.ssh"
+    state: directory
+    owner: "{{ vps_deploy_user }}"
+    group: "{{ vps_deploy_user }}"
+    mode: "0700"
+
+- name: Only the builder's key, only from the builder's address (whole file)
+  ansible.builtin.copy:
+    dest: "/home/{{ vps_deploy_user }}/.ssh/authorized_keys"
+    content: >
+      from="{{ vps_deploy_from }}",no-agent-forwarding,no-port-forwarding,no-X11-forwarding
+      {{ lookup('ansible.builtin.file', vps_deploy_pubkey_file) | trim }}
+    owner: "{{ vps_deploy_user }}"
+    group: "{{ vps_deploy_user }}"
+    mode: "0600"
+
+- name: sudo without password for the deploy account (checked by visudo)
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/90-{{ vps_deploy_user }}"
+    content: "{{ vps_deploy_user }} ALL=(ALL) NOPASSWD: ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s

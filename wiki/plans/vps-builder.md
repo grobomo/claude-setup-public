@@ -75,7 +75,9 @@ mode are exactly that, from distro packages only.
   there; full rerun changed=0. Seen once: the auditd config step
   reported a change on the first full run after the reboots, then
   never again (cause unknown; watch on the next server).
-- Next: admin user + ssh keys + key-only login (waits on question 2),
+- 2026-12-08 03:50 CST: role vps_deploy_user applied + break-it tested
+  (wrong from= refused; empty from= refused by the role).
+- Next: admin user + ssh keys + key-only login (switch inventory to deploy),
   CIS baseline, OpenSCAP before/after, CI syntax check.
 
 ## Decided 2026-12-08 (Claude: easy to undo)
@@ -83,7 +85,12 @@ mode are exactly that, from distro packages only.
 - Admin user: same name as this server, the user's phone + backup keys.
 - Stopgap done 01:20 CST: vps2 password login off (server-changelog).
 
-## Open question for the user
+## Decided 2026-12-08 (user, #68): question 2 = a
+Deploy user, key only, from this server only, sudo without password.
+The user also made Claude responsible for deploying VPS2 and running a
+Claude instance there (plan: [multi-claude](multi-claude.md)).
+
+## Was open (answered above)
 2. How does the builder get root on vps2 after root login is closed?
    a) (my pick) a `deploy` user, key only, key limited to this
       server's address (`from=`), sudo without password: automation
