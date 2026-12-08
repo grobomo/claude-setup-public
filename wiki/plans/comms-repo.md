@@ -48,7 +48,10 @@ project, so it gets a general name.
    Secretary: `project:NAME` label on an issue picks the project
    (folder + repo for the work); none = ask the user, never guess.
    Tests + break-it. (Needed in any design: done first.)
-2. Rename on GitHub (`gh repo rename`); update the five configs; run
+2. DONE 2026-12-07 20:52 CST (verified: secretary, board, heartbeat
+   send, audit poster). Found: private Actions blocked by billing, so the
+   heartbeat CHECK never runs (#46 options posted).
+   Rename on GitHub (`gh repo rename`); update the five configs; run
    secretary collect, board list, heartbeat check: all work.
    Details (checked 2026-12-07): board.env REPO, sudo-window.env REPO,
    heartbeat.env HEARTBEAT_REPO, repos.conf line (snapshot.env is step 3).
