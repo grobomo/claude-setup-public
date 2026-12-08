@@ -47,9 +47,9 @@ BRANCH = os.environ.get("SHIP_BRANCH", "main")
 EXCLUDE = ["success", "*.pyc", "__pycache__", "__pycache__/*", "*/__pycache__/*"]
 
 
-# Private-only files: never in the public copy (the heartbeat check
-# reads the private repo's heartbeat issue). wiki/plans/public-repo.md
-PUBLIC_EXCLUDE = [".github/workflows/check-heartbeat.yml"]
+# Files never sent to the public repo. Empty since decision 0026: the
+# heartbeat check now runs IN the public repo (was private-only).
+PUBLIC_EXCLUDE = []
 
 
 def public_repo():

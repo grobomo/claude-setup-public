@@ -33,7 +33,7 @@ own private personal repo, run the installers (README "Start here").
    wait for CI there. Private repo: only check-heartbeat stays enabled.
 4. CI privacy scan in the public repo needs the deny-list as a secret
    (PII_DENYLIST), like here. Ask the user first (secrets).
-5. Docs: README "Start here" for newcomers; wiki/howto/two-repos.md
+5. Docs: README "Start here" for newcomers; wiki/howto/three-repos.md
    for future Claudes (where what lives, how ship publishes, where
    issues go).
 

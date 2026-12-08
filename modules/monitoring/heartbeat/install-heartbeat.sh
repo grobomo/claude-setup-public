@@ -1,8 +1,10 @@
 #!/bin/sh
-# install-heartbeat.sh v1
+# install-heartbeat.sh v2
 # Installs the server heartbeat (card #46): a timer that updates one
 # GitHub issue every 15 min. The check runs on GitHub
-# (.github/workflows/check-heartbeat.yml in the same repo).
+# (.github/workflows/check-heartbeat.yml in the same repo: your PUBLIC
+# fork, free CI; decision 0026). Forks: enable scheduled workflows in
+# the Actions tab first (GitHub turns them off in forks).
 #
 # Usage:  sh install-heartbeat.sh OWNER/REPO
 #         Run as your normal user. Safe to re-run.
@@ -40,8 +42,10 @@ box "STEP 1 of 3: LABELS AND ISSUE"
   -c D93F0B -d "Opened by check-heartbeat: queue stalled" >/dev/null
 "$GH" label create claude-stuck -R "$REPO" --force \
   -c FBCA04 -d "Opened by check-heartbeat: Claude not answering" >/dev/null
-N=$("$GH" issue list -R "$REPO" -l heartbeat -s open \
-  --json number -q '.[0].number')
+# Only an issue written by the repo owner counts (public repos: anyone
+# can open issues; check-heartbeat.py applies the same rule).
+N=$("$GH" api "repos/$REPO/issues?labels=heartbeat&state=open&per_page=10" \
+  --jq '[.[] | select(.author_association == "OWNER")][0].number // empty')
 if [ -z "$N" ]; then
   U=$("$GH" issue create -R "$REPO" -l heartbeat \
     -t "Server heartbeat" -b "last-seen-epoch: 0")
@@ -51,8 +55,10 @@ echo "heartbeat issue: #$N"
 
 box "STEP 2 of 3: TIMER"
 mkdir -p "$HOME/.config/claude-setup" "$HOME/.config/systemd/user"
-printf 'HEARTBEAT_REPO=%s\nHEARTBEAT_ISSUE=%s\n' "$REPO" "$N" \
-  > "$HOME/.config/claude-setup/heartbeat.env"
+# HEARTBEAT_WORKFLOW: the sender turns the check back on if GitHub
+# disabled it (public repos: 60 days without activity).
+printf 'HEARTBEAT_REPO=%s\nHEARTBEAT_ISSUE=%s\nHEARTBEAT_WORKFLOW=check-heartbeat.yml\n' \
+  "$REPO" "$N" > "$HOME/.config/claude-setup/heartbeat.env"
 cp "$HERE/send-heartbeat.service" "$HERE/send-heartbeat.timer" \
   "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload

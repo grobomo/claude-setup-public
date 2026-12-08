@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """check-wiki-links.py: every wiki page is in the index, every relative
-link points to a file that exists.
+link points to a file that exists (wiki pages, and every other .md in the
+repo: top README, module READMEs).
 
   python3 tools/check-wiki-links.py [WIKI_DIR]   (default: wiki/)
 
@@ -12,19 +13,34 @@ import os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def links(base, rel, text):
+    """Broken relative markdown links in one file (rel: name shown)."""
+    out = []
+    for m in re.finditer(r"\]\(([^)\s#]+)(?:#[^)]*)?\)", text):
+        t = m.group(1)
+        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", t):
+            continue
+        if not os.path.exists(os.path.normpath(os.path.join(base, os.path.dirname(rel), t))):
+            out.append(f"broken link in {rel}: {t}")
+    return out
+
+
 def check(w):
     idx = open(os.path.join(w, "README.md"), encoding="utf-8").read()
     pages = sorted(os.path.relpath(os.path.join(d, n), w)
                    for d, _, ns in os.walk(w) for n in ns if n.endswith(".md"))
     out = [f"not in the index: {p}" for p in pages if p != "README.md" and f"({p})" not in idx]
     for p in pages:
-        text = open(os.path.join(w, p), encoding="utf-8").read()
-        for m in re.finditer(r"\]\(([^)\s#]+)(?:#[^)]*)?\)", text):
-            t = m.group(1)
-            if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", t):
-                continue
-            if not os.path.exists(os.path.normpath(os.path.join(w, os.path.dirname(p), t))):
-                out.append(f"broken link in {p}: {t}")
+        out += links(w, p, open(os.path.join(w, p), encoding="utf-8").read())
+    # The rest of the repo (top README, module READMEs): links only.
+    top = os.path.dirname(os.path.abspath(w))
+    for d, ds, ns in os.walk(top):
+        ds[:] = [x for x in ds if not x.startswith(".") and x != "__pycache__"
+                 and os.path.abspath(os.path.join(d, x)) != os.path.abspath(w)]
+        for n in ns:
+            if n.endswith(".md"):
+                f = os.path.join(d, n)
+                out += links(w, os.path.relpath(f, w), open(f, encoding="utf-8").read())
     return out
 
 

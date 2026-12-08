@@ -1,0 +1,33 @@
+# Dead man's switch (card #46, wiki/plans/heartbeat.md): runs on GitHub,
+# so it works when the server is down. Every 3 h at :17 (the start of
+# the hour is GitHub's busiest time; runs can be late or dropped then).
+# Runs in the PUBLIC setup repo (decision 0026): standard runners cost
+# nothing there (seen 2026-12-07: public CI ran while private jobs were
+# refused for billing). ~248 runner-minutes a month.
+name: check-heartbeat
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      max_age_min:
+        description: "Alert limit in minutes (0 = test the alert)"
+        default: "60"
+permissions:
+  contents: read
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: modules/monitoring/heartbeat
+      - name: check the heartbeat issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          MAX_AGE_MIN: ${{ inputs.max_age_min || '60' }}
+          NOTIFY_LOGIN: ${{ github.repository_owner }}
+        run: python3 -I modules/monitoring/heartbeat/check-heartbeat.py

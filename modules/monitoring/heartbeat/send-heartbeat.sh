@@ -4,8 +4,11 @@
 # GitHub every 3 h) alerts when that time gets old. Plan:
 # wiki/plans/heartbeat.md (card #46).
 # Env (from ~/.config/claude-setup/heartbeat.env): HEARTBEAT_REPO
-# (OWNER/REPO), HEARTBEAT_ISSUE (number). GH (default gh).
-# Body has no hostname, IP or username (rule 8). One REST call.
+# (OWNER/REPO), HEARTBEAT_ISSUE (number), HEARTBEAT_WORKFLOW (optional,
+# e.g. check-heartbeat.yml: re-enabled if GitHub turned it off for
+# inactivity). GH (default gh).
+# Body has no hostname, IP or username (rule 8). One REST call (+1 with
+# HEARTBEAT_WORKFLOW).
 set -eu
 : "${HEARTBEAT_REPO:?set HEARTBEAT_REPO=OWNER/REPO}"
 : "${HEARTBEAT_ISSUE:?set HEARTBEAT_ISSUE=number}"
@@ -31,3 +34,18 @@ queue-oldest-min: $(qoldest)"
 "$GH" api -X PATCH "repos/$HEARTBEAT_REPO/issues/$HEARTBEAT_ISSUE" \
   -f body="$body" >/dev/null
 echo "heartbeat sent: $now"
+# Keep the watcher on: in a public repo GitHub disables scheduled
+# workflows after 60 days without activity (GitHub docs,
+# disabling-and-enabling-a-workflow). Only that state is undone; a
+# manual disable is the user's choice. Never fails the heartbeat.
+if [ -n "${HEARTBEAT_WORKFLOW:-}" ]; then
+  wf=$("$GH" api "repos/$HEARTBEAT_REPO/actions/workflows/$HEARTBEAT_WORKFLOW" --jq .state 2>/dev/null) || wf=unknown
+  case "$wf" in
+    active) ;;
+    disabled_inactivity)
+      if "$GH" workflow enable "$HEARTBEAT_WORKFLOW" -R "$HEARTBEAT_REPO" >/dev/null 2>&1; then
+        echo "watcher $HEARTBEAT_WORKFLOW re-enabled (GitHub turned it off after 60 days without activity)"
+      else echo "watcher $HEARTBEAT_WORKFLOW is off (inactivity) and could not be re-enabled" >&2; fi ;;
+    *) echo "watcher $HEARTBEAT_WORKFLOW state: $wf (not changed)" >&2 ;;
+  esac
+fi

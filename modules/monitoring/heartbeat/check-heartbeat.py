@@ -57,9 +57,11 @@ def alert(label, bad, title, text, mins, lim):
 def main():
     if "/" not in REPO:
         sys.exit("check-heartbeat: set REPO=OWNER/REPO")
-    beats = open_issues("heartbeat")
+    # Public repo: only the repo OWNER's issue counts (a stranger's fake
+    # with a fresh time must not hide a dead server).
+    beats = [b for b in open_issues("heartbeat") if b.get("author_association") == "OWNER"]
     if not beats:
-        sys.exit("check-heartbeat: no open issue labelled heartbeat")
+        sys.exit("check-heartbeat: no open issue labelled heartbeat (from the repo owner)")
     m = re.search(r"^last-seen-epoch: (\d+)\s*$", beats[0].get("body") or "", re.M)
     if not m:
         sys.exit("check-heartbeat: no last-seen-epoch in the heartbeat issue")

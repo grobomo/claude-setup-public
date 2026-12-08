@@ -137,7 +137,7 @@ rm -f "$F/wf.json"
 echo '[{"state":"disabled_manually"}]' > "$F/wf.json"; rm -f "$F/pushargs"
 echo "change 5" >> "$R/code.txt"; $S --plan >/dev/null 2>&1
 out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "msg five" 2>&1); rc=$?
-check "P1 public repo set: ONLY the public repo is pushed (decision 0025), without check-heartbeat.yml" '[ $rc -eq 0 ] && [ "$(cut -d" " -f1 "$F/pushargs" | tr "\n" " ")" = "OWNER/PUB " ] && grep -q "check-heartbeat.yml" "$F/pushargs" && [[ "$out" == *"public OWNER/PUB: pushed"* ]]'
+check "P1 public repo set: ONLY the public repo is pushed (decisions 0025/0026)" '[ $rc -eq 0 ] && [ "$(cut -d" " -f1 "$F/pushargs" | tr "\n" " ")" = "OWNER/PUB " ] && [[ "$out" == *"public OWNER/PUB: pushed"* ]]'
 check "P4 changes are measured against the public repo" 'tail -n 1 "$F/treeq" | grep -q "repos/OWNER/PUB/"'
 rm -f "$F/pushargs"; echo "change 6" >> "$R/code.txt"; $S --plan >/dev/null 2>&1
 out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "fix for mybox-77" 2>&1); rc=$?  # test-only fake hostname

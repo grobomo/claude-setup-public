@@ -21,21 +21,32 @@ on GitHub.
   on mentions/assignments).
 
 ## First-time setup
-1. Copy `.github/workflows/check-heartbeat.yml` into your repo.
+The check runs in your PUBLIC fork of the setup repo (free CI;
+decision 0026). The heartbeat issue is public: it holds only times,
+disk use % and queue health (no hostname, IP or username).
+1. In your fork: Actions tab -> enable workflows, then enable
+   `check-heartbeat` (GitHub turns scheduled workflows off in forks;
+   GitHub docs, disabling-and-enabling-a-workflow).
 2. On the server, as your normal user:
 
-       sh install-heartbeat.sh OWNER/REPO
+       sh install-heartbeat.sh OWNER/YOUR-PUBLIC-FORK
 
-3. Test the alert: run the workflow by hand with a short limit, or
-   stop the timer for over an hour.
+3. Test the alert: run the workflow by hand with max_age_min 0
+   (Actions tab, or `gh workflow run check-heartbeat -f max_age_min=0`),
+   then once more normally: the alert closes.
+
+Public repo safety: only heartbeat issues written by the repo OWNER
+count (a stranger's fake cannot hide a dead server); applying labels
+needs triage access anyway (GitHub docs, managing-labels).
 
 ## Limits (GitHub docs, events-that-trigger-workflows, "schedule")
 - Scheduled runs can be late at busy times, and some can be dropped.
   Expect to hear within about 3-4 hours, not minutes.
 - They run only from the default branch.
 - Public repos: schedules switch off after 60 days with no activity.
-- Cost: about 248 runner-minutes a month (private repo free plan:
-  about 2,000).
+  The sender turns the check back on while the server is alive
+  (HEARTBEAT_WORKFLOW in heartbeat.env; a manual disable is left alone).
+- Cost: none in a public repo (standard runners are free there).
 
 ## Undo
 

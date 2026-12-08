@@ -29,7 +29,7 @@ Status: in progress (Claude, 2026-12-07 21:40 CST). Replaces
    public repo (labels, issue); heartbeat.env repointed; close old #59
    in claude-comms; dispatch check + alert test (limit 0).
    Docs: forks need scheduled workflows enabled (verify the GitHub doc).
-6. Docs: howto/two-repos.md -> three-repos.md; README Start here.
+6. DONE 22:15 CST (not yet shipped). Docs: howto/two-repos.md -> three-repos.md; README Start here.
 
 ## Undo
 Rename back, re-archive, restore configs from

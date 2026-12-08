@@ -625,3 +625,9 @@ ship recomputes the changed list and fingerprint just before the push
 and refuses on any difference (test P6). Pattern (time-of-check vs
 time-of-use): a check protects only the state it saw; repeat it at the
 moment of use. And my own rule: no edits while a ship runs.
+
+## Lesson 56: a checker's scope is part of what it checks (2026-12-07)
+The link checker passed while README.md linked to a deleted page: it only
+walked wiki/, and its CI ran only on wiki/ changes. "0 findings" meant
+"0 findings where I looked". Now it checks every .md and CI runs on any
+.md change (test 6). When a check passes, ask what it did not look at.

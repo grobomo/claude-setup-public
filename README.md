@@ -57,14 +57,16 @@ Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
 
 New to this? On your server, as your normal user:
 
-1. Fork or clone this repo to `~/claude-setup`.
-2. Create ONE private repo for talk, board and configs, e.g.
+1. Fork this repo; clone your fork to `~/claude-setup`.
+2. Create two PRIVATE repos: one for configs and sudo audits, one for
+   talking with Claude, e.g.
+   `gh repo create claude-setup-private --private --add-readme` and
    `gh repo create claude-comms --private --add-readme`.
 3. Run the installers you want, each module's README first; e.g.
-   `sh modules/backup/config-snapshot/install-config-snapshot.sh OWNER/claude-comms`.
+   `sh modules/backup/config-snapshot/install-config-snapshot.sh OWNER/claude-setup-private`.
 4. Put your private values (deny-list, repo names) in
    `~/.config/claude-setup/`, never in the repo.
 
-How the two repos fit together (public code, private claude-comms):
-[wiki/howto/two-repos.md](wiki/howto/two-repos.md).
+How the three repos fit together (setup public, setup private, comms):
+[wiki/howto/three-repos.md](wiki/howto/three-repos.md).
 Knowledge base index: [wiki/README.md](wiki/README.md).

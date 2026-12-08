@@ -18,5 +18,14 @@ printf -- '- [B](plans/b.md)\n' >> "$W/README.md"; echo "[gone](../decisions/000
 out=$(python3 -I "$C" "$W"); rc=$?
 check "3 broken relative link: found, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"broken link in plans/b.md: ../decisions/0001-x.md"* ]]'
 check "4 web links and anchors are not checked" '[[ "$out" != *"example.com"* && "$out" != *"#x"* ]]'
+# Files outside the wiki (top README, module READMEs): links checked too
+# (a stale README link slipped through on 2026-12-07); no index rule there.
+sed -i '$d' "$W/plans/b.md"; mkdir -p "$T/mod/x"
+printf 'Start: [howto](w/plans/a.md)\n' > "$T/README.md"; printf '[up](../../README.md)\n' > "$T/mod/x/README.md"
+out=$(python3 -I "$C" "$W"); rc=$?
+check "5 outside the wiki, good links: clean" '[ $rc -eq 0 ]'
+printf '[old](w/howto/two-repos.md)\n' >> "$T/README.md"
+out=$(python3 -I "$C" "$W"); rc=$?
+check "6 broken link in a README outside the wiki: found" '[ $rc -eq 1 ] && [[ "$out" == *"broken link in ../README.md: w/howto/two-repos.md"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

@@ -11,6 +11,11 @@ cat > "$T/gh" <<'G'
 import json, os, re, sys
 db = os.environ["DB"]; st = json.load(open(db))
 open(os.environ["CALLS"], "a").write(" ".join(sys.argv[1:]).replace("\n", "\\n") + "\n")
+if sys.argv[1] == "workflow": sys.exit(0)  # workflow enable: logged above
+if "/actions/workflows/" in sys.argv[2]:
+    wf = os.environ.get("WFSTATE", "")
+    if wf == "ERR": sys.exit(1)
+    print(wf); sys.exit(0)
 a = sys.argv[2:]; path = None; meth = "GET"; f = {}; labels = []
 i = 0
 while i < len(a):
@@ -39,7 +44,7 @@ export GH=$T/gh DB=$T/db CALLS=$T/calls REPO=o/r HEARTBEAT_REPO=o/r HEARTBEAT_IS
 # fake secretary (never the real queue); status line from $T/secst
 export SECRETARY_CMD=$T/sec; echo "waiting 0, given 0, outbox 0, failing no, oldest 0 min" > "$T/secst"
 printf '#!/bin/sh\n[ -f %s/secst ] || exit 1\ncat %s/secst\n' "$T" "$T" > "$T/sec"; chmod +x "$T/sec"
-reset() { echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"body":"x"}],"comments":[]}' > "$DB"; : > "$CALLS"; }
+reset() { echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"author_association":"OWNER","body":"x"}],"comments":[]}' > "$DB"; : > "$CALLS"; }
 nalerts() { python3 -c 'import json,sys; print(sum(1 for x in json.load(open(sys.argv[1]))["issues"] if "server-down" in x["labels"] and x["state"]=="open"))' "$DB"; }
 chk() { python3 -I "$D/check-heartbeat.py" 2>&1; }
 
@@ -66,11 +71,11 @@ check "9 no heartbeat issue: run fails" '[ $rc -ne 0 ] && [[ "$out" == *"no open
 reset; out=$(chk); rc=$?
 check "10 no time in issue: run fails" '[ $rc -ne 0 ] && [[ "$out" == *"no last-seen-epoch"* ]]'
 # alert notifies the user: @mention + assignee (login only from env)
-echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"body":"last-seen-epoch: 100"}],"comments":[]}' > "$DB"
+echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"author_association":"OWNER","body":"last-seen-epoch: 100"}],"comments":[]}' > "$DB"
 NOW=99999 NOTIFY_LOGIN=someone chk >/dev/null
 al=$(python3 -c 'import json,sys; x=[i for i in json.load(open(sys.argv[1]))["issues"] if "server-down" in i["labels"]][0]; print(x["body"], "|", x.get("assignees[]",""))' "$DB")
 check "11 alert @mentions and assigns NOTIFY_LOGIN" '[[ "$al" == *"cc @someone"*"| someone" ]]'
-echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"body":"last-seen-epoch: 100"}],"comments":[]}' > "$DB"
+echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"author_association":"OWNER","body":"last-seen-epoch: 100"}],"comments":[]}' > "$DB"
 NOW=99999 chk >/dev/null
 al=$(python3 -c 'import json,sys; x=[i for i in json.load(open(sys.argv[1]))["issues"] if "server-down" in i["labels"]][0]; print(x["body"], "|", x.get("assignees[]",""))' "$DB")
 check "12 no NOTIFY_LOGIN: no mention, no assignee" '[[ "$al" != *"@"* ]] && [[ "$al" == *"| " ]]'
@@ -107,5 +112,25 @@ rm -f "$T/secst"; reset; sh "$D/send-heartbeat.sh" >/dev/null
 b4=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][0]["body"])' "$DB")
 out=$(NOW=$((E2+60)) chk)
 check "21 no secretary: queue-oldest-min none, no alert" 'grep -qx "queue-oldest-min: none" <<<"$b4" && [ "$(stuck)" = 0 ]'
+# Public repo: a stranger's fake heartbeat issue (fresh time) must not hide
+# the owner's stale one. Labels need triage access (GitHub docs), this is
+# the backstop: only the repo OWNER's heartbeat issue counts.
+echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"author_association":"NONE","body":"last-seen-epoch: 99990"},{"number":2,"state":"open","labels":["heartbeat"],"author_association":"OWNER","body":"last-seen-epoch: 100"}],"comments":[]}' > "$DB"
+out=$(NOW=99999 chk); rc=$?
+check "22 stranger's fresh fake ignored: owner's stale heartbeat alerts" '[ $rc -eq 0 ] && [ "$(nalerts)" = 1 ]'
+echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"author_association":"NONE","body":"last-seen-epoch: 99990"}],"comments":[]}' > "$DB"
+out=$(NOW=99999 chk); rc=$?
+check "23 only a stranger's heartbeat issue: run fails (none from the owner)" '[ $rc -ne 0 ] && [[ "$out" == *"no open issue"* ]]'
+# 60-day rule (GitHub docs, disabling-and-enabling-a-workflow): public
+# repos turn off scheduled workflows after 60 days without activity.
+# While alive, the sender turns its watcher back on.
+reset; out=$(HEARTBEAT_WORKFLOW=check-heartbeat.yml WFSTATE=active sh "$D/send-heartbeat.sh"); rc=$?
+check "24 watcher active: heartbeat sent, nothing enabled" '[ $rc -eq 0 ] && ! grep -q "^workflow enable" "$CALLS" && grep -q "PATCH" "$CALLS"'
+reset; out=$(HEARTBEAT_WORKFLOW=check-heartbeat.yml WFSTATE=disabled_inactivity sh "$D/send-heartbeat.sh"); rc=$?
+check "25 watcher disabled for inactivity: re-enabled, said" '[ $rc -eq 0 ] && grep -qx "workflow enable check-heartbeat.yml -R o/r" "$CALLS" && [[ "$out" == *"re-enabled"* ]]'
+reset; out=$(HEARTBEAT_WORKFLOW=check-heartbeat.yml WFSTATE=disabled_manually sh "$D/send-heartbeat.sh" 2>&1); rc=$?
+check "26 disabled by hand: left alone (the user chose it), noted" '[ $rc -eq 0 ] && ! grep -q "^workflow enable" "$CALLS" && [[ "$out" == *"disabled_manually"* ]]'
+reset; out=$(HEARTBEAT_WORKFLOW=check-heartbeat.yml WFSTATE=ERR sh "$D/send-heartbeat.sh" 2>&1); rc=$?
+check "27 state lookup fails: heartbeat still sent" '[ $rc -eq 0 ] && grep -q "PATCH" "$CALLS"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

@@ -1,8 +1,8 @@
 name: check-wiki
-# Every wiki page is in the index; every relative link resolves.
+# Every wiki page is in the index; every relative link in any .md resolves.
 on:
   push:
-    paths: ["wiki/**", "tools/check-wiki-links.py", "tests/test_check_wiki_links.sh", ".github/workflows/check-wiki.yml"]
+    paths: ["**.md", "tools/check-wiki-links.py", "tests/test_check_wiki_links.sh", ".github/workflows/check-wiki.yml"]
   workflow_dispatch:
 permissions:
   contents: read
