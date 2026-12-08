@@ -54,6 +54,7 @@ Decisions
 - [0023 Secretary stays a module of this repo](decisions/0023-secretary-stays-in-this-repo.md) (#6)
 - [0024 Claude gets its own Unix user; window = plan commands](decisions/0024-claude-own-unix-user.md) (#8)
 - [0025 Two repos: public setup + private claude-comms](decisions/0025-two-repos-public-and-claude-comms.md) (#64) -- superseded by 0026
+- [0027: gsu runs approved plan steps (sudo window v4)](decisions/0027-gsu-runs-approved-steps.md)
 - [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 
 Plans

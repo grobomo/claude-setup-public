@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v3
+# claude-sudo-window.sh v4
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -8,19 +8,32 @@
 #   sudo install -o root -g root -m 0755 claude-sudo-window.sh \
 #        /usr/local/sbin/claude-sudo-window
 #   sudo /usr/local/sbin/claude-sudo-window install
-# Then, for each window:
+# Then, for each window (or gsu-run steps, v4):
 #   sudo /usr/local/sbin/claude-sudo-window grant [MINUTES]   (default 5, max 60)
 # Commands:
 #   install  boot-cleanup unit (removes a leftover grant at boot)
-#   grant    show Claude's sudo plan, ask "yes", allow passwordless sudo
-#            for the user for MINUTES, schedule expiry + audit
+#   grant    show Claude's sudo plan, ask "yes", run the plan's gsu-run
+#            steps (v4), then allow passwordless sudo for the user for
+#            MINUTES (only if the plan has "$ sudo" lines), schedule
+#            expiry + audit
 #   expire   remove the grant now and audit (also run by the timer/boot)
 #   status   is a window open, until when
 #
 # Safeguards:
-# - The plan (~USER/.local/state/claude-setup/sudo-plan.md) is only
-#   shown and archived, never executed. The audit compares every command
-#   sudo logged in the window against the plan's "$ sudo ..." lines.
+# - The plan (~USER/.local/state/claude-setup/sudo-plan.md) is read AS
+#   THE USER (a planted symlink cannot make root read a secret), cleaned
+#   to printable ASCII, and that one copy is shown, archived, and the
+#   only thing run: changing the file after it is shown changes nothing.
+# - Plan lines, v4 (user request, claude-comms#7, 2026-12-08):
+#     $ sudo CMD            Claude runs it in the window (audited)
+#     $ gsu-run CMD         grant runs it as root after "yes"; output
+#                           shown and saved to the log
+#     $ gsu-run-private CMD same, output shown ONLY (e.g. a secret key)
+#     $ gsu-pause TEXT      show TEXT, wait for Enter (e.g. "copy it")
+#   In order; the first failing step stops the rest and no window opens.
+#   Reboot: use "shutdown -r +1" (the audit must finish first).
+#   The audit compares every command sudo logged in the window against
+#   the plan's "$ sudo ..." lines and lists the gsu-run results.
 # - The sudoers file is checked with visudo before it is put in place.
 # - Expiry, three layers: (1) the rule itself carries NOTAFTER=<end, UTC>,
 #   so sudo refuses after the end even if nothing removes the file
@@ -36,7 +49,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v3
+VER=v4
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -73,6 +86,31 @@ expire() {
 # planted symlink would let the user overwrite any file as root).
 as_user() { runuser -u "$U" -- "$@"; }
 
+# run_steps DIR: the plan's gsu-run / gsu-run-private / gsu-pause lines
+# in order, as root. Saved output: DIR/run.log (private steps: only
+# their command line). Returns 1 at the first failing step.
+run_steps() {
+  i=0
+  grep '^\$ gsu-\(run\|run-private\|pause\) ' "$1/plan.md" > "$1/steps.txt" || true
+  while IFS= read -r line <&3; do
+    i=$((i + 1)); kind=${line#\$ }; kind=${kind%% *}; cmd=${line#\$ "$kind" }
+    case "$kind" in
+      gsu-pause)
+        box "STEP $i: READ THIS" "$cmd"; say "Press Enter when done."
+        read -r _ || true; echo "== step $i: pause shown: $cmd" >> "$1/run.log"; continue ;;
+      gsu-run-private) box "STEP $i (output NOT saved):" "$cmd"
+        echo "== step $i (private, output not saved): $cmd" >> "$1/run.log"
+        set +e; sh -c "$cmd" < /dev/null; rc=$?; set -e ;;
+      *) box "STEP $i:" "$cmd"; echo "== step $i: $cmd" >> "$1/run.log"
+        set +e; { sh -c "$cmd" < /dev/null 2>&1; echo "$?" > "$1/rc"; } | tee -a "$1/run.log"
+        rc=$(cat "$1/rc"); set -e ;;
+    esac
+    echo "== step $i exit $rc" >> "$1/run.log"
+    [ "$rc" -eq 0 ] || { say "" "STEP $i FAILED (exit $rc): $cmd"; return 1; }
+  done 3< "$1/steps.txt"
+  return 0
+}
+
 audit() {
   set +e   # an audit must finish even if one check fails
   ts=$1; start=$2; why=$3; D=$LOGROOT/$ts; U=$(user_of); A=$D/audit.md
@@ -95,6 +133,11 @@ audit() {
     if [ -n "$unplanned" ]; then echo "## NOT IN THE PLAN"; printf '%s\n' "$unplanned" | sed 's/^/    /'
     else echo "## All commands were in the plan"; fi
     echo
+    if [ -s "$D/run.log" ]; then
+      echo "## Run by gsu after your yes (gsu-run steps)"
+      sed 's/^/    /' "$D/run.log"
+      echo
+    fi
     echo "## Files changed under /etc during the window"
     find /etc -xdev -newer "$D/start.stamp" 2>/dev/null | sed 's/^/    /' | head -n 100
     echo
@@ -156,16 +199,39 @@ UNITEOF
     case "$MIN" in [1-9]|[1-5][0-9]|60) ;; *) fail "MINUTES must be 1-60.";; esac
     [ ! -e "$SUDOERS" ] || fail "A window is already open." "sudo $NAME status"
     H=$(getent passwd "$U" | cut -d: -f6); PLAN=$H/.local/state/claude-setup/sudo-plan.md
-    [ -s "$PLAN" ] || fail "No sudo plan from Claude:" "$PLAN"
-    grep -q '^\$ sudo ' "$PLAN" || fail "The plan lists no" "'\$ sudo ...' commands."
+    # One copy, read as the user, printable ASCII only (a plan must not
+    # hide text with control codes). It is what is shown AND what runs.
+    P=$(mktemp); trap 'rm -f "$P"' EXIT
+    as_user cat "$PLAN" 2>/dev/null | tr -cd '\11\12\40-\176' > "$P" || true
+    [ -s "$P" ] || fail "No sudo plan from Claude:" "$PLAN"
+    nsudo=$(grep -c '^\$ sudo ' "$P" || true)
+    nrun=$(grep -c '^\$ gsu-run\(-private\)\{0,1\} ' "$P" || true)
+    [ "$nsudo" -gt 0 ] || [ "$nrun" -gt 0 ] || fail "The plan lists no" "'\$ sudo ...' or" "'\$ gsu-run ...' lines."
     box "CLAUDE'S SUDO PLAN" "(read it all; only these" "commands should run)"
-    # printable ASCII only: a plan must not hide text with control codes
-    tr -cd '\11\12\40-\176' < "$PLAN"
-    say "" "$LINE" "Open a $MIN-minute window" "for $U? Type yes:"
+    cat "$P"
+    q="Open a $MIN-minute window for $U?"
+    [ "$nrun" -gt 0 ] && q="Run the $nrun gsu-run step(s) as root"
+    [ "$nrun" -gt 0 ] && [ "$nsudo" -gt 0 ] && q="$q, then open a $MIN-minute window for $U?"
+    [ "$nrun" -gt 0 ] && [ "$nsudo" -eq 0 ] && q="$q (no window: the plan has no \$ sudo lines)?"
+    say "" "$LINE" "$q" "Type yes:"
     read -r ans || ans=""
     [ "$ans" = yes ] || { box "Stopped. Nothing changed."; exit 3; }
     ts=$(date +%Y%m%d-%H%M%S); start=$(date +%s); D=$LOGROOT/$ts
-    mkdir -p "$D"; chmod 750 "$D"; cp "$PLAN" "$D/plan.md"; touch "$D/start.stamp"
+    mkdir -p "$D"; chmod 750 "$D"; cp "$P" "$D/plan.md"; touch "$D/start.stamp"
+    if [ "$nrun" -gt 0 ]; then
+      logger -t "$NAME" "gsu-run: $nrun step(s) for $U, plan $D/plan.md"
+      if ! run_steps "$D"; then
+        logger -t "$NAME" "gsu-run: a step failed; rest skipped, no window"
+        audit "$ts" "$start" "gsu-run step failed"
+        box "A STEP FAILED (above)." "The rest was skipped;" "no window was opened."
+        exit 4
+      fi
+      if [ "$nsudo" -eq 0 ]; then
+        audit "$ts" "$start" "gsu-run only, no window"
+        box "ALL $nrun STEP(S) DONE." "No window (none planned)."
+        exit 0
+      fi
+    fi
     tmp=$(mktemp /etc/sudoers.d/.claude-XXXXXX)
     # NOTAFTER (man sudoers, Date_Spec): sudo enforces the end itself; Z = UTC
     notafter=$(date -u -d "@$((start + MIN * 60))" +%Y%m%d%H%M%SZ)

@@ -18,7 +18,14 @@ if "-X" in a:
 if path.startswith("user/repos"): print(json.dumps(st["user_repos"])); sys.exit(0)
 r = "/".join(path.split("/")[1:3]); d = st["repos"].get(r)
 if d is None: print("404", file=sys.stderr); sys.exit(1)
-print(json.dumps(d["comments"] if "/issues/comments" in path else d["issues"]))
+import re
+one = re.search(r"/issues/(\d+)$", path)
+if one:  # single issue: found even when "hidden" from the list (race)
+    m = [i for i in d["issues"] if i["number"] == int(one.group(1))]
+    if not m: print("404", file=sys.stderr); sys.exit(1)
+    print(json.dumps(m[0])); sys.exit(0)
+print(json.dumps(d["comments"] if "/issues/comments" in path else
+                 [i for i in d["issues"] if not i.get("hidden")]))
 G
 chmod +x "$T/gh"
 mkdir -p "$T/home/.config/claude-setup"; echo "REPO=o/a" > "$T/home/.config/claude-setup/board.env"
@@ -92,5 +99,12 @@ nx o/a#7; check "6a label project:b: work in o/b's folder, reply to o/a" '[[ "$o
 nx o/a#9; check "6b no label: ask the user, never guess" '[[ "$out" == *"o/a#9"*"PROJECT unknown"*"ask the user"* ]]'
 nx o/a#11; check "6c label for a project not in repos.conf: ask" '[[ "$out" == *"o/a#11"*"project:zzz"*"not in repos.conf"*"ask the user"* ]]'
 nx o/b#12; check "6d code repo item: its own repo and folder (label ignored)" '[[ "$out" == *"o/b#12"*"PROJECT o/b  folder: /work/b"* ]]'
+# Race (seen 2026-12-08, item 33): a comment lands after collect listed the
+# updated issues, so its issue is not in that list. It must still get the
+# issue's title and project label (one extra lookup), not "PROJECT unknown".
+iss o/a 13 "project:b P1"; edit "s['repos']['o/a']['issues'][-1]['hidden'] = True"
+com o/a 35 13 "comment during the race"
+$S collect >/dev/null
+nx o/a#13; check "6e comment on an issue missing from the list: title + project looked up" '[[ "$out" == *"o/a#13 comment -- t13"*"PROJECT o/b  folder: /work/b"* ]] && [[ "$out" == "ITEM"*"P1"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

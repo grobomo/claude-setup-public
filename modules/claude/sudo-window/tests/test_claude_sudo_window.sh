@@ -82,6 +82,34 @@ else
 fi
 out=$($B expire manual 2>&1)
 
+# v4 gsu-run steps (claude-comms#7, 2026-12-08)
+# shellcheck disable=SC2012  # log dirs are timestamps, no odd names
+LD() { ls -td /var/log/claude-sudo-window/2*/ | head -n 1; }
+# shellcheck disable=SC2059  # the format holds the test escapes on purpose
+plan() { printf "$1" > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"; rm -f "$S/sudo-audit-latest.md"; }
+plan '# Plan\n$ gsu-run echo step-one-out\n$ gsu-pause Copy the key now\n$ gsu-run-private echo SECRET-$((40+2))\n$ gsu-run touch /etc/cswtest-gsurun\n$ sudo id -u\n'
+out=$(printf 'yes\n\n' | $B grant 1 2>&1); rc=$?; L=$(LD)
+check "19 gsu-run: steps run in order, pause + private output shown, then window opens" '[ $rc -eq 0 ] && [[ "$out" == *step-one-out*"Copy the key now"*SECRET-42*"WINDOW OPEN"* ]] && [ -e /etc/cswtest-gsurun ] && [ -e /etc/sudoers.d/90-claude-sudo-window ]'
+check "19b run.log: normal output saved, private output NOT saved" 'grep -q step-one-out "$L/run.log" && grep -q "private, output not saved" "$L/run.log" && ! grep -rq SECRET-42 "$L"'
+out=$($B expire manual 2>&1)
+check "19c audit lists the gsu-run steps, never the private output" 'grep -q "Run by gsu" "$S/sudo-audit-latest.md" && grep -q "step 1 exit 0" "$S/sudo-audit-latest.md" && ! grep -q SECRET-42 "$S/sudo-audit-latest.md"'
+plan '$ gsu-run false\n$ gsu-run touch /etc/cswtest-skipped\n$ sudo id -u\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+for _ in $(seq 30); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 1; done
+check "20 failing step: rest skipped, no window, exit 4, audited" '[ $rc -eq 4 ] && [ ! -e /etc/cswtest-skipped ] && [ ! -e /etc/sudoers.d/90-claude-sudo-window ] && grep -q "gsu-run step failed" "$S/sudo-audit-latest.md"'
+plan '$ gsu-run echo A\033[2JB-only\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?; L=$(LD)
+check "21 gsu-run only: runs, no window, audit written" '[ $rc -eq 0 ] && [[ "$out" == *"no window"* ]] && [ ! -e /etc/sudoers.d/90-claude-sudo-window ] && [ ! -e /run/claude-sudo-window ] && grep -q "gsu-run only" "$S/sudo-audit-latest.md"'
+check "21b control codes stripped before running: what ran = what was shown" 'grep -q "A\[2JB-only" "$L/run.log" && ! grep -q $'"'"'\033'"'"' "$L/run.log"'
+rm -f "$S/sudo-plan.md"; ln -s /etc/shadow "$S/sudo-plan.md"; chown -h $U: "$S/sudo-plan.md"
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "22 plan symlinked to /etc/shadow: read as the user, refused" '[ $rc -eq 1 ] && [[ "$out" == *"No sudo plan"* ]] && [[ "$out" != *"root:"* ]]'
+plan '# only words\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "23 plan with no sudo/gsu-run lines: refused" '[ $rc -eq 1 ] && [[ "$out" == *"lists no"* ]]'
+rm -f "$S/sudo-plan.md" "$S/ALERT-sudo-window" /etc/cswtest-gsurun
+printf '# Plan\n$ sudo true\n' > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"
+
 # symlink attack: the user plants a link where root writes its copy
 ln -sf /etc/cswtest-target "$S/sudo-audit-latest.md"; chown -h $U: "$S/sudo-audit-latest.md"
 out=$(echo yes | $B grant 1 2>&1); out=$($B expire manual 2>&1)

@@ -9,6 +9,16 @@ How a window works:
 2. User runs `sudo claude-sudo-window grant` (default 5 min): reads
    the plan, types yes. A visudo-checked rule goes in
    /etc/sudoers.d/90-claude-sudo-window.
+   v4: gsu can also run commands itself, right after your yes, on your
+   screen (user request, claude-comms#7). Plan line types:
+       $ sudo CMD             Claude runs it in the window (audited)
+       $ gsu-run CMD          gsu runs it as root; output shown + saved
+       $ gsu-run-private CMD  same, output shown ONLY (secret keys)
+       $ gsu-pause TEXT       show TEXT, wait for Enter ("copy it now")
+   In order; the first failure stops the rest and no window opens. A
+   plan with only gsu-run lines opens no window at all. Reboots: use
+   `shutdown -r +1` so the audit finishes first. The plan is read as
+   you, cleaned of control codes, and that one copy is shown and run.
 3. Expiry: transient timer removes the rule; at boot a cleanup unit
    removes any leftover.
 4. Audit: sudo's journal lines vs the plan; files changed in /etc;
