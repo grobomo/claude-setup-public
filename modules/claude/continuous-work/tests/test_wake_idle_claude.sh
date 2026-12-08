@@ -69,6 +69,15 @@ check "8 user gone: wakes" '[ $rc -eq 0 ] && typed | grep -qF "3 item(s) from th
 echo "WAITING: x" > "$IDLE"; q 1 0 no 2
 out=$(sh "$S" 2>&1); sleep 1
 check "9 item younger than the grace time: no wake (the Monitor's turn)" '[ -f "$IDLE" ] && ! typed | grep -q "oldest 2 min"'
+# #78 debounce: newest item 2+ min old wakes early; a busy burst waits; cap 5 min
+qn() { echo "waiting 2, given 0, outbox 0, failing no, oldest $1 min, reminders 0, newest $2 min" > "$T/secst"; }
+echo "WAITING: x" > "$IDLE"; qn 3 2; out=$(sh "$S" 2>&1); sleep 1
+check "9q quiet 2 min after the newest item: wakes before the 5-min cap" 'typed | grep -q "oldest 3 min"'
+echo "WAITING: x" > "$IDLE"; qn 4 1; out=$(sh "$S" 2>&1); sleep 1
+check "9r newest only 1 min old (burst going on): no wake" '[ -f "$IDLE" ] && ! typed | grep -q "oldest 4 min"'
+echo "WAITING: x" > "$IDLE"; qn 5 0; out=$(sh "$S" 2>&1); sleep 1
+check "9s cap: oldest 5 min wakes even mid-burst" 'typed | grep -q "oldest 5 min"'
+echo "WAITING: x" > "$IDLE"   # the next test expects an idle Claude
 q 0 0 yes 0
 out=$(sh "$S" 2>&1); sleep 1
 check "9b relay failing: wakes at once" 'typed | grep -qF "the GitHub relay is failing" && [ ! -f "$IDLE" ]'

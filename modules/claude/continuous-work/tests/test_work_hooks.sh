@@ -65,7 +65,7 @@ out=$(stop '{}')
 check "7 no message at all -> blocked" '[[ "$out" == *block* ]]'
 printf 'ITEM 4 (2 more waiting): #10 comment\nYes after hardening works\n' > "$T/sec-out"
 out=$(stop "$(js $'All done.\nWAITING: user')")
-check "5k one GitHub item: stop blocked, the item in the reason" '[[ "$out" == *block* && "$out" == *"ONE ITEM FROM THE USER"* && "$out" == *"Yes after hardening works"* && "$out" == *"secretary done"* ]]'
+check "5k one GitHub item: stop blocked, the item in the reason" '[[ "$out" == *block* && "$out" == *"ITEM(S) FROM THE USER"* && "$out" == *"Yes after hardening works"* && "$out" == *"secretary done"* ]]'
 printf 'BLOCKED: a reply to #10 has not reached GitHub (HTTP 502)\n' > "$T/sec-out"; echo 3 > "$T/sec-rc"
 out=$(stop "$(js $'All done.\nWAITING: user')")
 check "5k2 relay failing: stop blocked with BLOCKED text" '[[ "$out" == *block* && "$out" == *"RELAY FAILING"* && "$out" == *"HTTP 502"* ]]'

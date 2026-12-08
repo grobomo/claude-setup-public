@@ -68,7 +68,8 @@ out=$(rp "{\"n\":2,\"id\":777,\"content\":\"heart\",\"token\":\"$TOK\"}")
 check "R5 react on a comment: posted to its reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/comments/777/reactions" "$POSTED" && grep -q "content=heart" "$POSTED"'
 out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
 check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
-check "R8 all 8 reactions under each comment; answer buttons colored green/red/yellow" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:#e0b000"'
+check "R8 all 8 reactions under each comment; answer buttons colored green/red/yellow" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:#a8862a"'
+check "R9 no sideways wiggle; page behind the popup locked; full-width buttons" 'C=$(curl -s $U/app.css); [[ "$C" == *"overflow-x:hidden"* ]] && [[ "$C" == *"overscroll-behavior:contain"* ]] && [[ "$C" == *"overflow-wrap:anywhere"* ]] && [[ "$C" == *"#ask button,#send{display:block;width:100%"* ]] && curl -s $U/app.js | grep -q "className=\"lock\""'
 check "R7 page source is ASCII only (emoji as escapes)" '! LC_ALL=C grep -q -P "[^\x00-\x7F]" "$S"'
 rm -f "$POSTED"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"[claude] fake\",\"token\":\"$TOK\"}" $U/api/reply)

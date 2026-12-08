@@ -162,5 +162,11 @@ $S "done" "$id" "one answer for both" >/dev/null; $S relay >/dev/null 2>&1
 n1=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["posted"]))' "$FAKE")
 out=$($S next)
 check "27 one reply posted; next is the other issue" '[ $((n1 - n0)) -eq 1 ] && [[ "$out" == *"other issue"* ]]'
+# #78: a batch for one Stop-hook turn
+com 90 61 "batch one"; com 91 62 "batch two"; $S collect >/dev/null
+out=$($S next 3); ids=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\) .*/\1/p' | tr '\n' ' ')
+check "28 next 3: the given item + 2 new ones, each once, each with its close line" '[ "$(echo $ids | wc -w)" = 3 ] && [ "$(echo $ids | tr " " "\n" | sort -u | wc -l)" = 3 ] && [ "$(echo "$out" | grep -c "secretary done")" = 3 ] && [[ "$out" == *"batch one"* && "$out" == *"batch two"* ]]'
+out2=$($S next 3)
+check "28b again: the same 3 (still given), nothing new" '[ "$(echo "$out2" | sed -n "s/^ITEM \([0-9]*\) .*/\1/p" | tr "\n" " ")" = "$ids" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

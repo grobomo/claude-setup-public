@@ -113,17 +113,18 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <button id="send">Send</button><p id="msg"></p></div></div>
 <script src="app.js"></script></body></html>"""
 
-CSS = """body{font:17px/1.4 sans-serif;margin:0;padding:.5em}h1{font-size:1.2em}
+CSS = """html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
+body{font:17px/1.4 sans-serif;margin:0;padding:.5em}body.lock{overflow:hidden;position:fixed;width:100%}h1{font-size:1.2em}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid #ddd;display:flex;gap:.5em}
 .dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}
 .nodot{width:.7em;flex:none}#modal{position:fixed;inset:0;background:#0006}
-#box{background:#fff;position:absolute;inset:4% 3%;overflow:auto;padding:0 .8em .8em;border-radius:8px}
+#box{background:#fff;position:absolute;inset:4% 3%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:0 .8em .8em;border-radius:8px}
 #head{position:sticky;top:0;background:#fff;padding:.6em 0;border-bottom:1px solid #ddd;z-index:1}
 #head h2{font-size:1.05em;margin:.2em 0}#close{float:right;font-size:1.2em;padding:.2em .7em}
-.c{white-space:pre-wrap;border-bottom:1px solid #eee;padding:.5em 0}.claude{background:#f4f7ff}
-small{color:#666;display:block}#ask button{font-size:1.1em;margin:.3em;padding:.7em 1em;border:0;border-radius:6px;color:#fff;background:#36c}
+.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid #eee;padding:.5em 0}.claude{background:#f4f7ff}
+small{color:#666;display:block}#ask button,#send{display:block;width:100%;font-size:1.1em;margin:.4em 0;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}
 .re button{border:1px solid #ddd;background:#fff;border-radius:12px;margin:.3em .2em 0 0;padding:.15em .45em;font-size:.95em}
-.re .on{background:#e6efff;border-color:#9bb}#ask .yes{background:#2a2}#ask .no{background:#c33}#ask .mid{background:#e0b000;color:#222}textarea{width:100%;font-size:1em}
+.re .on{background:#e6efff;border-color:#9bb}#ask .yes{background:#2e5e34}#ask .no{background:#6e1f2b}#ask .mid{background:#a8862a}textarea{width:100%;font-size:1em}
 #send{padding:.6em 1.2em}#close{float:right}"""
 
 JS = r"""(function(){
@@ -144,7 +145,7 @@ function open_(n){cur=n;$("msg").textContent="";$("text").value="";
  x.appendChild(R);C.appendChild(x)});
  var A=$("ask");A.textContent="";d.ask.forEach(function(a){var low=a.toLowerCase();
  var b=el("button",tone(low),a);b.onclick=function(){send(a)};A.appendChild(b)});
- $("modal").hidden=false;C.lastChild.scrollIntoView()})}
+ if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.className="lock";C.lastChild.scrollIntoView()})}
 var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
 function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
 var RE=[["+1","\u{1F44D}"],["-1","\u{1F44E}"],["laugh","\u{1F604}"],["hooray","\u{1F389}"],
@@ -158,7 +159,8 @@ function send(text){if(!text.trim())return;$("msg").textContent="sending...";
  body:JSON.stringify({n:cur,text:text,token:T})}).then(function(r){
  $("msg").textContent=r.ok?"sent":"failed ("+r.status+")";if(r.ok){$("text").value="";setTimeout(function(){open_(cur);load()},800)}})}
 $("send").onclick=function(){send($("text").value)};
-$("close").onclick=function(){$("modal").hidden=true;load()};
+$("close").onclick=function(){$("modal").hidden=true;document.body.className="";document.body.style.top="";window.scrollTo(0,Y);load()};
+var Y=0;
 load()})();"""
 
 

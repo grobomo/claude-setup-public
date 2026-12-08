@@ -78,15 +78,18 @@ fi
 # (no Monitor watch since #72). If an item has waited GRACE min,
 # type a nudge. Only counts are typed, never GitHub text.
 SEC=${SECRETARY_CMD-$P/tools/secretary}
-GRACE=${SECRETARY_GRACE_MIN:-5}
+GRACE=${SECRETARY_GRACE_MIN:-5}   # cap: wake once the OLDEST item is this old
+QUIET=${SECRETARY_QUIET_MIN:-2}   # #78: or once the NEWEST is this old (burst over)
 [ -n "$SEC" ] || exit 0
 st=$(timeout 20 "$SEC" status 2>/dev/null) || exit 0
 w=$(echo "$st" | sed -n 's/^waiting \([0-9]*\),.*/\1/p')
 g=$(echo "$st" | sed -n 's/.* given \([0-9]*\),.*/\1/p')
 age=$(echo "$st" | sed -n 's/.*oldest \([0-9]*\) min.*/\1/p')
+new=$(echo "$st" | sed -n 's/.*newest \([0-9]*\) min.*/\1/p')   # empty on old secretary: cap only
 case "$st" in
   *"failing yes"*) line="the GitHub relay is failing; run tools/secretary next" ;;
-  *) [ $(( ${w:-0} + ${g:-0} )) -gt 0 ] && [ "${age:-0}" -ge "$GRACE" ] || exit 0
+  *) [ $(( ${w:-0} + ${g:-0} )) -gt 0 ] || exit 0
+     { [ "${age:-0}" -ge "$GRACE" ] || { [ -n "$new" ] && [ "$new" -ge "$QUIET" ]; }; } || exit 0
      line="$(( ${w:-0} + ${g:-0} )) item(s) from the user, oldest ${age} min; run tools/secretary next" ;;
 esac
 # Enter right after a burst of typed text can be swallowed (seen
