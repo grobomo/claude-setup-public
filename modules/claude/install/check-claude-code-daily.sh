@@ -7,13 +7,18 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 V=${VERIFY:-$HERE/verify-claude-code-install.sh}
-L=${CLAUDE_LINK:-$HOME/.local/bin/claude}
+# Package install (#40) first, else the native launcher.
+if [ -z "${CLAUDE_LINK:-}" ] && [ -x /usr/bin/claude ]; then L=/usr/bin/claude
+else L=${CLAUDE_LINK:-$HOME/.local/bin/claude}; fi
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 mkdir -p "$ST"
 log() { echo "$(date '+%F %T') claude-code-verify: $*" >> "$ST/claude-work.log"; }
 B=$(readlink -f "$L")
 [ -f "$B" ] || { log "no binary at $L"; exit 0; }
-out=$(sh "$V" "$B" 2>&1); rc=$?
+# Native: the file name is the version. Package: ask the binary.
+VER=""
+case $(basename "$B") in [0-9]*.[0-9]*) ;; *) VER=$("$B" --version 2>/dev/null | cut -d' ' -f1) ;; esac
+out=$(sh "$V" "$B" ${VER:+"$VER"} 2>&1); rc=$?
 case $rc in
   0) echo "$(date '+%F %T') $out" > "$ST/claude-code-verified" ;;
   3) log "$out" ;;

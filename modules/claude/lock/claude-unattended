@@ -7,6 +7,13 @@
 set -uo pipefail
 LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
 LOG=${CLAUDE_LOCK_LOG:-$HOME/.cache/claude/lock.log}
+# Package install first (#40: /usr/bin/claude, signed dnf repo), else
+# the native install (kept as backup: ~/.local/bin/claude-native).
+if [ -z "${CLAUDE_BIN:-}" ]; then
+  for b in /usr/bin/claude "$HOME/.local/bin/claude" "$HOME/.local/bin/claude-native"; do
+    [ -x "$b" ] && { CLAUDE_BIN=$b; break; }
+  done
+fi
 CLAUDE_BIN=${CLAUDE_BIN:-$HOME/.local/bin/claude}
 UNIT=${CLAUDE_UNIT:-claude-unattended}
 MEM_MAX=${CLAUDE_MEM_MAX:-350M}
