@@ -32,7 +32,7 @@ cat > "$FAKE" <<'J'
  "user_repos": [{"full_name": "o/old", "created_at": "2001-01-01T00:00:00Z"}], "posted": []}
 J
 edit() { python3 -c "import json,sys; p=sys.argv[1]; s=json.load(open(p)); exec(sys.argv[2]); json.dump(s,open(p,'w'))" "$FAKE" "$1"; }
-com() { edit "s['repos']['$1']['comments'].append({'id': $2, 'issue_url': 'https://x/repos/$1/issues/$3', 'body': '$4', 'created_at': '2099-01-01T00:00:00Z', 'user': {'type': 'User'}})"; }
+com() { edit "s['repos']['$1']['comments'].append({'id': $2, 'issue_url': 'https://x/repos/$1/issues/$3', 'body': '$4', 'created_at': '2099-01-01T00:00:00Z', 'user': {'type': 'User'}, 'author_association': 'OWNER'})"; }
 
 out=$($S collect); rc=$?
 check "1 no repos.conf: made from board.env (board repo + its folder)" '[ $rc -eq 0 ] && grep -q "^o/a  /" "$C"'
@@ -54,7 +54,7 @@ check "4 each reply posted to its own repo" 'python3 -c "import json,sys; p=json
 # Real-looking past dates: baseline 2020, repo 2021, its issue 2022 (all
 # before "now", so starting the new repo at "now" would lose the issue).
 python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"update meta set v='2020-01-01T00:00:00Z' where k='discover_since'\"); c.commit()" "$SECRETARY_DB"
-edit "s['user_repos'].append({'full_name': 'o/c', 'created_at': '2021-01-01T00:00:00Z'}); s['repos']['o/c']={'issues':[{'id': 99, 'number': 1, 'title': 'first', 'body': 'hello C', 'created_at': '2022-01-02T00:00:00Z', 'labels': [], 'user': {'type': 'User'}}], 'comments': []}"
+edit "s['user_repos'].append({'full_name': 'o/c', 'created_at': '2021-01-01T00:00:00Z'}); s['repos']['o/c']={'issues':[{'id': 99, 'number': 1, 'title': 'first', 'body': 'hello C', 'created_at': '2022-01-02T00:00:00Z', 'labels': [], 'user': {'type': 'User'}, 'author_association': 'OWNER'}], 'comments': []}"
 out=$($S collect)
 check "5 new repo found once, watched with folder -" '[[ "$out" == *"repo discovery: 1 new: o/c"* ]] && grep -q "^o/c  -$" "$C"'
 check "5b old repo (before baseline) not added" '! grep -q "o/old" "$C"'

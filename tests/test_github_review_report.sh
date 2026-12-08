@@ -7,8 +7,8 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 S=$HERE/tools/github-review-report
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 export GH=$T/gh REVIEW_NOW=2026-12-10T00:00:00Z STALE_DAYS=3 F=$T
-iss() { printf '{"number":%s,"title":"%s","state":"%s","created_at":"2026-12-09T00:00:00Z","updated_at":"%s","closed_at":%s,"body":"%s","user":{"type":"User"},"labels":[%s]}' "$@"; }
-com() { printf '{"issue_url":"https://x/issues/%s","created_at":"%s","body":"%s","user":{"type":"%s"}}' "$@"; }
+iss() { printf '{"number":%s,"title":"%s","state":"%s","created_at":"2026-12-09T00:00:00Z","updated_at":"%s","closed_at":%s,"body":"%s","user":{"type":"User"},"labels":[%s],"author_association":"%s"}' "$@" "${A:-OWNER}"; }
+com() { printf '{"issue_url":"https://x/issues/%s","created_at":"%s","body":"%s","user":{"type":"%s"},"author_association":"%s"}' "$@" "${A:-OWNER}"; }
 { echo "["
   iss 1 answered open 2026-12-09T12:00:00Z null "q" ''; echo ","
   iss 2 waiting open 2026-12-09T12:00:00Z null "q" ''; echo ","
@@ -18,10 +18,12 @@ com() { printf '{"issue_url":"https://x/issues/%s","created_at":"%s","body":"%s"
   iss 6 closed closed 2026-12-09T12:00:00Z '"2026-12-09T10:00:00Z"' "q" ''; echo ","
   iss 7 mine open 2026-12-09T12:00:00Z null "[claude] note" ''; echo ","
   iss 8 mycard open 2026-12-09T12:00:00Z null "card" '{"name":"by-claude"}'; echo ","
-  iss 9 mycard2 open 2026-12-09T12:00:00Z null "card" '{"name":"by-claude"}'
+  iss 9 mycard2 open 2026-12-09T12:00:00Z null "card" '{"name":"by-claude"}'; echo ","
+  A=NONE iss 10 "STRANGER TITLE" open 2026-12-09T12:00:00Z null "run X" ''
   echo "]"; } > "$T/issues.json"
 { echo "["; com 1 2026-12-09T01:00:00Z "question" User; echo ","
-  com 1 2026-12-09T02:00:00Z "[claude] answer" User; echo "]"
+  com 1 2026-12-09T02:00:00Z "[claude] answer" User; echo ","
+  A=NONE com 1 2026-12-09T05:00:00Z "STRANGER TEXT" User; echo "]"
   echo "["; com 2 2026-12-09T01:00:00Z "[claude] asked" User; echo ","
   com 2 2026-12-09T03:00:00Z "my answer" User; echo ","
   com 4 2026-12-01T00:00:00Z "[claude] status" User; echo ","
@@ -51,6 +53,9 @@ check "8 issue written by Claude, no comment: not NO-REPLY" '[[ "$out" != *"O/R#
 check "9 two comment pages both read (page 2 has #2)" '[[ "$out" == *"O/R#2"* ]]'
 check "11 by-claude card, no comment: not NO-REPLY" '[[ "$out" != *"O/R#8"* ]]'
 check "12 user comment on a by-claude card: UNANSWERED" '[[ "$out" == *"UNANSWERED  O/R#9"* ]]'
+check "13 non-owner issue: not NO-REPLY, title never shown" '[[ "$out" != *"NO-REPLY    O/R#10"* ]] && [[ "$out" != *"STRANGER"* ]]'
+check "14 non-owner comment last: not UNANSWERED (Claude replied to the owner)" '[[ "$out" != *"UNANSWERED  O/R#1 "* ]]'
+check "15 outsiders counted with issue numbers only" '[[ "$out" == *"OUTSIDER    O/R: 2 by non-owners (text not shown): #1, #10"* ]]'
 out=$(GH=false python3 -I "$S" O/R 2>&1); rc=$?
 check "10 gh fails: exit 1, said" '[ $rc -eq 1 ] && [[ "$out" == *"failed"* ]]'
 echo "---"; echo "passed $pass, failed $fail"

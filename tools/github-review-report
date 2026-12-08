@@ -7,6 +7,9 @@ Lists, per watched repo, what needs Claude's attention:
   NO-REPLY    open issue by the user with no comment at all
   STALE       open issue with no activity for STALE_DAYS (3) days
   AFTER-CLOSE closed issue with a user comment after it was closed
+  OUTSIDER    issues/comments by anyone but the repo OWNER (public repos):
+              counted with issue numbers only; their text is never shown,
+              and an issue opened by an outsider is skipped whole
 Plan: wiki/plans/secretary-multi-repo-and-review.md (part B).
 
 Usage: github-review-report [REPO ...]   (default: watched repos)
@@ -63,22 +66,37 @@ def ts(s):
     return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
+def outsider(x):
+    """Not a bot and not the repo OWNER (author_association): on a public
+    repo, anyone. Their text is never shown or treated as the user's."""
+    return (x.get("user") or {}).get("type") != "Bot" and x.get("author_association") != "OWNER"
+
+
 def is_user(x):
     body = (x.get("body") or "").lstrip()
-    return (x.get("user") or {}).get("type") != "Bot" and not body.startswith(MARK)
+    return (x.get("user") or {}).get("type") != "Bot" and not outsider(x) \
+        and not body.startswith(MARK)
 
 
 def report(repo, now, stale_days):
     lines = []
     issues = [i for i in api(f"repos/{repo}/issues?state=all&per_page=100")
               if "pull_request" not in i]
-    comments = {}
+    comments, out_n, outsiders = {}, set(), 0
     for m in api(f"repos/{repo}/issues/comments?per_page=100"):
         n = int(m.get("issue_url", "").rsplit("/", 1)[-1])
+        if outsider(m):
+            out_n.add(n)
+            outsiders += 1
+            continue
         comments.setdefault(n, []).append(m)
     for i in sorted(issues, key=lambda i: i["number"]):
         labels = {l.get("name") for l in i.get("labels") or []}
         if labels & SKIP_LABELS:
+            continue
+        if outsider(i):
+            out_n.add(i["number"])
+            outsiders += 1
             continue
         n, title = i["number"], (i.get("title") or "")[:50]
         cs = sorted(comments.get(n, []), key=lambda m: m["created_at"])
@@ -99,6 +117,9 @@ def report(repo, now, stale_days):
             if late:
                 lines.append(f"AFTER-CLOSE {tag} (user commented after closing): "
                              + " ".join((late[-1].get("body") or "").split())[:100])
+    if out_n:
+        lines.append(f"OUTSIDER    {repo}: {outsiders} by non-owners (text not shown): "
+                     + ", ".join(f"#{n}" for n in sorted(out_n)))
     return lines
 
 

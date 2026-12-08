@@ -583,3 +583,13 @@ the race when the user can write the command).
 failed job: a pipeline's status is its LAST command's (tail). ship
 itself returned 1. Use `set -o pipefail` (bash manual, Pipelines) or
 send output to a file and read the file after.
+
+## Lesson 51: going public changes who can talk to your agent (2026-12-07)
+The secretary treated every non-bot comment as the user's. Fine while
+all repos were private. Once the public repo existed (auto-discovered
+and watched), any stranger's comment would have been queued to the
+unattended Claude as an instruction: prompt injection by GitHub
+comment. Fix: only author_association == OWNER counts (checked on real
+API data first: the user's comments come back OWNER); outsiders are
+counted by issue number, their text never shown. When something goes
+public, list every reader of its inputs and ask "who can write here now?".
