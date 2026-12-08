@@ -28,7 +28,8 @@ elif p == "repos/o/r/issues/2":
     print(json.dumps({"title": "needs you", "html_url": "https://github.com/o/r/issues/2", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
 elif p.startswith("repos/o/r/issues/2/comments"):
     cs = [{"created_at": "2026-01-01T0%d:00:00Z" % i, "body": "c%d" % i} for i in range(6)]
-    cs.append({"created_at": "2026-01-02T00:00:00Z", "body": "[claude] ok?\n<!-- ask: yes|no -->"})
+    cs.append({"id": 777, "created_at": "2026-01-02T00:00:00Z", "body": "[claude] ok?\n<!-- ask: yes|no -->",
+               "reactions": {"heart": 2, "+1": 1, "total_count": 3}})
     print(json.dumps(cs))
 else: sys.exit(1)
 G
@@ -52,6 +53,23 @@ out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -H
 check "5 foreign Origin: 403" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
 out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"yes\",\"token\":\"$TOK\"}" $U/api/reply)
 check "6 good reply: posted to issue 2 as plain text" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/comments" "$POSTED" && grep -q "body=yes" "$POSTED"'
+# #69: emoji reactions
+out=$(curl -s $U/api/issue/2)
+check "R1 issue: comment id + reaction counts" 'echo "$out" | python3 -c "import json,sys; c=json.load(sys.stdin)[\"comments\"][-1]; assert c[\"id\"]==777 and c[\"re\"][\"heart\"]==2 and c[\"re\"][\"eyes\"]==0"'
+rp() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/react; }
+rm -f "$POSTED"
+out=$(rp '{"n":2,"id":777,"content":"heart","token":"wrong"}')
+check "R2 react, wrong token: 403, nothing posted" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
+out=$(rp "{\"n\":2,\"id\":777,\"content\":\"evil\",\"token\":\"$TOK\"}")
+check "R3 react, unknown reaction: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(rp "{\"n\":2,\"id\":\"../x\",\"content\":\"heart\",\"token\":\"$TOK\"}")
+check "R4 react, id not a number: 400 (no path tricks)" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(rp "{\"n\":2,\"id\":777,\"content\":\"heart\",\"token\":\"$TOK\"}")
+check "R5 react on a comment: posted to its reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/comments/777/reactions" "$POSTED" && grep -q "content=heart" "$POSTED"'
+out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
+check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
+check "R7 page source is ASCII only (emoji as escapes)" '! LC_ALL=C grep -q -P "[^\x00-\x7F]" "$S"'
+rm -f "$POSTED"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"[claude] fake\",\"token\":\"$TOK\"}" $U/api/reply)
 check "7 cannot post as Claude ([claude] prefix refused)" '[ "$out" = 400 ]'
 out=$(curl -s -D - -o /dev/null $U/)

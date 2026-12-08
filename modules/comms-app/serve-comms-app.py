@@ -18,6 +18,8 @@ GH = os.environ.get("GH", "gh")
 STATE = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
 TOKEN = secrets.token_urlsafe(24)
 ORDER = {"Now": 0, "Waiting on user": 1, "Next": 2, "Inbox": 3}
+# GitHub's reaction names (docs.github.com/en/rest/reactions)
+REACTIONS = ("+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes")
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'"
 
@@ -83,9 +85,12 @@ def issue_list():
 def issue(n):
     i = gh(f"repos/{REPO}/issues/{n}")
     cs = gh(f"repos/{REPO}/issues/{n}/comments?per_page=100")
-    items = [{"who": "user", "at": i["created_at"], "body": i.get("body") or ""}]
+    re_ = lambda x: {k: (x.get("reactions") or {}).get(k, 0) for k in REACTIONS}
+    items = [{"who": "user", "at": i["created_at"], "body": i.get("body") or "",
+              "id": "body", "re": re_(i)}]
     items += [{"who": "claude" if (c.get("body") or "").startswith("[claude]") else "user",
-               "at": c["created_at"], "body": c.get("body") or ""} for c in cs]
+               "at": c["created_at"], "body": c.get("body") or "",
+               "id": c.get("id"), "re": re_(c)} for c in cs]
     last = items[-5:]
     ask = []
     if last and last[-1]["who"] == "claude":
@@ -117,7 +122,8 @@ ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid #ddd;d
 #head h2{font-size:1.05em;margin:.2em 0}#close{float:right;font-size:1.2em;padding:.2em .7em}
 .c{white-space:pre-wrap;border-bottom:1px solid #eee;padding:.5em 0}.claude{background:#f4f7ff}
 small{color:#666;display:block}#ask button{font-size:1.1em;margin:.3em;padding:.7em 1em;border:0;border-radius:6px;color:#fff;background:#36c}
-#ask .yes{background:#2a2}#ask .no{background:#c33}textarea{width:100%;font-size:1em}
+.re button{border:1px solid #ddd;background:#fff;border-radius:12px;margin:.3em .2em 0 0;padding:.15em .45em;font-size:.95em}
+.re .on{background:#e6efff;border-color:#9bb}#ask .yes{background:#2a2}#ask .no{background:#c33}textarea{width:100%;font-size:1em}
 #send{padding:.6em 1.2em}#close{float:right}"""
 
 JS = r"""(function(){
@@ -132,10 +138,19 @@ function open_(n){cur=n;$("msg").textContent="";$("text").value="";
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+c.at.slice(0,16).replace("T"," ")));
- x.appendChild(document.createTextNode(c.body));C.appendChild(x)});
+ x.appendChild(document.createTextNode(c.body));
+ var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
+ var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
+ x.appendChild(R);C.appendChild(x)});
  var A=$("ask");A.textContent="";d.ask.forEach(function(a){var low=a.toLowerCase();
  var b=el("button",low=="yes"?"yes":low=="no"?"no":"",a);b.onclick=function(){send(a)};A.appendChild(b)});
  $("modal").hidden=false;C.lastChild.scrollIntoView()})}
+var RE=[["+1","\u{1F44D}"],["-1","\u{1F44E}"],["laugh","\u{1F604}"],["hooray","\u{1F389}"],
+ ["confused","\u{1F615}"],["heart","\u{2764}\u{FE0F}"],["rocket","\u{1F680}"],["eyes","\u{1F440}"]];
+function react(id,what){$("msg").textContent="sending...";
+ fetch("api/react",{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({n:cur,id:id,content:what,token:T})}).then(function(r){
+ $("msg").textContent=r.ok?"":"failed ("+r.status+")";if(r.ok)open_(cur)})}
 function send(text){if(!text.trim())return;$("msg").textContent="sending...";
  fetch("api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:cur,text:text,token:T})}).then(function(r){
@@ -178,7 +193,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.out(404, '{"error":"not found"}')
 
     def do_POST(self):
-        if self.path != "/api/reply":
+        if self.path not in ("/api/reply", "/api/react"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -190,6 +205,18 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(400, '{"error":"bad json"}')
         if not secrets.compare_digest(str(d.get("token", "")), TOKEN):
             return self.out(403, '{"error":"token"}')
+        if self.path == "/api/react":  # #69: emoji reaction on a comment
+            num, cid, what = d.get("n"), d.get("id"), d.get("content")
+            if what not in REACTIONS or not isinstance(num, int) or not (
+                    cid == "body" or (isinstance(cid, int) and not isinstance(cid, bool))):
+                return self.out(400, '{"error":"bad reaction"}')
+            url = (f"repos/{REPO}/issues/{num}/reactions" if cid == "body"
+                   else f"repos/{REPO}/issues/comments/{cid}/reactions")
+            try:
+                gh("-X", "POST", url, "-f", "content=" + what)
+            except RuntimeError as e:
+                return self.out(502, json.dumps({"error": str(e)}))
+            return self.out(200, '{"ok":true}')
         text, num = str(d.get("text", "")).strip(), d.get("n")
         if not text or not isinstance(num, int) or text.startswith("[claude]"):
             return self.out(400, '{"error":"empty"}')
