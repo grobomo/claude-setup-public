@@ -1,5 +1,7 @@
 #!/bin/sh
 # Tests block-sudo-probes.py: probes blocked (exit 2), real work allowed.
+# Test commands are literal strings ($(...) must NOT expand here).
+# shellcheck disable=SC2016
 H=$(cd "$(dirname "$0")/.." && pwd)/block-sudo-probes.py
 fail=0
 run() { # $1 = expected exit, $2 = command
@@ -34,5 +36,5 @@ run 0 "echo 'run sudo -v to refresh'"
 run 2 "cat > f <<EOF${NL}\`sudo -n true\`${NL}EOF"
 # probe after a quoted heredoc -> still blocked
 run 2 "cat > f <<'EOF'${NL}text${NL}EOF${NL}sudo -n true"
-printf 'not json' | python3 -I "$H"; [ $? = 0 ] && echo "ok   bad input allowed" || { echo "FAIL bad input"; fail=1; }
-[ $fail = 0 ] && echo "ALL PASS" || { echo "SOME FAILED"; exit 1; }
+if printf 'not json' | python3 -I "$H"; then echo "ok   bad input allowed"; else echo "FAIL bad input"; fail=1; fi
+if [ $fail = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

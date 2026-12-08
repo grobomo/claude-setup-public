@@ -25,8 +25,8 @@ rm -f "$T/st/secretary-last-ok"
 F_COLLECT_FAIL=1 sh "$D/run-secretary.sh"; rc=$?
 check "3 collect fails: exit 1, error logged, no last-ok" '[ $rc -eq 1 ] && grep -q "collect FAILED: secretary: gh api failed: HTTP 503" $LOG && [ ! -e $T/st/secretary-last-ok ]'
 F_RELAY="relay: sent 0, failed 1" sh "$D/run-secretary.sh"; rc=$?
-check "4 relay fails: exit 1, logged" '[ $rc -eq 1 ] && grep -q "relay FAILED" $LOG && [ ! -e $T/st/secretary-last-ok ]'
-n0=$(grep -c . $LOG)
+check "4 relay fails: exit 1, logged" '[ $rc -eq 1 ] && grep -q "relay FAILED" "$LOG" && [ ! -e "$T/st/secretary-last-ok" ]'
+n0=$(grep -c . "$LOG")
 F_COLLECT="$(printf 'o/a: queued 0\no/b: queued 0\nrepo discovery: 0 new')" sh "$D/run-secretary.sh"
 check "5 several repos, nothing new: no log line" '[ "$(grep -c . $LOG)" = "$n0" ]'
 F_COLLECT="$(printf 'o/a: queued 0\no/b: queued 1: #5 comment\nrepo discovery: 1 new: o/c')" sh "$D/run-secretary.sh"

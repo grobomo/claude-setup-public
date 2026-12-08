@@ -529,3 +529,16 @@ gone" and deleted it from the backup too.
   real file before writing (install-lock.sh now does, test I4).
 - Restored from the private backup repo's first commit (the backup
   worked; its history saved the day).
+
+## Lesson 44: wait loops must match whole status lines (2026-12-07)
+`grep -q 'failed'` as a "done" signal fired on "passed 24, failed 0",
+so the loop stopped at once and I misread the state. Match the exact
+line start the tool prints (`^pushed `, `^rc=`), or better, wait for
+the background-task notification instead of polling.
+
+## Lesson 45: a CI that never runs hides real failures (2026-12-07)
+With Actions refused for billing, shellcheck findings in two new test
+files went unnoticed for a day: local ship runs the tests, not the CI
+shellcheck line. The first free run in the public repo caught them.
+Reproduce a CI step locally by running its exact `run:` line
+(`sed -n Np workflow.yml`), not a guess of it.
