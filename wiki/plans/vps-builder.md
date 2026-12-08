@@ -23,7 +23,8 @@ vpses, using this one as a test".
 | auditd | on + 13 rules | on, default rules |
 | CIS scan | OpenSCAP baseline + triage | never scanned |
 | monitoring | login alerts, digest, heartbeat | none |
-OS: vps2 is AlmaLinux 9.8 (el9), this server is 10 (el10). The builder
+OS: vps2 was AlmaLinux 9.8; the user reinstalled it with 10 on 2026-12-08
+(01:2x CST), so the stopgap is gone and the survey must be redone. The builder
 must handle both (lesson 2).
 
 ## Options for the engine
