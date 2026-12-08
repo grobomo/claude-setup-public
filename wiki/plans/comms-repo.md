@@ -50,6 +50,12 @@ project, so it gets a general name.
    Tests + break-it. (Needed in any design: done first.)
 2. Rename on GitHub (`gh repo rename`); update the five configs; run
    secretary collect, board list, heartbeat check: all work.
+   Details (checked 2026-12-07): board.env REPO, sudo-window.env REPO,
+   heartbeat.env HEARTBEAT_REPO, repos.conf line (snapshot.env is step 3).
+   Trap: the secretary DB stores the repo name (meta `since:REPO`, items
+   and outbox `repo`). Rename those rows in the same step, or the new
+   name starts from a fresh baseline and skips anything posted between.
+   No ship run in progress while renaming (ship pushes by name).
 3. Configs: claude-setup-personal's server/ + client/ move into
    claude-comms; repoint config-snapshot and send-client-configs;
    check a snapshot lands; archive claude-setup-personal.

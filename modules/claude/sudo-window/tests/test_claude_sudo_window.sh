@@ -48,7 +48,9 @@ check "9 after expiry: sudo needs a password again, rule gone" '[ $rc -ne 0 ] &&
 A=$S/sudo-audit-latest.md
 check "10 audit copied to the user, lists commands" '[ -s "$A" ] && grep -q "true" "$A" && grep -q "id -u" "$A"'
 out=$(cat "$A" 2>&1)   # shown if 11 fails
-check "11 unplanned command flagged + ALERT file" 'grep -A3 "NOT IN THE PLAN" "$A" | grep -q "touch /etc/cswtest-unplanned" && [ -s "$S/ALERT-sudo-window" ]'
+# Whole section, not -A3: sudo lines from the same second before the grant
+# (installer, step 0) can come first (CI run 47972027399, 2026-12-08).
+check "11 unplanned command flagged + ALERT file" 'sed -n "/NOT IN THE PLAN/,/^## Files/p" "$A" | grep -q "touch /etc/cswtest-unplanned" && [ -s "$S/ALERT-sudo-window" ]'
 check "12 audit lists the changed /etc file" 'grep -q "/etc/cswtest-unplanned" "$A"'
 check "12b audit ends with the plan as granted" 'sed -n "/^## Plan as granted/,\$p" "$A" | grep -q "sudo id -u"'
 W=$(find "$S/sudo-audits" -name "*.md" 2>/dev/null | head -1)

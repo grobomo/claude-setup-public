@@ -601,3 +601,11 @@ text (`gh api repos/cli/cli/events`, payload.comment.body), and GH Archive
 stores that feed hourly. Anything posted publicly is copied at once;
 filters must run BEFORE publishing (as ship's scanner does), never after.
 When docs are silent (they were here), one read-only API call settles it.
+
+## Lesson 53: replay a flaky failure on its own data (2026-12-08)
+The sudo-window test failed once after passing three times. The CI log
+held the audit text: the flagged line was the 4th in its section, and
+the test read only 3 (`grep -A3`); same-second sudo lines from the
+installer came first. Saved that text, ran old check (fails) and new
+check (passes) on it: proof without waiting for the race to happen
+again. Do not call a failure "flaky" and re-run; read why.
