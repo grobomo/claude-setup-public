@@ -22,6 +22,21 @@ root-owned gsu copy only raises the bar (sudo-window README, Limits).
   writes a new plan.
 - Admin attaches with `sudo -u claude tmux attach` (short alias).
 
+## Gap found 2026-12-07 (before building): files Claude can write
+An exact command list is not enough. Past plans ran
+`sudo sh ~/claude-setup/.../install-X.sh` and
+`sudo install ~/... /usr/local/sbin/...` (sudo-audits/*.md). The line
+matches, but Claude can change the script after the user read the plan.
+sudoers digests (`sha256:...`, man sudoers, Digest_Spec) check only
+the command binary (`/bin/sh`), not a script argument, and the man page
+warns of a race when the user can write the file.
+Proposed fix (decide at build time, new decision record; 0024's "can
+run only what the user read" holds only with it):
+- At grant, every file a plan line names under Claude's home is copied
+  into a root-owned stage dir; the prompt shows each sha256 before yes.
+- Plan lines must name the stage path; the rule lists those exact
+  lines. Lines naming a Claude-writable file are refused.
+
 ## Steps (one at a time, CI between)
 1. Tests first: window rule built from a sample plan contains exactly
    those commands; shell/editor/wildcard lines are refused; visudo -c

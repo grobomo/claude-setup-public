@@ -34,7 +34,7 @@ if a[:2] == ["api", "graphql"]:
                 for n in ["Inbox", "Now", "Next", "Waiting on user", "Done"]]}}
     if "items(" in q:
         proj["items"] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
-            {"id": i["id"], "updatedAt": i.get("updated", "2026-01-01T00:00:00Z"), "content": {"number": int(i["n"]), "title": st["issues"][i["n"]]["title"]},
+            {"id": i["id"], "updatedAt": i.get("updated", "2026-01-01T00:00:00Z"), "content": {"number": int(i["n"]), "title": st["issues"][i["n"]]["title"], "state": st["issues"][i["n"]].get("state", "OPEN")},
              "fieldValueByName": {"name": i["status"]} if i.get("status") else None} for i in st["items"]]}
     root = "viewer" if "viewer{" in q else "repositoryOwner"
     out = json.dumps({"data": {root: {"projectV2": proj}}})
@@ -121,6 +121,13 @@ out=$(LINT_DAYS=100000 $B lint 2>&1); rc=$?
 check "24 lint: near-equal titles flagged, others not" '[ $rc -eq 0 ] && [ "$(echo "$out" | grep -c "may be duplicates")" = 1 ] && [[ "$out" == *"Fix the firewall rules"*"Fix firewall rules!"* ]] && [[ "$out" != *"untouched"* ]]'
 out=$(LINT_DAYS=1 $B lint 2>&1)
 check "25 lint: stale open cards in Now/Next/Waiting, not Done" '[[ "$out" == *"[Next] untouched"*"Write backup restore drill"* ]] && [[ "$out" != *"[Done]"* ]]'
+# Issue state vs column: closed in the GitHub app but left in Next; a Done card reopened.
+setst() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); n=[k for k,v in s["issues"].items() if v["title"]==sys.argv[2]][0]; s["issues"][n]["state"]=sys.argv[3]; json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$1" "$2"; }
+setst "Write backup restore drill" CLOSED; done_t=$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print([s["issues"][i["n"]]["title"] for i in s["items"] if i.get("status")=="Done"][0])' "$STATE"); setst "$done_t" OPEN
+out=$(LINT_DAYS=100000 $B lint 2>&1)
+check "25b lint: closed issue not in Done flagged" '[[ "$out" == *"closed but in [Next]"*"Write backup restore drill"* ]]'
+check "25c lint: open issue in Done flagged" '[[ "$out" == *"open but in [Done]"*"$done_t"* ]] && [ "$(echo "$out" | grep -c " but in ")" = 2 ]'
+setst "Write backup restore drill" OPEN; setst "$done_t" CLOSED
 calls() { python3 -c 'import json,sys; print("\n".join(" ".join(c) for c in json.load(open(sys.argv[1]))["calls"]))' "$STATE"; }
 check "21 never the costly item-list/field-list (GraphQL budget)" '! calls | grep -qE "^project (item-list|field-list)"'
 printf 'REPO=OWNER/REPO\nDOING=1\nPROJECT_OWNER=someorg\n' > "$T/org.env"

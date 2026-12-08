@@ -13,6 +13,7 @@ secretary item. Plan: [plans/secretary-multi-repo-and-review.md](../plans/secret
    status.
 4. Cards Claude created itself get the `by-claude` label (no NO-REPLY
    noise), but user comments on them are still reported.
-5. Board matches reality: `tools/board list`.
+5. Board matches reality: `tools/board lint` flags closed issues outside
+   Done and open ones in Done (move or reopen), stale cards, duplicates.
 6. Rerun the report: 0 findings (or each remaining one explained).
 7. `tools/secretary done ID` (no text: local item, nothing is posted).

@@ -64,7 +64,7 @@ check "a due reminder ages from its due time, not when it was set" 'echo "$out" 
 out=$($S next 2>&1)
 check "next gives the due reminder with its text" 'echo "$out" | grep -q "o/r#6 reminder" && echo "$out" | grep -q "review SELinux denials"'
 id=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
-out=$($S done "$id" 2>&1)
+out=$($S "done" "$id" 2>&1)
 check "a reminder closes like any item" 'echo "$out" | grep -q "item $id done"'
 
 out=$($S remind 'x/y#3' 2099-02-03T14:00 "other repo" 2>&1)

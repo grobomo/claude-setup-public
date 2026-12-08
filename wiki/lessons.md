@@ -553,3 +553,33 @@ The rule it writes is `NOPASSWD: ALL` (claude-sudo-window.sh). A reply
 from memory turned a plan into a claim. Before saying what a security
 control does, grep the line that does it, and cite it. When a reply
 was wrong, correct it on the same thread (decision 0024).
+
+## Lesson 47: an output line other scripts parse is an interface (2026-12-07)
+Adding `reminders N` to `secretary status` broke one test that
+anchored on the line's end. Before changing such a line, grep every
+reader (wake-idle, heartbeat, tests). Append fields at the end; keep
+readers' patterns loose (`.*oldest N min.*`). Same review found a
+quieter bug: a reminder set days ago would report a huge queue age and
+trip the heartbeat. Ask "what does each reader conclude from this
+number?", not only "does it still parse?".
+
+## Lesson 48: a check nobody runs finds nothing (2026-12-07)
+`board lint` existed, but the 6-hourly review never ran it, and CI
+never ran tests/test_secretary_repos.sh. The first live lint found 3
+closed issues off the Done column. When adding a check, also add the
+line that runs it (review prompt, CI job), and run it once for real.
+
+## Lesson 49: check the design against real data before building (2026-12-07)
+Decision 0024 (sudo window = exact plan commands) looked complete. Past
+plans (sudo-audits/*.md) showed `sudo sh ~/.../install.sh`: the command
+line is fixed but the script it runs is a file Claude can edit, so the
+allow-list would not protect anything. Before building a control, list
+real past inputs and ask, for each one, "what can still change after
+approval?". The sudoers man page warns about this too (Digest_Spec:
+the race when the user can write the command).
+
+## Lesson 50: a pipe hides the exit code (2026-12-07)
+`tools/ship "msg" 2>&1 | tail -20` reported exit 0 although CI had a
+failed job: a pipeline's status is its LAST command's (tail). ship
+itself returned 1. Use `set -o pipefail` (bash manual, Pipelines) or
+send output to a file and read the file after.

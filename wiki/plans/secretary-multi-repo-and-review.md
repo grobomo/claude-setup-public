@@ -63,3 +63,16 @@ checks), user message 2026-12-07 15:4x CST.
 
 1. Part B report + timer (needed now; small).
 2. Part A (larger; DB change with migration).
+
+## Part C: reminders (user asked on #6, built 2026-12-07)
+`secretary remind #6 2026-12-10 "review SELinux denials"` (or
+OWNER/NAME#N; time YYYY-MM-DDTHH:MM, server local; date alone =
+09:00). The item is stored now with a `due` time; next, watch and
+status ignore it until then, so it survives restarts. A `[claude]`
+note on the issue records it, so a lost DB still leaves a trace.
+`secretary reminders` lists pending ones; status adds
+`reminders N` at the end (parsers use sed patterns that allow it).
+A due reminder's age counts from its due time, so the heartbeat's
+queue-age check does not alarm on a reminder set days ago.
+Tests: tests/test_secretary_remind.sh (15, break-it: dropping the due
+filter fails 4).

@@ -9,7 +9,8 @@ Cards are issues in REPO; the column is the Project's Status field.
   board adopt N                     put existing issue #N on the board (Inbox)
   board list [STATUS ...]           list cards, e.g. board list Inbox Now
   board news                        user's new comments + new Inbox cards
-  board lint                        stale cards (LINT_DAYS, 3) + likely duplicates
+  board lint                        stale cards (LINT_DAYS, 3), likely duplicates,
+                                    issue state vs column (closed but not Done)
                                     since the last call (then marks them seen)
 
 Claude's own comments start with "[claude]" (all comments show the same
@@ -113,13 +114,14 @@ class Board:
         while True:
             page = self.project_query(
                 "items(first:100" + (",after:$a" if after else "") + "){pageInfo{hasNextPage endCursor}"
-                " nodes{id updatedAt content{...on Issue{number title} ...on DraftIssue{title}}"
+                " nodes{id updatedAt content{...on Issue{number title state} ...on DraftIssue{title}}"
                 ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}}}',
                 [("a", after)] if after else [])["items"]
             for i in page["nodes"]:
                 c = i.get("content") or {}
                 out.append({"id": i["id"], "title": c.get("title"), "updated": i.get("updatedAt"),
                             "status": (i.get("fieldValueByName") or {}).get("name"),
+                            "state": c.get("state"),  # OPEN / CLOSED (issues only)
                             "content": {"number": c.get("number")} if c.get("number") else {}})
             if not page["pageInfo"]["hasNextPage"]:
                 return out
@@ -276,13 +278,20 @@ def news(b):
 
 def lint(b, days=None, now=None):
     """Board hygiene (plan step 5): open cards in Now/Next/Waiting untouched
-    for LINT_DAYS (3) days, and pairs of open cards with near-equal titles."""
+    for LINT_DAYS (3) days, pairs of open cards with near-equal titles, and
+    cards whose issue state does not match the column (closed outside Done,
+    open in Done: e.g. closed or reopened in the GitHub app)."""
     import datetime
     import difflib
     days = days if days is not None else int(os.environ.get("LINT_DAYS", "3"))
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    cards = [i for i in b.items() if i.get("content", {}).get("number") and i.get("status") != "Done"]
+    every = [i for i in b.items() if i.get("content", {}).get("number")]
+    cards = [i for i in every if i.get("status") != "Done"]
     out = []
+    for i in every:
+        done, st = i.get("status") == "Done", i.get("state")
+        if st in ("OPEN", "CLOSED") and (st == "CLOSED") != done:
+            out.append(f"#{i['content']['number']} {st.lower()} but in [{i.get('status') or 'Backlog'}]: {i['title']}")
     for i in cards:
         if i.get("status") not in ("Now", "Next", "Waiting on user") or not i.get("updated"):
             continue
