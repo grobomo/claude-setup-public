@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v5
+# claude-sudo-window.sh v6
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -31,6 +31,10 @@
 #     $ gsu-run-private CMD same, output shown ONLY (e.g. a secret key)
 #     $ gsu-pause TEXT      show TEXT, wait for Enter (e.g. "copy it")
 #   In order; the first failing step stops the rest and no window opens.
+#   v6 (#70): "$ gsu-check CMD" + "$ gsu-if-ok CMD" / "$ gsu-if-fail
+#   CMD" (gates), "$ gsu-limit N" (next step's limit, min). Claude may
+#   read run.log live and stop a run with ~/.local/state/claude-setup/
+#   gsu-stop (README).
 #   Reboot: use "shutdown -r +1" (the audit must finish first).
 #   The audit compares every command sudo logged in the window against
 #   the plan's "$ sudo ..." lines and lists the gsu-run results.
@@ -49,7 +53,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v5
+VER=v6
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -86,27 +90,77 @@ expire() {
 # planted symlink would let the user overwrite any file as root).
 as_user() { runuser -u "$U" -- "$@"; }
 
-# run_steps DIR: the plan's gsu-run / gsu-run-private / gsu-pause lines
-# in order, as root. Saved output: DIR/run.log (private steps: only
-# their command line). Returns 1 at the first failing step.
+# v6 (#70): STOP file (Claude may create it; root only tests that it
+# exists) and per-step time limit. Default 10 min; "$ gsu-limit N"
+# sets N minutes (1-120) for the next step only.
+STOP_NAME=gsu-stop
+stop_asked() { [ -e "$STOP" ] || [ -L "$STOP" ]; }
+
+# run_one DIR PRIVATE CMD: run CMD as root in its own session (setsid:
+# its process group can be killed as a whole), watch it every second.
+# Normal output goes to DIR/run.log (Claude can read it live) and is
+# shown with tail; private output goes to the screen only.
+# Sets rc; why = "" | "stopped" | "time limit".
+run_one() {
+  why=""; log=$1/run.log; off=$(($(wc -c < "$log") + 1)); tp=""
+  if [ "$2" = yes ]; then setsid sh -c "$3" < /dev/null & pid=$!
+  else setsid sh -c "$3" < /dev/null >> "$log" 2>&1 & pid=$!
+    tail -c +"$off" -f --pid="$pid" "$log" & tp=$!; fi
+  t=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if stop_asked; then why=stopped; elif [ "$t" -ge "$lim" ]; then why="time limit"; fi
+    if [ -n "$why" ]; then
+      kill -TERM -- "-$pid" 2>/dev/null; sleep 2; kill -KILL -- "-$pid" 2>/dev/null; break
+    fi
+    sleep 1; t=$((t + 1))
+  done
+  set +e; wait "$pid"; rc=$?; [ -n "$tp" ] && wait "$tp"; set -e
+  [ -z "$why" ] || { [ "$rc" -ne 0 ] || rc=1; }
+}
+
+# run_steps DIR: the plan's gsu-* lines in order, as root. Saved
+# output: DIR/run.log (private steps: only their command line).
+# Gates (v6): "$ gsu-check CMD" runs CMD; its result picks which of the
+# "$ gsu-if-ok CMD" / "$ gsu-if-fail CMD" lines after it run (one
+# level). A failing check is not a failure. Returns 1 at the first
+# failing step, 5 if Claude asked to stop.
 run_steps() {
-  i=0
-  grep '^\$ gsu-\(run\|run-private\|pause\) ' "$1/plan.md" > "$1/steps.txt" || true
+  i=0; ck=""; lim=600
+  grep '^\$ gsu-\(run\|run-private\|pause\|check\|if-ok\|if-fail\|limit\) ' "$1/plan.md" > "$1/steps.txt" || true
   while IFS= read -r line <&3; do
-    i=$((i + 1)); kind=${line#\$ }; kind=${kind%% *}; cmd=${line#\$ "$kind" }
+    kind=${line#\$ }; kind=${kind%% *}; cmd=${line#\$ "$kind" }
+    if [ "$kind" = gsu-limit ]; then lim=$((cmd * 60)); continue; fi
+    i=$((i + 1))
+    if stop_asked; then
+      echo "== STOPPED by Claude before step $i" >> "$1/run.log"
+      say "" "STOPPED (Claude asked) before step $i."; return 5
+    fi
+    case "$kind" in
+      gsu-if-ok|gsu-if-fail)
+        want=ok; [ "$kind" = gsu-if-fail ] && want=fail
+        if [ "$ck" != "$want" ]; then
+          echo "== step $i skipped (check was $ck): $cmd" >> "$1/run.log"
+          say "" "step $i skipped (check was $ck): $cmd"; lim=600; continue
+        fi ;;
+    esac
     case "$kind" in
       gsu-pause)
         box "STEP $i: READ THIS" "$cmd"; say "Press Enter when done."
         read -r _ || true; echo "== step $i: pause shown: $cmd" >> "$1/run.log"; continue ;;
       gsu-run-private) box "STEP $i (output NOT saved):" "$cmd"
         echo "== step $i (private, output not saved): $cmd" >> "$1/run.log"
-        set +e; sh -c "$cmd" < /dev/null; rc=$?; set -e ;;
-      *) box "STEP $i:" "$cmd"; echo "== step $i: $cmd" >> "$1/run.log"
-        set +e; { sh -c "$cmd" < /dev/null 2>&1; echo "$?" > "$1/rc"; } | tee -a "$1/run.log"
-        rc=$(cat "$1/rc"); set -e ;;
+        run_one "$1" yes "$cmd" ;;
+      *) box "STEP $i ($kind):" "$cmd"; echo "== step $i ($kind): $cmd" >> "$1/run.log"
+        run_one "$1" no "$cmd" ;;
     esac
-    echo "== step $i exit $rc" >> "$1/run.log"
-    [ "$rc" -eq 0 ] || { say "" "STEP $i FAILED (exit $rc): $cmd"; return 1; }
+    lim=600
+    echo "== step $i exit $rc${why:+ ($why)}" >> "$1/run.log"
+    if [ "$why" = stopped ]; then say "" "STOPPED (Claude asked) during step $i."; return 5; fi
+    if [ "$kind" = gsu-check ]; then
+      if [ "$rc" -eq 0 ]; then ck=ok; else ck=fail; fi
+      say "" "check: $ck"; continue
+    fi
+    [ "$rc" -eq 0 ] || { say "" "STEP $i FAILED (exit $rc${why:+, $why}): $cmd"; return 1; }
   done 3< "$1/steps.txt"
   return 0
 }
@@ -205,7 +259,15 @@ UNITEOF
     as_user cat "$PLAN" 2>/dev/null | tr -cd '\11\12\40-\176' > "$P" || true
     [ -s "$P" ] || fail "No sudo plan from Claude:" "$PLAN"
     nsudo=$(grep -c '^\$ sudo ' "$P" || true)
-    nrun=$(grep -c '^\$ gsu-run\(-private\)\{0,1\} ' "$P" || true)
+    nrun=$(grep -c '^\$ gsu-\(run\|run-private\|check\|if-ok\|if-fail\) ' "$P" || true)
+    # v6: gsu-limit must be a plain number 1-120 (it reaches shell
+    # arithmetic); gsu-if-* needs a gsu-check above it.
+    bad=$(grep '^\$ gsu-limit ' "$P" | grep -vE '^\$ gsu-limit ([1-9]|[1-9][0-9]|1[01][0-9]|120)$' || true)
+    [ -z "$bad" ] || fail "Bad gsu-limit line (1-120 min):" "$bad"
+    first_if=$(grep -n '^\$ gsu-if-\(ok\|fail\) ' "$P" | head -n 1 | cut -d: -f1)
+    first_ck=$(grep -n '^\$ gsu-check ' "$P" | head -n 1 | cut -d: -f1)
+    [ -z "$first_if" ] || { [ -n "$first_ck" ] && [ "$first_ck" -lt "$first_if" ]; } \
+      || fail "gsu-if-ok/gsu-if-fail needs" "a gsu-check line above it."
     [ "$nsudo" -gt 0 ] || [ "$nrun" -gt 0 ] || fail "The plan lists no" "'\$ sudo ...' or" "'\$ gsu-run ...' lines."
     # v5: a plan runs once (lesson 65). Its hash is recorded at "yes";
     # the same plan again is refused, even if a step failed last time.
@@ -223,13 +285,25 @@ UNITEOF
     [ "$nrun" -gt 0 ] && [ "$nsudo" -eq 0 ] && q="$q (no window: the plan has no \$ sudo lines)?"
     say "" "$LINE" "$q" "Type yes:"
     read -r ans || ans=""
+    # v6: a stop file left from before must not stop this run
+    STOP=$H/.local/state/claude-setup/$STOP_NAME; as_user rm -f "$STOP"
     [ "$ans" = yes ] || { box "Stopped. Nothing changed."; exit 3; }
     ts=$(date +%Y%m%d-%H%M%S); start=$(date +%s); D=$LOGROOT/$ts
-    mkdir -p "$D"; chmod 750 "$D"; cp "$P" "$D/plan.md"; touch "$D/start.stamp"
+    # v6: Claude's group may READ the log live (watch), never write:
+    # dirs root-owned 750 root:GROUP, files root-owned. used-plans: 600.
+    G=$(id -gn "$U"); chgrp "$G" "$LOGROOT"; chmod 750 "$LOGROOT"
+    mkdir -p "$D"; chgrp "$G" "$D"; chmod 750 "$D"; cp "$P" "$D/plan.md"; touch "$D/start.stamp" "$D/run.log"
+    chmod 644 "$D/plan.md" "$D/run.log"
     echo "$h $ts" >> "$USED"; chmod 600 "$USED"
     if [ "$nrun" -gt 0 ]; then
       logger -t "$NAME" "gsu-run: $nrun step(s) for $U, plan $D/plan.md"
-      if ! run_steps "$D"; then
+      src=0; run_steps "$D" || src=$?
+      if [ "$src" -eq 5 ]; then
+        logger -t "$NAME" "gsu-run: stopped by Claude; rest skipped, no window"
+        audit "$ts" "$start" "stopped by Claude"
+        box "STOPPED (Claude asked)." "The rest was skipped;" "no window was opened."
+        exit 5
+      elif [ "$src" -ne 0 ]; then
         logger -t "$NAME" "gsu-run: a step failed; rest skipped, no window"
         audit "$ts" "$start" "gsu-run step failed"
         box "A STEP FAILED (above)." "The rest was skipped;" "no window was opened."

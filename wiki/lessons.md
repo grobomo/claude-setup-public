@@ -727,3 +727,10 @@ and GitHub Pages went live for ~25 min. Seen only later, when the next
 ship plan listed the file as a deletion. Fix: after any interrupted
 command, check its effects (remote state, logs) BEFORE reporting what
 happened. "Stopped" is not "did not run".
+
+## Lesson 67
+`if ! myfunc; then` hides two things: `set -e` is OFF inside myfunc
+(POSIX: commands in an if-condition never trip -e), and `!` folds
+every non-zero code into one, so "stopped" (5) and "failed" (1) look
+the same. Fix: `rc=0; myfunc || rc=$?`, then branch on rc. Found while
+building gsu v6 (#70), which needs both codes.

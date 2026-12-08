@@ -21,13 +21,28 @@ How a window works:
    you, cleaned of control codes, and that one copy is shown and run.
    v5: a plan runs once. Its hash is recorded at your "yes"; gsu
    refuses the same plan again (Claude writes a new one).
+   v6 (#70, plan wiki/plans/gsu-v6.md):
+       $ gsu-check CMD        run CMD; its result picks the lines
+       $ gsu-if-ok CMD        ...run only if the check passed
+       $ gsu-if-fail CMD      ...run only if it failed
+       $ gsu-limit N          next step's time limit, N min
+                              (1-120; default 10)
+   A failing check is not a failure. One level, no nesting. Over its
+   limit a step is killed and the rest skipped (exit 4).
+   Watch: Claude's group can READ the run log live
+   (/var/log/claude-sudo-window/<time>/run.log), never write it.
+   Stop: Claude runs `touch ~/.local/state/claude-setup/gsu-stop`;
+   gsu kills the running step, skips the rest, exit 5. Claude can
+   only stop, never start or change a step. A stop file left from
+   before is removed at your "yes".
 3. Expiry: transient timer removes the rule; at boot a cleanup unit
    removes any leftover.
 4. Audit: sudo's journal lines vs the plan; files changed in /etc;
    passwd/shadow/sudoers/authorized_keys; new setuid files. Copy in
    ~/.local/state/claude-setup/sudo-audit-latest.md; anything
    unplanned -> ALERT-sudo-window (shown by the start hook).
-Full logs: /var/log/claude-sudo-window/<time>/ (root only).
+Full logs: /var/log/claude-sudo-window/<time>/ (root-owned; v6:
+Claude's group may read new ones; used-plans stays root only).
 
 Install once (read claude-sudo-window.sh first):
     cd ~/claude-setup/modules/claude

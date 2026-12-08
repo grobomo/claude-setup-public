@@ -121,6 +121,42 @@ plan '# never confirmed\n$ gsu-run true\n'; out=$(echo no | $B grant 1 2>&1)
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "26 a plan answered no is not used up" '[ $rc -eq 0 ]'
 rm -f /etc/cswtest-once
+# v6 (#70): gates, watch, stop, time limit
+AUD() { for _ in $(seq 30); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 1; done; }
+plan '$ gsu-check true\n$ gsu-if-ok touch /etc/csw-ok\n$ gsu-if-fail touch /etc/csw-fail\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "27 gate, check passes: only the if-ok line runs" '[ $rc -eq 0 ] && [ -e /etc/csw-ok ] && [ ! -e /etc/csw-fail ]'
+rm -f /etc/csw-ok
+plan '$ gsu-check false\n$ gsu-if-ok touch /etc/csw-ok\n$ gsu-if-fail touch /etc/csw-fail\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "28 gate, check fails: only the if-fail line runs, not a failure" '[ $rc -eq 0 ] && [ ! -e /etc/csw-ok ] && [ -e /etc/csw-fail ] && [[ "$out" == *"check: fail"* ]]'
+rm -f /etc/csw-fail
+plan '$ gsu-if-ok touch /etc/csw-ok\n$ gsu-check true\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "29 gsu-if with no check above: refused, nothing ran" '[ $rc -eq 1 ] && [ ! -e /etc/csw-ok ] && [[ "$out" == *"needs"* ]]'
+plan '$ gsu-limit 1+a[$(touch /etc/csw-inj)]\n$ gsu-run true\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "30 bad gsu-limit: refused, no injection" '[ $rc -eq 1 ] && [ ! -e /etc/csw-inj ]'
+plan '$ gsu-run echo watch-me; sleep 4\n$ gsu-run touch /etc/csw-after\n'
+touch "$S/gsu-stop"; chown $U: "$S/gsu-stop"   # stale: must be cleared
+( echo yes | $B grant 1 > /tmp/csw-out 2>&1; echo $? > /tmp/csw-rc ) &
+sleep 2; L=$(LD)
+r1=$(as cat "$L/run.log" 2>&1); as sh -c "echo x >> $L/run.log" 2>/dev/null; w1=$?
+as sh -c "echo x >> $L/plan.md" 2>/dev/null; w2=$?
+check "31 watch: Claude reads run.log live, cannot write log or plan" '[[ "$r1" == *watch-me* ]] && [ $w1 -ne 0 ] && [ $w2 -ne 0 ]'
+check "31b stale stop file was cleared at yes" '[ ! -e "$S/gsu-stop" ]'
+as touch "$S/gsu-stop"; wait; rc=$(cat /tmp/csw-rc); out=$(cat /tmp/csw-out); AUD
+check "32 stop after a step: rest skipped, exit 5, audited" '[ "$rc" = 5 ] && [ ! -e /etc/csw-after ] && grep -q "stopped by Claude" "$S/sudo-audit-latest.md"'
+plan '$ gsu-run sleep 30; touch /etc/csw-late\n'
+s0=$(date +%s); ( echo yes | $B grant 1 > /tmp/csw-out 2>&1; echo $? > /tmp/csw-rc ) &
+sleep 3; as touch "$S/gsu-stop"; wait; rc=$(cat /tmp/csw-rc); dt=$(( $(date +%s) - s0 ))
+check "33 stop during a step: step killed in seconds, exit 5" '[ "$rc" = 5 ] && [ $dt -lt 15 ] && [ ! -e /etc/csw-late ]'
+plan '$ gsu-limit 1\n$ gsu-run sleep 300; touch /etc/csw-late\n$ gsu-run touch /etc/csw-after\n'
+echo "    waiting for a 1-minute step limit..."
+s0=$(date +%s); out=$(echo yes | $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s0 ))
+check "34 time limit: step killed, rest skipped, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ] && [ ! -e /etc/csw-after ] && [[ "$out" == *"time limit"* ]]'
+check "35 log dir: root-owned, group-readable only" '[ "$(stat -c %U:%a "$(LD)")" = root:750 ] && [ "$(stat -c %a /var/log/claude-sudo-window/used-plans)" = 600 ]'
+rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc
 rm -f "$S/sudo-plan.md" "$S/ALERT-sudo-window" /etc/cswtest-gsurun
 printf '# Plan\n$ sudo true\n' > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"
 

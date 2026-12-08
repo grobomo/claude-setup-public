@@ -3,6 +3,9 @@
 Status: accepted 2026-12-08 (user, #70: "Yes"). Builds on
 [0030](../decisions/0030-gsu-run-only.md) (gsu-run only).
 
+Built 2026-12-08: v6 code + tests 27-35; CI pending,
+then install by gsu.
+
 ## Ask (user, #70)
 "give your user the ability to monitor and react to gsu output ...
 decision gates into gsu that we can build into the plan and preapprove
