@@ -95,6 +95,7 @@ Plans
 - [Claude Code from the signed package repo](plans/claude-code-package-install.md)
 - [Claude as its own Unix user (#8)](plans/claude-unix-user.md)
 - [Moving Claude to its own user: steps + rollback (#8)](plans/claude-user-migration.md)
+- [Sketch pad + receptionist chat (#80)](plans/receptionist.md)
 - [Private repo becomes claude-comms (#64)](plans/comms-repo.md) -- superseded by three-repos.md
 - [Three repos: setup public, setup private, comms (#64)](plans/three-repos.md) -- done, decision 0026
 - [Logging next steps (#7)](plans/logging-next.md) -- approved: login alerts, digest, FSS, auditd group
