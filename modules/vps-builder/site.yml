@@ -15,3 +15,4 @@
     - { role: vps_auditd, tags: [auditd, logging] }
     - { role: vps_firewall, tags: [firewall] }
     - { role: vps_selinux, tags: [selinux] }
+    - { role: vps_cis_baseline, tags: [cis] }

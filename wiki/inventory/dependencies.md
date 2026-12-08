@@ -32,6 +32,7 @@ Everything we did not write. One row per component. A component is added only af
 | ansible-core (+ python3-jinja2, -pyyaml, -resolvelib, -cryptography, -packaging; git-core) | 2.16.19-2.el10 (control node); target needs only python3 | AlmaLinux AppStream | distro trust (gpgcheck); Red Hat still ships errata for 2.16 in RHEL 10 (RHBA-2026:18368, RHSA-2026:13508); upstream 2.16 is older, exact AppStream end date unconfirmed | rpm database | modules/vps-builder (planned) | [0029](../decisions/0029-ansible-for-vps-builder.md); installed 2026-12-08 02:01 |
 | rhel-system-roles | 2.4.2-0.1.el10 (control node) | AlmaLinux AppStream (Red Hat's supported Ansible roles: sshd, firewall, selinux, journald, auditd, sudo, timesync, logging, aide, ...) | distro trust (gpgcheck); needs ansible-core | rpm database | modules/vps-builder (planned) | [0029](../decisions/0029-ansible-for-vps-builder.md); installed 2026-12-08 02:01 |
 | AlmaLinux packages | as installed | AlmaLinux repos | GPG-signed (`gpgcheck=1` in `/etc/dnf/dnf.conf`) | rpm database | the server | distro trust |
+| openscap-scanner + scap-security-guide | distro, as installed (1.4.6-1.el10_3.alma.1 0.1.82-2.el10_2.alma.4) | AlmaLinux 10 AppStream | dnf GPG-signed packages | distro (rpm -V) | CIS scan here; role vps_cis_baseline on VPSes (oscap --remediate, SSG's own fixes) | 2026-12-08: official AlmaLinux packages (rule 6: distro repo); no third-party collections needed |
 
 ## How to check for known vulnerabilities
 

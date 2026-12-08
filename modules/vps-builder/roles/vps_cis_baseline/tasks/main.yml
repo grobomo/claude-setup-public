@@ -1,0 +1,54 @@
+- name: OpenSCAP scanner + SCAP Security Guide (distro packages)
+  ansible.builtin.dnf:
+    name: [openscap-scanner, scap-security-guide]
+    state: present
+
+- name: Rule list as oscap arguments
+  ansible.builtin.set_fact:
+    cis_rule_args: >-
+      {{ lookup('ansible.builtin.file', vps_cis_rules_file).splitlines()
+         | reject('match', '^\s*(#|$)') | map('trim')
+         | map('regex_replace', '^', '--rule xccdf_org.ssgproject.content_rule_') | join(' ') }}
+
+# oscap exit codes (man oscap): 0 all pass, 2 some fail, 1 error.
+- name: Scan the listed rules (before)
+  ansible.builtin.shell: >
+    oscap xccdf eval --profile {{ vps_cis_profile }} {{ cis_rule_args }} {{ vps_cis_ds }}
+    | grep -c '^Result.*fail$' || true
+  register: cis_before
+  changed_when: false
+  failed_when: cis_before.stdout is not match('^[0-9]+$')
+
+- name: Fix failing rules with SSG's own remediation (skipped when none fail)
+  ansible.builtin.shell: >
+    oscap xccdf eval --remediate --profile {{ vps_cis_profile }} {{ cis_rule_args }}
+    --results /var/log/cis-remediate-last.xml {{ vps_cis_ds }} > /var/log/cis-remediate-last.txt; test $? -ne 1
+  when: (cis_before.stdout | int) > 0 and not ansible_check_mode
+
+- name: Scan again (after)
+  ansible.builtin.shell: >
+    oscap xccdf eval --profile {{ vps_cis_profile }} {{ cis_rule_args }} {{ vps_cis_ds }}
+    | grep '^Title\|^Result' | paste - - | grep 'fail$' || true
+  register: cis_after
+  changed_when: (cis_before.stdout | int) > 0
+  check_mode: false
+
+- name: Report
+  ansible.builtin.debug:
+    msg: "before: {{ cis_before.stdout }} failing; after: {{ cis_after.stdout_lines | length }} failing {{ cis_after.stdout_lines }}"
+
+- name: sshd config still valid
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+
+- name: Reload sshd (picks up sshd rules)
+  ansible.builtin.systemd_service:
+    name: sshd
+    state: reloaded
+  when: (cis_before.stdout | int) > 0 and not ansible_check_mode
+
+- name: Drop the SSH connection; next task logs in anew
+  ansible.builtin.meta: reset_connection
+
+- name: Fresh deploy login still works
+  ansible.builtin.ping:

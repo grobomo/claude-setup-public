@@ -80,7 +80,16 @@ mode are exactly that, from distro packages only.
 - 2026-12-08 11:59 CST: inventory already on deploy. Role vps_admin_user
   applied (wheel, locked password, this server's 2 keys); rerun
   changed=0; break tests refused. Open: admin sudo on vps2 (asked, #68).
-- Next: root login off, CIS baseline, OpenSCAP before/after, CI syntax check.
+- 2026-12-08 12:04 CST: root login off (role vps_ssh_root_off, 3-min
+  auto-rollback trial; rollback break test passed).
+- 2026-12-08 14:25 CST: role vps_cis_baseline (oscap --remediate with
+  SSG's own fixes, 87 group-A rules; no extra Ansible collections):
+  58 fixed, 29 already passing; rerun 0 failing, changed=0. Full CIS
+  L1 scan vps2: pass 233, fail 59, n/a 32 (this server's first scan:
+  176/116). Held back: sshd idle timeout (phone SSH), journald
+  forward_to_syslog (log-forwarding design).
+- Next: group B one by one; same role here via gsu; CI syntax check;
+  then Claude on vps2.
 
 ## Decided 2026-12-08 (Claude: easy to undo)
 - Engine: A, Ansible ([0029](../decisions/0029-ansible-for-vps-builder.md)).
