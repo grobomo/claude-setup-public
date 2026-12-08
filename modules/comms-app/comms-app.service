@@ -1,0 +1,15 @@
+[Unit]
+Description=Comms web app on the WireGuard address (claude-setup #74)
+After=network-online.target
+
+[Service]
+# COMMS_REPO=OWNER/REPO (user-specific, not in the repo):
+EnvironmentFile=%h/.config/claude-setup/comms-app.env
+Environment=GH=%h/.local/bin/gh
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/comms-app/serve-comms-app.py
+Restart=on-failure
+RestartSec=30
+MemoryMax=60M
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,55 @@
+#!/bin/bash
+# Tests serve-comms-app.py on 127.0.0.1 with a fake gh. No network.
+# shellcheck disable=SC2016,SC2034
+S=$(cd "$(dirname "$0")/.." && pwd)/serve-comms-app.py
+T=$(mktemp -d); PID=""
+trap 'kill $PID 2>/dev/null; rm -rf "$T"' EXIT INT TERM
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+cat > "$T/gh" <<'G'
+#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[2:]
+if "-X" in a:
+    open(os.environ["POSTED"], "a").write(json.dumps(a) + "\n"); print("{}"); sys.exit(0)
+p = a[0]
+if p.startswith("repos/o/r/issues?"):
+    print(json.dumps([
+      {"number": 1, "title": "old next", "labels": [], "updated_at": "2026-01-01T00:00:00Z"},
+      {"number": 2, "title": "needs you", "labels": [], "updated_at": "2026-01-02T00:00:00Z"},
+      {"number": 3, "title": "a PR", "labels": [], "updated_at": "2026-01-03T00:00:00Z", "pull_request": {}},
+      {"number": 4, "title": "P0 next", "labels": [{"name": "P0"}], "updated_at": "2026-01-01T00:00:00Z"}]))
+elif p == "repos/o/r/issues/2":
+    print(json.dumps({"title": "needs you", "html_url": "https://github.com/o/r/issues/2", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
+elif p.startswith("repos/o/r/issues/2/comments"):
+    cs = [{"created_at": "2026-01-01T0%d:00:00Z" % i, "body": "c%d" % i} for i in range(6)]
+    cs.append({"created_at": "2026-01-02T00:00:00Z", "body": "[claude] ok?\n<!-- ask: yes|no -->"})
+    print(json.dumps(cs))
+else: sys.exit(1)
+G
+chmod +x "$T/gh"; mkdir -p "$T/st"
+printf '#1 [Next] old next\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"
+export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r BIND=127.0.0.1 PORT=18089 POSTED=$T/posted
+python3 -I "$S" > "$T/log" 2>&1 & PID=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
+U=http://127.0.0.1:18089
+out=$(curl -s $U/api/list)
+check "1 list: waiting first, then Next by P (P0 before P2), no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[2, 4, 1]" ]'
+check "2 red dot only on the waiting card" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, False, False]" ]'
+out=$(curl -s $U/api/issue/2)
+check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
+TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"n":2,"text":"yes","token":"wrong"}' $U/api/reply)
+check "4 wrong token: 403, nothing posted" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
+out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"yes\",\"token\":\"$TOK\"}" $U/api/reply)
+check "5 foreign Origin: 403" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
+out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"yes\",\"token\":\"$TOK\"}" $U/api/reply)
+check "6 good reply: posted to issue 2 as plain text" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/comments" "$POSTED" && grep -q "body=yes" "$POSTED"'
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"[claude] fake\",\"token\":\"$TOK\"}" $U/api/reply)
+check "7 cannot post as Claude ([claude] prefix refused)" '[ "$out" = 400 ]'
+out=$(curl -s -D - -o /dev/null $U/)
+check "8 CSP header self-only" '[[ "$out" == *"script-src '"'"'self'"'"'"* ]]'
+out=$(BIND=0.0.0.0 PORT=18090 python3 -I "$S" 2>&1); rc=$?
+check "9 refuses to listen on all addresses" '[ $rc -eq 2 ]'
+echo "---"; echo "passed $pass, failed $fail"
+[ "$fail" -eq 0 ]

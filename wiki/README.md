@@ -68,6 +68,7 @@ Plans
 - [Multi-Claude: several Claudes on the same projects](plans/multi-claude.md) -- draft, #68
 - [gsu v6: watch, decision gates, cancel](plans/gsu-v6.md) -- draft, #70
 - [Claude usage: see it, reduce it](plans/claude-usage.md) -- #72
+- [Comms web app (phone todo list for issues)](plans/comms-web-app.md) -- #74
 - [Lessons archive (lessons that no longer apply)](lessons-archive.md)
 - [Claude usage page (daily, auto-generated)](usage.md)
 - [Module layout (draft)](plans/modules.md)
