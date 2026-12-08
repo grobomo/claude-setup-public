@@ -66,6 +66,8 @@ Plans
 - [Wiki viewer: browse the wiki like Wikipedia from the phone](plans/wiki-viewer.md) -- draft, #69
 - [Multi-Claude: several Claudes on the same projects](plans/multi-claude.md) -- draft, #68
 - [gsu v6: watch, decision gates, cancel](plans/gsu-v6.md) -- draft, #70
+- [Claude usage: see it, reduce it](plans/claude-usage.md) -- #72
+- [Claude usage page (daily, auto-generated)](usage.md)
 - [Module layout (draft)](plans/modules.md)
 - [Install prerequisites script](plans/install-prereqs.md)
 - [Backup and disaster recovery](plans/backup-and-recovery.md)

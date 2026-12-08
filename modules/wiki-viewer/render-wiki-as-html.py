@@ -124,6 +124,13 @@ def render(wiki, out, source_url=""):
     os.makedirs(out, exist_ok=True)
     for name in ("wiki.css", "wiki.js"):
         shutil.copyfile(os.path.join(HERE, name), os.path.join(out, name))
+    for d, dirs, files in os.walk(wiki):   # images pages show (e.g. usage-chart.svg)
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        for f in files:
+            if f.lower().endswith((".svg", ".png", ".jpg", ".jpeg", ".gif")):
+                rel = os.path.relpath(os.path.join(d, f), wiki)
+                os.makedirs(os.path.join(out, os.path.dirname(rel)), exist_ok=True)
+                shutil.copyfile(os.path.join(d, f), os.path.join(out, rel))
     for p in all_pages:
         md = markdown.Markdown(extensions=["tables", "fenced_code", "toc", "sane_lists"],
                                extension_configs={"toc": {"permalink": False}})

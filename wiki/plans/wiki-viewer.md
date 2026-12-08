@@ -51,4 +51,5 @@ Order: C (GitHub Pages, no server change), then B (iSH tunnel: the
 user tests on the phone), then A (WireGuard: vet the app first).
 - C: workflow .github/workflows/publish-wiki-pages.yml (public repo
   only; renders in AlmaLinux 10; official actions pinned by commit).
-  Pages turned on 2026-12-08 (build_type=workflow).
+  LIVE 2026-12-08 04:00 CST: https://OWNER.github.io/REPO/ (real link on the #69 card)
+  (rebuilt on every push that touches wiki/).

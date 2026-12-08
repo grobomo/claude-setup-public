@@ -23,7 +23,7 @@ Checked 2026-12-08 for claude-comms#11 (backup provider choice).
 - Company size, age, funding: not stated anywhere.
 
 ## Community (Reddit, opinion, not docs)
-- 2023-08: server box-us10 offline for several days during a disk
+- 2023-08: one US storage server offline for several days during a disk
   expansion, not announced; status page promised compensation
   (r/BorgBackup 15o31jp, firsthand).
 - 2023-09: short website outage; backups kept working (r/BorgBackup

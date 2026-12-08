@@ -1,0 +1,10 @@
+[Unit]
+Description=Claude usage page (wiki/usage.md) + weekly-limit alerts (claude-setup #72)
+
+[Service]
+Type=oneshot
+# USAGE_ALERT_TARGET=OWNER/REPO#N (user-specific, not in the repo):
+EnvironmentFile=%h/.config/claude-setup/usage-report.env
+Environment=GH=%h/.local/bin/gh
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/claude/usage/report-claude-usage.py %h/claude-setup/wiki --alert ${USAGE_ALERT_TARGET}
+Nice=10

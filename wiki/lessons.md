@@ -665,6 +665,9 @@ The pre-reboot handoff said "written 00:40" and a changelog row said
 00:09. The times were guessed. A wrong time breaks the audit trail
 (which change came first?). Rule: every time label comes from `date`
 run at that moment; when copying an old event, use its log or mtime.
+Again 2026-12-08: five rows written from memory were 20-70 min off.
+Fix: write `$(date '+%Y-%m-%d %H:%M %Z')` in the same command that adds
+the row; never type a time.
 
 ## Lesson 61: a guard that matches words also matches your data (2026-12-08)
 The sudo-probe hook blocked a reminder because its TEXT contained

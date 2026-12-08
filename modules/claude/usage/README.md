@@ -1,0 +1,20 @@
+# claude/usage
+
+See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
+
+- `show-claude-statusline.py`: status line `Opus 5.5 | 5h 2% | week 86%`;
+  logs the limits (rate_limits from Claude Code, subscribers only) to
+  ~/.local/state/claude-setup/usage-limits.csv, max every 10 min.
+- `report-claude-usage.py`: hourly; tokens per day from the session
+  logs + weekly % -> wiki/usage.md and usage-chart.svg; one GitHub
+  comment when the weekly % passes 50, 75, 90 (once per week window).
+
+## First-time steps
+
+    sh install-claude-usage-report.sh OWNER/REPO#ISSUE
+
+Undo: `systemctl --user disable --now claude-usage-report.timer`;
+remove `statusLine` from ~/.claude/settings.json (backup:
+settings.json.bak-statusline).
+
+Tests: `tests/*.sh` (fakes only, no network; CI).

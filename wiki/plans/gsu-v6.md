@@ -1,6 +1,6 @@
 # Plan: gsu v6: watch, decision gates, cancel (#70)
 
-Status: draft 2026-12-08, waits on the user's OK. Builds on
+Status: accepted 2026-12-08 (user, #70: "Yes"). Builds on
 [0030](../decisions/0030-gsu-run-only.md) (gsu-run only).
 
 ## Ask (user, #70)

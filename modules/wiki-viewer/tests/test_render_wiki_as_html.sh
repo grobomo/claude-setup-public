@@ -32,6 +32,7 @@ cat > "$W/decisions/0001-x.md" <<'M'
 ## Why
 Back to [main](../README.md).
 M
+printf '<svg xmlns="http://www.w3.org/2000/svg"/>\n' > "$W/decisions/chart.svg"
 out=$(PY "$W" "$O" 2>&1); rc=$?
 check "1 exit 0, 3 pages + search page" '[ $rc -eq 0 ] && [ -f "$O/index.html" ] && [ -f "$O/plan.html" ] && [ -f "$O/decisions/0001-x.html" ] && [ -f "$O/search.html" ]'
 check "2 .md links -> .html, anchor kept, web link untouched" 'grep -q "href=\"plan.html\"" "$O/index.html" && grep -q "href=\"decisions/0001-x.html#why\"" "$O/index.html" && grep -q "href=\"https://example.com/a.md\"" "$O/index.html"'
@@ -48,5 +49,6 @@ echo "[gone](missing.md)" >> "$W/plan.md"; out=$(PY "$W" "$O" 2>&1); rc=$?
 check "11 broken link: exit 1, named, page still written" '[ $rc -eq 1 ] && [[ "$out" == *"plan.md -> missing.md"* ]] && grep -q "class=\"broken\"" "$O/plan.html"'
 out=$(PY "$T/nowhere" "$O" 2>&1); rc=$?
 check "12 no README.md: usage, exit 2" '[ $rc -eq 2 ]'
+check "13 images in the wiki are copied (same path)" '[ -f "$O/decisions/chart.svg" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

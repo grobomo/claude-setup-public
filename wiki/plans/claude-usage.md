@@ -1,0 +1,28 @@
+# Plan: see and reduce Claude usage (#72)
+
+Status: accepted 2026-12-08 (user, #72: "1 yes 2 looks good").
+
+## Goal (user, #72)
+"Is there any way to monitor claude usage and try to reduce it? Maybe
+reduce effort unless needed? Or find ways to pause without using api
+for longer periods between tasks ... how can we compare usage rates
+before and after change? Can we track stats in a graph?"
+
+## Facts (code.claude.com/docs: statusline, costs, hooks)
+- Status line input has rate_limits.five_hour / seven_day
+  (used_percentage, resets_at); subscribers only.
+- The session is re-read on every reply (cache reads): 240-300M
+  tokens/day on 12-06/07 (wiki/usage.md). Biggest cost driver.
+- A hook's `if` filter runs the hook anyway when it cannot split a
+  command (heredocs): our Haiku privacy review ran on many commands.
+- effortLevel in user settings is ignored for this model; /effort
+  works per session.
+
+## Steps
+1. DONE 2026-12-08: status line + usage page + alerts
+   (modules/claude/usage); privacy hook early exit.
+2. Idle = asleep: when every card waits on the user, end the session;
+   a no-AI timer checks GitHub and starts a fresh Claude (handoff
+   file) only when the user writes. Compare on wiki/usage.md.
+3. Lower effort for routine work (per-session /effort; check how an
+   unattended start can set it).
