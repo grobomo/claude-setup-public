@@ -59,12 +59,12 @@ Tested: a save -> restore round trip gives identical files.
 
 ## Where snapshots go (since 2026-12-07)
 
-Your ONE private repo (e.g. OWNER/claude-comms; decision 0025: it also
-holds your issues and board), never the public project: the project is
-published, your configs are not. ~/.config/claude-setup/snapshot.env:
+Your private setup repo (e.g. OWNER/claude-setup-private; decision
+0026), never the public project: the project is published, your
+configs are not. ~/.config/claude-setup/snapshot.env:
 
-    SNAPSHOT_REPO=OWNER/claude-comms
-    SNAPSHOT_LOCAL_ROOT=~/claude-comms/server   (absolute path)
+    SNAPSHOT_REPO=OWNER/claude-setup-private
+    SNAPSHOT_LOCAL_ROOT=~/claude-setup-private/server   (absolute path)
     SNAPSHOT_REPO_PATH=server
 
 A snapshot only adds or changes files under server/ and client/ (it

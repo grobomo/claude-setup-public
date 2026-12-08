@@ -1,7 +1,7 @@
 #!/bin/sh
 # install-config-snapshot.sh v2
 # Installs the daily snapshot of your Claude configs to a private GitHub repo
-# of its own (e.g. OWNER/claude-comms; never the public project),
+# of its own (e.g. OWNER/claude-setup-private; never the public project),
 # runs it once, and shows the result.
 #
 # Usage:  sh install-config-snapshot.sh OWNER/REPO
