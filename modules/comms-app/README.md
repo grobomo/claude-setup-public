@@ -20,3 +20,8 @@ Buttons: Claude ends a question comment with a hidden marker, e.g.
 `<!-- ask: yes|no -->` or `<!-- ask: a) keep|b) hide -->`.
 
 Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI).
+
+Private wiki copy (#69 c): /wiki/ serves static HTML from WIKI_HTML
+(default ~/.local/share/claude-setup/wiki-html), built by
+modules/wiki-viewer/render-wiki-as-html.py. Only files inside that
+folder (no .., no symlinks out) and only html/css/js/svg/png/txt.

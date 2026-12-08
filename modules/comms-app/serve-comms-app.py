@@ -22,6 +22,26 @@ ORDER = {"Now": 0, "Waiting on user": 1, "Next": 2, "Inbox": 3}
 REACTIONS = ("+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes")
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'"
+# #69 c: private copy of the wiki (static HTML from modules/wiki-viewer),
+# only reachable where this app is (the WireGuard address).
+WIKI = os.environ.get("WIKI_HTML", os.path.expanduser("~/.local/share/claude-setup/wiki-html"))
+WIKI_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'"
+WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
+              ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
+
+
+def wiki_file(rel):
+    """Path of a file inside WIKI for the URL part after /wiki/, or None
+    (no escaping the folder: .., symlinks out, odd types)."""
+    import urllib.parse
+    rel = urllib.parse.unquote(rel)
+    if rel == "" or rel.endswith("/"):
+        rel += "index.html"
+    root = os.path.realpath(WIKI)
+    full = os.path.realpath(os.path.join(root, rel))
+    if not full.startswith(root + os.sep) or not os.path.isfile(full):
+        return None
+    return full if os.path.splitext(full)[1] in WIKI_TYPES else None
 
 
 def gh(*args):
@@ -106,14 +126,15 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}"><h1>Claude todo</h1><ul id="list"></ul>
+<body data-token="{token}"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a></h1><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <textarea id="text" rows="3" placeholder="Type an answer"></textarea>
 <button id="send">Send</button><p id="msg"></p></div></div>
 <script src="app.js"></script></body></html>"""
 
-CSS = """html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
+CSS = """#wikilink{font-size:.7em;margin-left:.5em}
+html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em}body.lock{overflow:hidden;position:fixed;width:100%}h1{font-size:1.2em}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid #ddd;display:flex;gap:.5em}
 .dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}
@@ -167,11 +188,11 @@ load()})();"""
 class H(http.server.BaseHTTPRequestHandler):
     server_version = "comms-app"
 
-    def out(self, code, body, ctype="application/json"):
+    def out(self, code, body, ctype="application/json", csp=None):
         b = body.encode() if isinstance(body, str) else body
         self.send_response(code)
         self.send_header("Content-Type", ctype + "; charset=utf-8")
-        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Content-Security-Policy", csp or CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
@@ -187,6 +208,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, JS, "text/javascript")
             if p == "/app.css":
                 return self.out(200, CSS, "text/css")
+            if p.startswith("/wiki/"):
+                f = wiki_file(p[len("/wiki/"):])
+                if not f:
+                    return self.out(404, "not found", "text/plain")
+                with open(f, "rb") as fh:
+                    return self.out(200, fh.read(), WIKI_TYPES[os.path.splitext(f)[1]], WIKI_CSP)
             if p == "/api/list":
                 return self.out(200, json.dumps(issue_list()))
             m = re.fullmatch(r"/api/issue/(\d+)", p)
