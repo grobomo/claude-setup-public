@@ -74,8 +74,8 @@ if [ -n "$last" ] && [ $((now - last)) -lt "$Q" ]; then
 fi
 
 # Watchdog for the secretary (wiki/plans/github-secretary.md): items
-# normally reach Claude through the Monitor tool (`secretary watch`).
-# If an item has waited GRACE min (Monitor dead, session restarted),
+# reach a working Claude through the Stop hook; an idle one only here
+# (no Monitor watch since #72). If an item has waited GRACE min,
 # type a nudge. Only counts are typed, never GitHub text.
 SEC=${SECRETARY_CMD-$P/tools/secretary}
 GRACE=${SECRETARY_GRACE_MIN:-5}

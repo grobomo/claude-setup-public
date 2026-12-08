@@ -108,7 +108,7 @@ out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-list sh "$F")
 check "9b facts: board Inbox shown" '[[ "$out2" == *"Board (Inbox first"* && "$out2" == *"#5 [Inbox] user card"* ]]'
 echo "waiting 2, given 0, outbox 0, failing no, oldest 3 min" > "$T/sec-out"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F"); rm -f "$T/sec-out"
-check "9e facts: secretary queue + how to arm the Monitor watch" '[[ "$out2" == *"Secretary queue: waiting 2"* && "$out2" == *"Monitor tool"* && "$out2" == *"secretary watch"* ]]'
+check "9e facts: secretary queue, no Monitor watch (usage, #72)" '[[ "$out2" == *"Secretary queue: waiting 2"* && "$out2" == *"Do NOT start a Monitor watch"* && "$out2" != *"secretary watch"* ]]'
 printf '#!/bin/sh\necho "board: gh down" >&2; exit 1\n' > "$T/board-bad"; chmod +x "$T/board-bad"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-bad sh "$F"); rc2=$?
 check "9c facts: board fails -> one line, exit 0" '[ $rc2 -eq 0 ] && [[ "$out2" == *"Board: could not read it (board: gh down)"* ]]'

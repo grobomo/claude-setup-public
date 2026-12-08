@@ -112,12 +112,14 @@ if [ -n "$B" ]; then
   fi
 fi
 # Secretary (wiki/plans/github-secretary.md): GitHub items reach Claude
-# one at a time. Arm the Monitor watch at session start.
+# one at a time. No Monitor watch (#72: each 30-min expiry cost a full
+# turn): claude-wake.timer (no AI) wakes an idle Claude, the Stop hook
+# hands items over while Claude works.
 SEC=${SECRETARY_CMD-$P/tools/secretary}
 if [ -n "$SEC" ] && st=$(timeout 10 "$SEC" status 2>/dev/null); then
   echo "- Secretary queue: $st"
-  echo "  Start the watch now with the Monitor tool (timeout 1800000, re-arm"
-  echo "  when it ends): python3 -I $P/tools/secretary watch"
-  echo "  Then handle items one at a time: tools/secretary next."
+  echo "  Do NOT start a Monitor watch (usage, #72): claude-wake.timer wakes"
+  echo "  you when idle; the Stop hook hands items over while you work."
+  echo "  Handle items one at a time: tools/secretary next."
 fi
 exit 0

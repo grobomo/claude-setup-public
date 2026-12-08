@@ -21,7 +21,9 @@ before and after change? Can we track stats in a graph?"
 ## Steps
 1. DONE 2026-12-08: status line + usage page + alerts
    (modules/claude/usage); privacy hook early exit.
-2. Idle = asleep: when every card waits on the user, end the session;
+2. PART DONE 2026-12-08: no Monitor watch (its 30-min expiry woke me
+   each time); claude-wake.timer (no AI) already wakes an idle Claude.
+   Still to try: idle = asleep: when every card waits on the user, end the session;
    a no-AI timer checks GitHub and starts a fresh Claude (handoff
    file) only when the user writes. Compare on wiki/usage.md.
 3. Lower effort for routine work (per-session /effort; check how an
