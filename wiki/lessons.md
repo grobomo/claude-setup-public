@@ -772,3 +772,12 @@ so every card loses its status (proven on a throwaway board,
 2026-12-08). Send each existing option WITH its id, plus the new one.
 Before: save all card statuses; after: diff them. Test risky API calls
 on a throwaway copy first.
+
+## Lesson 73
+gitleaks flagged a PUBLIC key fingerprint (40 hex chars) because the
+variable name held "key" (`vps_claude_key_fpr: 31DD...`): its generic
+API-key rule matches name + high-entropy value. The same value under
+`FPR=` never tripped it. Fix: name it for what it is
+(`vps_claude_signer_fpr`), no allow-list. The scan runs after the push
+(public repo), so a real secret there would already be out: the local
+privacy scan before the push is the gate that matters.

@@ -1,7 +1,7 @@
 - name: Anthropic signing key, only if its fingerprint is the published one
   ansible.builtin.rpm_key:
     key: "{{ vps_claude_key_url }}"
-    fingerprint: "{{ vps_claude_key_fpr }}"
+    fingerprint: "{{ vps_claude_signer_fpr }}"
     state: present
 
 - name: Claude Code dnf repo (signature checked)

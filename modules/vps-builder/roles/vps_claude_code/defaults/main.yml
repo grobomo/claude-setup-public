@@ -5,4 +5,4 @@ vps_claude_repo: https://downloads.claude.ai/claude-code/rpm/stable
 vps_claude_key_url: https://downloads.claude.ai/keys/claude-code.asc
 # Published fingerprint (code.claude.com docs; also pinned in
 # modules/claude/install/verify-claude-code-install.sh).
-vps_claude_key_fpr: 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+vps_claude_signer_fpr: 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
