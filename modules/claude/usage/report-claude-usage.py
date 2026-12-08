@@ -112,14 +112,15 @@ def page(rows, wk, last):
     out = ["# Claude usage", "",
            f"Generated {now} by modules/claude/usage/report-claude-usage.py (#72).",
            "Read = the session re-read on every reply (cache reads); it is",
-           "the main cost driver. Week % = highest weekly limit seen that day.", "",
+           "the main cost driver; k/rep = average context size (k tokens) (the number\nto watch when testing a smaller context, #72). Week % = highest\nweekly limit seen that day.", "",
            "![Tokens read per day](usage-chart.svg)", "",
-           "| Day | Replies | Read M | Week % |",
-           "|---|---|---|---|"]
+           "| Day | Reply | Read M | k/rep | Wk% |",
+           "|---|---|---|---|---|"]
     for d, c in reversed(rows):
         w = f"{wk[d]:.0f}" if d in wk else ""
+        per = c['cache_read_input_tokens'] // 1000 // max(1, c['replies'])
         out.append(f"| {d[5:]} | {c['replies']} | "
-                   f"{c['cache_read_input_tokens'] / 1e6:.0f} | {w} |")
+                   f"{c['cache_read_input_tokens'] / 1e6:.0f} | {per} | {w} |")
     if last:
         out += ["", f"Weekly limit now: {last[1]:.0f}% (as of "
                 f"{time.strftime('%m-%d %H:%M', time.localtime(last[0]))}); resets "

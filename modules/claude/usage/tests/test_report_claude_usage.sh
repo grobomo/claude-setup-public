@@ -20,7 +20,7 @@ u 2026-12-02T09:00:00Z c 7000000 > "$T/p/proj/sub/agent.jsonl"
 echo "1796600000,5,40.0,1796778000" > "$T/u.csv"
 out=$(python3 -I "$S" "$T/out" 2>&1); rc=$?
 check "1 exit 0, page + chart written" '[ $rc -eq 0 ] && [ -s "$T/out/usage.md" ] && grep -q "<svg" "$T/out/usage-chart.svg"'
-check "2 same message id twice counts once" 'grep -q "^| 12-01 | 2 | 5 |" "$T/out/usage.md"'
+check "2 same message id twice counts once" 'grep -q "^| 12-01 | 2 | 5 | 2500 |" "$T/out/usage.md"'
 check "3 subfolder logs (subagents) counted" 'grep -q "^| 12-02 | 1 | 7 |" "$T/out/usage.md"'
 check "4 table fits 38 columns" '[ "$(grep "^|" "$T/out/usage.md" | awk "length>38" | wc -l)" -eq 0 ]'
 check "5 chart has no script" '! grep -qi "script" "$T/out/usage-chart.svg"'
