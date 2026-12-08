@@ -60,4 +60,5 @@ run only what the user read" holds only with it):
 
 ## Open
 - Name: `claude` (Claude decided 2026-12-08: easy to read, no clash).
-- gh login for the new user: same bot token or a new one (0004).
+- gh login: DECIDED 2026-12-08 (user, #8): move today's token to the claude
+  user (the admin user loses it). User: "you can decide that next time".

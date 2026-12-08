@@ -53,3 +53,12 @@ user tests on the phone), then A (WireGuard: vet the app first).
   only; renders in AlmaLinux 10; official actions pinned by commit).
   LIVE 2026-12-08 04:00 CST: https://OWNER.github.io/REPO/ (real link on the #69 card)
   (rebuilt on every push that touches wiki/).
+
+## Next (user, #69, 2026-12-08), after the usage reset
+- Nightly wiki review: pages changed that day, daily; all pages weekly.
+  Check facts, clarity, secrets.
+- Topic pages: a map file (lesson/decision number -> topics), a script
+  builds wiki/topics/<topic>.md (decisions, lessons, patterns); CI fails
+  if a new lesson or decision has no topic. Records stay unchanged.
+- Public-wiki risk: waiting on the user (a keep / b noindex / c gaps to
+  the private repo / b+c; Claude's pick b now).

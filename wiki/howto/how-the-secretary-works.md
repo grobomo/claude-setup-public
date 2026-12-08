@@ -1,0 +1,55 @@
+# How the GitHub "secretary" works
+
+How your GitHub messages reach Claude, and how replies get back.
+Code: tools/secretary. Design: [plans/github-secretary.md](../plans/github-secretary.md).
+Asked on claude-comms#73.
+
+## The flow
+```
+you comment on GitHub
+  |  secretary.timer, every 2 min
+  v  (no AI: plain script)
+collect: new issues + comments
+  -> local queue (SQLite, private)
+  |
+  |  Claude working: the Stop hook
+  |  hands over items between tasks
+  |  Claude idle: claude-wake.timer
+  |  (every 2 min, no AI) types
+  v  "run tools/secretary next"
+next: Claude gets ONE item
+  ... works, replies:
+done N "reply" -> outbox
+  |  secretary.timer: relay
+  v
+[claude] comment on GitHub
+```
+
+## Rules
+- Only the repo OWNER's text is queued. Bots, other people and
+  Claude's own `[claude]` comments are skipped (public repos: anyone
+  can comment; their text never reaches Claude).
+- One item at a time, highest priority first (labels P0..P4,
+  unlabelled = P2), then oldest.
+- Same issue, several comments in a row: since 2026-12-08 (#73)
+  `next` merges all waiting comments on that issue into ONE item,
+  so Claude reads them all and answers once.
+- An item stays "given" until Claude closes it: `done N "reply"`
+  (posts the reply) or `defer N "why"`.
+- GitHub is the source of truth: if replies cannot be posted for
+  over 10 min, `next` refuses until GitHub works again.
+- Reminders: `secretary remind #N WHEN "text"` queues an item at
+  that time (and notes it on the issue).
+- Every 6 h a local "deep review" item: unanswered or stale issues,
+  board drift (tools/github-review-report, tools/board lint).
+
+## Delays you can expect
+- Collect: up to 2 min after your comment.
+- Claude idle: woken after an item waited 5 min (+ up to 2 min).
+- Claude working: at the end of the current step.
+- Your reply on GitHub: up to 2 min after Claude closes the item.
+
+## Where things live
+- Queue: ~/.local/state/claude-setup/secretary.db (mode 600).
+- Timers: modules/claude/continuous-work/ (secretary, claude-wake,
+  github-review), installed by install-continuous-work.sh.

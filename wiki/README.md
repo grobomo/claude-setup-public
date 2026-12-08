@@ -111,6 +111,7 @@ How-to
 - [The three repos: where things live](howto/three-repos.md) -- read first: setup public, setup private, comms
 - [GitHub machine account for Claude](howto/set-up-claude-machine-account.md) -- phone pushes for Claude posts (#6)
 - [Set up a new VPS](howto/set-up-new-vps.md) -- add Claude's key in 7 short lines, then the builder (#68)
+- [How the GitHub secretary works](howto/how-the-secretary-works.md) -- #73
 
 ## Writing rules
 

@@ -39,3 +39,17 @@ Main risks: a small company can stop (180 days' notice softens it),
 and single-copy storage. Both are covered by keeping a SECOND backup
 copy elsewhere (3-2-1 rule) and by encrypting client-side (Borg and
 restic both do), so the provider never sees the data.
+
+## Other restic-aware options (2026-12-08, #11 follow-up)
+- Own rest-server with `--append-only` (official restic project,
+  github.com/restic/rest-server): new backups only, no delete. Not in
+  the AlmaLinux/EPEL repos (dnf: only `restic` 0.19.1 in EPEL). On
+  vps2 it would be self-run, BUT the builder's deploy key is root on
+  vps2 (#68 option a): a hacked server here could then wipe the
+  backups. Would need a separate box or no root path from here.
+- Hetzner Storage Box: SFTP/rclone-serve-restic; append-only only via
+  an SSH forced command (forum.restic.net/t/hetzner-storage-box/10360);
+  mixed reports (one restore failure) in
+  forum.restic.net/t/hetzner-storage-box-experiences/8069.
+- rsync.net: not covered by the search; from memory it offers
+  read-only ZFS snapshots: UNVERIFIED.

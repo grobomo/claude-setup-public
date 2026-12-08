@@ -28,3 +28,16 @@ before and after change? Can we track stats in a graph?"
    file) only when the user writes. Compare on wiki/usage.md.
 3. Lower effort for routine work (per-session /effort; check how an
    unattended start can set it).
+
+## Experiment: smaller context (user, #72, 2026-12-08)
+Fact: read per reply = context size, avg 160-195k/day (wiki/usage.md).
+Knob: CLAUDE_CODE_AUTO_COMPACT_WINDOW (token count, >= 100000;
+code.claude.com/docs/en/env-vars). Costs page: "/compact reads the
+conversation it summarizes", so compacting often is not free.
+1. Add "read per reply" to wiki/usage.md (the metric to compare).
+2. Window 120k for sessions started by start-claude-work.sh; run
+   1-2 days; compare read/reply and replies/day; watch quality (redo
+   rate, lost context in handoffs).
+3. Haiku subagents for bulk reading (logs, docs): their reads still
+   count, but on a cheaper model, and only the summary enters my
+   context. Try on web/doc reads first.

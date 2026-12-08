@@ -62,10 +62,10 @@ iss 62 "dependabot style issue" "x" "" Bot
 com 11 56 "first question"
 com 12 56 "[claude] my own reply"
 com 13 61 "Heartbeat is back" Bot
-com 14 57 "second question"
+com 14 59 "second question"
 out=$($S collect); rc=$?
-check "2 collect: user issue + 2 user comments; skips claude, bots, labels" '[ $rc -eq 0 ] && [ "$out" = "queued 3: #57 new issue, #56 comment, #57 comment" ]'
-check "3 new user issue adopted; each user comment reported as answered" 'grep -qx "adopt 57" $T/board.log && grep -qx "answered 56" $T/board.log && grep -qx "answered 57" $T/board.log && [ "$(wc -l < $T/board.log)" = 3 ]'
+check "2 collect: user issue + 2 user comments; skips claude, bots, labels" '[ $rc -eq 0 ] && [ "$out" = "queued 3: #57 new issue, #56 comment, #59 comment" ]'
+check "3 new user issue adopted; each user comment reported as answered" 'grep -qx "adopt 57" $T/board.log && grep -qx "answered 56" $T/board.log && grep -qx "answered 59" $T/board.log && [ "$(wc -l < $T/board.log)" = 3 ]'
 out=$($S collect)
 check "4 collect again: nothing twice" '[ "$out" = "queued 0" ]'
 # Public repos: anyone can comment. Only the repo OWNER is the user.
@@ -134,9 +134,7 @@ check "22 P0 issue first, though newer" '[[ "$out" == "ITEM "*"P0 o/r#73 issue"*
 $S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" >/dev/null
 out=$($S next); id1=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
 check "22b then P1 (issue, oldest of the P1s)" '[[ "$out" == *"P1 o/r#74 issue"* ]]'
-$S "done" "$id1" >/dev/null
-out=$($S next); id1=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
-check "22c a comment inherits its issue's P1" '[[ "$out" == *"P1 o/r#74 comment"* ]]'
+check "22c a comment on the same P1 issue comes merged with it (#73)" '[[ "$out" == *"comment on the P1 issue"* ]]'
 $S "done" "$id1" >/dev/null
 out=$($S next); id1=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
 check "22d unlabelled counts as P2, before P4" '[[ "$out" == *"P2 o/r#72"* ]]'
@@ -150,5 +148,19 @@ check "20 next gives the review with its steps" '[[ "$out" == "ITEM 1"*"review"*
 out=$($S "done" 1 "all checked"); st=$($S status)
 check "20b done with text: nothing queued for GitHub (local item)" '[[ "$out" == "item 1 done" && "$st" == *"outbox 0"* ]]'
 check "21 after done, the next review can be queued" '[ "$($S review-due)" = "review queued" ]'
+# #73: two comments in a row on one issue arrive together
+export SECRETARY_DB=$T/merge.db
+echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
+$S collect >/dev/null   # baseline
+com 901 57 "first of two"; com 902 57 "second of two"; com 903 58 "other issue"
+$S collect >/dev/null; out=$($S next); id=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
+check "25 same-issue comments merged into one item, other issue still waiting" '[[ "$out" == *"first of two"* && "$out" == *"second of two"* && "$out" != *"other issue"* && "$out" == *"(1 more waiting)"* ]]'
+out2=$($S next)
+check "26 shown again: still both comments" '[[ "$out2" == *"second of two"* ]]'
+n0=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["posted"]))' "$FAKE")
+$S "done" "$id" "one answer for both" >/dev/null; $S relay >/dev/null 2>&1
+n1=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["posted"]))' "$FAKE")
+out=$($S next)
+check "27 one reply posted; next is the other issue" '[ $((n1 - n0)) -eq 1 ] && [[ "$out" == *"other issue"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
