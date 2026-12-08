@@ -1,0 +1,66 @@
+# claude/continuous-work
+
+Directives and tools so Claude keeps working on its own until you interrupt it
+(plan: `wiki/plans/continuous-work.md`). Parts built so far: hooks (incl. `block-sudo-probes.py`, PreToolUse: refuses `sudo -n true` style window checks), the handoff, autostart + watchdog.
+
+- **Stop** (`keep-working-on-stop.py`): when Claude finishes a reply, it is told to keep
+  going with the next task (`stop-message.txt`, edit freely). Claude may stop only when its
+  reply ends with a line starting `WAITING:` (nothing left, or all of it waits on you).
+- **SessionStart** (`show-session-facts.sh`): facts that change between sessions (free
+  memory, reboot needed, last config snapshot, the project board). Rules
+  that never change stay in CLAUDE.md.
+
+Ideas taken from hook-runner and context-reset (user's earlier projects); clutter left out.
+
+## Handoff
+
+Before a planned restart or reboot, Claude writes `~/.local/state/claude-setup/handoff.md`
+(what it was doing, what to verify). The next session's start hook shows it first, then
+archives it (`handoff.md.done-<time>`), so it is acted on once. Max 6,000 characters shown.
+
+## Autostart and watchdog
+
+`claude-work.timer` (1 min after boot, then every 5 min) runs `start-claude-work.sh`:
+- a Claude holds the lock (`modules/claude/lock/cl`): nothing happens; a running Claude is never touched;
+- lock free: starts `cl --continue` in tmux session `work` with a short "read the facts and
+  handoff" prompt;
+- waits while a package manager runs, or while `~/.local/state/claude-setup/PAUSE`
+  exists (the pause expires by itself after 60 minutes);
+- after 3 starts in an hour it stops and writes `ALERT-claude-work` (the start hook shows
+  it). Log: `~/.local/state/claude-setup/claude-work.log`.
+
+User commands:
+```
+w
+```
+(= `tmux attach -t work`; leave with Ctrl-b then d). You stay attached
+when Claude restarts itself: the pane shows "Pane is dead" for up to
+20 s, then the new Claude. Before updates, pause it:
+```
+S=~/.local/state/claude-setup
+touch $S/PAUSE
+```
+
+## Safety
+
+- **Esc always wins:** Stop hooks do not run when you interrupt.
+- **Built-in brake:** after 8 blocks in a row without a tool call, Claude Code ends the turn
+  (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`).
+- **Fails open:** if the hook itself breaks, Claude is allowed to stop; the error is logged.
+- Log: `~/.cache/claude-setup/work-hooks.log (name kept)`.
+
+Source for all hook behavior: https://code.claude.com/docs/en/hooks (read 2026-12-06).
+
+## First-time steps
+
+```
+M=~/claude-setup/modules/claude
+cd $M/continuous-work
+bash tests/test_work_hooks.sh
+sh install-continuous-work.sh
+```
+Then start a new Claude session (or check `/hooks`). Undo:
+```
+sh install-continuous-work.sh undo
+```
+The installer backs up settings to `settings.json.bak-continuous-work`.

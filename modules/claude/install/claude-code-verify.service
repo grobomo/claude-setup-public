@@ -1,0 +1,7 @@
+[Unit]
+Description=Verify the Claude Code binary against the signed release manifest
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh %h/claude-setup/modules/claude/install/check-claude-code-daily.sh
+Nice=10

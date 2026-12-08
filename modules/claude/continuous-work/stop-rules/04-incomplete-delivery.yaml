@@ -1,0 +1,3 @@
+name: incomplete-delivery
+check: "Did the user's recent messages ask for something with several parts, and the reply stops after only some parts, without saying which parts are left and why?"
+action: "CONTINUE: finish the remaining parts, or list them as open with the reason."

@@ -1,0 +1,111 @@
+#!/bin/bash
+# Tests for send-heartbeat.sh and check-heartbeat.py with a fake gh
+# that keeps issues in a JSON file. No network.
+# shellcheck disable=SC2016,SC2034
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
+cat > "$T/gh" <<'G'
+#!/usr/bin/env python3
+import json, os, re, sys
+db = os.environ["DB"]; st = json.load(open(db))
+open(os.environ["CALLS"], "a").write(" ".join(sys.argv[1:]).replace("\n", "\\n") + "\n")
+a = sys.argv[2:]; path = None; meth = "GET"; f = {}; labels = []
+i = 0
+while i < len(a):
+    if a[i] == "-X": meth = a[i+1]; i += 2
+    elif a[i] == "-f":
+        k, v = a[i+1].split("=", 1)
+        if k == "labels[]": labels.append(v)
+        else: f[k] = v
+        i += 2
+    else: path = path or a[i]; i += 1
+out = None
+m = re.match(r"repos/[^/]+/[^/]+/issues(?:/(\d+))?(/comments)?(?:\?labels=(\w[\w-]*)&state=open.*)?$", path)
+n, com, lab = m.group(1), m.group(2), m.group(3)
+if lab: out = [x for x in st["issues"] if lab in x["labels"] and x["state"] == "open"]
+elif com: st["comments"].append([int(n), f["body"]]); out = {}
+elif n and meth == "PATCH":
+    x = [x for x in st["issues"] if x["number"] == int(n)][0]; x.update(f); out = x
+elif meth == "POST":
+    x = {"number": len(st["issues"]) + 1, "state": "open", "labels": labels, **f}
+    st["issues"].append(x); out = x
+json.dump(st, open(db, "w"))
+print(json.dumps(out))
+G
+chmod +x "$T/gh"
+export GH=$T/gh DB=$T/db CALLS=$T/calls REPO=o/r HEARTBEAT_REPO=o/r HEARTBEAT_ISSUE=1
+# fake secretary (never the real queue); status line from $T/secst
+export SECRETARY_CMD=$T/sec; echo "waiting 0, given 0, outbox 0, failing no, oldest 0 min" > "$T/secst"
+printf '#!/bin/sh\n[ -f %s/secst ] || exit 1\ncat %s/secst\n' "$T" "$T" > "$T/sec"; chmod +x "$T/sec"
+reset() { echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"body":"x"}],"comments":[]}' > "$DB"; : > "$CALLS"; }
+nalerts() { python3 -c 'import json,sys; print(sum(1 for x in json.load(open(sys.argv[1]))["issues"] if "server-down" in x["labels"] and x["state"]=="open"))' "$DB"; }
+chk() { python3 -I "$D/check-heartbeat.py" 2>&1; }
+
+reset; out=$(sh "$D/send-heartbeat.sh"); rc=$?
+body=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][0]["body"])' "$DB")
+check "1 send: one API call, body has epoch + utc + disk" '[ $rc -eq 0 ] && [ "$(wc -l < "$CALLS")" = 1 ] && grep -q "^last-seen-epoch: [0-9]\{10\}$" <<<"$body" && grep -q "^last-seen-utc: 20..-..-..T" <<<"$body" && grep -q "^disk-root-used: [0-9]*%$" <<<"$body"'
+check "2 send: no hostname or username in body" '! grep -qiF "$(hostname)" <<<"$body" && ! grep -qw "$(id -un)" <<<"$body"'
+out=$(HEARTBEAT_ISSUE="" sh "$D/send-heartbeat.sh" 2>&1); rc=$?
+check "3 send: no issue number -> error" '[ $rc -ne 0 ]'
+
+E0=$(sed -n 's/^last-seen-epoch: //p' <<<"$body")
+out=$(NOW=$((E0+600)) chk); rc=$?
+check "4 fresh: no alert" '[ $rc -eq 0 ] && [ "$(nalerts)" = 0 ] && [[ "$out" == *"ok: heartbeat 10 min old"* ]]'
+out=$(NOW=$((E0+7200)) chk); rc=$?
+check "5 stale: one alert opened" '[ $rc -eq 0 ] && [ "$(nalerts)" = 1 ] && [[ "$out" == *"opened alert"* ]]'
+out=$(NOW=$((E0+9000)) chk); rc=$?
+check "6 still stale: no second alert" '[ $rc -eq 0 ] && [ "$(nalerts)" = 1 ] && [[ "$out" == *"already open"* ]]'
+out=$(NOW=$((E0+60)) chk); rc=$?
+check "7 fresh again: alert commented and closed" '[ $rc -eq 0 ] && [ "$(nalerts)" = 0 ] && grep -q "comments -X POST" "$CALLS" && [[ "$out" == *"closed alert"* ]]'
+out=$(NOW=$((E0+3700)) MAX_AGE_MIN=120 chk)
+check "8 MAX_AGE_MIN respected (61 min < 120: ok)" '[ "$(nalerts)" = 0 ] && [[ "$out" == *"ok:"* ]]'
+echo '{"issues":[],"comments":[]}' > "$DB"; out=$(chk); rc=$?
+check "9 no heartbeat issue: run fails" '[ $rc -ne 0 ] && [[ "$out" == *"no open issue"* ]]'
+reset; out=$(chk); rc=$?
+check "10 no time in issue: run fails" '[ $rc -ne 0 ] && [[ "$out" == *"no last-seen-epoch"* ]]'
+# alert notifies the user: @mention + assignee (login only from env)
+echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"body":"last-seen-epoch: 100"}],"comments":[]}' > "$DB"
+NOW=99999 NOTIFY_LOGIN=someone chk >/dev/null
+al=$(python3 -c 'import json,sys; x=[i for i in json.load(open(sys.argv[1]))["issues"] if "server-down" in i["labels"]][0]; print(x["body"], "|", x.get("assignees[]",""))' "$DB")
+check "11 alert @mentions and assigns NOTIFY_LOGIN" '[[ "$al" == *"cc @someone"*"| someone" ]]'
+echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"body":"last-seen-epoch: 100"}],"comments":[]}' > "$DB"
+NOW=99999 chk >/dev/null
+al=$(python3 -c 'import json,sys; x=[i for i in json.load(open(sys.argv[1]))["issues"] if "server-down" in i["labels"]][0]; print(x["body"], "|", x.get("assignees[]",""))' "$DB")
+check "12 no NOTIFY_LOGIN: no mention, no assignee" '[[ "$al" != *"@"* ]] && [[ "$al" == *"| " ]]'
+# secretary watchdog: the heartbeat carries the last good collect
+export STATE_DIR=$T/st; mkdir -p "$STATE_DIR"; echo 1700000000 > "$STATE_DIR/secretary-last-ok"
+reset; sh "$D/send-heartbeat.sh" >/dev/null
+b2=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][0]["body"])' "$DB")
+check "13 send: body has queue-last-ok-epoch" 'grep -qx "queue-last-ok-epoch: 1700000000" <<<"$b2"'
+E1=$(sed -n 's/^last-seen-epoch: //p' <<<"$b2")
+sdown() { python3 -c 'import json,sys; print(sum(1 for x in json.load(open(sys.argv[1]))["issues"] if "secretary-down" in x["labels"] and x["state"]=="open"))' "$DB"; }
+out=$(NOW=$((E1+60)) chk)
+check "14 server alive, queue stale: one secretary-down alert" '[ "$(sdown)" = 1 ] && [[ "$out" == *"secretary-down: opened"* ]] && [ "$(nalerts)" = 0 ]'
+out=$(NOW=$((E1+120)) chk)
+check "15 still stale: no second alert" '[ "$(sdown)" = 1 ]'
+echo "$E1" > "$STATE_DIR/secretary-last-ok"; sh "$D/send-heartbeat.sh" >/dev/null
+out=$(NOW=$((E1+60)) chk)
+check "16 queue fresh again: alert closed" '[ "$(sdown)" = 0 ] && [[ "$out" == *"secretary-down: closed"* ]]'
+rm -f "$STATE_DIR/secretary-last-ok"; reset; sh "$D/send-heartbeat.sh" >/dev/null
+out=$(NOW=$((E1+60)) chk)
+check "17 no secretary on this server (none): no alert" '[ "$(sdown)" = 0 ]'
+# claude-stuck: oldest unclosed item older than 120 min while the server is alive
+stuck() { python3 -c 'import json,sys; print(sum(1 for x in json.load(open(sys.argv[1]))["issues"] if "claude-stuck" in x["labels"] and x["state"]=="open"))' "$DB"; }
+echo "waiting 2, given 1, outbox 0, failing no, oldest 150 min" > "$T/secst"
+reset; sh "$D/send-heartbeat.sh" >/dev/null
+b3=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][0]["body"])' "$DB")
+E2=$(sed -n 's/^last-seen-epoch: //p' <<<"$b3")
+check "18 send: body has queue-oldest-min from the secretary" 'grep -qx "queue-oldest-min: 150" <<<"$b3"'
+out=$(NOW=$((E2+60)) chk)
+check "19 oldest 150 > 120 min: one claude-stuck alert" '[ "$(stuck)" = 1 ] && [[ "$out" == *"claude-stuck: opened"* ]]'
+echo "waiting 0, given 0, outbox 0, failing no, oldest 0 min" > "$T/secst"; sh "$D/send-heartbeat.sh" >/dev/null
+out=$(NOW=$((E2+60)) chk)
+check "20 answered again: claude-stuck closed" '[ "$(stuck)" = 0 ] && [[ "$out" == *"claude-stuck: closed"* ]]'
+rm -f "$T/secst"; reset; sh "$D/send-heartbeat.sh" >/dev/null
+b4=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][0]["body"])' "$DB")
+out=$(NOW=$((E2+60)) chk)
+check "21 no secretary: queue-oldest-min none, no alert" 'grep -qx "queue-oldest-min: none" <<<"$b4" && [ "$(stuck)" = 0 ]'
+echo "---"; echo "passed $pass, failed $fail"
+[ $fail -eq 0 ]

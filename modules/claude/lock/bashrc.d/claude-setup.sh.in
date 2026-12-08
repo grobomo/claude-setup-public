@@ -1,0 +1,6 @@
+# Claude launchers: one Claude at a time (lock). Installed by
+# claude-setup modules/claude/lock/install-lock.sh (edit there).
+alias cl="@LOCK_DIR@/cl --continue"
+alias claude="@LOCK_DIR@/cl"
+# Watch or take over the continuous work session (Ctrl-b d leaves it running)
+alias w="tmux attach -t work"

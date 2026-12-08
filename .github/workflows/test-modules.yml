@@ -1,0 +1,201 @@
+# Tests for claude-setup modules. Private repo: uses Actions minutes
+# (Free plan: about 2,000 Linux minutes a month), so jobs are Linux only
+# and run only when their module changes.
+name: test-modules
+on:
+  push:
+    paths: ["modules/claude/sudo-window/**", "modules/system/updates/**", "modules/system/packages/**", "modules/system/maintenance/**", "modules/claude/continuous-work/**", "modules/hardening/ssh/**", "modules/hardening/openscap/**", "modules/monitoring/heartbeat/**", "modules/claude/install/**", "modules/claude/lock/**", "modules/claude/research/**", "tools/reddit", "tools/cl", "tools/claude-unattended", "modules/backup/config-snapshot/**", "tools/board", "tests/test_board.sh", "tools/ship", "tools/ship-tests.conf", "tests/test_ship.sh", "tools/secretary", "tests/test_secretary.sh", ".github/workflows/test-modules.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: shellcheck --version | head -n 2
+      - run: shellcheck modules/system/updates/*.sh modules/system/updates/tests/*.sh modules/claude/continuous-work/*.sh modules/claude/continuous-work/tests/*.sh
+      - run: shellcheck modules/claude/sudo-window/*.sh modules/claude/sudo-window/tests/*.sh
+      - run: shellcheck -s bash modules/claude/sudo-window/shell/*.sh
+      - run: shellcheck -s sh modules/system/packages/*.sh modules/system/packages/tests/*.sh modules/system/maintenance/*.sh modules/system/maintenance/tests/*.sh
+      - run: shellcheck -s sh modules/hardening/ssh/*.sh modules/hardening/openscap/*.sh modules/hardening/openscap/tests/*.sh
+      - run: shellcheck -s bash modules/hardening/ssh/tests/*.sh
+      - run: shellcheck tests/test_board.sh tests/test_ship.sh tests/test_secretary.sh
+      - run: shellcheck modules/monitoring/heartbeat/*.sh modules/monitoring/heartbeat/tests/*.sh
+      - run: shellcheck modules/claude/install/*.sh modules/claude/install/tests/*.sh
+      - run: shellcheck modules/claude/research/*.sh modules/claude/research/tests/*.sh tools/reddit
+      - run: bash modules/claude/research/tests/test_reddit.sh
+      - run: bash modules/claude/research/tests/test_web.sh
+      # lock: tests need a user systemd session (not on runners); run locally by tools/ship
+      - run: shellcheck modules/claude/lock/cl modules/claude/lock/claude-unattended modules/claude/lock/*.sh modules/claude/lock/tests/*.sh tools/cl tools/claude-unattended
+      - run: shellcheck modules/backup/config-snapshot/*.sh modules/backup/config-snapshot/tests/*.sh
+
+  updates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: almalinux:10.2   # older than current 10.3: updates pending
+            expect: "1"
+          - image: debian:12
+            expect: ""
+          - image: alpine:3.20
+            expect: ""
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: test
+        env:
+          EXPECT_PENDING: ${{ matrix.expect }}
+        run: sh modules/system/updates/tests/test_apply_system_updates.sh
+
+  continuous-work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash modules/claude/continuous-work/tests/test_work_hooks.sh
+      - run: bash modules/claude/continuous-work/tests/test_write_session_state.sh
+      - run: bash tests/test_board.sh
+      - run: bash tests/test_ship.sh
+      - run: sudo apt-get install -y -qq tmux >/dev/null
+      - run: bash modules/claude/continuous-work/tests/test_start_claude_work.sh
+      - run: bash modules/claude/continuous-work/tests/test_restart_claude_work.sh
+      - run: bash modules/claude/continuous-work/tests/test_wake_idle_claude.sh
+
+  ssh:
+    # alma: systemd-less, no login log (confirm-by-hand path);
+    # alpine: busybox syslogd (login-log path), sshd without GSSAPI.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: almalinux:10
+            install: dnf install -y -q openssh-server openssh-clients shadow-utils findutils >/dev/null
+          - image: alpine:3.20
+            install: apk add -q bash openssh openssh-server shadow findutils coreutils
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        working-directory: modules/hardening/ssh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ${{ matrix.install }}
+      - run: bash tests/test_setup_client_ssh_keys.sh
+      - run: bash tests/test_enable_ssh_key_only_login.sh
+
+  packages:
+    # installs real packages: a throwaway container. No x86_64_v2 image
+    # exists (Docker Hub, 2026-12-07), so altarch=1 forces this server's
+    # path (AlmaLinux EPEL rebuild) on the normal image.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        altarch: ["0", "1"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm -e FORCE_ALTARCH=${{ matrix.altarch }} -v "$PWD:/w" -w /w almalinux:10.2 sh modules/system/packages/tests/test_install_dev_tools.sh
+
+  podman-man-pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm -v "$PWD:/w" -w /w almalinux:10.2 sh modules/system/packages/tests/test_install_podman_and_man_pages.sh
+
+  maintenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm -v "$PWD:/w" -w /w almalinux:10.2 sh -c 'dnf -y -q install util-linux shadow-utils >/dev/null && sh modules/system/maintenance/tests/test_run_maintenance.sh'
+
+  openscap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Note: with the reference server's limits (--memory 450m --memory-swap 962m) the full
+    # scan is OOM-killed (exit 137, 2026-12-06); see modules/hardening/openscap/README.md.
+    container: almalinux:10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: dnf install -y -q time >/dev/null
+      - run: sh modules/hardening/openscap/tests/test_scan_cis_compliance.sh
+
+  sudo-window:
+    # needs root + systemd + journald: a throwaway VM, never a real server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        sudo: [default, classic]   # default = sudo-rs on new Ubuntu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: pick sudo implementation
+        run: |
+          update-alternatives --display sudo || true
+          ls -l /usr/bin/sudo* /usr/sbin/visudo* || true
+          if [ "${{ matrix.sudo }}" = classic ]; then
+            sudo update-alternatives --set sudo /usr/bin/sudo.ws
+            sudo update-alternatives --set visudo /usr/sbin/visudo.ws || true
+          fi
+          sudo -V | head -n 1
+      - run: bash modules/claude/sudo-window/tests/test_post_sudo_audits.sh
+      - run: bash modules/claude/sudo-window/tests/test_gsu_commands.sh
+      - run: sudo CI=true bash modules/claude/sudo-window/tests/test_claude_sudo_window.sh
+
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash modules/monitoring/heartbeat/tests/test_heartbeat.sh
+
+  secretary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash tests/test_secretary.sh
+
+  claude-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["almalinux:10", "debian:12", "alpine:3.20"]
+    container: ${{ matrix.image }}
+    steps:
+      - name: tools (gpg, curl, python3, bash)
+        run: |
+          if command -v dnf >/dev/null; then dnf -y -q install gnupg2 python3 curl-minimal findutils || dnf -y -q install gnupg2 python3 curl
+          elif command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y gnupg python3 curl >/dev/null
+          else apk add -q gnupg python3 curl bash; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash modules/claude/install/tests/test_verify_claude_code_install.sh
+      - run: bash modules/claude/install/tests/test_check_claude_code_daily.sh
+
+  config-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["almalinux:10", "debian:12"]
+    container: ${{ matrix.image }}
+    steps:
+      - name: tools (python3, bash, diffutils)
+        run: |
+          if command -v dnf >/dev/null; then dnf -y -q install python3 diffutils
+          else apt-get -qq update && apt-get -qq install -y python3 >/dev/null; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash modules/backup/config-snapshot/tests/test_save_personal_configs.sh
+      - run: bash modules/backup/config-snapshot/tests/test_restore_personal_configs.sh

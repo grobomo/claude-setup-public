@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Tests for tools/board with a fake gh (state in a JSON file, no network).
+# Usage: bash tests/test_board.sh
+# Checks are strings run later by eval (shellcheck cannot see inside).
+# shellcheck disable=SC2016,SC2034
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+B="python3 -I $ROOT/tools/board"
+T=$(mktemp -d)
+# Clean up even when interrupted (Lesson 28).
+trap 'rm -rf "$T"' EXIT INT TERM
+export BOARD_SNAPSHOT=$T/snap; echo '#7 [Next] old card' > "$T/snap"
+export BOARD_CONFIG=$T/board.env GH=$T/gh STATE=$T/state.json BOARD_SEEN=$T/seen.json
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+
+cat > "$T/gh" <<'STUB'
+#!/usr/bin/env python3
+import json, os, sys
+S = os.environ["STATE"]
+st = json.load(open(S)) if os.path.exists(S) else {"issues": {}, "items": [], "calls": []}
+a = sys.argv[1:]
+st["calls"].append(a)
+def opt(name): return {"Inbox": "o1", "Now": "o2", "Next": "o3", "Waiting on user": "o4", "Done": "o5"}[name]
+names = {"o1": "Inbox", "o2": "Now", "o3": "Next", "o4": "Waiting on user", "o5": "Done"}
+def arg(k): return a[a.index(k) + 1]
+out = ""
+if os.environ.get("FAKE_GH_FAIL"): print("fake gh: down", file=sys.stderr); sys.exit(1)
+if a[:2] == ["api", "graphql"]:
+    q = a[a.index("-f") + 1]
+    proj = {}
+    if 'field(name:"Status")' in q:
+        proj = {"id": "P1", "field": {"id": "F1", "options": [{"name": n, "id": opt(n)}
+                for n in ["Inbox", "Now", "Next", "Waiting on user", "Done"]]}}
+    if "items(" in q:
+        proj["items"] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
+            {"id": i["id"], "updatedAt": i.get("updated", "2026-01-01T00:00:00Z"), "content": {"number": int(i["n"]), "title": st["issues"][i["n"]]["title"]},
+             "fieldValueByName": {"name": i["status"]} if i.get("status") else None} for i in st["items"]]}
+    root = "viewer" if "viewer{" in q else "repositoryOwner"
+    out = json.dumps({"data": {root: {"projectV2": proj}}})
+elif a[:2] == ["project", "item-add"]:
+    n = arg("--url").rsplit("/", 1)[1]; iid = "I" + n
+    st["items"].append({"id": iid, "n": n}); out = json.dumps({"id": iid})
+elif a[:2] == ["project", "item-edit"]:
+    for i in st["items"]:
+        if i["id"] == arg("--id"): i["status"] = None if "--clear" in a else names[arg("--single-select-option-id")]
+elif a[:2] == ["issue", "create"]:
+    n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN"}
+    out = "https://github.com/OWNER/REPO/issues/" + n
+elif a[:2] == ["issue", "edit"]: st["issues"].setdefault(a[2], {"state": "OPEN"})["title"] = arg("--title")
+elif a[:2] == ["issue", "close"]: st["issues"][a[4].rsplit("/", 1)[-1]]["state"] = "CLOSED"
+elif a[:2] == ["issue", "reopen"]: st["issues"][a[4]]["state"] = "OPEN"
+elif a[0] == "api" and "/issues/comments" in a[1]: out = json.dumps(st.get("comments", []))
+json.dump(st, open(S, "w"))
+print(out)
+STUB
+chmod +x "$T/gh"
+title() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][sys.argv[2]]["title"])' "$STATE" "$1"; }
+state() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][sys.argv[2]]["state"])' "$STATE" "$1"; }
+
+out=$($B now "x" 2>&1); rc=$?
+check "1 no config: clear error" '[ $rc -eq 1 ] && [[ "$out" == *"no config"* ]]'
+printf 'REPO=OWNER/REPO\nDOING=1\n' > "$BOARD_CONFIG"
+
+out=$($B add Now "Doing now: setup" 2>&1); rc=$?
+check "2 add: issue + card in Now" '[ $rc -eq 0 ] && [[ "$out" == "Now: #1 Doing now: setup" ]]'
+check "2s add: snapshot gets the card, keeps others" 'grep -qx "#1 \[Now\] Doing now: setup" "$T/snap" && grep -q "^#7 " "$T/snap"'
+out=$($B now "building   the board
+hooks" 2>&1); rc=$?
+check "3 now: title set, whitespace squeezed" '[ $rc -eq 0 ] && [ "$(title 1)" = "Doing now: building the board hooks" ]'
+out=$($B now "$(printf 'x%.0s' $(seq 300))" 2>&1)
+check "4 now: title cut to 120 chars" '[ ${#out} -eq 120 ]'
+out=$($B add "waiting on user" "Answer Q1" "body" 2>&1); rc=$?
+check "5 add: status name case-insensitive" '[ $rc -eq 0 ] && [[ "$out" == "Waiting on user: #2 Answer Q1" ]]'
+out=$($B add Done "Finished thing" 2>&1)
+check "6 add Done: issue closed" '[ "$(state 3)" = CLOSED ]'
+out=$($B move 2 "done" 2>&1); rc=$?
+check "7 move to Done: closed" '[ $rc -eq 0 ] && [ "$(state 2)" = CLOSED ] && [[ "$out" == "#2 -> Done" ]]'
+check "7s move to Done: card leaves the snapshot" '! grep -q "^#2 " "$T/snap"'
+out=$($B move "#2" Next 2>&1)
+check "8 move back (#N form): reopened" '[ "$(state 2)" = OPEN ]'
+check "8s move to Next: snapshot line with title" 'grep -qx "#2 \[Next\] Answer Q1" "$T/snap"'
+$B now "building the board hooks" >/dev/null
+out=$($B list Now Next 2>&1); rc=$?
+check "9 list: only the asked columns, in order" '[ $rc -eq 0 ] && [ "$out" = "#1 [Now] Doing now: building the board hooks"$'"'"'\n'"'"'"#2 [Next] Answer Q1" ]'
+out=$($B add Later "x" 2>&1); rc=$?
+check "10 unknown status: usage error, nothing made" '[ $rc -eq 2 ] && [[ "$out" == *"unknown status"* ]] && [ "$(python3 -c "import json;print(len(json.load(open(\"$STATE\"))[\"issues\"]))")" = 3 ]'
+out=$($B move 99 Done 2>&1); rc=$?
+check "11 move unknown card: error" '[ $rc -eq 1 ] && [[ "$out" == *"not on the board"* ]]'
+out=$($B add backlog "Someday thing" 2>&1); rc=$?
+check "18 add Backlog: card with no status, issue open" '[ $rc -eq 0 ] && [ "$out" = "Backlog: #4 Someday thing" ] && [ "$(state 4)" = OPEN ] && [ "$(python3 -c "import json;print([i.get(\"status\") for i in json.load(open(\"$STATE\"))[\"items\"] if i[\"n\"]==\"4\"][0])")" = None ]'
+$B move 2 Backlog >/dev/null 2>&1; out=$($B list Backlog 2>&1); rc=$?
+check "19 move to Backlog clears status; list Backlog shows no-status cards" '[ $rc -eq 0 ] && [ "$out" = "#2 [Backlog] Answer Q1"$'"'"'\n'"'"'"#4 [Backlog] Someday thing" ] && [ "$(state 2)" = OPEN ]'
+out=$($B list Next 2>&1)
+check "20 Backlog cards are not in Next" '[[ "$out" != *"Someday"* && "$out" != *"Answer Q1"* ]]'
+out=$(FAKE_GH_FAIL=1 $B now "y" 2>&1); rc=$?
+check "12 gh fails: exit 1 with message" '[ $rc -eq 1 ] && [[ "$out" == *"failed"* ]]'
+out=$($B 2>&1); rc=$?
+check "13 no args: help, exit 2" '[ $rc -eq 2 ] && [[ "$out" == *"board now"* ]]'
+
+comment() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); c=s.setdefault("comments",[]); c.append({"id":len(c)+1,"body":sys.argv[3],"user":{"type":sys.argv[4]},"issue_url":"https://api.github.com/repos/O/R/issues/"+sys.argv[2]}); json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$1" "$2" "${3:-User}"; }
+out=$($B news 2>&1); rc=$?
+check "14 news, first call: baseline, nothing old reported" '[ $rc -eq 0 ] && [ -z "$out" ] && [ -s $T/seen.json ]'
+comment 2 "Yes after hardening works"; comment 2 "[claude] done, see CI"
+out=$($B news 2>&1)
+check "15 news: user comment shown, [claude] comment skipped" '[ "$out" = "#2 comment: Yes after hardening works" ]'
+out=$($B news 2>&1)
+check "16 news again: nothing (marked seen)" '[ -z "$out" ]'
+comment 2 "Heartbeat is back (1 min old). Closing." Bot
+out=$($B news 2>&1)
+check "16b news: bot comment (workflow) not shown as user" '[ -z "$out" ]'
+$B add Inbox "Please look at X" >/dev/null
+out=$($B news 2>&1)
+check "17 news: new Inbox card shown once" '[ "$out" = "#5 new Inbox card: Please look at X" ] && [ -z "$($B news 2>&1)" ]'
+
+$B move 2 "Waiting on user" >/dev/null; comment 2 "Answer: go with A"
+out=$($B news 2>&1)
+check "23 user comment on a waiting card: moved to Now (board + snapshot)" '[ "$out" = "#2 comment: Answer: go with A (card moved to Now)" ] && $B list Now | grep -q "^#2 \[Now\]" && grep -q "^#2 \[Now\]" "$T/snap"'
+$B add Next "Fix the firewall rules" >/dev/null; $B add Next "Fix firewall rules!" >/dev/null; $B add Next "Write backup restore drill" >/dev/null
+out=$(LINT_DAYS=100000 $B lint 2>&1); rc=$?
+check "24 lint: near-equal titles flagged, others not" '[ $rc -eq 0 ] && [ "$(echo "$out" | grep -c "may be duplicates")" = 1 ] && [[ "$out" == *"Fix the firewall rules"*"Fix firewall rules!"* ]] && [[ "$out" != *"untouched"* ]]'
+out=$(LINT_DAYS=1 $B lint 2>&1)
+check "25 lint: stale open cards in Now/Next/Waiting, not Done" '[[ "$out" == *"[Next] untouched"*"Write backup restore drill"* ]] && [[ "$out" != *"[Done]"* ]]'
+calls() { python3 -c 'import json,sys; print("\n".join(" ".join(c) for c in json.load(open(sys.argv[1]))["calls"]))' "$STATE"; }
+check "21 never the costly item-list/field-list (GraphQL budget)" '! calls | grep -qE "^project (item-list|field-list)"'
+printf 'REPO=OWNER/REPO\nDOING=1\nPROJECT_OWNER=someorg\n' > "$T/org.env"
+me=$($B list 2>&1); out=$(BOARD_CONFIG=$T/org.env $B list 2>&1); rc=$?
+check "22 named user (user or org): repositoryOwner query, same cards" '[ $rc -eq 0 ] && [ -n "$out" ] && [ "$out" = "$me" ] && calls | tail -1 | grep -q "repositoryOwner(login:\$o)" && calls | tail -1 | grep -q "o=someorg"'
+# adopt: an issue made outside the board (seen: #53, #56, #57)
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"]["90"]={"title":"made in the GitHub app","state":"OPEN"}; json.dump(s,open(sys.argv[1],"w"))' "$STATE"
+out=$($B adopt 90 2>&1); rc=$?
+check "26 adopt: off-board issue -> Inbox" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Inbox (adopted)" ] && $B list Inbox | grep -q "^#90 \[Inbox\]"'
+out=$($B adopt "#90" 2>&1)
+check "27 adopt again: no second card" '[ "$out" = "#90 already on the board" ] && [ "$(python3 -c "import json,sys; print(sum(1 for i in json.load(open(sys.argv[1]))[\"items\"] if i[\"n\"]==\"90\"))" "$STATE")" = 1 ]'
+check "28 add labels Claude's issues by-claude" 'python3 -c "import json,sys; c=json.load(open(sys.argv[1]))[\"calls\"]; sys.exit(0 if any(x[:2]==[\"issue\",\"create\"] and \"by-claude\" in x for x in c) else 1)" "$STATE"'
+# answered: the user commented on a waiting card
+$B move 90 "waiting on user" >/dev/null
+out=$($B answered 90 2>&1)
+check "29 answered: Waiting on user -> Now" '[ "$out" = "#90 -> Now (user answered)" ] && $B list Now | grep -q "^#90 "'
+out=$($B answered 90 2>&1)
+check "30 answered on a card not waiting: unchanged" '[ "$out" = "#90 unchanged" ]'
+echo "---"; echo "passed $pass, failed $fail"
+[ $fail -eq 0 ]

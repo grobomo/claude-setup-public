@@ -1,0 +1,44 @@
+# Dependencies: trusted third-party components
+
+Everything we did not write. One row per component. A component is added only after a review
+(global rule 6). Hashes let anyone confirm they have the same bytes we reviewed.
+
+## Update policy
+
+- **Cooldown:** do not adopt a release younger than 7 days (compromised releases are usually
+  caught within days). Exception: an urgent security fix, reviewed first.
+- **Pin exactly:** version + checksum, or a full commit SHA. Never a moving tag or "latest".
+- **Check for known vulnerabilities monthly** (and before any update), see below.
+
+## Components
+
+| Component | Version / pin | Source | Verified by | Hash (sha256 unless noted) | Used by | Review |
+|---|---|---|---|---|---|---|
+| gh (GitHub CLI) | 2.106.0 | github.com/cli/cli release | checksum file + `gh attestation verify` (built by cli/cli release workflow) | tarball `a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033`; binary `8b9e0e460b7373a42296b83d2683b12af7f2c6e0c7007d01252fc066acbf83cb` | `~/.local/bin/gh` | [0010](../decisions/0010-github-account.md) |
+| Claude Code | 2.1.337 | official installer (claude.ai/install.sh) | **verified** 2026-12-07: GPG-signed manifest (key fingerprint matches docs) + SHA256 match (modules/claude/install/verify-claude-code-install.sh) | binary `e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282` | everything | todo: review installer for setup script |
+| reddit-reader | commit `271feefdbe127b4f90fcd6e4114210c1b1e7d4d0` | github.com/aebrer/reddit-reader | full code read | source zip `5e19226b1b549c4230a79c622482b03482db50ccebb62571cf0a550ce67f9ec9` | `tools/reddit` | [0007](../decisions/0007-review-reddit-reader.md) |
+| curl_cffi | 0.17.0 | PyPI | hash matches PyPI; popular, active | in `~/projects/reddit-reader/requirements.lock` | reddit-reader | [0007](../decisions/0007-review-reddit-reader.md) |
+| cffi | 2.1.1 | PyPI | hash matches PyPI | in `requirements.lock` | curl_cffi | [0007](../decisions/0007-review-reddit-reader.md) |
+| certifi | 2026.11.20 | PyPI | hash matches PyPI | in `requirements.lock` | curl_cffi | [0007](../decisions/0007-review-reddit-reader.md) |
+| pycparser | 3.12 | PyPI | hash matches PyPI | in `requirements.lock` | cffi | [0007](../decisions/0007-review-reddit-reader.md) |
+| actions/checkout | v7.0.1 = commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | github.com/actions/checkout | official GitHub action; pinned by commit | (commit SHA) | ssh-key-login-setup CI | this page |
+| gitleaks | 8.30.1 (release binary, CI only; not the Action) | github.com/gitleaks/gitleaks release | sha256 in release checksums file = sha256 of download (2026-12-07); checked again in CI before running | tarball linux_x64 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb` | claude-setup CI scan-private-data.yml | [0021](../decisions/0021-gitleaks-in-ci.md); update: check security releases monthly |
+| CI container images | `alpine:latest`, `debian:stable`, `fedora:latest`, `almalinux:10`; claude-setup test-modules: `almalinux:10.2` (deliberately behind), `debian:12`, `alpine:3.20` | Docker Hub official images | **not pinned** (tags move) | - | ssh-key-login-setup CI (test only, never shipped) | todo: pin by digest |
+| epel-release-almalinux-altarch | 10-9.el10.alma_altarch | AlmaLinux extras repo | signed by AlmaLinux key c2a1e572 (already trusted); scripts read (one echo); adds key `RPM-GPG-KEY-AlmaLinux-10-EPEL-AltArch` fp 68DD137B7690F4735197C4B1B620C02335D447A6 (same bytes as repo.almalinux.org copy) | rpm `c9e68803176e66a552d857b3d950e381d2d36d2920a49d446b8a65ab269264cf` | ShellCheck | [0018](../decisions/0018-epel-almalinux-altarch.md); status: vetted, install pending |
+| ShellCheck | 0.10.0-3.el10_0.alma_altarch | AlmaLinux EPEL rebuild, pinned to `10.2` branch | signed by EPEL AltArch key 35d447a6; no scripts; deps libc/gmp/libffi (base) | rpm `a06720fa78eeb7c52b88ce2e850f9ae08a8018b471a1a9978d30391fbb8f1b6e` | local lint before push (`tools/ship`) | [0018](../decisions/0018-epel-almalinux-altarch.md); status: vetted, install pending |
+| gnupg2, git-core | distro (2.4.5 / 2.52.1) | AlmaLinux BaseOS / AppStream | distro trust (gpgcheck) | rpm database | key checks; git workflow | distro; install pending |
+| AlmaLinux packages | as installed | AlmaLinux repos | GPG-signed (`gpgcheck=1` in `/etc/dnf/dnf.conf`) | rpm database | the server | distro trust |
+
+## How to check for known vulnerabilities
+
+- **Distro packages:** `dnf updateinfo list --security` (171 updates pending on 2026-12-05;
+  applied by the setup script's first step).
+- **Python packages and Go tools:** query OSV (https://osv.dev), no install needed:
+  `curl -X POST https://api.osv.dev/v1/query -d '{"package":{"name":"cffi","ecosystem":"PyPI"},"version":"2.1.1"}'`
+- **GitHub repos:** Dependabot vulnerability alerts (enabled on ssh-key-login-setup).
+
+## Check log
+
+| Date | Scope | Result |
+|---|---|---|
+| 2026-12-06 | OSV: curl-cffi 0.17.0, cffi 2.1.1, certifi 2026.11.20, pycparser 3.12, gh 2.106.0 | 0 known vulnerabilities |

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Tests for tools/check-wiki-links.py on a throwaway wiki.
+# shellcheck disable=SC2016,SC2034
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd); C=${1:-$ROOT/tools/check-wiki-links.py}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+W=$T/w; mkdir -p "$W/plans"
+printf -- '- [A](plans/a.md)\n- [web](https://example.com/x)\n' > "$W/README.md"
+printf 'See [index](../README.md#top) and [self](#x).\n' > "$W/plans/a.md"
+out=$(python3 -I "$C" "$W"); rc=$?
+check "1 clean wiki: exit 0" '[ $rc -eq 0 ] && [[ "$out" == *"0 finding"* ]]'
+echo "orphan" > "$W/plans/b.md"
+out=$(python3 -I "$C" "$W"); rc=$?
+check "2 page not in the index: found, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"not in the index: plans/b.md"* ]]'
+printf -- '- [B](plans/b.md)\n' >> "$W/README.md"; echo "[gone](../decisions/0001-x.md)" >> "$W/plans/b.md"
+out=$(python3 -I "$C" "$W"); rc=$?
+check "3 broken relative link: found, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"broken link in plans/b.md: ../decisions/0001-x.md"* ]]'
+check "4 web links and anchors are not checked" '[[ "$out" != *"example.com"* && "$out" != *"#x"* ]]'
+echo "---"; echo "passed $pass, failed $fail"
+[ $fail -eq 0 ]

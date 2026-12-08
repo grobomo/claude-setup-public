@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Unattended Claude run with the one-at-a-time lock (wiki: lessons.md, Lesson 3).
+# - Lock busy (someone is using Claude): skip quietly, exit 75. The next run picks the work up.
+# - Lock free: run Claude headless in a systemd scope with a memory cap, so an interactive
+#   session can stop it cleanly and the kernel kills it (not you) if memory runs out.
+# Usage: claude-unattended [claude args...]     e.g. claude-unattended -p "prompt"
+set -uo pipefail
+LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
+LOG=${CLAUDE_LOCK_LOG:-$HOME/.cache/claude/lock.log}
+CLAUDE_BIN=${CLAUDE_BIN:-$HOME/.local/bin/claude}
+UNIT=${CLAUDE_UNIT:-claude-unattended}
+MEM_MAX=${CLAUDE_MEM_MAX:-350M}
+SWAP_MAX=${CLAUDE_SWAP_MAX:-250M}
+mkdir -p "$(dirname "$LOCK")" "$(dirname "$LOG")"
+log() { echo "$(date -u +%FT%TZ) unattended: $*" >> "$LOG"; }
+
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  log "SKIPPED: lock busy"
+  echo "skipped: another Claude is running" >&2
+  exit 75
+fi
+log "START $*"
+# The scope's processes inherit fd 9, so the lock lasts exactly as long as the run.
+# stdin from /dev/null: claude -p otherwise waits 3 s for piped input.
+systemd-run --user --scope --quiet --unit="$UNIT" \
+  -p MemoryMax="$MEM_MAX" -p MemorySwapMax="$SWAP_MAX" \
+  "$CLAUDE_BIN" "$@" < /dev/null
+rc=$?
+log "END rc=$rc"
+exit $rc

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Tests for tools/github-review-report with a fake gh (fixed issues and
+# comments; two pages for comments, as gh --paginate prints them).
+# shellcheck disable=SC2016,SC2034
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+S=$HERE/tools/github-review-report
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+export GH=$T/gh REVIEW_NOW=2026-12-10T00:00:00Z STALE_DAYS=3 F=$T
+iss() { printf '{"number":%s,"title":"%s","state":"%s","created_at":"2026-12-09T00:00:00Z","updated_at":"%s","closed_at":%s,"body":"%s","user":{"type":"User"},"labels":[%s]}' "$@"; }
+com() { printf '{"issue_url":"https://x/issues/%s","created_at":"%s","body":"%s","user":{"type":"%s"}}' "$@"; }
+{ echo "["
+  iss 1 answered open 2026-12-09T12:00:00Z null "q" ''; echo ","
+  iss 2 waiting open 2026-12-09T12:00:00Z null "q" ''; echo ","
+  iss 3 silent open 2026-12-09T12:00:00Z null "idea" ''; echo ","
+  iss 4 old open 2026-12-01T00:00:00Z null "q" ''; echo ","
+  iss 5 robot open 2026-12-09T12:00:00Z null "x" '{"name":"heartbeat"}'; echo ","
+  iss 6 closed closed 2026-12-09T12:00:00Z '"2026-12-09T10:00:00Z"' "q" ''; echo ","
+  iss 7 mine open 2026-12-09T12:00:00Z null "[claude] note" ''; echo ","
+  iss 8 mycard open 2026-12-09T12:00:00Z null "card" '{"name":"by-claude"}'; echo ","
+  iss 9 mycard2 open 2026-12-09T12:00:00Z null "card" '{"name":"by-claude"}'
+  echo "]"; } > "$T/issues.json"
+{ echo "["; com 1 2026-12-09T01:00:00Z "question" User; echo ","
+  com 1 2026-12-09T02:00:00Z "[claude] answer" User; echo "]"
+  echo "["; com 2 2026-12-09T01:00:00Z "[claude] asked" User; echo ","
+  com 2 2026-12-09T03:00:00Z "my answer" User; echo ","
+  com 4 2026-12-01T00:00:00Z "[claude] status" User; echo ","
+  com 5 2026-12-09T01:00:00Z "beat" User; echo ","
+  com 6 2026-12-09T11:00:00Z "reopen please" User; echo ","
+  com 9 2026-12-09T11:00:00Z "user on my card" User; echo "]"; } > "$T/comments.json"
+cat > "$T/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$3" in
+  repos/O/R/issues\?*) cat "$F/issues.json" ;;
+  repos/O/R/issues/comments\?*) cat "$F/comments.json" ;;
+  *) echo "fake gh: $*" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$T/gh"
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+out=$(python3 -I "$S" O/R); rc=$?
+check "1 runs, exit 0, header" '[ $rc -eq 0 ] && [[ "$out" == "== O/R: "* ]]'
+check "2 user comment last: UNANSWERED" '[[ "$out" == *"UNANSWERED  O/R#2 waiting"*"my answer"* ]]'
+check "3 Claude replied last: not listed" '[[ "$out" != *"O/R#1 "* ]]'
+check "4 user issue, no comment: NO-REPLY" '[[ "$out" == *"NO-REPLY    O/R#3 silent"* ]]'
+check "5 9 days quiet: STALE" '[[ "$out" == *"STALE       O/R#4 old (no activity for 9 days)"* ]]'
+check "6 automation label skipped" '[[ "$out" != *"O/R#5"* ]]'
+check "7 comment after closing: AFTER-CLOSE" '[[ "$out" == *"AFTER-CLOSE O/R#6"*"reopen please"* ]]'
+check "8 issue written by Claude, no comment: not NO-REPLY" '[[ "$out" != *"O/R#7"* ]]'
+check "9 two comment pages both read (page 2 has #2)" '[[ "$out" == *"O/R#2"* ]]'
+check "11 by-claude card, no comment: not NO-REPLY" '[[ "$out" != *"O/R#8"* ]]'
+check "12 user comment on a by-claude card: UNANSWERED" '[[ "$out" == *"UNANSWERED  O/R#9"* ]]'
+out=$(GH=false python3 -I "$S" O/R 2>&1); rc=$?
+check "10 gh fails: exit 1, said" '[ $rc -eq 1 ] && [[ "$out" == *"failed"* ]]'
+echo "---"; echo "passed $pass, failed $fail"
+[ $fail -eq 0 ]

@@ -1,0 +1,8 @@
+[Unit]
+Description=Snapshot personal Claude configs to a private GitHub repo (claude-setup)
+
+[Service]
+Type=oneshot
+# SNAPSHOT_REPO=OWNER/REPO lives here (user-specific, not in the repo):
+EnvironmentFile=%h/.config/claude-setup/snapshot.env
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/backup/config-snapshot/save-personal-configs.py

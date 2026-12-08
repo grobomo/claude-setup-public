@@ -1,0 +1,33 @@
+#!/bin/sh
+# send-heartbeat.sh: proves the server is alive. Rewrites the body of
+# one GitHub issue with the current time; check-heartbeat.py (run on
+# GitHub every 3 h) alerts when that time gets old. Plan:
+# wiki/plans/heartbeat.md (card #46).
+# Env (from ~/.config/claude-setup/heartbeat.env): HEARTBEAT_REPO
+# (OWNER/REPO), HEARTBEAT_ISSUE (number). GH (default gh).
+# Body has no hostname, IP or username (rule 8). One REST call.
+set -eu
+: "${HEARTBEAT_REPO:?set HEARTBEAT_REPO=OWNER/REPO}"
+: "${HEARTBEAT_ISSUE:?set HEARTBEAT_ISSUE=number}"
+GH=${GH:-gh}
+now=$(date +%s)
+# Age of the oldest GitHub item Claude has not closed (secretary), or none.
+qoldest() {
+  sec=${SECRETARY_CMD-$(cd "$(dirname "$0")/../../.." && pwd)/tools/secretary}
+  st=$(timeout 10 "$sec" status 2>/dev/null) || { echo none; return; }
+  echo "$st" | sed -n 's/.*oldest \([0-9][0-9]*\) min.*/\1/p' | grep . || echo none
+}
+
+pct() { df -P "$1" 2>/dev/null | awk 'NR==2{print $5}'; }
+body="Updated by the server every 15 minutes (send-heartbeat.sh).
+If this time gets old, check-heartbeat opens a server-down issue.
+
+last-seen-epoch: $now
+last-seen-utc: $(date -u -d "@$now" '+%Y-%m-%dT%H:%M:%SZ')
+disk-root-used: $(pct /)
+disk-home-used: $(pct "$HOME")
+queue-last-ok-epoch: $(cat "${STATE_DIR:-$HOME/.local/state/claude-setup}/secretary-last-ok" 2>/dev/null || echo none)
+queue-oldest-min: $(qoldest)"
+"$GH" api -X PATCH "repos/$HEARTBEAT_REPO/issues/$HEARTBEAT_ISSUE" \
+  -f body="$body" >/dev/null
+echo "heartbeat sent: $now"

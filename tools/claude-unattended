@@ -1,0 +1,3 @@
+#!/bin/sh
+# Moved to modules/claude/lock/claude-unattended (card #42); kept so old paths work.
+exec "$(dirname "$0")/../modules/claude/lock/claude-unattended" "$@"

@@ -1,0 +1,66 @@
+#!/bin/sh
+# install-heartbeat.sh v1
+# Installs the server heartbeat (card #46): a timer that updates one
+# GitHub issue every 15 min. The check runs on GitHub
+# (.github/workflows/check-heartbeat.yml in the same repo).
+#
+# Usage:  sh install-heartbeat.sh OWNER/REPO
+#         Run as your normal user. Safe to re-run.
+# Steps: checks gh login and `systemctl --user`; creates the labels
+# `heartbeat` and `server-down`; finds or creates the heartbeat issue;
+# saves repo + issue number to ~/.config/claude-setup/heartbeat.env;
+# enables the timer; sends one heartbeat now.
+# Undo:
+#   systemctl --user disable --now send-heartbeat.timer
+# Screen text fits a 38-character-wide phone screen.
+set -eu
+LINE="======================================"
+box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }
+fail() { box "PROBLEM:" "$@"; exit 1; }
+
+REPO=${1:-}
+case "$REPO" in */*) ;; *)
+  box "HOW TO RUN THIS SCRIPT" "" "sh install-heartbeat.sh \\" "  OWNER/REPO"; exit 2 ;;
+esac
+[ "$(id -u)" != 0 ] || fail "Run as your normal user."
+HERE=$(cd "$(dirname "$0")" && pwd)
+GH=${GH_BIN:-$HOME/.local/bin/gh}
+[ -x "$GH" ] || GH=$(command -v gh || true)
+[ -n "$GH" ] || fail "GitHub CLI (gh) not found."
+"$GH" auth status >/dev/null 2>&1 || fail "gh is not logged in."
+systemctl --user show-environment >/dev/null 2>&1 \
+  || fail "systemctl --user does not" "answer (see config-snapshot" "installer for the repair)."
+
+box "STEP 1 of 3: LABELS AND ISSUE"
+"$GH" label create heartbeat -R "$REPO" --force \
+  -d "Updated by the server every 15 min" >/dev/null
+"$GH" label create server-down -R "$REPO" --force \
+  -c B60205 -d "Opened by check-heartbeat" >/dev/null
+"$GH" label create secretary-down -R "$REPO" --force \
+  -c D93F0B -d "Opened by check-heartbeat: queue stalled" >/dev/null
+"$GH" label create claude-stuck -R "$REPO" --force \
+  -c FBCA04 -d "Opened by check-heartbeat: Claude not answering" >/dev/null
+N=$("$GH" issue list -R "$REPO" -l heartbeat -s open \
+  --json number -q '.[0].number')
+if [ -z "$N" ]; then
+  U=$("$GH" issue create -R "$REPO" -l heartbeat \
+    -t "Server heartbeat" -b "last-seen-epoch: 0")
+  N=${U##*/}
+fi
+echo "heartbeat issue: #$N"
+
+box "STEP 2 of 3: TIMER"
+mkdir -p "$HOME/.config/claude-setup" "$HOME/.config/systemd/user"
+printf 'HEARTBEAT_REPO=%s\nHEARTBEAT_ISSUE=%s\n' "$REPO" "$N" \
+  > "$HOME/.config/claude-setup/heartbeat.env"
+cp "$HERE/send-heartbeat.service" "$HERE/send-heartbeat.timer" \
+  "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now send-heartbeat.timer >/dev/null 2>&1 \
+  || fail "Could not enable the timer."
+echo "timer enabled (every 15 min)"
+
+box "STEP 3 of 3: FIRST HEARTBEAT"
+systemctl --user start send-heartbeat.service \
+  || fail "First heartbeat failed:" "journalctl --user -u" "send-heartbeat"
+journalctl --user -u send-heartbeat -n 1 -o cat --no-pager

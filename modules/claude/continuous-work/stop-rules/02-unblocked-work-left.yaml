@@ -1,0 +1,3 @@
+name: unblocked-work-left
+check: "Does the reply stop (last line starts with WAITING:) although the board snapshot shows a card in Now or Next that does not need the user (not an user answer, user action, or sudo), and the reply gives no reason it cannot be done now?"
+action: "CONTINUE: start that card (name it), or say in one line why it is blocked."

@@ -1,0 +1,11 @@
+# Every 2 minutes: wake an idle Claude if the user wrote on the board.
+[Unit]
+Description=Wake an idle Claude on new board activity
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

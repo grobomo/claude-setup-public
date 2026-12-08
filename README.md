@@ -1,2 +1,70 @@
-# claude-code-server-setup
-Repeatable setup for Claude Code on a fresh Linux server: scripts, tests, wiki
+# claude-setup
+
+Turn a fresh Linux server into a safe, repeatable home for Claude Code: hardened, backed up,
+and able to work while you are away. Built and run entirely from a phone.
+
+**Status: work in progress.** Public copy of a private working repo: every
+change is scanned for secrets and personal data before it is published here.
+
+## Why
+
+- **Repeatable:** if the server dies, a new one can be set up the same way, and Claude's
+  "essence" (configs, memory, history) restored.
+- **Safe:** key-only SSH, least privilege, every third-party component reviewed and pinned.
+- **Phone-first:** every instruction fits a 38-character screen; every command to copy is a
+  short complete line.
+- **Shareable:** everything is sanitized so modules can be published for others.
+
+## Layout
+
+```
+modules/
+  system/        base OS
+  hardening/     make it safe
+  claude/        Claude Code
+  integrations/  outside services
+  backup/        backup + restore
+tools/         ship, secretary, board, scanners
+wiki/          knowledge base
+```
+
+Your own configs never go in this repo: they go to a private repo of
+your own (see "Start here").
+
+Each module has its own README with first-time steps, tests, and how to undo it.
+Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
+
+## Modules
+
+- `hardening/ssh`: **built**. Device + backup keys; key-only login with auto-rollback trial.
+  Published as [ssh-key-login-setup](https://github.com/USER/ssh-key-login-setup).
+- `backup/config-snapshot`: **built**. Daily snapshot of your Claude configs (server and
+  phone/laptop) to YOUR private repo.
+- `claude/lock`: **built**, still in `tools/`. One Claude at a time.
+- `claude/research`: **built**, still in `tools/`. Reddit reader wrapper.
+- Everything else: planned, see the project board (`tools/board list`).
+
+## How we work
+
+- Plan first (`wiki/plans/`), record decisions (`wiki/decisions/`), then build one step at
+  a time.
+- Tests that touch the real thing (real sshd, real GitHub), proven by breaking the code on
+  purpose; CI on several Linux systems.
+- Every server change is logged in [wiki/server-changelog.md](wiki/server-changelog.md).
+- Lessons learned: [wiki/lessons.md](wiki/lessons.md).
+
+## Start here
+
+New to this? On your server, as your normal user:
+
+1. Fork or clone this repo to `~/claude-setup`.
+2. Create a PRIVATE repo of your own for configs, e.g.
+   `gh repo create claude-setup-personal --private --add-readme`.
+3. Run the installers you want, each module's README first; e.g.
+   `sh modules/backup/config-snapshot/install-config-snapshot.sh OWNER/claude-setup-personal`.
+4. Put your private values (deny-list, repo names) in
+   `~/.config/claude-setup/`, never in the repo.
+
+How the three repos fit together (public code, private work, private
+configs): [wiki/howto/three-repos.md](wiki/howto/three-repos.md).
+Knowledge base index: [wiki/README.md](wiki/README.md).

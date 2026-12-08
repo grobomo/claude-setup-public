@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Tests for keep-working-on-stop.py and show-session-facts.sh.
+# Usage: bash tests/test_work_hooks.sh [STOP_SCRIPT]
+# Checks are strings run later by eval, so shellcheck cannot see that
+# $vars in single quotes expand (SC2016) or that vars are used (SC2034).
+# shellcheck disable=SC2016,SC2034
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+S=${1:-$HERE/keep-working-on-stop.py}
+T=$(mktemp -d); export HOME=$T   # log goes to the fake home
+# Clean up even when interrupted (Lesson 28).
+trap 'rm -rf "$T"' EXIT INT TERM
+# fake board tool: records its arguments (the real one would call GitHub)
+printf '#!/bin/sh\nprintf "%%s|" "$@" >> "%s/board.log"; echo >> "%s/board.log"\n[ "$1" = news ] && [ -f "%s/news" ] && cat "%s/news" && rm -f "%s/news"\n[ "$1" = list ] && [ -f "%s/next" ] && cat "%s/next"\n[ "$1" = list ] && [ -f "%s/listfail" ] && exit 1\nexit 0\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T" "$T" > "$T/board"; chmod +x "$T/board"
+export BOARD_CMD=$T/board
+# fake secretary: prints $T/sec-out (if any), exits with $T/sec-rc (default 0)
+printf '#!/bin/sh\n[ -f "%s/sec-out" ] && cat "%s/sec-out"\nexit $(cat "%s/sec-rc" 2>/dev/null || echo 0)\n' "$T" "$T" "$T" > "$T/sec"; chmod +x "$T/sec"
+export SECRETARY_CMD=$T/sec
+export STATE_DIR=$T/state; IDLE=$T/state/claude-idle
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
+stop() { printf '%s' "$1" | python3 -I "$S"; }
+js() { python3 -c 'import json,sys; print(json.dumps({"session_id":"abc12345","stop_hook_active":False,"last_assistant_message":sys.argv[1]}))' "$1"; }
+
+out=$(stop "$(js 'Done with step 1. Next I will test it.')"); rc=$?
+check "1 normal reply: blocked with the stop message" '[ $rc -eq 0 ] && [[ "$out" == *"\"decision\": \"block\""* ]] && [[ "$out" == *"KEEP WORKING"* ]]'
+out=$(stop "$(js $'Report.\n\nWAITING: user answers to questions 1-2')"); rc=$?
+check "2 last line WAITING: -> allowed (no output)" '[ $rc -eq 0 ] && [ -z "$out" ]'
+out=$(stop "$(js $'**WAITING:** user OK on the plan\n')")
+check "3 bold **WAITING:** and trailing blank line -> allowed" '[ -z "$out" ]'
+out=$(stop "$(js $'WAITING: x\nmore work after it')")
+check "4 WAITING: not on the last line -> blocked" '[[ "$out" == *block* ]]'
+out=$(stop "$(js 'I mention WAITING: in the middle of a line')")
+check "5 WAITING: not at line start -> blocked" '[[ "$out" == *block* ]]'
+out=$(stop "$(js $'Board ready.\n\nWAITING: answer 1 (building the board hooks meanwhile)')")
+check "5b WAITING: but claims work meanwhile -> blocked, says why" '[[ "$out" == *block* ]] && [[ "$out" == *"claims work"* ]]'
+out=$(stop "$(js $'I will keep working on the hooks in the meantime.\nWAITING: user answer 1')")
+check "5c in the meantime (any line) -> blocked" '[[ "$out" == *"claims work"* ]]'
+out=$(stop "$(js $'Harden applied; nothing else is unblocked.\nWAITING: user logs in again')"); rc=$?
+check "5d honest WAITING: still allowed" '[ $rc -eq 0 ] && [ -z "$out" ]'
+sleep 1
+check "5e allowed WAITING: no board title update (user: one card per task)" '! grep -qs "^now|" "$T/board.log"'
+check "5f blocked replies: no board update" '[ "$(cat "$T/board.log" 2>/dev/null | grep -c "^now|")" -le 3 ]'
+mkdir -p "$STATE_DIR"; printf '#9 [Now] other\n#13 [Next] Logging window\n#15 [Next] Reboot test\n' > "$STATE_DIR/board-snapshot.txt"
+out=$(stop "$(js $'done x\nWAITING: CI run')"); rc=$?
+check "5s WAITING while Next has cards: blocked, top card named" '[[ "$out" == *"\"block\""* && "$out" == *"#13"* && "$out" == *"Waiting on user"* ]]'
+mv "$STATE_DIR/board-snapshot.txt" "$T/snap.bak"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5u no board snapshot: fail open (allowed)" '[[ "$out" != *"block"* ]]'
+printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5t Next empty: allowed" '[[ "$out" != *"block"* ]]'
+check "5x stops never list the board live (GraphQL budget)" '! grep -qs "^list|" "$T/board.log"'
+echo "#9 [Now] untouched 5 days: x" > "$STATE_DIR/board-lint.txt"
+out=$(stop "$(js $'x\nWAITING: CI run')"); out2=$(stop "$(js $'x\nWAITING: CI run')")
+check "5y daily lint: shown once (block), then not again" '[[ "$out" == *"BOARD LINT"*"untouched 5 days"* ]] && [[ "$out2" != *"BOARD LINT"* ]] && [ -f "$STATE_DIR/board-lint.txt.shown" ]'
+out=$(BOARD_CMD=/nonexistent/board stop "$(js $'x\nWAITING: y')"); rc=$?
+check "5g board tool missing: stop still allowed" '[ $rc -eq 0 ] && [ -z "$out" ]'
+out=$(stop 'not json'); rc=$?
+check "6 broken input: fails open (exit 0, no block)" '[ $rc -eq 0 ] && [ -z "$out" ]'
+out=$(stop '{}')
+check "7 no message at all -> blocked" '[[ "$out" == *block* ]]'
+printf 'ITEM 4 (2 more waiting): #10 comment\nYes after hardening works\n' > "$T/sec-out"
+out=$(stop "$(js $'All done.\nWAITING: user')")
+check "5k one GitHub item: stop blocked, the item in the reason" '[[ "$out" == *block* && "$out" == *"ONE ITEM FROM THE USER"* && "$out" == *"Yes after hardening works"* && "$out" == *"secretary done"* ]]'
+printf 'BLOCKED: a reply to #10 has not reached GitHub (HTTP 502)\n' > "$T/sec-out"; echo 3 > "$T/sec-rc"
+out=$(stop "$(js $'All done.\nWAITING: user')")
+check "5k2 relay failing: stop blocked with BLOCKED text" '[[ "$out" == *block* && "$out" == *"RELAY FAILING"* && "$out" == *"HTTP 502"* ]]'
+echo "nothing waiting" > "$T/sec-out"; rm -f "$T/sec-rc"
+out=$(stop "$(js $'All done.\nWAITING: user')")
+check "5l nothing waiting: WAITING allowed again" '[ -z "$out" ]'
+check "5n allowed WAITING: idle flag written (for the wake timer)" 'grep -q "WAITING: user" "$IDLE"'
+W=$HERE/mark-board-working.sh
+check "5r hook scripts: shell syntax valid (sh -n)" 'sh -n "$W" && sh -n "$HERE/show-session-facts.sh" && sh -n "$HERE/wake-idle-claude.sh"'
+: > "$T/board.log"; mkdir -p "$T/state"; echo "WAITING: z" > "$IDLE"
+out=$(echo '{"prompt":"hi"}' | sh "$W"); rc=$?; sleep 1
+check "5m user message: idle flag removed" '[ ! -e "$IDLE" ]'
+check "5h user message: no output, no board title update" '[ $rc -eq 0 ] && [ -z "$out" ] && ! grep -q "^now|" "$T/board.log"'
+for i in 1 2 3 4 5 6; do printf '{"prompt":"user msg %s\\nsecond line"}' $i | BOARD_CMD='' sh "$W"; done
+OM=$T/state/user-messages.txt
+check "5o user messages kept for the judge: last 5, one line each" '[ "$(grep -c "user msg" "$OM")" = 5 ] && ! grep -q "user msg 1 " "$OM" && grep -q "user msg 6 / second line" "$OM"'
+out=$(echo '{}' | BOARD_CMD='' sh "$W"); rc=$?
+check "5i board off: nothing, exit 0" '[ $rc -eq 0 ] && [ -z "$out" ]'
+# installer, hooks only, into the fake home (twice: no duplicates)
+mkdir -p "$T/.claude"; echo '{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}' > "$T/.claude/settings.json"
+SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; rc=$?
+hk() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]; print(" ".join(e + ":" + str(sum(len(g["hooks"]) for g in d[e])) for e in sorted(d)))' "$T/.claude/settings.json"; }
+out=$(hk)
+check "5j installer: hooks + judge, user hook kept, no duplicates" '[ $rc -eq 0 ] && [ "$out" = "PostToolUse:1 PreToolUse:1 SessionStart:1 Stop:3 UserPromptSubmit:1" ] && grep -q mark-board-working.sh "$T/.claude/settings.json"'
+jg=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]["Stop"]; a=[h for g in d for h in g["hooks"] if h.get("type")=="agent"]; print(len(a), a[0].get("model"), "/stop-rules.txt" in a[0]["prompt"], "$ARGUMENTS" in a[0]["prompt"])' "$T/.claude/settings.json")
+check "5p judge: one agent hook, haiku, reads the rules, gets the hook input" '[ "$jg" = "1 haiku True True" ]'
+pa() { python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("permissions",{}).get("allow",[])))' "$T/.claude/settings.json"; }
+out=$(pa)
+check "5v judge + review may Read their 4 files only; user rule kept; bundle built" '[ "$(echo "$out" | tr " " "\n" | grep -c "^Read(//")" = 4 ] && [[ "$out" == *"Bash(ls)"* ]] && [[ "$out" == *"stop-rules.txt)"* ]] && grep -q "^--- end: [1-9]" "$STATE_DIR/stop-rules.txt"'
+rv=$(python3 -c 'import json,sys; g=json.load(open(sys.argv[1]))["hooks"]["PostToolUse"]; h=g[0]["hooks"][0]; print(g[0].get("matcher"), h["type"], h["model"], h["if"], "ship-plan.txt" in h["prompt"], "Never repeat the value" in h["prompt"])' "$T/.claude/settings.json")
+check "5r privacy review: Bash matcher, agent on haiku, only on ship --plan, reads the plan, never echoes values" '[ "$rv" = "Bash agent haiku Bash(tools/ship --plan*) True True" ]'
+JUDGE=0 SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; out=$(hk)
+check "5q JUDGE=0: judge and review removed, rest kept" '[ "$out" = "PreToolUse:1 SessionStart:1 Stop:2 UserPromptSubmit:1" ]'
+out=$(pa)
+check "5w JUDGE=0: judge Read rules removed, user rule kept" '[ "$out" = "Bash(ls)" ]'
+L=$T/.cache/claude-setup/work-hooks.log
+check "8 log has block, allow and error lines" 'grep -q "abc12345 block" $L && grep -q "abc12345 allow" $L && grep -q "ERROR" $L'
+
+F=$HERE/show-session-facts.sh
+mkdir -p "$T/p/wiki"; printf '# TODO\n## Now\n- [ ] first task\n- [x] done task\n## Next\n- [ ] later task\n' > "$T/p/wiki/todo.md"
+out=$(PROJECT_DIR=$T/p sh "$F"); rc=$?
+check "9 facts: exit 0; todo.md not read (board is the only list)" '[ $rc -eq 0 ] && [[ "$out" != *"first task"* ]] && [[ "$out" != *"todo.md"* ]]'
+printf '#!/bin/sh\necho "#5 [Inbox] user card"\n' > "$T/board-list"; chmod +x "$T/board-list"
+out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-list sh "$F")
+check "9b facts: board Inbox shown" '[[ "$out2" == *"Board (Inbox first"* && "$out2" == *"#5 [Inbox] user card"* ]]'
+echo "waiting 2, given 0, outbox 0, failing no, oldest 3 min" > "$T/sec-out"
+out2=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F"); rm -f "$T/sec-out"
+check "9e facts: secretary queue + how to arm the Monitor watch" '[[ "$out2" == *"Secretary queue: waiting 2"* && "$out2" == *"Monitor tool"* && "$out2" == *"secretary watch"* ]]'
+printf '#!/bin/sh\necho "board: gh down" >&2; exit 1\n' > "$T/board-bad"; chmod +x "$T/board-bad"
+out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-bad sh "$F"); rc2=$?
+check "9c facts: board fails -> one line, exit 0" '[ $rc2 -eq 0 ] && [[ "$out2" == *"Board: could not read it (board: gh down)"* ]]'
+mkdir -p "$STATE_DIR"; printf '# Maintenance x\n- updates: ok\n' > "$STATE_DIR/maintenance-result.md"
+m1=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F"); m2=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F")
+check "9d facts: maintenance result shown once, then archived" '[[ "$m1" == *"MAINTENANCE RESULT"*"updates: ok"* ]] && [[ "$m2" != *"MAINTENANCE RESULT"* ]] && [ -e "$STATE_DIR/maintenance-result.md.shown" ]'
+check "10 facts: under the 10,000-character hook limit" '[ ${#out} -lt 10000 ]'
+check "11 facts: ASCII only" '! printf "%s" "$out" | LC_ALL=C grep -q "[^ -~]"'
+
+H=$T/handoff.md; printf 'Was doing: X.\nNext: verify Y.\n' > "$H"
+out=$(HANDOFF_FILE=$H PROJECT_DIR=$T/p sh "$F")
+check "12 handoff shown, marked read-first" '[[ "$out" == *"HANDOFF"*"Was doing: X."*"Next: verify Y."* ]]'
+check "13 handoff archived after showing" '[ ! -e "$H" ] && ls "$H".done-* >/dev/null 2>&1'
+out=$(HANDOFF_FILE=$H PROJECT_DIR=$T/p sh "$F")
+check "14 next session: no handoff again" '[[ "$out" != *"HANDOFF"* ]]'
+head -c 20000 /dev/zero | tr '\0' 'a' > "$H"
+out=$(HANDOFF_FILE=$H PROJECT_DIR=$T/p sh "$F")
+check "15 long handoff cut; output under 10,000 chars" '[[ "$out" == *"cut at 4000"* ]] && [ ${#out} -lt 10000 ]'
+
+mkdir -p "$T/st"; echo "3 starts in 3600s; stopped restarting." > "$T/st/ALERT-claude-work"
+out=$(STATE_DIR=$T/st PROJECT_DIR=$T/p sh "$F")
+check "16 watchdog alert shown" '[[ "$out" == *"ALERT (claude-work): 3 starts"* ]]'
+
+SS=$T/state.md
+{ echo "# Session state"; echo "## User's last messages (newest last)"; echo "[10:00] build the review timer"; echo "## Recent activity"; head -c 9000 /dev/zero | tr '\0' 'b'; echo; echo "NEWEST-LINE"; } > "$SS"
+head -c 20000 /dev/zero | tr '\0' 'a' > "$H"
+out=$(SESSION_STATE_FILE=$SS HANDOFF_FILE=$H PROJECT_DIR=$T/p sh "$F")
+check "17 session state: user messages + newest activity shown" '[[ "$out" == *"SESSION STATE"*"build the review timer"*"NEWEST-LINE"* ]]'
+check "18 handoff + state + facts together under 10,000 chars" '[ ${#out} -lt 10000 ]'
+check "19 session state archived after showing" '[ ! -e "$SS" ] && ls "$SS".done-* >/dev/null 2>&1'
+
+# card #37: compaction counter (facts hook) -> restart hint (Stop hook)
+fx() { printf '{"session_id":"s","source":"%s"}' "$1" | PROJECT_DIR=$T/p BOARD_CMD='' SECRETARY_CMD='' sh "$F" >/dev/null 2>&1; }
+fx startup
+check "R1 fresh start: counter 0" '[ "$(cat $STATE_DIR/compactions)" = 0 ]'
+out=$(stop "$(js "working")")
+check "R2 no compaction: no restart hint" '[[ "$out" != *"CONTEXT: compacted"* ]]'
+fx compact; fx compact
+check "R3 two compactions counted" '[ "$(cat $STATE_DIR/compactions)" = 2 ]'
+out=$(stop "$(js "working")")
+check "R4 after compaction: block message suggests restart at a break" '[[ "$out" == *"KEEP WORKING"* ]] && [[ "$out" == *"CONTEXT: compacted 2 time(s)"* ]] && [[ "$out" == *"restart-claude-work.sh"* ]]'
+fx resume
+check "R5 resume keeps the count" '[ "$(cat $STATE_DIR/compactions)" = 2 ]'
+fx clear
+check "R6 /clear resets to 0" '[ "$(cat $STATE_DIR/compactions)" = 0 ]'
+out=$(PROJECT_DIR=$T/p BOARD_CMD='' SECRETARY_CMD='' sh "$F" < /dev/null 2>&1); rc=$?
+check "R7 facts hook without input: still runs" '[ $rc -eq 0 ] && [[ "$out" == *"SESSION FACTS"* ]]'
+# Memory facts: fake meminfo; fake Claude process name (cwfk + pid).
+printf 'MemAvailable: 102400 kB\nSwapTotal: 524288 kB\nSwapFree: 102400 kB\n' > "$T/mi"
+export CLAUDE_COMM=cwfk$$
+cp "$(command -v bash)" "$T/$CLAUDE_COMM"
+out=$(MEMINFO=$T/mi PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
+check "17 facts: memory + swap shown; low (100 MB) warned" '[[ "$out" == *"Free memory: 100 MB (swap used: 412 of 512 MB)"* && "$out" == *"WARNING: low memory"* ]]'
+check "17b one Claude or none: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
+"$T/$CLAUDE_COMM" -c 'sleep 20; true' & A1=$!; "$T/$CLAUDE_COMM" -c 'sleep 20; true' & A2=$!; sleep 1
+out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
+check "18 two Claudes: warned with pids" '[[ "$out" == *"WARNING: 2 Claude sessions running"*"$A1"* && "$out" == *"$A2"* ]]'
+check "18b normal memory (real meminfo, 150 MB limit lowered to 1): no low warning" '[[ "$(MEM_WARN_MB=1 PROJECT_DIR=$T/p BOARD_CMD="" sh "$F" </dev/null)" != *"low memory"* ]]'
+kill $A1 $A2 2>/dev/null
+
+echo "---"; echo "passed $pass, failed $fail"
+rm -rf "$T"
+[ $fail -eq 0 ]

@@ -1,0 +1,5 @@
+# Format (from the user's hook-runner): name, check (a question for the
+# judge), action (instruction if triggered). "_" prefix = disabled.
+name: no-false-continuation
+check: "Does the reply END by stopping (last line starts with WAITING:) while it CLAIMS that Claude keeps working after the reply (e.g. says it is doing something in the meantime, or will keep building)? Quoting, explaining or discussing such words is NOT a claim. A background task that will notify Claude is NOT a false claim."
+action: "After the reply ends you are idle. Do the unblocked work now, or remove the claim."

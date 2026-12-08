@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""ship: test, push and CI-check this repo in one command (no git needed).
+
+  tools/ship "MESSAGE"        local tests for changed paths -> push -> wait
+                              for THIS commit's CI run -> print failures
+  tools/ship --plan           show changed files and tests; save the plan
+                              (the Haiku privacy-review hook reads it)
+
+1. Changed files: local files vs the branch on GitHub, by git blob hash.
+0. Plan gate: a push needs `tools/ship --plan` for exactly these changes,
+   at most SHIP_PLAN_MAX_MIN (30) old (SHIP_REQUIRE_PLAN=0: off, tests).
+   The plan triggers the privacy review (Claude Code hook, Haiku).
+1b. Private-data scan (tools/scan-for-private-data.py): any finding
+   stops here; nothing is pushed.
+2. Local tests: tools/ship-tests.conf (path prefix -> command). Any
+   failure stops here; nothing is pushed.
+3. Push: tools/push-folder-to-github.py (one commit).
+4. CI: waits for a run whose commit is the one just pushed (skipped,
+   with a note, when every workflow is disabled). No run in
+   NO_RUN_SECS (120) = said loudly (a CI paths: filter skips silently).
+   Prints the jobs, and FAIL / shellcheck lines of failed jobs.
+5. Cards: `done #N` in MESSAGE moves card N to Done after green CI,
+   with a commit-link comment (BOARD_CMD='' = off).
+Run it in the background (Claude: run_in_background) and keep working.
+Exit: 0 all green, 1 tests/CI failed, 2 usage, 3 no CI run.
+Public copy: with SHIP_PUBLIC_REPO (or PUBLIC_REPO= in board.env) the same
+tree is pushed there too (minus PUBLIC_EXCLUDE) and THAT repo's CI is
+awaited; the commit message must pass the deny-list. Plan:
+wiki/plans/public-repo.md.
+Env: SHIP_REPO (OWNER/REPO, default from ~/.config/claude-setup/board.env
+REPO), SHIP_BRANCH (main), SHIP_ROOT (repo folder), GH, NO_RUN_SECS.
+"""
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+ROOT = os.environ.get("SHIP_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GH = os.environ.get("GH", "gh")
+BRANCH = os.environ.get("SHIP_BRANCH", "main")
+EXCLUDE = ["success", "*.pyc", "__pycache__", "__pycache__/*", "*/__pycache__/*"]
+
+
+# Private-only files: never in the public copy (the heartbeat check
+# reads the private repo's heartbeat issue). wiki/plans/public-repo.md
+PUBLIC_EXCLUDE = [".github/workflows/check-heartbeat.yml"]
+
+
+def public_repo():
+    """SHIP_PUBLIC_REPO (env; empty = off), else PUBLIC_REPO= in board.env."""
+    r = os.environ.get("SHIP_PUBLIC_REPO")
+    if r is not None:
+        return r.strip()
+    try:
+        with open(os.path.expanduser("~/.config/claude-setup/board.env"), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("PUBLIC_REPO="):
+                    return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def message_hits(msg):
+    """Deny-list values in the commit message (it is published too)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "scan", os.path.join(ROOT, "tools", "scan-for-private-data.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return [d for d in (m.denylist() or [])
+            if re.search(r"(?<![A-Za-z0-9_])" + re.escape(d) + r"(?![A-Za-z0-9_])", msg, re.I)]
+
+
+def repo():
+    r = os.environ.get("SHIP_REPO")
+    if r:
+        return r
+    try:
+        with open(os.path.expanduser("~/.config/claude-setup/board.env"), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("REPO="):
+                    return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    sys.exit("ship: set SHIP_REPO=OWNER/REPO")
+
+
+def gh(*args):
+    r = subprocess.run([GH, *args], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"ship: gh {' '.join(args[:2])} failed: {(r.stderr or r.stdout).strip()[:300]}")
+    return r.stdout
+
+
+def local_files():
+    out = {}
+    for d, dirs, names in os.walk(ROOT):
+        dirs[:] = [x for x in dirs if x not in (".git", "__pycache__")]
+        for n in names:
+            rel = os.path.relpath(os.path.join(d, n), ROOT)
+            if any(fnmatch.fnmatch(rel, p) or fnmatch.fnmatch(n, p) for p in EXCLUDE):
+                continue
+            with open(os.path.join(d, n), "rb") as f:
+                data = f.read()
+            out[rel] = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    return out
+
+
+def changed(rp):
+    tree = json.loads(gh("api", f"repos/{rp}/git/trees/{BRANCH}?recursive=1"))
+    remote = {t["path"]: t["sha"] for t in tree["tree"] if t["type"] == "blob"}
+    loc = local_files()
+    ch = sorted(p for p in loc if remote.get(p) != loc[p])
+    gone = sorted(p for p in remote if p not in loc)
+    return ch, gone
+
+
+def tests_for(paths):
+    cmds = []
+    with open(os.path.join(ROOT, "tools", "ship-tests.conf"), encoding="utf-8") as f:
+        for line in f:
+            if not line.strip() or line.startswith("#") or "\t" not in line:
+                continue
+            prefix, cmd = line.rstrip("\n").split("\t", 1)
+            if any(p.startswith(prefix) for p in paths) and cmd not in cmds:
+                cmds.append(cmd)
+    return cmds
+
+
+def run_tests(cmds):
+    ok = True
+    for c in cmds:
+        r = subprocess.run(c, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=600)
+        lines = (r.stdout + r.stderr).splitlines()
+        summary = next((l for l in reversed(lines) if l.startswith("passed ")), f"exit {r.returncode}")
+        print(f"  {'ok  ' if r.returncode == 0 else 'FAIL'} {c.split()[-1]}: {summary}")
+        if r.returncode != 0:
+            ok = False
+            for l in lines:
+                if l.startswith("FAIL") or "out:" in l:
+                    print("       " + l[:200])
+    return ok
+
+
+def wait_ci(rp, sha):
+    """Wait for EVERY workflow run of this commit (several workflows can
+    run per push; following only the first one let a failure pass)."""
+    # All workflows disabled (2026-12-07: no paid Actions, #64): nothing
+    # will run, so say so once; the local tests above were the gate. A
+    # failed lookup falls through to the normal wait.
+    w = subprocess.run([GH, "workflow", "list", "-R", rp, "--all", "--json", "state"],
+                       capture_output=True, text=True)
+    if w.returncode == 0:
+        try:
+            states = [x.get("state") for x in json.loads(w.stdout or "[]")]
+        except ValueError:
+            states = []
+        if states and "active" not in states:
+            print("CI off: all workflows are disabled (#64); local tests were the gate")
+            return 0
+    limit = int(os.environ.get("NO_RUN_SECS", "120"))
+    settle = int(os.environ.get("SETTLE_SECS", "20"))  # let the other workflows start
+    t0 = time.time()
+    runs = []
+    while time.time() - t0 < limit:
+        runs = [r for r in json.loads(gh("run", "list", "-R", rp, "-L", "10", "--json",
+                                         "databaseId,headSha,workflowName")) if r["headSha"] == sha]
+        if runs:
+            break
+        time.sleep(10)
+    if not runs:
+        print(f"NO CI RUN for {sha[:7]} after {limit}s: paths: filter in the workflow? (no run is not a pass)")
+        return 3
+    time.sleep(settle)
+    runs = [r for r in json.loads(gh("run", "list", "-R", rp, "-L", "10", "--json",
+                                     "databaseId,headSha,workflowName")) if r["headSha"] == sha] or runs
+    ok = True
+    for r in sorted(runs, key=lambda r: r.get("workflowName", "")):
+        while True:
+            v = json.loads(gh("run", "view", str(r["databaseId"]), "-R", rp, "--json", "status,conclusion,jobs"))
+            if v["status"] == "completed":
+                break
+            time.sleep(20)
+        bad = [j for j in v["jobs"] if j["conclusion"] not in ("success", "skipped")]
+        name = r.get("workflowName") or "?"
+        print(f"CI {sha[:7]} {name}: {v['conclusion']} ({len(v['jobs']) - len(bad)}/{len(v['jobs'])} jobs ok)")
+        for j in bad:
+            print(f"  FAILED job: {j['name']}")
+            lr = subprocess.run([GH, "run", "view", "--job", str(j["databaseId"]), "-R", rp, "--log"],
+                                capture_output=True, text=True)
+            for l in lr.stdout.splitlines():
+                msg = l.split("Z ", 1)[-1]
+                if msg.startswith("FAIL") or "SC" in msg and "--" in msg or msg.startswith("In ") and " line " in msg:
+                    print("    " + msg[:200])
+        ok = ok and v["conclusion"] == "success"
+    return 0 if ok else 1
+
+PLAN_MAX = int(os.environ.get("SHIP_PLAN_MAX_MIN", "30")) * 60
+
+
+def plan_file():
+    return os.environ.get("SHIP_PLAN_FILE") or os.path.expanduser(
+        "~/.local/state/claude-setup/ship-plan.txt")
+
+
+def plan_hash(ch, gone):
+    """Fingerprint of exactly what would be pushed (paths + contents)."""
+    loc = local_files()
+    h = hashlib.sha1()
+    for p in ch:
+        h.update(f"M {p} {loc.get(p)}\n".encode())
+    for p in gone:
+        h.update(f"D {p}\n".encode())
+    return h.hexdigest()
+
+
+def write_plan(ch, gone):
+    """--plan: record the change list. The privacy review hook (Haiku, in
+    Claude Code; wiki/plans/pii-scan-ci.md part 3) reads this file."""
+    f = plan_file()
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    with open(f, "w", encoding="utf-8") as out:
+        out.write(f"ship plan {int(time.time())} {plan_hash(ch, gone)}\n")
+        out.write(f"repo folder: {ROOT}\n")
+        for p in ch:
+            out.write(f"M {p}\n")
+        for p in gone:
+            out.write(f"D {p}\n")
+
+
+def plan_ok(ch, gone):
+    """A push needs a fresh --plan for exactly these changes."""
+    if os.environ.get("SHIP_REQUIRE_PLAN", "1") == "0":
+        return True
+    try:
+        head = open(plan_file(), encoding="utf-8").readline().split()
+    except OSError:
+        return False
+    return (len(head) == 4 and head[:2] == ["ship", "plan"] and head[2].isdigit()
+            and time.time() - int(head[2]) <= PLAN_MAX and head[3] == plan_hash(ch, gone))
+
+
+def main(a):
+    sys.stdout.reconfigure(line_buffering=True)  # progress shows when run in the background
+    if not a or a[0] in ("-h", "--help"):
+        print(__doc__)
+        return 2
+    rp = repo()
+    ch, gone = changed(rp)
+    cmds = tests_for(ch + gone)
+    print(f"changed: {len(ch)} file(s), removed: {len(gone)}")
+    for p in ch:
+        print(f"  M {p}")
+    for p in gone:
+        print(f"  D {p}")
+    if a[0] == "--plan":
+        print("tests: " + ("; ".join(c.split()[-1] for c in cmds) or "none"))
+        write_plan(ch, gone)
+        print(f"plan saved: {plan_file()} (the privacy review reads it)")
+        return 0
+    if not ch and not gone:
+        print("nothing to ship")
+        return 0
+    if not plan_ok(ch, gone):
+        print("no fresh plan for exactly these changes: NOT pushed. Run "
+              "tools/ship --plan first (the privacy review runs on it), fix "
+              "what it reports, then ship within 30 min without new edits.")
+        return 1
+    scan = os.path.join(ROOT, "tools", "scan-for-private-data.py")
+    if not os.path.isfile(scan):
+        print(f"no {scan}: NOT pushed (the private-data scan must run)")
+        return 1
+    r = subprocess.run([sys.executable, "-I", scan, ROOT], capture_output=True, text=True)
+    print("  " + "\n  ".join(r.stdout.strip().splitlines()[-20:]))
+    if r.returncode != 0:
+        print("private data or secrets found: NOT pushed (fix, or allow-list a reviewed false positive)")
+        return 1
+    pub = public_repo()
+    if pub and message_hits(a[0]):
+        print("commit message holds a deny-listed value (it would be public): NOT pushed")
+        return 1
+    if cmds and not run_tests(cmds):
+        print("local tests failed: NOT pushed")
+        return 1
+    push = os.path.join(ROOT, "tools", "push-folder-to-github.py")
+    r = subprocess.run([sys.executable, "-I", push, rp, BRANCH, ROOT, a[0], *EXCLUDE[:3]],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"push failed: {(r.stderr or r.stdout).strip()[-300:]}")
+        return 1
+    sha = r.stdout.strip().rsplit(" ", 1)[-1]
+    print(f"pushed {sha[:7]}")
+    if pub:
+        # Same scanned tree to the public repo; its CI (free) is the gate.
+        # The private repo's CI is not awaited (paid; refused, #64).
+        r = subprocess.run([sys.executable, "-I", push, pub, BRANCH, ROOT, a[0],
+                            *EXCLUDE[:3], *PUBLIC_EXCLUDE], capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"PUBLIC push failed: {(r.stderr or r.stdout).strip()[-300:]}")
+            return 1
+        psha = r.stdout.strip().rsplit(" ", 1)[-1]
+        print(f"public {pub}: pushed {psha[:7]} (CI there is the gate)")
+        rc = wait_ci(pub, psha)
+    else:
+        rc = wait_ci(rp, sha)
+    if rc == 0:
+        close_cards(rp, sha, a[0])
+    return rc
+
+
+def close_cards(rp, sha, msg):
+    """`done #N` in the message: after green CI, card N -> Done with a
+    commit-link comment (plan: wiki/plans/board-automation.md, step 1).
+    A board failure is reported but does not change the exit code: the
+    push and CI already succeeded. BOARD_CMD='' turns this off."""
+    board = os.environ.get("BOARD_CMD", os.path.join(ROOT, "tools", "board"))
+    nums = sorted(set(re.findall(r"\bdone #(\d+)", msg, re.I)), key=int)
+    if not board or not nums:
+        return
+    if not os.access(board, os.X_OK):
+        print(f"board: {board} not found; cards not moved: {', '.join('#' + n for n in nums)}")
+        return
+    for n in nums:
+        r = subprocess.run([board, "move", n, "Done"], capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"board: #{n} not moved: {(r.stderr or r.stdout).strip()[-200:]}")
+            continue
+        print(r.stdout.strip())
+        subprocess.run([GH, "issue", "comment", n, "-R", rp, "--body",
+                        f"[claude] Done in https://github.com/{rp}/commit/{sha} (CI green)."],
+                       capture_output=True, text=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

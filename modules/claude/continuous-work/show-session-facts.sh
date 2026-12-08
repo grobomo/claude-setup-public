@@ -1,0 +1,123 @@
+#!/bin/sh
+# SessionStart hook: tells Claude the facts that change between sessions.
+# Rules that never change belong in CLAUDE.md, not here.
+# Claude Code adds this script's output to Claude's context (plain stdout,
+# max 10,000 characters). Source: https://code.claude.com/docs/en/hooks
+# (SessionStart; read 2026-12-06). Kept cheap: no dnf (memory-heavy).
+# Env: PROJECT_DIR (default: $CLAUDE_PROJECT_DIR, set by Claude Code, else $PWD), SNAPSHOT_LOG.
+P=${PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-$PWD}}
+SNAP=${SNAPSHOT_LOG:-$HOME/.cache/claude-setup/config-snapshot.log}
+
+echo "SESSION FACTS ($(date '+%Y-%m-%d %H:%M %Z'))"
+echo "- Mode: assume the user is away; keep working until interrupted."
+
+ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
+# Count context compactions in this session (card #37): the Stop hook
+# suggests a fresh restart at the next logical break once it is >= 1.
+# Hook input (stdin JSON) has "source": startup|resume|clear|compact.
+src=""
+if [ ! -t 0 ]; then
+  src=$(timeout 2 cat 2>/dev/null | grep -o '"source" *: *"[a-z]*"' | grep -o '[a-z]*"$' | tr -d '"')
+fi
+mkdir -p "$ST"
+case "$src" in
+  startup|clear) echo 0 > "$ST/compactions" ;;
+  compact) echo $(( $(cat "$ST/compactions" 2>/dev/null || echo 0) + 1 )) > "$ST/compactions" ;;
+esac
+# Any ALERT-* file (watchdog, sudo-window audit, ...): fix the cause,
+# then delete the file.
+for f in "$ST"/ALERT-*; do
+  [ -s "$f" ] || continue
+  echo "- ALERT (${f##*/ALERT-}): $(head -c 300 "$f")"
+  echo "  Find the cause, fix it, then delete $f"
+done
+# Stop judge reads one bundled rules file (it cannot list folders).
+STATE_DIR="$ST" sh "$(dirname "$0")/write-stop-rules-bundle.sh" >/dev/null 2>&1 \
+  || echo "- WARNING: could not bundle stop rules; the Stop judge sees none."
+[ -e "$ST/PAUSE" ] && echo "- Watchdog paused (file $ST/PAUSE; expires 60 min after it was made)."
+
+# Result of root maintenance run while Claude was stopped
+# (modules/system/maintenance). Shown once, then archived.
+MR=$ST/maintenance-result.md
+if [ -s "$MR" ]; then
+  echo "- MAINTENANCE RESULT (ran while Claude was stopped; check it,"
+  echo "  then update wiki/server-changelog.md):"
+  head -c 2000 "$MR" | sed 's/^/    /'
+  mv -f "$MR" "$MR.shown"
+fi
+
+# Handoff: written by Claude before a planned restart or reboot. Shown
+# once (first), then archived, so a later session does not redo it.
+H=${HANDOFF_FILE:-$HOME/.local/state/claude-setup/handoff.md}
+if [ -s "$H" ]; then
+  echo "- HANDOFF from the previous session (read this first; written"
+  echo "  $(date -r "$H" '+%Y-%m-%d %H:%M %Z')):"
+  head -c 4000 "$H" | sed 's/^/    /'
+  [ "$(wc -c < "$H")" -le 4000 ] || echo "    [cut at 4000 characters; full text: $H.done-*]"
+  A="$H.done-$(date +%Y%m%d-%H%M%S)"
+  mv "$H" "$A" 2>/dev/null && echo "  (archived to $A)"
+fi
+
+# Memory, swap and Claude count. Two Claudes on this small server froze
+# it (2026-12-07). Env (tests): MEMINFO, MEM_WARN_MB, CLAUDE_COMM.
+MI=${MEMINFO:-/proc/meminfo}
+mem=$(awk '/^MemAvailable/ {print int($2/1024)}' "$MI" 2>/dev/null)
+swp=$(awk '/^SwapTotal/ {t=$2} /^SwapFree/ {f=$2} END {if (t) print int((t-f)/1024) " of " int(t/1024)}' "$MI" 2>/dev/null)
+[ -n "$mem" ] && echo "- Free memory: ${mem} MB${swp:+ (swap used: $swp MB)}"
+if [ -n "$mem" ] && [ "$mem" -lt "${MEM_WARN_MB:-150}" ]; then
+  echo "  WARNING: low memory. Avoid heavy work (dnf, wide greps); check: pgrep -a claude"
+fi
+cl=""
+for p in /proc/[0-9]*; do
+  [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
+  [ "$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)" = daemon ] && continue
+  cl="$cl ${p#/proc/}"
+done
+n=$(echo "$cl" | wc -w)
+if [ "$n" -gt 1 ]; then
+  echo "  WARNING: $n Claude sessions running (pids:$cl). RAM fits one: ask the user which to keep."
+fi
+
+if command -v rpm >/dev/null 2>&1 && rpm -q kernel-core >/dev/null 2>&1; then
+  new=$(rpm -q --last kernel-core | head -n 1 | awk '{print $1}' | sed 's/^kernel-core-//')
+  if [ "$new" = "$(uname -r)" ]; then echo "- Kernel: newest installed is running"
+  else echo "- Kernel: reboot needed (running $(uname -r), installed $new)"; fi
+fi
+
+# Session state: written by write-session-state.py before a planned
+# restart. Show the user's last messages and the newest activity, once.
+SS=${SESSION_STATE_FILE:-$HOME/.local/state/claude-setup/session-state.md}
+if [ -s "$SS" ]; then
+  echo "- SESSION STATE of the previous session (what happened; full: $SS.done-*):"
+  sed -n '/^## User/,/^## Recent activity/p' "$SS" | head -c 2500 | sed 's/^/    /'
+  echo "    ...newest activity:"
+  sed -n '/^## Recent activity/,$p' "$SS" | tail -c 1500 | sed 's/^/    /'
+  A="$SS.done-$(date +%Y%m%d-%H%M%S)"
+  mv "$SS" "$A" 2>/dev/null
+fi
+
+if [ -f "$SNAP" ]; then echo "- Last config snapshot: $(tail -n 1 "$SNAP" | cut -c1-70)"
+else echo "- Config snapshot: no log yet"; fi
+
+# The user's board (tools/board, decision 0017): Inbox = new cards from
+# the user (triage them first). Max 10 s; never fails the session.
+if [ "${BOARD_CMD+set}" = set ]; then B=$BOARD_CMD
+else B=$P/tools/board; [ -f "$HOME/.config/claude-setup/board.env" ] || B=""; fi
+if [ -n "$B" ]; then
+  if out=$(timeout 10 "$B" list Inbox Now "Waiting on user" 2>&1); then
+    echo "- Board (Inbox first: user's new cards; triage them):"
+    printf '%s\n' "$out" | head -n 25 | cut -c1-100 | sed 's/^/    /'
+  else
+    echo "- Board: could not read it ($(printf '%s' "$out" | head -n 1 | cut -c1-80))"
+  fi
+fi
+# Secretary (wiki/plans/github-secretary.md): GitHub items reach Claude
+# one at a time. Arm the Monitor watch at session start.
+SEC=${SECRETARY_CMD-$P/tools/secretary}
+if [ -n "$SEC" ] && st=$(timeout 10 "$SEC" status 2>/dev/null); then
+  echo "- Secretary queue: $st"
+  echo "  Start the watch now with the Monitor tool (timeout 1800000, re-arm"
+  echo "  when it ends): python3 -I $P/tools/secretary watch"
+  echo "  Then handle items one at a time: tools/secretary next."
+fi
+exit 0

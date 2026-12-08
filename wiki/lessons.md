@@ -1,0 +1,531 @@
+# Lessons: Claude setup training manual
+
+## Lesson 1: Where Claude Code keeps instructions and memory
+Source: https://code.claude.com/docs/en/memory (checked 2026-12-05, Claude Code 2.1.337)
+
+| What | Location | Scope | Who writes it |
+|---|---|---|---|
+| User instructions (global) | `~/.claude/CLAUDE.md` | Every project for this user | You |
+| Project instructions | `<project>/CLAUDE.md` | That project. Can be committed to git and shared. | You |
+| Auto memory | `~/.claude/projects/<project>/memory/MEMORY.md` + topic files | One project, this machine only | Claude |
+
+Key points:
+- `CLAUDE.md` files in the working directory and every directory above it load when Claude starts.
+- Auto memory is keyed to the git repo, or to the project root when there's no repo. A rule saved while Claude runs in `$HOME` does **not** apply when it runs in `$HOME/claude-setup`.
+- `MEMORY.md` is an index (one line per memory). It loads at the start of every session; the topic files get read when they're needed.
+- Use `/memory` inside a session to see which memory files are loaded.
+
+**Gotcha:** "Global" rules saved in auto memory aren't actually global. Put rules that should apply everywhere in `~/.claude/CLAUDE.md`.
+
+**For the setup script:** copying `~/.claude/CLAUDE.md` to a new server carries your personal rules with you. Auto memory doesn't transfer between machines (docs: "Files are not shared across machines").
+
+## Lesson 2: Identify the OS before following any guide
+- `cat /etc/os-release` gives the distro, version, and `ID_LIKE` (its family). Here `ID_LIKE="rhel centos fedora"` is the evidence that RHEL docs apply.
+- `id` shows your user and groups. Membership in `wheel` usually means sudo access on RHEL-family systems.
+
+## Lesson 3: Measure memory before running two Claudes on a small server
+Measured 2026-12-06 on the reference server (451 MB RAM, 512 MB swap), sampling every 0.5 s:
+- Interactive Claude Code session: about 312-326 MB resident.
+- Headless worker (`claude -p "Reply with exactly: OK"`): peak 229 MB, for a trivial 7 s task.
+- Together: about 555 MB, more than total RAM. Swap use rose from 122 to 256 MB; lowest available
+  memory 92 MB. No out-of-memory kill, but only with a trivial task.
+- Conclusion: one Claude at a time (flock lock), plus a memory cap on unattended runs.
+
+How to test safely: cap the test process so the kernel kills it, not your session:
+`systemd-run --user --scope -p MemoryMax=350M -p MemorySwapMax=250M <command>`
+(needs `memory` in `/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers`).
+
+**Gotcha:** `claude -p` waits 3 s for piped input when none is given. In scripts, add `< /dev/null`.
+
+## Lesson 4: A test that passes for the wrong reason is worse than no test
+Found 2026-12-06 in CI for `client-ssh-key-setup`:
+- The test looked for the script at the wrong path. 10 checks failed (good), but 2 **passed**:
+  "usage error exits with code 2" passed because the shell also exits 2 when the file is
+  missing; "result has no private key" passed because there was no result at all.
+- Fixes: stop with a loud error if the thing under test is missing; check the output too,
+  not only the exit code; check that what you search for exists before checking what it lacks.
+- It also only showed up in CI: on this server the paths happened to match. Test in the
+  layout people will actually use (the public repo), not only your own.
+
+## Lesson 5: Commands for a phone must fit one screen line
+Found 2026-12-06: copying a long command on a phone splits it where the screen wrapped it,
+and the shell runs each piece as a separate (broken) command.
+- Make every line a complete command of at most 38 characters.
+- Shorten long URLs and hashes with variables: `R=host`, `P=path`, then `curl https://$R/$P`.
+  A long hash can be built in two halves: `S=first32`, then `S=${S}last32`.
+- Backslash line continuations are not a fix: a pasted trailing space or a split mid-word
+  still breaks them.
+
+## Lesson 6: Test the real thing, on the systems people actually use
+From building `enable-ssh-key-only-login.sh` (2026-12-06). CI with a real sshd found 4 things
+no amount of reading would have:
+- RHEL/Fedora also offer `gssapi` (Kerberos) login. "Only publickey" was the wrong test;
+  "no password methods" is the real requirement.
+- OpenSSH 10.6 prints `sshd -T` settings in MixedCase (`PermitRootLogin no`); older versions
+  print lowercase. Compare case-insensitively.
+- A timer test with an 8-second trial raced slow containers. Give timing tests slack.
+- `sudo -E` is refused on Ubuntu runners; pass the one variable you need (`sudo CI=true ...`).
+Also, mine: I pushed a test without running `bash -n` and a comment swallowed `; }`.
+Always syntax-check before pushing, even a one-line change.
+
+## Lesson 7: Old aliases can silently bypass a new setup
+Found 2026-12-06: the client script installed and tested the new key fine, but the user's
+everyday reconnect used a shell alias with a different key hard-coded (`-i old-key`). The
+server did not know that key, so ssh fell back to asking for the password.
+- Scripts do not see your aliases (aliases apply to interactive shells only), so the script's
+  own test passed while the everyday command failed.
+- Debug by comparing the two commands exactly: `alias`, `type ssh`, `~/.ssh/config`, and
+  `ssh -v` (look for "Offering public key" and "Authentication succeeded (publickey)").
+- Server side: `journalctl -u sshd | grep Accepted` shows which method each login used.
+
+## Lesson 8: A safety net is only proven when it actually catches someone
+2026-12-06: the user's first real run of the key-only script. The 10-minute rollback timer fired
+on time and restored password login (seen in the journal), the first real-world proof beyond CI.
+- The user expected 3 minutes but had run it without `apply 3` (the sudo log in the journal
+  records the exact command). Check logs for what actually ran before debugging the code.
+- Durations confuse; clock times do not. Show "undoes itself at 07:46", not "in 10 minutes".
+- Test the real setting, not the message: CI now reads the timer's configured length
+  (`OnActiveUSec` for systemd, the `sleep` argument otherwise).
+- systemd gotcha: a relative timer (`--on-active`) has an empty `NextElapseUSecRealtime`.
+
+## Lesson 9: Let the evidence confirm, and timers are not exact by default
+2026-12-06, v6 of the key-only script:
+- The user's idea: the proof that key login works IS the key login. The trial now reads the
+  login log and keeps the change if it sees one, so "confirm" is no longer a required step.
+- Trust only unforgeable log fields. Any user can write "Accepted publickey ..." with
+  `logger`, even with the tag `sshd-session`; the journal's `_COMM` field is set by journald
+  itself, so filter on it. Tested: a forged line is ignored; removing the filter fails CI.
+- systemd timers default to `AccuracySec=1min`: a 30-second timer can fire up to a minute
+  late (seen in CI, and 11 s late on this server). Set `--timer-property=AccuracySec=1s`.
+- Diagnose, don't guess: printing the journal on failure showed the logic was right and the
+  timer simply had not fired yet.
+
+## Lesson 10: A "check-only" tool broke the thing it checked
+2026-12-06: `systemd-analyze --user verify` (only meant to validate unit files) creates its own
+`systemd/private` socket in `$XDG_RUNTIME_DIR`. Run for real, it replaced the user manager's
+socket; systemd kept listening on the old, deleted file, so every `systemctl --user` failed
+with "Connection refused" until `sudo systemctl restart user@UID.service`.
+- Proven: with `XDG_RUNTIME_DIR` pointed at a scratch folder, verify created `systemd/private`
+  there, and the real socket was untouched.
+- Safe use: `XDG_RUNTIME_DIR=$(mktemp -d) systemd-analyze --user verify FILE`.
+- Debugging pattern: compare timestamps (the socket changed at 10:21:40, the exact time of
+  my first command), test the cheap hypotheses first, and prove the cause in a sandbox
+  instead of stopping at "probably". My first guess (the sandbox) was wrong.
+
+## Lesson 11: A plan is not a mechanism
+2026-12-06 night: the user went to bed asking for a night of work. I wrote a good plan,
+did 20 minutes of checks, and my reply ended; nothing woke me again, so nothing more
+happened. Claude works only inside a turn.
+- For work while the user is away, set up something that starts new turns: `/loop` (the
+  user types it with the task), or a timer/issue workflow (integrations/github).
+- Say this limit out loud before the user leaves, so expectations match.
+
+## Lesson 12: Hooks state facts; CLAUDE.md holds rules; a flag you must remember fails
+2026-12-06, reviewing hook-runner and context-reset for this server:
+- A start hook should print facts that change (memory, reboot, todo). Fixed rules already
+  load from CLAUDE.md; repeating them adds noise.
+- Hook text that fires when it does not apply (e.g. "premature impossibility" on every
+  stop) trains the reader to skim it. Make text conditional or keep it generic.
+- Design for how people really behave: an "away" switch would be forgotten, so the default
+  is "away" and the natural interrupt (Esc) is the "present" signal.
+- A hook must fail open: a bug in it must never trap Claude.
+
+## Lesson 13: Exit codes are overloaded; check the command exists first
+2026-12-06: `dnf needs-restarting -r` exits 1 for "reboot needed", but dnf also exits 1 for
+an unknown command (plugin not installed). Reading 1 as "reboot" would lie in containers.
+Fix: run `CMD --help` first; only trust the exit code when the command exists. Same for
+timestamps in logs: take them from `date` or file times, never from memory.
+
+## Lesson 14: Two bugs that only showed in the real environment (2026-12-06 19:34)
+1. **Name clash with the host.** My restart script let tests name the process to end via
+   `CLAUDE_PID`. Claude Code itself sets `CLAUDE_PID` to its own PID, so a test ended the
+   real session (SIGTERM, exit 143). Rules: find targets by looking (name + lock held),
+   never trust an environment variable for "what to kill"; prefix test overrides with the
+   tool's own name; check `env` for clashes before choosing a name.
+2. **A oneshot unit kills what it leaves behind.** Started from `Type=oneshot`
+   claude-work.service, the tmux server stayed in the service's cgroup; when the script
+   exited, systemd cleaned the cgroup and Claude died 2 s after start (journal 19:34:48-50).
+   Tests that ran the script directly could not see this. Fix: start tmux in its own
+   transient scope (`systemd-run --user --scope`). Rule: test through the real launcher
+   (systemd), not only the script.
+Also: background helpers in tests must not hold the output pipe (`>/dev/null`), or the
+test "hangs" until they exit.
+
+## Lesson 15: Root must not write into a folder the user owns (2026-12-06)
+My first sudo-window audit did `cp audit.md ~user/.local/state/...` as
+root. The user (Claude!) owns that folder, so it could plant a symlink
+named like the target and make root overwrite any file, e.g.
+/etc/shadow. Fix: write user-side copies as the user (`runuser -u USER
+-- sh -c 'cat > "$1"'`), and test it with a planted symlink (test 16).
+Rule: any root script touching a user-owned path is a privilege
+boundary; drop privileges first. Found by reading the code while
+fixing an unrelated CI failure: review your own code with the attacker
+in mind, especially code meant to watch you.
+
+## Lesson 16: Make the safe path the default, and keep errors visible (2026-12-06)
+The user's SSH dropped; Claude survived because it ran in tmux. But
+`cl` refused a second Claude without saying "tmux attach", and a Claude
+started outside tmux would die with the SSH session.
+- Do not block the risky path; make the launcher take the safe one:
+  `cl` outside tmux now re-runs itself in `tmux new -A -s cl`.
+  Escape hatch: `CL_NO_TMUX=1`.
+- An error must say what to do next: the refusal finds the tmux session
+  (walk the holder's parent PIDs up to a pane PID) and prints
+  `tmux attach -t NAME`.
+- Gotcha: a message printed inside a new tmux pane vanishes when the
+  pane closes. Check the lock BEFORE wrapping, so the refusal shows in
+  the plain terminal.
+- Gotcha: the tmux server does not inherit the launcher's open files,
+  so take the lock (fd 9) inside tmux, not before.
+- Evidence it mattered: at 19:34 the user ran `cl` in plain SSH; the
+  SSH drop at ~20:04 killed that Claude mid-task (`lock.log`: START, no
+  END; transcript stops mid tool call). Watchdog restarted at 20:07.
+- Test with a fake `tmux` (prints its args), never the live session.
+  Check: old `cl` fails the 4 new tests (deliberate break).
+
+## Lesson 17: Keep the room, swap the speaker (2026-12-06)
+After a restart the user's phone was dropped from tmux: Claude was the
+only program in the session, so when it exited the session ended, and
+every attached viewer with it.
+- Fix: tmux `remain-on-exit on` keeps the dead pane (and the session);
+  `respawn-pane -k` starts the new Claude in that same pane. Viewers
+  stay attached and just see the restart. Source: `man tmux`.
+- Test: attach a fake viewer (`script -qc "tmux attach"` gives tmux a
+  terminal), end Claude, assert the session id and client count stay.
+  First check the viewer really attached, or "stays" passes vacuously.
+- Gotcha: `pkill -f PATTERN` also matches the shell whose own command
+  line contains PATTERN, and kills it. Use `pgrep -f` first, or a
+  pattern that cannot appear in your own command.
+- Gotcha: CI runners have no TERM; `tmux attach` then refuses. Passed
+  here, failed in CI. Reproduce CI locally with `env -u TERM`.
+- Gotcha: a long command moved to the background ran its "restore"
+  step later; check the file (cmp) before assuming it was restored.
+
+## Lesson 18: The first real sudo window (2026-12-06 23:41)
+- The audit works: it flagged `sudo -n true`, which Claude ran to
+  check the window was open but had not put in the plan. Harmless,
+  still a plan breach. Check the window by reading
+  /run/claude-sudo-window (no sudo), or list the check in the plan.
+- `/etc/sudoers.d` always shows as changed: the grant itself writes
+  and removes its rule there. Expected, not an alarm.
+- Defaults are the user's choice: Claude picked a 10-minute trial
+  "to give time"; user: 10 min is too long. Use the default (3).
+
+## Lesson 19: Never claim work you are not doing (2026-12-07)
+Twice Claude ended a reply "WAITING: ... (building X meanwhile)" and
+then sat idle. Once a reply ends, Claude is idle until a message,
+hook or background task wakes it. "Meanwhile" was simply false.
+- Rule: do the unblocked work first, ask questions mid-turn, and the
+  final WAITING line names only what you wait for.
+- Guard: the Stop hook blocks WAITING replies that claim ongoing work.
+  A rule in a prompt is a wish; a hook is a check.
+- Test a background service end to end in its real context (systemd
+  PATH, gh login): a marked fake input, watch the output, clean up.
+
+## Lesson 20: Silent gaps: CI path filters and unread comments (2026-12-07)
+- A CI `paths:` filter skips any change outside its list without a
+  word. "No run" is not "passed": check a run exists for your commit
+  (compare `headSha`). New tools/tests need their paths added.
+- The user commented on a card and Claude did not see it for 10 min:
+  nothing read comments. Every input channel the user uses needs a
+  reader wired into a hook (Stop hook now runs `board news`).
+- All comments show the user's login (Claude uses the user's gh
+  token), so authorship needs a marker: Claude's start with `[claude]`.
+
+## Lesson 21: Let automation wait, not you (2026-12-07)
+User: "a lot of busy work and repeated tests". Claude had been
+watching each 4-5 min CI run in the foreground after every small fix.
+- One command for the repeated chain: `tools/ship "msg"` (tests for
+  what changed, push, wait for that commit's CI). Run it with
+  run_in_background; the harness wakes Claude when it ends.
+- Push per finished feature, not per fix.
+- Gotcha: Python buffers stdout when it is not a terminal, so a
+  background job shows nothing until it ends. Use line buffering.
+- Gotcha: an interrupted tool call may still have run fully. Check
+  the effect (here: the commit was on GitHub) before saying it did not.
+
+## Lesson 22: a build variant may live in repo files, not in images
+AlmaLinux's x86_64_v2 build has no container image (Docker Hub lists
+only plain amd64), and its repo files hardcode `arch=x86_64_v2`
+instead of using `$basearch`. To test that path in CI, take the normal
+image and rewrite its repo URLs to the v2 tree. rpm installs
+x86_64_v2 packages on any CPU that supports v2 (`rpm --showrc`:
+"compatible archs"). Check: `grep arch= /etc/yum.repos.d/*.repo`.
+Gotcha: a missing platform fails in `docker run` (exit 125) before
+any test runs; read the job log, not just "FAIL".
+
+## Lesson 23: GitHub has a second, burst rate limit
+Creating 17 issues in about a minute failed with "API rate limit
+exceeded" while `gh api rate_limit` showed only 1133/5000 GraphQL
+points used. That is GitHub's secondary limit: it guards against
+bursts of content creation, separate from the hourly points.
+Fix: pace bulk writes (a few seconds between creates) and check
+`gh api rate_limit` (free) before blaming the hourly budget.
+Gotcha: a half-finished bulk job leaves partial state; list what got
+created (REST: `gh api repos/OWNER/REPO/issues`) before retrying.
+Source: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#about-secondary-rate-limits
+
+## Lesson 24: put the deadline inside the permission
+A 5-minute sudo grant relied on a timer to remove it. During a systemd
+upgrade the timer silently never fired; only a reboot closed the grant.
+Fix: write the end time into the rule itself (sudoers `NOTAFTER=...Z`),
+so the thing that checks permission also checks the clock. Keep the
+timer for cleanup, but security must not depend on it.
+Pattern: for anything temporary and dangerous, the expiry should be
+enforced by the component that grants access, not by a helper beside it.
+Gotcha: use UTC (`Z`) in such stamps; a time zone change cannot move it.
+Check: test the failure, not just the success -- stop the timer on
+purpose and prove access ends anyway.
+Source: `man sudoers` (Date_Spec); decision 0020.
+
+## Lesson 25: give real durations, from the logs
+I told the user a maintenance run takes "about 5 minutes"; it took
+8.5 (90 s start delay + 5 min 43 s job + reboot + autostart). They gave
+up waiting and restarted me mid-job. Before quoting a time, measure a
+past run (`journalctl -u UNIT` start/finish) and add the fixed delays.
+Same habit, second form: I stamped records with times I guessed (21:20
+when the clock said 20:58). Stamp from `date '+%F %H:%M %Z'`, never by
+estimate.
+
+## Lesson 26: a safety check that fails open needs a canary
+The Stop judge was built to fail open (an error = let Claude stop).
+It "worked" for a day while judging nothing: it could not list the
+rules folder, and its file reads were denied, so it saw no rules and
+allowed everything. Nobody noticed, because silence looks like a pass.
+The canary (a marker word that must always be blocked) exposed it.
+How it was found: run the hook alone (`claude -p --setting-sources
+project --settings FILE --debug-file LOG`), then a diagnostic variant
+that always blocks and reports what it read.
+Pattern: every fail-open check gets a known-bad input that must trip
+it, run regularly. Gotcha: an agent hook cannot expand `*.yaml`; give
+it fixed paths, and allow exactly those (`Read(//abs/path)`).
+Source: https://code.claude.com/docs/en/hooks (agent hooks).
+
+## Lesson 27: measure what a poll costs before scheduling it
+A 2-minute board refresh looked cheap. Measured: 204 GraphQL points per
+call, about 6100 per hour against a 5000 budget, so every other tool
+failed with "rate limit exceeded". Measure with a 1-point query before
+and after: `gh api graphql -f query='{rateLimit{used}}'`.
+Gotcha 1: `gh api rate_limit` (REST) showed 3863 left while real calls
+said 0 left; trust the headers of a real call.
+Gotcha 2: a "read" command can have side effects. `board news` marks
+items seen; I ran it with output discarded and swallowed an user
+comment (found it again via REST). Never discard output of a command
+that consumes state.
+Correction to Lesson 23: its "secondary limit" diagnosis was likely this same drain; the burst limit is real, but check the real-call headers first.
+
+## Lesson 28: tests must clean up even when interrupted
+A test that starts processes (tmux servers, fake programs) and cleans
+up only on its last line leaves them running when stopped midway (Esc,
+Ctrl-C, timeout). The next run then found the stale fake Claude first
+(`pgrep | head -n 1`) and failed for a reason unrelated to the code.
+Fix: `trap 'cleanup' EXIT INT TERM` right after setup, and give fake
+processes a per-run name (`fc$$`) so old copies cannot match.
+Check: kill a run midway (`timeout -s INT 8 bash test.sh`), then look
+for leftovers. Gotcha: `pgrep -f PATTERN` matches your own shell
+command; use `pgrep -a NAME | grep` instead.
+Gotcha 2: a "break it on purpose" copy of a test must sit beside the
+original; a copy elsewhere breaks paths built from `dirname "$0"`
+and fails every check, which proves nothing.
+Gotcha 3: `pkill -f PATTERN` can kill the shell running it (exit 144),
+because the pattern is in that shell's own command line.
+Gotcha 4: in grep's basic regex, `'^T=$(x)$'` never matches: the first
+`$` is read as end-of-line. Use `\$` or `grep -F`. And check an edit
+with a pattern that was proven to match, or a "nothing changed" looks
+like "nothing needed".
+
+## Lesson 29: ask the API what a call costs; convenience commands overfetch
+`gh project item-list` cost ~205 GraphQL points and `field-list` ~100,
+because they fetch every field of every card. A hand-written query
+for only number, title and Status costs 1 point per 100 cards. Board
+reads went from ~305 points to ~2, so the 5000/hour budget is no
+longer a limit.
+Check: put `rateLimit{cost}` inside the query itself; GitHub returns
+that query's price. Gotcha: reading `rateLimit{used}` before and after
+gave nonsense here (-3693, 3387): the counter jumps between reads.
+Pattern: when a CLI wrapper is slow or costly, look at what it fetches
+and write the narrow query yourself; keep the wrapper's output shape so
+callers do not change.
+
+## Lesson 30: scan for private data before the push, not only in CI
+A CI scan runs after the push, so a leaked name is already in the
+history. The same scan in the push tool (`tools/ship`) stops it first;
+CI stays as the second net for other routes. Rules for such a scanner:
+never print what it found (mask it, CI logs are readable), match short
+deny-list words as whole words, scan file names too, and refuse to
+pass when its list is missing or empty in CI (an empty secret is
+otherwise a silent pass). Planted test values are joined at run time
+(`"A.B.""C.D"`) so the test file itself scans clean.
+Gotcha (found the same evening): adding a second CI workflow broke
+the push tool's "CI green" check silently: it followed only the first
+run of the commit. A gate must wait for every run of the commit and
+name each one; test it with one green and one red workflow.
+
+## Lesson 31: typing into a TUI is not the same as sending
+The wake timer types into Claude's input box with tmux send-keys,
+then presses Enter. On 2026-12-07 the Enter was lost: the text sat
+unsent for 16 minutes until the user saw it. Likely cause (not
+verified): a burst of typed characters looks like a paste, and an
+Enter arriving inside it is not a submit.
+- Pattern: act, then check the screen, then retry. Here: pause, Enter,
+  read the input box (between the last two rule lines), Enter again.
+- Make the retry safe: an Enter on an empty box does nothing.
+- Check only the input box, not the whole screen: a sent message is
+  echoed in the transcript above and would look "still unsent".
+- Gotcha (same night): masking secrets with a pattern ("hide words of
+  4+ letters") missed an IP. Mask by default; print counts, not lines.
+
+## Lesson 32: "Connection refused" can mean a stale socket file
+`systemctl --user` failed with "Failed to connect to user scope bus via
+local transport: Connection refused", yet timers kept firing.
+- Check: is the process alive (ps)? Does a second route work? Here
+  `busctl --user` (D-Bus) worked; only the private socket file
+  (`$XDG_RUNTIME_DIR/systemd/private`) was dead: a newer inode that
+  nobody listened on (stat showed it replaced at 00:40:37).
+- Fix: re-exec the manager (`busctl --user call ... Reexecute`). It
+  rebinds its sockets and keeps running units (same as a systemd
+  package update). Write the handoff first.
+- Gotcha: "will retry" in a log means nothing unless something
+  actually retries. A sudo audit sat unposted for 4 hours.
+
+## Lesson 33: a rename is a refactor, not a find-and-replace
+Renaming "owner" to "user" touched 500+ words in 95 files.
+- Split by meaning first: words about the person changed; API terms
+  (`--owner`, `repositoryOwner`) and placeholders (`OWNER/REPO`) did not.
+- A keep-list that skips whole lines can split one variable in two:
+  `owner = [...]` kept, its uses renamed to `user`. Tests caught it
+  only because a test exercised that code path (7 failed on purpose).
+- Sweep ALL file types (grep -rIl, no --include): a .txt message file
+  and an extension-less script were missed the first time.
+- Copies drift: the hook prompt lives in settings.json (re-run the
+  installer), stale permission rules stay unless removed.
+- GitHub Projects: renaming a single-select option through the API
+  REPLACES the option list; pass each option's `id` or every card
+  loses its column. Back up first, diff after (56/56 kept).
+- Gotcha (Lesson 33 follow-up, 03:50): I edited tests/test_board.sh
+  while tools/ship was still running; the push took the half-edited file
+  and CI failed (8d1324d). Don't edit the tree while a ship runs.
+
+## Lesson 34: prove a silent check with a planted failure
+The privacy hook returned nothing on its first run. Silence can mean
+"clean" or "never ran". A planted fake name made it speak (it was
+running). Same pattern as break-it tests, but live.
+- Hook dedup gotcha: the installer finds its own hooks by the text
+  "/continuous-work/" (trailing slash); a prompt saying ".../continuous-work)"
+  was not recognised and got installed twice.
+- A second `claude -p` is not free: on a 452 MB server it does not fit.
+  Hooks of type agent run inside the existing session instead.
+- Gotcha (2026-12-07, ~04:50): a hook `if: Bash(tools/ship --plan*)` also fired on
+  a heredoc whose TEXT contained "tools/ship --plan": the filter matches
+  inside the command string, not only the program run. Harmless here
+  (report-only); never rely on `if` as a security boundary.
+
+## Lesson 35: "could not check" is not "failed"
+A checker with one failure exit code turns every network blip into a
+security alarm, and people learn to ignore it. Give "could not check"
+its own exit code (here 3): log it and retry; alert only on a real
+mismatch. Also: `readlink -f` succeeds for a missing file (only the
+last path part may be missing); test with `[ -f ]` after it.
+- Observed 2026-12-07 ~05:50: the review hook also fired on a `for ... do sed`
+  loop with no "tools/ship" in it. My guess (not checked in docs):
+  when Claude Code cannot split a compound command, it runs the hook
+  to be safe. Report-only, so harmless; a strict hook would need its
+  own check of the command text.
+
+## Lesson 36: never write a time from feel
+From about 04:30 to 06:15 I wrote changelog times by estimate; they ran
+up to 40 min ahead of the clock. Fixed from CI run times (each push has
+one). Rule: run `date` in the same command that writes the log row,
+e.g. `echo "| $(date '+%F %H:%M %Z') | ..." >> wiki/server-changelog.md`.
+
+## Lesson 37: a backup next to the original can run
+`~/.bashrc` sources every file in `~/.bashrc.d/`, so a
+`claude-setup.sh.bak-...` saved there ran AFTER the new file and
+quietly put the old aliases back. Seen only because I checked a fresh
+shell (`bash -ic 'alias cl'`), not just the file. Rule: backups of
+files in a "*.d" folder go somewhere else (here
+~/.local/state/claude-setup/backups/). Also: `mv` keeps the inode, so
+moving a script that a running shell is reading is safe; editing it
+in place is not.
+- Gotcha (#38): in a minimal container `su USER -c` can fail (PAM/login setup); as root use `runuser -u USER -- cmd`, but install `util-linux` first (minimal images lack runuser: second CI failure). Seen only in CI: run root-only tests in a container before trusting them.
+
+## Lesson 38: `grep -c ... || echo 0` prints two lines
+`grep -c` prints `0` AND exits 1 when nothing matches, so the
+`|| echo 0` fallback adds a second `0`. The test compared "0\n0" to
+"0" and failed although the program was right. Use
+`awk '$0==p{n++} END{print n+0}'`, or `grep -c ... || true`.
+
+## Lesson 39: a rule that repeats needs a guard, not a note (2026-12-07)
+- Lesson 18 said "no `sudo -n true`". Claude still ran it twice more:
+  a fresh session does not remember lessons it has not read yet.
+- Fix: a PreToolUse hook (`block-sudo-probes.py`) refuses the command
+  before it runs. Third repeat of a mistake -> make it impossible.
+- Check who ran a sudo call: `journalctl --user | grep sudo`. A user
+  call shows `TTY=pts/N`; Claude's calls have no TTY.
+- Test a blocking hook live without risk: shadow the real command
+  with a shell function (`sudo() { echo fake; }`), then call it.
+- Gotcha: the first version blocked this very lesson, because the
+  text quoted the command in backticks. Pattern hooks must skip text
+  the shell never runs (quoted heredocs, single quotes).
+
+## Lesson 40: "the process holding the lock" is not "me" (2026-12-07)
+A self-restart script ended whichever Claude held the lock. The Claude
+that ran it did not hold the lock (it was started by hand), so a
+different session died, the caller lived on, and the watchdog started
+a third. On 452 MB RAM that froze the server for 40 minutes.
+- Find "me" by walking up my own parent processes (PPid in
+  /proc/PID/status), then check that I hold the shared resource.
+  Refuse if not.
+- Symptoms of swap thrashing: trivial commands taking minutes, TLS
+  handshake timeouts, a TUI that ignores typing. No OOM kill is logged.
+  Check `journalctl -b -1` for "memory swap peak" lines at shutdown.
+- Testing under a real Claude: tests that look for processes named
+  claude will find the tester. Make the name configurable (CLAUDE_COMM).
+- A test helper that holds a flock and runs `sleep` hands the lock fd
+  to sleep; killing the helper leaves the lock held. Use `sleep 60 9>&-`.
+
+## Lesson 41: `systemd-analyze --user verify` can cut you off from systemd (2026-12-07)
+Verifying new unit files with `systemd-analyze --user verify` started a
+test manager that re-created `$XDG_RUNTIME_DIR/systemd/private`. The
+real user manager kept running (timers fired) but its socket file was
+replaced, so `systemctl --user` and `systemd-run --user` failed with
+"Connection refused".
+- Proof: the socket's mtime matched the verify command to the second;
+  repeated with XDG_RUNTIME_DIR pointed at an empty folder, verify
+  created `systemd/private` there.
+- Recover without reboot: D-Bus still reaches the manager. Re-exec it:
+  `busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager Reexecute`
+  ("Remote peer disconnected" is normal); services keep running.
+- Do instead: `XDG_RUNTIME_DIR=$(mktemp -d) systemd-analyze --user verify ...`
+- Also: a flaky test is a real bug until proven otherwise (a unique
+  key made of the time in seconds collided in a fast test).
+- Break-it gotcha: check the break really changed the file
+  (`cmp -s copy original || echo changed`). A sed pattern that matches
+  nothing leaves the code intact, and "tests still pass" then looks
+  like a weak test when the break never happened.
+- Test dates: fake timestamps far in the future (2099) can hide
+  "started from now instead of from creation" bugs. Use past dates
+  that sit on the right side of the real clock.
+
+## Lesson 42: root container tests on a 452 MB server (2026-12-07)
+CI was blocked, so the root-only maintenance tests ran locally:
+    podman run --rm --memory 200m --memory-swap 200m -v "$PWD:/r:ro,Z" almalinux:10 sh -c 'dnf -y -q --disablerepo="*" --enablerepo=baseos --setopt=install_weak_deps=False install util-linux shadow-utils; sh /r/...test.sh'
+- `--memory-swap` equal to `--memory` = no swap for the container: if
+  dnf runs out, only the container's process dies, not the server.
+- Mount the whole repo, not one module (installers use repo paths).
+- Natural break-it for a behaviour change: run the new tests against
+  the OLD script (the installed root copy); only the new case fails.
+- Same bug class as lesson 40, third place: "wait for the lock" is not
+  "wait for Claude" when a Claude can run without the lock.
+
+## Lesson 43: before deleting a folder, look for links INTO it (2026-12-07)
+Removing personal/ from the repo broke two symlinks in ~/.bashrc.d that
+pointed into it: the user's login settings (cd + tmux attach) and the
+`cl` aliases. The nightly snapshot then saw the dead link as "file
+gone" and deleted it from the backup too.
+- Check first: `find ~ -maxdepth 4 -lname '*FOLDER*'`.
+- Installers that write with `> "$F"` write THROUGH a symlink; that is
+  how a module file ended up inside personal/. Replace a symlink with a
+  real file before writing (install-lock.sh now does, test I4).
+- Restored from the private backup repo's first commit (the backup
+  worked; its history saved the day).

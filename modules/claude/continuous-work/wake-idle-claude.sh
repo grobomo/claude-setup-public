@@ -1,0 +1,113 @@
+#!/bin/sh
+# wake-idle-claude.sh v1
+# Also writes state/board-snapshot.txt every run (for the Stop judge).
+# Wakes an idle Claude when the secretary queue has items for it that
+# waited SECRETARY_GRACE_MIN (5): types one line into the tmux session
+# "work", which starts a new turn. Run by claude-wake.timer every 2 min.
+#
+# Idle = the Stop hook allowed a WAITING stop (state file claude-idle);
+# the UserPromptSubmit hook removes the file when a turn starts. Esc
+# (user interrupt) runs no Stop hook, so no file and no wake.
+# Skips a round while an attached client pressed a key in the last
+# IDLE_QUIET_SECS (user typing: never mix into their text).
+# The typed text is only counts from the local queue (no GitHub text).
+# Env (tests): STATE_DIR, TMUX_SOCKET, WORK_SESSION, BOARD_CMD, SECRETARY_CMD,
+# SECRETARY_GRACE_MIN,
+# IDLE_QUIET_SECS (90), PROJECT_DIR, SNAP_MAX_MIN (15), CLAUDE_COMM.
+# WORK_SESSION unset = the session where Claude runs (default work).
+set -u
+ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
+S=${WORK_SESSION:-}
+P=${PROJECT_DIR:-$HOME/claude-setup}
+B=${BOARD_CMD-$P/tools/board}
+Q=${IDLE_QUIET_SECS:-90}
+IDLE=$ST/claude-idle
+LOG=$ST/claude-work.log
+tm() { if [ -n "${TMUX_SOCKET:-}" ]; then tmux -L "$TMUX_SOCKET" "$@"; else tmux "$@"; fi; }
+# No WORK_SESSION: the tmux session whose live pane is Claude's terminal
+# (the user may start Claude in session "cl" instead of "work").
+if [ -z "$S" ]; then
+  pid=$(pgrep -x "${CLAUDE_COMM:-claude}" | head -n 1)
+  tty=$( [ -n "$pid" ] && ps -o tty= -p "$pid" | tr -d ' ')
+  [ -n "$tty" ] && S=$(tm list-panes -a -F '#{pane_dead} #{pane_tty} #{session_name}' 2>/dev/null \
+    | awk -v t="/dev/$tty" '$1 == 0 && $2 == t { print $3; exit }')
+  S=${S:-work}
+fi
+log() { echo "$(date '+%F %T') wake: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
+
+[ -n "$B" ] && [ -x "$B" ] || exit 0
+# Board snapshot for the Stop judge (read there, never fetched at stop
+# time, so stops stay fast). Kept only if the board answered.
+# One `board list` costs ~204 of 5000 GraphQL points/hour (measured
+# 2026-12-06); every 2 min used ~6100/h and ran the budget dry. So:
+# refresh only when older than SNAP_MAX_MIN (15) minutes.
+# Since 2026-12-06 22:40 tools/board uses narrow queries (~2 points),
+# so this limit is now a safety margin, not a necessity (Lesson 29).
+mkdir -p "$ST"
+M=${SNAP_MAX_MIN:-15}
+if [ -n "$(find "$ST/board-snapshot.txt" -mmin "-$M" 2>/dev/null)" ]; then
+  :   # fresh enough
+elif timeout 20 "$B" list Now Next "Waiting on user" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
+  mv -f "$ST/board-snapshot.txt.tmp" "$ST/board-snapshot.txt"
+else
+  rm -f "$ST/board-snapshot.txt.tmp"
+fi
+# Daily board lint (plan step 5): stale and duplicate cards, written
+# once per day; the Stop hook shows it once (then renames it .shown).
+DAY=$(date +%F)
+if [ "$(cat "$ST/board-lint.day" 2>/dev/null)" != "$DAY" ]; then
+  if timeout 20 "$B" lint > "$ST/board-lint.txt.tmp" 2>/dev/null; then
+    echo "$DAY" > "$ST/board-lint.day"
+    if [ -s "$ST/board-lint.txt.tmp" ]; then mv -f "$ST/board-lint.txt.tmp" "$ST/board-lint.txt"
+    else rm -f "$ST/board-lint.txt.tmp"; fi
+  else
+    rm -f "$ST/board-lint.txt.tmp"
+  fi
+fi
+[ -f "$IDLE" ] || exit 0
+tm has-session -t "$S" 2>/dev/null || exit 0
+
+now=$(date +%s)
+last=$(tm list-clients -t "$S" -F '#{client_activity}' 2>/dev/null | sort -n | tail -n 1)
+if [ -n "$last" ] && [ $((now - last)) -lt "$Q" ]; then
+  log "user active in the last ${Q}s: not waking this round"; exit 0
+fi
+
+# Watchdog for the secretary (wiki/plans/github-secretary.md): items
+# normally reach Claude through the Monitor tool (`secretary watch`).
+# If an item has waited GRACE min (Monitor dead, session restarted),
+# type a nudge. Only counts are typed, never GitHub text.
+SEC=${SECRETARY_CMD-$P/tools/secretary}
+GRACE=${SECRETARY_GRACE_MIN:-5}
+[ -n "$SEC" ] || exit 0
+st=$(timeout 20 "$SEC" status 2>/dev/null) || exit 0
+w=$(echo "$st" | sed -n 's/^waiting \([0-9]*\),.*/\1/p')
+g=$(echo "$st" | sed -n 's/.* given \([0-9]*\),.*/\1/p')
+age=$(echo "$st" | sed -n 's/.*oldest \([0-9]*\) min.*/\1/p')
+case "$st" in
+  *"failing yes"*) line="the GitHub relay is failing; run tools/secretary next" ;;
+  *) [ $(( ${w:-0} + ${g:-0} )) -gt 0 ] && [ "${age:-0}" -ge "$GRACE" ] || exit 0
+     line="$(( ${w:-0} + ${g:-0} )) item(s) from the user, oldest ${age} min; run tools/secretary next" ;;
+esac
+# Enter right after a burst of typed text can be swallowed (seen
+# 2026-12-07 00:05: text sat unsent in the box). So: pause, Enter,
+# then if the marker is still in the bottom lines (the input box),
+# press Enter again. An Enter on an empty box does nothing.
+M="Secretary (automated wake-up)"
+D=${WAKE_ENTER_DELAY:-1}
+# Input box = lines between the last two rule lines (U+2500 "─").
+in_box() {
+  tm capture-pane -p -t "$S" | tac \
+    | awk '/^\xe2\x94\x80\xe2\x94\x80/{n++; next} n==1' \
+    | grep -qF "$M"
+}
+tm send-keys -t "$S" -l "$M: $line" || exit 0
+sleep "$D"; tm send-keys -t "$S" Enter
+for i in 1 2 3; do
+  sleep "$D"; in_box || break
+  log "wake: text still in input box, Enter again ($i)"
+  tm send-keys -t "$S" Enter
+done
+rm -f "$IDLE"
+log "woke Claude: $(printf '%s' "$line" | cut -c1-120)"
+exit 0

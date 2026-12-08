@@ -1,0 +1,20 @@
+## /etc/audit/rules.d/50-claude-setup-watch.rules (from claude-setup)
+## Small, low-noise set: who changed accounts, sudo, ssh, kernel
+## modules, and every command run as root by a logged-in user (incl.
+## Claude via sudo). Syntax: auditctl(8) (-w is deprecated; use
+## path/dir + perm). Search: ausearch -k <key> -i
+## @HOME@ is replaced by the user's home at install time.
+-a always,exit -F arch=b64 -F path=/etc/sudoers -F perm=wa -k sudoers
+-a always,exit -F arch=b64 -F dir=/etc/sudoers.d -F perm=wa -k sudoers
+-a always,exit -F arch=b64 -F path=/etc/passwd -F perm=wa -k identity
+-a always,exit -F arch=b64 -F path=/etc/shadow -F perm=wa -k identity
+-a always,exit -F arch=b64 -F path=/etc/group -F perm=wa -k identity
+-a always,exit -F arch=b64 -F path=/etc/gshadow -F perm=wa -k identity
+-a always,exit -F arch=b64 -F dir=/etc/ssh -F perm=wa -k sshd
+-a always,exit -F arch=b64 -F dir=/root/.ssh -F perm=wa -k sshkeys
+-a always,exit -F arch=b64 -F dir=@HOME@/.ssh -F perm=wa -k sshkeys
+-a always,exit -F arch=b64 -F dir=/etc/audit -F perm=wa -k auditconf
+-a always,exit -F arch=b64 -S init_module,finit_module,delete_module -k modules
+## root commands started by a real login (auid), b64 and b32
+-a always,exit -F arch=b64 -S execve -F euid=0 -F auid>=1000 -F auid!=unset -k rootcmd
+-a always,exit -F arch=b32 -S execve -F euid=0 -F auid>=1000 -F auid!=unset -k rootcmd

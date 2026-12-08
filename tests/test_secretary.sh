@@ -1,0 +1,148 @@
+#!/bin/bash
+# Tests for tools/secretary with a fake gh (issues + comments in a JSON
+# file) and a fake board (logs calls). No network.
+# shellcheck disable=SC2016,SC2034
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+cat > "$T/gh" <<'G'
+#!/usr/bin/env python3
+import json, os, sys
+p = os.environ["FAKE"]; st = json.load(open(p))
+a = sys.argv[1:]
+if "-X" in a and "POST" in a:
+    if os.environ.get("FAKE_POST_FAIL") == "1":
+        print("HTTP 502: bad gateway", file=sys.stderr); sys.exit(1)
+    path = [x for x in a if x.startswith("repos/")][0]
+    body = [x for x in a if x.startswith("body=")][0][5:]
+    st["posted"].append([path.split("/")[4], body])
+    json.dump(st, open(p, "w")); print("{}"); sys.exit(0)
+path = a[1]
+if "/issues/comments" in path: print(json.dumps(st["comments"]))
+elif "/issues?" in path: print(json.dumps(st["issues"]))
+else: sys.exit(1)
+G
+chmod +x "$T/gh"
+printf '#!/bin/sh\necho "$*" >> "%s/board.log"\n' "$T" > "$T/board"; chmod +x "$T/board"
+export GH=$T/gh FAKE=$T/fake.json REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=$T/board
+S="python3 -I $ROOT/tools/secretary"
+echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
+iss() {  # iss N TITLE BODY [label] [Bot]
+  python3 - "$FAKE" "$@" <<'P'
+import json, sys
+p, n, t, b = sys.argv[1:5]; lab = sys.argv[5] if len(sys.argv) > 5 else ""; ty = sys.argv[6] if len(sys.argv) > 6 else "User"
+s = json.load(open(p))
+s["issues"].append({"id": 1000 + int(n), "number": int(n), "title": t, "body": b, "created_at": "2099-01-01T00:00:00Z",
+                    "labels": [{"name": lab}] if lab else [], "user": {"type": ty}})
+json.dump(s, open(p, "w"))
+P
+}
+com() {  # com ID ISSUE BODY [Bot]
+  python3 - "$FAKE" "$@" <<'P'
+import json, sys
+p, i, n, b = sys.argv[1:5]; ty = sys.argv[5] if len(sys.argv) > 5 else "User"
+s = json.load(open(p))
+s["comments"].append({"id": int(i), "issue_url": "https://api.github.com/repos/o/r/issues/" + n, "body": b,
+                      "created_at": "2099-01-01T00:00:00Z", "user": {"type": ty}})
+json.dump(s, open(p, "w"))
+P
+}
+
+com 1 3 "old comment before the baseline"
+out=$($S collect); rc=$?
+check "1 first collect: baseline only, nothing queued" '[ $rc -eq 0 ] && [[ "$out" == baseline* ]] && [ "$($S next)" = "nothing waiting" ]'
+echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
+
+iss 57 "Web app" "please build it"
+iss 58 "sudo window audit" "x" sudo-window
+iss 60 "made by claude" "x" by-claude
+iss 61 "Server down?" "x" server-down Bot
+iss 62 "dependabot style issue" "x" "" Bot
+com 11 56 "first question"
+com 12 56 "[claude] my own reply"
+com 13 61 "Heartbeat is back" Bot
+com 14 57 "second question"
+out=$($S collect); rc=$?
+check "2 collect: user issue + 2 user comments; skips claude, bots, labels" '[ $rc -eq 0 ] && [ "$out" = "queued 3: #57 new issue, #56 comment, #57 comment" ]'
+check "3 new user issue adopted; each user comment reported as answered" 'grep -qx "adopt 57" $T/board.log && grep -qx "answered 56" $T/board.log && grep -qx "answered 57" $T/board.log && [ "$(wc -l < $T/board.log)" = 3 ]'
+out=$($S collect)
+check "4 collect again: nothing twice" '[ "$out" = "queued 0" ]'
+
+out=$(WATCH_SECS=0.1 WATCH_MAX=0.5 $S watch)
+check "4b watch: one line for the waiting items, then asks to re-arm" '[ "$(printf "%s\n" "$out" | grep -c "item(s) waiting")" = 1 ] && [[ "$out" == *"3 item(s) waiting, first o/r#57 issue"* ]] && [[ "$out" == *"re-arm"* ]]'
+
+out=$($S next)
+check "5 next: ONE item, the oldest, with how to close it" '[[ "$out" == "ITEM 1 (2 more waiting): P2 o/r#57 issue -- Web app"* ]] && [[ "$out" == *"PROJECT o/r  folder: "* ]] && [[ "$out" == *"please build it"* ]] && [[ "$out" == *"secretary done 1"* ]]'
+out=$(WATCH_SECS=0.1 WATCH_MAX=0.4 $S watch)
+check "5b watch while an item is given: silent (one at a time)" '! printf "%s\n" "$out" | grep -q "waiting"'
+out=$($S next)
+check "6 next again: same item until closed" '[[ "$out" == "ITEM 1 (2 more waiting)"* ]]'
+out=$($S "done" 1 "Noted, plan in wiki"); rc=$?
+check "7 done: closed, reply queued" '[ $rc -eq 0 ] && [ "$out" = "item 1 done (reply queued for GitHub)" ]'
+out=$($S next)
+check "8 next: the following item" '[[ "$out" == "ITEM 2 (1 more waiting): P2 o/r#56 comment"* ]]'
+out=$($S defer 2 2>&1); rc=$?
+check "9 defer needs a reason" '[ $rc -eq 2 ]'
+$S defer 2 "waits for item 3" >/dev/null
+out=$($S "done" 2 "x" 2>&1); rc=$?
+check "10 closing twice refused" '[ $rc -ne 0 ] && [[ "$out" == *"already deferred"* ]]'
+
+out=$($S relay); rc=$?
+check "11 relay posts the reply as [claude] comment" '[ $rc -eq 0 ] && [ "$out" = "relay: sent 1, failed 0" ] && python3 -c "import json,sys; p=json.load(open(sys.argv[1]))[\"posted\"]; sys.exit(0 if p==[[\"57\",\"[claude] Noted, plan in wiki\"]] else 1)" "$FAKE"'
+out=$($S relay)
+check "12 relay again: nothing resent" '[ "$out" = "relay: sent 0, failed 0" ]'
+
+$S next >/dev/null; $S "done" 3 "Answer to item 3" >/dev/null
+out=$(FAKE_POST_FAIL=1 $S relay); rc=$?
+check "13 post fails: kept for retry, exit 1" '[ $rc -eq 1 ] && [ "$out" = "relay: sent 0, failed 1" ]'
+out=$($S status)
+check "14 status shows the unsent reply and the oldest age" '[[ "$out" == *"outbox 1"* ]] && [[ "$out" == *"failing no"* ]] && [[ "$out" == *", oldest 0 min" ]]'
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE outbox SET created=? WHERE sent_at IS NULL", ("2000-01-01T00:00:00Z",)); c.commit()' "$SECRETARY_DB"
+com 15 57 "third question"; $S collect >/dev/null
+out=$($S next); rc=$?
+check "15 failing over 10 min: next refuses (GitHub = source of truth)" '[ $rc -eq 3 ] && [[ "$out" == BLOCKED:*"502"* ]]'
+out=$(WATCH_SECS=0.1 WATCH_MAX=0.4 $S watch)
+check "15b watch reports BLOCKED" '[[ "$out" == *"BLOCKED"* ]]'
+$S relay >/dev/null
+out=$($S next); rc=$?
+check "16 relay works again: feeding resumes" '[ $rc -eq 0 ] && [[ "$out" == "ITEM 4"*"third question"* ]]'
+
+out=$(REPO='' HOME=$T/nohome $S status 2>&1); rc=$?
+check "17 status needs no repo (local only)" '[ $rc -eq 0 ]'
+check "17b queue file is private (600)" '[ "$(stat -c %a "$SECRETARY_DB")" = 600 ]'
+out=$(REPO='' HOME=$T/nohome $S collect 2>&1); rc=$?
+check "18 collect without a repo: usage error" '[ $rc -eq 2 ]'
+# Priority: lower P first, then oldest; unlabelled = P2.
+export SECRETARY_DB=$T/prio.db
+echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
+$S collect >/dev/null   # baseline
+iss 71 "idea" "low" P4
+iss 72 "plain" "no label"
+iss 73 "down" "server down" P0
+iss 74 "bug" "needs work" P1
+com 900 74 "comment on the P1 issue"
+$S collect >/dev/null
+out=$($S next)
+check "22 P0 issue first, though newer" '[[ "$out" == "ITEM "*"P0 o/r#73 issue"* ]]'
+$S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" >/dev/null
+out=$($S next); id1=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
+check "22b then P1 (issue, oldest of the P1s)" '[[ "$out" == *"P1 o/r#74 issue"* ]]'
+$S "done" "$id1" >/dev/null
+out=$($S next); id1=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
+check "22c a comment inherits its issue's P1" '[[ "$out" == *"P1 o/r#74 comment"* ]]'
+$S "done" "$id1" >/dev/null
+out=$($S next); id1=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
+check "22d unlabelled counts as P2, before P4" '[[ "$out" == *"P2 o/r#72"* ]]'
+
+# Local review items (6-hourly timer), in a separate queue file.
+export SECRETARY_DB=$T/review.db
+a=$($S review-due); b=$($S review-due)
+check "19 review-due queues one item, never two" '[[ "$a" == "review queued" && "$b" == *"already queued"* ]]'
+out=$($S next)
+check "20 next gives the review with its steps" '[[ "$out" == "ITEM 1"*"review"*"github-review-report"* ]]'
+out=$($S done 1 "all checked"); st=$($S status)
+check "20b done with text: nothing queued for GitHub (local item)" '[[ "$out" == "item 1 done" && "$st" == *"outbox 0"* ]]'
+check "21 after done, the next review can be queued" '[ "$($S review-due)" = "review queued" ]'
+echo "---"; echo "passed $pass, failed $fail"
+[ $fail -eq 0 ]

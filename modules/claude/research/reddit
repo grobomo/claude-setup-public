@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Polite wrapper around reddit-reader (decision 0007).
+
+- Caches every result, so the same thread/search is never fetched twice.
+- Stops on the first block or rate limit and refuses further requests until the user
+  deletes the BLOCKED file (no retries, no workarounds).
+- Waits at least MIN_GAP seconds between live calls and logs every live call.
+
+Usage:
+  reddit post URL [reader options]
+  reddit sub NAME [--sort ...] [--limit N]
+  reddit search SUBREDDIT "QUERY" [--sort ...] [--time ...] [--limit N]
+  reddit status
+"""
+import hashlib, os, subprocess, sys, time
+from pathlib import Path
+
+READER = Path.home() / "projects" / "reddit-reader"
+PY = READER / ".venv" / "bin" / "python"
+SCRIPTS = {"post": "read_post.py", "sub": "read_subreddit.py", "search": "search_subreddit.py"}
+TTL = {"post": 7 * 86400, "sub": 6 * 3600, "search": 24 * 3600}  # seconds a cached result stays fresh
+CACHE = Path.home() / ".cache" / "reddit-reader"
+BLOCKED = CACHE / "BLOCKED"
+LOG = CACHE / "requests.log"
+MIN_GAP = 10  # seconds between live calls
+BLOCK_SIGNS = ("HTTP 403", "HTTP 429", "blocked this client", "rate limited")
+
+
+def log(msg: str) -> None:
+    with LOG.open("a") as f:
+        f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {msg}\n")
+
+
+def main() -> int:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    if len(sys.argv) < 2 or sys.argv[1] not in (*SCRIPTS, "status"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    cmd, args = sys.argv[1], sys.argv[2:]
+
+    if cmd == "status":
+        print("BLOCKED:", BLOCKED.read_text().strip() if BLOCKED.exists() else "no")
+        lines = LOG.read_text().splitlines() if LOG.exists() else []
+        print(f"live calls logged: {sum(' LIVE ' in l for l in lines)}")
+        print(*lines[-5:], sep="\n")
+        return 0
+
+    if BLOCKED.exists():
+        print(f"STOPPED: Reddit blocked or rate-limited us earlier:\n  {BLOCKED.read_text().strip()}\n"
+              f"No request sent. The user decides what to do; to resume, delete {BLOCKED}",
+              file=sys.stderr)
+        return 3
+
+    key = hashlib.sha256("\0".join([cmd, *args]).encode()).hexdigest()[:24]
+    cached = CACHE / f"{cmd}-{key}.txt"
+    if cached.exists() and time.time() - cached.stat().st_mtime < TTL[cmd]:
+        log(f"CACHE {cmd} {args}")
+        print(f"[cached {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(cached.stat().st_mtime))}]", file=sys.stderr)
+        sys.stdout.write(cached.read_text())
+        return 0
+
+    if LOG.exists():
+        wait = MIN_GAP - (time.time() - LOG.stat().st_mtime)
+        if wait > 0:
+            time.sleep(wait)
+
+    log(f"LIVE {cmd} {args}")
+    result = subprocess.run([str(PY), str(READER / "scripts" / SCRIPTS[cmd]), *args],
+                            capture_output=True, text=True, timeout=300)
+    sys.stderr.write(result.stderr)
+    if any(sign in result.stderr for sign in BLOCK_SIGNS):
+        BLOCKED.write_text(f"{time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}: {result.stderr.strip()[:300]}\n")
+        log(f"BLOCKED {cmd} {args}")
+        print(f"STOPPED: Reddit blocked or rate-limited this request. Created {BLOCKED}; no further requests.",
+              file=sys.stderr)
+        return 3
+    if result.returncode == 0:
+        cached.write_text(result.stdout)
+    else:
+        log(f"FAIL rc={result.returncode} {cmd} {args}")
+    sys.stdout.write(result.stdout)
+    return result.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

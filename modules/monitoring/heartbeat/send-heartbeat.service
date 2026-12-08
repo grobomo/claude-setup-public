@@ -1,0 +1,9 @@
+[Unit]
+Description=Send the server heartbeat to GitHub (claude-setup)
+
+[Service]
+Type=oneshot
+# HEARTBEAT_REPO and HEARTBEAT_ISSUE (user-specific, not in the repo):
+EnvironmentFile=%h/.config/claude-setup/heartbeat.env
+Environment=GH=%h/.local/bin/gh
+ExecStart=/bin/sh %h/claude-setup/modules/monitoring/heartbeat/send-heartbeat.sh

@@ -1,0 +1,3 @@
+name: questions-at-end
+check: "Does the reply ask the user something but NOT end with the open questions as a short numbered list (the user reads on a phone and cannot scroll up easily)?"
+action: "Rewrite the end: numbered open questions, then the WAITING line."

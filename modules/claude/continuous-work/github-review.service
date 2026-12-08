@@ -1,0 +1,11 @@
+# Queue the 6-hourly deep GitHub review as ONE secretary item; the
+# running Claude takes it (no second Claude: RAM). Triggered by
+# github-review.timer. Installed by install-continuous-work.sh.
+# Plan: wiki/plans/secretary-multi-repo-and-review.md (part B).
+[Unit]
+Description=Queue the deep GitHub review for Claude
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/claude-setup/tools/secretary review-due

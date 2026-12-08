@@ -1,0 +1,11 @@
+# Autostart after boot (needs linger) and watchdog every 5 minutes.
+[Unit]
+Description=Autostart and watchdog for the Claude work session
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

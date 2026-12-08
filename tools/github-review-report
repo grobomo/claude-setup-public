@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""github-review-report: the mechanical part of the 6-hourly GitHub review.
+
+Lists, per watched repo, what needs Claude's attention:
+  UNANSWERED  open issue whose newest comment is the user's (any age:
+              this catches comments the secretary never saw)
+  NO-REPLY    open issue by the user with no comment at all
+  STALE       open issue with no activity for STALE_DAYS (3) days
+  AFTER-CLOSE closed issue with a user comment after it was closed
+Plan: wiki/plans/secretary-multi-repo-and-review.md (part B).
+
+Usage: github-review-report [REPO ...]   (default: watched repos)
+Watched repos: ~/.config/claude-setup/repos.conf (first word of each
+line), else REPO from ~/.config/claude-setup/board.env.
+Env: GH (gh), STALE_DAYS (3), REVIEW_NOW (ISO time, tests).
+Exit: 0 report printed (even if empty), 1 a gh call failed.
+Uses the REST API only (GraphQL ran out of quota before).
+"""
+import datetime, json, os, subprocess, sys
+
+GH = os.environ.get("GH", "gh")
+MARK = "[claude]"
+# Issues written by automation: skipped entirely. by-claude cards (Claude's
+# own) are still checked for user comments, only not for NO-REPLY.
+SKIP_LABELS = {"sudo-window", "heartbeat", "server-down"}
+OWN_LABEL = "by-claude"
+CONF = os.path.expanduser("~/.config/claude-setup")
+
+
+def watched():
+    p = os.path.join(CONF, "repos.conf")
+    if os.path.exists(p):
+        out = [l.split()[0] for l in open(p, encoding="utf-8")
+               if l.strip() and not l.lstrip().startswith("#")]
+        if out:
+            return out
+    r = os.environ.get("REPO")
+    if not r:
+        try:
+            for line in open(os.path.join(CONF, "board.env"), encoding="utf-8"):
+                if line.startswith("REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    return [r] if r else []
+
+
+def api(path):
+    r = subprocess.run([GH, "api", "--paginate", path], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"github-review-report: gh api {path.split('?')[0]} failed: "
+                 f"{r.stderr.strip()[:200]}")
+    # --paginate prints one JSON array per page, back to back.
+    out, dec, s = [], json.JSONDecoder(), r.stdout.strip()
+    while s:
+        part, i = dec.raw_decode(s)
+        out += part
+        s = s[i:].lstrip()
+    return out
+
+
+def ts(s):
+    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def is_user(x):
+    body = (x.get("body") or "").lstrip()
+    return (x.get("user") or {}).get("type") != "Bot" and not body.startswith(MARK)
+
+
+def report(repo, now, stale_days):
+    lines = []
+    issues = [i for i in api(f"repos/{repo}/issues?state=all&per_page=100")
+              if "pull_request" not in i]
+    comments = {}
+    for m in api(f"repos/{repo}/issues/comments?per_page=100"):
+        n = int(m.get("issue_url", "").rsplit("/", 1)[-1])
+        comments.setdefault(n, []).append(m)
+    for i in sorted(issues, key=lambda i: i["number"]):
+        labels = {l.get("name") for l in i.get("labels") or []}
+        if labels & SKIP_LABELS:
+            continue
+        n, title = i["number"], (i.get("title") or "")[:50]
+        cs = sorted(comments.get(n, []), key=lambda m: m["created_at"])
+        tag = f"{repo}#{n} {title}"
+        if i["state"] == "open":
+            if cs and is_user(cs[-1]):
+                lines.append(f"UNANSWERED  {tag} (user, {cs[-1]['created_at'][:16]}Z): "
+                             + " ".join((cs[-1].get("body") or "").split())[:100])
+            elif not cs and is_user(i) and OWN_LABEL not in labels:
+                lines.append(f"NO-REPLY    {tag} (opened {i['created_at'][:16]}Z)")
+            age = (now - ts(i["updated_at"])).days
+            if age >= stale_days:
+                lines.append(f"STALE       {tag} (no activity for {age} days)")
+        elif i.get("closed_at"):
+            closed = ts(i["closed_at"])
+            late = [m for m in cs if is_user(m)
+                    and ts(m["created_at"]) > closed + datetime.timedelta(minutes=1)]
+            if late:
+                lines.append(f"AFTER-CLOSE {tag} (user commented after closing): "
+                             + " ".join((late[-1].get("body") or "").split())[:100])
+    return lines
+
+
+def main(argv):
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    repos = argv or watched()
+    if not repos:
+        print("github-review-report: no repo (set up repos.conf or board.env)", file=sys.stderr)
+        return 1
+    now = ts(os.environ["REVIEW_NOW"]) if os.environ.get("REVIEW_NOW") \
+        else datetime.datetime.now(datetime.timezone.utc)
+    stale = int(os.environ.get("STALE_DAYS", "3"))
+    for r in repos:
+        lines = report(r, now, stale)
+        print(f"== {r}: {len(lines)} finding(s)")
+        for l in lines:
+            print("  " + l)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

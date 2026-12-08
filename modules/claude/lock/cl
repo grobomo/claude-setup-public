@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Interactive Claude launcher with the one-at-a-time lock (wiki: lessons.md, Lesson 3).
+# - Lock free: start Claude. Claude itself holds the lock (inherits fd 9), so the lock lasts
+#   as long as Claude does, even if this SSH session drops.
+# - Unattended run holds it: stop that run (safe: its state lives in GitHub), then start.
+# - Another interactive Claude holds it: refuse, show it, and say how to reach it
+#   (tmux attach -t NAME when it runs in tmux).
+# - Not inside tmux: re-run itself in tmux session "cl" (tmux new -A), so an SSH
+#   drop never kills Claude. CL_NO_TMUX=1 skips this (e.g. tmux broken).
+set -uo pipefail
+LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
+LOG=${CLAUDE_LOCK_LOG:-$HOME/.cache/claude/lock.log}
+CLAUDE_BIN=${CLAUDE_BIN:-$HOME/.local/bin/claude}
+UNIT=${CLAUDE_UNIT:-claude-unattended}
+TMUX_BIN=${CL_TMUX_BIN:-tmux}
+mkdir -p "$(dirname "$LOCK")" "$(dirname "$LOG")"
+log() { echo "$(date -u +%FT%TZ) interactive: $*" >> "$LOG"; }
+
+holders() {  # PIDs that have the lock file open
+  local p
+  for p in /proc/[0-9]*; do
+    # fd names in /proc are numbers, so ls | grep is safe here
+    # shellcheck disable=SC2010
+    ls -l "$p/fd" 2>/dev/null | grep -qF -- "$LOCK" && echo "${p#/proc/}"
+  done
+}
+
+tmux_session_of() {  # tmux session whose pane is an ancestor of PID $1
+  local pid=$1 panes s pp
+  panes=$("$TMUX_BIN" list-panes -a -F '#{session_name} #{pane_pid}' 2>/dev/null) || return 1
+  while [ "${pid:-0}" -gt 1 ]; do
+    while read -r s pp; do [ "$pp" = "$pid" ] && { echo "$s"; return 0; }; done <<< "$panes"
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+  done
+  return 1
+}
+
+refuse() {
+  local p s where=""
+  echo "Another Claude is already running (only one at a time fits in RAM):" >&2
+  echo "  PID ELAPSED TTY PROGRAM" >&2
+  for p in $(holders); do
+    [ "$p" = $$ ] && continue  # this cl has the lock file open too
+    ps -o pid=,etime=,tty=,comm= -p "$p" >&2
+    s=$(tmux_session_of "$p") && where=$s
+  done
+  if [ -n "$where" ]; then
+    echo "It runs in tmux. Get back to it with:" >&2
+    echo "  tmux attach -t $where" >&2
+  else
+    echo "It is not in tmux (cannot re-attach). To take over:" >&2
+    echo "  kill PID (above), then start cl again" >&2
+  fi
+  log "REFUSED: lock held${where:+ (tmux $where)}"
+  exit 1
+}
+
+unattended_active() { systemctl --user is-active --quiet "$UNIT.scope"; }
+
+if [ -z "${TMUX:-}" ] && [ "${CL_NO_TMUX:-}" != 1 ] && command -v "$TMUX_BIN" >/dev/null; then
+  # check the lock here first: inside tmux the message would vanish with the pane
+  if ! flock -n "$LOCK" true && ! unattended_active; then refuse; fi
+  log "WRAP: starting in tmux session cl"
+  exec "$TMUX_BIN" new-session -A -s cl "$0" "$@"
+fi
+
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  if unattended_active; then
+    echo "An unattended Claude run is active; stopping it so you can start." >&2
+    log "PREEMPT: stopping $UNIT.scope"
+    systemctl --user stop "$UNIT.scope"
+    if ! flock -w 30 9; then
+      echo "Lock still busy after stopping the unattended run. Holders:" >&2
+      for p in $(holders); do ps -o pid=,etime=,cmd= -p "$p" >&2; done
+      exit 1
+    fi
+  else
+    refuse
+  fi
+fi
+log "START $*"
+"$CLAUDE_BIN" "$@"
+rc=$?
+log "END rc=$rc"
+exit $rc

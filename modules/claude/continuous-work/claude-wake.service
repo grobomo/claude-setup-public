@@ -1,0 +1,11 @@
+# Types one line into tmux session "work" when Claude is idle and the
+# user wrote on the board. Triggered by claude-wake.timer.
+# Installed by install-continuous-work.sh into ~/.config/systemd/user/.
+[Unit]
+Description=Wake an idle Claude on new board activity
+
+[Service]
+Type=oneshot
+# PATH: systemd user services do not read ~/.bashrc (gh, tmux)
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/sh %h/claude-setup/modules/claude/continuous-work/wake-idle-claude.sh

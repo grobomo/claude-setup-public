@@ -1,0 +1,58 @@
+# claude/sudo-window
+
+Time-limited passwordless sudo for Claude, with a plan and an audit.
+Decision: wiki/decisions/0013 (B + D, user-approved 2026-12-06).
+
+How a window works:
+1. Claude writes ~/.local/state/claude-setup/sudo-plan.md: why, files,
+   and every command as a `$ sudo ...` line.
+2. User runs `sudo claude-sudo-window grant` (default 5 min): reads
+   the plan, types yes. A visudo-checked rule goes in
+   /etc/sudoers.d/90-claude-sudo-window.
+3. Expiry: transient timer removes the rule; at boot a cleanup unit
+   removes any leftover.
+4. Audit: sudo's journal lines vs the plan; files changed in /etc;
+   passwd/shadow/sudoers/authorized_keys; new setuid files. Copy in
+   ~/.local/state/claude-setup/sudo-audit-latest.md; anything
+   unplanned -> ALERT-sudo-window (shown by the start hook).
+Full logs: /var/log/claude-sudo-window/<time>/ (root only).
+
+Install once (read claude-sudo-window.sh first):
+    cd ~/claude-setup/modules/claude
+    sh sudo-window/install-claude-sudo-window.sh
+Re-run it after updates; `... undo` removes everything.
+
+Short commands (from shell/claude-sudo-window-commands.sh, root-owned
+copy linked into ~/.bashrc.d; "gs" is Ghostscript, so gsu):
+    gsu          grant 5 min (gsu 15: 15 min)
+    gsu plan     read Claude's plan
+    gsu status   is a window open
+    gsu expire   close early (audit runs)
+    gsu audit    read the last audit
+(The older gsu-plan, gsu-status, gsu-close, gsu-audit still work.)
+
+GitHub record (optional, no root): one closed issue per window
+(label sudo-window): plan as granted + audit as the closing comment.
+    sh install-sudo-audit-github-record.sh OWNER/REPO   (PRIVATE repo)
+A user path unit posts each new audit from
+~/.local/state/claude-setup/sudo-audits/ (post-sudo-audits-to-github.sh).
+
+Integrate (files are the interface; any tool can use them):
+- plan in:   ~/.local/state/claude-setup/sudo-plan.md
+             (`$ sudo CMD ARGS` lines = the allowed list)
+- open?:     /run/claude-sudo-window exists (TS, START, END, USER)
+- audit out: ~/.local/state/claude-setup/sudo-audit-latest.md
+             and sudo-audits/<TS>.md (one per window, ends with the plan)
+- alert out: ~/.local/state/claude-setup/ALERT-sudo-window
+- CLI:       claude-sudo-window grant|expire|status|install
+- journal:   journalctl -t claude-sudo-window
+
+Limits: you type your sudo password into gsu, and Claude runs as your
+user, so it could edit ~/.bashrc to fake gsu. The root-owned copy only
+raises the bar; the fix is Claude as its own user (todo).
+During a window Claude is root, so it COULD tamper with the
+audit. The audit catches mistakes and honest drift, not a hostile
+root. Independent records: auditd `rootcmd` rules (hardening/logging),
+and later off-box forwarding (decision 0015).
+Test: tests/test_claude_sudo_window.sh, CI only (makes a user, needs
+root + systemd).

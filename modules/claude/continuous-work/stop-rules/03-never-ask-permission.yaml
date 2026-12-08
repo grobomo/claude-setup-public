@@ -1,0 +1,3 @@
+name: never-ask-permission
+check: "Is the reply asking permission for something the user already asked for or approved in their recent messages, OR listing options and asking the user to pick when Claude already recommends one and the choice is easy to undo? Security-boundary changes (sudo rights, publishing, secrets, new trust roots) and hard-to-undo actions are allowed to ask."
+action: "CONTINUE: do the approved or recommended option now."

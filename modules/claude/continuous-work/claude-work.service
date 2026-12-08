@@ -1,0 +1,11 @@
+# Starts Claude in tmux session "work" unless a Claude already runs.
+# Triggered by claude-work.timer (boot + every 5 min = autostart + watchdog).
+# Installed by install-continuous-work.sh into ~/.config/systemd/user/.
+[Unit]
+Description=Start Claude continuous work session (if none is running)
+
+[Service]
+Type=oneshot
+# PATH: systemd user services do not read ~/.bashrc
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/sh %h/claude-setup/modules/claude/continuous-work/start-claude-work.sh

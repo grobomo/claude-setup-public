@@ -1,0 +1,108 @@
+# claude-setup knowledge base
+
+Notes from setting up Claude Code on a fresh server, written so we (and others) can
+understand later *what* we did and *why*.
+
+## Sections
+
+- `decisions/` -- Decision records. One file per decision: context, options, choice, why.
+  Never edit an old decision to change it; write a new one that supersedes it.
+- `plans/` -- Plans for scripts and features, written before building them.
+- `howto/` -- Short, task-focused guides.
+- `lessons.md` -- Training manual: reusable patterns and gotchas.
+- `inventory/` -- What we own (projects) and what we trust (dependencies).
+- `research/` -- What others do, with sources (community opinion labeled).
+- `reviews/` -- Plan vs outcome reviews.
+
+## Index
+
+- [Lessons (training manual)](lessons.md)
+- [TODO: moved to the project board](todo.md)
+- [Ideas and future projects](ideas.md)
+- [Projects Claude owns](inventory/projects.md)
+- [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
+- [Server change log](server-changelog.md) -- every change to the reference server, and whether the script covers it
+
+Decisions
+- [0001 Work from GitHub issues, unattended](decisions/0001-github-issues-workflow.md)
+- [0002 A script installs the prerequisites](decisions/0002-prereqs-script.md)
+- [0003 Install man pages](decisions/0003-install-man-pages.md)
+- [0004 Claude gets its own GitHub account](decisions/0004-bot-github-account.md) (superseded by 0010)
+- [0005 The wiki lives inside each project repo](decisions/0005-wiki-inside-each-project.md)
+- [0006 Backup and disaster recovery](decisions/0006-backup-and-disaster-recovery.md) (proposed)
+- [0007 Security review: reddit-reader](decisions/0007-review-reddit-reader.md)
+- [0008 SSH: keys only, no root login](decisions/0008-ssh-keys-only.md)
+- [0009 Hardening baseline: OpenSCAP CIS profile](decisions/0009-hardening-baseline.md) (proposed)
+- [0010 Claude uses the user's account USER](decisions/0010-github-account.md)
+- [0011 Mark Claude's GitHub comments; never respond to them](decisions/0011-mark-claude-comments.md)
+- [0012 An idle interactive Claude gives way to unattended work](decisions/0012-idle-interactive-session.md)
+- [0013 Passwordless sudo for a few fixed scripts (proposed)](decisions/0013-narrow-sudo-for-fixed-scripts.md)
+- [0014 SELinux rollout choices](decisions/0014-selinux-rollout-choices.md)
+- [0015 Security logging: persistent journal + audit rules](decisions/0015-security-logging.md)
+- [0016 sshd hardening: second drop-in, keep crypto policy](decisions/0016-sshd-hardening-dropin.md)
+- [0017 Todo board: GitHub Projects, issues are the cards](decisions/0017-todo-board-github-projects.md)
+- [0018 EPEL via AlmaLinux x86_64_v2 rebuild, pinned to minor](decisions/0018-epel-almalinux-altarch.md)
+- [0019 Firewall: public zone allows ssh only](decisions/0019-firewall-public-zone-ssh-only.md)
+- [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md)
+- [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
+- [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001
+- [0023 Secretary stays a module of this repo](decisions/0023-secretary-stays-in-this-repo.md) (#6)
+
+Plans
+- [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
+- [Module layout (draft)](plans/modules.md)
+- [Install prerequisites script](plans/install-prereqs.md)
+- [Backup and disaster recovery](plans/backup-and-recovery.md)
+- [Turn SELinux on](plans/selinux.md)
+- [Continuous work module](plans/continuous-work.md)
+- [Fresh restarts, self-review, sudo windows](plans/self-management.md)
+- [sshd hardening drop-in (0016)](plans/ssh-hardening-dropin.md)
+- [one GitHub issue per sudo window](plans/sudo-window-github-record.md)
+- [Stop hook rules judged by Haiku](plans/stop-hook-model-judge.md)
+- [Root maintenance while Claude is stopped](plans/maintenance-while-claude-stopped.md)
+- [Board keeps itself current](plans/board-automation.md)
+- [maintenance module](../modules/system/maintenance/README.md)
+- [Todo board sync (Trello)](plans/todo-board-sync.md)
+- [Triage of the first CIS scan](plans/cis-scan-triage.md)
+- [PII and secret scan before publishing](plans/pii-scan-ci.md)
+- [Heartbeat + dead man's switch (#46)](plans/heartbeat.md)
+- [GitHub secretary queue (#56, draft)](plans/github-secretary.md)
+- [Claude Code install: verified, pinned](plans/claude-code-install.md) -- #40, method waits on user
+- [Polite web reader](plans/polite-web-reader.md) -- robots.txt, delays, cache, stop on block (#43)
+- [Secretary: several repos + 6-hourly review](plans/secretary-multi-repo-and-review.md)
+- [Public copy + three-repo workflow](plans/public-repo.md) (#64)
+- [Claude Code from the signed package repo](plans/claude-code-package-install.md)
+
+Research
+- [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
+- [Logging to audit malicious activity](research/2026-12-06-security-logging.md)
+- [sshd hardening for a phone-only user](research/2026-12-06-ssh-hardening.md)
+- [Free off-site storage for restic](research/2026-12-07-free-backup-storage.md)
+
+How-to
+- [What are CIS, SCAP, and OpenSCAP?](howto/openscap-and-cis.md)
+- [SSH disconnects, tmux, and resuming Claude](howto/ssh-disconnects-and-tmux.md)
+- [Scrolling in Claude Code](howto/scrolling-claude-code.md)
+- [Create the normal admin user](howto/create-admin-user.md) -- useradd, wheel, sudo check (#39)
+- [The 6-hourly GitHub review](howto/github-review.md)
+- [The three repos: where things live](howto/three-repos.md) -- read first: public code, private work, private configs
+
+## Writing rules
+
+- Cite a source for every fact: official docs URL, man page, or command output (with the command).
+- Date every check ("checked 2026-12-05"). Tools change.
+- Mark anything unverified as **UNVERIFIED** until it is checked.
+- ASCII only, no emojis. Concise.
+- **This wiki will be published.** No passwords, tokens, IP addresses, hostnames, or personal details.
+  Use placeholders like `<server>` and `$USER`.
+
+## Reference environment
+
+AlmaLinux 10.2, Claude Code 2.1.337, dnf 4.20.0 (checked 2026-12-05).
+Hardware (checked 2026-12-06 with `nproc`, `free -h`, `df -h /`, `/proc/cpuinfo`):
+1 vCPU, 451 MiB RAM, 512 MiB swap, 29 GB disk. KVM guest **without** nested virtualization
+(no `vmx`/`svm` CPU flags, no `/dev/kvm`), so it cannot run VMs. An interactive Claude Code
+session uses about 326 MB of RAM.
+
+## Reviews
+- [2026-12-06 night review](reviews/2026-12-06-night.md)

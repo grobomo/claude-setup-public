@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""check-heartbeat.py: dead man's switch, run on GitHub (not the server).
+
+Reads the open issue labelled `heartbeat` (send-heartbeat.sh updates
+it every 15 min). If `last-seen-epoch` is older than MAX_AGE_MIN
+(default 60): opens ONE issue labelled `server-down` (GitHub notifies
+the repo owner). When it is fresh again: comments on and closes the
+alert. No heartbeat issue or no time in it: exit 1 (failed run = email).
+Second check, same way: `queue-last-ok-epoch` (the secretary's last good
+GitHub collect) older than QUEUE_MAX_AGE_MIN (30) while the server is
+alive -> one alert labelled `secretary-down`; closed when it recovers.
+Third: `queue-oldest-min` (oldest item Claude has not closed) above
+STUCK_MAX_MIN (120) -> one `claude-stuck` alert (hung session).
+Env: REPO or GITHUB_REPOSITORY, MAX_AGE_MIN, GH (default gh), NOW (tests),
+NOTIFY_LOGIN (optional: @mentioned and assigned, so the phone gets a
+push; the workflow passes github.repository_owner, never stored here).
+Plan: wiki/plans/heartbeat.md (card #46).
+"""
+import json, os, re, subprocess, sys, time
+
+GH = os.environ.get("GH", "gh")
+REPO = os.environ.get("REPO") or os.environ.get("GITHUB_REPOSITORY", "")
+MAX_AGE = int(os.environ.get("MAX_AGE_MIN", "60")) * 60
+QUEUE_MAX = int(os.environ.get("QUEUE_MAX_AGE_MIN", "30")) * 60
+STUCK_MIN = int(os.environ.get("STUCK_MAX_MIN", "120")) * 60
+NOW = int(os.environ.get("NOW") or time.time())
+WHO = os.environ.get("NOTIFY_LOGIN", "").strip()
+
+
+def api(path, *args):
+    out = subprocess.run([GH, "api", path, *args], check=True,
+                         capture_output=True, text=True).stdout
+    return json.loads(out) if out.strip() else None
+
+
+def open_issues(label):
+    items = api(f"repos/{REPO}/issues?labels={label}&state=open&per_page=10")
+    return [i for i in items if "pull_request" not in i]
+
+
+def alert(label, bad, title, text, mins, lim):
+    """Open one issue labelled `label` while bad; close it when good again."""
+    open_ = open_issues(label)
+    if bad and not open_:
+        a = api(f"repos/{REPO}/issues", "-X", "POST", "-f", f"title={title} ({mins} min)",
+                "-f", "body=" + text.format(m=mins, lim=lim) + (f" cc @{WHO}" if WHO else ""),
+                "-f", f"labels[]={label}", *(["-f", f"assignees[]={WHO}"] if WHO else []))
+        print(f"{label}: opened alert #{a['number']}")
+    elif not bad:
+        for al in open_:
+            api(f"repos/{REPO}/issues/{al['number']}/comments", "-X", "POST",
+                "-f", f"body=Recovered ({mins} min old). Closing.")
+            api(f"repos/{REPO}/issues/{al['number']}", "-X", "PATCH", "-f", "state=closed")
+            print(f"{label}: closed alert #{al['number']}")
+
+
+def main():
+    if "/" not in REPO:
+        sys.exit("check-heartbeat: set REPO=OWNER/REPO")
+    beats = open_issues("heartbeat")
+    if not beats:
+        sys.exit("check-heartbeat: no open issue labelled heartbeat")
+    m = re.search(r"^last-seen-epoch: (\d+)\s*$", beats[0].get("body") or "", re.M)
+    if not m:
+        sys.exit("check-heartbeat: no last-seen-epoch in the heartbeat issue")
+    age = NOW - int(m.group(1))
+    q = re.search(r"^queue-last-ok-epoch: (\d+)\s*$", beats[0].get("body") or "", re.M)
+    if q and age <= MAX_AGE:
+        alert("secretary-down", NOW - int(q.group(1)) > QUEUE_MAX,
+              "Secretary stalled", "The server is alive, but the secretary has not "
+              "collected from GitHub for {m} minutes (limit {lim}): new issues and "
+              "comments are not reaching Claude. Check secretary.timer and gh login.",
+              (NOW - int(q.group(1))) // 60, QUEUE_MAX // 60)
+    o = re.search(r"^queue-oldest-min: (\d+)\s*$", beats[0].get("body") or "", re.M)
+    if o and age <= MAX_AGE:
+        alert("claude-stuck", int(o.group(1)) > STUCK_MIN // 60,
+              "Claude not answering", "The server is alive, but your oldest issue or "
+              "comment has waited {m} minutes for Claude (limit {lim}). Claude may be "
+              "hung or busy for too long: look at the session (`w`) or restart it.",
+              int(o.group(1)), STUCK_MIN // 60)
+    alerts = open_issues("server-down")
+    mins = age // 60
+    if age > MAX_AGE:
+        if alerts:
+            print(f"stale ({mins} min); alert #{alerts[0]['number']} already open")
+            return
+        a = api(f"repos/{REPO}/issues", "-X", "POST",
+                "-f", f"title=Server down? No heartbeat for {mins} min",
+                "-f", "body=The server has not updated the heartbeat issue "
+                      f"#{beats[0]['number']} for {mins} minutes "
+                      f"(limit {MAX_AGE // 60}). Check that it is running. "
+                      "This issue closes itself when the heartbeat returns."
+                      + (f" cc @{WHO}" if WHO else ""),
+                "-f", "labels[]=server-down",
+                *(["-f", f"assignees[]={WHO}"] if WHO else []))
+        print(f"stale ({mins} min): opened alert #{a['number']}")
+        return
+    for al in alerts:
+        api(f"repos/{REPO}/issues/{al['number']}/comments", "-X", "POST",
+            "-f", f"body=Heartbeat is back ({mins} min old). Closing.")
+        api(f"repos/{REPO}/issues/{al['number']}", "-X", "PATCH", "-f", "state=closed")
+        print(f"fresh: closed alert #{al['number']}")
+    print(f"ok: heartbeat {mins} min old")
+
+
+if __name__ == "__main__":
+    main()

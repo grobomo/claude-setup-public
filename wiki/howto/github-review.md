@@ -1,0 +1,18 @@
+# How to: the 6-hourly GitHub review
+
+Queued by `github-review.timer` (00, 06, 12, 18 local time) as one
+secretary item. Plan: [plans/secretary-multi-repo-and-review.md](../plans/secretary-multi-repo-and-review.md).
+
+1. `tools/github-review-report` lists, per watched repo:
+   UNANSWERED (user spoke last), NO-REPLY (user issue, no comment),
+   STALE (3+ days quiet), AFTER-CLOSE (user comment on a closed issue).
+2. Reply to every UNANSWERED / NO-REPLY. A question needs an answer or
+   a date; never leave the user's words last.
+3. STALE: close with a reason if done or obsolete (check the machine,
+   not memory: is it installed, merged, live?). Otherwise a one-line
+   status.
+4. Cards Claude created itself get the `by-claude` label (no NO-REPLY
+   noise), but user comments on them are still reported.
+5. Board matches reality: `tools/board list`.
+6. Rerun the report: 0 findings (or each remaining one explained).
+7. `tools/secretary done ID` (no text: local item, nothing is posted).

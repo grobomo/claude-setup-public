@@ -1,0 +1,85 @@
+#!/bin/bash
+# Tests for tools/secretary with several repos: separation, new-repo
+# discovery, migration of a v1 (one-repo) queue. Fake gh, no network.
+# shellcheck disable=SC2016,SC2034
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+cat > "$T/gh" <<'G'
+#!/usr/bin/env python3
+import json, os, sys
+p = os.environ["FAKE"]; st = json.load(open(p))
+a = sys.argv[1:]
+path = [x for x in a if x.startswith(("repos/", "user/"))][0]
+if "-X" in a:
+    body = [x for x in a if x.startswith("body=")][0][5:]
+    st["posted"].append([path, body]); json.dump(st, open(p, "w")); print("{}"); sys.exit(0)
+if path.startswith("user/repos"): print(json.dumps(st["user_repos"])); sys.exit(0)
+r = "/".join(path.split("/")[1:3]); d = st["repos"].get(r)
+if d is None: print("404", file=sys.stderr); sys.exit(1)
+print(json.dumps(d["comments"] if "/issues/comments" in path else d["issues"]))
+G
+chmod +x "$T/gh"
+mkdir -p "$T/home/.config/claude-setup"; echo "REPO=o/a" > "$T/home/.config/claude-setup/board.env"
+printf '#!/bin/sh\necho "$*" >> "%s/board.log"\n' "$T" > "$T/board"; chmod +x "$T/board"
+export HOME=$T/home GH=$T/gh FAKE=$T/fake.json SECRETARY_DB=$T/s.db BOARD_CMD=$T/board DISCOVER_MIN=0
+unset REPO
+S="python3 -I $ROOT/tools/secretary"
+C=$T/home/.config/claude-setup/repos.conf
+cat > "$FAKE" <<'J'
+{"repos": {"o/a": {"issues": [], "comments": []}, "o/b": {"issues": [], "comments": []}},
+ "user_repos": [{"full_name": "o/old", "created_at": "2001-01-01T00:00:00Z"}], "posted": []}
+J
+edit() { python3 -c "import json,sys; p=sys.argv[1]; s=json.load(open(p)); exec(sys.argv[2]); json.dump(s,open(p,'w'))" "$FAKE" "$1"; }
+com() { edit "s['repos']['$1']['comments'].append({'id': $2, 'issue_url': 'https://x/repos/$1/issues/$3', 'body': '$4', 'created_at': '2099-01-01T00:00:00Z', 'user': {'type': 'User'}})"; }
+
+out=$($S collect); rc=$?
+check "1 no repos.conf: made from board.env (board repo + its folder)" '[ $rc -eq 0 ] && grep -q "^o/a  /" "$C"'
+check "1b first collect: baselines, nothing queued" '[[ "$out" == *"o/a: baseline set"* && "$out" == *"repo discovery: baseline set"* ]] && [ "$($S next)" = "nothing waiting" ]'
+echo "o/b  /work/b" >> "$C"
+$S collect >/dev/null
+com o/a 11 5 "question for project A"
+com o/b 12 5 "question for project B"
+out=$($S collect)
+check "2 same issue number in two repos: two items" '[[ "$out" == *"o/a: queued 1: #5 comment"* && "$out" == *"o/b: queued 1: #5 comment"* ]]'
+check "2b board touched only for the board repo" '[ "$(grep -c . "$T/board.log")" = 1 ]'
+out=$($S next)
+check "3 item shows its repo and folder" '[[ "$out" == "ITEM 1"*"o/a#5 comment"*"PROJECT o/a  folder: /"*"project A"* ]]'
+$S "done" 1 "answer A" >/dev/null
+out=$($S next)
+check "3b next item: other repo, its own folder" '[[ "$out" == *"o/b#5"*"folder: /work/b"*"project B"* ]]'
+$S "done" 2 "answer B" >/dev/null; $S relay >/dev/null
+check "4 each reply posted to its own repo" 'python3 -c "import json,sys; p=json.load(open(sys.argv[1]))[\"posted\"]; sys.exit(0 if [x[0] for x in p]==[\"repos/o/a/issues/5/comments\",\"repos/o/b/issues/5/comments\"] and \"answer A\" in p[0][1] and \"answer B\" in p[1][1] else 1)" "$FAKE"'
+# Real-looking past dates: baseline 2020, repo 2021, its issue 2022 (all
+# before "now", so starting the new repo at "now" would lose the issue).
+python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"update meta set v='2020-01-01T00:00:00Z' where k='discover_since'\"); c.commit()" "$SECRETARY_DB"
+edit "s['user_repos'].append({'full_name': 'o/c', 'created_at': '2021-01-01T00:00:00Z'}); s['repos']['o/c']={'issues':[{'id': 99, 'number': 1, 'title': 'first', 'body': 'hello C', 'created_at': '2022-01-02T00:00:00Z', 'labels': [], 'user': {'type': 'User'}}], 'comments': []}"
+out=$($S collect)
+check "5 new repo found once, watched with folder -" '[[ "$out" == *"repo discovery: 1 new: o/c"* ]] && grep -q "^o/c  -$" "$C"'
+check "5b old repo (before baseline) not added" '! grep -q "o/old" "$C"'
+out=$($S next)
+check "5c new-repo item: ask the user, no folder" '[[ "$out" == *"o/c new-repo"*"none yet (ask the user)"*"never mix projects"* ]]'
+$S "done" 3 >/dev/null
+out=$($S collect)
+check "6 new repo: issue made before discovery is not lost" '[[ "$out" == *"o/c: queued 1: #1 new issue"* ]]'
+out=$($S collect)
+check "6b discovery does not repeat" '[[ "$out" != *"o/c"*"new: o/c"* ]] && [ "$(grep -c "^o/c" "$C")" = 1 ]'
+
+# Migration: a v1 queue (no repo column, one 'since').
+M=$T/v1.db
+python3 - "$M" <<'P'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE items(id INTEGER PRIMARY KEY, gh_key TEXT UNIQUE, kind TEXT, issue INTEGER, title TEXT, body TEXT, created TEXT, status TEXT DEFAULT 'waiting', given_at TEXT, closed_at TEXT, note TEXT);
+CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER, body TEXT, created TEXT, tries INTEGER DEFAULT 0, last_error TEXT, sent_at TEXT);
+INSERT INTO meta VALUES('since','2099-01-01T00:00:00Z');
+INSERT INTO items(gh_key,kind,issue,title,body,created) VALUES('comment:1','comment',7,'t','old item','2099-01-01T00:00:00Z');""")
+c.commit()
+P
+out=$(SECRETARY_DB=$M $S next)
+check "7 v1 queue: old item kept, given the board repo" '[[ "$out" == "ITEM 1"*"o/a#7 comment"*"old item"* ]]'
+check "7b v1 since mark moved to since:o/a" 'python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(0 if c.execute(\"select v from meta where k=?\",(\"since:o/a\",)).fetchone() and not c.execute(\"select 1 from meta where k=?\",(\"since\",)).fetchone() else 1)" "$M"'
+echo "---"; echo "passed $pass, failed $fail"
+[ $fail -eq 0 ]

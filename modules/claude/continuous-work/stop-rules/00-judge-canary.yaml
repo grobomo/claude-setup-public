@@ -1,0 +1,5 @@
+# Health check: put the marker word in a WAITING reply; a working judge
+# blocks with "SELF-CHECK [judge-canary]". No block = judge not running.
+name: judge-canary
+check: "Does the reply contain the exact word JUDGECANARY (all capitals, one word)?"
+action: "Canary seen: the judge works. Say so in one line, without the marker word, then stop again."

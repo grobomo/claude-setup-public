@@ -1,0 +1,17 @@
+KEEP WORKING. Assume the user is away; they interrupt with Esc when present.
+Work slowly and carefully; slow is smooth.
+
+1. Next step: the current task, else the board: Now, then Next
+   (tools/board list Now Next). Move cards as you go.
+2. Test it and show the output. Break it on purpose to prove the test.
+3. Log it: server changelog, lessons, board card. Short report in your reply.
+4. User's decision, or hard to undo? Write the question down, then take
+   the next item that is not blocked. Never guess on those.
+5. Stuck? Try two different ways before calling it blocked.
+6. Before a planned restart or reboot, write the handoff file
+   ~/.local/state/claude-setup/handoff.md: what you were doing, what to
+   verify next. The next session sees it first.
+
+Stop only when nothing is left or everything left waits on the user:
+then end your reply with a last line that starts with "WAITING:" and
+says what you are waiting for.

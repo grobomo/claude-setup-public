@@ -1,0 +1,106 @@
+#!/bin/sh
+# start-claude-work.sh v2
+# Starts Claude in a tmux session named "work", unless a Claude already
+# runs. Run by claude-work.service (at boot and every 5 minutes, from
+# claude-work.timer): together they are the autostart and the watchdog.
+#
+# Rules:
+# - A Claude holds the lock (modules/claude/lock/cl): do nothing. Never touches a
+#   running Claude.
+# - Lock free: start a fresh Claude via cl (takes the lock) with a short
+#   prompt, inside tmux, so SSH drops do not kill it.
+# - Back-off: after 3 starts within an hour, stop starting and write an
+#   alert file (the start hook shows it; a human or later fix must look).
+# User: "tmux attach -t work" to watch or take over; Ctrl-b d to leave.
+# The session lives on when Claude exits (remain-on-exit): the next start
+# reruns Claude in the same pane, so an attached user stays attached.
+# Pause: touch ~/.local/state/claude-setup/PAUSE (expires after 60 min).
+# Also waits while a package manager (dnf, apt, apk) is running.
+# Env (tests): CLAUDE_LOCK, CL_CMD, TMUX_SOCKET, WORK_SESSION, STATE_DIR,
+# PROJECT_DIR, MAX_STARTS (3), WINDOW_SECS (3600), PAUSE_MINS (60),
+# BUSY_PATTERN (pgrep -x pattern of package managers).
+set -eu
+LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
+STATE=${STATE_DIR:-$HOME/.local/state/claude-setup}
+P=${PROJECT_DIR:-$HOME/claude-setup}
+CL=${CL_CMD:-$P/modules/claude/lock/cl}
+S=${WORK_SESSION:-work}
+MAX=${MAX_STARTS:-3}; WIN=${WINDOW_SECS:-3600}
+mkdir -p "$STATE" "$(dirname "$LOCK")"
+LOG=$STATE/claude-work.log; STARTS=$STATE/claude-work.starts; ALERT=$STATE/ALERT-claude-work
+tm() { if [ -n "${TMUX_SOCKET:-}" ]; then tmux -L "$TMUX_SOCKET" "$@"; else tmux "$@"; fi; }
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; echo "$*"; }
+
+command -v tmux >/dev/null 2>&1 || { log "ERROR tmux not installed"; exit 1; }
+command -v flock >/dev/null 2>&1 || { log "ERROR flock not installed"; exit 1; }
+
+# Paused (e.g. for updates): honored for PAUSE_MINS, then expires by
+# itself so a forgotten pause cannot stop work for good.
+PAUSE=$STATE/PAUSE
+if [ -e "$PAUSE" ]; then
+  if [ -n "$(find "$PAUSE" -mmin -"${PAUSE_MINS:-60}" 2>/dev/null)" ]; then
+    log "paused ($PAUSE); not starting"; exit 0
+  fi
+  rm -f "$PAUSE"; log "pause expired (older than ${PAUSE_MINS:-60} min); removed"
+fi
+
+# Package manager at work (updates need the memory Claude would use).
+if pgrep -x "${BUSY_PATTERN:-dnf|dnf-3|yum|rpm|apt-get|apt|dpkg|apk}" >/dev/null 2>&1; then
+  log "package manager running; not starting now"; exit 0
+fi
+
+# Is a Claude running? Test the lock without keeping it.
+if ! flock -n "$LOCK" true; then
+  log "ok: a Claude holds the lock; nothing to do"; exit 0
+fi
+
+# Another Claude CLI running without the lock (for example the user's own
+# plain `claude`): do not start a second one. Two Claudes on a small
+# server filled RAM and swap and froze it (2026-12-07 13:00-13:43).
+# "claude daemon" (a background helper) does not count. CLAUDE_COMM:
+# process name to look for (tests use a fake name).
+for p in /proc/[0-9]*; do
+  [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
+  a1=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)
+  [ "$a1" = daemon ] && continue
+  log "another Claude is running (pid ${p#/proc/}, without the lock); not starting a second one"
+  exit 0
+done
+
+# Back-off: count recent starts.
+now=$(date +%s)
+recent=$(awk -v n="$now" -v w="$WIN" '$1 > n - w' "$STARTS" 2>/dev/null | wc -l | tr -d ' ')
+if [ "$recent" -ge "$MAX" ]; then
+  [ -e "$ALERT" ] || echo "$(date '+%F %T %Z'): $recent starts in ${WIN}s; stopped restarting. Check $LOG, then delete this file." > "$ALERT"
+  log "BACKOFF: $recent starts in ${WIN}s; not starting (alert: $ALERT)"; exit 0
+fi
+
+alive() { [ "$(tm display -p -t "$S" '#{pane_dead}' 2>/dev/null)" = 0 ]; }
+REUSE=""
+if tm has-session -t "$S" 2>/dev/null; then
+  log "old tmux session '$S' without Claude: restarting Claude in it"
+  REUSE=1
+fi
+
+echo "$now" >> "$STARTS"
+# A FRESH session (user: --continue "keeps context bloated and is fragile"):
+# the start hook gives it the handoff, session state and facts.
+MSG="Fresh session started by start-claude-work at $(date '+%F %H:%M %Z'). Read the SESSION FACTS from the start hook first (handoff, session state), then continue the work they describe."
+# Own scope: when run from claude-work.service (Type=oneshot), systemd kills
+# everything left in the service's cgroup once this script exits, which
+# took the tmux server (and Claude) down 2 s after start (2026-12-06,
+# journal 19:34:48-50). A transient scope keeps tmux out of that cgroup.
+# Reuse: respawn-pane runs inside the existing tmux server (already out of
+# the service cgroup); -k ends whatever still runs in the pane.
+if [ -n "$REUSE" ]; then
+  tm respawn-pane -k -t "$S" -c "$P" "$CL" "$MSG"
+elif [ -z "${TMUX_SOCKET:-}" ] && systemd-run --user --scope --quiet true >/dev/null 2>&1; then
+  systemd-run --user --scope --quiet --unit="claude-work-tmux-$now" \
+    tmux new-session -d -s "$S" -c "$P" "$CL" "$MSG"
+else
+  tm new-session -d -s "$S" -c "$P" "$CL" "$MSG"
+fi
+tm set-option -w -t "$S" remain-on-exit on 2>/dev/null || true
+sleep 2
+if alive; then log "STARTED: tmux session '$S' ($CL, fresh session)"
+else log "ERROR: session '$S' ended at once; check $CL"; exit 1; fi

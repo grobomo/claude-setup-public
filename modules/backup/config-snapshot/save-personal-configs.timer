@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily snapshot of personal Claude configs
+
+[Timer]
+OnCalendar=daily
+# Missed while the machine (or your user session) was down? Run at next start.
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

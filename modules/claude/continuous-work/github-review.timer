@@ -1,0 +1,12 @@
+# Every 6 hours (00, 06, 12, 18 local time). Persistent: a review missed
+# while the server was off runs once at the next boot.
+[Unit]
+Description=Deep GitHub review every 6 hours
+
+[Timer]
+OnCalendar=00/6:00
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Tests for wake-idle-claude.sh: a real tmux on a private socket (-L),
+# the pane runs `cat` so typed text can be read back; a fake board.
+# Usage: bash tests/test_wake_idle_claude.sh [SCRIPT]
+# Checks are strings run later by eval (shellcheck cannot see inside).
+# shellcheck disable=SC2016,SC2034
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+S=${1:-$HERE/wake-idle-claude.sh}
+T=$(mktemp -d)
+export STATE_DIR=$T/state TMUX_SOCKET=wake$$ WORK_SESSION=work BOARD_CMD=$T/board IDLE_QUIET_SECS=90
+mkdir -p "$STATE_DIR"
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+tm() { tmux -L "$TMUX_SOCKET" "$@"; }
+# Clean up even when interrupted: a leftover fake Claude or tmux
+# server breaks later runs (seen 2026-12-06 after an Esc mid-test).
+trap 'tm kill-server 2>/dev/null; rm -rf "$T"' EXIT INT TERM
+# fake board: "news" prints $T/news once (like the real one, marks it seen)
+printf '#!/bin/sh\n[ "$1" = list ] && echo x >> "%s/listcalls" && echo "#1 [Now] card one"\n[ "$1" = lint ] && echo x >> "%s/lintcalls" && echo "#9 [Now] untouched 5 days: x"\n[ "$1" = news ] && [ -f "%s/news" ] && cat "%s/news" && rm -f "%s/news"\nexit 0\n' "$T" "$T" "$T" "$T" "$T" > "$T/board"
+chmod +x "$T/board"
+typed() { tm capture-pane -p -t work 2>/dev/null; }
+# fake secretary: `status` prints $T/secst (or an empty queue)
+printf '#!/bin/sh\ncat "%s/secst" 2>/dev/null || echo "waiting 0, given 0, outbox 0, failing no, oldest 0 min"\n' "$T" > "$T/sec"; chmod +x "$T/sec"
+export SECRETARY_CMD=$T/sec
+q() { echo "waiting $1, given $2, outbox 0, failing $3, oldest $4 min" > "$T/secst"; }
+IDLE=$STATE_DIR/claude-idle
+
+out=$(sh "$S" 2>&1); rc=$?
+check "1 no tmux session: nothing, exit 0" '[ $rc -eq 0 ]'
+tm new-session -d -s work -x 200 -y 20 cat; sleep 1
+
+q 1 0 no 9
+out=$(sh "$S" 2>&1); rc=$?
+check "2b board snapshot written (for the Stop judge)" 'grep -q "#1 \[Now\] card one" "$STATE_DIR/board-snapshot.txt"'
+n1=$(wc -l < "$T/listcalls"); sh "$S" >/dev/null 2>&1; n2=$(wc -l < "$T/listcalls")
+touch -d '20 minutes ago' "$STATE_DIR/board-snapshot.txt"; sh "$S" >/dev/null 2>&1; n3=$(wc -l < "$T/listcalls")
+check "2c snapshot fresh: board not asked again; 20 min old: refreshed" '[ "$n1" = 1 ] && [ "$n2" = 1 ] && [ "$n3" = 2 ]'
+check "2 not idle (Claude working): no wake" '[ $rc -eq 0 ] && ! typed | grep -q "Secretary"'
+
+echo "WAITING: user answers" > "$IDLE"; rm -f "$T/secst"
+out=$(sh "$S" 2>&1); rc=$?
+check "3 idle, queue empty: no wake, still idle" '[ $rc -eq 0 ] && [ -f "$IDLE" ] && ! typed | grep -q "Secretary"'
+
+q 2 0 no 7
+out=$(sh "$S" 2>&1); rc=$?; sleep 1
+check "4 idle + items waiting 5+ min: counts typed (no GitHub text), Enter sent" '[ $rc -eq 0 ] && typed | grep -qF "Secretary (automated wake-up): 2 item(s) from the user, oldest 7 min; run tools/secretary next"'
+check "5 after a wake: idle flag removed (no double wake)" '[ ! -f "$IDLE" ]'
+n=$(typed | grep -c "Secretary")
+q 3 0 no 8
+out=$(sh "$S" 2>&1)
+check "6 not idle any more: no second wake" '[ "$(typed | grep -c "Secretary")" = "$n" ]'
+
+# user attached and active (attach counts as activity): skip this round
+echo "WAITING: x" > "$IDLE"
+VIEW=""
+if command -v script >/dev/null; then
+  sleep 60 | TERM=xterm script -qc "tmux -L $TMUX_SOCKET attach -t work" /dev/null >/dev/null 2>&1 & VIEW=$!; sleep 1
+  out=$(sh "$S" 2>&1); rc=$?
+  check "7 user active in the last 90 s: skipped" '[ $rc -eq 0 ] && [ -f "$IDLE" ] && [[ "$out" == *"user active"* ]]'
+  tm detach-client -s work 2>/dev/null; kill $VIEW 2>/dev/null
+else
+  echo "SKIP  7: no 'script' command"
+fi
+
+out=$(sh "$S" 2>&1); rc=$?; sleep 1
+check "8 user gone: wakes" '[ $rc -eq 0 ] && typed | grep -qF "3 item(s) from the user, oldest 8 min" && [ ! -f "$IDLE" ]'
+
+echo "WAITING: x" > "$IDLE"; q 1 0 no 2
+out=$(sh "$S" 2>&1); sleep 1
+check "9 item younger than the grace time: no wake (the Monitor's turn)" '[ -f "$IDLE" ] && ! typed | grep -q "oldest 2 min"'
+q 0 0 yes 0
+out=$(sh "$S" 2>&1); sleep 1
+check "9b relay failing: wakes at once" 'typed | grep -qF "the GitHub relay is failing" && [ ! -f "$IDLE" ]'
+
+# Claude started in another session (e.g. "cl"): found by its terminal.
+# The fake Claude is a shell script that echoes its input, named fc<PID>
+# so neither the real claude nor an old run is matched. Not a copy of
+# cat: multi-call coreutils (e.g. Rust uutils) exits under a new name.
+printf '#!/bin/sh\nwhile IFS= read -r l; do printf "%%s\\n" "$l"; done\n' > "$T/fc$$"; chmod +x "$T/fc$$"
+tm new-session -d -s other -x 200 -y 20 "$T/fc$$"; sleep 1
+echo "WAITING: x" > "$IDLE"; q 4 0 no 9
+out=$(WORK_SESSION='' CLAUDE_COMM=fc$$ sh "$S" 2>&1)
+# Wait up to 5 s for cat to echo (CI is slower), then add what the
+# detection saw to $out, so a failure explains itself.
+for _ in 1 2 3 4 5 6 7 8 9 10; do tm capture-pane -p -t other | grep -qF "4 item(s)" && break; sleep 0.5; done
+fpid=$(pgrep -x "fc$$" | head -n 1)
+out="$out | pid=$fpid tty=$( [ -n "$fpid" ] && ps -o tty= -p "$fpid") panes=$(tm list-panes -a -F '#{pane_dead},#{pane_tty},#{session_name}' | tr '\n' ' ')"
+check "10 no WORK_SESSION: wakes the session where Claude runs" 'tm capture-pane -p -t other | grep -qF "4 item(s) from the user" && ! typed | grep -qF "4 item(s)"'
+
+rm -f "$STATE_DIR/board-lint.day" "$STATE_DIR/board-lint.txt" "$T/lintcalls"
+sh "$S" >/dev/null 2>&1; sh "$S" >/dev/null 2>&1
+check "13 daily lint: written once per day, not every run" '[ "$(wc -l < "$T/lintcalls")" = 1 ] && grep -q "untouched 5 days" "$STATE_DIR/board-lint.txt" && [ "$(cat "$STATE_DIR/board-lint.day")" = "$(date +%F)" ]'
+# 14: the first Enter is swallowed (seen 2026-12-07 00:05). Fake TUI:
+# the first line it gets stays "in the box" between rule lines; the
+# next Enter sends it. The wake must notice and press Enter again.
+R=$(printf '\342\224\200\342\224\200\342\224\200')
+cat > "$T/tui$$" <<EOF
+#!/bin/sh
+IFS= read -r p; printf '$R\n> %s\n$R\n' "\$p"
+IFS= read -r x; printf 'SENT: %s\n$R\n> \n$R\n' "\$p"
+cat >/dev/null
+EOF
+chmod +x "$T/tui$$"
+tm new-session -d -s tui -x 200 -y 20 "$T/tui$$"; sleep 1
+echo "WAITING: x" > "$IDLE"; q 5 0 no 6
+WORK_SESSION=tui WAKE_ENTER_DELAY=0.5 sh "$S" >/dev/null 2>&1; sleep 1
+p14=$(tm capture-pane -p -t tui)
+check "14 swallowed Enter: wake presses Enter again, text sent" 'printf "%s\n" "$p14" | grep -q "^SENT: Secretary.*5 item(s)" && grep -q "Enter again (1)" "$STATE_DIR"/*.log'
+tm kill-server 2>/dev/null; rm -rf "$T"
+echo "---"; echo "passed $pass, failed $fail"
+[ $fail -eq 0 ]

@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""board: the user's glanceable todo board (a GitHub Project, decision 0017).
+
+Cards are issues in REPO; the column is the Project's Status field.
+  board now "TEXT"                  set the Doing-now card's title
+  board add STATUS "TITLE" [BODY]   new card (Done also closes it)
+  board move N STATUS               move card #N (Done closes, others reopen)
+  board answered N                  user commented on #N: Waiting on user -> Now
+  board adopt N                     put existing issue #N on the board (Inbox)
+  board list [STATUS ...]           list cards, e.g. board list Inbox Now
+  board news                        user's new comments + new Inbox cards
+  board lint                        stale cards (LINT_DAYS, 3) + likely duplicates
+                                    since the last call (then marks them seen)
+
+Claude's own comments start with "[claude]" (all comments show the same
+login, because Claude uses the user's gh login); news skips those.
+
+Config (untracked, KEY=VALUE): ~/.config/claude-setup/board.env
+  REPO=OWNER/REPO   PROJECT_OWNER=@me   PROJECT=1   DOING=1
+Statuses: Inbox, Now, Next, "Waiting on user", Done, Backlog (= no Status).
+Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file).
+"""
+import json
+import os
+import subprocess
+import sys
+
+CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
+GH = os.environ.get("GH", "gh")
+SEEN = os.environ.get("BOARD_SEEN", os.path.expanduser("~/.local/state/claude-setup/board-seen.json"))
+MARK = "[claude]"
+
+
+def die(msg, code=1):
+    print(f"board: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def conf():
+    c = {"PROJECT_OWNER": "@me", "PROJECT": "1", "DOING": "1"}
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            for line in f:
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, v = line.strip().split("=", 1)
+                    c[k.strip()] = v.strip()
+    except OSError:
+        die(f"no config {CONFIG} (needs REPO=OWNER/REPO)")
+    if "/" not in c.get("REPO", ""):
+        die(f"set REPO=OWNER/REPO in {CONFIG}")
+    return c
+
+
+def gh(*args, parse=False):
+    r = subprocess.run([GH, *args], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        die(f"gh {' '.join(args[:3])} failed: {(r.stderr or r.stdout).strip()[:200]}")
+    return json.loads(r.stdout) if parse else r.stdout.strip()
+
+
+BACKLOG = "Backlog"  # = no Status value: parked ideas, not queued work
+
+class Board:
+    def __init__(self):
+        self.c = conf()
+        self.p = ["--owner", self.c["PROJECT_OWNER"]]
+        self._status = None
+
+    def status_field(self):
+        """(project id, field id, {option name: id})"""
+        if self._status is None:
+            p = self.project_query('id field(name:"Status"){...on ProjectV2SingleSelectField{id options{id name}}}')
+            f = p.get("field") or die("project has no single-select field named Status")
+            self._status = (p["id"], f["id"], {o["name"]: o["id"] for o in f["options"]})
+        return self._status
+
+    def option(self, name):
+        if name.lower() == BACKLOG.lower():  # no Status value (board's "No Status")
+            return BACKLOG, None
+        opts = self.status_field()[2]
+        for k, v in opts.items():
+            if k.lower() == name.lower():
+                return k, v
+        die(f"unknown status {name!r}; use one of: {', '.join(opts)}", 2)
+
+    def project_query(self, body, args=()):
+        """Run `query{<owner>{projectV2(number:N){BODY}}}` and return the
+        projectV2 object. Small queries cost 1 GraphQL point; `gh project
+        item-list` / `field-list` cost ~205 / ~100 of the 5000/hour budget
+        (measured 2026-12-06) because they fetch every field."""
+        owner = self.c["PROJECT_OWNER"]
+        decl = "$n:Int!" + "".join(f",${k}:String" for k, _ in args)
+        if owner == "@me":
+            q = f"query({decl}){{viewer{{projectV2(number:$n){{{body}}}}}}}"
+            vals = []
+        else:  # a user or an organization, by login
+            decl += ",$o:String!"
+            q = (f"query({decl}){{repositoryOwner(login:$o){{...on ProjectV2Owner"
+                 f"{{projectV2(number:$n){{{body}}}}}}}}}")
+            vals = ["-f", "o=" + owner]
+        for k, v in args:
+            vals += ["-f", f"{k}={v}"]
+        d = gh("api", "graphql", "-f", "query=" + q, "-F", "n=" + self.c["PROJECT"], *vals,
+               parse=True)["data"]
+        proj = (d.get("viewer") or d.get("repositoryOwner") or {}).get("projectV2")
+        if not proj:
+            die(f"project {self.c['PROJECT']} not found for {owner}")
+        return proj
+
+    def items(self):
+        """All cards as {id, status, title, content: {number}}, 100 per query."""
+        out, after = [], None
+        while True:
+            page = self.project_query(
+                "items(first:100" + (",after:$a" if after else "") + "){pageInfo{hasNextPage endCursor}"
+                " nodes{id updatedAt content{...on Issue{number title} ...on DraftIssue{title}}"
+                ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}}}',
+                [("a", after)] if after else [])["items"]
+            for i in page["nodes"]:
+                c = i.get("content") or {}
+                out.append({"id": i["id"], "title": c.get("title"), "updated": i.get("updatedAt"),
+                            "status": (i.get("fieldValueByName") or {}).get("name"),
+                            "content": {"number": c.get("number")} if c.get("number") else {}})
+            if not page["pageInfo"]["hasNextPage"]:
+                return out
+            after = page["pageInfo"]["endCursor"]
+
+    def set_status(self, item_id, name):
+        pid, fid, _ = self.status_field()
+        _, oid = self.option(name)
+        if oid is None:
+            gh("project", "item-edit", "--id", item_id, "--project-id", pid, "--field-id", fid, "--clear")
+        else:
+            gh("project", "item-edit", "--id", item_id, "--project-id", pid,
+               "--field-id", fid, "--single-select-option-id", oid)
+
+    def now(self, text):
+        title = ("Doing now: " + " ".join(text.split()))[:120]
+        gh("issue", "edit", self.c["DOING"], "-R", self.c["REPO"], "--title", title)
+        print(title)
+
+    def add(self, status, title, body=""):
+        name, _ = self.option(status)
+        # label by-claude: the secretary skips Claude's own issues
+        gh("label", "create", "by-claude", "-R", self.c["REPO"], "--force",
+           "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
+        url = gh("issue", "create", "-R", self.c["REPO"], "--title", title,
+                 "--label", "by-claude", "--body", body or "(added by Claude)")
+        item = gh("project", "item-add", self.c["PROJECT"], *self.p, "--url", url,
+                  "--format", "json", parse=True)["id"]
+        self.set_status(item, name)
+        if name == "Done":
+            gh("issue", "close", "-R", self.c["REPO"], url)
+        print(f"{name}: #{url.rsplit('/', 1)[-1]} {title}")
+        snapshot_set(url.rsplit('/', 1)[-1], name, title)
+
+    def adopt(self, number):
+        """Put an existing issue on the board (Inbox) unless it is there."""
+        if any(str(i.get("content", {}).get("number")) == str(number) for i in self.items()):
+            print(f"#{number} already on the board")
+            return
+        url = f"https://github.com/{self.c['REPO']}/issues/{number}"
+        item = gh("project", "item-add", self.c["PROJECT"], *self.p, "--url", url,
+                  "--format", "json", parse=True)["id"]
+        self.set_status(item, "Inbox")
+        print(f"#{number} -> Inbox (adopted)")
+
+    def answered(self, number):
+        """The user commented on #N: a 'Waiting on user' card goes to Now."""
+        it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
+        if it is None or it.get("status") != "Waiting on user":
+            print(f"#{number} unchanged")
+            return
+        self.set_status(it["id"], "Now")
+        snapshot_set(number, "Now", it.get("title"))
+        print(f"#{number} -> Now (user answered)")
+
+    def move(self, number, status):
+        name, _ = self.option(status)
+        it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
+        if it is None:
+            die(f"#{number} is not on the board")
+        self.set_status(it["id"], name)
+        gh("issue", "close" if name == "Done" else "reopen", "-R", self.c["REPO"], str(number))
+        print(f"#{number} -> {name}")
+        snapshot_set(number, name, it.get("title"))
+
+    def list(self, statuses):
+        want = [self.option(s)[0] for s in statuses] if statuses else None
+        rows = self.items()
+        for i in rows:
+            i["status"] = i.get("status") or BACKLOG
+        rows = [i for i in rows if want is None or i["status"] in want]
+        order = {k: n for n, k in enumerate(want or list(self.status_field()[2]) + [BACKLOG])}
+        rows.sort(key=lambda i: (order.get(i.get("status"), 99), i.get("content", {}).get("number", 0)))
+        for i in rows:
+            print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}")
+
+
+SNAP_STATUSES = ("Now", "Next", "Waiting on user")  # what the wake timer snapshots
+
+
+def snapshot_set(number, status, title=None):
+    """Keep board-snapshot.txt current after Claude's own move/add, so the
+    Stop hook (which reads only the snapshot) sees it at once. Updates an
+    existing file only (BOARD_SNAPSHOT, default state dir); never fails."""
+    path = os.environ.get("BOARD_SNAPSHOT") or os.path.expanduser(
+        "~/.local/state/claude-setup/board-snapshot.txt")
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return
+    old = [l for l in lines if l.split(" ", 1)[0] == f"#{number}"]
+    if title is None and old:
+        title = old[0].split("] ", 1)[-1]
+    lines = [l for l in lines if l.split(" ", 1)[0] != f"#{number}"]
+    if status in SNAP_STATUSES and title is not None:
+        lines.append(f"#{number} [{status}] {title}")
+    try:
+        with open(path + ".tmp", "w") as f:
+            f.write("\n".join(lines) + ("\n" if lines else ""))
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+def news(b):
+    """New user comments and Inbox cards since the last call."""
+    import datetime
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        with open(SEEN, encoding="utf-8") as f:
+            seen = json.load(f)
+    except (OSError, ValueError):
+        seen = {}
+    out = []
+    cards = b.items()
+    if "since" in seen:
+        comments = gh("api", f"repos/{b.c['REPO']}/issues/comments?since={seen['since']}&per_page=100",
+                      parse=True)
+        done = set(seen.get("comments", []))
+        for c in comments:
+            body = (c.get("body") or "").strip()
+            if c["id"] in done or body.startswith(MARK):
+                continue
+            # Workflow bots (e.g. check-heartbeat closing an alert) are not
+            # the user (seen 2026-12-07 on #61).
+            if (c.get("user") or {}).get("type") == "Bot":
+                done.add(c["id"])
+                continue
+            n = c.get("issue_url", "").rsplit("/", 1)[-1]
+            line = f"#{n} comment: {' '.join(body.split())[:300]}"
+            # The user answered a waiting card: it is Claude's turn again (plan step 3).
+            card = next((i for i in cards if str(i.get("content", {}).get("number")) == n), None)
+            if card and card.get("status") == "Waiting on user":
+                b.set_status(card["id"], "Now")
+                card["status"] = "Now"
+                snapshot_set(n, "Now", card.get("title"))
+                line += " (card moved to Now)"
+            out.append(line)
+            done.add(c["id"])
+        seen["comments"] = sorted(done)[-200:]
+    inbox = {str(i.get("content", {}).get("number")): i.get("title") for i in cards if i.get("status") == "Inbox"}
+    for n, t in sorted(inbox.items()):
+        if n not in seen.get("inbox", []):
+            out.append(f"#{n} new Inbox card: {t}")
+    seen["inbox"] = sorted(inbox)
+    seen["since"] = now  # taken before the API call: no gap; ids stop repeats
+    os.makedirs(os.path.dirname(SEEN), exist_ok=True)
+    with open(SEEN, "w", encoding="utf-8") as f:
+        json.dump(seen, f)
+    for line in out:
+        print(line)
+
+
+def lint(b, days=None, now=None):
+    """Board hygiene (plan step 5): open cards in Now/Next/Waiting untouched
+    for LINT_DAYS (3) days, and pairs of open cards with near-equal titles."""
+    import datetime
+    import difflib
+    days = days if days is not None else int(os.environ.get("LINT_DAYS", "3"))
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    cards = [i for i in b.items() if i.get("content", {}).get("number") and i.get("status") != "Done"]
+    out = []
+    for i in cards:
+        if i.get("status") not in ("Now", "Next", "Waiting on user") or not i.get("updated"):
+            continue
+        age = (now - datetime.datetime.fromisoformat(i["updated"].replace("Z", "+00:00"))).days
+        if age >= days:
+            out.append(f"#{i['content']['number']} [{i['status']}] untouched {age} days: {i['title']}")
+    norm = lambda t: " ".join("".join(ch.lower() if ch.isalnum() else " " for ch in t or "").split())
+    for x in range(len(cards)):
+        for y in range(x + 1, len(cards)):
+            a, c = cards[x], cards[y]
+            if difflib.SequenceMatcher(None, norm(a["title"]), norm(c["title"])).ratio() >= 0.8:
+                out.append(f"#{a['content']['number']} and #{c['content']['number']} may be duplicates: "
+                           f"{a['title']!r} / {c['title']!r}")
+    for line in out:
+        print(line)
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if a else 2
+    b = Board()
+    cmd = a[0]
+    if cmd == "now" and len(a) == 2:
+        b.now(a[1])
+    elif cmd == "add" and len(a) in (3, 4):
+        b.add(a[1], a[2], a[3] if len(a) == 4 else "")
+    elif cmd == "answered" and len(a) == 2 and a[1].lstrip("#").isdigit():
+        b.answered(a[1].lstrip("#"))
+    elif cmd == "adopt" and len(a) == 2 and a[1].lstrip("#").isdigit():
+        b.adopt(a[1].lstrip("#"))
+    elif cmd == "move" and len(a) == 3:
+        b.move(a[1].lstrip("#"), a[2])
+    elif cmd == "list":
+        b.list(a[1:])
+    elif cmd == "news" and len(a) == 1:
+        news(b)
+    elif cmd == "lint" and len(a) == 1:
+        lint(b)
+    else:
+        die("usage: board now|add|move|list|news|lint (board --help)", 2)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

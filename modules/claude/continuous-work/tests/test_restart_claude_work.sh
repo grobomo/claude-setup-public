@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Tests for restart-claude-work.sh with a stand-in "claude" process (a
+# renamed bash holding a test lock) and a fake start command.
+# Usage: bash tests/test_restart_claude_work.sh [SCRIPT]
+# Checks are strings run later by eval (shellcheck cannot see inside).
+# shellcheck disable=SC2016,SC2034
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+S=${1:-$HERE/restart-claude-work.sh}
+T=$(mktemp -d)
+# Clean up even when interrupted (Lesson 28).
+trap 'rm -rf "$T"' EXIT INT TERM
+export CLAUDE_LOCK=$T/claude.lock STATE_DIR=$T/st START_CMD="touch $T/started" DELAY=1
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      output: $out"; fail=$((fail+1)); fi; }
+echo '{"type":"user","timestamp":"2026-12-06T10:00:00Z","message":{"content":"user asked for X"}}' > "$T/t.jsonl"
+export SESSION_TRANSCRIPT=$T/t.jsonl
+mkdir -p "$STATE_DIR"
+cp "$(command -v bash)" "$T/claude"
+# Run the script the way Claude does: as a child of a process named
+# claude. $1: "lock" = that Claude holds the lock first. Output -> $T/out.
+in_claude() {
+  rm -f "$T/out"
+  if [ "$1" = lock ]; then
+    "$T/claude" -c "exec 9>'$CLAUDE_LOCK'; flock 9; sh '$S' >'$T/out' 2>&1; sleep 60 9>&-" >/dev/null 2>&1 &
+  else
+    "$T/claude" -c "sh '$S' >'$T/out' 2>&1; echo \$? >>'$T/out'; sleep 60" >/dev/null 2>&1 &
+  fi
+  C=$!; sleep 2; out=$(cat "$T/out" 2>/dev/null)
+}
+# H: another Claude holding the lock (the 2026-12-07 incident setup).
+"$T/claude" -c "exec 9>'$CLAUDE_LOCK'; flock 9; sleep 60 9>&-; true" >/dev/null 2>&1 & H=$!
+sleep 1
+
+out=$(sh "$S" 2>&1); rc=$?
+check "1 no handoff: refused (exit 2), Claude untouched" '[ $rc -eq 2 ] && [[ "$out" == REFUSED* ]] && kill -0 $H'
+echo "old notes" > "$STATE_DIR/handoff.md"; touch -d "2 hours ago" "$STATE_DIR/handoff.md"
+out=$(sh "$S" 2>&1); rc=$?
+check "2 stale handoff (2 h old): refused" '[ $rc -eq 2 ] && kill -0 $H'
+echo "Did: A. Next: B." > "$STATE_DIR/handoff.md"
+# Double fork: the script's parent becomes init, so no claude ancestor
+# (needed because the tests themselves may run under a real Claude).
+( ( sleep 0.5; sh "$S" >"$T/o7" 2>&1; echo "rc=$?" >>"$T/o7" ) & ); sleep 2
+out=$(cat "$T/o7"); rc=${out##*rc=}
+check "7 not run from a Claude: exit 1, holder untouched" '[ $rc -eq 1 ] && [[ "$out" == *"not run from inside"* ]] && kill -0 $H'
+in_claude nolock
+check "9 caller lacks the lock: REFUSED exit 3" '[[ "$out" == REFUSED* ]] && [[ "$out" == *3 ]]'
+check "9b ... the other Claude (lock holder) survives" 'kill -0 $H'
+check "9c ... the caller survives too" 'kill -0 $C'
+kill $C $H 2>/dev/null; sleep 1
+sleep 300 >/dev/null 2>&1 & DECOY=$!
+CLAUDE_PID=$DECOY in_claude lock
+sleep 1
+check "8 CLAUDE_PID (set by Claude Code) is ignored: decoy untouched" 'kill -0 $DECOY'
+kill $DECOY 2>/dev/null
+check "3 caller holds the lock: state written" 'grep -q "user asked for X" "$STATE_DIR/session-state.md"'
+check "4 ended the calling Claude" '! kill -0 $C 2>/dev/null'
+check "5 fresh start was scheduled and ran" '[ -e "$T/started" ]'
+check "6 logged" 'grep -q "ending Claude pid $C" "$STATE_DIR/claude-work.log"'
+
+kill $C $H 2>/dev/null; rm -rf "$T"
+echo "---"; echo "passed $pass, failed $fail"
+[ $fail -eq 0 ]
