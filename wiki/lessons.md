@@ -671,3 +671,13 @@ string. It hit 3 times in one session, so (Lesson 58) the guard was
 fixed: it now flags the word only in command position, and treats
 quoted strings and heredoc bodies as data except their `...`/$(...)
 parts. Each false positive became a regression test.
+
+## Lesson 62: `podman -v DIR:/w:Z` relabels your real files (2026-12-08)
+To run a test in an Alpine container I mounted the module folder with
+`:Z`. That flag changes the SELinux label of the HOST folder to a
+private container label (`container_file_t`), so other containers,
+and confined services, may no longer read it. Plain `restorecon -R`
+did nothing: that type is "customizable", so it needs `-F` (man
+restorecon). Rule: copy the files to a scratch folder and mount THAT with `:Z`;
+never a repo or home folder. If it happened: `restorecon -RF DIR`,
+then check with `ls -Z`.

@@ -39,6 +39,8 @@ Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
 
 - `hardening/ssh`: **built**. Device + backup keys; key-only login with auto-rollback trial.
   Published as [ssh-key-login-setup](https://github.com/USER/ssh-key-login-setup).
+- `hardening/selinux`: **built**. SELinux disabled -> permissive -> enforcing; enforcing
+  starts as a trial that rolls back by itself unless confirmed.
 - `backup/config-snapshot`: **built**. Daily snapshot of your Claude configs (server and
   phone/laptop) to YOUR private repo.
 - `monitoring/heartbeat`: **built**. Dead man's switch: the server updates an issue every

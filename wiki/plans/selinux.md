@@ -43,8 +43,8 @@ mode blocks it.
    (the way back in if SSH fails). Check boot entries: `sudo grubby --info ALL | grep
    selinux` shows nothing.
 1. **Permissive + relabel:** set `SELINUX=permissive`, `fixfiles -F onboot`, reboot. The
-   first boot relabels every file and then reboots once more (**UNVERIFIED**, from memory:
-   `selinux-autorelabel.service` does this). Permissive never blocks anything, so this
+   first boot relabels every file and then reboots once more (verified 2026-12-08: `last -x reboot`
+   showed two boots a minute apart). Permissive never blocks anything, so this
    step cannot lock us out by itself.
 2. **Watch (1-2 days of normal use):** SSH logins, Claude, the config-snapshot timer, the
    work hooks, an SSH key-only trial with `apply 1`. Then list what *would* have been
@@ -74,6 +74,25 @@ A small module `hardening/selinux` with `status`, `permissive`, `enforcing`, `un
 commands, the same phone-friendly style as the other scripts. Honest limit: CI containers
 and GitHub's Ubuntu VMs cannot run SELinux, so CI can test only the script logic (status
 parsing, config edits on a copy); the real test is this server, one step at a time.
+
+### Module spec (2026-12-08, step 1 done)
+`modules/hardening/selinux/set-selinux-mode.sh`, same style as the SSH
+module (phone-width text, one file, safety net):
+- `status` (no root): live mode, config mode, relabel pending,
+  `selinux=0` on the kernel command line.
+- `permissive` (root): disabled -> config permissive + `fixfiles -F
+  onboot` (reboot needed, it says so; it never reboots by itself);
+  enforcing -> `setenforce 0` + config permissive.
+- `enforcing [MIN]` (root): only from live Permissive, and only if no
+  AVC denials since boot (`FORCE=1` overrides). `setenforce 1` live,
+  plus a rollback timer (`systemd-run`, default 3 min) that runs
+  `setenforce 0`. The config is NOT changed yet.
+- `confirm` (root): stops the rollback timer, config -> enforcing.
+- `undo` (root): `setenforce 0`, config -> permissive, timer stopped.
+- `denials` (root): AVC count + summary since boot (`ausearch`).
+- Test hooks: `SELINUX_CONFIG` (config path), `SELINUX_BIN` (folder
+  with getenforce/setenforce/fixfiles/ausearch/systemd-run fakes),
+  `SELINUX_TEST_NOROOT=1`. CI runs the logic with fakes.
 
 ## Open questions for the user
 
