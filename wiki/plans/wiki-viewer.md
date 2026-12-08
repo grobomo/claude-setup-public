@@ -46,5 +46,9 @@ ssh tunnel ... keep our system simple and self reliant".
 2. Delivery per the user's choice (vet the software first).
 3. Rebuild on every wiki change (tools/ship hook or a timer).
 
-## Open question for the user
-1. Delivery: A (WireGuard), B (SSH tunnel), or C (GitHub Pages)?
+## Decided 2026-12-08 (user, #69): try all three
+Order: C (GitHub Pages, no server change), then B (iSH tunnel: the
+user tests on the phone), then A (WireGuard: vet the app first).
+- C: workflow .github/workflows/publish-wiki-pages.yml (public repo
+  only; renders in AlmaLinux 10; official actions pinned by commit).
+  Pages turned on 2026-12-08 (build_type=workflow).
