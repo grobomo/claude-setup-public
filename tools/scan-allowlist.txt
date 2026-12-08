@@ -1,3 +1,8 @@
 # Reviewed false positives for tools/scan-for-private-data.py, one literal per line.
 # planted test value in config-snapshot tests:
 someone@realmail.test.com
+# server ALIAS from ~/.ssh/config used in docs (not a real hostname; the
+# provider's hostname stays in the private deny-list):
+vps2
+# generic comment on Claude's published public keys (keys/*.pub):
+claude@setup-server
