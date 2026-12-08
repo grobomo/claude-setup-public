@@ -5,7 +5,8 @@ Run once a day by a user timer. Reads the last 24 h of sshd and sudo
 journal lines and posts ONE comment to an issue in a PRIVATE repo:
 successful SSH logins (grouped), failed attempts (count, top source IPs),
 password logins (should be 0 with key-only login), sudo commands, and
-sudo password failures. The copy lives off the server, out of reach of
+sudo password failures, and root commands from the audit log (key
+rootcmd: catches root shells that sudo's log does not). The copy lives off the server, out of reach of
 someone who later gets root and wipes the local logs.
 
 A quiet day still posts ("0"), so a missing digest means the digest is
@@ -14,7 +15,8 @@ broken, not that all is well.
 Config (env, from ~/.config/claude-setup/security-digest.env):
   DIGEST_REPO   OWNER/REPO of the PRIVATE repo (IPs go there)
   DIGEST_ISSUE  issue number to comment on
-  JOURNALCTL, GH  programs (default journalctl, gh; tests use fakes)
+  JOURNALCTL, GH, AUSEARCH  programs (defaults journalctl, gh,
+                /usr/sbin/ausearch: not on a user's PATH; tests use fakes)
 Exit: 0 posted, 1 post failed, 2 config error.
 """
 import collections, json, os, re, subprocess, sys, time
@@ -39,7 +41,25 @@ def entries(jctl):
             yield d
 
 
-def digest(items):
+def root_commands(ausearch):
+    """(count, Counter of programs) from the audit log, last 24 h; None if
+    the log cannot be read ("could not check" is not "0", lesson 35)."""
+    start = time.strftime("%x %T", time.localtime(time.time() - 86400)).split()
+    try:
+        r = subprocess.run([ausearch, "-k", "rootcmd", "-ts", *start],
+                           capture_output=True, text=True, timeout=300,
+                           env=dict(os.environ, LC_ALL="C"))
+    except OSError:
+        return None
+    if "<no matches>" in r.stderr:
+        return 0, collections.Counter()
+    if r.returncode != 0:
+        return None
+    exes = collections.Counter(re.findall(r'^type=SYSCALL .*? exe="([^"]+)"', r.stdout, re.M))
+    return sum(exes.values()), exes
+
+
+def digest(items, roots=None):
     logins, fails, sudo, sudo_fail = collections.Counter(), collections.Counter(), [], 0
     passwords = 0
     for d in items:
@@ -72,6 +92,13 @@ def digest(items):
     if len(sudo) > MAX_LIST:
         out.append(f"  - (+{len(sudo) - MAX_LIST} more: journalctl _COMM=sudo --since -24h)")
     out.append(f"- sudo password failures: {sudo_fail}")
+    if roots is None:
+        out.append("- root commands (audit): could not read the audit log "
+                   "(is this user in auditd's log_group?)")
+    else:
+        out.append(f"- root commands (audit, by logged-in users): {roots[0]}"
+                   + (", top programs:" if roots[0] else ""))
+        out += [f"  - {e}: {n}" for e, n in roots[1].most_common(5)]
     return out
 
 
@@ -82,9 +109,10 @@ def main():
               "(~/.config/claude-setup/security-digest.env)", file=sys.stderr)
         return 2
     jctl, gh = os.environ.get("JOURNALCTL", "journalctl"), os.environ.get("GH", "gh")
+    aus = os.environ.get("AUSEARCH", "/usr/sbin/ausearch")
     now = time.strftime("%Y-%m-%d %H:%M %Z")
     body = (f"[claude] Security digest, 24 h to {now}\n\n"
-            + "\n".join(digest(entries(jctl))))
+            + "\n".join(digest(entries(jctl), root_commands(aus))))
     r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",
                         "-f", "body=" + body], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:

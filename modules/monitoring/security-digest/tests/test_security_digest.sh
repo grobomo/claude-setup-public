@@ -12,8 +12,20 @@ cat > "$T/gh" <<'G'
 [ -e "$FGHFAIL" ] && { echo "HTTP 502" >&2; exit 1; }
 for a; do case "$a" in body=*) printf '%s\n' "$a" > "$BODY";; esac; done; echo "{}"
 G
-chmod +x "$T/journalctl" "$T/gh"
+cat > "$T/ausearch" <<'A'
+#!/bin/sh
+echo "$*" > "$AARGS"
+case "$(cat "$AMODE" 2>/dev/null)" in
+  none) echo "<no matches>" >&2; exit 1 ;;
+  denied) echo "Error opening /var/log/audit/audit.log (Permission denied)" >&2; exit 1 ;;
+esac
+printf 'type=SYSCALL msg=audit(1.1:2): arch=c000003e syscall=59 success=yes exit=0 comm="dnf" exe="/usr/bin/python3.12" key="rootcmd"\n'
+printf 'type=SYSCALL msg=audit(1.1:3): arch=c000003e syscall=59 success=yes exit=0 comm="grep" exe="/usr/bin/grep" key="rootcmd"\n'
+printf 'type=SYSCALL msg=audit(1.1:4): arch=c000003e syscall=59 success=yes exit=0 comm="grep" exe="/usr/bin/grep" key="rootcmd"\n'
+A
+chmod +x "$T/journalctl" "$T/gh" "$T/ausearch"
 export JOURNALCTL=$T/journalctl GH=$T/gh FJ=$T/j BODY=$T/body FGHFAIL=$T/fail \
+  AUSEARCH=$T/ausearch AARGS=$T/aargs AMODE=$T/amode \
   DIGEST_REPO=o/priv DIGEST_ISSUE=4 TZ=UTC
 j() { printf '{"SYSLOG_IDENTIFIER":"%s","__REALTIME_TIMESTAMP":"1796700000000000","MESSAGE":"%s"}\n' "$1" "$2" >> "$FJ"; }
 P="python3 -I $D/post-security-digest.py"
@@ -43,5 +55,12 @@ touch "$FGHFAIL"; out=$($P 2>&1); rc=$?
 check "10 GitHub down: exit 1, error shown" '[ $rc -eq 1 ] && [[ "$out" == *"post failed"* ]]'
 rm -f "$FGHFAIL"; out=$(DIGEST_REPO='' $P 2>&1); rc=$?
 check "11 no config: exit 2, names the variable" '[ $rc -eq 2 ] && [[ "$out" == *DIGEST_REPO* ]]'
+: > "$FJ"; rm -f "$T/amode"; out=$($P)
+check "12 root commands: count 3, top program first" 'grep -q "root commands (audit, by logged-in users): 3" "$BODY" && grep -A1 "top programs" "$BODY" | grep -q "/usr/bin/grep: 2"'
+check "13 asks ausearch for key rootcmd since a start time" 'grep -q -- "-k rootcmd -ts" "$T/aargs"'
+echo none > "$T/amode"; out=$($P)
+check "14 no audit matches (exit 1): reported as 0, not an error" 'grep -q "root commands (audit, by logged-in users): 0$" "$BODY"'
+echo denied > "$T/amode"; out=$($P); rc=$?
+check "15 unreadable audit log: says could not read, still posts" '[ $rc -eq 0 ] && grep -q "could not read the audit log" "$BODY"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
