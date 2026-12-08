@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v4
+# claude-sudo-window.sh v5
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -49,7 +49,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v4
+VER=v5
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -207,6 +207,14 @@ UNITEOF
     nsudo=$(grep -c '^\$ sudo ' "$P" || true)
     nrun=$(grep -c '^\$ gsu-run\(-private\)\{0,1\} ' "$P" || true)
     [ "$nsudo" -gt 0 ] || [ "$nrun" -gt 0 ] || fail "The plan lists no" "'\$ sudo ...' or" "'\$ gsu-run ...' lines."
+    # v5: a plan runs once (lesson 65). Its hash is recorded at "yes";
+    # the same plan again is refused, even if a step failed last time.
+    USED=$LOGROOT/used-plans
+    h=$(sha256sum "$P" | cut -d' ' -f1)
+    if [ -f "$USED" ] && grep -q "^$h " "$USED"; then
+      when=$(grep "^$h " "$USED" | tail -n 1 | cut -d' ' -f2)
+      fail "This plan already ran" "(window $when)." "Ask Claude for a new plan."
+    fi
     box "CLAUDE'S SUDO PLAN" "(read it all; only these" "commands should run)"
     cat "$P"
     q="Open a $MIN-minute window for $U?"
@@ -218,6 +226,7 @@ UNITEOF
     [ "$ans" = yes ] || { box "Stopped. Nothing changed."; exit 3; }
     ts=$(date +%Y%m%d-%H%M%S); start=$(date +%s); D=$LOGROOT/$ts
     mkdir -p "$D"; chmod 750 "$D"; cp "$P" "$D/plan.md"; touch "$D/start.stamp"
+    echo "$h $ts" >> "$USED"; chmod 600 "$USED"
     if [ "$nrun" -gt 0 ]; then
       logger -t "$NAME" "gsu-run: $nrun step(s) for $U, plan $D/plan.md"
       if ! run_steps "$D"; then

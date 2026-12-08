@@ -56,6 +56,7 @@ check "12b audit ends with the plan as granted" 'sed -n "/^## Plan as granted/,\
 W=$(find "$S/sudo-audits" -name "*.md" 2>/dev/null | head -1)
 check "12c per-window copy for the GitHub record, user-owned" '[ -n "$W" ] && cmp -s "$W" "$A" && [ "$(stat -c %U "$W")" = $U ]'
 rm -f "$S/ALERT-sudo-window" "$A" /etc/cswtest-unplanned
+echo "# again 13" >> "$S/sudo-plan.md"  # v5: same plan twice is refused
 out=$(echo yes | $B grant 5 2>&1)
 out=$($B expire boot 2>&1); rc=$?
 check "13 boot/early close: rule removed, timer stopped, audit written" '[ $rc -eq 0 ] && [ ! -e /etc/sudoers.d/90-claude-sudo-window ] && ! systemctl list-timers --all --no-legend | grep -q claude-sudo-window-expire && [ -s "$A" ]'
@@ -65,6 +66,7 @@ check "15 more than 60 minutes: refused" '[ $rc -eq 1 ]'
 
 # lost timer (seen 2026-12-06 during a systemd upgrade): NOTAFTER in the
 # rule must end the grant even though the file stays in place
+echo "# again 17" >> "$S/sudo-plan.md"
 out=$(echo yes | $B grant 1 2>&1)
 # does this sudo accept NOTAFTER? (sudo-rs does not)
 echo "root ALL=(ALL) NOTAFTER=20990101000000Z ALL" > /tmp/csw-na; chmod 0440 /tmp/csw-na
@@ -107,6 +109,18 @@ check "22 plan symlinked to /etc/shadow: read as the user, refused" '[ $rc -eq 1
 plan '# only words\n'
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "23 plan with no sudo/gsu-run lines: refused" '[ $rc -eq 1 ] && [[ "$out" == *"lists no"* ]]'
+plan '# v5 test\n$ gsu-run touch /etc/cswtest-once\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+rm -f /etc/cswtest-once
+out=$(echo yes | $B grant 1 2>&1); rc2=$?
+check "24 same plan again: refused before anything runs" '[ $rc -eq 0 ] && [ $rc2 -eq 1 ] && [[ "$out" == *"already ran"* ]] && [ ! -e /etc/cswtest-once ]'
+echo "# edited" >> "$S/sudo-plan.md"; out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "25 edited plan: accepted and runs" '[ $rc -eq 0 ] && [ -e /etc/cswtest-once ]'
+check "25b used-plans file is root-only" '[ "$(stat -c %a:%U /var/log/claude-sudo-window/used-plans)" = 600:root ]'
+plan '# never confirmed\n$ gsu-run true\n'; out=$(echo no | $B grant 1 2>&1)
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "26 a plan answered no is not used up" '[ $rc -eq 0 ]'
+rm -f /etc/cswtest-once
 rm -f "$S/sudo-plan.md" "$S/ALERT-sudo-window" /etc/cswtest-gsurun
 printf '# Plan\n$ sudo true\n' > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"
 

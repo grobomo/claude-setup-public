@@ -19,6 +19,8 @@ How a window works:
    plan with only gsu-run lines opens no window at all. Reboots: use
    `shutdown -r +1` so the audit finishes first. The plan is read as
    you, cleaned of control codes, and that one copy is shown and run.
+   v5: a plan runs once. Its hash is recorded at your "yes"; gsu
+   refuses the same plan again (Claude writes a new one).
 3. Expiry: transient timer removes the rule; at boot a cleanup unit
    removes any leftover.
 4. Audit: sudo's journal lines vs the plan; files changed in /etc;
