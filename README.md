@@ -45,6 +45,8 @@ Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
   15 min; free CI in your public fork alerts you when it stops.
 - `monitoring/ssh-login-alert`: **built**. Every SSH login -> a comment on an issue in
   your PRIVATE repo (phone push needs a separate posting account).
+- `monitoring/security-digest`: **built**. Daily summary (logins, failed attempts, sudo)
+  to your PRIVATE repo: an off-server copy of what matters.
 - `claude/lock`: **built**, still in `tools/`. One Claude at a time.
 - `claude/research`: **built**, still in `tools/`. Reddit reader wrapper.
 - Everything else: planned, see the project board (`tools/board list`).

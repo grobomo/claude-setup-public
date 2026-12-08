@@ -29,7 +29,8 @@ skips your own activity; fix: a machine account, claude-comms#6). All logins, th
 - Tests: fake journal lines -> one post per accepted login, none for
   failed/invalid; batching; gh failure retried, never crashes.
 
-## 2. Daily security digest (no sudo)
+## 2. Daily security digest (no sudo) -- DONE 2026-12-07 23:37 CST
+Built as modules/monitoring/security-digest (first digest posted live).
 Timer, once a day: counts + top lines since yesterday (accepted logins,
 failed logins by count, sudo commands, audit `rootcmd` events once 4 is
 in), posted as a comment on one digest issue in claude-setup-private.
@@ -53,3 +54,9 @@ mode on start? Check after a restart (in the window).
 3/2: disable the user units. 1: remove the sealing key file
 (/var/log/journal/MACHINE-ID/fss), Seal=no. 4: log_group = root, folder
 back to 0700 root:root, restart auditd.
+
+## Second VPS (user, #7, 2026-12-07: "C) both")
+A new VPS, reached with a dedicated key (~/.ssh/id_ed25519_vps2), for
+(a) a fresh-server test of the whole setup, and (b) log forwarding
+between the two servers (research + plan first: journal-upload/remote
+vs rsyslog TLS). Waiting on: OS choice, IP + login user.

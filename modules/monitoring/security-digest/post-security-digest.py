@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""post-security-digest.py: post a daily security summary to a GitHub issue.
+
+Run once a day by a user timer. Reads the last 24 h of sshd and sudo
+journal lines and posts ONE comment to an issue in a PRIVATE repo:
+successful SSH logins (grouped), failed attempts (count, top source IPs),
+password logins (should be 0 with key-only login), sudo commands, and
+sudo password failures. The copy lives off the server, out of reach of
+someone who later gets root and wipes the local logs.
+
+A quiet day still posts ("0"), so a missing digest means the digest is
+broken, not that all is well.
+
+Config (env, from ~/.config/claude-setup/security-digest.env):
+  DIGEST_REPO   OWNER/REPO of the PRIVATE repo (IPs go there)
+  DIGEST_ISSUE  issue number to comment on
+  JOURNALCTL, GH  programs (default journalctl, gh; tests use fakes)
+Exit: 0 posted, 1 post failed, 2 config error.
+"""
+import collections, json, os, re, subprocess, sys, time
+
+ACCEPTED = re.compile(r"^Accepted (\S+) for (\S+) from (\S+) port \d+")
+INVALID = re.compile(r"^Invalid user \S* ?from (\S+) port \d+")
+FAILED = re.compile(r"^Failed \S+ for (?:invalid user )?\S+ from (\S+) port \d+")
+SUDO_CMD = re.compile(r"^\s*(\S+) : .*?COMMAND=(.*)$")
+MAX_LIST = 15
+
+
+def entries(jctl):
+    r = subprocess.run([jctl, "_SYSTEMD_UNIT=sshd.service", "+", "_COMM=sudo",
+                        "--since", "-24h", "-o", "json", "--no-pager"],
+                       capture_output=True, text=True, timeout=300)
+    for line in r.stdout.splitlines():
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(d.get("MESSAGE"), str):
+            yield d
+
+
+def digest(items):
+    logins, fails, sudo, sudo_fail = collections.Counter(), collections.Counter(), [], 0
+    passwords = 0
+    for d in items:
+        m, ident = d["MESSAGE"], d.get("SYSLOG_IDENTIFIER", "")
+        if ident == "sudo":
+            c = SUDO_CMD.match(m)
+            if c:
+                sudo.append(f"{c.group(1)}: {c.group(2)[:120]}")
+            elif "authentication failure" in m:
+                sudo_fail += 1
+            continue
+        a = ACCEPTED.match(m)
+        if a:
+            method, user, ip = a.groups()
+            logins[f"{user} from {ip} ({method})"] += 1
+            passwords += method == "password"
+            continue
+        f = INVALID.match(m) or FAILED.match(m)
+        if f:
+            fails[f.group(1)] += 1
+    out = [f"- SSH logins: {sum(logins.values())}"]
+    out += [f"  - {k} x{n}" for k, n in logins.most_common(MAX_LIST)]
+    out.append(f"- Password logins: {passwords}" + (
+        " -- key-only login should forbid this. Check sshd now." if passwords else ""))
+    out.append(f"- Failed SSH attempts: {sum(fails.values())} from {len(fails)} IPs"
+               + (" (bots; top 5:)" if fails else ""))
+    out += [f"  - {ip}: {n}" for ip, n in fails.most_common(5)]
+    out.append(f"- sudo commands: {len(sudo)}")
+    out += [f"  - {s}" for s in sudo[:MAX_LIST]]
+    if len(sudo) > MAX_LIST:
+        out.append(f"  - (+{len(sudo) - MAX_LIST} more: journalctl _COMM=sudo --since -24h)")
+    out.append(f"- sudo password failures: {sudo_fail}")
+    return out
+
+
+def main():
+    repo, issue = os.environ.get("DIGEST_REPO", ""), os.environ.get("DIGEST_ISSUE", "")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not issue.isdigit():
+        print("post-security-digest: set DIGEST_REPO=OWNER/REPO and DIGEST_ISSUE=N "
+              "(~/.config/claude-setup/security-digest.env)", file=sys.stderr)
+        return 2
+    jctl, gh = os.environ.get("JOURNALCTL", "journalctl"), os.environ.get("GH", "gh")
+    now = time.strftime("%Y-%m-%d %H:%M %Z")
+    body = (f"[claude] Security digest, 24 h to {now}\n\n"
+            + "\n".join(digest(entries(jctl))))
+    r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",
+                        "-f", "body=" + body], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        print(f"post-security-digest: post failed: {r.stderr.strip()[:200]}", file=sys.stderr)
+        return 1
+    print("post-security-digest: posted")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

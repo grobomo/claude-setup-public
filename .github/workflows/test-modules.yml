@@ -4,7 +4,7 @@
 name: test-modules
 on:
   push:
-    paths: ["modules/claude/sudo-window/**", "modules/system/updates/**", "modules/system/packages/**", "modules/system/maintenance/**", "modules/claude/continuous-work/**", "modules/hardening/ssh/**", "modules/hardening/openscap/**", "modules/monitoring/heartbeat/**", "modules/monitoring/ssh-login-alert/**", "modules/claude/install/**", "modules/claude/lock/**", "modules/claude/research/**", "tools/reddit", "tools/cl", "tools/claude-unattended", "modules/backup/config-snapshot/**", "tools/board", "tests/test_board.sh", "tools/ship", "tools/ship-tests.conf", "tests/test_ship.sh", "tools/secretary", "tests/test_secretary.sh", "tests/test_secretary_repos.sh", "tests/test_secretary_remind.sh", "tools/github-review-report", "tests/test_github_review_report.sh", ".github/workflows/test-modules.yml"]
+    paths: ["modules/claude/sudo-window/**", "modules/system/updates/**", "modules/system/packages/**", "modules/system/maintenance/**", "modules/claude/continuous-work/**", "modules/hardening/ssh/**", "modules/hardening/openscap/**", "modules/monitoring/heartbeat/**", "modules/monitoring/ssh-login-alert/**", "modules/monitoring/security-digest/**", "modules/claude/install/**", "modules/claude/lock/**", "modules/claude/research/**", "tools/reddit", "tools/cl", "tools/claude-unattended", "modules/backup/config-snapshot/**", "tools/board", "tests/test_board.sh", "tools/ship", "tools/ship-tests.conf", "tests/test_ship.sh", "tools/secretary", "tests/test_secretary.sh", "tests/test_secretary_repos.sh", "tests/test_secretary_remind.sh", "tools/github-review-report", "tests/test_github_review_report.sh", ".github/workflows/test-modules.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -167,6 +167,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: shellcheck modules/monitoring/ssh-login-alert/*.sh modules/monitoring/ssh-login-alert/tests/*.sh
       - run: bash modules/monitoring/ssh-login-alert/tests/test_ssh_login_alert.sh
+      - run: shellcheck modules/monitoring/security-digest/*.sh modules/monitoring/security-digest/tests/*.sh
+      - run: bash modules/monitoring/security-digest/tests/test_security_digest.sh
 
   secretary:
     runs-on: ubuntu-latest

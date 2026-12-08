@@ -1,0 +1,47 @@
+#!/bin/bash
+# Tests for post-security-digest.py with a fake journalctl (prints a file
+# of JSON lines) and a fake gh. No network.
+# shellcheck disable=SC2016,SC2034
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+printf '#!/bin/sh\necho "$*" > "%s/jargs"; cat "$FJ"\n' "$T" > "$T/journalctl"
+cat > "$T/gh" <<'G'
+#!/bin/sh
+[ -e "$FGHFAIL" ] && { echo "HTTP 502" >&2; exit 1; }
+for a; do case "$a" in body=*) printf '%s\n' "$a" > "$BODY";; esac; done; echo "{}"
+G
+chmod +x "$T/journalctl" "$T/gh"
+export JOURNALCTL=$T/journalctl GH=$T/gh FJ=$T/j BODY=$T/body FGHFAIL=$T/fail \
+  DIGEST_REPO=o/priv DIGEST_ISSUE=4 TZ=UTC
+j() { printf '{"SYSLOG_IDENTIFIER":"%s","__REALTIME_TIMESTAMP":"1796700000000000","MESSAGE":"%s"}\n' "$1" "$2" >> "$FJ"; }
+P="python3 -I $D/post-security-digest.py"
+: > "$FJ"
+j sshd-session "Accepted publickey for alice from 198.51.100.7 port 5000 ssh2: ED25519 SHA256:abc"
+j sshd-session "Accepted publickey for alice from 198.51.100.7 port 5001 ssh2: ED25519 SHA256:abc"
+for i in 1 2 3; do j sshd-session "Invalid user bob$i from 203.0.113.9 port 400$i"; done
+j sshd-session "Failed password for invalid user bob1 from 203.0.113.9 port 4001 ssh2"
+j sshd-session "Invalid user eve from 192.0.2.44 port 4100"
+j sudo "alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/grubby --info ALL"
+j sudo "pam_unix(sudo:auth): authentication failure; logname=alice uid=1000"
+j sshd-session "Server listening on 0.0.0.0 port 22."
+out=$($P); rc=$?
+check "1 exit 0, one comment to the digest issue" '[ $rc -eq 0 ] && [ -s "$BODY" ]'
+check "2 [claude] mark (the secretary ignores it)" 'head -c 16 "$BODY" | grep -q "body=\[claude\]"'
+check "3 logins: count 2, grouped by user+IP+method" 'grep -q "SSH logins: 2" "$BODY" && grep -q "alice from 198.51.100.7 (publickey) x2" "$BODY"'
+check "4 failed attempts: 5 from 2 IPs, top IP first" 'grep -q "Failed SSH attempts: 5 from 2 IPs" "$BODY" && grep -q "203.0.113.9: 4" "$BODY"'
+check "5 sudo commands listed, sudo auth failures counted" 'grep -q "/usr/bin/grubby --info ALL" "$BODY" && grep -q "sudo password failures: 1" "$BODY"'
+check "6 no password logins: says so" 'grep -q "Password logins: 0" "$BODY"'
+check "7 asks journalctl for 24 h of sshd + sudo" 'grep -q -- "--since" "$T/jargs" && grep -q "sshd" "$T/jargs" && grep -q "sudo" "$T/jargs"'
+j sshd-session "Accepted password for alice from 192.0.2.5 port 6000 ssh2"
+out=$($P)
+check "8 a password login: loud line" 'grep -q "Password logins: 1 -- key-only login should forbid" "$BODY"'
+: > "$FJ"; rm -f "$BODY"; out=$($P); rc=$?
+check "9 quiet day: still posts (silence = digest broken)" '[ $rc -eq 0 ] && grep -q "SSH logins: 0" "$BODY"'
+touch "$FGHFAIL"; out=$($P 2>&1); rc=$?
+check "10 GitHub down: exit 1, error shown" '[ $rc -eq 1 ] && [[ "$out" == *"post failed"* ]]'
+rm -f "$FGHFAIL"; out=$(DIGEST_REPO='' $P 2>&1); rc=$?
+check "11 no config: exit 2, names the variable" '[ $rc -eq 2 ] && [[ "$out" == *DIGEST_REPO* ]]'
+echo "---"; echo "passed $pass, failed $fail"
+[ "$fail" -eq 0 ]

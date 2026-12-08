@@ -1,0 +1,9 @@
+[Unit]
+Description=Post the daily security digest to a private GitHub issue (claude-setup)
+
+[Service]
+Type=oneshot
+# DIGEST_REPO and DIGEST_ISSUE (user-specific, not in the repo):
+EnvironmentFile=%h/.config/claude-setup/security-digest.env
+Environment=GH=%h/.local/bin/gh
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/security-digest/post-security-digest.py
