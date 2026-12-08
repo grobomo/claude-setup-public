@@ -22,7 +22,7 @@ export SHIP_REQUIRE_PLAN=0 SHIP_PLAN_FILE=$T/plan
 cat > "$T/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "api repos/OWNER/REPO/git/trees/main?recursive=1") cat "$F/tree.json" ;;
+  "api repos/OWNER/REPO/git/trees/main?recursive=1"|"api repos/OWNER/PUB/git/trees/main?recursive=1"|"api repos/OWNER/BAD/git/trees/main?recursive=1") echo "$2" >> "$F/treeq"; cat "$F/tree.json" ;;
   "run list") cat "$F/runs.json" 2>/dev/null || echo "[]" ;;
   "workflow list") cat "$F/wf.json" 2>/dev/null || echo '[{"state":"active"}]' ;;
   "run view")
@@ -137,12 +137,17 @@ rm -f "$F/wf.json"
 echo '[{"state":"disabled_manually"}]' > "$F/wf.json"; rm -f "$F/pushargs"
 echo "change 5" >> "$R/code.txt"; $S --plan >/dev/null 2>&1
 out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "msg five" 2>&1); rc=$?
-check "P1 public repo set: private push, then public push without check-heartbeat.yml" '[ $rc -eq 0 ] && [ "$(cut -d" " -f1 "$F/pushargs" | tr "\n" " ")" = "OWNER/REPO OWNER/PUB " ] && tail -n 1 "$F/pushargs" | grep -q "check-heartbeat.yml" && ! head -n 1 "$F/pushargs" | grep -q heartbeat && [[ "$out" == *"public OWNER/PUB: pushed"* ]]'
+check "P1 public repo set: ONLY the public repo is pushed (decision 0025), without check-heartbeat.yml" '[ $rc -eq 0 ] && [ "$(cut -d" " -f1 "$F/pushargs" | tr "\n" " ")" = "OWNER/PUB " ] && grep -q "check-heartbeat.yml" "$F/pushargs" && [[ "$out" == *"public OWNER/PUB: pushed"* ]]'
+check "P4 changes are measured against the public repo" 'tail -n 1 "$F/treeq" | grep -q "repos/OWNER/PUB/"'
 rm -f "$F/pushargs"; echo "change 6" >> "$R/code.txt"; $S --plan >/dev/null 2>&1
 out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "fix for mybox-77" 2>&1); rc=$?  # test-only fake hostname
 check "P2 deny-listed value in the message: NOT pushed anywhere" '[ $rc -eq 1 ] && [[ "$out" == *"would be public"* ]] && [ ! -e "$F/pushargs" ]'
 out=$(SHIP_PUBLIC_REPO=OWNER/BAD $S "msg six" 2>&1); rc=$?
 check "P3 public push fails: loud, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"PUBLIC push failed"* ]]'
+echo "change 7" >> "$R/code.txt"; $S --plan >/dev/null 2>&1; rm -f "$F/comments" "$F/board"
+printf '#!/bin/sh\necho "$*" >> "%s/board"; echo "#$2 -> Done"\n' "$T" > "$T/board2"; chmod +x "$T/board2"
+out=$(SHIP_PUBLIC_REPO=OWNER/PUB BOARD_CMD=$T/board2 $S "fix: done #21" 2>&1); rc=$?
+check "P5 done #N with public repo: card comment in the comms repo links the PUBLIC commit" '[ $rc -eq 0 ] && grep -q "issue comment 21 -R OWNER/REPO --body \[claude\] Done in https://github.com/OWNER/PUB/commit/" "$F/comments"'
 rm -f "$F/wf.json"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

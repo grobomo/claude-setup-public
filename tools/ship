@@ -23,10 +23,12 @@
    with a commit-link comment (BOARD_CMD='' = off).
 Run it in the background (Claude: run_in_background) and keep working.
 Exit: 0 all green, 1 tests/CI failed, 2 usage, 3 no CI run.
-Public copy: with SHIP_PUBLIC_REPO (or PUBLIC_REPO= in board.env) the same
-tree is pushed there too (minus PUBLIC_EXCLUDE) and THAT repo's CI is
-awaited; the commit message must pass the deny-list. Plan:
-wiki/plans/public-repo.md.
+Public repo: with SHIP_PUBLIC_REPO (or PUBLIC_REPO= in board.env) the tree
+goes ONLY there (minus PUBLIC_EXCLUDE), changes are measured against it,
+and its CI is awaited; the commit message must pass the deny-list. The
+private repo (claude-comms) never gets the code (decision 0025); `done #N`
+comments there link the public commit. Plans: wiki/plans/public-repo.md,
+wiki/plans/comms-repo.md.
 Env: SHIP_REPO (OWNER/REPO, default from ~/.config/claude-setup/board.env
 REPO), SHIP_BRANCH (main), SHIP_ROOT (repo folder), GH, NO_RUN_SECS.
 """
@@ -111,10 +113,12 @@ def local_files():
     return out
 
 
-def changed(rp):
+def changed(rp, skip=()):
+    """Files that differ from repo rp; `skip` = patterns never sent there."""
     tree = json.loads(gh("api", f"repos/{rp}/git/trees/{BRANCH}?recursive=1"))
     remote = {t["path"]: t["sha"] for t in tree["tree"] if t["type"] == "blob"}
-    loc = local_files()
+    loc = {p: h for p, h in local_files().items()
+           if not any(fnmatch.fnmatch(p, x) for x in skip)}
     ch = sorted(p for p in loc if remote.get(p) != loc[p])
     gone = sorted(p for p in remote if p not in loc)
     return ch, gone
@@ -251,7 +255,11 @@ def main(a):
         print(__doc__)
         return 2
     rp = repo()
-    ch, gone = changed(rp)
+    pub = public_repo()
+    # Decision 0025: with a public repo, code lives ONLY there; the private
+    # repo (claude-comms) holds talk, board and configs, never the code tree.
+    code_repo = pub or rp
+    ch, gone = changed(code_repo, PUBLIC_EXCLUDE if pub else ())
     cmds = tests_for(ch + gone)
     print(f"changed: {len(ch)} file(s), removed: {len(gone)}")
     for p in ch:
@@ -280,7 +288,6 @@ def main(a):
     if r.returncode != 0:
         print("private data or secrets found: NOT pushed (fix, or allow-list a reviewed false positive)")
         return 1
-    pub = public_repo()
     if pub and message_hits(a[0]):
         print("commit message holds a deny-listed value (it would be public): NOT pushed")
         return 1
@@ -288,32 +295,30 @@ def main(a):
         print("local tests failed: NOT pushed")
         return 1
     push = os.path.join(ROOT, "tools", "push-folder-to-github.py")
-    r = subprocess.run([sys.executable, "-I", push, rp, BRANCH, ROOT, a[0], *EXCLUDE[:3]],
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        print(f"push failed: {(r.stderr or r.stdout).strip()[-300:]}")
-        return 1
-    sha = r.stdout.strip().rsplit(" ", 1)[-1]
-    print(f"pushed {sha[:7]}")
     if pub:
-        # Same scanned tree to the public repo; its CI (free) is the gate.
-        # The private repo's CI is not awaited (paid; refused, #64).
+        # Only the public repo gets the code; its CI (free) is the gate.
         r = subprocess.run([sys.executable, "-I", push, pub, BRANCH, ROOT, a[0],
                             *EXCLUDE[:3], *PUBLIC_EXCLUDE], capture_output=True, text=True)
         if r.returncode != 0:
             print(f"PUBLIC push failed: {(r.stderr or r.stdout).strip()[-300:]}")
             return 1
-        psha = r.stdout.strip().rsplit(" ", 1)[-1]
-        print(f"public {pub}: pushed {psha[:7]} (CI there is the gate)")
-        rc = wait_ci(pub, psha)
+        sha = r.stdout.strip().rsplit(" ", 1)[-1]
+        print(f"public {pub}: pushed {sha[:7]} (CI there is the gate)")
     else:
-        rc = wait_ci(rp, sha)
+        r = subprocess.run([sys.executable, "-I", push, rp, BRANCH, ROOT, a[0], *EXCLUDE[:3]],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"push failed: {(r.stderr or r.stdout).strip()[-300:]}")
+            return 1
+        sha = r.stdout.strip().rsplit(" ", 1)[-1]
+        print(f"pushed {sha[:7]}")
+    rc = wait_ci(code_repo, sha)
     if rc == 0:
-        close_cards(rp, sha, a[0])
+        close_cards(rp, sha, a[0], code_repo)
     return rc
 
 
-def close_cards(rp, sha, msg):
+def close_cards(rp, sha, msg, code_repo=None):
     """`done #N` in the message: after green CI, card N -> Done with a
     commit-link comment (plan: wiki/plans/board-automation.md, step 1).
     A board failure is reported but does not change the exit code: the
@@ -332,7 +337,7 @@ def close_cards(rp, sha, msg):
             continue
         print(r.stdout.strip())
         subprocess.run([GH, "issue", "comment", n, "-R", rp, "--body",
-                        f"[claude] Done in https://github.com/{rp}/commit/{sha} (CI green)."],
+                        f"[claude] Done in https://github.com/{code_repo or rp}/commit/{sha} (CI green)."],
                        capture_output=True, text=True)
 
 

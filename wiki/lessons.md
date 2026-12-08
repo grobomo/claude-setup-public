@@ -609,3 +609,10 @@ the test read only 3 (`grep -A3`); same-second sudo lines from the
 installer came first. Saved that text, ran old check (fails) and new
 check (passes) on it: proof without waiting for the race to happen
 again. Do not call a failure "flaky" and re-run; read why.
+
+## Lesson 54: two writers, one repo: know which one replaces the tree (2026-12-07)
+Plan step 3 (move configs into claude-comms) looked independent of step 4
+(ship stops pushing code there). It was not: ship's push-folder-to-github.py
+makes a tree with no base, so every ship would delete the configs; the
+snapshot writer uses base_tree and keeps other files. Before two tools
+write to one repo, read how each builds its commit (`base_tree` or not).

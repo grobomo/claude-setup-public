@@ -62,7 +62,9 @@ project, so it gets a general name.
 3. Configs: claude-setup-personal's server/ + client/ move into
    claude-comms; repoint config-snapshot and send-client-configs;
    check a snapshot lands; archive claude-setup-personal.
-4. ship: push code only to the public repo; claude-comms gets README,
+4. (Done BEFORE step 3, 2026-12-07: push-folder-to-github.py REPLACES
+   the whole tree, so a ship to claude-comms would wipe moved configs.)
+   ship: push code only to the public repo; claude-comms gets README,
    heartbeat workflow and configs, never the code tree.
 5. Remove the old code copy from claude-comms (one commit; history
    keeps it). README: what this repo is, link to the public repo.
