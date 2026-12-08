@@ -74,7 +74,7 @@ check "R5 react on a comment: posted to its reactions URL" '[ "$out" = 200 ] && 
 out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
 check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
 check "R8 all 8 reactions under each comment; answer buttons colored green/red/yellow" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:#a8862a"'
-check "R9 no sideways wiggle; page behind the popup locked; full-width buttons" 'C=$(curl -s $U/app.css); [[ "$C" == *"overflow-x:hidden"* ]] && [[ "$C" == *"overscroll-behavior:contain"* ]] && [[ "$C" == *"overflow-wrap:anywhere"* ]] && [[ "$C" == *"#ask button,#send{display:block;width:100%"* ]] && curl -s $U/app.js | grep -q "className=\"lock\""'
+check "R9 no sideways wiggle; page behind the popup locked; full-width buttons" 'C=$(curl -s $U/app.css); [[ "$C" == *"overflow-x:hidden"* ]] && [[ "$C" == *"overscroll-behavior:contain"* ]] && [[ "$C" == *"overflow-wrap:anywhere"* ]] && [[ "$C" == *"#ask button,#send,#ncreate,.brk{display:block;width:100%"* ]] && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 code() { curl -s -o /dev/null -w '%{http_code}' --path-as-is "$U$1"; }
 check "W1 wiki copy served: /wiki/ and a sub-folder index" '[ "$(curl -s $U/wiki/)" = "<p>wiki home</p>" ] && [ "$(curl -s $U/wiki/sub/)" = "<p>deep</p>" ] && curl -s -D - -o /dev/null $U/wiki/ | grep -q "img-src"'
 check "W2 no escaping the folder: .., %2e%2e, symlink out, odd file types -> 404" '[ "$(code /wiki/../tests)" = 404 ] && [ "$(code /wiki/%2e%2e/outside/s.html)" = 404 ] && [ "$(code /wiki/link.html)" = 404 ] && [ "$(code /wiki/a.sh)" = 404 ]'
@@ -93,6 +93,11 @@ check "N5 empty title: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
 check "N6 good: issue created with title, body, P + project labels" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED"'
 check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\""'
+check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
+check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
+check "D3 broken: inline reason field, Enter or arrow sends" 'J=$(curl -s $U/app.js); [[ "$J" == *"\"brk\""* && "$J" == *"e.key==\"Enter\""* && "$J" == *"u{2192}"* ]]'
+check "D4 CSS icon escapes survive (no control characters)" '! curl -s $U/app.css | LC_ALL=C grep -q -P "[\x00-\x08]" && curl -s $U/app.css | grep -qF "content:\"\\2600\""'
+
 rm -f "$POSTED"
 
 check "R7 page source is ASCII only (emoji as escapes)" '! LC_ALL=C grep -q -P "[^\x00-\x7F]" "$S"'
