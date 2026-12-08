@@ -98,6 +98,7 @@ Research
 - [Logging to audit malicious activity](research/2026-12-06-security-logging.md)
 - [sshd hardening for a phone-only user](research/2026-12-06-ssh-hardening.md)
 - [Free off-site storage for restic](research/2026-12-07-free-backup-storage.md)
+- [BorgBase: operator, jurisdiction, risks](research/borgbase-provider-check.md) -- #11
 
 How-to
 - [What are CIS, SCAP, and OpenSCAP?](howto/openscap-and-cis.md)
