@@ -44,21 +44,20 @@ run only what the user read" holds only with it):
 - Plan lines must name the stage path; the rule lists those exact
   lines. Lines naming a Claude-writable file are refused.
 
-## Steps (one at a time, CI between)
-1. Tests first: window rule built from a sample plan contains exactly
-   those commands; shell/editor/wildcard lines are refused; visudo -c
-   passes. Must fail on today's script.
-2. Implement the Cmnd_List rule in claude-sudo-window.sh. CI green.
-3. Break-it: plan with `bash -c ...` -> grant refuses; command not
-   in plan -> sudo denies (CI container).
-4. Setup script: create both accounts on a fresh server (admin in
-   wheel + claude, no wheel); add to plans/setup-script.md.
-5. Migration on this server (one sudo window, user runs gsu):
-   useradd claude; copy state + repo; move timers/services; check
-   admin's home is 700 and not writable by claude. Reboot test:
-   Claude starts itself as the new user.
+## Steps (gsu-run only, decided 2026-12-08: 0030; one at a time)
+1. Setup script `create-claude-user.sh` (tests first, CI): makes the
+   `claude` account, NOT in wheel, no sudoers rule, home 700; checks
+   the admin home is 700 and claude cannot write there.
+2. gsu reads plans from the claude user's state dir (root-owned copy
+   at grant, as today) and its audit names the claude user.
+3. Migration (one gsu run, the user types gsu): create the account;
+   copy repo + ~/.config/claude-setup + state; gh login for claude
+   (question below); move user timers/services (linger for claude).
+4. Switch: start Claude as `claude`; old timers off under the admin.
+   Reboot test: Claude starts by itself as the new user.
+5. Rollback (kept tested): timers back on under the admin user.
 6. Changelog rows; sudo-window README Limits updated.
 
 ## Open
-- Name of the account (default `claude`).
+- Name: `claude` (Claude decided 2026-12-08: easy to read, no clash).
 - gh login for the new user: same bot token or a new one (0004).
