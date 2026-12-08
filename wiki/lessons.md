@@ -756,3 +756,11 @@ move to "Waiting on user" unless my last comment on the card asks
 something (ask marker; also checks the secretary outbox, since replies
 post later), and lint flags waiting cards whose question was answered.
 Prefer a check at the point of change over remembering a rule.
+
+## Lesson 71
+"It answers" from the server itself proves little for a network
+service: local traffic skips the firewall. I curl'd the web app on the
+WireGuard address from the server (200) and called it working; the
+phone could not connect (firewall zone blocked 8080 on wg0). Test from
+where the user stands (or from the other end of the tunnel), or at
+least read the firewall rules for that interface.
