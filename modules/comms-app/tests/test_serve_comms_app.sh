@@ -19,6 +19,11 @@ if p.startswith("repos/o/r/issues?"):
       {"number": 2, "title": "needs you", "labels": [], "updated_at": "2026-01-02T00:00:00Z"},
       {"number": 3, "title": "a PR", "labels": [], "updated_at": "2026-01-03T00:00:00Z", "pull_request": {}},
       {"number": 4, "title": "P0 next", "labels": [{"name": "P0"}], "updated_at": "2026-01-01T00:00:00Z"}]))
+elif p.startswith("repos/o/r/issues/comments?"):  # newest first
+    print(json.dumps([
+      {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "my answer: yes"},
+      {"issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] which?\n<!-- ask: a|b -->"},
+      {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "[claude] ok?\n<!-- ask: yes|no -->"}]))
 elif p == "repos/o/r/issues/2":
     print(json.dumps({"title": "needs you", "html_url": "https://github.com/o/r/issues/2", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
 elif p.startswith("repos/o/r/issues/2/comments"):
@@ -35,7 +40,9 @@ for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ &
 U=http://127.0.0.1:18089
 out=$(curl -s $U/api/list)
 check "1 list: waiting first, then Next by P (P0 before P2), no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[2, 4, 1]" ]'
-check "2 red dot only on the waiting card" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, False, False]" ]'
+check "2 red dot: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, True, False]" ]'
+page=$(curl -s $U/)
+check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head{position:sticky"'
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
 TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')

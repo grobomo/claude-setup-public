@@ -50,15 +50,29 @@ def prio(labels):
     return 2
 
 
+def open_asks():
+    """{issue number: True/False}: does the issue's NEWEST comment (among
+    the repo's 100 newest) carry Claude's question marker? One API call.
+    (#76: a card outside 'Waiting on user' can still hold a question.)"""
+    out = {}
+    for c in gh(f"repos/{REPO}/issues/comments?sort=created&direction=desc&per_page=100"):
+        n = int(c.get("issue_url", "").rsplit("/", 1)[-1] or 0)
+        if n and n not in out:
+            b = c.get("body") or ""
+            out[n] = b.startswith("[claude]") and bool(ASK.search(b))
+    return out
+
+
 def issue_list():
     st = board()
+    asks = open_asks()
     rows = []
     for i in gh(f"repos/{REPO}/issues?state=open&per_page=100"):
         if "pull_request" in i:
             continue
         s = st.get(i["number"], "")
         rows.append({"n": i["number"], "title": i["title"], "status": s,
-                     "dot": s == "Waiting on user",
+                     "dot": asks.get(i["number"], s == "Waiting on user"),
                      "k": (ORDER.get(s, 4), prio(i.get("labels", []))),
                      "u": i["updated_at"]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
@@ -88,8 +102,8 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}"><h1>Claude todo</h1><ul id="list"></ul>
-<div id="modal" hidden><div id="box"><a id="gh" target="_blank" rel="noopener">view more in GitHub</a>
-<button id="close">x</button><div id="comments"></div><div id="ask"></div>
+<div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
+<h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <textarea id="text" rows="3" placeholder="Type an answer"></textarea>
 <button id="send">Send</button><p id="msg"></p></div></div>
 <script src="app.js"></script></body></html>"""
@@ -98,7 +112,9 @@ CSS = """body{font:17px/1.4 sans-serif;margin:0;padding:.5em}h1{font-size:1.2em}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid #ddd;display:flex;gap:.5em}
 .dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}
 .nodot{width:.7em;flex:none}#modal{position:fixed;inset:0;background:#0006}
-#box{background:#fff;position:absolute;inset:4% 3%;overflow:auto;padding:.8em;border-radius:8px}
+#box{background:#fff;position:absolute;inset:4% 3%;overflow:auto;padding:0 .8em .8em;border-radius:8px}
+#head{position:sticky;top:0;background:#fff;padding:.6em 0;border-bottom:1px solid #ddd;z-index:1}
+#head h2{font-size:1.05em;margin:.2em 0}#close{float:right;font-size:1.2em;padding:.2em .7em}
 .c{white-space:pre-wrap;border-bottom:1px solid #eee;padding:.5em 0}.claude{background:#f4f7ff}
 small{color:#666;display:block}#ask button{font-size:1.1em;margin:.3em;padding:.7em 1em;border:0;border-radius:6px;color:#fff;background:#36c}
 #ask .yes{background:#2a2}#ask .no{background:#c33}textarea{width:100%;font-size:1em}
@@ -114,7 +130,7 @@ function load(){fetch("api/list").then(function(r){return r.json()}).then(functi
  li.onclick=function(){open_(i.n)};L.appendChild(li)})})}
 function open_(n){cur=n;$("msg").textContent="";$("text").value="";
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
- $("gh").href=d.url;var C=$("comments");C.textContent="";C.appendChild(el("h2","","#"+d.n+" "+d.title));
+ $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+c.at.slice(0,16).replace("T"," ")));
  x.appendChild(document.createTextNode(c.body));C.appendChild(x)});
  var A=$("ask");A.textContent="";d.ask.forEach(function(a){var low=a.toLowerCase();
