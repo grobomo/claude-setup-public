@@ -84,7 +84,7 @@ mkdir -p "$T/.claude"; echo '{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Sto
 SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; rc=$?
 hk() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]; print(" ".join(e + ":" + str(sum(len(g["hooks"]) for g in d[e])) for e in sorted(d)))' "$T/.claude/settings.json"; }
 out=$(hk)
-check "5j installer: hooks + judge, user hook kept, no duplicates" '[ $rc -eq 0 ] && [ "$out" = "PostToolUse:1 PreToolUse:1 SessionStart:1 Stop:3 UserPromptSubmit:1" ] && grep -q mark-board-working.sh "$T/.claude/settings.json"'
+check "5j installer: hooks + judge, user hook kept, no duplicates" '[ $rc -eq 0 ] && [ "$out" = "PostToolUse:1 PreToolUse:2 SessionStart:1 Stop:3 UserPromptSubmit:1" ] && grep -q mark-board-working.sh "$T/.claude/settings.json"'
 jg=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]["Stop"]; a=[h for g in d for h in g["hooks"] if h.get("type")=="agent"]; print(len(a), a[0].get("model"), "/stop-rules.txt" in a[0]["prompt"], "$ARGUMENTS" in a[0]["prompt"])' "$T/.claude/settings.json")
 check "5p judge: one agent hook, haiku, reads the rules, gets the hook input" '[ "$jg" = "1 haiku True True" ]'
 pa() { python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("permissions",{}).get("allow",[])))' "$T/.claude/settings.json"; }
@@ -93,7 +93,7 @@ check "5v judge + review may Read their 4 files only; user rule kept; bundle bui
 rv=$(python3 -c 'import json,sys; g=json.load(open(sys.argv[1]))["hooks"]["PostToolUse"]; h=g[0]["hooks"][0]; print(g[0].get("matcher"), h["type"], h["model"], h["if"], "ship-plan.txt" in h["prompt"], "Never repeat the value" in h["prompt"])' "$T/.claude/settings.json")
 check "5r privacy review: Bash matcher, agent on haiku, only on ship --plan, reads the plan, never echoes values" '[ "$rv" = "Bash agent haiku Bash(tools/ship --plan*) True True" ]'
 JUDGE=0 SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; out=$(hk)
-check "5q JUDGE=0: judge and review removed, rest kept" '[ "$out" = "PreToolUse:1 SessionStart:1 Stop:2 UserPromptSubmit:1" ]'
+check "5q JUDGE=0: judge and review removed, rest kept" '[ "$out" = "PreToolUse:2 SessionStart:1 Stop:2 UserPromptSubmit:1" ]'
 out=$(pa)
 check "5w JUDGE=0: judge Read rules removed, user rule kept" '[ "$out" = "Bash(ls)" ]'
 L=$T/.cache/claude-setup/work-hooks.log

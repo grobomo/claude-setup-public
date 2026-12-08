@@ -5,6 +5,8 @@
 #    Stop         -> keep-working-on-stop.py (keep working until Esc)
 #    UserPromptSubmit -> mark-board-working.sh (board card: Working)
 #    PreToolUse (Bash) -> block-sudo-probes.py (no `sudo -n true`)
+#    PreToolUse (Bash) -> block-user-systemd-verify.py (no plain
+#      `systemd-analyze --user verify`: it breaks systemctl --user)
 #    Stop (agent, Haiku) -> judges the reply against stop-rules/*.yaml
 #    (JUDGE=0: leave the judge out)
 #    Backs up settings.json first. Safe to re-run (no duplicates).
@@ -46,7 +48,9 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"')],
         "Stop": [c(f'python3 -I "{rel}/keep-working-on-stop.py"')],
         "UserPromptSubmit": [c(f'sh "{rel}/mark-board-working.sh"')],
         # blocks `sudo -n true` style window probes (lesson 18)
-        "PreToolUse": [c(f'python3 -I "{rel}/block-sudo-probes.py"')]}
+        "PreToolUse": [c(f'python3 -I "{rel}/block-sudo-probes.py"'),
+                       # blocks plain `systemd-analyze --user verify` (lessons 10, 41)
+                       c(f'python3 -I "{rel}/block-user-systemd-verify.py"')]}
 if judge != "0":
     want["Stop"].append({"type": "agent", "model": "haiku", "timeout": 60, "prompt": JUDGE_PROMPT})
     want["PostToolUse"] = [{"type": "agent", "model": "haiku", "timeout": 120,

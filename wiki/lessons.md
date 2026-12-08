@@ -638,3 +638,12 @@ heartbeat sent every 15 min. It had never run on schedule and then
 billing blocked it. Test the whole loop on the real system: normal run
 ("ok"), forced alarm (max_age_min=0 -> alert opened, assigned), normal run
 again (alert closed). Only then is it a working alarm.
+
+## Lesson 58: the third repeat means build a guard, not a better note (2026-12-07)
+I broke `systemctl --user` with `systemd-analyze --user verify` for the
+third time, despite lessons 10 and 41 describing exactly this. A lesson
+works only if I recall it at the right moment; a hook works every time.
+Now a PreToolUse hook blocks the plain command and names the safe form.
+Rule: a mistake made twice gets a mechanism (hook, test, script check).
+Tested live with `false && <bad command>`: if the guard had missed, the
+shell would still not have run it.

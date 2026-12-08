@@ -83,6 +83,7 @@ Plans
 - [Claude as its own Unix user (#8)](plans/claude-unix-user.md)
 - [Private repo becomes claude-comms (#64)](plans/comms-repo.md) -- superseded by three-repos.md
 - [Three repos: setup public, setup private, comms (#64)](plans/three-repos.md) -- done, decision 0026
+- [Logging next steps (#7)](plans/logging-next.md) -- approved: login alerts, digest, FSS, auditd group
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

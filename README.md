@@ -24,6 +24,7 @@ modules/
   claude/        Claude Code
   integrations/  outside services
   backup/        backup + restore
+  monitoring/    alerts to your phone
 tools/         ship, secretary, board, scanners
 wiki/          knowledge base
 ```
@@ -40,6 +41,10 @@ Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
   Published as [ssh-key-login-setup](https://github.com/USER/ssh-key-login-setup).
 - `backup/config-snapshot`: **built**. Daily snapshot of your Claude configs (server and
   phone/laptop) to YOUR private repo.
+- `monitoring/heartbeat`: **built**. Dead man's switch: the server updates an issue every
+  15 min; free CI in your public fork alerts you when it stops.
+- `monitoring/ssh-login-alert`: **built**. Every SSH login -> a comment on an issue in
+  your PRIVATE repo, so your phone pings.
 - `claude/lock`: **built**, still in `tools/`. One Claude at a time.
 - `claude/research`: **built**, still in `tools/`. Reddit reader wrapper.
 - Everything else: planned, see the project board (`tools/board list`).
