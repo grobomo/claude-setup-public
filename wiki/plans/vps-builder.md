@@ -77,8 +77,10 @@ mode are exactly that, from distro packages only.
   never again (cause unknown; watch on the next server).
 - 2026-12-08 03:30 CST: role vps_deploy_user applied + break-it tested
   (wrong from= refused; empty from= refused by the role).
-- Next: admin user + ssh keys + key-only login (switch inventory to deploy),
-  CIS baseline, OpenSCAP before/after, CI syntax check.
+- 2026-12-08 11:59 CST: inventory already on deploy. Role vps_admin_user
+  applied (wheel, locked password, this server's 2 keys); rerun
+  changed=0; break tests refused. Open: admin sudo on vps2 (asked, #68).
+- Next: root login off, CIS baseline, OpenSCAP before/after, CI syntax check.
 
 ## Decided 2026-12-08 (Claude: easy to undo)
 - Engine: A, Ansible ([0029](../decisions/0029-ansible-for-vps-builder.md)).

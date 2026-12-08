@@ -1,0 +1,7 @@
+# Close root login over SSH (#68). sshd keeps the FIRST value it reads,
+# and sshd_config.d/*.conf is read in name order, so "01-" wins over
+# provider files (e.g. a 99-*.conf that allows root).
+vps_ssh_root_off_file: /etc/ssh/sshd_config.d/01-claude-root-off.conf
+# Auto-rollback: if Claude cannot log in again in time, the file is
+# removed and sshd reloaded (lessons 8, 55).
+vps_ssh_trial_minutes: 3

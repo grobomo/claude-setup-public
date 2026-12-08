@@ -1,0 +1,6 @@
+# The person's own admin account (#68). Name: set vps_admin_user in the
+# private inventory (same name as on the builder server).
+vps_admin_user: ""
+# Public keys allowed to log in as it: a file on the CONTROL machine,
+# one key per line (e.g. the person's phone key + an offline backup).
+vps_admin_keys_file: "~/.ssh/authorized_keys"

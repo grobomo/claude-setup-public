@@ -8,6 +8,8 @@
   roles:
     - { role: vps_updates, tags: [updates] }
     - { role: vps_deploy_user, tags: [deploy_user, access] }
+    - { role: vps_admin_user, tags: [admin_user, access] }
+    - { role: vps_ssh_root_off, tags: [ssh_root_off, access] }
     - { role: vps_timezone, tags: [timezone] }
     - { role: vps_journald, tags: [journald, logging] }
     - { role: vps_auditd, tags: [auditd, logging] }

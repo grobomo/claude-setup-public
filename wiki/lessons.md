@@ -734,3 +734,17 @@ happened. "Stopped" is not "did not run".
 every non-zero code into one, so "stopped" (5) and "failed" (1) look
 the same. Fix: `rc=0; myfunc || rc=$?`, then branch on rc. Found while
 building gsu v6 (#70), which needs both codes.
+
+## Lesson 68
+Ubuntu's /bin/sh is dash; here it is bash. `kill -TERM -- -PGID` (kill
+a whole process group) worked here and silently did nothing on CI's
+dash: the step ran to its end. Fix: `env kill -s TERM -- -PGID` uses
+the external kill program, same everywhere. Test shell scripts where
+/bin/sh differs (CI matrix) before trusting them.
+
+## Lesson 69
+A gsu plan said "install FILE, sha256 487b...". I edited FILE before
+the user ran gsu, so a different version went in than the one shown.
+A hash in the TEXT proves nothing. Fix: the command checks it itself:
+`echo "HASH  FILE" | sha256sum -c && install ...`: a changed file is
+refused. Also: don't edit a file named in a pending plan.

@@ -1,0 +1,40 @@
+- name: Refuse without an admin user name
+  ansible.builtin.assert:
+    that:
+      - vps_admin_user | length > 0
+      - vps_admin_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - vps_admin_user not in ['root', vps_deploy_user | default('deploy')]
+    fail_msg: "Set vps_admin_user in the private inventory (not root/deploy)."
+
+- name: Admin keys file has at least one public key
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.file', vps_admin_keys_file) is search('^(ssh-|ecdsa-|sk-)', multiline=true)
+    fail_msg: "{{ vps_admin_keys_file }} holds no public keys."
+
+# Password locked at creation only: if the person sets one later, a
+# rerun keeps it (update_password: on_create).
+- name: Admin account in the admin group
+  ansible.builtin.user:
+    name: "{{ vps_admin_user }}"
+    groups: "{{ vps_admin_group }}"
+    append: true
+    shell: /bin/bash
+    create_home: true
+    password: "!"
+    update_password: on_create
+
+- name: ~admin/.ssh, private
+  ansible.builtin.file:
+    path: "/home/{{ vps_admin_user }}/.ssh"
+    state: directory
+    owner: "{{ vps_admin_user }}"
+    group: "{{ vps_admin_user }}"
+    mode: "0700"
+
+- name: Admin keys (whole file, comments and options kept)
+  ansible.builtin.copy:
+    dest: "/home/{{ vps_admin_user }}/.ssh/authorized_keys"
+    content: "{{ lookup('ansible.builtin.file', vps_admin_keys_file) | trim }}\n"
+    owner: "{{ vps_admin_user }}"
+    group: "{{ vps_admin_user }}"
+    mode: "0600"
