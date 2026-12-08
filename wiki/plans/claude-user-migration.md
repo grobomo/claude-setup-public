@@ -1,0 +1,46 @@
+# Plan: move Claude to its own Unix user (#8, step 3-5)
+
+Status: draft (Claude, 2026-12-08). Runs AFTER the weekly usage reset
+(a half-done move must never be left by a usage cutoff). Parent plan:
+[claude-unix-user](claude-unix-user.md); decision 0024.
+
+## Inventory (2026-12-08, admin user today)
+- Repo ~/claude-setup (2.4 MB), state ~/.local/state/claude-setup
+  (1.1 MB), ~/.claude (124 MB: settings, hooks, memory, transcripts,
+  Claude Code login), ~/.config/claude-setup (13 files: board, comms,
+  heartbeat, digest, snapshot, ssh alerts, sudo-window, usage, VPS
+  inventory, PII deny-list, sources).
+- User units (enabled): claude-work, claude-wake, secretary,
+  github-review, claude-usage-report, claude-code-verify,
+  claude-sudo-audit-post (.path + .timer), comms-app, post-security-
+  digest, post-ssh-logins, save-personal-configs, send-heartbeat.
+  Linger: yes. No crontab.
+- Secrets that move: gh token (user decided 2026-12-08: moves, admin
+  loses it), Claude Code login, ~/.ssh/id_ed25519_vps2 (deploy key) +
+  ssh config entry vps2, WireGuard nothing (root).
+- Stays with the admin: own SSH keys/authorized_keys, gsu (root-owned,
+  admin types it), ~/.bashrc.d gsu commands.
+
+## Steps (one gsu run for the root part; Claude does the rest)
+1. gsu (stacked, v7): create-claude-user.sh (account `claude`, no
+   wheel, home 700, linger on); `claude-sudo-window install claude`
+   (PLANUSER=claude: plans from the claude user, never a window).
+2. Copy (as root in the same gsu run, then chown -R claude): repo,
+   state, ~/.claude, ~/.config/claude-setup, deploy key + ssh config.
+   Admin copies stay until step 5 passes (rollback source).
+3. As claude: `gh auth status`, `claude --version`, board list, ssh
+   vps2 id, secretary status: each must work before the switch.
+4. Switch: admin units stopped + disabled (one command, listed);
+   claude units enabled; start-claude-work as claude. Check: wake,
+   secretary, comms-app on 10.66.66.1:8080, heartbeat.
+5. Reboot test: Claude starts by itself as `claude`. Then remove the
+   admin's gh token + Claude login (user OK'd), keep a dated backup
+   of the rest for 7 days.
+
+## Rollback (tested before step 4)
+Admin units re-enabled + claude units disabled: one script,
+`switch-claude-user.sh back`. Kept until 7 days after step 5.
+
+## Open
+- comms-app binds 10.66.66.1: works for any user (no root port).
+- The admin's ~/.claude/CLAUDE.md (global rules) must be copied too.
