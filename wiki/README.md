@@ -53,7 +53,8 @@ Decisions
 - [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001
 - [0023 Secretary stays a module of this repo](decisions/0023-secretary-stays-in-this-repo.md) (#6)
 - [0024 Claude gets its own Unix user; window = plan commands](decisions/0024-claude-own-unix-user.md) (#8)
-- [0025 Two repos: public setup + private claude-comms](decisions/0025-two-repos-public-and-claude-comms.md) (#64)
+- [0025 Two repos: public setup + private claude-comms](decisions/0025-two-repos-public-and-claude-comms.md) (#64) -- superseded by 0026
+- [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -80,7 +81,8 @@ Plans
 - [Public copy + three-repo workflow](plans/public-repo.md) (#64)
 - [Claude Code from the signed package repo](plans/claude-code-package-install.md)
 - [Claude as its own Unix user (#8)](plans/claude-unix-user.md)
-- [Private repo becomes claude-comms (#64)](plans/comms-repo.md) -- in progress, decision 0025
+- [Private repo becomes claude-comms (#64)](plans/comms-repo.md) -- superseded by three-repos.md
+- [Three repos: setup public, setup private, comms (#64)](plans/three-repos.md) -- in progress, decision 0026
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

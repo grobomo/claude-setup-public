@@ -1,8 +1,6 @@
 # Plan: private repo becomes claude-comms (#64)
 
-Status: in progress (2026-12-07 20:30 CST). Decision
-[0025](../decisions/0025-two-repos-public-and-claude-comms.md): two repos;
-name claude-comms (user, #64). Public chat + scrubber rejected (below).
+Status: SUPERSEDED 2026-12-07 by [three-repos.md](three-repos.md) (decision 0026). Steps 1-5, 8 were done; kept for history.
 
 ## Public chat + CI scrubber: rejected (checked 2026-12-07)
 - GitHub's public events feed carries the full comment text: measured,
