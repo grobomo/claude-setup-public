@@ -44,6 +44,11 @@ check "5f blocked replies: no board update" '[ "$(cat "$T/board.log" 2>/dev/null
 mkdir -p "$STATE_DIR"; printf '#9 [Now] other\n#13 [Next] Logging window\n#15 [Next] Reboot test\n' > "$STATE_DIR/board-snapshot.txt"
 out=$(stop "$(js $'done x\nWAITING: CI run')"); rc=$?
 check "5s WAITING while Next has cards: blocked, top card named" '[[ "$out" == *"\"block\""* && "$out" == *"#13"* && "$out" == *"Waiting on user"* ]]'
+echo $(( $(date +%s) + 3600 )) > "$STATE_DIR/usage-pause-until"; out=$(stop "$(js $'done x\nWAITING: CI run')")
+check "5s2 usage pause active: WAITING allowed despite Next cards (#76)" '[[ "$out" != *"block"* ]]'
+echo $(( $(date +%s) - 60 )) > "$STATE_DIR/usage-pause-until"; out=$(stop "$(js $'done x\nWAITING: CI run')")
+check "5s3 usage pause expired: Next blocks again" '[[ "$out" == *"\"block\""* ]]'
+rm -f "$STATE_DIR/usage-pause-until"
 mv "$STATE_DIR/board-snapshot.txt" "$T/snap.bak"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5u no board snapshot: fail open (allowed)" '[[ "$out" != *"block"* ]]'
 printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")

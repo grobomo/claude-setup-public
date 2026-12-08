@@ -5,7 +5,7 @@ Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
   board add STATUS "TITLE" [BODY]   new card (Done also closes it)
   board move N STATUS               move card #N (Done closes, others reopen)
-  board answered N                  user commented on #N: Waiting on user -> Now
+  board answered N                  user commented on #N: -> Now (unless Now/Done)
   board adopt N                     put existing issue #N on the board (Inbox)
   board list [STATUS ...]           list cards, e.g. board list Inbox Now
   board news                        user's new comments + new Inbox cards
@@ -168,9 +168,10 @@ class Board:
         print(f"#{number} -> Inbox (adopted)")
 
     def answered(self, number):
-        """The user commented on #N: a 'Waiting on user' card goes to Now."""
+        """The user commented on #N: the card goes to Now (Claude's turn), from
+        any column except Now and Done (#76: also Next, Inbox, Backlog)."""
         it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
-        if it is None or it.get("status") != "Waiting on user":
+        if it is None or it.get("status") in ("Now", "Done"):
             print(f"#{number} unchanged")
             return
         self.set_status(it["id"], "Now")

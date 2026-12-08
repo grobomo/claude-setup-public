@@ -95,6 +95,19 @@ def board_next():
         return []
 
 
+def usage_paused():
+    """True while STATE_DIR/usage-pause-until (epoch seconds) is in the
+    future: the weekly usage limit is nearly spent (#72, #76), so Next
+    cards wait for the reset instead of forcing more work. A bad or old
+    file counts as no pause."""
+    st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+    try:
+        with open(os.path.join(st, "usage-pause-until")) as f:
+            return time.time() < int(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return False
+
+
 def board_lint_once():
     """The wake timer's daily `board lint` (plan step 5), returned once:
     the file is renamed to .shown so the next stop does not repeat it."""
@@ -163,7 +176,7 @@ def main():
                 log(f"{sid} block: WAITING claims work ({m.group(0)})")
                 print(json.dumps({"decision": "block", "reason": CLAIM_REASON.format(m.group(0))}))
                 return 0
-            nxt = board_next()
+            nxt = [] if usage_paused() else board_next()
             if nxt:
                 log(f"{sid} block: WAITING with {len(nxt)} Next card(s)")
                 print(json.dumps({"decision": "block", "reason": NEXT_REASON.format("\n".join(nxt[:15]))}))

@@ -145,6 +145,10 @@ $B move 90 "waiting on user" >/dev/null
 out=$($B answered 90 2>&1)
 check "29 answered: Waiting on user -> Now" '[ "$out" = "#90 -> Now (user answered)" ] && $B list Now | grep -q "^#90 "'
 out=$($B answered 90 2>&1)
-check "30 answered on a card not waiting: unchanged" '[ "$out" = "#90 unchanged" ]'
+check "30 answered on a card already in Now: unchanged" '[ "$out" = "#90 unchanged" ]'
+$B move 90 Backlog >/dev/null; out=$($B answered 90 2>&1)
+check "31 answered on a Backlog card: -> Now (#76)" '[ "$out" = "#90 -> Now (user answered)" ]'
+$B move 90 Done >/dev/null; out=$($B answered 90 2>&1)
+check "32 answered on a Done card: unchanged (review handles it)" '[ "$out" = "#90 unchanged" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

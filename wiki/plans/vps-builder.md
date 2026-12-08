@@ -96,3 +96,11 @@ Claude instance there (plan: [multi-claude](multi-claude.md)).
       server's address (`from=`), sudo without password: automation
       works unattended; the risk is that this server's key = root
       there. b) sudo with your password each run (you type it).
+
+## CIS baseline: one role for both servers (2026-12-08, #5)
+The first scan here (2026-12-06: pass 176, fail 116, n/a 32) was
+triaged (plans/cis-scan-triage.md) but its fixes were never applied:
+live 2026-12-08: rp_filter=0, accept_redirects=1, ptrace_scope=0,
+suid_dumpable=2 (all CIS gaps). Plan: build role cis_baseline from the
+triage (group A first), test on vps2, then apply here through gsu;
+rescan both and compare with 176/116.
