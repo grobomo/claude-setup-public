@@ -55,6 +55,7 @@ Decisions
 - [0024 Claude gets its own Unix user; window = plan commands](decisions/0024-claude-own-unix-user.md) (#8)
 - [0025 Two repos: public setup + private claude-comms](decisions/0025-two-repos-public-and-claude-comms.md) (#64) -- superseded by 0026
 - [0027: gsu runs approved plan steps (sudo window v4)](decisions/0027-gsu-runs-approved-steps.md)
+- [0028: Claude posts as its own GitHub machine account](decisions/0028-machine-account-for-claude.md)
 - [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 
 Plans
@@ -99,6 +100,7 @@ How-to
 - [Create the normal admin user](howto/create-admin-user.md) -- useradd, wheel, sudo check (#39)
 - [The 6-hourly GitHub review](howto/github-review.md)
 - [The three repos: where things live](howto/three-repos.md) -- read first: setup public, setup private, comms
+- [GitHub machine account for Claude](howto/set-up-claude-machine-account.md) -- phone pushes for Claude posts (#6)
 
 ## Writing rules
 

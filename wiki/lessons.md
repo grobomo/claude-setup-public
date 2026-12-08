@@ -656,3 +656,16 @@ Lesson 57 said test the whole loop; I tested up to "comment posted",
 not "phone buzzed". The heartbeat alert works because GitHub's Actions
 bot opens it, a different actor. Rule: an alert path ends at a person;
 name the sender and receiver, and test that last hop or say "untested".
+
+## Lesson 60: write times from `date`, never from a guess (2026-12-08)
+The pre-reboot handoff said "written 00:40" and a changelog row said
+"00:30", but `last -x reboot` and the file's mtime show the reboot at
+00:09. The times were guessed. A wrong time breaks the audit trail
+(which change came first?). Rule: every time label comes from `date`
+run at that moment; when copying an old event, use its log or mtime.
+
+## Lesson 61: a guard that matches words also matches your data (2026-12-08)
+The sudo-probe hook blocked a reminder because its TEXT contained
+"needs sudo". Word-matching guards cannot tell a command from a
+string. Fix for now: reword the data ("needs root"). If it repeats,
+make the hook check only the command position (Lesson 58).
