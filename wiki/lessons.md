@@ -781,3 +781,10 @@ API-key rule matches name + high-entropy value. The same value under
 (`vps_claude_signer_fpr`), no allow-list. The scan runs after the push
 (public repo), so a real secret there would already be out: the local
 privacy scan before the push is the gate that matters.
+
+## Lesson 74
+gsu v7 joins sudo-plan.md + sudo-plans/*.md into one plan. A plan that
+already ran must be moved out (state/plans-done/) BEFORE a new one is
+stacked: otherwise the joined text has a new hash, passes the
+"runs once" check, and the old steps run again. Caught before it
+happened (2026-12-08). Follow-up idea: gsu moves ran plans aside itself.
