@@ -68,3 +68,8 @@ maintenance job with Claude stopped.
 OS detection table; fingerprint mismatch refuses; package failure
 falls back; unknown OS falls back; installer is saved and hashed, never
 piped; break-it for each.
+
+## Open (2026-12-08)
+- install-claude-code.sh should also do the switch-over steps done by hand
+  today: rename the native launcher to claude-native and set
+  DISABLE_AUTOUPDATER=1 in the user settings (changelog row: planned).

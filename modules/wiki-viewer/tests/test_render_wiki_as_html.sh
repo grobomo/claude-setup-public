@@ -50,5 +50,6 @@ check "11 broken link: exit 1, named, page still written" '[ $rc -eq 1 ] && [[ "
 out=$(PY "$T/nowhere" "$O" 2>&1); rc=$?
 check "12 no README.md: usage, exit 2" '[ $rc -eq 2 ]'
 check "13 images in the wiki are copied (same path)" '[ -f "$O/decisions/chart.svg" ]'
+check "14 hidden from search engines: noindex on every page (robots.txt would be ignored under /REPO/)" '[ "$(grep -l "noindex, nofollow" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 4 ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

@@ -60,5 +60,8 @@ user tests on the phone), then A (WireGuard: vet the app first).
 - Topic pages: a map file (lesson/decision number -> topics), a script
   builds wiki/topics/<topic>.md (decisions, lessons, patterns); CI fails
   if a new lesson or decision has no topic. Records stay unchanged.
-- Public-wiki risk: waiting on the user (a keep / b noindex / c gaps to
-  the private repo / b+c; Claude's pick b now).
+- Public-wiki risk: DECIDED b+c (user, #69, 2026-12-08). b done: noindex on
+  every page. c to build: pages about open gaps / our defenses move to
+  the private repo; a private copy of the site, reached over WireGuard or
+  an SSH tunnel (options A/B above). User: "no IPs leaked now but one day
+  there might be".

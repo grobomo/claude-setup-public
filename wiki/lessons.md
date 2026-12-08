@@ -1,5 +1,12 @@
 # Lessons: Claude setup training manual
 
+How lessons change (user asked on #69, 2026-12-08): unlike decision
+records, a lesson may be corrected, but only by adding a dated
+"Update" line (never a silent rewrite). A lesson that no longer
+applies moves to [lessons-archive.md](lessons-archive.md) with one
+line saying when and why; its number is never reused, so links and
+topic pages still find it.
+
 ## Lesson 1: Where Claude Code keeps instructions and memory
 Source: https://code.claude.com/docs/en/memory (checked 2026-12-05, Claude Code 2.1.337)
 

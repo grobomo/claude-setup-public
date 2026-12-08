@@ -102,6 +102,7 @@ def page(title, body, side, depth, footer):
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <meta http-equiv="Content-Security-Policy" content="{CSP}">
 <title>{html.escape(title)} - {html.escape(SITE)}</title>
 <link rel="stylesheet" href="{up}wiki.css"></head>
