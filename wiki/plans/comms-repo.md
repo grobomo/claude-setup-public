@@ -1,8 +1,8 @@
 # Plan: private repo becomes claude-comms (#64)
 
-Status: ON HOLD (2026-12-07 ~20:15 CST). The user OK'd the name, then
-asked whether public chat with a CI scrubber is better. Do NOT rename
-until the user answers on #64: 2 repos or 3, and the private repo's name.
+Status: in progress (2026-12-07 20:30 CST). Decision
+[0025](../decisions/0025-two-repos-public-and-claude-comms.md): two repos;
+name claude-comms (user, #64). Public chat + scrubber rejected (below).
 
 ## Public chat + CI scrubber: rejected (checked 2026-12-07)
 - GitHub's public events feed carries the full comment text: measured,
@@ -22,12 +22,11 @@ User's goal (#64): public repo = the setup others copy; personal repo =
 private details; this private repo = only talking with Claude, about any
 project, so it gets a general name.
 
-## Three repos after the change
+## Two repos after the change
 | Repo | Holds |
 |------|-------|
 | claude-code-server-setup (public) | all code + wiki; CI gate |
-| claude-setup-personal (private) | this server's configs |
-| claude-comms (private, renamed claude-setup) | issues, board, sudo-audit and heartbeat issues; README + check-heartbeat.yml only |
+| claude-comms (private, renamed claude-setup) | issues, board, sudo-audit and heartbeat issues; README, check-heartbeat.yml, this server's configs (from claude-setup-personal, then archived) |
 
 ## What the rename touches (checked 2026-12-07)
 - Private-only file today: `.github/workflows/check-heartbeat.yml`
@@ -45,16 +44,25 @@ project, so it gets a general name.
   on; fix old ones with a scripted pass.
 
 ## Steps (one at a time; check after each)
-1. Rename on GitHub (`gh repo rename`); update the five configs; run
+1. DONE 2026-12-07 (10 open issues labelled project:claude-code-server-setup).
+   Secretary: `project:NAME` label on an issue picks the project
+   (folder + repo for the work); none = ask the user, never guess.
+   Tests + break-it. (Needed in any design: done first.)
+2. Rename on GitHub (`gh repo rename`); update the five configs; run
    secretary collect, board list, heartbeat check: all work.
-2. ship: push only to the public repo; the comms repo gets its README +
-   heartbeat workflow from a small folder (not the whole tree).
-3. Remove the old code copy from claude-comms (one commit; history
+3. Configs: claude-setup-personal's server/ + client/ move into
+   claude-comms; repoint config-snapshot and send-client-configs;
+   check a snapshot lands; archive claude-setup-personal.
+4. ship: push code only to the public repo; claude-comms gets README,
+   heartbeat workflow and configs, never the code tree.
+5. Remove the old code copy from claude-comms (one commit; history
    keeps it). README: what this repo is, link to the public repo.
-4. Wiki pass: "#N" -> "claude-comms#N"; check-wiki-links green.
-5. Docs: plans/public-repo.md three-repo table, README "Start here":
-   new users make their own private comms repo too.
+6. Wiki pass: "#N" -> "claude-comms#N"; check-wiki-links green.
+7. Discussion summaries: when a claude-comms issue closes, a short
+   scanned summary goes to the public wiki (how: separate step plan).
+8. Docs: plans/public-repo.md, README "Start here": an adopter makes
+   one fork + one private repo; heartbeat set up there.
 
 ## Undo
-Rename back (`gh repo rename`), restore configs from the config
-snapshot, push the tree again with ship.
+Rename back (`gh repo rename`), unarchive claude-setup-personal,
+restore configs from the config snapshot, push the tree with ship.

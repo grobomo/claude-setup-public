@@ -45,7 +45,7 @@ out=$($S collect)
 check "2 same issue number in two repos: two items" '[[ "$out" == *"o/a: queued 1: #5 comment"* && "$out" == *"o/b: queued 1: #5 comment"* ]]'
 check "2b board touched only for the board repo" '[ "$(grep -c . "$T/board.log")" = 1 ]'
 out=$($S next)
-check "3 item shows its repo and folder" '[[ "$out" == "ITEM 1"*"o/a#5 comment"*"PROJECT o/a  folder: /"*"project A"* ]]'
+check "3 board (comms) repo item without project label: ask, never guess" '[[ "$out" == "ITEM 1"*"o/a#5 comment"*"PROJECT unknown"*"ask the user"*"project A"* ]] && [[ "$out" != *"folder: /"* ]]'
 $S "done" 1 "answer A" >/dev/null
 out=$($S next)
 check "3b next item: other repo, its own folder" '[[ "$out" == *"o/b#5"*"folder: /work/b"*"project B"* ]]'
@@ -81,5 +81,16 @@ P
 out=$(SECRETARY_DB=$M $S next)
 check "7 v1 queue: old item kept, given the board repo" '[[ "$out" == "ITEM 1"*"o/a#7 comment"*"old item"* ]]'
 check "7b v1 since mark moved to since:o/a" 'python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(0 if c.execute(\"select v from meta where k=?\",(\"since:o/a\",)).fetchone() and not c.execute(\"select 1 from meta where k=?\",(\"since\",)).fetchone() else 1)" "$M"'
+# project:NAME labels on the board (comms) repo pick the project folder.
+iss() { edit "s['repos']['$1']['issues'].append({'id': 500+$2, 'number': $2, 'title': 't$2', 'body': 'b', 'created_at': '2000-01-01T00:00:00Z', 'labels': [{'name': n} for n in '$3'.split()], 'user': {'type': 'User'}, 'author_association': 'OWNER'})"; }
+iss o/a 7 "project:b P1"; iss o/a 9 ""; iss o/a 11 "project:zzz"; iss o/b 12 "project:a"
+com o/a 31 7 "work on B please"; com o/a 32 9 "no label here"; com o/a 33 11 "unknown project"; com o/b 34 12 "label in a code repo"
+$S collect >/dev/null
+# nx REF: close items until the one for REF (e.g. o/a#7) is shown; its text stays in $out.
+nx() { for _ in 1 2 3 4 5 6 7 8; do out=$($S next); id=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p'); [ -n "$id" ] || return; $S "done" "$id" >/dev/null; [[ "$out" == *" $1 "* ]] && return; done; }
+nx o/a#7; check "6a label project:b: work in o/b's folder, reply to o/a" '[[ "$out" == *"o/a#7"*"PROJECT o/b  folder: /work/b"*"reply goes to o/a"* ]]'
+nx o/a#9; check "6b no label: ask the user, never guess" '[[ "$out" == *"o/a#9"*"PROJECT unknown"*"ask the user"* ]]'
+nx o/a#11; check "6c label for a project not in repos.conf: ask" '[[ "$out" == *"o/a#11"*"project:zzz"*"not in repos.conf"*"ask the user"* ]]'
+nx o/b#12; check "6d code repo item: its own repo and folder (label ignored)" '[[ "$out" == *"o/b#12"*"PROJECT o/b  folder: /work/b"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
