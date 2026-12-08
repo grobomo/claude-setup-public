@@ -150,10 +150,12 @@ check "32 stop after a step: rest skipped, exit 5, audited" '[ "$rc" = 5 ] && [ 
 plan '$ gsu-run sleep 30; touch /etc/csw-late\n'
 s0=$(date +%s); ( echo yes | $B grant 1 > /tmp/csw-out 2>&1; echo $? > /tmp/csw-rc ) &
 sleep 3; as touch "$S/gsu-stop"; wait; rc=$(cat /tmp/csw-rc); dt=$(( $(date +%s) - s0 ))
+out="dt=$dt rc=$rc $(cat /tmp/csw-out)"
 check "33 stop during a step: step killed in seconds, exit 5" '[ "$rc" = 5 ] && [ $dt -lt 15 ] && [ ! -e /etc/csw-late ]'
 plan '$ gsu-limit 1\n$ gsu-run sleep 300; touch /etc/csw-late\n$ gsu-run touch /etc/csw-after\n'
 echo "    waiting for a 1-minute step limit..."
 s0=$(date +%s); out=$(echo yes | $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s0 ))
+out="dt=$dt $out"
 check "34 time limit: step killed, rest skipped, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ] && [ ! -e /etc/csw-after ] && [[ "$out" == *"time limit"* ]]'
 check "35 log dir: root-owned, group-readable only" '[ "$(stat -c %U:%a "$(LD)")" = root:750 ] && [ "$(stat -c %a /var/log/claude-sudo-window/used-plans)" = 600 ]'
 rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc
@@ -164,6 +166,21 @@ printf '# Plan\n$ sudo true\n' > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"
 ln -sf /etc/cswtest-target "$S/sudo-audit-latest.md"; chown -h $U: "$S/sudo-audit-latest.md"
 out=$(echo yes | $B grant 1 2>&1); out=$($B expire manual 2>&1)
 check "16 planted symlink: root did not write through it" '[ ! -e /etc/cswtest-target ]'
+# #8 step 2: Claude's own account (PLANUSER); never a window for it
+out=$(SUDO_USER=$U $B install 'x;id' 2>&1); rc1=$?
+out=$(SUDO_USER=$U $B install root 2>&1); rc2=$?
+check "36 install: bad or root Claude user refused" '[ $rc1 -eq 1 ] && [ $rc2 -eq 1 ]'
+C=cswclaude; id $C >/dev/null 2>&1 || useradd -m $C
+CH=$(getent passwd $C | cut -d: -f6); CS=$CH/.local/state/claude-setup
+mkdir -p "$CS"; chown -R $C: "$CH/.local"
+out=$(SUDO_USER=$U $B install $C 2>&1); rc=$?
+check "37 install with Claude user: recorded" '[ $rc -eq 0 ] && grep -qx "PLANUSER=$C" /etc/claude-sudo-window.conf'
+printf '$ sudo true\n' > "$CS/sudo-plan.md"; chown $C: "$CS/sudo-plan.md"
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "38 Claude user: sudo-line plan refused, no window" '[ $rc -eq 1 ] && [[ "$out" == *"0030"* ]] && [ ! -e /etc/sudoers.d/90-claude-sudo-window ]'
+printf '$ gsu-run echo from-claude-user\n' > "$CS/sudo-plan.md"; chown $C: "$CS/sudo-plan.md"
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "39 Claude user: its plan runs, audit in its home, log group is its group" '[ $rc -eq 0 ] && [[ "$out" == *from-claude-user* ]] && [ "$(stat -c %U "$CS/sudo-audit-latest.md")" = $C ] && [ "$(stat -c %G "$(LD)")" = "$(id -gn $C)" ]'
 journalctl -q --no-pager -t claude-sudo-window | tail -n 8
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

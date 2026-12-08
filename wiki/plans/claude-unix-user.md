@@ -50,6 +50,7 @@ run only what the user read" holds only with it):
    the admin home is 700 and claude cannot write there.
 2. gsu reads plans from the claude user's state dir (root-owned copy
    at grant, as today) and its audit names the claude user.
+   Built 2026-12-08 (gsu v6: `install CLAUDE_USER`, tests 36-39).
 3. Migration (one gsu run, the user types gsu): create the account;
    copy repo + ~/.config/claude-setup + state; gh login for claude
    (question below); move user timers/services (linger for claude).

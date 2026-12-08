@@ -71,7 +71,12 @@ CMD=${1:-status}
 # --- whose window ----------------------------------------------------
 # The user is fixed at install time (file), not taken from the caller.
 CONF=/etc/claude-sudo-window.conf
-user_of() { sed -n 's/^USER=//p' "$CONF" 2>/dev/null | head -n 1; }
+# v6 (#8 step 2): PLANUSER= names Claude's own account. Then plans,
+# audits, the stop file and the log group are that user's, and no
+# sudo window is ever opened (decision 0030: gsu-run only).
+planuser() { sed -n 's/^PLANUSER=//p' "$CONF" 2>/dev/null | head -n 1; }
+user_of() { p=$(planuser); [ -n "$p" ] && { echo "$p"; return; }
+  sed -n 's/^USER=//p' "$CONF" 2>/dev/null | head -n 1; }
 
 expire() {
   why=$1
@@ -110,7 +115,10 @@ run_one() {
   while kill -0 "$pid" 2>/dev/null; do
     if stop_asked; then why=stopped; elif [ "$t" -ge "$lim" ]; then why="time limit"; fi
     if [ -n "$why" ]; then
-      kill -TERM -- "-$pid" 2>/dev/null; sleep 2; kill -KILL -- "-$pid" 2>/dev/null; break
+      # external kill: dash's builtin (Ubuntu /bin/sh) did not kill
+      # the group with "-- -PGID" (CI 2026-12-08, lesson 68)
+      env kill -s TERM -- "-$pid" 2>/dev/null; sleep 2
+      env kill -s KILL -- "-$pid" 2>/dev/null; break
     fi
     sleep 1; t=$((t + 1))
   done
@@ -230,7 +238,13 @@ case "$CMD" in
   install)
     U=${SUDO_USER:-}
     [ -n "$U" ] && [ "$U" != root ] || fail "Run as: sudo $NAME install" "(from your normal user)."
-    echo "USER=$U" > "$CONF"; chmod 644 "$CONF"
+    PU=${2:-}   # optional: Claude's own account (#8)
+    if [ -n "$PU" ]; then
+      printf '%s\n' "$PU" | grep -qxE '[a-z_][a-z0-9_-]{0,31}' || fail "Bad user name: $PU"
+      id -u "$PU" >/dev/null 2>&1 || fail "No such user: $PU"
+      if [ "$(id -u "$PU")" = 0 ] || [ "$PU" = "$U" ]; then fail "Claude's user must not be" "root or $U."; fi
+    fi
+    { echo "USER=$U"; [ -z "$PU" ] || echo "PLANUSER=$PU"; } > "$CONF"; chmod 644 "$CONF"
     mkdir -p "$LOGROOT"; chmod 750 "$LOGROOT"
     cat > "$UNIT" <<UNITEOF
 [Unit]
@@ -245,7 +259,7 @@ ExecStart=/usr/local/sbin/$NAME expire boot
 WantedBy=multi-user.target
 UNITEOF
     systemctl daemon-reload; systemctl enable "$(basename "$UNIT")" >/dev/null 2>&1
-    box "INSTALLED $VER" "user: $U" "boot cleanup: $(systemctl is-enabled "$(basename "$UNIT")")"
+    box "INSTALLED $VER" "user: $U" "Claude's user: ${PU:-(same)}" "boot cleanup: $(systemctl is-enabled "$(basename "$UNIT")")"
     ;;
   grant)
     U=$(user_of); [ -n "$U" ] || fail "Not installed. Run:" "sudo $NAME install"
@@ -259,6 +273,7 @@ UNITEOF
     as_user cat "$PLAN" 2>/dev/null | tr -cd '\11\12\40-\176' > "$P" || true
     [ -s "$P" ] || fail "No sudo plan from Claude:" "$PLAN"
     nsudo=$(grep -c '^\$ sudo ' "$P" || true)
+    [ -z "$(planuser)" ] || [ "$nsudo" -eq 0 ] || fail "Claude's own user gets no" "sudo window (decision 0030):" "plan must use gsu-run lines."
     nrun=$(grep -c '^\$ gsu-\(run\|run-private\|check\|if-ok\|if-fail\) ' "$P" || true)
     # v6: gsu-limit must be a plain number 1-120 (it reaches shell
     # arithmetic); gsu-if-* needs a gsu-check above it.

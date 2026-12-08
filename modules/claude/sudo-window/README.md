@@ -44,6 +44,11 @@ How a window works:
 Full logs: /var/log/claude-sudo-window/<time>/ (root-owned; v6:
 Claude's group may read new ones; used-plans stays root only).
 
+Claude's own account (#8, step 2): `sudo claude-sudo-window install
+CLAUDE_USER` records it. Then gsu reads that user's plan, writes its
+audit there, watches its stop file, and refuses `$ sudo` lines
+(decision 0030: no window for Claude). Without it: one user, as before.
+
 Install once (read claude-sudo-window.sh first):
     cd ~/claude-setup/modules/claude
     sh sudo-window/install-claude-sudo-window.sh
