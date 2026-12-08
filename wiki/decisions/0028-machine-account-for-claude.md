@@ -38,3 +38,6 @@ Sources:
 - https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps
 - https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-your-project/managing-access-to-your-projects
 - https://docs.github.com/en/site-policy/github-terms/github-terms-of-service (section "Account Terms": machine accounts; checked 2026-12-08)
+
+Update 2026-12-08: parked until 2027-03 at the user's request (no phone
+notifications wanted for now); card claude-comms#67.
