@@ -1,0 +1,2 @@
+# CIS crypto policy: own step with a rollback timer (sshd restart).
+configure_custom_crypto_policy_cis

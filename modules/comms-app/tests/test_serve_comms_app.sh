@@ -68,7 +68,7 @@ out=$(rp "{\"n\":2,\"id\":777,\"content\":\"heart\",\"token\":\"$TOK\"}")
 check "R5 react on a comment: posted to its reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/comments/777/reactions" "$POSTED" && grep -q "content=heart" "$POSTED"'
 out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
 check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
-check "R8 one gray smiley per comment opens a picker; only used reactions shown" 'curl -s $U/ | grep -q "id=\"picker\" hidden" && curl -s $U/app.js | grep -q "if(!k)return" && curl -s $U/app.css | grep -q "grayscale"'
+check "R8 all 8 reactions under each comment; answer buttons colored green/red/yellow" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:#e0b000"'
 check "R7 page source is ASCII only (emoji as escapes)" '! LC_ALL=C grep -q -P "[^\x00-\x7F]" "$S"'
 rm -f "$POSTED"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"[claude] fake\",\"token\":\"$TOK\"}" $U/api/reply)

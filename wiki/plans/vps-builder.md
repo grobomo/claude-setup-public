@@ -88,7 +88,11 @@ mode are exactly that, from distro packages only.
   L1 scan vps2: pass 233, fail 59, n/a 32 (this server's first scan:
   176/116). Held back: sshd idle timeout (phone SSH), journald
   forward_to_syslog (log-forwarding design).
-- Next: group B one by one; same role here via gsu; CI syntax check;
+- 2026-12-08 14:27 CST: group B on vps2 (11 rules + crypto policy with
+  a 3-min rollback trial): full scan pass 245, fail 47, n/a 32. Held
+  back: faillock unlock_time 0, AIDE, sshd idle timeout, journald
+  forwarding.
+- Next: same role here via gsu (#5, plan ready); CI syntax check;
   then Claude on vps2.
 
 ## Decided 2026-12-08 (Claude: easy to undo)

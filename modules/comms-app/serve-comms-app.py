@@ -110,7 +110,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <textarea id="text" rows="3" placeholder="Type an answer"></textarea>
-<button id="send">Send</button><p id="msg"></p></div><div id="picker" hidden></div></div>
+<button id="send">Send</button><p id="msg"></p></div></div>
 <script src="app.js"></script></body></html>"""
 
 CSS = """body{font:17px/1.4 sans-serif;margin:0;padding:.5em}h1{font-size:1.2em}
@@ -123,10 +123,7 @@ ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid #ddd;d
 .c{white-space:pre-wrap;border-bottom:1px solid #eee;padding:.5em 0}.claude{background:#f4f7ff}
 small{color:#666;display:block}#ask button{font-size:1.1em;margin:.3em;padding:.7em 1em;border:0;border-radius:6px;color:#fff;background:#36c}
 .re button{border:1px solid #ddd;background:#fff;border-radius:12px;margin:.3em .2em 0 0;padding:.15em .45em;font-size:.95em}
-.re .on{background:#e6efff;border-color:#9bb}.re .pick{filter:grayscale(1);opacity:.45;border:0}
-#picker{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);background:#fff;border-radius:10px;
-padding:.5em;box-shadow:0 4px 20px #0005;z-index:2;white-space:nowrap}#picker button{font-size:1.5em;border:0;background:none;padding:.2em}
-#picker .pclose{font-size:1em;color:#888}#ask .yes{background:#2a2}#ask .no{background:#c33}textarea{width:100%;font-size:1em}
+.re .on{background:#e6efff;border-color:#9bb}#ask .yes{background:#2a2}#ask .no{background:#c33}#ask .mid{background:#e0b000;color:#222}textarea{width:100%;font-size:1em}
 #send{padding:.6em 1.2em}#close{float:right}"""
 
 JS = r"""(function(){
@@ -142,18 +139,16 @@ function open_(n){cur=n;$("msg").textContent="";$("text").value="";
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+c.at.slice(0,16).replace("T"," ")));
  x.appendChild(document.createTextNode(c.body));
- var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];if(!k)return;
- var b=el("button","on",r[1]+" "+k);b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
- var s=el("button","pick","\u{1F642}");s.title="add reaction";s.onclick=function(){pick(c.id)};R.appendChild(s);
+ var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
+ var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
  x.appendChild(R);C.appendChild(x)});
  var A=$("ask");A.textContent="";d.ask.forEach(function(a){var low=a.toLowerCase();
- var b=el("button",low=="yes"?"yes":low=="no"?"no":"",a);b.onclick=function(){send(a)};A.appendChild(b)});
+ var b=el("button",tone(low),a);b.onclick=function(){send(a)};A.appendChild(b)});
  $("modal").hidden=false;C.lastChild.scrollIntoView()})}
+var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
+function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
 var RE=[["+1","\u{1F44D}"],["-1","\u{1F44E}"],["laugh","\u{1F604}"],["hooray","\u{1F389}"],
  ["confused","\u{1F615}"],["heart","\u{2764}\u{FE0F}"],["rocket","\u{1F680}"],["eyes","\u{1F440}"]];
-function pick(id){var P=$("picker");P.textContent="";RE.forEach(function(r){
- var b=el("button","",r[1]);b.onclick=function(){P.hidden=true;react(id,r[0])};P.appendChild(b)});
- var x=el("button","pclose","x");x.onclick=function(){P.hidden=true};P.appendChild(x);P.hidden=false}
 function react(id,what){$("msg").textContent="sending...";
  fetch("api/react",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:cur,id:id,content:what,token:T})}).then(function(r){
