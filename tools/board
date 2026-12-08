@@ -59,6 +59,32 @@ def gh(*args, parse=False):
     return json.loads(r.stdout) if parse else r.stdout.strip()
 
 
+ASK = "<!-- ask:"  # marker in a question comment (the app shows buttons)
+
+
+def open_question(repo, number):
+    """True if Claude's newest word on #number asks the user something:
+    its latest reply still in the secretary outbox, else the issue's last
+    comment, is Claude's and carries the ask marker (#8, 2026-12-08: a card
+    must not sit in 'Waiting on user' when nothing is asked)."""
+    import sqlite3
+    db = os.environ.get("SECRETARY_DB") or os.path.expanduser(
+        "~/.local/state/claude-setup/secretary.db")
+    try:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        row = c.execute("SELECT body FROM outbox WHERE issue=? AND sent_at IS NULL"
+                        " AND (repo=? OR repo IS NULL) ORDER BY id DESC LIMIT 1",
+                        (int(number), repo)).fetchone()
+        if row:
+            return ASK in row[0]
+    except sqlite3.Error:
+        pass  # no queue: GitHub alone decides
+    lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
+               "--jq", ".[] | .body | @json").splitlines()
+    last = json.loads(lines[-1]) if lines else ""
+    return last.startswith("[claude]") and ASK in last
+
+
 BACKLOG = "Backlog"  # = no Status value: parked ideas, not queued work
 
 class Board:
@@ -183,6 +209,9 @@ class Board:
         it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
         if it is None:
             die(f"#{number} is not on the board")
+        if name == "Waiting on user" and not open_question(self.c["REPO"], number):
+            die(f"#{number}: no open question for the user (my latest comment has no "
+                f"'{ASK} ...' marker). Ask first, or pick another column.")
         self.set_status(it["id"], name)
         gh("issue", "close" if name == "Done" else "reopen", "-R", self.c["REPO"], str(number))
         print(f"#{number} -> {name}")
@@ -294,6 +323,9 @@ def lint(b, days=None, now=None):
         if st in ("OPEN", "CLOSED") and (st == "CLOSED") != done:
             out.append(f"#{i['content']['number']} {st.lower()} but in [{i.get('status') or 'Backlog'}]: {i['title']}")
     for i in cards:
+        n = i["content"]["number"]
+        if i.get("status") == "Waiting on user" and not open_question(b.c["REPO"], n):
+            out.append(f"#{n} in [Waiting on user] but asks nothing open: {i['title']}")
         if i.get("status") not in ("Now", "Next", "Waiting on user") or not i.get("updated"):
             continue
         age = (now - datetime.datetime.fromisoformat(i["updated"].replace("Z", "+00:00"))).days

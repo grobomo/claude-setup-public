@@ -10,7 +10,7 @@ T=$(mktemp -d)
 # Clean up even when interrupted (Lesson 28).
 trap 'rm -rf "$T"' EXIT INT TERM
 export BOARD_SNAPSHOT=$T/snap; echo '#7 [Next] old card' > "$T/snap"
-export BOARD_CONFIG=$T/board.env GH=$T/gh STATE=$T/state.json BOARD_SEEN=$T/seen.json
+export SECRETARY_DB=$T/none.db BOARD_CONFIG=$T/board.env GH=$T/gh STATE=$T/state.json BOARD_SEEN=$T/seen.json
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 
@@ -50,6 +50,8 @@ elif a[:2] == ["issue", "create"]:
 elif a[:2] == ["issue", "edit"]: st["issues"].setdefault(a[2], {"state": "OPEN"})["title"] = arg("--title")
 elif a[:2] == ["issue", "close"]: st["issues"][a[4].rsplit("/", 1)[-1]]["state"] = "CLOSED"
 elif a[:2] == ["issue", "reopen"]: st["issues"][a[4]]["state"] = "OPEN"
+elif a[0] == "api" and a[1] == "--paginate":  # one issue's comments, --jq '.[] | .body | @json'
+    out = "\n".join(json.dumps(x) for x in st.get("icomments", {}).get(a[2].split("/")[-2], []))
 elif a[0] == "api" and "/issues/comments" in a[1]: out = json.dumps(st.get("comments", []))
 json.dump(st, open(S, "w"))
 print(out)
@@ -113,7 +115,26 @@ $B add Inbox "Please look at X" >/dev/null
 out=$($B news 2>&1)
 check "17 news: new Inbox card shown once" '[ "$out" = "#5 new Inbox card: Please look at X" ] && [ -z "$($B news 2>&1)" ]'
 
-$B move 2 "Waiting on user" >/dev/null; comment 2 "Answer: go with A"
+# #8 (2026-12-08): Waiting on user only with an open question
+icomment() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s.setdefault("icomments",{}).setdefault(sys.argv[2],[]).append(sys.argv[3]); json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$1" "$2"; }
+icomment 2 "[claude] Status: built, nothing to ask."
+out=$($B move 2 "Waiting on user" 2>&1); rc=$?
+check "40 waiting without a question: refused, card stays" '[ $rc -eq 1 ] && [[ "$out" == *"no open question"* ]] && ! $B list "Waiting on user" | grep -q "^#2 "'
+python3 - "$T/q.db" <<'PYDB'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE outbox(id INTEGER PRIMARY KEY, item, issue, body, created, tries, last_error, sent_at, repo)")
+c.execute("INSERT INTO outbox(issue, body, repo) VALUES(2, 'Which one? <!-- ask: a|b -->', 'OWNER/REPO')"); c.commit()
+PYDB
+out=$(SECRETARY_DB=$T/q.db $B move 2 "Waiting on user" 2>&1); rc=$?
+check "41 question still in the secretary outbox: accepted" '[ $rc -eq 0 ] && [[ "$out" == "#2 -> Waiting on user" ]]'
+$B move 2 Next >/dev/null
+icomment 2 "[claude] Which one? <!-- ask: a|b -->"
+out=$($B move 2 "Waiting on user" 2>&1); rc=$?
+check "42 posted question: accepted" '[ $rc -eq 0 ]'
+icomment 2 "Answer: go with A"
+out=$($B lint 2>&1)
+check "43 lint: waiting card whose question was answered is flagged" '[[ "$out" == *"#2 in [Waiting on user] but asks nothing open"* ]]'
+comment 2 "Answer: go with A"
 out=$($B news 2>&1)
 check "23 user comment on a waiting card: moved to Now (board + snapshot)" '[ "$out" = "#2 comment: Answer: go with A (card moved to Now)" ] && $B list Now | grep -q "^#2 \[Now\]" && grep -q "^#2 \[Now\]" "$T/snap"'
 $B add Next "Fix the firewall rules" >/dev/null; $B add Next "Fix firewall rules!" >/dev/null; $B add Next "Write backup restore drill" >/dev/null

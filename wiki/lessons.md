@@ -748,3 +748,11 @@ the user ran gsu, so a different version went in than the one shown.
 A hash in the TEXT proves nothing. Fix: the command checks it itself:
 `echo "HASH  FILE" | sha256sum -c && install ...`: a changed file is
 refused. Also: don't edit a file named in a pending plan.
+
+## Lesson 70
+A board column is a claim ("waiting on the user"). Claims drift unless
+a tool checks them where they are made. The board tool now refuses a
+move to "Waiting on user" unless my last comment on the card asks
+something (ask marker; also checks the secretary outbox, since replies
+post later), and lint flags waiting cards whose question was answered.
+Prefer a check at the point of change over remembering a rule.
