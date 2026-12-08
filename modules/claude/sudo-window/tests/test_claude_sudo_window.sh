@@ -166,6 +166,20 @@ printf '# Plan\n$ sudo true\n' > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"
 ln -sf /etc/cswtest-target "$S/sudo-audit-latest.md"; chown -h $U: "$S/sudo-audit-latest.md"
 out=$(echo yes | $B grant 1 2>&1); out=$($B expire manual 2>&1)
 check "16 planted symlink: root did not write through it" '[ ! -e /etc/cswtest-target ]'
+# v7 (#77): stacked plans, one yes
+mkdir -p "$S/sudo-plans"; chown $U: "$S/sudo-plans"
+printf '$ gsu-run echo main-step >> /etc/csw-order\n' > "$S/sudo-plan.md"
+printf '$ gsu-run echo plan-a >> /etc/csw-order\n' > "$S/sudo-plans/a.md"
+printf '$ gsu-run echo plan-b >> /etc/csw-order\n' > "$S/sudo-plans/b.md"
+chown -R $U: "$S/sudo-plan.md" "$S/sudo-plans"
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "40 stacked plans: all shown, one yes, run in order" '[ $rc -eq 0 ] && [[ "$out" == *"stacked plan: a.md"*"stacked plan: b.md"* ]] && [ "$(tr "\n" " " < /etc/csw-order)" = "main-step plan-a plan-b " ]'
+rm -f /etc/csw-order
+printf '$ gsu-run false\n' > "$S/sudo-plans/a.md"; chown $U: "$S/sudo-plans/a.md"
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "41 a failing step in plan a stops plan b too" '[ $rc -eq 4 ] && ! grep -q plan-b /etc/csw-order 2>/dev/null'
+rm -rf "$S/sudo-plans" /etc/csw-order "$S/sudo-plan.md"
+
 # #8 step 2: Claude's own account (PLANUSER); never a window for it
 out=$(SUDO_USER=$U $B install 'x;id' 2>&1); rc1=$?
 out=$(SUDO_USER=$U $B install root 2>&1); rc2=$?

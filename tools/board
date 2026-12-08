@@ -18,7 +18,8 @@ login, because Claude uses the user's gh login); news skips those.
 
 Config (untracked, KEY=VALUE): ~/.config/claude-setup/board.env
   REPO=OWNER/REPO   PROJECT_OWNER=@me   PROJECT=1   DOING=1
-Statuses: Inbox, Now, Next, "Waiting on user", Done, Backlog (= no Status).
+Statuses: Inbox, Now, Next, "Waiting on user", Parked (paused until a date or
+decision), Done, Backlog (= no Status).
 Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file).
 """
 import json

@@ -764,3 +764,11 @@ WireGuard address from the server (200) and called it working; the
 phone could not connect (firewall zone blocked 8080 on wg0). Test from
 where the user stands (or from the other end of the tunnel), or at
 least read the firewall rules for that interface.
+
+## Lesson 72
+GitHub Projects: `updateProjectV2Field` replaces ALL options of a
+single-select field. Send only names and every option gets a new id,
+so every card loses its status (proven on a throwaway board,
+2026-12-08). Send each existing option WITH its id, plus the new one.
+Before: save all card statuses; after: diff them. Test risky API calls
+on a throwaway copy first.

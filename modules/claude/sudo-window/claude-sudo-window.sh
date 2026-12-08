@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v6
+# claude-sudo-window.sh v7
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -53,7 +53,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v6
+VER=v7
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -270,7 +270,12 @@ UNITEOF
     # One copy, read as the user, printable ASCII only (a plan must not
     # hide text with control codes). It is what is shown AND what runs.
     P=$(mktemp); trap 'rm -f "$P"' EXIT
-    as_user cat "$PLAN" 2>/dev/null | tr -cd '\11\12\40-\176' > "$P" || true
+    # v7 (#77): plans stack. sudo-plan.md plus every sudo-plans/*.md, read
+    # as the user, joined into this one copy (one "yes", run in order).
+    # shellcheck disable=SC2016  # $1/$f expand in the user's shell
+    as_user sh -c '[ -f "$1" ] && cat "$1"; for f in "$2"/*.md; do [ -f "$f" ] || continue
+      printf "\n=== stacked plan: %s ===\n" "${f##*/}"; cat "$f"; done' _ "$PLAN" "${PLAN%/*}/sudo-plans" 2>/dev/null \
+      | tr -cd '\11\12\40-\176' > "$P" || true
     [ -s "$P" ] || fail "No sudo plan from Claude:" "$PLAN"
     nsudo=$(grep -c '^\$ sudo ' "$P" || true)
     [ -z "$(planuser)" ] || [ "$nsudo" -eq 0 ] || fail "Claude's own user gets no" "sudo window (decision 0030):" "plan must use gsu-run lines."

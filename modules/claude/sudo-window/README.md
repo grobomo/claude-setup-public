@@ -35,6 +35,10 @@ How a window works:
    gsu kills the running step, skips the rest, exit 5. Claude can
    only stop, never start or change a step. A stop file left from
    before is removed at your "yes".
+   v7 (#77): plans stack. Besides sudo-plan.md, every
+   ~/.local/state/claude-setup/sudo-plans/*.md is read (name order) and
+   joined into the one copy shown: one "yes" runs them all, in order;
+   the first failure stops the rest. Claude removes plans that ran.
 3. Expiry: transient timer removes the rule; at boot a cleanup unit
    removes any leftover.
 4. Audit: sudo's journal lines vs the plan; files changed in /etc;
