@@ -44,7 +44,10 @@ it is shown once in the sudo window output and never written to a
 file or GitHub. Seal= defaults to yes when a key exists (man
 journald.conf). Check: `journalctl --verify --verify-key=KEY`.
 
-## 4. auditd log_group (sudo)
+## 4. auditd log_group (sudo) -- DONE 2026-12-08 02:01 CST
+Next (no sudo): digest counts `rootcmd` events (`/usr/sbin/ausearch`:
+not on the user PATH, lesson 13). Rotated logs from before the change
+stay root-only.
 auditd.conf `log_group = wheel`; `chgrp wheel /var/log/audit`;
 `chmod 0750 /var/log/audit`; restart auditd. Check without sudo:
 `ausearch -k rootcmd -ts recent`. Open: does auditd reset the folder

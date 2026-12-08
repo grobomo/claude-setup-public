@@ -70,6 +70,14 @@ mode are exactly that, from distro packages only.
   trials; root login is closed only after the admin user's key login
   is proven from a NEW connection (lesson 8, 55).
 
+## Progress
+- 2026-12-08 02:16 CST: 6 roles applied to vps2 one by one, verified
+  there; full rerun changed=0. Seen once: the auditd config step
+  reported a change on the first full run after the reboots, then
+  never again (cause unknown; watch on the next server).
+- Next: admin user + ssh keys + key-only login (waits on question 2),
+  CIS baseline, OpenSCAP before/after, CI syntax check.
+
 ## Decided 2026-12-08 (Claude: easy to undo)
 - Engine: A, Ansible ([0029](../decisions/0029-ansible-for-vps-builder.md)).
 - Admin user: same name as this server, the user's phone + backup keys.

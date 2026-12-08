@@ -1,5 +1,13 @@
 # Same rules as modules/hardening/logging/50-claude-setup-watch.rules.in,
 # in the auditd system role's format. Search: ausearch -k KEY -i
+# A dir rule for a folder that does not exist makes augenrules fail at
+# that line, and every later rule is never loaded (seen on vps2).
+- name: Does the admin user's .ssh folder exist?
+  ansible.builtin.stat:
+    path: "/home/{{ vps_admin_user }}/.ssh"
+  register: vps_auditd_home_ssh
+  when: vps_admin_user is defined
+
 - name: Audit rules + log group (rhel-system-roles auditd)
   ansible.builtin.include_role:
     name: redhat.rhel_system_roles.auditd
@@ -17,7 +25,7 @@
       - { action: always, filter: exit, arch: b64, dir: /root/.ssh, permission: [write, attribute_change], keyname: sshkeys }
       - { action: always, filter: exit, arch: b64, dir: /etc/audit, permission: [write, attribute_change], keyname: auditconf }
       - { action: always, filter: exit, arch: b64, syscall: [init_module, finit_module, delete_module], keyname: modules }
-    vps_auditd_home_rules: "{{ [{'action': 'always', 'filter': 'exit', 'arch': 'b64', 'dir': '/home/' ~ vps_admin_user ~ '/.ssh', 'permission': ['write', 'attribute_change'], 'keyname': 'sshkeys'}] if vps_admin_user is defined else [] }}"
+    vps_auditd_home_rules: "{{ [{'action': 'always', 'filter': 'exit', 'arch': 'b64', 'dir': '/home/' ~ vps_admin_user ~ '/.ssh', 'permission': ['write', 'attribute_change'], 'keyname': 'sshkeys'}] if (vps_admin_user is defined and vps_auditd_home_ssh.stat.exists | default(false)) else [] }}"
     vps_auditd_exec_rules:
       - { action: always, filter: exit, arch: [b64, b32], syscall: execve, field: [euid=0, auid>=1000, auid!=unset], keyname: rootcmd }
 

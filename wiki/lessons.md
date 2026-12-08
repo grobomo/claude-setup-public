@@ -693,3 +693,19 @@ did its job: no login, no command reached the new host. Rule: never
 "fix" this with ssh-keygen -R or accept-new on your own. Gather facts
 without logging in (`ssh-keyscan`, `ssh -v` shows the remote version),
 ask the owner, and compare the fingerprint with the provider console.
+
+## Lesson 64: one bad audit rule silently drops every rule after it (2026-12-08)
+On vps2 the auditd role failed at line 18 of audit.rules: a watch on
+a home folder that did not exist yet (the admin user comes later).
+augenrules stops at the first bad line, so lines 1-17 loaded and the
+most important rules (root commands, after line 18) did not. Rules:
+only watch paths that exist (check first, as the role now does), put
+the user role before the audit role, and verify with `auditctl -l`
+that the LAST rule is loaded, not just that some are.
+
+## Lesson 65: never leave a used sudo plan where gsu can find it (2026-12-08)
+The user typed gsu a minute before I replaced an already-executed
+plan with the next one; gsu showed the old plan again. They noticed
+and stopped. A "yes" would have re-run every old command. Fix (card):
+gsu marks a plan as used after running it and refuses a used plan.
+Until then: replace or remove the plan file right after a window.
