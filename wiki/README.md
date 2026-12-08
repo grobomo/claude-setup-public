@@ -3,6 +3,11 @@
 Notes from setting up Claude Code on a fresh server, written so we (and others) can
 understand later *what* we did and *why*.
 
+**Issue numbers** like `#8` or "card #46" refer to the author's PRIVATE
+repo (claude-comms; see [howto/two-repos.md](howto/two-repos.md)), not to
+this repo's issues. They mark where a discussion happened; the reasoning
+itself is in the decision records and plans.
+
 ## Sections
 
 - `decisions/` -- Decision records. One file per decision: context, options, choice, why.
@@ -89,7 +94,7 @@ How-to
 - [Scrolling in Claude Code](howto/scrolling-claude-code.md)
 - [Create the normal admin user](howto/create-admin-user.md) -- useradd, wheel, sudo check (#39)
 - [The 6-hourly GitHub review](howto/github-review.md)
-- [The three repos: where things live](howto/three-repos.md) -- read first: public code, private work, private configs
+- [The two repos: where things live](howto/two-repos.md) -- read first: public code, private claude-comms
 
 ## Writing rules
 

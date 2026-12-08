@@ -59,19 +59,24 @@ project, so it gets a general name.
    and outbox `repo`). Rename those rows in the same step, or the new
    name starts from a fresh baseline and skips anything posted between.
    No ship run in progress while renaming (ship pushes by name).
-3. Configs: claude-setup-personal's server/ + client/ move into
+3. DONE 2026-12-07 21:17 CST (snapshot proven live: commit 67f5b0c, other
+   files kept). Configs: claude-setup-personal's server/ + client/ move into
    claude-comms; repoint config-snapshot and send-client-configs;
    check a snapshot lands; archive claude-setup-personal.
 4. (Done BEFORE step 3, 2026-12-07: push-folder-to-github.py REPLACES
    the whole tree, so a ship to claude-comms would wipe moved configs.)
+   DONE 2026-12-07 (ship 26/26 tests; live push b55a00e public only).
    ship: push code only to the public repo; claude-comms gets README,
    heartbeat workflow and configs, never the code tree.
-5. Remove the old code copy from claude-comms (one commit; history
+5. DONE with step 3 (one tree push, bd84945). Remove the old code copy from claude-comms (one commit; history
    keeps it). README: what this repo is, link to the public repo.
-6. Wiki pass: "#N" -> "claude-comms#N"; check-wiki-links green.
+6. CHANGED 2026-12-07: no mass rewrite (170 refs in 33 files, some in
+   accepted decision records, which are never edited). Instead a note in
+   wiki/README.md: issue numbers mean claude-comms. Was: Wiki pass: "#N" -> "claude-comms#N"; check-wiki-links green.
 7. Discussion summaries: when a claude-comms issue closes, a short
    scanned summary goes to the public wiki (how: separate step plan).
-8. Docs: plans/public-repo.md, README "Start here": an adopter makes
+8. DONE 2026-12-07: README Start here + wiki/howto/two-repos.md.
+   Docs: plans/public-repo.md, README "Start here": an adopter makes
    one fork + one private repo; heartbeat set up there.
 
 ## Undo

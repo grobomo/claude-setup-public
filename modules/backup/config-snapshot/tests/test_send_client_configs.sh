@@ -14,7 +14,7 @@ echo "set number" > "$T/phone/.vimrc"
 echo "Host srv" > "$T/phone/.ssh/config"
 echo "PRIVATE" > "$T/phone/.ssh/id_ed25519"
 echo "x" > "$T/phone/weird name"
-C=$T/srv/claude-setup-personal/client
+C=$T/srv/claude-comms/client
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 out=$(sh "$S" 2>&1); rc=$?
