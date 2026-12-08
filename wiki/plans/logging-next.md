@@ -60,3 +60,26 @@ A new VPS, reached with a dedicated key (~/.ssh/id_ed25519_vps2), for
 (a) a fresh-server test of the whole setup, and (b) log forwarding
 between the two servers (research + plan first: journal-upload/remote
 vs rsyslog TLS). Waiting on: OS choice, IP + login user.
+
+## Sudo window 2 draft (after the SELinux window; 1 + 4 together)
+Checked 2026-12-07: RHEL 10 docs say use `service` for auditd stop/
+restart, `systemctl` only for enable/status ("Starting and controlling
+auditd", RHEL 10 Risk reduction and recovery operations).
+
+4. auditd group read (Claude runs these):
+    $ sudo grep -n ^log_group /etc/audit/auditd.conf
+    $ sudo sed -i s/^log_group\ =\ root$/log_group\ =\ wheel/ /etc/audit/auditd.conf
+    $ sudo chgrp wheel /var/log/audit
+    $ sudo chmod 0750 /var/log/audit
+    $ sudo service auditd restart
+   Then, no sudo: ls -l /var/log/audit; ausearch -k rootcmd -ts today.
+   Rotated logs (audit.log.N) may stay root-only: check, add
+   `chgrp wheel` + `chmod g+r` on them only if needed.
+1. FSS: the USER runs this one, in their own SSH session (not Claude):
+    sudo journalctl --setup-keys
+    sudo journalctl --rotate
+   Why the user: the verification key it prints must never be stored on
+   the server, and everything Claude runs ends up in its transcript
+   there. Save the key in the phone's password manager. Check (Claude,
+   no sudo): journalctl --header shows sealing; later `journalctl
+   --verify --verify-key=KEY` (the user, with the key).
