@@ -14,9 +14,13 @@ import json
 import re
 import sys
 
-# sudo, then only option flags, then nothing, or a no-op command.
+# sudo in COMMAND position (not as an argument, e.g. `grep -i sudo`),
+# then only option flags, then nothing, or a no-op command.
 PROBE = re.compile(
-    r"(?:^|[;&|(`\n]|\s)sudo"            # sudo as a word
+    r"(?:^|[;&|(`\n]|(?<![\w-])(?:if|then|else|elif|do|while|until"
+    r"|time|exec|command|nohup|!)(?=\s))"  # a command starts here
+    r"\s*(?:\w+=\S*\s+)*"                # optional VAR=value prefixes
+    r"sudo(?![\w.-])"                    # the word sudo
     r"(?:\s+-[A-Za-z]+)*"                # flags only (-n, -v, -l, -nv)
     r"(?:\s+(?:/usr)?(?:/bin/)?(?:true|:))?"  # optional no-op command
     r"(?:\s*[0-9&]?>>?&?\s*[^\s;&|)`]+)*"  # optional redirects
@@ -34,11 +38,26 @@ MSG = ("BLOCKED: sudo probe (runs no real command). The sudo window "
 HEREDOC = re.compile(r"<<-?\s*(['\"])(\w+)\1[^\n]*\n.*?\n\s*\2[ \t]*(?=\n|$)",
                      re.S)
 SQUOTE = re.compile(r"'[^']*'")
+# Unquoted heredoc bodies and double-quoted strings are data too, except
+# the `...` and $(...) parts inside them: those run. Keep only those.
+UHEREDOC = re.compile(r"(<<-?\s*(\w+)[^\n]*\n)(.*?\n)(\s*\2[ \t]*(?=\n|$))",
+                      re.S)
+DQUOTE = re.compile(r'"(?:[^"\\]|\\.)*"', re.S)
+SUBST = re.compile(r"`[^`]*`|\$\([^)]*\)")
+
+
+def keep_substitutions(text):
+    return "\n".join(SUBST.findall(text))
 
 
 def is_probe(command):
     text = HEREDOC.sub("<<HEREDOC", command)
+    text = UHEREDOC.sub(
+        lambda m: m.group(1) + keep_substitutions(m.group(3)) + "\n"
+        + m.group(4), text)
     text = SQUOTE.sub("''", text)
+    text = DQUOTE.sub(
+        lambda m: '"\n' + keep_substitutions(m.group(0)) + '\n"', text)
     return bool(PROBE.search(text))
 
 

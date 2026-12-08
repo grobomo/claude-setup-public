@@ -36,5 +36,14 @@ run 0 "echo 'run sudo -v to refresh'"
 run 2 "cat > f <<EOF${NL}\`sudo -n true\`${NL}EOF"
 # probe after a quoted heredoc -> still blocked
 run 2 "cat > f <<'EOF'${NL}text${NL}EOF${NL}sudo -n true"
+# false positives seen 2026-12-08 (lesson 61): sudo as data, not a command
+run 0 'tools/x remind "#6" 2026-12-11 "review denials (needs sudo)"'
+run 0 'ls tests | grep -i sudo'
+run 0 "cat > f <<EOF${NL}# sudo plan, written \$(date)${NL}see the window (gsu)${NL}EOF"
+run 0 'cat a/block-sudo-probes.py; ls tests | grep -i probe'
+# ...while real probes in those spots still count
+run 2 'echo "$(sudo -n true)"'
+run 2 'X=1 sudo -v'
+run 2 'while sudo -n true; do sleep 1; done'
 if printf 'not json' | python3 -I "$H"; then echo "ok   bad input allowed"; else echo "FAIL bad input"; fail=1; fi
 if [ $fail = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

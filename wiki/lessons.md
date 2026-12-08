@@ -667,5 +667,7 @@ run at that moment; when copying an old event, use its log or mtime.
 ## Lesson 61: a guard that matches words also matches your data (2026-12-08)
 The sudo-probe hook blocked a reminder because its TEXT contained
 "needs sudo". Word-matching guards cannot tell a command from a
-string. Fix for now: reword the data ("needs root"). If it repeats,
-make the hook check only the command position (Lesson 58).
+string. It hit 3 times in one session, so (Lesson 58) the guard was
+fixed: it now flags the word only in command position, and treats
+quoted strings and heredoc bodies as data except their `...`/$(...)
+parts. Each false positive became a regression test.
