@@ -97,7 +97,7 @@ $S next >/dev/null; $S "done" 3 "Answer to item 3" >/dev/null
 out=$(FAKE_POST_FAIL=1 $S relay); rc=$?
 check "13 post fails: kept for retry, exit 1" '[ $rc -eq 1 ] && [ "$out" = "relay: sent 0, failed 1" ]'
 out=$($S status)
-check "14 status shows the unsent reply and the oldest age" '[[ "$out" == *"outbox 1"* ]] && [[ "$out" == *"failing no"* ]] && [[ "$out" == *", oldest 0 min" ]]'
+check "14 status shows the unsent reply and the oldest age" '[[ "$out" == *"outbox 1"* ]] && [[ "$out" == *"failing no"* ]] && [[ "$out" == *", oldest 0 min"* ]]'
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE outbox SET created=? WHERE sent_at IS NULL", ("2000-01-01T00:00:00Z",)); c.commit()' "$SECRETARY_DB"
 com 15 57 "third question"; $S collect >/dev/null
 out=$($S next); rc=$?

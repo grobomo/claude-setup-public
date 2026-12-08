@@ -546,3 +546,10 @@ Also: CI stops at the first failing `run:` line, so later lines' findings
 only show on the next run (fix, push, repeat). And the versions differ:
 CI shellcheck 0.11.0 vs 0.10.0 here, with different findings. CI is the
 gate; a local run is a preview, not proof.
+
+## Lesson 46: re-read the code before restating a security claim (2026-12-07)
+On #8 I told the user the sudo window allows "only fixed scripts".
+The rule it writes is `NOPASSWD: ALL` (claude-sudo-window.sh). A reply
+from memory turned a plan into a claim. Before saying what a security
+control does, grep the line that does it, and cite it. When a reply
+was wrong, correct it on the same thread (decision 0024).

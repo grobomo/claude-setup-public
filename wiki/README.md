@@ -47,6 +47,7 @@ Decisions
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
 - [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001
 - [0023 Secretary stays a module of this repo](decisions/0023-secretary-stays-in-this-repo.md) (#6)
+- [0024 Claude gets its own Unix user; window = plan commands](decisions/0024-claude-own-unix-user.md) (#8)
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -72,6 +73,7 @@ Plans
 - [Secretary: several repos + 6-hourly review](plans/secretary-multi-repo-and-review.md)
 - [Public copy + three-repo workflow](plans/public-repo.md) (#64)
 - [Claude Code from the signed package repo](plans/claude-code-package-install.md)
+- [Claude as its own Unix user (#8)](plans/claude-unix-user.md)
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

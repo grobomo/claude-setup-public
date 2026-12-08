@@ -40,6 +40,7 @@ User request, 2026-12-06: others will run these steps too.
 | Key-only login: run `enable-ssh-key-only-login.sh` (built 2026-12-06, [repo](https://github.com/USER/ssh-key-login-setup)) | [decision 0008](../decisions/0008-ssh-keys-only.md). Writes `sshd_config.d/01-key-only-login.conf` (read first, so cloud-init cannot override), checks `sshd -T`, 10-minute auto-rollback trial until the user confirms from a new login |
 
 On this existing server: run only the key and hardening steps (user already exists).
+Planned ([#8](claude-unix-user.md)): also create a `claude` user, not in wheel, no sudo outside a window.
 
 **Seamless restore after a reinstall or lock-out:** the provider's web console (VNC) gives a
 root shell on a freshly reinstalled server. Phase 0 must start from one short command typed
