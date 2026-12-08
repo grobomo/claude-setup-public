@@ -41,6 +41,7 @@ run 0 'tools/x remind "#6" 2026-12-11 "review denials (needs sudo)"'
 run 0 'ls tests | grep -i sudo'
 run 0 "cat > f <<EOF${NL}# sudo plan, written \$(date)${NL}see the window (gsu)${NL}EOF"
 run 0 'cat a/block-sudo-probes.py; ls tests | grep -i probe'
+run 0 "cat > f <<EOF${NL}Checks after (no sudo): ls -l /var/log/audit;${NL}EOF"
 # ...while real probes in those spots still count
 run 2 'echo "$(sudo -n true)"'
 run 2 'X=1 sudo -v'
