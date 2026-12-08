@@ -1,6 +1,23 @@
 # Plan: private repo becomes claude-comms (#64)
 
-Status: draft (Claude, 2026-12-07); waits on the user's OK of the name.
+Status: ON HOLD (2026-12-07 ~20:15 CST). The user OK'd the name, then
+asked whether public chat with a CI scrubber is better. Do NOT rename
+until the user answers on #64: 2 repos or 3, and the private repo's name.
+
+## Public chat + CI scrubber: rejected (checked 2026-12-07)
+- GitHub's public events feed carries the full comment text: measured,
+  `gh api repos/cli/cli/events` -> IssueCommentEvent payload.comment.body
+  present (395 chars). GH Archive stores that feed hourly
+  (https://www.gharchive.org/). A scrubber runs after posting: too late.
+- Edit history can be cleaned (GitHub docs, tracking-changes-in-a-comment),
+  but outside copies cannot.
+## Proposed instead (on #64)
+- "Why" for others: scanned discussion summaries + decision records in
+  the public wiki when a private issue closes.
+- Project label `project:NAME` on each private issue; secretary uses it,
+  asks when missing.
+- 2 repos for adopters: public fork + ONE private repo (chat, board,
+  heartbeat, configs); claude-setup-personal merged in, then archived.
 User's goal (#64): public repo = the setup others copy; personal repo =
 private details; this private repo = only talking with Claude, about any
 project, so it gets a general name.

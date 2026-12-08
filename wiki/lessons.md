@@ -593,3 +593,11 @@ comment. Fix: only author_association == OWNER counts (checked on real
 API data first: the user's comments come back OWNER); outsiders are
 counted by issue number, their text never shown. When something goes
 public, list every reader of its inputs and ask "who can write here now?".
+
+## Lesson 52: "we can clean it up after" does not work for public posts (2026-12-07)
+Idea on #64: chat in public issues, a CI job strips private data after.
+Test before judging: GitHub's public events feed carried a comment's full
+text (`gh api repos/cli/cli/events`, payload.comment.body), and GH Archive
+stores that feed hourly. Anything posted publicly is copied at once;
+filters must run BEFORE publishing (as ship's scanner does), never after.
+When docs are silent (they were here), one read-only API call settles it.
