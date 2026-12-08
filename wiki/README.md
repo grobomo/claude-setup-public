@@ -58,6 +58,7 @@ Decisions
 - [0028: Claude posts as its own GitHub machine account](decisions/0028-machine-account-for-claude.md)
 - [0029: Ansible (distro packages only) for the VPS builder](decisions/0029-ansible-for-vps-builder.md)
 - [0030: gsu-run only: Claude never holds sudo](decisions/0030-gsu-run-only.md)
+- [0031: WireGuard for private phone access](decisions/0031-wireguard-phone-vpn.md)
 - [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 
 Plans
