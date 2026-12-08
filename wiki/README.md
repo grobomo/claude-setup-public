@@ -82,7 +82,7 @@ Plans
 - [Claude Code from the signed package repo](plans/claude-code-package-install.md)
 - [Claude as its own Unix user (#8)](plans/claude-unix-user.md)
 - [Private repo becomes claude-comms (#64)](plans/comms-repo.md) -- superseded by three-repos.md
-- [Three repos: setup public, setup private, comms (#64)](plans/three-repos.md) -- in progress, decision 0026
+- [Three repos: setup public, setup private, comms (#64)](plans/three-repos.md) -- done, decision 0026
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

@@ -631,3 +631,10 @@ The link checker passed while README.md linked to a deleted page: it only
 walked wiki/, and its CI ran only on wiki/ changes. "0 findings" meant
 "0 findings where I looked". Now it checks every .md and CI runs on any
 .md change (test 6). When a check passes, ask what it did not look at.
+
+## Lesson 57: an alarm is tested only when it has rung and stopped (2026-12-07)
+The dead man's switch looked installed for a day: workflow present,
+heartbeat sent every 15 min. It had never run on schedule and then
+billing blocked it. Test the whole loop on the real system: normal run
+("ok"), forced alarm (max_age_min=0 -> alert opened, assigned), normal run
+again (alert closed). Only then is it a working alarm.

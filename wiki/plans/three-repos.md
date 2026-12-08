@@ -1,6 +1,6 @@
 # Plan: three repos (decision 0026, #64)
 
-Status: in progress (Claude, 2026-12-07 21:40 CST). Replaces
+Status: DONE 2026-12-07 22:15 CST (all 6 steps verified). Replaces
 [comms-repo.md](comms-repo.md) (two repos), whose steps 1-5 were done.
 
 | Repo | Holds |
@@ -24,12 +24,12 @@ Status: in progress (Claude, 2026-12-07 21:40 CST). Replaces
    Verify: a snapshot commit lands; audit poster runs clean.
 4. DONE 21:46 CST (a1ff195). claude-comms: tree = README only (configs + heartbeat copy removed;
    history keeps them). repos.conf folder for comms: "-".
-5. Heartbeat (#46): owner-only guard in check-heartbeat.py (test);
+5. DONE 22:10 CST (check ok, alert opened + closed in public CI). Heartbeat (#46): owner-only guard in check-heartbeat.py (test);
    workflow no longer PUBLIC_EXCLUDE'd; install-heartbeat.sh with the
    public repo (labels, issue); heartbeat.env repointed; close old #59
    in claude-comms; dispatch check + alert test (limit 0).
    Docs: forks need scheduled workflows enabled (verify the GitHub doc).
-6. DONE 22:15 CST (not yet shipped). Docs: howto/two-repos.md -> three-repos.md; README Start here.
+6. DONE 22:15 CST (shipped 74dfea0). Docs: howto/two-repos.md -> three-repos.md; README Start here.
 
 ## Undo
 Rename back, re-archive, restore configs from
