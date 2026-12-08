@@ -1,0 +1,78 @@
+# Plan: modular VPS builder (secure a new server to our standard)
+
+Status: draft 2026-12-08, waiting on the user's answers (below).
+Card: claude-comms#68. Test bed: the second VPS ("vps2").
+
+## Goal (user, 2026-12-08)
+"secure this new vps to the same standard we did with this one ...
+build automation to make the next vps setup as easy and reliable as
+possible ... in a modular way so its easy to update individual
+components ... a robust and well designed system for building out
+vpses, using this one as a test".
+
+## What "our standard" is (from server-changelog.md + lessons)
+| Component | This server | vps2 now (2026-12-08 01:15 CST) |
+|---|---|---|
+| updates | applied, kernel current | 152 pending, 247 security advisories |
+| admin user | normal user in wheel | none (root only) |
+| SSH | keys only, no root, harden drop-in | root + PASSWORD login on |
+| firewall | firewalld, ssh only | inactive |
+| SELinux | permissive -> enforcing plan | disabled |
+| time zone | America/Chicago | UTC |
+| journal | persistent | not persistent |
+| auditd | on + 13 rules | on, default rules |
+| CIS scan | OpenSCAP baseline + triage | never scanned |
+| monitoring | login alerts, digest, heartbeat | none |
+OS: vps2 is AlmaLinux 9.8 (el9), this server is 10 (el10). The builder
+must handle both (lesson 2).
+
+## Options for the engine
+A. **Ansible** (`ansible-core` 2.16, AlmaLinux AppStream = distro
+   package): one *role* per component; `--tags ssh` updates one
+   component; `--check --diff` is a free read-only dry run; built-in
+   idempotency (safe re-runs) and error handling. CIS remediation from
+   the distro's own `scap-security-guide` playbooks
+   (`/usr/share/scap-security-guide/ansible/*cis_server_l1.yml`), so
+   no third-party roles. Our tested safety-net scripts (SSH trial,
+   SELinux trial) run inside roles, not rewritten.
+B. **Own shell modules + a runner** (like today): no new tool, but we
+   re-build idempotency, check mode, templates and remote runs.
+
+Community opinion (Reddit, not docs): most say Ansible pays off even
+for 1-2 servers ("documentation of how you set things up"); one
+firsthand report says learning it cost more than it saved for 3 nodes.
+Threads: r/selfhosted 1qu3b5w, 1dycm16, 1trf6tu.
+
+**Pick: A.** The user asked for modular + robust; roles + tags + check
+mode are exactly that, from distro packages only.
+
+## Design (if A)
+- `modules/vps-builder/` : `site.yml` (all roles in order),
+  `roles/<component>/` each with tasks, defaults, README, a `verify`
+  task list; `inventory.example` (placeholders; the real inventory
+  lives untracked in ~/.config/claude-setup/).
+- Components (roles), in order: `updates`, `admin_user`, `ssh_keys`,
+  `ssh_key_only` (wraps enable-ssh-key-only-login.sh trial),
+  `firewall`, `timezone`, `journald`, `auditd_rules`, `selinux`
+  (wraps set-selinux-mode.sh), `cis_baseline` (SSG playbook + our
+  exception list from cis-scan-triage), `monitoring` (later).
+- Every role: idempotent; second run reports `changed=0` (tested).
+- Proof of "same standard": OpenSCAP CIS scan before and after on
+  vps2, compared with this server's result.
+- CI: run site.yml against AlmaLinux 9 and 10 containers, twice
+  (second run must change nothing).
+- Lockout safety: SSH and SELinux changes keep their auto-rollback
+  trials; root login is closed only after the admin user's key login
+  is proven from a NEW connection (lesson 8, 55).
+
+## Open questions for the user
+1. Engine: Ansible (A, my pick) or own shell (B)?
+2. How does the builder get root on vps2 after root login is closed?
+   a) (my pick) a `deploy` user, key only, key limited to this
+      server's address (`from=`), sudo without password: automation
+      works unattended; the risk is that this server's key = root
+      there. b) sudo with your password each run (you type it).
+3. Admin user on vps2: same name as here, with your phone + backup
+   keys copied from this server? (my pick: yes)
+4. Stopgap now: turn off password login on vps2 (root keeps key
+   login), before the full build? (my pick: yes, 1 file, tested)

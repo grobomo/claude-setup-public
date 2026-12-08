@@ -60,6 +60,7 @@ Decisions
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
+- [Modular VPS builder: secure a new server to our standard](plans/vps-builder.md) -- draft, #68
 - [Module layout (draft)](plans/modules.md)
 - [Install prerequisites script](plans/install-prereqs.md)
 - [Backup and disaster recovery](plans/backup-and-recovery.md)
