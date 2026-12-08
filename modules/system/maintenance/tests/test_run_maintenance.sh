@@ -46,10 +46,10 @@ touch "$ST/PAUSE"
 out=$(sh "$S" updates dev-tools prereqs openscap 2>&1); rc=$?
 check "2b prereqs job runs install-podman-and-man-pages" '[ -e $T/install-podman-and-man-pages.ran ] && grep -q "prereqs: ok" $R'
 check "2 all jobs ran in order, unattended" '[ $rc -eq 0 ] && [ -e $T/apply-system-updates.ran ] && [ -e $T/install-dev-tools.ran ] && [ -e $T/scan-cis-compliance.ran ] && grep -q "apply-system-updates ran args=apply yes=1" $LOGROOT/*/updates.log'
+check "3 result for the next session: user-owned, per-job status" '[ "$(stat -c %U $R)" = $U ] && grep -q "updates: ok" $R && grep -q "openscap: ok" $R'
 touch "$ST/PAUSE"
 out=$(sh "$S" claude-code updates 2>&1); rc=$?
 check "2c claude-code job: runs install-claude-code with the user as SUDO_USER; others get none" '[ $rc -eq 0 ] && grep -q "claude-code: ok" $R && grep -q "sudo_user=$U" $LOGROOT/*/claude-code.log && grep -q "sudo_user=$" $(ls -t $LOGROOT/*/updates.log | head -n 1)'
-check "3 result for the next session: user-owned, per-job status" '[ "$(stat -c %U $R)" = $U ] && grep -q "updates: ok" $R && grep -q "openscap: ok" $R'
 check "4 PAUSE removed at the end; no reboot needed -> none" '[ ! -e $ST/PAUSE ] && [ ! -e $T/rebooted ]'
 
 rm -f "$R" "$T"/*.ran; touch "$T/install-dev-tools.fail"
