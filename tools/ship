@@ -260,6 +260,7 @@ def main(a):
     # repo (claude-comms) holds talk, board and configs, never the code tree.
     code_repo = pub or rp
     ch, gone = changed(code_repo, PUBLIC_EXCLUDE if pub else ())
+    h0 = plan_hash(ch, gone)  # what the plan, scan and tests saw
     cmds = tests_for(ch + gone)
     print(f"changed: {len(ch)} file(s), removed: {len(gone)}")
     for p in ch:
@@ -293,6 +294,13 @@ def main(a):
         return 1
     if cmds and not run_tests(cmds):
         print("local tests failed: NOT pushed")
+        return 1
+    # The tree must be exactly what was planned and scanned: an edit made
+    # while ship ran (tests take minutes) would otherwise be pushed
+    # unreviewed (seen 2026-12-07, lesson 55).
+    ch2, gone2 = changed(code_repo, PUBLIC_EXCLUDE if pub else ())
+    if (ch2, gone2) != (ch, gone) or plan_hash(ch2, gone2) != h0:
+        print("files changed while shipping: NOT pushed. Run tools/ship --plan again.")
         return 1
     push = os.path.join(ROOT, "tools", "push-folder-to-github.py")
     if pub:

@@ -616,3 +616,12 @@ Plan step 3 (move configs into claude-comms) looked independent of step 4
 makes a tree with no base, so every ship would delete the configs; the
 snapshot writer uses base_tree and keeps other files. Before two tools
 write to one repo, read how each builds its commit (`base_tree` or not).
+
+## Lesson 55: check right before the irreversible step, not only at the start (2026-12-07)
+ship checked the plan and ran the scan at its start, then ran tests for
+minutes, then read the files again to push. I edited a wiki page in
+between; it went public unreviewed (harmless, scanned clean after). Fix:
+ship recomputes the changed list and fingerprint just before the push
+and refuses on any difference (test P6). Pattern (time-of-check vs
+time-of-use): a check protects only the state it saw; repeat it at the
+moment of use. And my own rule: no edits while a ship runs.

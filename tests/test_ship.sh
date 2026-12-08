@@ -13,7 +13,7 @@ cp "$SRC/tools/ship" "$SRC/tools/scan-for-private-data.py" "$R/tools/"
 export PII_DENYLIST='mybox-77' HOME=$T/home  # test-only deny-list; never the real one
 printf 'mod/a/\tsh mod/a/test.sh\n' > "$R/tools/ship-tests.conf"
 echo "v1" > "$R/mod/a/code.txt"
-printf 'echo "passed 1, failed 0"; [ ! -e %s/f/testfail ]\n' "$T" > "$R/mod/a/test.sh"
+printf 'echo "passed 1, failed 0"; [ ! -e %s/f/editduring ] || echo late >> %s/repo/late.txt; [ ! -e %s/f/testfail ]\n' "$T" "$T" "$T" > "$R/mod/a/test.sh"
 # fake push: logs, prints like the real one
 printf '#!/usr/bin/env python3\nimport sys\nopen("%s/f/pushed","a").write(sys.argv[4]+"\\n")\nopen("%s/f/pushargs","a").write(" ".join([sys.argv[1]]+sys.argv[5:])+"\\n")\nsys.argv[1]=="OWNER/BAD" and sys.exit("refused")\nprint("committed 3 files: abcdef1234567890")\n' "$T" "$T" > "$R/tools/push-folder-to-github.py"
 export SHIP_ROOT=$R SHIP_REPO=OWNER/REPO GH=$T/gh NO_RUN_SECS=1 F=$T/f SETTLE_SECS=0
@@ -148,6 +148,11 @@ echo "change 7" >> "$R/code.txt"; $S --plan >/dev/null 2>&1; rm -f "$F/comments"
 printf '#!/bin/sh\necho "$*" >> "%s/board"; echo "#$2 -> Done"\n' "$T" > "$T/board2"; chmod +x "$T/board2"
 out=$(SHIP_PUBLIC_REPO=OWNER/PUB BOARD_CMD=$T/board2 $S "fix: done #21" 2>&1); rc=$?
 check "P5 done #N with public repo: card comment in the comms repo links the PUBLIC commit" '[ $rc -eq 0 ] && grep -q "issue comment 21 -R OWNER/REPO --body \[claude\] Done in https://github.com/OWNER/PUB/commit/" "$F/comments"'
+# A file edited while ship runs (after plan + scan, before push): never pushed unreviewed.
+echo "change 8" >> "$R/mod/a/code.txt"; $S --plan >/dev/null 2>&1; rm -f "$F/pushargs"; touch "$F/editduring"
+out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "msg eight" 2>&1); rc=$?
+check "P6 file changed during the run: NOT pushed, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"changed while shipping"* ]] && [ ! -e "$F/pushargs" ]'
+rm -f "$F/editduring" "$R/late.txt"
 rm -f "$F/wf.json"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
