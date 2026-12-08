@@ -3,6 +3,13 @@
 Status: draft (Claude, 2026-12-07). Order agreed with the user on #8:
 after SELinux permissive (#6). Decision: [0024](../decisions/0024-claude-own-unix-user.md).
 
+## Update 2026-12-08: depends on claude-comms#70
+The user said go ahead (#8). gsu v4 (installed 2026-12-08) can run plan
+lines itself (`$ gsu-run`). If #70 makes that the ONLY way, the claude
+user needs no sudo rule at all, and the Cmnd_List work below (steps 1-3)
+is dropped. What stays: the stage-dir idea (gsu copies scripts a line
+names to a root-owned dir and shows their sha256 before yes), steps 4-6.
+
 ## Why
 Claude runs as the admin's wheel user today. It can edit that user's
 ~/.bashrc and plant a fake `sudo`/`gsu` to catch the password. The

@@ -1,0 +1,50 @@
+# Plan: browse the wiki like Wikipedia, from the phone (#69)
+
+Status: step 1 (renderer) built 2026-12-08; delivery waits on question 1.
+Card: claude-comms#69. Module: modules/wiki-viewer.
+
+## Goal (user, #69)
+"view the wikis in this project like I would browse Wikipedia ...
+serve the pages in the style of Wikipedia and then open a tunnel so I
+can view the web pages in my phone browser ... I'd prefer a simple
+ssh tunnel ... keep our system simple and self reliant".
+
+## Two parts
+1. **Renderer** (needed in every option): turn wiki/*.md into HTML
+   pages that look like Wikipedia: title, left sidebar (index from
+   wiki/README.md), page contents box, working links between pages,
+   simple search. Built from `python3-markdown` 3.5.1 (AlmaLinux
+   BaseOS: distro) + our own CSS + Python stdlib. Static files: no
+   server code to attack; regenerated when the wiki changes.
+2. **Delivery** to the phone: the open question below.
+
+## Facts found (2026-12-08)
+- iOS suspends apps in the background: Termius's docs say SSH sessions
+  AND port forwarding stop within ~20-30 s, and location tracking does
+  not help (docs.termius.com FAQ "keep Termius sessions alive in the
+  background"). So a tunnel app + Safari on the same iPhone is
+  unreliable. iSH has a battery-costly trick (`cat /dev/location`, iSH
+  wiki "Running in background"; 2020 blog note), not proven for tunnels.
+- A VPN app is different: iOS keeps VPNs running in the background.
+- Existing generators (MarkPub, makesite.py, Hastie) are third-party
+  and not Wikipedia-styled; our renderer is ~150 lines on distro parts.
+
+## Delivery options
+- A. **WireGuard** (my pick): VPN, self-hosted on this server (kernel
+  module + `wireguard-tools`, distro), official WireGuard iPhone app.
+  Works in the background; the web server listens only on the VPN
+  address. Cost: one UDP port open (WireGuard answers nothing without
+  a valid key); one new phone app (vet first, rule 6).
+- B. **SSH tunnel** (iSH `ssh -L` + the location trick): no new app,
+  but fragile and drains battery; may stop when Safari is in front.
+- C. **GitHub Pages**: the wiki is already public; publish the HTML
+  there. No server exposure, works anywhere, but depends on GitHub.
+- (Tailscale: easiest VPN, but a third-party service; user prefers not.)
+
+## Steps
+1. Renderer + tests (links, sidebar, every page renders, no network).
+2. Delivery per the user's choice (vet the software first).
+3. Rebuild on every wiki change (tools/ship hook or a timer).
+
+## Open question for the user
+1. Delivery: A (WireGuard), B (SSH tunnel), or C (GitHub Pages)?

@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""render-wiki-as-html.py: turn a folder of Markdown pages into a small
+static website that looks and reads like Wikipedia (plan: wiki/plans/
+wiki-viewer.md, card #69).
+
+Usage: render-wiki-as-html.py WIKI_DIR OUT_DIR [--source-url URL]
+  WIKI_DIR      folder with README.md (the main page) and *.md pages
+  OUT_DIR       where the HTML goes (created; old .html files replaced)
+  --source-url  base URL for links that leave WIKI_DIR (e.g. the repo
+                on GitHub, ending in /blob/main/wiki/); default: such
+                links are shown as plain text
+
+Needs: python3-markdown (AlmaLinux BaseOS). Output is static files only:
+no server code. A Content-Security-Policy allows only our own CSS and
+script, so raw HTML in a page cannot run scripts.
+Exit: 0 ok, 1 broken internal links (pages still written), 2 usage.
+"""
+import html
+import json
+import os
+import posixpath
+import re
+import shutil
+import sys
+import time
+
+import markdown
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SITE = "claude-setup wiki"
+CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; "
+       "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'")
+LINK = re.compile(r'(href)="([^"#?]*)(#[^"]*)?"')
+
+
+def pages(root):
+    """Relative paths of all .md files, README first."""
+    out = []
+    for d, dirs, files in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if not x.startswith("."))
+        for f in sorted(files):
+            if f.endswith(".md"):
+                out.append(os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/"))
+    out.sort(key=lambda p: (p != "README.md", p.count("/"), p))
+    return out
+
+
+def html_name(rel):
+    return "index.html" if rel == "README.md" else rel[:-3] + ".html"
+
+
+def title_of(text, rel):
+    m = re.search(r"^# (.+)$", text, re.M)
+    return m.group(1).strip() if m else os.path.basename(rel)[:-3]
+
+
+def rewrite_links(body, rel, known, source_url, broken):
+    """.md links between pages -> .html; links leaving the wiki -> source
+    URL or plain text; missing pages are collected in `broken`."""
+    here = posixpath.dirname(rel)
+
+    def fix(m):
+        attr, target, frag = m.group(1), m.group(2), m.group(3) or ""
+        if not target or re.match(r"^[a-z]+:", target):      # anchor or http(s)/mailto
+            return m.group(0)
+        path = posixpath.normpath(posixpath.join(here, target))
+        if path.startswith("../") or path == "..":
+            if source_url:
+                return f'{attr}="{html.escape(source_url + target, quote=True)}{frag}"'
+            return 'class="outside" title="outside the wiki"'
+        if path.endswith(".md"):
+            if path not in known:
+                broken.append(f"{rel} -> {target}")
+                return 'class="broken" title="missing page"'
+            rel_html = posixpath.relpath(html_name(path), here or ".")
+            return f'{attr}="{rel_html}{frag}"'
+        return m.group(0)
+    return LINK.sub(fix, body)
+
+
+def sidebar(all_pages, titles, current):
+    here = posixpath.dirname(current)
+    groups = {}
+    for p in all_pages:
+        groups.setdefault(posixpath.dirname(p) or "", []).append(p)
+    out = ['<nav class="side"><a class="logo" href="%s">%s</a>' % (
+        posixpath.relpath("index.html", here or "."), html.escape(SITE))]
+    out.append('<a href="%s">Search</a>' % posixpath.relpath("search.html", here or "."))
+    for g in sorted(groups):
+        out.append("<h3>%s</h3><ul>" % html.escape(g or "Main"))
+        for p in groups[g]:
+            cls = ' class="here"' if p == current else ""
+            out.append('<li%s><a href="%s">%s</a></li>' % (
+                cls, posixpath.relpath(html_name(p), here or "."), html.escape(titles[p])))
+        out.append("</ul>")
+    out.append("</nav>")
+    return "\n".join(out)
+
+
+def page(title, body, side, depth, footer):
+    up = "../" * depth
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{CSP}">
+<title>{html.escape(title)} - {html.escape(SITE)}</title>
+<link rel="stylesheet" href="{up}wiki.css"></head>
+<body><input type="checkbox" id="menu"><label for="menu" class="burger">Menu</label>
+{side}
+<main><h1 class="title">{html.escape(title)}</h1>
+<div class="from">From {html.escape(SITE)}</div>
+{body}
+<footer>{footer}</footer></main>
+<script src="{up}wiki.js"></script></body></html>
+"""
+
+
+def render(wiki, out, source_url=""):
+    all_pages = pages(wiki)
+    known = set(all_pages)
+    texts = {p: open(os.path.join(wiki, p), encoding="utf-8").read() for p in all_pages}
+    titles = {p: title_of(texts[p], p) for p in all_pages}
+    broken, index = [], []
+    os.makedirs(out, exist_ok=True)
+    for name in ("wiki.css", "wiki.js"):
+        shutil.copyfile(os.path.join(HERE, name), os.path.join(out, name))
+    for p in all_pages:
+        md = markdown.Markdown(extensions=["tables", "fenced_code", "toc", "sane_lists"],
+                               extension_configs={"toc": {"permalink": False}})
+        text = re.sub(r"^# .+\n", "", texts[p], count=1, flags=re.M)  # title shown above
+        body = md.convert(text)
+        heads = re.findall(r"<h2 id=\"([^\"]+)\">(.*?)</h2>", body)
+        if len(heads) >= 3:   # Wikipedia-style contents box
+            items = "".join(f'<li><a href="#{i}">{t}</a></li>' for i, t in heads)
+            body = f'<div class="toc"><b>Contents</b><ol>{items}</ol></div>\n' + body
+        body = rewrite_links(body, p, known, source_url, broken)
+        changed = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(os.path.join(wiki, p))))
+        footer = f"Source: {html.escape(p)} &middot; last changed {changed}"
+        dest = os.path.join(out, html_name(p))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write(page(titles[p], body, sidebar(all_pages, titles, p), p.count("/"), footer))
+        plain = re.sub(r"<[^>]+>", " ", body)
+        index.append({"u": html_name(p), "t": titles[p], "x": html.unescape(" ".join(plain.split()))[:20000]})
+    with open(os.path.join(out, "search.json"), "w", encoding="utf-8") as f:
+        json.dump(index, f)
+    search_body = ('<input id="q" type="search" placeholder="Search the wiki" autofocus>'
+                   '<ol id="hits"></ol>')
+    with open(os.path.join(out, "search.html"), "w", encoding="utf-8") as f:
+        f.write(page("Search", search_body, sidebar(all_pages, titles, "search.md"), 0,
+                     f"{len(all_pages)} pages"))
+    return all_pages, broken
+
+
+def main(argv):
+    args, source_url = list(argv), ""
+    if "--source-url" in args:
+        i = args.index("--source-url")
+        if i + 1 >= len(args):
+            print(__doc__.split("\n\n")[1], file=sys.stderr)
+            return 2
+        source_url = args[i + 1]
+        del args[i:i + 2]
+    if len(args) != 2 or not os.path.isfile(os.path.join(args[0], "README.md")):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    done, broken = render(args[0], args[1], source_url)
+    print(f"render-wiki-as-html: {len(done)} pages -> {args[1]}")
+    for b in broken:
+        print(f"  broken link: {b}")
+    return 1 if broken else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,49 @@
+/* Wikipedia-like look for render-wiki-as-html.py. Phone first. */
+:root { --link: #3366cc; --line: #a2a9b1; --side: #f6f6f6; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.6 sans-serif; color: #202122; background: var(--side); }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a.broken { color: #d73333; }
+a.outside { color: #72777d; }
+main { background: #fff; border-left: 1px solid #a7d7f9; padding: 1em 1.5em 2em;
+       min-height: 100vh; margin-left: 13em; max-width: 60em; }
+h1.title { font: normal 1.9em/1.3 "Linux Libertine", Georgia, Times, serif;
+           border-bottom: 1px solid var(--line); margin: 0 0 .2em; }
+.from { color: #54595d; font-size: .85em; margin-bottom: 1em; }
+h2 { font: normal 1.5em/1.3 "Linux Libertine", Georgia, Times, serif;
+     border-bottom: 1px solid var(--line); margin: 1.2em 0 .5em; }
+h3 { font-size: 1.15em; margin: 1em 0 .3em; }
+pre, code { background: #f8f9fa; border: 1px solid #eaecf0; border-radius: 2px;
+            font-family: monospace; font-size: .9em; }
+code { padding: 1px 4px; }
+pre { padding: .8em; overflow-x: auto; }
+pre code { border: 0; padding: 0; }
+table { border-collapse: collapse; margin: 1em 0; background: #f8f9fa;
+        display: block; overflow-x: auto; }
+th, td { border: 1px solid var(--line); padding: .3em .6em; vertical-align: top; }
+th { background: #eaecf0; }
+blockquote { border-left: 3px solid #c8ccd1; margin: 0; padding-left: 1em; color: #54595d; }
+.toc { display: inline-block; background: #f8f9fa; border: 1px solid var(--line);
+       padding: .5em 1em; margin: .5em 0 1em; font-size: .95em; }
+.toc ol { margin: .3em 0 0; padding-left: 1.4em; }
+footer { margin-top: 3em; border-top: 1px solid var(--line); color: #54595d; font-size: .8em; padding-top: .5em; }
+nav.side { position: fixed; top: 0; left: 0; bottom: 0; width: 13em; overflow-y: auto;
+           padding: 1em .8em; font-size: .85em; }
+nav.side .logo { display: block; font: 1.25em Georgia, serif; color: #202122; margin-bottom: .8em; }
+nav.side h3 { font-size: .9em; color: #54595d; border-bottom: 1px solid #c8ccd1; margin: 1em 0 .3em; }
+nav.side ul { list-style: none; margin: 0; padding: 0; }
+nav.side li { margin: .25em 0; }
+nav.side li.here a { color: #202122; font-weight: bold; }
+#menu, .burger { display: none; }
+#q { width: 100%; font-size: 1.1em; padding: .5em; border: 1px solid var(--line); }
+#hits li { margin: .8em 0; }
+#hits small { display: block; color: #54595d; }
+@media (max-width: 50em) {
+  main { margin-left: 0; border-left: 0; padding: 3em 1em 2em; }
+  .burger { display: block; position: fixed; top: .5em; left: .5em; z-index: 3;
+            background: #fff; border: 1px solid var(--line); padding: .3em .8em; }
+  nav.side { display: none; background: var(--side); z-index: 2; width: 85%;
+             padding-top: 3em; border-right: 1px solid var(--line); }
+  #menu:checked ~ nav.side { display: block; }
+}

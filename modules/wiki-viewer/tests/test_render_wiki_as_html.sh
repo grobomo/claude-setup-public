@@ -1,0 +1,52 @@
+#!/bin/bash
+# Tests render-wiki-as-html.py on a small made-up wiki. Needs
+# python3-markdown; for a local run without it installed, set
+# MDPATH=<folder with the markdown package> (then python3 runs without -I).
+# shellcheck disable=SC2016,SC2034
+R=$(cd "$(dirname "$0")/.." && pwd)/render-wiki-as-html.py
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+if [ -n "${MDPATH:-}" ]; then PY() { PYTHONPATH=$MDPATH python3 "$R" "$@"; }
+else PY() { python3 -I "$R" "$@"; }; fi
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
+W=$T/wiki; O=$T/out; mkdir -p "$W/decisions"
+cat > "$W/README.md" <<'M'
+# Main page
+See [the plan](plan.md) and [decision 1](decisions/0001-x.md#why).
+Outside: [a module](../modules/x/README.md). Web: [docs](https://example.com/a.md).
+M
+cat > "$W/plan.md" <<'M'
+# The plan
+## One
+text
+## Two
+| a | b |
+|---|---|
+| 1 | 2 |
+
+## Three
+<script>alert(1)</script>
+M
+cat > "$W/decisions/0001-x.md" <<'M'
+# 0001: X
+## Why
+Back to [main](../README.md).
+M
+out=$(PY "$W" "$O" 2>&1); rc=$?
+check "1 exit 0, 3 pages + search page" '[ $rc -eq 0 ] && [ -f "$O/index.html" ] && [ -f "$O/plan.html" ] && [ -f "$O/decisions/0001-x.html" ] && [ -f "$O/search.html" ]'
+check "2 .md links -> .html, anchor kept, web link untouched" 'grep -q "href=\"plan.html\"" "$O/index.html" && grep -q "href=\"decisions/0001-x.html#why\"" "$O/index.html" && grep -q "href=\"https://example.com/a.md\"" "$O/index.html"'
+check "3 subfolder page links back up" 'grep -q "href=\"../index.html\"" "$O/decisions/0001-x.html"'
+check "4 link leaving the wiki: plain text by default" 'grep -q "class=\"outside\"" "$O/index.html" && ! grep -q "modules/x" "$O/index.html"'
+check "5 contents box only with 3+ sections" 'grep -q "class=\"toc\"" "$O/plan.html" && ! grep -q "class=\"toc\"" "$O/decisions/0001-x.html"'
+check "6 every page has the CSP (no inline scripts run)" '[ "$(grep -l "Content-Security-Policy" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 4 ] && grep -q "script-src .self.;" "$O/plan.html"'
+check "7 table rendered, title shown once" 'grep -q "<table>" "$O/plan.html" && [ "$(grep -c "The plan</h1>" "$O/plan.html")" -eq 1 ]'
+check "8 search index has every page" '[ "$(grep -o "\"u\":" "$O/search.json" | wc -l)" -eq 3 ]'
+check "9 sidebar marks the current page" 'grep -q "<li class=\"here\"><a href=\"plan.html\">The plan" "$O/plan.html"'
+out=$(PY "$W" "$O" --source-url https://example.org/r/blob/main/wiki/ 2>&1)
+check "10 --source-url: outside link goes to the source" 'grep -q "href=\"https://example.org/r/blob/main/wiki/../modules/x/README.md\"" "$O/index.html"'
+echo "[gone](missing.md)" >> "$W/plan.md"; out=$(PY "$W" "$O" 2>&1); rc=$?
+check "11 broken link: exit 1, named, page still written" '[ $rc -eq 1 ] && [[ "$out" == *"plan.md -> missing.md"* ]] && grep -q "class=\"broken\"" "$O/plan.html"'
+out=$(PY "$T/nowhere" "$O" 2>&1); rc=$?
+check "12 no README.md: usage, exit 2" '[ $rc -eq 2 ]'
+echo "---"; echo "passed $pass, failed $fail"
+[ "$fail" -eq 0 ]
