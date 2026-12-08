@@ -19,6 +19,8 @@ if p.startswith("repos/o/r/issues?"):
       {"number": 2, "title": "needs you", "labels": [], "updated_at": "2026-01-02T00:00:00Z"},
       {"number": 3, "title": "a PR", "labels": [], "updated_at": "2026-01-03T00:00:00Z", "pull_request": {}},
       {"number": 4, "title": "P0 next", "labels": [{"name": "P0"}], "updated_at": "2026-01-01T00:00:00Z"}]))
+elif p.startswith("repos/o/r/labels"):
+    print(json.dumps([{"name": "P2"}, {"name": "project:alpha"}, {"name": "project:beta"}, {"name": "bug"}]))
 elif p.startswith("repos/o/r/issues/comments?"):  # newest first
     print(json.dumps([
       {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "my answer: yes"},
@@ -46,7 +48,7 @@ out=$(curl -s $U/api/list)
 check "1 list: waiting first, then Next by P (P0 before P2), no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[2, 4, 1]" ]'
 check "2 red dot: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, True, False]" ]'
 page=$(curl -s $U/)
-check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head{position:sticky"'
+check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
 TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
@@ -77,6 +79,21 @@ code() { curl -s -o /dev/null -w '%{http_code}' --path-as-is "$U$1"; }
 check "W1 wiki copy served: /wiki/ and a sub-folder index" '[ "$(curl -s $U/wiki/)" = "<p>wiki home</p>" ] && [ "$(curl -s $U/wiki/sub/)" = "<p>deep</p>" ] && curl -s -D - -o /dev/null $U/wiki/ | grep -q "img-src"'
 check "W2 no escaping the folder: .., %2e%2e, symlink out, odd file types -> 404" '[ "$(code /wiki/../tests)" = 404 ] && [ "$(code /wiki/%2e%2e/outside/s.html)" = 404 ] && [ "$(code /wiki/link.html)" = 404 ] && [ "$(code /wiki/a.sh)" = 404 ]'
 check "W3 todo page links to the wiki, no inline style (CSP)" 'curl -s $U/ | grep -q "id=\"wikilink\" href=\"wiki/\"" && ! curl -s $U/ | grep -q "style="'
+check "N1 labels: only project:* labels, sorted" '[ "$(curl -s $U/api/labels)" = "[\"project:alpha\", \"project:beta\"]" ]'
+np() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/new; }
+rm -f "$POSTED"
+out=$(np '{"title":"x","prio":"P2","project":"project:alpha","token":"wrong"}')
+check "N2 new issue, wrong token: 403, nothing posted" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
+out=$(np "{\"title\":\"x\",\"prio\":\"P2\",\"project\":\"project:nope\",\"token\":\"$TOK\"}")
+check "N3 unknown project: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(np "{\"title\":\"x\",\"prio\":\"P9\",\"project\":\"project:alpha\",\"token\":\"$TOK\"}")
+check "N4 bad priority: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(np "{\"title\":\"  \",\"prio\":\"P2\",\"project\":\"project:alpha\",\"token\":\"$TOK\"}")
+check "N5 empty title: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
+check "N6 good: issue created with title, body, P + project labels" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED"'
+check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\""'
+rm -f "$POSTED"
 
 check "R7 page source is ASCII only (emoji as escapes)" '! LC_ALL=C grep -q -P "[^\x00-\x7F]" "$S"'
 rm -f "$POSTED"

@@ -85,6 +85,12 @@ def open_asks():
     return out
 
 
+def project_labels():
+    """The repo's project:NAME labels (#79: the new-issue form offers these)."""
+    return sorted(l["name"] for l in gh(f"repos/{REPO}/labels?per_page=100")
+                  if l.get("name", "").startswith("project:"))
+
+
 def issue_list():
     st = board()
     asks = open_asks()
@@ -126,22 +132,31 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a></h1><ul id="list"></ul>
+<body data-token="{token}"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a><button id="new" title="New issue">+</button></h1>
+<div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
+<input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
+<label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
+<label>Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <textarea id="text" rows="3" placeholder="Type an answer"></textarea>
 <button id="send">Send</button><p id="msg"></p></div></div>
 <script src="app.js"></script></body></html>"""
 
-CSS = """#wikilink{font-size:.7em;margin-left:.5em}
+CSS = """#wikilink{font-size:.7em;margin-left:.5em}h1{position:relative;padding-right:2.5em}
+#new{position:absolute;right:0;top:-.1em;font-size:1.4em;width:1.8em;height:1.8em;border:0;border-radius:50%;background:#2f4f7f;color:#fff}
+#newmodal{position:fixed;inset:0;background:#0006}#newbox{background:#fff;position:absolute;inset:4% 3%;overflow-y:auto;
+overscroll-behavior:contain;padding:0 .8em .8em;border-radius:8px}#newbox input,#newbox textarea,#newbox select{width:100%;
+font-size:1em;margin:.3em 0;padding:.5em;box-sizing:border-box}#newbox label{display:block;margin:.4em 0}
+#ncreate{display:block;width:100%;font-size:1.1em;margin:.6em 0;padding:1em;border:0;border-radius:6px;color:#fff;background:#2e5e34}
 html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em}body.lock{overflow:hidden;position:fixed;width:100%}h1{font-size:1.2em}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid #ddd;display:flex;gap:.5em}
 .dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}
 .nodot{width:.7em;flex:none}#modal{position:fixed;inset:0;background:#0006}
 #box{background:#fff;position:absolute;inset:4% 3%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:0 .8em .8em;border-radius:8px}
-#head{position:sticky;top:0;background:#fff;padding:.6em 0;border-bottom:1px solid #ddd;z-index:1}
-#head h2{font-size:1.05em;margin:.2em 0}#close{float:right;font-size:1.2em;padding:.2em .7em}
+#head,#nhead{position:sticky;top:0;background:#fff;padding:.6em 0;border-bottom:1px solid #ddd;z-index:1}
+#head h2,#nhead h2{font-size:1.05em;margin:.2em 0}#close{float:right;font-size:1.2em;padding:.2em .7em}
 .c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid #eee;padding:.5em 0}.claude{background:#f4f7ff}
 small{color:#666;display:block}#ask button,#send{display:block;width:100%;font-size:1.1em;margin:.4em 0;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}
 .re button{border:1px solid #ddd;background:#fff;border-radius:12px;margin:.3em .2em 0 0;padding:.15em .45em;font-size:.95em}
@@ -180,6 +195,14 @@ function send(text){if(!text.trim())return;$("msg").textContent="sending...";
  body:JSON.stringify({n:cur,text:text,token:T})}).then(function(r){
  $("msg").textContent=r.ok?"sent":"failed ("+r.status+")";if(r.ok){$("text").value="";setTimeout(function(){open_(cur);load()},800)}})}
 $("send").onclick=function(){send($("text").value)};
+$("new").onclick=function(){$("nmsg").textContent="";fetch("api/labels").then(function(r){return r.json()}).then(function(L){
+ var S=$("nproj");S.textContent="";L.forEach(function(l){S.appendChild(el("option","",l))});
+ if(!$("newmodal").hidden)return;Y=window.scrollY;document.body.style.top=-Y+"px";document.body.className="lock";$("newmodal").hidden=false;$("ntitle").focus()})};
+$("newclose").onclick=function(){$("newmodal").hidden=true;document.body.className="";document.body.style.top="";window.scrollTo(0,Y)};
+$("ncreate").onclick=function(){if(!$("ntitle").value.trim()){$("nmsg").textContent="title needed";return}$("nmsg").textContent="creating...";
+ fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:$("ntitle").value,
+ body:$("nbody").value,prio:$("nprio").value,project:$("nproj").value,token:T})}).then(function(r){return r.json().then(function(d){
+ if(r.ok){$("nmsg").textContent="created #"+d.n;$("ntitle").value="";$("nbody").value="";load()}else{$("nmsg").textContent="failed: "+(d.error||r.status)}})})};
 $("close").onclick=function(){$("modal").hidden=true;document.body.className="";document.body.style.top="";window.scrollTo(0,Y);load()};
 var Y=0;
 load()})();"""
@@ -214,6 +237,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.out(404, "not found", "text/plain")
                 with open(f, "rb") as fh:
                     return self.out(200, fh.read(), WIKI_TYPES[os.path.splitext(f)[1]], WIKI_CSP)
+            if p == "/api/labels":
+                return self.out(200, json.dumps(project_labels()))
             if p == "/api/list":
                 return self.out(200, json.dumps(issue_list()))
             m = re.fullmatch(r"/api/issue/(\d+)", p)
@@ -224,7 +249,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.out(404, '{"error":"not found"}')
 
     def do_POST(self):
-        if self.path not in ("/api/reply", "/api/react"):
+        if self.path not in ("/api/reply", "/api/react", "/api/new"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -236,6 +261,21 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(400, '{"error":"bad json"}')
         if not secrets.compare_digest(str(d.get("token", "")), TOKEN):
             return self.out(403, '{"error":"token"}')
+        if self.path == "/api/new":  # #79: new issue from the app
+            title = " ".join(str(d.get("title", "")).split())[:200]
+            body, prio, proj = str(d.get("body", ""))[:20000], d.get("prio"), d.get("project")
+            try:
+                ok_proj = proj in project_labels()
+            except RuntimeError as e:
+                return self.out(502, json.dumps({"error": str(e)}))
+            if not title or prio not in ("P0", "P1", "P2", "P3", "P4") or not ok_proj:
+                return self.out(400, '{"error":"title, priority and project needed"}')
+            try:
+                r = gh("-X", "POST", f"repos/{REPO}/issues", "-f", "title=" + title, "-f", "body=" + body,
+                       "-f", "labels[]=" + prio, "-f", "labels[]=" + proj)
+            except RuntimeError as e:
+                return self.out(502, json.dumps({"error": str(e)}))
+            return self.out(200, json.dumps({"ok": True, "n": (r or {}).get("number")}))
         if self.path == "/api/react":  # #69: emoji reaction on a comment
             num, cid, what = d.get("n"), d.get("id"), d.get("content")
             if what not in REACTIONS or not isinstance(num, int) or not (
