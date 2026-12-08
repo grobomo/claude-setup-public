@@ -1,0 +1,8 @@
+# Claude Code from Anthropic's signed dnf repo, run by its own account
+# (#68; same package as the builder server; decision 0024).
+vps_claude_user: claude
+vps_claude_repo: https://downloads.claude.ai/claude-code/rpm/stable
+vps_claude_key_url: https://downloads.claude.ai/keys/claude-code.asc
+# Published fingerprint (code.claude.com docs; also pinned in
+# modules/claude/install/verify-claude-code-install.sh).
+vps_claude_key_fpr: 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE

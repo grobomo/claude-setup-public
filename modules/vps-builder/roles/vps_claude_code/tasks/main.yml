@@ -1,0 +1,36 @@
+- name: Anthropic signing key, only if its fingerprint is the published one
+  ansible.builtin.rpm_key:
+    key: "{{ vps_claude_key_url }}"
+    fingerprint: "{{ vps_claude_key_fpr }}"
+    state: present
+
+- name: Claude Code dnf repo (signature checked)
+  ansible.builtin.yum_repository:
+    name: claude-code
+    description: Claude Code
+    baseurl: "{{ vps_claude_repo }}"
+    gpgcheck: true
+    gpgkey: "{{ vps_claude_key_url }}"
+
+- name: Claude Code package
+  ansible.builtin.dnf:
+    name: claude-code
+    state: present
+
+- name: Claude's own account (no admin group, no sudo)
+  ansible.builtin.user:
+    name: "{{ vps_claude_user }}"
+    shell: /bin/bash
+    create_home: true
+    password: "!"
+    update_password: on_create
+
+- name: Home private
+  ansible.builtin.file:
+    path: "/home/{{ vps_claude_user }}"
+    mode: "0700"
+
+- name: Its services keep running without a login (linger)
+  ansible.builtin.command: loginctl enable-linger {{ vps_claude_user }}
+  args:
+    creates: "/var/lib/systemd/linger/{{ vps_claude_user }}"

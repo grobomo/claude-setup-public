@@ -16,3 +16,4 @@
     - { role: vps_firewall, tags: [firewall] }
     - { role: vps_selinux, tags: [selinux] }
     - { role: vps_cis_baseline, tags: [cis] }
+    - { role: vps_claude_code, tags: [claude_code] }

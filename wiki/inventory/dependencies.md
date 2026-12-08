@@ -33,6 +33,7 @@ Everything we did not write. One row per component. A component is added only af
 | rhel-system-roles | 2.4.2-0.1.el10 (control node) | AlmaLinux AppStream (Red Hat's supported Ansible roles: sshd, firewall, selinux, journald, auditd, sudo, timesync, logging, aide, ...) | distro trust (gpgcheck); needs ansible-core | rpm database | modules/vps-builder (planned) | [0029](../decisions/0029-ansible-for-vps-builder.md); installed 2026-12-08 02:01 |
 | AlmaLinux packages | as installed | AlmaLinux repos | GPG-signed (`gpgcheck=1` in `/etc/dnf/dnf.conf`) | rpm database | the server | distro trust |
 | openscap-scanner + scap-security-guide | distro, as installed (1.4.6-1.el10_3.alma.1 0.1.82-2.el10_2.alma.4) | AlmaLinux 10 AppStream | dnf GPG-signed packages | distro (rpm -V) | CIS scan here; role vps_cis_baseline on VPSes (oscap --remediate, SSG's own fixes) | 2026-12-08: official AlmaLinux packages (rule 6: distro repo); no third-party collections needed |
+| claude-code (rpm) | 2.1.332 (builder server + vps2) | Anthropic dnf repo downloads.claude.ai/claude-code/rpm/stable | dnf gpgcheck=1; key fingerprint 31DDDE24...1A7ECACE pinned (rpm_key fingerprint; wrong one fails on fresh import, tested 2026-12-08) | repo signature | Claude Code (#40 here, role vps_claude_code on VPSes) | 2026-12-08: vendor's own signed repo (rule 6); same key as the verified native installer |
 
 ## How to check for known vulnerabilities
 
