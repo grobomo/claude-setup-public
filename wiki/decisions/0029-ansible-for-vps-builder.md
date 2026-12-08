@@ -35,3 +35,8 @@ C. Third-party hardening roles (konstruktoid, dev-sec,
 Community opinion (Reddit; not docs): r/selfhosted threads 1qu3b5w
 (most: worth it even for 1-2 servers), 1dycm16 (one firsthand: cost
 more than it saved), 1trf6tu (supply-chain worry about devsec).
+
+Update 2026-12-08 (same day, before any build): also `rhel-system-roles`
+2.4.2 (AppStream): Red Hat's supported roles for sshd, firewall, selinux,
+journald, auditd, sudo, timesync, logging. Our roles become thin layers
+of our settings over these; still no third-party code.

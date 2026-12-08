@@ -513,6 +513,8 @@ CI was blocked, so the root-only maintenance tests ran locally:
 - `--memory-swap` equal to `--memory` = no swap for the container: if
   dnf runs out, only the container's process dies, not the server.
 - Mount the whole repo, not one module (installers use repo paths).
+- UPDATE 2026-12-08: SELinux is on now, so `:Z` relabels the real repo
+  (lesson 62). Copy the repo to the scratch folder and mount the copy.
 - Natural break-it for a behaviour change: run the new tests against
   the OLD script (the installed root copy); only the new case fails.
 - Same bug class as lesson 40, third place: "wait for the lock" is not
@@ -681,3 +683,13 @@ did nothing: that type is "customizable", so it needs `-F` (man
 restorecon). Rule: copy the files to a scratch folder and mount THAT with `:Z`;
 never a repo or home folder. If it happened: `restorecon -RF DIR`,
 then check with `ls -Z`.
+
+## Lesson 63: a host key change stops everything until a human explains it (2026-12-08)
+Mid-build, ssh refused vps2: all three host keys were new. My first
+guess (a bad known_hosts copy) was wrong; checking showed the keys
+really changed, and the SSH version jumped from 8.7 (el9) to 9.9
+(el10): most likely the VPS was reinstalled. Strict host key checking
+did its job: no login, no command reached the new host. Rule: never
+"fix" this with ssh-keygen -R or accept-new on your own. Gather facts
+without logging in (`ssh-keyscan`, `ssh -v` shows the remote version),
+ask the owner, and compare the fingerprint with the provider console.

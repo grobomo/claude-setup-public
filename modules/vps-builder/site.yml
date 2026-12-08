@@ -1,0 +1,14 @@
+# Build or update a server. One role per component, in order.
+#   ansible-playbook site.yml --check --diff     dry run, changes nothing
+#   ansible-playbook site.yml --tags firewall    one component only
+#   ansible-playbook site.yml -l vps2            one server only
+- name: Secure a server to the claude-setup standard
+  hosts: all
+  become: true
+  roles:
+    - { role: vps_updates, tags: [updates] }
+    - { role: vps_timezone, tags: [timezone] }
+    - { role: vps_journald, tags: [journald, logging] }
+    - { role: vps_auditd, tags: [auditd, logging] }
+    - { role: vps_firewall, tags: [firewall] }
+    - { role: vps_selinux, tags: [selinux] }

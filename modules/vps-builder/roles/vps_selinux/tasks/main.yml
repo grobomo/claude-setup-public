@@ -1,0 +1,15 @@
+- name: Read the SELinux mode
+  ansible.builtin.command: getenforce
+  register: vps_selinux_now
+  changed_when: false
+  check_mode: false
+
+- name: Disabled -> permissive + relabel (our tested script)
+  ansible.builtin.script: "{{ playbook_dir }}/../hardening/selinux/set-selinux-mode.sh permissive"
+  when: vps_selinux_now.stdout == "Disabled"
+  register: vps_selinux_set
+
+- name: Reboot to relabel (it reboots once more by itself)
+  ansible.builtin.reboot:
+    reboot_timeout: 1800
+  when: vps_selinux_reboot and vps_selinux_set is changed

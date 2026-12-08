@@ -1,0 +1,4 @@
+# This role only takes SELinux to PERMISSIVE (logs, blocks nothing).
+# Enforcing is a separate, supervised step: set-selinux-mode.sh trial
+# (modules/hardening/selinux), after the denials review.
+vps_selinux_reboot: true

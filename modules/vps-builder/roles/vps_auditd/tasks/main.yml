@@ -1,0 +1,30 @@
+# Same rules as modules/hardening/logging/50-claude-setup-watch.rules.in,
+# in the auditd system role's format. Search: ausearch -k KEY -i
+- name: Audit rules + log group (rhel-system-roles auditd)
+  ansible.builtin.include_role:
+    name: redhat.rhel_system_roles.auditd
+  vars:
+    auditd_log_group: "{{ vps_auditd_log_group }}"
+    auditd_rules: "{{ vps_auditd_watch_rules + vps_auditd_home_rules + vps_auditd_exec_rules }}"
+    vps_auditd_watch_rules:
+      - { action: always, filter: exit, arch: b64, path: /etc/sudoers, permission: [write, attribute_change], keyname: sudoers }
+      - { action: always, filter: exit, arch: b64, dir: /etc/sudoers.d, permission: [write, attribute_change], keyname: sudoers }
+      - { action: always, filter: exit, arch: b64, path: /etc/passwd, permission: [write, attribute_change], keyname: identity }
+      - { action: always, filter: exit, arch: b64, path: /etc/shadow, permission: [write, attribute_change], keyname: identity }
+      - { action: always, filter: exit, arch: b64, path: /etc/group, permission: [write, attribute_change], keyname: identity }
+      - { action: always, filter: exit, arch: b64, path: /etc/gshadow, permission: [write, attribute_change], keyname: identity }
+      - { action: always, filter: exit, arch: b64, dir: /etc/ssh, permission: [write, attribute_change], keyname: sshd }
+      - { action: always, filter: exit, arch: b64, dir: /root/.ssh, permission: [write, attribute_change], keyname: sshkeys }
+      - { action: always, filter: exit, arch: b64, dir: /etc/audit, permission: [write, attribute_change], keyname: auditconf }
+      - { action: always, filter: exit, arch: b64, syscall: [init_module, finit_module, delete_module], keyname: modules }
+    vps_auditd_home_rules: "{{ [{'action': 'always', 'filter': 'exit', 'arch': 'b64', 'dir': '/home/' ~ vps_admin_user ~ '/.ssh', 'permission': ['write', 'attribute_change'], 'keyname': 'sshkeys'}] if vps_admin_user is defined else [] }}"
+    vps_auditd_exec_rules:
+      - { action: always, filter: exit, arch: [b64, b32], syscall: execve, field: [euid=0, auid>=1000, auid!=unset], keyname: rootcmd }
+
+- name: Audit log folder readable by the log group (auditd keeps it 0700)
+  ansible.builtin.file:
+    path: /var/log/audit
+    state: directory
+    owner: root
+    group: "{{ vps_auditd_log_group }}"
+    mode: "0750"

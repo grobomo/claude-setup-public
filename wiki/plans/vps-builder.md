@@ -51,6 +51,10 @@ mode are exactly that, from distro packages only.
   `roles/<component>/` each with tasks, defaults, README, a `verify`
   task list; `inventory.example` (placeholders; the real inventory
   lives untracked in ~/.config/claude-setup/).
+- Engine parts: `ansible-core` + `rhel-system-roles` (both AppStream):
+  our roles hold our settings and call the system roles
+  (`redhat.rhel_system_roles.sshd`, `.firewall`, `.selinux`,
+  `.journald`, `.auditd`, `.sudo`); built-in modules for the rest.
 - Components (roles), in order: `updates`, `admin_user`, `ssh_keys`,
   `ssh_key_only` (wraps enable-ssh-key-only-login.sh trial),
   `firewall`, `timezone`, `journald`, `auditd_rules`, `selinux`

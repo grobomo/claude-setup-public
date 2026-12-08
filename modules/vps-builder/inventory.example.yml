@@ -1,0 +1,8 @@
+# Copy to ~/.config/claude-setup/vps-inventory.yml and fill in.
+# Placeholders only: never commit real addresses or names.
+all:
+  hosts:
+    vps2:                       # the alias from ~/.ssh/config
+      ansible_user: root        # until the access role closes root login
+  vars:
+    vps_admin_user: USER        # your admin login name

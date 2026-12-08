@@ -1,0 +1,24 @@
+# All package updates; reboot only if needed (dnf needs-restarting -r).
+- name: Install the needs-restarting tool
+  ansible.builtin.dnf:
+    name: dnf-plugins-core
+    state: present
+
+- name: Apply all updates
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+    update_cache: true
+  register: vps_updates_result
+
+- name: Is a reboot needed? (exit 1 = yes)
+  ansible.builtin.command: dnf needs-restarting -r
+  register: vps_updates_restart
+  changed_when: false
+  failed_when: vps_updates_restart.rc not in [0, 1]
+  check_mode: false
+
+- name: Reboot (waits until ssh is back)
+  ansible.builtin.reboot:
+    reboot_timeout: 900
+  when: vps_updates_reboot and vps_updates_restart.rc == 1

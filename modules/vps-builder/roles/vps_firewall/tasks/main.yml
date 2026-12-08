@@ -1,0 +1,7 @@
+# ssh is enabled BEFORE anything is removed, so we never cut ourselves off.
+- name: Firewall on, ssh allowed (rhel-system-roles firewall)
+  ansible.builtin.include_role:
+    name: redhat.rhel_system_roles.firewall
+  vars:
+    firewall: "{{ vps_firewall_rules }}"
+    vps_firewall_rules: "{{ [{'service': vps_firewall_services, 'state': 'enabled', 'permanent': true, 'runtime': true}, {'service': vps_firewall_remove_services, 'state': 'disabled', 'permanent': true, 'runtime': true}] }}"

@@ -1,0 +1,3 @@
+# Decision 0019: public zone allows ssh only.
+vps_firewall_services: [ssh]
+vps_firewall_remove_services: [cockpit, dhcpv6-client]

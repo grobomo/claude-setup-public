@@ -1,0 +1,3 @@
+# Defaults for every server; override per host in the inventory.
+vps_timezone: America/Chicago
+vps_admin_group: wheel

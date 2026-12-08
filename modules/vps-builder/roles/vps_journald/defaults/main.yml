@@ -1,0 +1,3 @@
+# Keep logs across reboots; cap disk use (MB). Same as this server's
+# 10-claude-setup-persistent.conf (modules/hardening/logging).
+vps_journald_max_disk_mb: 1024

@@ -1,0 +1,6 @@
+- name: Persistent journal (rhel-system-roles journald)
+  ansible.builtin.include_role:
+    name: redhat.rhel_system_roles.journald
+  vars:
+    journald_persistent: true
+    journald_max_disk_size: "{{ vps_journald_max_disk_mb }}"

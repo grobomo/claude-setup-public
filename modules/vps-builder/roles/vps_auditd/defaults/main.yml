@@ -1,0 +1,2 @@
+# Group that may READ the audit log (digest counts root commands).
+vps_auditd_log_group: wheel

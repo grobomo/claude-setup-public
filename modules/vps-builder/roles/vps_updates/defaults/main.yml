@@ -1,0 +1,2 @@
+# Reboot after updates when the kernel or core libraries changed.
+vps_updates_reboot: true

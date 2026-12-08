@@ -1,0 +1,10 @@
+# Built-in modules only (the timezone module is not in ansible-core).
+- name: Read the current time zone
+  ansible.builtin.command: timedatectl show -p Timezone --value
+  register: vps_tz_now
+  changed_when: false
+  check_mode: false
+
+- name: Set the time zone
+  ansible.builtin.command: timedatectl set-timezone {{ vps_timezone | quote }}
+  when: vps_tz_now.stdout != vps_timezone
