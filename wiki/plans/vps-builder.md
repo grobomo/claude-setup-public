@@ -1,6 +1,6 @@
 # Plan: modular VPS builder (secure a new server to our standard)
 
-Status: draft 2026-12-08, waiting on the user's answers (below).
+Status: accepted 2026-12-08 (engine: [0029](../decisions/0029-ansible-for-vps-builder.md)); question 2 open.
 Card: claude-comms#68. Test bed: the second VPS ("vps2").
 
 ## Goal (user, 2026-12-08)
@@ -65,14 +65,14 @@ mode are exactly that, from distro packages only.
   trials; root login is closed only after the admin user's key login
   is proven from a NEW connection (lesson 8, 55).
 
-## Open questions for the user
-1. Engine: Ansible (A, my pick) or own shell (B)?
+## Decided 2026-12-08 (Claude: easy to undo)
+- Engine: A, Ansible ([0029](../decisions/0029-ansible-for-vps-builder.md)).
+- Admin user: same name as this server, the user's phone + backup keys.
+- Stopgap done 01:20 CST: vps2 password login off (server-changelog).
+
+## Open question for the user
 2. How does the builder get root on vps2 after root login is closed?
    a) (my pick) a `deploy` user, key only, key limited to this
       server's address (`from=`), sudo without password: automation
       works unattended; the risk is that this server's key = root
       there. b) sudo with your password each run (you type it).
-3. Admin user on vps2: same name as here, with your phone + backup
-   keys copied from this server? (my pick: yes)
-4. Stopgap now: turn off password login on vps2 (root keeps key
-   login), before the full build? (my pick: yes, 1 file, tested)

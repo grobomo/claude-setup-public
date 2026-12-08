@@ -56,6 +56,7 @@ Decisions
 - [0025 Two repos: public setup + private claude-comms](decisions/0025-two-repos-public-and-claude-comms.md) (#64) -- superseded by 0026
 - [0027: gsu runs approved plan steps (sudo window v4)](decisions/0027-gsu-runs-approved-steps.md)
 - [0028: Claude posts as its own GitHub machine account](decisions/0028-machine-account-for-claude.md)
+- [0029: Ansible (distro packages only) for the VPS builder](decisions/0029-ansible-for-vps-builder.md)
 - [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 
 Plans
