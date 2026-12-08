@@ -1,7 +1,8 @@
 #!/bin/sh
 # install-ssh-login-alert.sh v1
 # Posts every successful SSH login to one issue in a PRIVATE GitHub
-# repo, @mentioning you, so GitHub Mobile pings your phone (#7). No
+# repo, @mentioning you (#7). Phone push only if gh's token is NOT
+# your own account (GitHub skips your own activity; README). No
 # sshd or PAM change: it only reads the journal, so it can never block
 # or break a login.
 #
@@ -42,7 +43,7 @@ N=$("$GH" api "repos/$REPO/issues?labels=ssh-login&state=open&per_page=10" \
   --jq '[.[] | select(.author_association == "OWNER")][0].number // empty')
 if [ -z "$N" ]; then
   U=$("$GH" issue create -R "$REPO" -l ssh-login -t "SSH logins" \
-    -b "The server comments here on every successful SSH login (install-ssh-login-alert.sh). Subscribed = phone ping.")
+    -b "[claude] The server comments here on every successful SSH login (modules/monitoring/ssh-login-alert).")
   N=${U##*/}
 fi
 echo "alert issue: #$N"

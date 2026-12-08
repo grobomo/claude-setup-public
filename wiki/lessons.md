@@ -647,3 +647,12 @@ Now a PreToolUse hook blocks the plain command and names the safe form.
 Rule: a mistake made twice gets a mechanism (hook, test, script check).
 Tested live with `false && <bad command>`: if the guard had missed, the
 shell would still not have run it.
+
+## Lesson 59: test the last hop: who gets notified, by whom (2026-12-07)
+I shipped SSH login alerts that "ping your phone" via an @mention. The
+server posts with the user's own token, and GitHub never notifies you
+about your own activity (GitHub docs), so no ping would ever arrive.
+Lesson 57 said test the whole loop; I tested up to "comment posted",
+not "phone buzzed". The heartbeat alert works because GitHub's Actions
+bot opens it, a different actor. Rule: an alert path ends at a person;
+name the sender and receiver, and test that last hop or say "untested".

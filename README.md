@@ -44,7 +44,7 @@ Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
 - `monitoring/heartbeat`: **built**. Dead man's switch: the server updates an issue every
   15 min; free CI in your public fork alerts you when it stops.
 - `monitoring/ssh-login-alert`: **built**. Every SSH login -> a comment on an issue in
-  your PRIVATE repo, so your phone pings.
+  your PRIVATE repo (phone push needs a separate posting account).
 - `claude/lock`: **built**, still in `tools/`. One Claude at a time.
 - `claude/research`: **built**, still in `tools/`. Reddit reader wrapper.
 - Everything else: planned, see the project board (`tools/board list`).

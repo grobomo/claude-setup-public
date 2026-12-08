@@ -21,7 +21,8 @@ cursor instead of `journalctl -f` (an outage only delays alerts).
 A user service follows the journal (`journalctl -f -u sshd`) and, for
 each "Accepted ... for USER from IP" line, posts a short note to a GitHub
 issue in claude-setup-private (label ssh-login, owner @mentioned so
-GitHub Mobile pings). All logins, the user's included (user, #7).
+GitHub Mobile pings: WRONG when the token is the owner's own, GitHub
+skips your own activity; fix: a machine account, claude-comms#6). All logins, the user's included (user, #7).
 - No PAM or sshd change: cannot block a login, cannot lock anyone out.
 - IPs go only to the PRIVATE repo. Rate limit: max 1 post/min, extra
   logins batched into the next post.

@@ -4,7 +4,8 @@
 Run by a 1-minute user timer. Reads sshd's journal lines since a saved
 cursor (a bookmark into the journal), and for each "Accepted ..." line
 posts ONE comment per run (several logins are batched) to an issue in a
-PRIVATE repo, @mentioning the owner so GitHub Mobile notifies them.
+PRIVATE repo, @mentioning the owner (a push only if the token is not
+the owner's own account: GitHub skips your own activity).
 Failed and invalid attempts are ignored (bots try all day; the daily
 digest counts them). Password logins get a loud warning: with key-only
 login on they should never happen.
