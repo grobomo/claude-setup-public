@@ -542,3 +542,7 @@ files went unnoticed for a day: local ship runs the tests, not the CI
 shellcheck line. The first free run in the public repo caught them.
 Reproduce a CI step locally by running its exact `run:` line
 (`sed -n Np workflow.yml`), not a guess of it.
+Also: CI stops at the first failing `run:` line, so later lines' findings
+only show on the next run (fix, push, repeat). And the versions differ:
+CI shellcheck 0.11.0 vs 0.10.0 here, with different findings. CI is the
+gate; a local run is a preview, not proof.

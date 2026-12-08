@@ -141,7 +141,7 @@ a=$($S review-due); b=$($S review-due)
 check "19 review-due queues one item, never two" '[[ "$a" == "review queued" && "$b" == *"already queued"* ]]'
 out=$($S next)
 check "20 next gives the review with its steps" '[[ "$out" == "ITEM 1"*"review"*"github-review-report"* ]]'
-out=$($S done 1 "all checked"); st=$($S status)
+out=$($S "done" 1 "all checked"); st=$($S status)
 check "20b done with text: nothing queued for GitHub (local item)" '[[ "$out" == "item 1 done" && "$st" == *"outbox 0"* ]]'
 check "21 after done, the next review can be queued" '[ "$($S review-due)" = "review queued" ]'
 echo "---"; echo "passed $pass, failed $fail"
