@@ -8,6 +8,8 @@ Cards are issues in REPO; the column is the Project's Status field.
   board answered N                  user commented on #N: -> Next (unless Now/Next/Done)
   board focus N [N ...]             working on #N: -> Now; other Now cards -> Next
   board adopt N                     put existing issue #N on the board (Inbox)
+  board verify N [NOTE]             shipped: #N -> Verify, QA due in QA_HOURS (24)
+  board qa-due                      Verify cards whose watch is over (no gh calls)
   board list [STATUS ...]           list cards, e.g. board list Inbox Now
   board news                        user's new comments + new Inbox cards
   board lint                        stale cards (LINT_DAYS, 3), likely duplicates,
@@ -19,19 +21,22 @@ login, because Claude uses the user's gh login); news skips those.
 
 Config (untracked, KEY=VALUE): ~/.config/claude-setup/board.env
   REPO=OWNER/REPO   PROJECT_OWNER=@me   PROJECT=1   DOING=1
-Statuses: Inbox, Now, Next, "Waiting on user", Parked (paused until a date or
+Statuses: Inbox, Now, Next, "Waiting on user", Verify (QA watch, #83), Parked (paused until a date or
 decision), Done, Backlog (= no Status).
-Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file).
+Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file),
+BOARD_QA (QA watch rows: issue TAB due-epoch TAB note), QA_HOURS.
 """
 import json
 import os
 import subprocess
 import sys
+import time
 
 CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
 GH = os.environ.get("GH", "gh")
 SEEN = os.environ.get("BOARD_SEEN", os.path.expanduser("~/.local/state/claude-setup/board-seen.json"))
 MARK = "[claude]"
+QA = os.environ.get("BOARD_QA", os.path.expanduser("~/.local/state/claude-setup/qa-watch.tsv"))
 
 
 def die(msg, code=1):
@@ -230,7 +235,7 @@ class Board:
         if not moved:
             print(" ".join(f"#{n}" for n in numbers) + " already Now")
 
-    def move(self, number, status):
+    def move(self, number, status, say=True):
         name, _ = self.option(status)
         it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
         if it is None:
@@ -240,8 +245,18 @@ class Board:
                 f"'{ASK} ...' marker). Ask first, or pick another column.")
         self.set_status(it["id"], name)
         gh("issue", "close" if name == "Done" else "reopen", "-R", self.c["REPO"], str(number))
-        print(f"#{number} -> {name}")
+        if say:
+            print(f"#{number} -> {name}")
         snapshot_set(number, name, it.get("title"))
+        if name != "Verify":
+            qa_set(number, None)  # watch over (Done) or a problem (Next)
+
+    def verify(self, number, note=""):
+        """#83: shipped and CI green -> Verify; QA watch due in QA_HOURS."""
+        self.move(number, "Verify", say=False)
+        due = int(time.time() + float(os.environ.get("QA_HOURS", "24")) * 3600)
+        qa_set(number, (due, " ".join(note.split())))
+        print(f"#{number} -> Verify (QA due {time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(due))})")
 
     def list(self, statuses):
         want = [self.option(s)[0] for s in statuses] if statuses else None
@@ -253,6 +268,35 @@ class Board:
         rows.sort(key=lambda i: (order.get(i.get("status"), 99), i.get("content", {}).get("number", 0)))
         for i in rows:
             print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}")
+
+
+def qa_rows():
+    try:
+        with open(QA) as f:
+            return [l.rstrip("\n").split("\t", 2) for l in f if l.count("\t") >= 2]
+    except OSError:
+        return []
+
+
+def qa_set(number, row):
+    """Replace #N's QA watch row (row = (due, note)), or drop it (None)."""
+    rows = [r for r in qa_rows() if r[0] != str(number)]
+    if row is None and len(rows) == len(qa_rows()):
+        return
+    if row is not None:
+        rows.append([str(number), str(row[0]), row[1]])
+    os.makedirs(os.path.dirname(QA), exist_ok=True)
+    with open(QA + ".tmp", "w") as f:
+        f.writelines("\t".join(r) + "\n" for r in rows)
+    os.replace(QA + ".tmp", QA)
+
+
+def qa_due():
+    now = time.time()
+    for n, due, note in qa_rows():
+        if due.isdigit() and int(due) <= now:
+            t = time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(int(due)))
+            print(f"#{n} QA due {t}: {note}".rstrip(": "))
 
 
 SNAP_STATUSES = ("Now", "Next", "Waiting on user")  # what the wake timer snapshots
@@ -372,8 +416,11 @@ def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
         return 0 if a else 2
-    b = Board()
     cmd = a[0]
+    if cmd == "qa-due" and len(a) == 1:
+        qa_due()
+        return 0
+    b = Board()
     if cmd == "now" and len(a) == 2:
         b.now(a[1])
     elif cmd == "add" and len(a) in (3, 4):
@@ -386,6 +433,8 @@ def main(a):
         b.adopt(a[1].lstrip("#"))
     elif cmd == "move" and len(a) == 3:
         b.move(a[1].lstrip("#"), a[2])
+    elif cmd == "verify" and len(a) in (2, 3) and a[1].lstrip("#").isdigit():
+        b.verify(a[1].lstrip("#"), a[2] if len(a) == 3 else "")
     elif cmd == "list":
         b.list(a[1:])
     elif cmd == "news" and len(a) == 1:
@@ -393,7 +442,7 @@ def main(a):
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|move|list|news|lint (board --help)", 2)
+        die("usage: board now|add|move|verify|qa-due|list|news|lint (board --help)", 2)
     return 0
 
 

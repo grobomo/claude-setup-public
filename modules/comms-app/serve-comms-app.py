@@ -492,7 +492,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <textarea id="text" rows="3" placeholder="Type an answer"></textarea>
-<button id="send">Send</button><p id="msg"></p></div></div>
+<button id="send">Send</button><p id="msg"></p><button id="back">&lt; Back</button></div></div>
 <script src="app.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chipon:#e6efff}
@@ -526,6 +526,8 @@ body.conv #close{float:left;border:0;background:none;font-size:1.8em;line-height
 body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;padding:.45em .8em;margin:.35em 0;margin-left:auto;background:#2f7cf6;color:#fff}
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
+#back{display:none}
+body.conv #back{display:block;width:100%;margin-top:.8em;padding:.6em;font-size:1em;border:0;border-radius:.6em;background:var(--chipon);color:#2f7cf6}
 #setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}
 #ask button,#send,#ncreate{display:block;width:100%;font-size:1.1em;margin:.4em 0;padding:1em;border:0;border-radius:6px;
@@ -593,8 +595,10 @@ $("mode").onclick=function(){var d=document.body.classList.toggle("dark");localS
 $("refresh").onclick=function(){load(1)};
 $("sclr").onclick=function(){$("sq").value="";filter();$("sq").focus()};
 $("sq").oninput=filter;
-var CONV=localStorage.getItem("conv")=="1";document.body.classList.toggle("conv",CONV);$("convview").checked=CONV;
-$("convview").onchange=function(){CONV=this.checked;localStorage.setItem("conv",CONV?"1":"0");document.body.classList.toggle("conv",CONV)};
+var CONV=localStorage.getItem("conv")=="1";$("convview").checked=CONV;
+function conv(){document.body.classList.toggle("conv",CONV);$("close").textContent=CONV?"<":"x";$("close").setAttribute("aria-label",CONV?"Back":"Close")}conv();
+$("convview").onchange=function(){CONV=this.checked;localStorage.setItem("conv",CONV?"1":"0");conv()};
+$("back").onclick=function(){$("close").click()};
 $("gear").onclick=function(){if($("setmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("setmodal").hidden=false}};
 $("setclose").onclick=function(){$("setmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
 $("new").onclick=function(){$("nmsg").textContent="";

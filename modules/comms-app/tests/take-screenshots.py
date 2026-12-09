@@ -49,6 +49,18 @@ def shots(page, mode):
     page.click("#sclr")
     if page.input_value("#sq") != "" or not page.is_hidden("#sclr"):
         raise SystemExit("search x did not clear the box")
+    # #88: conversation view: top button is "<", Back button under
+    # the chat closes the thread.
+    page.evaluate("localStorage.setItem('conv','1')"); page.reload()
+    page.click("#list li:has-text('needs you')")
+    page.wait_for_selector("#comments >> text=c5")
+    if page.inner_text("#close") != "<":
+        raise SystemExit("conv view: top button is not <")
+    page.evaluate("scrollTo(0,0)"); snap("9-conv")
+    page.click("#back")
+    if not page.is_hidden("#modal"):
+        raise SystemExit("Back button did not close the thread")
+    page.evaluate("localStorage.removeItem('conv')")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")

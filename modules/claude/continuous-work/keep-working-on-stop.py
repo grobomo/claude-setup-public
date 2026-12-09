@@ -197,9 +197,33 @@ def restart_hint():
             "for a fresh context. Mid-task: finish the task first.")
 
 
+def headless():
+    """#84: True when the Claude that runs this hook was started with
+    -p/--print (a one-shot run, e.g. a haiku summary). Those must not
+    get GitHub items or keep-working blocks. Walks up the parent
+    processes via /proc to the first one named claude (argv[0], or
+    argv[1] for a script run by its interpreter). Unknown -> False."""
+    try:
+        pid = os.getppid()
+        for _ in range(8):
+            if pid <= 1:
+                return False
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = f.read().decode(errors="replace").split("\0")
+            if any(os.path.basename(a) == "claude" for a in argv[:2]):
+                return "-p" in argv or "--print" in argv
+            with open(f"/proc/{pid}/stat") as f:
+                pid = int(f.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return False
+
+
 def main():
     try:
         data = json.load(sys.stdin)
+        if headless():
+            return 0
         msg = data.get("last_assistant_message") or ""
         sid = str(data.get("session_id", "?"))[:8]
         rc, item = secretary_item()

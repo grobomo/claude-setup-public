@@ -66,6 +66,15 @@ check "7 no message at all -> blocked" '[[ "$out" == *block* ]]'
 printf 'ITEM 4 (2 more waiting): #10 comment\nYes after hardening works\n' > "$T/sec-out"
 out=$(stop "$(js $'All done.\nWAITING: user')")
 check "5k one GitHub item: stop blocked, the item in the reason" '[[ "$out" == *block* && "$out" == *"ITEM(S) FROM THE USER"* && "$out" == *"Yes after hardening works"* && "$out" == *"secretary done"* ]]'
+# #84: a headless run (claude -p, e.g. a haiku summary) must get
+# nothing: the item stays for the work session. Fake "claude" parent.
+printf '#!/bin/bash\npython3 -I "%s"\n' "$S" > "$T/claude"; chmod +x "$T/claude"
+out=$(js $'All done.' | "$T/claude" -p "summarize")
+check "5hl headless claude -p parent: no item, no block (#84)" '[ -z "$out" ]'
+out=$(js $'All done.' | "$T/claude" --print "x")
+check "5hl2 --print too: no block (#84)" '[ -z "$out" ]'
+out=$(js $'All done.\nWAITING: user' | "$T/claude" "Fresh session")
+check "5hl3 interactive claude parent: item still handed over" '[[ "$out" == *"ITEM(S) FROM THE USER"* ]]'
 printf 'BLOCKED: a reply to #10 has not reached GitHub (HTTP 502)\n' > "$T/sec-out"; echo 3 > "$T/sec-rc"
 out=$(stop "$(js $'All done.\nWAITING: user')")
 check "5k2 relay failing: stop blocked with BLOCKED text" '[[ "$out" == *block* && "$out" == *"RELAY FAILING"* && "$out" == *"HTTP 502"* ]]'
@@ -108,9 +117,13 @@ F=$HERE/show-session-facts.sh
 mkdir -p "$T/p/wiki"; printf '# TODO\n## Now\n- [ ] first task\n- [x] done task\n## Next\n- [ ] later task\n' > "$T/p/wiki/todo.md"
 out=$(PROJECT_DIR=$T/p sh "$F"); rc=$?
 check "9 facts: exit 0; todo.md not read (board is the only list)" '[ $rc -eq 0 ] && [[ "$out" != *"first task"* ]] && [[ "$out" != *"todo.md"* ]]'
-printf '#!/bin/sh\necho "#5 [Inbox] user card"\n' > "$T/board-list"; chmod +x "$T/board-list"
+printf '#!/bin/sh\n[ "$1" = list ] && echo "#5 [Inbox] user card"\nexit 0\n' > "$T/board-list"; chmod +x "$T/board-list"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-list sh "$F")
 check "9b facts: board Inbox shown" '[[ "$out2" == *"Board (Inbox first"* && "$out2" == *"#5 [Inbox] user card"* ]]'
+printf '#!/bin/sh\n[ "$1" = qa-due ] && { echo "#9 QA due 2026-12-10 03:00 CST: search"; exit 0; }\necho "#5 [Inbox] user card"\n' > "$T/board-qa"; chmod +x "$T/board-qa"
+out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-qa sh "$F")
+check "9d facts: due QA watches listed (#83)" '[[ "$out2" == *"QA watch due"*"#9 QA due"*"search"* ]]'
+check "9e facts: no due watch -> no QA line" '[[ "$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-list sh "$F")" != *"QA watch"* ]]'
 echo "waiting 2, given 0, outbox 0, failing no, oldest 3 min" > "$T/sec-out"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F"); rm -f "$T/sec-out"
 check "9e facts: secretary queue, no Monitor watch (usage, #72)" '[[ "$out2" == *"Secretary queue: waiting 2"* && "$out2" == *"Do NOT start a Monitor watch"* && "$out2" != *"secretary watch"* ]]'

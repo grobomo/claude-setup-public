@@ -10,6 +10,7 @@ T=$(mktemp -d)
 # Clean up even when interrupted (Lesson 28).
 trap 'rm -rf "$T"' EXIT INT TERM
 export BOARD_SNAPSHOT=$T/snap; echo '#7 [Next] old card' > "$T/snap"
+export BOARD_QA=$T/qa.tsv
 export SECRETARY_DB=$T/none.db BOARD_CONFIG=$T/board.env GH=$T/gh STATE=$T/state.json BOARD_SEEN=$T/seen.json
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
@@ -21,8 +22,8 @@ S = os.environ["STATE"]
 st = json.load(open(S)) if os.path.exists(S) else {"issues": {}, "items": [], "calls": []}
 a = sys.argv[1:]
 st["calls"].append(a)
-def opt(name): return {"Inbox": "o1", "Now": "o2", "Next": "o3", "Waiting on user": "o4", "Done": "o5"}[name]
-names = {"o1": "Inbox", "o2": "Now", "o3": "Next", "o4": "Waiting on user", "o5": "Done"}
+def opt(name): return {"Inbox": "o1", "Now": "o2", "Next": "o3", "Waiting on user": "o4", "Done": "o5", "Verify": "o6"}[name]
+names = {"o1": "Inbox", "o2": "Now", "o3": "Next", "o4": "Waiting on user", "o5": "Done", "o6": "Verify"}
 def arg(k): return a[a.index(k) + 1]
 out = ""
 if os.environ.get("FAKE_GH_FAIL"): print("fake gh: down", file=sys.stderr); sys.exit(1)
@@ -31,7 +32,7 @@ if a[:2] == ["api", "graphql"]:
     proj = {}
     if 'field(name:"Status")' in q:
         proj = {"id": "P1", "field": {"id": "F1", "options": [{"name": n, "id": opt(n)}
-                for n in ["Inbox", "Now", "Next", "Waiting on user", "Done"]]}}
+                for n in ["Inbox", "Now", "Next", "Waiting on user", "Verify", "Done"]]}}
     if "items(" in q:
         proj["items"] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
             {"id": i["id"], "updatedAt": i.get("updated", "2026-01-01T00:00:00Z"), "content": {"number": int(i["n"]), "title": st["issues"][i["n"]]["title"], "state": st["issues"][i["n"]].get("state", "OPEN")},
@@ -179,5 +180,19 @@ out=$($B focus 90 2>&1); rc=$?
 check "33 focus: #90 -> Now, other Now card #91 -> Next (#87)" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* && "$out" == *"#91 -> Next (not active)"* ]] && [ "$($B list Now)" = "$($B list Now | grep "^#90 ")" ] && $B list Next | grep -q "^#91 "'
 out=$($B focus 90 2>&1)
 check "34 focus again: nothing to move" '[ "$out" = "#90 already Now" ]'
+# #83: QA watch. verify -> Verify + due row; qa-due lists due rows only.
+out=$(QA_HOURS=0 $B verify 90 "search bar" 2>&1); rc=$?
+check "35 verify: card -> Verify, due row written (#83)" '[ $rc -eq 0 ] && [[ "$out" == "#90 -> Verify (QA due "* ]] && $B list Verify | grep -q "^#90 " && grep -q "^90	.*	search bar$" "$BOARD_QA"'
+out=$($B verify 91 2>&1)
+check "36 verify again later: one row per card, default 24 h" '[ $(grep -c "" "$BOARD_QA") = 2 ] && [ $(( $(awk -F"\t" "\$1==91{print \$2}" "$BOARD_QA") - $(date +%s) )) -gt 86000 ]'
+n=$(grep -c "" "$T/state.json"); calls_before=$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))[\"calls\"]))" "$STATE")
+out=$($B qa-due 2>&1); rc=$?
+check "37 qa-due: only due cards, no gh calls" '[ $rc -eq 0 ] && [[ "$out" == "#90 QA due"*"search bar" ]] && [[ "$out" != *"#91"* ]] && [ "$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))[\"calls\"]))" "$STATE")" = "$calls_before" ]'
+QA_HOURS=0 $B verify 90 "again" >/dev/null
+check "38 verify same card twice: row replaced" '[ $(grep -c "^90	" "$BOARD_QA") = 1 ] && grep -q "^90	.*	again$" "$BOARD_QA"'
+$B move 90 Done >/dev/null
+check "39 move off Verify: row removed" '! grep -q "^90	" "$BOARD_QA" && grep -q "^91	" "$BOARD_QA"'
+out=$(BOARD_QA=$T/missing/qa.tsv $B qa-due 2>&1); rc=$?
+check "39b qa-due with no file: silent, ok" '[ $rc -eq 0 ] && [ -z "$out" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

@@ -110,6 +110,12 @@ if [ -n "$B" ]; then
   else
     echo "- Board: could not read it ($(printf '%s' "$out" | head -n 1 | cut -c1-80))"
   fi
+  # QA watch (#83, wiki/plans/qa-watch.md): local file, no gh calls.
+  qa=$(timeout 5 "$B" qa-due 2>/dev/null)
+  if [ -n "$qa" ]; then
+    echo "- QA watch due (check it; then board move N Done with a proof note, or Next):"
+    printf '%s\n' "$qa" | head -n 10 | cut -c1-100 | sed 's/^/    /'
+  fi
 fi
 # Secretary (wiki/plans/github-secretary.md): GitHub items reach Claude
 # one at a time. No Monitor watch (#72: each 30-min expiry cost a full

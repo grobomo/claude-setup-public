@@ -977,3 +977,18 @@ works (it runs through the browser's debug channel, not page eval).
 Fix: poll with `evaluate` plus `wait_for_timeout`. Do not weaken the
 CSP (or use `bypass_csp`) just to please a test: the error proved the
 policy works.
+
+## Lesson: a label name is not the folder name (#83)
+`gh issue edit --add-label project:claude-setup` failed: "not found".
+The repo's label is `project:claude-setup-public` (named after the
+public repo, not the local folder). Check first with
+`gh label list -R OWNER/REPO`; `gh` never creates labels on edit.
+
+## Lesson: adding a board column can wipe every card (#83)
+GitHub's `updateProjectV2Field` replaces the whole option list of a
+single-select field (like Status). An option sent without its `id`
+is a new option, so cards that used the old one lose their status.
+Check the input type first:
+`gh api graphql -f query='{__type(name:"ProjectV2SingleSelectFieldOptionInput"){inputFields{name}}}'`
+Send every existing option with its `id`, add the new one, and diff
+`board list` before and after (88 cards, no change).

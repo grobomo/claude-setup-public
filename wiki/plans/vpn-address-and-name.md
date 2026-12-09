@@ -21,6 +21,11 @@ a friendly name".
    - `home.arpa` is the name space reserved for home networks
      (RFC 8375, https://www.rfc-editor.org/rfc/rfc8375), so it never
      clashes with a real website.
+   - Suffix options (asked 2026-12-09, #89): `NAME.internal`
+     (ICANN reserved it for private use, July 2024:
+     https://www.iana.org/news/2024/proposed-private-use-tld) or
+     `home.arpa`. Not `.local`: that is multicast DNS (RFC 6762),
+     phones do not ask a normal DNS server for it.
    - Firewall: DNS (53) open on the VPN only, not the internet.
    - RAM: dnsmasq uses a few MB (to be measured after install).
 3. comms-app: `BIND` default follows the new address; README and
