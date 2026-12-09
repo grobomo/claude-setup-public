@@ -54,6 +54,11 @@ from `BOARD list`, cached 10 min, #96). It runs in its own memory-capped scope (
 systemd-run 250 MB): this service's 60 MB cap would kill it. One chat
 at a time (429 = busy). Follow-ups resume the session. Log (private,
 mode 600): STATE_DIR/receptionist-chats.jsonl with tokens per answer.
+After a reload the page shows the last 20 turns from that log
+(GET /api/chat/history/SID). After CHAT_MAX_TURNS (30) turns the
+next question starts a fresh session (caps token growth); "New
+chat" does the same at once. "< todos" (back to the list) floats
+bottom right, under the back-to-top button (#98).
 Needs Claude Code logged in for this user (CLAUDE_BIN).
 Routing (#80 step 3): when a chat is about an issue or asks for
 work, the receptionist ends with `ROUTE: #N why`; the app hides that line and

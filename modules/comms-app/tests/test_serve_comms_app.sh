@@ -134,7 +134,7 @@ check "A1 no red/no buttons: a \"no\" answer is not shown (user: comment box ins
 check "K8 sketch: two-finger pinch zoom + pan, export at full view" 'J=$(curl -s $U/sketch.js); [[ "$J" == *"setTransform"* && "$J" == *"Math.hypot"* && "$J" == *"function snap"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
-check "C1b /chat: floating back to todos, page padded so it covers nothing (#98)" 'curl -s $U/chat | grep -q "id=\"chatback\" href=\"./\"" && curl -s $U/app.css | grep -q "#chatback{position:fixed;left:1em;bottom:1.5em" && curl -s $U/app.css | grep -q "body.chat{padding-bottom:4.5em}"'
+check "C1b /chat: floating back to todos, bottom right under the top button, page padded (#98)" 'curl -s $U/chat | grep -q "id=\"chatback\" href=\"./\"" && curl -s $U/app.css | grep -q "#chatback{position:fixed;right:1em;bottom:1.5em" && curl -s $U/app.css | grep -q "body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}"'
 ch() { curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/chat; }
 rm -f "$CL_ARGS"
 out=$(ch '{"text":"hi","token":"wrong"}')
@@ -154,6 +154,22 @@ check "C9 Claude fails: 502" '[ "${out##*$'"'"'\n'"'"'}" = 502 ]'
 ch "{\"text\":\"SLOW\",\"token\":\"$TOK\"}" > "$T/slow" & SP=$!; sleep 0.6
 out=$(ch "{\"text\":\"second\",\"token\":\"$TOK\"}"); wait $SP
 check "C10 one chat at a time: second gets 429 (busy)" '[ "${out##*$'"'"'\n'"'"'}" = 429 ] && [ "$(tail -1 "$T/slow")" = 200 ]'
+# #80: chat history after reload; fresh session after CHAT_MAX_TURNS (30)
+python3 - "$T/st/receptionist-chats.jsonl" <<'PY'
+import json,sys
+with open(sys.argv[1],"a") as f:
+    for i in range(25): f.write(json.dumps({"sid":"aaaaaaaa-0000-0000-0000-000000000001","q":"hq%d"%i,"a":"ha%d"%i,"at":"t"})+"\n")
+    f.write("not json\n")
+    for i in range(30): f.write(json.dumps({"sid":"bbbbbbbb-0000-0000-0000-000000000002","q":"x","a":"y"})+"\n")
+PY
+H=$(curl -s $U/api/chat/history/aaaaaaaa-0000-0000-0000-000000000001)
+check "H1 history: only that sid, last 20 of 25, oldest first" 'python3 -c "import json,sys; d=json.loads(sys.argv[1]); t=d[\"turns\"]; assert d[\"total\"]==25 and len(t)==20 and t[0][\"q\"]==\"hq5\" and t[-1][\"a\"]==\"ha24\"" "$H"'
+check "H2 history: bad sid 404, unknown sid empty" '[ "$(curl -s -o /dev/null -w %{http_code} $U/api/chat/history/..%2F..%2Fetc%2Fpasswd)" = 404 ] && [ "$(curl -s $U/api/chat/history/cccccccc-0000-0000-0000-000000000003)" = "{\"turns\": [], \"total\": 0}" ]'
+out=$(ch "{\"text\":\"again\",\"sid\":\"bbbbbbbb-0000-0000-0000-000000000002\",\"token\":\"$TOK\"}")
+check "H3 30 turns reached: fresh session (no --resume), fresh flag" '[[ "$out" == *"\"fresh\": true"* ]] && ! grep -q -- "--resume" "$CL_ARGS"'
+out=$(ch "{\"text\":\"again\",\"sid\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"token\":\"$TOK\"}")
+check "H4 under the limit: resumed, not fresh" '[[ "$out" == *"\"fresh\": false"* ]] && grep -q "aaaaaaaa-0000-0000-0000-000000000001" "$CL_ARGS"'
+check "H5 chat.js loads history; New chat button clears sid" 'curl -s $U/chat.js | grep -q "api/chat/history/" && curl -s $U/chat.js | grep -q "localStorage.removeItem(\"sid\")" && curl -s $U/chat | grep -q "id=\"newchat\""'
 # #80 step 3: routing to the secretary (never to GitHub)
 SID=11111111-2222-3333-4444-555555555555
 rm -f "$SEC_ARGS" "$POSTED"

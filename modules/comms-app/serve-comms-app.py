@@ -212,6 +212,26 @@ def other_columns():
     return [l for l in rows if l.startswith("#") and "[Done]" not in l] + done
 
 
+CHAT_MAX_TURNS = int(os.environ.get("CHAT_MAX_TURNS", "30"))
+
+
+def chat_history(sid):
+    """All logged turns of one chat session, oldest first (#80 reload)."""
+    rows = []
+    try:
+        with open(os.path.join(STATE, "receptionist-chats.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and d.get("sid") == sid:
+                    rows.append({"q": d.get("q", ""), "a": d.get("a", ""), "at": d.get("at", "")})
+    except OSError:
+        pass
+    return rows
+
+
 def chat(text, sid):
     """Ask the receptionist. Returns (http code, dict)."""
     if not CHAT_LOCK.acquire(blocking=False):
@@ -219,6 +239,9 @@ def chat(text, sid):
     try:
         os.makedirs(RECEPTION, exist_ok=True)
         refresh_reception()
+        fresh = bool(UUID.fullmatch(sid)) and len(chat_history(sid)) >= CHAT_MAX_TURNS
+        if fresh:  # cap context growth: start a new session
+            sid = ""
         news = unseen_updates(sid) if UUID.fullmatch(sid) else []
         prompt = text if not news else (
             "Server updates on this chat since your last answer (facts from the "
@@ -260,7 +283,7 @@ def chat(text, sid):
         if routed:
             routed = route_chat(log, d.get("session_id") or "", routed, why)
         return 200, {"answer": answer, "sid": d.get("session_id") or "", "tokens": tok,
-                     "routed": routed}
+                     "routed": routed, "fresh": fresh}
     finally:
         CHAT_LOCK.release()
 
@@ -549,7 +572,7 @@ html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}
-#chatback{position:fixed;left:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:4.5em}a{color:#6a9fe0}
+#chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}a{color:#6a9fe0}
 h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
 #new,#refresh,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#new{right:4.1em}#refresh{right:5.3em}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
@@ -592,7 +615,7 @@ padding:.15em 0;font-size:.85em;white-space:nowrap}.re .on{background:var(--chip
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid #2f7cf6}
 #q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
-#ksend,#qsend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}"""
+#ksend,#qsend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}#newchat{margin-top:.6em}"""
 
 JS = r"""(function(){
 var T=document.body.dataset.token,cur=0;
@@ -757,7 +780,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" class="dark chat"><h1>Receptionist</h1><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <div id="chatlog"></div><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
-<button id="qsend">Ask</button><p id="msg"></p><script src="chat.js"></script><script src="top.js"></script></body></html>"""
+<button id="qsend">Ask</button> <button id="newchat">New chat</button><p id="msg"></p><script src="chat.js"></script><script src="top.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
 var T=document.body.dataset.token,sid=localStorage.getItem("sid")||"",shown=0;
@@ -770,12 +793,16 @@ function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("
  $("qsend").disabled=true;$("msg").textContent="thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({text:q,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
- $("qsend").disabled=false;if(r.ok){sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=d.routed?"passed to the secretary ("+d.routed+")":"";add("claude",d.answer);if(d.routed)setTimeout(poll,3000)}
+ $("qsend").disabled=false;if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation started (limit reached). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);if(d.routed)setTimeout(poll,3000)}
  else{$("q").value=q;$("msg").textContent="failed: "+(d.error||r.status)+" (question kept, send again)"}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;$("msg").textContent="not sent (app restarting?): question kept, send again"})}
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
  d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}
-poll();setInterval(poll,20000);
+// #80: show the earlier turns after a reload (the session itself is resumed server side)
+function history(){if(!sid)return poll();fetch("api/chat/history/"+sid).then(function(r){return r.json()}).then(function(d){
+ d.turns.forEach(function(t){add("user",t.q);add("claude",t.a)})}).catch(function(){}).then(poll)}
+history();setInterval(poll,20000);
+$("newchat").onclick=function(){sid="";shown=0;localStorage.removeItem("sid");$("chatlog").textContent="";$("msg").textContent="new conversation"};
 $("qsend").onclick=ask;
 $("q").onkeydown=function(e){if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();ask()}}})();"""
 
@@ -823,6 +850,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps(project_labels()))
             if p == "/api/list":
                 return self.out(200, json.dumps(issue_list("fresh=1" in self.path.partition("?")[2].split("&"))))
+            m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
+            if m and UUID.fullmatch(m.group(1)):
+                h = chat_history(m.group(1))
+                return self.out(200, json.dumps({"turns": h[-20:], "total": len(h)}))
             m = re.fullmatch(r"/api/chat/updates/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 return self.out(200, json.dumps({"events": updates(m.group(1))}))
