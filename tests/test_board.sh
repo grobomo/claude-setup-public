@@ -205,7 +205,7 @@ out=$(QA_NOTE_HOURS=0.5 $B qa-due 2>&1)
 check "39e QA_NOTE_HOURS: later note due again after the interval" '[[ "$out" != *"#70"* ]] && [[ "$out" == *"#71 QA note due (1 h in)"* ]]'
 out=$($B qa-noted 999 2>&1); rc=$?
 check "39f qa-noted on a card not in watch: error" '[ $rc -ne 0 ] && [[ "$out" == *"not in QA watch"* ]]'
-$B move 70 Done >/dev/null 2>&1
-check "39g move off Verify: note row removed too" '! grep -q "^70	" "$BOARD_QA.notes"'
+$B qa-noted 91 >/dev/null; $B move 91 Done >/dev/null
+check "39g move off Verify: note row removed too" '! grep -q "^91	" "$BOARD_QA.notes" && grep -q "^70	" "$BOARD_QA.notes"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

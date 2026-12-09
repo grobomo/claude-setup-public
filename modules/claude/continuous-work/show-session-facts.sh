@@ -113,7 +113,8 @@ if [ -n "$B" ]; then
   # QA watch (#83, wiki/plans/qa-watch.md): local file, no gh calls.
   qa=$(timeout 5 "$B" qa-due 2>/dev/null)
   if [ -n "$qa" ]; then
-    echo "- QA watch due (check it; then board move N Done with a proof note, or Next):"
+    echo "- QA watch (due: check, then board move N Done + proof note, or Next;"
+    echo "  note due: post a short status on #N, then board qa-noted N):"
     printf '%s\n' "$qa" | head -n 10 | cut -c1-100 | sed 's/^/    /'
   fi
 fi

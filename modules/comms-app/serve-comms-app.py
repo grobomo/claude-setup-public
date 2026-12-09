@@ -526,8 +526,8 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
-<textarea id="text" rows="3" placeholder="Type an answer"></textarea>
-<button id="send">Send</button><p id="msg"></p><button id="back">&lt; Back</button></div></div>
+<div id="foot"><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
+<div id="frow"><button id="back">&lt; Back</button><button id="send">Send</button></div><p id="msg"></p></div></div></div>
 <script src="app.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chipon:#e6efff}
@@ -535,7 +535,8 @@ body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d202
 html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}
-#totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}a{color:#6a9fe0}
+#totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}
+#chatback{position:fixed;left:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:4.5em}a{color:#6a9fe0}
 h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
 #new,#refresh,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#new{right:4.1em}#refresh{right:5.3em}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
@@ -562,7 +563,8 @@ body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;paddin
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
 #back{display:none}
-body.conv #back{display:block;width:100%;margin-top:.8em;padding:.6em;font-size:1em;border:0;border-radius:.6em;background:var(--chipon);color:#2f7cf6}
+#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 0;z-index:1}#frow{display:flex;gap:.4em}#frow #send{flex:2 1 0;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}
+body.conv #back{display:block;flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:0;border-radius:.6em;background:var(--chipon);color:#2f7cf6}
 #setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}
 #ask button,#send,#ncreate{display:block;width:100%;font-size:1.1em;margin:.4em 0;padding:1em;border:0;border-radius:6px;
@@ -739,7 +741,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Receptionist</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark"><h1>Receptionist <a id="wikilink" href="./">back</a></h1>
+<body data-token="{token}" class="dark chat"><h1>Receptionist</h1><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <div id="chatlog"></div><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
 <button id="qsend">Ask</button><p id="msg"></p><script src="chat.js"></script><script src="top.js"></script></body></html>"""

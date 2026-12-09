@@ -459,7 +459,8 @@ def main(a):
     cmd = a[0]
     if cmd == "qa-due" and len(a) == 1:
         qa_due()
-    elif cmd == "qa-noted" and len(a) == 2 and a[1].lstrip("#").isdigit():
+        return 0
+    if cmd == "qa-noted" and len(a) == 2 and a[1].lstrip("#").isdigit():
         qa_noted(a[1].lstrip("#"), time.time())
         print(f"#{a[1].lstrip('#')}: status note recorded")
         return 0

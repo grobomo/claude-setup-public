@@ -17,6 +17,7 @@ label and did not answer the watch time, so 24 h is the default
 |---|---|
 | feature shipped, CI green | `board verify N` -> card to Verify, due = now + 24 h |
 | during the watch | user comments, app log errors, CI screenshots |
+| every 12 h of the watch | short status note on the card (see below) |
 | due, all good | card -> Done with a proof note (what I checked) |
 | problem found | card -> Next, the problem written on the issue |
 
@@ -34,6 +35,20 @@ label and did not answer the watch time, so 24 h is the default
 2. Show due watches in show-session-facts.sh (test).
 3. Add the Verify option to the board (gh), move the cards shipped
    today, reply on #83.
+
+## Status notes (user, #83, 2026-12-09)
+Ask: "make it part of normal process to create status updates every
+so often during verify period".
+- `board qa-due` also lists cards due a note: every `QA_NOTE_HOURS`
+  (12) since the watch began or the last note. With 24 h that is
+  one note halfway, then the final proof note.
+- I post it with `tools/secretary say '#N'` (what I checked,
+  anything odd), then `board qa-noted N` restarts the interval.
+- Note times: `qa-watch.tsv.notes`; removed when the card leaves
+  Verify. Tests: test_board 39c-39g (break-tested).
+- Why 12 h, not more often: 8 cards x 3 notes a day would bury
+  the user's notifications; one mid-watch note per card is enough
+  to show it is watched.
 
 ## Undo
 Delete the Verify option (cards fall back to no status; move them to

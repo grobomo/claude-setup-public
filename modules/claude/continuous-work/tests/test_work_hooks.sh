@@ -122,7 +122,7 @@ out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-list sh "$F")
 check "9b facts: board Inbox shown" '[[ "$out2" == *"Board (Inbox first"* && "$out2" == *"#5 [Inbox] user card"* ]]'
 printf '#!/bin/sh\n[ "$1" = qa-due ] && { echo "#9 QA due 2026-12-10 03:00 CST: search"; exit 0; }\necho "#5 [Inbox] user card"\n' > "$T/board-qa"; chmod +x "$T/board-qa"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-qa sh "$F")
-check "9d facts: due QA watches listed (#83)" '[[ "$out2" == *"QA watch due"*"#9 QA due"*"search"* ]]'
+check "9d facts: due QA watches listed (#83)" '[[ "$out2" == *"QA watch (due"*"qa-noted N"*"#9 QA due"*"search"* ]]'
 check "9e facts: no due watch -> no QA line" '[[ "$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-list sh "$F")" != *"QA watch"* ]]'
 echo "waiting 2, given 0, outbox 0, failing no, oldest 3 min" > "$T/sec-out"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F"); rm -f "$T/sec-out"
