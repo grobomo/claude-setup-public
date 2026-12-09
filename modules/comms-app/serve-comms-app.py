@@ -645,6 +645,7 @@ function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.g
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
+ if($("modal").hidden||cur!=n)return;
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+c.at.slice(0,16).replace("T"," ")));
  x.appendChild(links(c.body));
@@ -654,7 +655,7 @@ function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.g
  var A=$("ask");A.textContent="";if(d.q&&d.q[1]>1&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
  if(t=="no")return;
  var b=el("button",t,a);b.onclick=function(){send(a)};A.appendChild(b)});
- if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");C.lastChild.scrollIntoView()})}
+ if(C.lastChild)C.lastChild.scrollIntoView()})}
 var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
 function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
 var RE=[["+1","\u{1F44D}"],["-1","\u{1F44E}"],["laugh","\u{1F604}"],["hooray","\u{1F389}"],
@@ -667,7 +668,7 @@ function keep(n,text){if(!$("text").value.trim())$("text").value=text;localStora
 function send(text){if(!text.trim())return;var n=cur;$("msg").textContent="sending...";
  fetch("api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:n,text:text,token:T})}).then(function(r){
- if(r.ok){localStorage.removeItem("draft"+n);$("msg").textContent="sent";$("text").value="";setTimeout(function(){open_(n);load()},800)}
+ if(r.ok){localStorage.removeItem("draft"+n);$("msg").textContent="sent";$("text").value="";$("text").blur();setTimeout(function(){if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
  else{keep(n,text);$("msg").textContent="failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){keep(n,text);$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
@@ -694,7 +695,7 @@ $("ncreate").onclick=function(){if(!$("ntitle").value.trim()){$("nmsg").textCont
  fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:$("ntitle").value,
  body:$("nbody").value,prio:$("nprio").value,project:$("nproj").value,token:T})}).then(function(r){return r.json().then(function(d){
  if(r.ok){$("nmsg").textContent="created #"+d.n;$("ntitle").value="";$("nbody").value="";load()}else{$("nmsg").textContent="failed: "+(d.error||r.status)}})})};
-$("close").onclick=function(){$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load()};
+$("close").onclick=function(){if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load()};
 // #91: pull a sheet down from its top to close it.
 function swipe(b,c){var B=$(b),y0=null,dy=0;
  B.addEventListener("touchstart",function(e){y0=B.scrollTop>0?null:e.touches[0].clientY;dy=0},{passive:true});
@@ -929,8 +930,16 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(502, json.dumps({"error": str(e)}))
         self.out(200, '{"ok":true}')
 
+    def handle_one_request(self):
+        self.t0 = time.time()
+        super().handle_one_request()
+
     def log_message(self, fmt, *a):  # no request bodies in logs
-        sys.stderr.write("comms-app: %s %s\n" % (self.command, self.path.split("?")[0]))
+        # status code + ms to the response (#103: find slow or failed calls)
+        code = a[1] if fmt.startswith('"%s"') and len(a) > 1 else "-"
+        ms = int((time.time() - getattr(self, "t0", time.time())) * 1000)
+        sys.stderr.write("comms-app: %s %s %s %dms\n" % (getattr(self, "command", "-"),
+                         getattr(self, "path", "-").split("?")[0], code, ms))
 
 
 def main():

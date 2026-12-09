@@ -34,6 +34,10 @@ also when sending fails; the page token is kept in a private file
 (STATE_DIR/comms-app-token, 600), so a page opened before an app
 restart still works.
 
+Log: `journalctl --user -u comms-app` has one line per request:
+`comms-app: GET /api/list 200 35ms` (method, path without query,
+status, time; never bodies or the token, #103).
+
 Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI).
 
 Sketch pad (#80 step 1): /sketch. Finger drawing (3 pen sizes, 5

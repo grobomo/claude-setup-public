@@ -281,5 +281,10 @@ check "S1 page token survives a restart (private file, 600)" '[ -n "$T1" ] && [ 
 out=$(curl -s $U/app.js)
 check "S2 answers kept: draft saved while typing, restored on open, kept on failure" '[[ "$out" == *"localStorage.setItem(\"draft\"+cur"* && "$out" == *"localStorage.getItem(\"draft\"+n)"* && "$out" == *".catch(function(){keep(n,text)"* ]]'
 check "S3 first answer option (my pick) is always the green button" '[[ "$out" == *"var t=i?tone(a.toLowerCase()):\"yes\""* ]]'
+out=$(grep -c 'comms-app: GET /api/list 200 [0-9]*ms' "$T/log")
+check "L1 request log: method, path, status, ms (#103)" '[ "$out" -ge 1 ] && ! grep -q "token=" "$T/log"'
+out=$(curl -s $U/app.js)
+check "L2 keyboard closed after send and on close (#103)" '[[ "$out" == *"\$(\"text\").blur()"* && "$out" == *"document.activeElement.blur()"* ]]'
+check "L3 late issue fetch after close does not reopen (#103)" '[[ "$out" == *"if(\$(\"modal\").hidden||cur!=n)return;"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
