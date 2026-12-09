@@ -254,6 +254,9 @@ def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
         return 2
+    if a[0].startswith("-") and a[0] != "--plan":  # e.g. -m: not a message
+        print(f"unknown option {a[0]}: the message is a plain argument")
+        return 2
     rp = repo()
     pub = public_repo()
     # Decision 0025: with a public repo, code lives ONLY there; the private

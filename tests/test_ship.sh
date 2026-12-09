@@ -100,6 +100,8 @@ check "7b CI red + done #N: no card moved" '[ ! -e $F/board ]'
 
 out=$($S 2>&1); rc=$?
 check "8 no args: help, exit 2" '[ $rc -eq 2 ] && [[ "$out" == *"tools/ship"* ]]'
+out=$($S -m "msg" 2>&1); rc=$?
+check "8b unknown option (-m): exit 2, nothing pushed" '[ $rc -eq 2 ] && [[ "$out" == *"unknown option -m"* ]]'
 
 n0=$(wc -l < "$F/pushed"); echo "now on mybox-77" > "$R/mod/a/code.txt"  # test-only fake hostname
 out=$($S "msg" 2>&1); rc=$?

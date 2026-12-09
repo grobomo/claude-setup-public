@@ -854,3 +854,9 @@ copies: absolute paths in configs and unit files, absolute symlinks
 folders, which are NAMED after the path (-home-USER-project): the
 memory is inside. Grep the old home path after a copy; fail if any
 is left. (#8, 2026-12-08)
+
+**Lesson:** A tool that takes a plain message argument will happily
+use a flag as the message: `tools/ship -m "x"` pushed a commit
+titled "-m". Make tools refuse unknown options (exit 2) instead of
+guessing. Also: ship waits for CI, so give it a long timeout or run
+it in the background. (#78, 2026-12-08)
