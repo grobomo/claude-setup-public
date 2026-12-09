@@ -57,7 +57,10 @@ RECEPTION_PROMPT = (
     "(open issues and their board column). Name the file you used. If the "
     "files do not say, say you do not know. You cannot change anything. If the "
     "user wants work done or starts discussing a specific issue, say you will "
-    "pass it to the secretary.")
+    "pass it to the secretary, and end your answer with one last line, exactly: "
+    "ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or "
+    "ROUTE: new why  if no open issue fits. Otherwise write no ROUTE line.")
+ROUTE = re.compile(r"^\s*ROUTE:\s*(.*?)\s*$", re.M)
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
 
@@ -167,6 +170,14 @@ def chat(text, sid):
             d = None
         if not isinstance(d, dict) or "result" not in d:
             return 502, {"error": "receptionist failed"}
+        tags = ROUTE.findall(d["result"])
+        answer = ROUTE.sub("", d["result"]).strip()
+        routed, why = "", ""
+        if tags:
+            m = re.match(r"#(\d+)\s*(.*)", tags[-1])
+            routed, why = (("#" + m.group(1), m.group(2)) if m else
+                           ("new", tags[-1][3:].strip()) if tags[-1].lower().startswith("new") else
+                           ("?", tags[-1]))
         u = d.get("usage") or {}
         tok = sum(int(u.get(k) or 0) for k in ("input_tokens", "output_tokens",
                   "cache_read_input_tokens", "cache_creation_input_tokens"))
@@ -174,11 +185,36 @@ def chat(text, sid):
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": d.get("session_id"),
-                                "q": text, "a": d["result"], "tokens": tok,
+                                "q": text, "a": answer, "routed": routed, "tokens": tok,
                                 "cost_usd": d.get("total_cost_usd")}) + "\n")
-        return 200, {"answer": d["result"], "sid": d.get("session_id") or "", "tokens": tok}
+        if routed:
+            routed = route_chat(log, d.get("session_id") or "", routed, why)
+        return 200, {"answer": answer, "sid": d.get("session_id") or "", "tokens": tok,
+                     "routed": routed}
     finally:
         CHAT_LOCK.release()
+
+
+def route_chat(log, sid, target, why):
+    """#80 step 3: queue the whole chat session for Claude (secretary,
+    local item). Never posts to GitHub: Claude checks the tag first.
+    Returns the target, or "" if queueing failed."""
+    turns = []
+    for line in open(log, encoding="utf-8"):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if sid and e.get("sid") == sid:
+            turns.append(f"[{e.get('at', '')}]\nUser: {e.get('q', '')}\nReceptionist: {e.get('a', '')}")
+    title = {"?": "chat (issue unclear): ", "new": "chat (new issue?): "}.get(
+        target, f"chat about {target}: ") + (why or "-")
+    body = ("The receptionist passed on a chat (her tag: " + target + " " + why + "). Check "
+            "the tag, then post what matters on the right issue (or open one).\n\n"
+            + "\n\n".join(turns))
+    q = subprocess.run([SECRETARY, "add-local", "chat", title[:200], body],
+                       capture_output=True, text=True, timeout=30)
+    return target if q.returncode == 0 else ""
 
 
 def board():
@@ -295,11 +331,9 @@ input,textarea,select,#close,#newclose{background:var(--card);color:var(--fg);bo
 #newbox label{display:block;margin:.4em 0}textarea{width:100%;font-size:1em;box-sizing:border-box}
 .c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--claude)}
 small{color:var(--muted);display:block}
-#ask button,#send,#ncreate,.brk{display:block;width:100%;font-size:1.1em;margin:.4em 0;padding:1em;border:0;border-radius:6px;
+#ask button,#send,#ncreate{display:block;width:100%;font-size:1.1em;margin:.4em 0;padding:1em;border:0;border-radius:6px;
 color:#fff;background:#2f4f7f;box-sizing:border-box}#ncreate{background:#2e5e34}
-#ask .yes{background:#2e5e34}#ask .no,.brk{background:#6e1f2b}#ask .mid{background:#a8862a}
-.brk{display:flex;align-items:center;gap:.5em;padding:.5em .8em}.brk span{flex:none}
-.brk input{flex:1;min-width:0;font-size:1em;padding:.5em;border:0;border-radius:4px;background:#fff;color:#111}
+#ask .yes{background:#2e5e34}#ask .mid{background:#a8862a}
 .re button{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:12px;margin:.3em .2em 0 0;
 padding:.15em .45em;font-size:.95em}.re .on{background:var(--chipon);border-color:#9bb}
 #tools{display:flex;flex-wrap:wrap;gap:.35em;align-items:center;margin:.4em 0}
@@ -328,9 +362,7 @@ function open_(n){cur=n;$("msg").textContent="";$("text").value="";
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
  x.appendChild(R);C.appendChild(x)});
  var A=$("ask");A.textContent="";d.ask.forEach(function(a){var low=a.toLowerCase();
- if(tone(low)=="no"){var w=el("div","brk"),i=el("input");i.placeholder="why? (Enter sends)";i.enterKeyHint="send";
- w.appendChild(el("span","",a+":"));w.appendChild(i);
- i.onkeydown=function(e){if(e.key=="Enter"){e.preventDefault();send(a+(i.value.trim()?": "+i.value.trim():""))}};A.appendChild(w);return}
+ if(tone(low)=="no")return;
  var b=el("button",tone(low),a);b.onclick=function(){send(a)};A.appendChild(b)});
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");C.lastChild.scrollIntoView()})}
 var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
@@ -441,7 +473,7 @@ function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("
  $("qsend").disabled=true;$("msg").textContent="thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({text:q,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
- $("qsend").disabled=false;if(r.ok){sid=d.sid;sessionStorage.setItem("sid",sid);$("msg").textContent="";add("claude",d.answer)}
+ $("qsend").disabled=false;if(r.ok){sid=d.sid;sessionStorage.setItem("sid",sid);$("msg").textContent=d.routed?"passed to the secretary ("+d.routed+")":"";add("claude",d.answer)}
  else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){$("qsend").disabled=false;$("msg").textContent="failed: no connection"})}
 $("qsend").onclick=ask;
 $("q").onkeydown=function(e){if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();ask()}}})();"""

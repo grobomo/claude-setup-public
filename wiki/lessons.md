@@ -826,3 +826,9 @@ comms-app runs with MemoryMax=60M; a Claude it starts needs ~130 MB.
 `systemd-run --user --scope -p MemoryMax=250M CMD` gives the child
 its own cap: it cannot be killed by the parent's limit, and an
 out-of-memory kills only it. (#80, 2026-12-08)
+
+## Lesson 80
+**Lesson:** `cmd | tail` returns tail's exit code, not cmd's. My
+ship reported exit 0 while CI had failed (shellcheck SC1007 on
+`VAR= OTHER=...`). Read the output, or use `set -o pipefail`. Also:
+run `shellcheck` on test scripts locally; CI does. (#80, 2026-12-08)

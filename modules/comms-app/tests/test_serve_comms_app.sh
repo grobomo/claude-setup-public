@@ -51,12 +51,15 @@ open(os.environ["CL_ARGS"], "w").write(json.dumps({"argv": sys.argv[1:], "cwd": 
 q = sys.argv[sys.argv.index("-p") + 1]
 if "SLOW" in q: time.sleep(2)
 if "FAIL" in q: sys.exit(1)
-print(json.dumps({"result": "port 8080 (wiki/a.md)", "session_id": "11111111-2222-3333-4444-555555555555",
+res = "port 8080 (wiki/a.md)"
+if "ROUTEBAD" in q: res = "noted\nROUTE: soon"
+elif "ROUTE" in q: res = "I will pass this on.\nROUTE: #80 wants zoom"
+print(json.dumps({"result": res, "session_id": "11111111-2222-3333-4444-555555555555",
                   "usage": {"input_tokens": 5, "output_tokens": 7, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 10},
                   "total_cost_usd": 0.001}))
 C
 chmod +x "$T/claude"; mkdir -p "$T/wmd/decisions"; echo "# A" > "$T/wmd/a.md"; echo "# D" > "$T/wmd/decisions/0001-x.md"; echo bin > "$T/wmd/x.sh"
-export CLAUDE_BIN=$T/claude CL_ARGS=$T/cl_args SCOPE_CMD= RECEPTION_DIR=$T/rec WIKI_MD=$T/wmd
+export CLAUDE_BIN=$T/claude CL_ARGS=$T/cl_args SCOPE_CMD='' RECEPTION_DIR=$T/rec WIKI_MD=$T/wmd
 export SECRETARY=$T/sec SEC_ARGS=$T/sec_args SKETCH_REPO=p/q
 export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r BIND=127.0.0.1 PORT=18089 POSTED=$T/posted
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
@@ -92,7 +95,7 @@ check "R5 react on a comment: posted to its reactions URL" '[ "$out" = 200 ] && 
 out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
 check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
 check "R8 all 8 reactions under each comment; answer buttons colored green/red/yellow" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:#a8862a"'
-check "R9 no sideways wiggle; page behind the popup locked; full-width buttons" 'C=$(curl -s $U/app.css); [[ "$C" == *"overflow-x:hidden"* ]] && [[ "$C" == *"overscroll-behavior:contain"* ]] && [[ "$C" == *"overflow-wrap:anywhere"* ]] && [[ "$C" == *"#ask button,#send,#ncreate,.brk{display:block;width:100%"* ]] && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
+check "R9 no sideways wiggle; page behind the popup locked; full-width buttons" 'C=$(curl -s $U/app.css); [[ "$C" == *"overflow-x:hidden"* ]] && [[ "$C" == *"overscroll-behavior:contain"* ]] && [[ "$C" == *"overflow-wrap:anywhere"* ]] && [[ "$C" == *"#ask button,#send,#ncreate{display:block;width:100%"* ]] && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 # #80 step 1: sketch pad
 check "K1 /sketch page: canvas, tools, own script, token; script served" 'P=$(curl -s $U/sketch); [[ "$P" == *"<canvas id=\"pad\""* && "$P" == *"sketch.js"* && "$P" == *"id=\"undo\""* && "$P" == *"id=\"erase\""* && "$P" == *"data-token="* ]] && curl -s $U/sketch.js | grep -q "toDataURL(\"image/png\")" && curl -s $U/ | grep -q "href=\"sketch\""'
 PNG=$(python3 -c 'import base64,struct,zlib
@@ -112,7 +115,7 @@ check "K5 sketch, foreign Origin: 403" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
 out=$(sk "{\"png\":\"data:image/png;base64,$PNG\",\"note\":\"the login page\",\"token\":\"$TOK\"}")
 check "K6 good sketch: PUT to private repo images/, same bytes, via stdin" '[ "$out" = 200 ] && python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readline()); a=d[\"args\"]; assert a[a.index(\"-X\")+1]==\"PUT\" and a[a.index(\"-X\")+2].startswith(\"repos/p/q/contents/images/sketch-\") and a[a.index(\"-X\")+2].endswith(\".png\") and d[\"in\"][\"content\"]==sys.argv[2] and d[\"in\"][\"message\"]" "$POSTED" "$PNG"'
 check "K7 good sketch: secretary item with the link and the note" 'A=$(cat "$SEC_ARGS"); [[ "$A" == "add-local"*"sketch"* && "$A" == *"https://github.com/p/q/blob/main/images/sketch-"* && "$A" == *"the login page"* ]]'
-check "A1 no-answer: label + text box only (no arrow button), Enter sends" 'J=$(curl -s $U/app.js); [[ "$J" != *"go=el(\"button\""* && "$J" == *"enterKeyHint=\"send\""* && "$J" == *"e.key==\"Enter\""* ]]'
+check "A1 no red/no buttons: a \"no\" answer is not shown (user: comment box instead)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(tone(low)==\"no\")return"* && "$J" != *"\"brk\""* ]]'
 check "K8 sketch: two-finger pinch zoom + pan, export at full view" 'J=$(curl -s $U/sketch.js); [[ "$J" == *"setTransform"* && "$J" == *"Math.hypot"* && "$J" == *"function snap"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
@@ -134,6 +137,19 @@ check "C9 Claude fails: 502" '[ "${out##*$'"'"'\n'"'"'}" = 502 ]'
 ch "{\"text\":\"SLOW\",\"token\":\"$TOK\"}" > "$T/slow" & SP=$!; sleep 0.6
 out=$(ch "{\"text\":\"second\",\"token\":\"$TOK\"}"); wait $SP
 check "C10 one chat at a time: second gets 429 (busy)" '[ "${out##*$'"'"'\n'"'"'}" = 429 ] && [ "$(tail -1 "$T/slow")" = 200 ]'
+# #80 step 3: routing to the secretary (never to GitHub)
+SID=11111111-2222-3333-4444-555555555555
+rm -f "$SEC_ARGS" "$POSTED"
+out=$(ch "{\"text\":\"plain question\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
+check "Q1 plain chat: not routed, secretary not called" '[[ "$out" == *"\"routed\": \"\""* ]] && [ ! -e "$SEC_ARGS" ]'
+check "Q2 her instructions say how to tag (ROUTE: #N why)" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; assert \"ROUTE: #N\" in a[a.index(\"--append-system-prompt\")+1]" "$CL_ARGS"'
+out=$(ch "{\"text\":\"ROUTE please add zoom\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
+check "Q3 tagged chat: tag hidden from the answer, routed #80" '[[ "$out" != *"ROUTE:"* && "$out" == *"I will pass this on."* && "$out" == *"\"routed\": \"#80\""* ]]'
+check "Q4 secretary item: kind chat, #80 + why in title, whole session in body" 'A=$(cat "$SEC_ARGS"); [[ "$A" == "add-local"$'"'"'\n'"'"'"chat"$'"'"'\n'"'"'"chat about #80: wants zoom"* && "$A" == *"plain question"* && "$A" == *"ROUTE please add zoom"* && "$A" == *"I will pass this on."* ]]'
+check "Q5 nothing sent to GitHub by routing" '[ ! -e "$POSTED" ]'
+rm -f "$SEC_ARGS"
+out=$(ch "{\"text\":\"ROUTEBAD hmm\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
+check "Q6 tag without an issue number: still queued, marked unclear" '[[ "$out" == *"\"routed\": \"?\""* ]] && grep -q "issue unclear" "$SEC_ARGS"'
 code() { curl -s -o /dev/null -w '%{http_code}' --path-as-is "$U$1"; }
 check "W1 wiki copy served: /wiki/ and a sub-folder index" '[ "$(curl -s $U/wiki/)" = "<p>wiki home</p>" ] && [ "$(curl -s $U/wiki/sub/)" = "<p>deep</p>" ] && curl -s -D - -o /dev/null $U/wiki/ | grep -q "img-src"'
 check "W2 no escaping the folder: .., %2e%2e, symlink out, odd file types -> 404" '[ "$(code /wiki/../tests)" = 404 ] && [ "$(code /wiki/%2e%2e/outside/s.html)" = 404 ] && [ "$(code /wiki/link.html)" = 404 ] && [ "$(code /wiki/a.sh)" = 404 ]'
@@ -154,7 +170,6 @@ check "N6 good: issue created with title, body, P + project labels" '[ "$out" = 
 check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\"" && curl -s $U/ | grep -q "id=\"nprojl\"" && curl -s $U/app.js | grep -q "nprojl\").hidden=L.length<2"'
 check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
-check "D3 broken: inline reason field, Enter sends (no arrow: user sketch, #80)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\"brk\""* && "$J" == *"e.key==\"Enter\""* && "$J" != *"u{2192}"* ]]'
 check "D4 CSS icon escapes survive (no control characters)" '! curl -s $U/app.css | LC_ALL=C grep -q -P "[\x00-\x08]" && curl -s $U/app.css | grep -qF "content:\"\\2600\""'
 
 rm -f "$POSTED"

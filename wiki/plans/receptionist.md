@@ -52,6 +52,10 @@ read the wiki and answer questions about the project".
    transcript on that issue (or the right one). Why this middle way:
    a wrong Haiku guess or a prompt-injected chat never reaches GitHub
    unreviewed.
+   DONE 2026-12-08 20:00 CST: tests Q1-Q6 (breaking it fails Q3, Q4,
+   Q6); live: a sketch-page request was tagged #80 and queued.
+   Open (user, #80): a security screen before the hand-over
+   (prompt-injection check); research first.
 
 ## Limits and costs
 - Haiku counts toward the user's Claude usage limit: log tokens per
