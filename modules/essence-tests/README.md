@@ -14,6 +14,13 @@ Plan: [essence-transfer-tests](../../wiki/plans/essence-transfer-tests.md)
   CLAUDE.md, settings, skills, project memory, private wiki) for a
   second Claude; a secret scan deletes it on any hit (exit 1).
   Never copies transcripts, ~/.ssh, gh auth or the ME results.
+- `run-task-on-remote-claude.sh HOST TASK.md bare|essence OUT.jsonl`:
+  runs a task with a second Claude on HOST over ssh, in a throwaway
+  HOME (repo copy without this module; plus the bundle in essence
+  mode, hooks cut down to PreToolUse); fetches the trace; removes the
+  run folder. Denies `git push`, `gh`, `sudo`, `dnf install`.
+  `remote-run-claude-task.sh` is its helper on HOST.
+  HOST needs python3, timeout, cksum and a logged-in claude.
 
 ## First-time use
 1. Baseline: your own run, cut out of the session transcript
@@ -41,3 +48,15 @@ show habits, not correctness; check results per task as well.
 switched off break detection was caught: 18/19).
 `bash tests/test_make_essence_bundle.sh` (17 checks; with the secret
 scan switched off, 3 fail: the break is caught).
+`bash tests/test_run_task_on_remote_claude.sh` (44 checks, fake ssh
+and claude; breaks caught: hooks kept, checks copied, no login
+copy-back).
+
+## Gotchas
+- A copied Claude login can be refreshed during the run; the old
+  refresh token may then stop working. The helper copies a changed
+  login back (seen live 2026-12-09).
+- Deny rules still apply with `--dangerously-skip-permissions`
+  (live probe: `sudo -n true` and `gh --version` were denied).
+- The Stop hook that keeps Claude working would force extra turns in
+  `claude -p`, so essence runs keep only PreToolUse hooks.

@@ -66,4 +66,5 @@ Safety: VPS2 runs in a throwaway folder; deny `git push`, `gh`,
 2. Task files + per-task checks; ME runs them; results go private.
 3. Essence bundle script + test (secret scan finds nothing).
 4. BARE runs, then ESSENCE runs on VPS2; fetch traces.
+   Runner built 2026-12-09: `run-task-on-remote-claude.sh` (44 tests).
 5. Report on #68; lessons; decide what else the essence needs.

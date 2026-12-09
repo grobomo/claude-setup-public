@@ -1033,3 +1033,21 @@ used it failed there but passed on Debian and on this server.
 - Compare bytes with `cksum` (coreutils, always present).
 - Before using a tool in a container test, run
   `command -v TOOL` in the bare image.
+
+## Lesson: a scratch copy needs its siblings too (#103)
+Tests of a scratch copy of comms-app failed 10 checks: the
+server imports `../agent-firewall`, which the copy lacked, so it
+never started. Not the change's fault.
+- Before trusting a red run from a copy, start the program by
+  hand once and read the first error.
+- Link sibling modules next to the copy (`ln -s`), or copy the
+  whole tree.
+
+## Lesson: a copied login can lock out the original (#68)
+To isolate a test Claude, I gave it a throwaway HOME with a copy
+of the login file. During the run Claude refreshed the login, so
+the copy held the new token, and the original's refresh token may
+no longer work (rotation). Next real start: "logged out".
+- When you copy credentials, compare them after the run (cksum)
+  and copy a changed one back (write to .new, chmod 600, mv).
+- Test it: a fake claude that rewrites the file.
