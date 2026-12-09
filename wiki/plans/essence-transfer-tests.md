@@ -3,7 +3,9 @@
 Status: draft 2026-12-08 22:45 CST; step 1 built earlier that evening
 (`modules/essence-tests`, now 24/24, break tests caught). Step 2 done
 2026-12-08 23:19 CST: ME baseline 8/8, 8/9, 8/8, 7/7 (results private).
-Next: step 3. Card: claude-comms#68.
+Step 3 done 2026-12-09 03:20 CST: `make-essence-bundle.sh`, 17/17,
+break test caught; real bundle: 247 files, scan clean, no ME result
+text in it. Next: step 4 (VPS2 runs). Card: claude-comms#68.
 Related: [multi-claude](multi-claude.md).
 
 ## Ask (user, #68, 2026-12-08)
