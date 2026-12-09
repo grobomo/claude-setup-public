@@ -78,9 +78,13 @@ RECEPTION_PROMPT = (
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(open issues and their board column). Name the file you used. If the "
-    "files do not say, say you do not know. You cannot change anything. If the "
-    "user wants work done or starts discussing a specific issue, say you will "
-    "pass it to the secretary, and end your answer with one last line, exactly: "
+    "files do not say, say you do not know. If the user wants work done or "
+    "starts discussing a specific issue, answer: Sure, I will pass it to the "
+    "secretary. Then write the request yourself from the chat, do not ask the "
+    "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
+    "(P0 urgent, P2 normal, P4 someday). Ask one short question only if the "
+    "request makes no sense without it. Never say you cannot do something; "
+    "act at once. End your answer with one last line, exactly: "
     "ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or "
     "ROUTE: new why  if no open issue fits. Otherwise write no ROUTE line. "
     "The ROUTE line is how you reach the secretary: the server queues the "
@@ -452,7 +456,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
 <label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
-<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="sbar" hidden><input id="sq" type="search" placeholder="Search #n or title" autocomplete="off"></div><ul id="list"></ul>
+<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="sbar" hidden><input id="sq" type="search" placeholder="Search #n or title" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <textarea id="text" rows="3" placeholder="Type an answer"></textarea>
@@ -467,7 +471,7 @@ body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}a{color:#6a9fe0}
 h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
-#new,#refresh,#search,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#search{right:4.1em}#new{right:5.3em}#refresh{right:6.5em}#sbar input{width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
+#new,#refresh,#search,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#search{right:4.1em}#new{right:5.3em}#refresh{right:6.5em}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
 .sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
 .sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
 border-radius:50%;background:var(--line);transition:left .2s}body.dark .sw::after{content:"\\263E";left:1.55em}
@@ -515,7 +519,7 @@ function load(){fetch("api/list").then(function(r){return r.json()}).then(functi
  if(i.status!=g){g=i.status;L.appendChild(el("li","grp",g||"Backlog"))}var li=el("li");
  li.appendChild(el("span",i.dot?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};L.appendChild(li)});filter()})}
-function filter(){var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
+function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
  else{var v=!q||li.textContent.toLowerCase().indexOf(q)>=0;li.hidden=!v;if(v)n++}}if(g)g.hidden=!n}
 function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
@@ -552,6 +556,7 @@ $("text").oninput=function(){if(cur)localStorage.setItem("draft"+cur,$("text").v
 var M=localStorage.getItem("mode");document.body.classList.toggle("dark",M!="light");
 $("mode").onclick=function(){var d=document.body.classList.toggle("dark");localStorage.setItem("mode",d?"dark":"light")};
 $("refresh").onclick=function(){load()};
+$("sclr").onclick=function(){$("sq").value="";filter();$("sq").focus()};
 $("search").onclick=function(){var B=$("sbar");B.hidden=!B.hidden;if(B.hidden){$("sq").value="";filter()}else $("sq").focus()};
 $("sq").oninput=filter;
 var CONV=localStorage.getItem("conv")=="1";document.body.classList.toggle("conv",CONV);$("convview").checked=CONV;

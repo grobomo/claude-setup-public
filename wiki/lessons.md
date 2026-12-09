@@ -963,3 +963,17 @@ text with something that does not contain it (rename an id).
 Also: a check run via `eval` must not call `exit` -- it ends the
 whole test script and the summary line just disappears.
 Check: test 17 (wiki) and TT2 (app) fail on a real break.
+Third trap (CI shellcheck SC2046 caught it): a `'...'` inside a
+single-quoted check ENDS the quote, so `$(...)` in it runs when the
+line is read and the test checks a weaker pattern. Escape instead:
+`\"\$(\"modal\")\"`. Run shellcheck locally before shipping.
+
+## Lesson: a strict CSP also blocks test-tool evals (#95)
+Playwright's `wait_for_function("scrollY==0")` turns the string into
+code inside the page. The comms-app's Content Security Policy (no
+`unsafe-eval`) refuses that, so CI failed with "EvalError ... violates
+the following Content Security Policy". `page.evaluate(...)` still
+works (it runs through the browser's debug channel, not page eval).
+Fix: poll with `evaluate` plus `wait_for_timeout`. Do not weaken the
+CSP (or use `bypass_csp`) just to please a test: the error proved the
+policy works.

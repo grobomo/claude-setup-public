@@ -30,7 +30,20 @@ def shots(page, mode):
     page.goto(base + "/"); page.wait_for_selector("#list li")
     page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)")
     page.wait_for_selector("#totop:not([hidden])"); snap("7-totop")
-    page.click("#totop"); page.wait_for_function("scrollY==0")
+    page.click("#totop")
+    # wait_for_function evals a string: the app's CSP blocks that.
+    for _ in range(50):
+        if page.evaluate("scrollY") == 0:
+            break
+        page.wait_for_timeout(100)
+    else:
+        raise SystemExit("back-to-top did not reach the top")
+    # #86: x in a gray circle clears the search box.
+    page.click("#search"); page.fill("#sq", "zz")
+    page.wait_for_selector("#sclr:not([hidden])"); snap("8-search-x")
+    page.click("#sclr")
+    if page.input_value("#sq") != "" or not page.is_hidden("#sclr"):
+        raise SystemExit("search x did not clear the box")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
