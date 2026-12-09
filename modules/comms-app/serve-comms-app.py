@@ -27,7 +27,28 @@ BIND = os.environ.get("BIND", "10.66.66.1")
 PORT = int(os.environ.get("PORT", "8080"))
 GH = os.environ.get("GH", "gh")
 STATE = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
-TOKEN = secrets.token_urlsafe(24)
+
+
+def load_token():
+    """Page token, kept in a private file so pages opened before a restart
+    still work (#69: answers failed after app updates)."""
+    path = os.path.join(STATE, "comms-app-token")
+    try:
+        with open(path, encoding="utf-8") as f:
+            t = f.read().strip()
+        if len(t) >= 32:
+            return t
+    except OSError:
+        pass
+    t = secrets.token_urlsafe(24)
+    os.makedirs(STATE, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(t + "\n")
+    return t
+
+
+TOKEN = load_token()
 ORDER = {"Now": 0, "Waiting on user": 1, "Next": 2, "Inbox": 3}
 # GitHub's reaction names (docs.github.com/en/rest/reactions)
 REACTIONS = ("+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes")
@@ -372,7 +393,7 @@ function load(){fetch("api/list").then(function(r){return r.json()}).then(functi
  var L=$("list");L.textContent="";d.forEach(function(i){var li=el("li");
  li.appendChild(el("span",i.dot?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  li.onclick=function(){open_(i.n)};L.appendChild(li)})})}
-function open_(n){cur=n;$("msg").textContent="";$("text").value="";
+function open_(n){cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+c.at.slice(0,16).replace("T"," ")));
@@ -380,9 +401,9 @@ function open_(n){cur=n;$("msg").textContent="";$("text").value="";
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
  x.appendChild(R);C.appendChild(x)});
- var A=$("ask");A.textContent="";d.ask.forEach(function(a){var low=a.toLowerCase();
- if(tone(low)=="no")return;
- var b=el("button",tone(low),a);b.onclick=function(){send(a)};A.appendChild(b)});
+ var A=$("ask");A.textContent="";d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
+ if(t=="no")return;
+ var b=el("button",t,a);b.onclick=function(){send(a)};A.appendChild(b)});
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");C.lastChild.scrollIntoView()})}
 var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
 function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
@@ -392,11 +413,15 @@ function react(id,what){$("msg").textContent="sending...";
  fetch("api/react",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:cur,id:id,content:what,token:T})}).then(function(r){
  $("msg").textContent=r.ok?"":"failed ("+r.status+")";if(r.ok)open_(cur)})}
-function send(text){if(!text.trim())return;$("msg").textContent="sending...";
+function keep(n,text){if(!$("text").value.trim())$("text").value=text;localStorage.setItem("draft"+n,$("text").value)}
+function send(text){if(!text.trim())return;var n=cur;$("msg").textContent="sending...";
  fetch("api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({n:cur,text:text,token:T})}).then(function(r){
- $("msg").textContent=r.ok?"sent":"failed ("+r.status+")";if(r.ok){$("text").value="";setTimeout(function(){open_(cur);load()},800)}})}
+ body:JSON.stringify({n:n,text:text,token:T})}).then(function(r){
+ if(r.ok){localStorage.removeItem("draft"+n);$("msg").textContent="sent";$("text").value="";setTimeout(function(){open_(n);load()},800)}
+ else{keep(n,text);$("msg").textContent="failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
+ }).catch(function(){keep(n,text);$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
+$("text").oninput=function(){if(cur)localStorage.setItem("draft"+cur,$("text").value)};
 var M=localStorage.getItem("mode");document.body.classList.toggle("dark",M!="light");
 $("mode").onclick=function(){var d=document.body.classList.toggle("dark");localStorage.setItem("mode",d?"dark":"light")};
 $("new").onclick=function(){$("nmsg").textContent="";fetch("api/labels").then(function(r){return r.json()}).then(function(L){
@@ -493,7 +518,7 @@ function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({text:q,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
  $("qsend").disabled=false;if(r.ok){sid=d.sid;sessionStorage.setItem("sid",sid);$("msg").textContent=d.routed?"passed to the secretary ("+d.routed+")":"";add("claude",d.answer)}
- else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){$("qsend").disabled=false;$("msg").textContent="failed: no connection"})}
+ else{$("q").value=q;$("msg").textContent="failed: "+(d.error||r.status)+" (question kept, send again)"}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;$("msg").textContent="not sent (app restarting?): question kept, send again"})}
 $("qsend").onclick=ask;
 $("q").onkeydown=function(e){if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();ask()}}})();"""
 

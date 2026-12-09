@@ -1,5 +1,5 @@
 # CIS L1 group B, the part safe on a VPS used by key login only
-# (wiki/plans/cis-scan-triage.md). Not here: unlock_time_with_zero (a
+# (private wiki: plans/cis-scan-triage.md). Not here: unlock_time_with_zero (a
 # typo-locked admin stays locked), crypto policy (own step, rollback
 # timer), AIDE (too heavy for small RAM), root login (role ssh_root_off).
 account_password_pam_faillock_password_auth

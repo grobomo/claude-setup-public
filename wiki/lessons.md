@@ -443,7 +443,7 @@ last path part may be missing); test with `[ -f ]` after it.
 From about 04:30 to 06:15 I wrote changelog times by estimate; they ran
 up to 40 min ahead of the clock. Fixed from CI run times (each push has
 one). Rule: run `date` in the same command that writes the log row,
-e.g. `echo "| $(date '+%F %H:%M %Z') | ..." >> wiki/server-changelog.md`.
+e.g. `echo "| $(date '+%F %H:%M %Z') | ..." >> ~/claude-setup-private/wiki/server-changelog.md`.
 
 ## Lesson 37: a backup next to the original can run
 `~/.bashrc` sources every file in `~/.bashrc.d/`, so a
@@ -839,3 +839,10 @@ invisible character in the file. For invisible or non-ASCII
 characters, write the escape with a script and check with
 `grep -nP '[^\x00-\x7F]' FILE`. A test that the source is ASCII
 only caught it here. (#80, 2026-12-08)
+
+## Lesson 82
+**Lesson:** Before pushing a folder to a repo, check whether the
+tool replaces the whole tree. push-folder-to-github.py does: used
+for the private wiki it would have deleted images/ (sketches that
+exist only on GitHub). Use a folder-scoped commit (base_tree +
+only that path), like save-personal-configs.py. (#69, 2026-12-08)

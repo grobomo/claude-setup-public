@@ -51,5 +51,10 @@ out=$(PY "$T/nowhere" "$O" 2>&1); rc=$?
 check "12 no README.md: usage, exit 2" '[ $rc -eq 2 ]'
 check "13 images in the wiki are copied (same path)" '[ -f "$O/decisions/chart.svg" ]'
 check "14 hidden from search engines: noindex on every page (robots.txt would be ignored under /REPO/)" '[ "$(grep -l "noindex, nofollow" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 4 ]'
+P="$T/priv"; mkdir -p "$P/plans"; printf '# Gaps here\n[home](../README.md)\n' > "$P/plans/gaps.md"; printf '# Not main\n' > "$P/README.md"
+out=$(PY "$W" "$O" --private "$P" 2>&1)
+check "15 --private: page at its path, listed under Private, links back work, public main page kept" 'grep -q "<h3>Private</h3><ul>" "$O/index.html" && grep -q "href=\"../index.html\"" "$O/plans/gaps.html" && grep -q "private wiki: plans/gaps.md" "$O/plans/gaps.html" && ! grep -q "Not main" "$O/index.html"'
+out=$(PY "$W" "$O" --private "$T/none" 2>&1); rc=$?
+check "16 --private folder missing: exit 2" '[ $rc -eq 2 ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

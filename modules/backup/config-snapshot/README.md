@@ -67,11 +67,16 @@ configs are not. ~/.config/claude-setup/snapshot.env:
     SNAPSHOT_LOCAL_ROOT=~/claude-setup-private/server   (absolute path)
     SNAPSHOT_REPO_PATH=server
 
-A snapshot only adds or changes files under server/ and client/ (it
+A snapshot only adds or changes files under server/, client/ and wiki/ (it
 builds on the repo's current tree), so the repo's other files stay.
 
 The installer (v2) writes these. The private repo has server/ (this
 server's configs) and client/ (the device you connect from).
+
+Private wiki (SNAPSHOT_WIKI_ROOT, normally ~/<private repo>/wiki):
+pages about THIS server's state and open gaps, committed to wiki/.
+Scanned for secrets (keys, tokens) only: IPs and host names are
+allowed there, since the repo is private.
 
 ## Client configs (the device you connect from)
 

@@ -150,9 +150,14 @@ def load_denylist():
             for w in words]
 
 
-def scan(files):
+SECRETS = {"private key", "GitHub token", "Anthropic key", "AWS key"}
+
+
+def scan(files, secrets_only=False):
+    """Hits for secrets and personal data. secrets_only: keys and tokens
+    only (the private wiki may name this server's IPs and hosts, #69)."""
     hits = []
-    deny = load_denylist()
+    deny = [] if secrets_only else load_denylist()
     for rel, data in files.items():
         text = data.decode("utf-8", "replace")
         for n, line in enumerate(text.splitlines(), 1):
@@ -160,6 +165,8 @@ def scan(files):
                 if rx.search(line):
                     hits.append(f"{rel}:{n}: deny-list entry {k}")
             for rx, what in BLOCK:
+                if secrets_only and what not in SECRETS:
+                    continue
                 m = rx.search(line)
                 if m and not (what == "email address" and ALLOW_EMAIL.search(line)):
                     hits.append(f"{rel}:{n}: {what}")
@@ -233,6 +240,16 @@ def main():
             log("BLOCKED (client/): possible secret/personal data, not committed:\n  " + "\n  ".join(chits))
             sys.exit(3)
         commit_folder(a.repo, a.branch, "client", cfiles, "client configs")
+    # Private wiki pages (#69): this server's state and open gaps.
+    # Secrets are still blocked; IPs and names are allowed (private repo).
+    wroot = os.environ.get("SNAPSHOT_WIKI_ROOT")
+    if wroot and os.path.isdir(wroot):
+        wfiles = local_files(wroot)
+        whits = scan(wfiles, secrets_only=True)
+        if whits:
+            log("BLOCKED (wiki/): possible secret, not committed:\n  " + "\n  ".join(whits))
+            sys.exit(3)
+        commit_folder(a.repo, a.branch, "wiki", wfiles, "private wiki")
 
 if __name__ == "__main__":
     main()

@@ -1,4 +1,4 @@
-# CIS Server L1, group A (wiki/plans/cis-scan-triage.md): SSG rule ids.
+# CIS Server L1, group A (private wiki: plans/cis-scan-triage.md): SSG rule ids.
 # Held back: sshd_set_idle_timeout (drops idle phone SSH; group B),
 # journald_disable_forward_to_syslog (waits for the log-forwarding design, #68).
 coredump_disable_backtraces

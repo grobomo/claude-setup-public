@@ -26,7 +26,7 @@ itself is in the decision records and plans.
 - [Ideas and future projects](ideas.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
-- [Server change log](server-changelog.md) -- every change to the reference server, and whether the script covers it
+- Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
 
 Decisions
 - [0001 Work from GitHub issues, unattended](decisions/0001-github-issues-workflow.md)
@@ -59,6 +59,7 @@ Decisions
 - [0029: Ansible (distro packages only) for the VPS builder](decisions/0029-ansible-for-vps-builder.md)
 - [0030: gsu-run only: Claude never holds sudo](decisions/0030-gsu-run-only.md)
 - [0031: WireGuard for private phone access](decisions/0031-wireguard-phone-vpn.md)
+- [0032: Server state and open gaps go in a private wiki](decisions/0032-private-wiki-pages.md)
 - [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 
 Plans
@@ -84,7 +85,7 @@ Plans
 - [Board keeps itself current](plans/board-automation.md)
 - [maintenance module](../modules/system/maintenance/README.md)
 - [Todo board sync (Trello)](plans/todo-board-sync.md)
-- [Triage of the first CIS scan](plans/cis-scan-triage.md)
+- Triage of the first CIS scan (private wiki: plans/cis-scan-triage.md)
 - [PII and secret scan before publishing](plans/pii-scan-ci.md)
 - [Heartbeat + dead man's switch (#46)](plans/heartbeat.md)
 - [GitHub secretary queue (#56, draft)](plans/github-secretary.md)
@@ -100,6 +101,7 @@ Plans
 - [Three repos: setup public, setup private, comms (#64)](plans/three-repos.md) -- done, decision 0026
 - [Logging next steps (#7)](plans/logging-next.md) -- approved: login alerts, digest, FSS, auditd group
 - [Screen receptionist hand-overs (#80)](plans/receptionist-screen.md) -- step 1 building
+- [Private wiki pages (#69 part 2)](plans/private-wiki-pages.md) -- done
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

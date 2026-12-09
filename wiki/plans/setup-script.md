@@ -3,7 +3,7 @@
 Status: draft. Date: 2026-12-06.
 Rebuilds this server on a fresh AlmaLinux 10 VPS, and doubles as disaster recovery
 ([decision 0006](../decisions/0006-backup-and-disaster-recovery.md)).
-Every item comes from the [server change log](../server-changelog.md).
+Every item comes from the server change log (private wiki).
 
 ## Design rules (all phases)
 

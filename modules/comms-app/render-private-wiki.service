@@ -3,5 +3,5 @@ Description=Render the private wiki copy for the web app (#69)
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/wiki-viewer/render-wiki-as-html.py %h/claude-setup/wiki %h/.local/share/claude-setup/wiki-html
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/wiki-viewer/render-wiki-as-html.py %h/claude-setup/wiki %h/.local/share/claude-setup/wiki-html --private %h/claude-setup-private/wiki
 Nice=10

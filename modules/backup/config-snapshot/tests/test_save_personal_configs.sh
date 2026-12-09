@@ -98,6 +98,14 @@ fi
 LR2=$T/envroot
 out=$(HOME=$FH SNAPSHOT_LOCAL_ROOT=$LR2 python3 -I "$S" --dry-run 2>&1); rc=$?
 check "15 SNAPSHOT_LOCAL_ROOT (env) picks the snapshot folder" '[ $rc -eq 0 ] && [ -f $LR2/claude/settings.json ]'
+check "16 private wiki scan: secrets only (IP, name allowed; token blocked)" 'PII_DENYLIST=mybox-77 python3 -I -c "
+import importlib.util as u,sys
+s=u.spec_from_file_location(\"m\",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m)
+ok={\"a.md\": b\"host mybox-77 at 198.18.7.9\"}
+assert m.scan(ok, secrets_only=True)==[] and m.scan(ok)!=[]
+bad={\"b.md\": b\"ghp_\"+b\"a\"*36}
+assert m.scan(bad, secrets_only=True)==[\"b.md:1: GitHub token\"]
+" "$S"'
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"
 [ $fail -eq 0 ]

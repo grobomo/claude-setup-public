@@ -23,7 +23,7 @@ one run, with one password prompt.
 |---|---|---|---|---|
 | 0 | Preflight: right OS, not root, has a terminal, sudo works | read `/etc/os-release`; `[ -t 0 ]`; `sudo -v` (password prompt) | script exits early with a clear message if not | `cat /etc/os-release` output, 2026-12-05 |
 | 1 | Detect dnf 4 vs 5 (the repo-adding syntax differs) | `dnf --version` | prints which one | gh install doc (below) |
-| 1b | Apply all updates (171 pending, 2 critical security, found 2026-12-05) | `sudo dnf upgrade -y` | `dnf -q check-update` exits 0 (nothing pending) | [server change log](../server-changelog.md) |
+| 1b | Apply all updates (171 pending, 2 critical security, found 2026-12-05) | `sudo dnf upgrade -y` | `dnf -q check-update` exits 0 (nothing pending) | server change log (private wiki) |
 | 2 | Install git, podman, tmux, man pages, config-manager plugin | `sudo dnf install -y git podman tmux tar man-db man-pages 'dnf-command(config-manager)'` (tar: missing from the minimal image, found 2026-12-06) | `rpm -q ...` | `dnf info` output, 2026-12-05 |
 | 3 | Restore man pages of installed packages we cite | `sudo dnf reinstall -y openssh-server openssh-clients sudo systemd util-linux` | `man -w sshd_config` prints a path | [decision 0003](../decisions/0003-install-man-pages.md) |
 | 4 | Add GitHub CLI repo | dnf4: `sudo dnf config-manager --add-repo https://cli.github.com/packages/rpm/gh-cli.repo`; dnf5: `sudo dnf config-manager addrepo --from-repofile=<same URL>` | `dnf repolist` lists gh-cli | https://github.com/cli/cli/blob/trunk/docs/install_linux.md |

@@ -41,7 +41,7 @@ STATE_DIR="$ST" sh "$(dirname "$0")/write-stop-rules-bundle.sh" >/dev/null 2>&1 
 MR=$ST/maintenance-result.md
 if [ -s "$MR" ]; then
   echo "- MAINTENANCE RESULT (ran while Claude was stopped; check it,"
-  echo "  then update wiki/server-changelog.md):"
+  echo "  then update ~/claude-setup-private/wiki/server-changelog.md):"
   head -c 2000 "$MR" | sed 's/^/    /'
   mv -f "$MR" "$MR.shown"
 fi

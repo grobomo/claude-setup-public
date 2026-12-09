@@ -18,6 +18,14 @@ Phone (WireGuard on): http://10.66.66.1:8080/
 
 Buttons: Claude ends a question comment with a hidden marker, e.g.
 `<!-- ask: yes|no -->` or `<!-- ask: a) keep|b) hide -->`.
+The FIRST option is Claude's pick and is always the green button
+(#69: "I expect the green button to match your recommendation").
+Other options: "no"-like ones are hidden (comment box instead).
+
+Typed answers are kept in the phone browser (per issue) until sent,
+also when sending fails; the page token is kept in a private file
+(STATE_DIR/comms-app-token, 600), so a page opened before an app
+restart still works.
 
 Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI).
 
@@ -49,6 +57,10 @@ Private wiki copy (#69 c): /wiki/ serves static HTML from WIKI_HTML
 modules/wiki-viewer/render-wiki-as-html.py. Only files inside that
 folder (no .., no symlinks out) and only html/css/js/svg/png/txt.
 
+The copy also shows the private wiki (~/<private repo>/wiki: this
+server's state and open gaps, decision 0032), under "Private".
+
 Install the re-render timer (user units):
+    mkdir -p ~/claude-setup-private/wiki
     cp render-private-wiki.service render-private-wiki.timer ~/.config/systemd/user/
     systemctl --user enable --now render-private-wiki.timer

@@ -115,7 +115,7 @@ check "K5 sketch, foreign Origin: 403" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
 out=$(sk "{\"png\":\"data:image/png;base64,$PNG\",\"note\":\"the login page\",\"token\":\"$TOK\"}")
 check "K6 good sketch: PUT to private repo images/, same bytes, via stdin" '[ "$out" = 200 ] && python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readline()); a=d[\"args\"]; assert a[a.index(\"-X\")+1]==\"PUT\" and a[a.index(\"-X\")+2].startswith(\"repos/p/q/contents/images/sketch-\") and a[a.index(\"-X\")+2].endswith(\".png\") and d[\"in\"][\"content\"]==sys.argv[2] and d[\"in\"][\"message\"]" "$POSTED" "$PNG"'
 check "K7 good sketch: secretary item with the link and the note" 'A=$(cat "$SEC_ARGS"); [[ "$A" == "add-local"*"sketch"* && "$A" == *"https://github.com/p/q/blob/main/images/sketch-"* && "$A" == *"the login page"* ]]'
-check "A1 no red/no buttons: a \"no\" answer is not shown (user: comment box instead)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(tone(low)==\"no\")return"* && "$J" != *"\"brk\""* ]]'
+check "A1 no red/no buttons: a \"no\" answer is not shown (user: comment box instead)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(t==\"no\")return"* && "$J" != *"\"brk\""* ]]'
 check "K8 sketch: two-finger pinch zoom + pan, export at full view" 'J=$(curl -s $U/sketch.js); [[ "$J" == *"setTransform"* && "$J" == *"Math.hypot"* && "$J" == *"function snap"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
@@ -195,5 +195,13 @@ out=$(curl -s -D - -o /dev/null $U/)
 check "8 CSP header self-only" '[[ "$out" == *"script-src '"'"'self'"'"'"* ]]'
 out=$(BIND=0.0.0.0 PORT=18090 python3 -I "$S" 2>&1); rc=$?
 check "9 refuses to listen on all addresses" '[ $rc -eq 2 ]'
+tok() { curl -s "$1/" | grep -o 'data-token="[^"]*"' | head -1; }
+T1=$(tok $U); PORT=18091 python3 -I "$S" > "$T/log2" 2>&1 & P2=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18091/ && break; sleep 0.3; done
+T2=$(tok http://127.0.0.1:18091); kill $P2
+check "S1 page token survives a restart (private file, 600)" '[ -n "$T1" ] && [ "$T1" = "$T2" ] && [ "$(stat -c %a "$T/st/comms-app-token")" = 600 ]'
+out=$(curl -s $U/app.js)
+check "S2 answers kept: draft saved while typing, restored on open, kept on failure" '[[ "$out" == *"localStorage.setItem(\"draft\"+cur"* && "$out" == *"localStorage.getItem(\"draft\"+n)"* && "$out" == *".catch(function(){keep(n,text)"* ]]'
+check "S3 first answer option (my pick) is always the green button" '[[ "$out" == *"var t=i?tone(a.toLowerCase()):\"yes\""* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

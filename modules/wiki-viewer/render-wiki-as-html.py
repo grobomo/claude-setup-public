@@ -3,12 +3,14 @@
 static website that looks and reads like Wikipedia (plan: wiki/plans/
 wiki-viewer.md, card #69).
 
-Usage: render-wiki-as-html.py WIKI_DIR OUT_DIR [--source-url URL]
+Usage: render-wiki-as-html.py WIKI_DIR OUT_DIR [--source-url URL] [--private DIR]
   WIKI_DIR      folder with README.md (the main page) and *.md pages
   OUT_DIR       where the HTML goes (created; old .html files replaced)
   --source-url  base URL for links that leave WIKI_DIR (e.g. the repo
                 on GitHub, ending in /blob/main/wiki/); default: such
                 links are shown as plain text
+  --private     a second folder of pages (this server's private wiki):
+                served at their own paths, listed under "Private"
 
 Needs: python3-markdown (AlmaLinux BaseOS). Output is static files only:
 no server code. A Content-Security-Policy allows only our own CSS and
@@ -78,11 +80,12 @@ def rewrite_links(body, rel, known, source_url, broken):
     return LINK.sub(fix, body)
 
 
-def sidebar(all_pages, titles, current):
+def sidebar(all_pages, titles, current, private=()):
     here = posixpath.dirname(current)
     groups = {}
     for p in all_pages:
-        groups.setdefault(posixpath.dirname(p) or "", []).append(p)
+        g = "Private" if p in private else posixpath.dirname(p) or ""
+        groups.setdefault(g, []).append(p)
     out = ['<nav class="side"><a class="logo" href="%s">%s</a>' % (
         posixpath.relpath("index.html", here or "."), html.escape(SITE))]
     out.append('<a href="%s">Search</a>' % posixpath.relpath("search.html", here or "."))
@@ -116,10 +119,17 @@ def page(title, body, side, depth, footer):
 """
 
 
-def render(wiki, out, source_url=""):
-    all_pages = pages(wiki)
+def render(wiki, out, source_url="", private_dir=""):
+    src = {p: os.path.join(wiki, p) for p in pages(wiki)}
+    private = set()
+    if private_dir:   # #69: this server's pages, at their own paths
+        for p in pages(private_dir):
+            if p != "README.md" and p not in src:
+                src[p] = os.path.join(private_dir, p)
+                private.add(p)
+    all_pages = sorted(src, key=lambda p: (p != "README.md", p.count("/"), p))
     known = set(all_pages)
-    texts = {p: open(os.path.join(wiki, p), encoding="utf-8").read() for p in all_pages}
+    texts = {p: open(src[p], encoding="utf-8").read() for p in all_pages}
     titles = {p: title_of(texts[p], p) for p in all_pages}
     broken, index = [], []
     os.makedirs(out, exist_ok=True)
@@ -142,12 +152,13 @@ def render(wiki, out, source_url=""):
             items = "".join(f'<li><a href="#{i}">{t}</a></li>' for i, t in heads)
             body = f'<div class="toc"><b>Contents</b><ol>{items}</ol></div>\n' + body
         body = rewrite_links(body, p, known, source_url, broken)
-        changed = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(os.path.join(wiki, p))))
-        footer = f"Source: {html.escape(p)} &middot; last changed {changed}"
+        changed = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(src[p])))
+        footer = (f"Source: {'private wiki: ' if p in private else ''}{html.escape(p)}"
+                  f" &middot; last changed {changed}")
         dest = os.path.join(out, html_name(p))
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with open(dest, "w", encoding="utf-8") as f:
-            f.write(page(titles[p], body, sidebar(all_pages, titles, p), p.count("/"), footer))
+            f.write(page(titles[p], body, sidebar(all_pages, titles, p, private), p.count("/"), footer))
         plain = re.sub(r"<[^>]+>", " ", body)
         index.append({"u": html_name(p), "t": titles[p], "x": html.unescape(" ".join(plain.split()))[:20000]})
     with open(os.path.join(out, "search.json"), "w", encoding="utf-8") as f:
@@ -155,24 +166,29 @@ def render(wiki, out, source_url=""):
     search_body = ('<input id="q" type="search" placeholder="Search the wiki" autofocus>'
                    '<ol id="hits"></ol>')
     with open(os.path.join(out, "search.html"), "w", encoding="utf-8") as f:
-        f.write(page("Search", search_body, sidebar(all_pages, titles, "search.md"), 0,
+        f.write(page("Search", search_body, sidebar(all_pages, titles, "search.md", private), 0,
                      f"{len(all_pages)} pages"))
     return all_pages, broken
 
 
 def main(argv):
-    args, source_url = list(argv), ""
-    if "--source-url" in args:
-        i = args.index("--source-url")
-        if i + 1 >= len(args):
-            print(__doc__.split("\n\n")[1], file=sys.stderr)
-            return 2
-        source_url = args[i + 1]
-        del args[i:i + 2]
+    args, opt = list(argv), {"--source-url": "", "--private": ""}
+    for k in opt:
+        if k in args:
+            i = args.index(k)
+            if i + 1 >= len(args):
+                print(__doc__.split("\n\n")[1], file=sys.stderr)
+                return 2
+            opt[k] = args[i + 1]
+            del args[i:i + 2]
+    source_url = opt["--source-url"]
+    if opt["--private"] and not os.path.isdir(opt["--private"]):
+        print(f"render-wiki-as-html: no such folder: {opt['--private']}", file=sys.stderr)
+        return 2
     if len(args) != 2 or not os.path.isfile(os.path.join(args[0], "README.md")):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    done, broken = render(args[0], args[1], source_url)
+    done, broken = render(args[0], args[1], source_url, opt["--private"])
     print(f"render-wiki-as-html: {len(done)} pages -> {args[1]}")
     for b in broken:
         print(f"  broken link: {b}")

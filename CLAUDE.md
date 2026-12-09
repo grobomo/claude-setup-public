@@ -28,6 +28,6 @@ All project knowledge lives in `wiki/` (index: `wiki/README.md`). It will be pub
   Update them in the same change that adds or alters a project or dependency.
 
 ## Track every server change
-- Any change to the server (packages, /etc, services, users, dotfiles, Claude config) gets a row in `wiki/server-changelog.md` at the time it is made: when, by whom, what, evidence, and "In script?" status.
+- Any change to the server (packages, /etc, services, users, dotfiles, Claude config) gets a row in `~/claude-setup-private/wiki/server-changelog.md` (private wiki) at the time it is made: when, by whom, what, evidence, and "In script?" status.
 - Changes the user makes outside Claude: ask about them, and check `~/.bash_history`, `dnf history`, and `rpm -Va` for anything unlogged.
 - A change is not finished until its row says `yes`, `planned` (with a link), or `no` (with a reason).

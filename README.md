@@ -59,7 +59,7 @@ Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
   a time.
 - Tests that touch the real thing (real sshd, real GitHub), proven by breaking the code on
   purpose; CI on several Linux systems.
-- Every server change is logged in [wiki/server-changelog.md](wiki/server-changelog.md).
+- Every server change is logged in the private repo: `wiki/server-changelog.md` (private wiki, decision 0032).
 - Lessons learned: [wiki/lessons.md](wiki/lessons.md).
 
 ## Start here
