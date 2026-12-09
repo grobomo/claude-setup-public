@@ -249,6 +249,13 @@ def route_chat(log, sid, target, why):
     flags = screen_text(why + "\n" + "\n".join(turns))
     if flags:
         title = "SUSPECT (" + ", ".join(flags) + "): " + title
+        # For the 6-hourly review (user, #80: "review what would have
+        # been blocked"): one line per flagged hand-over.
+        fd = os.open(os.path.join(STATE, "receptionist-screen.log"),
+                     os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": sid,
+                                "flags": flags, "title": title[:200]}) + "\n")
     body = ("The receptionist passed on a chat (her tag: " + target + " " + why + "). Check "
             "the tag, then post what matters on the right issue (or open one).\n\n"
             + "\n\n".join(turns))

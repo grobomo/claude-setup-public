@@ -17,6 +17,26 @@ whether `claude` can READ the admin's home (fix: `chmod 700`).
 Needs: useradd (shadow-utils), runuser or su (util-linux).
 Alpine: `apk add shadow util-linux` first.
 
+## Moving an existing setup to the account
+Plan: wiki/plans/claude-user-migration.md. As root, in order:
+
+    C=copy-claude-files-to-user.sh
+    W=switch-claude-user.sh
+    sh $C YOUR_ADMIN_USER
+    sh $W to-claude YOUR_ADMIN_USER
+
+- copy: repo, private repo folder, state, ~/.claude, configs, gh,
+  deploy key (+ its ssh block only). Fixes the home path in config
+  files and symlinks, and renames Claude Code's project folders
+  (named after the path; memory lives there). Admin copies stay.
+  A second run is refused unless `--refresh` (before the switch).
+- switch: admin's units off, admin's tmux "work" session ended,
+  Claude's units on and checked. Any unit not active -> automatic
+  rollback. Manual rollback: `sh $W back YOUR_ADMIN_USER`.
+
 ## Tests
-`tests/test_create_claude_user.sh` creates accounts, so it runs only
-as root in a throwaway container (CI: AlmaLinux 10, Debian 12).
+All create accounts, so they run only as root in a throwaway
+container (CI: AlmaLinux 10, Debian 12):
+`tests/test_create_claude_user.sh`, `tests/test_copy_claude_files_to_user.sh`,
+`tests/test_switch_claude_user.sh` (fake systemctl).
+Local: `podman run --rm -v $PWD:/t:ro,Z almalinux:10 sh /t/tests/NAME`.

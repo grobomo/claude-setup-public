@@ -1,7 +1,7 @@
 # Plan: screen receptionist hand-overs (#80)
 
-Status: draft 2026-12-08; step 1 being built (low risk, adds a
-flag only). Research: research/2026-12-08-receptionist-screen.md
+Status: step 1 live 2026-12-08; user: "flag only for now and review
+what would have been blocked" -> review step 6 (tools/secretary).
 
 ## Goal (user, #80)
 The receptionist passes chats to the secretary "after a security

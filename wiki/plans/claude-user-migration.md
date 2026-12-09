@@ -28,6 +28,11 @@ Status: draft (Claude, 2026-12-08). Runs AFTER the weekly usage reset
 2. Copy (as root in the same gsu run, then chown -R claude): repo,
    state, ~/.claude, ~/.config/claude-setup, deploy key + ssh config.
    Admin copies stay until step 5 passes (rollback source).
+   Script: copy-claude-files-to-user.sh (built 2026-12-08, tests
+   10/10 AlmaLinux + Debian). Also moves ~/claude-setup-private,
+   ~/.config/gh, ~/.local/bin/gh + claude-native, ~/.local/share/
+   claude; fixes /home/ADMIN in configs + symlinks; renames
+   ~/.claude/projects/-home-ADMIN* (memory is inside).
 3. As claude: `gh auth status`, `claude --version`, board list, ssh
    vps2 id, secretary status: each must work before the switch.
 4. Switch: admin units stopped + disabled (one command, listed);
@@ -39,7 +44,9 @@ Status: draft (Claude, 2026-12-08). Runs AFTER the weekly usage reset
 
 ## Rollback (tested before step 4)
 Admin units re-enabled + claude units disabled: one script,
-`switch-claude-user.sh back`. Kept until 7 days after step 5.
+`switch-claude-user.sh back` (built 2026-12-08, tests 7/7 with a fake
+systemctl; to-claude rolls back by itself if a unit fails).
+Still to test for real: on vps2 or a VM before this server. Kept until 7 days after step 5.
 
 ## Open
 - comms-app binds 10.66.66.1: works for any user (no root port).

@@ -846,3 +846,11 @@ tool replaces the whole tree. push-folder-to-github.py does: used
 for the private wiki it would have deleted images/ (sketches that
 exist only on GitHub). Use a folder-scoped commit (base_tree +
 only that path), like save-personal-configs.py. (#69, 2026-12-08)
+
+## Lesson 83
+**Lesson:** Moving a tool to a new home path breaks more than file
+copies: absolute paths in configs and unit files, absolute symlinks
+(~/.local/bin/claude-native, *.wants), and Claude Code's project
+folders, which are NAMED after the path (-home-USER-project): the
+memory is inside. Grep the old home path after a copy; fail if any
+is left. (#8, 2026-12-08)
