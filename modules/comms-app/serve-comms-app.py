@@ -346,11 +346,11 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a><button id="refresh" title="Refresh">&#8635;</button><button id="new" title="New issue">+</button><button id="mode" class="sw" title="Dark / light"></button></h1>
+<body data-token="{token}" class="dark"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a><button id="refresh" title="Refresh">&#8635;</button><button id="new" title="New issue">+</button><button id="search" title="Search"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10.3" y1="10.3" x2="15" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="mode" class="sw" title="Dark / light"></button></h1>
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
 <label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
-<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><ul id="list"></ul>
+<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="sbar" hidden><input id="sq" type="search" placeholder="Search #n or title" autocomplete="off"></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <textarea id="text" rows="3" placeholder="Type an answer"></textarea>
@@ -362,8 +362,8 @@ body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d202
 html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}a{color:#6a9fe0}
-h1{font-size:1.2em;position:relative;padding-right:5.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
-#new,#refresh{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0 .2em}#refresh{right:3.9em}
+h1{font-size:1.2em;position:relative;padding-right:9.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
+#new,#refresh,#search{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0 .2em}#new{right:3.9em}#refresh{right:4.9em}#sbar input{width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
 .sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
 .sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
 border-radius:50%;background:var(--line);transition:left .2s}body.dark .sw::after{content:"\\263E";left:1.55em}
@@ -402,7 +402,10 @@ function load(){fetch("api/list").then(function(r){return r.json()}).then(functi
  var L=$("list"),g;L.textContent="";d.forEach(function(i){
  if(i.status!=g){g=i.status;L.appendChild(el("li","grp",g||"Backlog"))}var li=el("li");
  li.appendChild(el("span",i.dot?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
- li.onclick=function(){open_(i.n)};L.appendChild(li)})})}
+ li.onclick=function(){open_(i.n)};L.appendChild(li)});filter()})}
+function filter(){var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
+ for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
+ else{var v=!q||li.textContent.toLowerCase().indexOf(q)>=0;li.hidden=!v;if(v)n++}}if(g)g.hidden=!n}
 function open_(n){cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
@@ -435,6 +438,8 @@ $("text").oninput=function(){if(cur)localStorage.setItem("draft"+cur,$("text").v
 var M=localStorage.getItem("mode");document.body.classList.toggle("dark",M!="light");
 $("mode").onclick=function(){var d=document.body.classList.toggle("dark");localStorage.setItem("mode",d?"dark":"light")};
 $("refresh").onclick=function(){load()};
+$("search").onclick=function(){var B=$("sbar");B.hidden=!B.hidden;if(B.hidden){$("sq").value="";filter()}else $("sq").focus()};
+$("sq").oninput=filter;
 $("new").onclick=function(){$("nmsg").textContent="";
  if($("newmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("newmodal").hidden=false}
  $("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard
