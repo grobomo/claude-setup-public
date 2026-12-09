@@ -43,7 +43,7 @@ printf '#1 [Next] old next\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n'
 mkdir -p "$T/wiki/sub" "$T/outside"; echo "<p>wiki home</p>" > "$T/wiki/index.html"; echo "<p>deep</p>" > "$T/wiki/sub/index.html"
 echo secret > "$T/outside/s.html"; ln -s "$T/outside/s.html" "$T/wiki/link.html"; echo x > "$T/wiki/a.sh"
 export WIKI_HTML=$T/wiki
-printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$SEC_ARGS"\n' > "$T/sec"; chmod +x "$T/sec"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$SEC_ARGS"\necho "chat queued: item 5"\n' > "$T/sec"; chmod +x "$T/sec"
 cat > "$T/claude" <<'C'
 #!/usr/bin/env python3
 import json, os, sys, time
@@ -71,14 +71,24 @@ check "1 list: waiting first, then Next by P (P0 before P2), no PRs" '[ "$(echo 
 check "2 red dot: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, True, False]" ]'
 page=$(curl -s $U/)
 check "G1 list rows carry their board status (#87)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Waiting on user,Next,Next" ]'
-check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\">&#8635;</button><button id=\"new\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load()" && curl -s $U/app.css | grep -q "#new,#refresh,#search{position:absolute"'
-check "SR1 search icon right of +, same style (#86)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"search\" title=\"Search\"><svg"* ]] && curl -s $U/app.css | grep -q "#new,#refresh,#search{position:absolute"'
+check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load()" && curl -s $U/app.css | grep -q "#new,#refresh,#search,#gear{position:absolute"'
+check "SR1 search icon right of +, same style (#86)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"search\" title=\"Search\"><svg"* ]] && curl -s $U/app.css | grep -q "#new,#refresh,#search,#gear{position:absolute"'
 check "SR2 search box hidden until tapped, above the list" 'curl -s $U/ | grep -q "<div id=\"sbar\" hidden><input id=\"sq\" type=\"search\"[^>]*></div><ul id=\"list\">"'
 check "SR3 tap shows box and focuses it in the tap (iOS keyboard)" 'curl -s $U/app.js | grep -q "\$(\"search\").onclick=function(){var B=\$(\"sbar\");B.hidden=!B.hidden;if(B.hidden){\$(\"sq\").value=\"\";filter()}else \$(\"sq\").focus()}"'
 check "SR4 typing filters by #n/title, hides empty groups; reload keeps filter" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"sq\").oninput=filter"* && "$J" == *"function filter(){"* && "$J" == *"toLowerCase().indexOf(q)"* && "$J" == *"L.appendChild(li)});filter()"* ]]'
+check "GS1 gear icon right of search, same style (#88)" 'P=$(curl -s $U/); [[ "$P" == *"</svg></button><button id=\"gear\" title=\"Settings\"><svg"* ]] && curl -s $U/app.css | grep -q "#new,#refresh,#search,#gear{position:absolute"'
+check "GS2 settings sheet: conversation view switch, hidden at start" 'curl -s $U/ | grep -q "<div id=\"setmodal\" hidden>.*<input type=\"checkbox\" id=\"convview\">"'
+check "GS3 setting saved on the phone and applied at load" 'J=$(curl -s $U/app.js); [[ "$J" == *"localStorage.setItem(\"conv\""* && "$J" == *"var CONV=localStorage.getItem(\"conv\")==\"1\""* && "$J" == *"document.body.classList.toggle(\"conv\",CONV)"* ]]'
+check "GS4 conversation view: full screen, slides in from right, bubbles (user right)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.conv #box{inset:0;"*"animation:slidein"* && "$C" == *"@keyframes slidein{from{transform:translateX(100%)}"* && "$C" == *"body.conv .c{"*"margin-left:auto"* && "$C" == *"body.conv .c.claude{margin-left:0;margin-right:auto"* ]]'
+check "SW1 swipe down closes all three sheets (#91)" 'J=$(curl -s $U/app.js); [[ "$J" == *"swipe(\"box\",\"close\")"* && "$J" == *"swipe(\"newbox\",\"newclose\")"* && "$J" == *"swipe(\"setbox\",\"setclose\")"* ]]'
+check "SW2 only when scrolled to top; past 90px it closes, else snaps back" 'J=$(curl -s $U/app.js); [[ "$J" == *"function swipe("*"scrollTop>0"*"dy>90"*".click()"* && "$J" == *"style.transform=\"\""* ]]'
+check "TF1 tapped issue darkens for half a second (#93)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"li.classList.add(\"tap\");setTimeout(function(){li.classList.remove(\"tap\")},500)"* && "$C" == *"#list li.tap{background:"* ]]'
+check "Z1 sheets paint above list labels (opacity layers) (#92)" 'curl -s $U/app.css | grep -q "#modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;"'
+check "HB1 header buttons: same square box, centered, roomier gaps (#90)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#new,#refresh,#search,#gear{position:absolute;right:2.9em;"*"width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center"* && "$C" == *"#search{right:4.1em}#new{right:5.3em}#refresh{right:6.5em}"* ]]'
+check "ER1 reactions: one line, buttons shrink to fit (#94)" 'C=$(curl -s $U/app.css); [[ "$C" == *".re{display:flex;flex-wrap:nowrap;gap:.2em}"* && "$C" == *".re button{flex:1 1 0;min-width:0;"*"font-size:.85em"* ]]'
 check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS keyboard)" 'curl -s $U/app.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"\$(\\\"new\\\").onclick\"); h=s[i:s.index(\"\$(\\\"newclose\\\")\",i)]; f=h.find(\"ntitle\\\").focus()\"); sys.exit(not(0<=f<h.find(\"fetch(\")))"'
 check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
-check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead{position:sticky"'
+check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead,#shead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
 TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
@@ -169,6 +179,39 @@ rm -f "$SEC_ARGS"
 out=$(ch "{\"text\":\"ROUTENEW dark mode please\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
 check "Q7d ROUTE: new -> item titled chat (new issue?), whole chat in body" '[[ "$out" == *"\"routed\": \"new\""* ]] && grep -q "chat (new issue?): wants dark mode" "$SEC_ARGS" && grep -q "ROUTENEW dark mode please" "$SEC_ARGS"'
 check "Q7e hand-over body wrapped as untrusted data (random id, closing tag)" 'grep -q "<untrusted-data source=\"receptionist\" id=\"[0-9a-f]\{16\}\"" "$SEC_ARGS" && grep -q "^</untrusted-data id=" "$SEC_ARGS"'
+# #80 relay: secretary updates flow back into the chat (no AI)
+W=$T/st/chat-watch.json; DB=$T/st/secretary.db
+up() { curl -s $U/api/chat/updates/$SID; }
+ev() { up | python3 -c "import json,sys; print(\"\n\".join(e[\"text\"] for e in json.load(sys.stdin)[\"events\"]))"; }
+sq() { python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()" "$DB" "$1"; }
+check "U1 routed chat watched: sid -> item 5 + issue 80, file 600" '[ "$(stat -c %a "$W")" = 600 ] && python3 -c "import json,sys; w=json.load(open(sys.argv[1]))[sys.argv[2]]; assert w[\"items\"]==[5] and w[\"issues\"]==[80]" "$W" "$SID"'
+out=$(up)
+check "U2 no secretary DB yet: no events, no crash" '[[ "$out" == *"\"events\": []"* ]]'
+sq "create table items(id integer primary key, status text, note text)"
+sq "create table outbox(id integer primary key, issue int, body text, repo text)"
+sq "insert into items values(5,'waiting',null)"; sq "insert into outbox values(1,80,'[claude] old reply','o/r')"
+out=$(ev)
+check "U3 waiting + old replies: nothing shown" '[ -z "$out" ]'
+sq "update items set status='given' where id=5"; out=$(ev)
+check "U4 item given: the secretary is on it" '[[ "$out" == *"The secretary is on it now"* ]]'
+out=$(ev)
+check "U5 polling again: no duplicates" '[ "$(echo "$out" | grep -c "on it")" = 1 ]'
+sq "insert into outbox values(2,80,'[claude] zoom added','o/r')"; sq "insert into outbox values(3,80,'[claude] other repo','x/y')"
+out=$(ev)
+check "U6 new reply on #80 relayed; other repo not" '[[ "$out" == *"Claude on #80: zoom added"* && "$out" != *"other repo"* ]]'
+echo "#81 [Now] dark mode" >> "$T/st/board-snapshot.txt"
+sq "update items set status='done', note='#81 opened for dark mode' where id=5"; out=$(ev)
+check "U7 item done: Claude's note shown; #N in it is tracked (board column)" '[[ "$out" == *"Claude: #81 opened for dark mode"* && "$out" == *"#81 is in: Now"* ]]'
+sed -i 's/^#81 \[Now\]/#81 [Done]/' "$T/st/board-snapshot.txt"; out=$(ev)
+check "U8 board move relayed" '[[ "$out" == *"#81 is in: Done"* ]]'
+sed -i '/^#81 /d' "$T/st/board-snapshot.txt"
+out=$(ch "{\"text\":\"any news?\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
+check "U9 next question: receptionist gets the unseen updates as server facts" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; q=a[a.index(\"-p\")+1]; assert \"not from the user\" in q and \"zoom added\" in q and q.endswith(\"any news?\")" "$CL_ARGS"'
+out=$(ch "{\"text\":\"and now?\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
+check "U10 updates told once only" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; assert a[a.index(\"-p\")+1]==\"and now?\"" "$CL_ARGS"'
+out=$(curl -s $U/api/chat/updates/99999999-2222-3333-4444-555555555555)
+check "U11 unknown sid: empty; bad sid: 404" '[[ "$out" == *"\"events\": []"* ]] && [ "$(curl -s -o /dev/null -w "%{http_code}" $U/api/chat/updates/x)" = 404 ]'
+check "U12 chat page: sid kept in localStorage, polls updates, update bubble" 'J=$(curl -s $U/chat.js); [[ "$J" == *"localStorage.getItem(\"sid\")"* && "$J" == *"api/chat/updates/"* && "$J" == *"setInterval(poll,20000)"* && "$J" == *"\"update\""* ]]'
 check "Q8 screen unit: clean text no flags; bad samples flagged" 'python3 -I -c "
 import importlib.util as u,sys
 s=u.spec_from_file_location(\"m\",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m)
@@ -197,7 +240,7 @@ check "N5 empty title: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
 check "N6 good: issue created with title, body, P + project labels" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED"'
 check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\"" && curl -s $U/ | grep -q "id=\"nprojl\"" && curl -s $U/app.js | grep -q "nprojl\").hidden=L.length<2"'
-check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new,#refresh,#search{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
+check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new,#refresh,#search,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 check "D4 CSS icon escapes survive (no control characters)" '! curl -s $U/app.css | LC_ALL=C grep -q -P "[\x00-\x08]" && curl -s $U/app.css | grep -qF "content:\"\\2600\""'
 

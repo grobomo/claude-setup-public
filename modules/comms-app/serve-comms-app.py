@@ -20,7 +20,7 @@ and issues.md (board snapshot). Inside its own memory-capped scope
 (SCOPE_CMD), because this service's 60 MB cap would kill it. Env:
 CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 """
-import base64, html, http.server, shlex, shutil, threading, time, json, os, re, secrets, subprocess, sys
+import base64, html, http.server, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
 BIND = os.environ.get("BIND", "10.66.66.1")
@@ -70,6 +70,8 @@ WIKI_MD = os.environ.get("WIKI_MD", os.path.expanduser("~/claude-setup/wiki"))
 SCOPE_CMD = shlex.split(os.environ.get(
     "SCOPE_CMD", "systemd-run --user --scope -q -p MemoryMax=250M -p MemorySwapMax=100M"))
 CHAT_LOCK = threading.Lock()            # one chat at a time (RAM)
+WATCH_LOCK = threading.Lock()           # chat-watch.json (#80 relay)
+SEC_DB = os.environ.get("SECRETARY_DB", os.path.join(STATE, "secretary.db"))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 RECEPTION_PROMPT = (
     "You are the receptionist for the user's claude-setup project. The user "
@@ -180,7 +182,12 @@ def chat(text, sid):
     try:
         os.makedirs(RECEPTION, exist_ok=True)
         refresh_reception()
-        cmd = SCOPE_CMD + [CLAUDE_BIN, "-p", text, "--restricted", "--model", "haiku",
+        news = unseen_updates(sid) if UUID.fullmatch(sid) else []
+        prompt = text if not news else (
+            "Server updates on this chat since your last answer (facts from the "
+            "secretary, not from the user):\n" + "\n".join("- " + n for n in news)
+            + "\n\nUser: " + text)
+        cmd = SCOPE_CMD + [CLAUDE_BIN, "-p", prompt, "--restricted", "--model", "haiku",
                            "--tools", "Read,Grep,Glob", "--disallowedTools", "mcp__*",
                            "--strict-mcp-config", "--permission-mode", "dontAsk",
                            "--max-turns", "6", "--output-format", "json",
@@ -262,7 +269,102 @@ def route_chat(log, sid, target, why):
                                   + "\n\n".join(turns), "receptionist"))
     q = subprocess.run([SECRETARY, "add-local", "chat", title[:200], body],
                        capture_output=True, text=True, timeout=30)
+    m = re.search(r"queued: item (\d+)", q.stdout)
+    if q.returncode == 0 and m and sid:
+        watch_add(sid, int(m.group(1)), int(target[1:]) if target[1:].isdigit() else 0)
     return target if q.returncode == 0 else ""
+
+
+# #80 relay: the secretary's progress goes back into the chat. Plain
+# server text from trusted sources only (secretary DB read-only, board
+# snapshot, outbox = Claude's own replies); no AI, no user text.
+def watch_load():
+    try:
+        return json.load(open(os.path.join(STATE, "chat-watch.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def watch_save(w):
+    f = os.path.join(STATE, "chat-watch.json")
+    fd = os.open(f + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(w, fh)
+    os.replace(f + ".tmp", f)
+
+
+def watch_add(sid, item, issue):
+    with WATCH_LOCK:
+        w = watch_load()
+        e = w.setdefault(sid, {"items": [], "issues": [], "last": {}, "events": [], "told": 0})
+        if item not in e["items"]:
+            e["items"].append(item)
+        if issue and issue not in e["issues"]:
+            e["issues"].append(issue)
+        watch_save(w)
+
+
+def updates(sid):
+    """Check the watched items/issues of one chat; returns all its events."""
+    with WATCH_LOCK:
+        w = watch_load()
+        e = w.get(sid)
+        if not e:
+            return []
+        last, new = e["last"], []
+        try:
+            db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
+            for i in e["items"]:
+                r = db.execute("SELECT status, note FROM items WHERE id=?", (i,)).fetchone()
+                if not r or last.get(f"item:{i}") == r[0]:
+                    continue
+                last[f"item:{i}"] = r[0]
+                note = (r[1] or "").strip()
+                if r[0] == "given":
+                    new.append("The secretary is on it now.")
+                elif r[0] == "done":
+                    new.append("Claude: " + note[:400] if note else "The secretary handled it.")
+                elif r[0] == "deferred":
+                    new.append("The secretary set it aside" + (": " + note[:400] if note else "."))
+                m = re.match(r"#(\d+)", note)
+                if m and int(m.group(1)) not in e["issues"]:
+                    e["issues"].append(int(m.group(1)))
+            for n in e["issues"]:
+                top = db.execute("SELECT COALESCE(MAX(id), 0) FROM outbox").fetchone()[0]
+                if f"out:{n}" not in last:  # first look: start from now
+                    last[f"out:{n}"] = top
+                    continue
+                for (body,) in db.execute("SELECT body FROM outbox WHERE issue=? AND repo=?"
+                                          " AND id>? ORDER BY id", (n, REPO, last[f"out:{n}"])):
+                    new.append(f"Claude on #{n}: " + re.sub(r"^\[claude\]\s*", "", body)[:400])
+                last[f"out:{n}"] = top
+            db.close()
+        except sqlite3.Error:
+            pass  # no secretary DB (yet): board changes still count
+        cols = board()
+        for n in e["issues"]:
+            if n in cols and last.get(f"board:{n}") != cols[n]:
+                last[f"board:{n}"] = cols[n]
+                new.append(f"#{n} is in: {cols[n]}")
+        if new:
+            at = time.strftime("%H:%M %Z")
+            e["events"] += [{"at": at, "text": t} for t in new]
+            watch_save(w)
+        return e["events"]
+
+
+def unseen_updates(sid):
+    """Events the receptionist has not been told yet; marks them told."""
+    ev = updates(sid)
+    with WATCH_LOCK:
+        w = watch_load()
+        e = w.get(sid)
+        if not e or e.get("told", 0) >= len(ev):
+            return []
+        news = [x["text"] for x in ev[e.get("told", 0):]]
+        e["told"] = len(ev)
+        watch_save(w)
+        return news
 
 
 def board():
@@ -346,11 +448,11 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a><button id="refresh" title="Refresh">&#8635;</button><button id="new" title="New issue">+</button><button id="search" title="Search"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10.3" y1="10.3" x2="15" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="mode" class="sw" title="Dark / light"></button></h1>
+<body data-token="{token}" class="dark"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="search" title="Search"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10.3" y1="10.3" x2="15" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button id="mode" class="sw" title="Dark / light"></button></h1>
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
 <label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
-<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="sbar" hidden><input id="sq" type="search" placeholder="Search #n or title" autocomplete="off"></div><ul id="list"></ul>
+<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="sbar" hidden><input id="sq" type="search" placeholder="Search #n or title" autocomplete="off"></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <textarea id="text" rows="3" placeholder="Type an answer"></textarea>
@@ -362,35 +464,43 @@ body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d202
 html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}a{color:#6a9fe0}
-h1{font-size:1.2em;position:relative;padding-right:9.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
-#new,#refresh,#search{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0 .2em}#new{right:3.9em}#refresh{right:4.9em}#sbar input{width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
+h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
+#new,#refresh,#search,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#search{right:4.1em}#new{right:5.3em}#refresh{right:6.5em}#sbar input{width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
 .sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
 .sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
 border-radius:50%;background:var(--line);transition:left .2s}body.dark .sw::after{content:"\\263E";left:1.55em}
-ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}
+ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#list li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap{background:#0004;transition:none}
 .dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}
 li.grp{padding:1em .4em .3em;font-weight:bold;font-size:.85em;opacity:.7}
-#modal,#newmodal{position:fixed;inset:0;background:#0008}
-#box,#newbox{background:var(--card);position:absolute;inset:4% 3%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+#modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;background:#0008}
+#box,#newbox,#setbox{background:var(--card);position:absolute;inset:4% 3%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
 padding:0 .8em .8em;border-radius:8px}
-#head,#nhead{position:sticky;top:0;background:var(--card);padding:.6em 0;border-bottom:1px solid var(--line);z-index:1}
-#head h2,#nhead h2{font-size:1.05em;margin:.2em 0}#close,#newclose{float:right;font-size:1.2em;padding:.2em .7em}
-input,textarea,select,#close,#newclose{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px}
+#head,#nhead,#shead{position:sticky;top:0;background:var(--card);padding:.6em 0;border-bottom:1px solid var(--line);z-index:1}
+#head h2,#nhead h2,#shead h2{font-size:1.05em;margin:.2em 0}#close,#newclose,#setclose{float:right;font-size:1.2em;padding:.2em .7em}
+input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px}
 #newbox input,#newbox textarea,#newbox select{width:100%;font-size:1em;margin:.3em 0;padding:.5em;box-sizing:border-box}
 #newbox label{display:block;margin:.4em 0}textarea{width:100%;font-size:1em;box-sizing:border-box}
 .c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--claude)}
+body.conv #modal{background:var(--bg)}
+body.conv #box{inset:0;border-radius:0;animation:slidein .25s ease-out}
+@keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
+body.conv #close{float:left;border:0;background:none;font-size:1.8em;line-height:.8;padding:0 .5em 0 0;color:#2f7cf6}
+body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;padding:.45em .8em;margin:.35em 0;margin-left:auto;background:#2f7cf6;color:#fff}
+body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
+body.conv .c small{opacity:.7}
+#setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}
 #ask button,#send,#ncreate{display:block;width:100%;font-size:1.1em;margin:.4em 0;padding:1em;border:0;border-radius:6px;
 color:#fff;background:#2f4f7f;box-sizing:border-box}#ncreate{background:#2e5e34}
 #ask .yes{background:#2e5e34}#ask .mid{background:#a8862a}
-.re button{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:12px;margin:.3em .2em 0 0;
-padding:.15em .45em;font-size:.95em}.re .on{background:var(--chipon);border-color:#9bb}
+.re{display:flex;flex-wrap:nowrap;gap:.2em}.re button{flex:1 1 0;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:12px;margin:.3em 0 0;
+padding:.15em 0;font-size:.85em;white-space:nowrap}.re .on{background:var(--chipon);border-color:#9bb}
 #tools{display:flex;flex-wrap:wrap;gap:.35em;align-items:center;margin:.4em 0}
 #tools button{font-size:1em;padding:.45em .6em;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid #6a9fe0}
 #pad{display:block;width:100%;height:62vh;background:#fff;border:1px solid var(--line);border-radius:6px;touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
-#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}
+#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid #2f7cf6}
 #q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}"""
 
@@ -402,7 +512,7 @@ function load(){fetch("api/list").then(function(r){return r.json()}).then(functi
  var L=$("list"),g;L.textContent="";d.forEach(function(i){
  if(i.status!=g){g=i.status;L.appendChild(el("li","grp",g||"Backlog"))}var li=el("li");
  li.appendChild(el("span",i.dot?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
- li.onclick=function(){open_(i.n)};L.appendChild(li)});filter()})}
+ li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n)};L.appendChild(li)});filter()})}
 function filter(){var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
  else{var v=!q||li.textContent.toLowerCase().indexOf(q)>=0;li.hidden=!v;if(v)n++}}if(g)g.hidden=!n}
@@ -440,6 +550,10 @@ $("mode").onclick=function(){var d=document.body.classList.toggle("dark");localS
 $("refresh").onclick=function(){load()};
 $("search").onclick=function(){var B=$("sbar");B.hidden=!B.hidden;if(B.hidden){$("sq").value="";filter()}else $("sq").focus()};
 $("sq").oninput=filter;
+var CONV=localStorage.getItem("conv")=="1";document.body.classList.toggle("conv",CONV);$("convview").checked=CONV;
+$("convview").onchange=function(){CONV=this.checked;localStorage.setItem("conv",CONV?"1":"0");document.body.classList.toggle("conv",CONV)};
+$("gear").onclick=function(){if($("setmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("setmodal").hidden=false}};
+$("setclose").onclick=function(){$("setmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
 $("new").onclick=function(){$("nmsg").textContent="";
  if($("newmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("newmodal").hidden=false}
  $("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard
@@ -452,6 +566,12 @@ $("ncreate").onclick=function(){if(!$("ntitle").value.trim()){$("nmsg").textCont
  body:$("nbody").value,prio:$("nprio").value,project:$("nproj").value,token:T})}).then(function(r){return r.json().then(function(d){
  if(r.ok){$("nmsg").textContent="created #"+d.n;$("ntitle").value="";$("nbody").value="";load()}else{$("nmsg").textContent="failed: "+(d.error||r.status)}})})};
 $("close").onclick=function(){$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load()};
+// #91: pull a sheet down from its top to close it.
+function swipe(b,c){var B=$(b),y0=null,dy=0;
+ B.addEventListener("touchstart",function(e){y0=B.scrollTop>0?null:e.touches[0].clientY;dy=0},{passive:true});
+ B.addEventListener("touchmove",function(e){if(y0==null)return;dy=e.touches[0].clientY-y0;if(dy>0)B.style.transform="translateY("+dy+"px)"},{passive:true});
+ B.addEventListener("touchend",function(){if(y0==null)return;y0=null;B.style.transform="";if(dy>90)$(c).click()})}
+swipe("box","close");swipe("newbox","newclose");swipe("setbox","setclose");
 var Y=0;
 load()})();"""
 
@@ -525,18 +645,22 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <button id="qsend">Ask</button><p id="msg"></p><script src="chat.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
-var T=document.body.dataset.token,sid=sessionStorage.getItem("sid")||"";
+var T=document.body.dataset.token,sid=localStorage.getItem("sid")||"",shown=0;
 function $(i){return document.getElementById(i)}
 document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
-function add(who,t){var d=document.createElement("div");d.className="c "+who;
- var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":"you";d.appendChild(s);
+function add(who,t,at){var d=document.createElement("div");d.className="c "+who;
+ var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);
  d.appendChild(document.createTextNode(t));$("chatlog").appendChild(d);d.scrollIntoView()}
 function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("user",q);$("q").value="";
  $("qsend").disabled=true;$("msg").textContent="thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({text:q,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
- $("qsend").disabled=false;if(r.ok){sid=d.sid;sessionStorage.setItem("sid",sid);$("msg").textContent=d.routed?"passed to the secretary ("+d.routed+")":"";add("claude",d.answer)}
+ $("qsend").disabled=false;if(r.ok){sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=d.routed?"passed to the secretary ("+d.routed+")":"";add("claude",d.answer);if(d.routed)setTimeout(poll,3000)}
  else{$("q").value=q;$("msg").textContent="failed: "+(d.error||r.status)+" (question kept, send again)"}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+// #80 relay: the secretary's progress on this chat (server text, no AI)
+function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
+ d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}
+poll();setInterval(poll,20000);
 $("qsend").onclick=ask;
 $("q").onkeydown=function(e){if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();ask()}}})();"""
 
@@ -582,6 +706,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps(project_labels()))
             if p == "/api/list":
                 return self.out(200, json.dumps(issue_list()))
+            m = re.fullmatch(r"/api/chat/updates/([0-9a-f-]{36})", p)
+            if m and UUID.fullmatch(m.group(1)):
+                return self.out(200, json.dumps({"events": updates(m.group(1))}))
             m = re.fullmatch(r"/api/issue/(\d+)", p)
             if m:
                 return self.out(200, json.dumps(issue(int(m.group(1)))))

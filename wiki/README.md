@@ -106,6 +106,7 @@ Plans
 - [Private wiki pages (#69 part 2)](plans/private-wiki-pages.md) -- done
 - [Fresh session before idle (#78 step 4)](plans/fresh-session-before-idle.md) -- built
 - [Agent firewall between agents (#83)](plans/agent-firewall.md) -- built
+- [Receptionist relays updates (#80)](plans/receptionist-relay.md) -- built
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

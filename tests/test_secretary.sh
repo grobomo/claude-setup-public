@@ -172,6 +172,7 @@ check "28b again: the same 3 (still given), nothing new" '[ "$(echo "$out2" | se
 export SECRETARY_DB=$T/local.db
 out=$($S add-local sketch "sketch from phone" "PNG: images/sketch-1.png"); rc=$?
 nx=$($S next)
+check "29a add-local prints the item id (#80 relay)" '[[ "$out" == "sketch queued: item 1" ]]'
 check "29 add-local sketch: queued, next shows kind, title, body" '[ $rc -eq 0 ] && [[ "$nx" == "ITEM 1"*"sketch -- sketch from phone"* && "$nx" == *"images/sketch-1.png"* ]]'
 check "29b local item: no repo, no project line (not tied to an issue)" '[[ "$nx" == "ITEM 1 (0 more waiting): P2 #0 sketch"* && "$nx" != *"PROJECT"* ]]'
 $S add-local evil "x" "y" >/dev/null 2>&1; rc=$?

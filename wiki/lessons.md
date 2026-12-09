@@ -921,3 +921,27 @@ routed fine.
 Do: when a bot gains a power, say in its prompt that it has it now
 and that earlier denials were wrong; or start new sessions.
 Check: read real transcripts after a change, not only test chats.
+
+## Lesson 91
+**`opacity` below 1 lifts an element into its own paint layer.**
+Context: faded group labels ("Now", "Next") showed on top of the
+new-issue sheet (claude-comms#92, 2026-12-09). The sheet was
+`position:fixed` with no z-index and came earlier in the page, so
+later layered elements (the labels) were painted over it.
+Do: give every overlay an explicit z-index (here 10).
+Source: https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_positioned_layout/Understanding_z-index/Stacking_context
+("Element with an opacity value less than 1").
+Check: text tests cannot see paint order; look at a screenshot.
+
+## Lesson: status relay without an AI in the loop (#80)
+Want: the chat shows "secretary took it / done" as it happens.
+Do: the server compares stored state (item status, outbox rows,
+board column) with the last seen copy and writes fixed sentences.
+Why: zero tokens, and no model reads untrusted text to build it.
+Gotcha: the first look must only set a baseline, or old outbox
+rows flood the chat as "new".
+Gotcha: open the DB read-only (sqlite URI `?mode=ro`) so a
+viewer can never lock or change the queue.
+Source: https://docs.python.org/3/library/sqlite3.html
+("uri=True" and https://www.sqlite.org/uri.html "mode=ro").
+Check: tests U1-U12; removing one event made U4 fail.
