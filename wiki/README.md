@@ -8,6 +8,22 @@ repo (claude-comms; see [howto/three-repos.md](howto/three-repos.md)), not to
 this repo's issues. They mark where a discussion happened; the reasoning
 itself is in the decision records and plans.
 
+## At a glance
+
+How the setup works today, in five points:
+- **Phone first:** the user works from a phone; Claude runs
+  unattended on a small VPS and talks through GitHub issues
+  ([0001](decisions/0001-github-issues-workflow.md)).
+- **Private access:** WireGuard VPN for the phone
+  ([0031](decisions/0031-wireguard-phone-vpn.md)).
+- **Three repos:** public setup, private setup, private comms
+  ([0026](decisions/0026-three-repos-public-private-comms.md)).
+- **Secretary:** one queue hands issue comments to Claude one
+  at a time ([0022](decisions/0022-secretary-replaces-issue-workers.md)).
+- **gsu:** Claude never holds sudo; root steps run from an
+  approved plan ([0027](decisions/0027-gsu-runs-approved-steps.md),
+  [0030](decisions/0030-gsu-run-only.md)).
+
 ## Sections
 
 - `decisions/` -- Decision records. One file per decision: context, options, choice, why.
@@ -54,6 +70,7 @@ Decisions
 - [0023 Secretary stays a module of this repo](decisions/0023-secretary-stays-in-this-repo.md) (#6)
 - [0024 Claude gets its own Unix user; window = plan commands](decisions/0024-claude-own-unix-user.md) (#8)
 - [0025 Two repos: public setup + private claude-comms](decisions/0025-two-repos-public-and-claude-comms.md) (#64) -- superseded by 0026
+- [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 - [0027: gsu runs approved plan steps (sudo window v4)](decisions/0027-gsu-runs-approved-steps.md)
 - [0028: Claude posts as its own GitHub machine account](decisions/0028-machine-account-for-claude.md)
 - [0029: Ansible (distro packages only) for the VPS builder](decisions/0029-ansible-for-vps-builder.md)
@@ -63,7 +80,6 @@ Decisions
 - [0033: Agent firewall; quarantined Reddit unattended](decisions/0033-agent-firewall.md)
 - [0034: Playwright screenshots in CI only](decisions/0034-playwright-screenshots-in-ci.md)
 - [0035: dnsmasq for the VPN friendly name](decisions/0035-dnsmasq-vpn-name.md)
-- [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -123,6 +139,7 @@ Research
 - [BorgBase: operator, jurisdiction, risks](research/borgbase-provider-check.md) -- #11
 - [Screening receptionist hand-overs](research/2026-12-08-receptionist-screen.md) -- #80
 - [Two Claudes on shared work](research/2026-12-08-two-claudes.md) -- #68
+- [Managing tokens: inventory and audit](research/2026-12-09-token-management.md) -- #99
 
 How-to
 - [What are CIS, SCAP, and OpenSCAP?](howto/openscap-and-cis.md)
