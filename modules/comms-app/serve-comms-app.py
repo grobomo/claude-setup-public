@@ -80,7 +80,12 @@ RECEPTION_PROMPT = (
     "user wants work done or starts discussing a specific issue, say you will "
     "pass it to the secretary, and end your answer with one last line, exactly: "
     "ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or "
-    "ROUTE: new why  if no open issue fits. Otherwise write no ROUTE line.")
+    "ROUTE: new why  if no open issue fits. Otherwise write no ROUTE line. "
+    "The ROUTE line is how you reach the secretary: the server queues the "
+    "chat for Claude, who reads it and answers on GitHub. Use it for questions "
+    "the files cannot answer too. Never tell the user you cannot reach the "
+    "secretary or file things; if you said so earlier in this chat, that was "
+    "wrong, routing works now.")
 ROUTE = re.compile(r"^\s*ROUTE:\s*(.*?)\s*$", re.M)
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
@@ -153,7 +158,7 @@ def save_sketch(b64, note):
 
 def refresh_reception():
     """Fresh copy of the wiki (*.md only) and the issue list for the
-    receptionist. Her file tools cannot leave this folder (--restricted)."""
+    receptionist. Its file tools cannot leave this folder (--restricted)."""
     w = os.path.join(RECEPTION, "wiki")
     if os.path.isdir(w):
         shutil.rmtree(w)
@@ -250,9 +255,11 @@ def route_chat(log, sid, target, why):
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": sid,
                                 "flags": flags, "title": title[:200]}) + "\n")
-    body = ("The receptionist passed on a chat (her tag: " + target + " " + why + "). Check "
-            "the tag, then post what matters on the right issue (or open one).\n\n"
-            + "\n\n".join(turns))
+    # Tag and chat are untrusted: wrap them so Claude reads them as data.
+    body = ("The receptionist passed on a chat. Check its tag, then post "
+            "what matters on the right issue (or open one).\n\n"
+            + agent_firewall.wrap("Tag: " + target + " " + why + "\n\n"
+                                  + "\n\n".join(turns), "receptionist"))
     q = subprocess.run([SECRETARY, "add-local", "chat", title[:200], body],
                        capture_output=True, text=True, timeout=30)
     return target if q.returncode == 0 else ""
@@ -428,10 +435,12 @@ $("text").oninput=function(){if(cur)localStorage.setItem("draft"+cur,$("text").v
 var M=localStorage.getItem("mode");document.body.classList.toggle("dark",M!="light");
 $("mode").onclick=function(){var d=document.body.classList.toggle("dark");localStorage.setItem("mode",d?"dark":"light")};
 $("refresh").onclick=function(){load()};
-$("new").onclick=function(){$("nmsg").textContent="";fetch("api/labels").then(function(r){return r.json()}).then(function(L){
+$("new").onclick=function(){$("nmsg").textContent="";
+ if($("newmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("newmodal").hidden=false}
+ $("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard
+ fetch("api/labels").then(function(r){return r.json()}).then(function(L){
  var S=$("nproj");S.textContent="";L.forEach(function(l){S.appendChild(el("option","",l))});
- $("nprojl").hidden=L.length<2;
- if(!$("newmodal").hidden)return;Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("newmodal").hidden=false;$("ntitle").focus()})};
+ $("nprojl").hidden=L.length<2})};
 $("newclose").onclick=function(){$("newmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
 $("ncreate").onclick=function(){if(!$("ntitle").value.trim()){$("nmsg").textContent="title needed";return}$("nmsg").textContent="creating...";
  fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:$("ntitle").value,

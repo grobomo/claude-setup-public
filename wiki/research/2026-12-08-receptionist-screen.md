@@ -5,8 +5,8 @@
 
 ## Threat model (ours)
 Only the user can chat (WireGuard + page token). Injection could come
-from text she reads (wiki pages, issue titles) or a lost/compromised
-phone. Her output reaches only a local queue; Claude reads it as data.
+from text it reads (wiki pages, issue titles) or a lost/compromised
+phone. Its output reaches only a local queue; Claude reads it as data.
 
 ## Options found
 1. Small classifier: Llama Prompt Guard 2 22M (DeBERTa-xsmall,

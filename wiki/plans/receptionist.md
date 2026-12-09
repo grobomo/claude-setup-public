@@ -47,7 +47,7 @@ read the wiki and answer questions about the project".
    follow-up resumed the session (15.6k then 9.6k tokens).
 3. Routing (user, #80, 2026-12-08: no question to the user, silent):
    the receptionist NEVER writes to GitHub. When a chat is about an
-   issue she tags it (#N + one-line why) and drops the transcript into
+   issue it tags it (#N + one-line why) and drops the transcript into
    the secretary queue. Claude checks the tag, then posts the
    transcript on that issue (or the right one). Why this middle way:
    a wrong Haiku guess or a prompt-injected chat never reaches GitHub

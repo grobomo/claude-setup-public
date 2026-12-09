@@ -1,4 +1,6 @@
 #!/bin/sh
+# Checks run as eval strings: shellcheck cannot see their use.
+# shellcheck disable=SC2016,SC2034
 # test-user-move-on-throwaway-host.sh
 # Real (not faked) run of the #8 user move on a THROWAWAY host: makes
 # two test accounts (fake admin + fake Claude), fake Claude files and

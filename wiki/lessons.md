@@ -910,3 +910,14 @@ gap the test exists to show. (#68, 2026-12-08)
 "Gsu is done". When I wait on the user to DO something, the first
 button is the done state ("gsu done"): one tap, after the work.
 (claude-comms#8, 2026-12-08)
+
+## Lesson 90
+A resumed chat keeps its old beliefs.
+Context: the receptionist kept telling the user it could not reach
+the secretary, hours after routing was built (comms-app, 2026-12-08).
+Its session began before the feature; every turn resumed it, and it
+stayed consistent with its own earlier "I can't". A fresh session
+routed fine.
+Do: when a bot gains a power, say in its prompt that it has it now
+and that earlier denials were wrong; or start new sessions.
+Check: read real transcripts after a change, not only test chats.

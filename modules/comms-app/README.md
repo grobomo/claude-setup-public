@@ -48,9 +48,9 @@ at a time (429 = busy). Follow-ups resume the session. Log (private,
 mode 600): STATE_DIR/receptionist-chats.jsonl with tokens per answer.
 Needs Claude Code logged in for this user (CLAUDE_BIN).
 Routing (#80 step 3): when a chat is about an issue or asks for
-work, she ends with `ROUTE: #N why`; the app hides that line and
+work, the receptionist ends with `ROUTE: #N why`; the app hides that line and
 queues the whole session as a local secretary item (kind chat).
-Nothing goes to GitHub from her: Claude checks it first.
+Nothing goes to GitHub from the receptionist: Claude checks it first.
 
 Private wiki copy (#69 c): /wiki/ serves static HTML from WIKI_HTML
 (default ~/.local/share/claude-setup/wiki-html), built by
