@@ -69,6 +69,9 @@ out=$(curl -s $U/api/list)
 check "1 list: waiting first, then Next by P (P0 before P2), no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[2, 4, 1]" ]'
 check "2 red dot: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, True, False]" ]'
 page=$(curl -s $U/)
+check "G1 list rows carry their board status (#87)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Waiting on user,Next,Next" ]'
+check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\">&#8635;</button><button id=\"new\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load()" && curl -s $U/app.css | grep -q "#new,#refresh{position:absolute"'
+check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
 check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
@@ -183,7 +186,7 @@ check "N5 empty title: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
 check "N6 good: issue created with title, body, P + project labels" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED"'
 check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\"" && curl -s $U/ | grep -q "id=\"nprojl\"" && curl -s $U/app.js | grep -q "nprojl\").hidden=L.length<2"'
-check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
+check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new,#refresh{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 check "D4 CSS icon escapes survive (no control characters)" '! curl -s $U/app.css | LC_ALL=C grep -q -P "[\x00-\x08]" && curl -s $U/app.css | grep -qF "content:\"\\2600\""'
 

@@ -48,6 +48,11 @@ How a window works:
 Full logs: /var/log/claude-sudo-window/<time>/ (root-owned; v6:
 Claude's group may read new ones; used-plans stays root only).
 
+Asking for gsu on GitHub (claude-comms#8, 2026-12-08): the ask
+marker's first button means "done", so the user runs gsu, then taps
+once: `<!-- ask: gsu done|wait|problem -->`. Not "ok, gsu now": that
+needs a second typed "done" afterwards.
+
 Claude's own account (#8, step 2): `sudo claude-sudo-window install
 CLAUDE_USER` records it. Then gsu reads that user's plan, writes its
 audit there, watches its stop file, and refuses `$ sudo` lines

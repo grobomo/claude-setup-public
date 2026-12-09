@@ -903,3 +903,10 @@ before running the experiment. (#68, 2026-12-08)
 `github.com/...` without `https://`, so source_cited failed. The check
 stays; the miss is recorded. Bending checks to the baseline hides the
 gap the test exists to show. (#68, 2026-12-08)
+
+## Lesson 89
+**Button = the finished action, not the promise.** My gsu ask offered
+"ok, gsu now", so after running gsu the user still had to type
+"Gsu is done". When I wait on the user to DO something, the first
+button is the done state ("gsu done"): one tap, after the work.
+(claude-comms#8, 2026-12-08)
