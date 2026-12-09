@@ -42,6 +42,9 @@ Status: draft (Claude, 2026-12-08). Runs AFTER the weekly usage reset
 5. Reboot test: Claude starts by itself as `claude`. Then remove the
    admin's gh token + Claude login (user OK'd), keep a dated backup
    of the rest for 7 days.
+   PASSED 2026-12-09: reboot 16:32 CST, session as claude 16:34,
+   app up, 0 failed units, audit clean. Credential removal: gsu
+   plan written 16:40 CST, waiting on the user (claude-comms#8).
 
 ## Rollback (tested before step 4)
 Admin units re-enabled + claude units disabled: one script,

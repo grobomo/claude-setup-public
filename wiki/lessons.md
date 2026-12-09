@@ -1051,3 +1051,13 @@ no longer work (rotation). Next real start: "logged out".
 - When you copy credentials, compare them after the run (cksum)
   and copy a changed one back (write to .new, chmod 600, mv).
 - Test it: a fake claude that rewrites the file.
+
+## Lesson: reactions do not change updated_at (#105)
+A reaction on a GitHub comment leaves its `updated_at` as it was
+(checked: reaction 21:33Z, comment still 21:27Z). Any poller that
+asks "what changed since T" never sees reactions.
+- Read the `reactions` counts in the comment list instead, store
+  them, and fetch details only when a count you care about rises.
+- Also: a fake gh in tests must parse paths the way the real API
+  lays them out; my fake read the wrong path part and the test
+  failed for the fake's bug, not the code's. Check the fake first.

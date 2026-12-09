@@ -92,6 +92,7 @@ Plans
 - [PII and secret scan before publishing](plans/pii-scan-ci.md)
 - [Heartbeat + dead man's switch (#46)](plans/heartbeat.md)
 - [GitHub secretary queue (#56, draft)](plans/github-secretary.md)
+- [Secretary: queue the user's stop-reactions (#105)](plans/secretary-reactions.md)
 - [Claude Code install: verified, pinned](plans/claude-code-install.md) -- #40, method waits on user
 - [Polite web reader](plans/polite-web-reader.md) -- robots.txt, delays, cache, stop on block (#43)
 - [Secretary: several repos + 6-hourly review](plans/secretary-multi-repo-and-review.md)
