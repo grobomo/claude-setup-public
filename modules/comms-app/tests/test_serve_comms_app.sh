@@ -78,6 +78,13 @@ check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app
 check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead,#shead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
+q5=$(curl -s $U/api/issue/5); q6=$(curl -s $U/api/issue/6); q7=$(curl -s $U/api/issue/7)
+aq() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d[\"ask\"], d[\"q\"])" "$1"; }
+out="$(aq "$q5") / $(aq "$q6") / $(aq "$q7")"
+check "AQ1 2 questions, no answer: buttons of question 1 (#101)" '[ "$(aq "$q5")" = "['"'"'a'"'"', '"'"'b'"'"'] [1, 2]" ]'
+check "AQ2 one answer: buttons move to question 2 (#101)" '[ "$(aq "$q6")" = "['"'"'yes'"'"', '"'"'no'"'"'] [2, 2]" ]'
+check "AQ3 both answered: no buttons (#101)" '[ "$(aq "$q7")" = "[] [0, 0]" ]'
+check "AQ4 page labels \"Question k of N\" (#101)" 'curl -s $U/app.js | grep -q "\"Question \"+d.q\[0\]+\" of \"+d.q\[1\]"'
 TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"n":2,"text":"yes","token":"wrong"}' $U/api/reply)
 check "4 wrong token: 403, nothing posted" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'

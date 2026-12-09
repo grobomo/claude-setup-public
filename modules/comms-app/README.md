@@ -25,6 +25,9 @@ Buttons: Claude ends a question comment with a hidden marker, e.g.
 The FIRST option is Claude's pick and is always the green button
 (#69: "I expect the green button to match your recommendation").
 Other options: "no"-like ones are hidden (comment box instead).
+Several markers in one comment = several questions (#101): each
+user answer after it moves the buttons to the next one, with
+"Question 2 of 3" shown above them.
 
 Typed answers are kept in the phone browser (per issue) until sent,
 also when sending fails; the page token is kept in a private file

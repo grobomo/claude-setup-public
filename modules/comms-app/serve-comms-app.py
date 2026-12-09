@@ -433,13 +433,30 @@ def open_asks():
     """{issue number: True/False}: does the issue's NEWEST comment (among
     the repo's 100 newest) carry Claude's question marker? One API call.
     (#76: a card outside 'Waiting on user' can still hold a question.)"""
-    out = {}
+    per = {}  # issue -> bodies, newest first
     for c in gh(f"repos/{REPO}/issues/comments?sort=created&direction=desc&per_page=100"):
         n = int(c.get("issue_url", "").rsplit("/", 1)[-1] or 0)
-        if n and n not in out:
-            b = c.get("body") or ""
-            out[n] = b.startswith("[claude]") and bool(ASK.search(b))
-    return out
+        if n:
+            per.setdefault(n, []).append(c.get("body") or "")
+    return {n: bool(pending_ask(bs)[0]) for n, bs in per.items()}
+
+
+def pending_ask(bodies):
+    """bodies newest first -> (buttons, k, total) for the question the
+    user has not answered yet (#101). Claude's newest comment with ask
+    markers holds the questions in order; each later user comment
+    answers one. A newer Claude comment without markers ends them."""
+    answers = 0
+    for b in bodies:
+        if not b.startswith("[claude]"):
+            answers += 1
+            continue
+        qs = ASK.findall(b)
+        if qs and answers < len(qs):
+            opts = [a.strip() for a in qs[answers].split("|") if a.strip()][:6]
+            return opts, answers + 1, len(qs)
+        break
+    return [], 0, 0
 
 
 def project_labels():
@@ -505,14 +522,10 @@ def issue(n):
                "at": c["created_at"], "body": c.get("body") or "",
                "id": c.get("id"), "re": re_(c)} for c in cs]
     last = items[-5:]
-    ask = []
-    if last and last[-1]["who"] == "claude":
-        m = ASK.search(last[-1]["body"])
-        if m:
-            ask = [a.strip() for a in m.group(1).split("|") if a.strip()][:6]
+    ask, k, tot = pending_ask([c["body"] for c in reversed(items)])
     for c in last:
         c["body"] = ASK.sub("", c["body"]).strip()
-    return {"n": n, "title": i["title"], "url": i["html_url"], "comments": last, "ask": ask}
+    return {"n": n, "title": i["title"], "url": i["html_url"], "comments": last, "ask": ask, "q": [k, tot]}
 
 
 PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -569,7 +582,7 @@ body.conv #back{display:block;flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1e
 small{color:var(--muted);display:block}
 #ask button,#send,#ncreate{display:block;width:100%;font-size:1.1em;margin:.4em 0;padding:1em;border:0;border-radius:6px;
 color:#fff;background:#2f4f7f;box-sizing:border-box}#ncreate{background:#2e5e34}
-#ask .yes{background:#2e5e34}#ask .mid{background:#a8862a}
+#ask .qn{margin:.4em 0 0;color:var(--mute,#999);font-size:.9em}#ask .yes{background:#2e5e34}#ask .mid{background:#a8862a}
 .re{display:flex;flex-wrap:nowrap;gap:.2em}.re button{flex:1 1 0;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:12px;margin:.3em 0 0;
 padding:.15em 0;font-size:.85em;white-space:nowrap}.re .on{background:var(--chipon);border-color:#9bb}
 #tools{display:flex;flex-wrap:wrap;gap:.35em;align-items:center;margin:.4em 0}
@@ -615,7 +628,7 @@ function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.g
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
  x.appendChild(R);C.appendChild(x)});
- var A=$("ask");A.textContent="";d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
+ var A=$("ask");A.textContent="";if(d.q&&d.q[1]>1&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
  if(t=="no")return;
  var b=el("button",t,a);b.onclick=function(){send(a)};A.appendChild(b)});
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");C.lastChild.scrollIntoView()})}
