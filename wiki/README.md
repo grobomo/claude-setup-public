@@ -140,6 +140,7 @@ Research
 - [Screening receptionist hand-overs](research/2026-12-08-receptionist-screen.md) -- #80
 - [Two Claudes on shared work](research/2026-12-08-two-claudes.md) -- #68
 - [Managing tokens: inventory and audit](research/2026-12-09-token-management.md) -- #99
+- [Several Claudes on one server](research/2026-12-09-several-claudes-one-server.md) -- #107
 
 How-to
 - [What are CIS, SCAP, and OpenSCAP?](howto/openscap-and-cis.md)
