@@ -61,6 +61,7 @@ Decisions
 - [0031: WireGuard for private phone access](decisions/0031-wireguard-phone-vpn.md)
 - [0032: Server state and open gaps go in a private wiki](decisions/0032-private-wiki-pages.md)
 - [0033: Agent firewall; quarantined Reddit unattended](decisions/0033-agent-firewall.md)
+- [0034: Playwright screenshots in CI only](decisions/0034-playwright-screenshots-in-ci.md)
 - [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 
 Plans
@@ -107,6 +108,7 @@ Plans
 - [Fresh session before idle (#78 step 4)](plans/fresh-session-before-idle.md) -- built
 - [Agent firewall between agents (#83)](plans/agent-firewall.md) -- built
 - [Receptionist relays updates (#80)](plans/receptionist-relay.md) -- built
+- [Visual QA: phone screenshots (#92)](plans/visual-qa-screenshots.md) -- building
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

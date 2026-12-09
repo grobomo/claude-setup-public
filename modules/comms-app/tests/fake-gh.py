@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+# Fake gh for comms-app tests and screenshots: canned GitHub API
+# answers for repo o/r. Writes (-X, --input) go to $POSTED.
+import json, os, sys
+a = sys.argv[2:]
+if "--input" in a:  # #80: sketch upload (JSON on stdin)
+    open(os.environ["POSTED"], "a").write(json.dumps({"args": a, "in": json.load(sys.stdin)}) + "\n")
+    print(json.dumps({"content": {"html_url": "https://github.com/p/q/blob/main/" + a[a.index("-X") + 2].split("/contents/")[1]}})); sys.exit(0)
+if "-X" in a:
+    open(os.environ["POSTED"], "a").write(json.dumps(a) + "\n"); print("{}"); sys.exit(0)
+p = a[0]
+if p.startswith("repos/o/r/issues?"):
+    print(json.dumps([
+      {"number": 1, "title": "old next", "labels": [], "updated_at": "2026-01-01T00:00:00Z"},
+      {"number": 2, "title": "needs you", "labels": [], "updated_at": "2026-01-02T00:00:00Z"},
+      {"number": 3, "title": "a PR", "labels": [], "updated_at": "2026-01-03T00:00:00Z", "pull_request": {}},
+      {"number": 4, "title": "P0 next", "labels": [{"name": "P0"}], "updated_at": "2026-01-01T00:00:00Z"}]))
+elif p.startswith("repos/o/r/labels"):
+    print(json.dumps([{"name": "P2"}, {"name": "project:alpha"}, {"name": "project:beta"}, {"name": "bug"}]))
+elif p.startswith("repos/o/r/issues/comments?"):  # newest first
+    print(json.dumps([
+      {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "my answer: yes"},
+      {"issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] which?\n<!-- ask: a|b -->"},
+      {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "[claude] ok?\n<!-- ask: yes|no -->"}]))
+elif p == "repos/o/r/issues/2":
+    print(json.dumps({"title": "needs you", "html_url": "https://github.com/o/r/issues/2", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
+elif p.startswith("repos/o/r/issues/2/comments"):
+    cs = [{"created_at": "2026-01-01T0%d:00:00Z" % i, "body": "c%d" % i} for i in range(6)]
+    cs.append({"id": 777, "created_at": "2026-01-02T00:00:00Z", "body": "[claude] ok?\n<!-- ask: yes|no -->",
+               "reactions": {"heart": 2, "+1": 1, "total_count": 3}})
+    print(json.dumps(cs))
+else: sys.exit(1)

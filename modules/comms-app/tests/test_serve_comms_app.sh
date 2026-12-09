@@ -6,38 +6,7 @@ T=$(mktemp -d); PID=""
 trap 'kill $PID 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
-cat > "$T/gh" <<'G'
-#!/usr/bin/env python3
-import json, os, sys
-a = sys.argv[2:]
-if "--input" in a:  # #80: sketch upload (JSON on stdin)
-    open(os.environ["POSTED"], "a").write(json.dumps({"args": a, "in": json.load(sys.stdin)}) + "\n")
-    print(json.dumps({"content": {"html_url": "https://github.com/p/q/blob/main/" + a[a.index("-X") + 2].split("/contents/")[1]}})); sys.exit(0)
-if "-X" in a:
-    open(os.environ["POSTED"], "a").write(json.dumps(a) + "\n"); print("{}"); sys.exit(0)
-p = a[0]
-if p.startswith("repos/o/r/issues?"):
-    print(json.dumps([
-      {"number": 1, "title": "old next", "labels": [], "updated_at": "2026-01-01T00:00:00Z"},
-      {"number": 2, "title": "needs you", "labels": [], "updated_at": "2026-01-02T00:00:00Z"},
-      {"number": 3, "title": "a PR", "labels": [], "updated_at": "2026-01-03T00:00:00Z", "pull_request": {}},
-      {"number": 4, "title": "P0 next", "labels": [{"name": "P0"}], "updated_at": "2026-01-01T00:00:00Z"}]))
-elif p.startswith("repos/o/r/labels"):
-    print(json.dumps([{"name": "P2"}, {"name": "project:alpha"}, {"name": "project:beta"}, {"name": "bug"}]))
-elif p.startswith("repos/o/r/issues/comments?"):  # newest first
-    print(json.dumps([
-      {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "my answer: yes"},
-      {"issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] which?\n<!-- ask: a|b -->"},
-      {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "[claude] ok?\n<!-- ask: yes|no -->"}]))
-elif p == "repos/o/r/issues/2":
-    print(json.dumps({"title": "needs you", "html_url": "https://github.com/o/r/issues/2", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
-elif p.startswith("repos/o/r/issues/2/comments"):
-    cs = [{"created_at": "2026-01-01T0%d:00:00Z" % i, "body": "c%d" % i} for i in range(6)]
-    cs.append({"id": 777, "created_at": "2026-01-02T00:00:00Z", "body": "[claude] ok?\n<!-- ask: yes|no -->",
-               "reactions": {"heart": 2, "+1": 1, "total_count": 3}})
-    print(json.dumps(cs))
-else: sys.exit(1)
-G
+cp "$(dirname "$0")/fake-gh.py" "$T/gh"
 chmod +x "$T/gh"; mkdir -p "$T/st"
 printf '#1 [Next] old next\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"
 mkdir -p "$T/wiki/sub" "$T/outside"; echo "<p>wiki home</p>" > "$T/wiki/index.html"; echo "<p>deep</p>" > "$T/wiki/sub/index.html"
@@ -86,6 +55,7 @@ check "TF1 tapped issue darkens for half a second (#93)" 'J=$(curl -s $U/app.js)
 check "Z1 sheets paint above list labels (opacity layers) (#92)" 'curl -s $U/app.css | grep -q "#modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;"'
 check "HB1 header buttons: same square box, centered, roomier gaps (#90)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#new,#refresh,#search,#gear{position:absolute;right:2.9em;"*"width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center"* && "$C" == *"#search{right:4.1em}#new{right:5.3em}#refresh{right:6.5em}"* ]]'
 check "ER1 reactions: one line, buttons shrink to fit (#94)" 'C=$(curl -s $U/app.css); [[ "$C" == *".re{display:flex;flex-wrap:nowrap;gap:.2em}"* && "$C" == *".re button{flex:1 1 0;min-width:0;"*"font-size:.85em"* ]]'
+check "TP1 tap opens the sheet at once, loading text (#93)" 'J=$(curl -s $U/app.js); O=${J#*function open_(n,t)\{}; [[ "$J" == *"open_(i.n,i.title)"* && "${O%%fetch(*}" == *"loading..."*'$("modal").hidden=false'* ]]'
 check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS keyboard)" 'curl -s $U/app.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"\$(\\\"new\\\").onclick\"); h=s[i:s.index(\"\$(\\\"newclose\\\")\",i)]; f=h.find(\"ntitle\\\").focus()\"); sys.exit(not(0<=f<h.find(\"fetch(\")))"'
 check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
 check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead,#shead{position:sticky"'

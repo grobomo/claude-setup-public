@@ -1,0 +1,20 @@
+#!/bin/bash
+# take-screenshots.sh OUT_DIR
+# Start comms-app on 127.0.0.1 with fake data (fake-gh.py) and save
+# phone-size screenshots to OUT_DIR (take-screenshots.py, Playwright).
+# Runs in CI (needs Chrome + playwright). Plan:
+# wiki/plans/visual-qa-screenshots.md
+set -u
+OUT=${1:?usage: $0 OUT_DIR}
+H=$(cd "$(dirname "$0")" && pwd)
+T=$(mktemp -d); PID=""
+trap 'kill $PID 2>/dev/null; rm -rf "$T"' EXIT INT TERM
+cp "$H/fake-gh.py" "$T/gh"; chmod +x "$T/gh"; mkdir -p "$T/st" "$OUT"
+printf '#1 [Next] old next\n#2 [Waiting on user] needs you\n#4 [Now] P0 next\n' > "$T/st/board-snapshot.txt"
+export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r POSTED=$T/posted
+export BIND=127.0.0.1 PORT=18090 CLAUDE_BIN=/bin/false SECRETARY=/bin/false
+python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!
+for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:18090/ && break; sleep 0.3; done
+python3 -I "$H/take-screenshots.py" http://127.0.0.1:18090 "$OUT"; rc=$?
+[ $rc = 0 ] || { echo "server log:"; cat "$T/log"; }
+exit $rc

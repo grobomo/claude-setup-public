@@ -512,11 +512,13 @@ function load(){fetch("api/list").then(function(r){return r.json()}).then(functi
  var L=$("list"),g;L.textContent="";d.forEach(function(i){
  if(i.status!=g){g=i.status;L.appendChild(el("li","grp",g||"Backlog"))}var li=el("li");
  li.appendChild(el("span",i.dot?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
- li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n)};L.appendChild(li)});filter()})}
+ li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};L.appendChild(li)});filter()})}
 function filter(){var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
  else{var v=!q||li.textContent.toLowerCase().indexOf(q)>=0;li.hidden=!v;if(v)n++}}if(g)g.hidden=!n}
-function open_(n){cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
+function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
+ if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
+ if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+c.at.slice(0,16).replace("T"," ")));

@@ -945,3 +945,12 @@ viewer can never lock or change the queue.
 Source: https://docs.python.org/3/library/sqlite3.html
 ("uri=True" and https://www.sqlite.org/uri.html "mode=ro").
 Check: tests U1-U12; removing one event made U4 fail.
+
+## Lesson: answer the tap first, the network second (#93)
+Symptom: "I can't tell if it's happening": the sheet opened only
+after the GitHub call (1-2 s); the 0.5 s tap flash was gone by then.
+Do: show the target view at once with what you already have
+(title from the list) and "loading...", then fill it in.
+Rule of thumb: about 0.1 s feels instant; past 1 s users lose the
+thread. Source: https://www.nngroup.com/articles/response-times-3-important-limits/
+Check: test TP1 (sheet shown before fetch); break-tested.

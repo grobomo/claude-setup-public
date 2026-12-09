@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""take-screenshots.py BASE_URL OUT_DIR: phone-size PNGs of comms-app.
+
+Light and dark, 390x844: list, new issue, thread, settings, search,
+chat. Uses the installed Chrome (channel="chrome"). Exit 1 on any
+page JavaScript error (listed in OUT_DIR/errors.txt).
+"""
+import os, sys
+from playwright.sync_api import sync_playwright
+
+base, out = sys.argv[1], sys.argv[2]
+errors = []
+
+def shots(page, mode):
+    def snap(name):
+        page.wait_for_timeout(400)  # let CSS transitions finish
+        page.screenshot(path=os.path.join(out, f"{mode}-{name}.png"))
+    page.goto(base + "/")
+    page.wait_for_selector("#list li")
+    snap("1-list")
+    page.click("#new"); snap("2-new-issue"); page.click("#newclose")
+    page.click("#list li:has-text('needs you')")
+    page.wait_for_selector("#comments >> text=c5"); snap("3-thread")
+    page.click("#close")
+    page.click("#gear"); snap("4-settings"); page.click("#setclose")
+    page.click("#search"); page.fill("#sq", "next"); snap("5-search")
+    page.goto(base + "/chat"); snap("6-chat")
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(channel="chrome")
+    for mode in ("light", "dark"):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                                  color_scheme=mode)
+        ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e, m=mode: errors.append(f"{m}: {e}"))
+        shots(page, mode)
+        ctx.close()
+    browser.close()
+
+with open(os.path.join(out, "errors.txt"), "w") as f:
+    f.write("\n".join(errors) + "\n")
+print(f"{len(os.listdir(out)) - 1} screenshots, {len(errors)} page errors")
+sys.exit(1 if errors else 0)
