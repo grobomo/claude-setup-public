@@ -26,7 +26,7 @@ Plan: wiki/plans/claude-user-migration.md. As root, in order:
     sh $W to-claude YOUR_ADMIN_USER
 
 - copy: repo, private repo folder, state, ~/.claude, configs, gh,
-  deploy key (+ its ssh block only). Fixes the home path in config
+  deploy key (+ its ssh block and known_hosts entry only). Fixes the home path in config
   files and symlinks, and renames Claude Code's project folders
   (named after the path; memory lives there). Admin copies stay.
   A second run is refused unless `--refresh` (before the switch).

@@ -65,6 +65,20 @@ if [ -f "$AH/.ssh/config" ] && grep -q '^Host vps2$' "$AH/.ssh/config"; then
     awk '/^Host /{p=($0=="Host vps2")} p' "$AH/.ssh/config" >> "$NH/.ssh/config"
   fi
   echo "ssh config: Host vps2 block"
+  # known_hosts: only vps2's host keys (hashed lines too), so the
+  # first ssh as the new user does not ask to trust the host.
+  if [ -f "$AH/.ssh/known_hosts" ] && command -v ssh-keygen >/dev/null; then
+    kh=$(ssh -G -F "$AH/.ssh/config" vps2 2>/dev/null |
+      awk '$1=="hostname"{h=$2} $1=="port"{p=$2}
+        END{if(h!="") print (p==""||p==22) ? h : "["h"]:"p}')
+    touch "$NH/.ssh/known_hosts"
+    if [ -n "$kh" ] && ! ssh-keygen -F "$kh" -f "$NH/.ssh/known_hosts" | grep -q .; then
+      ssh-keygen -F "$kh" -f "$AH/.ssh/known_hosts" | grep -v '^#' >> "$NH/.ssh/known_hosts" || true
+    fi
+    echo "known_hosts: vps2 entries ($(grep -c . "$NH/.ssh/known_hosts") line(s))"
+  else
+    echo "skip: known_hosts (none, or no ssh-keygen)"
+  fi
 fi
 
 # Home path: /ADMIN-HOME followed by / or quote or space or end of line.
@@ -96,6 +110,7 @@ chown -R "$NAME:$NAME" "$NH"
 chmod 700 "$NH"
 [ -d "$NH/.ssh" ] && chmod 700 "$NH/.ssh" && chmod 600 "$NH/.ssh/config" 2>/dev/null
 [ -f "$NH/.ssh/id_ed25519_vps2" ] && chmod 600 "$NH/.ssh/id_ed25519_vps2"
+[ -f "$NH/.ssh/known_hosts" ] && chmod 600 "$NH/.ssh/known_hosts"
 
 # Checks.
 left=""

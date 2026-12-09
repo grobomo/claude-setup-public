@@ -49,8 +49,9 @@ Admin units re-enabled + claude units disabled: one script,
 systemctl; to-claude rolls back by itself if a unit fails).
 Tested for real on vps2 2026-12-08 23:15 CST:
 `tests/test-user-move-on-throwaway-host.sh` 15/15 (break test 14/15).
-Gap found: known_hosts is not copied (gsu plan copies it; fix the
-script later). Note: enable-linger starts the new user's enabled
+Gap found: known_hosts is not copied. Fixed 2026-12-09
+03:16 CST: only vps2's entries are copied (hashed too); test
+12/12, break test caught. Note: enable-linger starts the new user's enabled
 timers by itself, so `back` is the step that proves the switch.
 Rollback (admin copies + script) is kept until 7 days after step 5.
 

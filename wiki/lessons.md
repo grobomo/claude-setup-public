@@ -1001,3 +1001,14 @@ board snapshot (it keeps only active columns), so no "Done" event.
 Fix: one path for replies (`tools/secretary say #N TEXT`), and the
 app reports a card that leaves the snapshot. Check: run the real
 steps once on a throwaway issue and read the live endpoint.
+
+**Lesson: copy one host's trust, not the whole known_hosts.**
+Giving a new account the admin's whole known_hosts hands it a
+map of every host the admin uses. `ssh -G -F CONFIG ALIAS`
+resolves an alias to its real hostname and port, and
+`ssh-keygen -F HOST -f FILE` finds that host's lines, even
+hashed ones (HashKnownHosts), which grep cannot. Check: a test
+with two hashed hosts; only one may arrive.
+Also: a sed `s#...#...#` breaks when the pattern holds `#`; a
+break test that "passes" may simply not have broken anything.
+Confirm the break was applied (grep it) before trusting it.
