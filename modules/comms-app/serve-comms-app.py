@@ -112,6 +112,8 @@ def wiki_file(rel):
 
 
 def gh(*args):
+    if "-X" in args:  # a write: the cached issue list may be stale (#86)
+        LIST_CACHE.clear()
     r = subprocess.run([GH, "api", *args], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:200])
@@ -411,21 +413,51 @@ def project_labels():
                   if l.get("name", "").startswith("project:"))
 
 
-def issue_list():
+LIST_CACHE = {}  # #86: {"t": time, "asks": ..., "issues": ...}
+LIST_TTL = 20    # seconds; board statuses are a local file, read every time
+
+
+def github_lists(fresh=False):
+    """(open_asks(), open issues): two GitHub reads, run in parallel and
+    kept LIST_TTL s, so reopening the list does not wait ~2 s each time."""
+    c = LIST_CACHE.copy()
+    if fresh or not c or time.time() - c["t"] > LIST_TTL:
+        out = {}
+        def get(k, f, *a):
+            try:
+                out[k] = f(*a)
+            except RuntimeError as e:
+                out[k] = e
+        ts = [threading.Thread(target=get, args=("asks", open_asks)),
+              threading.Thread(target=get, args=("issues", gh, f"repos/{REPO}/issues?state=open&per_page=100"))]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        for v in out.values():
+            if isinstance(v, RuntimeError):
+                raise v
+        c = {"t": time.time(), **out}
+        LIST_CACHE.clear()
+        LIST_CACHE.update(c)
+    return c["asks"], c["issues"]
+
+
+def issue_list(fresh=False):
     st = board()
-    asks = open_asks()
+    asks, issues = github_lists(fresh)
     rows = []
-    for i in gh(f"repos/{REPO}/issues?state=open&per_page=100"):
+    for i in issues:
         if "pull_request" in i:
             continue
         s = st.get(i["number"], "")
         rows.append({"n": i["number"], "title": i["title"], "status": s,
                      "dot": asks.get(i["number"], s == "Waiting on user"),
                      "k": (ORDER.get(s, 4), prio(i.get("labels", []))),
-                     "u": i["updated_at"]})
+                     "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     rows.sort(key=lambda r: r["k"])                        # ... within column, then P
-    return [{k: r[k] for k in ("n", "title", "status", "dot")} for r in rows]
+    return [{k: r[k] for k in ("n", "title", "status", "dot", "b")} for r in rows]
 
 
 def issue(n):
@@ -452,11 +484,11 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark"><h1>Claude todo<button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="search" title="Search"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10.3" y1="10.3" x2="15" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button id="mode" class="sw" title="Dark / light"></button></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
+<body data-token="{token}" class="dark"><h1>Claude todo<button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button id="mode" class="sw" title="Dark / light"></button></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
 <label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
-<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="sbar" hidden><input id="sq" type="search" placeholder="Search #n or title" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
+<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <textarea id="text" rows="3" placeholder="Type an answer"></textarea>
@@ -471,7 +503,7 @@ body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}a{color:#6a9fe0}
 h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
-#new,#refresh,#search,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#search{right:4.1em}#new{right:5.3em}#refresh{right:6.5em}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
+#new,#refresh,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#new{right:4.1em}#refresh{right:5.3em}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
 .sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
 .sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
 border-radius:50%;background:var(--line);transition:left .2s}body.dark .sw::after{content:"\\263E";left:1.55em}
@@ -514,14 +546,17 @@ JS = r"""(function(){
 var T=document.body.dataset.token,cur=0;
 function $(i){return document.getElementById(i)}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
-function load(){fetch("api/list").then(function(r){return r.json()}).then(function(d){
+function load(fresh){var c=localStorage.getItem("list");if(c&&!fresh)show(JSON.parse(c));
+ fetch("api/list"+(fresh?"?fresh=1":"")).then(function(r){return r.json()}).then(function(d){
+ localStorage.setItem("list",JSON.stringify(d));show(d)})}
+function show(d){
  var L=$("list"),g;L.textContent="";d.forEach(function(i){
- if(i.status!=g){g=i.status;L.appendChild(el("li","grp",g||"Backlog"))}var li=el("li");
+ if(i.status!=g){g=i.status;L.appendChild(el("li","grp",g||"Backlog"))}var li=el("li");li.dataset.b=i.b||"";
  li.appendChild(el("span",i.dot?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
- li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};L.appendChild(li)});filter()})}
+ li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};L.appendChild(li)});filter()}
 function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
- else{var v=!q||li.textContent.toLowerCase().indexOf(q)>=0;li.hidden=!v;if(v)n++}}if(g)g.hidden=!n}
+ else{var v=!q||(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0;li.hidden=!v;if(v)n++}}if(g)g.hidden=!n}
 function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
@@ -555,9 +590,8 @@ $("send").onclick=function(){send($("text").value)};
 $("text").oninput=function(){if(cur)localStorage.setItem("draft"+cur,$("text").value)};
 var M=localStorage.getItem("mode");document.body.classList.toggle("dark",M!="light");
 $("mode").onclick=function(){var d=document.body.classList.toggle("dark");localStorage.setItem("mode",d?"dark":"light")};
-$("refresh").onclick=function(){load()};
+$("refresh").onclick=function(){load(1)};
 $("sclr").onclick=function(){$("sq").value="";filter();$("sq").focus()};
-$("search").onclick=function(){var B=$("sbar");B.hidden=!B.hidden;if(B.hidden){$("sq").value="";filter()}else $("sq").focus()};
 $("sq").oninput=filter;
 var CONV=localStorage.getItem("conv")=="1";document.body.classList.toggle("conv",CONV);$("convview").checked=CONV;
 $("convview").onchange=function(){CONV=this.checked;localStorage.setItem("conv",CONV?"1":"0");document.body.classList.toggle("conv",CONV)};
@@ -725,7 +759,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/labels":
                 return self.out(200, json.dumps(project_labels()))
             if p == "/api/list":
-                return self.out(200, json.dumps(issue_list()))
+                return self.out(200, json.dumps(issue_list("fresh=1" in self.path.partition("?")[2].split("&"))))
             m = re.fullmatch(r"/api/chat/updates/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 return self.out(200, json.dumps({"events": updates(m.group(1))}))

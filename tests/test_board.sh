@@ -164,12 +164,20 @@ check "28 add labels Claude's issues by-claude" 'python3 -c "import json,sys; c=
 # answered: the user commented on a waiting card
 $B move 90 "waiting on user" >/dev/null
 out=$($B answered 90 2>&1)
-check "29 answered: Waiting on user -> Now" '[ "$out" = "#90 -> Now (user answered)" ] && $B list Now | grep -q "^#90 "'
+check "29 answered: Waiting on user -> Next, queued (#87)" '[ "$out" = "#90 -> Next (user answered)" ] && $B list Next | grep -q "^#90 "'
 out=$($B answered 90 2>&1)
+$B move 90 Now >/dev/null; out=$($B answered 90 2>&1)
 check "30 answered on a card already in Now: unchanged" '[ "$out" = "#90 unchanged" ]'
 $B move 90 Backlog >/dev/null; out=$($B answered 90 2>&1)
-check "31 answered on a Backlog card: -> Now (#76)" '[ "$out" = "#90 -> Now (user answered)" ]'
+check "31 answered on a Backlog card: -> Next (#76, #87)" '[ "$out" = "#90 -> Next (user answered)" ]'
 $B move 90 Done >/dev/null; out=$($B answered 90 2>&1)
 check "32 answered on a Done card: unchanged (review handles it)" '[ "$out" = "#90 unchanged" ]'
+# focus (#87): Now holds only the card being worked on
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"]["91"]={"title":"other","state":"OPEN"}; json.dump(s,open(sys.argv[1],"w"))' "$STATE"
+$B adopt 91 >/dev/null; $B move 91 Now >/dev/null; $B move 90 Next >/dev/null
+out=$($B focus 90 2>&1); rc=$?
+check "33 focus: #90 -> Now, other Now card #91 -> Next (#87)" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* && "$out" == *"#91 -> Next (not active)"* ]] && [ "$($B list Now)" = "$($B list Now | grep "^#90 ")" ] && $B list Next | grep -q "^#91 "'
+out=$($B focus 90 2>&1)
+check "34 focus again: nothing to move" '[ "$out" = "#90 already Now" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

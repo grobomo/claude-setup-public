@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """take-screenshots.py BASE_URL OUT_DIR: phone-size PNGs of comms-app.
 
-Light and dark, 390x844: list, new issue, thread, settings, search,
+Light and dark, 390x844: list, new issue, thread, settings, search (text),
 chat. Uses the installed Chrome (channel="chrome"). Exit 1 on any
 page JavaScript error (listed in OUT_DIR/errors.txt).
 """
@@ -23,7 +23,12 @@ def shots(page, mode):
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread")
     page.click("#close")
     page.click("#gear"); snap("4-settings"); page.click("#setclose")
-    page.click("#search"); page.fill("#sq", "next"); snap("5-search")
+    # #86: search bar always there; "zebra" is only in #4's text (body).
+    page.fill("#sq", "zebra"); snap("5-search")
+    shown = page.evaluate("[...document.querySelectorAll('#list li:not([hidden]):not(.grp)')].map(l=>l.textContent)")
+    if len(shown) != 1 or "#4 " not in shown[0]:
+        raise SystemExit("body search failed: %r" % shown)
+    page.fill("#sq", "")
     page.goto(base + "/chat"); snap("6-chat")
     # #95: list made tall so it scrolls; button must appear, then
     # a tap must bring the page back to the top.
@@ -39,7 +44,7 @@ def shots(page, mode):
     else:
         raise SystemExit("back-to-top did not reach the top")
     # #86: x in a gray circle clears the search box.
-    page.click("#search"); page.fill("#sq", "zz")
+    page.fill("#sq", "zz")
     page.wait_for_selector("#sclr:not([hidden])"); snap("8-search-x")
     page.click("#sclr")
     if page.input_value("#sq") != "" or not page.is_hidden("#sclr"):

@@ -5,7 +5,8 @@ Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
   board add STATUS "TITLE" [BODY]   new card (Done also closes it)
   board move N STATUS               move card #N (Done closes, others reopen)
-  board answered N                  user commented on #N: -> Now (unless Now/Done)
+  board answered N                  user commented on #N: -> Next (unless Now/Next/Done)
+  board focus N [N ...]             working on #N: -> Now; other Now cards -> Next
   board adopt N                     put existing issue #N on the board (Inbox)
   board list [STATUS ...]           list cards, e.g. board list Inbox Now
   board news                        user's new comments + new Inbox cards
@@ -195,15 +196,39 @@ class Board:
         print(f"#{number} -> Inbox (adopted)")
 
     def answered(self, number):
-        """The user commented on #N: the card goes to Now (Claude's turn), from
-        any column except Now and Done (#76: also Next, Inbox, Backlog)."""
+        """The user commented on #N: the card is queued in Next (Claude's turn;
+        #87: Now only holds the card being worked on), from any column except
+        Now, Next and Done (#76: also Inbox, Backlog)."""
         it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
-        if it is None or it.get("status") in ("Now", "Done"):
+        if it is None or it.get("status") in ("Now", "Next", "Done"):
             print(f"#{number} unchanged")
             return
-        self.set_status(it["id"], "Now")
-        snapshot_set(number, "Now", it.get("title"))
-        print(f"#{number} -> Now (user answered)")
+        self.set_status(it["id"], "Next")
+        snapshot_set(number, "Next", it.get("title"))
+        print(f"#{number} -> Next (user answered)")
+
+    def focus(self, numbers):
+        """#87: the secretary hands over #N: #N -> Now, every other Now card
+        -> Next, so Now shows only what Claude is working on."""
+        items = self.items()
+        want = {str(n) for n in numbers}
+        moved = 0
+        for it in items:
+            n = str(it.get("content", {}).get("number"))
+            if n not in want and it.get("status") == "Now":
+                self.set_status(it["id"], "Next")
+                snapshot_set(n, "Next", it.get("title"))
+                print(f"#{n} -> Next (not active)")
+                moved += 1
+        for it in items:
+            n = str(it.get("content", {}).get("number"))
+            if n in want and it.get("status") not in ("Now", "Done"):
+                self.set_status(it["id"], "Now")
+                snapshot_set(n, "Now", it.get("title"))
+                print(f"#{n} -> Now (focus)")
+                moved += 1
+        if not moved:
+            print(" ".join(f"#{n}" for n in numbers) + " already Now")
 
     def move(self, number, status):
         name, _ = self.option(status)
@@ -355,6 +380,8 @@ def main(a):
         b.add(a[1], a[2], a[3] if len(a) == 4 else "")
     elif cmd == "answered" and len(a) == 2 and a[1].lstrip("#").isdigit():
         b.answered(a[1].lstrip("#"))
+    elif cmd == "focus" and len(a) >= 2 and all(x.lstrip("#").isdigit() for x in a[1:]):
+        b.focus([x.lstrip("#") for x in a[1:]])
     elif cmd == "adopt" and len(a) == 2 and a[1].lstrip("#").isdigit():
         b.adopt(a[1].lstrip("#"))
     elif cmd == "move" and len(a) == 3:

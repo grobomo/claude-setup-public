@@ -109,6 +109,7 @@ Plans
 - [Agent firewall between agents (#83)](plans/agent-firewall.md) -- built
 - [Receptionist relays updates (#80)](plans/receptionist-relay.md) -- built
 - [VPN address + friendly name (#89)](plans/vpn-address-and-name.md) -- proposed
+- [Board columns move by themselves (#87)](plans/board-auto-columns.md) -- Now = the item being worked on
 - [Visual QA: phone screenshots (#92)](plans/visual-qa-screenshots.md) -- building
 
 Research

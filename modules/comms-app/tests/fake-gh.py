@@ -9,12 +9,15 @@ if "--input" in a:  # #80: sketch upload (JSON on stdin)
 if "-X" in a:
     open(os.environ["POSTED"], "a").write(json.dumps(a) + "\n"); print("{}"); sys.exit(0)
 p = a[0]
+if os.environ.get("GH_CALLS"):  # #86: lets tests count GitHub reads (cache)
+    open(os.environ["GH_CALLS"], "a").write(p.split("?")[0] + "\n")
 if p.startswith("repos/o/r/issues?"):
     print(json.dumps([
       {"number": 1, "title": "old next", "labels": [], "updated_at": "2026-01-01T00:00:00Z"},
       {"number": 2, "title": "needs you", "labels": [], "updated_at": "2026-01-02T00:00:00Z"},
       {"number": 3, "title": "a PR", "labels": [], "updated_at": "2026-01-03T00:00:00Z", "pull_request": {}},
-      {"number": 4, "title": "P0 next", "labels": [{"name": "P0"}], "updated_at": "2026-01-01T00:00:00Z"}]))
+      {"number": 4, "title": "P0 next", "labels": [{"name": "P0"}], "updated_at": "2026-01-01T00:00:00Z",
+       "body": "Zebra details " + "x" * 3000}]))
 elif p.startswith("repos/o/r/labels"):
     print(json.dumps([{"name": "P2"}, {"name": "project:alpha"}, {"name": "project:beta"}, {"name": "bug"}]))
 elif p.startswith("repos/o/r/issues/comments?"):  # newest first

@@ -31,7 +31,7 @@ C
 chmod +x "$T/claude"; mkdir -p "$T/wmd/decisions"; echo "# A" > "$T/wmd/a.md"; echo "# D" > "$T/wmd/decisions/0001-x.md"; echo bin > "$T/wmd/x.sh"
 export CLAUDE_BIN=$T/claude CL_ARGS=$T/cl_args SCOPE_CMD='' RECEPTION_DIR=$T/rec WIKI_MD=$T/wmd
 export SECRETARY=$T/sec SEC_ARGS=$T/sec_args SKETCH_REPO=p/q
-export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r BIND=127.0.0.1 PORT=18089 POSTED=$T/posted
+export GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r BIND=127.0.0.1 PORT=18089 POSTED=$T/posted
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
 U=http://127.0.0.1:18089
@@ -40,13 +40,18 @@ check "1 list: waiting first, then Next by P (P0 before P2), no PRs" '[ "$(echo 
 check "2 red dot: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, True, False]" ]'
 page=$(curl -s $U/)
 check "G1 list rows carry their board status (#87)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Waiting on user,Next,Next" ]'
-check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load()" && curl -s $U/app.css | grep -q "#new,#refresh,#search,#gear{position:absolute"'
-check "SR1 search icon right of +, same style (#86)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"search\" title=\"Search\"><svg"* ]] && curl -s $U/app.css | grep -q "#new,#refresh,#search,#gear{position:absolute"'
-check "SR2 search box hidden until tapped, above the list" 'curl -s $U/ | grep -q "<div id=\"sbar\" hidden><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><ul id=\"list\">"'
-check "SR3 tap shows box and focuses it in the tap (iOS keyboard)" 'curl -s $U/app.js | grep -q "\$(\"search\").onclick=function(){var B=\$(\"sbar\");B.hidden=!B.hidden;if(B.hidden){\$(\"sq\").value=\"\";filter()}else \$(\"sq\").focus()}"'
+check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{position:absolute"'
+check "SR1 no magnifier button: search bar always there (#86)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" != *"id=\"search\""* && "$J" != *"\$(\"search\")"* && "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"gear\""* ]]'
+check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><ul id=\"list\">"'
+check "SR3 search matches issue text too (body, max 2000 chars) (#86)" 'J=$(curl -s $U/app.js); [ "$(echo "$out" | python3 -c "import json,sys; d={i[\"n\"]:i for i in json.load(sys.stdin)}; print(d[4][\"b\"][:13], len(d[4][\"b\"]), d[1][\"b\"])")" = "Zebra details 2000 " ] && [[ "$J" == *"li.dataset.b=i.b"* && "$J" == *"(li.textContent+\" \"+(li.dataset.b||\"\")).toLowerCase().indexOf(q)"* ]]'
 check "SR4 typing filters by #n/title, hides empty groups; reload keeps filter" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"sq\").oninput=filter"* && "$J" == *"function filter(){"* && "$J" == *"toLowerCase().indexOf(q)"* && "$J" == *"L.appendChild(li)});filter()"* ]]'
+n0=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list; n1=$(grep -c . "$T/calls")
+check "SR6 list cached: a 2nd load within 20 s asks GitHub nothing (#86)" '[ "$n1" = "$n0" ]'
+curl -s -o /dev/null $U/api/list?fresh=1; n2=$(grep -c . "$T/calls")
+check "SR7 refresh (?fresh=1) skips the cache: 2 GitHub reads" '[ $((n2-n1)) = 2 ] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}"'
+check "SR8 phone shows the last list at once, then updates (#86)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var c=localStorage.getItem(\"list\");if(c&&!fresh)show(JSON.parse(c))"* && "$J" == *"localStorage.setItem(\"list\",JSON.stringify(d))"* ]]'
 check "SR5 x in gray circle clears search, shown only with text (#86)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<button id=\"sclr\" title=\"Clear search\" aria-label=\"Clear search\" hidden>"* && "$C" == *"#sclr{position:absolute;right:"*"border-radius:50%;background:#888"* && "$C" == *"#sq::-webkit-search-cancel-button{-webkit-appearance:none"* && "$J" == *"\$(\"sclr\").onclick=function(){\$(\"sq\").value=\"\";filter();\$(\"sq\").focus()}"* && "$J" == *"\$(\"sclr\").hidden=!\$(\"sq\").value"* ]]'
-check "GS1 gear icon right of search, same style (#88)" 'P=$(curl -s $U/); [[ "$P" == *"</svg></button><button id=\"gear\" title=\"Settings\"><svg"* ]] && curl -s $U/app.css | grep -q "#new,#refresh,#search,#gear{position:absolute"'
+check "GS1 gear icon right of +, same style (#88)" 'P=$(curl -s $U/); [[ "$P" == *"+</button><button id=\"gear\" title=\"Settings\"><svg"* ]] && curl -s $U/app.css | grep -q "#new,#refresh,#gear{position:absolute"'
 check "GS2 settings sheet: conversation view switch, hidden at start" 'curl -s $U/ | grep -q "<div id=\"setmodal\" hidden>.*<input type=\"checkbox\" id=\"convview\">"'
 check "GS3 setting saved on the phone and applied at load" 'J=$(curl -s $U/app.js); [[ "$J" == *"localStorage.setItem(\"conv\""* && "$J" == *"var CONV=localStorage.getItem(\"conv\")==\"1\""* && "$J" == *"document.body.classList.toggle(\"conv\",CONV)"* ]]'
 check "GS4 conversation view: full screen, slides in from right, bubbles (user right)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.conv #box{inset:0;"*"animation:slidein"* && "$C" == *"@keyframes slidein{from{transform:translateX(100%)}"* && "$C" == *"body.conv .c{"*"margin-left:auto"* && "$C" == *"body.conv .c.claude{margin-left:0;margin-right:auto"* ]]'
@@ -59,7 +64,7 @@ check "SW1 swipe down closes all three sheets (#91)" 'J=$(curl -s $U/app.js); [[
 check "SW2 only when scrolled to top; past 90px it closes, else snaps back" 'J=$(curl -s $U/app.js); [[ "$J" == *"function swipe("*"scrollTop>0"*"dy>90"*".click()"* && "$J" == *"style.transform=\"\""* ]]'
 check "TF1 tapped issue darkens for half a second (#93)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"li.classList.add(\"tap\");setTimeout(function(){li.classList.remove(\"tap\")},500)"* && "$C" == *"#list li.tap{background:"* ]]'
 check "Z1 sheets paint above list labels (opacity layers) (#92)" 'curl -s $U/app.css | grep -q "#modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;"'
-check "HB1 header buttons: same square box, centered, roomier gaps (#90)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#new,#refresh,#search,#gear{position:absolute;right:2.9em;"*"width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center"* && "$C" == *"#search{right:4.1em}#new{right:5.3em}#refresh{right:6.5em}"* ]]'
+check "HB1 header buttons: same square box, centered, roomier gaps (#90)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#new,#refresh,#gear{position:absolute;right:2.9em;"*"width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center"* && "$C" == *"#new{right:4.1em}#refresh{right:5.3em}"* ]]'
 check "ER1 reactions: one line, buttons shrink to fit (#94)" 'C=$(curl -s $U/app.css); [[ "$C" == *".re{display:flex;flex-wrap:nowrap;gap:.2em}"* && "$C" == *".re button{flex:1 1 0;min-width:0;"*"font-size:.85em"* ]]'
 check "TP1 tap opens the sheet at once, loading text (#93)" 'J=$(curl -s $U/app.js); O=${J#*function open_(n,t)\{}; [[ "$J" == *"open_(i.n,i.title)"* && "${O%%fetch(*}" == *"loading..."*"\$(\"modal\").hidden=false"* ]]'
 check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS keyboard)" 'curl -s $U/app.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"\$(\\\"new\\\").onclick\"); h=s[i:s.index(\"\$(\\\"newclose\\\")\",i)]; f=h.find(\"ntitle\\\").focus()\"); sys.exit(not(0<=f<h.find(\"fetch(\")))"'
@@ -74,6 +79,8 @@ out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -H
 check "5 foreign Origin: 403" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
 out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"yes\",\"token\":\"$TOK\"}" $U/api/reply)
 check "6 good reply: posted to issue 2 as plain text" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/comments" "$POSTED" && grep -q "body=yes" "$POSTED"'
+n3=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list; n4=$(grep -c . "$T/calls")
+check "SR9 a write (reply) clears the list cache (#86)" '[ $((n4-n3)) = 2 ]'
 # #69: emoji reactions
 out=$(curl -s $U/api/issue/2)
 check "R1 issue: comment id + reaction counts" 'echo "$out" | python3 -c "import json,sys; c=json.load(sys.stdin)[\"comments\"][-1]; assert c[\"id\"]==777 and c[\"re\"][\"heart\"]==2 and c[\"re\"][\"eyes\"]==0"'
@@ -217,7 +224,7 @@ check "N5 empty title: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
 check "N6 good: issue created with title, body, P + project labels" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED"'
 check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\"" && curl -s $U/ | grep -q "id=\"nprojl\"" && curl -s $U/app.js | grep -q "nprojl\").hidden=L.length<2"'
-check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new,#refresh,#search,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
+check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 check "D4 CSS icon escapes survive (no control characters)" '! curl -s $U/app.css | LC_ALL=C grep -q -P "[\x00-\x08]" && curl -s $U/app.css | grep -qF "content:\"\\2600\""'
 

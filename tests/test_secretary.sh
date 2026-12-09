@@ -84,8 +84,10 @@ out=$(WATCH_SECS=0.1 WATCH_MAX=0.4 $S watch)
 check "5b watch while an item is given: silent (one at a time)" '! printf "%s\n" "$out" | grep -q "waiting"'
 out=$($S next)
 check "6 next again: same item until closed" '[[ "$out" == "ITEM 1 (2 more waiting)"* ]]'
+check "6a next hands #57 over once: board focus 57 (#87)" '[ "$(grep -cx "focus 57" $T/board.log)" = 1 ]'
 out=$($S "done" 1 "Noted, plan in wiki"); rc=$?
 check "7 done: closed, reply queued" '[ $rc -eq 0 ] && [ "$out" = "item 1 done (reply queued for GitHub)" ]'
+check "7a done, no question in reply: card not moved (#87)" '! grep -q "^move" $T/board.log'
 out=$($S next)
 check "8 next: the following item" '[[ "$out" == "ITEM 2 (1 more waiting): P2 o/r#56 comment"* ]]'
 out=$($S defer 2 2>&1); rc=$?
@@ -99,7 +101,8 @@ check "11 relay posts the reply as [claude] comment" '[ $rc -eq 0 ] && [ "$out" 
 out=$($S relay)
 check "12 relay again: nothing resent" '[ "$out" = "relay: sent 0, failed 0" ]'
 
-$S next >/dev/null; $S "done" 3 "Answer to item 3" >/dev/null
+$S next >/dev/null; $S "done" 3 "Answer to item 3? <!-- ask: yes|no -->" >/dev/null
+check "13a done with a question (ask marker): -> Waiting on user (#87)" 'grep -qx "move 59 Waiting on user" $T/board.log'
 out=$(FAKE_POST_FAIL=1 $S relay); rc=$?
 check "13 post fails: kept for retry, exit 1" '[ $rc -eq 1 ] && [ "$out" = "relay: sent 0, failed 1" ]'
 out=$($S status)

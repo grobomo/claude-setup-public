@@ -5,6 +5,10 @@ wiki/plans/comms-web-app.md). Open issues, most important first; a red
 dot = waiting for you. Tap = newest 5 comments, answer buttons, text
 box; answers go straight to GitHub (via `gh`) as you.
 
+The search bar above the list matches #n, title and issue text. The
+list is cached 20 s on the server (any write or the refresh button
+skips it), and the phone shows its last copy at once (#86).
+
 Reachable only over WireGuard (modules/network/wireguard): it listens
 on 10.66.66.1:8080 only, and refuses to listen on all addresses.
 
