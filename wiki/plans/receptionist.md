@@ -15,8 +15,11 @@ read the wiki and answer questions about the project".
 1. Sketch page (/sketch): canvas, finger drawing, pen sizes, a few
    colors, eraser, undo, clear. "Send" posts the PNG to the app; the app
    stores it in the private repo (images/sketch-<time>.png) and queues
-   a secretary item with the link. To verify first: GitHub's REST API
-   has no image upload for issue comments (believed, not checked).
+   a secretary item with the link. Checked 2026-12-08: the issue
+   comment API takes only a text `body`; the contents API takes base64
+   files (docs.github.com/en/rest/issues/comments, .../repos/contents).
+   DONE 2026-12-08 19:30 CST: tests K1-K7 + secretary 29-31; live
+   end-to-end over WireGuard (test file removed after).
 2. Receptionist (/chat): one chat box. Backend: Claude Code with the
    Haiku model, non-interactive, read-only tools (read/search the wiki
    and the open-issue list), no write tools, no shell. Every chat saved

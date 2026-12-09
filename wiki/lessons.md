@@ -788,3 +788,26 @@ already ran must be moved out (state/plans-done/) BEFORE a new one is
 stacked: otherwise the joined text has a new hash, passes the
 "runs once" check, and the old steps run again. Caught before it
 happened (2026-12-08). Follow-up idea: gsu moves ran plans aside itself.
+
+## Lesson 75
+**Lesson:** An alert is cleared by deleting its file, not by
+renaming it. Two sudo-window alerts were "marked seen" as
+`ALERT-...seen-*`; the start hook lists every `ALERT-*`, so they
+showed again in each new session. After the cause is fixed and
+logged (changelog row, audit issue), delete the file
+(2026-12-08).
+
+## Lesson 76
+**Lesson:** Big payloads go on stdin, not on the command line. Linux
+caps ONE argument at 128 KiB (MAX_ARG_STRLEN), so a base64 image in
+`gh api -f content=...` fails. Use `gh api --input -` with JSON on
+stdin. Reading back: `gh api` mangles raw binary ("invalid UTF-8");
+take the JSON `content` field and `base64 -d` it (files up to 1 MB).
+(#80, 2026-12-08)
+
+## Lesson 77
+**Lesson:** Run the new feature once for real, as its receiver would.
+All 40 tests passed, but the live run showed two bugs the fakes hid:
+an old migration tagged the new item kind with a repo (false
+"PROJECT unknown"), and the "pull the private repo" hint pointed at a
+folder that is not a clone. (#80, 2026-12-08)

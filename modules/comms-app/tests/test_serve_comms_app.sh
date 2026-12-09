@@ -10,6 +10,9 @@ cat > "$T/gh" <<'G'
 #!/usr/bin/env python3
 import json, os, sys
 a = sys.argv[2:]
+if "--input" in a:  # #80: sketch upload (JSON on stdin)
+    open(os.environ["POSTED"], "a").write(json.dumps({"args": a, "in": json.load(sys.stdin)}) + "\n")
+    print(json.dumps({"content": {"html_url": "https://github.com/p/q/blob/main/" + a[a.index("-X") + 2].split("/contents/")[1]}})); sys.exit(0)
 if "-X" in a:
     open(os.environ["POSTED"], "a").write(json.dumps(a) + "\n"); print("{}"); sys.exit(0)
 p = a[0]
@@ -40,6 +43,8 @@ printf '#1 [Next] old next\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n'
 mkdir -p "$T/wiki/sub" "$T/outside"; echo "<p>wiki home</p>" > "$T/wiki/index.html"; echo "<p>deep</p>" > "$T/wiki/sub/index.html"
 echo secret > "$T/outside/s.html"; ln -s "$T/outside/s.html" "$T/wiki/link.html"; echo x > "$T/wiki/a.sh"
 export WIKI_HTML=$T/wiki
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$SEC_ARGS"\n' > "$T/sec"; chmod +x "$T/sec"
+export SECRETARY=$T/sec SEC_ARGS=$T/sec_args SKETCH_REPO=p/q
 export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r BIND=127.0.0.1 PORT=18089 POSTED=$T/posted
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
@@ -75,6 +80,25 @@ out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
 check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
 check "R8 all 8 reactions under each comment; answer buttons colored green/red/yellow" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:#a8862a"'
 check "R9 no sideways wiggle; page behind the popup locked; full-width buttons" 'C=$(curl -s $U/app.css); [[ "$C" == *"overflow-x:hidden"* ]] && [[ "$C" == *"overscroll-behavior:contain"* ]] && [[ "$C" == *"overflow-wrap:anywhere"* ]] && [[ "$C" == *"#ask button,#send,#ncreate,.brk{display:block;width:100%"* ]] && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
+# #80 step 1: sketch pad
+check "K1 /sketch page: canvas, tools, own script, token; script served" 'P=$(curl -s $U/sketch); [[ "$P" == *"<canvas id=\"pad\""* && "$P" == *"sketch.js"* && "$P" == *"id=\"undo\""* && "$P" == *"id=\"erase\""* && "$P" == *"data-token="* ]] && curl -s $U/sketch.js | grep -q "toDataURL(\"image/png\")" && curl -s $U/ | grep -q "href=\"sketch\""'
+PNG=$(python3 -c 'import base64,struct,zlib
+def ch(t,d): return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d))
+print(base64.b64encode(b"\x89PNG\r\n\x1a\n"+ch(b"IHDR",struct.pack(">IIBBBBB",1,1,8,2,0,0,0))+ch(b"IDAT",zlib.compress(b"\0\0\0\0"))+ch(b"IEND",b"")).decode())')
+sk() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary "$1" $U/api/sketch; }
+rm -f "$POSTED" "$SEC_ARGS"
+out=$(sk "{\"png\":\"$PNG\",\"token\":\"wrong\"}")
+check "K2 sketch, wrong token: 403, nothing stored or queued" '[ "$out" = 403 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ]'
+out=$(sk "{\"png\":\"$(printf 'GIF89a-not-png' | base64)\",\"token\":\"$TOK\"}")
+check "K3 sketch, not a PNG: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+python3 -c 'import sys; open(sys.argv[1],"w").write("{\"png\":\"" + "A"*3100000 + "\",\"token\":\"x\"}")' "$T/big"
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/big" $U/api/sketch)
+check "K4 sketch over the size limit: 413, nothing stored" '[ "$out" = 413 ] && [ ! -e "$POSTED" ]'
+out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -H 'Content-Type: application/json' --data-binary "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" $U/api/sketch)
+check "K5 sketch, foreign Origin: 403" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
+out=$(sk "{\"png\":\"data:image/png;base64,$PNG\",\"note\":\"the login page\",\"token\":\"$TOK\"}")
+check "K6 good sketch: PUT to private repo images/, same bytes, via stdin" '[ "$out" = 200 ] && python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readline()); a=d[\"args\"]; assert a[a.index(\"-X\")+1]==\"PUT\" and a[a.index(\"-X\")+2].startswith(\"repos/p/q/contents/images/sketch-\") and a[a.index(\"-X\")+2].endswith(\".png\") and d[\"in\"][\"content\"]==sys.argv[2] and d[\"in\"][\"message\"]" "$POSTED" "$PNG"'
+check "K7 good sketch: secretary item with the link and the note" 'A=$(cat "$SEC_ARGS"); [[ "$A" == "add-local"*"sketch"* && "$A" == *"https://github.com/p/q/blob/main/images/sketch-"* && "$A" == *"the login page"* ]]'
 code() { curl -s -o /dev/null -w '%{http_code}' --path-as-is "$U$1"; }
 check "W1 wiki copy served: /wiki/ and a sub-folder index" '[ "$(curl -s $U/wiki/)" = "<p>wiki home</p>" ] && [ "$(curl -s $U/wiki/sub/)" = "<p>deep</p>" ] && curl -s -D - -o /dev/null $U/wiki/ | grep -q "img-src"'
 check "W2 no escaping the folder: .., %2e%2e, symlink out, odd file types -> 404" '[ "$(code /wiki/../tests)" = 404 ] && [ "$(code /wiki/%2e%2e/outside/s.html)" = 404 ] && [ "$(code /wiki/link.html)" = 404 ] && [ "$(code /wiki/a.sh)" = 404 ]'

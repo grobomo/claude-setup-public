@@ -21,6 +21,14 @@ Buttons: Claude ends a question comment with a hidden marker, e.g.
 
 Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI).
 
+Sketch pad (#80 step 1): /sketch. Finger drawing (3 pen sizes, 5
+colors, eraser, undo, clear) + optional note. Send commits the PNG
+(max 1 MB) to a PRIVATE repo under images/ and queues a local
+secretary item (`secretary add-local sketch ...`) with the link and
+the download command. Needs in comms-app.env:
+    SKETCH_REPO=OWNER/PRIVATE-REPO
+(unset: Send answers 503). SECRETARY overrides the tool path.
+
 Private wiki copy (#69 c): /wiki/ serves static HTML from WIKI_HTML
 (default ~/.local/share/claude-setup/wiki-html), built by
 modules/wiki-viewer/render-wiki-as-html.py. Only files inside that

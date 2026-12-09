@@ -7,9 +7,13 @@ Tap = newest 5 comments + answer buttons + text box. Answers go straight
 to the GitHub API (via `gh`, which holds the token) as the user.
 
 Listens ONLY on the WireGuard address (default 10.66.66.1:8080).
-Env: COMMS_REPO=OWNER/REPO (required), BIND, PORT, GH, STATE_DIR.
+/sketch (#80): finger drawing; Send commits the PNG to SKETCH_REPO
+(private) under images/ and queues a local secretary item with its link.
+
+Env: COMMS_REPO=OWNER/REPO (required), BIND, PORT, GH, STATE_DIR,
+SKETCH_REPO=OWNER/REPO (private; unset = sketch Send refused), SECRETARY.
 """
-import html, http.server, json, os, re, secrets, subprocess, sys
+import base64, html, http.server, time, json, os, re, secrets, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
 BIND = os.environ.get("BIND", "10.66.66.1")
@@ -26,6 +30,12 @@ CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'sel
 # only reachable where this app is (the WireGuard address).
 WIKI = os.environ.get("WIKI_HTML", os.path.expanduser("~/.local/share/claude-setup/wiki-html"))
 WIKI_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'"
+SKETCH_REPO = os.environ.get("SKETCH_REPO", "")
+SECRETARY = os.environ.get("SECRETARY", os.path.expanduser("~/claude-setup/tools/secretary"))
+# GitHub's contents API returns the base64 "content" only for files up
+# to 1 MB (docs.github.com/en/rest/repos/contents), so Claude can fetch it.
+SKETCH_MAX = 1_000_000                  # decoded PNG bytes
+SKETCH_BODY_MAX = 1_400_000             # request: base64 (4/3) + JSON
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
 
@@ -49,6 +59,50 @@ def gh(*args):
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:200])
     return json.loads(r.stdout or "null")
+
+
+def gh_put_json(path, data):
+    """PUT with the JSON body on stdin: a base64 image is far over Linux's
+    128 KiB limit for ONE command-line argument (MAX_ARG_STRLEN)."""
+    r = subprocess.run([GH, "api", "-X", "PUT", path, "--input", "-"], input=json.dumps(data),
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip()[:200])
+    return json.loads(r.stdout or "null")
+
+
+def save_sketch(b64, note):
+    """Commit the PNG to SKETCH_REPO/images/ and queue a secretary item.
+    Returns (http code, message)."""
+    if b64.startswith("data:image/png;base64,"):
+        b64 = b64[len("data:image/png;base64,"):]
+    try:
+        raw = base64.b64decode(b64, validate=True)
+    except ValueError:
+        return 400, "not base64"
+    if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return 400, "not a PNG"
+    if len(raw) > SKETCH_MAX:
+        return 413, "too big"
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", SKETCH_REPO):
+        return 503, "SKETCH_REPO not set"
+    name = "images/sketch-%s-%s.png" % (time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2))
+    r = gh_put_json(f"repos/{SKETCH_REPO}/contents/{name}",
+                    {"message": "sketch from the web app (#80)",
+                     "content": base64.b64encode(raw).decode()})
+    url = ((r or {}).get("content") or {}).get("html_url") or name
+    note = " ".join(note.split())[:500]
+    body = (f"The user drew a sketch in the web app.\nImage: {url}\n"
+            f"Note: {note or '(none)'}\nGet it (gh api mangles raw binary; use the "
+            f"base64 field):\n  gh api repos/{SKETCH_REPO}/contents/{name} -q .content"
+            f" | base64 -d > SCRATCH/sketch.png\nthen Read it, and act on it or ask on "
+            f"the right issue.")
+    q = subprocess.run([SECRETARY, "add-local", "sketch",
+                        "sketch" + (": " + note[:80] if note else " from the web app"), body],
+                       capture_output=True, text=True, timeout=30)
+    if q.returncode != 0:
+        raise RuntimeError("saved to " + url + " but not queued: " + q.stderr.strip()[:150])
+    return 200, url
 
 
 def board():
@@ -132,7 +186,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a><button id="new" title="New issue">+</button><button id="mode" class="sw" title="Dark / light"></button></h1>
+<body data-token="{token}" class="dark"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a><button id="new" title="New issue">+</button><button id="mode" class="sw" title="Dark / light"></button></h1>
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
 <label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
@@ -148,7 +202,7 @@ body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d202
 html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}a{color:#6a9fe0}
-h1{font-size:1.2em;position:relative;padding-right:5.5em}#wikilink{font-size:.7em;margin-left:.5em}
+h1{font-size:1.2em;position:relative;padding-right:5.5em}#wikilink,#sketchlink{font-size:.7em;margin-left:.5em}
 #new{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0 .2em}
 .sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
 .sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
@@ -172,7 +226,13 @@ color:#fff;background:#2f4f7f;box-sizing:border-box}#ncreate{background:#2e5e34}
 .brk input{flex:1;min-width:0;font-size:1em;padding:.5em;border:0;border-radius:4px;background:#fff;color:#111}
 .brk button{flex:none;font-size:1.1em;padding:.3em .7em;border:0;border-radius:4px;background:#fff;color:#6e1f2b}
 .re button{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:12px;margin:.3em .2em 0 0;
-padding:.15em .45em;font-size:.95em}.re .on{background:var(--chipon);border-color:#9bb}"""
+padding:.15em .45em;font-size:.95em}.re .on{background:var(--chipon);border-color:#9bb}
+#tools{display:flex;flex-wrap:wrap;gap:.35em;align-items:center;margin:.4em 0}
+#tools button{font-size:1em;padding:.45em .6em;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+#tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid #6a9fe0}
+#pad{display:block;width:100%;height:62vh;background:#fff;border:1px solid var(--line);border-radius:6px;touch-action:none}
+#note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
+#ksend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}"""
 
 JS = r"""(function(){
 var T=document.body.dataset.token,cur=0;
@@ -226,6 +286,53 @@ var Y=0;
 load()})();"""
 
 
+SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Sketch</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark"><h1>Sketch <a id="wikilink" href="./">back</a></h1>
+<div id="tools"><button id="pen1">thin</button><button id="pen2">mid</button><button id="pen3">thick</button>
+<button class="sw2" data-c="#111111" title="black"></button><button class="sw2" data-c="#d22b2b" title="red"></button>
+<button class="sw2" data-c="#1f5fd1" title="blue"></button><button class="sw2" data-c="#2e8b3a" title="green"></button>
+<button class="sw2" data-c="#e0a800" title="yellow"></button><button id="erase">eraser</button>
+<button id="undo">undo</button><button id="clear">clear</button></div>
+<canvas id="pad"></canvas><input id="note" maxlength="500" placeholder="Note (optional): what is this about?">
+<button id="ksend">Send to Claude</button><p id="msg"></p>
+<script src="sketch.js"></script></body></html>"""
+
+# Strokes are kept as data, so undo = redraw all but the last one.
+SKETCH_JS = r"""(function(){
+var T=document.body.dataset.token,C=document.getElementById("pad"),X=C.getContext("2d");
+function $(i){return document.getElementById(i)}
+var S=[],cur=null,col="#111111",W=[2,6,16],w=6,er=false,R=window.devicePixelRatio||1;
+document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
+function size(){C.width=Math.round(C.clientWidth*R);C.height=Math.round(C.clientHeight*R);draw()}
+function line(s){X.strokeStyle=s.c;X.lineWidth=s.w*R;X.lineCap=X.lineJoin="round";X.beginPath();
+ s.p.forEach(function(q,i){i?X.lineTo(q[0]*R,q[1]*R):X.moveTo(q[0]*R,q[1]*R)});
+ if(s.p.length==1)X.lineTo(s.p[0][0]*R+.1,s.p[0][1]*R);X.stroke()}
+function draw(){X.fillStyle="#fff";X.fillRect(0,0,C.width,C.height);
+ var from=0;S.forEach(function(s,i){if(s=="clear")from=i+1});S.slice(from).forEach(line)}
+function pt(e){var b=C.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]}
+C.onpointerdown=function(e){C.setPointerCapture(e.pointerId);cur={c:er?"#ffffff":col,w:er?w*3:w,p:[pt(e)]};S.push(cur);line(cur)};
+C.onpointermove=function(e){if(!cur)return;cur.p.push(pt(e));line({c:cur.c,w:cur.w,p:cur.p.slice(-2)})};
+C.onpointerup=C.onpointercancel=function(){cur=null};
+function pick(){["pen1","pen2","pen3"].forEach(function(id,i){$(id).classList.toggle("on",W[i]==w)});
+ $("erase").classList.toggle("on",er);
+ document.querySelectorAll(".sw2").forEach(function(b){b.classList.toggle("on",!er&&b.dataset.c==col)})}
+["pen1","pen2","pen3"].forEach(function(id,i){$(id).onclick=function(){w=W[i];pick()}});
+document.querySelectorAll(".sw2").forEach(function(b){b.style.background=b.dataset.c;b.onclick=function(){col=b.dataset.c;er=false;pick()}});
+$("erase").onclick=function(){er=!er;pick()};
+$("undo").onclick=function(){S.pop();draw()};
+$("clear").onclick=function(){if(S.length&&S[S.length-1]!="clear"){S.push("clear");draw()}};
+$("ksend").onclick=function(){$("msg").textContent="sending...";$("ksend").disabled=true;
+ fetch("api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({png:C.toDataURL("image/png"),note:$("note").value,token:T})}).then(function(r){
+ return r.json().then(function(d){$("ksend").disabled=false;
+ if(r.ok){$("msg").textContent="sent; Claude will look at it";S=[];$("note").value="";draw()}
+ else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){$("ksend").disabled=false;$("msg").textContent="failed: no connection"})};
+window.onresize=size;pick();size()})();"""
+
+
 class H(http.server.BaseHTTPRequestHandler):
     server_version = "comms-app"
 
@@ -247,6 +354,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, PAGE.format(csp=CSP, token=html.escape(TOKEN)), "text/html")
             if p == "/app.js":
                 return self.out(200, JS, "text/javascript")
+            if p == "/sketch":
+                return self.out(200, SKETCH_PAGE.format(csp=CSP, token=html.escape(TOKEN)), "text/html")
+            if p == "/sketch.js":
+                return self.out(200, SKETCH_JS, "text/javascript")
             if p == "/app.css":
                 return self.out(200, CSS, "text/css")
             if p.startswith("/wiki/"):
@@ -267,18 +378,28 @@ class H(http.server.BaseHTTPRequestHandler):
         self.out(404, '{"error":"not found"}')
 
     def do_POST(self):
-        if self.path not in ("/api/reply", "/api/react", "/api/new"):
+        if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
             return self.out(403, '{"error":"origin"}')
+        limit = SKETCH_BODY_MAX if self.path == "/api/sketch" else 20000
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            d = json.loads(self.rfile.read(min(n, 20000)) or b"{}")
+            if n > limit and self.path == "/api/sketch":
+                self.close_connection = True
+                return self.out(413, '{"error":"too big"}')
+            d = json.loads(self.rfile.read(min(n, limit)) or b"{}")
         except ValueError:
             return self.out(400, '{"error":"bad json"}')
         if not secrets.compare_digest(str(d.get("token", "")), TOKEN):
             return self.out(403, '{"error":"token"}')
+        if self.path == "/api/sketch":  # #80 step 1
+            try:
+                code, msg = save_sketch(str(d.get("png", "")), str(d.get("note", "")))
+            except RuntimeError as e:
+                return self.out(502, json.dumps({"error": str(e)}))
+            return self.out(code, json.dumps({"ok": True, "url": msg} if code == 200 else {"error": msg}))
         if self.path == "/api/new":  # #79: new issue from the app
             title = " ".join(str(d.get("title", "")).split())[:200]
             body, prio, proj = str(d.get("body", ""))[:20000], d.get("prio"), d.get("project")

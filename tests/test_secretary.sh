@@ -168,5 +168,17 @@ out=$($S next 3); ids=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\) .*/\1/p' | tr '
 check "28 next 3: the given item + 2 new ones, each once, each with its close line" '[ "$(echo $ids | wc -w)" = 3 ] && [ "$(echo $ids | tr " " "\n" | sort -u | wc -l)" = 3 ] && [ "$(echo "$out" | grep -c "secretary done")" = 3 ] && [[ "$out" == *"batch one"* && "$out" == *"batch two"* ]]'
 out2=$($S next 3)
 check "28b again: the same 3 (still given), nothing new" '[ "$(echo "$out2" | sed -n "s/^ITEM \([0-9]*\) .*/\1/p" | tr "\n" " ")" = "$ids" ]'
+# #80: local items from the web app (sketch, receptionist chat)
+export SECRETARY_DB=$T/local.db
+out=$($S add-local sketch "sketch from phone" "PNG: images/sketch-1.png"); rc=$?
+nx=$($S next)
+check "29 add-local sketch: queued, next shows kind, title, body" '[ $rc -eq 0 ] && [[ "$nx" == "ITEM 1"*"sketch -- sketch from phone"* && "$nx" == *"images/sketch-1.png"* ]]'
+check "29b local item: no repo, no project line (not tied to an issue)" '[[ "$nx" == "ITEM 1 (0 more waiting): P2 #0 sketch"* && "$nx" != *"PROJECT"* ]]'
+$S add-local evil "x" "y" >/dev/null 2>&1; rc=$?
+check "30 add-local unknown kind: exit 2, nothing queued" '[ $rc -eq 2 ] && [[ "$($S status)" == *"waiting 0"* ]]'
+$S add-local chat "" "y" >/dev/null 2>&1; rc=$?
+check "30b add-local needs a title" '[ $rc -eq 2 ]'
+out=$($S "done" 1 "seen it"); st=$($S status)
+check "31 done with text: nothing for GitHub (local item)" '[[ "$out" == "item 1 done" && "$st" == *"outbox 0"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
