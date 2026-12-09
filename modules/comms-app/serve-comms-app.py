@@ -136,7 +136,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
 <label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
-<label>Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><ul id="list"></ul>
+<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <textarea id="text" rows="3" placeholder="Type an answer"></textarea>
@@ -214,6 +214,7 @@ var M=localStorage.getItem("mode");document.body.classList.toggle("dark",M!="lig
 $("mode").onclick=function(){var d=document.body.classList.toggle("dark");localStorage.setItem("mode",d?"dark":"light")};
 $("new").onclick=function(){$("nmsg").textContent="";fetch("api/labels").then(function(r){return r.json()}).then(function(L){
  var S=$("nproj");S.textContent="";L.forEach(function(l){S.appendChild(el("option","",l))});
+ $("nprojl").hidden=L.length<2;
  if(!$("newmodal").hidden)return;Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("newmodal").hidden=false;$("ntitle").focus()})};
 $("newclose").onclick=function(){$("newmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
 $("ncreate").onclick=function(){if(!$("ntitle").value.trim()){$("nmsg").textContent="title needed";return}$("nmsg").textContent="creating...";

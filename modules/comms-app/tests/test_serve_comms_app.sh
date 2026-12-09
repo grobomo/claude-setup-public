@@ -92,7 +92,7 @@ out=$(np "{\"title\":\"  \",\"prio\":\"P2\",\"project\":\"project:alpha\",\"toke
 check "N5 empty title: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
 check "N6 good: issue created with title, body, P + project labels" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED"'
-check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\""'
+check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\"" && curl -s $U/ | grep -q "id=\"nprojl\"" && curl -s $U/app.js | grep -q "nprojl\").hidden=L.length<2"'
 check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 check "D3 broken: inline reason field, Enter or arrow sends" 'J=$(curl -s $U/app.js); [[ "$J" == *"\"brk\""* && "$J" == *"e.key==\"Enter\""* && "$J" == *"u{2192}"* ]]'
