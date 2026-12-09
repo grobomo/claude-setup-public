@@ -21,6 +21,16 @@ def shots(page, mode):
     page.click("#new"); snap("2-new-issue"); page.click("#newclose")
     page.click("#list li:has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread")
+    # #176: links in comments (URL, owner/repo#N to GitHub, #N in-app).
+    hrefs = page.evaluate("[...document.querySelectorAll('#comments a')].map(a=>a.getAttribute('href'))")
+    want = ["#", "https://github.com/o/x/issues/7", "https://example.com/a"]
+    if hrefs != want:
+        raise SystemExit("comment links: %r != %r" % (hrefs, want))
+    with page.expect_request("**/api/issue/4"):
+        page.click("#comments a >> text=#4")
+    page.goto(base + "/"); page.wait_for_selector("#list li")
+    page.click("#list li:has-text('needs you')")
+    page.wait_for_selector("#comments >> text=c5")
     page.click("#close")
     page.click("#gear"); snap("4-settings"); page.click("#setclose")
     # #86: search bar always there; "zebra" is only in #4's text (body).

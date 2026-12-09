@@ -563,13 +563,22 @@ function show(d){
 function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
  else{var v=!q||(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0;li.hidden=!v;if(v)n++}}if(g)g.hidden=!n}
+// #176: URLs, #N (opens in the app) and owner/repo#N become links.
+// DOM nodes only, never innerHTML: comment text cannot inject HTML.
+function links(s){var f=document.createDocumentFragment(),i=0,m,
+ re=/https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]|(?:\b([\w.-]+\/[\w.-]+))?#(\d+)\b/g;
+ while((m=re.exec(s))){f.appendChild(document.createTextNode(s.slice(i,m.index)));var a=el("a","",m[0]);
+  if(m[2]&&!m[1]){a.href="#";a.onclick=(function(n){return function(e){e.preventDefault();open_(n)}})(+m[2])}
+  else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener"}
+  f.appendChild(a);i=re.lastIndex}
+ f.appendChild(document.createTextNode(s.slice(i)));return f}
 function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+c.at.slice(0,16).replace("T"," ")));
- x.appendChild(document.createTextNode(c.body));
+ x.appendChild(links(c.body));
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
  x.appendChild(R);C.appendChild(x)});
