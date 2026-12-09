@@ -992,3 +992,12 @@ Check the input type first:
 `gh api graphql -f query='{__type(name:"ProjectV2SingleSelectFieldOptionInput"){inputFields{name}}}'`
 Send every existing option with its `id`, add the new one, and diff
 `board list` before and after (88 cards, no change).
+
+## Lesson: test a relay end to end, not by its parts (#96)
+Each part of the chat relay had passing tests, yet the live test
+failed twice: replies posted with `gh issue comment` skipped the
+outbox the relay reads, and a card moved to Done vanished from the
+board snapshot (it keeps only active columns), so no "Done" event.
+Fix: one path for replies (`tools/secretary say #N TEXT`), and the
+app reports a card that leaves the snapshot. Check: run the real
+steps once on a throwaway issue and read the live endpoint.

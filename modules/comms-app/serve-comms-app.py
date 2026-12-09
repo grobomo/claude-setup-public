@@ -352,6 +352,10 @@ def updates(sid):
             if n in cols and last.get(f"board:{n}") != cols[n]:
                 last[f"board:{n}"] = cols[n]
                 new.append(f"#{n} is in: {cols[n]}")
+            elif cols and n not in cols and last.get(f"board:{n}") not in (None, "-"):
+                # the snapshot keeps only active columns (#96); {} = no file: say nothing
+                last[f"board:{n}"] = "-"
+                new.append(f"#{n} left the active board (Done or Parked)")
         if new:
             at = time.strftime("%H:%M %Z")
             e["events"] += [{"at": at, "text": t} for t in new]

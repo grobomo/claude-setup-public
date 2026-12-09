@@ -188,9 +188,13 @@ check "U6 new reply on #80 relayed; other repo not" '[[ "$out" == *"Claude on #8
 echo "#81 [Now] dark mode" >> "$T/st/board-snapshot.txt"
 sq "update items set status='done', note='#81 opened for dark mode' where id=5"; out=$(ev)
 check "U7 item done: Claude's note shown; #N in it is tracked (board column)" '[[ "$out" == *"Claude: #81 opened for dark mode"* && "$out" == *"#81 is in: Now"* ]]'
-sed -i 's/^#81 \[Now\]/#81 [Done]/' "$T/st/board-snapshot.txt"; out=$(ev)
-check "U8 board move relayed" '[[ "$out" == *"#81 is in: Done"* ]]'
-sed -i '/^#81 /d' "$T/st/board-snapshot.txt"
+sed -i 's/^#81 \[Now\]/#81 [Next]/' "$T/st/board-snapshot.txt"; out=$(ev)
+check "U8 board move relayed" '[[ "$out" == *"#81 is in: Next"* ]]'
+# The real snapshot holds only active columns: Done/Parked = line gone (#96).
+sed -i '/^#81 /d' "$T/st/board-snapshot.txt"; out=$(ev)
+check "U8b card leaves the snapshot: told it left the active board" '[[ "$out" == *"#81 left the active board (Done or Parked)"* ]]'
+out=$(ev)
+check "U8c told once, not on every poll" '[ "$(echo "$out" | grep -c "#81 left")" = 1 ]'
 out=$(ch "{\"text\":\"any news?\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
 check "U9 next question: receptionist gets the unseen updates as server facts" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; q=a[a.index(\"-p\")+1]; assert \"not from the user\" in q and \"zoom added\" in q and q.endswith(\"any news?\")" "$CL_ARGS"'
 out=$(ch "{\"text\":\"and now?\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")

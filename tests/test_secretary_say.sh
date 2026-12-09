@@ -1,0 +1,50 @@
+#!/bin/bash
+# Tests for `secretary say`: a [claude] reply to an issue goes through
+# the outbox (so the chat relay, #80/#96, sees it), not a direct gh
+# comment. Fake gh (records POSTs), no network.
+# shellcheck disable=SC2016
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+cat > "$T/gh" <<'G'
+#!/usr/bin/env python3
+import os, sys
+a = sys.argv[1:]
+if "POST" in a:
+    path = [x for x in a if x.startswith("repos/")][0]
+    body = [x for x in a if x.startswith("body=")][0][5:]
+    with open(os.environ["POSTS"], "a") as f:
+        f.write(path + " " + body.replace("\n", "|") + "\n")
+    print("{}"); sys.exit(0)
+print("[]")
+G
+chmod +x "$T/gh"
+export GH=$T/gh POSTS=$T/posts REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=
+touch "$POSTS"
+S="python3 -I $ROOT/tools/secretary"
+rows() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("SELECT count(*) FROM outbox WHERE issue=? AND repo=?",(int(sys.argv[2]),sys.argv[3])).fetchone()[0])' "$SECRETARY_DB" "$1" "$2"; }
+
+out=$($S say '#9' "step 2 failed" 2>&1)
+check "say queues one outbox row for o/r#9" '[ $? -eq 0 ] && [ "$(rows 9 o/r)" = 1 ]'
+check "say does not post by itself (relay does)" '[ ! -s "$POSTS" ]'
+$S relay >/dev/null 2>&1
+out=$(cat "$POSTS")
+check "relay posts it with the [claude] mark" 'echo "$out" | grep -q "repos/o/r/issues/9/comments \[claude\] step 2 failed"'
+out=$($S say '#9' "[claude] already marked" 2>&1); $S relay >/dev/null 2>&1
+out=$(cat "$POSTS")
+check "mark is not doubled" '! grep -q "\[claude\] \[claude\]" "$POSTS"'
+out=$($S say 'x/y#4' "other repo" 2>&1)
+check "OWNER/NAME#N goes to that repo" '[ "$(rows 4 x/y)" = 1 ]'
+f=$T/reply.md; printf 'line one\nline two\n' > "$f"
+out=$($S say '#9' -F "$f" 2>&1); $S relay >/dev/null 2>&1
+check "-F FILE: body read from file, lines kept" 'grep -q "line one|line two" "$POSTS"'
+out=$($S say 9 "x" 2>&1)
+check "issue must be #N or OWNER/NAME#N" '[ $? -eq 2 ]'
+out=$($S say '#9' 2>&1)
+check "text is required" '[ $? -eq 2 ]'
+out=$($S say '#9' -F "$T/missing" 2>&1)
+check "missing -F file is refused" '[ $? -ne 0 ] && [ "$(rows 9 o/r)" = 3 ]'
+
+echo "passed $pass, failed $fail"
+[ "$fail" -eq 0 ]
