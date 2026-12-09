@@ -1073,3 +1073,14 @@ asks "what changed since T" never sees reactions.
 - Gotcha: when moving a service to a new address, pin the OLD
   address in its local config first. Otherwise any restart
   before the network change makes it fail to bind.
+
+## Lesson 92: a crash-loop guard must not count reboots
+- The work watchdog stops after 3 starts in an hour. On
+  2026-12-09 two reboots (one planned, one unclean) plus one
+  planned restart tripped it: a false alarm.
+- Fix: the first start after a boot (`btime` in /proc/stat,
+  see proc(5)) is tagged `boot` and not counted.
+- Check the cause before "fixing" a loop: `last -x reboot`,
+  `journalctl --list-boots`. Low PIDs in the log hint at a boot.
+- Gotcha: `ls | head` hides entries; use `ls -A` alone when
+  asking "does X exist?".

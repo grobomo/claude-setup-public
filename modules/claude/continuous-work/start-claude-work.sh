@@ -67,9 +67,17 @@ for p in /proc/[0-9]*; do
   exit 0
 done
 
-# Back-off: count recent starts.
+# Back-off: count recent starts. The first start after a boot is tagged
+# "boot" and not counted: a reboot is not a crash loop (2026-12-09: two
+# reboots + one planned restart tripped it). BOOT_TIME: epoch of the
+# boot (default: btime in /proc/stat, see proc(5)); 0 turns tagging off.
 now=$(date +%s)
-recent=$(awk -v n="$now" -v w="$WIN" '$1 > n - w' "$STARTS" 2>/dev/null | wc -l | tr -d ' ')
+BT=${BOOT_TIME:-$(awk '/^btime/{print $2}' /proc/stat 2>/dev/null || echo 0)}
+TAG=""
+if [ "${BT:-0}" -gt 0 ] && ! awk -v b="$BT" '$1 > b {f=1} END {exit !f}' "$STARTS" 2>/dev/null; then
+  TAG=" boot"
+fi
+recent=$(awk -v n="$now" -v w="$WIN" '$1 > n - w && $2 != "boot"' "$STARTS" 2>/dev/null | wc -l | tr -d ' ')
 if [ "$recent" -ge "$MAX" ]; then
   [ -e "$ALERT" ] || echo "$(date '+%F %T %Z'): $recent starts in ${WIN}s; stopped restarting. Check $LOG, then delete this file." > "$ALERT"
   log "BACKOFF: $recent starts in ${WIN}s; not starting (alert: $ALERT)"; exit 0
@@ -82,7 +90,7 @@ if tm has-session -t "$S" 2>/dev/null; then
   REUSE=1
 fi
 
-echo "$now" >> "$STARTS"
+echo "$now$TAG" >> "$STARTS"
 # A FRESH session (user: --continue "keeps context bloated and is fragile"):
 # the start hook gives it the handoff, session state and facts.
 MSG="Fresh session started by start-claude-work at $(date '+%F %H:%M %Z'). Read the SESSION FACTS from the start hook first (handoff, session state), then continue the work they describe."

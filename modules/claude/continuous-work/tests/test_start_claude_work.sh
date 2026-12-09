@@ -11,6 +11,8 @@ T=$(mktemp -d)
 export CLAUDE_LOCK=$T/claude.lock STATE_DIR=$T/state PROJECT_DIR=$T TMUX_SOCKET=cwtest$$ WORK_SESSION=work
 # Fake Claude process name: the tests may run under a real Claude.
 export CLAUDE_COMM=cwfk$$
+# Boot tagging off unless a test sets BOOT_TIME.
+export BOOT_TIME=0
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      output: $out"; fail=$((fail+1)); fi; }
 tm() { tmux -L "$TMUX_SOCKET" "$@"; }
@@ -103,6 +105,18 @@ sleep 1
 out=$(sh "$S")
 check "14 only a \"claude daemon\" running: starts" '[[ "$out" == *STARTED* ]]'
 kill $OC 2>/dev/null
+# First start after a boot: tagged "boot", not counted for back-off.
+pkill -f "$T/cl" 2>/dev/null; tm kill-server 2>/dev/null; sleep 1
+rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"
+n=$(date +%s); B=$((n-600))
+printf '%s\n' $((n-1000)) $((n-900)) > "$STATE_DIR/claude-work.starts"
+printf '%s boot\n' $((n-500)) >> "$STATE_DIR/claude-work.starts"
+out=$(BOOT_TIME=$B sh "$S")
+check "15 2 starts + 1 boot start in window: starts" '[[ "$out" == *STARTED* ]] && tail -n 1 $STATE_DIR/claude-work.starts | grep -qv boot'
+pkill -f "$T/cl" 2>/dev/null; tm kill-server 2>/dev/null; sleep 1
+printf '%s\n' $((n-100)) > "$STATE_DIR/claude-work.starts"
+out=$(BOOT_TIME=$((n-50)) sh "$S")
+check "16 first start since boot: line tagged boot" '[[ "$out" == *STARTED* ]] && tail -n 1 $STATE_DIR/claude-work.starts | grep -q " boot$"'
 
 tm kill-server 2>/dev/null; rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"
