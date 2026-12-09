@@ -6,7 +6,7 @@ List = open issues, most important first; red dot = waiting for the user.
 Tap = newest 5 comments + answer buttons + text box. Answers go straight
 to the GitHub API (via `gh`, which holds the token) as the user.
 
-Listens ONLY on the WireGuard address (default 10.66.66.1:8080).
+Listens ONLY on the WireGuard address (default 10.20.30.1:8080; #89).
 /sketch (#80): finger drawing; Send commits the PNG to SKETCH_REPO
 (private) under images/ and queues a local secretary item with its link.
 
@@ -23,7 +23,7 @@ CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 import base64, html, http.server, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
-BIND = os.environ.get("BIND", "10.66.66.1")
+BIND = os.environ.get("BIND", "10.20.30.1")
 PORT = int(os.environ.get("PORT", "8080"))
 GH = os.environ.get("GH", "gh")
 STATE = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))

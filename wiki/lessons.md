@@ -1061,3 +1061,15 @@ asks "what changed since T" never sees reactions.
 - Also: a fake gh in tests must parse paths the way the real API
   lays them out; my fake read the wrong path part and the test
   failed for the fake's bug, not the code's. Check the fake first.
+
+## Lesson: inspect a distro package without installing it (#89)
+- `dnf download --destdir DIR PKG` (no root), `rpm -K` for the
+  signature, `rpm -qp --scripts` and `--changelog` for install
+  scripts and CVE history, `rpm2cpio | cpio -idm` to read the
+  default config and man page.
+- The unpacked binary can even check your config
+  (`dnsmasq --test -C FILE`); point `LD_LIBRARY_PATH` at an
+  unpacked library RPM if one is missing.
+- Gotcha: when moving a service to a new address, pin the OLD
+  address in its local config first. Otherwise any restart
+  before the network change makes it fail to bind.

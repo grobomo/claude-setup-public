@@ -62,6 +62,7 @@ Decisions
 - [0032: Server state and open gaps go in a private wiki](decisions/0032-private-wiki-pages.md)
 - [0033: Agent firewall; quarantined Reddit unattended](decisions/0033-agent-firewall.md)
 - [0034: Playwright screenshots in CI only](decisions/0034-playwright-screenshots-in-ci.md)
+- [0035: dnsmasq for the VPN friendly name](decisions/0035-dnsmasq-vpn-name.md)
 - [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 
 Plans

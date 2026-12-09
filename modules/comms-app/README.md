@@ -10,7 +10,7 @@ list is cached 20 s on the server (any write or the refresh button
 skips it), and the phone shows its last copy at once (#86).
 
 Reachable only over WireGuard (modules/network/wireguard): it listens
-on 10.66.66.1:8080 only, and refuses to listen on all addresses.
+on 10.20.30.1:8080 only (BIND), and refuses to listen on all addresses.
 
 ## First-time steps
 
@@ -18,7 +18,8 @@ on 10.66.66.1:8080 only, and refuses to listen on all addresses.
     cp comms-app.service ~/.config/systemd/user/
     systemctl --user enable --now comms-app
 
-Phone (WireGuard on): http://10.66.66.1:8080/
+Phone (WireGuard on): http://claude.internal:8080/
+(name from dnsmasq, set up by modules/network/wireguard; #89)
 
 Buttons: Claude ends a question comment with a hidden marker, e.g.
 `<!-- ask: yes|no -->` or `<!-- ask: a) keep|b) hide -->`.
