@@ -9,7 +9,9 @@ Cards are issues in REPO; the column is the Project's Status field.
   board focus N [N ...]             working on #N: -> Now; other Now cards -> Next
   board adopt N                     put existing issue #N on the board (Inbox)
   board verify N [NOTE]             shipped: #N -> Verify, QA due in QA_HOURS (24)
-  board qa-due                      Verify cards whose watch is over (no gh calls)
+  board qa-due                      Verify cards whose watch is over, and cards
+                                    due a status note (every QA_NOTE_HOURS, 12)
+  board qa-noted N                  status note posted on #N: restart its interval
   board list [STATUS ...]           list cards, e.g. board list Inbox Now
   board news                        user's new comments + new Inbox cards
   board lint                        stale cards (LINT_DAYS, 3), likely duplicates,
@@ -24,7 +26,8 @@ Config (untracked, KEY=VALUE): ~/.config/claude-setup/board.env
 Statuses: Inbox, Now, Next, "Waiting on user", Verify (QA watch, #83), Parked (paused until a date or
 decision), Done, Backlog (= no Status).
 Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file),
-BOARD_QA (QA watch rows: issue TAB due-epoch TAB note), QA_HOURS.
+BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
+issue TAB last-note-epoch), QA_HOURS, QA_NOTE_HOURS.
 """
 import json
 import os
@@ -278,17 +281,42 @@ def qa_rows():
         return []
 
 
+def write_rows(path, rows):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        f.writelines("\t".join(r) + "\n" for r in rows)
+    os.replace(path + ".tmp", path)
+
+
+def note_rows():
+    try:
+        with open(QA + ".notes") as f:
+            return [l.rstrip("\n").split("\t") for l in f if l.count("\t") == 1]
+    except OSError:
+        return []
+
+
+def qa_noted(number, when=None):
+    """#83: status note posted on #N (or None = watch over: drop the row)."""
+    rows = [r for r in note_rows() if r[0] != str(number)]
+    if when is None and len(rows) == len(note_rows()):
+        return
+    if when is not None:
+        if not any(r[0] == str(number) for r in qa_rows()):
+            die(f"#{number} is not in QA watch")
+        rows.append([str(number), str(int(when))])
+    write_rows(QA + ".notes", rows)
+
+
 def qa_set(number, row):
     """Replace #N's QA watch row (row = (due, note)), or drop it (None)."""
+    qa_noted(number, None)
     rows = [r for r in qa_rows() if r[0] != str(number)]
     if row is None and len(rows) == len(qa_rows()):
         return
     if row is not None:
         rows.append([str(number), str(row[0]), row[1]])
-    os.makedirs(os.path.dirname(QA), exist_ok=True)
-    with open(QA + ".tmp", "w") as f:
-        f.writelines("\t".join(r) + "\n" for r in rows)
-    os.replace(QA + ".tmp", QA)
+    write_rows(QA, rows)
 
 
 def qa_due():
@@ -297,6 +325,18 @@ def qa_due():
         if due.isdigit() and int(due) <= now:
             t = time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(int(due)))
             print(f"#{n} QA due {t}: {note}".rstrip(": "))
+    # Status note every QA_NOTE_HOURS while the watch runs (user, #83).
+    step = float(os.environ.get("QA_NOTE_HOURS", "12")) * 3600
+    start_h = float(os.environ.get("QA_HOURS", "24")) * 3600
+    last = dict(note_rows())
+    for n, due, note in qa_rows():
+        if not due.isdigit() or int(due) <= now:
+            continue
+        start = int(due) - start_h
+        since = int(last[n]) if last.get(n, "").isdigit() else start
+        if now - since >= step:
+            h = max(0, round((now - start) / 3600))
+            print(f"#{n} QA note due ({h} h in): {note}".rstrip(": "))
 
 
 SNAP_STATUSES = ("Now", "Next", "Waiting on user")  # what the wake timer snapshots
@@ -419,6 +459,9 @@ def main(a):
     cmd = a[0]
     if cmd == "qa-due" and len(a) == 1:
         qa_due()
+    elif cmd == "qa-noted" and len(a) == 2 and a[1].lstrip("#").isdigit():
+        qa_noted(a[1].lstrip("#"), time.time())
+        print(f"#{a[1].lstrip('#')}: status note recorded")
         return 0
     b = Board()
     if cmd == "now" and len(a) == 2:
@@ -442,7 +485,7 @@ def main(a):
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|move|verify|qa-due|list|news|lint (board --help)", 2)
+        die("usage: board now|add|move|verify|qa-due|qa-noted|list|news|lint (board --help)", 2)
     return 0
 
 

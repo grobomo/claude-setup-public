@@ -45,8 +45,9 @@ Receptionist (#80 step 2): /chat. Quick questions answered by Claude
 Code with Haiku, read-only: only Read/Grep/Glob, `--restricted` (no
 user settings or hooks; file tools stay in its folder), run in
 RECEPTION_DIR (default ~/.local/share/claude-setup/receptionist),
-refreshed per chat with a copy of the wiki (*.md) + issues.md (board
-snapshot). It runs in its own memory-capped scope (SCOPE_CMD,
+refreshed per chat with a copy of the wiki (*.md) + issues.md (active
+board snapshot, plus Inbox/Verify/Parked and the last 20 Done cards
+from `BOARD list`, cached 10 min, #96). It runs in its own memory-capped scope (SCOPE_CMD,
 systemd-run 250 MB): this service's 60 MB cap would kill it. One chat
 at a time (429 = busy). Follow-ups resume the session. Log (private,
 mode 600): STATE_DIR/receptionist-chats.jsonl with tokens per answer.

@@ -1026,3 +1026,10 @@ Templates for a new account (claude-user `templates/home/`)
 are copied only if the file is absent. A re-run (`--refresh`)
 then never wipes edits made in the account since. Test both:
 fresh account = template verbatim (`cmp`); edited file kept.
+
+## Lesson: minimal images lack "standard" tools
+CI's almalinux:10 image has no `cmp` (diffutils), so a test that
+used it failed there but passed on Debian and on this server.
+- Compare bytes with `cksum` (coreutils, always present).
+- Before using a tool in a container test, run
+  `command -v TOOL` in the bare image.

@@ -15,3 +15,8 @@ Built and tested on vps2 (AlmaLinux 10.2, 2026-12-08): updates,
 timezone, journald, auditd, firewall, selinux (to permissive). A
 second full run changes nothing. Next: admin user, ssh keys, key-only login,
 CIS baseline.
+
+Optional: `vps_claude_pubkey_file` (private inventory) installs one
+key for the claude account, `restrict` + `from=` the builder only
+(no pty, no forwarding; man sshd). Tag `claude_key`. Used by the
+essence tests (#68).

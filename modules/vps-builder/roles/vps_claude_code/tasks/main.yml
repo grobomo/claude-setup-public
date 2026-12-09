@@ -34,3 +34,34 @@
   ansible.builtin.command: loginctl enable-linger {{ vps_claude_user }}
   args:
     creates: "/var/lib/systemd/linger/{{ vps_claude_user }}"
+
+# Optional (#68 essence tests): a key that logs in as the claude
+# account, only from the builder, with `restrict` (no pty, no
+# forwarding; man sshd AUTHORIZED_KEYS). Skipped unless
+# vps_claude_pubkey_file is set. Whole file: other keys removed.
+- name: Claude account key (restricted, from= builder only)
+  when: vps_claude_pubkey_file | default('') | length > 0
+  tags: [claude_key]
+  block:
+    - name: Refuse without a from= address
+      ansible.builtin.assert:
+        that:
+          - vps_deploy_from | length > 0
+          - vps_deploy_from is match('^[0-9a-fA-F.:/*?,!]+$')
+        fail_msg: "Set vps_deploy_from in the private inventory."
+    - name: ~claude/.ssh, private
+      ansible.builtin.file:
+        path: "/home/{{ vps_claude_user }}/.ssh"
+        state: directory
+        owner: "{{ vps_claude_user }}"
+        group: "{{ vps_claude_user }}"
+        mode: "0700"
+    - name: authorized_keys (restrict + from=)
+      ansible.builtin.copy:
+        dest: "/home/{{ vps_claude_user }}/.ssh/authorized_keys"
+        content: >
+          restrict,from="{{ vps_deploy_from }}"
+          {{ lookup('ansible.builtin.file', vps_claude_pubkey_file) | trim }}
+        owner: "{{ vps_claude_user }}"
+        group: "{{ vps_claude_user }}"
+        mode: "0600"

@@ -194,5 +194,18 @@ $B move 90 Done >/dev/null
 check "39 move off Verify: row removed" '! grep -q "^90	" "$BOARD_QA" && grep -q "^91	" "$BOARD_QA"'
 out=$(BOARD_QA=$T/missing/qa.tsv $B qa-due 2>&1); rc=$?
 check "39b qa-due with no file: silent, ok" '[ $rc -eq 0 ] && [ -z "$out" ]'
+# #83: status notes during the watch (every QA_NOTE_HOURS, default 12).
+now=$(date +%s)
+printf '70\t%s\tmid card\n71\t%s\tnew card\n' $((now + 11*3600)) $((now + 23*3600)) >> "$BOARD_QA"
+out=$($B qa-due 2>&1); rc=$?
+check "39c qa-due: note due at 12 h in, not before" '[ $rc -eq 0 ] && [[ "$out" == *"#70 QA note due (13 h in): mid card"* ]] && [[ "$out" != *"#71"* ]]'
+out=$($B qa-noted 70 2>&1); rc=$?
+check "39d qa-noted: note time saved, no longer due" '[ $rc -eq 0 ] && [[ "$($B qa-due)" != *"#70"* ]] && grep -q "^70	" "$BOARD_QA.notes"'
+out=$(QA_NOTE_HOURS=0.5 $B qa-due 2>&1)
+check "39e QA_NOTE_HOURS: later note due again after the interval" '[[ "$out" != *"#70"* ]] && [[ "$out" == *"#71 QA note due (1 h in)"* ]]'
+out=$($B qa-noted 999 2>&1); rc=$?
+check "39f qa-noted on a card not in watch: error" '[ $rc -ne 0 ] && [[ "$out" == *"not in QA watch"* ]]'
+$B move 70 Done >/dev/null 2>&1
+check "39g move off Verify: note row removed too" '! grep -q "^70	" "$BOARD_QA.notes"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
