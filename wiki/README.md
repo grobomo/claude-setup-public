@@ -102,6 +102,7 @@ Plans
 - [Logging next steps (#7)](plans/logging-next.md) -- approved: login alerts, digest, FSS, auditd group
 - [Screen receptionist hand-overs (#80)](plans/receptionist-screen.md) -- step 1 building
 - [Private wiki pages (#69 part 2)](plans/private-wiki-pages.md) -- done
+- [Fresh session before idle (#78 step 4)](plans/fresh-session-before-idle.md) -- built
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

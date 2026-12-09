@@ -124,6 +124,56 @@ def board_lint_once():
     return text
 
 
+def context_tokens(path):
+    """Context size of the session: input + cache read + cache creation
+    tokens of the last API call in the transcript (#78 step 4). 0 when
+    unknown. Reads only the file's last 2 MB (transcripts grow large)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 2_000_000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError):
+        return 0
+    for line in reversed(lines):
+        try:
+            u = json.loads(line).get("message", {}).get("usage")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(u, dict):
+            return sum(int(u.get(k) or 0) for k in (
+                "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+    return 0
+
+
+def idle_restart_reason(data, sid):
+    """#78 step 4 (wiki/plans/fresh-session-before-idle.md): a WAITING
+    stop with a big context gets ONE block per session asking for a
+    handoff and a restart, so later wake-ups re-read a small context.
+    IDLE_RESTART_TOKENS (100000; 0 = off)."""
+    limit = int(os.environ.get("IDLE_RESTART_TOKENS", "100000") or 0)
+    if limit <= 0:
+        return ""
+    n = context_tokens(data.get("transcript_path"))
+    if n < limit:
+        return ""
+    st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+    mark = os.path.join(st, "idle-restart-asked")
+    try:
+        if open(mark, encoding="utf-8").read().strip() == sid:
+            return ""  # asked once already: never loop
+    except OSError:
+        pass
+    os.makedirs(st, exist_ok=True)
+    with open(mark, "w", encoding="utf-8") as f:
+        f.write(sid + "\n")
+    return (f"BIG CONTEXT BEFORE IDLE: {n // 1000}k tokens. Every wake-up would re-read it. "
+            "Write the handoff (~/.local/state/claude-setup/handoff.md: done, check "
+            "first, next), then run modules/claude/continuous-work/restart-claude-work.sh. "
+            "The fresh session handles the next wake-up. If the restart is refused, "
+            "stop with WAITING again (asked once per session).")
+
+
 NEXT_REASON = ("NEXT HAS CARDS, so you are not done (user 2026-12-06: tackle the next "
                "one while waiting on something else):\n{}\n"
                "Start the top one now: tools/board move N Now, then work on it. If it "
@@ -180,6 +230,11 @@ def main():
             if nxt:
                 log(f"{sid} block: WAITING with {len(nxt)} Next card(s)")
                 print(json.dumps({"decision": "block", "reason": NEXT_REASON.format("\n".join(nxt[:15]))}))
+                return 0
+            why = idle_restart_reason(data, sid)
+            if why:
+                log(f"{sid} block: big context before idle")
+                print(json.dumps({"decision": "block", "reason": why}))
                 return 0
             log(f"{sid} allow ({last.strip()[:60]})")
             try:  # idle flag for wake-idle-claude.sh (removed when a turn starts)

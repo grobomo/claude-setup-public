@@ -6,6 +6,9 @@ Directives and tools so Claude keeps working on its own until you interrupt it
 - **Stop** (`keep-working-on-stop.py`): when Claude finishes a reply, it is told to keep
   going with the next task (`stop-message.txt`, edit freely). Claude may stop only when its
   reply ends with a line starting `WAITING:` (nothing left, or all of it waits on you).
+  A WAITING stop with a context over `IDLE_RESTART_TOKENS` (100000) is blocked once per
+  session: write a handoff and restart, so wake-ups re-read a small context
+  (`wiki/plans/fresh-session-before-idle.md`).
 - **SessionStart** (`show-session-facts.sh`): facts that change between sessions (free
   memory, reboot needed, last config snapshot, the project board). Rules
   that never change stay in CLAUDE.md.

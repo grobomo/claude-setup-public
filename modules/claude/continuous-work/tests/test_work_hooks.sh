@@ -174,6 +174,22 @@ check "18 two Claudes: warned with pids" '[[ "$out" == *"WARNING: 2 Claude sessi
 check "18b normal memory (real meminfo, 150 MB limit lowered to 1): no low warning" '[[ "$(MEM_WARN_MB=1 PROJECT_DIR=$T/p BOARD_CMD="" sh "$F" </dev/null)" != *"low memory"* ]]'
 kill $A1 $A2 2>/dev/null
 
+# 19 (#78 step 4): big context before an idle stop -> one restart ask
+mk_tr() { printf '{"type":"user"}\n{"message":{"usage":{"input_tokens":5,"cache_read_input_tokens":%s,"cache_creation_input_tokens":0}}}\n' "$2" > "$1"; }
+jt() { python3 -c 'import json,sys; print(json.dumps({"session_id":sys.argv[3],"stop_hook_active":False,"transcript_path":sys.argv[2],"last_assistant_message":sys.argv[1]}))' "$1" "$2" "$3"; }
+rm -f "$T/next" "$STATE_DIR/usage-pause-until"
+mk_tr "$T/big.jsonl" 150000; mk_tr "$T/small.jsonl" 40000
+out=$(stop "$(jt $'done\nWAITING: user' "$T/big.jsonl" bigsess1)")
+check "19a WAITING + 150k context: blocked, asks for restart" '[[ "$out" == *"\"block\""* && "$out" == *"BIG CONTEXT"* && "$out" == *"150k"* ]]'
+out=$(stop "$(jt $'done\nWAITING: user' "$T/big.jsonl" bigsess1)")
+check "19b same session again: allowed (asked once, no loop)" '[[ "$out" != *"block"* ]]'
+out=$(stop "$(jt $'done\nWAITING: user' "$T/small.jsonl" smallses)")
+check "19c WAITING + 40k context: allowed" '[[ "$out" != *"block"* ]]'
+out=$(IDLE_RESTART_TOKENS=0 stop "$(jt $'done\nWAITING: user' "$T/big.jsonl" offsess1)")
+check "19d IDLE_RESTART_TOKENS=0: off, allowed" '[[ "$out" != *"block"* ]]'
+out=$(stop "$(jt $'done\nWAITING: user' "$T/missing.jsonl" nofile01)")
+check "19e missing transcript: allowed (fail open)" '[[ "$out" != *"block"* ]]'
+
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"
 [ $fail -eq 0 ]
