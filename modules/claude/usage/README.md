@@ -8,6 +8,9 @@ See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
 - `report-claude-usage.py`: hourly; tokens per day from the session
   logs + weekly % -> wiki/usage.md and usage-chart.svg; one GitHub
   comment when the weekly % passes 50, 75, 90 (once per week window).
+  Also hand-overs per day (#78) from the secretary queue
+  (SECRETARY_DB, default ~/.local/state/claude-setup/secretary.db):
+  count, median wait, median k tokens per hand-over.
 
 ## First-time steps
 

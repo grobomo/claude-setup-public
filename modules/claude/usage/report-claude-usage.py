@@ -8,27 +8,32 @@ Sources (all local, no network except the alert):
   message.usage (input, cache write, cache read, output tokens). Same
   message id twice (streaming copies) counts once.
 - usage-limits.csv from show-claude-statusline.py: weekly % over time.
+- secretary.db (tools/secretary): when each GitHub item came in, was
+  handed to Claude and closed -> the wake-up table (#78).
 
 Usage: report-claude-usage.py OUT_DIR [--alert OWNER/REPO#N]
   OUT_DIR  writes usage.md and usage-chart.svg there (the wiki)
   --alert  post ONE comment when the weekly % first crosses 50, 75 or
            90 in a reset window (state file keeps what was sent)
-Env: CLAUDE_PROJECTS, CLAUDE_USAGE_CSV, USAGE_ALERT_STATE, GH, TZ.
+Env: CLAUDE_PROJECTS, CLAUDE_USAGE_CSV, SECRETARY_DB, USAGE_ALERT_STATE, GH, TZ.
 Exit: 0 ok, 1 alert post failed, 2 usage.
 """
-import calendar, collections, glob, json, os, subprocess, sys, time
+import calendar, collections, glob, json, os, sqlite3, statistics, subprocess, sys, time
 
 PROJ = os.environ.get("CLAUDE_PROJECTS", os.path.expanduser("~/.claude/projects"))
 CSV = os.environ.get("CLAUDE_USAGE_CSV",
                      os.path.expanduser("~/.local/state/claude-setup/usage-limits.csv"))
 STATE = os.environ.get("USAGE_ALERT_STATE",
                        os.path.expanduser("~/.local/state/claude-setup/usage-alert.json"))
+DB = os.environ.get("SECRETARY_DB",
+                    os.path.expanduser("~/.local/state/claude-setup/secretary.db"))
 LEVELS = (50, 75, 90)
 DAYS = 21
 
 
 def daily():
-    day, seen = collections.defaultdict(collections.Counter), set()
+    """Returns ({day: Counter}, [(utc_epoch, cache_read)] per reply)."""
+    day, seen, reps = collections.defaultdict(collections.Counter), set(), []
     for f in glob.glob(os.path.join(PROJ, "**", "*.jsonl"), recursive=True):
         try:
             fh = open(f, errors="replace")
@@ -55,13 +60,54 @@ def daily():
                     t = calendar.timegm(time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S"))  # UTC
                 except ValueError:
                     continue
+                cr = u.get("cache_read_input_tokens")
+                reps.append((t, cr if isinstance(cr, int) else 0))
                 c = day[time.strftime("%Y-%m-%d", time.localtime(t))]
                 c["replies"] += 1
                 for k in ("input_tokens", "cache_creation_input_tokens",
                           "cache_read_input_tokens", "output_tokens"):
                     v = u.get(k)
                     c[k] += v if isinstance(v, int) else 0
-    return day
+    return day, reps
+
+
+def _utc(s):
+    try:
+        return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (TypeError, ValueError):
+        return None
+
+
+def wakes(reps):
+    """One wake-up = one hand-over (items batched into it have no
+    given_at and are closed at its given_at). Per local day: count,
+    median wait (oldest item in -> handed over, min), median k tokens
+    read from hand-over to close. {} if there is no queue database."""
+    if not os.path.exists(DB):
+        return {}
+    try:
+        con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+        items = con.execute("select created, given_at, closed_at from items").fetchall()
+        con.close()
+    except sqlite3.Error:
+        return {}
+    joined = collections.defaultdict(list)          # closed_at -> created of batched
+    for cr, g, cl in items:
+        if not g and cl:
+            joined[cl].append(cr)
+    reps = sorted(reps)
+    out = collections.defaultdict(lambda: ([], []))
+    for cr, g, cl in items:
+        g_t, end = _utc(g), _utc(cl)
+        if g_t is None or end is None:
+            continue
+        old = [x for x in (_utc(c) for c in [cr] + joined.get(g, [])) if x is not None]
+        wait = (g_t - min(old)) / 60 if old else 0
+        read = sum(r for t, r in reps if g_t <= t <= end)
+        w, k = out[time.strftime("%Y-%m-%d", time.localtime(g_t))]
+        w.append(wait); k.append(read / 1000)
+    return {d: (len(w), statistics.median(w), statistics.median(k))
+            for d, (w, k) in out.items()}
 
 
 def limits():
@@ -107,7 +153,7 @@ def svg(rows):
     return "\n".join(parts) + "\n"
 
 
-def page(rows, wk, last):
+def page(rows, wk, last, wake=None):
     now = time.strftime("%Y-%m-%d %H:%M %Z")
     out = ["# Claude usage", "",
            f"Generated {now} by modules/claude/usage/report-claude-usage.py (#72).",
@@ -121,6 +167,17 @@ def page(rows, wk, last):
         per = c['cache_read_input_tokens'] // 1000 // max(1, c['replies'])
         out.append(f"| {d[5:]} | {c['replies']} | "
                    f"{c['cache_read_input_tokens'] / 1e6:.0f} | {per} | {w} |")
+    if wake:
+        out += ["", "## Hand-overs (#78)", "",
+                "Each = GitHub item(s) given to",
+                "Claude in one go. Wait = minutes",
+                "from comment to hand-over; k/hand",
+                "= k tokens read until closed",
+                "(medians).", "",
+                "| Day | Hand | Wait | k/hand |", "|---|---|---|---|"]
+        for d in sorted(wake, reverse=True)[:DAYS]:
+            n, w, k = wake[d]
+            out.append(f"| {d[5:]} | {n} | {w:.0f} | {k:.0f} |")
     if last:
         out += ["", f"Weekly limit now: {last[1]:.0f}% (as of "
                 f"{time.strftime('%m-%d %H:%M', time.localtime(last[0]))}); resets "
@@ -174,13 +231,13 @@ def main(argv):
     if len(args) != 1 or not os.path.isdir(args[0]):
         print(__doc__.split("\n\n")[2], file=sys.stderr)
         return 2
-    day = daily()
+    day, reps = daily()
     rows = sorted(day.items())[-DAYS:]
     wk, last = limits()
     with open(os.path.join(args[0], "usage-chart.svg"), "w") as f:
         f.write(svg(rows))
     with open(os.path.join(args[0], "usage.md"), "w") as f:
-        f.write(page(rows, wk, last))
+        f.write(page(rows, wk, last, wakes(reps)))
     print(f"report-claude-usage: {len(rows)} days -> {args[0]}/usage.md")
     return alert(target, last) if target else 0
 

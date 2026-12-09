@@ -110,6 +110,7 @@ Research
 - [Free off-site storage for restic](research/2026-12-07-free-backup-storage.md)
 - [BorgBase: operator, jurisdiction, risks](research/borgbase-provider-check.md) -- #11
 - [Screening receptionist hand-overs](research/2026-12-08-receptionist-screen.md) -- #80
+- [Two Claudes on shared work](research/2026-12-08-two-claudes.md) -- #68
 
 How-to
 - [What are CIS, SCAP, and OpenSCAP?](howto/openscap-and-cis.md)

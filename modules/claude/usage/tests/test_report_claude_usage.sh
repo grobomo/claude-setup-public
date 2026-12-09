@@ -4,7 +4,7 @@
 # shellcheck disable=SC2016,SC2034
 S=$(cd "$(dirname "$0")/.." && pwd)/report-claude-usage.py
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
-export CLAUDE_PROJECTS=$T/p CLAUDE_USAGE_CSV=$T/u.csv USAGE_ALERT_STATE=$T/st.json \
+export CLAUDE_PROJECTS=$T/p CLAUDE_USAGE_CSV=$T/u.csv USAGE_ALERT_STATE=$T/st.json SECRETARY_DB=$T/q.db \
   GH=$T/gh TZ=UTC BODY=$T/body FGHFAIL=$T/ghfail
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
@@ -42,5 +42,24 @@ rm -f "$FGHFAIL"; out=$(python3 -I "$S" "$T/out" --alert nope 2>&1); rc=$?
 check "12 bad --alert target: exit 2" '[ $rc -eq 2 ]'
 out=$(python3 -I "$S" "$T/missing" 2>&1); rc=$?
 check "13 missing OUT_DIR: exit 2" '[ $rc -eq 2 ]'
+# Queue: item 1 given 10:00 (in 09:56) + item 2 batched into it (in
+# 09:50, closed at its hand-over); item 3 given 11:00 (in 10:58); item
+# 4 still open. Replies 10:00 2M, 11:00 3M -> 2000k and 3000k.
+python3 - "$T/q.db" <<'Q'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("create table items(id integer primary key, created, given_at, closed_at)")
+c.executemany("insert into items(created, given_at, closed_at) values (?,?,?)", [
+  ("2026-12-01T09:56:00Z", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z"),
+  ("2026-12-01T09:50:00Z", None, "2026-12-01T10:00:00Z"),
+  ("2026-12-01T10:58:00Z", "2026-12-01T11:00:00Z", "2026-12-01T11:01:00Z"),
+  ("2026-12-01T11:30:00Z", "2026-12-01T11:31:00Z", None)])
+c.commit()
+Q
+out=$(python3 -I "$S" "$T/out" 2>&1); rc=$?
+check "14 hand-overs: batch = 1, open skipped; medians wait 6, 2500k" '[ $rc -eq 0 ] && grep -q "^| 12-01 | 2 | 6 | 2500 |" "$T/out/usage.md"'
+check "15 hand-over text fits 38 columns" '[ "$(sed -n "/^## Hand-overs/,/^Weekly/{/^Weekly/!p}" "$T/out/usage.md" | awk "length>38" | wc -l)" -eq 0 ]'
+rm -f "$T/q.db"; out=$(python3 -I "$S" "$T/out" 2>&1); rc=$?
+check "16 no queue database: page without the section" '[ $rc -eq 0 ] && ! grep -q "Hand-overs" "$T/out/usage.md"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
