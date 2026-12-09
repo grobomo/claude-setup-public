@@ -811,3 +811,18 @@ All 40 tests passed, but the live run showed two bugs the fakes hid:
 an old migration tagged the new item kind with a repo (false
 "PROJECT unknown"), and the "pull the private repo" hint pointed at a
 folder that is not a clone. (#80, 2026-12-08)
+
+## Lesson 78
+**Lesson:** In a test script that runs a server in the background, a
+bare `wait` waits for the server too and hangs forever. Save the
+job's PID (`cmd & SP=$!`) and `wait $SP`. Related: `pkill -f PATTERN`
+also matches the shell whose command line contains PATTERN (it killed
+my own shell, exit 144). Kill by PID or by port instead. (#80,
+2026-12-08)
+
+## Lesson 79
+**Lesson:** A child process inherits its parent service's memory cap.
+comms-app runs with MemoryMax=60M; a Claude it starts needs ~130 MB.
+`systemd-run --user --scope -p MemoryMax=250M CMD` gives the child
+its own cap: it cannot be killed by the parent's limit, and an
+out-of-memory kills only it. (#80, 2026-12-08)

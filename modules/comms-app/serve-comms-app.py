@@ -12,8 +12,15 @@ Listens ONLY on the WireGuard address (default 10.66.66.1:8080).
 
 Env: COMMS_REPO=OWNER/REPO (required), BIND, PORT, GH, STATE_DIR,
 SKETCH_REPO=OWNER/REPO (private; unset = sketch Send refused), SECRETARY.
+
+/chat (#80 step 2): "receptionist", Claude Code with Haiku, read-only
+(Read/Grep/Glob only, --restricted: no user settings or hooks), run in
+RECEPTION_DIR, which holds only a copy of the wiki (*.md from WIKI_MD)
+and issues.md (board snapshot). Inside its own memory-capped scope
+(SCOPE_CMD), because this service's 60 MB cap would kill it. Env:
+CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 """
-import base64, html, http.server, time, json, os, re, secrets, subprocess, sys
+import base64, html, http.server, shlex, shutil, threading, time, json, os, re, secrets, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
 BIND = os.environ.get("BIND", "10.66.66.1")
@@ -36,6 +43,21 @@ SECRETARY = os.environ.get("SECRETARY", os.path.expanduser("~/claude-setup/tools
 # to 1 MB (docs.github.com/en/rest/repos/contents), so Claude can fetch it.
 SKETCH_MAX = 1_000_000                  # decoded PNG bytes
 SKETCH_BODY_MAX = 1_400_000             # request: base64 (4/3) + JSON
+CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "/usr/bin/claude")
+RECEPTION = os.environ.get("RECEPTION_DIR", os.path.expanduser("~/.local/share/claude-setup/receptionist"))
+WIKI_MD = os.environ.get("WIKI_MD", os.path.expanduser("~/claude-setup/wiki"))
+SCOPE_CMD = shlex.split(os.environ.get(
+    "SCOPE_CMD", "systemd-run --user --scope -q -p MemoryMax=250M -p MemorySwapMax=100M"))
+CHAT_LOCK = threading.Lock()            # one chat at a time (RAM)
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+RECEPTION_PROMPT = (
+    "You are the receptionist for the user's claude-setup project. The user "
+    "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
+    "Facts only from the files here: wiki/ (the project wiki) and issues.md "
+    "(open issues and their board column). Name the file you used. If the "
+    "files do not say, say you do not know. You cannot change anything. If the "
+    "user wants work done or starts discussing a specific issue, say you will "
+    "pass it to the secretary.")
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
 
@@ -103,6 +125,60 @@ def save_sketch(b64, note):
     if q.returncode != 0:
         raise RuntimeError("saved to " + url + " but not queued: " + q.stderr.strip()[:150])
     return 200, url
+
+
+def refresh_reception():
+    """Fresh copy of the wiki (*.md only) and the issue list for the
+    receptionist. Her file tools cannot leave this folder (--restricted)."""
+    w = os.path.join(RECEPTION, "wiki")
+    if os.path.isdir(w):
+        shutil.rmtree(w)
+    shutil.copytree(WIKI_MD, w, ignore=lambda d, names: [
+        n for n in names if not n.endswith(".md") and not os.path.isdir(os.path.join(d, n))])
+    lines = []
+    try:
+        lines = open(os.path.join(STATE, "board-snapshot.txt"), encoding="utf-8").read().splitlines()
+    except OSError:
+        pass
+    with open(os.path.join(RECEPTION, "issues.md"), "w", encoding="utf-8") as f:
+        f.write("# Open issues (#N [board column] title)\n\n" + "\n".join(lines) + "\n")
+
+
+def chat(text, sid):
+    """Ask the receptionist. Returns (http code, dict)."""
+    if not CHAT_LOCK.acquire(blocking=False):
+        return 429, {"error": "busy: one chat at a time, try again"}
+    try:
+        os.makedirs(RECEPTION, exist_ok=True)
+        refresh_reception()
+        cmd = SCOPE_CMD + [CLAUDE_BIN, "-p", text, "--restricted", "--model", "haiku",
+                           "--tools", "Read,Grep,Glob", "--disallowedTools", "mcp__*",
+                           "--strict-mcp-config", "--permission-mode", "dontAsk",
+                           "--max-turns", "6", "--output-format", "json",
+                           "--append-system-prompt", RECEPTION_PROMPT]
+        if UUID.fullmatch(sid):
+            cmd += ["--resume", sid]
+        try:
+            r = subprocess.run(cmd, cwd=RECEPTION, capture_output=True, text=True, timeout=150)
+            d = json.loads(r.stdout) if r.returncode == 0 else None
+        except subprocess.TimeoutExpired:
+            return 504, {"error": "no answer in 150 s"}
+        except ValueError:
+            d = None
+        if not isinstance(d, dict) or "result" not in d:
+            return 502, {"error": "receptionist failed"}
+        u = d.get("usage") or {}
+        tok = sum(int(u.get(k) or 0) for k in ("input_tokens", "output_tokens",
+                  "cache_read_input_tokens", "cache_creation_input_tokens"))
+        log = os.path.join(STATE, "receptionist-chats.jsonl")
+        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": d.get("session_id"),
+                                "q": text, "a": d["result"], "tokens": tok,
+                                "cost_usd": d.get("total_cost_usd")}) + "\n")
+        return 200, {"answer": d["result"], "sid": d.get("session_id") or "", "tokens": tok}
+    finally:
+        CHAT_LOCK.release()
 
 
 def board():
@@ -186,7 +262,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a><button id="new" title="New issue">+</button><button id="mode" class="sw" title="Dark / light"></button></h1>
+<body data-token="{token}" class="dark"><h1>Claude todo <a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a><button id="new" title="New issue">+</button><button id="mode" class="sw" title="Dark / light"></button></h1>
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
 <label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
@@ -202,7 +278,7 @@ body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d202
 html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}a{color:#6a9fe0}
-h1{font-size:1.2em;position:relative;padding-right:5.5em}#wikilink,#sketchlink{font-size:.7em;margin-left:.5em}
+h1{font-size:1.2em;position:relative;padding-right:5.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #new{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0 .2em}
 .sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
 .sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
@@ -224,7 +300,6 @@ color:#fff;background:#2f4f7f;box-sizing:border-box}#ncreate{background:#2e5e34}
 #ask .yes{background:#2e5e34}#ask .no,.brk{background:#6e1f2b}#ask .mid{background:#a8862a}
 .brk{display:flex;align-items:center;gap:.5em;padding:.5em .8em}.brk span{flex:none}
 .brk input{flex:1;min-width:0;font-size:1em;padding:.5em;border:0;border-radius:4px;background:#fff;color:#111}
-.brk button{flex:none;font-size:1.1em;padding:.3em .7em;border:0;border-radius:4px;background:#fff;color:#6e1f2b}
 .re button{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:12px;margin:.3em .2em 0 0;
 padding:.15em .45em;font-size:.95em}.re .on{background:var(--chipon);border-color:#9bb}
 #tools{display:flex;flex-wrap:wrap;gap:.35em;align-items:center;margin:.4em 0}
@@ -232,7 +307,9 @@ padding:.15em .45em;font-size:.95em}.re .on{background:var(--chipon);border-colo
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid #6a9fe0}
 #pad{display:block;width:100%;height:62vh;background:#fff;border:1px solid var(--line);border-radius:6px;touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
-#ksend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}"""
+#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}
+#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
+#ksend,#qsend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}"""
 
 JS = r"""(function(){
 var T=document.body.dataset.token,cur=0;
@@ -251,10 +328,9 @@ function open_(n){cur=n;$("msg").textContent="";$("text").value="";
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
  x.appendChild(R);C.appendChild(x)});
  var A=$("ask");A.textContent="";d.ask.forEach(function(a){var low=a.toLowerCase();
- if(tone(low)=="no"){var w=el("div","brk"),i=el("input"),go=el("button","","\u{2192}");i.placeholder="why?";
- w.appendChild(el("span","",a+":"));w.appendChild(i);w.appendChild(go);
- go.onclick=function(){send(a+(i.value.trim()?": "+i.value.trim():""))};
- i.onkeydown=function(e){if(e.key=="Enter"){e.preventDefault();go.onclick()}};A.appendChild(w);return}
+ if(tone(low)=="no"){var w=el("div","brk"),i=el("input");i.placeholder="why? (Enter sends)";i.enterKeyHint="send";
+ w.appendChild(el("span","",a+":"));w.appendChild(i);
+ i.onkeydown=function(e){if(e.key=="Enter"){e.preventDefault();send(a+(i.value.trim()?": "+i.value.trim():""))}};A.appendChild(w);return}
  var b=el("button",tone(low),a);b.onclick=function(){send(a)};A.appendChild(b)});
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");C.lastChild.scrollIntoView()})}
 var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
@@ -296,26 +372,37 @@ SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <button class="sw2" data-c="#1f5fd1" title="blue"></button><button class="sw2" data-c="#2e8b3a" title="green"></button>
 <button class="sw2" data-c="#e0a800" title="yellow"></button><button id="erase">eraser</button>
 <button id="undo">undo</button><button id="clear">clear</button></div>
-<canvas id="pad"></canvas><input id="note" maxlength="500" placeholder="Note (optional): what is this about?">
+<canvas id="pad"></canvas><small>Two fingers: zoom and move.</small><input id="note" maxlength="500" placeholder="Note (optional): what is this about?">
 <button id="ksend">Send to Claude</button><p id="msg"></p>
 <script src="sketch.js"></script></body></html>"""
 
-# Strokes are kept as data, so undo = redraw all but the last one.
+# Strokes are kept as data (page coordinates), so undo = redraw all but
+# the last one, and zoom/pan (two fingers) is only a view transform.
 SKETCH_JS = r"""(function(){
 var T=document.body.dataset.token,C=document.getElementById("pad"),X=C.getContext("2d");
 function $(i){return document.getElementById(i)}
 var S=[],cur=null,col="#111111",W=[2,6,16],w=6,er=false,R=window.devicePixelRatio||1;
+var sc=1,ox=0,oy=0,P={},G=null;
 document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
-function size(){C.width=Math.round(C.clientWidth*R);C.height=Math.round(C.clientHeight*R);draw()}
-function line(s){X.strokeStyle=s.c;X.lineWidth=s.w*R;X.lineCap=X.lineJoin="round";X.beginPath();
- s.p.forEach(function(q,i){i?X.lineTo(q[0]*R,q[1]*R):X.moveTo(q[0]*R,q[1]*R)});
- if(s.p.length==1)X.lineTo(s.p[0][0]*R+.1,s.p[0][1]*R);X.stroke()}
-function draw(){X.fillStyle="#fff";X.fillRect(0,0,C.width,C.height);
+function size(){C.width=Math.round(C.clientWidth*R);C.height=Math.round(C.clientHeight*R);snap();draw()}
+function snap(){var cw=C.clientWidth,ch=C.clientHeight;sc=Math.min(5,Math.max(1,sc));
+ ox=Math.min(0,Math.max(cw-cw*sc,ox));oy=Math.min(0,Math.max(ch-ch*sc,oy))}
+function line(s){X.setTransform(R*sc,0,0,R*sc,R*ox,R*oy);X.strokeStyle=s.c;X.lineWidth=s.w;X.lineCap=X.lineJoin="round";X.beginPath();
+ s.p.forEach(function(q,i){i?X.lineTo(q[0],q[1]):X.moveTo(q[0],q[1])});
+ if(s.p.length==1)X.lineTo(s.p[0][0]+.1,s.p[0][1]);X.stroke()}
+function draw(){X.setTransform(1,0,0,1,0,0);X.fillStyle="#fff";X.fillRect(0,0,C.width,C.height);
  var from=0;S.forEach(function(s,i){if(s=="clear")from=i+1});S.slice(from).forEach(line)}
-function pt(e){var b=C.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]}
-C.onpointerdown=function(e){C.setPointerCapture(e.pointerId);cur={c:er?"#ffffff":col,w:er?w*3:w,p:[pt(e)]};S.push(cur);line(cur)};
-C.onpointermove=function(e){if(!cur)return;cur.p.push(pt(e));line({c:cur.c,w:cur.w,p:cur.p.slice(-2)})};
-C.onpointerup=C.onpointercancel=function(){cur=null};
+function scr(e){var b=C.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]}
+function world(q){return[(q[0]-ox)/sc,(q[1]-oy)/sc]}
+function two(){var k=Object.keys(P),a=P[k[0]],b=P[k[1]];return{d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,m:[(a[0]+b[0])/2,(a[1]+b[1])/2]}}
+C.onpointerdown=function(e){C.setPointerCapture(e.pointerId);P[e.pointerId]=scr(e);var n=Object.keys(P).length;
+ if(n==1){cur={c:er?"#ffffff":col,w:er?w*3:w,p:[world(P[e.pointerId])]};S.push(cur);line(cur)}
+ else if(n==2){if(cur){S.splice(S.indexOf(cur),1);cur=null;draw()}var t=two();G={d:t.d,m:t.m,sc:sc,ox:ox,oy:oy}}};
+C.onpointermove=function(e){if(!(e.pointerId in P))return;P[e.pointerId]=scr(e);
+ if(G&&Object.keys(P).length==2){var t=two();sc=Math.min(5,Math.max(1,G.sc*t.d/G.d));var k=sc/G.sc;
+  ox=t.m[0]-(G.m[0]-G.ox)*k;oy=t.m[1]-(G.m[1]-G.oy)*k;snap();draw();return}
+ if(cur){cur.p.push(world(P[e.pointerId]));line({c:cur.c,w:cur.w,p:cur.p.slice(-2)})}};
+C.onpointerup=C.onpointercancel=function(e){delete P[e.pointerId];cur=null;if(Object.keys(P).length<2)G=null};
 function pick(){["pen1","pen2","pen3"].forEach(function(id,i){$(id).classList.toggle("on",W[i]==w)});
  $("erase").classList.toggle("on",er);
  document.querySelectorAll(".sw2").forEach(function(b){b.classList.toggle("on",!er&&b.dataset.c==col)})}
@@ -325,12 +412,39 @@ $("erase").onclick=function(){er=!er;pick()};
 $("undo").onclick=function(){S.pop();draw()};
 $("clear").onclick=function(){if(S.length&&S[S.length-1]!="clear"){S.push("clear");draw()}};
 $("ksend").onclick=function(){$("msg").textContent="sending...";$("ksend").disabled=true;
+ var v=[sc,ox,oy];sc=1;ox=oy=0;draw();var png=C.toDataURL("image/png");sc=v[0];ox=v[1];oy=v[2];draw();
  fetch("api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({png:C.toDataURL("image/png"),note:$("note").value,token:T})}).then(function(r){
+ body:JSON.stringify({png:png,note:$("note").value,token:T})}).then(function(r){
  return r.json().then(function(d){$("ksend").disabled=false;
- if(r.ok){$("msg").textContent="sent; Claude will look at it";S=[];$("note").value="";draw()}
+ if(r.ok){$("msg").textContent="sent; Claude will look at it";S=[];sc=1;ox=oy=0;$("note").value="";draw()}
  else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){$("ksend").disabled=false;$("msg").textContent="failed: no connection"})};
 window.onresize=size;pick();size()})();"""
+
+
+CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Receptionist</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark"><h1>Receptionist <a id="wikilink" href="./">back</a></h1>
+<small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
+<div id="chatlog"></div><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
+<button id="qsend">Ask</button><p id="msg"></p><script src="chat.js"></script></body></html>"""
+
+CHAT_JS = r"""(function(){
+var T=document.body.dataset.token,sid=sessionStorage.getItem("sid")||"";
+function $(i){return document.getElementById(i)}
+document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
+function add(who,t){var d=document.createElement("div");d.className="c "+who;
+ var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":"you";d.appendChild(s);
+ d.appendChild(document.createTextNode(t));$("chatlog").appendChild(d);d.scrollIntoView()}
+function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("user",q);$("q").value="";
+ $("qsend").disabled=true;$("msg").textContent="thinking...";
+ fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({text:q,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
+ $("qsend").disabled=false;if(r.ok){sid=d.sid;sessionStorage.setItem("sid",sid);$("msg").textContent="";add("claude",d.answer)}
+ else $("msg").textContent="failed: "+(d.error||r.status)})}).catch(function(){$("qsend").disabled=false;$("msg").textContent="failed: no connection"})}
+$("qsend").onclick=ask;
+$("q").onkeydown=function(e){if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();ask()}}})();"""
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -356,6 +470,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, JS, "text/javascript")
             if p == "/sketch":
                 return self.out(200, SKETCH_PAGE.format(csp=CSP, token=html.escape(TOKEN)), "text/html")
+            if p == "/chat":
+                return self.out(200, CHAT_PAGE.format(csp=CSP, token=html.escape(TOKEN)), "text/html")
+            if p == "/chat.js":
+                return self.out(200, CHAT_JS, "text/javascript")
             if p == "/sketch.js":
                 return self.out(200, SKETCH_JS, "text/javascript")
             if p == "/app.css":
@@ -378,7 +496,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.out(404, '{"error":"not found"}')
 
     def do_POST(self):
-        if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch"):
+        if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -394,6 +512,12 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(400, '{"error":"bad json"}')
         if not secrets.compare_digest(str(d.get("token", "")), TOKEN):
             return self.out(403, '{"error":"token"}')
+        if self.path == "/api/chat":  # #80 step 2
+            text = str(d.get("text", "")).strip()[:2000]
+            if not text:
+                return self.out(400, '{"error":"empty"}')
+            code, res = chat(text, str(d.get("sid", "")))
+            return self.out(code, json.dumps(res))
         if self.path == "/api/sketch":  # #80 step 1
             try:
                 code, msg = save_sketch(str(d.get("png", "")), str(d.get("note", "")))

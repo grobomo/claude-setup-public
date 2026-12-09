@@ -25,6 +25,26 @@ read the wiki and answer questions about the project".
    and the open-issue list), no write tools, no shell. Every chat saved
    to a log (state dir, private). Exact CLI flags from the Claude Code
    docs before building (not from memory).
+   Flags (code.claude.com/docs/en/cli-reference + /headless, checked
+   2026-12-08; CLI 2.1.332 has them):
+   `claude -p Q --restricted --model haiku --tools "Read,Grep,Glob"
+   --disallowedTools "mcp__*" --strict-mcp-config --permission-mode
+   dontAsk --max-turns 6 --no-session-persistence --output-format json`
+   - `--tools` sets the AVAILABLE tools (`--allowedTools` only skips
+     prompts). `--restricted` ignores user/project settings (none of
+     our hooks run) and keeps file tools inside the working folder.
+   - `--bare` is out: it needs an API key (we use the OAuth login).
+   - Run from a folder holding only the wiki copy + an issue list.
+   Trial 2026-12-08 19:40 CST (scratch folder): answered from the file;
+   asked to write a file and run `id`, it could not (only Glob, Grep,
+   Read); no file made. Peak RAM 129 MB, 27 s, ~24k tokens (mostly
+   cache), est. $0.0012, model claude-haiku-5-5. Run it in a capped
+   scope (`systemd-run --user --scope -p MemoryMax=250M`) so an
+   out-of-memory kills the receptionist, not the main Claude (this
+   server: 452 MB RAM).
+   DONE 2026-12-08 20:10 CST: /chat live; tests C1-C10 (fake claude;
+   breaking the flags fails C5); live: answered with file names, the
+   follow-up resumed the session (15.6k then 9.6k tokens).
 3. Routing (user, #80, 2026-12-08: no question to the user, silent):
    the receptionist NEVER writes to GitHub. When a chat is about an
    issue she tags it (#N + one-line why) and drops the transcript into

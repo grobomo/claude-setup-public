@@ -44,6 +44,19 @@ mkdir -p "$T/wiki/sub" "$T/outside"; echo "<p>wiki home</p>" > "$T/wiki/index.ht
 echo secret > "$T/outside/s.html"; ln -s "$T/outside/s.html" "$T/wiki/link.html"; echo x > "$T/wiki/a.sh"
 export WIKI_HTML=$T/wiki
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$SEC_ARGS"\n' > "$T/sec"; chmod +x "$T/sec"
+cat > "$T/claude" <<'C'
+#!/usr/bin/env python3
+import json, os, sys, time
+open(os.environ["CL_ARGS"], "w").write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd()}))
+q = sys.argv[sys.argv.index("-p") + 1]
+if "SLOW" in q: time.sleep(2)
+if "FAIL" in q: sys.exit(1)
+print(json.dumps({"result": "port 8080 (wiki/a.md)", "session_id": "11111111-2222-3333-4444-555555555555",
+                  "usage": {"input_tokens": 5, "output_tokens": 7, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 10},
+                  "total_cost_usd": 0.001}))
+C
+chmod +x "$T/claude"; mkdir -p "$T/wmd/decisions"; echo "# A" > "$T/wmd/a.md"; echo "# D" > "$T/wmd/decisions/0001-x.md"; echo bin > "$T/wmd/x.sh"
+export CLAUDE_BIN=$T/claude CL_ARGS=$T/cl_args SCOPE_CMD= RECEPTION_DIR=$T/rec WIKI_MD=$T/wmd
 export SECRETARY=$T/sec SEC_ARGS=$T/sec_args SKETCH_REPO=p/q
 export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r BIND=127.0.0.1 PORT=18089 POSTED=$T/posted
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
@@ -99,6 +112,28 @@ check "K5 sketch, foreign Origin: 403" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
 out=$(sk "{\"png\":\"data:image/png;base64,$PNG\",\"note\":\"the login page\",\"token\":\"$TOK\"}")
 check "K6 good sketch: PUT to private repo images/, same bytes, via stdin" '[ "$out" = 200 ] && python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readline()); a=d[\"args\"]; assert a[a.index(\"-X\")+1]==\"PUT\" and a[a.index(\"-X\")+2].startswith(\"repos/p/q/contents/images/sketch-\") and a[a.index(\"-X\")+2].endswith(\".png\") and d[\"in\"][\"content\"]==sys.argv[2] and d[\"in\"][\"message\"]" "$POSTED" "$PNG"'
 check "K7 good sketch: secretary item with the link and the note" 'A=$(cat "$SEC_ARGS"); [[ "$A" == "add-local"*"sketch"* && "$A" == *"https://github.com/p/q/blob/main/images/sketch-"* && "$A" == *"the login page"* ]]'
+check "A1 no-answer: label + text box only (no arrow button), Enter sends" 'J=$(curl -s $U/app.js); [[ "$J" != *"go=el(\"button\""* && "$J" == *"enterKeyHint=\"send\""* && "$J" == *"e.key==\"Enter\""* ]]'
+check "K8 sketch: two-finger pinch zoom + pan, export at full view" 'J=$(curl -s $U/sketch.js); [[ "$J" == *"setTransform"* && "$J" == *"Math.hypot"* && "$J" == *"function snap"* ]]'
+# #80 step 2: receptionist chat
+check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
+ch() { curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/chat; }
+rm -f "$CL_ARGS"
+out=$(ch '{"text":"hi","token":"wrong"}')
+check "C2 chat, wrong token: 403, Claude not run" '[ "${out##*$'"'"'\n'"'"'}" = 403 ] && [ ! -e "$CL_ARGS" ]'
+out=$(ch "{\"text\":\"\",\"token\":\"$TOK\"}")
+check "C3 chat, empty text: 400" '[ "${out##*$'"'"'\n'"'"'}" = 400 ] && [ ! -e "$CL_ARGS" ]'
+out=$(ch "{\"text\":\"which port?\",\"sid\":\"../../etc\",\"token\":\"$TOK\"}")
+check "C4 good chat: answer + session id back" '[ "${out##*$'"'"'\n'"'"'}" = 200 ] && [[ "$out" == *"port 8080"* && "$out" == *"11111111-2222-3333-4444-555555555555"* ]]'
+check "C5 read-only flags exactly; no --resume for a bad sid" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; v=lambda f: a[a.index(f)+1]; assert \"--restricted\" in a and v(\"--tools\")==\"Read,Grep,Glob\" and v(\"--permission-mode\")==\"dontAsk\" and v(\"--model\")==\"haiku\" and v(\"--disallowedTools\")==\"mcp__*\" and \"--strict-mcp-config\" in a and \"--resume\" not in a and v(\"-p\")==\"which port?\"" "$CL_ARGS"'
+check "C6 runs in the reception folder: wiki .md copy + issues.md only" 'python3 -c "import json,sys; assert json.load(open(sys.argv[1]))[\"cwd\"]==sys.argv[2]" "$CL_ARGS" "$T/rec" && [ -f "$T/rec/wiki/a.md" ] && [ -f "$T/rec/wiki/decisions/0001-x.md" ] && [ ! -e "$T/rec/wiki/x.sh" ] && grep -q "#2 \[Waiting on user\] needs you" "$T/rec/issues.md"'
+check "C7 chat logged privately with tokens" '[ "$(stat -c %a "$T/st/receptionist-chats.jsonl")" = 600 ] && python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readlines()[-1]); assert d[\"q\"]==\"which port?\" and d[\"a\"].startswith(\"port\") and d[\"tokens\"]==122" "$T/st/receptionist-chats.jsonl"'
+out=$(ch "{\"text\":\"more\",\"sid\":\"11111111-2222-3333-4444-555555555555\",\"token\":\"$TOK\"}")
+check "C8 follow-up with a valid sid: --resume it" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; assert a[a.index(\"--resume\")+1]==\"11111111-2222-3333-4444-555555555555\"" "$CL_ARGS"'
+out=$(ch "{\"text\":\"FAIL\",\"token\":\"$TOK\"}")
+check "C9 Claude fails: 502" '[ "${out##*$'"'"'\n'"'"'}" = 502 ]'
+ch "{\"text\":\"SLOW\",\"token\":\"$TOK\"}" > "$T/slow" & SP=$!; sleep 0.6
+out=$(ch "{\"text\":\"second\",\"token\":\"$TOK\"}"); wait $SP
+check "C10 one chat at a time: second gets 429 (busy)" '[ "${out##*$'"'"'\n'"'"'}" = 429 ] && [ "$(tail -1 "$T/slow")" = 200 ]'
 code() { curl -s -o /dev/null -w '%{http_code}' --path-as-is "$U$1"; }
 check "W1 wiki copy served: /wiki/ and a sub-folder index" '[ "$(curl -s $U/wiki/)" = "<p>wiki home</p>" ] && [ "$(curl -s $U/wiki/sub/)" = "<p>deep</p>" ] && curl -s -D - -o /dev/null $U/wiki/ | grep -q "img-src"'
 check "W2 no escaping the folder: .., %2e%2e, symlink out, odd file types -> 404" '[ "$(code /wiki/../tests)" = 404 ] && [ "$(code /wiki/%2e%2e/outside/s.html)" = 404 ] && [ "$(code /wiki/link.html)" = 404 ] && [ "$(code /wiki/a.sh)" = 404 ]'
@@ -119,7 +154,7 @@ check "N6 good: issue created with title, body, P + project labels" '[ "$out" = 
 check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\"" && curl -s $U/ | grep -q "id=\"nprojl\"" && curl -s $U/app.js | grep -q "nprojl\").hidden=L.length<2"'
 check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
-check "D3 broken: inline reason field, Enter or arrow sends" 'J=$(curl -s $U/app.js); [[ "$J" == *"\"brk\""* && "$J" == *"e.key==\"Enter\""* && "$J" == *"u{2192}"* ]]'
+check "D3 broken: inline reason field, Enter sends (no arrow: user sketch, #80)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\"brk\""* && "$J" == *"e.key==\"Enter\""* && "$J" != *"u{2192}"* ]]'
 check "D4 CSS icon escapes survive (no control characters)" '! curl -s $U/app.css | LC_ALL=C grep -q -P "[\x00-\x08]" && curl -s $U/app.css | grep -qF "content:\"\\2600\""'
 
 rm -f "$POSTED"

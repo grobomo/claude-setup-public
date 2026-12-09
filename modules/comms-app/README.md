@@ -29,6 +29,17 @@ the download command. Needs in comms-app.env:
     SKETCH_REPO=OWNER/PRIVATE-REPO
 (unset: Send answers 503). SECRETARY overrides the tool path.
 
+Receptionist (#80 step 2): /chat. Quick questions answered by Claude
+Code with Haiku, read-only: only Read/Grep/Glob, `--restricted` (no
+user settings or hooks; file tools stay in its folder), run in
+RECEPTION_DIR (default ~/.local/share/claude-setup/receptionist),
+refreshed per chat with a copy of the wiki (*.md) + issues.md (board
+snapshot). It runs in its own memory-capped scope (SCOPE_CMD,
+systemd-run 250 MB): this service's 60 MB cap would kill it. One chat
+at a time (429 = busy). Follow-ups resume the session. Log (private,
+mode 600): STATE_DIR/receptionist-chats.jsonl with tokens per answer.
+Needs Claude Code logged in for this user (CLAUDE_BIN).
+
 Private wiki copy (#69 c): /wiki/ serves static HTML from WIKI_HTML
 (default ~/.local/share/claude-setup/wiki-html), built by
 modules/wiki-viewer/render-wiki-as-html.py. Only files inside that
