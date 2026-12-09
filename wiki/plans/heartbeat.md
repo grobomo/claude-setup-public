@@ -37,6 +37,22 @@ server. If the server stops, nothing tells the user.
 - send: body format, no hostname/username in it, one API call.
 - Break-it for each.
 
+## Login alert (#99, 2026-12-09)
+Need: the Claude login expired unnoticed (#99).
+- send: `claude auth status` (JSON; rc 1 when logged
+  out) -> `claude-login: yes|no|unknown` and
+  `claude-login-expires-epoch: N|none`. Only these two
+  fields leave the server (the JSON also has email and
+  org: never sent). Cost measured: 1.5 s per run.
+- check: one `claude-login` alert while the login is
+  `no`, or expires within LOGIN_WARN_DAYS (3); closed
+  when fixed. `unknown` (no claude binary) = no alert.
+- Limit: auth status reads local state; a token
+  revoked server-side may still say yes (claude-stuck
+  then catches it).
+- Tests: fake claude binary (logged in, logged out,
+  expiring, missing); break-it.
+
 ## Progress
 - 2026-12-07 01:20 CST: built, installed (issue #59, 15-min timer),
   live alert test passed (#61 opened, not duplicated, closed). Live run

@@ -69,6 +69,8 @@ RECEPTION = os.environ.get("RECEPTION_DIR", os.path.expanduser("~/.local/share/c
 WIKI_MD = os.environ.get("WIKI_MD", os.path.expanduser("~/claude-setup/wiki"))
 SCOPE_CMD = shlex.split(os.environ.get(
     "SCOPE_CMD", "systemd-run --user --scope -q -p MemoryMax=250M -p MemorySwapMax=100M"))
+BOARD = os.environ.get("BOARD", os.path.expanduser("~/claude-setup/tools/board"))
+BOARD_MAX_AGE = 600                     # s; other columns for issues.md (#96)
 CHAT_LOCK = threading.Lock()            # one chat at a time (RAM)
 WATCH_LOCK = threading.Lock()           # chat-watch.json (#80 relay)
 SEC_DB = os.environ.get("SECRETARY_DB", os.path.join(STATE, "secretary.db"))
@@ -178,7 +180,36 @@ def refresh_reception():
     except OSError:
         pass
     with open(os.path.join(RECEPTION, "issues.md"), "w", encoding="utf-8") as f:
-        f.write("# Open issues (#N [board column] title)\n\n" + "\n".join(lines) + "\n")
+        f.write("# Board (#N [board column] title)\n\nActive:\n" + "\n".join(lines)
+                + "\n\nOther columns (Done = closed, newest last):\n"
+                + "\n".join(other_columns()) + "\n")
+
+
+def other_columns():
+    """Inbox, Verify, Parked and the last 20 Done cards (#96: a closed
+    issue looked unknown). Cached BOARD_MAX_AGE s, one board call; on
+    failure the old cache is used. Never raises."""
+    cache = os.path.join(STATE, "reception-board.txt")
+    try:
+        fresh = time.time() - os.path.getmtime(cache) < BOARD_MAX_AGE
+    except OSError:
+        fresh = False
+    if not fresh:
+        try:
+            r = subprocess.run([BOARD, "list", "Inbox", "Verify", "Parked", "Done"],
+                               capture_output=True, text=True, timeout=20)
+            if r.returncode == 0:
+                with open(cache + ".tmp", "w", encoding="utf-8") as f:
+                    f.write(r.stdout)
+                os.replace(cache + ".tmp", cache)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        rows = open(cache, encoding="utf-8").read().splitlines()
+    except OSError:
+        return ["(not available)"]
+    done = [l for l in rows if "[Done]" in l][-20:]
+    return [l for l in rows if l.startswith("#") and "[Done]" not in l] + done
 
 
 def chat(text, sid):

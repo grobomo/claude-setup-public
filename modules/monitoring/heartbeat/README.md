@@ -17,6 +17,11 @@ on GitHub.
 - Third watchdog: `queue-oldest-min` (oldest GitHub item Claude has
   not closed). Over 120 min while the server is alive: one
   `claude-stuck` issue (hung or stuck session).
+- Fourth watchdog (#99): `claude-login` and
+  `claude-login-expires-epoch` (from `claude auth status`; email and
+  org are never sent). Logged out, or login ends within 3 days
+  (`LOGIN_WARN_DAYS`): one `claude-login` issue. Local state only: a
+  login revoked on Anthropic's side may still read "yes".
 - Alerts @mention and assign the repo owner (GitHub Mobile can push
   on mentions/assignments).
 

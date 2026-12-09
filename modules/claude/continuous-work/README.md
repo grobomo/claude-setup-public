@@ -36,7 +36,15 @@ User commands:
 ```
 w
 ```
-(= `tmux attach -t work`; leave with Ctrl-b then d). You stay attached
+(= `tmux attach -t work`; leave with Ctrl-b then d).
+If Claude runs as its own user (#8), its tmux socket is
+private to that user; attach from your account via sudo:
+```
+alias w='sudo -iu claude tmux a'
+```
+Replace `claude` with Claude's user name.
+
+You stay attached
 when Claude restarts itself: the pane shows "Pane is dead" for up to
 20 s, then the new Claude. Before updates, pause it:
 ```

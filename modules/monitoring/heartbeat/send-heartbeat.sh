@@ -21,6 +21,23 @@ qoldest() {
   echo "$st" | sed -n 's/.*oldest \([0-9][0-9]*\) min.*/\1/p' | grep . || echo none
 }
 
+# Claude login state (#99). Only loggedIn + loginExpiresAt are kept:
+# the JSON also holds email and org, which must never leave the server.
+login() {
+  cb=${CLAUDE_BIN:-$(command -v claude || echo /usr/bin/claude)}
+  [ -x "$cb" ] || { printf 'unknown none'; return; }
+  timeout 20 "$cb" auth status 2>/dev/null | python3 -Ic '
+import json, sys
+from datetime import datetime
+try: j = json.load(sys.stdin)
+except Exception: print("unknown none"); sys.exit()
+e = j.get("loginExpiresAt")
+try: e = str(int(datetime.fromisoformat(e.replace("Z", "+00:00")).timestamp()))
+except Exception: e = "none"
+print("yes" if j.get("loggedIn") is True else "no", e)'
+}
+
+lg=$(login); [ -n "$lg" ] || lg="unknown none"
 pct() { df -P "$1" 2>/dev/null | awk 'NR==2{print $5}'; }
 body="Updated by the server every 15 minutes (send-heartbeat.sh).
 If this time gets old, check-heartbeat opens a server-down issue.
@@ -30,7 +47,9 @@ last-seen-utc: $(date -u -d "@$now" '+%Y-%m-%dT%H:%M:%SZ')
 disk-root-used: $(pct /)
 disk-home-used: $(pct "$HOME")
 queue-last-ok-epoch: $(cat "${STATE_DIR:-$HOME/.local/state/claude-setup}/secretary-last-ok" 2>/dev/null || echo none)
-queue-oldest-min: $(qoldest)"
+queue-oldest-min: $(qoldest)
+claude-login: ${lg% *}
+claude-login-expires-epoch: ${lg#* }"
 "$GH" api -X PATCH "repos/$HEARTBEAT_REPO/issues/$HEARTBEAT_ISSUE" \
   -f body="$body" >/dev/null
 echo "heartbeat sent: $now"

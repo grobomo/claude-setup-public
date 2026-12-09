@@ -34,6 +34,18 @@ Plan: wiki/plans/claude-user-migration.md. As root, in order:
   Claude's units on and checked. Any unit not active -> automatic
   rollback. Manual rollback: `sh $W back YOUR_ADMIN_USER`.
 
+## Default dotfiles (template)
+Every new Claude account gets these, copied verbatim:
+- `templates/home/tmux.conf` -> `~/.tmux.conf`
+  (no status bar)
+- `templates/home/bashrc.d/new.sh` -> `~/.bashrc.d/new.sh`
+  (aliases: `p` edit it, `pp` reload it, `ta` tmux attach)
+
+The copy script installs them only when missing, so later edits
+in the account are kept. Change the defaults by editing the
+template files. `~/.bashrc` must read `~/.bashrc.d/` (RHEL's
+default does; the script warns if not).
+
 ## Tests
 All create accounts, so they run only as root in a throwaway
 container (CI: AlmaLinux 10, Debian 12):

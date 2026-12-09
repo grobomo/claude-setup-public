@@ -11,6 +11,8 @@ GitHub collect) older than QUEUE_MAX_AGE_MIN (30) while the server is
 alive -> one alert labelled `secretary-down`; closed when it recovers.
 Third: `queue-oldest-min` (oldest item Claude has not closed) above
 STUCK_MAX_MIN (120) -> one `claude-stuck` alert (hung session).
+Fourth (#99): `claude-login: no`, or `claude-login-expires-epoch`
+within LOGIN_WARN_DAYS (3) -> one `claude-login` alert.
 Env: REPO or GITHUB_REPOSITORY, MAX_AGE_MIN, GH (default gh), NOW (tests),
 NOTIFY_LOGIN (optional: @mentioned and assigned, so the phone gets a
 push; the workflow passes github.repository_owner, never stored here).
@@ -23,6 +25,7 @@ REPO = os.environ.get("REPO") or os.environ.get("GITHUB_REPOSITORY", "")
 MAX_AGE = int(os.environ.get("MAX_AGE_MIN", "60")) * 60
 QUEUE_MAX = int(os.environ.get("QUEUE_MAX_AGE_MIN", "30")) * 60
 STUCK_MIN = int(os.environ.get("STUCK_MAX_MIN", "120")) * 60
+LOGIN_WARN = int(os.environ.get("LOGIN_WARN_DAYS", "3")) * 86400
 NOW = int(os.environ.get("NOW") or time.time())
 WHO = os.environ.get("NOTIFY_LOGIN", "").strip()
 
@@ -38,18 +41,18 @@ def open_issues(label):
     return [i for i in items if "pull_request" not in i]
 
 
-def alert(label, bad, title, text, mins, lim):
+def alert(label, bad, title, text, mins, lim, unit="min"):
     """Open one issue labelled `label` while bad; close it when good again."""
     open_ = open_issues(label)
     if bad and not open_:
-        a = api(f"repos/{REPO}/issues", "-X", "POST", "-f", f"title={title} ({mins} min)",
+        a = api(f"repos/{REPO}/issues", "-X", "POST", "-f", f"title={title} ({mins} {unit})",
                 "-f", "body=" + text.format(m=mins, lim=lim) + (f" cc @{WHO}" if WHO else ""),
                 "-f", f"labels[]={label}", *(["-f", f"assignees[]={WHO}"] if WHO else []))
         print(f"{label}: opened alert #{a['number']}")
     elif not bad:
         for al in open_:
             api(f"repos/{REPO}/issues/{al['number']}/comments", "-X", "POST",
-                "-f", f"body=Recovered ({mins} min old). Closing.")
+                "-f", "body=Recovered. Closing." if unit != "min" else f"body=Recovered ({mins} min old). Closing.")
             api(f"repos/{REPO}/issues/{al['number']}", "-X", "PATCH", "-f", "state=closed")
             print(f"{label}: closed alert #{al['number']}")
 
@@ -80,6 +83,15 @@ def main():
               "comment has waited {m} minutes for Claude (limit {lim}). Claude may be "
               "hung or busy for too long: look at the session (`w`) or restart it.",
               int(o.group(1)), STUCK_MIN // 60)
+    li = re.search(r"^claude-login: (yes|no)\s*$", beats[0].get("body") or "", re.M)
+    le = re.search(r"^claude-login-expires-epoch: (\d+)\s*$", beats[0].get("body") or "", re.M)
+    if li and age <= MAX_AGE:
+        left = (int(le.group(1)) - NOW) if le else None
+        alert("claude-login", li.group(1) == "no" or (left is not None and left < LOGIN_WARN),
+              "Claude login expired or expiring", "Claude on the server is logged out, or "
+              "its login ends within {lim} days (hours left: {m}). Claude cannot work "
+              "without it: attach (`w`) and run `/login`.",
+              "?" if left is None else max(left, 0) // 3600, LOGIN_WARN // 86400, "h left")
     alerts = open_issues("server-down")
     mins = age // 60
     if age > MAX_AGE:

@@ -44,6 +44,10 @@ export GH=$T/gh DB=$T/db CALLS=$T/calls REPO=o/r HEARTBEAT_REPO=o/r HEARTBEAT_IS
 # fake secretary (never the real queue); status line from $T/secst
 export SECRETARY_CMD=$T/sec; echo "waiting 0, given 0, outbox 0, failing no, oldest 0 min" > "$T/secst"
 printf '#!/bin/sh\n[ -f %s/secst ] || exit 1\ncat %s/secst\n' "$T" "$T" > "$T/sec"; chmod +x "$T/sec"
+# fake claude: auth status prints $T/auth (rc 1 when logged out, like the real one)
+export CLAUDE_BIN=$T/claude
+printf '#!/bin/sh\ncat %s/auth\ngrep -q "true" %s/auth\n' "$T" "$T" > "$T/claude"; chmod +x "$T/claude"
+echo '{"loggedIn": true, "loginExpiresAt": "2099-01-01T00:00:00.000Z", "email": "a@example.com"}' > "$T/auth"
 reset() { echo '{"issues":[{"number":1,"state":"open","labels":["heartbeat"],"author_association":"OWNER","body":"x"}],"comments":[]}' > "$DB"; : > "$CALLS"; }
 nalerts() { python3 -c 'import json,sys; print(sum(1 for x in json.load(open(sys.argv[1]))["issues"] if "server-down" in x["labels"] and x["state"]=="open"))' "$DB"; }
 chk() { python3 -I "$D/check-heartbeat.py" 2>&1; }
@@ -51,7 +55,7 @@ chk() { python3 -I "$D/check-heartbeat.py" 2>&1; }
 reset; out=$(sh "$D/send-heartbeat.sh"); rc=$?
 body=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][0]["body"])' "$DB")
 check "1 send: one API call, body has epoch + utc + disk" '[ $rc -eq 0 ] && [ "$(wc -l < "$CALLS")" = 1 ] && grep -q "^last-seen-epoch: [0-9]\{10\}$" <<<"$body" && grep -q "^last-seen-utc: 20..-..-..T" <<<"$body" && grep -q "^disk-root-used: [0-9]*%$" <<<"$body"'
-check "2 send: no hostname or username in body" '! grep -qiF "$(hostname)" <<<"$body" && ! grep -qw "$(id -un)" <<<"$body"'
+check "2 send: no hostname or username in body" '! grep -qiF "$(hostname)" <<<"$body" && ! sed "s/claude-login[a-z-]*//g" <<<"$body" | grep -qw "$(id -un)"'
 out=$(HEARTBEAT_ISSUE="" sh "$D/send-heartbeat.sh" 2>&1); rc=$?
 check "3 send: no issue number -> error" '[ $rc -ne 0 ]'
 
@@ -132,5 +136,25 @@ reset; out=$(HEARTBEAT_WORKFLOW=check-heartbeat.yml WFSTATE=disabled_manually sh
 check "26 disabled by hand: left alone (the user chose it), noted" '[ $rc -eq 0 ] && ! grep -q "^workflow enable" "$CALLS" && [[ "$out" == *"disabled_manually"* ]]'
 reset; out=$(HEARTBEAT_WORKFLOW=check-heartbeat.yml WFSTATE=ERR sh "$D/send-heartbeat.sh" 2>&1); rc=$?
 check "27 state lookup fails: heartbeat still sent" '[ $rc -eq 0 ] && grep -q "PATCH" "$CALLS"'
+# claude-login (#99): logged out or expiring soon -> one alert
+lgn() { python3 -c 'import json,sys; print(sum(1 for x in json.load(open(sys.argv[1]))["issues"] if "claude-login" in x["labels"] and x["state"]=="open"))' "$DB"; }
+bod() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][0]["body"])' "$DB"; }
+echo "waiting 0, given 0, outbox 0, failing no, oldest 0 min" > "$T/secst"
+reset; sh "$D/send-heartbeat.sh" >/dev/null; b5=$(bod); E3=$(sed -n 's/^last-seen-epoch: //p' <<<"$b5")
+out=$(NOW=$((E3+60)) chk)
+check "28 logged in, far expiry: fields sent, no alert, no email" 'grep -qx "claude-login: yes" <<<"$b5" && grep -qx "claude-login-expires-epoch: 4070908800" <<<"$b5" && ! grep -q "example.com" <<<"$b5" && [ "$(lgn)" = 0 ]'
+echo '{"loggedIn": false, "loginExpiresAt": null}' > "$T/auth"; sh "$D/send-heartbeat.sh" >/dev/null; b6=$(bod)
+out=$(NOW=$((E3+60)) chk)
+check "29 logged out: one claude-login alert" 'grep -qx "claude-login: no" <<<"$b6" && grep -qx "claude-login-expires-epoch: none" <<<"$b6" && [ "$(lgn)" = 1 ] && [[ "$out" == *"claude-login: opened"* ]]'
+out=$(NOW=$((E3+120)) chk)
+check "30 still out: no second alert" '[ "$(lgn)" = 1 ]'
+echo '{"loggedIn": true, "loginExpiresAt": "2099-01-01T00:00:00.000Z"}' > "$T/auth"; sh "$D/send-heartbeat.sh" >/dev/null
+out=$(NOW=$((E3+60)) chk)
+check "31 logged in again: alert closed" '[ "$(lgn)" = 0 ] && [[ "$out" == *"claude-login: closed"* ]]'
+out=$(NOW=$((4070908800-86400)) MAX_AGE_MIN=99999999 chk)
+check "32 expires in 1 day (< 3): alert says 24 h left" '[ "$(lgn)" = 1 ] && grep -q "(24 h left)" "$CALLS"'
+reset; CLAUDE_BIN=$T/nope sh "$D/send-heartbeat.sh" >/dev/null; b7=$(bod)
+out=$(NOW=$((E3+60)) chk)
+check "33 no claude binary: unknown, no alert" 'grep -qx "claude-login: unknown" <<<"$b7" && [ "$(lgn)" = 0 ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

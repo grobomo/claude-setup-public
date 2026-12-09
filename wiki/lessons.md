@@ -1012,3 +1012,17 @@ with two hashed hosts; only one may arrive.
 Also: a sed `s#...#...#` breaks when the pattern holds `#`; a
 break test that "passes" may simply not have broken anything.
 Confirm the break was applied (grep it) before trusting it.
+
+## Lesson: tmux sessions are per user (#8)
+tmux keeps its socket in /tmp/tmux-UID/ (mode 700). After Claude
+moved to its own user, `tmux attach` from the human's account found
+no session. Fix: `sudo -iu CLAUDEUSER tmux a`. Better than opening
+the socket to other users: sudo asks, logs, and keeps the boundary.
+Also: check a process's owner (`ps -o user=`) before calling it a
+duplicate; a second "Claude" may be the human's own session.
+
+## Lesson: default dotfiles install only when missing
+Templates for a new account (claude-user `templates/home/`)
+are copied only if the file is absent. A re-run (`--refresh`)
+then never wipes edits made in the account since. Test both:
+fresh account = template verbatim (`cmp`); edited file kept.

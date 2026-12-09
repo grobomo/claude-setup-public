@@ -43,10 +43,14 @@ check "5 ssh: only the vps2 block, key 600" '[ "$(grep -c "^Host" $C/.ssh/config
 kh() { ssh-keygen -F "$1" -f $C/.ssh/known_hosts | grep -vc '^#'; }
 check "11 known_hosts: only vps2 host key, owned by claude" '[ "$(kh 203.0.113.5)" = 1 ] && [ "$(kh 198.51.100.7)" = 0 ] && [ "$(wc -l < $C/.ssh/known_hosts)" = 1 ] && [ "$(stat -c %U:%a $C/.ssh/known_hosts)" = claude:600 ]'
 check "6 admin copies untouched" '[ "$(cat $B/.config/claude-setup/snapshot.env | head -1)" = "SNAPSHOT_LOCAL_ROOT=/home/boss/claude-setup-private/server" ] && [ -d $B/.claude/projects/-home-boss-claude-setup ] && [ -z "$(find $B ! -user boss)" ]'
+T=$(dirname "$S")/templates/home
+check "13 default dotfiles = templates, verbatim, owned by claude" 'cmp -s $T/tmux.conf $C/.tmux.conf && cmp -s $T/bashrc.d/new.sh $C/.bashrc.d/new.sh && [ "$(stat -c %U $C/.bashrc.d/new.sh)" = claude ]'
+echo "mine" > $C/.tmux.conf
 out=$(sh "$S" boss 2>&1); rc=$?
 check "7 second run refused (would overwrite newer files)" '[ $rc -eq 1 ] && echo "$out" | grep -q -- "--refresh"'
 out=$(sh "$S" boss claude --refresh 2>&1); rc=$?
 check "8 --refresh: copies again, ssh block not doubled" '[ $rc -eq 0 ] && [ "$(grep -c "^Host" $C/.ssh/config)" = 1 ]'
+check "14 --refresh: user's edited ~/.tmux.conf kept" '[ "$(cat $C/.tmux.conf)" = mine ] && echo "$out" | grep -q "template kept"'
 check "12 --refresh: known_hosts entry not doubled" '[ "$(wc -l < $C/.ssh/known_hosts)" = 1 ]'
 out=$(sh "$S" 2>&1); rc=$?
 check "9 no admin given: usage (exit 2)" '[ $rc -eq 2 ]'

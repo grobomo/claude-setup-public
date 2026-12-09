@@ -106,6 +106,16 @@ if [ -d "$NH/.claude/projects" ]; then
     echo "project folder $b -> $nb"
   done
 fi
+# Default dotfiles for Claude's account (user's template, 2026-12-09):
+# templates/home/X -> ~/.X, only when missing (never overwrite edits).
+TPL=$(cd "$(dirname "$0")" && pwd)/templates/home
+for t in tmux.conf bashrc.d/new.sh; do
+  [ -e "$NH/.$t" ] && { echo "template kept (exists): ~/.$t"; continue; }
+  mkdir -p "$NH/$(dirname ".$t")"; cp "$TPL/$t" "$NH/.$t"
+  echo "template: ~/.$t"
+done
+grep -q 'bashrc\.d' "$NH/.bashrc" 2>/dev/null ||
+  echo "NOTE: ~/.bashrc does not read ~/.bashrc.d (add a loop)"
 chown -R "$NAME:$NAME" "$NH"
 chmod 700 "$NH"
 [ -d "$NH/.ssh" ] && chmod 700 "$NH/.ssh" && chmod 600 "$NH/.ssh/config" 2>/dev/null
