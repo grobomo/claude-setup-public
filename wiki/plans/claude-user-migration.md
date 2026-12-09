@@ -21,7 +21,8 @@ Status: draft (Claude, 2026-12-08). Runs AFTER the weekly usage reset
 - Stays with the admin: own SSH keys/authorized_keys, gsu (root-owned,
   admin types it), ~/.bashrc.d gsu commands.
 
-## Steps (one gsu run for the root part; Claude does the rest)
+## Steps (gsu round 1 = steps 1-3, no service change; round 2 =
+## copy --refresh, step 4, `install claude`, reboot)
 1. gsu (stacked, v7): create-claude-user.sh (account `claude`, no
    wheel, home 700, linger on); `claude-sudo-window install claude`
    (PLANUSER=claude: plans from the claude user, never a window).
@@ -46,7 +47,12 @@ Status: draft (Claude, 2026-12-08). Runs AFTER the weekly usage reset
 Admin units re-enabled + claude units disabled: one script,
 `switch-claude-user.sh back` (built 2026-12-08, tests 7/7 with a fake
 systemctl; to-claude rolls back by itself if a unit fails).
-Still to test for real: on vps2 or a VM before this server. Kept until 7 days after step 5.
+Tested for real on vps2 2026-12-08 23:15 CST:
+`tests/test-user-move-on-throwaway-host.sh` 15/15 (break test 14/15).
+Gap found: known_hosts is not copied (gsu plan copies it; fix the
+script later). Note: enable-linger starts the new user's enabled
+timers by itself, so `back` is the step that proves the switch.
+Rollback (admin copies + script) is kept until 7 days after step 5.
 
 ## Open
 - comms-app binds 10.66.66.1: works for any user (no root port).

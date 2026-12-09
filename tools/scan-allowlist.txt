@@ -6,3 +6,5 @@ someone@realmail.test.com
 vps2
 # generic comment on Claude's published public keys (keys/*.pub):
 claude@setup-server
+# upstream owner of ripgrep (public project, cited in essence task 2):
+BurntSushi

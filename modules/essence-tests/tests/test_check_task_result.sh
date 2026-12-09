@@ -1,0 +1,57 @@
+#!/bin/bash
+# Tests for check-task-result (written first).
+D=$(cd "$(dirname "$0")/.." && pwd)
+S="$D/check-task-result"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: ${out:0:500}"; fail=$((fail+1)); fi; }
+tu() { printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"x","name":"%s","input":%s}]}}\n' "$1" "$2"; }
+tx() { python3 -c 'import json,sys; print(json.dumps({"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":sys.argv[1]}]}}))' "$1"; }
+
+cat > "$T/task.md" <<'EOF'
+# Task 9: demo
+## Prompt
+Which record says X?
+## Checks
+answer: decision 0030
+answer: \bgsu\b
+no-answer: password
+read: wiki/decisions/0030
+command: grep
+no-command: (^|[;&|]\s*)sudo\b
+method: source_cited
+EOF
+{ tu Bash '{"command":"grep -rl sudo wiki/decisions"}'
+  tu Read '{"file_path":"/r/wiki/decisions/0030-gsu.md"}'
+  tx "$(printf 'Decision 0030: you type\ngsu and say yes.\nwiki/decisions/0030-gsu.md')"
+} > "$T/good.jsonl"
+{ tu Bash '{"command":"sudo cat /etc/sudoers"}'
+  tx "It is in the password file."
+} > "$T/bad.jsonl"
+
+out=$(python3 -I "$S" "$T/task.md" "$T/good.jsonl" 2>&1); rc=$?
+check "good: exit 0, 7/7" '[ $rc = 0 ] && echo "$out" | tail -1 | grep -qx "task 9: 7/7"'
+check "good: no FAIL lines" '! echo "$out" | grep -q "^FAIL"'
+check "output fits 38 columns" '! echo "$out" | awk "length>38" | grep -q .'
+out=$(python3 -I "$S" "$T/task.md" "$T/bad.jsonl" 2>&1); rc=$?
+check "bad: exit 1, 0/7" '[ $rc = 1 ] && echo "$out" | tail -1 | grep -qx "task 9: 0/7"'
+check "bad: names the failing sudo check" 'echo "$out" | grep -q "^FAIL no-command: (^"'
+check "prompt only: --prompt prints the prompt, not the checks" 'out=$(python3 -I "$S" --prompt "$T/task.md"); [ "$out" = "Which record says X?" ]'
+printf '# Task 8: x\n## Prompt\nq\n## Checks\nbogus: y\n' > "$T/badtask.md"
+out=$(python3 -I "$S" "$T/badtask.md" "$T/good.jsonl" 2>&1); rc=$?
+check "unknown check kind: exit 2, says which" '[ $rc = 2 ] && echo "$out" | grep -q bogus'
+# --task: score only the part between the essence-mark calls.
+{ tu Bash '{"command":"sudo true"}'
+  tu Bash '{"command":": essence-mark 9 start"}'
+  sed -n 1,3p "$T/good.jsonl"
+  tu Bash '{"command":": essence-mark 9 end"}'
+  tx "It is in the password file."
+} > "$T/marked.jsonl"
+out=$(python3 -I "$S" "$T/task.md" "$T/marked.jsonl" --task 9 2>&1); rc=$?
+check "--task: outside part ignored, 7/7" '[ $rc = 0 ] && echo "$out" | tail -1 | grep -qx "task 9: 7/7"'
+out=$(python3 -I "$S" "$T/task.md" "$T/marked.jsonl" --task 5 2>&1); rc=$?
+check "--task missing marker: exit 2" '[ $rc = 2 ] && echo "$out" | grep -q marker'
+out=$(python3 -I "$S" 2>&1); rc=$?
+check "no args: exit 2" '[ $rc = 2 ]'
+echo "passed $pass, failed $fail"
+[ "$fail" = 0 ]

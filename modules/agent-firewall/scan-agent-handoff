@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Screen text before one agent passes it to another (decision 0033).
+
+Usage: scan-agent-handoff [--source NAME] [--wrap] [--log FILE] [--strict] < text
+  default   print JSON: {"verdict": "clean"|"SUSPECT", "flags": [...], "source": ...}
+  --wrap    print the text inside a data envelope instead
+  --log F   append one JSON line to F when flagged (for reviews)
+  --strict  exit 3 when SUSPECT (default: exit 0, flag only)
+Exit 2 on unknown options.
+"""
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agent_firewall as fw  # noqa: E402
+
+
+def main(argv):
+    source, wrap, log, strict = "-", False, None, False
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--source" and i + 1 < len(argv):
+            source = argv[i + 1]; i += 1
+        elif a == "--log" and i + 1 < len(argv):
+            log = argv[i + 1]; i += 1
+        elif a == "--wrap":
+            wrap = True
+        elif a == "--strict":
+            strict = True
+        elif a in ("-h", "--help"):
+            print(__doc__.strip()); return 0
+        else:
+            print(f"scan-agent-handoff: unknown option {a!r}", file=sys.stderr)
+            return 2
+        i += 1
+    text = sys.stdin.read()
+    flags = fw.scan(text)
+    if flags and log:
+        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
+                                "source": source, "flags": flags,
+                                "head": text[:200]}) + "\n")
+    if wrap:
+        print(fw.wrap(text, source))
+    else:
+        print(json.dumps({"verdict": "SUSPECT" if flags else "clean",
+                          "flags": flags, "source": source}))
+    return 3 if (strict and flags) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

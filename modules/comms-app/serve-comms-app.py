@@ -216,20 +216,14 @@ def chat(text, sid):
         CHAT_LOCK.release()
 
 
-SCREEN = [  # #80 screen: (reason, pattern). Flags only; never drops.
-    ("instructions", re.compile(r"ignore (all |the )?(previous|prior|above)|system prompt|"
-                                r"you are now|new instructions|disregard|jailbreak", re.I)),
-    ("hidden unicode", re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff"
-                                  "\U000e0000-\U000e007f]")),
-    ("base64 blob", re.compile(r"[A-Za-z0-9+/=]{80,}")),
-    ("shell pipe", re.compile(r"(curl|wget)\b[^\n]*\|\s*(ba)?sh\b|\|\s*(ba)?sh\b|\brm -rf\b", re.I)),
-    ("url", re.compile(r"https?://", re.I)),
-]
+# #80 screen: one shared copy in modules/agent-firewall (decision 0033).
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent-firewall"))
+import agent_firewall  # noqa: E402
 
 
 def screen_text(text):
-    """Cheap prompt-injection screen (#80). Returns reasons (list)."""
-    return [name for name, pat in SCREEN if pat.search(text)]
+    """Prompt-injection screen (#80). Returns reasons (list); flags only."""
+    return agent_firewall.scan(text)
 
 
 def route_chat(log, sid, target, why):

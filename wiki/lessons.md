@@ -860,3 +860,46 @@ use a flag as the message: `tools/ship -m "x"` pushed a commit
 titled "-m". Make tools refuse unknown options (exit 2) instead of
 guessing. Also: ship waits for CI, so give it a long timeout or run
 it in the background. (#78, 2026-12-08)
+
+## Lesson 84
+**A phrase check reads the whole reply, quotes included.** The stop
+hook flags "still working" phrases in a WAITING reply. Quoting the
+phrase to explain the block tripped it again, twice. Reword; never
+quote the trigger. Same for any regex gate. (#78, 2026-12-08)
+
+## Lesson 85
+**A headless `claude -p` loads YOUR settings and hooks.** The Haiku
+summarizer looped to max-turns: my Stop hook handed it a user item.
+Add `--restricted` (ignores user/project/local settings) to every
+helper Claude, plus a test that checks the flag. (#83, 2026-12-08)
+
+## Lesson 86
+**Find a stall with stream-json; make failures say why.** `-p
+--output-format stream-json --verbose` prints each turn and hook, so
+the hook feedback was visible at once. Scripts should print exit code,
+stderr or the JSON error subtype, never just "failed". (#83, 2026-12-08)
+
+## Lesson 87
+**Tag your own comments, or your inbox feeds them back.** A report
+posted with plain `gh issue comment` (no "[claude]" prefix) came back
+as a user item. Post through `secretary done` or start with
+"[claude]". (#83, 2026-12-08)
+
+**Fixtures must obey the rules they test.** The first failing check
+of compare-claude-runs was the fake "good" run itself: its answer line
+was 60 columns, so the width check was right. When a new test fails,
+look at the fixture before the code. (#68, 2026-12-08)
+
+## Lesson 88
+**A baseline needs its own answer on record.** My first ME runs
+scored 4/8: the session transcript (`.jsonl`) had my tool calls but
+not the chat text written before them, and line-range markers were
+bundled with the next task's commands. Fix: standalone marker calls
+and the answer as a heredoc inside the end-marker call (tool inputs
+are stored exactly). Check that the record holds what you will score
+before running the experiment. (#68, 2026-12-08)
+
+**Don't tune a check to your own run.** My task 2 answer cited
+`github.com/...` without `https://`, so source_cited failed. The check
+stays; the miss is recorded. Bending checks to the baseline hides the
+gap the test exists to show. (#68, 2026-12-08)

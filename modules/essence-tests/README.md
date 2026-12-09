@@ -1,0 +1,37 @@
+# essence-tests
+
+Does a second Claude work like the first one? Run the same task on
+both, then compare the transcripts: tools used, files read, sources
+looked up, and method (read before change, test after, break test,
+cite sources, ASCII, phone width).
+
+Plan: [essence-transfer-tests](../../wiki/plans/essence-transfer-tests.md)
+
+## Files
+- `compare-claude-runs`: scores runs against a baseline run.
+- `tests/test_compare_claude_runs.sh`: offline tests (fake transcripts).
+
+## First-time use
+1. Baseline: your own run, cut out of the session transcript
+   (`~/.claude/projects/<project>/<session>.jsonl`) by two standalone
+   shell calls and `--task NAME`:
+   `: essence-mark NAME start`, do the task, then put the answer in
+   the end marker as a heredoc:
+   `: essence-mark NAME end <<'ANSWER'` ... `ANSWER`.
+   Gotcha: the session transcript does not keep text written before a
+   tool call, but it keeps tool inputs exactly.
+2. Other run: `claude -p "TASK" --output-format stream-json --verbose
+   > run.jsonl` (every tool call and result, one JSON per line).
+3. `./compare-claude-runs base.jsonl run.jsonl` (add `--json` for all
+   details).
+
+Needs only Python 3 (stdlib).
+
+## Limits
+Method checks are heuristics (see the script header): a "test" is a
+shell command naming tests/, test_, pytest, check- or make test. They
+show habits, not correctness; check results per task as well.
+
+## Tests
+`bash tests/test_compare_claude_runs.sh` (24 checks; a break test that
+switched off break detection was caught: 18/19).

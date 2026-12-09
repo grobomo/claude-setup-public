@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Compare Claude runs of the same task by their transcripts.
+
+Reads session .jsonl files (~/.claude/projects/...) or the stream-json
+output of `claude -p --output-format stream-json --verbose`. Both keep
+tool calls in message.content[] items of type "tool_use".
+Plan: wiki/plans/essence-transfer-tests.md (#68).
+
+Usage:
+  compare-claude-runs [--json] [--lines A:B] [--task NAME] BASE.jsonl
+                     [RUN.jsonl ...]
+The first file is the baseline (my run); the others are scored against
+it. --lines keeps only lines A..B (1-based) of every file. --task keeps
+only what lies between two standalone shell calls
+`: essence-mark NAME start` and `: essence-mark NAME end` (use this to
+cut one task out of a long session). The answer is a heredoc on the
+end marker (`: essence-mark NAME end <<'ANSWER'`), else the last text
+before it: session transcripts do not keep text written before a call.
+
+Per run:
+- tools, files read, sources (URLs, web searches, man pages,
+  `dnf info`/`rpm -q`), and the final answer text;
+- overlap with the baseline (Jaccard 0-1) for tools, files, sources;
+- method checks (heuristics, null = not applicable, no changes):
+  read_before_change: every Edit target was read (Read or a shell
+    command naming it) before;
+  test_after_change: a test command runs after the last change;
+  break_test: a file changed again after a test, then tested again;
+  source_cited: the answer names a URL, a wiki/ page or a man page;
+  ascii, width38: the answer is ASCII, lines at most 38 characters.
+Files read: Read/Grep/Glob paths, plus path arguments of cat, sed,
+grep, head, ... in shell commands (heuristic).
+Exit: 0 ok, 1 a file has no tool calls, 2 bad usage or marker missing.
+"""
+import json
+import os
+import re
+import shlex
+import sys
+
+CHANGE = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+TEST_RE = re.compile(r"\btests?/|\btest_|\bpytest\b|\bcheck[-_]|make (test|check)")
+URL_RE = re.compile(r"https?://[^\s'\"<>)]+")
+MAN_RE = re.compile(r"\bman\s+(?:(\d)\s+)?([\w.+-]+)")
+PKG_RE = re.compile(r"\b(dnf info|rpm -q[il]*)\s+([\w.+-]+)")
+READERS = {"cat", "head", "tail", "sed", "grep", "egrep", "less", "more",
+           "awk", "wc", "nl", "diff", "jq", "sha256sum"}
+PATTERN_FIRST = {"sed", "grep", "egrep", "awk", "jq"}  # 1st arg = script
+
+
+class MarkerError(Exception):
+    pass
+
+
+def shell_reads(cmd):
+    """Paths a shell command reads with cat/sed/grep/... (heuristic):
+    arguments that look like a path or file name, minus the pattern
+    of grep/sed/awk/jq and minus globs."""
+    out = []
+    for seg in re.split(r"[;&|\n]+|\$\(|`|\)", cmd):
+        try:
+            words = shlex.split(seg)
+        except ValueError:
+            words = seg.split()
+        while words and re.match(r"\w+=", words[0]):
+            words.pop(0)
+        if not words or os.path.basename(words[0]) not in READERS:
+            continue
+        prog, pos = os.path.basename(words[0]), []
+        for w in words[1:]:
+            if not w.startswith("-"):
+                pos.append(w)
+        if prog in PATTERN_FIRST and "-e" not in words and pos:
+            pos = pos[1:]
+        out += [w for w in pos if not any(ch in w for ch in "*?[{$<>")
+                and ("/" in w or re.search(r"\w\.\w{1,5}$", w))]
+    return out
+
+
+def heredoc_body(cmd):
+    """Body of the first heredoc in cmd (`<<'X'` ... `X`), or None."""
+    m = re.search(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\1\s*$", cmd, re.S | re.M)
+    return m.group(2) if m else None
+
+
+def events(path, lines=None, task=None):
+    """Return (list of (tool, input), final text). task: keep only what
+    lies between the calls `: essence-mark TASK start` and `... end`."""
+    seq, result = [], None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        rows = f.read().splitlines()
+    if lines:
+        rows = rows[lines[0] - 1:lines[1]]
+    for row in rows:
+        try:
+            d = json.loads(row)
+        except ValueError:
+            continue
+        if not isinstance(d, dict):
+            continue
+        if d.get("type") == "result" and isinstance(d.get("result"), str):
+            result = d["result"]
+        msg = d.get("message")
+        if not isinstance(msg, dict) or msg.get("role") != "assistant":
+            continue
+        for c in msg.get("content") or []:
+            if not isinstance(c, dict):
+                continue
+            if c.get("type") == "tool_use":
+                seq.append(("call", (c.get("name", "?"), c.get("input") or {})))
+            elif c.get("type") == "text" and c.get("text", "").strip():
+                seq.append(("text", c["text"]))
+    if task:
+        def find(word):
+            rx = re.compile(rf"essence-mark {re.escape(task)} {word}\b")
+            for i, (k, v) in enumerate(seq):
+                if k == "call" and rx.search(str(v[1].get("command", ""))):
+                    return i
+            raise MarkerError(f"marker not found: essence-mark {task} {word}")
+        a = find("start")
+        b = find("end")
+        if b < a:
+            raise MarkerError(f"end before start for task {task}")
+        answer = heredoc_body(str(seq[b][1][1].get("command", "")))
+        seq, result = seq[a + 1:b], answer
+    calls = [v for k, v in seq if k == "call"]
+    texts = [v for k, v in seq if k == "text"]
+    final = texts[-1] if texts else ""
+    return calls, (result if result is not None else final)
+
+
+def strings(x):
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for v in x.values():
+            yield from strings(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from strings(v)
+
+
+def analyse(path, lines=None, task=None):
+    calls, final = events(path, lines, task)
+    files, sources, seen = [], [], []
+    changes, tests = [], []          # indexes into calls
+    rbc = True
+    for i, (name, inp) in enumerate(calls):
+        text = " ".join(strings(inp))
+        fp = inp.get("file_path") or inp.get("notebook_path") or ""
+        for u in URL_RE.findall(text):
+            sources.append(u.rstrip(".,"))
+        if name == "WebSearch" and inp.get("query"):
+            sources.append("search:" + inp["query"])
+        if name == "Bash":
+            cmd = inp.get("command", "")
+            for sec, page in MAN_RE.findall(cmd):
+                sources.append(f"man:{sec + ' ' if sec else ''}{page}")
+            for tool, pkg in PKG_RE.findall(cmd):
+                sources.append(("dnf-info:" if tool == "dnf info" else "rpm:") + pkg)
+            files += shell_reads(cmd)
+            if TEST_RE.search(cmd):
+                tests.append(i)
+            seen.append(cmd)
+        if name in ("Read", "Grep", "Glob") and fp:
+            files.append(fp)
+            seen.append(fp)
+        if name in CHANGE:
+            if name == "Edit" and not any(fp and fp in s for s in seen):
+                rbc = False
+            changes.append((i, fp))
+    method = {}
+    if changes:
+        last = changes[-1][0]
+        method["read_before_change"] = rbc
+        method["test_after_change"] = any(t > last for t in tests)
+        brk = False
+        for t in tests:                      # change after a test, then a test
+            later = [c for c, _ in changes if c > t]
+            if later and any(t2 > later[0] for t2 in tests):
+                brk = True
+        method["break_test"] = brk
+    else:
+        method.update(read_before_change=None, test_after_change=None, break_test=None)
+    method["source_cited"] = bool(URL_RE.search(final) or re.search(r"\bwiki/\S+|\bman\s+\w", final))
+    method["ascii"] = final.isascii()
+    method["width38"] = all(len(x) <= 38 for x in final.splitlines())
+    return {"file": path, "calls": len(calls), "tools": [c[0] for c in calls],
+            "files": sorted(set(files)), "sources": sorted(set(sources)),
+            "final": final, "method": method}
+
+
+def jac(a, b):
+    a, b = set(a), set(b)
+    return 1.0 if not a and not b else len(a & b) / len(a | b)
+
+
+def main(argv):
+    as_json, lines, task, paths = False, None, None, []
+    it = iter(argv)
+    for a in it:
+        if a == "--json":
+            as_json = True
+        elif a == "--lines":
+            try:
+                lines = tuple(int(x) for x in next(it).split(":"))
+                assert len(lines) == 2 and 1 <= lines[0] <= lines[1]
+            except (StopIteration, ValueError, AssertionError):
+                print("--lines needs A:B", file=sys.stderr)
+                return 2
+        elif a == "--task":
+            task = next(it, None)
+            if not task:
+                print("--task needs NAME", file=sys.stderr)
+                return 2
+        else:
+            paths.append(a)
+    if not paths:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    runs = []
+    for p in paths:
+        try:
+            r = analyse(p, lines, task)
+        except OSError as e:
+            print(f"{p}: {e}", file=sys.stderr)
+            return 1
+        except MarkerError as e:
+            print(f"{p}: {e}", file=sys.stderr)
+            return 2
+        if not r["calls"]:
+            print(f"{p}: no tool calls found (not a transcript?)", file=sys.stderr)
+            return 1
+        runs.append(r)
+    base = runs[0]
+    for r in runs:
+        r["overlap"] = {k: round(jac(base[k], r[k]), 2) for k in ("tools", "files", "sources")}
+    if as_json:
+        print(json.dumps(runs, indent=1))
+        return 0
+    for n, r in enumerate(runs, 1):
+        o = r["overlap"]
+        print(f"run {n} tools={o['tools']:.2f} files={o['files']:.2f} src={o['sources']:.2f}")
+        print("  " + r["file"].rsplit("/", 1)[-1][:36])
+        m = r["method"]
+        short = {"read_before_change": "read", "test_after_change": "test",
+                 "break_test": "break", "source_cited": "cite",
+                 "ascii": "ascii", "width38": "w38"}
+        for label, want in (("pass", True), ("FAIL", False)):
+            names = [short[k] for k, v in m.items() if v is want]
+            if names:
+                print(f"  {label}: " + " ".join(names))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

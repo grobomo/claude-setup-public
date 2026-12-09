@@ -60,6 +60,7 @@ Decisions
 - [0030: gsu-run only: Claude never holds sudo](decisions/0030-gsu-run-only.md)
 - [0031: WireGuard for private phone access](decisions/0031-wireguard-phone-vpn.md)
 - [0032: Server state and open gaps go in a private wiki](decisions/0032-private-wiki-pages.md)
+- [0033: Agent firewall; quarantined Reddit unattended](decisions/0033-agent-firewall.md)
 - [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
 
 Plans
@@ -67,6 +68,7 @@ Plans
 - [Modular VPS builder: secure a new server to our standard](plans/vps-builder.md) -- draft, #68
 - [Wiki viewer: browse the wiki like Wikipedia from the phone](plans/wiki-viewer.md) -- draft, #69
 - [Multi-Claude: several Claudes on the same projects](plans/multi-claude.md) -- draft, #68
+- [Essence transfer tests: does a second Claude work like me?](plans/essence-transfer-tests.md) -- draft, #68
 - [gsu v6: watch, decision gates, cancel](plans/gsu-v6.md) -- draft, #70
 - [Claude usage: see it, reduce it](plans/claude-usage.md) -- #72
 - [Comms web app (phone todo list for issues)](plans/comms-web-app.md) -- #74
@@ -103,6 +105,7 @@ Plans
 - [Screen receptionist hand-overs (#80)](plans/receptionist-screen.md) -- step 1 building
 - [Private wiki pages (#69 part 2)](plans/private-wiki-pages.md) -- done
 - [Fresh session before idle (#78 step 4)](plans/fresh-session-before-idle.md) -- built
+- [Agent firewall between agents (#83)](plans/agent-firewall.md) -- built
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

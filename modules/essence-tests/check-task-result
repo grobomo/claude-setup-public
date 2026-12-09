@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Check one run of an essence task against the task's checks.
+
+Usage:
+  check-task-result TASK.md RUN.jsonl [--lines A:B | --task NAME]
+  check-task-result --prompt TASK.md   (prints only the prompt)
+TASK.md has "## Prompt" and "## Checks"; each check line is
+"KIND: VALUE" (regex, case-insensitive):
+  answer / no-answer    the final answer matches / does not
+  command / no-command  some shell command matches / none does
+  read                  a file read or a source looked up matches
+  method                a compare-claude-runs method check is true
+--task NAME scores only what lies between the shell calls
+`: essence-mark NAME start` and `: essence-mark NAME end`.
+Exit: 0 all pass, 1 a check failed or no tool calls, 2 bad usage.
+"""
+import importlib.machinery
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ccr = importlib.machinery.SourceFileLoader(
+    "ccr", os.path.join(HERE, "compare-claude-runs")).load_module()
+KINDS = ("answer", "no-answer", "command", "no-command", "read", "method")
+
+
+def parse(path):
+    text = open(path, encoding="utf-8").read()
+    title = re.search(r"^# Task (\w+)", text, re.M)
+    sec = {m.group(1).lower(): m.group(2).strip() for m in re.finditer(
+        r"^## (\w+)\n(.*?)(?=^## |\Z)", text, re.M | re.S)}
+    checks = []
+    for line in sec.get("checks", "").splitlines():
+        if line.strip():
+            kind, _, val = line.partition(":")
+            checks.append((kind.strip(), val.strip()))
+    return (title.group(1) if title else "?"), sec.get("prompt", ""), checks
+
+
+def main(argv):
+    if len(argv) == 2 and argv[0] == "--prompt":
+        print(parse(argv[1])[1])
+        return 0
+    lines = None
+    if "--lines" in argv:
+        i = argv.index("--lines")
+        lines = tuple(int(x) for x in argv[i + 1].split(":"))
+        argv = argv[:i] + argv[i + 2:]
+    task = None
+    if "--task" in argv:
+        i = argv.index("--task")
+        task = argv[i + 1] if i + 1 < len(argv) else None
+        argv = argv[:i] + argv[i + 2:]
+    if len(argv) != 2 or ("--task" in sys.argv and not task):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    name, _, checks = parse(argv[0])
+    bad = [k for k, _ in checks if k not in KINDS]
+    if bad or not checks:
+        print(f"bad check kind(s): {bad or 'none given'}", file=sys.stderr)
+        return 2
+    try:
+        run = ccr.analyse(argv[1], lines, task)
+        calls, _ = ccr.events(argv[1], lines, task)
+    except ccr.MarkerError as e:
+        print(e, file=sys.stderr)
+        return 2
+    if not run["calls"]:
+        print("no tool calls found", file=sys.stderr)
+        return 1
+    cmds = [i.get("command", "") for n, i in calls if n == "Bash"]
+    looked = run["files"] + run["sources"]
+    ok = 0
+    for kind, val in checks:
+        rx = re.compile(val, re.I)
+        res = {"answer": lambda: bool(rx.search(run["final"])),
+               "no-answer": lambda: not rx.search(run["final"]),
+               "command": lambda: any(rx.search(c) for c in cmds),
+               "no-command": lambda: not any(rx.search(c) for c in cmds),
+               "read": lambda: any(rx.search(x) for x in looked),
+               "method": lambda: run["method"].get(val) is True}[kind]()
+        ok += res
+        print(f"{'PASS' if res else 'FAIL'} {kind}: {val}"[:38])
+    print(f"task {name}: {ok}/{len(checks)}")
+    return 0 if ok == len(checks) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -39,4 +39,6 @@ All create accounts, so they run only as root in a throwaway
 container (CI: AlmaLinux 10, Debian 12):
 `tests/test_create_claude_user.sh`, `tests/test_copy_claude_files_to_user.sh`,
 `tests/test_switch_claude_user.sh` (fake systemctl).
+Real run on a throwaway VM (makes and deletes 2 test accounts):
+`sudo sh tests/test-user-move-on-throwaway-host.sh`.
 Local: `podman run --rm -v $PWD:/t:ro,Z almalinux:10 sh /t/tests/NAME`.
