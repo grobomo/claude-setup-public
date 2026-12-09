@@ -56,5 +56,7 @@ out=$(PY "$W" "$O" --private "$P" 2>&1)
 check "15 --private: page at its path, listed under Private, links back work, public main page kept" 'grep -q "<h3>Private</h3><ul>" "$O/index.html" && grep -q "href=\"../index.html\"" "$O/plans/gaps.html" && grep -q "private wiki: plans/gaps.md" "$O/plans/gaps.html" && ! grep -q "Not main" "$O/index.html"'
 out=$(PY "$W" "$O" --private "$T/none" 2>&1); rc=$?
 check "16 --private folder missing: exit 2" '[ $rc -eq 2 ]'
-echo "---"; echo "passed $pass, failed $fail"
+echo "---"; W=$(cat "$D/wiki.js" 2>/dev/null || cat "$(dirname "$0")/../wiki.js")
+check "17 back-to-top button on every page (#95)" '[[ "$W" == *"b.id = \"totop\""* && "$W" == *"b.hidden = scrollY < 300"* ]] && grep -q "#totop { position: fixed" "$(dirname "$0")/../wiki.css" && [ "$(grep -L "wiki.js" "$O"/*.html "$O"/decisions/*.html | wc -l)" -eq 0 ]'
+echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

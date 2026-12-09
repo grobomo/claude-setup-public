@@ -47,3 +47,9 @@ nav.side li.here a { color: #202122; font-weight: bold; }
              padding-top: 3em; border-right: 1px solid var(--line); }
   #menu:checked ~ nav.side { display: block; }
 }
+/* #95: back-to-top button (wiki.js) */
+#totop { position: fixed; right: 1em; bottom: 1.5em; z-index: 5; width: 2.6em;
+         height: 2.6em; border-radius: 50%; border: 1px solid var(--line);
+         background: #fff; color: #202122; box-shadow: 0 2px 6px #0005; padding: 0;
+         display: flex; align-items: center; justify-content: center; cursor: pointer; }
+#totop[hidden] { display: none; }

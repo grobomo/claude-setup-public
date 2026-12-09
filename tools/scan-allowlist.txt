@@ -8,3 +8,5 @@ vps2
 claude@setup-server
 # upstream owner of ripgrep (public project, cited in essence task 2):
 BurntSushi
+# public GitHub owner of a reviewed third-party project (inventory):
+aebrer

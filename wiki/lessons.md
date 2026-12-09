@@ -954,3 +954,12 @@ Do: show the target view at once with what you already have
 Rule of thumb: about 0.1 s feels instant; past 1 s users lose the
 thread. Source: https://www.nngroup.com/articles/response-times-3-important-limits/
 Check: test TP1 (sheet shown before fetch); break-tested.
+
+## Lesson: a break test must remove the asserted text (#95)
+I "broke" `scrollY < 300` into `scrollY < 30000` to see the test
+fail. It still passed: the new text contains the old one, and
+the test checks a substring. Do: break by replacing the asserted
+text with something that does not contain it (rename an id).
+Also: a check run via `eval` must not call `exit` -- it ends the
+whole test script and the summary line just disappears.
+Check: test 17 (wiki) and TT2 (app) fail on a real break.

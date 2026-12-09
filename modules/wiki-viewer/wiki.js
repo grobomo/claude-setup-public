@@ -30,3 +30,16 @@
   }
   q.addEventListener("input", run);
 })();
+// #95: floating "back to top" button on every page, shown after
+// scrolling down. Built with DOM calls (fixed SVG, no page text).
+(function () {
+  var b = document.createElement("button");
+  b.id = "totop"; b.title = "Back to top";
+  b.setAttribute("aria-label", "Back to top");
+  b.innerHTML = '<svg width="1.2em" height="1.2em" viewBox="0 0 16 16">' +
+    '<path d="M3 10.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  function s() { b.hidden = scrollY < 300; }
+  b.onclick = function () { scrollTo({ top: 0, behavior: "smooth" }); };
+  addEventListener("scroll", s, { passive: true }); s();
+  document.body.appendChild(b);
+})();

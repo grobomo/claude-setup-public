@@ -25,6 +25,12 @@ def shots(page, mode):
     page.click("#gear"); snap("4-settings"); page.click("#setclose")
     page.click("#search"); page.fill("#sq", "next"); snap("5-search")
     page.goto(base + "/chat"); snap("6-chat")
+    # #95: list made tall so it scrolls; button must appear, then
+    # a tap must bring the page back to the top.
+    page.goto(base + "/"); page.wait_for_selector("#list li")
+    page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)")
+    page.wait_for_selector("#totop:not([hidden])"); snap("7-totop")
+    page.click("#totop"); page.wait_for_function("scrollY==0")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
