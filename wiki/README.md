@@ -99,6 +99,7 @@ Plans
 - [Private repo becomes claude-comms (#64)](plans/comms-repo.md) -- superseded by three-repos.md
 - [Three repos: setup public, setup private, comms (#64)](plans/three-repos.md) -- done, decision 0026
 - [Logging next steps (#7)](plans/logging-next.md) -- approved: login alerts, digest, FSS, auditd group
+- [Screen receptionist hand-overs (#80)](plans/receptionist-screen.md) -- step 1 building
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
@@ -106,6 +107,7 @@ Research
 - [sshd hardening for a phone-only user](research/2026-12-06-ssh-hardening.md)
 - [Free off-site storage for restic](research/2026-12-07-free-backup-storage.md)
 - [BorgBase: operator, jurisdiction, risks](research/borgbase-provider-check.md) -- #11
+- [Screening receptionist hand-overs](research/2026-12-08-receptionist-screen.md) -- #80
 
 How-to
 - [What are CIS, SCAP, and OpenSCAP?](howto/openscap-and-cis.md)

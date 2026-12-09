@@ -832,3 +832,10 @@ out-of-memory kills only it. (#80, 2026-12-08)
 ship reported exit 0 while CI had failed (shellcheck SC1007 on
 `VAR= OTHER=...`). Read the output, or use `set -o pipefail`. Also:
 run `shellcheck` on test scripts locally; CI does. (#80, 2026-12-08)
+
+## Lesson 81
+**Lesson:** Editing tools may turn `​` in your text into the real
+invisible character in the file. For invisible or non-ASCII
+characters, write the escape with a script and check with
+`grep -nP '[^\x00-\x7F]' FILE`. A test that the source is ASCII
+only caught it here. (#80, 2026-12-08)
