@@ -1244,3 +1244,19 @@ Buttons that wait for the server feel slow (~2 s on a phone).
   "sending..." copy), then post; on failure undo and keep text.
 - Check: a browser test reads the page right after the click,
   before the post can return.
+
+## Lesson: test size limits with noise (#120)
+A plain test image compresses to a few KB, so the "too big,
+shrink it" code never runs.
+- Use random pixels: they do not compress, so a 1600 px PNG is
+  ~7.7 MB and the fallback (JPEG, smaller) must kick in.
+- Check the type and size the page will send, not just that a
+  preview appeared.
+
+## Lesson: a pipe hides the exit code
+`tools/ship ... | tail` reported exit 0 although CI failed: a
+pipe returns the LAST command's status (tail), not ship's.
+- Write to a log file, then `echo exit=$?`, or use
+  `set -o pipefail`.
+- Check: read the status lines, not just the exit code.
+Source: `help set` (pipefail) on this server.

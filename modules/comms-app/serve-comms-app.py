@@ -920,7 +920,7 @@ function setpic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObject
  im.onerror=function(){$("msg").textContent="could not read that picture"};
  im.onload=function(){URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
  for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
- c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=c.toDataURL("image/png");if(d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
+ c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
  if(d.length*.75<=950000)break;s*=.75}
  PIC=d;$("picimg").src=d;$("picprev").hidden=false;$("msg").textContent=""};im.src=u}
 $("pic").onclick=function(){$("picf").click()};

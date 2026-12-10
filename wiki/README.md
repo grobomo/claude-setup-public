@@ -138,6 +138,7 @@ Plans
 - [Visual QA: phone screenshots (#92)](plans/visual-qa-screenshots.md) -- building
 - [QA watch before Done (#83)](plans/qa-watch.md) -- Verify column, 24 h watch
 - [Pictures in the todo app (#120)](plans/comms-app-pictures.md) -- building
+- [Checking GitHub pages for the user (#121)](plans/check-github-pages.md) -- proposed
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

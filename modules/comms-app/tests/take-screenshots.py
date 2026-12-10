@@ -5,7 +5,7 @@ Light and dark, 390x844: list, new issue, thread, settings, search (text),
 chat. Uses the installed Chrome (channel="chrome"). Exit 1 on any
 page JavaScript error (listed in OUT_DIR/errors.txt).
 """
-import os, sys
+import os, time, sys
 from playwright.sync_api import sync_playwright
 
 base, out = sys.argv[1], sys.argv[2]
@@ -129,7 +129,14 @@ def shots(page, mode):
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     page.set_input_files("#picf", noise_png())
-    page.wait_for_selector("#picprev:not([hidden])")
+    t0 = time.time()
+    try:
+        page.wait_for_selector("#picprev:not([hidden])", timeout=60000)
+    except Exception:
+        raise SystemExit("#120 no preview after %.0f s; msg=%r; "
+                         "page errors: %r" % (time.time() - t0,
+                         page.text_content("#msg"), errors))
+    print("#120 picture scaled in %.1f s" % (time.time() - t0))
     r = page.evaluate("[PIC.slice(0,15), PIC.length*.75]")
     if r[0] != "data:image/jpeg" or r[1] > 950000:
         raise SystemExit("#120 picture not scaled to JPEG: %r" % r)
