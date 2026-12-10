@@ -34,6 +34,18 @@ Plan: wiki/plans/claude-user-migration.md. As root, in order:
   Claude's units on and checked. Any unit not active -> automatic
   rollback. Manual rollback: `sh $W back YOUR_ADMIN_USER`.
 
+## First run of Claude Code in a new account (#107)
+Pre-answers the first-run screens (onboarding, "trust this
+folder?" for the home dir), so the owner only logs in:
+
+    P=prepare-claude-first-run.sh
+    sudo sh $P NEW_USER
+
+Then, as NEW_USER: `claude`, `/login`, open the link. The login
+(OAuth in a browser) cannot be scripted. The keys it sets are not
+documented settings (copied from an onboarded account): after a
+Claude Code update the screens may show once more; nothing breaks.
+
 ## Default dotfiles (template)
 Every new Claude account gets these, copied verbatim:
 - `templates/home/tmux.conf` -> `~/.tmux.conf`
@@ -50,6 +62,7 @@ default does; the script warns if not).
 All create accounts, so they run only as root in a throwaway
 container (CI: AlmaLinux 10, Debian 12):
 `tests/test_create_claude_user.sh`, `tests/test_copy_claude_files_to_user.sh`,
+`tests/test_prepare_claude_first_run.sh`,
 `tests/test_switch_claude_user.sh` (fake systemctl).
 Real run on a throwaway VM (makes and deletes 2 test accounts):
 `sudo sh tests/test-user-move-on-throwaway-host.sh`.

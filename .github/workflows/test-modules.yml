@@ -176,10 +176,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: if command -v dnf >/dev/null; then dnf -y -q install util-linux shadow-utils passwd openssh-clients >/dev/null; fi
-      - run: if command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y openssh-client >/dev/null; fi
+      - run: if command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y openssh-client python3 >/dev/null; fi
       - run: sh modules/claude/claude-user/tests/test_create_claude_user.sh
       - run: sh modules/claude/claude-user/tests/test_copy_claude_files_to_user.sh
       - run: sh modules/claude/claude-user/tests/test_switch_claude_user.sh
+      - run: sh modules/claude/claude-user/tests/test_prepare_claude_first_run.sh
 
   vps-claude-ro-user:
     # ansible role makes accounts: throwaway containers only (#68)

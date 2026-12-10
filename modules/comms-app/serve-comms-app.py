@@ -95,7 +95,11 @@ RECEPTION_PROMPT = (
     "chat for Claude, who reads it and answers on GitHub. Use it for questions "
     "the files cannot answer too. Never tell the user you cannot reach the "
     "secretary or file things; if you said so earlier in this chat, that was "
-    "wrong, routing works now.")
+    "wrong, routing works now. If the user answers a question from an "
+    "issue or reports a test result (even a short ok, cool, works), ROUTE "
+    "it to that issue with why = answer: (their answer), so Claude "
+    "records it there without being asked (#80). For your own limits and "
+    "how your behavior gets changed, read wiki/howto/receptionist.md (#117).")
 ROUTE = re.compile(r"^\s*ROUTE:\s*(.*?)\s*$", re.M)
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}

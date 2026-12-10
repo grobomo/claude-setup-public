@@ -1,9 +1,16 @@
 ---
 name: reddit
 description: Search and read Reddit (posts, comments, subreddit search) for research and community opinion. Use when the user wants Reddit opinions, pastes a Reddit link, or global rule 7 calls for community advice. Web search and fetch cannot reach Reddit.
+# Own Sonnet subagent: cheaper (#116), keeps Reddit text out of the
+# main chat. Docs: code.claude.com/docs/en/skills (model, context)
+model: sonnet
+context: fork
 ---
 
 # Reddit research (decision 0007 in ~/claude-setup/wiki)
+
+Task: $ARGUMENTS
+Return only a short summary (at most 15 lines) with thread links.
 
 Always use the wrapper, never reddit-reader's scripts directly:
 

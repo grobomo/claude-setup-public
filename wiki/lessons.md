@@ -1163,3 +1163,20 @@ Check: change the file after "yes"; the pinned copy must still run
   `pgrep -f '[t]ools/ship'` (the pattern no longer matches
   its own text). Check: run it once when nothing is running;
   it must print nothing.
+
+**Lesson: subagents inherit the main model (#116).**
+- A subagent with no `model` runs on the chat's model. Here that
+  meant 109 small web-fetch jobs, each about 55k tokens, all on
+  Opus. /usage put subagents at 58% of the day.
+- Fix: `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` in settings.json `env`
+  sets the default (Explore and Plan keep their own). A skill can
+  run as its own cheaper subagent with `model:` plus
+  `context: fork` in its frontmatter.
+  Source: code.claude.com/docs/en/sub-agents and /skills.
+- Check: the next /usage; the subagent share should drop.
+
+## Lesson: check what is installed before automating it (#107)
+The plan was "install Claude Code for the new account". `rpm -q
+claude-code` showed it was already installed for all users
+(/usr/bin/claude), so the real work was only the first-run
+screens. Check the current state first; it can shrink the job.

@@ -151,6 +151,7 @@ How-to
 - [What are CIS, SCAP, and OpenSCAP?](howto/openscap-and-cis.md)
 - [SSH disconnects, tmux, and resuming Claude](howto/ssh-disconnects-and-tmux.md)
 - [Scrolling in Claude Code](howto/scrolling-claude-code.md)
+- [The receptionist: limits and how to change it](howto/receptionist.md)
 - [Create the normal admin user](howto/create-admin-user.md) -- useradd, wheel, sudo check (#39)
 - [The 6-hourly GitHub review](howto/github-review.md)
 - [The three repos: where things live](howto/three-repos.md) -- read first: setup public, setup private, comms

@@ -29,6 +29,7 @@ check "6 status shows BLOCKED and the live-call count" '[ $rc -eq 0 ] && [[ "$ou
 # installer
 out=$(HOME=$H sh "$D/install-research.sh" 2>&1); rc=$?
 check "7 skill installed, points at this module's wrapper" '[ $rc -eq 0 ] && grep -qF "$D/reddit search" $H/.claude/skills/reddit/SKILL.md && ! grep -q "@RESEARCH_DIR@" $H/.claude/skills/reddit/SKILL.md'
+check "7b skill runs as a Sonnet subagent (#116)" 'grep -qx "model: sonnet" $H/.claude/skills/reddit/SKILL.md && grep -qx "context: fork" $H/.claude/skills/reddit/SKILL.md'
 HOME=$H sh "$D/install-research.sh" >/dev/null; HOME=$H sh "$D/install-research.sh" undo >/dev/null
 check "8 reinstall backs up outside skills/; undo removes it" '[ ! -e $H/.claude/skills/reddit ] && ls $H/.local/state/claude-setup/backups | grep -q reddit-SKILL'
 echo "---"; echo "passed $pass, failed $fail"
