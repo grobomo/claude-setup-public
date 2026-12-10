@@ -151,6 +151,22 @@ def shots(page, mode):
     if page.get_attribute("#picimg", "src") or not page.is_hidden("#picprev"):
         raise SystemExit("#120 picture kept after a good send")
     page.wait_for_timeout(1200); page.click("#back")
+    # #122: a reaction must not jump the thread to the bottom.
+    # #comments is made tall so the box scrolls; read at the top.
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments >> text=c5")
+    G = "document.getElementById"
+    page.evaluate(f"{G}('comments').style.minHeight='3000px';"
+                  f"{G}('box').scrollTop=0")
+    with page.expect_response("**/api/issue/*"):
+        with page.expect_response("**/api/react"):
+            page.click(".c .re button >> nth=0")
+    page.wait_for_timeout(300)
+    r = page.evaluate(f"[{G}('box').scrollTop,{G}('box').scrollHeight]")
+    if r[0] != 0 or r[1] < 3000:
+        raise SystemExit("#122 reaction moved the thread: %r" % r)
+    page.evaluate(f"{G}('comments').style.minHeight=''")
+    page.click("#back")
     page.evaluate("localStorage.removeItem('conv')")
 
 with sync_playwright() as p:

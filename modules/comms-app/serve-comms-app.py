@@ -877,7 +877,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
   else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener"}
   f.appendChild(a);i=re.lastIndex}
  f.appendChild(document.createTextNode(s.slice(i)));return f}
-function open_(n,t){if(n!=cur)nopic();if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
+function open_(n,t,st){if(n!=cur)nopic();if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
@@ -893,7 +893,8 @@ function open_(n,t){if(n!=cur)nopic();if(n!=cur&&EDIT!==null){EDIT=null;$("send"
  if(t=="no")return;
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
  if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent=""};A.appendChild(x)}
- var B=$("box");B.scrollTop=B.scrollHeight})}
+ // #122: a reaction reloads in place (st = old scrollTop).
+ var B=$("box");B.scrollTop=st!=null?st:B.scrollHeight})}
 // #102: "..." menu per message: copy, reply, GitHub; edit/delete own.
 var EDIT=null;
 function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
@@ -911,10 +912,10 @@ var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken
 function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
 var RE=[["+1","\u{1F44D}"],["-1","\u{1F44E}"],["laugh","\u{1F604}"],["hooray","\u{1F389}"],
  ["confused","\u{1F615}"],["heart","\u{2764}\u{FE0F}"],["rocket","\u{1F680}"],["eyes","\u{1F440}"]];
-function react(id,what){$("msg").textContent="sending...";
+function react(id,what){var st=$("box").scrollTop;$("msg").textContent="sending...";
  fetch("api/react",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:cur,id:id,content:what,token:T})}).then(function(r){
- $("msg").textContent=r.ok?"":"failed ("+r.status+")";if(r.ok)open_(cur)})}
+ $("msg").textContent=r.ok?"":"failed ("+r.status+")";if(r.ok)open_(cur,undefined,st)})}
 function keep(n,text){if(!$("text").value.trim())$("text").value=text;localStorage.setItem("draft"+n,$("text").value)}
 // #120: picture from the library or the clipboard; scaled down on
 // the phone (also drops EXIF) to fit the server's 1 MB limit.
