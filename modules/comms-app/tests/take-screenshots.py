@@ -37,7 +37,7 @@ def shots(page, mode):
     # #102: "..." menu; own comment gets Edit + Delete, Claude's not.
     page.click(".c:has-text('mine') .more"); snap("3b-menu")
     got = page.evaluate("[...document.querySelectorAll('.menu button')].map(b=>b.textContent)")
-    if got != ["Copy", "Quote", "GitHub", "Edit", "Delete"]:
+    if got != ["Copy", "Reply", "GitHub", "Edit", "Delete"]:
         raise SystemExit("menu items: %r" % got)
     page.click(".c:has-text('mine') .more")  # closes it
     page.click(".c:has-text('[claude]') .more")

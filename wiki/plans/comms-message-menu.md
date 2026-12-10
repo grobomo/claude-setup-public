@@ -36,7 +36,7 @@ message gets a "..." button. Menu:
   answer box ("Save edit" button), so no popup prompt.
 - Break test: drop the other-issue check -> E4 fails. Done.
 - Screenshot test: menu opens; the user's comment has exactly
-  Copy, Quote, GitHub, Edit, Delete; Claude's has no Edit or
+  Copy, Reply, GitHub, Edit, Delete; Claude's has no Edit or
   Delete (tests/take-screenshots.py, CI green).
 - Secretary edits: tests/test_secretary.sh E1-E8 (edited
   comment queued once per edit; first-post edit by body hash;
