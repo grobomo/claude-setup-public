@@ -80,6 +80,7 @@ Decisions
 - [0033: Agent firewall; quarantined Reddit unattended](decisions/0033-agent-firewall.md)
 - [0034: Playwright screenshots in CI only](decisions/0034-playwright-screenshots-in-ci.md)
 - [0035: dnsmasq for the VPN friendly name](decisions/0035-dnsmasq-vpn-name.md)
+- [0036: compact context at 120k tokens](decisions/0036-compact-window-120k.md)
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)

@@ -11,13 +11,20 @@ See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
   Also hand-overs per day (#78) from the secretary queue
   (SECRETARY_DB, default ~/.local/state/claude-setup/secretary.db):
   count, median wait, median k tokens per hand-over.
+- `set-claude-token-saving-env.sh`: sets env keys in settings.json
+  that cut tokens per reply: compact window 120k (decision
+  wiki/decisions/0036-compact-window-120k.md). FORCE=1 replaces a
+  different value.
 
 ## First-time steps
 
     sh install-claude-usage-report.sh OWNER/REPO#ISSUE
+    sh set-claude-token-saving-env.sh
 
 Undo: `systemctl --user disable --now claude-usage-report.timer`;
 remove `statusLine` from ~/.claude/settings.json (backup:
-settings.json.bak-statusline).
+settings.json.bak-statusline); remove
+`CLAUDE_CODE_AUTO_COMPACT_WINDOW` from `env` (backup:
+settings.json.bak-token-env).
 
 Tests: `tests/*.sh` (fakes only, no network; CI).
