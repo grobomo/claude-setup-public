@@ -55,6 +55,9 @@ ORDER = {"Now": 0, "Waiting on user": 1, "Next": 2, "Inbox": 3}
 REACTIONS = ("+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes")
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'"
+# #120: the picture preview is a local blob:/data: image (made on the
+# phone, never fetched); without img-src the browser blocks it.
+PAGE_CSP = CSP + "; img-src blob: data:"
 # #69 c: private copy of the wiki (static HTML from modules/wiki-viewer),
 # only reachable where this app is (the WireGuard address).
 WIKI = os.environ.get("WIKI_HTML", os.path.expanduser("~/.local/share/claude-setup/wiki-html"))
@@ -1108,7 +1111,7 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         try:
             if p == "/":
-                return self.out(200, PAGE.format(csp=CSP, token=html.escape(TOKEN)), "text/html")
+                return self.out(200, PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
             if p == "/app.js":
                 return self.out(200, JS, "text/javascript")
             if p == "/sketch":

@@ -1260,3 +1260,14 @@ pipe returns the LAST command's status (tail), not ship's.
   `set -o pipefail`.
 - Check: read the status lines, not just the exit code.
 Source: `help set` (pipefail) on this server.
+
+## Lesson: a strict CSP blocks your own images (#120)
+`default-src 'none'` with no `img-src` blocks blob: and data:
+images too, even ones the page made itself. The image just
+fails (onerror); no JS error, no console hint in tests.
+- Add only what is needed: `img-src blob: data:`, in BOTH the
+  header and the meta tag (the browser applies both).
+- Unit tests that pass a fake browser never see this; only a
+  real browser test did.
+Source: developer.mozilla.org/en-US/docs/Web/HTTP/Reference/
+Headers/Content-Security-Policy/img-src

@@ -173,6 +173,7 @@ check "PC5 good PNG: committed, then ONE comment on #7 with text + image" '[ "$o
 rm -f "$POSTED"; JPG=$(printf '\xff\xd8\xff\xe0fakejpeg' | base64)
 out=$(pc "{\"n\":7,\"png\":\"$JPG\",\"token\":\"$TOK\"}")
 check "PC6 JPEG ok for pictures (.jpg), not for sketches" '[ "$out" = 200 ] && grep -q "images/picture-.*\.jpg" "$POSTED" && rm -f "$POSTED" && [ "$(sk "{\"png\":\"$JPG\",\"token\":\"$TOK\"}")" = 400 ] && [ ! -e "$POSTED" ]'
+check "PC8 page CSP allows local images (header+meta), sketch not" 'PC8H=$(curl -sD- -o/dev/null $U/ | grep -i "^content-security"); P=$(curl -s $U/); PC8S=$(curl -sD- -o/dev/null $U/sketch | grep -i "^content-security"); [[ "$PC8H" == *"img-src blob: data:"* && "$P" == *"img-src blob: data:"* && "$PC8S" != *"img-src"* ]]'
 check "PC7 page: Picture button, file input, paste, preview" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\""* && "$P" == *"accept=\"image/*\""* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur)nopic()"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
