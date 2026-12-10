@@ -10,7 +10,7 @@
 # Run choices (workflow inputs; validated, never eval'd):
 #   FLEET_TAGS   comma list of role tags, e.g. claude_ro     required
 #   FLEET_LIMIT  host pattern (letters, digits, - _ . ,)     optional
-#   FLEET_CHECK  "true" = dry run (--check --diff)           default true
+#   FLEET_CHECK  "true" = dry run (--check, no --diff)         default true
 # ANSIBLE_PLAYBOOK overrides the command (tests use a fake).
 # Exit: 0 ok, 2 bad input or missing secret, else ansible's code.
 set -eu
@@ -35,7 +35,9 @@ if [ -n "$LIMIT" ]; then
         die "FLEET_LIMIT must be host names, comma separated"
 fi
 case ${FLEET_CHECK:-true} in
-    true) CHECK="--check --diff" ;;
+    # No --diff: CI logs are public, and diffs print file contents
+    # (authorized_keys holds from="<builder address>").
+    true) CHECK="--check" ;;
     false) CHECK="" ;;
     *) die "FLEET_CHECK must be true or false" ;;
 esac

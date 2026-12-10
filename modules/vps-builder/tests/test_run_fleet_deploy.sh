@@ -38,8 +38,9 @@ run() { sh "$RUN" > "$T/stdout" 2> "$T/stderr"; echo $?; }
 # 1. Default: dry run, pinned keys, key in agent, files private.
 rc=$(run)
 [ "$rc" = 0 ] && ok || bad "default rc=$rc $(cat "$T/stderr")"
-grep -qx -- --check "$T/args" && grep -qx -- --diff "$T/args" && ok ||
-    bad "default is not a dry run"
+grep -qx -- --check "$T/args" && ok || bad "default is not a dry run"
+# Public CI logs: --diff would print authorized_keys (addresses).
+grep -q -- --diff "$T/args" && bad "--diff in a CI run" || ok
 grep -q 'StrictHostKeyChecking=yes' "$T/args" && ok || bad "no strict host keys"
 grep -q 'UserKnownHostsFile=.*/known_hosts' "$T/args" && ok || bad "no pinned file"
 grep -qx claude_ro "$T/args" && ok || bad "tags not passed"

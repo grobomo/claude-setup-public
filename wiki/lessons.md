@@ -1309,3 +1309,26 @@ posted the text "-F /path/to/file" as the reply. When one
 subcommand of a tool accepts a flag, users (and I) expect its
 siblings to accept it too. Fix: `done` and `defer` now read
 `-F FILE`; a test posts from a file and checks the posted text.
+
+## Lesson: a strict CSP also binds your browser tests
+The app's Content-Security-Policy has `style-src 'self'`, so
+Playwright's `add_style_tag` (an inline `<style>`) was blocked
+in CI and the test silently lost its tall messages. Fix: change
+the page's own stylesheet through CSSOM
+(`document.styleSheets[0].insertRule(...)`), which CSP allows.
+
+## Lesson: reset per-view state on every fresh open
+The thread view kept its paging state (MORE) when the same issue
+was reopened. Swapping in "loading..." clamped the scroll to 0,
+the scroll-to-top handler fired, and all messages loaded at
+once. State tied to "what is on screen" must reset when the
+screen is rebuilt, not only when the id changes.
+
+## Lesson: a dry run's diff is output too
+`ansible-playbook --check --diff` prints the old and new content
+of every file it would change. In a public repo's CI log that
+means authorized_keys lines, with the builder's address in
+`from=`. The first dry run changed nothing, so it printed nothing:
+the leak was waiting for the first real change. Fix: the CI
+wrapper runs `--check` only; a test fails if `--diff` comes back.
+Before any job logs in public, ask "what does each flag print?"
