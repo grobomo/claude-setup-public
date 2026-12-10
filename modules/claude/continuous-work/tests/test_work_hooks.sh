@@ -176,15 +176,15 @@ check "R6 /clear resets to 0" '[ "$(cat $STATE_DIR/compactions)" = 0 ]'
 out=$(PROJECT_DIR=$T/p BOARD_CMD='' SECRETARY_CMD='' sh "$F" < /dev/null 2>&1); rc=$?
 check "R7 facts hook without input: still runs" '[ $rc -eq 0 ] && [[ "$out" == *"SESSION FACTS"* ]]'
 # #97: gsu run in progress = run.log, no audit.md, changed < 6 h.
-G=$T/gsu; mkdir -p $G/20261209-100000 $G/20261209-110000 $G/20261209-120000
-echo "== step 1 exit 0" > $G/20261209-100000/run.log; : > $G/20261209-100000/audit.md
-echo "== step 2 (cmd): dnf x" > $G/20261209-110000/run.log
-echo "== step 1 (cmd): old" > $G/20261209-120000/run.log; touch -d '-7 hours' $G/20261209-120000/run.log
+G=$T/gsu; mkdir -p "$G/20261209-100000" "$G/20261209-110000" "$G/20261209-120000"
+echo "== step 1 exit 0" > "$G/20261209-100000/run.log"; : > "$G/20261209-100000/audit.md"
+echo "== step 2 (cmd): dnf x" > "$G/20261209-110000/run.log"
+echo "== step 1 (cmd): old" > "$G/20261209-120000/run.log"; touch -d '-7 hours' "$G/20261209-120000/run.log"
 gf() { GSU_LOGROOT=$1 PROJECT_DIR=$T/p BOARD_CMD='' SECRETARY_CMD='' sh "$F" < /dev/null 2>&1; }
-out=$(gf $G)
+out=$(gf "$G")
 check "G1 live run shown with last line" '[[ "$out" == *"IN PROGRESS: $G/20261209-110000"* && "$out" == *"last: == step 2"* ]]'
 check "G2 finished (audit.md) and stale (>6 h) runs not shown" '[ "$(echo "$out" | grep -c "IN PROGRESS")" = 1 ]'
-out=$(gf $T/nogsu)
+out=$(gf "$T/nogsu")
 check "G3 no log root: no line, still runs" '[[ "$out" != *"IN PROGRESS"* && "$out" == *"SESSION FACTS"* ]]'
 # Memory facts: fake meminfo; fake Claude process name (cwfk + pid).
 printf 'MemAvailable: 102400 kB\nSwapTotal: 524288 kB\nSwapFree: 102400 kB\n' > "$T/mi"

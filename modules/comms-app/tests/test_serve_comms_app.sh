@@ -114,7 +114,7 @@ out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
 check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
 check "R8 all 8 reactions under each comment; answer buttons colored green/red/yellow" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:#a8862a"'
 # #102: "..." menu: edit/delete own messages only
-ep() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$2" $U/api/$1; }
+ep() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$2" "$U/api/$1"; }
 rm -f "$POSTED"
 out=$(ep edit '{"n":2,"id":778,"body":"x","token":"wrong"}')
 check "E1 edit, wrong token: 403, nothing sent" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'

@@ -1139,3 +1139,10 @@ Check: change the file after "yes"; the pinned copy must still run
   one that matters) was lost.
 - When text must fit a limit, keep the newest part and say what
   was cut ("N older turns cut"). Test with a long input.
+
+## Lesson (2026-12-09): shellcheck the tests too (#97)
+- Local tests passed, but CI failed: shellcheck flagged
+  unquoted "$G" paths in a new test block. CI checks the
+  tests/ folder, my local run only checked the script.
+- Before shipping, run shellcheck on every changed .sh file,
+  tests included. Quote every path variable, even in tests.
