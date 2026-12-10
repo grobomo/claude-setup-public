@@ -25,10 +25,18 @@ elif p.startswith("repos/o/r/issues/comments?"):  # newest first
       {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "my answer: yes"},
       {"issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] which?\n<!-- ask: a|b -->"},
       {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "[claude] ok?\n<!-- ask: yes|no -->"}]))
+elif p.startswith("repos/o/r/issues/comments/"):  # #102: one comment
+    cid = p.split("/")[-1]
+    one = {"777": "[claude] ok?", "778": "mine", "779": "elsewhere"}
+    if cid not in one: sys.exit(1)
+    print(json.dumps({"id": int(cid), "body": one[cid], "issue_url":
+        "https://api.github.com/repos/o/r/issues/" + ("9" if cid == "779" else "2")}))
 elif p == "repos/o/r/issues/2":
     print(json.dumps({"title": "needs you", "html_url": "https://github.com/o/r/issues/2", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
 elif p.startswith("repos/o/r/issues/2/comments"):
     cs = [{"created_at": "2026-01-01T0%d:00:00Z" % i, "body": "c%d" % i} for i in range(6)]
+    cs.append({"id": 778, "created_at": "2026-01-01T06:30:00Z", "body": "mine",
+               "html_url": "https://github.com/o/r/issues/2#issuecomment-778"})
     cs.append({"created_at": "2026-01-01T07:00:00Z", "body": "see #4, o/x#7 and https://example.com/a."})
     cs.append({"id": 777, "created_at": "2026-01-02T00:00:00Z", "body": "[claude] ok?\n<!-- ask: yes|no -->",
                "reactions": {"heart": 2, "+1": 1, "total_count": 3}})

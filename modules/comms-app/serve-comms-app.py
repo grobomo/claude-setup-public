@@ -667,15 +667,44 @@ def issue(n):
     cs = gh(f"repos/{REPO}/issues/{n}/comments?per_page=100")
     re_ = lambda x: {k: (x.get("reactions") or {}).get(k, 0) for k in REACTIONS}
     items = [{"who": "user", "at": i["created_at"], "body": i.get("body") or "",
-              "id": "body", "re": re_(i)}]
+              "id": "body", "re": re_(i), "url": i.get("html_url") or ""}]
     items += [{"who": "claude" if (c.get("body") or "").startswith("[claude]") else "user",
                "at": c["created_at"], "body": c.get("body") or "",
-               "id": c.get("id"), "re": re_(c)} for c in cs]
+               "id": c.get("id"), "re": re_(c), "url": c.get("html_url") or ""} for c in cs]
     last = items[-5:]
     ask, k, tot = pending_ask([c["body"] for c in reversed(items)])
     for c in last:
         c["body"] = ASK.sub("", c["body"]).strip()
     return {"n": n, "title": i["title"], "url": i["html_url"], "comments": last, "ask": ask, "q": [k, tot]}
+
+
+def edit_or_delete(delete, d):
+    """#102: edit or delete the user's own message on issue n. Claude's
+    messages ("[claude]") are refused; the comment must belong to issue
+    n (checked on GitHub, not trusted from the page). The first post
+    (id "body") can be edited but not deleted (GitHub cannot)."""
+    num, cid, body = d.get("n"), d.get("id"), str(d.get("body", "")).strip()
+    if not isinstance(num, int) or isinstance(num, bool) or not (
+            cid == "body" or (isinstance(cid, int) and not isinstance(cid, bool))):
+        return 400, {"error": "bad id"}
+    if delete and cid == "body":
+        return 400, {"error": "GitHub cannot delete the first post; edit it"}
+    if not delete and (not body or body.startswith("[claude]")):
+        return 400, {"error": "empty"}
+    url = f"repos/{REPO}/issues/{num}" if cid == "body" else f"repos/{REPO}/issues/comments/{cid}"
+    try:
+        cur = gh(url) or {}
+        if cid != "body" and not str(cur.get("issue_url", "")).endswith(f"/issues/{num}"):
+            return 400, {"error": "not on this issue"}
+        if (cur.get("body") or "").startswith("[claude]"):
+            return 400, {"error": "only your own messages"}
+        if delete:
+            gh("-X", "DELETE", url)
+        else:
+            gh("-X", "PATCH", url, "-f", "body=" + body[:10000])
+    except RuntimeError as e:
+        return 502, {"error": str(e)}
+    return 200, {"ok": True}
 
 
 PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -736,6 +765,7 @@ color:#fff;background:#2f4f7f;box-sizing:border-box}#ncreate{background:#2e5e34}
 #ask .qn{margin:.4em 0 0;color:var(--mute,#999);font-size:.9em}#ask .skip{background:none;color:var(--mute,#999);border:1px solid var(--mute,#999)}#ask .yes{background:#2e5e34}#ask .mid{background:#a8862a}
 .re{display:flex;flex-wrap:nowrap;gap:.2em}.re button{flex:1 1 0;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:12px;margin:.3em 0 0;
 padding:.15em 0;font-size:.85em;white-space:nowrap}.re .on{background:var(--chipon);border-color:#9bb}
+.re .more{flex:0 0 2.2em}.menu{display:flex;flex-wrap:wrap;gap:.3em;margin:.3em 0}.menu button{padding:.4em .7em;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
 #tools{display:flex;flex-wrap:wrap;gap:.35em;align-items:center;margin:.4em 0}
 #tools button{font-size:1em;padding:.45em .6em;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid #6a9fe0}
@@ -772,7 +802,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
   else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener"}
   f.appendChild(a);i=re.lastIndex}
  f.appendChild(document.createTextNode(s.slice(i)));return f}
-function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
+function open_(n,t){if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
@@ -782,13 +812,26 @@ function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.g
  x.appendChild(links(c.body));
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
- x.appendChild(R);C.appendChild(x)});
+ R.appendChild(menu(x,c));x.appendChild(R);C.appendChild(x)});
  var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK))d.ask=[];
  if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
  if(t=="no")return;
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
  if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent=""};A.appendChild(x)}
  var B=$("box");B.scrollTop=B.scrollHeight})}
+// #102: "..." menu per message: copy, quote, GitHub; edit/delete own.
+var EDIT=null;
+function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
+ var m=x.querySelector(".menu");if(m){m.remove();return}m=el("div","menu");
+ function it(t,f){var i=el("button","",t);i.onclick=function(){m.remove();f()};m.appendChild(i)}
+ it("Copy",function(){navigator.clipboard.writeText(c.body).then(function(){$("msg").textContent="copied"})});
+ it("Quote",function(){$("text").value="> "+c.body.split("\n").join("\n> ")+"\n\n"+$("text").value;$("text").focus()});
+ if(c.url)it("GitHub",function(){window.open(c.url,"_blank","noopener")});
+ if(c.who=="user"){it("Edit",function(){EDIT=c.id;$("text").value=c.body;$("send").textContent="Save edit";$("text").focus()});
+  if(c.id!="body")it("Delete",function(){if(confirm("Delete this message? It cannot be undone."))post("api/delete",{n:cur,id:c.id,token:T})})}
+ x.appendChild(m)};return b}
+function post(u,o){var n=cur;$("msg").textContent="sending...";fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify(o)}).then(function(r){$("msg").textContent=r.ok?"done":"failed ("+r.status+")";if(r.ok&&cur==n)open_(n)})}
 var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
 function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
 var RE=[["+1","\u{1F44D}"],["-1","\u{1F44E}"],["laugh","\u{1F604}"],["hooray","\u{1F389}"],
@@ -798,7 +841,8 @@ function react(id,what){$("msg").textContent="sending...";
  body:JSON.stringify({n:cur,id:id,content:what,token:T})}).then(function(r){
  $("msg").textContent=r.ok?"":"failed ("+r.status+")";if(r.ok)open_(cur)})}
 function keep(n,text){if(!$("text").value.trim())$("text").value=text;localStorage.setItem("draft"+n,$("text").value)}
-function send(text){if(!text.trim())return;var n=cur;$("msg").textContent="sending...";
+function send(text){if(!text.trim())return;var n=cur;
+ if(EDIT!==null){var id=EDIT;EDIT=null;$("send").textContent="Send";$("text").value="";post("api/edit",{n:n,id:id,body:text,token:T});return}$("msg").textContent="sending...";
  fetch("api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:n,text:text,token:T})}).then(function(r){
  if(r.ok){localStorage.removeItem("draft"+n);$("msg").textContent="sent";$("text").value="";$("text").blur();setTimeout(function(){if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
@@ -1014,7 +1058,8 @@ class H(http.server.BaseHTTPRequestHandler):
         self.out(404, '{"error":"not found"}')
 
     def do_POST(self):
-        if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat"):
+        if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
+                             "/api/edit", "/api/delete"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -1057,6 +1102,9 @@ class H(http.server.BaseHTTPRequestHandler):
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
             return self.out(200, json.dumps({"ok": True, "n": (r or {}).get("number")}))
+        if self.path in ("/api/edit", "/api/delete"):  # #102: ... menu
+            code, res = edit_or_delete(self.path == "/api/delete", d)
+            return self.out(code, json.dumps(res))
         if self.path == "/api/react":  # #69: emoji reaction on a comment
             num, cid, what = d.get("n"), d.get("id"), d.get("content")
             if what not in REACTIONS or not isinstance(num, int) or not (

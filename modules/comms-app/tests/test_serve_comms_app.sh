@@ -113,6 +113,27 @@ check "R5 react on a comment: posted to its reactions URL" '[ "$out" = 200 ] && 
 out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
 check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
 check "R8 all 8 reactions under each comment; answer buttons colored green/red/yellow" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:#a8862a"'
+# #102: "..." menu: edit/delete own messages only
+ep() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$2" $U/api/$1; }
+rm -f "$POSTED"
+out=$(ep edit '{"n":2,"id":778,"body":"x","token":"wrong"}')
+check "E1 edit, wrong token: 403, nothing sent" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
+out=$(ep edit "{\"n\":2,\"id\":778,\"body\":\"fixed\",\"token\":\"$TOK\"}")
+check "E2 edit own comment: PATCH its URL" '[ "$out" = 200 ] && grep -q "PATCH.*repos/o/r/issues/comments/778" "$POSTED" && grep -q "body=fixed" "$POSTED"'
+rm -f "$POSTED"
+out=$(ep edit "{\"n\":2,\"id\":777,\"body\":\"x\",\"token\":\"$TOK\"}")
+check "E3 edit Claude's comment: refused" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(ep delete "{\"n\":2,\"id\":779,\"token\":\"$TOK\"}")
+check "E4 delete a comment of another issue: refused" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(ep delete "{\"n\":2,\"id\":\"body\",\"token\":\"$TOK\"}")
+check "E5 delete first post: refused (GitHub cannot)" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(ep edit "{\"n\":2,\"id\":\"../x\",\"body\":\"x\",\"token\":\"$TOK\"}")
+check "E6 edit, id not a number: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(ep delete "{\"n\":2,\"id\":778,\"token\":\"$TOK\"}")
+check "E7 delete own comment: DELETE its URL" '[ "$out" = 200 ] && grep -q "DELETE.*repos/o/r/issues/comments/778" "$POSTED"'
+out=$(curl -s $U/api/issue/2)
+check "E8 issue gives each message its GitHub link" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert any(c[\"url\"].endswith(\"-778\") for c in d[\"comments\"])"'
+check "E9 page has the ... menu (no innerHTML)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function menu(x,c)"* && "$J" == *"api/delete"* && "$J" != *"innerHTML="* ]]'
 check "R9 no sideways wiggle; page behind the popup locked; full-width buttons" 'C=$(curl -s $U/app.css); [[ "$C" == *"overflow-x:hidden"* ]] && [[ "$C" == *"overscroll-behavior:contain"* ]] && [[ "$C" == *"overflow-wrap:anywhere"* ]] && [[ "$C" == *"#ask button,#send,#ncreate{display:block;width:100%"* ]] && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 # #80 step 1: sketch pad
 check "K1 /sketch page: canvas, tools, own script, token; script served" 'P=$(curl -s $U/sketch); [[ "$P" == *"<canvas id=\"pad\""* && "$P" == *"sketch.js"* && "$P" == *"id=\"undo\""* && "$P" == *"id=\"erase\""* && "$P" == *"data-token="* ]] && curl -s $U/sketch.js | grep -q "toDataURL(\"image/png\")" && curl -s $U/ | grep -q "href=\"sketch\""'

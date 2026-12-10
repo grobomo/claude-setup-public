@@ -34,6 +34,16 @@ def shots(page, mode):
         ".map(s=>s.textContent)"))
     if "1:00" not in shown_t or "CST" not in shown_t:
         raise SystemExit("comment time not local: %r" % shown_t)
+    # #102: "..." menu; own comment gets Edit + Delete, Claude's not.
+    page.click(".c:has-text('mine') .more"); snap("3b-menu")
+    got = page.evaluate("[...document.querySelectorAll('.menu button')].map(b=>b.textContent)")
+    if got != ["Copy", "Quote", "GitHub", "Edit", "Delete"]:
+        raise SystemExit("menu items: %r" % got)
+    page.click(".c:has-text('mine') .more")  # closes it
+    page.click(".c:has-text('[claude]') .more")
+    got = page.evaluate("[...document.querySelectorAll('.menu button')].map(b=>b.textContent)")
+    if "Edit" in got or "Delete" in got:
+        raise SystemExit("Claude's message editable: %r" % got)
     with page.expect_request("**/api/issue/4"):
         page.click("#comments a >> text=#4")
     page.goto(base + "/"); page.wait_for_selector("#list li")
