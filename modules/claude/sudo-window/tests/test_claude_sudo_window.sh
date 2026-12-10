@@ -95,6 +95,12 @@ check "19 gsu-run: steps run in order, pause + private output shown, then window
 check "19b run.log: normal output saved, private output NOT saved" 'grep -q step-one-out "$L/run.log" && grep -q "private, output not saved" "$L/run.log" && ! grep -rq SECRET-42 "$L"'
 out=$($B expire manual 2>&1)
 check "19c audit lists the gsu-run steps, never the private output" 'grep -q "Run by gsu" "$S/sudo-audit-latest.md" && grep -q "step 1 exit 0" "$S/sudo-audit-latest.md" && ! grep -q SECRET-42 "$S/sudo-audit-latest.md"'
+plan '$ gsu-important VPN moves to 203.0.113.1\n$ gsu-run echo imp-step\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "19d gsu-important: boxed before yes and after the run, never run" '[ $rc -eq 0 ] && [ "$(printf "%s" "$out" | grep -c "!! VPN moves to 203.0.113.1")" -eq 2 ] && [[ "$out" == *"(read before yes)"*"Type yes"*imp-step*"(do this now)"* ]] && ! grep -q "gsu-important" "$(LD)/steps.txt"'
+plan '$ gsu-important will not show\n$ gsu-run true\n'
+out=$(echo no | $B grant 1 2>&1)
+check "19e gsu-important: after no, shown once only (before yes)" '[ "$(printf "%s" "$out" | grep -c "!! will not show")" -eq 1 ]'
 plan '$ gsu-run false\n$ gsu-run touch /etc/cswtest-skipped\n$ sudo id -u\n'
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 for _ in $(seq 30); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 1; done

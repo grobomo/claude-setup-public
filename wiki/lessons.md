@@ -1084,3 +1084,14 @@ asks "what changed since T" never sees reactions.
   `journalctl --list-boots`. Low PIDs in the log hint at a boot.
 - Gotcha: `ls | head` hides entries; use `ls -A` alone when
   asking "does X exist?".
+
+## Lesson: finish edits before tools/ship (#99)
+- tools/ship hashes the files at --plan and again before the push;
+  any edit in between aborts: "files changed while shipping".
+- Edit, test, then ship; wait for the push line before touching
+  repo files again. Scratchpad files are safe to edit.
+
+## Lesson: say what breaks, in the approval screen (#8)
+- A root plan that changes networking can cut the user off. Put
+  the consequence (what, why, what to do) where they must read it:
+  right above "Type yes", and repeat it after the run.

@@ -35,6 +35,7 @@
 #   CMD" (gates), "$ gsu-limit N" (next step's limit, min). Claude may
 #   read run.log live and stop a run with ~/.local/state/claude-setup/
 #   gsu-stop (README).
+#   v8 (#8): "$ gsu-important TEXT" = a warning box (not run).
 #   Reboot: use "shutdown -r +1" (the audit must finish first).
 #   The audit compares every command sudo logged in the window against
 #   the plan's "$ sudo ..." lines and lists the gsu-run results.
@@ -64,6 +65,16 @@ LINE="======================================"
 box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }
 say() { for t in "$@"; do echo "$t"; done; }
 fail() { box "PROBLEM:" "$@"; exit 1; }
+# v8 (#8, user request 2026-12-09): "$ gsu-important TEXT" lines (what
+# breaks, why, what the user must do) are shown in a "!!" box right
+# before "Type yes" and again after a run that worked. Never run.
+important() {
+  grep '^\$ gsu-important ' "$1" | sed 's/^\$ gsu-important //' > "$1.imp" || true
+  [ -s "$1.imp" ] || { rm -f "$1.imp"; return 0; }
+  echo; echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"; echo "!! IMPORTANT ${2:-}"; echo "!!"
+  while IFS= read -r t; do echo "!! $t"; done < "$1.imp"
+  echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"; rm -f "$1.imp"
+}
 
 [ "$(id -u)" = 0 ] || fail "Run with sudo."
 CMD=${1:-status}
@@ -303,6 +314,7 @@ UNITEOF
     [ "$nrun" -gt 0 ] && q="Run the $nrun gsu-run step(s) as root"
     [ "$nrun" -gt 0 ] && [ "$nsudo" -gt 0 ] && q="$q, then open a $MIN-minute window for $U?"
     [ "$nrun" -gt 0 ] && [ "$nsudo" -eq 0 ] && q="$q (no window: the plan has no \$ sudo lines)?"
+    important "$P" "(read before yes)"
     say "" "$LINE" "$q" "Type yes:"
     read -r ans || ans=""
     # v6: a stop file left from before must not stop this run
@@ -332,6 +344,7 @@ UNITEOF
       if [ "$nsudo" -eq 0 ]; then
         audit "$ts" "$start" "gsu-run only, no window"
         box "ALL $nrun STEP(S) DONE." "No window (none planned)."
+        important "$P" "(do this now)"
         exit 0
       fi
     fi
@@ -355,6 +368,7 @@ UNITEOF
       || { rm -f "$SUDOERS" "$MARK" "$OPEN"; fail "Could not schedule expiry;" "grant removed."; }
     logger -t "$NAME" "window opened for $U, $MIN min, plan $D/plan.md"
     box "WINDOW OPEN: $MIN min" "until $(date -d "@$((start + MIN * 60))" '+%H:%M:%S')" "Close early:" "sudo $NAME expire"
+    important "$P" "(do this now)"
     ;;
   expire) expire "${2:-manual}" ;;
   status)

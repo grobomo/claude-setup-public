@@ -39,6 +39,12 @@ How a window works:
    ~/.local/state/claude-setup/sudo-plans/*.md is read (name order) and
    joined into the one copy shown: one "yes" runs them all, in order;
    the first failure stops the rest. Claude removes plans that ran.
+   v8 (#8): `$ gsu-important TEXT` is not run. Its lines are shown
+   in a "!! IMPORTANT" box before "Type yes" and again after the run
+   (or when the window opens). Claude must add one to every plan
+   that breaks something for you: what changes, why, what you do.
+       $ gsu-important After gsu: set VPN DNS to 203.0.113.1
+       $ gsu-important because the todo and wiki move there.
 3. Expiry: transient timer removes the rule; at boot a cleanup unit
    removes any leftover.
 4. Audit: sudo's journal lines vs the plan; files changed in /etc;
