@@ -1187,3 +1187,16 @@ started after the session and was gone seconds later: a helper
 child of the same Claude. Counting by process name alone counts
 children too; skip a process whose parent has the same name.
 Check a warning (`ps -o pid,ppid,etime`) before acting on it.
+
+## Lesson: cite from your own notes, not memory (#72)
+Writing decision 0036 I gave the docs page from memory
+(/settings). The plan page had recorded the real one (/env-vars).
+Before citing, grep the wiki for the claim: an earlier session
+may have checked it already.
+
+## Lesson: stamp an event when it happened, not when seen (#118)
+The chat showed a night of updates all at "12:23", the user's
+refresh time. The server stamped each update when the page next
+polled, and a phone tab in the background does not poll. Use the
+time stored with the event (DB `closed_at`, outbox `created`); if
+none is kept, say "seen HH:MM" so nobody reads it as the real time.

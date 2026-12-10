@@ -230,16 +230,17 @@ sq() { python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute
 check "U1 routed chat watched: sid -> item 5 + issue 80, file 600" '[ "$(stat -c %a "$W")" = 600 ] && python3 -c "import json,sys; w=json.load(open(sys.argv[1]))[sys.argv[2]]; assert w[\"items\"]==[5] and w[\"issues\"]==[80]" "$W" "$SID"'
 out=$(up)
 check "U2 no secretary DB yet: no events, no crash" '[[ "$out" == *"\"events\": []"* ]]'
-sq "create table items(id integer primary key, status text, note text, title text)"
-sq "create table outbox(id integer primary key, issue int, body text, repo text)"
-sq "insert into items values(5,'waiting',null,'SUSPECT (x): chat about #80: dark mode')"; sq "insert into outbox values(1,80,'[claude] old reply','o/r')"
+sq "create table items(id integer primary key, status text, note text, title text, given_at text, closed_at text)"
+sq "create table outbox(id integer primary key, issue int, body text, repo text, created text)"
+sq "insert into items values(5,'waiting',null,'SUSPECT (x): chat about #80: dark mode',null,null)"; sq "insert into outbox values(1,80,'[claude] old reply','o/r',null)"
 out=$(ev)
 check "U3 waiting + old replies: nothing shown" '[ -z "$out" ]'
-sq "update items set status='given' where id=5"; out=$(ev)
+sq "update items set status='given', given_at='2020-01-02T03:04:05Z' where id=5"; out=$(ev)
 check "U4 item given: names the task, SUSPECT tag cut (#80)" '[ "$out" = "The secretary is working on: chat about #80: dark mode" ]'
+check "U4b stamped with the real time, not the poll time (#118)" 'up | python3 -c "import json,sys; e=json.load(sys.stdin)[\"events\"][-1]; assert e[\"at\"].startswith(\"01-0\"), e"'
 out=$(ev)
 check "U5 polling again: no duplicates" '[ "$(echo "$out" | grep -c "working on:")" = 1 ]'
-sq "insert into outbox values(2,80,'[claude] zoom added','o/r')"; sq "insert into outbox values(3,80,'[claude] other repo','x/y')"
+sq "insert into outbox values(2,80,'[claude] zoom added','o/r','x')"; sq "insert into outbox values(3,80,'[claude] other repo','x/y',null)"
 out=$(ev)
 check "U6 new reply on #80 relayed; other repo not" '[[ "$out" == *"Claude on #80: zoom added"* && "$out" != *"other repo"* ]]'
 echo "#81 [Now] dark mode" >> "$T/st/board-snapshot.txt"
@@ -247,6 +248,7 @@ sq "update items set status='done', note='#81 opened for dark mode' where id=5";
 check "U7 item done: Claude's note shown; #N in it is tracked (board column)" '[[ "$out" == *"Claude: #81 opened for dark mode"* && "$out" == *"#81 is in: Now"* ]]'
 sed -i 's/^#81 \[Now\]/#81 [Next]/' "$T/st/board-snapshot.txt"; out=$(ev)
 check "U8 board move relayed" '[[ "$out" == *"#81 is in: Next"* ]]'
+check "U8a board line: no real time kept, says seen; bad stamp: ?" 'up | python3 -c "import json,sys; a=[e[\"at\"] for e in json.load(sys.stdin)[\"events\"]]; assert a[-1].startswith(\"seen \") and \"?\" in a, a"'
 # The real snapshot holds only active columns: Done/Parked = line gone (#96).
 sed -i '/^#81 /d' "$T/st/board-snapshot.txt"; out=$(ev)
 check "U8b card leaves the snapshot: told it left the active board" '[[ "$out" == *"#81 left the active board (Done or Parked)"* ]]'

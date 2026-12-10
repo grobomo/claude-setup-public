@@ -21,7 +21,7 @@ and issues.md (board snapshot). Inside its own memory-capped scope
 (SCOPE_CMD), because this service's 60 MB cap would kill it. Env:
 CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 """
-import base64, html, http.server, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
+import base64, calendar, html, http.server, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
 BIND = os.environ.get("BIND", "10.20.30.1")
@@ -482,18 +482,20 @@ def updates(sid):
         try:
             db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
             for i in e["items"]:
-                r = db.execute("SELECT status, note, title FROM items WHERE id=?", (i,)).fetchone()
+                r = db.execute("SELECT status, note, title, given_at, closed_at"
+                               " FROM items WHERE id=?", (i,)).fetchone()
                 if not r or last.get(f"item:{i}") == r[0]:
                     continue
                 last[f"item:{i}"] = r[0]
                 note = (r[1] or "").strip()
                 if r[0] == "given":
                     # #80: say WHAT it works on, not "it"
-                    new.append("The secretary is working on: " + re.sub(r"^SUSPECT \([^)]*\): ", "", r[2] or "your chat")[:200])
+                    new.append((when(r[3]), "The secretary is working on: "
+                                + re.sub(r"^SUSPECT \([^)]*\): ", "", r[2] or "your chat")[:200]))
                 elif r[0] == "done":
-                    new.append("Claude: " + note[:RELAY_MAX] if note else "The secretary handled it.")
+                    new.append((when(r[4]), "Claude: " + note[:RELAY_MAX] if note else "The secretary handled it."))
                 elif r[0] == "deferred":
-                    new.append("The secretary set it aside" + (": " + note[:RELAY_MAX] if note else "."))
+                    new.append((when(r[4]), "The secretary set it aside" + (": " + note[:RELAY_MAX] if note else ".")))
                 m = re.match(r"#(\d+)", note)
                 if m and int(m.group(1)) not in e["issues"]:
                     e["issues"].append(int(m.group(1)))
@@ -502,27 +504,41 @@ def updates(sid):
                 if f"out:{n}" not in last:  # first look: start from now
                     last[f"out:{n}"] = top
                     continue
-                for (body,) in db.execute("SELECT body FROM outbox WHERE issue=? AND repo=?"
+                for (body, made) in db.execute("SELECT body, created FROM outbox WHERE issue=? AND repo=?"
                                           " AND id>? ORDER BY id", (n, REPO, last[f"out:{n}"])):
-                    new.append(f"Claude on #{n}: " + re.sub(r"^\[claude\]\s*", "", body)[:RELAY_MAX])
+                    new.append((when(made), f"Claude on #{n}: " + re.sub(r"^\[claude\]\s*", "", body)[:RELAY_MAX]))
                 last[f"out:{n}"] = top
             db.close()
         except sqlite3.Error:
             pass  # no secretary DB (yet): board changes still count
         cols = board()
+        # the snapshot keeps no move time: say when the server saw it
+        seen = "seen " + time.strftime("%H:%M %Z")
         for n in e["issues"]:
             if n in cols and last.get(f"board:{n}") != cols[n]:
                 last[f"board:{n}"] = cols[n]
-                new.append(f"#{n} is in: {cols[n]}")
+                new.append((seen, f"#{n} is in: {cols[n]}"))
             elif cols and n not in cols and last.get(f"board:{n}") not in (None, "-"):
                 # the snapshot keeps only active columns (#96); {} = no file: say nothing
                 last[f"board:{n}"] = "-"
-                new.append(f"#{n} left the active board (Done or Parked)")
+                new.append((seen, f"#{n} left the active board (Done or Parked)"))
         if new:
-            at = time.strftime("%H:%M %Z")
-            e["events"] += [{"at": at, "text": t} for t in new]
+            e["events"] += [{"at": at, "text": t} for at, t in new]
             watch_save(w)
         return e["events"]
+
+
+def when(iso):
+    """Real event time (#118): the secretary's UTC stamp
+    ("2026-12-10T11:00:00Z") as local "HH:MM CST"; "MM-DD HH:MM CST"
+    when not today. Stamping the poll time showed a sleeping phone
+    tab's backlog all at the refresh time. Unreadable: "?"."""
+    try:
+        t = time.localtime(calendar.timegm(time.strptime(iso, "%Y-%m-%dT%H:%M:%SZ")))
+    except (TypeError, ValueError):
+        return "?"
+    fmt = "%H:%M %Z" if t[:3] == time.localtime()[:3] else "%m-%d %H:%M %Z"
+    return time.strftime(fmt, t)
 
 
 def unseen_updates(sid):
