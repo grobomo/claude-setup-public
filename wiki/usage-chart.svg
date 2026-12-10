@@ -2,14 +2,16 @@
 <text x="28" y="12">Tokens read per day (millions)</text>
 <line x1="28" y1="180" x2="360" y2="180" stroke="#a2a9b1"/>
 <text x="0" y="24">298</text><text x="0" y="180">0</text>
-<rect x="29.0" y="157.9" width="63.6" height="22.1" fill="#3366cc"/>
+<rect x="29.0" y="157.9" width="52.7" height="22.1" fill="#3366cc"/>
 <text x="28.0" y="194">12-05</text>
-<rect x="94.6" y="54.7" width="63.6" height="125.3" fill="#3366cc"/>
-<text x="93.6" y="194">12-06</text>
-<rect x="160.2" y="24.0" width="63.6" height="156.0" fill="#3366cc"/>
-<text x="159.2" y="194">12-07</text>
-<rect x="225.8" y="26.7" width="63.6" height="153.3" fill="#3366cc"/>
-<text x="224.8" y="194">12-08</text>
-<rect x="291.4" y="91.1" width="63.6" height="88.9" fill="#3366cc"/>
-<text x="290.4" y="194">12-09</text>
+<rect x="83.7" y="54.7" width="52.7" height="125.3" fill="#3366cc"/>
+<text x="82.7" y="194">12-06</text>
+<rect x="138.3" y="24.0" width="52.7" height="156.0" fill="#3366cc"/>
+<text x="137.3" y="194">12-07</text>
+<rect x="193.0" y="26.7" width="52.7" height="153.3" fill="#3366cc"/>
+<text x="192.0" y="194">12-08</text>
+<rect x="247.7" y="84.7" width="52.7" height="95.3" fill="#3366cc"/>
+<text x="246.7" y="194">12-09</text>
+<rect x="302.3" y="178.8" width="52.7" height="1.2" fill="#3366cc"/>
+<text x="301.3" y="194">12-10</text>
 </svg>

@@ -1,0 +1,83 @@
+#!/bin/sh
+# Tests run-fleet-deploy.sh with a fake ansible-playbook (no network).
+# shellcheck disable=SC2015,SC2016  # ok/bad always return 0; $(id) is literal on purpose
+# Needs: ssh-keygen, ssh-agent, ssh-add. Run: sh tests/test_run_fleet_deploy.sh
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+RUN="$HERE/run-fleet-deploy.sh"
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+ok() { pass=$((pass + 1)); }
+bad() { fail=$((fail + 1)); echo "FAIL: $*"; }
+
+# Fake ansible: record args, inventory/known_hosts modes, agent keys.
+cat > "$T/fake" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@" > "$OUT/args"
+for a in "$@"; do
+  case $a in
+    */inventory.yml) stat -c %a "$a" > "$OUT/inv_mode"
+      dirname "$a" > "$OUT/dir"; stat -c %a "$(dirname "$a")" > "$OUT/dir_mode" ;;
+  esac
+done
+ssh-add -l > "$OUT/agent" 2>&1
+exit "${FAKE_RC:-0}"
+EOF
+chmod +x "$T/fake"
+ssh-keygen -q -t ed25519 -N '' -C test -f "$T/key"
+
+export OUT="$T" ANSIBLE_PLAYBOOK="$T/fake"
+export FLEET_INVENTORY="all: {hosts: {h1: {}}}"
+export FLEET_KNOWN_HOSTS="h1 ssh-ed25519 AAAAtest"
+FLEET_SSH_KEY=$(cat "$T/key"); export FLEET_SSH_KEY
+export FLEET_TAGS="claude_ro"
+
+run() { sh "$RUN" > "$T/stdout" 2> "$T/stderr"; echo $?; }
+
+# 1. Default: dry run, pinned keys, key in agent, files private.
+rc=$(run)
+[ "$rc" = 0 ] && ok || bad "default rc=$rc $(cat "$T/stderr")"
+grep -qx -- --check "$T/args" && grep -qx -- --diff "$T/args" && ok ||
+    bad "default is not a dry run"
+grep -q 'StrictHostKeyChecking=yes' "$T/args" && ok || bad "no strict host keys"
+grep -q 'UserKnownHostsFile=.*/known_hosts' "$T/args" && ok || bad "no pinned file"
+grep -qx claude_ro "$T/args" && ok || bad "tags not passed"
+[ "$(cat "$T/inv_mode")" = 600 ] && ok || bad "inventory mode $(cat "$T/inv_mode")"
+[ "$(cat "$T/dir_mode")" = 700 ] && ok || bad "dir mode $(cat "$T/dir_mode")"
+grep -q test "$T/agent" && ok || bad "key not in agent: $(cat "$T/agent")"
+grep -q PRIVATE "$T/args" && bad "key on command line" || ok
+[ ! -e "$(cat "$T/dir")" ] && ok || bad "temp dir left behind"
+
+# 2. Apply mode, limit, claude-ro key.
+rc=$(FLEET_CHECK=false FLEET_LIMIT=vps2 FLEET_CLAUDE_RO_PUB="ssh-ed25519 AAAA ro" run)
+[ "$rc" = 0 ] && ok || bad "apply rc=$rc"
+grep -qx -- --check "$T/args" && bad "apply still --check" || ok
+grep -qx vps2 "$T/args" && ok || bad "limit missing"
+grep -q '^vps_claude_ro_pubkey_file=.*/claude_ro.pub$' "$T/args" && ok ||
+    bad "ro key var missing"
+
+# 3. Ansible failure is passed through.
+rc=$(FAKE_RC=4 run)
+[ "$rc" = 4 ] && ok || bad "ansible rc not passed: $rc"
+
+# 4. Refusals (exit 2, ansible never runs).
+refuse() {
+    rm -f "$T/args"
+    rc=$(env "$@" sh "$RUN" 2>/dev/null >/dev/null; echo $?)
+    { [ "$rc" = 2 ] && [ ! -e "$T/args" ]; } && ok || bad "not refused: $* (rc=$rc)"
+}
+refuse FLEET_SSH_KEY=
+refuse FLEET_INVENTORY=
+refuse FLEET_KNOWN_HOSTS=
+refuse FLEET_TAGS=
+refuse "FLEET_TAGS=claude_ro --become-user=x"
+refuse "FLEET_TAGS=all;id"
+refuse "FLEET_LIMIT=-e x=1"
+refuse 'FLEET_LIMIT=$(id)'
+refuse FLEET_CHECK=yes
+refuse FLEET_SSH_KEY=notakey
+refuse "FLEET_KNOWN_HOSTS= "
+
+echo "test_run_fleet_deploy: passed $pass, failed $fail"
+[ "$fail" = 0 ]

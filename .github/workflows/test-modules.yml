@@ -195,6 +195,8 @@ jobs:
       - run: if command -v dnf >/dev/null; then dnf -y -q install ansible-core passwd shadow-utils >/dev/null; fi
       - run: if command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y ansible-core passwd >/dev/null; fi
       - run: sh modules/vps-builder/tests/test_vps_claude_ro_user.sh
+      - run: if command -v dnf >/dev/null; then dnf -y -q install openssh-clients >/dev/null; else apt-get -qq install -y openssh-client >/dev/null; fi
+      - run: sh modules/vps-builder/tests/test_run_fleet_deploy.sh
 
   sudo-window:
     # needs root + systemd + journald: a throwaway VM, never a real server

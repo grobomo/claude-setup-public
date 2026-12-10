@@ -1,0 +1,50 @@
+# Run vps-builder (site.yml) against the fleet (#68 fleet plan).
+# Manual start only. The "fleet" environment holds every private
+# value (inventory, pinned host keys, admin key) as secrets, and a
+# required reviewer (the user) must approve before the job can read
+# them. Admin bypass is off. Default is a dry run.
+# Logic and input checks: modules/vps-builder/run-fleet-deploy.sh
+name: deploy-fleet
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: "Role tags, comma list (e.g. claude_ro)"
+        required: true
+        default: claude_ro
+      limit:
+        description: "Hosts, comma list (empty = all)"
+        required: false
+        default: ""
+      apply:
+        description: "Apply changes (off = dry run)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: deploy-fleet
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: fleet
+    container: almalinux:10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: dnf -y -q install ansible-core rhel-system-roles openssh-clients >/dev/null
+      - name: Run site.yml
+        # Inputs go in as env vars, never into the script text.
+        env:
+          FLEET_INVENTORY: ${{ secrets.FLEET_INVENTORY }}
+          FLEET_KNOWN_HOSTS: ${{ secrets.FLEET_KNOWN_HOSTS }}
+          FLEET_SSH_KEY: ${{ secrets.FLEET_SSH_KEY }}
+          FLEET_CLAUDE_RO_PUB: ${{ secrets.FLEET_CLAUDE_RO_PUB }}
+          FLEET_TAGS: ${{ inputs.tags }}
+          FLEET_LIMIT: ${{ inputs.limit }}
+          FLEET_CHECK: ${{ inputs.apply && 'false' || 'true' }}
+        run: sh modules/vps-builder/run-fleet-deploy.sh

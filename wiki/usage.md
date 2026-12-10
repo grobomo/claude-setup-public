@@ -1,6 +1,6 @@
 # Claude usage
 
-Generated 2026-12-09 23:00 CST by modules/claude/usage/report-claude-usage.py (#72).
+Generated 2026-12-10 04:02 CST by modules/claude/usage/report-claude-usage.py (#72).
 Read = the session re-read on every reply (cache reads); it is
 the main cost driver; k/rep = average context size (k tokens) (the number
 to watch when testing a smaller context, #72). Week % = highest
@@ -10,7 +10,8 @@ weekly limit seen that day.
 
 | Day | Reply | Read M | k/rep | Wk% |
 |---|---|---|---|---|
-| 12-09 | 2600 | 170 | 65 | 47 |
+| 12-10 | 45 | 2 | 49 | 50 |
+| 12-09 | 2781 | 182 | 65 | 50 |
 | 12-08 | 1851 | 293 | 158 | 99 |
 | 12-07 | 1521 | 298 | 196 |  |
 | 12-06 | 1452 | 240 | 165 |  |
@@ -26,8 +27,9 @@ from comment to hand-over; k/hand
 
 | Day | Hand | Wait | k/hand |
 |---|---|---|---|
-| 12-09 | 99 | 16 | 571 |
+| 12-10 | 2 | 4 | 209 |
+| 12-09 | 105 | 13 | 554 |
 | 12-08 | 99 | 5 | 687 |
 | 12-07 | 30 | 2 | 471 |
 
-Weekly limit now: 47% (as of 12-09 22:51); resets Tue 19:00 CST.
+Weekly limit now: 50% (as of 12-10 00:14); resets Tue 19:00 CST.
