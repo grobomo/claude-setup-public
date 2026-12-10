@@ -80,7 +80,8 @@ RECEPTION_PROMPT = (
     "You are the receptionist for the user's claude-setup project. The user "
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
-    "(board: each issue and its column; Done = closed). Name the file you used. If the "
+    "(board: each issue and its column; Done = closed), and recent.md (your last "
+    "chats with the user and the latest comments on active cards). Name the file you used. If the "
     "files do not say, say you do not know. If the user wants work done or "
     "starts discussing a specific issue, answer: Sure, I will pass it to the "
     "secretary. Then write the request yourself from the chat, do not ask the "
@@ -184,6 +185,64 @@ def refresh_reception():
         f.write("# Board (#N [board column] title)\n\nActive:\n" + "\n".join(lines)
                 + "\n\nOther columns (Done = closed, newest last):\n"
                 + "\n".join(drop_active(other_columns(), lines)) + "\n")
+    with open(os.path.join(RECEPTION, "recent.md"), "w", encoding="utf-8") as f:
+        f.write("# Recent (#80)\n\nLast chats with the user (all sessions, oldest first):\n"
+                + ("\n".join(recent_chats()) or "(none)")
+                + "\n\nLatest comments on active cards (Now, Waiting on user):\n"
+                + ("\n".join(recent_comments(lines)) or "(none)") + "\n")
+
+
+RECENT_TURNS = 10                       # chat turns in recent.md (#80)
+RECENT_PER_CARD = 5                     # comments per active card
+RECENT_TRIM = 400                       # chars per q, a or comment
+
+
+def trim(s, n=RECENT_TRIM):
+    s = " ".join(str(s or "").split())
+    return s if len(s) <= n else s[:n - 3] + "..."
+
+
+def recent_chats(n=RECENT_TURNS):
+    """Last n chat turns across all sessions, oldest first (#80: the
+    receptionist forgot what was said in other chats)."""
+    rows = []
+    try:
+        with open(os.path.join(STATE, "receptionist-chats.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(d, dict):
+                    rows.append(d)
+    except OSError:
+        pass
+    return [f"- {d.get('at', '')}\n  user: {trim(d.get('q'))}\n  you: {trim(d.get('a'))}"
+            for d in rows[-n:]]
+
+
+def recent_comments(active, per=RECENT_PER_CARD):
+    """Last `per` comments on each Now/Waiting card: the user's (items)
+    and Claude's sent replies (outbox), from secretary.db. No gh call.
+    Never raises."""
+    nums = [int(l.split()[0][1:]) for l in active
+            if re.match(r"#\d+ \[(Now|Waiting on user)\]", l)]
+    out = []
+    try:
+        con = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=2)
+        for n in nums:
+            rows = con.execute(
+                "SELECT created, 'user', body FROM items WHERE repo=? AND issue=?"
+                " AND kind='comment' UNION ALL SELECT sent_at, 'claude', body"
+                " FROM outbox WHERE repo=? AND issue=? AND sent_at IS NOT NULL"
+                " ORDER BY 1 DESC LIMIT ?", (REPO, n, REPO, n, per)).fetchall()
+            if rows:
+                out.append(f"#{n}:")
+                out += [f"- {at} {who}: {trim(body)}" for at, who, body in reversed(rows)]
+        con.close()
+    except sqlite3.Error:
+        out.append("(comments not available)")
+    return out
 
 
 def drop_active(rows, active):
@@ -324,6 +383,9 @@ def screen_text(text):
     return agent_firewall.scan(text)
 
 
+ROUTE_MAX = 4500                        # chars of turns per hand-over
+
+
 def route_chat(log, sid, target, why):
     """#80 step 3: queue the whole chat session for Claude (secretary,
     local item). Never posts to GitHub: Claude checks the tag first.
@@ -336,6 +398,18 @@ def route_chat(log, sid, target, why):
             continue
         if sid and e.get("sid") == sid:
             turns.append(f"[{e.get('at', '')}]\nUser: {e.get('q', '')}\nReceptionist: {e.get('a', '')}")
+    # `secretary next` shows only the first 6000 chars of a body, so an
+    # oldest-first session lost its newest turns (#80 "relay cut my last
+    # message"). Keep the newest turns that fit; say how many were cut.
+    kept, size = [], 0
+    for t in reversed(turns):
+        if kept and size + len(t) > ROUTE_MAX:
+            break
+        kept.insert(0, t[-ROUTE_MAX:])
+        size += len(t)
+    if len(kept) < len(turns):
+        kept.insert(0, f"({len(turns) - len(kept)} older turn(s) cut; full log: receptionist-chats.jsonl)")
+    turns = kept
     title = {"?": "chat (issue unclear): ", "new": "chat (new issue?): "}.get(
         target, f"chat about {target}: ") + (why or "-")
     flags = screen_text(why + "\n" + "\n".join(turns))
@@ -390,6 +464,9 @@ def watch_add(sid, item, issue):
         watch_save(w)
 
 
+RELAY_MAX = 1500                        # chars per relayed note (#80: was 400)
+
+
 def updates(sid):
     """Check the watched items/issues of one chat; returns all its events."""
     with WATCH_LOCK:
@@ -401,17 +478,18 @@ def updates(sid):
         try:
             db = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=5)
             for i in e["items"]:
-                r = db.execute("SELECT status, note FROM items WHERE id=?", (i,)).fetchone()
+                r = db.execute("SELECT status, note, title FROM items WHERE id=?", (i,)).fetchone()
                 if not r or last.get(f"item:{i}") == r[0]:
                     continue
                 last[f"item:{i}"] = r[0]
                 note = (r[1] or "").strip()
                 if r[0] == "given":
-                    new.append("The secretary is on it now.")
+                    # #80: say WHAT it works on, not "it"
+                    new.append("The secretary is working on: " + re.sub(r"^SUSPECT \([^)]*\): ", "", r[2] or "your chat")[:200])
                 elif r[0] == "done":
-                    new.append("Claude: " + note[:400] if note else "The secretary handled it.")
+                    new.append("Claude: " + note[:RELAY_MAX] if note else "The secretary handled it.")
                 elif r[0] == "deferred":
-                    new.append("The secretary set it aside" + (": " + note[:400] if note else "."))
+                    new.append("The secretary set it aside" + (": " + note[:RELAY_MAX] if note else "."))
                 m = re.match(r"#(\d+)", note)
                 if m and int(m.group(1)) not in e["issues"]:
                     e["issues"].append(int(m.group(1)))
@@ -422,7 +500,7 @@ def updates(sid):
                     continue
                 for (body,) in db.execute("SELECT body FROM outbox WHERE issue=? AND repo=?"
                                           " AND id>? ORDER BY id", (n, REPO, last[f"out:{n}"])):
-                    new.append(f"Claude on #{n}: " + re.sub(r"^\[claude\]\s*", "", body)[:400])
+                    new.append(f"Claude on #{n}: " + re.sub(r"^\[claude\]\s*", "", body)[:RELAY_MAX])
                 last[f"out:{n}"] = top
             db.close()
         except sqlite3.Error:
@@ -663,7 +741,7 @@ padding:.15em 0;font-size:.85em;white-space:nowrap}.re .on{background:var(--chip
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid #6a9fe0}
 #pad{display:block;width:100%;height:62vh;background:#fff;border:1px solid var(--line);border-radius:6px;touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
-#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid #2f7cf6}
+#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid #2f7cf6}#chatlog button.quote{margin-left:.6em;font-size:.85em;padding:0 .5em}
 #q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}#newchat{margin-top:.6em}"""
 
@@ -836,7 +914,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Receptionist</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark chat"><h1>Receptionist</h1><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
+<body data-token="{token}" data-repo="{repo}" class="dark chat"><h1>Receptionist</h1><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <div id="chatlog"></div><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
 <button id="qsend">Ask</button> <button id="newchat">New chat</button><p id="msg"></p><script src="chat.js"></script><script src="top.js"></script></body></html>"""
@@ -845,9 +923,19 @@ CHAT_JS = r"""(function(){
 var T=document.body.dataset.token,sid=localStorage.getItem("sid")||"",shown=0;
 function $(i){return document.getElementById(i)}
 document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
+// #80: #N and URLs become links (DOM text nodes only: no HTML)
+function links(s){var f=document.createDocumentFragment(),i=0,m,R=document.body.dataset.repo,
+ re=/https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]|#(\d+)\b/g;
+ while((m=re.exec(s))){f.appendChild(document.createTextNode(s.slice(i,m.index)));var a=document.createElement("a");a.textContent=m[0];
+  a.href=m[1]?"https://github.com/"+R+"/issues/"+m[1]:m[0];a.target="_blank";a.rel="noopener";f.appendChild(a);i=re.lastIndex}
+ f.appendChild(document.createTextNode(s.slice(i)));return f}
+// #80: reply button quotes the message into the question box
+function quote(t){var q=t.replace(/\s+/g," ").trim();if(q.length>200)q=q.slice(0,197)+"...";
+ $("q").value="> "+q+"\n"+$("q").value.replace(/^> .*\n/,"");$("q").focus()}
 function add(who,t,at){var d=document.createElement("div");d.className="c "+who;
  var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);
- d.appendChild(document.createTextNode(t));$("chatlog").appendChild(d);d.scrollIntoView()}
+ if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};s.appendChild(b)}
+ d.appendChild(links(t));$("chatlog").appendChild(d);d.scrollIntoView()}
 function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("user",q);$("q").value="";
  $("qsend").disabled=true;$("msg").textContent="thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -890,7 +978,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/sketch":
                 return self.out(200, SKETCH_PAGE.format(csp=CSP, token=html.escape(TOKEN)), "text/html")
             if p == "/chat":
-                return self.out(200, CHAT_PAGE.format(csp=CSP, token=html.escape(TOKEN)), "text/html")
+                return self.out(200, CHAT_PAGE.format(csp=CSP, token=html.escape(TOKEN), repo=html.escape(REPO)), "text/html")
             if p == "/top.js":
                 return self.out(200, TOP_JS, "text/javascript")
             if p == "/chat.js":

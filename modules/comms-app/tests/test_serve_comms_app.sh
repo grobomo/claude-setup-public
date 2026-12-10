@@ -208,15 +208,15 @@ sq() { python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute
 check "U1 routed chat watched: sid -> item 5 + issue 80, file 600" '[ "$(stat -c %a "$W")" = 600 ] && python3 -c "import json,sys; w=json.load(open(sys.argv[1]))[sys.argv[2]]; assert w[\"items\"]==[5] and w[\"issues\"]==[80]" "$W" "$SID"'
 out=$(up)
 check "U2 no secretary DB yet: no events, no crash" '[[ "$out" == *"\"events\": []"* ]]'
-sq "create table items(id integer primary key, status text, note text)"
+sq "create table items(id integer primary key, status text, note text, title text)"
 sq "create table outbox(id integer primary key, issue int, body text, repo text)"
-sq "insert into items values(5,'waiting',null)"; sq "insert into outbox values(1,80,'[claude] old reply','o/r')"
+sq "insert into items values(5,'waiting',null,'SUSPECT (x): chat about #80: dark mode')"; sq "insert into outbox values(1,80,'[claude] old reply','o/r')"
 out=$(ev)
 check "U3 waiting + old replies: nothing shown" '[ -z "$out" ]'
 sq "update items set status='given' where id=5"; out=$(ev)
-check "U4 item given: the secretary is on it" '[[ "$out" == *"The secretary is on it now"* ]]'
+check "U4 item given: names the task, SUSPECT tag cut (#80)" '[ "$out" = "The secretary is working on: chat about #80: dark mode" ]'
 out=$(ev)
-check "U5 polling again: no duplicates" '[ "$(echo "$out" | grep -c "on it")" = 1 ]'
+check "U5 polling again: no duplicates" '[ "$(echo "$out" | grep -c "working on:")" = 1 ]'
 sq "insert into outbox values(2,80,'[claude] zoom added','o/r')"; sq "insert into outbox values(3,80,'[claude] other repo','x/y')"
 out=$(ev)
 check "U6 new reply on #80 relayed; other repo not" '[[ "$out" == *"Claude on #80: zoom added"* && "$out" != *"other repo"* ]]'
@@ -301,5 +301,66 @@ check "US2 usage: empty value ?, age shown when old (#114)" '[ "$(curl -s $U/api
 rm -f "$UC"
 check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
 check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"usage\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
+# R: recent.md for the receptionist (#80): chats + active-card comments
+mkdir -p "$T/r"; cat > "$T/r/t.py" <<'PY'
+import importlib.util as u, json, os, sqlite3, sys
+st = sys.argv[2]
+with open(os.path.join(st, "receptionist-chats.jsonl"), "w") as f:
+    for i in range(12):
+        f.write(json.dumps({"at": f"t{i}", "q": f"q{i}", "a": "a" * 900}) + "\n")
+    f.write("not json\n")
+db = sqlite3.connect(os.path.join(st, "secretary.db"))
+db.execute("create table items(repo,issue,kind,created,body)")
+db.execute("create table outbox(repo,issue,sent_at,body)")
+for i in range(4):
+    db.execute("insert into items values('o/r',2,'comment',?,?)", (f"2026-01-0{i+1}", f"u{i}"))
+    db.execute("insert into outbox values('o/r',2,?,?)", (f"2026-01-0{i+1}x", f"c{i}"))
+db.execute("insert into outbox values('o/r',2,NULL,'unsent')")
+db.execute("insert into items values('x/y',2,'comment','2026-02-01','other repo')")
+db.execute("insert into items values('o/r',1,'comment','2026-02-01','next card')")
+db.commit()
+s = u.spec_from_file_location("m", sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)
+c = m.recent_chats()
+assert len(c) == 10 and "q2" in c[0] and "q11" in c[-1], c[0]
+assert all(len(l.split("you: ")[1]) == 400 for l in c)
+r = m.recent_comments(["#1 [Next] n", "#2 [Waiting on user] w", "#9 [Now] none"])
+assert r[0] == "#2:" and len(r) == 6, r
+assert r[1].endswith("claude: c1") and r[2].endswith("user: u2") and r[-1].endswith("claude: c3"), r
+assert not any(x in "".join(r) for x in ("unsent", "other repo", "next card", "#9"))
+os.remove(os.path.join(st, "receptionist-chats.jsonl")); os.remove(os.path.join(st, "secretary.db"))
+assert m.recent_chats() == []
+assert m.recent_comments(["#2 [Now] w"]) in ([], ["(comments not available)"])
+print("ok")
+PY
+mkdir -p "$T/r/st"
+out=$(STATE_DIR=$T/r/st SECRETARY_DB=$T/r/st/secretary.db COMMS_REPO=o/r python3 -I "$T/r/t.py" "$S" "$T/r/st" 2>&1)
+check "RC1 recent.md: last 10 chats, trimmed; last 5 comments of Now/Waiting cards, sent only, this repo (#80)" '[ "$out" = ok ]'
+check "RC2 refresh writes recent.md; prompt names it (#80)" '[ -f "$T/rec/recent.md" ] && grep -q "^Last chats" "$T/rec/recent.md" && grep -q "and recent.md (your last" "$S"'
+# RC3: a long chat hand-over keeps the NEWEST turns (#80: relay cut
+# the user's last message; secretary next shows 6000 chars only)
+mkdir -p "$T/rc3"; cat > "$T/rc3/sec" <<'SH'
+#!/bin/sh
+printf '%s' "$4" > "$(dirname "$0")/body"; echo "queued: item 7"
+SH
+chmod +x "$T/rc3/sec"; cat > "$T/rc3/t.py" <<'PY'
+import importlib.util as u, json, os, sys
+d = sys.argv[2]; log = os.path.join(d, "chats.jsonl")
+with open(log, "w") as f:
+    for i in range(30):
+        f.write(json.dumps({"sid": "s1", "at": f"t{i}", "q": f"Q{i}", "a": "a" * 400}) + "\n")
+    f.write(json.dumps({"sid": "s2", "q": "OTHER", "a": "x"}) + "\n")
+sp = u.spec_from_file_location("m", sys.argv[1]); m = u.module_from_spec(sp); sp.loader.exec_module(m)
+m.SECRETARY = os.path.join(d, "sec"); m.watch_add = lambda *a: None
+assert m.route_chat(log, "s1", "#80", "why") == "#80"
+b = open(os.path.join(d, "body")).read()
+i = b.index("Q29")
+assert i < 5500, i
+assert "older turn(s) cut" in b and "Q0\n" not in b and "OTHER" not in b
+print("ok")
+PY
+out=$(STATE_DIR=$T/rc3 python3 -I "$T/rc3/t.py" "$S" "$T/rc3" 2>&1)
+check "RC3 chat hand-over keeps newest turns, notes the cut (#80)" '[ "$out" = ok ]'
+out=$(curl -s $U/chat.js); P=$(curl -s "$U/chat?token=$TOK" 2>/dev/null)
+check "RC4 chat: #N links to the repo, reply button quotes (#80)" '[[ "$out" == *"function links(s)"* && "$out" == *"d.appendChild(links(t))"* && "$out" == *"function quote(t)"* && "$out" != *"innerHTML"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

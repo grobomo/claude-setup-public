@@ -1125,3 +1125,17 @@ Check: change the file after "yes"; the pinned copy must still run
   file and its last result. Writing the test then found a real
   edge (empty key file is refused, not skipped). Check: grep the
   CI workflow for the job before claiming CI covers it.
+- **Lesson (2026-12-09): run a service's code with its env.**
+  To check #80 by hand I ran the server module with only the
+  unit's `Environment=`; its `EnvironmentFile=` was missed, so
+  COMMS_REPO was empty and the output silently said "(none)".
+  Check both: `systemctl --user show UNIT -p Environment -p
+  EnvironmentFiles`, then `set -a; . FILE; set +a` first. An
+  empty result from a live check is a reason to doubt the check.
+
+## Lesson (2026-12-09): cut the oldest, not the newest (#80)
+- A chat hand-over went oldest-first into a reader that shows
+  only the first 6000 chars, so the user's LAST message (the
+  one that matters) was lost.
+- When text must fit a limit, keep the newest part and say what
+  was cut ("N older turns cut"). Test with a long input.
