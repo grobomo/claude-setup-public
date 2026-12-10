@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Check the credential inventory (research #99, plan token-inventory).
+
+Reads a private Markdown table (never secret values), then checks:
+- each listed file exists, is owned by you, mode 600 or 400
+- expiry: a date, or a live check (claude-auth, gh-auth)
+- no unlisted credential-like files under the scan roots
+
+Inventory rows (pipe table, header row skipped):
+| name | kind | path | check | expires | can do | used by | rotate |
+kind: cred (a credential file) or ignore (a glob the scan skips).
+check: none, claude-auth, gh-auth (fixed list: no commands from
+the file). expires: YYYY-MM-DD, never, unknown, or auto (from check).
+
+Usage:
+  check-token-inventory.py [--post OWNER/REPO#N] [--all]
+  --post: comment on that issue, only when the problem list changed
+          since the last post (state file), so one problem = one post.
+  --all:  print the full report, not just problems.
+Env: TOKEN_INVENTORY, CLAUDE_BIN, GH, WARN_DAYS (default 10),
+     STATE_DIR, SCAN_ROOTS (colon list, relative to $HOME), NOW (test).
+Exit: 0 no problems, 1 problems, 2 bad usage or no inventory.
+"""
+import datetime as dt
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+INV = os.environ.get("TOKEN_INVENTORY",
+                     os.path.join(HOME, "claude-setup-private/wiki/token-inventory.md"))
+CLAUDE = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or "claude"
+GH = os.environ.get("GH", "gh")
+WARN = int(os.environ.get("WARN_DAYS", "10"))
+STATE = os.path.join(os.environ.get("STATE_DIR", os.path.join(HOME, ".local/state/claude-setup")),
+                     "token-inventory-last")
+ROOTS = os.environ.get("SCAN_ROOTS", ".config:.claude:.ssh:.local/state").split(":")
+# Names that usually hold a credential. Public keys are not secrets.
+PATTERNS = ["*token*", "*credential*", "*secret", "*secret.*", "*secrets*",
+            "hosts.yml", "id_*", "*.key", "*.pem", "*.p12", "*.env", ".netrc"]
+# Code, docs and unit files are not credential stores.
+SKIP_EXT = (".pub", ".py", ".md", ".js", ".ts", ".sh", ".html", ".service",
+            ".timer", ".txt", ".pyc")
+CHECKS = ("none", "claude-auth", "gh-auth")
+
+
+def today():
+    n = os.environ.get("NOW")
+    return dt.date.fromisoformat(n) if n else dt.date.today()
+
+
+def expand(p):
+    return os.path.join(HOME, p[2:]) if p.startswith("~/") else p
+
+
+def read_inventory(path):
+    rows = []
+    for line in open(path, encoding="utf-8"):
+        cells = [c.strip().strip("`") for c in line.strip().strip("|").split("|")]
+        if not line.lstrip().startswith("|") or len(cells) < 5:
+            continue
+        if cells[0].lower() == "name" or set(cells[0]) <= set("-: "):
+            continue
+        rows.append(dict(zip(("name", "kind", "path", "check", "expires"), cells[:5])))
+    return rows
+
+
+def run(cmd):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        return r.returncode, r.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return 127, ""
+
+
+def live_check(kind):
+    """-> (ok, expiry date or None, note). Never prints secrets."""
+    if kind == "claude-auth":
+        rc, out = run([CLAUDE, "auth", "status"])
+        try:
+            d = json.loads(out)
+        except ValueError:
+            return False, None, f"claude auth status failed (exit {rc})"
+        if not d.get("loggedIn"):
+            return False, None, "Claude is LOGGED OUT: run `claude auth login`"
+        exp = d.get("loginExpiresAt")
+        return True, dt.date.fromisoformat(exp[:10]) if exp else None, ""
+    if kind == "gh-auth":
+        rc, _ = run([GH, "auth", "status"])
+        return rc == 0, None, "" if rc == 0 else "gh is LOGGED OUT: run `gh auth login`"
+    return True, None, ""
+
+
+def check(rows):
+    problems, info, listed, ignores = [], [], set(), []
+    for r in rows:
+        if r["kind"] == "ignore":
+            ignores.append(expand(r["path"]))
+            continue
+        if r["kind"] != "cred":
+            problems.append(f"{r['name']}: unknown kind '{r['kind']}'")
+            continue
+        p = expand(r["path"])
+        listed.add(p)
+        if r["path"] not in ("", "-"):
+            try:
+                st = os.lstat(p)
+                mode = stat.S_IMODE(st.st_mode)
+                if st.st_uid != os.getuid():
+                    problems.append(f"{r['name']}: {r['path']} not owned by you")
+                if mode not in (0o600, 0o400):
+                    problems.append(f"{r['name']}: {r['path']} mode {mode:o}, want 600")
+            except FileNotFoundError:
+                problems.append(f"{r['name']}: {r['path']} is missing")
+        if r["check"] not in CHECKS:
+            problems.append(f"{r['name']}: unknown check '{r['check']}'")
+            continue
+        ok, exp, note = live_check(r["check"])
+        if not ok:
+            problems.append(f"{r['name']}: {note}")
+        e = r["expires"]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", e):
+            exp = dt.date.fromisoformat(e)
+        if exp:
+            left = (exp - today()).days
+            if left < 0:
+                problems.append(f"{r['name']}: EXPIRED {exp}")
+            elif left <= WARN:
+                problems.append(f"{r['name']}: expires {exp} ({left} days): renew")
+            info.append(f"{r['name']}: expires {exp} ({left} days)")
+        else:
+            info.append(f"{r['name']}: expires {e or 'unknown'}")
+    for root in ROOTS:
+        for d, dirs, files in os.walk(os.path.join(HOME, root)):
+            dirs[:] = [x for x in dirs if x not in (".git", "node_modules", "__pycache__")]
+            for f in files:
+                p = os.path.join(d, f)
+                if p in listed or f.endswith(SKIP_EXT):
+                    continue
+                if any(fnmatch.fnmatch(f, pat) for pat in PATTERNS) and \
+                        not any(fnmatch.fnmatch(p, g) for g in ignores):
+                    problems.append(f"unlisted: ~/{os.path.relpath(p, HOME)}")
+    return problems, info
+
+
+def post(target, problems):
+    m = re.fullmatch(r"([\w.-]+/[\w.-]+)#(\d+)", target)
+    if not m:
+        print("check-token-inventory: --post wants OWNER/REPO#N", file=sys.stderr)
+        return 2
+    key = hashlib.sha256("\n".join(sorted(problems)).encode()).hexdigest()
+    old = open(STATE).read().strip() if os.path.exists(STATE) else None
+    if key == old:
+        return 0
+    if problems:
+        body = "[claude] Token check: problems\n\n" + "\n".join(f"- {p}" for p in problems)
+    elif old is None:
+        body = "[claude] Token check: started, no problems"
+    else:
+        body = "[claude] Token check: all clear again"
+    rc, _ = run([GH, "api", f"repos/{m.group(1)}/issues/{m.group(2)}/comments",
+                 "-f", "body=" + body])
+    if rc != 0:
+        print("check-token-inventory: post failed", file=sys.stderr)
+        return 1
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE, "w") as fh:
+        fh.write(key + "\n")
+    return 0
+
+
+def main(argv):
+    target, full = None, False
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--post" and i + 1 < len(argv):
+            target, i = argv[i + 1], i + 2
+        elif argv[i] == "--all":
+            full, i = True, i + 1
+        else:
+            print(__doc__.split("Env:")[0], file=sys.stderr)
+            return 2
+    if not os.path.exists(INV):
+        print(f"check-token-inventory: no inventory at {INV}", file=sys.stderr)
+        return 2
+    problems, info = check(read_inventory(INV))
+    for p in problems:
+        print("PROBLEM:", p)
+    if full:
+        for line in info:
+            print(line)
+    if not problems:
+        print("token check: no problems")
+    prc = post(target, problems) if target else 0
+    if prc:
+        return prc
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

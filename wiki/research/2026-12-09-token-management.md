@@ -13,8 +13,14 @@ Question (2026-12-09): best practice to track every token
   https://github.blog/changelog/2026-09-21-github-enterprise-adds-credential-inventory-exports
 - Claude Code authentication (setup-token):
   https://code.claude.com/docs/en/authentication
-- Community opinion (Reddit): NOT checked. The Reddit tool
-  is for interactive sessions only; this was an unattended run.
+- Community opinion (Reddit, via the quarantined reader,
+  decision 0033; untrusted data, unverified):
+  - r/devops: rotating after a breach can stall deploys;
+    rotation alone does not remove an infostealer.
+  - r/devops: GitHub connected-app access is hard to audit
+    through the API.
+  - r/devops: canary tokens as tripwires (a vendor write-up).
+  - r/selfhosted search was off-target (nothing useful).
 
 ## What the sources say
 1. Inventory with metadata (OWASP 2.11): owner and contact,
@@ -52,4 +58,5 @@ Question (2026-12-09): best practice to track every token
   shell profile export.
 
 ## Status
-Proposal only. Waiting for the user's choice on #99.
+Built: [plan](../plans/token-inventory.md). Alerts on a private
+"Token alerts" issue. auditd watch waits for the user.

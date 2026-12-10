@@ -108,6 +108,7 @@ Plans
 - Triage of the first CIS scan (private wiki: plans/cis-scan-triage.md)
 - [PII and secret scan before publishing](plans/pii-scan-ci.md)
 - [Heartbeat + dead man's switch (#46)](plans/heartbeat.md)
+- [Token inventory and expiry alerts (#99)](plans/token-inventory.md)
 - [GitHub secretary queue (#56, draft)](plans/github-secretary.md)
 - [Secretary: queue the user's stop-reactions (#105)](plans/secretary-reactions.md)
 - [Claude Code install: verified, pinned](plans/claude-code-install.md) -- #40, method waits on user

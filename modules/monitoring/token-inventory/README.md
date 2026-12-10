@@ -1,0 +1,53 @@
+# monitoring/token-inventory
+
+Keeps a list of every credential on the server (never the value)
+and checks it every 6 hours:
+- each listed file exists, is yours, mode 600 (or 400)
+- expiry dates warn 10 days ahead (WARN_DAYS)
+- live login checks: `claude auth status` (logged in, and
+  `loginExpiresAt`), `gh auth status`
+- no unlisted credential-like files under ~/.config, ~/.claude,
+  ~/.ssh, ~/.local/state
+
+When the problem list changes it posts one comment to a PRIVATE
+GitHub issue (one problem = one post, then "all clear again").
+It runs from a systemd user timer, not from Claude, so it still
+reports when Claude's own login has expired.
+Why: research wiki/research/2026-12-09-token-management.md,
+plan wiki/plans/token-inventory.md.
+
+## First time
+1. Write the inventory (private, mode 600), default path
+   ~/claude-setup-private/wiki/token-inventory.md
+   (or set TOKEN_INVENTORY):
+
+       | name | kind | path | check | expires | can do | used by | rotate |
+       |---|---|---|---|---|---|---|---|
+       | Claude login | cred | ~/.claude/.credentials.json | claude-auth | auto | ... | ... | claude auth login |
+       | GitHub CLI | cred | ~/.config/gh/hosts.yml | gh-auth | unknown | ... | ... | gh auth refresh |
+       | tool config | ignore | ~/.config/myapp/*.env | none | - |
+
+   kind: `cred` or `ignore` (a glob the scan skips).
+   check: `none`, `claude-auth`, `gh-auth` (a fixed list; the
+   file never supplies commands). expires: YYYY-MM-DD, never,
+   unknown, or auto (from the check).
+2. Try it:
+
+       python3 -I check-token-inventory.py --all
+
+3. Install the timer:
+
+       sh install-token-inventory.sh OWNER/PRIVATE-REPO
+
+## Check it worked
+    systemctl --user list-timers check-token-inventory.timer
+    journalctl --user -u check-token-inventory -n 5 --no-pager
+and the "Token alerts" issue has a "Token check" comment.
+
+## Tests
+    bash tests/test_check_token_inventory.sh
+
+## Undo
+    systemctl --user disable --now check-token-inventory.timer
+    rm ~/.config/systemd/user/check-token-inventory.*
+    rm ~/.config/claude-setup/token-inventory.env
