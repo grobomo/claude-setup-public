@@ -1,0 +1,71 @@
+#!/bin/bash
+# Tests for tools/report-ask-answers (#123). Fixed comments,
+# no network. Run from the repo root.
+cd "$(dirname "$0")/.." || exit 1
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0; fail=0
+check() {
+  if eval "$2"; then pass=$((pass+1)); echo "PASS  $1"
+  else fail=$((fail+1)); echo "FAIL  $1"; echo "      out: $RA"; fi
+}
+I=https://api.github.com/repos/o/r/issues
+q() {  # issue, time, options[, +1 count]
+  printf '{"issue_url":"%s/%s","created_at":"%s","body":' \
+    "$I" "$1" "$2"
+  printf '"[claude] Q?\\n<!-- ask: %s -->",' "$3"
+  printf '"reactions":{"+1":%s}}' "${4:-0}"
+}
+a() {  # issue, time, body
+  printf '{"issue_url":"%s/%s","created_at":"%s","body":"%s"}' \
+    "$I" "$1" "$2" "$3"
+}
+{
+  echo "["
+  q 1 2026-12-01T10:00:00Z 'Works|Broken'; echo ","
+  a 1 2026-12-01T11:00:00Z 'Works'; echo ","
+  q 2 2026-12-01T10:00:00Z 'yes|no'; echo ","
+  a 2 2026-12-01T13:00:00Z 'Q1/2: no'; echo ","
+  q 3 2026-12-01T10:00:00Z 'Works|Broken'; echo ","
+  a 3 2026-12-01T10:30:00Z 'Works very nicely, but one thing'; echo ","
+  q 4 2026-12-01T10:00:00Z 'go ahead|wait'; echo ","
+  a 4 2026-12-01T12:00:00Z 'Why do you ask this every time'; echo ","
+  q 5 2026-12-01T10:00:00Z 'go ahead|wait' 1; echo ","
+  q 6 2026-12-01T10:00:00Z 'go ahead|wait'; echo ","
+  q 7 2026-11-01T10:00:00Z 'old|question'; echo ","
+  a 8 2026-12-01T10:00:00Z 'no marker <!-- ask: x|y -->'
+  echo "]"
+} > "$T/c.json"
+R=tools/report-ask-answers
+RA=$(python3 -c 'import json,sys;json.load(open(sys.argv[1]))' "$T/c.json" 2>&1)
+check "R0 fixture is valid JSON" '[ -z "$RA" ]'
+RA=$($R --file "$T/c.json" --days 0)
+check "R1 counts every question (user marker ignored)" \
+  '[[ "$RA" == *"Questions (all time): 7"* ]]'
+check "R2 exact first option" '[[ "$RA" == *"my 1st pick: 1 "* ]]'
+check "R3 other option, Qn/m prefix stripped" \
+  '[[ "$RA" == *"other option: 1 "* ]]'
+check "R4 typed but starts like an option" \
+  '[[ "$RA" == *"typed, like option: 1 "* ]]'
+check "R5 typed, different" '[[ "$RA" == *"typed, different: 1 "* ]]'
+check "R6 +1 with no text = thumbs-up" \
+  '[[ "$RA" == *"thumbs-up (1st): 1 "* ]]'
+check "R7 no answer, no +1 = open (2 incl. old)" \
+  '[[ "$RA" == *"no answer yet: 2 "* ]]'
+check "R8 median answer time (1, 3, 0.5, 2 h)" \
+  '[[ "$RA" == *"Median answer: 1.5 h"* ]]'
+check "R9 typed answers listed with issue number" \
+  '[[ "$RA" == *"- #4 Why do you ask"* ]]'
+check "R10 fits 38 columns" '[ -z "$(awk "length>38" <<<"$RA")" ]'
+RA=$(echo '[]' > "$T/e.json"; $R --file "$T/e.json" --days 7)
+check "R11 --days: empty window says 0" \
+  '[[ "$RA" == "Questions (last 7 days): 0" ]]'
+RA=$($R --file "$T/c.json" --days 100000 | head -1)
+check "R12 --days includes questions in the window" \
+  '[[ "$RA" == *": 7" ]]'
+RA=$($R --file "$T/c.json" --days 1 | head -1)
+check "R14 --days leaves out older questions" \
+  '[[ "$RA" == *": 0" ]]'
+RA=$($R --bogus 2>&1; echo "rc=$?")
+check "R13 unknown argument fails" '[[ "$RA" == *"rc=2" ]]'
+echo "---"; echo "passed $pass, failed $fail"
+[ "$fail" = 0 ]

@@ -1,6 +1,6 @@
 # Plan: pictures in the todo app answer box (#120)
 
-Status: building 2026-12-10 CST. Card: claude-comms#120.
+Status: shipped 2026-12-10 CST. Card: claude-comms#120.
 
 ## Why
 The user (#68) could not show me what a GitHub page looked

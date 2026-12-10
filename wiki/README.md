@@ -137,7 +137,8 @@ Plans
 - [Board columns move by themselves (#87)](plans/board-auto-columns.md) -- Now = the item being worked on
 - [Visual QA: phone screenshots (#92)](plans/visual-qa-screenshots.md) -- building
 - [QA watch before Done (#83)](plans/qa-watch.md) -- Verify column, 24 h watch
-- [Pictures in the todo app (#120)](plans/comms-app-pictures.md) -- building
+- [Pictures in the todo app (#120)](plans/comms-app-pictures.md) -- shipped
+- [Learn from answer-button picks (#123)](plans/ask-answer-analytics.md) -- shipped
 - [Checking GitHub pages for the user (#121)](plans/check-github-pages.md) -- proposed
 
 Research

@@ -1271,3 +1271,22 @@ fails (onerror); no JS error, no console hint in tests.
   real browser test did.
 Source: developer.mozilla.org/en-US/docs/Web/HTTP/Reference/
 Headers/Content-Security-Policy/img-src
+
+## Lesson: a browser test must check the API reply (#122)
+The #122 test clicked a reaction on a fake comment that had
+no id. The server answered 400, nothing reloaded, and the
+test timed out far away with no hint why.
+- Wrap the click in `page.expect_response(...)` and fail on a
+  status other than 200: the error then names the real cause.
+- Fake data must be as complete as real data (ids included).
+Source: playwright.dev/python/docs/api/class-page
+(expect_response); CI run on 7eaa9e5.
+
+## Lesson: a timer can break a "tree unchanged" check
+tools/ship refuses to push when files change while it runs.
+The hourly usage timer rewrites wiki/usage.md and its chart,
+so a ship running across the hour fails (seen 2026-12-10:
+timer 15:01:21, ship failed 15:01:31).
+- Not a bug: the guard works. Rerun `tools/ship --plan`.
+- Expect the usage files in the next ship's file list.
+Source: `systemctl --user list-timers`; tools/ship line ~303.
