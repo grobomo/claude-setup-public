@@ -326,6 +326,7 @@ UNITEOF
     grep '^\$ gsu-file' "$P" > "$W/filelines" || true
     while IFS= read -r line; do
       set -f; set -- $line; set +f   # split on spaces, no globbing
+      shift  # drop the leading "$": now gsu-file NAME SHA256 PATH
       [ $# -eq 4 ] && printf '%s\n' "$2" | grep -qxE '[A-Za-z0-9._-]{1,64}' \
         && printf '%s\n' "$3" | grep -qxE '[0-9a-f]{64}' && case $4 in /*) true;; *) false;; esac \
         || fail "Bad gsu-file line:" "$line" "(NAME SHA256 /PATH)"
