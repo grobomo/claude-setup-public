@@ -201,6 +201,7 @@ jobs:
           sudo -V | head -n 1
       - run: bash modules/claude/sudo-window/tests/test_post_sudo_audits.sh
       - run: bash modules/claude/sudo-window/tests/test_gsu_commands.sh
+      - run: bash modules/claude/sudo-window/tests/test_watch_gsu_runs.sh
       - run: sudo CI=true bash modules/claude/sudo-window/tests/test_claude_sudo_window.sh
 
   heartbeat:

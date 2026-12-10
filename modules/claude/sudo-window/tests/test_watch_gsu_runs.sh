@@ -39,5 +39,19 @@ mk 20261209-150000 '== step 1 (gsu-run): x\n== step 1 exit 1\n'
 run; rc=$?
 check "W7 queue fails: exit 1, run not marked seen" '[ $rc -eq 1 ] && ! grep -q 20261209-150000 "$T/st/gsu-watch-seen"'
 
+# Installer (#97): units written, no systemctl (NO_SYSTEMCTL=1).
+I=$(cd "$(dirname "$0")/.." && pwd)/install-watch-gsu-runs.sh
+U=$T/units; N=claude-watch-gsu-runs
+out=$(UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$I" 2>&1)
+check "I1 installer writes service + timer" '[ -f "$U/$N.service" ] && [ -f "$U/$N.timer" ]'
+check "I2 service runs the watcher isolated (-I)" 'grep -q "^ExecStart=.* -I .*/watch-gsu-runs.py$" "$U/$N.service"'
+check "I3 timer every minute" 'grep -q "^OnCalendar=minutely$" "$U/$N.timer"'
+if command -v systemd-analyze >/dev/null; then
+  out=$(XDG_RUNTIME_DIR=$(mktemp -d) systemd-analyze --user verify "$U/$N.service" "$U/$N.timer" 2>&1)
+  check "I4 systemd-analyze verify clean" '[ -z "$out" ]'
+fi
+out=$(UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$I" undo 2>&1)
+check "I5 undo removes both units" '[ ! -e "$U/$N.service" ] && [ ! -e "$U/$N.timer" ]'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

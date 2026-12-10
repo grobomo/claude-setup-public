@@ -19,7 +19,7 @@ def shots(page, mode):
     page.wait_for_selector("#list li")
     snap("1-list")
     page.click("#new"); snap("2-new-issue"); page.click("#newclose")
-    page.click("#list li:has-text('needs you')")
+    page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread")
     # #176: links in comments (URL, owner/repo#N to GitHub, #N in-app).
     hrefs = page.evaluate("[...document.querySelectorAll('#comments a')].map(a=>a.getAttribute('href'))")
@@ -29,7 +29,7 @@ def shots(page, mode):
     with page.expect_request("**/api/issue/4"):
         page.click("#comments a >> text=#4")
     page.goto(base + "/"); page.wait_for_selector("#list li")
-    page.click("#list li:has-text('needs you')")
+    page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     page.click("#close")
     page.click("#gear"); snap("4-settings"); page.click("#setclose")
@@ -62,7 +62,7 @@ def shots(page, mode):
     # #88: conversation view: top button is "<", Back button under
     # the chat closes the thread.
     page.evaluate("localStorage.setItem('conv','1')"); page.reload()
-    page.click("#list li:has-text('needs you')")
+    page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     if page.inner_text("#close") != "<":
         raise SystemExit("conv view: top button is not <")
@@ -71,7 +71,7 @@ def shots(page, mode):
     if not page.is_hidden("#modal"):
         raise SystemExit("Back button did not close the thread")
     # #103: after Send both back buttons must still be on screen.
-    page.click("#list li:has-text('needs you')")
+    page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     page.fill("#text", "a test reply"); page.click("#send")
     page.wait_for_timeout(1500); snap("10-conv-sent")

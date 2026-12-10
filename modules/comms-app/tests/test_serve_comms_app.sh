@@ -22,7 +22,7 @@ import json, os, sys, time
 open(os.environ["CL_ARGS"], "w").write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd()}))
 q = sys.argv[sys.argv.index("-p") + 1]
 if "SLOW" in q: time.sleep(2)
-if "FAIL" in q: sys.exit(1)
+if "FAIL" in q: print("API Error: 401 fake auth", file=sys.stderr); sys.exit(1)
 res = "port 8080 (wiki/a.md)"
 if "ROUTEBAD" in q: res = "noted\nROUTE: soon"
 elif "ROUTENEW" in q: res = "I will pass this on.\nROUTE: new wants dark mode"
@@ -152,7 +152,9 @@ check "C7 chat logged privately with tokens" '[ "$(stat -c %a "$T/st/receptionis
 out=$(ch "{\"text\":\"more\",\"sid\":\"11111111-2222-3333-4444-555555555555\",\"token\":\"$TOK\"}")
 check "C8 follow-up with a valid sid: --resume it" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; assert a[a.index(\"--resume\")+1]==\"11111111-2222-3333-4444-555555555555\"" "$CL_ARGS"'
 out=$(ch "{\"text\":\"FAIL\",\"token\":\"$TOK\"}")
-check "C9 Claude fails: 502" '[ "${out##*$'"'"'\n'"'"'}" = 502 ]'
+check "C9 Claude fails: 502, reason shown and logged (#83)" '[ "${out##*$'"'"'\n'"'"'}" = 502 ] && [[ "$out" == *"exit 1: API Error: 401 fake auth"* ]] && grep -q "receptionist failed: exit 1: API Error: 401" "$T/log"'
+check "C9c reply bar covers gap below it (#103)" 'grep -q "box-shadow:0 1.5em 0 var(--card)" "$S"'
+check "C9b claude stdin closed (no 3 s wait, #83)" 'grep -q "stdin=subprocess.DEVNULL" "$S"'
 ch "{\"text\":\"SLOW\",\"token\":\"$TOK\"}" > "$T/slow" & SP=$!; sleep 0.6
 out=$(ch "{\"text\":\"second\",\"token\":\"$TOK\"}"); wait $SP
 check "C10 one chat at a time: second gets 429 (busy)" '[ "${out##*$'"'"'\n'"'"'}" = 429 ] && [ "$(tail -1 "$T/slow")" = 200 ]'

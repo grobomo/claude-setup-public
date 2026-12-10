@@ -239,6 +239,20 @@ def chat_history(sid):
     return rows
 
 
+def chat_error(r):
+    """One short line on why a claude run failed (#83): the result
+    text of a JSON error, else the last stderr line."""
+    try:
+        d = json.loads(r.stdout)
+        msg = d.get("result") if isinstance(d, dict) else None
+    except ValueError:
+        msg = None
+    lines = [x for x in (r.stderr or "").splitlines() if x.strip()]
+    msg = msg or (lines[-1] if lines else "")
+    msg = " ".join(str(msg).split())[:200]
+    return f"exit {r.returncode}" + (f": {msg}" if msg else "")
+
+
 def chat(text, sid):
     """Ask the receptionist. Returns (http code, dict)."""
     if not CHAT_LOCK.acquire(blocking=False):
@@ -262,14 +276,18 @@ def chat(text, sid):
         if UUID.fullmatch(sid):
             cmd += ["--resume", sid]
         try:
-            r = subprocess.run(cmd, cwd=RECEPTION, capture_output=True, text=True, timeout=150)
+            r = subprocess.run(cmd, cwd=RECEPTION, stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=150)
             d = json.loads(r.stdout) if r.returncode == 0 else None
         except subprocess.TimeoutExpired:
             return 504, {"error": "no answer in 150 s"}
         except ValueError:
             d = None
         if not isinstance(d, dict) or "result" not in d:
-            return 502, {"error": "receptionist failed"}
+            # #83: say why (the error text was dropped before).
+            why = chat_error(r)
+            print(f"comms-app: receptionist failed: {why}", file=sys.stderr)
+            return 502, {"error": "receptionist failed: " + why}
         tags = ROUTE.findall(d["result"])
         answer = ROUTE.sub("", d["result"]).strip()
         routed, why = "", ""
@@ -607,7 +625,7 @@ body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;paddin
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
 #back{display:none}
-#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1}#frow{display:flex;gap:.4em}#frow #send{flex:2 1 0;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}
+#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#frow #send{flex:2 1 0;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}
 body.conv #back{display:block;flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:0;border-radius:.6em;background:var(--chipon);color:#2f7cf6}
 #setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}

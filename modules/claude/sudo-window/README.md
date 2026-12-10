@@ -112,3 +112,16 @@ root. Independent records: auditd `rootcmd` rules (hardening/logging),
 and later off-box forwarding (decision 0015).
 Test: tests/test_claude_sudo_window.sh, CI only (makes a user, needs
 root + systemd).
+
+## Failed runs reach Claude at once (#97)
+`watch-gsu-runs.py` reads the run logs every minute (user timer,
+no root) and queues a failed run as a secretary item: a run step
+that exits non-zero, or a STOPPED run (a failed gsu-check is a
+normal gate). Claude then writes a fix plan and asks you for a
+new yes. It never runs anything itself.
+
+    sh install-watch-gsu-runs.sh        install or update
+    sh install-watch-gsu-runs.sh undo   remove
+
+Check: `systemctl --user list-timers claude-watch-gsu-runs.timer`.
+Test: tests/test_watch_gsu_runs.sh (fake logs + fake secretary).
