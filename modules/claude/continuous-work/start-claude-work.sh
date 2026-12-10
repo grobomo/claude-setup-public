@@ -18,7 +18,8 @@
 # Also waits while a package manager (dnf, apt, apk) is running.
 # Env (tests): CLAUDE_LOCK, CL_CMD, TMUX_SOCKET, WORK_SESSION, STATE_DIR,
 # PROJECT_DIR, MAX_STARTS (3), WINDOW_SECS (3600), PAUSE_MINS (60),
-# BUSY_PATTERN (pgrep -x pattern of package managers).
+# BUSY_PATTERN (pgrep -x pattern of package managers),
+# MEMORY_HIGH (700M; soft cap on the tmux scope).
 set -eu
 LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
 STATE=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -103,8 +104,10 @@ MSG="Fresh session started by start-claude-work at $(date '+%F %H:%M %Z'). Read 
 if [ -n "$REUSE" ]; then
   tm respawn-pane -k -t "$S" -c "$P" "$CL" "$MSG"
 elif [ -z "${TMUX_SOCKET:-}" ] && systemd-run --user --scope --quiet true >/dev/null 2>&1; then
+  # Soft memory cap (#107 step A): over MEMORY_HIGH the kernel reclaims
+  # and slows this Claude instead of freezing the server.
   systemd-run --user --scope --quiet --unit="claude-work-tmux-$now" \
-    tmux new-session -d -s "$S" -c "$P" "$CL" "$MSG"
+    -p MemoryHigh="${MEMORY_HIGH:-700M}" tmux new-session -d -s "$S" -c "$P" "$CL" "$MSG"
 else
   tm new-session -d -s "$S" -c "$P" "$CL" "$MSG"
 fi

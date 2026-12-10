@@ -325,11 +325,17 @@ UNITEOF
     mkdir "$W/files"; fl=""
     grep '^\$ gsu-file' "$P" > "$W/filelines" || true
     while IFS= read -r line; do
-      set -f; set -- $line; set +f   # split on spaces, no globbing
+      set -f   # split on spaces on purpose, no globbing
+      # shellcheck disable=SC2086
+      set -- $line
+      set +f
       shift  # drop the leading "$": now gsu-file NAME SHA256 PATH
-      [ $# -eq 4 ] && printf '%s\n' "$2" | grep -qxE '[A-Za-z0-9._-]{1,64}' \
-        && printf '%s\n' "$3" | grep -qxE '[0-9a-f]{64}' && case $4 in /*) true;; *) false;; esac \
-        || fail "Bad gsu-file line:" "$line" "(NAME SHA256 /PATH)"
+      okl=no
+      if [ $# -eq 4 ] && printf '%s\n' "$2" | grep -qxE '[A-Za-z0-9._-]{1,64}' \
+        && printf '%s\n' "$3" | grep -qxE '[0-9a-f]{64}'; then
+        case $4 in /*) okl=yes;; esac
+      fi
+      [ "$okl" = yes ] || fail "Bad gsu-file line:" "$line" "(NAME SHA256 /PATH)"
       [ ! -e "$W/files/$2" ] || fail "gsu-file name used twice: $2"
       # read as the user (a planted link cannot reach root-only files);
       # at most 10 MB

@@ -200,10 +200,15 @@ check "43 gsu-file: hash mismatch (file changed before grant) refused, nothing r
 plan "\$ gsu-file pin $hf pin.sh\n\$ gsu-run true\n"
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "44 gsu-file: relative path refused" '[ $rc -eq 1 ] && [[ "$out" == *"Bad gsu-file line"* ]]'
-hs=$(sha256sum /etc/shadow | cut -d' ' -f1)
-plan "\$ gsu-file sh $hs /etc/shadow\n\$ gsu-run cat \$GSU_FILES/sh\n"
+# CI 2026-12-09: the user read /etc/shadow (hash OK). Use a file
+# we control; log why for the record.
+ls -l /etc/shadow; id "$U"
+echo secret > /etc/csw-secret; chmod 600 /etc/csw-secret
+hs=$(sha256sum /etc/csw-secret | cut -d' ' -f1)
+plan "\$ gsu-file sh $hs /etc/csw-secret\n\$ gsu-run cat \$GSU_FILES/sh\n"
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "45 gsu-file: read as the user, root-only file refused" '[ $rc -eq 1 ] && [[ "$out" == *"hash does not match"* ]]'
+rm -f /etc/csw-secret
 plan '$ gsu-run { pwd; env; } > /etc/csw-env\n'
 out=$(cd /tmp && echo yes | CSW_LEAK=1 $B grant 1 2>&1); rc=$?
 out="$out $(cat /etc/csw-env 2>&1)"

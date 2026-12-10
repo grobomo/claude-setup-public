@@ -1,5 +1,6 @@
 #!/bin/bash
 # Tests watch-gsu-runs.py with a fake log root and a fake secretary.
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 W=$(cd "$(dirname "$0")/.." && pwd)/watch-gsu-runs.py
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
@@ -14,11 +15,11 @@ mk() {  # mk RUN LOGTEXT [done]
 }
 run() { out=$(python3 -I "$W" 2>&1); }
 
-mk 20261209-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done
+mk 20261209-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
 run; check "W1 ok run: nothing queued" '[ ! -s "$T/q" ]'
 check "W1b finished ok run marked seen" 'grep -q 20261209-100000 "$T/st/gsu-watch-seen"'
 
-mk 20261209-110000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done
+mk 20261209-110000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
 run; check "W2 failed gsu-check is a gate: nothing queued" '[ ! -s "$T/q" ]'
 
 mk 20261209-120000 '== step 1 (gsu-run): true\n== step 1 exit 0\n== step 2 (gsu-run): nosuch\nsh: nosuch: not found\n== step 2 exit 127\n'
@@ -36,7 +37,7 @@ run; check "W6b fails later: queued on the next pass" 'grep -q "20261209-140000 
 printf '#!/bin/sh\nexit 1\n' > "$T/sec"
 mk 20261209-150000 '== step 1 (gsu-run): x\n== step 1 exit 1\n'
 run; rc=$?
-check "W7 queue fails: exit 1, run not marked seen" '! grep -q 20261209-150000 "$T/st/gsu-watch-seen"'
+check "W7 queue fails: exit 1, run not marked seen" '[ $rc -eq 1 ] && ! grep -q 20261209-150000 "$T/st/gsu-watch-seen"'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

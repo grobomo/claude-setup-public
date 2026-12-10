@@ -221,6 +221,7 @@ jobs:
       - run: bash modules/monitoring/security-digest/tests/test_security_digest.sh
       - run: shellcheck modules/monitoring/token-inventory/*.sh modules/monitoring/token-inventory/tests/*.sh
       - run: bash modules/monitoring/token-inventory/tests/test_check_token_inventory.sh
+      - run: bash modules/monitoring/token-inventory/tests/test_make_token_audit_rules.sh
 
   secretary:
     runs-on: ubuntu-latest
