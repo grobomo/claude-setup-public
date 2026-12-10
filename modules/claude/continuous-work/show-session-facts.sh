@@ -71,6 +71,9 @@ cl=""
 for p in /proc/[0-9]*; do
   [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
   [ "$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)" = daemon ] && continue
+  # A child of a Claude (helper it spawns) is not a second session.
+  pp=$(awk '/^PPid:/ {print $2}' "$p/status" 2>/dev/null)
+  [ "$(cat "/proc/$pp/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] && continue
   cl="$cl ${p#/proc/}"
 done
 n=$(echo "$cl" | wc -w)

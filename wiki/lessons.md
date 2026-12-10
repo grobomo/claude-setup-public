@@ -1180,3 +1180,10 @@ The plan was "install Claude Code for the new account". `rpm -q
 claude-code` showed it was already installed for all users
 (/usr/bin/claude), so the real work was only the first-run
 screens. Check the current state first; it can shrink the job.
+
+## Lesson: counting processes by name counts helpers too
+The start hook warned "2 Claude sessions running". The second pid
+started after the session and was gone seconds later: a helper
+child of the same Claude. Counting by process name alone counts
+children too; skip a process whose parent has the same name.
+Check a warning (`ps -o pid,ppid,etime`) before acting on it.
