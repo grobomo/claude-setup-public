@@ -32,6 +32,9 @@ and the "Security digest" issue has a new comment.
 - For the audit lines: your user can read /var/log/audit
   (auditd.conf log_group; man auditd.conf). Otherwise those lines
   say "could not read the audit log".
+  To grant it (as root, once; then log in again or reboot):
+      sudo sh setup-audit-log-reader-group.sh USER
+  (group auditread, read only; no sudo rights for USER).
 - The repo must be PRIVATE (the installer refuses a public one: the
   digest holds IPs and usernames).
 

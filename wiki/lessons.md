@@ -1200,3 +1200,19 @@ refresh time. The server stamped each update when the page next
 polled, and a phone tab in the background does not poll. Use the
 time stored with the event (DB `closed_at`, outbox `created`); if
 none is kept, say "seen HH:MM" so nobody reads it as the real time.
+
+## Lesson: an alarm must know what was planned (#99)
+The sudo audit alerted on /etc/group after a plan that said
+`groupadd`. Correct change, false alarm. False alarms train people
+to ignore alarms. Fix: compare the change with the approved plan
+(the command that ran is a known editor of that file) and alert
+only on what the plan does not explain. Keep the rule narrow:
+`sh -c ...` and sudoers never count as explained.
+
+## Lesson: test data copied from a real log carries real names (#99)
+I built a test case from the real audit log and kept a real login
+name in it. The privacy review before push caught it.
+- Reuse the *shape* of real data, never its values: swap names,
+  hosts and IPs for placeholders (USER1, 203.0.113.5) while copying.
+- Check: the ship privacy review, or grep the test for the names
+  in `getent passwd`.

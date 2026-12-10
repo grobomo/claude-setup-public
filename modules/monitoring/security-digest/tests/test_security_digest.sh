@@ -23,6 +23,8 @@ case "$*" in *tokenread*)
   [ "$(cat "$TMODE" 2>/dev/null)" = hit ] || { echo "<no matches>" >&2; exit 1; }
   printf 'type=SYSCALL msg=audit(1.1:5): arch=c000003e syscall=257 success=yes exit=3 comm="cat" exe="/usr/bin/cat" key="tokenread"\n'
   printf 'type=SYSCALL msg=audit(1.1:6): arch=c000003e syscall=257 success=yes exit=3 comm="cat" exe="/usr/bin/cat" key="tokenread"\n'
+  printf 'type=SYSCALL msg=audit(1.1:7): arch=c000003e syscall=44 success=yes exit=1104 comm="auditctl" exe="/usr/sbin/auditctl" key=(null)\n'
+  printf 'type=CONFIG_CHANGE msg=audit(1.1:7): auid=1000 ses=9 op=add_rule key="tokenread" list=4 res=1\n'
   exit 0 ;;
 esac
 printf 'type=SYSCALL msg=audit(1.1:2): arch=c000003e syscall=59 success=yes exit=0 comm="dnf" exe="/usr/bin/python3.12" key="rootcmd"\n'
@@ -74,6 +76,7 @@ check "17 no token reads: line says 0" 'grep -q "token reads by others (audit): 
 check "18 asks ausearch for key tokenread" 'grep -q -- "-k tokenread -ts" "$T/aargs"'
 echo hit > "$T/tmode"; out=$($P)
 check "19 token reads: count 2, program, how to check" 'grep -q "token reads by others (audit): 2 -- 0 is normal" "$BODY" && grep -q "/usr/bin/cat: 2" "$BODY"'
+check "19b rule load (CONFIG_CHANGE) is not a read" '! grep -q auditctl "$BODY"'
 check "20 root commands line not mixed up with tokens" 'grep -q "by logged-in users): 3" "$BODY"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

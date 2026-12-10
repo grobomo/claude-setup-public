@@ -58,7 +58,12 @@ def audit_hits(ausearch, key):
         return 0, collections.Counter()
     if r.returncode != 0:
         return None
-    exes = collections.Counter(re.findall(r'^type=SYSCALL .*? exe="([^"]+)"', r.stdout, re.M))
+    # an audit rule being loaded (auditctl at boot or auditd restart)
+    # is a CONFIG_CHANGE event, not a use of the file: skip it (#99)
+    rules = set(re.findall(r'^type=CONFIG_CHANGE msg=audit\(([^)]+)\)', r.stdout, re.M))
+    exes = collections.Counter(
+        exe for ev, exe in re.findall(r'^type=SYSCALL msg=audit\(([^)]+)\).*? exe="([^"]+)"',
+                                      r.stdout, re.M) if ev not in rules)
     return sum(exes.values()), exes
 
 

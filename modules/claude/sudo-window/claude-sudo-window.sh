@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v9
+# claude-sudo-window.sh v10
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -36,6 +36,8 @@
 #   read run.log live and stop a run with ~/.local/state/claude-setup/
 #   gsu-stop (README).
 #   v8 (#8): "$ gsu-important TEXT" = a warning box (not run).
+#   v10 (#119): "$ gsu-user-action TEXT" = a step the user does
+#   themselves (exact command; not run), shown as "YOUR TURN".
 #   v9 (#106 audit): "$ gsu-file NAME SHA256 PATH" pins a file: at
 #   grant, before the plan is shown, PATH is read as the user into a
 #   root-owned copy and its SHA256 checked (mismatch = plan refused).
@@ -60,7 +62,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v9
+VER=v10
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -74,15 +76,23 @@ fail() { box "PROBLEM:" "$@"; exit 1; }
 # v8 (#8, user request 2026-12-09): "$ gsu-important TEXT" lines (what
 # breaks, why, what the user must do) are shown in a "!!" box right
 # before "Type yes" and again after a run that worked. Never run.
-important() {
-  # $1 is inside root's private mktemp -d folder (v9: no guessable
-  # sibling file in /tmp)
-  grep '^\$ gsu-important ' "$1" | sed 's/^\$ gsu-important //' > "$1.imp" || true
+# v10 (#119): two kinds. gsu-important = for awareness (nothing to
+# do); "$ gsu-user-action TEXT" = what the user must do themselves,
+# exact commands. Both shown before yes and after a run that worked.
+notes() {
+  # $1 plan (inside root's private mktemp -d folder, v9: no guessable
+  # sibling file in /tmp), $2 line kind, $3 box title
+  grep "^\\\$ $2 " "$1" | sed "s/^\\\$ $2 //" > "$1.imp" || true
   [ -s "$1.imp" ] || { rm -f "$1.imp"; return 0; }
-  echo; echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"; echo "!! IMPORTANT ${2:-}"; echo "!!"
+  echo; echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"; echo "!! $3"; echo "!!"
   while IFS= read -r t; do echo "!! $t"; done < "$1.imp"
   echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"; rm -f "$1.imp"
 }
+# before yes: what will happen / what you will do; after: do it now
+notes_before() { notes "$1" gsu-important "IMPORTANT (read before yes)"
+  notes "$1" gsu-user-action "AFTER THE RUN, YOU WILL DO:"; }
+notes_after() { notes "$1" gsu-important "IMPORTANT"
+  notes "$1" gsu-user-action "YOUR TURN (do this now)"; }
 
 [ "$(id -u)" = 0 ] || fail "Run with sudo."
 CMD=${1:-status}
@@ -196,6 +206,29 @@ run_steps() {
   return 0
 }
 
+# step_words DIR: first word (no folder) of every command that ran:
+# plan steps in run.log ("== step N (kind): CMD"; skipped steps
+# are "== step N skipped", so not matched) and sudo commands.
+step_words() {
+  { sed -n 's/^== step [0-9]* ([^)]*): //p' "$1/run.log" 2>/dev/null
+    cat "$1/sudo-commands.txt" 2>/dev/null
+  } | awk '{print $1}' | sed 's|^.*/||' | sort -u
+}
+
+# explained_by FILE WORDS: print the command that explains a change
+# to FILE, or fail. "sh -c ..." never explains anything. sudoers and
+# authorized_keys are never explained: they always alert.
+explained_by() {
+  case "$1" in
+    /etc/group|/etc/gshadow) w="groupadd groupmod groupdel useradd usermod userdel gpasswd" ;;
+    /etc/passwd) w="useradd usermod userdel chsh chfn" ;;
+    /etc/shadow) w="useradd usermod userdel passwd chpasswd chage" ;;
+    *) return 1 ;;
+  esac
+  for x in $w; do grep -qxF "$x" "$2" && { echo "$x"; return 0; }; done
+  return 1
+}
+
 audit() {
   set +e   # an audit must finish even if one check fails
   ts=$1; start=$2; why=$3; D=$LOGROOT/$ts; U=$(user_of); A=$D/audit.md
@@ -227,9 +260,17 @@ audit() {
     find /etc -xdev -newer "$D/start.stamp" 2>/dev/null | sed 's/^/    /' | head -n 100
     echo
     echo "## Sensitive files changed"
-    for f in /etc/passwd /etc/shadow /etc/group /etc/sudoers /root/.ssh/authorized_keys \
+    # v10 (#99): a change is "planned" only if a command that ran
+    # (plan step or sudo) is a known editor of that file. Anything
+    # else stays CHANGED and raises the alert.
+    step_words "$D" > "$D/cmdwords.txt"
+    for f in /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/sudoers \
+             /root/.ssh/authorized_keys \
              "$(getent passwd "$U" | cut -d: -f6)/.ssh/authorized_keys"; do
-      [ "$f" -nt "$D/start.stamp" ] && echo "    CHANGED: $f"
+      [ "$f" -nt "$D/start.stamp" ] || continue
+      if by=$(explained_by "$f" "$D/cmdwords.txt"); then
+        echo "    changed (planned: $by): $f"
+      else echo "    CHANGED: $f"; fi
     done
     for f in /etc/sudoers.d/*; do [ -e "$f" ] && echo "    sudoers.d: ${f##*/}"; done
     echo
@@ -353,7 +394,7 @@ UNITEOF
     [ "$nrun" -gt 0 ] && q="Run the $nrun gsu-run step(s) as root"
     [ "$nrun" -gt 0 ] && [ "$nsudo" -gt 0 ] && q="$q, then open a $MIN-minute window for $U?"
     [ "$nrun" -gt 0 ] && [ "$nsudo" -eq 0 ] && q="$q (no window: the plan has no \$ sudo lines)?"
-    important "$P" "(read before yes)"
+    notes_before "$P"
     say "" "$LINE" "$q" "Type yes:"
     read -r ans || ans=""
     # v6: a stop file left from before must not stop this run
@@ -383,9 +424,9 @@ UNITEOF
         exit 4
       fi
       if [ "$nsudo" -eq 0 ]; then
-        audit "$ts" "$start" "gsu-run only, no window"
-        box "ALL $nrun STEP(S) DONE." "No window (none planned)."
-        important "$P" "(do this now)"
+        audit "$ts" "$start" "gsu-run steps only"
+        box "ALL $nrun STEP(S) DONE."
+        notes_after "$P"
         exit 0
       fi
     fi
@@ -409,7 +450,7 @@ UNITEOF
       || { rm -f "$SUDOERS" "$MARK" "$OPEN"; fail "Could not schedule expiry;" "grant removed."; }
     logger -t "$NAME" "window opened for $U, $MIN min, plan $D/plan.md"
     box "WINDOW OPEN: $MIN min" "until $(date -d "@$((start + MIN * 60))" '+%H:%M:%S')" "Close early:" "sudo $NAME expire"
-    important "$P" "(do this now)"
+    notes_after "$P"
     ;;
   expire) expire "${2:-manual}" ;;
   status)

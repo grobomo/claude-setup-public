@@ -45,6 +45,18 @@ How a window works:
    that breaks something for you: what changes, why, what you do.
        $ gsu-important After gsu: set VPN DNS to 203.0.113.1
        $ gsu-important because the todo and wiki move there.
+   v10 (#99): the audit names the command behind a change to
+   /etc/group, gshadow, passwd or shadow ("changed (planned:
+   groupadd)"). Only changes no planned command explains say
+   CHANGED and raise the alert. sudoers/authorized_keys always
+   alert; "sh -c ..." never explains. Tests: test_audit_explain.sh
+   v10 (#119): gsu-important is for awareness only ("IMPORTANT").
+   Things you must do yourself go in `$ gsu-user-action TEXT`
+   lines, one exact command each (not run): shown before "Type
+   yes" ("AFTER THE RUN, YOU WILL DO") and after a run that
+   worked ("YOUR TURN (do this now)"). The leftover "No window
+   (none planned)" line is gone.
+       $ gsu-user-action sudo -iu claude2
    v9 (#106): a step never runs a file Claude can still edit. Pin it:
        $ gsu-file NAME SHA256 /abs/path
        $ gsu-run sh $GSU_FILES/NAME

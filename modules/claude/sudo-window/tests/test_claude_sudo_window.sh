@@ -97,7 +97,10 @@ out=$($B expire manual 2>&1)
 check "19c audit lists the gsu-run steps, never the private output" 'grep -q "Run by gsu" "$S/sudo-audit-latest.md" && grep -q "step 1 exit 0" "$S/sudo-audit-latest.md" && ! grep -q SECRET-42 "$S/sudo-audit-latest.md"'
 plan '$ gsu-important VPN moves to 203.0.113.1\n$ gsu-run echo imp-step\n'
 out=$(echo yes | $B grant 1 2>&1); rc=$?
-check "19d gsu-important: boxed before yes and after the run, never run" '[ $rc -eq 0 ] && [ "$(printf "%s" "$out" | grep -c "!! VPN moves to 203.0.113.1")" -eq 2 ] && [[ "$out" == *"(read before yes)"*"Type yes"*imp-step*"(do this now)"* ]] && ! grep -q "gsu-important" "$(LD)/steps.txt"'
+check "19d gsu-important: boxed before yes and after the run, never run" '[ $rc -eq 0 ] && [ "$(printf "%s" "$out" | grep -c "!! VPN moves to 203.0.113.1")" -eq 2 ] && [[ "$out" == *"(read before yes)"*"Type yes"*imp-step*"!! IMPORTANT"* ]] && [[ "$out" != *"do this now"* ]] && [[ "$out" != *"No window"* ]] && ! grep -q "gsu-important" "$(LD)/steps.txt"'
+plan '$ gsu-user-action sudo -iu claude2\n$ gsu-run echo ua-step\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "19d2 gsu-user-action (#119): before yes + YOUR TURN after, never run" '[ $rc -eq 0 ] && [ "$(printf "%s" "$out" | grep -c "!! sudo -iu claude2")" -eq 2 ] && [[ "$out" == *"YOU WILL DO"*"Type yes"*ua-step*"YOUR TURN (do this now)"* ]] && ! grep -q "gsu-user-action" "$(LD)/steps.txt"'
 plan '$ gsu-important will not show\n$ gsu-run true\n'
 out=$(echo no | $B grant 1 2>&1)
 check "19e gsu-important: after no, shown once only (before yes)" '[ "$(printf "%s" "$out" | grep -c "!! will not show")" -eq 1 ]'
