@@ -60,6 +60,11 @@ CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'sel
 WIKI = os.environ.get("WIKI_HTML", os.path.expanduser("~/.local/share/claude-setup/wiki-html"))
 WIKI_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'"
 SKETCH_REPO = os.environ.get("SKETCH_REPO", "")
+# #68: repos whose Actions runs may wait for the user's approval
+# (environment with a required reviewer); the list shows a button
+# per waiting run that opens its GitHub page ("Review deployments").
+APPROVE_REPOS = [r for r in os.environ.get("APPROVE_REPOS", "").split(",")
+                 if re.fullmatch(r"[\w.-]+/[\w.-]+", r)]
 SECRETARY = os.environ.get("SECRETARY", os.path.expanduser("~/claude-setup/tools/secretary"))
 # GitHub's contents API returns the base64 "content" only for files up
 # to 1 MB (docs.github.com/en/rest/repos/contents), so Claude can fetch it.
@@ -664,6 +669,21 @@ def github_lists(fresh=False):
     return c["asks"], c["issues"]
 
 
+def approvals():
+    """Waiting Actions runs in APPROVE_REPOS: [{name, url}]. A repo that
+    cannot be read is left out (the list must still load)."""
+    out = []
+    for r in APPROVE_REPOS:
+        try:
+            d = gh(f"repos/{r}/actions/runs?status=waiting&per_page=10")
+        except RuntimeError:
+            continue
+        out += [{"name": w.get("name") or "run", "url": w["html_url"]}
+                for w in (d or {}).get("workflow_runs", [])
+                if str(w.get("html_url", "")).startswith("https://github.com/")]
+    return out
+
+
 def issue_list(fresh=False):
     st = board()
     asks, issues = github_lists(fresh)
@@ -735,7 +755,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
 <label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
-<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="usage"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
+<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="approve"></div><div id="usage"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -751,6 +771,7 @@ body.lock{overflow:hidden;position:fixed;width:100%}
 #chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}a{color:#6a9fe0}
 h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
+#approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:#2e5e34;color:#fff;border:0;border-radius:.4em}
 #usage{font-size:.8em;opacity:.65;margin:.2em 0 .3em}
 #new,#refresh,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#new{right:4.1em}#refresh{right:5.3em}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
 .sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
@@ -767,7 +788,7 @@ padding:0 .8em .8em;border-radius:8px}
 input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px}
 #newbox input,#newbox textarea,#newbox select{width:100%;font-size:1em;margin:.3em 0;padding:.5em;box-sizing:border-box}
 #newbox label{display:block;margin:.4em 0}textarea{width:100%;font-size:1em;box-sizing:border-box}
-.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--claude)}
+.pend{opacity:.6}.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--claude)}
 body.conv #modal{background:var(--bg)}
 body.conv #box{inset:0;border-radius:0;animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
@@ -802,7 +823,11 @@ function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null
 // GitHub times are UTC ISO; show them in the phone's zone (#115).
 function tm(s){var d=new Date(s);if(isNaN(d))return s;return d.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"})}
 function usage(){fetch("api/usage").then(function(r){return r.json()}).then(function(d){$("usage").textContent=d.text||""}).catch(function(){})}
-function load(fresh){usage();var c=localStorage.getItem("list");if(c&&!fresh)show(JSON.parse(c));
+// #68: one button per Actions run waiting for approval; opens
+// GitHub's run page, where "Review deployments" approves it.
+function approve(){fetch("api/approvals").then(function(r){return r.json()}).then(function(d){var A=$("approve");A.textContent="";
+ d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)})}).catch(function(){})}
+function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&!fresh)show(JSON.parse(c));
  fetch("api/list"+(fresh?"?fresh=1":"")).then(function(r){return r.json()}).then(function(d){
  localStorage.setItem("list",JSON.stringify(d));show(d)})}
 function show(d){
@@ -863,11 +888,16 @@ function react(id,what){$("msg").textContent="sending...";
 function keep(n,text){if(!$("text").value.trim())$("text").value=text;localStorage.setItem("draft"+n,$("text").value)}
 function send(text){if(!text.trim())return;var n=cur;
  if(EDIT!==null){var id=EDIT;EDIT=null;$("send").textContent="Send";$("text").value="";post("api/edit",{n:n,id:id,body:text,token:T});return}$("msg").textContent="sending...";
+ // #101: show the answer and hide the buttons at once, not after the
+ // post and reload (~2 s); on failure the bubble goes, text is kept.
+ $("ask").textContent="";var P=el("div","c user pend");P.appendChild(el("small","","user sending..."));P.appendChild(links(text));
+ $("comments").appendChild(P);$("text").value="";$("box").scrollTop=$("box").scrollHeight;
+ function gone(){P.remove();keep(n,text)}
  fetch("api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:n,text:text,token:T})}).then(function(r){
  if(r.ok){localStorage.removeItem("draft"+n);$("msg").textContent="sent";$("text").value="";$("text").blur();setTimeout(function(){if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
- else{keep(n,text);$("msg").textContent="failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
- }).catch(function(){keep(n,text);$("msg").textContent="not sent (app restarting?): text kept, send again"})}
+ else{gone();$("msg").textContent="failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
+ }).catch(function(){gone();$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
 // #103: iOS shifts the page for the keyboard and may not shift it
 // back; the fixed modal then hides its top bar. Reset on blur.
@@ -1059,6 +1089,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.out(200, fh.read(), WIKI_TYPES[os.path.splitext(f)[1]], WIKI_CSP)
             if p == "/api/usage":
                 return self.out(200, json.dumps({"text": usage_line()}))
+            if p == "/api/approvals":
+                return self.out(200, json.dumps(approvals()))
             if p == "/api/labels":
                 return self.out(200, json.dumps(project_labels()))
             if p == "/api/list":

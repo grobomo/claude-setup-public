@@ -10,3 +10,5 @@ claude@setup-server
 BurntSushi
 # public GitHub owner of a reviewed third-party project (inventory):
 aebrer
+# private (RFC 1918) WireGuard default address of the comms app:
+10.20.30.1

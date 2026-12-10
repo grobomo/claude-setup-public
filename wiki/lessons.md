@@ -1237,3 +1237,10 @@ newline. My authorized_keys line was split in two.
 - Build long one-line values in `set_fact`, then use a one-line
   `content: "{{ ... }}\n"`.
 - Check: `wc -l` the written file in the test.
+
+## Lesson: show the tap first, post after (#101)
+Buttons that wait for the server feel slow (~2 s on a phone).
+- Change the screen at once (hide buttons, show a gray
+  "sending..." copy), then post; on failure undo and keep text.
+- Check: a browser test reads the page right after the click,
+  before the post can return.

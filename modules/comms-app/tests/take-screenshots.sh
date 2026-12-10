@@ -12,7 +12,7 @@ trap 'kill $PID 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 cp "$H/fake-gh.py" "$T/gh"; chmod +x "$T/gh"; mkdir -p "$T/st" "$OUT"
 printf '#1 [Next] old next\n#2 [Waiting on user] needs you\n#4 [Now] P0 next\n' > "$T/st/board-snapshot.txt"
 printf "%s,31.0,41.0,0\n" "$(date +%s)" > "$T/st/usage-limits.csv"  # #114
-export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r POSTED=$T/posted
+export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted
 export BIND=127.0.0.1 PORT=18090 CLAUDE_BIN=/bin/false SECRETARY=/bin/false
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!
 for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:18090/ && break; sleep 0.3; done

@@ -81,6 +81,7 @@ Decisions
 - [0034: Playwright screenshots in CI only](decisions/0034-playwright-screenshots-in-ci.md)
 - [0035: dnsmasq for the VPN friendly name](decisions/0035-dnsmasq-vpn-name.md)
 - [0036: compact context at 120k tokens](decisions/0036-compact-window-120k.md)
+- [0037: fleet admin key in CI, no from=](decisions/0037-fleet-key-in-ci-any-source.md)
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)

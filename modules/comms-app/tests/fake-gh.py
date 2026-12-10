@@ -48,4 +48,7 @@ elif p.split("?")[0] in ("repos/o/r/issues/5/comments", "repos/o/r/issues/6/comm
     cs = [{"created_at": "2026-01-01T01:00:00Z", "body": "[claude] two qs\n1. which?\n<!-- ask: a|b -->\n2. ok?\n<!-- ask: yes|no -->"}]
     cs += [{"created_at": "2026-01-01T0%d:00:00Z" % (2 + i), "body": "ans%d" % i} for i in range(n - 5)]
     print(json.dumps(cs))
+elif p.startswith("repos/o/d/actions/runs?status=waiting"):  # #68
+    print(json.dumps({"workflow_runs": [{"name": "deploy-fleet", "html_url": "https://github.com/o/d/actions/runs/9"},
+                                        {"name": "evil", "html_url": "javascript:alert(1)"}]}))
 else: sys.exit(1)

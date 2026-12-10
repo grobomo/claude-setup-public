@@ -41,6 +41,14 @@ status, time; never bodies or the token, #103).
 
 Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI).
 
+Approve buttons (#68): set in comms-app.env
+    APPROVE_REPOS=OWNER/REPO[,OWNER/REPO2]
+and the list shows "Approve: WORKFLOW" for each Actions run there
+waiting for a required reviewer. It opens the run on GitHub; tap
+"Review deployments" there (approving stays a GitHub login step).
+Answer buttons (#101) hide and show your answer at once; on a
+failed send the answer goes back in the reply box.
+
 Sketch pad (#80 step 1): /sketch. Finger drawing (3 pen sizes, 5
 colors, eraser, undo, clear) + optional note. Send commits the PNG
 (max 1 MB) to a PRIVATE repo under images/ and queues a local

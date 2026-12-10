@@ -18,6 +18,10 @@ def shots(page, mode):
     page.goto(base + "/")
     page.wait_for_selector("#list li")
     snap("1-list")
+    # #68: a button per Actions run waiting for approval (fake o/d)
+    page.wait_for_selector("#approve button")
+    if page.inner_text("#approve button") != "Approve: deploy-fleet":
+        raise SystemExit("approve button: %r" % page.inner_text("#approve"))
     page.click("#new"); snap("2-new-issue"); page.click("#newclose")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread")
@@ -99,6 +103,16 @@ def shots(page, mode):
         if r[2] == 0 or r[0] < 0 or r[1] > 844:
             print("NOTE #103: %s not on screen after Send: %r" % (b, r))
     page.click("#back")
+    # #101: an ask button hides the buttons and shows the answer at
+    # once, before the post returns (read right after the tap).
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#ask button.yes")
+    r = page.evaluate("""(()=>{document.querySelector('#ask button.yes').click();
+        return [document.querySelectorAll('#ask button').length,
+                !!document.querySelector('#comments .pend')]})()""")
+    if r != [0, True]:
+        raise SystemExit("#101 ask tap not instant: %r" % r)
+    page.wait_for_timeout(1500); page.click("#back")
     page.evaluate("localStorage.removeItem('conv')")
 
 with sync_playwright() as p:
