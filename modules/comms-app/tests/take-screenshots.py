@@ -161,8 +161,10 @@ def shots(page, mode):
     page.wait_for_selector("#comments >> text=c5")
     n0 = page.locator("#comments .c").count()
     lbl = page.inner_text("#comments .earlier")
-    d0 = page.evaluate(f"(B=>B.scrollHeight-B.scrollTop)({G}('box'))")
-    page.evaluate(f"{G}('box').scrollTop=0")
+    # Place = distance from the bottom AT the top (what earlier()
+    # saves). Same JS call: the scroll event fires a frame later.
+    d0 = page.evaluate(f"(B=>{{B.scrollTop=0;return B.scrollHeight}})"
+                       f"({G}('box'))")
     page.wait_for_selector("#comments >> text=c0")
     page.wait_for_timeout(300)
     n1 = page.locator("#comments .c").count()

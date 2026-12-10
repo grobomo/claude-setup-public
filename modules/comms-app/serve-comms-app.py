@@ -651,15 +651,19 @@ def prio(labels):
 
 
 def open_asks():
-    """{issue number: True/False}: does the issue's NEWEST comment (among
-    the repo's 100 newest) carry Claude's question marker? One API call.
-    (#76: a card outside 'Waiting on user' can still hold a question.)"""
-    per = {}  # issue -> bodies, newest first
+    """{issue number: (ask, lc)} from the repo's 100 newest comments, one
+    API call. ask: an unanswered question marker (#76: a card outside
+    'Waiting on user' can still hold one). lc: id of Claude's newest
+    comment; the app hides the red dot once that id was seen (#127)."""
+    per, lc = {}, {}  # issue -> bodies, newest first; issue -> id
     for c in gh(f"repos/{REPO}/issues/comments?sort=created&direction=desc&per_page=100"):
         n = int(c.get("issue_url", "").rsplit("/", 1)[-1] or 0)
         if n:
-            per.setdefault(n, []).append(c.get("body") or "")
-    return {n: bool(pending_ask(bs)[0]) for n, bs in per.items()}
+            b = c.get("body") or ""
+            per.setdefault(n, []).append(b)
+            if b.startswith("[claude]"):
+                lc.setdefault(n, c.get("id", 0))
+    return {n: (bool(pending_ask(bs)[0]), lc.get(n, 0)) for n, bs in per.items()}
 
 
 def pending_ask(bodies):
@@ -748,14 +752,16 @@ def issue_list(fresh=False):
         if "pull_request" in i:
             continue
         s = st.get(i["number"], "")
+        ask, lc = asks.get(i["number"], (False, 0))
+        # #127: "Needs you" = an open question OR the Waiting column.
         rows.append({"n": i["number"], "title": i["title"], "status": s,
-                     "dot": asks.get(i["number"], s == "Waiting on user"),
+                     "dot": ask or s == "Waiting on user", "lc": lc,
                      "k": (ORDER.get(s, 4), prio(i.get("labels", []))),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
     rows.sort(key=lambda r: (0, r["k"][1]) if r["dot"] else (1,) + r["k"])
-    return [{k: r[k] for k in ("n", "title", "status", "dot", "b")} for r in rows]
+    return [{k: r[k] for k in ("n", "title", "status", "dot", "lc", "b")} for r in rows]
 
 
 def issue(n, show=5):
@@ -896,10 +902,13 @@ function approve(){fetch("api/approvals").then(function(r){return r.json()}).the
 function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&!fresh)show(JSON.parse(c));
  fetch("api/list"+(fresh?"?fresh=1":"")).then(function(r){return r.json()}).then(function(d){
  localStorage.setItem("list",JSON.stringify(d));show(d)})}
+// #127: opening (or leaving) an issue marks Claude's newest comment seen
+function seen(n){(JSON.parse(localStorage.getItem("list")||"[]")).forEach(function(i){if(i.n==n)localStorage.setItem("seen"+n,String(i.lc))})}
 function show(d){
  var L=$("list"),g;L.textContent="";d.forEach(function(i){
  var h=i.dot?"Needs you":(i.status||"Backlog");if(h!=g){g=h;L.appendChild(el("li","grp",h))}var li=el("li");li.dataset.b=i.b||"";
- li.appendChild(el("span",i.dot?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
+ // #127: red = needs you AND Claude wrote since you last opened it
+ li.appendChild(el("span",i.dot&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};L.appendChild(li)});filter()}
 function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
@@ -923,7 +932,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
 // reader's place (distance from the bottom) across the reload.
 var SHOW=5,MORE=0,LOADING=false,KEEPB=null;
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
-function open_(n,t,st){if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
+function open_(n,t,st){seen(n);if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
@@ -1031,7 +1040,7 @@ $("ncreate").onclick=function(){if(!$("ntitle").value.trim()){$("nmsg").textCont
  fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:$("ntitle").value,
  body:$("nbody").value,prio:$("nprio").value,project:$("nproj").value,token:T})}).then(function(r){return r.json().then(function(d){
  if(r.ok){$("nmsg").textContent="created #"+d.n;$("ntitle").value="";$("nbody").value="";load()}else{$("nmsg").textContent="failed: "+(d.error||r.status)}})})};
-$("close").onclick=function(){if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load()};
+$("close").onclick=function(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load()};
 // #91: pull a sheet down from its top to close it.
 function swipe(b,c){var B=$(b),y0=null,dy=0;
  B.addEventListener("touchstart",function(e){y0=B.scrollTop>0?null:e.touches[0].clientY;dy=0},{passive:true});

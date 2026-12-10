@@ -115,6 +115,7 @@ Plans
 - [Token inventory and expiry alerts (#99)](plans/token-inventory.md)
 - [Log who reads token files (#99)](plans/token-read-audit.md)
 - [Deploy to many VPSes safely (#68)](plans/fleet-deploy.md)
+- [Log forwarding, rsyslog mutual TLS (#68)](plans/log-forwarding.md)
 - [GitHub secretary queue (#56, draft)](plans/github-secretary.md)
 - [Secretary: queue the user's stop-reactions (#105)](plans/secretary-reactions.md)
 - [Claude Code install: verified, pinned](plans/claude-code-install.md) -- #40, method waits on user

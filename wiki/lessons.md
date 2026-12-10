@@ -1332,3 +1332,18 @@ means authorized_keys lines, with the builder's address in
 the leak was waiting for the first real change. Fix: the CI
 wrapper runs `--check` only; a test fails if `--diff` comes back.
 Before any job logs in public, ask "what does each flag print?"
+
+## Lesson: measure at the moment the code does
+A "keep the reader's place" test failed although the app was
+right: the test saved the scroll position before scrolling to
+the top, but the app saves it when the top is reached. A test
+must capture the same moment as the code it checks, or it
+compares two different things. (#124, 2026-12-10)
+
+## Lesson: "read" state lives where the reader is (#127)
+The server cannot know what the phone has seen. Send a
+version marker (id of Claude's newest comment) and let the
+client store "seen = that id" when the issue is opened.
+A new comment changes the id, so the dot comes back by itself.
+No server state, no sync, and the user's own replies do not
+count as "new".

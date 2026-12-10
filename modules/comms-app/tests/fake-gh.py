@@ -25,9 +25,11 @@ elif p.startswith("repos/o/r/labels"):
     print(json.dumps([{"name": "P2"}, {"name": "project:alpha"}, {"name": "project:beta"}, {"name": "bug"}]))
 elif p.startswith("repos/o/r/issues/comments?"):  # newest first
     print(json.dumps([
-      {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "my answer: yes"},
-      {"issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] which?\n<!-- ask: a|b -->"},
-      {"issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "[claude] ok?\n<!-- ask: yes|no -->"}]))
+      {"id": 505, "issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "my answer: yes"},
+      {"id": 504, "issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] which?\n<!-- ask: a|b -->"},
+      {"id": 503, "issue_url": "https://api.github.com/repos/o/r/issues/2", "body": "[claude] noted, no question"},
+      {"id": 502, "issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "[claude] ok?\n<!-- ask: yes|no -->"},
+      {"id": 501, "issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] older"}]))
 elif p.startswith("repos/o/r/issues/comments/"):  # #102: one comment
     cid = p.split("/")[-1]
     one = {"777": "[claude] ok?", "778": "mine", "779": "elsewhere"}

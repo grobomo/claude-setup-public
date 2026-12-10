@@ -52,7 +52,7 @@ c. Move the key: new admin keypair; public half added to
    shredded; old key removed from VPS2. Check: Claude's ssh
    as deploy fails, as claude-ro works.
 d. Role `log_receiver` / `log_sender` (rsyslog TLS) as in
-   log-forwarding plan; break test: wrong CA is refused.
+   [log-forwarding](log-forwarding.md); break test: wrong CA is refused.
 e. Docs: wiki/howto/deploy-to-many-vpses.md + decision record.
 
 ## Needs the user's yes (security boundary)
