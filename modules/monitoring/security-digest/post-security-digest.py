@@ -5,8 +5,11 @@ Run once a day by a user timer. Reads the last 24 h of sshd and sudo
 journal lines and posts ONE comment to an issue in a PRIVATE repo:
 successful SSH logins (grouped), failed attempts (count, top source IPs),
 password logins (should be 0 with key-only login), sudo commands, and
-sudo password failures, and root commands from the audit log (key
-rootcmd: catches root shells that sudo's log does not). The copy lives off the server, out of reach of
+sudo password failures, root commands from the audit log (key
+rootcmd: catches root shells that sudo's log does not), and reads of
+token files by anyone but Claude (key tokenread, made by
+modules/monitoring/token-inventory/make-token-audit-rules.py; 0 is
+normal). The copy lives off the server, out of reach of
 someone who later gets root and wipes the local logs.
 
 A quiet day still posts ("0"), so a missing digest means the digest is
@@ -41,12 +44,12 @@ def entries(jctl):
             yield d
 
 
-def root_commands(ausearch):
-    """(count, Counter of programs) from the audit log, last 24 h; None if
+def audit_hits(ausearch, key):
+    """(count, Counter of programs) for one audit key, last 24 h; None if
     the log cannot be read ("could not check" is not "0", lesson 35)."""
     start = time.strftime("%x %T", time.localtime(time.time() - 86400)).split()
     try:
-        r = subprocess.run([ausearch, "-k", "rootcmd", "-ts", *start],
+        r = subprocess.run([ausearch, "-k", key, "-ts", *start],
                            capture_output=True, text=True, timeout=300,
                            env=dict(os.environ, LC_ALL="C"))
     except OSError:
@@ -59,7 +62,7 @@ def root_commands(ausearch):
     return sum(exes.values()), exes
 
 
-def digest(items, roots=None):
+def digest(items, roots=None, tokens=None):
     logins, fails, sudo, sudo_fail = collections.Counter(), collections.Counter(), [], 0
     passwords = 0
     for d in items:
@@ -99,6 +102,13 @@ def digest(items, roots=None):
         out.append(f"- root commands (audit, by logged-in users): {roots[0]}"
                    + (", top programs:" if roots[0] else ""))
         out += [f"  - {e}: {n}" for e, n in roots[1].most_common(5)]
+    if tokens is None:
+        out.append("- token reads by others (audit): could not read the audit log")
+    else:
+        out.append(f"- token reads by others (audit): {tokens[0]}"
+                   + (" -- 0 is normal; check: ausearch -k tokenread -i"
+                      ", top programs:" if tokens[0] else ""))
+        out += [f"  - {e}: {n}" for e, n in tokens[1].most_common(5)]
     return out
 
 
@@ -112,7 +122,8 @@ def main():
     aus = os.environ.get("AUSEARCH", "/usr/sbin/ausearch")
     now = time.strftime("%Y-%m-%d %H:%M %Z")
     body = (f"[claude] Security digest, 24 h to {now}\n\n"
-            + "\n".join(digest(entries(jctl), root_commands(aus))))
+            + "\n".join(digest(entries(jctl), audit_hits(aus, "rootcmd"),
+                             audit_hits(aus, "tokenread"))))
     r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",
                         "-f", "body=" + body], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:

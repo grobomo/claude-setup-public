@@ -819,13 +819,13 @@ function open_(n,t){if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Sen
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
  if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent=""};A.appendChild(x)}
  var B=$("box");B.scrollTop=B.scrollHeight})}
-// #102: "..." menu per message: copy, quote, GitHub; edit/delete own.
+// #102: "..." menu per message: copy, reply, GitHub; edit/delete own.
 var EDIT=null;
 function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
  var m=x.querySelector(".menu");if(m){m.remove();return}m=el("div","menu");
  function it(t,f){var i=el("button","",t);i.onclick=function(){m.remove();f()};m.appendChild(i)}
  it("Copy",function(){navigator.clipboard.writeText(c.body).then(function(){$("msg").textContent="copied"})});
- it("Quote",function(){$("text").value="> "+c.body.split("\n").join("\n> ")+"\n\n"+$("text").value;$("text").focus()});
+ it("Reply",function(){$("text").value="> "+c.body.split("\n").join("\n> ")+"\n\n"+$("text").value;$("text").focus()});
  if(c.url)it("GitHub",function(){window.open(c.url,"_blank","noopener")});
  if(c.who=="user"){it("Edit",function(){EDIT=c.id;$("text").value=c.body;$("send").textContent="Save edit";$("text").focus()});
   if(c.id!="body")it("Delete",function(){if(confirm("Delete this message? It cannot be undone."))post("api/delete",{n:cur,id:c.id,token:T})})}

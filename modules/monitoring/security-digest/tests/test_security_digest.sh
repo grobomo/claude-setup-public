@@ -14,10 +14,16 @@ for a; do case "$a" in body=*) printf '%s\n' "$a" > "$BODY";; esac; done; echo "
 G
 cat > "$T/ausearch" <<'A'
 #!/bin/sh
-echo "$*" > "$AARGS"
+echo "$*" >> "$AARGS"
 case "$(cat "$AMODE" 2>/dev/null)" in
   none) echo "<no matches>" >&2; exit 1 ;;
   denied) echo "Error opening /var/log/audit/audit.log (Permission denied)" >&2; exit 1 ;;
+esac
+case "$*" in *tokenread*)
+  [ "$(cat "$TMODE" 2>/dev/null)" = hit ] || { echo "<no matches>" >&2; exit 1; }
+  printf 'type=SYSCALL msg=audit(1.1:5): arch=c000003e syscall=257 success=yes exit=3 comm="cat" exe="/usr/bin/cat" key="tokenread"\n'
+  printf 'type=SYSCALL msg=audit(1.1:6): arch=c000003e syscall=257 success=yes exit=3 comm="cat" exe="/usr/bin/cat" key="tokenread"\n'
+  exit 0 ;;
 esac
 printf 'type=SYSCALL msg=audit(1.1:2): arch=c000003e syscall=59 success=yes exit=0 comm="dnf" exe="/usr/bin/python3.12" key="rootcmd"\n'
 printf 'type=SYSCALL msg=audit(1.1:3): arch=c000003e syscall=59 success=yes exit=0 comm="grep" exe="/usr/bin/grep" key="rootcmd"\n'
@@ -25,7 +31,7 @@ printf 'type=SYSCALL msg=audit(1.1:4): arch=c000003e syscall=59 success=yes exit
 A
 chmod +x "$T/journalctl" "$T/gh" "$T/ausearch"
 export JOURNALCTL=$T/journalctl GH=$T/gh FJ=$T/j BODY=$T/body FGHFAIL=$T/fail \
-  AUSEARCH=$T/ausearch AARGS=$T/aargs AMODE=$T/amode \
+  AUSEARCH=$T/ausearch AARGS=$T/aargs AMODE=$T/amode TMODE=$T/tmode \
   DIGEST_REPO=o/priv DIGEST_ISSUE=4 TZ=UTC
 j() { printf '{"SYSLOG_IDENTIFIER":"%s","__REALTIME_TIMESTAMP":"1796700000000000","MESSAGE":"%s"}\n' "$1" "$2" >> "$FJ"; }
 P="python3 -I $D/post-security-digest.py"
@@ -62,5 +68,12 @@ echo none > "$T/amode"; out=$($P)
 check "14 no audit matches (exit 1): reported as 0, not an error" 'grep -q "root commands (audit, by logged-in users): 0$" "$BODY"'
 echo denied > "$T/amode"; out=$($P); rc=$?
 check "15 unreadable audit log: says could not read, still posts" '[ $rc -eq 0 ] && grep -q "could not read the audit log" "$BODY"'
+check "16 unreadable: token line says could not read too" 'grep -q "token reads by others (audit): could not read" "$BODY"'
+rm -f "$T/amode" "$T/aargs"; out=$($P)
+check "17 no token reads: line says 0" 'grep -q "token reads by others (audit): 0$" "$BODY"'
+check "18 asks ausearch for key tokenread" 'grep -q -- "-k tokenread -ts" "$T/aargs"'
+echo hit > "$T/tmode"; out=$($P)
+check "19 token reads: count 2, program, how to check" 'grep -q "token reads by others (audit): 2 -- 0 is normal" "$BODY" && grep -q "/usr/bin/cat: 2" "$BODY"'
+check "20 root commands line not mixed up with tokens" 'grep -q "by logged-in users): 3" "$BODY"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

@@ -6,6 +6,9 @@ comment on one issue in a PRIVATE GitHub repo:
 - password logins (should be 0 with key-only login; loud if not)
 - failed SSH attempts: count, number of IPs, top 5 IPs (bots)
 - sudo commands, and sudo password failures
+- root commands by logged-in users (audit key rootcmd)
+- token-file reads by other users (audit key tokenread; 0 is
+  normal; rules: wiki/plans/token-read-audit.md)
 
 Why: an off-server copy. Someone who gets root later can wipe the local
 logs, but not yesterday's digest. A quiet day still posts "0", so a
@@ -26,6 +29,9 @@ and the "Security digest" issue has a new comment.
 - gh logged in; `systemctl --user` working (linger on).
 - Your user can read the system journal (groups wheel, adm or
   systemd-journal; man journalctl).
+- For the audit lines: your user can read /var/log/audit
+  (auditd.conf log_group; man auditd.conf). Otherwise those lines
+  say "could not read the audit log".
 - The repo must be PRIVATE (the installer refuses a public one: the
   digest holds IPs and usernames).
 

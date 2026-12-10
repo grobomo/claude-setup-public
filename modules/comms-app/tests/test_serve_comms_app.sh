@@ -134,6 +134,7 @@ check "E7 delete own comment: DELETE its URL" '[ "$out" = 200 ] && grep -q "DELE
 out=$(curl -s $U/api/issue/2)
 check "E8 issue gives each message its GitHub link" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert any(c[\"url\"].endswith(\"-778\") for c in d[\"comments\"])"'
 check "E9 page has the ... menu (no innerHTML)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function menu(x,c)"* && "$J" == *"api/delete"* && "$J" != *"innerHTML="* ]]'
+check "E10 menu says Reply, not Quote (#102)" 'J=$(curl -s $U/app.js); [[ "$J" == *"it(\"Reply\""* && "$J" != *"it(\"Quote\""* ]]'
 check "R9 no sideways wiggle; page behind the popup locked; full-width buttons" 'C=$(curl -s $U/app.css); [[ "$C" == *"overflow-x:hidden"* ]] && [[ "$C" == *"overscroll-behavior:contain"* ]] && [[ "$C" == *"overflow-wrap:anywhere"* ]] && [[ "$C" == *"#ask button,#send,#ncreate{display:block;width:100%"* ]] && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 # #80 step 1: sketch pad
 check "K1 /sketch page: canvas, tools, own script, token; script served" 'P=$(curl -s $U/sketch); [[ "$P" == *"<canvas id=\"pad\""* && "$P" == *"sketch.js"* && "$P" == *"id=\"undo\""* && "$P" == *"id=\"erase\""* && "$P" == *"data-token="* ]] && curl -s $U/sketch.js | grep -q "toDataURL(\"image/png\")" && curl -s $U/ | grep -q "href=\"sketch\""'

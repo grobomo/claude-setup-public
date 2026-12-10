@@ -1,7 +1,12 @@
 # Plan: log who reads token files (#99)
 
-Status: draft, 2026-12-09 CST. User said "yes, write plan" on
-claude-comms#99. Follows wiki/plans/token-inventory.md.
+Status: built 2026-12-09 CST. Audit rules live (gsu 23:30,
+test read found); digest line "token reads by others" built
+(tests 16-20). Open: account `claude` is not in wheel, so it
+cannot read /var/log/audit (root:wheel 0750); its digest says
+"could not read" until a reader group is added (ask on #99).
+Started: user said "yes, write plan" on claude-comms#99.
+Follows wiki/plans/token-inventory.md.
 
 ## Goal
 Know when anyone other than the owner reads or changes a token

@@ -1154,3 +1154,12 @@ Check: change the file after "yes"; the pinned copy must still run
 - Digging in showed the key alone had a gap (edit v1 -> v2
   -> v1 -> v2 dropped the last edit). Fix: make each guard
   cover its own case, then re-run the break test until it fails.
+
+## Lesson (2026-12-09): `pgrep -f` can find itself (#99)
+- A wait loop `while pgrep -f 'tools/ship'` never ended: the
+  loop's own shell has 'tools/ship' in its command line, so
+  pgrep always found a match.
+- Fix: wait on the PID (`ps -p PID`), or use the bracket trick
+  `pgrep -f '[t]ools/ship'` (the pattern no longer matches
+  its own text). Check: run it once when nothing is running;
+  it must print nothing.
