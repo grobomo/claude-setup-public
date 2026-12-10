@@ -13,7 +13,7 @@ mkdir -p "$T/wiki/sub" "$T/outside"; echo "<p>wiki home</p>" > "$T/wiki/index.ht
 echo secret > "$T/outside/s.html"; ln -s "$T/outside/s.html" "$T/wiki/link.html"; echo x > "$T/wiki/a.sh"
 export WIKI_HTML=$T/wiki
 # fake board (#96): Inbox card + 25 Done cards; only the last 20 Done kept
-printf '#!/bin/sh\necho "#83 [Inbox] firewall"\nfor i in $(seq 1 25); do echo "#$((i+100)) [Done] d$i"; done\n' > "$T/board"
+printf '#!/bin/sh\necho "#83 [Inbox] firewall"\necho "#2 [Verify] stale"\nfor i in $(seq 1 25); do echo "#$((i+100)) [Done] d$i"; done\n' > "$T/board"
 chmod +x "$T/board"; export BOARD=$T/board
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$SEC_ARGS"\necho "chat queued: item 5"\n' > "$T/sec"; chmod +x "$T/sec"
 cat > "$T/claude" <<'C'
@@ -145,6 +145,7 @@ out=$(ch "{\"text\":\"which port?\",\"sid\":\"../../etc\",\"token\":\"$TOK\"}")
 check "C4 good chat: answer + session id back" '[ "${out##*$'"'"'\n'"'"'}" = 200 ] && [[ "$out" == *"port 8080"* && "$out" == *"11111111-2222-3333-4444-555555555555"* ]]'
 check "C5 read-only flags exactly; no --resume for a bad sid" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; v=lambda f: a[a.index(f)+1]; assert \"--restricted\" in a and v(\"--tools\")==\"Read,Grep,Glob\" and v(\"--permission-mode\")==\"dontAsk\" and v(\"--model\")==\"haiku\" and v(\"--disallowedTools\")==\"mcp__*\" and \"--strict-mcp-config\" in a and \"--resume\" not in a and v(\"-p\")==\"which port?\"" "$CL_ARGS"'
 check "C6 runs in the reception folder: wiki .md copy + issues.md only" 'python3 -c "import json,sys; assert json.load(open(sys.argv[1]))[\"cwd\"]==sys.argv[2]" "$CL_ARGS" "$T/rec" && [ -f "$T/rec/wiki/a.md" ] && [ -f "$T/rec/wiki/decisions/0001-x.md" ] && [ ! -e "$T/rec/wiki/x.sh" ] && grep -q "#2 \[Waiting on user\] needs you" "$T/rec/issues.md"'
+check "C6c issues.md: active snapshot wins over stale cache (#80)" '[ "$(grep -c "^#2 " "$T/rec/issues.md")" = 1 ] && ! grep -q "#2 \[Verify\]" "$T/rec/issues.md"'
 check "C6b issues.md: Inbox + last 20 Done (#96)" 'grep -q "#83 \[Inbox\] firewall" "$T/rec/issues.md" && grep -q "#125 \[Done\] d25" "$T/rec/issues.md" && ! grep -q "#105 \[Done\]" "$T/rec/issues.md" && grep -q "#106 \[Done\]" "$T/rec/issues.md"'
 check "C7 chat logged privately with tokens" '[ "$(stat -c %a "$T/st/receptionist-chats.jsonl")" = 600 ] && python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readlines()[-1]); assert d[\"q\"]==\"which port?\" and d[\"a\"].startswith(\"port\") and d[\"tokens\"]==122" "$T/st/receptionist-chats.jsonl"'
 out=$(ch "{\"text\":\"more\",\"sid\":\"11111111-2222-3333-4444-555555555555\",\"token\":\"$TOK\"}")

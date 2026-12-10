@@ -14,6 +14,7 @@ Status: draft. Date: 2026-12-05. Why: [decision 0006](../decisions/0006-backup-a
 | Claude rules, settings | `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | |
 | Claude memory and chat history | `~/.claude/projects/` | Sensitive: contains everything said in chats |
 | Claude app state | `~/.claude.json` | |
+| Work state, receptionist chat log | `~/.local/state/claude-setup/` | Sensitive: holds receptionist chats (#80), handoff, queues |
 | Project working folders | `~/<project>/` | Includes uncommitted work. Also on GitHub |
 | Server inventory | `rpm -qa`, `dnf history`, `/etc` files readable by the user | To compare against the change log |
 

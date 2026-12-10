@@ -182,7 +182,14 @@ def refresh_reception():
     with open(os.path.join(RECEPTION, "issues.md"), "w", encoding="utf-8") as f:
         f.write("# Board (#N [board column] title)\n\nActive:\n" + "\n".join(lines)
                 + "\n\nOther columns (Done = closed, newest last):\n"
-                + "\n".join(other_columns()) + "\n")
+                + "\n".join(drop_active(other_columns(), lines)) + "\n")
+
+
+def drop_active(rows, active):
+    """The other-columns cache can be 10 min old; a card that moved to an
+    active column would show twice (#80). The snapshot is fresher: it wins."""
+    seen = {l.split()[0] for l in active if l.startswith("#")}
+    return [l for l in rows if l.split()[0] not in seen]
 
 
 def other_columns():
@@ -656,7 +663,7 @@ function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.g
  var A=$("ask");A.textContent="";if(d.q&&d.q[1]>1&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
  if(t=="no")return;
  var b=el("button",t,a);b.onclick=function(){send(a)};A.appendChild(b)});
- if(C.lastChild)C.lastChild.scrollIntoView()})}
+ var B=$("box");B.scrollTop=B.scrollHeight})}
 var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
 function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
 var RE=[["+1","\u{1F44D}"],["-1","\u{1F44E}"],["laugh","\u{1F604}"],["hooray","\u{1F389}"],
@@ -673,6 +680,9 @@ function send(text){if(!text.trim())return;var n=cur;$("msg").textContent="sendi
  else{keep(n,text);$("msg").textContent="failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){keep(n,text);$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
+// #103: iOS shifts the page for the keyboard and may not shift it
+// back; the fixed modal then hides its top bar. Reset on blur.
+$("text").addEventListener("blur",function(){setTimeout(function(){if(!$("modal").hidden)window.scrollTo(0,0)},50)});
 $("text").oninput=function(){if(cur)localStorage.setItem("draft"+cur,$("text").value)};
 var M=localStorage.getItem("mode");document.body.classList.toggle("dark",M!="light");
 $("mode").onclick=function(){var d=document.body.classList.toggle("dark");localStorage.setItem("mode",d?"dark":"light")};

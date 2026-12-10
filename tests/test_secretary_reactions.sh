@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read inside check()'s eval strings
 # Tests for the secretary's reaction collector (#105) with a fake gh.
 # Plan: wiki/plans/secretary-reactions.md. No network.
 # shellcheck disable=SC2016
@@ -61,7 +62,7 @@ rx 2 903 +1 o
 rx 3 904 -1 o
 rx 2 905 confused stranger
 out=$($S collect)
-check "2 new -1 on my comment: queued; -1 on user comment + stranger ignored" '[ "$out" = "queued 2: #6 comment, #6 reaction" ]'
+check "2 new -1 and +1 on my comment: queued; -1 on user comment + stranger ignored" '[ "$out" = "queued 3: #6 comment, #6 reaction, #6 reaction" ]'
 out=$($S next)
 check "3 item is P1, names the reaction and the comment" '[[ "$out" == *"P1 o/r#6 reaction"* ]] && [[ "$out" == *"thumbs-down"* ]] && [[ "$out" == *"Plan: do X"* ]]'
 check "4 card moved like an answered comment" 'grep -qx "answered 6" $T/board.log'
@@ -71,14 +72,19 @@ before=$(ncalls)
 out=$($S collect)
 check "5 nothing new: no item, no per-comment fetch" '[ "$out" = "queued 0" ] && [ "$(ncalls)" = "$before" ]'
 
-rx 2 906 +1 o
 rx 2 907 heart o
 out=$($S collect)
-check "6 positive reactions: not queued, no fetch" '[ "$out" = "queued 0" ] && [ "$(ncalls)" = "$before" ]'
+check "6 heart: not queued, no fetch" '[ "$out" = "queued 0" ] && [ "$(ncalls)" = "$before" ]'
+rx 2 906 +1 o
+out=$($S collect)
+check "6b second +1: queued once" '[ "$out" = "queued 1: #6 reaction" ]'
+out=$(python3 -c 'import sqlite3,sys; print("|".join(map(str, sqlite3.connect(sys.argv[1]).execute("SELECT prio, body FROM items WHERE gh_key=?", ("reaction:906",)).fetchone() or ())))' "$SECRETARY_DB")
+check "6c +1 item is P3 and says approved" '[[ "$out" == 3\|*"thumbs-up"*"approved"* ]]'
 
 rx 2 908 confused o
 out=$($S collect)
-check "7 confused later: queued once, old -1 not again" '[ "$out" = "queued 1: #6 reaction" ] && [ "$($S status | cut -d, -f1)" = "waiting 1" ]'
+n=$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM items WHERE kind=?", ("reaction",)).fetchone()[0])' "$SECRETARY_DB")
+check "7 confused later: queued once, old -1 not again" '[ "$out" = "queued 1: #6 reaction" ] && [ "$n" = 4 ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

@@ -27,9 +27,11 @@ plus one per changed comment.
 ## What gets queued
 - `-1` (thumbs down), `confused`: P1 item "stop and rethink"
   (gh_key `reaction:<id>`, so each reaction queues once).
-- Positive ones (`+1`, `heart`, ...): not queued. Each would cost a
-  turn, and could wake an idle session; the user gives several a
-  day. Offered on #105 as an option.
+- `+1` (thumbs up): P3 item "yes / approved / go ahead"
+  (user asked on #105, 2026-12-09). Low priority, so it never
+  jumps ahead of real comments.
+- Others (`heart`, `hooray`, ...): not queued. Each would cost a
+  turn for no instruction.
 Removing a reaction: ignored.
 Storage: rollup per comment in `meta` (`rx:<comment id>`), baseline
 marker `rxbase:<repo>`. No new table.

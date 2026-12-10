@@ -23,13 +23,18 @@ read the wiki and answer questions about the project".
 2. Receptionist (/chat): one chat box. Backend: Claude Code with the
    Haiku model, non-interactive, read-only tools (read/search the wiki
    and the open-issue list), no write tools, no shell. Every chat saved
-   to a log (state dir, private). Exact CLI flags from the Claude Code
+   to a log (`~/.local/state/claude-setup/receptionist-chats.jsonl`,
+   private). Exact CLI flags from the Claude Code
    docs before building (not from memory).
    Flags (code.claude.com/docs/en/cli-reference + /headless, checked
    2026-12-08; CLI 2.1.332 has them):
    `claude -p Q --restricted --model haiku --tools "Read,Grep,Glob"
    --disallowedTools "mcp__*" --strict-mcp-config --permission-mode
-   dontAsk --max-turns 6 --no-session-persistence --output-format json`
+   dontAsk --max-turns 6 --output-format json`
+   - Update 2026-12-09: `--no-session-persistence` was dropped so a
+     follow-up can `--resume` the session. Claude Code then keeps it
+     under `~/.claude/projects/` (folder named after the working
+     folder), which the backup plan already covers.
    - `--tools` sets the AVAILABLE tools (`--allowedTools` only skips
      prompts). `--restricted` ignores user/project settings (none of
      our hooks run) and keeps file tools inside the working folder.
