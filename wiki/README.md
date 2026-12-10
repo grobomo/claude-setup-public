@@ -139,7 +139,8 @@ Plans
 - [QA watch before Done (#83)](plans/qa-watch.md) -- Verify column, 24 h watch
 - [Pictures in the todo app (#120)](plans/comms-app-pictures.md) -- shipped
 - [Load earlier messages in the todo app (#124)](plans/comms-app-load-earlier.md) -- shipped
-- [Picture thumbnails in the todo app (#125)](plans/comms-app-thumbnails.md) -- building
+- [Picture thumbnails in the todo app (#125)](plans/comms-app-thumbnails.md) -- shipping
+- [Live updates in the todo app (#126)](plans/comms-app-live-updates.md) -- building
 - [Learn from answer-button picks (#123)](plans/ask-answer-analytics.md) -- shipped
 - [Checking GitHub pages for the user (#121)](plans/check-github-pages.md) -- proposed
 

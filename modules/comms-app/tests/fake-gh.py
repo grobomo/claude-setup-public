@@ -11,7 +11,10 @@ if "-X" in a:
 p = a[0]
 if os.environ.get("GH_CALLS"):  # #86: lets tests count GitHub reads (cache)
     open(os.environ["GH_CALLS"], "a").write(p.split("?")[0] + "\n")
-if p.startswith("repos/o/r/issues?"):
+if p.startswith("repos/p/q/contents/images/"):  # #125: picture
+    import base64
+    print(json.dumps({"content": base64.b64encode(b"\x89PNGfake").decode()}))
+elif p.startswith("repos/o/r/issues?"):
     print(json.dumps([
       {"number": 1, "title": "old next", "labels": [], "updated_at": "2026-01-01T00:00:00Z"},
       {"number": 2, "title": "needs you", "labels": [], "updated_at": "2026-01-02T00:00:00Z"},

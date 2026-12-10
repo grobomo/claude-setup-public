@@ -154,7 +154,9 @@ def shots(page, mode):
     G = "document.getElementById"
     # #124: scrolling to the top loads earlier messages and keeps
     # the reader's place. Tall messages so the box can scroll.
-    page.add_style_tag(content="#comments .c{min-height:300px}")
+    # CSSOM rule on the app's own sheet: CSP blocks inline <style>.
+    page.evaluate("document.styleSheets[0].insertRule("
+                  "'#comments .c{min-height:300px}',0)")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     n0 = page.locator("#comments .c").count()
@@ -168,7 +170,7 @@ def shots(page, mode):
     left = page.locator("#comments .earlier").count()
     if n1 <= n0 or left or abs(d1 - d0) > 2 or "more)" not in lbl:
         raise SystemExit("#124 load earlier: %r" % [lbl, n0, n1, d0, d1, left])
-    page.evaluate("document.querySelectorAll('style').forEach(t=>t.textContent.includes('min-height:300px')&&t.remove())")
+    page.evaluate("document.styleSheets[0].deleteRule(0)")
     page.click("#back")
     # #122: a reaction must not jump the thread to the bottom.
     # #comments is made tall so the box scrolls; read near the top

@@ -183,7 +183,7 @@ check "PC5 good PNG: committed, then ONE comment on #7 with text + image" '[ "$o
 rm -f "$POSTED"; JPG=$(printf '\xff\xd8\xff\xe0fakejpeg' | base64)
 out=$(pc "{\"n\":7,\"png\":\"$JPG\",\"token\":\"$TOK\"}")
 check "PC6 JPEG ok for pictures (.jpg), not for sketches" '[ "$out" = 200 ] && grep -q "images/picture-.*\.jpg" "$POSTED" && rm -f "$POSTED" && [ "$(sk "{\"png\":\"$JPG\",\"token\":\"$TOK\"}")" = 400 ] && [ ! -e "$POSTED" ]'
-check "PC8 page CSP allows local images (header+meta), sketch not" 'PC8H=$(curl -sD- -o/dev/null $U/ | grep -i "^content-security"); P=$(curl -s $U/); PC8S=$(curl -sD- -o/dev/null $U/sketch | grep -i "^content-security"); [[ "$PC8H" == *"img-src blob: data:"* && "$P" == *"img-src blob: data:"* && "$PC8S" != *"img-src"* ]]'
+check "PC8 page CSP allows local images (header+meta), sketch not" 'PC8H=$(curl -sD- -o/dev/null $U/ | grep -i "^content-security"); P=$(curl -s $U/); PC8S=$(curl -sD- -o/dev/null $U/sketch | grep -i "^content-security"); [[ "$PC8H" == *"img-src '"'"'self'"'"' blob: data:"* && "$P" == *"img-src '"'"'self'"'"' blob: data:"* && "$PC8S" != *"img-src"* ]]'
 check "PC7 page: Picture button, file input, paste, preview" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\""* && "$P" == *"accept=\"image/*\""* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur){nopic();"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
@@ -418,5 +418,13 @@ out=$(curl -s $U/api/approvals)
 check "AP1 waiting runs listed; bad name, unreadable repo, non-GitHub URL left out (#68)" '[ "$out" = "[{\"name\": \"deploy-fleet\", \"url\": \"https://github.com/o/d/actions/runs/9\"}]" ]'
 check "AP2 list shows a button per waiting run, opens GitHub (#68)" 'J=$(curl -s $U/app.js); [[ "$(curl -s $U/)" == *"<div id=\"approve\"></div><div id=\"usage\">"* && "$J" == *"function load(fresh){usage();approve();"* && "$J" == *"el(\"button\",\"yes\",\"Approve: \"+w.name)"* && "$J" == *"window.open(w.url,\"_blank\",\"noopener\")"* ]]'
 check "AB1 answer shows at once, buttons hidden before the post (#101)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"ask\").textContent=\"\";var P=el(\"div\",\"c user pend\")"*"fetch(pic?\"api/picture\":\"api/reply\""* && "$J" == *"function gone(){P.remove();keep(n,text)}"* && "$J" == *"else{gone();"* && "$J" == *".catch(function(){gone();"* ]]'
+out=$(curl -s -D- -o $T/img $U/api/img/images/a-1.png | grep -i "^content-type" | tr -d "\r")
+check "TH1 picture route returns bytes as image/png (#125)" '[ "$out" = "Content-Type: image/png" ] && [ "$(head -c 4 $T/img | tail -c 3)" = PNG ]'
+out=""; for b in "images/..%2F..%2Fx.png" "images/a.gif" "other/a.png" "images/a/b.png" "images/a.png.txt"; do out="$out$(curl -s -o /dev/null -w "%{http_code}" "$U/api/img/$b") "; done
+check "TH2 bad picture names -> 404 (#125)" '[ "$out" = "404 404 404 404 404 " ]'
+check "TH3 links() turns picture links into thumbnails; CSP allows self images (#125)" 'J=$(curl -s $U/app.js); H=$(curl -s -D- -o /dev/null $U/); [[ "$J" == *"var IMGRE="* && "$J" == *"im.src=\"api/img/\"+g[1]"* && "$J" == *"im.onerror="* && "$H" == *"img-src '"'"'self'"'"'"* ]]'
+curl -s $U/api/approvals >/dev/null; curl -s $U/api/approvals >/dev/null; a0=$(grep -c "actions/runs" $T/calls); curl -s $U/api/approvals >/dev/null; curl -s $U/api/approvals >/dev/null; a1=$(grep -c "actions/runs" $T/calls)
+check "LV1 approvals cached: repeat calls within 20 s read GitHub 0 more times (#126)" '[ "$a1" = "$a0" ]'
+check "LV2 live(): 20 s timer + on return to tab, skips hidden page, redraws only on change (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(live,20000)"* && "$J" == *"addEventListener(\"visibilitychange\",function(){if(!document.hidden)live()})"* && "$J" == *"function live(){if(document.hidden)return;"* && "$J" == *"if(JSON.stringify(d)==LASTJ"* && "$J" == *"if(j!=localStorage.getItem(\"list\"))"* && "$J" == *"LASTJ=JSON.stringify(d);"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

@@ -57,7 +57,7 @@ ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'"
 # #120: the picture preview is a local blob:/data: image (made on the
 # phone, never fetched); without img-src the browser blocks it.
-PAGE_CSP = CSP + "; img-src blob: data:"
+PAGE_CSP = CSP + "; img-src 'self' blob: data:"
 # #69 c: private copy of the wiki (static HTML from modules/wiki-viewer),
 # only reachable where this app is (the WireGuard address).
 WIKI = os.environ.get("WIKI_HTML", os.path.expanduser("~/.local/share/claude-setup/wiki-html"))
@@ -134,6 +134,23 @@ def gh(*args):
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:200])
     return json.loads(r.stdout or "null")
+
+
+IMG_NAME = re.compile(r"images/[A-Za-z0-9_-]+\.(png|jpg)")
+IMG_CACHE = {}                          # name -> bytes; names never change
+
+
+def picture(name):
+    """#125: bytes of SKETCH_REPO/images/NAME for a thumbnail. Base64
+    from the contents API (up to 1 MB; uploads are capped at 1 MB)."""
+    if not SKETCH_REPO or not IMG_NAME.fullmatch(name):
+        return None
+    if name not in IMG_CACHE:
+        b = base64.b64decode(gh(f"repos/{SKETCH_REPO}/contents/{name}")["content"])
+        if len(IMG_CACHE) >= 30:
+            IMG_CACHE.pop(next(iter(IMG_CACHE)))
+        IMG_CACHE[name] = b
+    return IMG_CACHE[name]
 
 
 def gh_put_json(path, data):
@@ -699,9 +716,17 @@ def github_lists(fresh=False):
     return c["asks"], c["issues"]
 
 
+APPROVALS_TTL = 20  # seconds (#126: the app polls every 20 s)
+APPROVALS_CACHE = {}
+
+
 def approvals():
     """Waiting Actions runs in APPROVE_REPOS: [{name, url}]. A repo that
-    cannot be read is left out (the list must still load)."""
+    cannot be read is left out (the list must still load). Kept
+    APPROVALS_TTL s, so polling tabs do not multiply GitHub calls."""
+    c = APPROVALS_CACHE.copy()
+    if c and time.time() - c["t"] <= APPROVALS_TTL:
+        return c["out"]
     out = []
     for r in APPROVE_REPOS:
         try:
@@ -711,6 +736,7 @@ def approvals():
         out += [{"name": w.get("name") or "run", "url": w["html_url"]}
                 for w in (d or {}).get("workflow_runs", [])
                 if str(w.get("html_url", "")).startswith("https://github.com/")]
+    APPROVALS_CACHE.update(t=time.time(), out=out)
     return out
 
 
@@ -837,7 +863,7 @@ body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;paddin
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
 #back{display:none}
-#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{position:relative;display:inline-block;margin:.3em 0}#picprev[hidden]{display:none}#picimg{max-height:6em;max-width:60vw;border:1px solid var(--line);border-radius:4px}#picx{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.8em;height:1.8em;padding:0}#frow #send{flex:2 1 0;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:.6em;color:var(--fg)}
+#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{position:relative;display:inline-block;margin:.3em 0}#picprev[hidden]{display:none}#picimg{max-height:6em;max-width:60vw;border:1px solid var(--line);border-radius:4px}#picx{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.8em;height:1.8em;padding:0}#frow #send{flex:2 1 0;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:.4em}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:.6em;color:var(--fg)}
 body.conv #back{display:block;flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:0;border-radius:.6em;background:var(--chipon);color:#2f7cf6}
 #setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}
@@ -880,9 +906,15 @@ function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toL
  else{var v=!q||(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0;li.hidden=!v;if(v)n++}}if(g)g.hidden=!n}
 // #176: URLs, #N (opens in the app) and owner/repo#N become links.
 // DOM nodes only, never innerHTML: comment text cannot inject HTML.
+// #125: a picture in the private repo shows as a thumbnail (fetched
+// by the server); tap -> GitHub. If it fails, the link text stays.
+var IMGRE=/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/[\w.-]+\/(images\/[\w-]+\.(?:png|jpg))(?:\?raw=true)?$/;
 function links(s){var f=document.createDocumentFragment(),i=0,m,
  re=/https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]|(?:\b([\w.-]+\/[\w.-]+))?#(\d+)\b/g;
- while((m=re.exec(s))){f.appendChild(document.createTextNode(s.slice(i,m.index)));var a=el("a","",m[0]);
+ s=s.replace(/!\[[^\]]*\]\((https:[^)\s]+)\)/g,"$1");
+ while((m=re.exec(s))){f.appendChild(document.createTextNode(s.slice(i,m.index)));var a=el("a","",m[0]),g=IMGRE.exec(m[0]);
+  if(g){var im=el("img","thumb");im.alt="picture";im.src="api/img/"+g[1];a.textContent="";a.appendChild(im);
+   im.onerror=(function(a,t){return function(){a.textContent=t}})(a,m[0])}
   if(m[2]&&!m[1]){a.href="#";a.onclick=(function(n){return function(e){e.preventDefault();open_(n)}})(+m[2])}
   else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener"}
   f.appendChild(a);i=re.lastIndex}
@@ -895,7 +927,7 @@ function open_(n,t,st){if(n!=cur){nopic();SHOW=5;MORE=0;LOADING=false;KEEPB=null
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
- LOADING=false;if($("modal").hidden||cur!=n)return;
+ LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
  MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+tm(c.at)));
@@ -911,6 +943,18 @@ function open_(n,t,st){if(n!=cur){nopic();SHOW=5;MORE=0;LOADING=false;KEEPB=null
  // #122: a reaction reloads in place (st = old scrollTop).
  var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight}).catch(function(){LOADING=false;KEEPB=null})}
 $("box").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{passive:true});
+// #126: live updates. Every 20 s while visible (and on return to
+// the tab): list, usage, approve buttons; the open issue redraws
+// only if changed, and not while typing, editing or in a menu.
+var LASTJ="";
+function live(){if(document.hidden)return;usage();approve();
+ fetch("api/list").then(function(r){return r.json()}).then(function(d){var j=JSON.stringify(d);
+ if(j!=localStorage.getItem("list")){localStorage.setItem("list",j);show(d)}}).catch(function(){});
+ var n=cur,B=$("box");if($("modal").hidden||!n||LOADING||EDIT!==null||document.activeElement==$("text")||$("comments").querySelector(".menu"))return;
+ fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
+ if(JSON.stringify(d)==LASTJ||$("modal").hidden||cur!=n||LOADING||EDIT!==null||document.activeElement==$("text"))return;
+ var end=B.scrollHeight-B.scrollTop-B.clientHeight<40;open_(n,undefined,end?null:B.scrollTop)}).catch(function(){})}
+setInterval(live,20000);document.addEventListener("visibilitychange",function(){if(!document.hidden)live()});
 // #102: "..." menu per message: copy, reply, GitHub; edit/delete own.
 var EDIT=null;
 function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
@@ -1116,7 +1160,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def out(self, code, body, ctype="application/json", csp=None):
         b = body.encode() if isinstance(body, str) else body
         self.send_response(code)
-        self.send_header("Content-Type", ctype + "; charset=utf-8")
+        self.send_header("Content-Type", ctype if ctype.startswith("image/") else ctype + "; charset=utf-8")
         self.send_header("Content-Security-Policy", csp or CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
@@ -1164,6 +1208,11 @@ class H(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/chat/updates/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 return self.out(200, json.dumps({"events": updates(m.group(1))}))
+            if p.startswith("/api/img/"):
+                b = picture(p[len("/api/img/"):])
+                if b is None:
+                    return self.out(404, "not found", "text/plain")
+                return self.out(200, b, "image/png" if p.endswith(".png") else "image/jpeg")
             m = re.fullmatch(r"/api/issue/(\d+)", p)
             if m:
                 k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)
