@@ -137,7 +137,9 @@ def shots(page, mode):
                          "page errors: %r" % (time.time() - t0,
                          page.text_content("#msg"), errors))
     print("#120 picture scaled in %.1f s" % (time.time() - t0))
-    r = page.evaluate("[PIC.slice(0,15), PIC.length*.75]")
+    # PIC is private to the app; the preview src is the same data.
+    r = page.evaluate("(d=>[d.slice(0,15),d.length*.75])"
+                      "(document.getElementById('picimg').src)")
     if r[0] != "data:image/jpeg" or r[1] > 950000:
         raise SystemExit("#120 picture not scaled to JPEG: %r" % r)
     snap("11-picture")
@@ -146,7 +148,7 @@ def shots(page, mode):
     if resp.value.status != 200:
         raise SystemExit("#120 api/picture: %d" % resp.value.status)
     page.wait_for_timeout(300)
-    if page.evaluate("PIC") is not None or not page.is_hidden("#picprev"):
+    if page.get_attribute("#picimg", "src") or not page.is_hidden("#picprev"):
         raise SystemExit("#120 picture kept after a good send")
     page.wait_for_timeout(1200); page.click("#back")
     page.evaluate("localStorage.removeItem('conv')")
