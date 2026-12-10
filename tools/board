@@ -91,8 +91,16 @@ def open_question(repo, number):
         pass  # no queue: GitHub alone decides
     lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
                "--jq", ".[] | .body | @json").splitlines()
-    last = json.loads(lines[-1]) if lines else ""
-    return last.startswith("[claude]") and ASK in last
+    # Walk back over my own trailing comments: a short "[claude]
+    # replied: ..." note after the question must not hide it (#107,
+    # 2026-12-10). Any user comment after it closes the question.
+    for line in reversed(lines):
+        body = json.loads(line)
+        if not body.startswith("[claude]"):
+            return False
+        if ASK in body:
+            return True
+    return False
 
 
 BACKLOG = "Backlog"  # = no Status value: parked ideas, not queued work

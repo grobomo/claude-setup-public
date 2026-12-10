@@ -132,6 +132,10 @@ $B move 2 Next >/dev/null
 icomment 2 "[claude] Which one? <!-- ask: a|b -->"
 out=$($B move 2 "Waiting on user" 2>&1); rc=$?
 check "42 posted question: accepted" '[ $rc -eq 0 ]'
+$B move 2 Next >/dev/null
+icomment 2 "[claude] replied: short note after the question"
+out=$($B move 2 "Waiting on user" 2>&1); rc=$?
+check "44 my note after the question: still open, accepted" '[ $rc -eq 0 ]'
 icomment 2 "Answer: go with A"
 out=$($B lint 2>&1)
 check "43 lint: waiting card whose question was answered is flagged" '[[ "$out" == *"#2 in [Waiting on user] but asks nothing open"* ]]'
