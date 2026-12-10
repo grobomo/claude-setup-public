@@ -137,6 +137,7 @@ Plans
 - [Board columns move by themselves (#87)](plans/board-auto-columns.md) -- Now = the item being worked on
 - [Visual QA: phone screenshots (#92)](plans/visual-qa-screenshots.md) -- building
 - [QA watch before Done (#83)](plans/qa-watch.md) -- Verify column, 24 h watch
+- [Pictures in the todo app (#120)](plans/comms-app-pictures.md) -- building
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

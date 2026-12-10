@@ -59,11 +59,11 @@ check "GS2 settings sheet: conversation view switch, hidden at start" 'curl -s $
 check "GS3 setting saved on the phone, on by default (#112)" 'J=$(curl -s $U/app.js); [[ "$J" == *"localStorage.setItem(\"conv\""* && "$J" == *"var CONV=localStorage.getItem(\"conv\")!=\"0\""* && "$J" == *"document.body.classList.toggle(\"conv\",CONV)"* ]]'
 check "GS4 conversation view: full screen, slides in from right, bubbles (user right)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.conv #box{inset:0;"*"animation:slidein"* && "$C" == *"@keyframes slidein{from{transform:translateX(100%)}"* && "$C" == *"body.conv .c{"*"margin-left:auto"* && "$C" == *"body.conv .c.claude{margin-left:0;margin-right:auto"* ]]'
 check "CV1 conversation view: top close shows < (#88)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'$("close").textContent=CONV?"<":"x"'"'"'* && "$J" == *'"'"'setAttribute("aria-label",CONV?"Back":"Close")'"'"'* ]]'
-check "CV2 back button under chat, only in conv view (#88)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"frow\"><button id=\"back\">&lt; Back</button><button id=\"send\">"* && "$C" == *"#back{display:none"* && "$C" == *"body.conv #back{display:block;flex:1 1 0"* && "$J" == *'"'"'$("back").onclick=function(){$("close").click()}'"'"'* ]]'
+check "CV2 back button under chat, only in conv view (#88)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"frow\"><button id=\"back\">&lt; Back</button>"*"<button id=\"send\">"* && "$C" == *"#back{display:none"* && "$C" == *"body.conv #back{display:block;flex:1 1 0"* && "$J" == *'"'"'$("back").onclick=function(){$("close").click()}'"'"'* ]]'
 check "QN1 answer button sends Q k/n prefix (#113)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)'"'"'* ]]'
 check "QN2 X skips a question, remembered per question (#113)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *'"'"'el("button","skip","X")'"'"'* && "$J" == *"localStorage.setItem(SK,\"1\")"* && "$J" == *"if(localStorage.getItem(SK))d.ask=[]"* && "$C" == *"#ask .skip{"* ]]'
 check "CV4 reply bar flush with the bottom, no gap (#103)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#box{padding-bottom:0}#foot{position:sticky;bottom:0"* && "$C" == *"env(safe-area-inset-bottom)"* ]]'
-check "CV3 reply box, Back and Send pinned to the bottom of the issue page (#100)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); [[ "$P" == *"<div id=\"foot\"><textarea id=\"text\""* && "$C" == *"#foot{position:sticky;bottom:0"* && "$C" == *"#frow{display:flex"* ]]'
+check "CV3 reply box, Back and Send pinned to the bottom of the issue page (#100)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); [[ "$P" == *"<div id=\"foot\"><div id=\"picprev\" hidden>"*"</div><textarea id=\"text\""* && "$C" == *"#foot{position:sticky;bottom:0"* && "$C" == *"#frow{display:flex"* ]]'
 check "HL1 wiki/sketch/chat links in own row, not in h1 (one line)" 'P=$(curl -s $U/); [[ "$P" == *"</h1><nav id=\"links\"><a id=\"wikilink\" href=\"wiki/\">wiki</a> <a id=\"sketchlink\" href=\"sketch\">sketch</a> <a id=\"chatlink\" href=\"chat\">chat</a></nav>"* && "$P" != *"<h1>Claude todo <a"* ]] && curl -s $U/app.css | grep -q "#links a{"'
 check "TT1 top.js: button shows after scroll, taps to top (#95)" 'J=$(curl -s $U/top.js); [[ "$J" == *"b.id=\"totop\""* && "$J" == *"b.hidden=scrollY<300"* && "$J" == *"scrollTo({top:0,behavior:\"smooth\"})"* && "$J" == *"aria-label"* ]]'
 check "TT2 list, chat and sketch load top.js" 'n=0; for q in / /chat /sketch; do curl -s $U$q | grep -q "<script src=\"top.js\"></script>" && n=$((n+1)); done; [ $n = 3 ]'
@@ -157,6 +157,23 @@ check "K6 good sketch: PUT to private repo images/, same bytes, via stdin" '[ "$
 check "K7 good sketch: secretary item with the link and the note" 'A=$(cat "$SEC_ARGS"); [[ "$A" == "add-local"*"sketch"* && "$A" == *"https://github.com/p/q/blob/main/images/sketch-"* && "$A" == *"the login page"* ]]'
 check "A1 no red/no buttons: a \"no\" answer is not shown (user: comment box instead)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(t==\"no\")return"* && "$J" != *"\"brk\""* ]]'
 check "K8 sketch: two-finger pinch zoom + pan, export at full view" 'J=$(curl -s $U/sketch.js); [[ "$J" == *"setTransform"* && "$J" == *"Math.hypot"* && "$J" == *"function snap"* ]]'
+# #120: picture in the answer box
+pc() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary "$1" $U/api/picture; }
+rm -f "$POSTED"
+out=$(pc "{\"n\":1,\"png\":\"$PNG\",\"token\":\"wrong\"}")
+check "PC1 picture, wrong token: 403, nothing stored" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
+out=$(pc "{\"n\":1,\"png\":\"$(printf 'GIF89a-not-png' | base64)\",\"token\":\"$TOK\"}")
+check "PC2 picture, not PNG/JPEG: 400, nothing stored" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(pc "{\"n\":\"1\",\"png\":\"$PNG\",\"token\":\"$TOK\"}")
+check "PC3 picture, bad issue number: 400, nothing stored" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/big" $U/api/picture)
+check "PC4 picture over the size limit: 413" '[ "$out" = 413 ] && [ ! -e "$POSTED" ]'
+out=$(pc "{\"n\":7,\"text\":\"this page\",\"png\":\"data:image/png;base64,$PNG\",\"token\":\"$TOK\"}")
+check "PC5 good PNG: committed, then ONE comment on #7 with text + image" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); assert len(L)==2; d=json.loads(L[0]); a=d[\"args\"]; assert a[a.index(\"-X\")+2].startswith(\"repos/p/q/contents/images/picture-\") and d[\"in\"][\"content\"]==sys.argv[2]; c=json.loads(L[1]); assert \"repos/o/r/issues/7/comments\" in c; b=c[-1]; assert b.startswith(\"body=this page\n\n![picture](https://github.com/p/q/blob/main/images/picture-\") and b.endswith(\".png?raw=true)\")" "$POSTED" "$PNG"'
+rm -f "$POSTED"; JPG=$(printf '\xff\xd8\xff\xe0fakejpeg' | base64)
+out=$(pc "{\"n\":7,\"png\":\"$JPG\",\"token\":\"$TOK\"}")
+check "PC6 JPEG ok for pictures (.jpg), not for sketches" '[ "$out" = 200 ] && grep -q "images/picture-.*\.jpg" "$POSTED" && rm -f "$POSTED" && [ "$(sk "{\"png\":\"$JPG\",\"token\":\"$TOK\"}")" = 400 ] && [ ! -e "$POSTED" ]'
+check "PC7 page: Picture button, file input, paste, preview" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\""* && "$P" == *"accept=\"image/*\""* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur)nopic()"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
 check "C1b /chat: floating back to todos, bottom right under the top button, page padded (#98)" 'curl -s $U/chat | grep -q "id=\"chatback\" href=\"./\"" && curl -s $U/app.css | grep -q "#chatback{position:fixed;right:1em;bottom:1.5em" && curl -s $U/app.css | grep -q "body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}"'
@@ -389,6 +406,6 @@ check "RC4 chat: #N links to the repo, reply button quotes (#80)" '[[ "$out" == 
 out=$(curl -s $U/api/approvals)
 check "AP1 waiting runs listed; bad name, unreadable repo, non-GitHub URL left out (#68)" '[ "$out" = "[{\"name\": \"deploy-fleet\", \"url\": \"https://github.com/o/d/actions/runs/9\"}]" ]'
 check "AP2 list shows a button per waiting run, opens GitHub (#68)" 'J=$(curl -s $U/app.js); [[ "$(curl -s $U/)" == *"<div id=\"approve\"></div><div id=\"usage\">"* && "$J" == *"function load(fresh){usage();approve();"* && "$J" == *"el(\"button\",\"yes\",\"Approve: \"+w.name)"* && "$J" == *"window.open(w.url,\"_blank\",\"noopener\")"* ]]'
-check "AB1 answer shows at once, buttons hidden before the post (#101)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"ask\").textContent=\"\";var P=el(\"div\",\"c user pend\")"*"fetch(\"api/reply\""* && "$J" == *"function gone(){P.remove();keep(n,text)}"* && "$J" == *"else{gone();"* && "$J" == *".catch(function(){gone();"* ]]'
+check "AB1 answer shows at once, buttons hidden before the post (#101)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"ask\").textContent=\"\";var P=el(\"div\",\"c user pend\")"*"fetch(pic?\"api/picture\":\"api/reply\""* && "$J" == *"function gone(){P.remove();keep(n,text)}"* && "$J" == *"else{gone();"* && "$J" == *".catch(function(){gone();"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

@@ -143,26 +143,53 @@ def gh_put_json(path, data):
     return json.loads(r.stdout or "null")
 
 
-def save_sketch(b64, note):
-    """Commit the PNG to SKETCH_REPO/images/ and queue a secretary item.
-    Returns (http code, message)."""
-    if b64.startswith("data:image/png;base64,"):
-        b64 = b64[len("data:image/png;base64,"):]
+IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg"}
+
+
+def commit_image(b64, kind, jpeg_ok=False):
+    """Commit a PNG (or JPEG if jpeg_ok) to SKETCH_REPO/images/.
+    Returns (http code, html_url or error, path in the repo)."""
+    b64 = re.sub(r"^data:image/[a-z]+;base64,", "", b64)
     try:
         raw = base64.b64decode(b64, validate=True)
     except ValueError:
-        return 400, "not base64"
-    if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
-        return 400, "not a PNG"
+        return 400, "not base64", ""
+    ext = next((e for m, e in IMAGE_TYPES.items() if raw.startswith(m)), "")
+    if ext != "png" and not (jpeg_ok and ext == "jpg"):
+        return 400, "not a PNG" + (" or JPEG" if jpeg_ok else ""), ""
     if len(raw) > SKETCH_MAX:
-        return 413, "too big"
+        return 413, "too big", ""
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", SKETCH_REPO):
-        return 503, "SKETCH_REPO not set"
-    name = "images/sketch-%s-%s.png" % (time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2))
+        return 503, "SKETCH_REPO not set", ""
+    name = "images/%s-%s-%s.%s" % (kind, time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2), ext)
     r = gh_put_json(f"repos/{SKETCH_REPO}/contents/{name}",
-                    {"message": "sketch from the web app (#80)",
+                    {"message": kind + " from the web app (#80, #120)",
                      "content": base64.b64encode(raw).decode()})
-    url = ((r or {}).get("content") or {}).get("html_url") or name
+    return 200, ((r or {}).get("content") or {}).get("html_url") or name, name
+
+
+def save_picture(num, b64, text):
+    """#120: commit the picture, then ONE comment on issue num with the
+    text and the image. Returns (http code, message)."""
+    if not isinstance(num, int) or isinstance(num, bool) or num < 1:
+        return 400, "bad issue"
+    text = text.strip()[:9000]
+    if text.startswith("[claude]"):
+        return 400, "bad text"
+    code, url, name = commit_image(b64, "picture", jpeg_ok=True)
+    if code != 200:
+        return code, url
+    body = (text + "\n\n" if text else "") + f"![picture]({url}?raw=true)"
+    gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f", "body=" + body)
+    return 200, url
+
+
+def save_sketch(b64, note):
+    """Commit the PNG to SKETCH_REPO/images/ and queue a secretary item.
+    Returns (http code, message)."""
+    code, url, name = commit_image(b64, "sketch")
+    if code != 200:
+        return code, url
     note = " ".join(note.split())[:500]
     body = (f"The user drew a sketch in the web app.\nImage: {url}\n"
             f"Note: {note or '(none)'}\nGet it (gh api mangles raw binary; use the "
@@ -758,8 +785,8 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="approve"></div><div id="usage"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
-<div id="foot"><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
-<div id="frow"><button id="back">&lt; Back</button><button id="send">Send</button></div><p id="msg"></p></div></div></div>
+<div id="foot"><div id="picprev" hidden><img id="picimg" alt="picture to send"><button id="picx" title="Remove picture">x</button></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
+<div id="frow"><button id="back">&lt; Back</button><button id="pic" title="Add picture">Picture</button><input id="picf" type="file" accept="image/*" hidden><button id="send">Send</button></div><p id="msg"></p></div></div></div>
 <script src="app.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chipon:#e6efff}
@@ -797,7 +824,7 @@ body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;paddin
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
 #back{display:none}
-#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#frow #send{flex:2 1 0;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}
+#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{position:relative;display:inline-block;margin:.3em 0}#picprev[hidden]{display:none}#picimg{max-height:6em;max-width:60vw;border:1px solid var(--line);border-radius:4px}#picx{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.8em;height:1.8em;padding:0}#frow #send{flex:2 1 0;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}
 body.conv #back{display:block;flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:0;border-radius:.6em;background:var(--chipon);color:#2f7cf6}
 #setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}
@@ -847,7 +874,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
   else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener"}
   f.appendChild(a);i=re.lastIndex}
  f.appendChild(document.createTextNode(s.slice(i)));return f}
-function open_(n,t){if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
+function open_(n,t){if(n!=cur)nopic();if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
@@ -886,16 +913,31 @@ function react(id,what){$("msg").textContent="sending...";
  body:JSON.stringify({n:cur,id:id,content:what,token:T})}).then(function(r){
  $("msg").textContent=r.ok?"":"failed ("+r.status+")";if(r.ok)open_(cur)})}
 function keep(n,text){if(!$("text").value.trim())$("text").value=text;localStorage.setItem("draft"+n,$("text").value)}
-function send(text){if(!text.trim())return;var n=cur;
+// #120: picture from the library or the clipboard; scaled down on
+// the phone (also drops EXIF) to fit the server's 1 MB limit.
+var PIC=null;function nopic(){PIC=null;$("picprev").hidden=true;$("picimg").removeAttribute("src")}
+function setpic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObjectURL(f),im=new Image();
+ im.onerror=function(){$("msg").textContent="could not read that picture"};
+ im.onload=function(){URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
+ for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
+ c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=c.toDataURL("image/png");if(d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
+ if(d.length*.75<=950000)break;s*=.75}
+ PIC=d;$("picimg").src=d;$("picprev").hidden=false;$("msg").textContent=""};im.src=u}
+$("pic").onclick=function(){$("picf").click()};
+$("picf").onchange=function(){setpic(this.files[0]);this.value=""};
+$("picx").onclick=nopic;
+$("text").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[];
+ for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0){setpic(it[i].getAsFile());e.preventDefault();return}});
+function send(text){var pic=EDIT===null?PIC:null;if(!text.trim()&&!pic)return;var n=cur;
  if(EDIT!==null){var id=EDIT;EDIT=null;$("send").textContent="Send";$("text").value="";post("api/edit",{n:n,id:id,body:text,token:T});return}$("msg").textContent="sending...";
  // #101: show the answer and hide the buttons at once, not after the
  // post and reload (~2 s); on failure the bubble goes, text is kept.
- $("ask").textContent="";var P=el("div","c user pend");P.appendChild(el("small","","user sending..."));P.appendChild(links(text));
+ $("ask").textContent="";var P=el("div","c user pend");P.appendChild(el("small","","user sending..."));P.appendChild(links(text+(pic?"\n[picture]":"")));
  $("comments").appendChild(P);$("text").value="";$("box").scrollTop=$("box").scrollHeight;
  function gone(){P.remove();keep(n,text)}
- fetch("api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({n:n,text:text,token:T})}).then(function(r){
- if(r.ok){localStorage.removeItem("draft"+n);$("msg").textContent="sent";$("text").value="";$("text").blur();setTimeout(function(){if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
+ fetch(pic?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify(pic?{n:n,text:text,png:pic,token:T}:{n:n,text:text,token:T})}).then(function(r){
+ if(r.ok){if(pic&&PIC===pic)nopic();localStorage.removeItem("draft"+n);$("msg").textContent="sent";$("text").value="";$("text").blur();setTimeout(function(){if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
  else{gone();$("msg").textContent="failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){gone();$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
@@ -1111,15 +1153,16 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
-                             "/api/edit", "/api/delete"):
+                             "/api/edit", "/api/delete", "/api/picture"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
             return self.out(403, '{"error":"origin"}')
-        limit = SKETCH_BODY_MAX if self.path == "/api/sketch" else 20000
+        big = self.path in ("/api/sketch", "/api/picture")
+        limit = SKETCH_BODY_MAX if big else 20000
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            if n > limit and self.path == "/api/sketch":
+            if n > limit and big:
                 self.close_connection = True
                 return self.out(413, '{"error":"too big"}')
             d = json.loads(self.rfile.read(min(n, limit)) or b"{}")
@@ -1136,6 +1179,12 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path == "/api/sketch":  # #80 step 1
             try:
                 code, msg = save_sketch(str(d.get("png", "")), str(d.get("note", "")))
+            except RuntimeError as e:
+                return self.out(502, json.dumps({"error": str(e)}))
+            return self.out(code, json.dumps({"ok": True, "url": msg} if code == 200 else {"error": msg}))
+        if self.path == "/api/picture":  # #120
+            try:
+                code, msg = save_picture(d.get("n"), str(d.get("png", "")), str(d.get("text", "")))
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
             return self.out(code, json.dumps({"ok": True, "url": msg} if code == 200 else {"error": msg}))

@@ -11,6 +11,17 @@ from playwright.sync_api import sync_playwright
 base, out = sys.argv[1], sys.argv[2]
 errors = []
 
+def noise_png():
+    """1600x1600 random RGB PNG (~7.7 MB): too big as PNG at any
+    size the app tries first, so it must fall back to JPEG."""
+    import struct, zlib
+    def ch(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    w = 1600
+    raw = b"".join(b"\0" + os.urandom(w * 3) for _ in range(w))
+    return {"name": "noise.png", "mimeType": "image/png",
+            "buffer": b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, w, 8, 2, 0, 0, 0))
+            + ch(b"IDAT", zlib.compress(raw, 1)) + ch(b"IEND", b"")}
+
 def shots(page, mode):
     def snap(name):
         page.wait_for_timeout(400)  # let CSS transitions finish
@@ -113,6 +124,24 @@ def shots(page, mode):
     if r != [0, True]:
         raise SystemExit("#101 ask tap not instant: %r" % r)
     page.wait_for_timeout(1500); page.click("#back")
+    # #120: a big noisy picture (no PNG fits) must be scaled to JPEG
+    # under 1 MB, previewed, and sent to api/picture.
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments >> text=c5")
+    page.set_input_files("#picf", noise_png())
+    page.wait_for_selector("#picprev:not([hidden])")
+    r = page.evaluate("[PIC.slice(0,15), PIC.length*.75]")
+    if r[0] != "data:image/jpeg" or r[1] > 950000:
+        raise SystemExit("#120 picture not scaled to JPEG: %r" % r)
+    snap("11-picture")
+    with page.expect_response("**/api/picture") as resp:
+        page.fill("#text", "see this"); page.click("#send")
+    if resp.value.status != 200:
+        raise SystemExit("#120 api/picture: %d" % resp.value.status)
+    page.wait_for_timeout(300)
+    if page.evaluate("PIC") is not None or not page.is_hidden("#picprev"):
+        raise SystemExit("#120 picture kept after a good send")
+    page.wait_for_timeout(1200); page.click("#back")
     page.evaluate("localStorage.removeItem('conv')")
 
 with sync_playwright() as p:

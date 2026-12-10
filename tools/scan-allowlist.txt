@@ -12,3 +12,6 @@ BurntSushi
 aebrer
 # private (RFC 1918) WireGuard default address of the comms app:
 10.20.30.1
+# the VPN name the wireguard module sets up; .internal is reserved for
+# private use (ICANN 2024), not a public hostname:
+claude.internal

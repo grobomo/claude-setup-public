@@ -57,6 +57,12 @@ the download command. Needs in comms-app.env:
     SKETCH_REPO=OWNER/PRIVATE-REPO
 (unset: Send answers 503). SECRETARY overrides the tool path.
 
+Pictures (#120): "Picture" next to Send picks an image (or paste
+one into the box). The phone redraws it (max 2000 px, PNG, else
+JPEG; under 1 MB; drops EXIF) and shows a preview. Send commits it
+to SKETCH_REPO and posts ONE comment on the issue: your text plus
+the image link. Same SKETCH_REPO setting as the sketch pad.
+
 Receptionist (#80 step 2): /chat. Quick questions answered by Claude
 Code with Haiku, read-only: only Read/Grep/Glob, `--restricted` (no
 user settings or hooks; file tools stay in its folder), run in
