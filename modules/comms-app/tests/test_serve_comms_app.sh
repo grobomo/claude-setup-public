@@ -39,10 +39,10 @@ python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
 U=http://127.0.0.1:18089
 out=$(curl -s $U/api/list)
-check "1 list: waiting first, then Next by P (P0 before P2), no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[2, 4, 1]" ]'
+check "1 list: red dots first by P (#108: P0 Next before plain Waiting), then the rest, no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1]" ]'
 check "2 red dot: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, True, False]" ]'
 page=$(curl -s $U/)
-check "G1 list rows carry their board status (#87)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Waiting on user,Next,Next" ]'
+check "G1 list rows carry their board status (#87)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Next,Waiting on user,Next" ]'
 check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{position:absolute"'
 check "SR1 no magnifier button: search bar always there (#86)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" != *"id=\"search\""* && "$J" != *"\$(\"search\")"* && "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"gear\""* ]]'
 check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><ul id=\"list\">"'

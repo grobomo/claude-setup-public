@@ -70,6 +70,17 @@ def shots(page, mode):
     page.click("#back")
     if not page.is_hidden("#modal"):
         raise SystemExit("Back button did not close the thread")
+    # #103: after Send both back buttons must still be on screen.
+    page.click("#list li:has-text('needs you')")
+    page.wait_for_selector("#comments >> text=c5")
+    page.fill("#text", "a test reply"); page.click("#send")
+    page.wait_for_timeout(1500); snap("10-conv-sent")
+    for b in ("#close", "#back"):
+        r = page.evaluate("(s=>{const r=document.querySelector(s).getBoundingClientRect();"
+                          "return [r.top,r.bottom,r.height]})('%s')" % b)
+        if r[2] == 0 or r[0] < 0 or r[1] > 844:
+            print("NOTE #103: %s not on screen after Send: %r" % (b, r))
+    page.click("#back")
     page.evaluate("localStorage.removeItem('conv')")
 
 with sync_playwright() as p:

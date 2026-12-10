@@ -1,8 +1,8 @@
 # comms-app
 
 Phone todo list for the comms repo's GitHub issues (#74, plan
-wiki/plans/comms-web-app.md). Open issues, most important first; a red
-dot = waiting for you. Tap = newest 5 comments, answer buttons, text
+wiki/plans/comms-web-app.md). Open issues; red dots (waiting
+for you) on top by priority (#108), then the rest. Tap = newest 5 comments, answer buttons, text
 box; answers go straight to GitHub (via `gh`) as you.
 
 The search bar above the list matches #n, title and issue text. The

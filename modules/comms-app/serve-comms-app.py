@@ -2,7 +2,7 @@
 """serve-comms-app.py: phone todo list for the comms repo's GitHub issues
 (#74, plan wiki/plans/comms-web-app.md).
 
-List = open issues, most important first; red dot = waiting for the user.
+List = red dots (waiting for the user) first, by priority; then the rest.
 Tap = newest 5 comments + answer buttons + text box. Answers go straight
 to the GitHub API (via `gh`, which holds the token) as the user.
 
@@ -531,7 +531,8 @@ def issue_list(fresh=False):
                      "k": (ORDER.get(s, 4), prio(i.get("labels", []))),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
-    rows.sort(key=lambda r: r["k"])                        # ... within column, then P
+    # ... within: red dots first, by P (#108); the rest by column, then P
+    rows.sort(key=lambda r: (0, r["k"][1]) if r["dot"] else (1,) + r["k"])
     return [{k: r[k] for k in ("n", "title", "status", "dot", "b")} for r in rows]
 
 
