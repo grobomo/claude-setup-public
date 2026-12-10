@@ -184,5 +184,45 @@ $S add-local chat "" "y" >/dev/null 2>&1; rc=$?
 check "30b add-local needs a title" '[ $rc -eq 2 ]'
 out=$($S "done" 1 "seen it"); st=$($S status)
 check "31 done with text: nothing for GitHub (local item)" '[[ "$out" == "item 1 done" && "$st" == *"outbox 0"* ]]'
+# #102: edits. Old item (created 2000) shown in the since-feed.
+export SECRETARY_DB=$T/edit.db; : > "$T/board.log"
+echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
+$S collect >/dev/null  # baseline
+old() {  # old KIND(issues|comments) ID ISSUE BODY UPDATED
+  python3 - "$FAKE" "$@" <<'Q'
+import json, sys
+p, k, i, n, b, up = sys.argv[1:7]; s = json.load(open(p))
+x = {"id": int(i), "number": int(n), "title": "t" + n, "body": b,
+     "issue_url": "https://api.github.com/repos/o/r/issues/" + n,
+     "created_at": "2000-01-01T00:00:00Z", "updated_at": up,
+     "labels": [], "user": {"type": "User"}, "author_association": "OWNER"}
+s[k] = [y for y in s[k] if y["id"] != int(i)] + [x]
+json.dump(s, open(p, "w"))
+Q
+}
+old comments 300 70 "fixed typo" 2099-01-01T00:00:00Z
+out=$($S collect); nx=$($S next)
+check "E1 edited old comment: queued once as edit" '[ "$out" = "queued 1: #70 edit" ] && [[ "$nx" == *"#70 edit"*"(edited) fixed typo"* ]] && grep -q "answered 70" $T/board.log'
+out=$($S collect)
+check "E2 same edit seen again: not queued twice" '[ "$out" = "queued 0" ]'
+old comments 300 70 "fixed again" 2099-01-02T00:00:00Z
+out=$($S collect)
+check "E3 second edit of it: queued again" '[ "$out" = "queued 1: #70 edit" ]'
+old comments 301 70 "[claude] my edit" 2099-01-03T00:00:00Z
+out=$($S collect)
+check "E4 Claude's own edited comment: ignored" '[ "$out" = "queued 0" ]'
+old issues 1071 71 "first post v1" 2099-01-01T00:00:00Z
+out=$($S collect)
+check "E5 old issue first seen: hash stored, nothing queued" '[ "$out" = "queued 0" ]'
+old issues 1071 71 "first post v2" 2099-01-02T00:00:00Z
+out=$($S collect); st=$($S status)
+check "E6 first post edited: queued as edit" '[ "$out" = "queued 1: #71 edit" ]'
+old issues 1071 71 "first post v2" 2099-01-03T00:00:00Z
+out=$($S collect)
+check "E7 issue updated, body same (e.g. a label): no edit" '[ "$out" = "queued 0" ]'
+old issues 1071 71 "first post v1" 2099-01-04T00:00:00Z; $S collect >/dev/null
+old issues 1071 71 "first post v2" 2099-01-05T00:00:00Z
+out=$($S collect)
+check "E8 v2 -> v1 -> v2 again: still queued" '[ "$out" = "queued 1: #71 edit" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

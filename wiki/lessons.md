@@ -1146,3 +1146,11 @@ Check: change the file after "yes"; the pinned copy must still run
   tests/ folder, my local run only checked the script.
 - Before shipping, run shellcheck on every changed .sh file,
   tests included. Quote every path variable, even in tests.
+
+## Lesson (2026-12-09): a break test that still passes is a clue (#102)
+- I removed a safety check to prove a test catches it. The
+  tests still passed: a second guard (the item key) did the
+  same job, so the check looked useless.
+- Digging in showed the key alone had a gap (edit v1 -> v2
+  -> v1 -> v2 dropped the last edit). Fix: make each guard
+  cover its own case, then re-run the break test until it fails.
