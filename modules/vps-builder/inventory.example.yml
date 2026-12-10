@@ -6,3 +6,7 @@ all:
       ansible_user: root        # until the access role closes root login
   vars:
     vps_admin_user: USER        # your admin login name
+    # Optional: read-only login for Claude (no sudo; groups adm,
+    # systemd-journal). Key file on the control machine.
+    # vps_claude_ro_pubkey_file: ~/.ssh/KEY_ro.pub
+    # vps_deploy_from: 203.0.113.5   # builder address (from=)

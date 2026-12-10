@@ -1,0 +1,5 @@
+# Skip the whole role when no key is set (meta: end_role needs
+# ansible-core 2.18; we run 2.16 from AppStream).
+- name: claude-ro account (needs vps_claude_ro_pubkey_file)
+  ansible.builtin.include_tasks: account.yml
+  when: vps_claude_ro_pubkey_file | length > 0

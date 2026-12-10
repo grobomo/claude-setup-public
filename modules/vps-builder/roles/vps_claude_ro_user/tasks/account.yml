@@ -1,0 +1,51 @@
+- name: Refuse unsafe settings
+  ansible.builtin.assert:
+    that:
+      - vps_claude_ro_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - vps_claude_ro_user not in ['root', vps_deploy_user | default('deploy')]
+      - "'wheel' not in vps_claude_ro_groups"
+      - "'sudo' not in vps_claude_ro_groups"
+      - vps_deploy_from | default('') | length > 0
+    fail_msg: "claude-ro: bad name/groups, or vps_deploy_from unset."
+
+- name: Key file holds one public key
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.file', vps_claude_ro_pubkey_file) is match('^(ssh-|ecdsa-|sk-)')
+    fail_msg: "{{ vps_claude_ro_pubkey_file }} is not a public key."
+
+# groups exact (append: false): drops any group added by hand,
+# so the account can never drift into wheel.
+- name: Read-only account, log groups only, no password
+  ansible.builtin.user:
+    name: "{{ vps_claude_ro_user }}"
+    groups: "{{ vps_claude_ro_groups }}"
+    append: false
+    shell: /bin/bash
+    create_home: true
+    password: "!"
+    update_password: always
+
+- name: No sudoers file for it
+  ansible.builtin.file:
+    path: "/etc/sudoers.d/90-{{ vps_claude_ro_user }}"
+    state: absent
+
+- name: ~claude-ro/.ssh, private
+  ansible.builtin.file:
+    path: "/home/{{ vps_claude_ro_user }}/.ssh"
+    state: directory
+    owner: "{{ vps_claude_ro_user }}"
+    group: "{{ vps_claude_ro_user }}"
+    mode: "0700"
+
+# restrict = no forwarding, no pty (man sshd); from= builder only.
+# Commands still run (ssh host CMD), which is all checks need.
+- name: One key, restrict, from the builder only (whole file)
+  ansible.builtin.copy:
+    dest: "/home/{{ vps_claude_ro_user }}/.ssh/authorized_keys"
+    content: >
+      restrict,from="{{ vps_deploy_from }}"
+      {{ lookup('ansible.builtin.file', vps_claude_ro_pubkey_file) | trim }}
+    owner: "{{ vps_claude_ro_user }}"
+    group: "{{ vps_claude_ro_user }}"
+    mode: "0600"

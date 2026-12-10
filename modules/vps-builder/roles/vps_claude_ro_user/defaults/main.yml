@@ -1,0 +1,8 @@
+# Read-only check login for Claude (#68 fleet plan, point 4):
+# no sudo, no password, reads logs only. Empty key file = role skips.
+vps_claude_ro_user: claude-ro
+# Public key (file on the CONTROL machine). Set in private inventory.
+vps_claude_ro_pubkey_file: ""
+# Groups that may read logs: journal (systemd-journal) and
+# /var/log files (adm). Never wheel (= sudo on RHEL).
+vps_claude_ro_groups: [systemd-journal, adm]

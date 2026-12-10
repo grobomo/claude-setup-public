@@ -223,6 +223,9 @@ def main():
     try:
         data = json.load(sys.stdin)
         if headless():
+            # #84: log it, so the log proves the guard fired
+            log(f"{str(data.get('session_id', '?'))[:8]} "
+                "skip: headless (claude -p)")
             return 0
         msg = data.get("last_assistant_message") or ""
         sid = str(data.get("session_id", "?"))[:8]

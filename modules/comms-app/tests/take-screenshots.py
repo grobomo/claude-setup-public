@@ -26,6 +26,10 @@ def shots(page, mode):
     want = ["#", "https://github.com/o/x/issues/7", "https://example.com/a"]
     if hrefs != want:
         raise SystemExit("comment links: %r != %r" % (hrefs, want))
+    # #115: GitHub UTC times shown in the phone's zone (Chicago here).
+    shown_t = page.evaluate("tm('2026-12-09T03:49:00Z')")
+    if "9:49" not in shown_t or "CST" not in shown_t:
+        raise SystemExit("comment time not local: %r" % shown_t)
     with page.expect_request("**/api/issue/4"):
         page.click("#comments a >> text=#4")
     page.goto(base + "/"); page.wait_for_selector("#list li")
@@ -87,7 +91,8 @@ with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
     for mode in ("light", "dark"):
         ctx = browser.new_context(viewport={"width": 390, "height": 844},
-                                  color_scheme=mode)
+                                  color_scheme=mode, locale="en-US",
+                                  timezone_id="America/Chicago")
         ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
         page = ctx.new_page()
         page.on("pageerror", lambda e, m=mode: errors.append(f"{m}: {e}"))

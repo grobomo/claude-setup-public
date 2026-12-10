@@ -1,7 +1,7 @@
 # Research: several Claudes on one server (#107)
 
 2026-12-09 18:00 CST, Claude. Web search + checks on this server.
-Reddit NOT checked (interactive only, decision 0007). Coordination
+Reddit: see Recommendation (quarantined, decision 0033). Coordination
 (who takes which issue) is a separate topic:
 [two-claudes](2026-12-08-two-claudes.md) (#68).
 
@@ -61,10 +61,23 @@ Reddit NOT checked (interactive only, decision 0007). Coordination
   disagrees for one session.
 
 ## Recommendation
+- Reddit (2026-12-09 ~22:00 CST, quarantined summary,
+  community opinion): r/ClaudeAI and r/ClaudeCode searches
+  found nothing on running several Claudes on one server.
+  Only related point: one thread argues more parallel agents
+  hit Brooks's law (coordination cost), so start with 2.
 - Now: option 1 (users + MemoryHigh/MemoryMax per session). It
   costs no RAM, reuses what exists, and a limit stops one Claude
   from starving the other. Try 2 sessions, MemoryHigh=550M each.
 - Later, for untrusted work (unknown repos, web content): option 2
   for that session only, after a rule-6 review of any helper.
 - Option 3 as an add-on once bubblewrap is reviewed.
-- Status: proposal; asked on #107.
+- Status: step A done (MemoryHigh=700M per session,
+  start-claude-work.sh). Step B (claude2 user): gsu plan
+  queued 2026-12-09 22:10 CST, waits for the user's yes:
+  useradd claude2 (no wheel, home 700), enable-linger,
+  user-UID.slice MemoryHigh=550M MemoryMax=700M
+  (systemd.resource-control(5)). Checks: not in wheel,
+  sudo -l says not allowed, slice limits, Linger=yes.
+  Step C (later, by the user): install Claude Code as
+  claude2 and log in (a secret: Claude never sees it).

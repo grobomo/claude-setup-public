@@ -99,6 +99,17 @@ nx o/a#7; check "6a label project:b: work in o/b's folder, reply to o/a" '[[ "$o
 nx o/a#9; check "6b no label: ask the user, never guess" '[[ "$out" == *"o/a#9"*"PROJECT unknown"*"ask the user"* ]]'
 nx o/a#11; check "6c label for a project not in repos.conf: ask" '[[ "$out" == *"o/a#11"*"project:zzz"*"not in repos.conf"*"ask the user"* ]]'
 nx o/b#12; check "6d code repo item: its own repo and folder (label ignored)" '[[ "$out" == *"o/b#12"*"PROJECT o/b  folder: /work/b"* ]]'
+# A repo marked `default` in repos.conf takes unlabeled board issues
+# (user, item 261). Break test: two defaults -> ask again.
+iss o/a 15 ""; com o/a 36 15 "unlabeled, default set"
+sed -i 's#^\(o/b  [^ ]*\)$#\1  default#' "$C"
+$S collect >/dev/null
+nx o/a#15; check "6f no label + default mark: default's folder" '[[ "$out" == *"o/a#15"*"PROJECT o/b  folder: /work/b"* ]]'
+iss o/a 16 ""; com o/a 37 16 "two defaults"
+sed -i 's#^\(o/a  [^ ]*\)$#\1  default#' "$C"
+$S collect >/dev/null
+nx o/a#16; check "6g two defaults: ask, never guess" '[[ "$out" == *"o/a#16"*"PROJECT unknown"* ]]'
+sed -i 's#  default$##' "$C"
 # Race (seen 2026-12-08, item 33): a comment lands after collect listed the
 # updated issues, so its issue is not in that list. It must still get the
 # issue's title and project label (one extra lookup), not "PROJECT unknown".

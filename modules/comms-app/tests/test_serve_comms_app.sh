@@ -290,5 +290,14 @@ check "L1 request log: method, path, status, ms (#103)" '[ "$out" -ge 1 ] && ! g
 out=$(curl -s $U/app.js)
 check "L2 keyboard closed after send and on close (#103)" '[[ "$out" == *"\$(\"text\").blur()"* && "$out" == *"document.activeElement.blur()"* ]]'
 check "L3 late issue fetch after close does not reopen (#103)" '[[ "$out" == *"if(\$(\"modal\").hidden||cur!=n)return;"* ]]'
+# #114: usage line above the search bar
+UC=$T/st/usage-limits.csv; now=$(date +%s)
+printf '%s,2.0,86.0,9\n%s,31.0,41.0,9\n' $((now-9000)) $now > "$UC"
+check "US1 usage: last row, rounded (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 41% week\"}" ]'
+printf '%s,31.4,,9\n' $((now-7300)) > "$UC"
+check "US2 usage: empty value ?, age shown when old (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / ? week (2h ago)\"}" ]'
+rm -f "$UC"
+check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
+check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"usage\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

@@ -1104,3 +1104,10 @@ and run the copy (gsu v9 `gsu-file`). Same for records: post the
 root-owned copy, not the one the actor can edit.
 Check: change the file after "yes"; the pinned copy must still run
 (test 42 in test_claude_sudo_window.sh).
+
+- **Lesson (2026-12-09): `pgrep -f` matches itself.** A wait loop
+  `while pgrep -f "tools/ship"; do sleep 10; done` run via `bash -c`
+  never ends: the loop's own shell has "tools/ship" in its command
+  line. Use a bracket pattern (`pgrep -f "[t]ools/ship"`) or match
+  the process name with `pgrep -x`. Check: run the loop with nothing
+  else running; it must exit at once.

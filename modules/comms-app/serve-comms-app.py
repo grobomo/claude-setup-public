@@ -11,7 +11,8 @@ Listens ONLY on the WireGuard address (default 10.20.30.1:8080; #89).
 (private) under images/ and queues a local secretary item with its link.
 
 Env: COMMS_REPO=OWNER/REPO (required), BIND, PORT, GH, STATE_DIR,
-SKETCH_REPO=OWNER/REPO (private; unset = sketch Send refused), SECRETARY.
+SKETCH_REPO=OWNER/REPO (private; unset = sketch Send refused), SECRETARY,
+CLAUDE_USAGE_CSV (#114; default STATE_DIR/usage-limits.csv).
 
 /chat (#80 step 2): "receptionist", Claude Code with Haiku, read-only
 (Read/Grep/Glob only, --restricted: no user settings or hooks), run in
@@ -456,6 +457,28 @@ def unseen_updates(sid):
         return news
 
 
+def usage_line():
+    """#114: "31% 5hr / 41% week" from the last row of the usage CSV
+    (epoch,five_hour_pct,seven_day_pct,resets_at; written by
+    show-claude-statusline.py). Adds the age when older than 30 min.
+    "" when missing or unreadable."""
+    path = os.environ.get("CLAUDE_USAGE_CSV", os.path.join(STATE, "usage-limits.csv"))
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 4096))
+            rows = [l for l in f.read().decode("utf-8", "replace").splitlines() if l.strip()]
+        epoch, h5, wk = rows[-1].split(",")[:3]
+        pct = lambda v: f"{float(v):.0f}%" if v.strip() else "?"
+        text = f"{pct(h5)} 5hr / {pct(wk)} week"
+        age = int(time.time() - float(epoch))
+    except (OSError, ValueError, IndexError):
+        return ""
+    if age > 1800:
+        text += f" ({age // 3600}h ago)" if age >= 3600 else f" ({age // 60}m ago)"
+    return text
+
+
 def board():
     """{number: status} from the board snapshot ("#N [Status] title")."""
     out = {}
@@ -585,7 +608,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
 <label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
-<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
+<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="usage"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -601,6 +624,7 @@ body.lock{overflow:hidden;position:fixed;width:100%}
 #chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}a{color:#6a9fe0}
 h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
+#usage{font-size:.8em;opacity:.65;margin:.2em 0 .3em}
 #new,#refresh,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#new{right:4.1em}#refresh{right:5.3em}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
 .sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
 .sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
@@ -647,7 +671,10 @@ JS = r"""(function(){
 var T=document.body.dataset.token,cur=0;
 function $(i){return document.getElementById(i)}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
-function load(fresh){var c=localStorage.getItem("list");if(c&&!fresh)show(JSON.parse(c));
+// GitHub times are UTC ISO; show them in the phone's zone (#115).
+function tm(s){var d=new Date(s);if(isNaN(d))return s;return d.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"})}
+function usage(){fetch("api/usage").then(function(r){return r.json()}).then(function(d){$("usage").textContent=d.text||""}).catch(function(){})}
+function load(fresh){usage();var c=localStorage.getItem("list");if(c&&!fresh)show(JSON.parse(c));
  fetch("api/list"+(fresh?"?fresh=1":"")).then(function(r){return r.json()}).then(function(d){
  localStorage.setItem("list",JSON.stringify(d));show(d)})}
 function show(d){
@@ -673,7 +700,7 @@ function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.g
  fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
  if($("modal").hidden||cur!=n)return;
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
- d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+c.at.slice(0,16).replace("T"," ")));
+ d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+tm(c.at)));
  x.appendChild(links(c.body));
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
@@ -876,6 +903,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.out(404, "not found", "text/plain")
                 with open(f, "rb") as fh:
                     return self.out(200, fh.read(), WIKI_TYPES[os.path.splitext(f)[1]], WIKI_CSP)
+            if p == "/api/usage":
+                return self.out(200, json.dumps({"text": usage_line()}))
             if p == "/api/labels":
                 return self.out(200, json.dumps(project_labels()))
             if p == "/api/list":

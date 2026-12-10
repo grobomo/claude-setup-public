@@ -73,6 +73,7 @@ out=$(js $'All done.' | "$T/claude" -p "summarize")
 check "5hl headless claude -p parent: no item, no block (#84)" '[ -z "$out" ]'
 out=$(js $'All done.' | "$T/claude" --print "x")
 check "5hl2 --print too: no block (#84)" '[ -z "$out" ]'
+check "5hl4 headless skip is logged (#84)" '[ "$(grep -c "skip: headless" "$T/.cache/claude-setup/work-hooks.log")" = 2 ]'
 out=$(js $'All done.\nWAITING: user' | "$T/claude" "Fresh session")
 check "5hl3 interactive claude parent: item still handed over" '[[ "$out" == *"ITEM(S) FROM THE USER"* ]]'
 printf 'BLOCKED: a reply to #10 has not reached GitHub (HTTP 502)\n' > "$T/sec-out"; echo 3 > "$T/sec-rc"
