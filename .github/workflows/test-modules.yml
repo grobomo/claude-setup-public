@@ -4,7 +4,7 @@
 name: test-modules
 on:
   push:
-    paths: ["modules/claude/sudo-window/**", "modules/system/updates/**", "modules/system/packages/**", "modules/system/maintenance/**", "modules/claude/continuous-work/**", "modules/hardening/ssh/**", "modules/hardening/openscap/**", "modules/hardening/selinux/**", "modules/wiki-viewer/**", "modules/claude/claude-user/**", "modules/claude/usage/**", "modules/network/wireguard/**", "modules/comms-app/**", "modules/monitoring/heartbeat/**", "modules/monitoring/ssh-login-alert/**", "modules/monitoring/security-digest/**", "modules/monitoring/token-inventory/**", "modules/claude/install/**", "modules/claude/lock/**", "modules/claude/research/**", "tools/reddit", "tools/cl", "tools/claude-unattended", "modules/backup/config-snapshot/**", "tools/board", "tests/test_board.sh", "tools/ship", "tools/ship-tests.conf", "tests/test_ship.sh", "tools/secretary", "tests/test_secretary.sh", "tests/test_secretary_repos.sh", "tests/test_secretary_remind.sh", "tests/test_secretary_say.sh", "tests/test_secretary_reactions.sh", "tools/github-review-report", "tests/test_github_review_report.sh", ".github/workflows/test-modules.yml"]
+    paths: ["modules/claude/sudo-window/**", "modules/system/updates/**", "modules/system/packages/**", "modules/system/maintenance/**", "modules/claude/continuous-work/**", "modules/hardening/ssh/**", "modules/hardening/openscap/**", "modules/hardening/selinux/**", "modules/wiki-viewer/**", "modules/claude/claude-user/**", "modules/vps-builder/**", "modules/claude/usage/**", "modules/network/wireguard/**", "modules/comms-app/**", "modules/monitoring/heartbeat/**", "modules/monitoring/ssh-login-alert/**", "modules/monitoring/security-digest/**", "modules/monitoring/token-inventory/**", "modules/claude/install/**", "modules/claude/lock/**", "modules/claude/research/**", "tools/reddit", "tools/cl", "tools/claude-unattended", "modules/backup/config-snapshot/**", "tools/board", "tests/test_board.sh", "tools/ship", "tools/ship-tests.conf", "tests/test_ship.sh", "tools/secretary", "tests/test_secretary.sh", "tests/test_secretary_repos.sh", "tests/test_secretary_remind.sh", "tests/test_secretary_say.sh", "tests/test_secretary_reactions.sh", "tools/github-review-report", "tests/test_github_review_report.sh", ".github/workflows/test-modules.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +17,7 @@ jobs:
       - run: shellcheck --version | head -n 2
       - run: shellcheck modules/system/updates/*.sh modules/system/updates/tests/*.sh modules/claude/continuous-work/*.sh modules/claude/continuous-work/tests/*.sh
       - run: shellcheck modules/claude/sudo-window/*.sh modules/claude/sudo-window/tests/*.sh
+      - run: shellcheck -s sh modules/vps-builder/tests/*.sh
       - run: shellcheck -s bash modules/claude/sudo-window/shell/*.sh
       - run: shellcheck -s sh modules/system/packages/*.sh modules/system/packages/tests/*.sh modules/system/maintenance/*.sh modules/system/maintenance/tests/*.sh
       - run: shellcheck -s sh modules/hardening/ssh/*.sh modules/hardening/openscap/*.sh modules/hardening/openscap/tests/*.sh
@@ -179,6 +180,21 @@ jobs:
       - run: sh modules/claude/claude-user/tests/test_create_claude_user.sh
       - run: sh modules/claude/claude-user/tests/test_copy_claude_files_to_user.sh
       - run: sh modules/claude/claude-user/tests/test_switch_claude_user.sh
+
+  vps-claude-ro-user:
+    # ansible role makes accounts: throwaway containers only (#68)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["almalinux:10", "debian:12"]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: if command -v dnf >/dev/null; then dnf -y -q install ansible-core passwd shadow-utils >/dev/null; fi
+      - run: if command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y ansible-core passwd >/dev/null; fi
+      - run: sh modules/vps-builder/tests/test_vps_claude_ro_user.sh
 
   sudo-window:
     # needs root + systemd + journald: a throwaway VM, never a real server

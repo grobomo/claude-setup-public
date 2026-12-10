@@ -655,7 +655,7 @@ body.conv #back{display:block;flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1e
 small{color:var(--muted);display:block}
 #ask button,#send,#ncreate{display:block;width:100%;font-size:1.1em;margin:.4em 0;padding:1em;border:0;border-radius:6px;
 color:#fff;background:#2f4f7f;box-sizing:border-box}#ncreate{background:#2e5e34}
-#ask .qn{margin:.4em 0 0;color:var(--mute,#999);font-size:.9em}#ask .yes{background:#2e5e34}#ask .mid{background:#a8862a}
+#ask .qn{margin:.4em 0 0;color:var(--mute,#999);font-size:.9em}#ask .skip{background:none;color:var(--mute,#999);border:1px solid var(--mute,#999)}#ask .yes{background:#2e5e34}#ask .mid{background:#a8862a}
 .re{display:flex;flex-wrap:nowrap;gap:.2em}.re button{flex:1 1 0;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:12px;margin:.3em 0 0;
 padding:.15em 0;font-size:.85em;white-space:nowrap}.re .on{background:var(--chipon);border-color:#9bb}
 #tools{display:flex;flex-wrap:wrap;gap:.35em;align-items:center;margin:.4em 0}
@@ -705,9 +705,11 @@ function open_(n,t){cur=n;$("msg").textContent="";$("text").value=localStorage.g
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
  x.appendChild(R);C.appendChild(x)});
- var A=$("ask");A.textContent="";if(d.q&&d.q[1]>1&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
+ var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK))d.ask=[];
+ if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
  if(t=="no")return;
- var b=el("button",t,a);b.onclick=function(){send(a)};A.appendChild(b)});
+ var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
+ if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent=""};A.appendChild(x)}
  var B=$("box");B.scrollTop=B.scrollHeight})}
 var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
 function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
@@ -734,7 +736,7 @@ $("mode").onclick=function(){var d=document.body.classList.toggle("dark");localS
 $("refresh").onclick=function(){load(1)};
 $("sclr").onclick=function(){$("sq").value="";filter();$("sq").focus()};
 $("sq").oninput=filter;
-var CONV=localStorage.getItem("conv")=="1";$("convview").checked=CONV;
+var CONV=localStorage.getItem("conv")!="0";$("convview").checked=CONV;
 function conv(){document.body.classList.toggle("conv",CONV);$("close").textContent=CONV?"<":"x";$("close").setAttribute("aria-label",CONV?"Back":"Close")}conv();
 $("convview").onchange=function(){CONV=this.checked;localStorage.setItem("conv",CONV?"1":"0");conv()};
 $("back").onclick=function(){$("close").click()};

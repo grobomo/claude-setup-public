@@ -74,7 +74,9 @@ check "5 nothing new: no item, no per-comment fetch" '[ "$out" = "queued 0" ] &&
 
 rx 2 907 heart o
 out=$($S collect)
-check "6 heart: not queued, no fetch" '[ "$out" = "queued 0" ] && [ "$(ncalls)" = "$before" ]'
+check "6 heart: queued (#105 all emojis)" '[ "$out" = "queued 1: #6 reaction" ]'
+out=$(python3 -c 'import sqlite3,sys; print("|".join(map(str, sqlite3.connect(sys.argv[1]).execute("SELECT prio, body FROM items WHERE gh_key=?", ("reaction:907",)).fetchone() or ())))' "$SECRETARY_DB")
+check "6a heart item is P3, says no action" '[[ "$out" == 3\|*"heart"*"No action"* ]]'
 rx 2 906 +1 o
 out=$($S collect)
 check "6b second +1: queued once" '[ "$out" = "queued 1: #6 reaction" ]'
@@ -84,7 +86,14 @@ check "6c +1 item is P3 and says approved" '[[ "$out" == 3\|*"thumbs-up"*"approv
 rx 2 908 confused o
 out=$($S collect)
 n=$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM items WHERE kind=?", ("reaction",)).fetchone()[0])' "$SECRETARY_DB")
-check "7 confused later: queued once, old -1 not again" '[ "$out" = "queued 1: #6 reaction" ] && [ "$n" = 4 ]'
+check "7 confused later: queued once, old -1 not again" '[ "$out" = "queued 1: #6 reaction" ] && [ "$n" = 5 ]'
+
+com 4 7 "[claude] Older reply"
+rx 4 911 +1 o
+rx 4 912 heart o
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", ("rx:4", "{\"-1\": 0, \"confused\": 0, \"+1\": 1}")); c.commit()' "$SECRETARY_DB"
+out=$($S collect)
+check "8 counts stored before #105: old heart not queued" '[ "$out" = "queued 0" ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

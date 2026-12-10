@@ -1111,3 +1111,17 @@ Check: change the file after "yes"; the pinned copy must still run
   line. Use a bracket pattern (`pgrep -f "[t]ools/ship"`) or match
   the process name with `pgrep -x`. Check: run the loop with nothing
   else running; it must exit at once.
+
+- **Lesson (2026-12-09): page tests cannot call private JS.**
+  App code wrapped in `(function(){ ... })()` keeps its helpers
+  private, so a browser test's `page.evaluate("tm(...)")` fails
+  with "tm is not defined". Test what the user sees instead: read
+  the rendered text (`#comments small`). Check: the test fails
+  when the helper's output changes, not when it is renamed.
+
+- **Lesson (2026-12-09): "tested" means a test file exists.**
+  I told the user a role was "built and tested (containers)" from
+  memory; no test existed. Before writing "tested", name the test
+  file and its last result. Writing the test then found a real
+  edge (empty key file is refused, not skipped). Check: grep the
+  CI workflow for the job before claiming CI covers it.

@@ -27,3 +27,12 @@ systemd-journal (read logs), key `restrict` + `from=` the builder.
 Tag `claude_ro`. Skipped when the var is empty. Fleet plan (#68):
 Claude keeps only this login; admin changes run from CI.
 Limit: audit logs (/var/log/audit) stay root-only.
+
+## Tests
+`tests/test_vps_claude_ro_user.sh` plays the claude-ro role on
+the container itself (root, throwaway container only; CI job
+`vps-claude-ro-user`, AlmaLinux 10 + Debian 12): account,
+groups, locked password, key line, drift repair (wheel,
+sudoers file, extra key removed), and refusals.
+Local run: `podman run --rm -v "$PWD:/vb:ro,Z" almalinux:10`
+then install ansible-core and run the script.

@@ -56,10 +56,12 @@ check "SR8 phone shows the last list at once, then updates (#86)" 'J=$(curl -s $
 check "SR5 x in gray circle clears search, shown only with text (#86)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<button id=\"sclr\" title=\"Clear search\" aria-label=\"Clear search\" hidden>"* && "$C" == *"#sclr{position:absolute;right:"*"border-radius:50%;background:#888"* && "$C" == *"#sq::-webkit-search-cancel-button{-webkit-appearance:none"* && "$J" == *"\$(\"sclr\").onclick=function(){\$(\"sq\").value=\"\";filter();\$(\"sq\").focus()}"* && "$J" == *"\$(\"sclr\").hidden=!\$(\"sq\").value"* ]]'
 check "GS1 gear icon right of +, same style (#88)" 'P=$(curl -s $U/); [[ "$P" == *"+</button><button id=\"gear\" title=\"Settings\"><svg"* ]] && curl -s $U/app.css | grep -q "#new,#refresh,#gear{position:absolute"'
 check "GS2 settings sheet: conversation view switch, hidden at start" 'curl -s $U/ | grep -q "<div id=\"setmodal\" hidden>.*<input type=\"checkbox\" id=\"convview\">"'
-check "GS3 setting saved on the phone and applied at load" 'J=$(curl -s $U/app.js); [[ "$J" == *"localStorage.setItem(\"conv\""* && "$J" == *"var CONV=localStorage.getItem(\"conv\")==\"1\""* && "$J" == *"document.body.classList.toggle(\"conv\",CONV)"* ]]'
+check "GS3 setting saved on the phone, on by default (#112)" 'J=$(curl -s $U/app.js); [[ "$J" == *"localStorage.setItem(\"conv\""* && "$J" == *"var CONV=localStorage.getItem(\"conv\")!=\"0\""* && "$J" == *"document.body.classList.toggle(\"conv\",CONV)"* ]]'
 check "GS4 conversation view: full screen, slides in from right, bubbles (user right)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.conv #box{inset:0;"*"animation:slidein"* && "$C" == *"@keyframes slidein{from{transform:translateX(100%)}"* && "$C" == *"body.conv .c{"*"margin-left:auto"* && "$C" == *"body.conv .c.claude{margin-left:0;margin-right:auto"* ]]'
 check "CV1 conversation view: top close shows < (#88)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'$("close").textContent=CONV?"<":"x"'"'"'* && "$J" == *'"'"'setAttribute("aria-label",CONV?"Back":"Close")'"'"'* ]]'
 check "CV2 back button under chat, only in conv view (#88)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"frow\"><button id=\"back\">&lt; Back</button><button id=\"send\">"* && "$C" == *"#back{display:none"* && "$C" == *"body.conv #back{display:block;flex:1 1 0"* && "$J" == *'"'"'$("back").onclick=function(){$("close").click()}'"'"'* ]]'
+check "QN1 answer button sends Q k/n prefix (#113)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)'"'"'* ]]'
+check "QN2 X skips a question, remembered per question (#113)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *'"'"'el("button","skip","X")'"'"'* && "$J" == *"localStorage.setItem(SK,\"1\")"* && "$J" == *"if(localStorage.getItem(SK))d.ask=[]"* && "$C" == *"#ask .skip{"* ]]'
 check "CV4 reply bar flush with the bottom, no gap (#103)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#box{padding-bottom:0}#foot{position:sticky;bottom:0"* && "$C" == *"env(safe-area-inset-bottom)"* ]]'
 check "CV3 reply box, Back and Send pinned to the bottom of the issue page (#100)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); [[ "$P" == *"<div id=\"foot\"><textarea id=\"text\""* && "$C" == *"#foot{position:sticky;bottom:0"* && "$C" == *"#frow{display:flex"* ]]'
 check "HL1 wiki/sketch/chat links in own row, not in h1 (one line)" 'P=$(curl -s $U/); [[ "$P" == *"</h1><nav id=\"links\"><a id=\"wikilink\" href=\"wiki/\">wiki</a> <a id=\"sketchlink\" href=\"sketch\">sketch</a> <a id=\"chatlink\" href=\"chat\">chat</a></nav>"* && "$P" != *"<h1>Claude todo <a"* ]] && curl -s $U/app.css | grep -q "#links a{"'
@@ -292,7 +294,7 @@ check "L2 keyboard closed after send and on close (#103)" '[[ "$out" == *"\$(\"t
 check "L3 late issue fetch after close does not reopen (#103)" '[[ "$out" == *"if(\$(\"modal\").hidden||cur!=n)return;"* ]]'
 # #114: usage line above the search bar
 UC=$T/st/usage-limits.csv; now=$(date +%s)
-printf '%s,2.0,86.0,9\n%s,31.0,41.0,9\n' $((now-9000)) $now > "$UC"
+printf '%s,2.0,86.0,9\n%s,31.0,41.0,9\n' $((now-9000)) "$now" > "$UC"
 check "US1 usage: last row, rounded (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 41% week\"}" ]'
 printf '%s,31.4,,9\n' $((now-7300)) > "$UC"
 check "US2 usage: empty value ?, age shown when old (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / ? week (2h ago)\"}" ]'

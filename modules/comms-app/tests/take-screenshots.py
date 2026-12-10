@@ -27,8 +27,12 @@ def shots(page, mode):
     if hrefs != want:
         raise SystemExit("comment links: %r != %r" % (hrefs, want))
     # #115: GitHub UTC times shown in the phone's zone (Chicago here).
-    shown_t = page.evaluate("tm('2026-12-09T03:49:00Z')")
-    if "9:49" not in shown_t or "CST" not in shown_t:
+    # tm() is private to the app, so read the rendered label:
+    # fake comment 2026-01-01T07:00:00Z = 1:00 AM CST.
+    shown_t = " | ".join(page.evaluate(
+        "[...document.querySelectorAll('#comments small')]"
+        ".map(s=>s.textContent)"))
+    if "1:00" not in shown_t or "CST" not in shown_t:
         raise SystemExit("comment time not local: %r" % shown_t)
     with page.expect_request("**/api/issue/4"):
         page.click("#comments a >> text=#4")
