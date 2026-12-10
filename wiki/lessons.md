@@ -1095,3 +1095,12 @@ asks "what changed since T" never sees reactions.
 - A root plan that changes networking can cut the user off. Put
   the consequence (what, why, what to do) where they must read it:
   right above "Type yes", and repeat it after the run.
+
+## Lesson: approve the bytes, not the path (#106)
+A "yes" to `sh /path/x.sh` approves a command text; the file
+behind the path can change after the yes. When root runs a file
+that a less-trusted user can edit, copy it first, check its hash,
+and run the copy (gsu v9 `gsu-file`). Same for records: post the
+root-owned copy, not the one the actor can edit.
+Check: change the file after "yes"; the pinned copy must still run
+(test 42 in test_claude_sudo_window.sh).

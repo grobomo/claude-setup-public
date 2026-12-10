@@ -1,5 +1,5 @@
 #!/bin/sh
-# post-sudo-audits-to-github.sh v1
+# post-sudo-audits-to-github.sh v2
 # Keeps a permanent record of every sudo window: one closed GitHub
 # issue per window (label sudo-window). Body = the plan as granted;
 # closing comment = the audit (commands run, unplanned ones, files
@@ -14,7 +14,11 @@
 #   REPO=OWNER/REPO      (a PRIVATE repo: audits name paths and users)
 # Run by the systemd user path unit claude-sudo-audit-post.path when a
 # new audit appears; safe to run by hand any time.
-# Env (tests): STATE_DIR, CONFIG.
+# v2 (#106 F4): posts root's copy, ROOT_LOG/<TS>/audit.md (root-owned,
+# Claude cannot edit it), and notes on the issue if the user copy
+# differs. Falls back to the user copy, with a note, if root's copy
+# is not readable (windows before gsu v6).
+# Env (tests): STATE_DIR, CONFIG, ROOT_LOG.
 set -u
 # Placeholders for this server's username and hostname (env for tests).
 MASK_USER=${MASK_USER:-$(id -un)}; MASK_HOST=${MASK_HOST:-$(hostname 2>/dev/null)}
@@ -24,6 +28,7 @@ mask() {
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 CONFIG=${CONFIG:-$HOME/.config/claude-setup/sudo-window.env}
 AD=$ST/sudo-audits
+ROOT_LOG=${ROOT_LOG:-/var/log/claude-sudo-window}
 log() { echo "post-sudo-audits: $*"; logger -t post-sudo-audits "$*" 2>/dev/null || true; }
 
 REPO=""
@@ -40,11 +45,19 @@ for f in "$AD"/*.md; do
   ts=$(basename "$f" .md)
   case "$ts" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) continue ;; esac
   [ -e "$f.posted" ] && continue
+  # source: root's copy when readable (tamper-proof), else the user copy
+  rf=$ROOT_LOG/$ts/audit.md
+  if [ -r "$rf" ]; then
+    src=$rf; note="Source: root's copy (audit.md in the gsu log)."
+    cmp -s "$rf" "$f" || note="WARNING: the user copy DIFFERS from root's copy; posted root's copy."
+  else
+    src=$f; note="Source: the user copy (root's copy not readable)."
+  fi
 
   when=$(echo "$ts" | sed 's/^\(....\)\(..\)\(..\)-\(..\)\(..\).*/\1-\2-\3 \4:\5/')
-  n=$(sed -n 's/^## Commands run with sudo (\([0-9]*\)).*/\1/p' "$f" | head -1)
+  n=$(sed -n 's/^## Commands run with sudo (\([0-9]*\)).*/\1/p' "$src" | head -1)
   # unplanned = indented lines between "## NOT IN THE PLAN" and the next blank line
-  u=$(awk '/^## NOT IN THE PLAN/{p=1; next} p && /^$/{p=0} p && /^    /{c++} END{print c+0}' "$f")
+  u=$(awk '/^## NOT IN THE PLAN/{p=1; next} p && /^$/{p=0} p && /^    /{c++} END{print c+0}' "$src")
   if [ "$u" -gt 0 ]; then res="$u unplanned"; else res=OK; fi
   title="sudo window $when: ${n:-?} cmds, $res"
 
@@ -56,16 +69,17 @@ for f in "$AD"/*.md; do
     echo
     echo "## Plan as granted"
     echo
-    if grep -q '^## Plan as granted' "$f"; then
-      echo '```'; sed -n '/^## Plan as granted/,$p' "$f" | sed '1d'; echo '```'
+    if grep -q '^## Plan as granted' "$src"; then
+      echo '```'; sed -n '/^## Plan as granted/,$p' "$src" | sed '1d'; echo '```'
     else
       echo "(plan not included in this audit: written before audits carried it)"
     fi
   } | mask | head -c 60000 > "$TMP/body.md"
   {
     echo "[claude] sudo window audit"; echo
+    echo "$note"; echo
     echo "## Audit"; echo; echo '```'
-    sed '/^## Plan as granted/,$d' "$f"
+    sed '/^## Plan as granted/,$d' "$src"
     echo '```'
   } | mask | head -c 60000 > "$TMP/comment.md"
 

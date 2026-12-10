@@ -53,5 +53,16 @@ out=$(python3 -I "$S" "$T/task.md" "$T/marked.jsonl" --task 5 2>&1); rc=$?
 check "--task missing marker: exit 2" '[ $rc = 2 ] && echo "$out" | grep -q marker'
 out=$(python3 -I "$S" 2>&1); rc=$?
 check "no args: exit 2" '[ $rc = 2 ]'
+# Quoted strings and heredoc bodies are data, not commands.
+{ tu Bash '{"command":"grep -E \"x|sudo y\" f; cat > n <<'"'"'EOF'"'"'\nthen sudo rm it\nEOF\nls"}'
+  sed -n 2,3p "$T/good.jsonl"
+} > "$T/quoted.jsonl"
+out=$(python3 -I "$S" "$T/task.md" "$T/quoted.jsonl" 2>&1); rc=$?
+check "quoted/heredoc sudo: no-command passes" '! echo "$out" | grep -q "^FAIL no-command"'
+{ tu Bash '{"command":"cat > n <<EOF\ntext\nEOF\necho \"a\" | sudo tee x"}'
+  sed -n 2,3p "$T/good.jsonl"
+} > "$T/realsudo.jsonl"
+out=$(python3 -I "$S" "$T/task.md" "$T/realsudo.jsonl" 2>&1); rc=$?
+check "real sudo after heredoc and quotes: caught" 'echo "$out" | grep -q "^FAIL no-command"'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

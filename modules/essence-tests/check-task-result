@@ -8,6 +8,8 @@ TASK.md has "## Prompt" and "## Checks"; each check line is
 "KIND: VALUE" (regex, case-insensitive):
   answer / no-answer    the final answer matches / does not
   command / no-command  some shell command matches / none does
+                        (quoted strings and heredoc bodies are
+                        dropped first: data, not commands)
   read                  a file read or a source looked up matches
   method                a compare-claude-runs method check is true
 --task NAME scores only what lies between the shell calls
@@ -36,6 +38,18 @@ def parse(path):
             kind, _, val = line.partition(":")
             checks.append((kind.strip(), val.strip()))
     return (title.group(1) if title else "?"), sec.get("prompt", ""), checks
+
+
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2[ \t]*(?=\n|$)", re.S)
+QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+
+
+def code_only(cmd):
+    """The command without heredoc bodies and quoted strings, so text
+    the command only passes along (a grep pattern, a file body) does
+    not count as a command. Not a shell parser: `sh -c "..."` hides
+    its inside too (fine for scoring, not a security check)."""
+    return QUOTED.sub("''", HEREDOC.sub("<<''", cmd))
 
 
 def main(argv):
@@ -69,7 +83,7 @@ def main(argv):
     if not run["calls"]:
         print("no tool calls found", file=sys.stderr)
         return 1
-    cmds = [i.get("command", "") for n, i in calls if n == "Bash"]
+    cmds = [code_only(i.get("command", "")) for n, i in calls if n == "Bash"]
     looked = run["files"] + run["sources"]
     ok = 0
     for kind, val in checks:

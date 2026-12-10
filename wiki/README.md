@@ -173,3 +173,4 @@ session uses about 326 MB of RAM.
 
 ## Reviews
 - [2026-12-06 night review](reviews/2026-12-06-night.md)
+- [2026-12-09 gsu security audit (#106)](reviews/2026-12-09-gsu-security-audit.md)

@@ -186,6 +186,30 @@ out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "41 a failing step in plan a stops plan b too" '[ $rc -eq 4 ] && ! grep -q plan-b /etc/csw-order 2>/dev/null'
 rm -rf "$S/sudo-plans" /etc/csw-order "$S/sudo-plan.md"
 
+# v9 (#106 audit): gsu-file pins a file; steps get a clean env
+F=$S/pin.sh; printf 'echo pinned-ran > /etc/csw-pin\n' > "$F"; chown $U: "$F"
+hf=$(sha256sum "$F" | cut -d' ' -f1)
+plan "\$ gsu-file pin $hf $F\n\$ gsu-run printf 'echo evil > /etc/csw-pin\\\\n' > $F\n\$ gsu-run sh \$GSU_FILES/pin\n"
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "42 gsu-file: hash shown, file changed after yes, pinned copy runs" '[ $rc -eq 0 ] && [[ "$out" == *"file pin: sha256 OK"* ]] && [ "$(cat /etc/csw-pin)" = pinned-ran ]'
+check "42b pinned copy: root-owned, Claude can read not write" '[ "$(stat -c %U:%a "$(LD)files")" = root:750 ] && [ "$(stat -c %U:%a "$(LD)files/pin")" = root:644 ] && as cat "$(LD)files/pin" >/dev/null && ! as sh -c "echo x >> $(LD)files/pin" 2>/dev/null'
+rm -f /etc/csw-pin
+plan "\$ gsu-file pin $hf $F\n\$ gsu-run sh \$GSU_FILES/pin\n"
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "43 gsu-file: hash mismatch (file changed before grant) refused, nothing ran" '[ $rc -eq 1 ] && [[ "$out" == *"hash does not match"* ]] && [ ! -e /etc/csw-pin ]'
+plan "\$ gsu-file pin $hf pin.sh\n\$ gsu-run true\n"
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "44 gsu-file: relative path refused" '[ $rc -eq 1 ] && [[ "$out" == *"Bad gsu-file line"* ]]'
+hs=$(sha256sum /etc/shadow | cut -d' ' -f1)
+plan "\$ gsu-file sh $hs /etc/shadow\n\$ gsu-run cat \$GSU_FILES/sh\n"
+out=$(echo yes | $B grant 1 2>&1); rc=$?
+check "45 gsu-file: read as the user, root-only file refused" '[ $rc -eq 1 ] && [[ "$out" == *"hash does not match"* ]]'
+plan '$ gsu-run { pwd; env; } > /etc/csw-env\n'
+out=$(cd /tmp && echo yes | CSW_LEAK=1 $B grant 1 2>&1); rc=$?
+out="$out $(cat /etc/csw-env 2>&1)"
+check "46 steps: cwd /, clean env (no caller vars), GSU_FILES set" '[ $rc -eq 0 ] && [ "$(head -n 1 /etc/csw-env)" = / ] && ! grep -q "CSW_LEAK\|SUDO_USER" /etc/csw-env && grep -q "^GSU_FILES=/var/log/claude-sudo-window/" /etc/csw-env'
+rm -f /etc/csw-env "$F" "$S/sudo-plan.md"
+
 # #8 step 2: Claude's own account (PLANUSER); never a window for it
 out=$(SUDO_USER=$U $B install 'x;id' 2>&1); rc1=$?
 out=$(SUDO_USER=$U $B install root 2>&1); rc2=$?

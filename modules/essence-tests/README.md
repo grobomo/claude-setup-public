@@ -44,7 +44,7 @@ shell command naming tests/, test_, pytest, check- or make test. They
 show habits, not correctness; check results per task as well.
 
 ## Tests
-`bash tests/test_compare_claude_runs.sh` (24 checks; a break test that
+`bash tests/test_compare_claude_runs.sh` (26 checks; a break test that
 switched off break detection was caught: 18/19).
 `bash tests/test_make_essence_bundle.sh` (17 checks; with the secret
 scan switched off, 3 fail: the break is caught).

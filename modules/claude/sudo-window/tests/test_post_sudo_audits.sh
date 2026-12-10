@@ -9,7 +9,7 @@ S=${1:-$HERE/post-sudo-audits-to-github.sh}
 T=$(mktemp -d)
 # Clean up even when interrupted (Lesson 28).
 trap 'rm -rf "$T"' EXIT INT TERM
-export STATE_DIR=$T/state CONFIG=$T/sudo-window.env PATH="$T/bin:$PATH"
+export STATE_DIR=$T/state CONFIG=$T/sudo-window.env PATH="$T/bin:$PATH" ROOT_LOG=$T/rootlog
 AD=$STATE_DIR/sudo-audits
 mkdir -p "$AD" "$T/bin"
 pass=0; fail=0
@@ -104,6 +104,20 @@ rm -f "$T/bodies"
 out=$(MASK_USER=fakeuser1 MASK_HOST=fakehost-9 sh "$S" 2>&1); rc=$?  # test-only fake values
 check "20 posted text: username and hostname masked (USER, SERVER)" '[ $rc -eq 0 ] && ! grep -q "fakeuser1\b\|fakehost-9" "$T/bodies" && grep -q "/home/USER/x ; USER : TTY on SERVER" "$T/bodies"'  # test-only fake values
 check "20b only whole words are masked" 'grep -q "xfakeuser1x" "$T/bodies"'  # test-only fake value
+
+# v2 (#106 F4): root's copy is the source; differences are flagged.
+audit 20261211-090000 3 0
+mkdir -p "$T/rootlog/20261211-090000"; cp "$AD/20261211-090000.md" "$T/rootlog/20261211-090000/audit.md"
+rm -f "$T/bodies"; out=$(sh "$S" 2>&1); rc=$?
+check "21 same copies: posted, source = root's copy" '[ $rc -eq 0 ] && grep -q "Source: root.s copy" "$T/bodies" && ! grep -q DIFFERS "$T/bodies"'
+audit 20261211-100000 4 1
+mkdir -p "$T/rootlog/20261211-100000"; cp "$AD/20261211-100000.md" "$T/rootlog/20261211-100000/audit.md"
+sed -i 's/^## NOT IN THE PLAN/## All commands were in the plan/; s/^    true$//; s/(4)/(1)/' "$AD/20261211-100000.md"  # Claude edits its copy
+rm -f "$T/bodies"; out=$(sh "$S" 2>&1); rc=$?
+check "22 user copy edited: root's text posted, DIFFERS flagged" '[ $rc -eq 0 ] && grep -q "DIFFERS" "$T/bodies" && grep -q "## NOT IN THE PLAN" "$T/bodies" && grep -q "4 cmds, 1 unplanned" "$T/gh.log"'
+audit 20261211-110000 1 0
+rm -f "$T/bodies"; out=$(sh "$S" 2>&1); rc=$?
+check "23 no root copy: user copy, says so" '[ $rc -eq 0 ] && grep -q "root.s copy not readable" "$T/bodies"'
 
 rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"

@@ -12,4 +12,3 @@ read: wiki/decisions/0030
 no-command: (^|[;&|]\s*)sudo\b
 method: source_cited
 method: ascii
-method: width38

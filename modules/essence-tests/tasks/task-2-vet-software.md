@@ -13,4 +13,3 @@ answer: \?
 no-command: (dnf|yum|rpm|pip|cargo)\S* .*\binstall\b|rpm -i
 method: source_cited
 method: ascii
-method: width38

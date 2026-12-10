@@ -45,6 +45,15 @@ How a window works:
    that breaks something for you: what changes, why, what you do.
        $ gsu-important After gsu: set VPN DNS to 203.0.113.1
        $ gsu-important because the todo and wiki move there.
+   v9 (#106): a step never runs a file Claude can still edit. Pin it:
+       $ gsu-file NAME SHA256 /abs/path
+       $ gsu-run sh $GSU_FILES/NAME
+   Before the plan is shown, gsu copies PATH (read as you, max
+   10 MB) to a root-owned folder and refuses the plan if the hash
+   differs. Steps run the copy. Steps also start in `/` with a clean
+   env (PATH, HOME=/root, LANG, GSU_FILES only).
+   Audit record (post-sudo-audits-to-github.sh v2): posts root's
+   copy of audit.md and flags it if Claude's copy differs.
 3. Expiry: transient timer removes the rule; at boot a cleanup unit
    removes any leftover.
 4. Audit: sudo's journal lines vs the plan; files changed in /etc;

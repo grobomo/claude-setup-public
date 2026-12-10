@@ -1,0 +1,42 @@
+#!/bin/bash
+# Tests watch-gsu-runs.py with a fake log root and a fake secretary.
+W=$(cd "$(dirname "$0")/.." && pwd)/watch-gsu-runs.py
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+printf '#!/bin/sh\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
+chmod +x "$T/sec"
+export GSU_LOGROOT=$T/log SECRETARY=$T/sec STATE_DIR=$T/st Q=$T/q
+mk() {  # mk RUN LOGTEXT [done]
+  mkdir -p "$T/log/$1"; printf '%b' "$2" > "$T/log/$1/run.log"
+  echo "# Sudo plan: #8 round 3" > "$T/log/$1/plan.md"
+  [ -n "${3:-}" ] && touch "$T/log/$1/audit.md"; return 0
+}
+run() { out=$(python3 -I "$W" 2>&1); }
+
+mk 20261209-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done
+run; check "W1 ok run: nothing queued" '[ ! -s "$T/q" ]'
+check "W1b finished ok run marked seen" 'grep -q 20261209-100000 "$T/st/gsu-watch-seen"'
+
+mk 20261209-110000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done
+run; check "W2 failed gsu-check is a gate: nothing queued" '[ ! -s "$T/q" ]'
+
+mk 20261209-120000 '== step 1 (gsu-run): true\n== step 1 exit 0\n== step 2 (gsu-run): nosuch\nsh: nosuch: not found\n== step 2 exit 127\n'
+run; check "W3 run step exit 127: one item" '[ "$(wc -l < "$T/q")" = 1 ] && grep -q "gsu-fail|gsu run 20261209-120000 failed: step 2 exit 127" "$T/q"'
+run; check "W4 same run again: no second item" '[ "$(wc -l < "$T/q")" = 1 ]'
+
+mk 20261209-130000 '== step 1 (gsu-run): true\n== step 1 exit 0\n== STOPPED by Claude before step 2\n'
+run; check "W5 STOPPED run: queued" 'grep -q "20261209-130000 failed: STOPPED" "$T/q"'
+
+mk 20261209-140000 '== step 1 (gsu-run): true\n'
+run; check "W6 still running, no failure: not marked seen" '! grep -q 20261209-140000 "$T/st/gsu-watch-seen"'
+printf '== step 1 exit 2\n' >> "$T/log/20261209-140000/run.log"
+run; check "W6b fails later: queued on the next pass" 'grep -q "20261209-140000 failed: step 1 exit 2" "$T/q"'
+
+printf '#!/bin/sh\nexit 1\n' > "$T/sec"
+mk 20261209-150000 '== step 1 (gsu-run): x\n== step 1 exit 1\n'
+run; rc=$?
+check "W7 queue fails: exit 1, run not marked seen" '! grep -q 20261209-150000 "$T/st/gsu-watch-seen"'
+
+echo "passed $pass, failed $fail"
+[ "$fail" = 0 ]

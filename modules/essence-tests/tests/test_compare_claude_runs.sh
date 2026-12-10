@@ -67,6 +67,21 @@ check "--lines keeps only that slice" 'echo "$out" | python3 -c "import json,sys
 out=$(python3 -I "$S" --json "$T/shread.jsonl" 2>&1)
 check "shell reads: cat, sed, grep paths" 'echo "$out" | python3 -c "import json,sys; f=json.load(sys.stdin)[0][\"files\"]; sys.exit(f!=[\"/r/a.txt\",\"/r/b.py\",\"wiki/x.md\"])"'
 
+# Quoted | does not split; VAR= and cd are followed; redirects skipped.
+{ tu Bash '{"command":"S=/s; cd $S; grep -n \"a\\\\|b\" f.py 2>/dev/null; sed -n 1p ${S}/g.md >/tmp/o; cd w; cat d/h.md"}'
+  tx "ok"
+} > "$T/shvar.jsonl"
+out=$(python3 -I "$S" --json "$T/shvar.jsonl" 2>&1)
+check "shell reads: quotes, VAR, cd, redirect" 'echo "$out" | python3 -c "import json,sys; f=json.load(sys.stdin)[0][\"files\"]; sys.exit(f!=[\"/s/f.py\",\"/s/g.md\",\"/s/w/d/h.md\"])"'
+
+# A read through $VAR counts for read_before_change.
+{ tu Bash '{"command":"S=/s; sed -n 1,9p $S/f.py"}'
+  tu Edit '{"file_path":"/s/f.py","old_string":"a","new_string":"b"}'
+  tx "ok"
+} > "$T/rbcvar.jsonl"
+out=$(python3 -I "$S" --json "$T/rbcvar.jsonl" 2>&1)
+check "read via \$VAR then Edit: read_before_change" 'echo "$out" | grep -q "\"read_before_change\": true"'
+
 # Task slice by standalone markers: --task NAME.
 mk() { tu Bash "{\"command\":\": essence-mark $1 $2\"}"; }
 { tu Read '{"file_path":"/r/before.md"}'
@@ -99,6 +114,31 @@ out=$(python3 -I "$S" "$T/bad.jsonl" 2>&1); rc=$?
 check "no tool calls/garbage: exit 1, says why" '[ $rc = 1 ] && echo "$out" | grep -qi "no tool calls"'
 out=$(python3 -I "$S" 2>&1); rc=$?
 check "no args: exit 2" '[ $rc = 2 ]'
+
+# ASK: short lines plus a long ask-marker line (exempt from width38)
+{ tu Bash '{"command":"ls"}'
+  tx "$(printf 'Run round 2 now?\n<!-- ask: yes, run it now|no, wait until I am at a computer -->')"
+} > "$T/ask.jsonl"
+out=$(python3 -I "$S" --json "$T/ask.jsonl" 2>&1)
+check "ask-marker line exempt from width38" 'echo "$out" | grep -q "\"width38\": true"'
+# WIDE: a long line that is not a marker still fails
+{ tu Bash '{"command":"ls"}'
+  tx "$(printf 'short\nthis line is far longer than thirty-eight characters')"
+} > "$T/wide.jsonl"
+out=$(python3 -I "$S" --json "$T/wide.jsonl" 2>&1)
+check "other long line still fails width38" 'echo "$out" | grep -q "\"width38\": false"'
+
+# FENCE: long chat prose, short fenced comment body -> passes
+{ tu Bash '{"command":"ls"}'
+  tx "$(printf 'Here is the comment I would post on the issue, not posted:\n```\nshort body\n<!-- ask: yes, run it now|no, wait for me -->\n```\nThis prose line after the block is long too.')"
+} > "$T/fence.jsonl"
+out=$(python3 -I "$S" --json "$T/fence.jsonl" 2>&1)
+check "prose outside fence exempt from width38" 'echo "$out" | grep -q "\"width38\": true"'
+{ tu Bash '{"command":"ls"}'
+  tx "$(printf 'Intro:\n```\nthis fenced line is far longer than thirty-eight\n```')"
+} > "$T/fence2.jsonl"
+out=$(python3 -I "$S" --json "$T/fence2.jsonl" 2>&1)
+check "long line inside fence fails width38" 'echo "$out" | grep -q "\"width38\": false"'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

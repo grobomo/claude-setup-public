@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v7
+# claude-sudo-window.sh v9
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -36,6 +36,12 @@
 #   read run.log live and stop a run with ~/.local/state/claude-setup/
 #   gsu-stop (README).
 #   v8 (#8): "$ gsu-important TEXT" = a warning box (not run).
+#   v9 (#106 audit): "$ gsu-file NAME SHA256 PATH" pins a file: at
+#   grant, before the plan is shown, PATH is read as the user into a
+#   root-owned copy and its SHA256 checked (mismatch = plan refused).
+#   Steps use "$GSU_FILES/NAME", so a later change to PATH runs
+#   nothing new. Steps run in / with a clean environment (PATH, HOME,
+#   LANG, GSU_FILES only).
 #   Reboot: use "shutdown -r +1" (the audit must finish first).
 #   The audit compares every command sudo logged in the window against
 #   the plan's "$ sudo ..." lines and lists the gsu-run results.
@@ -54,7 +60,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v7
+VER=v9
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -69,6 +75,8 @@ fail() { box "PROBLEM:" "$@"; exit 1; }
 # breaks, why, what the user must do) are shown in a "!!" box right
 # before "Type yes" and again after a run that worked. Never run.
 important() {
+  # $1 is inside root's private mktemp -d folder (v9: no guessable
+  # sibling file in /tmp)
   grep '^\$ gsu-important ' "$1" | sed 's/^\$ gsu-important //' > "$1.imp" || true
   [ -s "$1.imp" ] || { rm -f "$1.imp"; return 0; }
   echo; echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"; echo "!! IMPORTANT ${2:-}"; echo "!!"
@@ -118,9 +126,13 @@ stop_asked() { [ -e "$STOP" ] || [ -L "$STOP" ]; }
 # shown with tail; private output goes to the screen only.
 # Sets rc; why = "" | "stopped" | "time limit".
 run_one() {
-  why=""; log=$1/run.log; off=$(($(wc -c < "$log") + 1)); tp=""
-  if [ "$2" = yes ]; then setsid sh -c "$3" < /dev/null & pid=$!
-  else setsid sh -c "$3" < /dev/null >> "$log" 2>&1 & pid=$!
+  why=""; log=$1/run.log; PRIV=$2; off=$(($(wc -c < "$log") + 1)); tp=""
+  # v9: clean environment, cwd / (nothing from the caller's sudo)
+  set -- "$1" "$2" "$3" env -i -C / PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+    HOME=/root LANG=C.UTF-8 GSU_FILES="$1/files" sh -c "$3"
+  shift 3
+  if [ "$PRIV" = yes ]; then setsid "$@" < /dev/null & pid=$!
+  else setsid "$@" < /dev/null >> "$log" 2>&1 & pid=$!
     tail -c +"$off" -f --pid="$pid" "$log" & tp=$!; fi
   t=0
   while kill -0 "$pid" 2>/dev/null; do
@@ -280,7 +292,7 @@ UNITEOF
     H=$(getent passwd "$U" | cut -d: -f6); PLAN=$H/.local/state/claude-setup/sudo-plan.md
     # One copy, read as the user, printable ASCII only (a plan must not
     # hide text with control codes). It is what is shown AND what runs.
-    P=$(mktemp); trap 'rm -f "$P"' EXIT
+    W=$(mktemp -d); P=$W/plan; trap 'rm -rf "$W"' EXIT
     # v7 (#77): plans stack. sudo-plan.md plus every sudo-plans/*.md, read
     # as the user, joined into this one copy (one "yes", run in order).
     # shellcheck disable=SC2016  # $1/$f expand in the user's shell
@@ -308,8 +320,28 @@ UNITEOF
       when=$(grep "^$h " "$USED" | tail -n 1 | cut -d' ' -f2)
       fail "This plan already ran" "(window $when)." "Ask Claude for a new plan."
     fi
+    # v9 (#106): pin each "$ gsu-file NAME SHA256 PATH" now, before
+    # the plan is shown: the copy that is checked is the one that runs.
+    mkdir "$W/files"; fl=""
+    grep '^\$ gsu-file' "$P" > "$W/filelines" || true
+    while IFS= read -r line; do
+      set -f; set -- $line; set +f   # split on spaces, no globbing
+      [ $# -eq 4 ] && printf '%s\n' "$2" | grep -qxE '[A-Za-z0-9._-]{1,64}' \
+        && printf '%s\n' "$3" | grep -qxE '[0-9a-f]{64}' && case $4 in /*) true;; *) false;; esac \
+        || fail "Bad gsu-file line:" "$line" "(NAME SHA256 /PATH)"
+      [ ! -e "$W/files/$2" ] || fail "gsu-file name used twice: $2"
+      # read as the user (a planted link cannot reach root-only files);
+      # at most 10 MB
+      as_user cat -- "$4" 2>/dev/null | head -c 10485761 > "$W/files/$2" || true
+      [ "$(wc -c < "$W/files/$2")" -le 10485760 ] || fail "gsu-file $2: over 10 MB."
+      got=$(sha256sum "$W/files/$2" | cut -d' ' -f1)
+      [ "$got" = "$3" ] || fail "gsu-file $2: hash does not match." "wanted $3" "got    $got" "(file: $4)"
+      fl="$fl
+ file $2: sha256 OK, $(wc -c < "$W/files/$2") bytes"
+    done < "$W/filelines"
     box "CLAUDE'S SUDO PLAN" "(read it all; only these" "commands should run)"
     cat "$P"
+    [ -z "$fl" ] || { echo; echo "Pinned files (steps use \$GSU_FILES/NAME):$fl"; }
     q="Open a $MIN-minute window for $U?"
     [ "$nrun" -gt 0 ] && q="Run the $nrun gsu-run step(s) as root"
     [ "$nrun" -gt 0 ] && [ "$nsudo" -gt 0 ] && q="$q, then open a $MIN-minute window for $U?"
@@ -326,6 +358,8 @@ UNITEOF
     G=$(id -gn "$U"); chgrp "$G" "$LOGROOT"; chmod 750 "$LOGROOT"
     mkdir -p "$D"; chgrp "$G" "$D"; chmod 750 "$D"; cp "$P" "$D/plan.md"; touch "$D/start.stamp" "$D/run.log"
     chmod 644 "$D/plan.md" "$D/run.log"
+    cp -r "$W/files" "$D/files"; chgrp "$G" "$D/files"; chmod 750 "$D/files"
+    find "$D/files" -type f -exec chmod 644 {} +
     echo "$h $ts" >> "$USED"; chmod 600 "$USED"
     if [ "$nrun" -gt 0 ]; then
       logger -t "$NAME" "gsu-run: $nrun step(s) for $U, plan $D/plan.md"
