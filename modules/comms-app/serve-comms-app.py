@@ -732,20 +732,30 @@ def issue_list(fresh=False):
     return [{k: r[k] for k in ("n", "title", "status", "dot", "b")} for r in rows]
 
 
-def issue(n):
+def issue(n, show=5):
+    """Last `show` messages of #n (5..500; #124: the app loads earlier
+    ones on scroll to the top). All comment pages are read."""
+    show = max(5, min(500, show))
     i = gh(f"repos/{REPO}/issues/{n}")
-    cs = gh(f"repos/{REPO}/issues/{n}/comments?per_page=100")
+    cs, page = [], 1
+    while True:
+        got = gh(f"repos/{REPO}/issues/{n}/comments?per_page=100&page={page}") or []
+        cs += got
+        if len(got) < 100 or page >= 20:
+            break
+        page += 1
     re_ = lambda x: {k: (x.get("reactions") or {}).get(k, 0) for k in REACTIONS}
     items = [{"who": "user", "at": i["created_at"], "body": i.get("body") or "",
               "id": "body", "re": re_(i), "url": i.get("html_url") or ""}]
     items += [{"who": "claude" if (c.get("body") or "").startswith("[claude]") else "user",
                "at": c["created_at"], "body": c.get("body") or "",
                "id": c.get("id"), "re": re_(c), "url": c.get("html_url") or ""} for c in cs]
-    last = items[-5:]
+    last = items[-show:]
     ask, k, tot = pending_ask([c["body"] for c in reversed(items)])
     for c in last:
         c["body"] = ASK.sub("", c["body"]).strip()
-    return {"n": n, "title": i["title"], "url": i["html_url"], "comments": last, "ask": ask, "q": [k, tot]}
+    return {"n": n, "title": i["title"], "url": i["html_url"], "comments": last, "ask": ask, "q": [k, tot],
+            "total": len(items)}
 
 
 def edit_or_delete(delete, d):
@@ -827,7 +837,7 @@ body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;paddin
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
 #back{display:none}
-#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{position:relative;display:inline-block;margin:.3em 0}#picprev[hidden]{display:none}#picimg{max-height:6em;max-width:60vw;border:1px solid var(--line);border-radius:4px}#picx{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.8em;height:1.8em;padding:0}#frow #send{flex:2 1 0;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}
+#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{position:relative;display:inline-block;margin:.3em 0}#picprev[hidden]{display:none}#picimg{max-height:6em;max-width:60vw;border:1px solid var(--line);border-radius:4px}#picx{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.8em;height:1.8em;padding:0}#frow #send{flex:2 1 0;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:.6em;color:var(--fg)}
 body.conv #back{display:block;flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:0;border-radius:.6em;background:var(--chipon);color:#2f7cf6}
 #setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}
@@ -877,12 +887,17 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
   else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener"}
   f.appendChild(a);i=re.lastIndex}
  f.appendChild(document.createTextNode(s.slice(i)));return f}
-function open_(n,t,st){if(n!=cur)nopic();if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
+// #124: scrolled to the top -> 10 earlier messages; KEEPB keeps the
+// reader's place (distance from the bottom) across the reload.
+var SHOW=5,MORE=0,LOADING=false,KEEPB=null;
+function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
+function open_(n,t,st){if(n!=cur){nopic();SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
- fetch("api/issue/"+n).then(function(r){return r.json()}).then(function(d){
- if($("modal").hidden||cur!=n)return;
+ fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
+ LOADING=false;if($("modal").hidden||cur!=n)return;
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;
+ MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+tm(c.at)));
  x.appendChild(links(c.body));
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
@@ -894,7 +909,8 @@ function open_(n,t,st){if(n!=cur)nopic();if(n!=cur&&EDIT!==null){EDIT=null;$("se
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
  if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent=""};A.appendChild(x)}
  // #122: a reaction reloads in place (st = old scrollTop).
- var B=$("box");B.scrollTop=st!=null?st:B.scrollHeight})}
+ var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight}).catch(function(){LOADING=false;KEEPB=null})}
+$("box").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{passive:true});
 // #102: "..." menu per message: copy, reply, GitHub; edit/delete own.
 var EDIT=null;
 function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
@@ -1150,7 +1166,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps({"events": updates(m.group(1))}))
             m = re.fullmatch(r"/api/issue/(\d+)", p)
             if m:
-                return self.out(200, json.dumps(issue(int(m.group(1)))))
+                k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)
+                return self.out(200, json.dumps(issue(int(m.group(1)), int(k.group(1)) if k else 5)))
         except RuntimeError as e:
             return self.out(502, json.dumps({"error": str(e)}))
         self.out(404, '{"error":"not found"}')

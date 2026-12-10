@@ -1301,3 +1301,11 @@ Why they came back again is still unknown.
 - A seen-list can be lost or rolled back. A state
   check still gives the right answer if it is.
 Source: tools/board replied_after; test 45.
+
+## Lesson: same flag, every subcommand
+
+`secretary say` took `-F FILE`, but `secretary done` did not: it
+posted the text "-F /path/to/file" as the reply. When one
+subcommand of a tool accepts a flag, users (and I) expect its
+siblings to accept it too. Fix: `done` and `defer` now read
+`-F FILE`; a test posts from a file and checks the posted text.

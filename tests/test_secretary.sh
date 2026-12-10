@@ -85,7 +85,7 @@ check "5b watch while an item is given: silent (one at a time)" '! printf "%s\n"
 out=$($S next)
 check "6 next again: same item until closed" '[[ "$out" == "ITEM 1 (2 more waiting)"* ]]'
 check "6a next hands #57 over once: board focus 57 (#87)" '[ "$(grep -cx "focus 57" $T/board.log)" = 1 ]'
-out=$($S "done" 1 "Noted, plan in wiki"); rc=$?
+printf "Noted, plan in wiki\n" > $T/r.md; out=$($S "done" 1 -F $T/r.md); rc=$?
 check "7 done: closed, reply queued" '[ $rc -eq 0 ] && [ "$out" = "item 1 done (reply queued for GitHub)" ]'
 check "7a done, no question in reply: card not moved (#87)" '! grep -q "^move" $T/board.log'
 out=$($S next)
@@ -95,6 +95,8 @@ check "9 defer needs a reason" '[ $rc -eq 2 ]'
 $S defer 2 "waits for item 3" >/dev/null
 out=$($S "done" 2 "x" 2>&1); rc=$?
 check "10 closing twice refused" '[ $rc -ne 0 ] && [[ "$out" == *"already deferred"* ]]'
+out=$($S defer 2 -F 2>&1); rc=$?
+check "10b -F without a file: usage, exit 2" '[ $rc -eq 2 ] && [[ "$out" == *"ID -F FILE"* ]]'
 
 out=$($S relay); rc=$?
 check "11 relay posts the reply as [claude] comment" '[ $rc -eq 0 ] && [ "$out" = "relay: sent 1, failed 0" ] && python3 -c "import json,sys; p=json.load(open(sys.argv[1]))[\"posted\"]; sys.exit(0 if p==[[\"57\",\"[claude] Noted, plan in wiki\"]] else 1)" "$FAKE"'

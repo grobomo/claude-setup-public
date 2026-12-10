@@ -151,13 +151,32 @@ def shots(page, mode):
     if page.get_attribute("#picimg", "src") or not page.is_hidden("#picprev"):
         raise SystemExit("#120 picture kept after a good send")
     page.wait_for_timeout(1200); page.click("#back")
-    # #122: a reaction must not jump the thread to the bottom.
-    # #comments is made tall so the box scrolls; read at the top.
+    G = "document.getElementById"
+    # #124: scrolling to the top loads earlier messages and keeps
+    # the reader's place. Tall messages so the box can scroll.
+    page.add_style_tag(content="#comments .c{min-height:300px}")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
-    G = "document.getElementById"
+    n0 = page.locator("#comments .c").count()
+    lbl = page.inner_text("#comments .earlier")
+    d0 = page.evaluate(f"(B=>B.scrollHeight-B.scrollTop)({G}('box'))")
+    page.evaluate(f"{G}('box').scrollTop=0")
+    page.wait_for_selector("#comments >> text=c0")
+    page.wait_for_timeout(300)
+    n1 = page.locator("#comments .c").count()
+    d1 = page.evaluate(f"(B=>B.scrollHeight-B.scrollTop)({G}('box'))")
+    left = page.locator("#comments .earlier").count()
+    if n1 <= n0 or left or abs(d1 - d0) > 2 or "more)" not in lbl:
+        raise SystemExit("#124 load earlier: %r" % [lbl, n0, n1, d0, d1, left])
+    page.evaluate("document.querySelectorAll('style').forEach(t=>t.textContent.includes('min-height:300px')&&t.remove())")
+    page.click("#back")
+    # #122: a reaction must not jump the thread to the bottom.
+    # #comments is made tall so the box scrolls; read near the top
+    # (not at 0: that loads earlier messages, #124).
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments >> text=c5")
     page.evaluate(f"{G}('comments').style.minHeight='3000px';"
-                  f"{G}('box').scrollTop=0")
+                  f"{G}('box').scrollTop=50")
     # Fake c0-c5 have no id (react -> 400); "mine" has id 778.
     with page.expect_response("**/api/react") as rr:
         page.click(".c:has-text('mine') .re button >> nth=0")
@@ -166,7 +185,7 @@ def shots(page, mode):
     page.wait_for_timeout(1500)  # reload of the thread
     page.wait_for_timeout(300)
     r = page.evaluate(f"[{G}('box').scrollTop,{G}('box').scrollHeight]")
-    if r[0] != 0 or r[1] < 3000:
+    if r[0] != 50 or r[1] < 3000:
         raise SystemExit("#122 reaction moved the thread: %r" % r)
     page.evaluate(f"{G}('comments').style.minHeight=''")
     page.click("#back")

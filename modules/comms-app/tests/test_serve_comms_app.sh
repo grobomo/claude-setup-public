@@ -81,6 +81,16 @@ check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app
 check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead,#shead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
+lm() { python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; print(d[\"total\"], len(c), c[0][\"body\"], c[-1][\"body\"])"; }
+out=$(curl -s "$U/api/issue/8" | lm)
+check "LE1 default: last 5 of 151, total from all pages (#124)" '[ "$out" = "151 5 m145 m149" ]'
+out=$(curl -s "$U/api/issue/8?show=15" | lm)
+check "LE2 show=15: 10 earlier added (#124)" '[ "$out" = "151 15 m135 m149" ]'
+out=$(curl -s "$U/api/issue/8?show=9999" | lm)
+check "LE3 show clamps: 9999 -> all 151 (#124)" '[ "$out" = "151 151 start m149" ]'
+out=$(curl -s "$U/api/issue/8?show=0" | lm)
+check "LE4 show clamps: 0 -> 5 (#124)" '[ "$out" = "151 5 m145 m149" ]'
+check "LE5 app: scroll to top loads more, keeps place (#124)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(this.scrollTop<=0)earlier()"* && "$J" == *"B.scrollTop=B.scrollHeight-KEEPB"* && "$J" == *"Load earlier (\"+MORE+\" more)"* ]]'
 q5=$(curl -s $U/api/issue/5); q6=$(curl -s $U/api/issue/6); q7=$(curl -s $U/api/issue/7)
 aq() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d[\"ask\"], d[\"q\"])" "$1"; }
 out="$(aq "$q5") / $(aq "$q6") / $(aq "$q7")"
@@ -174,7 +184,7 @@ rm -f "$POSTED"; JPG=$(printf '\xff\xd8\xff\xe0fakejpeg' | base64)
 out=$(pc "{\"n\":7,\"png\":\"$JPG\",\"token\":\"$TOK\"}")
 check "PC6 JPEG ok for pictures (.jpg), not for sketches" '[ "$out" = 200 ] && grep -q "images/picture-.*\.jpg" "$POSTED" && rm -f "$POSTED" && [ "$(sk "{\"png\":\"$JPG\",\"token\":\"$TOK\"}")" = 400 ] && [ ! -e "$POSTED" ]'
 check "PC8 page CSP allows local images (header+meta), sketch not" 'PC8H=$(curl -sD- -o/dev/null $U/ | grep -i "^content-security"); P=$(curl -s $U/); PC8S=$(curl -sD- -o/dev/null $U/sketch | grep -i "^content-security"); [[ "$PC8H" == *"img-src blob: data:"* && "$P" == *"img-src blob: data:"* && "$PC8S" != *"img-src"* ]]'
-check "PC7 page: Picture button, file input, paste, preview" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\""* && "$P" == *"accept=\"image/*\""* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur)nopic()"* ]]'
+check "PC7 page: Picture button, file input, paste, preview" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\""* && "$P" == *"accept=\"image/*\""* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur){nopic();"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
 check "C1b /chat: floating back to todos, bottom right under the top button, page padded (#98)" 'curl -s $U/chat | grep -q "id=\"chatback\" href=\"./\"" && curl -s $U/app.css | grep -q "#chatback{position:fixed;right:1em;bottom:1.5em" && curl -s $U/app.css | grep -q "body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}"'

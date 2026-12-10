@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Fake gh for comms-app tests and screenshots: canned GitHub API
 # answers for repo o/r. Writes (-X, --input) go to $POSTED.
-import json, os, sys
+import json, re, os, sys
 a = sys.argv[2:]
 if "--input" in a:  # #80: sketch upload (JSON on stdin)
     open(os.environ["POSTED"], "a").write(json.dumps({"args": a, "in": json.load(sys.stdin)}) + "\n")
@@ -41,6 +41,12 @@ elif p.startswith("repos/o/r/issues/2/comments"):
     cs.append({"id": 777, "created_at": "2026-01-02T00:00:00Z", "body": "[claude] ok?\n<!-- ask: yes|no -->",
                "reactions": {"heart": 2, "+1": 1, "total_count": 3}})
     print(json.dumps(cs))
+elif p == "repos/o/r/issues/8":  # #124: 150 comments, 2 pages
+    print(json.dumps({"title": "long", "html_url": "https://github.com/o/r/issues/8", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
+elif p.startswith("repos/o/r/issues/8/comments"):
+    pg = int((re.search(r"[?&]page=(\d+)", p) or [0, 1])[1])
+    cs = [{"created_at": "2026-01-01T00:00:00Z", "body": "m%d" % i} for i in range(150)]
+    print(json.dumps(cs[(pg - 1) * 100:pg * 100]))
 elif p in ("repos/o/r/issues/5", "repos/o/r/issues/6", "repos/o/r/issues/7"):  # #101
     print(json.dumps({"title": "two qs", "html_url": "https://github.com/o/r/issues/5", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
 elif p.split("?")[0] in ("repos/o/r/issues/5/comments", "repos/o/r/issues/6/comments", "repos/o/r/issues/7/comments"):
