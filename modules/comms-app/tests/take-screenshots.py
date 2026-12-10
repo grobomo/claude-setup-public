@@ -158,9 +158,12 @@ def shots(page, mode):
     G = "document.getElementById"
     page.evaluate(f"{G}('comments').style.minHeight='3000px';"
                   f"{G}('box').scrollTop=0")
-    with page.expect_response("**/api/issue/*"):
-        with page.expect_response("**/api/react"):
-            page.click(".c .re button >> nth=0")
+    # Fake c0-c5 have no id (react -> 400); "mine" has id 778.
+    with page.expect_response("**/api/react") as rr:
+        page.click(".c:has-text('mine') .re button >> nth=0")
+    if rr.value.status != 200:
+        raise SystemExit("#122 api/react: %d" % rr.value.status)
+    page.wait_for_timeout(1500)  # reload of the thread
     page.wait_for_timeout(300)
     r = page.evaluate(f"[{G}('box').scrollTop,{G}('box').scrollHeight]")
     if r[0] != 0 or r[1] < 3000:
