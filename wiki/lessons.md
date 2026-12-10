@@ -1216,3 +1216,24 @@ name in it. The privacy review before push caught it.
   hosts and IPs for placeholders (USER1, 203.0.113.5) while copying.
 - Check: the ship privacy review, or grep the test for the names
   in `getent passwd`.
+
+## Lesson: grep the tests before rewording a message (#119)
+I reworded an audit reason while fixing a screen message. A
+CI-only test grepped for the old words and failed.
+- Before changing any printed text: `grep -rn 'old words' tests/`.
+- Tests that need root or systemd run only in CI, so a local pass
+  does not cover them. Change only the text the user asked about.
+
+## Lesson: Ansible `ternary` runs both branches (#68)
+`cond | ternary(a, lookup('file', f))` reads the file even when
+cond picks `a`, so it fails where the file does not exist (CI).
+- Use Jinja `{{ a if cond else lookup(...) }}`: only the chosen
+  branch runs.
+- Check: a test with the file missing (test 6b).
+
+## Lesson: folded YAML keeps newlines on deeper lines (#68)
+In a `>` block, a line indented more than the first keeps its
+newline. My authorized_keys line was split in two.
+- Build long one-line values in `set_fact`, then use a one-line
+  `content: "{{ ... }}\n"`.
+- Check: `wc -l` the written file in the test.

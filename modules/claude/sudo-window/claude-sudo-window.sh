@@ -424,7 +424,7 @@ UNITEOF
         exit 4
       fi
       if [ "$nsudo" -eq 0 ]; then
-        audit "$ts" "$start" "gsu-run steps only"
+        audit "$ts" "$start" "gsu-run only"
         box "ALL $nrun STEP(S) DONE."
         notes_after "$P"
         exit 0

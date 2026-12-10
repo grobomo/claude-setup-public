@@ -1,9 +1,25 @@
 - name: Refuse without a from= address (the key must work only from the builder)
   ansible.builtin.assert:
     that:
-      - vps_deploy_from | length > 0
-      - vps_deploy_from is match('^[0-9a-fA-F.:/*?,!]+$')
+      - vps_deploy_key_any_source | bool or vps_deploy_from | length > 0
+      - vps_deploy_key_any_source | bool or vps_deploy_from is match('^[0-9a-fA-F.:/*?,!]+$')
     fail_msg: "Set vps_deploy_from in the private inventory (builder's IP)."
+
+- name: Pick the key (string wins; the file is then never read)
+  ansible.builtin.set_fact:
+    vps_deploy_key_line: >-
+      {{ (vps_deploy_pubkey if vps_deploy_pubkey | length > 0
+          else lookup('ansible.builtin.file', vps_deploy_pubkey_file)) | trim }}
+    vps_deploy_from_opt: >-
+      {{ (vps_deploy_key_any_source | bool) | ternary('',
+         'from="' ~ vps_deploy_from ~ '",') }}
+    vps_deploy_opts: no-agent-forwarding,no-port-forwarding,no-X11-forwarding
+
+- name: Refuse anything but one public key
+  ansible.builtin.assert:
+    that:
+      - vps_deploy_key_line is match('^(ssh-ed25519|ecdsa-sha2-nistp[0-9]+|ssh-rsa) [A-Za-z0-9+/=]+( [^\n]*)?$')
+    fail_msg: "vps_deploy: key is not a public key"
 
 - name: Deploy account, no password (key login only)
   ansible.builtin.user:
@@ -24,9 +40,9 @@
 - name: Only the builder's key, only from the builder's address (whole file)
   ansible.builtin.copy:
     dest: "/home/{{ vps_deploy_user }}/.ssh/authorized_keys"
-    content: >
-      from="{{ vps_deploy_from }}",no-agent-forwarding,no-port-forwarding,no-X11-forwarding
-      {{ lookup('ansible.builtin.file', vps_deploy_pubkey_file) | trim }}
+    # one line; built in a variable (a more-indented line inside
+    # a folded ">" block keeps its newline and splits the key line)
+    content: "{{ vps_deploy_from_opt ~ vps_deploy_opts ~ ' ' ~ vps_deploy_key_line }}\n"
     owner: "{{ vps_deploy_user }}"
     group: "{{ vps_deploy_user }}"
     mode: "0600"
