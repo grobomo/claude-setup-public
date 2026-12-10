@@ -125,3 +125,7 @@ new yes. It never runs anything itself.
 
 Check: `systemctl --user list-timers claude-watch-gsu-runs.timer`.
 Test: tests/test_watch_gsu_runs.sh (fake logs + fake secretary).
+
+A run still in progress (no audit.md, log changed in the last 6 h)
+shows at session start in show-session-facts.sh, so a new session
+follows it: `tail -f <run>/run.log`.

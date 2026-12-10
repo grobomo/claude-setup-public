@@ -99,6 +99,18 @@ fi
 if [ -f "$SNAP" ]; then echo "- Last config snapshot: $(tail -n 1 "$SNAP" | cut -c1-70)"
 else echo "- Config snapshot: no log yet"; fi
 
+# gsu run in progress (#97, wiki/plans/gsu-watch-and-fix.md): run.log
+# without audit.md, changed in the last 6 h (a crashed run never writes
+# audit.md; the age limit stops it showing forever). Read-only (v6 logs
+# are readable by Claude's group). Failed runs: watch-gsu-runs.py.
+GL=${GSU_LOGROOT:-/var/log/claude-sudo-window}
+for d in "$GL"/[0-9]*-[0-9]*; do
+  [ -f "$d/audit.md" ] && continue
+  [ -n "$(find "$d/run.log" -mmin -360 2>/dev/null)" ] || continue
+  echo "- gsu run IN PROGRESS: $d (follow it: tail -f $d/run.log;"
+  echo "  last: $(tail -n 1 "$d/run.log" | cut -c1-80))"
+done
+
 # The user's board (tools/board, decision 0017): Inbox = new cards from
 # the user (triage them first). Max 10 s; never fails the session.
 if [ "${BOARD_CMD+set}" = set ]; then B=$BOARD_CMD
