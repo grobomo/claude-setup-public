@@ -142,6 +142,12 @@ check "43 lint: waiting card whose question was answered is flagged" '[[ "$out" 
 comment 2 "Answer: go with A"
 out=$($B news 2>&1)
 check "23 user comment on a waiting card: moved to Now (board + snapshot)" '[ "$out" = "#2 comment: Answer: go with A (card moved to Now)" ] && $B list Now | grep -q "^#2 \[Now\]" && grep -q "^#2 \[Now\]" "$T/snap"'
+icomment 2 "Late note"
+icomment 2 "[claude] Got it. More? <!-- ask: a|b -->"
+$B move 2 "Waiting on user" >/dev/null
+comment 2 "Late note"
+out=$($B news 2>&1)
+check "45 news: comment I already answered: card stays" '[ "$out" = "#2 comment: Late note (already answered, card stays)" ] && $B list "Waiting on user" | grep -q "^#2 "'
 $B add Next "Fix the firewall rules" >/dev/null; $B add Next "Fix firewall rules!" >/dev/null; $B add Next "Write backup restore drill" >/dev/null
 out=$(LINT_DAYS=100000 $B lint 2>&1); rc=$?
 check "24 lint: near-equal titles flagged, others not" '[ $rc -eq 0 ] && [ "$(echo "$out" | grep -c "may be duplicates")" = 1 ] && [[ "$out" == *"Fix the firewall rules"*"Fix firewall rules!"* ]] && [[ "$out" != *"untouched"* ]]'

@@ -375,6 +375,20 @@ def snapshot_set(number, status, title=None):
         pass
 
 
+def replied_after(repo, number, body):
+    """True if a "[claude]" comment follows the user's comment `body` on
+    #number (comments come in creation order). Then news must not move
+    the card: my answer is already there (2026-12-10, #68 #107 #121 were
+    replayed by news and moved to Now after I had replied)."""
+    lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
+               "--jq", ".[] | .body | @json").splitlines()
+    bodies = [json.loads(l).strip() for l in lines]
+    if body not in bodies:
+        return False
+    last = len(bodies) - 1 - bodies[::-1].index(body)
+    return any(b.startswith(MARK) for b in bodies[last + 1:])
+
+
 def news(b):
     """New user comments and Inbox cards since the last call."""
     import datetime
@@ -403,7 +417,10 @@ def news(b):
             line = f"#{n} comment: {' '.join(body.split())[:300]}"
             # The user answered a waiting card: it is Claude's turn again (plan step 3).
             card = next((i for i in cards if str(i.get("content", {}).get("number")) == n), None)
-            if card and card.get("status") == "Waiting on user":
+            if card and card.get("status") == "Waiting on user" and \
+                    replied_after(b.c["REPO"], n, body):
+                line += " (already answered, card stays)"
+            elif card and card.get("status") == "Waiting on user":
                 b.set_status(card["id"], "Now")
                 card["status"] = "Now"
                 snapshot_set(n, "Now", card.get("title"))

@@ -1290,3 +1290,14 @@ timer 15:01:21, ship failed 15:01:31).
 - Not a bug: the guard works. Rerun `tools/ship --plan`.
 - Expect the usage files in the next ship's file list.
 Source: `systemctl --user list-timers`; tools/ship line ~303.
+
+## Lesson: decide on state, not on "is it new?"
+`board news` moved #68 #107 #121 to Now for
+comments I had already answered (2026-12-10).
+Why they came back again is still unknown.
+- Fix: before acting, check the current state
+  (is a [claude] reply after the comment?), not
+  only the seen-list.
+- A seen-list can be lost or rolled back. A state
+  check still gives the right answer if it is.
+Source: tools/board replied_after; test 45.
