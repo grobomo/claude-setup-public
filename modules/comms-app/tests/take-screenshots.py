@@ -39,8 +39,9 @@ def shots(page, mode):
     page.wait_for_timeout(150)
     page.screenshot(path=os.path.join(out, f"{mode}-1b-refresh-drop.png"))
     r = page.evaluate("(L=>[L.length,L.filter(e=>e.classList.contains("
-                      "'drop')).length,L.map(e=>parseInt(e.style"
-                      ".animationDelay)),getComputedStyle(L[0])"
+                      "'drop')).length,L.map(e=>{let v=parseInt(e."
+                      "style.animationDelay);return isNaN(v)"
+                      "?null:v}),getComputedStyle(L[0])"
                       ".animationName])([...document.getElementById("
                       "'list').children])")
     n, nd, dl, an = r
