@@ -393,7 +393,7 @@ printf '%s,31.4,,9\n' $((now-7300)) > "$UC"
 check "US2 usage: empty value ?, age shown when old (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / ? week (2h ago)\"}" ]'
 rm -f "$UC"
 check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
-check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"usage\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
+check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<a id=\"usage\" href=\"stats\"></a><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
 # #139: minutes the user spends in the app
 AF=$T/st/app-active.json
 ap() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/active; }
@@ -421,6 +421,24 @@ touch -d '-1 day' "$T/gsu/20010101-120000/start.stamp"
 check "AC8 gsu: today's runs only, start to close, rounded up (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you $((nm + 3)) min today (app $nm, gsu 3, 1 run)\"}" ]'
 G2=$T/gsu/$(date +%Y%m%d)-140000; mkdir -p "$G2"; touch -d '-90 sec' "$G2/start.stamp"; touch "$G2/run.log"
 check "AC9 gsu: second run without audit ends at run.log (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you $((nm + 4)) min today (app $nm, gsu 4, 2 runs)\"}" ]'
+# #139 step 3: user actions counted from the secretary DB (UTC times)
+sq "alter table items add column kind text"; sq "alter table items add column created text"
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+sq "insert into items(id,kind,created) values(90,'comment','$now'),(91,'reaction','$now'),(92,'reminder','$now'),(93,'issue','2001-01-01T00:00:00Z'),(94,'comment','bad')"
+check "AC10 actions: today's user kinds only, reminders and bad times skipped (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you $((nm + 4)) min today (app $nm, gsu 4, 2 runs), 2 actions\"}" ]'
+mv "$T/gsu" "$T/gsu.off"; echo '{}' > "$AF"
+check "AC11 actions alone: you: N actions today (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you: 2 actions today\"}" ]'
+mv "$T/gsu.off" "$T/gsu"
+# #139 step 4: /stats, 14 days, newest row first
+td=$(date +%m-%d); yd=$(date -d yesterday +%m-%d)
+yc=$(date -u -d "@$(date -d "yesterday 12:00" +%s)" +%Y-%m-%dT%H:%M:%SZ)
+sq "insert into items(id,kind,created) values(95,'chat','$yc')"
+echo "{\"$(date -d yesterday +%F)\": [1, 2, 3]}" > "$AF"
+curl -s -D "$T/sh" $U/stats > "$T/stats"
+check "AC12 stats page: html, svg chart, 14 day rows (#139)" 'grep -q "<svg id=\"schart\"" "$T/stats" && [ "$(grep -o "<tr><td>" "$T/stats" | wc -l)" = 14 ]'
+check "AC13 stats today first: 4 min, app 0, gsu 4, 2 runs, 2 acts" 'grep -q "<table id=\"stab\"><tr><th>day</th>.*</tr><tr><td>$td</td><td>4</td><td>0</td><td>4</td><td>2</td><td>2</td></tr><tr><td>$yd</td><td>3</td><td>3</td><td>0</td><td>0</td><td>1</td></tr>" "$T/stats"'
+check "AC14 stats: strict CSP header, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sh" && ! grep -qi "<script\|style=" "$T/stats"'
+check "AC15 usage line links to /stats" 'curl -s $U/ | grep -q "<a id=\"usage\" href=\"stats\"></a>"'
 # #132: what each Claude is doing, under the search bar
 mkdir -p "$T/st/status" "$T/st2"; now=$(date +%s)
 printf '{"name":"claude","time":%s,"text":"Running   tests"}' "$now" > "$T/st/status/claude.json"
@@ -522,7 +540,7 @@ out=$(curl -s $U/chat.js); P=$(curl -s "$U/chat?token=$TOK" 2>/dev/null)
 check "RC4 chat: #N links to the repo, reply button quotes (#80)" '[[ "$out" == *"function links(s)"* && "$out" == *"d.appendChild(links(t))"* && "$out" == *"function quote(t)"* && "$out" != *"innerHTML"* ]]'
 out=$(curl -s $U/api/approvals)
 check "AP1 waiting runs listed; bad name, unreadable repo, non-GitHub URL left out (#68)" '[ "$out" = "[{\"name\": \"deploy-fleet\", \"url\": \"https://github.com/o/d/actions/runs/9\"}]" ]'
-check "AP2 list shows a button per waiting run, opens GitHub (#68)" 'J=$(curl -s $U/app.js); [[ "$(curl -s $U/)" == *"<div id=\"approve\"></div><div id=\"usage\">"* && "$J" == *"function load(fresh){usage();approve();"* && "$J" == *"el(\"button\",\"yes\",\"Approve: \"+w.name)"* && "$J" == *"window.open(w.url,\"_blank\",\"noopener\")"* ]]'
+check "AP2 list shows a button per waiting run, opens GitHub (#68)" 'J=$(curl -s $U/app.js); [[ "$(curl -s $U/)" == *"<div id=\"approve\"></div><a id=\"usage\" href=\"stats\">"* && "$J" == *"function load(fresh){usage();approve();"* && "$J" == *"el(\"button\",\"yes\",\"Approve: \"+w.name)"* && "$J" == *"window.open(w.url,\"_blank\",\"noopener\")"* ]]'
 check "AB1 answer shows at once, buttons hidden before the post (#101)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"ask\").textContent=\"\";var P=el(\"div\",\"c user pend\")"*"fetch(pic?\"api/picture\":\"api/reply\""* && "$J" == *"function gone(){P.remove();keep(n,text)}"* && "$J" == *"else{gone();"* && "$J" == *".catch(function(){gone();"* ]]'
 out=$(curl -s -D- -o "$T/img" "$U/api/img/images/a-1.png" | grep -i "^content-type" | tr -d "\r")
 check "TH1 picture route returns bytes as image/png (#125)" '[ "$out" = "Content-Type: image/png" ] && [ "$(head -c 4 $T/img | tail -c 3)" = PNG ]'

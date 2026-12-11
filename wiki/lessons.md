@@ -1512,3 +1512,15 @@ in the chat into its files. Test both: the rule text and the data.
   the 4 runs repeat the same skills) and exits 1 over
   MAX_BYTES. Pick xz level by memory (`man xz` table):
   -9 needs 674 MiB, too much for this server.
+
+## Lesson: `date -u -d yesterday` is UTC's yesterday (#139)
+- `-u` applies to the whole date, so
+  "yesterday 12:00" is read in UTC.
+  After 18:00 CST that is already
+  local today.
+- Make the local time first, then
+  print it in UTC:
+  `date -u -d "@$(date -d X +%s)"`.
+- Test day boundaries late in the
+  evening; that is when UTC and local
+  days differ.

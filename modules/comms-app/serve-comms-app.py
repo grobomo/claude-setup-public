@@ -810,15 +810,89 @@ def gsu_today(day=None):
     return runs, -(-int(secs) // 60)
 
 
+# What the user did (secretary items); reminders are made by tools.
+USER_KINDS = ("comment", "issue", "reaction", "chat", "review",
+              "sketch", "edit", "new-repo")
+
+
+def user_actions(day=None):
+    """#139: the user's GitHub/app actions on local DAY. 0 if none."""
+    return actions_by_day().get(day or time.strftime("%Y-%m-%d"), 0)
+
+
+def actions_by_day():
+    """#139: {local "YYYY-MM-DD": count} of the user's actions, from
+    the secretary DB (read-only; created is UTC "...Z"). {} on error."""
+    try:
+        con = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=2)
+        try:
+            rows = con.execute(
+                "SELECT created FROM items WHERE kind IN (%s)"
+                % ",".join("?" * len(USER_KINDS)), USER_KINDS).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return {}
+    n = {}
+    for (c,) in rows:
+        try:
+            t = calendar.timegm(time.strptime(c, "%Y-%m-%dT%H:%M:%SZ"))
+        except (TypeError, ValueError):
+            continue
+        d = time.strftime("%Y-%m-%d", time.localtime(t))
+        n[d] = n.get(d, 0) + 1
+    return n
+
+
+def stats_days(days=14, now=None):
+    """#139 step 4: [(day, app min, gsu min, gsu runs, actions)], oldest
+    first, for the last DAYS local days."""
+    t = time.localtime(now)
+    noon = time.mktime(t[:3] + (12, 0, 0, 0, 0, -1))
+    acts = actions_by_day()
+    out = []
+    for i in range(days - 1, -1, -1):
+        # step back from noon: a DST hour never skips or repeats a day
+        t = time.localtime(noon - i * 86400)
+        d = time.strftime("%Y-%m-%d", t)
+        runs, g = gsu_today(d.replace("-", ""))
+        out.append((d, active_minutes(d), g, runs, acts.get(d, 0)))
+    return out
+
+
+def stats_page():
+    """#139 step 4: 14-day chart (SVG bars: app solid, gsu faded) and
+    table. No script, no inline style (CSP)."""
+    rows = stats_days()
+    top = max([a + g for _, a, g, _, _ in rows] + [1])
+    w, h, bw = 14 * 24, 120, 18
+    bars = []
+    for i, (d, a, g, _, n) in enumerate(rows):
+        x = i * 24 + 3
+        ha, hg = a * h // top, g * h // top
+        bars.append(f'<rect x="{x}" y="{h - ha}" width="{bw}" height="{ha}" fill="currentColor"/>'
+                    f'<rect x="{x}" y="{h - ha - hg}" width="{bw}" height="{hg}" fill="currentColor" fill-opacity=".4"/>'
+                    f'<text x="{x + bw // 2}" y="{h + 14}" font-size="10" text-anchor="middle" fill="currentColor">{int(d[8:])}</text>')
+    trs = "".join(f"<tr><td>{d[5:]}</td><td>{a + g}</td><td>{a}</td><td>{g}</td><td>{r}</td><td>{n}</td></tr>"
+                  for d, a, g, r, n in reversed(rows))
+    return STATS_PAGE.format(csp=CSP, w=w, vh=h + 18, top=top, bars="".join(bars), rows=trs)
+
+
 def you_text():
-    """#139: "you 14 min today (app 9, gsu 5, 2 runs)", "you 9 min
-    today" without gsu runs, or "" when there is nothing yet."""
+    """#139: "you 14 min today (app 9, gsu 5, 2 runs), 12 actions";
+    parts drop out when zero; "" when there is nothing yet."""
     n = active_minutes()
     runs, g = gsu_today()
-    if not runs:
-        return f"you {n} min today" if n else ""
-    s = "" if runs == 1 else "s"
-    return f"you {n + g} min today (app {n}, gsu {g}, {runs} run{s})"
+    acts = user_actions()
+    if runs:
+        s = "" if runs == 1 else "s"
+        t = f"you {n + g} min today (app {n}, gsu {g}, {runs} run{s})"
+    else:
+        t = f"you {n} min today" if n else ""
+    if acts:
+        a = f"{acts} action{'' if acts == 1 else 's'}"
+        t = f"{t}, {a}" if t else f"you: {a} today"
+    return t
 
 
 def status_lines():
@@ -1084,7 +1158,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
 <label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label>
-<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="approve"></div><div id="usage"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="list"></ul>
+<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -1101,7 +1175,8 @@ body.lock{overflow:hidden;position:fixed;width:100%}
 h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:#2e5e34;color:#fff;border:0;border-radius:.4em}
-#usage{font-size:.8em;opacity:.65;margin:.2em 0 .3em}
+#usage{display:block;font-size:.8em;opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
+#schart{width:100%;max-width:40em;display:block}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 #cstat{font-size:.8em;opacity:.65;margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere}
 #new,#refresh,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#new{right:4.1em}#refresh{right:5.3em}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
 .sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
@@ -1400,6 +1475,15 @@ $("ksend").onclick=function(){$("msg").textContent="sending...";$("ksend").disab
 window.onresize=size;pick();size()})();"""
 
 
+STATS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Your time</title><link rel="stylesheet" href="app.css"></head>
+<body class="dark stats"><h1>Your time</h1><a href="./">&lt; todos</a>
+<p>Last 14 days, minutes. Solid: app. Faded: gsu. Top = {top} min.</p>
+<svg id="schart" viewBox="0 0 {w} {vh}" role="img" aria-label="Minutes per day">{bars}</svg>
+<table id="stab"><tr><th>day</th><th>min</th><th>app</th><th>gsu</th><th>runs</th><th>acts</th></tr>{rows}</table>
+</body></html>"""
 CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -1473,6 +1557,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, JS, "text/javascript")
             if p == "/sketch":
                 return self.out(200, SKETCH_PAGE.format(csp=CSP, token=html.escape(TOKEN)), "text/html")
+            if p == "/stats":  # #139 step 4
+                return self.out(200, stats_page(), "text/html")
             if p == "/chat":
                 return self.out(200, CHAT_PAGE.format(csp=CSP, token=html.escape(TOKEN), repo=html.escape(REPO)), "text/html")
             if p == "/top.js":

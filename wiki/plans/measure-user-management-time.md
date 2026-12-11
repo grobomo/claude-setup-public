@@ -21,5 +21,5 @@ down = success. Later a selling point (time saved per day).
 ## Steps
 1. App pings + daily totals + tests (mutation on a copy). Built: /api/active, "you N min today" in the usage line.
 2. gsu durations read from the log dirs (read-only, no gsu change). Built: "you N min today (app A, gsu G, R runs)". First real day: 3 runs, 1 min of run time. The time is in reading the plan before yes, which gsu does not log; the run count shows it.
-3. GitHub activity counts.
-4. Stats page with a 14-day chart.
+3. GitHub activity counts. Built: ", N actions" from the secretary DB (user kinds only, no reminders; UTC times to local day).
+4. Stats page with a 14-day chart. Built: /stats (tap the usage line), server-made SVG bars + table, no script.

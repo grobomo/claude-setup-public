@@ -95,6 +95,11 @@ last 60 days; no content). The usage line ends with "you N min today".
 gsu runs today are added from gsu's log dirs (GSU_LOG_DIR, default
 /var/log/claude-sudo-window, read-only): start.stamp to audit.md
 (or run.log). Then: "you 14 min today (app 9, gsu 5, 2 runs)".
+Your actions today (comments, reactions, issues, chats, reviews,
+sketches; not reminders) are counted from the secretary DB
+(read-only, local day): "..., 12 actions".
+Tap the usage line for /stats: the last 14 days as bars (app solid,
+gsu faded) and a table (min, app, gsu, runs, actions). No script.
 
 Private wiki copy (#69 c): /wiki/ serves static HTML from WIKI_HTML
 (default ~/.local/share/claude-setup/wiki-html), built by
