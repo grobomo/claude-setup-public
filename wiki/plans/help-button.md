@@ -51,3 +51,19 @@ Screenshots are a separate card
   + "Sent", "+" stays open, failure
   stays open. Mutation: break the
   close-on-success branch.
+
+## Fix 2026-12-11: ? hidden on sheets
+User: no ? on the issue page. Cause:
+full-screen sheets (#modal etc.) are
+z-index 10, ? was 6. Fix: ?, chat tab
+and panel 11, menu 12 (above panel),
+Sent 12, big picture 13. Sheet heads
+get right padding for the ?. Feedback
+from ? minimizes an open chat first.
+Tests: HQ10 (z order, mutation-
+tested); screenshots now click ? over
+an issue, settings, the chat panel
+and on every page (click fails if
+covered).
+Lesson: "element exists" is not
+"user can tap it".

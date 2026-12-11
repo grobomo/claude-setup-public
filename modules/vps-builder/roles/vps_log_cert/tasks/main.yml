@@ -30,11 +30,25 @@
   ansible.builtin.command:
     cmd: openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out {{ vps_log_key }}
     creates: "{{ vps_log_key }}"
+  register: vps_log_keygen
+
+# --check (dry run) makes no key, so the tasks that read it are
+# skipped; the dry run says a cert would be signed (#68).
+- name: Dry run without a key yet
+  ansible.builtin.set_fact:
+    vps_log_nokey: "{{ ansible_check_mode and vps_log_keygen is changed }}"
 
 - name: Host key is private
   ansible.builtin.file:
     path: "{{ vps_log_key }}"
     mode: "0600"
+  when: not vps_log_nokey
+
+- name: Would sign a new cert (dry run, no key yet)
+  ansible.builtin.debug:
+    msg: "A real run makes the key and signs a cert."
+  changed_when: true
+  when: vps_log_nokey
 
 - name: Cert is good (CA, key, name, not expiring)
   ansible.builtin.shell: |
@@ -48,9 +62,10 @@
   changed_when: false
   failed_when: false
   check_mode: false
+  when: not vps_log_nokey
 
 - name: Sign a new cert
-  when: vps_log_cert_ok.rc != 0
+  when: not vps_log_nokey and vps_log_cert_ok.rc != 0
   block:
     - name: Certificate request (CSR)
       ansible.builtin.command:

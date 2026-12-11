@@ -425,10 +425,27 @@ def shots(page, mode):
     if page.locator("#chatframe").count() != 1 \
             or not page.is_visible("#chatpanel"):
         raise SystemExit("#142 chat panel not restored")
-    page.click("#cpx")
+    # #142: "?" over the chat panel: menu on top, feedback
+    # minimizes the chat so the form is not hidden under it.
+    page.click("#help"); page.click("#hfeed")
+    if page.is_visible("#chatpanel"):
+        raise SystemExit("#142 chat panel covers the form")
+    page.click("#newclose"); page.click("#chattab"); page.click("#cpx")
+    # #142: "?" must be tappable over full-screen sheets.
+    # click() fails if another element covers it.
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#modal", state="visible")
+    page.click("#help", timeout=5000); snap("16-help-on-issue")
+    page.click("#hfeed"); page.click("#newclose")
+    page.click("#help"); page.click("#hchat")
+    page.wait_for_selector("#chatpanel", state="visible")
+    page.click("#cpx"); page.click("#close")
+    page.click("#gear"); page.click("#help", timeout=5000)
+    page.click("#help"); page.click("#setclose")
     for p in ("chat", "sketch", "stats"):
         page.goto(base + "/" + p)
-        page.wait_for_selector("#help")
+        page.click("#help", timeout=5000)
+        page.wait_for_selector("#helpmenu", state="visible")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")

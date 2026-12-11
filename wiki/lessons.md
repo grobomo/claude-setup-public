@@ -1942,3 +1942,36 @@ to see changes.
 
 ## Lesson: `VAR= OTHER=x` trips shellcheck SC1007
 `export A= B=x` is legal, but shellcheck reads `A= B=x` as the common mistake "A = B" (SC1007). It only warns when something follows the empty assignment, so adding a variable after an old `A=` suddenly breaks the gate. Fix: write `A=''`, or put the empty one last. Check: `shellcheck FILE` is quiet.
+
+## Lesson: no default on a "required" dispatch input (#68)
+`required: true` plus `default:` means
+`gh workflow run` without
+`-f tags=...` silently uses the
+default. A retry ran the wrong role
+(claude_ro, all hosts) instead of
+log_forward on vps2. Harmless (dry
+run) but it wasted an approval.
+Fix: drop the default, so a dispatch
+without the input fails loudly. Check
+the run's inputs in the log before
+reporting a result.
+
+## Lesson: test taps, not existence (#142)
+A test that waits for `#help` passes
+while a full-screen sheet covers it.
+Playwright `click()` checks that the
+element is on top (else it times
+out), so click in the test, in each
+state a user can be in (sheet open,
+chat open), not just on page load.
+
+## Lesson: --check never makes files (#68)
+A dry run (`ansible-playbook
+--check`) only reports "changed" for
+a task that would create a file. Any
+later task that reads that file then
+fails on a fresh host. Register the
+creating task; skip the readers when
+`ansible_check_mode and x is changed`.
+Test: a `--check` run on a fresh
+container must pass and write nothing.

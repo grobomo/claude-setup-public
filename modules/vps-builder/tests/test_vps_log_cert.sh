@@ -27,6 +27,9 @@ fp() { openssl x509 -in $C -noout -fingerprint; }
 
 run
 check "1 no CA paths: refused" '[ $rc -ne 0 ] && echo "$out" | grep -q "Set vps_log_ca_cert_src"'
+run --check -e vps_log_ca_cert_src="$T/ca.crt" -e vps_log_ca_key_src="$T/ca.key"
+check "1b dry run, fresh host: ok" '[ $rc -eq 0 ] && echo "$out" | grep -q "would sign\|Would sign"'
+check "1c dry run wrote no key" '[ ! -e $K ] && [ ! -e $C ]'
 run -e vps_log_ca_cert_src="$T/ca.crt" -e vps_log_ca_key_src="$T/ca.key"
 check "2 first run: ok" '[ $rc -eq 0 ]'
 check "3 key is 0600" '[ "$(stat -c %a $K)" = 600 ]'

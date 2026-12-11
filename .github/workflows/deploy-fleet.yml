@@ -11,7 +11,6 @@ on:
       tags:
         description: "Role tags, comma list (e.g. claude_ro)"
         required: true
-        default: claude_ro
       limit:
         description: "Hosts, comma list (empty = all)"
         required: false

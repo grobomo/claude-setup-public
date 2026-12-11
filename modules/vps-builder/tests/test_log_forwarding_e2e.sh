@@ -71,10 +71,18 @@ play() {
     -e "vps_log_ca_cert_src=/ca/$ca.crt" -e "vps_log_ca_key_src=/ca/$ca.key" "$@" 2>&1)
   rc=$?
 }
-send() { play "$1" vps_log_sender "$2" -e "vps_log_server=log1.$D" -e "vps_log_server_name=log1.$D"; }
+send() { h=$1 c=$2; shift 2; play "$h" vps_log_sender "$c" "$@" -e "vps_log_server=log1.$D" -e "vps_log_server_name=log1.$D"; }
 # got TEXT [SECONDS]: TEXT shows up on the receiver under /var/log/remote
 got() { i=0; while [ $i -lt "${2:-30}" ]; do x log1 grep -rqs "$1" /var/log/remote && return 0; sleep 1; i=$((i+1)); done; return 1; }
 
+# Dry runs (--check) on fresh hosts first: the #68 fleet dry
+# run failed on a key that --check never made (CI 48817853671).
+play log1 vps_log_receiver ca --check -e vps_log_manage_firewall=false \
+  -e '{"vps_log_permitted_clients":["web1.example.org"]}'
+check "0a receiver dry run, fresh host" '[ $rc -eq 0 ]'
+send web1 ca --check
+check "0b sender dry run, fresh host" '[ $rc -eq 0 ]'
+check "0c dry runs wrote no key" '! x log1 test -e /etc/pki/tls/private/fleet-log.key && ! x web1 test -e /etc/pki/tls/private/fleet-log.key'
 play log1 vps_log_receiver ca -e vps_log_manage_firewall=false \
   -e '{"vps_log_permitted_clients":["web1.example.org","bad1.example.org"]}'
 check "1 receiver role applies" '[ $rc -eq 0 ]'
