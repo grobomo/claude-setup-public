@@ -384,6 +384,7 @@ python3 -c 'import sys; open(sys.argv[1],"w").write("{\"title\":\"t\",\"pngs\":[
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/bignew" $U/api/new)
 check "NP4 /api/new takes a 2 MB body (picture size; was 20 KB)" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
 check "NP5 form: picture button, preview, big view, sends pngs, clears" 'J=$(curl -s $U/help.js); [[ "$J" == *"id=\"npic\" title=\"Add picture\""* && "$J" == *"id=\"npicf\" type=\"file\" accept=\"image/*\" multiple"* && "$J" == *"NP.push(d);nshow()"* && "$J" == *"mk(\"div\",\"bigpic\")"* && "$J" == *"pngs:NP.length?NP:undefined"* && "$J" == *"NP=[];nshow();"* ]]'
+check "NP6 upload button: own row above Create, with text (#165)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"<span>Upload picture</span></button><input id=\"npicf\""*"<div id=\"nrow\"><button id=\"ncreate\">"* && "$J" != *"<div id=\"nrow\"><button id=\"npic\""* && "$C" == *"#npic{display:flex;"*"width:100%;"*"border:2px dashed"* ]]'
 
 check "D1 dark by default, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
