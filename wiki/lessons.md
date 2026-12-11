@@ -1797,6 +1797,11 @@ Facts: "vps2" is an alias from my
   can print one.
 - Check: a fake-ansible test feeds an
   inventory and asserts each mask.
+- Gotcha: GitHub sets GITHUB_ACTIONS
+  =true on the runner, so an "outside
+  CI" test case must clear it
+  (`GITHUB_ACTIONS='' cmd`). Run tests
+  locally with it set too.
 
 ## Lesson: "already on" must compare content (#138)
 The ssh script said "Already on" when

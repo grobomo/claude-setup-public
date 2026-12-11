@@ -96,7 +96,7 @@ done
 grep -q '::add-mask::|1|' "$T/stdout" && bad "hashed host masked" || ok
 grep -q '192.0.2.99' "$T/stdout" && bad "comment line used" || ok
 grep -q '::add-mask::$' "$T/stdout" && bad "empty mask" || ok
-rc=$(FLEET_INVENTORY="$INV" FLEET_KNOWN_HOSTS="$KH" run)
+rc=$(GITHUB_ACTIONS='' FLEET_INVENTORY="$INV" FLEET_KNOWN_HOSTS="$KH" run)
 grep -q add-mask "$T/stdout" && bad "masks printed outside CI" || ok
 
 # 4. Refusals (exit 2, ansible never runs).
