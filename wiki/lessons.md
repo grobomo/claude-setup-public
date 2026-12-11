@@ -1524,3 +1524,12 @@ in the chat into its files. Test both: the rule text and the data.
 - Test day boundaries late in the
   evening; that is when UTC and local
   days differ.
+
+## Lesson: "" passes every "in" test (#107)
+- `"" in s` is True for every string,
+  and `set("") <= x` for every set.
+- shlex yields "" for a quoted empty
+  arg; `tok[0]` then crashes.
+- Handle the empty case first, before
+  any `tok[0]` or subset check.
+- Test with `grep ""` style input.

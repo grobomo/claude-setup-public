@@ -140,5 +140,13 @@ check "prose outside fence exempt from width38" 'echo "$out" | grep -q "\"width3
 out=$(python3 -I "$S" --json "$T/fence2.jsonl" 2>&1)
 check "long line inside fence fails width38" 'echo "$out" | grep -q "\"width38\": false"'
 
+# #107: a quoted empty arg ("") made shlex yield "" -> IndexError.
+{ tu Bash '{"command":"grep -r \"\" wiki/a.md > \"\" ; cat wiki/b.md"}'
+  tx "ok"
+} > "$T/empty.jsonl"
+out=$(python3 -I "$S" --json "$T/empty.jsonl" 2>&1); rc=$?
+check "empty quoted arg: no crash" '[ $rc = 0 ]'
+check "empty quoted arg: later read kept" 'echo "$out" | grep -q "wiki/b.md"'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

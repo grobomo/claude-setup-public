@@ -61,7 +61,11 @@ def shell_segments(cmd):
     seg, out, redirect = [], [], False
     try:
         for tok in lex:
-            if redirect or tok[0] in "<>":  # drop `> FILE`, `>& 1`
+            # "" is a word (quoted empty arg); it would also pass
+            # both tests below ("" is in every string and set).
+            if tok == "" and not redirect:
+                seg.append(tok)
+            elif redirect or tok[0] in "<>":  # drop `> FILE`, `>& 1`
                 redirect = not redirect
             elif set(tok) <= set(";&|()`<>"):
                 out.append(seg)
