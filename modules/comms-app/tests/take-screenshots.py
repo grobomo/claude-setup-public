@@ -342,6 +342,53 @@ def shots(page, mode):
         raise SystemExit("#125 thumbnail did not load")
     snap("12-thumbnail")
     page.click("#back")
+    # #142: "?" help button: chat panel + feedback form.
+    def api_new(ok):
+        def f(route):
+            if ok:
+                route.fulfill(json={"n": 99})
+            else:
+                route.fulfill(status=500, json={"error": "boom"})
+        page.unroute("**/api/new")
+        page.route("**/api/new", f)
+
+    def fill_create():
+        page.fill("#ntitle", "help test")
+        page.click("#ncreate")
+    page.click("#help"); snap("13-help-menu")
+    api_new(True)
+    page.click("#hfeed"); fill_create()
+    page.wait_for_selector("#sent", state="visible")
+    snap("14-help-sent")
+    if page.is_visible("#newmodal"):
+        raise SystemExit("#142 form still open after ? create")
+    page.wait_for_selector("#sent", state="hidden", timeout=2500)
+    api_new(False)
+    page.click("#help"); page.click("#hfeed"); fill_create()
+    page.wait_for_selector("#nmsg >> text=failed: boom")
+    if not page.is_visible("#newmodal"):
+        raise SystemExit("#142 form closed on error")
+    page.click("#newclose")
+    api_new(True)
+    page.click("#new"); fill_create()
+    page.wait_for_selector("#nmsg >> text=created #99")
+    if not page.is_visible("#newmodal"):
+        raise SystemExit("#142 + form closed after create")
+    page.click("#newclose"); page.unroute("**/api/new")
+    page.click("#help"); page.click("#hchat")
+    page.wait_for_selector("#chatframe")
+    page.frame_locator("#chatframe").locator("#chatlog").wait_for()
+    snap("15-help-chat")
+    page.click("#cpmin")
+    page.wait_for_selector("#chattab", state="visible")
+    page.click("#chattab")
+    if page.locator("#chatframe").count() != 1 \
+            or not page.is_visible("#chatpanel"):
+        raise SystemExit("#142 chat panel not restored")
+    page.click("#cpx")
+    for p in ("chat", "sketch", "stats"):
+        page.goto(base + "/" + p)
+        page.wait_for_selector("#help")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")

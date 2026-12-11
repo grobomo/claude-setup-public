@@ -152,7 +152,8 @@ Plans
 - [Load earlier messages in the todo app (#124)](plans/comms-app-load-earlier.md) -- shipped
 - [Picture thumbnails in the todo app (#125)](plans/comms-app-thumbnails.md) -- shipping
 - [Live updates in the todo app (#126)](plans/comms-app-live-updates.md) -- building
-- [Claude status line in the todo app (#132)](plans/claude-status-line.md) -- proposed
+- [Claude status line in the todo app (#132)](plans/claude-status-line.md) -- done (claude2 too)
+- [Help button on every page (#142)](plans/help-button.md) -- building
 - [Learn from answer-button picks (#123)](plans/ask-answer-analytics.md) -- shipped
 - [Checking GitHub pages for the user (#121)](plans/check-github-pages.md) -- proposed
 - [Priority from the Project field, default P3 (#134)](plans/priority-field.md) -- building

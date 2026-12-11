@@ -1603,3 +1603,19 @@ in the chat into its files. Test both: the rule text and the data.
   reddit.com; to find threads, use
   a search API or links from the
   user.
+
+## Lesson: copy sibling modules into work copies (#142)
+- comms-app imports agent_firewall
+  from ../agent-firewall. A work copy
+  without it failed 215 tests with
+  ModuleNotFoundError.
+- Copy the sibling too, but do not
+  ship it back.
+
+## Lesson: ACL traverse opens more than one dir (#132)
+- To let claude read one claude2 dir,
+  claude needs x on every parent.
+- x on a home dir exposes every
+  world-readable file below it, if
+  the name is known.
+- Check first: find ~ -perm -o=r.

@@ -32,8 +32,20 @@ description text, cut to 80 chars; the app is private (behind
 the VPN). Nothing goes to GitHub or the public repo.
 
 ## Other instances
-claude2 (#107) is a separate account. Its file would need a
-shared, group-writable dir: a gsu step, asked separately.
+claude2 (#107) is a separate account.
+Done 2026-12-10 without a shared dir:
+- claude2 runs the same hook (copy in
+  ~claude2/.local/bin, own settings).
+- It writes its own status dir (0700).
+- POSIX ACL: claude gets r-x on that
+  dir (default r-- on files), x on the
+  parent dirs. Needs the acl package
+  (gsu plan 75).
+- comms-app.env (untracked):
+  CLAUDE_STATUS_DIRS=<claude2 dir>.
+Gotcha: x on claude2's home lets claude
+read its world-readable files. No new
+access: tools/as-claude2 already can.
 
 ## Steps
 1. Hook script + test (mutation on a copy).

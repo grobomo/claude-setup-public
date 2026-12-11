@@ -79,7 +79,7 @@ check "Z1 sheets paint above list labels (opacity layers) (#92)" 'curl -s $U/app
 check "HB1 header buttons: same square box, centered, roomier gaps (#90)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#new,#refresh,#gear{position:absolute;right:2.9em;"*"width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center"* && "$C" == *"#new{right:4.1em}#refresh{right:5.3em}"* ]]'
 check "ER1 reactions: one line, shrink by content (#94,#121)" 'C=$(curl -s $U/app.css); [[ "$C" == *".re{display:flex;flex-wrap:nowrap;gap:.2em}"* && "$C" == *".re button{flex:1 1 auto;min-width:0;"*"font-size:.85em"* ]]'
 check "TP1 tap opens the sheet at once, loading text (#93)" 'J=$(curl -s $U/app.js); O=${J#*function open_(n,t,st)\{}; [[ "$J" == *"open_(i.n,i.title)"* && "${O%%fetch(*}" == *"loading..."*"\$(\"modal\").hidden=false"* ]]'
-check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS keyboard)" 'curl -s $U/app.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"\$(\\\"new\\\").onclick\"); h=s[i:s.index(\"\$(\\\"newclose\\\")\",i)]; f=h.find(\"ntitle\\\").focus()\"); sys.exit(not(0<=f<h.find(\"fetch(\")))"'
+check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS keyboard)" 'curl -s $U/help.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"function open(\"); h=s[i:s.index(\"window.openNewIssue\",i)]; f=h.find(\"ntitle\\\").focus()\"); sys.exit(not(0<=f<h.find(\"fetch(\")))"'
 check "G3 #127: dot if Claude's newest unseen (any column); open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.lc&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?\"dot\":\"nodot\""* && "$J" == *"function open_(n,t,st){seen(n);"* && "$J" == *"onclick=function(){seen(cur);"* ]]'
 check "G3b #127: first load marks cards outside Needs you read" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(!localStorage.getItem(\"seen2\")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem(\"seen\"+i.n,String(i.lc))});localStorage.setItem(\"seen2\",\"1\")}"* ]]'
 check "G3c #131: good edit and reply clear box and draft" 'J=$(curl -s $U/app.js); [[ "$J" == *"function cleared(n){\$(\"text\").value=\"\";localStorage.removeItem(\"draft\"+n);"* && "$J" == *"Send\";cleared(n);post(\"api/edit\""* && "$J" == *"\"sent\";cleared(n);"* ]]'
@@ -340,7 +340,7 @@ out=$(np "{\"title\":\"x\",\"prio\":\"P2\",\"project\":\"project:nope\",\"token\
 check "N3 unknown project: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"x\",\"prio\":\"P9\",\"project\":\"project:alpha\",\"token\":\"$TOK\"}")
 check "N4 bad priority: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
-check "PR1 default P3; field beats label (#134)" '[[ "$(curl -s $U/)" == *"<option selected>P3</option>"* ]] && python3 -I -c "
+check "PR1 default P3; field beats label (#134)" '[[ "$(curl -s $U/help.js)" == *"<option selected>P3</option>"* ]] && python3 -I -c "
 import importlib.util as u,sys
 s=u.spec_from_file_location(\"m\",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m)
 f=lambda o:{\"issue_field_values\":[{\"issue_field_id\":7,\"issue_field_name\":\"Priority\",\"single_select_option\":{\"name\":o}}]}
@@ -354,7 +354,7 @@ check "N6 good: issue with title, body, project label; Priority field P1, no P l
 rm -f "$POSTED"
 out=$(curl -s -H 'Content-Type: application/json' -d "{\"title\":\"low\",\"prio\":\"P4\",\"project\":\"project:beta\",\"token\":\"$TOK\"}" $U/api/new)
 check "N6b field write fails: error says so, no P label (#134)" '[[ "$out" == *"#99 made, priority not set"* ]] && ! grep -q "labels\[\]=P4" "$POSTED" && ! grep -q "issues/99/labels" "$POSTED"'
-check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\"" && curl -s $U/ | grep -q "id=\"nprojl\"" && curl -s $U/app.js | grep -q "nprojl\").hidden=L.length<2"'
+check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/help.js | grep -q "id=\"ncreate\"" && curl -s $U/help.js | grep -q "id=\"nprojl\"" && curl -s $U/help.js | grep -q "nprojl\").hidden=L.length<2"'
 check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 check "D4 CSS icon escapes survive (no control characters)" '! curl -s $U/app.css | LC_ALL=C grep -q -P "[\x00-\x08]" && curl -s $U/app.css | grep -qF "content:\"\\2600\""'
@@ -444,7 +444,7 @@ echo "{\"$(date -d yesterday +%F)\": [1, 2, 3]}" > "$AF"
 curl -s -D "$T/sh" $U/stats > "$T/stats"
 check "AC12 stats page: html, svg chart, 14 day rows (#139)" 'grep -q "<svg id=\"schart\"" "$T/stats" && [ "$(grep -o "<tr><td>" "$T/stats" | wc -l)" = 14 ]'
 check "AC13 stats today first: 4 min, app 0, gsu 4, 2 runs, 2 acts" 'grep -q "<table id=\"stab\"><tr><th>day</th>.*</tr><tr><td>$td</td><td>4</td><td>0</td><td>4</td><td>2</td><td>2</td></tr><tr><td>$yd</td><td>3</td><td>3</td><td>0</td><td>0</td><td>1</td></tr>" "$T/stats"'
-check "AC14 stats: strict CSP header, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sh" && ! grep -qi "<script\|style=" "$T/stats"'
+check "AC14 stats: strict CSP header, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sh" && ! grep -qi "<script>\|style=" "$T/stats"'
 check "AC15 usage line links to /stats" 'curl -s $U/ | grep -q "<a id=\"usage\" href=\"stats\"></a>"'
 # #132: what each Claude is doing, under the search bar
 mkdir -p "$T/st/status" "$T/st2"; now=$(date +%s)
@@ -578,5 +578,13 @@ out=$(curl -s "$U/api/list?fresh=1")
 check "BG1 Parked card shows as Parked, not Backlog; snapshot wins (#141)" '[ "$(echo "$out" | python3 -c "import json,sys; print({i[\"n\"]:i[\"status\"] for i in json.load(sys.stdin)})")" = "{4: '"'"'Next'"'"', 2: '"'"'Waiting on user'"'"', 1: '"'"'Parked'"'"'}" ]'
 check "BG2 group order: Parked after Backlog, Backlog after Verify (#141)" 'grep -q "\"Verify\": 4, \"\": 5, \"Parked\": 6}" "$(dirname "$0")/../serve-comms-app.py"'
 check "CSP0 screenshot script: no wait_for_function (CSP blocks its eval; 3rd time, #120)" '! grep -q "wait_for_function(" "$(dirname "$0")/take-screenshots.py"' 
+# #142 help button: shared help.js on every page
+check "HQ1 /help.js served as JS (#142)" 'curl -sD- -o/dev/null $U/help.js | grep -qi "^content-type: text/javascript" && curl -s $U/help.js | grep -q "window.openNewIssue=open"'
+check "HQ2 every page loads help.js (#142)" 'for p in "" chat sketch stats; do curl -s "$U/$p" | grep -q "<script src=\"help.js\"></script>" || exit 1; done'
+check "HQ3 CSP: frame-src self (meta+header), frame-ancestors self header (#142)" 'H=$(curl -sD- -o/dev/null $U/ | grep -i "^content-security"); [[ "$H" == *"frame-src '"'"'self'"'"'"* && "$H" == *"frame-ancestors '"'"'self'"'"'"* ]] && curl -s $U/ | grep -q "frame-src '"'"'self'"'"'"'
+check "HQ4 chat?embed=1 hides chrome; help.js skips embed (#142)" 'curl -s $U/chat.js | head -c 80 | grep -q "embed=1" && curl -s $U/help.js | grep -q "contains(\"embed\"))return" && curl -s $U/app.css | grep -q "body.embed"'
+check "HQ5 ? menu: chat + feedback; chat keeps its frame (#142)" 'J=$(curl -s $U/help.js); [[ "$J" == *"Open chat"* && "$J" == *"Submit feedback"* && "$J" == *"chat?embed=1"* && "$J" == *"if(!fr)"* && "$J" == *"fb.onclick=function(){open(\"close\")}"* ]]'
+check "HQ6 close mode: shut + Sent 1s only on success; error stays (#142)" 'curl -s $U/help.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"if(!r.ok)\"); j=s.index(\"if(mode==\\\"close\\\"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}\"); k=s.index(\"return}\",i); sys.exit(not(i<k<j))"'
+check "HQ7 list + stays open: app.js uses openNewIssue(stay), reloads on create (#142)" 'J=$(curl -s $U/app.js); [[ "$J" == *"openNewIssue(\"stay\")"* && "$J" == *"issuecreated"* && "$J" != *"ncreate"* ]] && ! curl -s $U/ | grep -q "id=\"newmodal\""'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

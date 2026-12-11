@@ -64,7 +64,7 @@ def is_claude(body):
     """True for a message by Claude: "[claude]" first, after any ask
     markers (#140: an issue body may start with the marker)."""
     return ASK.sub("", body or "").lstrip().startswith("[claude]")
-CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'"
+CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'"
 # #120: the picture preview is a local blob:/data: image (made on the
 # phone, never fetched); without img-src the browser blocks it.
 PAGE_CSP = CSP + "; img-src 'self' blob: data:"
@@ -885,7 +885,7 @@ def stats_page():
     trs = "".join(f"<tr><td>{d[5:]}</td><td>{a + g}</td><td>{a}</td><td>{g}</td><td>{r}</td><td>{n}</td></tr>"
                   for d, a, g, r, n in reversed(rows))
     today = html.escape(you_text() or "nothing yet")
-    return STATS_PAGE.format(csp=CSP, today=today, w=w, vh=h + 18, top=top, bars="".join(bars), rows=trs)
+    return STATS_PAGE.format(csp=CSP, token=html.escape(TOKEN), today=today, w=w, vh=h + 18, top=top, bars="".join(bars), rows=trs)
 
 
 def you_text():
@@ -1185,15 +1185,12 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark"><h1>Claude todo<button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button id="mode" class="sw" title="Dark / light"></button></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
-<input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
-<label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label>
-<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
 <div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div>
-<script src="app.js"></script><script src="top.js"></script></body></html>"""
+<script src="help.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chipon:#e6efff}
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chipon:#2a3a52}
@@ -1201,6 +1198,7 @@ html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}
+#help{position:fixed;top:.4em;right:.4em;z-index:6;width:2em;height:2em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px #0005;padding:0}body.hashelp h1{margin-right:2.4em}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:6;background:var(--card);border:1px solid var(--line);border-radius:.4em;box-shadow:0 2px 6px #0005;display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden]{display:none}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em}#chattab{position:fixed;top:.6em;right:2.8em;z-index:6;padding:.2em .6em;border:1px solid var(--line);border-radius:.3em;background:var(--card);color:var(--fg)}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:7;background:var(--card);border:1px solid var(--line);border-radius:.5em;box-shadow:0 2px 10px #0008;display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:.1em .7em;font-size:1.1em}#chatframe{flex:1;border:0;width:100%}#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:#2e5e34;color:#fff;padding:.8em 1.6em;border-radius:.5em;font-size:1.2em}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
 #chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}a{color:#6a9fe0}
 h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
@@ -1415,17 +1413,8 @@ $("convview").onchange=function(){CONV=this.checked;localStorage.setItem("conv",
 $("back").onclick=function(){$("close").click()};
 $("gear").onclick=function(){if($("setmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("setmodal").hidden=false}};
 $("setclose").onclick=function(){$("setmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
-$("new").onclick=function(){$("nmsg").textContent="";
- if($("newmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("newmodal").hidden=false}
- $("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard
- fetch("api/labels").then(function(r){return r.json()}).then(function(L){
- var S=$("nproj");S.textContent="";L.forEach(function(l){S.appendChild(el("option","",l))});
- $("nprojl").hidden=L.length<2})};
-$("newclose").onclick=function(){$("newmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
-$("ncreate").onclick=function(){if(!$("ntitle").value.trim()){$("nmsg").textContent="title needed";return}$("nmsg").textContent="creating...";
- fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:$("ntitle").value,
- body:$("nbody").value,prio:$("nprio").value,project:$("nproj").value,token:T})}).then(function(r){return r.json().then(function(d){
- if(r.ok){$("nmsg").textContent="created #"+d.n;$("ntitle").value="";$("nbody").value="";load()}else{$("nmsg").textContent="failed: "+(d.error||r.status)}})})};
+$("new").onclick=function(){openNewIssue("stay")};// #142: form in help.js
+addEventListener("issuecreated",function(){load()});
 $("close").onclick=function(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load()};
 // #91: pull a sheet down from its top to close it.
 function swipe(b,c){var B=$(b),y0=null,dy=0;
@@ -1446,6 +1435,47 @@ b.onclick=function(){scrollTo({top:0,behavior:"smooth"})};
 addEventListener("scroll",s,{passive:true});s();document.body.appendChild(b)})();"""
 
 
+# #142: floating "?" on every page: open chat (panel) or submit
+# feedback (the shared new-issue form). wiki/plans/help-button.md
+HELP_JS = r"""(function(){
+var B=document.body,T=B.dataset.token||"",Y=0,mode="stay",fr=null;
+if(B.classList.contains("embed"))return;
+function mk(t,id,x){var e=document.createElement(t);if(id)e.id=id;if(x)e.textContent=x;return e}
+function g(i){return document.getElementById(i)}
+var q=mk("button","help","?");q.title="Help";q.setAttribute("aria-label","Help and feedback");
+var menu=mk("div","helpmenu"),oc=mk("button","hchat","Open chat"),fb=mk("button","hfeed","Submit feedback");
+menu.hidden=true;if(!B.classList.contains("chat"))menu.appendChild(oc);menu.appendChild(fb);
+var tab=mk("button","chattab","chat"),pan=mk("div","chatpanel"),ph=mk("div","cphead");
+var pm=mk("button","cpmin","_"),px=mk("button","cpx","x");tab.hidden=true;pan.hidden=true;
+pm.title="Minimize";px.title="Close";ph.appendChild(mk("b","","Receptionist"));ph.appendChild(pm);ph.appendChild(px);pan.appendChild(ph);
+var nm=mk("div","newmodal"),sent=mk("div","sent","Sent");nm.hidden=true;sent.hidden=true;
+nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea><label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div>';
+[q,menu,tab,pan,nm,sent].forEach(function(e){B.appendChild(e)});B.classList.add("hashelp");
+function chat(){if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1";pan.appendChild(fr)}
+ pan.hidden=false;tab.hidden=true;menu.hidden=true}
+oc.onclick=chat;tab.onclick=chat;
+pm.onclick=function(){pan.hidden=true;tab.hidden=false};// text stays: the frame is kept
+px.onclick=function(){pan.hidden=true;tab.hidden=true};
+q.onclick=function(){menu.hidden=!menu.hidden};
+document.addEventListener("click",function(e){if(!menu.hidden&&e.target!=q&&!menu.contains(e.target))menu.hidden=true});
+function shut(){nm.hidden=true;B.classList.remove("lock");B.style.top="";scrollTo(0,Y)}
+function open(m){mode=m;menu.hidden=true;g("nmsg").textContent="";
+ if(nm.hidden){Y=scrollY;B.style.top=-Y+"px";B.classList.add("lock");nm.hidden=false}
+ g("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard
+ fetch("api/labels").then(function(r){return r.json()}).then(function(L){
+ var S=g("nproj");S.textContent="";L.forEach(function(l){S.appendChild(mk("option","",l))});
+ g("nprojl").hidden=L.length<2})}
+window.openNewIssue=open;fb.onclick=function(){open("close")};
+g("newclose").onclick=shut;
+g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textContent="title needed";return}g("nmsg").textContent="creating...";
+ fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
+ body:g("nbody").value,prio:g("nprio").value,project:g("nproj").value,token:T})}).then(function(r){return r.json().then(function(d){
+ if(!r.ok){g("nmsg").textContent="failed: "+(d.error||r.status);return}
+ g("ntitle").value="";g("nbody").value="";dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
+ if(mode=="close"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}
+ else g("nmsg").textContent="created #"+d.n})}).catch(function(){g("nmsg").textContent="failed: no connection"})}})();"""
+
+
 SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -1458,7 +1488,7 @@ SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <button id="undo">undo</button><button id="clear">clear</button></div>
 <canvas id="pad"></canvas><small>Two fingers: zoom and move.</small><input id="note" maxlength="500" placeholder="Note (optional): what is this about?">
 <button id="ksend">Send to Claude</button><p id="msg"></p>
-<script src="sketch.js"></script><script src="top.js"></script></body></html>"""
+<script src="sketch.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 # Strokes are kept as data (page coordinates), so undo = redraw all but
 # the last one, and zoom/pan (two fingers) is only a view transform.
@@ -1509,12 +1539,12 @@ STATS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Your time</title><link rel="stylesheet" href="app.css"></head>
-<body class="dark stats"><h1>Your time</h1><a href="./">&lt; todos</a>
+<body data-token="{token}" class="dark stats"><h1>Your time</h1><a href="./">&lt; todos</a>
 <p id="stoday">Today: {today}</p>
 <p>Last 14 days, minutes. Solid: app. Faded: gsu. Top = {top} min.</p>
 <svg id="schart" viewBox="0 0 {w} {vh}" role="img" aria-label="Minutes per day">{bars}</svg>
 <table id="stab"><tr><th>day</th><th>min</th><th>app</th><th>gsu</th><th>runs</th><th>acts</th></tr>{rows}</table>
-</body></html>"""
+<script src="help.js"></script></body></html>"""
 CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -1522,9 +1552,10 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" data-repo="{repo}" class="dark chat"><h1>Receptionist</h1><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <div id="chatlog"></div><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
-<button id="qsend">Ask</button> <button id="newchat">New chat</button><p id="msg"></p><script src="chat.js"></script><script src="top.js"></script></body></html>"""
+<button id="qsend">Ask</button> <button id="newchat">New chat</button><p id="msg"></p><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
+if(/[?&]embed=1/.test(location.search))document.body.classList.add("embed");// #142
 var T=document.body.dataset.token,sid=localStorage.getItem("sid")||"",shown=0;
 function $(i){return document.getElementById(i)}
 document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
@@ -1572,7 +1603,7 @@ class H(http.server.BaseHTTPRequestHandler):
         b = body.encode() if isinstance(body, str) else body
         self.send_response(code)
         self.send_header("Content-Type", ctype if ctype.startswith("image/") else ctype + "; charset=utf-8")
-        self.send_header("Content-Security-Policy", csp or CSP)
+        self.send_header("Content-Security-Policy", (csp or CSP) + "; frame-ancestors 'self'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
@@ -1592,6 +1623,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, stats_page(), "text/html")
             if p == "/chat":
                 return self.out(200, CHAT_PAGE.format(csp=CSP, token=html.escape(TOKEN), repo=html.escape(REPO)), "text/html")
+            if p == "/help.js":  # #142
+                return self.out(200, HELP_JS, "text/javascript")
             if p == "/top.js":
                 return self.out(200, TOP_JS, "text/javascript")
             if p == "/chat.js":
