@@ -92,6 +92,7 @@ Decisions
 - [0037: fleet admin key in CI, no from=](decisions/0037-fleet-key-in-ci-any-source.md)
 - [0038: every bug fix needs a root cause analysis](decisions/0038-rca-for-bug-fixes.md)
 - [0040: claude may run as claude2, logged](decisions/0040-claude-as-claude2-logged.md)
+- [0041: one Queued column (Inbox + Next)](decisions/0041-queued-column.md)
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -158,6 +159,7 @@ Plans
 - [Checking GitHub pages for the user (#121)](plans/check-github-pages.md) -- proposed
 - [Priority from the Project field, default P3 (#134)](plans/priority-field.md) -- building
 - [Measure the user's time managing work (#139)](plans/measure-user-management-time.md) -- building
+- [One Queued column (#141)](plans/queued-column.md) -- live
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

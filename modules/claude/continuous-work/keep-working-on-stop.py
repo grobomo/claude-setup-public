@@ -13,7 +13,7 @@ Esc does not run Stop hooks, so the user can always interrupt. Claude
 Code also ends the turn after 8 blocks in a row without a tool call.
 Source: https://code.claude.com/docs/en/hooks (Stop; read 2026-12-06).
 
-A WAITING stop is also blocked while the board's Next column has cards
+A WAITING stop is also blocked while the board's Queued column has cards
 (plan: wiki/plans/board-automation.md, step 2).
 On an allowed WAITING stop it writes state/claude-idle (for the wake
 timer). Board cards are moved by Claude per task (user, 2026-12-07:
@@ -77,8 +77,13 @@ def secretary_item():
     return 0, ""
 
 
+QUEUED_TAGS = re.compile(r"\[(Queued|Next|Inbox)\]")  # #141
+
+
 def board_next():
-    """Cards in Next, from the board snapshot ([] if none, missing or off: fail open).
+    """Cards in Queued, from the board snapshot ([] if none, missing or off: fail open).
+    #141: the old names [Next] and [Inbox] count too (snapshot written
+    before the column change).
 
     Read from STATE_DIR/board-snapshot.txt, not the board: a live read costs
     ~205 of 5000 GraphQL points/hour per stop (measured 2026-12-06). The wake
@@ -90,14 +95,14 @@ def board_next():
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
     try:
         with open(os.path.join(st, "board-snapshot.txt")) as f:
-            return [l.strip() for l in f if "[Next]" in l]
+            return [l.strip() for l in f if QUEUED_TAGS.search(l)]
     except OSError:
         return []
 
 
 def usage_paused():
     """True while STATE_DIR/usage-pause-until (epoch seconds) is in the
-    future: the weekly usage limit is nearly spent (#72, #76), so Next
+    future: the weekly usage limit is nearly spent (#72, #76), so Queued
     cards wait for the reset instead of forcing more work. A bad or old
     file counts as no pause."""
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
@@ -174,10 +179,10 @@ def idle_restart_reason(data, sid):
             "stop with WAITING again (asked once per session).")
 
 
-NEXT_REASON = ("NEXT HAS CARDS, so you are not done (user 2026-12-06: tackle the next "
+NEXT_REASON = ("QUEUED HAS CARDS, so you are not done (user 2026-12-06: tackle the next "
                "one while waiting on something else):\n{}\n"
                "Start the top one now: tools/board move N Now, then work on it. If it "
-               "cannot be done now, move it to 'Waiting on user' (or back to the Inbox "
+               "cannot be done now, move it to 'Waiting on user' (or leave it in Queued "
                "with a comment saying why) and take the next. Only then stop with WAITING.")
 
 
@@ -255,7 +260,7 @@ def main():
                 return 0
             nxt = [] if usage_paused() else board_next()
             if nxt:
-                log(f"{sid} block: WAITING with {len(nxt)} Next card(s)")
+                log(f"{sid} block: WAITING with {len(nxt)} Queued card(s)")
                 print(json.dumps({"decision": "block", "reason": NEXT_REASON.format("\n".join(nxt[:15]))}))
                 return 0
             why = idle_restart_reason(data, sid)

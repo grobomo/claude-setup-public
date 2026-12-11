@@ -1640,3 +1640,20 @@ in the chat into its files. Test both: the rule text and the data.
 - Check: CI screenshot test calls
   page.reload() and expects the
   drop animation.
+
+
+## Lesson: rename, not move (#141)
+- To merge board columns, rename the
+  surviving option (same ID); do not
+  add a new one and move the cards.
+  Its cards follow with zero writes.
+- `updateProjectV2Field` replaces the
+  whole option list: send every option
+  with its `id`, or cards on a dropped
+  or re-created option lose status.
+- Back up all statuses to a file first
+  (`gh project item-list --format
+  json`), then compare counts after.
+- Keep old names as aliases in code
+  (Next, Inbox -> Queued), so notes
+  and stale snapshots still work.

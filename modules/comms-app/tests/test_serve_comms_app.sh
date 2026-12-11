@@ -44,7 +44,7 @@ check "2 red dot: waiting card (no comment: column), Next card with an open ques
 check "2b #127: lc = id of Claude's newest comment per issue" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"lc\"] for i in json.load(sys.stdin)])")" = "[504, 503, 502]" ]'
 check "PL1 rows carry the priority; drawn after the dot, before the title (#134)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"p\"] for i in json.load(sys.stdin)])")" = "[0, 3, 3]" ] && [[ "$(curl -s $U/app.js)" == *"\"nodot\"));li.appendChild(el(\"span\",\"pr\",\"P\"+i.p));li.appendChild(el(\"span\",\"\",\"#\"+i.n"* ]]'
 page=$(curl -s $U/)
-check "G1 list rows carry their board status (#87)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Next,Waiting on user,Next" ]'
+check "G1 list rows carry their board status; Next reads as Queued (#87, #141)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Queued,Waiting on user,Queued" ]'
 check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{position:absolute"'
 check "RF1 refresh: fresh list drops in, bottom first, off with reduce motion (#133)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"show(d);if(fresh)drop()})}"* && "$J" == *"animationDelay=Math.round((n-1-i)*s)"* && "$C" == *".drop{animation:drop .4s ease-in backwards}"* && "$C" == *"@media (prefers-reduced-motion:reduce){.drop{animation:none}}"* ]]'
 check "RF2 pull-down reload = fresh drop; status lines fall too (#133)" 'J=$(curl -s $U/app.js); [[ "$J" == *"load(nav&&nav.type==\"reload\"?1:0)"* && "$J" == *"var L=[\$(\"usage\"),\$(\"cstat\")].concat("* ]]'
@@ -84,7 +84,7 @@ check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS 
 check "G3 #127: dot if Claude's newest unseen (any column); open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.lc&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?\"dot\":\"nodot\""* && "$J" == *"function open_(n,t,st){seen(n);"* && "$J" == *"onclick=function(){seen(cur);"* ]]'
 check "G3b #127: first load marks cards outside Needs you read" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(!localStorage.getItem(\"seen2\")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem(\"seen\"+i.n,String(i.lc))});localStorage.setItem(\"seen2\",\"1\")}"* ]]'
 check "G3c #131: good edit and reply clear box and draft" 'J=$(curl -s $U/app.js); [[ "$J" == *"function cleared(n){\$(\"text\").value=\"\";localStorage.removeItem(\"draft\"+n);"* && "$J" == *"Send\";cleared(n);post(\"api/edit\""* && "$J" == *"\"sent\";cleared(n);"* ]]'
-check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var h=i.dot?\"Needs you\":(i.status||\"Backlog\");if(h!=g)"* && "$J" != *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
+check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var h=i.dot?\"Needs you\":(i.status||\"Queued\");if(h!=g)"* && "$J" != *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
 check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead,#shead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
@@ -576,8 +576,9 @@ printf '#!/bin/sh\necho "#1 [Parked] p"\necho "#2 [Verify] stale"\n' > "$T/board
 printf '#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"
 rm -f "$T/st/reception-board.txt"
 out=$(curl -s "$U/api/list?fresh=1")
-check "BG1 Parked card shows as Parked, not Backlog; snapshot wins (#141)" '[ "$(echo "$out" | python3 -c "import json,sys; print({i[\"n\"]:i[\"status\"] for i in json.load(sys.stdin)})")" = "{4: '"'"'Next'"'"', 2: '"'"'Waiting on user'"'"', 1: '"'"'Parked'"'"'}" ]'
-check "BG2 group order: Parked after Backlog, Backlog after Verify (#141)" 'grep -q "\"Verify\": 4, \"\": 5, \"Parked\": 6}" "$(dirname "$0")/../serve-comms-app.py"'
+check "BG1 Parked card shows as Parked, not Queued; snapshot wins; Next reads as Queued (#141)" '[ "$(echo "$out" | python3 -c "import json,sys; print({i[\"n\"]:i[\"status\"] for i in json.load(sys.stdin)})")" = "{4: '"'"'Queued'"'"', 2: '"'"'Waiting on user'"'"', 1: '"'"'Parked'"'"'}" ]'
+check "BG2 group order: Now, Waiting, Queued, Verify, Parked (#141)" 'grep -q "ORDER = {\"Now\": 0, \"Waiting on user\": 1, \"Queued\": 2, \"Verify\": 3," "$(dirname "$0")/../serve-comms-app.py"'
+check "BG3 other columns: no Inbox (Queued is in the snapshot) (#141)" 'grep -q "^list Verify Parked Done$" "$T/board.log" && ! grep -q "Inbox" "$T/board.log"'
 check "CSP0 screenshot script: no wait_for_function (CSP blocks its eval; 3rd time, #120)" '! grep -q "wait_for_function(" "$(dirname "$0")/take-screenshots.py"' 
 # #142 help button: shared help.js on every page
 check "HQ1 /help.js served as JS (#142)" 'curl -sD- -o/dev/null $U/help.js | grep -qi "^content-type: text/javascript" && curl -s $U/help.js | grep -q "window.openNewIssue=open"'

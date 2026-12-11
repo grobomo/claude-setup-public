@@ -51,10 +51,17 @@ def load_token():
 
 
 TOKEN = load_token()
-# Group order in the list (#141): Parked last, Backlog (no status)
-# just above it; an unknown status sorts with Backlog.
-ORDER = {"Now": 0, "Waiting on user": 1, "Next": 2, "Inbox": 3,
-         "Verify": 4, "": 5, "Parked": 6}
+# Group order in the list (#141): one Queued group for all waiting
+# work (old names Inbox, Next, Backlog and no status read as Queued);
+# an unknown status sorts with Queued; Parked last.
+ORDER = {"Now": 0, "Waiting on user": 1, "Queued": 2, "Verify": 3,
+         "Parked": 4}
+OLD_QUEUED = ("", "inbox", "next", "backlog", "queued")
+
+
+def norm_status(s):
+    """#141: Inbox, Next, Backlog and no status all show as Queued."""
+    return "Queued" if (s or "").lower() in OLD_QUEUED else s
 # GitHub's reaction names (docs.github.com/en/rest/reactions)
 REACTIONS = ("+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes")
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
@@ -247,7 +254,7 @@ def save_picture(num, b64s, text):
 
 def mark_answered(num):
     """#128: the user answered #num here, so move its card out of
-    'Waiting on user' now (board answered: -> Next, updates the local
+    'Waiting on user' now (board answered: -> Queued, updates the local
     snapshot). Before, only the secretary timer did that, up to 2 min
     later, so the red dot stayed. Background thread: the reply returns
     at once; the timer still catches anything this misses."""
@@ -385,7 +392,7 @@ def drop_active(rows, active):
 
 
 def other_columns():
-    """Inbox, Verify, Parked and the last 20 Done cards (#96: a closed
+    """Verify, Parked and the last 20 Done cards (#96: a closed
     issue looked unknown). Cached BOARD_MAX_AGE s, one board call; on
     failure the old cache is used. Never raises."""
     cache = os.path.join(STATE, "reception-board.txt")
@@ -395,7 +402,7 @@ def other_columns():
         fresh = False
     if not fresh:
         try:
-            r = subprocess.run([BOARD, "list", "Inbox", "Verify", "Parked", "Done"],
+            r = subprocess.run([BOARD, "list", "Verify", "Parked", "Done"],
                                capture_output=True, text=True, timeout=20)
             if r.returncode == 0:
                 with open(cache + ".tmp", "w", encoding="utf-8") as f:
@@ -949,9 +956,9 @@ def status_lines():
 
 def board(full=False):
     """{number: status} from the board snapshot (active columns, kept
-    current by board moves). full: first the other columns (Inbox,
-    Verify, Parked; cached BOARD_MAX_AGE s); the snapshot wins. The list
-    needs full, or Verify and Parked cards all show as "Backlog" (#141)."""
+    current by board moves). full: first the other columns (Verify,
+    Parked, Done; cached BOARD_MAX_AGE s); the snapshot wins. The list
+    needs full, or Verify and Parked cards all show as "Queued" (#141)."""
     out = {}
     lines = list(other_columns()) if full else []
     try:
@@ -1084,13 +1091,13 @@ def issue_list(fresh=False):
     for i in issues:
         if "pull_request" in i:
             continue
-        s = st.get(i["number"], "")
+        s = norm_status(st.get(i["number"], ""))
         ask, lc = asks.get(i["number"], (False, 0))
         # #127: "Needs you" = an open question OR the Waiting column.
         rows.append({"n": i["number"], "title": i["title"], "status": s,
                      "dot": ask or s == "Waiting on user", "lc": lc,
                      "p": prio(i.get("labels", []), i),  # #134: shown left of the title
-                     "k": (ORDER.get(s, ORDER[""]), prio(i.get("labels", []), i)),
+                     "k": (ORDER.get(s, ORDER["Queued"]), prio(i.get("labels", []), i)),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
@@ -1279,7 +1286,7 @@ function show(d){
  // First load of this rule: cards outside "Needs you" count as read.
  if(!localStorage.getItem("seen2")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem("seen"+i.n,String(i.lc))});localStorage.setItem("seen2","1")}
  var L=$("list"),g;L.textContent="";d.forEach(function(i){
- var h=i.dot?"Needs you":(i.status||"Backlog");if(h!=g){g=h;L.appendChild(el("li","grp",h))}var li=el("li");li.dataset.b=i.b||"";
+ var h=i.dot?"Needs you":(i.status||"Queued");if(h!=g){g=h;L.appendChild(el("li","grp",h))}var li=el("li");li.dataset.b=i.b||"";
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));li.appendChild(el("span","","#"+i.n+" "+i.title));
  li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};L.appendChild(li)});filter()}
 function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;

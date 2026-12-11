@@ -2,8 +2,8 @@
 
 The GitHub Project board is the only task list (user, 2026-12-06:
 "do we need todo.md or will it cause more confusion to have two
-lists?"). Columns: Inbox (user's new cards), Now, Next, Waiting on
-user, Done; cards with no Status are the backlog.
+lists?"). Columns (#141): Now, Waiting on user, Queued,
+Verify (QA watch), Parked, Done.
 
 - Board: GitHub Projects, project 1 of the repo user
 - From the command line: `tools/board list` (see `tools/board --help`)

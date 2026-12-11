@@ -114,13 +114,13 @@ for d in "$GL"/[0-9]*-[0-9]*; do
   echo "  last: $(tail -n 1 "$d/run.log" | cut -c1-80))"
 done
 
-# The user's board (tools/board, decision 0017): Inbox = new cards from
-# the user (triage them first). Max 10 s; never fails the session.
+# The user's board (tools/board, decisions 0017, 0041): Now, Waiting,
+# then Queued (all waiting work, by priority). Max 10 s; never fails.
 if [ "${BOARD_CMD+set}" = set ]; then B=$BOARD_CMD
 else B=$P/tools/board; [ -f "$HOME/.config/claude-setup/board.env" ] || B=""; fi
 if [ -n "$B" ]; then
-  if out=$(timeout 10 "$B" list Inbox Now "Waiting on user" 2>&1); then
-    echo "- Board (Inbox first: user's new cards; triage them):"
+  if out=$(timeout 10 "$B" list Now "Waiting on user" Queued 2>&1); then
+    echo "- Board (Queued: take the top card by priority):"
     printf '%s\n' "$out" | head -n 25 | cut -c1-100 | sed 's/^/    /'
   else
     echo "- Board: could not read it ($(printf '%s' "$out" | head -n 1 | cut -c1-80))"
@@ -128,7 +128,7 @@ if [ -n "$B" ]; then
   # QA watch (#83, wiki/plans/qa-watch.md): local file, no gh calls.
   qa=$(timeout 5 "$B" qa-due 2>/dev/null)
   if [ -n "$qa" ]; then
-    echo "- QA watch (due: check, then board move N Done + proof note, or Next;"
+    echo "- QA watch (due: check, then board move N Done + proof note, or Queued;"
     echo "  note due: post a short status on #N, then board qa-noted N):"
     printf '%s\n' "$qa" | head -n 10 | cut -c1-100 | sed 's/^/    /'
   fi

@@ -5,15 +5,15 @@ Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
   board add STATUS "TITLE" [BODY]   new card (Done also closes it)
   board move N STATUS               move card #N (Done closes, others reopen)
-  board answered N                  user commented on #N: -> Next (unless Now/Next/Done)
-  board focus N [N ...]             working on #N: -> Now; other Now cards -> Next
-  board adopt N                     put existing issue #N on the board (Inbox)
+  board answered N                  user commented on #N: -> Queued (unless Now/Queued/Done)
+  board focus N [N ...]             working on #N: -> Now; other Now cards -> Queued
+  board adopt N                     put existing issue #N on the board (Queued)
   board verify N [NOTE]             shipped: #N -> Verify, QA due in QA_HOURS (24)
   board qa-due                      Verify cards whose watch is over, and cards
                                     due a status note (every QA_NOTE_HOURS, 12)
   board qa-noted N                  status note posted on #N: restart its interval
-  board list [STATUS ...]           list cards, e.g. board list Inbox Now
-  board news                        user's new comments + new Inbox cards
+  board list [STATUS ...]           list cards, e.g. board list Queued Now
+  board news                        user's new comments + cards new on the board
   board lint                        stale cards (LINT_DAYS, 3), likely duplicates,
                                     issue state vs column (closed but not Done)
                                     since the last call (then marks them seen)
@@ -23,8 +23,10 @@ login, because Claude uses the user's gh login); news skips those.
 
 Config (untracked, KEY=VALUE): ~/.config/claude-setup/board.env
   REPO=OWNER/REPO   PROJECT_OWNER=@me   PROJECT=1   DOING=1
-Statuses: Inbox, Now, Next, "Waiting on user", Verify (QA watch, #83), Parked (paused until a date or
-decision), Done, Backlog (= no Status).
+Statuses (#141, decision 0041): Now, Queued, "Waiting on user", Verify
+(QA watch, #83), Parked (paused until a date or decision), Done.
+Queued is one list for all waiting work, ordered by priority. The old
+names Inbox, Next, Backlog and a card with no Status all read as Queued.
 Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file),
 BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
 issue TAB last-note-epoch), QA_HOURS, QA_NOTE_HOURS.
@@ -103,7 +105,13 @@ def open_question(repo, number):
     return False
 
 
-BACKLOG = "Backlog"  # = no Status value: parked ideas, not queued work
+QUEUED = "Queued"  # #141: one column for Inbox + Next + Backlog
+OLD_QUEUED = ("inbox", "next", "backlog", "queued")  # names that mean Queued
+
+
+def norm_status(name):
+    """#141: Inbox, Next, Backlog and no Status all read as Queued."""
+    return QUEUED if name is None or name.lower() in OLD_QUEUED else name
 
 class Board:
     def __init__(self):
@@ -120,9 +128,10 @@ class Board:
         return self._status
 
     def option(self, name):
-        if name.lower() == BACKLOG.lower():  # no Status value (board's "No Status")
-            return BACKLOG, None
         opts = self.status_field()[2]
+        if name.lower() in OLD_QUEUED:
+            # The Queued option, or no Status until it exists (migration).
+            return QUEUED, opts.get(QUEUED)
         for k, v in opts.items():
             if k.lower() == name.lower():
                 return k, v
@@ -164,7 +173,8 @@ class Board:
             for i in page["nodes"]:
                 c = i.get("content") or {}
                 out.append({"id": i["id"], "title": c.get("title"), "updated": i.get("updatedAt"),
-                            "status": (i.get("fieldValueByName") or {}).get("name"),
+                            "raw": (i.get("fieldValueByName") or {}).get("name"),
+                            "status": norm_status((i.get("fieldValueByName") or {}).get("name")),
                             "state": c.get("state"),  # OPEN / CLOSED (issues only)
                             "content": {"number": c.get("number")} if c.get("number") else {}})
             if not page["pageInfo"]["hasNextPage"]:
@@ -201,40 +211,40 @@ class Board:
         snapshot_set(url.rsplit('/', 1)[-1], name, title)
 
     def adopt(self, number):
-        """Put an existing issue on the board (Inbox) unless it is there."""
+        """Put an existing issue on the board (Queued) unless it is there."""
         if any(str(i.get("content", {}).get("number")) == str(number) for i in self.items()):
             print(f"#{number} already on the board")
             return
         url = f"https://github.com/{self.c['REPO']}/issues/{number}"
         item = gh("project", "item-add", self.c["PROJECT"], *self.p, "--url", url,
                   "--format", "json", parse=True)["id"]
-        self.set_status(item, "Inbox")
-        print(f"#{number} -> Inbox (adopted)")
+        self.set_status(item, QUEUED)
+        print(f"#{number} -> {QUEUED} (adopted)")
 
     def answered(self, number):
-        """The user commented on #N: the card is queued in Next (Claude's turn;
+        """The user commented on #N: the card goes to Queued (Claude's turn;
         #87: Now only holds the card being worked on), from any column except
-        Now, Next and Done (#76: also Inbox, Backlog)."""
+        Now, Queued and Done."""
         it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
-        if it is None or it.get("status") in ("Now", "Next", "Done"):
+        if it is None or it.get("status") in ("Now", QUEUED, "Done"):
             print(f"#{number} unchanged")
             return
-        self.set_status(it["id"], "Next")
-        snapshot_set(number, "Next", it.get("title"))
-        print(f"#{number} -> Next (user answered)")
+        self.set_status(it["id"], QUEUED)
+        snapshot_set(number, QUEUED, it.get("title"))
+        print(f"#{number} -> {QUEUED} (user answered)")
 
     def focus(self, numbers):
         """#87: the secretary hands over #N: #N -> Now, every other Now card
-        -> Next, so Now shows only what Claude is working on."""
+        -> Queued, so Now shows only what Claude is working on."""
         items = self.items()
         want = {str(n) for n in numbers}
         moved = 0
         for it in items:
             n = str(it.get("content", {}).get("number"))
             if n not in want and it.get("status") == "Now":
-                self.set_status(it["id"], "Next")
-                snapshot_set(n, "Next", it.get("title"))
-                print(f"#{n} -> Next (not active)")
+                self.set_status(it["id"], QUEUED)
+                snapshot_set(n, QUEUED, it.get("title"))
+                print(f"#{n} -> {QUEUED} (not active)")
                 moved += 1
         for it in items:
             n = str(it.get("content", {}).get("number"))
@@ -271,11 +281,9 @@ class Board:
 
     def list(self, statuses):
         want = [self.option(s)[0] for s in statuses] if statuses else None
-        rows = self.items()
-        for i in rows:
-            i["status"] = i.get("status") or BACKLOG
-        rows = [i for i in rows if want is None or i["status"] in want]
-        order = {k: n for n, k in enumerate(want or list(self.status_field()[2]) + [BACKLOG])}
+        rows = [i for i in self.items() if want is None or i["status"] in want]
+        names = list(dict.fromkeys(norm_status(k) for k in self.status_field()[2]))
+        order = {k: n for n, k in enumerate(want or names + [QUEUED])}
         rows.sort(key=lambda i: (order.get(i.get("status"), 99), i.get("content", {}).get("number", 0)))
         for i in rows:
             print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}")
@@ -347,7 +355,7 @@ def qa_due():
             print(f"#{n} QA note due ({h} h in): {note}".rstrip(": "))
 
 
-SNAP_STATUSES = ("Now", "Next", "Waiting on user")  # what the wake timer snapshots
+SNAP_STATUSES = ("Now", QUEUED, "Waiting on user")  # what the wake timer snapshots
 
 
 def snapshot_set(number, status, title=None):
@@ -390,7 +398,7 @@ def replied_after(repo, number, body):
 
 
 def news(b):
-    """New user comments and Inbox cards since the last call."""
+    """New user comments, and cards new on the board, since the last call."""
     import datetime
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
@@ -428,11 +436,16 @@ def news(b):
             out.append(line)
             done.add(c["id"])
         seen["comments"] = sorted(done)[-200:]
-    inbox = {str(i.get("content", {}).get("number")): i.get("title") for i in cards if i.get("status") == "Inbox"}
-    for n, t in sorted(inbox.items()):
-        if n not in seen.get("inbox", []):
-            out.append(f"#{n} new Inbox card: {t}")
-    seen["inbox"] = sorted(inbox)
+    # #141: no Inbox column any more: report cards new on the board. The
+    # first run only records them (no flood of old cards).
+    on_board = {str(i.get("content", {}).get("number")): i.get("title") for i in cards
+                if i.get("content", {}).get("number") and i.get("status") != "Done"}
+    if "cards" in seen:
+        for n, t in sorted(on_board.items()):
+            if n not in seen["cards"]:
+                out.append(f"#{n} new card: {t}")
+    seen["cards"] = sorted(set(on_board) | set(seen.get("cards", [])))
+    seen.pop("inbox", None)
     seen["since"] = now  # taken before the API call: no gap; ids stop repeats
     os.makedirs(os.path.dirname(SEEN), exist_ok=True)
     with open(SEEN, "w", encoding="utf-8") as f:
@@ -442,7 +455,7 @@ def news(b):
 
 
 def lint(b, days=None, now=None):
-    """Board hygiene (plan step 5): open cards in Now/Next/Waiting untouched
+    """Board hygiene (plan step 5): open cards in Now/Waiting untouched
     for LINT_DAYS (3) days, pairs of open cards with near-equal titles, and
     cards whose issue state does not match the column (closed outside Done,
     open in Done: e.g. closed or reopened in the GitHub app)."""
@@ -456,12 +469,13 @@ def lint(b, days=None, now=None):
     for i in every:
         done, st = i.get("status") == "Done", i.get("state")
         if st in ("OPEN", "CLOSED") and (st == "CLOSED") != done:
-            out.append(f"#{i['content']['number']} {st.lower()} but in [{i.get('status') or 'Backlog'}]: {i['title']}")
+            out.append(f"#{i['content']['number']} {st.lower()} but in [{i.get('status')}]: {i['title']}")
     for i in cards:
         n = i["content"]["number"]
         if i.get("status") == "Waiting on user" and not open_question(b.c["REPO"], n):
             out.append(f"#{n} in [Waiting on user] but asks nothing open: {i['title']}")
-        if i.get("status") not in ("Now", "Next", "Waiting on user") or not i.get("updated"):
+        # #141: Queued cards wait by design (ordered by priority): not stale.
+        if i.get("status") not in ("Now", "Waiting on user") or not i.get("updated"):
             continue
         age = (now - datetime.datetime.fromisoformat(i["updated"].replace("Z", "+00:00"))).days
         if age >= days:

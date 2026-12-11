@@ -9,7 +9,7 @@ B="python3 -I $ROOT/tools/board"
 T=$(mktemp -d)
 # Clean up even when interrupted (Lesson 28).
 trap 'rm -rf "$T"' EXIT INT TERM
-export BOARD_SNAPSHOT=$T/snap; echo '#7 [Next] old card' > "$T/snap"
+export BOARD_SNAPSHOT=$T/snap; echo '#7 [Queued] old card' > "$T/snap"
 export BOARD_QA=$T/qa.tsv
 export SECRETARY_DB=$T/none.db BOARD_CONFIG=$T/board.env GH=$T/gh STATE=$T/state.json BOARD_SEEN=$T/seen.json
 pass=0; fail=0
@@ -22,8 +22,11 @@ S = os.environ["STATE"]
 st = json.load(open(S)) if os.path.exists(S) else {"issues": {}, "items": [], "calls": []}
 a = sys.argv[1:]
 st["calls"].append(a)
-def opt(name): return {"Inbox": "o1", "Now": "o2", "Next": "o3", "Waiting on user": "o4", "Done": "o5", "Verify": "o6"}[name]
-names = {"o1": "Inbox", "o2": "Now", "o3": "Next", "o4": "Waiting on user", "o5": "Done", "o6": "Verify"}
+def opt(name): return {"Inbox": "o1", "Now": "o2", "Next": "o3", "Waiting on user": "o4", "Done": "o5", "Verify": "o6", "Queued": "o7"}[name]
+names = {"o1": "Inbox", "o2": "Now", "o3": "Next", "o4": "Waiting on user", "o5": "Done", "o6": "Verify", "o7": "Queued"}
+# #141: after the migration; FAKE_OLD_OPTS=1 = before (no Queued option yet).
+OPTS = (["Inbox", "Now", "Next", "Waiting on user", "Verify", "Done"] if os.environ.get("FAKE_OLD_OPTS")
+        else ["Now", "Queued", "Waiting on user", "Verify", "Done"])
 def arg(k): return a[a.index(k) + 1]
 out = ""
 if os.environ.get("FAKE_GH_FAIL"): print("fake gh: down", file=sys.stderr); sys.exit(1)
@@ -32,7 +35,7 @@ if a[:2] == ["api", "graphql"]:
     proj = {}
     if 'field(name:"Status")' in q:
         proj = {"id": "P1", "field": {"id": "F1", "options": [{"name": n, "id": opt(n)}
-                for n in ["Inbox", "Now", "Next", "Waiting on user", "Verify", "Done"]]}}
+                for n in OPTS]}}
     if "items(" in q:
         proj["items"] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
             {"id": i["id"], "updatedAt": i.get("updated", "2026-01-01T00:00:00Z"), "content": {"number": int(i["n"]), "title": st["issues"][i["n"]]["title"], "state": st["issues"][i["n"]].get("state", "OPEN")},
@@ -81,21 +84,28 @@ out=$($B move 2 "done" 2>&1); rc=$?
 check "7 move to Done: closed" '[ $rc -eq 0 ] && [ "$(state 2)" = CLOSED ] && [[ "$out" == "#2 -> Done" ]]'
 check "7s move to Done: card leaves the snapshot" '! grep -q "^#2 " "$T/snap"'
 out=$($B move "#2" Next 2>&1)
-check "8 move back (#N form): reopened" '[ "$(state 2)" = OPEN ]'
-check "8s move to Next: snapshot line with title" 'grep -qx "#2 \[Next\] Answer Q1" "$T/snap"'
+check "8 move back (#N form, old name Next): reopened, in Queued" '[ "$(state 2)" = OPEN ] && [ "$out" = "#2 -> Queued" ]'
+check "8s move to Queued: snapshot line with title" 'grep -qx "#2 \[Queued\] Answer Q1" "$T/snap"'
 $B now "building the board hooks" >/dev/null
-out=$($B list Now Next 2>&1); rc=$?
-check "9 list: only the asked columns, in order" '[ $rc -eq 0 ] && [ "$out" = "#1 [Now] Doing now: building the board hooks"$'"'"'\n'"'"'"#2 [Next] Answer Q1" ]'
+out=$($B list Now Queued 2>&1); rc=$?
+check "9 list: only the asked columns, in order" '[ $rc -eq 0 ] && [ "$out" = "#1 [Now] Doing now: building the board hooks"$'"'"'\n'"'"'"#2 [Queued] Answer Q1" ]'
 out=$($B add Later "x" 2>&1); rc=$?
 check "10 unknown status: usage error, nothing made" '[ $rc -eq 2 ] && [[ "$out" == *"unknown status"* ]] && [ "$(python3 -c "import json;print(len(json.load(open(\"$STATE\"))[\"issues\"]))")" = 3 ]'
 out=$($B move 99 Done 2>&1); rc=$?
 check "11 move unknown card: error" '[ $rc -eq 1 ] && [[ "$out" == *"not on the board"* ]]'
 out=$($B add backlog "Someday thing" 2>&1); rc=$?
-check "18 add Backlog: card with no status, issue open" '[ $rc -eq 0 ] && [ "$out" = "Backlog: #4 Someday thing" ] && [ "$(state 4)" = OPEN ] && [ "$(python3 -c "import json;print([i.get(\"status\") for i in json.load(open(\"$STATE\"))[\"items\"] if i[\"n\"]==\"4\"][0])")" = None ]'
-$B move 2 Backlog >/dev/null 2>&1; out=$($B list Backlog 2>&1); rc=$?
-check "19 move to Backlog clears status; list Backlog shows no-status cards" '[ $rc -eq 0 ] && [ "$out" = "#2 [Backlog] Answer Q1"$'"'"'\n'"'"'"#4 [Backlog] Someday thing" ] && [ "$(state 2)" = OPEN ]'
-out=$($B list Next 2>&1)
-check "20 Backlog cards are not in Next" '[[ "$out" != *"Someday"* && "$out" != *"Answer Q1"* ]]'
+raw() { python3 -c 'import json,sys; print([i.get("status") for i in json.load(open(sys.argv[1]))["items"] if i["n"]==sys.argv[2]][0])' "$STATE" "$1"; }
+check "18 add backlog (old name): card in Queued, issue open (#141)" '[ $rc -eq 0 ] && [ "$out" = "Queued: #4 Someday thing" ] && [ "$(state 4)" = OPEN ] && [ "$(raw 4)" = Queued ]'
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); [i.update(status=v) for i in s["items"] for k,v in (("2","Inbox"),("4",None)) if i["n"]==k]; json.dump(s,open(sys.argv[1],"w"))' "$STATE"
+out=$($B list Queued 2>&1); rc=$?
+check "19 old Inbox and no-status cards read as Queued (#141)" '[ $rc -eq 0 ] && [ "$out" = "#2 [Queued] Answer Q1"$'"'"'\n'"'"'"#4 [Queued] Someday thing" ]'
+check "20 list Inbox/Next/Backlog = list Queued (aliases)" '[ "$($B list Inbox)" = "$out" ] && [ "$($B list next)" = "$out" ] && [ "$($B list Backlog)" = "$out" ]'
+out=$(FAKE_OLD_OPTS=1 $B move 2 Queued 2>&1); rc=$?
+check "20b before the Queued option exists: move clears status (migration)" '[ $rc -eq 0 ] && [ "$out" = "#2 -> Queued" ] && [ "$(raw 2)" = None ]'
+$B move 2 Queued >/dev/null
+check "20c with the option: move sets Queued" '[ "$(raw 2)" = Queued ]'
+out=$($B list 2>&1)
+check "20d list all: one Queued group, no Inbox/Next/Backlog" '[[ "$out" == *"[Queued]"* ]] && [[ "$out" != *"[Inbox]"* && "$out" != *"[Next]"* && "$out" != *"[Backlog]"* && "$out" != *"[None]"* ]]'
 out=$(FAKE_GH_FAIL=1 $B now "y" 2>&1); rc=$?
 check "12 gh fails: exit 1 with message" '[ $rc -eq 1 ] && [[ "$out" == *"failed"* ]]'
 out=$($B 2>&1); rc=$?
@@ -112,9 +122,12 @@ check "16 news again: nothing (marked seen)" '[ -z "$out" ]'
 comment 2 "Heartbeat is back (1 min old). Closing." Bot
 out=$($B news 2>&1)
 check "16b news: bot comment (workflow) not shown as user" '[ -z "$out" ]'
-$B add Inbox "Please look at X" >/dev/null
+$B add Queued "Please look at X" >/dev/null
 out=$($B news 2>&1)
-check "17 news: new Inbox card shown once" '[ "$out" = "#5 new Inbox card: Please look at X" ] && [ -z "$($B news 2>&1)" ]'
+check "17 news: card new on the board shown once (#141)" '[ "$out" = "#5 new card: Please look at X" ] && [ -z "$($B news 2>&1)" ]'
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s.pop("cards",None); s["inbox"]=[]; json.dump(s,open(sys.argv[1],"w"))' "$BOARD_SEEN"
+out=$($B news 2>&1)
+check "17b news after upgrade (old seen file): no flood of old cards" '[ -z "$out" ] && ! grep -q inbox "$BOARD_SEEN"'
 
 # #8 (2026-12-08): Waiting on user only with an open question
 icomment() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s.setdefault("icomments",{}).setdefault(sys.argv[2],[]).append(sys.argv[3]); json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$1" "$2"; }
@@ -128,11 +141,11 @@ c.execute("INSERT INTO outbox(issue, body, repo) VALUES(2, 'Which one? <!-- ask:
 PYDB
 out=$(SECRETARY_DB=$T/q.db $B move 2 "Waiting on user" 2>&1); rc=$?
 check "41 question still in the secretary outbox: accepted" '[ $rc -eq 0 ] && [[ "$out" == "#2 -> Waiting on user" ]]'
-$B move 2 Next >/dev/null
+$B move 2 Queued >/dev/null
 icomment 2 "[claude] Which one? <!-- ask: a|b -->"
 out=$($B move 2 "Waiting on user" 2>&1); rc=$?
 check "42 posted question: accepted" '[ $rc -eq 0 ]'
-$B move 2 Next >/dev/null
+$B move 2 Queued >/dev/null
 icomment 2 "[claude] replied: short note after the question"
 out=$($B move 2 "Waiting on user" 2>&1); rc=$?
 check "44 my note after the question: still open, accepted" '[ $rc -eq 0 ]'
@@ -148,16 +161,17 @@ $B move 2 "Waiting on user" >/dev/null
 comment 2 "Late note"
 out=$($B news 2>&1)
 check "45 news: comment I already answered: card stays" '[ "$out" = "#2 comment: Late note (already answered, card stays)" ] && $B list "Waiting on user" | grep -q "^#2 "'
-$B add Next "Fix the firewall rules" >/dev/null; $B add Next "Fix firewall rules!" >/dev/null; $B add Next "Write backup restore drill" >/dev/null
+$B add Queued "Fix the firewall rules" >/dev/null; $B add Queued "Fix firewall rules!" >/dev/null; $B add Now "Write backup restore drill" >/dev/null
 out=$(LINT_DAYS=100000 $B lint 2>&1); rc=$?
 check "24 lint: near-equal titles flagged, others not" '[ $rc -eq 0 ] && [ "$(echo "$out" | grep -c "may be duplicates")" = 1 ] && [[ "$out" == *"Fix the firewall rules"*"Fix firewall rules!"* ]] && [[ "$out" != *"untouched"* ]]'
 out=$(LINT_DAYS=1 $B lint 2>&1)
-check "25 lint: stale open cards in Now/Next/Waiting, not Done" '[[ "$out" == *"[Next] untouched"*"Write backup restore drill"* ]] && [[ "$out" != *"[Done]"* ]]'
-# Issue state vs column: closed in the GitHub app but left in Next; a Done card reopened.
+check "25 lint: stale open cards in Now/Waiting, not Done" '[[ "$out" == *"[Now] untouched"*"Write backup restore drill"* ]] && [[ "$out" != *"[Done]"* ]]'
+check "25d lint: Queued cards are never stale (wait by design, #141)" '[[ "$out" != *"[Queued] untouched"* ]]'
+# Issue state vs column: closed in the GitHub app but left in Now; a Done card reopened.
 setst() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); n=[k for k,v in s["issues"].items() if v["title"]==sys.argv[2]][0]; s["issues"][n]["state"]=sys.argv[3]; json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$1" "$2"; }
 setst "Write backup restore drill" CLOSED; done_t=$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print([s["issues"][i["n"]]["title"] for i in s["items"] if i.get("status")=="Done"][0])' "$STATE"); setst "$done_t" OPEN
 out=$(LINT_DAYS=100000 $B lint 2>&1)
-check "25b lint: closed issue not in Done flagged" '[[ "$out" == *"closed but in [Next]"*"Write backup restore drill"* ]]'
+check "25b lint: closed issue not in Done flagged" '[[ "$out" == *"closed but in [Now]"*"Write backup restore drill"* ]]'
 check "25c lint: open issue in Done flagged" '[[ "$out" == *"open but in [Done]"*"$done_t"* ]] && [ "$(echo "$out" | grep -c " but in ")" = 2 ]'
 setst "Write backup restore drill" OPEN; setst "$done_t" CLOSED
 calls() { python3 -c 'import json,sys; print("\n".join(" ".join(c) for c in json.load(open(sys.argv[1]))["calls"]))' "$STATE"; }
@@ -168,26 +182,29 @@ check "22 named user (user or org): repositoryOwner query, same cards" '[ $rc -e
 # adopt: an issue made outside the board (seen: #53, #56, #57)
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"]["90"]={"title":"made in the GitHub app","state":"OPEN"}; json.dump(s,open(sys.argv[1],"w"))' "$STATE"
 out=$($B adopt 90 2>&1); rc=$?
-check "26 adopt: off-board issue -> Inbox" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Inbox (adopted)" ] && $B list Inbox | grep -q "^#90 \[Inbox\]"'
+check "26 adopt: off-board issue -> Queued" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Queued (adopted)" ] && $B list Queued | grep -q "^#90 \[Queued\]"'
 out=$($B adopt "#90" 2>&1)
 check "27 adopt again: no second card" '[ "$out" = "#90 already on the board" ] && [ "$(python3 -c "import json,sys; print(sum(1 for i in json.load(open(sys.argv[1]))[\"items\"] if i[\"n\"]==\"90\"))" "$STATE")" = 1 ]'
 check "28 add labels Claude's issues by-claude" 'python3 -c "import json,sys; c=json.load(open(sys.argv[1]))[\"calls\"]; sys.exit(0 if any(x[:2]==[\"issue\",\"create\"] and \"by-claude\" in x for x in c) else 1)" "$STATE"'
 # answered: the user commented on a waiting card
+icomment 90 "[claude] Which? <!-- ask: a|b -->"
 $B move 90 "waiting on user" >/dev/null
+check "28b #90 really waiting before answered" '$B list "Waiting on user" | grep -q "^#90 "'
 out=$($B answered 90 2>&1)
-check "29 answered: Waiting on user -> Next, queued (#87)" '[ "$out" = "#90 -> Next (user answered)" ] && $B list Next | grep -q "^#90 "'
+check "29 answered: Waiting on user -> Queued (#87, #141)" '[ "$out" = "#90 -> Queued (user answered)" ] && $B list Queued | grep -q "^#90 "'
+check "29b answered on a Queued card: unchanged" '[ "$($B answered 90 2>&1)" = "#90 unchanged" ]'
 out=$($B answered 90 2>&1)
 $B move 90 Now >/dev/null; out=$($B answered 90 2>&1)
 check "30 answered on a card already in Now: unchanged" '[ "$out" = "#90 unchanged" ]'
-$B move 90 Backlog >/dev/null; out=$($B answered 90 2>&1)
-check "31 answered on a Backlog card: -> Next (#76, #87)" '[ "$out" = "#90 -> Next (user answered)" ]'
+$B move 90 Parked >/dev/null 2>&1 || $B move 90 Verify >/dev/null; out=$($B answered 90 2>&1)
+check "31 answered on a Verify card: -> Queued (#87)" '[ "$out" = "#90 -> Queued (user answered)" ]'
 $B move 90 Done >/dev/null; out=$($B answered 90 2>&1)
 check "32 answered on a Done card: unchanged (review handles it)" '[ "$out" = "#90 unchanged" ]'
 # focus (#87): Now holds only the card being worked on
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"]["91"]={"title":"other","state":"OPEN"}; json.dump(s,open(sys.argv[1],"w"))' "$STATE"
-$B adopt 91 >/dev/null; $B move 91 Now >/dev/null; $B move 90 Next >/dev/null
+$B adopt 91 >/dev/null; $B move 91 Now >/dev/null; $B move 90 Queued >/dev/null
 out=$($B focus 90 2>&1); rc=$?
-check "33 focus: #90 -> Now, other Now card #91 -> Next (#87)" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* && "$out" == *"#91 -> Next (not active)"* ]] && [ "$($B list Now)" = "$($B list Now | grep "^#90 ")" ] && $B list Next | grep -q "^#91 "'
+check "33 focus: #90 -> Now, other Now card #91 -> Queued (#87)" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* && "$out" == *"#91 -> Queued (not active)"* ]] && [ "$($B list Now)" = "$($B list Now | grep "^#90 ")" ] && $B list Queued | grep -q "^#91 "'
 out=$($B focus 90 2>&1)
 check "34 focus again: nothing to move" '[ "$out" = "#90 already Now" ]'
 # #83: QA watch. verify -> Verify + due row; qa-due lists due rows only.

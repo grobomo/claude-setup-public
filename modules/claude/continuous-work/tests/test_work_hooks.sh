@@ -41,18 +41,20 @@ check "5d honest WAITING: still allowed" '[ $rc -eq 0 ] && [ -z "$out" ]'
 sleep 1
 check "5e allowed WAITING: no board title update (user: one card per task)" '! grep -qs "^now|" "$T/board.log"'
 check "5f blocked replies: no board update" '[ "$(cat "$T/board.log" 2>/dev/null | grep -c "^now|")" -le 3 ]'
-mkdir -p "$STATE_DIR"; printf '#9 [Now] other\n#13 [Next] Logging window\n#15 [Next] Reboot test\n' > "$STATE_DIR/board-snapshot.txt"
+mkdir -p "$STATE_DIR"; printf '#9 [Now] other\n#13 [Queued] Logging window\n#15 [Next] Reboot test\n' > "$STATE_DIR/board-snapshot.txt"
 out=$(stop "$(js $'done x\nWAITING: CI run')"); rc=$?
-check "5s WAITING while Next has cards: blocked, top card named" '[[ "$out" == *"\"block\""* && "$out" == *"#13"* && "$out" == *"Waiting on user"* ]]'
+check "5s WAITING while Queued has cards: blocked, top card named" '[[ "$out" == *"\"block\""* && "$out" == *"#13"* && "$out" == *"Waiting on user"* ]]'
 echo $(( $(date +%s) + 3600 )) > "$STATE_DIR/usage-pause-until"; out=$(stop "$(js $'done x\nWAITING: CI run')")
-check "5s2 usage pause active: WAITING allowed despite Next cards (#76)" '[[ "$out" != *"block"* ]]'
+check "5s2 usage pause active: WAITING allowed despite Queued cards (#76)" '[[ "$out" != *"block"* ]]'
 echo $(( $(date +%s) - 60 )) > "$STATE_DIR/usage-pause-until"; out=$(stop "$(js $'done x\nWAITING: CI run')")
-check "5s3 usage pause expired: Next blocks again" '[[ "$out" == *"\"block\""* ]]'
+check "5s3 usage pause expired: Queued blocks again" '[[ "$out" == *"\"block\""* ]]'
 rm -f "$STATE_DIR/usage-pause-until"
+printf '#9 [Now] other\n#15 [Next] Reboot test\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'done x\nWAITING: CI run')")
+check "5s4 legacy [Next] snapshot still blocks (#141)" '[[ "$out" == *"\"block\""* && "$out" == *"#15"* ]]'
 mv "$STATE_DIR/board-snapshot.txt" "$T/snap.bak"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5u no board snapshot: fail open (allowed)" '[[ "$out" != *"block"* ]]'
 printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
-check "5t Next empty: allowed" '[[ "$out" != *"block"* ]]'
+check "5t Queued empty: allowed" '[[ "$out" != *"block"* ]]'
 check "5x stops never list the board live (GraphQL budget)" '! grep -qs "^list|" "$T/board.log"'
 echo "#9 [Now] untouched 5 days: x" > "$STATE_DIR/board-lint.txt"
 out=$(stop "$(js $'x\nWAITING: CI run')"); out2=$(stop "$(js $'x\nWAITING: CI run')")
@@ -120,10 +122,10 @@ F=$HERE/show-session-facts.sh
 mkdir -p "$T/p/wiki"; printf '# TODO\n## Now\n- [ ] first task\n- [x] done task\n## Next\n- [ ] later task\n' > "$T/p/wiki/todo.md"
 out=$(PROJECT_DIR=$T/p sh "$F"); rc=$?
 check "9 facts: exit 0; todo.md not read (board is the only list)" '[ $rc -eq 0 ] && [[ "$out" != *"first task"* ]] && [[ "$out" != *"todo.md"* ]]'
-printf '#!/bin/sh\n[ "$1" = list ] && echo "#5 [Inbox] user card"\nexit 0\n' > "$T/board-list"; chmod +x "$T/board-list"
+printf '#!/bin/sh\n[ "$1" = list ] && echo "#5 [Queued] user card"\nexit 0\n' > "$T/board-list"; chmod +x "$T/board-list"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-list sh "$F")
-check "9b facts: board Inbox shown" '[[ "$out2" == *"Board (Inbox first"* && "$out2" == *"#5 [Inbox] user card"* ]]'
-printf '#!/bin/sh\n[ "$1" = qa-due ] && { echo "#9 QA due 2026-12-10 03:00 CST: search"; exit 0; }\necho "#5 [Inbox] user card"\n' > "$T/board-qa"; chmod +x "$T/board-qa"
+check "9b facts: board Queued shown" '[[ "$out2" == *"Board (Queued"* && "$out2" == *"#5 [Queued] user card"* ]]'
+printf '#!/bin/sh\n[ "$1" = qa-due ] && { echo "#9 QA due 2026-12-10 03:00 CST: search"; exit 0; }\necho "#5 [Queued] user card"\n' > "$T/board-qa"; chmod +x "$T/board-qa"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-qa sh "$F")
 check "9d facts: due QA watches listed (#83)" '[[ "$out2" == *"QA watch (due"*"qa-noted N"*"#9 QA due"*"search"* ]]'
 check "9e facts: no due watch -> no QA line" '[[ "$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-list sh "$F")" != *"QA watch"* ]]'
