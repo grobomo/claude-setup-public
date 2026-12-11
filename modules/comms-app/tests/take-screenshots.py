@@ -53,6 +53,18 @@ def shots(page, mode):
     page.emulate_media(reduced_motion="no-preference")
     if an != "none":
         raise SystemExit("reduce motion still animates: %r" % an)
+    # #133: the status lines fall too, after the top card.
+    sd = page.evaluate("['usage','cstat'].map(i=>{var e=document"
+                       ".getElementById(i);return e.classList.contains"
+                       "('drop')?parseInt(e.style.animationDelay):-1})")
+    if not min(sd) > dl[0]:
+        raise SystemExit("status lines: %r vs %r" % (sd, dl[0]))
+    # #133: pull-down refresh is a page reload: same drop.
+    page.reload()
+    page.wait_for_selector("#list>.drop")
+    if not page.evaluate("document.getElementById('usage')"
+                         ".classList.contains('drop')"):
+        raise SystemExit("reload: status lines did not drop")
     page.click("#new"); snap("2-new-issue"); page.click("#newclose")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread")

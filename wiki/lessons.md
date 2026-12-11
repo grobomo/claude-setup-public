@@ -1628,3 +1628,15 @@ in the chat into its files. Test both: the rule text and the data.
   timeout.
 - For a container that may be empty,
   use wait_for(state="attached").
+
+## Lesson: pull-down = reload (#133)
+- On a phone, pull-to-refresh
+  reloads the whole page. It never
+  clicks your refresh button.
+- Detect it with
+  performance.getEntriesByType(
+  "navigation")[0].type=="reload"
+  and run the same code path.
+- Check: CI screenshot test calls
+  page.reload() and expects the
+  drop animation.

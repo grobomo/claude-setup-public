@@ -15,3 +15,6 @@ aebrer
 # the VPN name the wireguard module sets up; .internal is reserved for
 # private use (ICANN 2024), not a public hostname:
 claude.internal
+# generic second agent account the setup creates (role name,
+# not a person; see decision on as-claude2):
+claude2
