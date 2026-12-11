@@ -1494,3 +1494,11 @@ in the chat into its files. Test both: the rule text and the data.
 - Pattern: compare it with the clock (age > a few run
   intervals) and show the count in the status line. Cheap,
   local, and catches "stuck" even when nothing new arrives.
+
+## Lesson: CI "cancelled" can be a timeout, not a failure
+- The sudo-window job showed "cancelled" on 79bd698, but
+  its log ended "passed 58, failed 0": it hit its 10 min
+  `timeout-minutes`. Runs had grown from 7 to 10 min.
+- Check: job start/end time vs its limit, and the last
+  log lines. Fix: about 2x headroom, with a comment that
+  says why next to the number.

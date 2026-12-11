@@ -238,7 +238,7 @@ jobs:
   sudo-window:
     # needs root + systemd + journald: a throwaway VM, never a real server
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20   # 7-10 min in Dec 2026; 10 cut a passing run (79bd698)
     strategy:
       fail-fast: false
       matrix:
