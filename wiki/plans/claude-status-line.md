@@ -1,0 +1,39 @@
+# Plan: "what is Claude doing" line in the todo app (#132)
+
+Status: proposed 2026-12-10 19:35 CST. Card: claude-comms#132.
+
+## Why
+The user sometimes sees no update for a while and wonders why.
+They asked for a one-line status per Claude instance under the
+search bar, like a reply to "what are you doing?" on chat.
+
+## Design (no model call first)
+- Every Bash call already carries a plain-English `description`
+  ("Run the e2e test locally"). That is a ready status line.
+- A PreToolUse command hook (no LLM, no tokens) writes
+  `~/.local/state/claude-setup/status/NAME.json`:
+  time, card (the board's Now card being worked), and the text
+  (Bash description, or "Editing FILE" / "Reading FILE").
+  Only the file's base name, never full paths or command text.
+- comms-app `/api/status` reads those files. The app shows one
+  line per instance under the search bar:
+  `claude: Run the e2e test (#68), 2 min ago`.
+  Older than 15 min: "idle since HH:MM". It refreshes with the
+  existing live update (#126).
+- Haiku every 5 min (the user's idea) is the fallback, only if
+  the raw lines read badly in practice. Reason: zero tokens vs
+  about 288 Haiku calls a day per instance (#129: trim waste).
+
+## Privacy
+Descriptions can name files or hosts. The hook keeps only the
+description text, cut to 80 chars; the app is private (behind
+the VPN). Nothing goes to GitHub or the public repo.
+
+## Other instances
+claude2 (#107) is a separate account. Its file would need a
+shared, group-writable dir: a gsu step, asked separately.
+
+## Steps
+1. Hook script + test (mutation on a copy).
+2. `/api/status` + line in the app + fake-gh test + screenshot.
+3. Ship, view the screenshot, reply on #132.

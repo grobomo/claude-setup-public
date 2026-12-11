@@ -13,8 +13,8 @@ mkdir -p "$T/wiki/sub" "$T/outside"; echo "<p>wiki home</p>" > "$T/wiki/index.ht
 echo secret > "$T/outside/s.html"; ln -s "$T/outside/s.html" "$T/wiki/link.html"; echo x > "$T/wiki/a.sh"
 export WIKI_HTML=$T/wiki
 # fake board (#96): Inbox card + 25 Done cards; only the last 20 Done kept
-printf '#!/bin/sh\necho "#83 [Inbox] firewall"\necho "#2 [Verify] stale"\nfor i in $(seq 1 25); do echo "#$((i+100)) [Done] d$i"; done\n' > "$T/board"
-chmod +x "$T/board"; export BOARD=$T/board
+printf '#!/bin/sh\necho "$*" >> "$BOARD_LOG"\necho "#83 [Inbox] firewall"\necho "#2 [Verify] stale"\nfor i in $(seq 1 25); do echo "#$((i+100)) [Done] d$i"; done\n' > "$T/board"
+chmod +x "$T/board"; export BOARD=$T/board BOARD_LOG=$T/board.log
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$SEC_ARGS"\necho "chat queued: item 5"\n' > "$T/sec"; chmod +x "$T/sec"
 cat > "$T/claude" <<'C'
 #!/usr/bin/env python3
@@ -34,7 +34,7 @@ C
 chmod +x "$T/claude"; mkdir -p "$T/wmd/decisions"; echo "# A" > "$T/wmd/a.md"; echo "# D" > "$T/wmd/decisions/0001-x.md"; echo bin > "$T/wmd/x.sh"
 export CLAUDE_BIN=$T/claude CL_ARGS=$T/cl_args SCOPE_CMD='' RECEPTION_DIR=$T/rec WIKI_MD=$T/wmd
 export SECRETARY=$T/sec SEC_ARGS=$T/sec_args SKETCH_REPO=p/q
-export GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted
+export GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted CLAUDE_STATUS_DIRS=$T/st2:$T/nodir
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
 U=http://127.0.0.1:18089
@@ -46,7 +46,7 @@ page=$(curl -s $U/)
 check "G1 list rows carry their board status (#87)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Next,Waiting on user,Next" ]'
 check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{position:absolute"'
 check "SR1 no magnifier button: search bar always there (#86)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" != *"id=\"search\""* && "$J" != *"\$(\"search\")"* && "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"gear\""* ]]'
-check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><ul id=\"list\">"'
+check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><div id=\"cstat\"></div><ul id=\"list\">"'
 check "SR3 search matches issue text too (body, max 2000 chars) (#86)" 'J=$(curl -s $U/app.js); [ "$(echo "$out" | python3 -c "import json,sys; d={i[\"n\"]:i for i in json.load(sys.stdin)}; print(d[4][\"b\"][:13], len(d[4][\"b\"]), d[1][\"b\"])")" = "Zebra details 2000 " ] && [[ "$J" == *"li.dataset.b=i.b"* && "$J" == *"(li.textContent+\" \"+(li.dataset.b||\"\")).toLowerCase().indexOf(q)"* ]]'
 check "SR4 typing filters by #n/title, hides empty groups; reload keeps filter" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"sq\").oninput=filter"* && "$J" == *"function filter(){"* && "$J" == *"toLowerCase().indexOf(q)"* && "$J" == *"L.appendChild(li)});filter()"* ]]'
 n0=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list; n1=$(grep -c . "$T/calls")
@@ -71,14 +71,16 @@ check "TT2 list, chat and sketch load top.js" 'n=0; for q in / /chat /sketch; do
 check "TT3 css: fixed lower right, under sheets" 'curl -s $U/app.css | grep -q "#totop{position:fixed;right:1em;bottom:1.5em;z-index:5"'
 check "TT4 break: top.js is JS, near path 404" '[ "$(curl -s -o /dev/null -w "%{content_type}" $U/top.js)" = "text/javascript; charset=utf-8" ] && [ "$(curl -s -o /dev/null -w "%{http_code}" $U/top.jsx)" = 404 ]'
 check "SW1 swipe down closes all three sheets (#91)" 'J=$(curl -s $U/app.js); [[ "$J" == *"swipe(\"box\",\"close\")"* && "$J" == *"swipe(\"newbox\",\"newclose\")"* && "$J" == *"swipe(\"setbox\",\"setclose\")"* ]]'
-check "SW2 only when scrolled to top; past 90px it closes, else snaps back" 'J=$(curl -s $U/app.js); [[ "$J" == *"function swipe("*"scrollTop>0"*"dy>90"*".click()"* && "$J" == *"style.transform=\"\""* ]]'
+check "SW2 only when scrolled to top; past 138px (90 + 0.5 in, #124) it closes, else snaps back" 'J=$(curl -s $U/app.js); [[ "$J" == *"function swipe("*"scrollTop>0"*"dy>138"*".click()"* && "$J" == *"style.transform=\"\""* ]]'
 check "TF1 tapped issue darkens for half a second (#93)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"li.classList.add(\"tap\");setTimeout(function(){li.classList.remove(\"tap\")},500)"* && "$C" == *"#list li.tap{background:"* ]]'
 check "Z1 sheets paint above list labels (opacity layers) (#92)" 'curl -s $U/app.css | grep -q "#modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;"'
 check "HB1 header buttons: same square box, centered, roomier gaps (#90)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#new,#refresh,#gear{position:absolute;right:2.9em;"*"width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center"* && "$C" == *"#new{right:4.1em}#refresh{right:5.3em}"* ]]'
 check "ER1 reactions: one line, shrink by content (#94,#121)" 'C=$(curl -s $U/app.css); [[ "$C" == *".re{display:flex;flex-wrap:nowrap;gap:.2em}"* && "$C" == *".re button{flex:1 1 auto;min-width:0;"*"font-size:.85em"* ]]'
 check "TP1 tap opens the sheet at once, loading text (#93)" 'J=$(curl -s $U/app.js); O=${J#*function open_(n,t,st)\{}; [[ "$J" == *"open_(i.n,i.title)"* && "${O%%fetch(*}" == *"loading..."*"\$(\"modal\").hidden=false"* ]]'
 check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS keyboard)" 'curl -s $U/app.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"\$(\\\"new\\\").onclick\"); h=s[i:s.index(\"\$(\\\"newclose\\\")\",i)]; f=h.find(\"ntitle\\\").focus()\"); sys.exit(not(0<=f<h.find(\"fetch(\")))"'
-check "G3 #127: dot only if unseen; open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.dot&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?\"dot\":\"nodot\""* && "$J" == *"function open_(n,t,st){seen(n);"* && "$J" == *"onclick=function(){seen(cur);"* ]]'
+check "G3 #127: dot if Claude's newest unseen (any column); open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.lc&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?\"dot\":\"nodot\""* && "$J" == *"function open_(n,t,st){seen(n);"* && "$J" == *"onclick=function(){seen(cur);"* ]]'
+check "G3b #127: first load marks cards outside Needs you read" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(!localStorage.getItem(\"seen2\")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem(\"seen\"+i.n,String(i.lc))});localStorage.setItem(\"seen2\",\"1\")}"* ]]'
+check "G3c #131: good edit and reply clear box and draft" 'J=$(curl -s $U/app.js); [[ "$J" == *"function cleared(n){\$(\"text\").value=\"\";localStorage.removeItem(\"draft\"+n);"* && "$J" == *"Send\";cleared(n);post(\"api/edit\""* && "$J" == *"\"sent\";cleared(n);"* ]]'
 check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var h=i.dot?\"Needs you\":(i.status||\"Backlog\");if(h!=g)"* && "$J" != *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
 check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead,#shead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
@@ -107,6 +109,8 @@ out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -H
 check "5 foreign Origin: 403" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
 out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"yes\",\"token\":\"$TOK\"}" $U/api/reply)
 check "6 good reply: posted to issue 2 as plain text" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/comments" "$POSTED" && grep -q "body=yes" "$POSTED"'
+w=0; until grep -qx "answered 2" "$T/board.log" 2>/dev/null || [ $w -ge 50 ]; do sleep 0.1; w=$((w+1)); done
+check "6b reply moves the card out of Waiting at once (#128); a refused one did not" 'grep -cx "answered 2" "$T/board.log" | grep -qx 1'
 n3=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list; n4=$(grep -c . "$T/calls")
 check "SR9 a write (reply) clears the list cache (#86)" '[ $((n4-n3)) = 2 ]'
 # #69: emoji reactions
@@ -183,6 +187,8 @@ out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json'
 check "PC4 picture over the size limit (5 x 1.4 MB): 413" '[ "$out" = 413 ] && [ ! -e "$POSTED" ]'
 out=$(pc "{\"n\":7,\"text\":\"this page\",\"png\":\"data:image/png;base64,$PNG\",\"token\":\"$TOK\"}")
 check "PC5 good PNG: committed, then ONE comment on #7 with text + image" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); assert len(L)==2; d=json.loads(L[0]); a=d[\"args\"]; assert a[a.index(\"-X\")+2].startswith(\"repos/p/q/contents/images/picture-\") and d[\"in\"][\"content\"]==sys.argv[2]; c=json.loads(L[1]); assert \"repos/o/r/issues/7/comments\" in c; b=c[-1]; assert b.startswith(\"body=this page\n\n![picture](https://github.com/p/q/blob/main/images/picture-\") and b.endswith(\".png?raw=true)\")" "$POSTED" "$PNG"'
+w=0; until grep -qx "answered 7" "$T/board.log" 2>/dev/null || [ $w -ge 50 ]; do sleep 0.1; w=$((w+1)); done
+check "PC5b picture reply also moves the card (#128)" 'grep -qx "answered 7" "$T/board.log"'
 rm -f "$POSTED"; JPG=$(printf '\xff\xd8\xff\xe0fakejpeg' | base64)
 out=$(pc "{\"n\":7,\"png\":\"$JPG\",\"token\":\"$TOK\"}")
 check "PC6 JPEG ok for pictures (.jpg), not for sketches" '[ "$out" = 200 ] && grep -q "images/picture-.*\.jpg" "$POSTED" && rm -f "$POSTED" && [ "$(sk "{\"png\":\"$JPG\",\"token\":\"$TOK\"}")" = 400 ] && [ ! -e "$POSTED" ]'
@@ -325,6 +331,11 @@ out=$(np "{\"title\":\"x\",\"prio\":\"P2\",\"project\":\"project:nope\",\"token\
 check "N3 unknown project: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"x\",\"prio\":\"P9\",\"project\":\"project:alpha\",\"token\":\"$TOK\"}")
 check "N4 bad priority: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+check "PR1 default priority P3: form, prio(), receptionist (#134)" '[[ "$(curl -s $U/)" == *"<option selected>P3</option>"* ]] && python3 -I -c "
+import importlib.util as u,sys
+s=u.spec_from_file_location(\"m\",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m)
+assert m.prio([])==3 and m.prio([{\"name\":\"P1\"}])==1 and \"P3 normal\" in m.RECEPTION_PROMPT
+" "$S"'
 out=$(np "{\"title\":\"  \",\"prio\":\"P2\",\"project\":\"project:alpha\",\"token\":\"$TOK\"}")
 check "N5 empty title: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
@@ -366,6 +377,16 @@ check "US2 usage: empty value ?, age shown when old (#114)" '[ "$(curl -s $U/api
 rm -f "$UC"
 check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
 check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"usage\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
+# #132: what each Claude is doing, under the search bar
+mkdir -p "$T/st/status" "$T/st2"; now=$(date +%s)
+printf '{"name":"claude","time":%s,"text":"Running   tests"}' "$now" > "$T/st/status/claude.json"
+printf '{"name":"claude2","time":%s,"text":"x"}' $((now-3600)) > "$T/st2/claude2.json"
+echo 'not json' > "$T/st/status/bad.json"; echo '{"name":"q"}' > "$T/st2/half.json"
+idle=$(date -d @$((now-3600)) +%H:%M)
+check "CS1 status: fresh line, idle line from extra dir, bad files skipped (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": [\"claude: Running tests\", \"claude2: idle since $idle\"]}" ]'
+check "CS2 status line under the search bar, text only, on the usage timer (#132)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"</div><div id=\"cstat\"></div><ul id=\"list\">"* && "$J" == *"$(\"cstat\").textContent="* && "$J" == *"function usage(){cstat();"* ]]'
+rm -r "$T/st/status" "$T/st2"
+check "CS3 status: no dirs -> empty list (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": []}" ]' 
 # R: recent.md for the receptionist (#80): chats + active-card comments
 mkdir -p "$T/r"; cat > "$T/r/t.py" <<'PY'
 import importlib.util as u, json, os, sqlite3, sys
@@ -440,5 +461,12 @@ curl -s "$U/api/approvals" >/dev/null; curl -s "$U/api/approvals" >/dev/null; a0
 check "LE9 reopening from the list resets paging (#124)" 'J=$(curl -s "$U/app.js"); [[ "$J" == *"if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}"* ]]'
 check "LV1 approvals cached: repeat calls within 20 s read GitHub 0 more times (#126)" '[ "$a1" = "$a0" ]'
 check "LV2 live(): 20 s timer + on return to tab, skips hidden page, redraws only on change (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(live,20000)"* && "$J" == *"addEventListener(\"visibilitychange\",function(){if(!document.hidden)live()})"* && "$J" == *"function live(){if(document.hidden)return;"* && "$J" == *"if(JSON.stringify(d)==LASTJ"* && "$J" == *"if(j!=localStorage.getItem(\"list\"))"* && "$J" == *"LASTJ=JSON.stringify(d);"* ]]'
+# #126: the open issue is polled every 5 s; tabs share a 5 s cache.
+c0=$(grep -c "issues/2/comments" "$T/calls"); curl -s -o /dev/null $U/api/issue/2; curl -s -o /dev/null $U/api/issue/2; c1=$(grep -c "issues/2/comments" "$T/calls")
+check "LV3 issue cached: 2 reads in 5 s -> 1 GitHub read (#126)" '[ $((c1-c0)) -eq 1 ]'
+curl -s -o /dev/null -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"yes\",\"token\":\"$TOK\"}" $U/api/reply; curl -s -o /dev/null $U/api/issue/2; c2=$(grep -c "issues/2/comments" "$T/calls")
+check "LV4 a write clears the issue cache (#126)" '[ $((c2-c1)) -eq 1 ]'
+check "LV5 5 s issue poll; typing does not block it; open_ keeps the box for the same issue (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(liveIssue,5000)"* && "$J" == *"function open_(n,t,st){seen(n);if(n!=cur||\$(\"modal\").hidden){"* && "$J" != *"activeElement==\$(\"text\")"* ]]'
+check "CSP0 screenshot script: no wait_for_function (CSP blocks its eval; 3rd time, #120)" '! grep -q "wait_for_function(" "$(dirname "$0")/take-screenshots.py"' 
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

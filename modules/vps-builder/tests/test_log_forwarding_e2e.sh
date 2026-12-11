@@ -33,6 +33,8 @@ diag() {
     # unit has StandardOutput=null, so stderr is lost: run in foreground
     x "$h" sh -c 'timeout 5 rsyslogd -n -iNONE 2>&1 | tail -20'
   done
+  echo "--- diag host: AppArmor denials"
+  { dmesg 2>/dev/null || sudo -n dmesg 2>/dev/null; } | grep 'apparmor="DENIED"' | tail -10
 }
 mkca() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$T/$1.key" -out "$T/$1.crt" -days 30 -subj "/CN=$1" 2>/dev/null; }
 mkca ca; mkca other

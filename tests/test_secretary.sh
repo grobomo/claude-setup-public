@@ -85,7 +85,7 @@ out=$(WATCH_SECS=0.1 WATCH_MAX=0.5 $S watch)
 check "4b watch: one line for the waiting items, then asks to re-arm" '[ "$(printf "%s\n" "$out" | grep -c "item(s) waiting")" = 1 ] && [[ "$out" == *"3 item(s) waiting, first o/r#57 issue"* ]] && [[ "$out" == *"re-arm"* ]]'
 
 out=$($S next)
-check "5 next: ONE item, the oldest, with how to close it" '[[ "$out" == "ITEM 1 (2 more waiting): P2 o/r#57 issue -- Web app"* ]] && [[ "$out" == *"PROJECT o/r  folder: "* ]] && [[ "$out" == *"please build it"* ]] && [[ "$out" == *"secretary done 1"* ]]'
+check "5 next: ONE item, the oldest, with how to close it" '[[ "$out" == "ITEM 1 (2 more waiting): P3 o/r#57 issue -- Web app"* ]] && [[ "$out" == *"PROJECT o/r  folder: "* ]] && [[ "$out" == *"please build it"* ]] && [[ "$out" == *"secretary done 1"* ]]'
 out=$(WATCH_SECS=0.1 WATCH_MAX=0.4 $S watch)
 check "5b watch while an item is given: silent (one at a time)" '! printf "%s\n" "$out" | grep -q "waiting"'
 out=$($S next)
@@ -95,7 +95,7 @@ printf "Noted, plan in wiki\n" > "$T/r.md"; out=$($S "done" 1 -F "$T/r.md"); rc=
 check "7 done: closed, reply queued" '[ $rc -eq 0 ] && [ "$out" = "item 1 done (reply queued for GitHub)" ]'
 check "7a done, no question in reply: card not moved (#87)" '! grep -q "^move" $T/board.log'
 out=$($S next)
-check "8 next: the following item" '[[ "$out" == "ITEM 2 (1 more waiting): P2 o/r#56 comment"* ]]'
+check "8 next: the following item" '[[ "$out" == "ITEM 2 (1 more waiting): P3 o/r#56 comment"* ]]'
 out=$($S defer 2 2>&1); rc=$?
 check "9 defer needs a reason" '[ $rc -eq 2 ]'
 $S defer 2 "waits for item 3" >/dev/null
@@ -130,7 +130,7 @@ check "17 status needs no repo (local only)" '[ $rc -eq 0 ]'
 check "17b queue file is private (600)" '[ "$(stat -c %a "$SECRETARY_DB")" = 600 ]'
 out=$(REPO='' HOME=$T/nohome $S collect 2>&1); rc=$?
 check "18 collect without a repo: usage error" '[ $rc -eq 2 ]'
-# Priority: lower P first, then oldest; unlabelled = P2.
+# Priority: lower P first, then oldest; unlabelled = P3.
 export SECRETARY_DB=$T/prio.db
 echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
 $S collect >/dev/null   # baseline
@@ -138,6 +138,7 @@ iss 71 "idea" "low" P4
 iss 72 "plain" "no label"
 iss 73 "down" "server down" P0
 iss 74 "bug" "needs work" P1
+iss 75 "mid" "labelled P2" P2
 com 900 74 "comment on the P1 issue"
 $S collect >/dev/null
 out=$($S next)
@@ -148,7 +149,10 @@ check "22b then P1 (issue, oldest of the P1s)" '[[ "$out" == *"P1 o/r#74 issue"*
 check "22c a comment on the same P1 issue comes merged with it (#73)" '[[ "$out" == *"comment on the P1 issue"* ]]'
 $S "done" "$id1" >/dev/null
 out=$($S next); id1=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
-check "22d unlabelled counts as P2, before P4" '[[ "$out" == *"P2 o/r#72"* ]]'
+check "22d labelled P2 before unlabelled (#134)" '[[ "$out" == *"P2 o/r#75"* ]]'
+$S "done" "$id1" >/dev/null
+out=$($S next); id1=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
+check "22e unlabelled counts as P3, before P4 (#134)" '[[ "$out" == *"P3 o/r#72"* ]]'
 
 # Local review items (6-hourly timer), in a separate queue file.
 export SECRETARY_DB=$T/review.db
@@ -185,7 +189,7 @@ out=$($S add-local sketch "sketch from phone" "PNG: images/sketch-1.png"); rc=$?
 nx=$($S next)
 check "29a add-local prints the item id (#80 relay)" '[[ "$out" == "sketch queued: item 1" ]]'
 check "29 add-local sketch: queued, next shows kind, title, body" '[ $rc -eq 0 ] && [[ "$nx" == "ITEM 1"*"sketch -- sketch from phone"* && "$nx" == *"images/sketch-1.png"* ]]'
-check "29b local item: no repo, no project line (not tied to an issue)" '[[ "$nx" == "ITEM 1 (0 more waiting): P2 #0 sketch"* && "$nx" != *"PROJECT"* ]]'
+check "29b local item: no repo, no project line (not tied to an issue)" '[[ "$nx" == "ITEM 1 (0 more waiting): P3 #0 sketch"* && "$nx" != *"PROJECT"* ]]'
 $S add-local evil "x" "y" >/dev/null 2>&1; rc=$?
 check "30 add-local unknown kind: exit 2, nothing queued" '[ $rc -eq 2 ] && [[ "$($S status)" == *"waiting 0"* ]]'
 $S add-local chat "" "y" >/dev/null 2>&1; rc=$?

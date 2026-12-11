@@ -214,6 +214,15 @@ jobs:
         mut: ["", "anon"]   # anon = mutation: checks 8-9 must fail
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: unload host rsyslogd AppArmor profile
+        # Ubuntu's usr.sbin.rsyslogd profile attaches by path to
+        # rsyslogd inside privileged containers and denies
+        # /etc/pki/tls (wiki/rca/0004-e2e-apparmor-rsyslog.md).
+        run: |
+          sudo aa-status 2>/dev/null | grep -i rsyslog || true
+          P=/etc/apparmor.d/usr.sbin.rsyslogd
+          if [ -e "$P" ]; then sudo apparmor_parser -R "$P"; fi
+          sudo aa-status 2>/dev/null | grep -ci rsyslog || true
       - name: forwarding test
         if: matrix.mut == ''
         run: sh modules/vps-builder/tests/test_log_forwarding_e2e.sh

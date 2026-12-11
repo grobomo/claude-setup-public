@@ -1427,3 +1427,18 @@ failed start showed only "status=1/FAILURE" with no reason. To see
 the error, run the daemon in the foreground with a timeout:
 `timeout 5 rsyslogd -n -iNONE`. Also: a CI-only failure needs
 diagnostics in the CI log before you guess at a fix.
+
+## Lesson: don't edit the repo while a ship runs
+A ship copies files over several minutes. I indexed a new plan
+in wiki/README.md mid-ship: the README went out, the plan page
+did not, and public CI failed on a broken link. Local checks
+passed (both files were on disk). Rule: while a ship runs, edit
+only scratch copies (or files the ship already pushed), and
+ship them next.
+
+## Lesson: privileged containers still meet host MAC
+`--privileged` drops docker's own AppArmor profile, but a host
+profile that attaches by path (Ubuntu's rsyslogd) still
+applies to the same binary inside the container. "Permission
+denied" for root on a 0644 file means a MAC layer: check
+`dmesg | grep DENIED` on the host. See RCA 0004.

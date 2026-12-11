@@ -12,7 +12,8 @@ Listens ONLY on the WireGuard address (default 10.20.30.1:8080; #89).
 
 Env: COMMS_REPO=OWNER/REPO (required), BIND, PORT, GH, STATE_DIR,
 SKETCH_REPO=OWNER/REPO (private; unset = sketch Send refused), SECRETARY,
-CLAUDE_USAGE_CSV (#114; default STATE_DIR/usage-limits.csv).
+CLAUDE_USAGE_CSV (#114; default STATE_DIR/usage-limits.csv),
+CLAUDE_STATUS_DIRS (#132; extra status dirs, ":"-separated).
 
 /chat (#80 step 2): "receptionist", Claude Code with Haiku, read-only
 (Read/Grep/Glob only, --restricted: no user settings or hooks), run in
@@ -94,7 +95,7 @@ RECEPTION_PROMPT = (
     "starts discussing a specific issue, answer: Sure, I will pass it to the "
     "secretary. Then write the request yourself from the chat, do not ask the "
     "user first: Title: (short), Details: (what and why), Priority: P0-P4 "
-    "(P0 urgent, P2 normal, P4 someday). Ask one short question only if the "
+    "(P0 urgent, P3 normal, P4 someday). Ask one short question only if the "
     "request makes no sense without it. Never say you cannot do something; "
     "act at once. End your answer with one last line, exactly: "
     "ROUTE: #N why  (N = the issue number from issues.md, why = a few words), or "
@@ -130,6 +131,7 @@ def wiki_file(rel):
 def gh(*args):
     if "-X" in args:  # a write: the cached issue list may be stale (#86)
         LIST_CACHE.clear()
+        ISSUE_CACHE.clear()
     r = subprocess.run([GH, "api", *args], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:200])
@@ -226,6 +228,20 @@ def save_picture(num, b64s, text):
         f"![picture]({u}?raw=true)" for u in urls)
     gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f", "body=" + body)
     return 200, urls[0]
+
+
+def mark_answered(num):
+    """#128: the user answered #num here, so move its card out of
+    'Waiting on user' now (board answered: -> Next, updates the local
+    snapshot). Before, only the secretary timer did that, up to 2 min
+    later, so the red dot stayed. Background thread: the reply returns
+    at once; the timer still catches anything this misses."""
+    def run():
+        try:
+            subprocess.run([BOARD, "answered", str(num)], capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    threading.Thread(target=run, daemon=True).start()
 
 
 def save_sketch(b64, note):
@@ -653,6 +669,33 @@ def usage_line():
     return text
 
 
+def status_lines():
+    """#132: one line per Claude instance from STATUS/*.json
+    ({"name","time","text"}, written by record-claude-status.py).
+    Dirs: STATE_DIR/status + $CLAUDE_STATUS_DIRS (":"-separated).
+    Older than 15 min -> "idle since HH:MM". Unreadable files skipped."""
+    dirs = [os.path.join(STATE, "status")] + [
+        d for d in os.environ.get("CLAUDE_STATUS_DIRS", "").split(":") if d]
+    out, now = [], time.time()
+    for d in dirs:
+        try:
+            names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
+        except OSError:
+            continue
+        for n in names:
+            try:
+                with open(os.path.join(d, n), encoding="utf-8") as f:
+                    j = json.load(f)
+                name, t = str(j["name"])[:20], float(j["time"])
+                text = " ".join(str(j["text"]).split())[:80]
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if now - t > 900:
+                text = "idle since " + time.strftime("%H:%M", time.localtime(t))
+            out.append(f"{name}: {text}")
+    return out
+
+
 def board():
     """{number: status} from the board snapshot ("#N [Status] title")."""
     out = {}
@@ -671,7 +714,7 @@ def prio(labels):
         m = re.fullmatch(r"P([0-4])", lb.get("name", ""))
         if m:
             return int(m.group(1))
-    return 2
+    return 3  # #134: unlabelled = P3 (the default)
 
 
 def open_asks():
@@ -788,6 +831,33 @@ def issue_list(fresh=False):
     return [{k: r[k] for k in ("n", "title", "status", "dot", "lc", "b")} for r in rows]
 
 
+# #126: the app polls the open issue every 5 s. Tabs share this cache;
+# if GitHub quota runs low it is kept longer. GET /rate_limit does not
+# count against the limit (docs.github.com, "Rate limits for the REST
+# API").
+ISSUE_CACHE = {}                        # (n, show) -> {"t":, "d":}
+ISSUE_TTL, ISSUE_TTL_LOW, QUOTA_LOW = 5, 30, 1500
+QUOTA = {"t": 0, "left": 5000}
+
+
+def issue_ttl():
+    if time.time() - QUOTA["t"] > 60:
+        QUOTA["t"] = time.time()
+        try:
+            QUOTA["left"] = gh("rate_limit")["resources"]["core"]["remaining"]
+        except Exception:  # unknown: assume fine
+            QUOTA["left"] = 5000
+    return ISSUE_TTL_LOW if QUOTA["left"] < QUOTA_LOW else ISSUE_TTL
+
+
+def issue_cached(n, show=5):
+    k = (n, show)
+    c = ISSUE_CACHE.get(k)
+    if not c or time.time() - c["t"] >= issue_ttl():
+        c = ISSUE_CACHE[k] = {"t": time.time(), "d": issue(n, show)}
+    return c["d"]
+
+
 def issue(n, show=5):
     """Last `show` messages of #n (5..500; #124: the app loads earlier
     ones on scroll to the top). All comment pages are read."""
@@ -850,8 +920,8 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" class="dark"><h1>Claude todo<button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button id="mode" class="sw" title="Dark / light"></button></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
 <div id="newmodal" hidden><div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div>
 <input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea>
-<label>Priority <select id="nprio"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option><option>P4</option></select></label>
-<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="approve"></div><div id="usage"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
+<label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label>
+<label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="approve"></div><div id="usage"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -869,6 +939,7 @@ h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:#2e5e34;color:#fff;border:0;border-radius:.4em}
 #usage{font-size:.8em;opacity:.65;margin:.2em 0 .3em}
+#cstat{font-size:.8em;opacity:.65;margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere}
 #new,#refresh,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#new{right:4.1em}#refresh{right:5.3em}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
 .sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
 .sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
@@ -918,7 +989,8 @@ function $(i){return document.getElementById(i)}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 // GitHub times are UTC ISO; show them in the phone's zone (#115).
 function tm(s){var d=new Date(s);if(isNaN(d))return s;return d.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"})}
-function usage(){fetch("api/usage").then(function(r){return r.json()}).then(function(d){$("usage").textContent=d.text||""}).catch(function(){})}
+function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){$("cstat").textContent=(d.lines||[]).join("\n")}).catch(function(){})}
+function usage(){cstat();fetch("api/usage").then(function(r){return r.json()}).then(function(d){$("usage").textContent=d.text||""}).catch(function(){})}
 // #68: one button per Actions run waiting for approval; opens
 // GitHub's run page, where "Review deployments" approves it.
 function approve(){fetch("api/approvals").then(function(r){return r.json()}).then(function(d){var A=$("approve");A.textContent="";
@@ -929,10 +1001,12 @@ function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&
 // #127: opening (or leaving) an issue marks Claude's newest comment seen
 function seen(n){(JSON.parse(localStorage.getItem("list")||"[]")).forEach(function(i){if(i.n==n)localStorage.setItem("seen"+n,String(i.lc))})}
 function show(d){
+ // #127 (2026-12-10): red = any unread Claude comment, any column.
+ // First load of this rule: cards outside "Needs you" count as read.
+ if(!localStorage.getItem("seen2")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem("seen"+i.n,String(i.lc))});localStorage.setItem("seen2","1")}
  var L=$("list"),g;L.textContent="";d.forEach(function(i){
  var h=i.dot?"Needs you":(i.status||"Backlog");if(h!=g){g=h;L.appendChild(el("li","grp",h))}var li=el("li");li.dataset.b=i.b||"";
- // #127: red = needs you AND Claude wrote since you last opened it
- li.appendChild(el("span",i.dot&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
+ li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};L.appendChild(li)});filter()}
 function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
@@ -956,7 +1030,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
 // reader's place (distance from the bottom) across the reload.
 var SHOW=5,MORE=0,LOADING=false,KEEPB=null;
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
-function open_(n,t,st){seen(n);if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";
+function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||""}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
@@ -976,18 +1050,20 @@ function open_(n,t,st){seen(n);if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=
  // #122: a reaction reloads in place (st = old scrollTop).
  var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight}).catch(function(){LOADING=false;KEEPB=null})}
 $("box").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{passive:true});
-// #126: live updates. Every 20 s while visible (and on return to
-// the tab): list, usage, approve buttons; the open issue redraws
-// only if changed, and not while typing, editing or in a menu.
+// #126: live updates while visible (and on return to the tab):
+// list, usage, approve buttons every 20 s; the open issue every 5 s,
+// redrawn only if changed. Typing is safe: open_ leaves the text box
+// alone for the same issue. Skipped while a "..." menu is open.
 var LASTJ="";
 function live(){if(document.hidden)return;usage();approve();
  fetch("api/list").then(function(r){return r.json()}).then(function(d){var j=JSON.stringify(d);
- if(j!=localStorage.getItem("list")){localStorage.setItem("list",j);show(d)}}).catch(function(){});
- var n=cur,B=$("box");if($("modal").hidden||!n||LOADING||EDIT!==null||document.activeElement==$("text")||$("comments").querySelector(".menu"))return;
+ if(j!=localStorage.getItem("list")){localStorage.setItem("list",j);show(d)}}).catch(function(){});liveIssue()}
+function liveIssue(){if(document.hidden)return;
+ var n=cur,B=$("box");if($("modal").hidden||!n||LOADING||$("comments").querySelector(".menu"))return;
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
- if(JSON.stringify(d)==LASTJ||$("modal").hidden||cur!=n||LOADING||EDIT!==null||document.activeElement==$("text"))return;
+ if(JSON.stringify(d)==LASTJ||$("modal").hidden||cur!=n||LOADING||$("comments").querySelector(".menu"))return;
  var end=B.scrollHeight-B.scrollTop-B.clientHeight<40;open_(n,undefined,end?null:B.scrollTop)}).catch(function(){})}
-setInterval(live,20000);document.addEventListener("visibilitychange",function(){if(!document.hidden)live()});
+setInterval(live,20000);setInterval(liveIssue,5000);document.addEventListener("visibilitychange",function(){if(!document.hidden)live()});
 // #102: "..." menu per message: copy, reply, GitHub; edit/delete own.
 var EDIT=null;
 function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
@@ -999,8 +1075,11 @@ function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=func
  if(c.who=="user"){it("Edit",function(){EDIT=c.id;$("text").value=c.body;$("send").textContent="Save edit";$("text").focus()});
   if(c.id!="body")it("Delete",function(){if(confirm("Delete this message? It cannot be undone."))post("api/delete",{n:cur,id:c.id,token:T})})}
  x.appendChild(m)};return b}
-function post(u,o){var n=cur;$("msg").textContent="sending...";fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify(o)}).then(function(r){$("msg").textContent=r.ok?"done":"failed ("+r.status+")";if(r.ok&&cur==n)open_(n)})}
+function post(u,o,f){var n=cur;$("msg").textContent="sending...";fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify(o)}).then(function(r){$("msg").textContent=r.ok?"done":"failed ("+r.status+")";if(f)f(r.ok);if(r.ok&&cur==n)open_(n)}).catch(function(){$("msg").textContent="not sent";if(f)f(false)})}
+// #131: after a good reply or edit the box is empty and its draft
+// gone (typing an edit saved a draft that the reload put back).
+function cleared(n){$("text").value="";localStorage.removeItem("draft"+n);$("text").blur()}
 var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
 function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
 var RE=[["+1","\u{1F44D}"],["-1","\u{1F44E}"],["laugh","\u{1F604}"],["hooray","\u{1F389}"],
@@ -1030,7 +1109,8 @@ $("picf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.fi
 $("text").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[];
  var got=0;for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0){setpic(it[i].getAsFile());got=1}if(got)e.preventDefault()});
 function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null;if(!text.trim()&&!pic)return;var n=cur;
- if(EDIT!==null){var id=EDIT;EDIT=null;$("send").textContent="Send";$("text").value="";post("api/edit",{n:n,id:id,body:text,token:T});return}$("msg").textContent="sending...";
+ if(EDIT!==null){var id=EDIT;EDIT=null;$("send").textContent="Send";cleared(n);post("api/edit",{n:n,id:id,body:text,token:T},function(ok){
+  if(!ok&&cur==n&&EDIT===null&&!$("text").value){EDIT=id;$("send").textContent="Save edit";$("text").value=text;$("msg").textContent+=": edit kept"}});return}$("msg").textContent="sending...";
  // #101: show the answer and hide the buttons at once, not after the
  // post and reload (~2 s); on failure the bubble goes, text is kept.
  $("ask").textContent="";var P=el("div","c user pend");P.appendChild(el("small","","user sending..."));P.appendChild(links(text+(pic?"\n["+pic.length+" picture"+(pic.length>1?"s]":"]"):"")));
@@ -1038,7 +1118,7 @@ function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null;if(!text.
  function gone(){P.remove();keep(n,text)}
  fetch(pic?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify(pic?{n:n,text:text,pngs:pic,token:T}:{n:n,text:text,token:T})}).then(function(r){
- if(r.ok){if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();localStorage.removeItem("draft"+n);$("msg").textContent="sent";$("text").value="";$("text").blur();setTimeout(function(){if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
+ if(r.ok){if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent="sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
  else{gone();$("msg").textContent="failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){gone();$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
@@ -1073,7 +1153,7 @@ $("close").onclick=function(){seen(cur);if(document.activeElement)document.activ
 function swipe(b,c){var B=$(b),y0=null,dy=0;
  B.addEventListener("touchstart",function(e){y0=B.scrollTop>0?null:e.touches[0].clientY;dy=0},{passive:true});
  B.addEventListener("touchmove",function(e){if(y0==null)return;dy=e.touches[0].clientY-y0;if(dy>0)B.style.transform="translateY("+dy+"px)"},{passive:true});
- B.addEventListener("touchend",function(){if(y0==null)return;y0=null;B.style.transform="";if(dy>90)$(c).click()})}
+ B.addEventListener("touchend",function(){if(y0==null)return;y0=null;B.style.transform="";if(dy>138)$(c).click()})}
 swipe("box","close");swipe("newbox","newclose");swipe("setbox","setclose");
 var Y=0;
 load()})();"""
@@ -1230,6 +1310,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.out(404, "not found", "text/plain")
                 with open(f, "rb") as fh:
                     return self.out(200, fh.read(), WIKI_TYPES[os.path.splitext(f)[1]], WIKI_CSP)
+            if p == "/api/status":
+                return self.out(200, json.dumps({"lines": status_lines()}))
             if p == "/api/usage":
                 return self.out(200, json.dumps({"text": usage_line()}))
             if p == "/api/approvals":
@@ -1253,7 +1335,7 @@ class H(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/issue/(\d+)", p)
             if m:
                 k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)
-                return self.out(200, json.dumps(issue(int(m.group(1)), int(k.group(1)) if k else 5)))
+                return self.out(200, json.dumps(issue_cached(int(m.group(1)), int(k.group(1)) if k else 5)))
         except RuntimeError as e:
             return self.out(502, json.dumps({"error": str(e)}))
         self.out(404, '{"error":"not found"}')
@@ -1296,6 +1378,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 code, msg = save_picture(d.get("n"), pics, str(d.get("text", "")))
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
+            if code == 200:
+                mark_answered(d.get("n"))
             return self.out(code, json.dumps({"ok": True, "url": msg} if code == 200 else {"error": msg}))
         if self.path == "/api/new":  # #79: new issue from the app
             title = " ".join(str(d.get("title", "")).split())[:200]
@@ -1334,6 +1418,7 @@ class H(http.server.BaseHTTPRequestHandler):
             gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f", "body=" + text[:10000])
         except RuntimeError as e:
             return self.out(502, json.dumps({"error": str(e)}))
+        mark_answered(num)
         self.out(200, '{"ok":true}')
 
     def handle_one_request(self):

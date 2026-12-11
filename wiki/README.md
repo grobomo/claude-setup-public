@@ -45,6 +45,7 @@ How the setup works today, in five points:
 - [RCA 0001: secretary since mark stuck](rca/0001-secretary-since-mark-stuck.md)
 - [RCA 0002: log roles passed an empty CA path](rca/0002-log-role-ca-cert-empty.md)
 - [RCA 0003: one reply posted twice](rca/0003-relay-double-post.md)
+- [RCA 0004: log e2e fails only on the CI runner](rca/0004-e2e-apparmor-rsyslog.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
@@ -151,6 +152,7 @@ Plans
 - [Claude status line in the todo app (#132)](plans/claude-status-line.md) -- proposed
 - [Learn from answer-button picks (#123)](plans/ask-answer-analytics.md) -- shipped
 - [Checking GitHub pages for the user (#121)](plans/check-github-pages.md) -- proposed
+- [Priority from the Project field, default P3 (#134)](plans/priority-field.md) -- building
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

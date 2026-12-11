@@ -12,8 +12,12 @@ p = a[0]
 if os.environ.get("GH_CALLS"):  # #86: lets tests count GitHub reads (cache)
     open(os.environ["GH_CALLS"], "a").write(p.split("?")[0] + "\n")
 if p.startswith("repos/p/q/contents/images/"):  # #125: picture
-    import base64
-    print(json.dumps({"content": base64.b64encode(b"\x89PNGfake").decode()}))
+    import base64, struct, zlib  # real 80x60 PNG (blue): screenshot 12
+    def ch(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    raw = b"".join(b"\0" + b"\x30\x60\xc0" * 80 for _ in range(60))
+    png = b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", 80, 60, 8, 2, 0, 0, 0)) \
+        + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")
+    print(json.dumps({"content": base64.b64encode(png).decode()}))
 elif p.startswith("repos/o/r/issues?"):
     print(json.dumps([
       {"number": 1, "title": "old next", "labels": [], "updated_at": "2026-01-01T00:00:00Z"},
@@ -59,6 +63,10 @@ elif p.split("?")[0] in ("repos/o/r/issues/5/comments", "repos/o/r/issues/6/comm
     cs = [{"created_at": "2026-01-01T01:00:00Z", "body": "[claude] two qs\n1. which?\n<!-- ask: a|b -->\n2. ok?\n<!-- ask: yes|no -->"}]
     cs += [{"created_at": "2026-01-01T0%d:00:00Z" % (2 + i), "body": "ans%d" % i} for i in range(n - 5)]
     print(json.dumps(cs))
+elif p == "repos/o/r/issues/10":  # #125: thread with a picture
+    print(json.dumps({"title": "picture", "html_url": "https://github.com/o/r/issues/10", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
+elif p.startswith("repos/o/r/issues/10/comments"):
+    print(json.dumps([{"created_at": "2026-01-01T01:00:00Z", "body": "see this\n![picture](https://github.com/p/q/blob/main/images/pic-1.png?raw=true)"}]))
 elif p.startswith("repos/o/d/actions/runs?status=waiting"):  # #68
     print(json.dumps({"workflow_runs": [{"name": "deploy-fleet", "html_url": "https://github.com/o/d/actions/runs/9"},
                                         {"name": "evil", "html_url": "javascript:alert(1)"}]}))

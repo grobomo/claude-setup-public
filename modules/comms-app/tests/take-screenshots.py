@@ -137,8 +137,8 @@ def shots(page, mode):
     page.set_input_files("#picf", [noise_png(), noise_png(40, "s.png")])
     t0 = time.time()
     try:
-        page.wait_for_function("document.querySelectorAll('#picprev .pv').length==2",
-                               timeout=60000)
+        # locator waits run no page eval (CSP blocks wait_for_function)
+        page.locator("#picprev .pv").nth(1).wait_for(timeout=60000)
     except Exception as e:  # e: why the wait ended (CI-only failure)
         raise SystemExit("#120 no preview after %.0f s; msg=%r; "
                          "page errors: %r; wait: %s" % (time.time() - t0,
@@ -151,7 +151,7 @@ def shots(page, mode):
             or max(x[1] for x in r) > 950000:
         raise SystemExit("#120 pictures not scaled: %r" % r)
     page.set_input_files("#picf", noise_png(30, "t.png"))
-    page.wait_for_function("document.querySelectorAll('#picprev .pv').length==3")
+    page.locator("#picprev .pv").nth(2).wait_for()
     page.click("#picprev .pv:nth-child(3) button")
     if page.locator("#picprev .pv").count() != 2:
         raise SystemExit("#120 x did not remove one picture")
@@ -170,6 +170,48 @@ def shots(page, mode):
     if page.locator("#picprev .pv").count() or not page.is_hidden("#picprev"):
         raise SystemExit("#120 picture kept after a good send")
     page.wait_for_timeout(1200); page.click("#back")
+    # #131: user flows. After a reply or an edit the box must be
+    # empty and no draft left (an edit draft used to come back).
+    def box_clear(what):
+        page.wait_for_timeout(1500)
+        r = page.evaluate("[document.getElementById('text').value,"
+                          "localStorage.getItem('draft2'),"
+                          "document.getElementById('send').textContent]")
+        if r[0] or r[1] or r[2] != "Send":
+            raise SystemExit("#131 %s left text: %r" % (what, r))
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments >> text=c5")
+    page.click(".c:has-text('mine') .more")
+    page.click(".menu button:has-text('Reply')")
+    page.type("#text", "my reply")
+    with page.expect_response("**/api/reply"):
+        page.click("#send")
+    box_clear("reply")
+    page.click(".c:has-text('mine') .more")
+    page.click(".menu button:has-text('Edit')")
+    page.fill("#text", "mine, edited")
+    with page.expect_response("**/api/edit") as er:
+        page.click("#send")
+    if er.value.status != 200:
+        raise SystemExit("#131 api/edit: %d" % er.value.status)
+    box_clear("edit")
+    # #126: a redraw of the open issue while typing keeps the text
+    # and the draft. A reaction redraws via the same open_() path
+    # as the 5 s live update (app code is private, not callable).
+    page.type("#text", "half typed")
+    # Old code skipped the poll while the box had focus.
+    with page.expect_response("**/api/issue/2*", timeout=7000):
+        page.focus("#text")
+    with page.expect_response("**/api/issue/2*"):
+        page.click(".c:has-text('mine') .re button >> nth=0")
+    page.wait_for_timeout(500)
+    r = page.evaluate("[document.getElementById('text').value,"
+                      "localStorage.getItem('draft2')]")
+    if r != ["half typed", "half typed"]:
+        raise SystemExit("#126 redraw lost typing: %r" % (r,))
+    page.fill("#text", "")
+    page.evaluate("localStorage.removeItem('draft2')")
+    page.click("#back")
     G = "document.getElementById"
     # #124: scrolling to the top loads earlier messages and keeps
     # the reader's place. Tall messages so the box can scroll.
@@ -225,6 +267,30 @@ def shots(page, mode):
     page.evaluate(f"{G}('comments').style.minHeight=''")
     page.click("#back")
     page.evaluate("localStorage.removeItem('conv')")
+    # #125: a picture link in a comment shows as a thumbnail.
+    # Fake #10 links images/pic-1.png (a real 80x60 PNG). #10 is
+    # not in the fake list (server tests count it): add a row to
+    # api/list for this step only. App JS is private (an IIFE),
+    # so open it by a click, not open_().
+    def add_pic(route):
+        r = route.fetch()
+        d = r.json()
+        row = dict(d[0], n=10, title="picture")
+        route.fulfill(response=r, json=d + [row])
+    page.route("**/api/list*", add_pic)
+    page.goto(base + "/")
+    page.click("#list li:not(.grp):has-text('picture')")
+    page.unroute("**/api/list*")
+    page.wait_for_selector("#comments img.thumb")
+    for _ in range(50):
+        if page.evaluate("document.querySelector("
+                         "'#comments img.thumb').naturalWidth") > 0:
+            break
+        page.wait_for_timeout(100)
+    else:
+        raise SystemExit("#125 thumbnail did not load")
+    snap("12-thumbnail")
+    page.click("#back")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
