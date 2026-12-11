@@ -171,6 +171,8 @@ Plans
 - [claude2 does real work (#107)](plans/claude2-real-work.md) -- step 1 next
 - [A WireGuard key per person (#169)](plans/wireguard-key-per-person.md) -- built, waiting on the key
 - [SearXNG searches leave from home (#151)](plans/searxng-via-home.md) -- draft, waiting on answers
+- [List refreshes when the new-issue box closes (#170)](plans/comms-app-refresh-on-close.md) -- live
+- [List refreshes on any change, 5 s poll (#171)](plans/comms-app-faster-refresh.md) -- live
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

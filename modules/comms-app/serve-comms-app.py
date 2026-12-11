@@ -1141,7 +1141,7 @@ def project_labels():
 
 
 LIST_CACHE = {}  # #86: {"t": time, "asks": ..., "issues": ...}
-LIST_TTL = 20    # seconds; board statuses are a local file, read every time
+LIST_TTL = 10    # seconds; board statuses are a local file, read every time
 
 
 def github_lists(fresh=False):
@@ -1528,7 +1528,7 @@ function liveIssue(){if(document.hidden)return;
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  if(JSON.stringify(d)==LASTJ||$("modal").hidden||cur!=n||LOADING||$("comments").querySelector(".menu"))return;
  var end=B.scrollHeight-B.scrollTop-B.clientHeight<40;open_(n,undefined,end?null:B.scrollTop)}).catch(function(){})}
-setInterval(live,20000);setInterval(liveIssue,5000);document.addEventListener("visibilitychange",function(){if(!document.hidden){ACT=Date.now();live()}});
+setInterval(live,5000);setInterval(liveIssue,5000);document.addEventListener("visibilitychange",function(){if(!document.hidden){ACT=Date.now();live()}});
 // #102: "..." menu per message: copy, reply, GitHub; edit/delete own.
 var EDIT=null;
 // #169: the Clipboard API works only on HTTPS (MDN writeText:
@@ -1619,7 +1619,7 @@ $("back").onclick=function(){$("close").click()};
 $("gear").onclick=function(){if($("setmodal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px";document.body.classList.add("lock");$("setmodal").hidden=false}};
 $("setclose").onclick=function(){$("setmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
 $("new").onclick=function(){openNewIssue("stay")};// #142: form in help.js
-addEventListener("issuecreated",function(){load()});
+addEventListener("issuecreated",function(){load()});addEventListener("newclosed",function(){load(1)});
 $("close").onclick=function(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load()};
 // #91: pull a sheet down from its top to close it.
 function swipe(b,c){var B=$(b),y0=null,dy=0;
@@ -1672,7 +1672,7 @@ if(localStorage.getItem("chatmin")&&!B.classList.contains("chat"))tab.hidden=fal
 addEventListener("message",function(e){if(fr&&e.source===fr.contentWindow&&e.data&&e.data.open)pm.onclick()});// #146
 q.onclick=function(){menu.hidden=!menu.hidden};
 document.addEventListener("click",function(e){if(!menu.hidden&&e.target!=q&&!menu.contains(e.target))menu.hidden=true});
-function shut(){nm.hidden=true;B.classList.remove("lock");B.style.top="";scrollTo(0,Y)}
+function shut(){dispatchEvent(new Event("newclosed"));nm.hidden=true;B.classList.remove("lock");B.style.top="";scrollTo(0,Y)}
 function open(m){mode=m;menu.hidden=true;g("nmsg").textContent="";
  if(nm.hidden){Y=scrollY;B.style.top=-Y+"px";B.classList.add("lock");nm.hidden=false}
  g("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard

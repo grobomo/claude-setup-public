@@ -621,7 +621,7 @@ check "TH3 links() turns picture links into thumbnails; CSP allows self images (
 curl -s "$U/api/approvals" >/dev/null; curl -s "$U/api/approvals" >/dev/null; a0=$(grep -c "actions/runs" "$T/calls"); curl -s "$U/api/approvals" >/dev/null; curl -s "$U/api/approvals" >/dev/null; a1=$(grep -c "actions/runs" "$T/calls")
 check "LE9 reopening from the list resets paging (#124)" 'J=$(curl -s "$U/app.js"); [[ "$J" == *"if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}"* ]]'
 check "LV1 approvals cached: repeat calls within 20 s read GitHub 0 more times (#126)" '[ "$a1" = "$a0" ]'
-check "LV2 live(): 20 s timer + on return to tab, skips hidden page, redraws only on change (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(live,20000)"* && "$J" == *"addEventListener(\"visibilitychange\",function(){if(!document.hidden){ACT=Date.now();live()}})"* && "$J" == *"function live(){if(document.hidden)return;"* && "$J" == *"if(JSON.stringify(d)==LASTJ"* && "$J" == *"if(j!=localStorage.getItem(\"list\"))"* && "$J" == *"LASTJ=JSON.stringify(d);"* ]]'
+check "LV2 live(): 5 s timer (#171) + on return to tab, skips hidden page, redraws only on change (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(live,5000)"* && "$J" == *"addEventListener(\"visibilitychange\",function(){if(!document.hidden){ACT=Date.now();live()}})"* && "$J" == *"function live(){if(document.hidden)return;"* && "$J" == *"if(JSON.stringify(d)==LASTJ"* && "$J" == *"if(j!=localStorage.getItem(\"list\"))"* && "$J" == *"LASTJ=JSON.stringify(d);"* ]]'
 # #126: the open issue is polled every 5 s; tabs share a 5 s cache.
 c0=$(grep -c "issues/2/comments" "$T/calls"); curl -s -o /dev/null $U/api/issue/2; curl -s -o /dev/null $U/api/issue/2; c1=$(grep -c "issues/2/comments" "$T/calls")
 check "LV3 issue cached: 2 reads in 5 s -> 1 GitHub read (#126)" '[ $((c1-c0)) -eq 1 ]'
@@ -657,6 +657,8 @@ check "HQ10 ? over sheets: help/menu/chat z above modal, menu above chat (#142)"
 check "HQ6 close mode: shut + Sent 1s only on success; error stays (#142)" 'curl -s $U/help.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"if(!r.ok)\"); j=s.index(\"if(mode==\\\"close\\\"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}\"); k=s.index(\"return}\",i); sys.exit(not(i<k<j))"'
 check "HQ9 minimized chat tab shows on every page until closed (#154)" 'J=$(curl -s $U/help.js); [[ "$J" == *"setItem(\"chatmin\",\"1\")"* && "$J" == *"removeItem(\"chatmin\")"* && "$J" == *"if(localStorage.getItem(\"chatmin\")&&!B.classList.contains(\"chat\"))tab.hidden=false"* ]]'
 check "HQ7 list + stays open: app.js uses openNewIssue(stay), reloads on create (#142)" 'J=$(curl -s $U/app.js); [[ "$J" == *"openNewIssue(\"stay\")"* && "$J" == *"issuecreated"* && "$J" != *"ncreate"* ]] && ! curl -s $U/ | grep -q "id=\"newmodal\""'
+check "RN1 closing the new-issue box refreshes the list (#170)" 'H=$(curl -s $U/help.js); J=$(curl -s $U/app.js); [[ "$H" == *"function shut(){dispatchEvent(new Event(\"newclosed\"))"* && "$J" == *"addEventListener(\"newclosed\",function(){load(1)})"* ]]'
+check "RN2 server list cache 10 s (#171)" 'grep -q "^LIST_TTL = 10 " "$(dirname "$0")/../serve-comms-app.py"'
 check "HQ8 ? glyph about the + size, same corner (#155)" 'curl -s $U/app.css | python3 -I -c "
 import re,sys
 c=sys.stdin.read()
