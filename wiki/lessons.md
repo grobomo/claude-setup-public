@@ -1619,3 +1619,12 @@ in the chat into its files. Test both: the rule text and the data.
   world-readable file below it, if
   the name is known.
 - Check first: find ~ -perm -o=r.
+
+## Lesson: wait for empty divs (#142)
+- Playwright wait_for() waits until
+  the element is visible.
+- An empty div has no size, so it
+  never counts as visible: 30 s
+  timeout.
+- For a container that may be empty,
+  use wait_for(state="attached").

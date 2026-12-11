@@ -377,7 +377,7 @@ def shots(page, mode):
     page.click("#newclose"); page.unroute("**/api/new")
     page.click("#help"); page.click("#hchat")
     page.wait_for_selector("#chatframe")
-    page.frame_locator("#chatframe").locator("#chatlog").wait_for()
+    page.frame_locator("#chatframe").locator("#chatlog").wait_for(state="attached")
     snap("15-help-chat")
     page.click("#cpmin")
     page.wait_for_selector("#chattab", state="visible")
