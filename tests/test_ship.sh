@@ -10,7 +10,8 @@ T=$(mktemp -d); R=$T/repo
 trap 'rm -rf "$T"' EXIT INT TERM
 mkdir -p "$R/tools" "$R/mod/a" "$T/f"
 cp "$SRC/tools/ship" "$SRC/tools/scan-for-private-data.py" "$R/tools/"
-export PII_DENYLIST='mybox-77' HOME=$T/home  # test-only deny-list; never the real one
+FH=mybox; FH=$FH-77  # fake host, split
+export PII_DENYLIST=$FH HOME=$T/home  # test-only deny-list; never the real one
 printf 'mod/a/\tsh mod/a/test.sh\n' > "$R/tools/ship-tests.conf"
 echo "v1" > "$R/mod/a/code.txt"
 printf 'echo "passed 1, failed 0"; [ ! -e %s/f/editduring ] || echo late >> %s/repo/late.txt; [ ! -e %s/f/testfail ]\n' "$T" "$T" "$T" > "$R/mod/a/test.sh"
@@ -38,6 +39,10 @@ PUSH
 export SHIP_ROOT=$R SHIP_REPO=OWNER/REPO GH=$T/gh NO_RUN_SECS=1 F=$T/f SETTLE_SECS=0
 # plan gate off for the older tests; tests 11-15 turn it on
 export SHIP_REQUIRE_PLAN=0 SHIP_PLAN_FILE=$T/plan
+# fake systemctl: prints $F/timers.json (default: no timers), never
+# the real user timers (a real one firing would make tests flaky)
+printf '#!/bin/sh\ncat %s/f/timers.json 2>/dev/null || echo "[]"\n' "$T" > "$T/systemctl"
+chmod +x "$T/systemctl"; export SYSTEMCTL=$T/systemctl
 cat > "$T/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
@@ -122,7 +127,7 @@ check "8 no args: help, exit 2" '[ $rc -eq 2 ] && [[ "$out" == *"tools/ship"* ]]
 out=$($S -m "msg" 2>&1); rc=$?
 check "8b unknown option (-m): exit 2, nothing pushed" '[ $rc -eq 2 ] && [[ "$out" == *"unknown option -m"* ]]'
 
-n0=$(wc -l < "$F/pushed"); echo "now on mybox-77" > "$R/mod/a/code.txt"  # test-only fake hostname
+n0=$(wc -l < "$F/pushed"); echo "now on $FH" > "$R/mod/a/code.txt"  # test-only fake hostname
 out=$($S "msg" 2>&1); rc=$?
 check "9 private data in a file: NOT pushed, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"private data or secrets found: NOT pushed"* ]] && [ "$(wc -l < "$F/pushed")" = "$n0" ]'
 echo "v2" > "$R/mod/a/code.txt"; mv "$R/tools/scan-for-private-data.py" "$T/scan.py"
@@ -161,7 +166,7 @@ out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "msg five" 2>&1); rc=$?
 check "P1 public repo set: ONLY the public repo is pushed (decisions 0025/0026)" '[ $rc -eq 0 ] && [ "$(cut -d" " -f1 "$F/pushargs" | tr "\n" " ")" = "OWNER/PUB " ] && [[ "$out" == *"public OWNER/PUB: pushed"* ]]'
 check "P4 changes are measured against the public repo" 'tail -n 1 "$F/treeq" | grep -q "repos/OWNER/PUB/"'
 rm -f "$F/pushargs"; echo "change 6" >> "$R/code.txt"; $S --plan >/dev/null 2>&1
-out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "tweak for mybox-77" 2>&1); rc=$?  # test-only fake hostname
+out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "tweak for $FH" 2>&1); rc=$?  # test-only fake hostname
 check "P2 deny-listed value in the message: NOT pushed anywhere" '[ $rc -eq 1 ] && [[ "$out" == *"would be public"* ]] && [ ! -e "$F/pushargs" ]'
 out=$(SHIP_PUBLIC_REPO=OWNER/BAD $S "msg six" 2>&1); rc=$?
 check "P3 public push fails: loud, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"PUBLIC push failed"* ]]'
@@ -202,5 +207,59 @@ check "S2 file added during the push: not uploaded" '! grep -qx late2.txt "$F/pu
 check "S3 snapshot removed afterwards" '[ ! -e "$(cat "$F/pushsrc")" ]'
 rm -f "$R/late2.txt"
 rm -f "$F/wf.json"
+# Timer clash (0b): usage timer firing soon edits files mid-ship.
+soon() { printf '[{"next":%s,"unit":"%s"}]' "$(( ($(date +%s) + $1) * 1000000 ))" "$2" > "$F/timers.json"; }
+echo "change t" >> "$R/mod/a/code.txt"; n0=$(wc -l < "$F/pushed")
+soon 300 claude-usage-report.timer
+out=$($S --plan 2>&1); rc=$?
+check "T1 plan + timer in 5 min: warns, plan still saved" '[ $rc -eq 0 ] && [[ "$out" == *"claude-usage-report.timer fires in 5 min"* && "$out" == *"plan saved"* ]]'
+out=$($S "msg timer" 2>&1); rc=$?
+check "T2 ship + timer in 5 min: refused, no tests, no push" '[ $rc -eq 1 ] && [[ "$out" == *"NOT shipped"* && "$out" != *"passed 1"* ]] && [ "$(wc -l < "$F/pushed")" = "$n0" ]'
+soon 3600 claude-usage-report.timer
+out=$($S "msg timer far" 2>&1); rc=$?
+check "T3 timer in 60 min: ships" '[[ "$out" != *"NOT shipped"* ]] && grep -qx "msg timer far" "$F/pushed"'
+echo "change t2" >> "$R/mod/a/code.txt"; $S --plan >/dev/null 2>&1
+soon 300 other.timer
+out=$($S "msg other timer" 2>&1); rc=$?
+check "T4 unwatched timer soon: ships" '[[ "$out" != *"NOT shipped"* ]] && grep -qx "msg other timer" "$F/pushed"'
+rm -f "$F/timers.json"
+# Shellcheck (#156): CI's shellcheck lines run locally before push.
+# Fake shellcheck: fails (SC2086 text) if a named file has BADQ.
+mkdir -p "$R/.github/workflows" "$T/bin"
+printf 'jobs:\n  x:\n    steps:\n      - run: shellcheck --version | head -n 2\n      - run: shellcheck mod/a/*.sh\n' > "$R/.github/workflows/ci.yml"
+cat > "$T/bin/shellcheck" <<EOF
+#!/bin/sh
+echo "\$*" >> $T/f/scargs
+[ "\$1" = --version ] && exit 0
+[ "\$1" = -f ] && shift 2
+rc=0
+for f in "\$@"; do
+  grep -q BADQ "\$f" 2>/dev/null || continue
+  echo "\$f:1:1: note: Double quote [SC2086]"; rc=1
+done
+exit \$rc
+EOF
+chmod +x "$T/bin/shellcheck"; export SHELLCHECK=$T/bin/shellcheck
+echo "echo BADQ" > "$R/mod/a/new.sh"; n0=$(wc -l < "$F/pushed")
+$S --plan >/dev/null 2>&1; out=$($S "msg sc bad" 2>&1); rc=$?
+check "SC1 bad .sh: refused before tests, no push" '[ $rc -eq 1 ] && [[ "$out" == *"shellcheck (same lines as CI) failed: NOT pushed"* && "$out" == *SC2086* && "$out" != *"passed 1"* ]] && [ "$(wc -l < "$F/pushed")" = "$n0" ]'
+check "SC2 runs CI line, skips --version" 'grep -q "mod/a/new.sh" "$F/scargs" && ! grep -q -- --version "$F/scargs"'
+echo "echo fine" > "$R/mod/a/new.sh"
+$S --plan >/dev/null 2>&1; out=$($S "msg sc good" 2>&1); rc=$?
+check "SC3 clean .sh: ok line, ships" '[[ "$out" == *"ok   shellcheck: 1 CI line(s), 0 failed"* ]] && grep -qx "msg sc good" "$F/pushed"'
+rm -f "$F/scargs"; echo "change sc" >> "$R/mod/a/code.txt"; echo "echo BADQ" > "$R/mod/a/new.sh"
+tree old:mod/a/code.txt
+$S --plan >/dev/null 2>&1; out=$($S "msg sc nosh" 2>&1); rc=$?
+check "SC4 no .sh changed: shellcheck not run" '[ ! -e "$F/scargs" ] && grep -qx "msg sc nosh" "$F/pushed"'
+echo "echo BADQ2" > "$R/mod/a/new.sh"
+$S --plan >/dev/null 2>&1; out=$(SHELLCHECK=$T/none $S "msg sc none" 2>&1); rc=$?
+check "SC5 not installed: note, still ships" '[[ "$out" == *"shellcheck not installed"* ]] && grep -qx "msg sc none" "$F/pushed"'
+# SC6: finding only in an unchanged file (a newer CI
+# version may pass it): note, not a block.
+echo "echo BADQ" > "$R/mod/a/old.sh"; echo "echo ok6" > "$R/mod/a/new.sh"
+tree old:mod/a/new.sh
+$S --plan >/dev/null 2>&1; out=$($S "msg sc other" 2>&1); rc=$?
+check "SC6 finding in unchanged file: note, ships" '[[ "$out" == *"ok   shellcheck"* && "$out" == *"1 finding(s) in unchanged files"* ]] && grep -qx "msg sc other" "$F/pushed"'
+rm -rf "$R/.github" "$R/mod/a/new.sh" "$R/mod/a/old.sh"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

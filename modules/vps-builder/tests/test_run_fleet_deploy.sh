@@ -75,6 +75,30 @@ grep -q vps_log_ca "$T/args" && bad "ca vars without secrets" || ok
 rc=$(FAKE_RC=4 run)
 [ "$rc" = 4 ] && ok || bad "ansible rc not passed: $rc"
 
+# 3b. Public CI log (#68): every host address masked, only on GitHub.
+INV='all:
+  hosts:
+    vps2: {ansible_host: 203.0.113.5}
+    vps3:
+      ansible_host: "2001:db8::7"
+    vps4:
+      ansible_host: box.example.org
+  vars: {note: 198.51.100.9}'
+KH='[203.0.113.5]:2222,vps2 ssh-ed25519 AAAAa
+@cert-authority 192.0.2.44 ssh-ed25519 AAAAb
+|1|abc=|def= ssh-ed25519 AAAAc
+# 192.0.2.99 comment'
+rc=$(GITHUB_ACTIONS=true FLEET_INVENTORY="$INV" FLEET_KNOWN_HOSTS="$KH" run)
+[ "$rc" = 0 ] && ok || bad "mask rc=$rc $(cat "$T/stderr")"
+for h in 203.0.113.5 vps2 2001:db8::7 box.example.org 198.51.100.9 192.0.2.44; do
+    grep -qx "::add-mask::$h" "$T/stdout" && ok || bad "not masked: $h"
+done
+grep -q '::add-mask::|1|' "$T/stdout" && bad "hashed host masked" || ok
+grep -q '192.0.2.99' "$T/stdout" && bad "comment line used" || ok
+grep -q '::add-mask::$' "$T/stdout" && bad "empty mask" || ok
+rc=$(FLEET_INVENTORY="$INV" FLEET_KNOWN_HOSTS="$KH" run)
+grep -q add-mask "$T/stdout" && bad "masks printed outside CI" || ok
+
 # 4. Refusals (exit 2, ansible never runs).
 refuse() {
     rm -f "$T/args"

@@ -14,7 +14,7 @@ S=${1:-}
 if [ -z "$S" ]; then
   for c in "$ROOT/enable-ssh-key-only-login.sh" "$ROOT/tools/enable-ssh-key-only-login.sh"; do [ -f "$c" ] && S=$c && break; done
 fi
-[ -n "$S" ] && [ -f "$S" ] || { echo "FATAL: script under test not found"; exit 1; }
+if [ -z "$S" ] || [ ! -f "$S" ]; then echo "FATAL: script under test not found"; exit 1; fi
 echo "testing: $S"
 T=$(mktemp -d)
 # Clean up even when interrupted (Lesson 28).
@@ -196,6 +196,20 @@ out=$(run harden-confirm yes "$U"); rc=$?
 check "H10 harden-confirm: kept" '[ $rc -eq 0 ] && [[ "$out" == *"trial: done, change kept"* ]]'
 sleep 10
 check "H11 after confirm: stays" '[ -e $HC ] && hardened'
+# --- file from an older script version (#138: grace 30 -> 60) ---
+HP=/etc/ssh/sshd-hardening.prev
+# no cmp: Alpine/Alma images lack diffutils
+same() { [ -f "$1" ] && [ "$(cat "$1")" = "$(cat "$2")" ]; }
+sed -i 's/^LoginGraceTime 60$/LoginGraceTime 30/' $HC; cp $HC "$T/old.conf"
+out=$(run harden yes "$U" 8); rc=$?; sleep 1
+check "H13 older file: update, with trial" '[ $rc -eq 0 ] && [[ "$out" == *"UPDATE: settings changed"* ]] && [ -e $HRB ] && same $HP "$T/old.conf" && hardened'
+sleep 12
+check "H14 no key login: old file back" '[ ! -e $HRB ] && [ ! -e $HP ] && same $HC "$T/old.conf" && [ "$(eff logingracetime)" = 30 ]'
+out=$(run harden yes "$U" 8); sleep 1
+out=$(run harden-confirm yes "$U"); rc=$?
+check "H15 update confirmed: new kept" '[ $rc -eq 0 ] && [ ! -e $HP ] && [ ! -e $HRB ] && hardened'
+out=$(run harden yes "$U"); rc=$?
+check "H16 same settings: already on" '[ $rc -eq 0 ] && [[ "$out" == *"Already on"* ]]'
 run harden-undo "" "$U" >/dev/null; sleep 1
 
 echo "---"; echo "passed $pass, failed $fail"

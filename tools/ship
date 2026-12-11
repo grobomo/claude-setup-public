@@ -19,6 +19,14 @@
    with a note, when every workflow is disabled). No run in
    NO_RUN_SECS (120) = said loudly (a CI paths: filter skips silently).
    Prints the jobs, and FAIL / shellcheck lines of failed jobs.
+0b. Timer clash: a user timer in SHIP_TIMERS (default
+   claude-usage-report.timer) that fires within SHIP_TIMER_GAP_MIN (15)
+   edits tracked files mid-run and breaks the ship ("files changed").
+   ship refuses before the tests (--plan only warns); SHIP_TIMERS='' = off.
+2b. Shellcheck (#156): when a .sh file changed, the `run: shellcheck`
+   lines of .github/workflows/*.yml run here first (CI's exact
+   commands; SHELLCHECK = binary). Findings stop the push. Not
+   installed = a note, CI still checks.
 4b. Root cause (#128): a message saying fix/bug needs
    "RCA: wiki/rca/NNNN-name.md" (existing file) or "RCA: none WHY".
 5. Cards: `done #N` in MESSAGE moves card N to Done after green CI,
@@ -39,6 +47,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -286,6 +295,78 @@ def rca_problem(msg):
     return None
 
 
+def ci_shellcheck(paths):
+    """Run CI's shellcheck lines locally (#156). True = ok or skipped."""
+    if not any(p.endswith(".sh") for p in paths):
+        return True
+    sc = os.environ.get("SHELLCHECK", "shellcheck")
+    wf = os.path.join(ROOT, ".github", "workflows")
+    cmds = []
+    for n in sorted(os.listdir(wf)) if os.path.isdir(wf) else []:
+        if not n.endswith((".yml", ".yaml")):
+            continue
+        with open(os.path.join(wf, n), encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r"\s*(?:-\s*)?run:\s*shellcheck\s(.*)$", line)
+                if m and "--version" not in m.group(1):
+                    cmds.append(m.group(1).strip())
+    if not cmds:
+        return True
+    if not shutil.which(sc):
+        print("  note shellcheck not installed: CI checks the .sh files")
+        return True
+    changed = {os.path.normpath(p) for p in paths}
+    bad, other = [], 0
+    for c in cmds:
+        r = subprocess.run(f"{shlex.quote(sc)} -f gcc {c}", shell=True, cwd=ROOT,
+                           capture_output=True, text=True, timeout=300)
+        if r.returncode == 0:
+            continue
+        hit = []
+        for l in (r.stdout + r.stderr).splitlines():
+            m = re.match(r"(.+?):(\d+):(\d+): (\w+): (.*)$", l)
+            if not m:
+                hit.append(l)  # not a finding: shellcheck itself broke
+            elif os.path.normpath(m.group(1)) in changed:
+                hit.append(l)
+            else:
+                other += 1
+        if hit:
+            bad.append((c, hit))
+    print(f"  {'FAIL' if bad else 'ok  '} shellcheck: {len(cmds)} CI line(s), {len(bad)} failed")
+    if other:
+        print(f"  note {other} finding(s) in unchanged files"
+              " (local shellcheck may differ from CI's): not blocking")
+    for c, lines in bad:
+        print(f"       shellcheck {c[:120]}")
+        for l in lines[:30]:
+            print("       " + l[:200])
+    return not bad
+
+
+def timer_clash():
+    """0b: name and minutes of a SHIP_TIMERS timer firing within
+    SHIP_TIMER_GAP_MIN, else None. Two ships died this way (wiki/lessons.md:
+    the usage timer rewrites wiki/usage.md at :01). Unknown = no clash."""
+    units = os.environ.get("SHIP_TIMERS", "claude-usage-report.timer").split()
+    if not units:
+        return None
+    gap = int(os.environ.get("SHIP_TIMER_GAP_MIN", "15")) * 60
+    try:
+        r = subprocess.run([os.environ.get("SYSTEMCTL", "systemctl"), "--user",
+                            "list-timers", "-o", "json", "--no-pager", *units],
+                           capture_output=True, text=True, timeout=10)
+        rows = json.loads(r.stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    now = time.time()
+    for t in rows:
+        nxt = (t.get("next") or 0) / 1e6
+        if t.get("unit") in units and now <= nxt <= now + gap:
+            return t["unit"], max(1, round((nxt - now) / 60))
+    return None
+
+
 def main(a):
     sys.stdout.reconfigure(line_buffering=True)  # progress shows when run in the background
     if not a or a[0] in ("-h", "--help"):
@@ -307,6 +388,10 @@ def main(a):
         print(f"  M {p}")
     for p in gone:
         print(f"  D {p}")
+    clash = timer_clash()
+    if clash:
+        print(f"{clash[0]} fires in {clash[1]} min and edits files: wait "
+              "until it has run" + ("" if a[0] == "--plan" else "; NOT shipped"))
     if a[0] == "--plan":
         print("tests: " + ("; ".join(c.split()[-1] for c in cmds) or "none"))
         write_plan(ch, gone)
@@ -315,6 +400,8 @@ def main(a):
     if not ch and not gone:
         print("nothing to ship")
         return 0
+    if clash:
+        return 1
     bad = rca_problem(a[0])
     if bad:
         print(f"commit message {bad}: NOT pushed")
@@ -335,6 +422,9 @@ def main(a):
         return 1
     if pub and message_hits(a[0]):
         print("commit message holds a deny-listed value (it would be public): NOT pushed")
+        return 1
+    if not ci_shellcheck(ch):
+        print("shellcheck (same lines as CI) failed: NOT pushed")
         return 1
     if cmds and not run_tests(cmds):
         print("local tests failed: NOT pushed")

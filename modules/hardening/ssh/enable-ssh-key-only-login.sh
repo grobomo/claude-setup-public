@@ -1,5 +1,5 @@
 #!/bin/sh
-# enable-ssh-key-only-login.sh v5
+# enable-ssh-key-only-login.sh v6
 # Run ON THE SERVER, after setup-client-ssh-keys.sh worked on your device.
 # Turns off SSH password login and root login, with a lockout safety net.
 #
@@ -41,7 +41,7 @@
 # All screen text fits a 38-character-wide phone screen.
 set -eu
 
-VER=v5
+VER=v6
 NAME=enable-ssh-key-only-login.sh
 LINE="======================================"
 box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }
@@ -73,6 +73,7 @@ MAIN=/etc/ssh/sshd_config
 if [ "$KIND" = harden ]; then
   CONF=$DIR/02-hardening.conf
   ROLLBACK=/etc/ssh/sshd-hardening-rollback.sh
+  PREV=/etc/ssh/sshd-hardening.prev
   JOB=/etc/ssh/sshd-hardening-rollback.job
   UNIT=sshd-hardening-rollback
   TAG=sshd-hardening; P=harden-; APPLY=harden
@@ -86,6 +87,7 @@ AllowAgentForwarding no"
 else
   CONF=$DIR/01-key-only-login.conf
   ROLLBACK=/etc/ssh/key-only-login-rollback.sh
+  PREV=/etc/ssh/key-only-login.prev
   JOB=/etc/ssh/key-only-login-rollback.job
   UNIT=ssh-key-only-login-rollback
   TAG=key-only-login; P=; APPLY=apply
@@ -118,6 +120,10 @@ cancel_job() {
   fi
 }
 
+# Put the file back as it was before this run: the old version if
+# there was one (it already worked), else no file (#138).
+restore_conf() { if [ -f "$PREV" ]; then mv -f "$PREV" "$CONF"; else rm -f "$CONF"; fi; }
+
 effective() { "$SSHD" -T 2>/dev/null | grep -iE "^($1) " | awk '{print $2}' | head -1; }
 
 result() {
@@ -144,7 +150,7 @@ status)
   box "STATUS"; result; exit 0 ;;
 undo)
   cancel_job
-  rm -f "$CONF" "$ROLLBACK"
+  rm -f "$CONF" "$ROLLBACK" "$PREV"
   reload_sshd || true
   box "UNDONE" "" "These SSH settings are back" "to what this system had" "before."
   result; exit 0 ;;
@@ -157,15 +163,21 @@ confirm)
   printf '> '; read -r a || a=""
   [ "$a" = yes ] || { box "NOT CONFIRMED" "" "The trial ends by itself."; exit 1; }
   cancel_job
-  rm -f "$ROLLBACK"
+  rm -f "$ROLLBACK" "$PREV"
   if [ "$KIND" = harden ]; then D1="DONE. Hardening is on."; else D1="DONE. Key-only login is on."; fi
   box "$D1" "" "Copy the lines between the" "scissors and send them to" "your server admin (or Claude):"
   result; exit 0 ;;
 esac
 
 # --- apply -----------------------------------------------------
+UPDATE=""
 if [ -f "$CONF" ] && [ ! -f "$ROLLBACK" ]; then
-  box "Already on (change kept)." "Nothing to do."; result; exit 0
+  # Same settings = nothing to do. Older settings (an earlier
+  # version of this script) = update them with a trial (#138).
+  if [ "$(grep -v '^#' "$CONF")" = "$SETTINGS" ]; then
+    box "Already on (change kept)." "Nothing to do."; result; exit 0
+  fi
+  UPDATE=1
 fi
 
 U=${SUDO_USER:-}
@@ -206,6 +218,7 @@ else
     "for everyone on this server." "" \
     "sudo still uses your password." ""
 fi
+[ -n "$UPDATE" ] && set -- "$@" "UPDATE: settings changed since" "your last run. Old ones come" "back if the trial fails." ""
 box "$@" \
   "Safe trial ($MIN minutes): log in" "again with your key to keep" "it. If not, it undoes itself." "" \
   "Other trial length (1-60 min)?" "Type no, then:" \
@@ -215,13 +228,14 @@ printf '> '; read -r a || a=""
 [ "$a" = yes ] || { box "STOPPED" "" "Nothing was changed."; exit 1; }
 
 mkdir -p "$DIR"
+if [ -n "$UPDATE" ]; then cp -p "$CONF" "$PREV"; else rm -f "$PREV"; fi
 { echo "# Written by $NAME $VER."
   echo "# Undo: sh $NAME ${P}undo"
   echo "$SETTINGS"; } > "$CONF"
 chmod 644 "$CONF"
 
 if ! "$SSHD" -t 2>/dev/null; then
-  rm -f "$CONF"
+  restore_conf
   fail "sshd rejected the settings" "(sshd -t failed)." "" "Nothing was changed."
 fi
 # Check what sshd really uses. Empty = this sshd does not know the
@@ -236,7 +250,7 @@ done <<EOF
 $SETTINGS
 EOF
 if [ -n "$bad" ]; then
-  rm -f "$CONF"
+  restore_conf
   # shellcheck disable=SC2086
   box "PROBLEM:" "Another setting overrides" "this one:" $bad "" "Files that set it:"
   grep -liE "^[[:space:]]*($keys)" "$MAIN" "$DIR"/*.conf 2>/dev/null || true
@@ -268,12 +282,13 @@ case "\${1:-}" in
   check) seen; exit ;;
   force) ;;
   *) if seen; then
-       rm -f '$JOB' '$ROLLBACK'
+       rm -f '$JOB' '$ROLLBACK' '$PREV'
        logger -t $TAG "trial ended: key login seen, change kept" 2>/dev/null || true
        exit 0
      fi ;;
 esac
-rm -f '$CONF' '$JOB'
+if [ -f '$PREV' ]; then mv -f '$PREV' '$CONF'; else rm -f '$CONF'; fi
+rm -f '$JOB'
 $RELOAD
 rm -f '$ROLLBACK'
 logger -t $TAG "trial ended: no key login seen, change undone" 2>/dev/null || true

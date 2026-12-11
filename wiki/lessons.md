@@ -1743,3 +1743,74 @@ but #138 was not in the push.
   live only after the ship exits.
 - Check: after a ship, grep the public
   repo for one changed line.
+
+## Lesson: check the clock first
+The usage timer broke two ships
+("files changed while shipping").
+Now tools/ship asks systemd first:
+a watched timer due in 15 min ->
+refuse before the tests and say how
+long to wait. --plan only warns.
+- `systemctl --user list-timers`
+  `-o json` gives "next" in micro-
+  seconds since 1970: no date parse.
+- Tests use a fake systemctl (env
+  SYSTEMCTL), never real timers.
+Source: systemctl(1) --output;
+tests/test_ship.sh T1-T4.
+
+## Lesson: run CI's checks, not a copy (#156)
+Ship10 passed every local test, then
+failed in CI: shellcheck flagged an
+unquoted "$ROOT" (SC2086). Local runs
+never called shellcheck.
+- Fix: ship reads the
+  `run: shellcheck` lines from the
+  workflow files and
+  runs those exact lines first.
+- Why read, not copy: a copied list
+  drifts when CI changes; reading the
+  source of truth cannot.
+- Check: a fake shellcheck that fails
+  on a marker; mutants for the gate,
+  the --version skip, the .sh-only
+  rule and the not-installed note.
+- Gotcha: same lines, other version.
+  Here 0.10 (distro), CI 0.11: 0.10
+  flagged old files CI passes. So
+  block only on findings in files
+  this ship changes (`-f gcc`, one
+  finding per line); others = note.
+- Gotcha: a comment that starts
+  `# shellcheck` is read as a
+  directive (SC1073). The new gate
+  caught this in its own test.
+
+## Lesson: CI has no SSH config (#68)
+The dry run failed at Gathering
+Facts: "vps2" is an alias from my
+~/.ssh/config; the CI runner has none.
+- CI inventory: real address in
+  `ansible_host`, kept in a secret.
+- Public CI logs: mask every address
+  (`::add-mask::`) before ansible
+  can print one.
+- Check: a fake-ansible test feeds an
+  inventory and asserts each mask.
+
+## Lesson: "already on" must compare content (#138)
+The ssh script said "Already on" when
+its file existed, so a newer setting
+(grace 30 -> 60) never applied, and
+the run still looked fine.
+- Idempotent check: compare the file's
+  content with what you would write,
+  not just that the file exists.
+- An update gets the same trial as a
+  first run; on failure the OLD file
+  comes back (kept as a .prev copy).
+- Check: a test writes an old file and
+  asserts update, restore, confirm.
+- Gotcha: `cmp` is not in minimal
+  images (diffutils); compare with
+  "$(cat a)" = "$(cat b)".

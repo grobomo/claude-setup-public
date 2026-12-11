@@ -64,6 +64,29 @@ printf '%s\n' "$FLEET_INVENTORY" > "$D/inventory.yml"
 printf '%s\n' "$FLEET_KNOWN_HOSTS" > "$D/known_hosts"
 grep -q '[^[:space:]]' "$D/known_hosts" || die "FLEET_KNOWN_HOSTS has no lines"
 
+# Public CI log (#68): ask the runner to mask every host address
+# before anything can print one. Sources: known_hosts host fields
+# (not hashed |1| ones), inventory ansible_host values, and any
+# IPv4 in the inventory. Only on GitHub, so a local run prints none.
+list_host_addresses() {
+    awk '!/^[[:space:]]*(#|$)/ {
+        f = ($1 ~ /^@/) ? $2 : $1
+        if (f ~ /^\|/) next
+        n = split(f, a, ",")
+        for (i = 1; i <= n; i++) {
+            h = a[i]; sub(/^\[/, "", h); sub(/\]:[0-9]+$/, "", h); print h
+        }
+    }' "$D/known_hosts"
+    sed -n "s/.*ansible_host[[:space:]]*[:=][[:space:]]*[\"']\{0,1\}\([^\"' ,}]*\).*/\1/p" \
+        "$D/inventory.yml"
+    grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' "$D/inventory.yml" || true
+}
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    list_host_addresses | sort -u | while IFS= read -r h; do
+        [ -z "$h" ] || echo "::add-mask::$h"
+    done
+fi
+
 # Key goes to an agent, not to ansible's command line or a log.
 eval "$(ssh-agent -s)" > /dev/null
 AGENT_PID=$SSH_AGENT_PID

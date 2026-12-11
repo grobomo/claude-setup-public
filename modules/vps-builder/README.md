@@ -42,7 +42,9 @@ then install ansible-core and run the script.
 Actions, so no admin key needs to live on the Claude server. Manual
 start (inputs: tags, limit, apply; default is a dry run). The job
 uses the "fleet" environment: a required reviewer approves each run,
-admin bypass is off, and only `main` may deploy. All private values are
+admin bypass is off, and only `main` may deploy.
+Approve in a mobile browser: the GitHub phone app cannot approve
+deployments (seen by the user, #68). All private values are
 environment secrets: `FLEET_INVENTORY`, `FLEET_KNOWN_HOSTS`
 (pinned; an unknown or changed host key fails the run),
 `FLEET_SSH_KEY`, optional `FLEET_CLAUDE_RO_PUB` and
@@ -50,6 +52,11 @@ environment secrets: `FLEET_INVENTORY`, `FLEET_KNOWN_HOSTS`
 written to 0600 files, passed by path). The logic and input
 allow-lists are in `run-fleet-deploy.sh`; test:
 `sh tests/test_run_fleet_deploy.sh` (fake ansible, no network).
+
+The runner has no SSH config, so each host in `FLEET_INVENTORY`
+needs `ansible_host` (an alias like `vps2` does not resolve). CI
+logs are public: before ansible starts, the script masks
+(`::add-mask::`) every address from the inventory and known_hosts.
 
 ## Log forwarding (#68, wiki/plans/log-forwarding.md)
 Three roles; rsyslog over TLS (port 6514), set up with the
