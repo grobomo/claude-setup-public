@@ -1975,3 +1975,15 @@ creating task; skip the readers when
 `ansible_check_mode and x is changed`.
 Test: a `--check` run on a fresh
 container must pass and write nothing.
+
+## Lesson: --check skips installs too (#68)
+A dry run installs no packages, so
+later tasks that need them fail:
+service "not found", and Debian's apt
+cannot even query without python3-apt.
+Pattern: stat the binary first; in
+check mode, when it is missing, print
+"would install X" and skip the tasks
+(a `when:` on include_role skips a
+whole third-party role). Test the dry
+run on a fresh image of each distro.

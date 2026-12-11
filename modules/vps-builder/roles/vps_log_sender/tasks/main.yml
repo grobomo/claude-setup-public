@@ -13,7 +13,22 @@
     # otherwise (wiki/rca/0002-log-role-ca-cert-empty.md).
     public: true
 
+- name: Is rsyslog there?
+  ansible.builtin.stat:
+    path: /usr/sbin/rsyslogd
+  register: vps_log_rsyslog
+
+# A dry run installs nothing, so on a fresh host the logging role
+# would fail at "Enable rsyslog service" (#68). Say what would
+# happen instead.
+- name: Would install rsyslog and set up logs (dry run)
+  ansible.builtin.debug:
+    msg: "Would install rsyslog and set up TLS logs (dry run)."
+  changed_when: true
+  when: ansible_check_mode and not vps_log_rsyslog.stat.exists
+
 - name: Forward logs over TLS (rhel-system-roles logging)
+  when: not (ansible_check_mode and not vps_log_rsyslog.stat.exists)
   ansible.builtin.include_role:
     name: redhat.rhel_system_roles.logging
   vars:

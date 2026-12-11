@@ -5,10 +5,24 @@
       - vps_log_ca_key_src | length > 0
     fail_msg: "Set vps_log_ca_cert_src and vps_log_ca_key_src (controller paths)."
 
+- name: Is openssl there?
+  ansible.builtin.stat:
+    path: /usr/bin/openssl
+  register: vps_log_openssl
+
+# Only touch the package manager when openssl is missing: Debian's
+# apt module cannot even query in --check without python3-apt.
 - name: openssl is installed
   ansible.builtin.package:
     name: openssl
     state: present
+  when: not vps_log_openssl.stat.exists and not ansible_check_mode
+
+- name: Would install openssl (dry run)
+  ansible.builtin.debug:
+    msg: "Would install openssl (dry run)."
+  changed_when: true
+  when: not vps_log_openssl.stat.exists and ansible_check_mode
 
 - name: Cert and key directories (Debian has no /etc/pki)
   ansible.builtin.file:
