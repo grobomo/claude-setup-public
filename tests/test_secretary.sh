@@ -86,7 +86,7 @@ check "4b watch: one line for the waiting items, then asks to re-arm" '[ "$(prin
 
 # #132 task line: kept beside the DB (STATE_DIR = its folder)
 export CLAUDE_STATUS_NAME=t1; TK=$T/status/t1.task
-STATE_DIR=$T python3 -I $ROOT/modules/claude/continuous-work/record-claude-status.py --task "#50 main work"
+STATE_DIR=$T python3 -I "$ROOT"/modules/claude/continuous-work/record-claude-status.py --task "#50 main work"
 tk() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["task"])' "$TK"; }
 out=$($S next)
 check "5 next: ONE item, the oldest, with how to close it" '[[ "$out" == "ITEM 1 (2 more waiting): P3 o/r#57 issue -- Web app"* ]] && [[ "$out" == *"PROJECT o/r  folder: "* ]] && [[ "$out" == *"please build it"* ]] && [[ "$out" == *"secretary done 1"* ]]'
@@ -202,6 +202,7 @@ out=$($S next 3); ids=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\) .*/\1/p' | tr '
 check "28 next 3: the given item + 2 new ones, each once, each with its close line" '[ "$(echo $ids | wc -w)" = 3 ] && [ "$(echo $ids | tr " " "\n" | sort -u | wc -l)" = 3 ] && [ "$(echo "$out" | grep -c "secretary done")" = 3 ] && [[ "$out" == *"batch one"* && "$out" == *"batch two"* ]]'
 out2=$($S next 3)
 check "28b again: the same 3 (still given), nothing new" '[ "$(echo "$out2" | sed -n "s/^ITEM \([0-9]*\) .*/\1/p" | tr "\n" " ")" = "$ids" ]'
+  # shellcheck disable=SC2086 # split ids on purpose
 set -- $ids; $S "done" "$1" "a" >/dev/null
 check "28c one of 3 done: hand-off stays (#132)" '[[ "$(tk)" == *"reading your comment" ]]'
 $S "done" "$2" "b" >/dev/null; $S "done" "$3" "c" >/dev/null
