@@ -1,0 +1,10 @@
+#!/bin/sh
+# Set my task line in the todo app status (#132):
+#   tools/doing "#138 Investigating SSH refusal"
+#   tools/doing ""      (clear)
+# Manager-level phrase, issue number first. See
+# wiki/howto/status-line.md.
+D=$(cd "$(dirname "$0")/.." && pwd)
+M=modules/claude/continuous-work
+[ $# -gt 0 ] || { echo "usage: doing \"#N phrase\"" >&2; exit 2; }
+exec python3 -I "$D/$M/record-claude-status.py" --task "$*"

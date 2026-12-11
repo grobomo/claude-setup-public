@@ -1,0 +1,66 @@
+# How the "what is Claude doing" line works
+
+Card: claude-comms#132. Plan:
+[plans/claude-status-line.md](../plans/claude-status-line.md).
+
+The todo app shows, under the search bar,
+one block per Claude instance:
+
+```
+claude: #132 building status line
+  - Run 4 mutants for #132 changes
+```
+
+## Two parts, two writers
+
+1. Task line (`#N phrase`): set by Claude
+   on purpose at each task switch:
+   ```
+   tools/doing "#132 building status"
+   ```
+   It must start with `#` (the issue
+   number), else exit 2. Max 80 chars.
+   `tools/doing ""` clears it.
+   File: `STATE/status/NAME.task`.
+2. Step line: set automatically. A
+   PreToolUse hook
+   (`record-claude-status.py`, no model
+   call, no tokens) copies the
+   description of each tool call
+   (Bash `description`, or "Editing
+   FILE"). File: `STATE/status/NAME.json`.
+
+STATE is `~/.local/state/claude-setup`.
+
+## Who reads it
+`serve-comms-app.py` `status_lines()`
+reads `STATE/status/` plus any dirs in
+`$CLAUDE_STATUS_DIRS` (other instances).
+The page refreshes it on the usage timer.
+
+- Step older than 15 min: only
+  "NAME: idle since HH:MM" (task hidden).
+- No or bad task file: step line only.
+
+## Why the task is set by hand
+Auto-setting it from the picked-up item
+would mislabel: new items arrive while a
+task runs. The step line is automatic,
+so the line never goes stale for long.
+
+## Other instances (claude2)
+claude2 is another account. It needs a
+shared group-readable status dir and the
+hook in its settings. That is a gsu step
+(plan posted on #132).
+
+## Check it works
+```
+tools/doing "#1 test"
+D=~/.local/state/claude-setup
+cat $D/status/claude.task
+```
+Then open the todo app: the line shows.
+Tests: `modules/claude/continuous-work/`
+`tests/test_record_claude_status.sh` and
+comms-app tests CS1-CS5.
