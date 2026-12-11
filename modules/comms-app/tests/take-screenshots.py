@@ -252,6 +252,20 @@ def shots(page, mode):
     page.evaluate("localStorage.removeItem('sid')")
     # #95: list made tall so it scrolls; button must appear, then
     # a tap must bring the page back to the top.
+    # #182: the text size slider applies live and survives a
+    # reload; text boxes stay >= 16 px (iOS zooms below that).
+    page.goto(base + "/"); page.wait_for_selector("#list li")
+    page.click("#gear")
+    page.evaluate("""(r=>{r.value=14;r.dispatchEvent(
+      new Event('input'))})(document.getElementById('textsize'))""")
+    snap("4b-text-size")
+    page.reload(); page.wait_for_selector("#list li")
+    f = page.evaluate("""[getComputedStyle(document.body).fontSize,
+      getComputedStyle(document.getElementById('sq')).fontSize,
+      document.getElementById('textsize').value]""")
+    if f != ["14px", "16px", "14"]:
+        raise SystemExit("#182 text size wrong: %r" % f)
+    page.evaluate("localStorage.removeItem('textsize')")
     page.goto(base + "/"); page.wait_for_selector("#list li")
     page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)")
     page.wait_for_selector("#totop:not([hidden])"); snap("7-totop")

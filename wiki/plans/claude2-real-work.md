@@ -19,8 +19,8 @@ A second Claude (Linux user claude2) takes real cards from the same board, and t
 
 ## Steps
 1. Board: add the Agent field; `tools/doing` sets it; app shows it. Test with a mutation.
-2. claude2 setup: clone, git identity "claude2", a GitHub token limited to claude-setup-public (contents + pull requests). The token is a secret: user creates it (exact clicks posted on #107), I store it for claude2 only (600).
-3. Pilot: claude2 takes one small card (#168, back button) end to end: branch, tests, PR. I review and ship.
+2. claude2 setup: clone, git identity "claude2", a GitHub token limited to claude-setup-public (contents + pull requests). The token is a secret: user creates it (exact clicks posted on #107), I store it for claude2 only (600). Changed 2026-12-11: the user stores it (writing in claude2's home needs root; I never run gsu); steps on #107, token typed hidden with `read -s`, gh copied to claude2's ~/.local/bin.
+3. Pilot: claude2 takes one small card (#185, Stop hook loop; was #168, which I finished first) end to end: branch, tests, PR. I review and ship.
 4. Grade: did it follow the rules (tests, mutation test, lessons, ASCII, cite)? Report on #107.
 
 ## Undo

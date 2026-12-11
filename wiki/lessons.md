@@ -2062,3 +2062,6 @@ Auto-growing a text box sets its height from `scrollHeight`; if the box is still
 
 ## overflow-x:hidden on html/body breaks position:sticky (#175)
 **Lesson:** `overflow-x:hidden` on `html,body` turns body into its own scroll box, so a `position:sticky` child sticks to body, which never scrolls, and the "sticky" header scrolls away. String tests passed; only the real-browser CI test caught it. Fix: `overflow-x:clip`, which hides sideways overflow without making a scroll box ([MDN overflow](https://developer.mozilla.org/en-US/docs/Web/CSS/overflow)). Check: after scrolling, the header's `getBoundingClientRect().top` is 0.
+
+## Test checks share one shell: do not reuse variable names (#182)
+**Lesson:** the comms-app test runs every check with `eval` in one shell, so a new check that sets `S=...` overwrote the `$S` (server file path) that later checks read, and 14 unrelated checks failed. Pattern: when unrelated tests fail right after adding one, look for a shared name first; pick a fresh variable name (or wrap the check in a subshell).
