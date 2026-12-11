@@ -46,6 +46,7 @@ How the setup works today, in five points:
 - [RCA 0002: log roles passed an empty CA path](rca/0002-log-role-ca-cert-empty.md)
 - [RCA 0003: one reply posted twice](rca/0003-relay-double-post.md)
 - [RCA 0004: log e2e fails only on the CI runner](rca/0004-e2e-apparmor-rsyslog.md)
+- [RCA 0005: ship pushed a tree it never checked](rca/0005-ship-push-race.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it

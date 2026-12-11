@@ -14,8 +14,27 @@ export PII_DENYLIST='mybox-77' HOME=$T/home  # test-only deny-list; never the re
 printf 'mod/a/\tsh mod/a/test.sh\n' > "$R/tools/ship-tests.conf"
 echo "v1" > "$R/mod/a/code.txt"
 printf 'echo "passed 1, failed 0"; [ ! -e %s/f/editduring ] || echo late >> %s/repo/late.txt; [ ! -e %s/f/testfail ]\n' "$T" "$T" "$T" > "$R/mod/a/test.sh"
-# fake push: logs, prints like the real one
-printf '#!/usr/bin/env python3\nimport sys\nopen("%s/f/pushed","a").write(sys.argv[4]+"\\n")\nopen("%s/f/pushargs","a").write(" ".join([sys.argv[1]]+sys.argv[5:])+"\\n")\nsys.argv[1]=="OWNER/BAD" and sys.exit("refused")\nprint("committed 3 files: abcdef1234567890")\n' "$T" "$T" > "$R/tools/push-folder-to-github.py"
+# fake push: logs, prints like the real one. With f/editinpush it
+# first edits the LIVE tree (an edit landing mid-push), then records
+# what it would upload from its source dir (argv 3).
+cat > "$R/tools/push-folder-to-github.py" <<PUSH
+#!/usr/bin/env python3
+import os, sys
+F = "$T/f"
+open(F + "/pushed", "a").write(sys.argv[4] + "\\n")
+open(F + "/pushargs", "a").write(" ".join([sys.argv[1]] + sys.argv[5:]) + "\\n")
+sys.argv[1] == "OWNER/BAD" and sys.exit("refused")
+if os.path.exists(F + "/editinpush"):
+    open("$R/mod/a/code.txt", "a").write("late edit\\n")
+    open("$R/late2.txt", "w").write("late\\n")
+    src = sys.argv[3]
+    open(F + "/pushsrc", "w").write(src + "\\n")
+    open(F + "/pushcode", "w").write(open(src + "/mod/a/code.txt").read())
+    open(F + "/pushlist", "w").write("\\n".join(sorted(
+        os.path.relpath(os.path.join(d, n), src)
+        for d, _, ns in os.walk(src) for n in ns)) + "\\n")
+print("committed 3 files: abcdef1234567890")
+PUSH
 export SHIP_ROOT=$R SHIP_REPO=OWNER/REPO GH=$T/gh NO_RUN_SECS=1 F=$T/f SETTLE_SECS=0
 # plan gate off for the older tests; tests 11-15 turn it on
 export SHIP_REQUIRE_PLAN=0 SHIP_PLAN_FILE=$T/plan
@@ -172,6 +191,16 @@ check "R5 RCA file exists: pushed" '[ $rc -eq 0 ] && grep -qx "fix y RCA: wiki/r
 echo "change r2" >> "$R/code.txt"; $S --plan >/dev/null 2>&1
 out=$($S "add a fixture and prefix" 2>&1); rc=$?
 check "R6 fixture/prefix are not bug words: pushed" '[ $rc -eq 0 ] && grep -qx "add a fixture and prefix" "$F/pushed"'
+# Edit that lands DURING the push (after the guard): the push reads
+# a snapshot, so it uploads the planned bytes only (RCA 0005).
+echo "change s" >> "$R/mod/a/code.txt"; $S --plan >/dev/null 2>&1
+want=$(cat "$R/mod/a/code.txt"); touch "$F/editinpush"
+out=$($S "msg snap" 2>&1); rc=$?
+rm -f "$F/editinpush"
+check "S1 push reads a snapshot, not the live tree" '[ $rc -eq 0 ] && [ "$(cat "$F/pushsrc")" != "$R" ] && [ "$(cat "$F/pushcode")" = "$want" ]'
+check "S2 file added during the push: not uploaded" '! grep -qx late2.txt "$F/pushlist" && grep -qx mod/a/code.txt "$F/pushlist"'
+check "S3 snapshot removed afterwards" '[ ! -e "$(cat "$F/pushsrc")" ]'
+rm -f "$R/late2.txt"
 rm -f "$F/wf.json"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

@@ -1555,3 +1555,16 @@ in the chat into its files. Test both: the rule text and the data.
   line (`rm -r` of their fixtures) and
   failed. Anchor inserts on the setup,
   not on the next test; run the suite.
+
+## Lesson: guard and act on one snapshot (RCA 0005)
+- tools/ship checked "no edits",
+  then the push re-read the folder.
+- Edits in that gap got pushed
+  unchecked; files added later
+  were left out (CI: broken link).
+- Fix: hash and copy the same
+  bytes into a snapshot; check
+  and push the snapshot.
+- General: never check one read
+  and act on another (TOCTOU:
+  time of check vs time of use).

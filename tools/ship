@@ -39,8 +39,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.environ.get("SHIP_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -101,25 +103,35 @@ def gh(*args):
     return r.stdout
 
 
-def local_files():
+def local_files(root=None, copy_to=None):
+    """{rel: git blob sha}. copy_to: also write each file there from the
+    SAME bytes that were hashed (the push snapshot)."""
+    root = root or ROOT
     out = {}
-    for d, dirs, names in os.walk(ROOT):
+    for d, dirs, names in os.walk(root):
         dirs[:] = [x for x in dirs if x not in (".git", "__pycache__")]
         for n in names:
-            rel = os.path.relpath(os.path.join(d, n), ROOT)
+            full = os.path.join(d, n)
+            rel = os.path.relpath(full, root)
             if any(fnmatch.fnmatch(rel, p) or fnmatch.fnmatch(n, p) for p in EXCLUDE):
                 continue
-            with open(os.path.join(d, n), "rb") as f:
+            with open(full, "rb") as f:
                 data = f.read()
+            if copy_to:
+                dst = os.path.join(copy_to, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                with open(dst, "wb") as f:
+                    f.write(data)
+                shutil.copymode(full, dst)
             out[rel] = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
     return out
 
 
-def changed(rp, skip=()):
+def changed(rp, skip=(), root=None, copy_to=None):
     """Files that differ from repo rp; `skip` = patterns never sent there."""
     tree = json.loads(gh("api", f"repos/{rp}/git/trees/{BRANCH}?recursive=1"))
     remote = {t["path"]: t["sha"] for t in tree["tree"] if t["type"] == "blob"}
-    loc = {p: h for p, h in local_files().items()
+    loc = {p: h for p, h in local_files(root, copy_to).items()
            if not any(fnmatch.fnmatch(p, x) for x in skip)}
     ch = sorted(p for p in loc if remote.get(p) != loc[p])
     gone = sorted(p for p in remote if p not in loc)
@@ -329,33 +341,46 @@ def main(a):
         return 1
     # The tree must be exactly what was planned and scanned: an edit made
     # while ship ran (tests take minutes) would otherwise be pushed
-    # unreviewed (seen 2026-12-07, lesson 55).
-    ch2, gone2 = changed(code_repo, PUBLIC_EXCLUDE if pub else ())
-    if (ch2, gone2) != (ch, gone) or plan_hash(ch2, gone2) != h0:
-        print("files changed while shipping: NOT pushed. Run tools/ship --plan again.")
+    # unreviewed (seen 2026-12-07, lesson 55). The check and the push
+    # use ONE snapshot: push-folder re-reading the live tree let late
+    # edits slip in after this check (RCA 0005).
+    snap = tempfile.mkdtemp(prefix="ship-snap-")
+    try:
+        sha = push_snapshot(snap, a[0], rp, pub, code_repo, ch, gone, h0)
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
+    if not sha:
         return 1
-    push = os.path.join(ROOT, "tools", "push-folder-to-github.py")
-    if pub:
-        # Only the public repo gets the code; its CI (free) is the gate.
-        r = subprocess.run([sys.executable, "-I", push, pub, BRANCH, ROOT, a[0],
-                            *EXCLUDE[:3], *PUBLIC_EXCLUDE], capture_output=True, text=True)
-        if r.returncode != 0:
-            print(f"PUBLIC push failed: {(r.stderr or r.stdout).strip()[-300:]}")
-            return 1
-        sha = r.stdout.strip().rsplit(" ", 1)[-1]
-        print(f"public {pub}: pushed {sha[:7]} (CI there is the gate)")
-    else:
-        r = subprocess.run([sys.executable, "-I", push, rp, BRANCH, ROOT, a[0], *EXCLUDE[:3]],
-                           capture_output=True, text=True)
-        if r.returncode != 0:
-            print(f"push failed: {(r.stderr or r.stdout).strip()[-300:]}")
-            return 1
-        sha = r.stdout.strip().rsplit(" ", 1)[-1]
-        print(f"pushed {sha[:7]}")
     rc = wait_ci(code_repo, sha)
     if rc == 0:
         close_cards(rp, sha, a[0], code_repo)
     return rc
+
+
+def push_snapshot(snap, msg, rp, pub, code_repo, ch, gone, h0):
+    ch2, gone2 = changed(code_repo, PUBLIC_EXCLUDE if pub else (), copy_to=snap)
+    if (ch2, gone2) != (ch, gone) or plan_hash(ch2, gone2) != h0:
+        print("files changed while shipping: NOT pushed. Run tools/ship --plan again.")
+        return None
+    push = os.path.join(ROOT, "tools", "push-folder-to-github.py")
+    if pub:
+        # Only the public repo gets the code; its CI (free) is the gate.
+        r = subprocess.run([sys.executable, "-I", push, pub, BRANCH, snap, msg,
+                            *EXCLUDE[:3], *PUBLIC_EXCLUDE], capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"PUBLIC push failed: {(r.stderr or r.stdout).strip()[-300:]}")
+            return None
+        sha = r.stdout.strip().rsplit(" ", 1)[-1]
+        print(f"public {pub}: pushed {sha[:7]} (CI there is the gate)")
+    else:
+        r = subprocess.run([sys.executable, "-I", push, rp, BRANCH, snap, msg, *EXCLUDE[:3]],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"push failed: {(r.stderr or r.stdout).strip()[-300:]}")
+            return None
+        sha = r.stdout.strip().rsplit(" ", 1)[-1]
+        print(f"pushed {sha[:7]}")
+    return sha
 
 
 def close_cards(rp, sha, msg, code_repo=None):
