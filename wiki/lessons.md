@@ -1410,3 +1410,20 @@ check all of them first, then write. Checking inside the write
 loop leaves half the batch stored when item 3 is bad, and the
 user's retry stores items 1-2 twice. Test it: send good+bad and
 assert nothing was stored. (#120, `save_picture` in comms-app.)
+
+## Lesson: a read-then-write job needs a lock
+- What: secretary relay reads unsent replies, posts, then marks
+  them sent. Two runs at once posted one reply twice (RCA 0003).
+- Why: any job a timer AND a human can start will overlap
+  some day. "Read, act, mark" is safe only for one runner.
+- Check: start two copies with a slow step; count the effects.
+- Fix: `fcntl.flock` (or `flock(1)` in shell); the kernel
+  drops it when the process dies, so no stale lock files.
+
+## Lesson: a unit with StandardOutput=null hides daemon errors
+`StandardError=` defaults to `inherit` (systemd.exec(5)), so it
+copies stdout. rsyslog's unit sets `StandardOutput=null`, and a
+failed start showed only "status=1/FAILURE" with no reason. To see
+the error, run the daemon in the foreground with a timeout:
+`timeout 5 rsyslogd -n -iNONE`. Also: a CI-only failure needs
+diagnostics in the CI log before you guess at a fix.

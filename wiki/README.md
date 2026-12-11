@@ -44,6 +44,7 @@ How the setup works today, in five points:
 - [Root cause analyses: one page per bug](rca/README.md)
 - [RCA 0001: secretary since mark stuck](rca/0001-secretary-since-mark-stuck.md)
 - [RCA 0002: log roles passed an empty CA path](rca/0002-log-role-ca-cert-empty.md)
+- [RCA 0003: one reply posted twice](rca/0003-relay-double-post.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
@@ -147,6 +148,7 @@ Plans
 - [Load earlier messages in the todo app (#124)](plans/comms-app-load-earlier.md) -- shipped
 - [Picture thumbnails in the todo app (#125)](plans/comms-app-thumbnails.md) -- shipping
 - [Live updates in the todo app (#126)](plans/comms-app-live-updates.md) -- building
+- [Claude status line in the todo app (#132)](plans/claude-status-line.md) -- proposed
 - [Learn from answer-button picks (#123)](plans/ask-answer-analytics.md) -- shipped
 - [Checking GitHub pages for the user (#121)](plans/check-github-pages.md) -- proposed
 

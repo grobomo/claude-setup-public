@@ -30,6 +30,8 @@ diag() {
     x "$h" systemctl status rsyslog --no-pager -l 2>&1 | tail -15
     x "$h" journalctl -u rsyslog --no-pager -n 30 2>&1
     x "$h" rsyslogd -N1 2>&1 | tail -5
+    # unit has StandardOutput=null, so stderr is lost: run in foreground
+    x "$h" sh -c 'timeout 5 rsyslogd -n -iNONE 2>&1 | tail -20'
   done
 }
 mkca() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$T/$1.key" -out "$T/$1.crt" -days 30 -subj "/CN=$1" 2>/dev/null; }

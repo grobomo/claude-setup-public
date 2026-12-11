@@ -31,7 +31,19 @@ sh "$S" pcfr-test >/dev/null && ok || bad "rc2"
 [ "$(q 'd["keep"]')" = 1 ] && ok || bad "key lost"
 [ "$(q "d['projects']['/x']['a']")" = 2 ] && ok || bad "project lost"
 
-# 3. Usage errors.
+# 3. --bypass is opt-in; keeps other settings; backup first.
+SJ=$H/.claude/settings.json
+[ ! -e "$SJ" ] && ok || bad "settings.json written without --bypass"
+runuser -u pcfr-test -- sh -c "mkdir -p $H/.claude && echo '{\"theme\":\"dark\"}' > $SJ"
+sh "$S" --bypass pcfr-test >/dev/null && ok || bad "rc bypass"
+s() { python3 -c "import json;d=json.load(open('$SJ'));print($1)"; }
+[ "$(s 'd["permissions"]["defaultMode"]')" = bypassPermissions ] && ok || bad mode
+[ "$(s 'd["skipDangerousModePermissionPrompt"]')" = True ] && ok || bad skip
+[ "$(s 'd["theme"]')" = dark ] && ok || bad "theme lost"
+grep -q dark "$SJ.bak" && ok || bad "no backup"
+[ "$(stat -c %U "$SJ")" = pcfr-test ] && ok || bad "owner $(stat -c %U "$SJ")"
+
+# 4. Usage errors.
 sh "$S" >/dev/null 2>&1; [ $? = 2 ] && ok || bad "no arg"
 sh "$S" no-such-user >/dev/null 2>&1; [ $? = 2 ] && ok || bad "bad user"
 

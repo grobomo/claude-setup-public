@@ -41,6 +41,10 @@ folder?" for the home dir), so the owner only logs in:
     P=prepare-claude-first-run.sh
     sudo sh $P NEW_USER
 
+Optional: `sudo sh $P --bypass NEW_USER` also sets
+bypassPermissions as the default mode (Claude runs tools
+without asking). Only for an account with no sudo rights.
+
 Then, as NEW_USER: `claude`, `/login`, open the link. The login
 (OAuth in a browser) cannot be scripted. The keys it sets are not
 documented settings (copied from an onboarded account): after a

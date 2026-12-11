@@ -139,10 +139,10 @@ def shots(page, mode):
     try:
         page.wait_for_function("document.querySelectorAll('#picprev .pv').length==2",
                                timeout=60000)
-    except Exception:
+    except Exception as e:  # e: why the wait ended (CI-only failure)
         raise SystemExit("#120 no preview after %.0f s; msg=%r; "
-                         "page errors: %r" % (time.time() - t0,
-                         page.text_content("#msg"), errors))
+                         "page errors: %r; wait: %s" % (time.time() - t0,
+                         page.text_content("#msg"), errors, str(e)[:400]))
     print("#120 picture scaled in %.1f s" % (time.time() - t0))
     # PICS is private to the app; the preview srcs are the same data.
     r = page.evaluate("[...document.querySelectorAll('#picprev img')]"

@@ -14,6 +14,9 @@ a = sys.argv[1:]
 if "-X" in a and "POST" in a:
     if os.environ.get("FAKE_POST_FAIL") == "1":
         print("HTTP 502: bad gateway", file=sys.stderr); sys.exit(1)
+    if os.environ.get("FAKE_POST_SLEEP"):  # slow post: race test
+        import time; time.sleep(float(os.environ["FAKE_POST_SLEEP"]))
+        open(p + ".posts", "a").write("post\n")
     path = [x for x in a if x.startswith("repos/")][0]
     body = [x for x in a if x.startswith("body=")][0][5:]
     st["posted"].append([path.split("/")[4], body])
@@ -236,5 +239,12 @@ out=$(PAGE=2 $S collect)
 check "P1 three comments over two pages: all queued" '[[ "$out" == *"#81 comment"* ]] && [[ "$out" == *"#80 comment, #80 comment"* ]]'
 mk=$(python3 -c 'import sqlite3,sys;print(sqlite3.connect(sys.argv[1]).execute("select v from meta where k=?",("since:o/r",)).fetchone()[0])' "$SECRETARY_DB")
 check "P2 since mark moved to this run" '[[ "$mk" == 20[0-9][0-9]-* ]] && [[ "$mk" > "2026-12-10" ]] && ! python3 -c "import sqlite3,sys;sys.exit(sqlite3.connect(sys.argv[1]).execute(\"select 1 from meta where k like \x27comment:%\x27\").fetchone() is None)" "$SECRETARY_DB"'
+# Race (2026-12-10, RCA 0003): two relays at once posted one reply
+# twice (#68). With the lock: exactly one post.
+$S add-local chat "race" "y" >/dev/null; rid=$($S next | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
+$S "done" "$rid" "race reply" >/dev/null
+: > "$FAKE.posts"
+FAKE_POST_SLEEP=1 $S relay >/dev/null 2>&1 & FAKE_POST_SLEEP=1 $S relay >/dev/null 2>&1 & wait
+check "R1 two relays at once: one post" '[ "$(wc -l < "$FAKE.posts")" -eq 1 ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
