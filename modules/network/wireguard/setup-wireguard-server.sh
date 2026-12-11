@@ -9,7 +9,8 @@
 #   No key: reuse the phone key already in wg0.conf (re-run, new subnet).
 # Env: WG_NET (3 octets, default 10.20.30), WG_NAME (default
 #   claude.internal; .internal is reserved for private use by ICANN).
-# Safe to re-run (keeps the server key; replaces peer + DNS config).
+# Safe to re-run (keeps the server key and other peers; replaces
+#   the phone peer + DNS config).
 # Undo: WG_NET=OLD sh setup-wireguard-server.sh (old subnet back);
 #   systemctl disable --now wg-quick@wg0 dnsmasq;
 #   firewall-cmd --permanent --delete-zone=wg-phone;
@@ -36,7 +37,7 @@ echo "$NAME" | grep -qxE '([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]+' ||
   { echo "WG_NAME must be a DNS name, e.g. claude.internal"; exit 2; }
 K=${1:-}
 [ -n "$K" ] || [ ! -r "$D/wg0.conf" ] ||
-  K=$(awk '$1=="PublicKey"{print $3; exit}' "$D/wg0.conf")
+  K=$(awk '/^\[/{ph=0} /^# phone$/{ph=1} ph&&$1=="PublicKey"{print $3; exit}' "$D/wg0.conf")
 case $K in
   *[!A-Za-z0-9+/=]*|"") echo "Usage: sh $0 PHONE_PUBLIC_KEY (44 chars, from the app)"; exit 2 ;;
 esac
@@ -46,6 +47,20 @@ case $K in *=) ;; *) echo "Not a WireGuard key (ends with =)."; exit 2 ;; esac
 command -v wg >/dev/null || dnf -y -q install wireguard-tools
 command -v dnsmasq >/dev/null || dnf -y -q install dnsmasq
 mkdir -p "$D"; chmod 700 "$D"
+# Keep the other peers (manage-wireguard-peers.sh, #169): every
+# [Peer] block except "phone", moved to the new subnet if WG_NET
+# changed (same last number).
+X=
+if [ -r "$D/wg0.conf" ]; then
+  OLD=$(awk '$1=="Address"{print $3; exit}' "$D/wg0.conf")
+  X=$(awk -v o="${OLD%.*}." -v n="$NET." '
+    function flush() { if (keep) printf "\n%s", buf; buf = "" }
+    /^\[/ { flush(); keep = ($0 == "[Peer]") }
+    keep && /^# / && buf ~ /^\[Peer\]\n$/ && $2 == "phone" { keep = 0 }
+    keep && $1 == "AllowedIPs" && index($3, o) == 1 { $3 = n substr($3, length(o) + 1) }
+    { if (keep && NF) buf = buf $0 "\n" }
+    END { flush() }' "$D/wg0.conf")
+fi
 (
 umask 077
 [ -s "$D/wg0.key" ] || wg genkey > "$D/wg0.key"
@@ -61,6 +76,7 @@ PostUp = wg set %i private-key $D/wg0.key
 # phone
 PublicKey = $K
 AllowedIPs = $NET.2/32
+$X
 C
 )
 chmod 644 "$D/wg0.pub"

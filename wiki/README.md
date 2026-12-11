@@ -169,6 +169,7 @@ Plans
 - [Measure the user's time managing work (#139)](plans/measure-user-management-time.md) -- building
 - [One Queued column (#141)](plans/queued-column.md) -- live
 - [claude2 does real work (#107)](plans/claude2-real-work.md) -- step 1 next
+- [A WireGuard key per person (#169)](plans/wireguard-key-per-person.md) -- build next
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
