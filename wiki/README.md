@@ -176,6 +176,7 @@ Research
 - [Managing tokens: inventory and audit](research/2026-12-09-token-management.md) -- #99
 - [Several Claudes on one server](research/2026-12-09-several-claudes-one-server.md) -- #107
 - [How Claude Code works (docs only)](research/2026-12-11-how-claude-code-works.md) -- #52
+- [Open-source agents vs Claude Code](research/2026-12-11-open-source-agents.md) -- #52
 
 How-to
 - [What are CIS, SCAP, and OpenSCAP?](howto/openscap-and-cis.md)

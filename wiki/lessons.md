@@ -1830,3 +1830,15 @@ broke D4, though the guard still held.
   there" part.
 - Mutation-test the new tests: 6 of 6
   broken variants failed a test here.
+
+## Lesson: local web UIs are attack surface (#52)
+Two of four open-source agents had
+critical advisories in a local web
+server: any website the user opened
+could reach it (XSS, WebSocket hijack,
+unauthenticated command execution).
+- Check: what does the tool listen on?
+  `ss -ltnp` after starting it.
+- Want: 127.0.0.1 only, with a token.
+- comms-app already refuses to bind
+  0.0.0.0 (serve-comms-app.py).
