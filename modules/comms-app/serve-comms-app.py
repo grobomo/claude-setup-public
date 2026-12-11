@@ -1098,7 +1098,22 @@ def approvals():
     return out
 
 
-def issue_list(fresh=False):
+CLOSED_CACHE = {}
+
+
+def closed_issues(fresh=False):
+    """#161: the 100 most recently updated closed issues, one GitHub
+    read kept LIST_TTL s; only read when the app asks for done=1."""
+    c = CLOSED_CACHE.copy()
+    if fresh or not c or time.time() - c["t"] > LIST_TTL:
+        c = {"t": time.time(), "d": gh(f"repos/{REPO}/issues?state=closed"
+                                        "&sort=updated&per_page=100") or []}
+        CLOSED_CACHE.clear()
+        CLOSED_CACHE.update(c)
+    return c["d"]
+
+
+def issue_list(fresh=False, done=False):
     st = board(full=True)
     asks, issues = github_lists(fresh)
     rows = []
@@ -1120,6 +1135,11 @@ def issue_list(fresh=False):
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
     rows.sort(key=lambda r: (0, r["k"][2]) if r["dot"] else (1,) + r["k"])
+    if done:  # #161: closed issues last, newest first, never red
+        rows += [{"n": i["number"], "title": i["title"], "status": "Done",
+                  "dot": False, "lc": 0, "p": prio(i.get("labels", []), i),
+                  "new": False, "b": (i.get("body") or "")[:2000]}
+                 for i in closed_issues(fresh) if "pull_request" not in i]
     return [{k: r[k] for k in ("n", "title", "status", "dot", "lc", "p", "new", "b")} for r in rows]
 
 
@@ -1209,8 +1229,8 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark"><h1>Claude todo<button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button id="mode" class="sw" title="Dark / light"></button></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="list"></ul>
+<body data-token="{token}" class="dark"><h1>Claude todo<span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="showdone"> Show done issues (closed ones, at the end; search finds them)</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -1225,16 +1245,13 @@ body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}
 #help{position:fixed;top:.25em;right:.25em;z-index:6;width:1.4em;height:1.4em;font-size:1.6em;line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px #0005;padding:0}body.hashelp h1{margin-right:2.4em}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:6;background:var(--card);border:1px solid var(--line);border-radius:.4em;box-shadow:0 2px 6px #0005;display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden],#npics[hidden]{display:none}#npics{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#nrow{display:flex;gap:.4em}#nrow #ncreate{flex:1 1 auto}#npic{flex:0 0 auto;padding:.3em .6em;line-height:0;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#bigpic{position:fixed;inset:0;z-index:13;background:#000d;display:flex;align-items:center;justify-content:center}#bigpic img{max-width:96%;max-height:96%}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em}#chattab{position:fixed;top:.6em;right:2.8em;z-index:6;padding:.2em .6em;border:1px solid var(--line);border-radius:.3em;background:var(--card);color:var(--fg)}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:7;background:var(--card);border:1px solid var(--line);border-radius:.5em;box-shadow:0 2px 10px #0008;display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:.1em .7em;font-size:1.1em}#chatframe{flex:1;border:0;width:100%}#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:#2e5e34;color:#fff;padding:.8em 1.6em;border-radius:.5em;font-size:1.2em}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
 #chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}a{color:#6a9fe0}
-h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
+h1{font-size:1.2em;display:flex;align-items:center}#hicons{flex:1;display:flex;justify-content:center;gap:.9em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:#2e5e34;color:#fff;border:0;border-radius:.4em}
 #usage{display:block;font-size:.8em;opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 #schart{width:100%;max-width:40em;display:block}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 #cstat{font-size:.8em;opacity:.65;margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere}
-#new,#refresh,#gear{position:absolute;right:2.9em;top:-.15em;font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#new{right:4.1em}#refresh{right:5.3em}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
-.sw{position:absolute;right:0;top:.05em;width:2.6em;height:1.4em;border-radius:.7em;border:1px solid var(--line);background:var(--card);padding:0}
-.sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
-border-radius:50%;background:var(--line);transition:left .2s}body.dark .sw::after{content:"\\263E";left:1.55em}
+#new,#refresh,#gear{font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#list li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap{background:#0004;transition:none}
 .dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:.75em;padding:0 .3em;border:1px solid var(--muted);border-radius:.3em;align-self:center}
 li.grp{padding:1em .4em .3em;font-weight:bold;font-size:.85em;opacity:.7}
@@ -1289,8 +1306,9 @@ function usage(){cstat();fetch("api/usage").then(function(r){return r.json()}).t
 // GitHub's run page, where "Review deployments" approves it.
 function approve(){fetch("api/approvals").then(function(r){return r.json()}).then(function(d){var A=$("approve");A.textContent="";
  d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)})}).catch(function(){})}
+function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "api/list"+(a.length?"?"+a.join("&"):"")}
 function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&!fresh)show(JSON.parse(c));
- fetch("api/list"+(fresh?"?fresh=1":"")).then(function(r){return r.json()}).then(function(d){
+ fetch(lq(fresh)).then(function(r){return r.json()}).then(function(d){
  localStorage.setItem("list",JSON.stringify(d));show(d);if(fresh)drop()})}
 // #133: fresh list drops in from above, bottom card first.
 // Only what is on screen falls: the status lines and at most 5
@@ -1362,7 +1380,7 @@ var LASTJ="";
 var ACT=Date.now();["pointerdown","keydown","scroll"].forEach(function(e){document.addEventListener(e,function(){ACT=Date.now()},{capture:true,passive:true})});
 function active(){if(document.hidden||Date.now()-ACT>300000)return;fetch("api/active",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})}
 function live(){if(document.hidden)return;active();usage();approve();
- fetch("api/list").then(function(r){return r.json()}).then(function(d){var j=JSON.stringify(d);
+fetch(lq()).then(function(r){return r.json()}).then(function(d){var j=JSON.stringify(d);
  if(j!=localStorage.getItem("list")){localStorage.setItem("list",j);show(d)}}).catch(function(){});liveIssue()}
 function liveIssue(){if(document.hidden)return;
  var n=cur,B=$("box");if($("modal").hidden||!n||LOADING||$("comments").querySelector(".menu"))return;
@@ -1433,7 +1451,10 @@ $("send").onclick=function(){send($("text").value)};
 $("text").addEventListener("blur",function(){setTimeout(function(){if(!$("modal").hidden)window.scrollTo(0,0)},50)});
 $("text").oninput=function(){if(cur)localStorage.setItem("draft"+cur,$("text").value)};
 var M=localStorage.getItem("mode");document.body.classList.toggle("dark",M!="light");
-$("mode").onclick=function(){var d=document.body.classList.toggle("dark");localStorage.setItem("mode",d?"dark":"light")};
+$("darkmode").checked=M!="light";$("darkmode").onchange=function(){document.body.classList.toggle("dark",this.checked);localStorage.setItem("mode",this.checked?"dark":"light")};
+// #161: closed issues in the list (and search) only when asked
+var DONE=localStorage.getItem("done")=="1";$("showdone").checked=DONE;
+$("showdone").onchange=function(){DONE=this.checked;localStorage.setItem("done",DONE?"1":"0");load()};
 $("refresh").onclick=function(){load(1)};
 $("sclr").onclick=function(){$("sq").value="";filter();$("sq").focus()};
 $("sq").oninput=filter;
@@ -1695,7 +1716,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/labels":
                 return self.out(200, json.dumps(project_labels()))
             if p == "/api/list":
-                return self.out(200, json.dumps(issue_list("fresh=1" in self.path.partition("?")[2].split("&"))))
+                q = self.path.partition("?")[2].split("&")
+                return self.out(200, json.dumps(issue_list("fresh=1" in q, "done=1" in q)))
             m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 h = chat_history(m.group(1))

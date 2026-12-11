@@ -110,7 +110,14 @@ def shots(page, mode):
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     page.click("#close")
-    page.click("#gear"); snap("4-settings"); page.click("#setclose")
+    page.click("#gear"); snap("4-settings")
+    # #161: "Show done issues" adds closed #9 as Done; search finds it
+    with page.expect_response("**/api/list?done=1"):
+        page.check("#showdone")
+    page.click("#setclose")
+    page.fill("#sq", "walrus"); page.wait_for_selector("#list li:not([hidden]):has-text('shipped thing')")
+    snap("4b-done-search"); page.fill("#sq", "")
+    page.click("#gear"); page.uncheck("#showdone"); page.click("#setclose")
     # #86: search bar always there; "zebra" is only in #4's text (body).
     page.fill("#sq", "zebra"); snap("5-search")
     shown = page.evaluate("[...document.querySelectorAll('#list li:not([hidden]):not(.grp)')].map(l=>l.textContent)")

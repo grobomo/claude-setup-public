@@ -1819,3 +1819,14 @@ the run still looked fine.
 - Gotcha: `cmp` is not in minimal
   images (diffutils); compare with
   "$(cat a)" = "$(cat b)".
+
+## Lesson: a guard test can pin dead code (#163)
+Test D4 checked "no control characters
+in the CSS" AND that the sun icon
+escape was there. Removing the switch
+broke D4, though the guard still held.
+- When a feature goes, keep the guard
+  part of its tests; drop the "is it
+  there" part.
+- Mutation-test the new tests: 6 of 6
+  broken variants failed a test here.
