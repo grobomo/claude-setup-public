@@ -174,6 +174,12 @@ Plans
 - [SearXNG searches leave from home (#151)](plans/searxng-via-home.md) -- draft, waiting on answers
 - [List refreshes when the new-issue box closes (#170)](plans/comms-app-refresh-on-close.md) -- live
 - [List refreshes on any change, 5 s poll (#171)](plans/comms-app-faster-refresh.md) -- live
+- [Back goes to the previous issue (#168)](plans/back-stack.md) -- live
+- [Reactions show at once (#184)](plans/instant-reactions.md) -- live
+- [New-issue box fits the screen (#176)](plans/new-issue-box-height.md) -- live
+- [Sticky list header, search on scroll-up (#175)](plans/list-sticky-header.md) -- live
+- [Comment box grows with the text (#179)](plans/bigger-comment-box.md) -- live
+- [Secretary watches deploy runs (#180)](plans/secretary-watch-run.md) -- live
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

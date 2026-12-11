@@ -1344,7 +1344,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark"><h1>Claude todo<span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
+<body data-token="{token}" class="dark list"><h1>Claude todo<span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
@@ -1357,7 +1357,7 @@ body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d202
 html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y pinch-zoom}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}
-#totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}
+#totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}#totop span{display:none}#totop.wide{width:auto;padding:0 1em;border-radius:1.3em}#totop.wide span{display:inline;margin-right:.4em}body.list h1{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 -.5em;padding:.4em .5em}body.hashelp.list h1{margin-right:-.5em;padding-right:2.9em}body.list.sup #sbar{position:sticky;top:var(--hh,2.6em);z-index:4;background:var(--bg);padding:.3em 0}
 #help{position:fixed;top:.25em;right:.25em;z-index:11;width:1.4em;height:1.4em;font-size:1.6em;line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px #0005;padding:0}body.hashelp h1{margin-right:2.4em}
 body.hashelp #head,body.hashelp #nhead,body.hashelp #shead{padding-right:2.4em}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:12;background:var(--card);border:1px solid var(--line);border-radius:.4em;box-shadow:0 2px 6px #0005;display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden],#npics[hidden]{display:none}#npics{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#nrow{display:flex;gap:.4em}#nrow #ncreate{flex:1 1 auto}#npic{display:flex;align-items:center;justify-content:center;gap:.5em;width:100%;margin:.2em 0 .6em;padding:.5em;font-size:1.1em;border:2px dashed var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#bigpic{position:fixed;inset:0;z-index:13;background:#000d;display:flex;align-items:center;justify-content:center}#bigpic img{max-width:96%;max-height:96%}#bigpic .bx{position:absolute;top:calc(.6em + env(safe-area-inset-top));right:.6em;width:44px;height:44px;padding:0;border-radius:50%;border:2px solid #fff;background:#000a;color:#fff;font-size:1.5em;line-height:1}#npics .up img{opacity:.4}#npics .uperr img{outline:2px solid #c33}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em}#chattab{position:fixed;top:.6em;right:2.8em;z-index:11;padding:.2em .6em;border:1px solid var(--line);border-radius:.3em;background:var(--card);color:var(--fg)}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:11;background:var(--card);border:1px solid var(--line);border-radius:.5em;box-shadow:0 2px 10px #0008;display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:.1em .7em;font-size:1.1em}#chatframe{flex:1;border:0;width:100%}#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:#2e5e34;color:#fff;padding:.8em 1.6em;border-radius:.5em;font-size:1.2em}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
 #chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:0;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;box-sizing:border-box}body.chat #cfoot{margin-top:auto}body.chat #chatback{bottom:calc(var(--fh,11em) + .6em)}body.chat #totop{bottom:calc(var(--fh,11em) + 4em)}a{color:#6a9fe0}
@@ -1392,8 +1392,8 @@ body.conv #close{float:left;border:0;background:none;font-size:1.8em;line-height
 body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;padding:.45em .8em;margin:.35em 0;margin-left:auto;background:#2f7cf6;color:#fff}
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
-#back{display:none}
-#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:4px}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:.4em}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:.6em;color:var(--fg)}
+#back{display:none}#close,#back{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#close.held,#back.held{opacity:.5}
+#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:4px}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}#text{max-height:40vh;overflow-y:auto;resize:vertical}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:.4em}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:.6em;color:var(--fg)}
 body.conv #back{display:block;width:100%;box-sizing:border-box;margin:.2em 0 .3em;padding:.5em;font-size:1em;border:1px solid #fff;border-radius:.6em;background:#6b6b6b;color:#fff}
 #setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}
@@ -1458,7 +1458,7 @@ function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(pc)li.dataset.pc="
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  if(i.status=="Verify")li.appendChild(okb(i));else localStorage.removeItem("ok"+i.n);// #160, #164: sent mark ends when it leaves Verify
  if(i.status!="Done")li.appendChild(pinb(i));
- li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};T_.appendChild(li)}
+ li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);BACK=[];open_(i.n,i.title)};T_.appendChild(li)}
 // #145: pin button (right side). Saved as a GitHub label by the server.
 function pinsvg(){var N="http://www.w3.org/2000/svg",s=document.createElementNS(N,"svg"),q=document.createElementNS(N,"path");s.setAttribute("viewBox","0 0 16 16");s.setAttribute("aria-hidden","true");q.setAttribute("fill","currentColor");q.setAttribute("d","M10 1l5 5-2 1-3 3 .5 4L9 15l-3-3-4 4-1-1 4-4-3-3 1-1.5 4 .5 3-3z");s.appendChild(q);return s}
 // #160: Verify cards: one tap posts "Good, this can be closed".
@@ -1483,7 +1483,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
  while((m=re.exec(s))){f.appendChild(document.createTextNode(s.slice(i,m.index)));var a=el("a","",m[0]),g=IMGRE.exec(m[0]);
   if(g){var im=el("img","thumb");im.alt="picture";im.src="api/img/"+g[1];a.textContent="";a.appendChild(im);
    im.onerror=(function(a,t){return function(){a.textContent=t}})(a,m[0])}
-  if(m[2]&&!m[1]){a.href="#";a.onclick=(function(n){return function(e){e.preventDefault();open_(n)}})(+m[2])}
+  if(m[2]&&!m[1]){a.href="#";a.onclick=(function(n){return function(e){e.preventDefault();if(n==cur){open_(n);return}if(!$("modal").hidden)BACK.push([cur,$("title").textContent.replace(/^#\d+ /,"")]);open_(n,"")}})(+m[2])}
   else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener"}
   f.appendChild(a);i=re.lastIndex}
  f.appendChild(document.createTextNode(s.slice(i)));return f}
@@ -1491,7 +1491,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
 // reader's place (distance from the bottom) across the reload.
 var SHOW=5,MORE=0,LOADING=false,KEEPB=null;
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
-function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||""}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;
+function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
@@ -1501,7 +1501,7 @@ function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textConten
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+tm(c.at)));
  x.appendChild(links(c.body));
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
- var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0])};R.appendChild(b)});
+ var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0],b,r[1])};R.appendChild(b)});
  R.appendChild(menu(x,c));x.appendChild(R);C.appendChild(x)});
  var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK))d.ask=[];
  function okg(){if(!d.verify)return;var g=el("button","yes","Good, close it");g.title=OKT;g.onclick=function(){send(OKT)};A.appendChild(g)}// #164: first suggestion on Verify issues
@@ -1544,24 +1544,28 @@ function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=func
  var m=x.querySelector(".menu");if(m){m.remove();return}m=el("div","menu");
  function it(t,f){var i=el("button","",t);i.onclick=function(){m.remove();f()};m.appendChild(i)}
  it("Copy",function(){copyText(c.body)});
- it("Reply",function(){$("text").value="> "+c.body.split("\n").join("\n> ")+"\n\n"+$("text").value;$("text").focus()});
+ it("Reply",function(){$("text").value="> "+c.body.split("\n").join("\n> ")+"\n\n"+$("text").value;$("text").focus();grow()});
  if(c.url)it("GitHub",function(){window.open(c.url,"_blank","noopener")});
- if(c.who=="user"){it("Edit",function(){EDIT=c.id;$("text").value=c.body;$("send").textContent="Save edit";$("text").focus()});
+ if(c.who=="user"){it("Edit",function(){EDIT=c.id;$("text").value=c.body;$("send").textContent="Save edit";$("text").focus();grow()});
   if(c.id!="body")it("Delete",function(){if(confirm("Delete this message? It cannot be undone."))post("api/delete",{n:cur,id:c.id,token:T})})}
  x.appendChild(m)};return b}
 function post(u,o,f){var n=cur;$("msg").textContent="sending...";fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify(o)}).then(function(r){$("msg").textContent=r.ok?"done":"failed ("+r.status+")";if(f)f(r.ok);if(r.ok&&cur==n)open_(n)}).catch(function(){$("msg").textContent="not sent";if(f)f(false)})}
 // #131: after a good reply or edit the box is empty and its draft
 // gone (typing an edit saved a draft that the reload put back).
-function cleared(n){$("text").value="";localStorage.removeItem("draft"+n);$("text").blur()}
+function grow(){var t=$("text");t.style.height="";if(t.scrollHeight)t.style.height=Math.min(t.scrollHeight+2,innerHeight*.4)+"px"}
+function cleared(n){$("text").value="";localStorage.removeItem("draft"+n);$("text").blur();grow()}
 var GOOD=/^(a\) )?(yes|ok|good|done|works|loads|fixed|approve)/,BAD=/^(no|broken|bad|fails|still fails|not now|reject)/;
 function tone(t){return GOOD.test(t)?"yes":BAD.test(t)?"no":"mid"}
 var RE=[["+1","\u{1F44D}"],["-1","\u{1F44E}"],["laugh","\u{1F604}"],["hooray","\u{1F389}"],
  ["confused","\u{1F615}"],["heart","\u{2764}\u{FE0F}"],["rocket","\u{1F680}"],["eyes","\u{1F440}"]];
-function react(id,what){var st=$("box").scrollTop;$("msg").textContent="sending...";
- fetch("api/react",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({n:cur,id:id,content:what,token:T})}).then(function(r){
- $("msg").textContent=r.ok?"":"failed ("+r.status+")";if(r.ok)open_(cur,undefined,st)})}
+function react(id,what,b,e){var st=$("box").scrollTop,o=b.textContent,w=b.className;
+  // #184: show the count at once, undo it if the post fails
+  if(w!="on"){b.className="on";b.textContent=e+" "+((+o.split(" ")[1]||0)+1)}$("msg").textContent="";
+  fetch("api/react",{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({n:cur,id:id,content:what,token:T})}).then(function(r){
+  if(!r.ok)throw r.status;open_(cur,undefined,st)}).catch(function(x){
+  b.className=w;b.textContent=o;$("msg").textContent="failed ("+x+")"})}
 function keep(n,text){if(!$("text").value.trim())$("text").value=text;localStorage.setItem("draft"+n,$("text").value)}
 // #120: pictures (up to 5) from the library or the clipboard; each
 // scaled down on the phone (also drops EXIF) to the server's 1 MB limit.
@@ -1588,7 +1592,7 @@ function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null;if(!text.
  // #101: show the answer and hide the buttons at once, not after the
  // post and reload (~2 s); on failure the bubble goes, text is kept.
  $("ask").textContent="";var P=el("div","c user pend");P.appendChild(el("small","","user sending..."));P.appendChild(links(text+(pic?"\n["+pic.length+" picture"+(pic.length>1?"s]":"]"):"")));
- $("comments").appendChild(P);$("text").value="";$("box").scrollTop=$("box").scrollHeight;
+ $("comments").appendChild(P);$("text").value="";grow();$("box").scrollTop=$("box").scrollHeight;
  function gone(){P.remove();keep(n,text)}
  fetch(pic?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify(pic?{n:n,text:text,pngs:pic,token:T}:{n:n,text:text,token:T})}).then(function(r){
@@ -1596,6 +1600,7 @@ function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null;if(!text.
  else{gone();$("msg").textContent="failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){gone();$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
+$("text").addEventListener("input",grow);$("text").addEventListener("focus",grow);
 // #103: iOS shifts the page for the keyboard and may not shift it
 // back; the fixed modal then hides its top bar. Reset on blur.
 $("text").addEventListener("blur",function(){setTimeout(function(){if(!$("modal").hidden)window.scrollTo(0,0)},50)});
@@ -1620,7 +1625,15 @@ $("gear").onclick=function(){if($("setmodal").hidden){Y=window.scrollY;document.
 $("setclose").onclick=function(){$("setmodal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y)};
 $("new").onclick=function(){openNewIssue("stay")};// #142: form in help.js
 addEventListener("issuecreated",function(){load()});addEventListener("newclosed",function(){load(1)});
-$("close").onclick=function(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load()};
+// #168: an issue link inside an issue pushes the one you were on,
+// back (side or bottom) returns to it. Hold back 1 s = the list.
+var BACK=[],HELD=false;
+function closeSheet(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load()}
+$("close").onclick=function(){if(HELD){HELD=false;return}if(BACK.length){var p=BACK.pop();open_(p[0],p[1]);return}closeSheet()};
+function hold(id){var b=$(id),t=null;function up(){if(t){clearTimeout(t);t=null}b.classList.remove("held")}
+ b.addEventListener("pointerdown",function(){HELD=false;b.classList.add("held");t=setTimeout(function(){t=null;HELD=true;BACK=[];b.classList.remove("held");closeSheet()},1000)});
+ ["pointerup","pointercancel","pointerleave"].forEach(function(e){b.addEventListener(e,up)})}
+hold("close");hold("back");
 // #91: pull a sheet down from its top to close it.
 function swipe(b,c){var B=$(b),y0=null,dy=0;
  B.addEventListener("touchstart",function(e){y0=B.scrollTop>0?null:e.touches[0].clientY;dy=0},{passive:true});
@@ -1642,9 +1655,14 @@ addEventListener("message",function(e){var n=e.origin===location.origin&&e.data&
 TOP_JS = r"""(function(){var b=document.createElement("button");b.id="totop";
 b.title="Back to top";b.setAttribute("aria-label","Back to top");
 b.innerHTML='<svg width="1.2em" height="1.2em" viewBox="0 0 16 16"><path d="M3 10.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
-function s(){b.hidden=scrollY<300}
+b.innerHTML='<span>back to top</span>'+b.innerHTML;
+// #175: direction with an 8 px dead zone (headroom.js tolerance)
+var Y=scrollY,B=document.body,h=document.querySelector("body.list h1");
+function hh(){if(h)B.style.setProperty("--hh",h.offsetHeight+"px")}
+function s(){var y=scrollY,d=y-Y;b.hidden=y<300;if(y<=0){d=-1}else if(Math.abs(d)<8)return;
+Y=y;b.classList.toggle("wide",d<0);B.classList.toggle("sup",d<0&&y>0)}
 b.onclick=function(){scrollTo({top:0,behavior:"smooth"})};
-addEventListener("scroll",s,{passive:true});s();document.body.appendChild(b)})();"""
+addEventListener("scroll",s,{passive:true});addEventListener("resize",hh);hh();s();B.appendChild(b)})();"""
 
 
 # #142: floating "?" on every page: open chat (panel) or submit
@@ -1661,7 +1679,7 @@ var tab=mk("button","chattab","chat"),pan=mk("div","chatpanel"),ph=mk("div","cph
 var pm=mk("button","cpmin","_"),px=mk("button","cpx","x");tab.hidden=true;pan.hidden=true;
 pm.title="Minimize";px.title="Close";ph.appendChild(mk("b","","Receptionist"));ph.appendChild(pm);ph.appendChild(px);pan.appendChild(ph);
 var nm=mk("div","newmodal"),sent=mk("div","sent","Sent");nm.hidden=true;sent.hidden=true;
-nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea><label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture</span></button><input id="npicf" type="file" accept="image/*" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
+nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="4" placeholder="Details (optional)"></textarea><label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture</span></button><input id="npicf" type="file" accept="image/*" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
 [q,menu,tab,pan,nm,sent].forEach(function(e){B.appendChild(e)});B.classList.add("hashelp");
 function chat(){if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1";pan.appendChild(fr)}
  pan.hidden=false;tab.hidden=true;menu.hidden=true}

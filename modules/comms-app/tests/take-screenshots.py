@@ -73,7 +73,16 @@ def shots(page, mode):
     if not page.evaluate("document.getElementById('usage')"
                          ".classList.contains('drop')"):
         raise SystemExit("reload: status lines did not drop")
-    page.click("#new"); snap("2-new-issue"); page.click("#newclose")
+    page.click("#new"); snap("2-new-issue");     # #176: on a short phone screen (browser bars take ~240 px
+    # of 844) Create shows without scrolling.
+    page.set_viewport_size({"width": 390, "height": 600})
+    page.wait_for_timeout(200)
+    r = page.evaluate("[document.getElementById('ncreate')"
+                      ".getBoundingClientRect().bottom,innerHeight]")
+    page.set_viewport_size({"width": 390, "height": 844})
+    if r[0] > r[1]:
+        raise SystemExit("#176 Create below the fold: %r" % r)
+    page.click("#newclose")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread")
     # #121: a reaction count must fit its button (no overlap).
@@ -119,6 +128,25 @@ def shots(page, mode):
         raise SystemExit("Claude's message editable: %r" % got)
     with page.expect_request("**/api/issue/4"):
         page.click("#comments a >> text=#4")
+    # #168: back returns to the issue the link was tapped in (#2);
+    # back again closes; holding back 1 s goes straight to the list.
+    page.wait_for_selector("#title >> text=/^#4/")
+    page.click("#close")
+    page.wait_for_selector("#comments >> text=mine")
+    if (page.is_hidden("#modal")
+            or not page.text_content("#title").startswith("#2 needs you")):
+        raise SystemExit("#168 back: %r" % page.text_content("#title"))
+    page.click("#close")
+    if not page.is_hidden("#modal"):
+        raise SystemExit("#168 second back did not close")
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments >> text=mine")
+    page.click("#comments a >> text=#4")
+    page.wait_for_selector("#title >> text=/^#4/")
+    page.hover("#close"); page.mouse.down(); page.wait_for_timeout(1200)
+    page.mouse.up()
+    if not page.is_hidden("#modal"):
+        raise SystemExit("#168 hold 1 s did not go to the list")
     page.goto(base + "/"); page.wait_for_selector("#list li")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
@@ -235,6 +263,23 @@ def shots(page, mode):
         page.wait_for_timeout(100)
     else:
         raise SystemExit("back-to-top did not reach the top")
+    # #175: down hides search under the sticky title; up brings
+    # search back below it and widens back-to-top.
+    page.evaluate("scrollTo(0,1200)"); page.wait_for_timeout(300)
+    page.evaluate("scrollTo(0,1600)"); page.wait_for_timeout(300)
+    g = page.evaluate("""[document.querySelector('body.list h1').getBoundingClientRect().top,
+      document.querySelector('#sbar').getBoundingClientRect().bottom,
+      document.querySelector('#totop').className]""")
+    if abs(g[0]) > 1 or g[1] > 0 or g[2] == "wide":
+        raise SystemExit("#175 scroll down wrong: %r" % g)
+    page.evaluate("scrollTo(0,1400)"); page.wait_for_timeout(300)
+    g = page.evaluate("""[document.querySelector('body.list h1').getBoundingClientRect().bottom,
+      document.querySelector('#sbar').getBoundingClientRect().top,
+      document.querySelector('#totop').getBoundingClientRect().width]""")
+    snap("7b-scroll-up")
+    if abs(g[1] - g[0]) > 2 or g[2] < 80:
+        raise SystemExit("#175 scroll up wrong: %r" % g)
+    page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
     # #86: x in a gray circle clears the search box.
     page.fill("#sq", "zz")
     page.wait_for_selector("#sclr:not([hidden])"); snap("8-search-x")
@@ -255,6 +300,17 @@ def shots(page, mode):
     # #103: after Send both back buttons must still be on screen.
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
+    # #179: the reply box grows with the text, up to 40% of the screen.
+    hh = "document.querySelector('#text').offsetHeight"
+    h0 = page.evaluate(hh)
+    page.fill("#text", "line\n" * 30)
+    h1 = page.evaluate(hh)
+    if not h0 < h1 <= 844 * .4 + 3:
+        raise SystemExit(f"reply box did not grow to the cap: {h0} -> {h1}")
+    snap("10a-tall-reply")
+    page.fill("#text", "")
+    if page.evaluate(hh) > h0 + 2:
+        raise SystemExit("reply box did not shrink when cleared")
     page.fill("#text", "a test reply"); page.click("#send")
     page.wait_for_timeout(1500); snap("10-conv-sent")
     for b in ("#close", "#back"):
@@ -409,6 +465,25 @@ def shots(page, mode):
         raise SystemExit("#122 reaction moved the thread: %r %r"
                          % (r, page.evaluate("window.LG")))
     page.evaluate(f"{G}('comments').style.minHeight=''")
+    # #184: the count shows at once and is undone if the post
+    # fails. Fake c0 has no id (react -> 400); react fetches
+    # are slowed so the in-between state can be read.
+    page.evaluate("window.F2=window.fetch;window.fetch=function(u,o)"
+                  "{return /react/.test(u)?new Promise(function(k)"
+                  "{setTimeout(k,800)}).then(function(){return F2(u,o)})"
+                  ":F2(u,o)}")
+    b = ".c:has-text('c0') .re button >> nth=0"
+    t0 = page.inner_text(b)
+    page.click(b)
+    t1 = page.inner_text(b)
+    page.wait_for_selector("#msg >> text=/^failed/")
+    t2 = page.inner_text(b)
+    page.evaluate("window.fetch=window.F2")
+
+    def cnt(t):
+        return int((t.split() + ["0"])[1])
+    if cnt(t1) != cnt(t0) + 1 or t2 != t0:
+        raise SystemExit("#184 instant reaction: %r" % [t0, t1, t2])
     page.click("#back")
     page.evaluate("localStorage.removeItem('conv')")
     # #125: a picture link in a comment shows as a thumbnail.

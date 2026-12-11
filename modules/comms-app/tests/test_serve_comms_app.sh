@@ -78,10 +78,13 @@ check "QN2 X skips a question, remembered per question (#113)" 'J=$(curl -s $U/a
 check "CV4 reply bar flush with the bottom, no gap (#103)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#box{padding-bottom:0}#foot{position:sticky;bottom:0"* && "$C" == *"env(safe-area-inset-bottom)"* ]]'
 check "CV3 reply box, Back and Send pinned to the bottom of the issue page (#100)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); [[ "$P" == *"<div id=\"foot\"><div id=\"picprev\" hidden>"*"</div><textarea id=\"text\""* && "$C" == *"#foot{position:sticky;bottom:0"* && "$C" == *"#frow{display:flex"* ]]'
 check "HL1 wiki/sketch/chat links in own row, not in h1 (one line)" 'P=$(curl -s $U/); [[ "$P" == *"</h1><nav id=\"links\"><a id=\"wikilink\" href=\"wiki/\">wiki</a> <a id=\"sketchlink\" href=\"sketch\">sketch</a> <a id=\"chatlink\" href=\"chat\">chat</a></nav>"* && "$P" != *"<h1>Claude todo <a"* ]] && curl -s $U/app.css | grep -q "#links a{"'
-check "TT1 top.js: button shows after scroll, taps to top (#95)" 'J=$(curl -s $U/top.js); [[ "$J" == *"b.id=\"totop\""* && "$J" == *"b.hidden=scrollY<300"* && "$J" == *"scrollTo({top:0,behavior:\"smooth\"})"* && "$J" == *"aria-label"* ]]'
+check "TT1 top.js: button shows after scroll, taps to top (#95)" 'J=$(curl -s $U/top.js); [[ "$J" == *"b.id=\"totop\""* && "$J" == *"b.hidden=y<300"* && "$J" == *"scrollTo({top:0,behavior:\"smooth\"})"* && "$J" == *"aria-label"* ]]'
 check "TT2 list, chat and sketch load top.js" 'n=0; for q in / /chat /sketch; do curl -s $U$q | grep -q "<script src=\"top.js\"></script>" && n=$((n+1)); done; [ $n = 3 ]'
 check "TT3 css: fixed lower right, under sheets" 'curl -s $U/app.css | grep -q "#totop{position:fixed;right:1em;bottom:1.5em;z-index:5"'
 check "TT4 break: top.js is JS, near path 404" '[ "$(curl -s -o /dev/null -w "%{content_type}" $U/top.js)" = "text/javascript; charset=utf-8" ] && [ "$(curl -s -o /dev/null -w "%{http_code}" $U/top.jsx)" = 404 ]'
+check "FH1 list header sticks; search back on scroll up (#175)" 'C=$(curl -s $U/app.css); curl -s $U/ | grep -q "class=\"dark list\"><h1>" && [[ "$C" == *"body.list h1{position:sticky;top:0;"* && "$C" == *"body.list.sup #sbar{position:sticky;top:var(--hh,2.6em);"* ]]'
+check "FH2 scroll up: back-to-top grows a label (#175)" 'J=$(curl -s $U/top.js); [[ "$J" == *"<span>back to top</span>"* && "$J" == *"Math.abs(d)<8)return"* && "$J" == *"b.classList.toggle(\"wide\",d<0)"* && "$J" == *"B.classList.toggle(\"sup\",d<0&&y>0)"* ]] && curl -s $U/app.css | grep -q "#totop span{display:none}#totop.wide{width:auto"'
+check "GR1 reply box grows with the text up to 40% of the screen (#179)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"Math.min(t.scrollHeight+2,innerHeight*.4)"* && "$J" == *"addEventListener(\"input\",grow)"* && "$C" == *"#text{max-height:40vh;overflow-y:auto"* ]]'
 check "SW1 swipe down closes all three sheets (#91)" 'J=$(curl -s $U/app.js); [[ "$J" == *"swipe(\"box\",\"close\")"* && "$J" == *"swipe(\"newbox\",\"newclose\")"* && "$J" == *"swipe(\"setbox\",\"setclose\")"* ]]'
 check "SW2 only when scrolled to top; past 138px (90 + 0.5 in, #124) it closes, else snaps back" 'J=$(curl -s $U/app.js); [[ "$J" == *"function swipe("*"scrollTop>0"*"dy>138"*".click()"* && "$J" == *"style.transform=\"\""* ]]'
 check "TF1 tapped issue darkens for half a second (#93)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"li.classList.add(\"tap\");setTimeout(function(){li.classList.remove(\"tap\")},500)"* && "$C" == *"#list li.tap,#pins li.tap{background:"* ]]'
@@ -91,7 +94,7 @@ check "HB2 header icons in one group, centered in the free space, no right pile 
 check "ER1 reactions: one line, shrink by content (#94,#121)" 'C=$(curl -s $U/app.css); [[ "$C" == *".re{display:flex;flex-wrap:nowrap;gap:.2em}"* && "$C" == *".re button{flex:1 1 auto;min-width:0;"*"font-size:.85em"* ]]'
 check "TP1 tap opens the sheet at once, loading text (#93)" 'J=$(curl -s $U/app.js); O=${J#*function open_(n,t,st)\{}; [[ "$J" == *"open_(i.n,i.title)"* && "${O%%fetch(*}" == *"loading..."*"\$(\"modal\").hidden=false"* ]]'
 check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS keyboard)" 'curl -s $U/help.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"function open(\"); h=s[i:s.index(\"window.openNewIssue\",i)]; f=h.find(\"ntitle\\\").focus()\"); sys.exit(not(0<=f<h.find(\"fetch(\")))"'
-check "G3 #127: dot if Claude's newest unseen (any column); open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.lc&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?\"dot\":\"nodot\""* && "$J" == *"function open_(n,t,st){seen(n);"* && "$J" == *"onclick=function(){seen(cur);"* ]]'
+check "G3 #127: dot if Claude's newest unseen (any column); open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.lc&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?\"dot\":\"nodot\""* && "$J" == *"function open_(n,t,st){seen(n);"* && "$J" == *"function closeSheet(){seen(cur);"* ]]'
 check "G3b #127: first load marks cards outside Needs you read" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(!localStorage.getItem(\"seen2\")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem(\"seen\"+i.n,String(i.lc))});localStorage.setItem(\"seen2\",\"1\")}"* ]]'
 check "G3c #131: good edit and reply clear box and draft" 'J=$(curl -s $U/app.js); [[ "$J" == *"function cleared(n){\$(\"text\").value=\"\";localStorage.removeItem(\"draft\"+n);"* && "$J" == *"Send\";cleared(n);post(\"api/edit\""* && "$J" == *"\"sent\";cleared(n);"* ]]'
 check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var h=i.dot?\"Needs you\":(i.status||\"Queued\");if(h!=g)"* && "$J" != *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
@@ -141,6 +144,8 @@ out=$(rp "{\"n\":2,\"id\":777,\"content\":\"heart\",\"token\":\"$TOK\"}")
 check "R5 react on a comment: posted to its reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/comments/777/reactions" "$POSTED" && grep -q "content=heart" "$POSTED"'
 out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
 check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
+check "NB1 new-issue details box 4 rows: Create fits (#176)" 'curl -s $U/help.js | grep -q "<textarea id=\"nbody\" rows=\"4\""'
+check "RI1 reaction count shows at once, undone on failure (#184)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'react(c.id,r[0],b,r[1])'"'"'* && "$J" == *'"'"'if(w!="on"){b.className="on";b.textContent=e+" "+((+o.split(" ")[1]||0)+1)}'"'"'* && "$J" == *'"'"'if(!r.ok)throw r.status;open_(cur,undefined,st)}).catch(function(x){'"'"'* && "$J" == *'"'"'b.className=w;b.textContent=o;'"'"'* ]]'
 check "R8 all 8 reactions under each comment; answer buttons colored green/red/yellow" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:#a8862a"'
 # #102: "..." menu: edit/delete own messages only
 ep() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$2" "$U/api/$1"; }
@@ -414,7 +419,7 @@ check "U9 client: upload on attach, faded until done, x unuploads, Create waits"
 check "U10 big view: X in a circle, top right, 44 px (#143)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"bx=mk(\"button\",\"\",\"x\");bx.className=\"bx\""* && "$J" == *"v.appendChild(bx)"* && "$C" == *"#bigpic .bx{position:absolute;top:calc(.6em + env(safe-area-inset-top));right:.6em;width:44px;height:44px;"*"border-radius:50%"* ]]'
 rm -f "$POSTED"
 
-check "D1 dark by default, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
+check "D1 dark by default, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark list\"" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 check "D4 CSS has no control characters (escapes survive)" '! curl -s $U/app.css | LC_ALL=C grep -q -P "[\x00-\x08]"'
 
@@ -707,5 +712,8 @@ check "OK6 it comes before question buttons and survives skip (#164)" 'J=$(curl 
 check "OK7 check mark is centered in its row like the pin (#164)" 'C=$(curl -s $U/app.css); [[ "$C" == *".okb{flex:none;align-self:center;"* ]]'
 check "PN7 pin tap: instant on/busy + aria-pressed, undo on error (#145)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'b.disabled=true;b.classList.toggle("on",!i.pin);b.classList.add("busy");b.setAttribute("aria-pressed",!i.pin)'"'"'* && "$J" == *'"'"'b.classList.remove("busy");b.classList.toggle("on",!!i.pin)'"'"'* ]]'
 check "PN8 pin busy pulse; none with reduced motion (#145)" 'C=$(curl -s $U/app.css); [[ "$C" == *".pin.busy{animation:pinb"* && "$C" == *"@media (prefers-reduced-motion:reduce){.pin.busy{animation:none}}"* ]]'
+check "BK1 #168: link in an issue pushes it; back pops it" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(n==cur){open_(n);return}if(!\$(\"modal\").hidden)BACK.push([cur,"* && "$J" == *"]);open_(n,\"\")}"* && "$J" == *"var p=BACK.pop();open_(p[0],p[1]);return}closeSheet()"* && "$J" == *"replace(/^#\d+ /,\"\")"* ]]'
+check "BK2 #168: hold back 1 s = list; both buttons" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"HELD=true;BACK=[];"* && "$J" == *"},1000)"* && "$J" == *"hold(\"close\");hold(\"back\")"* && "$C" == *"#close.held,#back.held{opacity:.5}"* ]]'
+check "BK3 #168: opening from the list clears the stack" '[[ "$(curl -s $U/app.js)" == *"BACK=[];open_(i.n,i.title)}"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

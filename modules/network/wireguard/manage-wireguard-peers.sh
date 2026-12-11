@@ -15,6 +15,8 @@
 #   line). The phone makes its own key: only the public
 #   key comes here.
 # Undo: sh manage-wireguard-peers.sh remove NAME
+# Settings: WG_ENDPOINT = public address for the printed
+#   Endpoint (default: the server's outside source address).
 # Test hooks: WG_DIR, WG_BIN (folder of fake tools),
 #   WG_TEST_NOROOT=1.
 set -eu
@@ -100,10 +102,24 @@ add)
   printf '\n[Peer]\n# %s\nPublicKey = %s\nAllowedIPs = %s/32\n' \
     "$N" "$K" "$IP" >> "$T/$IF.conf"
   commit "$T/$IF.conf" wg set $IF peer "$K" allowed-ips "$IP/32"
-  echo "OK: $N added at $IP. For $N's phone app:"
-  echo "  server public key: $(cat "$D/$IF.pub" 2>/dev/null)"
-  echo "  Address: $IP/32  DNS: $NET.1"
-  echo "  AllowedIPs: $NET.1/32  port: 51820"
+  PORT=$(awk '$1=="ListenPort"{print $3; exit}' "$C")
+  # Endpoint: WG_ENDPOINT, else this server's own source address
+  # for outside traffic (192.0.2.1 is a documentation address:
+  # only the route is looked up, nothing is sent).
+  H=${WG_ENDPOINT:-$(ip -4 route get 192.0.2.1 2>/dev/null |
+    awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')}
+  echo "OK: $N added at $IP."
+  echo "For $N's WireGuard app (type as shown;"
+  echo "names match the app's screens):"
+  echo "  Interface"
+  echo "    Addresses:   $IP/32"
+  echo "    DNS servers: $NET.1"
+  echo "  Peer: Public key ="
+  echo "    $(cat "$D/$IF.pub" 2>/dev/null)"
+  echo "    Endpoint:    ${H:-SERVER_PUBLIC_IP}:${PORT:-51820}"
+  echo "    Allowed IPs: $NET.1/32"
+  [ -n "$H" ] || echo "(Endpoint: use the server's public" \
+    "address; set WG_ENDPOINT next time.)"
   echo "Cut off: sh $0 remove $N"
   ;;
 remove)

@@ -22,6 +22,12 @@ Test: emulate `reduced_motion="reduce"` and check `animationName` is `none`.
 
 The user reads on a phone. Tap targets at least 44 px ([Apple HIG](https://developer.apple.com/design/tips)); no hover-only controls; nothing that needs a desktop.
 
+## Text boxes grow with the text (#179)
+
+A fixed two-line box hides most of a long reply, so editing means scrolling inside a tiny window. Let the box grow with its content up to a cap (40% of the screen), then scroll inside it; shrink it again when it is emptied. Measure only when visible: a hidden box reports height 0.
+
+Test: type 30 lines, check the height grew and stayed under the cap; clear, check it shrank.
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

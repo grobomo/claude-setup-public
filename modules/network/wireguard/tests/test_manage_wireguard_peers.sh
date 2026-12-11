@@ -26,6 +26,8 @@ echo "wg-quick \$*" >> "$T/calls"
 case \$2 in */wg0.conf) ;; *) exit 1;; esac
 [ "\${WGQ_FAIL:-}" != 1 ]
 F
+# Fake ip: route lookup answers with a documentation address.
+printf '#!/bin/sh\necho "192.0.2.1 via 203.0.113.1 dev eth0 src 203.0.113.5 uid 0"\n' > "$T/bin/ip"
 for t in firewall-cmd systemctl dnf; do printf '#!/bin/sh\n' > "$T/bin/$t"; done
 chmod +x "$T/bin/"*
 export WG_DIR=$T/wg WG_BIN=$T/bin WG_TEST_NOROOT=1 DNSMASQ_DIR=$T/dnsmasq.d
@@ -37,7 +39,9 @@ sh "$S" $P >/dev/null 2>&1
 : > "$T/calls"
 
 out=$(sh "$M" add user2 $U 2>&1); rc=$?
-check "1 add: .3, named block, live wg set, prints phone settings" '[ $rc -eq 0 ] && grep -qx "# user2" "$C" && grep -A2 -x "# user2" "$C" | grep -qx "AllowedIPs = 10.20.30.3/32" && grep -qx "wg set wg0 peer $U allowed-ips 10.20.30.3/32" "$T/calls" && [[ "$out" == *"Address: 10.20.30.3/32"* ]] && [[ "$out" == *SERVERPUB* ]]'
+check "1 add: .3, named block, live wg set, prints phone settings" '[ $rc -eq 0 ] && grep -qx "# user2" "$C" && grep -A2 -x "# user2" "$C" | grep -qx "AllowedIPs = 10.20.30.3/32" && grep -qx "wg set wg0 peer $U allowed-ips 10.20.30.3/32" "$T/calls" && [[ "$out" == *"added at 10.20.30.3."* ]] && [[ "$out" == *SERVERPUB* ]]'
+check "1b add prints the ready block: endpoint, port, key (#169)" '[[ "$out" == *"Addresses:   10.20.30.3/32"* && "$out" == *"DNS servers: 10.20.30.1"* && "$out" == *"Endpoint:    203.0.113.5:51820"* && "$out" == *"Allowed IPs: 10.20.30.1/32"* && "$out" == *"    SERVERPUB"* ]]'
+
 check "2 config checked by wg-quick strip, mode 600, phone kept" 'grep -q "wg-quick strip .*/wg0.conf" "$T/calls" && [ "$(stat -c %a "$C")" = 600 ] && grep -qx "PublicKey = $P" "$C"'
 cp "$C" "$T/before"
 out=$(sh "$M" add user2 $V 2>&1); rc=$?
@@ -83,6 +87,12 @@ out=$(sh "$M" remove user2 2>&1); awk '/^\[Peer\]/{p++} p!=1' "$C" > "$T/x"
 printf '\n[Peer]\n# phone\nPublicKey = %s\nAllowedIPs = 10.66.66.2/32\n' $P >> "$T/x"; cp "$T/x" "$C"
 out=$(WG_NET=10.66.66 sh "$S" 2>&1); rc=$?
 check "17 re-run reads the phone key from the phone block" '[ $rc -eq 0 ] && grep -A1 -x "# phone" "$C" | grep -qx "PublicKey = $P" && grep -A1 -x "# user3" "$C" | grep -qx "PublicKey = $V"'
+X=user4user4user4user4user4user4user4user4abc=
+out=$(WG_ENDPOINT=vpn.example.org sh "$M" add user4 $X 2>&1); rc=$?
+check "17b WG_ENDPOINT wins over the route lookup (#169)" '[ $rc -eq 0 ] && [[ "$out" == *"Endpoint:    vpn.example.org:51820"* ]]'
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/ip"
+out=$(sh "$M" add user5 user5user5user5user5user5user5user5user5abc= 2>&1); rc=$?
+check "17c no route: placeholder plus a hint (#169)" '[ $rc -eq 0 ] && [[ "$out" == *"SERVER_PUBLIC_IP:51820"* && "$out" == *WG_ENDPOINT* ]]'
 rm "$C"; out=$(sh "$M" list 2>&1); rc=$?
 check "18 no config: clear refusal" '[ $rc -eq 2 ] && [[ "$out" == *setup-wireguard-server* ]]'
 echo "---"; echo "passed $pass, failed $fail"

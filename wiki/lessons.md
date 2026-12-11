@@ -2047,3 +2047,15 @@ A text mutant that replaces the first match can change a different occurrence (h
 
 ## Lesson: run the whole suite on a scratch copy, not just the new checks (#168)
 Building in a scratch copy, only the new checks were in mind; the full suite caught three old traps: a `//` comment ending in `;` (breaks when lines join, #144), `wait_for_function` in Playwright (the app's CSP blocks eval, #120), and a renamed function an older check looked for. The scratch copy also needs its sibling modules (here a symlink to `agent-firewall`), or every check fails for an unrelated reason.
+
+## Lesson: never hand-split a key; give the one-line copy (#169)
+Splitting a 44-character WireGuard key over two lines to fit the phone width dropped a character, and the user would have typed a broken key. Pattern: secrets and keys always go on one line (the width rule bends for them), copied from the tool's own output, and checked against it (`echo -n "$K" | wc -c`, same as the source). Better still: the tool prints the whole block to type, so nothing is copied by hand.
+
+## Lesson: a scroll-direction check needs a dead zone (#175)
+Fingers and momentum scrolling make tiny back-and-forth moves, so a raw "up or down" flag flickers. Pattern (headroom.js "tolerance"): ignore moves under about 8 px and only then update the last position; at the very top, always count as "up".
+
+## Lesson: a dedup can hide a state bug from the tests (#180)
+A watch that never ended (`done` stuck at 0) still produced no repeat messages, because the message key deduplicates them, so a test that only counts messages passed. Pattern: also assert the state itself (here `runs.done = 1`), not only the visible output.
+
+## Lesson: a hidden element measures 0 (#179)
+Auto-growing a text box sets its height from `scrollHeight`; if the box is still hidden (dialog not open yet), that is 0, and the box would shrink to nothing. Pattern: reset to the CSS default first and only set a height when the measured value is above 0.
