@@ -1671,3 +1671,33 @@ in the chat into its files. Test both: the rule text and the data.
 - A temporary move (focus) should
   remember where the card came from
   and put it back.
+
+## Lesson: one suite at a time (#149)
+The comms-app tests bind a fixed port
+(18089). I ran them in a work copy
+while a ship ran the same suite. Both
+fought for the port; the ship saw
+"000" (no reply) and stopped before
+the push.
+- Rule: while a ship runs, edit and
+  read, but run no port-bound tests.
+- Check: ship log says "NOT pushed";
+  rerun the ship alone.
+
+## Lesson: anchor substring checks (#133)
+A test looked for `c++<5` in app.js.
+The mutant `c++<50` still contained
+it, so the mutant lived.
+- Rule: end the expected text at a
+  delimiter, e.g. `c++<5)`.
+- Check: mutate a number to a longer
+  one; the test must fail.
+
+## Lesson: merge an old work copy (#149)
+w149 was copied before a ship changed
+the same files. Copying it back would
+have undone #132 #142 #150.
+- Rule: diff work copy vs its base and
+  vs live; carry only your own hunks.
+- Check: `diff -rq` work copy vs live;
+  every differing file is explained.

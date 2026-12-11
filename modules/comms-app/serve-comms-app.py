@@ -1093,16 +1093,20 @@ def issue_list(fresh=False):
             continue
         s = norm_status(st.get(i["number"], ""))
         ask, lc = asks.get(i["number"], (False, 0))
+        # #149: new = Queued, no comments yet (my triage reply clears it)
+        new = s == "Queued" and i.get("comments") == 0
         # #127: "Needs you" = an open question OR the Waiting column.
         rows.append({"n": i["number"], "title": i["title"], "status": s,
                      "dot": ask or s == "Waiting on user", "lc": lc,
                      "p": prio(i.get("labels", []), i),  # #134: shown left of the title
-                     "k": (ORDER.get(s, ORDER["Queued"]), prio(i.get("labels", []), i)),
+                     "new": new,  # #149: first in Queued, tagged
+                     "k": (ORDER.get(s, ORDER["Queued"]), not new,
+                           prio(i.get("labels", []), i)),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
-    rows.sort(key=lambda r: (0, r["k"][1]) if r["dot"] else (1,) + r["k"])
-    return [{k: r[k] for k in ("n", "title", "status", "dot", "lc", "p", "b")} for r in rows]
+    rows.sort(key=lambda r: (0, r["k"][2]) if r["dot"] else (1,) + r["k"])
+    return [{k: r[k] for k in ("n", "title", "status", "dot", "lc", "p", "new", "b")} for r in rows]
 
 
 # #126: the app polls the open issue every 5 s. Tabs share this cache;
@@ -1205,7 +1209,7 @@ html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}
-#help{position:fixed;top:.4em;right:.4em;z-index:6;width:2em;height:2em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px #0005;padding:0}body.hashelp h1{margin-right:2.4em}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:6;background:var(--card);border:1px solid var(--line);border-radius:.4em;box-shadow:0 2px 6px #0005;display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden]{display:none}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em}#chattab{position:fixed;top:.6em;right:2.8em;z-index:6;padding:.2em .6em;border:1px solid var(--line);border-radius:.3em;background:var(--card);color:var(--fg)}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:7;background:var(--card);border:1px solid var(--line);border-radius:.5em;box-shadow:0 2px 10px #0008;display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:.1em .7em;font-size:1.1em}#chatframe{flex:1;border:0;width:100%}#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:#2e5e34;color:#fff;padding:.8em 1.6em;border-radius:.5em;font-size:1.2em}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
+#help{position:fixed;top:.25em;right:.25em;z-index:6;width:1.4em;height:1.4em;font-size:1.6em;line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px #0005;padding:0}body.hashelp h1{margin-right:2.4em}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:6;background:var(--card);border:1px solid var(--line);border-radius:.4em;box-shadow:0 2px 6px #0005;display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden]{display:none}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em}#chattab{position:fixed;top:.6em;right:2.8em;z-index:6;padding:.2em .6em;border:1px solid var(--line);border-radius:.3em;background:var(--card);color:var(--fg)}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:7;background:var(--card);border:1px solid var(--line);border-radius:.5em;box-shadow:0 2px 10px #0008;display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:.1em .7em;font-size:1.1em}#chatframe{flex:1;border:0;width:100%}#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:#2e5e34;color:#fff;padding:.8em 1.6em;border-radius:.5em;font-size:1.2em}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
 #chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}a{color:#6a9fe0}
 h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
@@ -1218,7 +1222,7 @@ h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,
 .sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
 border-radius:50%;background:var(--line);transition:left .2s}body.dark .sw::after{content:"\\263E";left:1.55em}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#list li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap{background:#0004;transition:none}
-.dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}
+.dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:.75em;padding:0 .3em;border:1px solid var(--muted);border-radius:.3em;align-self:center}
 li.grp{padding:1em .4em .3em;font-weight:bold;font-size:.85em;opacity:.7}
 #modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;background:#0008}
 #box,#newbox,#setbox{background:var(--card);position:absolute;inset:4% 3%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
@@ -1232,8 +1236,8 @@ input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:va
 body.conv #modal{background:var(--bg)}
 body.conv #box{inset:0;border-radius:0;animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
-.drop{animation:drop .4s ease-in backwards}
-@keyframes drop{from{transform:translateY(-100vh)}to{transform:none}}
+.drop{animation:drop .55s ease-in backwards}
+@keyframes drop{from{transform:translateY(-100vh)}75%{transform:none}87%{transform:translateY(-.4em)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.drop{animation:none}}
 body.conv #close{float:left;border:0;background:none;font-size:1.8em;line-height:.8;padding:0 .5em 0 0;color:#2f7cf6}
 body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;padding:.45em .8em;margin:.35em 0;margin-left:auto;background:#2f7cf6;color:#fff}
@@ -1274,11 +1278,15 @@ function approve(){fetch("api/approvals").then(function(r){return r.json()}).the
 function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&!fresh)show(JSON.parse(c));
  fetch("api/list"+(fresh?"?fresh=1":"")).then(function(r){return r.json()}).then(function(d){
  localStorage.setItem("list",JSON.stringify(d));show(d);if(fresh)drop()})}
-// #133: fresh list drops in from above, bottom card first, <=1 s
-// The status lines above the list fall with it, last (#133).
-function drop(){var L=[$("usage"),$("cstat")].concat([].slice.call($("list").children)),n=L.length,s=Math.min(40,600/Math.max(n,1));
- for(var i=0;i<n;i++){L[i].classList.remove("drop");void L[i].offsetWidth;
- L[i].style.animationDelay=Math.round((n-1-i)*s)+"ms";L[i].classList.add("drop")}}
+// #133: fresh list drops in from above, bottom card first.
+// Only what is on screen falls: the status lines and at most 5
+// list rows; rows below stay put (the pile they land on). v2: the
+// user saw all 20-30 cards slide by "like scrolling".
+function drop(){var A=[$("usage"),$("cstat")].concat([].slice.call($("list").children)),L=[],c=0,h=innerHeight;
+ A.forEach(function(e){e.classList.remove("drop");e.style.animationDelay="";var r=e.getBoundingClientRect();
+ if(r.height&&r.bottom>0&&r.top<h&&(e.parentNode!=$("list")||c++<5))L.push(e)});
+ for(var i=0,n=L.length;i<n;i++){void L[i].offsetWidth;
+ L[i].style.animationDelay=(n-1-i)*150+"ms";L[i].classList.add("drop")}}
 // #127: opening (or leaving) an issue marks Claude's newest comment seen
 function seen(n){(JSON.parse(localStorage.getItem("list")||"[]")).forEach(function(i){if(i.n==n)localStorage.setItem("seen"+n,String(i.lc))})}
 function show(d){
@@ -1287,7 +1295,7 @@ function show(d){
  if(!localStorage.getItem("seen2")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem("seen"+i.n,String(i.lc))});localStorage.setItem("seen2","1")}
  var L=$("list"),g;L.textContent="";d.forEach(function(i){
  var h=i.dot?"Needs you":(i.status||"Queued");if(h!=g){g=h;L.appendChild(el("li","grp",h))}var li=el("li");li.dataset.b=i.b||"";
- li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));li.appendChild(el("span","","#"+i.n+" "+i.title));
+ li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};L.appendChild(li)});filter()}
 function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}

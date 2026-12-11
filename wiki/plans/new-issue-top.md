@@ -1,0 +1,35 @@
+# Plan: new issues at the top of Queued (#149)
+
+Problem: Queued sorts by priority. A new
+issue gets P3 from the form (#150), so it
+lands under every P1/P2 card and the user
+cannot find it.
+
+## Rule
+
+"New" = in Queued and has no comments.
+- Shown first in Queued, tagged "new".
+- My triage reply (a comment) clears it;
+  the card then drops to its P place.
+- Why comments, not priority: the form
+  always sets P3, so "no priority" never
+  happens for app-made issues.
+- Cost: none. GitHub's issue list already
+  carries `comments` (a count).
+
+## Steps
+
+1. issue_list: `new` flag; sort key puts
+   new Queued cards first.
+2. List UI: small "new" tag on the card.
+3. Tests: new card first; a commented
+   card sorts by P; Verify card with 0
+   comments is not "new" (mutation).
+4. Secretary: `next` already hands me new
+   issues; triage = reply + priority.
+
+## Later: pins (#145)
+
+Same sort key: priority first, pinned
+first within a priority. Built after #144
+(floating header).

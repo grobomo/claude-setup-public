@@ -44,8 +44,12 @@ def shots(page, mode):
                       ".animationName])([...document.getElementById("
                       "'list').children])")
     n, nd, dl, an = r
-    if not (n > 1 and nd == n and dl[-1] == 0 and dl[0] <= 600
-            and dl == sorted(dl, reverse=True) and an == "drop"):
+    # v2: only on-screen rows fall, at most 5, as a top prefix;
+    # the rest have no drop and no delay (NaN -> None).
+    dd = [d for d in dl if d is not None]
+    if not (n > 1 and 1 <= nd <= 5 and nd == len(dd) and dd[-1] == 0
+            and dl[:nd] == dd and dd == sorted(dd, reverse=True)
+            and an == "drop"):
         raise SystemExit("refresh drop: %r" % r)
     page.emulate_media(reduced_motion="reduce")
     an = page.evaluate("getComputedStyle(document.querySelector("

@@ -34,7 +34,7 @@ C
 chmod +x "$T/claude"; mkdir -p "$T/wmd/decisions"; echo "# A" > "$T/wmd/a.md"; echo "# D" > "$T/wmd/decisions/0001-x.md"; echo bin > "$T/wmd/x.sh"
 export CLAUDE_BIN=$T/claude CL_ARGS=$T/cl_args SCOPE_CMD='' RECEPTION_DIR=$T/rec WIKI_MD=$T/wmd
 export SECRETARY=$T/sec SEC_ARGS=$T/sec_args SKETCH_REPO=p/q
-export GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
+export GH_NEW=$T/gh_new GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
 U=http://127.0.0.1:18089
@@ -42,12 +42,12 @@ out=$(curl -s $U/api/list)
 check "1 list: red dots first by P (#108: P0 Next before plain Waiting), then the rest, no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1]" ]'
 check "2 red dot: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, True, False]" ]'
 check "2b #127: lc = id of Claude's newest comment per issue" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"lc\"] for i in json.load(sys.stdin)])")" = "[504, 503, 502]" ]'
-check "PL1 rows carry the priority; drawn after the dot, before the title (#134)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"p\"] for i in json.load(sys.stdin)])")" = "[0, 3, 3]" ] && [[ "$(curl -s $U/app.js)" == *"\"nodot\"));li.appendChild(el(\"span\",\"pr\",\"P\"+i.p));li.appendChild(el(\"span\",\"\",\"#\"+i.n"* ]]'
+check "PL1 rows carry the priority; drawn after the dot, before the title (#134)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"p\"] for i in json.load(sys.stdin)])")" = "[0, 3, 3]" ] && [[ "$(curl -s $U/app.js)" == *"\"nodot\"));li.appendChild(el(\"span\",\"pr\",\"P\"+i.p));if(i.new)"* ]]'
 page=$(curl -s $U/)
 check "G1 list rows carry their board status; Next reads as Queued (#87, #141)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Queued,Waiting on user,Queued" ]'
 check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{position:absolute"'
-check "RF1 refresh: fresh list drops in, bottom first, off with reduce motion (#133)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"show(d);if(fresh)drop()})}"* && "$J" == *"animationDelay=Math.round((n-1-i)*s)"* && "$C" == *".drop{animation:drop .4s ease-in backwards}"* && "$C" == *"@media (prefers-reduced-motion:reduce){.drop{animation:none}}"* ]]'
-check "RF2 pull-down reload = fresh drop; status lines fall too (#133)" 'J=$(curl -s $U/app.js); [[ "$J" == *"load(nav&&nav.type==\"reload\"?1:0)"* && "$J" == *"var L=[\$(\"usage\"),\$(\"cstat\")].concat("* ]]'
+check "RF1 refresh: fresh list drops in, bottom first, off with reduce motion (#133)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"show(d);if(fresh)drop()})}"* && "$J" == *"animationDelay=(n-1-i)*150"* && "$J" == *"c++<5)"* && "$C" == *".drop{animation:drop .55s ease-in backwards}"* && "$C" == *"@media (prefers-reduced-motion:reduce){.drop{animation:none}}"* ]]'
+check "RF2 pull-down reload = fresh drop; status lines fall too (#133)" 'J=$(curl -s $U/app.js); [[ "$J" == *"load(nav&&nav.type==\"reload\"?1:0)"* && "$J" == *"var A=[\$(\"usage\"),\$(\"cstat\")].concat("* ]]'
 check "SR1 no magnifier button: search bar always there (#86)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" != *"id=\"search\""* && "$J" != *"\$(\"search\")"* && "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"gear\""* ]]'
 check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><div id=\"cstat\"></div><ul id=\"list\">"'
 check "SR3 search matches issue text too (body, max 2000 chars) (#86)" 'J=$(curl -s $U/app.js); [ "$(echo "$out" | python3 -c "import json,sys; d={i[\"n\"]:i for i in json.load(sys.stdin)}; print(d[4][\"b\"][:13], len(d[4][\"b\"]), d[1][\"b\"])")" = "Zebra details 2000 " ] && [[ "$J" == *"li.dataset.b=i.b"* && "$J" == *"(li.textContent+\" \"+(li.dataset.b||\"\")).toLowerCase().indexOf(q)"* ]]'
@@ -572,13 +572,22 @@ check "LV4 a write clears the issue cache (#126)" '[ $((c2-c1)) -eq 1 ]'
 check "LV5 5 s issue poll; typing does not block it; open_ keeps the box for the same issue (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(liveIssue,5000)"* && "$J" == *"function open_(n,t,st){seen(n);if(n!=cur||\$(\"modal\").hidden){"* && "$J" != *"activeElement==\$(\"text\")"* ]]'
 # #141: Verify/Parked cards are not in the snapshot; the list reads
 # them from the other columns (board list), the snapshot wins.
-printf '#!/bin/sh\necho "#1 [Parked] p"\necho "#2 [Verify] stale"\n' > "$T/board"
+printf '#!/bin/sh\necho "#1 [Parked] p"\necho "#2 [Verify] stale"\necho "#6 [Verify] x"\n' > "$T/board"
 printf '#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"
 rm -f "$T/st/reception-board.txt"
 out=$(curl -s "$U/api/list?fresh=1")
 check "BG1 Parked card shows as Parked, not Queued; snapshot wins; Next reads as Queued (#141)" '[ "$(echo "$out" | python3 -c "import json,sys; print({i[\"n\"]:i[\"status\"] for i in json.load(sys.stdin)})")" = "{4: '"'"'Queued'"'"', 2: '"'"'Waiting on user'"'"', 1: '"'"'Parked'"'"'}" ]'
 check "BG2 group order: Now, Waiting, Queued, Verify, Parked (#141)" 'grep -q "ORDER = {\"Now\": 0, \"Waiting on user\": 1, \"Queued\": 2, \"Verify\": 3," "$(dirname "$0")/../serve-comms-app.py"'
 check "BG3 other columns: no Inbox (Queued is in the snapshot) (#141)" 'grep -q "^list Verify Parked Done$" "$T/board.log" && ! grep -q "Inbox" "$T/board.log"'
+# #149: a new issue (Queued, no comments) shows first in Queued, even
+# as P4; a Verify card with no comments is not "new".
+touch "$T/gh_new"
+printf '#1 [Next] old\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"
+out=$(curl -s "$U/api/list?fresh=1")
+check "NW1 new issue first in Queued, before a P3 (#149)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 5, 1, 6]" ]'
+check "NW2 only the Queued 0-comment card is new (#149)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin) if i[\"new\"]])")" = "[5]" ]'
+check "NW3 list draws a new tag after the priority (#149)" '[[ "$(curl -s $U/app.js)" == *"P\"+i.p));if(i.new)li.appendChild(el(\"span\",\"new\",\"new\"));"* ]] && curl -s $U/app.css | grep -q "\.new{"'
+rm -f "$T/gh_new"
 check "CSP0 screenshot script: no wait_for_function (CSP blocks its eval; 3rd time, #120)" '! grep -q "wait_for_function(" "$(dirname "$0")/take-screenshots.py"' 
 # #142 help button: shared help.js on every page
 check "HQ1 /help.js served as JS (#142)" 'curl -sD- -o/dev/null $U/help.js | grep -qi "^content-type: text/javascript" && curl -s $U/help.js | grep -q "window.openNewIssue=open"'
@@ -588,5 +597,16 @@ check "HQ4 chat?embed=1 hides chrome; help.js skips embed (#142)" 'curl -s $U/ch
 check "HQ5 ? menu: chat + feedback; chat keeps its frame (#142)" 'J=$(curl -s $U/help.js); [[ "$J" == *"Open chat"* && "$J" == *"Submit feedback"* && "$J" == *"chat?embed=1"* && "$J" == *"if(!fr)"* && "$J" == *"fb.onclick=function(){open(\"close\")}"* ]]'
 check "HQ6 close mode: shut + Sent 1s only on success; error stays (#142)" 'curl -s $U/help.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"if(!r.ok)\"); j=s.index(\"if(mode==\\\"close\\\"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}\"); k=s.index(\"return}\",i); sys.exit(not(i<k<j))"'
 check "HQ7 list + stays open: app.js uses openNewIssue(stay), reloads on create (#142)" 'J=$(curl -s $U/app.js); [[ "$J" == *"openNewIssue(\"stay\")"* && "$J" == *"issuecreated"* && "$J" != *"ncreate"* ]] && ! curl -s $U/ | grep -q "id=\"newmodal\""'
+check "HQ8 ? glyph about the + size, same corner (#155)" 'curl -s $U/app.css | python3 -I -c "
+import re,sys
+c=sys.stdin.read()
+def num(rule,prop):
+    m=re.search(re.escape(rule)+r\"\\{[^}]*?\"+prop+r\":([0-9.]+)em\",c)
+    return float(m.group(1)) if m else 1.0
+h=num(\"#help\",\"font-size\"); p=1.2*num(\"#new,#refresh,#gear\",\"font-size\")
+top=num(\"#help\",\"top\")*h; right=num(\"#help\",\"right\")*h
+assert h>=1.5 and abs(h-p)/p<=0.2, (h,p)
+assert abs(top-.4)<.05 and abs(right-.4)<.05, (top,right)
+"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
