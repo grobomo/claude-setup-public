@@ -178,15 +178,26 @@ out=$(pc "{\"n\":1,\"png\":\"$(printf 'GIF89a-not-png' | base64)\",\"token\":\"$
 check "PC2 picture, not PNG/JPEG: 400, nothing stored" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(pc "{\"n\":\"1\",\"png\":\"$PNG\",\"token\":\"$TOK\"}")
 check "PC3 picture, bad issue number: 400, nothing stored" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
-out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/big" $U/api/picture)
-check "PC4 picture over the size limit: 413" '[ "$out" = 413 ] && [ ! -e "$POSTED" ]'
+python3 -c 'import sys; open(sys.argv[1],"w").write("{\"png\":\"" + "A"*7100000 + "\",\"token\":\"x\"}")' "$T/big5"
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/big5" $U/api/picture)
+check "PC4 picture over the size limit (5 x 1.4 MB): 413" '[ "$out" = 413 ] && [ ! -e "$POSTED" ]'
 out=$(pc "{\"n\":7,\"text\":\"this page\",\"png\":\"data:image/png;base64,$PNG\",\"token\":\"$TOK\"}")
 check "PC5 good PNG: committed, then ONE comment on #7 with text + image" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); assert len(L)==2; d=json.loads(L[0]); a=d[\"args\"]; assert a[a.index(\"-X\")+2].startswith(\"repos/p/q/contents/images/picture-\") and d[\"in\"][\"content\"]==sys.argv[2]; c=json.loads(L[1]); assert \"repos/o/r/issues/7/comments\" in c; b=c[-1]; assert b.startswith(\"body=this page\n\n![picture](https://github.com/p/q/blob/main/images/picture-\") and b.endswith(\".png?raw=true)\")" "$POSTED" "$PNG"'
 rm -f "$POSTED"; JPG=$(printf '\xff\xd8\xff\xe0fakejpeg' | base64)
 out=$(pc "{\"n\":7,\"png\":\"$JPG\",\"token\":\"$TOK\"}")
 check "PC6 JPEG ok for pictures (.jpg), not for sketches" '[ "$out" = 200 ] && grep -q "images/picture-.*\.jpg" "$POSTED" && rm -f "$POSTED" && [ "$(sk "{\"png\":\"$JPG\",\"token\":\"$TOK\"}")" = 400 ] && [ ! -e "$POSTED" ]'
+rm -f "$POSTED"
+out=$(pc "{\"n\":7,\"text\":\"three\",\"pngs\":[\"$PNG\",\"$JPG\",\"$PNG\"],\"token\":\"$TOK\"}")
+check "PC9 3 pictures: 3 commits, ONE comment with all 3" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); assert len(L)==4; b=json.loads(L[3])[-1]; assert b.startswith(\"body=three\n\n![picture](\") and b.count(\"![picture](https://github.com/p/q/blob/main/images/picture-\")==3 and \".jpg?raw=true)\n\" in b" "$POSTED"'
+rm -f "$POSTED"
+out=$(pc "{\"n\":7,\"pngs\":[\"$PNG\",\"$PNG\",\"$PNG\",\"$PNG\",\"$PNG\",\"$PNG\"],\"token\":\"$TOK\"}")
+check "PC10 6 pictures: 400, nothing stored" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(pc "{\"n\":7,\"pngs\":[\"$PNG\",\"$(printf 'GIF89a-x' | base64)\"],\"token\":\"$TOK\"}")
+check "PC11 one bad of 2: 400, NOTHING stored (checked first)" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(pc "{\"n\":7,\"pngs\":[],\"token\":\"$TOK\"}")
+check "PC12 empty list: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 check "PC8 page CSP allows local images (header+meta), sketch not" 'PC8H=$(curl -sD- -o/dev/null $U/ | grep -i "^content-security"); P=$(curl -s $U/); PC8S=$(curl -sD- -o/dev/null $U/sketch | grep -i "^content-security"); [[ "$PC8H" == *"img-src '"'"'self'"'"' blob: data:"* && "$P" == *"img-src '"'"'self'"'"' blob: data:"* && "$PC8S" != *"img-src"* ]]'
-check "PC7 page: Picture button, file input, paste, preview" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\""* && "$P" == *"accept=\"image/*\""* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur)nopic();"* ]]'
+check "PC7 page: picture icon button, multi file input, paste, preview, max 5" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\" title=\"Add picture\" aria-label=\"Add picture\"><svg"* && "$P" != *">Picture</button>"* && "$P" == *"accept=\"image/*\" multiple"* && "$J" == *"PMAX=5"* && "$J" == *"PICS.push(d)"* && "$J" == *"pngs:pic"* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur)nopic();"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
 check "C1b /chat: floating back to todos, bottom right under the top button, page padded (#98)" 'curl -s $U/chat | grep -q "id=\"chatback\" href=\"./\"" && curl -s $U/app.css | grep -q "#chatback{position:fixed;right:1em;bottom:1.5em" && curl -s $U/app.css | grep -q "body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}"'

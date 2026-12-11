@@ -5,20 +5,19 @@ Light and dark, 390x844: list, new issue, thread, settings, search (text),
 chat. Uses the installed Chrome (channel="chrome"). Exit 1 on any
 page JavaScript error (listed in OUT_DIR/errors.txt).
 """
-import os, time, sys
+import json, os, time, sys
 from playwright.sync_api import sync_playwright
 
 base, out = sys.argv[1], sys.argv[2]
 errors = []
 
-def noise_png():
-    """1600x1600 random RGB PNG (~7.7 MB): too big as PNG at any
+def noise_png(w=1600, name="noise.png"):
+    """w x w random RGB PNG (1600: ~7.7 MB): too big as PNG at any
     size the app tries first, so it must fall back to JPEG."""
     import struct, zlib
     def ch(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
-    w = 1600
     raw = b"".join(b"\0" + os.urandom(w * 3) for _ in range(w))
-    return {"name": "noise.png", "mimeType": "image/png",
+    return {"name": name, "mimeType": "image/png",
             "buffer": b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, w, 8, 2, 0, 0, 0))
             + ch(b"IDAT", zlib.compress(raw, 1)) + ch(b"IEND", b"")}
 
@@ -134,27 +133,41 @@ def shots(page, mode):
     # under 1 MB, previewed, and sent to api/picture.
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
-    page.set_input_files("#picf", noise_png())
+    # #120 v2: up to 5 per message; 2 picked at once, 3rd removed.
+    page.set_input_files("#picf", [noise_png(), noise_png(40, "s.png")])
     t0 = time.time()
     try:
-        page.wait_for_selector("#picprev:not([hidden])", timeout=60000)
+        page.wait_for_function("document.querySelectorAll('#picprev .pv').length==2",
+                               timeout=60000)
     except Exception:
         raise SystemExit("#120 no preview after %.0f s; msg=%r; "
                          "page errors: %r" % (time.time() - t0,
                          page.text_content("#msg"), errors))
     print("#120 picture scaled in %.1f s" % (time.time() - t0))
-    # PIC is private to the app; the preview src is the same data.
-    r = page.evaluate("(d=>[d.slice(0,15),d.length*.75])"
-                      "(document.getElementById('picimg').src)")
-    if r[0] != "data:image/jpeg" or r[1] > 950000:
-        raise SystemExit("#120 picture not scaled to JPEG: %r" % r)
+    # PICS is private to the app; the preview srcs are the same data.
+    r = page.evaluate("[...document.querySelectorAll('#picprev img')]"
+                      ".map(i=>[i.src.slice(0,15),i.src.length*.75])")
+    if sorted(x[0] for x in r) != ["data:image/jpeg", "data:image/png;"] \
+            or max(x[1] for x in r) > 950000:
+        raise SystemExit("#120 pictures not scaled: %r" % r)
+    page.set_input_files("#picf", noise_png(30, "t.png"))
+    page.wait_for_function("document.querySelectorAll('#picprev .pv').length==3")
+    page.click("#picprev .pv:nth-child(3) button")
+    if page.locator("#picprev .pv").count() != 2:
+        raise SystemExit("#120 x did not remove one picture")
+    w = page.evaluate("['pic','send'].map(i=>document.getElementById(i)"
+                      ".getBoundingClientRect().width)")
+    if not w[1] > 2 * w[0]:
+        raise SystemExit("#120 send not wider than the icon: %r" % w)
     snap("11-picture")
     with page.expect_response("**/api/picture") as resp:
         page.fill("#text", "see this"); page.click("#send")
     if resp.value.status != 200:
         raise SystemExit("#120 api/picture: %d" % resp.value.status)
+    if len(json.loads(resp.value.request.post_data)["pngs"]) != 2:
+        raise SystemExit("#120 not 2 pictures sent")
     page.wait_for_timeout(300)
-    if page.get_attribute("#picimg", "src") or not page.is_hidden("#picprev"):
+    if page.locator("#picprev .pv").count() or not page.is_hidden("#picprev"):
         raise SystemExit("#120 picture kept after a good send")
     page.wait_for_timeout(1200); page.click("#back")
     G = "document.getElementById"

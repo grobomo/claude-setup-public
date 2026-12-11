@@ -166,9 +166,9 @@ def gh_put_json(path, data):
 IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg"}
 
 
-def commit_image(b64, kind, jpeg_ok=False):
-    """Commit a PNG (or JPEG if jpeg_ok) to SKETCH_REPO/images/.
-    Returns (http code, html_url or error, path in the repo)."""
+def check_image(b64, jpeg_ok=False):
+    """Decode and check one image. Returns (http code, raw bytes or
+    error, extension)."""
     b64 = re.sub(r"^data:image/[a-z]+;base64,", "", b64)
     try:
         raw = base64.b64decode(b64, validate=True)
@@ -181,6 +181,15 @@ def commit_image(b64, kind, jpeg_ok=False):
         return 413, "too big", ""
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", SKETCH_REPO):
         return 503, "SKETCH_REPO not set", ""
+    return 200, raw, ext
+
+
+def commit_image(b64, kind, jpeg_ok=False):
+    """Commit a PNG (or JPEG if jpeg_ok) to SKETCH_REPO/images/.
+    Returns (http code, html_url or error, path in the repo)."""
+    code, raw, ext = check_image(b64, jpeg_ok)
+    if code != 200:
+        return code, raw, ""
     name = "images/%s-%s-%s.%s" % (kind, time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2), ext)
     r = gh_put_json(f"repos/{SKETCH_REPO}/contents/{name}",
                     {"message": kind + " from the web app (#80, #120)",
@@ -188,20 +197,35 @@ def commit_image(b64, kind, jpeg_ok=False):
     return 200, ((r or {}).get("content") or {}).get("html_url") or name, name
 
 
-def save_picture(num, b64, text):
-    """#120: commit the picture, then ONE comment on issue num with the
-    text and the image. Returns (http code, message)."""
+PICS_MAX = 5   # #120: pictures per message
+
+
+def save_picture(num, b64s, text):
+    """#120: commit the pictures (1 to PICS_MAX), then ONE comment on
+    issue num with the text and every image. All are checked before
+    any is committed, so a bad one stores nothing.
+    Returns (http code, message)."""
     if not isinstance(num, int) or isinstance(num, bool) or num < 1:
         return 400, "bad issue"
+    if not isinstance(b64s, list) or not 1 <= len(b64s) <= PICS_MAX:
+        return 400, f"1 to {PICS_MAX} pictures"
     text = text.strip()[:9000]
     if text.startswith("[claude]"):
         return 400, "bad text"
-    code, url, name = commit_image(b64, "picture", jpeg_ok=True)
-    if code != 200:
-        return code, url
-    body = (text + "\n\n" if text else "") + f"![picture]({url}?raw=true)"
+    for b in b64s:
+        code, why, _ = check_image(str(b), jpeg_ok=True)
+        if code != 200:
+            return code, why
+    urls = []
+    for b in b64s:
+        code, url, _ = commit_image(str(b), "picture", jpeg_ok=True)
+        if code != 200:
+            return code, url
+        urls.append(url)
+    body = (text + "\n\n" if text else "") + "\n".join(
+        f"![picture]({u}?raw=true)" for u in urls)
     gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f", "body=" + body)
-    return 200, url
+    return 200, urls[0]
 
 
 def save_sketch(b64, note):
@@ -830,8 +854,8 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div></div><div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label></div></div><div id="approve"></div><div id="usage"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
-<div id="foot"><div id="picprev" hidden><img id="picimg" alt="picture to send"><button id="picx" title="Remove picture">x</button></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
-<div id="frow"><button id="back">&lt; Back</button><button id="pic" title="Add picture">Picture</button><input id="picf" type="file" accept="image/*" hidden><button id="send">Send</button></div><p id="msg"></p></div></div></div>
+<div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
+<div id="frow"><button id="back">&lt; Back</button><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><p id="msg"></p></div></div></div>
 <script src="app.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chipon:#e6efff}
@@ -869,7 +893,7 @@ body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;paddin
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
 #back{display:none}
-#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{position:relative;display:inline-block;margin:.3em 0}#picprev[hidden]{display:none}#picimg{max-height:6em;max-width:60vw;border:1px solid var(--line);border-radius:4px}#picx{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.8em;height:1.8em;padding:0}#frow #send{flex:2 1 0;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:.4em}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:.6em;color:var(--fg)}
+#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:4px}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:.4em}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:.6em;color:var(--fg)}
 body.conv #back{display:block;flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:0;border-radius:.6em;background:var(--chipon);color:#2f7cf6}
 #setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}
@@ -986,31 +1010,35 @@ function react(id,what){var st=$("box").scrollTop;$("msg").textContent="sending.
  body:JSON.stringify({n:cur,id:id,content:what,token:T})}).then(function(r){
  $("msg").textContent=r.ok?"":"failed ("+r.status+")";if(r.ok)open_(cur,undefined,st)})}
 function keep(n,text){if(!$("text").value.trim())$("text").value=text;localStorage.setItem("draft"+n,$("text").value)}
-// #120: picture from the library or the clipboard; scaled down on
-// the phone (also drops EXIF) to fit the server's 1 MB limit.
-var PIC=null;function nopic(){PIC=null;$("picprev").hidden=true;$("picimg").removeAttribute("src")}
+// #120: pictures (up to 5) from the library or the clipboard; each
+// scaled down on the phone (also drops EXIF) to the server's 1 MB limit.
+var PICS=[],PMAX=5;function nopic(){PICS=[];showpics()}
+function showpics(){var b=$("picprev");b.textContent="";b.hidden=!PICS.length;
+ PICS.forEach(function(d,i){var w=el("div","pv"),im=el("img");im.alt="picture "+(i+1);im.src=d;
+ var x=el("button","","x");x.title="Remove picture";x.onclick=function(){PICS.splice(i,1);showpics()};
+ w.appendChild(im);w.appendChild(x);b.appendChild(w)})}
 function setpic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObjectURL(f),im=new Image();
  im.onerror=function(){$("msg").textContent="could not read that picture"};
  im.onload=function(){URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
  for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
  c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
  if(d.length*.75<=950000)break;s*=.75}
- PIC=d;$("picimg").src=d;$("picprev").hidden=false;$("msg").textContent=""};im.src=u}
+ if(PICS.length>=PMAX){$("msg").textContent="max "+PMAX+" pictures";return}
+ PICS.push(d);showpics();$("msg").textContent=""};im.src=u}
 $("pic").onclick=function(){$("picf").click()};
-$("picf").onchange=function(){setpic(this.files[0]);this.value=""};
-$("picx").onclick=nopic;
+$("picf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.files[i]);this.value=""};
 $("text").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[];
- for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0){setpic(it[i].getAsFile());e.preventDefault();return}});
-function send(text){var pic=EDIT===null?PIC:null;if(!text.trim()&&!pic)return;var n=cur;
+ var got=0;for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0){setpic(it[i].getAsFile());got=1}if(got)e.preventDefault()});
+function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null;if(!text.trim()&&!pic)return;var n=cur;
  if(EDIT!==null){var id=EDIT;EDIT=null;$("send").textContent="Send";$("text").value="";post("api/edit",{n:n,id:id,body:text,token:T});return}$("msg").textContent="sending...";
  // #101: show the answer and hide the buttons at once, not after the
  // post and reload (~2 s); on failure the bubble goes, text is kept.
- $("ask").textContent="";var P=el("div","c user pend");P.appendChild(el("small","","user sending..."));P.appendChild(links(text+(pic?"\n[picture]":"")));
+ $("ask").textContent="";var P=el("div","c user pend");P.appendChild(el("small","","user sending..."));P.appendChild(links(text+(pic?"\n["+pic.length+" picture"+(pic.length>1?"s]":"]"):"")));
  $("comments").appendChild(P);$("text").value="";$("box").scrollTop=$("box").scrollHeight;
  function gone(){P.remove();keep(n,text)}
  fetch(pic?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify(pic?{n:n,text:text,png:pic,token:T}:{n:n,text:text,token:T})}).then(function(r){
- if(r.ok){if(pic&&PIC===pic)nopic();localStorage.removeItem("draft"+n);$("msg").textContent="sent";$("text").value="";$("text").blur();setTimeout(function(){if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
+ body:JSON.stringify(pic?{n:n,text:text,pngs:pic,token:T}:{n:n,text:text,token:T})}).then(function(r){
+ if(r.ok){if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();localStorage.removeItem("draft"+n);$("msg").textContent="sent";$("text").value="";$("text").blur();setTimeout(function(){if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
  else{gone();$("msg").textContent="failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){gone();$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
@@ -1238,7 +1266,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if origin and origin.split("://")[-1] != host:
             return self.out(403, '{"error":"origin"}')
         big = self.path in ("/api/sketch", "/api/picture")
-        limit = SKETCH_BODY_MAX if big else 20000
+        limit = SKETCH_BODY_MAX * (PICS_MAX if self.path == "/api/picture" else 1) if big else 20000
         try:
             n = int(self.headers.get("Content-Length", "0"))
             if n > limit and big:
@@ -1263,7 +1291,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(code, json.dumps({"ok": True, "url": msg} if code == 200 else {"error": msg}))
         if self.path == "/api/picture":  # #120
             try:
-                code, msg = save_picture(d.get("n"), str(d.get("png", "")), str(d.get("text", "")))
+                # "pngs": list (#120, up to 5); "png": one (older pages)
+                pics = d["pngs"] if "pngs" in d else [str(d.get("png", ""))]
+                code, msg = save_picture(d.get("n"), pics, str(d.get("text", "")))
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
             return self.out(code, json.dumps({"ok": True, "url": msg} if code == 200 else {"error": msg}))

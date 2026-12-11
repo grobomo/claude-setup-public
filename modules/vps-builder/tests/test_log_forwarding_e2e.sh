@@ -21,7 +21,17 @@ if [ "${MUT:-}" = anon ]; then
   sed -i 's#pki_authmode: x509/name#pki_authmode: anon#' "$SRC/roles/vps_log_receiver/tasks/main.yml"
 fi
 pass=0; fail=0
-check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out" | tail -20; fail=$((fail+1)); fi; }
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out" | tail -20; diag; fail=$((fail+1)); fi; }
+# diag: why rsyslog is unhappy (CI-only failures need evidence in the log)
+diag() {
+  [ -n "${DIAG_DONE:-}" ] && return; DIAG_DONE=1
+  for h in log1 web1 bad1 evil1; do
+    echo "--- diag $h"
+    x "$h" systemctl status rsyslog --no-pager -l 2>&1 | tail -15
+    x "$h" journalctl -u rsyslog --no-pager -n 30 2>&1
+    x "$h" rsyslogd -N1 2>&1 | tail -5
+  done
+}
 mkca() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$T/$1.key" -out "$T/$1.crt" -days 30 -subj "/CN=$1" 2>/dev/null; }
 mkca ca; mkca other
 chmod 644 "$T"/*

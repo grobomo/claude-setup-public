@@ -1403,3 +1403,10 @@ play; `include_role` does not, unless `public: true` (see
 `ansible-doc include_role`). A later role that reads them gets
 "undefined", and `| d("")` turns that into a quiet empty
 string. Check: a stub test that asserts the values arrive.
+
+## Lesson: check every item before writing any
+When one request writes several things (5 pictures, 5 commits),
+check all of them first, then write. Checking inside the write
+loop leaves half the batch stored when item 3 is bad, and the
+user's retry stores items 1-2 twice. Test it: send good+bad and
+assert nothing was stored. (#120, `save_picture` in comms-app.)
