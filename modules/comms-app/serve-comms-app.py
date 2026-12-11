@@ -1288,8 +1288,8 @@ input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:va
 body.conv #modal{background:var(--bg)}
 body.conv #box{inset:0;border-radius:0;animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
-.drop{animation:drop .55s ease-in backwards}
-@keyframes drop{from{transform:translateY(-100vh)}75%{transform:none}87%{transform:translateY(-.4em)}to{transform:none}}
+.drop{animation:drop .4s ease-in backwards}
+@keyframes drop{from{transform:translateY(-100vh)}75%{transform:none}87%{transform:translateY(-.25em)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.drop{animation:none}}
 body.conv #close{float:left;border:0;background:none;font-size:1.8em;line-height:.8;padding:0 .5em 0 0;color:#2f7cf6}
 body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;padding:.45em .8em;margin:.35em 0;margin-left:auto;background:#2f7cf6;color:#fff}
@@ -1340,7 +1340,10 @@ function drop(){var A=[$("usage"),$("cstat")].concat([].slice.call($("list").chi
  A.forEach(function(e){e.classList.remove("drop");e.style.animationDelay="";var r=e.getBoundingClientRect();
  if(r.height&&r.bottom>0&&r.top<h&&(e.parentNode!=$("list")||c++<5))L.push(e)});
  for(var i=0,n=L.length;i<n;i++){void L[i].offsetWidth;
- L[i].style.animationDelay=(n-1-i)*150+"ms";L[i].classList.add("drop")}}
+ L[i].style.animationDelay=(n-1-i)*100+"ms";L[i].classList.add("drop")}}
+// #133 v3: lighter (.4s, 100ms apart, small bounce). Drop the class
+// when done: a row shown again by search would replay it.
+document.addEventListener("animationend",function(e){if(e.animationName=="drop")e.target.classList.remove("drop")});
 // #127: opening (or leaving) an issue marks Claude's newest comment seen
 function seen(n){(JSON.parse(localStorage.getItem("list")||"[]")).forEach(function(i){if(i.n==n)localStorage.setItem("seen"+n,String(i.lc))})}
 function show(d){

@@ -1996,3 +1996,11 @@ scored as a miss. Check what changed,
 whichever tool changed it. Test the
 look-alikes too: `sed -n`, `cat`, a
 path that is only in a heredoc body.
+
+## Lesson: unhide replays CSS animation (#133)
+A row hidden by search (display:none)
+replays its animation when shown
+again (CSS Animations L1, display).
+Remove the animation class on
+animationend, or typing in search
+makes rows fall again.
