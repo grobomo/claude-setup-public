@@ -1505,7 +1505,11 @@ var Y=0;
 // #133: pull-down refresh reloads the page; treat it like the
 // refresh button (fresh list, cards drop in).
 var nav=performance.getEntriesByType("navigation")[0];
-load(nav&&nav.type=="reload"?1:0)})();"""
+load(nav&&nav.type=="reload"?1:0);
+// #146: chat #N links open the card here
+var o=/[?&]open=(\d{1,7})(&|$)/.exec(location.search);if(o)open_(+o[1]);
+addEventListener("message",function(e){var n=e.origin===location.origin&&e.data&&e.data.open;
+ if(typeof n=="number"&&n>0&&n<1e7&&n%1===0)open_(n)})})();"""
 
 
 # #95: floating "back to top" button, shared by every page.
@@ -1538,6 +1542,7 @@ function chat(){if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat"
 oc.onclick=chat;tab.onclick=chat;
 pm.onclick=function(){pan.hidden=true;tab.hidden=false};// text stays: the frame is kept
 px.onclick=function(){pan.hidden=true;tab.hidden=true};
+addEventListener("message",function(e){if(fr&&e.source===fr.contentWindow&&e.data&&e.data.open)pm.onclick()});// #146
 q.onclick=function(){menu.hidden=!menu.hidden};
 document.addEventListener("click",function(e){if(!menu.hidden&&e.target!=q&&!menu.contains(e.target))menu.hidden=true});
 function shut(){nm.hidden=true;B.classList.remove("lock");B.style.top="";scrollTo(0,Y)}
@@ -1661,7 +1666,8 @@ document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
 function links(s){var f=document.createDocumentFragment(),i=0,m,R=document.body.dataset.repo,
  re=/https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]|#(\d+)\b/g;
  while((m=re.exec(s))){f.appendChild(document.createTextNode(s.slice(i,m.index)));var a=document.createElement("a");a.textContent=m[0];
-  a.href=m[1]?"https://github.com/"+R+"/issues/"+m[1]:m[0];a.target="_blank";a.rel="noopener";f.appendChild(a);i=re.lastIndex}
+  if(m[1]){a.href="./?open="+m[1];a.onclick=(function(n){return function(e){if(parent!==window){e.preventDefault();parent.postMessage({open:n},location.origin)}}})(+m[1])}// #146
+  else{a.href=m[0];a.target="_blank";a.rel="noopener"}f.appendChild(a);i=re.lastIndex}
  f.appendChild(document.createTextNode(s.slice(i)));return f}
 // #80: reply button quotes the message into the question box
 function quote(t){var q=t.replace(/\s+/g," ").trim();if(q.length>200)q=q.slice(0,197)+"...";

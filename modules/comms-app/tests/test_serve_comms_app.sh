@@ -656,5 +656,7 @@ assert p[1] is True and not any(v for k,v in p.items() if k!=1), p"'
 check "PN6 page: #pins above #list, pin button + sticky CSS" 'curl -s $U/ | grep -q "<ul id=\"pins\" hidden></ul><ul id=\"list\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"function pinb"* && "$J" == *"api/pin"* ]] && curl -s $U/app.css | grep -q "#pins{position:sticky"'
 check "CJ1 chat.js add(): append not inside a // comment (#144)" 'J=$(curl -s $U/chat.js); [[ "$J" == *$'"'"'\n$("chatlog").appendChild(d);d.scrollIntoView()}'"'"'* && "$J" != *'"'"'below$("chatlog")'"'"'* ]]'
 check "CJ2 served JS: no // comment with code after it on the line (#144)" 'for f in app.js help.js chat.js top.js; do curl -s $U/$f; echo; done | python3 -c "import re,sys; b=[l[-70:] for l in sys.stdin.read().split(chr(10)) if re.search(r\"(?<![:\\\\])// .*[;}]\\s*$\", l)]; assert not b, b"'
+check "OL1 chat #N opens the todo card, not GitHub (#146)" 'C=$(curl -s $U/chat.js); [[ "$C" == *"a.href=\"./?open=\"+m[1]"* && "$C" == *"parent.postMessage({open:n},location.origin)"* && "$C" != *"github.com/\"+R"* ]]'
+check "OL2 todo app opens ?open=N and same-origin messages; chat panel minimizes (#146)" 'J=$(curl -s $U/app.js); [[ "$J" == *"[?&]open=(\\d{1,7})"* && "$J" == *"e.origin===location.origin&&e.data&&e.data.open"* ]] && curl -s $U/help.js | grep -q "e.source===fr.contentWindow"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
