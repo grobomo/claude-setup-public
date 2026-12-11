@@ -11,7 +11,9 @@ skips it), and the phone shows its last copy at once (#86).
 After a refresh tap the cards drop in from above, bottom card first,
 within 1 s; off when the phone asks for reduced motion (#133).
 
-Pin icon (right of each open card): adds the `pinned` label (made on first use), so the pin follows you to any device. Pinned cards sit in a sticky block above the list; search filters only the main list. `tools/board list` sorts each column by priority, then pinned first (#145).
+Pin icon (right of each open card): adds the `pinned` label (made on first use), so the pin follows you to any device. Pinned cards sit in a sticky block above the list; while you search, the pinned block hides and the search finds pinned cards in the list (#145). `tools/board list` sorts each column by priority, then pinned first (#145).
+
+Done issues (#161): Settings has two boxes. "Search finds done issues" (on by default) lets the search show closed issues; "Show done issues at the end of the list" (off by default) shows them in a Done section at the bottom. Closed issues are fetched when either box is on.
 
 Reachable only over WireGuard (modules/network/wireguard): it listens
 on 10.20.30.1:8080 only (BIND), and refuses to listen on all addresses.

@@ -111,13 +111,42 @@ def shots(page, mode):
     page.wait_for_selector("#comments >> text=c5")
     page.click("#close")
     page.click("#gear"); snap("4-settings")
-    # #161: "Show done issues" adds closed #9 as Done; search finds it
-    with page.expect_response("**/api/list?done=1"):
-        page.check("#showdone")
+    # #161: defaults: search finds done (on), show done (off).
+    # Closed #9 is loaded but hidden until a search or the box.
+    if not page.is_checked("#searchdone") or page.is_checked("#showdone"):
+        raise SystemExit("#161 wrong default boxes")
     page.click("#setclose")
-    page.fill("#sq", "walrus"); page.wait_for_selector("#list li:not([hidden]):has-text('shipped thing')")
+    D = "#list li:not([hidden]):has-text('shipped thing')"
+    page.wait_for_selector("#list li[data-d]", state="attached")
+    if page.query_selector(D):
+        raise SystemExit("#161 done row shown without search")
+    page.fill("#sq", "walrus"); page.wait_for_selector(D)
     snap("4b-done-search"); page.fill("#sq", "")
-    page.click("#gear"); page.uncheck("#showdone"); page.click("#setclose")
+    page.click("#gear"); page.check("#showdone"); page.click("#setclose")
+    page.wait_for_selector(D); snap("4c-done-list")
+    page.click("#gear"); page.uncheck("#showdone"); page.uncheck("#searchdone")
+    page.click("#setclose"); page.fill("#sq", "walrus")
+    if page.query_selector(D):
+        raise SystemExit("#161 search found done with box off")
+    page.fill("#sq", ""); page.click("#gear"); page.check("#searchdone")
+    page.click("#setclose")
+    # #145 (506): pinned #1 hides from the pin block while searching
+    # and the search finds it in the list.
+    def pin1(r):
+        d = r.fetch().json()
+        r.fulfill(json=[dict(i, pin=i["n"] == 1) for i in d])
+    page.route("**/api/list*", pin1); page.reload()
+    page.wait_for_selector("#pins li:has-text('old next')")
+    O = "#list li:not([hidden]):has-text('old next')"
+    if page.query_selector(O):
+        raise SystemExit("#145 pinned copy shown without search")
+    page.fill("#sq", "old next"); page.wait_for_selector(O)
+    if not page.is_hidden("#pins"):
+        raise SystemExit("#145 pin block shown while searching")
+    snap("4d-pin-search"); page.fill("#sq", "")
+    page.wait_for_selector("#pins li:has-text('old next')")
+    page.unroute("**/api/list*", pin1); page.reload()
+    page.wait_for_selector("#list li")
     # #86: search bar always there; "zebra" is only in #4's text (body).
     page.fill("#sq", "zebra"); snap("5-search")
     shown = page.evaluate("[...document.querySelectorAll('#list li:not([hidden]):not(.grp)')].map(l=>l.textContent)")

@@ -1249,7 +1249,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark"><h1>Claude todo<span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="showdone"> Show done issues (closed ones, at the end; search finds them)</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -1353,12 +1353,15 @@ function show(d){
  var L=$("list"),Pn=$("pins"),g;L.textContent="";Pn.textContent="";
  // #145: pinned cards sit in a sticky block on top, list order kept
  var pd=d.filter(function(i){return i.pin});Pn.hidden=!pd.length;if(pd.length)Pn.appendChild(el("li","grp","Pinned"));
- d.forEach(function(i){var pin=i.pin&&i.status!="Done";var T_=pin?Pn:L;
- var h=i.dot?"Needs you":(i.status||"Queued");if(!pin&&h!=g){g=h;L.appendChild(el("li","grp",h))}var li=el("li");li.dataset.b=i.b||"";
+ // #145 (506): a pinned card also sits in the list, hidden until a
+ // search; while searching the pinned block hides (filter()).
+ d.forEach(function(i){var pin=i.pin&&i.status!="Done";
+ var h=i.dot?"Needs you":(i.status||"Queued");if(h!=g){g=h;L.appendChild(el("li","grp",h))}if(pin)row(i,Pn,0);row(i,L,pin)});filter()}
+function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  if(i.status=="Verify")li.appendChild(okb(i));else localStorage.removeItem("ok"+i.n);// #160, #164: sent mark ends when it leaves Verify
  if(i.status!="Done")li.appendChild(pinb(i));
- li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};T_.appendChild(li)});filter()}
+ li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};T_.appendChild(li)}
 // #145: pin button (right side). Saved as a GitHub label by the server.
 function pinsvg(){var N="http://www.w3.org/2000/svg",s=document.createElementNS(N,"svg"),q=document.createElementNS(N,"path");s.setAttribute("viewBox","0 0 16 16");s.setAttribute("aria-hidden","true");q.setAttribute("fill","currentColor");q.setAttribute("d","M10 1l5 5-2 1-3 3 .5 4L9 15l-3-3-4 4-1-1 4-4-3-3 1-1.5 4 .5 3-3z");s.appendChild(q);return s}
 // #160: Verify cards: one tap posts "Good, this can be closed".
@@ -1370,7 +1373,8 @@ function pinb(i){var b=el("button","pin"+(i.pin?" on":""));b.appendChild(pinsvg(
  body:JSON.stringify({n:i.n,on:!i.pin,token:T})}).then(function(r){if(!r.ok)throw r.status;load(true)}).catch(function(s){b.disabled=false;$("cstat").textContent="pin failed ("+s+")"})};return b}
 function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
- else{var v=!q||(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0;li.hidden=!v;if(v)n++}}if(g)g.hidden=!n}
+ else{var v=q?(!li.dataset.d||SDONE)&&(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0:!li.dataset.pc&&(!li.dataset.d||SHOWD);li.hidden=!v;if(v)n++}}if(g)g.hidden=!n;
+ $("pins").hidden=!!q||!$("pins").children.length}
 // #176: URLs, #N (opens in the app) and owner/repo#N become links.
 // DOM nodes only, never innerHTML: comment text cannot inject HTML.
 // #125: a picture in the private repo shows as a thumbnail (fetched
@@ -1492,9 +1496,13 @@ $("text").addEventListener("blur",function(){setTimeout(function(){if(!$("modal"
 $("text").oninput=function(){if(cur)localStorage.setItem("draft"+cur,$("text").value)};
 var M=localStorage.getItem("mode");document.body.classList.toggle("dark",M!="light");
 $("darkmode").checked=M!="light";$("darkmode").onchange=function(){document.body.classList.toggle("dark",this.checked);localStorage.setItem("mode",this.checked?"dark":"light")};
-// #161: closed issues in the list (and search) only when asked
-var DONE=localStorage.getItem("done")=="1";$("showdone").checked=DONE;
-$("showdone").onchange=function(){DONE=this.checked;localStorage.setItem("done",DONE?"1":"0");load()};
+// #161: two boxes: search finds done issues (default on), done
+// issues shown at the end of the list (default off). Fetch closed
+// issues when either is on.
+var SHOWD=localStorage.getItem("done")=="1",SDONE=localStorage.getItem("sdone")!="0",DONE=SHOWD||SDONE;
+$("showdone").checked=SHOWD;$("searchdone").checked=SDONE;
+function dbox(){SHOWD=$("showdone").checked;SDONE=$("searchdone").checked;localStorage.setItem("done",SHOWD?"1":"0");localStorage.setItem("sdone",SDONE?"1":"0");var w=DONE;DONE=SHOWD||SDONE;if(DONE&&!w)load();else filter()}
+$("showdone").onchange=dbox;$("searchdone").onchange=dbox;
 $("refresh").onclick=function(){load(1)};
 $("sclr").onclick=function(){$("sq").value="";filter();$("sq").focus()};
 $("sq").oninput=filter;
