@@ -89,7 +89,9 @@ send bad1 other; check "5 sender with other CA applies" '[ $rc -eq 0 ]'
 # Without this, check 8 passed even with MUT=anon (CI 48694001588).
 caf=$(x bad1 sh -c "grep -rhoE 'CAFile=\"[^\"]+\"' /etc/rsyslog.conf /etc/rsyslog.d | head -1 | cut -d'\"' -f2")
 [ -n "$caf" ] && x bad1 cp /ca/ca.crt "$caf" && x bad1 systemctl restart rsyslog
-check "5b bad1 trusts the fleet CA, own cert from other CA" '[ -n "$caf" ] && x bad1 cmp -s /ca/ca.crt "$caf"'
+# sha256sum, not cmp: the image has no diffutils (CI 48696467181)
+hsum() { x bad1 sha256sum "$1" | cut -d' ' -f1; }
+check "5b bad1 trusts the fleet CA, own cert from other CA" '[ -n "$caf" ] && [ "$(hsum /ca/ca.crt)" = "$(hsum "$caf")" ]'
 send evil1 ca;   check "6 sender with unlisted name applies" '[ $rc -eq 0 ]'
 
 x web1 logger "E2E-OK-web1"

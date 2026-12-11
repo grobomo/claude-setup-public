@@ -833,12 +833,13 @@ def issue_list(fresh=False):
         # #127: "Needs you" = an open question OR the Waiting column.
         rows.append({"n": i["number"], "title": i["title"], "status": s,
                      "dot": ask or s == "Waiting on user", "lc": lc,
+                     "p": prio(i.get("labels", []), i),  # #134: shown left of the title
                      "k": (ORDER.get(s, 4), prio(i.get("labels", []), i)),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
     rows.sort(key=lambda r: (0, r["k"][1]) if r["dot"] else (1,) + r["k"])
-    return [{k: r[k] for k in ("n", "title", "status", "dot", "lc", "b")} for r in rows]
+    return [{k: r[k] for k in ("n", "title", "status", "dot", "lc", "p", "b")} for r in rows]
 
 
 # #126: the app polls the open issue every 5 s. Tabs share this cache;
@@ -955,7 +956,7 @@ h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,
 .sw::after{content:"\\2600";position:absolute;left:.1em;top:.05em;width:1.2em;height:1.2em;line-height:1.2em;font-size:.8em;
 border-radius:50%;background:var(--line);transition:left .2s}body.dark .sw::after{content:"\\263E";left:1.55em}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#list li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap{background:#0004;transition:none}
-.dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}
+.dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}
 li.grp{padding:1em .4em .3em;font-weight:bold;font-size:.85em;opacity:.7}
 #modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;background:#0008}
 #box,#newbox,#setbox{background:var(--card);position:absolute;inset:4% 3%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
@@ -1016,7 +1017,7 @@ function show(d){
  if(!localStorage.getItem("seen2")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem("seen"+i.n,String(i.lc))});localStorage.setItem("seen2","1")}
  var L=$("list"),g;L.textContent="";d.forEach(function(i){
  var h=i.dot?"Needs you":(i.status||"Backlog");if(h!=g){g=h;L.appendChild(el("li","grp",h))}var li=el("li");li.dataset.b=i.b||"";
- li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","","#"+i.n+" "+i.title));
+ li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));li.appendChild(el("span","","#"+i.n+" "+i.title));
  li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};L.appendChild(li)});filter()}
 function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
@@ -1393,30 +1394,31 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(code, json.dumps({"ok": True, "url": msg} if code == 200 else {"error": msg}))
         if self.path == "/api/new":  # #79: new issue from the app
             title = " ".join(str(d.get("title", "")).split())[:200]
-            body, prio, proj = str(d.get("body", ""))[:20000], d.get("prio"), d.get("project")
+            body, pval, proj = str(d.get("body", ""))[:20000], d.get("prio"), d.get("project")
             try:
                 ok_proj = proj in project_labels()
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
-            if not title or prio not in ("P0", "P1", "P2", "P3", "P4") or not ok_proj:
+            if not title or pval not in ("P0", "P1", "P2", "P3", "P4") or not ok_proj:
                 return self.out(400, '{"error":"title, priority and project needed"}')
             try:
-                fid = PRIO_FIELD.get("id")
                 r = gh("-X", "POST", f"repos/{REPO}/issues", "-f", "title=" + title, "-f", "body=" + body,
-                       *([] if fid else ["-f", "labels[]=" + prio]), "-f", "labels[]=" + proj)
+                       "-f", "labels[]=" + proj)
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
             n = (r or {}).get("number")
-            if fid and n:  # #134: priority is the issue field, not a label
-                try:
-                    gh("-X", "POST", f"repos/{REPO}/issues/{n}/issue-field-values",
-                       "-F", f"issue_field_values[][field_id]={fid}",
-                       "-f", "issue_field_values[][value]=" + prio)
-                except RuntimeError:  # keep the priority: fall back to the label
-                    try:
-                        gh("-X", "POST", f"repos/{REPO}/issues/{n}/labels", "-f", "labels[]=" + prio)
-                    except RuntimeError as e:
-                        return self.out(502, json.dumps({"error": f"#{n} made, priority not set: {e}"}))
+            try:  # #134: priority is the issue field only (P labels removed)
+                if not PRIO_FIELD.get("id"):  # learn the field id from recent issues
+                    for i in gh(f"repos/{REPO}/issues?state=all&per_page=50") or []:
+                        prio(i.get("labels", []), i)
+                fid = PRIO_FIELD.get("id")
+                if not fid:
+                    raise RuntimeError("Priority field id unknown")
+                gh("-X", "POST", f"repos/{REPO}/issues/{n}/issue-field-values",
+                   "-F", f"issue_field_values[][field_id]={fid}",
+                   "-f", "issue_field_values[][value]=" + pval)
+            except RuntimeError as e:
+                return self.out(502, json.dumps({"error": f"#{n} made, priority not set: {e}"}))
             return self.out(200, json.dumps({"ok": True, "n": n}))
         if self.path in ("/api/edit", "/api/delete"):  # #102: ... menu
             code, res = edit_or_delete(self.path == "/api/delete", d)

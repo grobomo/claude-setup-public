@@ -42,6 +42,7 @@ out=$(curl -s $U/api/list)
 check "1 list: red dots first by P (#108: P0 Next before plain Waiting), then the rest, no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1]" ]'
 check "2 red dot: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, True, False]" ]'
 check "2b #127: lc = id of Claude's newest comment per issue" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"lc\"] for i in json.load(sys.stdin)])")" = "[504, 503, 502]" ]'
+check "PL1 rows carry the priority; drawn after the dot, before the title (#134)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"p\"] for i in json.load(sys.stdin)])")" = "[0, 3, 3]" ] && [[ "$(curl -s $U/app.js)" == *"\"nodot\"));li.appendChild(el(\"span\",\"pr\",\"P\"+i.p));li.appendChild(el(\"span\",\"\",\"#\"+i.n"* ]]'
 page=$(curl -s $U/)
 check "G1 list rows carry their board status (#87)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Next,Waiting on user,Next" ]'
 check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{position:absolute"'
@@ -343,8 +344,8 @@ check "N5 empty title: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
 check "N6 good: issue with title, body, project label; Priority field P1, no P label (#134)" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && ! grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED" && grep "repos/o/r/issues/99/issue-field-values" "$POSTED" | grep -q "field_id\]=51030419\".*value\]=P1\""'
 rm -f "$POSTED"
-out=$(np "{\"title\":\"low\",\"prio\":\"P4\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
-check "N6b field write fails: P label added instead (#134)" '[ "$out" = 200 ] && grep "repos/o/r/issues/99/labels" "$POSTED" | grep -q "labels\[\]=P4"'
+out=$(curl -s -H 'Content-Type: application/json' -d "{\"title\":\"low\",\"prio\":\"P4\",\"project\":\"project:beta\",\"token\":\"$TOK\"}" $U/api/new)
+check "N6b field write fails: error says so, no P label (#134)" '[[ "$out" == *"#99 made, priority not set"* ]] && ! grep -q "labels\[\]=P4" "$POSTED" && ! grep -q "issues/99/labels" "$POSTED"'
 check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\"" && curl -s $U/ | grep -q "id=\"nprojl\"" && curl -s $U/app.js | grep -q "nprojl\").hidden=L.length<2"'
 check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
@@ -363,7 +364,10 @@ check "9 refuses to listen on all addresses" '[ $rc -eq 2 ]'
 tok() { curl -s "$1/" | grep -o 'data-token="[^"]*"' | head -1; }
 T1=$(tok $U); PORT=18091 python3 -I "$S" > "$T/log2" 2>&1 & P2=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18091/ && break; sleep 0.3; done
-T2=$(tok http://127.0.0.1:18091); kill $P2
+T2=$(tok http://127.0.0.1:18091); rm -f "$POSTED"
+# #134: a fresh server (field id not learned yet) still sets the field
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"title\":\"fresh\",\"prio\":\"P2\",\"project\":\"project:beta\",\"token\":\"$TOK\"}" http://127.0.0.1:18091/api/new); kill $P2
+check "N6c fresh server learns the field id, sets P2 (#134)" '[ "$out" = 200 ] && grep "issues/99/issue-field-values" "$POSTED" | grep -q "field_id\]=51030419\".*value\]=P2\""'
 check "S1 page token survives a restart (private file, 600)" '[ -n "$T1" ] && [ "$T1" = "$T2" ] && [ "$(stat -c %a "$T/st/comms-app-token")" = 600 ]'
 out=$(curl -s $U/app.js)
 check "S2 answers kept: draft saved while typing, restored on open, kept on failure" '[[ "$out" == *"localStorage.setItem(\"draft\"+cur"* && "$out" == *"localStorage.getItem(\"draft\"+n)"* && "$out" == *".catch(function(){gone();"* && "$out" == *"function gone(){P.remove();keep(n,text)}"* ]]'

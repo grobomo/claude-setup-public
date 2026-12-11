@@ -8,7 +8,7 @@ if "--input" in a:  # #80: sketch upload (JSON on stdin)
     print(json.dumps({"content": {"html_url": "https://github.com/p/q/blob/main/" + a[a.index("-X") + 2].split("/contents/")[1]}})); sys.exit(0)
 if "-X" in a:
     open(os.environ["POSTED"], "a").write(json.dumps(a) + "\n")
-    if "issue_field_values[][value]=P4" in a: sys.exit(1)  # #134: fallback test
+    if "issue_field_values[][value]=P4" in a: sys.exit(1)  # #134: field write fails
     print('{"number": 99}' if a[a.index("-X") + 2] == "repos/o/r/issues" else "{}"); sys.exit(0)
 p = a[0]
 if os.environ.get("GH_CALLS"):  # #86: lets tests count GitHub reads (cache)

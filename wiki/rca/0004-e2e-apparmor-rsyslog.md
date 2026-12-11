@@ -58,6 +58,10 @@ prints host AppArmor denials.
 - Done: diag prints host denials, so a MAC block shows up
   directly in the log.
 - Done: lesson "privileged containers still meet host MAC".
+- Follow-up (CI 48696467181): new check 5b used
+  `cmp`, which the minimal image lacks (diffutils).
+  Now compares sha256sum (coreutils). Checks 8-11
+  passed in that run, so the CA swap itself works.
 
 ## Sources
 - [Launchpad 2009230](https://launchpad.net/bugs/2009230)
