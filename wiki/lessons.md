@@ -2007,3 +2007,6 @@ makes rows fall again.
 
 ## Lesson: fakes hide contract breaks (#138)
 The gsu watcher's test used a fake secretary that accepted anything. When the real secretary started refusing the "gsu-fail" kind (#80), every test stayed green and the next failed gsu run was never reported. Keep one test that calls the real dependency with the exact arguments the caller sends.
+
+## Lesson: delegate_to localhost runs on the CI container (#68)
+A task with `delegate_to: localhost` runs on the Ansible controller, which in CI is the bare job container. Every tool such a task calls (here openssl for the cert signing) must be installed in that container, not just on the managed hosts. Check: grep the roles for `delegate_to: localhost`, list the commands they run, and compare with the workflow's install line. The dry run (`--check`) did not catch it because it skips the signing step.

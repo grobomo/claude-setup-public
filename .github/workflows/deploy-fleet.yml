@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: dnf -y -q install ansible-core rhel-system-roles openssh-clients >/dev/null
+      - run: dnf -y -q install ansible-core rhel-system-roles openssh-clients openssl >/dev/null
       - name: Run site.yml
         # Inputs go in as env vars, never into the script text.
         env:

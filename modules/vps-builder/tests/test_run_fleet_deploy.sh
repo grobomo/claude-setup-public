@@ -119,5 +119,11 @@ refuse "FLEET_KNOWN_HOSTS= "
 refuse FLEET_LOG_CA_KEY=k
 refuse FLEET_LOG_CA_CERT=c
 
+# #68: vps_log_cert signs on the controller
+# (delegate_to: localhost) with openssl, so
+# the deploy container must install it.
+W="$HERE/../../.github/workflows/deploy-fleet.yml"
+grep -E 'dnf .*install .*openssl' "$W" >/dev/null && ok || bad "deploy-fleet.yml lacks openssl"
+
 echo "test_run_fleet_deploy: passed $pass, failed $fail"
 [ "$fail" = 0 ]
