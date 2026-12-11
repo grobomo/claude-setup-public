@@ -57,11 +57,14 @@ def shots(page, mode):
     page.emulate_media(reduced_motion="no-preference")
     if an != "none":
         raise SystemExit("reduce motion still animates: %r" % an)
-    # #133: the status lines fall too, after the top card.
+    # #133: the status lines fall too, after the top card. An empty
+    # one (no height, e.g. no Claude status in CI) is skipped (v2).
     sd = page.evaluate("['usage','cstat'].map(i=>{var e=document"
-                       ".getElementById(i);return e.classList.contains"
-                       "('drop')?parseInt(e.style.animationDelay):-1})")
-    if not min(sd) > dl[0]:
+                       ".getElementById(i);if(!e.offsetHeight)return"
+                       " null;return e.classList.contains('drop')?"
+                       "parseInt(e.style.animationDelay):-1})")
+    sd = [x for x in sd if x is not None]
+    if not sd or not min(sd) > dl[0]:
         raise SystemExit("status lines: %r vs %r" % (sd, dl[0]))
     # #133: pull-down refresh is a page reload: same drop.
     page.reload()
@@ -374,9 +377,19 @@ def shots(page, mode):
     page.click("#help"); snap("13-help-menu")
     api_new(True)
     # #150: a picked priority must not stick to the next new issue.
-    page.click("#hfeed"); page.select_option("#nprio", "P1"); fill_create()
+    page.click("#hfeed"); page.select_option("#nprio", "P1")
+    # #143: a feedback picture: thumbnail, sent, cleared after.
+    page.set_input_files("#npicf", noise_png(40, "f.png"))
+    page.locator("#npics .pv").first.wait_for(timeout=60000)
+    snap("14-feedback-picture")
+    with page.expect_request("**/api/new") as rq:
+        fill_create()
+    if len(json.loads(rq.value.post_data).get("pngs") or []) != 1:
+        raise SystemExit("#143 picture not sent")
     page.wait_for_selector("#sent", state="visible")
     snap("14-help-sent")
+    if page.locator("#npics .pv").count():
+        raise SystemExit("#143 picture kept after create")
     if page.is_visible("#newmodal"):
         raise SystemExit("#142 form still open after ? create")
     page.wait_for_selector("#sent", state="hidden", timeout=2500)

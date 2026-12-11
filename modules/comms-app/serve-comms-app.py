@@ -74,6 +74,7 @@ def is_claude(body):
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'"
 # #120: the picture preview is a local blob:/data: image (made on the
 # phone, never fetched); without img-src the browser blocks it.
+# #143: every page with help.js (the feedback form) previews too.
 PAGE_CSP = CSP + "; img-src 'self' blob: data:"
 # #69 c: private copy of the wiki (static HTML from modules/wiki-viewer),
 # only reachable where this app is (the WireGuard address).
@@ -231,11 +232,23 @@ def save_picture(num, b64s, text):
     Returns (http code, message)."""
     if not isinstance(num, int) or isinstance(num, bool) or num < 1:
         return 400, "bad issue"
-    if not isinstance(b64s, list) or not 1 <= len(b64s) <= PICS_MAX:
-        return 400, f"1 to {PICS_MAX} pictures"
     text = text.strip()[:9000]
     if is_claude(text):
         return 400, "bad text"
+    code, urls = commit_pictures(b64s)
+    if code != 200:
+        return code, urls
+    body = (text + "\n\n" if text else "") + pics_md(urls)
+    gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f", "body=" + body)
+    return 200, urls[0]
+
+
+def commit_pictures(b64s):
+    """#120, #143: check ALL pictures (1 to PICS_MAX) first, so a bad
+    one stores nothing, then commit each. Returns (200, [url, ...])
+    or (http code, error)."""
+    if not isinstance(b64s, list) or not 1 <= len(b64s) <= PICS_MAX:
+        return 400, f"1 to {PICS_MAX} pictures"
     for b in b64s:
         code, why, _ = check_image(str(b), jpeg_ok=True)
         if code != 200:
@@ -246,10 +259,11 @@ def save_picture(num, b64s, text):
         if code != 200:
             return code, url
         urls.append(url)
-    body = (text + "\n\n" if text else "") + "\n".join(
-        f"![picture]({u}?raw=true)" for u in urls)
-    gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f", "body=" + body)
-    return 200, urls[0]
+    return 200, urls
+
+
+def pics_md(urls):
+    return "\n".join(f"![picture]({u}?raw=true)" for u in urls)
 
 
 def mark_answered(num):
@@ -892,7 +906,7 @@ def stats_page():
     trs = "".join(f"<tr><td>{d[5:]}</td><td>{a + g}</td><td>{a}</td><td>{g}</td><td>{r}</td><td>{n}</td></tr>"
                   for d, a, g, r, n in reversed(rows))
     today = html.escape(you_text() or "nothing yet")
-    return STATS_PAGE.format(csp=CSP, token=html.escape(TOKEN), today=today, w=w, vh=h + 18, top=top, bars="".join(bars), rows=trs)
+    return STATS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), today=today, w=w, vh=h + 18, top=top, bars="".join(bars), rows=trs)
 
 
 def you_text():
@@ -1209,7 +1223,7 @@ html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}
-#help{position:fixed;top:.25em;right:.25em;z-index:6;width:1.4em;height:1.4em;font-size:1.6em;line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px #0005;padding:0}body.hashelp h1{margin-right:2.4em}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:6;background:var(--card);border:1px solid var(--line);border-radius:.4em;box-shadow:0 2px 6px #0005;display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden]{display:none}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em}#chattab{position:fixed;top:.6em;right:2.8em;z-index:6;padding:.2em .6em;border:1px solid var(--line);border-radius:.3em;background:var(--card);color:var(--fg)}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:7;background:var(--card);border:1px solid var(--line);border-radius:.5em;box-shadow:0 2px 10px #0008;display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:.1em .7em;font-size:1.1em}#chatframe{flex:1;border:0;width:100%}#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:#2e5e34;color:#fff;padding:.8em 1.6em;border-radius:.5em;font-size:1.2em}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
+#help{position:fixed;top:.25em;right:.25em;z-index:6;width:1.4em;height:1.4em;font-size:1.6em;line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px #0005;padding:0}body.hashelp h1{margin-right:2.4em}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:6;background:var(--card);border:1px solid var(--line);border-radius:.4em;box-shadow:0 2px 6px #0005;display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden],#npics[hidden]{display:none}#npics{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#nrow{display:flex;gap:.4em}#nrow #ncreate{flex:1 1 auto}#npic{flex:0 0 auto;padding:.3em .6em;line-height:0;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#bigpic{position:fixed;inset:0;z-index:13;background:#000d;display:flex;align-items:center;justify-content:center}#bigpic img{max-width:96%;max-height:96%}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em}#chattab{position:fixed;top:.6em;right:2.8em;z-index:6;padding:.2em .6em;border:1px solid var(--line);border-radius:.3em;background:var(--card);color:var(--fg)}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:7;background:var(--card);border:1px solid var(--line);border-radius:.5em;box-shadow:0 2px 10px #0008;display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:.1em .7em;font-size:1.1em}#chatframe{flex:1;border:0;width:100%}#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:#2e5e34;color:#fff;padding:.8em 1.6em;border-radius:.5em;font-size:1.2em}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
 #chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}a{color:#6a9fe0}
 h1{font-size:1.2em;position:relative;padding-right:12.5em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
@@ -1468,7 +1482,7 @@ var tab=mk("button","chattab","chat"),pan=mk("div","chatpanel"),ph=mk("div","cph
 var pm=mk("button","cpmin","_"),px=mk("button","cpx","x");tab.hidden=true;pan.hidden=true;
 pm.title="Minimize";px.title="Close";ph.appendChild(mk("b","","Receptionist"));ph.appendChild(pm);ph.appendChild(px);pan.appendChild(ph);
 var nm=mk("div","newmodal"),sent=mk("div","sent","Sent");nm.hidden=true;sent.hidden=true;
-nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea><label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><button id="ncreate">Create issue</button><p id="nmsg"></p></div>';
+nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="8" placeholder="Details (optional)"></textarea><label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><div id="nrow"><button id="npic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="npicf" type="file" accept="image/*" multiple hidden><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
 [q,menu,tab,pan,nm,sent].forEach(function(e){B.appendChild(e)});B.classList.add("hashelp");
 function chat(){if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1";pan.appendChild(fr)}
  pan.hidden=false;tab.hidden=true;menu.hidden=true}
@@ -1484,13 +1498,27 @@ function open(m){mode=m;menu.hidden=true;g("nmsg").textContent="";
  fetch("api/labels").then(function(r){return r.json()}).then(function(L){
  var S=g("nproj");S.textContent="";L.forEach(function(l){S.appendChild(mk("option","",l))});
  g("nprojl").hidden=L.length<2})}
+// #143: pictures (up to 5) on the new issue, shrunk like #120
+var NP=[];function nshow(){var b=g("npics");b.textContent="";b.hidden=!NP.length;
+ NP.forEach(function(d,i){var w=mk("div"),im=mk("img"),x=mk("button","","x");w.className="pv";im.alt="picture "+(i+1);im.src=d;
+ im.onclick=function(){var v=mk("div","bigpic"),bi=mk("img");bi.src=d;bi.alt="picture "+(i+1);v.appendChild(bi);v.onclick=function(){v.remove()};B.appendChild(v)};
+ x.title="Remove picture";x.onclick=function(){NP.splice(i,1);nshow()};w.appendChild(im);w.appendChild(x);b.appendChild(w)})}
+function npic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObjectURL(f),im=new Image();
+ im.onerror=function(){g("nmsg").textContent="could not read that picture"};
+ im.onload=function(){URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
+ for(var i=0;i<8;i++){var c=mk("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
+ c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
+ if(d.length*.75<=950000)break;s*=.75}
+ if(NP.length>=5){g("nmsg").textContent="max 5 pictures";return}NP.push(d);nshow();g("nmsg").textContent=""};im.src=u}
+g("npic").onclick=function(){g("npicf").click()};
+g("npicf").onchange=function(){for(var i=0;i<this.files.length;i++)npic(this.files[i]);this.value=""};
 window.openNewIssue=open;fb.onclick=function(){open("close")};
 g("newclose").onclick=shut;
 g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textContent="title needed";return}g("nmsg").textContent="creating...";
  fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
- body:g("nbody").value,prio:g("nprio").value,project:g("nproj").value,token:T})}).then(function(r){return r.json().then(function(d){
+ body:g("nbody").value,prio:g("nprio").value,project:g("nproj").value,pngs:NP.length?NP:undefined,token:T})}).then(function(r){return r.json().then(function(d){
  if(!r.ok){g("nmsg").textContent="failed: "+(d.error||r.status);return}
- g("ntitle").value="";g("nbody").value="";g("nprio").value="P3";dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
+ g("ntitle").value="";g("nbody").value="";g("nprio").value="P3";NP=[];nshow();dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
  if(mode=="close"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}
  else g("nmsg").textContent="created #"+d.n})}).catch(function(){g("nmsg").textContent="failed: no connection"})}})();"""
 
@@ -1637,11 +1665,11 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/app.js":
                 return self.out(200, JS, "text/javascript")
             if p == "/sketch":
-                return self.out(200, SKETCH_PAGE.format(csp=CSP, token=html.escape(TOKEN)), "text/html")
+                return self.out(200, SKETCH_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
             if p == "/stats":  # #139 step 4
-                return self.out(200, stats_page(), "text/html")
+                return self.out(200, stats_page(), "text/html", csp=PAGE_CSP)
             if p == "/chat":
-                return self.out(200, CHAT_PAGE.format(csp=CSP, token=html.escape(TOKEN), repo=html.escape(REPO)), "text/html")
+                return self.out(200, CHAT_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), repo=html.escape(REPO)), "text/html", csp=PAGE_CSP)
             if p == "/help.js":  # #142
                 return self.out(200, HELP_JS, "text/javascript")
             if p == "/top.js":
@@ -1695,8 +1723,8 @@ class H(http.server.BaseHTTPRequestHandler):
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
             return self.out(403, '{"error":"origin"}')
-        big = self.path in ("/api/sketch", "/api/picture")
-        limit = SKETCH_BODY_MAX * (PICS_MAX if self.path == "/api/picture" else 1) if big else 20000
+        big = self.path in ("/api/sketch", "/api/picture", "/api/new")
+        limit = SKETCH_BODY_MAX * (1 if self.path == "/api/sketch" else PICS_MAX) if big else 20000
         try:
             n = int(self.headers.get("Content-Length", "0"))
             if n > limit and big:
@@ -1741,6 +1769,14 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(502, json.dumps({"error": str(e)}))
             if not title or pval not in ("P0", "P1", "P2", "P3", "P4") or not ok_proj:
                 return self.out(400, '{"error":"title, priority and project needed"}')
+            if d.get("pngs"):  # #143: pictures in the BODY (a comment would end #149 "new")
+                try:
+                    code, urls = commit_pictures(d["pngs"])
+                except RuntimeError as e:
+                    return self.out(502, json.dumps({"error": str(e)}))
+                if code != 200:
+                    return self.out(code, json.dumps({"error": urls}))
+                body = (body + "\n\n" if body.strip() else "") + pics_md(urls)
             try:
                 r = gh("-X", "POST", f"repos/{REPO}/issues", "-f", "title=" + title, "-f", "body=" + body,
                        "-f", "labels[]=" + proj)

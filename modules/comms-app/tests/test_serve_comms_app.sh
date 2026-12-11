@@ -205,7 +205,7 @@ out=$(pc "{\"n\":7,\"pngs\":[\"$PNG\",\"$(printf 'GIF89a-x' | base64)\"],\"token
 check "PC11 one bad of 2: 400, NOTHING stored (checked first)" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(pc "{\"n\":7,\"pngs\":[],\"token\":\"$TOK\"}")
 check "PC12 empty list: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
-check "PC8 page CSP allows local images (header+meta), sketch not" 'PC8H=$(curl -sD- -o/dev/null $U/ | grep -i "^content-security"); P=$(curl -s $U/); PC8S=$(curl -sD- -o/dev/null $U/sketch | grep -i "^content-security"); [[ "$PC8H" == *"img-src '"'"'self'"'"' blob: data:"* && "$P" == *"img-src '"'"'self'"'"' blob: data:"* && "$PC8S" != *"img-src"* ]]'
+check "PC8 CSP allows local images on every help.js page, header+meta (#120, #143)" '(for pg in / /sketch /stats /chat; do H=$(curl -sD- -o/dev/null $U$pg | grep -i "^content-security"); P=$(curl -s $U$pg); [[ "$H" == *"img-src '"'"'self'"'"' blob: data:"* && "$P" == *"img-src '"'"'self'"'"' blob: data:"* ]] || { echo "  no img-src: $pg"; exit 1; }; done)'
 check "PC7 page: picture icon button, multi file input, paste, preview, max 5" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\" title=\"Add picture\" aria-label=\"Add picture\"><svg"* && "$P" != *">Picture</button>"* && "$P" == *"accept=\"image/*\" multiple"* && "$J" == *"PMAX=5"* && "$J" == *"PICS.push(d)"* && "$J" == *"pngs:pic"* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur)nopic();"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
@@ -356,6 +356,22 @@ rm -f "$POSTED"
 out=$(curl -s -H 'Content-Type: application/json' -d "{\"title\":\"low\",\"prio\":\"P4\",\"project\":\"project:beta\",\"token\":\"$TOK\"}" $U/api/new)
 check "N6b field write fails: error says so, no P label (#134)" '[[ "$out" == *"#99 made, priority not set"* ]] && ! grep -q "labels\[\]=P4" "$POSTED" && ! grep -q "issues/99/labels" "$POSTED"'
 check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/help.js | grep -q "id=\"ncreate\"" && curl -s $U/help.js | grep -q "id=\"nprojl\"" && curl -s $U/help.js | grep -q "nprojl\").hidden=L.length<2"'
+# #143: pictures on a new issue go in the BODY (not a comment, so the
+# card stays "new" for #149); a bad picture makes no issue
+rm -f "$POSTED"
+out=$(np "{\"title\":\"pic\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pngs\":[\"$PNG\",\"$(printf 'GIF89a' | base64)\"],\"token\":\"$TOK\"}")
+check "NP1 bad picture: 400, no commit, no issue" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(np "{\"title\":\"pic\",\"body\":\"see this\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pngs\":[\"$PNG\",\"$PNG\"],\"token\":\"$TOK\"}")
+check "NP2 2 pictures: committed first, links in the body, no comment" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); a=[json.loads(x) for x in L]; assert all(\"images/picture-\" in d[\"args\"][d[\"args\"].index(\"-X\")+2] for d in a[:2]); i=a[2]; assert \"repos/o/r/issues\" in i; b=[x for x in i if x.startswith(\"body=\")][0]; assert b.startswith(\"body=see this\n\n![picture](https://github.com/p/q/blob/main/images/picture-\") and b.count(\"?raw=true)\")==2; assert not any(\"/comments\" in str(x) for x in a)" "$POSTED"'
+rm -f "$POSTED"
+out=$(np "{\"title\":\"nopic\",\"body\":\"plain\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"token\":\"$TOK\"}")
+check "NP3 no picture: body unchanged, nothing committed" '[ "$out" = 200 ] && grep -q "\"body=plain\"" "$POSTED" && ! grep -q "contents/images" "$POSTED"'
+rm -f "$POSTED"
+python3 -c 'import sys; open(sys.argv[1],"w").write("{\"title\":\"t\",\"pngs\":[\"" + "A"*2000000 + "\"],\"token\":\"x\"}")' "$T/bignew"
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/bignew" $U/api/new)
+check "NP4 /api/new takes a 2 MB body (picture size; was 20 KB)" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
+check "NP5 form: picture button, preview, big view, sends pngs, clears" 'J=$(curl -s $U/help.js); [[ "$J" == *"id=\"npic\" title=\"Add picture\""* && "$J" == *"id=\"npicf\" type=\"file\" accept=\"image/*\" multiple"* && "$J" == *"NP.push(d);nshow()"* && "$J" == *"mk(\"div\",\"bigpic\")"* && "$J" == *"pngs:NP.length?NP:undefined"* && "$J" == *"NP=[];nshow();"* ]]'
+
 check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
 check "D4 CSS icon escapes survive (no control characters)" '! curl -s $U/app.css | LC_ALL=C grep -q -P "[\x00-\x08]" && curl -s $U/app.css | grep -qF "content:\"\\2600\""'
@@ -591,7 +607,7 @@ rm -f "$T/gh_new"
 check "CSP0 screenshot script: no wait_for_function (CSP blocks its eval; 3rd time, #120)" '! grep -q "wait_for_function(" "$(dirname "$0")/take-screenshots.py"' 
 # #142 help button: shared help.js on every page
 check "HQ1 /help.js served as JS (#142)" 'curl -sD- -o/dev/null $U/help.js | grep -qi "^content-type: text/javascript" && curl -s $U/help.js | grep -q "window.openNewIssue=open"'
-check "HQ2 every page loads help.js (#142)" 'for p in "" chat sketch stats; do curl -s "$U/$p" | grep -q "<script src=\"help.js\"></script>" || exit 1; done'
+check "HQ2 every page loads help.js (#142)" '(for p in "" chat sketch stats; do curl -s "$U/$p" | grep -q "<script src=\"help.js\"></script>" || exit 1; done)'
 check "HQ3 CSP: frame-src self (meta+header), frame-ancestors self header (#142)" 'H=$(curl -sD- -o/dev/null $U/ | grep -i "^content-security"); [[ "$H" == *"frame-src '"'"'self'"'"'"* && "$H" == *"frame-ancestors '"'"'self'"'"'"* ]] && curl -s $U/ | grep -q "frame-src '"'"'self'"'"'"'
 check "HQ4 chat?embed=1 hides chrome; help.js skips embed (#142)" 'curl -s $U/chat.js | head -c 80 | grep -q "embed=1" && curl -s $U/help.js | grep -q "contains(\"embed\"))return" && curl -s $U/app.css | grep -q "body.embed"'
 check "HQ5 ? menu: chat + feedback; chat keeps its frame (#142)" 'J=$(curl -s $U/help.js); [[ "$J" == *"Open chat"* && "$J" == *"Submit feedback"* && "$J" == *"chat?embed=1"* && "$J" == *"if(!fr)"* && "$J" == *"fb.onclick=function(){open(\"close\")}"* ]]'

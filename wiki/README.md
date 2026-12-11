@@ -160,6 +160,7 @@ Plans
 - [Checking GitHub pages for the user (#121)](plans/check-github-pages.md) -- proposed
 - [Priority from the Project field, default P3 (#134)](plans/priority-field.md) -- building
 - [New issues at the top of Queued (#149)](plans/new-issue-top.md) -- building
+- [Feedback picture (#143)](plans/feedback-screenshot.md) -- building
 - [Measure the user's time managing work (#139)](plans/measure-user-management-time.md) -- building
 - [One Queued column (#141)](plans/queued-column.md) -- live
 
@@ -173,6 +174,7 @@ Research
 - [Two Claudes on shared work](research/2026-12-08-two-claudes.md) -- #68
 - [Managing tokens: inventory and audit](research/2026-12-09-token-management.md) -- #99
 - [Several Claudes on one server](research/2026-12-09-several-claudes-one-server.md) -- #107
+- [How Claude Code works (docs only)](research/2026-12-11-how-claude-code-works.md) -- #52
 
 How-to
 - [What are CIS, SCAP, and OpenSCAP?](howto/openscap-and-cis.md)

@@ -1701,3 +1701,33 @@ have undone #132 #142 #150.
   vs live; carry only your own hunks.
 - Check: `diff -rq` work copy vs live;
   every differing file is explained.
+
+## Lesson: side effects reach the UI (#143)
+A picture as a comment would mark a
+brand-new issue as "not new" (#149
+counts comments). Pictures go in the
+issue body instead.
+- Rule: before adding a write, grep
+  what reads that field (comments,
+  labels) elsewhere.
+- Check: a test asserts no extra
+  write (no /comments call).
+
+## Lesson: a test for empty elements (#133)
+CI has no Claude status, so its line
+has zero height and is not animated.
+The test expected it to animate.
+- Rule: a UI test skips elements the
+  code skips on purpose.
+- Check: run the screenshot job with
+  and without that data.
+
+## Lesson: exit inside eval (#143)
+`check` runs its test with eval in the
+suite's own shell. `exit 1` in a loop
+there ended the WHOLE suite: no FAIL
+line, later tests skipped.
+- Rule: wrap loops that exit in a
+  subshell: `(for ...; done)`.
+- Check: mutate; the suite must print
+  FAIL and still reach "passed N".
