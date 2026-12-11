@@ -158,7 +158,7 @@ check "18 undo: back to before" '[ $rc -eq 0 ] && [ ! -e $CONF ] && [ "$(methods
 # --- harden: second drop-in, own trial ---
 HC=/etc/ssh/sshd_config.d/02-hardening.conf
 HRB=/etc/ssh/sshd-hardening-rollback.sh
-WANT="clientaliveinterval=60 clientalivecountmax=3 maxauthtries=3 logingracetime=30 gssapiauthentication=no x11forwarding=no allowagentforwarding=no"
+WANT="clientaliveinterval=60 clientalivecountmax=3 maxauthtries=3 logingracetime=60 gssapiauthentication=no x11forwarding=no allowagentforwarding=no"
 hardened() {  # every value as wanted; a keyword this sshd does not print is skipped
   local kv k v e; for kv in $WANT; do k=${kv%%=*}; v=${kv#*=}; e=$(eff "$k")
     [ -z "$e" ] || [ "$e" = "$v" ] || { echo "  $k=$e (want $v)"; return 1; }; done; }

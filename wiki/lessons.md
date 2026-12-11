@@ -1731,3 +1731,15 @@ line, later tests skipped.
   subshell: `(for ...; done)`.
 - Check: mutate; the suite must print
   FAIL and still reach "passed N".
+
+## Lesson: no edits while shipping (#138)
+I copied #138 files in during a ship.
+Ship re-checks files only once, just
+before the upload. My edits came
+after that check, so they were
+silently left out: CI went green,
+but #138 was not in the push.
+- Rule: prepare in a work copy; copy
+  live only after the ship exits.
+- Check: after a ship, grep the public
+  repo for one changed line.

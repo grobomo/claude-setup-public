@@ -80,7 +80,7 @@ Same 3-minute trial (log in again with your key to keep it), separate file
 |---|---|---|
 | ClientAliveInterval / CountMax | 60 / 3 | drop dead links after ~3 min |
 | MaxAuthTries | 3 | fewer guesses per connection |
-| LoginGraceTime | 30 | 30 s to log in |
+| LoginGraceTime | 60 | 60 s to log in (phone key unlock, #138) |
 | GSSAPIAuthentication | no | Kerberos login unused |
 | X11Forwarding | no | no remote GUI windows |
 | AllowAgentForwarding | no | a hacked server cannot use your keys |

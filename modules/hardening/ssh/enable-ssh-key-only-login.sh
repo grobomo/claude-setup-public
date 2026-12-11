@@ -24,7 +24,7 @@
 # status:  shows the current settings.
 # harden:  same trial, separate file 02-hardening.conf: drops dead
 #          connections (ClientAlive 60s x3), MaxAuthTries 3,
-#          LoginGraceTime 30, no GSSAPI, X11 or agent forwarding.
+#          LoginGraceTime 60, no GSSAPI, X11 or agent forwarding.
 #          harden-confirm/-undo/-status work like the above.
 #          A keyword this sshd does not know (e.g. GSSAPI on
 #          Alpine) is not checked.
@@ -79,7 +79,7 @@ if [ "$KIND" = harden ]; then
   SETTINGS="ClientAliveInterval 60
 ClientAliveCountMax 3
 MaxAuthTries 3
-LoginGraceTime 30
+LoginGraceTime 60
 GSSAPIAuthentication no
 X11Forwarding no
 AllowAgentForwarding no"
@@ -196,7 +196,7 @@ if [ "$KIND" = harden ]; then
     "For everyone on this server:" \
     " - drop dead links after 3 min" \
     " - 3 login tries per connection" \
-    " - 30 s to finish logging in" \
+    " - 60 s to finish logging in" \
     " - no X11 or agent forwarding" \
     " - no Kerberos (GSSAPI) login" ""
 else
