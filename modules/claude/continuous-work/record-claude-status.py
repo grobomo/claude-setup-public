@@ -14,6 +14,10 @@ Task line (#132): `record-claude-status.py --task "#N phrase"`
 manager-level line ("#138 Investigating SSH refusal") set by Claude
 once per task. The app shows it above the hook's step line.
 `--task ""` clears it.
+Hand-off (#132, tools/secretary): `--hand "#N reading your comment"`
+saves the current task in NAME.resume and shows the hand-off;
+`--resume` restores it and prints it. A manual `--task` drops the
+saved one (my own choice wins).
 
 Input: hook JSON on stdin. Always exits 0 and prints nothing
 (never blocks or slows work). Source:
@@ -76,6 +80,41 @@ def set_task(text):
     return 0
 
 
+def load_task():
+    try:
+        with open(status_path(".task")[1], encoding="utf-8") as f:
+            return json.load(f).get("task", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def hand(text):
+    """secretary next (#132): show the hand-off ("#N reading your
+    comment"), keeping the task it interrupts in NAME.resume.
+    A second hand-off keeps the first saved task."""
+    _, r = status_path(".resume")
+    cur = load_task()
+    if cur and not os.path.exists(r):
+        save(r, {"time": int(time.time()), "task": cur})
+    return set_task(text)
+
+
+def resume():
+    """secretary done (#132): put the interrupted task back; print it
+    so the caller can focus its card. No saved task: print nothing."""
+    _, r = status_path(".resume")
+    try:
+        with open(r, encoding="utf-8") as f:
+            task = json.load(f).get("task", "")
+    except (OSError, ValueError, AttributeError):
+        return 0
+    os.remove(r)
+    if task:
+        set_task(task)
+        print(task)
+    return 0
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -95,7 +134,16 @@ if __name__ == "__main__":
         if len(sys.argv) != 3:
             print('usage: --task "#N phrase"', file=sys.stderr)
             sys.exit(2)
-        sys.exit(set_task(sys.argv[2]))
+        rc = set_task(sys.argv[2])
+        if rc == 0:  # my own choice wins over a saved hand-off resume
+            r = status_path(".resume")[1]
+            if os.path.exists(r):
+                os.remove(r)
+        sys.exit(rc)
+    if sys.argv[1:2] == ["--hand"] and len(sys.argv) == 3:
+        sys.exit(hand(sys.argv[2]))
+    if sys.argv[1:] == ["--resume"]:
+        sys.exit(resume())
     try:
         main()
     except OSError:

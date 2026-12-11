@@ -10,7 +10,7 @@ T=$(mktemp -d)
 # Clean up even when interrupted (Lesson 28).
 trap 'rm -rf "$T"' EXIT INT TERM
 export BOARD_SNAPSHOT=$T/snap; echo '#7 [Queued] old card' > "$T/snap"
-export BOARD_QA=$T/qa.tsv
+export BOARD_QA=$T/qa.tsv BOARD_PRIOR=$T/prior.json
 export SECRETARY_DB=$T/none.db BOARD_CONFIG=$T/board.env GH=$T/gh STATE=$T/state.json BOARD_SEEN=$T/seen.json
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
@@ -207,6 +207,18 @@ out=$($B focus 90 2>&1); rc=$?
 check "33 focus: #90 -> Now, other Now card #91 -> Queued (#87)" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* && "$out" == *"#91 -> Queued (not active)"* ]] && [ "$($B list Now)" = "$($B list Now | grep "^#90 ")" ] && $B list Queued | grep -q "^#91 "'
 out=$($B focus 90 2>&1)
 check "34 focus again: nothing to move" '[ "$out" = "#90 already Now" ]'
+# #132: a card focused from Verify goes back to Verify, not Queued
+$B move 91 Verify >/dev/null; $B focus 91 >/dev/null
+out=$($B focus 90 2>&1)
+check "34b focus away: Verify card goes back to Verify (#132)" '[[ "$out" == *"#91 -> Verify (not active)"* ]] && $B list Verify | grep -q "^#91 " && [ "$(cat "$BOARD_PRIOR")" = "{}" ]'
+out=$($B focus 91 2>&1)
+check "34c from Queued: back to Queued (no memory)" '[[ "$out" == *"#90 -> Queued (not active)"* ]]'
+$B move 91 Verify >/dev/null; $B focus 91 >/dev/null; $B move 91 Queued >/dev/null
+check "34d explicit move clears the memory" '[ "$(cat "$BOARD_PRIOR")" = "{}" ]'
+echo garbage > "$BOARD_PRIOR"; out=$($B focus 90 2>&1); rc=$?
+check "34e unreadable memory file: focus still works" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* ]]'
+echo '{"91": "Verify"}' > "$BOARD_PRIOR"; $B focus 91 >/dev/null; out=$($B focus 90 2>&1)
+check "34f stale memory (card left Verify another way): Queued" '[[ "$out" == *"#91 -> Queued (not active)"* ]]'
 # #83: QA watch. verify -> Verify + due row; qa-due lists due rows only.
 out=$(QA_HOURS=0 $B verify 90 "search bar" 2>&1); rc=$?
 check "35 verify: card -> Verify, due row written (#83)" '[ $rc -eq 0 ] && [[ "$out" == "#90 -> Verify (QA due "* ]] && $B list Verify | grep -q "^#90 " && grep -q "^90	.*	search bar$" "$BOARD_QA"'

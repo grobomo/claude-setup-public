@@ -29,3 +29,4 @@ fixes such as a typo). Decision: [0038](../decisions/0038-rca-for-bug-fixes.md).
 - [0004: log e2e fails only on the CI runner](0004-e2e-apparmor-rsyslog.md)
 - [0005: ship pushed a tree it never checked](0005-ship-push-race.md)
 - [0006: todo list showed Verify and Parked as Backlog](0006-list-verify-parked-as-backlog.md)
+- [0007: status line and Now card named different issues](0007-status-line-now-card-drift.md)

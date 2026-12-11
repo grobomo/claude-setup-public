@@ -1482,7 +1482,7 @@ g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textCont
  fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
  body:g("nbody").value,prio:g("nprio").value,project:g("nproj").value,token:T})}).then(function(r){return r.json().then(function(d){
  if(!r.ok){g("nmsg").textContent="failed: "+(d.error||r.status);return}
- g("ntitle").value="";g("nbody").value="";dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
+ g("ntitle").value="";g("nbody").value="";g("nprio").value="P3";dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
  if(mode=="close"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}
  else g("nmsg").textContent="created #"+d.n})}).catch(function(){g("nmsg").textContent="failed: no connection"})}})();"""
 

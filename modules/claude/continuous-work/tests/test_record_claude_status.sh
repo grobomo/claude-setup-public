@@ -4,6 +4,10 @@
 H=$(cd "$(dirname "$0")/.." && pwd)/record-claude-status.py
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export STATE_DIR="$T" CLAUDE_STATUS_NAME=c1
+# fake board: never touch the live board (#132 RCA)
+BL=$T/board.log
+printf '#!/bin/sh\necho "$*" >> "%s"\n' "$BL" > "$T/fb"
+chmod 700 "$T/fb"; export BOARD_CMD="$T/fb"
 F=$T/status/c1.json
 pass=0 fail=0
 ok() { pass=$((pass + 1)); }
@@ -50,6 +54,31 @@ python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));sys.exit(d["task"]
 "$D" 2>/dev/null && bad "no args accepted" || ok
 [ -f "$TK" ] && ok || bad "bad call removed task"
 "$D" "" && [ ! -f "$TK" ] && ok || bad "clear"
+grep -qx "focus 138" "$BL" && ok || bad "doing no focus"
+[ "$(wc -l < "$BL")" = 1 ] && ok || bad "extra board calls"
+BOARD_CMD="" "$D" "#139 x" && ok || bad "empty board"
+[ "$(wc -l < "$BL")" = 1 ] && ok || bad "empty board called"
+printf '#!/bin/sh\nexit 1\n' > "$T/fb2"; chmod 700 "$T/fb2"
+e=$(BOARD_CMD="$T/fb2" "$D" "#140 y" 2>&1) && ok || bad "focus fail exit"
+case $e in *"focus #140 failed"*) ok;; *) bad "no warn: $e";; esac
+
+# hand-off (#132): --hand saves the task, --resume restores it
+R=$T/status/c1.resume
+rs() { python3 -I "$H" "$@"; }
+tk() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["task"])' "$TK"; }
+rs --task "#50 main work"
+rs --hand "#7 reading your comment" && ok || bad "hand exit"
+[ "$(tk)" = "#7 reading your comment" ] && ok || bad "hand task"
+rs --hand "#8 second" && ok || bad "hand2"
+[ "$(rs --resume)" = "#50 main work" ] && ok || bad "resume kept first"
+[ "$(tk)" = "#50 main work" ] && ok || bad "resume task"
+[ ! -f "$R" ] && ok || bad "resume file left"
+[ -z "$(rs --resume)" ] && ok || bad "resume twice"
+rs --hand "#9 h"; rs --task "#51 new"
+[ ! -f "$R" ] && ok || bad "manual task kept resume"
+[ -z "$(rs --resume)" ] && [ "$(tk)" = "#51 new" ] && ok || bad "stale resume"
+rs --task ""; rs --hand "#9 h"
+[ ! -f "$R" ] && ok || bad "empty task saved"
 "$D" "" && ok || bad "clear twice"
 
 echo "test_record_claude_status: passed $pass, failed $fail"

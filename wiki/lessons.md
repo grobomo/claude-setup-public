@@ -1657,3 +1657,17 @@ in the chat into its files. Test both: the rule text and the data.
 - Keep old names as aliases in code
   (Next, Inbox -> Queued), so notes
   and stale snapshots still work.
+
+## Lesson: one command per switch (#132)
+- Two views of "what Claude is on"
+  (status line, Now card) drift when
+  set by two commands. Make one
+  command set both.
+- When a command gains a side effect
+  (tools/doing now moves cards), grep
+  every test that runs it. Give those
+  tests a fake (BOARD_CMD), or they
+  touch the live board.
+- A temporary move (focus) should
+  remember where the card came from
+  and put it back.

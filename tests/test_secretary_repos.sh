@@ -52,11 +52,14 @@ com o/b 12 5 "question for project B"
 out=$($S collect)
 check "2 same issue number in two repos: two items" '[[ "$out" == *"o/a: queued 1: #5 comment"* && "$out" == *"o/b: queued 1: #5 comment"* ]]'
 check "2b board touched only for the board repo" '[ "$(grep -c . "$T/board.log")" = 1 ]'
+export CLAUDE_STATUS_NAME=t1; TK=$T/status/t1.task
+STATE_DIR=$T python3 -I $ROOT/modules/claude/continuous-work/record-claude-status.py --task "#9 main"
 out=$($S next)
 check "3 board (comms) repo item without project label: ask, never guess" '[[ "$out" == "ITEM 1"*"o/a#5 comment"*"PROJECT unknown"*"ask the user"*"project A"* ]] && [[ "$out" != *"folder: /"* ]]'
 $S "done" 1 "answer A" >/dev/null
 out=$($S next)
 check "3b next item: other repo, its own folder" '[[ "$out" == *"o/b#5"*"folder: /work/b"*"project B"* ]]'
+check "3c off-board item: task line untouched (#132)" 'grep -q "\"#9 main\"" "$TK"'
 $S "done" 2 "answer B" >/dev/null; $S relay >/dev/null
 check "4 each reply posted to its own repo" 'python3 -c "import json,sys; p=json.load(open(sys.argv[1]))[\"posted\"]; sys.exit(0 if [x[0] for x in p]==[\"repos/o/a/issues/5/comments\",\"repos/o/b/issues/5/comments\"] and \"answer A\" in p[0][1] and \"answer B\" in p[1][1] else 1)" "$FAKE"'
 # Real-looking past dates: baseline 2020, repo 2021, its issue 2022 (all

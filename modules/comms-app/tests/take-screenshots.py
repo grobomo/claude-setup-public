@@ -369,14 +369,18 @@ def shots(page, mode):
         page.click("#ncreate")
     page.click("#help"); snap("13-help-menu")
     api_new(True)
-    page.click("#hfeed"); fill_create()
+    # #150: a picked priority must not stick to the next new issue.
+    page.click("#hfeed"); page.select_option("#nprio", "P1"); fill_create()
     page.wait_for_selector("#sent", state="visible")
     snap("14-help-sent")
     if page.is_visible("#newmodal"):
         raise SystemExit("#142 form still open after ? create")
     page.wait_for_selector("#sent", state="hidden", timeout=2500)
     api_new(False)
-    page.click("#help"); page.click("#hfeed"); fill_create()
+    page.click("#help"); page.click("#hfeed")
+    if page.input_value("#nprio") != "P3":
+        raise SystemExit("#150 priority kept after create")
+    fill_create()
     page.wait_for_selector("#nmsg >> text=failed: boom")
     if not page.is_visible("#newmodal"):
         raise SystemExit("#142 form closed on error")

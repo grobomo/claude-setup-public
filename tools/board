@@ -7,6 +7,7 @@ Cards are issues in REPO; the column is the Project's Status field.
   board move N STATUS               move card #N (Done closes, others reopen)
   board answered N                  user commented on #N: -> Queued (unless Now/Queued/Done)
   board focus N [N ...]             working on #N: -> Now; other Now cards -> Queued
+                                    (or back to Verify/Parked if they came from there)
   board adopt N                     put existing issue #N on the board (Queued)
   board verify N [NOTE]             shipped: #N -> Verify, QA due in QA_HOURS (24)
   board qa-due                      Verify cards whose watch is over, and cards
@@ -235,29 +236,39 @@ class Board:
 
     def focus(self, numbers):
         """#87: the secretary hands over #N: #N -> Now, every other Now card
-        -> Queued, so Now shows only what Claude is working on."""
+        -> Queued, so Now shows only what Claude is working on.
+        #132: a card pulled in from Verify or Parked goes back there when
+        it leaves Now this way (its QA watch or pause still applies)."""
         items = self.items()
         want = {str(n) for n in numbers}
+        prior = prior_load()
         moved = 0
         for it in items:
             n = str(it.get("content", {}).get("number"))
             if n not in want and it.get("status") == "Now":
-                self.set_status(it["id"], QUEUED)
-                snapshot_set(n, QUEUED, it.get("title"))
-                print(f"#{n} -> {QUEUED} (not active)")
+                back = prior.pop(n, QUEUED)
+                self.set_status(it["id"], back)
+                snapshot_set(n, back, it.get("title"))
+                print(f"#{n} -> {back} (not active)")
                 moved += 1
         for it in items:
             n = str(it.get("content", {}).get("number"))
             if n in want and it.get("status") not in ("Now", "Done"):
+                if it.get("status") in RESTORE_AFTER_FOCUS:
+                    prior[n] = it["status"]
+                else:
+                    prior.pop(n, None)
                 self.set_status(it["id"], "Now")
                 snapshot_set(n, "Now", it.get("title"))
                 print(f"#{n} -> Now (focus)")
                 moved += 1
+        prior_save(prior)
         if not moved:
             print(" ".join(f"#{n}" for n in numbers) + " already Now")
 
     def move(self, number, status, say=True):
         name, _ = self.option(status)
+        prior_drop(number)  # #132: an explicit move wins
         it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
         if it is None:
             die(f"#{number} is not on the board")
@@ -356,6 +367,42 @@ def qa_due():
 
 
 SNAP_STATUSES = ("Now", QUEUED, "Waiting on user")  # what the wake timer snapshots
+
+
+RESTORE_AFTER_FOCUS = ("Verify", "Parked")  # #132
+
+
+def prior_path():
+    return os.environ.get("BOARD_PRIOR") or os.path.expanduser(
+        "~/.local/state/claude-setup/board-prior.json")
+
+
+def prior_load():
+    """#132: {card number: column it had before focus pulled it into
+    Now}. Local and best effort: {} if missing or unreadable."""
+    try:
+        with open(prior_path()) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def prior_save(d):
+    p = prior_path()
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + ".tmp", "w") as f:
+            json.dump(d, f)
+        os.replace(p + ".tmp", p)
+    except OSError:
+        pass
+
+
+def prior_drop(number):
+    d = prior_load()
+    if d.pop(str(number), None) is not None:
+        prior_save(d)
 
 
 def snapshot_set(number, status, title=None):
