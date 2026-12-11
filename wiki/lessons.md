@@ -1939,3 +1939,6 @@ to see changes.
 
 ## Lesson: sticky footer needs a full-height page
 `position:sticky;bottom:0` pins only when the page is taller than the screen. On a short page the footer sits right under the content, and fixed buttons placed "above the footer" overlap it. Fix: make the page a flex column with `min-height:100dvh` and give the footer `margin-top:auto`. Caught only in the CI screenshot (#153), not by the string tests: look at the picture.
+
+## Lesson: `VAR= OTHER=x` trips shellcheck SC1007
+`export A= B=x` is legal, but shellcheck reads `A= B=x` as the common mistake "A = B" (SC1007). It only warns when something follows the empty assignment, so adding a variable after an old `A=` suddenly breaks the gate. Fix: write `A=''`, or put the empty one last. Check: `shellcheck FILE` is quiet.
