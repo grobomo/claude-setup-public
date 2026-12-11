@@ -53,6 +53,14 @@ for h in log1 web1 bad1 evil1; do
   x "$h" dnf -y -q install ansible-core rhel-system-roles openssl nmap-ncat >/dev/null 2>&1 &
 done
 wait
+# A parallel install can fail quietly (mirror hiccup, CI run
+# 48694001588): retry once in the open, then insist.
+for h in log1 web1 bad1 evil1; do
+  x "$h" sh -c 'command -v ansible-playbook' >/dev/null 2>&1 && continue
+  echo "retry install on $h"
+  x "$h" dnf -y -q install ansible-core rhel-system-roles openssl nmap-ncat
+  x "$h" sh -c 'command -v ansible-playbook' >/dev/null || { echo "no ansible on $h"; exit 1; }
+done
 
 # play NAME ROLE CA [extra -e args]: apply a role on host NAME
 play() {
@@ -76,6 +84,12 @@ check "2 receiver rerun: no changes" '[ $rc -eq 0 ] && echo "$out" | grep -q "ch
 send web1 ca;  check "3 sender role applies" '[ $rc -eq 0 ]'
 send web1 ca;  check "4 sender rerun: no changes" '[ $rc -eq 0 ] && echo "$out" | grep -q "changed=0 "'
 send bad1 other; check "5 sender with other CA applies" '[ $rc -eq 0 ]'
+# bad1 must TRUST the fleet CA (so it accepts log1) but present a
+# cert from the other CA: then only the receiver can refuse it.
+# Without this, check 8 passed even with MUT=anon (CI 48694001588).
+caf=$(x bad1 sh -c "grep -rhoE 'CAFile=\"[^\"]+\"' /etc/rsyslog.conf /etc/rsyslog.d | head -1 | cut -d'\"' -f2")
+[ -n "$caf" ] && x bad1 cp /ca/ca.crt "$caf" && x bad1 systemctl restart rsyslog
+check "5b bad1 trusts the fleet CA, own cert from other CA" '[ -n "$caf" ] && x bad1 cmp -s /ca/ca.crt "$caf"'
 send evil1 ca;   check "6 sender with unlisted name applies" '[ $rc -eq 0 ]'
 
 x web1 logger "E2E-OK-web1"

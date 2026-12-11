@@ -1442,3 +1442,13 @@ profile that attaches by path (Ubuntu's rsyslogd) still
 applies to the same binary inside the container. "Permission
 denied" for root on a 0644 file means a MAC layer: check
 `dmesg | grep DENIED` on the host. See RCA 0004.
+
+
+## Lesson: GitHub "issue fields" live on the repo, not the Project
+A field added as an issue field shows up in the Project
+with `isIssueField: true` and an empty option list, so it
+looks unconfigured. The real field and its options are on
+the repo (GraphQL `repository.issueFields`); values come in
+REST issue objects as `issue_field_values`. Check where a
+field is defined before "fixing" it. See
+plans/priority-field.md.

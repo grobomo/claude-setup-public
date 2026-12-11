@@ -31,8 +31,10 @@ clean in a local rootless podman container.
 5. Why not seen locally? This server runs SELinux, not
    AppArmor.
 
-Status: cause chain is a hypothesis from the error text and
-the sources below; the fix run confirms or refutes it.
+Status: confirmed by CI run 48694001588 (2026-12-10):
+with the profile unloaded, rsyslog starts and lines arrive
+(check 7 passes on both legs). The only denials left are
+for systemd-detect-virt, which the test does not need.
 
 ## Why tests missed it
 Local runs use a different host MAC system.
@@ -41,6 +43,16 @@ Local runs use a different host MAC system.
 test-modules.yml: before the e2e test, unload the host
 rsyslogd profile (throwaway runner only). diag() now also
 prints host AppArmor denials.
+
+## Follow-up: what the first green start exposed
+- Check 8 (cert from another CA) passed even in the anon
+  mutant. bad1 trusted the other CA too, so the SENDER
+  refused log1; the receiver was never asked. Fix: bad1
+  now trusts the fleet CA but keeps its other-CA cert
+  (check 5b), so only the receiver can refuse it.
+- Check 6 failed because a parallel `dnf install` failed
+  silently on one container. Fix: retry once with output
+  shown, then stop with a clear error.
 
 ## Prevention
 - Done: diag prints host denials, so a MAC block shows up

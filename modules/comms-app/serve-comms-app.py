@@ -709,7 +709,17 @@ def board():
     return out
 
 
-def prio(labels):
+PRIO_FIELD = {}  # #134: {"id": int}, learned from listed issues
+
+
+def prio(labels, issue=None):
+    """Issue field "Priority" first (#134), then P labels, else 3."""
+    for v in (issue or {}).get("issue_field_values") or []:
+        o = (v.get("single_select_option") or {}).get("name") or ""
+        if v.get("issue_field_name") == "Priority":
+            PRIO_FIELD["id"] = v.get("issue_field_id")
+            if re.fullmatch(r"P[0-4]", o):
+                return int(o[1])
     for lb in labels:
         m = re.fullmatch(r"P([0-4])", lb.get("name", ""))
         if m:
@@ -823,7 +833,7 @@ def issue_list(fresh=False):
         # #127: "Needs you" = an open question OR the Waiting column.
         rows.append({"n": i["number"], "title": i["title"], "status": s,
                      "dot": ask or s == "Waiting on user", "lc": lc,
-                     "k": (ORDER.get(s, 4), prio(i.get("labels", []))),
+                     "k": (ORDER.get(s, 4), prio(i.get("labels", []), i)),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
@@ -1391,11 +1401,23 @@ class H(http.server.BaseHTTPRequestHandler):
             if not title or prio not in ("P0", "P1", "P2", "P3", "P4") or not ok_proj:
                 return self.out(400, '{"error":"title, priority and project needed"}')
             try:
+                fid = PRIO_FIELD.get("id")
                 r = gh("-X", "POST", f"repos/{REPO}/issues", "-f", "title=" + title, "-f", "body=" + body,
-                       "-f", "labels[]=" + prio, "-f", "labels[]=" + proj)
+                       *([] if fid else ["-f", "labels[]=" + prio]), "-f", "labels[]=" + proj)
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
-            return self.out(200, json.dumps({"ok": True, "n": (r or {}).get("number")}))
+            n = (r or {}).get("number")
+            if fid and n:  # #134: priority is the issue field, not a label
+                try:
+                    gh("-X", "POST", f"repos/{REPO}/issues/{n}/issue-field-values",
+                       "-F", f"issue_field_values[][field_id]={fid}",
+                       "-f", "issue_field_values[][value]=" + prio)
+                except RuntimeError:  # keep the priority: fall back to the label
+                    try:
+                        gh("-X", "POST", f"repos/{REPO}/issues/{n}/labels", "-f", "labels[]=" + prio)
+                    except RuntimeError as e:
+                        return self.out(502, json.dumps({"error": f"#{n} made, priority not set: {e}"}))
+            return self.out(200, json.dumps({"ok": True, "n": n}))
         if self.path in ("/api/edit", "/api/delete"):  # #102: ... menu
             code, res = edit_or_delete(self.path == "/api/delete", d)
             return self.out(code, json.dumps(res))

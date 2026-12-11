@@ -331,15 +331,20 @@ out=$(np "{\"title\":\"x\",\"prio\":\"P2\",\"project\":\"project:nope\",\"token\
 check "N3 unknown project: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"x\",\"prio\":\"P9\",\"project\":\"project:alpha\",\"token\":\"$TOK\"}")
 check "N4 bad priority: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
-check "PR1 default priority P3: form, prio(), receptionist (#134)" '[[ "$(curl -s $U/)" == *"<option selected>P3</option>"* ]] && python3 -I -c "
+check "PR1 default P3; field beats label (#134)" '[[ "$(curl -s $U/)" == *"<option selected>P3</option>"* ]] && python3 -I -c "
 import importlib.util as u,sys
 s=u.spec_from_file_location(\"m\",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m)
+f=lambda o:{\"issue_field_values\":[{\"issue_field_id\":7,\"issue_field_name\":\"Priority\",\"single_select_option\":{\"name\":o}}]}
+assert m.prio([{\"name\":\"P0\"}],f(\"P4\"))==4 and m.PRIO_FIELD==dict(id=7) and m.prio([{\"name\":\"P1\"}],f(\"\"))==1
 assert m.prio([])==3 and m.prio([{\"name\":\"P1\"}])==1 and \"P3 normal\" in m.RECEPTION_PROMPT
 " "$S"'
 out=$(np "{\"title\":\"  \",\"prio\":\"P2\",\"project\":\"project:alpha\",\"token\":\"$TOK\"}")
 check "N5 empty title: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
-check "N6 good: issue created with title, body, P + project labels" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED"'
+check "N6 good: issue with title, body, project label; Priority field P1, no P label (#134)" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && ! grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED" && grep "repos/o/r/issues/99/issue-field-values" "$POSTED" | grep -q "field_id\]=51030419\".*value\]=P1\""'
+rm -f "$POSTED"
+out=$(np "{\"title\":\"low\",\"prio\":\"P4\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
+check "N6b field write fails: P label added instead (#134)" '[ "$out" = 200 ] && grep "repos/o/r/issues/99/labels" "$POSTED" | grep -q "labels\[\]=P4"'
 check "N7 page: + button and form" 'curl -s $U/ | grep -q "id=\"new\"" && curl -s $U/ | grep -q "id=\"ncreate\"" && curl -s $U/ | grep -q "id=\"nprojl\"" && curl -s $U/app.js | grep -q "nprojl\").hidden=L.length<2"'
 check "D1 dark by default, moon/sun switch, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/ | grep -q "id=\"mode\" class=\"sw\"" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'

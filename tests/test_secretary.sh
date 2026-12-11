@@ -139,6 +139,15 @@ iss 72 "plain" "no label"
 iss 73 "down" "server down" P0
 iss 74 "bug" "needs work" P1
 iss 75 "mid" "labelled P2" P2
+# #134: the Priority issue field beats the label (label P0, field P3)
+iss 76 "field" "field P3" P0
+python3 - "$FAKE" <<'P'
+import json, sys
+s = json.load(open(sys.argv[1]))
+s["issues"][-1]["issue_field_values"] = [{"issue_field_name": "Priority",
+    "single_select_option": {"name": "P3"}}]
+json.dump(s, open(sys.argv[1], "w"))
+P
 com 900 74 "comment on the P1 issue"
 $S collect >/dev/null
 out=$($S next)
@@ -153,6 +162,9 @@ check "22d labelled P2 before unlabelled (#134)" '[[ "$out" == *"P2 o/r#75"* ]]'
 $S "done" "$id1" >/dev/null
 out=$($S next); id1=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
 check "22e unlabelled counts as P3, before P4 (#134)" '[[ "$out" == *"P3 o/r#72"* ]]'
+$S "done" "$id1" >/dev/null
+out=$($S next)
+check "22f field P3 beats label P0, before P4 (#134)" '[[ "$out" == *"P3 o/r#76"* ]]'
 
 # Local review items (6-hourly timer), in a separate queue file.
 export SECRETARY_DB=$T/review.db

@@ -11,8 +11,9 @@ bad() { fail=$((fail + 1)); echo "FAIL: $*"; }
 hook() { printf '%s' "$1" | python3 -I "$H"; }
 txt() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["text"])' "$F"; }
 
-out=$(hook '{"tool_name":"Bash","tool_input":{"command":"rm x","description":"Run the e2e test (#68)"}}')
-[ $? = 0 ] && [ -z "$out" ] && ok || bad "exit/output"
+if out=$(hook '{"tool_name":"Bash","tool_input":{"command":"rm x","description":"Run the e2e test (#68)"}}'); then
+  [ -z "$out" ] && ok || bad "output: $out"
+else bad "exit"; fi
 [ "$(txt)" = "Run the e2e test (#68)" ] && ok || bad "bash: $(txt)"
 grep -q "rm x" "$F" && bad "command text leaked" || ok
 [ "$(stat -c %a "$T/status")" = 700 ] && ok || bad "dir mode"
@@ -29,10 +30,10 @@ long=$(printf 'a%.0s' $(seq 1 200))
 hook "{\"tool_name\":\"Bash\",\"tool_input\":{\"description\":\"$long\"}}"
 [ "$(txt | wc -c)" = 81 ] && ok || bad "cut to 80"
 
-hook 'not json'; [ $? = 0 ] && ok || bad "bad json must exit 0"
+hook 'not json' && ok || bad "bad json must exit 0"
 chmod 500 "$T/status"
-hook '{"tool_name":"Bash","tool_input":{"description":"x"}}'
-[ $? = 0 ] && ok || bad "unwritable dir must exit 0"
+hook '{"tool_name":"Bash","tool_input":{"description":"x"}}' &&
+  ok || bad "unwritable dir must exit 0"
 chmod 700 "$T/status"
 
 echo "test_record_claude_status: passed $pass, failed $fail"

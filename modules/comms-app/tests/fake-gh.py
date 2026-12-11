@@ -7,7 +7,9 @@ if "--input" in a:  # #80: sketch upload (JSON on stdin)
     open(os.environ["POSTED"], "a").write(json.dumps({"args": a, "in": json.load(sys.stdin)}) + "\n")
     print(json.dumps({"content": {"html_url": "https://github.com/p/q/blob/main/" + a[a.index("-X") + 2].split("/contents/")[1]}})); sys.exit(0)
 if "-X" in a:
-    open(os.environ["POSTED"], "a").write(json.dumps(a) + "\n"); print("{}"); sys.exit(0)
+    open(os.environ["POSTED"], "a").write(json.dumps(a) + "\n")
+    if "issue_field_values[][value]=P4" in a: sys.exit(1)  # #134: fallback test
+    print('{"number": 99}' if a[a.index("-X") + 2] == "repos/o/r/issues" else "{}"); sys.exit(0)
 p = a[0]
 if os.environ.get("GH_CALLS"):  # #86: lets tests count GitHub reads (cache)
     open(os.environ["GH_CALLS"], "a").write(p.split("?")[0] + "\n")
@@ -20,7 +22,9 @@ if p.startswith("repos/p/q/contents/images/"):  # #125: picture
     print(json.dumps({"content": base64.b64encode(png).decode()}))
 elif p.startswith("repos/o/r/issues?"):
     print(json.dumps([
-      {"number": 1, "title": "old next", "labels": [], "updated_at": "2026-01-01T00:00:00Z"},
+      {"number": 1, "title": "old next", "labels": [], "updated_at": "2026-01-01T00:00:00Z",
+       "issue_field_values": [{"issue_field_id": 51030419, "issue_field_name": "Priority",
+                               "single_select_option": {"name": "P3"}}]},
       {"number": 2, "title": "needs you", "labels": [], "updated_at": "2026-01-02T00:00:00Z"},
       {"number": 3, "title": "a PR", "labels": [], "updated_at": "2026-01-03T00:00:00Z", "pull_request": {}},
       {"number": 4, "title": "P0 next", "labels": [{"name": "P0"}], "updated_at": "2026-01-01T00:00:00Z",

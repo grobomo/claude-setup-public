@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""copy-priority-labels-to-field: give every board card a Priority.
+
+One-off migration for #134 (wiki/plans/priority-field.md, step 3).
+Priority used to be a label (P0..P4); now it is the GitHub issue
+field "Priority". For each issue card on the board Project:
+  - field already set      -> keep (never overwrite)
+  - P label(s)             -> the most urgent one (P0 beats P4)
+  - no label               -> P3 (the default, #134 step 1)
+Skips (with a warning) issues that have OTHER issue-field values:
+setting values may replace all of them (REST docs, below), so those
+need a hand check. Labels are not removed (that is step 6).
+
+  copy-priority-labels-to-field [--dry-run]
+
+Config: ~/.config/claude-setup/board.env (PROJECT_OWNER, PROJECT),
+same as tools/board. Env (tests): BOARD_CONFIG, GH.
+Sources:
+https://docs.github.com/en/graphql/reference/issues
+https://docs.github.com/en/rest/issues/issue-field-values
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser(
+    "~/.config/claude-setup/board.env"))
+GH = os.environ.get("GH", "gh")
+FIELD = "Priority"
+DEFAULT = "P3"
+PLABEL = re.compile(r"^P[0-4]$")
+
+
+def gql(query, **var):
+    args = [GH, "api", "graphql", "-f", "query=" + query]
+    for k, v in var.items():
+        args += ["-F" if isinstance(v, int) else "-f", f"{k}={v}"]
+    r = subprocess.run(args, capture_output=True, text=True, check=False)
+    if r.returncode:
+        sys.exit("gh failed: " + r.stderr.strip()[:300])
+    d = json.loads(r.stdout)
+    if d.get("errors"):
+        sys.exit("graphql: " + d["errors"][0].get("message", "?"))
+    return d["data"]
+
+
+def conf():
+    c = {"PROJECT_OWNER": "@me", "PROJECT": "1"}
+    with open(CONFIG, encoding="utf-8") as f:
+        for line in f:
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.strip().split("=", 1)
+                c[k.strip()] = v.strip()
+    return c
+
+
+ISSUE = ("...on Issue{id number repository{nameWithOwner"
+         " issueFields(first:20){nodes{...on IssueFieldSingleSelect"
+         "{id name options{id name}}}}}"
+         " labels(first:30){nodes{name}}"
+         " issueFieldValues(first:20){nodes{__typename"
+         " ...on IssueFieldSingleSelectValue{name"
+         " field{...on IssueFieldSingleSelect{name}}}}}}")
+
+
+def issues(c):
+    """Every issue on the Project (drafts and PRs are skipped)."""
+    owner = c["PROJECT_OWNER"]
+    if owner == "@me":
+        head, tail, extra = "viewer{", "}", {}
+    else:
+        head = "repositoryOwner(login:$o){...on ProjectV2Owner{"
+        tail, extra = "}}", {"o": owner}
+    decl = "$n:Int!,$a:String" + (",$o:String!" if extra else "")
+    out, after = [], ""
+    while True:
+        q = (f"query({decl}){{{head}projectV2(number:$n){{"
+             "items(first:50,after:$a){pageInfo{hasNextPage endCursor}"
+             f" nodes{{content{{{ISSUE}}}}}}}}}{tail}}}")
+        v = dict(extra, n=int(c["PROJECT"]))
+        if after:
+            v["a"] = after
+        d = gql(q, **v)
+        items = (d.get("viewer") or d.get("repositoryOwner"))
+        items = items["projectV2"]["items"]
+        out += [i["content"] for i in items["nodes"]
+                if (i.get("content") or {}).get("number")]
+        if not items["pageInfo"]["hasNextPage"]:
+            return out
+        after = items["pageInfo"]["endCursor"]
+
+
+def decide(iss):
+    """(action, value): set / keep / skip, and why."""
+    vals = iss["issueFieldValues"]["nodes"]
+    mine = [v for v in vals
+            if (v.get("field") or {}).get("name") == FIELD]
+    if mine:
+        return "keep", mine[0]["name"]
+    if vals:
+        return "skip", "has other field values"
+    ps = sorted(n["name"] for n in iss["labels"]["nodes"]
+                if PLABEL.match(n["name"]))
+    return "set", ps[0] if ps else DEFAULT
+
+
+def main():
+    dry = "--dry-run" in sys.argv[1:]
+    bad = [a for a in sys.argv[1:] if a != "--dry-run"]
+    if bad:
+        sys.exit(__doc__.split("\n\n")[2])
+    n = {"set": 0, "keep": 0, "skip": 0}
+    for iss in issues(conf()):
+        name = f"{iss['repository']['nameWithOwner']}#{iss['number']}"
+        act, val = decide(iss)
+        if act == "set":
+            f = [x for x in iss["repository"]["issueFields"]["nodes"]
+                 if x.get("name") == FIELD]
+            opt = {o["name"]: o["id"] for o in f[0]["options"]} if f else {}
+            if val not in opt:
+                act, val = "skip", f"no {FIELD} option {val} in repo"
+        n[act] += 1
+        print(f"{act:4} {name} {val}")
+        if act == "set" and not dry:
+            gql("mutation($i:ID!,$f:ID!,$o:ID!){setIssueFieldValue("
+                "input:{issueId:$i,issueFields:[{fieldId:$f,"
+                "singleSelectOptionId:$o}]}){clientMutationId}}",
+                i=iss["id"], f=f[0]["id"], o=opt[val])
+    print(("dry run: " if dry else "") +
+          f"set {n['set']}, kept {n['keep']}, skipped {n['skip']}")
+
+
+if __name__ == "__main__":
+    main()
