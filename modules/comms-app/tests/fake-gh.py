@@ -19,7 +19,7 @@ if p.startswith("repos/p/q/contents/images/"):  # #125: picture
     raw = b"".join(b"\0" + b"\x30\x60\xc0" * 80 for _ in range(60))
     png = b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", 80, 60, 8, 2, 0, 0, 0)) \
         + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")
-    print(json.dumps({"content": base64.b64encode(png).decode()}))
+    print(json.dumps({"content": base64.b64encode(png).decode(), "sha": "abc123"}))
 elif p.startswith("repos/o/r/issues?state=closed"):  # #161
     print(json.dumps([{"number": 9, "title": "shipped thing", "state": "closed", "labels": [],
                        "updated_at": "2026-01-05T00:00:00Z", "body": "Walrus done"},

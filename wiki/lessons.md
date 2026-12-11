@@ -775,7 +775,7 @@ on a throwaway copy first.
 
 ## Lesson 73
 gitleaks flagged a PUBLIC key fingerprint (40 hex chars) because the
-variable name held "key" (`vps_claude_key_fpr: 31DD...`): its generic
+variable name held "key" (`vps_claude_key_fpr: <40 hex>`): its generic
 API-key rule matches name + high-entropy value. The same value under
 `FPR=` never tripped it. Fix: name it for what it is
 (`vps_claude_signer_fpr`), no allow-list. The scan runs after the push
@@ -2035,3 +2035,6 @@ A plan that ran at 12:44 was still in `sudo-plans/`. Plans stack into one "yes",
 
 ## Lesson: allowing pinch-zoom has two switches (#182)
 `touch-action:pan-y` (used to keep sideways swipes for the app) also blocks pinch-zoom. Keywords combine: `pan-y pinch-zoom` keeps both ([MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/touch-action)). The second switch is `maximum-scale=1` in the viewport tag: iOS Safari ignores it for pinch since iOS 10, but Android Chrome obeys it ([West Wind](https://weblog.west-wind.com/posts/2023/Apr/17/Preventing-iOS-Textbox-Auto-Zooming-and-ViewPort-Sizing)), so a test on an iPhone can pass while Android users are stuck. To stop iOS zooming into text boxes, use 16px+ input text instead of capping zoom. The app keeps the cap only on the sketch page, which has its own zoom.
+
+## Lesson: upload on attach needs a pending list with an expiry (#143)
+Uploading a picture the moment it is attached makes "Create" fast, but it creates orphans: the user may remove the picture or never press Create. Pattern: the server records each upload as "pending" (name, time) in a small JSON file guarded by a lock; Create accepts only names that are pending, then drops them; x deletes only pending files (never one already used in an issue); anything pending for over a day is deleted on the next upload. The client keeps one promise per picture so Create can wait for uploads still running, and x waits for the upload to finish before deleting. Gotcha: GitHub's contents API needs the file's `sha` to delete it, so delete is a GET then a DELETE.

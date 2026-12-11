@@ -387,8 +387,32 @@ rm -f "$POSTED"
 python3 -c 'import sys; open(sys.argv[1],"w").write("{\"title\":\"t\",\"pngs\":[\"" + "A"*2000000 + "\"],\"token\":\"x\"}")' "$T/bignew"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/bignew" $U/api/new)
 check "NP4 /api/new takes a 2 MB body (picture size; was 20 KB)" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
-check "NP5 form: picture button, preview, big view, sends pngs, clears" 'J=$(curl -s $U/help.js); [[ "$J" == *"id=\"npic\" title=\"Add picture\""* && "$J" == *"id=\"npicf\" type=\"file\" accept=\"image/*\" multiple"* && "$J" == *"NP.push(d);nshow()"* && "$J" == *"mk(\"div\",\"bigpic\")"* && "$J" == *"pngs:NP.length?NP:undefined"* && "$J" == *"NP=[];nshow();"* ]]'
+check "NP5 form: picture button, preview, big view, sends pngs, clears" 'J=$(curl -s $U/help.js); [[ "$J" == *"id=\"npic\" title=\"Add picture\""* && "$J" == *"id=\"npicf\" type=\"file\" accept=\"image/*\" multiple"* && "$J" == *"NP.push(nup(d));nshow()"* && "$J" == *"mk(\"div\",\"bigpic\")"* && "$J" == *"pics:L.length?L.map(function(e){return e.name}):undefined"* && "$J" == *"NP=[];nshow();"* ]]'
 check "NP6 upload button: own row above Create, with text (#165)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"<span>Upload picture</span></button><input id=\"npicf\""*"<div id=\"nrow\"><button id=\"ncreate\">"* && "$J" != *"<div id=\"nrow\"><button id=\"npic\""* && "$C" == *"#npic{display:flex;"*"width:100%;"*"border:2px dashed"* ]]'
+# #143: upload on attach; Create sends names; x deletes; 24 h purge
+up() { curl -s -w ' %{http_code}' -H 'Content-Type: application/json' -d "$1" "$U/api/$2"; }
+PF=$T/st/pending-pictures.json; rm -f "$POSTED" "$PF"
+out=$(up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload); UN=$(echo "$out" | python3 -c "import json,sys; print(json.loads(sys.stdin.read().rsplit(' ',1)[0])['name'])")
+check "U1 upload: 200, committed now, name back, pending" '[[ "$out" == *" 200" && "$UN" =~ ^images/picture-[0-9-]+-[0-9a-f]{4}\.png$ ]] && grep -q "contents/$UN" "$POSTED" && python3 -c "import json,sys; assert sys.argv[2] in json.load(open(sys.argv[1]))" "$PF" "$UN"'
+rm -f "$POSTED"; out=$(up "{\"png\":\"$(printf 'GIF89a' | base64)\",\"token\":\"$TOK\"}" upload)
+check "U2 bad picture: 400, nothing committed" '[[ "$out" == *" 400" ]] && [ ! -e "$POSTED" ]'
+out=$(up "{\"png\":\"$PNG\",\"token\":\"bad\"}" upload)
+check "U3 upload needs the token" '[[ "$out" == *" 403" ]] && [ ! -e "$POSTED" ]'
+out=$(np "{\"title\":\"pic\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pics\":[\"images/pic-1.png\"],\"token\":\"$TOK\"}")
+check "U4 new with a name not uploaded here: 400, no issue" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
+out=$(np "{\"title\":\"pic\",\"body\":\"see\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pics\":[\"$UN\"],\"token\":\"$TOK\"}")
+check "U5 new with names: url in body, no new commit, no longer pending" '[ "$out" = 200 ] && grep "repos/o/r/issues\"" "$POSTED" | grep -qF "body=see\n\n![picture](https://github.com/p/q/blob/main/$UN?raw=true)" && ! grep -q -- "--input" "$POSTED" && ! grep -qF "$UN" "$PF"'
+rm -f "$POSTED"; out=$(up "{\"name\":\"$UN\",\"token\":\"$TOK\"}" unupload)
+check "U6 x on a used picture: 404, never deleted" '[[ "$out" == *" 404" ]] && [ ! -e "$POSTED" ]'
+out=$(up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload); UN2=$(echo "$out" | python3 -c "import json,sys; print(json.loads(sys.stdin.read().rsplit(' ',1)[0])['name'])"); rm -f "$POSTED"
+out=$(up "{\"name\":\"$UN2\",\"token\":\"$TOK\"}" unupload)
+check "U7 x on a pending picture: DELETE with its sha, dropped" '[[ "$out" == *" 200" ]] && grep "\"DELETE\"" "$POSTED" | grep -F "contents/$UN2" | grep -q "sha=abc123" && ! grep -qF "$UN2" "$PF"'
+python3 -c 'import json,sys,time; json.dump({"images/picture-old-0000.png":[time.time()-90000,"u"],"images/picture-new-0000.png":[time.time()-60,"v"]},open(sys.argv[1],"w"))' "$PF"; rm -f "$POSTED"
+out=$(up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload)
+check "U8 upload purges pending older than a day, keeps newer" '[[ "$out" == *" 200" ]] && grep "\"DELETE\"" "$POSTED" | grep -q "picture-old-0000" && ! grep "\"DELETE\"" "$POSTED" | grep -q "picture-new-0000" && grep -q "picture-new" "$PF" && ! grep -q "picture-old" "$PF"'
+check "U9 client: upload on attach, faded until done, x unuploads, Create waits" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"e.p=npost(\"api/upload\",{png:d})"* && "$J" == *"e.p.then(function(){if(e.name)nunup(e.name)})"* && "$J" == *"Promise.all(L.map(function(e){return e.p}))"* && "$J" == *"a picture did not upload"* && "$C" == *"#npics .up img{opacity:.4}"* ]]'
+check "U10 big view: X in a circle, top right, 44 px (#143)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"bx=mk(\"button\",\"\",\"x\");bx.className=\"bx\""* && "$J" == *"v.appendChild(bx)"* && "$C" == *"#bigpic .bx{position:absolute;top:calc(.6em + env(safe-area-inset-top));right:.6em;width:44px;height:44px;"*"border-radius:50%"* ]]'
+rm -f "$POSTED"
 
 check "D1 dark by default, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark\"" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
 check "D2 lock keeps the dark class (classList, not className)" '! curl -s $U/app.js | grep -q "body.className" && curl -s $U/app.js | grep -q "classList.add(\"lock\")"'
