@@ -108,7 +108,12 @@ RECEPTION_PROMPT = (
     "issue or reports a test result (even a short ok, cool, works), ROUTE "
     "it to that issue with why = answer: (their answer), so Claude "
     "records it there without being asked (#80). For your own limits and "
-    "how your behavior gets changed, read wiki/howto/receptionist.md (#117).")
+    "how your behavior gets changed, read wiki/howto/receptionist.md (#117). "
+    "Before answering a question, Grep all files here (wiki/, issues.md, "
+    "recent.md) for the issue number and key words, and answer from what you "
+    "find; recent.md also has the comments of issues named in this chat. "
+    "Never say you have not checked something: check it. If nothing is "
+    "found, say what you searched, then ROUTE it (#135).")
 ROUTE = re.compile(r"^\s*ROUTE:\s*(.*?)\s*$", re.M)
 WIKI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
               ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain"}
@@ -264,9 +269,11 @@ def save_sketch(b64, note):
     return 200, url
 
 
-def refresh_reception():
+def refresh_reception(text="", sid=""):
     """Fresh copy of the wiki (*.md only) and the issue list for the
-    receptionist. Its file tools cannot leave this folder (--restricted)."""
+    receptionist. Its file tools cannot leave this folder (--restricted).
+    #N named in `text` or this chat's last questions get their comments
+    in recent.md too (#135)."""
     w = os.path.join(RECEPTION, "wiki")
     if os.path.isdir(w):
         shutil.rmtree(w)
@@ -285,7 +292,10 @@ def refresh_reception():
         f.write("# Recent (#80)\n\nLast chats with the user (all sessions, oldest first):\n"
                 + ("\n".join(recent_chats()) or "(none)")
                 + "\n\nLatest comments on active cards (Now, Waiting on user):\n"
-                + ("\n".join(recent_comments(lines)) or "(none)") + "\n")
+                + ("\n".join(recent_comments(lines)) or "(none)")
+                + "\n\nComments on issues named in this chat (#135):\n"
+                + ("\n".join(recent_comments([], nums=named_issues(text, sid)))
+                   or "(none)") + "\n")
 
 
 RECENT_TURNS = 10                       # chat turns in recent.md (#80)
@@ -317,12 +327,28 @@ def recent_chats(n=RECENT_TURNS):
             for d in rows[-n:]]
 
 
-def recent_comments(active, per=RECENT_PER_CARD):
+NAMED_MAX = 5                           # issues named in a chat (#135)
+
+
+def named_issues(text, sid):
+    """#N in the question and this chat's last 3 questions, newest
+    first, at most NAMED_MAX (#135)."""
+    qs = [text] + ([t["q"] for t in reversed(chat_history(sid)[-3:])]
+                   if UUID.fullmatch(sid or "") else [])
+    out = []
+    for q in qs:
+        for n in re.findall(r"#(\d{1,6})\b", str(q or "")):
+            if int(n) not in out:
+                out.append(int(n))
+    return out[:NAMED_MAX]
+
+
+def recent_comments(active, per=RECENT_PER_CARD, nums=None):
     """Last `per` comments on each Now/Waiting card: the user's (items)
     and Claude's sent replies (outbox), from secretary.db. No gh call.
     Never raises."""
-    nums = [int(l.split()[0][1:]) for l in active
-            if re.match(r"#\d+ \[(Now|Waiting on user)\]", l)]
+    nums = list(nums or []) or [int(l.split()[0][1:]) for l in active
+                                if re.match(r"#\d+ \[(Now|Waiting on user)\]", l)]
     out = []
     try:
         con = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=2)
@@ -389,7 +415,8 @@ def chat_history(sid):
                 except ValueError:
                     continue
                 if isinstance(d, dict) and d.get("sid") == sid:
-                    rows.append({"q": d.get("q", ""), "a": d.get("a", ""), "at": d.get("at", "")})
+                    rows.append({"q": d.get("q", ""), "a": d.get("a", ""), "at": d.get("at", ""),
+                                 "ts": at_ts(d.get("at"))})
     except OSError:
         pass
     return rows
@@ -415,7 +442,7 @@ def chat(text, sid):
         return 429, {"error": "busy: one chat at a time, try again"}
     try:
         os.makedirs(RECEPTION, exist_ok=True)
-        refresh_reception()
+        refresh_reception(text, sid)
         fresh = bool(UUID.fullmatch(sid)) and len(chat_history(sid)) >= CHAT_MAX_TURNS
         if fresh:  # cap context growth: start a new session
             sid = ""
@@ -582,12 +609,12 @@ def updates(sid):
                 note = (r[1] or "").strip()
                 if r[0] == "given":
                     # #80: say WHAT it works on, not "it"
-                    new.append((when(r[3]), "The secretary is working on: "
+                    new.append((r[3], "The secretary is working on: "
                                 + re.sub(r"^SUSPECT \([^)]*\): ", "", r[2] or "your chat")[:200]))
                 elif r[0] == "done":
-                    new.append((when(r[4]), "Claude: " + note[:RELAY_MAX] if note else "The secretary handled it."))
+                    new.append((r[4], "Claude: " + note[:RELAY_MAX] if note else "The secretary handled it."))
                 elif r[0] == "deferred":
-                    new.append((when(r[4]), "The secretary set it aside" + (": " + note[:RELAY_MAX] if note else ".")))
+                    new.append((r[4], "The secretary set it aside" + (": " + note[:RELAY_MAX] if note else ".")))
                 m = re.match(r"#(\d+)", note)
                 if m and int(m.group(1)) not in e["issues"]:
                     e["issues"].append(int(m.group(1)))
@@ -598,14 +625,14 @@ def updates(sid):
                     continue
                 for (body, made) in db.execute("SELECT body, created FROM outbox WHERE issue=? AND repo=?"
                                           " AND id>? ORDER BY id", (n, REPO, last[f"out:{n}"])):
-                    new.append((when(made), f"Claude on #{n}: " + re.sub(r"^\[claude\]\s*", "", body)[:RELAY_MAX]))
+                    new.append((made, f"Claude on #{n}: " + re.sub(r"^\[claude\]\s*", "", body)[:RELAY_MAX]))
                 last[f"out:{n}"] = top
             db.close()
         except sqlite3.Error:
             pass  # no secretary DB (yet): board changes still count
         cols = board()
         # the snapshot keeps no move time: say when the server saw it
-        seen = "seen " + time.strftime("%H:%M %Z")
+        seen = None  # no real time: "seen HH:MM" at poll time
         for n in e["issues"]:
             if n in cols and last.get(f"board:{n}") != cols[n]:
                 last[f"board:{n}"] = cols[n]
@@ -614,10 +641,50 @@ def updates(sid):
                 # the snapshot keeps only active columns (#96); {} = no file: say nothing
                 last[f"board:{n}"] = "-"
                 new.append((seen, f"#{n} left the active board (Done or Parked)"))
+        now = int(time.time())
+        for ev in e["events"]:  # #136: events saved before ts existed
+            if "ts" not in ev:
+                ev["ts"] = label_ts(ev.get("at", ""), now)
         if new:
-            e["events"] += [{"at": at, "text": t} for at, t in new]
+            # #136: ts = sortable real time, so a reload can put the
+            # updates between the chat turns where they happened
+            e["events"] += [{"at": when(iso) if iso else "seen " + time.strftime("%H:%M %Z"),
+                             "ts": iso_ts(iso) or now, "text": t} for iso, t in new]
             watch_save(w)
         return e["events"]
+
+
+def iso_ts(iso):
+    """Secretary UTC stamp -> epoch seconds; None if unreadable."""
+    try:
+        return calendar.timegm(time.strptime(iso, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return None
+
+
+def at_ts(at):
+    """Chat log stamp "2026-12-10 19:32:36 CST" (server local time)
+    -> epoch seconds; None if unreadable (#136)."""
+    try:
+        return int(time.mktime(time.strptime(str(at)[:19], "%Y-%m-%d %H:%M:%S")))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def label_ts(at, now):
+    """Best guess for an old event label: "HH:MM CST", "MM-DD HH:MM CST"
+    or "seen HH:MM CST" (this year / today, local). Unreadable: None."""
+    m = re.match(r"(?:seen )?(?:(\d\d)-(\d\d) )?(\d\d):(\d\d)\b", at or "")
+    if not m:
+        return None
+    t = list(time.localtime(now))
+    if m.group(1):
+        t[1], t[2] = int(m.group(1)), int(m.group(2))
+    t[3], t[4], t[5], t[8] = int(m.group(3)), int(m.group(4)), 0, -1
+    try:
+        return int(time.mktime(tuple(t)))
+    except (OverflowError, ValueError):
+        return None
 
 
 def when(iso):
@@ -990,7 +1057,7 @@ padding:.15em .2em;font-size:.85em;white-space:nowrap}.re .on{background:var(--c
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid #6a9fe0}
 #pad{display:block;width:100%;height:62vh;background:#fff;border:1px solid var(--line);border-radius:6px;touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
-#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid #2f7cf6}#chatlog button.quote{margin-left:.6em;font-size:.85em;padding:0 .5em}
+#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid #2f7cf6}body.dark #chatlog .c.claude{background:#2e3540}#chatlog button.quote{margin-left:.6em;font-size:.85em;padding:0 .5em}
 #q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}#newchat{margin-top:.6em}"""
 
@@ -1274,8 +1341,14 @@ function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
  d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}
 // #80: show the earlier turns after a reload (the session itself is resumed server side)
-function history(){if(!sid)return poll();fetch("api/chat/history/"+sid).then(function(r){return r.json()}).then(function(d){
- d.turns.forEach(function(t){add("user",t.q);add("claude",t.a)})}).catch(function(){}).then(poll)}
+// #136: turns and updates merged by ts, so a reload looks like before (no ts: keeps the previous one)
+function J(u){return fetch(u+sid).then(function(r){return r.json()})}
+function history(){if(!sid)return poll();Promise.all([J("api/chat/history/"),J("api/chat/updates/")]).then(function(a){
+ var L=[],p=0;a[0].turns.forEach(function(t){p=t.ts||p;L.push({k:p,t:t})});
+ p=0;a[1].events.forEach(function(e){p=e.ts||p;L.push({k:p,e:e})});
+ L.forEach(function(x,i){x.i=i});L.sort(function(x,y){return x.k-y.k||x.i-y.i});
+ L.forEach(function(x){if(x.t){add("user",x.t.q);add("claude",x.t.a)}else add("update",x.e.text,x.e.at)});
+ shown=a[1].events.length}).catch(function(){}).then(poll)}
 history();setInterval(poll,20000);
 $("newchat").onclick=function(){sid="";shown=0;localStorage.removeItem("sid");$("chatlog").textContent="";$("msg").textContent="new conversation"};
 $("qsend").onclick=ask;

@@ -241,6 +241,10 @@ PY
 H=$(curl -s $U/api/chat/history/aaaaaaaa-0000-0000-0000-000000000001)
 check "H1 history: only that sid, last 20 of 25, oldest first" 'python3 -c "import json,sys; d=json.loads(sys.argv[1]); t=d[\"turns\"]; assert d[\"total\"]==25 and len(t)==20 and t[0][\"q\"]==\"hq5\" and t[-1][\"a\"]==\"ha24\"" "$H"'
 check "H2 history: bad sid 404, unknown sid empty" '[ "$(curl -s -o /dev/null -w %{http_code} $U/api/chat/history/..%2F..%2Fetc%2Fpasswd)" = 404 ] && [ "$(curl -s $U/api/chat/history/cccccccc-0000-0000-0000-000000000003)" = "{\"turns\": [], \"total\": 0}" ]'
+# #136: each turn gets ts (epoch) from its local "at" stamp
+echo '{"sid":"dddddddd-0000-0000-0000-000000000004","q":"q","a":"a","at":"2026-12-10 19:32:36 CST"}' >> "$T/st/receptionist-chats.jsonl"
+check "H7 dark chat: receptionist bubble lighter gray #2e3540 (#137)" 'grep -q "body.dark #chatlog .c.claude{background:#2e3540}" "$S"'
+check "H6 history turn has ts from at; unreadable at: null (#136)" 'python3 -c "import json,sys,time; t=json.loads(sys.argv[1])[\"turns\"][0]; assert t[\"ts\"]==int(time.mktime(time.strptime(\"2026-12-10 19:32:36\",\"%Y-%m-%d %H:%M:%S\"))), t; assert json.loads(sys.argv[2])[\"turns\"][0][\"ts\"] is None" "$(curl -s $U/api/chat/history/dddddddd-0000-0000-0000-000000000004)" "$H"'
 out=$(ch "{\"text\":\"again\",\"sid\":\"bbbbbbbb-0000-0000-0000-000000000002\",\"token\":\"$TOK\"}")
 check "H3 30 turns reached: fresh session (no --resume), fresh flag" '[[ "$out" == *"\"fresh\": true"* ]] && ! grep -q -- "--resume" "$CL_ARGS"'
 out=$(ch "{\"text\":\"again\",\"sid\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"token\":\"$TOK\"}")
@@ -308,6 +312,9 @@ out=$(ch "{\"text\":\"and now?\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
 check "U10 updates told once only" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; assert a[a.index(\"-p\")+1]==\"and now?\"" "$CL_ARGS"'
 out=$(curl -s $U/api/chat/updates/99999999-2222-3333-4444-555555555555)
 check "U11 unknown sid: empty; bad sid: 404" '[[ "$out" == *"\"events\": []"* ]] && [ "$(curl -s -o /dev/null -w "%{http_code}" $U/api/chat/updates/x)" = 404 ]'
+check "U13 every event has ts; given at 2020-01-02T03:04:05Z -> 1577934245 (#136)" 'up | python3 -c "import json,sys; e=json.load(sys.stdin)[\"events\"]; assert all(isinstance(x[\"ts\"],int) for x in e), e; assert any(x[\"ts\"]==1577934245 and \"working on\" in x[\"text\"] for x in e), e"'
+python3 -c "import json,sys; w=json.load(open(sys.argv[1])); w[sys.argv[2]][\"events\"].append({\"at\":\"01-02 03:04 CST\",\"text\":\"OLDEV\"}); json.dump(w,open(sys.argv[1],\"w\"))" "$W" "$SID"
+check "U14 old event saved without ts gets one from its label (#136)" 'up | python3 -c "import json,sys,time; e=[x for x in json.load(sys.stdin)[\"events\"] if x[\"text\"]==\"OLDEV\"][0]; t=time.localtime(e[\"ts\"]); assert (t.tm_mon,t.tm_mday,t.tm_hour,t.tm_min)==(1,2,3,4), e"'
 check "U12 chat page: sid kept in localStorage, polls updates, update bubble" 'J=$(curl -s $U/chat.js); [[ "$J" == *"localStorage.getItem(\"sid\")"* && "$J" == *"api/chat/updates/"* && "$J" == *"setInterval(poll,20000)"* && "$J" == *"\"update\""* ]]'
 check "Q8 screen unit: clean text no flags; bad samples flagged" 'python3 -I -c "
 import importlib.util as u,sys
@@ -431,6 +438,34 @@ mkdir -p "$T/r/st"
 out=$(STATE_DIR=$T/r/st SECRETARY_DB=$T/r/st/secretary.db COMMS_REPO=o/r python3 -I "$T/r/t.py" "$S" "$T/r/st" 2>&1)
 check "RC1 recent.md: last 10 chats, trimmed; last 5 comments of Now/Waiting cards, sent only, this repo (#80)" '[ "$out" = ok ]'
 check "RC2 refresh writes recent.md; prompt names it (#80)" '[ -f "$T/rec/recent.md" ] && grep -q "^Last chats" "$T/rec/recent.md" && grep -q "and recent.md (your last" "$S"'
+# RC5: issues named in the chat get their comments too (#135:
+# asked about #118, the receptionist said it had not checked)
+mkdir -p "$T/r5/st"; cat > "$T/r5/t.py" <<'PY'
+import importlib.util as u, json, os, sqlite3, sys
+st = sys.argv[2]; sid = "13513513-5135-4135-8135-135135135135"
+with open(os.path.join(st, "receptionist-chats.jsonl"), "w") as f:
+    for q in ("about #7?", "x", "y", "z #8"):
+        f.write(json.dumps({"sid": sid, "at": "2026-01-01 00:00:00", "q": q, "a": "a"}) + "\n")
+db = sqlite3.connect(os.path.join(st, "secretary.db"))
+db.execute("create table items(repo,issue,kind,created,body)")
+db.execute("create table outbox(repo,issue,sent_at,body)")
+for n in (118, 7, 8):
+    db.execute("insert into outbox values('o/r',?,'2026-01-01',?)", (n, f"done{n}"))
+db.commit()
+s = u.spec_from_file_location("m", sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)
+assert m.named_issues("what about #118 and #118?", sid) == [118, 8], m.named_issues("#118", sid)
+assert m.named_issues("#1 #2 #3 #4 #5 #6", "") == [1, 2, 3, 4, 5]
+m.RECEPTION = os.path.join(st, "rec"); os.makedirs(m.RECEPTION)
+m.WIKI_MD = os.path.join(st, "w"); os.makedirs(m.WIKI_MD)
+m.refresh_reception("what is the status of #118?", sid)
+r = open(os.path.join(m.RECEPTION, "recent.md")).read()
+tail = r.split("named in this chat")[1]
+assert "#118:" in tail and "done118" in tail and "done8" in tail and "done7" not in tail, r
+print("ok")
+PY
+out=$(STATE_DIR=$T/r5/st SECRETARY_DB=$T/r5/st/secretary.db COMMS_REPO=o/r python3 -I "$T/r5/t.py" "$S" "$T/r5/st" 2>&1)
+check "RC5 #N named in chat (question, last 3 turns) -> its comments in recent.md (#135)" '[ "$out" = ok ]'
+check "RC6 prompt: search the files first, never say not checked (#135)" 'grep -q "Grep all files here" "$S" && grep -q "Never say you have not checked" "$S" && grep -q "refresh_reception(text, sid)" "$S"'
 # RC3: a long chat hand-over keeps the NEWEST turns (#80: relay cut
 # the user's last message; secretary next shows 6000 chars only)
 mkdir -p "$T/rc3"; cat > "$T/rc3/sec" <<'SH'

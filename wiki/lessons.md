@@ -1452,3 +1452,17 @@ the repo (GraphQL `repository.issueFields`); values come in
 REST issue objects as `issue_field_values`. Check where a
 field is defined before "fixing" it. See
 plans/priority-field.md.
+
+## Lesson: keep a sortable time next to every display label
+Chat updates carried only a label ("19:32 CST"). After a
+reload, turns and updates could not be put back in order,
+so all updates piled up at the end and hid the chat (#136).
+Store a sortable key (epoch `ts`) with anything shown in a
+timeline; the label is for people, the key is for code.
+For old rows without it, derive a best guess once.
+
+## Lesson: give a read-only helper the data, not just the rule (#135)
+The receptionist said "I have not checked #118". A prompt rule
+("check first") helps, but it can only check files it has. The
+fix that matters: the server puts the comments of every #N named
+in the chat into its files. Test both: the rule text and the data.

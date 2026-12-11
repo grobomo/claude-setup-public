@@ -78,6 +78,36 @@ def shots(page, mode):
         raise SystemExit("body search failed: %r" % shown)
     page.fill("#sq", "")
     page.goto(base + "/chat"); snap("6-chat")
+    # #136: after a reload the conversation stays, updates sit
+    # between the turns by time (ts), not all piled at the end.
+    sid = "13613613-6136-4136-8136-136136136136"
+    hist = {"turns": [{"q": "Q1", "a": "A1", "ts": 100},
+                      {"q": "Q2", "a": "A2", "ts": 300}], "total": 2}
+    upd = {"events": [{"at": "x", "text": "UOLD", "ts": 200},
+                      {"at": "y", "text": "UNEW", "ts": 400}]}
+    page.route("**/api/chat/history/" + sid,
+               lambda r: r.fulfill(json=hist))
+    page.route("**/api/chat/updates/" + sid,
+               lambda r: r.fulfill(json=upd))
+    page.evaluate("localStorage.setItem('sid','%s')" % sid)
+    page.goto(base + "/chat")
+    got = []
+    for _ in range(50):
+        got = page.evaluate("[...document.querySelectorAll("
+                            "'#chatlog .c')].map(d=>d.textContent)")
+        if len(got) >= 6:
+            break
+        page.wait_for_timeout(100)
+    page.wait_for_timeout(1000)  # poll() runs next: no duplicates
+    got = page.evaluate("[...document.querySelectorAll("
+                        "'#chatlog .c')].map(d=>d.textContent)")
+    want = ["Q1", "A1", "UOLD", "Q2", "A2", "UNEW"]
+    if len(got) != 6 or not all(w in g for w, g in zip(want, got)):
+        raise SystemExit("#136 reload order wrong: %r" % got)
+    snap("6b-chat-reload")
+    page.unroute("**/api/chat/history/" + sid)
+    page.unroute("**/api/chat/updates/" + sid)
+    page.evaluate("localStorage.removeItem('sid')")
     # #95: list made tall so it scrolls; button must appear, then
     # a tap must bring the page back to the top.
     page.goto(base + "/"); page.wait_for_selector("#list li")

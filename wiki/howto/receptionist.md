@@ -9,8 +9,13 @@ receptionist itself (it reads this file) and for the user (#117).
 - Tools: read and search files only (Read, Grep, Glob). No shell,
   no web, no GitHub, no editing.
 - Files it can read: `wiki/` (this wiki), `issues.md` (board
-  snapshot), `recent.md` (its last 10 chat turns and the latest
-  comments on active cards).
+  snapshot), `recent.md` (its last 10 chat turns, the latest
+  comments on active cards, and the comments of up to 5 issues
+  named as #N in the question or this chat's last 3 questions,
+  #135).
+- Before answering it greps these files for the issue number and
+  key words. It never says "not checked"; if nothing is found it
+  says what it searched and routes the question (#135).
 
 ## Its limits
 - It forgets. Each chat is short; a long chat starts a new session.

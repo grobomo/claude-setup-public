@@ -74,7 +74,8 @@ systemd-run 250 MB): this service's 60 MB cap would kill it. One chat
 at a time (429 = busy). Follow-ups resume the session. Log (private,
 mode 600): STATE_DIR/receptionist-chats.jsonl with tokens per answer.
 After a reload the page shows the last 20 turns from that log
-(GET /api/chat/history/SID). After CHAT_MAX_TURNS (30) turns the
+(GET /api/chat/history/SID), with the secretary updates placed
+between the turns by time (`ts`, epoch seconds, #136). After CHAT_MAX_TURNS (30) turns the
 next question starts a fresh session (caps token growth); "New
 chat" does the same at once. "< todos" (back to the list) floats
 bottom right, under the back-to-top button (#98).
