@@ -1261,7 +1261,7 @@ body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:v
 body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}
 #help{position:fixed;top:.25em;right:.25em;z-index:6;width:1.4em;height:1.4em;font-size:1.6em;line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px #0005;padding:0}body.hashelp h1{margin-right:2.4em}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:6;background:var(--card);border:1px solid var(--line);border-radius:.4em;box-shadow:0 2px 6px #0005;display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden],#npics[hidden]{display:none}#npics{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#nrow{display:flex;gap:.4em}#nrow #ncreate{flex:1 1 auto}#npic{flex:0 0 auto;padding:.3em .6em;line-height:0;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#bigpic{position:fixed;inset:0;z-index:13;background:#000d;display:flex;align-items:center;justify-content:center}#bigpic img{max-width:96%;max-height:96%}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em}#chattab{position:fixed;top:.6em;right:2.8em;z-index:6;padding:.2em .6em;border:1px solid var(--line);border-radius:.3em;background:var(--card);color:var(--fg)}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:7;background:var(--card);border:1px solid var(--line);border-radius:.5em;box-shadow:0 2px 10px #0008;display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:.1em .7em;font-size:1.1em}#chatframe{flex:1;border:0;width:100%}#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:#2e5e34;color:#fff;padding:.8em 1.6em;border-radius:.5em;font-size:1.2em}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
-#chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}a{color:#6a9fe0}
+#chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:1.3em;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;text-decoration:none}body.chat{padding-bottom:0}body.chat #chatback{bottom:calc(var(--fh,11em) + .6em)}body.chat #totop{bottom:calc(var(--fh,11em) + 4em)}a{color:#6a9fe0}
 h1{font-size:1.2em;display:flex;align-items:center}#hicons{flex:1;display:flex;justify-content:center;gap:.9em}#wikilink,#sketchlink,#chatlink{font-size:.7em;margin-left:.5em}
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:#2e5e34;color:#fff;border:0;border-radius:.4em}
@@ -1309,7 +1309,7 @@ padding:.15em .2em;font-size:.85em;white-space:nowrap}.re .on{background:var(--c
 #pad{display:block;width:100%;height:62vh;background:#fff;border:1px solid var(--line);border-radius:6px;touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid #2f7cf6}body.dark #chatlog .c.claude{background:#2e3540}#chatlog button.quote{margin-left:.6em;font-size:.85em;padding:0 .5em}
-#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
+#cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em}#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}#newchat{font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}#todolink{font-size:.7em}body.embed #chathdr nav{display:none}"""
 
@@ -1658,8 +1658,8 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label></div></div>
-<div id="chatlog"></div><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
-<button id="qsend">Ask</button><p id="msg"></p><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
+<div id="chatlog"></div><div id="cfoot"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
+<button id="qsend">Ask</button><p id="msg"></p></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
 if(/[?&]embed=1/.test(location.search))document.body.classList.add("embed");// #142
@@ -1706,6 +1706,7 @@ history();setInterval(poll,20000);
 $("darkmode").checked=localStorage.getItem("mode")!="light";$("darkmode").onchange=function(){document.body.classList.toggle("dark",this.checked);localStorage.setItem("mode",this.checked?"dark":"light")};
 $("gear").onclick=function(){$("setmodal").hidden=false};$("setclose").onclick=function(){$("setmodal").hidden=true};
 $("newchat").onclick=function(){sid="";shown=0;localStorage.removeItem("sid");$("chatlog").textContent="";$("msg").textContent="new conversation"};
+function fh(){document.body.style.setProperty("--fh",$("cfoot").offsetHeight+"px")}fh();addEventListener("resize",fh);if(window.ResizeObserver)new ResizeObserver(fh).observe($("cfoot"));// #153
 $("qsend").onclick=ask;
 $("q").onkeydown=function(e){if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();ask()}}})();"""
 
