@@ -58,6 +58,19 @@ grep -qx vps2 "$T/args" && ok || bad "limit missing"
 grep -q '^vps_claude_ro_pubkey_file=.*/claude_ro.pub$' "$T/args" && ok ||
     bad "ro key var missing"
 
+# 2b. Log CA: files passed by path (never the key text), mode 600.
+sed -i '/^exit/i for a in "$@"; do case $a in vps_log_ca_key_src=*)\
+  stat -c %a "${a#*=}" > "$OUT/ca_mode"; cat "${a#*=}" > "$OUT/ca_key";; esac; done' "$T/fake"
+rc=$(FLEET_LOG_CA_CERT="CERTPEM" FLEET_LOG_CA_KEY="KEYPEM" run)
+[ "$rc" = 0 ] && ok || bad "log ca rc=$rc $(cat "$T/stderr")"
+grep -q '^vps_log_ca_cert_src=.*/log-ca.crt$' "$T/args" && ok || bad "ca cert var"
+grep -q '^vps_log_ca_key_src=.*/log-ca.key$' "$T/args" && ok || bad "ca key var"
+grep -q KEYPEM "$T/args" && bad "ca key on command line" || ok
+[ "$(cat "$T/ca_mode")" = 600 ] && ok || bad "ca key mode $(cat "$T/ca_mode")"
+[ "$(cat "$T/ca_key")" = KEYPEM ] && ok || bad "ca key content"
+rc=$(run)
+grep -q vps_log_ca "$T/args" && bad "ca vars without secrets" || ok
+
 # 3. Ansible failure is passed through.
 rc=$(FAKE_RC=4 run)
 [ "$rc" = 4 ] && ok || bad "ansible rc not passed: $rc"
@@ -79,6 +92,8 @@ refuse 'FLEET_LIMIT=$(id)'
 refuse FLEET_CHECK=yes
 refuse FLEET_SSH_KEY=notakey
 refuse "FLEET_KNOWN_HOSTS= "
+refuse FLEET_LOG_CA_KEY=k
+refuse FLEET_LOG_CA_CERT=c
 
 echo "test_run_fleet_deploy: passed $pass, failed $fail"
 [ "$fail" = 0 ]

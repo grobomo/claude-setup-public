@@ -1365,3 +1365,24 @@ ran the broken copy during those seconds and queued a bogus
 item. A file that a timer or service runs is production: copy
 it, point the test at the copy (here: `S=` in the test), and
 break only the copy. (2026-12-10)
+
+## Lesson: Playwright click scrolls first
+`page.click()` scrolls the target into
+view before clicking. A test that sets
+scrollTop, clicks, then checks scrollTop
+measures the click, not the app. Record
+the value the app saw (e.g. in a fetch
+wrapper) and compare with that.
+Also: a failure message that calls
+`page.evaluate("[A,B]")` on page-local
+names can throw and hide the real
+error;
+read only `window.*` there.
+
+## Lesson: Ansible groups go under children
+
+In a YAML inventory, a group placed next to `hosts:`/`vars:` under
+`all` is ignored with only a warning ("Skipping unexpected key").
+Put groups under `all: children:`. Check with
+`ansible-playbook -i INV site.yml --list-hosts`: each play must list
+the hosts you expect, not `hosts (0)`.

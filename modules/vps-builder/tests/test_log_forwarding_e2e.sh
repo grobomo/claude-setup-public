@@ -1,0 +1,85 @@
+#!/bin/sh
+# End-to-end test of log forwarding (#68, wiki/plans/log-forwarding.md):
+# roles vps_log_receiver + vps_log_sender in systemd containers.
+# Runs on a THROWAWAY CI runner with docker (never on a real server):
+# starts privileged containers. Hosts (container names = DNS names):
+#   log1  receiver
+#   web1  sender, cert from the fleet log CA  -> must arrive
+#   bad1  sender, cert from ANOTHER CA        -> refused
+#   evil1 sender, right CA, name not permitted -> refused
+# shellcheck disable=SC2016,SC2034
+command -v docker >/dev/null || { echo "needs docker"; exit 2; }
+[ -n "$CI" ] || { echo "CI only (starts privileged containers)"; exit 2; }
+SRC=$(cd "$(dirname "$0")/.." && pwd)
+IMG=almalinux/10-init@sha256:23e971919940bec58a6bd560691f1368ce103ecfb4776386acd5af0c3ad2a549
+D=example.org; NET=logtest
+T=$(mktemp -d)
+# MUT=anon: mutation check. The receiver accepts any client, so
+# checks 8-9 MUST fail (CI asserts that).
+if [ "${MUT:-}" = anon ]; then
+  cp -r "$SRC" "$T/src"; SRC=$T/src
+  sed -i 's#pki_authmode: x509/name#pki_authmode: anon#' "$SRC/roles/vps_log_receiver/tasks/main.yml"
+fi
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out" | tail -20; fail=$((fail+1)); fi; }
+mkca() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$T/$1.key" -out "$T/$1.crt" -days 30 -subj "/CN=$1" 2>/dev/null; }
+mkca ca; mkca other
+chmod 644 "$T"/*
+
+docker network create "$NET" >/dev/null
+start() {
+  docker run -d --name "$1" --hostname "$1.$D" --network "$NET" \
+    --network-alias "$1.$D" --privileged --cgroupns=host \
+    -v /sys/fs/cgroup:/sys/fs/cgroup:rw -v "$SRC:/src:ro" -v "$T:/ca:ro" \
+    "$IMG" /usr/sbin/init >/dev/null
+}
+x() { docker exec "$@"; }
+for h in log1 web1 bad1 evil1; do start "$h"; done
+for h in log1 web1 bad1 evil1; do
+  x "$h" dnf -y -q install ansible-core rhel-system-roles openssl nmap-ncat >/dev/null 2>&1 &
+done
+wait
+
+# play NAME ROLE CA [extra -e args]: apply a role on host NAME
+play() {
+  h=$1; role=$2; ca=$3; shift 3
+  x "$h" sh -c "printf '%s\n' '- hosts: localhost' '  connection: local' '  gather_facts: true' '  roles: [$role]' > /p.yml"
+  out=$(x -e ANSIBLE_ROLES_PATH=/src/roles -e ANSIBLE_NOCOLOR=1 "$h" \
+    ansible-playbook -i localhost, /p.yml -e vps_log_name="$h.$D" \
+    -e "vps_log_ca_cert_src=/ca/$ca.crt" -e "vps_log_ca_key_src=/ca/$ca.key" "$@" 2>&1)
+  rc=$?
+}
+send() { play "$1" vps_log_sender "$2" -e "vps_log_server=log1.$D" -e "vps_log_server_name=log1.$D"; }
+# got TEXT [SECONDS]: TEXT shows up on the receiver under /var/log/remote
+got() { i=0; while [ $i -lt "${2:-30}" ]; do x log1 grep -rqs "$1" /var/log/remote && return 0; sleep 1; i=$((i+1)); done; return 1; }
+
+play log1 vps_log_receiver ca -e vps_log_manage_firewall=false \
+  -e '{"vps_log_permitted_clients":["web1.example.org","bad1.example.org"]}'
+check "1 receiver role applies" '[ $rc -eq 0 ]'
+play log1 vps_log_receiver ca -e vps_log_manage_firewall=false \
+  -e '{"vps_log_permitted_clients":["web1.example.org","bad1.example.org"]}'
+check "2 receiver rerun: no changes" '[ $rc -eq 0 ] && echo "$out" | grep -q "changed=0 "'
+send web1 ca;  check "3 sender role applies" '[ $rc -eq 0 ]'
+send web1 ca;  check "4 sender rerun: no changes" '[ $rc -eq 0 ] && echo "$out" | grep -q "changed=0 "'
+send bad1 other; check "5 sender with other CA applies" '[ $rc -eq 0 ]'
+send evil1 ca;   check "6 sender with unlisted name applies" '[ $rc -eq 0 ]'
+
+x web1 logger "E2E-OK-web1"
+check "7 happy: web1 line arrives" 'got E2E-OK-web1'
+x bad1 logger "E2E-BAD-otherca"
+check "8 cert from other CA: refused" '! got E2E-BAD-otherca 15'
+x evil1 logger "E2E-BAD-name"
+check "9 name not permitted: refused" '! got E2E-BAD-name 15'
+x web1 sh -c 'echo "<13>E2E-BAD-plain" | nc -w 3 log1.example.org 6514' 2>/dev/null
+check "10 plain TCP (no TLS): refused" '! got E2E-BAD-plain 10'
+
+x log1 systemctl stop rsyslog
+x web1 logger "E2E-QUEUED"
+sleep 5
+x log1 systemctl start rsyslog
+check "11 outage: queued line arrives later" 'got E2E-QUEUED 90'
+
+for h in log1 web1 bad1 evil1; do docker rm -f "$h" >/dev/null; done
+docker network rm "$NET" >/dev/null
+echo "passed $pass, failed $fail"
+[ $fail -eq 0 ]

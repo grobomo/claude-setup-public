@@ -45,6 +45,40 @@ uses the "fleet" environment: a required reviewer approves each run,
 admin bypass is off, and only `main` may deploy. All private values are
 environment secrets: `FLEET_INVENTORY`, `FLEET_KNOWN_HOSTS`
 (pinned; an unknown or changed host key fails the run),
-`FLEET_SSH_KEY`, optional `FLEET_CLAUDE_RO_PUB`. The logic and input
+`FLEET_SSH_KEY`, optional `FLEET_CLAUDE_RO_PUB` and
+`FLEET_LOG_CA_CERT` + `FLEET_LOG_CA_KEY` (log CA, both or neither;
+written to 0600 files, passed by path). The logic and input
 allow-lists are in `run-fleet-deploy.sh`; test:
 `sh tests/test_run_fleet_deploy.sh` (fake ansible, no network).
+
+## Log forwarding (#68, wiki/plans/log-forwarding.md)
+Three roles; rsyslog over TLS (port 6514), set up with the
+`rhel_system_roles.logging` role.
+- `vps_log_cert`: the host makes its own key; the controller
+  signs a cert for `vps_log_name` with the fleet log CA
+  (`vps_log_ca_cert_src`, `vps_log_ca_key_src`: controller
+  paths; the CA key is a "fleet" environment secret). Renews
+  `vps_log_renew_days` before expiry.
+- `vps_log_receiver`: the log host. Accepts only certs from the
+  fleet CA whose name is in `vps_log_permitted_clients`
+  (x509/name). Firewall: only `vps_log_sender_addrs` may connect.
+  Logs land in /var/log/remote.
+- `vps_log_sender`: sends to `vps_log_server` (checks its cert
+  name `vps_log_server_name`); a disk queue
+  (`vps_log_queue_max`) holds logs while the log host is down.
+
+In site.yml: plays for groups `log_receivers` and
+`log_senders`, tag `log_forward` (see inventory.example.yml).
+
+Tests: `tests/test_vps_log_cert.sh` (cert role, local) and
+`tests/test_log_forwarding_e2e.sh` (CI job `log-forwarding-e2e`:
+four systemd containers; happy path, wrong CA, unlisted name,
+plain TCP, outage queue; plus a mutant run with x509/name
+turned off, which must fail checks 8 and 9).
+
+Fleet log CA (made 2026-12-10, valid 10 years): the cert is public in
+`files/fleet-log-ca.crt` and in secret `FLEET_LOG_CA_CERT`; the key
+exists only in secret `FLEET_LOG_CA_KEY` (fleet environment, no local
+copy). If the key is lost or leaked: make a new CA, replace both
+secrets and the file, and rerun `--tags log_forward` on every host
+(hosts re-sign because their cert no longer matches the CA).

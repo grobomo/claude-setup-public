@@ -44,6 +44,8 @@ jobs:
           FLEET_KNOWN_HOSTS: ${{ secrets.FLEET_KNOWN_HOSTS }}
           FLEET_SSH_KEY: ${{ secrets.FLEET_SSH_KEY }}
           FLEET_CLAUDE_RO_PUB: ${{ secrets.FLEET_CLAUDE_RO_PUB }}
+          FLEET_LOG_CA_CERT: ${{ secrets.FLEET_LOG_CA_CERT }}
+          FLEET_LOG_CA_KEY: ${{ secrets.FLEET_LOG_CA_KEY }}
           FLEET_TAGS: ${{ inputs.tags }}
           FLEET_LIMIT: ${{ inputs.limit }}
           FLEET_CHECK: ${{ inputs.apply && 'false' || 'true' }}

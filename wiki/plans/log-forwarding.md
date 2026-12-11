@@ -39,6 +39,9 @@ logs are deleted, a copy survives. Practice: VPS2 receives.
 6. Receiving needs no shell account (no ssh key for logs).
 
 ## Tests (containers in CI, then VPS2)
+Script: `modules/vps-builder/tests/test_log_forwarding_e2e.sh`
+(CI job log-forwarding-e2e; a mutant run with anon auth must
+fail the two refusal checks).
 - Happy: sender message appears on the receiver.
 - Break: cert from another CA is refused.
 - Break: right CA, name not permitted is refused.
@@ -49,6 +52,8 @@ logs are deleted, a copy survives. Practice: VPS2 receives.
 ## Rollout
 1. Roles + container tests (no change to any server).
 2. Ask the user: CA key into GitHub (security boundary).
+   Done 2026-12-10 (user "yes" on #68): secrets FLEET_LOG_CA_KEY
+   and FLEET_LOG_CA_CERT; cert also in files/fleet-log-ca.crt.
 3. Dry run, then real run on VPS2 as receiver (user approves).
 4. Senders: VPS2 itself as a smoke test, then this server
    (needs a sudo window; logged in the changelog).

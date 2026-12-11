@@ -7,6 +7,8 @@
 #   FLEET_KNOWN_HOSTS    pinned host keys (known_hosts)      required
 #   FLEET_SSH_KEY        admin private key (step c)          required
 #   FLEET_CLAUDE_RO_PUB  claude-ro public key                optional
+#   FLEET_LOG_CA_CERT    log CA cert (PEM), tag log_forward  optional
+#   FLEET_LOG_CA_KEY     log CA key (PEM); both or neither   optional
 # Run choices (workflow inputs; validated, never eval'd):
 #   FLEET_TAGS   comma list of role tags, e.g. claude_ro     required
 #   FLEET_LIMIT  host pattern (letters, digits, - _ . ,)     optional
@@ -33,6 +35,11 @@ LIMIT=${FLEET_LIMIT:-}
 if [ -n "$LIMIT" ]; then
     printf '%s' "$LIMIT" | grep -Eqx '[A-Za-z0-9_.-]+(,[A-Za-z0-9_.-]+)*' ||
         die "FLEET_LIMIT must be host names, comma separated"
+fi
+if [ -n "${FLEET_LOG_CA_CERT:-}" ] || [ -n "${FLEET_LOG_CA_KEY:-}" ]; then
+    if [ -z "${FLEET_LOG_CA_CERT:-}" ] || [ -z "${FLEET_LOG_CA_KEY:-}" ]; then
+        die "set both FLEET_LOG_CA_CERT and FLEET_LOG_CA_KEY, or neither"
+    fi
 fi
 case ${FLEET_CHECK:-true} in
     # No --diff: CI logs are public, and diffs print file contents
@@ -68,6 +75,12 @@ if [ -n "${FLEET_CLAUDE_RO_PUB:-}" ]; then
     printf '%s\n' "$FLEET_CLAUDE_RO_PUB" > "$D/claude_ro.pub"
     EXTRA="vps_claude_ro_pubkey_file=$D/claude_ro.pub"
 fi
+LOGCA=""
+if [ -n "${FLEET_LOG_CA_KEY:-}" ]; then
+    printf '%s\n' "$FLEET_LOG_CA_CERT" > "$D/log-ca.crt"
+    printf '%s\n' "$FLEET_LOG_CA_KEY" > "$D/log-ca.key"
+    LOGCA=yes
+fi
 
 # Pinned host keys only: an unknown or changed key fails the run.
 SSH_ARGS="-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$D/known_hosts"
@@ -81,4 +94,6 @@ set -- ${ANSIBLE_PLAYBOOK:-ansible-playbook} site.yml \
     --ssh-common-args "$SSH_ARGS" $CHECK
 [ -z "$LIMIT" ] || set -- "$@" --limit "$LIMIT"
 [ -z "$EXTRA" ] || set -- "$@" -e "$EXTRA"
+[ -z "$LOGCA" ] || set -- "$@" -e "vps_log_ca_cert_src=$D/log-ca.crt" \
+    -e "vps_log_ca_key_src=$D/log-ca.key"
 "$@"

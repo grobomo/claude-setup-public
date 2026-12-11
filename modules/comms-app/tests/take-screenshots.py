@@ -185,7 +185,9 @@ def shots(page, mode):
     page.evaluate(f"window.LG=[];{G}('box').addEventListener('scroll',"
                   f"function(){{LG.push(this.scrollTop)}});"
                   "var F=window.fetch;window.fetch=function(u,o)"
-                  "{LG.push(String(u));return F(u,o)}")
+                  "{LG.push(String(u));if(/react/.test(u))"
+                  f"window.ST={G}('box').scrollTop;"
+                  "return F(u,o)}")
     # Fake c0-c5 have no id (react -> 400); "mine" has id 778.
     with page.expect_response("**/api/react") as rr:
         page.click(".c:has-text('mine') .re button >> nth=0")
@@ -193,10 +195,14 @@ def shots(page, mode):
         raise SystemExit("#122 api/react: %d" % rr.value.status)
     page.wait_for_timeout(1500)  # reload of the thread
     page.wait_for_timeout(300)
-    r = page.evaluate(f"[{G}('box').scrollTop,{G}('box').scrollHeight]")
-    if r[0] != 50 or r[1] < 3000:
+    # The click scrolls the button into view first, so compare
+    # with scrollTop at the moment of the react call (window.ST).
+    r = page.evaluate(f"[{G}('box').scrollTop,{G}('box').scrollHeight,"
+                      f"window.ST,{G}('box').clientHeight]")
+    if r[2] is None or abs(r[0] - r[2]) > 2 or r[1] < 3000 \
+            or r[0] >= r[1] - r[3] - 2:
         raise SystemExit("#122 reaction moved the thread: %r %r"
-                         % (r, page.evaluate("[LG,SHOW,MORE]")))
+                         % (r, page.evaluate("window.LG")))
     page.evaluate(f"{G}('comments').style.minHeight=''")
     page.click("#back")
     page.evaluate("localStorage.removeItem('conv')")

@@ -10,3 +10,15 @@ all:
     # systemd-journal). Key file on the control machine.
     # vps_claude_ro_pubkey_file: ~/.ssh/KEY_ro.pub
     # vps_deploy_from: 203.0.113.5   # builder address (from=)
+  # Optional log forwarding (#68). Groups pick the hosts:
+  # children:
+  #   log_receivers:
+  #     hosts:
+  #       log1:
+  #         vps_log_permitted_clients: ["*.example.org"]
+  #         vps_log_sender_addrs: [203.0.113.5]
+  #   log_senders:
+  #     hosts:
+  #       vps2:
+  #         vps_log_server: 203.0.113.10
+  #         vps_log_server_name: log1.example.org

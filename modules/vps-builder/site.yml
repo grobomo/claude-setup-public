@@ -18,3 +18,18 @@
     - { role: vps_selinux, tags: [selinux] }
     - { role: vps_cis_baseline, tags: [cis] }
     - { role: vps_claude_code, tags: [claude_code] }
+
+# Log forwarding (#68): only hosts in these inventory groups.
+# Needs vps_log_ca_cert_src / vps_log_ca_key_src (controller files).
+#   ansible-playbook site.yml --tags log_forward
+- name: Log host (receives logs over TLS)
+  hosts: log_receivers
+  become: true
+  roles:
+    - { role: vps_log_receiver, tags: [log_forward, logging] }
+
+- name: Log senders (forward logs over TLS)
+  hosts: log_senders
+  become: true
+  roles:
+    - { role: vps_log_sender, tags: [log_forward, logging] }
