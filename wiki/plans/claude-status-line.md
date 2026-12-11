@@ -1,6 +1,8 @@
 # Plan: "what is Claude doing" line in the todo app (#132)
 
-Status: proposed 2026-12-10 19:35 CST. Card: claude-comms#132.
+Status: built 2026-12-10 (steps 1-2 + task line via tools/doing).
+claude2 (shared status dir) waits on a gsu run. Card: claude-comms#132.
+Howto: [howto/status-line.md](../howto/status-line.md).
 
 ## Why
 The user sometimes sees no update for a while and wonders why.

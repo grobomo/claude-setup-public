@@ -408,9 +408,10 @@ check "AC1 active, wrong token: 403, nothing stored (#139)" '[ "$out" = 403 ] &&
 o1=$(ap "{\"token\":\"$TOK\"}"); o2=$(ap "{\"token\":\"$TOK\"}")
 nm=$(python3 -c 'import json,sys,time;print(len(json.load(open(sys.argv[1]))[time.strftime("%Y-%m-%d")]))' "$AF")
 check "AC2 active: 200, mode 600, one entry per minute (#139)" '[ "$o1$o2" = 200200 ] && [ "$(stat -c %a "$AF")" = 600 ] && [ "$nm" -ge 1 ] && [ "$nm" -le 2 ]'
-check "AC3 usage shows you N min today, alone when no usage file (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you $nm min today\"}" ]'
+yt() { curl -s $U/stats | sed -n 's/.*<p id="stoday">Today: \([^<]*\)<.*/\1/p'; }
+check "AC3 stats shows you N min today; header does not (#139)" '[ "$(yt)" = "you $nm min today" ] && [ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
 printf '%s,31.0,41.0,9\n' "$(date +%s)" > "$UC"
-check "AC4 usage line + you part (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 41% week / you $nm min today\"}" ]'
+check "AC4 usage line has no you part (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 41% week\"}" ]'
 rm -f "$UC"
 echo 'not json' > "$AF"
 o1=$(ap "{\"token\":\"$TOK\"}")
@@ -424,16 +425,16 @@ nm=$(python3 -c 'import json,sys,time;print(len(json.load(open(sys.argv[1]))[tim
 G=$T/gsu/$(date +%Y%m%d)-120000; mkdir -p "$G" "$T/gsu/20010101-120000" "$T/gsu/$(date +%Y%m%d)-130000"
 touch -d '-150 sec' "$G/start.stamp"; touch "$G/run.log" "$G/audit.md"
 touch -d '-1 day' "$T/gsu/20010101-120000/start.stamp"
-check "AC8 gsu: today's runs only, start to close, rounded up (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you $((nm + 3)) min today (app $nm, gsu 3, 1 run)\"}" ]'
+check "AC8 gsu: today's runs only, start to close, rounded up (#139)" '[ "$(yt)" = "you $((nm + 3)) min today (app $nm, gsu 3, 1 run)" ]'
 G2=$T/gsu/$(date +%Y%m%d)-140000; mkdir -p "$G2"; touch -d '-90 sec' "$G2/start.stamp"; touch "$G2/run.log"
-check "AC9 gsu: second run without audit ends at run.log (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you $((nm + 4)) min today (app $nm, gsu 4, 2 runs)\"}" ]'
+check "AC9 gsu: second run without audit ends at run.log (#139)" '[ "$(yt)" = "you $((nm + 4)) min today (app $nm, gsu 4, 2 runs)" ]'
 # #139 step 3: user actions counted from the secretary DB (UTC times)
 sq "alter table items add column kind text"; sq "alter table items add column created text"
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 sq "insert into items(id,kind,created) values(90,'comment','$now'),(91,'reaction','$now'),(92,'reminder','$now'),(93,'issue','2001-01-01T00:00:00Z'),(94,'comment','bad')"
-check "AC10 actions: today's user kinds only, reminders and bad times skipped (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you $((nm + 4)) min today (app $nm, gsu 4, 2 runs), 2 actions\"}" ]'
+check "AC10 actions: today's user kinds only, reminders and bad times skipped (#139)" '[ "$(yt)" = "you $((nm + 4)) min today (app $nm, gsu 4, 2 runs), 2 actions" ]'
 mv "$T/gsu" "$T/gsu.off"; echo '{}' > "$AF"
-check "AC11 actions alone: you: N actions today (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you: 2 actions today\"}" ]'
+check "AC11 actions alone: you: N actions today (#139)" '[ "$(yt)" = "you: 2 actions today" ]'
 mv "$T/gsu.off" "$T/gsu"
 # #139 step 4: /stats, 14 days, newest row first
 td=$(date +%m-%d); yd=$(date -d yesterday +%m-%d)
@@ -453,6 +454,11 @@ echo 'not json' > "$T/st/status/bad.json"; echo '{"name":"q"}' > "$T/st2/half.js
 idle=$(date -d @$((now-3600)) +%H:%M)
 check "CS1 status: fresh line, idle line from extra dir, bad files skipped (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": [\"claude: Running tests\", \"claude2: idle since $idle\"]}" ]'
 check "CS2 status line under the search bar, text only, on the usage timer (#132)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"</div><div id=\"cstat\"></div><ul id=\"list\">"* && "$J" == *"\$(\"cstat\").textContent="* && "$J" == *"function usage(){cstat();"* ]]'
+printf '{"time":%s,"task":"#138  Investigating SSH"}' "$now" > "$T/st/status/claude.task"
+printf '{"time":%s,"task":"#9 old"}' "$now" > "$T/st2/claude2.task"
+check "CS4 task line first, step under it; idle hides task (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": [\"claude: #138 Investigating SSH\", \"  - Running tests\", \"claude2: idle since $idle\"]}" ]'
+echo 'bad' > "$T/st/status/claude.task"
+check "CS5 bad task file: step line only (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": [\"claude: Running tests\", \"claude2: idle since $idle\"]}" ]'
 rm -r "$T/st/status" "$T/st2"
 check "CS3 status: no dirs -> empty list (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": []}" ]' 
 # R: recent.md for the receptionist (#80): chats + active-card comments

@@ -9,6 +9,12 @@ Writes STATE_DIR/status/NAME.json: {"name", "time", "text"}.
 NAME = $CLAUDE_STATUS_NAME or the login name. Keeps only short text
 (80 chars) and file BASE names: never commands or full paths.
 
+Task line (#132): `record-claude-status.py --task "#N phrase"`
+(tools/doing) writes STATE_DIR/status/NAME.task: {"time","task"}, a
+manager-level line ("#138 Investigating SSH refusal") set by Claude
+once per task. The app shows it above the hook's step line.
+`--task ""` clears it.
+
 Input: hook JSON on stdin. Always exits 0 and prints nothing
 (never blocks or slows work). Source:
 https://code.claude.com/docs/en/hooks (PreToolUse input).
@@ -39,6 +45,37 @@ def status_text(tool, inp):
     return None  # small tools (ToolSearch...) keep the last line
 
 
+def status_path(ext):
+    name = os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
+    d = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser(
+        "~/.local/state/claude-setup"), "status")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return name, os.path.join(d, name + ext)
+
+
+def save(p, obj):
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f)
+    os.replace(tmp, p)
+
+
+def set_task(text):
+    """tools/doing: the task line; "" removes it. Returns exit code."""
+    text = " ".join(str(text).split())[:80]
+    if text and not text.startswith("#"):
+        print('task must start with the issue: "#N phrase"',
+              file=sys.stderr)
+        return 2
+    _, p = status_path(".task")
+    if not text:
+        if os.path.exists(p):
+            os.remove(p)
+        return 0
+    save(p, {"time": int(time.time()), "task": text})
+    return 0
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -49,19 +86,16 @@ def main():
     if not text:
         return
     text = " ".join(str(text).split())[:80]
-    name = os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
-    d = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser(
-        "~/.local/state/claude-setup"), "status")
-    os.makedirs(d, mode=0o700, exist_ok=True)
-    p = os.path.join(d, name + ".json")
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"name": name, "time": int(time.time()),
-                   "text": text}, f)
-    os.replace(tmp, p)
+    name, p = status_path(".json")
+    save(p, {"name": name, "time": int(time.time()), "text": text})
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--task"]:
+        if len(sys.argv) != 3:
+            print('usage: --task "#N phrase"', file=sys.stderr)
+            sys.exit(2)
+        sys.exit(set_task(sys.argv[2]))
     try:
         main()
     except OSError:

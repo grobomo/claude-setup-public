@@ -1543,3 +1543,15 @@ in the chat into its files. Test both: the rule text and the data.
   markers first; all checks use it.
 - Test both owners of each text kind:
   body by me, body by the user.
+
+## Lesson: re-apply work onto a moved base (#132)
+- The work copy was older than live
+  (#140 and #139 shipped since). A whole
+  file copy would have undone them.
+- Diff work copy vs live, sort hunks:
+  mine vs "live is newer". Copy whole
+  files only where live had no edits.
+- Spliced tests landed after a cleanup
+  line (`rm -r` of their fixtures) and
+  failed. Anchor inserts on the setup,
+  not on the next test; run the suite.

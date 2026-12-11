@@ -177,6 +177,7 @@ How-to
 - [GitHub machine account for Claude](howto/set-up-claude-machine-account.md) -- phone pushes for Claude posts (#6)
 - [Set up a new VPS](howto/set-up-new-vps.md) -- add Claude's key in 7 short lines, then the builder (#68)
 - [How the GitHub secretary works](howto/how-the-secretary-works.md) -- #73
+- [The "what is Claude doing" line](howto/status-line.md) -- task line via tools/doing + automatic step line (#132)
 
 ## Writing rules
 

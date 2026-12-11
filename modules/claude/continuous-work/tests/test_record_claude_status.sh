@@ -40,5 +40,17 @@ hook '{"tool_name":"Bash","tool_input":{"description":"x"}}' &&
   ok || bad "unwritable dir must exit 0"
 chmod 700 "$T/status"
 
+# task line (#132): tools/doing -> NAME.task, "#N" first
+TK=$T/status/c1.task
+D=$(cd "$(dirname "$H")/../../.." && pwd)/tools/doing
+"$D" "#138  Investigating   SSH" && ok || bad "doing exit"
+python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));sys.exit(d["task"]!="#138 Investigating SSH")' "$TK" && ok || bad "task text"
+[ "$(txt)" != "#138 Investigating SSH" ] && ok || bad "task wrote step file"
+"$D" "no issue" 2>/dev/null && bad "no #N accepted" || ok
+"$D" 2>/dev/null && bad "no args accepted" || ok
+[ -f "$TK" ] && ok || bad "bad call removed task"
+"$D" "" && [ ! -f "$TK" ] && ok || bad "clear"
+"$D" "" && ok || bad "clear twice"
+
 echo "test_record_claude_status: passed $pass, failed $fail"
 [ "$fail" = 0 ]

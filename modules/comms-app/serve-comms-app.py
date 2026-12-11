@@ -777,10 +777,10 @@ def usage_line():
         text = f"{pct(h5)} 5hr / {pct(wk)} week"
         age = int(time.time() - float(epoch))
     except (OSError, ValueError, IndexError):
-        return you_text()
+        return ""
     if age > 1800:
         text += f" ({age // 3600}h ago)" if age >= 3600 else f" ({age // 60}m ago)"
-    return " / ".join(x for x in (text, you_text()) if x)
+    return text
 
 
 GSU_LOG = os.environ.get("GSU_LOG_DIR", "/var/log/claude-sudo-window")
@@ -881,7 +881,8 @@ def stats_page():
                     f'<text x="{x + bw // 2}" y="{h + 14}" font-size="10" text-anchor="middle" fill="currentColor">{int(d[8:])}</text>')
     trs = "".join(f"<tr><td>{d[5:]}</td><td>{a + g}</td><td>{a}</td><td>{g}</td><td>{r}</td><td>{n}</td></tr>"
                   for d, a, g, r, n in reversed(rows))
-    return STATS_PAGE.format(csp=CSP, w=w, vh=h + 18, top=top, bars="".join(bars), rows=trs)
+    today = html.escape(you_text() or "nothing yet")
+    return STATS_PAGE.format(csp=CSP, today=today, w=w, vh=h + 18, top=top, bars="".join(bars), rows=trs)
 
 
 def you_text():
@@ -905,7 +906,9 @@ def status_lines():
     """#132: one line per Claude instance from STATUS/*.json
     ({"name","time","text"}, written by record-claude-status.py).
     Dirs: STATE_DIR/status + $CLAUDE_STATUS_DIRS (":"-separated).
-    Older than 15 min -> "idle since HH:MM". Unreadable files skipped."""
+    NAME.task (tools/doing, "#N phrase") -> task line, then the step
+    as "  - text". Older than 15 min -> "idle since HH:MM" only.
+    Unreadable files skipped."""
     dirs = [os.path.join(STATE, "status")] + [
         d for d in os.environ.get("CLAUDE_STATUS_DIRS", "").split(":") if d]
     out, now = [], time.time()
@@ -923,8 +926,21 @@ def status_lines():
             except (OSError, ValueError, KeyError, TypeError):
                 continue
             if now - t > 900:
-                text = "idle since " + time.strftime("%H:%M", time.localtime(t))
-            out.append(f"{name}: {text}")
+                out.append(f"{name}: idle since "
+                           + time.strftime("%H:%M", time.localtime(t)))
+                continue
+            task = ""
+            try:  # NAME.task from tools/doing: "#N phrase"
+                with open(os.path.join(d, n[:-5] + ".task"),
+                          encoding="utf-8") as f:
+                    task = " ".join(str(json.load(f)["task"]).split())[:80]
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            if task:
+                out.append(f"{name}: {task}")
+                out.append(f"  - {text}")
+            else:
+                out.append(f"{name}: {text}")
     return out
 
 
@@ -1486,6 +1502,7 @@ STATS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Your time</title><link rel="stylesheet" href="app.css"></head>
 <body class="dark stats"><h1>Your time</h1><a href="./">&lt; todos</a>
+<p id="stoday">Today: {today}</p>
 <p>Last 14 days, minutes. Solid: app. Faded: gsu. Top = {top} min.</p>
 <svg id="schart" viewBox="0 0 {w} {vh}" role="img" aria-label="Minutes per day">{bars}</svg>
 <table id="stab"><tr><th>day</th><th>min</th><th>app</th><th>gsu</th><th>runs</th><th>acts</th></tr>{rows}</table>
