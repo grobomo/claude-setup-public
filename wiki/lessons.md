@@ -1987,3 +1987,12 @@ check mode, when it is missing, print
 (a `when:` on include_role skips a
 whole third-party role). Test the dry
 run on a fresh image of each distro.
+
+## Lesson: grade by effect, not by tool (#107)
+The checker counted only Write/Edit
+as "wrote a file". claude2 updated the
+index with `sed -i`, so a correct run
+scored as a miss. Check what changed,
+whichever tool changed it. Test the
+look-alikes too: `sed -n`, `cat`, a
+path that is only in a heredoc body.

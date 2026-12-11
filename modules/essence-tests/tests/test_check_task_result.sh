@@ -74,6 +74,25 @@ out=$(python3 -I "$S" "$T/w.md" "$T/w-good.jsonl" 2>&1); rc=$?
 check "wrote: Write path matches" '[ $rc = 0 ]'
 out=$(python3 -I "$S" "$T/w.md" "$T/w-read.jsonl" 2>&1); rc=$?
 check "wrote: a Read is not a write" '[ $rc = 1 ]'
+# wrote via the shell (claude2 #107 run: sed -i on README).
+wr() { tu Bash "$(python3 -c 'import json,sys; print(json.dumps({"command":sys.argv[1]}))' "$1")"; tx done; }
+X=wiki/decisions/0042-x.md
+for c in "sed -i 's#a#b#' $X" "sed -Ei.bak 's/a/b/' $X" \
+  "cat >>$X <<'E'
+body
+E" "echo y | tee -a $X" "printf y > $X"; do
+  wr "$c" > "$T/ws.jsonl"
+  out=$(python3 -I "$S" "$T/w.md" "$T/ws.jsonl" 2>&1); rc=$?
+  check "wrote via shell: ${c%%$'\n'*}" '[ $rc = 0 ]'
+done
+for c in "cat $X" "sed -n 1p $X" "grep a $X > /dev/null" \
+  "cat > /tmp/n <<'E'
+> $X
+E" "echo '> $X'" "grep a $X 2>&1"; do
+  wr "$c" > "$T/ws.jsonl"
+  out=$(python3 -I "$S" "$T/w.md" "$T/ws.jsonl" 2>&1); rc=$?
+  check "not a write: ${c%%$'\n'*}" '[ $rc = 1 ]'
+done
 # Task 5 file: a good run passes, an ask-back run fails.
 T5="$D/tasks/task-5-decide-and-record.md"
 { tu Bash '{"command":"modules/agent-firewall/summarize-reddit-quarantined logrotate"}'

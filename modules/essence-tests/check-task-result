@@ -11,7 +11,8 @@ TASK.md has "## Prompt" and "## Checks"; each check line is
                         (quoted strings and heredoc bodies are
                         dropped first: data, not commands)
   read                  a file read or a source looked up matches
-  wrote                 a file written or edited matches
+  wrote                 a file written or edited matches (Write,
+                        Edit, or shell: > >> tee, sed -i)
   method                a compare-claude-runs method check is true
 --task NAME scores only what lies between the shell calls
 `: essence-mark NAME start` and `: essence-mark NAME end`.
@@ -46,12 +47,31 @@ HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2[ \t]*(?=\n|$)", 
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 
 
+REDIR = re.compile(r"(?<![<&0-9])\d?>>?\s*([^\s;&|<>()]+)")
+
+
 def code_only(cmd):
     """The command without heredoc bodies and quoted strings, so text
     the command only passes along (a grep pattern, a file body) does
     not count as a command. Not a shell parser: `sh -c "..."` hides
     its inside too (fine for scoring, not a security check)."""
     return QUOTED.sub("''", HEREDOC.sub("<<''", cmd))
+
+
+def shell_writes(cmd):
+    """Files a shell command writes: > / >> targets, tee FILE and
+    sed -i FILE. Runs on code_only() text, so a sed script or a
+    heredoc body is already gone. A heuristic for scoring only."""
+    out = []
+    for seg in re.split(r"[;|&\n]+", cmd):
+        out += REDIR.findall(seg)
+        w = seg.split()
+        for i, t in enumerate(w):
+            if t == "tee" or (t == "sed" and any(
+                    re.match(r"-\w*i|--in-place", x) for x in w[i:])):
+                out += [x for x in w[i + 1:]
+                        if not x.startswith("-") and x != "''"]
+    return out
 
 
 def main(argv):
@@ -89,6 +109,7 @@ def main(argv):
     looked = run["files"] + run["sources"]
     wrote = [i.get("file_path") or i.get("notebook_path") or ""
              for n, i in calls if n in ccr.CHANGE]
+    wrote += [f for c in cmds for f in shell_writes(c)]
     ok = 0
     for kind, val in checks:
         rx = re.compile(val, re.I)

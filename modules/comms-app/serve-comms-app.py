@@ -1210,7 +1210,9 @@ def issue(n, show=5):
     for c in last:
         c["body"] = ASK.sub("", c["body"]).strip()
     return {"n": n, "title": i["title"], "url": i["html_url"], "comments": last, "ask": ask, "q": [k, tot],
-            "total": len(items)}
+            "total": len(items),
+            # #164: Verify card -> "Good, close it" suggestion
+            "verify": board(full=True).get(n) == "Verify"}
 
 
 def edit_or_delete(delete, d):
@@ -1401,6 +1403,7 @@ function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textConten
  if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
  if(t=="no")return;
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
+ if(!d.ask.length&&d.verify){var g=el("button","yes",OKT);g.onclick=function(){send(OKT)};A.appendChild(g)}// #164
  if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent=""};A.appendChild(x)}
  // #122: a reaction reloads in place (st = old scrollTop).
  var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight}).catch(function(){LOADING=false;KEEPB=null})}
