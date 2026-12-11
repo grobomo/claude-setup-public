@@ -15,6 +15,13 @@ elif cmd == "relay":
     print(os.environ.get("F_RELAY", "relay: sent 0, failed 0"))
     sys.exit(1 if "failed 1" in os.environ.get("F_RELAY", "") else 0)
 F
+cat > "$T/board" <<'F'
+import os, sys
+open(os.environ["T"] + "/board.ran", "a").write(" ".join(sys.argv[1:]) + "\n")
+if os.environ.get("F_QA_FAIL"): print("board: gh failed", file=sys.stderr); sys.exit(1)
+if os.environ.get("F_QA"): print(os.environ["F_QA"])
+F
+export T BOARD=$T/board
 export SECRETARY=$T/sec STATE_DIR=$T/st LOG=$T/st/work.log
 mkdir -p "$T/st"
 sh "$D/run-secretary.sh"; rc=$?
@@ -31,5 +38,14 @@ F_COLLECT="$(printf 'o/a: queued 0\no/b: queued 0\nrepo discovery: 0 new')" sh "
 check "5 several repos, nothing new: no log line" '[ "$(grep -c . $LOG)" = "$n0" ]'
 F_COLLECT="$(printf 'o/a: queued 0\no/b: queued 1: #5 comment\nrepo discovery: 1 new: o/c')" sh "$D/run-secretary.sh"
 check "6 several repos: only the news, one line" 'tail -n 1 $LOG | grep -q "secretary: o/b: queued 1: #5 comment;repo discovery: 1 new: o/c$"'
+# #167: qa-close runs after a good collect only; output logged.
+rm -f "$T/board.ran"; F_COLLECT_FAIL=1 sh "$D/run-secretary.sh"
+check "7 collect failed: qa-close not run (#167)" '[ ! -e "$T/board.ran" ]'
+n0=$(grep -c . "$LOG"); sh "$D/run-secretary.sh"; rc=$?
+check "8 qa-close runs, quiet when nothing due" '[ $rc -eq 0 ] && [ "$(cat "$T/board.ran")" = qa-close ] && [ "$(grep -c . $LOG)" = "$n0" ]'
+F_QA="#9 -> Done (closed due to no response after 48 hours)" sh "$D/run-secretary.sh"
+check "9 closed cards logged" 'tail -n 1 $LOG | grep -q "secretary: qa-close: #9 -> Done"'
+F_QA_FAIL=1 sh "$D/run-secretary.sh"; rc=$?
+check "10 qa-close fails: exit 1, logged" '[ $rc -eq 1 ] && tail -n 1 $LOG | grep -q "qa-close FAILED: board: gh failed"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

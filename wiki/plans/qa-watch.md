@@ -53,3 +53,7 @@ so often during verify period".
 ## Undo
 Delete the Verify option (cards fall back to no status; move them to
 Done), remove qa-watch.tsv and the facts line.
+
+## Update (#167, 2026-12-11)
+
+The watch is now 48 h (`QA_HOURS`), with a status note every 24 h. Claude no longer closes a due card: `board qa-close` (run by run-secretary.sh after each collect) closes a card still in Verify with the comment "closed due to no response after 48 hours". If the user's comment came last, the card goes to Queued instead. `board move N Done` refuses an open issue unless `--user-asked`. Plan: [verify-before-close.md](verify-before-close.md).

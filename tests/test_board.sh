@@ -11,6 +11,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 export BOARD_SNAPSHOT=$T/snap; echo '#7 [Queued] old card' > "$T/snap"
 export BOARD_QA=$T/qa.tsv BOARD_PRIOR=$T/prior.json
+export CLAUDE_AGENT=claude  # #107: not the login name of the test runner
 export SECRETARY_DB=$T/none.db BOARD_CONFIG=$T/board.env GH=$T/gh STATE=$T/state.json BOARD_SEEN=$T/seen.json
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
@@ -36,6 +37,10 @@ if a[:2] == ["api", "graphql"]:
     if 'field(name:"Status")' in q:
         proj = {"id": "P1", "field": {"id": "F1", "options": [{"name": n, "id": opt(n)}
                 for n in OPTS]}}
+    # #107: Agent field (FAKE_NO_AGENT=1 = project without it)
+    if 'field(name:"Agent")' in q:
+        proj = {"id": "P1", "field": None if os.environ.get("FAKE_NO_AGENT") else
+                {"id": "FA", "options": [{"name": "claude", "id": "a1"}, {"name": "claude2", "id": "a2"}]}}
     if "items(" in q:
         proj["items"] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
             {"id": i["id"], "updatedAt": i.get("updated", "2026-01-01T00:00:00Z"), "content": {"number": int(i["n"]), "title": st["issues"][i["n"]]["title"], "state": st["issues"][i["n"]].get("state", "OPEN")},
@@ -47,12 +52,16 @@ elif a[:2] == ["project", "item-add"]:
     st["items"].append({"id": iid, "n": n}); out = json.dumps({"id": iid})
 elif a[:2] == ["project", "item-edit"]:
     for i in st["items"]:
-        if i["id"] == arg("--id"): i["status"] = None if "--clear" in a else names[arg("--single-select-option-id")]
+        if i["id"] != arg("--id"): continue
+        if arg("--field-id") == "FA": i["agent"] = {"a1": "claude", "a2": "claude2"}[arg("--single-select-option-id")]
+        else: i["status"] = None if "--clear" in a else names[arg("--single-select-option-id")]
 elif a[:2] == ["issue", "create"]:
     n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN"}
     out = "https://github.com/OWNER/REPO/issues/" + n
 elif a[:2] == ["issue", "edit"]: st["issues"].setdefault(a[2], {"state": "OPEN"})["title"] = arg("--title")
-elif a[:2] == ["issue", "close"]: st["issues"][a[4].rsplit("/", 1)[-1]]["state"] = "CLOSED"
+elif a[:2] == ["issue", "close"]:
+    n = a[4].rsplit("/", 1)[-1]; st["issues"][n]["state"] = "CLOSED"
+    if "-c" in a: st.setdefault("closenotes", {})[n] = arg("-c")
 elif a[:2] == ["issue", "reopen"]: st["issues"][a[4]]["state"] = "OPEN"
 elif a[0] == "api" and a[1] == "--paginate":  # one issue's comments, --jq '.[] | .body | @json'
     out = "\n".join(json.dumps(x) for x in st.get("icomments", {}).get(a[2].split("/")[-2], []))
@@ -81,6 +90,8 @@ check "5 add: status name case-insensitive" '[ $rc -eq 0 ] && [[ "$out" == "Wait
 out=$($B add Done "Finished thing" 2>&1)
 check "6 add Done: issue closed" '[ "$(state 3)" = CLOSED ]'
 out=$($B move 2 "done" 2>&1); rc=$?
+check "7g #167 move open issue to Done: refused, still open" '[ $rc -ne 0 ] && [ "$(state 2)" = OPEN ] && [[ "$out" == *"#2 is open: use '\''board verify 2'\'' (auto-closes after 48 h)"* ]]'
+out=$($B move 2 "done" --user-asked 2>&1); rc=$?
 check "7 move to Done: closed" '[ $rc -eq 0 ] && [ "$(state 2)" = CLOSED ] && [[ "$out" == "#2 -> Done" ]]'
 check "7s move to Done: card leaves the snapshot" '! grep -q "^#2 " "$T/snap"'
 out=$($B move "#2" Next 2>&1)
@@ -198,7 +209,7 @@ $B move 90 Now >/dev/null; out=$($B answered 90 2>&1)
 check "30 answered on a card already in Now: unchanged" '[ "$out" = "#90 unchanged" ]'
 $B move 90 Parked >/dev/null 2>&1 || $B move 90 Verify >/dev/null; out=$($B answered 90 2>&1)
 check "31 answered on a Verify card: -> Queued (#87)" '[ "$out" = "#90 -> Queued (user answered)" ]'
-$B move 90 Done >/dev/null; out=$($B answered 90 2>&1)
+$B move 90 Done --user-asked >/dev/null; out=$($B answered 90 2>&1)
 check "32 answered on a Done card: unchanged (review handles it)" '[ "$out" = "#90 unchanged" ]'
 # focus (#87): Now holds only the card being worked on
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"]["91"]={"title":"other","state":"OPEN"}; json.dump(s,open(sys.argv[1],"w"))' "$STATE"
@@ -224,32 +235,62 @@ $B focus 90 >/dev/null; out=$($B move 91 Now 2>&1); rc=$?
 check "34g move Now: other Now card leaves (#166)" '[ $rc -eq 0 ] && [[ "$out" == *"#91 -> Now"* && "$out" == *"#90 -> Queued (not active)"* ]] && [ "$($B list Now | grep -c "^#")" = 1 ]'
 out=$($B move 91 Now 2>&1)
 check "34h move Now again: no 'already Now' noise" '[ "$out" = "#91 -> Now" ]'
+# #107: focus sets the Agent field; board agent N NAME by hand
+agent() { python3 -c 'import json,sys; print(next((i.get("agent") or "-") for i in json.load(open(sys.argv[1]))["items"] if i["n"]==sys.argv[2]))' "$STATE" "$1"; }
+$B move 91 Queued >/dev/null; out=$($B focus 91 2>&1); rc=$?
+check "AG1 focus sets Agent to this agent (#107)" '[ $rc -eq 0 ] && [ "$(agent 91)" = claude ] && [[ "$out" != *warning* ]]'
+out=$($B agent 91 Claude2 2>&1); rc=$?
+check "AG2 agent N NAME sets it by hand, any case (#107)" '[ $rc -eq 0 ] && [ "$out" = "#91: agent Claude2" ] && [ "$(agent 91)" = claude2 ]'
+out=$($B agent 91 nobody 2>&1); rc=$?
+check "AG3 unknown agent: warning, rc 1, unchanged (#107)" '[ $rc -eq 1 ] && [[ "$out" == *"no option '"'"'nobody'"'"'"* ]] && [ "$(agent 91)" = claude2 ]'
+$B move 91 Queued >/dev/null; out=$(FAKE_NO_AGENT=1 $B focus 91 2>&1); rc=$?
+check "AG4 no Agent field: warning, focus still moves (#107)" '[ $rc -eq 0 ] && [[ "$out" == *"#91 -> Now (focus)"* && "$out" == *"warning: project has no Agent field"* && "$out" != *"Agent not set"* ]] && $B list Now | grep -q "^#91 "'
+$B move 91 Queued >/dev/null; out=$(CLAUDE_AGENT=claude2 $B focus 91 2>&1)
+check "AG5 CLAUDE_AGENT picks the agent (#107)" '[ "$(agent 91)" = claude2 ]'
+$B move 91 Queued >/dev/null; $B move 90 Queued >/dev/null
 # #83: QA watch. verify -> Verify + due row; qa-due lists due rows only.
 out=$(QA_HOURS=0 $B verify 90 "search bar" 2>&1); rc=$?
 check "35 verify: card -> Verify, due row written (#83)" '[ $rc -eq 0 ] && [[ "$out" == "#90 -> Verify (QA due "* ]] && $B list Verify | grep -q "^#90 " && grep -q "^90	.*	search bar$" "$BOARD_QA"'
 out=$($B verify 91 2>&1)
-check "36 verify again later: one row per card, default 24 h" '[ $(grep -c "" "$BOARD_QA") = 2 ] && [ $(( $(awk -F"\t" "\$1==91{print \$2}" "$BOARD_QA") - $(date +%s) )) -gt 86000 ]'
+check "36 verify again later: one row per card, default 48 h (#167)" '[ $(grep -c "" "$BOARD_QA") = 2 ] && [ $(( $(awk -F"\t" "\$1==91{print \$2}" "$BOARD_QA") - $(date +%s) )) -gt 172000 ]'
 n=$(grep -c "" "$T/state.json"); calls_before=$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))[\"calls\"]))" "$STATE")
 out=$($B qa-due 2>&1); rc=$?
 check "37 qa-due: only due cards, no gh calls" '[ $rc -eq 0 ] && [[ "$out" == "#90 QA due"*"search bar" ]] && [[ "$out" != *"#91"* ]] && [ "$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))[\"calls\"]))" "$STATE")" = "$calls_before" ]'
 QA_HOURS=0 $B verify 90 "again" >/dev/null
 check "38 verify same card twice: row replaced" '[ $(grep -c "^90	" "$BOARD_QA") = 1 ] && grep -q "^90	.*	again$" "$BOARD_QA"'
-$B move 90 Done >/dev/null
+$B move 90 Done --user-asked >/dev/null
 check "39 move off Verify: row removed" '! grep -q "^90	" "$BOARD_QA" && grep -q "^91	" "$BOARD_QA"'
 out=$(BOARD_QA=$T/missing/qa.tsv $B qa-due 2>&1); rc=$?
 check "39b qa-due with no file: silent, ok" '[ $rc -eq 0 ] && [ -z "$out" ]'
-# #83: status notes during the watch (every QA_NOTE_HOURS, default 12).
+# #83: status notes during the watch (every QA_NOTE_HOURS, default 24 since #167).
 now=$(date +%s)
-printf '70\t%s\tmid card\n71\t%s\tnew card\n' $((now + 11*3600)) $((now + 23*3600)) >> "$BOARD_QA"
+printf '70\t%s\tmid card\n71\t%s\tnew card\n' $((now + 23*3600)) $((now + 47*3600)) >> "$BOARD_QA"
 out=$($B qa-due 2>&1); rc=$?
-check "39c qa-due: note due at 12 h in, not before" '[ $rc -eq 0 ] && [[ "$out" == *"#70 QA note due (13 h in): mid card"* ]] && [[ "$out" != *"#71"* ]]'
+check "39c qa-due: note due at 24 h in, not before" '[ $rc -eq 0 ] && [[ "$out" == *"#70 QA note due (25 h in): mid card"* ]] && [[ "$out" != *"#71"* ]]'
 out=$($B qa-noted 70 2>&1); rc=$?
 check "39d qa-noted: note time saved, no longer due" '[ $rc -eq 0 ] && [[ "$($B qa-due)" != *"#70"* ]] && grep -q "^70	" "$BOARD_QA.notes"'
 out=$(QA_NOTE_HOURS=0.5 $B qa-due 2>&1)
 check "39e QA_NOTE_HOURS: later note due again after the interval" '[[ "$out" != *"#70"* ]] && [[ "$out" == *"#71 QA note due (1 h in)"* ]]'
 out=$($B qa-noted 999 2>&1); rc=$?
 check "39f qa-noted on a card not in watch: error" '[ $rc -ne 0 ] && [[ "$out" == *"not in QA watch"* ]]'
-$B qa-noted 91 >/dev/null; $B move 91 Done >/dev/null
+$B qa-noted 91 >/dev/null; $B move 91 Done --user-asked >/dev/null
 check "39g move off Verify: note row removed too" '! grep -q "^91	" "$BOARD_QA.notes" && grep -q "^70	" "$BOARD_QA.notes"'
+# #167: qa-close closes due watches still in Verify; others just drop.
+$B move 90 Queued >/dev/null; $B move 91 Queued >/dev/null
+QA_HOURS=0 $B verify 90 x >/dev/null
+printf '91\t%s\tanswered\n' $(( $(date +%s) - 60 )) >> "$BOARD_QA"
+icomment 90 "[claude] shipped, please check"
+QA_HOURS=0 $B verify 2 y >/dev/null; icomment 2 "[claude] done"; icomment 2 "looks wrong"
+out=$($B qa-close 2>&1); rc=$?
+cn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("closenotes",{}).get(sys.argv[2],""))' "$STATE" "$1"; }
+check "QC6 user replied but card still in Verify: -> Queued, not closed" '[[ "$out" == *"#2 -> Queued (user replied; not closed)"* ]] && [ "$(state 2)" = OPEN ] && [ -z "$(cn 2)" ] && $B list Queued | grep -q "^#2 "'
+out=$(echo "$out" | grep -v "^#2 ")
+check "QC1 due in Verify: closed with note, -> Done" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Done (closed due to no response after 48 hours)" ] && [ "$(state 90)" = CLOSED ] && [ "$(cn 90)" = "closed due to no response after 48 hours" ] && $B list Done | grep -q "^#90 "'
+check "QC2 due but moved on (user replied): row dropped, stays open" '[ "$(state 91)" = OPEN ] && [ -z "$(cn 91)" ] && ! grep -q "^9[01]	" "$BOARD_QA"'
+check "QC3 not yet due: row kept" 'grep -q "^70	" "$BOARD_QA" && grep -q "^71	" "$BOARD_QA"'
+out=$($B move 90 Done 2>&1); rc=$?
+check "QC4 move closed issue to Done: allowed (lint sync)" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Done" ]'
+out=$($B move 90 Done --force 2>&1); rc=$?
+check "QC5 move: unknown flag is a usage error" '[ $rc -eq 2 ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

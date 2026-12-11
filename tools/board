@@ -4,14 +4,21 @@
 Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
   board add STATUS "TITLE" [BODY]   new card (Done also closes it)
-  board move N STATUS               move card #N (Done closes, others reopen)
+  board move N STATUS [--user-asked]
+                                    move card #N (Done closes, others reopen);
+                                    #167: Done refuses an open issue unless the
+                                    user said to close it (--user-asked)
   board answered N                  user commented on #N: -> Queued (unless Now/Queued/Done)
   board focus N [N ...]             working on #N: -> Now; other Now cards -> Queued
                                     (or back to Verify/Parked if they came from there)
+                                    (#107: also sets its Agent field to this agent)
+  board agent N NAME                set the Agent field of #N by hand (#107)
   board adopt N                     put existing issue #N on the board (Queued)
-  board verify N [NOTE]             shipped: #N -> Verify, QA due in QA_HOURS (24)
+  board verify N [NOTE]             shipped: #N -> Verify, QA due in QA_HOURS (48)
   board qa-due                      Verify cards whose watch is over, and cards
-                                    due a status note (every QA_NOTE_HOURS, 12)
+                                    due a status note (every QA_NOTE_HOURS, 24)
+  board qa-close                    #167: due watches still in Verify (no reply):
+                                    close with the no-response note, -> Done
   board qa-noted N                  status note posted on #N: restart its interval
   board list [STATUS ...]           list cards, e.g. board list Queued Now
   board news                        user's new comments + cards new on the board
@@ -32,6 +39,7 @@ Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file),
 BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
 issue TAB last-note-epoch), QA_HOURS, QA_NOTE_HOURS.
 """
+import getpass
 import json
 import os
 import re
@@ -107,6 +115,15 @@ def open_question(repo, number):
     return False
 
 
+def user_spoke_last(repo, number):
+    """#167: True if the issue's newest comment is not Claude's (a reply
+    the secretary has not moved yet). Guards qa-close against closing an
+    issue the user just answered."""
+    lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
+               "--jq", ".[] | .body | @json").splitlines()
+    return bool(lines) and not json.loads(lines[-1]).startswith("[claude]")
+
+
 QUEUED = "Queued"  # #141: one column for Inbox + Next + Backlog
 OLD_QUEUED = ("inbox", "next", "backlog", "queued")  # names that mean Queued
 
@@ -120,6 +137,7 @@ class Board:
         self.c = conf()
         self.p = ["--owner", self.c["PROJECT_OWNER"]]
         self._status = None
+        self._fields = {}
 
     def status_field(self):
         """(project id, field id, {option name: id})"""
@@ -128,6 +146,49 @@ class Board:
             f = p.get("field") or die("project has no single-select field named Status")
             self._status = (p["id"], f["id"], {o["name"]: o["id"] for o in f["options"]})
         return self._status
+
+    def select_field(self, name):
+        """#107: (project id, field id, {option: id}) of any single-select
+        field, or None when the project has no such field."""
+        if name not in self._fields:
+            p = self.project_query('id field(name:"%s"){...on ProjectV2SingleSelectField{id options{id name}}}' % name)
+            f = p.get("field")
+            self._fields[name] = (p["id"], f["id"], {o["name"]: o["id"] for o in f["options"]}) if f and f.get("id") else None
+        return self._fields[name]
+
+    def set_agent(self, item_id, number, agent=None):
+        """#107: the Agent field says which Claude works a card. Only
+        warns (stderr) when the field or option is missing: the move
+        that called it still counts."""
+        agent = agent or os.environ.get("CLAUDE_AGENT") or getpass.getuser()
+        try:
+            return self._set_agent(item_id, agent)
+        except SystemExit:  # gh failed; die() printed why
+            print(f"board: warning: #{number}: Agent not set", file=sys.stderr)
+            return False
+
+    def _set_agent(self, item_id, agent):
+        f = self.select_field("Agent")
+        if not f:
+            print("board: warning: project has no Agent field (#107)", file=sys.stderr)
+            return False
+        oid = next((v for k, v in f[2].items() if k.lower() == agent.lower()), None)
+        if oid is None:
+            print(f"board: warning: Agent has no option {agent!r}; options: {', '.join(f[2])}", file=sys.stderr)
+            return False
+        gh("project", "item-edit", "--id", item_id, "--project-id", f[0],
+           "--field-id", f[1], "--single-select-option-id", oid)
+        return True
+
+    def agent(self, number, name):
+        it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
+        if not it:
+            die(f"#{number} is not on the board")
+        if self.set_agent(it["id"], number, name):
+            print(f"#{number}: agent {name}")
+        else:
+            return 1
+        return 0
 
     def option(self, name):
         opts = self.status_field()[2]
@@ -265,6 +326,7 @@ class Board:
                 else:
                     prior.pop(n, None)
                 self.set_status(it["id"], "Now")
+                self.set_agent(it["id"], n)
                 snapshot_set(n, "Now", it.get("title"))
                 print(f"#{n} -> Now (focus)")
                 moved += 1
@@ -272,12 +334,17 @@ class Board:
         if not moved and not quiet:
             print(" ".join(f"#{n}" for n in numbers) + " already Now")
 
-    def move(self, number, status, say=True):
+    def move(self, number, status, say=True, user_asked=False):
         name, _ = self.option(status)
         prior_drop(number)  # #132: an explicit move wins
         it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
         if it is None:
             die(f"#{number} is not on the board")
+        if name == "Done" and it.get("state") == "OPEN" and not user_asked:
+            # #167: done work waits in Verify; qa-close closes it after
+            # QA_HOURS with no reply. Only the user's word closes early.
+            die(f"#{number} is open: use 'board verify {number}' (auto-closes "
+                f"after {qa_hours():g} h), or --user-asked if the user said to close it")
         if name == "Waiting on user" and not open_question(self.c["REPO"], number):
             die(f"#{number}: no open question for the user (my latest comment has no "
                 f"'{ASK} ...' marker). Ask first, or pick another column.")
@@ -294,9 +361,30 @@ class Board:
     def verify(self, number, note=""):
         """#83: shipped and CI green -> Verify; QA watch due in QA_HOURS."""
         self.move(number, "Verify", say=False)
-        due = int(time.time() + float(os.environ.get("QA_HOURS", "24")) * 3600)
+        due = int(time.time() + qa_hours() * 3600)
         qa_set(number, (due, " ".join(note.split())))
         print(f"#{number} -> Verify (QA due {time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(due))})")
+
+    def qa_close(self):
+        """#167: close each due QA watch whose card still sits in Verify
+        (a user reply moves it to Queued first: secretary collect)."""
+        now, by_n = time.time(), None
+        for n, due, _ in qa_rows():
+            if not due.isdigit() or int(due) > now:
+                continue
+            if by_n is None:
+                by_n = {str(i.get("content", {}).get("number")): i for i in self.items()}
+            it = by_n.get(n)
+            if it is not None and it.get("status") == "Verify" and user_spoke_last(self.c["REPO"], n):
+                self.set_status(it["id"], QUEUED)
+                snapshot_set(n, QUEUED, it.get("title"))
+                print(f"#{n} -> {QUEUED} (user replied; not closed)")
+            elif it is not None and it.get("status") == "Verify":
+                gh("issue", "close", "-R", self.c["REPO"], n, "-c", QA_CLOSE_NOTE)
+                self.set_status(it["id"], "Done")
+                snapshot_set(n, "Done", it.get("title"))
+                print(f"#{n} -> Done ({QA_CLOSE_NOTE})")
+            qa_set(n, None)
 
     def list(self, statuses):
         want = [self.option(s)[0] for s in statuses] if statuses else None
@@ -326,6 +414,13 @@ def rank_of(c):
     if p is None:
         p = next((int(n[1]) for n in names if re.fullmatch(r"P[0-4]", n)), 3)
     return {"prio": p, "pin": "pinned" in names}
+
+
+QA_CLOSE_NOTE = "closed due to no response after 48 hours"  # #167, user's words
+
+
+def qa_hours():
+    return float(os.environ.get("QA_HOURS", "48"))
 
 
 def qa_rows():
@@ -381,8 +476,8 @@ def qa_due():
             t = time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(int(due)))
             print(f"#{n} QA due {t}: {note}".rstrip(": "))
     # Status note every QA_NOTE_HOURS while the watch runs (user, #83).
-    step = float(os.environ.get("QA_NOTE_HOURS", "12")) * 3600
-    start_h = float(os.environ.get("QA_HOURS", "24")) * 3600
+    step = float(os.environ.get("QA_NOTE_HOURS", "24")) * 3600
+    start_h = qa_hours() * 3600
     last = dict(note_rows())
     for n, due, note in qa_rows():
         if not due.isdigit() or int(due) <= now:
@@ -587,10 +682,14 @@ def main(a):
         b.answered(a[1].lstrip("#"))
     elif cmd == "focus" and len(a) >= 2 and all(x.lstrip("#").isdigit() for x in a[1:]):
         b.focus([x.lstrip("#") for x in a[1:]])
+    elif cmd == "agent" and len(a) == 3 and a[1].lstrip("#").isdigit():
+        return b.agent(a[1].lstrip("#"), a[2])
     elif cmd == "adopt" and len(a) == 2 and a[1].lstrip("#").isdigit():
         b.adopt(a[1].lstrip("#"))
-    elif cmd == "move" and len(a) == 3:
-        b.move(a[1].lstrip("#"), a[2])
+    elif cmd == "move" and len(a) in (3, 4) and a[3:] in ([], ["--user-asked"]):
+        b.move(a[1].lstrip("#"), a[2], user_asked=len(a) == 4)
+    elif cmd == "qa-close" and len(a) == 1:
+        b.qa_close()
     elif cmd == "verify" and len(a) in (2, 3) and a[1].lstrip("#").isdigit():
         b.verify(a[1].lstrip("#"), a[2] if len(a) == 3 else "")
     elif cmd == "list":
@@ -600,7 +699,7 @@ def main(a):
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|move|verify|qa-due|qa-noted|list|news|lint (board --help)", 2)
+        die("usage: board now|add|move|agent|verify|qa-due|qa-close|qa-noted|list|news|lint (board --help)", 2)
     return 0
 
 

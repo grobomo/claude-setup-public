@@ -2038,3 +2038,12 @@ A plan that ran at 12:44 was still in `sudo-plans/`. Plans stack into one "yes",
 
 ## Lesson: upload on attach needs a pending list with an expiry (#143)
 Uploading a picture the moment it is attached makes "Create" fast, but it creates orphans: the user may remove the picture or never press Create. Pattern: the server records each upload as "pending" (name, time) in a small JSON file guarded by a lock; Create accepts only names that are pending, then drops them; x deletes only pending files (never one already used in an issue); anything pending for over a day is deleted on the next upload. The client keeps one promise per picture so Create can wait for uploads still running, and x waits for the upload to finish before deleting. Gotcha: GitHub's contents API needs the file's `sha` to delete it, so delete is a GET then a DELETE.
+
+## Lesson: `> file` with a wrong path still creates the file (#167)
+`awk ... > ~/.local/state/x/board-qa.tsv` with the wrong name made an empty new file even though the input copy failed, because the shell opens the redirect target before the command runs. Pattern: check the path first (`grep` the tool for its default, here `qa-watch.tsv`), chain with `&&` so a failed `cp` stops the rewrite, and keep a backup copy to compare before and after.
+
+## Lesson: a mutant must hit the exact spot you mean (#107)
+A text mutant that replaces the first match can change a different occurrence (help text instead of code) and "survive" for the wrong reason. Pattern: assert the search string occurs once (`s.count(x)==1`), or anchor it with surrounding code, before trusting a survived or killed result.
+
+## Lesson: run the whole suite on a scratch copy, not just the new checks (#168)
+Building in a scratch copy, only the new checks were in mind; the full suite caught three old traps: a `//` comment ending in `;` (breaks when lines join, #144), `wait_for_function` in Playwright (the app's CSP blocks eval, #120), and a renamed function an older check looked for. The scratch copy also needs its sibling modules (here a symlink to `agent-firewall`), or every check fails for an unrelated reason.

@@ -154,7 +154,8 @@ Plans
 - [VPN address + friendly name (#89)](plans/vpn-address-and-name.md) -- proposed
 - [Board columns move by themselves (#87)](plans/board-auto-columns.md) -- Now = the item being worked on
 - [Visual QA: phone screenshots (#92)](plans/visual-qa-screenshots.md) -- building
-- [QA watch before Done (#83)](plans/qa-watch.md) -- Verify column, 24 h watch
+- [QA watch before Done (#83)](plans/qa-watch.md) -- Verify column, 48 h watch (#167)
+- [Verify before close (#167)](plans/verify-before-close.md) -- never close early; auto-close after 48 h
 - [Pictures in the todo app (#120)](plans/comms-app-pictures.md) -- shipped
 - [Load earlier messages in the todo app (#124)](plans/comms-app-load-earlier.md) -- shipped
 - [Picture thumbnails in the todo app (#125)](plans/comms-app-thumbnails.md) -- shipping
@@ -168,7 +169,7 @@ Plans
 - [Feedback picture (#143)](plans/feedback-screenshot.md) -- building
 - [Measure the user's time managing work (#139)](plans/measure-user-management-time.md) -- building
 - [One Queued column (#141)](plans/queued-column.md) -- live
-- [claude2 does real work (#107)](plans/claude2-real-work.md) -- step 1 next
+- [claude2 does real work (#107)](plans/claude2-real-work.md) -- step 1: board agent done; doing + app next
 - [A WireGuard key per person (#169)](plans/wireguard-key-per-person.md) -- built, waiting on the key
 - [SearXNG searches leave from home (#151)](plans/searxng-via-home.md) -- draft, waiting on answers
 - [List refreshes when the new-issue box closes (#170)](plans/comms-app-refresh-on-close.md) -- live
