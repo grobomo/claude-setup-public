@@ -1908,3 +1908,31 @@ real parser (CI screenshots) sees it.
   or use `/* note */`.
 - Test that key code starts its own
   line after a comment.
+
+## Lesson: pgrep -f finds itself (#146)
+`pgrep -f tools/ship || run-tests`
+never ran the tests: the shell that
+runs this line has "tools/ship" in
+its own command line, so pgrep
+always matched it.
+Check: `ps -eo pid,args | grep
+'[t]ools/ship'` (the [t] stops grep
+matching itself) and look at what
+matched before trusting it.
+
+## Lesson: SessionStart fires on compact
+SessionStart runs at startup, resume,
+clear, compact and fork. A "show once,
+then archive" hook must check the
+stdin "source" field, or a compaction
+eats what was meant for the next
+session (RCA 0009).
+Check: hook output in the transcript
+says "SessionStart:compact".
+
+## Lesson: this checkout has no .git
+tools/ship diffs local files against
+GitHub by blob hash ("no git needed").
+A missing .git is normal here, not
+data loss. Use `tools/ship --plan`
+to see changes.

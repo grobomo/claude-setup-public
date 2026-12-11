@@ -48,8 +48,10 @@ fi
 
 # Handoff: written by Claude before a planned restart or reboot. Shown
 # once (first), then archived, so a later session does not redo it.
+# Not on compaction (same session): a handoff written for the coming
+# restart would be archived before the restart reads it (2026-12-11).
 H=${HANDOFF_FILE:-$HOME/.local/state/claude-setup/handoff.md}
-if [ -s "$H" ]; then
+if [ -s "$H" ] && [ "$src" != compact ]; then
   echo "- HANDOFF from the previous session (read this first; written"
   echo "  $(date -r "$H" '+%Y-%m-%d %H:%M %Z')):"
   head -c 4000 "$H" | sed 's/^/    /'

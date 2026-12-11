@@ -150,6 +150,11 @@ check "14 next session: no handoff again" '[[ "$out" != *"HANDOFF"* ]]'
 head -c 20000 /dev/zero | tr '\0' 'a' > "$H"
 out=$(HANDOFF_FILE=$H PROJECT_DIR=$T/p sh "$F")
 check "15 long handoff cut; output under 10,000 chars" '[[ "$out" == *"cut at 4000"* ]] && [ ${#out} -lt 10000 ]'
+printf 'For the restart.\n' > "$H"
+out=$(printf '{"source":"compact"}' | HANDOFF_FILE=$H PROJECT_DIR=$T/p sh "$F")
+check "15b compaction: handoff kept, not shown" '[ -s "$H" ] && [[ "$out" != *"HANDOFF"* ]]'
+out=$(printf '{"source":"startup"}' | HANDOFF_FILE=$H PROJECT_DIR=$T/p sh "$F")
+check "15c next startup shows it" '[[ "$out" == *"For the restart."* ]] && [ ! -e "$H" ]'
 
 mkdir -p "$T/st"; echo "3 starts in 3600s; stopped restarting." > "$T/st/ALERT-claude-work"
 out=$(STATE_DIR=$T/st PROJECT_DIR=$T/p sh "$F")
