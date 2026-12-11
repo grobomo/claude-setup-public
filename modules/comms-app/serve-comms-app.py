@@ -1457,7 +1457,7 @@ function show(d){
  d.forEach(function(i){var pin=i.pin&&i.status!="Done";
  var h=i.dot?"Needs you":(i.status||"Queued");if(h!=g){g=h;L.appendChild(el("li","grp",h))}if(pin)row(i,Pn,0);
  // #186: Now cards sit above the pinned block; list copy hidden until a search
- var nw=h=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(el("li","grp","Now"));row(i,Nw,0)}row(i,L,pin||nw)});filter()}
+ var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(el("li","grp","Now"));row(i,Nw,0)}row(i,L,pin||nw)});filter()}
 function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  if(i.status=="Verify")li.appendChild(okb(i));else localStorage.removeItem("ok"+i.n);// #160, #164: sent mark ends when it leaves Verify

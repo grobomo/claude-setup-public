@@ -2071,3 +2071,6 @@ Auto-growing a text box sets its height from `scrollHeight`; if the box is still
 
 ## A Stop hook that blocks on Queued cards also blocks while my own ship runs (#186)
 **Lesson:** the queue rule assumes queued work can start, but a running `tools/ship` forbids repo edits, so the queued card cannot. Wait on the ship's PID (`timeout 540 tail --pid=$P -f /dev/null`) instead of stopping; a hook exemption is a possible later card.
+
+## Test the real fixture, not the case you pictured (#186)
+**Lesson:** "Now" rows were picked by group name, but a Now card that also needs the user is grouped "Needs you", so it never moved to the top. Local string tests passed; only CI's Playwright run against the fake data caught it. Pick rows by the field that means the thing (`status`), not by a derived label. Check: run the fake server and read `/api/list` before writing the test.
