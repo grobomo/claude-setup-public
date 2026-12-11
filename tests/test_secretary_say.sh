@@ -20,7 +20,7 @@ if "POST" in a:
 print("[]")
 G
 chmod +x "$T/gh"
-export GH=$T/gh POSTS=$T/posts REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=
+export GH=$T/gh POSTS=$T/posts REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD=
 touch "$POSTS"
 S="python3 -I $ROOT/tools/secretary"
 rows() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("SELECT count(*) FROM outbox WHERE issue=? AND repo=?",(int(sys.argv[2]),sys.argv[3])).fetchone()[0])' "$SECRETARY_DB" "$1" "$2"; }
@@ -45,6 +45,19 @@ out=$($S say '#9' 2>&1)
 check "text is required" '[ $? -eq 2 ]'
 out=$($S say '#9' -F "$T/missing" 2>&1)
 check "missing -F file is refused" '[ $? -ne 0 ] && [ "$(rows 9 o/r)" = 3 ]'
+
+# #159: bare repo paths become links to LINK_REPO (public repo)
+export LINK_REPO=O/P; : > "$POSTS"
+out=$($S say '#9' 'see wiki/lessons.md and `tools/ship`.' 2>&1); $S relay >/dev/null 2>&1
+check "L1 bare repo path -> GitHub link (#159)" 'grep -qF "[wiki/lessons.md](https://github.com/O/P/blob/main/wiki/lessons.md)" "$POSTS"'
+check "L2 \`path\` keeps its backticks (#159)" 'grep -qF "[\`tools/ship\`](https://github.com/O/P/blob/main/tools/ship)." "$POSTS"'
+: > "$POSTS"
+printf '```\nwiki/lessons.md\n```\nwiki/nope.md [x](wiki/lessons.md) tools/ship:12 x/../../etc/passwd\n' > "$f"
+out=$($S say '#9' -F "$f" 2>&1); $S relay >/dev/null 2>&1
+check "L3 fence, missing file, link, .. untouched; :N -> #LN (#159)" 'grep -qF "\`\`\`|wiki/lessons.md|\`\`\`|wiki/nope.md [x](wiki/lessons.md) [tools/ship:12](https://github.com/O/P/blob/main/tools/ship#L12) x/../../etc/passwd" "$POSTS"'
+export LINK_REPO=''; : > "$POSTS"
+out=$($S say '#9' 'see wiki/lessons.md' 2>&1); $S relay >/dev/null 2>&1
+check "L4 LINK_REPO empty: no links (#159)" 'grep -qF "[claude] see wiki/lessons.md" "$POSTS"'
 
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
