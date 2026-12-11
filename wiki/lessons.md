@@ -1885,3 +1885,26 @@ app.js; all 258 string tests passed.
   the test summary.
 - Restart the live app only after CI
   is green, not right after the ship.
+
+## Lesson: fixed test ports collide (#146)
+A ship failed with "out: 000" on all
+server checks: my scratch copy of the
+same suite ran at the same time on the
+same fixed port (18089). Two runs, one
+port: one server dies, the other run
+sees no server.
+- "000" from curl = nothing listening.
+- Never run a suite while ship runs
+  its tests, even from a copy.
+- Fix later: pick a free port per run.
+
+## Lesson: a // comment eats the rest of the line (#144)
+In embedded JS written as long lines,
+a `// note` mid-line comments out all
+code after it, closing braces too.
+String-match tests still pass; only a
+real parser (CI screenshots) sees it.
+- Put `// note` only at the line end,
+  or use `/* note */`.
+- Test that key code starts its own
+  line after a comment.

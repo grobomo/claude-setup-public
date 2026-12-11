@@ -1669,7 +1669,8 @@ function quote(t){var q=t.replace(/\s+/g," ").trim();if(q.length>200)q=q.slice(0
 function add(who,t,at){var d=document.createElement("div");d.className="c "+who;
  var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);
  d.appendChild(links(t));
- if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below$("chatlog").appendChild(d);d.scrollIntoView()}
+ if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below
+$("chatlog").appendChild(d);d.scrollIntoView()}
 function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("user",q);$("q").value="";
  $("qsend").disabled=true;$("msg").textContent="thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
