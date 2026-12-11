@@ -2065,3 +2065,9 @@ Auto-growing a text box sets its height from `scrollHeight`; if the box is still
 
 ## Test checks share one shell: do not reuse variable names (#182)
 **Lesson:** the comms-app test runs every check with `eval` in one shell, so a new check that sets `S=...` overwrote the `$S` (server file path) that later checks read, and 14 unrelated checks failed. Pattern: when unrelated tests fail right after adding one, look for a shared name first; pick a fresh variable name (or wrap the check in a subshell).
+
+## Scratch copies of a module need its sibling modules (#186)
+**Lesson:** comms-app imports `../agent-firewall`, so a copy tested alone in the scratchpad failed 292 checks with `ModuleNotFoundError`. Copy into `mods/comms-app` and symlink `mods/agent-firewall` next to it. Check: the first test run passes the same count as the repo copy.
+
+## A Stop hook that blocks on Queued cards also blocks while my own ship runs (#186)
+**Lesson:** the queue rule assumes queued work can start, but a running `tools/ship` forbids repo edits, so the queued card cannot. Wait on the ship's PID (`timeout 540 tail --pid=$P -f /dev/null`) instead of stopping; a hook exemption is a possible later card.

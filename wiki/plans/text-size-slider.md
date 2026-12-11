@@ -19,3 +19,6 @@ Ask (user, #182, 2026-12-11): "I don't like the pinch zoom can you block it agai
 
 ## Undo
 Revert the commit; restart comms-app. Saved sizes stay in the browser's localStorage (harmless).
+
+## Update 2026-12-11: slider removed
+The user's condition (#182): keep the slider "only if the settings slider can link to safaris text size". A web page cannot read or set Safari's aA text size (no web API for it), so the slider was removed. Pinch-zoom stays blocked and the 16 px floor on text boxes stays. TS1/TS2 deleted; TS3 now also checks that `textsize` is gone.

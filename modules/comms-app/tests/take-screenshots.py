@@ -50,7 +50,7 @@ def shots(page, mode):
     dd = [d for d in dl if d is not None]
     if not (n > 1 and 1 <= nd <= 5 and nd == len(dd) and dd[-1] == 0
             and dl[:nd] == dd and dd == sorted(dd, reverse=True)
-            and an == "drop"):
+            and (nd < 2 or dd[-2] == 60) and an == "drop"):
         raise SystemExit("refresh drop: %r" % r)
     page.emulate_media(reduced_motion="reduce")
     an = page.evaluate("getComputedStyle(document.querySelector("
@@ -171,6 +171,26 @@ def shots(page, mode):
         raise SystemExit("#161 search found done with box off")
     page.fill("#sq", ""); page.click("#gear"); page.check("#searchdone")
     page.click("#setclose")
+    # #186: a Now card shows above the pinned block,
+    # and its list copy stays hidden until a search.
+    def now1(r):
+        d = r.fetch().json()
+        r.fulfill(json=[dict(i, pin=i["n"] == 1,
+                             status="Now" if i["n"] == 4
+                             else i["status"]) for i in d])
+    page.route("**/api/list*", now1); page.reload()
+    page.wait_for_selector("#nowl li:has-text('P0 next')")
+    y = page.evaluate("""[document.querySelector(
+      "#nowl li:last-child").getBoundingClientRect().top,
+      document.querySelector("#pins li")
+      .getBoundingClientRect().top]""")
+    if not y[0] < y[1]:
+        raise SystemExit("#186 Now not above pins: %r" % y)
+    if page.query_selector(
+            "#list li:not([hidden]):has-text('P0 next')"):
+        raise SystemExit("#186 Now copy shown in list")
+    snap("4e-now-above-pins")
+    page.unroute("**/api/list*", now1)
     # #145 (506): pinned #1 hides from the pin block while searching
     # and the search finds it in the list.
     def pin1(r):
@@ -250,22 +270,14 @@ def shots(page, mode):
     page.unroute("**/api/chat/history/" + sid)
     page.unroute("**/api/chat/updates/" + sid)
     page.evaluate("localStorage.removeItem('sid')")
+    # #182: text boxes stay >= 16 px (iOS zooms below that).
+    page.goto(base + "/"); page.wait_for_selector("#list li")
+    f = page.evaluate("getComputedStyle(document."
+                      "getElementById('sq')).fontSize")
+    if f != "16px" or page.query_selector("#textsize"):
+        raise SystemExit("#182 search box size: %r" % f)
     # #95: list made tall so it scrolls; button must appear, then
     # a tap must bring the page back to the top.
-    # #182: the text size slider applies live and survives a
-    # reload; text boxes stay >= 16 px (iOS zooms below that).
-    page.goto(base + "/"); page.wait_for_selector("#list li")
-    page.click("#gear")
-    page.evaluate("""(r=>{r.value=14;r.dispatchEvent(
-      new Event('input'))})(document.getElementById('textsize'))""")
-    snap("4b-text-size")
-    page.reload(); page.wait_for_selector("#list li")
-    f = page.evaluate("""[getComputedStyle(document.body).fontSize,
-      getComputedStyle(document.getElementById('sq')).fontSize,
-      document.getElementById('textsize').value]""")
-    if f != ["14px", "16px", "14"]:
-        raise SystemExit("#182 text size wrong: %r" % f)
-    page.evaluate("localStorage.removeItem('textsize')")
     page.goto(base + "/"); page.wait_for_selector("#list li")
     page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)")
     page.wait_for_selector("#totop:not([hidden])"); snap("7-totop")
