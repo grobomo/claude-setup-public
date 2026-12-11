@@ -33,6 +33,7 @@ Other options: "no"-like ones are hidden (comment box instead).
 Several markers in one comment = several questions (#101): each
 user answer after it moves the buttons to the next one, with
 "Question 2 of 3" shown above them.
+Verify cards get a green "Good, close it" button: one tap posts "Good, this can be closed" as your comment (api/reply), so Claude closes the card (#160).
 
 Typed answers are kept in the phone browser (per issue) until sent,
 also when sending fails; the page token is kept in a private file

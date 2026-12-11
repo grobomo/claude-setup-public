@@ -658,5 +658,6 @@ check "CJ1 chat.js add(): append not inside a // comment (#144)" 'J=$(curl -s $U
 check "CJ2 served JS: no // comment with code after it on the line (#144)" 'for f in app.js help.js chat.js top.js; do curl -s $U/$f; echo; done | python3 -c "import re,sys; b=[l[-70:] for l in sys.stdin.read().split(chr(10)) if re.search(r\"(?<![:\\\\])// .*[;}]\\s*$\", l)]; assert not b, b"'
 check "OL1 chat #N opens the todo card, not GitHub (#146)" 'C=$(curl -s $U/chat.js); [[ "$C" == *"a.href=\"./?open=\"+m[1]"* && "$C" == *"parent.postMessage({open:n},location.origin)"* && "$C" != *"github.com/\"+R"* ]]'
 check "OL2 todo app opens ?open=N and same-origin messages; chat panel minimizes (#146)" 'J=$(curl -s $U/app.js); [[ "$J" == *"[?&]open=(\\d{1,7})"* && "$J" == *"e.origin===location.origin&&e.data&&e.data.open"* ]] && curl -s $U/help.js | grep -q "e.source===fr.contentWindow"'
+check "OK1 Verify cards get a one-tap 'Good, close it' that posts to api/reply (#160)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(i.status==\"Verify\")li.appendChild(okb(i))"* && "$J" == *"var OKT=\"Good, this can be closed\""* && "$J" == *"fetch(\"api/reply\""*"body:JSON.stringify({n:i.n,text:OKT,token:T})"* && "$J" == *"b.onclick=function(e){e.stopPropagation();b.disabled=true;b.textContent=\"sending...\";fetch(\"api/reply\""* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
