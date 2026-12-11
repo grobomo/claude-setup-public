@@ -240,12 +240,18 @@ if ! "$SSHD" -t 2>/dev/null; then
 fi
 # Check what sshd really uses. Empty = this sshd does not know the
 # keyword (only allowed in harden mode, e.g. GSSAPI on Alpine).
-bad=""; keys="Include"
+# Harden mode (#138): a number set by an earlier file wins if it is
+# as strict or stricter (1..ours; 0 turns it off, sshd_config(5)).
+bad=""; keys=""; kept=""
 while read -r k v; do
-  keys="$keys|$k"
   e=$(effective "$k")
   [ -z "$e" ] && [ "$KIND" = harden ] && continue
-  [ "$e" = "$v" ] || bad="$bad $k"
+  [ "$e" = "$v" ] && continue
+  if [ "$KIND" = harden ] && [ "$v" -gt 0 ] 2>/dev/null &&
+     [ "$e" -ge 1 ] 2>/dev/null && [ "$e" -le "$v" ]; then
+    kept="$kept $k=$e"; continue
+  fi
+  bad="$bad $k"; keys="${keys:+$keys|}$k"
 done <<EOF
 $SETTINGS
 EOF
@@ -253,10 +259,12 @@ if [ -n "$bad" ]; then
   restore_conf
   # shellcheck disable=SC2086
   box "PROBLEM:" "Another setting overrides" "this one:" $bad "" "Files that set it:"
-  grep -liE "^[[:space:]]*($keys)" "$MAIN" "$DIR"/*.conf 2>/dev/null || true
+  grep -liE "^[[:space:]]*($keys)[[:space:]]" "$MAIN" "$DIR"/*.conf 2>/dev/null || true
   say "" "Nothing was changed." "Screenshot this and send it to" "your server admin."
   exit 1
 fi
+# shellcheck disable=SC2086
+[ -z "$kept" ] || say "" "Kept a stricter value set by" "another file:" $kept
 
 # Trial-end file. "sh FILE": keep the change if a key login by $U was
 # logged since the start, else undo it. "sh FILE check": only report.

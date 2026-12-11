@@ -53,5 +53,12 @@ fi
 out=$(UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$I" undo 2>&1)
 check "I5 undo removes both units" '[ ! -e "$U/$N.service" ] && [ ! -e "$U/$N.timer" ]'
 
+# #138: the fake secretary hid that the real one refused
+# the kind (#80 whitelist). Run the real one with it.
+R=$(cd "$(dirname "$W")/../../.." && pwd)/tools/secretary
+K=$(grep -o '"add-local", "[a-z-]*"' "$W" | cut -d'"' -f4)
+out=$(SECRETARY_DB=$T/s.db BOARD_CMD='' python3 -I "$R" add-local "$K" t b 2>&1)
+check "C1 real secretary takes kind $K" '[[ "$out" == *"queued: item"* ]]'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

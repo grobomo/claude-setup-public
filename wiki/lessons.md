@@ -2004,3 +2004,6 @@ again (CSS Animations L1, display).
 Remove the animation class on
 animationend, or typing in search
 makes rows fall again.
+
+## Lesson: fakes hide contract breaks (#138)
+The gsu watcher's test used a fake secretary that accepted anything. When the real secretary started refusing the "gsu-fail" kind (#80), every test stayed green and the next failed gsu run was never reported. Keep one test that calls the real dependency with the exact arguments the caller sends.

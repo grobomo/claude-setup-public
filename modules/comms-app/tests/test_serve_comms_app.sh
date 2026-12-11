@@ -667,12 +667,14 @@ check "CJ2 served JS: no // comment with code after it on the line (#144)" 'for 
 check "OL1 chat #N opens the todo card, not GitHub (#146)" 'C=$(curl -s $U/chat.js); [[ "$C" == *"a.href=\"./?open=\"+m[1]"* && "$C" == *"parent.postMessage({open:n},location.origin)"* && "$C" != *"github.com/\"+R"* ]]'
 check "OL2 todo app opens ?open=N and same-origin messages; chat panel minimizes (#146)" 'J=$(curl -s $U/app.js); [[ "$J" == *"[?&]open=(\\d{1,7})"* && "$J" == *"e.origin===location.origin&&e.data&&e.data.open"* ]] && curl -s $U/help.js | grep -q "e.source===fr.contentWindow"'
 check "OK1 Verify cards get a one-tap 'Good, close it' that posts to api/reply (#160)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(i.status==\"Verify\")li.appendChild(okb(i))"* && "$J" == *"var OKT=\"Good, this can be closed\""* && "$J" == *"fetch(\"api/reply\""*"body:JSON.stringify({n:i.n,text:OKT,token:T})"* && "$J" == *"b.onclick=function(e){e.stopPropagation();if(/ on/.test(b.className))return;set(true);fetch(\"api/reply\""* ]]'
-check "OK2 check-mark button stays pressed until the card leaves Verify (#164)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"set(localStorage.getItem(k)==\"1\")"* && "$J" == *"if(!r.ok)throw r.status;localStorage.setItem(k,\"1\")"* && "$J" == *"else localStorage.removeItem(\"ok\"+i.n)"* && "$J" == *"b.appendChild(cksvg())"* && "$C" == *".okb.on{"* && "$C" == *".okb{flex:none;margin-left:auto;width:1.7em;height:1.7em"* && "$J" != *"Good, close it\");b.title"* ]]'
+check "OK2 check-mark button stays pressed until the card leaves Verify (#164)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"set(localStorage.getItem(k)==\"1\")"* && "$J" == *"if(!r.ok)throw r.status;localStorage.setItem(k,\"1\")"* && "$J" == *"else localStorage.removeItem(\"ok\"+i.n)"* && "$J" == *"b.appendChild(cksvg())"* && "$C" == *".okb.on{"* && "$C" == *".okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em"* && "$J" != *"Good, close it\");b.title"* ]]'
 echo "#7 [Verify] done" >> "$T/st/board-snapshot.txt"
 vf() { curl -s "$U/api/issue/$1?show=6" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['ask'], d['verify'])"; }
 v7=$(vf 7); v5=$(vf 5); sed -i '/^#7 /d' "$T/st/board-snapshot.txt"
 check "OK3 issue view: Verify card, no question -> verify true (#164)" '[ "$v7" = "[] True" ]'
 check "OK4 not in Verify -> verify false (#164)" '[ "$v5" = "['"'"'a'"'"', '"'"'b'"'"'] False" ]'
-check "OK5 app: 'Good, close it' suggestion button in issue view (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(!d.ask.length&&d.verify){var g=el(\"button\",\"yes\",OKT);g.onclick=function(){send(OKT)}"* ]]'
+check "OK5 app: 'Good, close it' suggestion on Verify issues, sends OKT (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function okg(){if(!d.verify)return;var g=el(\"button\",\"yes\",\"Good, close it\");g.title=OKT;g.onclick=function(){send(OKT)}"* ]]'
+check "OK6 it comes before question buttons and survives skip (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"okg();d.ask.forEach"* && "$J" == *"A.textContent=\"\";okg()}"* ]]'
+check "OK7 check mark is centered in its row like the pin (#164)" 'C=$(curl -s $U/app.css); [[ "$C" == *".okb{flex:none;align-self:center;"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

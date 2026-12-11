@@ -26,7 +26,7 @@ check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL 
 
 # --- setup: user with a key, sshd running ---
 if command -v useradd >/dev/null; then useradd -m "$U"; else adduser -D "$U"; fi
-echo "$U:Test-pass-123456" | chpasswd
+echo "$U:Test-pass-123456" | chpasswd  # test-only password, throwaway container
 ssh-keygen -q -t ed25519 -N "" -f "$T/key"
 H=$(awk -F: -v u="$U" '$1==u {print $6}' /etc/passwd)
 mkdir -p "$H/.ssh"; cp "$T/key.pub" "$H/.ssh/authorized_keys"
@@ -168,6 +168,17 @@ check "H1 harden, answer not yes: nothing changed" '[ $rc -eq 1 ] && [ ! -e $HC 
 printf 'X11Forwarding yes\n' > /etc/ssh/sshd_config.d/00-test-override.conf
 out=$(run harden yes "$U"); rc=$?
 check "H2 overriding file: detected, refused" '[ $rc -eq 1 ] && [ ! -e $HC ] && [[ "$out" == *"overrides"* ]]'
+lst=$(printf '%s\n' "$out" | grep '^/etc/ssh/')
+setsx11() { local f; for f in $lst; do grep -qiE '^[[:space:]]*X11Forwarding[[:space:]]' "$f" || return 1; done; }
+check "H2b list: only files that set it (#138)" '[ -n "$lst" ] && setsx11'
+rm -f /etc/ssh/sshd_config.d/00-test-override.conf
+printf 'ClientAliveCountMax 0\n' > /etc/ssh/sshd_config.d/00-test-override.conf
+out=$(run harden yes "$U"); rc=$?
+check "H2c earlier 0 (= off): refused (#138)" '[ $rc -eq 1 ] && [ ! -e $HC ] && [[ "$out" == *"ClientAliveCountMax"* ]]'
+printf 'ClientAliveCountMax 2\n' > /etc/ssh/sshd_config.d/00-test-override.conf
+out=$(run harden yes "$U"); rc=$?
+check "H2d earlier stricter 2: kept, applied (#138)" '[ $rc -eq 0 ] && [ -e $HC ] && [[ "$out" == *"ClientAliveCountMax=2"* ]]'
+run harden-undo "" "$U" >/dev/null 2>&1; sleep 2
 rm -f /etc/ssh/sshd_config.d/00-test-override.conf
 printf 'MaxAuthTries notanumber\n' > /etc/ssh/sshd_config.d/00-test-bad.conf
 out=$(run harden yes "$U"); rc=$?
