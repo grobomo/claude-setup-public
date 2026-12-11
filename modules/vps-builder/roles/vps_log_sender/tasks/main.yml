@@ -1,0 +1,44 @@
+- name: Log host is set
+  ansible.builtin.assert:
+    that:
+      - vps_log_server | length > 0
+      - vps_log_server_name | length > 0
+    fail_msg: "Set vps_log_server and vps_log_server_name."
+
+- name: Host cert (fleet log CA)
+  ansible.builtin.include_role:
+    name: vps_log_cert
+
+- name: Forward logs over TLS (rhel-system-roles logging)
+  ansible.builtin.include_role:
+    name: redhat.rhel_system_roles.logging
+  vars:
+    logging_purge_confs: true
+    logging_pki_files:
+      - ca_cert: "{{ vps_log_ca_cert }}"
+        cert: "{{ vps_log_cert }}"
+        private_key: "{{ vps_log_key }}"
+    logging_inputs:
+      - name: local
+        type: basics
+    logging_outputs:
+      - name: local_files
+        type: files
+      - name: to_log_host
+        type: forwards
+        target: "{{ vps_log_server }}"
+        tcp_port: "{{ vps_log_port }}"
+        tls: true
+        pki_authmode: x509/name
+        permitted_server: "{{ vps_log_server_name }}"
+        queue:
+          type: LinkedList
+          filename: to_log_host
+          maxdiskspace: "{{ vps_log_queue_max }}"
+          saveonshutdown: "on"
+        action:
+          resumeretrycount: -1
+    logging_flows:
+      - name: local_and_forward
+        inputs: [local]
+        outputs: [local_files, to_log_host]

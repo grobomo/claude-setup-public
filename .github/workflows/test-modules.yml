@@ -200,6 +200,8 @@ jobs:
       - run: sh modules/vps-builder/tests/test_vps_deploy_user.sh
       - run: if command -v dnf >/dev/null; then dnf -y -q install openssh-clients >/dev/null; else apt-get -qq install -y openssh-client >/dev/null; fi
       - run: sh modules/vps-builder/tests/test_run_fleet_deploy.sh
+      - run: if command -v dnf >/dev/null; then dnf -y -q install openssl >/dev/null; else apt-get -qq install -y openssl >/dev/null; fi
+      - run: sh modules/vps-builder/tests/test_vps_log_cert.sh
 
   sudo-window:
     # needs root + systemd + journald: a throwaway VM, never a real server

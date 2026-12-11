@@ -1347,3 +1347,21 @@ client store "seen = that id" when the issue is opened.
 A new comment changes the id, so the dot comes back by itself.
 No server state, no sync, and the user's own replies do not
 count as "new".
+
+## Lesson: a reused variable name can silently stop a cursor
+The secretary saved its "read up to here" time under `key`,
+and a loop further down reused `key` for each comment. The
+time was saved under the wrong name, so the mark never moved.
+That hid nothing at first. Once 100+ comments piled up after
+the stuck mark, the API's first page (100) was full and new
+user replies were lost for 20 minutes. Two fixes: a distinct
+name, and read every page (`gh api --paginate --slurp`).
+Test both by putting each bug back (mutation): each one must
+make a test fail. (2026-12-10)
+
+## Lesson: mutate a copy, never the live tool
+I mutation-tested tools/secretary in place. Its 2-minute timer
+ran the broken copy during those seconds and queued a bogus
+item. A file that a timer or service runs is production: copy
+it, point the test at the copy (here: `S=` in the test), and
+break only the copy. (2026-12-10)

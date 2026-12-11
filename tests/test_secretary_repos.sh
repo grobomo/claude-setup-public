@@ -24,8 +24,9 @@ if one:  # single issue: found even when "hidden" from the list (race)
     m = [i for i in d["issues"] if i["number"] == int(one.group(1))]
     if not m: print("404", file=sys.stderr); sys.exit(1)
     print(json.dumps(m[0])); sys.exit(0)
-print(json.dumps(d["comments"] if "/issues/comments" in path else
-                 [i for i in d["issues"] if not i.get("hidden")]))
+L = (d["comments"] if "/issues/comments" in path else
+     [i for i in d["issues"] if not i.get("hidden")])
+print(json.dumps([L] if "--slurp" in a else L))  # slurp = list of pages
 G
 chmod +x "$T/gh"
 mkdir -p "$T/home/.config/claude-setup"; echo "REPO=o/a" > "$T/home/.config/claude-setup/board.env"

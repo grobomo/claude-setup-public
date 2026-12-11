@@ -1,0 +1,61 @@
+- name: Permitted sender names are set
+  ansible.builtin.assert:
+    that: vps_log_permitted_clients | length > 0
+    fail_msg: "Set vps_log_permitted_clients (cert names allowed to send)."
+
+- name: Host cert (fleet log CA)
+  ansible.builtin.include_role:
+    name: vps_log_cert
+
+- name: Receive logs over TLS (rhel-system-roles logging)
+  ansible.builtin.include_role:
+    name: redhat.rhel_system_roles.logging
+  vars:
+    logging_purge_confs: true
+    logging_pki_files:
+      - ca_cert: "{{ vps_log_ca_cert }}"
+        cert: "{{ vps_log_cert }}"
+        private_key: "{{ vps_log_key }}"
+    logging_inputs:
+      - name: local
+        type: basics
+      - name: from_senders
+        type: remote
+        tcp_ports: ["{{ vps_log_port }}"]
+        tls: true
+        pki_authmode: x509/name
+        permitted_clients: "{{ vps_log_permitted_clients }}"
+    logging_outputs:
+      - name: local_files
+        type: files
+      - name: per_host
+        type: remote_files
+    logging_flows:
+      - name: keep_local
+        inputs: [local]
+        outputs: [local_files]
+      - name: store_remote
+        inputs: [from_senders]
+        outputs: [per_host]
+
+- name: Firewall rules for sender addresses
+  ansible.builtin.set_fact:
+    vps_log_rules: "{{ vps_log_rules | default([]) + [rule] }}"
+  vars:
+    fam: "{{ 'ipv6' if ':' in item else 'ipv4' }}"
+    rule: >-
+      rule family="{{ fam }}" source address="{{ item }}"
+      port port="{{ vps_log_port }}" protocol="tcp" accept
+  loop: "{{ vps_log_sender_addrs }}"
+  when: vps_log_manage_firewall
+
+- name: Firewall - log port only from sender addresses
+  when: vps_log_manage_firewall and vps_log_sender_addrs | length > 0
+  ansible.builtin.include_role:
+    name: redhat.rhel_system_roles.firewall
+  vars:
+    firewall:
+      - rich_rule: "{{ vps_log_rules }}"
+        state: enabled
+        permanent: true
+        runtime: true

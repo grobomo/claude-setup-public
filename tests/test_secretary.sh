@@ -19,9 +19,12 @@ if "-X" in a and "POST" in a:
     st["posted"].append([path.split("/")[4], body])
     json.dump(st, open(p, "w")); print("{}"); sys.exit(0)
 path = a[1]
-if "/issues/comments" in path: print(json.dumps(st["comments"]))
-elif "/issues?" in path: print(json.dumps(st["issues"]))
+if "/issues/comments" in path: L = st["comments"]
+elif "/issues?" in path: L = st["issues"]
 else: sys.exit(1)
+n = int(os.environ.get("PAGE", "100"))  # like GitHub: pages of n
+pages = [L[i:i + n] for i in range(0, len(L), n)] or [[]]
+print(json.dumps(pages if "--slurp" in a else pages[0]))
 G
 chmod +x "$T/gh"
 printf '#!/bin/sh\necho "$*" >> "%s/board.log"\n' "$T" > "$T/board"; chmod +x "$T/board"
@@ -226,5 +229,12 @@ old issues 1071 71 "first post v1" 2099-01-04T00:00:00Z; $S collect >/dev/null
 old issues 1071 71 "first post v2" 2099-01-05T00:00:00Z
 out=$($S collect)
 check "E8 v2 -> v1 -> v2 again: still queued" '[ "$out" = "queued 1: #71 edit" ]'
+# Paging + cursor (2026-12-10): the since mark was saved under the
+# wrong name, so it never moved; >100 comments then hid new ones.
+com 401 80 "page one"; com 402 80 "page one b"; com 403 81 "page two"
+out=$(PAGE=2 $S collect)
+check "P1 three comments over two pages: all queued" '[[ "$out" == *"#81 comment"* ]] && [[ "$out" == *"#80 comment, #80 comment"* ]]'
+mk=$(python3 -c 'import sqlite3,sys;print(sqlite3.connect(sys.argv[1]).execute("select v from meta where k=?",("since:o/r",)).fetchone()[0])' "$SECRETARY_DB")
+check "P2 since mark moved to this run" '[[ "$mk" == 20[0-9][0-9]-* ]] && [[ "$mk" > "2026-12-10" ]] && ! python3 -c "import sqlite3,sys;sys.exit(sqlite3.connect(sys.argv[1]).execute(\"select 1 from meta where k like \x27comment:%\x27\").fetchone() is None)" "$SECRETARY_DB"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

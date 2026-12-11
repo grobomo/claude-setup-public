@@ -1,0 +1,11 @@
+# Host certificate for log forwarding (#68, wiki/plans/log-forwarding.md).
+# The host makes its own key (never leaves it); the CA key stays on
+# the controller (CI job: "fleet" environment secret, as a file).
+vps_log_name: "{{ inventory_hostname }}"   # name in the cert (SAN DNS)
+vps_log_ca_cert_src: ""   # controller path: fleet log CA cert (public)
+vps_log_ca_key_src: ""    # controller path: fleet log CA key (secret)
+vps_log_cert_days: 365
+vps_log_renew_days: 30    # sign again this many days before expiry
+vps_log_ca_cert: /etc/pki/tls/certs/fleet-log-ca.crt
+vps_log_cert: /etc/pki/tls/certs/fleet-log.crt
+vps_log_key: /etc/pki/tls/private/fleet-log.key

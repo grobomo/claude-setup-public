@@ -1,0 +1,5 @@
+# Sends this host's logs to the log host over TLS (#68).
+vps_log_server: ""        # log host address
+vps_log_server_name: ""   # name in the log host's cert
+vps_log_port: 6514
+vps_log_queue_max: 1g     # disk buffer while the log host is down

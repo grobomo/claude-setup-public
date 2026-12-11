@@ -1,0 +1,5 @@
+# Log host: accepts logs over TLS from named senders (#68).
+vps_log_port: 6514
+vps_log_permitted_clients: []   # cert names (e.g. "*.example.org")
+vps_log_sender_addrs: []        # firewall: only these IPs may connect
+vps_log_manage_firewall: true

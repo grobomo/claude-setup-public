@@ -1,0 +1,103 @@
+- name: CA cert and key paths are set
+  ansible.builtin.assert:
+    that:
+      - vps_log_ca_cert_src | length > 0
+      - vps_log_ca_key_src | length > 0
+    fail_msg: "Set vps_log_ca_cert_src and vps_log_ca_key_src (controller paths)."
+
+- name: openssl is installed
+  ansible.builtin.package:
+    name: openssl
+    state: present
+
+- name: Cert and key directories (Debian has no /etc/pki)
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ vps_log_ca_cert | dirname }}", mode: "0755"}
+    - {path: "{{ vps_log_cert | dirname }}", mode: "0755"}
+    - {path: "{{ vps_log_key | dirname }}", mode: "0700"}
+
+- name: Fleet log CA cert
+  ansible.builtin.copy:
+    src: "{{ vps_log_ca_cert_src }}"
+    dest: "{{ vps_log_ca_cert }}"
+    mode: "0644"
+
+- name: Host key (made here, never copied off)
+  ansible.builtin.command:
+    cmd: openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out {{ vps_log_key }}
+    creates: "{{ vps_log_key }}"
+
+- name: Host key is private
+  ansible.builtin.file:
+    path: "{{ vps_log_key }}"
+    mode: "0600"
+
+- name: Cert is good (CA, key, name, not expiring)
+  ansible.builtin.shell: |
+    set -e
+    C={{ vps_log_cert | quote }}; K={{ vps_log_key | quote }}
+    openssl verify -CAfile {{ vps_log_ca_cert | quote }} "$C" >/dev/null
+    openssl x509 -in "$C" -noout -checkend {{ vps_log_renew_days | int * 86400 }} >/dev/null
+    [ "$(openssl x509 -in "$C" -noout -pubkey)" = "$(openssl pkey -in "$K" -pubout)" ]
+    openssl x509 -in "$C" -noout -ext subjectAltName | grep -qxF "    DNS:{{ vps_log_name }}"
+  register: vps_log_cert_ok
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Sign a new cert
+  when: vps_log_cert_ok.rc != 0
+  block:
+    - name: Certificate request (CSR)
+      ansible.builtin.command:
+        cmd: openssl req -new -key {{ vps_log_key }} -subj /CN={{ vps_log_name }}
+      register: vps_log_csr
+      changed_when: false
+      check_mode: false
+
+    - name: Extensions file (controller)
+      ansible.builtin.tempfile:
+        state: file
+      register: vps_log_ext
+      delegate_to: localhost
+      become: false
+
+    - name: Extensions (name, client + server use)
+      ansible.builtin.copy:
+        dest: "{{ vps_log_ext.path }}"
+        content: |
+          subjectAltName=DNS:{{ vps_log_name }}
+          extendedKeyUsage=serverAuth,clientAuth
+          keyUsage=digitalSignature
+          basicConstraints=CA:FALSE
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+    - name: Sign with the CA key (controller)
+      ansible.builtin.command:
+        argv: [openssl, x509, -req, -in, /dev/stdin, -CA, "{{ vps_log_ca_cert_src }}",
+               -CAkey, "{{ vps_log_ca_key_src }}", -days, "{{ vps_log_cert_days }}",
+               -sha256, -extfile, "{{ vps_log_ext.path }}"]
+        stdin: "{{ vps_log_csr.stdout }}"
+      register: vps_log_signed
+      changed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Remove extensions file
+      ansible.builtin.file:
+        path: "{{ vps_log_ext.path }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+
+    - name: Host cert
+      ansible.builtin.copy:
+        dest: "{{ vps_log_cert }}"
+        content: "{{ vps_log_signed.stdout }}\n"
+        mode: "0644"

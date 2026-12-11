@@ -181,6 +181,11 @@ def shots(page, mode):
     page.wait_for_selector("#comments >> text=c5")
     page.evaluate(f"{G}('comments').style.minHeight='3000px';"
                   f"{G}('box').scrollTop=50")
+    # Debug log for a failure: every scroll position + fetch.
+    page.evaluate(f"window.LG=[];{G}('box').addEventListener('scroll',"
+                  f"function(){{LG.push(this.scrollTop)}});"
+                  "var F=window.fetch;window.fetch=function(u,o)"
+                  "{LG.push(String(u));return F(u,o)}")
     # Fake c0-c5 have no id (react -> 400); "mine" has id 778.
     with page.expect_response("**/api/react") as rr:
         page.click(".c:has-text('mine') .re button >> nth=0")
@@ -190,7 +195,8 @@ def shots(page, mode):
     page.wait_for_timeout(300)
     r = page.evaluate(f"[{G}('box').scrollTop,{G}('box').scrollHeight]")
     if r[0] != 50 or r[1] < 3000:
-        raise SystemExit("#122 reaction moved the thread: %r" % r)
+        raise SystemExit("#122 reaction moved the thread: %r %r"
+                         % (r, page.evaluate("[LG,SHOW,MORE]")))
     page.evaluate(f"{G}('comments').style.minHeight=''")
     page.click("#back")
     page.evaluate("localStorage.removeItem('conv')")

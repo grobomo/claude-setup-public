@@ -17,8 +17,10 @@ with open(os.environ["FAKE"] + ".calls", "a") as f:
 if path.split("?")[0].endswith("/reactions"):
     cid = path.split("/")[5]
     print(json.dumps(st["rx"].get(cid, [])))
-elif "/issues/comments" in path: print(json.dumps(st["comments"]))
-elif "/issues?" in path: print("[]")
+elif "/issues/comments" in path:
+    L = st["comments"]  # slurp = list of pages
+    print(json.dumps([L] if "--slurp" in sys.argv else L))
+elif "/issues?" in path: print("[[]]" if "--slurp" in sys.argv else "[]")
 else: sys.exit(1)
 G
 chmod +x "$T/gh"
