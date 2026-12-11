@@ -285,6 +285,8 @@ rm -f "$SEC_ARGS"
 out=$(ch "{\"text\":\"ROUTENEW dark mode please\",\"sid\":\"$SID\",\"token\":\"$TOK\"}")
 check "Q7d ROUTE: new -> item titled chat (new issue?), whole chat in body" '[[ "$out" == *"\"routed\": \"new\""* ]] && grep -q "chat (new issue?): wants dark mode" "$SEC_ARGS" && grep -q "ROUTENEW dark mode please" "$SEC_ARGS"'
 check "Q7e hand-over body wrapped as untrusted data (random id, closing tag)" 'grep -q "<untrusted-data source=\"receptionist\" id=\"[0-9a-f]\{16\}\"" "$SEC_ARGS" && grep -q "^</untrusted-data id=" "$SEC_ARGS"'
+check "H7 history turns carry routed: #80 and new (#152)" 'curl -s $U/api/chat/history/$SID | python3 -c "import json,sys; r=[t[\"routed\"] for t in json.load(sys.stdin)[\"turns\"]]; assert \"#80\" in r and \"new\" in r, r"'
+check "H8 chat.js: routed #N -> link bubble, live and on reload (#152)" 'J=$(curl -s $U/chat.js); [[ "$J" == *"function passed(r,at){if(/^#\\d+$/.test(r||\"\"))add(\"update\",\"Passed to \"+r"* && "$J" == *"add(\"claude\",d.answer);passed(d.routed"* && "$J" == *"add(\"claude\",x.t.a);passed(x.t.routed,x.t.at)"* ]]'
 # #80 relay: secretary updates flow back into the chat (no AI)
 W=$T/st/chat-watch.json; DB=$T/st/secretary.db
 up() { curl -s $U/api/chat/updates/$SID; }

@@ -90,6 +90,7 @@ Routing (#80 step 3): when a chat is about an issue or asks for
 work, the receptionist ends with `ROUTE: #N why`; the app hides that line and
 queues the whole session as a local secretary item (kind chat).
 Nothing goes to GitHub from the receptionist: Claude checks it first.
+When a chat is routed to #N, the app itself adds an update bubble "Passed to #N (tap to open)", also after a reload (the log keeps `routed` per turn, #152). Limit: `routed` is logged before the hand-over, so if queueing fails the bubble still shows.
 
 Time in the app (#139): while the page is visible and was touched
 (tap, key, scroll) in the last 5 min, it POSTs /api/active (token

@@ -447,7 +447,7 @@ def chat_history(sid):
                     continue
                 if isinstance(d, dict) and d.get("sid") == sid:
                     rows.append({"q": d.get("q", ""), "a": d.get("a", ""), "at": d.get("at", ""),
-                                 "ts": at_ts(d.get("at"))})
+                                 "ts": at_ts(d.get("at")), "routed": d.get("routed", "")})
     except OSError:
         pass
     return rows
@@ -1673,6 +1673,8 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,R=document.body.
   if(m[1]){a.href="./?open="+m[1];a.onclick=(function(n){return function(e){if(parent!==window){e.preventDefault();parent.postMessage({open:n},location.origin)}}})(+m[1])}// #146
   else{a.href=m[0];a.target="_blank";a.rel="noopener"}f.appendChild(a);i=re.lastIndex}
  f.appendChild(document.createTextNode(s.slice(i)));return f}
+// #152: the app (not the receptionist) posts the issue link
+function passed(r,at){if(/^#\d+$/.test(r||""))add("update","Passed to "+r+" (tap to open)",at)}
 // #80: reply button quotes the message into the question box
 function quote(t){var q=t.replace(/\s+/g," ").trim();if(q.length>200)q=q.slice(0,197)+"...";
  $("q").value="> "+q+"\n"+$("q").value.replace(/^> .*\n/,"");$("q").focus()}
@@ -1685,7 +1687,7 @@ function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("
  $("qsend").disabled=true;$("msg").textContent="thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({text:q,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
- $("qsend").disabled=false;if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation started (limit reached). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);if(d.routed)setTimeout(poll,3000)}
+ $("qsend").disabled=false;if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation started (limit reached). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
  else{$("q").value=q;$("msg").textContent="failed: "+(d.error||r.status)+" (question kept, send again)"}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;$("msg").textContent="not sent (app restarting?): question kept, send again"})}
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
@@ -1697,7 +1699,7 @@ function history(){if(!sid)return poll();Promise.all([J("api/chat/history/"),J("
  var L=[],p=0;a[0].turns.forEach(function(t){p=t.ts||p;L.push({k:p,t:t})});
  p=0;a[1].events.forEach(function(e){p=e.ts||p;L.push({k:p,e:e})});
  L.forEach(function(x,i){x.i=i});L.sort(function(x,y){return x.k-y.k||x.i-y.i});
- L.forEach(function(x){if(x.t){add("user",x.t.q);add("claude",x.t.a)}else add("update",x.e.text,x.e.at)});
+ L.forEach(function(x){if(x.t){add("user",x.t.q);add("claude",x.t.a);passed(x.t.routed,x.t.at)}else add("update",x.e.text,x.e.at)});
  shown=a[1].events.length}).catch(function(){}).then(poll)}
 history();setInterval(poll,20000);
 // #144: gear -> settings (dark mode, same key as the todo page)
