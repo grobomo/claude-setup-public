@@ -181,7 +181,7 @@ def idle_restart_reason(data, sid):
 
 NEXT_REASON = ("QUEUED HAS CARDS, so you are not done (user 2026-12-06: tackle the next "
                "one while waiting on something else):\n{}\n"
-               "Start the top one now: tools/board move N Now, then work on it. If it "
+               "Start the top one now: tools/doing \"#N phrase\", then work on it. If it "
                "cannot be done now, move it to 'Waiting on user' (or leave it in Queued "
                "with a comment saying why) and take the next. Only then stop with WAITING.")
 

@@ -18,7 +18,7 @@ txt() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["text"
 if out=$(hook '{"tool_name":"Bash","tool_input":{"command":"rm x","description":"Run the e2e test (#68)"}}'); then
   [ -z "$out" ] && ok || bad "output: $out"
 else bad "exit"; fi
-[ "$(txt)" = "Run the e2e test (#68)" ] && ok || bad "bash: $(txt)"
+[ "$(txt)" = "Run the e2e test" ] && ok || bad "bash: $(txt)"
 grep -q "rm x" "$F" && bad "command text leaked" || ok
 [ "$(stat -c %a "$T/status")" = 700 ] && ok || bad "dir mode"
 
@@ -33,6 +33,16 @@ hook '{"tool_name":"ToolSearch","tool_input":{"query":"x"}}'
 # Bash with no description: generic line, never a stale one
 hook '{"tool_name":"Bash","tool_input":{"command":"cat x"}}'
 [ "$(txt)" = "Running a command" ] && ok || bad "nodesc: $(txt)"
+
+# #166: no issue numbers in the step line
+hook '{"tool_name":"Bash","tool_input":{"description":"Fix #12 and #3 now"}}'
+[ "$(txt)" = "Fix and now" ] && ok || bad "strip: $(txt)"
+hook '{"tool_name":"Bash","tool_input":{"description":"#7"}}'
+[ "$(txt)" = "Running a command" ] && ok || bad "only #N: $(txt)"
+hook '{"tool_name":"Agent","tool_input":{"description":"Check #9"}}'
+[ "$(txt)" = "Helper: Check" ] && ok || bad "agent: $(txt)"
+hook '{"tool_name":"Bash","tool_input":{"description":"Use C# 2 ways"}}'
+[ "$(txt)" = "Use C# 2 ways" ] && ok || bad "C#: $(txt)"
 
 long=$(printf 'a%.0s' $(seq 1 200))
 hook "{\"tool_name\":\"Bash\",\"tool_input\":{\"description\":\"$long\"}}"

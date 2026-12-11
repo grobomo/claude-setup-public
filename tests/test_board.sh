@@ -219,6 +219,11 @@ echo garbage > "$BOARD_PRIOR"; out=$($B focus 90 2>&1); rc=$?
 check "34e unreadable memory file: focus still works" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* ]]'
 echo '{"91": "Verify"}' > "$BOARD_PRIOR"; $B focus 91 >/dev/null; out=$($B focus 90 2>&1)
 check "34f stale memory (card left Verify another way): Queued" '[[ "$out" == *"#91 -> Queued (not active)"* ]]'
+# #166: move N Now = focus (one Now card), quiet when nothing moves
+$B focus 90 >/dev/null; out=$($B move 91 Now 2>&1); rc=$?
+check "34g move Now: other Now card leaves (#166)" '[ $rc -eq 0 ] && [[ "$out" == *"#91 -> Now"* && "$out" == *"#90 -> Queued (not active)"* ]] && [ "$($B list Now | grep -c "^#")" = 1 ]'
+out=$($B move 91 Now 2>&1)
+check "34h move Now again: no 'already Now' noise" '[ "$out" = "#91 -> Now" ]'
 # #83: QA watch. verify -> Verify + due row; qa-due lists due rows only.
 out=$(QA_HOURS=0 $B verify 90 "search bar" 2>&1); rc=$?
 check "35 verify: card -> Verify, due row written (#83)" '[ $rc -eq 0 ] && [[ "$out" == "#90 -> Verify (QA due "* ]] && $B list Verify | grep -q "^#90 " && grep -q "^90	.*	search bar$" "$BOARD_QA"'

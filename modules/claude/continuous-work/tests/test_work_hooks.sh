@@ -43,7 +43,7 @@ check "5e allowed WAITING: no board title update (user: one card per task)" '! g
 check "5f blocked replies: no board update" '[ "$(cat "$T/board.log" 2>/dev/null | grep -c "^now|")" -le 3 ]'
 mkdir -p "$STATE_DIR"; printf '#9 [Now] other\n#13 [Queued] Logging window\n#15 [Next] Reboot test\n' > "$STATE_DIR/board-snapshot.txt"
 out=$(stop "$(js $'done x\nWAITING: CI run')"); rc=$?
-check "5s WAITING while Queued has cards: blocked, top card named" '[[ "$out" == *"\"block\""* && "$out" == *"#13"* && "$out" == *"Waiting on user"* ]]'
+check "5s WAITING while Queued has cards: blocked, top card named" '[[ "$out" == *"\"block\""* && "$out" == *"#13"* && "$out" == *"Waiting on user"* && "$out" == *"tools/doing"* && "$out" != *"move N Now"* ]]'
 echo $(( $(date +%s) + 3600 )) > "$STATE_DIR/usage-pause-until"; out=$(stop "$(js $'done x\nWAITING: CI run')")
 check "5s2 usage pause active: WAITING allowed despite Queued cards (#76)" '[[ "$out" != *"block"* ]]'
 echo $(( $(date +%s) - 60 )) > "$STATE_DIR/usage-pause-until"; out=$(stop "$(js $'done x\nWAITING: CI run')")

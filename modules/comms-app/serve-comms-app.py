@@ -1435,10 +1435,19 @@ function liveIssue(){if(document.hidden)return;
 setInterval(live,20000);setInterval(liveIssue,5000);document.addEventListener("visibilitychange",function(){if(!document.hidden){ACT=Date.now();live()}});
 // #102: "..." menu per message: copy, reply, GitHub; edit/delete own.
 var EDIT=null;
+// #169: the Clipboard API works only on HTTPS (MDN writeText:
+// "secure context"); the app is plain http over the VPN, so
+// fall back to a selected textarea + execCommand("copy").
+function copyText(t){function ok(){$("msg").textContent="copied"}
+ function old(){var a=el("textarea"),r=false;a.value=t;a.setAttribute("readonly","");
+  a.style.position="fixed";a.style.top="0";a.style.opacity="0";document.body.appendChild(a);
+  a.focus();a.select();a.setSelectionRange(0,t.length);try{r=document.execCommand("copy")}catch(e){}
+  a.remove();$("msg").textContent=r?"copied":"copy failed: long-press the text to select it"}
+ if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,old);else old()}
 function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
  var m=x.querySelector(".menu");if(m){m.remove();return}m=el("div","menu");
  function it(t,f){var i=el("button","",t);i.onclick=function(){m.remove();f()};m.appendChild(i)}
- it("Copy",function(){navigator.clipboard.writeText(c.body).then(function(){$("msg").textContent="copied"})});
+ it("Copy",function(){copyText(c.body)});
  it("Reply",function(){$("text").value="> "+c.body.split("\n").join("\n> ")+"\n\n"+$("text").value;$("text").focus()});
  if(c.url)it("GitHub",function(){window.open(c.url,"_blank","noopener")});
  if(c.who=="user"){it("Edit",function(){EDIT=c.id;$("text").value=c.body;$("send").textContent="Save edit";$("text").focus()});

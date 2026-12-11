@@ -100,7 +100,19 @@ def shots(page, mode):
     got = page.evaluate("[...document.querySelectorAll('.menu button')].map(b=>b.textContent)")
     if got != ["Copy", "Reply", "GitHub", "Edit", "Delete"]:
         raise SystemExit("menu items: %r" % got)
-    page.click(".c:has-text('mine') .more")  # closes it
+    # #169: Copy over plain http (no navigator.clipboard): the
+    # fallback copies the comment text via execCommand("copy").
+    page.evaluate("""Object.defineProperty(navigator,'clipboard',
+      {value:undefined,configurable:true});window._cp=null;
+      document.execCommand=function(c){window._cp=[c,
+      document.activeElement.value];return true}""")
+    page.click(".menu >> text=Copy")
+    cp = page.evaluate("window._cp")
+    left = page.evaluate("document.querySelectorAll('textarea[readonly]').length")
+    if (not cp or cp[0] != "copy" or "mine" not in (cp[1] or "")
+            or page.text_content("#msg") != "copied" or left):
+        raise SystemExit("copy fallback: %r msg=%r left=%r"
+                         % (cp, page.text_content("#msg"), left))
     page.click(".c:has-text('[claude]') .more")
     got = page.evaluate("[...document.querySelectorAll('.menu button')].map(b=>b.textContent)")
     if "Edit" in got or "Delete" in got:

@@ -2017,3 +2017,12 @@ A wait loop `while pgrep -f 'tools/ship'; do ...` never ended: the shell running
 
 ## Lesson: a check that never failed proves nothing (#169)
 Two finds while building manage-wireguard-peers.sh. First, `wg-quick strip` looks like a config validator, but it accepted a deliberately broken key line (exit 0), and as non-root it re-runs itself through sudo (`auto_su`). So it is only a basic format check; say that in the code and docs instead of overselling it. Second, mutation testing (break the code on purpose, expect a test to fail) found a gap: changing the first free address from .3 to .2 passed every test, because .2 was always taken by the phone. A new test (remove the phone, then add someone) now catches it. Check: for every safety claim, make it fail once and watch the test go red.
+
+## Lesson: one "Now" rule, two doors (#166)
+`board focus` kept Now to one card, but `board move N Now` did not, and the Stop hook told me to use `move`. So three cards showed as "being worked". When two commands reach the same state, make the second one call the first (here `move` to Now calls `focus`) and point every instruction at the preferred door (`tools/doing`). Same for display: the step line repeated "#N" from my own command descriptions, which read as a second task. Strip it where the line is written, not where it is read.
+
+## Lesson: the ask marker must be the last comment (#169)
+I posted a question with `<!-- ask: ... -->`, then a short follow-up note. The note became the latest comment, so the app showed no buttons and `board move N "Waiting on user"` refused. Put every afterthought in the same comment as the question, or re-post the ask last.
+
+## Lesson: the clipboard API needs HTTPS (#169)
+The app's Copy button did nothing on the phone: `navigator.clipboard` exists only in a secure context (HTTPS or localhost; [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText)), and the app runs on plain http over the VPN. The CI test ran on localhost, where it works, so it never saw the bug. Pattern: for a browser API marked "secure context", test the http path too (remove the API in the test), and keep a fallback (`execCommand("copy")` on a selected textarea) plus a visible failure message.

@@ -27,18 +27,26 @@ Env (tests): STATE_DIR, CLAUDE_STATUS_NAME.
 import getpass
 import json
 import os
+import re
 import sys
 import time
 
+ISSUE_REF = re.compile(r"\(?#\d+\)?")
 VERBS = {"Edit": "Editing", "Write": "Writing", "Read": "Reading",
          "NotebookEdit": "Editing"}
+
+
+def clean(text):
+    """One line, at most 80 chars, no "#N" (#166: the task line names
+    the issue; a number here looked like another card being worked)."""
+    return " ".join(ISSUE_REF.sub(" ", str(text or "")).split())[:80]
 
 
 def status_text(tool, inp):
     """One short line for this tool call, or None to keep the old one."""
     if tool == "Bash":
         # no description: generic line, so an old one never lingers
-        return inp.get("description") or "Running a command"
+        return clean(inp.get("description")) or "Running a command"
     if tool in VERBS:
         name = os.path.basename(str(inp.get("file_path") or ""))
         return f"{VERBS[tool]} {name}" if name else None
@@ -122,9 +130,9 @@ def main():
                            data.get("tool_input") or {})
     except (ValueError, AttributeError):
         return
+    text = clean(text)
     if not text:
         return
-    text = " ".join(str(text).split())[:80]
     name, p = status_path(".json")
     save(p, {"name": name, "time": int(time.time()), "text": text})
 

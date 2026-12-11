@@ -240,7 +240,7 @@ class Board:
         snapshot_set(number, QUEUED, it.get("title"))
         print(f"#{number} -> {QUEUED} (user answered)")
 
-    def focus(self, numbers):
+    def focus(self, numbers, quiet=False):
         """#87: the secretary hands over #N: #N -> Now, every other Now card
         -> Queued, so Now shows only what Claude is working on.
         #132: a card pulled in from Verify or Parked goes back there when
@@ -269,7 +269,7 @@ class Board:
                 print(f"#{n} -> Now (focus)")
                 moved += 1
         prior_save(prior)
-        if not moved:
+        if not moved and not quiet:
             print(" ".join(f"#{n}" for n in numbers) + " already Now")
 
     def move(self, number, status, say=True):
@@ -288,6 +288,8 @@ class Board:
         snapshot_set(number, name, it.get("title"))
         if name != "Verify":
             qa_set(number, None)  # watch over (Done) or a problem (Next)
+        if name == "Now":  # #166: Now holds one card, as with focus
+            self.focus([number], quiet=True)
 
     def verify(self, number, note=""):
         """#83: shipped and CI green -> Verify; QA watch due in QA_HOURS."""
