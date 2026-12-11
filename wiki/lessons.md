@@ -2026,3 +2026,12 @@ I posted a question with `<!-- ask: ... -->`, then a short follow-up note. The n
 
 ## Lesson: the clipboard API needs HTTPS (#169)
 The app's Copy button did nothing on the phone: `navigator.clipboard` exists only in a secure context (HTTPS or localhost; [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText)), and the app runs on plain http over the VPN. The CI test ran on localhost, where it works, so it never saw the bug. Pattern: for a browser API marked "secure context", test the http path too (remove the API in the test), and keep a fallback (`execCommand("copy")` on a selected textarea) plus a visible failure message.
+
+## Lesson: "failed to resolve reference" can be the registry, not you (#166)
+CI jobs failed with `docker: failed to resolve reference` on an image tag that exists (checked with the Docker Hub tags API). Several unrelated jobs failed at the same minute: a Docker Hub pull outage. Fix: `gh run rerun ID --failed`, not a code change; it took two re-runs. Check: if many jobs fail at one pull step at once, test the tag exists before touching code.
+
+## Lesson: clear a sudo plan as soon as it has run (#169)
+A plan that ran at 12:44 was still in `sudo-plans/`. Plans stack into one "yes", so the next grant would have re-run a 3-minute SSH trial alongside the new change. Before writing a new plan, list `sudo-plans/` and compare each file with the latest audit; move plans that ran to `sudo-plans-ran/`.
+
+## Lesson: allowing pinch-zoom has two switches (#182)
+`touch-action:pan-y` (used to keep sideways swipes for the app) also blocks pinch-zoom. Keywords combine: `pan-y pinch-zoom` keeps both ([MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/touch-action)). The second switch is `maximum-scale=1` in the viewport tag: iOS Safari ignores it for pinch since iOS 10, but Android Chrome obeys it ([West Wind](https://weblog.west-wind.com/posts/2023/Apr/17/Preventing-iOS-Textbox-Auto-Zooming-and-ViewPort-Sizing)), so a test on an iPhone can pass while Android users are stuck. To stop iOS zooming into text boxes, use 16px+ input text instead of capping zoom. The app keeps the cap only on the sketch page, which has its own zoom.
