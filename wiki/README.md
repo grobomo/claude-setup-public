@@ -153,6 +153,7 @@ Plans
 - [Learn from answer-button picks (#123)](plans/ask-answer-analytics.md) -- shipped
 - [Checking GitHub pages for the user (#121)](plans/check-github-pages.md) -- proposed
 - [Priority from the Project field, default P3 (#134)](plans/priority-field.md) -- building
+- [Measure the user's time managing work (#139)](plans/measure-user-management-time.md) -- building
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

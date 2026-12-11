@@ -21,12 +21,13 @@ Plan: [essence-transfer-tests](../../wiki/plans/essence-transfer-tests.md)
   run folder. Denies `git push`, `gh`, `sudo`, `dnf install`.
   `remote-run-claude-task.sh` is its helper on HOST.
   HOST needs python3, timeout, cksum and a logged-in claude.
-- `pack-essence-runs-for-local-user.sh OUT.tar [TASK.md...]`: the
+- `pack-essence-runs-for-local-user.sh OUT.tar.xz [TASK.md...]`: the
   same BARE and ESSENCE run dirs, for a second user on THIS server
-  (#107) instead of ssh: one tar with the runs, the helper and
+  (#107) instead of ssh: one xz tar with the runs, the helper and
   `drive-essence-runs.sh SHARED` (runs them one at a time, copies
   traces and `progress.log` to SHARED, drops each run dir). Prints
-  the tar's sha256 so a gsu step can pin it. No secret: exit 1.
+  its sha256 so a gsu step can pin it. No secret: exit 1.
+  Over `MAX_BYTES` (default 10 MB, the gsu-file limit): exit 1.
 
 ## First-time use
 1. Baseline: your own run, cut out of the session transcript

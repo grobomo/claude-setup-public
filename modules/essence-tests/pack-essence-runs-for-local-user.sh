@@ -1,15 +1,17 @@
 #!/bin/bash
-# pack-essence-runs-for-local-user.sh OUT.tar [TASK.md...]
+# pack-essence-runs-for-local-user.sh OUT.tar.xz [TASK.md...]
 # Plan step 4 for a second Claude on THIS server (#107): a local
 # user (claude2) instead of ssh to VPS2. Packs, for each task,
 # a BARE and an ESSENCE run dir (same contents as
 # run-task-on-remote-claude.sh sends) plus drive-essence-runs.sh,
-# into one tar. A gsu step pins the tar by hash, unpacks it as the
+# into one xz tar. A gsu step pins it by hash, unpacks it as the
 # second user and starts the driver; it writes traces to SHARED.
+# xz: gsu pins at most 10 MB (MAX_BYTES); the raw tar was 35 MB,
+# xz -6 (94 MiB RAM, man xz) made it 1.3 MB. Unpack: tar -xJf.
 # Default tasks: tasks/task-*.md. Env: MODEL, RUN_TIMEOUT, REPO.
 # Exit: 0 ok, 1 failed / secret in bundle, 2 usage.
 set -u
-[ $# -ge 1 ] || { echo "usage: $0 OUT.tar [TASK.md...]"; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $0 OUT.tar.xz [TASK.md...]"; exit 2; }
 OUT=$1; shift
 [ -e "$OUT" ] && { echo "$OUT exists: pick a new name"; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -62,6 +64,12 @@ for d in "\$HERE"/runs/*/; do
 done
 echo "\$(date +%H:%M:%S) all done" >> "\$SH/progress.log"
 DRV
-tar -C "$ST" -cf "$OUT" essence-pack || exit 1
+set -o pipefail
+tar -C "$ST" -cf - essence-pack | xz -6 -T1 > "$OUT" ||
+  { rm -f "$OUT"; exit 1; }
+MAX=${MAX_BYTES:-10485760}
+size=$(wc -c < "$OUT")
+[ "$size" -le "$MAX" ] ||
+  { echo "$OUT: $size bytes, over $MAX (gsu-file limit)"; rm -f "$OUT"; exit 1; }
 echo "packed: $OUT ($# tasks x 2 modes)"
 sha256sum "$OUT"

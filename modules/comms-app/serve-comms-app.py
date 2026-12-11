@@ -83,6 +83,7 @@ BOARD = os.environ.get("BOARD", os.path.expanduser("~/claude-setup/tools/board")
 BOARD_MAX_AGE = 600                     # s; other columns for issues.md (#96)
 CHAT_LOCK = threading.Lock()            # one chat at a time (RAM)
 WATCH_LOCK = threading.Lock()           # chat-watch.json (#80 relay)
+ACTIVE_LOCK = threading.Lock()          # app-active.json (#139)
 SEC_DB = os.environ.get("SECRETARY_DB", os.path.join(STATE, "secretary.db"))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 RECEPTION_PROMPT = (
@@ -714,6 +715,46 @@ def unseen_updates(sid):
         return news
 
 
+def active_path():
+    return os.path.join(STATE, "app-active.json")
+
+
+def record_active(now=None):
+    """#139: mark this minute (server local time) as one the user spent
+    in the app. File: {"YYYY-MM-DD": [minute of day, ...]}, last 60 days,
+    mode 600. Counts only; no content."""
+    t = time.localtime(now)
+    day, minute = time.strftime("%Y-%m-%d", t), t.tm_hour * 60 + t.tm_min
+    with ACTIVE_LOCK:
+        try:
+            with open(active_path(), encoding="utf-8") as f:
+                d = json.load(f)
+            if not isinstance(d, dict):
+                d = {}
+        except (OSError, ValueError):
+            d = {}
+        mins = d.get(day) if isinstance(d.get(day), list) else []
+        if minute not in mins:
+            mins.append(minute)
+        d[day] = mins
+        d = {k: d[k] for k in sorted(d)[-60:]}
+        tmp = active_path() + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(tmp, active_path())
+
+
+def active_minutes(day=None):
+    """#139: minutes in the app on DAY (default today). 0 if unreadable."""
+    day = day or time.strftime("%Y-%m-%d")
+    try:
+        with open(active_path(), encoding="utf-8") as f:
+            return len(set(json.load(f).get(day) or []))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return 0
+
+
 def usage_line():
     """#114: "31% 5hr / 41% week" from the last row of the usage CSV
     (epoch,five_hour_pct,seven_day_pct,resets_at; written by
@@ -730,10 +771,54 @@ def usage_line():
         text = f"{pct(h5)} 5hr / {pct(wk)} week"
         age = int(time.time() - float(epoch))
     except (OSError, ValueError, IndexError):
-        return ""
+        return you_text()
     if age > 1800:
         text += f" ({age // 3600}h ago)" if age >= 3600 else f" ({age // 60}m ago)"
-    return text
+    return " / ".join(x for x in (text, you_text()) if x)
+
+
+GSU_LOG = os.environ.get("GSU_LOG_DIR", "/var/log/claude-sudo-window")
+
+
+def gsu_today(day=None):
+    """#139: (runs, minutes) of gsu today, read-only from gsu's log
+    dirs (DAY-HHMMSS/, group-readable). A run lasts from start.stamp
+    (made after the user's yes) to audit.md, the window close; else
+    to run.log. Reading the plan before yes is not counted."""
+    day = day or time.strftime("%Y%m%d")
+    runs = secs = 0
+    try:
+        names = os.listdir(GSU_LOG)
+    except OSError:
+        return 0, 0
+    for n in names:
+        if not n.startswith(day + "-"):
+            continue
+        d = os.path.join(GSU_LOG, n)
+        try:
+            t0 = os.path.getmtime(os.path.join(d, "start.stamp"))
+        except OSError:
+            continue
+        ends = []
+        for f in ("audit.md", "run.log"):
+            try:
+                ends.append(os.path.getmtime(os.path.join(d, f)))
+            except OSError:
+                pass
+        runs += 1
+        secs += max(0, max(ends, default=t0) - t0)
+    return runs, -(-int(secs) // 60)
+
+
+def you_text():
+    """#139: "you 14 min today (app 9, gsu 5, 2 runs)", "you 9 min
+    today" without gsu runs, or "" when there is nothing yet."""
+    n = active_minutes()
+    runs, g = gsu_today()
+    if not runs:
+        return f"you {n} min today" if n else ""
+    s = "" if runs == 1 else "s"
+    return f"you {n + g} min today (app {n}, gsu {g}, {runs} run{s})"
 
 
 def status_lines():
@@ -1140,7 +1225,10 @@ $("box").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{p
 // redrawn only if changed. Typing is safe: open_ leaves the text box
 // alone for the same issue. Skipped while a "..." menu is open.
 var LASTJ="";
-function live(){if(document.hidden)return;usage();approve();
+// #139: count minutes in use: visible and touched in the last 5 min.
+var ACT=Date.now();["pointerdown","keydown","scroll"].forEach(function(e){document.addEventListener(e,function(){ACT=Date.now()},{capture:true,passive:true})});
+function active(){if(document.hidden||Date.now()-ACT>300000)return;fetch("api/active",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})}
+function live(){if(document.hidden)return;active();usage();approve();
  fetch("api/list").then(function(r){return r.json()}).then(function(d){var j=JSON.stringify(d);
  if(j!=localStorage.getItem("list")){localStorage.setItem("list",j);show(d)}}).catch(function(){});liveIssue()}
 function liveIssue(){if(document.hidden)return;
@@ -1148,7 +1236,7 @@ function liveIssue(){if(document.hidden)return;
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  if(JSON.stringify(d)==LASTJ||$("modal").hidden||cur!=n||LOADING||$("comments").querySelector(".menu"))return;
  var end=B.scrollHeight-B.scrollTop-B.clientHeight<40;open_(n,undefined,end?null:B.scrollTop)}).catch(function(){})}
-setInterval(live,20000);setInterval(liveIssue,5000);document.addEventListener("visibilitychange",function(){if(!document.hidden)live()});
+setInterval(live,20000);setInterval(liveIssue,5000);document.addEventListener("visibilitychange",function(){if(!document.hidden){ACT=Date.now();live()}});
 // #102: "..." menu per message: copy, reply, GitHub; edit/delete own.
 var EDIT=null;
 function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
@@ -1433,7 +1521,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
-                             "/api/edit", "/api/delete", "/api/picture"):
+                             "/api/edit", "/api/delete", "/api/picture", "/api/active"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -1450,6 +1538,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(400, '{"error":"bad json"}')
         if not secrets.compare_digest(str(d.get("token", "")), TOKEN):
             return self.out(403, '{"error":"token"}')
+        if self.path == "/api/active":  # #139: a minute in the app
+            record_active()
+            return self.out(200, '{"ok":true}')
         if self.path == "/api/chat":  # #80 step 2
             text = str(d.get("text", "")).strip()[:2000]
             if not text:

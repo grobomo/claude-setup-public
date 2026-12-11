@@ -68,6 +68,6 @@ Safety: VPS2 runs in a throwaway folder; deny `git push`, `gh`,
 4. BARE runs, then ESSENCE runs on VPS2; fetch traces.
    Runner built 2026-12-09: `run-task-on-remote-claude.sh` (44 tests).
    Local-user variant 2026-12-10 (#107): no VPS2 needed;
-   `pack-essence-runs-for-local-user.sh` (11 tests) packs the runs,
+   `pack-essence-runs-for-local-user.sh` (13 tests) packs the runs,
    one gsu step runs them as the second user.
 5. Report on #68; lessons; decide what else the essence needs.

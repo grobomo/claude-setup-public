@@ -87,6 +87,15 @@ work, the receptionist ends with `ROUTE: #N why`; the app hides that line and
 queues the whole session as a local secretary item (kind chat).
 Nothing goes to GitHub from the receptionist: Claude checks it first.
 
+Time in the app (#139): while the page is visible and was touched
+(tap, key, scroll) in the last 5 min, it POSTs /api/active (token
+checked) with each 20 s refresh. The server marks that minute in
+STATE_DIR/app-active.json (mode 600; minutes of the day per date,
+last 60 days; no content). The usage line ends with "you N min today".
+gsu runs today are added from gsu's log dirs (GSU_LOG_DIR, default
+/var/log/claude-sudo-window, read-only): start.stamp to audit.md
+(or run.log). Then: "you 14 min today (app 9, gsu 5, 2 runs)".
+
 Private wiki copy (#69 c): /wiki/ serves static HTML from WIKI_HTML
 (default ~/.local/share/claude-setup/wiki-html), built by
 modules/wiki-viewer/render-wiki-as-html.py. Only files inside that

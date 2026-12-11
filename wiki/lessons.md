@@ -1502,3 +1502,13 @@ in the chat into its files. Test both: the rule text and the data.
 - Check: job start/end time vs its limit, and the last
   log lines. Fix: about 2x headroom, with a comment that
   says why next to the number.
+
+## Lesson: check a size limit where the file is made (#107)
+- gsu refused plan 71: the essence pack was 35 MB, over
+  the 10 MB gsu-file limit. Nothing ran (all-or-nothing).
+- Cause: the pack script did not know the limit; only
+  the user's run found it.
+- Fix: the script compresses (xz -6, 35 MB -> 1.3 MB;
+  the 4 runs repeat the same skills) and exits 1 over
+  MAX_BYTES. Pick xz level by memory (`man xz` table):
+  -9 needs 674 MiB, too much for this server.

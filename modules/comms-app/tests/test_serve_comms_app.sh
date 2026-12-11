@@ -34,7 +34,7 @@ C
 chmod +x "$T/claude"; mkdir -p "$T/wmd/decisions"; echo "# A" > "$T/wmd/a.md"; echo "# D" > "$T/wmd/decisions/0001-x.md"; echo bin > "$T/wmd/x.sh"
 export CLAUDE_BIN=$T/claude CL_ARGS=$T/cl_args SCOPE_CMD='' RECEPTION_DIR=$T/rec WIKI_MD=$T/wmd
 export SECRETARY=$T/sec SEC_ARGS=$T/sec_args SKETCH_REPO=p/q
-export GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted CLAUDE_STATUS_DIRS=$T/st2:$T/nodir
+export GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
 U=http://127.0.0.1:18089
@@ -394,6 +394,33 @@ check "US2 usage: empty value ?, age shown when old (#114)" '[ "$(curl -s $U/api
 rm -f "$UC"
 check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
 check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"usage\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
+# #139: minutes the user spends in the app
+AF=$T/st/app-active.json
+ap() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/active; }
+out=$(ap '{"token":"wrong"}')
+check "AC1 active, wrong token: 403, nothing stored (#139)" '[ "$out" = 403 ] && [ ! -e "$AF" ]'
+o1=$(ap "{\"token\":\"$TOK\"}"); o2=$(ap "{\"token\":\"$TOK\"}")
+nm=$(python3 -c 'import json,sys,time;print(len(json.load(open(sys.argv[1]))[time.strftime("%Y-%m-%d")]))' "$AF")
+check "AC2 active: 200, mode 600, one entry per minute (#139)" '[ "$o1$o2" = 200200 ] && [ "$(stat -c %a "$AF")" = 600 ] && [ "$nm" -ge 1 ] && [ "$nm" -le 2 ]'
+check "AC3 usage shows you N min today, alone when no usage file (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you $nm min today\"}" ]'
+printf '%s,31.0,41.0,9\n' "$(date +%s)" > "$UC"
+check "AC4 usage line + you part (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 41% week / you $nm min today\"}" ]'
+rm -f "$UC"
+echo 'not json' > "$AF"
+o1=$(ap "{\"token\":\"$TOK\"}")
+check "AC5 unreadable file: starts over, still 200 (#139)" '[ "$o1" = 200 ] && python3 -c "import json,sys;json.load(open(sys.argv[1]))" "$AF"'
+python3 -c 'import json,sys;json.dump({"2001-01-%02d"%i if i<32 else "2001-02-%02d"%(i-31):[1] for i in range(1,71)},open(sys.argv[1],"w"))' "$AF"
+ap "{\"token\":\"$TOK\"}" >/dev/null
+check "AC6 keeps the last 60 days only (#139)" 'python3 -c "import json,sys,time;d=json.load(open(sys.argv[1]));assert len(d)==60 and time.strftime(\"%Y-%m-%d\") in d and \"2001-01-01\" not in d" "$AF"'
+check "AC7 page pings only while visible and touched in 5 min; tab return counts (#139)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(document.hidden||Date.now()-ACT>300000)return;"* && "$J" == *"function live(){if(document.hidden)return;active();"* && "$J" == *"if(!document.hidden){ACT=Date.now();live()}"* ]]'
+# #139 step 2: gsu run time from gsu's log dirs
+nm=$(python3 -c 'import json,sys,time;print(len(json.load(open(sys.argv[1]))[time.strftime("%Y-%m-%d")]))' "$AF")
+G=$T/gsu/$(date +%Y%m%d)-120000; mkdir -p "$G" "$T/gsu/20010101-120000" "$T/gsu/$(date +%Y%m%d)-130000"
+touch -d '-150 sec' "$G/start.stamp"; touch "$G/run.log" "$G/audit.md"
+touch -d '-1 day' "$T/gsu/20010101-120000/start.stamp"
+check "AC8 gsu: today's runs only, start to close, rounded up (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you $((nm + 3)) min today (app $nm, gsu 3, 1 run)\"}" ]'
+G2=$T/gsu/$(date +%Y%m%d)-140000; mkdir -p "$G2"; touch -d '-90 sec' "$G2/start.stamp"; touch "$G2/run.log"
+check "AC9 gsu: second run without audit ends at run.log (#139)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"you $((nm + 4)) min today (app $nm, gsu 4, 2 runs)\"}" ]'
 # #132: what each Claude is doing, under the search bar
 mkdir -p "$T/st/status" "$T/st2"; now=$(date +%s)
 printf '{"name":"claude","time":%s,"text":"Running   tests"}' "$now" > "$T/st/status/claude.json"
@@ -505,7 +532,7 @@ check "TH3 links() turns picture links into thumbnails; CSP allows self images (
 curl -s "$U/api/approvals" >/dev/null; curl -s "$U/api/approvals" >/dev/null; a0=$(grep -c "actions/runs" "$T/calls"); curl -s "$U/api/approvals" >/dev/null; curl -s "$U/api/approvals" >/dev/null; a1=$(grep -c "actions/runs" "$T/calls")
 check "LE9 reopening from the list resets paging (#124)" 'J=$(curl -s "$U/app.js"); [[ "$J" == *"if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}"* ]]'
 check "LV1 approvals cached: repeat calls within 20 s read GitHub 0 more times (#126)" '[ "$a1" = "$a0" ]'
-check "LV2 live(): 20 s timer + on return to tab, skips hidden page, redraws only on change (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(live,20000)"* && "$J" == *"addEventListener(\"visibilitychange\",function(){if(!document.hidden)live()})"* && "$J" == *"function live(){if(document.hidden)return;"* && "$J" == *"if(JSON.stringify(d)==LASTJ"* && "$J" == *"if(j!=localStorage.getItem(\"list\"))"* && "$J" == *"LASTJ=JSON.stringify(d);"* ]]'
+check "LV2 live(): 20 s timer + on return to tab, skips hidden page, redraws only on change (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(live,20000)"* && "$J" == *"addEventListener(\"visibilitychange\",function(){if(!document.hidden){ACT=Date.now();live()}})"* && "$J" == *"function live(){if(document.hidden)return;"* && "$J" == *"if(JSON.stringify(d)==LASTJ"* && "$J" == *"if(j!=localStorage.getItem(\"list\"))"* && "$J" == *"LASTJ=JSON.stringify(d);"* ]]'
 # #126: the open issue is polled every 5 s; tabs share a 5 s cache.
 c0=$(grep -c "issues/2/comments" "$T/calls"); curl -s -o /dev/null $U/api/issue/2; curl -s -o /dev/null $U/api/issue/2; c1=$(grep -c "issues/2/comments" "$T/calls")
 check "LV3 issue cached: 2 reads in 5 s -> 1 GitHub read (#126)" '[ $((c1-c0)) -eq 1 ]'
