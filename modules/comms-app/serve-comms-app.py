@@ -55,6 +55,12 @@ ORDER = {"Now": 0, "Waiting on user": 1, "Next": 2, "Inbox": 3}
 # GitHub's reaction names (docs.github.com/en/rest/reactions)
 REACTIONS = ("+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes")
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
+
+
+def is_claude(body):
+    """True for a message by Claude: "[claude]" first, after any ask
+    markers (#140: an issue body may start with the marker)."""
+    return ASK.sub("", body or "").lstrip().startswith("[claude]")
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'"
 # #120: the picture preview is a local blob:/data: image (made on the
 # phone, never fetched); without img-src the browser blocks it.
@@ -218,7 +224,7 @@ def save_picture(num, b64s, text):
     if not isinstance(b64s, list) or not 1 <= len(b64s) <= PICS_MAX:
         return 400, f"1 to {PICS_MAX} pictures"
     text = text.strip()[:9000]
-    if text.startswith("[claude]"):
+    if is_claude(text):
         return 400, "bad text"
     for b in b64s:
         code, why, _ = check_image(str(b), jpeg_ok=True)
@@ -964,7 +970,7 @@ def open_asks():
         if n:
             b = c.get("body") or ""
             per.setdefault(n, []).append(b)
-            if b.startswith("[claude]"):
+            if is_claude(b):
                 lc.setdefault(n, c.get("id", 0))
     return {n: (bool(pending_ask(bs)[0]), lc.get(n, 0)) for n, bs in per.items()}
 
@@ -976,7 +982,7 @@ def pending_ask(bodies):
     answers one. A newer Claude comment without markers ends them."""
     answers = 0
     for b in bodies:
-        if not b.startswith("[claude]"):
+        if not is_claude(b):
             answers += 1
             continue
         qs = ASK.findall(b)
@@ -1108,9 +1114,9 @@ def issue(n, show=5):
             break
         page += 1
     re_ = lambda x: {k: (x.get("reactions") or {}).get(k, 0) for k in REACTIONS}
-    items = [{"who": "user", "at": i["created_at"], "body": i.get("body") or "",
+    items = [{"who": "claude" if is_claude(i.get("body")) else "user", "at": i["created_at"], "body": i.get("body") or "",
               "id": "body", "re": re_(i), "url": i.get("html_url") or ""}]
-    items += [{"who": "claude" if (c.get("body") or "").startswith("[claude]") else "user",
+    items += [{"who": "claude" if is_claude(c.get("body")) else "user",
                "at": c["created_at"], "body": c.get("body") or "",
                "id": c.get("id"), "re": re_(c), "url": c.get("html_url") or ""} for c in cs]
     last = items[-show:]
@@ -1132,14 +1138,14 @@ def edit_or_delete(delete, d):
         return 400, {"error": "bad id"}
     if delete and cid == "body":
         return 400, {"error": "GitHub cannot delete the first post; edit it"}
-    if not delete and (not body or body.startswith("[claude]")):
+    if not delete and (not body or is_claude(body)):
         return 400, {"error": "empty"}
     url = f"repos/{REPO}/issues/{num}" if cid == "body" else f"repos/{REPO}/issues/comments/{cid}"
     try:
         cur = gh(url) or {}
         if cid != "body" and not str(cur.get("issue_url", "")).endswith(f"/issues/{num}"):
             return 400, {"error": "not on this issue"}
-        if (cur.get("body") or "").startswith("[claude]"):
+        if is_claude(cur.get("body")):
             return 400, {"error": "only your own messages"}
         if delete:
             gh("-X", "DELETE", url)
@@ -1162,7 +1168,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
-<div id="frow"><button id="back">&lt; Back</button><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><p id="msg"></p></div></div></div>
+<div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div>
 <script src="app.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chipon:#e6efff}
@@ -1206,7 +1212,7 @@ body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);col
 body.conv .c small{opacity:.7}
 #back{display:none}
 #box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:4px}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:.4em}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:.6em;color:var(--fg)}
-body.conv #back{display:block;flex:1 1 0;margin:.3em 0;padding:.6em;font-size:1em;border:0;border-radius:.6em;background:var(--chipon);color:#2f7cf6}
+body.conv #back{display:block;width:100%;box-sizing:border-box;margin:.2em 0 .3em;padding:.5em;font-size:1em;border:1px solid #fff;border-radius:.6em;background:#6b6b6b;color:#fff}
 #setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}
 #ask button,#send,#ncreate{display:block;width:100%;font-size:1.1em;margin:.4em 0;padding:1em;border:0;border-radius:6px;
@@ -1693,7 +1699,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(502, json.dumps({"error": str(e)}))
             return self.out(200, '{"ok":true}')
         text, num = str(d.get("text", "")).strip(), d.get("n")
-        if not text or not isinstance(num, int) or text.startswith("[claude]"):
+        if not text or not isinstance(num, int) or is_claude(text):
             return self.out(400, '{"error":"empty"}')
         try:
             gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f", "body=" + text[:10000])

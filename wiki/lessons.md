@@ -1533,3 +1533,13 @@ in the chat into its files. Test both: the rule text and the data.
 - Handle the empty case first, before
   any `tok[0]` or subset check.
 - Test with `grep ""` style input.
+
+## Lesson: one side rule (#140)
+- The "[claude]" side check ran on
+  comments but not on issue bodies.
+- My issue bodies start with the ask
+  marker, so startswith failed.
+- One helper (is_claude) strips
+  markers first; all checks use it.
+- Test both owners of each text kind:
+  body by me, body by the user.

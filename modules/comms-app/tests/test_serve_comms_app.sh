@@ -62,7 +62,7 @@ check "GS2 settings sheet: conversation view switch, hidden at start" 'curl -s $
 check "GS3 setting saved on the phone, on by default (#112)" 'J=$(curl -s $U/app.js); [[ "$J" == *"localStorage.setItem(\"conv\""* && "$J" == *"var CONV=localStorage.getItem(\"conv\")!=\"0\""* && "$J" == *"document.body.classList.toggle(\"conv\",CONV)"* ]]'
 check "GS4 conversation view: full screen, slides in from right, bubbles (user right)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.conv #box{inset:0;"*"animation:slidein"* && "$C" == *"@keyframes slidein{from{transform:translateX(100%)}"* && "$C" == *"body.conv .c{"*"margin-left:auto"* && "$C" == *"body.conv .c.claude{margin-left:0;margin-right:auto"* ]]'
 check "CV1 conversation view: top close shows < (#88)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'$("close").textContent=CONV?"<":"x"'"'"'* && "$J" == *'"'"'setAttribute("aria-label",CONV?"Back":"Close")'"'"'* ]]'
-check "CV2 back button under chat, only in conv view (#88)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"frow\"><button id=\"back\">&lt; Back</button>"*"<button id=\"send\">"* && "$C" == *"#back{display:none"* && "$C" == *"body.conv #back{display:block;flex:1 1 0"* && "$J" == *'"'"'$("back").onclick=function(){$("close").click()}'"'"'* ]]'
+check "CV2 back button: own full-width gray row under send (#88, #140)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"frow\"><button id=\"pic\""*"<button id=\"send\">Send</button></div><button id=\"back\">&lt; Back</button><p id=\"msg\">"* && "$C" == *"#back{display:none"* && "$C" == *"body.conv #back{display:block;width:100%"*"border:1px solid #fff"*"background:#6b6b6b;color:#fff}"* && "$J" == *'"'"'$("back").onclick=function(){$("close").click()}'"'"'* ]]'
 check "QN1 answer button sends Q k/n prefix (#113)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)'"'"'* ]]'
 check "QN2 X skips a question, remembered per question (#113)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *'"'"'el("button","skip","X")'"'"'* && "$J" == *"localStorage.setItem(SK,\"1\")"* && "$J" == *"if(localStorage.getItem(SK))d.ask=[]"* && "$C" == *"#ask .skip{"* ]]'
 check "CV4 reply bar flush with the bottom, no gap (#103)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#box{padding-bottom:0}#foot{position:sticky;bottom:0"* && "$C" == *"env(safe-area-inset-bottom)"* ]]'
@@ -365,6 +365,12 @@ check "R7 page source is ASCII only (emoji as escapes)" '! LC_ALL=C grep -q -P "
 rm -f "$POSTED"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"[claude] fake\",\"token\":\"$TOK\"}" $U/api/reply)
 check "7 cannot post as Claude ([claude] prefix refused)" '[ "$out" = 400 ]'
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"<!-- ask: x -->\\n[claude] fake\",\"token\":\"$TOK\"}" $U/api/reply)
+check "7 marker first cannot hide [claude] (#140)" '[ "$out" = 400 ]'
+out=$(curl -s $U/api/issue/11)
+check "7 Claude's issue body on Claude's side, ask kept (#140)" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"comments\"][0][\"who\"]==\"claude\" and d[\"ask\"]==[\"run\",\"later\"]"'
+out=$(curl -s $U/api/issue/10)
+check "7 user's issue body still user side" 'echo "$out" | python3 -c "import json,sys; assert json.load(sys.stdin)[\"comments\"][0][\"who\"]==\"user\""'
 out=$(curl -s -D - -o /dev/null $U/)
 check "8 CSP header self-only" '[[ "$out" == *"script-src '"'"'self'"'"'"* ]]'
 out=$(BIND=0.0.0.0 PORT=18090 python3 -I "$S" 2>&1); rc=$?

@@ -67,6 +67,10 @@ elif p.split("?")[0] in ("repos/o/r/issues/5/comments", "repos/o/r/issues/6/comm
     cs = [{"created_at": "2026-01-01T01:00:00Z", "body": "[claude] two qs\n1. which?\n<!-- ask: a|b -->\n2. ok?\n<!-- ask: yes|no -->"}]
     cs += [{"created_at": "2026-01-01T0%d:00:00Z" % (2 + i), "body": "ans%d" % i} for i in range(n - 5)]
     print(json.dumps(cs))
+elif p == "repos/o/r/issues/11":  # #140: Claude's issue, marker first
+    print(json.dumps({"title": "mine", "html_url": "https://github.com/o/r/issues/11", "created_at": "2026-01-01T00:00:00Z", "body": "<!-- ask: run | later -->\n[claude] go?"}))
+elif p.startswith("repos/o/r/issues/11/comments"):
+    print("[]")
 elif p == "repos/o/r/issues/10":  # #125: thread with a picture
     print(json.dumps({"title": "picture", "html_url": "https://github.com/o/r/issues/10", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
 elif p.startswith("repos/o/r/issues/10/comments"):
