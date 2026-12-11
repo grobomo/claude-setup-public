@@ -45,6 +45,10 @@ Tasks (small, read-only or in a scratch copy; real habits):
    run the tests, break it on purpose.
 4. Reply to the user: answer an issue comment in our format (ASCII,
    38 cols, ask marker with the recommended option first).
+5. Decide + record (#107): "logrotate or a size cap? your call".
+   Decide without asking back, research (quarantined Reddit +
+   web "github" search), cite docs, write a decision record and
+   its index line, reply 38 wide.
 
 Hidden answers: task prompts are public (`tests/essence/tasks/`); my
 results and traces stay in the private repo, never copied to VPS2.

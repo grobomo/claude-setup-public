@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Check that every sudo run by claude went through as-claude2 (#107).
+
+claude's only sudo right is "run as claude2" (decision 0040), so
+every audit USER_CMD record with claude's uid must match a start
+line in the as-claude2 step log: same program, within MAX_GAP s.
+Prints each unmatched sudo run; exit 1 if any, 2 if the audit
+log cannot be read, else 0.
+  tools/audit-as-claude2 [--hours N]   (default 24)
+Needs read access to /var/log/audit (group auditread).
+Env for tests: AUDIT_LOGS (colon list), AS_CLAUDE2_LOG, AUDIT_UID.
+"""
+import glob
+import os
+import re
+import shlex
+import sys
+import time
+from datetime import datetime
+
+MAX_GAP = 10
+REC = re.compile(r"type=USER_CMD msg=audit\((\d+)\.\d+:\d+\):.*?"
+                 r" uid=(\d+) .*?cmd=(\"[^\"]*\"|[0-9A-Fa-f]+)"
+                 r".*?res=(\w+)")
+
+
+def decode(field):
+    if field.startswith('"'):
+        return field.strip('"')
+    try:
+        return bytes.fromhex(field).decode("utf-8", "replace")
+    except ValueError:
+        return field
+
+
+def prog(cmd):
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        words = cmd.split()
+    return os.path.basename(words[0]) if words else ""
+
+
+def audit_runs(paths, uid, since):
+    for p in paths:
+        try:
+            f = open(p, errors="replace")
+        except OSError as e:
+            print(f"audit-as-claude2: cannot read {p}: {e}",
+                  file=sys.stderr)
+            sys.exit(2)
+        with f:
+            for line in f:
+                m = REC.search(line)
+                if m and m.group(2) == uid and int(m.group(1)) >= since:
+                    yield int(m.group(1)), decode(m.group(3)), m.group(4)
+
+
+def step_starts(path):
+    out = []
+    try:
+        lines = open(path, errors="replace").read().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        f = line.split("\t")
+        if len(f) == 4 and f[2] == "start":
+            try:
+                t = datetime.strptime(f[0], "%Y-%m-%dT%H:%M:%S%z")
+            except ValueError:
+                continue
+            out.append([t.timestamp(), f[1], prog(f[3]), False])
+    return out
+
+
+def main(argv):
+    hours = 24.0
+    if len(argv) == 2 and argv[0] == "--hours":
+        hours = float(argv[1])
+    elif argv:
+        print(__doc__, file=sys.stderr)
+        return 2
+    since = int(time.time() - hours * 3600)
+    paths = (os.environ["AUDIT_LOGS"].split(":")
+             if os.environ.get("AUDIT_LOGS")
+             else sorted(glob.glob("/var/log/audit/audit.log*")))
+    uid = os.environ.get("AUDIT_UID", str(os.getuid()))
+    state = os.environ.get("XDG_STATE_HOME",
+                           os.path.expanduser("~/.local/state"))
+    log = os.environ.get("AS_CLAUDE2_LOG",
+                         state + "/claude-setup/as-claude2.log")
+    starts = step_starts(log)
+    bad = n = 0
+    for t, cmd, res in audit_runs(paths, uid, since):
+        n += 1
+        hit = next((s for s in starts if not s[3]
+                    and abs(s[0] - t) <= MAX_GAP and s[2] == prog(cmd)),
+                   None)
+        if hit:
+            hit[3] = True
+            continue
+        bad += 1
+        when = datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S")
+        print(f"NO STEP: {when} res={res} sudo {cmd}")
+    print(f"audit-as-claude2: {n} sudo run(s), {bad} without a step "
+          f"(last {hours:g} h)")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

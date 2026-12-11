@@ -7,6 +7,10 @@ sudo window was open. They are not in the sudo plan, so the window
 audit flags them and raises an alert (wiki/lessons.md, lesson 18).
 Check the window without sudo instead: test -e /run/claude-sudo-window
 
+Also blocks a bare `sudo -u claude2 ...`: claude2 commands go
+through tools/as-claude2 STEP CMD, which logs each step for the
+audit (decision 0040, #107).
+
 Input: hook JSON on stdin. Exit 2 = block; stderr is shown to Claude.
 Exit 0 = allow. Any parse error allows (never break normal work).
 """
@@ -32,6 +36,19 @@ MSG = ("BLOCKED: sudo probe (runs no real command). The sudo window "
        "sudo: test -e /run/claude-sudo-window && echo open. "
        "See wiki/lessons.md lesson 18.")
 
+# sudo in command position, then the rest of that command.
+SUDO_CMD = re.compile(
+    r"(?:^|[;&|(`\n]|(?<![\w-])(?:if|then|else|elif|do|while|until"
+    r"|time|exec|command|nohup|!)(?=\s))"
+    r"\s*(?:\w+=\S*\s+)*sudo(?![\w.-])([^;&|)`\n]*)")
+# -u claude2, -iu claude2, -uclaude2, --user=claude2, --user claude2
+AS_CLAUDE2 = re.compile(
+    r"(?:^|\s)(?:-[A-Za-z]*u\s*|--user(?:=|\s+))claude2(?![\w.-])")
+
+MSG2 = ("BLOCKED: bare sudo -u claude2. Run it as "
+        "tools/as-claude2 STEP CMD... so the step is logged and the "
+        "audit can match it (decision 0040, #107).")
+
 
 # Text the shell never runs: quoted heredoc bodies (<<'EOF' ... EOF)
 # and single-quoted strings. Docs often quote `sudo -n true`.
@@ -50,7 +67,9 @@ def keep_substitutions(text):
     return "\n".join(SUBST.findall(text))
 
 
-def is_probe(command):
+def shell_text(command):
+    """The command with non-run text (quoted strings, heredoc
+    bodies) blanked out, keeping $(...) and backticks."""
     text = HEREDOC.sub("<<HEREDOC", command)
     text = UHEREDOC.sub(
         lambda m: m.group(1) + keep_substitutions(m.group(3)) + "\n"
@@ -58,7 +77,16 @@ def is_probe(command):
     text = SQUOTE.sub("''", text)
     text = DQUOTE.sub(
         lambda m: '"\n' + keep_substitutions(m.group(0)) + '\n"', text)
-    return bool(PROBE.search(text))
+    return text
+
+
+def is_probe(command):
+    return bool(PROBE.search(shell_text(command)))
+
+
+def is_bare_claude2(command):
+    return any(AS_CLAUDE2.search(m.group(1))
+               for m in SUDO_CMD.finditer(shell_text(command)))
 
 
 def main():
@@ -69,6 +97,9 @@ def main():
         return 0
     if isinstance(cmd, str) and is_probe(cmd):
         print(MSG, file=sys.stderr)
+        return 2
+    if isinstance(cmd, str) and is_bare_claude2(cmd):
+        print(MSG2, file=sys.stderr)
         return 2
     return 0
 

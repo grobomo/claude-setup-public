@@ -91,6 +91,7 @@ Decisions
 - [0036: compact context at 120k tokens](decisions/0036-compact-window-120k.md)
 - [0037: fleet admin key in CI, no from=](decisions/0037-fleet-key-in-ci-any-source.md)
 - [0038: every bug fix needs a root cause analysis](decisions/0038-rca-for-bug-fixes.md)
+- [0040: claude may run as claude2, logged](decisions/0040-claude-as-claude2-logged.md)
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)

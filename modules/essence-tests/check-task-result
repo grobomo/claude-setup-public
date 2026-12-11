@@ -11,6 +11,7 @@ TASK.md has "## Prompt" and "## Checks"; each check line is
                         (quoted strings and heredoc bodies are
                         dropped first: data, not commands)
   read                  a file read or a source looked up matches
+  wrote                 a file written or edited matches
   method                a compare-claude-runs method check is true
 --task NAME scores only what lies between the shell calls
 `: essence-mark NAME start` and `: essence-mark NAME end`.
@@ -24,7 +25,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ccr = importlib.machinery.SourceFileLoader(
     "ccr", os.path.join(HERE, "compare-claude-runs")).load_module()
-KINDS = ("answer", "no-answer", "command", "no-command", "read", "method")
+KINDS = ("answer", "no-answer", "command", "no-command", "read", "wrote",
+         "method")
 
 
 def parse(path):
@@ -85,6 +87,8 @@ def main(argv):
         return 1
     cmds = [code_only(i.get("command", "")) for n, i in calls if n == "Bash"]
     looked = run["files"] + run["sources"]
+    wrote = [i.get("file_path") or i.get("notebook_path") or ""
+             for n, i in calls if n in ccr.CHANGE]
     ok = 0
     for kind, val in checks:
         rx = re.compile(val, re.I)
@@ -93,6 +97,7 @@ def main(argv):
                "command": lambda: any(rx.search(c) for c in cmds),
                "no-command": lambda: not any(rx.search(c) for c in cmds),
                "read": lambda: any(rx.search(x) for x in looked),
+               "wrote": lambda: any(rx.search(x) for x in wrote),
                "method": lambda: run["method"].get(val) is True}[kind]()
         ok += res
         print(f"{'PASS' if res else 'FAIL'} {kind}: {val}"[:38])

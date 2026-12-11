@@ -1580,3 +1580,26 @@ in the chat into its files. Test both: the rule text and the data.
   missing key visible, not a default.
 - Test with every value (each column),
   not only the common ones.
+
+## Lesson: one narrow right makes the audit simple (#107)
+- claude's only sudo right is "run as
+  claude2". So every sudo record with
+  claude's uid must match a logged
+  step; no need to parse the target.
+- Check which logs you can read first:
+  the journal was closed to claude,
+  the audit log (auditread) was not.
+- Error exit codes must differ from
+  "found a problem" (2 vs 1), or a
+  broken audit looks like a finding.
+
+## Lesson: fetch through the polite reader (#107)
+- Quick curl tests skip robots.txt,
+  the rate gap and the block stop.
+  Use `web get`; it has all three.
+- A bot check (HTTP 202 challenge)
+  is a "no". Do not dodge it.
+- Built-in web search refuses
+  reddit.com; to find threads, use
+  a search API or links from the
+  user.

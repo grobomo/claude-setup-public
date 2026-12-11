@@ -10,6 +10,8 @@ Plan: [essence-transfer-tests](../../wiki/plans/essence-transfer-tests.md)
 ## Files
 - `compare-claude-runs`: scores runs against a baseline run.
 - `tests/test_compare_claude_runs.sh`: offline tests (fake transcripts).
+- `check-task-result TASK.md RUN.jsonl`: pass/fail per check in
+  `tasks/task-N-*.md` (kinds: answer, command, read, wrote, method).
 - `make-essence-bundle.sh OUT_DIR`: copies the essence (global
   CLAUDE.md, settings, skills, project memory, private wiki) for a
   second Claude; a secret scan deletes it on any hit (exit 1).

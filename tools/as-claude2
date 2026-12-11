@@ -1,0 +1,27 @@
+#!/bin/bash
+# Run one command as the claude2 user, logged (#107, decision
+# 0040). Bare `sudo -u claude2` is blocked by a hook; use:
+#   tools/as-claude2 STEP CMD [ARG...]
+#   tools/as-claude2 107-t5-a claude -p "hi"
+# STEP: short id tying the run to a plan step (letters, digits,
+# . _ - #). Each run adds two lines to the step log: start (with
+# the command) and end (exit code). The audit
+# (tools/audit-as-claude2) matches them with sudo's journal lines.
+# Runs from / (claude2 cannot read claude's folders); use
+# absolute paths. Exit code = the command's.
+set -u
+L=${AS_CLAUDE2_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-setup/as-claude2.log}
+SUDO=${AS_CLAUDE2_SUDO:-sudo}
+[ $# -ge 2 ] || { echo "usage: as-claude2 STEP CMD [ARG...]" >&2; exit 2; }
+step=$1; shift
+[[ $step =~ ^[A-Za-z0-9#][A-Za-z0-9._#-]{0,40}$ ]] ||
+  { echo "as-claude2: bad STEP '$step'" >&2; exit 2; }
+mkdir -p "$(dirname "$L")"
+now() { date +%Y-%m-%dT%H:%M:%S%z; }
+printf '%s\t%s\tstart\t%s\n' "$(now)" "$step" "$(printf '%q ' "$@")" >>"$L" ||
+  { echo "as-claude2: cannot write log $L" >&2; exit 2; }
+cd / || exit 2
+"$SUDO" -n -u claude2 -- "$@"
+rc=$?
+printf '%s\t%s\tend\trc=%s\n' "$(now)" "$step" "$rc" >>"$L"
+exit "$rc"

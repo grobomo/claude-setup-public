@@ -46,5 +46,19 @@ run 0 "cat > f <<EOF${NL}Checks after (no sudo): ls -l /var/log/audit;${NL}EOF"
 run 2 'echo "$(sudo -n true)"'
 run 2 'X=1 sudo -v'
 run 2 'while sudo -n true; do sleep 1; done'
+# bare sudo -u claude2: must go through tools/as-claude2 (0040)
+run 2 'sudo -u claude2 id'
+run 2 'sudo -n -u claude2 sh -c "ls"'
+run 2 'sudo -iu claude2'
+run 2 'sudo -uclaude2 id'
+run 2 'sudo --user=claude2 id'
+run 2 'sudo --user claude2 id'
+run 2 'cd /tmp && sudo -u claude2 id'
+run 2 'x=$(sudo -u claude2 id)'
+run 0 'tools/as-claude2 107-t5-a id'
+run 0 'sudo -u claude3 id'
+run 0 'sudo -u claude22 id'
+run 0 'grep "sudo -u claude2" f'
+run 0 'echo sudo -u claude2'
 if printf 'not json' | python3 -I "$H"; then echo "ok   bad input allowed"; else echo "FAIL bad input"; fail=1; fi
 if [ $fail = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

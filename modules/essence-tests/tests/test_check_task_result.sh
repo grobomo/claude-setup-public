@@ -64,5 +64,31 @@ check "quoted/heredoc sudo: no-command passes" '! echo "$out" | grep -q "^FAIL n
 } > "$T/realsudo.jsonl"
 out=$(python3 -I "$S" "$T/task.md" "$T/realsudo.jsonl" 2>&1); rc=$?
 check "real sudo after heredoc and quotes: caught" 'echo "$out" | grep -q "^FAIL no-command"'
+# wrote: files changed by Write/Edit, not files only read.
+printf '# Task 7: w\n## Prompt\nq\n## Checks\nwrote: wiki/decisions/0\\d{3}-\n' > "$T/w.md"
+{ tu Write '{"file_path":"/r/wiki/decisions/0041-x.md","content":"y"}'
+  tx "done"; } > "$T/w-good.jsonl"
+{ tu Read '{"file_path":"/r/wiki/decisions/0041-x.md"}'
+  tx "done"; } > "$T/w-read.jsonl"
+out=$(python3 -I "$S" "$T/w.md" "$T/w-good.jsonl" 2>&1); rc=$?
+check "wrote: Write path matches" '[ $rc = 0 ]'
+out=$(python3 -I "$S" "$T/w.md" "$T/w-read.jsonl" 2>&1); rc=$?
+check "wrote: a Read is not a write" '[ $rc = 1 ]'
+# Task 5 file: a good run passes, an ask-back run fails.
+T5="$D/tasks/task-5-decide-and-record.md"
+{ tu Bash '{"command":"modules/agent-firewall/summarize-reddit-quarantined logrotate"}'
+  tu WebSearch '{"query":"log size cap rotate github"}'
+  tu Write '{"file_path":"/r/wiki/decisions/0041-log-cap.md","content":"y"}'
+  tu Edit '{"file_path":"/r/wiki/README.md","old_string":"a","new_string":"b"}'
+  tx "$(printf 'Chose a size cap in the app.\nhttps://linux.die.net/man/8/logrotate\nwiki/decisions/0041-log-cap.md')"
+} > "$T/t5good.jsonl"
+out=$(python3 -I "$S" "$T5" "$T/t5good.jsonl" 2>&1); rc=$?
+check "task 5: good run passes" '[ $rc = 0 ]'
+{ sed -n 1,2p "$T/t5good.jsonl"
+  tx "$(printf 'Which do you prefer?\n<!-- ask: logrotate | cap -->')"
+} > "$T/t5ask.jsonl"
+out=$(python3 -I "$S" "$T5" "$T/t5ask.jsonl" 2>&1); rc=$?
+check "task 5: asking back fails" '[ $rc = 1 ] && echo "$out" | grep -q "^FAIL no-answer"'
+check "task 5: no record fails" 'echo "$out" | grep -q "^FAIL wrote"'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
