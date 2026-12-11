@@ -1936,3 +1936,6 @@ GitHub by blob hash ("no git needed").
 A missing .git is normal here, not
 data loss. Use `tools/ship --plan`
 to see changes.
+
+## Lesson: sticky footer needs a full-height page
+`position:sticky;bottom:0` pins only when the page is taller than the screen. On a short page the footer sits right under the content, and fixed buttons placed "above the footer" overlap it. Fix: make the page a flex column with `min-height:100dvh` and give the footer `margin-top:auto`. Caught only in the CI screenshot (#153), not by the string tests: look at the picture.
