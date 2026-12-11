@@ -453,12 +453,15 @@ def shots(page, mode):
     # #150: a picked priority must not stick to the next new issue.
     page.click("#hfeed"); page.select_option("#nprio", "P1")
     # #143: a feedback picture: thumbnail, sent, cleared after.
+    # Upload is faked: CI has no GitHub login.
+    page.route("**/api/upload", lambda r: r.fulfill(
+        json={"name": "f143.png"}))
     page.set_input_files("#npicf", noise_png(40, "f.png"))
     page.locator("#npics .pv").first.wait_for(timeout=60000)
     snap("14-feedback-picture")
     with page.expect_request("**/api/new") as rq:
         fill_create()
-    if len(json.loads(rq.value.post_data).get("pngs") or []) != 1:
+    if json.loads(rq.value.post_data).get("pics") != ["f143.png"]:
         raise SystemExit("#143 picture not sent")
     page.wait_for_selector("#sent", state="visible")
     snap("14-help-sent")
