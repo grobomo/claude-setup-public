@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Tests tools/board list order (#145): per column by
+# priority (field, then P label, else 3), then pinned,
+# then number. Fake GraphQL page, no network.
+# Usage: bash tests/test_board_rank.sh
+set -u
+SRC=$(cd "$(dirname "$0")/.." && pwd)
+python3 -I - "$SRC/tools/board" <<'PY'
+import importlib.machinery, importlib.util, io, sys
+from contextlib import redirect_stdout
+ld = importlib.machinery.SourceFileLoader("board", sys.argv[1])
+b = importlib.util.module_from_spec(
+    importlib.util.spec_from_loader("board", ld))
+ld.exec_module(b)
+def node(n, st, labels=(), prio=None):
+    f = [{"name": prio, "field": {"name": "Priority"}}] if prio else []
+    f.append({"name": "P0", "field": {"name": "Other"}})
+    return {"id": str(n), "updatedAt": "x",
+            "fieldValueByName": {"name": st},
+            "content": {"number": n, "title": "t%d" % n,
+                        "state": "OPEN",
+                        "labels": {"nodes": [{"name": l} for l in labels]},
+                        "issueFieldValues": {"nodes": f}}}
+NODES = [node(1, "Queued"), node(2, "Queued", ["pinned"]),
+         node(3, "Queued", ["P1"]), node(4, "Queued", prio="P2"),
+         node(5, "Queued", ["P0"], prio="P4"),
+         node(6, "Now", prio="P4"), node(7, "Queued", ["pinned", "P1"])]
+seen = []
+class B(b.Board):
+    def __init__(self): self._status = ("p", "f", {"Now": "a", "Queued": "b"})
+    def project_query(self, body, args=()):
+        seen.append(body)
+        return {"items": {"pageInfo": {"hasNextPage": False}, "nodes": NODES}}
+out = io.StringIO()
+with redirect_stdout(out):
+    B().list(["Now", "Queued"])
+got = [l.split()[0] for l in out.getvalue().splitlines()]
+want = ["#6", "#7", "#3", "#4", "#2", "#1", "#5"]
+ok = got == want and "issueFieldValues" in seen[0]
+print(("PASS" if ok else "FAIL") + "  BR1 order: column, prio, pinned, number:", got)
+r = b.rank_of({"labels": {"nodes": [{"name": "P2"}]}})
+ok2 = r == {"prio": 2, "pin": False} and b.rank_of({}) == {"prio": 3, "pin": False}
+print(("PASS" if ok2 else "FAIL") + "  BR2 rank_of: P label, default 3:", r)
+sys.exit(0 if ok and ok2 else 1)
+PY

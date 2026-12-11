@@ -201,11 +201,19 @@ check "17b one Claude or none: no count warning" '[[ "$out" != *"Claude sessions
 out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18 two Claudes: warned with pids" '[[ "$out" == *"WARNING: 2 Claude sessions running"*"$A1"* && "$out" == *"$A2"* ]]'
 check "18b normal memory (real meminfo, 150 MB limit lowered to 1): no low warning" '[[ "$(MEM_WARN_MB=1 PROJECT_DIR=$T/p BOARD_CMD="" sh "$F" </dev/null)" != *"low memory"* ]]'
+out=$(OWN_UID=99999 PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
+check "18d other user's Claudes: listed, no count warning" '[[ "$out" != *"Claude sessions running"* && "$out" == *"Other users"*"$A1"*"$A2"* ]]'
 kill $A1 $A2 2>/dev/null
 "$T/$CLAUDE_COMM" -c '"$0" -c "sleep 20; true"; true' & A3=$!; sleep 1
 out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
 check "18c Claude + its own Claude child: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
 pkill -P $A3 2>/dev/null; kill $A3 2>/dev/null
+# claude binary run as ugrep: same comm, argv0 ugrep -> not a session.
+(exec -a ugrep "$T/$CLAUDE_COMM" -c 'sleep 20; true') & A4=$!
+(exec -a "$T/$CLAUDE_COMM" "$T/$CLAUDE_COMM" -c 'sleep 20; true') & A5=$!; sleep 1
+out=$(PROJECT_DIR=$T/p BOARD_CMD='' sh "$F" </dev/null)
+check "18e Claude + claude-as-ugrep: no count warning" '[[ "$out" != *"Claude sessions running"* ]]'
+kill $A4 $A5 2>/dev/null
 
 # 19 (#78 step 4): big context before an idle stop -> one restart ask
 mk_tr() { printf '{"type":"user"}\n{"message":{"usage":{"input_tokens":5,"cache_read_input_tokens":%s,"cache_creation_input_tokens":0}}}\n' "$2" > "$1"; }

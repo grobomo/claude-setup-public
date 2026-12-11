@@ -33,7 +33,7 @@ elif p.startswith("repos/o/r/issues?"):
                "updated_at": "2026-01-01T00:00:00Z"}]
              if os.path.exists(os.environ.get("GH_NEW", "/nonexistent")) else [])
     print(json.dumps(extra + [
-      {"number": 1, "title": "old next", "labels": [], "comments": 1, "updated_at": "2026-01-01T00:00:00Z",
+      {"number": 1, "title": "old next", "labels": [{"name": "pinned"}] if os.path.exists(os.environ.get("GH_NEW", "") + "_pin") else [], "comments": 1, "updated_at": "2026-01-01T00:00:00Z",
        "issue_field_values": [{"issue_field_id": 51030419, "issue_field_name": "Priority",
                                "single_select_option": {"name": "P3"}}]},
       {"number": 2, "title": "needs you", "labels": [], "updated_at": "2026-01-02T00:00:00Z"},

@@ -1113,6 +1113,22 @@ def closed_issues(fresh=False):
     return c["d"]
 
 
+PIN = "pinned"  # #145: label; pins follow the user to any device
+
+
+def set_pin(num, on):
+    """#145: add or remove the "pinned" label (made on first use)."""
+    if on:
+        try:
+            gh(f"repos/{REPO}/labels/{PIN}")
+        except RuntimeError:
+            gh("-X", "POST", f"repos/{REPO}/labels", "-f", "name=" + PIN,
+               "-f", "color=888888", "-f", "description=Kept at the top of the todo app")
+        gh("-X", "POST", f"repos/{REPO}/issues/{num}/labels", "-f", "labels[]=" + PIN)
+    else:
+        gh("-X", "DELETE", f"repos/{REPO}/issues/{num}/labels/{PIN}")
+
+
 def issue_list(fresh=False, done=False):
     st = board(full=True)
     asks, issues = github_lists(fresh)
@@ -1129,6 +1145,7 @@ def issue_list(fresh=False, done=False):
                      "dot": ask or s == "Waiting on user", "lc": lc,
                      "p": prio(i.get("labels", []), i),  # #134: shown left of the title
                      "new": new,  # #149: first in Queued, tagged
+                     "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
                      "k": (ORDER.get(s, ORDER["Queued"]), not new,
                            prio(i.get("labels", []), i)),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
@@ -1138,9 +1155,9 @@ def issue_list(fresh=False, done=False):
     if done:  # #161: closed issues last, newest first, never red
         rows += [{"n": i["number"], "title": i["title"], "status": "Done",
                   "dot": False, "lc": 0, "p": prio(i.get("labels", []), i),
-                  "new": False, "b": (i.get("body") or "")[:2000]}
+                  "new": False, "pin": False, "b": (i.get("body") or "")[:2000]}
                  for i in closed_issues(fresh) if "pull_request" not in i]
-    return [{k: r[k] for k in ("n", "title", "status", "dot", "lc", "p", "new", "b")} for r in rows]
+    return [{k: r[k] for k in ("n", "title", "status", "dot", "lc", "p", "new", "pin", "b")} for r in rows]
 
 
 # #126: the app polls the open issue every 5 s. Tabs share this cache;
@@ -1230,7 +1247,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark"><h1>Claude todo<span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="showdone"> Show done issues (closed ones, at the end; search finds them)</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="showdone"> Show done issues (closed ones, at the end; search finds them)</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -1251,8 +1268,9 @@ h1{font-size:1.2em;display:flex;align-items:center}#hicons{flex:1;display:flex;j
 #usage{display:block;font-size:.8em;opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 #schart{width:100%;max-width:40em;display:block}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 #cstat{font-size:.8em;opacity:.65;margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere}
-#new,#refresh,#gear{font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden]{display:none}
-ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#list li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap{background:#0004;transition:none}
+#new,#refresh,#gear{font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}
+ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);margin:0;box-shadow:0 .3em .5em -.4em rgba(0,0,0,.4)}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}.pin svg{width:1em;height:1em;vertical-align:-.15em}
+#list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:#0004;transition:none}
 .dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:.75em;padding:0 .3em;border:1px solid var(--muted);border-radius:.3em;align-self:center}
 li.grp{padding:1em .4em .3em;font-weight:bold;font-size:.85em;opacity:.7}
 #modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;background:#0008}
@@ -1292,7 +1310,8 @@ padding:.15em .2em;font-size:.85em;white-space:nowrap}.re .on{background:var(--c
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid #2f7cf6}body.dark #chatlog .c.claude{background:#2e3540}#chatlog button.quote{margin-left:.6em;font-size:.85em;padding:0 .5em}
 #q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
-#ksend,#qsend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}#newchat{margin-top:.6em}"""
+#ksend,#qsend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}#newchat{font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
+#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}#todolink{font-size:.7em}body.embed #chathdr nav{display:none}"""
 
 JS = r"""(function(){
 var T=document.body.dataset.token,cur=0;
@@ -1325,10 +1344,19 @@ function show(d){
  // #127 (2026-12-10): red = any unread Claude comment, any column.
  // First load of this rule: cards outside "Needs you" count as read.
  if(!localStorage.getItem("seen2")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem("seen"+i.n,String(i.lc))});localStorage.setItem("seen2","1")}
- var L=$("list"),g;L.textContent="";d.forEach(function(i){
- var h=i.dot?"Needs you":(i.status||"Queued");if(h!=g){g=h;L.appendChild(el("li","grp",h))}var li=el("li");li.dataset.b=i.b||"";
+ var L=$("list"),Pn=$("pins"),g;L.textContent="";Pn.textContent="";
+ // #145: pinned cards sit in a sticky block on top, list order kept
+ var pd=d.filter(function(i){return i.pin});Pn.hidden=!pd.length;if(pd.length)Pn.appendChild(el("li","grp","Pinned"));
+ d.forEach(function(i){var pin=i.pin&&i.status!="Done";var T_=pin?Pn:L;
+ var h=i.dot?"Needs you":(i.status||"Queued");if(!pin&&h!=g){g=h;L.appendChild(el("li","grp",h))}var li=el("li");li.dataset.b=i.b||"";
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));
- li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};L.appendChild(li)});filter()}
+ if(i.status!="Done")li.appendChild(pinb(i));
+ li.onclick=function(){li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);open_(i.n,i.title)};T_.appendChild(li)});filter()}
+// #145: pin button (right side). Saved as a GitHub label by the server.
+function pinsvg(){var N="http://www.w3.org/2000/svg",s=document.createElementNS(N,"svg"),q=document.createElementNS(N,"path");s.setAttribute("viewBox","0 0 16 16");s.setAttribute("aria-hidden","true");q.setAttribute("fill","currentColor");q.setAttribute("d","M10 1l5 5-2 1-3 3 .5 4L9 15l-3-3-4 4-1-1 4-4-3-3 1-1.5 4 .5 3-3z");s.appendChild(q);return s}
+function pinb(i){var b=el("button","pin"+(i.pin?" on":""));b.appendChild(pinsvg());b.title=i.pin?"Unpin":"Pin to top";b.setAttribute("aria-label",b.title);
+ b.onclick=function(e){e.stopPropagation();b.disabled=true;fetch("api/pin",{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({n:i.n,on:!i.pin,token:T})}).then(function(r){if(!r.ok)throw r.status;load(true)}).catch(function(s){b.disabled=false;$("cstat").textContent="pin failed ("+s+")"})};return b}
 function filter(){$("sclr").hidden=!$("sq").value;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
  else{var v=!q||(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0;li.hidden=!v;if(v)n++}}if(g)g.hidden=!n}
@@ -1617,10 +1645,12 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Receptionist</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" data-repo="{repo}" class="dark chat"><h1>Receptionist</h1><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
+<body data-token="{token}" data-repo="{repo}" class="dark chat"><header id="chathdr"><h1>Receptionist<span id="hicons"><button id="newchat" title="New chat" aria-label="New chat">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1>
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
+<nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label></div></div>
 <div id="chatlog"></div><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
-<button id="qsend">Ask</button> <button id="newchat">New chat</button><p id="msg"></p><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
+<button id="qsend">Ask</button><p id="msg"></p><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
 if(/[?&]embed=1/.test(location.search))document.body.classList.add("embed");// #142
@@ -1638,8 +1668,8 @@ function quote(t){var q=t.replace(/\s+/g," ").trim();if(q.length>200)q=q.slice(0
  $("q").value="> "+q+"\n"+$("q").value.replace(/^> .*\n/,"");$("q").focus()}
 function add(who,t,at){var d=document.createElement("div");d.className="c "+who;
  var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);
- if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};s.appendChild(b)}
- d.appendChild(links(t));$("chatlog").appendChild(d);d.scrollIntoView()}
+ d.appendChild(links(t));
+ if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below$("chatlog").appendChild(d);d.scrollIntoView()}
 function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("user",q);$("q").value="";
  $("qsend").disabled=true;$("msg").textContent="thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -1659,6 +1689,9 @@ function history(){if(!sid)return poll();Promise.all([J("api/chat/history/"),J("
  L.forEach(function(x){if(x.t){add("user",x.t.q);add("claude",x.t.a)}else add("update",x.e.text,x.e.at)});
  shown=a[1].events.length}).catch(function(){}).then(poll)}
 history();setInterval(poll,20000);
+// #144: gear -> settings (dark mode, same key as the todo page)
+$("darkmode").checked=localStorage.getItem("mode")!="light";$("darkmode").onchange=function(){document.body.classList.toggle("dark",this.checked);localStorage.setItem("mode",this.checked?"dark":"light")};
+$("gear").onclick=function(){$("setmodal").hidden=false};$("setclose").onclick=function(){$("setmodal").hidden=true};
 $("newchat").onclick=function(){sid="";shown=0;localStorage.removeItem("sid");$("chatlog").textContent="";$("msg").textContent="new conversation"};
 $("qsend").onclick=ask;
 $("q").onkeydown=function(e){if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();ask()}}})();"""
@@ -1740,7 +1773,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
-                             "/api/edit", "/api/delete", "/api/picture", "/api/active"):
+                             "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -1821,6 +1854,16 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path in ("/api/edit", "/api/delete"):  # #102: ... menu
             code, res = edit_or_delete(self.path == "/api/delete", d)
             return self.out(code, json.dumps(res))
+        if self.path == "/api/pin":  # #145
+            num, on = d.get("n"), d.get("on")
+            if not isinstance(num, int) or isinstance(num, bool) or not isinstance(on, bool):
+                return self.out(400, '{"error":"bad pin"}')
+            try:
+                set_pin(num, on)
+            except RuntimeError as e:
+                if on or "404" not in str(e):  # unpin of an unpinned issue: fine
+                    return self.out(502, json.dumps({"error": str(e)}))
+            return self.out(200, '{"ok":true}')
         if self.path == "/api/react":  # #69: emoji reaction on a comment
             num, cid, what = d.get("n"), d.get("id"), d.get("content")
             if what not in REACTIONS or not isinstance(num, int) or not (

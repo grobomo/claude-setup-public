@@ -67,15 +67,26 @@ swp=$(awk '/^SwapTotal/ {t=$2} /^SwapFree/ {f=$2} END {if (t) print int((t-f)/10
 if [ -n "$mem" ] && [ "$mem" -lt "${MEM_WARN_MB:-150}" ]; then
   echo "  WARNING: low memory. Avoid heavy work (dnf, wide greps); check: pgrep -a claude"
 fi
-cl=""
+cl=""; ot=""
 for p in /proc/[0-9]*; do
   [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
   [ "$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)" = daemon ] && continue
+  # The claude binary also serves as ugrep (grep in the Bash tool):
+  # same comm, other argv0. Only argv0 "claude" is a session.
+  a0=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 1p)
+  [ "${a0##*/}" = "${CLAUDE_COMM:-claude}" ] || continue
   # A child of a Claude (helper it spawns) is not a second session.
   pp=$(awk '/^PPid:/ {print $2}' "$p/status" 2>/dev/null)
   [ "$(cat "/proc/$pp/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] && continue
+  # Other users' Claudes (claude2 test runs, #107) use RAM but are
+  # not mine to stop: list them, do not warn. Env (tests): OWN_UID.
+  u=$(awk '/^Uid:/ {print $2}' "$p/status" 2>/dev/null)
+  if [ "$u" != "${OWN_UID:-$(id -u)}" ]; then
+    ot="$ot ${p#/proc/}($(id -nu "$u" 2>/dev/null || echo "$u"))"; continue
+  fi
   cl="$cl ${p#/proc/}"
 done
+[ -n "$ot" ] && echo "- Other users' Claude sessions (not mine, info only):$ot"
 n=$(echo "$cl" | wc -w)
 if [ "$n" -gt 1 ]; then
   echo "  WARNING: $n Claude sessions running (pids:$cl). RAM fits one: ask the user which to keep."

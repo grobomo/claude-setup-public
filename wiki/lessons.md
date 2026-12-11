@@ -1842,3 +1842,46 @@ unauthenticated command execution).
 - Want: 127.0.0.1 only, with a token.
 - comms-app already refuses to bind
   0.0.0.0 (serve-comms-app.py).
+
+## Lesson: pgrep -f finds its own loop (#52)
+A wait loop on `pgrep -f 'tools/ship'`
+never ended: the waiting shell's own
+command line contains "tools/ship".
+- Fix: `pgrep -f '[t]ools/ship'`: the
+  pattern no longer matches itself.
+- Or wait on a PID or a lock file.
+
+## Lesson: one binary, many names (#107)
+"2 Claude sessions running" was false:
+- `grep` in Claude Code's Bash tool is
+  the claude binary run as ugrep: same
+  /proc/PID/comm ("claude").
+- claude2's test run is another user.
+- Fix: also check argv[0] (first word
+  of /proc/PID/cmdline) and the Uid:
+  line of /proc/PID/status.
+- See: `tr '\0' ' ' </proc/N/cmdline`
+
+## Lesson: issue fields in GraphQL (#145)
+The Priority issue field is readable
+in the board's own GraphQL query:
+- `issueFieldValues(first:10){nodes{`
+  `...on IssueFieldSingleSelectValue`
+  `{name field{...on`
+  `IssueFieldSingleSelect{name}}}}}`
+- It is a union: ask per value type.
+- Find such fields by introspection:
+  `{__type(name:"Issue")`
+  `{fields{name}}}`
+- Cost: extra connections add points;
+  fetch them only where needed (list).
+
+## Lesson: grep tests miss JS syntax (#145)
+An edit left `var function f()` in
+app.js; all 258 string tests passed.
+- No node here: the only JS parse is
+  CI's browser run (pageerror = fail).
+- Read the edited lines back, not only
+  the test summary.
+- Restart the live app only after CI
+  is green, not right after the ship.

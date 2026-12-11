@@ -34,6 +34,7 @@ issue TAB last-note-epoch), QA_HOURS, QA_NOTE_HOURS.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -162,13 +163,16 @@ class Board:
             die(f"project {self.c['PROJECT']} not found for {owner}")
         return proj
 
-    def items(self):
-        """All cards as {id, status, title, content: {number}}, 100 per query."""
+    def items(self, rank=False):
+        """All cards as {id, status, title, content: {number}}, 100 per query.
+        rank (#145): also "prio" (Priority field, then P label, else 3)
+        and "pin" (label "pinned"), for list order."""
         out, after = [], None
         while True:
             page = self.project_query(
                 "items(first:100" + (",after:$a" if after else "") + "){pageInfo{hasNextPage endCursor}"
-                " nodes{id updatedAt content{...on Issue{number title state} ...on DraftIssue{title}}"
+                " nodes{id updatedAt content{...on Issue{number title state" + (RANK_Q if rank else "") + "}"
+                " ...on DraftIssue{title}}"
                 ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}}}',
                 [("a", after)] if after else [])["items"]
             for i in page["nodes"]:
@@ -178,6 +182,8 @@ class Board:
                             "status": norm_status((i.get("fieldValueByName") or {}).get("name")),
                             "state": c.get("state"),  # OPEN / CLOSED (issues only)
                             "content": {"number": c.get("number")} if c.get("number") else {}})
+                if rank:
+                    out[-1].update(rank_of(c))
             if not page["pageInfo"]["hasNextPage"]:
                 return out
             after = page["pageInfo"]["endCursor"]
@@ -292,12 +298,32 @@ class Board:
 
     def list(self, statuses):
         want = [self.option(s)[0] for s in statuses] if statuses else None
-        rows = [i for i in self.items() if want is None or i["status"] in want]
+        rows = [i for i in self.items(rank=True) if want is None or i["status"] in want]
         names = list(dict.fromkeys(norm_status(k) for k in self.status_field()[2]))
         order = {k: n for n, k in enumerate(want or names + [QUEUED])}
-        rows.sort(key=lambda i: (order.get(i.get("status"), 99), i.get("content", {}).get("number", 0)))
+        # #145: in each column: priority, then pinned, then number
+        rows.sort(key=lambda i: (order.get(i.get("status"), 99), i.get("prio", 3),
+                                 not i.get("pin"), i.get("content", {}).get("number", 0)))
         for i in rows:
             print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}")
+
+
+# #145: labels + Priority issue field, only for `list` (GraphQL cost)
+RANK_Q = (" labels(first:20){nodes{name}} issueFieldValues(first:10){nodes{"
+          "...on IssueFieldSingleSelectValue{name field{...on IssueFieldSingleSelect{name}}}}}")
+
+
+def rank_of(c):
+    """#145: {"prio": 0-4, "pin": bool} from an Issue node (same rule
+    as comms-app prio(): Priority field, then a P0-P4 label, else 3)."""
+    names = [l.get("name") or "" for l in ((c.get("labels") or {}).get("nodes") or [])]
+    p = None
+    for v in (c.get("issueFieldValues") or {}).get("nodes") or []:
+        if ((v or {}).get("field") or {}).get("name") == "Priority" and re.fullmatch(r"P[0-4]", v.get("name") or ""):
+            p = int(v["name"][1])
+    if p is None:
+        p = next((int(n[1]) for n in names if re.fullmatch(r"P[0-4]", n)), 3)
+    return {"prio": p, "pin": "pinned" in names}
 
 
 def qa_rows():

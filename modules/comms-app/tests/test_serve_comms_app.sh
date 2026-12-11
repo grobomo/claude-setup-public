@@ -49,9 +49,9 @@ check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[
 check "RF1 refresh: fresh list drops in, bottom first, off with reduce motion (#133)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"show(d);if(fresh)drop()})}"* && "$J" == *"animationDelay=(n-1-i)*150"* && "$J" == *"c++<5)"* && "$C" == *".drop{animation:drop .55s ease-in backwards}"* && "$C" == *"@media (prefers-reduced-motion:reduce){.drop{animation:none}}"* ]]'
 check "RF2 pull-down reload = fresh drop; status lines fall too (#133)" 'J=$(curl -s $U/app.js); [[ "$J" == *"load(nav&&nav.type==\"reload\"?1:0)"* && "$J" == *"var A=[\$(\"usage\"),\$(\"cstat\")].concat("* ]]'
 check "SR1 no magnifier button: search bar always there (#86)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" != *"id=\"search\""* && "$J" != *"\$(\"search\")"* && "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"gear\""* ]]'
-check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><div id=\"cstat\"></div><ul id=\"list\">"'
+check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><div id=\"cstat\"></div><ul id=\"pins\" hidden></ul><ul id=\"list\">"'
 check "SR3 search matches issue text too (body, max 2000 chars) (#86)" 'J=$(curl -s $U/app.js); [ "$(echo "$out" | python3 -c "import json,sys; d={i[\"n\"]:i for i in json.load(sys.stdin)}; print(d[4][\"b\"][:13], len(d[4][\"b\"]), d[1][\"b\"])")" = "Zebra details 2000 " ] && [[ "$J" == *"li.dataset.b=i.b"* && "$J" == *"(li.textContent+\" \"+(li.dataset.b||\"\")).toLowerCase().indexOf(q)"* ]]'
-check "SR4 typing filters by #n/title, hides empty groups; reload keeps filter" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"sq\").oninput=filter"* && "$J" == *"function filter(){"* && "$J" == *"toLowerCase().indexOf(q)"* && "$J" == *"L.appendChild(li)});filter()"* ]]'
+check "SR4 typing filters by #n/title, hides empty groups; reload keeps filter" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"sq\").oninput=filter"* && "$J" == *"function filter(){"* && "$J" == *"toLowerCase().indexOf(q)"* && "$J" == *"T_.appendChild(li)});filter()"* ]]'
 n0=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list; n1=$(grep -c . "$T/calls")
 check "SR6 list cached: a 2nd load within 20 s asks GitHub nothing (#86)" '[ "$n1" = "$n0" ]'
 curl -s -o /dev/null $U/api/list?fresh=1; n2=$(grep -c . "$T/calls")
@@ -80,7 +80,7 @@ check "TT3 css: fixed lower right, under sheets" 'curl -s $U/app.css | grep -q "
 check "TT4 break: top.js is JS, near path 404" '[ "$(curl -s -o /dev/null -w "%{content_type}" $U/top.js)" = "text/javascript; charset=utf-8" ] && [ "$(curl -s -o /dev/null -w "%{http_code}" $U/top.jsx)" = 404 ]'
 check "SW1 swipe down closes all three sheets (#91)" 'J=$(curl -s $U/app.js); [[ "$J" == *"swipe(\"box\",\"close\")"* && "$J" == *"swipe(\"newbox\",\"newclose\")"* && "$J" == *"swipe(\"setbox\",\"setclose\")"* ]]'
 check "SW2 only when scrolled to top; past 138px (90 + 0.5 in, #124) it closes, else snaps back" 'J=$(curl -s $U/app.js); [[ "$J" == *"function swipe("*"scrollTop>0"*"dy>138"*".click()"* && "$J" == *"style.transform=\"\""* ]]'
-check "TF1 tapped issue darkens for half a second (#93)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"li.classList.add(\"tap\");setTimeout(function(){li.classList.remove(\"tap\")},500)"* && "$C" == *"#list li.tap{background:"* ]]'
+check "TF1 tapped issue darkens for half a second (#93)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"li.classList.add(\"tap\");setTimeout(function(){li.classList.remove(\"tap\")},500)"* && "$C" == *"#list li.tap,#pins li.tap{background:"* ]]'
 check "Z1 sheets paint above list labels (opacity layers) (#92)" 'curl -s $U/app.css | grep -q "#modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;"'
 check "HB1 header buttons: same square box, centered icon (#90)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#new,#refresh,#gear{font-size:1.6em;"*"width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center"* ]]'
 check "HB2 header icons in one group, centered in the free space, no right pile (#162)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); [[ "$P" == *"<h1>Claude todo<span id=\"hicons\"><button id=\"refresh\""*"</svg></button></span></h1>"* && "$C" == *"h1{font-size:1.2em;display:flex;align-items:center}#hicons{flex:1;display:flex;justify-content:center;gap:.9em}"* && "$C" != *"padding-right:12.5em"* && "$C" != *"#new{right:"* ]]'
@@ -90,7 +90,7 @@ check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS 
 check "G3 #127: dot if Claude's newest unseen (any column); open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.lc&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?\"dot\":\"nodot\""* && "$J" == *"function open_(n,t,st){seen(n);"* && "$J" == *"onclick=function(){seen(cur);"* ]]'
 check "G3b #127: first load marks cards outside Needs you read" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(!localStorage.getItem(\"seen2\")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem(\"seen\"+i.n,String(i.lc))});localStorage.setItem(\"seen2\",\"1\")}"* ]]'
 check "G3c #131: good edit and reply clear box and draft" 'J=$(curl -s $U/app.js); [[ "$J" == *"function cleared(n){\$(\"text\").value=\"\";localStorage.removeItem(\"draft\"+n);"* && "$J" == *"Send\";cleared(n);post(\"api/edit\""* && "$J" == *"\"sent\";cleared(n);"* ]]'
-check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var h=i.dot?\"Needs you\":(i.status||\"Queued\");if(h!=g)"* && "$J" != *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
+check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var h=i.dot?\"Needs you\":(i.status||\"Queued\");if(!pin&&h!=g)"* && "$J" != *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
 check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead,#shead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
@@ -216,6 +216,9 @@ check "PC7 page: picture icon button, multi file input, paste, preview, max 5" '
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
 check "C1b /chat: floating back to todos, bottom right under the top button, page padded (#98)" 'curl -s $U/chat | grep -q "id=\"chatback\" href=\"./\"" && curl -s $U/app.css | grep -q "#chatback{position:fixed;right:1em;bottom:1.5em" && curl -s $U/app.css | grep -q "body.chat{padding-bottom:8em}body.chat #totop{bottom:5em}"'
+check "C1c /chat: sticky header with title, subtitle, New chat +, gear, todos+wiki links (#144)" 'P=$(curl -s $U/chat); H=${P#*<header id=\"chathdr\">}; H=${H%%</header>*}; [[ "$H" == *"Receptionist"* && "$H" == *"<small>"* && "$H" == *"id=\"newchat\""* && "$H" == *"id=\"gear\""* && "$H" == *"id=\"todolink\" href=\"./\""* && "$H" == *"id=\"wikilink\" href=\"wiki/\""* ]] && grep -q "#chathdr{position:sticky;top:0" "$S"'
+check "C1d /chat: gear opens settings with dark mode, same key as todo page; nav hidden when embedded (#144)" 'curl -s $U/chat | grep -q "id=\"setmodal\" hidden" && curl -s $U/chat | grep -q "id=\"darkmode\"" && curl -s $U/chat.js | grep -q "\$(\"gear\").onclick" && curl -s $U/chat.js | grep -q "localStorage.setItem(\"mode\"" && grep -q "body.embed #chathdr nav{display:none}" "$S"'
+check "C1e chat.js: reply button after the message text, not in the label (#144)" 'J=$(curl -s $U/chat.js); [[ "$J" == *"d.appendChild(links(t));"*"d.appendChild(b)"* && "$J" != *"s.appendChild(b)"* ]]'
 ch() { curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/chat; }
 rm -f "$CL_ARGS"
 out=$(ch '{"text":"hi","token":"wrong"}')
@@ -476,7 +479,7 @@ printf '{"name":"claude2","time":%s,"text":"x"}' $((now-3600)) > "$T/st2/claude2
 echo 'not json' > "$T/st/status/bad.json"; echo '{"name":"q"}' > "$T/st2/half.json"
 idle=$(date -d @$((now-3600)) +%H:%M)
 check "CS1 status: fresh line, idle line from extra dir, bad files skipped (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": [\"claude: Running tests\", \"claude2: idle since $idle\"]}" ]'
-check "CS2 status line under the search bar, text only, on the usage timer (#132)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"</div><div id=\"cstat\"></div><ul id=\"list\">"* && "$J" == *"\$(\"cstat\").textContent="* && "$J" == *"function usage(){cstat();"* ]]'
+check "CS2 status line under the search bar, text only, on the usage timer (#132)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"</div><div id=\"cstat\"></div><ul id=\"pins\" hidden></ul><ul id=\"list\">"* && "$J" == *"\$(\"cstat\").textContent="* && "$J" == *"function usage(){cstat();"* ]]'
 printf '{"time":%s,"task":"#138  Investigating SSH"}' "$now" > "$T/st/status/claude.task"
 printf '{"time":%s,"task":"#9 old"}' "$now" > "$T/st2/claude2.task"
 check "CS4 task line first, step under it; idle hides task (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": [\"claude: #138 Investigating SSH\", \"  - Running tests\", \"claude2: idle since $idle\"]}" ]'
@@ -630,5 +633,26 @@ top=num(\"#help\",\"top\")*h; right=num(\"#help\",\"right\")*h
 assert h>=1.5 and abs(h-p)/p<=0.2, (h,p)
 assert abs(top-.4)<.05 and abs(right-.4)<.05, (top,right)
 "'
+# #145: pin issues (label "pinned", sticky block on top)
+pp() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/pin; }
+rm -f "$POSTED"
+out=$(pp '{"n":1,"on":true,"token":"wrong"}')
+check "PN1 pin, wrong token: 403, nothing posted" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
+out=$(pp "{\"n\":\"1/x\",\"on\":true,\"token\":\"$TOK\"}")
+o2=$(pp "{\"n\":1,\"on\":\"yes\",\"token\":\"$TOK\"}")
+o3=$(pp "{\"n\":true,\"on\":true,\"token\":\"$TOK\"}")
+check "PN2 pin, bad n or on: 400, nothing posted" '[ "$out$o2$o3" = 400400400 ] && [ ! -e "$POSTED" ]'
+out=$(pp "{\"n\":1,\"on\":true,\"token\":\"$TOK\"}")
+check "PN3 pin: pinned label added to issue 1" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/1/labels\".*labels\[\]=pinned" "$POSTED"'
+out=$(pp "{\"n\":1,\"on\":false,\"token\":\"$TOK\"}")
+check "PN4 unpin: label deleted" '[ "$out" = 200 ] && grep -q "\"DELETE\", \"repos/o/r/issues/1/labels/pinned\"" "$POSTED"'
+touch "$GH_NEW"_pin; pp "{\"n\":1,\"on\":true,\"token\":\"$TOK\"}" >/dev/null
+out=$(curl -s $U/api/list); rm -f "$GH_NEW"_pin
+check "PN5 list: pin true only for the pinned issue" 'echo "$out" | python3 -I -c "
+import json,sys
+d=json.load(sys.stdin); r=d if isinstance(d,list) else d[\"items\"]
+p={i[\"n\"]:i[\"pin\"] for i in r}
+assert p[1] is True and not any(v for k,v in p.items() if k!=1), p"'
+check "PN6 page: #pins above #list, pin button + sticky CSS" 'curl -s $U/ | grep -q "<ul id=\"pins\" hidden></ul><ul id=\"list\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"function pinb"* && "$J" == *"api/pin"* ]] && curl -s $U/app.css | grep -q "#pins{position:sticky"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
