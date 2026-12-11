@@ -1568,3 +1568,15 @@ in the chat into its files. Test both: the rule text and the data.
 - General: never check one read
   and act on another (TOCTOU:
   time of check vs time of use).
+
+## Lesson: a partial source looks like a default value (#141)
+- The list read status from a file
+  with only the active columns. Other
+  cards got no status and showed as
+  "Backlog": a real-looking default,
+  so no error anywhere.
+- Before using a data source, check
+  what it does NOT hold. Make a
+  missing key visible, not a default.
+- Test with every value (each column),
+  not only the common ones.

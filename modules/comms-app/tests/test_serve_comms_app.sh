@@ -569,6 +569,14 @@ check "LV3 issue cached: 2 reads in 5 s -> 1 GitHub read (#126)" '[ $((c1-c0)) -
 curl -s -o /dev/null -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"yes\",\"token\":\"$TOK\"}" $U/api/reply; curl -s -o /dev/null $U/api/issue/2; c2=$(grep -c "issues/2/comments" "$T/calls")
 check "LV4 a write clears the issue cache (#126)" '[ $((c2-c1)) -eq 1 ]'
 check "LV5 5 s issue poll; typing does not block it; open_ keeps the box for the same issue (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(liveIssue,5000)"* && "$J" == *"function open_(n,t,st){seen(n);if(n!=cur||\$(\"modal\").hidden){"* && "$J" != *"activeElement==\$(\"text\")"* ]]'
+# #141: Verify/Parked cards are not in the snapshot; the list reads
+# them from the other columns (board list), the snapshot wins.
+printf '#!/bin/sh\necho "#1 [Parked] p"\necho "#2 [Verify] stale"\n' > "$T/board"
+printf '#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"
+rm -f "$T/st/reception-board.txt"
+out=$(curl -s "$U/api/list?fresh=1")
+check "BG1 Parked card shows as Parked, not Backlog; snapshot wins (#141)" '[ "$(echo "$out" | python3 -c "import json,sys; print({i[\"n\"]:i[\"status\"] for i in json.load(sys.stdin)})")" = "{4: '"'"'Next'"'"', 2: '"'"'Waiting on user'"'"', 1: '"'"'Parked'"'"'}" ]'
+check "BG2 group order: Parked after Backlog, Backlog after Verify (#141)" 'grep -q "\"Verify\": 4, \"\": 5, \"Parked\": 6}" "$(dirname "$0")/../serve-comms-app.py"'
 check "CSP0 screenshot script: no wait_for_function (CSP blocks its eval; 3rd time, #120)" '! grep -q "wait_for_function(" "$(dirname "$0")/take-screenshots.py"' 
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

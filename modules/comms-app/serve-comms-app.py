@@ -51,7 +51,10 @@ def load_token():
 
 
 TOKEN = load_token()
-ORDER = {"Now": 0, "Waiting on user": 1, "Next": 2, "Inbox": 3}
+# Group order in the list (#141): Parked last, Backlog (no status)
+# just above it; an unknown status sorts with Backlog.
+ORDER = {"Now": 0, "Waiting on user": 1, "Next": 2, "Inbox": 3,
+         "Verify": 4, "": 5, "Parked": 6}
 # GitHub's reaction names (docs.github.com/en/rest/reactions)
 REACTIONS = ("+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes")
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
@@ -944,16 +947,21 @@ def status_lines():
     return out
 
 
-def board():
-    """{number: status} from the board snapshot ("#N [Status] title")."""
+def board(full=False):
+    """{number: status} from the board snapshot (active columns, kept
+    current by board moves). full: first the other columns (Inbox,
+    Verify, Parked; cached BOARD_MAX_AGE s); the snapshot wins. The list
+    needs full, or Verify and Parked cards all show as "Backlog" (#141)."""
     out = {}
+    lines = list(other_columns()) if full else []
     try:
-        for line in open(os.path.join(STATE, "board-snapshot.txt"), encoding="utf-8"):
-            m = re.match(r"#(\d+) \[([^\]]+)\]", line)
-            if m:
-                out[int(m.group(1))] = m.group(2)
+        lines += open(os.path.join(STATE, "board-snapshot.txt"), encoding="utf-8").read().splitlines()
     except OSError:
         pass
+    for line in lines:
+        m = re.match(r"#(\d+) \[([^\]]+)\]", line)
+        if m:
+            out[int(m.group(1))] = m.group(2)
     return out
 
 
@@ -1070,7 +1078,7 @@ def approvals():
 
 
 def issue_list(fresh=False):
-    st = board()
+    st = board(full=True)
     asks, issues = github_lists(fresh)
     rows = []
     for i in issues:
@@ -1082,7 +1090,7 @@ def issue_list(fresh=False):
         rows.append({"n": i["number"], "title": i["title"], "status": s,
                      "dot": ask or s == "Waiting on user", "lc": lc,
                      "p": prio(i.get("labels", []), i),  # #134: shown left of the title
-                     "k": (ORDER.get(s, 4), prio(i.get("labels", []), i)),
+                     "k": (ORDER.get(s, ORDER[""]), prio(i.get("labels", []), i)),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
