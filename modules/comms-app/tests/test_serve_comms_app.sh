@@ -46,6 +46,7 @@ check "PL1 rows carry the priority; drawn after the dot, before the title (#134)
 page=$(curl -s $U/)
 check "G1 list rows carry their board status (#87)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Next,Waiting on user,Next" ]'
 check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{position:absolute"'
+check "RF1 refresh: fresh list drops in, bottom first, off with reduce motion (#133)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"show(d);if(fresh)drop()})}"* && "$J" == *"animationDelay=Math.round((n-1-i)*s)"* && "$C" == *"#list>.drop{animation:drop .4s ease-in backwards}"* && "$C" == *"@media (prefers-reduced-motion:reduce){#list>.drop{animation:none}}"* ]]'
 check "SR1 no magnifier button: search bar always there (#86)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" != *"id=\"search\""* && "$J" != *"\$(\"search\")"* && "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"gear\""* ]]'
 check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><div id=\"cstat\"></div><ul id=\"list\">"'
 check "SR3 search matches issue text too (body, max 2000 chars) (#86)" 'J=$(curl -s $U/app.js); [ "$(echo "$out" | python3 -c "import json,sys; d={i[\"n\"]:i for i in json.load(sys.stdin)}; print(d[4][\"b\"][:13], len(d[4][\"b\"]), d[1][\"b\"])")" = "Zebra details 2000 " ] && [[ "$J" == *"li.dataset.b=i.b"* && "$J" == *"(li.textContent+\" \"+(li.dataset.b||\"\")).toLowerCase().indexOf(q)"* ]]'
@@ -400,7 +401,7 @@ printf '{"name":"claude2","time":%s,"text":"x"}' $((now-3600)) > "$T/st2/claude2
 echo 'not json' > "$T/st/status/bad.json"; echo '{"name":"q"}' > "$T/st2/half.json"
 idle=$(date -d @$((now-3600)) +%H:%M)
 check "CS1 status: fresh line, idle line from extra dir, bad files skipped (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": [\"claude: Running tests\", \"claude2: idle since $idle\"]}" ]'
-check "CS2 status line under the search bar, text only, on the usage timer (#132)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"</div><div id=\"cstat\"></div><ul id=\"list\">"* && "$J" == *"$(\"cstat\").textContent="* && "$J" == *"function usage(){cstat();"* ]]'
+check "CS2 status line under the search bar, text only, on the usage timer (#132)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"</div><div id=\"cstat\"></div><ul id=\"list\">"* && "$J" == *"\$(\"cstat\").textContent="* && "$J" == *"function usage(){cstat();"* ]]'
 rm -r "$T/st/status" "$T/st2"
 check "CS3 status: no dirs -> empty list (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": []}" ]' 
 # R: recent.md for the receptionist (#80): chats + active-card comments

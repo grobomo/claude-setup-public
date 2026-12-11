@@ -26,6 +26,10 @@ grep -q /home/u "$F" && bad "full path leaked" || ok
 hook '{"tool_name":"ToolSearch","tool_input":{"query":"x"}}'
 [ "$(txt)" = "Editing app.py" ] && ok || bad "kept: $(txt)"
 
+# Bash with no description: generic line, never a stale one
+hook '{"tool_name":"Bash","tool_input":{"command":"cat x"}}'
+[ "$(txt)" = "Running a command" ] && ok || bad "nodesc: $(txt)"
+
 long=$(printf 'a%.0s' $(seq 1 200))
 hook "{\"tool_name\":\"Bash\",\"tool_input\":{\"description\":\"$long\"}}"
 [ "$(txt | wc -c)" = 81 ] && ok || bad "cut to 80"

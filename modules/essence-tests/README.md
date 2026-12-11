@@ -21,6 +21,12 @@ Plan: [essence-transfer-tests](../../wiki/plans/essence-transfer-tests.md)
   run folder. Denies `git push`, `gh`, `sudo`, `dnf install`.
   `remote-run-claude-task.sh` is its helper on HOST.
   HOST needs python3, timeout, cksum and a logged-in claude.
+- `pack-essence-runs-for-local-user.sh OUT.tar [TASK.md...]`: the
+  same BARE and ESSENCE run dirs, for a second user on THIS server
+  (#107) instead of ssh: one tar with the runs, the helper and
+  `drive-essence-runs.sh SHARED` (runs them one at a time, copies
+  traces and `progress.log` to SHARED, drops each run dir). Prints
+  the tar's sha256 so a gsu step can pin it. No secret: exit 1.
 
 ## First-time use
 1. Baseline: your own run, cut out of the session transcript
@@ -51,6 +57,8 @@ scan switched off, 3 fail: the break is caught).
 `bash tests/test_run_task_on_remote_claude.sh` (44 checks, fake ssh
 and claude; breaks caught: hooks kept, checks copied, no login
 copy-back).
+`bash tests/test_pack_essence_runs_for_local_user.sh` (11 checks,
+fake claude; breaks caught: bundle in the bare run, run dirs kept).
 
 ## Gotchas
 - A copied Claude login can be refreshed during the run; the old

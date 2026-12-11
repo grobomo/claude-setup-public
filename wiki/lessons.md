@@ -1466,3 +1466,31 @@ The receptionist said "I have not checked #118". A prompt rule
 ("check first") helps, but it can only check files it has. The
 fix that matters: the server puts the comments of every #N named
 in the chat into its files. Test both: the rule text and the data.
+
+## Lesson: `$(` inside a double-quoted test pattern runs a command (#132)
+- Bug: a check had `*"$(\"cstat\").textContent="*` inside
+  `eval`. The shell ran a command named `cstat` (error, empty
+  result), so the pattern shrank to `*.textContent=*` and the
+  check still passed for a wrong page.
+- Fix: escape it, `\$(`. Check: a mutant (wrong id) must fail.
+- Habit: treat any "command not found" in test output as a bug,
+  even when every check passes.
+
+## Lesson: a status line from tool descriptions needs a fallback (#132)
+- The status hook used each Bash call's `description`. Calls
+  without one kept the OLD line, so the app showed stale work.
+- Fix: no description -> "Running a command". And always give
+  Bash calls a description (it is the status the user sees).
+
+## Lesson: run `board verify` right after a ship (#130)
+- `board focus N` moves every other Now card to Next. Shipped
+  cards still in Now were bumped there and lost their QA date.
+- Habit: when a ship's CI is green, `tools/board verify N`
+  at once, before focusing the next card.
+
+## Lesson: alarm on a value that must keep moving (#130)
+- A mark that should advance every run (RCA 0001) failed
+  silently: the queue just looked quiet.
+- Pattern: compare it with the clock (age > a few run
+  intervals) and show the count in the status line. Cheap,
+  local, and catches "stuck" even when nothing new arrives.

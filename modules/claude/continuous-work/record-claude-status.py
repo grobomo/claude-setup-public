@@ -27,7 +27,8 @@ VERBS = {"Edit": "Editing", "Write": "Writing", "Read": "Reading",
 def status_text(tool, inp):
     """One short line for this tool call, or None to keep the old one."""
     if tool == "Bash":
-        return inp.get("description") or None
+        # no description: generic line, so an old one never lingers
+        return inp.get("description") or "Running a command"
     if tool in VERBS:
         name = os.path.basename(str(inp.get("file_path") or ""))
         return f"{VERBS[tool]} {name}" if name else None

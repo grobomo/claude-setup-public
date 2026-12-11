@@ -1037,6 +1037,9 @@ input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:va
 body.conv #modal{background:var(--bg)}
 body.conv #box{inset:0;border-radius:0;animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
+#list>.drop{animation:drop .4s ease-in backwards}
+@keyframes drop{from{transform:translateY(-100vh)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){#list>.drop{animation:none}}
 body.conv #close{float:left;border:0;background:none;font-size:1.8em;line-height:.8;padding:0 .5em 0 0;color:#2f7cf6}
 body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;padding:.45em .8em;margin:.35em 0;margin-left:auto;background:#2f7cf6;color:#fff}
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
@@ -1075,7 +1078,11 @@ function approve(){fetch("api/approvals").then(function(r){return r.json()}).the
  d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)})}).catch(function(){})}
 function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&!fresh)show(JSON.parse(c));
  fetch("api/list"+(fresh?"?fresh=1":"")).then(function(r){return r.json()}).then(function(d){
- localStorage.setItem("list",JSON.stringify(d));show(d)})}
+ localStorage.setItem("list",JSON.stringify(d));show(d);if(fresh)drop()})}
+// #133: fresh list drops in from above, bottom card first, <=1 s
+function drop(){var L=$("list").children,n=L.length,s=Math.min(40,600/Math.max(n,1));
+ for(var i=0;i<n;i++){L[i].classList.remove("drop");void L[i].offsetWidth;
+ L[i].style.animationDelay=Math.round((n-1-i)*s)+"ms";L[i].classList.add("drop")}}
 // #127: opening (or leaving) an issue marks Claude's newest comment seen
 function seen(n){(JSON.parse(localStorage.getItem("list")||"[]")).forEach(function(i){if(i.n==n)localStorage.setItem("seen"+n,String(i.lc))})}
 function show(d){

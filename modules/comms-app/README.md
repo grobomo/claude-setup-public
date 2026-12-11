@@ -8,6 +8,8 @@ box; answers go straight to GitHub (via `gh`) as you.
 The search bar above the list matches #n, title and issue text. The
 list is cached 20 s on the server (any write or the refresh button
 skips it), and the phone shows its last copy at once (#86).
+After a refresh tap the cards drop in from above, bottom card first,
+within 1 s; off when the phone asks for reduced motion (#133).
 
 Reachable only over WireGuard (modules/network/wireguard): it listens
 on 10.20.30.1:8080 only (BIND), and refuses to listen on all addresses.

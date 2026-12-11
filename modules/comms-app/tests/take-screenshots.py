@@ -32,6 +32,27 @@ def shots(page, mode):
     page.wait_for_selector("#approve button")
     if page.inner_text("#approve button") != "Approve: deploy-fleet":
         raise SystemExit("approve button: %r" % page.inner_text("#approve"))
+    # #133: refresh -> cards drop in, bottom first, all within 1 s;
+    # none with "reduce motion".
+    page.click("#refresh")
+    page.wait_for_selector("#list>.drop")
+    page.wait_for_timeout(150)
+    page.screenshot(path=os.path.join(out, f"{mode}-1b-refresh-drop.png"))
+    r = page.evaluate("(L=>[L.length,L.filter(e=>e.classList.contains("
+                      "'drop')).length,L.map(e=>parseInt(e.style"
+                      ".animationDelay)),getComputedStyle(L[0])"
+                      ".animationName])([...document.getElementById("
+                      "'list').children])")
+    n, nd, dl, an = r
+    if not (n > 1 and nd == n and dl[-1] == 0 and dl[0] <= 600
+            and dl == sorted(dl, reverse=True) and an == "drop"):
+        raise SystemExit("refresh drop: %r" % r)
+    page.emulate_media(reduced_motion="reduce")
+    an = page.evaluate("getComputedStyle(document.querySelector("
+                       "'#list>.drop')).animationName")
+    page.emulate_media(reduced_motion="no-preference")
+    if an != "none":
+        raise SystemExit("reduce motion still animates: %r" % an)
     page.click("#new"); snap("2-new-issue"); page.click("#newclose")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread")

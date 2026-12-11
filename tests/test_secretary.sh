@@ -262,5 +262,14 @@ $S "done" "$rid" "race reply" >/dev/null
 : > "$FAKE.posts"
 FAKE_POST_SLEEP=1 $S relay >/dev/null 2>&1 & FAKE_POST_SLEEP=1 $S relay >/dev/null 2>&1 & wait
 check "R1 two relays at once: one post" '[ "$(wc -l < "$FAKE.posts")" -eq 1 ]'
+# Stale mark (#130, RCA 0001): a since mark that stops moving must
+# show in status and warn in next; a working collect clears it.
+check "M1 fresh mark: stale marks 0" '[[ "$($S status)" == *", stale marks 0" ]]'
+python3 -c 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute("update meta set v=? where k=?",("2000-01-01T00:00:00Z","since:o/r"));c.commit()' "$SECRETARY_DB"
+err=$($S next 2>&1 >/dev/null)
+check "M2 old mark: status counts it, next warns" '[[ "$($S status)" == *", stale marks 1" ]] && [[ "$err" == *"WARNING: o/r since-mark"* ]]'
+check "M3 limit is configurable" '[[ "$(SECRETARY_STALE_MIN=99999999 $S status)" == *", stale marks 0" ]]'
+$S collect >/dev/null
+check "M4 collect moves the mark: alarm clears" '[[ "$($S status)" == *", stale marks 0" ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

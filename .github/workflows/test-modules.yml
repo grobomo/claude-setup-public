@@ -31,6 +31,8 @@ jobs:
       - run: bash modules/network/wireguard/tests/test_setup_wireguard_server.sh
       - run: shellcheck modules/comms-app/tests/*.sh
       - run: bash modules/comms-app/tests/test_serve_comms_app.sh
+      - run: shellcheck modules/essence-tests/pack-essence-runs-for-local-user.sh modules/essence-tests/tests/test_pack_essence_runs_for_local_user.sh
+      - run: bash modules/essence-tests/tests/test_pack_essence_runs_for_local_user.sh
       - run: for t in modules/claude/usage/tests/*.sh; do bash "$t" || exit 1; done
       - run: shellcheck tests/test_board.sh tests/test_ship.sh tests/test_secretary.sh tests/test_secretary_repos.sh tests/test_secretary_remind.sh tests/test_secretary_say.sh tests/test_secretary_reactions.sh tests/test_github_review_report.sh
       - run: shellcheck modules/monitoring/heartbeat/*.sh modules/monitoring/heartbeat/tests/*.sh

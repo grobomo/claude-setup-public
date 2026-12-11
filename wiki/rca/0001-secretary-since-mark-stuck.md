@@ -46,8 +46,12 @@ No alarm on a stale mark: the queue just looked quiet.
 - Done: this RCA process and the ship gate (#128, decision
   0038), so every fix asks "why" before it ships.
 - Done: tests above pin both causes.
-- To do (#130): stale-mark alarm, a secretary health
-  warning when a repo's `since:` mark is much older than the
-  newest comment GitHub reports.
+- Done (#130): stale-mark alarm. `secretary status` ends
+  with "stale marks N" (watched repos whose mark is older
+  than SECRETARY_STALE_MIN, default 30 min; collect runs
+  every 2 min) and `next` warns on stderr. It compares with
+  the clock, not with GitHub's newest comment: no extra API
+  calls, and it also fires on a quiet repo where the mark
+  is stuck.
 - Pattern to watch: long functions that reuse a short variable
   name for two meanings.
