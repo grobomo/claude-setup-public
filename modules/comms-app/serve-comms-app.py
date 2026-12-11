@@ -1354,7 +1354,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 
 CSS = """body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chipon:#e6efff}
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chipon:#2a3a52}
-html,body{overflow-x:hidden;max-width:100%;touch-action:pan-y pinch-zoom}
+html,body{overflow-x:clip;max-width:100%;touch-action:pan-y pinch-zoom}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
 body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}#totop span{display:none}#totop.wide{width:auto;padding:0 1em;border-radius:1.3em}#totop.wide span{display:inline;margin-right:.4em}body.list h1{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 -.5em;padding:.4em .5em}body.hashelp.list h1{margin-right:-.5em;padding-right:2.9em}body.list.sup #sbar{position:sticky;top:var(--hh,2.6em);z-index:4;background:var(--bg);padding:.3em 0}

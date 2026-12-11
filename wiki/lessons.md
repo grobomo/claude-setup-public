@@ -2059,3 +2059,6 @@ A watch that never ended (`done` stuck at 0) still produced no repeat messages, 
 
 ## Lesson: a hidden element measures 0 (#179)
 Auto-growing a text box sets its height from `scrollHeight`; if the box is still hidden (dialog not open yet), that is 0, and the box would shrink to nothing. Pattern: reset to the CSS default first and only set a height when the measured value is above 0.
+
+## overflow-x:hidden on html/body breaks position:sticky (#175)
+**Lesson:** `overflow-x:hidden` on `html,body` turns body into its own scroll box, so a `position:sticky` child sticks to body, which never scrolls, and the "sticky" header scrolls away. String tests passed; only the real-browser CI test caught it. Fix: `overflow-x:clip`, which hides sideways overflow without making a scroll box ([MDN overflow](https://developer.mozilla.org/en-US/docs/Web/CSS/overflow)). Check: after scrolling, the header's `getBoundingClientRect().top` is 0.
