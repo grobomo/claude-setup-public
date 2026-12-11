@@ -39,6 +39,7 @@ How the setup works today, in five points:
 ## Index
 
 - [Lessons (training manual)](lessons.md)
+- [UX principles for apps (read before building any UI)](ux-principles.md)
 - [TODO: moved to the project board](todo.md)
 - [Ideas and future projects](ideas.md)
 - [Root cause analyses: one page per bug](rca/README.md)
@@ -97,6 +98,7 @@ Decisions
 - [0039: sshd LoginGraceTime 30 -> 60](decisions/0039-ssh-login-grace-60.md)
 - [0040: claude may run as claude2, logged](decisions/0040-claude-as-claude2-logged.md)
 - [0041: one Queued column (Inbox + Next)](decisions/0041-queued-column.md)
+- [0042: claude2 works in a clone, sends PRs; Agent field on the board](decisions/0042-claude2-work-tracking.md)
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -166,6 +168,7 @@ Plans
 - [Feedback picture (#143)](plans/feedback-screenshot.md) -- building
 - [Measure the user's time managing work (#139)](plans/measure-user-management-time.md) -- building
 - [One Queued column (#141)](plans/queued-column.md) -- live
+- [claude2 does real work (#107)](plans/claude2-real-work.md) -- step 1 next
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

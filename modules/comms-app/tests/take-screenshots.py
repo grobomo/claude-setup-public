@@ -146,6 +146,31 @@ def shots(page, mode):
         raise SystemExit("#145 pin block shown while searching")
     snap("4d-pin-search"); page.fill("#sq", "")
     page.wait_for_selector("#pins li:has-text('old next')")
+    # #145 (508): a pin tap shows at once (before the server answers)
+    # and is undone when the server says no.
+    held = []
+    page.route("**/api/pin", lambda r: held.append(r))
+    B = "#pins li:has-text('old next') button.pin"
+    page.click(B)
+    page.wait_for_selector(B + ".busy")  # no eval (CSP0)
+    b = page.eval_on_selector(B, "e=>[e.classList.contains('on'),"
+                              "e.getAttribute('aria-pressed')]")
+    if b != [False, "false"]:
+        raise SystemExit("#145 pin tap not shown at once: %r" % (b,))
+    snap("4e-pin-busy")
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    if not held:
+        raise SystemExit("#145 pin request not sent")
+    held[0].fulfill(status=500, json={"error": "boom"})
+    page.wait_for_selector("#cstat:has-text('pin failed')")
+    b = page.eval_on_selector(B, "e=>[e.classList.contains('on'),"
+                              "e.classList.contains('busy')]")
+    if b != [True, False]:
+        raise SystemExit("#145 failed pin not undone: %r" % (b,))
+    page.unroute("**/api/pin")
     page.unroute("**/api/list*", pin1); page.reload()
     page.wait_for_selector("#list li")
     # #86: search bar always there; "zebra" is only in #4's text (body).

@@ -1,0 +1,28 @@
+# UX principles for apps I build
+
+Like [lessons.md](lessons.md), but for app and web design. Read it before building or changing any user interface (the comms app, artifact pages, anything with buttons). Each principle names the issue it came from and how to test it.
+
+## Every tap shows feedback within 100 ms (#145)
+
+A tap that changes nothing on screen for a second looks like a missed tap, so people tap again. Show the result at once ("optimistic UI"), then confirm with the server; undo the change and show an error if the server says no. While waiting, mark the control as busy (a pulse or a spinner). Skip the optimistic step for destructive or irreversible actions: show "working..." instead.
+
+Why 100 ms: the long-standing limit for a response to feel instant ([Nielsen via InformIT](https://www.informit.com/articles/article.aspx?p=1272554); [O'Reilly, High Performance Mobile Web, ch. 8](https://www.oreilly.com/library/view/high-performance-mobile/9781491912546/ch08.html); [Simon Hearne, optimistic UI](https://simonhearne.com/2021/optimistic-ui-patterns)).
+
+Community opinion (Reddit, not official docs): move the toggle to its new state first, then show the pending cue; a pending look close to the final look makes a failed save less jarring; tell screen readers the state too, e.g. `aria-pressed` ([r/webdev](https://reddit.com/r/webdev/comments/1lae6ql/toggle_switch_with_intermediate_loading_state/)).
+
+Test: in the browser test, hold the server response (Playwright `page.route` that does not answer yet) and check that the control changed anyway; then answer with an error and check it is undone. Example: the pin check in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
+
+## Respect "reduce motion" (#133)
+
+Every animation gets an off switch under `@media (prefers-reduced-motion:reduce)`. The feedback must still show without motion (a state or color change, not only a pulse).
+
+Test: emulate `reduced_motion="reduce"` and check `animationName` is `none`.
+
+## Phone first
+
+The user reads on a phone. Tap targets at least 44 px ([Apple HIG](https://developer.apple.com/design/tips)); no hover-only controls; nothing that needs a desktop.
+
+## Further reading
+
+- [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
+- [UX Project Checklist](https://github.com/orepras/uxchecklist.github.io) (community, open source).

@@ -977,6 +977,7 @@ works (it runs through the browser's debug channel, not page eval).
 Fix: poll with `evaluate` plus `wait_for_timeout`. Do not weaken the
 CSP (or use `bypass_csp`) just to please a test: the error proved the
 policy works.
+Update (#145): I wrote it a 4th time; guard test CSP0 (a grep for `wait_for_function(`) stopped the ship before push. Simplest fix: `page.wait_for_selector(SEL + ".busy")` -- locator waits run no page eval. A repeated mistake needs a test, not a better memory.
 
 ## Lesson: a label name is not the folder name (#83)
 `gh issue edit --add-label project:claude-setup` failed: "not found".
@@ -2010,3 +2011,6 @@ The gsu watcher's test used a fake secretary that accepted anything. When the re
 
 ## Lesson: delegate_to localhost runs on the CI container (#68)
 A task with `delegate_to: localhost` runs on the Ansible controller, which in CI is the bare job container. Every tool such a task calls (here openssl for the cert signing) must be installed in that container, not just on the managed hosts. Check: grep the roles for `delegate_to: localhost`, list the commands they run, and compare with the workflow's install line. The dry run (`--check`) did not catch it because it skips the signing step.
+
+## Lesson: pgrep -f matches its own shell (#161)
+A wait loop `while pgrep -f 'tools/ship'; do ...` never ended: the shell running the loop has "tools/ship" in its own command line, so pgrep always found it. Put one letter in brackets, `pgrep -f '[t]ools/ship'`: the pattern still matches "tools/ship", but the shell's command line now contains "[t]ools/ship", which does not match. Gotcha: every parent shell whose command line holds the plain string still matches, so write the bracket form everywhere in that command. Check: run `pgrep -fa` while the target is not running; it must print nothing.
