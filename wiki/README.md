@@ -30,6 +30,7 @@ How the setup works today, in five points:
   Never edit an old decision to change it; write a new one that supersedes it.
 - `plans/` -- Plans for scripts and features, written before building them.
 - `howto/` -- Short, task-focused guides.
+- `rca/` -- Root cause analysis per bug fix (required by tools/ship).
 - `lessons.md` -- Training manual: reusable patterns and gotchas.
 - `inventory/` -- What we own (projects) and what we trust (dependencies).
 - `research/` -- What others do, with sources (community opinion labeled).
@@ -40,6 +41,9 @@ How the setup works today, in five points:
 - [Lessons (training manual)](lessons.md)
 - [TODO: moved to the project board](todo.md)
 - [Ideas and future projects](ideas.md)
+- [Root cause analyses: one page per bug](rca/README.md)
+- [RCA 0001: secretary since mark stuck](rca/0001-secretary-since-mark-stuck.md)
+- [RCA 0002: log roles passed an empty CA path](rca/0002-log-role-ca-cert-empty.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
@@ -82,6 +86,7 @@ Decisions
 - [0035: dnsmasq for the VPN friendly name](decisions/0035-dnsmasq-vpn-name.md)
 - [0036: compact context at 120k tokens](decisions/0036-compact-window-120k.md)
 - [0037: fleet admin key in CI, no from=](decisions/0037-fleet-key-in-ci-any-source.md)
+- [0038: every bug fix needs a root cause analysis](decisions/0038-rca-for-bug-fixes.md)
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)

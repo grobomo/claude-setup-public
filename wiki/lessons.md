@@ -1386,3 +1386,20 @@ In a YAML inventory, a group placed next to `hosts:`/`vars:` under
 Put groups under `all: children:`. Check with
 `ansible-playbook -i INV site.yml --list-hosts`: each play must list
 the hosts you expect, not `hosts (0)`.
+
+## Lesson: ask "why" until you hit a design gap
+
+A bug fix that only removes the symptom leaves its siblings.
+For each bug, ask why 5 times, plus: why did tests miss it,
+and why did nobody notice? The secretary mark bug had two
+causes (name reuse, no paging) and a missing alarm; the first
+"why" only found one. Template: `wiki/rca/README.md`; ship
+refuses a fix without an `RCA:` line.
+
+## Lesson: include_role hides the role's defaults
+
+`roles:` and `import_role` expose a role's defaults to the
+play; `include_role` does not, unless `public: true` (see
+`ansible-doc include_role`). A later role that reads them gets
+"undefined", and `| d("")` turns that into a quiet empty
+string. Check: a stub test that asserts the values arrive.

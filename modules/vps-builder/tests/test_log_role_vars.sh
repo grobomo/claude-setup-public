@@ -1,0 +1,44 @@
+#!/bin/sh
+# Wiring test for vps_log_receiver/_sender (#68): the values the
+# logging role gets must not be empty. Stubs: vps_log_cert tasks
+# (its REAL defaults are kept) and the rhel-system-roles logging
+# role (asserts its inputs). No root, no changes to the host.
+# Catches wiki/rca/0002-log-role-ca-cert-empty.md (include_role
+# hid vps_log_cert defaults). Needs ansible-core.
+# shellcheck disable=SC2016,SC2034
+command -v ansible-playbook >/dev/null || { echo "needs ansible-core"; exit 2; }
+SRC=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/roles"
+for r in vps_log_receiver vps_log_sender; do cp -r "$SRC/roles/$r" "$T/roles/"; done
+# Stub cert role: real defaults, no tasks that touch /etc.
+mkdir -p "$T/roles/vps_log_cert/tasks"
+cp -r "$SRC/roles/vps_log_cert/defaults" "$T/roles/vps_log_cert/"
+echo '- ansible.builtin.debug: {msg: cert stub}' > "$T/roles/vps_log_cert/tasks/main.yml"
+# Stub logging role in a fake collection.
+L=$T/ac/ansible_collections/redhat/rhel_system_roles/roles/logging/tasks
+mkdir -p "$L"
+cat > "$L/main.yml" <<'Y'
+- ansible.builtin.assert:
+    that:
+      - logging_pki_files.0.ca_cert | d('') | length > 0
+      - logging_pki_files.0.cert | d('') | length > 0
+      - logging_pki_files.0.private_key | d('') | length > 0
+    fail_msg: "PKI-EMPTY {{ logging_pki_files }}"
+Y
+printf 'namespace: redhat\nname: rhel_system_roles\nversion: 0.0.1\n' > "$T/ac/ansible_collections/redhat/rhel_system_roles/galaxy.yml"
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out" | grep -E 'PKI|ERROR|fatal' | cut -c1-200; fail=$((fail+1)); fi; }
+play() {
+  printf -- '- hosts: localhost\n  connection: local\n  gather_facts: false\n  roles: [%s]\n' "$1" > "$T/p.yml"
+  shift
+  out=$(ANSIBLE_ROLES_PATH=$T/roles ANSIBLE_COLLECTIONS_PATH=$T/ac ANSIBLE_NOCOLOR=1 \
+    ansible-playbook -i localhost, "$T/p.yml" -e vps_log_manage_firewall=false "$@" 2>&1)
+  rc=$?
+}
+play vps_log_receiver -e '{"vps_log_permitted_clients":["web1.example.org"]}'
+check "1 receiver: logging role gets CA, cert, key" '[ $rc -eq 0 ]'
+play vps_log_sender -e vps_log_server=log1.example.org -e vps_log_server_name=log1.example.org
+check "2 sender: logging role gets CA, cert, key" '[ $rc -eq 0 ]'
+echo "passed $pass, failed $fail"
+[ "$fail" -eq 0 ]

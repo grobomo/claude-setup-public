@@ -19,6 +19,8 @@
    with a note, when every workflow is disabled). No run in
    NO_RUN_SECS (120) = said loudly (a CI paths: filter skips silently).
    Prints the jobs, and FAIL / shellcheck lines of failed jobs.
+4b. Root cause (#128): a message saying fix/bug needs
+   "RCA: wiki/rca/NNNN-name.md" (existing file) or "RCA: none WHY".
 5. Cards: `done #N` in MESSAGE moves card N to Done after green CI,
    with a commit-link comment (BOARD_CMD='' = off).
 Run it in the background (Claude: run_in_background) and keep working.
@@ -249,6 +251,29 @@ def plan_ok(ch, gone):
             and time.time() - int(head[2]) <= PLAN_MAX and head[3] == plan_hash(ch, gone))
 
 
+BUGWORD = re.compile(r"\b(fix|fixes|fixed|bug|bugfix)\b", re.I)
+RCA = re.compile(r"\bRCA: *(wiki/rca/[0-9]{4}-[a-z0-9-]+\.md|none\b(.*))", re.I)
+
+
+def rca_problem(msg):
+    """A bug fix needs a root cause analysis (#128, wiki/rca/README.md):
+    "RCA: wiki/rca/NNNN-name.md" (file must exist) or "RCA: none WHY"
+    (at least 3 words of why). None = fine."""
+    if not BUGWORD.search(msg):
+        return None
+    m = RCA.search(msg)
+    if not m:
+        return ('says fix/bug but has no "RCA: wiki/rca/NNNN-name.md" '
+                '(or "RCA: none WHY")')
+    if m.group(1).lower().startswith("none"):
+        if len((m.group(2) or "").split()) < 3:
+            return '"RCA: none" needs a reason (3+ words)'
+        return None
+    if not os.path.isfile(os.path.join(ROOT, m.group(1))):
+        return f"RCA file {m.group(1)} does not exist"
+    return None
+
+
 def main(a):
     sys.stdout.reconfigure(line_buffering=True)  # progress shows when run in the background
     if not a or a[0] in ("-h", "--help"):
@@ -278,6 +303,10 @@ def main(a):
     if not ch and not gone:
         print("nothing to ship")
         return 0
+    bad = rca_problem(a[0])
+    if bad:
+        print(f"commit message {bad}: NOT pushed")
+        return 1
     if not plan_ok(ch, gone):
         print("no fresh plan for exactly these changes: NOT pushed. Run "
               "tools/ship --plan first (the privacy review runs on it), fix "

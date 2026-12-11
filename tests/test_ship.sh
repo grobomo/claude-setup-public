@@ -82,7 +82,7 @@ echo '{"status":"completed","conclusion":"success","jobs":[{"name":"a","conclusi
 out=$($S "msg" 2>&1); rc=$?
 check "6 CI green: exit 0, summary" '[ $rc -eq 0 ] && [[ "$out" == *"CI abcdef1 tests: success (2/2 jobs ok)"* ]]'
 printf '#!/bin/sh\necho "$*" >> "%s/board"; echo "#$2 -> $3"\n' "$F" > "$T/board"; chmod +x "$T/board"
-out=$(BOARD_CMD=$T/board $S "fix x: done #12 and Done #3, see #9" 2>&1); rc=$?
+out=$(BOARD_CMD=$T/board $S "tweak x: done #12 and Done #3, see #9" 2>&1); rc=$?
 check "6b green + done #N: those cards to Done with a commit comment, not #9" '[ $rc -eq 0 ] && [ "$(cat $F/board)" = "$(printf "move 3 Done\nmove 12 Done")" ] && grep -q "issue comment 12 -R OWNER/REPO --body \[claude\] Done in https://github.com/OWNER/REPO/commit/abcdef1234567890" $F/comments && [[ "$out" == *"#12 -> Done"* ]]'
 out=$(BOARD_CMD=$T/nosuchboard $S "done #4" 2>&1); rc=$?
 check "6c board missing: warned, still exit 0" '[ $rc -eq 0 ] && [[ "$out" == *"cards not moved: #4"* ]]'
@@ -142,19 +142,36 @@ out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "msg five" 2>&1); rc=$?
 check "P1 public repo set: ONLY the public repo is pushed (decisions 0025/0026)" '[ $rc -eq 0 ] && [ "$(cut -d" " -f1 "$F/pushargs" | tr "\n" " ")" = "OWNER/PUB " ] && [[ "$out" == *"public OWNER/PUB: pushed"* ]]'
 check "P4 changes are measured against the public repo" 'tail -n 1 "$F/treeq" | grep -q "repos/OWNER/PUB/"'
 rm -f "$F/pushargs"; echo "change 6" >> "$R/code.txt"; $S --plan >/dev/null 2>&1
-out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "fix for mybox-77" 2>&1); rc=$?  # test-only fake hostname
+out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "tweak for mybox-77" 2>&1); rc=$?  # test-only fake hostname
 check "P2 deny-listed value in the message: NOT pushed anywhere" '[ $rc -eq 1 ] && [[ "$out" == *"would be public"* ]] && [ ! -e "$F/pushargs" ]'
 out=$(SHIP_PUBLIC_REPO=OWNER/BAD $S "msg six" 2>&1); rc=$?
 check "P3 public push fails: loud, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"PUBLIC push failed"* ]]'
 echo "change 7" >> "$R/code.txt"; $S --plan >/dev/null 2>&1; rm -f "$F/comments" "$F/board"
 printf '#!/bin/sh\necho "$*" >> "%s/board"; echo "#$2 -> Done"\n' "$T" > "$T/board2"; chmod +x "$T/board2"
-out=$(SHIP_PUBLIC_REPO=OWNER/PUB BOARD_CMD=$T/board2 $S "fix: done #21" 2>&1); rc=$?
+out=$(SHIP_PUBLIC_REPO=OWNER/PUB BOARD_CMD=$T/board2 $S "tweak: done #21" 2>&1); rc=$?
 check "P5 done #N with public repo: card comment in the comms repo links the PUBLIC commit" '[ $rc -eq 0 ] && grep -q "issue comment 21 -R OWNER/REPO --body \[claude\] Done in https://github.com/OWNER/PUB/commit/" "$F/comments"'
 # A file edited while ship runs (after plan + scan, before push): never pushed unreviewed.
 echo "change 8" >> "$R/mod/a/code.txt"; $S --plan >/dev/null 2>&1; rm -f "$F/pushargs"; touch "$F/editduring"
 out=$(SHIP_PUBLIC_REPO=OWNER/PUB $S "msg eight" 2>&1); rc=$?
 check "P6 file changed during the run: NOT pushed, exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"changed while shipping"* ]] && [ ! -e "$F/pushargs" ]'
 rm -f "$F/editduring" "$R/late.txt"
+# Root cause gate (#128): fix/bug in the message needs an RCA line.
+echo "change r" >> "$R/code.txt"; $S --plan >/dev/null 2>&1
+n2=$(wc -l < "$F/pushed")
+out=$($S "fix the thing" 2>&1); rc=$?
+check "R1 fix without RCA: NOT pushed" '[ $rc -eq 1 ] && [[ "$out" == *"no \"RCA:"* ]] && [ "$(wc -l < "$F/pushed")" = "$n2" ]'
+out=$($S "Bug: x. RCA: wiki/rca/0001-nope.md" 2>&1); rc=$?
+check "R2 RCA file missing: NOT pushed" '[ $rc -eq 1 ] && [[ "$out" == *"does not exist"* ]] && [ "$(wc -l < "$F/pushed")" = "$n2" ]'
+out=$($S "fixed typo RCA: none" 2>&1); rc=$?
+check "R3 RCA none without reason: NOT pushed" '[ $rc -eq 1 ] && [[ "$out" == *"needs a reason"* ]] && [ "$(wc -l < "$F/pushed")" = "$n2" ]'
+out=$($S "fixed typo RCA: none typo in a comment" 2>&1); rc=$?
+check "R4 RCA none with reason: pushed" '[ $rc -eq 0 ] && grep -qx "fixed typo RCA: none typo in a comment" "$F/pushed"'
+mkdir -p "$R/wiki/rca"; echo "# rca" > "$R/wiki/rca/0001-x.md"; $S --plan >/dev/null 2>&1
+out=$($S "fix y RCA: wiki/rca/0001-x.md" 2>&1); rc=$?
+check "R5 RCA file exists: pushed" '[ $rc -eq 0 ] && grep -qx "fix y RCA: wiki/rca/0001-x.md" "$F/pushed"'
+echo "change r2" >> "$R/code.txt"; $S --plan >/dev/null 2>&1
+out=$($S "add a fixture and prefix" 2>&1); rc=$?
+check "R6 fixture/prefix are not bug words: pushed" '[ $rc -eq 0 ] && grep -qx "add a fixture and prefix" "$F/pushed"'
 rm -f "$F/wf.json"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

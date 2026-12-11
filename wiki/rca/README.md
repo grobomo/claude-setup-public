@@ -1,0 +1,27 @@
+# Root cause analyses (RCA)
+
+Why: fix the cause, not only the symptom (#128). Every bug fix
+gets one page here. `tools/ship` refuses a commit message that
+says fix/fixes/fixed/bug/bugfix unless it has a line
+
+    RCA: wiki/rca/NNNN-short-name.md
+
+(the file must exist) or `RCA: none WHY` (3+ words, for trivial
+fixes such as a typo). Decision: [0038](../decisions/0038-rca-for-bug-fixes.md).
+
+## Template (copy to NNNN-short-name.md)
+
+    # NNNN: short name
+    Found: DATE CST, by WHO, issue #N. Fix: commit/ship.
+    ## Symptom      what someone saw
+    ## Timeline     when it started, when noticed, when fixed
+    ## Cause chain  5 whys, down to the code line or design gap
+    ## Why tests missed it
+    ## Why nobody noticed sooner (missing alarm?)
+    ## Fix          what changed, which test pins it
+    ## Prevention   test, alarm or rule so this class can't recur;
+                    each item done (link) or a board card
+
+## Pages
+- [0001: secretary "since" mark stuck](0001-secretary-since-mark-stuck.md)
+- [0002: log roles passed an empty CA path](0002-log-role-ca-cert-empty.md)

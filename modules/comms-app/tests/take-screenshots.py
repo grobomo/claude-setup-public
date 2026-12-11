@@ -36,6 +36,12 @@ def shots(page, mode):
     page.click("#new"); snap("2-new-issue"); page.click("#newclose")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread")
+    # #121: a reaction count must fit its button (no overlap).
+    over = page.evaluate("[...document.querySelectorAll('.re button')]"
+                         ".filter(b=>b.scrollWidth>b.clientWidth+1)"
+                         ".map(b=>b.textContent)")
+    if over:
+        raise SystemExit("reaction text overflows: %r" % over)
     # #176: links in comments (URL, owner/repo#N to GitHub, #N in-app).
     hrefs = page.evaluate("[...document.querySelectorAll('#comments a')].map(a=>a.getAttribute('href'))")
     want = ["#", "https://github.com/o/x/issues/7", "https://example.com/a"]

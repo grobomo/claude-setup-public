@@ -8,6 +8,10 @@
 - name: Host cert (fleet log CA)
   ansible.builtin.include_role:
     name: vps_log_cert
+    # public: its defaults (vps_log_ca_cert, _cert, _key) must be
+    # visible to the logging role below; include_role hides them
+    # otherwise (wiki/rca/0002-log-role-ca-cert-empty.md).
+    public: true
 
 - name: Forward logs over TLS (rhel-system-roles logging)
   ansible.builtin.include_role:
