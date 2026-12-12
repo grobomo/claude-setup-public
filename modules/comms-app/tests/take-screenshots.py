@@ -165,13 +165,13 @@ def shots(page, mode):
         raise SystemExit("#161 done row shown without search")
     page.fill("#sq", "walrus"); page.wait_for_selector(D)
     snap("4b-done-search"); page.fill("#sq", "")
-    page.click("#gear"); page.check("#showdone"); page.click("#setclose")
+    page.click("#help"); page.click("#hset"); page.check("#showdone"); page.click("#setclose")
     page.wait_for_selector(D); snap("4c-done-list")
-    page.click("#gear"); page.uncheck("#showdone"); page.uncheck("#searchdone")
+    page.click("#help"); page.click("#hset"); page.uncheck("#showdone"); page.uncheck("#searchdone")
     page.click("#setclose"); page.fill("#sq", "walrus")
     if page.query_selector(D):
         raise SystemExit("#161 search found done with box off")
-    page.fill("#sq", ""); page.click("#gear"); page.check("#searchdone")
+    page.fill("#sq", ""); page.click("#help"); page.click("#hset"); page.check("#searchdone")
     page.click("#setclose")
     # #186: a Now card shows above the pinned block,
     # and its list copy stays hidden until a search.
@@ -280,7 +280,7 @@ def shots(page, mode):
         raise SystemExit("#182 search box size: %r" % f)
     # #182: slider override applies, survives a reload; the
     # button goes back to the default size and forgets it.
-    page.click("#gear")
+    page.click("#help"); page.click("#hset")
     page.evaluate("""(r=>{r.value=21;r.dispatchEvent(
       new Event('input'))})(document.getElementById('textsize'))""")
     snap("4b-text-size")
@@ -289,7 +289,7 @@ def shots(page, mode):
       document.getElementById('textsize').value]""")
     if f != ["21px", "21"]:
         raise SystemExit("#182 slider size wrong: %r" % f)
-    page.click("#gear"); page.click("#tsreset")
+    page.click("#help"); page.click("#hset"); page.click("#tsreset")
     f = page.evaluate("""[getComputedStyle(document.body).fontSize,
       localStorage.getItem('textsize')]""")
     if f != ["17px", None]:
@@ -653,7 +653,7 @@ def shots(page, mode):
     page.click("#help"); page.click("#hchat")
     page.wait_for_selector("#chatpanel", state="visible")
     page.click("#cpx"); page.click("#close")
-    page.click("#gear"); page.click("#help", timeout=5000)
+    page.click("#help"); page.click("#hset"); page.click("#help", timeout=5000)
     page.click("#help"); page.click("#setclose")
     for p in ("chat", "sketch", "stats"):
         page.goto(base + "/" + p)

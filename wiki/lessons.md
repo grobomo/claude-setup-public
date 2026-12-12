@@ -2123,3 +2123,6 @@ See [RCA 0010](rca/0010-secretary-db-locked.md).
 **Lesson:** the browser combines `touch-action` of the touched element and its ancestors, so if the page sets `pan-y` (no pinch), a child set to `pinch-zoom` still cannot zoom ([Chrome developers](https://developer.chrome.com/blog/touch-action)). For a zoomable picture, set `touch-action:none` on it and do pinch and pan yourself with pointer events and a CSS transform. Zoom about the point between the fingers: remember which picture point was under them at the start and solve the translate so it stays there.
 
 **Lesson:** fake `PointerEvent`s (tests) have no active pointer, so `setPointerCapture` throws on them. Wrap it in `try`; on a real phone it still works.
+
+## Moving a button: fix every test that uses it (#192)
+**Lesson:** after hiding `#gear` (#192), the screenshot CI broke. I fixed only the line in the error, so the next CI run failed at the next `#gear` click (two red runs). When a UI element moves, `grep` its selector across all tests and fix every use at once. Check: `grep -c '#gear' take-screenshots.py` is 0.
