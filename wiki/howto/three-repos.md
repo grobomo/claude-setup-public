@@ -42,6 +42,9 @@ plan: [plans/three-repos.md](../plans/three-repos.md).
    `gh repo create claude-comms --private --add-readme`.
    In `~/.config/claude-setup/board.env`: `REPO=OWNER/claude-comms`,
    `PUBLIC_REPO=OWNER/<your fork>` (if you publish changes).
+   Several Claudes (other users): `CLAUDE_STATUS_DIRS=DIR:DIR`, each
+   user's `~/.local/state/claude-setup/status`. The board's Now column
+   follows their task lines too (#219).
 3. Configs: `sh modules/backup/config-snapshot/install-config-snapshot.sh OWNER/claude-setup-private`.
 4. Heartbeat: in your fork's Actions tab enable workflows (forks start
    with scheduled workflows off), then

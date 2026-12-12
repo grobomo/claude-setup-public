@@ -2171,3 +2171,7 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 
 ## Never cut user text silently (#207)
 **Lesson:** the app cut replies at 9000-20000 chars and read only the first 20000 bytes of a request, so long replies arrived cut or failed as "bad json". Refuse what is too long with a clear message (413, "too long", text kept on the phone), and send large bodies on stdin (`gh api --input -`), because one argument may hold at most 128 KiB (MAX_ARG_STRLEN). Check: test at the limit, one past it, and with 4-byte characters. RCA: [0013](rca/0013-long-reply-cut.md).
+
+## One source of truth, one shared rule (#219)
+**Lesson:** the Now column had four writers, each correct about its own card and blind to the others, so it drifted again after RCA 0007 tied only one writer to the board. Tying writers together makes them agree more often; it does not remove the drift. Pick ONE source (the task lines), compute the derived view with ONE function, and make every writer and reader call it (board sync-now, the app's list, the wake timer). Refuse the old manual write path so nobody adds a fifth writer. Check: a test that puts the board and the source in disagreement and expects the source to win, in every reader. RCA: [0014](rca/0014-now-column-four-writers.md).
+

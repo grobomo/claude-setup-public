@@ -39,7 +39,10 @@ G
 chmod +x "$T/gh"
 cat > "$T/board" <<B
 #!/bin/sh
-echo "\$*" >> "$T/board.log"
+# #219: sync-now logs what the one Now rule says at that moment
+if [ "\$1" = sync-now ]; then
+  echo "sync-now \$(python3 -I $ROOT/modules/claude/continuous-work/record-claude-status.py --now | tr '\\n' ' ')" >> "$T/board.log"
+else echo "\$*" >> "$T/board.log"; fi
 [ -n "\$FAKE_LOCKCHECK" ] || exit 0
 python3 - <<'Q' >> "$T/fake.json.lock"
 import os, sqlite3
@@ -106,6 +109,8 @@ check "4b watch: one line for the waiting items, then asks to re-arm" '[ "$(prin
 # #132 task line: kept beside the DB (STATE_DIR = its folder)
 export CLAUDE_STATUS_NAME=t1; TK=$T/status/t1.task
 STATE_DIR=$T python3 -I "$ROOT"/modules/claude/continuous-work/record-claude-status.py --task "#50 main work"
+# #219: a fresh step line, so --now counts t1's task line
+printf '{"name":"t1","time":%s,"text":"x"}' "$(date +%s)" > "$T/status/t1.json"
 tk() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["task"])' "$TK"; }
 out=$($S next)
 check "5 next: ONE item, the oldest, with how to close it" '[[ "$out" == "ITEM 1 (2 more waiting): P3 o/r#57 issue -- Web app"* ]] && [[ "$out" == *"PROJECT o/r  folder: "* ]] && [[ "$out" == *"please build it"* ]] && [[ "$out" == *"secretary done 1"* ]]'
@@ -113,12 +118,12 @@ out=$(WATCH_SECS=0.1 WATCH_MAX=0.4 $S watch)
 check "5b watch while an item is given: silent (one at a time)" '! printf "%s\n" "$out" | grep -q "waiting"'
 out=$($S next)
 check "6 next again: same item until closed" '[[ "$out" == "ITEM 1 (2 more waiting)"* ]]'
-check "6a next hands #57 over once: board focus 57 (#87)" '[ "$(grep -cx "focus 57" $T/board.log)" = 1 ]'
+check "6a next hands #57 over once: sync-now sees #57 (#87, #219)" '[ "$(grep -cx "sync-now 57 t1 " $T/board.log)" = 1 ]'
 check "6b next: task line shows the hand-off (#132)" '[ "$(tk)" = "#57 reading your comment" ]'
 printf "Noted, plan in wiki\n" > "$T/r.md"; out=$($S "done" 1 -F "$T/r.md"); rc=$?
 check "7 done: closed, reply queued" '[ $rc -eq 0 ] && [ "$out" = "item 1 done (reply queued for GitHub)" ]'
 check "7a done, no question in reply: card not moved (#87)" '! grep -q "^move" $T/board.log'
-check "7b last done: task back, its card focused (#132)" '[ "$(tk)" = "#50 main work" ] && [ "$(tail -1 $T/board.log)" = "focus 50" ]'
+check "7b last done: task back, its card focused (#132)" '[ "$(tk)" = "#50 main work" ] && [ "$(tail -1 $T/board.log)" = "sync-now 50 t1 " ]'
 out=$($S next)
 check "8 next: the following item" '[[ "$out" == "ITEM 2 (1 more waiting): P3 o/r#56 comment"* ]]'
 out=$($S defer 2 2>&1); rc=$?

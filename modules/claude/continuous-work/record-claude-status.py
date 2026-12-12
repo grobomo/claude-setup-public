@@ -19,6 +19,12 @@ saves the current task in NAME.resume and shows the hand-off;
 `--resume` restores it and prints it. A manual `--task` drops the
 saved one (my own choice wins).
 
+Now (#219): `--now` prints "N NAME" for every issue number that
+starts a fresh task line, in STATE_DIR/status and each dir in
+$CLAUDE_STATUS_DIRS (":"-separated). Fresh = NAME.json (the step
+line) at most FRESH_S (900) s old, the status line's own rule. The
+one rule for the board's Now column and the app's Now group.
+
 Input: hook JSON on stdin. Always exits 0 and prints nothing
 (never blocks or slows work). Source:
 https://code.claude.com/docs/en/hooks (PreToolUse input).
@@ -123,6 +129,41 @@ def resume():
     return 0
 
 
+FRESH_S = 900
+LEAD_NUMS = re.compile(r"^((?:#\d+[ ,]*)+)")
+
+
+def now_numbers(now=None):
+    """#219: [(number, name)] from fresh task lines, all dirs."""
+    base = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser(
+        "~/.local/state/claude-setup"), "status")
+    dirs = [base] + [d for d in os.environ.get(
+        "CLAUDE_STATUS_DIRS", "").split(":") if d]
+    now, out = now or time.time(), []
+    for d in dirs:
+        try:
+            names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
+        except OSError:
+            continue
+        for n in names:
+            try:
+                with open(os.path.join(d, n), encoding="utf-8") as f:
+                    j = json.load(f)
+                name, t = str(j["name"])[:20], float(j["time"])
+                if now - t > FRESH_S:
+                    continue
+                with open(os.path.join(d, n[:-5] + ".task"),
+                          encoding="utf-8") as f:
+                    task = str(json.load(f)["task"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            m = LEAD_NUMS.match(task.strip())
+            for k in re.findall(r"\d+", m.group(1)) if m else []:
+                if (int(k), name) not in out:
+                    out.append((int(k), name))
+    return out
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -150,6 +191,10 @@ if __name__ == "__main__":
         sys.exit(rc)
     if sys.argv[1:2] == ["--hand"] and len(sys.argv) == 3:
         sys.exit(hand(sys.argv[2]))
+    if sys.argv[1:] == ["--now"]:
+        for k, who in now_numbers():
+            print(k, who)
+        sys.exit(0)
     if sys.argv[1:] == ["--resume"]:
         sys.exit(resume())
     try:

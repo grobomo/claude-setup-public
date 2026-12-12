@@ -45,6 +45,26 @@ check "2b #127: lc = id of Claude's newest comment per issue" '[ "$(echo "$out" 
 check "PL1 rows carry the priority; drawn after the dot, before the title (#134)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"p\"] for i in json.load(sys.stdin)])")" = "[0, 3, 3]" ] && [[ "$(curl -s $U/app.js)" == *"\"nodot\"));li.appendChild(el(\"span\",\"pr\",\"P\"+i.p));if(i.new)"* ]]'
 page=$(curl -s $U/)
 check "G1 list rows carry their board status; Next reads as Queued (#87, #141)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Queued,Waiting on user,Queued" ]'
+# #219: Now = fresh task lines, not the board column
+o0=$out; SD=$T/st/status; mkdir -p "$SD"; now=$(date +%s)
+cp "$T/st/board-snapshot.txt" "$T/snap.bak"
+echo "#1 [Now] old next" >> "$T/st/board-snapshot.txt"
+printf '{"name":"cx","time":%s,"text":"x"}' "$now" > "$SD/cx.json"
+printf '{"time":%s,"task":"#4 #8 fixing"}' "$now" > "$SD/cx.task"
+sts() { curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+i[\"status\"] for i in json.load(sys.stdin)))"; }
+out=$(sts)
+check "NO1 list: task line #4 -> Now; board-only Now #1 -> Queued (#219)" '[ "$out" = "4Now,2Waiting on user,1Queued" ]'
+out=$(curl -s $U/api/issue/8?show=7 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"status\"])")
+check "NO2 issue detail: same rule, #8 Now (#219)" '[ "$out" = "Now" ]'
+printf '{"name":"cx","time":%s,"text":"x"}' $((now-901)) > "$SD/cx.json"
+out=$(sts)
+check "NO3 stale task line (901 s) -> no Now (#219)" '[ "$out" = "4Queued,2Waiting on user,1Queued" ]'
+rm -r "$SD"; cp "$T/snap.bak" "$T/st/board-snapshot.txt"
+out=$(NOW_RULE=$T/none.py STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+print(m.now_override({1: 'Now', 2: 'Queued'}))" "$S" 2>&1)
+check "NO4 rule unreadable -> board as is (#219)" '[ "$out" = "{1: '"'"'Now'"'"', 2: '"'"'Queued'"'"'}" ]'
+out=$o0
 check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}" && curl -s $U/app.css | grep -q "#new,#refresh,#gear{font-size:1.6em"'
 check "RF4 refresh: every on-screen row falls, no 5-row cap (#196), plus rows below until 10 cards (#133 v6)" 'J=$(curl -s $U/app.js); [[ "$J" == *"r.bottom>0&&(r.top<h||c<10)){L.push(e);if(e.tagName==\"LI\"&&e.className!=\"grp\")c++"* && "$J" != *"c++<5"* ]]'
 check "RF1 refresh: fresh list drops in, bottom first, off with reduce motion (#133)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"show(d);if(fresh)drop()})}"* && "$J" == *"animationDelay=Math.round((n-1-i)*d)"* && "$J" == *"d=Math.min(60,600/n)"* && "$C" == *".drop{animation:drop .4s ease-in backwards}"* && "$C" == *"@media (prefers-reduced-motion:reduce){.drop{animation:none}}"* ]]'
@@ -366,9 +386,10 @@ sq "insert into outbox values(2,80,'[claude] zoom added','o/r','x')"; sq "insert
 out=$(ev)
 check "U6 new reply on #80 relayed; other repo not" '[[ "$out" == *"Claude on #80: zoom added"* && "$out" != *"other repo"* ]]'
 echo "#81 [Now] dark mode" >> "$T/st/board-snapshot.txt"
+mkdir -p "$T/st/status"; printf '{"name":"cx","time":%s,"text":"x"}' "$(date +%s)" > "$T/st/status/cx.json"; printf '{"time":1,"task":"#81 dark"}' > "$T/st/status/cx.task"  # #219: Now = task line
 sq "update items set status='done', note='#81 opened for dark mode' where id=5"; out=$(ev)
 check "U7 item done: Claude's note shown; #N in it is tracked (board column)" '[[ "$out" == *"Claude: #81 opened for dark mode"* && "$out" == *"#81 is in: Now"* ]]'
-sed -i 's/^#81 \[Now\]/#81 [Next]/' "$T/st/board-snapshot.txt"; out=$(ev)
+rm "$T/st/status/cx."*; sed -i 's/^#81 \[Now\]/#81 [Next]/' "$T/st/board-snapshot.txt"; out=$(ev)
 check "U8 board move relayed" '[[ "$out" == *"#81 is in: Next"* ]]'
 check "U8a board line: no real time kept, says seen; bad stamp: ?" 'up | python3 -c "import json,sys; a=[e[\"at\"] for e in json.load(sys.stdin)[\"events\"]]; assert a[-1].startswith(\"seen \") and \"?\" in a, a"'
 # The real snapshot holds only active columns: Done/Parked = line gone (#96).

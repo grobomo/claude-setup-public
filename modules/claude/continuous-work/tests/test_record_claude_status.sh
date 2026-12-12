@@ -64,13 +64,12 @@ python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));sys.exit(d["task"]
 "$D" 2>/dev/null && bad "no args accepted" || ok
 [ -f "$TK" ] && ok || bad "bad call removed task"
 "$D" "" && [ ! -f "$TK" ] && ok || bad "clear"
-grep -qx "focus 138" "$BL" && ok || bad "doing no focus"
-[ "$(wc -l < "$BL")" = 1 ] && ok || bad "extra board calls"
+[ "$(cat "$BL")" = "$(printf 'sync-now\nsync-now')" ] && ok || bad "doing sync: $(cat "$BL")"
 BOARD_CMD="" "$D" "#139 x" && ok || bad "empty board"
-[ "$(wc -l < "$BL")" = 1 ] && ok || bad "empty board called"
+[ "$(wc -l < "$BL")" = 2 ] && ok || bad "empty board called"
 printf '#!/bin/sh\nexit 1\n' > "$T/fb2"; chmod 700 "$T/fb2"
 e=$(BOARD_CMD="$T/fb2" "$D" "#140 y" 2>&1) && ok || bad "focus fail exit"
-case $e in *"focus #140 failed"*) ok;; *) bad "no warn: $e";; esac
+case $e in *"sync-now failed"*) ok;; *) bad "no warn: $e";; esac
 
 # hand-off (#132): --hand saves the task, --resume restores it
 R=$T/status/c1.resume
@@ -90,6 +89,21 @@ rs --hand "#9 h"; rs --task "#51 new"
 rs --task ""; rs --hand "#9 h"
 [ ! -f "$R" ] && ok || bad "empty task saved"
 "$D" "" && ok || bad "clear twice"
+
+# #219: --now = numbers of fresh task lines, all status dirs
+X=$T/x; mkdir -p "$X"; now=$(date +%s)
+js() { printf '{"name":"%s","time":%s,"text":"t"}' "$1" "$2"; }
+js c1 "$now" > "$T/status/c1.json"
+printf '{"task":"#107 #205 reading"}' > "$T/status/c1.task"
+js c2 "$now" > "$X/c2.json"; printf '{"task":"#219 Fix"}' > "$X/c2.task"
+js c3 "$((now - 901))" > "$X/c3.json"
+printf '{"task":"#5 old"}' > "$X/c3.task"
+printf '{"task":"no number"}' > "$X/c4.task"; js c4 "$now" > "$X/c4.json"
+nw() { CLAUDE_STATUS_DIRS="$X" python3 -I "$H" --now; }
+[ "$(nw | tr '\n' ,)" = "107 c1,205 c1,219 c2," ] && ok || bad "now: $(nw | tr '\n' ,)"
+rm "$T/status/c1.task"
+[ "$(nw | tr '\n' ,)" = "219 c2," ] && ok || bad "now no task: $(nw)"
+[ -z "$(CLAUDE_STATUS_DIRS="" python3 -I "$H" --now)" ] && ok || bad "now one dir"
 
 echo "test_record_claude_status: passed $pass, failed $fail"
 [ "$fail" = 0 ]

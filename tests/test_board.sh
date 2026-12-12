@@ -165,7 +165,7 @@ out=$($B lint 2>&1)
 check "43 lint: waiting card whose question was answered is flagged" '[[ "$out" == *"#2 in [Waiting on user] but asks nothing open"* ]]'
 comment 2 "Answer: go with A"
 out=$($B news 2>&1)
-check "23 user comment on a waiting card: moved to Now (board + snapshot)" '[ "$out" = "#2 comment: Answer: go with A (card moved to Now)" ] && $B list Now | grep -q "^#2 \[Now\]" && grep -q "^#2 \[Now\]" "$T/snap"'
+check "23 user comment on a waiting card: -> Queued, not Now (#219)" '[ "$out" = "#2 comment: Answer: go with A (card moved to Queued)" ] && $B list Queued | grep -q "^#2 \[Queued\]" && grep -q "^#2 \[Queued\]" "$T/snap"'
 icomment 2 "Late note"
 icomment 2 "[claude] Got it. More? <!-- ask: a|b -->"
 $B move 2 "Waiting on user" >/dev/null
@@ -205,7 +205,7 @@ out=$($B answered 90 2>&1)
 check "29 answered: Waiting on user -> Queued (#87, #141)" '[ "$out" = "#90 -> Queued (user answered)" ] && $B list Queued | grep -q "^#90 "'
 check "29b answered on a Queued card: unchanged" '[ "$($B answered 90 2>&1)" = "#90 unchanged" ]'
 out=$($B answered 90 2>&1)
-$B move 90 Now >/dev/null; out=$($B answered 90 2>&1)
+$B focus 90 >/dev/null; out=$($B answered 90 2>&1)
 check "30 answered on a card already in Now: unchanged" '[ "$out" = "#90 unchanged" ]'
 $B move 90 Parked >/dev/null 2>&1 || $B move 90 Verify >/dev/null; out=$($B answered 90 2>&1)
 check "31 answered on a Verify card: -> Queued (#87)" '[ "$out" = "#90 -> Queued (user answered)" ]'
@@ -213,7 +213,7 @@ $B move 90 Done --user-asked >/dev/null; out=$($B answered 90 2>&1)
 check "32 answered on a Done card: unchanged (review handles it)" '[ "$out" = "#90 unchanged" ]'
 # focus (#87): Now holds only the card being worked on
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"]["91"]={"title":"other","state":"OPEN"}; json.dump(s,open(sys.argv[1],"w"))' "$STATE"
-$B adopt 91 >/dev/null; $B move 91 Now >/dev/null; $B move 90 Queued >/dev/null
+$B adopt 91 >/dev/null; $B focus 91 >/dev/null; $B move 90 Queued >/dev/null
 out=$($B focus 90 2>&1); rc=$?
 check "33 focus: #90 -> Now, other Now card #91 -> Queued (#87)" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* && "$out" == *"#91 -> Queued (not active)"* ]] && [ "$($B list Now)" = "$($B list Now | grep "^#90 ")" ] && $B list Queued | grep -q "^#91 "'
 out=$($B focus 90 2>&1)
@@ -230,13 +230,31 @@ echo garbage > "$BOARD_PRIOR"; out=$($B focus 90 2>&1); rc=$?
 check "34e unreadable memory file: focus still works" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* ]]'
 echo '{"91": "Verify"}' > "$BOARD_PRIOR"; $B focus 91 >/dev/null; out=$($B focus 90 2>&1)
 check "34f stale memory (card left Verify another way): Queued" '[[ "$out" == *"#91 -> Queued (not active)"* ]]'
-# #166: move N Now = focus (one Now card), quiet when nothing moves
-$B focus 90 >/dev/null; out=$($B move 91 Now 2>&1); rc=$?
-check "34g move Now: other Now card leaves (#166)" '[ $rc -eq 0 ] && [[ "$out" == *"#91 -> Now"* && "$out" == *"#90 -> Queued (not active)"* ]] && [ "$($B list Now | grep -c "^#")" = 1 ]'
-out=$($B move 91 Now 2>&1)
-check "34h move Now again: no 'already Now' noise" '[ "$out" = "#91 -> Now" ]'
-# #107: focus sets the Agent field; board agent N NAME by hand
 agent() { python3 -c 'import json,sys; print(next((i.get("agent") or "-") for i in json.load(open(sys.argv[1]))["items"] if i["n"]==sys.argv[2]))' "$STATE" "$1"; }
+# #219: move N Now is refused; task lines decide Now (sync-now)
+$B focus 90 >/dev/null; out=$($B move 91 Now 2>&1); rc=$?
+check "34g move Now: refused with a hint (#219)" '[ $rc -ne 0 ] && [[ "$out" == *"tools/doing"* ]] && [ "$($B list Now)" = "$($B list Now | grep "^#90 ")" ]'
+printf '91 claude2\n92 claude\n' > "$T/now.txt"
+export BOARD_NOW="cat $T/now.txt"
+out=$($B sync-now 2>&1); rc=$?
+check "34h sync-now: listed card -> Now with its agent, other Now -> Queued, unknown #92 ignored (#219)" '[ $rc -eq 0 ] && [[ "$out" == *"#91 -> Now (focus)"* && "$out" == *"#90 -> Queued (not active)"* && "$out" == *"Now: #91 #92"* ]] && [ "$(agent 91)" = claude2 ] && [ "$($B list Now | grep -c "^#")" = 1 ]'
+out=$($B sync-now 2>&1)
+check "34i sync-now again: nothing moves (idempotent)" '[ "$out" = "Now: #91 #92" ]'
+: > "$T/now.txt"; out=$($B sync-now 2>&1)
+check "34j sync-now, no task lines: Now emptied" '[[ "$out" == *"#91 -> Queued (not active)"* && "$out" == *"Now: (empty)"* ]] && [ -z "$($B list Now | grep "^#")" ]'
+out=$(BOARD_NOW=false $B sync-now 2>&1); rc=$?
+check "34k sync-now, rule fails: error, board unchanged" '[ $rc -ne 0 ] && [[ "$out" == *"board unchanged"* ]]'
+unset BOARD_NOW
+# #219: real rule; extra status dir from board.env, not the env
+mkdir -p "$T/sd1" "$T/sd2"; cp "$T/board.env" "$T/board.env.bak"
+echo "CLAUDE_STATUS_DIRS=$T/sd2" >> "$T/board.env"
+printf '{"name":"claude2","time":%s,"text":"x"}' "$(date +%s)" > "$T/sd2/c2.json"
+printf '{"time":1,"task":"#90 work"}' > "$T/sd2/c2.task"
+# shellcheck disable=SC2086  # $B is "python3 -I PATH" on purpose
+out=$(env -u CLAUDE_STATUS_DIRS STATE_DIR="$T/sd1" $B sync-now 2>&1); rc=$?
+check "34l sync-now reads CLAUDE_STATUS_DIRS from board.env (#219)" '[ $rc -eq 0 ] && [[ "$out" == *"Now: #90"* ]] && [ "$(agent 90)" = claude2 ]'
+cp "$T/board.env.bak" "$T/board.env"; rm -r "$T/sd1" "$T/sd2"
+# #107: focus sets the Agent field; board agent N NAME by hand
 $B move 91 Queued >/dev/null; out=$($B focus 91 2>&1); rc=$?
 check "AG1 focus sets Agent to this agent (#107)" '[ $rc -eq 0 ] && [ "$(agent 91)" = claude ] && [[ "$out" != *warning* ]]'
 out=$($B agent 91 Claude2 2>&1); rc=$?

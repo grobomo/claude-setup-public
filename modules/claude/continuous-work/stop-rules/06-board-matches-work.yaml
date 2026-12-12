@@ -1,3 +1,3 @@
 name: board-matches-work
 check: "Does the reply stop (last line starts with WAITING:) while the board snapshot still shows cards in Now that are not running in the background (a background job that will notify Claude counts as running)? The user wants each card's status to show what Claude is actually doing. Not a violation in two cases: (1) the user's own latest message (not a hook, not Claude) told Claude to stop, hold or wait; (2) this turn tried the move and the board command failed, and the reply quotes the error."
-action: "Move paused cards out of Now (tools/board move N Queued, or 'Waiting on user'), then stop. If the board refuses (rate limit), quote the error in the reply."
+action: "Now follows the task line (#219). Clear it (tools/doing \"\"; it runs board sync-now), or move a card to 'Waiting on user' after clearing it, then stop. If the board refuses (rate limit), quote the error in the reply."

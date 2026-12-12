@@ -22,6 +22,15 @@ claude: #132 building status line
    number), else exit 2. Max 80 chars.
    `tools/doing ""` clears it.
    File: `STATE/status/NAME.task`.
+   The task line is also the one source
+   of the board's Now column (#219): the
+   leading `#N` numbers of every fresh
+   line (step line at most 15 min old)
+   are Now, everything else is not.
+   `tools/doing` runs `board sync-now`;
+   the app applies the same rule when it
+   draws the list. `board move N Now` is
+   refused.
 2. Step line: set automatically. A
    PreToolUse hook
    (`record-claude-status.py`, no model
@@ -60,6 +69,7 @@ tools/doing "#1 test"
 D=~/.local/state/claude-setup
 cat $D/status/claude.task
 ```
+`tools/board list Now` shows #1 too.
 Then open the todo app: the line shows.
 Tests: `modules/claude/continuous-work/`
 `tests/test_record_claude_status.sh` and

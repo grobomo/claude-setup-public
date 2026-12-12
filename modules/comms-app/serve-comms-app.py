@@ -1130,7 +1130,41 @@ def board(full=False):
         m = re.match(r"#(\d+) \[([^\]]+)\]", line)
         if m:
             out[int(m.group(1))] = m.group(2)
-    return out
+    return now_override(out)
+
+
+def now_override(st):
+    """#219: Now = the fresh task lines (the one rule, shared with
+    tools/board sync-now). Listed -> Now; a Now not listed -> Queued.
+    So the page matches the status line even if a board write failed.
+    Rule unreadable -> the board as is."""
+    try:
+        want = {n for n, _ in now_rule().now_numbers()}
+    except Exception:  # noqa: BLE001 - page must still load
+        return st
+    for k, v in st.items():
+        if v == "Now" and k not in want:
+            st[k] = "Queued"
+    for k in want:
+        st[k] = "Now"
+    return st
+
+
+_NOW = []
+
+
+def now_rule():
+    """The --now rule from record-claude-status.py, imported once."""
+    if not _NOW:
+        import importlib.util
+        path = os.environ.get("NOW_RULE") or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "..", "claude",
+            "continuous-work", "record-claude-status.py")
+        spec = importlib.util.spec_from_file_location("now_rule", path)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        _NOW.append(m)
+    return _NOW[0]
 
 
 PRIO_FIELD = {}  # #134: {"id": int}, learned from listed issues

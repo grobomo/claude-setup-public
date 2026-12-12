@@ -5,10 +5,14 @@ Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
   board add STATUS "TITLE" [BODY]   new card (Done also closes it)
   board move N STATUS [--user-asked]
-                                    move card #N (Done closes, others reopen);
+                                    move card #N (Done closes, others reopen;
+                                    Now is refused: use tools/doing, #219);
                                     #167: Done refuses an open issue unless the
                                     user said to close it (--user-asked)
   board answered N                  user commented on #N: -> Queued (unless Now/Queued/Done)
+  board sync-now                    #219: Now = the issues of every fresh task line
+                                    (record-claude-status.py --now, all Claudes);
+                                    the only way cards enter Now
   board focus N [N ...]             working on #N: -> Now; other Now cards -> Queued
                                     (or back to Verify/Parked if they came from there)
                                     (#107: also sets its Agent field to this agent)
@@ -36,7 +40,9 @@ Statuses (#141, decision 0041): Now, Queued, "Waiting on user", Verify
 Queued is one list for all waiting work, ordered by priority. The old
 names Inbox, Next, Backlog and a card with no Status all read as Queued.
 Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file),
-BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
+BOARD_NOW (command printing "N NAME" lines, #219; default
+record-claude-status.py --now), CLAUDE_STATUS_DIRS (else the same key
+in the config), BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
 issue TAB last-note-epoch), QA_HOURS, QA_NOTE_HOURS.
 """
 import getpass
@@ -301,7 +307,15 @@ class Board:
         snapshot_set(number, QUEUED, it.get("title"))
         print(f"#{number} -> {QUEUED} (user answered)")
 
-    def focus(self, numbers, quiet=False):
+    def sync_now(self):
+        """#219: Now = exactly the cards named by fresh task lines."""
+        want = now_numbers(self.c)
+        if want is None:
+            die("sync-now: could not read the task lines; board unchanged")
+        self.focus(list(want), quiet=True, agents=want)
+        print("Now: " + (" ".join(f"#{n}" for n in want) or "(empty)"))
+
+    def focus(self, numbers, quiet=False, agents=None):
         """#87: the secretary hands over #N: #N -> Now, every other Now card
         -> Queued, so Now shows only what Claude is working on.
         #132: a card pulled in from Verify or Parked goes back there when
@@ -326,7 +340,7 @@ class Board:
                 else:
                     prior.pop(n, None)
                 self.set_status(it["id"], "Now")
-                self.set_agent(it["id"], n)
+                self.set_agent(it["id"], n, (agents or {}).get(n))
                 snapshot_set(n, "Now", it.get("title"))
                 print(f"#{n} -> Now (focus)")
                 moved += 1
@@ -336,6 +350,9 @@ class Board:
 
     def move(self, number, status, say=True, user_asked=False):
         name, _ = self.option(status)
+        if name == "Now":  # #219: task lines decide Now, not moves
+            die(f"#{number}: Now follows the task lines. Use: "
+                f'tools/doing "#{number} phrase" (runs board sync-now)')
         prior_drop(number)  # #132: an explicit move wins
         it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
         if it is None:
@@ -355,8 +372,6 @@ class Board:
         snapshot_set(number, name, it.get("title"))
         if name != "Verify":
             qa_set(number, None)  # watch over (Done) or a problem (Next)
-        if name == "Now":  # #166: Now holds one card, as with focus
-            self.focus([number], quiet=True)
 
     def verify(self, number, note=""):
         """#83: shipped and CI green -> Verify; QA watch due in QA_HOURS."""
@@ -493,6 +508,30 @@ SNAP_STATUSES = ("Now", QUEUED, "Waiting on user")  # what the wake timer snapsh
 
 
 RESTORE_AFTER_FOCUS = ("Verify", "Parked")  # #132
+NOW_HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                          "modules", "claude", "continuous-work",
+                          "record-claude-status.py")
+
+
+def now_numbers(c):
+    """#219: {"N": NAME} from the one Now rule, or None on failure."""
+    env = dict(os.environ)
+    if "CLAUDE_STATUS_DIRS" not in env and c.get("CLAUDE_STATUS_DIRS"):
+        env["CLAUDE_STATUS_DIRS"] = c["CLAUDE_STATUS_DIRS"]
+    cmd = os.environ.get("BOARD_NOW", "").split() or [
+        sys.executable, "-I", NOW_HELPER, "--now"]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if p.returncode:
+        return None
+    out = {}
+    for line in p.stdout.splitlines():
+        f = line.split()
+        if len(f) == 2 and f[0].isdigit():
+            out.setdefault(f[0], f[1])
+    return out
 
 
 def prior_path():
@@ -599,10 +638,11 @@ def news(b):
                     replied_after(b.c["REPO"], n, body):
                 line += " (already answered, card stays)"
             elif card and card.get("status") == "Waiting on user":
-                b.set_status(card["id"], "Now")
-                card["status"] = "Now"
-                snapshot_set(n, "Now", card.get("title"))
-                line += " (card moved to Now)"
+                # #219: Queued, not Now: only task lines put cards in Now
+                b.set_status(card["id"], QUEUED)
+                card["status"] = QUEUED
+                snapshot_set(n, QUEUED, card.get("title"))
+                line += f" (card moved to {QUEUED})"
             out.append(line)
             done.add(c["id"])
         seen["comments"] = sorted(done)[-200:]
@@ -680,6 +720,8 @@ def main(a):
         b.add(a[1], a[2], a[3] if len(a) == 4 else "")
     elif cmd == "answered" and len(a) == 2 and a[1].lstrip("#").isdigit():
         b.answered(a[1].lstrip("#"))
+    elif cmd == "sync-now" and len(a) == 1:
+        b.sync_now()
     elif cmd == "focus" and len(a) >= 2 and all(x.lstrip("#").isdigit() for x in a[1:]):
         b.focus([x.lstrip("#") for x in a[1:]])
     elif cmd == "agent" and len(a) == 3 and a[1].lstrip("#").isdigit():
@@ -699,7 +741,7 @@ def main(a):
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|move|agent|verify|qa-due|qa-close|qa-noted|list|news|lint (board --help)", 2)
+        die("usage: board now|add|move|sync-now|agent|verify|qa-due|qa-close|qa-noted|list|news|lint (board --help)", 2)
     return 0
 
 

@@ -41,13 +41,15 @@ log() { echo "$(date '+%F %T') wake: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
 # One `board list` costs ~204 of 5000 GraphQL points/hour (measured
 # 2026-12-06); every 2 min used ~6100/h and ran the budget dry. So:
 # refresh only when older than SNAP_MAX_MIN (15) minutes.
+# sync-now first (#219): a missed Now update is fixed within 15 min.
 # Since 2026-12-06 22:40 tools/board uses narrow queries (~2 points),
 # so this limit is now a safety margin, not a necessity (Lesson 29).
 mkdir -p "$ST"
 M=${SNAP_MAX_MIN:-15}
 if [ -n "$(find "$ST/board-snapshot.txt" -mmin "-$M" 2>/dev/null)" ]; then
   :   # fresh enough
-elif timeout 20 "$B" list Now Next "Waiting on user" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
+elif timeout 20 "$B" sync-now >/dev/null 2>&1   # #219: Now = task lines
+     timeout 20 "$B" list Now Next "Waiting on user" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
   mv -f "$ST/board-snapshot.txt.tmp" "$ST/board-snapshot.txt"
 else
   rm -f "$ST/board-snapshot.txt.tmp"

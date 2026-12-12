@@ -17,7 +17,7 @@ tm() { tmux -L "$TMUX_SOCKET" "$@"; }
 # server breaks later runs (seen 2026-12-06 after an Esc mid-test).
 trap 'tm kill-server 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 # fake board: "news" prints $T/news once (like the real one, marks it seen)
-printf '#!/bin/sh\n[ "$1" = list ] && echo x >> "%s/listcalls" && echo "#1 [Now] card one"\n[ "$1" = lint ] && echo x >> "%s/lintcalls" && echo "#9 [Now] untouched 5 days: x"\n[ "$1" = news ] && [ -f "%s/news" ] && cat "%s/news" && rm -f "%s/news"\nexit 0\n' "$T" "$T" "$T" "$T" "$T" > "$T/board"
+printf '#!/bin/sh\n[ "$1" = sync-now ] && echo sync >> "%s/order"\n[ "$1" = list ] && echo list >> "%s/order" && echo x >> "%s/listcalls" && echo "#1 [Now] card one"\n[ "$1" = lint ] && echo x >> "%s/lintcalls" && echo "#9 [Now] untouched 5 days: x"\n[ "$1" = news ] && [ -f "%s/news" ] && cat "%s/news" && rm -f "%s/news"\nexit 0\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T" > "$T/board"
 chmod +x "$T/board"
 typed() { tm capture-pane -p -t work 2>/dev/null; }
 # fake secretary: `status` prints $T/secst (or an empty queue)
@@ -36,6 +36,7 @@ check "2b board snapshot written (for the Stop judge)" 'grep -q "#1 \[Now\] card
 n1=$(wc -l < "$T/listcalls"); sh "$S" >/dev/null 2>&1; n2=$(wc -l < "$T/listcalls")
 touch -d '20 minutes ago' "$STATE_DIR/board-snapshot.txt"; sh "$S" >/dev/null 2>&1; n3=$(wc -l < "$T/listcalls")
 check "2c snapshot fresh: board not asked again; 20 min old: refreshed" '[ "$n1" = 1 ] && [ "$n2" = 1 ] && [ "$n3" = 2 ]'
+check "2d #219: sync-now runs right before each refresh, not on fresh runs" '[ "$(tr "\n" " " < "$T/order")" = "sync list sync list " ]'
 check "2 not idle (Claude working): no wake" '[ $rc -eq 0 ] && ! typed | grep -q "Secretary"'
 
 echo "WAITING: user answers" > "$IDLE"; rm -f "$T/secst"

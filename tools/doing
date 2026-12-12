@@ -4,16 +4,16 @@
 #   tools/doing ""      (clear)
 # Manager-level phrase, issue number first. See
 # wiki/howto/status-line.md.
-# Also moves card #N to Now (board focus), so the
-# status line and the Now group always agree.
+# Then syncs the board's Now column to all task lines
+# (board sync-now, #219), so the status line and the
+# Now group always agree. "" clears and syncs too.
 # BOARD_CMD="" skips the board (tests: a fake).
 D=$(cd "$(dirname "$0")/.." && pwd)
 M=modules/claude/continuous-work
 [ $# -gt 0 ] || { echo "usage: doing \"#N phrase\"" >&2; exit 2; }
 python3 -I "$D/$M/record-claude-status.py" --task "$*" || exit
-N=$(printf '%s\n' "$*" | sed -n 's/^#\([0-9][0-9]*\).*/\1/p')
 B=${BOARD_CMD-$D/tools/board}
-[ -n "$N" ] && [ -n "$B" ] || exit 0
-"$B" focus "$N" >/dev/null 2>&1 ||
-  echo "doing: board focus #$N failed" >&2
+[ -n "$B" ] || exit 0
+"$B" sync-now >/dev/null 2>&1 ||
+  echo "doing: board sync-now failed" >&2
 exit 0

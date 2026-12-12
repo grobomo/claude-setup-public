@@ -56,6 +56,7 @@ How the setup works today, in five points:
 - [RCA 0011: `done --react` was posted as reply text](rca/0011-done-react-posted-as-text.md)
 - [RCA 0012: browser checks showed one failure per ship](rca/0012-screenshot-check-one-failure-per-ship.md)
 - [RCA 0013: long replies cut or lost](rca/0013-long-reply-cut.md) (#207)
+- [RCA 0014: Now column still drifted from the status line](rca/0014-now-column-four-writers.md) (#219)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
@@ -199,6 +200,7 @@ Plans
 - [Schedule view for all timers (#193)](plans/schedule-view.md) -- proposed, waiting on the user
 - [Social secretary (#191)](plans/social-secretary.md) -- proposed, waiting on the user
 - [One leak scan for all projects (#205)](plans/leak-scan-all-projects.md) -- proposed, waiting on the user
+- [One source of truth for Now (#219)](plans/one-now-source.md) -- done
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
