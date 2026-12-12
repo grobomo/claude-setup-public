@@ -2221,3 +2221,12 @@ A "yes" only protects against a tricked agent if the agent cannot write it. Here
 
 ## `x||default` swallows 0 in JavaScript (#226)
 **Lesson:** The list had two "Queued" groups. `ORD[s]||2` was meant to default unknown statuses to Queued, but `ORD["Now"]` is 0, and 0 is falsy, so Now also became 2: an answered card jumped above the Now group. Look the key up instead (`s in ORD ? ORD[s] : 9`, or `??`). A second cause: the server sorted unknown statuses as Queued but showed their own name, and the page starts a new header at every name change. Rule: sort and label by the same key. Check: a test with an odd status must give exactly one header per status.
+
+## A notifier only helps if every run is registered (#68, #180)
+The secretary can tell me when a deploy run is approved or finishes, but only for runs added with `tools/secretary watch-run REPO RUNID #N`. I dispatched run 48870258480 without it, so its approval and failure went unnoticed for 17 hours. **Lesson:** right after `gh workflow run`, register the run with `watch-run`. Check: `tools/secretary` lists it as watching.
+
+## CI cannot resolve SSH aliases (#68)
+A host alias like `vps2` works here through `~/.ssh/config`, but the runner has none: "Could not resolve hostname". The private inventory now carries `ansible_host` itself, so syncing the file to the secret cannot drop it. **Lesson:** the file you sync to a secret must be complete on its own; check it with `ansible-inventory -i FILE --host NAME`.
+
+## A second theme variable can default to the first (#216)
+**Lesson:** #137 changed the chat bubble color by adding a dark-only rule with a copied hex, so the popup (same speaker) kept the old gray. To let some views follow a new color while others keep the old one, add a new custom property that defaults to the old: `body{--chat:var(--claude)}` and `body.dark{--chat:#2e3540}`. Light mode stays the same with no second hex, and the views that should not change (conversation view) keep `var(--claude)`. Check: the hex appears once in the CSS (`grep -o '#2e3540' | wc -l` is 1).

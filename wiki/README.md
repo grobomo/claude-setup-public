@@ -183,6 +183,7 @@ Plans
 - [Measure the user's time managing work (#139)](plans/measure-user-management-time.md) -- building
 - [One Queued column (#141)](plans/queued-column.md) -- live
 - [claude2 does real work (#107)](plans/claude2-real-work.md) -- step 1: board agent done; doing + app next
+- [Oversight of worker Claudes (#107)](plans/claude-oversight.md) -- gate, rule check, 1-in-20 redo, exam; span 3-4
 - [A WireGuard key per person (#169)](plans/wireguard-key-per-person.md) -- built, waiting on the key
 - [SearXNG searches leave from home (#151)](plans/searxng-via-home.md) -- draft, waiting on answers
 - [List refreshes when the new-issue box closes (#170)](plans/comms-app-refresh-on-close.md) -- live
