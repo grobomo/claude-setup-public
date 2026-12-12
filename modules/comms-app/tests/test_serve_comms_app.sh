@@ -118,6 +118,8 @@ out=$(curl -s $U/api/issue/2 | python3 -c "import json,sys; d=json.load(sys.stdi
 check "MR1 issue API: priority + status; Waiting reads Needs you like the list (#189)" '[ "$out" = "3 Needs you" ]'
 out=$(curl -s $U/api/issue/8 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
 check "MR2 label P1, not on board -> Queued (#189)" '[ "$out" = "1 Queued" ]'
+out=$(curl -s $U/api/issue/40 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"status\"])")
+check "MR6 closed issue not in the Done cache reads Done (#213)" '[ "$out" = Done ]'
 out=$(curl -s $U/api/issue/11 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"status\"])")
 check "MR5 open question (not Waiting) also reads Needs you (#189)" '[ "$out" = "Needs you" ]'
 out=$(curl -s $U/api/issue/12 | python3 -c "import json,sys; print(\" | \".join(c[\"author\"]+\":\"+c[\"body\"] for c in json.load(sys.stdin)[\"comments\"]))")

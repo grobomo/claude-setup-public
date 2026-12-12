@@ -1361,7 +1361,10 @@ def issue(n, show=5):
             "total": len(items),
             # #189: read-only row under the title; #189 c: same name
             # as the list ("Needs you" = open question or Waiting)
-            "status": shown_status(norm_status(board(full=True).get(n, "")), ask), "p": prio(i.get("labels", []), i),
+            # #213: closed = Done, like the list; the board cache
+            # holds only the last 20 Done cards (older read Queued)
+            "status": "Done" if i.get("state") == "closed" else
+                      shown_status(norm_status(board(full=True).get(n, "")), ask), "p": prio(i.get("labels", []), i),
             # #164: Verify card -> "Good, close it" suggestion
             "verify": board(full=True).get(n) == "Verify"}
 
