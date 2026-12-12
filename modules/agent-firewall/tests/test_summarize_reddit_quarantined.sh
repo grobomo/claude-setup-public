@@ -1,5 +1,6 @@
 #!/bin/bash
 # Offline tests for summarize-reddit-quarantined: fake reddit + fake claude.
+# shellcheck disable=SC2016,SC2034
 D=$(cd "$(dirname "$0")/.." && pwd)
 S="$D/summarize-reddit-quarantined"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM

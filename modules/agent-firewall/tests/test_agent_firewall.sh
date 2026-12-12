@@ -1,5 +1,6 @@
 #!/bin/bash
 # Tests scan-agent-handoff and agent_firewall.py. Offline, no state.
+# shellcheck disable=SC2016,SC2034
 D=$(cd "$(dirname "$0")/.." && pwd)
 S="$D/scan-agent-handoff"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM

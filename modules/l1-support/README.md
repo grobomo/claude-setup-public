@@ -1,0 +1,39 @@
+# l1-support
+
+Level 1 support agent (#172, plan wiki/plans/l1-support-agent.md).
+A quarantined Sonnet triages each new user issue: suggests a
+priority, links related issues, and answers easy questions. The
+main Claude checks every answer; the user reviews on GitHub.
+
+- `triage-issue-with-l1 [OWNER/NAME]#N`: triage one issue.
+- `triage-issue-with-l1 ask [OWNER/NAME]#N`: delegated ticket;
+  says "back to Claude" when it has no confident answer.
+
+How it stays safe: code (not the model) fetches the issue, the
+open issue titles and matching wiki pages. The model runs with no
+tools, no files, no MCP and no user hooks (`--restricted`), in an
+empty dir under a RAM cap. Input is wrapped as data and scanned by
+`modules/agent-firewall`; the answer is scanned too, and any flag
+means nothing is posted. A plain script posts one `[L1]` comment
+through `tools/secretary say`; an urgent issue becomes a reminder
+for the main Claude right away.
+
+Limits: 20 runs a day (`L1_DAILY_MAX`); skips while the weekly
+usage pause is on. Log: `~/.local/state/claude-setup/l1.log`
+(JSON lines, mode 600).
+
+Exit: 0 posted, 1 failed or refused (logged), 2 bad usage,
+3 skipped (daily cap or usage pause).
+
+Hook: `modules/claude/continuous-work/run-secretary.sh` runs it
+for each "new issue" that `secretary collect` reports, after the
+relay. Turn it off with `L1=` (empty) in the unit's environment.
+
+## First-time steps
+
+    cd modules/l1-support
+    bash tests/test_triage_issue_with_l1.sh
+    ./triage-issue-with-l1 '#1'
+
+Env: REPO, GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIKI_DIR,
+STATE_DIR, L1_DAILY_MAX.

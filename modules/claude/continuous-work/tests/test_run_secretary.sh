@@ -21,7 +21,12 @@ open(os.environ["T"] + "/board.ran", "a").write(" ".join(sys.argv[1:]) + "\n")
 if os.environ.get("F_QA_FAIL"): print("board: gh failed", file=sys.stderr); sys.exit(1)
 if os.environ.get("F_QA"): print(os.environ["F_QA"])
 F
-export T BOARD=$T/board
+cat > "$T/l1" <<'F'
+import os, sys
+open(os.environ["T"] + "/l1.ran", "a").write(sys.argv[1] + "\n")
+if sys.argv[1] == "#66": print("L1 failed: model failed: exit 1", file=sys.stderr); sys.exit(1)
+F
+export T BOARD=$T/board L1=$T/l1
 export SECRETARY=$T/sec STATE_DIR=$T/st LOG=$T/st/work.log
 mkdir -p "$T/st"
 sh "$D/run-secretary.sh"; rc=$?
@@ -47,5 +52,16 @@ F_QA="#9 -> Done (closed due to no response after 48 hours)" sh "$D/run-secretar
 check "9 closed cards logged" 'tail -n 1 $LOG | grep -q "secretary: qa-close: #9 -> Done"'
 F_QA_FAIL=1 sh "$D/run-secretary.sh"; rc=$?
 check "10 qa-close fails: exit 1, logged" '[ $rc -eq 1 ] && tail -n 1 $LOG | grep -q "qa-close FAILED: board: gh failed"'
+# #172: L1 runs once per NEW issue (not comments), any repo prefix.
+rm -f "$T/l1.ran"; F_COLLECT="$(printf 'o/a: queued 2: #190 new issue, #12 comment\no/b: queued 1: #3 new issue')" sh "$D/run-secretary.sh"
+check "11 L1 per new issue, repo kept (#172)" '[ "$(cat "$T/l1.ran")" = "$(printf "o/a#190\no/b#3")" ]'
+rm -f "$T/l1.ran"; F_COLLECT="queued 1: #57 comment" sh "$D/run-secretary.sh"
+check "12 comment only: L1 not run" '[ ! -e "$T/l1.ran" ]'
+rm -f "$T/l1.ran"; F_COLLECT="queued 1: #66 new issue" sh "$D/run-secretary.sh"; rc=$?
+check "13 L1 fails: logged, run still ok" '[ $rc -eq 0 ] && tail -n 1 $LOG | grep -q "L1 #66: L1 failed: model failed"'
+rm -f "$T/l1.ran"; L1='' F_COLLECT="queued 1: #8 new issue" sh "$D/run-secretary.sh"
+check "14 L1= turns it off" '[ ! -e "$T/l1.ran" ]'
+rm -f "$T/l1.ran"; F_RELAY="relay: sent 0, failed 1" F_COLLECT="queued 1: #4 new issue" sh "$D/run-secretary.sh"
+check "15 relay failed: L1 still runs" '[ "$(cat "$T/l1.ran")" = "#4" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
