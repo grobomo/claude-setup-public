@@ -69,22 +69,24 @@ def shots(page, mode):
     if not sd or not min(sd) > dl[0]:
         raise SystemExit("status lines: %r vs %r" % (sd, dl[0]))
     # #133 v6: cards below the screen fall too, until 10 cards fall.
-    # A 250px screen shows ~2 cards; all fake cards (< 10) must fall,
-    # including at least one that starts below the screen.
+    # All fake cards (< 10, in Now, pinned and list groups) must fall,
+    # including at least one below the screen. Where each card sits is
+    # read BEFORE the click: mid-fall the transform moves it up.
     page.wait_for_timeout(1500)  # earlier drops end, class removed
     page.set_viewport_size({"width": 390, "height": 250})
     page.evaluate("scrollTo(0,0)")
     if page.evaluate("document.querySelectorAll('.drop').length"):
         raise SystemExit("drop class left over before v6 check")
+    q = ("[...document.querySelectorAll('#nowl>li,#pins>li,#list>li')]"
+         ".filter(e=>e.offsetHeight&&!e.classList.contains('grp'))")
+    u = page.evaluate(q + ".map(e=>e.getBoundingClientRect().top"
+                      ">=innerHeight)")
     page.click("#refresh")
     page.wait_for_selector("#list>.drop")
-    b = page.evaluate("[...document.querySelectorAll('#list>li:not(.grp)"
-                      "')].filter(e=>e.offsetHeight).map(e=>[e.classList"
-                      ".contains('drop'),e.getBoundingClientRect().top"
-                      ">=innerHeight])")
+    d = page.evaluate(q + ".map(e=>e.classList.contains('drop'))")
     page.set_viewport_size({"width": 390, "height": 844})
-    if len(b) < 3 or not all(d for d, _ in b) or not any(u for _, u in b):
-        raise SystemExit("rows below screen: %r" % b)
+    if len(u) < 3 or len(d) != len(u) or not all(d) or not any(u):
+        raise SystemExit("rows below screen: %r %r" % (u, d))
     # #133: pull-down refresh is a page reload: same drop.
     page.reload()
     page.wait_for_selector("#list>.drop")
@@ -98,6 +100,14 @@ def shots(page, mode):
     r = page.evaluate("[document.getElementById('ncreate')"
                       ".getBoundingClientRect().bottom,innerHeight]")
     page.set_viewport_size({"width": 390, "height": 844})
+    # #203: a paste with no picture is never silent (iPhone case).
+    page.evaluate("(()=>{var b=document.getElementById('npaste'),"
+                  "e=new Event('paste');e.clipboardData={types:[]};"
+                  "b.dispatchEvent(e)})()")
+    page.wait_for_timeout(200)
+    m = page.text_content("#nmsg")
+    if "no picture in that paste" not in (m or ""):
+        raise SystemExit("silent paste: %r" % m)
     if r[0] > r[1]:
         raise SystemExit("#176 Create below the fold: %r" % r)
     page.click("#newclose")

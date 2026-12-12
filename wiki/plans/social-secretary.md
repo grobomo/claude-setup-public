@@ -21,10 +21,11 @@ Leaning: 2, if the needs stay small (log, remind, summarize). 1 if a full contac
 
 ## Design (option 2)
 1. Private repo, one Markdown file per friend: header (talk every N days, birthday, dates), then dated notes.
-2. A page behind the VPN: friend list sorted by "due", tap a friend, add a note (typed or dictated), see the summary and 3 topics.
-3. A user timer (daily) works out who is due and which dates are close, and sends the reminder.
-4. Summaries: Claude reads one friend's file only when asked or after a new note; result cached in the file.
-5. An own login on the page; nobody else's data in that repo.
+2. A page behind the VPN, phone-first: "Today" at the top (who is due, dates in the next 14 days), then search and the full list (over 50 friends). Tap a friend: add a note, see the summary and 3 topics.
+3. Notes: one text box; typing or the phone keyboard's mic (dictation) both work, nothing extra to build.
+4. Reminders show on the page only (no email, no push). A daily user timer works out who is due and which dates are close and writes the "Today" list.
+5. Summaries: Claude reads one friend's file only when asked or after a new note; result cached in the file.
+6. An own login on the page; nobody else's data in that repo.
 
 ## Privacy
 - The notes are about third parties (the user's friends). Keep them in a private repo and on this server only.
@@ -33,13 +34,21 @@ Leaning: 2, if the needs stay small (log, remind, summarize). 1 if a full contac
 
 ## Tests
 - Due list: talk every 14 days, last note 15 days ago -> due.
-- Birthday in 7 days -> one reminder, not daily repeats.
+- Birthday in 7 days -> on "Today" until the day, then gone.
+- Search "ann" finds 1 of 60 fake friends.
 - New note is committed to the repo.
 - Summary call gets only that friend's file.
 - Mutants: off-by-one on the due date; send all files to the summary.
 
-## Open questions (on #191)
-See the issue.
+## Answers (#191, 2026-12-11)
+1. Option 2, our own small page.
+2. Reminders: on the page only.
+3. Summaries through the Claude API: OK (user's account pays).
+4. Notes: typed and dictated.
+5. Over 50 friends: search plus the "Today" list.
+
+## Open questions
+None yet; new ones go on #191.
 
 ## Install / Undo
 After the answers: a new user or container, a private repo, a timer. Undo: stop the timer, remove the page, archive the repo.

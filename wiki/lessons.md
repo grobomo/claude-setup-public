@@ -2138,3 +2138,9 @@ See [RCA 0010](rca/0010-secretary-db-locked.md).
 
 ## Test data must be bigger than the limit it checks
 **Lesson:** the browser check for the falling-rows animation (#133) still said "at most 5 rows" after the cap was removed (v5), and kept passing only because the fake board had 5 or fewer cards. A check about "rows beyond X" or "at most X" proves nothing unless the test data or the screen size actually reaches X. Shrink the screen or add data so the edge case happens, and assert that it happened (here: at least one falling card started below the screen).
+
+## Measure position before an animation starts
+The #133 v6 browser check read each card's position after the refresh, while the fall animation had every card shifted up by a transform, so no card ever looked "below the screen". It also counted only one of three card groups, so the fake data held 2 cards, not the 3 it needed. Fix: record positions before the click, and count every group the code under test covers. getBoundingClientRect includes CSS transforms.
+
+## A bug you cannot reproduce: ship the fix with a report
+No iPhone here for #203 (image paste did nothing). Besides the likely fix, the page now says what the paste held ("no picture in that paste (types: ...)"). Never silent: the next retest names the cause.
