@@ -1,0 +1,9 @@
+[Unit]
+Description=Renew the VPN HTTPS server cert, restart comms app (#183)
+
+[Service]
+Type=oneshot
+# TLS_VPN_IP=the server's VPN address (user-specific, not in the repo)
+EnvironmentFile=%h/.config/claude-setup/private-ca.env
+ExecStart=/bin/sh %h/claude-setup/modules/network/private-ca/renew-server-cert.sh ${TLS_VPN_IP}
+ExecStartPost=/usr/bin/systemctl --user try-restart comms-app.service

@@ -24,3 +24,5 @@ github.com/aaugustin/websockets
 weblog.west-wind.com
 # RFC 5280 section number, not an IP (#183)
 4.2.1.10
+# netmask /24, not a host (#183)
+255.255.255.0

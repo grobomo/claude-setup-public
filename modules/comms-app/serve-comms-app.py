@@ -2319,6 +2319,38 @@ class H(http.server.BaseHTTPRequestHandler):
                          getattr(self, "path", "-").split("?")[0], code, ms))
 
 
+TLS_CERT = os.environ.get("TLS_CERT", "")
+TLS_KEY = os.environ.get("TLS_KEY", "")
+TLS_PORT = int(os.environ.get("TLS_PORT", "8443"))
+
+
+def tls_server():
+    """HTTPS on TLS_PORT when TLS_CERT and TLS_KEY are set (#183,
+    wiki/plans/https-private-ca.md). The handshake runs in each
+    request's thread (do_handshake_on_connect=False), so one slow
+    client cannot stall accept(). The renew timer restarts the
+    service to load a new cert."""
+    if not (TLS_CERT and TLS_KEY):
+        return None
+    import ssl
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(TLS_CERT, TLS_KEY)
+    class TLSServer(http.server.ThreadingHTTPServer):
+        def handle_error(self, request, addr):
+            e = sys.exc_info()[1]
+            if isinstance(e, (ssl.SSLError, ConnectionError)):
+                print(f"comms-app: TLS refused {addr[0]}: "
+                      f"{getattr(e, 'reason', e)}", flush=True)
+            else:
+                super().handle_error(request, addr)
+
+    srv = TLSServer((BIND, TLS_PORT), H)
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True,
+                                 do_handshake_on_connect=False)
+    return srv
+
+
 def main():
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", REPO):
         print("serve-comms-app: set COMMS_REPO=OWNER/REPO", file=sys.stderr)
@@ -2332,6 +2364,10 @@ def main():
         print(f"serve-comms-app: cannot listen on {BIND}:{PORT} ({e}); is WireGuard up?", file=sys.stderr)
         return 1
     print(f"serve-comms-app: http://{BIND}:{PORT}/", flush=True)
+    tls = tls_server()
+    if tls:
+        threading.Thread(target=tls.serve_forever, daemon=True).start()
+        print(f"serve-comms-app: https://{BIND}:{TLS_PORT}/", flush=True)
     srv.serve_forever()
 
 

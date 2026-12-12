@@ -2276,3 +2276,6 @@ The daily send runs from the shell profile, so it must be cheap and quiet. **Les
 
 ## Verify "shipped in SHA" on GitHub before posting it (#205)
 The handoff and a status post said the old scan job was removed in 8a32a79; that commit only added the new job, and the removal ship had been stopped as a "duplicate". **Lesson:** before writing a SHA into a post or handoff, check `gh api repos/R/commits/SHA` shows the change (message and files). Check: `tools/ship --plan` listing a file you believe shipped means it did not.
+
+## Run shellcheck in the wip folder before staging (#183)
+Twice in one day, scripts staged from a wip folder failed the ship's shellcheck gate (#48 test, #183 scripts). The fix each time was small (quotes, a documented disable line), but it cost a full ship attempt. **Lesson:** run the CI shellcheck lines on wip files before copying them into the repo; staging is not the place to find lint.

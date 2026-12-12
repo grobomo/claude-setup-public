@@ -1,0 +1,11 @@
+[Unit]
+Description=Renew the VPN HTTPS server cert every 20 days (#183)
+
+[Timer]
+OnActiveSec=1min
+OnUnitActiveSec=20d
+# Persistent= only works with OnCalendar; renewing at each
+# boot (OnActiveSec) covers missed runs instead.
+
+[Install]
+WantedBy=timers.target
