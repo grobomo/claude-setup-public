@@ -2178,3 +2178,6 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 
 ## A waiter must not match itself (#222)
 **Lesson:** `until ! pgrep -f "bash tests/test_ship.sh"; do sleep 3; done` never ended: `pgrep -f` searches full command lines, and the waiter's own shell line contains that text. Wait on a PID (`while kill -0 $PID`) or a done-file instead, or make the pattern not match itself (`pgrep -f "[b]ash tests/..."`). Check: `pgrep -af PATTERN` before relying on it, and look for your own shell in the list.
+
+## Don't edit the repo while tools/ship runs (#205, #206)
+**Lesson:** `tools/ship` refuses to push when any file changed after its plan ("files changed while shipping: NOT pushed"). I lost two ships (about 10 min each) by editing the wiki and `tools/ship-tests.conf` while one ran. While a ship runs, draft new work in the scratchpad (or work on GitHub-only steps such as labels), then copy it in after the ship ends. Check: the ship output ends in "pushed", not "NOT pushed".

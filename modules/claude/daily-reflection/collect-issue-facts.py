@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Stage 1 of the daily reflection (#206): facts about issues.
+
+No model: counts per type label, cards closed and reopened in the
+window, and the median hours a card spent in each board column
+(from the Project's status-change events). Plan:
+wiki/plans/daily-reflection.md
+
+Usage: collect-issue-facts.py OWNER/REPO [--days N] [--json]
+Prints markdown (code blocks fit 38 columns). Exit 0 ok, 2 error.
+Env GH: path of gh (default: gh on PATH).
+"""
+import datetime, json, os, statistics, subprocess, sys
+
+TYPES = ("ux", "process", "infra", "research", "bug")
+QUERY = """query($o:String!,$n:String!,$c:String){
+ repository(owner:$o,name:$n){issues(first:100,after:$c){
+  pageInfo{hasNextPage endCursor}
+  nodes{number title state createdAt closedAt
+   labels(first:20){nodes{name}}
+   timelineItems(last:100,itemTypes:[REOPENED_EVENT,
+    PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]){nodes{__typename
+    ... on ReopenedEvent{createdAt}
+    ... on ProjectV2ItemStatusChangedEvent{createdAt
+     previousStatus status}}}}}}}"""
+
+
+def ts(s):
+    return datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=datetime.timezone.utc)
+
+
+def fetch(repo, gh="gh"):
+    """All issues of REPO as GraphQL nodes (pages of 100)."""
+    o, n = repo.split("/", 1)
+    out, cur = [], None
+    while True:
+        cmd = [gh, "api", "graphql", "-f", "query=" + QUERY,
+               "-f", "o=" + o, "-f", "n=" + n]
+        if cur:
+            cmd += ["-f", "c=" + cur]
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           timeout=120, check=True)
+        page = json.loads(r.stdout)["data"]["repository"]["issues"]
+        out += page["nodes"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return out
+        cur = page["pageInfo"]["endCursor"]
+
+
+def kind(issue):
+    names = [x["name"] for x in issue["labels"]["nodes"]]
+    t = [x for x in TYPES if x in names]
+    return t[0] if t else "none"
+
+
+def facts(issues, now, days=1):
+    """Pure: issue nodes -> dict of facts for the last DAYS."""
+    since = now - datetime.timedelta(days=days)
+    counts = {t: {"open": 0, "new": 0, "closed": 0}
+              for t in TYPES + ("none",)}
+    reopened, unlabelled, col = [], [], {}
+    for i in issues:
+        k = kind(i)
+        c = counts[k]
+        c["open"] += i["state"] == "OPEN"
+        c["new"] += ts(i["createdAt"]) >= since
+        c["closed"] += bool(i["closedAt"]) and ts(i["closedAt"]) >= since
+        if k == "none" and i["state"] == "OPEN":
+            unlabelled.append(i["number"])
+        ev = i["timelineItems"]["nodes"]
+        if any(e["__typename"] == "ReopenedEvent"
+               and ts(e["createdAt"]) >= since for e in ev):
+            reopened.append(i["number"])
+        moves = sorted((e for e in ev if e["__typename"]
+                        == "ProjectV2ItemStatusChangedEvent"),
+                       key=lambda e: e["createdAt"])
+        start = ts(i["createdAt"])
+        for e in moves:
+            t = ts(e["createdAt"])
+            if t >= since and e.get("previousStatus"):
+                col.setdefault(e["previousStatus"], []).append(
+                    (t - start).total_seconds() / 3600)
+            start = t
+    hours = {s: round(statistics.median(v), 1)
+             for s, v in sorted(col.items())}
+    moved = {s: len(v) for s, v in col.items()}
+    return {"days": days, "counts": counts, "reopened": reopened,
+            "unlabelled": unlabelled, "median_hours": hours,
+            "moves": moved}
+
+
+def markdown(f):
+    rows = ["type      open  new  closed"]
+    for t, c in f["counts"].items():
+        if t == "none" and not any(c.values()):
+            continue
+        rows.append(f"{t:<9}{c['open']:>5}{c['new']:>5}{c['closed']:>8}")
+    out = [f"Facts, last {f['days']} day(s)", "```", *rows, "```"]
+    if f["median_hours"]:
+        out += ["Median hours in a column before", "a move (moves):",
+                "```"]
+        out += [f"{s[:20]:<20}{h:>8} ({f['moves'][s]})"
+                for s, h in f["median_hours"].items()]
+        out.append("```")
+    out.append("Reopened: " + (", ".join(f"#{n}" for n in f["reopened"])
+                               or "none"))
+    if f["unlabelled"]:
+        out.append("No type label: " + ", ".join(
+            f"#{n}" for n in f["unlabelled"]))
+    return "\n".join(out)
+
+
+def main(argv, fetcher=fetch, now=None):
+    args = list(argv)
+    as_json = "--json" in args
+    if as_json:
+        args.remove("--json")
+    days = 1
+    if "--days" in args:
+        i = args.index("--days")
+        try:
+            days = int(args[i + 1])
+        except (IndexError, ValueError):
+            print("--days needs a number", file=sys.stderr)
+            return 2
+        del args[i:i + 2]
+    if len(args) != 1 or "/" not in args[0]:
+        print(next(x for x in __doc__.splitlines()
+                   if x.startswith("Usage")), file=sys.stderr)
+        return 2
+    try:
+        issues = fetcher(args[0])
+    except (subprocess.SubprocessError, OSError, KeyError,
+            ValueError) as e:
+        print(f"fetch failed: {e}", file=sys.stderr)
+        return 2
+    f = facts(issues, now or datetime.datetime.now(
+        datetime.timezone.utc), days)
+    print(json.dumps(f, indent=1) if as_json else markdown(f))
+    return 0
+
+
+if __name__ == "__main__":
+    gh = os.environ.get("GH", "gh")
+    sys.exit(main(sys.argv[1:], lambda r: fetch(r, gh)))
