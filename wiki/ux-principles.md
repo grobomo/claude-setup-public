@@ -32,6 +32,8 @@ Test: type 30 lines, check the height grew and stayed under the cap; clear, chec
 
 Tapping the app's name at the top takes you to the main list from any view, closing whatever is open on top of it. People expect this from websites, where the logo or site name links to the home page ("Website Logos Should Link to the Homepage", [Nielsen Norman Group, Homepage Links Remain a Necessity](https://www.nngroup.com/articles/homepage-links/)). The same article warns that not every user knows this convention, so the list keeps its other ways back (the x and Back buttons). If the title still shows above a sheet, a tap there counts too: do not let the backdrop swallow it.
 
+Keep the title visible on full-screen views too (the issue page), so the way home is always on screen. On the list itself, where there is nothing to close, a tap refreshes the list: a tap that does nothing reads as broken (user feedback on #208).
+
 Test: open an issue (follow a link inside it, so the back stack is not empty), tap the title, check the sheet is closed and that the next back does not reopen the old issue. Example: the #208 check in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
 
 ## Further reading

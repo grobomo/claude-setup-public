@@ -210,7 +210,9 @@ def shots(page, mode):
     tap_title("newbox")
     if not page.is_hidden("#newmodal"):
         fail("#208 title tap did not close new issue")
-    u = page.url; page.click("#home")
+    u = page.url
+    with page.expect_request(lambda r: "api/list?fresh=1" in r.url):
+        page.click("#home")  # nothing open: refresh (item 719)
     if page.evaluate("scrollY") != 0 or page.url != u:
         fail("#208 title tap on the list: %s" % page.url)
     page.goto(base + "/"); page.wait_for_selector("#list li")
@@ -404,6 +406,16 @@ def shots(page, mode):
     if page.inner_text("#close") != "<":
         fail("conv view: top button is not <")
     page.evaluate("scrollTo(0,0)"); snap("9-conv")
+    # #208 (item 719): in conv view the title bar sits on top of the
+    # issue page and the sheet starts below it.
+    top = page.evaluate("()=>{var r=document.getElementById('home')"
+                        ".getBoundingClientRect(),e=document.elementFromPoint("
+                        "r.left+r.width/2,r.top+r.height/2);return [e&&e.id,"
+                        "document.getElementById('box').getBoundingClientRect()"
+                        ".top-document.querySelector('h1')"
+                        ".getBoundingClientRect().bottom]}")
+    if top[0] != "home" or abs(top[1]) > 2:
+        fail("#208 conv: title not on top of the issue: %r" % top)
     page.click("#back")
     if not page.is_hidden("#modal"):
         fail("Back button did not close the thread")

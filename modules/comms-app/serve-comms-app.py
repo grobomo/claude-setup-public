@@ -1427,7 +1427,8 @@ input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:va
 #newbox label{display:block;margin:.4em 0}textarea{width:100%;font-size:1em;box-sizing:border-box}
 .pend{opacity:.6}.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--claude)}
 body.conv #modal{background:var(--bg)}
-body.conv #box{inset:0;border-radius:0;animation:slidein .25s ease-out}
+body.conv:has(#modal:not([hidden])) h1{position:fixed;top:0;left:0;right:0;margin:0;z-index:11}
+body.conv #box{inset:var(--hh,2.6em) 0 0 0;border-radius:0;animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
 .drop{animation:drop .4s ease-in backwards}
 @keyframes drop{from{transform:translateY(-100vh)}75%{transform:none}87%{transform:translateY(-.25em)}to{transform:none}}
@@ -1697,9 +1698,12 @@ hold("close");hold("back");
 // view: it shuts whatever sheet or panel is open, then shows the
 // list from the top. A sheet dims the title but leaves it showing
 // above the sheet, so a tap on the backdrop there counts too.
+// In conversation view the title stays on top of the issue page.
+// With nothing open, a tap refreshes the list (user, item 719).
 function home(e){if(e)e.preventDefault();BACK=[];HELD=false;
+ var n=$("modal").hidden&&$("newmodal").hidden&&$("setmodal").hidden&&($("chatpanel")||{hidden:1}).hidden;
  if(!$("modal").hidden)closeSheet();if(!$("newmodal").hidden)$("newclose").click();if(!$("setmodal").hidden)$("setclose").click();
- var m=$("helpmenu"),p=$("chatpanel");if(m)m.hidden=true;if(p&&!p.hidden)$("cpmin").click();scrollTo(0,0)}
+ var m=$("helpmenu"),p=$("chatpanel");if(m)m.hidden=true;if(p&&!p.hidden)$("cpmin").click();scrollTo(0,0);if(n)load(1)}
 $("home").onclick=home;
 ["modal","newmodal","setmodal"].forEach(function(i){$(i).addEventListener("click",function(e){if(e.target!==this)return;
  var r=$("home").getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)home(e)})});
