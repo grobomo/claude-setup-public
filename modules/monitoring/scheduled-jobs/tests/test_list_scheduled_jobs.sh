@@ -5,7 +5,7 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 exec python3 -I - "$D" "$T" <<'PY'
-import json, os, subprocess, sys
+import json, os, re, subprocess, sys
 d, t = sys.argv[1], sys.argv[2]
 S = os.path.join(d, "list-scheduled-jobs.py")
 fails = 0
@@ -40,6 +40,12 @@ TimersCalendar={ OnCalendar=Mon *-*-* 01:00:00 ; next_elapse=x }
 Result=exit-code
 Id=broken.service
 ActiveState=failed
+
+Id=wake.service
+Description=Wake Claude when idle
+
+Id=daily.service
+Description=daily.service
 """
 for n, v in (("user.json", json.dumps(user)),
              ("system.json", json.dumps(system)),
@@ -77,6 +83,11 @@ rc, out, _ = run("--json")
 j = json.loads(out)
 check("json: 6 jobs, failed first", len(j["jobs"]) == 6
       and j["jobs"][0]["job"] == "broken" and j["missing"] == [])
+w = {x["job"]: x["why"] for x in j["jobs"]}
+check("json: why = Description (#225)",
+      w["wake"] == "Wake Claude when idle")
+check("json: why empty when Description is the unit name",
+      w["daily"] == "" and w["quarter"] == "")
 repo = os.path.join(t, "repo", "m")
 os.makedirs(repo)
 for n in ("wake.timer", "ghost.timer"):
@@ -103,5 +114,21 @@ check("bad args -> 2", run("--x")[0] == 2
 open(os.path.join(t, "fail"), "w").write("")
 rc, _, err = run()
 check("systemctl error -> 2", rc == 2 and "nope" in err)
+# #225: the schedule page shows Description= as the why line,
+# so every unit the repo writes needs a real one.
+top = os.path.join(d, "..", "..")
+bad = []
+for root, _, fs in os.walk(top):
+    if "/tests" in root:
+        continue
+    for f in fs:
+        if f.endswith((".service", ".sh")):
+            x = open(os.path.join(root, f), errors="replace").read()
+            for blk in x.split("[Unit]")[1:]:
+                m = re.match(r"\s*Description=(\S.*)", blk)
+                if not m or m.group(1).strip() in ("", f):
+                    bad.append(f)
+check("every repo unit has a Description (#225) " + " ".join(bad),
+      not bad)
 sys.exit(1 if fails else 0)
 PY

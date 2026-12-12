@@ -49,7 +49,7 @@ plan: [plans/three-repos.md](../plans/three-repos.md).
 4. Heartbeat: in your fork's Actions tab enable workflows (forks start
    with scheduled workflows off), then
    `sh modules/monitoring/heartbeat/install-heartbeat.sh OWNER/<your fork>`.
-5. Sudo audits (if you use the sudo window):
+5. Sudo audits (if you use the gsu runs):
    `sh modules/claude/sudo-window/install-sudo-audit-github-record.sh OWNER/claude-setup-private`.
 6. Your deny-list: `~/.config/claude-setup/pii-denylist.txt` (one
    literal per line: usernames, hostnames, provider names), and the same

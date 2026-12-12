@@ -293,8 +293,14 @@ def shots(page, mode):
     # #234: clock button -> recents. take-screenshots.sh seeds 120
     # old "in chat" rows; opening #4 (the app's own GET) puts it on
     # top. 10 a page; scrolling to the end loads more, stops at 100.
-    page.evaluate('fetch("api/issue/4")')
-    page.wait_for_timeout(300)
+    # Await the GET, then confirm #4 is on top: a late #2 request
+    # from the back steps above can land after it (CI, slow runner).
+    J = ('async()=>{await (await fetch("api/issue/4")).text();'
+         'return (await (await fetch("api/recent")).json()).items[0].n}')
+    for _ in range(10):
+        if page.evaluate(J) == 4:
+            break
+        page.wait_for_timeout(500)
     rb = page.locator("#recent").bounding_box()
     if rb["width"] < 44 or rb["height"] < 44:
         fail(f"#234 clock button under 44 px: {rb}")

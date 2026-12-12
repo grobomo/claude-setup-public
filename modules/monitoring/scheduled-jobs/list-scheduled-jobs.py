@@ -100,6 +100,13 @@ def when(us):
     return f"{t:%a %H:%M}"
 
 
+def why(svc, name):
+    """#225: the service's Description=, the reason the job runs.
+    systemd falls back to the unit name: that says nothing, so ""."""
+    d = svc.get("Description", "")
+    return "" if d in (name, name[:-len(".service")]) else d
+
+
 def collect():
     jobs = []
     for scope in ("user", "system"):
@@ -108,7 +115,7 @@ def collect():
         if not timers:
             continue
         props = ["-p", "Id,TimersCalendar,TimersMonotonic,"
-                 "Result,ActiveState"]
+                 "Result,ActiveState,Description"]
         names = [t["unit"] for t in timers] + \
                 [t["activates"] for t in timers]
         info = blocks(sctl(scope, "show", *props, *names))
@@ -122,7 +129,8 @@ def collect():
                          "secs": secs, "last": t.get("last") or 0,
                          "next": t.get("next") or 0,
                          "result": svc.get("Result", "?"),
-                         "failed": failed})
+                         "failed": failed,
+                         "why": why(svc, t["activates"])})
     jobs.sort(key=lambda j: (not j["failed"], j["secs"],
                              j["period"], j["job"]))
     return jobs

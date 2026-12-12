@@ -216,6 +216,10 @@ Plans
 - [One leak scan for all projects (#205)](plans/leak-scan-all-projects.md) -- building
 - [One source of truth for Now (#219)](plans/one-now-source.md) -- done
 - [Browser live view (#187)](plans/browser-live-view.md) -- done 2026-12-12
+- [UI tokens: one style for all pages (#217)](plans/ui-tokens.md) -- proposed
+- [Summarize a link on long press (#220)](plans/summarize-link.md) -- proposed
+- [Rename sudo window to gsu run (#227)](plans/gsu-run-rename.md) -- phase 1 done
+- [Issue process alignment (#245)](plans/issue-process-alignment.md) -- proposed
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

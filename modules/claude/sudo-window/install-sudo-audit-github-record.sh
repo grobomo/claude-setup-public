@@ -1,6 +1,6 @@
 #!/bin/sh
 # install-sudo-audit-github-record.sh v2 (#107: also retires plans that ran)
-# Sets up the GitHub record of sudo windows for your user (no root):
+# Sets up the GitHub record of gsu runs for your user (no root):
 # a systemd user path unit runs post-sudo-audits-to-github.sh whenever
 # claude-sudo-window writes a new audit, and once now (catches up).
 #   sh install-sudo-audit-github-record.sh OWNER/REPO   install (repo saved
@@ -35,7 +35,7 @@ mkdir -p "$UD" "$ST/sudo-audits"
 
 cat > "$UD/$N.service" <<EOF
 [Unit]
-Description=Post new sudo window audits to GitHub issues
+Description=Post new gsu run audits to GitHub issues
 
 [Service]
 Type=oneshot
@@ -46,7 +46,7 @@ ExecStart=/bin/sh $HERE/post-sudo-audits-to-github.sh
 EOF
 cat > "$UD/$N.path" <<EOF
 [Unit]
-Description=Watch for new sudo window audits
+Description=Watch for new gsu run audits
 
 [Path]
 PathChanged=$ST/sudo-audits
@@ -55,11 +55,11 @@ PathChanged=$ST/sudo-audits
 WantedBy=default.target
 EOF
 # Retry: the path unit fires only on a NEW audit file, so a failed post
-# (e.g. GitHub rate limit) would wait for the next sudo window (seen
+# (e.g. GitHub rate limit) would wait for the next gsu run (seen
 # 2026-12-06: 4 h, card #60). Hourly re-run; posted audits are skipped.
 cat > "$UD/$N.timer" <<EOF
 [Unit]
-Description=Retry unposted sudo window audits hourly
+Description=Retry unposted gsu run audits hourly
 
 [Timer]
 OnCalendar=hourly

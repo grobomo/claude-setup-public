@@ -1,6 +1,6 @@
 #!/bin/sh
 # post-sudo-audits-to-github.sh v2
-# Keeps a permanent record of every sudo window: one closed GitHub
+# Keeps a permanent record of every gsu run: one closed GitHub
 # issue per window (label sudo-window). Body = the plan as granted;
 # closing comment = the audit (commands run, unplanned ones, files
 # changed). Runs as your normal user; no root.
@@ -59,7 +59,7 @@ for f in "$AD"/*.md; do
   # unplanned = indented lines between "## NOT IN THE PLAN" and the next blank line
   u=$(awk '/^## NOT IN THE PLAN/{p=1; next} p && /^$/{p=0} p && /^    /{c++} END{print c+0}' "$src")
   if [ "$u" -gt 0 ]; then res="$u unplanned"; else res=OK; fi
-  title="sudo window $when: ${n:-?} cmds, $res"
+  title="gsu run $when: ${n:-?} cmds, $res"
 
   # body: header + plan; comment: the audit without the plan. Both pass
   # mask: no server username or hostname on GitHub (rule 8; issues and
@@ -76,7 +76,7 @@ for f in "$AD"/*.md; do
     fi
   } | mask | head -c 60000 > "$TMP/body.md"
   {
-    echo "[claude] sudo window audit"; echo
+    echo "[claude] gsu run audit"; echo
     echo "$note"; echo
     echo "## Audit"; echo; echo '```'
     sed '/^## Plan as granted/,$d' "$src"

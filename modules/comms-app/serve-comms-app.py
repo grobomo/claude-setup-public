@@ -1199,8 +1199,9 @@ def schedule_page():
             head = h
         sys_ = " (sys)" if j["scope"] == "system" else ""
         mod = f' <small>{e(j["module"])}</small>' if j.get("module") else ""
+        why = f'<br><span class="why">{e(j["why"])}</span>' if j.get("why") else ""
         out.append(f'<li{" class=bad" if j["failed"] else ""}><b>{e(j["job"])}{sys_}</b>'
-                   f' {e(j["result"])}{mod}<br>last {sched_when(j["last"])}, next {sched_when(j["next"])}</li>')
+                   f' {e(j["result"])}{mod}{why}<br>last {sched_when(j["last"])}, next {sched_when(j["next"])}</li>')
     if head:
         out.append("</ul>")
     if d["missing"]:
@@ -1672,7 +1673,7 @@ h1{font-size:1.2em;display:flex;align-items:center}#hicons{flex:1;display:flex;j
 #links{position:sticky;top:var(--hh,2.6em);z-index:4;background:var(--bg);margin:-.4em -.5em .4em;padding:0 .5em .2em}#links a{font-size:.9em;margin:0 1.2em 0 0}
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:var(--yes);color:#fff;border:0;border-radius:.4em}
 #usage{display:block;font-size:.8em;opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
-#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid #8884}.sj small{opacity:.7}.sj li.bad b{color:#e55}.serr{color:#e55}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
+#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid #8884}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:#e55}.serr{color:#e55}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 #cstat{font-size:.8em;opacity:.65;margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:.7em}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
@@ -2044,6 +2045,7 @@ addEventListener("scroll",s,{passive:true});addEventListener("resize",hh);hh();s
 # feedback (the shared new-issue form). wiki/plans/help-button.md
 HELP_JS = r"""(function(){
 var B=document.body,T=B.dataset.token||"",Y=0,mode="stay",fr=null;
+var Z=localStorage.getItem("textsize");if(Z)B.style.fontSize=Z+"px";
 if(B.classList.contains("embed"))return;
 function mk(t,id,x){var e=document.createElement(t);if(id)e.id=id;if(x)e.textContent=x;return e}
 function g(i){return document.getElementById(i)}

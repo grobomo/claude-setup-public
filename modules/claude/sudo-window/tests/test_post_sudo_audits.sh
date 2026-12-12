@@ -39,7 +39,7 @@ calls() { grep -c "^issue|$1" "$T/gh.log" 2>/dev/null || echo 0; }
 
 audit() {  # audit TS NCMDS UNPLANNED(0/1) [noplan]
   {
-    echo "# sudo window audit ($1, closed: timer)"; echo
+    echo "# gsu run audit ($1, closed: timer)"; echo
     echo "## Commands run with sudo ($2)"; echo "    /sbin/sshd -T"; echo
     if [ "$3" = 1 ]; then echo "## NOT IN THE PLAN"; echo "    true"
     else echo "## All commands were in the plan"; fi
@@ -58,7 +58,7 @@ check "1 no config: refused, nothing posted" '[ $rc -eq 1 ] && [[ "$out" == *REP
 echo 'REPO=OWNER/REPO' > "$CONFIG"
 out=$(sh "$S" 2>&1); rc=$?
 check "2 posts both windows (2 issues)" '[ $rc -eq 0 ] && [ "$(calls create)" = 2 ]'
-check "3 titles: time, count, result" 'grep -q "sudo window 2026-12-06 23:41: 5 cmds, 1 unplanned" $T/gh.log && grep -q "sudo window 2026-12-07 10:15: 2 cmds, OK" $T/gh.log'
+check "3 titles: time, count, result" 'grep -q "gsu run 2026-12-06 23:41: 5 cmds, 1 unplanned" $T/gh.log && grep -q "gsu run 2026-12-07 10:15: 2 cmds, OK" $T/gh.log'
 check "4 label sudo-window, repo from config" '[ "$(grep "^issue|create" $T/gh.log | grep -c "|--label|sudo-window|")" = 2 ] && grep "^issue|create" $T/gh.log | grep -q -- "-R|OWNER/REPO"'
 check "5 body has the plan, comment has the audit" 'grep -q "# Sudo plan: test 20261206-234110" $T/bodies && grep -q "## NOT IN THE PLAN" $T/bodies'
 check "6 every issue closed" '[ "$(calls close)" = 2 ]'

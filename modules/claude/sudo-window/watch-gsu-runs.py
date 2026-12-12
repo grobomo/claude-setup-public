@@ -11,7 +11,9 @@ GSU_STALE_SECS (300, user's choice on #231), and no gsu process is
 running (GSU_PROC, matched with pgrep -f). While gsu runs, a quiet
 log is normal (a gsu-ask waits for typing); its step limit kills a
 hung step.
-Each run folder is reported at most once (state file).
+Each run folder is reported at most once (state file). A run that
+finished with no failure gets one "finished" note on each issue
+its plan titles name (#231).
 
 Env: GSU_LOGROOT (default /var/log/claude-sudo-window), SECRETARY
 (default: tools/secretary next to this repo), STATE_DIR.
@@ -30,6 +32,7 @@ STATE = os.path.join(os.environ.get("STATE_DIR", os.path.expanduser(
     "~/.local/state/claude-setup")), "gsu-watch-seen")
 STEP = re.compile(r"^== step (\d+) \(([\w-]+)[^)]*\): ")
 EXIT = re.compile(r"^== step (\d+) exit (\d+)")
+SKIP = re.compile(r"^== step \d+ skipped")
 DONE = re.compile(r'^Script done .*COMMAND_EXIT_CODE="(\d+)"')
 STALE = int(os.environ.get("GSU_STALE_SECS", "300"))
 PROC = os.environ.get("GSU_PROC", "claude-sudo-window grant")
@@ -83,6 +86,31 @@ def plan_info(path):
     return " | ".join(heads) or "(no title)", " ".join(nums)
 
 
+def post_ok(run, d, lines, seen):
+    """#231: a finished run with no failure -> one short note on each
+    issue its plan names. A per-issue mark ("RUN#N") in the seen file
+    stops repeats; a failed post is retried next pass. -> all posted?"""
+    title, issues = plan_info(os.path.join(d, "plan.md"))
+    when = f"{run[:4]}-{run[4:6]}-{run[6:8]} {run[9:11]}:{run[11:13]}"
+    sk = sum(1 for l in lines if SKIP.match(l))
+    res = (f"stopped at a check: {sk} step(s) skipped, nothing failed" if sk
+           else "every step passed")
+    ok = True
+    for n in issues.split():
+        if run + n in seen:
+            continue
+        r = subprocess.run([SEC, "say", n,
+                            f"gsu run {when} finished ({title}): {res}. "
+                            "The audit record follows."],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            print("watch-gsu-runs: post failed:", n, r.stderr.strip(), file=sys.stderr)
+            ok = False
+            continue
+        seen.add(run + n)
+    return ok
+
+
 def main():
     try:
         runs = sorted(d for d in os.listdir(ROOT) if re.fullmatch(r"\d{8}-\d{6}", d))
@@ -109,6 +137,9 @@ def main():
             if age > STALE and not gsu_running():
                 bad = f"no result: no audit and the log unchanged for {int(age // 60)} min (killed or closed?)"
         if not bad:
+            if done and not post_ok(run, d, lines, seen):
+                rc = 1
+                continue
             if done:
                 seen.add(run)
             continue

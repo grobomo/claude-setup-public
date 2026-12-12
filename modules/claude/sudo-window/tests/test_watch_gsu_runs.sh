@@ -16,11 +16,14 @@ mk() {  # mk RUN LOGTEXT [done]
 run() { out=$(python3 -I "$W" 2>&1); }
 
 mk 20261209-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
-run; check "W1 ok run: nothing queued" '[ ! -s "$T/q" ]'
+run; check "W1 ok run: one note on the plan's issue (#231)" '[ "$(wc -l < "$T/q")" = 1 ] && grep -q "^#8|gsu run 2026-12-09 10:00 finished .*every step passed" "$T/q"'
 check "W1b finished ok run marked seen" 'grep -q 20261209-100000 "$T/st/gsu-watch-seen"'
+run; check "W1c next pass: no second note" '[ "$(wc -l < "$T/q")" = 1 ]'
+: > "$T/q"
 
 mk 20261209-110000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
-run; check "W2 failed gsu-check is a gate: nothing queued" '[ ! -s "$T/q" ]'
+run; check "W2 failed gsu-check is a gate: no fail item, note says skipped" '! grep -q gsu-fail "$T/q" && grep -q "^#8|.*1 step(s) skipped, nothing failed" "$T/q"'
+: > "$T/q"
 
 mk 20261209-120000 '== step 1 (gsu-run): true\n== step 1 exit 0\n== step 2 (gsu-run): nosuch\nsh: nosuch: not found\n== step 2 exit 127\n'
 run; check "W3 run step exit 127: one item" '[ "$(wc -l < "$T/q")" = 1 ] && grep -q "gsu-fail|gsu run 20261209-120000 failed: step 2 exit 127" "$T/q"'
@@ -78,6 +81,16 @@ if command -v systemd-analyze >/dev/null; then
 fi
 out=$(UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$I" undo 2>&1)
 check "I5 undo removes both units" '[ ! -e "$U/$N.service" ] && [ ! -e "$U/$N.timer" ]'
+
+# #231: a failed note is retried, and only for the issue it missed
+printf '#!/bin/sh\n[ "$2" = "#9" ] && [ ! -e "$T/ok9" ] && exit 1\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
+: > "$T/q"; mk 20261209-210000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+printf '# Sudo plan: a (#8)\n# Sudo plan: b (#9)\n' > "$T/log/20261209-210000/plan.md"
+export T; run; rc=$?
+check "W20 one note fails: exit 1, run not seen, the other posted" '[ $rc -eq 1 ] && ! grep -qx 20261209-210000 "$T/st/gsu-watch-seen" && grep -q "^#8|" "$T/q"'
+touch "$T/ok9"; run
+check "W21 retry posts only the missed issue" '[ "$(grep -c "^#8|" "$T/q")" = 1 ] && [ "$(grep -c "^#9|" "$T/q")" = 1 ] && grep -qx 20261209-210000 "$T/st/gsu-watch-seen"'
+printf '#!/bin/sh\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
 
 # #138: the fake secretary hid that the real one refused
 # the kind (#80 whitelist). Run the real one with it.

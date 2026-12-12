@@ -38,7 +38,7 @@ cat > "$T/sched.py" <<'C'
 import json, os
 open(os.environ["SCHED_CALLS"], "a").write("x\n")
 j = lambda n, p, s, f, r="success": dict(job=n, scope="user", period=p, secs=s, last=0, next=1797074880000000, result=r, failed=f, module="modules/m")
-print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), j("<b>x", "daily 07:00", 86400, False)], "missing": ["ghost.timer"]}))
+print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), dict(j("<b>x", "daily 07:00", 86400, False), why="Back up <cfg>")], "missing": ["ghost.timer"]}))
 C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 TP=${TEST_PORT:-18089}  # #234: another worker may hold 18089
@@ -607,6 +607,8 @@ check "SC1 schedule: FAILED group first, then the period" 'grep -q "<h2>FAILED</
 check "SC2 schedule: names escaped, never run shows -" 'grep -q "<b>&lt;b&gt;x</b>" "$T/sched" && grep -q "last -, next " "$T/sched"'
 check "SC3 schedule: repo timers not installed listed" 'grep -q "<h2>In repo, not installed</h2><ul class=\"sj\"><li>ghost.timer</li>" "$T/sched"'
 check "SC4 schedule: strict CSP, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sch" && ! grep -qi "<script>\|style=" "$T/sched"'
+check "SC6 schedule: why line, escaped; none when empty (#225)" 'grep -q "<span class=\"why\">Back up &lt;cfg&gt;</span>" "$T/sched" && [ "$(grep -o "class=\"why\"" "$T/sched" | wc -l)" = 1 ]'
+check "SC7 help.js applies the saved text size on every page (#225)" 'curl -s $U/help.js | grep -q "getItem(\"textsize\");if(Z)B.style.fontSize=Z+\"px\""'
 check "SC5 schedule: 2 loads, 1 script run (30 s cache)" '[ "$(wc -l < "$T/sched_calls")" = 1 ]'
 check "SC6 ? menu has Schedule, not on its own page (#193)" 'curl -s $U/help.js | grep -q "sc=mk(\"button\",\"hsched\");.*<span>Schedule</span>" && curl -s $U/help.js | grep -q "if(!B.classList.contains(\"sched\"))menu.appendChild(sc)"'
 check "SC7 ? menu has Activity log + live view, not on own page (#241)" 'curl -s $U/help.js | grep -q "ac=mk(\"button\",\"hact\"),lv=mk(\"button\",\"hlive\")" && curl -s $U/help.js | grep -q "if(!/\\\\/activity\$/.test(LP))menu.appendChild(ac);if(!/\\\\/live\$/.test(LP))menu.appendChild(lv)" && curl -s $U/help.js | grep -q "ac.onclick=function(){location.href=\"activity\"};lv.onclick=function(){location.href=\"live\"}"'

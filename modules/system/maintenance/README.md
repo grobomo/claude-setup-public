@@ -2,7 +2,7 @@
 
 For small servers where Claude Code uses most of the memory: updates,
 package installs and scans run only after Claude has exited. The user
-just opens a sudo window. Plan:
+just starts a gsu run. Plan:
 `wiki/plans/maintenance-while-claude-stopped.md`.
 
 ## Jobs
@@ -11,7 +11,7 @@ just opens a sudo window. Plan:
 - `prereqs`: `install-podman-and-man-pages.sh` (podman, man pages)
 - `openscap`: `scan-cis-compliance.sh` (scan only)
 
-## Flow (Claude does this inside a sudo window)
+## Flow (Claude does this inside a gsu run)
 1. `sudo sh install-claude-maintenance.sh`
    (root-owned copies in /usr/local/lib/claude-maint)
 2. Schedule the run, e.g.:

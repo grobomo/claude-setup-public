@@ -3,7 +3,7 @@
 
 Blocks sudo calls that run no real command: `sudo true`, `sudo -n true`,
 `sudo -v`, `sudo -l`, `sudo -nv`. Claude used these to check whether a
-sudo window was open. They are not in the sudo plan, so the window
+gsu run was open. They are not in the sudo plan, so the window
 audit flags them and raises an alert (wiki/lessons.md, lesson 18).
 Check the window without sudo instead: test -e /run/claude-sudo-window
 
@@ -31,7 +31,7 @@ PROBE = re.compile(
     r"\s*(?=$|[;&|)`\n])"                # then end of this command
 )
 
-MSG = ("BLOCKED: sudo probe (runs no real command). The sudo window "
+MSG = ("BLOCKED: sudo probe (runs no real command). The gsu run "
        "audit flags every unplanned sudo call. Check the window without "
        "sudo: test -e /run/claude-sudo-window && echo open. "
        "See wiki/lessons.md lesson 18.")
