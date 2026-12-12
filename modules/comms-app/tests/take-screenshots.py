@@ -43,9 +43,10 @@ def shots(page, mode):
                       "style.animationDelay);return isNaN(v)"
                       "?null:v}),getComputedStyle(L[0])"
                       ".animationName])([...document.getElementById("
-                      "'list').children])")
+                      "'list').children].filter(e=>!e.hidden))")
     n, nd, dl, an = r
-    # v2: only on-screen rows fall, at most 5, as a top prefix;
+    # v2: only on-screen rows fall, at most 5, as a top prefix
+    # (hidden list copies of Now/pinned rows skipped, #186);
     # the rest have no drop and no delay (NaN -> None).
     dd = [d for d in dl if d is not None]
     if not (n > 1 and 1 <= nd <= 5 and nd == len(dd) and dd[-1] == 0
