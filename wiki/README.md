@@ -141,6 +141,7 @@ Plans
 - [Heartbeat + dead man's switch (#46)](plans/heartbeat.md)
 - [Token inventory and expiry alerts (#99)](plans/token-inventory.md)
 - [Log who reads token files (#99)](plans/token-read-audit.md)
+- [App audit log: who did what (#177)](plans/app-audit-log.md)
 - [Deploy to many VPSes safely (#68)](plans/fleet-deploy.md)
 - [Log forwarding, rsyslog mutual TLS (#68)](plans/log-forwarding.md)
 - [GitHub secretary queue (#56, draft)](plans/github-secretary.md)

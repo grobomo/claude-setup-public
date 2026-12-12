@@ -31,6 +31,8 @@ printf '#!/bin/sh\necho "192.0.2.1 via 203.0.113.1 dev eth0 src 203.0.113.5 uid 
 for t in firewall-cmd systemctl dnf; do printf '#!/bin/sh\n' > "$T/bin/$t"; done
 chmod +x "$T/bin/"*
 export WG_DIR=$T/wg WG_BIN=$T/bin WG_TEST_NOROOT=1 DNSMASQ_DIR=$T/dnsmasq.d
+export WG_PEOPLE_FILE=$T/etc/wg-people
+N=$WG_PEOPLE_FILE
 C=$WG_DIR/wg0.conf
 P=phonephonephonephonephonephonephonephone123=
 U=user2user2user2user2user2user2user2user2abc=
@@ -57,6 +59,7 @@ out=$(WG_FAIL=1 sh "$M" add user3 $V 2>&1); rc=$?
 check "6 live change fails: file unchanged" '[ $rc -eq 2 ] && cmp -s "$C" "$T/before"'
 out=$(sh "$M" add user3 $V 2>&1); rc=$?
 check "7 second person gets .4" '[ $rc -eq 0 ] && grep -A2 -x "# user3" "$C" | grep -qx "AllowedIPs = 10.20.30.4/32"'
+check "N1 names file after adds: ADDR=NAME, 644, no keys (#177)" 'grep -qx "10.20.30.3=user2" "$N" && grep -qx "10.20.30.4=user3" "$N" && grep -qx "10.20.30.2=phone" "$N" && [ "$(stat -c %a "$N")" = 644 ] && ! grep -qE "$U|$V|$P|PublicKey" "$N"'
 for b in "User2" "a;b" "" "x_y" "abcdefghijklmnopqrstu"; do out=$(sh "$M" add "$b" $V 2>&1); rc=$?
 check "8 bad name refused: [$b]" '[ $rc -eq 2 ]'; done
 for b in "bad;key" "abc=" "${V%=}x"; do out=$(sh "$M" add user9 "$b" 2>&1); rc=$?
@@ -67,6 +70,9 @@ check "10 list: names, addresses, last seen" '[ $rc -eq 0 ] && echo "$out" | gre
 : > "$T/calls"
 out=$(sh "$M" remove user2 2>&1); rc=$?
 check "11 remove: live remove, block gone, others kept" '[ $rc -eq 0 ] && grep -qx "wg set wg0 peer $U remove" "$T/calls" && ! grep -q "$U" "$C" && ! grep -qx "# user2" "$C" && grep -qx "PublicKey = $P" "$C" && grep -qx "PublicKey = $V" "$C" && grep -c "^\[Peer\]" "$C" | grep -qx 2'
+check "N2 remove drops the name, keeps the rest (#177)" '! grep -q "=user2$" "$N" && grep -qx "10.20.30.4=user3" "$N"'
+cp "$N" "$T/n.keep"; out=$(WG_FAIL=1 sh "$M" remove user3 2>&1)
+check "N3 failed remove leaves names unchanged (#177)" 'cmp -s "$N" "$T/n.keep"'
 out=$(sh "$M" remove user2 2>&1); rc=$?
 check "12 remove unknown refused" '[ $rc -eq 2 ]'
 cp "$C" "$T/before"
@@ -93,6 +99,12 @@ check "17b WG_ENDPOINT wins over the route lookup (#169)" '[ $rc -eq 0 ] && [[ "
 printf '#!/bin/sh\nexit 1\n' > "$T/bin/ip"
 out=$(sh "$M" add user5 user5user5user5user5user5user5user5user5abc= 2>&1); rc=$?
 check "17c no route: placeholder plus a hint (#169)" '[ $rc -eq 0 ] && [[ "$out" == *"SERVER_PUBLIC_IP:51820"* && "$out" == *WG_ENDPOINT* ]]'
+rm -f "$N"; out=$(sh "$M" sync-names 2>&1); rc=$?
+check "N4 sync-names rewrites a missing file, prints count (#177)" '[ $rc -eq 0 ] && grep -qx "10.66.66.3=user4" "$N" && [[ "$out" == *"name(s)"* ]]'
+out=$(WG_PEOPLE_FILE=/dev/null/x sh "$M" add user6 user6user6user6user6user6user6user6user6abc= 2>&1); rc=$?
+check "N5 names unwritable: peer still added, warning (#177)" '[ $rc -eq 0 ] && grep -qx "# user6" "$C" && [[ "$out" == *"Warning: could not write /dev/null/x"* ]]'
+out=$(WG_PEOPLE_FILE=/dev/null/x sh "$M" sync-names 2>&1); rc=$?
+check "N6 sync-names unwritable -> exit 1 (#177)" '[ $rc -eq 1 ]'
 rm "$C"; out=$(sh "$M" list 2>&1); rc=$?
 check "18 no config: clear refusal" '[ $rc -eq 2 ] && [[ "$out" == *setup-wireguard-server* ]]'
 echo "---"; echo "passed $pass, failed $fail"

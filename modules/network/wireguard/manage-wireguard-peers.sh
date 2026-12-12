@@ -5,6 +5,7 @@
 #   sh manage-wireguard-peers.sh add NAME PUBLIC_KEY
 #   sh manage-wireguard-peers.sh remove NAME
 #   sh manage-wireguard-peers.sh list
+#   sh manage-wireguard-peers.sh sync-names
 # add: next free address (.3 and up) in the wg0 /24, a named
 #   [Peer] block in wg0.conf, applied live with `wg set` (no
 #   restart: other tunnels never drop). remove: live at once.
@@ -14,18 +15,23 @@
 #   is only a basic format check (it accepts a bad key
 #   line). The phone makes its own key: only the public
 #   key comes here.
+# Names file (#177): after every add/remove, and on sync-names,
+#   ADDR=NAME lines go to WG_PEOPLE_FILE (default
+#   /etc/claude-setup/wg-people, mode 644, no keys) so the
+#   comms app can show who did what.
 # Undo: sh manage-wireguard-peers.sh remove NAME
 # Settings: WG_ENDPOINT = public address for the printed
 #   Endpoint (default: the server's outside source address).
 # Test hooks: WG_DIR, WG_BIN (folder of fake tools),
 #   WG_TEST_NOROOT=1.
 set -eu
+NAMES=${WG_PEOPLE_FILE:-/etc/claude-setup/wg-people}
 D=${WG_DIR:-/etc/wireguard}
 [ -n "${WG_BIN:-}" ] && PATH=$WG_BIN:$PATH
 IF=wg0
 C=$D/$IF.conf
 die() { echo "$*" >&2; exit 2; }
-usage() { die "Usage: sh $0 add NAME KEY | remove NAME | list"; }
+usage() { die "Usage: sh $0 add NAME KEY | remove NAME | list | sync-names"; }
 [ $# -ge 1 ] || usage
 [ "${WG_TEST_NOROOT:-}" = 1 ] || [ "$(id -u)" = 0 ] ||
   die "Needs root."
@@ -62,6 +68,17 @@ commit() { # $1 = candidate file, rest = live wg command
   "$@" || die "Live change failed (wg): nothing changed."
   chmod 600 "$f"
   mv "$f" "$C"
+}
+# Names only, never keys; unnamed blocks ("?") left out. A
+# failure here only warns: the peer change already happened.
+write_names() {
+  { mkdir -p "$(dirname "$NAMES")" &&
+    { echo "# ADDR=NAME, written by manage-wireguard-peers.sh"
+      peers | awk '$1 != "?" {print $3 "=" $1}'
+    } > "$NAMES.tmp" && chmod 644 "$NAMES.tmp" &&
+    mv "$NAMES.tmp" "$NAMES"; } 2>/dev/null ||
+    { rm -f "$NAMES.tmp"; echo "Warning: could not write $NAMES" >&2
+      return 1; }
 }
 
 cmd=$1; shift
@@ -102,6 +119,7 @@ add)
   printf '\n[Peer]\n# %s\nPublicKey = %s\nAllowedIPs = %s/32\n' \
     "$N" "$K" "$IP" >> "$T/$IF.conf"
   commit "$T/$IF.conf" wg set $IF peer "$K" allowed-ips "$IP/32"
+  write_names || true
   PORT=$(awk '$1=="ListenPort"{print $3; exit}' "$C")
   # Endpoint: WG_ENDPOINT, else this server's own source address
   # for outside traffic (192.0.2.1 is a documentation address:
@@ -138,7 +156,13 @@ remove)
     { buf = buf $0 "\n" }
     END { flush() }' "$C" > "$T/$IF.conf"
   commit "$T/$IF.conf" wg set $IF peer "$K" remove
+  write_names || true
   echo "OK: $N removed (live now, and from $C)."
+  ;;
+sync-names)
+  [ $# -eq 0 ] || usage
+  write_names || exit 1
+  echo "OK: $NAMES ($(grep -vc '^#' "$NAMES") name(s))."
   ;;
 *) usage ;;
 esac

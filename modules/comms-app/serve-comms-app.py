@@ -82,11 +82,17 @@ def load_people():
         except OSError:
             raw = ""
     out = {}
-    for pair in raw.split():
+    try:  # #177: names the peers script writes (root, no keys)
+        with open(WG_PEOPLE, encoding="utf-8") as f:
+            raw = " ".join(l.strip() for l in f if not l.startswith("#")) + " " + raw
+    except OSError:
+        pass
+    for pair in raw.split():  # later pairs win: the private file overrides
         a, _, n = pair.partition("=")
         if a and re.fullmatch(r"[a-z][a-z0-9-]{0,20}", n) and n != "claude":
             out[a] = n
     return out
+WG_PEOPLE = os.environ.get("WG_PEOPLE_FILE", "/etc/claude-setup/wg-people")
 PEOPLE = load_people()
 TAG = re.compile(r"\[([a-z][a-z0-9-]{0,20})\] ?")
 def who_posts(addr):
@@ -902,6 +908,72 @@ def active_path():
     return os.path.join(STATE, "app-active.json")
 
 
+AUDIT_DAYS = 90
+AUDIT_LOCK = threading.Lock()
+
+
+def audit_path():
+    return os.path.join(STATE, "app-audit.jsonl")
+
+
+def audit(addr, action, n=None, now=None):
+    """#177: one line per app action: time, person, VPN address,
+    action, issue. Never message text. Mode 600; lines older than
+    AUDIT_DAYS are dropped once a day (when the first line is old)."""
+    now = time.time() if now is None else now
+    e = {"t": int(now), "who": who_posts(addr), "ip": addr, "action": action}
+    if isinstance(n, int) and not isinstance(n, bool):
+        e["n"] = n
+    p = audit_path()
+    with AUDIT_LOCK:
+        try:
+            with open(p, encoding="utf-8") as f:
+                first = f.readline()
+            old = json.loads(first)["t"] < now - AUDIT_DAYS * 86400 if first else False
+        except (OSError, ValueError, KeyError, TypeError):
+            old = False
+        if old:
+            keep = [l for l in audit_read(p) if l["t"] >= now - AUDIT_DAYS * 86400]
+            tmp = p + ".tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.writelines(json.dumps(l) + "\n" for l in keep)
+            os.replace(tmp, p)
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps(e) + "\n")
+
+
+def audit_read(p=None):
+    """#177: parsed lines, oldest first; bad lines skipped."""
+    out = []
+    try:
+        with open(p or audit_path(), encoding="utf-8") as f:
+            for l in f:
+                try:
+                    d = json.loads(l)
+                    if isinstance(d, dict) and isinstance(d.get("t"), int):
+                        out.append(d)
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return out
+
+
+def activity_page():
+    """#177: newest 50 audit lines. No script, no inline style."""
+    rows = "".join(
+        "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+            time.strftime("%m-%d %H:%M", time.localtime(e["t"])),
+            html.escape(str(e.get("who", "?"))), html.escape(str(e.get("ip", ""))),
+            html.escape(str(e.get("action", ""))),
+            f'<a href="./#{e["n"]}">#{e["n"]}</a>' if isinstance(e.get("n"), int) else "")
+        for e in reversed(audit_read()[-50:]))
+    return ACTIVITY_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), days=AUDIT_DAYS,
+                                rows=rows or '<tr><td colspan="5">nothing yet</td></tr>')
+
+
 def record_active(now=None):
     """#139: mark this minute (server local time) as one the user spent
     in the app. File: {"YYYY-MM-DD": [minute of day, ...]}, last 60 days,
@@ -1495,7 +1567,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark list"><h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><span id="mp"></span><span id="ms"></span></div><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -2016,6 +2088,14 @@ STATS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <svg id="schart" viewBox="0 0 {w} {vh}" role="img" aria-label="Minutes per day">{bars}</svg>
 <table id="stab"><tr><th>day</th><th>min</th><th>app</th><th>gsu</th><th>runs</th><th>acts</th></tr>{rows}</table>
 <script src="help.js"></script></body></html>"""
+ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Activity</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark stats"><h1>Activity</h1><a href="./">&lt; todos</a>
+<p>Who did what in the app: newest 50, kept {days} days. No message text.</p>
+<table id="atab"><tr><th>when</th><th>who</th><th>from</th><th>did</th><th>issue</th></tr>{rows}</table>
+<script src="help.js"></script></body></html>"""
 SCHEDULE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -2111,6 +2191,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, SKETCH_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
             if p == "/stats":  # #139 step 4
                 return self.out(200, stats_page(), "text/html", csp=PAGE_CSP)
+            if p == "/activity":  # #177
+                return self.out(200, activity_page(), "text/html", csp=PAGE_CSP)
             if p == "/schedule":  # #193 step 2
                 return self.out(200, schedule_page(), "text/html", csp=PAGE_CSP)
             if p == "/chat":
@@ -2221,6 +2303,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(502, json.dumps({"error": str(e)}))
             if code == 200:
                 mark_answered(d.get("n"))
+                self.audit("picture", d.get("n"))
             return self.out(code, json.dumps({"ok": True, "url": msg} if code == 200 else {"error": msg}))
         if self.path == "/api/new":  # #79: new issue from the app
             title = " ".join(str(d.get("title", "")).split())[:200]
@@ -2256,6 +2339,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if names:
                 pending_drop(names)
             n = (r or {}).get("number")
+            self.audit("new", n)
             try:  # #134: priority is the issue field only (P labels removed)
                 if not PRIO_FIELD.get("id"):  # learn the field id from recent issues
                     for i in gh(f"repos/{REPO}/issues?state=all&per_page=50") or []:
@@ -2271,6 +2355,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(200, json.dumps({"ok": True, "n": n}))
         if self.path in ("/api/edit", "/api/delete"):  # #102: ... menu
             code, res = edit_or_delete(self.path == "/api/delete", d, self.client_address[0])
+            if code == 200:
+                self.audit(self.path[5:], d.get("n"))
             return self.out(code, json.dumps(res))
         if self.path == "/api/pin":  # #145
             num, on = d.get("n"), d.get("on")
@@ -2281,6 +2367,7 @@ class H(http.server.BaseHTTPRequestHandler):
             except RuntimeError as e:
                 if on or "404" not in str(e):  # unpin of an unpinned issue: fine
                     return self.out(502, json.dumps({"error": str(e)}))
+            self.audit("pin" if on else "unpin", num)
             return self.out(200, '{"ok":true}')
         if self.path == "/api/react":  # #69: emoji reaction on a comment
             num, cid, what = d.get("n"), d.get("id"), d.get("content")
@@ -2293,6 +2380,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 gh("-X", "POST", url, "-f", "content=" + what)
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
+            self.audit("react", num)
             return self.out(200, '{"ok":true}')
         text, num = str(d.get("text", "")).strip(), d.get("n")
         if not text or not isinstance(num, int) or is_claude(text):
@@ -2305,7 +2393,15 @@ class H(http.server.BaseHTTPRequestHandler):
         except RuntimeError as e:
             return self.out(502, json.dumps({"error": str(e)}))
         mark_answered(num)
+        self.audit("comment", num)
         self.out(200, '{"ok":true}')
+
+    def audit(self, action, n=None):
+        """#177: log the action; a full disk must not fail the reply."""
+        try:
+            audit(self.client_address[0], action, n)
+        except OSError as e:
+            print(f"comms-app: audit log failed: {e}", file=sys.stderr, flush=True)
 
     def handle_one_request(self):
         self.t0 = time.time()

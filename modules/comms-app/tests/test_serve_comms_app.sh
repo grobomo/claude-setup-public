@@ -41,7 +41,7 @@ j = lambda n, p, s, f, r="success": dict(job=n, scope="user", period=p, secs=s, 
 print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), j("<b>x", "daily 07:00", 86400, False)], "missing": ["ghost.timer"]}))
 C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
-export GH_NEW=$T/gh_new GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted COMMS_PEOPLE='' CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
+export GH_NEW=$T/gh_new GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
 U=http://127.0.0.1:18089
@@ -828,5 +828,33 @@ check "HM1 #208: the Claude todo title is a link to the list" '[[ "$(curl -s $U/
 check "HM2 #208: title tap shuts every sheet/panel, clears the back stack, goes to the top" 'J=$(curl -s $U/app.js); [[ "$J" == *"function home(e){if(e)e.preventDefault();BACK=[];HELD=false;"* && "$J" == *"if(!\$(\"modal\").hidden)closeSheet();if(!\$(\"newmodal\").hidden)\$(\"newclose\").click();if(!\$(\"setmodal\").hidden)\$(\"setclose\").click();"* && "$J" == *"if(m)m.hidden=true;if(p&&!p.hidden)\$(\"cpmin\").click();scrollTo(0,0);if(n)load(1)}"* && "$J" == *"\$(\"home\").onclick=home;"* ]]'
 check "HM3 #208: a tap on the dimmed title above a sheet (backdrop) goes home too" 'J=$(curl -s $U/app.js); [[ "$J" == *"[\"modal\",\"newmodal\",\"setmodal\"].forEach(function(i){\$(i).addEventListener(\"click\",function(e){if(e.target!==this)return;"* && "$J" == *"var r=\$(\"home\").getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)home(e)})});"* ]]'
 check "HM4 #208: conv view keeps the title on top of the issue page" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.conv:has(#modal:not([hidden])) h1{position:fixed;top:0;"* && "$C" == *"body.conv #box{inset:var(--hh,2.6em) 0 0 0;"* ]]'
+# #177: audit log of app actions
+A=$T/st/app-audit.jsonl
+apost() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$2" "$U/api/$1"; }
+al() { wc -l < "$A" 2>/dev/null || echo 0; }
+c0=$(al); r1=$(apost reply "{\"n\":5,\"text\":\"AUDITSECRET words\",\"token\":\"$TOK\"}"); c1=$(al)
+check "AL1 a comment adds one line: who, ip, action, issue (#177)" '[ "$r1" = 200 ] && [ $((c1-c0)) = 1 ] && tail -1 "$A" | python3 -c "import json,sys; d=json.load(sys.stdin); assert (d[\"who\"],d[\"ip\"],d[\"action\"],d[\"n\"])==(\"user1\",\"127.0.0.1\",\"comment\",5), d"'
+check "AL2 no message text, only known keys; mode 600 (#177)" '! grep -q AUDITSECRET "$A" && [ "$(stat -c %a "$A")" = 600 ] && python3 -c "import json,sys; [(_ for _ in ()).throw(SystemExit(k)) for l in open(sys.argv[1]) for k in json.loads(l) if k not in (\"t\",\"who\",\"ip\",\"action\",\"n\")]" "$A"'
+r2=$(apost react "{\"n\":5,\"id\":\"body\",\"content\":\"nope\",\"token\":\"$TOK\"}"); r3=$(apost reply "{\"n\":5,\"text\":\"x\",\"token\":\"bad\"}"); c2=$(al)
+check "AL3 refused actions are not logged (#177)" '[ "$r2" = 400 ] && [ "$r3" = 403 ] && [ "$c2" = "$c1" ]'
+grep -qx '{"t": [0-9]*, "who": "user1", "ip": "127.0.0.1", "action": "react", "n": [0-9]*}' "$A"; ra=$?
+grep -q '"action": "pin"' "$A"; rp_=$?
+check "AL4 earlier react and pin were logged (#177)" '[ $ra = 0 ] && [ $rp_ = 0 ]'
+pg=$(curl -s $U/activity)
+check "AL5 /activity: newest first, max 50, issue link; settings links it (#177)" '[[ "$pg" == *"<table id=\"atab\">"* && "$pg" == *"<td>comment</td><td><a href=\"./#5\">#5</a>"* ]] && [ "$(echo "$pg" | grep -o "<tr><td>" | wc -l)" -le 50 ] && [ "$(echo "$pg" | grep -o "<tr><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td>" | head -1 | grep -c comment)" = 1 ] && curl -s $U/ | grep -q "<a id=\"actlink\" href=\"activity\">"'
+mv "$A" "$T/audit.bak"; mkdir "$A"; r4=$(apost reply "{\"n\":5,\"text\":\"x\",\"token\":\"$TOK\"}"); rmdir "$A"; mv "$T/audit.bak" "$A"
+check "AL6 broken log file: the comment still posts, error logged (#177)" '[ "$r4" = 200 ] && grep -q "comms-app: audit log failed" "$T/log"'
+out=$(cd "$T" && printf '192.0.2.1=amy\n# c\n192.0.2.5=bob\n192.0.2.9=Bad\n' > wgp && STATE_DIR=$T/u COMMS_REPO=o/r GH=$T/gh WG_PEOPLE_FILE=$T/wgp COMMS_PEOPLE="192.0.2.5=cat" python3 -I -c "
+import importlib.util,json,os,sys,time; sys.argv=['x']
+sp=importlib.util.spec_from_file_location('m','$S'); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+assert m.PEOPLE=={'192.0.2.1':'amy','192.0.2.5':'cat'}, m.PEOPLE
+now=time.time(); old=now-91*86400
+m.audit('192.0.2.1','comment',3,now=old); m.audit('192.0.2.5','react',4,now=old+86400*2)
+assert len(m.audit_read())==2
+m.audit('192.0.2.9','new',True,now=now)
+r=m.audit_read(); assert [e['action'] for e in r]==['react','new'], r
+assert r[1]['who']=='guest' and 'n' not in r[1], r
+print('ok')" 2>&1)
+check "AL7 names: wg file + private override; 90-day prune; bool n dropped (#177)" '[ "$out" = ok ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
