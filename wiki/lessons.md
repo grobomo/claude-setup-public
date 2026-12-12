@@ -2263,3 +2263,7 @@ Runs on private repos use paid minutes. With billing not set up, the run fails i
 
 ## `secretary done` with text posts it (#205)
 `secretary done ID "note"` posted my private note on a PR. **Lesson:** to close an item that needs no answer (for example my own "Ported" comment), give no text; check `secretary status` shows outbox 0.
+
+
+## Tests pinned to a selector list break when the list grows (#215)
+**Lesson:** Adding the chat button to the shared title-icon rule (`#new,#refresh,#gear{` became `#new,#refresh,#gear,#chattab{`) failed four old tests (F1, GS1, HB1, D1) and one helper (HQ8) that matched the full selector text, though the rule's values did not change. Same root as the #209 lesson: a test should match the part it is about. For a CSS value, look the rule up by one selector inside the list (regex `[^{]*#refresh[,{]`), or in the browser read the computed style of the element. Check: add a harmless selector to the rule; no test about the values should fail.

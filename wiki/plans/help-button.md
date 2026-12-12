@@ -67,3 +67,43 @@ and on every page (click fails if
 covered).
 Lesson: "element exists" is not
 "user can tap it".
+
+## Change 2026-12-12: chat in the title row (#215)
+User (receptionist chat): the
+minimized "chat" button should be a
+bit larger, lined up with the other
+title icons, shown by default on
+every page, icon left of the text.
+Before: help.js made a small bordered
+"chat" pill, position:fixed top right,
+shown only after "_" (#154, kept in
+localStorage "chatmin").
+Now: help.js puts the button in the
+page's h1 #hicons (made if missing:
+sketch, stats, schedule), always,
+except on the chat page itself. It
+joins the existing title-icon rule
+(#new,#refresh,#gear: 1.6em, 1.1em
+high, no border), so it has the same
+size and line; only width:auto and
+the text at title size (.625em =
+1/1.6) are added. Same two-bubble
+icon as "Open chat" in the ? menu.
+Tap opens the panel, tap again
+minimizes; "_" and "x" both just
+hide it (the frame and its text are
+kept). chatmin is gone.
+Pages: list (and the issue page,
+whose title row stays above the
+sheet, #208), sketch, stats,
+schedule. Not the chat page (it is
+the chat) and not the wiki (static
+HTML, no help.js).
+Sticky header (#214): the button is
+part of h1, so it moves with it.
+Tests: CB1-CB4, HQ9/10/12 updated;
+browser: visible by default, centered
+with refresh, icon left of text, no
+overflow at 390 px, tap over an issue
+toggles the panel, present on every
+page but /chat.
