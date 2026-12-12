@@ -1,0 +1,77 @@
+# Plan: daily reflection on issues (#206)
+
+Ask (user, #206): "track how many issues are related to UX and
+how many are related to other requests" and "schedule some daily
+reflection on issues and what lessons can be learned to improve
+processes". Plan approved on #206 ("ok").
+
+## 1. Type labels
+
+One type label per issue: `ux`, `process`, `infra`, `research`,
+`bug` (`bug` exists already). The counts come from these.
+- New issues: labelled when they come in (stage 1 below).
+- Old issues: labelled once by the same step (backfill).
+
+## 2. Daily job, 3 stages
+
+`modules/claude/daily-reflection/`, a user timer, once a day
+(05:00 America/Chicago). Each stage is `claude -p` in a
+memory-capped `systemd-run --user --scope` (same pattern as the
+receptionist in `modules/comms-app/serve-comms-app.py`), run one
+after the other, read-only tools.
+
+1. Facts (script + Haiku).
+   - Script, not a model: counts per label, cards closed,
+     reopened cards, time each card spent per column. Exact and
+     free, so a model adds nothing here. (Deviation from the
+     approved text, which gave counts to Haiku.)
+   - Haiku: only picks a type label for unlabelled issues; the
+     script applies it with `gh issue edit --add-label`.
+   - Time per column: from the Project's status-change events
+     in the issue timeline: GraphQL `timelineItems(itemTypes:
+     [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT])` gives createdAt,
+     previousStatus, status (checked 2026-12-12 on #205 with
+     `gh api graphql`; type fields by schema introspection).
+2. Patterns (Sonnet). Reads stage 1, new RCAs in `wiki/rca/`,
+   new entries in `wiki/lessons.md`, Stop-hook loops in the hook
+   log, and the user's "change" answers
+   (`tools/report-ask-answers`). Lists recurring problems, each
+   with evidence links.
+3. Proposals (Opus). Reads stages 1 and 2; proposes 1-3 process
+   changes, each with cost/benefit and a test that shows it
+   worked.
+
+## 3. Output
+
+- One comment per day on a pinned "Daily reflection" issue:
+  counts, top patterns, proposals (phone width).
+- Each proposal becomes a card (Waiting on user) with a
+  `yes|no` ask. Nothing changes without a yes.
+- Cost per run (`total_cost_usd` from the JSON output) is
+  appended to a log the usage report reads.
+
+## 4. What it replaces
+
+`plans/self-management.md` section 3 planned a twice-daily
+self-review (`review-claude-environment.sh`). It was never built
+(no script, no timer, checked 2026-12-12 with `find` and
+`systemctl --user list-timers`). This job takes its place; the
+environment health checks from that section move into stage 1
+as a short "system" block. The 6-hourly deep GitHub review
+(`secretary review-due`) is hygiene, not reflection: it stays.
+
+## 5. Steps
+
+1. Labels: create them, backfill (Haiku, one batch), check the
+   counts by hand on 10 issues.
+2. Stage 1 script with tests (fake gh).
+3. Stages 2 and 3 prompts; one dry run, output to a file only.
+4. Timer + pinned issue; server changelog row.
+5. After 3 days: compare cost with the token budget; tune.
+
+## Test
+
+- Labels: every open issue has exactly one type label.
+- Stage 1: tests with a fake gh (counts, reopened, column time).
+- Dry run: output fits 38 columns in code blocks, has links,
+  1-3 proposals.

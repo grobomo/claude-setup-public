@@ -1,0 +1,11 @@
+[Unit]
+Description=Check that old repos did not change (claude-setup #205)
+
+[Service]
+Type=oneshot
+# REPO_OWNER, REPO_BASELINE, COMMS_REPO (user-specific, not in the repo)
+EnvironmentFile=%h/.config/claude-setup/repo-fingerprints.env
+Environment=GH=%h/.local/bin/gh
+# Exit 1 means "change found" (card opened), not a failed unit.
+SuccessExitStatus=1
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/repo-fingerprints/check-repo-fingerprints.py ${REPO_OWNER} ${REPO_BASELINE} --exclude %h/claude-setup/wiki/inventory/projects.md --card %h/claude-setup/tools/board

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check old repo fingerprints daily (claude-setup)
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

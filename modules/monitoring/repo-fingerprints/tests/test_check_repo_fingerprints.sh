@@ -1,0 +1,42 @@
+#!/bin/sh
+# test_check_repo_fingerprints.sh: fakes for the GitHub calls,
+# so it needs no network. Prints "passed N, failed M".
+set -eu
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+cd "$T"
+python3 -I - "$HERE/check-repo-fingerprints.py" <<'PY'
+import importlib.util as u,sys
+s=u.spec_from_file_location("c",sys.argv[1])
+c=u.module_from_spec(s);s.loader.exec_module(c)
+R={"a":["refs/heads/main 1"],"b":[],"mine":["x 2"]}
+L=lambda o:sorted(R)
+F=lambda o,n:R[n]
+open("p.md","w").write("| Project |\n|---|\n| mine | x |\n")
+ok=0;bad=0
+def t(name,cond):
+  global ok,bad
+  print(("ok  " if cond else "FAIL ")+name);ok+=cond;bad+=not cond
+t("init",c.main(["O","b.md","--init","--exclude","p.md"],L,F)==0)
+t("excluded",'mine' not in open("b.md").read())
+t("same->0",c.main(["O","b.md","--exclude","p.md"],L,F)==0)
+R["a"]=["refs/heads/main 9"]
+t("changed->1",c.main(["O","b.md","--exclude","p.md"],L,F)==1)
+R["a"]=["refs/heads/main 1"];R["n"]=["y 3"];del R["b"]
+t("new+gone->1",c.main(["O","b.md","--exclude","p.md"],L,F)==1)
+t("no base->2",c.main(["O","zz.md"],L,F)==2)
+t("order-free",c.fingerprint(["b","a"])==c.fingerprint(["a","b"]))
+calls=[]
+C=lambda b,r:calls.append(r) or True
+open("p.md","w").write("| mine |\n")
+c.main(["O","b.md","--init"],L,F)
+R["a"]=["z 5"]
+a=["O","b.md","--card","B"]
+t("card once",c.main(a,L,F,C)==1 and c.main(a,L,F,C)==1 and len(calls)==1)
+R["n"]=["w 7"]
+t("new report->card",c.main(a,L,F,C)==1 and len(calls)==2)
+c.main(["O","b.md","--init"],L,F)
+t("clean->0",c.main(a,L,F,C)==0)
+print(f"passed {ok}, failed {bad}")
+sys.exit(1 if bad else 0)
+PY

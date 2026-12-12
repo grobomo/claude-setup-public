@@ -194,6 +194,7 @@ Plans
 - [Now group above pinned (#186)](plans/now-above-pinned.md) -- live
 - [Author tags on issues and comments (#190)](plans/author-tags.md) -- live
 - [Ship attempt counter and self-review (#188)](plans/ship-status.md) -- shipped with this change
+- [Daily reflection on issues (#206)](plans/daily-reflection.md) -- planned
 - [Browser with your logins (#187)](plans/online-browsing.md) -- proposed, waiting on the user
 - [gsu-ask: answer sudo prompts on your screen (#107)](plans/gsu-ask.md) -- approved, needs a sudo install
 - [VPN login alert, 1 min (#169)](plans/vpn-login-alert.md) -- built, needs a sudo install
