@@ -244,6 +244,13 @@ def shots(page, mode):
     # without a red dot (all three lists),
     # survives a reload, turns off again.
     V = "li:not(.grp):not([hidden])"
+    # earlier steps opened the dot rows (seen):
+    # forget that so a red dot shows again
+    page.evaluate("""Object.keys(localStorage)
+      .filter(k => k.startsWith("seen"))
+      .forEach(k => localStorage.removeItem(k))""")
+    page.reload()
+    page.wait_for_selector("#list li .dot")
     page.click("#unread")
     if page.get_attribute("#unread", "aria-checked") != "true":
         fail("#209 switch not on")
