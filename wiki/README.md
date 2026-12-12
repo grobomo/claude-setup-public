@@ -104,7 +104,8 @@ Decisions
 - [0040: claude may run as claude2, logged](decisions/0040-claude-as-claude2-logged.md)
 - [0041: one Queued column (Inbox + Next)](decisions/0041-queued-column.md)
 - [0042: claude2 works in a clone, sends PRs; Agent field on the board](decisions/0042-claude2-work-tracking.md)
-- [0043: Browser packages (#187)](decisions/0043-browser-packages.md) -- proposed
+- [0043: Browser packages (#187)](decisions/0043-browser-packages.md) -- superseded by 0044
+- [0044: Browser container as built (#187)](decisions/0044-browser-container-built.md) -- accepted
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)

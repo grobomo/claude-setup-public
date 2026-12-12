@@ -2181,3 +2181,12 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 
 ## Don't edit the repo while tools/ship runs (#205, #206)
 **Lesson:** `tools/ship` refuses to push when any file changed after its plan ("files changed while shipping: NOT pushed"). I lost two ships (about 10 min each) by editing the wiki and `tools/ship-tests.conf` while one ran. While a ship runs, draft new work in the scratchpad (or work on GitHub-only steps such as labels), then copy it in after the ship ends. Check: the ship output ends in "pushed", not "NOT pushed".
+
+## A program as PID 1 in a container may ignore SIGTERM (#187)
+**Lesson:** `podman stop` on the browser took 5.3 s and ended in SIGKILL: Chromium ran as PID 1, and the kernel does not apply default signal actions to PID 1, so an unhandled SIGTERM does nothing. `podman run --init` puts a tiny init in front (PID 1 = podman-init), which forwards the signal: stop took 0.3 s. Check: `podman exec NAME cat /proc/1/comm`, and time the stop.
+
+## Check what a server really listens on before publishing a port (#187)
+**Lesson:** Chromium 159 bound DevTools to 127.0.0.1 inside the container and ignored `--remote-debugging-address`, so `-p 9222:9222` reached nothing. Instead of fighting it, run the control script inside the container with `podman exec`: no host port at all, which is safer too. Check with `curl` from inside (`podman exec`) and outside.
+
+## Dropping all capabilities can switch off an app's own sandbox (#187)
+**Lesson:** With `--cap-drop=all`, Chromium's sandbox failed (`sys_chroot` check). Add back only the one capability it names (`--cap-add=SYS_CHROOT`), not `--no-sandbox`. Check that the sandbox is really on: the renderer's `/proc/PID/ns/user` and `ns/pid` must differ from the browser process's.

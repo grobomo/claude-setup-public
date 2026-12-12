@@ -45,3 +45,8 @@ New packages and an image: vetting record first (rule 6), then ask on #187.
 
 ## Undo
 `podman rm` the container and volume; remove the board.
+
+## Progress
+- 2026-12-12: the user said "ok, install". Built and running: `modules/browsing/` (container, control script, start/stop with lock). As built: [decision 0044](../decisions/0044-browser-container-built.md).
+- Tests done: no home files visible (only /home/browser); checkout refused without a yes (exit 3), allowed with `--approved`; password masked (0 hits in the log); kill switch 0.3 s; both mutants caught; Chromium sandbox on (separate namespaces).
+- Next: login view (screencast page over the VPN), check `--approved REF` against the GitHub comment, deny check on button text, log forwarding to the host, the "Browsing" board.

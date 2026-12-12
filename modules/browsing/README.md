@@ -1,0 +1,49 @@
+# Browsing: a sandboxed browser Claude can drive (#187)
+
+A headless Chromium in a rootless Podman container. Claude drives it over the DevTools protocol with `control-browser.py`, which runs inside the container (Chromium only listens on the container's loopback, so the host has no open port). Plan: [wiki/plans/online-browsing.md](../../wiki/plans/online-browsing.md). Packages: [decision 0043](../../wiki/decisions/0043-browser-packages.md).
+
+## Safety
+- Container: its own user, no host mounts (two named volumes: profile, log), `--cap-drop=all` plus `SYS_CHROOT` (needed for Chromium's own sandbox), `no-new-privileges`, 600 MB memory cap.
+- Deny list (checkout, payment, billing, account settings, buy/purchase): refused (exit 3) unless `--approved REF` names the user's per-item yes.
+- Every action is logged as a JSON line (UTC time); text typed into password fields is logged as `***`.
+- Kill switch: `stop-browser.sh` stops the container in under a second and locks it; `start-browser.sh` refuses until `--unlock`.
+
+## First-time setup
+```
+cd modules/browsing
+I=localhost/claude-browser
+podman build -t $I .
+./start-browser.sh
+```
+
+## Use
+```
+B="podman exec claude-browser"
+C=/opt/control-browser.py
+B="$B python3 -I $C"
+$B open https://example.com/
+$B text
+$B shot /tmp/page.png
+$B click 'a.next'
+$B type '#q' 'search words'
+```
+Exit codes: 0 ok, 3 refused (deny list), 2 error.
+
+## Stop
+```
+./stop-browser.sh
+```
+
+## Tests
+```
+sh tests/test_control_browser.sh
+sh tests/test_start_stop.sh
+```
+Both use fakes (no browser needed).
+
+## Not built yet
+- Login view for the phone (DevTools screencast page).
+- Checking `--approved REF` against the GitHub comment.
+- Deny check on button text (a "Buy now" click on an allowed page is not caught yet).
+- Log forwarding to the host (the log volume is writable by the browser user).
+- The "Browsing" board.

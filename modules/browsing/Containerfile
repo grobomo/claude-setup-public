@@ -1,0 +1,13 @@
+# Browser for #187: distro packages only
+# (decision 0043). Base pinned by digest.
+FROM docker.io/library/almalinux@sha256:ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375
+RUN dnf -y install epel-release \
+ && dnf -y install chromium-headless python3-websockets \
+ && dnf clean all \
+ && useradd -m -u 1000 browser
+COPY control-browser.py /opt/control-browser.py
+USER browser
+WORKDIR /home/browser
+CMD ["/usr/lib64/chromium-browser/headless_shell", \
+ "--remote-debugging-port=9222", \
+ "--user-data-dir=/home/browser/profile", "about:blank"]
