@@ -521,7 +521,8 @@ def shots(page, mode):
     def add_pic(route):
         r = route.fetch()
         d = r.json()
-        row = dict(d[0], n=10, title="picture")
+        row = dict(d[0], n=10, title="picture",
+                   status="Queued")  # d[0] is Now (#186)
         route.fulfill(response=r, json=d + [row])
     page.route("**/api/list*", add_pic)
     page.goto(base + "/")
