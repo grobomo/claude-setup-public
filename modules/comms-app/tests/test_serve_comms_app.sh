@@ -338,7 +338,9 @@ check "H1 history: only that sid, last 20 of 25, oldest first" 'python3 -c "impo
 check "H2 history: bad sid 404, unknown sid empty" '[ "$(curl -s -o /dev/null -w %{http_code} $U/api/chat/history/..%2F..%2Fetc%2Fpasswd)" = 404 ] && [ "$(curl -s $U/api/chat/history/cccccccc-0000-0000-0000-000000000003)" = "{\"turns\": [], \"total\": 0}" ]'
 # #136: each turn gets ts (epoch) from its local "at" stamp
 echo '{"sid":"dddddddd-0000-0000-0000-000000000004","q":"q","a":"a","at":"2026-12-10 19:32:36 CST"}' >> "$T/st/receptionist-chats.jsonl"
-check "H7 dark chat: receptionist bubble lighter gray #2e3540 (#137)" 'grep -q "body.dark #chatlog .c.claude{background:#2e3540}" "$S"'
+check "H7 dark chat: receptionist bubble lighter gray #2e3540 via --chat (#137, #216)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.dark{"*"--chat:#2e3540;"* && "$C" == *".claude{background:var(--chat)}"* ]]'
+# #216: popup agent comments share the chat bubble color: one variable, one hex
+check "BC1 popup agent comments use --chat; light --chat = --claude; conv keeps --claude (#216)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body{"*"--chat:var(--claude);"* && "$C" == *"body.conv .c.claude{"*"background:var(--claude)"* ]] && [ "$(grep -o "#2e3540" <<<"$C" | wc -l)" = 1 ] && ! grep -q "#chatlog .c.claude{background" <<<"$C"'
 check "H6 history turn has ts from at; unreadable at: null (#136)" 'python3 -c "import json,sys,time; t=json.loads(sys.argv[1])[\"turns\"][0]; assert t[\"ts\"]==int(time.mktime(time.strptime(\"2026-12-10 19:32:36\",\"%Y-%m-%d %H:%M:%S\"))), t; assert json.loads(sys.argv[2])[\"turns\"][0][\"ts\"] is None" "$(curl -s $U/api/chat/history/dddddddd-0000-0000-0000-000000000004)" "$H"'
 out=$(ch "{\"text\":\"again\",\"sid\":\"bbbbbbbb-0000-0000-0000-000000000002\",\"token\":\"$TOK\"}")
 check "H3 30 turns reached: fresh session (no --resume), fresh flag" '[[ "$out" == *"\"fresh\": true"* ]] && ! grep -q -- "--resume" "$CL_ARGS"'

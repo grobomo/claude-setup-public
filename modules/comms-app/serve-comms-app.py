@@ -1503,8 +1503,8 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <script src="help.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """#ubar{display:flex;justify-content:flex-end}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:.75em;background:var(--line) radial-gradient(circle,#fff 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:#a11;background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
-body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chipon:#e6efff}
-body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chipon:#2a3a52}
+body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff}
+body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52}
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
 input,textarea,select{font-size:max(16px,1em)!important}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}@supports (font:-apple-system-body){@media (hover:none){html{font:-apple-system-body}body{font-size:1em;font-family:sans-serif}}}#textsize{width:100%;min-height:44px}#tsreset{min-height:44px}
@@ -1533,7 +1533,7 @@ padding:0 .8em .8em;border-radius:8px}
 input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px}
 #newbox input,#newbox textarea,#newbox select{width:100%;font-size:1em;margin:.3em 0;padding:.5em;box-sizing:border-box}
 #newbox label{display:block;margin:.4em 0}textarea{width:100%;font-size:1em;box-sizing:border-box}
-.pend{opacity:.6}.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--claude)}
+.pend{opacity:.6}.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--chat)}/* #216: popup comments = chat bubbles (#137); conv keeps --claude */
 body.conv #modal{background:var(--bg)}#setmodal{z-index:11}/* #211: over the issue header (tie, later in page); #142: ? stays on top (added last) */
 body.conv:has(#modal:not([hidden])) h1{position:fixed;top:0;left:0;right:0;margin:0;z-index:11}
 body.conv #box{inset:var(--hh,2.6em) 0 0 0;border-radius:0;animation:slidein .25s ease-out}
@@ -1561,7 +1561,7 @@ padding:.15em .2em;font-size:.85em;white-space:nowrap}.re .on{background:var(--c
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid #6a9fe0}
 #pad{display:block;width:100%;height:62vh;background:#fff;border:1px solid var(--line);border-radius:6px;touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
-#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid #2f7cf6}body.dark #chatlog .c.claude{background:#2e3540}#chatlog button.quote{margin-left:.6em;font-size:.85em;padding:0 .5em}
+#chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid #2f7cf6}#chatlog button.quote{margin-left:.6em;font-size:.85em;padding:0 .5em}
 #cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em}#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:1.1em;padding:1em;border:0;border-radius:6px;color:#fff;background:#2f4f7f}#newchat{font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}#todolink{font-size:.7em}body.embed #chathdr nav{display:none}"""

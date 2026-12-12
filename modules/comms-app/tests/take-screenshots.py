@@ -361,6 +361,8 @@ def shots(page, mode):
     if len(got) != 6 or not all(w in g for w, g in zip(want, got)):
         fail("#136 reload order wrong: %r" % got)
     snap("6b-chat-reload")
+    chat_bg = page.evaluate("getComputedStyle(document.querySelector("
+                            "'#chatlog .c.claude')).backgroundColor")
     page.unroute("**/api/chat/history/" + sid)
     page.unroute("**/api/chat/updates/" + sid)
     page.evaluate("localStorage.removeItem('sid')")
@@ -423,6 +425,16 @@ def shots(page, mode):
     page.click("#sclr")
     if page.input_value("#sq") != "" or not page.is_hidden("#sclr"):
         fail("search x did not clear the box")
+    # #216: popup view (conv off): Claude's comments get the same
+    # background as the receptionist's chat bubbles (#137).
+    page.evaluate("localStorage.setItem('conv','0')"); page.reload()
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments .c.claude")
+    bg = page.evaluate("getComputedStyle(document.querySelector("
+                       "'#comments .c.claude')).backgroundColor")
+    if bg != chat_bg or (mode == "dark" and bg != "rgb(46, 53, 64)"):
+        fail("#216 popup claude comment %r, chat bubble %r" % (bg, chat_bg))
+    snap("8b-popup-claude-color"); page.click("#close")
     # #88: conversation view: top button is "<", Back button under
     # the chat closes the thread.
     page.evaluate("localStorage.setItem('conv','1')"); page.reload()

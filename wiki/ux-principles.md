@@ -36,6 +36,14 @@ Keep the title visible on full-screen views too (the issue page), so the way hom
 
 Test: open an issue (follow a link inside it, so the back stack is not empty), tap the title, check the sheet is closed and that the next back does not reopen the old issue. Example: the #208 check in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
 
+## One speaker, one color (#216)
+
+The receptionist's chat bubbles and Claude's comments in the issue popup are both "the agent talking", so they share one background. Different grays for the same speaker make the reader wonder whether the two mean different things. Nielsen's heuristic 4, "Consistency and standards": users should not have to wonder whether different words, situations, or actions mean the same thing ([Nielsen Norman Group, 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/)). Set the color once, as a CSS custom property (`--chat` in the comms app), and point every view at it; a hex copied into a second rule drifts the next time one of them changes (#137 set the chat gray only in a dark-mode chat rule, so the popup kept the old one).
+
+The conversation view keeps its own bubble look (#88), so it was left alone.
+
+Test: unit test checks the hex appears once in app.css and both views use `var(--chat)`; the browser test compares the computed background of a Claude comment in the popup with a receptionist bubble, in light and dark. Example: the #216 checks in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) and [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
