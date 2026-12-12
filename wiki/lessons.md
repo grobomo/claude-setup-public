@@ -2144,3 +2144,9 @@ The #133 v6 browser check read each card's position after the refresh, while the
 
 ## A bug you cannot reproduce: ship the fix with a report
 No iPhone here for #203 (image paste did nothing). Besides the likely fix, the page now says what the paste held ("no picture in that paste (types: ...)"). Never silent: the next retest names the cause.
+
+## /proc is shared between users: filter by uid (#185)
+**Lesson:** Without `hidepid`, every user sees every process in /proc (checked: the `claude` and `claude2` accounts see each other's processes). A hook that asks "is a tools/ship running?" by scanning /proc also sees other accounts' ships, so one account's ship let another account's Claude go idle with cards still Queued. Check the `Uid:` line of /proc/PID/status against `os.getuid()`. Also give any "wait while X runs" rule a time limit (here 30 min, from /proc/PID/stat field 22 and /proc/uptime): `tools/ship` waits for CI with no overall cap, so a stuck run would hold the queue forever. Source: proc(5), https://man7.org/linux/man-pages/man5/proc.5.html (`/proc/pid/stat` starttime, `/proc/pid/status` Uid, hidepid mount option).
+
+## Hook tests run from `claude -p` need a detached parent (#185)
+**Lesson:** keep-working-on-stop.py skips everything when a parent process is `claude -p` (#84). Inside a headless pilot run, `test_work_hooks.sh` then fails 20 checks on unchanged main. Run it double-forked so it is reparented away from claude: `( ( bash tests/test_work_hooks.sh > out.txt 2>&1 ) & )`, then read out.txt. Compare against a baseline run on main before you trust any FAIL.
