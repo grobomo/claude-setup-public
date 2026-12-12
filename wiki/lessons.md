@@ -2132,3 +2132,6 @@ See [RCA 0010](rca/0010-secretary-db-locked.md).
 
 ## A missing `.git` is not data loss
 **Lesson:** this repo is a plain folder that `tools/ship` pushes through the GitHub API ("no git needed", first line of `tools/ship`). Before raising an alarm about missing version control, check how the project's own tools reach it.
+
+## A CLI that posts free text must refuse unknown flags
+**Lesson:** `secretary done ID --react +1 "reply"` posted the words `--react +1` to GitHub six times, because `done` joined every word after ID into the reply. Any command that turns leftover words into published text should refuse flag-like words (`-x`, `--word`) it does not know. Keep text that merely starts with a dash (`"- step one"`) allowed by matching only a single flag-shaped word. Gotcha: a fix promised in a reply does not exist until it ships, so the mistake happened again one minute after the promise. See [RCA 0011](rca/0011-done-react-posted-as-text.md).

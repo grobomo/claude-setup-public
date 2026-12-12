@@ -64,5 +64,32 @@ check "next: the hint names react for a comment item" 'echo "$out" | grep -q "se
 python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET status=\"done\" WHERE id<5"); c.commit()' "$SECRETARY_DB"
 out=$($S next 2>&1)
 check "next: no react hint for a local item" 'echo "$out" | grep -q "ITEM 5" && ! echo "$out" | grep -q "secretary react"'
+# done --react (RCA 0011): react, then close; unknown flags refused
+python3 -I - "$SECRETARY_DB" <<'P'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+for i, k in [(7, "comment:333"), (8, "comment:444"), (9, "comment:555")]:
+    c.execute("INSERT INTO items(id,gh_key,kind,issue,repo,body) VALUES(?,?,'comment',10,NULL,'hi')", (i, k))
+c.commit()
+P
+q() { python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone()[0])' "$SECRETARY_DB" "$1"; }
+st() { q "SELECT status FROM items WHERE id=$1"; }
+ob() { q "SELECT count(*) FROM outbox WHERE body LIKE '%$1%'"; }
+out=$($S "done" 7 --react +1 Thanks a lot 2>&1); rc=$?
+check "DR1 done --react: POST, closed, reply without flag" '[ $rc -eq 0 ] && [ "$(last)" = "repos/o/r/issues/comments/333/reactions content=+1" ] && [ "$(st 7)" = done ] && [ "$(ob "Thanks a lot")" = 1 ] && [ "$(ob --react)" = 0 ]'
+n=$(wc -l < "$POSTS")
+out=$($S "done" 8 --react thumbsup hi 2>&1); rc=$?
+check "DR2 bad emoji: exit 2, no POST, item open" '[ $rc -eq 2 ] && [ "$(wc -l < "$POSTS")" = "$n" ] && [ "$(st 8)" != done ]'
+out=$($S "done" 8 --reakt +1 hi 2>&1); rc=$?
+check "DR3 unknown flag: exit 2, open, nothing queued" '[ $rc -eq 2 ] && echo "$out" | grep -q "unknown flag --reakt" && [ "$(st 8)" != done ] && [ "$(ob reakt)" = 0 ]'
+out=$($S defer 8 -x why 2>&1); rc=$?
+check "DR4 defer refuses flags too" '[ $rc -eq 2 ] && [ "$(st 8)" != done ]'
+out=$(FAIL=1 $S "done" 8 --react +1 hi 2>&1); rc=$?
+check "DR5 gh fails: exit 1, item stays open" '[ $rc -eq 1 ] && [ "$(st 8)" != done ]'
+out=$($S "done" 8 "- step one" 2>&1); rc=$?
+check "DR6 reply starting with a dash is text" '[ $rc -eq 0 ] && [ "$(ob "- step one")" = 1 ]'
+printf 'from file\n' > "$T/r.txt"
+out=$($S "done" 9 --react heart -F "$T/r.txt" 2>&1); rc=$?
+check "DR7 --react with -F" '[ $rc -eq 0 ] && [ "$(last)" = "repos/o/r/issues/comments/555/reactions content=heart" ] && [ "$(ob "from file")" = 1 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
