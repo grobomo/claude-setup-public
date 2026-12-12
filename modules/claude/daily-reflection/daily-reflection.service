@@ -1,0 +1,16 @@
+[Unit]
+Description=Daily reflection: facts, patterns, proposals, post (claude-setup #206)
+
+[Service]
+Type=oneshot
+# REFLECTION_REPO=OWNER/NAME, REFLECTION_ISSUE=OWNER/NAME#N
+# (user-specific, not in the repo; written by the installer):
+EnvironmentFile=%h/.config/claude-setup/daily-reflection.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=M=%h/claude-setup/modules/claude/daily-reflection
+Environment=S=%h/.local/state/claude-setup/reflection
+ExecStart=/usr/bin/python3 -I ${M}/run-daily-reflection.py ${REFLECTION_REPO}
+# One folder per day; post only after the run succeeded:
+ExecStart=/bin/sh -c 'exec /usr/bin/python3 -I "$M/post-daily-reflection.py" "$S/$(date +%%F)" "$REFLECTION_ISSUE"'
+Nice=10
+TimeoutStartSec=45min

@@ -1,0 +1,202 @@
+#!/usr/bin/python3 -I
+"""Daily reflection, stages 2 and 3 (#206).
+
+Gathers the day's inputs into a work folder, then:
+- stage 2 (Sonnet): recurring problems, each with evidence;
+- stage 3 (Opus): 1-3 process changes with cost/benefit/test.
+Both run `claude -p` with read-only tools in a memory-capped
+scope, cwd = the work folder (same pattern as the receptionist
+in modules/comms-app/serve-comms-app.py).
+
+Usage: run-daily-reflection.py OWNER/REPO [--days N] [--out DIR]
+Writes DIR/{facts,patterns,proposals}.md and appends the cost of
+each stage to DIR/../costs.log. Posts nothing (dry run is the
+only mode until the posting step is approved and built).
+Exit 0 ok, 2 error.
+Plan: wiki/plans/daily-reflection.md
+"""
+import datetime, glob, json, os, re, shlex, shutil, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..", "..", "..")
+FACTS = os.path.join(HERE, "collect-issue-facts.py")
+ASKS = os.path.join(ROOT, "tools", "report-ask-answers")
+RCA = os.path.join(ROOT, "wiki", "rca")
+LESSONS = os.path.join(ROOT, "wiki", "lessons.md")
+HOOKLOG = os.path.expanduser("~/.cache/claude-setup/work-hooks.log")
+STATE = os.path.expanduser("~/.local/state/claude-setup/reflection")
+CLAUDE = os.environ.get("CLAUDE_BIN", "claude")
+SCOPE = shlex.split(os.environ.get(
+    "SCOPE_CMD", "systemd-run --user --scope -q -p MemoryMax=250M"
+    " -p MemorySwapMax=100M"))
+WIDTH = ("Write markdown. Every line inside a code block is at most "
+         "38 characters. Prose is not hard-wrapped. ASCII only.")
+PATTERNS = (
+    "You review one day of work by an unattended Claude Code agent."
+    " The files in the current folder are the evidence: facts.md "
+    "(issue counts, column times), rca/ (new root-cause analyses),"
+    " lessons-new.md (new lessons), stop-loops.txt (Stop-hook "
+    "blocks per session), ask-answers.txt (how the user answered "
+    "questions). Stop-hook blocks are the normal nudge that keeps"
+    " the agent working; stop-loops.txt lists only bursts, which "
+    "may mean the agent was stuck. The project repo is at "
+    + os.path.abspath(ROOT) + " (read-only for you): read the "
+    "wiki/rca/README.md and the RCA files before concluding. List up to 5 recurring problems. For each: one "
+    "line naming it, then the evidence (file and line, or issue "
+    "#N). Only problems seen at least twice. If none, say so. "
+    + WIDTH)
+PROPOSALS = (
+    "You propose process changes for an unattended Claude Code "
+    "agent. Read facts.md and patterns.md in the current folder. "
+    "The project is at " + os.path.abspath(ROOT) + " (not a git "
+    "repo; tools/ship publishes it; wiki/ holds plans, decisions"
+    " and lessons; the agent asks the user only through "
+    "tools/secretary say on GitHub issues). Before proposing a change, Grep the project "
+    "to check it does not exist already, and say what you "
+    "checked. "
+    "Propose 1 to 3 changes, best first. For each: title (one "
+    "line), problem it fixes (cite patterns.md), the change, cost "
+    "(time, tokens, risk), benefit, and a test that shows within "
+    "a week whether it worked. No change that weakens a security "
+    "boundary. " + WIDTH)
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, **kw)
+
+
+def stop_loops(lines, since, window=600, min_burst=5):
+    """Hook-log lines -> one line per session whose Stop blocks
+    since SINCE include a burst: MIN_BURST or more within WINDOW
+    seconds. Single blocks are the normal keep-working nudge."""
+    per = {}
+    for l in lines:
+        m = re.match(r"(\S+ \S+) stop: (\S+) block", l)
+        if not m:
+            continue
+        try:
+            t = datetime.datetime.strptime(m.group(1),
+                                           "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        if t >= since:
+            per.setdefault(m.group(2), []).append(t)
+    out = []
+    for s, v in sorted(per.items()):
+        v.sort()
+        j, burst = 0, 0
+        for i, t in enumerate(v):
+            while (t - v[j]).total_seconds() > window:
+                j += 1
+            burst = max(burst, i - j + 1)
+        if burst >= min_burst:
+            out.append(f"{s}: {len(v)} blocks {v[0]:%F %R}.."
+                       f"{v[-1]:%F %R}, up to {burst} in "
+                       f"{window // 60} min")
+    return out
+
+
+def new_lessons(text, old):
+    """Lines of TEXT after the old snapshot OLD (None: last 60)."""
+    if old is not None and text.startswith(old):
+        return text[len(old):]
+    return "\n".join(text.splitlines()[-60:])
+
+
+def gather(repo, days, out, now, runner=run):
+    """Write the stage 2 inputs into OUT. Raises RuntimeError."""
+    r = runner([sys.executable, "-I", FACTS, repo, "--days",
+                str(days)], timeout=300)
+    if r.returncode:
+        raise RuntimeError("facts: " + r.stderr.strip()[:200])
+    write(out, "facts.md", r.stdout)
+    r = runner([ASKS, "--days", str(days)], timeout=300)
+    write(out, "ask-answers.txt", r.stdout if r.returncode == 0
+          else "report-ask-answers failed: " + r.stderr[:200])
+    since = now - datetime.timedelta(days=days)
+    os.makedirs(os.path.join(out, "rca"), exist_ok=True)
+    for f in glob.glob(os.path.join(RCA, "*.md")):
+        if os.path.getmtime(f) >= since.timestamp():
+            shutil.copy(f, os.path.join(out, "rca"))
+    try:
+        with open(HOOKLOG) as f:
+            loops = stop_loops(f, since)
+    except OSError:
+        loops = ["(no hook log)"]
+    write(out, "stop-loops.txt", "\n".join(loops) or "none")
+    snap = os.path.join(STATE, "lessons-snapshot.md")
+    text = open(LESSONS, encoding="utf-8").read()
+    old = (open(snap, encoding="utf-8").read()
+           if os.path.exists(snap) else None)
+    write(out, "lessons-new.md", new_lessons(text, old) or "none")
+    return lambda: write(STATE, "lessons-snapshot.md", text)
+
+
+def write(d, name, text):
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def stage(model, prompt, out, turns, budget, runner=run):
+    """One claude -p call; returns (result text, cost usd)."""
+    cmd = SCOPE + [CLAUDE, "-p", "Do the task now.", "--restricted",
+                   "--model",
+                   model, "--tools", "Read,Grep,Glob",
+                   "--disallowedTools", "mcp__*",
+                   "--strict-mcp-config", "--add-dir",
+                   os.path.abspath(ROOT), "--permission-mode",
+                   "dontAsk", "--max-turns", str(turns),
+                   "--max-budget-usd", str(budget),
+                   "--output-format", "json",
+                   "--append-system-prompt", prompt]
+    r = runner(cmd, cwd=out, timeout=900)
+    try:
+        d = json.loads(r.stdout)
+    except ValueError:
+        raise RuntimeError(f"{model}: rc {r.returncode}: "
+                           + r.stderr.strip()[-200:])
+    if d.get("is_error") or "result" not in d:
+        raise RuntimeError(f"{model}: " + str(d.get("subtype")))
+    return d["result"], float(d.get("total_cost_usd") or 0)
+
+
+def main(argv, runner=run, now=None):
+    args = list(argv)
+    opts = {"--days": "1", "--out": None}
+    for k in opts:
+        if k in args:
+            i = args.index(k)
+            if i + 1 >= len(args):
+                args = []
+                break
+            opts[k] = args[i + 1]
+            del args[i:i + 2]
+    if len(args) != 1 or "/" not in args[0] \
+            or not opts["--days"].isdigit():
+        print(next(x for x in __doc__.splitlines()
+                   if x.startswith("Usage")), file=sys.stderr)
+        return 2
+    now = now or datetime.datetime.now()
+    out = opts["--out"] or os.path.join(STATE, now.strftime("%F"))
+    try:
+        commit = gather(args[0], int(opts["--days"]), out, now,
+                        runner)
+        pat, c2 = stage("sonnet", PATTERNS, out, 25, 1, runner)
+        write(out, "patterns.md", pat)
+        pro, c3 = stage("opus", PROPOSALS, out, 25, 2, runner)
+        write(out, "proposals.md", pro)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    commit()
+    with open(os.path.join(os.path.dirname(os.path.abspath(out)),
+                           "costs.log"), "a") as f:
+        f.write(f"{now:%F %T} sonnet {c2:.4f} opus {c3:.4f}\n")
+    print(f"{out}: sonnet ${c2:.2f}, opus ${c3:.2f}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

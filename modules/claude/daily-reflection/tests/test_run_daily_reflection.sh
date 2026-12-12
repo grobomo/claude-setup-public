@@ -1,0 +1,97 @@
+#!/bin/sh
+# Tests for run-daily-reflection.py (#206): fake runner, no model.
+set -eu
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+exec python3 -I - "$D" "$T" <<'EOF'
+import datetime, importlib.util, json, os, sys, types
+d, t = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location(
+    "r", os.path.join(d, "run-daily-reflection.py"))
+r = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(r)
+r.STATE = os.path.join(t, "state")
+r.RCA = os.path.join(t, "rca"); os.makedirs(r.RCA)
+open(os.path.join(r.RCA, "0001-x.md"), "w").write("rca")
+r.LESSONS = os.path.join(t, "lessons.md")
+open(r.LESSONS, "w").write("old\n")
+r.HOOKLOG = os.path.join(t, "hook.log")
+now = datetime.datetime(2026, 12, 12, 5, 0)
+fails = 0
+
+def check(name, cond):
+    global fails
+    print(("ok   " if cond else "FAIL ") + name)
+    fails += not cond
+
+L = ["2026-12-12 01:0%d:00 stop: aa block (active=True)" % i
+     for i in range(6)]
+L += ["2026-12-12 0%d:00:00 stop: bb block (active=True)" % i
+      for i in range(8)]
+L += ["2026-12-10 01:00:0%d stop: cc block (active=True)" % i
+      for i in range(6)]
+L += ["2026-12-12 01:00:00 stop: dd skip: headless"] * 6
+loops = r.stop_loops(L, now - datetime.timedelta(days=1))
+check("stop loops: only bursts (5 in 10 min) in window",
+      len(loops) == 1 and loops[0].startswith("aa: 6 blocks")
+      and loops[0].endswith("up to 6 in 10 min"))
+check("new lessons: diff after snapshot",
+      r.new_lessons("a\nb\n", "a\n") == "b\n")
+check("new lessons: no snapshot -> tail",
+      r.new_lessons("x\n" * 100, None).count("x") == 60)
+open(r.HOOKLOG, "w").write("\n".join(L))
+
+calls = []
+def fake(cost=0.5, err=False, facts_rc=0):
+    def go(c, **kw):
+        calls.append((c, kw))
+        o = types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        if "-p" in c:
+            m = c[c.index("--model") + 1]
+            o.stdout = json.dumps({"result": m + " says",
+                                   "total_cost_usd": cost,
+                                   "is_error": err})
+        elif any(x.endswith("collect-issue-facts.py") for x in c):
+            o.returncode, o.stdout = facts_rc, "FACTS"
+            o.stderr = "boom"
+        else:
+            o.stdout = "ASKS"
+        return o
+    return go
+
+out = os.path.join(t, "state", "2026-12-12")
+rc = r.main(["o/r"], fake(), now)
+read = lambda n: open(os.path.join(out, n)).read()
+check("run: rc 0", rc == 0)
+check("run: inputs written", read("facts.md") == "FACTS"
+      and read("ask-answers.txt") == "ASKS"
+      and read("stop-loops.txt").startswith("aa:")
+      and os.path.exists(os.path.join(out, "rca", "0001-x.md")))
+check("run: outputs written", read("patterns.md") == "sonnet says"
+      and read("proposals.md") == "opus says")
+p = [c for c, kw in calls if "-p" in c]
+check("run: read-only tools, restricted, cwd=out",
+      len(p) == 2 and all("--restricted" in c and "--add-dir" in c and
+          c[c.index("--tools") + 1] == "Read,Grep,Glob" for c in p)
+      and all(kw.get("cwd") == out for c, kw in calls if "-p" in c))
+check("run: cost logged", "sonnet 0.5000 opus 0.5000" in
+      open(os.path.join(t, "state", "costs.log")).read())
+check("run: snapshot saved", open(os.path.join(
+    r.STATE, "lessons-snapshot.md")).read() == "old\n")
+open(r.LESSONS, "a").write("new\n")
+r.main(["o/r"], fake(), now)
+check("2nd run: only new lessons", read("lessons-new.md") == "new\n")
+
+os.remove(os.path.join(r.STATE, "lessons-snapshot.md"))
+open(r.LESSONS, "a").write("newer\n")
+check("model error -> 2", r.main(["o/r"], fake(err=True), now) == 2)
+check("model error: snapshot not moved", not os.path.exists(
+    os.path.join(r.STATE, "lessons-snapshot.md")))
+check("facts error -> 2",
+      r.main(["o/r"], fake(facts_rc=1), now) == 2)
+check("bad args -> 2", r.main([], fake(), now) == 2
+      and r.main(["o/r", "--days"], fake(), now) == 2
+      and r.main(["o/r", "--days", "x"], fake(), now) == 2)
+sys.exit(1 if fails else 0)
+EOF

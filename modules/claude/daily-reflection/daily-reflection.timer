@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily reflection on the issues, 05:00 (#206)
+
+[Timer]
+OnCalendar=*-*-* 05:00:00 America/Chicago
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

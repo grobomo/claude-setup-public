@@ -1,0 +1,30 @@
+#!/bin/sh
+# install-daily-reflection.sh: daily 05:00 reflection (#206).
+# Usage:  sh install-daily-reflection.sh OWNER/NAME
+# Creates and pins a "Daily reflection" issue in OWNER/NAME once
+# (reuses it on re-run), writes the private env file, turns the
+# timer on. Needs gh (logged in) and claude. Undo:
+#   systemctl --user disable --now daily-reflection.timer
+set -eu
+R=${1:-}
+case "$R" in */*) ;; *) echo "Usage: sh $0 OWNER/NAME"; exit 2 ;; esac
+HERE=$(cd "$(dirname "$0")" && pwd)
+E=$HOME/.config/claude-setup/daily-reflection.env
+mkdir -p "$(dirname "$E")" "$HOME/.config/systemd/user"
+N=$(gh issue list -R "$R" --state open \
+  --search 'in:title "Daily reflection"' --json number,title \
+  --jq '[.[]|select(.title=="Daily reflection")][0].number // empty')
+if [ -z "$N" ]; then
+  U=$(gh issue create -R "$R" --title "Daily reflection" --body \
+    "One comment per day: counts, recurring problems, proposed changes. Each proposal is its own card with a yes|no question. Plan: claude-setup wiki/plans/daily-reflection.md")
+  N=${U##*/}
+  gh issue pin "$N" -R "$R"
+fi
+printf 'REFLECTION_REPO=%s\nREFLECTION_ISSUE=%s#%s\n' \
+  "$R" "$R" "$N" > "$E"
+chmod 600 "$E"
+cp "$HERE/daily-reflection.service" "$HERE/daily-reflection.timer" \
+  "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now daily-reflection.timer
+echo "daily reflection: timer on; issue #$N"

@@ -2193,3 +2193,6 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 
 ## Grep before adding a top-level name (#193)
 **Lesson:** Before adding a function to a big file, `grep -n '^def NAME'` first. The app already had `when(iso)`; a second `when` would silently replace it and break other pages. Also smoke-run on real data, not only fakes: the real JSON had times as integers (microseconds), which the fake test data hid.
+
+## Clear __pycache__ after a mutation test (#206)
+**Lesson:** I broke a line on purpose (`return 2` -> `return 0`, same size), saw the test fail, then restored the file within the same second. The test still failed: Python checks a .pyc by source mtime (whole seconds) and size, so it reused the broken bytecode. After a mutation test, `rm -rf __pycache__` before the "restored" run.

@@ -75,3 +75,9 @@ as a short "system" block. The 6-hourly deep GitHub review
 - Stage 1: tests with a fake gh (counts, reopened, column time).
 - Dry run: output fits 38 columns in code blocks, has links,
   1-3 proposals.
+
+## Progress (2026-12-12)
+
+- Steps 1-3 done (stage 1: 757025f; stages 2-3 dry run cost about $0.54).
+- Step 4 built: `post-daily-reflection.py` (one `yes|no` card per proposal, one comment on the pinned issue), `install-daily-reflection.sh`, service + timer at 05:00. Deviation: the service posts only after a successful run; a failed run shows on the Schedule page instead of a comment.
+- Step 5 (cost check) due 2026-12-15.

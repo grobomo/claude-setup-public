@@ -1,0 +1,100 @@
+#!/bin/sh
+# Tests for post-daily-reflection.py (#206): fake board/say.
+set -eu
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+exec python3 -I - "$D" "$T" <<'EOF'
+import importlib.util, os, sys, types
+d, t = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location(
+    "p", os.path.join(d, "post-daily-reflection.py"))
+p = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(p)
+fails = 0
+
+def check(name, cond):
+    global fails
+    print(("ok   " if cond else "FAIL ") + name)
+    fails += not cond
+
+day = os.path.join(t, "2026-12-12")
+os.makedirs(day)
+open(os.path.join(day, "facts.md"), "w").write("F")
+open(os.path.join(day, "patterns.md"), "w").write("P")
+open(os.path.join(day, "proposals.md"), "w").write(
+    "# Intro\n\ntext\n\n---\n\n## 1. Alpha\n\nA body\n\n---\n\n"
+    "## 2. Beta\n\nB body\n")
+open(os.path.join(t, "costs.log"), "w").write(
+    "2026-12-11 05:00:00 sonnet 9 opus 9\n"
+    "2026-12-12 05:00:00 sonnet 0.1 opus 0.4\n")
+
+calls = []
+def fake(fail_say=False, fail_board=False):
+    n = [300]
+    def runner(cmd, **kw):
+        calls.append(cmd)
+        if cmd[1] == "add":
+            n[0] += 1
+            return types.SimpleNamespace(
+                returncode=1 if fail_board else 0,
+                stdout=f"board: #{n[0]} {cmd[3]}\n", stderr="x")
+        return types.SimpleNamespace(
+            returncode=1 if fail_say else 0, stdout="",
+            stderr="say failed")
+    return runner
+
+T = "o/r#9"
+check("split", p.split_proposals(open(os.path.join(
+    day, "proposals.md")).read()) ==
+    [("Alpha", "A body"), ("Beta", "B body")])
+check("bad target -> 2", p.main([day, "o/r"], fake()) == 2)
+check("missing file -> 2",
+      p.main([os.path.join(t, "nope"), T], fake()) == 2)
+
+calls.clear()
+check("say fails -> 2", p.main([day, T], fake(fail_say=True)) == 2)
+adds = [c for c in calls if c[1] == "add"]
+check("2 cards made", len(adds) == 2)
+check("card: waiting + ask last",
+      adds[0][2] == "Waiting on user"
+      and adds[0][3] == "Reflection: Alpha"
+      and adds[0][4].rstrip().endswith("<!-- ask: yes|no -->"))
+check("card: no repo name", "o/r" not in adds[0][4])
+check("not marked posted",
+      not os.path.exists(os.path.join(day, "posted")))
+
+calls.clear()
+check("retry -> 0", p.main([day, T], fake()) == 0)
+check("retry: no duplicate cards",
+      not [c for c in calls if c[1] == "add"])
+say = [c for c in calls if c[1] == "say"]
+check("say to target with file",
+      len(say) == 1 and say[0][2] == T and say[0][3] == "-F")
+body = open(say[0][4]).read()
+check("comment: facts, patterns, cards, cost",
+      "F" in body and "P" in body and "- #301 Alpha" in body
+      and "- #302 Beta" in body and "sonnet 0.1 opus 0.4" in body
+      and "9" not in body.split("Cost:")[1])
+
+calls.clear()
+check("3rd run: already posted -> 0",
+      p.main([day, T], fake()) == 0 and not calls)
+
+d2 = os.path.join(t, "2026-12-13"); os.makedirs(d2)
+for n in ("facts.md", "patterns.md"):
+    open(os.path.join(d2, n), "w").write("x")
+open(os.path.join(d2, "proposals.md"), "w").write("No changes.")
+calls.clear()
+check("no proposals -> comment only",
+      p.main([d2, T], fake()) == 0
+      and [c[1] for c in calls] == ["say"]
+      and "None today." in open(calls[0][4]).read())
+
+d3 = os.path.join(t, "2026-12-14"); os.makedirs(d3)
+for n in ("facts.md", "patterns.md", "proposals.md"):
+    open(os.path.join(d3, n), "w").write("## 1. X\n\ny")
+check("board fails -> 2",
+      p.main([d3, T], fake(fail_board=True)) == 2)
+sys.exit(1 if fails else 0)
+EOF
