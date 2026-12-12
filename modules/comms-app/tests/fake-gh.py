@@ -66,7 +66,7 @@ elif p.startswith("repos/o/r/issues/2/comments"):
                "reactions": {"heart": 2, "+1": 1, "total_count": 3}})
     print(json.dumps(cs))
 elif p == "repos/o/r/issues/8":  # #124: 150 comments, 2 pages
-    print(json.dumps({"title": "long", "html_url": "https://github.com/o/r/issues/8", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
+    print(json.dumps({"title": "long", "labels": [{"name": "P1"}], "html_url": "https://github.com/o/r/issues/8", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
 elif p.startswith("repos/o/r/issues/8/comments"):
     pg = int((re.search(r"[?&]page=(\d+)", p) or [0, 1])[1])
     cs = [{"created_at": "2026-01-01T00:00:00Z", "body": "m%d" % i} for i in range(150)]

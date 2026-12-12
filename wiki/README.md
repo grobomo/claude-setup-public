@@ -151,6 +151,7 @@ Plans
 - [Fresh session before idle (#78 step 4)](plans/fresh-session-before-idle.md) -- built
 - [Agent firewall between agents (#83)](plans/agent-firewall.md) -- built
 - [L1 support agent (#172)](plans/l1-support-agent.md) -- built
+- [Secure bulk VPN onboarding (#169)](plans/secure-bulk-vpn-onboarding.md) -- future plan
 - [Receptionist relays updates (#80)](plans/receptionist-relay.md) -- built
 - [VPN address + friendly name (#89)](plans/vpn-address-and-name.md) -- proposed
 - [Board columns move by themselves (#87)](plans/board-auto-columns.md) -- Now = the item being worked on

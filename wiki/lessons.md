@@ -2074,3 +2074,12 @@ Auto-growing a text box sets its height from `scrollHeight`; if the box is still
 
 ## Test the real fixture, not the case you pictured (#186)
 **Lesson:** "Now" rows were picked by group name, but a Now card that also needs the user is grouped "Needs you", so it never moved to the top. Local string tests passed; only CI's Playwright run against the fake data caught it. Pick rows by the field that means the thing (`status`), not by a derived label. Check: run the fake server and read `/api/list` before writing the test.
+
+## A fake must refuse what the real tool refuses (#172)
+**Lesson:** The L1 urgent reminder used "now" cut to the minute; the real `secretary remind` rejects past times, but the fake accepted everything, so tests passed while the live path would crash. Copy the real tool's input checks into the fake. Check: break the input (drop the +1 min) and the test must fail.
+
+## A test not wired into a runner never runs (#172)
+**Lesson:** `test_run_secretary.sh` and the agent-firewall tests existed, but neither CI nor `tools/ship-tests.conf` called them. Check: `grep -rn TESTNAME .github tools/ship-tests.conf` after adding any test.
+
+## All tests failing means the setup, not the change (#189)
+**Lesson:** A scratch copy of the comms app failed 293 of 308 tests: the server imports `../agent-firewall`, which the copy lacked. Run the server by hand to see the real error before reading test output. Check: start it once and read the traceback.

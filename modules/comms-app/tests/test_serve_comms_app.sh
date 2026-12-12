@@ -104,6 +104,11 @@ check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app
 check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead,#shead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
+out=$(curl -s $U/api/issue/2 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
+check "MR1 issue API: priority + board status (#189)" '[ "$out" = "3 Waiting on user" ]'
+out=$(curl -s $U/api/issue/8 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
+check "MR2 label P1, not on board -> Queued (#189)" '[ "$out" = "1 Queued" ]'
+check "MR3 row in sticky header, filled on load (#189)" 'echo "$page" | grep -q "<h2 id=\"title\"></h2><div id=\"meta\"></div>" && curl -s $U/app.js | grep -qF "\$(\"meta\").textContent=\"P\"+d.p+\" - \"+d.status"'
 lm() { python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; print(d[\"total\"], len(c), c[0][\"body\"], c[-1][\"body\"])"; }
 out=$(curl -s "$U/api/issue/8" | lm)
 check "LE1 default: last 5 of 151, total from all pages (#124)" '[ "$out" = "151 5 m145 m149" ]'
