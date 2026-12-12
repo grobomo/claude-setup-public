@@ -92,3 +92,11 @@ private keys. In iSH (two short commands; HOST = your SSH alias):
     sh send-client-configs.sh HOST
 
 More files any time: `sh send-client-configs.sh HOST .profile .vimrc`
+
+Send automatically, once a day (#48): iSH runs `~/.profile` each time the app opens (its default launch command is `/bin/login -f root`, and a BusyBox ash login shell reads `$HOME/.profile`). Fetch the daily wrapper next to the sender and add one line to your profile:
+
+    F=send-client-configs-daily.sh
+    scp HOST:$D/$F .
+    echo "sh ~/$F HOST" >> ~/.profile
+
+The first open of each day sends; later opens do nothing. A failure prints one line and retries on the next open. The log is `~/.local/state/claude-setup/client-configs.log` (last 200 lines). A hung connection is stopped after 60 s (`SEND_TIMEOUT`).

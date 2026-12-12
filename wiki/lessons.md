@@ -2267,3 +2267,9 @@ Runs on private repos use paid minutes. With billing not set up, the run fails i
 
 ## Tests pinned to a selector list break when the list grows (#215)
 **Lesson:** Adding the chat button to the shared title-icon rule (`#new,#refresh,#gear{` became `#new,#refresh,#gear,#chattab{`) failed four old tests (F1, GS1, HB1, D1) and one helper (HQ8) that matched the full selector text, though the rule's values did not change. Same root as the #209 lesson: a test should match the part it is about. For a CSS value, look the rule up by one selector inside the list (regex `[^{]*#refresh[,{]`), or in the browser read the computed style of the element. Check: add a harmless selector to the rule; no test about the values should fail.
+
+## Prove "runs at app open" from source, not forums (#48)
+For a closed app, read its source defaults. iSH's `UserPreferences.m` sets the launch command to `/bin/login -f root`; BusyBox `ash.c` reads `$HOME/.profile` for login shells; an Alpine container (`sh -l`) confirmed it. **Lesson:** three sources, each checkable, beat one forum answer.
+
+## A startup hook must never block or nag (#48)
+The daily send runs from the shell profile, so it must be cheap and quiet. **Lesson:** run once a day (date stamp), cap the time (`timeout`), log to a file, print one line only on failure, and retry next time instead of stamping a failure as done.

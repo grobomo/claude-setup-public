@@ -1,0 +1,40 @@
+#!/bin/sh
+# sync-worker-rules: check that a worker Claude (claude2) has the same
+# global rules file as mine (#107, wiki/plans/claude-oversight.md:
+# "the worker's ~/.claude/CLAUDE.md is a copy of mine").
+#
+#   tools/sync-worker-rules          # check only
+#   tools/sync-worker-rules --fix    # copy mine over, then check
+#
+# Compares sha256 of my ~/.claude/CLAUDE.md with the worker's, read
+# through tools/as-claude2 (logged). Exit: 0 same, 1 differs or
+# missing, 2 usage or error.
+# Env: RULES (my file), WORKER_RUN (command prefix that runs as the
+# worker; default: tools/as-claude2 rules-sync).
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+RULES=${RULES:-$HOME/.claude/CLAUDE.md}
+RUN=${WORKER_RUN:-"$D/tools/as-claude2 rules-sync"}
+fix=0
+case "${1:-}" in
+  --fix) fix=1 ;;
+  "") ;;
+  *) echo "usage: sync-worker-rules [--fix]" >&2; exit 2 ;;
+esac
+[ -f "$RULES" ] || { echo "no rules file $RULES" >&2; exit 2; }
+mine=$(sha256sum < "$RULES" | cut -d' ' -f1)
+# $HOME inside the quotes expands as the worker, on purpose.
+# shellcheck disable=SC2016
+theirs() { $RUN sh -c 'sha256sum < "$HOME/.claude/CLAUDE.md" 2>/dev/null | cut -d" " -f1'; }
+if [ $fix = 1 ]; then
+  # shellcheck disable=SC2016
+  $RUN sh -c 'mkdir -p "$HOME/.claude" && cat > "$HOME/.claude/CLAUDE.md.new" && mv "$HOME/.claude/CLAUDE.md.new" "$HOME/.claude/CLAUDE.md"' < "$RULES" \
+    || { echo "copy failed" >&2; exit 2; }
+fi
+t=$(theirs)
+if [ "$t" = "$mine" ]; then
+  echo "same rules (${mine%"${mine#????????????}"})"
+  exit 0
+fi
+echo "worker rules ${t:-missing}; mine ${mine%"${mine#????????????}"}: run with --fix" | cut -c1-120
+exit 1
