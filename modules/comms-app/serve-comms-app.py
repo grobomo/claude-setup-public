@@ -1527,7 +1527,7 @@ input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:va
 #newbox input,#newbox textarea,#newbox select{width:100%;font-size:1em;margin:.3em 0;padding:.5em;box-sizing:border-box}
 #newbox label{display:block;margin:.4em 0}textarea{width:100%;font-size:1em;box-sizing:border-box}
 .pend{opacity:.6}.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--claude)}
-body.conv #modal{background:var(--bg)}#setmodal{z-index:12}/* #211: Settings over the issue view and its pinned header */
+body.conv #modal{background:var(--bg)}#setmodal{z-index:11}/* #211: over the issue header (tie, later in page); #142: ? stays on top (added last) */
 body.conv:has(#modal:not([hidden])) h1{position:fixed;top:0;left:0;right:0;margin:0;z-index:11}
 body.conv #box{inset:var(--hh,2.6em) 0 0 0;border-radius:0;animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
@@ -2021,6 +2021,7 @@ if(/[?&]embed=1/.test(location.search))document.body.classList.add("embed");// #
 var T=document.body.dataset.token,sid=localStorage.getItem("sid")||"",shown=0;
 function $(i){return document.getElementById(i)}
 document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
+addEventListener("storage",function(e){if(e.key=="mode")document.body.classList.toggle("dark",e.newValue!="light")});// #210: an open chat panel follows a mode switch
 // #80: #N and URLs become links (DOM text nodes only: no HTML)
 function links(s){var f=document.createDocumentFragment(),i=0,m,R=document.body.dataset.repo,
  re=/https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]|#(\d+)\b/g;

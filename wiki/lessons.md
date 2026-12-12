@@ -2199,3 +2199,9 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 
 ## Equal z-index: the later element wins (#211)
 **Lesson:** The Settings sheet and the issue view both had `z-index:10`, so the issue view (later in the page) covered Settings, and the button seemed dead. Give an overlay that can open on top of another overlay its own higher z-index. In the test, take the LAST CSS match for a selector (`re.findall(...)[-1]`): the later rule wins, and `#setmodal{` also matches inside a shared rule like `#modal,#newmodal,#setmodal{`.
+
+## Raising one layer can bury another (#211)
+**Lesson:** My first #211 fix put Settings at `z-index:12`. That fixed Settings but covered the `?` button (11), which must stay tappable over every sheet (#142). The unit tests passed; only the screenshot CI caught it. Before raising a z-index, list every layer (`grep -o 'z-index:[0-9]*'`) and test both sides: above what it must cover, below what must stay on top. A tie with an element earlier in the page is enough.
+
+## A module copied for testing still needs its siblings (#210)
+**Lesson:** I tested comms-app in a scratch copy and got 339 failures. The cause was not my change: the server imports code from two other modules that were not copied. Starting the server once by hand showed the real error in one line. Copy the whole `modules/` tree, or start the program once before reading a mass failure.
