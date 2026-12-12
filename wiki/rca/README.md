@@ -37,3 +37,4 @@ fixes such as a typo). Decision: [0038](../decisions/0038-rca-for-bug-fixes.md).
 - [0012: browser checks showed one failure per ship](0012-screenshot-check-one-failure-per-ship.md)
 - [0013: long replies cut or lost](0013-long-reply-cut.md)
 - [0014: Now column still drifted from the status line](0014-now-column-four-writers.md)
+- [0015: VPS2 stopped receiving logs after step 4](0015-log-receiver-wiped-by-sender.md)

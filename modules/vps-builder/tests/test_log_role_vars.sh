@@ -25,6 +25,8 @@ cat > "$L/main.yml" <<'Y'
       - logging_pki_files.0.cert | d('') | length > 0
       - logging_pki_files.0.private_key | d('') | length > 0
     fail_msg: "PKI-EMPTY {{ logging_pki_files }}"
+- ansible.builtin.shell: "echo '{{ logging_inputs | map(attribute='type') | join(',') }}' >> {{ calls }}"
+  when: calls is defined
 Y
 printf 'namespace: redhat\nname: rhel_system_roles\nversion: 0.0.1\n' > "$T/ac/ansible_collections/redhat/rhel_system_roles/galaxy.yml"
 pass=0; fail=0
@@ -40,5 +42,27 @@ play vps_log_receiver -e '{"vps_log_permitted_clients":["web1.example.org"]}'
 check "1 receiver: logging role gets CA, cert, key" '[ $rc -eq 0 ]'
 play vps_log_sender -e vps_log_server=log1.example.org -e vps_log_server_name=log1.example.org
 check "2 sender: logging role gets CA, cert, key" '[ $rc -eq 0 ]'
+# 3: one host in BOTH groups (VPS2 in step 4). Each logging call
+# purges the rsyslog config, so the LAST call must still have the
+# remote input, or the host stops receiving (#68, 2026-12-12).
+printf '[log_receivers]\nlocalhost\n[log_senders]\nlocalhost\n' > "$T/inv"
+cat > "$T/p.yml" <<'Y'
+- hosts: log_receivers
+  connection: local
+  gather_facts: false
+  roles: [vps_log_receiver]
+- hosts: log_senders
+  connection: local
+  gather_facts: false
+  roles: [vps_log_sender]
+Y
+out=$(ANSIBLE_ROLES_PATH=$T/roles ANSIBLE_COLLECTIONS_PATH=$T/ac ANSIBLE_NOCOLOR=1 \
+  ansible-playbook -i "$T/inv" "$T/p.yml" -e vps_log_manage_firewall=false \
+  -e calls="$T/calls" -e vps_log_server=log1.example.org \
+  -e vps_log_server_name=log1.example.org \
+  -e '{"vps_log_permitted_clients":["web1.example.org"]}' 2>&1); rc=$?
+last=$(tail -n 1 "$T/calls" 2>/dev/null); echo "calls: $(tr "\n" " " < "$T/calls" 2>/dev/null)"
+check "3 host in both groups: last config still receives" \
+  '[ $rc -eq 0 ] && [ "$last" = "basics,remote" ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

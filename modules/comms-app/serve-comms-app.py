@@ -973,7 +973,7 @@ def activity_page():
             time.strftime("%m-%d %H:%M", time.localtime(e["t"])),
             html.escape(str(e.get("who", "?"))), html.escape(str(e.get("ip", ""))),
             html.escape(str(e.get("action", ""))),
-            f'<a href="./#{e["n"]}">#{e["n"]}</a>' if isinstance(e.get("n"), int) else "")
+            f'<a href="./?open={e["n"]}">#{e["n"]}</a>' if isinstance(e.get("n"), int) else "")
         for e in reversed(audit_read()[-50:]))
     return ACTIVITY_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), days=AUDIT_DAYS,
                                 rows=rows or '<tr><td colspan="5">nothing yet</td></tr>')

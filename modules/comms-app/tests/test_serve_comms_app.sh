@@ -140,7 +140,7 @@ check "G3c #131: good edit and reply clear box and draft" 'J=$(curl -s $U/app.js
 check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var h=i.dot?\"Needs you\":(i.status||\"Queued\");if(h!=g)"* && "$J" != *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
 check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead,#shead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
-check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
+check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"later\",\"no\"]"'
 out=$(curl -s $U/api/issue/2 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
 check "MR1 issue API: priority + status; Waiting reads Needs you like the list (#189)" '[ "$out" = "3 Needs you" ]'
 out=$(curl -s $U/api/issue/8 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
@@ -845,7 +845,7 @@ grep -qx '{"t": [0-9]*, "who": "user1", "ip": "127.0.0.1", "action": "react", "n
 grep -q '"action": "pin"' "$A"; rp_=$?
 check "AL4 earlier react and pin were logged (#177)" '[ $ra = 0 ] && [ $rp_ = 0 ]'
 pg=$(curl -s $U/activity)
-check "AL5 /activity: newest first, max 50, issue link; settings links it (#177)" '[[ "$pg" == *"<table id=\"atab\">"* && "$pg" == *"<td>comment</td><td><a href=\"./#5\">#5</a>"* ]] && [ "$(echo "$pg" | grep -o "<tr><td>" | wc -l)" -le 50 ] && [ "$(echo "$pg" | grep -o "<tr><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td>" | head -1 | grep -c comment)" = 1 ] && curl -s $U/ | grep -q "<a id=\"actlink\" href=\"activity\">"'
+check "AL5 /activity: newest first, max 50, issue link; settings links it (#177)" '[[ "$pg" == *"<table id=\"atab\">"* && "$pg" == *"<td>comment</td><td><a href=\"./?open=5\">#5</a>"* ]] && [ "$(echo "$pg" | grep -o "<tr><td>" | wc -l)" -le 50 ] && [ "$(echo "$pg" | grep -o "<tr><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td>" | head -1 | grep -c comment)" = 1 ] && curl -s $U/ | grep -q "<a id=\"actlink\" href=\"activity\">"'
 mv "$A" "$T/audit.bak"; mkdir "$A"; r4=$(apost reply "{\"n\":5,\"text\":\"x\",\"token\":\"$TOK\"}"); rmdir "$A"; mv "$T/audit.bak" "$A"
 check "AL6 broken log file: the comment still posts, error logged (#177)" '[ "$r4" = 200 ] && grep -q "comms-app: audit log failed" "$T/log"'
 out=$(cd "$T" && printf '192.0.2.1=amy\n# c\n192.0.2.5=bob\n192.0.2.9=Bad\n' > wgp && STATE_DIR=$T/u COMMS_REPO=o/r GH=$T/gh WG_PEOPLE_FILE=$T/wgp COMMS_PEOPLE="192.0.2.5=cat" python3 -I -c "

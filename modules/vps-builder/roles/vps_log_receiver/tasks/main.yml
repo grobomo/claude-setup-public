@@ -25,8 +25,31 @@
   changed_when: true
   when: ansible_check_mode and not vps_log_rsyslog.stat.exists
 
+# The receiving parts, kept as facts. The logging role purges and
+# rewrites ALL of rsyslog's config on each call, so a host that is
+# also a sender gets ONE call, from vps_log_sender, which merges
+# these in (#68: VPS2 lost its receiver this way, 2026-12-12).
+- name: Receiving parts of the log config
+  ansible.builtin.set_fact:
+    vps_log_rx_inputs:
+      - name: from_senders
+        type: remote
+        tcp_ports: ["{{ vps_log_port }}"]
+        tls: true
+        pki_authmode: x509/name
+        permitted_clients: "{{ vps_log_permitted_clients }}"
+    vps_log_rx_outputs:
+      - name: per_host
+        type: remote_files
+    vps_log_rx_flows:
+      - name: store_remote
+        inputs: [from_senders]
+        outputs: [per_host]
+
 - name: Receive logs over TLS (rhel-system-roles logging)
-  when: not (ansible_check_mode and not vps_log_rsyslog.stat.exists)
+  when:
+    - not (ansible_check_mode and not vps_log_rsyslog.stat.exists)
+    - inventory_hostname not in groups.get('log_senders', [])
   ansible.builtin.include_role:
     name: redhat.rhel_system_roles.logging
   vars:
@@ -35,27 +58,9 @@
       - ca_cert: "{{ vps_log_ca_cert }}"
         cert: "{{ vps_log_cert }}"
         private_key: "{{ vps_log_key }}"
-    logging_inputs:
-      - name: local
-        type: basics
-      - name: from_senders
-        type: remote
-        tcp_ports: ["{{ vps_log_port }}"]
-        tls: true
-        pki_authmode: x509/name
-        permitted_clients: "{{ vps_log_permitted_clients }}"
-    logging_outputs:
-      - name: local_files
-        type: files
-      - name: per_host
-        type: remote_files
-    logging_flows:
-      - name: keep_local
-        inputs: [local]
-        outputs: [local_files]
-      - name: store_remote
-        inputs: [from_senders]
-        outputs: [per_host]
+    logging_inputs: "{{ [{'name': 'local', 'type': 'basics'}] + vps_log_rx_inputs }}"
+    logging_outputs: "{{ [{'name': 'local_files', 'type': 'files'}] + vps_log_rx_outputs }}"
+    logging_flows: "{{ [{'name': 'keep_local', 'inputs': ['local'], 'outputs': ['local_files']}] + vps_log_rx_flows }}"
 
 - name: Firewall rules for sender addresses
   ansible.builtin.set_fact:

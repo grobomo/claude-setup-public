@@ -517,8 +517,9 @@ def shots(page, mode):
     for k, v in got.items():
         if v != want[k]:
             fail("#236 %s button is %s, want %s (%s)" % (k, v, want[k], mode))
-    if "yes" not in got:
-        fail("#236 no yes button to check (%s)" % mode)
+    for k in ("yes", "mid"):  # "no" is hidden by design (X skips)
+        if k not in got:
+            fail("#236 no %s button to check (%s)" % (k, mode))
     r = page.evaluate("""(()=>{document.querySelector('#ask button.yes').click();
         return [document.querySelectorAll('#ask button').length,
                 !!document.querySelector('#comments .pend')]})()""")
@@ -900,6 +901,17 @@ def shots(page, mode):
             fail(f"#215 chat button on /{p}: {page.locator('h1 #chattab').count()}")
         if p == "stats":
             hq_align("stats"); snap("19-stats-title")
+    # #177 (827): an issue link in the activity log opens that
+    # issue's sheet, not just the list. Earlier steps commented,
+    # so the log has rows with issue numbers.
+    page.goto(base + "/activity")
+    a = page.locator("#atab a").first
+    want = a.text_content()
+    snap("20-activity")
+    a.click()
+    page.wait_for_selector("#modal", state="visible", timeout=5000)
+    page.wait_for_selector(f"#title >> text=/^{want} /")
+    snap("20b-activity-link-opens-issue")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")

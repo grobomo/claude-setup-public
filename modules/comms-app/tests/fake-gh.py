@@ -66,7 +66,7 @@ elif p.startswith("repos/o/r/issues/2/comments"):
     cs.append({"id": 778, "created_at": "2026-01-01T06:30:00Z", "body": "mine",
                "html_url": "https://github.com/o/r/issues/2#issuecomment-778"})
     cs.append({"created_at": "2026-01-01T07:00:00Z", "body": "see #4, o/x#7 and https://example.com/a."})
-    cs.append({"id": 777, "created_at": "2026-01-02T00:00:00Z", "body": "[claude] ok?\n<!-- ask: yes|no -->",
+    cs.append({"id": 777, "created_at": "2026-01-02T00:00:00Z", "body": "[claude] ok?\n<!-- ask: yes|later|no -->",
                "reactions": {"heart": 2, "+1": 1, "total_count": 3}})
     print(json.dumps(cs))
 elif p == "repos/o/r/issues/8":  # #124: 150 comments, 2 pages

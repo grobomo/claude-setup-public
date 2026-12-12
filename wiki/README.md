@@ -57,6 +57,7 @@ How the setup works today, in five points:
 - [RCA 0012: browser checks showed one failure per ship](rca/0012-screenshot-check-one-failure-per-ship.md)
 - [RCA 0013: long replies cut or lost](rca/0013-long-reply-cut.md) (#207)
 - [RCA 0014: Now column still drifted from the status line](rca/0014-now-column-four-writers.md) (#219)
+- [RCA 0015: VPS2 stopped receiving logs after step 4](rca/0015-log-receiver-wiped-by-sender.md) (#68)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
