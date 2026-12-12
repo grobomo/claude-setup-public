@@ -5,7 +5,7 @@ Light and dark, 390x844: list, new issue, thread, settings, search (text),
 chat. Uses the installed Chrome (channel="chrome"). Exit 1 on any
 page JavaScript error (listed in OUT_DIR/errors.txt).
 """
-import json, os, time, sys
+import json, os, re, time, sys
 from playwright.sync_api import sync_playwright
 
 base, out = sys.argv[1], sys.argv[2]
@@ -290,6 +290,50 @@ def shots(page, mode):
     page.click("#unread")
     if not page.query_selector(f"#list {V}:not(:has(.dot))"):
         fail("#209 off: read rows not back")
+    # #228: a group header is a button: Enter
+    # (keyboard) folds its cards, other groups
+    # stay; header shows count + marker; the
+    # fold survives a reload (re-render); a tap
+    # unfolds.
+    GB = '#list li.grp[data-g="Queued"]>button'
+    QC = "#list li:not(.grp):has-text('old next')"
+    NC = "#list li:not(.grp):has-text('needs you')"
+    if not page.is_visible(QC):
+        fail("#228 card hidden before fold")
+    if page.get_attribute(GB, "aria-expanded") != "true":
+        fail("#228 header not expanded")
+    u0 = page.eval_on_selector(
+        GB + ">.gm", "e=>getComputedStyle(e)"
+        ".transform")  # expanded marker
+    page.focus(GB); page.keyboard.press("Enter")
+
+    def folded(when):
+        if page.is_visible(QC):
+            fail(f"#228 {when}: card still shown")
+        if not page.is_visible(GB):
+            fail(f"#228 {when}: header hidden")
+        if not page.is_visible(NC):
+            fail(f"#228 {when}: other group hid")
+        if page.get_attribute(GB, "aria-expanded") != "false":
+            fail(f"#228 {when}: aria-expanded")
+        t = page.text_content(GB)
+        if not re.fullmatch(r"Queued\(\d+\)", t or ""):
+            fail(f"#228 {when}: header text {t!r}")
+        r = page.eval_on_selector(
+            GB + ">.gm", "e=>getComputedStyle(e)"
+            ".transform")
+        if r == u0:
+            fail(f"#228 {when}: no folded marker")
+    folded("fold")
+    snap("4e-folded-group"); page.reload()
+    page.wait_for_selector(GB)
+    page.wait_for_timeout(500)  # fetch re-render
+    folded("reload")
+    page.click(GB)
+    if not page.is_visible(QC):
+        fail("#228 tap again: card not back")
+    if page.get_attribute(GB, "aria-expanded") != "true":
+        fail("#228 tap again: aria-expanded")
     # #186: a Now card shows above the pinned block,
     # and its list copy stays hidden until a search.
     def now1(r):

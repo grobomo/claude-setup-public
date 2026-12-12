@@ -62,6 +62,12 @@ Buttons with white text need a contrast ratio of at least 4.5:1 (WCAG 2.2, 1.4.3
 
 Test: R8 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) checks the variables are used and the hex appears once; [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py) compares the computed button colors in light and dark.
 
+## Fold headers are real buttons (#228)
+
+A tap on a status group header in the comms app folds its cards; another tap opens them. The header stays on screen with the number of cards and a chevron (pointing right when folded, down when open), so a folded group is never mistaken for an empty one. It is a native `<button>` with `aria-expanded`, the WAI-ARIA disclosure pattern: "The element that shows and hides the content has role button", `aria-expanded` is true when the content shows and false when hidden, and Enter and Space toggle it ([W3C ARIA APG, Disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)). A native button gives the role and both keys for free; a clickable `<li>` would give neither. The fold is remembered across refreshes and reloads (`localStorage`), and the tap target is 44 px high (see Phone first).
+
+Test: FD1-FD3 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test folds a group with Enter, checks its cards hide while another group stays, the count and marker show, the fold survives a reload, and a tap opens it again ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

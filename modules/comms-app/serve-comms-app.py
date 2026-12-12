@@ -1616,7 +1616,9 @@ ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:#4c4;border:2px solid #4c4;border-radius:.3em;line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:#1d4d23;color:#9d9;border-color:#1d4d23}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:#0004;transition:none}
 .dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:.75em;padding:0 .3em;border:1px solid var(--muted);border-radius:.3em;align-self:center}
-li.grp{padding:1em .4em .3em;font-weight:bold;font-size:.85em;opacity:.7}
+li.grp{padding:.3em 0 0;font-weight:bold;font-size:.85em;opacity:.7}
+/* #228: a group header is a button that folds its cards */
+.gb{display:flex;align-items:center;gap:.5em;width:100%;min-height:44px;padding:0 .4em;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}.gm{width:.4em;height:.4em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 .15em .2em}li.grp[data-f] .gm{transform:rotate(-45deg);margin:0 .2em 0 .05em}.gc{font-weight:normal}
 #modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;background:#0008}
 #box,#newbox,#setbox{background:var(--card);position:absolute;inset:4% 3%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
 padding:0 .8em .8em;border-radius:8px}
@@ -1699,6 +1701,14 @@ function seen(n){(JSON.parse(localStorage.getItem("list")||"[]")).forEach(functi
 var ANS={},ORD={Now:0,"Waiting on user":1,Queued:2,Verify:3,Parked:4,Done:5};
 function ansfix(d){var t=Date.now(),r=d.slice();d.forEach(function(i){if(!i.dot||!ANS[i.n]||t-ANS[i.n]>15000)return;var c=Object.assign({},i,{dot:false,status:i.status=="Waiting on user"?"Queued":i.status}),o=c.status in ORD?ORD[c.status]:9;r.splice(r.indexOf(i),1);var k=r.findIndex(function(j){return !j.dot&&(j.status in ORD?ORD[j.status]:9)>=o});r.splice(k<0?r.length:k,0,c)});return r}
 function answered(n){ANS[n]=Date.now();var c=localStorage.getItem("list");if(c)show(JSON.parse(c))}
+// #228: tap a group header to fold its cards; folded names are kept
+// in localStorage, and filter() (run after every render) applies them.
+function grp(h){var li=el("li","grp"),b=el("button","gb");li.dataset.g=h;b.type="button";b.setAttribute("aria-expanded","true");
+ b.appendChild(el("span","gm")).setAttribute("aria-hidden","true");b.appendChild(el("span","",h));b.appendChild(el("span","gc"));
+ b.onclick=function(){var F=folds(),k=F.indexOf(h);if(k<0)F.push(h);else F.splice(k,1);localStorage.setItem("fold",JSON.stringify(F));filter()};li.appendChild(b);return li}
+function folds(){try{var F=JSON.parse(localStorage.getItem("fold")||"[]");return Array.isArray(F)?F:[]}catch(e){return []}}
+// sets header g: hidden when nothing matches, count, fold marker
+function ghd(g,n,f){g.hidden=!n;g.querySelector(".gc").textContent="("+n+")";g.firstChild.setAttribute("aria-expanded",f?"false":"true");if(f)g.dataset.f="1";else delete g.dataset.f}
 function show(d){d=ansfix(d);
  // #127 (2026-12-10): red = any unread Claude comment, any column.
  // First load of this rule: cards outside "Needs you" count as read.
@@ -1706,13 +1716,13 @@ function show(d){d=ansfix(d);
  var L=$("list"),Pn=$("pins"),Nw=$("nowl"),g;L.textContent="";Pn.textContent="";Nw.textContent="";
  // #145: pinned cards sit in a block on top of the list; #175: it
  // scrolls with the list (not sticky), list order kept
- var pd=d.filter(function(i){return i.pin});Pn.hidden=!pd.length;if(pd.length)Pn.appendChild(el("li","grp","Pinned"));
+ var pd=d.filter(function(i){return i.pin});Pn.hidden=!pd.length;if(pd.length)Pn.appendChild(grp("Pinned"));
  // #145 (506): a pinned card also sits in the list, hidden until a
  // search; while searching the pinned block hides (filter()).
  d.forEach(function(i){var pin=i.pin&&i.status!="Done";
- var h=i.dot?"Needs you":(i.status||"Queued");if(h!=g){g=h;L.appendChild(el("li","grp",h))}if(pin)row(i,Pn,0);
+ var h=i.dot?"Needs you":(i.status||"Queued");if(h!=g){g=h;L.appendChild(grp(h))}if(pin)row(i,Pn,0);
  // #186: Now cards sit above the pinned block; list copy hidden until a search
- var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(el("li","grp","Now"));row(i,Nw,0)}row(i,L,pin||nw)});filter()}
+ var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));row(i,Nw,0)}row(i,L,pin||nw)});filter()}
 function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  if(i.status=="Verify")li.appendChild(okb(i));else localStorage.removeItem("ok"+i.n);// #160, #164: sent mark ends when it leaves Verify
@@ -1727,10 +1737,10 @@ var OKT="Good, this can be closed";
 function pinb(i){var b=el("button","pin"+(i.pin?" on":""));b.appendChild(pinsvg());b.title=i.pin?"Unpin":"Pin to top";b.setAttribute("aria-pressed",!!i.pin);b.setAttribute("aria-label",b.title);
  b.onclick=function(e){e.stopPropagation();b.disabled=true;b.classList.toggle("on",!i.pin);b.classList.add("busy");b.setAttribute("aria-pressed",!i.pin);fetch("api/pin",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:i.n,on:!i.pin,token:T})}).then(function(r){if(!r.ok)throw r.status;load(true)}).catch(function(s){b.disabled=false;b.classList.remove("busy");b.classList.toggle("on",!!i.pin);b.setAttribute("aria-pressed",!!i.pin);$("cstat").textContent="pin failed ("+s+")"})};return b}
-function filter(){$("sclr").hidden=!$("sq").value;var U=localStorage.getItem("unread")=="1",tot=0;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0;
- for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)g.hidden=!n;g=li;n=0}
- else{var v=q?(!li.dataset.d||SDONE)&&(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0:!li.dataset.pc&&(!li.dataset.d||SHOWD);if(U&&!li.querySelector(".dot"))v=false;li.hidden=!v;if(v){n++;tot++}}}if(g)g.hidden=!n;// #209: unread only, in the Now and pinned blocks too
- ["nowl","pins"].forEach(function(id){var c=$(id).children,m=0;for(var k=0;k<c.length;k++){if(c[k].className=="grp")continue;var w=!U||!!c[k].querySelector(".dot");c[k].hidden=!w;if(w){m++;tot++}}if(c[0])c[0].hidden=!m;$(id).dataset.m=m});$("unone").hidden=!U||!!tot;var ub=$("unread");ub.setAttribute("aria-checked",U?"true":"false");ub.classList.toggle("on",U);
+function filter(){$("sclr").hidden=!$("sq").value;var U=localStorage.getItem("unread")=="1",tot=0;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0,F=folds(),f=false;
+ for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)ghd(g,n,f);g=li;n=0;f=F.indexOf(li.dataset.g)>=0}
+ else{var v=q?(!li.dataset.d||SDONE)&&(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0:!li.dataset.pc&&(!li.dataset.d||SHOWD);if(U&&!li.querySelector(".dot"))v=false;li.hidden=!v||f;if(v){n++;tot++}}}if(g)ghd(g,n,f);// #209: unread only, in the Now and pinned blocks too
+ ["nowl","pins"].forEach(function(id){var c=$(id).children,m=0,f=!!c[0]&&F.indexOf(c[0].dataset.g)>=0;for(var k=0;k<c.length;k++){if(c[k].className=="grp")continue;var w=!U||!!c[k].querySelector(".dot");c[k].hidden=!w||f;if(w){m++;tot++}}if(c[0])ghd(c[0],m,f);$(id).dataset.m=m});$("unone").hidden=!U||!!tot;var ub=$("unread");ub.setAttribute("aria-checked",U?"true":"false");ub.classList.toggle("on",U);
 
  $("pins").hidden=!!q||!$("pins").children.length||$("pins").dataset.m=="0";$("nowl").hidden=!!q||!$("nowl").children.length||$("nowl").dataset.m=="0"}
 // #176: URLs, #N (opens in the app) and owner/repo#N become links.
