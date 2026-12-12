@@ -32,6 +32,19 @@ def shots(page, mode):
     page.goto(base + "/")
     page.wait_for_selector("#list li")
     snap("1-list")
+    # #215: chat button in the title row by default, lined up with
+    # the other title icons, icon left of its text, row not cut off.
+    if not page.is_visible("h1 #hicons #chattab"):
+        fail("#215 chat button not in the title row by default")
+    else:
+        cb, rb = page.locator("#chattab").bounding_box(), page.locator("#refresh").bounding_box()
+        if abs((cb["y"] + cb["height"] / 2) - (rb["y"] + rb["height"] / 2)) > 1 or abs(cb["height"] - rb["height"]) > 1:
+            fail(f"#215 chat button not aligned with refresh: {cb} {rb}")
+        sb, tb = page.locator("#chattab svg").bounding_box(), page.locator("#chattab span").bounding_box()
+        if not sb["x"] + sb["width"] <= tb["x"]:
+            fail("#215 chat icon not left of the text")
+        if page.evaluate("(h=>h.scrollWidth>h.clientWidth)(document.querySelector('h1'))"):
+            fail("#215 title row overflows at 390 px")
     # #68: a button per Actions run waiting for approval (fake o/d)
     page.wait_for_selector("#approve button")
     if page.inner_text("#approve button") != "Approve: deploy-fleet":
@@ -808,13 +821,23 @@ def shots(page, mode):
     page.click("#hfeed"); page.click("#newclose")
     page.click("#help"); page.click("#hchat")
     page.wait_for_selector("#chatpanel", state="visible")
-    page.click("#cpx"); page.click("#close")
+    page.click("#cpx")
+    # #215: the title row (and its chat button) stays above the issue
+    # page; the button opens the chat and a second tap minimizes it.
+    page.click("#chattab", timeout=5000)
+    page.wait_for_selector("#chatpanel", state="visible")
+    page.click("#chattab", timeout=5000)
+    page.wait_for_selector("#chatpanel", state="hidden")
+    page.click("#close")
     page.click("#help"); page.click("#hset"); page.click("#help", timeout=5000)
     page.click("#help"); page.click("#setclose")
     for p in ("chat", "sketch", "stats", "schedule"):
         page.goto(base + "/" + p)
         page.click("#help", timeout=5000)
         page.wait_for_selector("#helpmenu", state="visible")
+        # #215: chat button in the title row everywhere but on the chat page
+        if page.locator("h1 #chattab").count() != (0 if p == "chat" else 1):
+            fail(f"#215 chat button on /{p}: {page.locator('h1 #chattab').count()}")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")

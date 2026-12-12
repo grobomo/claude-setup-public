@@ -50,6 +50,12 @@ A feedback note says "this is broken", and the reader then has to guess where. T
 
 Test: unit tests check the checkbox and that only feedback mode fills it (FB1), and that the body gets the page line and the 4000 cap (FB2); the browser test sends feedback and checks the body, and checks the + form neither shows the box nor attaches the page. Example: [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh), [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
 
+## Title-row controls share one rule (#215)
+
+Buttons in the title row look and line up alike because they use one CSS rule (`#new,#refresh,#gear,#chattab` in the comms app), not a size per button. A new title-row button joins that rule and only adds what it really needs (the chat button: `width:auto` for its text). A button the user wants on every page goes in the title row by default, not behind a step (the chat button used to show only after minimizing the chat). Apple's guidance asks for controls in a bar to be consistent in size and look ([Apple HIG, Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)); Nielsen's heuristic 4, consistency and standards, is the general rule ([Nielsen Norman Group](https://www.nngroup.com/articles/ten-usability-heuristics/)).
+
+Test: the unit test checks the button is in the shared rule and has no position of its own (CB3); the browser test checks the button is visible on a fresh load, its vertical center and height match the refresh button within 1 px, and the title row does not overflow at 390 px. Example: [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
