@@ -2196,3 +2196,6 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 
 ## Clear __pycache__ after a mutation test (#206)
 **Lesson:** I broke a line on purpose (`return 2` -> `return 0`, same size), saw the test fail, then restored the file within the same second. The test still failed: Python checks a .pyc by source mtime (whole seconds) and size, so it reused the broken bytecode. After a mutation test, `rm -rf __pycache__` before the "restored" run.
+
+## Equal z-index: the later element wins (#211)
+**Lesson:** The Settings sheet and the issue view both had `z-index:10`, so the issue view (later in the page) covered Settings, and the button seemed dead. Give an overlay that can open on top of another overlay its own higher z-index. In the test, take the LAST CSS match for a selector (`re.findall(...)[-1]`): the later rule wins, and `#setmodal{` also matches inside a shared rule like `#modal,#newmodal,#setmodal{`.
