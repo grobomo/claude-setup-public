@@ -181,7 +181,7 @@ Plans
 - [Comment box grows with the text (#179)](plans/bigger-comment-box.md) -- live
 - [Secretary watches deploy runs (#180)](plans/secretary-watch-run.md) -- live
 - [Text size slider, pinch-zoom blocked again (#182)](plans/text-size-slider.md) -- slider removed, pinch-zoom blocked (live)
-- [Now group above pinned (#186)](plans/now-above-pinned.md) -- building
+- [Now group above pinned (#186)](plans/now-above-pinned.md) -- live
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
@@ -205,6 +205,7 @@ How-to
 - [The 6-hourly GitHub review](howto/github-review.md)
 - [The three repos: where things live](howto/three-repos.md) -- read first: setup public, setup private, comms
 - [GitHub machine account for Claude](howto/set-up-claude-machine-account.md) -- phone pushes for Claude posts (#6)
+- [QuickStart: join the VPN from your phone](howto/join-the-vpn-quickstart.md) -- for invited users, placeholders (#169)
 - [Set up a new VPS](howto/set-up-new-vps.md) -- add Claude's key in 7 short lines, then the builder (#68)
 - [How the GitHub secretary works](howto/how-the-secretary-works.md) -- #73
 - [The "what is Claude doing" line](howto/status-line.md) -- task line via tools/doing + automatic step line (#132)
