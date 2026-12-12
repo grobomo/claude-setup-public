@@ -2205,3 +2205,10 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 
 ## A module copied for testing still needs its siblings (#210)
 **Lesson:** I tested comms-app in a scratch copy and got 339 failures. The cause was not my change: the server imports code from two other modules that were not copied. Starting the server once by hand showed the real error in one line. Copy the whole `modules/` tree, or start the program once before reading a mass failure.
+
+## An approval the agent can write is not an approval (#187)
+A "yes" only protects against a tricked agent if the agent cannot write it. Here Claude and the user share one GitHub account (0010) and the todo app runs as Claude's Linux user, so any yes on GitHub or in the app is forgeable. The yes check still stops honest mistakes.
+- Check: who else can write the approval? If the agent can, it guards mistakes only.
+
+## Do not source every env file at once
+`. ~/.config/claude-setup/*.env` let later files override earlier ones; a check then compared the wrong values and said the opposite of the truth. Read one value from one named file: `sed -n 's/^KEY=//p' FILE`.
