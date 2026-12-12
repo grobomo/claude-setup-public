@@ -604,6 +604,27 @@ def shots(page, mode):
     page.click("#bigpic img")
     if page.query_selector("#bigpic"):
         raise SystemExit("#201 tap at 1x did not close")
+    # #201 v2: swipe down 200 px closes, 50 px snaps back;
+    # pinch to 0.5x closes.
+    gest = """(g) => {
+      const v = document.getElementById('bigpic');
+      const ev = (t, id, x, y) => v.dispatchEvent(new PointerEvent(t,
+        {pointerId: id, clientX: x, clientY: y, bubbles: true}));
+      if (g == 'pinch') {
+        ev('pointerdown', 1, 100, 300); ev('pointerdown', 2, 200, 300);
+        ev('pointermove', 2, 150, 300); ev('pointerup', 2, 150, 300);
+        ev('pointerup', 1, 100, 300);
+      } else {
+        ev('pointerdown', 1, 150, 200); ev('pointermove', 1, 150, 200 + g);
+        ev('pointerup', 1, 150, 200 + g);
+      }
+      return !!document.getElementById('bigpic')}"""
+    for g, want in ((50, True), (200, False), ("pinch", False)):
+        if not page.query_selector("#bigpic"):
+            page.click("#comments img.thumb")
+            page.wait_for_selector("#bigpic img")
+        if page.evaluate(gest, g) != want:
+            raise SystemExit("#201 gesture %r: open=%r" % (g, not want))
     page.click("#back")
     # #142: "?" help button: chat panel + feedback form.
     def api_new(ok):

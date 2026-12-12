@@ -2144,3 +2144,6 @@ The #133 v6 browser check read each card's position after the refresh, while the
 
 ## A bug you cannot reproduce: ship the fix with a report
 No iPhone here for #203 (image paste did nothing). Besides the likely fix, the page now says what the paste held ("no picture in that paste (types: ...)"). Never silent: the next retest names the cause.
+
+## Re-check a card is still open before handing it out
+I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 had already fixed it (ship_running() in the Stop hook, tests 5s5 and 5s6). Cards go stale when a nearby fix covers them. Before assigning a card (to myself or another agent): grep the code for the behavior and run its tests, then pick. Check: the tests for the card's behavior fail (or don't exist) before work starts.
