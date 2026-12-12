@@ -34,7 +34,7 @@ Existing projects (web search "+github"): [oss-security-scan](https://awesome.ec
 4. **trufflehog**: not now. Weekly verified-only history sweep is a later step after a rule-6 review; noted in Open.
 5. **Agents**: the Haiku privacy review stays local in `tools/ship --plan` (no API credits for CI, decision in pii-scan-ci.md). New: `tools/scan-all-repos` runs the reusable checks locally over every repo in inventory/projects.md once a day, and the Haiku review reads only its findings (cheap) and posts one Health comment if any.
 6. **Filesystem check** `tools/check-file-modes`: home 700; `~/.config/claude-setup` 700; every `*.env`, token and deny-list file 600; nothing world-writable under the repo. Runs in the daily job and in the #166 health checks (5m list). Fix mode: prints the `chmod` lines, does not run them unless `--fix`.
-7. Rollout: this repo, then ssh-key-login-setup (needs its own `PII_DENYLIST` secret, set by me with `gh secret set` from the local deny-list file; value never printed).
+7. Rollout (#205): ssh-key-login-setup first (public, most exposed), then this repo; private repos (claude-setup-private, claude-comms) get the token scan only (gitleaks), no deny-list, since they hold real names by design. ssh-key-login-setup needs its own `PII_DENYLIST` secret, set by me with `gh secret set` from the local deny-list file; value never printed.
 
 ## Tests
 - Reusable workflow: a test repo branch with a planted fake token and a planted deny-list word must fail; a clean tree must pass. Planted secret in an OLD commit, removed in HEAD: history scan must fail.

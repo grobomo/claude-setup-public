@@ -1478,10 +1478,13 @@ function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&
 // Only what is on screen falls; rows off screen stay put. v2: the
 // user saw all 20-30 cards slide by "like scrolling". v5 (#196):
 // every on-screen row falls (a cap of 5 left rows hanging when
-// scrolled down); total stagger kept under 0.6 s.
-function drop(){var k=function(i){return [].slice.call($(i).children)},A=[$("usage"),$("cstat")].concat(k("nowl"),k("pins"),k("list")),L=[],h=innerHeight;
+// scrolled down); total stagger kept under 0.6 s. v6: the user
+// sees ~8 rows and wants 10 falling: rows just below the screen
+// join until 10 cards (not group headers) fall; they start on
+// screen (-100vh) and fall out of view.
+function drop(){var k=function(i){return [].slice.call($(i).children)},A=[$("usage"),$("cstat")].concat(k("nowl"),k("pins"),k("list")),L=[],h=innerHeight,c=0;
  A.forEach(function(e){e.classList.remove("drop");e.style.animationDelay="";var r=e.getBoundingClientRect();
- if(r.height&&r.bottom>0&&r.top<h)L.push(e)});
+ if(r.height&&r.bottom>0&&(r.top<h||c<10)){L.push(e);if(e.tagName=="LI"&&e.className!="grp")c++}});
  for(var i=0,n=L.length,d=Math.min(60,600/n);i<n;i++){void L[i].offsetWidth;
  L[i].style.animationDelay=Math.round((n-1-i)*d)+"ms";L[i].classList.add("drop")}}
 // #133 v3: lighter (.4s, small bounce); v4: 60ms apart, Now and

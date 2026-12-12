@@ -2135,3 +2135,6 @@ See [RCA 0010](rca/0010-secretary-db-locked.md).
 
 ## A CLI that posts free text must refuse unknown flags
 **Lesson:** `secretary done ID --react +1 "reply"` posted the words `--react +1` to GitHub six times, because `done` joined every word after ID into the reply. Any command that turns leftover words into published text should refuse flag-like words (`-x`, `--word`) it does not know. Keep text that merely starts with a dash (`"- step one"`) allowed by matching only a single flag-shaped word. Gotcha: a fix promised in a reply does not exist until it ships, so the mistake happened again one minute after the promise. See [RCA 0011](rca/0011-done-react-posted-as-text.md).
+
+## Test data must be bigger than the limit it checks
+**Lesson:** the browser check for the falling-rows animation (#133) still said "at most 5 rows" after the cap was removed (v5), and kept passing only because the fake board had 5 or fewer cards. A check about "rows beyond X" or "at most X" proves nothing unless the test data or the screen size actually reaches X. Shrink the screen or add data so the edge case happens, and assert that it happened (here: at least one falling card started below the screen).

@@ -45,11 +45,11 @@ def shots(page, mode):
                       ".animationName])([...document.getElementById("
                       "'list').children].filter(e=>!e.hidden))")
     n, nd, dl, an = r
-    # v2: only on-screen rows fall, at most 5, as a top prefix
+    # v2: only on-screen rows fall, as a top prefix (v5: no cap)
     # (hidden list copies of Now/pinned rows skipped, #186);
     # the rest have no drop and no delay (NaN -> None).
     dd = [d for d in dl if d is not None]
-    if not (n > 1 and 1 <= nd <= 5 and nd == len(dd) and dd[-1] == 0
+    if not (n > 1 and 1 <= nd and nd == len(dd) and dd[-1] == 0
             and dl[:nd] == dd and dd == sorted(dd, reverse=True)
             and (nd < 2 or dd[-2] == 60) and an == "drop"):
         raise SystemExit("refresh drop: %r" % r)
@@ -68,6 +68,23 @@ def shots(page, mode):
     sd = [x for x in sd if x is not None]
     if not sd or not min(sd) > dl[0]:
         raise SystemExit("status lines: %r vs %r" % (sd, dl[0]))
+    # #133 v6: cards below the screen fall too, until 10 cards fall.
+    # A 250px screen shows ~2 cards; all fake cards (< 10) must fall,
+    # including at least one that starts below the screen.
+    page.wait_for_timeout(1500)  # earlier drops end, class removed
+    page.set_viewport_size({"width": 390, "height": 250})
+    page.evaluate("scrollTo(0,0)")
+    if page.evaluate("document.querySelectorAll('.drop').length"):
+        raise SystemExit("drop class left over before v6 check")
+    page.click("#refresh")
+    page.wait_for_selector("#list>.drop")
+    b = page.evaluate("[...document.querySelectorAll('#list>li:not(.grp)"
+                      "')].filter(e=>e.offsetHeight).map(e=>[e.classList"
+                      ".contains('drop'),e.getBoundingClientRect().top"
+                      ">=innerHeight])")
+    page.set_viewport_size({"width": 390, "height": 844})
+    if len(b) < 3 or not all(d for d, _ in b) or not any(u for _, u in b):
+        raise SystemExit("rows below screen: %r" % b)
     # #133: pull-down refresh is a page reload: same drop.
     page.reload()
     page.wait_for_selector("#list>.drop")
