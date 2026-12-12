@@ -175,6 +175,37 @@ def shots(page, mode):
     page.mouse.up()
     if not page.is_hidden("#modal"):
         raise SystemExit("#168 hold 1 s did not go to the list")
+    # #208: the "Claude todo" title shows dimmed above a sheet; a tap
+    # on it goes to the list from an issue (stack cleared) and from
+    # the new-issue form. Tap the strip between title top and sheet.
+    def tap_title(box):
+        y = page.evaluate("b=>{var r=document.getElementById('home')"
+                          ".getBoundingClientRect(),t=document.getElementById(b)"
+                          ".getBoundingClientRect().top;return [r.left+r.width/2,"
+                          "Math.max(r.top,0),Math.min(r.bottom,t)]}", box)
+        if y[2] - y[1] < 2:
+            raise SystemExit("#208 title not visible above #%s: %r" % (box, y))
+        page.mouse.click(y[0], (y[1] + y[2]) / 2)
+    page.evaluate("scrollTo(0,0)")
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments >> text=mine")
+    page.click("#comments a >> text=#4")
+    page.wait_for_selector("#title >> text=/^#4/")
+    tap_title("box")
+    if not page.is_hidden("#modal"):
+        raise SystemExit("#208 title tap did not close the issue")
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments >> text=mine")
+    page.click("#close")
+    if not page.is_hidden("#modal"):
+        raise SystemExit("#208 title tap left the back stack")
+    page.click("#new"); page.wait_for_selector("#newmodal:not([hidden])")
+    tap_title("newbox")
+    if not page.is_hidden("#newmodal"):
+        raise SystemExit("#208 title tap did not close new issue")
+    u = page.url; page.click("#home")
+    if page.evaluate("scrollY") != 0 or page.url != u:
+        raise SystemExit("#208 title tap on the list: %s" % page.url)
     page.goto(base + "/"); page.wait_for_selector("#list li")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")

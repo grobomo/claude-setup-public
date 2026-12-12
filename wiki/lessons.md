@@ -2147,3 +2147,6 @@ No iPhone here for #203 (image paste did nothing). Besides the likely fix, the p
 
 ## Re-check a card is still open before handing it out
 I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 had already fixed it (ship_running() in the Stop hook, tests 5s5 and 5s6). Cards go stale when a nearby fix covers them. Before assigning a card (to myself or another agent): grep the code for the behavior and run its tests, then pick. Check: the tests for the card's behavior fail (or don't exist) before work starts.
+
+## A dimmed element behind a backdrop does not get the tap (#208)
+**Lesson:** the comms-app sheets leave the "Claude todo" title showing, dimmed, in the strip above the sheet. It looks tappable, but the tap lands on the full-screen backdrop (`#modal`, `position:fixed;inset:0`), not on the title. So a link on the title alone does nothing while a sheet is open. Fix: on a backdrop click (`e.target===this`), compare the tap point with the title's `getBoundingClientRect()`. Gotcha: a locked page (`body.lock`, `top:-Y`) moves the title off screen when the list was scrolled; the rect then misses on its own, which is right (nothing visible to tap). Check: in the browser, `document.elementFromPoint(x,y)` at the title spot returns the backdrop while a sheet is open.
