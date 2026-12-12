@@ -29,9 +29,21 @@ def shots(page, mode):
     def snap(name):
         page.wait_for_timeout(400)  # let CSS transitions finish
         page.screenshot(path=os.path.join(out, f"{mode}-{name}.png"))
+    def hq_align(where):
+        # #215: "?" level with the title icons, not on the chat button.
+        hb = page.locator("#help").bounding_box()
+        c = page.locator("#chattab")
+        vis = c.count() and c.is_visible()
+        cb = c.bounding_box() if vis else page.locator("h1").bounding_box()
+        if abs((hb["y"] + hb["height"] / 2)
+               - (cb["y"] + cb["height"] / 2)) > 3:
+            fail(f"#215 ? not level on {where}: {hb} {cb}")
+        if vis and hb["x"] - (cb["x"] + cb["width"]) < 6:
+            fail(f"#215 ? overlaps chat on {where}: {hb} {cb}")
     page.goto(base + "/")
     page.wait_for_selector("#list li")
     snap("1-list")
+    hq_align("list")
     # #215: chat button in the title row by default, lined up with
     # the other title icons, icon left of its text, row not cut off.
     if not page.is_visible("h1 #hicons #chattab"):
@@ -121,7 +133,7 @@ def shots(page, mode):
                       ".getBoundingClientRect().bottom,innerHeight])")
     page.set_viewport_size({"width": 390, "height": 844})
     # #203: a paste with no picture is never silent (iPhone case).
-    page.evaluate("(()=>{var b=document.getElementById('npaste'),"
+    page.evaluate("(()=>{var b=document.getElementById('nbody'),"
                   "e=new Event('paste');e.clipboardData={types:[]};"
                   "b.dispatchEvent(e)})()")
     page.wait_for_timeout(200)
@@ -780,6 +792,19 @@ def shots(page, mode):
     page.click("#help"); page.click("#hfeed")
     if page.input_value("#nprio") != "P3":
         fail("#150 priority kept after create")
+    # #212: no paste box; page checkbox left of its text, one line.
+    if page.locator("#npaste").count():
+        fail("#212 paste box still there")
+    if not page.is_visible("#npagel"):
+        fail("#212 page box missing on the ? form")
+    else:
+        ib = page.locator("#npage").bounding_box()
+        tb = page.locator("#npagel > span").bounding_box()
+        if ib["x"] + ib["width"] > tb["x"] or abs(
+                (ib["y"] + ib["height"] / 2)
+                - (tb["y"] + tb["height"] / 2)) > 3:
+            fail(f"#212 checkbox not left of text: {ib} {tb}")
+        snap("17-feedback-page-box")
     fill_create()
     page.wait_for_selector("#nmsg >> text=failed: boom")
     if not page.is_visible("#newmodal"):
@@ -812,7 +837,7 @@ def shots(page, mode):
     page.click("#help"); page.click("#hfeed")
     if page.is_visible("#chatpanel"):
         fail("#142 chat panel covers the form")
-    page.click("#newclose"); page.click("#chattab"); page.click("#cpx")
+    page.click("#newclose"); page.click("#chattab"); page.click("#cpmin")
     # #142: "?" must be tappable over full-screen sheets.
     # click() fails if another element covers it.
     page.click("#list li:not(.grp):has-text('needs you')")
@@ -821,7 +846,8 @@ def shots(page, mode):
     page.click("#hfeed"); page.click("#newclose")
     page.click("#help"); page.click("#hchat")
     page.wait_for_selector("#chatpanel", state="visible")
-    page.click("#cpx")
+    page.click("#cpmin")
+    hq_align("issue")
     # #215: the title row (and its chat button) stays above the issue
     # page; the button opens the chat and a second tap minimizes it.
     page.click("#chattab", timeout=5000)
@@ -829,6 +855,19 @@ def shots(page, mode):
     page.click("#chattab", timeout=5000)
     page.wait_for_selector("#chatpanel", state="hidden")
     page.click("#close")
+    # #215: x hides the chat button (kept after reload), _ does not,
+    # "Open chat" in the ? menu brings it back.
+    page.click("#chattab"); page.click("#cpx")
+    page.wait_for_selector("#chattab", state="hidden")
+    page.reload(); page.wait_for_selector("#list li")
+    if page.is_visible("#chattab"):
+        fail("#215 chat button back after reload despite x")
+    snap("18-chat-button-hidden")
+    page.click("#help"); page.click("#hchat")
+    page.wait_for_selector("#chatpanel", state="visible")
+    if not page.is_visible("#chattab"):
+        fail("#215 Open chat did not bring the button back")
+    page.click("#cpmin")
     page.click("#help"); page.click("#hset"); page.click("#help", timeout=5000)
     page.click("#help"); page.click("#setclose")
     for p in ("chat", "sketch", "stats", "schedule"):
@@ -838,6 +877,8 @@ def shots(page, mode):
         # #215: chat button in the title row everywhere but on the chat page
         if page.locator("h1 #chattab").count() != (0 if p == "chat" else 1):
             fail(f"#215 chat button on /{p}: {page.locator('h1 #chattab').count()}")
+        if p == "stats":
+            hq_align("stats"); snap("19-stats-title")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
