@@ -64,5 +64,12 @@ reset; echo "on mybox-77" > "$T/r/docs/a.md"
 out=$($S "$T/r" 2>&1); rc=$?
 check "11 local deny-list file used when env is unset" '[ $rc -eq 1 ] && [[ "$out" == *"deny-list entries: 1"* ]]'
 
+reset; printf '    uses: mybox-77/repo/.github/workflows/w.yml@abc\n' > "$T/r/docs/a.yml"
+out=$(PII_DENYLIST='mybox-77' $S "$T/r" 2>&1); rc=$?
+check "12 owner in a uses: ref is not a deny-list hit" '[ $rc -eq 0 ]'
+reset; printf 'uses: x/mybox-77/w.yml@1  # mybox-77\n' > "$T/r/docs/a.yml"
+out=$(PII_DENYLIST='mybox-77' $S "$T/r" 2>&1); rc=$?
+check "13 rest of a uses: line still checked" '[ $rc -eq 1 ]'
+
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

@@ -65,10 +65,17 @@ def mask(s):
     return s[:3] + "..." if len(s) > 6 else "..."
 
 
+# A GitHub `uses: OWNER/repo/...@ref` line must name the owner (no
+# expressions allowed there, #205), so the deny-list skips that one
+# token; the rest of the line is still checked.
+USES_OWNER = re.compile(r"(\buses:\s*[\"']?)[A-Za-z0-9-]+/")
+
+
 def scan_line(line, deny, allow):
     found = []
+    dline = USES_OWNER.sub(r"\1OWNER/", line)
     for n, rx in enumerate(deny, 1):
-        if rx.search(line):
+        if rx.search(dline):
             found.append(("deny-list", f"entry {n}"))
     for kind, rx in SECRETS:
         for m in rx.finditer(line):
