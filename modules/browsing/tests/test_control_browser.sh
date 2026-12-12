@@ -103,5 +103,87 @@ check("--approved flag rejected (2)", c.main(
 check("words inside words ok", not c.DENY_TEXT.search(
     "Payload repayment Ordered list"))
 
+# --- live (#187) ---
+import base64 as b64
+class LiveFake:
+    def __init__(s, frames, attach_err=False):
+        s.fr, s.err, s.calls = list(frames), attach_err, []
+        s.reopened = False
+    def call(s, m, **p):
+        s.calls.append((m, p))
+        if m == "Page.startScreencast" and s.err and not s.reopened:
+            raise RuntimeError("Page.startScreencast: Not attached"
+                               " to an active page")
+        return {}
+    def reopen(s):
+        s.reopened = True
+    def event(s, name, timeout=1):
+        if not s.fr:
+            return None
+        sid, data = s.fr.pop(0)
+        return {"method": name, "params": {
+            "sessionId": sid, "data": b64.b64encode(data).decode()}}
+    def url(s):
+        return "https://a.example/checkout"
+clock = iter(range(0, 100))
+L = os.path.join(t, "live")
+lf = LiveFake([(10, b"\xff\xd8A"), (11, b"\xff\xd8B"),
+               (12, b"\xff\xd8C")])
+n = c.live(lf, L, seconds=5, now=lambda: next(clock))
+acks = [p["sessionId"] for m, p in lf.calls
+        if m == "Page.screencastFrameAck"]
+check("live: 3 frames, acked in order", n == 3
+      and acks == [10, 11, 12])
+check("live: newest frame in live.jpg",
+      open(os.path.join(L, "live.jpg"), "rb").read() == b"\xff\xd8C")
+check("live: url recorded, deny-listed too (view only)",
+      json.load(open(os.path.join(L, "live.json")))["url"]
+      == "https://a.example/checkout")
+check("live: no temp files left", sorted(os.listdir(L))
+      == ["live.jpg", "live.json"])
+check("live: stopScreencast at the end",
+      lf.calls[-1][0] == "Page.stopScreencast")
+check("live: jpeg, 480 wide", lf.calls[0][1].get("format")
+      == "jpeg" and lf.calls[0][1].get("maxWidth") == 480)
+lf = LiveFake([], attach_err=True)
+c.live(lf, L, seconds=2, now=lambda: next(clock))
+check("live: startup tab not attached -> fresh tab",
+      lf.reopened and [m for m, _ in lf.calls].count(
+          "Page.startScreencast") == 2)
+j = os.path.join(L, "live.jpg")
+os.utime(j, (1, 1))
+c.live(LiveFake([]), L, seconds=12, now=lambda: next(clock))
+check("live: idle page -> live.jpg time refreshed (#187)",
+      os.stat(j).st_mtime > 1000 and open(j, "rb").read()
+      == b"\xff\xd8C")
+os.utime(j, (1, 1))
+c.live(LiveFake([]), L, seconds=3, now=lambda: next(clock))
+check("live: no refresh before BEAT s",
+      os.stat(j).st_mtime == 1)
+
+class WS:
+    def __init__(s, msgs):
+        s.msgs = [json.dumps(m) for m in msgs]
+    def send(s, x):
+        pass
+    def recv(s, timeout=None):
+        if not s.msgs:
+            raise TimeoutError
+        return s.msgs.pop(0)
+pg = c.Page.__new__(c.Page)
+pg.ws = WS([{"method": "Page.screencastFrame", "params": {"n": 1}},
+            {"id": 1, "result": {}},
+            {"method": "Page.screencastFrame", "params": {"n": 2}}])
+import itertools, collections
+pg.ids, pg.q = itertools.count(1), collections.deque()
+pg.call("Page.screencastFrameAck", sessionId=1)
+e1, e2 = (pg.event("Page.screencastFrame", 0.1),
+          pg.event("Page.screencastFrame", 0.1))
+check("Page: event seen during call() is kept",
+      e1["params"]["n"] == 1 and e2["params"]["n"] == 2
+      and pg.event("Page.screencastFrame", 0.05) is None)
+check("live arity: needs DIR", c.main(["live"], lambda: LiveFake([]))
+      == 2)
+
 sys.exit(1 if fails else 0)
 PY

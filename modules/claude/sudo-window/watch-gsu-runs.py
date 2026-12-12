@@ -6,8 +6,11 @@ A run fails when a step that is not a gsu-check exits non-zero, or
 when the run was STOPPED. A gsu-check exiting 1 is a normal gate.
 A run killed mid-step writes no step result (#231): it fails when
 a gsu-ask's "Script done" line has a non-zero code and no step exit
-follows, or when it has no audit.md and its log has not changed for
-GSU_STALE_SECS (1800; a gsu window closes long before that).
+follows, or when it has no audit.md, its log has not changed for
+GSU_STALE_SECS (300, user's choice on #231), and no gsu process is
+running (GSU_PROC, matched with pgrep -f). While gsu runs, a quiet
+log is normal (a gsu-ask waits for typing); its step limit kills a
+hung step.
 Each run folder is reported at most once (state file).
 
 Env: GSU_LOGROOT (default /var/log/claude-sudo-window), SECRETARY
@@ -28,7 +31,8 @@ STATE = os.path.join(os.environ.get("STATE_DIR", os.path.expanduser(
 STEP = re.compile(r"^== step (\d+) \(([\w-]+)[^)]*\): ")
 EXIT = re.compile(r"^== step (\d+) exit (\d+)")
 DONE = re.compile(r'^Script done .*COMMAND_EXIT_CODE="(\d+)"')
-STALE = int(os.environ.get("GSU_STALE_SECS", "1800"))
+STALE = int(os.environ.get("GSU_STALE_SECS", "300"))
+PROC = os.environ.get("GSU_PROC", "claude-sudo-window grant")
 TAIL = 30
 
 
@@ -55,6 +59,30 @@ def failure(lines):
     return aborted
 
 
+def gsu_running():
+    try:
+        return subprocess.run(["pgrep", "-f", PROC],
+                              capture_output=True).returncode == 0
+    except OSError:
+        return True  # cannot tell: do not raise a false alarm
+
+
+def plan_info(path):
+    """-> (title, "#1 #2"). A stacked plan.md starts with a blank line
+    and "=== stacked plan: X.md ===", so use the "# " title lines."""
+    try:
+        heads = [l[2:].strip() for l in open(path, encoding="utf-8")
+                 if l.startswith("# ")]
+    except OSError:
+        return "(plan not readable)", ""
+    nums = []
+    for h in heads:
+        for n in re.findall(r"#(\d+)", h):
+            if "#" + n not in nums:
+                nums.append("#" + n)
+    return " | ".join(heads) or "(no title)", " ".join(nums)
+
+
 def main():
     try:
         runs = sorted(d for d in os.listdir(ROOT) if re.fullmatch(r"\d{8}-\d{6}", d))
@@ -78,19 +106,15 @@ def main():
                 age = time.time() - os.path.getmtime(os.path.join(d, "run.log"))
             except OSError:
                 age = 0
-            if age > STALE:
+            if age > STALE and not gsu_running():
                 bad = f"no result: no audit and the log unchanged for {int(age // 60)} min (killed or closed?)"
         if not bad:
             if done:
                 seen.add(run)
             continue
-        try:
-            title = open(os.path.join(d, "plan.md"), encoding="utf-8").readline().strip("# \n")
-        except OSError:
-            title = "(plan not readable)"
-        issue = re.search(r"#(\d+)", title)
+        title, issues = plan_info(os.path.join(d, "plan.md"))
         body = (f"A gsu run FAILED: {bad}.\nRun: {d}\nPlan: {title}\n"
-                f"Issue: {'#' + issue.group(1) if issue else 'unknown: ask the user'}\n"
+                f"Issue: {issues or 'unknown: ask the user'}\n"
                 "Write the next round's sudo plan (fix + check), post it on the issue "
                 "and ask for a new yes. Never run it yourself.\n\nLast log lines:\n"
                 + "\n".join(lines[-TAIL:]))

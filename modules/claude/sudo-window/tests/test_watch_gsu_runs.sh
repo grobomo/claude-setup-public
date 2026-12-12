@@ -7,7 +7,7 @@ pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 printf '#!/bin/sh\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
 chmod +x "$T/sec"
-export GSU_LOGROOT=$T/log SECRETARY=$T/sec STATE_DIR=$T/st Q=$T/q
+export GSU_PROC=no-such-gsu-proc-$$ GSU_LOGROOT=$T/log SECRETARY=$T/sec STATE_DIR=$T/st Q=$T/q
 mk() {  # mk RUN LOGTEXT [done]
   mkdir -p "$T/log/$1"; printf '%b' "$2" > "$T/log/$1/run.log"
   echo "# Sudo plan: #8 round 3" > "$T/log/$1/plan.md"
@@ -52,6 +52,18 @@ mk 20261209-190000 '== step 1 (gsu-run): sleep 5\n'
 run; check "W11 fresh unfinished run: not queued" '! grep -q 20261209-190000 "$T/q"'
 touch -d '-31 minutes' "$T/log/20261209-190000/run.log"
 run; check "W12 no audit, log quiet 31 min: queued" 'grep -q "20261209-190000 failed: no result: no audit and the log unchanged for 31 min" "$T/q"'
+# 5 min quiet is not stale while a gsu process runs (#231).
+mk 20261209-195000 '== step 1 (gsu-ask): login\n'
+touch -d '-6 minutes' "$T/log/20261209-195000/run.log"
+sleep 41.25 & sp=$!
+GSU_PROC='sleep 41.25' run; check "W14 quiet 6 min, gsu running: not queued" '! grep -q 20261209-195000 "$T/q"'
+kill $sp
+run; check "W15 quiet 6 min, gsu gone: queued" 'grep -q "20261209-195000 failed: no result" "$T/q"'
+# A stacked plan.md starts with a blank line and "=== ..." (#231).
+printf '#!/bin/sh\nprintf "%%s\\n" "$4" >> "$Q.body"\n' > "$T/sec"
+mk 20261209-200000 '== step 1 (gsu-run): x\n== step 1 exit 1\n' done-marker
+printf '\n=== stacked plan: a.md ===\n# Sudo plan: login (#107)\n$ gsu-run x\n=== stacked plan: b.md ===\n# Sudo plan: hooks (#231, #107)\n' > "$T/log/20261209-200000/plan.md"
+run; check "W13 stacked plan: titles and all issues" 'grep -q "^Plan: Sudo plan: login (#107) | Sudo plan: hooks (#231, #107)" "$Q.body" && grep -q "^Issue: #107 #231$" "$Q.body"'
 
 # Installer (#97): units written, no systemctl (NO_SYSTEMCTL=1).
 I=$(cd "$(dirname "$0")/.." && pwd)/install-watch-gsu-runs.sh

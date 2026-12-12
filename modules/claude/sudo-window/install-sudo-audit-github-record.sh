@@ -1,5 +1,5 @@
 #!/bin/sh
-# install-sudo-audit-github-record.sh v1
+# install-sudo-audit-github-record.sh v2 (#107: also retires plans that ran)
 # Sets up the GitHub record of sudo windows for your user (no root):
 # a systemd user path unit runs post-sudo-audits-to-github.sh whenever
 # claude-sudo-window writes a new audit, and once now (catches up).
@@ -41,6 +41,7 @@ Description=Post new sudo window audits to GitHub issues
 Type=oneshot
 # gh lives in $(dirname "$GH"); user services get a short PATH
 Environment=PATH=$(dirname "$GH"):/usr/local/bin:/usr/bin:/bin
+ExecStart=-/bin/sh $HERE/retire-ran-sudo-plans.sh
 ExecStart=/bin/sh $HERE/post-sudo-audits-to-github.sh
 EOF
 cat > "$UD/$N.path" <<EOF

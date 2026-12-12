@@ -107,6 +107,10 @@ GitHub record (optional, no root): one closed issue per window
     sh install-sudo-audit-github-record.sh OWNER/REPO   (PRIVATE repo)
 A user path unit posts each new audit from
 ~/.local/state/claude-setup/sudo-audits/ (post-sudo-audits-to-github.sh).
+Before posting, the same unit runs retire-ran-sudo-plans.sh (#107):
+a plan in sudo-plans/ whose every gsu step exited 0 in one run newer
+than the plan moves to sudo-plans-done/, so the next "yes" does not
+run it again. Test: tests/test_retire_ran_sudo_plans.sh.
 
 Integrate (files are the interface; any tool can use them):
 - plan in:   ~/.local/state/claude-setup/sudo-plan.md
@@ -138,12 +142,14 @@ new yes. It never runs anything itself.
 Runs that end without a step result count as failed too (#231):
 a step killed or cancelled mid-way (its `Script done` line has a
 non-zero code and no `== step N exit` follows), or a run with no
-audit whose log has not changed for 30 min (`GSU_STALE_SECS`).
+audit whose log has not changed for 5 min (`GSU_STALE_SECS`) while
+no gsu process runs (a gsu-ask may wait on you longer).
 
     sh install-watch-gsu-runs.sh        install or update
     sh install-watch-gsu-runs.sh undo   remove
 
 Check: `systemctl --user list-timers claude-watch-gsu-runs.timer`.
+The item names every plan title and #N in a stacked plan.md.
 Test: tests/test_watch_gsu_runs.sh (fake logs + fake secretary).
 
 A run still in progress (no audit.md, log changed in the last 6 h)

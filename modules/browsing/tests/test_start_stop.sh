@@ -20,6 +20,10 @@ sh "$D/start-browser.sh" >/dev/null
 grep -q -- 'run -d .*--init.*--cap-drop=all --cap-add=SYS_CHROOT' \
   "$PODLOG" && grep -q no-new-privileges "$PODLOG"
 check "start: --init, cap-drop all, no-new-privileges" $?
+grep -q -- '-v .*/s/live:/home/browser/live:Z,U' "$PODLOG" &&
+  grep -q '^exec -d claude-browser .*control-browser.py live' \
+  "$PODLOG" && [ "$(stat -c %a "$T/s/live")" = 755 ]
+check "start: live dir 755, mounted :Z,U, live action" $?
 sh "$D/stop-browser.sh" >/dev/null
 grep -q '^stop -t 5 claude-browser' "$PODLOG" && [ -e "$T/s/locked" ]
 check "stop: stops and locks" $?

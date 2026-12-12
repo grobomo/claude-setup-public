@@ -2282,3 +2282,19 @@ Twice in one day, scripts staged from a wip folder failed the ship's shellcheck 
 
 ## Read a number from its source right before posting it (#233)
 A reply on #233 said 4 L1 runs; the log showed 14, and a correction had to follow. The figure came from memory of an earlier, partial count. Same family as the SHA lesson (#205): anything checkable in a post (count, SHA, time) is copied from command output in the same turn, not recalled. **Lesson:** run the count, paste its output next to the draft, then write the number. Check: every number in the draft has a matching line of command output above it.
+
+## A rule that keeps failing needs a script, not a lesson (#107)
+A plan left in sudo-plans/ after a good gsu run was stacked into the next "yes" and ran again, three times, even after a lesson said "remove plans that ran". Now retire-ran-sudo-plans.sh moves a plan once a run newer than it shows every step with exit 0. It runs in the unit that fires after every gsu window. **Lesson:** when a remembered rule fails twice, make the computer do it. Watch the edge case: an old OK run must not retire a NEW plan that repeats the same command (the `find -newer` check, test R8). Check: `ls ~/.local/state/claude-setup/sudo-plans/` is empty after a fully OK run.
+
+## Test parsers on the real file shape (#231)
+The gsu watcher read the plan title from line 1 of plan.md. Real stacked plans start with a blank line and "=== stacked plan ===", so the item said "Issue: unknown". The test's fake plan.md had the title on line 1, so it passed. **Lesson:** build test fixtures from a real file (`head` one), not from memory. Check: W13 uses the stacked shape and fails if the parser goes back to line 1.
+
+
+## A headless startup tab cannot screencast (#187)
+`Page.startScreencast` on the tab Chromium opened at startup failed with "Not attached to an active page", even after `Page.enable`; a tab made with `PUT /json/new` worked at once. **Lesson:** for page-level DevTools features, test on a fresh tab first; the `live` action falls back to a fresh tab at the same URL on that exact error. Check: the unit test "startup tab not attached -> fresh tab".
+
+## podman :U keeps the folder mode (#187)
+A bind mount with `:Z,U` gave the folder to the container user's sub-uid but kept mktemp's mode 700, so the host user could no longer read the frames. **Lesson:** create the folder with `mode 755` only when it is missing (`[ -d "$L" ] || mkdir -m 755 "$L"`): after the first mount the folder belongs to the sub-uid, so a later host `chmod` fails; the host can then read but not write it. Delete it with `podman unshare rm -rf`. Check: write in a throwaway container, `cat` on the host.
+
+## A failed pipeline skips the cd, not the next command (#187)
+`cp ... | rsync ... && cd $S && test; python3 patch.py` meant to patch a scratch copy. rsync was missing, so the `cd` was skipped and the patch ran in the real repo, during a ship (the push was already done, so no harm). **Lesson:** scratch work goes in a subshell that stops if the cd fails: `(cd "$S" || exit 1; ...)`, and copy with `cp -a`, not tools that may be missing. Check: `stat` the repo files after any dry run.

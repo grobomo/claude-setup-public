@@ -10,12 +10,14 @@ stops; the user presses the final button in the login view
 
 Usage: control-browser.py ACTION [ARGS]
   open URL | text | shot FILE | click CSS | type CSS TEXT
+  live DIR  (runs until stopped: newest frame -> DIR/live.jpg)
 Env: CDP (default http://127.0.0.1:9222), BROWSER_LOG.
 Exit 0 ok, 3 refused (deny list), 2 error.
 Plan: wiki/plans/online-browsing.md
 """
-import base64, datetime, itertools, json, os, re, sys
-import urllib.request
+import base64, collections, datetime, itertools, json, os, re, sys
+import time
+import urllib.parse, urllib.request
 
 CDP = os.environ.get("CDP", "http://127.0.0.1:9222")
 LOG = os.environ.get("BROWSER_LOG") or os.path.expanduser(
@@ -55,9 +57,52 @@ class Page:
             pages = [t for t in json.load(r) if t["type"] == "page"]
         if not pages:
             raise RuntimeError("no page target")
-        self.ws = connect(pages[0]["webSocketDebuggerUrl"],
+        self.cdp, self.target = cdp, pages[0]
+        self._connect()
+
+    def _connect(self):
+        from websockets.sync.client import connect
+        self.ws = connect(self.target["webSocketDebuggerUrl"],
                           max_size=50 * 2**20, open_timeout=10)
         self.ids = itertools.count(1)
+        self.q = collections.deque()  # events seen during call()
+
+    def reopen(self):
+        """Replace this tab by a fresh one at the same URL.
+
+        Chromium's startup tab cannot screencast ("Not attached
+        to an active page"); a tab made by /json/new can.
+        """
+        url = self.url()
+        req = urllib.request.Request(
+            self.cdp + "/json/new?" + urllib.parse.quote(url, safe=""),
+            method="PUT")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            new = json.load(r)
+        self.ws.close()
+        urllib.request.urlopen(
+            self.cdp + "/json/close/" + self.target["id"],
+            timeout=10).close()
+        self.target = new
+        self._connect()
+
+    def event(self, name, timeout=1):
+        """Next event `name`, or None after `timeout` seconds."""
+        end = time.monotonic() + timeout
+        while True:
+            while self.q:
+                m = self.q.popleft()
+                if m.get("method") == name:
+                    return m
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            try:
+                m = json.loads(self.ws.recv(timeout=left))
+            except TimeoutError:
+                return None
+            if m.get("method") == name:
+                return m
 
     def call(self, method, **params):
         i = next(self.ids)
@@ -69,6 +114,10 @@ class Page:
                 if "error" in m:
                     raise RuntimeError(f"{method}: {m['error']}")
                 return m.get("result", {})
+            if "method" in m:
+                self.q.append(m)
+                if len(self.q) > 100:  # nobody reads them
+                    self.q.popleft()
 
     def js(self, expr):
         r = self.call("Runtime.evaluate", expression=expr,
@@ -80,6 +129,71 @@ class Page:
 
     def url(self):
         return self.js("location.href")
+
+
+def write_atomic(path, data):
+    """Write via a temp file + rename: readers never see half."""
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+BEAT = 5  # s; the viewer's stale limit is 15
+
+
+def live(page, outdir, seconds=None, now=time.monotonic):
+    """#187: write each screencast frame to outdir/live.jpg.
+
+    Also outdir/live.json (time, URL). View only: deny-listed
+    URLs are shown too, watching is not acting. Chromium sends
+    a frame only when the page changes; each one is acked, or
+    it stops sending. An idle page sends none, so live.jpg's
+    time is refreshed every BEAT s: the viewer shows "Browser
+    off" only when this loop stops. Runs until `seconds` pass
+    (None: until stopped). Returns the number of frames.
+    """
+    os.makedirs(outdir, exist_ok=True)
+    opts = dict(format="jpeg", quality=50, maxWidth=480,
+                maxHeight=960)
+    try:
+        page.call("Page.startScreencast", **opts)
+    except RuntimeError as e:
+        if "Not attached" not in str(e):
+            raise
+        page.reopen()
+        page.call("Page.startScreencast", **opts)
+    n, beat = 0, now()
+    end = None if seconds is None else beat + seconds
+    jpg = os.path.join(outdir, "live.jpg")
+    try:
+        while True:
+            t = now()
+            if end is not None and t >= end:
+                break
+            m = page.event("Page.screencastFrame", timeout=1)
+            if m is None:
+                if t - beat >= BEAT and os.path.exists(jpg):
+                    os.utime(jpg)
+                    beat = t
+                continue
+            beat = t
+            p = m["params"]
+            write_atomic(jpg, base64.b64decode(p["data"]))
+            meta = {"time": datetime.datetime.now(
+                        datetime.timezone.utc).isoformat(
+                        timespec="seconds"), "url": page.url()}
+            write_atomic(os.path.join(outdir, "live.json"),
+                         json.dumps(meta).encode())
+            page.call("Page.screencastFrameAck",
+                      sessionId=p["sessionId"])
+            n += 1
+    finally:
+        try:
+            page.call("Page.stopScreencast")
+        except (RuntimeError, OSError):
+            pass
+    return n
 
 
 STOP = ("Claude stops here; the user presses it in the"
@@ -136,7 +250,8 @@ def act(page, action, args, logf=None):
     return 0, out
 
 
-ARITY = {"open": 1, "text": 0, "shot": 1, "click": 1, "type": 2}
+ARITY = {"open": 1, "text": 0, "shot": 1, "click": 1, "type": 2,
+         "live": 1}
 
 
 def main(argv, page_fn=Page):
@@ -146,7 +261,21 @@ def main(argv, page_fn=Page):
                    if x.startswith("Usage")), file=sys.stderr)
         return 2
     try:
-        rc, out = act(page_fn(), args[0], args[1:])
+        if args[0] == "live":
+            log({"action": "live", "dir": args[1],
+                 "result": "started"})
+            for _ in range(30):  # Chromium may still be starting
+                try:
+                    page = page_fn()
+                    break
+                except OSError:
+                    time.sleep(1)
+            else:
+                page = page_fn()
+            n = live(page, args[1])
+            rc, out = 0, f"{n} frames"
+        else:
+            rc, out = act(page_fn(), args[0], args[1:])
     except (RuntimeError, OSError, ValueError, TimeoutError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
