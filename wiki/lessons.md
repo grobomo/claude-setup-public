@@ -2298,3 +2298,5 @@ A bind mount with `:Z,U` gave the folder to the container user's sub-uid but kep
 
 ## A failed pipeline skips the cd, not the next command (#187)
 `cp ... | rsync ... && cd $S && test; python3 patch.py` meant to patch a scratch copy. rsync was missing, so the `cd` was skipped and the patch ran in the real repo, during a ship (the push was already done, so no harm). **Lesson:** scratch work goes in a subshell that stops if the cd fails: `(cd "$S" || exit 1; ...)`, and copy with `cp -a`, not tools that may be missing. Check: `stat` the repo files after any dry run.
+
+**Lesson (#48, 2026-12-12):** A shell alias is not an ssh host name. `alias rn='ssh user@server'` makes `rn` work alone, but `scp rn:file .` fails: scp and scripts only know names from `~/.ssh/config`. Ask which kind it is, or extract the target with `alias rn | sed ...` and use that.

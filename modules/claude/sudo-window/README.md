@@ -101,6 +101,12 @@ copy linked into ~/.bashrc.d; "gs" is Ghostscript, so gsu):
     gsu expire   close early (audit runs)
     gsu audit    read the last audit
 (The older gsu-plan, gsu-status, gsu-close, gsu-audit still work.)
+Your other shortcuts (#177): shell/user-shortcuts.sh, installed
+as a root-owned copy next to commands.sh, which sources it.
+    cmds         list them all
+    claude2      = sudo -iu claude2 (exit = back)
+Every command Claude asks you to run gets a "#: NAME TEXT" line
+there (test_gsu_commands.sh checks each function has one).
 
 GitHub record (optional, no root): one closed issue per window
 (label sudo-window): plan as granted + audit as the closing comment.

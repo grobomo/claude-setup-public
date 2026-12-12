@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # claude-sudo-window short commands (bash/zsh; sourced from ~/.bashrc.d)
 # Installed by install-claude-sudo-window.sh. Change the names here if
 # they clash with your own (e.g. "gs" is Ghostscript, so we use gsu).
@@ -20,3 +21,7 @@ gsu-status() { gsu status; }
 gsu-close()  { gsu expire; }
 gsu-plan()   { gsu plan; }
 gsu-audit()  { gsu audit; }
+# your other shortcuts (#177): list them with `cmds`
+CSW_SHORTCUTS=${CSW_SHORTCUTS:-/usr/local/share/claude-sudo-window/user-shortcuts.sh}
+# shellcheck disable=SC1090
+if [ -r "$CSW_SHORTCUTS" ]; then . "$CSW_SHORTCUTS"; fi

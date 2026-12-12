@@ -38,6 +38,7 @@ sudo install -o root -g root -m 0755 "$HERE/claude-sudo-window.sh" "$BIN"
 sudo "$BIN" install
 sudo install -d -o root -g root -m 0755 "$SHARE"
 sudo install -o root -g root -m 0644 "$HERE/shell/claude-sudo-window-commands.sh" "$CMDS"
+sudo install -o root -g root -m 0644 "$HERE/shell/user-shortcuts.sh" "$SHARE/user-shortcuts.sh"
 if [ -d "$RC" ]; then
   ln -sf "$CMDS" "$RC/claude-sudo-window-commands.sh"
   echo "commands: linked into $RC (new shells; now: . $CMDS)"
