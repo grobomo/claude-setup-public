@@ -191,6 +191,7 @@ Plans
 - [gsu-ask: answer sudo prompts on your screen (#107)](plans/gsu-ask.md) -- approved, needs a sudo install
 - [VPN login alert, 1 min (#169)](plans/vpn-login-alert.md) -- built, needs a sudo install
 - [Schedule view for all timers (#193)](plans/schedule-view.md) -- proposed, waiting on the user
+- [Social secretary (#191)](plans/social-secretary.md) -- proposed, waiting on the user
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

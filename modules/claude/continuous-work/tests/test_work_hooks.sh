@@ -16,6 +16,7 @@ export BOARD_CMD=$T/board
 # fake secretary: prints $T/sec-out (if any), exits with $T/sec-rc (default 0)
 printf '#!/bin/sh\n[ -f "%s/sec-out" ] && cat "%s/sec-out"\nexit $(cat "%s/sec-rc" 2>/dev/null || echo 0)\n' "$T" "$T" "$T" > "$T/sec"; chmod +x "$T/sec"
 export SECRETARY_CMD=$T/sec
+export SHIP_PROC_ROOT="$T/proc"; mkdir -p "$T/proc"
 export STATE_DIR=$T/state; IDLE=$T/state/claude-idle
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
@@ -49,6 +50,13 @@ check "5s2 usage pause active: WAITING allowed despite Queued cards (#76)" '[[ "
 echo $(( $(date +%s) - 60 )) > "$STATE_DIR/usage-pause-until"; out=$(stop "$(js $'done x\nWAITING: CI run')")
 check "5s3 usage pause expired: Queued blocks again" '[[ "$out" == *"\"block\""* ]]'
 rm -f "$STATE_DIR/usage-pause-until"
+mkdir -p "$T/proc/4242"; printf 'python3\0-I\0/x/tools/ship\0msg\0' > "$T/proc/4242/cmdline"; out=$(stop "$(js $'done x\nWAITING: ship CI')")
+check "5s5 ship running: WAITING allowed despite Queued (#188)" '[[ "$out" != *"block"* ]]'
+printf 'python3\0-I\0/x/tools/ship\0--plan\0' > "$T/proc/4242/cmdline"; out=$(stop "$(js $'done x\nWAITING: ship CI')")
+check "5s6 ship --plan only: Queued still blocks" '[[ "$out" == *"\"block\""* ]]'
+printf 'vim\0/x/tools/ship.md\0' > "$T/proc/4242/cmdline"; out=$(stop "$(js $'done x\nWAITING: ship CI')")
+check "5s7 other process: Queued still blocks" '[[ "$out" == *"\"block\""* ]]'
+rm -rf "$T/proc/4242"
 printf '#9 [Now] other\n#15 [Next] Reboot test\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'done x\nWAITING: CI run')")
 check "5s4 legacy [Next] snapshot still blocks (#141)" '[[ "$out" == *"\"block\""* && "$out" == *"#15"* ]]'
 mv "$STATE_DIR/board-snapshot.txt" "$T/snap.bak"; out=$(stop "$(js $'x\nWAITING: CI run')")

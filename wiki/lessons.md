@@ -2095,3 +2095,9 @@ Auto-growing a text box sets its height from `scrollHeight`; if the box is still
 
 ## Old lint blocks once you touch the file (#188 self-review)
 **Lesson:** shellcheck findings in a file you did not change are "not blocking", but they block as soon as you edit that file for any reason. Before `tools/ship`, run `shellcheck` on every changed `.sh`, and word the commit honestly: "fix" asks for an RCA; lint cleanup takes `RCA: none lint only`. Three failed ships in one evening (timer wait, lint, RCA wording) all cost a full test run each.
+
+## Moving the Now card out: run tools/doing next (#194)
+**Lesson:** The board keeps one card in Now, and `tools/doing` is what puts it there. Moving the Now card to "Waiting on user" and then working on another card without `tools/doing` leaves Now empty while the status line still names a card. Check: after any move out of Now, the board snapshot shows exactly one Now card.
+
+## A plan that ran leaves the queue (#169)
+**Lesson:** gsu stacks every file in `sudo-plans/`, so a plan left there after a good run runs again with the next "yes". Here a non-idempotent step (adding a VPN peer) failed and stopped the rest. Move each plan to `sudo-plans-done/` as soon as its run log shows exit 0, and write steps that refuse a repeat (this one did: exit 2, nothing changed).

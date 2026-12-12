@@ -100,6 +100,28 @@ def board_next():
         return []
 
 
+def ship_running():
+    """A tools/ship run is in progress (any process whose argv has a
+    path ending in tools/ship, without --plan). Queued cards then wait:
+    the ship's exit wakes Claude, and the repo must not be edited
+    while it runs. Reads SHIP_PROC_ROOT (default /proc; tests point
+    it at a fake dir). Unreadable -> False (fail closed: block)."""
+    root = os.environ.get("SHIP_PROC_ROOT", "/proc")
+    try:
+        pids = [d for d in os.listdir(root) if d.isdigit()]
+    except OSError:
+        return False
+    for d in pids:
+        try:
+            with open(os.path.join(root, d, "cmdline"), "rb") as f:
+                argv = f.read().decode("utf-8", "replace").split("\0")
+        except OSError:
+            continue
+        if "--plan" not in argv and any(a.endswith("tools/ship") for a in argv[:3]):
+            return True
+    return False
+
+
 def usage_paused():
     """True while STATE_DIR/usage-pause-until (epoch seconds) is in the
     future: the weekly usage limit is nearly spent (#72, #76), so Queued
@@ -282,6 +304,9 @@ def main():
                 print(json.dumps({"decision": "block", "reason": CLAIM_REASON.format(m.group(0))}))
                 return 0
             nxt = [] if usage_paused() else board_next()
+            if nxt and ship_running():
+                log(f"{sid} allow: {len(nxt)} Queued card(s), but a ship is running")
+                nxt = []
             if nxt:
                 log(f"{sid} block: WAITING with {len(nxt)} Queued card(s)")
                 print(json.dumps({"decision": "block", "reason": NEXT_REASON.format("\n".join(nxt[:15]))}))

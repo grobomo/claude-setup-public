@@ -57,6 +57,7 @@ touch $S/PAUSE
 - **Esc always wins:** Stop hooks do not run when you interrupt.
 - **Built-in brake:** after 8 blocks in a row without a tool call, Claude Code ends the turn
   (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`).
+- **A running ship waits (#188):** Queued cards do not block a stop while `tools/ship` runs (not `--plan`); the ship's exit wakes Claude, and the repo must not change mid-ship.
 - **Fails open:** if the hook itself breaks, Claude is allowed to stop; the error is logged.
 - Log: `~/.cache/claude-setup/work-hooks.log (name kept)`.
 
