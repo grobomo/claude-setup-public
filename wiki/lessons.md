@@ -2165,3 +2165,9 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 
 ## Test UI changes in the user's default view (#208)
 **Lesson:** the #208 title tap was built and tested in the sheet view. The app's default is conversation view (`conv` on unless set to "0"), where the issue fills the screen and covers the title. CI's screenshot check caught it. When a change depends on layout, find the default settings first (grep the localStorage defaults) and test in that view.
+
+## Dry-run module tests in a full repo copy (#207)
+**Lesson:** to test a patch without touching the repo (for example while a ship runs), copy the WHOLE repo, not only the module: a module-only copy failed about 320 comms-app tests even unchanged, because the tests read files elsewhere in the repo. Check: run the unpatched copy first; it must pass before any FAIL in the patched copy means something.
+
+## Never cut user text silently (#207)
+**Lesson:** the app cut replies at 9000-20000 chars and read only the first 20000 bytes of a request, so long replies arrived cut or failed as "bad json". Refuse what is too long with a clear message (413, "too long", text kept on the phone), and send large bodies on stdin (`gh api --input -`), because one argument may hold at most 128 KiB (MAX_ARG_STRLEN). Check: test at the limit, one past it, and with 4-byte characters. RCA: [0013](rca/0013-long-reply-cut.md).

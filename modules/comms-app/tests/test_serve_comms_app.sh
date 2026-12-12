@@ -157,6 +157,20 @@ w=0; until grep -qx "answered 2" "$T/board.log" 2>/dev/null || [ $w -ge 50 ]; do
 check "6b reply moves the card out of Waiting at once (#128); a refused one did not" 'grep -cx "answered 2" "$T/board.log" | grep -qx 1'
 n3=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list; n4=$(grep -c . "$T/calls")
 check "SR9 a write (reply) clears the list cache (#86)" '[ $((n4-n3)) = 2 ]'
+# #207: long replies: up to REPLY_MAX chars, sent to gh on stdin,
+# never cut; longer is refused (413) and nothing is posted.
+lr() { python3 -c 'import json,sys; c=chr(int(sys.argv[2],16)); print(json.dumps({"n":2,"text":c*int(sys.argv[1]),"token":sys.argv[3]}))' "$1" "$2" "$TOK" > "$T/lr"; curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' --data-binary @"$T/lr" "$U/api/$3"; }
+rm -f "$POSTED"; out=$(lr 60000 78 reply)
+check "LR1 #207 60000-char reply: posted whole, via stdin" '[ "$out" = 200 ] && python3 -c "import json,sys; a=json.loads(open(sys.argv[1]).read()); assert \"--input\" in a and a[-1]==\"body=[user1] \"+\"x\"*60000" "$POSTED"'
+rm -f "$POSTED"; out=$(lr 60001 78 reply)
+check "LR2 #207 60001 chars: 413, nothing posted" '[ "$out" = 413 ] && [ ! -e "$POSTED" ]'
+rm -f "$POSTED"; out=$(lr 15000 1f600 reply)
+check "LR3 #207 4-byte chars (60 KB, over the old 20 KB read): posted whole" '[ "$out" = 200 ] && python3 -c "import json,sys; a=json.loads(open(sys.argv[1]).read()); assert a[-1]==\"body=[user1] \"+chr(0x1f600)*15000" "$POSTED"'
+rm -f "$POSTED"; python3 -c 'import json,sys; print(json.dumps({"n":2,"text":"x"*300000,"token":sys.argv[1]}))' "$TOK" > "$T/lr"; out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/lr" $U/api/reply)
+check "LR4 #207 request over the byte limit: 413, not a partial read" '[ "$out" = 413 ] && [ ! -e "$POSTED" ]'
+rm -f "$POSTED"; python3 -c 'import json,sys; print(json.dumps({"title":"t","prio":"P3","project":"x","body":"x"*60001,"token":sys.argv[1]}))' "$TOK" > "$T/lr"; out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' --data-binary @"$T/lr" $U/api/new)
+check "LR5 #207 new issue body over 60000: 413, nothing posted" '[ "$out" = 413 ] && [ ! -e "$POSTED" ]'
+check "LR6 #207 app says too long and keeps the text" 'J=$(curl -s $U/app.js); [[ "$J" == *"r.status==413?\"too long (max 60000 characters): text kept, shorten it\""* ]]'
 # #69: emoji reactions
 out=$(curl -s $U/api/issue/2)
 check "R1 issue: comment id + reaction counts" 'echo "$out" | python3 -c "import json,sys; c=json.load(sys.stdin)[\"comments\"][-1]; assert c[\"id\"]==777 and c[\"re\"][\"heart\"]==2 and c[\"re\"][\"eyes\"]==0"'
@@ -438,7 +452,7 @@ check "U3 upload needs the token" '[[ "$out" == *" 403" ]] && [ ! -e "$POSTED" ]
 out=$(np "{\"title\":\"pic\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pics\":[\"images/pic-1.png\"],\"token\":\"$TOK\"}")
 check "U4 new with a name not uploaded here: 400, no issue" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"pic\",\"body\":\"see\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pics\":[\"$UN\"],\"token\":\"$TOK\"}")
-check "U5 new with names: url in body, no new commit, no longer pending" '[ "$out" = 200 ] && grep "repos/o/r/issues\"" "$POSTED" | grep -qF "body=[user1] see\n\n![picture](https://github.com/p/q/blob/main/$UN?raw=true)" && ! grep -q -- "--input" "$POSTED" && ! grep -qF "$UN" "$PF"'
+check "U5 new with names: url in body, no new commit, no longer pending" '[ "$out" = 200 ] && grep "repos/o/r/issues\"" "$POSTED" | grep -qF "body=[user1] see\n\n![picture](https://github.com/p/q/blob/main/$UN?raw=true)" && ! grep -q "/contents/" "$POSTED" && ! grep -qF "$UN" "$PF"'
 rm -f "$POSTED"; out=$(up "{\"name\":\"$UN\",\"token\":\"$TOK\"}" unupload)
 check "U6 x on a used picture: 404, never deleted" '[[ "$out" == *" 404" ]] && [ ! -e "$POSTED" ]'
 out=$(up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload); UN2=$(echo "$out" | python3 -c "import json,sys; print(json.loads(sys.stdin.read().rsplit(' ',1)[0])['name'])"); rm -f "$POSTED"

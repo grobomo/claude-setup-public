@@ -190,11 +190,17 @@ def wiki_file(rel):
     return full if os.path.splitext(full)[1] in WIKI_TYPES else None
 
 
-def gh(*args):
+def gh(*args, data=None):
+    """gh api ARGS. data: a JSON body sent on stdin (--input -), not
+    as an argument: one argument may hold at most 128 KiB
+    (MAX_ARG_STRLEN), too small for a long reply (#207)."""
+    if data is not None:
+        args = (*args, "--input", "-")
     if "-X" in args:  # a write: the cached issue list may be stale (#86)
         LIST_CACHE.clear()
         ISSUE_CACHE.clear()
-    r = subprocess.run([GH, "api", *args], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([GH, "api", *args], capture_output=True, text=True, timeout=60,
+                       input=None if data is None else json.dumps(data))
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:200])
     return json.loads(r.stdout or "null")
@@ -262,6 +268,10 @@ def commit_image(b64, kind, jpeg_ok=False):
 
 
 PICS_MAX = 5   # #120: pictures per message
+# #207: longest text the app accepts (chars). GitHub allows 65536 in a
+# body; the rest is room for the sender tag and picture links. Longer
+# text is refused (413) and kept on the phone, never cut silently.
+REPLY_MAX = 60000
 
 
 def save_picture(num, b64s, text, addr=""):
@@ -271,14 +281,16 @@ def save_picture(num, b64s, text, addr=""):
     Returns (http code, message)."""
     if not isinstance(num, int) or isinstance(num, bool) or num < 1:
         return 400, "bad issue"
-    text = text.strip()[:9000]
+    text = text.strip()
+    if len(text) > REPLY_MAX:
+        return 413, "too long"
     if is_claude(text):
         return 400, "bad text"
     code, urls = commit_pictures(b64s)
     if code != 200:
         return code, urls
     body = tagged(addr, (text + "\n\n" if text else "") + pics_md(urls))
-    gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f", "body=" + body)
+    gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", data={"body": body})
     return 200, urls[0]
 
 
@@ -1377,7 +1389,7 @@ def edit_or_delete(delete, d, addr=""):
         if delete:
             gh("-X", "DELETE", url)
         else:
-            gh("-X", "PATCH", url, "-f", "body=" + tagged(addr, body[:10000]))
+            gh("-X", "PATCH", url, data={"body": tagged(addr, body)})
     except RuntimeError as e:
         return 502, {"error": str(e)}
     return 200, {"ok": True}
@@ -1656,7 +1668,7 @@ function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null;if(!text.
  fetch(pic?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify(pic?{n:n,text:text,pngs:pic,token:T}:{n:n,text:text,token:T})}).then(function(r){
  if(r.ok){answered(n);if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent="sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
- else{gone();$("msg").textContent="failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
+ else{gone();$("msg").textContent=r.status==413?"too long (max 60000 characters): text kept, shorten it":"failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){gone();$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
 $("text").addEventListener("input",grow);$("text").addEventListener("focus",grow);
@@ -2040,10 +2052,12 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(403, '{"error":"origin"}')
         big = self.path in ("/api/sketch", "/api/picture", "/api/new", "/api/upload")
         one = self.path in ("/api/sketch", "/api/upload")
-        limit = SKETCH_BODY_MAX * (1 if one else PICS_MAX) if big else 20000
+        # #207: UTF-8 is up to 4 bytes a char; never read a request
+        # only in part (that cut a long reply into "bad json").
+        limit = SKETCH_BODY_MAX * (1 if one else PICS_MAX) if big else REPLY_MAX * 4 + 4096
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            if n > limit and big:
+            if n > limit:
                 self.close_connection = True
                 return self.out(413, '{"error":"too big"}')
             d = json.loads(self.rfile.read(min(n, limit)) or b"{}")
@@ -2090,7 +2104,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(code, json.dumps({"ok": True, "url": msg} if code == 200 else {"error": msg}))
         if self.path == "/api/new":  # #79: new issue from the app
             title = " ".join(str(d.get("title", "")).split())[:200]
-            body, pval, proj = str(d.get("body", ""))[:20000], d.get("prio"), d.get("project")
+            body, pval, proj = str(d.get("body", "")), d.get("prio"), d.get("project")
+            if len(body) > REPLY_MAX:
+                return self.out(413, '{"error":"too long"}')
             try:
                 ok_proj = proj in project_labels()
             except RuntimeError as e:
@@ -2113,8 +2129,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 body = (body + "\n\n" if body.strip() else "") + pics_md(urls)
             try:
                 body = tagged(self.client_address[0], body)  # #190
-                r = gh("-X", "POST", f"repos/{REPO}/issues", "-f", "title=" + title, "-f", "body=" + body,
-                       "-f", "labels[]=" + proj)
+                r = gh("-X", "POST", f"repos/{REPO}/issues",
+                       data={"title": title, "body": body, "labels": [proj]})
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
             if names:
@@ -2161,9 +2177,11 @@ class H(http.server.BaseHTTPRequestHandler):
         text, num = str(d.get("text", "")).strip(), d.get("n")
         if not text or not isinstance(num, int) or is_claude(text):
             return self.out(400, '{"error":"empty"}')
+        if len(text) > REPLY_MAX:
+            return self.out(413, '{"error":"too long"}')
         try:
-            gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f",
-               "body=" + tagged(self.client_address[0], text[:10000]))  # #190
+            gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments",
+               data={"body": tagged(self.client_address[0], text)})  # #190
         except RuntimeError as e:
             return self.out(502, json.dumps({"error": str(e)}))
         mark_answered(num)

@@ -55,6 +55,7 @@ How the setup works today, in five points:
 - [RCA 0010: secretary calls died "database is locked"](rca/0010-secretary-db-locked.md)
 - [RCA 0011: `done --react` was posted as reply text](rca/0011-done-react-posted-as-text.md)
 - [RCA 0012: browser checks showed one failure per ship](rca/0012-screenshot-check-one-failure-per-ship.md)
+- [RCA 0013: long replies cut or lost](rca/0013-long-reply-cut.md) (#207)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
