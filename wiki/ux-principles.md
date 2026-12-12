@@ -56,6 +56,12 @@ Buttons in the title row look and line up alike because they use one CSS rule (`
 
 Test: the unit test checks the button is in the shared rule and has no position of its own (CB3); the browser test checks the button is visible on a fresh load, its vertical center and height match the refresh button within 1 px, and the title row does not overflow at 390 px. Example: [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
 
+## Button colors pass contrast, from one place (#236)
+
+Buttons with white text need a contrast ratio of at least 4.5:1 (WCAG 2.2, 1.4.3 Contrast (Minimum), [w3.org](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)). The old yellow "maybe" button (#a8862a) was 3.4:1 and failed; the user also found it unpleasant to look at. The answer buttons now take the user's palette (grass green, oak-leaf brown, bark brown from their photo): `--yes` #2e5e34 (7.6:1), `--mid` #93602f (5.3:1), `--no` #5c4033 (9.4:1), set once on `body` like `--chat` (#216). Compute the ratio before choosing a color, not after.
+
+Test: R8 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) checks the variables are used and the hex appears once; [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py) compares the computed button colors in light and dark.
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

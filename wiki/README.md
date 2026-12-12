@@ -108,6 +108,7 @@ Decisions
 - [0044: Browser container as built (#187)](decisions/0044-browser-container-built.md) -- accepted
 - [0045: The user presses the final Buy button (#187)](decisions/0045-user-presses-buy.md) -- accepted
 - [0046: Private CA root key is made on the phone (#183)](decisions/0046-root-key-on-phone.md) -- accepted
+- [0047: Video frames: RPM Fusion ffmpeg in a container (#229)](decisions/0047-video-frames-container.md) -- accepted
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)

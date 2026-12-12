@@ -217,7 +217,7 @@ out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
 check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
 check "NB1 new-issue details box 3 rows: Create fits with the Project row (#176)" 'curl -s $U/help.js | grep -q "<textarea id=\"nbody\" rows=\"3\""'
 check "RI1 reaction count shows at once, undone on failure (#184)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'react(c.id,r[0],b,r[1])'"'"'* && "$J" == *'"'"'if(w!="on"){b.className="on";b.textContent=e+" "+((+o.split(" ")[1]||0)+1)}'"'"'* && "$J" == *'"'"'if(!r.ok)throw r.status;open_(cur,undefined,st)}).catch(function(x){'"'"'* && "$J" == *'"'"'b.className=w;b.textContent=o;'"'"'* ]]'
-check "R8 all 8 reactions under each comment; answer buttons colored green/red/yellow" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:#a8862a"'
+check "R8 all 8 reactions under each comment; answer buttons colored green/browns (#236)" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:var(--mid)}#ask .no{background:var(--no)}" && [ "$(curl -s $U/app.css | grep -o "#93602f" | wc -l)" = 1 ] && ! curl -s $U/app.css | grep -q a8862a'
 # #102: "..." menu: edit/delete own messages only
 ep() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$2" "$U/api/$1"; }
 rm -f "$POSTED"

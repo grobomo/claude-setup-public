@@ -1,0 +1,21 @@
+# ffmpeg with HEVC/H.264 decoders for
+# untrusted phone videos (decision 0047).
+FROM docker.io/library/almalinux@sha256:ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375
+# rpmfusion key fingerprint, checked in
+# 3 places (decision 0047)
+ARG FP=5FC4AE73FC2B08B9DFE7EB990C8489D8DB85DDD7
+ARG K=https://download1.rpmfusion.org/free/el
+RUN dnf -y install epel-release gnupg2 \
+ && dnf config-manager --set-enabled crb \
+ && curl -sSfo /k $K/RPM-GPG-KEY-rpmfusion-free-el-10 \
+ && gpg --show-keys --with-colons /k \
+    | awk -F: '$1=="fpr"{print $10;exit}' \
+    | grep -qx "$FP" \
+ && rpm --import /k && rm /k \
+ && dnf -y --setopt=localpkg_gpgcheck=1 install \
+    $K/rpmfusion-free-release-10.noarch.rpm \
+ && dnf -y install ffmpeg \
+ && dnf clean all
+RUN useradd -u 1000 frames
+USER frames
+ENTRYPOINT ["ffmpeg"]

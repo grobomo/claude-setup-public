@@ -507,6 +507,18 @@ def shots(page, mode):
     # once, before the post returns (read right after the tap).
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#ask button.yes")
+    # #236: answer buttons are green / leaf brown / bark brown
+    snap("10-ask-colors")
+    want = {"yes": "rgb(46, 94, 52)", "mid": "rgb(147, 96, 47)",
+            "no": "rgb(92, 64, 51)"}
+    got = page.evaluate("""(()=>{const o={};for(const k of ['yes','mid','no']){
+        const b=document.querySelector('#ask button.'+k);
+        if(b)o[k]=getComputedStyle(b).backgroundColor}return o})()""")
+    for k, v in got.items():
+        if v != want[k]:
+            fail("#236 %s button is %s, want %s (%s)" % (k, v, want[k], mode))
+    if "yes" not in got:
+        fail("#236 no yes button to check (%s)" % mode)
     r = page.evaluate("""(()=>{document.querySelector('#ask button.yes').click();
         return [document.querySelectorAll('#ask button').length,
                 !!document.querySelector('#comments .pend')]})()""")
