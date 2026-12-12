@@ -20,6 +20,8 @@ real SSH server and real logins.
 
 ## Step 1: on your device
 
+USER below: the account name in this repo's web address.
+
 Copy-paste each line (short lines on purpose: long ones break when copied on a phone).
 iSH/Alpine: run `apk add curl` first.
 

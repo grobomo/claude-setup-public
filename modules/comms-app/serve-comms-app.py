@@ -1496,7 +1496,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div>
 <script src="help.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
 
-CSS = """#ubar{display:flex;justify-content:flex-end}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:.75em;background:var(--line) radial-gradient(circle,#fff 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:#d33;background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
+CSS = """#ubar{display:flex;justify-content:flex-end}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:.75em;background:var(--line) radial-gradient(circle,#fff 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:#a11;background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
 body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chipon:#e6efff}
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chipon:#2a3a52}
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
@@ -1585,7 +1585,7 @@ function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&
 // sees ~8 rows and wants 10 falling: rows just below the screen
 // join until 10 cards (not group headers) fall; they start on
 // screen (-100vh) and fall out of view.
-function drop(){var k=function(i){return [].slice.call($(i).children)},A=[$("usage"),$("cstat")].concat(k("nowl"),k("pins"),k("list")),L=[],h=innerHeight,c=0;
+function drop(){var k=function(i){return [].slice.call($(i).children)},A=[$("usage"),$("cstat"),$("ubar")].concat(k("nowl"),k("pins"),k("list")),L=[],h=innerHeight,c=0;
  A.forEach(function(e){e.classList.remove("drop");e.style.animationDelay="";var r=e.getBoundingClientRect();
  if(r.height&&r.bottom>0&&(r.top<h||c<10)){L.push(e);if(e.tagName=="LI"&&e.className!="grp")c++}});
  for(var i=0,n=L.length,d=Math.min(60,600/n);i<n;i++){void L[i].offsetWidth;

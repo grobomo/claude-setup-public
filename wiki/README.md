@@ -106,6 +106,8 @@ Decisions
 - [0042: claude2 works in a clone, sends PRs; Agent field on the board](decisions/0042-claude2-work-tracking.md)
 - [0043: Browser packages (#187)](decisions/0043-browser-packages.md) -- superseded by 0044
 - [0044: Browser container as built (#187)](decisions/0044-browser-container-built.md) -- accepted
+- [0045: The user presses the final Buy button (#187)](decisions/0045-user-presses-buy.md) -- accepted
+- [0046: Private CA root key is made on the phone (#183)](decisions/0046-root-key-on-phone.md) -- accepted
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -196,7 +198,8 @@ Plans
 - [Author tags on issues and comments (#190)](plans/author-tags.md) -- live
 - [Ship attempt counter and self-review (#188)](plans/ship-status.md) -- shipped with this change
 - [Daily reflection on issues (#206)](plans/daily-reflection.md) -- planned
-- [Browser with your logins (#187)](plans/online-browsing.md) -- proposed, waiting on the user
+- [Browser with your logins (#187)](plans/online-browsing.md) -- built; login view next
+- [HTTPS via a private CA (#183)](plans/https-private-ca.md) -- agreed; root key on the phone (0046)
 - [gsu-ask: answer sudo prompts on your screen (#107)](plans/gsu-ask.md) -- approved, needs a sudo install
 - [VPN login alert, 1 min (#169)](plans/vpn-login-alert.md) -- built, needs a sudo install
 - [Schedule view for all timers (#193)](plans/schedule-view.md) -- built (steps 1-3)

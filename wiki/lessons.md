@@ -2215,3 +2215,6 @@ A "yes" only protects against a tricked agent if the agent cannot write it. Here
 
 ## A test that pins exact HTML breaks on any insert (#209)
 **Lesson:** Two old tests (SR2, CS2) matched the whole run of tags from the search bar to the list. Adding one switch between them failed both, though nothing they cared about changed. When a test checks order, match the parts it is about, or expect to update it with every layout change. Read the failing test before "fixing" the code.
+
+## Browser tests share state between steps (#209)
+**Lesson:** The #209 check failed in CI (Playwright is not installed locally): earlier steps had opened the red-dot issues, so the app (rightly) stored them as seen and no dot was left to filter. A step in a long browser script inherits localStorage from every step before it. Reset the state the check depends on (here: remove the seen keys, reload) at the start of the check.

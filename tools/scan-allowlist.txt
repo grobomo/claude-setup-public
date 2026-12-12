@@ -22,3 +22,5 @@ claude2
 # (project and blog URLs, not personal data):
 github.com/aaugustin/websockets
 weblog.west-wind.com
+# RFC 5280 section number, not an IP (#183)
+4.2.1.10

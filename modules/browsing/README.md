@@ -4,7 +4,7 @@ A headless Chromium in a rootless Podman container. Claude drives it over the De
 
 ## Safety
 - Container: its own user, no host mounts (two named volumes: profile, log), `--cap-drop=all` plus `SYS_CHROOT` (needed for Chromium's own sandbox), `no-new-privileges`, 600 MB memory cap.
-- Deny list (checkout, payment, billing, account settings, buy/purchase URLs, and buttons whose text says buy, pay, order, subscribe, or similar): refused (exit 3). Until the approval design on #187 is decided, no `--approved REF` unlocks them. The GitHub check for REF (`check_approval`) is built and tested for when it is.
+- Deny list (checkout, payment, billing, account settings, buy/purchase URLs, and buttons whose text says buy, pay, order, subscribe, or similar): always refused (exit 3), with no override: Claude fills the cart and stops, and the user presses the final button in the login view ([decision 0045](../../wiki/decisions/0045-user-presses-buy.md)).
 - Every action is logged as a JSON line (UTC time); text typed into password fields is logged as `***`.
 - Kill switch: `stop-browser.sh` stops the container in under a second and locks it; `start-browser.sh` refuses until `--unlock`.
 
@@ -43,6 +43,6 @@ Both use fakes (no browser needed).
 
 ## Not built yet
 - Login view for the phone (DevTools screencast page).
-- Turning approvals on (waits on the #187 answer).
+- Login view is also where the user presses Buy (decision 0045).
 - Log forwarding to the host (the log volume is writable by the browser user).
 - The "Browsing" board.

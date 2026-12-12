@@ -3,17 +3,18 @@
 
 Every action is logged (JSON lines) to LOG; text typed into a
 password field is logged as "***". URLs on the deny list
-(checkout, payment, account settings) are refused unless
---approved REF is given and checks out (see check_approval):
-REF is the URL of the user's "yes" comment on GitHub.
+(checkout, payment, account settings) and buttons that buy,
+pay or delete are always refused: Claude fills the cart and
+stops; the user presses the final button in the login view
+(decision 0045). There is no override.
 
-Usage: control-browser.py ACTION [ARGS] [--approved REF]
+Usage: control-browser.py ACTION [ARGS]
   open URL | text | shot FILE | click CSS | type CSS TEXT
 Env: CDP (default http://127.0.0.1:9222), BROWSER_LOG.
 Exit 0 ok, 3 refused (deny list), 2 error.
 Plan: wiki/plans/online-browsing.md
 """
-import base64, datetime, itertools, json, os, re, subprocess, sys
+import base64, datetime, itertools, json, os, re, sys
 import urllib.request
 
 CDP = os.environ.get("CDP", "http://127.0.0.1:9222")
@@ -23,65 +24,6 @@ DENY = re.compile(r"checkout|/cart/(buy|pay)|payment|billing|"
                   r"/account/(settings|security)|/buy[/?]|"
                   r"place[-_]?order|purchase", re.I)
 
-
-USED = os.path.expanduser(
-    "~/.local/state/claude-setup/browser/approvals-used")
-REF = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/"
-                 r"issues/(\d+)#issuecomment-(\d+)")
-
-
-def gh(path, paginate=False):
-    """JSON from the GitHub API through gh (list when paginate)."""
-    cmd = ["gh", "api", path]
-    if paginate:
-        cmd += ["--paginate", "--jq", ".[]"]
-    r = subprocess.run(cmd, capture_output=True, text=True,
-                       timeout=60)
-    if r.returncode != 0:
-        raise RuntimeError("gh api: " + r.stderr.strip()[-200:])
-    if paginate:
-        return [json.loads(x) for x in r.stdout.splitlines() if x]
-    return json.loads(r.stdout)
-
-
-def check_approval(ref, target, api=gh, used=None):
-    """'' if REF approves TARGET, else the reason it does not.
-
-    REF must be a comment on a GitHub issue that
-    - was written by the repo owner (the user, not Claude),
-    - starts with "yes",
-    - follows an ask (the last comment before it by anyone
-      else) that contains TARGET exactly,
-    - has not been used before (one yes, one action).
-    """
-    used = used or USED
-    m = REF.fullmatch(ref or "")
-    if not m:
-        return "REF must be an issue comment URL"
-    owner, name, num, cid = m.groups()
-    try:
-        done = open(used).read().split()
-    except OSError:
-        done = []
-    if cid in done:
-        return "this yes was already used"
-    yes = api(f"repos/{owner}/{name}/issues/comments/{cid}")
-    if not yes.get("issue_url", "").endswith(f"/issues/{num}"):
-        return "comment is not on that issue"
-    if yes.get("user", {}).get("login") != owner:
-        return "comment is not by the repo owner"
-    if not re.match(r"\s*yes\b", yes.get("body", ""), re.I):
-        return "comment does not start with yes"
-    before = [c for c in api(
-        f"repos/{owner}/{name}/issues/{num}/comments", True)
-        if c["id"] < int(cid)
-        and c.get("user", {}).get("login") != owner]
-    if not before or target not in before[-1].get("body", ""):
-        return "the ask before the yes does not name this URL"
-    os.makedirs(os.path.dirname(used), mode=0o700, exist_ok=True)
-    with open(used, "a") as f:
-        f.write(cid + "\n")
-    return ""
 
 # Button text that spends money or changes the account:
 DENY_TEXT = re.compile(
@@ -140,26 +82,21 @@ class Page:
         return self.js("location.href")
 
 
-def refuse_until_decided(ref, target):
-    """Interim (#187): no yes counts until the user picks a|b|c."""
-    return "approval method not decided yet (#187)"
+STOP = ("Claude stops here; the user presses it in the"
+        " login view (decision 0045)")
 
 
-def act(page, action, args, approved=None, logf=None,
-        verify=refuse_until_decided):
+def act(page, action, args, logf=None):
     """Run one action; returns (exit code, output text)."""
-    entry = {"action": action, "approved": approved}
+    entry = {"action": action}
     if action == "open":
         target = args[0]
     else:
         target = page.url()
     entry["url"] = target
     if denied(target):
-        why = verify(approved, target) if approved else \
-            "needs --approved REF (a per-item yes)"
-        if why:
-            log(dict(entry, result="refused", why=why), logf)
-            return 3, f"refused: {target} is on the deny list; {why}"
+        log(dict(entry, result="refused", why=STOP), logf)
+        return 3, f"refused: {target} is on the deny list; {STOP}"
     out = ""
     if action == "open":
         page.call("Page.navigate", url=target)
@@ -187,11 +124,8 @@ def act(page, action, args, approved=None, logf=None,
                 f"(document.querySelector({sel}))") or ""
             entry["label"] = label.strip()[:80]
             if DENY_TEXT.search(label) and not denied(target):
-                why = verify(approved, target) \
-                    if approved else "button needs --approved REF"
-                if why:
-                    log(dict(entry, result="refused", why=why), logf)
-                    return 3, f"refused: button '{label.strip()}'; {why}"
+                log(dict(entry, result="refused", why=STOP), logf)
+                return 3, f"refused: button '{label.strip()}'; {STOP}"
             page.js(f"document.querySelector({sel}).click()")
         else:
             page.js(f"document.querySelector({sel}).focus()")
@@ -207,20 +141,12 @@ ARITY = {"open": 1, "text": 0, "shot": 1, "click": 1, "type": 2}
 
 def main(argv, page_fn=Page):
     args = list(argv)
-    approved = None
-    if "--approved" in args:
-        i = args.index("--approved")
-        if i + 1 >= len(args):
-            args = []
-        else:
-            approved = args[i + 1]
-            del args[i:i + 2]
     if not args or ARITY.get(args[0]) != len(args) - 1:
         print(next(x for x in __doc__.splitlines()
                    if x.startswith("Usage")), file=sys.stderr)
         return 2
     try:
-        rc, out = act(page_fn(), args[0], args[1:], approved)
+        rc, out = act(page_fn(), args[0], args[1:])
     except (RuntimeError, OSError, ValueError, TimeoutError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
