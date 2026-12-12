@@ -422,6 +422,7 @@ out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json'
 check "NP4 /api/new takes a 2 MB body (picture size; was 20 KB)" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
 check "NP5 form: picture button, preview, big view, sends pngs, clears" 'J=$(curl -s $U/help.js); [[ "$J" == *"id=\"npic\" title=\"Add picture\""* && "$J" == *"id=\"npicf\" type=\"file\" accept=\"image/*\" multiple"* && "$J" == *"NP.push(nup(d));nshow()"* && "$J" == *"mk(\"div\",\"bigpic\")"* && "$J" == *"pics:L.length?L.map(function(e){return e.name}):undefined"* && "$J" == *"NP=[];nshow();"* ]]'
 check "NP6 upload button: own row above Create, with text (#165)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"<span>Upload picture</span></button><input id=\"npicf\""*"<div id=\"nrow\"><button id=\"ncreate\">"* && "$J" != *"<div id=\"nrow\"><button id=\"npic\""* && "$C" == *"#npic{display:flex;"*"width:100%;"*"border:2px dashed"* ]]'
+check "NP7 paste images into details (#203)" 'J=$(curl -s $U/help.js); [[ "$J" == *"g(\"nbody\").addEventListener(\"paste\""* && "$J" == *"fs.push(it[i].getAsFile())"* && "$J" == *"[].filter.call(c.files||[]"* && "$J" == *"npic(fs[j]);if(fs.length)e.preventDefault()"* ]]'
 # #143: upload on attach; Create sends names; x deletes; 24 h purge
 up() { curl -s -w ' %{http_code}' -H 'Content-Type: application/json' -d "$1" "$U/api/$2"; }
 PF=$T/st/pending-pictures.json; rm -f "$POSTED" "$PF"

@@ -1774,6 +1774,10 @@ function npic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObjectUR
  if(NP.length>=5){g("nmsg").textContent="max 5 pictures";return}NP.push(nup(d));nshow();g("nmsg").textContent=""};im.src=u}
 g("npic").onclick=function(){g("npicf").click()};
 g("npicf").onchange=function(){for(var i=0;i<this.files.length;i++)npic(this.files[i]);this.value=""};
+g("nbody").addEventListener("paste",function(e){var c=e.clipboardData||{},it=c.items||[],fs=[];
+ for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0&&it[i].getAsFile())fs.push(it[i].getAsFile());
+ if(!fs.length)fs=[].filter.call(c.files||[],function(f){return/^image\//.test(f.type)});
+ for(var j=0;j<fs.length;j++)npic(fs[j]);if(fs.length)e.preventDefault()});
 window.openNewIssue=open;fb.onclick=function(){if(!pan.hidden)pm.onclick();open("close")};
 g("newclose").onclick=shut;
 g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textContent="title needed";return}g("nmsg").textContent="creating...";
