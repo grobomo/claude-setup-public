@@ -2175,3 +2175,6 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 ## One source of truth, one shared rule (#219)
 **Lesson:** the Now column had four writers, each correct about its own card and blind to the others, so it drifted again after RCA 0007 tied only one writer to the board. Tying writers together makes them agree more often; it does not remove the drift. Pick ONE source (the task lines), compute the derived view with ONE function, and make every writer and reader call it (board sync-now, the app's list, the wake timer). Refuse the old manual write path so nobody adds a fifth writer. Check: a test that puts the board and the source in disagreement and expects the source to win, in every reader. RCA: [0014](rca/0014-now-column-four-writers.md).
 
+
+## A waiter must not match itself (#222)
+**Lesson:** `until ! pgrep -f "bash tests/test_ship.sh"; do sleep 3; done` never ended: `pgrep -f` searches full command lines, and the waiter's own shell line contains that text. Wait on a PID (`while kill -0 $PID`) or a done-file instead, or make the pattern not match itself (`pgrep -f "[b]ash tests/..."`). Check: `pgrep -af PATTERN` before relying on it, and look for your own shell in the list.

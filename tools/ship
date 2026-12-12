@@ -42,6 +42,7 @@ wiki/plans/comms-repo.md.
 Env: SHIP_REPO (OWNER/REPO, default from ~/.config/claude-setup/board.env
 REPO), SHIP_BRANCH (main), SHIP_ROOT (repo folder), GH, NO_RUN_SECS.
 """
+import difflib
 import fnmatch
 import hashlib
 import json
@@ -144,10 +145,14 @@ def local_files(root=None, copy_to=None):
     return out
 
 
+REMOTE = {}
+
+
 def changed(rp, skip=(), root=None, copy_to=None):
     """Files that differ from repo rp; `skip` = patterns never sent there."""
     tree = json.loads(gh("api", f"repos/{rp}/git/trees/{BRANCH}?recursive=1"))
     remote = {t["path"]: t["sha"] for t in tree["tree"] if t["type"] == "blob"}
+    REMOTE[rp] = remote  # reused by write_added (no second tree call)
     loc = {p: h for p, h in local_files(root, copy_to).items()
            if not any(fnmatch.fnmatch(p, x) for x in skip)}
     ch = sorted(p for p in loc if remote.get(p) != loc[p])
@@ -272,6 +277,45 @@ def write_plan(ch, gone):
             out.write(f"M {p}\n")
         for p in gone:
             out.write(f"D {p}\n")
+
+
+def added_file():
+    return os.path.splitext(plan_file())[0] + "-added.txt"
+
+
+def remote_text(rp, sha):
+    """Old text of a file on GitHub (blob sha), or "" (new file/failure:
+    then every line counts as added, the safe side)."""
+    if not sha:
+        return ""
+    r = subprocess.run([GH, "api", f"repos/{rp}/git/blobs/{sha}",
+                        "-H", "Accept: application/vnd.github.raw+json"],
+                       capture_output=True)
+    if r.returncode != 0:
+        return ""
+    return r.stdout.decode("utf-8", "replace")
+
+
+def write_added(rp, ch):
+    """#222: the added lines of each changed file, with line numbers, so
+    the privacy review reads the diff, not whole 2000-line files. The
+    deterministic scan (tools/scan-for-private-data.py) still reads whole files."""
+    remote = REMOTE.get(rp, {})
+    with open(added_file(), "w", encoding="utf-8") as out:
+        for p in ch:
+            try:
+                with open(os.path.join(ROOT, p), encoding="utf-8") as f:
+                    new = f.read().splitlines()
+            except (OSError, UnicodeDecodeError):
+                out.write(f"== {p} (binary: not shown)\n")
+                continue
+            old = remote_text(rp, remote.get(p)).splitlines()
+            out.write(f"== {p}\n")
+            sm = difflib.SequenceMatcher(None, old, new, autojunk=False)
+            for tag, _, _, j1, j2 in sm.get_opcodes():
+                if tag in ("replace", "insert"):
+                    for j in range(j1, j2):
+                        out.write(f"{j + 1}: {new[j]}\n")
 
 
 def plan_ok(ch, gone):
@@ -409,6 +453,7 @@ def main(a):
     if a[0] == "--plan":
         print("tests: " + ("; ".join(c.split()[-1] for c in cmds) or "none"))
         write_plan(ch, gone)
+        write_added(code_repo, ch)
         print(f"plan saved: {plan_file()} (the privacy review reads it)")
         return 0
     if not ch and not gone:

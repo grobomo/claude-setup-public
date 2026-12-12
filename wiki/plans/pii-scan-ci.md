@@ -64,3 +64,4 @@ code on every push, not by memory (rule 8: publishing = copy + final scan).
   Report-only (Haiku is not deterministic: same input once passed,
   once flagged a labelled test value). The WIF test workflow and its
   repo variables were removed.
+- 2026-12-12 CST (#222): the review now reads only the ADDED lines. `tools/ship --plan` also writes `ship-plan-added.txt` next to the plan: `== <path>` headers and `<line>: <text>` for each added or changed line (difflib against the old file, fetched as a raw blob from GitHub). A new file, or a failed blob fetch, lists every line (the safe side). Why: big files (2000+ lines) needed 2-3 review runs per ship. The deterministic scan (`tools/scan-for-private-data.py`) still reads whole files. Tests D1-D3 in `tests/test_ship.sh`, 5r/5v in the work-hooks tests.

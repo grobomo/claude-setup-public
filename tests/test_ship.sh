@@ -47,6 +47,10 @@ cat > "$T/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
   "api repos/OWNER/REPO/git/trees/main?recursive=1"|"api repos/OWNER/PUB/git/trees/main?recursive=1"|"api repos/OWNER/BAD/git/trees/main?recursive=1") echo "$2" >> "$F/treeq"; cat "$F/tree.json" ;;
+  "api repos/OWNER/"*"/git/blobs/"*)
+    # old file text (#222); missing file = fetch fails
+    [ "$4" = "Accept: application/vnd.github.raw+json" ] || exit 1
+    cat "$F/blob-${2##*/}" 2>/dev/null || exit 1 ;;
   "run list") cat "$F/runs.json" 2>/dev/null || echo "[]" ;;
   "workflow list") cat "$F/wf.json" 2>/dev/null || echo '[{"state":"active"}]' ;;
   "run view")
@@ -279,5 +283,16 @@ $S --plan >/dev/null 2>&1; out=$($S "tweak y #25" 2>&1); rc=$?
 check "A4 green resets the count" '[ $rc -eq 0 ] && grep -q "attempt 4" $F/status && ! grep -q "#25" $AJ/ship-attempts.json'
 : > "$F/status"; $S --plan >/dev/null 2>&1; out=$($S "tweak no issue" 2>&1)
 check "A5 no #N: no status, no count" '[ ! -s $F/status ]'
+# #222: the privacy review reads only added lines
+A=$T/plan-added.txt; Z=0000000000000000000000000000000000000000
+printf 'keep1\nnew2\nkeep3\n' > "$R/mod/a/code.txt"
+printf 'keep1\nkeep3\n' > "$F/blob-$Z"
+tree old:mod/a/code.txt; echo "fresh" > "$R/mod/a/brand.txt"
+$S --plan >/dev/null 2>&1
+check "D1 changed file: only added line" 'grep -qx "== mod/a/code.txt" $A && grep -qx "2: new2" $A && ! grep -q keep $A'
+check "D2 new file: all its lines" 'grep -qx "== mod/a/brand.txt" $A && grep -qx "1: fresh" $A'
+rm -f "$F/blob-$Z"; $S --plan >/dev/null 2>&1
+check "D3 blob fetch fails: whole file" 'grep -qx "1: keep1" $A && grep -qx "3: keep3" $A'
+rm -f "$R/mod/a/brand.txt"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

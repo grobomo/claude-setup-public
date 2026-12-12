@@ -132,8 +132,8 @@ jg=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["hooks"]["Stop"
 check "5p judge: one agent hook, haiku, reads the rules, gets the hook input" '[ "$jg" = "1 haiku True True" ]'
 pa() { python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("permissions",{}).get("allow",[])))' "$T/.claude/settings.json"; }
 out=$(pa)
-check "5v judge + review may Read their 4 files only; user rule kept; bundle built" '[ "$(echo "$out" | tr " " "\n" | grep -c "^Read(//")" = 4 ] && [[ "$out" == *"Bash(ls)"* ]] && [[ "$out" == *"stop-rules.txt)"* ]] && grep -q "^--- end: [1-9]" "$STATE_DIR/stop-rules.txt"'
-rv=$(python3 -c 'import json,sys; g=json.load(open(sys.argv[1]))["hooks"]["PostToolUse"]; h=g[0]["hooks"][0]; print(g[0].get("matcher"), h["type"], h["model"], h["if"], "ship-plan.txt" in h["prompt"], "Never repeat the value" in h["prompt"], "at once and read nothing" in h["prompt"])' "$T/.claude/settings.json")
+check "5v judge + review may Read their 5 files only; user rule kept; bundle built" '[ "$(echo "$out" | tr " " "\n" | grep -c "^Read(//")" = 5 ] && [[ "$out" == *"Bash(ls)"* ]] && [[ "$out" == *"stop-rules.txt)"* ]] && grep -q "^--- end: [1-9]" "$STATE_DIR/stop-rules.txt"'
+rv=$(python3 -c 'import json,sys; g=json.load(open(sys.argv[1]))["hooks"]["PostToolUse"]; h=g[0]["hooks"][0]; print(g[0].get("matcher"), h["type"], h["model"], h["if"], "ship-plan.txt" in h["prompt"] and "ship-plan-added.txt" in h["prompt"], "Never repeat the value" in h["prompt"], "at once and read nothing" in h["prompt"])' "$T/.claude/settings.json")
 check "5r privacy review: Bash matcher, agent on haiku, only on ship --plan (+ early exit: if cannot split heredocs), reads the plan, never echoes values" '[ "$rv" = "Bash agent haiku Bash(tools/ship --plan*) True True True" ]'
 JUDGE=0 SKIP_UNITS=1 sh "$HERE/install-continuous-work.sh" >/dev/null 2>&1; out=$(hk)
 check "5q JUDGE=0: judge and review removed, rest kept" '[ "$out" = "PreToolUse:3 SessionStart:1 Stop:2 UserPromptSubmit:1" ]'
