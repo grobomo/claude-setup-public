@@ -291,16 +291,13 @@ def shots(page, mode):
     if not page.query_selector(f"#list {V}:not(:has(.dot))"):
         fail("#209 off: read rows not back")
     # #234: clock button -> recents. take-screenshots.sh seeds 120
-    # old "in chat" rows; opening #4 (the app's own GET) puts it on
+    # old "in chat" rows; opening #8 (the app's own GET) puts it on
     # top. 10 a page; scrolling to the end loads more, stops at 100.
-    # Await the GET, then confirm #4 is on top: a late #2 request
-    # from the back steps above can land after it (CI, slow runner).
-    J = ('async()=>{await (await fetch("api/issue/4")).text();'
+    # #8, not #4: fake-gh has no issue 4 (502, so never recorded).
+    J = ('async()=>{await (await fetch("api/issue/8")).text();'
          'return (await (await fetch("api/recent")).json()).items[0].n}')
-    for _ in range(10):
-        if page.evaluate(J) == 4:
-            break
-        page.wait_for_timeout(500)
+    if page.evaluate(J) != 8:
+        fail("#234 GET api/issue/8 not recorded first")
     rb = page.locator("#recent").bounding_box()
     if rb["width"] < 44 or rb["height"] < 44:
         fail(f"#234 clock button under 44 px: {rb}")
@@ -311,8 +308,8 @@ def shots(page, mode):
         fail("#234 clock button not pressed after tap")
     page.wait_for_selector("#recl li button")
     RL = "#recl li"
-    if not page.inner_text(f"{RL} >> nth=0").startswith("#4 P0 next"):
-        fail("#234 opened issue #4 not first: " + page.inner_text(f"{RL} >> nth=0"))
+    if not page.inner_text(f"{RL} >> nth=0").startswith("#8 long"):
+        fail("#234 opened issue #8 not first: " + page.inner_text(f"{RL} >> nth=0"))
     if page.is_visible("#list"):
         fail("#234 list still shown under recents")
     n0 = page.locator(RL).count()
@@ -331,7 +328,7 @@ def shots(page, mode):
         fail(f"#234 scroll did not stop at 100: {n1} {page.inner_text('#rend')!r}")
     page.click(f"{RL} button >> nth=0")
     page.wait_for_selector("#modal:not([hidden])")
-    if not page.inner_text("#title").startswith("#4"):
+    if not page.inner_text("#title").startswith("#8"):
         fail("#234 recent row did not open its issue")
     page.click("#close"); page.click("#recent")
     if not page.is_visible("#list") or page.is_visible("#recv"):
