@@ -68,6 +68,12 @@ A tap on a status group header in the comms app folds its cards; another tap ope
 
 Test: FD1-FD3 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test folds a group with Enter, checks its cards hide while another group stays, the count and marker show, the fold survives a reload, and a tap opens it again ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
 
+## Lists that grow on scroll say where they end (#234)
+
+The recents view loads 10 rows, then the next 10 when its end comes into view, up to 100. The line under the list always says what is happening: "loading more...", "End of recents (N)", or an empty-state sentence that tells the user how rows get there ("Issues you open, or name as #N in chat, show here."). A blank area at the bottom looks like a stalled load. After each page, check again whether the end is still on screen: on a tall screen a short page never scrolls, so a scroll listener alone would never load page 2. NN/g names two infinite-scroll failures this guards against: users get confused "when there is no indication that additional content is loading", and the "illusion of completeness" (they think the list ended while more is still coming) ([Nielsen Norman Group, Infinite Scrolling](https://www.nngroup.com/articles/infinite-scrolling-tips/), checked 2026-12-12).
+
+Test: RE8 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test taps the clock, checks the opened issue is first and rows are 44 px, scrolls until "End", and checks there are exactly 100 rows ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

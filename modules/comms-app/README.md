@@ -15,6 +15,8 @@ Pin icon (right of each open card): adds the `pinned` label (made on first use),
 
 Unread only (switch above the first card, right side): shows only cards with a red dot, in the Now and pinned blocks too; "Nothing unread" when none are left. Saved per device (#209).
 
+Recents (clock button, left of Unread only): issues you opened in the app or named as #N in a receptionist chat, newest first, 10 at a time, the next 10 when you scroll to the end, 100 at most. Kept on the server (STATE_DIR/recent-issues.json, mode 600), so every device shows the same list; GET /api/recent?page=K (#234).
+
 Scrolling (#214): the title row, the wiki/sketch/chat links and the search bar stay on screen. Settings "Hide search bar while scrolling down" brings back the older behaviour (search shows again when you scroll up, #175).
 ? menu (#241): besides Schedule it has "Activity log" and "Browser live view"; each is left out on its own page (checked by path, since both pages share one body class).
 
