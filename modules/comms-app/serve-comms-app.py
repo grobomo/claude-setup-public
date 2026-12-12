@@ -1347,9 +1347,9 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark list"><h1>Claude todo<span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
-<h2 id="title"></h2><div id="meta"></div><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div><div id="comments"></div><div id="ask"></div>
+<h2 id="title"></h2><div id="mrow"><div id="meta"><b id="mp"></b><b id="ms"></b></div><a id="gh" target="_blank" rel="noopener">view more in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
 <div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div>
 <script src="help.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
@@ -1358,7 +1358,7 @@ CSS = """body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chipon:#2a3a52}
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
 input,textarea,select{font-size:max(16px,1em)!important}
-body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}
+body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}@supports (font:-apple-system-body){@media (hover:none){html{font:-apple-system-body}body{font-size:1em;font-family:sans-serif}}}#textsize{width:100%;min-height:44px}#tsreset{min-height:44px}
 body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px #0005;padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}#totop span{display:none}#totop.wide{width:auto;padding:0 1em;border-radius:1.3em}#totop.wide span{display:inline;margin-right:.4em}body.list h1{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 -.5em;padding:.4em .5em}body.hashelp.list h1{margin-right:-.5em;padding-right:2.9em}body.list.sup #sbar{position:sticky;top:var(--hh,2.6em);z-index:4;background:var(--bg);padding:.3em 0}
 #help{position:fixed;top:.25em;right:.25em;z-index:11;width:1.4em;height:1.4em;font-size:1.6em;line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px #0005;padding:0}body.hashelp h1{margin-right:2.4em}
@@ -1371,7 +1371,7 @@ h1{font-size:1.2em;display:flex;align-items:center}#hicons{flex:1;display:flex;j
 #schart{width:100%;max-width:40em;display:block}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 #cstat{font-size:.8em;opacity:.65;margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere}
 #new,#refresh,#gear{font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
-ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);margin:0;box-shadow:0 .3em .5em -.4em rgba(0,0,0,.4)}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
+ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:#4c4;border:2px solid #4c4;border-radius:.3em;line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:#1d4d23;color:#9d9;border-color:#1d4d23}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:#0004;transition:none}
 .dot{width:.7em;height:.7em;border-radius:50%;background:#d33;flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:.75em;padding:0 .3em;border:1px solid var(--muted);border-radius:.3em;align-self:center}
@@ -1380,7 +1380,7 @@ li.grp{padding:1em .4em .3em;font-weight:bold;font-size:.85em;opacity:.7}
 #box,#newbox,#setbox{background:var(--card);position:absolute;inset:4% 3%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
 padding:0 .8em .8em;border-radius:8px}
 #head,#nhead,#shead{position:sticky;top:0;background:var(--card);padding:.6em 0;border-bottom:1px solid var(--line);z-index:1}
-#head h2,#nhead h2,#shead h2{font-size:1.05em;margin:.2em 0}#meta{color:var(--muted);font-size:.85em;margin:0 0 .2em}#close,#newclose,#setclose{float:right;font-size:1.2em;padding:.2em .7em}
+#head h2,#nhead h2,#shead h2{font-size:1.05em;margin:.2em 0}#mrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.3em 1em;margin:0 0 .2em}#meta{display:flex;gap:1.2em;font-size:1.05em}#gh{white-space:nowrap}#close,#newclose,#setclose{float:right;font-size:1.2em;padding:.2em .7em}
 input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px}
 #newbox input,#newbox textarea,#newbox select{width:100%;font-size:1em;margin:.3em 0;padding:.5em;box-sizing:border-box}
 #newbox label{display:block;margin:.4em 0}textarea{width:100%;font-size:1em;box-sizing:border-box}
@@ -1452,7 +1452,8 @@ function show(d){
  // First load of this rule: cards outside "Needs you" count as read.
  if(!localStorage.getItem("seen2")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem("seen"+i.n,String(i.lc))});localStorage.setItem("seen2","1")}
  var L=$("list"),Pn=$("pins"),Nw=$("nowl"),g;L.textContent="";Pn.textContent="";Nw.textContent="";
- // #145: pinned cards sit in a sticky block on top, list order kept
+ // #145: pinned cards sit in a block on top of the list; #175: it
+ // scrolls with the list (not sticky), list order kept
  var pd=d.filter(function(i){return i.pin});Pn.hidden=!pd.length;if(pd.length)Pn.appendChild(el("li","grp","Pinned"));
  // #145 (506): a pinned card also sits in the list, hidden until a
  // search; while searching the pinned block hides (filter()).
@@ -1498,11 +1499,11 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
 var SHOW=5,MORE=0,LOADING=false,KEEPB=null;
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
 function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;
- if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("meta").textContent="";$("ask").textContent=""}
+ if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").textContent="";$("ms").textContent="";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
- $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;$("meta").textContent="P"+d.p+" - "+d.status;
+ $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;$("mp").textContent="P"+d.p;$("ms").textContent=d.status;
  MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+tm(c.at)));
  x.appendChild(links(c.body));
@@ -1665,6 +1666,12 @@ b.innerHTML='<span>back to top</span>'+b.innerHTML;
 // #175: direction with an 8 px dead zone (headroom.js tolerance)
 var Y=scrollY,B=document.body,h=document.querySelector("body.list h1");
 function hh(){if(h)B.style.setProperty("--hh",h.offsetHeight+"px")}
+// #182: default follows the phone text size (CSS); the slider is an
+// override saved on this phone; the button goes back to the phone size
+var z=localStorage.getItem("textsize"),r=document.getElementById("textsize"),x=document.getElementById("tsreset");if(z)B.style.fontSize=z+"px";
+function cur(){if(r)r.value=Math.round(parseFloat(getComputedStyle(B).fontSize))}cur();
+if(r)r.oninput=function(){B.style.fontSize=this.value+"px";localStorage.setItem("textsize",this.value);hh()};
+if(x)x.onclick=function(){localStorage.removeItem("textsize");B.style.fontSize="";cur();hh()};
 function s(){var y=scrollY,d=y-Y;b.hidden=y<300;if(y<=0){d=-1}else if(Math.abs(d)<8)return;
 Y=y;b.classList.toggle("wide",d<0);B.classList.toggle("sup",d<0&&y>0)}
 b.onclick=function(){scrollTo({top:0,behavior:"smooth"})};
@@ -1810,7 +1817,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" data-repo="{repo}" class="dark chat"><header id="chathdr"><h1>Receptionist<span id="hicons"><button id="newchat" title="New chat" aria-label="New chat">+</button><button id="gear" title="Settings"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1>
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label></div></div>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
 <div id="chatlog"></div><div id="cfoot"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
 <button id="qsend">Ask</button><p id="msg"></p></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 

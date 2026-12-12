@@ -275,8 +275,25 @@ def shots(page, mode):
     page.goto(base + "/"); page.wait_for_selector("#list li")
     f = page.evaluate("getComputedStyle(document."
                       "getElementById('sq')).fontSize")
-    if float(f[:-2]) < 16 or page.query_selector("#textsize"):
+    if float(f[:-2]) < 16:
         raise SystemExit("#182 search box size: %r" % f)
+    # #182: slider override applies, survives a reload; the
+    # button goes back to the default size and forgets it.
+    page.click("#gear")
+    page.evaluate("""(r=>{r.value=21;r.dispatchEvent(
+      new Event('input'))})(document.getElementById('textsize'))""")
+    snap("4b-text-size")
+    page.reload(); page.wait_for_selector("#list li")
+    f = page.evaluate("""[getComputedStyle(document.body).fontSize,
+      document.getElementById('textsize').value]""")
+    if f != ["21px", "21"]:
+        raise SystemExit("#182 slider size wrong: %r" % f)
+    page.click("#gear"); page.click("#tsreset")
+    f = page.evaluate("""[getComputedStyle(document.body).fontSize,
+      localStorage.getItem('textsize')]""")
+    if f != ["17px", None]:
+        raise SystemExit("#182 reset wrong: %r" % f)
+    page.click("#setclose")
     # #95: list made tall so it scrolls; button must appear, then
     # a tap must bring the page back to the top.
     page.goto(base + "/"); page.wait_for_selector("#list li")

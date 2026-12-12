@@ -2083,3 +2083,6 @@ Auto-growing a text box sets its height from `scrollHeight`; if the box is still
 
 ## All tests failing means the setup, not the change (#189)
 **Lesson:** A scratch copy of the comms app failed 293 of 308 tests: the server imports `../agent-firewall`, which the copy lacked. Run the server by hand to see the real error before reading test output. Check: start it once and read the traceback.
+
+## A comment does not clear the Queued check (#175)
+**Lesson:** The Stop hook blocks a WAITING stop while any card is in Queued; it reads the board, not comments. A card that only waits on a running ship belongs in Now (active pipeline work), or the wait should be spent on a check like `gh run watch ID --exit-status`. Also: the board keeps one card in Now, so moving a second card there sends the first back to Queued.

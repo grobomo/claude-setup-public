@@ -68,7 +68,10 @@ check "SR8 phone shows the last list at once, then updates (#86)" 'J=$(curl -s $
 check "SR5 x in gray circle clears search, shown only with text (#86)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<button id=\"sclr\" title=\"Clear search\" aria-label=\"Clear search\" hidden>"* && "$C" == *"#sclr{position:absolute;right:"*"border-radius:50%;background:#888"* && "$C" == *"#sq::-webkit-search-cancel-button{-webkit-appearance:none"* && "$J" == *"\$(\"sclr\").onclick=function(){\$(\"sq\").value=\"\";filter();\$(\"sq\").focus()}"* && "$J" == *"\$(\"sclr\").hidden=!\$(\"sq\").value"* ]]'
 check "GS1 gear icon right of +, same style (#88)" 'P=$(curl -s $U/); [[ "$P" == *"+</button><button id=\"gear\" title=\"Settings\"><svg"* ]] && curl -s $U/app.css | grep -q "#new,#refresh,#gear{font-size:1.6em"'
 check "PZ1 main page: pinch-zoom blocked again, swipes kept (#182)" 'C=$(curl -s $U/app.css); P=$(curl -s $U/); [[ "$C" == *"html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}"* && "$C" != *"pinch-zoom"* && "$P" != *"maximum-scale"* ]]'
-check "TS3 text boxes at least 16 px; text size slider removed (#182)" 'C=$(curl -s $U/app.css); P=$(curl -s $U/); J=$(curl -s $U/top.js); [[ "$C" == *"input,textarea,select{font-size:max(16px,1em)!important}"* && "$P" != *"textsize"* && "$J" != *"textsize"* ]]'
+check "TS3 text boxes at least 16 px (#182)" 'C=$(curl -s $U/app.css); [[ "$C" == *"input,textarea,select{font-size:max(16px,1em)!important}"* ]]'
+check "TS4 default follows phone text size, touch Safari only (#182)" 'C=$(curl -s $U/app.css); [[ "$C" == *"@supports (font:-apple-system-body){@media (hover:none){html{font:-apple-system-body}body{font-size:1em;"* ]]'
+check "TS5 slider + follow-phone button in both settings (#182)" 'L="<label>Text size <input type=\"range\" id=\"textsize\" min=\"13\" max=\"27\" step=\"1\"></label><button id=\"tsreset\">"; [[ "$(curl -s $U/)" == *"$L"* && "$(curl -s $U/chat)" == *"$L"* ]]'
+check "TS6 top.js: saved size applied, saved on slide, reset clears (#182)" 'J=$(curl -s $U/top.js); [[ "$J" == *"if(z)B.style.fontSize=z+\"px\""* && "$J" == *"localStorage.setItem(\"textsize\",this.value)"* && "$J" == *"localStorage.removeItem(\"textsize\");B.style.fontSize=\"\""* ]]'
 check "NW1 Now list above pinned block (#186)" 'P=$(curl -s $U/); [[ "$P" == *"<ul id=\"nowl\" hidden></ul><ul id=\"pins\""* ]]'
 check "NW2 Now rows go to nowl, hidden on search (#186)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var nw=i.status==\"Now\";if(nw)"* && "$J" == *"row(i,L,pin||nw)"* && "$J" == *"\$(\"nowl\").hidden=!!q||"* ]]'
 check "GS2 settings sheet: conversation view switch, hidden at start" 'curl -s $U/ | grep -q "<div id=\"setmodal\" hidden>.*<input type=\"checkbox\" id=\"convview\">"'
@@ -108,7 +111,8 @@ out=$(curl -s $U/api/issue/2 | python3 -c "import json,sys; d=json.load(sys.stdi
 check "MR1 issue API: priority + board status (#189)" '[ "$out" = "3 Waiting on user" ]'
 out=$(curl -s $U/api/issue/8 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
 check "MR2 label P1, not on board -> Queued (#189)" '[ "$out" = "1 Queued" ]'
-check "MR3 row in sticky header, filled on load (#189)" 'echo "$page" | grep -q "<h2 id=\"title\"></h2><div id=\"meta\"></div>" && curl -s $U/app.js | grep -qF "\$(\"meta\").textContent=\"P\"+d.p+\" - \"+d.status"'
+check "MR3 one row: P, status, link on the right (#189)" 'echo "$page" | grep -q "<div id=\"mrow\"><div id=\"meta\"><b id=\"mp\"></b><b id=\"ms\"></b></div><a id=\"gh\"" && curl -s $U/app.js | grep -qF "\$(\"mp\").textContent=\"P\"+d.p;\$(\"ms\").textContent=d.status;"'
+check "MR4 row spread, bigger text (#189)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#mrow{display:flex;flex-wrap:wrap;justify-content:space-between"* && "$C" == *"#meta{display:flex;gap:1.2em;font-size:1.05em}"* ]]'
 lm() { python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; print(d[\"total\"], len(c), c[0][\"body\"], c[-1][\"body\"])"; }
 out=$(curl -s "$U/api/issue/8" | lm)
 check "LE1 default: last 5 of 151, total from all pages (#124)" '[ "$out" = "151 5 m145 m149" ]'
@@ -703,7 +707,7 @@ import json,sys
 d=json.load(sys.stdin); r=d if isinstance(d,list) else d[\"items\"]
 p={i[\"n\"]:i[\"pin\"] for i in r}
 assert p[1] is True and not any(v for k,v in p.items() if k!=1), p"'
-check "PN6 page: #pins above #list, pin button + sticky CSS" 'curl -s $U/ | grep -q "<ul id=\"pins\" hidden></ul><ul id=\"list\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"function pinb"* && "$J" == *"api/pin"* ]] && curl -s $U/app.css | grep -q "#pins{position:sticky"'
+check "PN6 page: #pins above #list, pin button; block scrolls, not sticky (#175)" 'curl -s $U/ | grep -q "<ul id=\"pins\" hidden></ul><ul id=\"list\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"function pinb"* && "$J" == *"api/pin"* ]] && curl -s $U/app.css | grep -qF "#pins{border-bottom:1px solid var(--line);margin:0}" && ! curl -s $U/app.css | grep -q "#pins{[^}]*sticky"'
 check "CJ1 chat.js add(): append not inside a // comment (#144)" 'J=$(curl -s $U/chat.js); [[ "$J" == *$'"'"'\n$("chatlog").appendChild(d);d.scrollIntoView()}'"'"'* && "$J" != *'"'"'below$("chatlog")'"'"'* ]]'
 check "CJ2 served JS: no // comment with code after it on the line (#144)" 'for f in app.js help.js chat.js top.js; do curl -s $U/$f; echo; done | python3 -c "import re,sys; b=[l[-70:] for l in sys.stdin.read().split(chr(10)) if re.search(r\"(?<![:\\\\])// .*[;}]\\s*$\", l)]; assert not b, b"'
 check "OL1 chat #N opens the todo card, not GitHub (#146)" 'C=$(curl -s $U/chat.js); [[ "$C" == *"a.href=\"./?open=\"+m[1]"* && "$C" == *"parent.postMessage({open:n},location.origin)"* && "$C" != *"github.com/\"+R"* ]]'
