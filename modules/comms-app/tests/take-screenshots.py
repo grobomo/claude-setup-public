@@ -855,19 +855,28 @@ def shots(page, mode):
     page.click("#chattab", timeout=5000)
     page.wait_for_selector("#chatpanel", state="hidden")
     page.click("#close")
-    # #215: x hides the chat button (kept after reload), _ does not,
-    # "Open chat" in the ? menu brings it back.
-    page.click("#chattab"); page.click("#cpx")
+    # #215 v3: the chat window has no x; the Settings box hides the
+    # chat button (kept after reload), "Open chat" still works.
+    page.click("#chattab")
+    if page.locator("#cpx").count():
+        fail("#215 chat window still has an x")
+    snap("18a-chat-window-no-x")
+    page.click("#cpmin")
+    page.click("#help"); page.click("#hset")
+    page.uncheck("#chatbtn"); snap("18b-setting-chat-button-off")
+    page.click("#setclose")
     page.wait_for_selector("#chattab", state="hidden")
     page.reload(); page.wait_for_selector("#list li")
     if page.is_visible("#chattab"):
-        fail("#215 chat button back after reload despite x")
+        fail("#215 chat button back after reload despite the setting")
     snap("18-chat-button-hidden")
     page.click("#help"); page.click("#hchat")
     page.wait_for_selector("#chatpanel", state="visible")
-    if not page.is_visible("#chattab"):
-        fail("#215 Open chat did not bring the button back")
     page.click("#cpmin")
+    page.click("#help"); page.click("#hset"); page.check("#chatbtn")
+    page.click("#setclose")
+    if not page.is_visible("#chattab"):
+        fail("#215 setting did not bring the button back")
     page.click("#help"); page.click("#hset"); page.click("#help", timeout=5000)
     page.click("#help"); page.click("#setclose")
     for p in ("chat", "sketch", "stats", "schedule"):
