@@ -2279,3 +2279,6 @@ The handoff and a status post said the old scan job was removed in 8a32a79; that
 
 ## Run shellcheck in the wip folder before staging (#183)
 Twice in one day, scripts staged from a wip folder failed the ship's shellcheck gate (#48 test, #183 scripts). The fix each time was small (quotes, a documented disable line), but it cost a full ship attempt. **Lesson:** run the CI shellcheck lines on wip files before copying them into the repo; staging is not the place to find lint.
+
+## Read a number from its source right before posting it (#233)
+A reply on #233 said 4 L1 runs; the log showed 14, and a correction had to follow. The figure came from memory of an earlier, partial count. Same family as the SHA lesson (#205): anything checkable in a post (count, SHA, time) is copied from command output in the same turn, not recalled. **Lesson:** run the count, paste its output next to the draft, then write the number. Check: every number in the draft has a matching line of command output above it.

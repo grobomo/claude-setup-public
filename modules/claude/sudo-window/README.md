@@ -135,6 +135,11 @@ that exits non-zero, or a STOPPED run (a failed gsu-check is a
 normal gate). Claude then writes a fix plan and asks you for a
 new yes. It never runs anything itself.
 
+Runs that end without a step result count as failed too (#231):
+a step killed or cancelled mid-way (its `Script done` line has a
+non-zero code and no `== step N exit` follows), or a run with no
+audit whose log has not changed for 30 min (`GSU_STALE_SECS`).
+
     sh install-watch-gsu-runs.sh        install or update
     sh install-watch-gsu-runs.sh undo   remove
 

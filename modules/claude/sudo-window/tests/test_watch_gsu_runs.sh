@@ -39,6 +39,20 @@ mk 20261209-150000 '== step 1 (gsu-run): x\n== step 1 exit 1\n'
 run; rc=$?
 check "W7 queue fails: exit 1, run not marked seen" '[ $rc -eq 1 ] && ! grep -q 20261209-150000 "$T/st/gsu-watch-seen"'
 
+# #231: a run killed mid-step writes no step result.
+printf '#!/bin/sh\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
+: > "$T/q"
+mk 20261209-160000 '== step 1 (gsu-ask): login\nScript done on 2026-12-09 16:01:00-06:00 [COMMAND_EXIT_CODE="1"]\n'
+run; check "W8 ask killed (Script done 1, no step exit): queued" 'grep -q "20261209-160000 failed: run ended during step 1 (exit 1" "$T/q"'
+mk 20261209-170000 '== step 1 (gsu-ask): login\nScript done on x [COMMAND_EXIT_CODE="1"]\n== step 1 exit 1\n' done-marker
+run; check "W9 ask failed normally: named by its step exit" 'grep -q "20261209-170000 failed: step 1 exit 1$" "$T/q"'
+mk 20261209-180000 '== step 1 (gsu-ask): login\nScript done on x [COMMAND_EXIT_CODE="0"]\n== step 1 exit 0\n' done-marker
+run; check "W10 ask ok: nothing queued" '! grep -q 20261209-180000 "$T/q"'
+mk 20261209-190000 '== step 1 (gsu-run): sleep 5\n'
+run; check "W11 fresh unfinished run: not queued" '! grep -q 20261209-190000 "$T/q"'
+touch -d '-31 minutes' "$T/log/20261209-190000/run.log"
+run; check "W12 no audit, log quiet 31 min: queued" 'grep -q "20261209-190000 failed: no result: no audit and the log unchanged for 31 min" "$T/q"'
+
 # Installer (#97): units written, no systemctl (NO_SYSTEMCTL=1).
 I=$(cd "$(dirname "$0")/.." && pwd)/install-watch-gsu-runs.sh
 U=$T/units; N=claude-watch-gsu-runs

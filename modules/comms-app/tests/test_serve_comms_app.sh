@@ -41,7 +41,7 @@ j = lambda n, p, s, f, r="success": dict(job=n, scope="user", period=p, secs=s, 
 print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), j("<b>x", "daily 07:00", 86400, False)], "missing": ["ghost.timer"]}))
 C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
-export GH_NEW=$T/gh_new GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
+export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
 U=http://127.0.0.1:18089
@@ -860,5 +860,16 @@ r=m.audit_read(); assert [e['action'] for e in r]==['react','new'], r
 assert r[1]['who']=='guest' and 'n' not in r[1], r
 print('ok')" 2>&1)
 check "AL7 names: wg file + private override; 90-day prune; bool n dropped (#177)" '[ "$out" = ok ]'
+# #187: browser live view (frames from control-browser.py live)
+L=$T/live; mkdir -p "$L"
+lj=$(curl -s $U/live.json); lc=$(curl -s -o /dev/null -w '%{http_code}' $U/live.jpg)
+check "BL1 no frame: off, age null, live.jpg 404 (#187)" '[ "$lj" = "{\"url\": \"\", \"age\": null, \"off\": true}" ] && [ "$lc" = 404 ]'
+printf '\377\330\377FRAME' > "$L/live.jpg"; echo '{"url": "https://example.org/<x>"}' > "$L/live.json"
+lj=$(curl -s $U/live.json); lt=$(curl -s -o "$T/got.jpg" -w '%{content_type}' $U/live.jpg)
+check "BL2 fresh frame: on, url, same bytes, image/jpeg (#187)" '[[ "$lj" == *"\"url\": \"https://example.org/<x>\""* && "$lj" == *"\"off\": false"* ]] && cmp -s "$T/got.jpg" "$L/live.jpg" && [ "$lt" = image/jpeg ]'
+touch -d '-20 seconds' "$L/live.jpg"; lj=$(curl -s $U/live.json)
+check "BL3 frame older than 15 s: off (#187)" '[[ "$lj" == *"\"off\": true"* ]]'
+lp=$(curl -s $U/live); ls_=$(curl -s $U/live.js); pg0=$(curl -s $U/)
+check "BL4 /live is view-only: no form/input/button, JS only GETs; settings links it (#187)" '[[ "$lp" == *"<img id=\"limg\""* && "$lp" != *"<form"* && "$lp" != *"<input"* && "$lp" != *"<button"* && "$ls_" != *"POST"* && "$ls_" != *"addEventListener"* && "$pg0" == *"<a id=\"livelink\" href=\"live\">"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

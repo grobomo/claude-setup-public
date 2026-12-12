@@ -4,6 +4,10 @@ Claude at once (#97). Read-only on the log; never runs anything.
 
 A run fails when a step that is not a gsu-check exits non-zero, or
 when the run was STOPPED. A gsu-check exiting 1 is a normal gate.
+A run killed mid-step writes no step result (#231): it fails when
+a gsu-ask's "Script done" line has a non-zero code and no step exit
+follows, or when it has no audit.md and its log has not changed for
+GSU_STALE_SECS (1800; a gsu window closes long before that).
 Each run folder is reported at most once (state file).
 
 Env: GSU_LOGROOT (default /var/log/claude-sudo-window), SECRETARY
@@ -14,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("GSU_LOGROOT", "/var/log/claude-sudo-window")
@@ -22,23 +27,32 @@ STATE = os.path.join(os.environ.get("STATE_DIR", os.path.expanduser(
     "~/.local/state/claude-setup")), "gsu-watch-seen")
 STEP = re.compile(r"^== step (\d+) \(([\w-]+)[^)]*\): ")
 EXIT = re.compile(r"^== step (\d+) exit (\d+)")
+DONE = re.compile(r'^Script done .*COMMAND_EXIT_CODE="(\d+)"')
+STALE = int(os.environ.get("GSU_STALE_SECS", "1800"))
 TAIL = 30
 
 
 def failure(lines):
     """-> text naming the failed step, or None."""
-    kind = {}
+    kind, step, aborted = {}, None, None
     for l in lines:
         m = STEP.match(l)
         if m:
             kind[m.group(1)] = m.group(2)
+            step = m.group(1)
             continue
         m = EXIT.match(l)
-        if m and m.group(2) != "0" and kind.get(m.group(1)) != "gsu-check":
-            return f"step {m.group(1)} exit {m.group(2)}"
+        if m:
+            aborted = None  # the step reported its result
+            if m.group(2) != "0" and kind.get(m.group(1)) != "gsu-check":
+                return f"step {m.group(1)} exit {m.group(2)}"
+            continue
+        m = DONE.match(l)
+        if m and m.group(1) != "0":
+            aborted = f"run ended during step {step} (exit {m.group(1)}, no step result: aborted?)"
         if l.startswith("== STOPPED"):
             return l[3:].strip()
-    return None
+    return aborted
 
 
 def main():
@@ -59,6 +73,13 @@ def main():
             continue
         done = os.path.exists(os.path.join(d, "audit.md"))
         bad = failure(lines)
+        if not bad and not done:
+            try:
+                age = time.time() - os.path.getmtime(os.path.join(d, "run.log"))
+            except OSError:
+                age = 0
+            if age > STALE:
+                bad = f"no result: no audit and the log unchanged for {int(age // 60)} min (killed or closed?)"
         if not bad:
             if done:
                 seen.add(run)

@@ -127,6 +127,11 @@ CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'sel
 # phone, never fetched); without img-src the browser blocks it.
 # #143: every page with help.js (the feedback form) previews too.
 PAGE_CSP = CSP + "; img-src 'self' blob: data:"
+# #187: frames of the browser container (control-browser.py
+# live DIR). View-only: the page only shows a picture.
+LIVE_DIR = os.environ.get("COMMS_LIVE_DIR") or os.path.expanduser(
+    "~/.local/state/claude-setup/browser/live")
+LIVE_STALE = 15  # seconds without a frame = "Browser off"
 # #69 c: private copy of the wiki (static HTML from modules/wiki-viewer),
 # only reachable where this app is (the WireGuard address).
 WIKI = os.environ.get("WIKI_HTML", os.path.expanduser("~/.local/share/claude-setup/wiki-html"))
@@ -974,6 +979,21 @@ def activity_page():
                                 rows=rows or '<tr><td colspan="5">nothing yet</td></tr>')
 
 
+def live_state(now=None):
+    """#187: {url, age, off} of the newest browser frame."""
+    now = time.time() if now is None else now
+    try:
+        age = now - os.stat(os.path.join(LIVE_DIR, "live.jpg")).st_mtime
+    except OSError:
+        return {"url": "", "age": None, "off": True}
+    try:
+        with open(os.path.join(LIVE_DIR, "live.json"), encoding="utf-8") as f:
+            url = str(json.load(f).get("url", ""))[:500]
+    except (OSError, ValueError, AttributeError):
+        url = ""
+    return {"url": url, "age": int(age), "off": age > LIVE_STALE}
+
+
 def record_active(now=None):
     """#139: mark this minute (server local time) as one the user spent
     in the app. File: {"YYYY-MM-DD": [minute of day, ...]}, last 60 days,
@@ -1567,7 +1587,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark list"><h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><span id="mp"></span><span id="ms"></span></div><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -2093,6 +2113,33 @@ STATS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <svg id="schart" viewBox="0 0 {w} {vh}" role="img" aria-label="Minutes per day">{bars}</svg>
 <table id="stab"><tr><th>day</th><th>min</th><th>app</th><th>gsu</th><th>runs</th><th>acts</th></tr>{rows}</table>
 <script src="help.js"></script></body></html>"""
+LIVE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Browser live</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark stats"><h1>Browser live</h1><a href="./">&lt; todos</a>
+<p>What Claude's browser shows now (#187). View only: nothing here can click or type.</p>
+<p id="lstat">loading</p><p id="lurl"></p><img id="limg" alt="browser screen" hidden>
+<script src="live.js"></script><script src="help.js"></script></body></html>"""
+LIVE_JS = r"""(() => {
+const st = document.getElementById("lstat"), u = document.getElementById("lurl"),
+  im = document.getElementById("limg");
+let last = null;
+async function tick() {
+  try {
+    const r = await fetch("live.json", {cache: "no-store"});
+    const d = await r.json();
+    u.textContent = d.url || "";
+    if (d.off) { st.textContent = d.age == null ? "Browser off (no frames yet)"
+      : "Browser off (last frame " + d.age + " s ago)"; }
+    else { st.textContent = "Live, updated " + d.age + " s ago"; }
+    const key = d.url + "|" + (Date.now() / 1000 - d.age | 0);
+    if (d.age != null && key !== last) { last = key; im.src = "live.jpg?t=" + Date.now(); im.hidden = false; }
+  } catch (e) { st.textContent = "Cannot reach the app"; }
+}
+tick(); setInterval(tick, 1000);
+})();
+"""
 ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -2198,6 +2245,18 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, stats_page(), "text/html", csp=PAGE_CSP)
             if p == "/activity":  # #177
                 return self.out(200, activity_page(), "text/html", csp=PAGE_CSP)
+            if p == "/live":  # #187
+                return self.out(200, LIVE_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
+            if p == "/live.js":
+                return self.out(200, LIVE_JS, "text/javascript")
+            if p == "/live.json":
+                return self.out(200, json.dumps(live_state()))
+            if p == "/live.jpg":
+                try:
+                    with open(os.path.join(LIVE_DIR, "live.jpg"), "rb") as f:
+                        return self.out(200, f.read(), "image/jpeg")
+                except OSError:
+                    return self.out(404, "no frame", "text/plain")
             if p == "/schedule":  # #193 step 2
                 return self.out(200, schedule_page(), "text/html", csp=PAGE_CSP)
             if p == "/chat":
