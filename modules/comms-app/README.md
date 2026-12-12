@@ -46,6 +46,17 @@ Log: `journalctl --user -u comms-app` has one line per request:
 `comms-app: GET /api/list 200 35ms` (method, path without query,
 status, time; never bodies or the token, #103).
 
+Authors (#190): every post starts with `[name] `, from the
+poster's VPN address. Map in an untracked file:
+
+    D=~/.config/claude-setup
+    F=$D/comms-people.env
+    L='COMMS_PEOPLE="ADDR=user1"'
+    echo "$L" > "$F"
+
+No map: everyone is user1. Unknown address: guest. The details
+view shows the name; you can edit only your own messages.
+
 Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI).
 
 Approve buttons (#68): set in comms-app.env

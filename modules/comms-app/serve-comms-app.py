@@ -62,6 +62,45 @@ OLD_QUEUED = ("", "inbox", "next", "backlog", "queued")
 def norm_status(s):
     """#141: Inbox, Next, Backlog and no status all show as Queued."""
     return "Queued" if (s or "").lower() in OLD_QUEUED else s
+def load_people():
+    """#190: "ADDR=name ADDR=name" from COMMS_PEOPLE or
+    ~/.config/claude-setup/comms-people.env (private, untracked).
+    Empty map: everyone is user1 (one person today)."""
+    raw = os.environ.get("COMMS_PEOPLE")
+    if raw is None:
+        try:
+            with open(os.path.expanduser("~/.config/claude-setup/comms-people.env"),
+                      encoding="utf-8") as f:
+                raw = " ".join(l.split("=", 1)[1].strip().strip('"') for l in f
+                               if l.startswith("COMMS_PEOPLE="))
+        except OSError:
+            raw = ""
+    out = {}
+    for pair in raw.split():
+        a, _, n = pair.partition("=")
+        if a and re.fullmatch(r"[a-z][a-z0-9-]{0,20}", n) and n != "claude":
+            out[a] = n
+    return out
+PEOPLE = load_people()
+TAG = re.compile(r"\[([a-z][a-z0-9-]{0,20})\] ?")
+def who_posts(addr):
+    """#190: the poster's name, from the VPN address only."""
+    return PEOPLE.get(addr, "guest") if PEOPLE else "user1"
+def tagged(addr, text):
+    """#190: the server's tag goes first; a typed tag stays text."""
+    return f"[{who_posts(addr)}] {text}"
+def author_of(body):
+    """#190: claude, the FIRST leading tag, or user1 (old text)."""
+    if is_claude(body):
+        return "claude"
+    m = TAG.match(ASK.sub("", body or "").lstrip())
+    return m.group(1) if m else "user1"
+def untag(body):
+    """#190: cut the first leading tag (shown as a label instead)."""
+    return body if is_claude(body) else TAG.sub("", body, count=1) if TAG.match(body) else body
+def shown_status(s, ask):
+    """#189 c: the name people see; the list groups by the same rule."""
+    return "Needs you" if ask or s == "Waiting on user" else s
 # GitHub's reaction names (docs.github.com/en/rest/reactions)
 REACTIONS = ("+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes")
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
@@ -225,7 +264,7 @@ def commit_image(b64, kind, jpeg_ok=False):
 PICS_MAX = 5   # #120: pictures per message
 
 
-def save_picture(num, b64s, text):
+def save_picture(num, b64s, text, addr=""):
     """#120: commit the pictures (1 to PICS_MAX), then ONE comment on
     issue num with the text and every image. All are checked before
     any is committed, so a bad one stores nothing.
@@ -238,7 +277,7 @@ def save_picture(num, b64s, text):
     code, urls = commit_pictures(b64s)
     if code != 200:
         return code, urls
-    body = (text + "\n\n" if text else "") + pics_md(urls)
+    body = tagged(addr, (text + "\n\n" if text else "") + pics_md(urls))
     gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f", "body=" + body)
     return 200, urls[0]
 
@@ -1303,17 +1342,19 @@ def issue(n, show=5):
                "id": c.get("id"), "re": re_(c), "url": c.get("html_url") or ""} for c in cs]
     last = items[-show:]
     ask, k, tot = pending_ask([c["body"] for c in reversed(items)])
-    for c in last:
-        c["body"] = ASK.sub("", c["body"]).strip()
+    for c in last:  # #190: who wrote it; the tag becomes a label
+        c["author"] = author_of(c["body"])
+        c["body"] = untag(ASK.sub("", c["body"]).strip())
     return {"n": n, "title": i["title"], "url": i["html_url"], "comments": last, "ask": ask, "q": [k, tot],
             "total": len(items),
-            # #189: read-only row under the title
-            "status": norm_status(board(full=True).get(n, "")), "p": prio(i.get("labels", []), i),
+            # #189: read-only row under the title; #189 c: same name
+            # as the list ("Needs you" = open question or Waiting)
+            "status": shown_status(norm_status(board(full=True).get(n, "")), ask), "p": prio(i.get("labels", []), i),
             # #164: Verify card -> "Good, close it" suggestion
             "verify": board(full=True).get(n) == "Verify"}
 
 
-def edit_or_delete(delete, d):
+def edit_or_delete(delete, d, addr=""):
     """#102: edit or delete the user's own message on issue n. Claude's
     messages ("[claude]") are refused; the comment must belong to issue
     n (checked on GitHub, not trusted from the page). The first post
@@ -1331,12 +1372,12 @@ def edit_or_delete(delete, d):
         cur = gh(url) or {}
         if cid != "body" and not str(cur.get("issue_url", "")).endswith(f"/issues/{num}"):
             return 400, {"error": "not on this issue"}
-        if is_claude(cur.get("body")):
+        if author_of(cur.get("body")) != who_posts(addr):  # #190: claude too
             return 400, {"error": "only your own messages"}
         if delete:
             gh("-X", "DELETE", url)
         else:
-            gh("-X", "PATCH", url, "-f", "body=" + body[:10000])
+            gh("-X", "PATCH", url, "-f", "body=" + tagged(addr, body[:10000]))
     except RuntimeError as e:
         return 502, {"error": str(e)}
     return 200, {"ok": True}
@@ -1505,7 +1546,7 @@ function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textConten
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;$("mp").textContent="P"+d.p;$("ms").textContent=d.status;
  MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
- d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",c.who+" "+tm(c.at)));
+ d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",(c.author||c.who)+" "+tm(c.at)));
  x.appendChild(links(c.body));
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0],b,r[1])};R.appendChild(b)});
@@ -1996,7 +2037,8 @@ class H(http.server.BaseHTTPRequestHandler):
             try:
                 # "pngs": list (#120, up to 5); "png": one (older pages)
                 pics = d["pngs"] if "pngs" in d else [str(d.get("png", ""))]
-                code, msg = save_picture(d.get("n"), pics, str(d.get("text", "")))
+                code, msg = save_picture(d.get("n"), pics, str(d.get("text", "")),
+                                         self.client_address[0])
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
             if code == 200:
@@ -2026,6 +2068,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.out(code, json.dumps({"error": urls}))
                 body = (body + "\n\n" if body.strip() else "") + pics_md(urls)
             try:
+                body = tagged(self.client_address[0], body)  # #190
                 r = gh("-X", "POST", f"repos/{REPO}/issues", "-f", "title=" + title, "-f", "body=" + body,
                        "-f", "labels[]=" + proj)
             except RuntimeError as e:
@@ -2047,7 +2090,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(502, json.dumps({"error": f"#{n} made, priority not set: {e}"}))
             return self.out(200, json.dumps({"ok": True, "n": n}))
         if self.path in ("/api/edit", "/api/delete"):  # #102: ... menu
-            code, res = edit_or_delete(self.path == "/api/delete", d)
+            code, res = edit_or_delete(self.path == "/api/delete", d, self.client_address[0])
             return self.out(code, json.dumps(res))
         if self.path == "/api/pin":  # #145
             num, on = d.get("n"), d.get("on")
@@ -2075,7 +2118,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if not text or not isinstance(num, int) or is_claude(text):
             return self.out(400, '{"error":"empty"}')
         try:
-            gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f", "body=" + text[:10000])
+            gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f",
+               "body=" + tagged(self.client_address[0], text[:10000]))  # #190
         except RuntimeError as e:
             return self.out(502, json.dumps({"error": str(e)}))
         mark_answered(num)

@@ -19,7 +19,7 @@ import json, os, re, statistics, subprocess, sys
 from datetime import datetime, timedelta, timezone
 
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
-QPRE = re.compile(r"^q\d+/\d+:\s*")
+QPRE = re.compile(r"^(\[[a-z][a-z0-9-]{0,20}\] )?(q\d+/\d+:\s*)?")  # #190 author tag
 W = 38
 
 

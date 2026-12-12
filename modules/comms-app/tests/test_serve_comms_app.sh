@@ -34,7 +34,7 @@ C
 chmod +x "$T/claude"; mkdir -p "$T/wmd/decisions"; echo "# A" > "$T/wmd/a.md"; echo "# D" > "$T/wmd/decisions/0001-x.md"; echo bin > "$T/wmd/x.sh"
 export CLAUDE_BIN=$T/claude CL_ARGS=$T/cl_args SCOPE_CMD='' RECEPTION_DIR=$T/rec WIKI_MD=$T/wmd
 export SECRETARY=$T/sec SEC_ARGS=$T/sec_args SKETCH_REPO=p/q
-export GH_NEW=$T/gh_new GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
+export GH_NEW=$T/gh_new GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted COMMS_PEOPLE='' CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
 U=http://127.0.0.1:18089
@@ -108,9 +108,18 @@ check "2b modal header: close + title + link in one sticky block" 'echo "$page" 
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"no\"]"'
 out=$(curl -s $U/api/issue/2 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
-check "MR1 issue API: priority + board status (#189)" '[ "$out" = "3 Waiting on user" ]'
+check "MR1 issue API: priority + status; Waiting reads Needs you like the list (#189)" '[ "$out" = "3 Needs you" ]'
 out=$(curl -s $U/api/issue/8 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
 check "MR2 label P1, not on board -> Queued (#189)" '[ "$out" = "1 Queued" ]'
+out=$(curl -s $U/api/issue/11 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"status\"])")
+check "MR5 open question (not Waiting) also reads Needs you (#189)" '[ "$out" = "Needs you" ]'
+out=$(curl -s $U/api/issue/12 | python3 -c "import json,sys; print(\" | \".join(c[\"author\"]+\":\"+c[\"body\"] for c in json.load(sys.stdin)[\"comments\"]))")
+check "AU1 author per message, first tag wins and is cut (#190)" '[ "$out" = "user2:[user1] hi | claude:[claude] [user1] q | user1:old | guest:x" ]'
+check "AU2 details label shows the author (#190)" 'curl -s $U/app.js | grep -qF "el(\"small\",\"\",(c.author||c.who)+\" \"+tm(c.at))"'
+out=$(COMMS_PEOPLE="10.0.0.2=user1 10.0.0.3=user2 10.0.0.4=claude" STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+print(m.tagged('10.0.0.3','[user1] hi'), '|', m.who_posts('10.0.0.9'), '|', m.who_posts('10.0.0.4'), '|', m.author_of(m.tagged('10.0.0.3','[user1] hi')))" "$S" 2>&1)
+check "AU3 map: address -> name; unknown -> guest; claude not allowed (#190)" '[ "$out" = "[user2] [user1] hi | guest | guest | user2" ]'
 check "MR3 one row: P, status, link on the right (#189)" 'echo "$page" | grep -q "<div id=\"mrow\"><div id=\"meta\"><b id=\"mp\"></b><b id=\"ms\"></b></div><a id=\"gh\"" && curl -s $U/app.js | grep -qF "\$(\"mp\").textContent=\"P\"+d.p;\$(\"ms\").textContent=d.status;"'
 check "MR4 row spread, bigger text (#189)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#mrow{display:flex;flex-wrap:wrap;justify-content:space-between"* && "$C" == *"#meta{display:flex;gap:1.2em;font-size:1.05em}"* ]]'
 lm() { python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; print(d[\"total\"], len(c), c[0][\"body\"], c[-1][\"body\"])"; }
@@ -136,7 +145,7 @@ check "4 wrong token: 403, nothing posted" '[ "$out" = 403 ] && [ ! -e "$POSTED"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"yes\",\"token\":\"$TOK\"}" $U/api/reply)
 check "5 foreign Origin: 403" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
 out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"yes\",\"token\":\"$TOK\"}" $U/api/reply)
-check "6 good reply: posted to issue 2 as plain text" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/comments" "$POSTED" && grep -q "body=yes" "$POSTED"'
+check "6 good reply: posted to issue 2 as plain text" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/comments" "$POSTED" && grep -q "body=\[user1\] yes" "$POSTED"'
 w=0; until grep -qx "answered 2" "$T/board.log" 2>/dev/null || [ $w -ge 50 ]; do sleep 0.1; w=$((w+1)); done
 check "6b reply moves the card out of Waiting at once (#128); a refused one did not" 'grep -cx "answered 2" "$T/board.log" | grep -qx 1'
 n3=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list; n4=$(grep -c . "$T/calls")
@@ -165,7 +174,9 @@ rm -f "$POSTED"
 out=$(ep edit '{"n":2,"id":778,"body":"x","token":"wrong"}')
 check "E1 edit, wrong token: 403, nothing sent" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
 out=$(ep edit "{\"n\":2,\"id\":778,\"body\":\"fixed\",\"token\":\"$TOK\"}")
-check "E2 edit own comment: PATCH its URL" '[ "$out" = 200 ] && grep -q "PATCH.*repos/o/r/issues/comments/778" "$POSTED" && grep -q "body=fixed" "$POSTED"'
+check "E2 edit own comment: PATCH its URL" '[ "$out" = 200 ] && grep -q "PATCH.*repos/o/r/issues/comments/778" "$POSTED" && grep -qF "body=[user1] fixed" "$POSTED"'
+out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"id\":780,\"body\":\"x\",\"token\":\"$TOK\"}" $U/api/edit)
+check "AU4 cannot edit another person's message (#190)" '[ "$out" = 400 ]'
 rm -f "$POSTED"
 out=$(ep edit "{\"n\":2,\"id\":777,\"body\":\"x\",\"token\":\"$TOK\"}")
 check "E3 edit Claude's comment: refused" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
@@ -216,7 +227,7 @@ python3 -c 'import sys; open(sys.argv[1],"w").write("{\"png\":\"" + "A"*7100000 
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/big5" $U/api/picture)
 check "PC4 picture over the size limit (5 x 1.4 MB): 413" '[ "$out" = 413 ] && [ ! -e "$POSTED" ]'
 out=$(pc "{\"n\":7,\"text\":\"this page\",\"png\":\"data:image/png;base64,$PNG\",\"token\":\"$TOK\"}")
-check "PC5 good PNG: committed, then ONE comment on #7 with text + image" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); assert len(L)==2; d=json.loads(L[0]); a=d[\"args\"]; assert a[a.index(\"-X\")+2].startswith(\"repos/p/q/contents/images/picture-\") and d[\"in\"][\"content\"]==sys.argv[2]; c=json.loads(L[1]); assert \"repos/o/r/issues/7/comments\" in c; b=c[-1]; assert b.startswith(\"body=this page\n\n![picture](https://github.com/p/q/blob/main/images/picture-\") and b.endswith(\".png?raw=true)\")" "$POSTED" "$PNG"'
+check "PC5 good PNG: committed, then ONE comment on #7 with text + image" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); assert len(L)==2; d=json.loads(L[0]); a=d[\"args\"]; assert a[a.index(\"-X\")+2].startswith(\"repos/p/q/contents/images/picture-\") and d[\"in\"][\"content\"]==sys.argv[2]; c=json.loads(L[1]); assert \"repos/o/r/issues/7/comments\" in c; b=c[-1]; assert b.startswith(\"body=[user1] this page\n\n![picture](https://github.com/p/q/blob/main/images/picture-\") and b.endswith(\".png?raw=true)\")" "$POSTED" "$PNG"'
 w=0; until grep -qx "answered 7" "$T/board.log" 2>/dev/null || [ $w -ge 50 ]; do sleep 0.1; w=$((w+1)); done
 check "PC5b picture reply also moves the card (#128)" 'grep -qx "answered 7" "$T/board.log"'
 rm -f "$POSTED"; JPG=$(printf '\xff\xd8\xff\xe0fakejpeg' | base64)
@@ -224,7 +235,7 @@ out=$(pc "{\"n\":7,\"png\":\"$JPG\",\"token\":\"$TOK\"}")
 check "PC6 JPEG ok for pictures (.jpg), not for sketches" '[ "$out" = 200 ] && grep -q "images/picture-.*\.jpg" "$POSTED" && rm -f "$POSTED" && [ "$(sk "{\"png\":\"$JPG\",\"token\":\"$TOK\"}")" = 400 ] && [ ! -e "$POSTED" ]'
 rm -f "$POSTED"
 out=$(pc "{\"n\":7,\"text\":\"three\",\"pngs\":[\"$PNG\",\"$JPG\",\"$PNG\"],\"token\":\"$TOK\"}")
-check "PC9 3 pictures: 3 commits, ONE comment with all 3" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); assert len(L)==4; b=json.loads(L[3])[-1]; assert b.startswith(\"body=three\n\n![picture](\") and b.count(\"![picture](https://github.com/p/q/blob/main/images/picture-\")==3 and \".jpg?raw=true)\n\" in b" "$POSTED"'
+check "PC9 3 pictures: 3 commits, ONE comment with all 3" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); assert len(L)==4; b=json.loads(L[3])[-1]; assert b.startswith(\"body=[user1] three\n\n![picture](\") and b.count(\"![picture](https://github.com/p/q/blob/main/images/picture-\")==3 and \".jpg?raw=true)\n\" in b" "$POSTED"'
 rm -f "$POSTED"
 out=$(pc "{\"n\":7,\"pngs\":[\"$PNG\",\"$PNG\",\"$PNG\",\"$PNG\",\"$PNG\",\"$PNG\"],\"token\":\"$TOK\"}")
 check "PC10 6 pictures: 400, nothing stored" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
@@ -396,10 +407,10 @@ rm -f "$POSTED"
 out=$(np "{\"title\":\"pic\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pngs\":[\"$PNG\",\"$(printf 'GIF89a' | base64)\"],\"token\":\"$TOK\"}")
 check "NP1 bad picture: 400, no commit, no issue" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"pic\",\"body\":\"see this\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pngs\":[\"$PNG\",\"$PNG\"],\"token\":\"$TOK\"}")
-check "NP2 2 pictures: committed first, links in the body, no comment" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); a=[json.loads(x) for x in L]; assert all(\"images/picture-\" in d[\"args\"][d[\"args\"].index(\"-X\")+2] for d in a[:2]); i=a[2]; assert \"repos/o/r/issues\" in i; b=[x for x in i if x.startswith(\"body=\")][0]; assert b.startswith(\"body=see this\n\n![picture](https://github.com/p/q/blob/main/images/picture-\") and b.count(\"?raw=true)\")==2; assert not any(\"/comments\" in str(x) for x in a)" "$POSTED"'
+check "NP2 2 pictures: committed first, links in the body, no comment" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); a=[json.loads(x) for x in L]; assert all(\"images/picture-\" in d[\"args\"][d[\"args\"].index(\"-X\")+2] for d in a[:2]); i=a[2]; assert \"repos/o/r/issues\" in i; b=[x for x in i if x.startswith(\"body=\")][0]; assert b.startswith(\"body=[user1] see this\n\n![picture](https://github.com/p/q/blob/main/images/picture-\") and b.count(\"?raw=true)\")==2; assert not any(\"/comments\" in str(x) for x in a)" "$POSTED"'
 rm -f "$POSTED"
 out=$(np "{\"title\":\"nopic\",\"body\":\"plain\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"token\":\"$TOK\"}")
-check "NP3 no picture: body unchanged, nothing committed" '[ "$out" = 200 ] && grep -q "\"body=plain\"" "$POSTED" && ! grep -q "contents/images" "$POSTED"'
+check "NP3 no picture: body unchanged, nothing committed" '[ "$out" = 200 ] && grep -q "\"body=\[user1\] plain\"" "$POSTED" && ! grep -q "contents/images" "$POSTED"'
 rm -f "$POSTED"
 python3 -c 'import sys; open(sys.argv[1],"w").write("{\"title\":\"t\",\"pngs\":[\"" + "A"*2000000 + "\"],\"token\":\"x\"}")' "$T/bignew"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/bignew" $U/api/new)
@@ -418,7 +429,7 @@ check "U3 upload needs the token" '[[ "$out" == *" 403" ]] && [ ! -e "$POSTED" ]
 out=$(np "{\"title\":\"pic\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pics\":[\"images/pic-1.png\"],\"token\":\"$TOK\"}")
 check "U4 new with a name not uploaded here: 400, no issue" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"pic\",\"body\":\"see\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pics\":[\"$UN\"],\"token\":\"$TOK\"}")
-check "U5 new with names: url in body, no new commit, no longer pending" '[ "$out" = 200 ] && grep "repos/o/r/issues\"" "$POSTED" | grep -qF "body=see\n\n![picture](https://github.com/p/q/blob/main/$UN?raw=true)" && ! grep -q -- "--input" "$POSTED" && ! grep -qF "$UN" "$PF"'
+check "U5 new with names: url in body, no new commit, no longer pending" '[ "$out" = 200 ] && grep "repos/o/r/issues\"" "$POSTED" | grep -qF "body=[user1] see\n\n![picture](https://github.com/p/q/blob/main/$UN?raw=true)" && ! grep -q -- "--input" "$POSTED" && ! grep -qF "$UN" "$PF"'
 rm -f "$POSTED"; out=$(up "{\"name\":\"$UN\",\"token\":\"$TOK\"}" unupload)
 check "U6 x on a used picture: 404, never deleted" '[[ "$out" == *" 404" ]] && [ ! -e "$POSTED" ]'
 out=$(up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload); UN2=$(echo "$out" | python3 -c "import json,sys; print(json.loads(sys.stdin.read().rsplit(' ',1)[0])['name'])"); rm -f "$POSTED"

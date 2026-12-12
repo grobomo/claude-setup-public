@@ -67,5 +67,12 @@ check "R14 --days leaves out older questions" \
   '[[ "$RA" == *": 0" ]]'
 RA=$($R --bogus 2>&1; echo "rc=$?")
 check "R13 unknown argument fails" '[[ "$RA" == *"rc=2" ]]'
+RA=$(python3 -c '
+import importlib.machinery as m
+c=m.SourceFileLoader("r","tools/report-ask-answers").load_module().classify
+o=["yes","no"]
+print(*c(o,"[user1] yes"),*c(o,"[user2] Q1/2: no"))' 2>&1)
+check "R15 author tag (#190) stripped" \
+  "[ \"\$RA\" = \"first 0 other 1\" ]"
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

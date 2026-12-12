@@ -184,6 +184,7 @@ Plans
 - [Secretary watches deploy runs (#180)](plans/secretary-watch-run.md) -- live
 - [Text size slider, pinch-zoom blocked again (#182)](plans/text-size-slider.md) -- slider removed, pinch-zoom blocked (live)
 - [Now group above pinned (#186)](plans/now-above-pinned.md) -- live
+- [Author tags on issues and comments (#190)](plans/author-tags.md) -- live
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

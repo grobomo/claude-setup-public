@@ -51,7 +51,7 @@ elif p.startswith("repos/o/r/issues/comments?"):  # newest first
       {"id": 501, "issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] older"}]))
 elif p.startswith("repos/o/r/issues/comments/"):  # #102: one comment
     cid = p.split("/")[-1]
-    one = {"777": "[claude] ok?", "778": "mine", "779": "elsewhere"}
+    one = {"777": "[claude] ok?", "778": "mine", "779": "elsewhere", "780": "[user2] theirs"}
     if cid not in one: sys.exit(1)
     print(json.dumps({"id": int(cid), "body": one[cid], "issue_url":
         "https://api.github.com/repos/o/r/issues/" + ("9" if cid == "779" else "2")}))
@@ -78,6 +78,10 @@ elif p.split("?")[0] in ("repos/o/r/issues/5/comments", "repos/o/r/issues/6/comm
     cs = [{"created_at": "2026-01-01T01:00:00Z", "body": "[claude] two qs\n1. which?\n<!-- ask: a|b -->\n2. ok?\n<!-- ask: yes|no -->"}]
     cs += [{"created_at": "2026-01-01T0%d:00:00Z" % (2 + i), "body": "ans%d" % i} for i in range(n - 5)]
     print(json.dumps(cs))
+elif p == "repos/o/r/issues/12":  # #190: author tags
+    print(json.dumps({"title": "tags", "html_url": "https://github.com/o/r/issues/12", "created_at": "2026-01-01T00:00:00Z", "body": "[user2] [user1] hi"}))
+elif p.startswith("repos/o/r/issues/12/comments"):
+    print(json.dumps([{"created_at": "2026-01-01T01:00:00Z", "body": "[claude] [user1] q"}, {"created_at": "2026-01-01T02:00:00Z", "body": "old"}, {"created_at": "2026-01-01T03:00:00Z", "body": "[guest] x"}]))
 elif p == "repos/o/r/issues/11":  # #140: Claude's issue, marker first
     print(json.dumps({"title": "mine", "html_url": "https://github.com/o/r/issues/11", "created_at": "2026-01-01T00:00:00Z", "body": "<!-- ask: run | later -->\n[claude] go?"}))
 elif p.startswith("repos/o/r/issues/11/comments"):
