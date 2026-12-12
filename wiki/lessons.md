@@ -2233,3 +2233,6 @@ A host alias like `vps2` works here through `~/.ssh/config`, but the runner has 
 
 ## Snapshot the context when the form opens, not when it sends (#212)
 **Lesson:** The feedback form is a popup over the page it is about. Reading the page when Send is tapped would capture the popup itself (and whatever changed in between). `open()` takes the snapshot (`pgsnap()`: path + visible text) the moment the form opens and keeps it in `PG`; Send only formats it. Check: the + form (same popup, other mode) must attach nothing; the FB1 test failed when the snapshot was taken in every mode.
+
+## The `hidden` attribute loses to any CSS `display` rule (#212)
+**Lesson:** `hidden` is only a browser default style (`display:none`), so an author rule like `#newbox label{display:block}` beats it and the element shows. When an element both gets a display rule and is toggled with `hidden`, add a matching `...[hidden]{display:none}` rule. Source: [MDN hidden attribute](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/hidden). The unit test passed; only the CI browser test saw it, which is why that test exists.

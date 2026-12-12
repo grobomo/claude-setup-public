@@ -1532,7 +1532,7 @@ padding:0 .8em .8em;border-radius:8px}
 #head h2,#nhead h2,#shead h2{font-size:1.05em;margin:.2em 0}#mrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.3em 1em;margin:0 0 .2em}#meta{display:flex;gap:.6em;font-size:1.05em}#meta span{font-weight:normal;color:var(--muted);border:1px solid var(--line);border-radius:.8em;padding:0 .55em}#gh{white-space:nowrap;margin-left:auto}#close,#newclose,#setclose{float:right;font-size:1.2em;padding:.2em .7em}
 input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px}
 #newbox input,#newbox textarea,#newbox select{width:100%;font-size:1em;margin:.3em 0;padding:.5em;box-sizing:border-box}
-#newbox label{display:block;margin:.4em 0}textarea{width:100%;font-size:1em;box-sizing:border-box}
+#newbox label{display:block;margin:.4em 0}#newbox label[hidden]{display:none}textarea{width:100%;font-size:1em;box-sizing:border-box}
 .pend{opacity:.6}.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--chat)}/* #216: popup comments = chat bubbles (#137); conv keeps --claude */
 body.conv #modal{background:var(--bg)}#setmodal{z-index:11}/* #211: over the issue header (tie, later in page); #142: ? stays on top (added last) */
 body.conv:has(#modal:not([hidden])) h1{position:fixed;top:0;left:0;right:0;margin:0;z-index:11}
