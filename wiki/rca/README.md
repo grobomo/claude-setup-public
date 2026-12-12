@@ -32,3 +32,4 @@ fixes such as a typo). Decision: [0038](../decisions/0038-rca-for-bug-fixes.md).
 - [0007: status line and Now card named different issues](0007-status-line-now-card-drift.md)
 - [0008: a // comment cut chat.js short](0008-chat-js-comment-cut-code.md)
 - [0009: compaction ate the restart handoff](0009-handoff-archived-on-compact.md)
+- [0010: secretary calls died "database is locked"](0010-secretary-db-locked.md)

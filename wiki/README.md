@@ -52,6 +52,7 @@ How the setup works today, in five points:
 - [RCA 0007: status line and Now card named different issues](rca/0007-status-line-now-card-drift.md)
 - [RCA 0008: a // comment cut chat.js short](rca/0008-chat-js-comment-cut-code.md)
 - [RCA 0009: compaction ate the restart handoff](rca/0009-handoff-archived-on-compact.md)
+- [RCA 0010: secretary calls died "database is locked"](rca/0010-secretary-db-locked.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
@@ -136,6 +137,8 @@ Plans
 - [Log forwarding, rsyslog mutual TLS (#68)](plans/log-forwarding.md)
 - [GitHub secretary queue (#56, draft)](plans/github-secretary.md)
 - [Secretary: queue the user's stop-reactions (#105)](plans/secretary-reactions.md)
+- [Secretary: Claude reacts to the user's comments (#195)](plans/claude-reactions.md)
+- [Health checks from one manifest, staggered (#166)](plans/health-checks.md)
 - [Claude Code install: verified, pinned](plans/claude-code-install.md) -- #40, method waits on user
 - [Polite web reader](plans/polite-web-reader.md) -- robots.txt, delays, cache, stop on block (#43)
 - [Secretary: several repos + 6-hourly review](plans/secretary-multi-repo-and-review.md)

@@ -1437,7 +1437,7 @@ body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;paddin
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
 #back{display:none}#close,#back{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#close.held,#back.held{opacity:.5}
-#box{padding-bottom:0}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:4px}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}#text{max-height:40vh;overflow-y:auto;resize:vertical}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:.4em}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:.6em;color:var(--fg)}
+#box{padding-bottom:0;display:flex;flex-direction:column}#box>*{flex-shrink:0}#foot{margin-top:auto}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:.6em;background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:4px}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}#text{max-height:40vh;overflow-y:auto;resize:vertical}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:.4em}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:.6em;color:var(--fg)}
 body.conv #back{display:block;width:100%;box-sizing:border-box;margin:.2em 0 .3em;padding:.5em;font-size:1em;border:1px solid #fff;border-radius:.6em;background:#6b6b6b;color:#fff}
 #setbox label{display:block;margin:1em 0}
 small{color:var(--muted);display:block}
@@ -1461,6 +1461,7 @@ JS = r"""(function(){
 var T=document.body.dataset.token,cur=0;
 function $(i){return document.getElementById(i)}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function bigpic(src){var v=el("div"),bi=el("img"),bx=el("button","bx","x");v.id="bigpic";bx.title="Close";bi.src=src;bi.alt="picture";v.appendChild(bi);v.appendChild(bx);v.onclick=function(){v.remove()};document.body.appendChild(v)}
 // GitHub times are UTC ISO; show them in the phone's zone (#115).
 function tm(s){var d=new Date(s);if(isNaN(d))return s;return d.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"})}
 function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){$("cstat").textContent=(d.lines||[]).join("\n")}).catch(function(){})}
@@ -1474,14 +1475,15 @@ function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&
  fetch(lq(fresh)).then(function(r){return r.json()}).then(function(d){
  localStorage.setItem("list",JSON.stringify(d));show(d);if(fresh)drop()})}
 // #133: fresh list drops in from above, bottom card first.
-// Only what is on screen falls: the status lines and at most 5
-// list rows; rows below stay put (the pile they land on). v2: the
-// user saw all 20-30 cards slide by "like scrolling".
-function drop(){var k=function(i){return [].slice.call($(i).children)},A=[$("usage"),$("cstat")].concat(k("nowl"),k("pins"),k("list")),L=[],c=0,h=innerHeight;
+// Only what is on screen falls; rows off screen stay put. v2: the
+// user saw all 20-30 cards slide by "like scrolling". v5 (#196):
+// every on-screen row falls (a cap of 5 left rows hanging when
+// scrolled down); total stagger kept under 0.6 s.
+function drop(){var k=function(i){return [].slice.call($(i).children)},A=[$("usage"),$("cstat")].concat(k("nowl"),k("pins"),k("list")),L=[],h=innerHeight;
  A.forEach(function(e){e.classList.remove("drop");e.style.animationDelay="";var r=e.getBoundingClientRect();
- if(r.height&&r.bottom>0&&r.top<h&&(e.parentNode!=$("list")||c++<5))L.push(e)});
- for(var i=0,n=L.length;i<n;i++){void L[i].offsetWidth;
- L[i].style.animationDelay=(n-1-i)*60+"ms";L[i].classList.add("drop")}}
+ if(r.height&&r.bottom>0&&r.top<h)L.push(e)});
+ for(var i=0,n=L.length,d=Math.min(60,600/n);i<n;i++){void L[i].offsetWidth;
+ L[i].style.animationDelay=Math.round((n-1-i)*d)+"ms";L[i].classList.add("drop")}}
 // #133 v3: lighter (.4s, small bounce); v4: 60ms apart, Now and
 // pinned rows fall too. Drop the class
 // when done: a row shown again by search would replay it.
@@ -1529,7 +1531,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
  re=/https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]|(?:\b([\w.-]+\/[\w.-]+))?#(\d+)\b/g;
  s=s.replace(/!\[[^\]]*\]\((https:[^)\s]+)\)/g,"$1");
  while((m=re.exec(s))){f.appendChild(document.createTextNode(s.slice(i,m.index)));var a=el("a","",m[0]),g=IMGRE.exec(m[0]);
-  if(g){var im=el("img","thumb");im.alt="picture";im.src="api/img/"+g[1];a.textContent="";a.appendChild(im);
+  if(g){var im=el("img","thumb");im.alt="picture";im.src="api/img/"+g[1];a.textContent="";a.appendChild(im);im.onclick=function(e){e.preventDefault();e.stopPropagation();bigpic(this.src)};
    im.onerror=(function(a,t){return function(){a.textContent=t}})(a,m[0])}
   if(m[2]&&!m[1]){a.href="#";a.onclick=(function(n){return function(e){e.preventDefault();if(n==cur){open_(n);return}if(!$("modal").hidden)BACK.push([cur,$("title").textContent.replace(/^#\d+ /,"")]);open_(n,"")}})(+m[2])}
   else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener"}

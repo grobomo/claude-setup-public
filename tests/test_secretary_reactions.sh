@@ -83,12 +83,20 @@ rx 2 906 +1 o
 out=$($S collect)
 check "6b second +1: queued once" '[ "$out" = "queued 1: #6 reaction" ]'
 out=$(python3 -c 'import sqlite3,sys; print("|".join(map(str, sqlite3.connect(sys.argv[1]).execute("SELECT prio, body FROM items WHERE gh_key=?", ("reaction:906",)).fetchone() or ())))' "$SECRETARY_DB")
-check "6c +1 item is P3 and says approved" '[[ "$out" == 3\|*"thumbs-up"*"approved"* ]]'
+check "6c +1 item is P3 and says go ahead" '[[ "$out" == 3\|*"thumbs-up"*"go ahead with the plan"* ]]'
 
 rx 2 908 confused o
 out=$($S collect)
 n=$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM items WHERE kind=?", ("reaction",)).fetchone()[0])' "$SECRETARY_DB")
 check "7 confused later: queued once, old -1 not again" '[ "$out" = "queued 1: #6 reaction" ] && [ "$n" = 5 ]'
+q() { python3 -c 'import sqlite3,sys; print("|".join(map(str, sqlite3.connect(sys.argv[1]).execute("SELECT prio, body FROM items WHERE gh_key=?", (sys.argv[2],)).fetchone() or ())))' "$SECRETARY_DB" "$1"; }
+out=$(q reaction:908)
+check "7a confused (#105 recal): P1, asks what went wrong" '[[ "$out" == 1\|*"disappointed"*"what went wrong"* ]]'
+rx 2 909 eyes o; rx 2 910 rocket o; $S collect >/dev/null
+out=$(q reaction:909)
+check "7b eyes: update at each step" '[[ "$out" == 3\|*"update on it at each step"* ]]'
+out=$(q reaction:910)
+check "7c rocket: exciting, no longer go-ahead" '[[ "$out" == *"exciting"*"No action"* ]] && [[ "$out" != *"go ahead"* ]]'
 
 com 4 7 "[claude] Older reply"
 rx 4 911 +1 o

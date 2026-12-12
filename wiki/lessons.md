@@ -2101,3 +2101,20 @@ Auto-growing a text box sets its height from `scrollHeight`; if the box is still
 
 ## A plan that ran leaves the queue (#169)
 **Lesson:** gsu stacks every file in `sudo-plans/`, so a plan left there after a good run runs again with the next "yes". Here a non-idempotent step (adding a VPN peer) failed and stopped the rest. Move each plan to `sudo-plans-done/` as soon as its run log shows exit 0, and write steps that refuse a repeat (this one did: exit 2, nothing changed).
+
+## Three ship failures, three different gates (#188)
+**Lesson:** Ships 5-7 failed for unrelated reasons: a commit message with "fix" but no `RCA:` line, a ship run after edits without a fresh `tools/ship --plan`, and a GitHub 503 during the push. The common cause is mine: I started `tools/ship` without first running the same checks it runs. Habit: `tools/ship --plan`, then ship right away with no edits in between, with the `RCA:` line written from the start. A 503 is outside our control: retry once, and do not count it as a process failure.
+
+## Check gsu-ask before handing the user commands (#107)
+**Lesson:** Before writing "run these lines as your admin user", check if gsu-ask can run it. I built gsu-ask to spare the user from copying commands, then forgot it for the claude2 login.
+
+## Never hold a DB write lock over a network call (#188)
+Python's sqlite3 starts a write transaction at the first
+INSERT/UPDATE and holds it until `commit()`. A GitHub call
+inside that window makes every other writer wait, and after
+the busy timeout (5 s) they crash "database is locked".
+**Lesson:** commit before any slow call (network, subprocess).
+Test it with a fake that tries `BEGIN IMMEDIATE` itself while
+it is being called. Run the test twice: on a run with nothing
+new, a commit elsewhere can no longer hide the bug (L2).
+See [RCA 0010](rca/0010-secretary-db-locked.md).

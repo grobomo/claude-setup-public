@@ -46,3 +46,15 @@ user answers). Revisit if needed.
 - +1 -> nothing; same -1 seen twice -> one item
 - reaction on a user comment -> nothing
 - reaction by someone else -> nothing
+
+## Update 2026-12-11: meanings recalibrated (#105)
+The user's own meanings replace the ones above (code:
+`REACTIONS` in tools/secretary, tests 6c, 7a-7c):
+- +1: good work, go ahead with the plan (P3).
+- -1: I disagree, re-evaluate (P1).
+- confused (sad face): disappointed; reply with what went
+  wrong and what I will change (P1).
+- eyes: watching; post a short update at each step.
+- laugh, hooray, heart, rocket: happy / celebrate / love /
+  exciting. No action, no reply. Rocket is no longer a
+  go-ahead.

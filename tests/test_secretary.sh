@@ -22,6 +22,13 @@ if "-X" in a and "POST" in a:
     st["posted"].append([path.split("/")[4], body])
     json.dump(st, open(p, "w")); print("{}"); sys.exit(0)
 path = a[1]
+if "/issues/comments" in path and os.environ.get("FAKE_LOCKCHECK"):
+    import sqlite3  # #188: is the db write-free during the fetch?
+    try:
+        k = sqlite3.connect(os.environ["SECRETARY_DB"], timeout=0.2)
+        k.execute("BEGIN IMMEDIATE"); k.rollback(); r = "free"
+    except sqlite3.OperationalError as e: r = "locked " + str(e)
+    open(p + ".lock", "a").write(r + "\n")
 if "/issues/comments" in path: L = st["comments"]
 elif "/issues?" in path: L = st["issues"]
 else: sys.exit(1)
@@ -30,7 +37,19 @@ pages = [L[i:i + n] for i in range(0, len(L), n)] or [[]]
 print(json.dumps(pages if "--slurp" in a else pages[0]))
 G
 chmod +x "$T/gh"
-printf '#!/bin/sh\necho "$*" >> "%s/board.log"\n' "$T" > "$T/board"; chmod +x "$T/board"
+cat > "$T/board" <<B
+#!/bin/sh
+echo "\$*" >> "$T/board.log"
+[ -n "\$FAKE_LOCKCHECK" ] || exit 0
+python3 - <<'Q' >> "$T/fake.json.lock"
+import os, sqlite3
+try:
+    k = sqlite3.connect(os.environ["SECRETARY_DB"], timeout=0.2)
+    k.execute("BEGIN IMMEDIATE"); k.rollback(); print("free board")
+except sqlite3.OperationalError as e: print("locked board", e)
+Q
+B
+chmod +x "$T/board"
 export GH=$T/gh FAKE=$T/fake.json REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=$T/board
 S="python3 -I $ROOT/tools/secretary"
 echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
@@ -283,5 +302,15 @@ check "M2 old mark: status counts it, next warns" '[[ "$($S status)" == *", stal
 check "M3 limit is configurable" '[[ "$(SECRETARY_STALE_MIN=99999999 $S status)" == *", stale marks 0" ]]'
 $S collect >/dev/null
 check "M4 collect moves the mark: alarm clears" '[[ "$($S status)" == *", stale marks 0" ]]'
+# DB lock (#188): collect held the write lock over the slow
+# comments fetch, so other secretary calls died "database is locked".
+iss 90 "lock" "lock body"; com 501 90 "lock comment"
+rm -f "$FAKE.lock"; out=$(FAKE_LOCKCHECK=1 $S collect 2>&1)
+check "L1 db not write-locked during GitHub/board calls" 'grep -q "free board" "$FAKE.lock" && [ "$(grep -c "^free$" "$FAKE.lock")" -ge 2 ] && ! grep -q locked "$FAKE.lock"'
+# 2nd run: nothing new, no board call to mask a held lock; an old
+# issue's body-hash write comes last in the issue loop.
+python3 -c 'import json,sys;p=sys.argv[1];s=json.load(open(p));s["issues"].append(dict(s["issues"][-1],id=1091,number=91,created_at="2000-01-01T00:00:00Z"));json.dump(s,open(p,"w"))' "$FAKE"
+rm -f "$FAKE.lock"; out=$(FAKE_LOCKCHECK=1 $S collect 2>&1)
+check "L2 no new items: still no lock held over fetches" '[ "$(grep -c "^free$" "$FAKE.lock")" -ge 2 ] && ! grep -q locked "$FAKE.lock"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
