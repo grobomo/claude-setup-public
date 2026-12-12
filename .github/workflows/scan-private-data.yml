@@ -37,3 +37,13 @@ jobs:
           echo "$SHA  $RUNNER_TEMP/$F" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$F" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --exit-code 1 .
+  # Same scan through the reusable workflow (#205), scanner taken
+  # from this push, plus gitleaks on full history. The old job
+  # above goes once this one is green twice (plan rollback rule).
+  leaks:
+    uses: ./.github/workflows/scan-for-leaks.yml
+    with:
+      tools_sha: ${{ github.sha }}
+      denylist: true
+    secrets:
+      denylist: ${{ secrets.PII_DENYLIST }}
