@@ -53,9 +53,15 @@ def load_token():
 TOKEN = load_token()
 # Group order in the list (#141): one Queued group for all waiting
 # work (old names Inbox, Next, Backlog and no status read as Queued);
-# an unknown status sorts with Queued; Parked last.
+# #226: Done (an open issue) next; unknown statuses after all, by name,
+# so every status is ONE block (the page heads a group per change).
 ORDER = {"Now": 0, "Waiting on user": 1, "Queued": 2, "Verify": 3,
-         "Parked": 4}
+         "Parked": 4, "Done": 5}
+
+
+def group_key(s):
+    """#226: (slot, name); unknown names after every known one."""
+    return (ORDER.get(s, len(ORDER)), "" if s in ORDER else s)
 OLD_QUEUED = ("", "inbox", "next", "backlog", "queued")
 
 
@@ -1379,7 +1385,7 @@ def issue_list(fresh=False, done=False):
                      "p": prio(i.get("labels", []), i),  # #134: shown left of the title
                      "new": new,  # #149: first in Queued, tagged
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
-                     "k": (ORDER.get(s, ORDER["Queued"]), not new,
+                     "k": (group_key(s), not new,
                            prio(i.get("labels", []), i)),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
@@ -1599,7 +1605,7 @@ function seen(n){(JSON.parse(localStorage.getItem("list")||"[]")).forEach(functi
 // #218: a card answered here leaves "Needs you" at once; the board
 // catches up in 2-4 s (mark_answered). Held 15 s, then server wins.
 var ANS={},ORD={Now:0,"Waiting on user":1,Queued:2,Verify:3,Parked:4,Done:5};
-function ansfix(d){var t=Date.now(),r=d.slice();d.forEach(function(i){if(!i.dot||!ANS[i.n]||t-ANS[i.n]>15000)return;var c=Object.assign({},i,{dot:false,status:i.status=="Waiting on user"?"Queued":i.status}),o=ORD[c.status]||2;r.splice(r.indexOf(i),1);var k=r.findIndex(function(j){return !j.dot&&(ORD[j.status]||2)>=o});r.splice(k<0?r.length:k,0,c)});return r}
+function ansfix(d){var t=Date.now(),r=d.slice();d.forEach(function(i){if(!i.dot||!ANS[i.n]||t-ANS[i.n]>15000)return;var c=Object.assign({},i,{dot:false,status:i.status=="Waiting on user"?"Queued":i.status}),o=c.status in ORD?ORD[c.status]:9;r.splice(r.indexOf(i),1);var k=r.findIndex(function(j){return !j.dot&&(j.status in ORD?ORD[j.status]:9)>=o});r.splice(k<0?r.length:k,0,c)});return r}
 function answered(n){ANS[n]=Date.now();var c=localStorage.getItem("list");if(c)show(JSON.parse(c))}
 function show(d){d=ansfix(d);
  // #127 (2026-12-10): red = any unread Claude comment, any column.

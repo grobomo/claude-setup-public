@@ -733,6 +733,13 @@ printf '#1 [Next] old\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$
 out=$(curl -s "$U/api/list?fresh=1")
 check "NW1 new issue first in Queued, before a P3 (#149)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 5, 1, 6]" ]'
 check "NW2 only the Queued 0-comment card is new (#149)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin) if i[\"new\"]])")" = "[5]" ]'
+# #226: an open Done card and an unknown column must not cut
+# Queued in two; each status is one block, unknown ones last.
+printf '#1 [Done] old\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"
+cp "$T/board" "$T/board.226"; printf '#!/bin/sh\necho "#6 [Review] x"\n' > "$T/board"
+rm -f "$T/st/reception-board.txt"; out=$(curl -s "$U/api/list?fresh=1"); cp "$T/board.226" "$T/board"
+check "BG4 one block per status; Done, then unknown last (#226)" '[ "$(echo "$out" | python3 -c "import json,sys; h=[\"Needs you\" if i[\"dot\"] else i[\"status\"] for i in json.load(sys.stdin)]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x])")" = "['"'"'Needs you'"'"', '"'"'Queued'"'"', '"'"'Done'"'"', '"'"'Review'"'"']" ]'
+check "BG5 answered card re-slot: Now (0) is not read as Queued (#226)" 'J=$(curl -s $U/app.js); [[ "$J" == *"(j.status in ORD?ORD[j.status]:9)>=o"* && "$J" != *"||2"* ]]'
 check "NW3 list draws a new tag after the priority (#149)" '[[ "$(curl -s $U/app.js)" == *"P\"+i.p));if(i.new)li.appendChild(el(\"span\",\"new\",\"new\"));"* ]] && curl -s $U/app.css | grep -q "\.new{"'
 rm -f "$T/gh_new"
 check "CSP0 screenshot script: no wait_for_function (CSP blocks its eval; 3rd time, #120)" '! grep -q "wait_for_function(" "$(dirname "$0")/take-screenshots.py"' 

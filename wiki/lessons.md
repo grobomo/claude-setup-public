@@ -2218,3 +2218,6 @@ A "yes" only protects against a tricked agent if the agent cannot write it. Here
 
 ## Browser tests share state between steps (#209)
 **Lesson:** The #209 check failed in CI (Playwright is not installed locally): earlier steps had opened the red-dot issues, so the app (rightly) stored them as seen and no dot was left to filter. A step in a long browser script inherits localStorage from every step before it. Reset the state the check depends on (here: remove the seen keys, reload) at the start of the check.
+
+## `x||default` swallows 0 in JavaScript (#226)
+**Lesson:** The list had two "Queued" groups. `ORD[s]||2` was meant to default unknown statuses to Queued, but `ORD["Now"]` is 0, and 0 is falsy, so Now also became 2: an answered card jumped above the Now group. Look the key up instead (`s in ORD ? ORD[s] : 9`, or `??`). A second cause: the server sorted unknown statuses as Queued but showed their own name, and the page starts a new header at every name change. Rule: sort and label by the same key. Check: a test with an odd status must give exactly one header per status.
