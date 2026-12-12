@@ -10,6 +10,10 @@ from playwright.sync_api import sync_playwright
 
 base, out = sys.argv[1], sys.argv[2]
 errors = []
+fails = []  # every failed check, so one CI run shows all
+
+def fail(msg):
+    print("FAIL", msg, flush=True); fails.append(str(msg))
 
 def noise_png(w=1600, name="noise.png"):
     """w x w random RGB PNG (1600: ~7.7 MB): too big as PNG at any
@@ -31,7 +35,7 @@ def shots(page, mode):
     # #68: a button per Actions run waiting for approval (fake o/d)
     page.wait_for_selector("#approve button")
     if page.inner_text("#approve button") != "Approve: deploy-fleet":
-        raise SystemExit("approve button: %r" % page.inner_text("#approve"))
+        fail("approve button: %r" % page.inner_text("#approve"))
     # #133: refresh -> cards drop in, bottom first, all within 1 s;
     # none with "reduce motion".
     page.click("#refresh")
@@ -52,13 +56,13 @@ def shots(page, mode):
     if not (n > 1 and 1 <= nd and nd == len(dd) and dd[-1] == 0
             and dl[:nd] == dd and dd == sorted(dd, reverse=True)
             and (nd < 2 or dd[-2] == 60) and an == "drop"):
-        raise SystemExit("refresh drop: %r" % r)
+        fail("refresh drop: %r" % r)
     page.emulate_media(reduced_motion="reduce")
     an = page.evaluate("getComputedStyle(document.querySelector("
                        "'#list>.drop')).animationName")
     page.emulate_media(reduced_motion="no-preference")
     if an != "none":
-        raise SystemExit("reduce motion still animates: %r" % an)
+        fail("reduce motion still animates: %r" % an)
     # #133: the status lines fall too, after the top card. An empty
     # one (no height, e.g. no Claude status in CI) is skipped (v2).
     sd = page.evaluate("['usage','cstat'].map(i=>{var e=document"
@@ -67,7 +71,7 @@ def shots(page, mode):
                        "parseInt(e.style.animationDelay):-1})")
     sd = [x for x in sd if x is not None]
     if not sd or not min(sd) > dl[0]:
-        raise SystemExit("status lines: %r vs %r" % (sd, dl[0]))
+        fail("status lines: %r vs %r" % (sd, dl[0]))
     # #133 v6: cards below the screen fall too, until 10 cards fall.
     # All fake cards (< 10, in Now, pinned and list groups) must fall,
     # including at least one below the screen. Where each card sits is
@@ -76,7 +80,7 @@ def shots(page, mode):
     page.set_viewport_size({"width": 390, "height": 250})
     page.evaluate("scrollTo(0,0)")
     if page.evaluate("document.querySelectorAll('.drop').length"):
-        raise SystemExit("drop class left over before v6 check")
+        fail("drop class left over before v6 check")
     q = ("[...document.querySelectorAll('#nowl>li,#pins>li,#list>li')]"
          ".filter(e=>e.offsetHeight&&!e.classList.contains('grp'))")
     u = page.evaluate(q + ".map(e=>e.getBoundingClientRect().top"
@@ -86,19 +90,22 @@ def shots(page, mode):
     d = page.evaluate(q + ".map(e=>e.classList.contains('drop'))")
     page.set_viewport_size({"width": 390, "height": 844})
     if len(u) < 3 or len(d) != len(u) or not all(d) or not any(u):
-        raise SystemExit("rows below screen: %r %r" % (u, d))
+        fail("rows below screen: %r %r" % (u, d))
     # #133: pull-down refresh is a page reload: same drop.
     page.reload()
     page.wait_for_selector("#list>.drop")
     if not page.evaluate("document.getElementById('usage')"
                          ".classList.contains('drop')"):
-        raise SystemExit("reload: status lines did not drop")
+        fail("reload: status lines did not drop")
     page.click("#new"); snap("2-new-issue");     # #176: on a short phone screen (browser bars take ~240 px
     # of 844) Create shows without scrolling.
     page.set_viewport_size({"width": 390, "height": 600})
     page.wait_for_timeout(200)
-    r = page.evaluate("[document.getElementById('ncreate')"
-                      ".getBoundingClientRect().bottom,innerHeight]")
+    # worst case: the Project row shown (2+ projects). Set and read in
+    # one evaluate: /api/labels may hide it at any moment (race).
+    r = page.evaluate("(document.getElementById('nprojl').hidden=false,"
+                      "[document.getElementById('ncreate')"
+                      ".getBoundingClientRect().bottom,innerHeight])")
     page.set_viewport_size({"width": 390, "height": 844})
     # #203: a paste with no picture is never silent (iPhone case).
     page.evaluate("(()=>{var b=document.getElementById('npaste'),"
@@ -107,9 +114,9 @@ def shots(page, mode):
     page.wait_for_timeout(200)
     m = page.text_content("#nmsg")
     if "no picture in that paste" not in (m or ""):
-        raise SystemExit("silent paste: %r" % m)
+        fail("silent paste: %r" % m)
     if r[0] > r[1]:
-        raise SystemExit("#176 Create below the fold: %r" % r)
+        fail("#176 Create below the fold: %r" % r)
     page.click("#newclose")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread")
@@ -118,12 +125,12 @@ def shots(page, mode):
                          ".filter(b=>b.scrollWidth>b.clientWidth+1)"
                          ".map(b=>b.textContent)")
     if over:
-        raise SystemExit("reaction text overflows: %r" % over)
+        fail("reaction text overflows: %r" % over)
     # #176: links in comments (URL, owner/repo#N to GitHub, #N in-app).
     hrefs = page.evaluate("[...document.querySelectorAll('#comments a')].map(a=>a.getAttribute('href'))")
     want = ["#", "https://github.com/o/x/issues/7", "https://example.com/a"]
     if hrefs != want:
-        raise SystemExit("comment links: %r != %r" % (hrefs, want))
+        fail("comment links: %r != %r" % (hrefs, want))
     # #115: GitHub UTC times shown in the phone's zone (Chicago here).
     # tm() is private to the app, so read the rendered label:
     # fake comment 2026-01-01T07:00:00Z = 1:00 AM CST.
@@ -131,12 +138,12 @@ def shots(page, mode):
         "[...document.querySelectorAll('#comments small')]"
         ".map(s=>s.textContent)"))
     if "1:00" not in shown_t or "CST" not in shown_t:
-        raise SystemExit("comment time not local: %r" % shown_t)
+        fail("comment time not local: %r" % shown_t)
     # #102: "..." menu; own comment gets Edit + Delete, Claude's not.
     page.click(".c:has-text('mine') .more"); snap("3b-menu")
     got = page.evaluate("[...document.querySelectorAll('.menu button')].map(b=>b.textContent)")
     if got != ["Copy", "Reply", "GitHub", "Edit", "Delete"]:
-        raise SystemExit("menu items: %r" % got)
+        fail("menu items: %r" % got)
     # #169: Copy over plain http (no navigator.clipboard): the
     # fallback copies the comment text via execCommand("copy").
     page.evaluate("""Object.defineProperty(navigator,'clipboard',
@@ -148,12 +155,12 @@ def shots(page, mode):
     left = page.evaluate("document.querySelectorAll('textarea[readonly]').length")
     if (not cp or cp[0] != "copy" or "mine" not in (cp[1] or "")
             or page.text_content("#msg") != "copied" or left):
-        raise SystemExit("copy fallback: %r msg=%r left=%r"
+        fail("copy fallback: %r msg=%r left=%r"
                          % (cp, page.text_content("#msg"), left))
     page.click(".c:has-text('[claude]') .more")
     got = page.evaluate("[...document.querySelectorAll('.menu button')].map(b=>b.textContent)")
     if "Edit" in got or "Delete" in got:
-        raise SystemExit("Claude's message editable: %r" % got)
+        fail("Claude's message editable: %r" % got)
     with page.expect_request("**/api/issue/4"):
         page.click("#comments a >> text=#4")
     # #168: back returns to the issue the link was tapped in (#2);
@@ -163,10 +170,10 @@ def shots(page, mode):
     page.wait_for_selector("#comments >> text=mine")
     if (page.is_hidden("#modal")
             or not page.text_content("#title").startswith("#2 needs you")):
-        raise SystemExit("#168 back: %r" % page.text_content("#title"))
+        fail("#168 back: %r" % page.text_content("#title"))
     page.click("#close")
     if not page.is_hidden("#modal"):
-        raise SystemExit("#168 second back did not close")
+        fail("#168 second back did not close")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=mine")
     page.click("#comments a >> text=#4")
@@ -174,7 +181,38 @@ def shots(page, mode):
     page.hover("#close"); page.mouse.down(); page.wait_for_timeout(1200)
     page.mouse.up()
     if not page.is_hidden("#modal"):
-        raise SystemExit("#168 hold 1 s did not go to the list")
+        fail("#168 hold 1 s did not go to the list")
+    # #208: the "Claude todo" title shows dimmed above a sheet; a tap
+    # on it goes to the list from an issue (stack cleared) and from
+    # the new-issue form. Tap the strip between title top and sheet.
+    def tap_title(box):
+        y = page.evaluate("b=>{var r=document.getElementById('home')"
+                          ".getBoundingClientRect(),t=document.getElementById(b)"
+                          ".getBoundingClientRect().top;return [r.left+r.width/2,"
+                          "Math.max(r.top,0),Math.min(r.bottom,t)]}", box)
+        if y[2] - y[1] < 2:
+            fail("#208 title not visible above #%s: %r" % (box, y))
+        page.mouse.click(y[0], (y[1] + y[2]) / 2)
+    page.evaluate("scrollTo(0,0)")
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments >> text=mine")
+    page.click("#comments a >> text=#4")
+    page.wait_for_selector("#title >> text=/^#4/")
+    tap_title("box")
+    if not page.is_hidden("#modal"):
+        fail("#208 title tap did not close the issue")
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#comments >> text=mine")
+    page.click("#close")
+    if not page.is_hidden("#modal"):
+        fail("#208 title tap left the back stack")
+    page.click("#new"); page.wait_for_selector("#newmodal:not([hidden])")
+    tap_title("newbox")
+    if not page.is_hidden("#newmodal"):
+        fail("#208 title tap did not close new issue")
+    u = page.url; page.click("#home")
+    if page.evaluate("scrollY") != 0 or page.url != u:
+        fail("#208 title tap on the list: %s" % page.url)
     page.goto(base + "/"); page.wait_for_selector("#list li")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
@@ -184,12 +222,12 @@ def shots(page, mode):
     # #161: defaults: search finds done (on), show done (off).
     # Closed #9 is loaded but hidden until a search or the box.
     if not page.is_checked("#searchdone") or page.is_checked("#showdone"):
-        raise SystemExit("#161 wrong default boxes")
+        fail("#161 wrong default boxes")
     page.click("#setclose")
     D = "#list li:not([hidden]):has-text('shipped thing')"
     page.wait_for_selector("#list li[data-d]", state="attached")
     if page.query_selector(D):
-        raise SystemExit("#161 done row shown without search")
+        fail("#161 done row shown without search")
     page.fill("#sq", "walrus"); page.wait_for_selector(D)
     snap("4b-done-search"); page.fill("#sq", "")
     page.click("#help"); page.click("#hset"); page.check("#showdone"); page.click("#setclose")
@@ -197,7 +235,7 @@ def shots(page, mode):
     page.click("#help"); page.click("#hset"); page.uncheck("#showdone"); page.uncheck("#searchdone")
     page.click("#setclose"); page.fill("#sq", "walrus")
     if page.query_selector(D):
-        raise SystemExit("#161 search found done with box off")
+        fail("#161 search found done with box off")
     page.fill("#sq", ""); page.click("#help"); page.click("#hset"); page.check("#searchdone")
     page.click("#setclose")
     # #186: a Now card shows above the pinned block,
@@ -214,10 +252,10 @@ def shots(page, mode):
       document.querySelector("#pins li")
       .getBoundingClientRect().top]""")
     if not y[0] < y[1]:
-        raise SystemExit("#186 Now not above pins: %r" % y)
+        fail("#186 Now not above pins: %r" % y)
     if page.query_selector(
             "#list li:not([hidden]):has-text('P0 next')"):
-        raise SystemExit("#186 Now copy shown in list")
+        fail("#186 Now copy shown in list")
     snap("4e-now-above-pins")
     page.unroute("**/api/list*", now1)
     # #145 (506): pinned #1 hides from the pin block while searching
@@ -229,10 +267,10 @@ def shots(page, mode):
     page.wait_for_selector("#pins li:has-text('old next')")
     O = "#list li:not([hidden]):has-text('old next')"
     if page.query_selector(O):
-        raise SystemExit("#145 pinned copy shown without search")
+        fail("#145 pinned copy shown without search")
     page.fill("#sq", "old next"); page.wait_for_selector(O)
     if not page.is_hidden("#pins"):
-        raise SystemExit("#145 pin block shown while searching")
+        fail("#145 pin block shown while searching")
     snap("4d-pin-search"); page.fill("#sq", "")
     page.wait_for_selector("#pins li:has-text('old next')")
     # #145 (508): a pin tap shows at once (before the server answers)
@@ -245,20 +283,20 @@ def shots(page, mode):
     b = page.eval_on_selector(B, "e=>[e.classList.contains('on'),"
                               "e.getAttribute('aria-pressed')]")
     if b != [False, "false"]:
-        raise SystemExit("#145 pin tap not shown at once: %r" % (b,))
+        fail("#145 pin tap not shown at once: %r" % (b,))
     snap("4e-pin-busy")
     for _ in range(50):
         if held:
             break
         page.wait_for_timeout(100)
     if not held:
-        raise SystemExit("#145 pin request not sent")
+        fail("#145 pin request not sent")
     held[0].fulfill(status=500, json={"error": "boom"})
     page.wait_for_selector("#cstat:has-text('pin failed')")
     b = page.eval_on_selector(B, "e=>[e.classList.contains('on'),"
                               "e.classList.contains('busy')]")
     if b != [True, False]:
-        raise SystemExit("#145 failed pin not undone: %r" % (b,))
+        fail("#145 failed pin not undone: %r" % (b,))
     page.unroute("**/api/pin")
     page.unroute("**/api/list*", pin1); page.reload()
     page.wait_for_selector("#list li")
@@ -266,7 +304,7 @@ def shots(page, mode):
     page.fill("#sq", "zebra"); snap("5-search")
     shown = page.evaluate("[...document.querySelectorAll('#list li:not([hidden]):not(.grp)')].map(l=>l.textContent)")
     if len(shown) != 1 or "#4 " not in shown[0]:
-        raise SystemExit("body search failed: %r" % shown)
+        fail("body search failed: %r" % shown)
     page.fill("#sq", "")
     page.goto(base + "/chat"); snap("6-chat")
     # #136: after a reload the conversation stays, updates sit
@@ -294,7 +332,7 @@ def shots(page, mode):
                         "'#chatlog .c')].map(d=>d.textContent)")
     want = ["Q1", "A1", "UOLD", "Q2", "A2", "UNEW"]
     if len(got) != 6 or not all(w in g for w, g in zip(want, got)):
-        raise SystemExit("#136 reload order wrong: %r" % got)
+        fail("#136 reload order wrong: %r" % got)
     snap("6b-chat-reload")
     page.unroute("**/api/chat/history/" + sid)
     page.unroute("**/api/chat/updates/" + sid)
@@ -304,7 +342,7 @@ def shots(page, mode):
     f = page.evaluate("getComputedStyle(document."
                       "getElementById('sq')).fontSize")
     if float(f[:-2]) < 16:
-        raise SystemExit("#182 search box size: %r" % f)
+        fail("#182 search box size: %r" % f)
     # #182: slider override applies, survives a reload; the
     # button goes back to the default size and forgets it.
     page.click("#help"); page.click("#hset")
@@ -315,12 +353,12 @@ def shots(page, mode):
     f = page.evaluate("""[getComputedStyle(document.body).fontSize,
       document.getElementById('textsize').value]""")
     if f != ["21px", "21"]:
-        raise SystemExit("#182 slider size wrong: %r" % f)
+        fail("#182 slider size wrong: %r" % f)
     page.click("#help"); page.click("#hset"); page.click("#tsreset")
     f = page.evaluate("""[getComputedStyle(document.body).fontSize,
       localStorage.getItem('textsize')]""")
     if f != ["17px", None]:
-        raise SystemExit("#182 reset wrong: %r" % f)
+        fail("#182 reset wrong: %r" % f)
     page.click("#setclose")
     # #95: list made tall so it scrolls; button must appear, then
     # a tap must bring the page back to the top.
@@ -334,7 +372,7 @@ def shots(page, mode):
             break
         page.wait_for_timeout(100)
     else:
-        raise SystemExit("back-to-top did not reach the top")
+        fail("back-to-top did not reach the top")
     # #175: down hides search under the sticky title; up brings
     # search back below it and widens back-to-top.
     page.evaluate("scrollTo(0,1200)"); page.wait_for_timeout(300)
@@ -343,32 +381,32 @@ def shots(page, mode):
       document.querySelector('#sbar').getBoundingClientRect().bottom,
       document.querySelector('#totop').className]""")
     if abs(g[0]) > 1 or g[1] > 0 or g[2] == "wide":
-        raise SystemExit("#175 scroll down wrong: %r" % g)
+        fail("#175 scroll down wrong: %r" % g)
     page.evaluate("scrollTo(0,1400)"); page.wait_for_timeout(300)
     g = page.evaluate("""[document.querySelector('body.list h1').getBoundingClientRect().bottom,
       document.querySelector('#sbar').getBoundingClientRect().top,
       document.querySelector('#totop').getBoundingClientRect().width]""")
     snap("7b-scroll-up")
     if abs(g[1] - g[0]) > 2 or g[2] < 80:
-        raise SystemExit("#175 scroll up wrong: %r" % g)
+        fail("#175 scroll up wrong: %r" % g)
     page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
     # #86: x in a gray circle clears the search box.
     page.fill("#sq", "zz")
     page.wait_for_selector("#sclr:not([hidden])"); snap("8-search-x")
     page.click("#sclr")
     if page.input_value("#sq") != "" or not page.is_hidden("#sclr"):
-        raise SystemExit("search x did not clear the box")
+        fail("search x did not clear the box")
     # #88: conversation view: top button is "<", Back button under
     # the chat closes the thread.
     page.evaluate("localStorage.setItem('conv','1')"); page.reload()
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     if page.inner_text("#close") != "<":
-        raise SystemExit("conv view: top button is not <")
+        fail("conv view: top button is not <")
     page.evaluate("scrollTo(0,0)"); snap("9-conv")
     page.click("#back")
     if not page.is_hidden("#modal"):
-        raise SystemExit("Back button did not close the thread")
+        fail("Back button did not close the thread")
     # #103: after Send both back buttons must still be on screen.
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
@@ -378,11 +416,11 @@ def shots(page, mode):
     page.fill("#text", "line\n" * 30)
     h1 = page.evaluate(hh)
     if not h0 < h1 <= 844 * .4 + 3:
-        raise SystemExit(f"reply box did not grow to the cap: {h0} -> {h1}")
+        fail(f"reply box did not grow to the cap: {h0} -> {h1}")
     snap("10a-tall-reply")
     page.fill("#text", "")
     if page.evaluate(hh) > h0 + 2:
-        raise SystemExit("reply box did not shrink when cleared")
+        fail("reply box did not shrink when cleared")
     page.fill("#text", "a test reply"); page.click("#send")
     page.wait_for_timeout(1500); snap("10-conv-sent")
     for b in ("#close", "#back"):
@@ -399,7 +437,7 @@ def shots(page, mode):
         return [document.querySelectorAll('#ask button').length,
                 !!document.querySelector('#comments .pend')]})()""")
     if r != [0, True]:
-        raise SystemExit("#101 ask tap not instant: %r" % r)
+        fail("#101 ask tap not instant: %r" % r)
     page.wait_for_timeout(1500); page.click("#back")
     # #120: a big noisy picture (no PNG fits) must be scaled to JPEG
     # under 1 MB, previewed, and sent to api/picture.
@@ -412,7 +450,7 @@ def shots(page, mode):
         # locator waits run no page eval (CSP blocks wait_for_function)
         page.locator("#picprev .pv").nth(1).wait_for(timeout=60000)
     except Exception as e:  # e: why the wait ended (CI-only failure)
-        raise SystemExit("#120 no preview after %.0f s; msg=%r; "
+        fail("#120 no preview after %.0f s; msg=%r; "
                          "page errors: %r; wait: %s" % (time.time() - t0,
                          page.text_content("#msg"), errors, str(e)[:400]))
     print("#120 picture scaled in %.1f s" % (time.time() - t0))
@@ -421,26 +459,26 @@ def shots(page, mode):
                       ".map(i=>[i.src.slice(0,15),i.src.length*.75])")
     if sorted(x[0] for x in r) != ["data:image/jpeg", "data:image/png;"] \
             or max(x[1] for x in r) > 950000:
-        raise SystemExit("#120 pictures not scaled: %r" % r)
+        fail("#120 pictures not scaled: %r" % r)
     page.set_input_files("#picf", noise_png(30, "t.png"))
     page.locator("#picprev .pv").nth(2).wait_for()
     page.click("#picprev .pv:nth-child(3) button")
     if page.locator("#picprev .pv").count() != 2:
-        raise SystemExit("#120 x did not remove one picture")
+        fail("#120 x did not remove one picture")
     w = page.evaluate("['pic','send'].map(i=>document.getElementById(i)"
                       ".getBoundingClientRect().width)")
     if not w[1] > 2 * w[0]:
-        raise SystemExit("#120 send not wider than the icon: %r" % w)
+        fail("#120 send not wider than the icon: %r" % w)
     snap("11-picture")
     with page.expect_response("**/api/picture") as resp:
         page.fill("#text", "see this"); page.click("#send")
     if resp.value.status != 200:
-        raise SystemExit("#120 api/picture: %d" % resp.value.status)
+        fail("#120 api/picture: %d" % resp.value.status)
     if len(json.loads(resp.value.request.post_data)["pngs"]) != 2:
-        raise SystemExit("#120 not 2 pictures sent")
+        fail("#120 not 2 pictures sent")
     page.wait_for_timeout(300)
     if page.locator("#picprev .pv").count() or not page.is_hidden("#picprev"):
-        raise SystemExit("#120 picture kept after a good send")
+        fail("#120 picture kept after a good send")
     page.wait_for_timeout(1200); page.click("#back")
     # #131: user flows. After a reply or an edit the box must be
     # empty and no draft left (an edit draft used to come back).
@@ -450,7 +488,7 @@ def shots(page, mode):
                           "localStorage.getItem('draft2'),"
                           "document.getElementById('send').textContent]")
         if r[0] or r[1] or r[2] != "Send":
-            raise SystemExit("#131 %s left text: %r" % (what, r))
+            fail("#131 %s left text: %r" % (what, r))
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     page.click(".c:has-text('mine') .more")
@@ -465,7 +503,7 @@ def shots(page, mode):
     with page.expect_response("**/api/edit") as er:
         page.click("#send")
     if er.value.status != 200:
-        raise SystemExit("#131 api/edit: %d" % er.value.status)
+        fail("#131 api/edit: %d" % er.value.status)
     box_clear("edit")
     # #126: a redraw of the open issue while typing keeps the text
     # and the draft. A reaction redraws via the same open_() path
@@ -480,7 +518,7 @@ def shots(page, mode):
     r = page.evaluate("[document.getElementById('text').value,"
                       "localStorage.getItem('draft2')]")
     if r != ["half typed", "half typed"]:
-        raise SystemExit("#126 redraw lost typing: %r" % (r,))
+        fail("#126 redraw lost typing: %r" % (r,))
     page.fill("#text", "")
     page.evaluate("localStorage.removeItem('draft2')")
     page.click("#back")
@@ -504,7 +542,7 @@ def shots(page, mode):
     d1 = page.evaluate(f"(B=>B.scrollHeight-B.scrollTop)({G}('box'))")
     left = page.locator("#comments .earlier").count()
     if n1 <= n0 or left or abs(d1 - d0) > 2 or "more)" not in lbl:
-        raise SystemExit("#124 load earlier: %r" % [lbl, n0, n1, d0, d1, left])
+        fail("#124 load earlier: %r" % [lbl, n0, n1, d0, d1, left])
     page.evaluate("document.styleSheets[0].deleteRule(0)")
     page.click("#back")
     # #122: a reaction must not jump the thread to the bottom.
@@ -525,7 +563,7 @@ def shots(page, mode):
     with page.expect_response("**/api/react") as rr:
         page.click(".c:has-text('mine') .re button >> nth=0")
     if rr.value.status != 200:
-        raise SystemExit("#122 api/react: %d" % rr.value.status)
+        fail("#122 api/react: %d" % rr.value.status)
     page.wait_for_timeout(1500)  # reload of the thread
     page.wait_for_timeout(300)
     # The click scrolls the button into view first, so compare
@@ -534,7 +572,7 @@ def shots(page, mode):
                       f"window.ST,{G}('box').clientHeight]")
     if r[2] is None or abs(r[0] - r[2]) > 2 or r[1] < 3000 \
             or r[0] >= r[1] - r[3] - 2:
-        raise SystemExit("#122 reaction moved the thread: %r %r"
+        fail("#122 reaction moved the thread: %r %r"
                          % (r, page.evaluate("window.LG")))
     page.evaluate(f"{G}('comments').style.minHeight=''")
     # #184: the count shows at once and is undone if the post
@@ -555,7 +593,7 @@ def shots(page, mode):
     def cnt(t):
         return int((t.split() + ["0"])[1])
     if cnt(t1) != cnt(t0) + 1 or t2 != t0:
-        raise SystemExit("#184 instant reaction: %r" % [t0, t1, t2])
+        fail("#184 instant reaction: %r" % [t0, t1, t2])
     page.click("#back")
     page.evaluate("localStorage.removeItem('conv')")
     # #125: a picture link in a comment shows as a thumbnail.
@@ -580,7 +618,7 @@ def shots(page, mode):
             break
         page.wait_for_timeout(100)
     else:
-        raise SystemExit("#125 thumbnail did not load")
+        fail("#125 thumbnail did not load")
     snap("12-thumbnail")
     # #201: big view, pinch zoom (fake 2 fingers), tap = reset,
     # tap at 1x = close.
@@ -595,15 +633,15 @@ def shots(page, mode):
       ev('pointerup', 1, 100);
       return v.querySelector('img').style.transform}""")
     if "scale(2)" not in tf:
-        raise SystemExit("#201 pinch did not zoom: %r" % tf)
+        fail("#201 pinch did not zoom: %r" % tf)
     snap("12b-bigpic-zoom")
     page.click("#bigpic img")
     tf = page.eval_on_selector("#bigpic img", "e => e.style.transform")
     if "scale(1)" not in tf:
-        raise SystemExit("#201 tap did not reset zoom: %r" % tf)
+        fail("#201 tap did not reset zoom: %r" % tf)
     page.click("#bigpic img")
     if page.query_selector("#bigpic"):
-        raise SystemExit("#201 tap at 1x did not close")
+        fail("#201 tap at 1x did not close")
     # #201 v2: swipe down 200 px closes, 50 px snaps back;
     # pinch to 0.5x closes.
     gest = """(g) => {
@@ -624,7 +662,7 @@ def shots(page, mode):
             page.click("#comments img.thumb")
             page.wait_for_selector("#bigpic img")
         if page.evaluate(gest, g) != want:
-            raise SystemExit("#201 gesture %r: open=%r" % (g, not want))
+            fail("#201 gesture %r: open=%r" % (g, not want))
     page.click("#back")
     # #142: "?" help button: chat panel + feedback form.
     def api_new(ok):
@@ -653,28 +691,28 @@ def shots(page, mode):
     with page.expect_request("**/api/new") as rq:
         fill_create()
     if json.loads(rq.value.post_data).get("pics") != ["f143.png"]:
-        raise SystemExit("#143 picture not sent")
+        fail("#143 picture not sent")
     page.wait_for_selector("#sent", state="visible")
     snap("14-help-sent")
     if page.locator("#npics .pv").count():
-        raise SystemExit("#143 picture kept after create")
+        fail("#143 picture kept after create")
     if page.is_visible("#newmodal"):
-        raise SystemExit("#142 form still open after ? create")
+        fail("#142 form still open after ? create")
     page.wait_for_selector("#sent", state="hidden", timeout=2500)
     api_new(False)
     page.click("#help"); page.click("#hfeed")
     if page.input_value("#nprio") != "P3":
-        raise SystemExit("#150 priority kept after create")
+        fail("#150 priority kept after create")
     fill_create()
     page.wait_for_selector("#nmsg >> text=failed: boom")
     if not page.is_visible("#newmodal"):
-        raise SystemExit("#142 form closed on error")
+        fail("#142 form closed on error")
     page.click("#newclose")
     api_new(True)
     page.click("#new"); fill_create()
     page.wait_for_selector("#nmsg >> text=created #99")
     if not page.is_visible("#newmodal"):
-        raise SystemExit("#142 + form closed after create")
+        fail("#142 + form closed after create")
     page.click("#newclose"); page.unroute("**/api/new")
     page.click("#help"); page.click("#hchat")
     page.wait_for_selector("#chatframe")
@@ -685,12 +723,12 @@ def shots(page, mode):
     page.click("#chattab")
     if page.locator("#chatframe").count() != 1 \
             or not page.is_visible("#chatpanel"):
-        raise SystemExit("#142 chat panel not restored")
+        fail("#142 chat panel not restored")
     # #142: "?" over the chat panel: menu on top, feedback
     # minimizes the chat so the form is not hidden under it.
     page.click("#help"); page.click("#hfeed")
     if page.is_visible("#chatpanel"):
-        raise SystemExit("#142 chat panel covers the form")
+        fail("#142 chat panel covers the form")
     page.click("#newclose"); page.click("#chattab"); page.click("#cpx")
     # #142: "?" must be tappable over full-screen sheets.
     # click() fails if another element covers it.
@@ -717,11 +755,15 @@ with sync_playwright() as p:
         ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
         page = ctx.new_page()
         page.on("pageerror", lambda e, m=mode: errors.append(f"{m}: {e}"))
-        shots(page, mode)
+        try:
+            shots(page, mode)
+        except Exception as e:  # a stuck step ends this mode only
+            fail(f"{mode}: stopped: {str(e)[:400]}")
         ctx.close()
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:
     f.write("\n".join(errors) + "\n")
 print(f"{len(os.listdir(out)) - 1} screenshots, {len(errors)} page errors")
-sys.exit(1 if errors else 0)
+print(f"{len(fails)} failed check(s)" + "".join("\n  " + m for m in fails))
+sys.exit(1 if errors or fails else 0)

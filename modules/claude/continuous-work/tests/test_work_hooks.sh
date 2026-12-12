@@ -50,12 +50,25 @@ check "5s2 usage pause active: WAITING allowed despite Queued cards (#76)" '[[ "
 echo $(( $(date +%s) - 60 )) > "$STATE_DIR/usage-pause-until"; out=$(stop "$(js $'done x\nWAITING: CI run')")
 check "5s3 usage pause expired: Queued blocks again" '[[ "$out" == *"\"block\""* ]]'
 rm -f "$STATE_DIR/usage-pause-until"
-mkdir -p "$T/proc/4242"; printf 'python3\0-I\0/x/tools/ship\0msg\0' > "$T/proc/4242/cmdline"; out=$(stop "$(js $'done x\nWAITING: ship CI')")
+# fake /proc: uptime 100000 s; fakeship UID AGE_SECS ARGV0 ARGV1 ... writes pid 4242
+echo "100000.00 1.00" > "$T/proc/uptime"; TCK=$(getconf CLK_TCK)
+fakeship() { mkdir -p "$T/proc/4242"; printf 'Name:\tpython3\nUid:\t%s\t%s\t%s\t%s\n' "$1" "$1" "$1" "$1" > "$T/proc/4242/status"
+  printf '4242 (py) thon3) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %s 0 0\n' $(( (100000 - $2) * TCK )) > "$T/proc/4242/stat"
+  shift 2; printf '%s\0' "$@" > "$T/proc/4242/cmdline"; }
+ME=$(id -u)
+fakeship "$ME" 60 python3 -I /x/tools/ship msg; out=$(stop "$(js $'done x\nWAITING: ship CI')")
 check "5s5 ship running: WAITING allowed despite Queued (#188)" '[[ "$out" != *"block"* ]]'
-printf 'python3\0-I\0/x/tools/ship\0--plan\0' > "$T/proc/4242/cmdline"; out=$(stop "$(js $'done x\nWAITING: ship CI')")
+fakeship "$ME" 60 python3 -I /x/tools/ship --plan; out=$(stop "$(js $'done x\nWAITING: ship CI')")
 check "5s6 ship --plan only: Queued still blocks" '[[ "$out" == *"\"block\""* ]]'
-printf 'vim\0/x/tools/ship.md\0' > "$T/proc/4242/cmdline"; out=$(stop "$(js $'done x\nWAITING: ship CI')")
+fakeship "$ME" 60 vim /x/tools/ship.md; out=$(stop "$(js $'done x\nWAITING: ship CI')")
 check "5s7 other process: Queued still blocks" '[[ "$out" == *"\"block\""* ]]'
+fakeship $((ME + 1)) 60 python3 -I /x/tools/ship msg; out=$(stop "$(js $'done x\nWAITING: ship CI')")
+check "5s8 another user's ship: Queued still blocks (#185)" '[[ "$out" == *"\"block\""* ]]'
+fakeship "$ME" 1860 python3 -I /x/tools/ship msg; out=$(stop "$(js $'done x\nWAITING: ship CI')")
+check "5s9 ship older than 30 min: Queued blocks again, logged (#185)" '[[ "$out" == *"\"block\""* ]] && grep -qs "older than 30 min" "$T/.cache/claude-setup/work-hooks.log"'
+check "5s11 old ship: block says do not edit the repo (#185)" '[[ "$out" == *"STILL RUNNING (pid 4242): do not edit the repo"* ]]'
+fakeship "$ME" 1740 python3 -I /x/tools/ship msg; out=$(stop "$(js $'done x\nWAITING: ship CI')")
+check "5s10 ship 29 min old: still waits (#185)" '[[ "$out" != *"block"* ]]'
 rm -rf "$T/proc/4242"
 printf '#9 [Now] other\n#15 [Next] Reboot test\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'done x\nWAITING: CI run')")
 check "5s4 legacy [Next] snapshot still blocks (#141)" '[[ "$out" == *"\"block\""* && "$out" == *"#15"* ]]'

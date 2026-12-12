@@ -100,25 +100,47 @@ def board_next():
         return []
 
 
+OLD_SHIP = []  # pids of ships past the cap: still running
+
+
 def ship_running():
     """A tools/ship run is in progress (any process whose argv has a
     path ending in tools/ship, without --plan). Queued cards then wait:
     the ship's exit wakes Claude, and the repo must not be edited
     while it runs. Reads SHIP_PROC_ROOT (default /proc; tests point
-    it at a fake dir). Unreadable -> False (fail closed: block)."""
+    it at a fake dir). Unreadable -> False (fail closed: block).
+    #185: only this user's ships count (/proc is shared, so another
+    account's ship let this Claude idle), and only for SHIP_WAIT_MAX_MIN
+    (30) minutes: tools/ship waits for CI with no overall cap, so a stuck
+    ship would hold the queue forever."""
     root = os.environ.get("SHIP_PROC_ROOT", "/proc")
+    max_age = int(os.environ.get("SHIP_WAIT_MAX_MIN", "30")) * 60
     try:
         pids = [d for d in os.listdir(root) if d.isdigit()]
-    except OSError:
+        with open(os.path.join(root, "uptime")) as f:
+            uptime = float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
         return False
+    tick = os.sysconf("SC_CLK_TCK")
     for d in pids:
         try:
             with open(os.path.join(root, d, "cmdline"), "rb") as f:
                 argv = f.read().decode("utf-8", "replace").split("\0")
-        except OSError:
+            if "--plan" in argv or not any(a.endswith("tools/ship") for a in argv[:3]):
+                continue
+            with open(os.path.join(root, d, "status")) as f:
+                uid = next(int(l.split()[1]) for l in f if l.startswith("Uid:"))
+            with open(os.path.join(root, d, "stat")) as f:
+                start = int(f.read().rsplit(")", 1)[1].split()[19]) / tick  # field 22
+        except (OSError, ValueError, IndexError, StopIteration):
             continue
-        if "--plan" not in argv and any(a.endswith("tools/ship") for a in argv[:3]):
-            return True
+        if uid != os.getuid():
+            continue
+        if uptime - start > max_age:
+            log(f"ship pid {d} older than {max_age // 60} min: not waiting on it")
+            OLD_SHIP.append(d)
+            continue
+        return True
     return False
 
 
@@ -201,6 +223,9 @@ def idle_restart_reason(data, sid):
             "stop with WAITING again (asked once per session).")
 
 
+OLD_SHIP_NOTE = ("A SHIP OVER 30 MIN OLD IS STILL RUNNING (pid {}): do not edit the "
+                 "repo until it exits. Check why it is stuck (CI?) first; pick only work "
+                 "outside the repo meanwhile.\n")
 NEXT_REASON = ("QUEUED HAS CARDS, so you are not done (user 2026-12-06: tackle the next "
                "one while waiting on something else):\n{}\n"
                "Start the top one now: tools/doing \"#N phrase\", then work on it. If it "
@@ -309,7 +334,10 @@ def main():
                 nxt = []
             if nxt:
                 log(f"{sid} block: WAITING with {len(nxt)} Queued card(s)")
-                print(json.dumps({"decision": "block", "reason": NEXT_REASON.format("\n".join(nxt[:15]))}))
+                why = NEXT_REASON.format("\n".join(nxt[:15]))
+                if OLD_SHIP:  # #185 gap: the cap ends the wait, not the ship
+                    why = OLD_SHIP_NOTE.format(", ".join(OLD_SHIP)) + why
+                print(json.dumps({"decision": "block", "reason": why}))
                 return 0
             why = idle_restart_reason(data, sid)
             if why:
