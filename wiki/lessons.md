@@ -2212,3 +2212,6 @@ A "yes" only protects against a tricked agent if the agent cannot write it. Here
 
 ## Do not source every env file at once
 `. ~/.config/claude-setup/*.env` let later files override earlier ones; a check then compared the wrong values and said the opposite of the truth. Read one value from one named file: `sed -n 's/^KEY=//p' FILE`.
+
+## A test that pins exact HTML breaks on any insert (#209)
+**Lesson:** Two old tests (SR2, CS2) matched the whole run of tags from the search bar to the list. Adding one switch between them failed both, though nothing they cared about changed. When a test checks order, match the parts it is about, or expect to update it with every layout change. Read the failing test before "fixing" the code.

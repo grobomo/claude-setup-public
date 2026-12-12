@@ -240,6 +240,24 @@ def shots(page, mode):
         fail("#161 search found done with box off")
     page.fill("#sq", ""); page.click("#help"); page.click("#hset"); page.check("#searchdone")
     page.click("#setclose")
+    # #209: unread-only switch hides rows
+    # without a red dot (all three lists),
+    # survives a reload, turns off again.
+    V = "li:not(.grp):not([hidden])"
+    page.click("#unread")
+    if page.get_attribute("#unread", "aria-checked") != "true":
+        fail("#209 switch not on")
+    if page.query_selector(f"#list {V}:not(:has(.dot))"):
+        fail("#209 read row still shown")
+    if not page.query_selector(f"#list {V}:has(.dot)"):
+        fail("#209 unread row hidden")
+    snap("4d-unread-only"); page.reload()
+    page.wait_for_selector("#list li[data-d]", state="attached")
+    if page.get_attribute("#unread", "aria-checked") != "true":
+        fail("#209 switch lost on reload")
+    page.click("#unread")
+    if not page.query_selector(f"#list {V}:not(:has(.dot))"):
+        fail("#209 off: read rows not back")
     # #186: a Now card shows above the pinned block,
     # and its list copy stays hidden until a search.
     def now1(r):

@@ -5,7 +5,7 @@
 set -eu
 N=${BROWSER_NAME:-claude-browser}
 S=${BROWSER_STATE:-$HOME/.local/state/claude-setup/browser}
-mkdir -p -m 700 "$S"
+mkdir -p "$S" && chmod 700 "$S"
 date -u +%FT%TZ > "$S/locked"
 podman stop -t 5 "$N" >/dev/null 2>&1 || :
 podman ps -a --filter "name=^$N\$" --format '{{.Names}} {{.Status}}'
