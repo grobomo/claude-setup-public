@@ -580,6 +580,17 @@ def shots(page, mode):
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     n0 = page.locator("#comments .c").count()
+    # #226 CI flake: say WHY the button is missing, not a 30 s timeout.
+    try:
+        page.wait_for_selector("#comments .earlier", timeout=5000)
+    except Exception:
+        st = page.evaluate("[SHOW,MORE,LOADING,"
+                           "document.getElementById('title')"
+                           ".textContent,document.getElementById"
+                           "('box').scrollTop]")
+        fail("#124 no earlier button: n=%d SHOW,MORE,LOADING,"
+             "title,top=%r" % (n0, st))
+        raise
     lbl = page.inner_text("#comments .earlier")
     # Place = distance from the bottom AT the top (what earlier()
     # saves). Same JS call: the scroll event fires a frame later.
