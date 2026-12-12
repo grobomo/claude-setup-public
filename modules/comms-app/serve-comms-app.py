@@ -1956,7 +1956,10 @@ if(hi&&!B.classList.contains("chat"))hi.appendChild(tab);
 // "Open chat" in the ? menu, _ keeps it.
 function al(){var c=(hi||h1);if(!c)return;var r=c.getBoundingClientRect();
  if(r.height)q.style.top=Math.max(2,r.top+r.height/2-q.offsetHeight/2)+"px"}
-if(h1){al();addEventListener("resize",al);addEventListener("scroll",al,{passive:true});addEventListener("load",al)}
+if(h1){al();addEventListener("resize",al);addEventListener("scroll",al,{passive:true});addEventListener("load",al);
+// #215: opening a sheet pins the title (position:fixed) with no
+// resize/scroll event: re-center on hidden/class changes too
+ var alq=0;new MutationObserver(function(){if(!alq)alq=requestAnimationFrame(function(){alq=0;al()})}).observe(B,{attributes:true,subtree:true,attributeFilter:["hidden","class"]})}
 tab.hidden=localStorage.getItem("chattab")=="off";
 function chat(){if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1";pan.appendChild(fr)}
  pan.hidden=false;menu.hidden=true;tab.hidden=false;localStorage.removeItem("chattab")}
