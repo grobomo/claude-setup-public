@@ -290,6 +290,46 @@ def shots(page, mode):
     page.click("#unread")
     if not page.query_selector(f"#list {V}:not(:has(.dot))"):
         fail("#209 off: read rows not back")
+    # #234: clock button -> recents. take-screenshots.sh seeds 120
+    # old "in chat" rows; opening #4 (the app's own GET) puts it on
+    # top. 10 a page; scrolling to the end loads more, stops at 100.
+    page.evaluate('fetch("api/issue/4")')
+    page.wait_for_timeout(300)
+    rb = page.locator("#recent").bounding_box()
+    if rb["width"] < 44 or rb["height"] < 44:
+        fail(f"#234 clock button under 44 px: {rb}")
+    if page.get_attribute("#recent", "aria-label") != "Recent issues":
+        fail("#234 clock button has no accessible name")
+    page.click("#recent")
+    if page.get_attribute("#recent", "aria-pressed") != "true":
+        fail("#234 clock button not pressed after tap")
+    page.wait_for_selector("#recl li button")
+    RL = "#recl li"
+    if not page.inner_text(f"{RL} >> nth=0").startswith("#4 P0 next"):
+        fail("#234 opened issue #4 not first: " + page.inner_text(f"{RL} >> nth=0"))
+    if page.is_visible("#list"):
+        fail("#234 list still shown under recents")
+    n0 = page.locator(RL).count()
+    if n0 % 10 or n0 >= 100:
+        fail(f"#234 first load not whole pages of 10: {n0}")
+    if page.locator(f"{RL} button >> nth=0").bounding_box()["height"] < 44:
+        fail("#234 recent row under 44 px")
+    snap("4e-recents")
+    for _ in range(15):  # scroll to the end until the end text
+        page.evaluate("scrollTo(0, document.body.scrollHeight)")
+        page.wait_for_timeout(300)
+        if page.inner_text("#rend").startswith("End"):
+            break
+    n1 = page.locator(RL).count()
+    if n1 != 100 or "most kept" not in page.inner_text("#rend"):
+        fail(f"#234 scroll did not stop at 100: {n1} {page.inner_text('#rend')!r}")
+    page.click(f"{RL} button >> nth=0")
+    page.wait_for_selector("#modal:not([hidden])")
+    if not page.inner_text("#title").startswith("#4"):
+        fail("#234 recent row did not open its issue")
+    page.click("#close"); page.click("#recent")
+    if not page.is_visible("#list") or page.is_visible("#recv"):
+        fail("#234 second tap did not bring the list back")
     # #228: a group header is a button: Enter
     # (keyboard) folds its cards, other groups
     # stay; header shows count + marker; the

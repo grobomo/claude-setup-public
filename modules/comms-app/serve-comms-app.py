@@ -683,6 +683,8 @@ def chat(text, sid):
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": d.get("session_id"),
                                 "q": text, "a": answer, "routed": routed, "tokens": tok,
                                 "cost_usd": d.get("total_cost_usd")}) + "\n")
+        # #234: every #N in the turn (question, answer, ROUTE tag)
+        record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
         if routed:
             routed = route_chat(log, d.get("session_id") or "", routed, why)
         return 200, {"answer": answer, "sid": d.get("session_id") or "", "tokens": tok,
@@ -1512,6 +1514,65 @@ def issue_ttl():
     return ISSUE_TTL_LOW if QUOTA["left"] < QUOTA_LOW else ISSUE_TTL
 
 
+# #234: recents. Issues opened in the app ("viewed") or named as #N
+# in a receptionist chat turn ("discussed"), newest first, unique,
+# at most RECENT_MAX, in one small file under STATE_DIR so every
+# device sees the same list. The app re-reads an open issue every
+# 5 s (#126), so the file is written only when the order changes.
+RECENT_MAX, RECENT_PAGE = 100, 10
+RECENT_LOCK = threading.Lock()
+MENTION = re.compile(r"(?<![\w/])#(\d{1,6})\b")  # not owner/repo#N
+
+
+def recent_path():
+    return os.path.join(STATE, "recent-issues.json")
+
+
+def recent_load():
+    try:
+        with open(recent_path(), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [r for r in d if isinstance(r, dict) and type(r.get("n")) is int] if isinstance(d, list) else []
+
+
+def record_recent(nums, kind, title=""):
+    """Put issues nums (first = newest) at the top as kind."""
+    nums = list(dict.fromkeys(int(n) for n in nums if int(n) > 0))
+    if not nums:
+        return
+    with RECENT_LOCK:
+        old = recent_load()
+        keep = {r["n"]: r for r in old}
+        new = [{"n": n, "kind": kind, "at": int(time.time()),
+                "title": (title if len(nums) == 1 and title else keep.get(n, {}).get("title", ""))[:200]}
+               for n in nums]
+        new = (new + [r for r in old if r["n"] not in nums])[:RECENT_MAX]
+        sig = lambda L: [(r["n"], r["kind"], r.get("title", "")) for r in L]
+        if sig(new) == sig(old):
+            return
+        f = recent_path()
+        try:  # a history write must never break opening an issue or a chat
+            os.makedirs(STATE, exist_ok=True)
+            fd = os.open(f + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as o:
+                json.dump(new, o)
+            os.replace(f + ".tmp", f)  # atomic: readers see old or new, never half
+        except OSError as e:
+            print(f"comms-app: recents not saved: {e}", file=sys.stderr)
+
+
+def recent_page(page):
+    """Page `page` (0-based) of RECENT_PAGE rows; titles missing from
+    the file are filled from the cached open-issue list (no GitHub call)."""
+    rows = recent_load()[:RECENT_MAX]
+    names = {i["number"]: i["title"] for i in LIST_CACHE.get("issues") or [] if isinstance(i, dict) and "number" in i}
+    a = max(0, page) * RECENT_PAGE
+    items = [dict(r, title=r.get("title") or names.get(r["n"], "")) for r in rows[a:a + RECENT_PAGE]]
+    return {"items": items, "more": a + RECENT_PAGE < len(rows), "total": len(rows)}
+
+
 def issue_cached(n, show=5):
     k = (n, show)
     c = ISSUE_CACHE.get(k)
@@ -1589,14 +1650,14 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark list"><h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><span id="mp"></span><span id="ms"></span></div><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
 <div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div>
 <script src="help.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
 
-CSS = """#ubar{display:flex;justify-content:flex-end}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:.75em;background:var(--line) radial-gradient(circle,#fff 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:#a11;background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
+CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent{min-width:44px;min-height:44px;background:none;border:0;border-radius:.4em;color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on{background:var(--chipon)}body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:.75em;background:var(--line) radial-gradient(circle,#fff 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:#a11;background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
 body{--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff;--yes:#2e5e34;--mid:#93602f;--no:#5c4033}
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52}
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
@@ -1890,6 +1951,22 @@ $("showdone").onchange=dbox;$("searchdone").onchange=dbox;
 $("refresh").onclick=function(){load(1)};
 $("sclr").onclick=function(){$("sq").value="";filter();$("sq").focus()};
 $("sq").oninput=filter;// #209: the switch flips and saves
+// #234: recents, kept on the server (same on every device). The
+// clock button swaps the list for issues opened here or named in
+// chat, newest first: 10 a page, the next 10 when the end comes
+// into view, 100 at most (the server keeps no more).
+var RP=0,RMORE=false,RBUSY=false;
+function recon(){return document.body.classList.contains("rec")}
+function recents(){if(RBUSY||!recon())return;RBUSY=true;var p=RP;
+ fetch("api/recent?page="+p).then(function(r){return r.json()}).then(function(d){RBUSY=false;if(!recon()||p!=RP)return;var U=$("recl");
+ d.items.forEach(function(i){var li=el("li"),b=el("button","","#"+i.n+(i.title?" "+i.title:""));b.type="button";b.appendChild(el("small","",(i.kind=="discussed"?"in chat ":"opened ")+tm(i.at*1000)));b.onclick=function(){BACK=[];open_(i.n,i.title||"")};li.appendChild(b);U.appendChild(li)});
+ RP=p+1;RMORE=!!d.more&&RP*10<100;$("rend").textContent=!d.total?"No recent issues yet. Issues you open, or name as #N in chat, show here.":RMORE?"loading more...":"End of recents ("+d.total+(d.total>=100?", the most kept)":")");
+ recmore()}).catch(function(){RBUSY=false;$("rend").textContent="Could not load recents"})}
+function recmore(){if(RMORE&&recon()&&$("rend").getBoundingClientRect().top<innerHeight+200)recents()}
+addEventListener("scroll",recmore,{passive:true});
+function recset(on){document.body.classList.toggle("rec",on);var b=$("recent");b.classList.toggle("on",on);b.setAttribute("aria-pressed",on?"true":"false");$("recv").hidden=!on;
+ if(on){RP=0;RMORE=false;RBUSY=false;$("recl").textContent="";$("rend").textContent="loading...";recents()}}
+$("recent").onclick=function(){recset(!recon())};
 $("unread").onclick=function(){localStorage.setItem("unread",localStorage.getItem("unread")=="1"?"0":"1");filter()};
 var CONV=localStorage.getItem("conv")!="0";$("convview").checked=CONV;
 function conv(){document.body.classList.toggle("conv",CONV);$("close").textContent=CONV?"<":"x";$("close").setAttribute("aria-label",CONV?"Back":"Close")}conv();
@@ -1916,7 +1993,7 @@ hold("close");hold("back");
 // In conversation view the title stays on top of the issue page.
 // With nothing open, a tap refreshes the list (user, item 719).
 function home(e){if(e)e.preventDefault();BACK=[];HELD=false;
- var n=$("modal").hidden&&$("newmodal").hidden&&$("setmodal").hidden&&($("chatpanel")||{hidden:1}).hidden;
+ var n=$("modal").hidden&&$("newmodal").hidden&&$("setmodal").hidden&&($("chatpanel")||{hidden:1}).hidden&&!recon();if(recon())recset(false);// #234
  if(!$("modal").hidden)closeSheet();if(!$("newmodal").hidden)$("newclose").click();if(!$("setmodal").hidden)$("setclose").click();
  var m=$("helpmenu"),p=$("chatpanel");if(m)m.hidden=true;if(p&&!p.hidden)$("cpmin").click();scrollTo(0,0);if(n)load(1)}
 $("home").onclick=home;
@@ -2319,7 +2396,12 @@ class H(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/issue/(\d+)", p)
             if m:
                 k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)
-                return self.out(200, json.dumps(issue_cached(int(m.group(1)), int(k.group(1)) if k else 5)))
+                d = issue_cached(int(m.group(1)), int(k.group(1)) if k else 5)
+                record_recent([int(m.group(1))], "viewed", str(d.get("title") or ""))  # #234
+                return self.out(200, json.dumps(d))
+            if p == "/api/recent":  # #234: ?page=K, 10 a page
+                k = re.search(r"[?&]page=(\d{1,2})(&|$)", self.path)
+                return self.out(200, json.dumps(recent_page(int(k.group(1)) if k else 0)))
         except RuntimeError as e:
             return self.out(502, json.dumps({"error": str(e)}))
         self.out(404, '{"error":"not found"}')

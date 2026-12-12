@@ -14,6 +14,7 @@ within 1 s; off when the phone asks for reduced motion (#133).
 Pin icon (right of each open card): adds the `pinned` label (made on first use), so the pin follows you to any device. Pinned cards sit in a sticky block above the list; while you search, the pinned block hides and the search finds pinned cards in the list (#145). `tools/board list` sorts each column by priority, then pinned first (#145).
 
 Unread only (switch above the first card, right side): shows only cards with a red dot, in the Now and pinned blocks too; "Nothing unread" when none are left. Saved per device (#209).
+Recents (clock button, left of Unread only): issues you opened in the app or named as #N in a receptionist chat, newest first, 10 at a time, the next 10 when you scroll to the end, 100 at most. Kept on the server (STATE_DIR/recent-issues.json, mode 600), so every device shows the same list; GET /api/recent?page=K (#234).
 
 Scrolling (#214): the title row, the wiki/sketch/chat links and the search bar stay on screen. Settings "Hide search bar while scrolling down" brings back the older behaviour (search shows again when you scroll up, #175).
 

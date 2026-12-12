@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests serve-comms-app.py on 127.0.0.1 with a fake gh. No network.
-# shellcheck disable=SC2016,SC2034
+# shellcheck disable=SC2016,SC2034,SC2086  # SC2086: $U holds only a URL with a numeric port (checked below)
 S=$(cd "$(dirname "$0")/.." && pwd)/serve-comms-app.py
 T=$(mktemp -d); PID=""
 trap 'kill $PID 2>/dev/null; rm -rf "$T"' EXIT INT TERM
@@ -41,10 +41,12 @@ j = lambda n, p, s, f, r="success": dict(job=n, scope="user", period=p, secs=s, 
 print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), j("<b>x", "daily 07:00", 86400, False)], "missing": ["ghost.timer"]}))
 C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
-export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
+TP=${TEST_PORT:-18089}  # #234: another worker may hold 18089
+case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
+export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
-U=http://127.0.0.1:18089
+for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:$TP/ && break; sleep 0.3; done
+U=http://127.0.0.1:$TP
 out=$(curl -s $U/api/list)
 check "1 list: red dots first by P (#108: P0 Next before plain Waiting), then the rest, no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1]" ]'
 check "2 red dot: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, True, False]" ]'
@@ -78,7 +80,7 @@ check "RF1 refresh: fresh list drops in, bottom first, off with reduce motion (#
 check "RF2 pull-down reload = fresh drop; status lines, Now and pinned rows fall too (#133)" 'J=$(curl -s $U/app.js); [[ "$J" == *"load(nav&&nav.type==\"reload\"?1:0)"* && "$J" == *",A=[\$(\"usage\"),\$(\"cstat\"),\$(\"ubar\")].concat(k(\"nowl\"),k(\"pins\"),k(\"list\"))"* ]]'
 check "RF3 lighter fall; class dropped at end so search does not replay it (#133)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$C" == *"87%{transform:translateY(-.25em)}"* && "$J" == *"document.addEventListener(\"animationend\",function(e){if(e.animationName==\"drop\")e.target.classList.remove(\"drop\")})"* ]]' 
 check "SR1 no magnifier button: search bar always there (#86)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" != *"id=\"search\""* && "$J" != *"\$(\"search\")"* && "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"gear\""* ]]'
-check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><div id=\"cstat\"></div><div id=\"ubar\"><button id=\"unread\" role=\"switch\" aria-checked=\"false\">Unread only</button></div><p id=\"unone\" hidden>Nothing unread</p><ul id=\"nowl\" hidden></ul><ul id=\"pins\" hidden></ul><ul id=\"list\">"'
+check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><div id=\"cstat\"></div><div id=\"ubar\"><button id=\"recent\" [^>]*>.*</svg></button><button id=\"unread\" role=\"switch\" aria-checked=\"false\">Unread only</button></div><p id=\"unone\" hidden>Nothing unread</p><div id=\"recv\" hidden><ul id=\"recl\"></ul><p id=\"rend\"></p></div><ul id=\"nowl\" hidden></ul><ul id=\"pins\" hidden></ul><ul id=\"list\">"'
 check "SR3 search matches issue text too (body, max 2000 chars) (#86)" 'J=$(curl -s $U/app.js); [ "$(echo "$out" | python3 -c "import json,sys; d={i[\"n\"]:i for i in json.load(sys.stdin)}; print(d[4][\"b\"][:13], len(d[4][\"b\"]), d[1][\"b\"])")" = "Zebra details 2000 " ] && [[ "$J" == *"li.dataset.b=i.b"* && "$J" == *"(li.textContent+\" \"+(li.dataset.b||\"\")).toLowerCase().indexOf(q)"* ]]'
 check "SR4 typing filters by #n/title, hides empty groups; reload keeps filter" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"sq\").oninput=filter"* && "$J" == *"function filter(){"* && "$J" == *"toLowerCase().indexOf(q)"* && "$J" == *"row(i,L,pin||nw)});filter()}"* ]]'
 n0=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list; n1=$(grep -c . "$T/calls")
@@ -614,7 +616,7 @@ printf '{"name":"claude2","time":%s,"text":"x"}' $((now-3600)) > "$T/st2/claude2
 echo 'not json' > "$T/st/status/bad.json"; echo '{"name":"q"}' > "$T/st2/half.json"
 idle=$(date -d @$((now-3600)) +%H:%M)
 check "CS1 status: fresh line, idle line from extra dir, bad files skipped (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": [\"claude: Running tests\", \"claude2: idle since $idle\"]}" ]'
-check "CS2 status line under the search bar, text only, on the usage timer (#132)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"</div><div id=\"cstat\"></div><div id=\"ubar\"><button id=\"unread\" role=\"switch\" aria-checked=\"false\">Unread only</button></div><p id=\"unone\" hidden>Nothing unread</p><ul id=\"nowl\" hidden></ul><ul id=\"pins\" hidden></ul><ul id=\"list\">"* && "$J" == *"\$(\"cstat\").textContent="* && "$J" == *"function usage(){cstat();"* ]]'
+check "CS2 status line under the search bar, text only, on the usage timer (#132)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"</div><div id=\"cstat\"></div><div id=\"ubar\"><button id=\"recent\" "*"</svg></button><button id=\"unread\" role=\"switch\" aria-checked=\"false\">Unread only</button></div><p id=\"unone\" hidden>Nothing unread</p><div id=\"recv\" hidden><ul id=\"recl\"></ul><p id=\"rend\"></p></div><ul id=\"nowl\" hidden></ul><ul id=\"pins\" hidden></ul><ul id=\"list\">"* && "$J" == *"\$(\"cstat\").textContent="* && "$J" == *"function usage(){cstat();"* ]]'
 printf '{"time":%s,"task":"#138  Investigating SSH"}' "$now" > "$T/st/status/claude.task"
 printf '{"time":%s,"task":"#9 old"}' "$now" > "$T/st2/claude2.task"
 check "CS4 task line first, step under it; idle hides task (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": [\"claude: #138 Investigating SSH\", \"  - Running tests\", \"claude2: idle since $idle\"]}" ]'
@@ -878,5 +880,43 @@ touch -d '-20 seconds' "$L/live.jpg"; lj=$(curl -s $U/live.json)
 check "BL3 frame older than 15 s: off (#187)" '[[ "$lj" == *"\"off\": true"* ]]'
 lp=$(curl -s $U/live); ls_=$(curl -s $U/live.js); pg0=$(curl -s $U/)
 check "BL4 /live is view-only: no form/input/button, JS only GETs; settings links it (#187)" '[[ "$lp" == *"<img id=\"limg\""* && "$lp" != *"<form"* && "$lp" != *"<input"* && "$lp" != *"<button"* && "$ls_" != *"POST"* && "$ls_" != *"addEventListener"* && "$pg0" == *"<a id=\"livelink\" href=\"live\">"* ]]'
+# #234: recents (viewed + named in chat), on the server, 10 a page
+RF=$T/st/recent-issues.json; rm -f "$RF"
+rn() { curl -s "$U/api/recent" | python3 -c "import json,sys; d=json.load(sys.stdin); print(' '.join(str(i['n'])+i['kind'][0] for i in d['items']), d['more'], d['total'])"; }
+curl -s -o /dev/null $U/api/issue/2; curl -s -o /dev/null $U/api/issue/5
+out=$(rn)
+check "RE1 opening an issue records it as viewed, newest first; private file (#234)" '[ "$out" = "5v 2v False 2" ] && [ "$(stat -c %a "$RF")" = 600 ] && grep -q "\"title\": \"two qs\"" "$RF"'
+# backdated mtime: a rewrite would set it to now (an inode number can be reused)
+touch -d 2001-01-01 "$RF"; curl -s -o /dev/null $U/api/issue/5; curl -s -o /dev/null "$U/api/issue/5?show=15"
+out=$(stat -c %Y "$RF")
+check "RE2 live 5 s re-read of the open issue: file not rewritten (#234)" '[ "$out" = "$(date -d 2001-01-01 +%s)" ]'
+curl -s -o /dev/null $U/api/issue/2; i1=$(stat -c %Y "$RF")
+check "RE3 order change: file rewritten, no .tmp left (#234)" '[ "$i1" -gt "$(date -d 2001-01-02 +%s)" ] && [ ! -e "$RF.tmp" ] && [ "$(rn)" = "2v 5v False 2" ]'
+ch '{"text":"ROUTE about #12 and #5, not acme/x#7","token":"'"$TOK"'"}' > /dev/null
+out=$(rn)
+check "RE4 chat turn: every #N (question, answer, ROUTE tag) as discussed, deduped, owner/repo#N skipped (#234)" '[ "$out" = "12d 5d 80d 2v False 4" ]'
+out=$(STATE_DIR=$T/rcm COMMS_REPO=o/r GH=$T/gh python3 -I -c "
+import importlib.util,json,os,sys; sys.argv=['x']
+sp=importlib.util.spec_from_file_location('m','$S'); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+for n in range(1,131): m.record_recent([n],'viewed','t%d'%n)
+r=m.recent_load(); assert len(r)==100 and r[0]['n']==130 and r[-1]['n']==31, (len(r),r[0],r[-1])
+m.record_recent([50],'discussed'); r=m.recent_load()
+assert len(r)==100 and r[0]=={'n':50,'kind':'discussed','at':r[0]['at'],'title':'t50'} and [x['n'] for x in r].count(50)==1, r[0]
+p=[m.recent_page(k) for k in range(11)]
+assert [len(x['items']) for x in p]==[10]*10+[0], [len(x['items']) for x in p]
+assert [x['more'] for x in p]==[True]*9+[False]*2 and p[0]['total']==100
+assert sum([[i['n'] for i in x['items']] for x in p],[])==[x['n'] for x in r]
+open(m.recent_path(),'w').write('{bad'); assert m.recent_load()==[]
+m.record_recent([3],'viewed'); assert [x['n'] for x in m.recent_load()]==[3]
+m.LIST_CACHE['issues']=[{'number':3,'title':'from list'}]; assert m.recent_page(0)['items'][0]['title']=='from list'
+os.remove(m.recent_path()); os.mkdir(m.recent_path()+'.tmp'); import io,contextlib; e=io.StringIO()
+with contextlib.redirect_stderr(e): m.record_recent([9],'viewed')  # write fails: logged, no raise
+assert 'recents not saved' in e.getvalue(), e.getvalue()
+print('ok')" 2>&1)
+check "RE5 cap 100 (oldest dropped), dedupe moves to top, 10 pages of 10 then empty, bad file -> empty, title from list cache, failed write does not raise (#234)" '[ "$out" = ok ]'
+pg=$(curl -s $U/); js=$(curl -s $U/app.js); cs=$(curl -s $U/app.css)
+check "RE6 clock button: real button, accessible name, inline SVG, before Unread only, ASCII only (#234)" '[[ "$pg" == *"<div id=\"ubar\"><button id=\"recent\" type=\"button\" aria-pressed=\"false\" aria-label=\"Recent issues\""*"<svg "*"<circle "*"</svg></button><button id=\"unread\""* ]] && ! printf %s "$pg$js$cs" | LC_ALL=C grep -q "[^[:print:][:space:]]"'
+check "RE7 CSS: 44 px tap targets; recents view hides the list (#234)" '[[ "$cs" == *"#recent{min-width:44px;min-height:44px;"* && "$cs" == *"#recl button{display:block;width:100%;min-height:44px;"* && "$cs" == *"body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}"* ]]'
+check "RE8 JS: pages from api/recent, next on scroll, stops at 100, empty text, title tap leaves recents (#234)" '[[ "$js" == *"fetch(\"api/recent?page=\"+p)"* && "$js" == *"RMORE=!!d.more&&RP*10<100"* && "$js" == *"addEventListener(\"scroll\",recmore,{passive:true})"* && "$js" == *"No recent issues yet."* && "$js" == *"&&!recon();if(recon())recset(false)"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
