@@ -4,8 +4,7 @@
 # Actions secret PII_DENYLIST, one literal per line, never in the repo.
 # REQUIRE_DENYLIST=1: a missing or empty secret fails the job.
 # gitleaks (decision 0021): pinned release binary, SHA-256 checked,
-# not the gitleaks Action (license key for orgs). Scans files only
-# (`dir`), output redacted.
+# not the gitleaks Action (license key for orgs). Output redacted.
 name: scan-private-data
 on:
   push:
@@ -13,33 +12,18 @@ on:
 permissions:
   contents: read
 jobs:
-  scan:
+  # Scanner self-tests. The scan itself runs in the reusable
+  # workflow below (#205); the old inline scan steps were removed
+  # after it was green twice (plan rollback rule).
+  tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash tests/test_scan_for_private_data.sh
       - run: shellcheck tests/test_scan_for_private_data.sh
-      - name: scan the repo
-        env:
-          PII_DENYLIST: ${{ secrets.PII_DENYLIST }}
-          REQUIRE_DENYLIST: "1"
-        run: python3 -I tools/scan-for-private-data.py
-      - name: gitleaks (pinned binary, secret patterns)
-        env:
-          V: "8.30.1"
-          SHA: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
-        run: |
-          set -eu
-          F="gitleaks_${V}_linux_x64.tar.gz"
-          U="https://github.com/gitleaks/gitleaks/releases/download/v$V/$F"
-          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/$F" "$U"
-          echo "$SHA  $RUNNER_TEMP/$F" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/$F" -C "$RUNNER_TEMP" gitleaks
-          "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --exit-code 1 .
-  # Same scan through the reusable workflow (#205), scanner taken
-  # from this push, plus gitleaks on full history. The old job
-  # above goes once this one is green twice (plan rollback rule).
+  # Deny-list scan plus gitleaks on files and full history, via
+  # the reusable workflow (#205), scanner taken from this push.
   leaks:
     uses: ./.github/workflows/scan-for-leaks.yml
     with:

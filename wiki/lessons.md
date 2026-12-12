@@ -2273,3 +2273,6 @@ For a closed app, read its source defaults. iSH's `UserPreferences.m` sets the l
 
 ## A startup hook must never block or nag (#48)
 The daily send runs from the shell profile, so it must be cheap and quiet. **Lesson:** run once a day (date stamp), cap the time (`timeout`), log to a file, print one line only on failure, and retry next time instead of stamping a failure as done.
+
+## Verify "shipped in SHA" on GitHub before posting it (#205)
+The handoff and a status post said the old scan job was removed in 8a32a79; that commit only added the new job, and the removal ship had been stopped as a "duplicate". **Lesson:** before writing a SHA into a post or handoff, check `gh api repos/R/commits/SHA` shows the change (message and files). Check: `tools/ship --plan` listing a file you believe shipped means it did not.
