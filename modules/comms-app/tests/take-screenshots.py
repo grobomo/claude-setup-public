@@ -152,7 +152,8 @@ def shots(page, mode):
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
     page.click("#close")
-    page.click("#gear"); snap("4-settings")
+    page.click("#help"); page.click("#hset")
+    snap("4-settings")
     # #161: defaults: search finds done (on), show done (off).
     # Closed #9 is loaded but hidden until a search or the box.
     if not page.is_checked("#searchdone") or page.is_checked("#showdone"):
@@ -554,6 +555,28 @@ def shots(page, mode):
     else:
         raise SystemExit("#125 thumbnail did not load")
     snap("12-thumbnail")
+    # #201: big view, pinch zoom (fake 2 fingers), tap = reset,
+    # tap at 1x = close.
+    page.click("#comments img.thumb")
+    page.wait_for_selector("#bigpic img")
+    tf = page.evaluate("""() => {
+      const v = document.getElementById('bigpic');
+      const ev = (t, id, x) => v.dispatchEvent(new PointerEvent(t,
+        {pointerId: id, clientX: x, clientY: 300, bubbles: true}));
+      ev('pointerdown', 1, 100); ev('pointerdown', 2, 200);
+      ev('pointermove', 2, 300); ev('pointerup', 2, 300);
+      ev('pointerup', 1, 100);
+      return v.querySelector('img').style.transform}""")
+    if "scale(2)" not in tf:
+        raise SystemExit("#201 pinch did not zoom: %r" % tf)
+    snap("12b-bigpic-zoom")
+    page.click("#bigpic img")
+    tf = page.eval_on_selector("#bigpic img", "e => e.style.transform")
+    if "scale(1)" not in tf:
+        raise SystemExit("#201 tap did not reset zoom: %r" % tf)
+    page.click("#bigpic img")
+    if page.query_selector("#bigpic"):
+        raise SystemExit("#201 tap at 1x did not close")
     page.click("#back")
     # #142: "?" help button: chat panel + feedback form.
     def api_new(ok):

@@ -2118,3 +2118,8 @@ Test it with a fake that tries `BEGIN IMMEDIATE` itself while
 it is being called. Run the test twice: on a run with nothing
 new, a commit elsewhere can no longer hide the bug (L2).
 See [RCA 0010](rca/0010-secretary-db-locked.md).
+
+## A child cannot re-enable pinch zoom (#201)
+**Lesson:** the browser combines `touch-action` of the touched element and its ancestors, so if the page sets `pan-y` (no pinch), a child set to `pinch-zoom` still cannot zoom ([Chrome developers](https://developer.chrome.com/blog/touch-action)). For a zoomable picture, set `touch-action:none` on it and do pinch and pan yourself with pointer events and a CSS transform. Zoom about the point between the fingers: remember which picture point was under them at the start and solve the translate so it stays there.
+
+**Lesson:** fake `PointerEvent`s (tests) have no active pointer, so `setPointerCapture` throws on them. Wrap it in `try`; on a real phone it still works.
