@@ -5,7 +5,7 @@ Light and dark, 390x844: list, new issue, thread, settings, search (text),
 chat. Uses the installed Chrome (channel="chrome"). Exit 1 on any
 page JavaScript error (listed in OUT_DIR/errors.txt).
 """
-import json, os, time, sys
+import json, os, re, time, sys
 from playwright.sync_api import sync_playwright
 
 base, out = sys.argv[1], sys.argv[2]
@@ -290,6 +290,50 @@ def shots(page, mode):
     page.click("#unread")
     if not page.query_selector(f"#list {V}:not(:has(.dot))"):
         fail("#209 off: read rows not back")
+    # #228: a group header is a button: Enter
+    # (keyboard) folds its cards, other groups
+    # stay; header shows count + marker; the
+    # fold survives a reload (re-render); a tap
+    # unfolds.
+    GB = '#list li.grp[data-g="Queued"]>button'
+    QC = "#list li:not(.grp):has-text('old next')"
+    NC = "#list li:not(.grp):has-text('needs you')"
+    if not page.is_visible(QC):
+        fail("#228 card hidden before fold")
+    if page.get_attribute(GB, "aria-expanded") != "true":
+        fail("#228 header not expanded")
+    u0 = page.eval_on_selector(
+        GB + ">.gm", "e=>getComputedStyle(e)"
+        ".transform")  # expanded marker
+    page.focus(GB); page.keyboard.press("Enter")
+
+    def folded(when):
+        if page.is_visible(QC):
+            fail(f"#228 {when}: card still shown")
+        if not page.is_visible(GB):
+            fail(f"#228 {when}: header hidden")
+        if not page.is_visible(NC):
+            fail(f"#228 {when}: other group hid")
+        if page.get_attribute(GB, "aria-expanded") != "false":
+            fail(f"#228 {when}: aria-expanded")
+        t = page.text_content(GB)
+        if not re.fullmatch(r"Queued\(\d+\)", t or ""):
+            fail(f"#228 {when}: header text {t!r}")
+        r = page.eval_on_selector(
+            GB + ">.gm", "e=>getComputedStyle(e)"
+            ".transform")
+        if r == u0:
+            fail(f"#228 {when}: no folded marker")
+    folded("fold")
+    snap("4e-folded-group"); page.reload()
+    page.wait_for_selector(GB)
+    page.wait_for_timeout(500)  # fetch re-render
+    folded("reload")
+    page.click(GB)
+    if not page.is_visible(QC):
+        fail("#228 tap again: card not back")
+    if page.get_attribute(GB, "aria-expanded") != "true":
+        fail("#228 tap again: aria-expanded")
     # #186: a Now card shows above the pinned block,
     # and its list copy stays hidden until a search.
     def now1(r):
@@ -427,8 +471,27 @@ def shots(page, mode):
         page.wait_for_timeout(100)
     else:
         fail("back-to-top did not reach the top")
-    # #175: down hides search under the sticky title; up brings
-    # search back below it and widens back-to-top.
+    # #214: by default title, links and search stay stacked on
+    # screen when scrolling down; "Hide search bar while scrolling
+    # down" (Settings) brings back #175.
+    hdr = """[document.querySelector('body.list h1').getBoundingClientRect().top,
+      document.querySelector('body.list h1').getBoundingClientRect().bottom,
+      document.querySelector('#links').getBoundingClientRect().top,
+      document.querySelector('#links').getBoundingClientRect().bottom,
+      document.querySelector('#sbar').getBoundingClientRect().top,
+      document.querySelector('#totop').className]"""
+    page.evaluate("scrollTo(0,1200)"); page.wait_for_timeout(300)
+    page.evaluate("scrollTo(0,1600)"); page.wait_for_timeout(300)
+    g = page.evaluate(hdr); snap("7a-float-down")
+    if (abs(g[0]) > 1 or abs(g[2] - g[1]) > 2 or abs(g[4] - g[3]) > 2
+            or g[5] == "wide"):
+        fail("#214 float on scroll down wrong: %r" % g)
+    page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
+    page.click("#help"); page.click("#hset"); page.check("#shide"); page.click("#setclose")
+    if page.evaluate("localStorage.getItem('shide')") != "on":
+        fail("#214 shide setting not saved")
+    # #175 (setting on): down hides search under the sticky title;
+    # up brings it back below the links and widens back-to-top.
     page.evaluate("scrollTo(0,1200)"); page.wait_for_timeout(300)
     page.evaluate("scrollTo(0,1600)"); page.wait_for_timeout(300)
     g = page.evaluate("""[document.querySelector('body.list h1').getBoundingClientRect().top,
@@ -437,12 +500,13 @@ def shots(page, mode):
     if abs(g[0]) > 1 or g[1] > 0 or g[2] == "wide":
         fail("#175 scroll down wrong: %r" % g)
     page.evaluate("scrollTo(0,1400)"); page.wait_for_timeout(300)
-    g = page.evaluate("""[document.querySelector('body.list h1').getBoundingClientRect().bottom,
+    g = page.evaluate("""[document.querySelector('#links').getBoundingClientRect().bottom,
       document.querySelector('#sbar').getBoundingClientRect().top,
       document.querySelector('#totop').getBoundingClientRect().width]""")
     snap("7b-scroll-up")
     if abs(g[1] - g[0]) > 2 or g[2] < 80:
         fail("#175 scroll up wrong: %r" % g)
+    page.evaluate("localStorage.removeItem('shide')")
     page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
     # #86: x in a gray circle clears the search box.
     page.fill("#sq", "zz")

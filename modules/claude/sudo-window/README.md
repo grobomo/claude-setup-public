@@ -29,7 +29,8 @@ How a window works:
        $ gsu-if-ok CMD        ...run only if the check passed
        $ gsu-if-fail CMD      ...run only if it failed
        $ gsu-limit N          next step's time limit, N min
-                              (1-120; default 10)
+                              (1-120; default 10,
+                              gsu-ask 5: #231)
    A failing check is not a failure. One level, no nesting. Over its
    limit a step is killed and the rest skipped (exit 4).
    Watch: Claude's group can READ the run log live

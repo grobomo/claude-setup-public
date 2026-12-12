@@ -35,9 +35,19 @@ claude2 (and later more workers) take real cards. I can show, with numbers, that
 
 ## Steps
 1. Keep assigning cards to claude2 now (layer 1 is enough to start).
-2. Rules sync test (CLAUDE.md hash compare).
-3. `grade-worker-pr` + tests (break it on purpose: a PR with a non-ASCII line must score lower).
-4. Shadow-redo draw (seeded, logged) + compare template.
+2. Rules sync test (CLAUDE.md hash compare). Done: `tools/sync-worker-rules` (same rules, 2026-12-12).
+3. `grade-worker-pr` + tests (break it on purpose: a PR with a non-ASCII line must score lower).  Done 2026-12-12 (#239): `tools/grade-worker-pr N`; claude2 PRs #4-#7 all score 7/7; 4 mutants caught by `tests/test_grade_worker_pr.sh`.
+4. Shadow-redo draw (seeded, logged) + compare template. Done 2026-12-12: `tools/draw-shadow-redo N` (exit 0 = redo). Same card, same answer; the seed stays private (mode 600) and only its hash is logged. Tests: `tests/test_draw_shadow_redo.sh` (mutants: seed in log, always-redo). Compare template, one comment on the card:
+
+```
+Shadow redo #N
+Bugs only claude2 missed:
+Bugs only I missed:
+Tests: claude2 N / me N
+Time: claude2 N min / me N min
+Limit %: claude2 N / me N
+Verdict:
+```
 5. Exam: pick 5 past cards, write hidden tests, run claude2 through it.
 6. Weekly signals line on #107; after 20 cards, compare the span prediction with the numbers.
 

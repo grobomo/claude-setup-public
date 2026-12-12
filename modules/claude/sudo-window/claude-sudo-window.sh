@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v11
+# claude-sudo-window.sh v12
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -179,12 +179,12 @@ run_one() {
 # level). A failing check is not a failure. Returns 1 at the first
 # failing step, 5 if Claude asked to stop.
 run_steps() {
-  i=0; ck=""; lim=600
+  i=0; ck=""; lim=600; own=""
   grep '^\$ gsu-\(run\|run-private\|ask\|pause\|check\|if-ok\|if-fail\|limit\) ' "$1/plan.md" > "$1/steps.txt" || true
   exec 4<&0   # v11: terminal input for gsu-ask steps (run_one)
   while IFS= read -r line <&3; do
     kind=${line#\$ }; kind=${kind%% *}; cmd=${line#\$ "$kind" }
-    if [ "$kind" = gsu-limit ]; then lim=$((cmd * 60)); continue; fi
+    if [ "$kind" = gsu-limit ]; then lim=$((cmd * 60)); own=1; continue; fi
     i=$((i + 1))
     if stop_asked; then
       echo "== STOPPED by Claude before step $i" >> "$1/run.log"
@@ -195,7 +195,7 @@ run_steps() {
         want=ok; [ "$kind" = gsu-if-fail ] && want=fail
         if [ "$ck" != "$want" ]; then
           echo "== step $i skipped (check was $ck): $cmd" >> "$1/run.log"
-          say "" "step $i skipped (check was $ck): $cmd"; lim=600; continue
+          say "" "step $i skipped (check was $ck): $cmd"; lim=600; own=""; continue
         fi ;;
     esac
     case "$kind" in
@@ -206,12 +206,14 @@ run_steps() {
         echo "== step $i (private, output not saved): $cmd" >> "$1/run.log"
         run_one "$1" yes "$cmd" ;;
       gsu-ask) box "STEP $i ASKS YOU QUESTIONS:" "$cmd" "Type the answers here."
-        echo "== step $i (gsu-ask): $cmd" >> "$1/run.log"
+        # #231: an ask is short; 5 min unless gsu-limit said more.
+        [ -n "$own" ] || lim=300
+        echo "== step $i (gsu-ask, limit $((lim / 60)) min): $cmd" >> "$1/run.log"
         run_one "$1" ask "$cmd" ;;
       *) box "STEP $i ($kind):" "$cmd"; echo "== step $i ($kind): $cmd" >> "$1/run.log"
         run_one "$1" no "$cmd" ;;
     esac
-    lim=600
+    lim=600; own=""
     echo "== step $i exit $rc${why:+ ($why)}" >> "$1/run.log"
     if [ "$why" = stopped ]; then say "" "STOPPED (Claude asked) during step $i."; return 5; fi
     if [ "$kind" = gsu-check ]; then
@@ -289,7 +291,13 @@ audit() {
         echo "    changed (planned: $by): $f"
       else echo "    CHANGED: $f"; fi
     done
-    for f in /etc/sudoers.d/*; do [ -e "$f" ] && echo "    sudoers.d: ${f##*/}"; done
+    # #231 audit 840: a plain list of what exists, not a change.
+    for f in /etc/sudoers.d/*; do
+      [ -e "$f" ] || continue
+      if [ -n "$(find "$f" -newer "$D/start.stamp" 2>/dev/null)" ]
+      then echo "    CHANGED: $f"
+      else echo "    present, unchanged: sudoers.d/${f##*/}"; fi
+    done
     echo
     echo "## New setuid/setgid files"
     nice find / -xdev \( -perm -4000 -o -perm -2000 \) -newer "$D/start.stamp" 2>/dev/null | sed 's/^/    /'

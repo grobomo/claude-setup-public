@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""grade-worker-pr: score a worker Claude's PR on the rules a machine
+can check (#107, #239, wiki/plans/claude-oversight.md layer 2).
+
+  tools/grade-worker-pr N             # PR N on the public repo
+  tools/grade-worker-pr --diff F --body F --files F   # offline (tests)
+
+Checks: tests touched, mutation test reported, ASCII-only added
+lines, 38-column code blocks in added Markdown, lesson or decision
+record touched, a source cited, diff size. Prints one score line,
+then one line per failed check. Exit: 0 all pass, 1 some fail,
+2 usage or error.
+Env: REPO (default: PUBLIC_REPO= in ~/.config/claude-setup/board.env,
+the repo tools/ship pushes to).
+Limit: code-block width is judged from the diff hunks only; a hunk
+that starts inside a fence is read as outside it.
+"""
+import os
+import re
+import subprocess
+import sys
+
+
+def die(msg):
+    print(msg, file=sys.stderr)
+    sys.exit(2)
+
+
+def public_repo():
+    try:
+        for line in open(os.path.expanduser("~/.config/claude-setup/board.env"), encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+REPO = os.environ.get("REPO") or public_repo()
+MAX_LINES, MAX_FILES = 400, 15
+
+
+def gh(*a):
+    r = subprocess.run(["gh", *a], capture_output=True, text=True)
+    if r.returncode:
+        die(f"gh failed: {r.stderr.strip()}")
+    return r.stdout
+
+
+def grade(diff, body, files):
+    added, fence, wide, nonascii = 0, False, [], []
+    removed, cur = 0, ""
+    for ln in diff.splitlines():
+        if ln.startswith("+++ "):
+            cur, fence = ln[6:] if ln.startswith("+++ b/") else "", False
+            continue
+        if ln.startswith("--- ") or ln.startswith("diff "):
+            continue
+        if ln.startswith("@@"):
+            fence = False
+            continue
+        if ln.startswith("-"):
+            removed += 1
+            continue
+        text = ln[1:]
+        md = cur.endswith(".md")
+        if md and text.lstrip().startswith("```"):
+            fence = not fence
+            continue
+        if not ln.startswith("+"):
+            continue
+        added += 1
+        if any(ord(ch) > 127 for ch in text):
+            nonascii.append(f"{cur}: {text[:40]}")
+        if md and fence and len(text) > 38:
+            wide.append(f"{cur}: {len(text)} cols")
+    checks = [
+        ("tests", any("test" in f for f in files), "no test file changed"),
+        ("mutation", bool(re.search(r"mutation|mutant|break\w* .{0,20}on purpose", body, re.I)),
+         "PR body reports no mutation test"),
+        ("ascii", not nonascii, f"{len(nonascii)} non-ASCII line(s): " + "; ".join(nonascii[:3])),
+        ("width", not wide, f"{len(wide)} code line(s) over 38: " + "; ".join(wide[:3])),
+        ("lesson", any(f in ("wiki/lessons.md",) or f.startswith("wiki/decisions/") for f in files),
+         "no lesson or decision record"),
+        ("source", bool(re.search(r"https?://|\bman \w|command output", body + diff, re.I)),
+         "no source cited"),
+        ("size", added + removed <= MAX_LINES and len(files) <= MAX_FILES,
+         f"large diff: {added}+/{removed}- in {len(files)} files"),
+    ]
+    ok = sum(1 for _, p, _ in checks if p)
+    out = [f"grade {ok}/{len(checks)}: " + ", ".join(n + (" ok" if p else " FAIL") for n, p, _ in checks)]
+    out += [f"  {n}: {why}" for n, p, why in checks if not p]
+    return ok == len(checks), "\n".join(out)
+
+
+def main(a):
+    if len(a) == 1 and a[0].isdigit():
+        if not REPO:
+            die("no REPO (set REPO or PUBLIC_REPO= in board.env)")
+        n = a[0]
+        diff = gh("pr", "diff", n, "-R", REPO)
+        body = gh("pr", "view", n, "-R", REPO, "--json", "body", "--jq", ".body")
+        files = gh("pr", "diff", n, "-R", REPO, "--name-only").split()
+    elif len(a) == 6 and a[0::2] == ["--diff", "--body", "--files"]:
+        rd = lambda p: open(p, encoding="utf-8").read()
+        diff, body, files = rd(a[1]), rd(a[3]), rd(a[5]).split()
+    else:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    good, text = grade(diff, body, files)
+    print(text)
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

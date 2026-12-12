@@ -120,6 +120,10 @@ out=$($S next)
 check "6 next again: same item until closed" '[[ "$out" == "ITEM 1 (2 more waiting)"* ]]'
 check "6a next hands #57 over once: sync-now sees #57 (#87, #219)" '[ "$(grep -cx "sync-now 57 t1 " $T/board.log)" = 1 ]'
 check "6b next: task line shows the hand-off (#132)" '[ "$(tk)" = "#57 reading your comment" ]'
+out=$($S "done" 1 "reply" 2>&1); rc=$?
+check "6c done with the usage placeholder: refused, item still open (#235)" '[ $rc -eq 2 ] && [[ "$out" == *"placeholder"* ]] && [[ "$($S next)" == "ITEM 1 "* ]]'
+out=$($S say "#57" "[claude] Reply" 2>&1); rc=$?
+check "6d say with the placeholder: refused" '[ $rc -eq 2 ] && [[ "$out" == *"placeholder"* ]]'
 printf "Noted, plan in wiki\n" > "$T/r.md"; out=$($S "done" 1 -F "$T/r.md"); rc=$?
 check "7 done: closed, reply queued" '[ $rc -eq 0 ] && [ "$out" = "item 1 done (reply queued for GitHub)" ]'
 check "7a done, no question in reply: card not moved (#87)" '! grep -q "^move" $T/board.log'
@@ -141,6 +145,10 @@ check "12 relay again: nothing resent" '[ "$out" = "relay: sent 0, failed 0" ]'
 
 $S next >/dev/null; $S "done" 3 "Answer to item 3? <!-- ask: yes|no -->" >/dev/null
 check "13a done with a question (ask marker): -> Waiting on user (#87)" 'grep -qx "move 59 Waiting on user" $T/board.log'
+# the user's comment came before the ask (fixtures say 2099)
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET created=? WHERE issue=59", ("2000-01-01T00:00:00Z",)); c.commit()' "$SECRETARY_DB"
+out=$($S say "#59" "plain note" 2>&1); rc=$?
+check "13b say without marker after an open ask: refused (#177)" '[ $rc -eq 2 ] && [[ "$out" == *"would hide the open question on #59"* ]]'
 out=$(FAKE_POST_FAIL=1 $S relay); rc=$?
 check "13 post fails: kept for retry, exit 1" '[ $rc -eq 1 ] && [ "$out" = "relay: sent 0, failed 1" ]'
 out=$($S status)
@@ -195,6 +203,11 @@ check "22e unlabelled counts as P3, before P4 (#134)" '[[ "$out" == *"P3 o/r#72"
 $S "done" "$id1" >/dev/null
 out=$($S next)
 check "22f field P3 beats label P0, before P4 (#134)" '[[ "$out" == *"P3 o/r#76"* ]]'
+$S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" >/dev/null
+$S add-local chat "older chat" "hi" >/dev/null
+$S add-local gsu-fail "gsu run x failed" "step 1 exit 1" >/dev/null
+out=$($S next)
+check "22g gsu-fail jumps the queue as P0 (#231)" '[[ "$out" == "ITEM "*"P0"*"gsu run x failed"* ]]'
 
 # Local review items (6-hourly timer), in a separate queue file.
 export SECRETARY_DB=$T/review.db
@@ -317,5 +330,9 @@ check "L1 db not write-locked during GitHub/board calls" 'grep -q "free board" "
 python3 -c 'import json,sys;p=sys.argv[1];s=json.load(open(p));s["issues"].append(dict(s["issues"][-1],id=1091,number=91,created_at="2000-01-01T00:00:00Z"));json.dump(s,open(p,"w"))' "$FAKE"
 rm -f "$FAKE.lock"; out=$(FAKE_LOCKCHECK=1 $S collect 2>&1)
 check "L2 no new items: still no lock held over fetches" '[ "$(grep -c "^free$" "$FAKE.lock")" -ge 2 ] && ! grep -q locked "$FAKE.lock"'
+export SECRETARY_DB=$T/s.db
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO items(gh_key,kind,issue,title,body,created,status,repo) VALUES(?,?,?,?,?,?,?,?)",("t177","comment",59,"t","A","2999-01-01T00:00:00Z","done","o/r")); c.commit()' "$SECRETARY_DB"
+out=$(REPO=o/r $S say "#59" "plain note" 2>&1); rc=$?
+check "13c user answered since the ask: plain say allowed" '[ $rc -eq 0 ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

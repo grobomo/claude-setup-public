@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""draw-shadow-redo: decide whether I redo a worker's card blind
+(wiki/plans/claude-oversight.md layer 3, #107).
+
+  tools/draw-shadow-redo N      # card N: prints "redo" or "skip"
+
+The draw is sha256(seed + ":" + N) mod RATE == 0, so the same card
+always gets the same answer: re-running cannot re-roll it. The seed
+is made once (random, mode 600) and only its hash is logged, so the
+worker (another user) cannot predict draws, and the log proves later
+which seed was used. Every draw is appended to the log.
+Exit: 0 redo, 1 skip, 2 usage or error.
+Env: SHADOW_SEED (seed file), SHADOW_LOG (log file), SHADOW_RATE
+(default 20, the user's "1 in 20").
+"""
+import datetime
+import hashlib
+import os
+import secrets
+import sys
+
+H = os.path.expanduser("~")
+SEED = os.environ.get("SHADOW_SEED") or f"{H}/.config/claude-setup/shadow-seed"
+LOG = os.environ.get("SHADOW_LOG") or f"{H}/.local/state/claude-setup/shadow-draws.log"
+
+
+def seed():
+    if not os.path.exists(SEED):
+        os.makedirs(os.path.dirname(SEED), exist_ok=True)
+        fd = os.open(SEED, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.write(fd, secrets.token_hex(32).encode())
+        os.close(fd)
+    return open(SEED, encoding="ascii").read().strip()
+
+
+def main(a):
+    rate = os.environ.get("SHADOW_RATE", "20")
+    if len(a) != 1 or not a[0].isdigit() or not rate.isdigit() or int(rate) < 1:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    s = seed()
+    v = int(hashlib.sha256(f"{s}:{a[0]}".encode()).hexdigest(), 16) % int(rate)
+    res = "redo" if v == 0 else "skip"
+    sh = hashlib.sha256(s.encode()).hexdigest()[:12]
+    t = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    with open(LOG, "a", encoding="ascii") as f:
+        f.write(f"{t} card={a[0]} seed={sh} rate={rate} value={v} {res}\n")
+    print(res)
+    return 0 if res == "redo" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

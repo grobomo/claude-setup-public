@@ -57,10 +57,15 @@ W=$(find "$S/sudo-audits" -name "*.md" 2>/dev/null | head -1)
 check "12c per-window copy for the GitHub record, user-owned" '[ -n "$W" ] && cmp -s "$W" "$A" && [ "$(stat -c %U "$W")" = $U ]'
 rm -f "$S/ALERT-sudo-window" "$A" /etc/cswtest-unplanned
 echo "# again 13" >> "$S/sudo-plan.md"  # v5: same plan twice is refused
+# 14b: an old sudoers.d file is listed, not flagged (audit 840).
+O=/etc/sudoers.d/88-csw-old
+echo "# csw test" > $O; chmod 440 $O; touch -d "1 hour ago" $O
 out=$(echo yes | $B grant 5 2>&1)
 out=$($B expire boot 2>&1); rc=$?
 check "13 boot/early close: rule removed, timer stopped, audit written" '[ $rc -eq 0 ] && [ ! -e /etc/sudoers.d/90-claude-sudo-window ] && ! systemctl list-timers --all --no-legend | grep -q claude-sudo-window-expire && [ -s "$A" ]'
 check "14 planned-only window: no ALERT" '[ ! -e "$S/ALERT-sudo-window" ]'
+check "14b old sudoers.d file: present, unchanged" 'grep -q "present, unchanged: sudoers.d/88-csw-old" "$A" && ! grep -q "CHANGED: $O" "$A"'
+rm -f $O
 out=$(echo yes | $B grant 99 2>&1); rc=$?
 check "15 more than 60 minutes: refused" '[ $rc -eq 1 ]'
 
@@ -175,6 +180,7 @@ plan '$ gsu-ask sh /tmp/csw-ask.sh\n$ gsu-run touch /etc/csw-after\n'
 out=$($DRV "Type yes" yes "Name?" bob "Pass?" PW-77 -- $B grant 1 2>&1); rc=$?; L=$(LD)
 check "42 gsu-ask: typed answers used, rest runs" '[ $rc -eq 0 ] && [[ "$out" == *"ASKS YOU"*hi-bob*pass-ok* ]] && [ -e /etc/csw-after ]'
 check "42b run.log has the output, never the hidden answer" 'grep -q hi-bob "$L/run.log" && grep -q pass-ok "$L/run.log" && ! grep -rq PW-77 "$L"'
+check "42c gsu-ask default limit is 5 min (#231)" 'grep -q "(gsu-ask, limit 5 min)" "$L/run.log"'
 rm -f /etc/csw-after
 plan '$ gsu-ask sh -c "exit 3"\n$ gsu-run touch /etc/csw-after\n'
 out=$($DRV "Type yes" yes -- $B grant 1 2>&1); rc=$?
@@ -189,6 +195,8 @@ echo "    waiting for a 1-minute gsu-ask limit..."
 s0=$(date +%s); out=$($DRV "Type yes" yes -- $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s0 ))
 out="dt=$dt $out"
 check "45 time limit kills gsu-ask, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ]'
+L=$(LD)
+check "45b gsu-limit overrides the ask default" 'grep -q "(gsu-ask, limit 1 min)" "$L/run.log"'
 rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc /tmp/csw-ask.sh
 rm -f "$S/sudo-plan.md" "$S/ALERT-sudo-window" /etc/cswtest-gsurun
 printf '# Plan\n$ sudo true\n' > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"
