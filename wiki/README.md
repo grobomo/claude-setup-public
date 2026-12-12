@@ -199,7 +199,7 @@ Plans
 - [Browser with your logins (#187)](plans/online-browsing.md) -- proposed, waiting on the user
 - [gsu-ask: answer sudo prompts on your screen (#107)](plans/gsu-ask.md) -- approved, needs a sudo install
 - [VPN login alert, 1 min (#169)](plans/vpn-login-alert.md) -- built, needs a sudo install
-- [Schedule view for all timers (#193)](plans/schedule-view.md) -- proposed, waiting on the user
+- [Schedule view for all timers (#193)](plans/schedule-view.md) -- built (steps 1-3)
 - [Social secretary (#191)](plans/social-secretary.md) -- proposed, waiting on the user
 - [One leak scan for all projects (#205)](plans/leak-scan-all-projects.md) -- proposed, waiting on the user
 - [One source of truth for Now (#219)](plans/one-now-source.md) -- done

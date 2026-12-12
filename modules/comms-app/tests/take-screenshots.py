@@ -753,7 +753,7 @@ def shots(page, mode):
     page.click("#cpx"); page.click("#close")
     page.click("#help"); page.click("#hset"); page.click("#help", timeout=5000)
     page.click("#help"); page.click("#setclose")
-    for p in ("chat", "sketch", "stats"):
+    for p in ("chat", "sketch", "stats", "schedule"):
         page.goto(base + "/" + p)
         page.click("#help", timeout=5000)
         page.wait_for_selector("#helpmenu", state="visible")

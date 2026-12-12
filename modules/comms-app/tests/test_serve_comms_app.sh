@@ -34,6 +34,13 @@ C
 chmod +x "$T/claude"; mkdir -p "$T/wmd/decisions"; echo "# A" > "$T/wmd/a.md"; echo "# D" > "$T/wmd/decisions/0001-x.md"; echo bin > "$T/wmd/x.sh"
 export CLAUDE_BIN=$T/claude CL_ARGS=$T/cl_args SCOPE_CMD='' RECEPTION_DIR=$T/rec WIKI_MD=$T/wmd
 export SECRETARY=$T/sec SEC_ARGS=$T/sec_args SKETCH_REPO=p/q
+cat > "$T/sched.py" <<'C'
+import json, os
+open(os.environ["SCHED_CALLS"], "a").write("x\n")
+j = lambda n, p, s, f, r="success": dict(job=n, scope="user", period=p, secs=s, last=0, next=1797074880000000, result=r, failed=f, module="modules/m")
+print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), j("<b>x", "daily 07:00", 86400, False)], "missing": ["ghost.timer"]}))
+C
+export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 export GH_NEW=$T/gh_new GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=18089 POSTED=$T/posted COMMS_PEOPLE='' CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18089/ && break; sleep 0.3; done
@@ -286,7 +293,7 @@ out=$(pc "{\"n\":7,\"pngs\":[\"$PNG\",\"$(printf 'GIF89a-x' | base64)\"],\"token
 check "PC11 one bad of 2: 400, NOTHING stored (checked first)" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(pc "{\"n\":7,\"pngs\":[],\"token\":\"$TOK\"}")
 check "PC12 empty list: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
-check "PC8 CSP allows local images on every help.js page, header+meta (#120, #143)" '(for pg in / /sketch /stats /chat; do H=$(curl -sD- -o/dev/null $U$pg | grep -i "^content-security"); P=$(curl -s $U$pg); [[ "$H" == *"img-src '"'"'self'"'"' blob: data:"* && "$P" == *"img-src '"'"'self'"'"' blob: data:"* ]] || { echo "  no img-src: $pg"; exit 1; }; done)'
+check "PC8 CSP allows local images on every help.js page, header+meta (#120, #143)" '(for pg in / /sketch /stats /chat /schedule; do H=$(curl -sD- -o/dev/null $U$pg | grep -i "^content-security"); P=$(curl -s $U$pg); [[ "$H" == *"img-src '"'"'self'"'"' blob: data:"* && "$P" == *"img-src '"'"'self'"'"' blob: data:"* ]] || { echo "  no img-src: $pg"; exit 1; }; done)'
 check "PC7 page: picture icon button, multi file input, paste, preview, max 5" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\" title=\"Add picture\" aria-label=\"Add picture\"><svg"* && "$P" != *">Picture</button>"* && "$P" == *"accept=\"image/*\" multiple"* && "$J" == *"PMAX=5"* && "$J" == *"PICS.push(d)"* && "$J" == *"pngs:pic"* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur)nopic();"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
@@ -579,6 +586,14 @@ check "AC12 stats page: html, svg chart, 14 day rows (#139)" 'grep -q "<svg id=\
 check "AC13 stats today first: 4 min, app 0, gsu 4, 2 runs, 2 acts" 'grep -q "<table id=\"stab\"><tr><th>day</th>.*</tr><tr><td>$td</td><td>4</td><td>0</td><td>4</td><td>2</td><td>2</td></tr><tr><td>$yd</td><td>3</td><td>3</td><td>0</td><td>0</td><td>1</td></tr>" "$T/stats"'
 check "AC14 stats: strict CSP header, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sh" && ! grep -qi "<script>\|style=" "$T/stats"'
 check "AC15 usage line links to /stats" 'curl -s $U/ | grep -q "<a id=\"usage\" href=\"stats\"></a>"'
+# #193 step 2: /schedule, every timer grouped, failed first
+curl -s -D "$T/sch" $U/schedule > "$T/sched"; curl -s $U/schedule > /dev/null
+check "SC1 schedule: FAILED group first, then the period" 'grep -q "<h2>FAILED</h2><ul class=\"sj\"><li class=bad><b>broke</b> exit-code.*<h2>daily 07:00</h2>" "$T/sched"'
+check "SC2 schedule: names escaped, never run shows -" 'grep -q "<b>&lt;b&gt;x</b>" "$T/sched" && grep -q "last -, next " "$T/sched"'
+check "SC3 schedule: repo timers not installed listed" 'grep -q "<h2>In repo, not installed</h2><ul class=\"sj\"><li>ghost.timer</li>" "$T/sched"'
+check "SC4 schedule: strict CSP, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sch" && ! grep -qi "<script>\|style=" "$T/sched"'
+check "SC5 schedule: 2 loads, 1 script run (30 s cache)" '[ "$(wc -l < "$T/sched_calls")" = 1 ]'
+check "SC6 ? menu has Schedule, not on its own page (#193)" 'curl -s $U/help.js | grep -q "sc=mk(\"button\",\"hsched\");.*<span>Schedule</span>" && curl -s $U/help.js | grep -q "if(!B.classList.contains(\"sched\"))menu.appendChild(sc)"'
 # #132: what each Claude is doing, under the search bar
 mkdir -p "$T/st/status" "$T/st2"; now=$(date +%s)
 printf '{"name":"claude","time":%s,"text":"Running   tests"}' "$now" > "$T/st/status/claude.json"
@@ -723,7 +738,7 @@ rm -f "$T/gh_new"
 check "CSP0 screenshot script: no wait_for_function (CSP blocks its eval; 3rd time, #120)" '! grep -q "wait_for_function(" "$(dirname "$0")/take-screenshots.py"' 
 # #142 help button: shared help.js on every page
 check "HQ1 /help.js served as JS (#142)" 'curl -sD- -o/dev/null $U/help.js | grep -qi "^content-type: text/javascript" && curl -s $U/help.js | grep -q "window.openNewIssue=open"'
-check "HQ2 every page loads help.js (#142)" '(for p in "" chat sketch stats; do curl -s "$U/$p" | grep -q "<script src=\"help.js\"></script>" || exit 1; done)'
+check "HQ2 every page loads help.js (#142)" '(for p in "" chat sketch stats schedule; do curl -s "$U/$p" | grep -q "<script src=\"help.js\"></script>" || exit 1; done)'
 check "HQ3 CSP: frame-src self (meta+header), frame-ancestors self header (#142)" 'H=$(curl -sD- -o/dev/null $U/ | grep -i "^content-security"); [[ "$H" == *"frame-src '"'"'self'"'"'"* && "$H" == *"frame-ancestors '"'"'self'"'"'"* ]] && curl -s $U/ | grep -q "frame-src '"'"'self'"'"'"'
 check "HQ4 chat?embed=1 hides chrome; help.js skips embed (#142)" 'curl -s $U/chat.js | head -c 80 | grep -q "embed=1" && curl -s $U/help.js | grep -q "contains(\"embed\"))return" && curl -s $U/app.css | grep -q "body.embed"'
 check "HQ5 ? menu: chat + feedback; chat keeps its frame (#142)" 'J=$(curl -s $U/help.js); [[ "$J" == *"Open chat"* && "$J" == *"Submit feedback"* && "$J" == *"chat?embed=1"* && "$J" == *"if(!fr)"* && "$J" == *"fb.onclick=function(){if(!pan.hidden)pm.onclick();open(\"close\")}"* ]]'

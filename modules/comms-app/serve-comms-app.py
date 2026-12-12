@@ -1056,6 +1056,58 @@ def stats_page():
     return STATS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), today=today, w=w, vh=h + 18, top=top, bars="".join(bars), rows=trs)
 
 
+SCHED = os.environ.get("SCHED_CMD") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "monitoring",
+    "scheduled-jobs", "list-scheduled-jobs.py")
+_SCHED = {}  # {"t": time, "d": data}: 30 s cache
+
+
+def schedule_data():
+    """#193: jobs from list-scheduled-jobs.py --json, cached 30 s."""
+    if _SCHED and time.time() - _SCHED["t"] < 30:
+        return _SCHED["d"]
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+    r = subprocess.run([sys.executable, "-I", SCHED, "--json", "--check-repo", root],
+                       capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+    if r.returncode not in (0, 1):
+        raise RuntimeError(r.stderr.strip()[-200:] or f"rc {r.returncode}")
+    _SCHED.update(t=time.time(), d=json.loads(r.stdout))
+    return _SCHED["d"]
+
+
+def sched_when(us):
+    """Microseconds since epoch -> "Sat 05:40" (server local), or "-"."""
+    return time.strftime("%a %H:%M", time.localtime(us / 1e6)) if us else "-"
+
+
+def schedule_page():
+    """#193 step 2: every timer grouped by period; failed first.
+    Server-rendered, no script but help.js (CSP)."""
+    e = html.escape
+    try:
+        d = schedule_data()
+        err = ""
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as x:
+        d, err = {"jobs": [], "missing": []}, f'<p class="serr">Could not list jobs: {e(str(x))}</p>'
+    out, head = [], None
+    for j in d["jobs"]:
+        h = "FAILED" if j["failed"] else j["period"]
+        if h != head:
+            out.append(("</ul>" if head else "") + f'<h2>{e(h)}</h2><ul class="sj">')
+            head = h
+        sys_ = " (sys)" if j["scope"] == "system" else ""
+        mod = f' <small>{e(j["module"])}</small>' if j.get("module") else ""
+        out.append(f'<li{" class=bad" if j["failed"] else ""}><b>{e(j["job"])}{sys_}</b>'
+                   f' {e(j["result"])}{mod}<br>last {sched_when(j["last"])}, next {sched_when(j["next"])}</li>')
+    if head:
+        out.append("</ul>")
+    if d["missing"]:
+        out.append('<h2>In repo, not installed</h2><ul class="sj">'
+                   + "".join(f"<li>{e(m)}</li>" for m in d["missing"]) + "</ul>")
+    return SCHEDULE_PAGE.format(csp=PAGE_CSP, token=e(TOKEN), n=len(d["jobs"]),
+                                err=err, body="".join(out))
+
+
 def you_text():
     """#139: "you 14 min today (app 9, gsu 5, 2 runs), 12 actions";
     parts drop out when zero; "" when there is nothing yet."""
@@ -1458,7 +1510,7 @@ h1{font-size:1.2em;display:flex;align-items:center}#hicons{flex:1;display:flex;j
 #links{margin:-.4em 0 .4em}#links a{font-size:.9em;margin:0 1.2em 0 0}
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:#2e5e34;color:#fff;border:0;border-radius:.4em}
 #usage{display:block;font-size:.8em;opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
-#schart{width:100%;max-width:40em;display:block}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
+#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid #8884}.sj small{opacity:.7}.sj li.bad b{color:#e55}.serr{color:#e55}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 #cstat{font-size:.8em;opacity:.65;margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere}
 #gear[hidden]{display:none}#new,#refresh,#gear{font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#sbar{position:relative}#sclr{position:absolute;right:.5em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
@@ -1801,9 +1853,10 @@ if(B.classList.contains("embed"))return;
 function mk(t,id,x){var e=document.createElement(t);if(id)e.id=id;if(x)e.textContent=x;return e}
 function g(i){return document.getElementById(i)}
 var q=mk("button","help","?");q.title="Help";q.setAttribute("aria-label","Help and feedback");
-var menu=mk("div","helpmenu"),st=mk("button","hset"),oc=mk("button","hchat"),fb=mk("button","hfeed");
+var menu=mk("div","helpmenu"),st=mk("button","hset"),oc=mk("button","hchat"),fb=mk("button","hfeed"),sc=mk("button","hsched");sc.innerHTML='<svg width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.5 1.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Schedule</span>';
 st.innerHTML='<svg width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Settings</span>';oc.innerHTML='<svg width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h8v5h-5l-2.5 2v-2h-.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M11 5.5h3.5v5H14v2l-2.5-2H7v-1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span>Open chat</span>';fb.innerHTML='<svg width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Submit feedback</span>';// #192
-menu.hidden=true;menu.appendChild(fb);if(!B.classList.contains("chat"))menu.appendChild(oc);menu.appendChild(st);
+menu.hidden=true;menu.appendChild(fb);if(!B.classList.contains("chat"))menu.appendChild(oc);menu.appendChild(st);if(!B.classList.contains("sched"))menu.appendChild(sc);
+sc.onclick=function(){location.href="schedule"};// #193
 st.onclick=function(){menu.hidden=true;var gb=g("gear");if(gb)gb.click();else location.href="./?settings=1"};// #192: pages without settings open them on the list
 var tab=mk("button","chattab","chat"),pan=mk("div","chatpanel"),ph=mk("div","cphead");
 var pm=mk("button","cpmin","_"),px=mk("button","cpx","x");tab.hidden=true;pan.hidden=true;
@@ -1944,6 +1997,14 @@ STATS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <svg id="schart" viewBox="0 0 {w} {vh}" role="img" aria-label="Minutes per day">{bars}</svg>
 <table id="stab"><tr><th>day</th><th>min</th><th>app</th><th>gsu</th><th>runs</th><th>acts</th></tr>{rows}</table>
 <script src="help.js"></script></body></html>"""
+SCHEDULE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Schedule</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark stats sched"><h1>Schedule</h1><a href="./">&lt; todos</a>
+<p>{n} scheduled jobs (systemd timers), failed first, then by how often they run. Times: server local.</p>{err}
+{body}
+<script src="help.js"></script></body></html>"""
 CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -2030,6 +2091,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, SKETCH_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
             if p == "/stats":  # #139 step 4
                 return self.out(200, stats_page(), "text/html", csp=PAGE_CSP)
+            if p == "/schedule":  # #193 step 2
+                return self.out(200, schedule_page(), "text/html", csp=PAGE_CSP)
             if p == "/chat":
                 return self.out(200, CHAT_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), repo=html.escape(REPO)), "text/html", csp=PAGE_CSP)
             if p == "/help.js":  # #142

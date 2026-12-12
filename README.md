@@ -54,6 +54,9 @@ Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
 - `monitoring/repo-fingerprints`: **built**. Daily check that
   old repos did not change (hash of branch and tag commits, no
   clone). A change opens a P1 card to investigate (#205).
+- `monitoring/scheduled-jobs`: **built**. Lists every
+  systemd timer (last/next run, result), failed first; the
+  todo app's Schedule page shows it (#193).
 - `claude/lock`: **built**, still in `tools/`. One Claude at a time.
 - `claude/research`: **built**, still in `tools/`. Reddit reader wrapper.
 - Everything else: planned, see the project board (`tools/board list`).

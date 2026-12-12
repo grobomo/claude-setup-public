@@ -28,3 +28,9 @@ No new packages, no root. Ships with the app.
 
 ## Undo
 Remove the page and the script; timers are unchanged.
+
+## Progress
+- 2026-12-12: step 1 built: `modules/monitoring/scheduled-jobs/list-scheduled-jobs.py` (table or `--json`, `--check-repo` lists repo timers that are not installed, exit 1). Tests: 13 checks, 5 mutants caught.
+- 2026-12-12: step 2 built: `/schedule` page in the todo app (? menu -> Schedule), failed first in red, then by period; 30 s cache. Tests SC1-SC6 in `tests/test_serve_comms_app.sh`.
+- Deviation: "the GitHub issue that made it" became the module folder. No timer has a `Documentation=` line (checked with `systemctl --user cat`), and the folder leads to the README, which names the issue.
+- Step 3 (check) is covered by `--check-repo`: the page lists repo timers that are not installed.

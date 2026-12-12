@@ -2190,3 +2190,6 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 
 ## Dropping all capabilities can switch off an app's own sandbox (#187)
 **Lesson:** With `--cap-drop=all`, Chromium's sandbox failed (`sys_chroot` check). Add back only the one capability it names (`--cap-add=SYS_CHROOT`), not `--no-sandbox`. Check that the sandbox is really on: the renderer's `/proc/PID/ns/user` and `ns/pid` must differ from the browser process's.
+
+## Grep before adding a top-level name (#193)
+**Lesson:** Before adding a function to a big file, `grep -n '^def NAME'` first. The app already had `when(iso)`; a second `when` would silently replace it and break other pages. Also smoke-run on real data, not only fakes: the real JSON had times as integers (microseconds), which the fake test data hid.
