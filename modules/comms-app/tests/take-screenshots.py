@@ -956,10 +956,21 @@ def shots(page, mode):
         fail("#215 setting did not bring the button back")
     page.click("#help"); page.click("#hset"); page.click("#help", timeout=5000)
     page.click("#help"); page.click("#setclose")
-    for p in ("chat", "sketch", "stats", "schedule"):
+    for p in ("chat", "sketch", "stats", "schedule", "activity", "live"):
         page.goto(base + "/" + p)
         page.click("#help", timeout=5000)
         page.wait_for_selector("#helpmenu", state="visible")
+        # #241: Activity log + live view in the ? menu, not on
+        # their own page
+        for i, own in (("hact", "activity"), ("hlive", "live")):
+            n = page.locator(f"#helpmenu #{i}:visible").count()
+            if n != (0 if p == own else 1):
+                fail(f"#241 #{i} on /{p}: {n}")
+        if p == "schedule":
+            snap("19b-help-menu-241")
+            page.click("#hlive")
+            page.wait_for_url("**/live", timeout=5000)
+            page.go_back()
         # #215: chat button in the title row everywhere but on the chat page
         if page.locator("h1 #chattab").count() != (0 if p == "chat" else 1):
             fail(f"#215 chat button on /{p}: {page.locator('h1 #chattab').count()}")
