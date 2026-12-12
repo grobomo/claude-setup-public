@@ -47,6 +47,8 @@ Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
   15 min; free CI in your public fork alerts you when it stops.
 - `monitoring/ssh-login-alert`: **built**. Every SSH login -> a comment on an issue in
   your PRIVATE repo (phone push needs a separate posting account).
+- `monitoring/vpn-login-alert`: **built**. A WireGuard peer connects (first time, or after 1 h away) -> a comment
+  on the same kind of issue, within about a minute.
 - `monitoring/security-digest`: **built**. Daily summary (logins, failed attempts, sudo)
   to your PRIVATE repo: an off-server copy of what matters.
 - `claude/lock`: **built**, still in `tools/`. One Claude at a time.

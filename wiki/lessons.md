@@ -2086,3 +2086,12 @@ Auto-growing a text box sets its height from `scrollHeight`; if the box is still
 
 ## A comment does not clear the Queued check (#175)
 **Lesson:** The Stop hook blocks a WAITING stop while any card is in Queued; it reads the board, not comments. A card that only waits on a running ship belongs in Now (active pipeline work), or the wait should be spent on a check like `gh run watch ID --exit-status`. Also: the board keeps one card in Now, so moving a second card there sends the first back to Queued.
+
+## A fake must match how it is called (#188)
+**Lesson:** The ship test faked the status command as a shell script, but `tools/ship` runs it with `python3 -I`, so the fake never ran and 4 checks failed for the wrong reason. Write a fake in the language the caller uses, and check the fake actually ran (it writes a file) before trusting a pass or a fail.
+
+## Root polling: share a file, not a sudo rule (#169)
+**Lesson:** A job that needs root every minute (here `wg show`) should not get a NOPASSWD sudo rule when an audit checks every sudo line against a plan: the job lands in every audit as "not in the plan", and real alerts drown in false ones. Instead a root timer writes only the needed output to one file (mode 0640, group-readable, atomic mktemp + mv) and the unprivileged job reads it. Check: the reader runs with no sudo at all, and an audit after a sudo window lists nothing extra.
+
+## Old lint blocks once you touch the file (#188 self-review)
+**Lesson:** shellcheck findings in a file you did not change are "not blocking", but they block as soon as you edit that file for any reason. Before `tools/ship`, run `shellcheck` on every changed `.sh`, and word the commit honestly: "fix" asks for an RCA; lint cleanup takes `RCA: none lint only`. Three failed ships in one evening (timer wait, lint, RCA wording) all cost a full test run each.

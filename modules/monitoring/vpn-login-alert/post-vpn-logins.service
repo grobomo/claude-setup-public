@@ -1,0 +1,9 @@
+[Unit]
+Description=Post new VPN logins to a private GitHub issue (claude-setup)
+
+[Service]
+Type=oneshot
+# ALERT_REPO and ALERT_ISSUE (user-specific, not in the repo):
+EnvironmentFile=%h/.config/claude-setup/vpn-login-alert.env
+Environment=GH=%h/.local/bin/gh
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/vpn-login-alert/post-vpn-logins.py

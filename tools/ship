@@ -56,6 +56,14 @@ import time
 
 ROOT = os.environ.get("SHIP_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GH = os.environ.get("GH", "gh")
+STATE = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+# Status line + attempt count (#188, wiki/plans/ship-status.md)
+STATUS_CMD = os.environ.get("SHIP_STATUS_CMD", os.path.join(
+    ROOT, "modules", "claude", "continuous-work", "record-claude-status.py"))
+ISSUE = None    # "#N" from the message
+ATTEMPT = 0
+AFTER = ""      # why the last attempt failed
+WHY = []        # why this attempt failed (first entry wins)
 BRANCH = os.environ.get("SHIP_BRANCH", "main")
 EXCLUDE = ["success", "*.pyc", "__pycache__", "__pycache__/*", "*/__pycache__/*"]
 
@@ -207,6 +215,8 @@ def wait_ci(rp, sha):
     runs = [r for r in json.loads(gh("run", "list", "-R", rp, "-L", "10", "--json",
                                      "databaseId,headSha,workflowName")) if r["headSha"] == sha] or runs
     ok = True
+    done = 0
+    status(f"CI 0/{len(runs)}")
     for r in sorted(runs, key=lambda r: r.get("workflowName", "")):
         while True:
             v = json.loads(gh("run", "view", str(r["databaseId"]), "-R", rp, "--json", "status,conclusion,jobs"))
@@ -215,6 +225,10 @@ def wait_ci(rp, sha):
             time.sleep(20)
         bad = [j for j in v["jobs"] if j["conclusion"] not in ("success", "skipped")]
         name = r.get("workflowName") or "?"
+        done += 1
+        status(f"CI {done}/{len(runs)}")
+        if bad:
+            WHY.append(f"CI {name}")
         print(f"CI {sha[:7]} {name}: {v['conclusion']} ({len(v['jobs']) - len(bad)}/{len(v['jobs'])} jobs ok)")
         for j in bad:
             print(f"  FAILED job: {j['name']}")
@@ -418,15 +432,19 @@ def main(a):
     r = subprocess.run([sys.executable, "-I", scan, ROOT], capture_output=True, text=True)
     print("  " + "\n  ".join(r.stdout.strip().splitlines()[-20:]))
     if r.returncode != 0:
+        WHY.append("private-data scan")
         print("private data or secrets found: NOT pushed (fix, or allow-list a reviewed false positive)")
         return 1
     if pub and message_hits(a[0]):
         print("commit message holds a deny-listed value (it would be public): NOT pushed")
         return 1
     if not ci_shellcheck(ch):
+        WHY.append("shellcheck")
         print("shellcheck (same lines as CI) failed: NOT pushed")
         return 1
+    status("local tests")
     if cmds and not run_tests(cmds):
+        WHY.append("local tests")
         print("local tests failed: NOT pushed")
         return 1
     # The tree must be exactly what was planned and scanned: an edit made
@@ -441,6 +459,7 @@ def main(a):
         shutil.rmtree(snap, ignore_errors=True)
     if not sha:
         return 1
+    status("CI starting")
     rc = wait_ci(code_repo, sha)
     if rc == 0:
         close_cards(rp, sha, a[0], code_repo)
@@ -496,5 +515,72 @@ def close_cards(rp, sha, msg, code_repo=None):
                        capture_output=True, text=True)
 
 
+def status(step):
+    """Show '#N: shipping, STEP, attempt K (after: WHY)' as my task line
+    (#188) through the hand-off slot, so my own task comes back after."""
+    if not ISSUE or not os.path.isfile(STATUS_CMD):
+        return
+    t = f"{ISSUE}: shipping, {step}"
+    if ATTEMPT > 1:
+        t += f", attempt {ATTEMPT}" + (f" (after: {AFTER})" if AFTER else "")
+    subprocess.run([sys.executable, "-I", STATUS_CMD, "--hand", t[:80]],
+                   capture_output=True)
+
+
+def attempts(rc):
+    """Count ships per issue (#188). rc None = start (count + 1);
+    0 = green (reset); else save why it failed. Every SELF_REVIEW_AT-th
+    failing attempt (3, 5, 7, ...) asks for a self-review."""
+    global ATTEMPT, AFTER
+    f = os.path.join(STATE, "ship-attempts.json")
+    try:
+        d = json.load(open(f))
+    except (OSError, ValueError):
+        d = {}
+    e = d.get(ISSUE, {"count": 0, "after": ""})
+    if rc is None:
+        e["count"] += 1
+        ATTEMPT, AFTER = e["count"], e["after"]
+    elif rc == 0:
+        d.pop(ISSUE, None)
+        e = None
+    else:
+        e["after"] = (WHY or [f"exit {rc}"])[0]
+        n = e["count"]
+        if n >= 3 and n % 2 == 1:
+            line = (f"- {time.strftime('%Y-%m-%d %H:%M')} {ISSUE}: ship "
+                    f"failed {n} times (last: {e['after']}). Find the root "
+                    "cause in the process, write a lesson or fix, then "
+                    "delete this line.\n")
+            open(os.path.join(STATE, "self-review-due.md"), "a").write(line)
+            print(f"SELF-REVIEW DUE: {ISSUE} failed {n} ships in a row "
+                  f"(see {STATE}/self-review-due.md)")
+    if e is not None:
+        d[ISSUE] = e
+    os.makedirs(STATE, exist_ok=True)
+    tmp = f + ".tmp"
+    json.dump(d, open(tmp, "w"))
+    os.replace(tmp, f)
+
+
+def run(a):
+    global ISSUE
+    m = re.search(r"#(\d+)", a[0]) if a and not a[0].startswith("-") else None
+    if not m:
+        return main(a)
+    ISSUE = "#" + m.group(1)
+    attempts(None)
+    status("checks")
+    rc = 1
+    try:
+        rc = main(a)
+    finally:
+        attempts(rc)
+        if os.path.isfile(STATUS_CMD):
+            subprocess.run([sys.executable, "-I", STATUS_CMD, "--resume"],
+                           capture_output=True)
+    return rc
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(run(sys.argv[1:]))

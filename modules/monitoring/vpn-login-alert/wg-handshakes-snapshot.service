@@ -1,0 +1,17 @@
+[Unit]
+Description=Snapshot WireGuard handshake times for the VPN login alert (claude-setup)
+
+[Service]
+Type=oneshot
+# GROUP: the group allowed to read the snapshot (user-specific,
+# set in a drop-in by the installer, not in the repo).
+Environment=WG_IF=wg0 OUT=/run/wg-handshakes/latest
+RuntimeDirectory=wg-handshakes
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStart=/bin/sh /usr/local/libexec/snapshot-wireguard-handshakes.sh
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN

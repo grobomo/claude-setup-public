@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v10
+# claude-sudo-window.sh v11
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -38,6 +38,10 @@
 #   v8 (#8): "$ gsu-important TEXT" = a warning box (not run).
 #   v10 (#119): "$ gsu-user-action TEXT" = a step the user does
 #   themselves (exact command; not run), shown as "YOUR TURN".
+#   v11 (#107): "$ gsu-ask CMD" = like gsu-run, but CMD may ask the
+#   user questions: it runs on the user's terminal through script(1);
+#   only its OUTPUT is saved to run.log (never --log-in: typed
+#   passwords would be saved).
 #   v9 (#106 audit): "$ gsu-file NAME SHA256 PATH" pins a file: at
 #   grant, before the plan is shown, PATH is read as the user into a
 #   root-owned copy and its SHA256 checked (mismatch = plan refused).
@@ -62,7 +66,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v10
+VER=v11
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -114,7 +118,9 @@ expire() {
   ts=$(sed -n 's/^TS=//p' "$OPEN" 2>/dev/null); start=$(sed -n 's/^START=//p' "$OPEN" 2>/dev/null)
   rm -f "$MARK" "$OPEN"
   # 2. closed early or at boot: stop the pending expiry timer
-  [ -n "$ts" ] && systemctl stop "claude-sudo-window-expire-$ts.timer" >/dev/null 2>&1 || true
+  if [ -n "$ts" ]; then
+    systemctl stop "claude-sudo-window-expire-$ts.timer" >/dev/null 2>&1 || :
+  fi
   logger -t "$NAME" "window closed ($why); grant removed"
   [ -n "$ts" ] && audit "$ts" "$start" "$why"
   echo "window closed ($why)"
@@ -139,9 +145,16 @@ run_one() {
   why=""; log=$1/run.log; PRIV=$2; off=$(($(wc -c < "$log") + 1)); tp=""
   # v9: clean environment, cwd / (nothing from the caller's sudo)
   set -- "$1" "$2" "$3" env -i -C / PATH=/usr/sbin:/usr/bin:/sbin:/bin \
-    HOME=/root LANG=C.UTF-8 GSU_FILES="$1/files" sh -c "$3"
+    HOME=/root LANG=C.UTF-8 GSU_FILES="$1/files"
+  # v11 (#107) ask: CMD gets a pty from script(1), which shows its
+  # output and appends it to the log (-O; never -I/--log-in: typed
+  # passwords would be saved). Input: the terminal copy on fd 4 (a
+  # background job's stdin is /dev/null otherwise, POSIX).
+  if [ "$PRIV" = ask ]; then set -- "$@" script -q -e -f -a -O "$log" -c "$3"
+  else set -- "$@" sh -c "$3"; fi
   shift 3
   if [ "$PRIV" = yes ]; then setsid "$@" < /dev/null & pid=$!
+  elif [ "$PRIV" = ask ]; then setsid "$@" <&4 & pid=$!
   else setsid "$@" < /dev/null >> "$log" 2>&1 & pid=$!
     tail -c +"$off" -f --pid="$pid" "$log" & tp=$!; fi
   t=0
@@ -167,7 +180,8 @@ run_one() {
 # failing step, 5 if Claude asked to stop.
 run_steps() {
   i=0; ck=""; lim=600
-  grep '^\$ gsu-\(run\|run-private\|pause\|check\|if-ok\|if-fail\|limit\) ' "$1/plan.md" > "$1/steps.txt" || true
+  grep '^\$ gsu-\(run\|run-private\|ask\|pause\|check\|if-ok\|if-fail\|limit\) ' "$1/plan.md" > "$1/steps.txt" || true
+  exec 4<&0   # v11: terminal input for gsu-ask steps (run_one)
   while IFS= read -r line <&3; do
     kind=${line#\$ }; kind=${kind%% *}; cmd=${line#\$ "$kind" }
     if [ "$kind" = gsu-limit ]; then lim=$((cmd * 60)); continue; fi
@@ -191,6 +205,9 @@ run_steps() {
       gsu-run-private) box "STEP $i (output NOT saved):" "$cmd"
         echo "== step $i (private, output not saved): $cmd" >> "$1/run.log"
         run_one "$1" yes "$cmd" ;;
+      gsu-ask) box "STEP $i ASKS YOU QUESTIONS:" "$cmd" "Type the answers here."
+        echo "== step $i (gsu-ask): $cmd" >> "$1/run.log"
+        run_one "$1" ask "$cmd" ;;
       *) box "STEP $i ($kind):" "$cmd"; echo "== step $i ($kind): $cmd" >> "$1/run.log"
         run_one "$1" no "$cmd" ;;
     esac
@@ -267,7 +284,7 @@ audit() {
     for f in /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/sudoers \
              /root/.ssh/authorized_keys \
              "$(getent passwd "$U" | cut -d: -f6)/.ssh/authorized_keys"; do
-      [ "$f" -nt "$D/start.stamp" ] || continue
+      [ -n "$(find "$f" -newer "$D/start.stamp" 2>/dev/null)" ] || continue
       if by=$(explained_by "$f" "$D/cmdwords.txt"); then
         echo "    changed (planned: $by): $f"
       else echo "    CHANGED: $f"; fi
@@ -301,7 +318,9 @@ audit() {
 case "$CMD" in
   install)
     U=${SUDO_USER:-}
-    [ -n "$U" ] && [ "$U" != root ] || fail "Run as: sudo $NAME install" "(from your normal user)."
+    if [ -z "$U" ] || [ "$U" = root ]; then
+      fail "Run as: sudo $NAME install" "(from your normal user)."
+    fi
     PU=${2:-}   # optional: Claude's own account (#8)
     if [ -n "$PU" ]; then
       printf '%s\n' "$PU" | grep -qxE '[a-z_][a-z0-9_-]{0,31}' || fail "Bad user name: $PU"
@@ -343,7 +362,7 @@ UNITEOF
     [ -s "$P" ] || fail "No sudo plan from Claude:" "$PLAN"
     nsudo=$(grep -c '^\$ sudo ' "$P" || true)
     [ -z "$(planuser)" ] || [ "$nsudo" -eq 0 ] || fail "Claude's own user gets no" "sudo window (decision 0030):" "plan must use gsu-run lines."
-    nrun=$(grep -c '^\$ gsu-\(run\|run-private\|check\|if-ok\|if-fail\) ' "$P" || true)
+    nrun=$(grep -c '^\$ gsu-\(run\|run-private\|ask\|check\|if-ok\|if-fail\) ' "$P" || true)
     # v6: gsu-limit must be a plain number 1-120 (it reaches shell
     # arithmetic); gsu-if-* needs a gsu-check above it.
     bad=$(grep '^\$ gsu-limit ' "$P" | grep -vE '^\$ gsu-limit ([1-9]|[1-9][0-9]|1[01][0-9]|120)$' || true)

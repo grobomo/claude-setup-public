@@ -261,5 +261,23 @@ tree old:mod/a/new.sh
 $S --plan >/dev/null 2>&1; out=$($S "msg sc other" 2>&1); rc=$?
 check "SC6 finding in unchanged file: note, ships" '[[ "$out" == *"ok   shellcheck"* && "$out" == *"1 finding(s) in unchanged files"* ]] && grep -qx "msg sc other" "$F/pushed"'
 rm -rf "$R/.github" "$R/mod/a/new.sh" "$R/mod/a/old.sh"
+# #188: status line + attempt count + self-review
+printf 'import sys\nopen("%s/status","a").write(" ".join(sys.argv[1:])+"\\n")\n' "$F" > "$T/st"
+export SHIP_STATUS_CMD=$T/st; AJ=$HOME/.local/state/claude-setup
+echo "#188 change" >> "$R/mod/a/code.txt"; tree old:mod/a/code.txt
+echo '[{"databaseId": 7, "headSha": "abcdef1234567890", "workflowName": "tests"}]' > "$F/runs.json"
+echo '{"status":"completed","conclusion":"failure","jobs":[{"name":"a","conclusion":"failure","databaseId":1}]}' > "$F/view.json"
+shipfail() { $S --plan >/dev/null 2>&1; out=$($S "tweak y #25" 2>&1); rc=$?; }
+shipfail
+check "A1 status while shipping, my task back after" '[ $rc -eq 1 ] && grep -q "^--hand #25: shipping, checks$" $F/status && grep -q "^--hand #25: shipping, CI 1/1$" $F/status && [ "$(tail -n 1 $F/status)" = --resume ]'
+shipfail
+check "A2 2nd attempt: count + last reason shown" 'grep -q "^--hand #25: shipping, checks, attempt 2 (after: CI tests)$" $F/status && [ ! -e $AJ/self-review-due.md ]'
+shipfail
+check "A3 3rd failure: self-review due" '[[ "$out" == *"SELF-REVIEW DUE: #25 failed 3"* ]] && grep -q "#25: ship failed 3 times (last: CI tests)" $AJ/self-review-due.md'
+echo '{"status":"completed","conclusion":"success","jobs":[{"name":"a","conclusion":"success","databaseId":1}]}' > "$F/view.json"
+$S --plan >/dev/null 2>&1; out=$($S "tweak y #25" 2>&1); rc=$?
+check "A4 green resets the count" '[ $rc -eq 0 ] && grep -q "attempt 4" $F/status && ! grep -q "#25" $AJ/ship-attempts.json'
+: > "$F/status"; $S --plan >/dev/null 2>&1; out=$($S "tweak no issue" 2>&1)
+check "A5 no #N: no status, no count" '[ ! -s $F/status ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

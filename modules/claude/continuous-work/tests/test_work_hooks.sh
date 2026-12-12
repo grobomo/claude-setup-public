@@ -59,6 +59,9 @@ check "5x stops never list the board live (GraphQL budget)" '! grep -qs "^list|"
 echo "#9 [Now] untouched 5 days: x" > "$STATE_DIR/board-lint.txt"
 out=$(stop "$(js $'x\nWAITING: CI run')"); out2=$(stop "$(js $'x\nWAITING: CI run')")
 check "5y daily lint: shown once (block), then not again" '[[ "$out" == *"BOARD LINT"*"untouched 5 days"* ]] && [[ "$out2" != *"BOARD LINT"* ]] && [ -f "$STATE_DIR/board-lint.txt.shown" ]'
+echo "- #25 failed 3 ships in a row" > "$STATE_DIR/self-review-due.md"
+out=$(stop "$(js $'x\nWAITING: CI run')"); out2=$(stop "$(js $'x\nWAITING: CI run')")
+check "5z self-review due: shown once (block), then not again (#188)" '[[ "$out" == *"SELF-REVIEW DUE"*"#25 failed"* ]] && [[ "$out2" != *"SELF-REVIEW"* ]] && [ -f "$STATE_DIR/self-review-due.md.shown" ]'
 out=$(BOARD_CMD=/nonexistent/board stop "$(js $'x\nWAITING: y')"); rc=$?
 check "5g board tool missing: stop still allowed" '[ $rc -eq 0 ] && [ -z "$out" ]'
 out=$(stop 'not json'); rc=$?

@@ -14,6 +14,9 @@ How a window works:
        $ sudo CMD             Claude runs it in the window (audited)
        $ gsu-run CMD          gsu runs it as root; output shown + saved
        $ gsu-run-private CMD  same, output shown ONLY (secret keys)
+       $ gsu-ask CMD          like gsu-run, but CMD may ask you
+                              questions; you type the answers
+                              (only output is saved, v11, #107)
        $ gsu-pause TEXT       show TEXT, wait for Enter ("copy it now")
    In order; the first failure stops the rest and no window opens. A
    plan with only gsu-run lines opens no window at all. Reboots: use

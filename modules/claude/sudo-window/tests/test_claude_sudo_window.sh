@@ -6,7 +6,7 @@
 # Checks are strings run later by eval (shellcheck cannot see inside).
 # shellcheck disable=SC2016,SC2034
 set -u
-[ "${CI:-}" = true ] && [ "$(id -u)" = 0 ] || { echo "FATAL: CI VM as root only"; exit 1; }
+if [ "${CI:-}" != true ] || [ "$(id -u)" != 0 ]; then echo "FATAL: CI VM as root only"; exit 1; fi
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-$HERE/claude-sudo-window.sh}
 B=/usr/local/sbin/claude-sudo-window
@@ -168,6 +168,28 @@ out="dt=$dt $out"
 check "34 time limit: step killed, rest skipped, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ] && [ ! -e /etc/csw-after ] && [[ "$out" == *"time limit"* ]]'
 check "35 log dir: root-owned, group-readable only" '[ "$(stat -c %U:%a "$(LD)")" = root:750 ] && [ "$(stat -c %a /var/log/claude-sudo-window/used-plans)" = 600 ]'
 rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc
+# v11 (#107): gsu-ask steps get typed answers (a pty types like a person)
+DRV="timeout 150 python3 $HERE/tests/drive-pty.py"
+printf '%s\n' '#!/bin/sh' "printf 'Name? '; read -r n; echo \"hi-\$n\"" "stty -echo; printf 'Pass? '; read -r p; stty echo; echo" '[ "$p" = PW-77 ] && echo pass-ok' > /tmp/csw-ask.sh
+plan '$ gsu-ask sh /tmp/csw-ask.sh\n$ gsu-run touch /etc/csw-after\n'
+out=$($DRV "Type yes" yes "Name?" bob "Pass?" PW-77 -- $B grant 1 2>&1); rc=$?; L=$(LD)
+check "42 gsu-ask: typed answers used, rest runs" '[ $rc -eq 0 ] && [[ "$out" == *"ASKS YOU"*hi-bob*pass-ok* ]] && [ -e /etc/csw-after ]'
+check "42b run.log has the output, never the hidden answer" 'grep -q hi-bob "$L/run.log" && grep -q pass-ok "$L/run.log" && ! grep -rq PW-77 "$L"'
+rm -f /etc/csw-after
+plan '$ gsu-ask sh -c "exit 3"\n$ gsu-run touch /etc/csw-after\n'
+out=$($DRV "Type yes" yes -- $B grant 1 2>&1); rc=$?
+check "43 gsu-ask fails: rest skipped, exit 4" '[ $rc -eq 4 ] && [ ! -e /etc/csw-after ]'
+plan '$ gsu-ask sleep 30; touch /etc/csw-late\n'
+s0=$(date +%s); ( $DRV "Type yes" yes -- $B grant 1 > /tmp/csw-out 2>&1; echo $? > /tmp/csw-rc ) &
+sleep 3; as touch "$S/gsu-stop"; wait; rc=$(cat /tmp/csw-rc); dt=$(( $(date +%s) - s0 ))
+out="dt=$dt rc=$rc $(cat /tmp/csw-out)"
+check "44 stop during gsu-ask: killed in seconds, exit 5" '[ "$rc" = 5 ] && [ $dt -lt 15 ] && [ ! -e /etc/csw-late ]'
+plan '$ gsu-limit 1\n$ gsu-ask sleep 300; touch /etc/csw-late\n'
+echo "    waiting for a 1-minute gsu-ask limit..."
+s0=$(date +%s); out=$($DRV "Type yes" yes -- $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s0 ))
+out="dt=$dt $out"
+check "45 time limit kills gsu-ask, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ]'
+rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc /tmp/csw-ask.sh
 rm -f "$S/sudo-plan.md" "$S/ALERT-sudo-window" /etc/cswtest-gsurun
 printf '# Plan\n$ sudo true\n' > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"
 

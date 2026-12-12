@@ -120,8 +120,8 @@ out=$(COMMS_PEOPLE="10.0.0.2=user1 10.0.0.3=user2 10.0.0.4=claude" STATE_DIR=$T/
 import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
 print(m.tagged('10.0.0.3','[user1] hi'), '|', m.who_posts('10.0.0.9'), '|', m.who_posts('10.0.0.4'), '|', m.author_of(m.tagged('10.0.0.3','[user1] hi')))" "$S" 2>&1)
 check "AU3 map: address -> name; unknown -> guest; claude not allowed (#190)" '[ "$out" = "[user2] [user1] hi | guest | guest | user2" ]'
-check "MR3 one row: P, status, link on the right (#189)" 'echo "$page" | grep -q "<div id=\"mrow\"><div id=\"meta\"><b id=\"mp\"></b><b id=\"ms\"></b></div><a id=\"gh\"" && curl -s $U/app.js | grep -qF "\$(\"mp\").textContent=\"P\"+d.p;\$(\"ms\").textContent=d.status;"'
-check "MR4 row spread, bigger text (#189)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#mrow{display:flex;flex-wrap:wrap;justify-content:space-between"* && "$C" == *"#meta{display:flex;gap:1.2em;font-size:1.05em}"* ]]'
+check "MR3 one row: P, status, link on the right (#189)" 'echo "$page" | grep -q "<div id=\"mrow\"><div id=\"meta\"><span id=\"mp\"></span><span id=\"ms\"></span></div><a id=\"gh\" target=\"_blank\" rel=\"noopener\">view in GitHub</a>" && curl -s $U/app.js | grep -qF "\$(\"mp\").textContent=\"P\"+d.p;\$(\"ms\").textContent=d.status;"'
+check "MR4 row spread, bigger text (#189)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#mrow{display:flex;flex-wrap:wrap;justify-content:space-between"* && "$C" == *"#meta{display:flex;gap:.6em;font-size:1.05em}"* && "$C" == *"#meta span{font-weight:normal;color:var(--muted)"* && "$C" == *"#gh{white-space:nowrap;margin-left:auto}"* ]]'
 lm() { python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; print(d[\"total\"], len(c), c[0][\"body\"], c[-1][\"body\"])"; }
 out=$(curl -s "$U/api/issue/8" | lm)
 check "LE1 default: last 5 of 151, total from all pages (#124)" '[ "$out" = "151 5 m145 m149" ]'

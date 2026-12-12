@@ -224,6 +224,21 @@ def headless():
     return False
 
 
+def self_review_once():
+    """#188: tools/ship writes STATE_DIR/self-review-due.md when one issue
+    fails 3, 5, 7 ships in a row. Returned once (renamed to .shown), so
+    a stuck ship loop ends in a self-review instead of more retries."""
+    st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+    path = os.path.join(st, "self-review-due.md")
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read().strip()
+        os.replace(path, path + ".shown")
+    except OSError:
+        return ""
+    return text
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -249,6 +264,14 @@ def main():
             print(json.dumps({"decision": "block", "reason":
                   "BOARD LINT (daily, shown once): fix what is real (move, merge or close "
                   "cards; comment why), ignore the rest:\n" + lint[:3000]}))
+            return 0
+        due = self_review_once()
+        if due:  # #188: stuck ship loop
+            log(f"{sid} block: self-review due")
+            print(json.dumps({"decision": "block", "reason":
+                  "SELF-REVIEW DUE (shown once): stop retrying the ship. Find the root "
+                  "cause, write it on the issue and in wiki/lessons.md, then fix or ask:\n"
+                  + due[:3000]}))
             return 0
         lines = [l for l in msg.strip().splitlines() if l.strip()]
         last = lines[-1] if lines else ""

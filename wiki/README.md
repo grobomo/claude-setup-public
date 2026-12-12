@@ -99,6 +99,7 @@ Decisions
 - [0040: claude may run as claude2, logged](decisions/0040-claude-as-claude2-logged.md)
 - [0041: one Queued column (Inbox + Next)](decisions/0041-queued-column.md)
 - [0042: claude2 works in a clone, sends PRs; Agent field on the board](decisions/0042-claude2-work-tracking.md)
+- [0043: Browser packages (#187)](decisions/0043-browser-packages.md) -- proposed
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -185,6 +186,11 @@ Plans
 - [Text size slider, pinch-zoom blocked again (#182)](plans/text-size-slider.md) -- slider removed, pinch-zoom blocked (live)
 - [Now group above pinned (#186)](plans/now-above-pinned.md) -- live
 - [Author tags on issues and comments (#190)](plans/author-tags.md) -- live
+- [Ship attempt counter and self-review (#188)](plans/ship-status.md) -- shipped with this change
+- [Browser with your logins (#187)](plans/online-browsing.md) -- proposed, waiting on the user
+- [gsu-ask: answer sudo prompts on your screen (#107)](plans/gsu-ask.md) -- approved, needs a sudo install
+- [VPN login alert, 1 min (#169)](plans/vpn-login-alert.md) -- built, needs a sudo install
+- [Schedule view for all timers (#193)](plans/schedule-view.md) -- proposed, waiting on the user
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

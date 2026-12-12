@@ -18,3 +18,7 @@ claude.internal
 # generic second agent account the setup creates (role name,
 # not a person; see decision on as-claude2):
 claude2
+# public upstream sources cited in the wiki
+# (project and blog URLs, not personal data):
+github.com/aaugustin/websockets
+weblog.west-wind.com
