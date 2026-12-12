@@ -4,6 +4,11 @@
 claude's only sudo right is "run as claude2" (decision 0040), so
 every audit USER_CMD record with claude's uid must match a start
 line in the as-claude2 step log: same program, within MAX_GAP s.
+sudo also logs what the
+step's command starts (bash -l profile scripts, git helpers):
+runs inside a matched step's start..end+CHILD_PAD window count
+as children, not as bad. Weakness: a rogue sudo in that window
+hides as a child (the count is printed, so watch for spikes).
 Prints each unmatched sudo run; exit 1 if any, 2 if the audit
 log cannot be read, else 0.
   tools/audit-as-claude2 [--hours N]   (default 24)
@@ -19,6 +24,7 @@ import time
 from datetime import datetime
 
 MAX_GAP = 10
+CHILD_PAD = 2
 REC = re.compile(r"type=USER_CMD msg=audit\((\d+)\.\d+:\d+\):.*?"
                  r" uid=(\d+) .*?cmd=(\"[^\"]*\"|[0-9A-Fa-f]+)"
                  r".*?res=(\w+)")
@@ -57,6 +63,7 @@ def audit_runs(paths, uid, since):
 
 
 def step_starts(path):
+    """[start, step, prog, used, end] per step."""
     out = []
     try:
         lines = open(path, errors="replace").read().splitlines()
@@ -64,13 +71,32 @@ def step_starts(path):
         return out
     for line in lines:
         f = line.split("\t")
-        if len(f) == 4 and f[2] == "start":
-            try:
-                t = datetime.strptime(f[0], "%Y-%m-%dT%H:%M:%S%z")
-            except ValueError:
-                continue
-            out.append([t.timestamp(), f[1], prog(f[3]), False])
+        if len(f) != 4 or f[2] not in ("start", "end"):
+            continue
+        try:
+            t = datetime.strptime(f[0], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        except ValueError:
+            continue
+        if f[2] == "start":
+            out.append([t, f[1], prog(f[3]), False, t])
+            continue
+        s = next((s for s in reversed(out) if s[1] == f[1]), None)
+        if s:
+            s[4] = t
     return out
+
+
+def match(runs, starts):
+    left = []
+    for r in runs:
+        hit = next((s for s in starts if not s[3]
+                    and abs(s[0] - r[0]) <= MAX_GAP and s[2] == prog(r[1])),
+                   None)
+        if hit:
+            hit[3] = True
+        else:
+            left.append(r)
+    return left
 
 
 def main(argv):
@@ -90,19 +116,20 @@ def main(argv):
     log = os.environ.get("AS_CLAUDE2_LOG",
                          state + "/claude-setup/as-claude2.log")
     starts = step_starts(log)
-    bad = n = 0
-    for t, cmd, res in audit_runs(paths, uid, since):
-        n += 1
-        hit = next((s for s in starts if not s[3]
-                    and abs(s[0] - t) <= MAX_GAP and s[2] == prog(cmd)),
-                   None)
-        if hit:
-            hit[3] = True
+    runs = list(audit_runs(paths, uid, since))
+    left = match(runs, starts)
+    used = [s for s in starts if s[3]]
+    bad = 0
+    kids = 0
+    for t, cmd, res in left:
+        if any(s[0] <= t <= s[4] + CHILD_PAD for s in used):
+            kids += 1
             continue
         bad += 1
         when = datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S")
         print(f"NO STEP: {when} res={res} sudo {cmd}")
-    print(f"audit-as-claude2: {n} sudo run(s), {bad} without a step "
+    print(f"audit-as-claude2: {len(runs)} sudo run(s), {kids} child "
+          f"run(s) inside steps, {bad} without a step "
           f"(last {hours:g} h)")
     return 1 if bad else 0
 

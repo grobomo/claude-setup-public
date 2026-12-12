@@ -2126,3 +2126,9 @@ See [RCA 0010](rca/0010-secretary-db-locked.md).
 
 ## Moving a button: fix every test that uses it (#192)
 **Lesson:** after hiding `#gear` (#192), the screenshot CI broke. I fixed only the line in the error, so the next CI run failed at the next `#gear` click (two red runs). When a UI element moves, `grep` its selector across all tests and fix every use at once. Check: `grep -c '#gear' take-screenshots.py` is 0.
+
+## Sudo audit: a step's own children are not rogue runs
+**Lesson:** `sudo bash -lc CMD` makes sudo log more than CMD: the login shell runs profile scripts and CMD starts helpers (`id`, `gh`), and each shows up as its own sudo-audited run. `audit-as-claude2` flagged them as "no step". Fix: a run inside a matched step's start..end window (plus 2 s) counts as a child, and the child count is printed. Gotcha: a rogue sudo inside that window would also hide as a child, so watch the count for spikes. Mutants: window 0 s and "no child check" both fail AA8. Check: `bash tests/test_audit_as_claude2.sh` prints ALL PASS.
+
+## A missing `.git` is not data loss
+**Lesson:** this repo is a plain folder that `tools/ship` pushes through the GitHub API ("no git needed", first line of `tools/ship`). Before raising an alarm about missing version control, check how the project's own tools reach it.

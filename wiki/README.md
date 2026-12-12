@@ -195,6 +195,7 @@ Plans
 - [VPN login alert, 1 min (#169)](plans/vpn-login-alert.md) -- built, needs a sudo install
 - [Schedule view for all timers (#193)](plans/schedule-view.md) -- proposed, waiting on the user
 - [Social secretary (#191)](plans/social-secretary.md) -- proposed, waiting on the user
+- [One leak scan for all projects (#205)](plans/leak-scan-all-projects.md) -- proposed, waiting on the user
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

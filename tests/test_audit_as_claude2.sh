@@ -20,15 +20,17 @@ rec $((now-40)) 1000 '"/usr/bin/id"' success >>"$T/audit"
 printf '%s\ts1\tstart\tsh -c ls\\ / \n' "$(iso $((now-101)))" >"$T/steps"
 printf '%s\ts2\tstart\tid \n' "$(iso $((now-50)))" >>"$T/steps"
 out=$($A); rc=$?
-[ $rc = 0 ] && [[ $out == *"2 sudo run(s), 0 without"* ]] &&
+x="2 sudo run(s), 0 child run(s) inside steps, 0 without"
+[ $rc = 0 ] && [[ $out == *"$x"* ]] &&
   ok "AA1 all matched, other uid ignored" || no "AA1 rc=$rc $out"
 # a bare run (no step line)
 rec $((now-30)) 1001 "$(hex '/usr/bin/rm -rf /tmp/x')" success >>"$T/audit"
 out=$($A); rc=$?
 [ $rc = 1 ] && [[ $out == *"NO STEP:"*"sudo /usr/bin/rm -rf /tmp/x"* ]] &&
   ok "AA2 bare run reported, exit 1" || no "AA2 rc=$rc $out"
-# a step line is used once only
-rec $((now-49)) 1001 '"/usr/bin/id"' success >>"$T/audit"
+# a step line is used once only (2nd run is
+# within MAX_GAP but after the step's window)
+rec $((now-45)) 1001 '"/usr/bin/id"' success >>"$T/audit"
 out=$($A); [[ $out == *"2 without"* ]] &&
   ok "AA3 one step matches one run" || no "AA3 $out"
 # same program but too far apart in time
@@ -47,4 +49,26 @@ out=$($A --hours 48); [ $? = 1 ] && ok "AA6 --hours widens" ||
 AUDIT_LOGS=$T/missing $A >/dev/null 2>&1; rc=$?
 [ $rc != 0 ] && [ $rc != 1 ] && ok "AA7 unreadable audit = error" ||
   no "AA7 rc=$rc"
+# bash -l children inside a step window
+t=$((now-20))
+printf '%s\tk1\tstart\tbash -lc gh\\ x \n' \
+  "$(iso $t)" >"$T/steps"
+printf '%s\tk1\tend\trc=0\n' \
+  "$(iso $((t+1)))" >>"$T/steps"
+rec $t 1001 '"/bin/bash -lc gh x"' success >"$T/audit"
+rec $t 1001 '"/usr/bin/id -un"' success >>"$T/audit"
+rec $((t+3)) 1001 '"/bin/gh x"' success >>"$T/audit"
+out=$($A); rc=$?
+[ $rc = 0 ] && [[ $out == *"3 sudo"*"2 child"*"0 without"* ]] &&
+  ok "AA8 children in step window ok" || no "AA8 rc=$rc $out"
+# after end + 2 s: not a child
+rec $((t+4)) 1001 '"/bin/curl y"' success >>"$T/audit"
+out=$($A); rc=$?
+[ $rc = 1 ] && [[ $out == *"NO STEP:"*"/bin/curl y"* ]] &&
+  ok "AA9 after window = bad" || no "AA9 rc=$rc $out"
+# a rogue bash: only an unused step (other
+# program) nearby; unused steps give no window
+printf '%s\tz1\tstart\tmake \n' "$(iso $t)" >"$T/steps"
+out=$($A); [[ $out == *"0 child"*"4 without"* ]] &&
+  ok "AA10 no step, no children" || no "AA10 $out"
 if [ $fail = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi
