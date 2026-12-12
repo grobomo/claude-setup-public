@@ -134,6 +134,7 @@ Plans
 - [Root maintenance while Claude is stopped](plans/maintenance-while-claude-stopped.md)
 - [Board keeps itself current](plans/board-automation.md)
 - [maintenance module](../modules/system/maintenance/README.md)
+- [leak-scan module](../modules/monitoring/leak-scan/README.md)
 - [Todo board sync (Trello)](plans/todo-board-sync.md)
 - Triage of the first CIS scan (private wiki: plans/cis-scan-triage.md)
 - [PII and secret scan before publishing](plans/pii-scan-ci.md)
@@ -205,7 +206,7 @@ Plans
 - [VPN login alert, 1 min (#169)](plans/vpn-login-alert.md) -- built, needs a sudo install
 - [Schedule view for all timers (#193)](plans/schedule-view.md) -- built (steps 1-3)
 - [Social secretary (#191)](plans/social-secretary.md) -- proposed, waiting on the user
-- [One leak scan for all projects (#205)](plans/leak-scan-all-projects.md) -- proposed, waiting on the user
+- [One leak scan for all projects (#205)](plans/leak-scan-all-projects.md) -- building
 - [One source of truth for Now (#219)](plans/one-now-source.md) -- done
 
 Research

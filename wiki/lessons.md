@@ -2236,3 +2236,15 @@ A host alias like `vps2` works here through `~/.ssh/config`, but the runner has 
 
 ## The `hidden` attribute loses to any CSS `display` rule (#212)
 **Lesson:** `hidden` is only a browser default style (`display:none`), so an author rule like `#newbox label{display:block}` beats it and the element shows. When an element both gets a display rule and is toggled with `hidden`, add a matching `...[hidden]{display:none}` rule. Source: [MDN hidden attribute](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/hidden). The unit test passed; only the CI browser test saw it, which is why that test exists.
+
+## Markdown table parser: the |---| row is a "name" (#205)
+A regex for a repo name in the first table column (`[A-Za-z0-9._-]+`) also matches the separator row `|---|---|`, so "---" became a repo. A test with a real table (header, separator, row) caught it. **Lesson:** test a markdown-table parser on a whole table, not just data rows; names start with a letter or digit. (The same regex in repo-fingerprints only adds a harmless extra exclusion.)
+
+## A finding nobody sees is no finding (#205)
+I first put check-file-modes as a second ExecStart in the daily unit. Its findings would only reach the journal: nothing on this server alerts on failed units (grep found no `--failed` check). **Lesson:** route every check's findings to the one place that is watched (here the P1 card), not to a log.
+
+## Pinned reusable workflows ship in two steps (#205)
+A caller pins `.../scan-for-leaks.yml@SHA`, so the SHA must already contain the workflow. Ship 1 adds it (old job kept), ship 2 switches the caller to ship 1's SHA. **Lesson:** a pin can only point at something already published.
+
+## Test each bit class on its own (#205)
+The check-file-modes tests used 644 and 755: both have group bits, so a mutation that ignored "other" bits (0o077 -> 0o070) still passed. A 604 case caught it. **Lesson:** when code tests a bit mask, give each part of the mask its own test case, or a narrower mask hides behind a wider one.

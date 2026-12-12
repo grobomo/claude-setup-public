@@ -1,0 +1,4 @@
+# Public Anthropic package-signing key
+# fingerprint (not a secret), old commit
+# of vps-builder defaults (#205).
+5c71bd3e786521b6bd95107133d28d785a7b5455:modules/vps-builder/roles/vps_claude_code/defaults/main.yml:generic-api-key:8

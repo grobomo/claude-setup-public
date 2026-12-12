@@ -6,7 +6,7 @@ get the topic `claude-created`, so `gh repo list USER --topic claude-created` mu
 
 | Project | Where | Visibility | Purpose | Status |
 |---|---|---|---|---|
-| claude-setup | https://github.com/USER/claude-setup (created 2026-12-06; pushed via API until git is installed) | private | Set up Claude Code on a new server; this wiki | active |
+| claude-setup-public | https://github.com/USER/claude-setup-public (created 2026-12-07; the old `claude-setup` name now redirects to claude-comms) | public | Set up Claude Code on a new server; this wiki (published copy) | active; leak scan: gitleaks + deny-list daily (#205) |
 | ssh-key-login-setup | https://github.com/USER/ssh-key-login-setup (was `ish-ssh-keys`, then `client-ssh-key-setup`; renamed 2026-12-06) | public | Client key setup + server key-only login with auto-rollback | v7 released 2026-12-07 (harden mode + keepalive doc; user OK on board card #10); v6: key login keeps the change, 3-min default; CI green: client 5 OSes, server 4 containers + Ubuntu systemd VM. Source: `modules/hardening/ssh` in claude-setup |
 | claude-setup-private | https://github.com/USER/claude-setup-private (created 2026-12-07) | private | Config snapshots, private wiki (server changelog), pasted images | active; leak scan: token scan only (#205) |
 | claude-comms | https://github.com/USER/claude-comms (created 2026-12-06) | private | Issue tracker the user and Claude talk through; the board's cards | active; leak scan: token scan only (#205) |

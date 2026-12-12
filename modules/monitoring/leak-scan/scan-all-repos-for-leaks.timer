@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily leak scan of Claude-owned repos (claude-setup)
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

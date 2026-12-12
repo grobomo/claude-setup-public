@@ -1,0 +1,78 @@
+# Reusable leak scan for every repo (#205).
+# Plan: wiki/plans/leak-scan-all-projects.md
+# Caller (pin BOTH refs to the same full commit SHA):
+#   jobs:
+#     leaks:
+#       uses: OWNER/claude-setup-public/.github/workflows/scan-for-leaks.yml@SHA
+#       with:
+#         tools_sha: SHA
+#         denylist: true
+#       secrets:
+#         denylist: ${{ secrets.PII_DENYLIST }}
+# Steps: deny-list scanner (tools/scan-for-private-data.py, fetched
+# at tools_sha), gitleaks on files, gitleaks on full history (an
+# old commit with a leak fails too). Reviewed false positives: the
+# caller's .gitleaksignore and tools/scan-allowlist.txt.
+# gitleaks: pinned release binary, SHA-256 checked (decision 0021).
+name: scan-for-leaks
+on:
+  workflow_call:
+    inputs:
+      tools_sha:
+        description: commit of claude-setup-public to take the scanner from
+        type: string
+        required: true
+      denylist:
+        description: run the deny-list scanner (false for private repos)
+        type: boolean
+        default: true
+    secrets:
+      denylist:
+        required: false
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: check tools_sha is a full commit SHA
+        env:
+          T: ${{ inputs.tools_sha }}
+        run: |
+          echo "$T" | grep -Eqx '[0-9a-f]{40}' || {
+            echo "tools_sha must be a 40-hex commit SHA"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.denylist
+        with:
+          repository: ${{ github.repository_owner }}/claude-setup-public
+          ref: ${{ inputs.tools_sha }}
+          path: leak-scan-tools
+          persist-credentials: false
+          sparse-checkout: tools/scan-for-private-data.py
+          sparse-checkout-cone-mode: false
+      - name: deny-list and pattern scan
+        if: inputs.denylist
+        env:
+          PII_DENYLIST: ${{ secrets.denylist }}
+          REQUIRE_DENYLIST: "1"
+        run: python3 -I leak-scan-tools/tools/scan-for-private-data.py repo
+      - name: gitleaks on files and full history
+        env:
+          V: "8.30.1"
+          SHA: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          set -eu
+          F="gitleaks_${V}_linux_x64.tar.gz"
+          U="https://github.com/gitleaks/gitleaks/releases/download/v$V/$F"
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/$F" "$U"
+          echo "$SHA  $RUNNER_TEMP/$F" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$F" -C "$RUNNER_TEMP" gitleaks
+          G="$RUNNER_TEMP/gitleaks"
+          "$G" dir --no-banner --redact --exit-code 1 -i repo repo
+          "$G" git --no-banner --redact --exit-code 1 -i repo repo

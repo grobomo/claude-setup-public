@@ -1,0 +1,12 @@
+[Unit]
+Description=Leak scan of all Claude-owned repos + file modes (claude-setup #205)
+
+[Service]
+Type=oneshot
+# REPO_OWNER, COMMS_REPO (user-specific, not in the repo)
+EnvironmentFile=%h/.config/claude-setup/leak-scan.env
+Environment=GH=%h/.local/bin/gh
+Environment=GITLEAKS=%h/.local/lib/claude-setup/gitleaks
+# Exit 1 means "findings" (card opened), not a failed unit.
+SuccessExitStatus=1
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/leak-scan/scan-all-repos-for-leaks.py ${REPO_OWNER} --card %h/claude-setup/tools/board
