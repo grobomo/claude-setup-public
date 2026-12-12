@@ -44,6 +44,12 @@ The conversation view keeps its own bubble look (#88), so it was left alone.
 
 Test: unit test checks the hex appears once in app.css and both views use `var(--chat)`; the browser test compares the computed background of a Claude comment in the popup with a receptionist bubble, in light and dark. Example: the #216 checks in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) and [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
 
+## Feedback carries its context (#212)
+
+A feedback note says "this is broken", and the reader then has to guess where. The feedback form now remembers the page it was opened from and adds a "From page:" line plus the visible page text (folded in a `<details>` block, capped at 4000 characters). A checkbox, on by default and shown only on the feedback form, lets the sender leave the page text out when it holds something they would rather not post. No screenshot: the text is searchable, small, and needs no extra permission. Issue templates exist for the same reason: to collect context up front instead of asking for it later ([GitHub, issue forms](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms)).
+
+Test: unit tests check the checkbox and that only feedback mode fills it (FB1), and that the body gets the page line and the 4000 cap (FB2); the browser test sends feedback and checks the body, and checks the + form neither shows the box nor attaches the page. Example: [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh), [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

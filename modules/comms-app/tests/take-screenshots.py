@@ -752,6 +752,10 @@ def shots(page, mode):
         fill_create()
     if json.loads(rq.value.post_data).get("pics") != ["f143.png"]:
         fail("#143 picture not sent")
+    # #212: feedback carries the page it came from.
+    bd = json.loads(rq.value.post_data).get("body", "")
+    if "From page: " not in bd or "<details>" not in bd:
+        fail("#212 page not attached: %r" % bd[:80])
     page.wait_for_selector("#sent", state="visible")
     snap("14-help-sent")
     if page.locator("#npics .pv").count():
@@ -769,7 +773,13 @@ def shots(page, mode):
         fail("#142 form closed on error")
     page.click("#newclose")
     api_new(True)
-    page.click("#new"); fill_create()
+    page.click("#new")
+    if page.is_visible("#npagel"):
+        fail("#212 page box shown on + form")
+    with page.expect_request("**/api/new") as rq:
+        fill_create()
+    if "From page" in json.loads(rq.value.post_data)["body"]:
+        fail("#212 page attached on + form")
     page.wait_for_selector("#nmsg >> text=created #99")
     if not page.is_visible("#newmodal"):
         fail("#142 + form closed after create")

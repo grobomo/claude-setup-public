@@ -2230,3 +2230,6 @@ A host alias like `vps2` works here through `~/.ssh/config`, but the runner has 
 
 ## A second theme variable can default to the first (#216)
 **Lesson:** #137 changed the chat bubble color by adding a dark-only rule with a copied hex, so the popup (same speaker) kept the old gray. To let some views follow a new color while others keep the old one, add a new custom property that defaults to the old: `body{--chat:var(--claude)}` and `body.dark{--chat:#2e3540}`. Light mode stays the same with no second hex, and the views that should not change (conversation view) keep `var(--claude)`. Check: the hex appears once in the CSS (`grep -o '#2e3540' | wc -l` is 1).
+
+## Snapshot the context when the form opens, not when it sends (#212)
+**Lesson:** The feedback form is a popup over the page it is about. Reading the page when Send is tapped would capture the popup itself (and whatever changed in between). `open()` takes the snapshot (`pgsnap()`: path + visible text) the moment the form opens and keeps it in `PG`; Send only formats it. Check: the + form (same popup, other mode) must attach nothing; the FB1 test failed when the snapshot was taken in every mode.

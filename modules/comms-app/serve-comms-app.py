@@ -1872,7 +1872,7 @@ var tab=mk("button","chattab","chat"),pan=mk("div","chatpanel"),ph=mk("div","cph
 var pm=mk("button","cpmin","_"),px=mk("button","cpx","x");tab.hidden=true;pan.hidden=true;
 pm.title="Minimize";px.title="Close";ph.appendChild(mk("b","","Receptionist"));ph.appendChild(pm);ph.appendChild(px);pan.appendChild(ph);
 var nm=mk("div","newmodal"),sent=mk("div","sent","Sent");nm.hidden=true;sent.hidden=true;
-nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="3" placeholder="Details (optional)"></textarea><div id="npaste" contenteditable="true" role="textbox" aria-label="Paste a picture here"></div><label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture</span></button><input id="npicf" type="file" accept="image/*" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
+nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="3" placeholder="Details (optional)"></textarea><label id="npagel" hidden><input type="checkbox" id="npage" checked> Attach this page (<span id="npagen"></span>)</label><div id="npaste" contenteditable="true" role="textbox" aria-label="Paste a picture here"></div><label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture</span></button><input id="npicf" type="file" accept="image/*" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
 [q,menu,tab,pan,nm,sent].forEach(function(e){B.appendChild(e)});B.classList.add("hashelp");
 function chat(){if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1";pan.appendChild(fr)}
  pan.hidden=false;tab.hidden=true;menu.hidden=true}
@@ -1885,6 +1885,8 @@ q.onclick=function(){menu.hidden=!menu.hidden};
 document.addEventListener("click",function(e){if(!menu.hidden&&e.target!=q&&!menu.contains(e.target))menu.hidden=true});
 function shut(){dispatchEvent(new Event("newclosed"));nm.hidden=true;B.classList.remove("lock");B.style.top="";scrollTo(0,Y)}
 function open(m){mode=m;menu.hidden=true;g("nmsg").textContent="";
+ // #212: feedback keeps the page it came from + its text (no screenshot)
+ PG=m=="close"?pgsnap():null;g("npagel").hidden=!PG;if(PG)g("npagen").textContent=PG.where;
  if(nm.hidden){Y=scrollY;B.style.top=-Y+"px";B.classList.add("lock");nm.hidden=false}
  g("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard
  fetch("api/labels").then(function(r){return r.json()}).then(function(L){
@@ -1892,6 +1894,9 @@ function open(m){mode=m;menu.hidden=true;g("nmsg").textContent="";
  g("nprojl").hidden=L.length<2})}
 // #143: pictures (up to 5) on the new issue, shrunk like #120
 // #143: each picture uploads when attached (d, name, err, p)
+var PG=null;function pgsnap(){var t=(B.innerText||"").replace(/\n\s*\n+/g,"\n").trim();// live: hidden parts left out
+ return{where:location.pathname.replace(/^.*\//,"/")+location.hash,t:t.length>4000?t.slice(0,4000)+"\n...":t}}
+function pgmd(){return PG?"\n\n---\nFrom page: `"+PG.where+"`"+(g("npage").checked&&PG.t?"\n<details><summary>Page text</summary>\n\n````\n"+PG.t+"\n````\n</details>":""):""}
 var NP=[];function nshow(){var b=g("npics");b.textContent="";b.hidden=!NP.length;
  NP.forEach(function(e,i){var w=mk("div"),im=mk("img"),x=mk("button","","x");w.className="pv"+(e.name?"":e.err?" uperr":" up");im.alt="picture "+(i+1);im.src=e.d;
  im.onclick=function(){var v=mk("div","bigpic"),bi=mk("img"),bx=mk("button","","x");bx.className="bx";bx.title="Close";bi.src=e.d;bi.alt="picture "+(i+1);v.appendChild(bi);v.appendChild(bx);v.onclick=function(){v.remove()};B.appendChild(v)};
@@ -1931,7 +1936,7 @@ g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textCont
  var L=NP.slice();Promise.all(L.map(function(e){return e.p})).then(function(){
  if(L.some(function(e){return e.err})){g("nmsg").textContent="a picture did not upload: remove it (x) and add it again";return}
  fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
- body:g("nbody").value,prio:g("nprio").value,project:g("nproj").value,pics:L.length?L.map(function(e){return e.name}):undefined,token:T})}).then(function(r){return r.json().then(function(d){
+ body:g("nbody").value+pgmd(),prio:g("nprio").value,project:g("nproj").value,pics:L.length?L.map(function(e){return e.name}):undefined,token:T})}).then(function(r){return r.json().then(function(d){
  if(!r.ok){g("nmsg").textContent="failed: "+(d.error||r.status);return}
  g("ntitle").value="";g("nbody").value="";g("nprio").value="P3";NP=[];nshow();dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
  if(mode=="close"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}
