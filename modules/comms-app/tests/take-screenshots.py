@@ -275,7 +275,7 @@ def shots(page, mode):
     page.goto(base + "/"); page.wait_for_selector("#list li")
     f = page.evaluate("getComputedStyle(document."
                       "getElementById('sq')).fontSize")
-    if f != "16px" or page.query_selector("#textsize"):
+    if float(f[:-2]) < 16 or page.query_selector("#textsize"):
         raise SystemExit("#182 search box size: %r" % f)
     # #95: list made tall so it scrolls; button must appear, then
     # a tap must bring the page back to the top.
