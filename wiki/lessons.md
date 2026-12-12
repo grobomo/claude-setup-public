@@ -2248,3 +2248,18 @@ A caller pins `.../scan-for-leaks.yml@SHA`, so the SHA must already contain the 
 
 ## Test each bit class on its own (#205)
 The check-file-modes tests used 644 and 755: both have group bits, so a mutation that ignored "other" bits (0o077 -> 0o070) still passed. A 604 case caught it. **Lesson:** when code tests a bit mask, give each part of the mask its own test case, or a narrower mask hides behind a wider one.
+
+## A deny-list meets code that must name you (#205)
+A GitHub `uses:` line must spell the owner literally (no expressions there), so the first caller of the reusable leak scan failed on its own owner name. Fix: the scanner skips only the owner token right after `uses:`; the rest of the line is still checked (two tests, two planted bugs caught). **Lesson:** when a rule hits something mandatory, make the narrowest exemption and test both sides of it.
+
+## `gh run list -c` needs the full commit SHA (#205)
+With a short SHA it returns nothing, and no error. A watcher built on it saw "no run" while the run had already failed. **Lesson:** use `git rev-parse HEAD` for the full SHA, and loop until a run ID appears before `gh run watch`.
+
+## Scratch clones have no git login (#205)
+Push with a per-command helper instead of changing global git config: `git -c credential.helper= -c "credential.helper=!gh auth git-credential" push`. Once the same command failed with "could not read Username" and worked on an identical retry (cause unknown). **Lesson:** after any push, prove it landed: `gh api repos/R/commits/main --jq .sha` equals the local HEAD.
+
+## Private repos: Actions needs billing (#205)
+Runs on private repos use paid minutes. With billing not set up, the run fails in 2 s with no steps; the annotation says "job was not started ... spending limit". Public repos are unaffected. **Lesson:** a run that fails with no steps is a platform refusal; read `gh run view ID` before debugging the workflow.
+
+## `secretary done` with text posts it (#205)
+`secretary done ID "note"` posted my private note on a PR. **Lesson:** to close an item that needs no answer (for example my own "Ported" comment), give no text; check `secretary status` shows outbox 0.
