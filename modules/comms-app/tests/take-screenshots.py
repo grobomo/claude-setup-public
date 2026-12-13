@@ -40,10 +40,20 @@ def shots(page, mode):
             fail(f"#215 ? not level on {where}: {hb} {cb}")
         if vis and hb["x"] - (cb["x"] + cb["width"]) < 6:
             fail(f"#215 ? overlaps chat on {where}: {hb} {cb}")
+    def chat_by_help(where):
+        # #217: the chat button sits just left of "?" on every page
+        # (it floated mid-row on sub-pages): gap at most 32 px.
+        if not page.is_visible("#chattab"):
+            return  # hidden by design (live view, setting off)
+        hb = page.locator("#help").bounding_box()
+        cb = page.locator("#chattab").bounding_box()
+        gap = hb["x"] - (cb["x"] + cb["width"])
+        if not 0 <= gap <= 32:
+            fail(f"#217 chat not beside ? on {where}: gap {gap:.0f}")
     page.goto(base + "/")
     page.wait_for_selector("#list li")
     snap("1-list")
-    hq_align("list")
+    hq_align("list"); chat_by_help("list")
     # #215: chat button in the title row by default, lined up with
     # the other title icons, icon left of its text, row not cut off.
     if not page.is_visible("h1 #hicons #chattab"):
@@ -645,7 +655,16 @@ def shots(page, mode):
       document.getElementById('textsize').value]""")
     if f != ["21px", "21"]:
         fail("#182 slider size wrong: %r" % f)
-    page.click("#help"); page.click("#hset"); page.click("#tsreset")
+    page.click("#help"); page.click("#hset")
+    # #217: reset is a full-size outline button, links one per row
+    r = page.evaluate("""(g=>{let t=g('tsreset'),a=g('actlink'),
+      l=g('livelink'),b=x=>x.getBoundingClientRect();return [
+      getComputedStyle(t).fontSize==getComputedStyle(document.body)
+      .fontSize,b(t).height,b(a).height,b(l).height,
+      b(l).top>=b(a).bottom-1]})(id=>document.getElementById(id))""")
+    if not (r[0] and min(r[1:4]) >= 44 and r[4]):
+        fail(f"#217 settings reset/links crowded: {r}")
+    page.click("#tsreset")
     f = page.evaluate("""[getComputedStyle(document.body).fontSize,
       localStorage.getItem('textsize')]""")
     if f != ["17px", None]:
@@ -1333,6 +1352,8 @@ def shots(page, mode):
         # #215: chat button in the title row everywhere but on the chat page
         if page.locator("h1 #chattab").count() != (0 if p == "chat" else 1):
             fail(f"#215 chat button on /{p}: {page.locator('h1 #chattab').count()}")
+        if p != "chat":
+            chat_by_help(p)
         if p == "stats":
             hq_align("stats"); snap("19-stats-title")
     # #177 (827): an issue link in the activity log opens that
