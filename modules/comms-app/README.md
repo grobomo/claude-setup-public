@@ -118,6 +118,7 @@ between the turns by time (`ts`, epoch seconds, #136). After CHAT_MAX_TURNS (30)
 next question starts a fresh session (caps token growth); "New
 chat" does the same at once. "< todos" (back to the list) floats
 bottom right, under the back-to-top button (#98).
+On the todo list the back-to-top button sits half an inch (48 CSS px) higher, and its label and arrow are 2pt bigger than the page text (#266).
 The question box, Ask button and status line sit in one footer that stays at the bottom while you scroll (#153); "< todos" and back-to-top float just above it (the page measures the footer height). On a short chat the footer still sits at the screen bottom.
 Minimize ("_") on the chat panel keeps a small "chat" tab on every page you open, until you close the panel with "x" (#154; kept in the phone browser).
 #N in a chat answer opens that card in the todo app, not GitHub (#146): inside the chat panel it minimizes the panel and opens the card; on /chat it goes to /?open=N. Only messages from the same origin open a card.

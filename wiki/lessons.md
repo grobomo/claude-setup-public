@@ -2668,3 +2668,6 @@ A worker ending with "FLAG: ..." is recorded in worker-flags.jsonl for the manag
 
 ## Lesson: a cap can hide the case under test (#275)
 A test that "labelled card 5 is not sent" passed even with the filter removed: the run sends at most 2 cards, and card 5 sorted third, so it was never sent either way. The mutation run caught it. Fix: give the case under test the top priority, so only the code under test can keep it out. Rule: when a limit (per-run cap, page size, timeout) is in play, make the tested item one the limit would pick; then break the code and watch the test fail.
+
+## Lesson: "half an inch" and "2 points" in CSS (#266)
+CSS `in` and `pt` are fixed CSS lengths, not ruler units: 1in = 96px, 1pt = 1/72in = 4/3 px (W3C CSS Values 3, absolute lengths: https://www.w3.org/TR/css-values-3/#absolute-lengths). On a phone 0.5in is 48 CSS px, close to but not exactly half a physical inch. Gotcha: if an element's position is in `em` (`bottom:1.5em`), raising that element's font size also moves it. Put the bigger font on its children (`#totop>*`) so the offset stays exactly what was asked. Test: measure the gap and the sizes in a browser against the body font size, then break the rule and watch it fail.

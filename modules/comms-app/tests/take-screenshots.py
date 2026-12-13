@@ -617,6 +617,15 @@ def shots(page, mode):
     page.goto(base + "/"); page.wait_for_selector("#list li")
     page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)")
     page.wait_for_selector("#totop:not([hidden])"); snap("7-totop")
+    # #266: on the list, 0.5in (48 CSS px) higher than the 1.5em
+    # base, and label + arrow 2pt (8/3 px) bigger than the body.
+    g = page.evaluate("""(()=>{var b=document.querySelector('#totop'),
+      f=parseFloat(getComputedStyle(document.body).fontSize);
+      return [innerHeight-b.getBoundingClientRect().bottom-1.5*f,
+      b.querySelector('svg').getBoundingClientRect().width/1.2-f,
+      parseFloat(getComputedStyle(b.querySelector('span')).fontSize)-f]})()""")
+    if abs(g[0] - 48) > 1 or abs(g[1] - 8 / 3) > .2 or abs(g[2] - 8 / 3) > .2:
+        fail("#266 back-to-top offset/size wrong: %r" % g)
     page.click("#totop")
     # wait_for_function evals a string: the app's CSP blocks that.
     for _ in range(50):
