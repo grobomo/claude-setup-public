@@ -14,7 +14,7 @@ Facts this rests on (from the #235 report, sources there):
 Phase 0 -- decide (no code, 1 week)
 - Pick the model: A) open source + paid support, B) open core (free base, paid app/fleet), C) hosted "we run it". Recommend A first: lowest liability, no multi-tenant work, tests demand.
 - Name check (trademark search) and a decision record.
-- Gate: user picks A/B/C.
+- Gate: user picks A/B/C. Done: decision record [0055](../decisions/0055-sell-setup-plus-training.md) (A; C as demo only). Trademark search still open.
 - The user's answer (#235, 2026-12-12): no hosting (too much work and liability). Install it on the customer's own VPS with the customer's own Anthropic subscription, then train their IT staff to run it with their own Claude. Claude builds the automation to deploy and train new clients. This is A, sold as setup plus training.
 - Second answer (#235, 2026-12-12): "A and C just to see if possible, maybe just for demos at first". So: A first; C only as a demo sandbox (fake data, no Claude or real server access), never hosting real customers.
 
@@ -35,7 +35,7 @@ Phase 3 -- first money (only if phase 2 passes)
 - Needs: simple contract (scope, no liability for their data), invoicing, a support issue repo.
 - Training: a short course for the customer's IT staff (how to read the board, approve a gsu run, update, recover), written as wiki how-tos their own Claude can also read.
 - Deploy automation: one onboarding script plus a checklist issue that Claude works through on a new client server (install, tests, first gsu run, handoff report). Rehearsed on a fresh VPS before the first client.
-- Check before selling: which Anthropic plan a business customer needs for Claude Code (consumer vs Team/Enterprise vs API terms). Not verified yet.
+- Anthropic plan per customer: checked 2026-12-13, see [0055](../decisions/0055-sell-setup-plus-training.md). A business uses Team, Enterprise or the API (Commercial Terms); the customer signs in themselves; we never hold their login or key.
 - Gate: 3 paying customers and support time per customer known.
 
 Phase 4 -- product (only if phase 3 passes)
@@ -53,5 +53,10 @@ Phase 4 -- product (only if phase 3 passes)
 2. Time: answered (side income for now, maybe full time later).
 3. Demo video: answered (emulated phone screen, demo data).
 
-## Next steps if approved
-Phase 0 decision record, then phase 1 tasks as cards.
+## Next steps
+Phase 0 decision record: done (0055, card #235). Phase 1 as one card each, in this order (each fits one PR):
+1. Trademark search for a product name; record it.
+2. One install command plus a README per module (first-time steps).
+3. Setup guide line: "business customers: Team, Enterprise or API; you sign in yourself" (from 0055).
+4. Fresh-VPS install test on AlmaLinux, Debian, Ubuntu from the README only, timed (phase 1 gate).
+5. Final PII scan of the public repo (rule 8).
