@@ -1,6 +1,6 @@
 """worker_card: can a worker take this card without me? (#264, decision 0048)
 
-Plain-code check shared by route-start (at start time) and L1
+Plain-code check shared by route-start (at start time) and L2
 dispatch (at label time). It can only say no: the real bounds are the
 worker's own user (no tokens of mine), its fixed rules, and my PR
 review + tools/ship.
@@ -25,7 +25,7 @@ _RX = re.compile(r"(?<![\w./~-])(" + "|".join(re.escape(w) for w in DENY)
 
 def card_text(issue):
     # title + body only: long threads mention "gsu" or "tokens" in
-    # passing. Comments reach L1 (owner only), which judges them; its
+    # passing. Comments reach L2 (owner only), which judges them; its
     # brief is checked here via `extra`.
     return (issue.get("title") or "") + "\n" + (issue.get("body") or "")
 

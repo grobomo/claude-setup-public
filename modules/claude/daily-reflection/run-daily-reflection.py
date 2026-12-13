@@ -41,7 +41,7 @@ PATTERNS = (
     "(issue counts, column times), rca/ (new root-cause analyses),"
     " lessons-new.md (new lessons), stop-loops.txt (Stop-hook "
     "blocks per session), ask-answers.txt (how the user answered "
-    "questions), l1-dispatch.txt (which cards L1 let workers "
+    "questions), l1-dispatch.txt (which cards L2 let workers "
     "take, refusals, errors). Stop-hook blocks are the normal nudge that keeps"
     " the agent working; stop-loops.txt lists only bursts, which "
     "may mean the agent was stuck. The project repo is at "

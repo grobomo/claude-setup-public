@@ -2668,3 +2668,7 @@ A worker ending with "FLAG: ..." is recorded in worker-flags.jsonl for the manag
 
 ## Lesson: a cap can hide the case under test (#275)
 A test that "labelled card 5 is not sent" passed even with the filter removed: the run sends at most 2 cards, and card 5 sorted third, so it was never sent either way. The mutation run caught it. Fix: give the case under test the top priority, so only the code under test can keep it out. Rule: when a limit (per-run cap, page size, timeout) is in play, make the tested item one the limit would pick; then break the code and watch the test fail.
+
+**Lesson (#267): a rename guard must strip identifiers before it looks for the old word.** "L1" was both a level name and a test-case ID (`check "L1 ..."`), an env var (`L1=`), and part of paths (`l1-support`). A plain `grep -w L1` flagged ~100 lines, most harmless; a narrow phrase list ("L1 = Sonnet") would miss new wording. What worked: remove the identifier forms with `sed` first (`$L1`, `L1=`, `L1_X`, `L1-x`), drop history files and named exceptions, then `grep -w` what is left. Check: the guard caught a comment the rename regex missed, and my own new CI comment.
+
+**Lesson (#267): a `while read` loop over a test list stops early if a test reads stdin.** The first test that read stdin swallowed the rest of the list: 94 commands, 12 results, no error. Run each with `</dev/null`. Check: count the result lines against the list.

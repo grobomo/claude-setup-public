@@ -1,6 +1,6 @@
 # l1-support
 
-Level 1 support agent (#172, plan wiki/plans/l1-support-agent.md).
+Level 2 (L2) support agent (#172, plan wiki/plans/l1-support-agent.md).
 A quarantined Sonnet triages each new user issue: suggests a
 priority, links related issues, and answers easy questions. The
 main Claude checks every answer; the user reviews on GitHub.
@@ -14,7 +14,7 @@ open issue titles and matching wiki pages. The model runs with no
 tools, no files, no MCP and no user hooks (`--restricted`), in an
 empty dir under a RAM cap. Input is wrapped as data and scanned by
 `modules/agent-firewall`; the answer is scanned too, and any flag
-means nothing is posted. A plain script posts one `[L1]` comment
+means nothing is posted. A plain script posts one `[L2]` comment
 through `tools/secretary say`; an urgent issue becomes a reminder
 for the main Claude right away.
 

@@ -126,7 +126,7 @@ ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1
 check "16 ROUTE_ENABLED=1: router runs (also when not idle)" '[ "$(wc -l < "$T/routecalls")" = 1 ]'
 RX=3 ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1; rc=$?
 check "17 router fails: logged, wake exits 0" '[ $rc -eq 0 ] && grep -q "router failed (rc 3)" "$STATE_DIR/claude-work.log"'
-# #264: L1 sweep runs only with DISPATCH_ENABLED=1, before the
+# #264: L2 sweep runs only with DISPATCH_ENABLED=1, before the
 # router; a failing sweep does not stop the wake run.
 printf '#!/bin/sh\necho sweep >> "%s/wo"\nexit "${WX:-0}"\n' "$T" > "$T/sweep"
 printf '#!/bin/sh\necho route >> "%s/wo"\n' "$T" > "$T/route2"; chmod +x "$T/sweep" "$T/route2"

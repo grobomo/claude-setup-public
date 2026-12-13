@@ -149,10 +149,10 @@ print(json.dumps({"state": "OPEN", "title": title,
   "labels": [{"name": "worker-ok"}], "comments": cs}))
 PY
 }
-B="[claude] [L1] Brief: add a button"
+B="[claude] [L2] Brief: add a button"
 cards t b owner "owner|$B"; start claude2 5; waitdone
-t "S20 brief only: starts, labelled L1 summary" \
-  '[ $RC = 0 ] && grep -qx "L1 summary, not agreed by the user:" $T/out/5.prompt && grep -q "^\[L1\] Brief: add a button" $T/out/5.prompt'
+t "S20 brief only: starts, labelled L2 summary" \
+  '[ $RC = 0 ] && grep -qx "L2 summary, not agreed by the user:" $T/out/5.prompt && grep -q "^\[L2\] Brief: add a button" $T/out/5.prompt'
 t "S21 brief: no agreed-plan label" \
   '! grep -q "^Plan agreed with the user:" $T/out/5.prompt'
 cards t b owner "owner|$P" "owner|$B"; start claude2 5; waitdone
@@ -161,6 +161,9 @@ t "S22 plan and brief: plan wins" \
 cards t b owner "mallory|$B"; start claude2 5; waitdone
 t "S23 brief by another login ignored" \
   '[ $RC = 0 ] && grep -q "write your own" $T/out/5.prompt && ! grep -q "add a button" $T/out/5.prompt'
+cards t b owner "owner|[claude] [L1] Brief: old marker"; start claude2 5; waitdone  # #267
+t "S23b old [L1] brief (before #267) still read" \
+  '[ $RC = 0 ] && grep -qx "L2 summary, not agreed by the user:" $T/out/5.prompt && grep -q "old marker" $T/out/5.prompt'
 cards t b owner "owner|[claude] ok. Plan: x"
 start claude2 5; waitdone
 t "S24 Plan: mid-text is not a plan" \
