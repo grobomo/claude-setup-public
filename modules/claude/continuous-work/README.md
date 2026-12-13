@@ -44,6 +44,22 @@ alias w='sudo -iu claude tmux a'
 ```
 Replace `claude` with Claude's user name.
 
+Start the manager by hand (#305), e.g. after you killed it. Do not
+run plain `claude` in tmux for this: it holds no lock, so the
+watchdog and the manager-down alarm cannot see it. Instead:
+```
+start-work
+```
+or, when Claude runs as its own user:
+```
+sudo -iu claude start-work
+```
+It runs `start-claude-work.sh --by-hand`: same lock, same tmux
+session `work`, then attaches. The next watchdog tick sees it as
+running; if it dies, the watchdog restarts it (the lock frees itself
+when the process ends: flock(1)). Back-off does not block a hand
+start. Installed into `~/.local/bin` by the installer.
+
 You stay attached
 when Claude restarts itself: the pane shows "Pane is dead" for up to
 20 s, then the new Claude. Before updates, pause it:

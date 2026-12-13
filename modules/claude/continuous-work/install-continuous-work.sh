@@ -1,5 +1,5 @@
 #!/bin/sh
-# install-continuous-work.sh v3 (was install-work-hooks.sh)
+# install-continuous-work.sh v4 (was install-work-hooks.sh)
 # 1. Adds Claude Code hooks to ~/.claude/settings.json:
 #    SessionStart -> show-session-facts.sh  (facts that change)
 #    Stop         -> keep-working-on-stop.py (keep working until Esc)
@@ -17,6 +17,7 @@
 #    and claude-wake.service + .timer: every 2 min, wake an idle Claude
 #    when the user wrote on the board (wake-idle-claude.sh).
 #    Needs linger (loginctl enable-linger) to run without a login.
+# 3. Links ~/.local/bin/start-work: the user's hand start (#305).
 # Usage:  sh install-continuous-work.sh [install|undo]
 # Run as your normal user (no sudo). SKIP_UNITS=1: hooks only (tests).
 set -eu
@@ -113,6 +114,7 @@ if [ "$CMD" = install ]; then
     cp "$HERE/$n.timer" "$U/"
   done
   systemctl --user daemon-reload
+  mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
   for n in claude-work claude-wake secretary github-review; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
@@ -121,5 +123,7 @@ else
   systemctl --user disable --now claude-work.timer claude-wake.timer secretary.timer github-review.timer >/dev/null 2>&1 || true
   rm -f "$U/claude-work.service" "$U/claude-work.timer" "$U/claude-wake.service" "$U/claude-wake.timer" "$U/secretary.service" "$U/secretary.timer" "$U/github-review.service" "$U/github-review.timer"
   systemctl --user daemon-reload
+  # only our own link (a file of the user's with that name stays)
+  [ "$(readlink "$HOME/.local/bin/start-work" 2>/dev/null)" = "$HERE/start-work" ] && rm -f "$HOME/.local/bin/start-work"
   echo "timer: removed (a running Claude is not touched)"
 fi
