@@ -1,0 +1,8 @@
+#!/bin/sh
+# start-work: start the manager Claude by hand (#305), e.g. after a
+# kill. Same lock and tmux session "work" as the watchdog, so the
+# watchdog sees it as running. Attaches when run on a terminal.
+# Installed as ~/.local/bin/start-work by install-continuous-work.sh.
+# Claude as its own user: sudo -iu claude start-work
+D=$(dirname "$(readlink -f "$0")")
+exec sh "$D/start-claude-work.sh" --by-hand

@@ -136,6 +136,43 @@ reset_tm; out=$(sh "$S")
 check "SA8 2 starts + 6 resume starts in the hour: plain start still allowed" '[[ "$out" == *STARTED* ]] && tail -n 1 $STATE_DIR/claude-work.starts | grep -qv " resume$"'
 reset_tm
 
+# #305 Hand start: start-work takes the same lock and session, so the
+# watchdog sees it as running; a dead holder is stale (restart).
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"
+mkdir -p "$T/bin"; ln -sf "$HERE/start-work" "$T/bin/start-work"
+out=$("$T/bin/start-work" </dev/null)
+check "H1 start-work (via symlink): starts 'work' by hand, tagged hand" '[[ "$out" == "STARTED by hand"* ]] && alive && tail -n 1 $STATE_DIR/claude-work.starts | grep -q " hand$"'
+P1=$(stubpid); n1=$(nstarts)
+out=$(sh "$S")
+check "H2 watchdog tick after hand start: running, no second session" '[[ "$out" == *"nothing to do"* ]] && [ "$(nstarts)" = $n1 ] && [ "$(tm list-sessions | wc -l)" = 1 ] && [ "$(pgrep -fc "$T/cl")" = 1 ] && [ "$(stubpid)" = $P1 ]'
+kill "$P1"; i=0; while [ $i -lt 25 ] && alive; do sleep 0.2; i=$((i+1)); done
+out=$(sh "$S")
+check "H3 hand-started holder died: watchdog restarts it" '[[ "$out" == *STARTED* ]] && alive && [ "$(stubpid)" != $P1 ]'
+reset_tm; n=$(date +%s)
+printf '%s\n' $((n-30)) $((n-20)) $((n-10)) > "$STATE_DIR/claude-work.starts"
+out=$(sh "$S")
+check "H4a 3 crash starts in the hour: watchdog backs off" '[[ "$out" == BACKOFF* ]] && ! alive'
+out=$("$T/bin/start-work" </dev/null)
+check "H4b back-off does not block a hand start" '[[ "$out" == *"STARTED by hand"* ]] && alive'
+reset_tm
+cp "$(command -v bash)" "$T/$CLAUDE_COMM"
+"$T/$CLAUDE_COMM" -c 'sleep 30; true' >/dev/null 2>&1 & OC=$!; sleep 1
+out=$("$T/bin/start-work" </dev/null)
+check "H5 lockless Claude running: hand start refuses, says kill PID" '[[ "$out" == *"kill $OC"* ]] && ! alive'
+kill $OC 2>/dev/null; rm -f "$STATE_DIR/claude-work.starts"
+# The commands the user types (README) fit the 38-column phone.
+out=$(grep -E '^(sudo -iu claude )?start-work$' "$HERE/README.md")
+check "H6 README shows both start-work commands, each <= 38 cols" '[ "$(wc -l <<<"$out")" = 2 ] && ! awk "length>38" <<<"$out" | grep -q .'
+if command -v script >/dev/null; then
+  reset_tm
+  sleep 60 | TERM=xterm script -qc "$T/bin/start-work" /dev/null >/dev/null 2>&1 & VIEW=$!
+  i=0; while [ $i -lt 40 ] && [ "$(tm list-clients 2>/dev/null | wc -l)" = 0 ]; do sleep 0.25; i=$((i+1)); done
+  check "H7 on a terminal: start-work attaches to 'work'" 'alive && [ "$(tm list-clients -t work | wc -l)" = 1 ]'
+  tm detach-client -s work 2>/dev/null; kill $VIEW 2>/dev/null; reset_tm
+else
+  echo "SKIP  H7: no 'script' command"
+fi
+
 # 17 (#107): the scope gets the soft memory cap, and systemd accepts it.
 out=$(grep -c 'MemoryHigh="${MEMORY_HIGH:-700M}"' "$HERE/start-claude-work.sh")
 check "17a scope start sets MemoryHigh" '[ "$out" = 1 ]'

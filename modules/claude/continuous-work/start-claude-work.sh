@@ -1,5 +1,5 @@
 #!/bin/sh
-# start-claude-work.sh v2
+# start-claude-work.sh v3
 # Starts Claude in a tmux session named "work", unless a Claude already
 # runs. Run by claude-work.service (at boot and every 5 minutes, from
 # claude-work.timer): together they are the autostart and the watchdog.
@@ -14,6 +14,11 @@
 # User: "tmux attach -t work" to watch or take over; Ctrl-b d to leave.
 # The session lives on when Claude exits (remain-on-exit): the next start
 # reruns Claude in the same pane, so an attached user stays attached.
+# By hand (#305): `start-work` (= this script --by-hand) is how the
+# user starts the manager after a kill: same lock, same session, so the
+# next watchdog tick sees it as running. A hand start is tagged "hand"
+# (not counted for back-off, and back-off does not block it: the human
+# looking is what the alert asks for). On a terminal it then attaches.
 # Pause: touch ~/.local/state/claude-setup/PAUSE (expires after 60 min).
 # Also waits while a package manager (dnf, apt, apk) is running.
 # Env (tests): CLAUDE_LOCK, CL_CMD, TMUX_SOCKET, WORK_SESSION, STATE_DIR,
@@ -21,6 +26,7 @@
 # BUSY_PATTERN (pgrep -x pattern of package managers),
 # MEMORY_HIGH (700M; soft cap on the tmux scope).
 set -eu
+BYHAND=""; [ "${1:-}" = --by-hand ] && BYHAND=1
 LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
 STATE=${STATE_DIR:-$HOME/.local/state/claude-setup}
 P=${PROJECT_DIR:-$HOME/claude-setup}
@@ -31,6 +37,17 @@ mkdir -p "$STATE" "$(dirname "$LOCK")"
 LOG=$STATE/claude-work.log; STARTS=$STATE/claude-work.starts; ALERT=$STATE/ALERT-claude-work
 tm() { if [ -n "${TMUX_SOCKET:-}" ]; then tmux -L "$TMUX_SOCKET" "$@"; else tmux "$@"; fi; }
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; echo "$*"; }
+alive() { [ "$(tm display -p -t "$S" '#{pane_dead}' 2>/dev/null)" = 0 ]; }
+# finish RC: by hand on a terminal, show the running session; else exit.
+finish() {
+  # (exec cannot run the tm function; inside tmux, attach would nest)
+  if [ -n "$BYHAND" ] && [ -t 0 ] && [ -t 1 ] && alive; then
+    if [ -n "${TMUX:-}" ]; then echo "Inside tmux: leave it, then: tmux attach -t $S"
+    elif [ -n "${TMUX_SOCKET:-}" ]; then exec tmux -L "$TMUX_SOCKET" attach -t "$S"
+    else exec tmux attach -t "$S"; fi
+  fi
+  exit "$1"
+}
 
 command -v tmux >/dev/null 2>&1 || { log "ERROR tmux not installed"; exit 1; }
 command -v flock >/dev/null 2>&1 || { log "ERROR flock not installed"; exit 1; }
@@ -56,7 +73,7 @@ fi
 
 # Is a Claude running? Test the lock without keeping it.
 if ! flock -n "$LOCK" true; then
-  log "ok: a Claude holds the lock; nothing to do"; exit 0
+  log "ok: a Claude holds the lock; nothing to do"; finish 0
 fi
 
 # Another Claude CLI running without the lock (for example the user's own
@@ -75,6 +92,7 @@ for p in /proc/[0-9]*; do
   a1=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)
   [ "$a1" = daemon ] && continue
   log "another Claude is running (pid ${p#/proc/}, without the lock); not starting a second one"
+  [ -n "$BYHAND" ] && echo "Stop it first (kill ${p#/proc/}), then run start-work again."
   exit 0
 done
 
@@ -92,12 +110,12 @@ fi
 # and not counted either (#250: stop/resume cycles are not crashes).
 if [ -e "$STATE/RESUME" ]; then TAG=" resume"; rm -f "$STATE/RESUME"; fi
 recent=$(awk -v n="$now" -v w="$WIN" '$1 > n - w && $2 == ""' "$STARTS" 2>/dev/null | wc -l | tr -d ' ')
-if [ "$recent" -ge "$MAX" ]; then
+if [ -n "$BYHAND" ]; then TAG=" hand"
+elif [ "$recent" -ge "$MAX" ]; then
   [ -e "$ALERT" ] || echo "$(date '+%F %T %Z'): $recent starts in ${WIN}s; stopped restarting. Check $LOG, then delete this file." > "$ALERT"
   log "BACKOFF: $recent starts in ${WIN}s; not starting (alert: $ALERT)"; exit 0
 fi
 
-alive() { [ "$(tm display -p -t "$S" '#{pane_dead}' 2>/dev/null)" = 0 ]; }
 REUSE=""
 if tm has-session -t "$S" 2>/dev/null; then
   log "old tmux session '$S' without Claude: restarting Claude in it"
@@ -126,5 +144,5 @@ else
 fi
 tm set-option -w -t "$S" remain-on-exit on 2>/dev/null || true
 sleep 2
-if alive; then log "STARTED: tmux session '$S' ($CL, fresh session)"
+if alive; then log "STARTED${BYHAND:+ by hand}: tmux session '$S' ($CL, fresh session)"; finish 0
 else log "ERROR: session '$S' ended at once; check $CL"; exit 1; fi
