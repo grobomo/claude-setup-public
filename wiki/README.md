@@ -212,7 +212,7 @@ Plans
 - [L1 does the repeated triage steps (#240)](plans/l1-auto-triage.md) -- (L1 = now L2) draft: priority, worker briefs, wiki-first answers
 - [L1 dispatches cards to workers (#239, #264)](plans/l1-dispatch.md) -- (L1 = now L2) step 1 built: shared deny check, Brief in route-start
 - [Security guard (#258)](plans/security-guard.md) -- config manifest, drift check, hash-chained log; flag only
-- [Schedule calendar view (#237)](plans/schedule-calendar-view.md) -- zoom views 5 min to a year; run times from systemd-analyze
+- [Schedule calendar view (#237)](plans/schedule-calendar-view.md) -- zoom views 5 min to a year; v1 built (next + k*period); systemd-analyze next
 - [Receptionist chat pictures (#243)](plans/receptionist-chat-pictures.md) -- paste pictures; Haiku reads them; linked on hand-over
 - [Subagent model rules (#246)](plans/subagent-model-rules.md) -- task-to-model table, daily check
 - [A WireGuard key per person (#169)](plans/wireguard-key-per-person.md) -- built, waiting on the key

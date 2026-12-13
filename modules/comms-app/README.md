@@ -18,6 +18,8 @@ Unread only (switch above the first card, right side): shows only cards with a r
 Recents (clock button, left of Unread only): issues you opened in the app or named as #N in a receptionist chat, newest first, 10 at a time, the next 10 when you scroll to the end, 100 at most. Kept on the server (STATE_DIR/recent-issues.json, mode 600), so every device shows the same list; GET /api/recent?page=K (#234).
 
 Scrolling (#214): the title row, the wiki/sketch/chat links and the search bar stay on screen. Settings "Hide search bar while scrolling down" brings back the older behaviour (search shows again when you scroll up, #175).
+Schedule (#193, #237): opens on a calendar view (1 h, 5-min rows); tabs switch to 5m, 30m, 6h, 12h, 24h, 72h, week, month, year or the old list. Each row lists the jobs due in that slot ("x12" = 12 runs), "later >" pages forward. Run times are the next run plus whole periods, so they are estimates (see [the plan](../../wiki/plans/schedule-calendar-view.md)).
+
 ? menu (#241): besides Schedule it has "Activity log" and "Browser live view"; each is left out on its own page (checked by path, since both pages share one body class).
 
 Group headers (Now, Needs you, Queued, Pinned, ...): tap one to fold its cards away, tap again to show them. The header keeps the card count and a chevron (right = folded). Works with Enter or Space too; saved per device (#228).

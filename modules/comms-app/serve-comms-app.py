@@ -22,7 +22,7 @@ and issues.md (board snapshot). Inside its own memory-capped scope
 (SCOPE_CMD), because this service's 60 MB cap would kill it. Env:
 CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 """
-import base64, calendar, html, http.server, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
+import base64, calendar, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
 SUM = "0" if os.environ.get("SUMMARIZE_LINKS") == "0" else "1"  # #220
@@ -1362,15 +1362,83 @@ def sched_when(us):
     return time.strftime("%a %H:%M", time.localtime(us / 1e6)) if us else "-"
 
 
-def schedule_page():
-    """#193 step 2: every timer grouped by period; failed first.
-    Server-rendered, no script but help.js (CSP)."""
+# #237: calendar views. key -> (unit, step, slots): the window is
+# `slots` rows of `step` units each, from the slot holding "now".
+SCHED_VIEWS = {"5m": ("min", 1, 5), "30m": ("min", 1, 30),
+               "1h": ("min", 5, 12), "6h": ("min", 15, 24),
+               "12h": ("min", 30, 24), "24h": ("hour", 1, 24),
+               "72h": ("hour", 3, 24), "week": ("day", 1, 7),
+               "month": ("day", 1, 30), "year": ("month", 1, 12)}
+SCHED_FMT = {"min": "%H:%M", "hour": "%a %H:%M", "day": "%a %d %b", "month": "%b %Y"}
+
+
+def sched_slots(view, now, page):
+    """Slot start times (epoch s), one more than the slots: the last is
+    the window end. Built with mktime on local fields so DST and
+    half-hour time zones land on real clock boundaries."""
+    unit, step, n = SCHED_VIEWS[view]
+    t = time.localtime(now)
+    if unit == "min":
+        base, i = (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min - t.tm_min % step, 0), 4
+    elif unit == "hour":
+        base, i = (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour - t.tm_hour % step, 0, 0), 3
+    elif unit == "day":
+        base, i = (t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0), 2
+    else:
+        base, i = (t.tm_year, t.tm_mon, 1, 0, 0, 0), 1
+    out = []
+    for k in range(page * n, page * n + n + 1):
+        f = list(base)
+        f[i] += k * step
+        out.append(int(time.mktime(tuple(f) + (0, 0, -1))))
+    return out
+
+
+def sched_hits(j, a, b):
+    """Runs of job j in [a, b): (count, first time). Runs are `next`
+    plus whole periods (`secs`); jobs without a regular period
+    (secs >= 1e9: "once", odd calendars) run only at `next`."""
+    if not j.get("next"):
+        return 0, 0
+    t, s = j["next"] / 1e6, j.get("secs") or 10**9
+    if s >= 10**9:
+        return (1, t) if a <= t < b else (0, 0)
+    k0 = max(0, -int((t - a) // s))  # first k with t + k*s >= a
+    k1 = -int((t - b) // s)          # first k with t + k*s >= b
+    return (k1 - k0, t + k0 * s) if k1 > k0 else (0, 0)
+
+
+def sched_calendar(d, view, page, now):
+    """#237: one row per time slot, listing the jobs that fire in it
+    ("x12" when a job fires more than once in the slot)."""
     e = html.escape
-    try:
-        d = schedule_data()
-        err = ""
-    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as x:
-        d, err = {"jobs": [], "missing": []}, f'<p class="serr">Could not list jobs: {e(str(x))}</p>'
+    edges = sched_slots(view, now, page)
+    fmt = SCHED_FMT[SCHED_VIEWS[view][0]]
+    out = []
+    for a, b in zip(edges, edges[1:]):
+        rows = []
+        for j in d["jobs"]:
+            n, first = sched_hits(j, a, b)
+            if not n:
+                continue
+            sys_ = " (sys)" if j["scope"] == "system" else ""
+            when = f"x{n}" if n > 1 else time.strftime("%H:%M", time.localtime(first))
+            rows.append(f'<li{" class=bad" if j["failed"] else ""}><b>{e(j["job"])}{sys_}</b> {when}</li>')
+        out.append(f'<h2>{time.strftime(fmt, time.localtime(a))}</h2>'
+                   + (f'<ul class="sj">{"".join(rows)}</ul>' if rows else '<p class="none">nothing</p>'))
+    span = (time.strftime("%a %d %b %H:%M", time.localtime(edges[0])) + " - "
+            + time.strftime("%a %d %b %H:%M", time.localtime(edges[-1])))
+    q = f"schedule?v={view}&amp;p="
+    nav = ((f'<a href="{q}{page - 1}">&lt; earlier</a> ' if page > 0 else "")
+           + (f'<a href="{q}0">now</a> ' if page > 0 else "")
+           + (f'<a href="{q}{page + 1}">later &gt;</a>' if page < 999 else ""))
+    return (f'<p>{span}. Future runs: next run plus whole periods.</p>'
+            + "".join(out) + f'<p class="snav">{nav}</p>')
+
+
+def sched_list(d):
+    """#193 step 2: every timer grouped by period; failed first."""
+    e = html.escape
     out, head = [], None
     for j in d["jobs"]:
         h = "FAILED" if j["failed"] else j["period"]
@@ -1387,8 +1455,26 @@ def schedule_page():
     if d["missing"]:
         out.append('<h2>In repo, not installed</h2><ul class="sj">'
                    + "".join(f"<li>{e(m)}</li>" for m in d["missing"]) + "</ul>")
+    return "".join(out)
+
+
+def schedule_page(query="", now=None):
+    """#193 list, #237 calendar views (?v=1h&p=2: view, page from now).
+    Server-rendered, no script but help.js (CSP)."""
+    e = html.escape
+    q = dict(urllib.parse.parse_qsl(query))
+    view = q.get("v") if q.get("v") in SCHED_VIEWS or q.get("v") == "list" else "1h"
+    page = int(q["p"]) if q.get("p", "").isdigit() and int(q["p"]) < 1000 else 0
+    try:
+        d = schedule_data()
+        err = ""
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as x:
+        d, err = {"jobs": [], "missing": []}, f'<p class="serr">Could not list jobs: {e(str(x))}</p>'
+    tabs = " ".join(f'<a href="schedule?v={k}"' + (' aria-current="page"' if k == view else "") + f">{k}</a>"
+                    for k in ["list", *SCHED_VIEWS])
+    body = sched_list(d) if view == "list" else sched_calendar(d, view, page, now or time.time())
     return SCHEDULE_PAGE.format(csp=PAGE_CSP, token=e(TOKEN), n=len(d["jobs"]),
-                                err=err, body="".join(out))
+                                err=err, tabs=tabs, body=body)
 
 
 def you_text():
@@ -2138,7 +2224,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 #links{position:sticky;top:var(--hh,2.6em);z-index:4;background:var(--bg);margin:-.4em -.5em .4em;padding:0 .5em .2em}#links a{font-size:var(--fs-m);margin:0 1.2em 0 0}
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
 #usage{display:block;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
-#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
+#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:0}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 #cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr{white-space:normal}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],#cstat .cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
@@ -2858,7 +2944,8 @@ SCHEDULE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Schedule</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark stats sched"><h1>Schedule</h1><a href="./">&lt; todos</a>
-<p>{n} scheduled jobs (systemd timers), failed first, then by how often they run. Times: server local.</p>{err}
+<p>{n} scheduled jobs (systemd timers). Times: server local.</p>{err}
+<nav class="sv">{tabs}</nav>
 {body}
 <script src="help.js"></script></body></html>"""
 CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -2990,7 +3077,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 except OSError:
                     return self.out(404, "no frame", "text/plain")
             if p == "/schedule":  # #193 step 2
-                return self.out(200, schedule_page(), "text/html", csp=PAGE_CSP)
+                return self.out(200, schedule_page(self.path.partition("?")[2]), "text/html", csp=PAGE_CSP)
             if p == "/chat":
                 return self.out(200, CHAT_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), repo=html.escape(REPO), sum=SUM), "text/html", csp=PAGE_CSP)
             if p == "/help.js":  # #142

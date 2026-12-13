@@ -658,7 +658,7 @@ check "AC13 stats today first: 4 min, app 0, gsu 4, 2 runs, 2 acts" 'grep -q "<t
 check "AC14 stats: strict CSP header, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sh" && ! grep -qi "<script>\|style=" "$T/stats"'
 check "AC15 usage line links to /stats" 'curl -s $U/ | grep -q "<a id=\"usage\" href=\"stats\"></a>"'
 # #193 step 2: /schedule, every timer grouped, failed first
-curl -s -D "$T/sch" $U/schedule > "$T/sched"; curl -s $U/schedule > /dev/null
+curl -s -D "$T/sch" "$U/schedule?v=list" > "$T/sched"; curl -s $U/schedule > "$T/sched_cal"
 check "SC1 schedule: FAILED group first, then the period" 'grep -q "<h2>FAILED</h2><ul class=\"sj\"><li class=bad><b>broke</b> exit-code.*<h2>daily 07:00</h2>" "$T/sched"'
 check "SC2 schedule: names escaped, never run shows -" 'grep -q "<b>&lt;b&gt;x</b>" "$T/sched" && grep -q "last -, next " "$T/sched"'
 check "SC3 schedule: repo timers not installed listed" 'grep -q "<h2>In repo, not installed</h2><ul class=\"sj\"><li>ghost.timer</li>" "$T/sched"'
@@ -666,6 +666,19 @@ check "SC4 schedule: strict CSP, no inline script/style" 'grep -qi "^content-sec
 check "SC6 schedule: why line, escaped; none when empty (#225)" 'grep -q "<span class=\"why\">Back up &lt;cfg&gt;</span>" "$T/sched" && [ "$(grep -o "class=\"why\"" "$T/sched" | wc -l)" = 1 ]'
 check "SC7 help.js applies the saved text size on every page (#225)" 'curl -s $U/help.js | grep -q "getItem(\"textsize\");if(Z)B.style.fontSize=Z+\"px\""'
 check "SC5 schedule: 2 loads, 1 script run (30 s cache)" '[ "$(wc -l < "$T/sched_calls")" = 1 ]'
+# #237: calendar views. Fixed clock, TZ pinned, so slots are known.
+sc() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+j=lambda n,s,nx: dict(job=n,scope='user',secs=s,next=nx*10**6,failed=False)
+d={'jobs':[j('min',60,1000020),j('hr',3600,1000800),j('once',10**9,1001000),j('never',60,0),j('odd',120,1000050)]}
+print(m.sched_calendar(d, sys.argv[2], int(sys.argv[3]), 1000000))" "$S" "$@" 2>&1; }
+out=$(sc 1h 0)
+check "CA1 1h view: 12 five-min slots from the slot holding now (#237)" '[ "$(grep -o "<h2>" <<<"$out" | wc -l)" = 12 ] && [[ "$out" == "<p>Mon 12 Jan 13:45 - Mon 12 Jan 14:45."* ]]'
+check "CA2 counts per slot, off-grid runs too; once job at its time; no next = absent (#237)" '[[ "$out" == *"<h2>13:45</h2><ul class=\"sj\"><li><b>min</b> x3</li><li><b>odd</b> x2</li></ul><h2>13:50</h2><ul class=\"sj\"><li><b>min</b> x5</li><li><b>odd</b> x2</li></ul>"* && "$out" == *"<h2>14:00</h2><ul class=\"sj\"><li><b>min</b> x5</li><li><b>hr</b> 14:00</li><li><b>once</b> 14:03</li><li><b>odd</b> x2</li></ul>"* && "$out" != *never* ]]'
+check "CA3 slots without runs say nothing; page 0 has no earlier link (#237)" 'out=$(sc 5m 0); [[ "$out" == *"<h2>13:46</h2><p class=\"none\">nothing</p>"* && "$out" == *"<a href=\"schedule?v=5m&amp;p=1\">later &gt;</a>"* && "$out" != *earlier* ]]'
+check "CA4 later page shifts one window; earlier + now links (#237)" 'out=$(sc 24h 1); [[ "$out" == "<p>Tue 13 Jan 13:00 - Wed 14 Jan 13:00."* && "$out" == *"<h2>Tue 14:00</h2><ul class=\"sj\"><li><b>min</b> x60</li><li><b>hr</b> 14:00</li><li><b>odd</b> x30</li></ul>"* && "$out" == *"p=0\">now</a>"* ]]'
+check "CA5 year view: 12 month slots, 1-min job counted per month (#237)" 'out=$(sc year 0); [ "$(grep -o "<h2>" <<<"$out" | wc -l)" = 12 ] && [[ "$out" == *"<h2>Feb 1970</h2><ul class=\"sj\"><li><b>min</b> x40320</li><li><b>hr</b> x672</li><li><b>odd</b> x20160</li></ul>"* ]]'
+check "CA6 page: default 1h, tabs, bad v/p fall back (#237)" 'grep -q "<a href=\"schedule?v=1h\" aria-current=\"page\">1h</a>" "$T/sched_cal" && P=$(curl -s "$U/schedule?v=%3Cx&p=-1"); [[ "$P" == *"aria-current=\"page\">1h<"* && "$P" != *"<x"* ]] && grep -q "aria-current=\"page\">list<" "$T/sched"'
 check "SC6 ? menu has Schedule, not on its own page (#193)" 'curl -s $U/help.js | grep -q "sc=mk(\"button\",\"hsched\");.*<span>Schedule</span>" && curl -s $U/help.js | grep -q "if(!B.classList.contains(\"sched\"))menu.appendChild(sc)"'
 check "SC7 ? menu has Activity log + live view, not on own page (#241)" 'curl -s $U/help.js | grep -q "ac=mk(\"button\",\"hact\"),lv=mk(\"button\",\"hlive\")" && curl -s $U/help.js | grep -q "if(!/\\\\/activity\$/.test(LP))menu.appendChild(ac);if(!/\\\\/live\$/.test(LP))menu.appendChild(lv)" && curl -s $U/help.js | grep -q "ac.onclick=function(){location.href=\"activity\"};lv.onclick=function(){location.href=\"live\"}"'
 # #132: what each Claude is doing, under the search bar
