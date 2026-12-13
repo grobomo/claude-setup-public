@@ -1384,6 +1384,12 @@ def scrolled_refresh_new_data(browser):
         # getAnimations().
         c0 = page.evaluate("(window.__A=document.getAnimations())"
                            ".map(a=>a.currentTime)")
+        # at landing: rows in view with a drop still running (the
+        # bottom ones may be in their last bounce: still moving)
+        moving = page.evaluate("document.querySelectorAll('#list>li')"
+                               ".length&&__A.filter(a=>a.currentTime<"
+                               "a.effect.getComputedTiming().endTime)"
+                               ".map(a=>a.effect.target.textContent)")
         end = page.evaluate("Math.max(0,...__A.map(a=>a.effect"
                             ".getComputedTiming().endTime-a.currentTime))")
         page.evaluate("__A.forEach(a=>a.currentTime=a.effect"
@@ -1413,8 +1419,9 @@ def scrolled_refresh_new_data(browser):
             fail(f"#196b view jumped: {kept} of {len(before)} rows kept")
         elif len(f0) != len(after) or not all(d for _, d, _ in f0):
             fail(f"#196b rows in view not all falling at landing: {f0}")
-        elif not all(top < want[t] - 5 for t, _, top in f0):
-            fail(f"#196b landing: rows already in place: {f0} vs {want}")
+        elif not set(after) <= set(moving):
+            fail(f"#196b landing: rows in view not moving: "
+                 f"{sorted(set(after) - set(moving))}")
         elif any(abs(top - want[t]) > 2 for t, _, top in fe):
             fail(f"#196b rows not back in place: {fe} vs {want}")
         else:
