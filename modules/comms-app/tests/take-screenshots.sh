@@ -12,6 +12,10 @@ trap 'kill $PID 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 cp "$H/fake-gh.py" "$T/gh"; chmod +x "$T/gh"; mkdir -p "$T/st" "$OUT"
 printf '#1 [Next] old next\n#2 [Waiting on user] needs you\n#4 [Now] P0 next\n' > "$T/st/board-snapshot.txt"
 printf "%s,31.0,41.0,0\n" "$(date +%s)" > "$T/st/usage-limits.csv"  # #114
+# #255: one Claude with a long step (ticker) and a short task
+mkdir -p "$T/st/status"
+printf '{"name":"claude","time":%s,"text":"Running the full test suite for the comms app, then the browser screenshots, then shipping the change to the server"}' "$(date +%s)" > "$T/st/status/claude.json"
+printf '{"time":%s,"task":"#255 ticker"}' "$(date +%s)" > "$T/st/status/claude.task"
 # #234: 120 old recents (named in chat) so the scroll reaches the 100 cap
 python3 -c 'import json,sys; json.dump([{"n": n, "kind": "discussed", "at": 1, "title": "old %d" % n} for n in range(200, 320)], open(sys.argv[1], "w"))' "$T/st/recent-issues.json"
 # #233: sent replies for the Updates feed: #2 and #6 ask (needs

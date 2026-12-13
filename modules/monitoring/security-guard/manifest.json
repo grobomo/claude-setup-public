@@ -1,0 +1,109 @@
+{
+ "entries": [
+  {
+   "name": "receptionist-args",
+   "issue": 117,
+   "path": "~/claude-setup/modules/comms-app/serve-comms-app.py",
+   "filter": "grep:--(tools|disallowedTools|allowedTools|strict-mcp-config|permission-mode|dangerously)|^SCOPE_CMD|MemoryMax=",
+   "show": true
+  },
+  {
+   "name": "receptionist-prompt",
+   "issue": 117,
+   "path": "~/claude-setup/modules/comms-app/serve-comms-app.py",
+   "filter": "block:^RECEPTION_PROMPT = "
+  },
+  {
+   "name": "claude-settings",
+   "issue": 258,
+   "path": "~/.claude/settings.json",
+   "filter": "settings"
+  },
+  {
+   "name": "claude2-settings",
+   "issue": 107,
+   "cmd": [
+    "~/claude-setup/tools/as-claude2",
+    "258-guard-read",
+    "cat",
+    "/home/claude2/.claude/settings.json"
+   ],
+   "filter": "settings"
+  },
+  {
+   "name": "user-timers",
+   "issue": 258,
+   "cmd": [
+    "systemctl",
+    "--user",
+    "list-unit-files",
+    "--type=timer",
+    "--state=enabled",
+    "--no-legend",
+    "--no-pager"
+   ],
+   "filter": "sorted",
+   "show": true
+  },
+  {
+   "name": "linger",
+   "issue": 258,
+   "cmd": [
+    "sh",
+    "-c",
+    "loginctl show-user \"$(id -un)\" -p Linger"
+   ],
+   "show": true
+  },
+  {
+   "name": "crontab",
+   "issue": 258,
+   "cmd": [
+    "crontab",
+    "-l"
+   ],
+   "ok_rc": [
+    0,
+    1
+   ],
+   "show": true
+  },
+  {
+   "name": "listening-ports",
+   "issue": 258,
+   "cmd": [
+    "/usr/sbin/ss",
+    "-Hltn"
+   ],
+   "filter": "ports",
+   "show": true
+  },
+  {
+   "name": "token-file-modes",
+   "issue": 258,
+   "cmd": [
+    "sh",
+    "-c",
+    "stat -c '%a %U %n' ~/.config/claude-setup/*.env ~/.config/gh/hosts.yml"
+   ],
+   "filter": "sorted",
+   "show": true
+  },
+  {
+   "name": "ssh-client-keys",
+   "issue": 258,
+   "cmd": [
+    "sh",
+    "-c",
+    "cd ~/.ssh && sha256sum -- *.pub config"
+   ],
+   "filter": "sorted"
+  },
+  {
+   "name": "sudoers",
+   "issue": 106,
+   "needs_root": true,
+   "path": "/etc/sudoers.d"
+  }
+ ]
+}

@@ -1238,16 +1238,19 @@ def you_text():
     return t
 
 
-def status_lines():
-    """#132: one line per Claude instance from STATUS/*.json
-    ({"name","time","text"}, written by record-claude-status.py).
+def status_blocks():
+    """#132, #255: one block per Claude, {"name","task","step","idle"},
+    from STATUS/NAME.json ({"name","time","text"}, record-claude-status.py)
+    and NAME.task (tools/doing, "#N phrase").
     Dirs: STATE_DIR/status + $CLAUDE_STATUS_DIRS (":"-separated).
-    NAME.task (tools/doing, "#N phrase") -> task line, then the step
-    as "  - text". Older than 15 min -> "idle since HH:MM" only.
+    One name in several dirs (route-act writes claude2's card into mine,
+    claude2's hook writes its real step into its own) is ONE block:
+    newest step, newest task (#255). Older than 15 min -> idle = "HH:MM"
+    and no task. Text up to 300 chars (the page expands on tap).
     Unreadable files skipped."""
     dirs = [os.path.join(STATE, "status")] + [
         d for d in os.environ.get("CLAUDE_STATUS_DIRS", "").split(":") if d]
-    out, now = [], time.time()
+    step, task, order = {}, {}, []
     for d in dirs:
         try:
             names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
@@ -1258,25 +1261,45 @@ def status_lines():
                 with open(os.path.join(d, n), encoding="utf-8") as f:
                     j = json.load(f)
                 name, t = str(j["name"])[:20], float(j["time"])
-                text = " ".join(str(j["text"]).split())[:80]
+                text = " ".join(str(j["text"]).split())[:300]
             except (OSError, ValueError, KeyError, TypeError):
                 continue
-            if now - t > 900:
-                out.append(f"{name}: idle since "
-                           + time.strftime("%H:%M", time.localtime(t)))
-                continue
-            task = ""
-            try:  # NAME.task from tools/doing: "#N phrase"
+            if name not in step:
+                order.append(name)
+            if name not in step or t > step[name][0]:
+                step[name] = (t, text)
+            try:
                 with open(os.path.join(d, n[:-5] + ".task"),
                           encoding="utf-8") as f:
-                    task = " ".join(str(json.load(f)["task"]).split())[:80]
-            except (OSError, ValueError, KeyError, TypeError):
-                pass
-            if task:
-                out.append(f"{name}: {task}")
-                out.append(f"  - {text}")
-            else:
-                out.append(f"{name}: {text}")
+                    k = json.load(f)
+                kt = " ".join(str(k["task"]).split())[:300]
+                ktime = float(k.get("time", 0))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+            if kt and (name not in task or ktime > task[name][0]):
+                task[name] = (ktime, kt)
+    now, out = time.time(), []
+    for name in order:
+        t, text = step[name]
+        if now - t > 900:
+            out.append({"name": name, "task": "", "step": "", "idle":
+                        time.strftime("%H:%M", time.localtime(t))})
+        else:
+            out.append({"name": name, "task": task.get(name, (0, ""))[1],
+                        "step": text, "idle": ""})
+    return out
+
+
+def status_lines(blocks=None):
+    """#132: the blocks as text lines (task line, then "  - step")."""
+    out = []
+    for b in status_blocks() if blocks is None else blocks:
+        if b["idle"]:
+            out.append(f"{b['name']}: idle since {b['idle']}")
+        elif b["task"]:
+            out += [f"{b['name']}: {b['task']}", f"  - {b['step']}"]
+        else:
+            out.append(f"{b['name']}: {b['step']}")
     return out
 
 
@@ -1894,7 +1917,7 @@ h1{font-size:1.2em;display:flex;align-items:center}#hicons{flex:1;display:flex;j
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:var(--yes);color:#fff;border:0;border-radius:.4em}
 #usage{display:block;font-size:.8em;opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid #8884}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:#e55}.serr{color:#e55}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
-#cstat{font-size:.8em;color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere}
+#cstat{color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat .cr.tk{text-overflow:clip}#cstat .cr.tk .in{display:inline-block;animation:cstk var(--d,10s) linear infinite}#cstat .cr .t+.t{margin-left:3em}@keyframes cstk{from{transform:translateX(0)}to{transform:translateX(calc(-1*var(--w,50%)))}}#cstat.open .cr{white-space:normal}#cstat.open .cr .in{display:inline;animation:none}#cstat.open .cr .t+.t{display:none}@media (prefers-reduced-motion:reduce){#cstat .cr.tk{text-overflow:ellipsis}#cstat .cr.tk .in{display:inline;animation:none}#cstat .cr .t+.t{display:none}}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:1.6em;line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:.7em}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:#888;color:#fff;font-size:14px;line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:16px;padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:#4c4;border:2px solid #4c4;border-radius:.3em;line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:#1d4d23;color:#9d9;border-color:#1d4d23}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
@@ -1951,7 +1974,17 @@ function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null
 function bigpic(src){var v=el("div"),bi=el("img"),bx=el("button","bx","x");v.id="bigpic";bx.title="Close";bi.src=src;bi.alt="picture";v.appendChild(bi);v.appendChild(bx);var P={},z={s:1,x:0,y:0},g=null,mv=0,ap=function(){bi.style.transform="translate("+z.x+"px,"+z.y+"px) scale("+z.s+")";v.style.opacity=z.s>1?"":String(Math.min(z.s,1-Math.min(.6,Math.max(0,z.y)/400)))},pts=function(){return Object.keys(P).map(function(k){return P[k]})},pin=function(){var q=pts(),a=q[0],b=q[1];return{d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2}};v.onpointerdown=function(e){if(e.target==bx)return;try{v.setPointerCapture(e.pointerId)}catch(_){}P[e.pointerId]={x:e.clientX,y:e.clientY};var n=pts().length;if(n==1)mv=0;if(n==2){var m=pin(),r=bi.getBoundingClientRect();g={m:m,s:z.s,cx:r.left+r.width/2-z.x,cy:r.top+r.height/2-z.y,px:(m.x-(r.left+r.width/2))/z.s,py:(m.y-(r.top+r.height/2))/z.s}}};v.onpointermove=function(e){var o=P[e.pointerId];if(!o)return;var dx=e.clientX-o.x,dy=e.clientY-o.y;o.x=e.clientX;o.y=e.clientY;if(Math.abs(dx)+Math.abs(dy)>2)mv=1;if(g&&pts().length>1){var m=pin();z.s=Math.min(6,Math.max(.4,g.s*m.d/g.m.d));z.x=m.x-g.cx-z.s*g.px;z.y=m.y-g.cy-z.s*g.py;ap()}else if(z.s>1){z.x+=dx;z.y+=dy;ap()}else if(!g){z.y=Math.max(0,z.y+dy);ap()}};v.onpointerup=v.onpointercancel=function(e){delete P[e.pointerId];if(pts().length<2)g=null;if(!g&&(z.s<.7||(z.s<=1&&z.y>120&&!pts().length))){v.remove();return}if(z.s<1.05&&!g){z={s:1,x:0,y:0};ap()}};v.onclick=function(e){if(e.target==bx){v.remove();return}if(mv)return;if(z.s>1){z={s:1,x:0,y:0};ap();return}v.remove()};document.body.appendChild(v)}
 // GitHub times are UTC ISO; show them in the phone's zone (#115).
 function tm(s){var d=new Date(s);if(isNaN(d))return s;return d.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"})}
-function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){$("cstat").textContent=(d.lines||[]).join("\n")}).catch(function(){})}
+// #255: one block per Claude, 2 rows; a row too long scrolls like a
+// news ticker; a tap shows all the text, another tap 2 rows again
+var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],k=JSON.stringify(B),S=$("cstat");if(k==CSK&&(!B.length||S.querySelector(".cb")))return cstick();CSK=k;S.textContent="";
+ B.forEach(function(b){var c=el("div","cb");function r(t){var w=el("div","cr"),i=el("span","in"),a=el("span","t");a.textContent=t;i.appendChild(a);w.appendChild(i);c.appendChild(w)}
+ if(b.idle)r(b.name+": idle since "+b.idle);else if(b.task){r(b.name+": "+b.task);r(b.step)}else r(b.name+": "+b.step);S.appendChild(c)});
+ if(B.length){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}cstick()}).catch(function(){})}
+function cstick(){var S=$("cstat");if(S.classList.contains("open"))return;S.querySelectorAll(".cr").forEach(function(w){var i=w.firstChild,a=i.firstChild,n=a.offsetWidth>w.clientWidth,h=i.children.length>1;
+ if(n&&!h){var c=a.cloneNode(true);c.setAttribute("aria-hidden","true");i.appendChild(c)}if(!n&&h)i.removeChild(i.lastChild);w.classList.toggle("tk",n);
+ if(n){var g=a.offsetWidth+parseFloat(getComputedStyle(i.lastChild).marginLeft);i.style.setProperty("--w",g+"px");i.style.setProperty("--d",Math.max(6,Math.round(g/40))+"s")}})}
+function cfold(){var S=$("cstat");if(!S.querySelector(".cb"))return;S.setAttribute("aria-expanded",S.classList.toggle("open"));cstick()}
+$("cstat").onclick=cfold;$("cstat").onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();cfold()}};addEventListener("resize",cstick)
 function usage(){cstat();fetch("api/usage").then(function(r){return r.json()}).then(function(d){$("usage").textContent=d.text||""}).catch(function(){})}
 // #68: one button per Actions run waiting for approval; opens
 // GitHub's run page, where "Review deployments" approves it.
@@ -2648,7 +2681,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 with open(f, "rb") as fh:
                     return self.out(200, fh.read(), WIKI_TYPES[os.path.splitext(f)[1]], WIKI_CSP)
             if p == "/api/status":
-                return self.out(200, json.dumps({"lines": status_lines()}))
+                b = status_blocks()
+                return self.out(200, json.dumps({"lines": status_lines(b), "blocks": b}))
             if p == "/api/usage":
                 return self.out(200, json.dumps({"text": usage_line()}))
             if p == "/api/approvals":

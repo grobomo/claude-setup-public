@@ -191,6 +191,8 @@ Plans
 - [claude2 does real work (#107)](plans/claude2-real-work.md) -- step 1: board agent done; doing + app next
 - [Oversight of worker Claudes (#107)](plans/claude-oversight.md) -- gate, rule check, 1-in-20 redo, exam; span 3-4
 - [Route cards to workers (#239)](plans/route-cards-to-workers.md) -- triage label worker-ok; secretary starts idle workers
+- [More workers: claude3/4, manager role (#262)](plans/more-workers.md) -- 2 new worker users, max 2 running, I only review
+- [Security guard (#258)](plans/security-guard.md) -- config manifest, drift check, hash-chained log; flag only
 - [Schedule calendar view (#237)](plans/schedule-calendar-view.md) -- zoom views 5 min to a year; run times from systemd-analyze
 - [Receptionist chat pictures (#243)](plans/receptionist-chat-pictures.md) -- paste pictures; Haiku reads them; linked on hand-over
 - [Subagent model rules (#246)](plans/subagent-model-rules.md) -- task-to-model table, daily check
@@ -229,6 +231,7 @@ Plans
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
 - [Logging to audit malicious activity](research/2026-12-06-security-logging.md)
+- [Security guard research (#258)](research/2026-12-12-security-guard.md) -- reuse map, hook facts, similar projects
 - [sshd hardening for a phone-only user](research/2026-12-06-ssh-hardening.md)
 - [Free off-site storage for restic](research/2026-12-07-free-backup-storage.md)
 - [BorgBase: operator, jurisdiction, risks](research/borgbase-provider-check.md) -- #11

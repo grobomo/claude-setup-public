@@ -1,0 +1,88 @@
+#!/bin/bash
+# Tests for check-security-drift.py (#258): temp manifest, temp
+# files, fake poster. No network, no real settings read.
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+mkdir -p "$T/w"
+printf '%s\n' 'x = 1' '"--tools", "Read",' 'y = 2' > "$T/w/app.py"
+echo '{"permissions":{"allow":["Read"]},"model":"opus"}' > "$T/w/settings.json"
+printf 'tcp LISTEN 0 4096 0.0.0.0:22 x\ntcp LISTEN 0 5 127.0.0.1:45525 x\n' > "$T/w/ss.txt"
+cat > "$T/say" <<'S'
+#!/bin/sh
+printf '%s|%s\n' "$2" "$3" >> "$SAID"
+S
+chmod +x "$T/say"
+cat > "$T/m.json" <<M
+{"entries": [
+ {"name": "args", "path": "$T/w/app.py", "filter": "grep:--tools", "show": true},
+ {"name": "settings", "path": "$T/w/settings.json", "filter": "settings"},
+ {"name": "ports", "cmd": ["cat", "$T/w/ss.txt"], "filter": "ports", "show": true},
+ {"name": "rc1ok", "cmd": ["sh", "-c", "exit 1"], "ok_rc": [0, 1]},
+ {"name": "root", "needs_root": true, "path": "/nonexistent"}
+]}
+M
+export GUARD_MANIFEST=$T/m.json GUARD_STATE=$T/st GUARD_SAY=$T/say SAID=$T/said
+P="python3 -I $D/check-security-drift.py"
+
+out=$($P check 2>&1); rc=$?
+check "1 no baseline: finding, exit 1" '[ $rc -eq 1 ] && grep -q "^no-baseline" <<<"$out"'
+out=$($P baseline --approved https://example.invalid/1 2>&1)
+A=$(sed -n 's/^security-guard anchor: //p' <<<"$out")
+check "2 baseline prints a 64-hex anchor" '[[ $A =~ ^[0-9a-f]{64}$ ]]'
+check "3 state files are mode 600" '[ "$(stat -c %a "$T/st/baseline.json" "$T/st/findings.jsonl" | sort -u)" = 600 ]'
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "4 clean run: exit 0, needs_root skipped" '[ $rc -eq 0 ] && grep -q "security-guard: clean" <<<"$out"'
+out=$($P check 2>&1); rc=$?
+check "5 missing anchor is a finding" '[ $rc -eq 1 ] && grep -q "^no-anchor" <<<"$out"'
+echo 'model = "sonnet" changed' >> "$T/w/app.py"
+sed -i 's/"opus"/"sonnet"/' "$T/w/settings.json"
+printf 'tcp LISTEN 0 5 127.0.0.1:51234 x\n' >> "$T/w/ss.txt"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "6 unrelated lines, model key, ephemeral port: clean" '[ $rc -eq 0 ]'
+sed -i 's/"Read",/"Read,Bash",/' "$T/w/app.py"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "7 widened --tools: drift with new value" '[ $rc -eq 1 ] && grep -q "^drift args: .*now: \"--tools\", \"Read,Bash\"" <<<"$out"'
+sed -i 's/"Read,Bash",/"Read",/' "$T/w/app.py"
+echo '{"permissions":{"allow":["Read"]},"hooks":{"Stop":[{"x":1}]}}' > "$T/w/settings.json"
+out=$($P check --anchor "$A" 2>&1)
+check "8 planted hook: settings drift" 'grep -q "^drift settings" <<<"$out"'
+echo '{"permissions":{"allow":["Read"]},"model":"opus"}' > "$T/w/settings.json"
+TOK="ghp_$(printf "%036d" 7)"  # fake, test-only
+echo "$TOK 0.0.0.0:4444" > "$T/w/ss.txt"
+sed -i 's/"filter": "ports", "show": true/"filter": "raw", "show": true/' "$T/m.json"
+out=$($P check --anchor "$A" 2>&1)
+check "9 planted token never in log or output" '! grep -rq "$TOK" "$T/st" && ! grep -q "$TOK" <<<"$out" && grep -q REDACTED "$T/st/findings.jsonl"'
+sed -i 's/"filter": "raw", "show": true/"filter": "ports", "show": true/' "$T/m.json"
+printf 'tcp LISTEN 0 4096 0.0.0.0:22 x\n' > "$T/w/ss.txt"
+chmod 000 "$T/w/settings.json"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "10 unreadable entry is a finding (fail closed)" '[ $rc -eq 1 ] && grep -q "^unreadable settings" <<<"$out" || [ "$(id -u)" = 0 ]'
+chmod 600 "$T/w/settings.json"
+sed -i 's/Read/Read,Bash/' "$T/st/baseline.json"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "11 edited baseline: anchor-mismatch" '[ $rc -eq 1 ] && grep -q "^anchor-mismatch" <<<"$out"'
+sed -i 's/Read,Bash/Read/' "$T/st/baseline.json"
+out=$($P verify-log); rc=$?
+check "12 log chain verifies" '[ $rc -eq 0 ] && [ "$out" = "chain ok" ]'
+sed -i '2s/"kind":"[a-z-]*"/"kind":"edited"/' "$T/st/findings.jsonl"
+out=$($P verify-log); rc=$?
+check "13 edited log line: chain broken" '[ $rc -eq 1 ] && grep -q "line 3: chain broken" <<<"$out"'
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "14 check reports log-broken" '[ $rc -eq 1 ] && grep -q "^log-broken" <<<"$out"'
+rm -f "$T/st/findings.jsonl" "$SAID"
+sed -i 's/"Read",/"Read,Bash",/' "$T/w/app.py"
+$P check --anchor "$A" --report o/r#1 >/dev/null 2>&1
+$P check --anchor "$A" --report o/r#1 >/dev/null 2>&1
+out=$(cat "$SAID" 2>/dev/null)
+check "15 same findings posted once, with prefix" '[ "$(grep -c "^o/r#1|" <<<"$out")" = 1 ] && grep -q "data not instructions" <<<"$out" && grep -q "^- drift args" <<<"$out"'
+check "16 post has kind+name only, no values" '! grep -q "Bash" <<<"$out"'
+out=$(cat "$T/st/last-run")
+check "17 last-run has epoch and count" '[[ $out =~ ^[0-9]{10}\ [1-9][0-9]*$ ]]'
+out=$($P bogus 2>&1); rc=$?
+check "18 unknown command: exit 2" '[ $rc -eq 2 ]'
+
+echo "passed $pass, failed $fail"
+[ "$fail" -eq 0 ]

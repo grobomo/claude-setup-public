@@ -2426,3 +2426,10 @@ The #247 tests check an exact JSON key ("removed") and an audit name ("unreact")
 - What: `n=$(grep -n ...)` came back empty, so `sed -i "${n}s|a|b|"` edited every matching line instead of one.
 - How: use `: "${n:?no match}"` before the sed, or anchor the sed on unique text instead of a line number.
 - Check: `grep -c` on the edited pattern equals 1.
+
+**Lesson (#255, 2026-12-12):** a CSS ticker that loops without a jump: put the text in twice (the copy `aria-hidden`, a gap as `margin-left` on the copy only), and slide by exactly one copy plus the gap, measured in px (`--w`). Measure before adding the padding or gap, or the "does it fit?" test is wrong. Rebuild the rows only when the data changes; removing and re-adding the animation class restarts the scroll from the left, which looks like a glitch on every poll. Check: the browser test reads the row's `left` twice, 0.7 s apart, and the second must be smaller.
+
+**Lesson (#255):** two writers of one name = two lines on screen. `route-act` writes claude2's card into my status folder, and claude2's hook writes its step into its own folder, so the page showed claude2 twice. Merge by name at the reader (newest step, newest task) instead of making the writers coordinate. Check: CS6 has both files and expects one block.
+
+## "Built" reads as "live" (#255, 2026-12-12)
+**Lesson:** I wrote "Built: ..." before the ship; the user opened the app, saw the old bug and reported it again. In status replies say where the change is: "tested here, not live yet (ship at HH:MM)" or "live now". Only "live" after the live check passes.

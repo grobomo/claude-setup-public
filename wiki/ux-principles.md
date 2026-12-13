@@ -86,6 +86,12 @@ Claude's status lines (what it is doing now) stick under the title, links and se
 
 Test: FS1 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test checks the status top equals the search bottom when scrolled, and the links bottom with "Hide search bar" on ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
 
+## Moving text can be stopped (#255)
+
+A status row too long for the screen scrolls left like a news ticker (the user asked for this instead of cutting it with "..."). WCAG counts "scrolling stock tickers" as moving content: anything that starts by itself and "lasts more than five seconds" needs a way to "pause, stop, or hide it" (Level A, [Understanding SC 2.2.2 Pause, Stop, Hide](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html)). So a tap on the status area stops the ticker and shows all the text, wrapped; another tap brings back the 2-row ticker. The area is a real button (`role=button`, `aria-expanded`, Enter and Space), see Fold headers. The scrolling copy of the text is `aria-hidden`, so screen readers read it once. Under "reduce motion" nothing moves: long rows end in "..." (see Respect "reduce motion").
+
+Test: CS7 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test checks only the long row moves, a tap opens it (no animation, taller row), a second tap closes it, and reduce motion stops it ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
