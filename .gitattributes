@@ -1,0 +1,9 @@
+# Append-only files: on a conflict keep both sides' lines
+# (git built-in "union" driver, #278). Only for files where
+# every change is a new entry at the end. Git drops the blank
+# line between the two new entries, so each entry must start
+# with a line that renders on its own (tested in
+# tests/test_union_merge.sh). GitHub's PR page ignores this;
+# a local merge or rebase applies it.
+wiki/lessons.md merge=union
+wiki/worker-notes.md merge=union
