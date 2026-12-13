@@ -81,7 +81,9 @@ elif p == "repos/o/r/issues/8":  # #124: 150 comments, 2 pages
     print(json.dumps({"title": "long", "labels": [{"name": "P1"}], "html_url": "https://github.com/o/r/issues/8", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
 elif p.startswith("repos/o/r/issues/8/comments"):
     pg = int((re.search(r"[?&]page=(\d+)", p) or [0, 1])[1])
-    cs = [{"created_at": "2026-01-01T00:00:00Z", "body": "m%d" % i} for i in range(150)]
+    # #257: ids 8000+i; Claude wrote m6, m16, ... m146 (unread tests)
+    cs = [{"id": 8000 + i, "created_at": "2026-01-01T00:00:00Z",
+           "body": ("[claude] m%d" if i % 10 == 6 else "m%d") % i} for i in range(150)]
     print(json.dumps(cs[(pg - 1) * 100:pg * 100]))
 elif p in ("repos/o/r/issues/5", "repos/o/r/issues/6", "repos/o/r/issues/7"):  # #101
     print(json.dumps({"title": "two qs", "html_url": "https://github.com/o/r/issues/5", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))

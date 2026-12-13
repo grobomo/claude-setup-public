@@ -1536,6 +1536,66 @@ def scrolled_refresh_new_data(browser):
             os.remove(os.environ["GH_NEW"])
         ctx.close()
 
+def oldest_unread(browser):
+    """#257: an issue with unread Claude messages opens with the
+    oldest unread one at the top (just under the sticky header).
+    Unread = Claude messages after the "seen" marker (#127). Fake #8:
+    150 messages, ids 8000+i, Claude wrote m6, m16, ... m146."""
+    import urllib.request
+    js = urllib.request.urlopen(base + "/app.js").read().decode()
+    m = re.search(r"function unreadAt\(cs,mark,more\)\{.*?return -1\}", js, re.S)
+    ctx = browser.new_context()
+    pg = ctx.new_page()  # about:blank: no app CSP, no app state
+    C = [{"id": "body", "who": "user"}, {"id": 1, "who": "claude"},
+         {"id": 2, "who": "user"}, {"id": 3, "who": "claude"},
+         {"id": 4, "who": "user"}, {"id": 5, "who": "claude"}]
+    got = pg.evaluate("([f,C])=>{const u=(0,eval)('('+f+')');return ["
+                      "u(C,'5',0),u(C,'3',0),u(C,'',0),u(C,'4',0),"
+                      "u(C,'9',2),u(C,'',2),u(C,'1',2),u([],'',0)]}",
+                      [m.group(0) if m else "function(){}", C])
+    # none read-up-to-last, some (after 3), all, marker on a user
+    # message, marker not loaded -> -2 (load more), loaded -> found
+    if got != [-1, 5, 1, 5, -2, -2, 3, -1]:
+        fail(f"#257 unreadAt cases: {got}")
+    ctx.close()
+    def case(seen, want):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                                  locale="en-US", timezone_id="America/Chicago")
+        lst = json.dumps([{"n": 8, "title": "long", "status": "Queued",
+                           "dot": False, "lc": 8146, "p": 1}])
+        ctx.add_init_script("localStorage.setItem('seen2','1');"
+                            f"localStorage.setItem('list',{json.dumps(lst)});"
+                            + (f"localStorage.setItem('seen8','{seen}')" if seen else ""))
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(f"#257: {e}"))
+        page.goto(base + "/?open=8")
+        J = ("w=>{const B=document.getElementById('box'),"
+             "h=document.getElementById('head').getBoundingClientRect().bottom,"
+             "e=[...document.querySelectorAll('#comments .c')]"
+             ".find(x=>x.textContent.includes(w));"
+             "return [e?Math.round(e.getBoundingClientRect().top-h):null,"
+             "B.scrollHeight-B.scrollTop-B.clientHeight,"
+             "localStorage.getItem('seen8')]}")
+        r = None
+        for _ in range(60):  # paging fetches; no wait_for_function (CSP)
+            page.wait_for_timeout(200)
+            r = page.evaluate(J, want or "m149")
+            if want and r[0] is not None and abs(r[0]) <= 2:
+                break
+            if not want and r[0] is not None and r[1] < 2:
+                break
+        if want and (r[0] is None or abs(r[0]) > 2):
+            fail(f"#257 seen={seen!r}: {want} not at the top: {r}")
+        if not want and (r[0] is None or r[1] >= 2):
+            fail(f"#257 nothing unread: not at the bottom: {r}")
+        if r[2] != "8146":
+            fail(f"#257 seen={seen!r}: not marked read: {r[2]}")
+        snap_page(page, f"22-oldest-unread-{seen or 'none'}-257")
+        ctx.close()
+    case("8020", "] m26")   # some unread, marker 150 back: pages in
+    case("", "] m6")        # all unread (never opened): first Claude
+    case("8146", None)      # nothing unread: bottom, as before
+
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
     for mode in ("light", "dark"):
@@ -1562,6 +1622,10 @@ with sync_playwright() as p:
         scrolled_refresh_new_data(browser)
     except Exception as e:
         fail(f"#196b: stopped: {str(e)[:400]}")
+    try:
+        oldest_unread(browser)
+    except Exception as e:
+        fail(f"#257: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:

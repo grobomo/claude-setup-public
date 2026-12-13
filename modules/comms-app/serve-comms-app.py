@@ -2301,19 +2301,33 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
 // #124: scrolled to the top -> 10 earlier messages; KEEPB keeps the
 // reader's place (distance from the bottom) across the reload.
 var SHOW=5,MORE=0,LOADING=false,KEEPB=null;
+// #257: open an issue with unread Claude messages at the oldest one.
+// Unread = Claude messages after the "seen" marker (#127). UNR holds
+// the marker read before open_ marks the issue seen; null = keep the
+// old place (bottom). unreadAt: index in cs (oldest first), -1 none,
+// -2 marker not loaded yet (load earlier messages first).
+var UNR=null,PIN=null;
+function unr(n){var m=localStorage.getItem("seen"+n),r=null;(JSON.parse(localStorage.getItem("list")||"[]")).forEach(function(i){if(i.n==n&&i.lc&&m!=String(i.lc))r=m||""});return r}
+function unreadAt(cs,mark,more){var k=-1,i;for(i=0;i<cs.length;i++)if(String(cs[i].id)===mark)k=i;
+ if(k<0&&more>0)return -2;for(i=k+1;i<cs.length;i++)if(cs[i].who=="claude")return i;return -1}
+// Top of PIN just under the sticky header; again when a picture above
+// it loads late, until the reader touches the thread.
+function pin(){if(PIN&&PIN.isConnected)$("box").scrollTop+=PIN.getBoundingClientRect().top-$("head").getBoundingClientRect().bottom}
+["touchstart","wheel","pointerdown","keydown"].forEach(function(e){$("box").addEventListener(e,function(){PIN=null},{passive:true})});
+$("comments").addEventListener("load",pin,true);
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
-function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
+function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").textContent="";$("ms").textContent="";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;$("mp").textContent="P"+d.p;$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
- MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
+ PIN=null;var X=[];MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",(c.author||c.who)+" "+tm(c.at)));
  x.appendChild(links(c.body));
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0],b,r[1])};R.appendChild(b)});
- R.appendChild(menu(x,c));x.appendChild(R);C.appendChild(x)});
+ R.appendChild(menu(x,c));x.appendChild(R);C.appendChild(x);X.push(x)});
  // #248: sends in flight survive redraws (5 s poll, the reload after
  // a good post) until the comment is in the data: bubble stays,
  // buttons stay hidden. An entry ends when a new user comment holds
@@ -2327,7 +2341,9 @@ function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textConten
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
  if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent="";okg()};A.appendChild(x)}
  // #122: a reaction reloads in place (st = old scrollTop).
- var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight}).catch(function(){LOADING=false;KEEPB=null})}
+ var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight
+ if(UNR!=null&&st==null){var u=unreadAt(d.comments,UNR,SHOW<500?MORE:0);if(u==-2){SHOW=Math.min(500,SHOW+50);LOADING=true;open_(n);return}
+ UNR=null;if(u>=0){PIN=X[u];pin()}}}).catch(function(){LOADING=false;KEEPB=null})}
 $("box").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{passive:true});
 // #126: live updates while visible (and on return to the tab):
 // list, usage, approve buttons every 20 s; the open issue every 5 s,
