@@ -1,0 +1,164 @@
+#!/bin/bash
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+# Tests for tools/self-merge-pr (#286) with a fake gh and a fake
+# self-review. The tool runs from a copy in a temp tools/ folder, so
+# the checker and reviewer next to it are the ones under test.
+# Protected-path checker: the real one (+ real CODEOWNERS) when this
+# tree has it (#285), else a fake that knows two guard paths.
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+ok() { echo "ok   $1"; pass=$((pass+1)); }
+no() { echo "FAIL $1"; fail=$((fail+1)); }
+t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
+H=0123456789abcdef0123456789abcdef01234567
+mkdir -p "$T/bin" "$T/tools" "$T/.github"
+cp "$D/tools/self-merge-pr" "$T/tools/"
+CK=$D/tools/check-protected-paths
+if [ -x "$CK" ] && [ -f "$D/.github/CODEOWNERS" ]; then
+  cp "$CK" "$T/tools/"
+  cp "$D/.github/CODEOWNERS" "$T/.github/"
+  echo "checker: real (tools/check-protected-paths)"
+else
+  cat >"$T/tools/check-protected-paths" <<'EOF'
+#!/bin/bash
+rc=0
+while read -r f; do
+  case "$f" in
+    .github/*|tools/review-worker-pr)
+      echo "protected: $f"; rc=1 ;;
+  esac
+done
+exit $rc
+EOF
+  echo "checker: fake (#285 not in this tree)"
+fi
+cat >"$T/tools/review-worker-pr" <<EOF
+#!/bin/bash
+echo "\$* REPO=\$REPO" >"$T/review.args"
+cat "$T/review.out"
+exit \$(cat "$T/review.rc")
+EOF
+cat >"$T/bin/gh" <<EOF
+#!/bin/bash
+echo "\$*" >>"$T/gh.log"
+case "\$1 \$2" in
+  "pr view") cat "$T/pr.json" ;;
+  "pr checks") cat "$T/checks.json"; exit \$(cat "$T/checks.rc") ;;
+  "api --paginate") cat "$T/files.json" ;;
+  "pr merge") exit \$(cat "$T/merge.rc") ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$T/bin/"* "$T/tools/"*
+export PATH=$T/bin:$PATH REPO=o/p LOGNAME=claude2 USER=claude2
+SM=$T/tools/self-merge-pr
+
+# reset: every gate green
+reset() {
+  rm -f "$T/gh.log" "$T/review.args"
+  echo '{"state":"OPEN","isDraft":false,"headRefName":"claude2/286-x","headRefOid":"'$H'"}' >"$T/pr.json"
+  echo '[{"name":"scan","bucket":"pass"},{"name":"wiki","bucket":"skipping"}]' >"$T/checks.json"
+  echo 0 >"$T/checks.rc"
+  echo '[[{"filename":"tools/new-tool"},{"filename":"wiki/x.md"}]]' >"$T/files.json"
+  printf 'verdict: no-blocking-findings\nfile: /r/pr-12-%s.md\n' "${H:0:12}" >"$T/review.out"
+  echo 0 >"$T/review.rc"
+  echo 0 >"$T/merge.rc"
+}
+# go ARGS: run, keep output in $out and exit code in $rc
+go() { out=$("$SM" "$@" 2>&1); rc=$?; }
+merged() { grep -q '^pr merge' "$T/gh.log" 2>/dev/null; }
+reviewed() { [ -f "$T/review.args" ]; }
+
+reset; go 12
+t "green: exit 0" '[ $rc = 0 ]'
+t "green: merged" 'grep -q "^merged: PR 12" <<<"$out"'
+t "green: squash + head pinned" 'grep -qx "pr merge 12 -R o/p --squash --match-head-commit $H" "$T/gh.log"'
+t "green: four gates ok" '[ "$(grep -c "^gate .*: ok" <<<"$out")" = 4 ]'
+t "green: review got REPO" 'grep -qx "12 REPO=o/p" "$T/review.args"'
+t "green: names the grade" 'grep -q "grade-worker-pr 12" <<<"$out"'
+
+reset; go --dry-run 12
+t "dry run: exit 0, no merge" '[ $rc = 0 ] && ! merged'
+t "dry run: says would merge" 'grep -q "would be merged" <<<"$out"'
+
+reset; go; t "usage: exit 4" '[ $rc = 4 ] && ! merged'
+reset; go 12x; t "usage: not a number" '[ $rc = 4 ]'
+reset; REPO='bad repo' go 12
+t "bad REPO: exit 2" '[ $rc = 2 ] && ! merged'
+
+# gate 1: the PR
+reset; sed -i 's/OPEN/MERGED/' "$T/pr.json"; go 12
+t "closed PR: exit 1, no merge" '[ $rc = 1 ] && ! merged'
+reset; sed -i 's/"isDraft":false/"isDraft":true/' "$T/pr.json"; go 12
+t "draft: exit 1, no merge" '[ $rc = 1 ] && ! merged'
+reset; sed -i 's#claude2/286-x#claude3/286-x#' "$T/pr.json"; go 12
+t "other worker's PR: exit 1" '[ $rc = 1 ] && ! merged'
+t "other worker's PR: says why" 'grep -q "not a branch of claude2" <<<"$out"'
+reset; sed -i 's#claude2/286-x#main#' "$T/pr.json"; go 12
+t "non-worker branch: exit 1" '[ $rc = 1 ] && ! merged'
+reset; sed -i 's#claude2/286-x#claude2/286-x/../y#' "$T/pr.json"; go 12
+t "odd branch name: exit 1" '[ $rc = 1 ] && ! merged'
+reset; sed -i "s/$H/abc/" "$T/pr.json"; go 12
+t "no head sha: exit 2" '[ $rc = 2 ] && ! merged'
+
+# gate 2: CI
+reset; echo '[{"name":"scan","bucket":"fail"}]' >"$T/checks.json"; echo 1 >"$T/checks.rc"; go 12
+t "red CI: exit 1, no merge" '[ $rc = 1 ] && ! merged'
+t "red CI: names the check" 'grep -q "scan=fail" <<<"$out"'
+t "red CI: no review spent" '! reviewed'
+reset; echo '[{"name":"a","bucket":"pass"},{"name":"b","bucket":"pending"}]' >"$T/checks.json"; echo 8 >"$T/checks.rc"; go 12
+t "pending CI: exit 1, no merge" '[ $rc = 1 ] && ! merged'
+reset; echo '[{"name":"a","bucket":"cancel"}]' >"$T/checks.json"; go 12
+t "cancelled CI: exit 1" '[ $rc = 1 ] && ! merged'
+reset; echo '[]' >"$T/checks.json"; go 12
+t "no checks: exit 1" '[ $rc = 1 ] && ! merged'
+reset; echo 'oops' >"$T/checks.json"; echo 1 >"$T/checks.rc"; go 12
+t "unreadable CI: exit 2" '[ $rc = 2 ] && ! merged'
+
+# gate 3: protected paths
+reset; echo '[[{"filename":"wiki/x.md"}],[{"filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go 12
+t "protected (page 2): exit 1" '[ $rc = 1 ] && ! merged'
+t "protected: names the path" 'grep -q "protected path: tools/review-worker-pr" <<<"$out"'
+t "protected: PR body hint" 'grep -q "Protected path: needs the user" <<<"$out"'
+t "protected: no review spent" '! reviewed'
+reset; echo '[[{"filename":"tools/x","previous_filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go 12
+t "guard renamed away: exit 1" '[ $rc = 1 ] && ! merged'
+reset; echo '[[{"filename":".github/workflows/a.yml"}]]' >"$T/files.json"; go 12
+t "CI file: exit 1" '[ $rc = 1 ] && ! merged'
+reset; echo '[]' >"$T/files.json"; go 12
+t "no files listed: exit 2" '[ $rc = 2 ] && ! merged'
+reset; mv "$T/tools/check-protected-paths" "$T/ck"; go 12
+t "checker missing: exit 1" '[ $rc = 1 ] && ! merged'
+t "checker missing: says #285" 'grep -q "#285" <<<"$out"'
+mv "$T/ck" "$T/tools/check-protected-paths"
+reset; cp "$T/tools/check-protected-paths" "$T/ck"
+printf '#!/bin/sh\nexit 2\n' >"$T/tools/check-protected-paths"; go 12
+t "checker error: exit 2" '[ $rc = 2 ] && ! merged'
+cp "$T/ck" "$T/tools/check-protected-paths"
+
+# gate 4: self-review
+reset; printf 'verdict: changes\nfile: /r/pr-12-%s.md\n' "${H:0:12}" >"$T/review.out"; go 12
+t "review changes: exit 1" '[ $rc = 1 ] && ! merged'
+reset; printf 'verdict: needs-main-review\nfile: /r/pr-12-%s.md\n' "${H:0:12}" >"$T/review.out"; go 12
+t "needs-main-review: exit 1" '[ $rc = 1 ] && ! merged'
+reset; echo 2 >"$T/review.rc"; go 12
+t "review failed: exit 2" '[ $rc = 2 ] && ! merged'
+reset; echo 3 >"$T/review.rc"; go 12
+t "review refused: exit 2" '[ $rc = 2 ] && ! merged'
+reset; printf 'verdict: no-blocking-findings\nfile: /r/pr-12-aaaaaaaaaaaa.md\n' >"$T/review.out"; go 12
+t "review of old head: exit 2" '[ $rc = 2 ] && ! merged'
+reset; : >"$T/review.out"; go 12
+t "review says nothing: no merge" '[ $rc != 0 ] && ! merged'
+reset; mv "$T/tools/review-worker-pr" "$T/rv"; go 12
+t "reviewer missing: exit 1" '[ $rc = 1 ] && ! merged'
+mv "$T/rv" "$T/tools/review-worker-pr"
+
+# the merge itself
+reset; echo 1 >"$T/merge.rc"; go 12
+t "merge refused (new push): exit 2" '[ $rc = 2 ] && grep -q "^not merged" <<<"$out"'
+
+echo "pass=$pass fail=$fail"
+[ "$fail" = 0 ]
