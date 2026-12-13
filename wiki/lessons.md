@@ -2617,3 +2617,9 @@ history files and the dated symlinks.
 - How: capture the old marker (`UNR=unr(n)`) on the line before `seen(n)` and keep it in a variable across the page loads that follow; the mark-read logic itself stays unchanged.
 - Check: the CI browser test opens an issue with an old marker and expects that message under the header. The mutant that reads the marker after `seen(n)` failed both unread cases (opened at the bottom); the "nothing unread" case still passed, as it should.
 - Pattern: the app JS is wrapped in `(function(){...})()`, so tests cannot call its helpers. To unit-test a pure helper, fetch app.js, cut out the function text with a regex, and evaluate it on a blank page (no app CSP, no app state).
+
+## Lesson: a header at its width limit breaks on a 3px change (#257, 2026-12-13)
+- What: token rounding (#217) grew the header "chat" label from .7em to .75em. At 390px the header was already full, so "Claude todo" wrapped to two lines. The title link's tap padding then covered the issue's Back button, and the CI browser test timed out clicking it (main was red too).
+- How: `#home{white-space:nowrap}` keeps the title on one line.
+- Check: compare the CI screenshot `light-3b-menu.png` of a passing run with the failing one; the wrap is visible at a glance. Playwright's click log names the element that intercepts the tap (`<a id="home" ...>`).
+- **Lesson:** a "no visual change" refactor still needs the screenshot run; small rounding adds up where layout has no slack.
