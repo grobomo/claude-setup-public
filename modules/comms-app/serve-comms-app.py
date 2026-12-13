@@ -2002,7 +2002,7 @@ function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&
 // screen (-100vh) and fall out of view.
 function drop(){var k=function(i){return [].slice.call($(i).children)},A=[$("usage"),$("cstat"),$("ubar")].concat(k("nowl"),k("pins"),k("list")),L=[],h=innerHeight,c=0;
  A.forEach(function(e){e.classList.remove("drop");e.style.animationDelay="";var r=e.getBoundingClientRect();
- if(r.height&&r.bottom>0&&r.top<h&&L.length<5){L.push(e);if(e.tagName=="LI"&&e.className!="grp")c++}});
+ if(r.height&&r.bottom>0&&(r.top<h||c<10)){L.push(e);if(e.tagName=="LI"&&e.className!="grp")c++}});
  for(var i=0,n=L.length,d=Math.min(60,600/n);i<n;i++){void L[i].offsetWidth;
  L[i].style.animationDelay=Math.round((n-1-i)*d)+"ms";L[i].classList.add("drop")}}
 // #133 v3: lighter (.4s, small bounce); v4: 60ms apart, Now and
