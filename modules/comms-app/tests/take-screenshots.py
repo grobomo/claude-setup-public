@@ -183,6 +183,20 @@ def shots(page, mode):
     want = ["#", "https://github.com/o/x/issues/7", "https://example.com/a"]
     if hrefs != want:
         fail("comment links: %r != %r" % (hrefs, want))
+    # #220: tap a web link -> Open / Summarize / Copy; Summarize
+    # shows the fake summarizer's text, labelled, under the link.
+    page.click("#comments a[href='https://example.com/a']")
+    b = page.locator("#comments .lmenu button").all_inner_texts()
+    if b != ["Open", "Summarize", "Copy"]:
+        fail("#220 link menu: %r" % b)
+    snap("3-link-menu")
+    page.click("#comments .lmenu button:has-text('Summarize')")
+    page.wait_for_selector("#comments .lookup >> text=line one", timeout=10000)
+    t = page.inner_text("#comments .lookup")
+    if "unverified" not in t or "untrusted" in t:
+        fail("#220 summary text: %r" % t)
+    snap("3-link-summary")
+    page.evaluate("document.querySelectorAll('#comments .lookup').forEach(e=>e.remove())")
     # #115: GitHub UTC times shown in the phone's zone (Chicago here).
     # tm() is private to the app, so read the rendered label:
     # fake comment 2026-01-01T07:00:00Z = 1:00 AM CST.

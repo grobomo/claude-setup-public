@@ -36,3 +36,5 @@ Status: draft 2026-12-12. The user (receptionist chat 2026-12-11): consistent UI
 - Bug found: `var(--mute,#999)` named a token that never existed, so it always used #999. Now `var(--muted)`.
 - Allow-list is empty: the lint allows no raw values. App JS sets only user-chosen values (text size, pen color), so it needed no tokens.
 - Mutants: raw `#888` back -> TK1 and SR5 fail; `--fs-2xl` set to 1em -> HQ8 fails (it now resolves tokens).
+
+Fix (2026-12-13): `#chattab span` .7em -> .75em wrapped the header in CI screenshots (1b64bf9). Added `--fs-2xs:.7em` for it; the header row has almost no spare width.

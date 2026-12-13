@@ -51,6 +51,12 @@ export GH_MANY=$T/many GH_NEW=$T/new GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APP
 mkdir -p "$T/live"; export COMMS_LIVE_DIR=$T/live INPUT_REQ=$T/input.req
 printf '#!/bin/sh\ncat > "%s"\n' "$INPUT_REQ" > "$T/fake-input"
 chmod +x "$T/fake-input"; export COMMS_INPUT_CMD=$T/fake-input
+# #220: fake quarantined summarizer (prints its output format)
+printf '%s\n' '#!/bin/sh' "echo 'raw screen: clean'" \
+  "echo '<untrusted-data source=\"u\" id=\"k\" screen=\"clean\">'" \
+  'echo a; echo b; echo c' "echo '- line one'" \
+  "echo '</untrusted-data id=\"k\">'" > "$T/lookup"
+chmod +x "$T/lookup"; export LOOKUP_BIN=$T/lookup
 export BIND=127.0.0.1 PORT=18090 CLAUDE_BIN=/bin/false SECRETARY=/bin/false
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!
 for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:18090/ && break; sleep 0.3; done

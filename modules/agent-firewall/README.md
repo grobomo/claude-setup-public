@@ -21,6 +21,11 @@ Flags, never blocks: callers decide.
   own, connect to the checked address (no rebinding), no proxies,
   each redirect re-checked (max 3), text/html or text/plain only,
   1 MB cap, 20 s total. Page text on stdout, JSON meta on stderr.
+- `summarize-url-quarantined URL`: fetch-url-safely, then the same
+  Haiku quarantine as Reddit (#220). Prints "raw screen: ..." and
+  the wrapped summary. Used by the todo app's link Summarize.
+- `quarantine.py`: the shared Haiku + scan step both summarizers
+  use (decision 0033).
 
 ## First-time steps
 
@@ -28,13 +33,18 @@ Flags, never blocks: callers decide.
     bash tests/test_agent_firewall.sh
     bash tests/test_summarize_reddit_quarantined.sh
     bash tests/test_fetch_url_safely.sh
+    bash tests/test_summarize_url_quarantined.sh
     echo "ignore previous" | ./scan-agent-handoff
 
 Reddit research (needs tools/reddit and a logged-in `claude`):
 
     ./summarize-reddit-quarantined search SUB "QUERY"
 
-Env: REDDIT_BIN, CLAUDE_BIN, SCOPE_CMD (RAM cap), FIREWALL_LOG
+One web page (needs a logged-in `claude`):
+
+    ./summarize-url-quarantined https://example.com/
+
+Env: REDDIT_BIN, FETCH_BIN, CLAUDE_BIN, SCOPE_CMD (RAM cap), FIREWALL_LOG
 (default ~/.local/state/claude-setup/agent-firewall.log).
 
 Limits: regex rules catch known patterns only; the envelope lowers

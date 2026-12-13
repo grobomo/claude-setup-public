@@ -45,10 +45,22 @@ C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 TP=${TEST_PORT:-18089}  # #234: another worker may hold 18089
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
-export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
+export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
 export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
+# #220: fake quarantined summarizer; logs each URL it was given
+export LOOKUP_BIN=$T/lookup LOOKUP_DAILY_MAX=2 T_LK=$T/lk
+cat > "$T/lookup" <<'L'
+#!/bin/sh
+echo "$1" >> "$T_LK"
+echo 'raw screen: clean'
+echo '<untrusted-data source="u" id="k" screen="clean">'
+echo a; echo b; echo c
+echo '- line one'
+echo '</untrusted-data id="k">'
+L
+chmod +x "$T/lookup"
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:$TP/ && break; sleep 0.3; done
 U=http://127.0.0.1:$TP
@@ -261,6 +273,16 @@ out=$(ep edit "{\"n\":2,\"id\":778,\"body\":\"fixed\",\"token\":\"$TOK\"}")
 check "E2 edit own comment: PATCH its URL" '[ "$out" = 200 ] && grep -q "PATCH.*repos/o/r/issues/comments/778" "$POSTED" && grep -qF "body=[user1] fixed" "$POSTED"'
 out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"id\":780,\"body\":\"x\",\"token\":\"$TOK\"}" $U/api/edit)
 check "AU4 cannot edit another person's message (#190)" '[ "$out" = 400 ]'
+out=$(COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+calls=[]; m.gh=lambda *a, **k: calls.append(a) or {'body': '[guest] mine', 'issue_url': 'x/issues/2'}
+print(m.who_posts('127.0.0.1'), m.edit_or_delete(False, {'n': 2, 'id': 5, 'body': 'x'}, '10.0.0.9')[0], len(calls))" "$S" 2>&1)
+check "AU5 no names file: everyone is guest, guest cannot edit even a [guest] post (#238)" '[ "$out" = "guest 400 0" ]'
+mkdir -p $T/ln; out=$(cd $T/ln && for m in "10.0.0.2=amy 10.0.0.3=bob" "10.0.0.2=amy 10.0.0.3=bob" "10.0.0.2=phone 10.0.0.3=bob"; do COMMS_PEOPLE="$m" WG_PEOPLE_FILE=$T/no-wg-people STATE_DIR=$T/ln python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+m.log_name_changes(now=1e9); print(len(m.audit_read()), end=' ')" "$S" 2>&1; done; python3 -c "import json,sys; print([l['who']+'|'+l['action'] for l in map(json.loads, open(sys.argv[1]))][-1])" app-audit.jsonl; stat -c %a names-last.json)
+check "LN1 name change logged once at start, first start too, file 600 (#238)" '[ "$out" = "2 2 3 phone|name: amy -> phone
+600" ]'
 rm -f "$POSTED"
 out=$(ep edit "{\"n\":2,\"id\":777,\"body\":\"x\",\"token\":\"$TOK\"}")
 check "E3 edit Claude's comment: refused" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
@@ -816,7 +838,7 @@ check "HQ6 close mode: shut + Sent 1s only on success; error stays (#142)" 'curl
 check "HQ9 chat button: no chatmin key any more (#154 -> #215)" 'J=$(curl -s $U/help.js); [[ "$J" != *"chatmin"* ]]'
 check "CB1 chat button goes in the title row (#hicons, made in h1 if missing), not on the chat page (#215)" 'J=$(curl -s $U/help.js); [[ "$J" == *"h1=document.querySelector(\"h1\"),hi=g(\"hicons\")"* && "$J" == *"if(h1&&!hi){hi=mk(\"span\",\"hicons\");h1.appendChild(hi)}"* && "$J" == *"if(hi&&!B.classList.contains(\"chat\"))hi.appendChild(tab)"* && "$J" != *"[q,menu,tab,"* ]]'
 check "CB2 chat button: icon left of text, tap toggles the panel (#215)" 'J=$(curl -s $U/help.js); [[ "$J" == *"tab.innerHTML="*"<svg width=\".75em\" height=\".75em\""*"</svg><span>chat</span>"* && "$J" == *"tab.onclick=function(){if(pan.hidden)chat();else pm.onclick()}"* ]]'
-check "CB3 chat button uses the title-icon rule, no fixed position of its own (#215)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);"* && "$C" == *"#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-xs)}"* ]] && ! grep -q "#chattab{position" <<<"$C"'
+check "CB3 chat button uses the title-icon rule, no fixed position of its own (#215)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);"* && "$C" == *"#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}"* ]] && ! grep -q "#chattab{position" <<<"$C"'
 check "CB4 every page with help.js has an h1 for the chat button (#215)" '[[ $(for p in "" sketch stats schedule; do curl -s $U/$p | grep -c "<h1"; done | tr -d "\n") == 1111 ]]'
 check "HQ7 list + stays open: app.js uses openNewIssue(stay), reloads on create (#142)" 'J=$(curl -s $U/app.js); [[ "$J" == *"openNewIssue(\"stay\")"* && "$J" == *"issuecreated"* && "$J" != *"ncreate"* ]] && ! curl -s $U/ | grep -q "id=\"newmodal\""'
 check "RN1 closing the new-issue box refreshes the list (#170)" 'H=$(curl -s $U/help.js); J=$(curl -s $U/app.js); [[ "$H" == *"function shut(){dispatchEvent(new Event(\"newclosed\"))"* && "$J" == *"addEventListener(\"newclosed\",function(){load(1)})"* ]]'
@@ -1076,6 +1098,24 @@ rm -f "$T/st/STOP-ALL" "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
 check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert not d[\"stop\"][\"on\"] and not any(\"PAUSED\" in l for l in d[\"lines\"])"'
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
 check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
+
+# #220 link summaries: token, http(s) only, label, log, cap, UI
+lk() { curl -s -w ' %{http_code}' -H 'Content-Type: application/json' -d "$1" "$U/api/lookup"; }
+R0=$(wc -l < "$T/st/receptionist-chats.jsonl" 2>/dev/null || echo 0)
+out=$(lk '{"url":"https://example.com/a"}')
+check "LK1 api/lookup without token: 403, summarizer not run" '[ "${out##* }" = 403 ] && [ ! -e "$T_LK" ]'
+out=$(lk "{\"token\":\"$TOK\",\"url\":\"file:///etc/passwd\"}")
+check "LK2 non-http(s) link: 400, summarizer not run" '[ "${out##* }" = 400 ] && [ ! -e "$T_LK" ]'
+out=$(lk "{\"token\":\"$TOK\",\"url\":\"https://example.com/a\"}")
+check "LK3 good link: 200, labelled unverified, summary only (no envelope), log 600 + web" '[ "${out##* }" = 200 ] && [[ "$out" == *unverified* && "$out" == *"line one"* && "$out" != *untrusted-data* ]] && [ "$(stat -c %a "$T/st/receptionist-lookups.jsonl")" = 600 ] && grep -q "\"web\": true" "$T/st/receptionist-lookups.jsonl"'
+lk "{\"token\":\"$TOK\",\"url\":\"https://example.com/b\"}" >/dev/null
+out=$(lk "{\"token\":\"$TOK\",\"url\":\"https://example.com/c\"}")
+check "LK4 daily cap (2): third call 429, summarizer ran twice" '[ "${out##* }" = 429 ] && [ "$(wc -l < "$T_LK")" = 2 ]'
+J=$(curl -s $U/app.js); CJ=$(curl -s $U/chat.js)
+check "LK5 both pages: data-sum=1, menu code in app.js and chat.js" '[[ "$(curl -s "$U/")" == *"data-sum=\"1\""* && "$(curl -s "$U/chat")" == *"data-sum=\"1\""* && "$J" == *"linkmenu(a,m[0])"* && "$CJ" == *"linkmenu(a,m[0])"* && "$J" == *"function lookup(a,u)"* ]]'
+check "LK6 receptionist chat log untouched by lookups" '[ "$(wc -l < "$T/st/receptionist-chats.jsonl" 2>/dev/null || echo 0)" = "$R0" ]'
+NL=$'\n'
+check "LK7 injected code starts a new statement (CI: \"})var\" broke app.js)" '[[ "$J" == *";${NL}var LK=0"* && "$CJ" == *";${NL}var LK=0"* && "$J" != *"})var LK"* ]]'
 
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

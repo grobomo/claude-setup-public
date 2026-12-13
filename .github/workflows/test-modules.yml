@@ -108,6 +108,7 @@ jobs:
       - run: bash modules/agent-firewall/tests/test_agent_firewall.sh
       - run: bash modules/agent-firewall/tests/test_summarize_reddit_quarantined.sh
       - run: bash modules/agent-firewall/tests/test_fetch_url_safely.sh
+      - run: bash modules/agent-firewall/tests/test_summarize_url_quarantined.sh
       - run: bash modules/l1-support/tests/test_triage_issue_with_l1.sh
 
   browsing:

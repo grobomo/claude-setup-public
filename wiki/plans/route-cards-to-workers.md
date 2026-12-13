@@ -127,6 +127,9 @@ Mutants: allow --approve or verdict "approve", drop the once-per-commit key, dro
 - Tests: `tests/test_review_worker_pr.sh` (60, 13 mutants killed) and router V1-V11 in `tests/test_route_cards_to_workers.sh` (9 mutants killed).
 - Shadow sample 1: PR 13 (#196), `no-blocking-findings` with 2 nits, on 2026-12-13.
 - Shadow sample 2: PR 14 (#248), `no-blocking-findings` with 1 nit, on 2026-12-13. My blind verdict (written first) was the same, with 2 nits; the shadow found one of them (empty picture text matches any comment) and missed the other (the 60 s cap can show the buttons again if GitHub is slow).
+- Shadow sample 3: PR 15 (#255), `no-blocking-findings` with 2 nits (scope narrower than the card title; CS8 is a string grep only). My blind verdict was the same; I merged it.
+- Shadow sample 4: PR 16 (#257), `no-blocking-findings` with 1 nit (the late-picture re-pin has no test). My blind verdict was the same. CI was red only because main was red (#217 header wrap).
+- Tally: 4 of 4 agree. One more sample is needed before 3b-1.
 
 ## Step 3a: fix runs for red or conflicting worker PRs (#239, 2026-12-13)
 Why: PR 12 (#133) sat with a merge conflict and a red leak scan (caused by my commit). I asked claude2 on the PR to rebase, but the worker process had already ended, so nobody read it; the router showed claude2 busy ("waiting for my review") and gave it no card. I rebased it by hand. This is point 7 of step 3b in plain code, with no LLM review, so it can ship before 3b.

@@ -63,7 +63,11 @@ poster's VPN address. Map in an untracked file:
     L='COMMS_PEOPLE="ADDR=user1"'
     echo "$L" > "$F"
 
-No map: everyone is user1. Unknown address: guest. The details
+No map, or an unknown address: guest (#238: fails closed). A guest
+cannot edit or delete any message. At start the app writes one
+activity line per address whose name changed ("name: old -> new"),
+so a renamed device has a visible cause. The nightly snapshot backs
+up both names files (see modules/backup/config-snapshot). The details
 view shows the name; you can edit only your own messages.
 
 Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI).
@@ -89,6 +93,14 @@ one into the box). The phone redraws it (max 2000 px, PNG, else
 JPEG; under 1 MB; drops EXIF) and shows a preview. Send commits it
 to SKETCH_REPO and posts ONE comment on the issue: your text plus
 the image link. Same SKETCH_REPO setting as the sketch pad.
+
+Link summaries (#220, decision 0049): tap a web link in an issue or
+on /chat -> Open / Summarize / Copy. Summarize posts to /api/lookup,
+which runs modules/agent-firewall/summarize-url-quarantined
+(LOOKUP_BIN) under SCOPE_CMD and shows its summary under the link,
+labelled "from the web, unverified". One at a time, LOOKUP_DAILY_MAX
+a day (default 20), logged to STATE_DIR/receptionist-lookups.jsonl
+(mode 600). SUMMARIZE_LINKS=0 turns it off (plain links, API 404).
 
 Receptionist (#80 step 2): /chat. Quick questions answered by Claude
 Code with Haiku, read-only: only Read/Grep/Glob, `--restricted` (no

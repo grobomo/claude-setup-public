@@ -25,6 +25,7 @@ CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 import base64, calendar, html, http.server, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
+SUM = "0" if os.environ.get("SUMMARIZE_LINKS") == "0" else "1"  # #220
 BIND = os.environ.get("BIND", "10.20.30.1")
 PORT = int(os.environ.get("PORT", "8080"))
 GH = os.environ.get("GH", "gh")
@@ -71,7 +72,7 @@ def norm_status(s):
 def load_people():
     """#190: "ADDR=name ADDR=name" from COMMS_PEOPLE or
     ~/.config/claude-setup/comms-people.env (private, untracked).
-    Empty map: everyone is user1 (one person today)."""
+    Empty map: everyone is guest (#238: fail closed)."""
     raw = os.environ.get("COMMS_PEOPLE")
     if raw is None:
         try:
@@ -97,7 +98,7 @@ PEOPLE = load_people()
 TAG = re.compile(r"\[([a-z][a-z0-9-]{0,20})\] ?")
 def who_posts(addr):
     """#190: the poster's name, from the VPN address only."""
-    return PEOPLE.get(addr, "guest") if PEOPLE else "user1"
+    return PEOPLE.get(addr, "guest")  # #238: fail closed, no default name
 def tagged(addr, text):
     """#190: the server's tag goes first; a typed tag stays text."""
     return f"[{who_posts(addr)}] {text}"
@@ -641,6 +642,89 @@ def chat_error(r):
     return f"exit {r.returncode}" + (f": {msg}" if msg else "")
 
 
+# #220: summarize a link the user tapped. The page goes through
+# the quarantined summarizer (decision 0033): a tool-less Haiku
+# reads it; the receptionist never sees the page text. Only a URL
+# the user sent; LOOKUP_DAILY_MAX runs a day; one at a time.
+LOOKUP_BIN = os.environ.get("LOOKUP_BIN") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "agent-firewall",
+    "summarize-url-quarantined")
+LOOKUP_LOCK = threading.Lock()
+LOOKUP_LABEL = "(from the web, unverified)"
+
+
+def lookup_max():
+    try:
+        return max(0, int(os.environ.get("LOOKUP_DAILY_MAX", "20")))
+    except ValueError:
+        return 20
+
+
+def lookup_count(path, day):
+    """Runs logged today (the log is the counter: no second file)."""
+    n = 0
+    try:
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                try:
+                    n += json.loads(ln).get("day") == day
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return n
+
+
+def lookup(url):
+    """(http code, dict). Summary of one user-tapped http(s) link."""
+    if os.environ.get("SUMMARIZE_LINKS", "1") == "0":
+        return 404, {"error": "link summaries are off"}
+    if not re.fullmatch(r"https?://[^\s<>\"']{1,2000}", url):
+        return 400, {"error": "not an http(s) link"}
+    if not LOOKUP_LOCK.acquire(blocking=False):
+        return 429, {"error": "busy: one summary at a time"}
+    try:
+        log = os.path.join(STATE, "receptionist-lookups.jsonl")
+        day = time.strftime("%Y-%m-%d")
+        if lookup_count(log, day) >= lookup_max():
+            return 429, {"error": "daily link summary limit reached"}
+
+        def note(ok, why=""):  # logged before the answer: a crash still counts
+            fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
+                                    "day": day, "url": url[:500], "web": True,
+                                    "ok": ok, "why": why[:300]}) + "\n")
+        try:
+            # scoped: fetcher + summarizer would pass the service RAM cap
+            r = subprocess.run(SCOPE_CMD + [LOOKUP_BIN, url], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=250)
+        except subprocess.TimeoutExpired:
+            note(False, "timeout")
+            return 504, {"error": "no summary in 250 s"}
+        except OSError as e:
+            note(False, str(e))
+            return 502, {"error": "summarizer missing"}
+        if r.returncode != 0:
+            why = (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
+            note(False, why)
+            return 502, {"error": why[:300]}
+        # The tool prints "raw screen: X" and an envelope for agents
+        # (agent_firewall.wrap: 4 header lines, closing tag). A person
+        # reads the summary, plus a warning if either screen flagged it.
+        ln = r.stdout.strip().splitlines()
+        m = re.search(r' screen="([^"]*)"', ln[1]) if len(ln) > 5 else None
+        if not m or not ln[0].startswith("raw screen: "):
+            note(False, "bad summarizer output")
+            return 502, {"error": "bad summarizer output"}
+        warn = [w for w in (ln[0][12:], m.group(1)) if w != "clean"]
+        note(True, "; ".join(warn))
+        return 200, {"answer": "\n".join(ln[5:-1])[:6000], "label": LOOKUP_LABEL,
+                     "warn": ("Firewall: " + "; ".join(warn))[:300] if warn else ""}
+    finally:
+        LOOKUP_LOCK.release()
+
+
 def chat(text, sid):
     """Ask the receptionist. Returns (http code, dict)."""
     if not CHAT_LOCK.acquire(blocking=False):
@@ -929,6 +1013,29 @@ def active_path():
 
 AUDIT_DAYS = 90
 AUDIT_LOCK = threading.Lock()
+
+
+def log_name_changes(now=None):
+    """#238: at start, one activity line per address whose name
+    changed since the last start ("name: old -> new"), so a new
+    name in the log has a visible cause. Last map: names-last.json."""
+    p = os.path.join(STATE, "names-last.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            last = json.load(f)
+    except (OSError, ValueError):
+        last = {}
+    if not isinstance(last, dict):
+        last = {}
+    for addr in sorted(set(last) | set(PEOPLE)):
+        if last.get(addr) != PEOPLE.get(addr):
+            audit(addr, f"name: {last.get(addr) or 'guest'} -> {PEOPLE.get(addr) or 'guest'}", now=now)
+    if last != PEOPLE:
+        os.makedirs(STATE, exist_ok=True)
+        fd = os.open(p + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(PEOPLE, f)
+        os.replace(p + ".tmp", p)
 
 
 def audit_path():
@@ -1966,6 +2073,8 @@ def edit_or_delete(delete, d, addr=""):
     if not isinstance(num, int) or isinstance(num, bool) or not (
             cid == "body" or (isinstance(cid, int) and not isinstance(cid, bool))):
         return 400, {"error": "bad id"}
+    if who_posts(addr) == "guest":  # #238: unknown devices edit nothing
+        return 400, {"error": "only your own messages"}
     if delete and cid == "body":
         return 400, {"error": "GitHub cannot delete the first post; edit it"}
     if not delete and (not body or is_claude(body)):
@@ -1990,7 +2099,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" class="dark list"><h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
+<body data-token="{token}" data-sum="{sum}" class="dark list"><h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><span id="mp"></span><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
@@ -1999,7 +2108,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <script src="help.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}.uclr,.ubtns button{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#utoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden]{display:none}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
-body{--on-accent:#fff;--paper:#fff;--accent:#2f4f7f;--bubble:#2f7cf6;--link:#6a9fe0;--gray:#6b6b6b;--danger:#d33;--danger-fg:#e55;--ok:#4c4;--ok-bg:#1d4d23;--ok-fg:#9d9;--chosen:#9bb;--shadow:#0005;--shadow-lg:#0008;--scrim:#0008;--scrim-full:#000d;--on-photo:#000a;--tap:#0004;--fs-xs:.75em;--fs-s:.85em;--fs-m:.9em;--fs-l:1.1em;--fs-xl:1.2em;--fs-2xl:1.6em;--fs-title:1.8em;--fs-input:max(16px,1em);--r-s:.4em;--r-m:.6em;--r-l:.8em;--r-pill:1.2em;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff;--yes:#2e5e34;--mid:#7a5535;--no:#5c4033;--stop:#a32020}
+body{--on-accent:#fff;--paper:#fff;--accent:#2f4f7f;--bubble:#2f7cf6;--link:#6a9fe0;--gray:#6b6b6b;--danger:#d33;--danger-fg:#e55;--ok:#4c4;--ok-bg:#1d4d23;--ok-fg:#9d9;--chosen:#9bb;--shadow:#0005;--shadow-lg:#0008;--scrim:#0008;--scrim-full:#000d;--on-photo:#000a;--tap:#0004;--fs-2xs:.7em;--fs-xs:.75em;--fs-s:.85em;--fs-m:.9em;--fs-l:1.1em;--fs-xl:1.2em;--fs-2xl:1.6em;--fs-title:1.8em;--fs-input:max(16px,1em);--r-s:.4em;--r-m:.6em;--r-l:.8em;--r-pill:1.2em;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff;--yes:#2e5e34;--mid:#7a5535;--no:#5c4033;--stop:#a32020}
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52}
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
 input,textarea,select{font-size:var(--fs-input)!important}
@@ -2009,13 +2118,13 @@ body.lock{overflow:hidden;position:fixed;width:100%}
 #help{position:fixed;top:.25em;right:.25em;z-index:11;width:1.4em;height:1.4em;font-size:var(--fs-2xl);line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px var(--shadow);padding:0}body.hashelp h1{margin-right:2.9em}
 body.hashelp #head,body.hashelp #nhead,body.hashelp #shead{padding-right:2.4em}#newbox #npagel{display:flex;align-items:center;gap:.5em}#newbox #npagel[hidden]{display:none}#newbox #npagel input{margin:0;width:1.3em;height:1.3em;flex:none}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:12;background:var(--card);border:1px solid var(--line);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow);display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden],#npics[hidden]{display:none}#npics{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#nrow{display:flex;gap:.4em}#nrow #ncreate{flex:1 1 auto}#npic{display:flex;align-items:center;justify-content:center;gap:.5em;width:100%;margin:.2em 0 .6em;padding:.5em;font-size:var(--fs-l);border:2px dashed var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#bigpic{position:fixed;inset:0;z-index:13;background:var(--scrim-full);display:flex;align-items:center;justify-content:center;touch-action:none;overflow:hidden}#bigpic img{max-width:96%;max-height:96%}#bigpic .bx{position:absolute;top:calc(.6em + env(safe-area-inset-top));right:.6em;width:44px;height:44px;padding:0;border-radius:50%;border:2px solid var(--on-accent);background:var(--on-photo);color:var(--on-accent);font-size:var(--fs-2xl);line-height:1}#npics .up img{opacity:.4}#npics .uperr img{outline:2px solid var(--danger)}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em;display:flex;align-items:center;gap:.6em}#helpmenu svg{flex:none}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:11;background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:0 2px 10px var(--shadow-lg);display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s);padding:.1em .7em;font-size:var(--fs-l)}#chatframe{flex:1;border:0;width:100%}#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:var(--yes);color:var(--on-accent);padding:.8em 1.6em;border-radius:var(--r-m);font-size:var(--fs-xl)}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
 #chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);text-decoration:none}body.chat{padding-bottom:0;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;box-sizing:border-box}body.chat #cfoot{margin-top:auto}body.chat #chatback{bottom:calc(var(--fh,11em) + .6em)}body.chat #totop{bottom:calc(var(--fh,11em) + 4em)}a{color:var(--link)}
-h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display:flex;justify-content:center;gap:.9em}#wikilink,#sketchlink,#chatlink{font-size:var(--fs-xs);margin-left:.5em}#home{color:inherit;text-decoration:none;padding:.6em 0;margin:-.6em 0}#home{white-space:nowrap}
+h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display:flex;justify-content:center;gap:.9em}#wikilink,#sketchlink,#chatlink{font-size:var(--fs-xs);margin-left:.5em}#home{color:inherit;text-decoration:none;padding:.6em 0;margin:-.6em 0}
 #links{position:sticky;top:var(--hh,2.6em);z-index:4;background:var(--bg);margin:-.4em -.5em .4em;padding:0 .5em .2em}#links a{font-size:var(--fs-m);margin:0 1.2em 0 0}
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
 #usage{display:block;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 #cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr{white-space:normal}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}
-#gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
+#gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}
@@ -2186,7 +2295,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
   if(g){var im=el("img","thumb");im.alt="picture";im.src="api/img/"+g[1];a.textContent="";a.appendChild(im);im.onclick=function(e){e.preventDefault();e.stopPropagation();bigpic(this.src)};
    im.onerror=(function(a,t){return function(){a.textContent=t}})(a,m[0])}
   if(m[2]&&!m[1]){a.href="#";a.onclick=(function(n){return function(e){e.preventDefault();if(n==cur){open_(n);return}if(!$("modal").hidden)BACK.push([cur,$("title").textContent.replace(/^#\d+ /,"")]);open_(n,"")}})(+m[2])}
-  else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener"}
+  else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener";if(!m[2]&&!g)linkmenu(a,m[0])}
   f.appendChild(a);i=re.lastIndex}
  f.appendChild(document.createTextNode(s.slice(i)));return f}
 // #124: scrolled to the top -> 10 earlier messages; KEEPB keeps the
@@ -2739,7 +2848,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Receptionist</title><link rel="stylesheet" href="app.css"></head>
-<body data-token="{token}" data-repo="{repo}" class="dark chat"><header id="chathdr"><h1>Receptionist<span id="hicons"><button id="newchat" title="New chat" aria-label="New chat">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1>
+<body data-token="{token}" data-repo="{repo}" data-sum="{sum}" class="dark chat"><header id="chathdr"><h1>Receptionist<span id="hicons"><button id="newchat" title="New chat" aria-label="New chat">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1>
 <small>Quick questions about the project (reads the wiki and the issue list; cannot change anything).</small>
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
@@ -2757,7 +2866,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,R=document.body.
  re=/https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]|#(\d+)\b/g;
  while((m=re.exec(s))){f.appendChild(document.createTextNode(s.slice(i,m.index)));var a=document.createElement("a");a.textContent=m[0];
   if(m[1]){a.href="./?open="+m[1];a.onclick=(function(n){return function(e){if(parent!==window){e.preventDefault();parent.postMessage({open:n},location.origin)}}})(+m[1])}// #146
-  else{a.href=m[0];a.target="_blank";a.rel="noopener"}f.appendChild(a);i=re.lastIndex}
+  else{a.href=m[0];a.target="_blank";a.rel="noopener";linkmenu(a,m[0])}f.appendChild(a);i=re.lastIndex}
  f.appendChild(document.createTextNode(s.slice(i)));return f}
 // #152: the app (not the receptionist) posts the issue link
 function passed(r,at){if(/^#\d+$/.test(r||""))add("update","Passed to "+r+" (tap to open)",at)}
@@ -2796,6 +2905,33 @@ function fh(){document.body.style.setProperty("--fh",$("cfoot").offsetHeight+"px
 $("qsend").onclick=ask;
 $("q").onkeydown=function(e){if(e.key=="Enter"&&!e.shiftKey){e.preventDefault();ask()}}})();"""
 
+# #220: tap a web link -> Open / Summarize / Copy (decision B).
+# Self-contained: the app (JS) and the receptionist page (CHAT_JS)
+# both include it. SUMMARIZE_LINKS=0 -> data-sum="0": plain links.
+LINK_JS = r"""var LK=0;
+function lkel(t,c,x){var e=document.createElement(t);e.className=c;e.textContent=x;return e}
+function linkmenu(a,u){if(document.body.dataset.sum!="1")return;
+ a.onclick=function(e){e.preventDefault();e.stopPropagation();var m=a.nextSibling;
+  if(m&&m.className=="menu lmenu"){m.remove();return}m=lkel("span","menu lmenu","");
+  function it(t,f){var i=lkel("button","",t);i.onclick=function(ev){ev.preventDefault();ev.stopPropagation();m.remove();f()};m.appendChild(i)}
+  it("Open",function(){window.open(u,"_blank","noopener")});
+  it("Summarize",function(){lookup(a,u)});
+  it("Copy",function(){navigator.clipboard.writeText(u).then(function(){a.title="copied"},function(){prompt("Copy:",u)})});
+  a.after(m)}}
+function lookup(a,u){var b=lkel("div","lookup","Summarizing... (up to 2 min)");a.after(b);
+ if(LK){b.textContent="One summary at a time: wait for the other one.";return}LK=1;
+ var c=new AbortController(),k=setTimeout(function(){c.abort()},120000);
+ fetch("api/lookup",{method:"POST",signal:c.signal,headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({url:u,token:document.body.dataset.token})}).then(function(r){return r.json().then(function(d){
+  b.textContent=r.ok?d.label+(d.warn?"\n"+d.warn:"")+"\n"+d.answer:"No summary: "+(d.error||r.status)})})
+ .catch(function(){b.textContent="No summary (gave up after 2 min, or offline)."})
+ .then(function(){LK=0;clearTimeout(k)})}
+"""
+CSS += ".lookup{white-space:pre-wrap;overflow-wrap:anywhere;margin:.3em 0;padding:.5em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:var(--fg);font-style:normal}.lmenu{display:inline-flex}.lmenu button{min-height:44px;min-width:64px;font:inherit}"
+# At the end, inside each IIFE: the page's own start stays first.
+JS = JS[:JS.rindex("})();")] + ";\n" + LINK_JS + JS[JS.rindex("})();"):]
+CHAT_JS = CHAT_JS[:CHAT_JS.rindex("})();")] + ";\n" + LINK_JS + CHAT_JS[CHAT_JS.rindex("})();"):]
+
 
 class H(http.server.BaseHTTPRequestHandler):
     server_version = "comms-app"
@@ -2815,7 +2951,7 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         try:
             if p == "/":
-                return self.out(200, PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
+                return self.out(200, PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), sum=SUM), "text/html", csp=PAGE_CSP)
             if p == "/app.js":
                 return self.out(200, JS, "text/javascript")
             if p == "/sketch":
@@ -2839,7 +2975,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/schedule":  # #193 step 2
                 return self.out(200, schedule_page(), "text/html", csp=PAGE_CSP)
             if p == "/chat":
-                return self.out(200, CHAT_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), repo=html.escape(REPO)), "text/html", csp=PAGE_CSP)
+                return self.out(200, CHAT_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), repo=html.escape(REPO), sum=SUM), "text/html", csp=PAGE_CSP)
             if p == "/help.js":  # #142
                 return self.out(200, HELP_JS, "text/javascript")
             if p == "/top.js":
@@ -2904,7 +3040,7 @@ class H(http.server.BaseHTTPRequestHandler):
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum",
                              "/api/stop-all", "/api/resume", "/api/browser-tap",
-                             "/api/browser-keys"):
+                             "/api/browser-keys", "/api/lookup"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -2938,6 +3074,12 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path in ("/api/stop-all", "/api/resume"):  # #250
             start_stop_all(self.path == "/api/resume")
             return self.out(202, '{"ok":true}')
+        if self.path == "/api/lookup":  # #220: summarize a link
+            if stop_state()["on"]:  # #250: no Claude while stopped
+                return self.out(503, '{"error":"paused (Stop all)"}')
+            code, res = lookup(str(d.get("url", "")).strip())
+            self.audit("lookup" + ("" if code == 200 else f" {code}"))
+            return self.out(code, json.dumps(res))
         if self.path == "/api/chat":  # #80 step 2
             if stop_state()["on"]:  # #250: no Claude while stopped
                 return self.out(503, '{"error":"paused (Stop all)"}')
@@ -3152,6 +3294,10 @@ def main():
     except OSError as e:
         print(f"serve-comms-app: cannot listen on {BIND}:{PORT} ({e}); is WireGuard up?", file=sys.stderr)
         return 1
+    try:
+        log_name_changes()
+    except OSError as e:  # #238: logging must not stop the app
+        print(f"serve-comms-app: names log: {e}", file=sys.stderr)
     print(f"serve-comms-app: http://{BIND}:{PORT}/", flush=True)
     tls = tls_server()
     if tls:

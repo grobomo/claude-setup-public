@@ -2618,8 +2618,18 @@ history files and the dated symlinks.
 - Check: the CI browser test opens an issue with an old marker and expects that message under the header. The mutant that reads the marker after `seen(n)` failed both unread cases (opened at the bottom); the "nothing unread" case still passed, as it should.
 - Pattern: the app JS is wrapped in `(function(){...})()`, so tests cannot call its helpers. To unit-test a pure helper, fetch app.js, cut out the function text with a regex, and evaluate it on a blank page (no app CSP, no app state).
 
-## Lesson: a header at its width limit breaks on a 3px change (#257, 2026-12-13)
-- What: token rounding (#217) grew the header "chat" label from .7em to .75em. At 390px the header was already full, so "Claude todo" wrapped to two lines. The title link's tap padding then covered the issue's Back button, and the CI browser test timed out clicking it (main was red too).
-- How: `#home{white-space:nowrap}` keeps the title on one line.
-- Check: compare the CI screenshot `light-3b-menu.png` of a passing run with the failing one; the wrap is visible at a glance. Playwright's click log names the element that intercepts the tap (`<a id="home" ...>`).
-- **Lesson:** a "no visual change" refactor still needs the screenshot run; small rounding adds up where layout has no slack.
+**Lesson: "near-identical" style merges can break layout (#217).** Merging the chat label's 0.7em into the 0.75em token added about 3px to the header. On a 390px phone that wrapped "Claude todo" to two lines, and the taller header covered the thread's back button. Unit tests passed, but the CI screenshot run failed (`#close` click timeout). Check: never treat a visual refactor as done until the screenshot job is green. Keep the old value as its own token when a merged value sits in a tight row.
+
+**Lesson: visual checks that run only after the push land bugs on main (#217 self-review).** #217 took 3 ships. Two were refused before any push: a wrong RCA line format, and an edit made while the ship ran. One pushed a header bug that only the CI screenshot job could see. Root cause: no screenshot run before the push. Until that exists, ship a visual change on its own, then wait for take-screenshots to pass before building on it.
+
+**Lesson: a worker's name is not a GitHub login (#257).** I wrote "@claude2" in a PR comment to the local worker. GitHub has a real user with that login, so a stranger got a notification; editing the comment later does not take it back. Address workers by name without "@". A tool guard is better than memory: `secretary say` should refuse a bare `@name` that is not on an allow-list.
+
+**Lesson: add shared code at the end of a script, not the start (#220).** I prepended the link-menu code to the app's scripts; a test that reads the first 80 bytes of chat.js for its embed check then failed. Function declarations are hoisted, so code inserted just before the closing `})();` works the same and leaves the page's own start where other checks expect it. Check: run the whole suite, not only the new tests.
+
+**Lesson: joining JS strings needs a statement break (#220).** I glued the link-menu code onto app.js right after `})`. The result read `})var LK=0`, a syntax error, so the whole app stopped loading in CI. This server has no JS engine, so the Python tests only matched text and passed. Fix: insert `;` plus a newline at every join, and add a test for the join (LK7). Check: CI take-screenshots records page errors; the local suite cannot.
+
+**Lesson: a queue test must clear the queue first (#274).** My test called `secretary next` to get its item, but an earlier test had left its own item open, so `next` returned that one. The "refused" check then passed for the wrong reason. Fix: close leftover items before adding yours. Check: a test should fail when the feature is removed (mutant), and also when it uses the wrong input; read what the test actually acted on.
+
+**Lesson (#238): a "convenient default" identity is an open door.** With no names file, the comms app called every device "user1", so any VPN device could edit the user's messages. Unknown must mean the least-trusted name ("guest"), and the guest check goes before any API call. Then give the test environment its own explicit map (127.0.0.1=user1) so old tests keep their meaning instead of leaning on the default.
+
+**Lesson (#238): check a backup against the scanner before adding it.** The names files hold names and private addresses; adding them to the scanned config list would have made the full scan block the WHOLE nightly snapshot (exit 3). Run the scanner on the candidate file first (count hits only, never print them), then pick the matching section (here: secrets-only, like the private wiki).

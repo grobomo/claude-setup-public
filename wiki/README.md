@@ -117,6 +117,7 @@ Names: older records and plans say "sudo window". Since [0030](decisions/0030-gs
 - [0046: Private CA root key is made on the phone (#183)](decisions/0046-root-key-on-phone.md) -- accepted
 - [0047: Video frames: RPM Fusion ffmpeg in a container (#229)](decisions/0047-video-frames-container.md) -- accepted
 - [0048: L1 dispatches worker cards, I check afterwards (#264)](decisions/0048-l1-dispatches-worker-cards.md) -- accepted
+- [0049: tap a link for Open / Summarize / Copy (#220)](decisions/0049-link-tap-menu.md) -- accepted
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -229,7 +230,7 @@ Plans
 - [One source of truth for Now (#219)](plans/one-now-source.md) -- done
 - [Browser live view (#187)](plans/browser-live-view.md) -- done 2026-12-12
 - [UI tokens: one style for all pages (#217)](plans/ui-tokens.md) -- proposed
-- [Summarize a link on long press (#220)](plans/summarize-link.md) -- proposed
+- [Summarize a link on long press (#220)](plans/summarize-link.md) -- built (tap menu)
 - [Rename sudo window to gsu run (#227)](plans/gsu-run-rename.md) -- phase 1 and index note done; phase 2 waits for the user
 - [Issue process alignment (#245)](plans/issue-process-alignment.md) -- proposed
 - [Sell as a product (#235)](plans/sell-as-product.md) -- proposed
