@@ -1574,6 +1574,103 @@ def recent_page(page):
     return {"items": items, "more": a + RECENT_PAGE < len(rows), "total": len(rows)}
 
 
+# #233: Updates feed. One card per issue with replies I sent since the
+# user last cleared it. Source: secretary.db outbox (no GitHub call).
+# State: {"base": first outbox id ever seen, "read": {"N": last id
+# cleared}}. "base" stops the first open from listing every old reply.
+FEED_LOCK = threading.Lock()
+FEED_GROUPS = ("needs-you", "ready-to-test", "shipped", "fyi")
+
+
+def feed_path():
+    return os.path.join(STATE, "updates-read.json")
+
+
+def feed_state():
+    try:
+        with open(feed_path(), encoding="utf-8") as f:
+            d = json.load(f)
+        base, read = d.get("base"), d.get("read")
+        if type(base) is int and isinstance(read, dict):
+            return {"base": base, "read": {k: v for k, v in read.items()
+                                           if k.isdigit() and type(v) is int}}
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def feed_save(st):
+    f = feed_path()
+    try:
+        os.makedirs(STATE, exist_ok=True)
+        fd = os.open(f + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as o:
+            json.dump(st, o)
+        os.replace(f + ".tmp", f)
+    except OSError as e:
+        print(f"comms-app: feed state not saved: {e}", file=sys.stderr)
+
+
+def feed_group(body):
+    """Rule-based group of my newest reply (step 3: Haiku summary)."""
+    b = body or ""
+    if "<!-- ask:" in b:
+        return "needs-you"
+    if re.search(r"\b(verify|please (check|try)|try it)\b", b, re.I):
+        return "ready-to-test"
+    if re.search(r"\bshipped\b", b, re.I):
+        return "shipped"
+    return "fyi"
+
+
+def feed_first_line(body):
+    for l in (body or "").splitlines():
+        l = re.sub(r"<!--.*?-->|^\[claude\]\s*|^\[L1\]\s*", "", l).strip()
+        if l:
+            return l[:200]
+    return ""
+
+
+def feed_items():
+    """{"items": [{n, title, id, count, at, group, line}], "groups"}.
+    Never raises: no database -> empty feed."""
+    rows = []
+    try:
+        con = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=2)
+        rows = con.execute(
+            "SELECT id, issue, sent_at, body FROM outbox WHERE repo=? AND"
+            " sent_at IS NOT NULL ORDER BY id", (REPO,)).fetchall()
+        con.close()
+    except sqlite3.Error:
+        pass
+    with FEED_LOCK:
+        st = feed_state()
+        if st is None:  # first open: start from now
+            st = {"base": max([r[0] for r in rows] or [0]), "read": {}}
+            feed_save(st)
+    names = {i["number"]: i["title"] for i in LIST_CACHE.get("issues") or []
+             if isinstance(i, dict) and "number" in i}
+    by = {}
+    for oid, n, at, body in rows:
+        if type(n) is not int or oid <= max(st["base"], st["read"].get(str(n), 0)):
+            continue
+        c = by.setdefault(n, {"n": n, "title": names.get(n, ""), "count": 0})
+        c.update(id=oid, at=at, group=feed_group(body), line=feed_first_line(body))
+        c["count"] += 1
+    items = sorted(by.values(), key=lambda c: (FEED_GROUPS.index(c["group"]), -c["id"]))
+    return {"items": items, "groups": list(FEED_GROUPS)}
+
+
+def feed_read(marks):
+    """marks: [{n, id}] -> read[n] = id. A lower id is allowed: that
+    is how Undo brings a card back."""
+    with FEED_LOCK:
+        st = feed_state() or {"base": 0, "read": {}}
+        for m in marks:
+            st["read"][str(m["n"])] = m["id"]
+        feed_save(st)
+
+
 def issue_cached(n, show=5):
     k = (n, show)
     c = ISSUE_CACHE.get(k)
@@ -2409,6 +2506,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/recent":  # #234: ?page=K, 10 a page
                 k = re.search(r"[?&]page=(\d{1,2})(&|$)", self.path)
                 return self.out(200, json.dumps(recent_page(int(k.group(1)) if k else 0)))
+            if p == "/api/feed":  # #233: Updates feed
+                return self.out(200, json.dumps(feed_items()))
         except RuntimeError as e:
             return self.out(502, json.dumps({"error": str(e)}))
         self.out(404, '{"error":"not found"}')
@@ -2416,7 +2515,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
-                             "/api/upload", "/api/unupload"):
+                             "/api/upload", "/api/unupload", "/api/feedread"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -2527,6 +2626,16 @@ class H(http.server.BaseHTTPRequestHandler):
             if code == 200:
                 self.audit(self.path[5:], d.get("n"))
             return self.out(code, json.dumps(res))
+        if self.path == "/api/feedread":  # #233: clear (or Undo) cards
+            ms = d.get("marks")
+            ok = lambda v: type(v) is int and 0 <= v < 10**9
+            if not (isinstance(ms, list) and 0 < len(ms) <= 200 and all(
+                    isinstance(m, dict) and ok(m.get("n")) and ok(m.get("id")) for m in ms)):
+                return self.out(400, '{"error":"bad marks"}')
+            feed_read(ms)
+            for m in ms:  # audit keeps one int issue per line
+                self.audit("feedread", m["n"])
+            return self.out(200, '{"ok":true}')
         if self.path == "/api/pin":  # #145
             num, on = d.get("n"), d.get("on")
             if not isinstance(num, int) or isinstance(num, bool) or not isinstance(on, bool):

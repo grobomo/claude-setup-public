@@ -922,5 +922,34 @@ pg=$(curl -s $U/); js=$(curl -s $U/app.js); cs=$(curl -s $U/app.css)
 check "RE6 clock button: real button, accessible name, inline SVG, before Unread only, ASCII only (#234)" '[[ "$pg" == *"<div id=\"ubar\"><button id=\"recent\" type=\"button\" aria-pressed=\"false\" aria-label=\"Recent issues\""*"<svg "*"<circle "*"</svg></button><button id=\"unread\""* ]] && ! printf %s "$pg$js$cs" | LC_ALL=C grep -q "[^[:print:][:space:]]"'
 check "RE7 CSS: 44 px tap targets; recents view hides the list (#234)" '[[ "$cs" == *"#recent{min-width:44px;min-height:44px;"* && "$cs" == *"#recl button{display:block;width:100%;min-height:44px;"* && "$cs" == *"body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}"* ]]'
 check "RE8 JS: pages from api/recent, next on scroll, stops at 100, empty text, title tap leaves recents (#234)" '[[ "$js" == *"fetch(\"api/recent?page=\"+p)"* && "$js" == *"RMORE=!!d.more&&RP*10<100"* && "$js" == *"addEventListener(\"scroll\",recmore,{passive:true})"* && "$js" == *"No recent issues yet."* && "$js" == *"&&!recon();if(recon())recset(false)"* ]]'
+# #233: Updates feed (outbox replies since the user cleared them)
+mkdir -p "$T/fd/st"; cat > "$T/fd/t.py" <<'PY'
+import importlib.util,json,os,sqlite3,sys
+sp=importlib.util.spec_from_file_location('m',sys.argv[1]); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+db=sqlite3.connect(m.SEC_DB); db.execute("create table outbox(id integer primary key,issue int,body text,repo text,sent_at text)")
+q=lambda *r: (db.execute("insert into outbox values(?,?,?,?,?)",r),db.commit())
+q(1,7,'[claude] old','o/r','t1')
+assert m.feed_items()['items']==[]  # first open: baseline, old replies hidden
+assert json.load(open(m.feed_path()))=={'base':1,'read':{}}
+assert oct(os.stat(m.feed_path()).st_mode)[-3:]=='600'
+q(2,7,'[claude] Shipped x','o/r','t2'); q(3,8,'[claude] Which?\n<!-- ask: a|b -->','o/r','t3')
+q(4,7,'[claude] Verify: tap it','o/r','t4'); q(5,9,'[claude] fyi','o/r',None); q(6,9,'[claude] other','x/y','t6')
+m.LIST_CACHE['issues']=[{'number':7,'title':'seven'}]
+it=m.feed_items()['items']
+assert [(c['n'],c['group'],c['count'],c['id']) for c in it]==[(8,'needs-you',1,3),(7,'ready-to-test',2,4)], it
+assert it[1]['title']=='seven' and it[1]['line']=='Verify: tap it' and it[0]['line']=='Which?', it
+m.feed_read([{'n':7,'id':4}]); assert [c['n'] for c in m.feed_items()['items']]==[8]
+m.feed_read([{'n':7,'id':2}]); assert [(c['n'],c['count']) for c in m.feed_items()['items']]==[(8,1),(7,1)]  # Undo
+open(m.feed_path(),'w').write('{bad'); assert m.feed_items()['items']==[]  # bad file: new baseline
+print('ok')
+PY
+out=$(STATE_DIR=$T/fd/st SECRETARY_DB=$T/fd/st/s.db COMMS_REPO=o/r python3 -I "$T/fd/t.py" "$S" 2>&1)
+check "UF1 feed: baseline on first open, private file, groups + order, sent only, this repo, title, clear, Undo, bad file (#233)" '[ "$out" = ok ]'
+fj=$(curl -s $U/api/feed)
+check "UF2 GET api/feed: JSON with items and the 4 groups (#233)" '[[ "$fj" == *"\"groups\": [\"needs-you\", \"ready-to-test\", \"shipped\", \"fyi\"]"* ]]'
+b1=$(apost feedread "{\"marks\":[{\"n\":7,\"id\":4}]}"); b2=$(apost feedread "{\"marks\":[{\"n\":true,\"id\":4}],\"token\":\"$TOK\"}"); b3=$(apost feedread "{\"marks\":[],\"token\":\"$TOK\"}")
+check "UF3 feedread: token needed; bool or empty marks -> 400 (#233)" '[ "$b1" = 403 ] && [ "$b2" = 400 ] && [ "$b3" = 400 ]'
+b4=$(apost feedread "{\"marks\":[{\"n\":7,\"id\":4}],\"token\":\"$TOK\"}")
+check "UF4 feedread ok: 200, audit line per issue (#233)" '[ "$b4" = 200 ] && tail -1 "$A" | grep -q "\"action\": \"feedread\", \"n\": 7"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

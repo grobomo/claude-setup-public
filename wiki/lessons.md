@@ -2328,3 +2328,7 @@ A bind mount with `:Z,U` gave the folder to the container user's sub-uid but kep
 ## Read the CI server log before guessing a cause (#234)
 
 **Lesson:** the recents screenshot check failed in CI and I guessed "race" and shipped a wait loop. It failed again. The server log in the failed job showed `GET /api/issue/4 502` every time: the fake GitHub has no issue 4, so the view was never recorded. One `gh run view --log-failed | grep api/` would have shown it before the first fix. Check: rerun the server with the same fake and curl the exact request (issue 4 -> 502, issue 8 -> 200 and on top of recents).
+
+## A new file is a tree edit too (#233)
+
+**Lesson:** I wrote a new plan file while a ship was running. The ship checks the plan gate at the start, but the push copies the tree at push time, so a file written in between can go out untested. This time the ship had already chosen its 2 files, so nothing leaked. Rule: no repo writes of any kind, including new files, until the ship's output says it pushed. Check: the ship log's "changed:" list matches what you meant to ship.
