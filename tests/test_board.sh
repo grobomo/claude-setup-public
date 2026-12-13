@@ -128,8 +128,9 @@ comment() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); c=s.set
 out=$($B news 2>&1); rc=$?
 check "14 news, first call: baseline, nothing old reported" '[ $rc -eq 0 ] && [ -z "$out" ] && [ -s $T/seen.json ]'
 comment 2 "Yes after hardening works"; comment 2 "[claude] done, see CI"
+comment 2 "[L2] Brief: x"; comment 2 "[router] Queued for claude2"
 out=$($B news 2>&1)
-check "15 news: user comment shown, [claude] comment skipped" '[ "$out" = "#2 comment: Yes after hardening works" ]'
+check "15 news: user comment shown, [claude]/[L2]/[router] skipped (#276)" '[ "$out" = "#2 comment: Yes after hardening works" ]'
 out=$($B news 2>&1)
 check "16 news again: nothing (marked seen)" '[ -z "$out" ]'
 comment 2 "Heartbeat is back (1 min old). Closing." Bot

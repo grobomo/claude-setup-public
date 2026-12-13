@@ -121,8 +121,9 @@ ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
 
 def is_claude(body):
     """True for a message by Claude: "[claude]" first, after any ask
-    markers (#140: an issue body may start with the marker)."""
-    return ASK.sub("", body or "").lstrip().startswith("[claude]")
+    markers (#140: an issue body may start with the marker). #276:
+    also [L2] and [router], the other speakers of tools/secretary."""
+    return ASK.sub("", body or "").lstrip().startswith(("[claude]", "[L2]", "[router]"))
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'"
 # #120: the picture preview is a local blob:/data: image (made on the
 # phone, never fetched); without img-src the browser blocks it.
@@ -1877,7 +1878,7 @@ def feed_group(body):
 
 def feed_first_line(body):
     for l in (body or "").splitlines():
-        l = re.sub(r"<!--.*?-->|^\[claude\]\s*|^\[L[12]\]\s*", "", l).strip()
+        l = re.sub(r"<!--.*?-->|^\[claude\]\s*|^\[L[12]\]\s*|^\[router\]\s*", "", l).strip()
         if l:
             return l[:200]
     return ""

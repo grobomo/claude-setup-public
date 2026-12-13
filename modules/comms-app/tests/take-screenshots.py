@@ -1095,13 +1095,15 @@ def shots(page, mode):
                          % (r, page.evaluate("window.LG")))
     page.evaluate(f"{G}('comments').style.minHeight=''")
     # #184: the count shows at once and is undone if the post
-    # fails. Fake c0 has no id (react -> 400); react fetches
-    # are slowed so the in-between state can be read.
+    # fails. Fake c5 has no id (react -> 400); react fetches
+    # are slowed so the in-between state can be read. Not c0:
+    # only the newest 5 show (SHOW=5) and c0 is there only if
+    # a scroll to the top loaded earlier ones (a race, #276).
     page.evaluate("window.F2=window.fetch;window.fetch=function(u,o)"
                   "{return /react/.test(u)?new Promise(function(k)"
                   "{setTimeout(k,800)}).then(function(){return F2(u,o)})"
                   ":F2(u,o)}")
-    b = ".c:has-text('c0') .re button >> nth=0"
+    b = ".c:has-text('c5') .re button >> nth=0"
     t0 = page.inner_text(b)
     page.click(b)
     t1 = page.inner_text(b)
