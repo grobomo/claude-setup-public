@@ -124,6 +124,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0049: tap a link for Open / Summarize / Copy (#220)](decisions/0049-link-tap-menu.md) -- accepted
 - [0050: workers plan their own cards (#275)](decisions/0050-workers-plan-their-own-cards.md) -- accepted, supersedes the 0048 start gate
 - [0051: worker alarm reads the router heartbeat (#275)](decisions/0051-alarm-reads-router-heartbeat.md) -- accepted, changes the idle-alarm plan
+- [0052 Workers have full control](decisions/0052-workers-have-full-control.md) -- accepted
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -245,6 +246,7 @@ Plans
 - [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
 - [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
+- [Workers do all the work (#275)](plans/workers-do-all-work.md) -- reviewed, building
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
