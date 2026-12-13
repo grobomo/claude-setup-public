@@ -1166,7 +1166,11 @@ def scrolled_refresh(browser):
         page.screenshot(path=os.path.join(out, "196-0-before-tap.png"))
         page.click("#refresh")
         page.wait_for_selector("#list>.drop")
-        page.evaluate("document.getAnimations().forEach(a=>a.pause())")
+        dbg = page.evaluate("(()=>{let A=document.getAnimations();A.forEach("
+                            "a=>a.pause());return [performance.now(),A.map(a=>["
+                            "a.animationName,a.effect.target.textContent.slice(-8),"
+                            "Math.round(a.currentTime),a.effect.target.style."
+                            "animationDelay])]})()")
         end = page.evaluate("Math.max(...document.getAnimations().map("
                             "a=>a.effect.getComputedTiming().endTime))")
         y1 = page.evaluate("scrollY")
@@ -1187,7 +1191,7 @@ def scrolled_refresh(browser):
         if len(before) < 8 or abs(y1 - y0) > 2:
             fail(f"#196 setup: {len(before)} rows, scrollY {y0}->{y1}")
         elif len(f0) != len(before) or not all(d for _, d, _ in f0):
-            fail(f"#196 rows in view not all dropping: {f0}")
+            fail(f"#196 rows in view not all dropping: {f0} {dbg}")
         elif not all(top < 0 for _, _, top in f0):
             fail(f"#196 frame 0: rows not above the screen: {f0}")
         elif any(abs(top - want[t]) > 2 for t, _, top in fe):
