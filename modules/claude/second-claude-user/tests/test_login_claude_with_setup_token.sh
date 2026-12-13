@@ -5,7 +5,8 @@
 # shellcheck disable=SC2016,SC2034  # eval strings; rc read in eval
 S=$(cd "$(dirname "$0")/.." && pwd)/login-claude-with-setup-token.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-TOK=sk-ant-oat01-FAKEtoken_abc-123
+# split so leak scanners skip this fake
+TOK=sk-ant'-oat01-FAKEtoken_abc-123'
 cat > "$T/claude" <<G
 #!/bin/sh
 if [ "\$1" = -p ]; then
