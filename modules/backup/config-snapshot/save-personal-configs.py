@@ -15,6 +15,7 @@ Copied (if present):   see MAP: ~/.claude/{settings.json,CLAUDE.md,
                        keybindings.json,skills/}, ~/.tmux.conf,
                        ~/.bashrc.d/personal.sh (not skills/synced: built-in)
 Home path:             written as ~ in the copies (no username in the repo).
+Names files (#238):    see PEOPLE_FILES, to people/ (secrets-only scan).
 Never copied:          memory, chat history, logins/tokens (use an encrypted
                        backup for those).
 Exit codes: 0 ok (committed or nothing changed), 2 usage, 3 scan blocked,
@@ -173,6 +174,24 @@ def scan(files, secrets_only=False):
     return hits
 
 
+# #238: who-is-who lists for the comms app (VPN address = name).
+# They hold names and private addresses, so they go to people/ with the
+# secrets-only scan (like the private wiki), not to the scanned configs.
+PEOPLE_FILES = "~/.config/claude-setup/comms-people.env:/etc/claude-setup/wg-people"
+
+
+def people_files():
+    """{basename: bytes} of the names files that exist (SNAPSHOT_PEOPLE_FILES
+    replaces the list, colon-separated)."""
+    out = {}
+    for p in (os.environ.get("SNAPSHOT_PEOPLE_FILES") or PEOPLE_FILES).split(":"):
+        p = os.path.expanduser(p.strip())
+        if p and os.path.isfile(p):
+            with open(p, "rb") as f:
+                out[os.path.basename(p)] = f.read()
+    return out
+
+
 def commit_folder(repo, branch, repo_path, files, what):
     """Make the repo's REPO_PATH folder equal FILES (one commit, no force)."""
     head = gh("GET", f"repos/{repo}/git/ref/heads/{branch}")["object"]["sha"]
@@ -250,6 +269,13 @@ def main():
             log("BLOCKED (wiki/): possible secret, not committed:\n  " + "\n  ".join(whits))
             sys.exit(3)
         commit_folder(a.repo, a.branch, "wiki", wfiles, "private wiki")
+    pfiles = people_files()
+    if pfiles:
+        phits = scan(pfiles, secrets_only=True)
+        if phits:
+            log("BLOCKED (people/): possible secret, not committed:\n  " + "\n  ".join(phits))
+            sys.exit(3)
+        commit_folder(a.repo, a.branch, "people", pfiles, "names files")
 
 if __name__ == "__main__":
     main()

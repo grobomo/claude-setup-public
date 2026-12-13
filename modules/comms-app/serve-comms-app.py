@@ -72,7 +72,7 @@ def norm_status(s):
 def load_people():
     """#190: "ADDR=name ADDR=name" from COMMS_PEOPLE or
     ~/.config/claude-setup/comms-people.env (private, untracked).
-    Empty map: everyone is user1 (one person today)."""
+    Empty map: everyone is guest (#238: fail closed)."""
     raw = os.environ.get("COMMS_PEOPLE")
     if raw is None:
         try:
@@ -98,7 +98,7 @@ PEOPLE = load_people()
 TAG = re.compile(r"\[([a-z][a-z0-9-]{0,20})\] ?")
 def who_posts(addr):
     """#190: the poster's name, from the VPN address only."""
-    return PEOPLE.get(addr, "guest") if PEOPLE else "user1"
+    return PEOPLE.get(addr, "guest")  # #238: fail closed, no default name
 def tagged(addr, text):
     """#190: the server's tag goes first; a typed tag stays text."""
     return f"[{who_posts(addr)}] {text}"
@@ -1013,6 +1013,29 @@ def active_path():
 
 AUDIT_DAYS = 90
 AUDIT_LOCK = threading.Lock()
+
+
+def log_name_changes(now=None):
+    """#238: at start, one activity line per address whose name
+    changed since the last start ("name: old -> new"), so a new
+    name in the log has a visible cause. Last map: names-last.json."""
+    p = os.path.join(STATE, "names-last.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            last = json.load(f)
+    except (OSError, ValueError):
+        last = {}
+    if not isinstance(last, dict):
+        last = {}
+    for addr in sorted(set(last) | set(PEOPLE)):
+        if last.get(addr) != PEOPLE.get(addr):
+            audit(addr, f"name: {last.get(addr) or 'guest'} -> {PEOPLE.get(addr) or 'guest'}", now=now)
+    if last != PEOPLE:
+        os.makedirs(STATE, exist_ok=True)
+        fd = os.open(p + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(PEOPLE, f)
+        os.replace(p + ".tmp", p)
 
 
 def audit_path():
@@ -2050,6 +2073,8 @@ def edit_or_delete(delete, d, addr=""):
     if not isinstance(num, int) or isinstance(num, bool) or not (
             cid == "body" or (isinstance(cid, int) and not isinstance(cid, bool))):
         return 400, {"error": "bad id"}
+    if who_posts(addr) == "guest":  # #238: unknown devices edit nothing
+        return 400, {"error": "only your own messages"}
     if delete and cid == "body":
         return 400, {"error": "GitHub cannot delete the first post; edit it"}
     if not delete and (not body or is_claude(body)):
@@ -2888,8 +2913,8 @@ function lookup(a,u){var b=lkel("div","lookup","Summarizing... (up to 2 min)");a
 """
 CSS += ".lookup{white-space:pre-wrap;overflow-wrap:anywhere;margin:.3em 0;padding:.5em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:var(--fg);font-style:normal}.lmenu{display:inline-flex}.lmenu button{min-height:44px;min-width:64px;font:inherit}"
 # At the end, inside each IIFE: the page's own start stays first.
-JS = JS[:JS.rindex("})();")] + LINK_JS + JS[JS.rindex("})();"):]
-CHAT_JS = CHAT_JS[:CHAT_JS.rindex("})();")] + LINK_JS + CHAT_JS[CHAT_JS.rindex("})();"):]
+JS = JS[:JS.rindex("})();")] + ";\n" + LINK_JS + JS[JS.rindex("})();"):]
+CHAT_JS = CHAT_JS[:CHAT_JS.rindex("})();")] + ";\n" + LINK_JS + CHAT_JS[CHAT_JS.rindex("})();"):]
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -3253,6 +3278,10 @@ def main():
     except OSError as e:
         print(f"serve-comms-app: cannot listen on {BIND}:{PORT} ({e}); is WireGuard up?", file=sys.stderr)
         return 1
+    try:
+        log_name_changes()
+    except OSError as e:  # #238: logging must not stop the app
+        print(f"serve-comms-app: names log: {e}", file=sys.stderr)
     print(f"serve-comms-app: http://{BIND}:{PORT}/", flush=True)
     tls = tls_server()
     if tls:

@@ -45,7 +45,7 @@ C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 TP=${TEST_PORT:-18089}  # #234: another worker may hold 18089
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
-export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
+export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
 export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
@@ -270,6 +270,16 @@ out=$(ep edit "{\"n\":2,\"id\":778,\"body\":\"fixed\",\"token\":\"$TOK\"}")
 check "E2 edit own comment: PATCH its URL" '[ "$out" = 200 ] && grep -q "PATCH.*repos/o/r/issues/comments/778" "$POSTED" && grep -qF "body=[user1] fixed" "$POSTED"'
 out=$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"id\":780,\"body\":\"x\",\"token\":\"$TOK\"}" $U/api/edit)
 check "AU4 cannot edit another person's message (#190)" '[ "$out" = 400 ]'
+out=$(COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+calls=[]; m.gh=lambda *a, **k: calls.append(a) or {'body': '[guest] mine', 'issue_url': 'x/issues/2'}
+print(m.who_posts('127.0.0.1'), m.edit_or_delete(False, {'n': 2, 'id': 5, 'body': 'x'}, '10.0.0.9')[0], len(calls))" "$S" 2>&1)
+check "AU5 no names file: everyone is guest, guest cannot edit even a [guest] post (#238)" '[ "$out" = "guest 400 0" ]'
+mkdir -p $T/ln; out=$(cd $T/ln && for m in "10.0.0.2=amy 10.0.0.3=bob" "10.0.0.2=amy 10.0.0.3=bob" "10.0.0.2=phone 10.0.0.3=bob"; do COMMS_PEOPLE="$m" WG_PEOPLE_FILE=$T/no-wg-people STATE_DIR=$T/ln python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+m.log_name_changes(now=1e9); print(len(m.audit_read()), end=' ')" "$S" 2>&1; done; python3 -c "import json,sys; print([l['who']+'|'+l['action'] for l in map(json.loads, open(sys.argv[1]))][-1])" app-audit.jsonl; stat -c %a names-last.json)
+check "LN1 name change logged once at start, first start too, file 600 (#238)" '[ "$out" = "2 2 3 phone|name: amy -> phone
+600" ]'
 rm -f "$POSTED"
 out=$(ep edit "{\"n\":2,\"id\":777,\"body\":\"x\",\"token\":\"$TOK\"}")
 check "E3 edit Claude's comment: refused" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
@@ -1101,6 +1111,8 @@ check "LK4 daily cap (2): third call 429, summarizer ran twice" '[ "${out##* }" 
 J=$(curl -s $U/app.js); CJ=$(curl -s $U/chat.js)
 check "LK5 both pages: data-sum=1, menu code in app.js and chat.js" '[[ "$(curl -s "$U/")" == *"data-sum=\"1\""* && "$(curl -s "$U/chat")" == *"data-sum=\"1\""* && "$J" == *"linkmenu(a,m[0])"* && "$CJ" == *"linkmenu(a,m[0])"* && "$J" == *"function lookup(a,u)"* ]]'
 check "LK6 receptionist chat log untouched by lookups" '[ "$(wc -l < "$T/st/receptionist-chats.jsonl" 2>/dev/null || echo 0)" = "$R0" ]'
+NL=$'\n'
+check "LK7 injected code starts a new statement (CI: \"})var\" broke app.js)" '[[ "$J" == *";${NL}var LK=0"* && "$CJ" == *";${NL}var LK=0"* && "$J" != *"})var LK"* ]]'
 
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

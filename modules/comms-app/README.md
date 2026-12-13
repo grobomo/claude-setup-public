@@ -63,7 +63,11 @@ poster's VPN address. Map in an untracked file:
     L='COMMS_PEOPLE="ADDR=user1"'
     echo "$L" > "$F"
 
-No map: everyone is user1. Unknown address: guest. The details
+No map, or an unknown address: guest (#238: fails closed). A guest
+cannot edit or delete any message. At start the app writes one
+activity line per address whose name changed ("name: old -> new"),
+so a renamed device has a visible cause. The nightly snapshot backs
+up both names files (see modules/backup/config-snapshot). The details
 view shows the name; you can edit only your own messages.
 
 Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI).

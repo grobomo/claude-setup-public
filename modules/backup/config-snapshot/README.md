@@ -67,7 +67,7 @@ configs are not. ~/.config/claude-setup/snapshot.env:
     SNAPSHOT_LOCAL_ROOT=~/claude-setup-private/server   (absolute path)
     SNAPSHOT_REPO_PATH=server
 
-A snapshot only adds or changes files under server/, client/ and wiki/ (it
+A snapshot only adds or changes files under server/, client/, wiki/ and people/ (it
 builds on the repo's current tree), so the repo's other files stay.
 
 The installer (v2) writes these. The private repo has server/ (this
@@ -77,6 +77,13 @@ Private wiki (SNAPSHOT_WIKI_ROOT, normally ~/<private repo>/wiki):
 pages about THIS server's state and open gaps, committed to wiki/.
 Scanned for secrets (keys, tokens) only: IPs and host names are
 allowed there, since the repo is private.
+
+Names files (#238): the comms app's who-is-who lists
+(~/.config/claude-setup/comms-people.env and
+/etc/claude-setup/wg-people) go to people/, with the same
+secrets-only scan. SNAPSHOT_PEOPLE_FILES (colon-separated)
+replaces the list. Restore by hand: copy each file back
+(the /etc one needs sudo), then restart comms-app.
 
 ## Client configs (the device you connect from)
 

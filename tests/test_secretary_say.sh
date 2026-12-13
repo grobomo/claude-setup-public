@@ -76,5 +76,21 @@ item k3 23 early 2000-01-01T00:00:00Z
 out=$($S next 2>&1)
 check "Q3 comment older than the question: no line" '! echo "$out" | grep -q ANSWERS'
 
+
+# #274: a bare @login notifies that GitHub user; refuse it
+n0=$(rows 30 o/r)
+out=$($S say '#30' 'ping @claude2 please' 2>&1); rc=$?
+check "M1 bare @login refused, nothing queued (#274)" "[ $rc -eq 2 ] && [ \"\$(rows 30 o/r)\" = $n0 ]"' && echo "$out" | grep -q "@claude2"'
+$S say '#30' 'see `@claude2` and ```|@x|```' >/dev/null 2>&1
+check "M2 @login in code is fine (#274)" '[ "$(rows 30 o/r)" = 1 ]'
+$S say '#30' 'mail a@example.com, owner @o, team x/@y' >/dev/null 2>&1
+check "M3 email and the repo owner pass (#274)" '[ "$(rows 30 o/r)" = 2 ]'
+$S 'done' "$($S next 2>&1 | sed -n "s/^ITEM \([0-9]*\).*/\1/p")" >/dev/null 2>&1
+item k4 31 hi 2099-01-01T00:00:00Z
+id=$($S next 2>&1 | sed -n "s/^ITEM \([0-9]*\).*/\1/p")
+$S 'done' "$id" 'thanks @someone' >/dev/null 2>&1; rc=$?
+check "M4 done with a bare @login refused (#274)" "[ $rc -eq 2 ]"' && [ "$(rows 31 o/r)" = 0 ]'
+SAY_MENTIONS=someone $S 'done' "$id" 'thanks @someone' >/dev/null 2>&1
+check "M5 SAY_MENTIONS allows a login (#274)" '[ "$(rows 31 o/r)" = 1 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

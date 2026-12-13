@@ -106,6 +106,13 @@ assert m.scan(ok, secrets_only=True)==[] and m.scan(ok)!=[]
 bad={\"b.md\": b\"ghp_\"+b\"a\"*36}
 assert m.scan(bad, secrets_only=True)==[\"b.md:1: GitHub token\"]
 " "$S"'
+mkdir -p "$T/pp"; printf '10.0.0.2=amy\n' > "$T/pp/wg-people"
+check "17 names files go to people/, missing ones skipped (#238)" 'SNAPSHOT_PEOPLE_FILES="$T/pp/wg-people:$T/pp/none" python3 -I -c "
+import importlib.util as u,sys
+s=u.spec_from_file_location(\"m\",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m)
+f=m.people_files(); assert f=={\"wg-people\": b\"10.0.0.2=amy\\n\"}, f
+src=open(sys.argv[1]).read(); assert \"commit_folder(a.repo, a.branch, \\\"people\\\", pfiles\" in src and \"scan(pfiles, secrets_only=True)\" in src
+" "$S"'
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"
 [ $fail -eq 0 ]
