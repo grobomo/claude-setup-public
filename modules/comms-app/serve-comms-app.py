@@ -2091,7 +2091,7 @@ var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()
  if(B.length){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){})}
 function cfold(){var S=$("cstat");if(!S.querySelector(".cb"))return;S.setAttribute("aria-expanded",S.classList.toggle("open"))}
 $("cstat").onclick=cfold;$("cstat").onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();cfold()}}
-var CEXP=localStorage.getItem("cexp")=="1";function cexp(){var S=$("cstat");S.classList.toggle("open",CEXP);if(S.querySelector(".cb"))S.setAttribute("aria-expanded",CEXP)}cexp();
+var CEXP=localStorage.getItem("cexp")!="0";function cexp(){var S=$("cstat");S.classList.toggle("open",CEXP);if(S.querySelector(".cb"))S.setAttribute("aria-expanded",CEXP)}cexp();
 $("cexp").checked=CEXP;$("cexp").onchange=function(){CEXP=this.checked;localStorage.setItem("cexp",CEXP?"1":"0");cexp()};
 function usage(){cstat();fetch("api/usage").then(function(r){return r.json()}).then(function(d){$("usage").textContent=d.text||""}).catch(function(){})}
 // #68: one button per Actions run waiting for approval; opens
