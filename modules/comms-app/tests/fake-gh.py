@@ -40,6 +40,10 @@ elif p.startswith("repos/o/r/issues?"):
               {"number": 6, "title": "new verify", "labels": [], "comments": 0,
                "updated_at": "2026-01-01T00:00:00Z"}]
              if os.path.exists(os.environ.get("GH_NEW", "/nonexistent")) else [])
+    # #196: GH_MANY file present -> 40 more Queued cards (list scrolls)
+    if os.path.exists(os.environ.get("GH_MANY", "/nonexistent")):
+        extra += [{"number": 100 + k, "title": "queued card %d" % k, "labels": [],
+                   "comments": 0, "updated_at": "2026-01-01T00:00:00Z"} for k in range(40)]
     print(json.dumps(extra + [
       {"number": 1, "title": "old next", "labels": [{"name": "pinned"}] if os.path.exists(os.environ.get("GH_NEW", "") + "_pin") else [], "comments": 1, "updated_at": "2026-01-01T00:00:00Z",
        "issue_field_values": [{"issue_field_id": 51030419, "issue_field_name": "Priority",

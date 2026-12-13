@@ -1138,6 +1138,67 @@ def shots(page, mode):
     page.wait_for_selector(f"#title >> text=/^{want} /")
     snap("20b-activity-link-opens-issue")
 
+def scrolled_refresh(browser):
+    """#196: scrolled down the list, tap refresh: the rows in view
+    stay in view and every one of them falls into place (not only
+    the top few). The animations are paused and stepped 100 ms at a
+    time (10 frames per second); each frame is saved as a PNG."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US", timezone_id="America/Chicago")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"196: {e}"))
+    open(os.environ["GH_MANY"], "w").close()
+    try:
+        page.goto(base + "/")
+        page.wait_for_selector("#list li")
+        page.click("#refresh")  # server list cache -> 40 more cards
+        page.wait_for_selector("#list li >> text=queued card 39")
+        page.wait_for_timeout(1500)  # first drop ends
+        page.evaluate("scrollTo(0,1500)")
+        page.wait_for_timeout(500)  # #214 search bar settles
+        # rows on screen: text, top; read before the tap
+        q = ("[...document.querySelectorAll('#nowl>li,#pins>li,#list>li')]"
+             ".filter(e=>{let r=e.getBoundingClientRect();return r.height"
+             "&&r.bottom>0&&r.top<innerHeight})")
+        before = page.evaluate(q + ".map(e=>[e.textContent,"
+                               "Math.round(e.getBoundingClientRect().top)])")
+        y0 = page.evaluate("scrollY")
+        page.screenshot(path=os.path.join(out, "196-0-before-tap.png"))
+        page.click("#refresh")
+        page.wait_for_selector("#list>.drop")
+        page.evaluate("document.getAnimations().forEach(a=>a.pause())")
+        end = page.evaluate("Math.max(...document.getAnimations().map("
+                            "a=>a.effect.getComputedTiming().endTime))")
+        y1 = page.evaluate("scrollY")
+        rows = ("(T=>[...document.querySelectorAll('#nowl>li,#pins>li,"
+                "#list>li')].filter(e=>e.offsetHeight&&"
+                "T.includes(e.textContent)))")
+        tops = []
+        for f in range(int(end // 100) + 2):  # past the end: settled
+            page.evaluate("t=>document.getAnimations().forEach(a=>"
+                          "a.currentTime=t)", f * 100)
+            page.screenshot(path=os.path.join(out, f"196-frame-{f:02d}.png"))
+            tops.append(page.evaluate(rows + "(%s).map(e=>[e.textContent,"
+                                      "e.classList.contains('drop'),Math.round("
+                                      "e.getBoundingClientRect().top)])"
+                                      % json.dumps([t for t, _ in before])))
+        f0, fe = tops[0], tops[-1]
+        want = dict(before)
+        if len(before) < 8 or abs(y1 - y0) > 2:
+            fail(f"#196 setup: {len(before)} rows, scrollY {y0}->{y1}")
+        elif len(f0) != len(before) or not all(d for _, d, _ in f0):
+            fail(f"#196 rows in view not all dropping: {f0}")
+        elif not all(top < 0 for _, _, top in f0):
+            fail(f"#196 frame 0: rows not above the screen: {f0}")
+        elif any(abs(top - want[t]) > 2 for t, _, top in fe):
+            fail(f"#196 rows not back in place: {fe} vs {before}")
+        else:
+            print(f"#196 ok: {len(before)} rows in view all fell, "
+                  f"{len(tops)} frames, scrollY {y0}->{y1}", flush=True)
+    finally:
+        os.remove(os.environ["GH_MANY"])
+        ctx.close()
+
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
     for mode in ("light", "dark"):
@@ -1152,6 +1213,10 @@ with sync_playwright() as p:
         except Exception as e:  # a stuck step ends this mode only
             fail(f"{mode}: stopped: {str(e)[:400]}")
         ctx.close()
+    try:
+        scrolled_refresh(browser)
+    except Exception as e:
+        fail(f"#196: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:
