@@ -651,6 +651,8 @@ def shots(page, mode):
     if g[5] != "false" or not g[2][1] or g[8] != "0":
         fail("#255 v3 setting off did not fold: %r" % g)
     page.reload(); page.wait_for_selector("#cstat .cb"); page.wait_for_timeout(300)
+    # the reload drops the tall body from #95; the scroll tests below need it
+    page.evaluate("document.body.style.minHeight='3000px'")
     g = page.evaluate(ck)
     if g[5] != "false" or not g[2][1] or g[4][1] > h2 + 1:
         fail("#255 v3 off: not 2 rows after reload: %r" % g)
