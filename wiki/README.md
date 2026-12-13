@@ -237,7 +237,7 @@ Plans
 - [Updates feed with an account manager (#233)](plans/updates-feed.md) -- approved, building
 - [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- reviewed, building
-- [Worker autonomy (#275)](plans/worker-autonomy.md) -- in review
+- [Worker autonomy (#275)](plans/worker-autonomy.md) -- reviewed, building
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

@@ -2651,3 +2651,9 @@ Cards labelled worker-ok by hand never got an L1 Brief: the dispatcher only look
 **Lesson (2026-12-13, #275): generalize before you clone.** Before adding worker 3 and 4, grep every tool for the hardcoded first name (`grep -c claude2`). Most tools already took a name; the gaps were one script (the exam) and a missing test with three workers. A three-worker test plus a mutant (router uses only the first worker) proves the scale-out before any account exists.
 
 **Lesson (2026-12-13): write root plans with a file tool, not a shell heredoc.** A plan that contains `rm` inside `sh -c '...'` trips the shell safety check even though it is only text. Write the plan file directly, and prefer steps that need no temp file (validate the pinned root-owned copy in place).
+
+## Lesson: clearing a stuck row re-runs the work (#275)
+I deleted a stuck route row for #257 by hand; the router saw a free card and started it again, so claude2 opened a second PR for the same card. A dispatcher must look for existing output (an open PR on the worker's branch) before starting, and adopt it as "review" instead. Test: an open PR -> no new run; a closed PR -> normal start.
+
+## Lesson: a blocked worker flags the manager, not the user (#275)
+A worker ending with "FLAG: ..." is recorded in worker-flags.jsonl for the manager, the card loses worker-ok and goes back to Queued. The manager fixes it or escalates. Check the flag before the PR, or a worker that opened a half PR and then got stuck looks like normal review work.

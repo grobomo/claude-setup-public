@@ -13,9 +13,11 @@ exits quietly, flock):
      the row, note it
    - card not in Now on 2 runs in a row, route older than 10 min
      (the user moved it) -> same
-   - worker gone + last message "DECISION: ..." -> the question
-     goes on the card (500 chars, no @ or links), Waiting on
-     user, row freed, not a failure
+   - worker gone + last message "FLAG: ..." (or "DECISION:")
+     -> a flag for the MANAGER in worker-flags.jsonl (500
+     chars, no @ or links), worker-ok removed, card back to
+     Queued, row freed, not a failure. Checked before the PR.
+     The manager fixes it or asks the user (#275).
    - worker process gone + a PR for the card -> state "review"
    - worker process gone + no PR -> failure: note on the card,
      card back to Queued, failures+1; at 2 the label is removed
@@ -150,8 +152,10 @@ def alive(pid, st):
     return bool(s) and s[0] == st
 
 
-def decision(card):
-    """The worker's "DECISION: ..." question, cleaned, or None."""
+def flag(card):
+    """The worker's "FLAG: ..." (alias "DECISION: ...") text,
+    cleaned, or None. A flag goes to the manager, not the user
+    (#275 worker autonomy: the manager fixes or escalates)."""
     p = os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")
     try:
         with open(p) as f:
@@ -159,9 +163,25 @@ def decision(card):
     except (OSError, ValueError, AttributeError):
         return None
     res = res.strip()
-    if not res.startswith("DECISION:"):
+    if not res.startswith(("FLAG:", "DECISION:")):
         return None
     return clean(res)
+
+
+def save_flag(row):
+    """Append one flag row to worker-flags.jsonl; keep the last 200."""
+    p = env("ROUTE_FLAGS", os.path.join(STATE, "worker-flags.jsonl"))
+    try:
+        with open(p) as f:
+            rows = f.read().splitlines()
+    except OSError:
+        rows = []
+    rows = (rows + [json.dumps(row)])[-200:]
+    t = p + ".tmp"
+    fd = os.open(t, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(rows) + "\n")
+    os.replace(t, p)
 
 
 def clean(res):
@@ -260,10 +280,15 @@ class Router:
                 if run_ok:
                     print(f"#{card} {worker}: running (pid {pid})")
                     continue
-                q = decision(card)
-                if q:
-                    print(f"#{card} {worker}: asks the user -> Waiting on user")
-                    self.act("ask", card, f"{worker} needs a decision to go on:\n\n{q}")
+                q = flag(card)
+                if q:  # checked before the PR: a flag wins
+                    print(f"#{card} {worker}: FLAG for the manager -> unlabel, Queued")
+                    if not self.dry:
+                        save_flag({"t": int(now), "card": card, "worker": worker,
+                                   "pr": pr, "text": q})
+                    # no worker-ok: not re-dispatched until I fix it
+                    self.act("unlabel", card)
+                    self.act("move", card, "Queued")
                     self.free(card, worker)
                     continue
                 open_prs = [p for p in self.prs(worker, card) if p.get("state") == "OPEN"]
@@ -450,6 +475,20 @@ class Router:
         """True if worker w started on card x."""
         n = x["number"]
         print(f"{w}: gets #{n}")
+        # #257: a card whose route row was lost (cleared by hand,
+        # db reset) may already have an open worker PR. Adopt it
+        # as a review row instead of a second run: 2026-12-13
+        # claude2 opened PR 18 next to PR 16 for the same card.
+        for ow in self.workers:
+            old = [p for p in self.prs(ow, n) if p.get("state") == "OPEN"]
+            if old:
+                print(f"#{n}: has open PR {old[0]['url']} by {ow} -> review, not a new run")
+                if not self.dry:
+                    self.c.execute("INSERT OR IGNORE INTO routes(card, worker, started, pid,"
+                                   " state, pr, st, miss) VALUES(?,?,?,0,'review',?,0,0)",
+                                   (n, ow, now, old[0]["url"]))
+                self.freed.add(n)
+                return False
         if self.dry:
             return True
         try:

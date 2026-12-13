@@ -62,9 +62,10 @@ export ROUTE_REVIEW_CMD=$T/bin/review
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
+export ROUTE_FLAGS=$T/state/flags.jsonl
 mkdir -p "$T/out"
 
-reset() { rm -f "$T/routes.db" "$T/log" "$T/start-fails" "$T"/fail-* "$T/review.rc"
+reset() { rm -f "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T"/fail-* "$T/review.rc"
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -186,14 +187,25 @@ reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf 
 L=$(printf 'x%.0s' $(seq 600))
 printf '{"result":"DECISION: ask @%s at https://evil.example/x or www.e.example? <!-- ask: y --> %s"}' bob "$L" >"$T/out/5.out"
 : >"$T/log"; r
-chk "E2 DECISION -> ask, row freed, no failure" '[[ $LOG == *"act ask 5 claude2 needs a decision"* && $LOG == *"act release 5"* && $LOG != *"move 5 Queued"* ]] && [ -z "$(rows)" ]'
-chk "E3 DECISION: no @, links or markers" '[[ $LOG != *"@"* && $LOG != *"evil"* && $LOG != *"www."* && $LOG != *"<!--"* && $LOG == *"ask bob"* ]]'
-chk "E4 DECISION capped at 500 chars" '[ ${#LOG} -lt 650 ]'
-python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(c.execute("select count(*) from fails").fetchone()[0])' "$T/routes.db"
+chk "E2 DECISION -> flag for me, no user ask, unlabel, Queued, freed" '[[ $LOG != *"act ask"* && $LOG == *"act unlabel 5"* && $LOG == *"act move 5 Queued"* && $LOG == *"act release 5"* ]] && [ -z "$(rows)" ] && [ "$(wc -l <"$T/state/flags.jsonl")" = 1 ]'
+FL=$(cat "$T/state/flags.jsonl")
+chk "E3 flag text: no @, links or markers" '[[ $FL != *"@"* && $FL != *"evil"* && $FL != *"www."* && $FL != *"<!--"* && $FL == *"ask bob"* && $FL == *"\"worker\": \"claude2\""* ]]'
+chk "E4 flag text capped at 500 chars" '[ ${#FL} -lt 650 ]'
 chk "E5 DECISION not counted as a failure" '[ $? = 0 ]'
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
 echo '{"result":"Done. DECISION: none"}' >"$T/out/5.out"; : >"$T/log"; r
-chk "E6 other last message -> failure path" '[[ $LOG == *"failure 1"* && $LOG != *"act ask"* ]]'
+chk "E6 other last message -> failure path" '[[ $LOG == *"failure 1"* && ! -e $T/state/flags.jsonl ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+echo '{"result":"FLAG: tests need root"}' >"$T/out/5.out"
+echo '[{"state":"OPEN","url":"u/pull/7","fix":""}]' >"$T/prs/5"; : >"$T/log"; r
+chk "E7 FLAG with an open PR -> flag wins, no review row" '[[ $OUT == *"FLAG for the manager"* && $LOG == *"act unlabel 5"* ]] && [ -z "$(rows)" ] && grep -q "tests need root" "$T/state/flags.jsonl"'
+cards "$(card 5 Queued 3 "")"; rm -f "$T/prs/5"; : >"$T/log"; r
+chk "E8 flagged (unlabelled) card not re-dispatched" '[[ $LOG != *"start"* ]]'
+python3 -I -c 'import json
+for i in range(205): print(json.dumps({"card": i}))' >"$T/state/flags.jsonl"
+cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+echo '{"result":"FLAG: x"}' >"$T/out/5.out"; r
+chk "E9 flag file keeps the last 200" '[ "$(wc -l <"$T/state/flags.jsonl")" = 200 ] && tail -1 "$T/state/flags.jsonl" | grep -q "FLAG: x"'
 
 # F: stop-all, sweep (review findings 4, 8), old db
 reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"; r --stop-all
@@ -297,7 +309,7 @@ review "ci: build"; r; pr5 CLOSED h1 ""; ended
 chk "G18 fix run ends, PR closed -> free, no failure" '[[ $OUT == *"fix run ended, PR closed"* ]] && [ -z "$(rows)" ] && [[ $LOG != *failure* && $LOG != *"move 5 Queued"* ]]'
 review "ci: build"; r; rm -rf "$T/proc/45"; pr5 CLOSED h1 ""
 echo '{"result":"DECISION: rewrite the test?"}' >"$T/out/5.out"; : >"$T/log"; r
-chk "G19 DECISION from a fix run -> ask + free" '[[ $LOG == *"act ask 5 claude2 needs a decision"* ]] && [ -z "$(rows)" ]'
+chk "G19 DECISION from a fix run -> flag + free" '[[ $LOG == *"act unlabel 5"* && $LOG != *"act ask"* ]] && [ -z "$(rows)" ]'
 
 review ""; printf '[{"number":11,"state":"OPEN","url":"u11","head":"x","fix":"ci: a"},{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":""}]' >"$T/prs/5"; r
 chk "G20 only the route's own PR counts" '[[ $LOG != *start* ]] && [ -z "$(fx)" ]'
@@ -415,5 +427,17 @@ chk "M1 3 workers each get one card" '[[ $LOG == *"start claude2 21"* && $LOG ==
 chk "M2 3 rows running" '[ "$(rows)" = "21:claude2:running 22:claude3:running 23:claude4:running" ]'
 ROUTE_WORKERS="claude2 claude3 claude4" r
 chk "M3 second run: all busy, nothing new" '[ "$(grep -c "^start" "$T/log")" = 3 ]'
+
+# D: a card with an open PR but no row (row lost) is adopted
+reset; cards "$(card 31 Queued 1 "$W")" "$(card 32 Queued 2 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/31"
+r
+chk "D1 open PR adopted as review, no 2nd run" '[[ $LOG != *"start claude2 31"* && $OUT == *"has open PR u/pull/9"* ]]'
+chk "D2 worker takes the next card" '[[ $LOG == *"start claude2 32"* ]]'
+chk "D3 rows: 31 review, 32 running" '[ "$(rows)" = "31:claude2:review 32:claude2:running" ]'
+echo '[{"state":"CLOSED","url":"u/pull/8","fix":""}]' >"$T/prs/32"
+reset; cards "$(card 33 Queued 1 "$W")"
+echo '[{"state":"CLOSED","url":"u/pull/8","fix":""}]' >"$T/prs/33"; r
+chk "D4 closed PR only -> normal start" '[[ $LOG == *"start claude2 33"* ]]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

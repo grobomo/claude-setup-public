@@ -1,6 +1,6 @@
 # Plan: worker autonomy (#275)
 
-Status: draft, for fresh-subagent review.
+Status: reviewed (fresh subagent, findings folded in), building.
 
 ## Goal
 
@@ -61,6 +61,25 @@ So the Plan/Brief gate costs idle time and buys nothing.
 6. dispatch-queued-cards: labelling no longer waits on
    writing a Brief (the Brief becomes best effort).
 
+## Review findings folded in
+
+- Comments never reach the worker prompt: only title,
+  body and an owner Plan/Brief, all deny-checked. Keep
+  it so (no "all comments" context).
+- The deny regex is best effort, not the main guard;
+  the DATA fence stays in the rewritten prompt.
+- FLAG text goes through clean() (no links, @, markers,
+  500 chars); worker-flags.jsonl keeps the last 200.
+- No flag loop: a flagged card loses worker-ok and
+  stays in Queued; the manager relabels after fixing.
+- Flag checked before the PR check; a fix run may flag
+  too (FIX_RULES gets FLAG:).
+- Order: FLAG routing (3) ships before the gate goes
+  (1), so a blocked worker never dies silently into
+  MAX_FAILS.
+- dispatch-queued-cards: drop the "needs a Brief"
+  priority with the gate.
+
 ## Not changed (security boundary, the user's rule)
 
 Deny list, separate users, PR review, STOP-ALL, sudo.
@@ -72,4 +91,8 @@ Deny list, separate users, PR review, STOP-ALL, sudo.
   check still refuses; other-author card still refused.
 - router: last message "FLAG: x" -> flag row, no user
   ask; "DECISION: x" same; no flag -> nothing.
-- Mutants: restore the no-plan die; route FLAG to "ask".
+- FLAG with a link/@/marker -> cleaned; with an open
+  PR -> flag wins; flagged card not re-dispatched.
+- Deny word only in the Brief -> still refused.
+- Mutants: restore the no-plan die; route FLAG to "ask";
+  skip clean(); keep worker-ok on flag.
