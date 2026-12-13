@@ -2604,3 +2604,8 @@ history files and the dated symlinks.
 - Pattern: when nesting timeouts, write down every layer (wake 960 > router 900 > claude 600) and save "started" state before the slow step.
 
 **Lesson:** a lint allow-list should fail on stale entries too, not only new ones. Then the list can only shrink: each token swap must delete its line, so nobody forgets the cleanup (#217, `check-app-css-tokens.py`).
+
+## Lesson: undo a mutation with the inverse edit, not `git checkout -- FILE` (#255, 2026-12-13)
+- What: my change to serve-comms-app.py was not committed yet. I mutated one line with `sed`, saw the test fail, then "restored" with `git checkout -- FILE`. That reset the file to HEAD and wiped my real change too, not just the mutant. The next test run looked fine only because I re-applied the edit.
+- How: commit the change first, then mutate (now `git checkout -- FILE` restores the commit), or undo with the exact inverse `sed`. Before restoring, `git diff --stat` should show only the mutant line.
+- Check: after the restore, `git diff HEAD --stat` is empty (change committed) and the test passes.
