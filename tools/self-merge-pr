@@ -25,7 +25,7 @@ Output: "gate NAME: ok" per gate passed, then "merged: PR N" or
 said no, 2 could not decide (retry later), 4 usage.
 Env: REPO (default PUBLIC_REPO= in board.env).
 """
-import getpass
+import pwd
 import json
 import os
 import re
@@ -153,7 +153,7 @@ def main(a):
         print("not merged: no repo (REPO or PUBLIC_REPO in board.env)")
         return 2
     try:
-        head = gate_pr(n, repo, getpass.getuser())
+        head = gate_pr(n, repo, pwd.getpwuid(os.getuid()).pw_name)
         print("gate pr: ok")
         gate_ci(n, repo)
         print("gate ci: ok")

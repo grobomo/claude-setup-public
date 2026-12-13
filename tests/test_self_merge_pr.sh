@@ -53,13 +53,14 @@ case "\$1 \$2" in
 esac
 EOF
 chmod +x "$T/bin/"* "$T/tools/"*
-export PATH=$T/bin:$PATH REPO=o/p LOGNAME=claude2 USER=claude2
+export PATH=$T/bin:$PATH REPO=o/p LOGNAME=intruder USER=intruder
+ME=$(id -un)  # the real uid counts, never LOGNAME/USER
 SM=$T/tools/self-merge-pr
 
 # reset: every gate green
 reset() {
   rm -f "$T/gh.log" "$T/review.args"
-  echo '{"state":"OPEN","isDraft":false,"headRefName":"claude2/286-x","headRefOid":"'$H'"}' >"$T/pr.json"
+  echo '{"state":"OPEN","isDraft":false,"headRefName":"'$ME'/286-x","headRefOid":"'$H'"}' >"$T/pr.json"
   echo '[{"name":"scan","bucket":"pass"},{"name":"wiki","bucket":"skipping"}]' >"$T/checks.json"
   echo 0 >"$T/checks.rc"
   echo '[[{"filename":"tools/new-tool"},{"filename":"wiki/x.md"}]]' >"$T/files.json"
@@ -94,12 +95,12 @@ reset; sed -i 's/OPEN/MERGED/' "$T/pr.json"; go 12
 t "closed PR: exit 1, no merge" '[ $rc = 1 ] && ! merged'
 reset; sed -i 's/"isDraft":false/"isDraft":true/' "$T/pr.json"; go 12
 t "draft: exit 1, no merge" '[ $rc = 1 ] && ! merged'
-reset; sed -i 's#claude2/286-x#claude3/286-x#' "$T/pr.json"; go 12
+reset; sed -i "s#$ME/286-x#zz-other/286-x#" "$T/pr.json"; go 12
 t "other worker's PR: exit 1" '[ $rc = 1 ] && ! merged'
-t "other worker's PR: says why" 'grep -q "not a branch of claude2" <<<"$out"'
-reset; sed -i 's#claude2/286-x#main#' "$T/pr.json"; go 12
+t "other worker's PR: says why" 'grep -q "not a branch of $ME" <<<"$out"'
+reset; sed -i "s#$ME/286-x#main#" "$T/pr.json"; go 12
 t "non-worker branch: exit 1" '[ $rc = 1 ] && ! merged'
-reset; sed -i 's#claude2/286-x#claude2/286-x/../y#' "$T/pr.json"; go 12
+reset; sed -i "s#$ME/286-x#$ME/286-x/../y#" "$T/pr.json"; go 12
 t "odd branch name: exit 1" '[ $rc = 1 ] && ! merged'
 reset; sed -i "s/$H/abc/" "$T/pr.json"; go 12
 t "no head sha: exit 2" '[ $rc = 2 ] && ! merged'

@@ -42,4 +42,7 @@
 /docs/CODEOWNERS                                      @REPO-OWNER
 /tools/check-protected-paths                          @REPO-OWNER
 /tests/test_check_protected_paths.sh                  @REPO-OWNER
+/tools/self-merge-pr                                  @REPO-OWNER
+/tests/test_self_merge_pr.sh                          @REPO-OWNER
+/wiki/howto/self-merge-worker-prs.md                  @REPO-OWNER
 /wiki/plans/workers-do-all-work.md                    @REPO-OWNER
