@@ -2609,3 +2609,5 @@ history files and the dated symlinks.
 - What: my change to serve-comms-app.py was not committed yet. I mutated one line with `sed`, saw the test fail, then "restored" with `git checkout -- FILE`. That reset the file to HEAD and wiped my real change too, not just the mutant. The next test run looked fine only because I re-applied the edit.
 - How: commit the change first, then mutate (now `git checkout -- FILE` restores the commit), or undo with the exact inverse `sed`. Before restoring, `git diff --stat` should show only the mutant line.
 - Check: after the restore, `git diff HEAD --stat` is empty (change committed) and the test passes.
+
+**Lesson:** `var(--name,fallback)` hides typos. If `--name` was never defined, the browser silently uses the fallback, so nothing looks broken. A token lint that flags raw values inside `var()` fallbacks found `var(--mute,#999)` (meant `--muted`) during #217.

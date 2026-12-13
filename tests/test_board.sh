@@ -66,6 +66,8 @@ elif a[:2] == ["issue", "reopen"]: st["issues"][a[4]]["state"] = "OPEN"
 elif a[0] == "api" and a[1] == "--paginate":  # one issue's comments, --jq '.[] | .body | @json'
     out = "\n".join(json.dumps(x) for x in st.get("icomments", {}).get(a[2].split("/")[-2], []))
 elif a[0] == "api" and "/issues/comments" in a[1]: out = json.dumps(st.get("comments", []))
+elif a[0] == "api" and a[1].rsplit("/", 1)[-1].isdigit():  # one issue, --jq .body
+    out = st["issues"].get(a[1].rsplit("/", 1)[-1], {}).get("body", "")
 json.dump(st, open(S, "w"))
 print(out)
 STUB
@@ -310,5 +312,12 @@ out=$($B move 90 Done 2>&1); rc=$?
 check "QC4 move closed issue to Done: allowed (lint sync)" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Done" ]'
 out=$($B move 90 Done --force 2>&1); rc=$?
 check "QC5 move: unknown flag is a usage error" '[ $rc -eq 2 ]'
+n=$($B add Queued "Reflection: q" | grep -o '#[0-9]*' | head -1 | tr -d '#')
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"][sys.argv[2]]["body"]="Approve?\n\n<!-- ask: yes|no -->"; json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$n"
+out=$($B move "$n" "Waiting on user" 2>&1); rc=$?
+check "46 question only in the issue body, no comments: accepted" '[ $rc -eq 0 ]'
+icomment "$n" "No thanks"
+out=$($B lint 2>&1)
+check "47 body question answered by a comment: lint flags it" '[[ "$out" == *"#$n in [Waiting on user] but asks nothing open"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

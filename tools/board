@@ -121,7 +121,10 @@ def open_question(repo, number):
             return False
         if ASK in body:
             return True
-    return False
+    # No user comment at all: an issue Claude opened as a question
+    # (reflection cards, #271-273) carries the marker in its body.
+    body = gh("api", f"repos/{repo}/issues/{number}", "--jq", ".body")
+    return ASK in body
 
 
 def user_spoke_last(repo, number):
