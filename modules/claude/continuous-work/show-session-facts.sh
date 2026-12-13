@@ -119,10 +119,13 @@ else echo "- Config snapshot: no log yet"; fi
 # without audit.md, changed in the last 6 h (a crashed run never writes
 # audit.md; the age limit stops it showing forever). Read-only (v6 logs
 # are readable by Claude's group). Failed runs: watch-gsu-runs.py.
+# A run.log whose last line is script(1)'s "Script done on ..." has
+# ended (aborted before the audit), so it is not in progress.
 GL=${GSU_LOGROOT:-/var/log/claude-sudo-window}
 for d in "$GL"/[0-9]*-[0-9]*; do
   [ -f "$d/audit.md" ] && continue
   [ -n "$(find "$d/run.log" -mmin -360 2>/dev/null)" ] || continue
+  tail -n 1 "$d/run.log" | grep -q '^Script done on ' && continue
   echo "- gsu run IN PROGRESS: $d (follow it: tail -f $d/run.log;"
   echo "  last: $(tail -n 1 "$d/run.log" | cut -c1-80))"
 done

@@ -218,6 +218,9 @@ gf() { GSU_LOGROOT=$1 PROJECT_DIR=$T/p BOARD_CMD='' SECRETARY_CMD='' sh "$F" < /
 out=$(gf "$G")
 check "G1 live run shown with last line" '[[ "$out" == *"IN PROGRESS: $G/20261209-110000"* && "$out" == *"last: == step 2"* ]]'
 check "G2 finished (audit.md) and stale (>6 h) runs not shown" '[ "$(echo "$out" | grep -c "IN PROGRESS")" = 1 ]'
+mkdir -p "$G/20261209-130000"; printf '== step 1 exit 1\nScript done on 2026-12-09 13:00:05-06:00 [COMMAND_EXIT_CODE="1"]\n' > "$G/20261209-130000/run.log"
+out=$(gf "$G")
+check "G4 aborted run (script(1) done line, no audit.md): not in progress" '[[ "$out" != *"20261209-130000"* && "$out" == *"IN PROGRESS: $G/20261209-110000"* ]]'
 out=$(gf "$T/nogsu")
 check "G3 no log root: no line, still runs" '[[ "$out" != *"IN PROGRESS"* && "$out" == *"SESSION FACTS"* ]]'
 # Memory facts: fake meminfo; fake Claude process name (cwfk + pid).

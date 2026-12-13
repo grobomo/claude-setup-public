@@ -40,6 +40,7 @@ secr 5m    rerun secretary
 ## Order of work
 1. #224 health runner with repair column (needs the user's go on #224).
 2. Restart= and loop guard on all user services (small, any time).
+   Checked 2026-12-12 (`systemctl --user` unit files): only comms-app.service runs long, and it already has `Restart=on-failure` (`RestartSec=30`). The systemd default limit is 5 starts per 10 s (`man systemd-system.conf`: DefaultStartLimitBurst, DefaultStartLimitIntervalSec), and with a 30 s wait it never trips, so a crash loop restarts forever. A tight guard (3 per 300 s) would leave the unit failed with nothing to bring it back, so it ships together with step 1, whose repair column runs `reset-failed` and restarts.
 3. #239 routing, then L1 triage limits (1-4 above).
 
 ## Tests

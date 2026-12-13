@@ -16,6 +16,7 @@ Phase 0 -- decide (no code, 1 week)
 - Name check (trademark search) and a decision record.
 - Gate: user picks A/B/C.
 - The user's answer (#235, 2026-12-12): no hosting (too much work and liability). Install it on the customer's own VPS with the customer's own Anthropic subscription, then train their IT staff to run it with their own Claude. Claude builds the automation to deploy and train new clients. This is A, sold as setup plus training.
+- Second answer (#235, 2026-12-12): "A and C just to see if possible, maybe just for demos at first". So: A first; C only as a demo sandbox (fake data, no Claude or real server access), never hosting real customers.
 
 Phase 1 -- publishable (2-4 weeks, mostly already planned under rule 8)
 - Finish the PII scan, README per module, one install command, docs site (wiki pages are already public).
@@ -24,8 +25,8 @@ Phase 1 -- publishable (2-4 weeks, mostly already planned under rule 8)
 - Gate: a stranger-style install works in under 30 min with no help.
 
 Phase 2 -- demand test (4 weeks, near zero cost)
-- Public repo + a 2 min demo video (phone screen: issue -> Claude builds -> approve gsu run).
-- Post where builders are: r/selfhosted, r/ClaudeAI, Hacker News "Show HN".
+- Public repo + a 2 min demo video (issue -> Claude builds -> approve gsu run), recorded from an emulated phone screen: a headless browser at a phone viewport, showing demo data only (user, #235: "Can you emulate a phone screen instead?").
+- Post where builders are: r/selfhosted, r/ClaudeAI. Hacker News "Show HN" is optional and weak evidence (#187: the user trusts Reddit and Stack Exchange more). Server Fault only for real technical questions.
 - Measure: stars, install count (opt-in ping, off by default), issues from strangers, "would you pay" form.
 - Gate: e.g. 50+ installs or 10+ "would pay" answers. Below that: keep it as a hobby, stop here.
 
@@ -39,7 +40,7 @@ Phase 3 -- first money (only if phase 2 passes)
 
 Phase 4 -- product (only if phase 3 passes)
 - Paid app tier: fleet view, multi-user, hosted phone app relay.
-- Needs: accounts, billing (Stripe), tenant isolation, security review, insurance, maybe a company.
+- Needs: accounts, billing (Stripe), tenant isolation, security review, insurance, maybe a company. No company work before this phase: the goal is side income for now (#235).
 
 ## Risks and how each phase limits them
 - Anthropic ships the same thing: phases 1-2 cost little, so we learn early.
@@ -49,8 +50,8 @@ Phase 4 -- product (only if phase 3 passes)
 
 ## Open questions for the user
 1. Model: answered (A, setup plus training on the customer's server).
-2. Time you want to spend: hobby, side income, or a company?
-3. OK to show your phone screen (no personal data) in a demo video?
+2. Time: answered (side income for now, maybe full time later).
+3. Demo video: answered (emulated phone screen, demo data).
 
 ## Next steps if approved
 Phase 0 decision record, then phase 1 tasks as cards.

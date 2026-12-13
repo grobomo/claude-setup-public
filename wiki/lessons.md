@@ -2341,3 +2341,12 @@ A bind mount with `:Z,U` gave the folder to the container user's sub-uid but kep
 My patch script wrote each replacement as it went. The second anchor matched twice, so it stopped with the file half patched. My first fix then anchored on the wrong function (two functions end with the same lines).
 - Fix: check that every anchor matches exactly once, then write once. Keep a copy of the original, and restore it before trying again.
 - Check: run the tests; 17 failures pointed at the wrong function.
+
+## Lesson: make a test fixture as real as the thing it stands for (#107)
+My first test repo for the exam runner kept the hidden test in the base commit. Real exam items do not (the fix adds the test), so the runner never had to create the test's folder, and that bug stayed hidden. A mutant that skipped placing the hidden test also passed. Once the fixture matched reality, 4 checks failed on the real runner.
+- Fix: build the fixture the way real data looks, then run mutants to see that each check can fail.
+- Check: `bash tests/test_run_worker_exam.sh` (10 ok); each mutant gives at least 1 FAIL.
+
+## Lesson: hidden tests that pin names need the names in the brief (#107)
+The #247 tests check an exact JSON key ("removed") and an audit name ("unreact"), and the fake GitHub answers only one way of solving it. A worker with a correct but different fix would fail. So that exam brief states the interface; it tests following a spec, while the other items test finding the cause.
+- Check: before adding an exam item, read its tests and ask "would another correct fix pass?" If not, name the pinned parts in the brief.

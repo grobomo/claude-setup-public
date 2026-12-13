@@ -48,7 +48,7 @@ Time: claude2 N min / me N min
 Limit %: claude2 N / me N
 Verdict:
 ```
-5. Exam: pick 5 past cards, write hidden tests, run claude2 through it.
+5. Exam. Built 2026-12-12: `tools/run-worker-exam NAME` (tests: `tests/test_run_worker_exam.sh`, 10 checks; mutants: no test overlay, no new-file capture, no worktree cleanup, no folder for a new test). Items live in my home (`~/.local/share/claude-setup/worker-exam/items/`, mode 700), each a past card: base commit, fix commit, brief, hidden test files. The worker gets only the brief and a depth-1 copy of `base` (no remote, so the fix is not in its history); its diff comes back, the fix commit's tests go on top, and they decide. `--check NAME` proves an item discriminates (base fails, fix passes). 5 items: #186, #207, #212, #231 (find-the-cause) and #247 (follow a written interface, since its tests check exact names). Known limit: the worker can still browse the public repo on GitHub; its transcript (`~/exam/*.json` in its home) is kept to check. Results: `results/results.tsv` (pass, seconds, test line).
 6. Weekly signals line on #107; after 20 cards, compare the span prediction with the numbers.
 
 ## Undo

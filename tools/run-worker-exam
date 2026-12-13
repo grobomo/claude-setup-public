@@ -1,0 +1,80 @@
+#!/bin/bash
+# shellcheck disable=SC2015,SC2016  # A&&B||C exits; $ is for the inner shell
+# Run one worker exam item (#107, wiki/plans/claude-oversight.md
+# layer 4). Items live outside any repo the worker can read:
+#   $EXAM/items/NAME/{brief.md,base,fix,tests}
+# The worker gets a clone at `base` and the brief, never the
+# tests. Its diff comes back here, the hidden tests (from `fix`)
+# go on top, and they decide pass/fail.
+#   tools/run-worker-exam NAME          # real run as claude2
+#   tools/run-worker-exam --check NAME  # base fails, fix passes
+# Env: EXAM (default ~/.local/share/claude-setup/worker-exam),
+# EXAM_WORKER_CMD (tests: replaces the claude2 run; gets DIR and
+# BRIEF as $1 $2 and must leave its change in DIR).
+set -u
+E=${EXAM:-${XDG_DATA_HOME:-$HOME/.local/share}/claude-setup/worker-exam}
+here=$(cd "$(dirname "$0")" && pwd)
+check=0; [ "${1:-}" = --check ] && { check=1; shift; }
+[ $# -eq 1 ] || { echo "usage: run-worker-exam [--check] NAME" >&2; exit 2; }
+n=$1; I=$E/items/$n
+[[ $n =~ ^[A-Za-z0-9._-]+$ ]] && [ -s "$I/brief.md" ] ||
+  { echo "run-worker-exam: no item '$n'" >&2; exit 2; }
+base=$(cat "$I/base"); fix=$(cat "$I/fix")
+[[ $base =~ ^[0-9a-f]{40}$ && $fix =~ ^[0-9a-f]{40}$ ]] ||
+  { echo "run-worker-exam: bad base/fix sha" >&2; exit 2; }
+R=$E/repo; git -C "$R" fetch -q origin 2>/dev/null
+stamp=$(date +%Y%m%d-%H%M%S)
+
+# hidden DIR: copy the tests from `fix` into DIR, run the first.
+hidden() {
+  local t
+  while read -r t; do
+    [ -n "$t" ] && mkdir -p "$(dirname "$1/$t")" &&
+      git -C "$R" show "$fix:$t" > "$1/$t"
+  done < "$I/tests"
+  (cd "$1" && timeout 600 bash "$(head -1 "$I/tests")" 2>&1 | tail -1)
+}
+checkout() {  # checkout SHA DIR: a clean checkout
+  rm -rf "$2"; git -C "$R" worktree prune
+  git -C "$R" worktree add -q --detach "$2" "$1"
+}
+
+if [ $check = 1 ]; then
+  W=$E/run/$n-check; checkout "$base" "$W"; b=$(hidden "$W")
+  checkout "$fix" "$W"; f=$(hidden "$W")
+  rm -rf "$W"; git -C "$R" worktree prune
+  echo "$n base: $b"; echo "$n fix:  $f"
+  [[ $f == *"failed 0"* && $b != *"failed 0"* ]]; exit
+fi
+
+W=$E/run/$n-$stamp; mkdir -p "$E/results"
+t0=$(date +%s)
+if [ -n "${EXAM_WORKER_CMD:-}" ]; then
+  checkout "$base" "$W"; $EXAM_WORKER_CMD "$W" "$I/brief.md"
+  diff=$(git -C "$W" diff "$base"; git -C "$W" ls-files -o --exclude-standard -z |
+    xargs -0 -r git -C "$W" diff --no-index /dev/null 2>/dev/null)
+  rm -rf "$W"
+else
+  # depth 1, no remote: the fix commit is not in its history
+  D="exam/$n-$stamp"  # under claude2's home
+  P=$(printf '%s\n\n%s\n\n%s' \
+    "You are claude2, doing a card end to end. The user is away; work alone, ask nothing, finish." \
+    "$(cat "$I/brief.md")" \
+    "Rules: follow CLAUDE.md and the wiki/ rules in this repo. Work in this folder only. Commit on the current branch when done; do not push.")
+  "$here/as-claude2" "exam-$n" bash -lc \
+    'mkdir -p ~/"$2" && cd ~/"$2" && git init -q && git fetch -q --depth 1 "$1" "$3" && git checkout -q -b exam FETCH_HEAD && timeout 3600 claude -p "$4" --output-format json > ~/"$2".json' \
+    _ "https://github.com/$(git -C "$R" remote get-url origin | sed 's#.*github.com/##; s#\.git$##')" "$D" "$base" "$P"
+  diff=$("$here/as-claude2" "exam-$n-diff" bash -lc \
+    'cd ~/"$1" && git add -A && git diff --cached "$2"' _ "$D" "$base")
+fi
+secs=$(( $(date +%s) - t0 ))
+checkout "$base" "$W"
+if [ -z "$diff" ]; then res="no change"
+elif ! printf '%s\n' "$diff" | git -C "$W" apply --whitespace=nowarn -; then res="diff did not apply"
+else res=$(hidden "$W"); fi
+rm -rf "$W"; git -C "$R" worktree prune
+ok=no; [[ $res == *"failed 0"* ]] && ok=yes
+printf '%s\t%s\t%s\tpass=%s\t%ss\t%s\n' "$stamp" "$n" "${EXAM_WORKER:-claude2}" "$ok" "$secs" "$res" |
+  tee -a "$E/results/results.tsv"
+printf '%s\n' "$diff" > "$E/results/$n-$stamp.diff"
+[ $ok = yes ]
