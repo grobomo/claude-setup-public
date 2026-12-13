@@ -2157,7 +2157,7 @@ input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:va
 #newbox input,#newbox textarea,#newbox select{width:100%;font-size:1em;margin:.3em 0;padding:.5em;box-sizing:border-box}
 #newbox label{display:block;margin:.4em 0}#newbox label[hidden]{display:none}textarea{width:100%;font-size:1em;box-sizing:border-box}
 .pend{opacity:.6}.c{white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.5em 0}.claude{background:var(--chat)}/* #216: popup comments = chat bubbles (#137); conv keeps --claude */
-body.conv #modal{background:var(--bg)}#setmodal{z-index:11}/* #211: over the issue header (tie, later in page); #142: ? stays on top (added last) */
+body.conv #modal{background:var(--bg)}#setmodal{z-index:11}/* #211: over the issue header (tie, later in page); #142: ? stays on top (added last) */#newmodal{z-index:11}/* #269: same for the new issue form (help.js adds it before ?) */
 body.conv:has(#modal:not([hidden])) h1{position:fixed;top:0;left:0;right:0;margin:0;z-index:11}
 body.conv #box{inset:var(--hh,2.6em) 0 0 0;border-radius:0;animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
@@ -2638,7 +2638,7 @@ var pm=mk("button","cpmin","_");pan.hidden=true;
 pm.title="Minimize";ph.appendChild(mk("b","","Receptionist"));ph.appendChild(pm);pan.appendChild(ph);
 var nm=mk("div","newmodal"),sent=mk("div","sent","Sent");nm.hidden=true;sent.hidden=true;
 nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="3" placeholder="Details (optional)"></textarea><label id="npagel" hidden><input type="checkbox" id="npage" checked><span>Attach this page (<span id="npagen"></span>)</span></label><label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture</span></button><input id="npicf" type="file" accept="image/*" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
-[q,menu,pan,nm,sent].forEach(function(e){B.appendChild(e)});B.classList.add("hashelp");
+[nm,q,menu,pan,sent].forEach(function(e){B.appendChild(e)})/* #269: nm first: ? and chat stay above it */;B.classList.add("hashelp");
 if(hi&&!B.classList.contains("chat"))hi.appendChild(tab);
 // #215 v2: "?" stays fixed (above sheets, #142/#211) but its center
 // follows the title icons' center; x hides the chat button until

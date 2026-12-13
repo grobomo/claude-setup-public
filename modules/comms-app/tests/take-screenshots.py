@@ -1647,6 +1647,38 @@ def oldest_unread(browser):
     case("", "] m6")        # all unread (never opened): first Claude
     case("8146", None)      # nothing unread: bottom, as before
 
+def newform_close(browser):
+    """#269: conv view (default), an issue open, "?" -> feedback:
+    the new issue form's X must not sit under the pinned title bar
+    (#208: fixed, z-index 11). Big text (27px) makes the bar tall.
+    Points near every corner of the X (20% in: rounded
+    corners do not hit) must hit the X itself, and a tap closes
+    the form."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US", timezone_id="America/Chicago")
+    ctx.add_init_script("localStorage.setItem('textsize','27')")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"269: {e}"))
+    page.goto(base + "/")
+    page.click("#list li:not(.grp):has-text('needs you')")
+    page.wait_for_selector("#modal", state="visible")
+    page.click("#help"); page.click("#hfeed")
+    page.wait_for_selector("#newmodal", state="visible")
+    hits = page.evaluate("""()=>{var x=document.getElementById('newclose'),
+      r=x.getBoundingClientRect(),o=[];
+      [[.2,.2],[.8,.2],[.5,.5],[.2,.8],[.8,.8]].forEach(function(p){
+        var e=document.elementFromPoint(r.left+p[0]*r.width,
+          r.top+p[1]*r.height);
+        o.push(e&&x.contains(e)?'x':(e?(e.id||e.tagName):'none'))});
+      return o}""")
+    snap_page(page, "23-newform-close-269")
+    if any(h != "x" for h in hits):
+        fail(f"#269 new issue X covered: {hits}")
+    page.click("#newclose", timeout=5000)
+    if not page.is_hidden("#newmodal"):
+        fail("#269 X did not close the new issue form")
+    ctx.close()
+
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
     for mode in ("light", "dark"):
@@ -1677,6 +1709,10 @@ with sync_playwright() as p:
         oldest_unread(browser)
     except Exception as e:
         fail(f"#257: stopped: {str(e)[:400]}")
+    try:
+        newform_close(browser)
+    except Exception as e:
+        fail(f"#269: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:
