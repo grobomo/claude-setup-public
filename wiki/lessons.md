@@ -2611,3 +2611,7 @@ history files and the dated symlinks.
 - Check: after the restore, `git diff HEAD --stat` is empty (change committed) and the test passes.
 
 **Lesson:** `var(--name,fallback)` hides typos. If `--name` was never defined, the browser silently uses the fallback, so nothing looks broken. A token lint that flags raw values inside `var()` fallbacks found `var(--mute,#999)` (meant `--muted`) during #217.
+
+**Lesson: "near-identical" style merges can break layout (#217).** Merging the chat label's 0.7em into the 0.75em token added about 3px to the header. On a 390px phone that wrapped "Claude todo" to two lines, and the taller header covered the thread's back button. Unit tests passed, but the CI screenshot run failed (`#close` click timeout). Check: never treat a visual refactor as done until the screenshot job is green. Keep the old value as its own token when a merged value sits in a tight row.
+
+**Lesson: visual checks that run only after the push land bugs on main (#217 self-review).** #217 took 3 ships. Two were refused before any push: a wrong RCA line format, and an edit made while the ship ran. One pushed a header bug that only the CI screenshot job could see. Root cause: no screenshot run before the push. Until that exists, ship a visual change on its own, then wait for take-screenshots to pass before building on it.
