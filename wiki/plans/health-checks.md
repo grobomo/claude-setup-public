@@ -36,5 +36,8 @@ User timer only, no root, no new packages. Logged in the server changelog.
 ## Undo
 `systemctl --user disable --now run-health-checks.timer`; delete the module.
 
+## Auto-fix (promised on #224)
+When a check names a user service that failed, restart it once, check again, and post only if it still fails. Never more than one restart per state change; no root.
+
 ## Open
 - Should a fail -> ok recovery post too, or only failures? Default: both (one line each).

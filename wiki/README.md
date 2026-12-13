@@ -220,6 +220,7 @@ Plans
 - [Summarize a link on long press (#220)](plans/summarize-link.md) -- proposed
 - [Rename sudo window to gsu run (#227)](plans/gsu-run-rename.md) -- phase 1 done
 - [Issue process alignment (#245)](plans/issue-process-alignment.md) -- proposed
+- [Sell as a product (#235)](plans/sell-as-product.md) -- proposed
 - [Updates feed with an account manager (#233)](plans/updates-feed.md) -- approved, building
 
 Research

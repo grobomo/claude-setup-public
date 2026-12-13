@@ -227,6 +227,11 @@ check "R5 react on a comment: posted to its reactions URL" '[ "$out" = 200 ] && 
 out=$(rp "{\"n\":2,\"id\":\"body\",\"content\":\"+1\",\"token\":\"$TOK\"}")
 check "R6 react on the issue text: issue reactions URL" '[ "$out" = 200 ] && grep -q "repos/o/r/issues/2/reactions" "$POSTED"'
 check "NB1 new-issue details box 3 rows: Create fits with the Project row (#176)" 'curl -s $U/help.js | grep -q "<textarea id=\"nbody\" rows=\"3\""'
+rm -f "$POSTED"; out=$(rp "{\"n\":2,\"id\":777,\"content\":\"+1\",\"token\":\"$TOK\"}")
+check "R7 #247 tap a reaction I already added: removed (DELETE its id)" '[ "$out" = 200 ] && grep -q "\"DELETE\", \"repos/o/r/issues/comments/777/reactions/55\"" "$POSTED"'
+rm -f "$POSTED"; out=$(curl -s -H 'Content-Type: application/json' -d "{\"n\":2,\"id\":\"body\",\"content\":\"heart\",\"token\":\"$TOK\"}" $U/api/react)
+check "R8 #247 new reaction: added, nothing deleted" '[ "$out" = "{\"ok\": true, \"removed\": false}" ] && ! grep -q DELETE "$POSTED"'
+check "R9 #247 GitHub 200 vs 201 decides, audited as unreact" 'grep -q "\"unreact\"" "$T/st/app-audit.jsonl"'
 check "RI1 reaction count shows at once, undone on failure (#184)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'react(c.id,r[0],b,r[1])'"'"'* && "$J" == *'"'"'if(w!="on"){b.className="on";b.textContent=e+" "+((+o.split(" ")[1]||0)+1)}'"'"'* && "$J" == *'"'"'if(!r.ok)throw r.status;open_(cur,undefined,st)}).catch(function(x){'"'"'* && "$J" == *'"'"'b.className=w;b.textContent=o;'"'"'* ]]'
 check "R8 all 8 reactions under each comment; answer buttons colored green/browns (#236)" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:var(--mid)}#ask .no{background:var(--no)}" && [ "$(curl -s $U/app.css | grep -o "#93602f" | wc -l)" = 1 ] && ! curl -s $U/app.css | grep -q a8862a'
 # #102: "..." menu: edit/delete own messages only

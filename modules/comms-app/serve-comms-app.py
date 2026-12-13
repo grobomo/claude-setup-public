@@ -207,10 +207,13 @@ def wiki_file(rel):
     return full if os.path.splitext(full)[1] in WIKI_TYPES else None
 
 
-def gh(*args, data=None):
+def gh(*args, data=None, status=False):
     """gh api ARGS. data: a JSON body sent on stdin (--input -), not
     as an argument: one argument may hold at most 128 KiB
-    (MAX_ARG_STRLEN), too small for a long reply (#207)."""
+    (MAX_ARG_STRLEN), too small for a long reply (#207).
+    status=True (#247): `gh api -i`; returns (HTTP status, body)."""
+    if status:
+        args = ("-i", *args)
     if data is not None:
         args = (*args, "--input", "-")
     if "-X" in args:  # a write: the cached issue list may be stale (#86)
@@ -220,6 +223,13 @@ def gh(*args, data=None):
                        input=None if data is None else json.dumps(data))
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:200])
+    if status:  # "HTTP/2.0 200 OK", headers, blank line (CRLF), body
+        head, _, body = r.stdout.replace("\r\n", "\n").partition("\n\n")
+        try:
+            code = int(head.split()[1])
+        except (IndexError, ValueError):
+            raise RuntimeError("no HTTP status from gh api -i")
+        return code, json.loads(body or "null")
     return json.loads(r.stdout or "null")
 
 
@@ -2820,12 +2830,19 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(400, '{"error":"bad reaction"}')
             url = (f"repos/{REPO}/issues/{num}/reactions" if cid == "body"
                    else f"repos/{REPO}/issues/comments/{cid}/reactions")
+            # #247: GitHub answers 200 (not 201) when this account
+            # already added that reaction (docs.github.com/en/rest/
+            # reactions); then a second tap takes it back. Only this
+            # app adds reactions, so "already added" means the user's.
             try:
-                gh("-X", "POST", url, "-f", "content=" + what)
+                code, res = gh("-X", "POST", url, "-f", "content=" + what, status=True)
+                rid = res.get("id") if code == 200 and isinstance(res, dict) else None
+                if type(rid) is int:
+                    gh("-X", "DELETE", f"{url}/{rid}")
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
-            self.audit("react", num)
-            return self.out(200, '{"ok":true}')
+            self.audit("unreact" if rid else "react", num)
+            return self.out(200, json.dumps({"ok": True, "removed": bool(rid)}))
         text, num = str(d.get("text", "")).strip(), d.get("n")
         if not text or not isinstance(num, int) or is_claude(text):
             return self.out(400, '{"error":"empty"}')

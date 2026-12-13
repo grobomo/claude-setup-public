@@ -12,6 +12,10 @@ if "--input" in a and "/contents/" in a[a.index("-X") + 2]:  # #80: sketch uploa
     print(json.dumps({"content": {"html_url": "https://github.com/p/q/blob/main/" + a[a.index("-X") + 2].split("/contents/")[1]}})); sys.exit(0)
 if "-X" in a:
     open(os.environ["POSTED"], "a").write(json.dumps(a) + "\n")
+    if "-i" in a:  # #247: create reaction; "+1" is already mine
+        old = "content=+1" in a
+        print(("HTTP/2.0 200 OK" if old else "HTTP/2.0 201 Created") + "\r\nX-A: b\r\n\r\n"
+              + json.dumps({"id": 55 if old else 56})); sys.exit(0)
     if "issue_field_values[][value]=P4" in a: sys.exit(1)  # #134: field write fails
     print('{"number": 99}' if a[a.index("-X") + 2] == "repos/o/r/issues" else "{}"); sys.exit(0)
 p = a[0]

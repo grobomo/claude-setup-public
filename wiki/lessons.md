@@ -2336,3 +2336,8 @@ A bind mount with `:Z,U` gave the folder to the container user's sub-uid but kep
 ## Whole-page string checks break on every insert (#233)
 
 **Lesson:** Adding the Updates bell and view failed 6 old checks (SR2, CS2, RE6-8). They pinned long exact runs of markup, so any new element in between broke them, even though nothing they cared about changed. When a check fails after an insert, first ask "did the behaviour break, or only the pinned string?", then pin the new markup on purpose. Also: the app's CSS is served at /app.css, not inside the page, so a CSS check against the page HTML can never pass. Check: `curl -s $U/app.css | grep -c RULE`.
+
+## Lesson: a patch script must check every anchor before writing (#247)
+My patch script wrote each replacement as it went. The second anchor matched twice, so it stopped with the file half patched. My first fix then anchored on the wrong function (two functions end with the same lines).
+- Fix: check that every anchor matches exactly once, then write once. Keep a copy of the original, and restore it before trying again.
+- Check: run the tests; 17 failures pointed at the wrong function.
