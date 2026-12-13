@@ -526,6 +526,7 @@ def shots(page, mode):
     page.route("**/api/list*", w2); page.route("**/api/status*", st2)
     page.reload(); page.wait_for_selector("#nowl li[data-w=claude2]")
     page.wait_for_selector("#cstat .cb[data-w=claude2]")
+    page.wait_for_timeout(1500)  # reload "drop" ends, all rows in place
     g = page.evaluate("""['#nowl li[data-w=claude2]',
       '#cstat .cb[data-w=claude2]','#cstat .cb[data-w=claude]',
       '#list li:not([data-w])'].map(q=>{var e=document.querySelector(q),
