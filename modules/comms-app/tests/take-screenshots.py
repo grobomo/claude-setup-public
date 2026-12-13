@@ -41,15 +41,16 @@ def shots(page, mode):
         if vis and hb["x"] - (cb["x"] + cb["width"]) < 6:
             fail(f"#215 ? overlaps chat on {where}: {hb} {cb}")
     def chat_by_help(where):
-        # #217: the chat button sits just left of "?" on every page
-        # (it floated mid-row on sub-pages): gap at most 32 px.
-        if not page.is_visible("#chattab"):
-            return  # hidden by design (live view, setting off)
-        hb = page.locator("#help").bounding_box()
-        cb = page.locator("#chattab").bounding_box()
-        gap = hb["x"] - (cb["x"] + cb["width"])
-        if not 0 <= gap <= 32:
-            fail(f"#217 chat not beside ? on {where}: gap {gap:.0f}")
+        # #217: the last title icon (chat; + on the chat page) sits
+        # just left of "?" on every page: not mid-row (sub-pages
+        # floated it), not under "?" (gap at least 0, at most 32).
+        gap = page.evaluate("""(()=>{let h=document.getElementById(
+          'help').getBoundingClientRect(),v=[...document.querySelectorAll(
+          '#hicons>*')].filter(e=>e.offsetParent);if(!v.length)return null;
+          let b=v[v.length-1].getBoundingClientRect();
+          return h.left-b.right})()""")
+        if gap is not None and not 0 <= gap <= 32:
+            fail(f"#217 title icon not beside ? on {where}: gap {gap:.0f}")
     page.goto(base + "/")
     page.wait_for_selector("#list li")
     snap("1-list")
@@ -1352,8 +1353,7 @@ def shots(page, mode):
         # #215: chat button in the title row everywhere but on the chat page
         if page.locator("h1 #chattab").count() != (0 if p == "chat" else 1):
             fail(f"#215 chat button on /{p}: {page.locator('h1 #chattab').count()}")
-        if p != "chat":
-            chat_by_help(p)
+        chat_by_help(p)
         if p == "stats":
             hq_align("stats"); snap("19-stats-title")
     # #177 (827): an issue link in the activity log opens that
