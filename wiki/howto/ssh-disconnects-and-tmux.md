@@ -58,3 +58,5 @@ tmux new -s main       # start, then run claude inside
 tmux attach -t main    # after reconnecting
 # Ctrl+b then d        # detach on purpose
 ```
+
+For the manager Claude (continuous work) do not start `claude` in tmux by hand: run `start-work` instead. It takes the watchdog's lock and session `work`, so the watchdog and the manager-down alarm see it (#305, [README](../../modules/claude/continuous-work/README.md)).
