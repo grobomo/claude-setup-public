@@ -6,10 +6,12 @@
 # The worker gets a clone at `base` and the brief, never the
 # tests. Its diff comes back here, the hidden tests (from `fix`)
 # go on top, and they decide pass/fail.
-#   tools/run-worker-exam NAME          # real run as claude2
+#   tools/run-worker-exam NAME          # real run as a worker
 #   tools/run-worker-exam --check NAME  # base fails, fix passes
 # Env: EXAM (default ~/.local/share/claude-setup/worker-exam),
-# EXAM_WORKER_CMD (tests: replaces the claude2 run; gets DIR and
+# EXAM_WORKER (claude2..9, default claude2; the user who sits
+# the exam, #275 more-workers step 1),
+# EXAM_WORKER_CMD (tests: replaces the worker run; gets DIR and
 # BRIEF as $1 $2 and must leave its change in DIR).
 set -u
 E=${EXAM:-${XDG_DATA_HOME:-$HOME/.local/share}/claude-setup/worker-exam}
@@ -24,6 +26,9 @@ base=$(cat "$I/base"); fix=$(cat "$I/fix")
   { echo "run-worker-exam: bad base/fix sha" >&2; exit 2; }
 R=$E/repo; git -C "$R" fetch -q origin 2>/dev/null
 stamp=$(date +%Y%m%d-%H%M%S)
+wk=${EXAM_WORKER:-claude2}
+[[ $wk =~ ^claude[2-9]$ ]] ||
+  { echo "run-worker-exam: bad EXAM_WORKER '$wk'" >&2; exit 2; }
 
 # hidden DIR: copy the tests from `fix` into DIR, run the first.
 hidden() {
@@ -56,15 +61,15 @@ if [ -n "${EXAM_WORKER_CMD:-}" ]; then
   rm -rf "$W"
 else
   # depth 1, no remote: the fix commit is not in its history
-  D="exam/$n-$stamp"  # under claude2's home
+  D="exam/$n-$stamp"  # under the worker's home
   P=$(printf '%s\n\n%s\n\n%s' \
-    "You are claude2, doing a card end to end. The user is away; work alone, ask nothing, finish." \
+    "You are $wk, doing a card end to end. The user is away; work alone, ask nothing, finish." \
     "$(cat "$I/brief.md")" \
     "Rules: follow CLAUDE.md and the wiki/ rules in this repo. Work in this folder only. Commit on the current branch when done; do not push.")
-  "$here/as-claude2" "exam-$n" bash -lc \
+  "$here/as-worker" "$wk" "exam-$n" bash -lc \
     'mkdir -p ~/"$2" && cd ~/"$2" && git init -q && git fetch -q --depth 1 "$1" "$3" && git checkout -q -b exam FETCH_HEAD && timeout 3600 claude -p "$4" --output-format json > ~/"$2".json' \
     _ "https://github.com/$(git -C "$R" remote get-url origin | sed 's#.*github.com/##; s#\.git$##')" "$D" "$base" "$P"
-  diff=$("$here/as-claude2" "exam-$n-diff" bash -lc \
+  diff=$("$here/as-worker" "$wk" "exam-$n-diff" bash -lc \
     'cd ~/"$1" && git add -A && git diff --cached "$2"' _ "$D" "$base")
 fi
 secs=$(( $(date +%s) - t0 ))
@@ -74,7 +79,7 @@ elif ! printf '%s\n' "$diff" | git -C "$W" apply --whitespace=nowarn -; then res
 else res=$(hidden "$W"); fi
 rm -rf "$W"; git -C "$R" worktree prune
 ok=no; [[ $res == *"failed 0"* ]] && ok=yes
-printf '%s\t%s\t%s\tpass=%s\t%ss\t%s\n' "$stamp" "$n" "${EXAM_WORKER:-claude2}" "$ok" "$secs" "$res" |
+printf '%s\t%s\t%s\tpass=%s\t%ss\t%s\n' "$stamp" "$n" "$wk" "$ok" "$secs" "$res" |
   tee -a "$E/results/results.tsv"
 printf '%s\n' "$diff" > "$E/results/$n-$stamp.diff"
 [ $ok = yes ]

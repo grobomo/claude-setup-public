@@ -6,8 +6,9 @@
 
 One run (the wake timer calls it before the router):
 1. Off switch L1_DISPATCH=0 or STOP-ALL -> nothing.
-2. Candidates: open cards in Queued without the worker-ok label,
-   board order (priority, pinned, number).
+2. Candidates: open cards in Queued, worker-ok ones first (a card
+   labelled by hand still needs a Brief, #275), then board order
+   (priority, pinned, number).
 3. A card is skipped while STATE/dispatch/N holds the hash of its
    current title + body: a "no" is not asked again until the card
    changes.
@@ -121,10 +122,12 @@ def main(argv):
         print(f"dispatch: list failed: {e}", file=sys.stderr)
         return 1
     text = {i["number"]: i for i in issues}
+    # #275: labelled cards are included (one labelled by hand has no
+    # Brief yet, so it cannot start) and go first: a worker waits
     pool = [c for c in cards if c.get("status") == "Queued"
-            and c.get("state") == "OPEN" and LABEL not in c.get("labels", [])
-            and c["number"] in text]
-    pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
+            and c.get("state") == "OPEN" and c["number"] in text]
+    pool.sort(key=lambda x: (LABEL not in x.get("labels", []),
+                             x.get("prio", 3), not x.get("pin"), x["number"]))
     todo = []
     for c in pool:
         n = c["number"]

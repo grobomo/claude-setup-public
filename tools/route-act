@@ -30,20 +30,63 @@ repo() {
 worker() {
   [[ ${1:-} =~ ^[a-z0-9]+$ ]] || usage
 }
-# status N W: task line first, then the step line (sync-now
-# reads .json for freshness, then .task for the number).
+# status N W [start]: task line first, then the step line
+# (sync-now reads .json for freshness, then .task for the
+# number). #275: the worker's own lines (its status hook and
+# tools/doing, in WORKER_STATUS_DIR) are copied when fresh, so
+# a placeholder never hides real progress. Without them:
+# "start" says the card is starting; a refresh says honestly
+# how long the worker has been quiet.
 status() {
   mkdir -p -m 700 "$S" || exit 1
-  python3 -I - "$S" "$1" "$2" <<'PY' || exit 1
+  W_DIR=${WORKER_STATUS_DIR:-/home/$2/.local/state/claude-setup/status}
+  python3 -I - "$S" "$1" "$2" "$W_DIR" "${3:-}" <<'PY' || exit 1
 import json, os, sys, time
-d, n, w = sys.argv[1:]
+d, n, w, wd, start = sys.argv[1:]
 t = int(time.time())
-for ext, obj in ((".task", {"time": t, "task": f"#{n} {w}: working on the card"}),
-                 (".json", {"name": w, "time": t, "text": "Working on the card"})):
+
+
+def load(ext):
+    try:
+        with open(os.path.join(wd, w + ext), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save(ext, obj):
     p = os.path.join(d, w + ext)
     with open(p + ".tmp", "w") as f:
         json.dump(obj, f)
     os.replace(p + ".tmp", p)
+
+
+step, task = load(".json"), load(".task")
+try:
+    st = int(step.get("time", 0))
+except (TypeError, ValueError):
+    st = 0
+mine = str(task.get("task", "")).startswith(f"#{n} ")
+if start:
+    save(".task", {"time": t, "task": f"#{n} Starting the card"})
+    save(".json", {"name": w, "time": t,
+                   "text": "Reading the card and its plan"})
+elif t - st <= 600 and step.get("text"):
+    if mine:
+        save(".task", {"time": int(task.get("time", t)),
+                       "task": task["task"]})
+    save(".json", {"name": w, "time": st, "text": step["text"]})
+else:
+    try:
+        with open(os.path.join(d, w + ".json"), encoding="utf-8") as f:
+            if t - int(json.load(f)["time"]) <= 600:
+                sys.exit(0)  # my line is still fresh (start)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    m = (t - st) // 60 if st else 0
+    save(".json", {"name": w, "time": t, "text":
+                   f"No new step for {m} min" if st else
+                   "Working; no step reported yet"})
 PY
 }
 case $act in
@@ -64,7 +107,7 @@ case $act in
     "$BOARD" move "$n" "$3" ;;
   now)
     [ $# -eq 3 ] || usage; worker "$3"
-    status "$n" "$3"
+    status "$n" "$3" start
     "$BOARD" agent "$n" "$3" || exit 1
     "$BOARD" sync-now ;;
   status)

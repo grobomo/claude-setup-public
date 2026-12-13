@@ -34,7 +34,8 @@ exits quietly, flock):
      set. After 2: one note on the card. A fix run that ends with
      the PR closed or merged frees the row (not a failure).
 2. If the 5-hour or weekly limit is high, stop here (retry later).
-3. Each worker with no open row gets the top Queued card (board
+3. Each worker with no running row and fewer than
+   ROUTE_MAX_OPEN_PRS (3) PRs in review gets the top Queued card (board
    order: priority, pinned, number) that has the label worker-ok
    and no route yet. The row (UNIQUE card) is written before the
    worker starts.
@@ -315,6 +316,10 @@ class Router:
         if head == fhead and now - last < FIX_GAP:
             print(f"#{card} {worker}: fix run {n} ended < {FIX_GAP // 60} min ago, same head; waiting")
             return
+        if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
+                          (worker,)).fetchone():  # #275: one process per worker
+            print(f"#{card} {worker}: PR needs a fix; worker busy, next run")
+            return
         why = limits_high(now)
         if why or os.path.exists(stop_file()):
             print(f"#{card} {worker}: PR needs a fix; not now ({why or 'STOP-ALL set'})")
@@ -412,13 +417,22 @@ class Router:
         self.sweep()
 
     def assign(self, cards, now):
-        busy = {w for (w,) in self.c.execute("SELECT worker FROM routes")}
+        # #275: only a running process makes a worker busy; a PR that
+        # waits for my review does not, up to ROUTE_MAX_OPEN_PRS each
+        busy = {w for (w,) in self.c.execute(
+            "SELECT worker FROM routes WHERE state='running'")}
+        cap = int(env("ROUTE_MAX_OPEN_PRS", "3"))
+        waiting = dict(self.c.execute(
+            "SELECT worker, count(*) FROM routes WHERE state='review' GROUP BY worker"))
         taken = {n for (n,) in self.c.execute("SELECT card FROM routes")}
         pool = [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
                 and LABEL in x.get("labels", []) and x["number"] not in taken | self.freed]
         pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
         for w in self.workers:
             if w in busy:
+                continue
+            if waiting.get(w, 0) >= cap:
+                print(f"{w}: {waiting[w]} PRs wait for my review (cap {cap}); no new card")
                 continue
             if not pool:
                 print(f"{w}: idle, no worker-ok card in Queued")
@@ -461,7 +475,8 @@ class Router:
         # route-act is idempotent: if this fails, the status
         # refresh in check() repairs Now on the next run.
         self.act("now", n, w)
-        self.act("note", n, f"{w} took this card")
+        # no "took this card" comment (#267): routine noise; the board
+        # (Now) and the app's status row already show who has the card
         return True
 
 

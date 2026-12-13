@@ -43,6 +43,11 @@ echo "$fix" > "$I/base"; "$X" --check add >/dev/null 2>&1; rc=$?
 [ $rc = 1 ] && ok "--check: item that does not discriminate -> 1" || no "nondisc ($rc)"
 "$X" ../etc >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad item name -> 2" || no "name ($rc)"
+# #275: any worker sits the exam; the name is checked
+o=$(EXAM_WORKER=claude3 run good)
+[[ $(tail -1 "$EXAM/results/results.tsv") == *$'\tclaude3\t'* ]] && ok "EXAM_WORKER=claude3 recorded" || no "worker ($o)"
+EXAM_WORKER='root' run good >/dev/null; rc=$?
+[ $rc = 2 ] && ok "bad EXAM_WORKER -> 2" || no "bad worker ($rc)"
 echo nope > "$I/base"; "$X" add >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad sha -> 2" || no "sha ($rc)"
 [ -z "$(git -C "$EXAM/repo" worktree list | sed 1d)" ] && ok "no worktrees left" || no "worktrees"

@@ -84,7 +84,7 @@ reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")" "$(card 7 Queue
 r
 chk "A1 idle worker gets top worker-ok card (prio)" '[[ $OUT == *"claude2: gets #6"* ]] && [[ $LOG == *"start claude2 6"* ]]'
 chk "A2 unlabelled card never routed" '[[ $LOG != *" 7"* ]]'
-chk "A3 card to Now (status line) + noted" '[[ $LOG == *"act now 6 claude2"* && $LOG == *"act note 6 claude2 took"* && $LOG != *"move 6 Now"* ]]'
+chk "A3 card to Now (status line), no routine note (#267)" '[[ $LOG == *"act now 6 claude2"* && $LOG != *"act note 6"* && $LOG != *"move 6 Now"* ]]'
 chk "A4 row written running" '[ "$(rows)" = "6:claude2:running" ]'
 cards "$(card 5 Queued 3 "$W")" "$(card 6 Now 1 "$W")"; r
 chk "A5 busy worker gets nothing more" '[ "$(grep -c "^start" "$T/log")" = 1 ]'
@@ -132,10 +132,20 @@ EOF
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 9 Queued 3 "$W")"; r
 cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 3 "$W")"
 rm -rf "$T/proc/45"; echo '[{"number":12,"state":"OPEN","url":"u12"}]' >"$T/prs/5"; : >"$T/log"; r
-chk "C1 done + PR -> review, worker stays busy" '[ "$(rows)" = "5:claude2:review" ] && [[ $LOG != *start* ]]'
+# #275: a PR waiting for my review does not keep the worker idle
+chk "C1 done + PR -> review, same run takes next card" '[ "$(rows)" = "5:claude2:review 9:claude2:running" ] && [[ $LOG == *"start claude2 9"* ]]'
 echo '[{"number":12,"state":"CLOSED","url":"u12"}]' >"$T/prs/5"
-cards "$(card 5 Verify 3 "$W")" "$(card 9 Queued 3 "$W")"; r
-chk "C2 PR closed -> worker free, next card" '[ "$(rows)" = "9:claude2:running" ]'
+cards "$(card 5 Verify 3 "$W")" "$(card 9 Now 3 "$W")"; : >"$T/log"; r
+chk "C2 PR closed -> review row freed, run kept" '[ "$(rows)" = "9:claude2:running" ] && [[ $LOG != *"start"* ]]'
+# #275: cap on PRs waiting for my review (ROUTE_MAX_OPEN_PRS)
+reset; cards "$(card 9 Queued 3 "$W")"; r; : >"$T/log"
+sql "update routes set state='review'"
+for n in 6 7 9; do echo '[{"number":1'$n',"state":"OPEN","url":"u1'$n'"}]' >"$T/prs/$n"; done
+for n in 6 7; do sql "insert into routes (card,worker,state,started) select $n,worker,'review',started from routes where card=9"; done
+cards "$(card 6 Verify 3 "$W")" "$(card 7 Verify 3 "$W")" "$(card 9 Verify 3 "$W")" "$(card 4 Queued 3 "$W")"; r
+chk "C2b 3 PRs in review -> no new card" '[[ $OUT == *"3 PRs wait for my review"* ]] && [[ $LOG != *start* ]]'
+cards "$(card 6 Verify 3 "$W")" "$(card 7 Verify 3 "$W")" "$(card 9 Verify 3 "$W")" "$(card 4 Queued 3 "$W")"; ROUTE_MAX_OPEN_PRS=4 r
+chk "C2c cap 4 -> new card starts" '[[ $LOG == *"start claude2 4"* ]]'
 
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; r
@@ -291,6 +301,11 @@ chk "G19 DECISION from a fix run -> ask + free" '[[ $LOG == *"act ask 5 claude2 
 
 review ""; printf '[{"number":11,"state":"OPEN","url":"u11","head":"x","fix":"ci: a"},{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":""}]' >"$T/prs/5"; r
 chk "G20 only the route's own PR counts" '[[ $LOG != *start* ]] && [ -z "$(fx)" ]'
+# #275: a fix run waits while the worker runs another card
+review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 3 "$W")"
+sql "update routes set state='running' where card=5"; rm -rf "$T/proc/45"
+pr5 OPEN h1 ""; r; pr5 OPEN h1 "ci: build"; : >"$T/log"; r
+chk "G21 worker busy -> fix waits, no 2nd process" '[[ $OUT == *"worker busy"* ]] && [[ $LOG != *"--fix"* ]] && [[ $(rows) == *"9:claude2:running"* ]]'
 
 # V: shadow auto-review of a green worker PR (plan step 3b-0)
 rv() { python3 -I -c 'import sqlite3,sys
@@ -392,5 +407,13 @@ chk "P15 gh output >128 KiB -> still parsed" \
   '[ $RC = 0 ] && [ $(wc -c <"$T/gh.json") -gt 131072 ] && [[ $OUT == "[{\"number\": 18,"* ]]'
 rm -f "$T/gh.json"
 
+# #275: 3 workers, 3 worker-ok cards -> one distinct card each,
+# top priority first; a 4th card waits (no double booking)
+reset; cards "$(card 21 Queued 1 "$W")" "$(card 22 Queued 2 "$W")" "$(card 23 Queued 3 "$W")" "$(card 24 Queued 4 "$W")"
+ROUTE_WORKERS="claude2 claude3 claude4" r
+chk "M1 3 workers each get one card" '[[ $LOG == *"start claude2 21"* && $LOG == *"start claude3 22"* && $LOG == *"start claude4 23"* && $LOG != *" 24"* ]]'
+chk "M2 3 rows running" '[ "$(rows)" = "21:claude2:running 22:claude3:running 23:claude4:running" ]'
+ROUTE_WORKERS="claude2 claude3 claude4" r
+chk "M3 second run: all busy, nothing new" '[ "$(grep -c "^start" "$T/log")" = 3 ]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

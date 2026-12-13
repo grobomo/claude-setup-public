@@ -29,12 +29,12 @@ export CARDS_CMD="cat $T/cards.json" DISPATCH_CMD="$T/disp dispatch"
 unset L1_DISPATCH DISPATCH_PER_RUN
 run() { rm -f "$T/disp.log"; out=$(python3 -I "$S" "$@" 2>&1); rc=$?; }
 sent() { tr '\n' ' ' < "$T/disp.log" 2>/dev/null; }
-# cards: 5 Queued P2; 6 Queued P1; 7 Queued has label; 8 Now;
+# cards: 5 Queued P2; 6 Queued P1; 7 Review; 8 Now;
 # 9 Queued closed; 10 Queued P2 pinned
 cat > "$T/cards.json" <<'EOF'
 [{"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":[]},
  {"number":6,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["ui"]},
- {"number":7,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["worker-ok"]},
+ {"number":7,"status":"Review","prio":1,"pin":false,"state":"OPEN","labels":["worker-ok"]},
  {"number":8,"status":"Now","prio":1,"pin":false,"state":"OPEN","labels":[]},
  {"number":9,"status":"Queued","prio":1,"pin":false,"state":"CLOSED","labels":[]},
  {"number":10,"status":"Queued","prio":2,"pin":true,"state":"OPEN","labels":[]}]
@@ -73,6 +73,7 @@ mkdir -p "$T/st"; touch "$T/st/STOP-ALL"; run; rm "$T/st/STOP-ALL"
 check "Q13 STOP-ALL: nothing" '[ $rc = 0 ] && [ ! -e "$T/disp.log" ]'
 DISPATCH_PER_RUN=0 run
 check "Q14 per-run 0: nothing" '[ ! -e "$T/disp.log" ]'
+
 DISPATCH_PER_RUN=junk run
 check "Q15 bad per-run: default 2" '[ "$(sent)" = "dispatch #6 dispatch #10 " ]'
 rm -rf "$T/st/dispatch"; touch "$T/gh.fail"; run; rm "$T/gh.fail"
@@ -81,5 +82,14 @@ exec 9> "$T/st/dispatch.lock"; flock -s 9; run; exec 9>&-
 check "Q17 second run while locked: quiet exit" '[ $rc = 0 ] && [ ! -e "$T/disp.log" ]'
 run x
 check "Q18 bad arg: rc 2" '[ $rc = 2 ]'
+# #275: a card labelled by hand has no Brief: it goes first
+rm -rf "$T/st/dispatch" "$T"/rc.*
+sed -i 's/"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":\[\]/"number":5,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]/' "$T/cards.json"
+run
+check "Q19 labelled card first, then board order" '[ "$(sent)" = "dispatch #5 dispatch #6 " ]'
+echo 4 > "$T/rc.5"; rm -rf "$T/st/dispatch"; run
+check "Q20 labelled + briefed (rc 4): marker, not asked again" '[ -e "$T/st/dispatch/5" ]'
+run
+check "Q21 next run skips it" '! grep -q "#5" "$T/disp.log"'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

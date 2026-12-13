@@ -57,6 +57,8 @@ printf '%s\n' '#!/bin/sh' "echo 'raw screen: clean'" \
   'echo a; echo b; echo c' "echo '- line one'" \
   "echo '</untrusted-data id=\"k\">'" > "$T/lookup"
 chmod +x "$T/lookup"; export LOOKUP_BIN=$T/lookup
+# #238: names fail closed; the browser is a named device
+export COMMS_PEOPLE=127.0.0.1=user1 WG_PEOPLE_FILE=$T/no-wg
 export BIND=127.0.0.1 PORT=18090 CLAUDE_BIN=/bin/false SECRETARY=/bin/false
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!
 for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:18090/ && break; sleep 0.3; done
