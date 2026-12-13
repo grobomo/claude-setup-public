@@ -764,8 +764,24 @@ def shots(page, mode):
     page.fill("#text", "")
     if page.evaluate(hh) > h0 + 2:
         fail("reply box did not shrink when cleared")
+    # #248: a send stays pending until the issue data lists it; fake
+    # gh never does, so this route plays GitHub listing new comments.
+    def lists(body, ask=None):
+        def f(route):
+            d = route.fetch().json()
+            d["comments"].append({"who": "user", "author": "user1",
+                "at": "2026-01-03T00:00:00Z", "body": body, "id": 999,
+                "re": {}, "url": ""})
+            d["total"] += 1
+            if ask is not None:
+                d["ask"] = ask
+            route.fulfill(json=d)
+        return f
+    shown = lists("a test reply")
+    page.route("**/api/issue/2*", shown)
     page.fill("#text", "a test reply"); page.click("#send")
     page.wait_for_timeout(1500); snap("10-conv-sent")
+    page.unroute("**/api/issue/2*", shown)
     for b in ("#close", "#back"):
         r = page.evaluate("(s=>{const r=document.querySelector(s).getBoundingClientRect();"
                           "return [r.top,r.bottom,r.height]})('%s')" % b)
@@ -789,12 +805,57 @@ def shots(page, mode):
     for k in ("yes", "mid"):  # "no" is hidden by design (X skips)
         if k not in got:
             fail("#236 no %s button to check (%s)" % (k, mode))
-    r = page.evaluate("""(()=>{document.querySelector('#ask button.yes').click();
+    # #248: tap -> buttons gone, bubble shown, until the comment is
+    # in the issue data; a failed post brings the buttons back.
+    TAP = """(()=>{document.querySelector('#ask button.yes').click();
         return [document.querySelectorAll('#ask button').length,
-                !!document.querySelector('#comments .pend')]})()""")
-    if r != [0, True]:
+                document.querySelectorAll('#comments .pend').length]})()"""
+    ST = """[document.querySelectorAll('#ask button').length,
+        document.querySelectorAll('#comments .pend').length]"""
+    ans = page.text_content("#ask button.yes")
+    held = []
+    page.route("**/api/reply", lambda r: held.append(r))
+    r = page.evaluate(TAP)
+    if r != [0, 1]:
         fail("#101 ask tap not instant: %r" % r)
-    page.wait_for_timeout(1500); page.click("#back")
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    if not held:
+        fail("#248 reply request not sent")
+    else:
+        held[0].fulfill(status=500, json={"error": "boom"})
+    page.wait_for_selector("#msg:has-text('failed (500)')")
+    page.wait_for_selector("#ask button.yes")
+    r = page.evaluate(ST)
+    if r[0] == 0 or r[1] != 0:
+        fail("#248 failed post: buttons not back or bubble kept: %r" % r)
+    page.unroute("**/api/reply")
+    page.fill("#text", "")  # the failed answer was kept in the box
+    # good post, but GitHub does not list the comment yet (fake gh
+    # never does): the reload after 800 ms must not bring buttons back
+    with page.expect_response("**/api/reply"):
+        r = page.evaluate(TAP)
+    page.wait_for_timeout(1500)
+    r = page.evaluate(ST)
+    if r != [0, 1]:
+        fail("#248 buttons back before the comment shows: %r" % r)
+    snap("10b-ask-pending")
+    # now the issue data holds the answer: bubble -> real comment
+    landed = lists(ans, [])
+    page.route("**/api/issue/2*", landed)
+    try:
+        page.locator("#comments .pend").wait_for(state="detached",
+                                                 timeout=9000)
+    except Exception:
+        fail("#248 bubble not replaced by the real comment")
+    r = page.evaluate("[...document.querySelectorAll('#comments .c')]"
+                      ".slice(-1).map(c=>c.className+'|'+c.textContent)")
+    if not r or "pend" in r[0] or ans not in r[0]:
+        fail("#248 last message is not the real answer: %r" % r)
+    page.unroute("**/api/issue/2*", landed)
+    page.click("#back")
     # #120: a big noisy picture (no PNG fits) must be scaled to JPEG
     # under 1 MB, previewed, and sent to api/picture.
     page.click("#list li:not(.grp):has-text('needs you')")

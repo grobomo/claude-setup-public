@@ -2189,7 +2189,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
 // reader's place (distance from the bottom) across the reload.
 var SHOW=5,MORE=0,LOADING=false,KEEPB=null;
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
-function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}cur=n;
+function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").textContent="";$("ms").textContent="";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
@@ -2201,8 +2201,14 @@ function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textConten
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0],b,r[1])};R.appendChild(b)});
  R.appendChild(menu(x,c));x.appendChild(R);C.appendChild(x)});
- var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK))d.ask=[];
- function okg(){if(!d.verify)return;var g=el("button","yes","Good, close it");g.title=OKT;g.onclick=function(){send(OKT)};A.appendChild(g)}// #164: first suggestion on Verify issues
+ // #248: sends in flight survive redraws (5 s poll, the reload after
+ // a good post) until the comment is in the data: bubble stays,
+ // buttons stay hidden. An entry ends when a new user comment holds
+ // its text, or after 60 s.
+ var W=PEND[n]=(PEND[n]||[]).filter(function(e){var k=d.total-e.tot;return Date.now()-e.at<60000&&!(k>0&&d.comments.slice(-k).some(function(c){return c.who=="user"&&c.body.indexOf(e.text)>=0}))});
+ W.forEach(function(e){C.appendChild(e.P=pend(e.show))});LT=d.total;
+ var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK)||W.length)d.ask=[];
+ function okg(){if(!d.verify||W.length)return;var g=el("button","yes","Good, close it");g.title=OKT;g.onclick=function(){send(OKT)};A.appendChild(g)}// #164: first suggestion on Verify issues
  if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));okg();d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
  if(t=="no")return;
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
@@ -2284,14 +2290,19 @@ $("pic").onclick=function(){$("picf").click()};
 $("picf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.files[i]);this.value=""};
 $("text").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[];
  var got=0;for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0){setpic(it[i].getAsFile());got=1}if(got)e.preventDefault()});
+var PEND={},LT=1e9;// #248: sends in flight per issue; LT = message count shown
+function pend(t){var P=el("div","c user pend");P.appendChild(el("small","","user sending..."));P.appendChild(links(t));return P}
 function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null;if(!text.trim()&&!pic)return;var n=cur;
  if(EDIT!==null){var id=EDIT;EDIT=null;$("send").textContent="Send";cleared(n);post("api/edit",{n:n,id:id,body:text,token:T},function(ok){
   if(!ok&&cur==n&&EDIT===null&&!$("text").value){EDIT=id;$("send").textContent="Save edit";$("text").value=text;$("msg").textContent+=": edit kept"}});return}$("msg").textContent="sending...";
  // #101: show the answer and hide the buttons at once, not after the
  // post and reload (~2 s); on failure the bubble goes, text is kept.
- $("ask").textContent="";var P=el("div","c user pend");P.appendChild(el("small","","user sending..."));P.appendChild(links(text+(pic?"\n["+pic.length+" picture"+(pic.length>1?"s]":"]"):"")));
- $("comments").appendChild(P);$("text").value="";grow();$("box").scrollTop=$("box").scrollHeight;
- function gone(){P.remove();keep(n,text)}
+ // #248: kept in PEND[n] so a redraw before the comment shows on
+ // GitHub does not bring the buttons back; on failure the redraw does.
+ var sh=text+(pic?"\n["+pic.length+" picture"+(pic.length>1?"s]":"]"):""),e={text:text.trim(),show:sh,tot:LT,at:Date.now()};
+ $("ask").textContent="";e.P=pend(sh);(PEND[n]=PEND[n]||[]).push(e);
+ $("comments").appendChild(e.P);$("text").value="";grow();$("box").scrollTop=$("box").scrollHeight;
+ function gone(){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e});keep(n,text);if(!$("modal").hidden&&cur==n)open_(n,undefined,$("box").scrollTop)}
  fetch(pic?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify(pic?{n:n,text:text,pngs:pic,token:T}:{n:n,text:text,token:T})}).then(function(r){
  if(r.ok){answered(n);if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent="sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
