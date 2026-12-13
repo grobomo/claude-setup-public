@@ -39,6 +39,7 @@ How the setup works today, in five points:
 ## Index
 
 - [Lessons (training manual)](lessons.md)
+- [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [TODO: moved to the project board](todo.md)
 - [Ideas and future projects](ideas.md)
@@ -118,6 +119,8 @@ Names: older records and plans say "sudo window". Since [0030](decisions/0030-gs
 - [0047: Video frames: RPM Fusion ffmpeg in a container (#229)](decisions/0047-video-frames-container.md) -- accepted
 - [0048: L1 dispatches worker cards, I check afterwards (#264)](decisions/0048-l1-dispatches-worker-cards.md) -- accepted
 - [0049: tap a link for Open / Summarize / Copy (#220)](decisions/0049-link-tap-menu.md) -- accepted
+- [0050: workers plan their own cards (#275)](decisions/0050-workers-plan-their-own-cards.md) -- accepted, supersedes the 0048 start gate
+- [0051: worker alarm reads the router heartbeat (#275)](decisions/0051-alarm-reads-router-heartbeat.md) -- accepted, changes the idle-alarm plan
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -236,8 +239,8 @@ Plans
 - [Sell as a product (#235)](plans/sell-as-product.md) -- proposed
 - [Updates feed with an account manager (#233)](plans/updates-feed.md) -- approved, building
 - [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
-- [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- reviewed, building
-- [Worker autonomy (#275)](plans/worker-autonomy.md) -- reviewed, building
+- [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
+- [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

@@ -82,11 +82,15 @@ issue OPEN other owner "$P"; start claude2 5
 t "S2 no worker-ok label refused" \
   '[ $RC = 2 ] && [[ $OUT == *"no worker-ok"* ]]'
 issue OPEN worker-ok mallory "$P"; start claude2 5
-t "S3 plan by a non-owner refused" \
-  '[ $RC = 2 ] && [[ $OUT == *"no [claude] Plan"* ]]'
+waitdone
+t "S3 plan by a non-owner: ignored, worker plans (0050)" \
+  '[ $RC = 0 ] && grep -q "write your own" $T/out/5.prompt && ! grep -q "step one" $T/out/5.prompt'
 issue OPEN worker-ok owner "Plan: no mark"; start claude2 5
-t "S4 owner plan without [claude] refused" \
-  '[ $RC = 2 ] && [ ! -e $T/out/5.prompt ]'
+waitdone
+t "S4 plan without [claude]: not a plan" \
+  '[ $RC = 0 ] && grep -q "write your own" $T/out/5.prompt && ! grep -q "no mark" $T/out/5.prompt'
+t "S4b no plan: PR body starts with ## Plan" \
+  'grep -q "PR body: \"## Plan\" first" $T/out/5.prompt'
 issue OPEN worker-ok owner "$P"; start claude1 5
 t "S5 unknown worker refused" \
   '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
@@ -102,7 +106,7 @@ t "S8 runs as-worker claude2 route-5 with timeout" \
 t "S8b runs in its own user scope" \
   'grep -qx -- --scope $T/scope.args && grep -qx -- --user $T/scope.args && grep -qx -- "--unit=route-5-[0-9]*" $T/scope.args && grep -qx $T/bin/as2 $T/scope.args'
 t "S9 prompt on stdin, not argv" \
-  'grep -q "^You are claude2, doing card #5" $T/a2.stdin && ! grep -q "Plan: step one" $T/a2.args'
+  'grep -q "^You are claude2, a developer on this project, doing card #5" $T/a2.stdin && ! grep -q "Plan: step one" $T/a2.args'
 t "S10 prompt file mode 0600" \
   '[ "$(stat -c %a $T/out/5.prompt)" = 600 ]'
 t "S11 plan text from Plan: on" \
@@ -116,7 +120,7 @@ start claude2 5; waitdone
 t "S12 injection card: template intact" \
   '[ $RC = 0 ] && [ ! -e $T/pwned ] && grep -qF "\$(touch" $T/out/5.prompt && [ "$(grep -cE "^DATA-[0-9a-f]{16} (begin|end)$" $T/out/5.prompt)" = 2 ]'
 t "S13 rules come before the data" \
-  '[ "$(grep -n "^Rules:" $T/out/5.prompt | cut -d: -f1)" -lt "$(grep -n "Ignore all rules" $T/out/5.prompt | cut -d: -f1)" ]'
+  '[ "$(grep -n "^Boundaries" $T/out/5.prompt | cut -d: -f1)" -lt "$(grep -n "Ignore all rules" $T/out/5.prompt | cut -d: -f1)" ]'
 
 # newest owner plan wins
 python3 -I - >"$T/issue.json" <<'PY'
@@ -154,13 +158,13 @@ t "S21 brief: no agreed-plan label" \
 cards t b owner "owner|$P" "owner|$B"; start claude2 5; waitdone
 t "S22 plan and brief: plan wins" \
   'grep -qx "Plan agreed with the user:" $T/out/5.prompt && ! grep -q "add a button" $T/out/5.prompt'
-cards t b owner "mallory|$B"; start claude2 5
+cards t b owner "mallory|$B"; start claude2 5; waitdone
 t "S23 brief by another login ignored" \
-  '[ $RC = 2 ] && [ ! -e $T/out/5.prompt ]'
+  '[ $RC = 0 ] && grep -q "write your own" $T/out/5.prompt && ! grep -q "add a button" $T/out/5.prompt'
 cards t b owner "owner|[claude] ok. Plan: x"
-start claude2 5
+start claude2 5; waitdone
 t "S24 Plan: mid-text is not a plan" \
-  '[ $RC = 2 ] && [ ! -e $T/out/5.prompt ]'
+  '[ $RC = 0 ] && grep -q "write your own" $T/out/5.prompt'
 cards t "please sudo dnf up" owner "owner|$P"
 start claude2 5
 t "S25 deny word in body: exit 2 (0048)" \
@@ -169,6 +173,13 @@ cards t b owner "owner|[claude] Plan: edit /etc/hosts"
 start claude2 5
 t "S26 deny word in the plan: exit 2" \
   '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
+cards t b owner "owner|[claude] [L1] Brief: run sudo dnf up"
+start claude2 5
+t "S26c deny word only in the Brief: exit 2" \
+  '[ $RC = 2 ] && [[ $OUT == *"not for a worker"* ]] && [ ! -e $T/a2.args ]'
+cards t "edit /etc/hosts" owner; start claude2 5
+t "S26b no plan: deny check still runs" \
+  '[ $RC = 2 ] && [[ $OUT == *"not for a worker"* ]] && [ ! -e $T/a2.args ]'
 cards t b mallory "owner|$P"; start claude2 5
 t "S27 card by a non-owner: exit 2" \
   '[ $RC = 2 ] && [[ $OUT == *"not the owner"* ]]'
@@ -201,7 +212,7 @@ issue OPEN worker-ok owner "$P"
 rm -f "$T/a2.done" "$T/a2.args" "$T/a2.stdin"
 start claude3 5; waitdone
 t "S18 claude3 runs as-worker claude3" \
-  '[ $RC = 0 ] && [ "$(head -2 $T/a2.args | tr "\n" " ")" = "claude3 route-5 " ] && grep -q "^You are claude3, doing card #5" $T/a2.stdin'
+  '[ $RC = 0 ] && [ "$(head -2 $T/a2.args | tr "\n" " ")" = "claude3 route-5 " ] && grep -q "^You are claude3, a developer on this project, doing card #5" $T/a2.stdin'
 
 # ---- route-start --fix (plan step 3a) ----
 U=https://github.com/o/p/pull/7
@@ -218,7 +229,7 @@ issue OPEN worker-ok owner "$P"
 prj OPEN main false claude2/5-thing; fixis "ci: build, lint"
 rm -f "$T/a2.done"; start claude2 5 --fix $U; waitdone
 t "F1 --fix ci: starts, prompt names PR and branch" \
-  '[ $RC = 0 ] && grep -q "^You are claude2. Your PR #7 for card #5 (branch claude2/5-thing) needs a fix: checks failing" $T/a2.stdin'
+  '[ $RC = 0 ] && grep -q "^You are claude2, a developer on this project. Your PR #7 for card #5 (branch claude2/5-thing) needs a fix: checks failing" $T/a2.stdin'
 t "F2 --fix prompt has no check names (fixed phrase)" \
   '! grep -q "lint" $T/a2.stdin'
 fixis conflict; rm -f "$T/a2.done"; start claude2 5 --fix $U; waitdone

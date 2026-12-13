@@ -145,6 +145,7 @@ for n in 6 7 9; do echo '[{"number":1'$n',"state":"OPEN","url":"u1'$n'"}]' >"$T/
 for n in 6 7; do sql "insert into routes (card,worker,state,started) select $n,worker,'review',started from routes where card=9"; done
 cards "$(card 6 Verify 3 "$W")" "$(card 7 Verify 3 "$W")" "$(card 9 Verify 3 "$W")" "$(card 4 Queued 3 "$W")"; r
 chk "C2b 3 PRs in review -> no new card" '[[ $OUT == *"3 PRs wait for my review"* ]] && [[ $LOG != *start* ]]'
+chk "C2d heartbeat says cap (#275 alarm)" 'grep -q '"'"'"state": "cap"'"'"' "$T/state/router-heartbeat.json"'
 cards "$(card 6 Verify 3 "$W")" "$(card 7 Verify 3 "$W")" "$(card 9 Verify 3 "$W")" "$(card 4 Queued 3 "$W")"; ROUTE_MAX_OPEN_PRS=4 r
 chk "C2c cap 4 -> new card starts" '[[ $LOG == *"start claude2 4"* ]]'
 
@@ -439,5 +440,25 @@ echo '[{"state":"CLOSED","url":"u/pull/8","fix":""}]' >"$T/prs/32"
 reset; cards "$(card 33 Queued 1 "$W")"
 echo '[{"state":"CLOSED","url":"u/pull/8","fix":""}]' >"$T/prs/33"; r
 chk "D4 closed PR only -> normal start" '[[ $LOG == *"start claude2 33"* ]]'
+# H: heartbeat for tools/worker-alarm (#275)
+HB=$T/state/router-heartbeat.json
+hb() { python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1])); v=d["workers"]["claude2"]
+print(v["state"], ",".join(map(str, v.get("cards", []))))' "$HB"; }
+reset; rm -f "$HB"; cards "$(card 5 Now 3 "$W")"; r
+chk "H1 no worker-ok card -> no-cards" '[ "$(hb)" = "no-cards " ]'
+reset; cards "$(card 5 Queued 3 "$W")"; r
+chk "H2 started -> busy" '[ "$(hb)" = "busy " ]'
+reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")"; touch "$T/start-fails"; r
+chk "H3 all starts fail -> start-fails + cards" '[ "$(hb)" = "start-fails 6,5" ]'
+reset; cards "$(card 5 Queued 3 "$W")"; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
+chk "H4 limits high -> limits" '[ "$(hb)" = "limits " ]'
+reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/state/STOP-ALL"; r; rm -f "$T/state/STOP-ALL"
+chk "H5 STOP-ALL -> stop-all" '[ "$(hb)" = "stop-all " ]'
+reset; rm -f "$HB"; cards "$(card 5 Queued 3 "$W")"; r --dry-run
+chk "H6 dry-run writes no heartbeat" '[ ! -e "$HB" ]'
+reset; cards "$(card 31 Queued 1 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/31"; r
+chk "H7 only an adopted PR -> no-cards, not start-fails" '[ "$(hb)" = "no-cards " ]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

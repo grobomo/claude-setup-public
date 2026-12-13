@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""worker-alarm: no worker sits idle or stuck unnoticed (#275).
+
+Plan: wiki/plans/worker-idle-alarm.md. On 2026-12-13 claude2 was
+idle for 96 min and nothing told the manager. This tool reads
+what already exists and prints one actionable line per problem:
+
+  ROUTER DEAD  router heartbeat missing or older than DEAD_MIN
+  NO CARDS     worker free, no worker-ok card in Queued
+  START FAILS  worker free, every card failed to start
+  PR CAP       worker has ROUTE_MAX_OPEN_PRS PRs in review
+  STUCK PR     review row after MAX_FIXES fix runs
+  HUNG         running, no status step for HUNG_MIN
+  CRASHED      running row, process gone
+  LONG         running longer than LONG_MIN
+
+Silent while the router is off (ROUTE_ENABLED != 1), STOP-ALL
+is set, or usage limits are high: those are on purpose.
+
+Usage:
+  worker-alarm          check: print lines that are due (past
+                        their threshold; again every REPEAT_MIN)
+  worker-alarm show     every active alarm, no state change
+  worker-alarm ack WORKER MIN
+                        snooze WORKER's alarms (1-60 min, logged)
+                        so an alarm I cannot fix yet cannot loop
+                        the Stop hook
+
+Data (env, same defaults as tools/route-cards-to-workers):
+  STATE_DIR, ROUTE_DB, ROUTE_WORKERS, ROUTE_PROC,
+  ROUTE_HEARTBEAT (STATE_DIR/router-heartbeat.json),
+  WORKER_STATUS_DIR (/home/WORKER/.local/state/claude-setup/status)
+  ALARM_STATE (STATE_DIR/worker-alarm.json),
+  ALARM_LOG (STATE_DIR/worker-alarm.log)
+Thresholds in minutes (env): ALARM_DEAD_MIN 6, ALARM_NOCARDS_MIN
+  5, ALARM_MIN 15 (the others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
+  70 (route-start kills a run at 60), ALARM_REPEAT_MIN 30.
+"""
+import json
+import os
+import sqlite3
+import sys
+import time
+
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                     "claude-setup")
+MAX_FIXES = 2  # same as the router
+ACK_MAX = 60
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def st_dir():
+    return env("STATE_DIR", STATE)
+
+
+def mins(k, d):
+    try:
+        return int(env(k, str(d))) * 60
+    except ValueError:
+        return d * 60
+
+
+def load(p):
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(p, obj):
+    with open(p + ".tmp", "w") as f:
+        json.dump(obj, f)
+    os.replace(p + ".tmp", p)
+
+
+def log(text):
+    p = env("ALARM_LOG", os.path.join(st_dir(), "worker-alarm.log"))
+    try:
+        with open(p, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M ") + text + "\n")
+    except OSError:
+        pass
+
+
+def start_time(pid):
+    """Process start time from /proc/PID/stat, or None."""
+    try:
+        with open(os.path.join(env("ROUTE_PROC", "/proc"), str(pid), "stat")) as f:
+            s = f.read()
+        return int(s[s.rindex(")") + 2:].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def step_time(w):
+    """When worker w last reported a step (its own status hook)."""
+    d = env("WORKER_STATUS_DIR", f"/home/{w}/.local/state/claude-setup/status")
+    try:
+        return int(load(os.path.join(d, w + ".json")).get("time", 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def rows():
+    """routes + fix counts; [] if there is no db yet."""
+    p = env("ROUTE_DB", os.path.join(STATE, "routes.db"))
+    if not os.path.exists(p):
+        return [], {}
+    try:
+        c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        r = c.execute("SELECT card, worker, started, pid, st, state, pr FROM routes").fetchall()
+        try:
+            fx = dict(c.execute("SELECT pr, n FROM fixes"))
+        except sqlite3.Error:
+            fx = {}
+        return r, fx
+    except sqlite3.Error as e:
+        return [("db", str(e))], {}
+
+
+def active(now):
+    """{key: (threshold_s, line)} for every problem seen now."""
+    if env("ROUTE_ENABLED", "") != "1":
+        return {}
+    if os.path.exists(os.path.join(st_dir(), "STOP-ALL")):
+        return {}
+    a = {}
+    workers = env("ROUTE_WORKERS", "claude2").split()
+    hb = load(env("ROUTE_HEARTBEAT", os.path.join(st_dir(), "router-heartbeat.json")))
+    try:
+        age = now - int(hb["time"])
+    except (KeyError, TypeError, ValueError):
+        age = None
+    dead = mins("ALARM_DEAD_MIN", 6)
+    if age is None or age > dead:
+        why = "no heartbeat" if age is None else f"last run {age // 60} min ago"
+        a["router:dead"] = (0, f"router ROUTER DEAD: {why}; check claude-wake.timer "
+                               "and ROUTE_ENABLED")
+    vs = hb.get("workers") if isinstance(hb.get("workers"), dict) else {}
+    if any(isinstance(v, dict) and v.get("state") == "limits" for v in vs.values()):
+        return a  # limits high: no starts on purpose
+    other = mins("ALARM_MIN", 15)
+    for w in workers:
+        v = vs.get(w) if isinstance(vs.get(w), dict) else {}
+        s = v.get("state")
+        cards = " ".join(f"#{n}" for n in v.get("cards", []) if isinstance(n, int))
+        if s == "no-cards":
+            a[f"{w}:nocards"] = (mins("ALARM_NOCARDS_MIN", 5),
+                                 f"{w} NO CARDS: no worker-ok card in Queued")
+        elif s == "start-fails":
+            a[f"{w}:startfails"] = (other, f"{w} START FAILS: {cards or 'cards'} "
+                                           "did not start; see the wake log")
+        elif s == "cap":
+            a[f"{w}:cap"] = (other, f"{w} PR CAP: its PRs wait for my review")
+    rs, fx = rows()
+    for r in rs:
+        if r[0] == "db":
+            a["router:db"] = (0, f"router ROUTER DEAD: routes.db unreadable ({r[1][:80]})")
+            continue
+        card, w, started, pid, st, state, pr = r
+        if w not in workers:
+            continue
+        if state == "review" and pr and fx.get(pr, 0) >= MAX_FIXES:
+            a[f"{w}:stuck:{card}"] = (other, f"{w} STUCK PR: #{card} {pr} still failing "
+                                             f"after {MAX_FIXES} fix runs")
+        if state != "running":
+            continue
+        if not pid or start_time(pid) != st:
+            a[f"{w}:crashed:{card}"] = (other, f"{w} CRASHED: #{card} process gone, "
+                                               "router did not clean up")
+            continue
+        run_s = now - int(started or now)
+        if run_s > mins("ALARM_LONG_MIN", 70):
+            a[f"{w}:long:{card}"] = (0, f"{w} LONG: #{card} running {run_s // 60} min")
+        quiet = now - max(step_time(w), int(started or 0))
+        if quiet >= mins("ALARM_HUNG_MIN", 15):
+            a[f"{w}:hung:{card}"] = (0, f"{w} HUNG: #{card} no new step for {quiet // 60} min")
+    return a
+
+
+def due(now, a, st, repeat):
+    """Lines past their threshold, not acked; and those due again."""
+    acks = st.get("ack", {})
+    out = []
+    for k, (thr, line) in sorted(a.items()):
+        e = st["seen"].setdefault(k, {"first": now, "shown": 0})
+        if now - e["first"] < thr:
+            continue
+        if now < acks.get(k.split(":")[0], 0):
+            continue
+        m = (now - e["first"]) // 60
+        out.append((k, e, f"{line} ({m} min)" if m else line))
+    return out
+
+
+def main(a):
+    now = int(env("ALARM_NOW", "0")) or int(time.time())  # tests
+    sp = env("ALARM_STATE", os.path.join(st_dir(), "worker-alarm.json"))
+    st = load(sp)
+    st.setdefault("seen", {})
+    st.setdefault("ack", {})
+    if a[:1] == ["ack"]:
+        if len(a) != 3 or not a[2].isdigit() or not 1 <= int(a[2]) <= ACK_MAX:
+            print(f"usage: worker-alarm ack WORKER MIN (MIN 1-{ACK_MAX})", file=sys.stderr)
+            return 2
+        st["ack"][a[1]] = now + int(a[2]) * 60
+        save(sp, st)
+        log(f"ack {a[1]} {a[2]} min")
+        print(f"{a[1]}: alarms snoozed {a[2]} min")
+        return 0
+    if a not in ([], ["show"]):
+        print(next(p for p in __doc__.split("\n\n") if p.startswith("Usage")), file=sys.stderr)
+        return 2
+    cur = active(now)
+    # an alarm that cleared ends its episode; old acks expire
+    st["seen"] = {k: v for k, v in st["seen"].items() if k in cur}
+    st["ack"] = {k: v for k, v in st["ack"].items() if v > now}
+    repeat = mins("ALARM_REPEAT_MIN", 30)
+    for k, e, line in due(now, cur, st, repeat):
+        if a == ["show"]:
+            print(line)
+        elif now - e["shown"] >= repeat:
+            e["shown"] = now
+            print(line)
+            log(line)
+    if a == []:
+        save(sp, st)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

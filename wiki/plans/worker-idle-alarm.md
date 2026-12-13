@@ -1,6 +1,6 @@
 # Plan: worker idle alarm (#275)
 
-Status: reviewed (fresh subagent), building.
+Status: phase 1 built 2026-12-13: `tools/worker-alarm` (check, show, ack) and the router heartbeat; data sources changed by [decision 0051](../decisions/0051-alarm-reads-router-heartbeat.md). Next: its timer, then wake prompt, Stop hook and todo app row.
 
 Goal: no worker sits idle or stuck unnoticed. On 2026-12-13
 claude2 was idle 07:00-08:36 and nothing told the manager.

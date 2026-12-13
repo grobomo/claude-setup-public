@@ -78,8 +78,8 @@ DISPATCH_PROMPT = (
     '{"worker_ok": true|false, "brief": "text" or null, "reason": "text"}. '
     "worker_ok = false if the card needs sudo, root, /etc, secrets, "
     "tokens, publishing, a decision or answer from the user, an open "
-    "question, more than one pull request (about 300 lines), or is "
-    "unclear. If true, brief = what to build and how to test it, plain "
+    "question, or is unclear (a big card is fine: the worker does the "
+    "first part and says how to split the rest, decision 0050). If true, brief = what to build and how to test it, plain "
     "ASCII, at most 12 short lines. reason = one short line.")
 
 

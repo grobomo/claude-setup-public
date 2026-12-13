@@ -82,14 +82,13 @@ exec 9> "$T/st/dispatch.lock"; flock -s 9; run; exec 9>&-
 check "Q17 second run while locked: quiet exit" '[ $rc = 0 ] && [ ! -e "$T/disp.log" ]'
 run x
 check "Q18 bad arg: rc 2" '[ $rc = 2 ]'
-# #275: a card labelled by hand has no Brief: it goes first
+# 0050: a labelled card is the router's; L1 never gets it
+# (P1 so it would sort first without the filter)
 rm -rf "$T/st/dispatch" "$T"/rc.*
-sed -i 's/"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":\[\]/"number":5,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]/' "$T/cards.json"
+sed -i 's/"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":\[\]/"number":5,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["worker-ok"]/' "$T/cards.json"
+grep -q '"number":5,[^}]*worker-ok' "$T/cards.json" || echo "setup: sed did not match"
 run
-check "Q19 labelled card first, then board order" '[ "$(sent)" = "dispatch #5 dispatch #6 " ]'
-echo 4 > "$T/rc.5"; rm -rf "$T/st/dispatch"; run
-check "Q20 labelled + briefed (rc 4): marker, not asked again" '[ -e "$T/st/dispatch/5" ]'
-run
-check "Q21 next run skips it" '! grep -q "#5" "$T/disp.log"'
+check "Q19 labelled card is skipped" '! grep -q "#5" "$T/disp.log" && [ ! -e "$T/st/dispatch/5" ]'
+check "Q20 the rest still go, board order" '[ "$(sent)" = "dispatch #6 dispatch #10 " ]'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

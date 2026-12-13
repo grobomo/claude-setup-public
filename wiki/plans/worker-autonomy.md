@@ -1,6 +1,6 @@
 # Plan: worker autonomy (#275)
 
-Status: reviewed (fresh subagent, findings folded in), building.
+Status: built 2026-12-13. Steps 3 (FLAG routing) shipped first; steps 1, 2, 4, 5, 6 in the next ship. Decision: [0050](../decisions/0050-workers-plan-their-own-cards.md).
 
 ## Goal
 
@@ -50,12 +50,12 @@ So the Plan/Brief gate costs idle time and buys nothing.
    question. tools/worker-alarm (plan worker-idle-alarm)
    shows open flags; the manager fixes or escalates via
    secretary say with an ask marker.
-4. Learning loop: wiki/worker-notes.md, one entry per
+4. Learning loop: [wiki/worker-notes.md](../worker-notes.md), one entry per
    correction the manager makes in review ("what was
    wrong, the rule of thumb"). The prompt tells the
    worker to read it first. Added by the manager when
    requesting changes or fixing a worker PR.
-5. Decision record 0049: supersedes the start gate part
+5. Decision record 0050 (0049 was taken): supersedes the start gate part
    of 0048 (L1 still triages and may brief; a brief is
    help, not a gate).
 6. dispatch-queued-cards: labelling no longer waits on

@@ -69,6 +69,8 @@ Env (tests and config):
   ROUTE_REVIEW    "off" = no automatic reviews
   ROUTE_LIMITS    csv epoch,five_hour_pct,seven_day_pct (statusline)
   ROUTE_MAX_5H (80) ROUTE_MAX_7D (90) ROUTE_PROC (/proc)
+  ROUTE_HEARTBEAT json for tools/worker-alarm (state dir/
+                  router-heartbeat.json): time, workers
 """
 import csv
 import fcntl
@@ -104,6 +106,21 @@ def run(cmd, *args):
     if r.returncode:
         raise RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {r.stderr.strip()[:200]}")
     return r.stdout
+
+
+def beat(workers, state=None, verdict=None):
+    """#275: heartbeat for tools/worker-alarm: when the router last
+    ran and why each worker is (not) working. One small file,
+    replaced atomically; the alarm reads it, the router never does."""
+    p = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
+                                            "router-heartbeat.json"))
+    v = verdict or {w: {"state": state} for w in workers}
+    try:
+        with open(p + ".tmp", "w") as f:
+            json.dump({"time": int(time.time()), "workers": v}, f)
+        os.replace(p + ".tmp", p)
+    except OSError as e:
+        print(f"heartbeat not written: {e}")
 
 
 def stop_file():
@@ -233,6 +250,8 @@ class Router:
         self.c, _ = db()
         self.workers = env("ROUTE_WORKERS", "claude2").split()
         self.freed = set()  # not re-routed in the same run
+        self.adopted = set()  # open PR found: review row, not a failed start
+        self.verdict = {}  # worker -> {"state", "cards"} for beat()
 
     def act(self, *a):
         print("  " + ("would " if self.dry else "") + " ".join(map(str, a)))
@@ -454,22 +473,34 @@ class Router:
                 and LABEL in x.get("labels", []) and x["number"] not in taken | self.freed]
         pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
         for w in self.workers:
+            v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
                 continue
             if waiting.get(w, 0) >= cap:
                 print(f"{w}: {waiting[w]} PRs wait for my review (cap {cap}); no new card")
+                v["state"] = "cap"
                 continue
             if not pool:
                 print(f"{w}: idle, no worker-ok card in Queued")
+                v["state"] = "no-cards"
                 continue
             # a card that will not start (e.g. no Plan comment) must not
             # block the queue: try the next one for this worker (#239)
+            v["state"] = "start-fails"
             while pool:
                 if os.path.exists(stop_file()):  # checked before each start
                     print(f"{w}: STOP-ALL set, not starting")
+                    v["state"] = "stop-all"
                     return
-                if self.start(w, pool.pop(0), now):
+                x = pool.pop(0)
+                if self.start(w, x, now):
+                    v["state"] = "busy"
                     break
+                if x["number"] not in self.adopted:  # an adopted PR is no failure
+                    v["cards"].append(x["number"])
+            else:
+                if not v["cards"]:  # only adopted PRs: nothing failed
+                    v["state"] = "no-cards"
 
     def start(self, w, x, now):
         """True if worker w started on card x."""
@@ -488,6 +519,7 @@ class Router:
                                    " state, pr, st, miss) VALUES(?,?,?,0,'review',?,0,0)",
                                    (n, ow, now, old[0]["url"]))
                 self.freed.add(n)
+                self.adopted.add(n)
                 return False
         if self.dry:
             return True
@@ -538,8 +570,11 @@ def main(a):
                 print("another route run is active")
                 return 1 if stop_all else 0
             time.sleep(1)
+    workers = env("ROUTE_WORKERS", "claude2").split()
     if not stop_all and os.path.exists(stop_file()):
         print("STOP-ALL set; not routing")
+        if not dry:
+            beat(workers, "stop-all")
         return 0
     r = Router(dry)
     if stop_all:
@@ -551,8 +586,13 @@ def main(a):
     why = limits_high(int(time.time()))
     if why:
         print(f"no new cards: {why}")
+        if not dry:
+            beat(workers, "limits")
         return 0
     r.assign(cards, int(time.time()))
+    if not dry:
+        beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"})
+                               for w in workers})
     return 0
 
 

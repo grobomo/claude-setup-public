@@ -1,0 +1,161 @@
+#!/bin/bash
+# Offline tests for tools/worker-alarm (#275). Heartbeat,
+# routes.db, /proc and worker status are fakes in a temp dir;
+# ALARM_NOW fixes the clock. S=path overrides the script
+# (mutation checks).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/worker-alarm"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+ok() { echo "PASS  $1"; P=$((P+1)); }
+no() { echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); }
+chk() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
+
+export STATE_DIR=$T/state ROUTE_DB=$T/routes.db
+export ROUTE_PROC=$T/proc WORKER_STATUS_DIR=$T/ws
+export ROUTE_ENABLED=1 ROUTE_WORKERS=claude2
+mkdir -p "$STATE_DIR" "$ROUTE_PROC" "$WORKER_STATUS_DIR"
+T0=1000000; NOW=$T0
+run() { OUT=$(ALARM_NOW=$NOW python3 "$S" "$@" 2>&1); RC=$?; }
+has() { grep -qF -- "$1" <<<"$OUT"; }
+# hb STATE [CARDS] [AGE_S]: router heartbeat for claude2
+hb() {
+  printf '{"time": %s, "workers": {"claude2": {"state": "%s", "cards": [%s]}}}' \
+    $((NOW-${3:-0})) "$1" "$2" >"$STATE_DIR/router-heartbeat.json"
+}
+reset() { rm -f "$STATE_DIR"/* "$ROUTE_DB"; rm -rf "${ROUTE_PROC:?}"/*; NOW=$T0; }
+# sql STATEMENT...: run on routes.db (router schema)
+sql() {
+  python3 - "$ROUTE_DB" "$@" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1], isolation_level=None)
+c.execute("CREATE TABLE IF NOT EXISTS routes(card INTEGER UNIQUE, worker TEXT,"
+          " started INTEGER, pid INTEGER, state TEXT, pr TEXT, st INTEGER, miss INTEGER)")
+c.execute("CREATE TABLE IF NOT EXISTS fixes(pr TEXT PRIMARY KEY, card INTEGER,"
+          " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
+for s in sys.argv[2:]:
+    c.execute(s)
+PY
+}
+# mkproc PID START: fake /proc/PID/stat (start time = field 22)
+mkproc() {
+  mkdir -p "$ROUTE_PROC/$1"
+  printf '%s (a) b) S 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 %s\n' \
+    "$1" "$2" >"$ROUTE_PROC/$1/stat"
+}
+step() { printf '{"time": %s}' "$1" >"$WORKER_STATUS_DIR/claude2.json"; }
+
+echo "== router dead / quiet cases"
+reset; run
+chk "A1 no heartbeat: ROUTER DEAD at once" 'has "ROUTER DEAD: no heartbeat"'
+reset; hb busy "" 420; run
+chk "A2 7 min old: ROUTER DEAD" 'has "last run 7 min ago"'
+reset; hb busy "" 300; run
+chk "A3 5 min old: quiet" '[ -z "$OUT" ]'
+reset; echo '{bad' >"$STATE_DIR/router-heartbeat.json"; run
+chk "A4 corrupt heartbeat: ROUTER DEAD" 'has "ROUTER DEAD"'
+reset; ROUTE_ENABLED=0 run
+chk "A5 router off: quiet" '[ -z "$OUT" ]'
+reset; : >"$STATE_DIR/STOP-ALL"; run
+chk "A6 STOP-ALL: quiet" '[ -z "$OUT" ]'
+reset; hb limits
+sql "INSERT INTO routes VALUES(9,'claude2',$T0,0,'review','17',0,0)" \
+    "INSERT INTO fixes VALUES('17',9,2,0,0,'')"
+run; NOW=$((T0+3600)); hb limits; run
+chk "A7 limits: quiet, even a stuck PR" '[ -z "$OUT" ]'
+
+echo "== no cards: threshold, repeat, episode"
+reset; hb no-cards; run show; NOW=$((T0+300)); hb no-cards; run
+chk "N0 show saves nothing: first check is first sight" '[ -z "$OUT" ]'
+reset; hb no-cards; run
+chk "N1 first sight: quiet (5 min)" '[ -z "$OUT" ]'
+NOW=$((T0+240)); hb no-cards; run
+chk "N2 4 min: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+300)); hb no-cards; run
+chk "N3 5 min: NO CARDS" 'has "claude2 NO CARDS: no worker-ok card in Queued (5 min)"'
+chk "N3b logged" 'grep -q "NO CARDS" "$STATE_DIR/worker-alarm.log"'
+NOW=$((T0+600)); hb no-cards; run
+chk "N4 shown 5 min ago: quiet" '[ -z "$OUT" ]'
+run show
+chk "N5 show: still listed" 'has "NO CARDS"'
+run
+chk "N5b show changed no state" '[ -z "$OUT" ]'
+NOW=$((T0+2100)); hb no-cards; run
+chk "N6 30 min later: repeats" 'has "Queued (35 min)"'
+NOW=$((T0+3800)); hb busy; run
+chk "N7 busy: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+3900)); hb no-cards; run
+chk "N8 new episode (repeat was due): quiet" '[ -z "$OUT" ]'
+
+echo "== start fails, cap, stuck PR"
+reset; hb start-fails "6,5"; run
+NOW=$((T0+840)); hb start-fails "6,5"; run
+chk "S1 14 min: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+900)); hb start-fails "6,5"; run
+chk "S2 15 min: lists cards" 'has "claude2 START FAILS: #6 #5 did not start"'
+reset; hb cap; run; NOW=$((T0+900)); hb cap; run
+chk "C1 cap 15 min: PR CAP" 'has "claude2 PR CAP"'
+reset; hb busy
+sql "INSERT INTO routes VALUES(9,'claude2',$T0,0,'review','17',0,0)" \
+    "INSERT INTO fixes VALUES('17',9,1,0,0,'')"
+run; NOW=$((T0+900)); hb busy; run
+chk "P1 one fix run: quiet" '[ -z "$OUT" ]'
+sql "UPDATE fixes SET n=2"; run; NOW=$((T0+1800)); hb busy; run
+chk "P2 two fix runs, 15 min: STUCK PR" 'has "claude2 STUCK PR: #9 17"'
+
+echo "== running rows: crashed, hung, long"
+reset; hb busy; mkproc 42 777; step $T0
+sql "INSERT INTO routes VALUES(9,'claude2',$T0,42,'running',NULL,777,0)"
+NOW=$((T0+600)); hb busy; step $NOW; run
+chk "R1 alive, fresh step: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+1500)); hb busy; run
+chk "R2 no step 15 min: HUNG at once" 'has "claude2 HUNG: #9 no new step for 15 min"'
+NOW=$((T0+4300)); hb busy; step $NOW; run
+chk "R3 71 min: LONG" 'has "claude2 LONG: #9 running 71 min"'
+chk "R3b fresh step: not HUNG" '! has HUNG'
+reset; hb busy; mkproc 42 778
+sql "INSERT INTO routes VALUES(9,'claude2',$T0,42,'running',NULL,777,0)"
+run; NOW=$((T0+900)); hb busy; run
+chk "R4 pid reused: CRASHED" 'has "claude2 CRASHED: #9"'
+reset; hb busy
+sql "INSERT INTO routes VALUES(9,'claude2',$T0,42,'running',NULL,777,0)"
+run; NOW=$((T0+840)); hb busy; run
+chk "R5 gone 14 min: quiet" '[ -z "$OUT" ]'
+reset; echo nodb >"$ROUTE_DB"; hb busy; run
+chk "R6 bad db: says so" 'has "routes.db unreadable"'
+
+echo "== workers come from ROUTE_WORKERS"
+reset
+two() {
+  printf '{"time": %s, "workers": {"claude2": {"state": "busy"}, "claude3": {"state": "no-cards"}}}' \
+    "$NOW" >"$STATE_DIR/router-heartbeat.json"
+}
+export ROUTE_WORKERS="claude2 claude3"
+two; run; NOW=$((T0+300)); two; run
+chk "W1 claude3 idle: its line only" 'has "claude3 NO CARDS" && ! has claude2'
+sql "INSERT INTO routes VALUES(9,'claude9',$T0,0,'running',NULL,0,0)"
+NOW=$((T0+1200)); two; run; NOW=$((T0+2200)); two; run show
+chk "W2 unknown worker row: ignored" '! has claude9'
+export ROUTE_WORKERS=claude2
+
+echo "== ack"
+reset; run ack claude2 61
+chk "K1 ack 61: refused" '[ $RC = 2 ] && has "1-60"'
+run ack claude2 0
+chk "K2 ack 0: refused" '[ $RC = 2 ]'
+run ack claude2
+chk "K3 ack without MIN: refused" '[ $RC = 2 ]'
+hb no-cards; run; run ack claude2 10
+chk "K4 ack 10: ok, logged" '[ $RC = 0 ] && grep -q "ack claude2 10" "$STATE_DIR/worker-alarm.log"'
+NOW=$((T0+300)); hb no-cards; run
+chk "K5 acked: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+360)); hb no-cards "" 420; run
+chk "K6 ack is per worker: router still alarms" 'has "ROUTER DEAD"'
+NOW=$((T0+601)); hb no-cards; run
+chk "K7 ack expired: alarms again" 'has "NO CARDS"'
+run bogus
+chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'
+
+echo "passed $P, failed $F"
+[ "$F" = 0 ]

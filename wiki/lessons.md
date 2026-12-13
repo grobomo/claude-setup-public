@@ -2663,3 +2663,8 @@ I deleted a stuck route row for #257 by hand; the router saw a free card and sta
 
 ## Lesson: a blocked worker flags the manager, not the user (#275)
 A worker ending with "FLAG: ..." is recorded in worker-flags.jsonl for the manager, the card loses worker-ok and goes back to Queued. The manager fixes it or escalates. Check the flag before the PR, or a worker that opened a half PR and then got stuck looks like normal review work.
+
+
+
+## Lesson: a cap can hide the case under test (#275)
+A test that "labelled card 5 is not sent" passed even with the filter removed: the run sends at most 2 cards, and card 5 sorted third, so it was never sent either way. The mutation run caught it. Fix: give the case under test the top priority, so only the code under test can keep it out. Rule: when a limit (per-run cap, page size, timeout) is in play, make the tested item one the limit would pick; then break the code and watch the test fail.
