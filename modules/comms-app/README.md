@@ -70,7 +70,7 @@ so a renamed device has a visible cause. The nightly snapshot backs
 up both names files (see modules/backup/config-snapshot). The details
 view shows the name; you can edit only your own messages.
 
-Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI).
+Tests: `tests/test_serve_comms_app.sh` (fake gh, 127.0.0.1; CI). It also runs `tests/check-app-css-tokens.py` (no raw colors outside tokens, #217) and `tests/check-worker-colors.py` (worker card colors pass contrast in light and dark, #265).
 
 Approve buttons (#68): set in comms-app.env
     APPROVE_REPOS=OWNER/REPO[,OWNER/REPO2]

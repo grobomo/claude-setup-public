@@ -508,6 +508,45 @@ def shots(page, mode):
         fail("#186 Now copy shown in list")
     snap("4e-now-above-pins")
     page.unroute("**/api/list*", now1)
+    # #265: claude2 works on #4 -> its Now card and its status block
+    # are red with a solid offset shadow; the manager ("claude") block
+    # is purple and titled "Manager". Token values per mode.
+    def w2(r):
+        d = r.fetch().json()
+        r.fulfill(json=[dict(i, status="Now" if i["n"] == 4 else i["status"],
+                             w="claude2" if i["n"] == 4 else "")
+                        for i in d])
+    def st2(r):
+        r.fulfill(json={"lines": [], "stop": {"on": False, "since": "",
+                  "state": "", "detail": ""}, "blocks": [
+            {"name": "claude2", "task": "#4 fixing", "step": "Writing tests",
+             "idle": ""},
+            {"name": "claude", "task": "#265 review", "step": "Reading",
+             "idle": ""}]})
+    page.route("**/api/list*", w2); page.route("**/api/status*", st2)
+    page.reload(); page.wait_for_selector("#nowl li[data-w=claude2]")
+    page.wait_for_selector("#cstat .cb[data-w=claude2]")
+    page.wait_for_timeout(1500)  # reload "drop" ends, all rows in place
+    g = page.evaluate("""['#nowl li[data-w=claude2]',
+      '#cstat .cb[data-w=claude2]','#cstat .cb[data-w=claude]',
+      '#list li:not([data-w])'].map(q=>{var e=document.querySelector(q),
+      c=getComputedStyle(e);return [c.backgroundColor,c.boxShadow,
+      e.textContent.slice(0,12)]})""")
+    red, purple, sh = (("rgb(253, 228, 228)", "rgb(238, 228, 251)",
+                        "rgb(183, 28, 28) 3px 3px 0px 0px")
+                       if mode == "light" else
+                       ("rgb(61, 30, 33)", "rgb(46, 35, 66)",
+                        "rgb(217, 83, 79) 3px 3px 0px 0px"))
+    if g[0][0] != red or g[0][1] != sh:
+        fail("#265 claude2 card not red + shadow: %r" % g[0])
+    if g[1][0] != red or g[1][1] != sh:
+        fail("#265 claude2 status block not red + shadow: %r" % g[1])
+    if g[2][0] != purple or not g[2][2].startswith("Manager:"):
+        fail("#265 manager block not purple/Manager: %r" % g[2])
+    if g[3][0] != "rgba(0, 0, 0, 0)" or g[3][1] != "none":
+        fail("#265 plain card colored: %r" % g[3])
+    snap("4f-worker-colors")
+    page.unroute("**/api/list*", w2); page.unroute("**/api/status*", st2)
     # #145 (506): pinned #1 hides from the pin block while searching
     # and the search finds it in the list.
     def pin1(r):

@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Check the worker colors in app.css pass contrast (#265).
+
+Usage: check-worker-colors.py < app.css
+
+Each worker color (--w-red, --w-blue, --w-green, --w-purple) is a card
+and status-block background, in light (body{}) and dark (body.dark{}).
+Checks, per color and mode (WCAG 2.2 contrast ratio):
+  --fg and --muted text on the background   >= 4.5 (SC 1.4.3)
+  the shadow (--w-COLOR-sh) on the page --bg >= 3   (SC 1.4.11)
+and that each worker name maps to its color:
+  claude2 red, claude3 blue, claude4 green, claude (manager) purple.
+Exit 0 ok, 1 findings (one line each).
+Formula: https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
+"""
+import re
+import sys
+
+COLORS = ("red", "blue", "green", "purple")
+WORKERS = {"claude2": "red", "claude3": "blue", "claude4": "green",
+           "claude": "purple"}
+
+
+def lum(h):
+    """Relative luminance of #rrggbb (WCAG 2.2 definition)."""
+    c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
+         for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def ratio(a, b):
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def tokens(css, sel):
+    """--name: #rrggbb (#rgb expanded) pairs from every rule whose selector is sel."""
+    out = {}
+    for body in re.findall(r"(?:^|[}\s])" + re.escape(sel) + r"\{([^}]*)\}", css):
+        for k, h in re.findall(r"(--[-\w]+):#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b", body):
+            out[k] = "#" + (h if len(h) == 6 else "".join(x * 2 for x in h))
+    return out
+
+
+def main():
+    css = sys.stdin.read()
+    light = tokens(css, "body")
+    dark = dict(light, **tokens(css, "body.dark"))
+    bad = []
+    for mode, t in (("light", light), ("dark", dark)):
+        for c in COLORS:
+            bg, sh = t.get("--w-" + c), t.get("--w-%s-sh" % c)
+            if not bg or not sh:
+                bad.append("%s: --w-%s or its -sh missing" % (mode, c))
+                continue
+            for txt in ("--fg", "--muted"):
+                r = ratio(t[txt], bg)
+                if r < 4.5:
+                    bad.append("%s %s: %s on %s is %.2f < 4.5"
+                               % (mode, c, txt, bg, r))
+            r = ratio(sh, t["--bg"])
+            if r < 3:
+                bad.append("%s %s: shadow %s on page is %.2f < 3"
+                           % (mode, c, sh, r))
+    for w, c in WORKERS.items():
+        want = "[data-w=%s]{--wbg:var(--w-%s);--wsh:var(--w-%s-sh)}" % (w, c, c)
+        if want not in css:
+            bad.append("map missing: " + want)
+    for b in bad:
+        print(b)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2679,6 +2679,9 @@ CSS `in` and `pt` are fixed CSS lengths, not ruler units: 1in = 96px, 1pt = 1/72
 
 **Lesson (#267): a `while read` loop over a test list stops early if a test reads stdin.** The first test that read stdin swallowed the rest of the list: 94 commands, 12 results, no error. Run each with `</dev/null`. Check: count the result lines against the list.
 
+**Lesson (#265): "darker shade" is a light-mode idea.** A shadow darker than the card disappears on a dark page. Pick the shadow per mode and test it against the page background (3:1, WCAG 1.4.11), not against your intent. Compute the ratios before choosing colors (see #236).
+
+**Lesson (#265): `exit` inside an eval'd check ends the whole suite.** The test helper runs each check with `eval` in the main shell, so a loop with `|| exit 1` would stop every later test on its first failure. Wrap such a loop in `( ... )`.
 **Lesson (#262): an alarm that fires on planned changes trains people to ignore it.** The sudo audit raised an ALERT for a sudoers file that the gsu plan had listed and whose hash matched. It was a false positive, and if that happens every time, the real alarm gets ignored too. Fix the rule, not the reader: a planned install with a matching hash is "changed (planned, sha OK)", and a mismatch still alerts (card #279). Check: a mutation test with a wrong hash must still raise the ALERT.
 
 **Lesson (#262): make account setup a script with its own verify lines.** Setting up claude2 by hand took many steps spread over days; claude3/4 took one command each (`tools/setup-worker-account`), ending in OK/FAIL per check. Test it against a fake HOME (`RUN="env HOME=..."`) and break each check once (mutations) so a check that can never fail is caught.
