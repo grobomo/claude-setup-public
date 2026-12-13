@@ -191,6 +191,8 @@ Plans
 - [claude2 does real work (#107)](plans/claude2-real-work.md) -- step 1: board agent done; doing + app next
 - [Oversight of worker Claudes (#107)](plans/claude-oversight.md) -- gate, rule check, 1-in-20 redo, exam; span 3-4
 - [Route cards to workers (#239)](plans/route-cards-to-workers.md) -- triage label worker-ok; secretary starts idle workers
+- [Schedule calendar view (#237)](plans/schedule-calendar-view.md) -- zoom views 5 min to a year; run times from systemd-analyze
+- [Receptionist chat pictures (#243)](plans/receptionist-chat-pictures.md) -- paste pictures; Haiku reads them; linked on hand-over
 - [Subagent model rules (#246)](plans/subagent-model-rules.md) -- task-to-model table, daily check
 - [A WireGuard key per person (#169)](plans/wireguard-key-per-person.md) -- built, waiting on the key
 - [SearXNG searches leave from home (#151)](plans/searxng-via-home.md) -- draft, waiting on answers

@@ -2356,3 +2356,8 @@ The #247 tests check an exact JSON key ("removed") and an audit name ("unreact")
 - Why: the first real run (207) failed 3 tests even though the worker's fix was correct: it chose GitHub's 65536 limit, the tests wanted 60000 and an exact app.js string. The score measured mind-reading, not skill.
 - How: state every pinned value (limits, status codes, exact messages, defaults) in the brief, or retire the item. Items whose tests grep the code layout (186, 212) were retired; 207 and 231 got an "Interface" section.
 - Check: rerun the worker on the fixed brief and compare.
+
+## Lesson: a restart limit only works if restarts fit in its window (#245)
+- What: `Restart=on-failure` with `RestartSec=30` and the default start limit (5 starts per 10 s, systemd.unit(5) `StartLimitIntervalSec=`) never trips: the starts are 30 s apart, so no 10 s window ever holds 5. A crashing app restarts forever.
+- How: set the limit in [Unit] so that burst x RestartSec fits in the interval: `RestartSec=10`, `StartLimitBurst=3`, `StartLimitIntervalSec=300`. After 3 crashes in 5 min the unit stays failed, and the health runner (#224) takes over.
+- Check: `systemctl --user show UNIT -p RestartUSec -p StartLimitBurst -p StartLimitIntervalUSec`. tests/test_service_restart_guard.sh fails on any long-running unit without these keys.

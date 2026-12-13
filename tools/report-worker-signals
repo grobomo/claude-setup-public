@@ -1,0 +1,28 @@
+#!/bin/bash
+# Weekly signals line per worker for #107
+# (wiki/plans/claude-oversight.md, step 6).
+# v1: exam signals from results.tsv; card
+# signals print "n/a" until workers do
+# cards (#239).
+#   tools/report-worker-signals [DAYS]
+# Env: EXAM (default as run-worker-exam).
+set -u
+E=${EXAM:-${XDG_DATA_HOME:-$HOME/.local/share}/claude-setup/worker-exam}
+days=${1:-7}
+[[ $days =~ ^[0-9]+$ ]] ||
+  { echo "usage: report-worker-signals [DAYS]" >&2; exit 2; }
+since=$(date -d "-$days days" +%Y%m%d-%H%M%S)
+f=$E/results/results.tsv
+[ -s "$f" ] || { echo "no exam results in $f"; exit 0; }
+# cols: stamp item worker pass=x Ns result
+awk -F'\t' -v s="$since" -v d="$days" '
+$1 >= s && $3 !~ /^fake/ {
+  w=$3; n[w]++; t[w]+=$5+0
+  if ($4=="pass=yes") p[w]++
+}
+END {
+  if (!length(n)) { print "no exam runs in the last " d " days"; exit }
+  for (w in n)
+    printf "%s, last %d days: exam %d/%d passed, %d min avg; cards, review rejects, escapes: n/a (no cards yet, #239)\n",
+      w, d, p[w]+0, n[w], t[w]/n[w]/60
+}' "$f"
