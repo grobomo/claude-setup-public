@@ -71,4 +71,15 @@ out=$($A); rc=$?
 printf '%s\tz1\tstart\tmake \n' "$(iso $t)" >"$T/steps"
 out=$($A); [[ $out == *"0 child"*"4 without"* ]] &&
   ok "AA10 no step, no children" || no "AA10 $out"
+# #262: steps from several worker logs (as-claude3 etc.)
+rec $((now-20)) 1001 '"/usr/bin/whoami"' success >"$T/audit"
+printf '%s\tw3\tstart\twhoami \n' "$(iso $((now-20)))" >"$T/s3"
+out=$(AS_CLAUDE2_LOG= AS_WORKER_LOGS=$T/steps:$T/s3 $A); rc=$?
+[ $rc = 0 ] && [[ $out == *"0 without"* ]] &&
+  ok "AA11 step in claude3 log matches" || no "AA11 $out"
+mkdir -p "$T/xdg/claude-setup"
+cp "$T/s3" "$T/xdg/claude-setup/as-claude3.log"
+out=$(AS_CLAUDE2_LOG= XDG_STATE_HOME=$T/xdg $A); rc=$?
+[ $rc = 0 ] && [[ $out == *"0 without"* ]] &&
+  ok "AA12 default: as-claude[2-9].log" || no "AA12 $out"
 if [ $fail = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

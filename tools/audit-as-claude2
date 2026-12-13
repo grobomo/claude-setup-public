@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Check that every sudo run by claude went through as-claude2 (#107).
+"""Check that every sudo run by claude went through as-worker (#107).
 
-claude's only sudo right is "run as claude2" (decision 0040), so
-every audit USER_CMD record with claude's uid must match a start
-line in the as-claude2 step log: same program, within MAX_GAP s.
+claude's only sudo right is "run as a worker" (decision 0040,
+#262), so every audit USER_CMD record with claude's uid must match
+a start line in a worker step log (as-claude2.log .. as-claude9.log,
+written by tools/as-worker): same program, within MAX_GAP s.
 sudo also logs what the
 step's command starts (bash -l profile scripts, git helpers):
 runs inside a matched step's start..end+CHILD_PAD window count
@@ -13,7 +14,8 @@ Prints each unmatched sudo run; exit 1 if any, 2 if the audit
 log cannot be read, else 0.
   tools/audit-as-claude2 [--hours N]   (default 24)
 Needs read access to /var/log/audit (group auditread).
-Env for tests: AUDIT_LOGS (colon list), AS_CLAUDE2_LOG, AUDIT_UID.
+Env for tests: AUDIT_LOGS (colon list), AS_WORKER_LOGS (colon
+list; AS_CLAUDE2_LOG: one file, old name), AUDIT_UID.
 """
 import glob
 import os
@@ -113,9 +115,14 @@ def main(argv):
     uid = os.environ.get("AUDIT_UID", str(os.getuid()))
     state = os.environ.get("XDG_STATE_HOME",
                            os.path.expanduser("~/.local/state"))
-    log = os.environ.get("AS_CLAUDE2_LOG",
-                         state + "/claude-setup/as-claude2.log")
-    starts = step_starts(log)
+    if os.environ.get("AS_WORKER_LOGS"):
+        logs = os.environ["AS_WORKER_LOGS"].split(":")
+    elif os.environ.get("AS_CLAUDE2_LOG"):
+        logs = [os.environ["AS_CLAUDE2_LOG"]]
+    else:
+        logs = sorted(glob.glob(
+            state + "/claude-setup/as-claude[2-9].log"))
+    starts = [s for log in logs for s in step_starts(log)]
     runs = list(audit_runs(paths, uid, since))
     left = match(runs, starts)
     used = [s for s in starts if s[3]]

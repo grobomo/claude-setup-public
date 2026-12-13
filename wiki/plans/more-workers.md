@@ -56,5 +56,5 @@ Status: reviewed 2026-12-12 by a fresh subagent (12 findings, folded in below); 
 - Me: remove the ACLs and the env entries; ROUTE_WORKERS back to claude2.
 - The user revokes the tokens.
 
-## Open (asked on #262)
-- How should claude3/4 log in to Claude (as claude2 did)?
+## Login (decided)
+- Answered 2026-12-13 (#239): "1) yes: setup-token + prefilled links". Each worker gets its own `claude setup-token`; I post the link on #262 when the user exists.

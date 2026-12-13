@@ -2433,3 +2433,9 @@ The #247 tests check an exact JSON key ("removed") and an audit name ("unreact")
 
 ## "Built" reads as "live" (#255, 2026-12-12)
 **Lesson:** I wrote "Built: ..." before the ship; the user opened the app, saw the old bug and reported it again. In status replies say where the change is: "tested here, not live yet (ship at HH:MM)" or "live now". Only "live" after the live check passes.
+
+## Fake secrets in tests: build them at runtime (#258, 2026-12-13)
+A literal fake token (`ghp_...`) in a test trips the pre-push secret scanner even with a "fake" label. Build it when the test runs (`TOK="ghp_$(printf "%036d" 7)"`): the scanner sees no literal, and the redaction test still gets a real-shaped token. Also check that the test reaches the code: a token placed past an 80-char cut never got redacted, so the test proved nothing until the token moved to the start of the line. Mutation (redaction off) now fails test 9.
+
+## Check the mutant, not only the test (#262, 2026-12-13)
+To prove a test catches a missing guard, I disabled the guard `[[ ... ]] || { refuse; }` with sed. My first two tries (`true &&`, `false ||`) made it refuse everything instead, so every test failed and proved nothing. The right mutant was `true ||`. Check: the failures must be in the test for that guard (here AW4), not across the board. If everything fails, suspect the mutant first.

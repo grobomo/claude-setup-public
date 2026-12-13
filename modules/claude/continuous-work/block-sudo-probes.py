@@ -7,9 +7,10 @@ gsu run was open. They are not in the sudo plan, so the window
 audit flags them and raises an alert (wiki/lessons.md, lesson 18).
 Check the window without sudo instead: test -e /run/claude-sudo-window
 
-Also blocks a bare `sudo -u claude2 ...`: claude2 commands go
-through tools/as-claude2 STEP CMD, which logs each step for the
-audit (decision 0040, #107).
+Also blocks a bare `sudo -u claudeN ...` (workers claude2..9):
+worker commands go through tools/as-worker USER STEP CMD (or
+tools/as-claude2 STEP CMD), which logs each step for the audit
+(decision 0040, #107, #262).
 
 Input: hook JSON on stdin. Exit 2 = block; stderr is shown to Claude.
 Exit 0 = allow. Any parse error allows (never break normal work).
@@ -41,13 +42,13 @@ SUDO_CMD = re.compile(
     r"(?:^|[;&|(`\n]|(?<![\w-])(?:if|then|else|elif|do|while|until"
     r"|time|exec|command|nohup|!)(?=\s))"
     r"\s*(?:\w+=\S*\s+)*sudo(?![\w.-])([^;&|)`\n]*)")
-# -u claude2, -iu claude2, -uclaude2, --user=claude2, --user claude2
+# -u claude3, -iu claude3, -uclaude3, --user=claude3, --user claude3
 AS_CLAUDE2 = re.compile(
-    r"(?:^|\s)(?:-[A-Za-z]*u\s*|--user(?:=|\s+))claude2(?![\w.-])")
+    r"(?:^|\s)(?:-[A-Za-z]*u\s*|--user(?:=|\s+))claude[2-9](?![\w.-])")
 
-MSG2 = ("BLOCKED: bare sudo -u claude2. Run it as "
-        "tools/as-claude2 STEP CMD... so the step is logged and the "
-        "audit can match it (decision 0040, #107).")
+MSG2 = ("BLOCKED: bare sudo -u to a worker. Run it as "
+        "tools/as-worker USER STEP CMD... so the step is logged and "
+        "the audit can match it (decision 0040, #107, #262).")
 
 
 # Text the shell never runs: quoted heredoc bodies (<<'EOF' ... EOF)
