@@ -155,7 +155,7 @@ check "HB2 header icons in one group, centered in the free space, no right pile 
 check "ER1 reactions: one line, shrink by content (#94,#121)" 'C=$(curl -s $U/app.css); [[ "$C" == *".re{display:flex;flex-wrap:nowrap;gap:.2em}"* && "$C" == *".re button{flex:1 1 auto;min-width:0;"*"font-size:var(--fs-s)"* ]]'
 check "TP1 tap opens the sheet at once, loading text (#93)" 'J=$(curl -s $U/app.js); O=${J#*function open_(n,t,st)\{}; [[ "$J" == *"open_(i.n,i.title)"* && "${O%%fetch(*}" == *"loading..."*"\$(\"modal\").hidden=false"* ]]'
 check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS keyboard)" 'curl -s $U/help.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"function open(\"); h=s[i:s.index(\"window.openNewIssue\",i)]; f=h.find(\"ntitle\\\").focus()\"); sys.exit(not(0<=f<h.find(\"fetch(\")))"'
-check "G3 #127: dot if Claude's newest unseen (any column); open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.lc&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?\"dot\":\"nodot\""* && "$J" == *"function open_(n,t,st){seen(n);"* && "$J" == *"function closeSheet(){seen(cur);"* ]]'
+check "G3 #127: dot if Claude's newest unseen (any column); open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.lc&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?\"dot\":\"nodot\""* && "$J" == *"function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);"* && "$J" == *"function closeSheet(){seen(cur);"* ]]'
 check "G3b #127: first load marks cards outside Needs you read" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(!localStorage.getItem(\"seen2\")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem(\"seen\"+i.n,String(i.lc))});localStorage.setItem(\"seen2\",\"1\")}"* ]]'
 check "G3c #131: good edit and reply clear box and draft" 'J=$(curl -s $U/app.js); [[ "$J" == *"function cleared(n){\$(\"text\").value=\"\";localStorage.removeItem(\"draft\"+n);"* && "$J" == *"Send\";cleared(n);post(\"api/edit\""* && "$J" == *"\"sent\";cleared(n);"* ]]'
 check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var h=i.dot?\"Needs you\":(i.status||\"Queued\");if(h!=g)"* && "$J" != *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
@@ -192,6 +192,9 @@ out=$(curl -s "$U/api/issue/8?show=9999" | lm)
 check "LE3 show clamps: 9999 -> all 151 (#124)" '[ "$out" = "151 151 start m149" ]'
 out=$(curl -s "$U/api/issue/8?show=0" | lm)
 check "LE4 show clamps: 0 -> 5 (#124)" '[ "$out" = "151 5 m145 m149" ]'
+# #257: open at the oldest unread Claude message (browser test:
+# take-screenshots.py oldest_unread). Marker read before seen(n).
+check "OU1 open: unread marker read before marking seen; paging to 500; pin under header (#257)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);"* && "$J" == *"var u=unreadAt(d.comments,UNR,SHOW<500?MORE:0);if(u==-2){SHOW=Math.min(500,SHOW+50);"* && "$J" == *"PIN.getBoundingClientRect().top-\$(\"head\").getBoundingClientRect().bottom"* && "$J" == *"r=m||\"\""* ]]'
 check "LE5 app: scroll to top loads more, keeps place (#124)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(this.scrollTop<=0)earlier()"* && "$J" == *"B.scrollTop=B.scrollHeight-KEEPB"* && "$J" == *"Load earlier (\"+MORE+\" more)"* ]]'
 q5=$(curl -s $U/api/issue/5); q6=$(curl -s $U/api/issue/6); q7=$(curl -s $U/api/issue/7)
 aq() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d[\"ask\"], d[\"q\"])" "$1"; }
@@ -765,7 +768,7 @@ c0=$(grep -c "issues/2/comments" "$T/calls"); curl -s -o /dev/null $U/api/issue/
 check "LV3 issue cached: 2 reads in 5 s -> 1 GitHub read (#126)" '[ $((c1-c0)) -eq 1 ]'
 curl -s -o /dev/null -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"yes\",\"token\":\"$TOK\"}" $U/api/reply; curl -s -o /dev/null $U/api/issue/2; c2=$(grep -c "issues/2/comments" "$T/calls")
 check "LV4 a write clears the issue cache (#126)" '[ $((c2-c1)) -eq 1 ]'
-check "LV5 5 s issue poll; typing does not block it; open_ keeps the box for the same issue (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(liveIssue,5000)"* && "$J" == *"function open_(n,t,st){seen(n);if(n!=cur||\$(\"modal\").hidden){"* && "$J" != *"activeElement==\$(\"text\")"* ]]'
+check "LV5 5 s issue poll; typing does not block it; open_ keeps the box for the same issue (#126)" 'J=$(curl -s $U/app.js); [[ "$J" == *"setInterval(liveIssue,5000)"* && "$J" == *"function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||\$(\"modal\").hidden){"* && "$J" != *"activeElement==\$(\"text\")"* ]]'
 # #141: Verify/Parked cards are not in the snapshot; the list reads
 # them from the other columns (board list), the snapshot wins.
 printf '#!/bin/sh\necho "#1 [Parked] p"\necho "#2 [Verify] stale"\necho "#6 [Verify] x"\n' > "$T/board"
