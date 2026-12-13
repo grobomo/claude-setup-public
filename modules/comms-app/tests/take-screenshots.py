@@ -764,8 +764,24 @@ def shots(page, mode):
     page.fill("#text", "")
     if page.evaluate(hh) > h0 + 2:
         fail("reply box did not shrink when cleared")
+    # #248: a send stays pending until the issue data lists it; fake
+    # gh never does, so this route plays GitHub listing new comments.
+    def lists(body, ask=None):
+        def f(route):
+            d = route.fetch().json()
+            d["comments"].append({"who": "user", "author": "user1",
+                "at": "2026-01-03T00:00:00Z", "body": body, "id": 999,
+                "re": {}, "url": ""})
+            d["total"] += 1
+            if ask is not None:
+                d["ask"] = ask
+            route.fulfill(json=d)
+        return f
+    shown = lists("a test reply")
+    page.route("**/api/issue/2*", shown)
     page.fill("#text", "a test reply"); page.click("#send")
     page.wait_for_timeout(1500); snap("10-conv-sent")
+    page.unroute("**/api/issue/2*", shown)
     for b in ("#close", "#back"):
         r = page.evaluate("(s=>{const r=document.querySelector(s).getBoundingClientRect();"
                           "return [r.top,r.bottom,r.height]})('%s')" % b)
@@ -827,13 +843,7 @@ def shots(page, mode):
         fail("#248 buttons back before the comment shows: %r" % r)
     snap("10b-ask-pending")
     # now the issue data holds the answer: bubble -> real comment
-    def landed(route):
-        d = route.fetch().json()
-        d["comments"].append({"who": "user", "author": "user1",
-            "at": "2026-01-03T00:00:00Z", "body": ans, "id": 999,
-            "re": {}, "url": ""})
-        d["total"] += 1; d["ask"] = []
-        route.fulfill(json=d)
+    landed = lists(ans, [])
     page.route("**/api/issue/2*", landed)
     try:
         page.locator("#comments .pend").wait_for(state="detached",
