@@ -45,7 +45,7 @@ case "$1" in --resume) rm -f "$STATE_DIR/STOP-ALL"; s=resumed ;;
 printf '{"state":"%s","detail":"x"}' "$s" > "$STATE_DIR/stop-all.status"
 X
 chmod +x "$T/stopall"; export STOP_ALL_CMD=$T/stopall
-export GH_MANY=$T/many GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q
+export GH_MANY=$T/many GH_NEW=$T/new GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q
 # #187 login view: a live frame and a fake input-browser.py that
 # saves the request (take-screenshots.py checks it)
 mkdir -p "$T/live"; export COMMS_LIVE_DIR=$T/live INPUT_REQ=$T/input.req

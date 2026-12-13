@@ -1326,6 +1326,95 @@ def scrolled_refresh(browser):
         os.remove(os.environ["GH_MANY"])
         ctx.close()
 
+def scrolled_refresh_new_data(browser):
+    """#196 recheck after #133 v7: same as scrolled_refresh, but the
+    list fetch is not held. A new card waits on the server (GH_NEW,
+    like the user's new ticket) and the reply lands 250 ms after the
+    tap, mid-fall: show() redraws every row, drop(t) runs again. The
+    rows in view must still all fall into place, scroll kept. drop()
+    is wrapped to pause every animation the moment it re-runs, so
+    the frames are exact (10 per second)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US", timezone_id="America/Chicago")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"196b: {e}"))
+    open(os.environ["GH_MANY"], "w").close()
+    try:
+        page.goto(base + "/")
+        page.wait_for_selector("#list li")
+        page.click("#refresh")
+        page.wait_for_selector("#list li >> text=queued card 39")
+        page.wait_for_timeout(1500)
+        page.evaluate("scrollTo(0,1500)")
+        page.wait_for_timeout(500)
+        q = ("[...document.querySelectorAll('#nowl>li,#pins>li,#list>li')]"
+             ".filter(e=>{let r=e.getBoundingClientRect();return r.height"
+             "&&r.bottom>0&&r.top<innerHeight})")
+        before = page.evaluate(q + ".map(e=>e.textContent)")
+        y0 = page.evaluate("scrollY")
+        page.screenshot(path=os.path.join(out, "196b-0-before-tap.png"))
+        open(os.environ["GH_NEW"], "w").close()  # fresh data differs
+        page.evaluate("""(f=>{window.fetch=u=>/api\\/list/.test(u)?
+          f(u).then(r=>new Promise(s=>setTimeout(()=>s(r),250))):f(u);
+          let o=window.drop,n=0;window.drop=t=>{o(t);if(++n==2){
+          document.getAnimations().forEach(a=>a.pause());
+          window.__g=Math.round(performance.now()-t)}}})(window.fetch)""")
+        page.click("#refresh")
+        for _ in range(50):  # not wait_for_function: CSP (#120)
+            if page.evaluate("window.__g!==undefined"):
+                break
+            page.wait_for_timeout(100)
+        g = page.evaluate("__g")
+        page.evaluate("addEventListener('animationend',"
+                      "e=>e.stopPropagation(),true)")
+        y1 = page.evaluate("scrollY")
+        redrawn = page.evaluate("document.getElementById('list')"
+                                ".textContent.includes('brand new')")
+        after = page.evaluate(q + ".map(e=>e.textContent)")
+        end = page.evaluate("Math.max(0,...document.getAnimations().map("
+                            "a=>a.effect.getComputedTiming().endTime"
+                            "-a.currentTime))")
+        rows = ("(T=>[...document.querySelectorAll('#nowl>li,#pins>li,"
+                "#list>li')].filter(e=>e.offsetHeight&&"
+                "T.includes(e.textContent)))")
+        tops = []
+        c0 = page.evaluate("document.getAnimations().map(a=>a.currentTime)")
+        for f in range(int(end // 100) + 2):
+            page.evaluate("([C,t])=>document.getAnimations().forEach("
+                          "(a,i)=>a.currentTime=C[i]+t)", [c0, f * 100])
+            page.screenshot(path=os.path.join(out, f"196b-frame-{f:02d}.png"))
+            tops.append(page.evaluate(rows + "(%s).map(e=>[e.textContent,"
+                                      "e.classList.contains('drop'),Math.round("
+                                      "e.getBoundingClientRect().top)])"
+                                      % json.dumps(after)))
+        page.evaluate("document.getAnimations().forEach(a=>a.finish())")
+        want = dict(page.evaluate(rows + "(%s).map(e=>[e.textContent,"
+                                  "Math.round(e.getBoundingClientRect()"
+                                  ".top)])" % json.dumps(after)))
+        f0, fe = tops[0], tops[-1]
+        kept = len(set(before) & set(after))
+        if len(after) < 8 or abs(y1 - y0) > 2 or not redrawn:
+            fail(f"#196b setup: {len(after)} rows, scrollY {y0}->{y1}, "
+                 f"redrawn {redrawn}")
+        elif kept < len(before) - 3:
+            fail(f"#196b view jumped: {kept} of {len(before)} rows kept")
+        elif len(f0) != len(after) or not all(d for _, d, _ in f0):
+            fail(f"#196b rows in view not all falling at landing: {f0}")
+        elif not all(top < want[t] - 5 for t, _, top in f0):
+            fail(f"#196b landing: rows already in place: {f0} vs {want}")
+        elif any(abs(top - want[t]) > 2 for t, _, top in fe):
+            fail(f"#196b rows not back in place: {fe} vs {want}")
+        else:
+            print(f"#196b ok: data landed {g} ms after the tap, "
+                  f"{len(after)} rows in view all falling, {kept} of "
+                  f"{len(before)} kept in view, {len(tops)} frames, "
+                  f"scrollY {y0}->{y1}", flush=True)
+    finally:
+        os.remove(os.environ["GH_MANY"])
+        if os.path.exists(os.environ["GH_NEW"]):
+            os.remove(os.environ["GH_NEW"])
+        ctx.close()
+
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
     for mode in ("light", "dark"):
@@ -1348,6 +1437,10 @@ with sync_playwright() as p:
         scrolled_refresh(browser)
     except Exception as e:
         fail(f"#196: stopped: {str(e)[:400]}")
+    try:
+        scrolled_refresh_new_data(browser)
+    except Exception as e:
+        fail(f"#196b: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:
