@@ -1,0 +1,21 @@
+#!/bin/bash
+# route-prs WORKER CARD: JSON list [{number,state,url}] of PRs on
+# the public repo whose branch is WORKER/CARD-* (#239; branch rule
+# from wiki/plans/claude2-real-work.md). Read-only. Used by
+# route-cards-to-workers. Repo: PUBLIC_REPO in board.env.
+set -u
+if ! [[ $# -eq 2 && $1 =~ ^[a-z0-9]+$ && ${2:-} =~ ^[0-9]+$ ]]; then
+  echo "usage: route-prs WORKER CARD" >&2; exit 2
+fi
+C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
+R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
+[ -n "$R" ] || { echo "route-prs: no PUBLIC_REPO in $C" >&2; exit 2; }
+J=$(${GH:-gh} pr list -R "$R" --state all -L 100 \
+  --json number,state,url,headRefName) || exit 1
+python3 -I -c '
+import json, sys
+p = sys.argv[1] + "/" + sys.argv[2] + "-"
+print(json.dumps([{k: x[k] for k in ("number", "state", "url")}
+                  for x in json.loads(sys.argv[3])
+                  if x["headRefName"].startswith(p)]))
+' "$1" "$2" "$J"

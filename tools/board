@@ -25,6 +25,9 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     close with the no-response note, -> Done
   board qa-noted N                  status note posted on #N: restart its interval
   board list [STATUS ...]           list cards, e.g. board list Queued Now
+  board cards-json                  #239: every issue card as JSON, for
+                                    tools/route-cards-to-workers:
+                                    [{number,status,prio,pin,state,labels}]
   board news                        user's new comments + cards new on the board
   board lint                        stale cards (LINT_DAYS, 3), likely duplicates,
                                     issue state vs column (closed but not Done)
@@ -250,7 +253,7 @@ class Board:
                             "state": c.get("state"),  # OPEN / CLOSED (issues only)
                             "content": {"number": c.get("number")} if c.get("number") else {}})
                 if rank:
-                    out[-1].update(rank_of(c))
+                    out[-1].update(rank_of(c), labels=labels_of(c))
             if not page["pageInfo"]["hasNextPage"]:
                 return out
             after = page["pageInfo"]["endCursor"]
@@ -412,16 +415,28 @@ class Board:
         for i in rows:
             print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}")
 
+    def cards_json(self):
+        """#239: issue cards (drafts skipped) as one JSON list."""
+        print(json.dumps([{"number": i["content"]["number"], "status": i["status"],
+                           "prio": i["prio"], "pin": i["pin"], "state": i["state"],
+                           "labels": i["labels"]}
+                          for i in self.items(rank=True) if i["content"]]))
+
 
 # #145: labels + Priority issue field, only for `list` (GraphQL cost)
 RANK_Q = (" labels(first:20){nodes{name}} issueFieldValues(first:10){nodes{"
           "...on IssueFieldSingleSelectValue{name field{...on IssueFieldSingleSelect{name}}}}}")
 
 
+def labels_of(c):
+    """Label names of an Issue node (RANK_Q fetches up to 20)."""
+    return [l.get("name") or "" for l in ((c.get("labels") or {}).get("nodes") or [])]
+
+
 def rank_of(c):
     """#145: {"prio": 0-4, "pin": bool} from an Issue node (same rule
     as comms-app prio(): Priority field, then a P0-P4 label, else 3)."""
-    names = [l.get("name") or "" for l in ((c.get("labels") or {}).get("nodes") or [])]
+    names = labels_of(c)
     p = None
     for v in (c.get("issueFieldValues") or {}).get("nodes") or []:
         if ((v or {}).get("field") or {}).get("name") == "Priority" and re.fullmatch(r"P[0-4]", v.get("name") or ""):
@@ -736,12 +751,14 @@ def main(a):
         b.verify(a[1].lstrip("#"), a[2] if len(a) == 3 else "")
     elif cmd == "list":
         b.list(a[1:])
+    elif cmd == "cards-json" and len(a) == 1:
+        b.cards_json()
     elif cmd == "news" and len(a) == 1:
         news(b)
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|move|sync-now|agent|verify|qa-due|qa-close|qa-noted|list|news|lint (board --help)", 2)
+        die("usage: board now|add|move|sync-now|agent|verify|qa-due|qa-close|qa-noted|list|cards-json|news|lint (board --help)", 2)
     return 0
 
 

@@ -2381,3 +2381,18 @@ The #247 tests check an exact JSON key ("removed") and an audit name ("unreact")
 - What: I put a new test between an older test's call and its check. The shared `out` variable now held the new test's result, so the old check tested nothing. Only a mutation run showed it (a mutant that had been caught survived).
 - How: keep each test's call and check together; add new tests after the last check, not inside a group.
 - Check: rerun the mutation script after adding tests; survivors must stay at 0.
+
+## Lesson: a prefix match needs its delimiter (#239)
+- What: matching PR branches for card 18 with `claude2/18` would also match `claude2/185-...`. The real board has a PR on branch claude2/185-*, so this is a live risk.
+- How: include the delimiter in the prefix (`claude2/18-`), and test with a number that is a prefix of another.
+- Check: the test has cards 18 and 185; a mutant without the `-` fails it.
+
+## Lesson: check a tool exists before chaining on it
+- What: `command -v jq && python3 ...` did nothing: jq is not installed, so the chain stopped silently and the edit never ran.
+- How: do not chain unrelated steps with `&&` after a probe; use python3 (always present) for JSON.
+- Check: `command -v jq` prints nothing on this server.
+
+## Lesson: add fields without changing a shared return value
+- What: the router needed labels from tools/board. Changing `rank_of()`'s return would break its callers and test BR2.
+- How: add a new helper (`labels_of`) and a new field; leave the old function's output as it was.
+- Check: the old test (BR2) passes unchanged; the new one (BR3) covers the field.

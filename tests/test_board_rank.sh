@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Tests tools/board list order (#145): per column by
+# Tests tools/board list order (#145) and
+# cards-json (#239): per column by
 # priority (field, then P label, else 3), then pinned,
 # then number. Fake GraphQL page, no network.
 # Usage: bash tests/test_board_rank.sh
 set -u
 SRC=$(cd "$(dirname "$0")/.." && pwd)
-python3 -I - "$SRC/tools/board" <<'PY'
+python3 -I - "${BOARD:-$SRC/tools/board}" <<'PY'
 import importlib.machinery, importlib.util, io, sys
 from contextlib import redirect_stdout
 ld = importlib.machinery.SourceFileLoader("board", sys.argv[1])
@@ -41,5 +42,19 @@ print(("PASS" if ok else "FAIL") + "  BR1 order: column, prio, pinned, number:",
 r = b.rank_of({"labels": {"nodes": [{"name": "P2"}]}})
 ok2 = r == {"prio": 2, "pin": False} and b.rank_of({}) == {"prio": 3, "pin": False}
 print(("PASS" if ok2 else "FAIL") + "  BR2 rank_of: P label, default 3:", r)
-sys.exit(0 if ok and ok2 else 1)
+# #239: cards-json = issue cards only, with labels
+import json
+NODES.append({"id": "d", "updatedAt": "x", "content": {"title": "draft"},
+              "fieldValueByName": {"name": "Queued"}})
+NODES[2]["content"]["state"] = "CLOSED"
+out = io.StringIO()
+with redirect_stdout(out):
+    B().cards_json()
+j = json.loads(out.getvalue())
+c3 = [x for x in j if x["number"] == 3]
+ok3 = (len(j) == 7 and c3 == [{"number": 3, "status": "Queued", "prio": 1,
+       "pin": False, "state": "CLOSED", "labels": ["P1"]}]
+       and [x["labels"] for x in j if x["number"] == 7] == [["pinned", "P1"]])
+print(("PASS" if ok3 else "FAIL") + "  BR3 cards-json: issues, labels, state:", c3)
+sys.exit(0 if ok and ok2 and ok3 else 1)
 PY

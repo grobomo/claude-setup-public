@@ -42,6 +42,7 @@ done N "reply" -> outbox
   that time (and notes it on the issue).
 - Every 6 h a local "deep review" item: unanswered or stale issues,
   board drift (tools/github-review-report, tools/board lint).
+- Triage label `worker-ok` (#239): add it only when the card needs no sudo, no secrets, no publishing and no decision by the user, and fits one PR of about 300 lines. Default: no label. Only labelled cards go to worker Claudes (tools/route-cards-to-workers).
 
 ## Delays you can expect
 - Collect: up to 2 min after your comment.

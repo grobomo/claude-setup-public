@@ -39,3 +39,10 @@ claude2 sat idle while Queued grew: it got a card only when I remembered to star
 
 ## Undo
 Remove the route call from the wake run; the label stays harmless.
+
+## Build notes (step 2, 2026-12-12)
+Deviations from the steps above, and why:
+- A separate script, `tools/route-cards-to-workers`, not `secretary route`: the secretary is already 1110 lines, and the router has its own state (routes.db) and lock. Board data comes from a new read-only `tools/board cards-json`; PRs from `tools/route-prs` (branch `WORKER/CARD-*` on the public repo).
+- Built in step 2: the routes table, flock, failure count, card closed/moved/unlabelled -> stop, limit skip, `--dry-run`. Tests: `tests/test_route_cards_to_workers.sh` (24 checks, every guard mutation-checked).
+- Moved to step 3: "decision needed mid-card -> Waiting on user", setting the Agent field, and running grade-worker-pr automatically. They need the side-effect adapters (`route-start`, `route-stop`, `route-act`), which do not exist yet; until then only `--dry-run` is safe.
+- `board move N Now` is refused by design (#219: Now is set by tools/doing). So `route-act move N Now` must use another path (the Agent field, or a worker-aware Now). To decide in step 3.
