@@ -78,9 +78,10 @@ def shots(page, mode):
     # (hidden list copies of Now/pinned rows skipped, #186);
     # the rest have no drop and no delay (NaN -> None).
     dd = [d for d in dl if d is not None]
-    if not (n > 1 and 1 <= nd and nd == len(dd) and dd[-1] == 0
+    # v7: delays may shift back (<= 0) if fresh data redrew mid-fall
+    if not (n > 1 and 1 <= nd and nd == len(dd) and -400 < dd[-1] <= 0
             and dl[:nd] == dd and dd == sorted(dd, reverse=True)
-            and (nd < 2 or dd[-2] == 60) and an == "drop"):
+            and (nd < 2 or dd[-2] - dd[-1] == 60) and an == "drop"):
         fail("refresh drop: %r" % r)
     page.emulate_media(reduced_motion="reduce")
     an = page.evaluate("getComputedStyle(document.querySelector("
@@ -97,6 +98,29 @@ def shots(page, mode):
     sd = [x for x in sd if x is not None]
     if not sd or not min(sd) > dl[0]:
         fail("status lines: %r vs %r" % (sd, dl[0]))
+    # #133 v7: the drop starts in the tap's own tick, before the list
+    # fetch answers (held 0.8 s here): bottom row delay 0. The search
+    # bar falls after every row, with its own heavier bounce.
+    page.wait_for_timeout(1500)
+    r = page.evaluate(r"""(()=>{let f=window.fetch;window.fetch=u=>
+      /api\/list/.test(u)?new Promise(o=>setTimeout(()=>o(f(u)),800))
+      :f(u);document.getElementById('refresh').click();window.fetch=f;
+      let G=e=>parseInt(e.style.animationDelay),D=[...document
+      .querySelectorAll('.drop')].map(G),s=document.getElementById(
+      'sbar');return [D.length,Math.min(...D),Math.max(...[...document
+      .querySelectorAll('li.drop')].map(G)),s.classList
+      .contains('drop')?parseInt(s.style.animationDelay):null,
+      getComputedStyle(s).animationName]})()""")
+    if not (r[0] >= 3 and -2 <= r[1] <= 0 and r[3] > r[2]
+            and r[4] == "dropbig"):
+        fail("#133 v7 drop at once / search bar: %r" % (r,))
+    page.emulate_media(reduced_motion="reduce")
+    an = page.evaluate("getComputedStyle(document.getElementById("
+                       "'sbar')).animationName")
+    page.emulate_media(reduced_motion="no-preference")
+    if an != "none":
+        fail("reduce motion: search bar still animates: %r" % an)
+    page.wait_for_timeout(500)  # held fetch answers before v6
     # #133 v6: cards below the screen fall too, until 10 cards fall.
     # All fake cards (< 10, in Now, pinned and list groups) must fall,
     # including at least one below the screen. Where each card sits is
@@ -117,8 +141,11 @@ def shots(page, mode):
     if len(u) < 3 or len(d) != len(u) or not all(d) or not any(u):
         fail("rows below screen: %r %r" % (u, d))
     # #133: pull-down refresh is a page reload: same drop.
-    page.reload()
-    page.wait_for_selector("#list>.drop")
+    # v7: lines filled after the tap-time drop join when the list
+    # fetch lands (re-drop), so check after that response.
+    with page.expect_response(lambda r: "api/list" in r.url):
+        page.reload()
+    page.wait_for_timeout(100)
     if not page.evaluate("document.getElementById('usage')"
                          ".classList.contains('drop')"):
         fail("reload: status lines did not drop")
@@ -1248,8 +1275,14 @@ def scrolled_refresh(browser):
                                "Math.round(e.getBoundingClientRect().top)])")
         y0 = page.evaluate("scrollY")
         page.screenshot(path=os.path.join(out, "196-0-before-tap.png"))
+        # v7: the drop starts at the tap; hold the list fetch so only
+        # that drop is stepped (its re-drop shifts delays negative).
+        page.evaluate("(f=>window.fetch=u=>/api\\/list/.test(u)?"
+                      "new Promise(()=>{}):f(u))(window.fetch)")
         page.click("#refresh")
         page.wait_for_selector("#list>.drop")
+        sbd = page.evaluate("document.getElementById('sbar')"
+                            ".classList.contains('drop')")
         # Seeking a row back from its active phase to its delay fires
         # animationend (CSS Animations 2, event dispatch), and the app
         # then drops the class: block that event while stepping.
@@ -1282,6 +1315,8 @@ def scrolled_refresh(browser):
             fail(f"#196 rows in view not all dropping: {f0} {dbg}")
         elif not all(top < 0 for _, _, top in f0):
             fail(f"#196 frame 0: rows not above the screen: {f0}")
+        elif not sbd:
+            fail("#133 v7 scrolled down: search bar did not fall")
         elif any(abs(top - want[t]) > 2 for t, _, top in fe):
             fail(f"#196 rows not back in place: {fe} vs {before}")
         else:
