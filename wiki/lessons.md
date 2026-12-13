@@ -2416,3 +2416,8 @@ The #247 tests check an exact JSON key ("removed") and an audit name ("unreact")
 - What: two router runs at once could both run `ALTER TABLE ADD COLUMN`; the second fails with "duplicate column".
 - How: open and migrate the database only after taking the flock that serializes runs.
 - Check: tools/route-cards-to-workers `db()` docstring; parallel-run test in tests/test_route_cards_to_workers.sh.
+
+## Lesson: rename a term without editing history
+- What: accepted decision records must not be edited, but they still use an old name ("sudo window", #227). Readers would not know it is the same tool as "gsu run".
+- How: put the pointer where every reader passes: one "Names:" note in the wiki index plus a short tag on each old-name link. The records stay as written.
+- Check: test_gsu_wording.sh fails if an index link with the old name lacks the tag, or the note is gone (mutation-tested).
