@@ -233,7 +233,7 @@ rm -f "$POSTED"; out=$(curl -s -H 'Content-Type: application/json' -d "{\"n\":2,
 check "R8 #247 new reaction: added, nothing deleted" '[ "$out" = "{\"ok\": true, \"removed\": false}" ] && ! grep -q DELETE "$POSTED"'
 check "R9 #247 GitHub 200 vs 201 decides, audited as unreact" 'grep -q "\"unreact\"" "$T/st/app-audit.jsonl"'
 check "RI1 reaction count shows at once, undone on failure (#184)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'react(c.id,r[0],b,r[1])'"'"'* && "$J" == *'"'"'if(w!="on"){b.className="on";b.textContent=e+" "+((+o.split(" ")[1]||0)+1)}'"'"'* && "$J" == *'"'"'if(!r.ok)throw r.status;open_(cur,undefined,st)}).catch(function(x){'"'"'* && "$J" == *'"'"'b.className=w;b.textContent=o;'"'"'* ]]'
-check "R8 all 8 reactions under each comment; answer buttons colored green/browns (#236)" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:var(--mid)}#ask .no{background:var(--no)}" && [ "$(curl -s $U/app.css | grep -o "#93602f" | wc -l)" = 1 ] && ! curl -s $U/app.css | grep -q a8862a'
+check "R8 all 8 reactions under each comment; answer buttons colored green/browns (#236)" '! curl -s $U/ | grep -q picker && curl -s $U/app.js | grep -q "function tone" && curl -s $U/app.css | grep -q "#ask .mid{background:var(--mid)}#ask .no{background:var(--no)}" && [ "$(curl -s $U/app.css | grep -o "#7a5535" | wc -l)" = 1 ] && ! curl -s $U/app.css | grep -q "a8862a\|93602f"'
 # #102: "..." menu: edit/delete own messages only
 ep() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$2" "$U/api/$1"; }
 rm -f "$POSTED"

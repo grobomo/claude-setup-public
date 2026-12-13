@@ -58,7 +58,7 @@ Test: the unit test checks the button is in the shared rule and has no position 
 
 ## Button colors pass contrast, from one place (#236)
 
-Buttons with white text need a contrast ratio of at least 4.5:1 (WCAG 2.2, 1.4.3 Contrast (Minimum), [w3.org](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)). The old yellow "maybe" button (#a8862a) was 3.4:1 and failed; the user also found it unpleasant to look at. The answer buttons now take the user's palette (grass green, oak-leaf brown, bark brown from their photo): `--yes` #2e5e34 (7.6:1), `--mid` #93602f (5.3:1), `--no` #5c4033 (9.4:1), set once on `body` like `--chat` (#216). Compute the ratio before choosing a color, not after.
+Buttons with white text need a contrast ratio of at least 4.5:1 (WCAG 2.2, 1.4.3 Contrast (Minimum), [w3.org](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)). The old yellow "maybe" button (#a8862a) was 3.4:1 and failed; the user also found it unpleasant to look at. The answer buttons now take the user's palette (grass green, oak-leaf brown, bark brown from their photo): `--yes` #2e5e34 (7.6:1), `--mid` #7a5535 (6.6:1; was #93602f, "too yellow", toned down to a forest brown, #236), `--no` #5c4033 (9.4:1), set once on `body` like `--chat` (#216). Compute the ratio before choosing a color, not after.
 
 Test: R8 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) checks the variables are used and the hex appears once; [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py) compares the computed button colors in light and dark.
 
