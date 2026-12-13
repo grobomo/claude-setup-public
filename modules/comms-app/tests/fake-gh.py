@@ -64,7 +64,7 @@ elif p.startswith("repos/o/r/issues/comments/"):  # #102: one comment
     print(json.dumps({"id": int(cid), "body": one[cid], "issue_url":
         "https://api.github.com/repos/o/r/issues/" + ("9" if cid == "779" else "2")}))
 elif p == "repos/o/r/issues/2":
-    print(json.dumps({"title": "needs you", "html_url": "https://github.com/o/r/issues/2", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
+    print(json.dumps({"title": "needs you", "labels": [{"name": "pinned"}] if os.path.exists(os.environ.get("GH_NEW", "") + "_pin2") else [], "html_url": "https://github.com/o/r/issues/2", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
 elif p.startswith("repos/o/r/issues/2/comments"):
     cs = [{"created_at": "2026-01-01T0%d:00:00Z" % i, "body": "c%d" % i} for i in range(6)]
     cs.append({"id": 778, "created_at": "2026-01-01T06:30:00Z", "body": "mine",

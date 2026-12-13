@@ -2396,3 +2396,8 @@ The #247 tests check an exact JSON key ("removed") and an audit name ("unreact")
 - What: the router needed labels from tools/board. Changing `rank_of()`'s return would break its callers and test BR2.
 - How: add a new helper (`labels_of`) and a new field; leave the old function's output as it was.
 - Check: the old test (BR2) passes unchanged; the new one (BR3) covers the field.
+
+## Lesson: test cached reads through the real write path
+- What: a test flipped a fixture file, then read /api/issue twice. The second read came from the issue cache, so the change never showed (#253).
+- How: do what the user does: tap pin (a `gh -X` write that clears the cache), then read. That also tests the cache clearing.
+- Check: mutant `"pin": False` fails PN9; the real code passes.

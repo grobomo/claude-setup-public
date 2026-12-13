@@ -51,6 +51,22 @@ check "10 no snapshot: exit 3" '[ $rc -eq 3 ] && [[ "$out" == *snapshot* ]]'
 out=$(ALERT_ISSUE='' $P 2>&1); rc=$?
 check "11 no config: exit 2" '[ $rc -eq 2 ] && [[ "$out" == *ALERT_ISSUE* ]]'
 
+# SAY set: post through the secretary outbox (Updates bell, #169)
+cat > "$T/say" <<'Y'
+#!/bin/sh
+[ -e "$FSAYFAIL" ] && { echo "db locked" >&2; exit 1; }
+printf "%s" "$*" | tr "\n" "~" >> "$SAID"; echo >> "$SAID"
+Y
+chmod +x "$T/say"
+export SAID=$T/said FSAYFAIL=$T/sayfail
+snap $((now+40000)) $((now+9000))
+out=$(SAY=$T/say $P); rc=$?
+check "15 SAY set: outbox gets it, gh not used" '[ $rc -eq 0 ] && [ "$(posts)" = 4 ] && grep -q "^say o/priv#3 \[claude\] @o 1 VPN login" "$SAID" && grep -q "$((now+40000))" "$STATE"'
+snap $((now+60000)) $((now+9000))
+touch "$FSAYFAIL"; out=$(SAY=$T/say $P 2>&1); rc=$?
+check "16 outbox fails: exit 1, state not moved" '[ $rc -eq 1 ] && ! grep -q "$((now+60000))" "$STATE"'
+rm -f "$FSAYFAIL"
+
 # snapshot script, fake wg
 mkdir -p "$T/run"
 cat > "$T/wg" <<'W'

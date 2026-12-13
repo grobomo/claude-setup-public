@@ -16,6 +16,9 @@ Config (env, from ~/.config/claude-setup/vpn-login-alert.env):
   NAMES        KEY NAME lines (default ~/.config/claude-setup/vpn-peer-names)
   STATE        default ~/.local/state/claude-setup/vpn-login-state.json
   VPN_AWAY_SEC default 3600; STALE_SEC default 300; GH default gh
+  SAY          secretary path: post through its outbox (`say`), so
+               the todo app's Updates bell shows it (#169). Empty:
+               post directly with `gh api` (no bell).
 Exit: 0 ok, 1 post failed, 2 config error, 3 snapshot missing/stale.
 """
 import json, os, re, subprocess, sys, time
@@ -93,8 +96,13 @@ def main():
         n = len(logins)
         body = (f"[claude] @{repo.split('/')[0]} {n} VPN login{'s' if n > 1 else ''}. "
                 "Not you or yours? Remove that key now.\n\n" + "\n".join(logins))
-        r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",
-                            "-f", "body=" + body], capture_output=True, text=True, timeout=60)
+        say = os.environ.get("SAY", "")
+        if say:  # outbox -> Updates bell (#169)
+            r = subprocess.run([say, "say", f"{repo}#{issue}", body],
+                               capture_output=True, text=True, timeout=60)
+        else:
+            r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",
+                                "-f", "body=" + body], capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
             print(f"post-vpn-logins: post failed, will retry: {r.stderr.strip()[:200]}",
                   file=sys.stderr)

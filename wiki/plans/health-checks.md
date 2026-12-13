@@ -36,8 +36,59 @@ User timer only, no root, no new packages. Logged in the server changelog.
 ## Undo
 `systemctl --user disable --now run-health-checks.timer`; delete the module.
 
-## Auto-fix (promised on #224)
-When a check names a user service that failed, restart it once, check again, and post only if it still fails. Never more than one restart per state change; no root.
+## Auto-fix (#224: "auto fix without my intervention asap ... just to rebuild what we already built do it yourself")
+Scope: put back what is already built. No sudo, no security changes, no edits to the repo tree.
+
+Research (rule 7): systemd's `Restart=` plus start limits is the usual first layer, and `OnFailure=` or an outside checker handles what is left ([Red Hat: systemd automate recovery](https://www.redhat.com/sysadmin/systemd-automate-recovery)). Running a second restarter (monit) next to `Restart=` makes the two fight. One r/linuxadmin thread asks exactly this ("Monit together with Systemd"), but its comments were not visible. Choice: systemd stays the only supervisor, and the runner acts only after systemd has given up. No monit: it would add a package and a second supervisor.
+
+Reviewed by a fresh subagent on 2026-12-12. All 9 findings are folded in below.
+
+### Phase 1 (ship asap)
+1. Manifest: a 5th column, `fix`. It is `-` for none, or `restart-unit:UNIT`. Fixes are named actions in the runner, never free shell from the manifest.
+2. `restart-unit` acts only when every guard passes:
+   - The unit is listed in checks.conf and its unit file comes from `modules/` (allowlist).
+   - The unit does not match `sudo-window|agent-firewall|hardening|lock`, and is not the runner or the Claude session unit (hard deny).
+   - `ActiveState=failed`. Never act while it is `activating` or waiting for systemd's own auto-restart.
+   - The module's tree is clean: `git status --porcelain modules/<mod>` is empty. Otherwise Claude may be mid-edit, so the runner alerts instead of fixing.
+   - No ship is running. This uses `ship_running()` imported from keep-working-on-stop.py, in strict mode: if /proc cannot be read, skip the fix.
+   - Fewer than 3 fixes for this check in the last 24 h. After that, post "auto-fix paused for X" and only alert.
+   - The state file (health.tsv) is written atomically (tmp + rename) before acting. If the write fails, do not fix: otherwise the cap would silently reset.
+3. Action: `systemctl --user reset-failed U`, then `start U`, wait 30 s, check again.
+   - Fixed: post one line, "fixed: X by restart". The state stays ok.
+   - Not fixed: post the failure and queue a secretary wake, so Claude takes over.
+4. Posting: if GitHub is down, still queue the wake (the queue is local). Keep the post for a retry next minute, and do not mark it sent.
+5. Who watches the runner: send-heartbeat.sh adds `health-last-run`. check-heartbeat.py (it runs off-server on GitHub) opens a `health-down` issue when the value is older than 10 min.
+6. Every fix is logged to the journal and posted to the Health issue with the `[claude]` mark.
+
+### RCA after every fix (#224, user: "require an RCA to be written after each fix")
+- Each auto-fix (fixed or not) queues a secretary item, "write RCA for auto-fix X". I write `wiki/rca/NNNN-*.md` using the template in wiki/rca/README.md, and the Health post links to it.
+- Enforcement: a check `rca-missing` (every 1h) fails when an auto-fix older than 24 h has no RCA page naming it. Each fix gets an id in health.tsv, and the RCA page carries a line `Auto-fix: ID`.
+- Phase 1 (with restart-unit).
+
+### Periodic RCA review (#224, user: "a timer to periodically review RCAs")
+- A separate weekly timer, `review-rcas.timer` (Sun 09:00 CST). It is not part of the daily reflection, because the user asked for a separate timer, and weekly gives repeats time to show up.
+- A `claude -p` run with read-only tools, the same sandbox as daily-reflection. It reads all of wiki/rca/ and groups pages by cause class (for example "missing test", "no alarm", "race").
+- Output: any class seen 2+ times becomes one board card, "process change: ...", with links to the RCAs. A weekly summary comment goes to the Health issue. It never edits files itself.
+- Phase 2 (right after phase 1). Test: fixture RCAs with one repeated class -> exactly one card proposed; no repeats -> none.
+
+### Phase 2 (later)
+- `restart-app` (only when the unit is `active` but its port does not answer).
+- `run-timer-job` (careful: some jobs post or back up).
+- Unit file drift vs `git show HEAD:` -> alert only (install scripts may need root; a local change may be on purpose).
+- Plan steps 8 (Haiku check) and 9 (`--list`).
+
+### Tests (fake systemctl, fake git, fake /proc)
+- A failed unit is fixed once and posts "fixed".
+- A fix that does not help -> the failure is posted and a wake queued.
+- 4th fix in 24 h refused.
+- Ship running or /proc unreadable -> fix postponed.
+- Dirty module tree -> alert, no fix.
+- Unit not in the allowlist, or on the deny list -> refused.
+- Unit `activating` -> no fix.
+- State write fails -> no fix.
+- Post fails -> wake still queued and the post kept for retry.
+
+Mutants: drop the 24 h cap, drop the ship check, drop the dirty-tree check, drop the `failed` check, allow the own unit, skip the recheck.
 
 ## Open
 - Should a fail -> ok recovery post too, or only failures? Default: both (one line each).

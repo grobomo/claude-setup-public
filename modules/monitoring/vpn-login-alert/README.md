@@ -18,6 +18,10 @@ keepalive) also counts as "back" when it next sends something.
 - User part: `post-vpn-logins.timer` (1 min) runs
   `post-vpn-logins.py`: compares with saved state, posts ONE
   comment per run, moves the state only after a good post.
+  With `SAY` set (the unit sets it to tools/secretary) the
+  comment goes through the secretary outbox, so the todo app's
+  Updates bell shows it (#169). `SAY=` (empty) posts directly
+  with `gh api`.
 - Names: `~/.config/claude-setup/vpn-peer-names`, lines
   `PUBLIC_KEY NAME`. Unknown keys show their first 8 chars.
 
