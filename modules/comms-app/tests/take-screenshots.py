@@ -592,13 +592,18 @@ def shots(page, mode):
       document.querySelector('#links').getBoundingClientRect().top,
       document.querySelector('#links').getBoundingClientRect().bottom,
       document.querySelector('#sbar').getBoundingClientRect().top,
-      document.querySelector('#totop').className]"""
+      document.querySelector('#totop').className,
+      document.querySelector('#sbar').getBoundingClientRect().bottom,
+      document.querySelector('#cstat').getBoundingClientRect().top]"""
     page.evaluate("scrollTo(0,1200)"); page.wait_for_timeout(300)
     page.evaluate("scrollTo(0,1600)"); page.wait_for_timeout(300)
     g = page.evaluate(hdr); snap("7a-float-down")
     if (abs(g[0]) > 1 or abs(g[2] - g[1]) > 2 or abs(g[4] - g[3]) > 2
             or g[5] == "wide"):
         fail("#214 float on scroll down wrong: %r" % g)
+    # #251: Claude status lines stick right under the search bar.
+    if abs(g[7] - g[6]) > 2:
+        fail("#251 status lines not under search: %r" % g)
     page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
     page.click("#help"); page.click("#hset"); page.check("#shide"); page.click("#setclose")
     if page.evaluate("localStorage.getItem('shide')") != "on":
@@ -609,9 +614,14 @@ def shots(page, mode):
     page.evaluate("scrollTo(0,1600)"); page.wait_for_timeout(300)
     g = page.evaluate("""[document.querySelector('body.list h1').getBoundingClientRect().top,
       document.querySelector('#sbar').getBoundingClientRect().bottom,
-      document.querySelector('#totop').className]""")
+      document.querySelector('#totop').className,
+      document.querySelector('#links').getBoundingClientRect().bottom,
+      document.querySelector('#cstat').getBoundingClientRect().top]""")
     if abs(g[0]) > 1 or g[1] > 0 or g[2] == "wide":
         fail("#175 scroll down wrong: %r" % g)
+    # #251: search hidden -> status lines move up under the links.
+    if abs(g[4] - g[3]) > 2:
+        fail("#251 status lines not under links: %r" % g)
     page.evaluate("scrollTo(0,1400)"); page.wait_for_timeout(300)
     g = page.evaluate("""[document.querySelector('#links').getBoundingClientRect().bottom,
       document.querySelector('#sbar').getBoundingClientRect().top,

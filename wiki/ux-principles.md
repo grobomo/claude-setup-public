@@ -80,6 +80,12 @@ On an Updates card, swipe right opens the issue and swipe left marks it done, bu
 
 Test: UF5 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test checks the buttons are 44 px, Done hides a card and Undo brings it back with no request, swipe left saves exactly once after 5 s, Clear all says "2 cleared", and swipe right opens the issue ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
 
+## System status stays in view while scrolling (#251)
+
+Claude's status lines (what it is doing now) stick under the title, links and search bar, so a long scroll never hides them. If search hides on scroll, they move up to sit under the links. This follows heuristic 1, "visibility of system status" (see Further reading).
+
+Test: FS1 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test checks the status top equals the search bottom when scrolled, and the links bottom with "Hide search bar" on ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
