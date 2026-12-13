@@ -2635,3 +2635,5 @@ history files and the dated symlinks.
 **Lesson (#238): tightening a default breaks the test fixtures that relied on it.** After names failed closed, the screenshot run had no names map, so its browser became a guest and every edit got a 400. When a change removes a default, grep the test setups for places that leaned on it.
 
 **Lesson (#274): read `$?` right after the command.** A `$?` inside a check string that runs later (eval) reads the exit code of whatever ran last, not the command under test. Capture `rc=$?` on the same line.
+
+**Lesson (#257): pick in the testable layer, act in the untestable one.** The card was a scroll change in browser JS, and this server has no browser or JS runtime for tests. Moving the choice (which message is the oldest unread) to the Python server made it a pure function with unit tests for none/some/all unread and a mutation test; the JS shrank to "scroll element X under the header", pinned by a string check and the CI screenshots. Gotcha: the read marker must be read BEFORE the code that marks the issue read on open, or nothing is ever unread.

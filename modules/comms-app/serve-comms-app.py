@@ -1737,7 +1737,7 @@ def issue_list(fresh=False, done=False):
 # if GitHub quota runs low it is kept longer. GET /rate_limit does not
 # count against the limit (docs.github.com, "Rate limits for the REST
 # API").
-ISSUE_CACHE = {}                        # (n, show) -> {"t":, "d":}
+ISSUE_CACHE = {}                        # (n, show, seen) -> {"t":, "d":}
 ISSUE_TTL, ISSUE_TTL_LOW, QUOTA_LOW = 5, 30, 1500
 QUOTA = {"t": 0, "left": 5000}
 
@@ -2019,17 +2019,32 @@ def feed_read(marks):
         feed_save(st)
 
 
-def issue_cached(n, show=5):
-    k = (n, show)
+def issue_cached(n, show=5, seen=None):
+    k = (n, show, seen)
     c = ISSUE_CACHE.get(k)
     if not c or time.time() - c["t"] >= issue_ttl():
-        c = ISSUE_CACHE[k] = {"t": time.time(), "d": issue(n, show)}
+        c = ISSUE_CACHE[k] = {"t": time.time(), "d": issue(n, show, seen)}
     return c["d"]
 
 
-def issue(n, show=5):
+def oldest_unread(items, seen):
+    """#257: index of the first Claude message after comment id `seen`
+    (the app's read marker, #127), or None. Found by place in the
+    list; a deleted marker falls back to "id greater than"."""
+    ids = [c["id"] for c in items]
+    at = ids.index(seen) if seen in ids else None
+    for j, c in enumerate(items):
+        if c["who"] != "claude" or not isinstance(c["id"], int):
+            continue
+        if (j > at) if at is not None else (c["id"] > seen):
+            return j
+    return None
+
+
+def issue(n, show=5, seen=None):
     """Last `show` messages of #n (5..500; #124: the app loads earlier
-    ones on scroll to the top). All comment pages are read."""
+    ones on scroll to the top). All comment pages are read. #257:
+    `seen` (read marker) widens `show` to reach the oldest unread."""
     show = max(5, min(500, show))
     i = gh(f"repos/{REPO}/issues/{n}")
     cs, page = [], 1
@@ -2045,6 +2060,9 @@ def issue(n, show=5):
     items += [{"who": "claude" if is_claude(c.get("body")) else "user",
                "at": c["created_at"], "body": c.get("body") or "",
                "id": c.get("id"), "re": re_(c), "url": c.get("html_url") or ""} for c in cs]
+    u = None if seen is None else oldest_unread(items, seen)
+    if u is not None:
+        show = max(show, min(500, len(items) - u))
     last = items[-show:]
     ask, k, tot = pending_ask([c["body"] for c in reversed(items)])
     for c in last:  # #190: who wrote it; the tag becomes a label
@@ -2052,6 +2070,7 @@ def issue(n, show=5):
         c["body"] = untag(ASK.sub("", c["body"]).strip())
     return {"n": n, "title": i["title"], "url": i["html_url"], "comments": last, "ask": ask, "q": [k, tot],
             "total": len(items),
+            "unread": items[u]["id"] if u is not None and len(items) - u <= show else None,
             # #189: read-only row under the title; #189 c: same name
             # as the list ("Needs you" = open question or Waiting)
             # #213: closed = Done, like the list; the board cache
@@ -2302,14 +2321,21 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
 // reader's place (distance from the bottom) across the reload.
 var SHOW=5,MORE=0,LOADING=false,KEEPB=null;
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
-function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
+// #257: a fresh open of an unread issue sends the read marker
+// (before seen() moves it); the server picks the oldest unread
+// Claude message and the box puts it under the header. UX stays
+// pinned while late pictures load, until the reader touches.
+var UX=null;function unr(n){var s=localStorage.getItem("seen"+n),r=null;JSON.parse(localStorage.getItem("list")||"[]").forEach(function(i){if(i.n==n&&i.lc&&s!=String(i.lc))r=s||"0"});return r}
+function pinU(){if(UX)$("box").scrollTop+=UX.getBoundingClientRect().top-$("head").getBoundingClientRect().bottom}
+["touchstart","wheel"].forEach(function(e){$("box").addEventListener(e,function(){UX=null},{passive:true})});$("comments").addEventListener("load",pinU,true);
+function open_(n,t,st){var U=n!=cur||$("modal").hidden?unr(n):null;UX=null;seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").textContent="";$("ms").textContent="";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
- fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
- LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
+ fetch("api/issue/"+n+"?show="+SHOW+(U!==null?"&seen="+U:"")).then(function(r){return r.json()}).then(function(d){
+ LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);if(d.comments.length>SHOW)SHOW=d.comments.length;
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;$("mp").textContent="P"+d.p;$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
  MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
- d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",(c.author||c.who)+" "+tm(c.at)));
+ d.comments.forEach(function(c){var x=el("div","c "+c.who);x.dataset.cid=c.id;x.appendChild(el("small","",(c.author||c.who)+" "+tm(c.at)));
  x.appendChild(links(c.body));
  var R=el("div","re");RE.forEach(function(r){var k=c.re[r[0]];
  var b=el("button",k?"on":"",r[1]+(k?" "+k:""));b.onclick=function(){react(c.id,r[0],b,r[1])};R.appendChild(b)});
@@ -2327,7 +2353,7 @@ function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textConten
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
  if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent="";okg()};A.appendChild(x)}
  // #122: a reaction reloads in place (st = old scrollTop).
- var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight}).catch(function(){LOADING=false;KEEPB=null})}
+ var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight;if(U!==null&&d.unread!=null){UX=C.querySelector('[data-cid="'+d.unread+'"]');pinU()}}).catch(function(){LOADING=false;KEEPB=null})}
 $("box").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{passive:true});
 // #126: live updates while visible (and on return to the tab):
 // list, usage, approve buttons every 20 s; the open issue every 5 s,
@@ -3007,7 +3033,9 @@ class H(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/issue/(\d+)", p)
             if m:
                 k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)
-                d = issue_cached(int(m.group(1)), int(k.group(1)) if k else 5)
+                sn = re.search(r"[?&]seen=(\d{1,20})(&|$)", self.path)  # #257
+                d = issue_cached(int(m.group(1)), int(k.group(1)) if k else 5,
+                                 int(sn.group(1)) if sn else None)
                 record_recent([int(m.group(1))], "viewed", str(d.get("title") or ""))  # #234
                 return self.out(200, json.dumps(d))
             if p == "/api/recent":  # #234: ?page=K, 10 a page
