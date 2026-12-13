@@ -20,10 +20,12 @@ cat > "$T/claude" <<'C'
 #!/usr/bin/env python3
 import json, os, sys, time
 open(os.environ["CL_ARGS"], "w").write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd()}))
+open(os.environ.get("CL_RUNS", "/dev/null"), "a").write("x\n")
 q = sys.argv[sys.argv.index("-p") + 1]
 if "SLOW" in q: time.sleep(2)
 if "FAIL" in q: print("API Error: 401 fake auth", file=sys.stderr); sys.exit(1)
 res = "port 8080 (wiki/a.md)"
+if "UPDATE-CARD" in q: res = "sorry" if "BADSUM" in q else 'Here: {"line": "Asks you: a or b \u2713", "group": "needs-you"}'
 if "ROUTEBAD" in q: res = "noted\nROUTE: soon"
 elif "ROUTENEW" in q: res = "I will pass this on.\nROUTE: new wants dark mode"
 elif "ROUTE" in q: res = "I will pass this on.\nROUTE: #80 wants zoom"
@@ -952,5 +954,31 @@ check "UF3 feedread: token needed; bool or empty marks -> 400 (#233)" '[ "$b1" =
 b4=$(apost feedread "{\"marks\":[{\"n\":7,\"id\":4}],\"token\":\"$TOK\"}")
 check "UF4 feedread ok: 200, audit line per issue (#233)" '[ "$b4" = 200 ] && tail -1 "$A" | grep -q "\"action\": \"feedread\", \"n\": 7"'
 check "UF5 Updates page: bell beside the clock, one shared rule, Open+Done buttons, save after 5 s with keepalive, Undo sends nothing (#233)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$P" == *"<button id=\"upd\""*"<button id=\"unread\""* && "$C" == *"#recent,#upd{min-width:44px"* && "$P" == *"id=\"utoast\" role=\"status\""* && "$J" == *"setTimeout(updflush,5000)"* && "$J" == *"keepalive:true"* && "$J" == *"\"Open #\"+i.n"* ]] && ! grep -o "uundo\").onclick=function(){[^}]*}" <<<"$J" | grep -q fetch'
+# #233 step 3: Haiku card lines, cached, budget
+cat > "$T/fd/s.py" <<'PY'
+import importlib.util,json,os,sqlite3,sys
+sp=importlib.util.spec_from_file_location('m',sys.argv[1]); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+R=os.environ["CL_RUNS"]; runs=lambda: len(open(R).read().split()) if os.path.exists(R) else 0
+db=sqlite3.connect(m.SEC_DB); db.execute("create table outbox(id integer primary key,issue int,body text,repo text,sent_at text)")
+q=lambda *r: (db.execute("insert into outbox values(?,?,?,?,?)",r),db.commit())
+q(1,7,'old','o/r','t'); m.feed_items()  # baseline 1
+q(2,7,'[claude] Built it','o/r','t'); q(3,7,'[claude] Pick a or b','o/r','t'); q(4,9,'[claude] BADSUM x','o/r','t')
+c,r=m.feed_summarize(7,3); assert (c,r)==(200,{'line':'Asks you: a or b','group':'needs-you'}),(c,r)  # ASCII only
+a=json.load(open(os.environ["CL_ARGS"]))['argv']; p=a[a.index('-p')+1]
+assert a[a.index('--tools')+1]=='' and a[a.index('--model')+1]=='haiku' and '--restricted' in a, a
+assert 'Built it' in p and 'Pick a or b' in p and 'old' not in p.split('<replies>')[1], p  # only new replies, as data
+assert m.feed_summarize(7,3)==(200,r) and runs()==1  # cached: no second run
+it={c['n']:c for c in m.feed_items()['items']}; assert it[7]['sum'] and it[7]['line']=='Asks you: a or b' and it[7]['group']=='needs-you' and not it[9]['sum'], it
+assert m.feed_summarize(7,2)[0]==404 and m.feed_summarize(8,3)[0]==404 and runs()==1  # not the card's last reply
+assert m.feed_summarize(9,4)[0]==502 and runs()==2 and '9:4' not in m.sum_state()['sum']  # bad output: not cached, still counted
+os.environ['FEED_SUMMARY_BUDGET']='2'; assert m.feed_summarize(9,4)[0]==429 and runs()==2  # budget used: no run
+assert oct(os.stat(m.sum_path()).st_mode)[-3:]=='600'
+print('ok')
+PY
+mkdir -p "$T/fs/st"; out=$(CL_RUNS=$T/fs/runs STATE_DIR=$T/fs/st SECRETARY_DB=$T/fs/st/s.db COMMS_REPO=o/r python3 -I "$T/fd/s.py" "$S" 2>&1)
+check "UF6 card lines: Haiku with no tools, new replies only, ASCII, cached (1 run), 404 not last, bad -> 502 uncached, budget -> 429, private file (#233)" '[ "$out" = ok ]'
+b5=$(apost feedsum "{\"n\":7,\"id\":3}"); b6=$(apost feedsum "{\"n\":true,\"id\":3,\"token\":\"$TOK\"}")
+check "UF7 api/feedsum: token needed, bad card 400; page asks one card at a time, stops on 429 (#233)" '[ "$b5" = 403 ] && [ "$b6" = 400 ] && J=$(curl -s $U/app.js) && [[ "$J" == *"fetch(\"api/feedsum\""* && "$J" == *"if(r.status==429)throw 0"* && "$J" == *"i.sum=true;updsum(its)"* ]]'
+
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

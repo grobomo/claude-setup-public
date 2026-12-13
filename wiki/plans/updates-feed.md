@@ -19,6 +19,7 @@ Status: approved 2026-12-12, building. The user approved building it ("Sounds go
 1. Read state plus `/api/feed` and `/api/feedread` (no LLM yet: raw first line). Tests.
 2. The page, swipe plus buttons, Clear all, Undo. CI screenshots.
 3. The account-manager summaries, cache and budget. Mutation check: drop the cache -> the test that counts runs fails.
+   - Built 2026-12-12: `POST /api/feedsum` runs `claude -p --model haiku --tools ""` once per card, cached in `feed-summaries.json` (mode 600, newest 300) by "issue:last reply id". `FEED_SUMMARY_BUDGET` (default 40) runs a day; a run counts before it starts. The page asks one card at a time and stops at the budget (429). Mutation check done: without the cache, UF6 fails. One real Haiku run returned valid JSON in 1 turn.
 4. Screenshots on #233; then the user tries it.
 
 ## Not in scope
