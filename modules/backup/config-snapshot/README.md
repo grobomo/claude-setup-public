@@ -80,15 +80,25 @@ allowed there, since the repo is private.
 
 ## Client configs (the device you connect from)
 
-send-client-configs.sh runs ON the client (iSH on a phone, a laptop):
-it copies files from your home folder to the server over your normal
-SSH login; the nightly snapshot commits them to client/ in the private
-repo after the same secrets scan. Default file: .profile. Never sends
-private keys. In iSH (two short commands; HOST = your SSH alias):
+send-client-configs.sh runs ON the client (iSH on a phone, a laptop): it copies files from your home folder to `~/client-configs` in your home on the server, over your normal SSH login. Default file: .profile. Never sends private keys.
 
-    D=claude-setup/modules/backup
-    D=$D/config-snapshot
-    scp HOST:$D/send-client-configs.sh .
+The nightly snapshot runs as the Claude login, which cannot read your home (mode 700). Share just that folder with it, read-only, once (no sudo; `CL` = the Claude login's name). On the server, as you:
+
+    CL=claude
+    mkdir -p ~/client-configs
+    setfacl -m u:$CL:x ~
+    A=u:$CL:rX,d:u:$CL:rX
+    setfacl -R -m $A ~/client-configs
+
+`x` on your home lets it pass through to the folder but not list your home; `d:` makes new files readable too. The Claude login then sets `SNAPSHOT_CLIENT_ROOT` in `~/.config/claude-setup/snapshot.env` to that folder; the snapshot commits it to client/ in the private repo after the same secrets scan.
+
+In iSH, fetch the scripts from the public repo (HOST = your SSH alias, OWNER = the GitHub account that hosts the public repo):
+
+    R=https://raw.githubusercontent.com
+    R=$R/OWNER/claude-setup-public
+    R=$R/main/modules/backup
+    R=$R/config-snapshot
+    wget $R/send-client-configs.sh
     sh send-client-configs.sh HOST
 
 More files any time: `sh send-client-configs.sh HOST .profile .vimrc`
@@ -96,7 +106,7 @@ More files any time: `sh send-client-configs.sh HOST .profile .vimrc`
 Send automatically, once a day (#48): iSH runs `~/.profile` each time the app opens (its default launch command is `/bin/login -f root`, and a BusyBox ash login shell reads `$HOME/.profile`). Fetch the daily wrapper next to the sender and add one line to your profile:
 
     F=send-client-configs-daily.sh
-    scp HOST:$D/$F .
+    wget $R/$F
     echo "sh ~/$F HOST" >> ~/.profile
 
 The first open of each day sends; later opens do nothing. A failure prints one line and retries on the next open. The log is `~/.local/state/claude-setup/client-configs.log` (last 200 lines). A hung connection is stopped after 60 s (`SEND_TIMEOUT`).

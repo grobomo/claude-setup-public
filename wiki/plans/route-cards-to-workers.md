@@ -117,6 +117,16 @@ Tests (fake gh, fake claude, fake grade):
 - shadow mode -> file written, no gh call; kill switch -> no post
 Mutants: allow --approve or verdict "approve", drop the once-per-commit key, drop the 3-round stop, read the rubric from the PR branch, drop the secret scan, drop review -> running.
 
+### Step 3b-0 as built (2026-12-13) -- deviations
+- `tools/review-worker-pr N` does points 3-6 in one tool and writes the review to `~/.local/state/claude-setup/auto-reviews/pr-N-HEAD.md` (shadow mode, no GitHub write). Exit 0 written, 2 retry, 3 refused by the validator, 4 usage.
+- Isolation: `claude -p --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence`, JSON schema output, run from an empty temp folder (no CLAUDE.md found). `--bare` would be tighter but needs an API key; this server signs in with OAuth.
+- Fence: a random `DATA-<16 hex>` tag per call, named only in the system prompt; the tag is removed from the data first, so the PR cannot close the fence.
+- The `reviews` table is `(pr, head, card, at, rc, verdict)`, keyed `(pr, head)`. `round` and `posted_at` wait for 3b-1 (no posts, no feedback loop yet).
+- rc 0 or 3 = done for that head; rc 2 (or a 15 min timeout) = retried, at most once per card per hour. `ROUTE_REVIEW=off` stops it; `--dry-run` only prints.
+- The rubric is read from the main tree (`~/claude-setup`), the router's own checkout, never the PR branch.
+- Tests: `tests/test_review_worker_pr.sh` (60, 13 mutants killed) and router V1-V11 in `tests/test_route_cards_to_workers.sh` (9 mutants killed).
+- Shadow sample 1: PR 13 (#196), `no-blocking-findings` with 2 nits, on 2026-12-13.
+
 ## Step 3a: fix runs for red or conflicting worker PRs (#239, 2026-12-13)
 Why: PR 12 (#133) sat with a merge conflict and a red leak scan (caused by my commit). I asked claude2 on the PR to rebase, but the worker process had already ended, so nobody read it; the router showed claude2 busy ("waiting for my review") and gave it no card. I rebased it by hand. This is point 7 of step 3b in plain code, with no LLM review, so it can ship before 3b.
 

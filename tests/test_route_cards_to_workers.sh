@@ -43,6 +43,11 @@ rm -f "$d/cmdline"
 [ $# -gt 3 ] && printf '%s\0' "${@:4}" >"$d/cmdline"
 exit 0
 EOF
+cat >"$T/bin/review" <<'EOF'
+#!/bin/bash
+echo "review $*" >>"$RT/log"
+echo "verdict: changes"; exit "$(cat "$RT/review.rc" 2>/dev/null || echo 0)"
+EOF
 cat >"$T/bin/act" <<'EOF'
 #!/bin/bash
 echo "act $*" >>"$RT/log"
@@ -51,12 +56,13 @@ chmod +x "$T"/bin/*
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+export ROUTE_REVIEW_CMD=$T/bin/review
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
 mkdir -p "$T/out"
 
-reset() { rm -f "$T/routes.db" "$T/log" "$T/start-fails" "$T"/fail-*
+reset() { rm -f "$T/routes.db" "$T/log" "$T/start-fails" "$T"/fail-* "$T/review.rc"
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -283,6 +289,42 @@ chk "G19 DECISION from a fix run -> ask + free" '[[ $LOG == *"act ask 5 claude2 
 
 review ""; printf '[{"number":11,"state":"OPEN","url":"u11","head":"x","fix":"ci: a"},{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":""}]' >"$T/prs/5"; r
 chk "G20 only the route's own PR counts" '[[ $LOG != *start* ]] && [ -z "$(fx)" ]'
+
+# V: shadow auto-review of a green worker PR (plan step 3b-0)
+rv() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+print(" ".join("%s:%s:%s:%s"%r for r in c.execute("select pr,head,rc,verdict from reviews order by at")))' "$T/routes.db"; }
+rvage() { sql "update reviews set at=at-3700"; }
+rvnow() { sql "update reviews set at=strftime('%s','now')"; }
+review ""; r
+chk "V1 green PR -> one review, row kept" '[[ $LOG == "review 12" ]] && [ "$(rv)" = "u12:h1:0:changes" ] && [ "$(rows)" = "5:claude2:review" ]'
+: >"$T/log"; r
+chk "V2 same head: no second review" '[[ $LOG != *review* ]]'
+rvage; r
+chk "V2 same head after 1 h: still none" '[[ $LOG != *review* ]]'
+rvnow; pr5 OPEN h2 ""; r
+chk "V3 new head within 1 h: waits" '[[ $LOG != *review* ]] && [[ $OUT == *"1 per card per hour"* ]]'
+rvage; r
+chk "V3 new head after 1 h: reviewed" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:changes"* ]]'
+review ""; echo 2 >"$T/review.rc"; r; : >"$T/log"
+chk "V4 rc 2: kept as a retry" '[ "$(rv)" = "u12:h1:2:" ]'
+rm -f "$T/review.rc"; rvage; r
+chk "V4 rc 2 retried after 1 h" '[[ $LOG == *"review 12"* ]] && [ "$(rv)" = "u12:h1:0:changes" ]'
+review ""; echo 3 >"$T/review.rc"; r; : >"$T/log"; rvage; r
+chk "V5 rc 3 (refused): not retried" '[[ $LOG != *review* ]] && [ "$(rv)" = "u12:h1:3:" ]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+rm -rf "$T/proc/45"; pr5 OPEN h1 ""; echo "$(date +%s),95,10" >"$T/limits.csv"; : >"$T/log"; r
+chk "V6 limits high: no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
+: >"$T/limits.csv"; : >"$T/state/STOP-ALL"; r; rm -f "$T/state/STOP-ALL"
+chk "V7 STOP-ALL: no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
+ROUTE_REVIEW=off r
+chk "V8 ROUTE_REVIEW=off: no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
+r --dry-run
+chk "V9 dry run: would, no call" '[[ $OUT == *"would auto-review PR 12"* ]] && [[ $LOG != *review* ]] && [ -z "$(rv)" ]'
+r
+chk "V10 shadow: no act after review" '[[ $LOG == "review 12" ]] && [ "$(rows)" = "5:claude2:review" ]'
+review "ci: build"
+chk "V11 red PR: fix run, no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 
 # P: tools/route-prs (fake gh, fake config)
 RP=${RP:-"$D/tools/route-prs"}

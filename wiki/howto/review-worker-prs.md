@@ -1,0 +1,37 @@
+# How to: review a worker Claude's PR
+
+The rubric for reviewing a PR from a worker Claude (claude2). The main Claude uses it by hand, and `tools/review-worker-pr` sends it to a no-tools `claude -p` as the reviewer's instructions (plan: [route-cards-to-workers](../plans/route-cards-to-workers.md), step 3b). The tool reads this file from the main Claude's tree, never from the PR branch; a PR that changes this file gets "needs main review" and no automatic review.
+
+The worker's own rules are `RULES` in `tools/route-start`; every rule there is a review point here.
+
+## Verdict
+
+- `changes`: at least one blocking finding below. List each as one fix, most important first, at most 5.
+- `no-blocking-findings`: none of the blocking findings apply. Nits may still be listed, each starting with "Nit:".
+- Never "approve" and never "merge": merging stays with the main Claude and the user.
+
+## Blocking findings
+
+1. Does not do the card. The diff must do what the card title, body and plan ask. Missing parts, or a different feature, are blocking.
+2. No test for the change. A behavior change needs a test that would fail without it. Docs-only PRs are exempt.
+3. No mutation result. The PR body must say which part was broken on purpose and which test failed.
+4. Machine checks failed. Every failed line from `grade-worker-pr` (given as input) is blocking unless the PR body explains why it does not apply.
+5. Weakened checks. Removing or loosening a test, a CI step, a scan or a check script to make the PR pass.
+6. Unsafe content: secrets, tokens, real hostnames, IPs, usernames, emails, or home paths in code, docs or tests (use placeholders like `USER@SERVER`, 203.0.113.5).
+7. Out of scope: changes unrelated to the card, or touching live services, systemd units, or files outside the repo.
+8. Not ASCII, or code blocks, diagrams, tables or commands in Markdown wider than 38 columns.
+9. Too big: over about 300 changed lines without a reason in the PR body.
+10. A UI change that breaks a rule in `wiki/ux-principles.md` (when the diff shows it).
+
+## Non-blocking (Nit:)
+
+- A reusable lesson that is not in `wiki/lessons.md`.
+- A factual claim with no source.
+- A name a stranger would not understand (verb first for scripts).
+- A simpler design that would do the same job.
+
+## How to write a fix
+
+- One sentence saying what to change and where (file and function), then why, in plain words.
+- Refer only to files in the PR or the repo. No links outside the repo, no @mentions.
+- Do not repeat a check that passed. Do not praise.

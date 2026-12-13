@@ -59,5 +59,22 @@ export LINK_REPO=''; : > "$POSTS"
 out=$($S say '#9' 'see wiki/lessons.md' 2>&1); $S relay >/dev/null 2>&1
 check "L4 LINK_REPO empty: no links (#159)" 'grep -qF "[claude] see wiki/lessons.md" "$POSTS"'
 
+# #48: `next` shows the open question a reply answers
+item() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO items(gh_key,kind,issue,body,created,status,repo) VALUES(?,?,?,?,?,?,?)",(sys.argv[2],"comment",int(sys.argv[3]),sys.argv[4],sys.argv[5],"waiting","o/r")); c.commit()' "$SECRETARY_DB" "$@"; }
+$S say '#21' 'Pick one. <!-- ask: a|b -->' >/dev/null 2>&1
+item k1 21 a 2099-01-01T00:00:00Z
+out=$($S next 2>&1)
+check "Q1 reply shows the question and options" 'echo "$out" | grep -q "^ANSWERS YOUR QUESTION (asked .*options: a|b)" && echo "$out" | grep -qx "Pick one."'
+$S "done" "$(echo "$out" | sed -n "s/^ITEM \([0-9]*\).*/\1/p")" >/dev/null 2>&1
+$S say '#22' 'plain note' >/dev/null 2>&1
+item k2 22 thanks 2099-01-01T00:00:00Z
+out=$($S next 2>&1)
+check "Q2 no question asked: no line" '! echo "$out" | grep -q ANSWERS && echo "$out" | grep -qx thanks'
+$S "done" "$(echo "$out" | sed -n "s/^ITEM \([0-9]*\).*/\1/p")" >/dev/null 2>&1
+$S say '#23' 'Q? <!-- ask: x|y -->' >/dev/null 2>&1
+item k3 23 early 2000-01-01T00:00:00Z
+out=$($S next 2>&1)
+check "Q3 comment older than the question: no line" '! echo "$out" | grep -q ANSWERS'
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

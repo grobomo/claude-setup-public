@@ -20,6 +20,12 @@ exits quietly, flock):
    - worker process gone + no PR -> failure: note on the card,
      card back to Queued, failures+1; at 2 the label is removed
    - state review + PR no longer open -> row freed (worker idle)
+   - state review + PR open and green (no fix needed) -> an
+     automatic review in shadow mode (plan step 3b-0):
+     tools/review-worker-pr N writes a file, posts nothing. Once
+     per PR head commit (rc 0 or 3 done; rc 2 retried), at most 1
+     try per card per hour, never when limits are high, STOP-ALL
+     is set or ROUTE_REVIEW=off.
    - state review + PR has a conflict or red checks (route-prs
      "fix", plan step 3a) -> a fix run: route-start WORKER CARD
      --fix PR_URL, row back to running. At most 2 per PR; a new
@@ -56,6 +62,8 @@ Env (tests and config):
                   (tools/route-act): note, ask, move, now,
                   status, release, unlabel
   ROUTE_OUT       worker output dir (state dir/routes): CARD.out
+  ROUTE_REVIEW_CMD PR_NUMBER -> review file (tools/review-worker-pr)
+  ROUTE_REVIEW    "off" = no automatic reviews
   ROUTE_LIMITS    csv epoch,five_hour_pct,seven_day_pct (statusline)
   ROUTE_MAX_5H (80) ROUTE_MAX_7D (90) ROUTE_PROC (/proc)
 """
@@ -77,6 +85,7 @@ LABEL = "worker-ok"
 MAX_FAILS = 2
 MAX_FIXES = 2  # fix runs per PR (step 3a)
 FIX_GAP = 600  # same head: wait this long before another fix run
+REVIEW_GAP = 3600  # automatic review tries per card (step 3b)
 LIMIT_FRESH = 3600  # older limit rows are ignored
 GRACE_S = 600  # a younger route is never "moved out of Now" (sync-now lag)
 
@@ -114,6 +123,8 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS fails(card INTEGER PRIMARY KEY, n INTEGER)")
     c.execute("CREATE TABLE IF NOT EXISTS fixes(pr TEXT PRIMARY KEY, card INTEGER,"
               " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS reviews(pr TEXT, head TEXT, card INTEGER,"
+              " at INTEGER, rc INTEGER, verdict TEXT, PRIMARY KEY(pr, head))")
     cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
     for col in ("st", "miss"):  # step 3 columns
         if col not in cols:
@@ -282,6 +293,8 @@ class Router:
                     self.fix(card, worker, mine, now)
                 elif open_prs:
                     print(f"#{card} {worker}: waiting for my review ({pr})")
+                    if mine:
+                        self.review(card, mine, now)
                 else:
                     print(f"#{card} {worker}: PR closed -> worker free")
                     self.free(card, worker)
@@ -323,6 +336,38 @@ class Router:
                        " WHERE card=?", (now, pid, st, card))
         self.act("now", card, worker)
         self.act("status", card, worker)
+
+    def review(self, card, p, now):
+        """Step 3b-0: one shadow auto-review per PR head commit."""
+        url, head, num = p["url"], p.get("head") or "", p.get("number")
+        if env("ROUTE_REVIEW") == "off" or not head or not str(num).isdigit():
+            return
+        done = self.c.execute("SELECT rc FROM reviews WHERE pr=? AND head=?", (url, head)).fetchone()
+        if done and done[0] in (0, 3):
+            return
+        last = self.c.execute("SELECT max(at) FROM reviews WHERE card=?", (card,)).fetchone()[0]
+        if last and now - last < REVIEW_GAP:
+            print(f"#{card}: auto-review waits (1 per card per hour)")
+            return
+        why = limits_high(now)
+        if why or os.path.exists(stop_file()):
+            print(f"#{card}: auto-review not now ({why or 'STOP-ALL set'})")
+            return
+        if self.dry:
+            print(f"  would auto-review PR {num} (shadow)")
+            return
+        cmd = env("ROUTE_REVIEW_CMD", os.path.join(HERE, "review-worker-pr"))
+        try:
+            r = subprocess.run(shlex.split(cmd) + [str(num)], capture_output=True,
+                               text=True, timeout=900)
+            rc, out = r.returncode, r.stdout
+        except subprocess.TimeoutExpired:
+            rc, out = 2, ""
+        m = re.search(r"^verdict: ([a-z-]+)$", out, re.M)
+        verdict = m.group(1) if m and rc == 0 else ""
+        self.c.execute("INSERT OR REPLACE INTO reviews VALUES(?,?,?,?,?,?)",
+                       (url, head, card, now, rc, verdict))
+        print(f"#{card}: auto-review PR {num} rc={rc} {verdict or '(none)'}")
 
     def leaders(self):
         """(card, worker, pid, st) of my route-N leaders in /proc:

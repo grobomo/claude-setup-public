@@ -2561,9 +2561,28 @@ history files and the dated symlinks.
 - What: a mutation test replaces a piece of code and expects some test to fail. If the target text also appears in a comment above it, a replace-first-match edits the comment, the code is unchanged, and the mutant "survives" for the wrong reason (or "is caught" by luck).
 - How: pick target text that occurs once, in code (`== "CONFLICTING":`), and `assert` it occurs before editing. A survivor that is real (here: "only the route's own PR counts") means a missing test; add it (G20).
 
+## Lesson: an isolated `claude -p` judge (#239 step 3b-0, 2026-12-13)
+- What: to let a model judge untrusted text (a PR diff), give it nothing to act with: `--tools ""` (no tools), `--strict-mcp-config` (no MCP servers), `--setting-sources ""` (no settings or hooks), `--no-session-persistence`, and run it from an empty temp folder so no CLAUDE.md is loaded. Ask for `--output-format json --json-schema ...` and still validate the result in plain code before using it.
+- Gotcha: `--bare` would skip even more, but it needs an API key; with an OAuth login it fails. Source: `claude --help` on this server.
+- Gotcha: fence untrusted text with a random tag per call and strip that tag from the text first; a fixed fence word can be typed by the attacker.
+- Check: tests R3-R9 in `tests/test_review_worker_pr.sh` read the fake claude's args, stdin and cwd.
+
+## Lesson: test helpers one run off at a state change (2026-12-13)
+- What: the router test helper `review` ends on the run that moves a route running -> review. That run `continue`s, so the review step only runs on the next run. Every new check was one run behind, and the first failures looked like a broken feature.
+- Gotchas in the same hour: the helper called `reset`, which deleted the file the test had just written (write test inputs after the helper, not before); the log file kept growing across runs (clear it after setup); an "age the row" step in one test made the next test's "within 1 hour" case false.
+- How: print the state right after the helper (`echo "DBG $(rv) / $OUT"`) before changing code.
+
+## Lesson: grep a log by its verbs, not the whole line (2026-12-13)
+- What: a check "only read calls to gh" grepped the whole gh log for write words; `--json title,body,comments` matched "comment". Cut the first two words (`cut -d" " -f1,2`) and compare them with an allow-list instead.
+
 ## Lesson: freeze an animation at an async moment you cannot hook (#196, 2026-12-13)
 - What: to check the refresh drop when the fresh list lands mid-fall, the test had to pause every animation at the exact moment the redraw ran. Wrapping the app's `drop()` failed: `app.js` is one closure `(function(){...})()`, so `window.drop` does not exist. Fix: a `MutationObserver` on `#list` (childList). Its callback is a microtask queued by the redraw, so it runs right after the callback that did `show()` + `drop(t)` and before any frame paints ([HTML: microtask checkpoint](https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint)). Pause `document.getAnimations()` there.
 - Gotcha: rows mid-fall have a transform, so `getBoundingClientRect()` puts them above the screen; "rows in view" counted 6 instead of 18. Measure with every animation set to its end, then step from the landing point.
 - Gotcha: keep the `Animation` objects in a variable. Once an animation (with no forwards fill) is past its end, it drops out of `getAnimations()`, so lists fetched again no longer line up by index.
 - Gotcha: rows that started falling at the tap may be in their last bounce when the data lands (5 px up). Check "drop still running" (`currentTime < endTime`), not "far above its place".
 - Check: removing the re-drop after the data lands makes `#196b` fail and leaves the tap-time check `#196` green.
+
+## Lesson: show the question next to its answer (#48, 2026-12-13)
+- What: the user answered my button question on #48 with "a". The reply reached me alone, without the question, and I took it for a stray tap. Now `secretary next` prints "ANSWERS YOUR QUESTION" with my last ask-marker comment on that issue, when it was queued before the reply.
+- Why: a one-word reply only makes sense next to its question. The outbox already holds every question I asked, so this needs no new state.
+- Check: `tests/test_secretary_say.sh` Q1-Q3. Each of three mutants (no time check, no marker check, line never shown) fails 2 tests. On the real queue, item 934 ("a") now gets the a|b question.

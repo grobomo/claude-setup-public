@@ -10,13 +10,14 @@
 # folder; default: .profile. Add more any time: sh ... HOST .profile .vimrc
 # Never sends private keys (anything under .ssh/ except config, or any
 # file whose name contains "id_").
-# Env: DEST (folder on the server, default claude-setup-private/client).
+# Env: DEST (folder in your server home, default client-configs;
+# share it read-only with the Claude login, see README).
 # Exit: 0 all sent, 1 a file failed, 2 usage.
 set -u
 [ $# -ge 1 ] || { echo "usage: sh send-client-configs.sh HOST [FILE...]" >&2; exit 2; }
 H=$1; shift
 [ $# -gt 0 ] || set -- .profile
-DEST=${DEST:-claude-setup-private/client}
+DEST=${DEST:-client-configs}
 rc=0
 for f in "$@"; do
   f=${f#"$HOME"/}; f=${f#./}
