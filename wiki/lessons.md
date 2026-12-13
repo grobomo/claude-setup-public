@@ -2669,6 +2669,9 @@ A worker ending with "FLAG: ..." is recorded in worker-flags.jsonl for the manag
 ## Lesson: a cap can hide the case under test (#275)
 A test that "labelled card 5 is not sent" passed even with the filter removed: the run sends at most 2 cards, and card 5 sorted third, so it was never sent either way. The mutation run caught it. Fix: give the case under test the top priority, so only the code under test can keep it out. Rule: when a limit (per-run cap, page size, timeout) is in play, make the tested item one the limit would pick; then break the code and watch the test fail.
 
+## Lesson: a Now card may be a worker's, not mine (#275)
+The Stop hook's self-check said "Now card #265 has no job running, clear it". I moved it to Queued, but claude2 was running #265 (routes.db, state running); `board sync-now` put it back. Check: before moving a Now card, look up the card in routes.db. Fix: the self-check should read the router state too (noted for the alarm phases).
+
 ## Lesson: "half an inch" and "2 points" in CSS (#266)
 CSS `in` and `pt` are fixed CSS lengths, not ruler units: 1in = 96px, 1pt = 1/72in = 4/3 px (W3C CSS Values 3, absolute lengths: https://www.w3.org/TR/css-values-3/#absolute-lengths). On a phone 0.5in is 48 CSS px, close to but not exactly half a physical inch. Gotcha: if an element's position is in `em` (`bottom:1.5em`), raising that element's font size also moves it. Put the bigger font on its children (`#totop>*`) so the offset stays exactly what was asked. Gotcha 2: a `<button>` does not inherit the page font; browsers give it their own default (13.33px in Chromium), so `em` inside it is not the body `em`. Test: measure the gap and the sizes in a browser against the element's own computed font size (the first CI run measured against the body font and failed), then break the rule and watch it fail.
 
@@ -2679,3 +2682,6 @@ CSS `in` and `pt` are fixed CSS lengths, not ruler units: 1in = 96px, 1pt = 1/72
 **Lesson (#265): "darker shade" is a light-mode idea.** A shadow darker than the card disappears on a dark page. Pick the shadow per mode and test it against the page background (3:1, WCAG 1.4.11), not against your intent. Compute the ratios before choosing colors (see #236).
 
 **Lesson (#265): `exit` inside an eval'd check ends the whole suite.** The test helper runs each check with `eval` in the main shell, so a loop with `|| exit 1` would stop every later test on its first failure. Wrap such a loop in `( ... )`.
+**Lesson (#262): an alarm that fires on planned changes trains people to ignore it.** The sudo audit raised an ALERT for a sudoers file that the gsu plan had listed and whose hash matched. It was a false positive, and if that happens every time, the real alarm gets ignored too. Fix the rule, not the reader: a planned install with a matching hash is "changed (planned, sha OK)", and a mismatch still alerts (card #279). Check: a mutation test with a wrong hash must still raise the ALERT.
+
+**Lesson (#262): make account setup a script with its own verify lines.** Setting up claude2 by hand took many steps spread over days; claude3/4 took one command each (`tools/setup-worker-account`), ending in OK/FAIL per check. Test it against a fake HOME (`RUN="env HOME=..."`) and break each check once (mutations) so a check that can never fail is caught.
