@@ -1378,27 +1378,32 @@ def scrolled_refresh_new_data(browser):
         y1 = page.evaluate("scrollY")
         redrawn = page.evaluate("document.getElementById('list')"
                                 ".textContent.includes('brand new')")
+        # Rows mid-fall sit higher on screen; measure the settled
+        # layout with every animation at its end, then step from the
+        # landing point. Keep the objects: done ones leave
+        # getAnimations().
+        c0 = page.evaluate("(window.__A=document.getAnimations())"
+                           ".map(a=>a.currentTime)")
+        end = page.evaluate("Math.max(0,...__A.map(a=>a.effect"
+                            ".getComputedTiming().endTime-a.currentTime))")
+        page.evaluate("__A.forEach(a=>a.currentTime=a.effect"
+                      ".getComputedTiming().endTime)")
         after = page.evaluate(q + ".map(e=>e.textContent)")
-        end = page.evaluate("Math.max(0,...document.getAnimations().map("
-                            "a=>a.effect.getComputedTiming().endTime"
-                            "-a.currentTime))")
         rows = ("(T=>[...document.querySelectorAll('#nowl>li,#pins>li,"
                 "#list>li')].filter(e=>e.offsetHeight&&"
                 "T.includes(e.textContent)))")
+        want = dict(page.evaluate(rows + "(%s).map(e=>[e.textContent,"
+                                  "Math.round(e.getBoundingClientRect()"
+                                  ".top)])" % json.dumps(after)))
         tops = []
-        c0 = page.evaluate("document.getAnimations().map(a=>a.currentTime)")
         for f in range(int(end // 100) + 2):
-            page.evaluate("([C,t])=>document.getAnimations().forEach("
-                          "(a,i)=>a.currentTime=C[i]+t)", [c0, f * 100])
+            page.evaluate("([C,t])=>__A.forEach((a,i)=>a.currentTime="
+                          "C[i]+t)", [c0, f * 100])
             page.screenshot(path=os.path.join(out, f"196b-frame-{f:02d}.png"))
             tops.append(page.evaluate(rows + "(%s).map(e=>[e.textContent,"
                                       "e.classList.contains('drop'),Math.round("
                                       "e.getBoundingClientRect().top)])"
                                       % json.dumps(after)))
-        page.evaluate("document.getAnimations().forEach(a=>a.finish())")
-        want = dict(page.evaluate(rows + "(%s).map(e=>[e.textContent,"
-                                  "Math.round(e.getBoundingClientRect()"
-                                  ".top)])" % json.dumps(after)))
         f0, fe = tops[0], tops[-1]
         kept = len(set(before) & set(after))
         if len(after) < 8 or abs(y1 - y0) > 2 or not redrawn:
