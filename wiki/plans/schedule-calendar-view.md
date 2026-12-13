@@ -2,6 +2,8 @@
 
 Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below); build next.
 
+Update 2026-12-13: a simple v1 is built (`/schedule?v=VIEW&p=PAGE`). It covers all ten views as rows, but projects runs as next + k*period from the existing job list, with no step 0 (raw specs) and no systemd-analyze. Not built yet: the repeats strip, quiet-row collapsing, "approx" marks, past runs, and grid layouts. Known error: the projection drifts one hour across a DST change and shows odd-calendar jobs (`at ...`) only once. Steps 0-4 below still apply and replace the v1 internals.
+
 The user, #237: "Schedule should be a calendar view, like an outlook calendar", with scrollable views of 5 min, 30 min, hourly, 6 h, 12 h, 24 h, 72 h, weekly, monthly and yearly, "showing what triggers each minute".
 
 ## Today
