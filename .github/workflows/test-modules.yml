@@ -226,6 +226,7 @@ jobs:
       - run: sh modules/claude/claude-user/tests/test_switch_claude_user.sh
       - run: sh modules/claude/claude-user/tests/test_prepare_claude_first_run.sh
       - run: sh modules/claude/second-claude-user/tests/test_login_github_with_token.sh
+      - run: sh modules/claude/second-claude-user/tests/test_login_claude_with_setup_token.sh
 
   vps-claude-ro-user:
     # ansible role makes accounts: throwaway containers only (#68)

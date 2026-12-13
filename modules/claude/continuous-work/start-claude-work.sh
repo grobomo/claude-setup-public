@@ -64,8 +64,14 @@ fi
 # server filled RAM and swap and froze it (2026-12-07 13:00-13:43).
 # "claude daemon" (a background helper) does not count. CLAUDE_COMM:
 # process name to look for (tests use a fake name).
+# Only MY user's processes count: worker users (claude3, ...) run their
+# own Claudes under their own memory caps. Counting them kept this
+# session dead 12:49-15:14 on 2026-12-13 (claude3's setup-token).
+# CLAUDE_UID: owner to match (tests set a different one).
+MY_UID=${CLAUDE_UID:-$(id -u)}
 for p in /proc/[0-9]*; do
   [ "$(cat "$p/comm" 2>/dev/null)" = "${CLAUDE_COMM:-claude}" ] || continue
+  [ "$(stat -c %u "$p" 2>/dev/null)" = "$MY_UID" ] || continue
   a1=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | sed -n 2p)
   [ "$a1" = daemon ] && continue
   log "another Claude is running (pid ${p#/proc/}, without the lock); not starting a second one"
