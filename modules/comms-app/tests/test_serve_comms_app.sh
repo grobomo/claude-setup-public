@@ -49,6 +49,18 @@ export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
 export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
+# #220: fake quarantined summarizer; logs each URL it was given
+export LOOKUP_BIN=$T/lookup LOOKUP_DAILY_MAX=2 T_LK=$T/lk
+cat > "$T/lookup" <<'L'
+#!/bin/sh
+echo "$1" >> "$T_LK"
+echo 'raw screen: clean'
+echo '<untrusted-data source="u" id="k" screen="clean">'
+echo a; echo b; echo c
+echo '- line one'
+echo '</untrusted-data id="k">'
+L
+chmod +x "$T/lookup"
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:$TP/ && break; sleep 0.3; done
 U=http://127.0.0.1:$TP
@@ -1073,6 +1085,22 @@ rm -f "$T/st/STOP-ALL" "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
 check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert not d[\"stop\"][\"on\"] and not any(\"PAUSED\" in l for l in d[\"lines\"])"'
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
 check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
+
+# #220 link summaries: token, http(s) only, label, log, cap, UI
+lk() { curl -s -w ' %{http_code}' -H 'Content-Type: application/json' -d "$1" "$U/api/lookup"; }
+R0=$(wc -l < "$T/st/receptionist-chats.jsonl" 2>/dev/null || echo 0)
+out=$(lk '{"url":"https://example.com/a"}')
+check "LK1 api/lookup without token: 403, summarizer not run" '[ "${out##* }" = 403 ] && [ ! -e "$T_LK" ]'
+out=$(lk "{\"token\":\"$TOK\",\"url\":\"file:///etc/passwd\"}")
+check "LK2 non-http(s) link: 400, summarizer not run" '[ "${out##* }" = 400 ] && [ ! -e "$T_LK" ]'
+out=$(lk "{\"token\":\"$TOK\",\"url\":\"https://example.com/a\"}")
+check "LK3 good link: 200, labelled unverified, summary only (no envelope), log 600 + web" '[ "${out##* }" = 200 ] && [[ "$out" == *unverified* && "$out" == *"line one"* && "$out" != *untrusted-data* ]] && [ "$(stat -c %a "$T/st/receptionist-lookups.jsonl")" = 600 ] && grep -q "\"web\": true" "$T/st/receptionist-lookups.jsonl"'
+lk "{\"token\":\"$TOK\",\"url\":\"https://example.com/b\"}" >/dev/null
+out=$(lk "{\"token\":\"$TOK\",\"url\":\"https://example.com/c\"}")
+check "LK4 daily cap (2): third call 429, summarizer ran twice" '[ "${out##* }" = 429 ] && [ "$(wc -l < "$T_LK")" = 2 ]'
+J=$(curl -s $U/app.js); CJ=$(curl -s $U/chat.js)
+check "LK5 both pages: data-sum=1, menu code in app.js and chat.js" '[[ "$(curl -s "$U/")" == *"data-sum=\"1\""* && "$(curl -s "$U/chat")" == *"data-sum=\"1\""* && "$J" == *"linkmenu(a,m[0])"* && "$CJ" == *"linkmenu(a,m[0])"* && "$J" == *"function lookup(a,u)"* ]]'
+check "LK6 receptionist chat log untouched by lookups" '[ "$(wc -l < "$T/st/receptionist-chats.jsonl" 2>/dev/null || echo 0)" = "$R0" ]'
 
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
