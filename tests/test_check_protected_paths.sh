@@ -19,6 +19,8 @@ for f in modules/claude/sudo-window/claude-sudo-window.sh \
   modules/vps-builder/roles/vps_deploy_user/tasks/main.yml \
   tools/setup-worker-account tools/worker_card.py \
   tools/as-worker tools/sync-worker-rules .gitattributes \
+  tools/self-merge-pr tests/test_self_merge_pr.sh \
+  wiki/howto/self-merge-worker-prs.md \
   tools/review-worker-pr tools/grade-worker-pr tools/route-prs \
   tools/route-new-thing wiki/howto/review-worker-prs.md \
   modules/claude/continuous-work/block-sudo-probes.py \

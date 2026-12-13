@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""self-merge-pr: a worker merges its own PR when every gate passes
+(#286, plan workers-do-all-work.md step 3, decision 0052).
+
+  tools/self-merge-pr N            # check the gates, then merge
+  tools/self-merge-pr --dry-run N  # check the gates only
+
+Run it from an up-to-date main checkout. Gates, cheapest first; the
+first one that fails stops it (fail closed):
+1. PR N is open, not a draft, and on a branch of the account that
+   runs this (claudeN/CARD-name): a worker merges only its own PR.
+2. CI is green on the head commit: at least one check, every check
+   passed or skipped (none pending, failed or cancelled).
+3. No protected path: tools/check-protected-paths (next to this
+   file) exits 0 on the PR's files, old names of renames included.
+   A missing checker means "not merged" (step 2, #285).
+4. Self-review: tools/review-worker-pr N says no-blocking-findings
+   for this head commit.
+Then `gh pr merge --squash --match-head-commit HEAD`: a push after
+the gates were checked makes GitHub refuse the merge.
+The manager grades every merged PR afterwards (tools/grade-worker-pr).
+
+Output: "gate NAME: ok" per gate passed, then "merged: PR N" or
+"not merged: REASON". Exit: 0 merged (or dry run passed), 1 a gate
+said no, 2 could not decide (retry later), 4 usage.
+Env: REPO (default PUBLIC_REPO= in board.env).
+"""
+import pwd
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+CHECKER = os.path.join(HERE, "check-protected-paths")
+REVIEWER = os.path.join(HERE, "review-worker-pr")
+OK_BUCKETS = ("pass", "skipping")
+PROTECTED_HINT = ("Start the PR body with \"Protected path: needs the"
+                  " user's review\" (wiki/howto/self-merge-worker-prs.md).")
+
+
+class Stop(Exception):
+    """Not merged. code 1 = a gate said no, 2 = could not decide."""
+
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+def public_repo():
+    p = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def run(cmd, **kw):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, **kw)
+    except OSError as e:
+        raise Stop(2, f"cannot run {os.path.basename(cmd[0])}: {e.strerror}")
+
+
+def gh(*a):
+    r = run(["gh", *a])
+    if r.returncode:
+        raise Stop(2, f"gh {a[0]} {a[1]} failed: {r.stderr.strip()[:200]}")
+    return r.stdout
+
+
+def gate_pr(n, repo, me):
+    pr = json.loads(gh("pr", "view", n, "-R", repo, "--json",
+                       "state,isDraft,headRefName,headRefOid"))
+    if pr.get("state") != "OPEN":
+        raise Stop(1, f"PR {n} is not open")
+    if pr.get("isDraft"):
+        raise Stop(1, f"PR {n} is a draft")
+    if not re.fullmatch(re.escape(me) + r"/[0-9]+-[A-Za-z0-9._-]+",
+                        pr.get("headRefName") or ""):
+        raise Stop(1, f"PR {n} is not a branch of {me} ({me}/CARD-name)")
+    head = pr.get("headRefOid") or ""
+    if not re.fullmatch(r"[0-9a-f]{40}", head):
+        raise Stop(2, f"PR {n} has no head commit")
+    return head
+
+
+def gate_ci(n, repo):
+    # gh pr checks exits non-zero when a check failed or is pending, so
+    # read the JSON and judge it here (an empty list is not green).
+    r = run(["gh", "pr", "checks", n, "-R", repo, "--json", "name,bucket"])
+    try:
+        checks = json.loads(r.stdout or "null")
+    except ValueError:
+        checks = None
+    if not isinstance(checks, list):
+        raise Stop(2, f"cannot read CI checks: {r.stderr.strip()[:200]}")
+    if not checks:
+        raise Stop(1, "no CI checks on the head commit")
+    bad = [f"{c.get('name')}={c.get('bucket')}" for c in checks
+           if c.get("bucket") not in OK_BUCKETS]
+    if bad:
+        raise Stop(1, "CI not green: " + ", ".join(bad[:5]))
+
+
+def gate_paths(n, repo):
+    if not os.access(CHECKER, os.X_OK):
+        raise Stop(1, "tools/check-protected-paths is missing (#285)")
+    # --slurp: all pages as one list of pages. A rename lists both its
+    # names, else moving a guard away would hide it.
+    pages = json.loads(gh("api", "--paginate", "--slurp",
+                          f"repos/{repo}/pulls/{n}/files") or "[]")
+    files = [f.get(k) for p in pages for f in p
+             for k in ("filename", "previous_filename") if f.get(k)]
+    if not files:
+        raise Stop(2, f"PR {n} lists no files")
+    r = run([CHECKER], input="\n".join(files) + "\n")
+    if r.returncode == 1:
+        hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
+        raise Stop(1, "protected path: " + ", ".join(hits[:5])
+                   + "\n" + PROTECTED_HINT)
+    if r.returncode != 0:
+        raise Stop(2, f"check-protected-paths failed (rc {r.returncode})")
+
+
+def gate_review(n, repo, head):
+    if not os.access(REVIEWER, os.X_OK):
+        raise Stop(1, "tools/review-worker-pr is missing")
+    r = run([REVIEWER, n], env={**os.environ, "REPO": repo})
+    if r.returncode:
+        raise Stop(2, f"self-review could not run (rc {r.returncode})")
+    got = dict(x.split(": ", 1) for x in r.stdout.splitlines() if ": " in x)
+    if head[:12] not in os.path.basename(got.get("file", "")):
+        raise Stop(2, "self-review is not of the head commit")
+    if got.get("verdict") != "no-blocking-findings":
+        raise Stop(1, f"self-review: {got.get('verdict')} (see {got.get('file')})")
+
+
+def main(a):
+    dry = bool(a) and a[0] == "--dry-run"
+    a = a[1:] if dry else a
+    if len(a) != 1 or not a[0].isdigit():
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 4
+    n = a[0]
+    repo = os.environ.get("REPO") or public_repo()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        print("not merged: no repo (REPO or PUBLIC_REPO in board.env)")
+        return 2
+    try:
+        head = gate_pr(n, repo, pwd.getpwuid(os.getuid()).pw_name)
+        print("gate pr: ok")
+        gate_ci(n, repo)
+        print("gate ci: ok")
+        gate_paths(n, repo)
+        print("gate protected-paths: ok")
+        gate_review(n, repo, head)
+        print("gate self-review: ok")
+        if dry:
+            print(f"dry run: PR {n} would be merged (head {head[:7]})")
+            return 0
+        gh("pr", "merge", n, "-R", repo, "--squash",
+           "--match-head-commit", head)
+    except Stop as e:
+        print(f"not merged: {e}")
+        return e.code
+    print(f"merged: PR {n} (head {head[:7]}); the manager grades it"
+          f" (tools/grade-worker-pr {n})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
