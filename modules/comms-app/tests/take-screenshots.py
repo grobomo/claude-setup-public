@@ -617,10 +617,13 @@ def shots(page, mode):
     page.goto(base + "/"); page.wait_for_selector("#list li")
     page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)")
     page.wait_for_selector("#totop:not([hidden])"); snap("7-totop")
-    # #266: on the list, 0.5in (48 CSS px) higher than the 1.5em
-    # base, and label + arrow 2pt (8/3 px) bigger than the body.
+    # #266: on the list, 0.5in (48 CSS px) higher than the old
+    # 1.5em spot, label + arrow 2pt (8/3 px) bigger than before.
+    # Baseline is the button's own font, not the body's: a button
+    # gets the browser's default font size (13.33px in Chromium),
+    # it does not inherit the 17px body font.
     g = page.evaluate("""(()=>{var b=document.querySelector('#totop'),
-      f=parseFloat(getComputedStyle(document.body).fontSize);
+      f=parseFloat(getComputedStyle(b).fontSize);
       return [innerHeight-b.getBoundingClientRect().bottom-1.5*f,
       b.querySelector('svg').getBoundingClientRect().width/1.2-f,
       parseFloat(getComputedStyle(b.querySelector('span')).fontSize)-f]})()""")
