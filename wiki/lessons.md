@@ -2416,3 +2416,13 @@ The #247 tests check an exact JSON key ("removed") and an audit name ("unreact")
 - What: two router runs at once could both run `ALTER TABLE ADD COLUMN`; the second fails with "duplicate column".
 - How: open and migrate the database only after taking the flock that serializes runs.
 - Check: tools/route-cards-to-workers `db()` docstring; parallel-run test in tests/test_route_cards_to_workers.sh.
+
+## Lesson: run the CI gate at plan time
+- What: a shellcheck error was caught only at ship time, after the plan was approved, so the ship stopped late (#239 RCA).
+- How: `tools/ship --plan` now runs the same shellcheck as CI and saves no plan when it fails. The ship-time check stays as a second defense.
+- Check: tests/test_ship.sh SC0 (bad .sh -> no plan saved). Mutant: drop the check -> SC0 and SC1 fail.
+
+## Lesson: guard a sed line number
+- What: `n=$(grep -n ...)` came back empty, so `sed -i "${n}s|a|b|"` edited every matching line instead of one.
+- How: use `: "${n:?no match}"` before the sed, or anchor the sed on unique text instead of a line number.
+- Check: `grep -c` on the edited pattern equals 1.

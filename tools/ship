@@ -455,6 +455,11 @@ def main(a):
               "until it has run" + ("" if a[0] == "--plan" else "; NOT shipped"))
     if a[0] == "--plan":
         print("tests: " + ("; ".join(c.split()[-1] for c in cmds) or "none"))
+        if not ci_shellcheck(ch):  # #239 RCA: catch it before a ship
+            WHY.append("shellcheck")
+            print("shellcheck (same lines as CI) failed: no plan saved;"
+                  " fix it, then run --plan again")
+            return 1
         write_plan(ch, gone)
         write_added(code_repo, ch)
         print(f"plan saved: {plan_file()} (the privacy review reads it)")

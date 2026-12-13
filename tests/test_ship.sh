@@ -257,8 +257,10 @@ exit \$rc
 EOF
 chmod +x "$T/bin/shellcheck"; export SHELLCHECK=$T/bin/shellcheck
 echo "echo BADQ" > "$R/mod/a/new.sh"; n0=$(wc -l < "$F/pushed")
-$S --plan >/dev/null 2>&1; out=$($S "msg sc bad" 2>&1); rc=$?
-check "SC1 bad .sh: refused before tests, no push" '[ $rc -eq 1 ] && [[ "$out" == *"shellcheck (same lines as CI) failed: NOT pushed"* && "$out" == *SC2086* && "$out" != *"passed 1"* ]] && [ "$(wc -l < "$F/pushed")" = "$n0" ]'
+rm -f "$SHIP_PLAN_FILE"; out=$($S --plan 2>&1); rc=$?
+check "SC0 bad .sh: --plan refuses, no plan saved" '[ $rc -eq 1 ] && [[ "$out" == *"no plan saved"* && "$out" == *SC2086* ]] && [ ! -e "$SHIP_PLAN_FILE" ]'
+out=$($S "msg sc bad" 2>&1); rc=$?
+check "SC1 bad .sh: no plan, so no push" '[ $rc -eq 1 ] && [[ "$out" == *"no fresh plan"* && "$out" != *"passed 1"* ]] && [ "$(wc -l < "$F/pushed")" = "$n0" ]'
 check "SC2 runs CI line, skips --version" 'grep -q "mod/a/new.sh" "$F/scargs" && ! grep -q -- --version "$F/scargs"'
 echo "echo fine" > "$R/mod/a/new.sh"
 $S --plan >/dev/null 2>&1; out=$($S "msg sc good" 2>&1); rc=$?
@@ -268,7 +270,7 @@ tree old:mod/a/code.txt
 $S --plan >/dev/null 2>&1; out=$($S "msg sc nosh" 2>&1); rc=$?
 check "SC4 no .sh changed: shellcheck not run" '[ ! -e "$F/scargs" ] && grep -qx "msg sc nosh" "$F/pushed"'
 echo "echo BADQ2" > "$R/mod/a/new.sh"
-$S --plan >/dev/null 2>&1; out=$(SHELLCHECK=$T/none $S "msg sc none" 2>&1); rc=$?
+SHELLCHECK=$T/none $S --plan >/dev/null 2>&1; out=$(SHELLCHECK=$T/none $S "msg sc none" 2>&1); rc=$?
 check "SC5 not installed: note, still ships" '[[ "$out" == *"shellcheck not installed"* ]] && grep -qx "msg sc none" "$F/pushed"'
 # SC6: finding only in an unchanged file (a newer CI
 # version may pass it): note, not a block.
