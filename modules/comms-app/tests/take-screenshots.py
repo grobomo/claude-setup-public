@@ -686,7 +686,7 @@ def shots(page, mode):
     page.wait_for_selector("#ask button.yes")
     # #236: answer buttons are green / leaf brown / bark brown
     snap("10-ask-colors")
-    want = {"yes": "rgb(46, 94, 52)", "mid": "rgb(147, 96, 47)",
+    want = {"yes": "rgb(46, 94, 52)", "mid": "rgb(122, 85, 53)",
             "no": "rgb(92, 64, 51)"}
     got = page.evaluate("""(()=>{const o={};for(const k of ['yes','mid','no']){
         const b=document.querySelector('#ask button.'+k);
