@@ -46,6 +46,8 @@ EOF
 cat >"$T/bin/review" <<'EOF'
 #!/bin/bash
 echo "review $*" >>"$RT/log"
+# "kill": the wake timeout kills the router mid-review
+[ -f "$RT/review.kill" ] && kill -9 "$PPID"
 echo "verdict: changes"; exit "$(cat "$RT/review.rc" 2>/dev/null || echo 0)"
 EOF
 cat >"$T/bin/act" <<'EOF'
@@ -323,6 +325,10 @@ r --dry-run
 chk "V9 dry run: would, no call" '[[ $OUT == *"would auto-review PR 12"* ]] && [[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 r
 chk "V10 shadow: no act after review" '[[ $LOG == "review 12" ]] && [ "$(rows)" = "5:claude2:review" ]'
+review ""; : >"$T/review.kill"; r; rm -f "$T/review.kill"
+chk "V12 router killed mid-review: rc 2 row" '[ "$(rv)" = "u12:h1:2:" ]'
+: >"$T/log"; r
+chk "V12 next tick: no new review" '[[ $LOG != *review* ]]'
 review "ci: build"
 chk "V11 red PR: fix run, no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 

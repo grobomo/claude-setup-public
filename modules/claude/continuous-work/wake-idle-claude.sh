@@ -85,7 +85,8 @@ fi
 # Before the idle check: workers run while I work too.
 if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
-  timeout 120 "$R" >> "$LOG" 2>&1 || log "router failed (rc $?)"
+  # 960: room for one shadow review (900 s in the router).
+  timeout 960 "$R" >> "$LOG" 2>&1 || log "router failed (rc $?)"
 fi
 [ -f "$IDLE" ] || exit 0
 tm has-session -t "$S" 2>/dev/null || exit 0

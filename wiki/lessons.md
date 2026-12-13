@@ -2596,3 +2596,11 @@ history files and the dated symlinks.
 - What: tapping a suggestion hid the buttons at once (#101), but the reload 800 ms after a good post, and the 5 s poll, redrew the issue from GitHub data that did not hold the new comment yet, so the buttons came back until the comment appeared. A failed post never brought them back at all (the poll redraws only on changed data).
 - How: keep the sends in flight per issue (`PEND[n]`: text, message count at send, time). Every redraw re-adds their bubbles and hides the buttons; an entry ends when a new user comment holds its text (only comments past the count at send, so an older equal answer does not count), after 60 s, or on failure (then redraw, so the buttons return).
 - Check: the browser test answers the post with success while the issue data stays old; buttons must still be hidden after the reload. Dropping the "hide while pending" rule makes it fail.
+
+## Lesson: an outer timeout must fit the inner one (2026-12-13)
+- What: the wake script ran the router under `timeout 120`, but the router waits up to 900 s for a shadow review. A slow review would be killed before its row was saved, so every 2-min tick would start a new paid review.
+- How: the router now saves the row (rc 2, retry in an hour) before it starts the review, and the wake script allows 960 s. Either fix alone stops the loop; both keep it correct.
+- Check: test V12 (fake review does `kill -9 $PPID`): rc 2 row, no new review on the next tick. The mutant without the early row fails both V12 checks.
+- Pattern: when nesting timeouts, write down every layer (wake 960 > router 900 > claude 600) and save "started" state before the slow step.
+
+**Lesson:** a lint allow-list should fail on stale entries too, not only new ones. Then the list can only shrink: each token swap must delete its line, so nobody forgets the cleanup (#217, `check-app-css-tokens.py`).

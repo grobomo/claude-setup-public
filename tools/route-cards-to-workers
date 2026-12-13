@@ -357,6 +357,10 @@ class Router:
             print(f"  would auto-review PR {num} (shadow)")
             return
         cmd = env("ROUTE_REVIEW_CMD", os.path.join(HERE, "review-worker-pr"))
+        # Row first (rc 2 = retry): if the wake timeout kills me mid-
+        # review, the next tick waits an hour instead of starting again.
+        self.c.execute("INSERT OR REPLACE INTO reviews VALUES(?,?,?,?,?,?)",
+                       (url, head, card, now, 2, ""))
         try:
             r = subprocess.run(shlex.split(cmd) + [str(num)], capture_output=True,
                                text=True, timeout=900)

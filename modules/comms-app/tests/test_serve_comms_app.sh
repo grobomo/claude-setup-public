@@ -107,6 +107,13 @@ check "GS1 gear kept after + but hidden; the ? menu opens it (#88, #192)" 'P=$(c
 check "PZ1 main page: pinch-zoom blocked again, swipes kept (#182)" 'C=$(curl -s $U/app.css); P=$(curl -s $U/); [[ "$C" == *"html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}"* && "$C" != *"pinch-zoom"* && "$P" != *"maximum-scale"* ]]'
 check "TS3 text boxes at least 16 px (#182)" 'C=$(curl -s $U/app.css); [[ "$C" == *"input,textarea,select{font-size:max(16px,1em)!important}"* ]]'
 check "TS4 default follows phone text size, touch Safari only (#182)" 'C=$(curl -s $U/app.css); [[ "$C" == *"@supports (font:-apple-system-body){@media (hover:none){html{font:-apple-system-body}body{font-size:1em;"* ]]'
+TK="$(dirname "$0")/check-app-css-tokens.py"; TA="$(dirname "$0")/app-css-raw-values-allowed.txt"
+curl -s $U/app.css > "$T/app.css"
+check "TK1 app.css: no raw value outside tokens and allow-list (#217)" 'out=$(python3 -I "$TK" "$TA" < "$T/app.css")'
+check "TK2 mutant: new raw hex color fails (#217)" '{ cat "$T/app.css"; echo "a{color:#123456}"; } | python3 -I "$TK" "$TA" | grep -q "raw value, use a token: hex:#123456"'
+check "TK3 mutant: font size outside the list fails (#217)" '{ cat "$T/app.css"; echo "a{font-size:.95em}"; } | python3 -I "$TK" "$TA" | grep -q "font-size:.95em"'
+check "TK4 mutant: radius outside the list fails (#217)" '{ cat "$T/app.css"; echo "a{border-radius:.45em}"; } | python3 -I "$TK" "$TA" | grep -q "border-radius:.45em"'
+check "TK5 stale allow-list line fails; tokens and 1em/50% pass (#217)" 'printf "a{--x:#abcdef;color:var(--x);font-size:1em;border-radius:50%%}" | python3 -I "$TK" "$TA" | grep -q "stale allow-list entry" && printf "a{--x:#abcdef;color:var(--x);font-size:1em;border-radius:50%%}" | python3 -I "$TK" /dev/null'
 check "TS5 slider + follow-phone button in both settings (#182)" 'L="<label>Text size <input type=\"range\" id=\"textsize\" min=\"13\" max=\"27\" step=\"1\"></label><button id=\"tsreset\">"; [[ "$(curl -s $U/)" == *"$L"* && "$(curl -s $U/chat)" == *"$L"* ]]'
 check "TS6 top.js: saved size applied, saved on slide, reset clears (#182)" 'J=$(curl -s $U/top.js); [[ "$J" == *"if(z)B.style.fontSize=z+\"px\""* && "$J" == *"localStorage.setItem(\"textsize\",this.value)"* && "$J" == *"localStorage.removeItem(\"textsize\");B.style.fontSize=\"\""* ]]'
 check "NW1 Now list above pinned block (#186)" 'P=$(curl -s $U/); [[ "$P" == *"<ul id=\"nowl\" hidden></ul><ul id=\"pins\""* ]]'
