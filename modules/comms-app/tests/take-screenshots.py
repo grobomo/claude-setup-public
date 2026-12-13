@@ -1332,7 +1332,7 @@ def scrolled_refresh_new_data(browser):
     like the user's new ticket) and the reply lands 250 ms after the
     tap, mid-fall: show() redraws every row, drop(t) runs again. The
     rows in view must still all fall into place, scroll kept. drop()
-    is wrapped to pause every animation the moment it re-runs, so
+    re-run is caught (MutationObserver) and every animation paused, so
     the frames are exact (10 per second)."""
     ctx = browser.new_context(viewport={"width": 390, "height": 844},
                               locale="en-US", timezone_id="America/Chicago")
@@ -1354,11 +1354,19 @@ def scrolled_refresh_new_data(browser):
         y0 = page.evaluate("scrollY")
         page.screenshot(path=os.path.join(out, "196b-0-before-tap.png"))
         open(os.environ["GH_NEW"], "w").close()  # fresh data differs
+        # app.js is one closure, so drop() cannot be wrapped. The
+        # redraw replaces #list's children; a MutationObserver runs
+        # as a microtask right after that callback (show + drop(t)),
+        # so all animations pause the moment the re-drop starts.
         page.evaluate("""(f=>{window.fetch=u=>/api\\/list/.test(u)?
           f(u).then(r=>new Promise(s=>setTimeout(()=>s(r),250))):f(u);
-          let o=window.drop,n=0;window.drop=t=>{o(t);if(++n==2){
+          document.getElementById('refresh').addEventListener('click',
+          ()=>window.__t=performance.now(),true);
+          let m=new MutationObserver(()=>{m.disconnect();
           document.getAnimations().forEach(a=>a.pause());
-          window.__g=Math.round(performance.now()-t)}}})(window.fetch)""")
+          window.__g=Math.round(performance.now()-__t)});
+          m.observe(document.getElementById('list'),{childList:true})
+          })(window.fetch)""")
         page.click("#refresh")
         for _ in range(50):  # not wait_for_function: CSP (#120)
             if page.evaluate("window.__g!==undefined"):
