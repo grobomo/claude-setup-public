@@ -2560,3 +2560,10 @@ history files and the dated symlinks.
 ## Lesson: anchor mutants on code, not comments (2026-12-13)
 - What: a mutation test replaces a piece of code and expects some test to fail. If the target text also appears in a comment above it, a replace-first-match edits the comment, the code is unchanged, and the mutant "survives" for the wrong reason (or "is caught" by luck).
 - How: pick target text that occurs once, in code (`== "CONFLICTING":`), and `assert` it occurs before editing. A survivor that is real (here: "only the route's own PR counts") means a missing test; add it (G20).
+
+## Lesson: freeze an animation at an async moment you cannot hook (#196, 2026-12-13)
+- What: to check the refresh drop when the fresh list lands mid-fall, the test had to pause every animation at the exact moment the redraw ran. Wrapping the app's `drop()` failed: `app.js` is one closure `(function(){...})()`, so `window.drop` does not exist. Fix: a `MutationObserver` on `#list` (childList). Its callback is a microtask queued by the redraw, so it runs right after the callback that did `show()` + `drop(t)` and before any frame paints ([HTML: microtask checkpoint](https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint)). Pause `document.getAnimations()` there.
+- Gotcha: rows mid-fall have a transform, so `getBoundingClientRect()` puts them above the screen; "rows in view" counted 6 instead of 18. Measure with every animation set to its end, then step from the landing point.
+- Gotcha: keep the `Animation` objects in a variable. Once an animation (with no forwards fill) is past its end, it drops out of `getAnimations()`, so lists fetched again no longer line up by index.
+- Gotcha: rows that started falling at the tap may be in their last bounce when the data lands (5 px up). Check "drop still running" (`currentTime < endTime`), not "far above its place".
+- Check: removing the re-drop after the data lands makes `#196b` fail and leaves the tap-time check `#196` green.
