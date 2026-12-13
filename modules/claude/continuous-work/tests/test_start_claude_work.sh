@@ -99,6 +99,9 @@ cp "$(command -v bash)" "$T/$CLAUDE_COMM"
 sleep 1
 out=$(sh "$S")
 check "13 another Claude running (no lock): not starting" '[[ "$out" == *"another Claude is running (pid $OC"* ]] && ! alive'
+out=$(CLAUDE_UID=99999 sh "$S")
+check "13b other user's Claude: ignored, starts" '[[ "$out" == *STARTED* ]]'
+kill "$(stubpid)" 2>/dev/null; sleep 1
 kill $OC 2>/dev/null
 # Command line "cwfk daemon run", like the real one: bash runs the file
 # named daemon as its script.

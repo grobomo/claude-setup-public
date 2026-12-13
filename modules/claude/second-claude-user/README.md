@@ -8,7 +8,17 @@ Tools for a second Claude account on the same server (#107).
   `sudo -iu USER login-github-with-token.sh`
   (installed for USER by a gsu plan).
 
-Test: `sh tests/test_login_github_with_token.sh` (fake gh).
+- `login-claude-with-setup-token.sh`: give the current user a
+  1-year Claude login (`claude setup-token`) without the token
+  reaching the screen, a log or anyone else (#262). The screen shows
+  only the https link; the token goes to
+  `~/.config/claude-setup/claude-oauth-token` (0600) and one
+  `~/.bash_profile` line exports `CLAUDE_CODE_OAUTH_TOKEN`. Then a
+  one-call login check. Run from a gsu plan, as that user:
+  `$ gsu-ask runuser -l USER -c PATH/login-claude-with-setup-token.sh`
+
+Tests: `sh tests/test_login_github_with_token.sh` (fake gh),
+`sh tests/test_login_claude_with_setup_token.sh` (fake claude).
 
 Same rules for both agents: `tools/sync-worker-rules` compares
 my `~/.claude/CLAUDE.md` with claude2's (via `tools/as-claude2`).
