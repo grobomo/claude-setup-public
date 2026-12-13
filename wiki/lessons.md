@@ -2350,3 +2350,9 @@ My first test repo for the exam runner kept the hidden test in the base commit. 
 ## Lesson: hidden tests that pin names need the names in the brief (#107)
 The #247 tests check an exact JSON key ("removed") and an audit name ("unreact"), and the fake GitHub answers only one way of solving it. A worker with a correct but different fix would fail. So that exam brief states the interface; it tests following a spec, while the other items test finding the cause.
 - Check: before adding an exam item, read its tests and ask "would another correct fix pass?" If not, name the pinned parts in the brief.
+
+## Lesson: an exam item is fair only if another correct fix can pass (#107)
+- What: before using an exam item, ask "could a different but correct fix pass these hidden tests?" If the tests grep exact source strings or pin constants the brief does not state, the answer is no.
+- Why: the first real run (207) failed 3 tests even though the worker's fix was correct: it chose GitHub's 65536 limit, the tests wanted 60000 and an exact app.js string. The score measured mind-reading, not skill.
+- How: state every pinned value (limits, status codes, exact messages, defaults) in the brief, or retire the item. Items whose tests grep the code layout (186, 212) were retired; 207 and 231 got an "Interface" section.
+- Check: rerun the worker on the fixed brief and compare.
