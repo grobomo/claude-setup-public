@@ -2675,3 +2675,7 @@ CSS `in` and `pt` are fixed CSS lengths, not ruler units: 1in = 96px, 1pt = 1/72
 **Lesson (#267): a rename guard must strip identifiers before it looks for the old word.** "L1" was both a level name and a test-case ID (`check "L1 ..."`), an env var (`L1=`), and part of paths (`l1-support`). A plain `grep -w L1` flagged ~100 lines, most harmless; a narrow phrase list ("L1 = Sonnet") would miss new wording. What worked: remove the identifier forms with `sed` first (`$L1`, `L1=`, `L1_X`, `L1-x`), drop history files and named exceptions, then `grep -w` what is left. Check: the guard caught a comment the rename regex missed, and my own new CI comment.
 
 **Lesson (#267): a `while read` loop over a test list stops early if a test reads stdin.** The first test that read stdin swallowed the rest of the list: 94 commands, 12 results, no error. Run each with `</dev/null`. Check: count the result lines against the list.
+
+**Lesson (#265): "darker shade" is a light-mode idea.** A shadow darker than the card disappears on a dark page. Pick the shadow per mode and test it against the page background (3:1, WCAG 1.4.11), not against your intent. Compute the ratios before choosing colors (see #236).
+
+**Lesson (#265): `exit` inside an eval'd check ends the whole suite.** The test helper runs each check with `eval` in the main shell, so a loop with `|| exit 1` would stop every later test on its first failure. Wrap such a loop in `( ... )`.

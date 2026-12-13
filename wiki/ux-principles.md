@@ -102,6 +102,14 @@ An issue with unread Claude messages opens with the oldest unread one at the top
 
 Test: OU1 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); `oldest_unread` in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py) checks some unread (marker 150 messages back), all unread, and nothing unread.
 
+## One worker, one color (#265)
+
+Each worker has one color everywhere it shows up: claude2 red, claude3 blue, claude4 green, the manager (`claude`, titled "Manager") purple. Its status block and every card it works on now (the Now rule, #219) get that background plus a solid offset shadow bottom-right (a hand-drawn, sketch look). Unassigned cards stay plain. This extends "One speaker, one color": the same color always means the same worker. The map lives once in app.css (`[data-w=NAME]` sets `--wbg`/`--wsh`; the hex values are tokens on `body` and `body.dark`).
+
+Contrast: card text (`--fg`, `--muted`) on each background is at least 4.5:1 (WCAG 2.2 SC 1.4.3, [w3.org](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)); the shadow against the page is at least 3:1 (SC 1.4.11 Non-text Contrast, [w3.org](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)). In dark mode a shade darker than a dark card would vanish, so the dark shadow is the strong tone of the hue instead (still at least 3:1 on the page).
+
+Test: WC1-WC6 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) with [check-worker-colors.py](../modules/comms-app/tests/check-worker-colors.py) (ratios, map, hex once); the browser test checks the claude2 card and block computed colors and shadow, the purple Manager block, and a plain card, in light and dark ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
