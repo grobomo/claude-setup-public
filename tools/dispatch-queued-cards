@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""dispatch-queued-cards: let L1 decide worker-ok for Queued cards
+(#239, #264; plan wiki/plans/l1-dispatch.md step 3).
+
+  dispatch-queued-cards [--dry-run]
+
+One run (the wake timer calls it before the router):
+1. Off switch L1_DISPATCH=0 or STOP-ALL -> nothing.
+2. Candidates: open cards in Queued without the worker-ok label,
+   board order (priority, pinned, number).
+3. A card is skipped while STATE/dispatch/N holds the hash of its
+   current title + body: a "no" is not asked again until the card
+   changes.
+4. At most DISPATCH_PER_RUN (2) cards go to
+   `triage-issue-with-l1 dispatch N`. Its exit code:
+   0 labelled, 1 no, 4 already has a Plan/Brief -> marker written;
+   3 (cap, usage pause, STOP-ALL) -> stop this run, no marker;
+   5 (gh error) or anything else -> no marker, tried next run.
+--dry-run: print the cards it would send, change nothing.
+
+Env (tests and config): STATE_DIR, PROJECT_DIR, CARDS_CMD (prints
+[{number,status,prio,pin,state,labels}]), GH_BIN, REPO,
+DISPATCH_CMD (default triage-issue-with-l1 dispatch),
+DISPATCH_PER_RUN, DISPATCH_CALL_TIMEOUT (240 s), L1_DISPATCH.
+"""
+import fcntl
+import hashlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+STATE = os.environ.get("STATE_DIR") or os.path.join(
+    HOME, ".local/state/claude-setup")
+PROJ = os.environ.get("PROJECT_DIR") or os.path.join(HOME, "claude-setup")
+GH = os.environ.get("GH_BIN", "gh")
+LABEL = "worker-ok"
+MARKS = os.path.join(STATE, "dispatch")
+
+
+def per_run():
+    try:
+        return max(0, int(os.environ.get("DISPATCH_PER_RUN", "2")))
+    except ValueError:
+        return 2
+
+
+def call_timeout():
+    try:
+        return max(1, int(os.environ.get("DISPATCH_CALL_TIMEOUT", "240")))
+    except ValueError:
+        return 240
+
+
+def repo():
+    r = os.environ.get("REPO")
+    if r:
+        return r
+    try:
+        with open(os.path.join(HOME, ".config/claude-setup/board.env")) as f:
+            for line in f:
+                if line.startswith("REPO="):
+                    return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def card_hash(title, body):
+    return hashlib.sha256(((title or "") + "\n" + (body or ""))
+                          .encode()).hexdigest()[:16]
+
+
+def read_mark(n):
+    try:
+        with open(os.path.join(MARKS, str(n))) as f:
+            return json.load(f).get("hash")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def write_mark(n, h, rc):
+    os.makedirs(MARKS, exist_ok=True)
+    tmp = os.path.join(MARKS, f".{n}.tmp")
+    with open(tmp, "w") as f:
+        json.dump({"hash": h, "rc": rc}, f)
+    os.replace(tmp, os.path.join(MARKS, str(n)))
+
+
+def main(argv):
+    dry = argv == ["--dry-run"]
+    if argv and not dry:
+        print("usage: dispatch-queued-cards [--dry-run]", file=sys.stderr)
+        return 2
+    if os.environ.get("L1_DISPATCH", "1") == "0":
+        return 0
+    if os.path.exists(os.path.join(STATE, "STOP-ALL")):
+        return 0
+    os.makedirs(STATE, exist_ok=True)
+    lock = open(os.path.join(STATE, "dispatch.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+    rp = repo()
+    if not rp:
+        print("dispatch: set REPO=OWNER/REPO", file=sys.stderr)
+        return 2
+    cmd = os.environ.get("CARDS_CMD") or os.path.join(PROJ, "tools/board") + " cards-json"
+    try:
+        cards = json.loads(subprocess.run(
+            cmd, shell=True, capture_output=True, text=True, timeout=120,
+            check=True).stdout)
+        issues = json.loads(subprocess.run(
+            [GH, "issue", "list", "-R", rp, "--state", "open", "--limit",
+             "500", "--json", "number,title,body"], capture_output=True,
+            text=True, timeout=120, check=True).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"dispatch: list failed: {e}", file=sys.stderr)
+        return 1
+    text = {i["number"]: i for i in issues}
+    pool = [c for c in cards if c.get("status") == "Queued"
+            and c.get("state") == "OPEN" and LABEL not in c.get("labels", [])
+            and c["number"] in text]
+    pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
+    todo = []
+    for c in pool:
+        n = c["number"]
+        h = card_hash(text[n].get("title"), text[n].get("body"))
+        if read_mark(n) != h:
+            todo.append((n, h))
+    todo = todo[:per_run()]
+    if dry:
+        for n, _ in todo:
+            print(f"would ask L1: #{n} {text[n].get('title', '')[:60]}")
+        if not todo:
+            print("nothing to ask")
+        return 0
+    dcmd = os.environ.get("DISPATCH_CMD") or os.path.join(
+        PROJ, "modules/l1-support/triage-issue-with-l1") + " dispatch"
+    for n, h in todo:
+        try:
+            rc = subprocess.run(shlex.split(dcmd) + [f"#{n}"], timeout=call_timeout()).returncode
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"dispatch #{n}: {e}", file=sys.stderr)
+            continue
+        print(f"dispatch #{n}: rc {rc}")
+        if rc == 3:
+            break
+        if rc in (0, 1, 4):
+            write_mark(n, h, rc)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

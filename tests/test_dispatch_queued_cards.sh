@@ -1,0 +1,85 @@
+#!/bin/bash
+# Tests for tools/dispatch-queued-cards (fake board, gh, dispatch).
+# shellcheck disable=SC2016,SC2034
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+S="$D/tools/dispatch-queued-cards"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0; fail=0
+check() {
+  if eval "$2"; then pass=$((pass+1)); echo "PASS  $1"
+  else fail=$((fail+1)); echo "FAIL  $1"; echo "      out: $out"; fi
+}
+cat > "$T/gh" <<EOF
+#!/bin/sh
+[ -e "$T/gh.fail" ] && exit 1
+cat "$T/issues.json"
+EOF
+# Fake dispatch: logs the card, exits with rc from $T/rc.N or 1.
+cat > "$T/disp" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/disp.log"
+n=\$(echo "\$2" | tr -d '#')
+if [ -e "$T/rc.\$n" ]; then exit "\$(cat "$T/rc.\$n")"; fi
+exit 1
+EOF
+chmod +x "$T/gh" "$T/disp"
+export GH_BIN="$T/gh" REPO=o/r STATE_DIR="$T/st"
+export CARDS_CMD="cat $T/cards.json" DISPATCH_CMD="$T/disp dispatch"
+unset L1_DISPATCH DISPATCH_PER_RUN
+run() { rm -f "$T/disp.log"; out=$(python3 -I "$S" "$@" 2>&1); rc=$?; }
+sent() { tr '\n' ' ' < "$T/disp.log" 2>/dev/null; }
+# cards: 5 Queued P2; 6 Queued P1; 7 Queued has label; 8 Now;
+# 9 Queued closed; 10 Queued P2 pinned
+cat > "$T/cards.json" <<'EOF'
+[{"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":[]},
+ {"number":6,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["ui"]},
+ {"number":7,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["worker-ok"]},
+ {"number":8,"status":"Now","prio":1,"pin":false,"state":"OPEN","labels":[]},
+ {"number":9,"status":"Queued","prio":1,"pin":false,"state":"CLOSED","labels":[]},
+ {"number":10,"status":"Queued","prio":2,"pin":true,"state":"OPEN","labels":[]}]
+EOF
+cat > "$T/issues.json" <<'EOF'
+[{"number":5,"title":"A","body":"a"},{"number":6,"title":"B","body":"b"},
+ {"number":7,"title":"C","body":"c"},{"number":8,"title":"D","body":"d"},
+ {"number":9,"title":"F","body":"f"},
+ {"number":10,"title":"E","body":"e"}]
+EOF
+
+run --dry-run
+check "Q1 dry run: lists top 2, sends nothing" '[ $rc = 0 ] && echo "$out" | grep -q "#6 B" && echo "$out" | grep -q "#10 E" && [ ! -e "$T/disp.log" ] && [ ! -d "$T/st/dispatch" ]'
+run
+check "Q2 board order, 2 per run" '[ "$(sent)" = "dispatch #6 dispatch #10 " ]'
+check "Q3 markers for no answers" '[ -s "$T/st/dispatch/6" ] && [ -s "$T/st/dispatch/10" ]'
+run
+check "Q4 next run: next card, marked ones skipped" '[ "$(sent)" = "dispatch #5 " ]'
+run
+check "Q5 all marked: nothing sent" '[ ! -e "$T/disp.log" ]'
+sed -i 's/"body":"b"/"body":"b changed"/' "$T/issues.json"; run
+check "Q6 body change asks again" '[ "$(sent)" = "dispatch #6 " ]'
+sed -i 's/"title":"E"/"title":"E2"/' "$T/issues.json"; run
+check "Q7 title change asks again" '[ "$(sent)" = "dispatch #10 " ]'
+rm -rf "$T/st/dispatch"; echo 3 > "$T/rc.6"; run
+check "Q8 rc 3 (cap/pause): stop run, no marker" '[ "$(sent)" = "dispatch #6 " ] && [ ! -e "$T/st/dispatch/6" ]'
+echo 5 > "$T/rc.6"; run
+check "Q9 rc 5 (gh error): no marker, next card still tried" '[ "$(sent)" = "dispatch #6 dispatch #10 " ] && [ ! -e "$T/st/dispatch/6" ] && [ -e "$T/st/dispatch/10" ]'
+echo 4 > "$T/rc.6"; run
+check "Q10 rc 4 (has Plan/Brief): marker" '[ -e "$T/st/dispatch/6" ]'
+rm -rf "$T/st/dispatch" "$T"/rc.*; echo 0 > "$T/rc.6"; run
+check "Q11 rc 0 (labelled): marker" '[ -e "$T/st/dispatch/6" ]'
+rm -rf "$T/st/dispatch"; L1_DISPATCH=0 run
+check "Q12 off switch: nothing" '[ $rc = 0 ] && [ ! -e "$T/disp.log" ]'
+mkdir -p "$T/st"; touch "$T/st/STOP-ALL"; run; rm "$T/st/STOP-ALL"
+check "Q13 STOP-ALL: nothing" '[ $rc = 0 ] && [ ! -e "$T/disp.log" ]'
+DISPATCH_PER_RUN=0 run
+check "Q14 per-run 0: nothing" '[ ! -e "$T/disp.log" ]'
+DISPATCH_PER_RUN=junk run
+check "Q15 bad per-run: default 2" '[ "$(sent)" = "dispatch #6 dispatch #10 " ]'
+rm -rf "$T/st/dispatch"; touch "$T/gh.fail"; run; rm "$T/gh.fail"
+check "Q16 gh fails: rc 1, nothing sent" '[ $rc = 1 ] && [ ! -e "$T/disp.log" ]'
+exec 9> "$T/st/dispatch.lock"; flock -s 9; run; exec 9>&-
+check "Q17 second run while locked: quiet exit" '[ $rc = 0 ] && [ ! -e "$T/disp.log" ]'
+run x
+check "Q18 bad arg: rc 2" '[ $rc = 2 ]'
+echo "passed $pass, failed $fail"
+[ "$fail" = 0 ]

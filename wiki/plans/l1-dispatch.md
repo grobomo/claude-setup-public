@@ -33,7 +33,7 @@ Mutations: label before say; Plan matched anywhere; deny check removed from rout
 ## Steps
 1. Shared check + route-start hardening (Plan at line start, Brief, start-time check). Ship. Built 2026-12-13: tests `tests/test_worker_card.sh` (19) and `tests/test_route_adapters.sh` S20-S27; 8 mutations caught.
 2. L1 dispatch command + tests. Ship. Built 2026-12-13: `triage-issue-with-l1 dispatch N`, tests D1-D26 in `modules/l1-support/tests/test_triage_issue_with_l1.sh`; 10 mutations caught (label before say, owner-only comments, pre-check, brief deny check, brief firewall, brief cut, cap separation, Plan/Brief skip, closed card). Known gap: if `say` works but the label fails, the card has a Brief and no label, and later runs skip it (Brief present). Monitoring (step 4) lists such cards; fix by hand with `gh issue edit N --add-label worker-ok`.
-3. Sweep in the wake run, dry-run first: print the cards it would label; post the list on #239; then on.
+3. Sweep in the wake run, dry-run first: print the cards it would label; post the list on #239; then on. Built 2026-12-13: `tools/dispatch-queued-cards` (tests Q1-Q18, 12 mutations caught): Queued cards without worker-ok, board order, 2 per run, 240 s per call; marker per card (hash of title + body) after a yes, no, or Plan/Brief skip, so a "no" is not asked again until the card changes. Dispatch now exits 4 (already labelled/briefed) and 5 (gh error, retried). Wake hook: `DISPATCH_ENABLED=1` in `claude-wake.env` runs it before the router (`timeout 600`; wake tests 18-20, 3 mutations caught). Off by default until the dry-run list is posted on #239.
 4. Reflection metrics; after 10 auto cards, report accept/reject on #239.
 
 ## Undo

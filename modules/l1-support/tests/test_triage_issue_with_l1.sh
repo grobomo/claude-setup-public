@@ -15,6 +15,7 @@ cat > "$T/gh" <<EOF
 #!/bin/sh
 echo "\$@" >> "$T/gh.log"
 [ "\$2" = edit ] && [ -e "$T/gh.editfail" ] && exit 1
+[ "\$2" = view ] && [ -e "$T/gh.viewfail" ] && exit 1
 case "\$2" in
   view) cat "$T/issue.json" ;;
   list) cat "$T/list.json" ;;
@@ -122,9 +123,9 @@ check "D3 L1 sees owner comments only" 'grep -q BODYMARK "$T/stdin" && grep -q "
 check "D4 logged as dispatch, labelled" 'dlog | grep -q "\"mode\": \"dispatch\", \"labelled\": true"'
 
 touch "$T/sec.fail"; dr; rm "$T/sec.fail"
-check "D5 say fails: no label" '[ $rc = 1 ] && ! grep -q -- "--add-label" "$T/gh.log" && dlog | grep -q "\"labelled\": false"'
+check "D5 say fails: no label, retry 5" '[ $rc = 5 ] && ! grep -q -- "--add-label" "$T/gh.log" && dlog | grep -q "\"labelled\": false"'
 touch "$T/gh.editfail"; dr; rm "$T/gh.editfail"
-check "D6 label fails: exit 1, logged" '[ $rc = 1 ] && dlog | grep -q "post:"'
+check "D6 label fails: exit 5, logged" '[ $rc = 5 ] && dlog | grep -q "post:"'
 
 echo '{"worker_ok":false,"brief":null,"reason":"needs a user decision"}' > "$T/answer"; dr
 check "D7 no: nothing posted, reason logged" '[ $rc = 1 ] && [ ! -e "$T/sec.log" ] && ! grep -q edit "$T/gh.log" && dlog | grep -q "user decision"'
@@ -152,13 +153,15 @@ check "D16 brief cut to 1200 (240 words)" '[ $rc = 0 ] && [ "$(grep -o word "$T/
 
 yes_ans
 card "Sort" "x" me worker-ok; dr
-check "D17 already labelled: skip 3, no model" '[ $rc = 3 ] && [ ! -e "$T/args" ]'
+check "D17 already labelled: skip 4, no model" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
 card "Sort" "x" me; sed -i 's/"OPEN"/"CLOSED"/' "$T/issue.json"; dr
 check "D26 closed card: no, no model, no post" '[ $rc = 1 ] && [ ! -e "$T/args" ] && [ ! -e "$T/sec.log" ]'
+card "Sort" "x" me; touch "$T/gh.viewfail"; dr; rm "$T/gh.viewfail"
+check "D27 gh view fails: 5, no model" '[ $rc = 5 ] && [ ! -e "$T/args" ] && [ ! -e "$T/sec.log" ]'
 card "Sort" "x" me "" "me|[claude] [L1] Brief: old"; dr
-check "D18 already briefed: skip 3" '[ $rc = 3 ] && [ ! -e "$T/args" ]'
+check "D18 already briefed: skip 4" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
 card "Sort" "x" me "" "me|[claude] Plan: p"; dr
-check "D19 has Plan: skip 3" '[ $rc = 3 ] && [ ! -e "$T/args" ]'
+check "D19 has Plan: skip 4" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
 card "Sort" "x" me "" "eve|[claude] Plan: p"; dr
 check "D20 Plan by non-owner: still dispatched" '[ $rc = 0 ]'
 

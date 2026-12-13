@@ -126,10 +126,21 @@ ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1
 check "16 ROUTE_ENABLED=1: router runs (also when not idle)" '[ "$(wc -l < "$T/routecalls")" = 1 ]'
 RX=3 ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1; rc=$?
 check "17 router fails: logged, wake exits 0" '[ $rc -eq 0 ] && grep -q "router failed (rc 3)" "$STATE_DIR/claude-work.log"'
+# #264: L1 sweep runs only with DISPATCH_ENABLED=1, before the
+# router; a failing sweep does not stop the wake run.
+printf '#!/bin/sh\necho sweep >> "%s/wo"\nexit "${WX:-0}"\n' "$T" > "$T/sweep"
+printf '#!/bin/sh\necho route >> "%s/wo"\n' "$T" > "$T/route2"; chmod +x "$T/sweep" "$T/route2"
+ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 SWEEP_CMD=$T/sweep sh "$S" >/dev/null 2>&1
+check "18 DISPATCH_ENABLED unset: sweep not run" '[ "$(cat "$T/wo")" = route ]'
+rm -f "$T/wo"; DISPATCH_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 SWEEP_CMD=$T/sweep sh "$S" >/dev/null 2>&1
+check "19 DISPATCH_ENABLED=1: sweep, then router" '[ "$(tr "\n" " " < "$T/wo")" = "sweep route " ]'
+rm -f "$T/wo"; WX=4 DISPATCH_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 SWEEP_CMD=$T/sweep sh "$S" >/dev/null 2>&1; rc=$?
+check "20 sweep fails: logged, router still runs, exit 0" '[ $rc -eq 0 ] && grep -q "dispatch sweep failed (rc 4)" "$STATE_DIR/claude-work.log" && grep -q route "$T/wo"'
+rm -f "$T/wo"
 # #250: STOP-ALL: no board refresh, no router, nothing typed
 L0=$(wc -l < "$T/listcalls" 2>/dev/null || echo 0); R0=$(wc -l < "$T/routecalls"); : > "$STATE_DIR/STOP-ALL"
-out=$(ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" 2>&1); rc=$?
-check "SA9 STOP-ALL: exit 0, logged, no board list, no router" '[ $rc -eq 0 ] && [[ "$out" == *"STOP-ALL set"* ]] && [ "$(wc -l < "$T/listcalls" 2>/dev/null || echo 0)" = "$L0" ] && [ "$(wc -l < "$T/routecalls")" = "$R0" ]'
+out=$(DISPATCH_ENABLED=1 SWEEP_CMD=$T/sweep ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" 2>&1); rc=$?
+check "SA9 STOP-ALL: exit 0, logged, no board list, no router" '[ $rc -eq 0 ] && [[ "$out" == *"STOP-ALL set"* ]] && [ "$(wc -l < "$T/listcalls" 2>/dev/null || echo 0)" = "$L0" ] && [ "$(wc -l < "$T/routecalls")" = "$R0" ] && [ ! -e "$T/wo" ]'
 rm -f "$STATE_DIR/STOP-ALL"
 tm kill-server 2>/dev/null; rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"

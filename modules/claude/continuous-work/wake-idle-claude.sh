@@ -17,6 +17,9 @@
 # ROUTE_ENABLED (1: run ROUTE_CMD, default tools/route-cards-to-workers,
 # each tick: claude2 works worker-ok cards, #239), from the optional
 # env file ~/.config/claude-setup/claude-wake.env.
+# DISPATCH_ENABLED (1: run SWEEP_CMD, default tools/dispatch-queued-cards,
+# before the router: L1 labels Queued cards worker-ok, #264). Off unless
+# set. Up to 600 s per tick (2 model calls); timer ticks skip meanwhile.
 # WORK_SESSION unset = the session where Claude runs (default work).
 set -u
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -71,6 +74,12 @@ if [ "$(cat "$ST/board-lint.day" 2>/dev/null)" != "$DAY" ]; then
   else
     rm -f "$ST/board-lint.txt.tmp"
   fi
+fi
+# L1 dispatch sweep (#264, plan l1-dispatch step 3); off unless enabled.
+# Before the router, so a card labelled now is routed this tick.
+if [ "${DISPATCH_ENABLED:-}" = 1 ]; then
+  W=${SWEEP_CMD-$P/tools/dispatch-queued-cards}
+  timeout 600 "$W" >> "$LOG" 2>&1 || log "dispatch sweep failed (rc $?)"
 fi
 # Route worker-ok cards to claude2 (#239 step 3); off unless enabled.
 # Before the idle check: workers run while I work too.

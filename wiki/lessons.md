@@ -2491,3 +2491,13 @@ history files and the dated symlinks.
 - What: I inserted the closed-card case (D26) right after D17's run line. D26's run overwrote `$rc` and `out`, so D17's check read D26's result and failed.
 - Fix: each case is "set up, run, check" as one block; insert whole blocks only between blocks.
 - Check: the full file passes, and a mutation of the new guard fails only the new case.
+
+## Lesson: a wrapper's env names must not clash with the env of what it wraps (#264)
+- What: the wake hook first used `DISPATCH_CMD` for "the sweep to run". The sweep itself reads `DISPATCH_CMD` as "the dispatch to call", so the wake setting would have leaked into the sweep and made it call itself.
+- Fix: name the wake setting after its own job (`SWEEP_CMD`). Before adding an env name, grep the tools it calls for that name.
+- Check: `grep -rn SWEEP_CMD tools/ modules/` hits only the wake script and its test.
+
+## Lesson: test temp files need names that no fake already uses (#264)
+- What: wake test 18 wrote the call order to `$T/order`. The fake board already writes `$T/order`, so both wrote to one file and the test failed for the wrong reason.
+- Fix: grep the test file for a temp name before using it (`grep -n '\$T/order'`); pick a unique one (`$T/wo`).
+- Check: the new case fails only under its own mutation.
