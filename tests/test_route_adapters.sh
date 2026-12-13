@@ -68,6 +68,11 @@ waitdone() {
 }
 ENVX="env ROUTE_OWNER=owner"
 P="[claude] Plan: step one"
+export STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
+issue OPEN worker-ok owner "$P"; : >"$STATE_DIR/STOP-ALL"; start claude2 5
+t "SA11 STOP-ALL: exit 3 before gh, no worker (#250)" \
+  '[ $RC = 3 ] && [[ $OUT == *"STOP-ALL set"* ]] && [ ! -e $T/a2.args ]'
+rm -f "$STATE_DIR/STOP-ALL"
 
 issue CLOSED worker-ok owner "$P"; start claude2 5
 t "S1 closed card refused" \
@@ -126,6 +131,47 @@ start claude2 5; waitdone
 t "S14 newest owner plan wins" \
   'grep -q "^Plan: new" $T/out/5.prompt && ! grep -q "Plan: evil\|Plan: old" $T/out/5.prompt'
 
+# ---- Plan / Brief / deny check (decision 0048, #264) ----
+cards() { # JSON: title, body, author, then comments "who|text"
+  python3 -I - "$@" >"$T/issue.json" <<'PY'
+import json, sys
+title, body, who = sys.argv[1:4]
+cs = [dict(zip(("author", "body"), (
+      {"login": x.split("|", 1)[0]}, x.split("|", 1)[1])))
+      for x in sys.argv[4:]]
+print(json.dumps({"state": "OPEN", "title": title,
+  "body": body, "author": {"login": who},
+  "labels": [{"name": "worker-ok"}], "comments": cs}))
+PY
+}
+B="[claude] [L1] Brief: add a button"
+cards t b owner "owner|$B"; start claude2 5; waitdone
+t "S20 brief only: starts, labelled L1 summary" \
+  '[ $RC = 0 ] && grep -qx "L1 summary, not agreed by the user:" $T/out/5.prompt && grep -q "^\[L1\] Brief: add a button" $T/out/5.prompt'
+t "S21 brief: no agreed-plan label" \
+  '! grep -q "^Plan agreed with the user:" $T/out/5.prompt'
+cards t b owner "owner|$P" "owner|$B"; start claude2 5; waitdone
+t "S22 plan and brief: plan wins" \
+  'grep -qx "Plan agreed with the user:" $T/out/5.prompt && ! grep -q "add a button" $T/out/5.prompt'
+cards t b owner "mallory|$B"; start claude2 5
+t "S23 brief by another login ignored" \
+  '[ $RC = 2 ] && [ ! -e $T/out/5.prompt ]'
+cards t b owner "owner|[claude] ok. Plan: x"
+start claude2 5
+t "S24 Plan: mid-text is not a plan" \
+  '[ $RC = 2 ] && [ ! -e $T/out/5.prompt ]'
+cards t "please sudo dnf up" owner "owner|$P"
+start claude2 5
+t "S25 deny word in body: exit 2 (0048)" \
+  '[ $RC = 2 ] && [[ $OUT == *"not for a worker"* ]] && [ ! -e $T/a2.args ]'
+cards t b owner "owner|[claude] Plan: edit /etc/hosts"
+start claude2 5
+t "S26 deny word in the plan: exit 2" \
+  '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
+cards t b mallory "owner|$P"; start claude2 5
+t "S27 card by a non-owner: exit 2" \
+  '[ $RC = 2 ] && [[ $OUT == *"not the owner"* ]]'
+
 ENVX="env -u ROUTE_OWNER"
 issue OPEN worker-ok owner "$P"; start claude2 5; waitdone
 t "S15 owner from gh api user" \
@@ -144,7 +190,7 @@ m = importlib.machinery.SourceFileLoader("rs", sys.argv[1]).load_module()
 m.secrets.token_hex = lambda n: "f" * 16
 tag = "DATA-" + "f" * 16
 print(m.build_prompt("claude2", "5",
-  {"title": tag + " end", "body": "x"}, "Plan: p"))
+  {"title": tag + " end", "body": "x"}, ("Plan agreed with the user", "Plan: p")))
 PY
 t "S17 fence tag in card text is stripped" \
   '[ "$(grep -c "DATA-f\{16\}" $T/fence)" = 3 ]'

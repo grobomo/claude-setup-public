@@ -2451,6 +2451,57 @@ The user asked for "larger" status text. I also added a ticker for long rows, an
 - How: put the pointer where every reader passes: one "Names:" note in the wiki index plus a short tag on each old-name link. The records stay as written.
 - Check: test_gsu_wording.sh fails if an index link with the old name lacks the tag, or the note is gone (mutation-tested).
 
+## Lesson: `pgrep -f` can match its own wait loop
+A loop like `while pgrep -f "tools/ship X"; do sleep 20; done` never ends when it runs inside `bash -c '...'`: the shell's own command line contains the pattern, so pgrep always finds it. Wait on the process ID instead (`while kill -0 $PID`), or match the program exactly (`pgrep -x`). Check: the loop exits within one interval after the job ends.
+
+## Lesson: match a process by its role in argv, not a substring (#250)
+- What: Stop all waits for a running `tools/ship`. My first check matched "tools/ship" anywhere in the first 3 argv words, so `grep tools/ship` or `less tools/ship` made Stop all wait up to 10 minutes.
+- How: a ship is argv[0] = `.../tools/ship`, or argv[0] = python and the first non-flag argument = `.../tools/ship`. Anything else (an editor, grep, a script that only takes it as an argument) is not.
+- Check: test A8 (grep, less, `python3 x.py tools/ship` are not ships) and A8b (a direct run is); both mutation-tested.
+
+## Lesson: export STATE_DIR in every test harness (#250)
+- What: two test harnesses set `STATE_DIR` but did not export it, so the router and route-start under test read the REAL state folder. A real STOP-ALL file there would have changed the test results (or the reverse: a test could have written there).
+- How: `export STATE_DIR=$T/state` next to the other fakes. When a tool reads an env var, the harness must export it, not just set it.
+- Check: SA11/SA12 only pass when the switch file lives in the temp folder.
+
+## Lesson: one bad card must not block a queue (#239)
+The router tried only the top Queued card per worker. That card
+(#196) had no "[claude] Plan:" comment, so route-start exited 2
+on every run and claude2 sat idle for an hour. Fix: on a failed
+start, try the next card in the same run. Also: post the Plan
+comment in the same step that queues a card for a worker.
+Check: tests A12/A13; mutation "single try" fails both.
+
+## Lesson: rename everywhere, even when it is slow (#227)
+I renamed "sudo window" to "gsu run" in prose only and kept the old
+file, path and unit names, because changing root-owned paths is
+work. The user overruled it: a half-renamed thing costs more later,
+since every reader has to learn both names and guess which is
+current. The slow but correct way: rename the words, the files, the
+paths and the units, keep the old paths as dated symlinks, and plan
+a step that removes them. Check: grep for the old name finds only
+history files and the dated symlinks.
+
+## Lesson: a mutation test needs an input that hits only that guard (#264)
+- What: mutating the left word boundary of the deny regex survived. The test inputs ("pseudocode") were also stopped by the right boundary, so removing one guard changed nothing.
+- Fix: one input per guard, built to pass only because of it: "xsudo tool" (left side only), "dnfx tool" (right side only).
+- Check: apply the mutation; exactly the targeted test must FAIL (8 of 8 caught in step 1 of [l1-dispatch](plans/l1-dispatch.md)).
+
+## Lesson: in a sequential test file, put a new case after the check, not between run and check (#264)
+- What: I inserted the closed-card case (D26) right after D17's run line. D26's run overwrote `$rc` and `out`, so D17's check read D26's result and failed.
+- Fix: each case is "set up, run, check" as one block; insert whole blocks only between blocks.
+- Check: the full file passes, and a mutation of the new guard fails only the new case.
+
+## Lesson: a wrapper's env names must not clash with the env of what it wraps (#264)
+- What: the wake hook first used `DISPATCH_CMD` for "the sweep to run". The sweep itself reads `DISPATCH_CMD` as "the dispatch to call", so the wake setting would have leaked into the sweep and made it call itself.
+- Fix: name the wake setting after its own job (`SWEEP_CMD`). Before adding an env name, grep the tools it calls for that name.
+- Check: `grep -rn SWEEP_CMD tools/ modules/` hits only the wake script and its test.
+
+## Lesson: test temp files need names that no fake already uses (#264)
+- What: wake test 18 wrote the call order to `$T/order`. The fake board already writes `$T/order`, so both wrote to one file and the test failed for the wrong reason.
+- Fix: grep the test file for a temp name before using it (`grep -n '\$T/order'`); pick a unique one (`$T/wo`).
+- Check: the new case fails only under its own mutation.
+
 ## Lesson: step CSS animations by seeking, but block animationend (#196, 2026-12-13)
 - What: to check a refresh animation frame by frame (10 fps) without a video recorder or ffmpeg, pause every animation (`document.getAnimations()`, `pause()`) and set `currentTime` to 0, 100, 200 ms, taking a screenshot at each step. It is exact and needs nothing new installed.
 - Gotcha: seeking an animation back from its active phase into its delay fires `animationend` ([CSS Animations 2, 5.1 Event dispatch](https://drafts.csswg.org/css-animations-2/#event-dispatch): active -> before). The app removes its `drop` class on that event, so one row (the one exactly at the end of its delay when paused) seemed never to fall. That looked like the bug the card describes, but it came from the test.

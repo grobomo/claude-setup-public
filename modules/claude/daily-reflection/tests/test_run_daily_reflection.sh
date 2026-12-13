@@ -85,6 +85,10 @@ check("2nd run: only new lessons", read("lessons-new.md") == "new\n")
 
 os.remove(os.path.join(r.STATE, "lessons-snapshot.md"))
 open(r.LESSONS, "a").write("newer\n")
+r.STOP_ALL = os.path.join(t, "STOP-ALL"); open(r.STOP_ALL, "w").close()
+def boom(*a, **k): raise AssertionError("ran while stopped")
+check("SA17 STOP-ALL: exit 0, nothing runs (#250)", r.main(["o/r"], boom, now) == 0)
+os.remove(r.STOP_ALL)
 check("model error -> 2", r.main(["o/r"], fake(err=True), now) == 2)
 check("model error: snapshot not moved", not os.path.exists(
     os.path.join(r.STATE, "lessons-snapshot.md")))

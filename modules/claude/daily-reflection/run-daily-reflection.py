@@ -26,6 +26,9 @@ LESSONS = os.path.join(ROOT, "wiki", "lessons.md")
 HOOKLOG = os.path.expanduser("~/.cache/claude-setup/work-hooks.log")
 STATE = os.path.expanduser("~/.local/state/claude-setup/reflection")
 CLAUDE = os.environ.get("CLAUDE_BIN", "claude")
+# Stop all (#250): while this file exists, start no Claude.
+STOP_ALL = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser(
+    "~/.local/state/claude-setup"), "STOP-ALL")
 SCOPE = shlex.split(os.environ.get(
     "SCOPE_CMD", "systemd-run --user --scope -q -p MemoryMax=250M"
     " -p MemorySwapMax=100M"))
@@ -178,6 +181,9 @@ def main(argv, runner=run, now=None):
         print(next(x for x in __doc__.splitlines()
                    if x.startswith("Usage")), file=sys.stderr)
         return 2
+    if os.path.exists(STOP_ALL):
+        print(f"STOP-ALL set ({STOP_ALL}); skipping")
+        return 0
     now = now or datetime.datetime.now()
     out = opts["--out"] or os.path.join(STATE, now.strftime("%F"))
     try:

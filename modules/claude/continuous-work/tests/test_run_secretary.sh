@@ -63,5 +63,8 @@ rm -f "$T/l1.ran"; L1='' F_COLLECT="queued 1: #8 new issue" sh "$D/run-secretary
 check "14 L1= turns it off" '[ ! -e "$T/l1.ran" ]'
 rm -f "$T/l1.ran"; F_RELAY="relay: sent 0, failed 1" F_COLLECT="queued 1: #4 new issue" sh "$D/run-secretary.sh"
 check "15 relay failed: L1 still runs" '[ "$(cat "$T/l1.ran")" = "#4" ]'
+mkdir -p "$STATE_DIR"; : > "$STATE_DIR/STOP-ALL"; rm -f "$T/l1.ran"; F_COLLECT="queued 1: #5 new issue" sh "$D/run-secretary.sh"; rc=$?
+check "SA10 STOP-ALL: L1 skipped and logged, collect still runs (#250)" '[ $rc -eq 0 ] && [ ! -e "$T/l1.ran" ] && grep -q "STOP-ALL set; L1 skipped" $LOG'
+rm -f "$STATE_DIR/STOP-ALL"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

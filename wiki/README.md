@@ -115,6 +115,7 @@ Names: older records and plans say "sudo window". Since [0030](decisions/0030-gs
 - [0045: The user presses the final Buy button (#187)](decisions/0045-user-presses-buy.md) -- accepted
 - [0046: Private CA root key is made on the phone (#183)](decisions/0046-root-key-on-phone.md) -- accepted
 - [0047: Video frames: RPM Fusion ffmpeg in a container (#229)](decisions/0047-video-frames-container.md) -- accepted
+- [0048: L1 dispatches worker cards, I check afterwards (#264)](decisions/0048-l1-dispatches-worker-cards.md) -- accepted
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -195,6 +196,9 @@ Plans
 - [Oversight of worker Claudes (#107)](plans/claude-oversight.md) -- gate, rule check, 1-in-20 redo, exam; span 3-4
 - [Route cards to workers (#239)](plans/route-cards-to-workers.md) -- triage label worker-ok; secretary starts idle workers
 - [More workers: claude3/4, manager role (#262)](plans/more-workers.md) -- 2 new worker users, max 2 running, I only review
+- [Stop all button (#250)](plans/stop-all.md) -- one tap stops every Claude; Resume to restart
+- [L1 does the repeated triage steps (#240)](plans/l1-auto-triage.md) -- draft: priority, worker briefs, wiki-first answers
+- [L1 dispatches cards to workers (#239, #264)](plans/l1-dispatch.md) -- step 1 built: shared deny check, Brief in route-start
 - [Security guard (#258)](plans/security-guard.md) -- config manifest, drift check, hash-chained log; flag only
 - [Schedule calendar view (#237)](plans/schedule-calendar-view.md) -- zoom views 5 min to a year; run times from systemd-analyze
 - [Receptionist chat pictures (#243)](plans/receptionist-chat-pictures.md) -- paste pictures; Haiku reads them; linked on hand-over

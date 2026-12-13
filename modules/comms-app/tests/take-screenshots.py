@@ -611,6 +611,34 @@ def shots(page, mode):
     g = page.evaluate(ck)
     if g[5] != "false" or not g[2][1] or g[4][1] > h2 + 1:
         fail("#255 second tap did not close: %r" % g)
+    # #250: Stop all. Red button (44px), confirm first, busy at once,
+    # then the poll shows "Paused since" + Resume; Resume undoes it.
+    sb = """(() => {var b=document.querySelector('#stopbar button'),r=b.getBoundingClientRect();
+      return [b.textContent, getComputedStyle(b).backgroundColor, r.height,
+        document.querySelector('#stopbar').className,
+        document.querySelector('#cstat').getAttribute('aria-expanded')]})()"""
+    g = page.evaluate(sb)
+    if g[0] != "Stop all" or g[1] != "rgb(163, 32, 32)" or g[2] < 44:
+        fail("#250 stop button: %r" % g)
+    seen = []
+    page.once("dialog", lambda d: (seen.append(d.message), d.dismiss()))
+    page.click("#stopbar button"); page.wait_for_timeout(300)
+    if seen != ["Stop every Claude now?"] or page.evaluate(sb)[0] != "Stop all":
+        fail("#250 cancel must do nothing: %r %r" % (seen, page.evaluate(sb)))
+    page.once("dialog", lambda d: d.accept())
+    page.click("#stopbar button"); page.wait_for_timeout(100)
+    g = page.evaluate(sb)
+    if g[0] != "Stopping..." or g[4] != "false":
+        fail("#250 not busy at once (or tap opened the lines): %r" % g)
+    page.wait_for_selector("#stopbar.on", timeout=15000)
+    g = page.evaluate(sb); snap("7e-stop-all-paused")
+    t = page.inner_text("#stopbar span")
+    if g[0] != "Resume" or not t.startswith("Paused since "):
+        fail("#250 paused view: %r %r" % (g, t))
+    page.click("#stopbar button")
+    page.wait_for_selector("#stopbar:not(.on)", timeout=15000)
+    if page.evaluate(sb)[0] != "Stop all":
+        fail("#250 resume did not return: %r" % page.evaluate(sb))
     # #214: by default title, links and search stay stacked on
     # screen when scrolling down; "Hide search bar while scrolling
     # down" (Settings) brings back #175.

@@ -29,6 +29,10 @@ case "$r" in "relay: sent 0, failed 0") ;; *) [ $rc -eq 0 ] && log "$r" ;; esac
 # never delays Claude's replies; needs only a good collect.
 # Off: L1= (empty).
 L1=${L1-$HERE/../../l1-support/triage-issue-with-l1}
+# Stop all (#250): keep collecting and relaying, but start no Claude.
+if [ -e "${STATE_DIR:-$HOME/.local/state/claude-setup}/STOP-ALL" ] && [ -n "$L1" ]; then
+  log "STOP-ALL set; L1 skipped"; L1=
+fi
 if [ -n "$L1" ] && [ "$cok" = 1 ]; then
   for ref in $(printf '%s\n' "$c" | tr ';' '\n' | awk '
     { p = ""; if ($1 ~ /^[^ ]+\/[^ ]+:$/) p = substr($1, 1, length($1) - 1)
