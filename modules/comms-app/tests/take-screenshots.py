@@ -100,17 +100,18 @@ def shots(page, mode):
         fail("status lines: %r vs %r" % (sd, dl[0]))
     # #133 v7: the drop starts in the tap's own tick, before the list
     # fetch answers (held 0.8 s here): bottom row delay 0. The search
-    # bar falls last (top), with its own heavier bounce.
+    # bar falls after every row, with its own heavier bounce.
     page.wait_for_timeout(1500)
     r = page.evaluate(r"""(()=>{let f=window.fetch;window.fetch=u=>
       /api\/list/.test(u)?new Promise(o=>setTimeout(()=>o(f(u)),800))
       :f(u);document.getElementById('refresh').click();window.fetch=f;
-      let D=[...document.querySelectorAll('.drop')].map(e=>
-      parseInt(e.style.animationDelay)),s=document.getElementById('sbar');
-      return [D.length,Math.min(...D),Math.max(...D),s.classList
+      let G=e=>parseInt(e.style.animationDelay),D=[...document
+      .querySelectorAll('.drop')].map(G),s=document.getElementById(
+      'sbar');return [D.length,Math.min(...D),Math.max(...[...document
+      .querySelectorAll('li.drop')].map(G)),s.classList
       .contains('drop')?parseInt(s.style.animationDelay):null,
       getComputedStyle(s).animationName]})()""")
-    if not (r[0] >= 3 and -2 <= r[1] <= 0 and r[3] == r[2]
+    if not (r[0] >= 3 and -2 <= r[1] <= 0 and r[3] > r[2]
             and r[4] == "dropbig"):
         fail("#133 v7 drop at once / search bar: %r" % (r,))
     page.emulate_media(reduced_motion="reduce")

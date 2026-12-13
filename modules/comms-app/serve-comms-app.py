@@ -2096,11 +2096,12 @@ function approve(){fetch("api/approvals").then(function(r){return r.json()}).the
  d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)})}).catch(function(){})}
 function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "api/list"+(a.length?"?"+a.join("&"):"")}
 // #133 v7: a refresh drops at once (the saved list, not after the
-// fetch); fresh data that differs is drawn and drop(t) carries on
-// mid-fall (same data: no redraw, no restart; as live()).
+// fetch); fresh data that differs is drawn (same data: no redraw,
+// as live()), then drop(t) again: rows carry on mid-fall and lines
+// filled in since (usage, status) join the fall.
 function load(fresh){usage();approve();var c=localStorage.getItem("list"),t=performance.now();if(c&&(!fresh||!$("list").children.length))show(JSON.parse(c));if(fresh)drop(t);
  fetch(lq(fresh)).then(function(r){return r.json()}).then(function(d){var j=JSON.stringify(d);
- localStorage.setItem("list",j);if(!fresh||j!=c){show(d);if(fresh)drop(t)}})}
+ localStorage.setItem("list",j);if(!fresh||j!=c)show(d);if(fresh)drop(t)})}
 // #133: fresh list drops in from above, bottom card first.
 // Only what is on screen falls; rows off screen stay put. v2: the
 // user saw all 20-30 cards slide by "like scrolling". v5 (#196):
