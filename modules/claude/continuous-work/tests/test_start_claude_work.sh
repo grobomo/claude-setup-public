@@ -5,6 +5,8 @@
 # Checks are strings run later by eval (shellcheck cannot see inside).
 # shellcheck disable=SC2016,SC2034
 set -u
+# Run inside tmux too (H7 attach branch).
+unset TMUX
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 S=${1:-$HERE/start-claude-work.sh}
 T=$(mktemp -d)
