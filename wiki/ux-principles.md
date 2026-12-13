@@ -118,9 +118,9 @@ Test: TK1-TK5 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve
 
 ## An icon keeps its spot on every page (#217)
 
-A control that shows on every page sits in the same place on every page. The chat button sits just left of "?" on the list; on the sub-pages (Your time, Activity, Schedule, Sketch) it used to float in the middle of the title row, because the icon group is centered (#162) and there it holds only one icon. Sub-pages now push their title icons to the right (`body.hashelp:not(.list) #hicons`); the list keeps its centered group. Nielsen's heuristic 4, consistency and standards: "users should not have to wonder whether different words, situations, or actions mean the same thing" ([Nielsen Norman Group](https://www.nngroup.com/articles/ten-usability-heuristics/)).
+A control that shows on every page sits in the same place on every page. The chat button sits just left of "?" on the list; on the sub-pages (Your time, Activity, Schedule, Sketch) it used to float in the middle of the title row, because the icon group is centered (#162) and there it holds only one icon. Sub-pages now push their title icons to the right (`body.hashelp:not(.list) #hicons`); the list keeps its centered group. Room for "?" must reach every title: the Receptionist page's `#chathdr h1{margin:.3em 0}` (an id rule) beat `body.hashelp h1{margin-right}`, so its right-aligned "+" slid under "?"; it now has its own `body.hashelp #chathdr h1` margin. Nielsen's heuristic 4, consistency and standards: "users should not have to wonder whether different words, situations, or actions mean the same thing" ([Nielsen Norman Group](https://www.nngroup.com/articles/ten-usability-heuristics/)).
 
-Test: UI1 (CSS rule) and the browser test: on the list and every page but the chat page, the gap between the chat button and "?" is 0-32 px ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py), `chat_by_help`).
+Test: UI1 (CSS rule) and the browser test: on every page, the gap between the last visible title icon (chat; "+" on the Receptionist page) and "?" is 0-32 px ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py), `chat_by_help`).
 
 ## No crowding unless asked (#217)
 
