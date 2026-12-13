@@ -2,3 +2,8 @@
 # fingerprint (not a secret), old commit
 # of vps-builder defaults (#205).
 5c71bd3e786521b6bd95107133d28d785a7b5455:modules/vps-builder/roles/vps_claude_code/defaults/main.yml:generic-api-key:8
+
+# Fake typed text in the #187 leak test
+# (a sentinel, not a secret); old commit.
+# Renamed to TYPED in the next commit.
+ce68872486f03d58db0e1e9bcec7f99e12e4eb0a:modules/browsing/tests/test_input_browser.sh:generic-api-key:20

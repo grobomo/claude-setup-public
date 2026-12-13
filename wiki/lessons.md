@@ -2529,3 +2529,8 @@ history files and the dated symlinks.
 ## Lesson: modules that only exist in the container (2026-12-13)
 - What: `websockets` (used by control-browser.py) is installed in the browser image, not on the host. Code the app runs on the host must call into the container (`podman exec -i claude-browser python3 -I /opt/input-browser.py`), not import the module.
 - Check: tests use fakes for the page, so they pass on the host; the real path needs the container (open item: real click test).
+
+## Lesson: name test sentinels neutrally (2026-12-13)
+- What: a fake value in a test, `SECRET = "S3cr3t-..."`, tripped the gitleaks rule `generic-api-key` in public CI (the rule looks at the variable name plus the value). Renamed it `TYPED = "typed-sentinel-zqx"`.
+- Gotcha: CI also scans git history, so the rename alone is not enough; the old commit's fingerprint goes in `.gitleaksignore` with a comment (modules/monitoring/leak-scan/README.md).
+- Check: `gitleaks dir` on the file and `gitleaks git -i .gitleaksignore` on a fresh clone both say "no leaks found".

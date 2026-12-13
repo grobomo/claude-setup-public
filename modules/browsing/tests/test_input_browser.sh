@@ -17,7 +17,7 @@ LOG = os.path.join(t, "a.log")
 LIVE = os.path.join(t, "live")
 os.makedirs(LIVE)
 fails = 0
-SECRET = "S3cr3t-sentinel-ZQX"
+TYPED = "typed-sentinel-zqx"
 
 def check(name, cond):
     global fails
@@ -110,12 +110,12 @@ check("no frame metadata: error 2", rc == 2 and not p.calls)
 meta()
 
 # keys
-rc, msg, p = run({"do": "keys", "addr": A, "text": SECRET})
+rc, msg, p = run({"do": "keys", "addr": A, "text": TYPED})
 check("text: insertText once", rc == 0 and p.calls ==
-      [("Input.insertText", {"text": SECRET})])
+      [("Input.insertText", {"text": TYPED})])
 e = last()
-check("text logged as length only", e["chars"] == len(SECRET)
-      and SECRET not in json.dumps(e) and e["field"] == "password")
+check("text logged as length only", e["chars"] == len(TYPED)
+      and TYPED not in json.dumps(e) and e["field"] == "password")
 rc, _, p = run({"do": "keys", "addr": A, "text": "Grüße ☃"})
 check("non-ASCII text passed as is", rc == 0 and
       p.calls[0][1]["text"] == "Grüße ☃")
@@ -136,12 +136,12 @@ rc, _, p = run(["keys"])
 check("non-object request rejected", rc == 2)
 
 # leak check: browser error that echoes params
-rc, msg, _ = run({"do": "keys", "addr": A, "text": SECRET},
+rc, msg, _ = run({"do": "keys", "addr": A, "text": TYPED},
                  Fake(fail=True))
 check("browser error: rc 2, message has no text", rc == 2
-      and SECRET not in msg)
+      and TYPED not in msg)
 log_text = open(LOG).read()
-check("log never holds the typed text", SECRET not in log_text)
+check("log never holds the typed text", TYPED not in log_text)
 
 # whole program: stdin in, nothing on argv, no leak on out/err
 env = dict(os.environ, BROWSER_LOG=LOG, BROWSER_LIVE_DIR=LIVE,
@@ -149,11 +149,11 @@ env = dict(os.environ, BROWSER_LOG=LOG, BROWSER_LIVE_DIR=LIVE,
 r = subprocess.run([sys.executable, "-I",
                     os.path.join(d, "input-browser.py")],
                    input=json.dumps({"do": "keys", "addr": A,
-                                     "text": SECRET}),
+                                     "text": TYPED}),
                    capture_output=True, text=True, env=env)
 check("cli: no browser -> rc 2, no leak", r.returncode == 2
-      and SECRET not in r.stdout + r.stderr
-      and SECRET not in open(LOG).read())
+      and TYPED not in r.stdout + r.stderr
+      and TYPED not in open(LOG).read())
 r = subprocess.run([sys.executable, "-I",
                     os.path.join(d, "input-browser.py")],
                    input="{bad", capture_output=True, text=True,
