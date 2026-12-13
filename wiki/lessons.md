@@ -2672,6 +2672,8 @@ A test that "labelled card 5 is not sent" passed even with the filter removed: t
 ## Lesson: a Now card may be a worker's, not mine (#275)
 The Stop hook's self-check said "Now card #265 has no job running, clear it". I moved it to Queued, but claude2 was running #265 (routes.db, state running); `board sync-now` put it back. Check: before moving a Now card, look up the card in routes.db. Fix: the self-check should read the router state too (noted for the alarm phases).
 
+Follow-up 2026-12-13: it happened again with #276 (twice in one session), so a lesson alone was not enough. Interim: stop rules 02 and 06 now accept a reply that names the owning Claude. Real fix: #297 (the snapshot shows each card's owner, so the judge checks instead of trusting). **Lesson:** when the same false alarm comes back, fix the check, not just the notes.
+
 ## Lesson: "half an inch" and "2 points" in CSS (#266)
 CSS `in` and `pt` are fixed CSS lengths, not ruler units: 1in = 96px, 1pt = 1/72in = 4/3 px (W3C CSS Values 3, absolute lengths: https://www.w3.org/TR/css-values-3/#absolute-lengths). On a phone 0.5in is 48 CSS px, close to but not exactly half a physical inch. Gotcha: if an element's position is in `em` (`bottom:1.5em`), raising that element's font size also moves it. Put the bigger font on its children (`#totop>*`) so the offset stays exactly what was asked. Gotcha 2: a `<button>` does not inherit the page font; browsers give it their own default (13.33px in Chromium), so `em` inside it is not the body `em`. Test: measure the gap and the sizes in a browser against the element's own computed font size (the first CI run measured against the body font and failed), then break the rule and watch it fail.
 
@@ -2679,9 +2681,12 @@ CSS `in` and `pt` are fixed CSS lengths, not ruler units: 1in = 96px, 1pt = 1/72
 
 **Lesson (#267): a `while read` loop over a test list stops early if a test reads stdin.** The first test that read stdin swallowed the rest of the list: 94 commands, 12 results, no error. Run each with `</dev/null`. Check: count the result lines against the list.
 
-**Lesson (#265): "darker shade" is a light-mode idea.** A shadow darker than the card disappears on a dark page. Pick the shadow per mode and test it against the page background (3:1, WCAG 1.4.11), not against your intent. Compute the ratios before choosing colors (see #236).
-
-**Lesson (#265): `exit` inside an eval'd check ends the whole suite.** The test helper runs each check with `eval` in the main shell, so a loop with `|| exit 1` would stop every later test on its first failure. Wrap such a loop in `( ... )`.
 **Lesson (#262): an alarm that fires on planned changes trains people to ignore it.** The sudo audit raised an ALERT for a sudoers file that the gsu plan had listed and whose hash matched. It was a false positive, and if that happens every time, the real alarm gets ignored too. Fix the rule, not the reader: a planned install with a matching hash is "changed (planned, sha OK)", and a mismatch still alerts (card #279). Check: a mutation test with a wrong hash must still raise the ALERT.
 
 **Lesson (#262): make account setup a script with its own verify lines.** Setting up claude2 by hand took many steps spread over days; claude3/4 took one command each (`tools/setup-worker-account`), ending in OK/FAIL per check. Test it against a fake HOME (`RUN="env HOME=..."`) and break each check once (mutations) so a check that can never fail is caught.
+**Lesson (#265): "darker shade" is a light-mode idea.** A shadow darker than the card disappears on a dark page. Pick the shadow per mode and test it against the page background (3:1, WCAG 1.4.11), not against your intent. Compute the ratios before choosing colors (see #236).
+
+**Lesson (#265): `exit` inside an eval'd check ends the whole suite.** The test helper runs each check with `eval` in the main shell, so a loop with `|| exit 1` would stop every later test on its first failure. Wrap such a loop in `( ... )`.
+
+
+**Lesson:** A test suite that binds a fixed port (18089) fails at random once several users run it on the same machine: the runs reach each other's servers, giving 403s, empty curl results ("000"), and failure counts that change every run (236, 159, 166). The same suite on a private port passed 454/0. Before blaming the code, check whether another copy runs at the same time (`ps -eo user,args`). Tests should pick a free port at run time (#298).
