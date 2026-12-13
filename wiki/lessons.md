@@ -2371,3 +2371,13 @@ The #247 tests check an exact JSON key ("removed") and an audit name ("unreact")
 - What: board's 48 h auto-close posted the user's wording ("closed due to no response after 48 hours") without the `[claude]` mark. The secretary took 8 of these for user comments and woke me for nothing.
 - How: anything my tools post under the user's account starts with `[claude]`, the one mark the secretary skips (tools/secretary MARK).
 - Check: grep new `gh issue comment` / `-c` / `--body` calls for the mark. Test QC1 in tests/test_board.sh.
+
+## Lesson: "is_global" is not "safe to fetch" (#117)
+- What: Python's `ipaddress` says `is_global` is True for NAT64 (`64:ff9b::/96`) and for global multicast (`224.0.1.1`). NAT64, 6to4 and Teredo addresses embed an IPv4 address, which can be a private one.
+- How: in an SSRF guard (a check that a fetched URL cannot reach this server or the private network), add an explicit block list (NAT64, 6to4 `2002::/16`, Teredo `2001::/32`), check `is_multicast`, unwrap `::ffff:` mapped addresses, and refuse this host's own public addresses too.
+- Check: G1-G4 in modules/agent-firewall/tests/test_fetch_url_safely.sh.
+
+## Lesson: a new test can quietly rewire an old one (#117)
+- What: I put a new test between an older test's call and its check. The shared `out` variable now held the new test's result, so the old check tested nothing. Only a mutation run showed it (a mutant that had been caught survived).
+- How: keep each test's call and check together; add new tests after the last check, not inside a group.
+- Check: rerun the mutation script after adding tests; survivors must stay at 0.

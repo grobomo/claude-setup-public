@@ -224,6 +224,7 @@ Plans
 - [Issue process alignment (#245)](plans/issue-process-alignment.md) -- proposed
 - [Sell as a product (#235)](plans/sell-as-product.md) -- proposed
 - [Updates feed with an account manager (#233)](plans/updates-feed.md) -- approved, building
+- [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

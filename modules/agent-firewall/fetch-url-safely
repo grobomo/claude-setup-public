@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Fetch one web page for the receptionist, safely (plan:
+wiki/plans/receptionist-web-lookup.md, #117).
+
+Code, not an LLM. Guards against SSRF (a fetched URL aimed at this
+server or the private network):
+- http/https only, ports 80/443, no user:pass@ in the URL.
+- One DNS lookup. EVERY address must be global (not private,
+  loopback, link-local, multicast, NAT64, 6to4, Teredo) and not one
+  of this host's own addresses. The connection goes to the checked
+  address (Host header and TLS name stay the hostname), so a second
+  lookup cannot swap in a private address (DNS rebinding).
+- No proxies (http.client ignores *_PROXY env).
+- Redirects: each hop gets the full check, at most 3.
+- Content-Type text/html or text/plain, checked before the body;
+  identity encoding; 1 MB cap; 20 s total deadline.
+
+Usage: fetch-url-safely URL
+  stdout: the page text. stderr last line: JSON meta.
+Exit: 0 ok, 1 refused or failed, 2 bad usage.
+"""
+import http.client
+import ipaddress
+import json
+import os
+import socket
+import ssl
+import subprocess
+import sys
+import time
+import urllib.parse
+
+MAX_BYTES = 1_000_000
+DEADLINE = 20.0
+MAX_REDIRECTS = 3
+TYPES = ("text/html", "text/plain")
+UA = "fetch-url-safely/1"
+# Fixed paths: sbin is often not on a user or service PATH.
+IP_BINS = ["/usr/sbin/ip", "/sbin/ip", "/usr/bin/ip", "/bin/ip"]
+BLOCKED_NETS = [ipaddress.ip_network(n) for n in (
+    "64:ff9b::/96",     # NAT64 well-known (embeds IPv4)
+    "64:ff9b:1::/48",   # NAT64 local use
+    "2002::/16",        # 6to4 (embeds IPv4)
+    "2001::/32",        # Teredo (embeds IPv4)
+)]
+
+
+class Refused(Exception):
+    """The fetch is not allowed or failed; message says why."""
+
+
+def own_addresses():
+    """This host's own interface addresses (incl. public ones).
+    Fails closed: no list -> Refused."""
+    ipb = next((b for b in IP_BINS if os.access(b, os.X_OK)), None)
+    if not ipb:
+        raise Refused("cannot list own addresses: no ip command")
+    try:
+        r = subprocess.run([ipb, "-j", "addr", "show"], capture_output=True,
+                           text=True, timeout=5)
+        data = json.loads(r.stdout)
+        return {ipaddress.ip_address(a["local"].split("%")[0])
+                for i in data for a in i.get("addr_info", [])}
+    except (OSError, ValueError, KeyError, TypeError,
+            subprocess.SubprocessError) as e:
+        raise Refused(f"cannot list own addresses: {e}") from None
+
+
+def ip_ok(ip, own):
+    """True if ip may be fetched from."""
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    if not ip.is_global or ip.is_multicast:
+        return False
+    if any(ip in n for n in BLOCKED_NETS if n.version == ip.version):
+        return False
+    return ip not in own
+
+
+def check_url(url):
+    """Return (scheme, host, port, path) or raise Refused."""
+    if not isinstance(url, str) or any(c in url for c in " \\\t\r\n\0"):
+        raise Refused("bad characters in URL")
+    p = urllib.parse.urlsplit(url)
+    if p.scheme not in ("http", "https"):
+        raise Refused(f"scheme not allowed: {p.scheme or '(none)'}")
+    if "@" in p.netloc:
+        raise Refused("user:pass@ not allowed")
+    try:
+        port = p.port
+    except ValueError:
+        raise Refused("bad port") from None
+    want = 443 if p.scheme == "https" else 80
+    if port not in (None, want):
+        raise Refused(f"port not allowed: {port}")
+    host = (p.hostname or "").rstrip(".")
+    if not host:
+        raise Refused("no host")
+    try:
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        raise Refused("bad host name") from None
+    path = (p.path or "/") + (f"?{p.query}" if p.query else "")
+    return p.scheme, host, want, path
+
+
+def resolve(host, port, own):
+    """One lookup; every address must pass. Returns the first."""
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError) as e:
+        raise Refused(f"lookup failed: {e}") from None
+    ips = []
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if not ip_ok(ip, own):
+            raise Refused(f"address not allowed: {ip}")
+        ips.append(ip)
+    if not ips:
+        raise Refused("no address")
+    return ips[0]
+
+
+def connect(scheme, host, port, ip, timeout):
+    """A connection to ip that speaks to host (Host header, SNI,
+    certificate name)."""
+    base = (http.client.HTTPSConnection if scheme == "https"
+            else http.client.HTTPConnection)
+
+    class Pinned(base):
+        def connect(self):
+            sock = socket.create_connection((str(ip), port), timeout)
+            if scheme == "https":
+                ctx = ssl.create_default_context()
+                sock = ctx.wrap_socket(sock, server_hostname=host)
+            self.sock = self.pinned = sock
+    return Pinned(host, port, timeout=timeout)
+
+
+def fetch(url, own=None, now=time.monotonic):
+    """Return (meta dict, text). Raises Refused."""
+    end = now() + DEADLINE
+    own = own_addresses() if own is None else own
+    hops = []
+    for _ in range(MAX_REDIRECTS + 1):
+        scheme, host, port, path = check_url(url)
+        ip = resolve(host, port, own)
+        hops.append({"url": url, "ip": str(ip)})
+        left = end - now()
+        if left <= 0:
+            raise Refused("deadline")
+        conn = connect(scheme, host, port, ip, left)
+        try:
+            conn.request("GET", path, headers={
+                "User-Agent": UA, "Accept": ", ".join(TYPES),
+                "Accept-Encoding": "identity"})
+            r = conn.getresponse()
+            if r.status in (301, 302, 303, 307, 308):
+                loc = r.getheader("Location")
+                if not loc:
+                    raise Refused(f"redirect {r.status} without Location")
+                url = urllib.parse.urljoin(url, loc)
+                continue
+            if r.status != 200:
+                raise Refused(f"HTTP {r.status}")
+            ctype = (r.getheader("Content-Type") or "").lower()
+            mime = ctype.split(";")[0].strip()
+            if mime not in TYPES:
+                raise Refused(f"content type not allowed: {mime or '(none)'}")
+            if (r.getheader("Content-Encoding") or "identity").lower() != "identity":
+                raise Refused("encoded body not allowed")
+            body = b""
+            while True:
+                left = end - now()
+                if left <= 0:
+                    raise Refused("deadline")
+                conn.pinned.settimeout(left)
+                chunk = r.read1(65536)
+                if not chunk:
+                    break
+                body += chunk
+                if len(body) > MAX_BYTES:
+                    raise Refused(f"page over {MAX_BYTES} bytes")
+            cs = "utf-8"
+            for part in ctype.split(";")[1:]:
+                k, _, v = part.strip().partition("=")
+                if k == "charset" and v:
+                    cs = v.strip('"')
+            try:
+                text = body.decode(cs, "replace")
+            except LookupError:
+                text = body.decode("utf-8", "replace")
+            return {"url": url, "hops": hops, "type": mime,
+                    "bytes": len(body)}, text
+        except (OSError, http.client.HTTPException) as e:
+            raise Refused(f"fetch failed: {type(e).__name__}: {e}") from None
+        finally:
+            conn.close()
+    raise Refused(f"more than {MAX_REDIRECTS} redirects")
+
+
+def main(argv):
+    if len(argv) != 2:
+        print(__doc__.split("Usage:")[1].strip(), file=sys.stderr)
+        return 2
+    try:
+        meta, text = fetch(argv[1])
+    except Refused as e:
+        print(json.dumps({"ok": False, "error": str(e)}), file=sys.stderr)
+        return 1
+    sys.stdout.write(text)
+    print(json.dumps({"ok": True, **meta}), file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -14,12 +14,20 @@ Flags, never blocks: callers decide.
 - `summarize-reddit-quarantined`: code fetches Reddit; a Haiku with
   no tools (and `--restricted`, so no user hooks) summarizes; both
   raw text and summary are scanned. Prints only the wrapped summary.
+- `fetch-url-safely URL`: code (no LLM) fetches one page for the
+  receptionist (#117, plan wiki/plans/receptionist-web-lookup.md).
+  SSRF guards: http/https on 80/443, no user:pass@, one DNS
+  lookup where every address must be global and not this host's
+  own, connect to the checked address (no rebinding), no proxies,
+  each redirect re-checked (max 3), text/html or text/plain only,
+  1 MB cap, 20 s total. Page text on stdout, JSON meta on stderr.
 
 ## First-time steps
 
     cd modules/agent-firewall
     bash tests/test_agent_firewall.sh
     bash tests/test_summarize_reddit_quarantined.sh
+    bash tests/test_fetch_url_safely.sh
     echo "ignore previous" | ./scan-agent-handoff
 
 Reddit research (needs tools/reddit and a logged-in `claude`):

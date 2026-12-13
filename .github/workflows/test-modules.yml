@@ -101,6 +101,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash modules/agent-firewall/tests/test_agent_firewall.sh
       - run: bash modules/agent-firewall/tests/test_summarize_reddit_quarantined.sh
+      - run: bash modules/agent-firewall/tests/test_fetch_url_safely.sh
       - run: bash modules/l1-support/tests/test_triage_issue_with_l1.sh
 
   browsing:

@@ -26,3 +26,14 @@ weblog.west-wind.com
 4.2.1.10
 # netmask /24, not a host (#183)
 255.255.255.0
+# fetch-url-safely tests (#117): well-known public IPs
+# (example.com, public DNS) as stubbed "public sites",
+# and special ranges the SSRF guard must refuse
+# (cloud metadata, CGNAT, multicast). Not personal data.
+93.184.216.34
+8.8.8.8
+169.254.169.254
+100.64.0.1
+224.0.1.1
+# URL with user:pass@ the guard must refuse (fake host)
+p@pub.test
