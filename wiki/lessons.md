@@ -2450,3 +2450,9 @@ The user asked for "larger" status text. I also added a ticker for long rows, an
 - What: accepted decision records must not be edited, but they still use an old name ("sudo window", #227). Readers would not know it is the same tool as "gsu run".
 - How: put the pointer where every reader passes: one "Names:" note in the wiki index plus a short tag on each old-name link. The records stay as written.
 - Check: test_gsu_wording.sh fails if an index link with the old name lacks the tag, or the note is gone (mutation-tested).
+
+## Lesson: step CSS animations by seeking, but block animationend (#196, 2026-12-13)
+- What: to check a refresh animation frame by frame (10 fps) without a video recorder or ffmpeg, pause every animation (`document.getAnimations()`, `pause()`) and set `currentTime` to 0, 100, 200 ms, taking a screenshot at each step. It is exact and needs nothing new installed.
+- Gotcha: seeking an animation back from its active phase into its delay fires `animationend` ([CSS Animations 2, 5.1 Event dispatch](https://drafts.csswg.org/css-animations-2/#event-dispatch): active -> before). The app removes its `drop` class on that event, so one row (the one exactly at the end of its delay when paused) seemed never to fall. That looked like the bug the card describes, but it came from the test.
+- Fix: while seeking, add a capture listener on `window` that stops `animationend` before it reaches the app's listener on `document`.
+- Check: the #196 check in take-screenshots.py passes with the fix. With the old 5-row cap put back, it fails: 13 of 17 rows in view did not fall.
