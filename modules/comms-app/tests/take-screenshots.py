@@ -141,8 +141,11 @@ def shots(page, mode):
     if len(u) < 3 or len(d) != len(u) or not all(d) or not any(u):
         fail("rows below screen: %r %r" % (u, d))
     # #133: pull-down refresh is a page reload: same drop.
-    page.reload()
-    page.wait_for_selector("#list>.drop")
+    # v7: lines filled after the tap-time drop join when the list
+    # fetch lands (re-drop), so check after that response.
+    with page.expect_response(lambda r: "api/list" in r.url):
+        page.reload()
+    page.wait_for_timeout(100)
     if not page.evaluate("document.getElementById('usage')"
                          ".classList.contains('drop')"):
         fail("reload: status lines did not drop")
@@ -1272,11 +1275,11 @@ def scrolled_refresh(browser):
                                "Math.round(e.getBoundingClientRect().top)])")
         y0 = page.evaluate("scrollY")
         page.screenshot(path=os.path.join(out, "196-0-before-tap.png"))
-        # v7: the drop starts at the tap; let the fetch land first
-        # (a redraw would replace the rows being stepped).
-        with page.expect_response(lambda r: "api/list" in r.url):
-            page.click("#refresh")
-        page.wait_for_timeout(100)
+        # v7: the drop starts at the tap; hold the list fetch so only
+        # that drop is stepped (its re-drop shifts delays negative).
+        page.evaluate("(f=>window.fetch=u=>/api\\/list/.test(u)?"
+                      "new Promise(()=>{}):f(u))(window.fetch)")
+        page.click("#refresh")
         page.wait_for_selector("#list>.drop")
         sbd = page.evaluate("document.getElementById('sbar')"
                             ".classList.contains('drop')")
