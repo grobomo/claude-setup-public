@@ -33,8 +33,9 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     issue state vs column (closed but not Done)
                                     since the last call (then marks them seen)
 
-Claude's own comments start with "[claude]" (all comments show the same
-login, because Claude uses the user's gh login); news skips those.
+Claude's own comments start with "[claude]", "[L2]" or "[router]"
+(#276; all comments show the same login, because Claude uses the
+user's gh login); news skips those.
 
 Config (untracked, KEY=VALUE): ~/.config/claude-setup/board.env
   REPO=OWNER/REPO   PROJECT_OWNER=@me   PROJECT=1   DOING=1
@@ -60,6 +61,9 @@ CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-set
 GH = os.environ.get("GH", "gh")
 SEEN = os.environ.get("BOARD_SEEN", os.path.expanduser("~/.local/state/claude-setup/board-seen.json"))
 MARK = "[claude]"
+# #276: every speaker tag tools/secretary may post (its SPEAKERS);
+# a comment starting with one is ours, not the user's.
+TAGS = ("[claude]", "[L2]", "[router]")
 QA = os.environ.get("BOARD_QA", os.path.expanduser("~/.local/state/claude-setup/qa-watch.tsv"))
 
 
@@ -117,7 +121,7 @@ def open_question(repo, number):
     # 2026-12-10). Any user comment after it closes the question.
     for line in reversed(lines):
         body = json.loads(line)
-        if not body.startswith("[claude]"):
+        if not body.startswith(TAGS):
             return False
         if ASK in body:
             return True
@@ -133,7 +137,7 @@ def user_spoke_last(repo, number):
     issue the user just answered."""
     lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
                "--jq", ".[] | .body | @json").splitlines()
-    return bool(lines) and not json.loads(lines[-1]).startswith("[claude]")
+    return bool(lines) and not json.loads(lines[-1]).startswith(TAGS)
 
 
 QUEUED = "Queued"  # #141: one column for Inbox + Next + Backlog
@@ -621,7 +625,7 @@ def replied_after(repo, number, body):
     if body not in bodies:
         return False
     last = len(bodies) - 1 - bodies[::-1].index(body)
-    return any(b.startswith(MARK) for b in bodies[last + 1:])
+    return any(b.startswith(TAGS) for b in bodies[last + 1:])
 
 
 def news(b):
@@ -641,7 +645,7 @@ def news(b):
         done = set(seen.get("comments", []))
         for c in comments:
             body = (c.get("body") or "").strip()
-            if c["id"] in done or body.startswith(MARK):
+            if c["id"] in done or body.startswith(TAGS):
                 continue
             # Workflow bots (e.g. check-heartbeat closing an alert) are not
             # the user (seen 2026-12-07 on #61).

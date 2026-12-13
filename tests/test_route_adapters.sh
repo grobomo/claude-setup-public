@@ -369,11 +369,11 @@ act() {
   LOG=$(cat "$T/act.log" 2>/dev/null)
 }
 act note 5 hello there
-t "R1 note -> secretary say o/r#5" \
-  '[ "$LOG" = "secretary say o/r#5 hello there" ]'
+t "R1 note -> secretary say --as router o/r#5 (#276)" \
+  '[ "$LOG" = "secretary say --as router o/r#5 hello there" ]'
 act ask 5 "Which one?"
-t "R2 ask: marker, then Waiting on user" \
-  '[[ $LOG == *"<!-- ask:"* ]] && [ "$(tail -1 $T/act.log)" = "board move 5 Waiting on user" ]'
+t "R2 ask: [router] marker, then Waiting on user" \
+  '[[ $LOG == "secretary say --as router "*"<!-- ask:"* ]] && [ "$(tail -1 $T/act.log)" = "board move 5 Waiting on user" ]'
 FAILS_secretary=1; export FAILS_secretary
 act ask 5 "Which one?"
 t "R3 ask: say fails -> no move" \

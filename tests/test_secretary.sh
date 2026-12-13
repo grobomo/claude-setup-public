@@ -89,10 +89,12 @@ iss 61 "Server down?" "x" server-down Bot
 iss 62 "dependabot style issue" "x" "" Bot
 com 11 56 "first question"
 com 12 56 "[claude] my own reply"
+com 91 56 "[L2] Brief: my own L2 note"
+com 92 56 "[router] Queued for claude2"
 com 13 61 "Heartbeat is back" Bot
 com 14 59 "second question"
 out=$($S collect); rc=$?
-check "2 collect: user issue + 2 user comments; skips claude, bots, labels" '[ $rc -eq 0 ] && [ "$out" = "queued 3: #57 new issue, #56 comment, #59 comment" ]'
+check "2 collect: user issue + 2 user comments; skips claude/L2/router (#276), bots, labels" '[ $rc -eq 0 ] && [ "$out" = "queued 3: #57 new issue, #56 comment, #59 comment" ]'
 check "3 new user issue adopted; each user comment reported as answered" 'grep -qx "adopt 57" $T/board.log && grep -qx "answered 56" $T/board.log && grep -qx "answered 59" $T/board.log && [ "$(wc -l < $T/board.log)" = 3 ]'
 out=$($S collect)
 check "4 collect again: nothing twice" '[ "$out" = "queued 0" ]'

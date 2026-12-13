@@ -92,5 +92,23 @@ $S 'done' "$id" 'thanks @someone' >/dev/null 2>&1; rc=$?
 check "M4 done with a bare @login refused (#274)" "[ $rc -eq 2 ]"' && [ "$(rows 31 o/r)" = 0 ]'
 SAY_MENTIONS=someone $S 'done' "$id" 'thanks @someone' >/dev/null 2>&1
 check "M5 SAY_MENTIONS allows a login (#274)" '[ "$(rows 31 o/r)" = 1 ]'
+
+# #276: say --as SPEAKER tags the comment with its real speaker
+: > "$POSTS"
+$S say --as L2 '#40' 'Suggested priority P2.' >/dev/null 2>&1
+$S say --as router '#40' 'Queued for claude2' >/dev/null 2>&1
+$S say --as router '#40' '[router] already tagged' >/dev/null 2>&1
+$S say '#40' '[L2] Brief: no --as' >/dev/null 2>&1
+$S relay >/dev/null 2>&1
+check "S1 --as L2 -> [L2] comment (#276)" 'grep -qx "repos/o/r/issues/40/comments \[L2\] Suggested priority P2." "$POSTS"'
+check "S2 --as router -> [router], not doubled (#276)" 'grep -qx "repos/o/r/issues/40/comments \[router\] Queued for claude2" "$POSTS" && grep -qx "repos/o/r/issues/40/comments \[router\] already tagged" "$POSTS"'
+check "S3 no --as: still [claude] first (#276)" 'grep -qx "repos/o/r/issues/40/comments \[claude\] \[L2\] Brief: no --as" "$POSTS"'
+n0=$(rows 40 o/r)
+out=$($S say --as user1 '#40' 'pretend to be the user' 2>&1); rc=$?
+check "S4 speaker not on the allow-list refused (#276)" "[ $rc -eq 2 ] && [ \"\$(rows 40 o/r)\" = $n0 ]"' && echo "$out" | grep -q "claude, L2, router"'
+out=$($S say --as router 2>&1); rc=$?
+check "S5 --as without issue/text: usage error (#276)" "[ $rc -eq 2 ]"
+out=$($S say --as router '#40' 'text' 2>&1)
+check "S6 --as placeholder still refused (#276)" '[[ "$out" == *placeholder* ]]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
