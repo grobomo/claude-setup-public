@@ -19,6 +19,8 @@
 /modules/vps-builder/roles/vps_claude_ro_user/        @REPO-OWNER
 /modules/vps-builder/roles/vps_deploy_user/           @REPO-OWNER
 /tools/setup-worker-account                           @REPO-OWNER
+/tools/as-worker                                      @REPO-OWNER
+/tools/sync-worker-rules                              @REPO-OWNER
 
 # Routing, deny check, review and grading of worker PRs
 /tools/worker_card.py                                 @REPO-OWNER
@@ -35,6 +37,7 @@
 
 # CI, branch rules, this list and its checker
 /.github/                                             @REPO-OWNER
+/.gitattributes                                       @REPO-OWNER
 /CODEOWNERS                                           @REPO-OWNER
 /docs/CODEOWNERS                                      @REPO-OWNER
 /tools/check-protected-paths                          @REPO-OWNER
