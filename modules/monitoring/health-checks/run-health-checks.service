@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the health checks from checks.conf (claude-setup #224)
+
+[Service]
+Type=oneshot
+# Low priority: a check must never slow the real work down.
+Nice=10
+IOSchedulingClass=idle
+# Each check has its own 20 s timeout; this is the outer stop.
+TimeoutStartSec=10min
+# Exit 2 = a bad line in checks.conf (the good lines still ran).
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/health-checks/run-health-checks.py
