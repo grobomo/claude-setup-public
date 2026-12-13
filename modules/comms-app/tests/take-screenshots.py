@@ -612,8 +612,11 @@ def shots(page, mode):
     else:
         fail("back-to-top did not reach the top")
     # #255 v2: one block per Claude, 2 static rows; the long row is
-    # cut with "..." (text wider than its box, nothing moves); a tap
-    # shows all the text, another tap 2 rows again; text .9em.
+    # cut with "..." (text wider than its box, nothing moves); text
+    # .9em. v3: Settings "Expand status rows" is ON by default (no
+    # saved value), so all text shows on load; a tap still folds to
+    # 2 rows and back. OFF: 2 rows on load (and after reload), tap
+    # still opens. ON again: open at once.
     page.evaluate("scrollTo(0,0)"); page.wait_for_selector("#cstat .cb")
     page.wait_for_timeout(1500)
     ck = """(() => {var S=document.querySelector('#cstat'),R=[...S.querySelectorAll('.cr')];
@@ -623,21 +626,44 @@ def shots(page, mode):
         R.map(r=>r.getBoundingClientRect().height),
         S.getAttribute('aria-expanded'),
         document.getAnimations().filter(a=>S.contains(a.effect&&a.effect.target)).length,
-        parseFloat(getComputedStyle(S).fontSize)/parseFloat(getComputedStyle(document.body).fontSize)]})()"""
+        parseFloat(getComputedStyle(S).fontSize)/parseFloat(getComputedStyle(document.body).fontSize),
+        localStorage.getItem('cexp')]})()"""
+    g = page.evaluate(ck); snap("7d-status-open")
+    if (g[0] != 1 or g[1] != 2 or g[2] != [False, False] or g[5] != "true"
+            or g[6] != 0 or abs(g[7] - .9) > .01 or g[8] is not None):
+        fail("#255 v3 default not expanded: %r" % g)
+    hopen = g[4][1]
+    page.click("#cstat"); page.wait_for_timeout(200)
     g = page.evaluate(ck); snap("7c-status-cut")
-    if (g[0] != 1 or g[1] != 2 or g[2] != [False, True]
-            or g[3] != ["ellipsis", "ellipsis"] or g[5] != "false"
-            or g[6] != 0 or abs(g[7] - .9) > .01):
-        fail("#255 static rows wrong: %r" % g)
+    if (g[2] != [False, True] or g[3] != ["ellipsis", "ellipsis"]
+            or g[5] != "false" or not hopen > 2 * g[4][1]):
+        fail("#255 tap did not fold to 2 rows: %r" % g)
     h2 = g[4][1]
     page.click("#cstat"); page.wait_for_timeout(200)
-    g = page.evaluate(ck); snap("7d-status-open")
+    g = page.evaluate(ck)
     if g[5] != "true" or g[2][1] or not g[4][1] > 2 * h2:
-        fail("#255 tap did not open: %r" % g)
-    page.click("#cstat"); page.wait_for_timeout(200)
+        fail("#255 second tap did not open: %r" % g)
+    def cexp(on):
+        page.click("#help"); page.click("#hset")
+        (page.check if on else page.uncheck)("#cexp"); page.click("#setclose")
+        page.wait_for_timeout(200)
+    cexp(False); g = page.evaluate(ck)
+    if g[5] != "false" or not g[2][1] or g[8] != "0":
+        fail("#255 v3 setting off did not fold: %r" % g)
+    page.reload(); page.wait_for_selector("#cstat .cb"); page.wait_for_timeout(300)
+    # the reload drops the tall body from #95; the scroll tests below need it
+    page.evaluate("document.body.style.minHeight='3000px'")
     g = page.evaluate(ck)
     if g[5] != "false" or not g[2][1] or g[4][1] > h2 + 1:
-        fail("#255 second tap did not close: %r" % g)
+        fail("#255 v3 off: not 2 rows after reload: %r" % g)
+    page.click("#cstat"); page.wait_for_timeout(200)
+    g = page.evaluate(ck)
+    if g[5] != "true" or g[2][1]:
+        fail("#255 v3 off: tap did not open: %r" % g)
+    page.click("#cstat"); page.wait_for_timeout(200)
+    cexp(True); g = page.evaluate(ck)
+    if g[5] != "true" or g[2][1] or g[8] != "1":
+        fail("#255 v3 setting on did not open: %r" % g)
     # #250: Stop all. Red button (44px), confirm first, busy at once,
     # then the poll shows "Paused since" + Resume; Resume undoes it.
     sb = """(() => {var b=document.querySelector('#stopbar button'),r=b.getBoundingClientRect();
@@ -655,7 +681,7 @@ def shots(page, mode):
     page.once("dialog", lambda d: d.accept())
     page.click("#stopbar button"); page.wait_for_timeout(100)
     g = page.evaluate(sb)
-    if g[0] != "Stopping..." or g[4] != "false":
+    if g[0] != "Stopping..." or g[4] != "true":  # #255 v3: open by default
         fail("#250 not busy at once (or tap opened the lines): %r" % g)
     page.wait_for_selector("#stopbar.on", timeout=15000)
     g = page.evaluate(sb); snap("7e-stop-all-paused")
