@@ -15,7 +15,7 @@ ok() { echo "ok   $1"; pass=$((pass+1)); }
 no() { echo "FAIL $1"; fail=$((fail+1)); }
 t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 mkdir -p "$T/bin"
-echo "REPO=o/r" >"$T/board.env"
+printf "REPO=o/r\nPUBLIC_REPO=o/p\n" >"$T/board.env"
 export BOARD_CONFIG=$T/board.env
 
 # ---- route-start ----
@@ -26,6 +26,7 @@ echo "\$*" >>"$T/gh.log"
 case \$1 in
   issue) cat "$T/issue.json" ;;
   api) echo owner ;;
+  pr) cat "$T/pr.json" ;;
 esac
 EOF
 # fake as-worker: args to a file, stdin to a file
@@ -201,6 +202,57 @@ rm -f "$T/a2.done" "$T/a2.args" "$T/a2.stdin"
 start claude3 5; waitdone
 t "S18 claude3 runs as-worker claude3" \
   '[ $RC = 0 ] && [ "$(head -2 $T/a2.args | tr "\n" " ")" = "claude3 route-5 " ] && grep -q "^You are claude3, doing card #5" $T/a2.stdin'
+
+# ---- route-start --fix (plan step 3a) ----
+U=https://github.com/o/p/pull/7
+prj() { # STATE BASE CROSS HEAD [NUMBER]
+  printf '{"number":%s,"state":"%s","baseRefName":"%s","isCrossRepository":%s,"headRefName":"%s"}' \
+    "${5:-7}" "$1" "$2" "$3" "$4" >"$T/pr.json"
+}
+fixis() { # FIX value route-prs reports for $U
+  printf '#!/bin/bash\necho "[{\\"url\\": \\"%s\\", \\"fix\\": \\"%s\\"}]"\n' \
+    "$U" "$1" >"$T/bin/rprs"; chmod +x "$T/bin/rprs"
+}
+ENVX="env ROUTE_OWNER=owner ROUTE_PRS_CMD=$T/bin/rprs"
+issue OPEN worker-ok owner "$P"
+prj OPEN main false claude2/5-thing; fixis "ci: build, lint"
+rm -f "$T/a2.done"; start claude2 5 --fix $U; waitdone
+t "F1 --fix ci: starts, prompt names PR and branch" \
+  '[ $RC = 0 ] && grep -q "^You are claude2. Your PR #7 for card #5 (branch claude2/5-thing) needs a fix: checks failing" $T/a2.stdin'
+t "F2 --fix prompt has no check names (fixed phrase)" \
+  '! grep -q "lint" $T/a2.stdin'
+fixis conflict; rm -f "$T/a2.done"; start claude2 5 --fix $U; waitdone
+t "F3 --fix conflict: merge-conflict phrase" \
+  '[ $RC = 0 ] && grep -q "needs a fix: merge conflict with main" $T/a2.stdin'
+fixis ""; start claude2 5 --fix $U
+t "F4 needs no fix -> exit 2, no worker" \
+  '[ $RC = 2 ] && [[ $OUT == *"needs no fix now"* ]] && [ ! -e $T/a2.args ]'
+fixis weird; start claude2 5 --fix $U
+t "F4b unknown fix kind -> exit 2" '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
+fixis conflict
+start claude2 5 --fix https://github.com/o/r/pull/7
+t "F5 PR of another repo -> exit 2" '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
+start claude2 5 --fix "$U/files"
+t "F6 URL with extra path -> exit 2" '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
+for c in "CLOSED main false claude2/5-x" "OPEN dev false claude2/5-x" \
+  "OPEN main true claude2/5-x" "OPEN main false claude3/5-x" \
+  "OPEN main false claude2/55-x" "OPEN main false claude2/5x" \
+  'OPEN main false claude2/5-a;b' "OPEN main false claude2/5-x 8"; do
+  prj $c; start claude2 5 --fix $U
+  t "F7 bad PR ($c) -> exit 2" \
+    '[ $RC = 2 ] && [[ $OUT == *"is not an open claude2/5-"* ]] && [ ! -e $T/a2.args ]'
+done
+prj OPEN main false claude2/5-thing
+issue OPEN other owner "$P"; start claude2 5 --fix $U
+t "F8 --fix still needs the worker-ok label" \
+  '[ $RC != 0 ] && [ ! -e $T/a2.args ]'
+issue OPEN worker-ok owner "$P"; : >"$STATE_DIR/STOP-ALL"
+start claude2 5 --fix $U
+t "F9 --fix still stops on STOP-ALL" '[ $RC = 3 ] && [ ! -e $T/a2.args ]'
+rm -f "$STATE_DIR/STOP-ALL"
+start claude2 5 --fix
+t "F10 --fix without URL -> usage" '[ $RC = 2 ] && [[ $OUT == *usage* ]]'
+ENVX="env ROUTE_OWNER=owner"
 
 # ---- route-stop ----
 mkdir -p "$T/proc"

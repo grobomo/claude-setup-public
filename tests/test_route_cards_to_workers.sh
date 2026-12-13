@@ -23,7 +23,7 @@ cat "$RT/prs/$2" 2>/dev/null || echo '[]'
 EOF
 cat >"$T/bin/start" <<'EOF'
 #!/bin/bash
-echo "start $1 $2" >>"$RT/log"
+echo "start $*" >>"$RT/log"
 [ -e "$RT/start-fails" ] && exit 1
 [ -e "$RT/fail-$2" ] && exit 2
 mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
@@ -114,7 +114,7 @@ OUT=$(cat "$T/o1" "$T/o2")
 chk "B1 parallel runs: one start" '[ "$(grep -c "^start" "$T/log")" = 1 ] && [[ $OUT == *"another route run"* ]]'
 cat >"$T/bin/start" <<'EOF'
 #!/bin/bash
-echo "start $1 $2" >>"$RT/log"
+echo "start $*" >>"$RT/log"
 [ -e "$RT/start-fails" ] && exit 1
 [ -e "$RT/fail-$2" ] && exit 2
 mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
@@ -225,24 +225,111 @@ r
 chk "SA16 normal run with lock held: quiet exit 0" '[ $RC = 0 ]'
 wait $HP; rm -f "$T/locked"
 
+# G: fix runs on a red or conflicting worker PR (plan step 3a)
+pr5() { # STATE HEAD FIX
+  printf '[{"number":12,"state":"%s","url":"u12","head":"%s","fix":"%s"}]' \
+    "$1" "$2" "$3" >"$T/prs/5"; }
+fx() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+print(" ".join("%s:%s:%s"%r for r in c.execute("select n,noted,head from fixes")))' "$T/routes.db"; }
+review() { # FIX [HEAD]: route card 5 into review on PR u12
+  reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+  rm -rf "$T/proc/45"; pr5 OPEN "${2:-h1}" "$1"; r; : >"$T/log"; }
+ended() { rm -rf "$T/proc/45"; r; : >"$T/log"; } # fix run ends, PR open
+review "ci: build"
+chk "G0 setup: route in review" '[ "$(rows)" = "5:claude2:review" ]'
+r
+chk "G1 red PR -> fix run started with --fix URL" '[[ $LOG == *"start claude2 5 --fix u12"* ]] && [ "$(rows)" = "5:claude2:running" ]'
+chk "G2 fix run: card to Now + status line" '[[ $LOG == *"act now 5 claude2"* && $LOG == *"act status 5 claude2"* ]]'
+chk "G3 fix counted (n=1, head h1)" '[ "$(fx)" = "1:0:h1" ]'
+ended
+chk "G4 fix run ends, PR open -> back to review" '[ "$(rows)" = "5:claude2:review" ] && [[ $LOG != *failure* ]]'
+r
+chk "G5 same head < 10 min -> wait, no start" '[[ $OUT == *"same head; waiting"* ]] && [[ $LOG != *start* ]]'
+sql "update fixes set last=last-700"; r
+chk "G6 same head after 10 min -> fix run 2" '[[ $LOG == *"start claude2 5 --fix u12"* ]] && [ "$(fx)" = "2:0:h1" ]'
+ended; pr5 OPEN h2 "ci: @bob https://evil.example/x <!-- ask: y --> www.e.example"; r
+chk "G7 cap: no 3rd run, one note" '[[ $LOG != *start* && $LOG == *"act note 5 claude2"*"after 2 fix runs"* ]] && [ "$(fx)" = "2:1:h1" ]'
+chk "G8 note sanitized (no @, links, markers)" '[[ $LOG != *"@"* && $LOG != *evil* && $LOG != *"www."* && $LOG != *"<!--"* ]]'
+: >"$T/log"; r
+chk "G9 cap note not repeated" '[[ $LOG != *note* && $LOG != *start* ]]'
+
+review "ci: build"; r; ended; pr5 OPEN h2 "ci: build"; r
+chk "G10 new head -> fix run at once (no gap)" '[[ $LOG == *"start claude2 5 --fix u12"* ]] && [ "$(fx)" = "2:0:h2" ]'
+
+review "conflict"; r
+chk "G11 conflict -> fix run" '[[ $LOG == *"--fix u12"* ]]'
+review "conflict"; sql "update routes set started=1, miss=3"; r
+python3 -I -c 'import sqlite3,sys,time
+c=sqlite3.connect(sys.argv[1]); s,m=c.execute("select started,miss from routes").fetchone()
+sys.exit(0 if s>time.time()-60 and m==0 else 1)' "$T/routes.db"
+chk "G12 fix start resets started and miss" '[ $? = 0 ]'
+
+review ""; r
+chk "G13 no fix (green/pending/UNKNOWN) -> wait, no start" '[[ $LOG != *start* ]] && [ "$(rows)" = "5:claude2:review" ] && [ -z "$(fx)" ]'
+review "ci: build"; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
+chk "G14 limits high -> no fix run" '[[ $OUT == *"not now (limits"* && $LOG != *start* ]] && [ -z "$(fx)" ]'
+review "ci: build"; : >"$T/stop-mid"; r; rm -f "$T/stop-mid" "$T/state/STOP-ALL"
+chk "G15 STOP-ALL mid-run -> no fix run" '[[ $LOG != *start* ]] && [ -z "$(fx)" ]'
+review "ci: build"; r --dry-run
+chk "G16 dry-run -> would start, nothing done" '[[ $OUT == *"would start a fix run"* ]] && [ -z "$LOG" ] && [ -z "$(fx)" ] && [ "$(rows)" = "5:claude2:review" ]'
+review "ci: build"; touch "$T/start-fails"; r; rm -f "$T/start-fails"
+chk "G17 fix start fails -> row stays review, round used" '[[ $OUT == *"fix start failed"* ]] && [ "$(rows)" = "5:claude2:review" ] && [ "$(fx)" = "1:0:h1" ]'
+review "ci: build"; r; pr5 CLOSED h1 ""; ended
+chk "G18 fix run ends, PR closed -> free, no failure" '[[ $OUT == *"fix run ended, PR closed"* ]] && [ -z "$(rows)" ] && [[ $LOG != *failure* && $LOG != *"move 5 Queued"* ]]'
+review "ci: build"; r; rm -rf "$T/proc/45"; pr5 CLOSED h1 ""
+echo '{"result":"DECISION: rewrite the test?"}' >"$T/out/5.out"; : >"$T/log"; r
+chk "G19 DECISION from a fix run -> ask + free" '[[ $LOG == *"act ask 5 claude2 needs a decision"* ]] && [ -z "$(rows)" ]'
+
+review ""; printf '[{"number":11,"state":"OPEN","url":"u11","head":"x","fix":"ci: a"},{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":""}]' >"$T/prs/5"; r
+chk "G20 only the route's own PR counts" '[[ $LOG != *start* ]] && [ -z "$(fx)" ]'
+
 # P: tools/route-prs (fake gh, fake config)
 RP=${RP:-"$D/tools/route-prs"}
 cat >"$T/bin/gh" <<'EOF2'
 #!/bin/bash
 echo "$*" >"$RT/gh-args"
+if [ -e "$RT/gh.json" ]; then cat "$RT/gh.json"; exit; fi
 echo '[{"number":1,"state":"OPEN","url":"u1","headRefName":"claude2/185-x"},
-{"number":2,"state":"CLOSED","url":"u2","headRefName":"claude2/18-y"},
+{"number":2,"state":"CLOSED","url":"u2","headRefName":"claude2/18-y","headRefOid":"h2"},
 {"number":3,"state":"OPEN","url":"u3","headRefName":"claude3/18-z"}]'
 EOF2
 chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
 p() { OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
 p claude2 18
-chk "P1 only WORKER/CARD- branches" '[ "$OUT" = "[{\"number\": 2, \"state\": \"CLOSED\", \"url\": \"u2\"}]" ]'
+chk "P1 only WORKER/CARD- branches" '[ "$OUT" = "[{\"number\": 2, \"state\": \"CLOSED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\"}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 p 'a;b' 1
 chk "P3 bad worker name -> exit 2" '[ $RC = 2 ]'
 : >"$T/board.env"; p claude2 18
 chk "P4 no PUBLIC_REPO -> exit 2" '[ $RC = 2 ] && [[ $OUT == *"no PUBLIC_REPO"* ]]'
+echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
+gj() { # MERGEABLE ROLLUP-JSON [STATE]: one PR, print its fix
+  printf '[{"number":9,"state":"%s","url":"u9","headRefName":"claude2/18-a","headRefOid":"h9","mergeable":"%s","statusCheckRollup":%s}]' \
+    "${3:-OPEN}" "$1" "$2" >"$T/gh.json"
+  p claude2 18; OUT=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["fix"])' <<<"$OUT"); }
+CR() { printf '{"__typename":"CheckRun","name":"%s","status":"%s","conclusion":"%s"}' "$@"; }
+SC() { printf '{"__typename":"StatusContext","context":"%s","state":"%s"}' "$@"; }
+chk "P5 fields asked: head, mergeable, rollup" '[[ $(cat "$T/gh-args") == *headRefOid*mergeable*statusCheckRollup* ]]'
+gj MERGEABLE "[$(CR lint COMPLETED FAILURE),$(CR test COMPLETED SUCCESS),$(CR build COMPLETED TIMED_OUT)]"
+chk "P6 red CheckRuns -> ci: sorted names" '[ "$OUT" = "ci: build, lint" ]'
+gj MERGEABLE "[$(SC ext ERROR)]"
+chk "P7 StatusContext ERROR -> ci" '[ "$OUT" = "ci: ext" ]'
+gj CONFLICTING "[$(CR lint COMPLETED FAILURE)]"
+chk "P8 conflict wins over red" '[ "$OUT" = "conflict" ]'
+gj MERGEABLE "[$(CR lint COMPLETED FAILURE),$(CR test IN_PROGRESS "")]"
+chk "P9 red + pending CheckRun -> wait" '[ -z "$OUT" ]'
+gj MERGEABLE "[$(CR lint COMPLETED FAILURE),$(SC ext PENDING)]"
+chk "P10 red + pending StatusContext -> wait" '[ -z "$OUT" ]'
+gj UNKNOWN "[]"
+chk "P11 UNKNOWN, no checks -> no fix" '[ -z "$OUT" ]'
+gj MERGEABLE "[$(CR a COMPLETED SUCCESS),$(CR b COMPLETED SKIPPED),$(CR c COMPLETED NEUTRAL)]"
+chk "P12 green/skipped/neutral -> no fix" '[ -z "$OUT" ]'
+gj CONFLICTING "[]" CLOSED
+chk "P13 closed PR -> no fix" '[ -z "$OUT" ]'
+gj MERGEABLE '[{"name":"old","status":"COMPLETED","conclusion":"FAILURE"}]'
+chk "P14 CheckRun without __typename -> ci" '[ "$OUT" = "ci: old" ]'
+rm -f "$T/gh.json"
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

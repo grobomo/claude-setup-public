@@ -46,6 +46,10 @@ good; echo "Did it." > "$T/body"; run
 echo "$out" | grep -q 'mutation FAIL' && echo "$out" | grep -q 'source FAIL' && ok "no mutation/source -> FAIL" || no "body ($out)"
 good; seq 401 | sed 's/^/+/' >> "$T/diff"; run
 echo "$out" | grep -q 'size FAIL' && ok "401 lines -> size FAIL" || no "size ($out)"
+good; printf 'wiki/lessons.md\ntests/t.sh\n.github/workflows/ci.yml\ntools/scan-for-private-data.py\n' > "$T/files"; run
+echo "$out" | grep -q '^needs main review.*\.github/workflows/ci.yml, tools/scan-for-private-data.py' && [ $rc = 0 ] && ok "CI/check change -> main review, exit kept" || no "guard ($rc $out)"
+good; printf 'tests/t.sh\ntools/checker.py\nwiki/lessons.md\n' > "$T/files"; run
+echo "$out" | grep -q 'needs main review' && no "guard false hit ($out)" || ok "other files -> no review line"
 python3 "$G" --bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad arg -> 2" || no "bad arg ($rc)"
 REPO='' HOME=$T python3 "$G" 7 >/dev/null 2>&1; rc=$?

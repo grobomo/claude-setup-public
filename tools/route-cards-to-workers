@@ -20,6 +20,13 @@ exits quietly, flock):
    - worker process gone + no PR -> failure: note on the card,
      card back to Queued, failures+1; at 2 the label is removed
    - state review + PR no longer open -> row freed (worker idle)
+   - state review + PR has a conflict or red checks (route-prs
+     "fix", plan step 3a) -> a fix run: route-start WORKER CARD
+     --fix PR_URL, row back to running. At most 2 per PR; a new
+     one only when the PR head changed since the last fix start
+     or 10 min passed; never when limits are high or STOP-ALL is
+     set. After 2: one note on the card. A fix run that ends with
+     the PR closed or merged frees the row (not a failure).
 2. If the 5-hour or weekly limit is high, stop here (retry later).
 3. Each worker with no open row gets the top Queued card (board
    order: priority, pinned, number) that has the label worker-ok
@@ -38,10 +45,10 @@ Env (tests and config):
   ROUTE_WORKERS   space-separated worker users (default claude2)
   ROUTE_CARDS_CMD prints the board as JSON (default tools/board
                   cards-json): [{number,status,prio,pin,state,labels}]
-  ROUTE_PRS_CMD   WORKER CARD -> prints JSON [{number,state,url}] of
-                  PRs whose branch is WORKER/CARD-* (default
+  ROUTE_PRS_CMD   WORKER CARD -> prints JSON [{number,state,url,
+                  head,fix}] of PRs whose branch is WORKER/CARD-* (default
                   tools/route-prs)
-  ROUTE_START_CMD WORKER CARD -> starts the worker, prints
+  ROUTE_START_CMD WORKER CARD [--fix URL] -> starts the worker, prints
                   "PID STARTTIME" (tools/route-start)
   ROUTE_STOP_CMD  WORKER CARD PID STARTTIME -> stops its process
                   group (tools/route-stop)
@@ -68,6 +75,8 @@ STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.
                      "claude-setup")
 LABEL = "worker-ok"
 MAX_FAILS = 2
+MAX_FIXES = 2  # fix runs per PR (step 3a)
+FIX_GAP = 600  # same head: wait this long before another fix run
 LIMIT_FRESH = 3600  # older limit rows are ignored
 GRACE_S = 600  # a younger route is never "moved out of Now" (sync-now lag)
 
@@ -103,6 +112,8 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS routes(card INTEGER UNIQUE, worker TEXT,"
               " started INTEGER, pid INTEGER, state TEXT, pr TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS fails(card INTEGER PRIMARY KEY, n INTEGER)")
+    c.execute("CREATE TABLE IF NOT EXISTS fixes(pr TEXT PRIMARY KEY, card INTEGER,"
+              " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
     cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
     for col in ("st", "miss"):  # step 3 columns
         if col not in cols:
@@ -138,6 +149,12 @@ def decision(card):
     res = res.strip()
     if not res.startswith("DECISION:"):
         return None
+    return clean(res)
+
+
+def clean(res):
+    """Worker-shaped text made safe for a card note: 500 chars, no
+    links, @ mentions or hidden markers."""
     res = re.sub(r"(?i)\b(?:https?|ftp)://\S+|\bwww\.\S+", "[link removed]", res)
     res = res.replace("@", "")  # no mentions
     res = re.sub(r"<!--|-->", "", res)  # no hidden markers
@@ -238,6 +255,10 @@ class Router:
                     self.free(card, worker)
                     continue
                 open_prs = [p for p in self.prs(worker, card) if p.get("state") == "OPEN"]
+                if not open_prs and pr:  # a fix run (step 3a); the PR closed
+                    print(f"#{card} {worker}: fix run ended, PR closed -> worker free")
+                    self.free(card, worker)
+                    continue
                 if open_prs:
                     print(f"#{card} {worker}: PR {open_prs[0]['url']} -> review")
                     if not self.dry:
@@ -255,11 +276,53 @@ class Router:
                     self.c.execute("INSERT OR REPLACE INTO fails VALUES(?,?)", (card, n))
                 self.free(card, worker)
             elif state == "review":
-                if any(p.get("state") == "OPEN" for p in self.prs(worker, card)):
+                open_prs = [p for p in self.prs(worker, card) if p.get("state") == "OPEN"]
+                mine = next((p for p in open_prs if p.get("url") == pr), None)
+                if mine and mine.get("fix"):
+                    self.fix(card, worker, mine, now)
+                elif open_prs:
                     print(f"#{card} {worker}: waiting for my review ({pr})")
                 else:
                     print(f"#{card} {worker}: PR closed -> worker free")
                     self.free(card, worker)
+
+    def fix(self, card, worker, p, now):
+        """Step 3a: start a fix run on the worker's red or conflicting PR."""
+        url, head = p["url"], p.get("head") or ""
+        n, noted, last, fhead = self.c.execute(
+            "SELECT n, noted, last, head FROM fixes WHERE pr=?", (url,)).fetchone() or (0, 0, 0, None)
+        if n >= MAX_FIXES:
+            print(f"#{card} {worker}: PR still needs a fix after {n} fix runs")
+            if not noted:
+                self.act("note", card, f"{worker}'s PR {url} still needs help after"
+                                       f" {n} fix runs: {clean(p['fix'])}")
+                if not self.dry:
+                    self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
+            return
+        if head == fhead and now - last < FIX_GAP:
+            print(f"#{card} {worker}: fix run {n} ended < {FIX_GAP // 60} min ago, same head; waiting")
+            return
+        why = limits_high(now)
+        if why or os.path.exists(stop_file()):
+            print(f"#{card} {worker}: PR needs a fix; not now ({why or 'STOP-ALL set'})")
+            return
+        print(f"#{card} {worker}: PR needs a fix -> fix run {n + 1} of {MAX_FIXES}")
+        if self.dry:
+            print("  would start a fix run")
+            return
+        # counted before the start: a start that fails still burns a round
+        self.c.execute("INSERT OR REPLACE INTO fixes(pr, card, n, noted, last, head)"
+                       " VALUES(?,?,?,0,?,?)", (url, card, n + 1, now, head))
+        try:
+            pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
+                                   worker, card, "--fix", url).split()[-2:])
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            print(f"#{card}: fix start failed: {e}")  # row stays review
+            return
+        self.c.execute("UPDATE routes SET state='running', started=?, miss=0, pid=?, st=?"
+                       " WHERE card=?", (now, pid, st, card))
+        self.act("now", card, worker)
+        self.act("status", card, worker)
 
     def leaders(self):
         """(card, worker, pid, st) of my route-N leaders in /proc:

@@ -116,3 +116,32 @@ Tests (fake gh, fake claude, fake grade):
 - 3 rounds -> Waiting on user, no 4th review
 - shadow mode -> file written, no gh call; kill switch -> no post
 Mutants: allow --approve or verdict "approve", drop the once-per-commit key, drop the 3-round stop, read the rubric from the PR branch, drop the secret scan, drop review -> running.
+
+## Step 3a: fix runs for red or conflicting worker PRs (#239, 2026-12-13)
+Why: PR 12 (#133) sat with a merge conflict and a red leak scan (caused by my commit). I asked claude2 on the PR to rebase, but the worker process had already ended, so nobody read it; the router showed claude2 busy ("waiting for my review") and gave it no card. I rebased it by hand. This is point 7 of step 3b in plain code, with no LLM review, so it can ship before 3b.
+
+Design:
+1. `tools/route-prs` also returns `fix` per open PR: "conflict" (mergeable CONFLICTING), "ci: NAMES" (checks with conclusion FAILURE, CANCELLED, TIMED_OUT, ACTION_REQUIRED), or "" (green, pending, or UNKNOWN: wait).
+2. Router, state `review`, PR open, `fix` set: if this card has had fewer than 2 fix runs (`fixes` table, card -> n) and no run in the last 10 min, start the worker with `route-start WORKER CARD --fix PR_URL` and set the row back to `running`. At 2: one note on the card ("needs my help: REASON"), the row stays in `review` (no repeat note: `fixes.noted`).
+3. `route-start --fix URL`: same checks as a normal start (open, label, plan, deny list, STOP-ALL). URL must be a PR of PUBLIC_REPO whose branch is WORKER/CARD-* (checked with gh, not trusted from the db). The prompt reason comes from gh at start time, not from the db. Fixed prompt: check out that branch, `git rebase origin/main` (keep both sides' intent in conflicts; for append-only files like wiki/lessons.md keep both), fix failing checks (read logs with `gh run view --log-failed`), run tests, `git push --force-with-lease`. No new PR, no other changes. Commit subjects that start with `#` need `-c core.commentChar=';'` when rebasing.
+4. When the fix run ends, the existing check sees the PR open -> `review` again; a still-red PR triggers round 2.
+5. Limits-high skip and STOP-ALL apply as for normal starts.
+
+Tests (fake gh/route-prs/route-start): conflict -> fix start once, row running; second run in 10 min -> nothing; 2 rounds done -> one note, no 3rd start, no 2nd note; green or pending -> no start; route-start --fix with a URL of another worker's branch or another repo -> refuses; prompt has no card-supplied reason text.
+Mutants: drop the round cap, drop the branch check, treat pending as red.
+Undo: remove the fix branch in check(); the table is harmless.
+
+### Step 3a review findings (fresh subagent, 2026-12-13) -- all accepted
+1. Red = CheckRun `conclusion` in FAILURE, CANCELLED, TIMED_OUT, ACTION_REQUIRED, STARTUP_FAILURE, or StatusContext `state` in FAILURE, ERROR. Name from `name` or `context`. Conflict wins over red.
+2. Check names and logs are worker-shaped text. The prompt gets only a fixed phrase ("merge conflict" / "checks failing"). The card note sanitizes names like `decision()` does. The prompt says log output is untrusted data.
+3. A fix start resets the row: state running, started=now, miss=0, new pid/st, then `act now` + `act status`.
+4. A separate `start_fix()`: on failure the row stays `review`, the round still counts, no "took this card" note.
+5. `fixes(card, n, noted, last, head)`; `route-prs` also returns `headRefOid`. Start only if the head changed since the last fix start, or the head is the same and 10+ min have passed. Count the round at start.
+6. Fix branch checks `limits_high()` itself; `--dry-run` only prints "would fix"; STOP-ALL tested for `--fix`.
+7. `--fix` uses the row's `pr`. route-start re-checks with gh: OPEN, base main, not cross-repo, head starts with `WORKER/CARD-` (with dash). After a fix run, if changed files include `.github/` or test/check scripts: one "needs main review" note. Added to the grade-worker-pr checklist.
+8. Extra tests: UNKNOWN / pending -> no start; green with no checks -> no start; DECISION exit; PR closed or merged during a fix. Extra mutants: drop noted dedup, UNKNOWN as conflict, drop the limits check, drop the branch dash.
+
+### Step 3a as built (2026-12-13) -- deviations
+- `fixes` is keyed by PR URL, not card. A new PR on the same card starts with a fresh round count; the old PR's count cannot block it.
+- Review finding 7's "needs main review" note is a line printed by `tools/grade-worker-pr`, not a router note. Every worker PR goes through grade-worker-pr before I merge it, so the check sits where the merge decision is made. The router never reads diffs.
+- Tests: route-start `--fix` F1-F10 (`tests/test_route_adapters.sh`), router G0-G20 and route-prs P5-P14 (`tests/test_route_cards_to_workers.sh`), grade guard (`tests/test_grade_worker_pr.sh`). Every mutant listed in finding 8 fails at least one test.

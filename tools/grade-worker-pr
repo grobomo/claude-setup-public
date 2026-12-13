@@ -8,7 +8,11 @@ can check (#107, #239, wiki/plans/claude-oversight.md layer 2).
 Checks: tests touched, mutation test reported, ASCII-only added
 lines, 38-column code blocks in added Markdown, lesson or decision
 record touched, a source cited, diff size. Prints one score line,
-then one line per failed check. Exit: 0 all pass, 1 some fail,
+then one line per failed check, then a "needs main review" line if
+the PR changes CI or the repo checks (.github/, check-*, scan-*):
+a worker could weaken a check to turn its PR green (plan
+route-cards-to-workers step 3a). That line does not change the
+exit code. Exit: 0 all pass, 1 some fail,
 2 usage or error.
 Env: REPO (default: PUBLIC_REPO= in ~/.config/claude-setup/board.env,
 the repo tools/ship pushes to).
@@ -90,6 +94,10 @@ def grade(diff, body, files):
     ok = sum(1 for _, p, _ in checks if p)
     out = [f"grade {ok}/{len(checks)}: " + ", ".join(n + (" ok" if p else " FAIL") for n, p, _ in checks)]
     out += [f"  {n}: {why}" for n, p, why in checks if not p]
+    guard = [f for f in files if f.startswith(".github/")
+             or re.match(r"(.*/)?(check|scan)-[^/]*$", f)]
+    if guard:
+        out.append("needs main review (CI or checks changed): " + ", ".join(guard[:5]))
     return ok == len(checks), "\n".join(out)
 
 

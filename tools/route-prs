@@ -1,8 +1,16 @@
 #!/bin/bash
-# route-prs WORKER CARD: JSON list [{number,state,url}] of PRs on
-# the public repo whose branch is WORKER/CARD-* (#239; branch rule
-# from wiki/plans/claude2-real-work.md). Read-only. Used by
+# route-prs WORKER CARD: JSON list [{number,state,url,head,fix}] of
+# PRs on the public repo whose branch is WORKER/CARD-* (#239; branch
+# rule from wiki/plans/claude2-real-work.md). Read-only. Used by
 # route-cards-to-workers. Repo: PUBLIC_REPO in board.env.
+# head = headRefOid. fix (open PRs only, plan step 3a):
+#   "conflict"    mergeable is CONFLICTING (wins over red checks)
+#   "ci: NAMES"   a red check and none pending (names are
+#                 worker-chosen text: the router sanitizes them)
+#   ""            green, pending, UNKNOWN, closed, or no checks
+# Red: CheckRun conclusion FAILURE, CANCELLED, TIMED_OUT,
+# ACTION_REQUIRED, STARTUP_FAILURE; StatusContext state FAILURE,
+# ERROR (the two shapes in statusCheckRollup).
 set -u
 if ! [[ $# -eq 2 && $1 =~ ^[a-z0-9]+$ && ${2:-} =~ ^[0-9]+$ ]]; then
   echo "usage: route-prs WORKER CARD" >&2; exit 2
@@ -10,12 +18,38 @@ fi
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 [ -n "$R" ] || { echo "route-prs: no PUBLIC_REPO in $C" >&2; exit 2; }
-J=$(${GH:-gh} pr list -R "$R" --state all -L 100 \
-  --json number,state,url,headRefName) || exit 1
+F=number,state,url,headRefName,headRefOid,mergeable,statusCheckRollup
+J=$(${GH:-gh} pr list -R "$R" --state all -L 100 --json "$F") || exit 1
 python3 -I -c '
 import json, sys
+RED_RUN = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
+           "STARTUP_FAILURE"}
+def fix(x):
+    if x.get("state") != "OPEN":
+        return ""
+    if x.get("mergeable") == "CONFLICTING":
+        return "conflict"
+    red, pending = [], False
+    for c in x.get("statusCheckRollup") or []:
+        name = c.get("name") or c.get("context") or "?"
+        kind = c.get("__typename") or (
+            "CheckRun" if "conclusion" in c or "status" in c else "")
+        if kind == "CheckRun":
+            if c.get("status") not in (None, "COMPLETED"):
+                pending = True
+            elif c.get("conclusion") in RED_RUN:
+                red.append(name)
+        elif c.get("state") in ("PENDING", "EXPECTED"):
+            pending = True
+        elif c.get("state") in ("FAILURE", "ERROR"):
+            red.append(name)
+    if pending or not red:
+        return ""
+    return "ci: " + ", ".join(sorted(set(red)))
 p = sys.argv[1] + "/" + sys.argv[2] + "-"
-print(json.dumps([{k: x[k] for k in ("number", "state", "url")}
+print(json.dumps([{"number": x["number"], "state": x["state"],
+                   "url": x["url"], "head": x.get("headRefOid", ""),
+                   "fix": fix(x)}
                   for x in json.loads(sys.argv[3])
                   if x["headRefName"].startswith(p)]))
 ' "$1" "$2" "$J"

@@ -2541,3 +2541,22 @@ history files and the dated symlinks.
 - Gotcha: the tap-time drop skips lines that are still empty (the usage line fills from its own fetch). Run drop(t) again when the list lands, even if nothing changed, so late lines join; CI caught this ("reload: status lines did not drop").
 - Gotcha: a whole test run going red at once (137 fails) was again a port held by another worker; run with `TEST_PORT=<free port>` (see #234 above) before suspecting the change.
 - Check: removing the drop call before the fetch makes RF5 fail (only RF5).
+
+## Lesson: a worker never reads PR comments (#239 step 3a, 2026-12-13)
+- What: a claude2 run ends once its PR is open, so a review comment or a red CI run on that PR is seen by nobody. Fix runs: the router notices "conflict" or "ci failed" on the route's own PR and starts a new run with `route-start --fix URL`. The prompt carries a fixed phrase only, never check names or PR text (those are written by whoever can push, so they are untrusted).
+- Gotcha: count fix rounds per PR URL, not per card; a new PR starts fresh. Cap (2) and gap (10 min) stop a loop on a test that can never pass.
+- Check: tests G0-G20 in `tests/test_route_cards_to_workers.sh`.
+
+## Lesson: rebasing a worker branch by hand (2026-12-13)
+- `git -c user.name=... -c user.email=...` sets an identity for one command without touching config.
+- `core.commentChar` matters if a commit message line starts with `#` (issue numbers): git may strip it. Use `--cleanup=verbatim` or a different comment char.
+- Push with `--force-with-lease`, never plain `--force`: it refuses if the branch moved since you fetched.
+- Gotcha: deleting conflict markers by hand can eat the blank line between two blocks. Diff against both sides afterwards.
+
+## Lesson: statusCheckRollup has two shapes (2026-12-13)
+- What: `gh pr view --json statusCheckRollup` mixes CheckRun items (`name`, `status`, `conclusion`) and StatusContext items (`context`, `state`). Code that reads only `conclusion` misses a red commit status. Red = conclusion in FAILURE/CANCELLED/TIMED_OUT, or state in FAILURE/ERROR. Source: [GitHub GraphQL StatusCheckRollupContext](https://docs.github.com/en/graphql/reference/unions#statuscheckrollupcontext).
+- Check: tests P5-P14 cover both shapes.
+
+## Lesson: anchor mutants on code, not comments (2026-12-13)
+- What: a mutation test replaces a piece of code and expects some test to fail. If the target text also appears in a comment above it, a replace-first-match edits the comment, the code is unchanged, and the mutant "survives" for the wrong reason (or "is caught" by luck).
+- How: pick target text that occurs once, in code (`== "CONFLICTING":`), and `assert` it occurs before editing. A survivor that is real (here: "only the route's own PR counts") means a missing test; add it (G20).
