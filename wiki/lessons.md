@@ -2690,3 +2690,7 @@ CSS `in` and `pt` are fixed CSS lengths, not ruler units: 1in = 96px, 1pt = 1/72
 
 
 **Lesson:** A test suite that binds a fixed port (18089) fails at random once several users run it on the same machine: the runs reach each other's servers, giving 403s, empty curl results ("000"), and failure counts that change every run (236, 159, 166). The same suite on a private port passed 454/0. Before blaming the code, check whether another copy runs at the same time (`ps -eo user,args`). Tests should pick a free port at run time (#298).
+
+
+## Lesson: a z-index tie is broken by page order, so check who comes after (#269)
+Two positioned elements with the same z-index in the same stacking context paint in document order: the later one is on top (CSS 2.1 Appendix E, painting order: https://www.w3.org/TR/CSS21/zindex.html). The new issue sheet (z-index 10) hid under the title bar that conversation view pins at z-index 11. Raising the sheet to 11 fixed it, but the script appended the sheet after the "?" button (also 11), so "?" would have gone under it. Fix: raise the z-index and append the sheet first. Test for "can the user tap it": probe points inside the button with `document.elementFromPoint` (not the exact corners: rounded corners fall outside the hit area), and make the covering bar tall (largest text size) so a partial overlap cannot slip by at the center.
