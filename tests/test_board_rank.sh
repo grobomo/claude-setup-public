@@ -56,5 +56,20 @@ ok3 = (len(j) == 7 and c3 == [{"number": 3, "status": "Queued", "prio": 1,
        "pin": False, "state": "CLOSED", "labels": ["P1"]}]
        and [x["labels"] for x in j if x["number"] == 7] == [["pinned", "P1"]])
 print(("PASS" if ok3 else "FAIL") + "  BR3 cards-json: issues, labels, state:", c3)
-sys.exit(0 if ok and ok2 and ok3 else 1)
+# #307: list tags worker-ok cards; snapshot_set drops a stale tag
+import os, tempfile
+NODES[0]["content"]["labels"]["nodes"].append({"name": "worker-ok"})
+out = io.StringIO()
+with redirect_stdout(out):
+    B().list(["Queued"])
+ls = out.getvalue().splitlines()
+snap = os.path.join(tempfile.mkdtemp(), "snap.txt")
+os.environ["BOARD_SNAPSHOT"] = snap
+open(snap, "w").write("#1 [Queued] t1 {worker-ok}\n")
+b.snapshot_set(1, "Now")
+ok4 = ("#1 [Queued] t1 {worker-ok}" in ls
+       and "#2 [Queued] t2" in ls
+       and open(snap).read() == "#1 [Now] t1\n")
+print(("PASS" if ok4 else "FAIL") + "  BR4 list tags worker-ok (#307)")
+sys.exit(0 if ok and ok2 and ok3 and ok4 else 1)
 PY

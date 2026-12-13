@@ -420,7 +420,8 @@ class Board:
         rows.sort(key=lambda i: (order.get(i.get("status"), 99), i.get("prio", 3),
                                  not i.get("pin"), i.get("content", {}).get("number", 0)))
         for i in rows:
-            print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}")
+            tag = " " + WORKER_TAG if WORKER_LABEL in i.get("labels", []) else ""  # #307
+            print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{tag}")
 
     def cards_json(self):
         """#239: issue cards (drafts skipped) as one JSON list."""
@@ -433,6 +434,12 @@ class Board:
 # #145: labels + Priority issue field, only for `list` (GraphQL cost)
 RANK_Q = (" labels(first:20){nodes{name}} issueFieldValues(first:10){nodes{"
           "...on IssueFieldSingleSelectValue{name field{...on IssueFieldSingleSelect{name}}}}}")
+
+
+# #307: `list` marks worker-ok cards, so the Stop hook (reading the
+# snapshot) can skip cards meant for workers, not the manager.
+WORKER_LABEL = "worker-ok"
+WORKER_TAG = "{worker-ok}"
 
 
 def labels_of(c):
@@ -602,7 +609,8 @@ def snapshot_set(number, status, title=None):
         return
     old = [l for l in lines if l.split(" ", 1)[0] == f"#{number}"]
     if title is None and old:
-        title = old[0].split("] ", 1)[-1]
+        # #307: drop the tag; a stale tag would hide a card from the hook
+        title = old[0].split("] ", 1)[-1].removesuffix(" " + WORKER_TAG)
     lines = [l for l in lines if l.split(" ", 1)[0] != f"#{number}"]
     if status in SNAP_STATUSES and title is not None:
         lines.append(f"#{number} [{status}] {title}")
