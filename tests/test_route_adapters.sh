@@ -176,7 +176,7 @@ cards t b owner "owner|[claude] Plan: edit /etc/hosts"
 start claude2 5
 t "S26 deny word in the plan: exit 2" \
   '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
-cards t b owner "owner|[claude] [L1] Brief: run sudo dnf up"
+cards t b owner "owner|[claude] [L2] Brief: run sudo dnf up"
 start claude2 5
 t "S26c deny word only in the Brief: exit 2" \
   '[ $RC = 2 ] && [[ $OUT == *"not for a worker"* ]] && [ ! -e $T/a2.args ]'

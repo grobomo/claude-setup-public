@@ -82,7 +82,7 @@ exec 9> "$T/st/dispatch.lock"; flock -s 9; run; exec 9>&-
 check "Q17 second run while locked: quiet exit" '[ $rc = 0 ] && [ ! -e "$T/disp.log" ]'
 run x
 check "Q18 bad arg: rc 2" '[ $rc = 2 ]'
-# 0050: a labelled card is the router's; L1 never gets it
+# 0050: a labelled card is the router's; L2 never gets it
 # (P1 so it would sort first without the filter)
 rm -rf "$T/st/dispatch" "$T"/rc.*
 sed -i 's/"number":5,"status":"Queued","prio":2,"pin":false,"state":"OPEN","labels":\[\]/"number":5,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["worker-ok"]/' "$T/cards.json"
