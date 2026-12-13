@@ -229,8 +229,11 @@ def dispatch(rp, num, ref):
     labels = {lb.get("name") for lb in iss.get("labels") or []}
     if iss.get("state", "OPEN") != "OPEN":
         return no("card is not open", model=False)
-    if LABEL in labels or has_note(iss.get("comments"), owner):
-        print("skipped: already has worker-ok, a Plan or a Brief", file=sys.stderr)
+    # #275: a card labelled by hand still needs a Brief, or
+    # route-start refuses it and the worker idles; skip only a
+    # card that already has a Plan or a Brief
+    if has_note(iss.get("comments"), owner):
+        print("skipped: already has a Plan or a Brief", file=sys.stderr)
         return 4
     # plain code first: no model call for a card it would refuse anyway
     why = worker_card.refusal(iss, owner)

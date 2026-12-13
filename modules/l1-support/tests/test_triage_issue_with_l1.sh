@@ -153,7 +153,10 @@ check "D16 brief cut to 1200 (240 words)" '[ $rc = 0 ] && [ "$(grep -o word "$T/
 
 yes_ans
 card "Sort" "x" me worker-ok; dr
-check "D17 already labelled: skip 4, no model" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
+check "D17 labelled by hand, no Brief: L1 writes it (#275)" '[ $rc = 0 ] && grep -q "^say|#9|\[L1\] Brief: Add a sort button" "$T/sec.log"'
+rm -f "$T/sec.log" "$T/args"
+card "Sort" "x" me worker-ok "me|[claude] [L1] Brief: old"; dr
+check "D17b labelled and briefed: skip 4, no model" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
 card "Sort" "x" me; sed -i 's/"OPEN"/"CLOSED"/' "$T/issue.json"; dr
 check "D26 closed card: no, no model, no post" '[ $rc = 1 ] && [ ! -e "$T/args" ] && [ ! -e "$T/sec.log" ]'
 card "Sort" "x" me; touch "$T/gh.viewfail"; dr; rm "$T/gh.viewfail"

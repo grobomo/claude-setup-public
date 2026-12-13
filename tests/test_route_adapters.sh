@@ -349,7 +349,8 @@ S=$T/state/status
 act() {
   rm -f "$T/act.log"
   OUT=$(BOARD=$T/bin/board SECRETARY=$T/bin/secretary \
-    GH=$T/bin/gh2 STATE_DIR=$T/state "$RA" "$@" 2>&1)
+    GH=$T/bin/gh2 STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w \
+    "$RA" "$@" 2>&1)
   RC=$?
   LOG=$(cat "$T/act.log" 2>/dev/null)
 }
@@ -372,7 +373,7 @@ act move 5 Queued
 t "R6 move to Queued allowed" '[ "$LOG" = "board move 5 Queued" ]'
 act now 5 claude2
 t "R7 now: status files, agent, sync-now" \
-  '[ $RC = 0 ] && grep -q "\"#5 claude2: " $S/claude2.task && [ -f $S/claude2.json ] && [ "$LOG" = "board agent 5 claude2
+  '[ $RC = 0 ] && grep -q "\"#5 Starting" $S/claude2.task && [ -f $S/claude2.json ] && [ "$LOG" = "board agent 5 claude2
 board sync-now" ]'
 t "R8 status dir is 0700" '[ "$(stat -c %a $S)" = 700 ]'
 act now 5 'Claude2;x'
@@ -389,8 +390,32 @@ t "R11 release of #5 removes its line" \
 act release 5 claude2
 t "R12 release again is a no-op" '[ $RC = 0 ]'
 act status 5 claude2
-t "R13 status writes task and json" \
-  '[ -f $S/claude2.task ] && [ -f $S/claude2.json ] && [ -z "$LOG" ]'
+t "R13 status, worker silent: honest step" \
+  'grep -q "no step reported yet" $S/claude2.json && [ -z "$LOG" ]'
+# #275: the worker's own lines win over the placeholder
+mkdir -p "$T/w"; now=$(date +%s)
+wj() { printf '{"name":"claude2","time":%s,"text":"%s"}' "$1" "$2" >"$T/w/claude2.json"; }
+act now 5 claude2
+t "R16 now: start placeholder" \
+  'grep -q "\"#5 Starting the card\"" $S/claude2.task && grep -q "Reading the card" $S/claude2.json'
+act status 5 claude2
+t "R17 refresh keeps a fresh start line" \
+  'grep -q "Reading the card" $S/claude2.json'
+wj $now "Run the router tests"
+printf '{"time":%s,"task":"#5 Writing tests"}' $now >"$T/w/claude2.task"
+act status 5 claude2
+t "R18 fresh worker lines are copied" \
+  'grep -q "Run the router tests" $S/claude2.json && grep -q "#5 Writing tests" $S/claude2.task && grep -q "\"time\": $now" $S/claude2.json'
+printf '{"time":%s,"task":"#9 Old card"}' $now >"$T/w/claude2.task"
+act now 5 claude2; wj $now "Step two"; act status 5 claude2
+t "R19 another card's task is not copied" \
+  'grep -q "Starting the card" $S/claude2.task && grep -q "Step two" $S/claude2.json'
+wj $((now - 1260)) "Old step"
+printf '{"name":"claude2","time":%s,"text":"x"}' $((now - 700)) >$S/claude2.json
+act status 5 claude2
+t "R20 quiet worker: minutes, not a fake step" \
+  'grep -q "No new step for 21 min" $S/claude2.json'
+rm -rf "$T/w"
 act unlabel 5
 t "R14 unlabel removes worker-ok" \
   '[ "$LOG" = "gh issue edit 5 -R o/r --remove-label worker-ok" ]'

@@ -2635,3 +2635,19 @@ history files and the dated symlinks.
 **Lesson (#238): tightening a default breaks the test fixtures that relied on it.** After names failed closed, the screenshot run had no names map, so its browser became a guest and every edit got a 400. When a change removes a default, grep the test setups for places that leaned on it.
 
 **Lesson (#274): read `$?` right after the command.** A `$?` inside a check string that runs later (eval) reads the exit code of whatever ran last, not the command under test. Capture `rc=$?` on the same line.
+
+## Lesson: a stuck row can idle a worker (#275, 2026-12-13)
+The router counted a PR row stuck after its fix limit as "busy", so claude2 got no card for 96 min. Count only live work as busy, cap waiting PRs, and alarm on idle time: a scheduler with no "why is it idle" signal fails silently.
+
+## Lesson: newest-wins status hides real progress (#275)
+The router rewrote a placeholder status line every tick; the app shows the newest line, so the worker's own lines never showed. A refresher must copy the worker's fresh line, not overwrite it.
+
+## Lesson: fixture names must match fixture authors
+The screenshot test named the browser "user" but the fixture comments were by "user1", so "edit your own message" got 400. Derive test identities from the fixture data.
+
+## Lesson: a manual shortcut can skip a pipeline step (#275)
+Cards labelled worker-ok by hand never got an L1 Brief: the dispatcher only looked at unlabelled cards, and route-start refuses a card with no Plan or Brief. Key each step on the thing it produces (a Brief exists), not on a flag another path can also set (the label).
+
+**Lesson (2026-12-13, #275): generalize before you clone.** Before adding worker 3 and 4, grep every tool for the hardcoded first name (`grep -c claude2`). Most tools already took a name; the gaps were one script (the exam) and a missing test with three workers. A three-worker test plus a mutant (router uses only the first worker) proves the scale-out before any account exists.
+
+**Lesson (2026-12-13): write root plans with a file tool, not a shell heredoc.** A plan that contains `rm` inside `sh -c '...'` trips the shell safety check even though it is only text. Write the plan file directly, and prefer steps that need no temp file (validate the pinned root-owned copy in place).

@@ -1,6 +1,6 @@
 # Plan: claude3 and claude4, and I become manager (#262, #239)
 
-Status: reviewed 2026-12-12 by a fresh subagent (12 findings, folded in below); build next. The user, #239: "spin up Claude's 3 and 4 in the new ticket and promote yourself to manager? So your status should never show direct work but just reviewing Claudes 2 3 and 4's work and reflecting on how to improve processes to reduce the tokens and time you spend working". #262: RAM is now 2.5 GB.
+Status: reviewed 2026-12-12 (fresh subagent, 12 findings folded in). 2026-12-13: step 1 done (tools take a worker name; 3-worker router test M1-M3, exam EXAM_WORKER); step 2 gsu plan sudo-plans/275-claude3-claude4.md asked on #262. The user, #239: "spin up Claude's 3 and 4 in the new ticket and promote yourself to manager? So your status should never show direct work but just reviewing Claudes 2 3 and 4's work and reflecting on how to improve processes to reduce the tokens and time you spend working". #262: RAM is now 2.5 GB.
 
 ## Memory budget (checked 2026-12-12 23:57 CST, `free -m`, `ps`)
 - Total 2462 MB, swap 512 MB. With no worker running, about 780 MB is used: me (claude) about 400 MB, so the OS and services take about 390 MB.
