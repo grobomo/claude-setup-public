@@ -34,6 +34,7 @@ podman run -d --name "$N" --init \
   -v claude-browser-log:/home/browser/log \
   -v "$L":/home/browser/live:Z,U \
   -e BROWSER_LOG=/home/browser/log/actions.log \
+  -e BROWSER_LIVE_DIR=/home/browser/live \
   --cap-drop=all --cap-add=SYS_CHROOT \
   --security-opt=no-new-privileges "$I" >/dev/null
 podman exec -d "$N" python3 -I /opt/control-browser.py \

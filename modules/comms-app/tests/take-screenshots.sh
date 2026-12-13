@@ -46,6 +46,11 @@ printf '{"state":"%s","detail":"x"}' "$s" > "$STATE_DIR/stop-all.status"
 X
 chmod +x "$T/stopall"; export STOP_ALL_CMD=$T/stopall
 export GH_MANY=$T/many GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q
+# #187 login view: a live frame and a fake input-browser.py that
+# saves the request (take-screenshots.py checks it)
+mkdir -p "$T/live"; export COMMS_LIVE_DIR=$T/live INPUT_REQ=$T/input.req
+printf '#!/bin/sh\ncat > "%s"\n' "$INPUT_REQ" > "$T/fake-input"
+chmod +x "$T/fake-input"; export COMMS_INPUT_CMD=$T/fake-input
 export BIND=127.0.0.1 PORT=18090 CLAUDE_BIN=/bin/false SECRETARY=/bin/false
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!
 for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:18090/ && break; sleep 0.3; done

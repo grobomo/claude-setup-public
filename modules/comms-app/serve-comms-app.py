@@ -999,13 +999,75 @@ def live_state(now=None):
     try:
         age = now - os.stat(os.path.join(LIVE_DIR, "live.jpg")).st_mtime
     except OSError:
-        return {"url": "", "age": None, "off": True}
+        return {"url": "", "age": None, "off": True, "ft": ""}
     try:
         with open(os.path.join(LIVE_DIR, "live.json"), encoding="utf-8") as f:
-            url = str(json.load(f).get("url", ""))[:500]
+            m = json.load(f)
+        url, ft = str(m.get("url", ""))[:500], str(m.get("time", ""))[:40]
     except (OSError, ValueError, AttributeError):
-        url = ""
-    return {"url": url, "age": int(age), "off": age > LIVE_STALE}
+        url, ft = "", ""
+    return {"url": url, "age": int(age), "off": age > LIVE_STALE, "ft": ft}
+
+
+# #187 login view: taps and keys from the phone go to
+# input-browser.py inside the container as one JSON line on
+# stdin (never argv: typed text must not show in `ps`).
+INPUT_CMD = shlex.split(os.environ.get("COMMS_INPUT_CMD") or
+                        "podman exec -i claude-browser python3 -I /opt/input-browser.py")
+INPUT_LOCK = threading.Lock()   # one input at a time
+INPUT_GAP = 0.2                 # s between inputs (rate limit)
+INPUT_STALE = 3                 # s: a tap on an older frame -> 409
+INPUT_TIMEOUT = 10              # s: no answer -> 504
+INPUT_LAST = [0.0]
+INPUT_RC = {0: (200, "ok"), 2: (400, "bad input"), 3: (403, "refused"),
+            4: (409, "The page changed. Look again, then tap.")}
+
+
+def frame_secs(t):
+    """live.json "time" (UTC ISO) -> epoch seconds, or None."""
+    try:
+        return calendar.timegm(time.strptime(str(t)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+
+
+def browser_input(kind, d, addr, now=None):
+    """Run one tap/keys request; returns (http code, message).
+    The typed text is never logged here or put in a reply."""
+    now = time.time() if now is None else now
+    st = live_state()
+    if st["off"]:
+        return 409, "Browser off"
+    if kind == "tap":
+        seen, cur = frame_secs(d.get("ft")), frame_secs(st["ft"])
+        if seen is None or (cur is not None and cur - seen > INPUT_STALE):
+            return 409, "The page changed. Look again, then tap."
+        req = {"do": "tap", "fx": d.get("fx"), "fy": d.get("fy"),
+               "url": str(d.get("url", ""))[:500]}
+    elif "key" in d:
+        req = {"do": "keys", "key": str(d.get("key", ""))[:20]}
+    else:
+        text = d.get("text")
+        if not isinstance(text, str) or not 0 < len(text) <= 500:
+            return 400, "text: 1 to 500 characters"
+        req = {"do": "keys", "text": text}
+    req["addr"] = addr
+    if not INPUT_LOCK.acquire(blocking=False):
+        return 409, "busy"
+    try:
+        if now - INPUT_LAST[0] < INPUT_GAP:
+            return 429, "too fast"
+        INPUT_LAST[0] = now
+        try:
+            r = subprocess.run(INPUT_CMD, input=json.dumps(req), capture_output=True,
+                               text=True, timeout=INPUT_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return 504, "browser did not answer in time"
+        except OSError:
+            return 502, "browser not reachable"
+        return INPUT_RC.get(r.returncode, (502, "browser error"))
+    finally:
+        INPUT_LOCK.release()
 
 
 def record_active(now=None):
@@ -2561,28 +2623,63 @@ LIVE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Browser live</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark stats"><h1>Browser live</h1><a href="./">&lt; todos</a>
-<p>What Claude's browser shows now (#187). View only: nothing here can click or type.</p>
-<p id="lstat">loading</p><p id="lurl"></p><img id="limg" alt="browser screen" hidden>
+<p>What Claude's browser shows now (#187). Tap the picture to click there; type below to log in. Logged: where you tapped and how many characters, never the text.</p>
+<p id="lstat">loading</p><p id="lurl"></p><img id="limg" alt="browser screen, tap to click" hidden>
+<div id="lin"><input id="ltext" type="password" maxlength="500" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Type into the selected field" aria-label="Text to type">
+<label><input type="checkbox" id="lsec" checked> Hide (password)</label>
+<div id="lbtns"><button id="lsend">Send</button><button data-key="Enter">Enter</button><button data-key="Tab">Tab</button><button data-key="Backspace">Back</button></div>
+<p id="lmsg" role="status"></p></div>
 <script src="live.js"></script><script src="help.js"></script></body></html>"""
 LIVE_JS = r"""(() => {
-const st = document.getElementById("lstat"), u = document.getElementById("lurl"),
-  im = document.getElementById("limg");
-let last = null;
+const $ = i => document.getElementById(i), T = document.body.dataset.token;
+const st = $("lstat"), u = $("lurl"), im = $("limg"), tx = $("ltext"), msg = $("lmsg");
+let last = null, cur = {url: "", ft: ""}, shown = {url: "", ft: ""}, busy = false;
 async function tick() {
   try {
     const r = await fetch("live.json", {cache: "no-store"});
     const d = await r.json();
+    cur = d;
     u.textContent = d.url || "";
     if (d.off) { st.textContent = d.age == null ? "Browser off (no frames yet)"
       : "Browser off (last frame " + d.age + " s ago)"; }
     else { st.textContent = "Live, updated " + d.age + " s ago"; }
-    const key = d.url + "|" + (Date.now() / 1000 - d.age | 0);
-    if (d.age != null && key !== last) { last = key; im.src = "live.jpg?t=" + Date.now(); im.hidden = false; }
+    const key = d.url + "|" + d.ft;
+    if (d.age != null && key !== last) {
+      last = key;
+      const n = new Image();  // swap only once loaded: the tap maps to what is on screen
+      n.onload = () => { im.src = n.src; im.hidden = false; shown = {url: d.url, ft: d.ft}; };
+      n.src = "live.jpg?t=" + Date.now();
+    }
   } catch (e) { st.textContent = "Cannot reach the app"; }
 }
+function lock(on) { busy = on; document.querySelectorAll("#lin button").forEach(b => b.disabled = on); }
+async function send(path, body, done) {
+  if (busy) return;
+  lock(true); msg.textContent = "sending...";
+  try {
+    const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(Object.assign({token: T}, body))});
+    let e = "";
+    try { e = (await r.json()).error || ""; } catch (x) {}
+    msg.textContent = r.ok ? "done" : (e || "failed") + " (" + r.status + ")";
+    if (r.ok && done) done();
+  } catch (x) { msg.textContent = "Cannot reach the app"; }
+  lock(false); tick();
+}
+im.addEventListener("click", ev => {
+  const b = im.getBoundingClientRect();
+  if (!b.width || !b.height) return;
+  const fx = (ev.clientX - b.left) / b.width, fy = (ev.clientY - b.top) / b.height;
+  if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
+  send("api/browser-tap", {fx: fx, fy: fy, url: shown.url, ft: shown.ft});
+});
+$("lsend").onclick = () => { if (tx.value) send("api/browser-keys", {text: tx.value}, () => { tx.value = ""; }); };
+document.querySelectorAll("#lbtns [data-key]").forEach(b => b.onclick = () => send("api/browser-keys", {key: b.dataset.key}));
+$("lsec").onchange = e => { tx.type = e.target.checked ? "password" : "text"; };
 tick(); setInterval(tick, 1000);
 })();
 """
+CSS += "#limg{display:block;max-width:100%;cursor:crosshair}#lin{margin-top:.6em}#ltext{width:100%;box-sizing:border-box;min-height:44px;font:inherit}#lbtns{display:flex;flex-wrap:wrap;gap:.4em;margin-top:.4em}#lbtns button{min-height:44px;min-width:64px;font:inherit}#lin label{display:block;min-height:44px;line-height:44px}"
 ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -2767,10 +2864,14 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum",
-                             "/api/stop-all", "/api/resume"):
+                             "/api/stop-all", "/api/resume", "/api/browser-tap",
+                             "/api/browser-keys"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
+            return self.out(403, '{"error":"origin"}')
+        if self.path.startswith("/api/browser-") and (  # #187: stricter
+                not origin or self.headers.get("Content-Type", "").split(";")[0] != "application/json"):
             return self.out(403, '{"error":"origin"}')
         big = self.path in ("/api/sketch", "/api/picture", "/api/new", "/api/upload")
         one = self.path in ("/api/sketch", "/api/upload")
@@ -2787,6 +2888,11 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(400, '{"error":"bad json"}')
         if not secrets.compare_digest(str(d.get("token", "")), TOKEN):
             return self.out(403, '{"error":"token"}')
+        if self.path in ("/api/browser-tap", "/api/browser-keys"):  # #187
+            kind = self.path.rsplit("-", 1)[1]
+            code, msg = browser_input(kind, d, self.client_address[0])
+            self.audit("browser " + kind + ("" if code == 200 else f" {code}"))
+            return self.out(code, json.dumps({"ok": True} if code == 200 else {"error": msg}))
         if self.path == "/api/active":  # #139: a minute in the app
             record_active()
             return self.out(200, '{"ok":true}')

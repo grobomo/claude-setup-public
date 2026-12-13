@@ -37,7 +37,7 @@ One card per proposal (`## N. TITLE` in proposals.md) in "Waiting on user", each
     I=install-daily-reflection.sh
     sh $I OWNER/NAME
 
-Creates and pins a "Daily reflection" issue once, writes `~/.config/claude-setup/daily-reflection.env` (mode 600, not in the repo), turns on `daily-reflection.timer`. The service runs the reflection, then posts only if it succeeded. A failed run shows on the todo app's Schedule page. Undo:
+Creates and pins a "Daily reflection" issue once, writes `~/.config/claude-setup/daily-reflection.env` (mode 600, not in the repo), turns on `daily-reflection.timer`. The service runs the reflection, then posts only if it succeeded. Optional: add `SIGNALS_ISSUE=OWNER/NAME#N` to that env file and on Sundays the service first posts `tools/report-worker-signals 7` there (a failure never blocks the reflection). A failed run shows on the todo app's Schedule page. Undo:
 
     U=daily-reflection.timer
     systemctl --user disable --now $U

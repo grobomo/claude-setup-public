@@ -123,9 +123,9 @@ check "D3 L1 sees owner comments only" 'grep -q BODYMARK "$T/stdin" && grep -q "
 check "D4 logged as dispatch, labelled" 'dlog | grep -q "\"mode\": \"dispatch\", \"labelled\": true"'
 
 touch "$T/sec.fail"; dr; rm "$T/sec.fail"
-check "D5 say fails: no label, retry 5" '[ $rc = 5 ] && ! grep -q -- "--add-label" "$T/gh.log" && dlog | grep -q "\"labelled\": false"'
+check "D5 say fails: no label, retry 5" '[ $rc = 5 ] && ! grep -q -- "--add-label" "$T/gh.log" && dlog | grep -q "\"labelled\": false" && dlog | grep -q "\"why\": \"say:"'
 touch "$T/gh.editfail"; dr; rm "$T/gh.editfail"
-check "D6 label fails: exit 5, logged" '[ $rc = 5 ] && dlog | grep -q "post:"'
+check "D6 label fails: exit 5, logged" '[ $rc = 5 ] && dlog | grep -q "\"why\": \"label:"'
 
 echo '{"worker_ok":false,"brief":null,"reason":"needs a user decision"}' > "$T/answer"; dr
 check "D7 no: nothing posted, reason logged" '[ $rc = 1 ] && [ ! -e "$T/sec.log" ] && ! grep -q edit "$T/gh.log" && dlog | grep -q "user decision"'

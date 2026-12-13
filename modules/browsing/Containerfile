@@ -5,7 +5,7 @@ RUN dnf -y install epel-release \
  && dnf -y install chromium-headless python3-websockets \
  && dnf clean all \
  && useradd -m -u 1000 browser
-COPY control-browser.py /opt/control-browser.py
+COPY control-browser.py input-browser.py /opt/
 USER browser
 WORKDIR /home/browser
 CMD ["/usr/lib64/chromium-browser/headless_shell", \

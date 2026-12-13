@@ -38,11 +38,21 @@ Exit codes: 0 ok, 3 refused (deny list), 2 error.
 ```
 sh tests/test_control_browser.sh
 sh tests/test_start_stop.sh
+sh tests/test_input_browser.sh
 ```
-Both use fakes (no browser needed).
+All use fakes (no browser needed).
+
+## Login view input (input-browser.py)
+The todo app's Browser live page (`/live`) lets the user tap the frame and type (to log in, and to press Buy, decision 0045). The app runs `input-browser.py` in the container with one JSON request on stdin:
+```
+{"do":"tap","addr":IP,"fx":F,
+ "fy":F,"url":U}
+{"do":"keys","addr":IP,"text":T}
+{"do":"keys","addr":IP,"key":K}
+```
+K is Enter, Tab or Backspace. Exit 0 ok, 2 bad request, 3 refused (no remote address), 4 page changed. Typed text is never logged, only its length. Claude does not use this entry point; it uses `control-browser.py`.
 
 ## Not built yet
-- Login view for the phone (DevTools screencast page).
-- Login view is also where the user presses Buy (decision 0045).
+- Click test against the real container (only fakes so far).
 - Log forwarding to the host (the log volume is writable by the browser user).
 - The "Browsing" board.

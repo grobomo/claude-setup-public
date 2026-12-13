@@ -55,6 +55,8 @@ def fake(cost=0.5, err=False, facts_rc=0):
         elif any(x.endswith("collect-issue-facts.py") for x in c):
             o.returncode, o.stdout = facts_rc, "FACTS"
             o.stderr = "boom"
+        elif any(x.endswith("report-l1-dispatch") for x in c):
+            o.stdout = "DISP"
         else:
             o.stdout = "ASKS"
         return o
@@ -66,6 +68,7 @@ read = lambda n: open(os.path.join(out, n)).read()
 check("run: rc 0", rc == 0)
 check("run: inputs written", read("facts.md") == "FACTS"
       and read("ask-answers.txt") == "ASKS"
+      and read("l1-dispatch.txt") == "DISP"
       and read("stop-loops.txt").startswith("aa:")
       and os.path.exists(os.path.join(out, "rca", "0001-x.md")))
 check("run: outputs written", read("patterns.md") == "sonnet says"

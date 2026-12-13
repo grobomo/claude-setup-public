@@ -45,7 +45,7 @@ C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 TP=${TEST_PORT:-18089}  # #234: another worker may hold 18089
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
-export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
+export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
 export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
@@ -900,14 +900,60 @@ check "AL7 names: wg file + private override; 90-day prune; bool n dropped (#177
 # #187: browser live view (frames from control-browser.py live)
 L=$T/live; mkdir -p "$L"
 lj=$(curl -s $U/live.json); lc=$(curl -s -o /dev/null -w '%{http_code}' $U/live.jpg)
-check "BL1 no frame: off, age null, live.jpg 404 (#187)" '[ "$lj" = "{\"url\": \"\", \"age\": null, \"off\": true}" ] && [ "$lc" = 404 ]'
+check "BL1 no frame: off, age null, live.jpg 404 (#187)" '[ "$lj" = "{\"url\": \"\", \"age\": null, \"off\": true, \"ft\": \"\"}" ] && [ "$lc" = 404 ]'
 printf '\377\330\377FRAME' > "$L/live.jpg"; echo '{"url": "https://example.org/<x>"}' > "$L/live.json"
 lj=$(curl -s $U/live.json); lt=$(curl -s -o "$T/got.jpg" -w '%{content_type}' $U/live.jpg)
 check "BL2 fresh frame: on, url, same bytes, image/jpeg (#187)" '[[ "$lj" == *"\"url\": \"https://example.org/<x>\""* && "$lj" == *"\"off\": false"* ]] && cmp -s "$T/got.jpg" "$L/live.jpg" && [ "$lt" = image/jpeg ]'
 touch -d '-20 seconds' "$L/live.jpg"; lj=$(curl -s $U/live.json)
 check "BL3 frame older than 15 s: off (#187)" '[[ "$lj" == *"\"off\": true"* ]]'
 lp=$(curl -s $U/live); ls_=$(curl -s $U/live.js); pg0=$(curl -s $U/)
-check "BL4 /live is view-only: no form/input/button, JS only GETs; settings links it (#187)" '[[ "$lp" == *"<img id=\"limg\""* && "$lp" != *"<form"* && "$lp" != *"<input"* && "$lp" != *"<button"* && "$ls_" != *"POST"* && "$ls_" != *"addEventListener"* && "$pg0" == *"<a id=\"livelink\" href=\"live\">"* ]]'
+check "BL4 /live: tap image + password-style box, no autofill; settings links it (#187)" '[[ "$lp" == *"<img id=\"limg\""* && "$lp" == *"<input id=\"ltext\" type=\"password\" maxlength=\"500\" autocomplete=\"off\" autocapitalize=\"off\""* && "$lp" == *"never the text"* && "$lp" != *"View only"* && "$ls_" == *"api/browser-tap"* && "$ls_" == *"tx.value = \"\""* && "$pg0" == *"<a id=\"livelink\" href=\"live\">"* ]]'
+# #187 login view input: fake input-browser.py records stdin
+cat > "$T/fake-input" <<EOF
+#!/bin/sh
+cat > "$T/input.req"; echo x >> "$T/input.n"
+exit \$(cat "$T/input.rc" 2>/dev/null || echo 0)
+EOF
+chmod +x "$T/fake-input"
+now_iso() { date -u -d "@$(( $(date +%s) - ${1:-0} ))" +%Y-%m-%dT%H:%M:%S+00:00; }
+fresh() { printf '\377\330\377F' > "$L/live.jpg"; echo "{\"url\": \"https://a.example/login\", \"time\": \"$(now_iso "${1:-0}")\"}" > "$L/live.json"; }
+H="Origin: http://127.0.0.1:$TP"
+bp() { sleep 0.25; curl -s -o "$T/bp.out" -w '%{http_code}' -H "$H" -H "${3:-Content-Type: application/json}" -d "$2" "$U/api/browser-$1"; }
+ni() { wc -l < "$T/input.n" 2>/dev/null || echo 0; }
+fresh; FT=$(now_iso)
+r=$(bp tap "{\"fx\":0.25,\"fy\":0.5,\"url\":\"https://a.example/login\",\"ft\":\"$FT\",\"token\":\"$TOK\"}")
+check "BT1 tap: 200, one JSON request on stdin with the app-seen address, audited (#187)" '[ "$r" = 200 ] && python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d==dict(do=\"tap\",fx=0.25,fy=0.5,url=\"https://a.example/login\",addr=\"127.0.0.1\"), d" "$T/input.req" && tail -1 "$A" | grep -q "\"action\": \"browser tap\""'
+n0=$(ni); B="{\"key\":\"Enter\",\"token\":\"$TOK\"}"
+r1=$(sleep 0.25; curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$B" "$U/api/browser-keys")
+r2=$(bp keys "$B" "Content-Type: text/plain")
+r3=$(sleep 0.25; curl -s -o /dev/null -w '%{http_code}' -H "Origin: http://evil.example" -H 'Content-Type: application/json' -d "$B" "$U/api/browser-keys")
+r4=$(bp keys "{\"key\":\"Enter\",\"token\":\"bad\"}")
+check "BT2 no Origin, wrong type, other origin, bad token: 403, nothing ran (#187)" '[ "$r1$r2$r3$r4" = 403403403403 ] && [ "$(ni)" = "$n0" ]'
+res=""; for rc in 2 3 4 7; do echo $rc > "$T/input.rc"; res="$res $(bp keys "$B")"; done; rm -f "$T/input.rc"
+check "BT3 exit codes: 2->400 3->403 4->409 other->502 (#187)" '[ "$res" = " 400 403 409 502" ] && grep -q "\"action\": \"browser keys 409\"" "$A"'
+n0=$(ni); r1=$(bp tap "{\"fx\":0.5,\"fy\":0.5,\"url\":\"u\",\"ft\":\"$(now_iso 10)\",\"token\":\"$TOK\"}")
+m1=$(cat "$T/bp.out"); r2=$(bp tap "{\"fx\":0.5,\"fy\":0.5,\"url\":\"u\",\"token\":\"$TOK\"}")
+check "BT4 tap on a frame >3 s older than the newest, or no frame time: 409 look again, not run (#187)" '[ "$r1$r2" = 409409 ] && [[ "$m1" == *"Look again"* ]] && [ "$(ni)" = "$n0" ]'
+SEC=S3cr3t-sentinel-APP
+r1=$(bp keys "{\"text\":\"$SEC\",\"token\":\"$TOK\"}")
+check "BT5 text sent on stdin only; never in audit, app log or reply (#187)" '[ "$r1" = 200 ] && grep -q "$SEC" "$T/input.req" && ! grep -q "$SEC" "$A" "$T/log" "$T/bp.out"'
+n0=$(ni); L5=$(python3 -c "print('x'*501)")
+r1=$(bp keys "{\"text\":\"$L5\",\"token\":\"$TOK\"}"); r2=$(bp keys "{\"text\":\"\",\"token\":\"$TOK\"}"); r3=$(bp keys "{\"text\":5,\"token\":\"$TOK\"}")
+check "BT6 text 501 chars, empty or not a string: 400, not run (#187)" '[ "$r1$r2$r3" = 400400400 ] && [ "$(ni)" = "$n0" ]'
+fresh 60; touch -d "-60 seconds" "$L/live.jpg"; n0=$(ni); r1=$(bp keys "$B"); m1=$(cat "$T/bp.out"); fresh
+check "BT7 browser off: 409, not run (#187)" '[ "$r1" = 409 ] && [[ "$m1" == *"Browser off"* ]] && [ "$(ni)" = "$n0" ]'
+r1=$(bp keys "$B"); r2=$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -H 'Content-Type: application/json' -d "$B" "$U/api/browser-keys")
+check "BT8 two inputs within 200 ms: second 429 (#187)" '[ "$r1" = 200 ] && [ "$r2" = 429 ]'
+out=$(cd "$T" && COMMS_LIVE_DIR=$L STATE_DIR=$T/u2 COMMS_REPO=o/r GH=$T/gh COMMS_INPUT_CMD="sleep 3" python3 -I -c "
+import importlib.util,sys; sys.argv=['x']
+sp=importlib.util.spec_from_file_location('m','$S'); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+m.INPUT_TIMEOUT=0.3
+assert m.browser_input('keys',{'key':'Enter'},'10.8.0.2')[0]==504
+assert not m.INPUT_LOCK.locked()
+m.INPUT_LOCK.acquire(); assert m.browser_input('keys',{'key':'Enter'},'10.8.0.2',now=1e10)==(409,'busy'); m.INPUT_LOCK.release()
+m.INPUT_CMD=['/nonexistent/x']; assert m.browser_input('keys',{'key':'Enter'},'10.8.0.2',now=2e10)[0]==502
+print('ok')" 2>&1)
+check "BT9 timeout 504 frees the lock; busy 409; missing command 502 (#187)" '[ "$out" = ok ]'
 # #234: recents (viewed + named in chat), on the server, 10 a page
 RF=$T/st/recent-issues.json; rm -f "$RF"
 rn() { curl -s "$U/api/recent" | python3 -c "import json,sys; d=json.load(sys.stdin); print(' '.join(str(i['n'])+i['kind'][0] for i in d['items']), d['more'], d['total'])"; }

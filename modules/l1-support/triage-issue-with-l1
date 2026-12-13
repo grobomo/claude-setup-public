@@ -263,15 +263,22 @@ def dispatch(rp, num, ref):
         return no(why)
     # brief first, label only after the brief is posted (route-start
     # needs it; a label without one would block the worker queue)
+    # "say:" and "label:" errors are logged apart: a label error leaves
+    # a Brief without the label (report-l1-dispatch lists those).
+    errs = (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError)
     try:
         subprocess.run([SECRETARY, "say", ref, "[L1] Brief: " + brief
                         + "\n\n(L1 summary, not agreed by the user.)"],
                        check=True, timeout=60)
+    except errs as e:
+        no(f"say: {e}")
+        return 5
+    try:
         subprocess.run([GH, "issue", "edit", str(num), "-R", rp,
                         "--add-label", LABEL], check=True, timeout=60,
                        capture_output=True)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
-        no(f"post: {e}")
+    except errs as e:
+        no(f"label: {e}")
         return 5
     log({"issue": ref, "mode": "dispatch", "labelled": True,
          "reason": reason, "in_flags": in_flags})

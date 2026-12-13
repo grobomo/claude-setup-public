@@ -1166,6 +1166,62 @@ def shots(page, mode):
     page.wait_for_selector(f"#title >> text=/^{want} /")
     snap("20b-activity-link-opens-issue")
 
+def snap_page(page, name):
+    page.wait_for_timeout(400)
+    page.screenshot(path=os.path.join(out, f"{name}.png"))
+
+def live_input(browser):
+    """#187 login view: tap the frame -> a tap request with the
+    fractions of where the finger was; typed text: hidden box,
+    sent on Send, box cleared. A fresh frame is written first
+    (older than 15 s counts as browser off)."""
+    import datetime, json, struct, zlib, time
+    d, req = os.environ["COMMS_LIVE_DIR"], os.environ["INPUT_REQ"]
+    w, h = 400, 800
+    def ch(t, b): return struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b))
+    raw = b"".join(b"\0" + bytes((40 + y // 4, 90, 160)) * w for y in range(h))
+    with open(os.path.join(d, "live.jpg"), "wb") as f:  # PNG bytes: Chrome sniffs the type
+        f.write(b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b""))
+    t = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    with open(os.path.join(d, "live.json"), "w") as f:
+        json.dump({"url": "https://a.example/login", "time": t}, f)
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US", timezone_id="America/Chicago")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"live: {e}"))
+    page.goto(base + "/live")
+    page.wait_for_selector("#limg:not([hidden])", timeout=10000)
+    for _ in range(50):  # no wait_for_function: CSP blocks it (#120)
+        if page.evaluate("document.getElementById('limg').naturalWidth"):
+            break
+        page.wait_for_timeout(100)
+    b = page.locator("#limg").bounding_box()
+    page.mouse.click(b["x"] + b["width"] * .25, b["y"] + b["height"] * .5)
+    page.wait_for_selector("#lmsg >> text=done", timeout=5000)
+    r = json.load(open(req))
+    if r.get("do") != "tap" or abs(r["fx"] - .25) > .02 or abs(r["fy"] - .5) > .02 \
+            or r.get("url") != "https://a.example/login" or r.get("ft") is not None:
+        fail(f"#187 tap request: {r}")
+    if page.get_attribute("#ltext", "type") != "password":
+        fail("#187 text box not hidden by default")
+    time.sleep(0.3)  # app rate limit 200 ms
+    page.fill("#ltext", "hunter2-sample")
+    snap_page(page, "21-live-input-187")
+    page.evaluate("document.getElementById('lmsg').textContent=''")
+    page.click("#lsend")
+    page.wait_for_selector("#lmsg >> text=done", timeout=5000)
+    r = json.load(open(req))
+    if r != {"do": "keys", "text": "hunter2-sample", "addr": "127.0.0.1"}:
+        fail(f"#187 keys request: {r}")
+    if page.input_value("#ltext") != "":
+        fail("#187 text box not cleared after Send")
+    page.uncheck("#lsec")
+    if page.get_attribute("#ltext", "type") != "text":
+        fail("#187 Hide off: box still hidden")
+    snap_page(page, "21b-live-after-send-187")
+    ctx.close()
+
 def scrolled_refresh(browser):
     """#196: scrolled down the list, tap refresh: the rows in view
     stay in view and every one of them falls into place (not only
@@ -1249,6 +1305,10 @@ with sync_playwright() as p:
         except Exception as e:  # a stuck step ends this mode only
             fail(f"{mode}: stopped: {str(e)[:400]}")
         ctx.close()
+    try:
+        live_input(browser)
+    except Exception as e:
+        fail(f"#187: stopped: {str(e)[:400]}")
     try:
         scrolled_refresh(browser)
     except Exception as e:

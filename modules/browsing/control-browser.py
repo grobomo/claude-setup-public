@@ -145,7 +145,7 @@ BEAT = 5  # s; the viewer's stale limit is 15
 def live(page, outdir, seconds=None, now=time.monotonic):
     """#187: write each screencast frame to outdir/live.jpg.
 
-    Also outdir/live.json (time, URL). View only: deny-listed
+    Also outdir/live.json (time, URL, frame size). View only: deny-listed
     URLs are shown too, watching is not acting. Chromium sends
     a frame only when the page changes; each one is acked, or
     it stops sending. An idle page sends none, so live.jpg's
@@ -183,6 +183,13 @@ def live(page, outdir, seconds=None, now=time.monotonic):
             meta = {"time": datetime.datetime.now(
                         datetime.timezone.utc).isoformat(
                         timespec="seconds"), "url": page.url()}
+            md = p.get("metadata") or {}
+            # Frame size in CSS px: input-browser.py maps taps
+            # with it (#187 login view).
+            for k in ("deviceWidth", "deviceHeight", "offsetTop",
+                      "pageScaleFactor"):
+                if isinstance(md.get(k), (int, float)):
+                    meta[k] = md[k]
             write_atomic(os.path.join(outdir, "live.json"),
                          json.dumps(meta).encode())
             page.call("Page.screencastFrameAck",

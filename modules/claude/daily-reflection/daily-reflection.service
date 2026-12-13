@@ -9,6 +9,9 @@ EnvironmentFile=%h/.config/claude-setup/daily-reflection.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=M=%h/claude-setup/modules/claude/daily-reflection
 Environment=S=%h/.local/state/claude-setup/reflection
+# Sundays: worker signals line (#107 step 6), only when
+# SIGNALS_ISSUE=OWNER/NAME#N is set; "-": never blocks the rest.
+ExecStart=-/bin/sh -c '[ -n "$SIGNALS_ISSUE" ] && [ "$(date +%%u)" = 7 ] || exit 0; T=$HOME/claude-setup/tools; L=$($T/report-worker-signals 7) && exec $T/secretary say "$SIGNALS_ISSUE" "Weekly: $L"'
 ExecStart=/usr/bin/python3 -I ${M}/run-daily-reflection.py ${REFLECTION_REPO}
 # One folder per day; post only after the run succeeded:
 ExecStart=/bin/sh -c 'exec /usr/bin/python3 -I "$M/post-daily-reflection.py" "$S/$(date +%%F)" "$REFLECTION_ISSUE"'

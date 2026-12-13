@@ -2507,3 +2507,25 @@ history files and the dated symlinks.
 - Gotcha: seeking an animation back from its active phase into its delay fires `animationend` ([CSS Animations 2, 5.1 Event dispatch](https://drafts.csswg.org/css-animations-2/#event-dispatch): active -> before). The app removes its `drop` class on that event, so one row (the one exactly at the end of its delay when paused) seemed never to fall. That looked like the bug the card describes, but it came from the test.
 - Fix: while seeking, add a capture listener on `window` that stops `animationend` before it reaches the app's listener on `document`.
 - Check: the #196 check in take-screenshots.py passes with the fix. With the old 5-row cap put back, it fails: 13 of 17 rows in view did not fall.
+
+## Lesson: secrets go on stdin, never argv (#187, 2026-12-13)
+- What: the app passes typed text (passwords) to `input-browser.py` as JSON on stdin. Command-line arguments are visible to every local user in `ps` and `/proc/PID/cmdline` ([proc(5)](https://man7.org/linux/man-pages/man5/proc.5.html), "cmdline"); stdin is not.
+- Pattern: log only what the user would not mind seeing (the length, the field type), never the value. Test it with a sentinel string: put a unique secret in, then grep the log, stdout, stderr and the HTTP reply for it.
+- Check: `test_input_browser.sh` "log never holds the typed text" and comms-app BT5; a mutant that passes the text in argv fails BT1.
+
+## Lesson: a tap must map to the frame the user saw (#187, 2026-12-13)
+- What: the live view polls a new frame every second. If the page swaps the image before the new one has loaded, or the remote page changes between frame and tap, the click lands on something else (worst case: a Buy button).
+- Pattern: send with every tap the URL and time of the frame on screen. The server refuses (409 "look again") when the frame is more than 3 s older than the newest or the URL changed. In the browser, swap the image only in the new image's `onload`.
+- Check: comms-app BT4 (stale or missing frame time -> 409); input-browser "tap on an old page: 4".
+
+## Lesson: `git apply` works outside a git repository (2026-12-13)
+- What: my working tree is not a git repo (decision 0025: code lives on the public repo). Merging a worker PR still needs its change in my tree. `gh pr diff N | git apply --check` then `git apply` works in a plain folder (seen here: PR 11 applied, files present; [git-apply docs](https://git-scm.com/docs/git-apply)).
+- Gotcha: `git status` afterwards fails ("not a git repository"); that is not a failed apply. Check the files instead.
+
+## Lesson: an optional systemd step: `ExecStart=-` (2026-12-13)
+- What: a `-` before the command path makes systemd ignore that command's failure ([systemd.service(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html), table "Special executable prefixes"). Used for a sweep step that must not stop the wake hook.
+- Gotcha: the failure is then silent; the step must log or alert on its own.
+
+## Lesson: modules that only exist in the container (2026-12-13)
+- What: `websockets` (used by control-browser.py) is installed in the browser image, not on the host. Code the app runs on the host must call into the container (`podman exec -i claude-browser python3 -I /opt/input-browser.py`), not import the module.
+- Check: tests use fakes for the page, so they pass on the host; the real path needs the container (open item: real click test).

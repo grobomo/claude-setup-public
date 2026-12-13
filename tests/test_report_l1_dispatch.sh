@@ -1,0 +1,42 @@
+#!/bin/bash
+# Tests for tools/report-l1-dispatch (fake L1 log).
+# shellcheck disable=SC2016,SC2034
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+S="$D/tools/report-l1-dispatch"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0; fail=0
+check() {
+  if eval "$2"; then pass=$((pass+1)); echo "PASS  $1"
+  else fail=$((fail+1)); echo "FAIL  $1"; echo "      out: $out"; fi
+}
+export L1_LOG="$T/l1.log"
+run() { out=$(python3 -I "$S" "$@" 2>&1); rc=$?; }
+now=$(date '+%Y-%m-%d %H:%M:%S CST')
+old=$(date -d '-3 days' '+%Y-%m-%d %H:%M:%S CST')
+e() { printf '{"at": "%s", "issue": "o/r#%s", "mode": "%s", %s}\n' "$@"; }
+{
+e "$now" 1 dispatch '"labelled": true, "reason": "ok"'
+e "$now" 2 dispatch '"labelled": false, "why": "L1: needs the user"'
+e "$now" 3 dispatch '"labelled": false, "why": "L1: needs the user"'
+e "$now" 4 dispatch '"labelled": false, "why": "label: gh failed"'
+e "$now" 5 dispatch '"labelled": false, "why": "say: outbox full"'
+e "$now" 6 triage '"posted": true'
+e "$old" 7 dispatch '"labelled": true, "reason": "ok"'
+echo 'not json'
+} > "$L1_LOG"
+run
+check "R1 counts today, triage and old skipped" '[ $rc = 0 ] && echo "$out" | grep -q "asked 5, labelled 1, no 2, errors 2"'
+check "R2 top no reason counted" 'echo "$out" | grep -q "no x2: L1: needs the user"'
+check "R3 labelled list" 'echo "$out" | grep -q "^labelled: #1$"'
+check "R4 label missing with fix" 'echo "$out" | grep -q "LABEL MISSING #4 .*gh issue edit 4 --add-label worker-ok"'
+check "R5 say error is not label missing" '! echo "$out" | grep -q "MISSING #5"'
+check "R9 errors not listed as no reasons" '! echo "$out" | grep -q "no x.*: \\(say\\|label\\):"'
+run --days 7
+check "R6 --days 7 includes old" 'echo "$out" | grep -q "asked 6, labelled 2" && echo "$out" | grep -q "^labelled: #1 #7$"'
+L1_LOG="$T/none" run
+check "R7 no log: zeros, rc 0" '[ $rc = 0 ] && echo "$out" | grep -q "asked 0"'
+run --days x
+check "R8 bad arg: rc 2" '[ $rc = 2 ]'
+echo "passed $pass, failed $fail"
+[ "$fail" = 0 ]

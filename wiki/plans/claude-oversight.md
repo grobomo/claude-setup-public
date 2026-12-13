@@ -49,7 +49,7 @@ Limit %: claude2 N / me N
 Verdict:
 ```
 5. Exam. Built 2026-12-12: `tools/run-worker-exam NAME` (tests: `tests/test_run_worker_exam.sh`, 10 checks; mutants: no test overlay, no new-file capture, no worktree cleanup, no folder for a new test). Items live in my home (`~/.local/share/claude-setup/worker-exam/items/`, mode 700), each a past card: base commit, fix commit, brief, hidden test files. The worker gets only the brief and a depth-1 copy of `base` (no remote, so the fix is not in its history); its diff comes back, the fix commit's tests go on top, and they decide. `--check NAME` proves an item discriminates (base fails, fix passes). 5 items: #186, #207, #212, #231 (find-the-cause) and #247 (follow a written interface, since its tests check exact names). Known limit: the worker can still browse the public repo on GitHub; its transcript (`~/exam/*.json` in its home) is kept to check. Results: `results/results.tsv` (pass, seconds, test line).
-6. Weekly signals line on #107; after 20 cards, compare the span prediction with the numbers. Tool: `tools/report-worker-signals [DAYS]` (v1: exam pass rate and minutes; card signals n/a until #239).
+6. Weekly signals line on #107; after 20 cards, compare the span prediction with the numbers. Tool: `tools/report-worker-signals [DAYS]` (v1: exam pass rate and minutes; card signals n/a until #239). Built 2026-12-13: posts every Sunday from daily-reflection.service when `SIGNALS_ISSUE` is set; first line posted by hand.
 
 ## Undo
 All of it is scripts and wiki pages in this repo; delete them. Nothing outside claude2's home changes.

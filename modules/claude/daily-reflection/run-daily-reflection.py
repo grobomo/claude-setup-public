@@ -21,6 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
 FACTS = os.path.join(HERE, "collect-issue-facts.py")
 ASKS = os.path.join(ROOT, "tools", "report-ask-answers")
+DISP = os.path.join(ROOT, "tools", "report-l1-dispatch")
 RCA = os.path.join(ROOT, "wiki", "rca")
 LESSONS = os.path.join(ROOT, "wiki", "lessons.md")
 HOOKLOG = os.path.expanduser("~/.cache/claude-setup/work-hooks.log")
@@ -40,7 +41,8 @@ PATTERNS = (
     "(issue counts, column times), rca/ (new root-cause analyses),"
     " lessons-new.md (new lessons), stop-loops.txt (Stop-hook "
     "blocks per session), ask-answers.txt (how the user answered "
-    "questions). Stop-hook blocks are the normal nudge that keeps"
+    "questions), l1-dispatch.txt (which cards L1 let workers "
+    "take, refusals, errors). Stop-hook blocks are the normal nudge that keeps"
     " the agent working; stop-loops.txt lists only bursts, which "
     "may mean the agent was stuck. The project repo is at "
     + os.path.abspath(ROOT) + " (read-only for you): read the "
@@ -117,6 +119,9 @@ def gather(repo, days, out, now, runner=run):
     r = runner([ASKS, "--days", str(days)], timeout=300)
     write(out, "ask-answers.txt", r.stdout if r.returncode == 0
           else "report-ask-answers failed: " + r.stderr[:200])
+    r = runner([DISP, "--days", str(days)], timeout=60)
+    write(out, "l1-dispatch.txt", r.stdout if r.returncode == 0
+          else "report-l1-dispatch failed: " + r.stderr[:200])
     since = now - datetime.timedelta(days=days)
     os.makedirs(os.path.join(out, "rca"), exist_ok=True)
     for f in glob.glob(os.path.join(RCA, "*.md")):
