@@ -2207,7 +2207,7 @@ function pin(){if(PIN&&PIN.isConnected)$("box").scrollTop+=PIN.getBoundingClient
 ["touchstart","wheel","pointerdown","keydown"].forEach(function(e){$("box").addEventListener(e,function(){PIN=null},{passive:true})});
 $("comments").addEventListener("load",pin,true);
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
-function open_(n,t,st){seen(n);if(n!=cur||t!==undefined)UNR=unr(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
+function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").textContent="";$("ms").textContent="";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
