@@ -2627,3 +2627,11 @@ history files and the dated symlinks.
 **Lesson (#238): a "convenient default" identity is an open door.** With no names file, the comms app called every device "user1", so any VPN device could edit the user's messages. Unknown must mean the least-trusted name ("guest"), and the guest check goes before any API call. Then give the test environment its own explicit map (127.0.0.1=user1) so old tests keep their meaning instead of leaning on the default.
 
 **Lesson (#238): check a backup against the scanner before adding it.** The names files hold names and private addresses; adding them to the scanned config list would have made the full scan block the WHOLE nightly snapshot (exit 3). Run the scanner on the candidate file first (count hits only, never print them), then pick the matching section (here: secrets-only, like the private wiki).
+
+**Lesson (#275): a refusal the user can't see is a broken button.** Resume refused while a ship ran, but wrote the reason only to stderr, which the app never reads. The user tapped Resume twice and saw nothing happen. Every outcome of an action started from the app, refusals included, must go where the app looks (here, the status file). Better still, don't refuse: queue the action and say so ("resume queued").
+
+**Lesson (#275): an emergency stop must not outlive the emergency.** A Stop-all set a switch that only a human could clear, and its Resume path had a gap. A worker sat idle for over an hour. Any kill switch needs a tested way back, and an alarm when it has been on a long time.
+
+**Lesson (#238): tightening a default breaks the test fixtures that relied on it.** After names failed closed, the screenshot run had no names map, so its browser became a guest and every edit got a 400. When a change removes a default, grep the test setups for places that leaned on it.
+
+**Lesson (#274): read `$?` right after the command.** A `$?` inside a check string that runs later (eval) reads the exit code of whatever ran last, not the command under test. Capture `rc=$?` on the same line.

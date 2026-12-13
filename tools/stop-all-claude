@@ -20,13 +20,15 @@ Stop, in this order (so nothing restarts in between):
 Each step's result goes to STATE/stop-all.status (JSON) and stdout.
 Exit 1 if a check fails (a leftover leader, or the lock still held).
 
---resume: refuse while a ship runs; remove STOP-ALL, clear
+--resume: remove STOP-ALL at once (a stop still waiting on a
+ship then stands down), clear
 ALERT-claude-work, write STATE/RESUME (start-claude-work tags that
-start "resume", not counted toward MAX_STARTS), then start
+start "resume", not counted toward MAX_STARTS), then (after a
+running ship ends, up to RESUME_WAIT, 3600 s) start
 claude-work.service once.
 
 Env (tests): STATE_DIR, ROUTE_CMD, TMUX_SOCKET, WORK_SESSION,
-SYSTEMCTL, CLAUDE_LOCK, SHIP_WAIT, PROC (/proc), STEP_SLEEP.
+SYSTEMCTL, CLAUDE_LOCK, SHIP_WAIT, RESUME_WAIT, PROC (/proc), STEP_SLEEP.
 """
 import fcntl
 import json
@@ -163,6 +165,9 @@ def stop(by):
         if not wait_for(lambda: not ships(), int(env("SHIP_WAIT", "600")), step):
             status("failed", "ship still running after SHIP_WAIT; Claude not stopped", by)
             return 1
+    if not os.path.exists(STOP):  # #275: Resume pressed meanwhile
+        status("resumed", "Resume pressed during the wait; Claude kept", by)
+        return 0
     # last status before the scope stop: if this tool runs inside
     # my session, the next lines may be its last
     status("stopping", "workers stopped; stopping Claude's session", by)
@@ -176,14 +181,21 @@ def stop(by):
 
 
 def resume(by):
-    if ships():
-        print("a ship is running; not resuming yet", file=sys.stderr)
-        return 1
+    # #275: the switch goes at once (workers may start; a ship does
+    # not touch them). Only starting my session waits for the ship.
     for p in (STOP, os.path.join(STATE, "ALERT-claude-work")):
         try:
             os.remove(p)
         except FileNotFoundError:
             pass
+    if ships():
+        status("resume queued", "switch removed, workers may start; "
+               "Claude starts when the running ship ends", by)
+        step = float(env("STEP_SLEEP", "2"))
+        if not wait_for(lambda: not ships(), int(env("RESUME_WAIT", "3600")), step):
+            status("failed", "resume: ship still running after RESUME_WAIT; "
+                   "switch is off, Claude not started; tap Resume again", by)
+            return 1
     with open(os.path.join(STATE, "RESUME"), "w") as f:
         f.write(f"{now()} by {by}\n")
     rc, out = systemctl("start", "--no-block", "claude-work.service")

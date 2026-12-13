@@ -61,8 +61,19 @@ chk "A9 lock still held -> failed, exit 1" '[ $RC = 1 ] && [ "$(st)" = "failed c
 reset; : >"$STATE_DIR/STOP-ALL"; : >"$STATE_DIR/ALERT-claude-work"; run --resume --by phone
 chk "R1 resume: switch+alert gone, RESUME written" '[ $RC = 0 ] && [ ! -e "$STATE_DIR/STOP-ALL" ] && [ ! -e "$STATE_DIR/ALERT-claude-work" ] && [ -e "$STATE_DIR/RESUME" ]'
 chk "R2 resume starts claude-work once" '[ "$LOG" = "sysctl start --no-block claude-work.service" ] && [ "$(st)" = "resumed phone" ]'
-reset; : >"$STATE_DIR/STOP-ALL"; proc 79 /usr/bin/python3 -I /x/tools/ship; run --resume
-chk "R3 resume refused while a ship runs" '[ $RC = 1 ] && [ -e "$STATE_DIR/STOP-ALL" ] && [ -z "$LOG" ]'
+# #275: Resume during a ship is queued, not refused
+reset; : >"$STATE_DIR/STOP-ALL"; proc 79 /usr/bin/python3 -I /x/tools/ship
+(sleep 0.4; [ -e "$STATE_DIR/STOP-ALL" ] && echo on >"$T/mid"; [ -e "$T/log" ] && echo started >>"$T/mid"; rm -rf "$T/proc/79") &
+run --resume --by phone; wait
+chk "R3 resume during ship: switch off at once" '[ ! -e "$T/mid" ] && [ $RC = 0 ]'
+chk "R3b queued, then starts claude-work after ship" '[[ $OUT == *"resume queued"* ]] && [ "$LOG" = "sysctl start --no-block claude-work.service" ] && [ "$(st)" = "resumed phone" ]'
+reset; : >"$STATE_DIR/STOP-ALL"; proc 79 /usr/bin/python3 -I /x/tools/ship; RESUME_WAIT=1 run --resume
+chk "R3c ship outlasts RESUME_WAIT -> failed, switch off, no start" '[ $RC = 1 ] && [ ! -e "$STATE_DIR/STOP-ALL" ] && [ -z "$LOG" ] && [[ $OUT == *"tap Resume again"* ]]'
+# #275: a stop waiting on a ship stands down after Resume
+reset; proc 79 /usr/bin/python3 -I /x/tools/ship
+(sleep 0.4; rm -f "$STATE_DIR/STOP-ALL"; sleep 0.2; rm -rf "$T/proc/79") &
+SHIP_WAIT=5 run; wait
+chk "A10 Resume during stop's ship wait -> Claude kept" '[ $RC = 0 ] && alive && [ "$(st)" = "resumed cli" ] && [[ $LOG != *"scope"* ]]'
 reset; : >"$STATE_DIR/STOP-ALL"; echo 5 >"$T/sys.rc"; run --resume
 chk "R4 start fails -> failed, exit 1" '[ $RC = 1 ] && [ "$(st)" = "failed cli" ]'
 # args
