@@ -2501,3 +2501,9 @@ history files and the dated symlinks.
 - What: wake test 18 wrote the call order to `$T/order`. The fake board already writes `$T/order`, so both wrote to one file and the test failed for the wrong reason.
 - Fix: grep the test file for a temp name before using it (`grep -n '\$T/order'`); pick a unique one (`$T/wo`).
 - Check: the new case fails only under its own mutation.
+
+## Lesson: step CSS animations by seeking, but block animationend (#196, 2026-12-13)
+- What: to check a refresh animation frame by frame (10 fps) without a video recorder or ffmpeg, pause every animation (`document.getAnimations()`, `pause()`) and set `currentTime` to 0, 100, 200 ms, taking a screenshot at each step. It is exact and needs nothing new installed.
+- Gotcha: seeking an animation back from its active phase into its delay fires `animationend` ([CSS Animations 2, 5.1 Event dispatch](https://drafts.csswg.org/css-animations-2/#event-dispatch): active -> before). The app removes its `drop` class on that event, so one row (the one exactly at the end of its delay when paused) seemed never to fall. That looked like the bug the card describes, but it came from the test.
+- Fix: while seeking, add a capture listener on `window` that stops `animationend` before it reaches the app's listener on `document`.
+- Check: the #196 check in take-screenshots.py passes with the fix. With the old 5-row cap put back, it fails: 13 of 17 rows in view did not fall.

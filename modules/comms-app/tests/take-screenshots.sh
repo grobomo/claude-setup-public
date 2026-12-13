@@ -45,7 +45,7 @@ case "$1" in --resume) rm -f "$STATE_DIR/STOP-ALL"; s=resumed ;;
 printf '{"state":"%s","detail":"x"}' "$s" > "$STATE_DIR/stop-all.status"
 X
 chmod +x "$T/stopall"; export STOP_ALL_CMD=$T/stopall
-export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q
+export GH_MANY=$T/many GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q
 export BIND=127.0.0.1 PORT=18090 CLAUDE_BIN=/bin/false SECRETARY=/bin/false
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!
 for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:18090/ && break; sleep 0.3; done
