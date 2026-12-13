@@ -2038,7 +2038,9 @@ body.conv #box{inset:var(--hh,2.6em) 0 0 0;border-radius:0;animation:slidein .25
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
 .drop{animation:drop .4s ease-in backwards}
 @keyframes drop{from{transform:translateY(-100vh)}75%{transform:none}87%{transform:translateY(-.25em)}to{transform:none}}
-@media (prefers-reduced-motion:reduce){.drop{animation:none}}
+/* #133 v7: search bar: heavier, bigger bounce */#sbar.drop{animation:dropbig .55s ease-in backwards}
+@keyframes dropbig{from{transform:translateY(-100vh)}60%{transform:none;animation-timing-function:ease-out}74%{transform:translateY(-.9em);animation-timing-function:ease-in}87%{transform:none;animation-timing-function:ease-out}94%{transform:translateY(-.25em);animation-timing-function:ease-in}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.drop,#sbar.drop{animation:none}}
 body.conv #close{float:left;border:0;background:none;font-size:1.8em;line-height:.8;padding:0 .5em 0 0;color:#2f7cf6}
 body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:1.1em;padding:.45em .8em;margin:.35em 0;margin-left:auto;background:#2f7cf6;color:#fff}
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
@@ -2093,9 +2095,12 @@ function usage(){cstat();fetch("api/usage").then(function(r){return r.json()}).t
 function approve(){fetch("api/approvals").then(function(r){return r.json()}).then(function(d){var A=$("approve");A.textContent="";
  d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)})}).catch(function(){})}
 function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "api/list"+(a.length?"?"+a.join("&"):"")}
-function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&!fresh)show(JSON.parse(c));
- fetch(lq(fresh)).then(function(r){return r.json()}).then(function(d){
- localStorage.setItem("list",JSON.stringify(d));show(d);if(fresh)drop()})}
+// #133 v7: a refresh drops at once (the saved list, not after the
+// fetch); fresh data that differs is drawn and drop(t) carries on
+// mid-fall (same data: no redraw, no restart; as live()).
+function load(fresh){usage();approve();var c=localStorage.getItem("list"),t=performance.now();if(c&&(!fresh||!$("list").children.length))show(JSON.parse(c));if(fresh)drop(t);
+ fetch(lq(fresh)).then(function(r){return r.json()}).then(function(d){var j=JSON.stringify(d);
+ localStorage.setItem("list",j);if(!fresh||j!=c){show(d);if(fresh)drop(t)}})}
 // #133: fresh list drops in from above, bottom card first.
 // Only what is on screen falls; rows off screen stay put. v2: the
 // user saw all 20-30 cards slide by "like scrolling". v5 (#196):
@@ -2103,16 +2108,18 @@ function load(fresh){usage();approve();var c=localStorage.getItem("list");if(c&&
 // scrolled down); total stagger kept under 0.6 s. v6: the user
 // sees ~8 rows and wants 10 falling: rows just below the screen
 // join until 10 cards (not group headers) fall; they start on
-// screen (-100vh) and fall out of view.
-function drop(){var k=function(i){return [].slice.call($(i).children)},A=[$("usage"),$("cstat"),$("ubar")].concat(k("nowl"),k("pins"),k("list")),L=[],h=innerHeight,c=0;
+// screen (-100vh) and fall out of view. v7: the search bar falls
+// last with a heavier bounce; t = tap time: delays shift back by
+// the time gone (negative = already falling), rows done are skipped.
+function drop(t){var k=function(i){return [].slice.call($(i).children)},A=[$("usage"),$("sbar"),$("cstat"),$("ubar")].concat(k("nowl"),k("pins"),k("list")),L=[],h=innerHeight,c=0,g=Math.round(performance.now()-t);
  A.forEach(function(e){e.classList.remove("drop");e.style.animationDelay="";var r=e.getBoundingClientRect();
  if(r.height&&r.bottom>0&&(r.top<h||c<10)){L.push(e);if(e.tagName=="LI"&&e.className!="grp")c++}});
- for(var i=0,n=L.length,d=Math.min(60,600/n);i<n;i++){void L[i].offsetWidth;
- L[i].style.animationDelay=Math.round((n-1-i)*d)+"ms";L[i].classList.add("drop")}}
+ for(var i=0,n=L.length,d=Math.min(60,600/n),w;i<n;i++){w=Math.round((n-1-i)*d)-g;
+ if(w<=-(L[i].id=="sbar"?550:400))continue;void L[i].offsetWidth;L[i].style.animationDelay=w+"ms";L[i].classList.add("drop")}}
 // #133 v3: lighter (.4s, small bounce); v4: 60ms apart, Now and
 // pinned rows fall too. Drop the class
 // when done: a row shown again by search would replay it.
-document.addEventListener("animationend",function(e){if(e.animationName=="drop")e.target.classList.remove("drop")});
+document.addEventListener("animationend",function(e){if(/^drop/.test(e.animationName))e.target.classList.remove("drop")});
 // #127: opening (or leaving) an issue marks Claude's newest comment seen
 function seen(n){(JSON.parse(localStorage.getItem("list")||"[]")).forEach(function(i){if(i.n==n)localStorage.setItem("seen"+n,String(i.lc))})}
 // #218: a card answered here leaves "Needs you" at once; the board
