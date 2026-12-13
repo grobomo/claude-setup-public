@@ -1,5 +1,5 @@
 #!/bin/sh
-# install-heartbeat.sh v2
+# install-heartbeat.sh v3
 # Installs the server heartbeat (card #46): a timer that updates one
 # GitHub issue every 15 min. The check runs on GitHub
 # (.github/workflows/check-heartbeat.yml in the same repo: your PUBLIC
@@ -11,9 +11,11 @@
 # Steps: checks gh login and `systemctl --user`; creates the labels
 # `heartbeat` and `server-down`; finds or creates the heartbeat issue;
 # saves repo + issue number to ~/.config/claude-setup/heartbeat.env;
-# enables the timer; sends one heartbeat now.
+# enables the timer and the on-server manager-session alarm (#304);
+# sends one heartbeat now.
 # Undo:
 #   systemctl --user disable --now send-heartbeat.timer
+#   systemctl --user disable --now check-manager-session.timer
 # Screen text fits a 38-character-wide phone screen.
 set -eu
 LINE="======================================"
@@ -41,7 +43,7 @@ box "STEP 1 of 3: LABELS AND ISSUE"
 "$GH" label create secretary-down -R "$REPO" --force \
   -c D93F0B -d "Opened by check-heartbeat: queue stalled" >/dev/null
 "$GH" label create claude-stuck -R "$REPO" --force \
-  -c FBCA04 -d "Opened by check-heartbeat: Claude not answering" >/dev/null
+  -c FBCA04 -d "Claude not answering, or manager session gone" >/dev/null
 # Only an issue written by the repo owner counts (public repos: anyone
 # can open issues; check-heartbeat.py applies the same rule).
 N=$("$GH" api "repos/$REPO/issues?labels=heartbeat&state=open&per_page=10" \
@@ -60,11 +62,16 @@ mkdir -p "$HOME/.config/claude-setup" "$HOME/.config/systemd/user"
 printf 'HEARTBEAT_REPO=%s\nHEARTBEAT_ISSUE=%s\nHEARTBEAT_WORKFLOW=check-heartbeat.yml\n' \
   "$REPO" "$N" > "$HOME/.config/claude-setup/heartbeat.env"
 cp "$HERE/send-heartbeat.service" "$HERE/send-heartbeat.timer" \
+  "$HERE/check-manager-session.service" \
+  "$HERE/check-manager-session.timer" \
   "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 systemctl --user enable --now send-heartbeat.timer >/dev/null 2>&1 \
   || fail "Could not enable the timer."
 echo "timer enabled (every 15 min)"
+systemctl --user enable --now check-manager-session.timer \
+  >/dev/null 2>&1 || fail "Could not enable" "check-manager-session.timer"
+echo "manager alarm on (every 5 min)"
 
 box "STEP 3 of 3: FIRST HEARTBEAT"
 systemctl --user start send-heartbeat.service \

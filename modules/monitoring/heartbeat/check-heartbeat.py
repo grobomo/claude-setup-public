@@ -28,6 +28,7 @@ STUCK_MIN = int(os.environ.get("STUCK_MAX_MIN", "120")) * 60
 LOGIN_WARN = int(os.environ.get("LOGIN_WARN_DAYS", "3")) * 86400
 NOW = int(os.environ.get("NOW") or time.time())
 WHO = os.environ.get("NOTIFY_LOGIN", "").strip()
+MANAGER_MARK = "<!-- manager-session-alarm -->"  # check-manager-session.py
 
 
 def api(path, *args):
@@ -50,7 +51,9 @@ def alert(label, bad, title, text, mins, lim, unit="min"):
                 "-f", f"labels[]={label}", *(["-f", f"assignees[]={WHO}"] if WHO else []))
         print(f"{label}: opened alert #{a['number']}")
     elif not bad:
-        for al in open_:
+        # The server's own manager-session alarm (#304) shares the
+        # claude-stuck label; only check-manager-session may close it.
+        for al in [x for x in open_ if MANAGER_MARK not in (x.get("body") or "")]:
             api(f"repos/{REPO}/issues/{al['number']}/comments", "-X", "POST",
                 "-f", "body=Recovered. Closing." if unit != "min" else f"body=Recovered ({mins} min old). Closing.")
             api(f"repos/{REPO}/issues/{al['number']}", "-X", "PATCH", "-f", "state=closed")
