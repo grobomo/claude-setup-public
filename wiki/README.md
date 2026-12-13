@@ -41,6 +41,7 @@ How the setup works today, in five points:
 - [Lessons (training manual)](lessons.md)
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
+- [Glossary: names and levels L1-L4](glossary.md)
 - [TODO: moved to the project board](todo.md)
 - [Ideas and future projects](ideas.md)
 - [Root cause analyses: one page per bug](rca/README.md)
@@ -69,6 +70,8 @@ How the setup works today, in five points:
 Decisions
 
 Names: older records and plans say "sudo window". Since [0030](decisions/0030-gsu-run-only.md) Claude never holds sudo; the same tool is called "gsu run" (#227). Those records stay as written (history).
+
+Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 receptionist, L3 workers, L4 manager; [glossary](glossary.md)). Older records keep "L1".
 
 - [0001 Work from GitHub issues, unattended](decisions/0001-github-issues-workflow.md)
 - [0002 A script installs the prerequisites](decisions/0002-prereqs-script.md)
@@ -117,7 +120,7 @@ Names: older records and plans say "sudo window". Since [0030](decisions/0030-gs
 - [0045: The user presses the final Buy button (#187)](decisions/0045-user-presses-buy.md) -- accepted
 - [0046: Private CA root key is made on the phone (#183)](decisions/0046-root-key-on-phone.md) -- accepted
 - [0047: Video frames: RPM Fusion ffmpeg in a container (#229)](decisions/0047-video-frames-container.md) -- accepted
-- [0048: L1 dispatches worker cards, I check afterwards (#264)](decisions/0048-l1-dispatches-worker-cards.md) -- accepted
+- [0048: L1 dispatches worker cards, I check afterwards (#264)](decisions/0048-l1-dispatches-worker-cards.md) -- accepted (L1 = now L2)
 - [0049: tap a link for Open / Summarize / Copy (#220)](decisions/0049-link-tap-menu.md) -- accepted
 - [0050: workers plan their own cards (#275)](decisions/0050-workers-plan-their-own-cards.md) -- accepted, supersedes the 0048 start gate
 - [0051: worker alarm reads the router heartbeat (#275)](decisions/0051-alarm-reads-router-heartbeat.md) -- accepted, changes the idle-alarm plan
@@ -176,7 +179,7 @@ Plans
 - [Private wiki pages (#69 part 2)](plans/private-wiki-pages.md) -- done
 - [Fresh session before idle (#78 step 4)](plans/fresh-session-before-idle.md) -- built
 - [Agent firewall between agents (#83)](plans/agent-firewall.md) -- built
-- [L1 support agent (#172)](plans/l1-support-agent.md) -- built
+- [L1 support agent (#172)](plans/l1-support-agent.md) -- built (L1 = now L2)
 - [Secure bulk VPN onboarding (#169)](plans/secure-bulk-vpn-onboarding.md) -- future plan
 - [Receptionist relays updates (#80)](plans/receptionist-relay.md) -- built
 - [VPN address + friendly name (#89)](plans/vpn-address-and-name.md) -- proposed
@@ -202,8 +205,8 @@ Plans
 - [Route cards to workers (#239)](plans/route-cards-to-workers.md) -- triage label worker-ok; secretary starts idle workers
 - [More workers: claude3/4, manager role (#262)](plans/more-workers.md) -- 2 new worker users, max 2 running, I only review
 - [Stop all button (#250)](plans/stop-all.md) -- one tap stops every Claude; Resume to restart
-- [L1 does the repeated triage steps (#240)](plans/l1-auto-triage.md) -- draft: priority, worker briefs, wiki-first answers
-- [L1 dispatches cards to workers (#239, #264)](plans/l1-dispatch.md) -- step 1 built: shared deny check, Brief in route-start
+- [L1 does the repeated triage steps (#240)](plans/l1-auto-triage.md) -- (L1 = now L2) draft: priority, worker briefs, wiki-first answers
+- [L1 dispatches cards to workers (#239, #264)](plans/l1-dispatch.md) -- (L1 = now L2) step 1 built: shared deny check, Brief in route-start
 - [Security guard (#258)](plans/security-guard.md) -- config manifest, drift check, hash-chained log; flag only
 - [Schedule calendar view (#237)](plans/schedule-calendar-view.md) -- zoom views 5 min to a year; run times from systemd-analyze
 - [Receptionist chat pictures (#243)](plans/receptionist-chat-pictures.md) -- paste pictures; Haiku reads them; linked on hand-over
@@ -234,6 +237,7 @@ Plans
 - [Browser live view (#187)](plans/browser-live-view.md) -- done 2026-12-12
 - [UI tokens: one style for all pages (#217)](plans/ui-tokens.md) -- proposed
 - [Summarize a link on long press (#220)](plans/summarize-link.md) -- built (tap menu)
+- [Rename levels to L1-L4 by model size (#267)](plans/level-rename.md) -- phase 1 built: words and marker; phase 2 (ids) later
 - [Rename sudo window to gsu run (#227)](plans/gsu-run-rename.md) -- phase 1 and index note done; phase 2 waits for the user
 - [Issue process alignment (#245)](plans/issue-process-alignment.md) -- proposed
 - [Sell as a product (#235)](plans/sell-as-product.md) -- proposed

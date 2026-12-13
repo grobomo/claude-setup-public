@@ -1050,6 +1050,7 @@ assert it[1]['title']=='seven' and it[1]['line']=='Verify: tap it' and it[0]['li
 m.feed_read([{'n':7,'id':4}]); assert [c['n'] for c in m.feed_items()['items']]==[8]
 m.feed_read([{'n':7,'id':2}]); assert [(c['n'],c['count']) for c in m.feed_items()['items']]==[(8,1),(7,1)]  # Undo
 open(m.feed_path(),'w').write('{bad'); assert m.feed_items()['items']==[]  # bad file: new baseline
+assert [m.feed_first_line('[L%d] Brief: x' % k) for k in (1, 2)]==['Brief: x']*2  # #267
 print('ok')
 PY
 out=$(STATE_DIR=$T/fd/st SECRETARY_DB=$T/fd/st/s.db COMMS_REPO=o/r python3 -I "$T/fd/t.py" "$S" 2>&1)

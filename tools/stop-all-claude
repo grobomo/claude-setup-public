@@ -6,7 +6,7 @@ usage: stop-all-claude [--resume] [--by WHO]
 Stop, in this order (so nothing restarts in between):
   1. write STATE/STOP-ALL (who, when). Every starter checks it and
      exits early: claude-wake, start-claude-work, the router and
-     route-start, L1 in run-secretary, the daily reflection, and the
+     route-start, L2 in run-secretary, the daily reflection, and the
      comms-app chat. It never expires.
   2. stop every worker: route-cards-to-workers --stop-all (waits up
      to 150 s for a running route), then check that no

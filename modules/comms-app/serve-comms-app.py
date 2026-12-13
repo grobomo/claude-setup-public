@@ -1862,7 +1862,7 @@ def feed_group(body):
 
 def feed_first_line(body):
     for l in (body or "").splitlines():
-        l = re.sub(r"<!--.*?-->|^\[claude\]\s*|^\[L1\]\s*", "", l).strip()
+        l = re.sub(r"<!--.*?-->|^\[claude\]\s*|^\[L[12]\]\s*", "", l).strip()
         if l:
             return l[:200]
     return ""

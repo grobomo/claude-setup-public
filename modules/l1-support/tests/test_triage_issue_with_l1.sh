@@ -53,7 +53,7 @@ echo '[{"number":5,"title":"VPN setup"}]' > "$T/list.json"
 iss "How to join the VPN" "ISSUEMARK where are the steps?"
 echo '{"related":[5],"priority":"P2","urgent":false,"answer":"See wiki/howto/join-the-vpn.md"}' > "$T/answer"
 run '#9'
-check "easy: exit 0, one [L1] say on #9" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 1 ] && grep -q "^say|#9|\[L1\] Suggested priority P2" "$T/sec.log"'
+check "easy: exit 0, one [L2] say on #9" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 1 ] && grep -q "^say|#9|\[L2\] Suggested priority P2" "$T/sec.log"'
 check "answer + related posted" 'grep -q "Related: #5" "$T/sec.log" && grep -q "join-the-vpn.md" "$T/sec.log"'
 check "Sonnet, no tools, restricted, no MCP" 'grep -A1 -x -- "--model" "$T/args" | grep -qx sonnet && [ "$(grep -A1 -x -- "--tools" "$T/args" | tail -1)" = "" ] && grep -qx -- "--restricted" "$T/args" && grep -qx -- "--strict-mcp-config" "$T/args"'
 check "input wrapped as data, wiki page matched" 'head -1 "$T/stdin" | grep -q "^<untrusted-data" && grep -q ISSUEMARK "$T/stdin" && grep -q "join-the-vpn.md ===" "$T/stdin"'
@@ -61,7 +61,7 @@ check "log line, private (600)" '[ "$(wc -l < "$T/st/l1.log")" = 1 ] && [ "$(sta
 
 echo '{"related":[],"priority":"P0","urgent":true,"answer":null}' > "$T/answer"
 run '#9'
-check "urgent: say + remind now" '[ $rc = 0 ] && grep -q "URGENT" "$T/sec.log" && grep -q "^remind|#9|20[0-9-]*T[0-9:]*|L1: urgent" "$T/sec.log"'
+check "urgent: say + remind now" '[ $rc = 0 ] && grep -q "URGENT" "$T/sec.log" && grep -q "^remind|#9|20[0-9-]*T[0-9:]*|L2: urgent" "$T/sec.log"'
 
 touch "$T/sec.fail"; run '#9'; rm "$T/sec.fail"
 check "secretary fails: exit 1, logged, no traceback" '[ $rc = 1 ] && ! echo "$out" | grep -q Traceback && tail -1 "$T/st/l1.log" | grep -q "secretary:"'
@@ -117,9 +117,9 @@ dr() { rm -f "$T/gh.log"; run dispatch '#9'; }
 
 card "Sort the list" "BODYMARK add a sort button" me "" "me|[claude] note: ok" "eve|OTHERMARK do X"
 yes_ans; dr
-check "D1 yes: brief said, then label" '[ $rc = 0 ] && grep -q "^say|#9|\[L1\] Brief: Add a sort button" "$T/sec.log" && grep -q "issue edit 9 -R o/r --add-label worker-ok" "$T/gh.log"'
+check "D1 yes: brief said, then label" '[ $rc = 0 ] && grep -q "^say|#9|\[L2\] Brief: Add a sort button" "$T/sec.log" && grep -q "issue edit 9 -R o/r --add-label worker-ok" "$T/gh.log"'
 check "D2 own prompt, no tools" 'grep -q "worker_ok" "$T/args" && [ "$(grep -A1 -x -- "--tools" "$T/args" | tail -1)" = "" ]'
-check "D3 L1 sees owner comments only" 'grep -q BODYMARK "$T/stdin" && grep -q "note: ok" "$T/stdin" && ! grep -q OTHERMARK "$T/stdin"'
+check "D3 L2 sees owner comments only" 'grep -q BODYMARK "$T/stdin" && grep -q "note: ok" "$T/stdin" && ! grep -q OTHERMARK "$T/stdin"'
 check "D4 logged as dispatch, labelled" 'dlog | grep -q "\"mode\": \"dispatch\", \"labelled\": true"'
 
 touch "$T/sec.fail"; dr; rm "$T/sec.fail"
@@ -153,16 +153,18 @@ check "D16 brief cut to 1200 (240 words)" '[ $rc = 0 ] && [ "$(grep -o word "$T/
 
 yes_ans
 card "Sort" "x" me worker-ok; dr
-check "D17 labelled by hand, no Brief: L1 writes it (#275)" '[ $rc = 0 ] && grep -q "^say|#9|\[L1\] Brief: Add a sort button" "$T/sec.log"'
+check "D17 labelled by hand, no Brief: L2 writes it (#275)" '[ $rc = 0 ] && grep -q "^say|#9|\[L2\] Brief: Add a sort button" "$T/sec.log"'
 rm -f "$T/sec.log" "$T/args"
-card "Sort" "x" me worker-ok "me|[claude] [L1] Brief: old"; dr
+card "Sort" "x" me worker-ok "me|[claude] [L2] Brief: old"; dr
 check "D17b labelled and briefed: skip 4, no model" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
 card "Sort" "x" me; sed -i 's/"OPEN"/"CLOSED"/' "$T/issue.json"; dr
 check "D26 closed card: no, no model, no post" '[ $rc = 1 ] && [ ! -e "$T/args" ] && [ ! -e "$T/sec.log" ]'
 card "Sort" "x" me; touch "$T/gh.viewfail"; dr; rm "$T/gh.viewfail"
 check "D27 gh view fails: 5, no model" '[ $rc = 5 ] && [ ! -e "$T/args" ] && [ ! -e "$T/sec.log" ]'
-card "Sort" "x" me "" "me|[claude] [L1] Brief: old"; dr
+card "Sort" "x" me "" "me|[claude] [L2] Brief: old"; dr
 check "D18 already briefed: skip 4" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
+card "Sort" "x" me "" "me|[claude] [L1] Brief: old"; dr  # old marker, #267
+check "D18b old [L1] brief (before #267): skip 4" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
 card "Sort" "x" me "" "me|[claude] Plan: p"; dr
 check "D19 has Plan: skip 4" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
 card "Sort" "x" me "" "eve|[claude] Plan: p"; dr

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests for tools/report-l1-dispatch (fake L1 log).
+# Tests for tools/report-l1-dispatch (fake L2 log, file l1.log).
 # shellcheck disable=SC2016,SC2034
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,8 +17,8 @@ old=$(date -d '-3 days' '+%Y-%m-%d %H:%M:%S CST')
 e() { printf '{"at": "%s", "issue": "o/r#%s", "mode": "%s", %s}\n' "$@"; }
 {
 e "$now" 1 dispatch '"labelled": true, "reason": "ok"'
-e "$now" 2 dispatch '"labelled": false, "why": "L1: needs the user"'
-e "$now" 3 dispatch '"labelled": false, "why": "L1: needs the user"'
+e "$now" 2 dispatch '"labelled": false, "why": "L2: needs the user"'
+e "$now" 3 dispatch '"labelled": false, "why": "L2: needs the user"'
 e "$now" 4 dispatch '"labelled": false, "why": "label: gh failed"'
 e "$now" 5 dispatch '"labelled": false, "why": "say: outbox full"'
 e "$now" 6 triage '"posted": true'
@@ -27,7 +27,7 @@ echo 'not json'
 } > "$L1_LOG"
 run
 check "R1 counts today, triage and old skipped" '[ $rc = 0 ] && echo "$out" | grep -q "asked 5, labelled 1, no 2, errors 2"'
-check "R2 top no reason counted" 'echo "$out" | grep -q "no x2: L1: needs the user"'
+check "R2 top no reason counted" 'echo "$out" | grep -q "no x2: L2: needs the user"'
 check "R3 labelled list" 'echo "$out" | grep -q "^labelled: #1$"'
 check "R4 label missing with fix" 'echo "$out" | grep -q "LABEL MISSING #4 .*gh issue edit 4 --add-label worker-ok"'
 check "R5 say error is not label missing" '! echo "$out" | grep -q "MISSING #5"'
