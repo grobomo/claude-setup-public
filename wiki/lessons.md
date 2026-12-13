@@ -2332,3 +2332,7 @@ A bind mount with `:Z,U` gave the folder to the container user's sub-uid but kep
 ## A new file is a tree edit too (#233)
 
 **Lesson:** I wrote a new plan file while a ship was running. The ship checks the plan gate at the start, but the push copies the tree at push time, so a file written in between can go out untested. This time the ship had already chosen its 2 files, so nothing leaked. Rule: no repo writes of any kind, including new files, until the ship's output says it pushed. Check: the ship log's "changed:" list matches what you meant to ship.
+
+## Whole-page string checks break on every insert (#233)
+
+**Lesson:** Adding the Updates bell and view failed 6 old checks (SR2, CS2, RE6-8). They pinned long exact runs of markup, so any new element in between broke them, even though nothing they cared about changed. When a check fails after an insert, first ask "did the behaviour break, or only the pinned string?", then pin the new markup on purpose. Also: the app's CSS is served at /app.css, not inside the page, so a CSS check against the page HTML can never pass. Check: `curl -s $U/app.css | grep -c RULE`.

@@ -14,6 +14,25 @@ printf '#1 [Next] old next\n#2 [Waiting on user] needs you\n#4 [Now] P0 next\n' 
 printf "%s,31.0,41.0,0\n" "$(date +%s)" > "$T/st/usage-limits.csv"  # #114
 # #234: 120 old recents (named in chat) so the scroll reaches the 100 cap
 python3 -c 'import json,sys; json.dump([{"n": n, "kind": "discussed", "at": 1, "title": "old %d" % n} for n in range(200, 320)], open(sys.argv[1], "w"))' "$T/st/recent-issues.json"
+# #233: sent replies for the Updates feed: #2 and #6 ask (needs
+# you), #8 two replies (ready to test), #1 shipped, #5 fyi.
+python3 - "$T/st" <<'PY'
+import json, sqlite3, sys
+d = sys.argv[1]
+c = sqlite3.connect(d + "/secretary.db")
+c.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, kind, repo, issue,"
+          " created, body, status, note, title, given_at, closed_at)")
+c.execute("CREATE TABLE outbox (id INTEGER PRIMARY KEY, issue, body,"
+          " sent_at, repo)")
+for n, b in ((1, "Shipped in abc123."), (5, "Noted, no action."),
+             (8, "Built the first part."), (8, "Please try it: tap X."),
+             (2, "Which one? <!-- ask: a|b -->"),
+             (6, "Pick one <!-- ask: yes|no -->")):
+    c.execute("INSERT INTO outbox (issue, body, sent_at, repo) VALUES"
+              " (?, ?, '2026-12-12T20:00:00Z', 'o/r')", (n, b))
+c.commit()
+json.dump({"base": 0, "read": {}}, open(d + "/updates-read.json", "w"))
+PY
 export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q
 export BIND=127.0.0.1 PORT=18090 CLAUDE_BIN=/bin/false SECRETARY=/bin/false
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!

@@ -11,7 +11,7 @@ Status: approved 2026-12-12, building. The user approved building it ("Sounds go
 1. Read state: `updates-read.json` maps issue -> last comment id the user has seen in the feed. "Changed" = a comment newer than that, from anyone but the user.
 2. Account manager: a Haiku with no tools. Input is the new comments of one issue (as untrusted data). Output is one line (what changed, what I need from you) plus a group tag: needs-you, ready-to-test, shipped, fyi.
    - It runs only when the user opens Updates and an issue has unsummarized changes. Each summary is cached by comment id. Budget: 40 summaries/day; past that, show the raw first line.
-3. Page: Updates, reached from the title row (one rule for title-row controls, #215). Groups in this order: needs-you, ready-to-test, shipped, fyi. Each group has a "Clear all".
+3. Page: Updates, reached from a bell in the bar under the title, next to the recents clock (built 2026-12-12; it shares the clock's CSS rule, so #215's one-rule idea still holds and both views sit in one place). Groups in this order: needs-you, ready-to-test, shipped, fyi. Each group has a "Clear all".
 4. Cards: swipe right opens the issue sheet; swipe left marks it read, with an Undo toast for 5 s. The same actions appear as visible buttons (Open, Done).
 5. Audit: each clear is logged in the app audit log (#177).
 

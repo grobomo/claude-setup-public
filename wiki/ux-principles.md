@@ -74,6 +74,12 @@ The recents view loads 10 rows, then the next 10 when its end comes into view, u
 
 Test: RE8 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test taps the clock, checks the opened issue is first and rows are 44 px, scrolls until "End", and checks there are exactly 100 rows ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
 
+## Every swipe has a button; bulk clears have Undo (#233)
+
+On an Updates card, swipe right opens the issue and swipe left marks it done, but each card also shows Open and Done buttons (44 px). Gestures are hidden: users miss them, so they may only be shortcuts, never the only way (r/UXDesign thread on swipe discoverability, via quarantine; community opinion, not docs). Done and "Clear all" act at once and show an Undo bar for 5 s; the save waits until the bar closes, so Undo needs no server call. Leaving the page saves at once (`keepalive`), so nothing is lost. Material Components: snackbars "disappear either after a timeout or after a user interaction" and "can also offer the ability to perform an action, such as undoing an action that was just taken" ([material-components-android, Snackbar.md](https://github.com/material-components/material-components-android/blob/master/docs/components/Snackbar.md), checked 2026-12-12).
+
+Test: UF5 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test checks the buttons are 44 px, Done hides a card and Undo brings it back with no request, swipe left saves exactly once after 5 s, Clear all says "2 cleared", and swipe right opens the issue ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

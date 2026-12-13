@@ -333,6 +333,76 @@ def shots(page, mode):
     page.click("#close"); page.click("#recent")
     if not page.is_visible("#list") or page.is_visible("#recv"):
         fail("#234 second tap did not bring the list back")
+    # #233: bell -> Updates (seeded in take-screenshots.sh). Groups
+    # in order; Done and swipe left hide at once and save after the
+    # 5 s Undo window, so Undo sends nothing; swipe right opens.
+    ub = page.locator("#upd").bounding_box()
+    rb = page.locator("#recent").bounding_box()
+    if ub["width"] < 44 or ub["height"] < 44:
+        fail(f"#233 bell under 44 px: {ub}")
+    if abs(ub["y"] + ub["height"] / 2 - rb["y"] - rb["height"] / 2) > 1:
+        fail("#233 bell not in line with the clock")
+    if page.inner_text("#updn") != "5":
+        fail(f"#233 bell count {page.inner_text('#updn')!r}, want 5")
+    page.click("#upd")
+    page.wait_for_selector(".ucard")
+    G = page.eval_on_selector_all(".ugrp", "e=>e.map(s=>s.dataset.g)")
+    if G != ["needs-you", "ready-to-test", "shipped", "fyi"]:
+        fail(f"#233 group order {G}")
+    if page.is_visible("#list"):
+        fail("#233 list still shown under updates")
+    if "2 replies" not in page.inner_text('.ucard[data-n="8"]'):
+        fail("#233 #8 card does not say 2 replies")
+    for b in (".uopen", ".udone", ".uclr"):
+        if page.locator(b).first.bounding_box()["height"] < 44:
+            fail(f"#233 {b} under 44 px")
+    snap("4f-updates")
+    posts = []
+    page.on("request", lambda r: posts.append(r.post_data or "")
+            if r.url.endswith("api/feedread") else None)
+    C = '.ucard[data-n="%d"]'
+    page.click(C % 5 + " .udone")
+    if page.is_visible(C % 5) or not page.is_visible("#utoast"):
+        fail("#233 Done did not hide the card and show Undo")
+    if page.is_visible('.ugrp[data-g="fyi"]'):
+        fail("#233 empty group still shown")
+    snap("4g-updates-undo")
+    page.click("#uundo")
+    if not page.is_visible(C % 5) or posts:
+        fail(f"#233 Undo: card back {page.is_visible(C % 5)}, sent {posts}")
+    SW = ('([n,dx])=>{const c=document.querySelector(\'.ucard[data-n="\'+n+\'"]\'),'
+          'r=c.getBoundingClientRect(),y=r.top+10,x=r.left+r.width/2;'
+          'const f=(t,X)=>{const e=new Event(t,{bubbles:true});'
+          'Object.defineProperty(e,"touches",{value:X==null?[]:'
+          '[{clientX:X,clientY:y}]});c.dispatchEvent(e)};'
+          'f("touchstart",x);f("touchmove",x+dx);f("touchend",null)}')
+    page.evaluate(SW, [1, -250])
+    if page.is_visible(C % 1):
+        fail("#233 swipe left did not clear #1")
+    page.wait_for_timeout(5600)
+    if len(posts) != 1 or '"n":1,' not in posts[0]:
+        fail(f"#233 not saved once after 5 s: {posts}")
+    page.reload(); page.wait_for_selector("#upd")
+    page.wait_for_selector("#updn:text-is('4')")
+    page.click("#upd"); page.wait_for_selector(".ucard")
+    if page.locator(C % 1).count():
+        fail("#233 cleared card came back after reload")
+    page.click('.ugrp[data-g="needs-you"] .uclr')
+    if page.inner_text("#utxt") != "2 cleared" or page.is_visible(C % 2):
+        fail("#233 Clear all did not hide its group")
+    page.click("#uundo")
+    page.evaluate(SW, [8, 250])
+    page.wait_for_selector("#modal:not([hidden])")
+    if not page.inner_text("#title").startswith("#8"):
+        fail("#233 swipe right did not open #8")
+    page.click("#close"); page.click("#upd")
+    if not page.is_visible("#list") or page.is_visible("#updv"):
+        fail("#233 second tap did not bring the list back")
+    # put #1 back (a lower id is Undo) so the next mode sees 5
+    page.evaluate('fetch("api/feedread",{method:"POST",headers:{"Content-Type":'
+                  '"application/json"},body:JSON.stringify({token:'
+                  'document.body.dataset.token,marks:[{n:1,id:0}]})})'
+                  '.then(r=>r.status)')
     # #228: a group header is a button: Enter
     # (keyboard) folds its cards, other groups
     # stay; header shows count + marker; the
