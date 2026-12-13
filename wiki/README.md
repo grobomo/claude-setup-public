@@ -127,6 +127,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0052 Workers have full control](decisions/0052-workers-have-full-control.md) -- accepted
 - [0053 Protected paths: one list, a local check](decisions/0053-protected-paths-local-check.md) -- accepted
 - [0054 Manager-session alarm runs on the server (#304)](decisions/0054-manager-alarm-on-server.md) -- accepted
+- [0055 Sell setup plus training; no hosting (#235)](decisions/0055-sell-setup-plus-training.md) -- proposed
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -243,7 +244,7 @@ Plans
 - [Rename levels to L1-L4 by model size (#267)](plans/level-rename.md) -- phase 1 built: words and marker; phase 2 (ids) later
 - [Rename sudo window to gsu run (#227)](plans/gsu-run-rename.md) -- phase 1 and index note done; phase 2 waits for the user
 - [Issue process alignment (#245)](plans/issue-process-alignment.md) -- proposed
-- [Sell as a product (#235)](plans/sell-as-product.md) -- proposed
+- [Sell as a product (#235)](plans/sell-as-product.md) -- phase 0 decided (0055), phase 1 next
 - [Updates feed with an account manager (#233)](plans/updates-feed.md) -- approved, building
 - [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
