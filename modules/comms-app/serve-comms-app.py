@@ -2101,7 +2101,7 @@ function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "
 // filled in since (usage, status) join the fall.
 function load(fresh){usage();approve();var c=localStorage.getItem("list"),t=performance.now();if(c&&(!fresh||!$("list").children.length))show(JSON.parse(c));if(fresh)drop(t);
  fetch(lq(fresh)).then(function(r){return r.json()}).then(function(d){var j=JSON.stringify(d);
- localStorage.setItem("list",j);if(!fresh||j!=c)show(d);if(fresh)drop(t)})}
+ localStorage.setItem("list",j);if(!fresh||j!=c)show(d)})}
 // #133: fresh list drops in from above, bottom card first.
 // Only what is on screen falls; rows off screen stay put. v2: the
 // user saw all 20-30 cards slide by "like scrolling". v5 (#196):
