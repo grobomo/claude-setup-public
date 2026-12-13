@@ -2611,3 +2611,9 @@ history files and the dated symlinks.
 - Check: after the restore, `git diff HEAD --stat` is empty (change committed) and the test passes.
 
 **Lesson:** `var(--name,fallback)` hides typos. If `--name` was never defined, the browser silently uses the fallback, so nothing looks broken. A token lint that flags raw values inside `var()` fallbacks found `var(--mute,#999)` (meant `--muted`) during #217.
+
+## Lesson: read "last seen" before the code that marks it seen (#257, 2026-12-13)
+- What: to open an issue at the oldest unread message I need the old read marker, but `open_` marks the issue seen as its very first step. Reading the marker anywhere later in the function gets the new value, so nothing ever looks unread. No error, the feature just silently does nothing.
+- How: capture the old marker (`UNR=unr(n)`) on the line before `seen(n)` and keep it in a variable across the page loads that follow; the mark-read logic itself stays unchanged.
+- Check: the CI browser test opens an issue with an old marker and expects that message under the header. The mutant that reads the marker after `seen(n)` failed both unread cases (opened at the bottom); the "nothing unread" case still passed, as it should.
+- Pattern: the app JS is wrapped in `(function(){...})()`, so tests cannot call its helpers. To unit-test a pure helper, fetch app.js, cut out the function text with a regex, and evaluate it on a blank page (no app CSP, no app state).
