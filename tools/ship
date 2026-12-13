@@ -31,6 +31,9 @@
    "RCA: wiki/rca/NNNN-name.md" (existing file) or "RCA: none WHY".
 5. Cards: `done #N` in MESSAGE moves card N to Done after green CI,
    with a commit-link comment (BOARD_CMD='' = off).
+6. Restart (#236): after green CI, active user services running a
+   file in a changed modules/<dir>/ are restarted (never the unit
+   this ship runs in). SYSTEMCTL / SHIP_OWN_CGROUP override for tests.
 Run it in the background (Claude: run_in_background) and keep working.
 Exit: 0 all green, 1 tests/CI failed, 2 usage, 3 no CI run.
 Public repo: with SHIP_PUBLIC_REPO (or PUBLIC_REPO= in board.env) the tree
@@ -508,7 +511,58 @@ def main(a):
     rc = wait_ci(code_repo, sha)
     if rc == 0:
         close_cards(rp, sha, a[0], code_repo)
+        for line in restart_changed_services(ch):
+            print(line)
     return rc
+
+
+def restart_changed_services(ch):
+    """After green CI: restart active user services that run code from
+    a module dir with a changed file (comms-app runs from the tree, so
+    a ship was not live until a manual restart, #236). Never restarts
+    the unit this process runs in. Returns the list of result lines."""
+    dirs = {"/".join(p.split("/")[:2]) + "/" for p in ch
+            if p.startswith("modules/") and p.count("/") >= 2}
+    if not dirs:
+        return []
+    sc = os.environ.get("SYSTEMCTL", "systemctl")
+
+    def run(*args):
+        try:
+            return subprocess.run([sc, "--user", *args], capture_output=True,
+                                  text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return None
+    own = os.environ.get("SHIP_OWN_CGROUP")
+    if own is None:
+        try:
+            own = open("/proc/self/cgroup").read().split("::", 1)[-1].strip()
+        except OSError:
+            own = ""
+    r = run("list-units", "--type=service", "--state=active", "-o", "json",
+            "--no-pager")
+    try:
+        units = [u["unit"] for u in json.loads(r.stdout or "[]")] if r else []
+    except (ValueError, KeyError, TypeError):
+        units = []
+    out = []
+    for u in units:
+        s = run("show", "-p", "ExecStart", "-p", "ControlGroup", u)
+        if not s or s.returncode != 0:
+            continue
+        props = dict(l.split("=", 1) for l in s.stdout.splitlines() if "=" in l)
+        hit = any(f"{ROOT}/{d}" in props.get("ExecStart", "") for d in dirs)
+        if not hit:
+            continue
+        cg = props.get("ControlGroup", "")
+        if cg and (own == cg or own.startswith(cg + "/")):
+            out.append(f"{u}: runs this ship, NOT restarted (restart by hand)")
+            continue
+        r = run("restart", u)
+        a = run("is-active", u)
+        ok = r and r.returncode == 0 and a and a.stdout.strip() == "active"
+        out.append(f"{u}: restarted, " + ("active" if ok else "NOT active: check it"))
+    return out
 
 
 def push_snapshot(snap, msg, rp, pub, code_repo, ch, gone, h0):

@@ -2361,3 +2361,13 @@ The #247 tests check an exact JSON key ("removed") and an audit name ("unreact")
 - What: `Restart=on-failure` with `RestartSec=30` and the default start limit (5 starts per 10 s, systemd.unit(5) `StartLimitIntervalSec=`) never trips: the starts are 30 s apart, so no 10 s window ever holds 5. A crashing app restarts forever.
 - How: set the limit in [Unit] so that burst x RestartSec fits in the interval: `RestartSec=10`, `StartLimitBurst=3`, `StartLimitIntervalSec=300`. After 3 crashes in 5 min the unit stays failed, and the health runner (#224) takes over.
 - Check: `systemctl --user show UNIT -p RestartUSec -p StartLimitBurst -p StartLimitIntervalUSec`. tests/test_service_restart_guard.sh fails on any long-running unit without these keys.
+
+## Lesson: shipped is not live until the service reloads (#236)
+- What: comms-app runs Python from the working tree. A green ship changed nothing the user could see until a manual `systemctl --user restart`. I forgot that step once.
+- How: tools/ship now restarts, after green CI only, every active user service whose ExecStart runs a file in a `modules/<dir>/` with a changed file. Match the whole argv (ExecStart's `path=` is just python3), and keep the trailing slash so `modules/web/` does not match `modules/webx/`. It never restarts the unit it runs in (its ControlGroup holds this process, /proc/self/cgroup), because that would kill the ship.
+- Check: the ship output prints `UNIT: restarted, active`. Tests R1-R3 in tests/test_ship.sh, plus 4 mutants.
+
+## Lesson: mark every automated comment, or it comes back as work (#167)
+- What: board's 48 h auto-close posted the user's wording ("closed due to no response after 48 hours") without the `[claude]` mark. The secretary took 8 of these for user comments and woke me for nothing.
+- How: anything my tools post under the user's account starts with `[claude]`, the one mark the secretary skips (tools/secretary MARK).
+- Check: grep new `gh issue comment` / `-c` / `--body` calls for the mark. Test QC1 in tests/test_board.sh.

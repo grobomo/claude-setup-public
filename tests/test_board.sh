@@ -303,7 +303,7 @@ out=$($B qa-close 2>&1); rc=$?
 cn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("closenotes",{}).get(sys.argv[2],""))' "$STATE" "$1"; }
 check "QC6 user replied but card still in Verify: -> Queued, not closed" '[[ "$out" == *"#2 -> Queued (user replied; not closed)"* ]] && [ "$(state 2)" = OPEN ] && [ -z "$(cn 2)" ] && $B list Queued | grep -q "^#2 "'
 out=$(echo "$out" | grep -v "^#2 ")
-check "QC1 due in Verify: closed with note, -> Done" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Done (closed due to no response after 48 hours)" ] && [ "$(state 90)" = CLOSED ] && [ "$(cn 90)" = "closed due to no response after 48 hours" ] && $B list Done | grep -q "^#90 "'
+check "QC1 due in Verify: closed with [claude] note (secretary skips it), -> Done" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Done (closed due to no response after 48 hours)" ] && [ "$(state 90)" = CLOSED ] && [ "$(cn 90)" = "[claude] closed due to no response after 48 hours" ] && $B list Done | grep -q "^#90 "'
 check "QC2 due but moved on (user replied): row dropped, stays open" '[ "$(state 91)" = OPEN ] && [ -z "$(cn 91)" ] && ! grep -q "^9[01]	" "$BOARD_QA"'
 check "QC3 not yet due: row kept" 'grep -q "^70	" "$BOARD_QA" && grep -q "^71	" "$BOARD_QA"'
 out=$($B move 90 Done 2>&1); rc=$?

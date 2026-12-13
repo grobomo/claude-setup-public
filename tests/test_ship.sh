@@ -39,9 +39,21 @@ PUSH
 export SHIP_ROOT=$R SHIP_REPO=OWNER/REPO GH=$T/gh NO_RUN_SECS=1 F=$T/f SETTLE_SECS=0
 # plan gate off for the older tests; tests 11-15 turn it on
 export SHIP_REQUIRE_PLAN=0 SHIP_PLAN_FILE=$T/plan
-# fake systemctl: prints $F/timers.json (default: no timers), never
-# the real user timers (a real one firing would make tests flaky)
-printf '#!/bin/sh\ncat %s/f/timers.json 2>/dev/null || echo "[]"\n' "$T" > "$T/systemctl"
+# fake systemctl: never the real user units (a real timer firing
+# would make tests flaky; a real restart would hit live services).
+# list-timers: $F/timers.json; list-units: $F/units.json; show U:
+# $F/show-U; restart U: logged; is-active U: $F/state-U or active.
+cat > "$T/systemctl" <<SC
+#!/bin/sh
+F=$T/f; shift
+case "\$1" in
+  list-timers) cat \$F/timers.json 2>/dev/null || echo "[]" ;;
+  list-units) cat \$F/units.json 2>/dev/null || echo "[]" ;;
+  show) cat "\$F/show-\$6" ;;
+  restart) echo "\$2" >> \$F/restarts ;;
+  is-active) cat "\$F/state-\$2" 2>/dev/null || echo active ;;
+esac
+SC
 chmod +x "$T/systemctl"; export SYSTEMCTL=$T/systemctl
 cat > "$T/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -294,5 +306,22 @@ check "D2 new file: all its lines" 'grep -qx "== mod/a/brand.txt" $A && grep -qx
 rm -f "$F/blob-$Z"; $S --plan >/dev/null 2>&1
 check "D3 blob fetch fails: whole file" 'grep -qx "1: keep1" $A && grep -qx "3: keep3" $A'
 rm -f "$R/mod/a/brand.txt"
+# ship restarts services that run changed module code (#236)
+mkdir -p "$R/modules/web"; echo x > "$R/modules/web/app.py"
+echo '[{"unit":"web.service"},{"unit":"me.service"},{"unit":"oth.service"}]' > "$F/units.json"
+CG=/u.slice/app.slice
+printf 'ExecStart={ argv[]=/usr/bin/python3 -I %s/modules/web/app.py ; }\nControlGroup=%s/web.service\n' "$R" "$CG" > "$F/show-web.service"
+printf 'ExecStart={ argv[]=%s/modules/web/b.sh ; }\nControlGroup=%s/me.service\n' "$R" "$CG" > "$F/show-me.service"
+printf 'ExecStart={ argv[]=%s/modules/webx/c.sh ; }\nControlGroup=%s/oth.service\n' "$R" "$CG" > "$F/show-oth.service"
+export SHIP_OWN_CGROUP=$CG/me.service
+$S --plan >/dev/null 2>&1; out=$($S "web tweak" 2>&1); rc=$?
+check "R1 green: unit running changed module restarted, own unit and other module not" '[ $rc -eq 0 ] && [ "$(cat $F/restarts)" = web.service ] && [[ "$out" == *"web.service: restarted, active"* && "$out" == *"me.service: runs this ship, NOT restarted"* ]] && [[ "$out" != *oth.service* ]]'
+rm -f "$F/restarts"; echo x2 > "$R/modules/web/app.py"; echo failed > "$F/state-web.service"
+$S --plan >/dev/null 2>&1; out=$($S "web tweak 2" 2>&1)
+check "R2 restarted but not active: says so" '[[ "$out" == *"web.service: restarted, NOT active"* ]]'
+rm -f "$F/restarts" "$F/state-web.service"; echo x3 > "$R/modules/web/app.py"
+echo '{"status":"completed","conclusion":"failure","jobs":[{"name":"a","conclusion":"failure","databaseId":1}]}' > "$F/view.json"
+$S --plan >/dev/null 2>&1; out=$($S "web tweak 3" 2>&1)
+check "R3 CI red: nothing restarted" '[ ! -e $F/restarts ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

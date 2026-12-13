@@ -395,7 +395,7 @@ class Board:
                 snapshot_set(n, QUEUED, it.get("title"))
                 print(f"#{n} -> {QUEUED} (user replied; not closed)")
             elif it is not None and it.get("status") == "Verify":
-                gh("issue", "close", "-R", self.c["REPO"], n, "-c", QA_CLOSE_NOTE)
+                gh("issue", "close", "-R", self.c["REPO"], n, "-c", "[claude] " + QA_CLOSE_NOTE)  # skipped by the secretary
                 self.set_status(it["id"], "Done")
                 snapshot_set(n, "Done", it.get("title"))
                 print(f"#{n} -> Done ({QA_CLOSE_NOTE})")
