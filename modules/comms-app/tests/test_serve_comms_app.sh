@@ -46,6 +46,9 @@ export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 TP=${TEST_PORT:-18089}  # #234: another worker may hold 18089
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
 export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
+# #250: the Stop all tool is a fake that logs its argv
+printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
+export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:$TP/ && break; sleep 0.3; done
 U=http://127.0.0.1:$TP
@@ -643,7 +646,7 @@ check "CS7 static 2 rows, ... when long, tap opens, button (#255 v2)" 'J=$(curl 
 echo 'bad' > "$T/st/status/claude.task"
 check "CS5 bad task file: step line only (#132)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)[\"lines\"]))")" = "[\"claude: Running tests\", \"claude2: idle since $idle\"]" ]'
 rm -r "$T/st/status" "$T/st2"
-check "CS3 status: no dirs -> empty list (#132)" '[ "$(curl -s $U/api/status)" = "{\"lines\": [], \"blocks\": []}" ]' 
+check "CS3 status: no dirs -> empty list (#132); stop off (#250)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys;d=json.load(sys.stdin);print(d[\"lines\"],d[\"blocks\"],d[\"stop\"][\"on\"])")" = "[] [] False" ]' 
 # R: recent.md for the receptionist (#80): chats + active-card comments
 mkdir -p "$T/r"; cat > "$T/r/t.py" <<'PY'
 import importlib.util as u, json, os, sqlite3, sys
@@ -998,6 +1001,19 @@ mkdir -p "$T/fs/st"; out=$(CL_RUNS=$T/fs/runs STATE_DIR=$T/fs/st SECRETARY_DB=$T
 check "UF6 card lines: Haiku with no tools, new replies only, ASCII, cached (1 run), 404 not last, bad -> 502 uncached, budget -> 429, private file (#233)" '[ "$out" = ok ]'
 b5=$(apost feedsum "{\"n\":7,\"id\":3}"); b6=$(apost feedsum "{\"n\":true,\"id\":3,\"token\":\"$TOK\"}")
 check "UF7 api/feedsum: token needed, bad card 400; page asks one card at a time, stops on 429 (#233)" '[ "$b5" = 403 ] && [ "$b6" = 400 ] && J=$(curl -s $U/app.js) && [[ "$J" == *"fetch(\"api/feedsum\""* && "$J" == *"if(r.status==429)throw 0"* && "$J" == *"i.sum=true;updsum(its)"* ]]'
+
+# #250 Stop all: token, tool args, status, chat block, UI
+b1=$(apost stop-all '{}'); sleep 0.3
+check "SA1 api/stop-all and api/resume: 403 without token, nothing run" '[ "$b1" = 403 ] && [ "$(apost resume "{}")" = 403 ] && [ ! -e "$T/stop.log" ]'
+b2=$(apost stop-all "{\"token\":\"$TOK\"}"); b3=$(apost resume "{\"token\":\"$TOK\"}"); sleep 0.5
+check "SA2 with token: 202, tool run as --by phone, then --resume --by phone" '[ "$b2" = 202 ] && [ "$b3" = 202 ] && [ "$(cat "$T/stop.log")" = "$(printf -- "--by phone\n--resume --by phone")" ]'
+echo '{"state":"ship finishing","detail":"waiting"}' > "$T/st/stop-all.status"; : > "$T/st/STOP-ALL"
+out=$(curl -s $U/api/status); b4=$(apost chat "{\"token\":\"$TOK\",\"text\":\"hi\"}")
+check "SA3 switch on: status says PAUSED first, stop.on + state; chat 503" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);s=d[\"stop\"];assert d[\"lines\"][0].startswith(\"PAUSED since \") and s[\"on\"] and s[\"state\"]==\"ship finishing\" and len(s[\"since\"])==5" && [ "$b4" = 503 ]'
+rm -f "$T/st/STOP-ALL" "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
+check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert not d[\"stop\"][\"on\"] and not any(\"PAUSED\" in l for l in d[\"lines\"])"'
+J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
+check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
 
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

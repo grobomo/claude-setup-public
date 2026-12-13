@@ -85,6 +85,11 @@ def run(cmd, *args):
     return r.stdout
 
 
+def stop_file():
+    """#250: while this exists, start no worker."""
+    return os.path.join(env("STATE_DIR", STATE), "STOP-ALL")
+
+
 def db_path():
     p = env("ROUTE_DB", os.path.join(STATE, "routes.db"))
     os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -306,35 +311,46 @@ class Router:
             if not pool:
                 print(f"{w}: idle, no worker-ok card in Queued")
                 continue
-            x = pool.pop(0)
-            n = x["number"]
-            print(f"{w}: gets #{n}")
-            if self.dry:
-                continue
-            try:
-                self.c.execute("INSERT INTO routes(card, worker, started, pid, state, pr, st, miss)"
-                               " VALUES(?,?,?,0,'running','',0,0)", (n, w, now))
-            except sqlite3.IntegrityError:
-                print(f"#{n}: already routed (another run)")
-                continue
-            started = False
-            try:
-                pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
-                                       w, n).split()[-2:])
-                self.c.execute("UPDATE routes SET pid=?, st=? WHERE card=?", (pid, st, n))
-                started = True
-            except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
-                print(f"#{n}: start failed: {e}")
-            finally:
-                if not started:  # no row without a worker
-                    self.c.execute("DELETE FROM routes WHERE card=?", (n,))
-                    self.freed.add(n)
-            if not started:
-                continue
-            # route-act is idempotent: if this fails, the status
-            # refresh in check() repairs Now on the next run.
-            self.act("now", n, w)
-            self.act("note", n, f"{w} took this card")
+            # a card that will not start (e.g. no Plan comment) must not
+            # block the queue: try the next one for this worker (#239)
+            while pool:
+                if os.path.exists(stop_file()):  # checked before each start
+                    print(f"{w}: STOP-ALL set, not starting")
+                    return
+                if self.start(w, pool.pop(0), now):
+                    break
+
+    def start(self, w, x, now):
+        """True if worker w started on card x."""
+        n = x["number"]
+        print(f"{w}: gets #{n}")
+        if self.dry:
+            return True
+        try:
+            self.c.execute("INSERT INTO routes(card, worker, started, pid, state, pr, st, miss)"
+                           " VALUES(?,?,?,0,'running','',0,0)", (n, w, now))
+        except sqlite3.IntegrityError:
+            print(f"#{n}: already routed (another run)")
+            return False
+        started = False
+        try:
+            pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
+                                   w, n).split()[-2:])
+            self.c.execute("UPDATE routes SET pid=?, st=? WHERE card=?", (pid, st, n))
+            started = True
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            print(f"#{n}: start failed: {e}")
+        finally:
+            if not started:  # no row without a worker
+                self.c.execute("DELETE FROM routes WHERE card=?", (n,))
+                self.freed.add(n)
+        if not started:
+            return False
+        # route-act is idempotent: if this fails, the status
+        # refresh in check() repairs Now on the next run.
+        self.act("now", n, w)
+        self.act("note", n, f"{w} took this card")
+        return True
 
 
 def main(a):
@@ -344,10 +360,20 @@ def main(a):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     lock = open(db_path() + ".lock", "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        print("another route run is active")
+    # --stop-all must not be skipped: wait for a running route (#250).
+    wait = int(env("ROUTE_LOCK_WAIT", "150")) if stop_all else 0
+    end = time.time() + wait
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if time.time() >= end:
+                print("another route run is active")
+                return 1 if stop_all else 0
+            time.sleep(1)
+    if not stop_all and os.path.exists(stop_file()):
+        print("STOP-ALL set; not routing")
         return 0
     r = Router(dry)
     if stop_all:

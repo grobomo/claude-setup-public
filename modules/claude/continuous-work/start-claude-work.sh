@@ -35,6 +35,10 @@ log() { echo "$(date '+%F %T') $*" >> "$LOG"; echo "$*"; }
 command -v tmux >/dev/null 2>&1 || { log "ERROR tmux not installed"; exit 1; }
 command -v flock >/dev/null 2>&1 || { log "ERROR flock not installed"; exit 1; }
 
+# Stop all (#250): never expires; only tools/stop-all-claude --resume
+# removes it. Separate from PAUSE (maintenance never touches it).
+if [ -e "$STATE/STOP-ALL" ]; then log "STOP-ALL set; not starting"; exit 0; fi
+
 # Paused (e.g. for updates): honored for PAUSE_MINS, then expires by
 # itself so a forgotten pause cannot stop work for good.
 PAUSE=$STATE/PAUSE
@@ -78,7 +82,10 @@ TAG=""
 if [ "${BT:-0}" -gt 0 ] && ! awk -v b="$BT" '$1 > b {f=1} END {exit !f}' "$STARTS" 2>/dev/null; then
   TAG=" boot"
 fi
-recent=$(awk -v n="$now" -v w="$WIN" '$1 > n - w && $2 != "boot"' "$STARTS" 2>/dev/null | wc -l | tr -d ' ')
+# A start right after tools/stop-all-claude --resume is tagged "resume"
+# and not counted either (#250: stop/resume cycles are not crashes).
+if [ -e "$STATE/RESUME" ]; then TAG=" resume"; rm -f "$STATE/RESUME"; fi
+recent=$(awk -v n="$now" -v w="$WIN" '$1 > n - w && $2 == ""' "$STARTS" 2>/dev/null | wc -l | tr -d ' ')
 if [ "$recent" -ge "$MAX" ]; then
   [ -e "$ALERT" ] || echo "$(date '+%F %T %Z'): $recent starts in ${WIN}s; stopped restarting. Check $LOG, then delete this file." > "$ALERT"
   log "BACKOFF: $recent starts in ${WIN}s; not starting (alert: $ALERT)"; exit 0

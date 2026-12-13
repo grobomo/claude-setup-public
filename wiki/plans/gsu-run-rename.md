@@ -1,6 +1,6 @@
 # Plan: rename "sudo window" to "gsu run" (#227)
 
-Status: phase 1 shipped 2026-12-12 (16c50b2); index note added (#227 PR); phase 2 waits for the user. From #187: Claude no longer gets sudo in a time window (decision 0030: gsu runs only), but scripts and docs still say "sudo window".
+Status: phase 1 shipped 2026-12-12 (16c50b2). Phase 2 approved by the user on #227 ("correct mistakes everywhere"); build steps below (2026-12-13).
 
 ## What is true today (checked 2026-12-12)
 - 54 files mention "sudo-window" or "sudo window" (about 250 hits); 22 use the phrase "sudo window" in prose: 16 in modules/claude, 9 plans, 2 decisions, comms-app, tools/secretary, wiki pages.
@@ -24,3 +24,21 @@ Status: phase 1 shipped 2026-12-12 (16c50b2); index note added (#227 PR); phase 
 
 ## Recommendation
 Phase 1 now. Phase 2 is churn in root-owned files for names only Claude sees; it is worth it only if the old names confuse the user somewhere they look (logs on the phone, commands to type).
+
+## Phase 2 build steps (2026-12-13; the user: "correct mistakes everywhere", #227)
+Recommendation above is overruled by the user: rename everything.
+
+Root paths today (checked 2026-12-13, `ls`, `grep -rl /etc`):
+- /usr/local/sbin/claude-sudo-window
+- /usr/local/share/claude-sudo-window/ (commands.sh, user-shortcuts.sh)
+- /etc/claude-sudo-window.conf
+- /etc/systemd/system/claude-sudo-window-cleanup.service (only /etc hit)
+- /var/log/claude-sudo-window/ (root:claude 0750, one dir per run)
+
+New names: `gsu-run` everywhere (`claude-gsu-run`, `/var/log/claude-gsu-run/`, ...).
+
+1. Ship A, readers (no root): every reader takes the log/conf/bin path from one helper: new path if present, else old. Test: reader against old-only and new-only trees.
+2. Ship B, repo rename (no root): module dir `modules/claude/gsu-run/`, script, test and installer names; CI paths; ship-tests.conf; links in wiki. History (accepted decisions, lessons) stays as written. test_gsu_wording.sh allow-list shrinks to history files.
+3. gsu run (the user runs it, one step): new installer installs new names; `mv` log dir; old bin, share dir, conf and log dir become symlinks to the new ones; old unit disabled, new unit enabled; rc links of each user repointed. Undo step reverses it. Snapshot test: list every old+new path before/after.
+4. Check: next gsu run logs under the new dir; session facts, watch-gsu-runs, audit post still work.
+5. Dated issue (+30 days): remove the symlinks (another small gsu run).

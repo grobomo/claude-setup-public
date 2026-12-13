@@ -126,6 +126,11 @@ ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1
 check "16 ROUTE_ENABLED=1: router runs (also when not idle)" '[ "$(wc -l < "$T/routecalls")" = 1 ]'
 RX=3 ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1; rc=$?
 check "17 router fails: logged, wake exits 0" '[ $rc -eq 0 ] && grep -q "router failed (rc 3)" "$STATE_DIR/claude-work.log"'
+# #250: STOP-ALL: no board refresh, no router, nothing typed
+L0=$(wc -l < "$T/listcalls" 2>/dev/null || echo 0); R0=$(wc -l < "$T/routecalls"); : > "$STATE_DIR/STOP-ALL"
+out=$(ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" 2>&1); rc=$?
+check "SA9 STOP-ALL: exit 0, logged, no board list, no router" '[ $rc -eq 0 ] && [[ "$out" == *"STOP-ALL set"* ]] && [ "$(wc -l < "$T/listcalls" 2>/dev/null || echo 0)" = "$L0" ] && [ "$(wc -l < "$T/routecalls")" = "$R0" ]'
+rm -f "$STATE_DIR/STOP-ALL"
 tm kill-server 2>/dev/null; rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

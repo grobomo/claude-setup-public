@@ -37,6 +37,9 @@ if [ -z "$S" ]; then
   S=${S:-work}
 fi
 log() { echo "$(date '+%F %T') wake: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
+# Stop all (#250): the user stopped every Claude; do nothing at all
+# (not even the board refresh) until tools/stop-all-claude --resume.
+if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipping"; exit 0; fi
 
 [ -n "$B" ] && [ -x "$B" ] || exit 0
 # Board snapshot for the Stop judge (read there, never fetched at stop

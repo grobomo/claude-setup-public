@@ -1,5 +1,7 @@
 # Plan: the secretary routes cards to workers (#239)
 
+Superseded in part (2026-12-13): the "I add worker-ok at triage" gate and the Plan-only start are replaced by [l1-dispatch.md](l1-dispatch.md), decision [0048](../decisions/0048-l1-dispatches-worker-cards.md).
+
 Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below); build next. The user, #239: "I think the secretary should be in charge of routing the work to both you and claude2"; claude3/4 later, then I become manager.
 
 ## Problem

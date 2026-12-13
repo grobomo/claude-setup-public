@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""stop-all-claude: stop every Claude on this server, or resume (#250).
+
+usage: stop-all-claude [--resume] [--by WHO]
+
+Stop, in this order (so nothing restarts in between):
+  1. write STATE/STOP-ALL (who, when). Every starter checks it and
+     exits early: claude-wake, start-claude-work, the router and
+     route-start, L1 in run-secretary, the daily reflection, and the
+     comms-app chat. It never expires.
+  2. stop every worker: route-cards-to-workers --stop-all (waits up
+     to 150 s for a running route), then check that no
+     "as-worker ... route-N" leader is left.
+  3. wait for a running ship (up to SHIP_WAIT, 600 s): killing it
+     can leave things half-published. The file already blocks new
+     work meanwhile.
+  4. stop my session: tmux kill-session, then stop the
+     claude-work-tmux-*.scope units (kill-session alone leaves the
+     processes holding the lock), then check the lock is free.
+Each step's result goes to STATE/stop-all.status (JSON) and stdout.
+Exit 1 if a check fails (a leftover leader, or the lock still held).
+
+--resume: refuse while a ship runs; remove STOP-ALL, clear
+ALERT-claude-work, write STATE/RESUME (start-claude-work tags that
+start "resume", not counted toward MAX_STARTS), then start
+claude-work.service once.
+
+Env (tests): STATE_DIR, ROUTE_CMD, TMUX_SOCKET, WORK_SESSION,
+SYSTEMCTL, CLAUDE_LOCK, SHIP_WAIT, PROC (/proc), STEP_SLEEP.
+"""
+import fcntl
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def env(k, d=""):
+    return os.environ.get(k) or d
+
+
+STATE = env("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+STOP = os.path.join(STATE, "STOP-ALL")
+STATUS = os.path.join(STATE, "stop-all.status")
+PROC = env("PROC", "/proc")
+LEADER_RX = re.compile(r"(^|/)as-worker\b.*\broute-[0-9]+\b")
+SHIP_RX = re.compile(r"(^|/)tools/ship$")
+
+
+def now():
+    return time.strftime("%F %T %Z")
+
+
+def status(state, detail, by=""):
+    os.makedirs(STATE, exist_ok=True)
+    d = {"state": state, "at": now(), "detail": detail}
+    if by:
+        d["by"] = by
+    tmp = STATUS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, STATUS)
+    print(f"{state}: {detail}")
+
+
+def cmdlines():
+    """(pid, argv list) of every process but this one."""
+    me = os.getpid()
+    for p in os.listdir(PROC):
+        if not p.isdigit() or int(p) == me:
+            continue
+        try:
+            with open(os.path.join(PROC, p, "cmdline"), "rb") as f:
+                a = f.read().split(b"\0")
+        except OSError:
+            continue
+        yield int(p), [x.decode("utf-8", "replace") for x in a if x]
+
+
+def leaders():
+    # match the joined argv, not a pgrep -f pattern (that matches
+    # its own shell, Lesson: pgrep self-match)
+    return [p for p, a in cmdlines() if LEADER_RX.search(" ".join(a))]
+
+
+def is_ship(a):
+    """argv runs tools/ship: the script itself, or python with it as
+    the first non-flag arg. "grep/less tools/ship" is not a ship."""
+    if not a:
+        return False
+    if SHIP_RX.search(a[0]):
+        return True
+    if not re.fullmatch(r"python3?(\.[0-9]+)?", os.path.basename(a[0])):
+        return False
+    rest = [x for x in a[1:] if not x.startswith("-")]
+    return bool(rest) and bool(SHIP_RX.search(rest[0]))
+
+
+def ships():
+    return [p for p, a in cmdlines() if is_ship(a)]
+
+
+def run(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def tmux(*a):
+    s = env("TMUX_SOCKET")
+    return run(["tmux"] + (["-L", s] if s else []) + list(a))
+
+
+def systemctl(*a):
+    return run(shlex.split(env("SYSTEMCTL", "systemctl --user")) + list(a))
+
+
+def lock_free():
+    p = env("CLAUDE_LOCK", os.path.expanduser("~/.cache/claude/claude.lock"))
+    try:
+        f = open(p, "a")
+    except OSError:
+        return True
+    with f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+
+def wait_for(test, secs, step):
+    end = time.time() + secs
+    while not test():
+        if time.time() >= end:
+            return False
+        time.sleep(step)
+    return True
+
+
+def stop(by):
+    step = float(env("STEP_SLEEP", "2"))
+    os.makedirs(STATE, exist_ok=True)
+    with open(STOP, "w") as f:
+        f.write(f"{now()} by {by}\n")
+    status("stopping", "switch set; stopping workers", by)
+    rc, out = run(shlex.split(env("ROUTE_CMD", os.path.join(HERE, "route-cards-to-workers")))
+                  + ["--stop-all"])
+    if out:
+        print(out)
+    if rc != 0:
+        status("failed", f"router --stop-all exit {rc}: {out[-200:]}", by)
+        return 1
+    if not wait_for(lambda: not leaders(), 10, step):
+        status("failed", f"worker leader(s) left: {leaders()}", by)
+        return 1
+    if ships():
+        status("ship finishing", "workers stopped; waiting for the running ship", by)
+        if not wait_for(lambda: not ships(), int(env("SHIP_WAIT", "600")), step):
+            status("failed", "ship still running after SHIP_WAIT; Claude not stopped", by)
+            return 1
+    # last status before the scope stop: if this tool runs inside
+    # my session, the next lines may be its last
+    status("stopping", "workers stopped; stopping Claude's session", by)
+    tmux("kill-session", "-t", env("WORK_SESSION", "work"))
+    systemctl("stop", "claude-work-tmux-*.scope")
+    if not wait_for(lock_free, 15, step):
+        status("failed", "Claude lock still held after stop", by)
+        return 1
+    status("stopped", "all Claude work stopped; tap Resume to start again", by)
+    return 0
+
+
+def resume(by):
+    if ships():
+        print("a ship is running; not resuming yet", file=sys.stderr)
+        return 1
+    for p in (STOP, os.path.join(STATE, "ALERT-claude-work")):
+        try:
+            os.remove(p)
+        except FileNotFoundError:
+            pass
+    with open(os.path.join(STATE, "RESUME"), "w") as f:
+        f.write(f"{now()} by {by}\n")
+    rc, out = systemctl("start", "--no-block", "claude-work.service")
+    if rc != 0:
+        status("failed", f"resume: start claude-work.service exit {rc}: {out[-200:]}", by)
+        return 1
+    status("resumed", "switch removed; Claude starting", by)
+    return 0
+
+
+def main(a):
+    by = "cli"
+    if "--by" in a:
+        i = a.index("--by")
+        if i + 1 >= len(a) or not re.fullmatch(r"[a-z0-9_-]{1,20}", a[i + 1]):
+            a = ["?"]
+        else:
+            by = a[i + 1]
+            a = a[:i] + a[i + 2:]
+    if a == []:
+        return stop(by)
+    if a == ["--resume"]:
+        return resume(by)
+    print(__doc__.splitlines()[2], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -120,6 +120,18 @@ reset_tm
 printf '%s\n' $((n-100)) > "$STATE_DIR/claude-work.starts"
 out=$(BOOT_TIME=$((n-50)) sh "$S")
 check "16 first start since boot: line tagged boot" '[[ "$out" == *STARTED* ]] && tail -n 1 $STATE_DIR/claude-work.starts | grep -q " boot$"'
+# #250 Stop all: the switch blocks every start; RESUME tags one
+reset_tm; : > "$STATE_DIR/STOP-ALL"
+out=$(sh "$S"); rc=$?
+check "SA6 STOP-ALL set: no start, logged, exit 0" '[ $rc -eq 0 ] && [[ "$out" == *"STOP-ALL set"* && "$out" != *STARTED* ]] && ! tm has-session -t work 2>/dev/null'
+rm -f "$STATE_DIR/STOP-ALL"; n=$(date +%s)
+printf '%s\n' $((n-1000)) $((n-900)) > "$STATE_DIR/claude-work.starts"
+for i in 1 2 3 4 5; do printf '%s resume\n' $((n-800+i)) >> "$STATE_DIR/claude-work.starts"; done
+: > "$STATE_DIR/RESUME"; out=$(sh "$S")
+check "SA7 RESUME: start tagged resume, file removed" '[[ "$out" == *STARTED* ]] && tail -n 1 $STATE_DIR/claude-work.starts | grep -q " resume$" && [ ! -e "$STATE_DIR/RESUME" ]'
+reset_tm; out=$(sh "$S")
+check "SA8 2 starts + 6 resume starts in the hour: plain start still allowed" '[[ "$out" == *STARTED* ]] && tail -n 1 $STATE_DIR/claude-work.starts | grep -qv " resume$"'
+reset_tm
 
 # 17 (#107): the scope gets the soft memory cap, and systemd accepts it.
 out=$(grep -c 'MemoryHigh="${MEMORY_HIGH:-700M}"' "$HERE/start-claude-work.sh")

@@ -37,6 +37,14 @@ for n, b in ((1, "Shipped in abc123."), (5, "Noted, no action."),
 c.commit()
 json.dump({"base": 0, "read": {}}, open(d + "/updates-read.json", "w"))
 PY
+# #250: fake tools/stop-all-claude (flips the switch, no systemd)
+cat > "$T/stopall" <<'X'
+#!/bin/sh
+case "$1" in --resume) rm -f "$STATE_DIR/STOP-ALL"; s=resumed ;;
+  *) : > "$STATE_DIR/STOP-ALL"; s=stopped ;; esac
+printf '{"state":"%s","detail":"x"}' "$s" > "$STATE_DIR/stop-all.status"
+X
+chmod +x "$T/stopall"; export STOP_ALL_CMD=$T/stopall
 export GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q
 export BIND=127.0.0.1 PORT=18090 CLAUDE_BIN=/bin/false SECRETARY=/bin/false
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!

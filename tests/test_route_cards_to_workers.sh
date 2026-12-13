@@ -14,6 +14,7 @@ chk() { if eval "$2"; then ok "$1"; else no "$1" "$OUT"; fi; }
 mkdir -p "$T/bin" "$T/proc" "$T/prs"
 cat >"$T/bin/cards" <<'EOF'
 #!/bin/bash
+[ -e "$RT/stop-mid" ] && : >"$STATE_DIR/STOP-ALL"
 cat "$RT/cards.json"
 EOF
 cat >"$T/bin/prs" <<'EOF'
@@ -24,6 +25,7 @@ cat >"$T/bin/start" <<'EOF'
 #!/bin/bash
 echo "start $1 $2" >>"$RT/log"
 [ -e "$RT/start-fails" ] && exit 1
+[ -e "$RT/fail-$2" ] && exit 2
 mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
 EOF
 cat >"$T/bin/stop" <<'EOF'
@@ -51,9 +53,10 @@ export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
+export STATE_DIR=$T/state; mkdir -p "$T/state"
 mkdir -p "$T/out"
 
-reset() { rm -f "$T/routes.db" "$T/log" "$T/start-fails"
+reset() { rm -f "$T/routes.db" "$T/log" "$T/start-fails" "$T"/fail-*
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -94,6 +97,11 @@ chk "A10 start fails -> row freed" '[[ $OUT == *"start failed"* ]] && [ -z "$(ro
 rm -f "$T/start-fails"; printf '#!/bin/bash\necho 4\n' >"$T/bin/start2"; chmod +x "$T/bin/start2"
 OUT=$(ROUTE_START_CMD=$T/bin/start2 python3 -I "$S" 2>&1)
 chk "A11 start prints no start time -> no row" '[[ $OUT == *"start failed"* ]] && [ -z "$(rows)" ]'
+# #239: a card that will not start (no Plan) must not block the queue
+reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")"; touch "$T/fail-6"; r
+chk "A12 top card fails -> same run starts the next" '[[ $OUT == *"#6: start failed"* ]] && [ "$(rows)" = "5:claude2:running" ] && [[ $LOG == *"act now 5 claude2"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")"; touch "$T/fail-5" "$T/fail-6"; r
+chk "A13 all fail -> each tried once, no row" '[ "$(grep -c "^start" "$T/log")" = 2 ] && [ -z "$(rows)" ] && [ $RC = 0 ]'
 
 # B: two parallel runs -> one assignment
 reset; cards "$(card 5 Queued 3 "$W")"
@@ -108,6 +116,7 @@ cat >"$T/bin/start" <<'EOF'
 #!/bin/bash
 echo "start $1 $2" >>"$RT/log"
 [ -e "$RT/start-fails" ] && exit 1
+[ -e "$RT/fail-$2" ] && exit 2
 mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
 EOF
 
@@ -191,6 +200,30 @@ c.execute("insert into routes values(5,\"claude2\",1,45,\"review\",\"u\")"); c.c
 echo '[{"number":12,"state":"OPEN","url":"u12"}]' >"$T/prs/5"
 cards "$(card 5 Verify 3 "$W")"; r
 chk "F4 old routes.db (no st/miss) still works" '[ $RC = 0 ] && [ "$(rows)" = "5:claude2:review" ]'
+
+# SA: #250 STOP-ALL
+reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/state/STOP-ALL"; r
+chk "SA12 STOP-ALL: no routing, no start" '[ $RC = 0 ] && [[ $OUT == *"STOP-ALL set; not routing"* ]] && [[ $LOG != *start* ]]'
+rm -f "$T/state/STOP-ALL"; reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/stop-mid"; r; rm -f "$T/stop-mid"
+chk "SA18 switch set mid-run: worker not started" '[ $RC = 0 ] && [[ $OUT == *"STOP-ALL set, not starting"* ]] && [[ $LOG != *start* ]]'
+r --stop-all
+chk "SA13 --stop-all runs even with STOP-ALL set" '[ $RC = 0 ]'
+rm -f "$T/state/STOP-ALL"
+reset; cards "$(card 5 Queued 3 "$W")"
+python3 -I -c 'import fcntl,sys,time
+f=open(sys.argv[1],"w");fcntl.flock(f,fcntl.LOCK_EX);open(sys.argv[2],"w").close();time.sleep(4)' "$T/routes.db.lock" "$T/locked" &
+HP=$!; for _ in $(seq 50); do [ -e "$T/locked" ] && break; sleep 0.1; done
+ROUTE_LOCK_WAIT=10 r --stop-all
+chk "SA14 --stop-all waits for a held lock, then runs" '[ $RC = 0 ] && [[ $OUT != *"another route run"* ]]'
+wait $HP; rm -f "$T/locked"
+python3 -I -c 'import fcntl,sys,time
+f=open(sys.argv[1],"w");fcntl.flock(f,fcntl.LOCK_EX);open(sys.argv[2],"w").close();time.sleep(4)' "$T/routes.db.lock" "$T/locked" &
+HP=$!; for _ in $(seq 50); do [ -e "$T/locked" ] && break; sleep 0.1; done
+ROUTE_LOCK_WAIT=1 r --stop-all
+chk "SA15 --stop-all lock timeout -> exit 1" '[ $RC = 1 ] && [[ $OUT == *"another route run"* ]]'
+r
+chk "SA16 normal run with lock held: quiet exit 0" '[ $RC = 0 ]'
+wait $HP; rm -f "$T/locked"
 
 # P: tools/route-prs (fake gh, fake config)
 RP=${RP:-"$D/tools/route-prs"}

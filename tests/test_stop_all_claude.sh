@@ -1,0 +1,72 @@
+#!/bin/bash
+# Offline tests for tools/stop-all-claude (#250). Router,
+# systemctl and /proc are fakes; tmux is real on a private
+# socket. S=path overrides the script (mutation checks).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/stop-all-claude"}
+T=$(mktemp -d); SOCK=sa$$
+trap 'tmux -L $SOCK kill-server 2>/dev/null; rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
+  else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+export STATE_DIR=$T/state TMUX_SOCKET=$SOCK WORK_SESSION=work
+export ROUTE_CMD=$T/route SYSTEMCTL=$T/sysctl PROC=$T/proc
+export CLAUDE_LOCK=$T/lock STEP_SLEEP=0.1 SHIP_WAIT=1 RT=$T
+# fake router: logs what it saw when called
+cat >"$T/route" <<'X'
+#!/bin/bash
+s=no; [ -e "$STATE_DIR/STOP-ALL" ] && s=yes
+t=no; tmux -L "$TMUX_SOCKET" has-session -t work 2>/dev/null && t=yes
+echo "route $* switch=$s session=$t" >>"$RT/log"
+rm -rf "$RT/proc/leader"
+exit "$(cat "$RT/route.rc" 2>/dev/null || echo 0)"
+X
+cat >"$T/sysctl" <<'X'
+#!/bin/bash
+echo "sysctl $*" >>"$RT/log"
+exit "$(cat "$RT/sys.rc" 2>/dev/null || echo 0)"
+X
+chmod +x "$T/route" "$T/sysctl"
+proc() { d=$T/proc/$1; mkdir -p "$d"; shift; printf '%s\0' "$@" >"$d/cmdline"; }
+reset() { rm -rf "$T/proc" "$T/log" "$T/route.rc" "$T/sys.rc" "$STATE_DIR"
+  mkdir -p "$T/proc" "$STATE_DIR"; tmux -L $SOCK kill-server 2>/dev/null
+  tmux -L $SOCK new-session -d -s work sleep 600; }
+run() { OUT=$(python3 -I "$S" "$@" 2>&1); RC=$?; LOG=$(cat "$T/log" 2>/dev/null); }
+st() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["state"],d.get("by",""))' "$STATE_DIR/stop-all.status"; }
+alive() { tmux -L $SOCK has-session -t work 2>/dev/null; }
+
+reset; proc leader bash /x/as-worker claude2 route-5; run --by phone
+chk "A1 order: switch set, session alive at router call" '[[ $LOG == "route --stop-all switch=yes session=yes"* ]]'
+chk "A2 session killed, scopes stopped, exit 0" '[ $RC = 0 ] && ! alive && [[ $LOG == *"sysctl stop claude-work-tmux-*.scope"* ]]'
+chk "A3 status stopped by phone" '[ "$(st)" = "stopped phone" ] && grep -q " by phone" "$STATE_DIR/STOP-ALL"'
+reset; echo 1 >"$T/route.rc"; run
+chk "A4 router fails -> exit 1, session kept" '[ $RC = 1 ] && alive && [ "$(st)" = "failed cli" ] && [ -e "$STATE_DIR/STOP-ALL" ]'
+reset; proc 77 bash /x/as-worker claude3 route-9; run
+chk "A5 leftover leader -> exit 1, session kept" '[ $RC = 1 ] && alive && [[ $OUT == *"leader(s) left: [77]"* ]]'
+reset; proc 78 grep as-worker route-9; proc 79 /usr/bin/python3 -I /x/tools/ship; run
+chk "A6 ship over SHIP_WAIT -> exit 1, Claude kept" '[ $RC = 1 ] && alive && [[ $OUT == *"ship still running"* ]]'
+reset; proc 79 /usr/bin/python3 -I /x/tools/ship; (sleep 0.5; rm -rf "$T/proc/79") & SHIP_WAIT=5 run; wait
+chk "A7 ship that ends: waited, then stopped" '[ $RC = 0 ] && ! alive && [[ $OUT == *"ship finishing"* ]]'
+reset; proc 80 grep tools/ship; proc 81 less /x/tools/ship; proc 82 python3 x.py tools/ship; run
+chk "A8 grep for ship is not a ship" '[ $RC = 0 ] && [[ $OUT != *"ship finishing"* ]]'
+reset; proc 83 /x/tools/ship push; run
+chk "A8b direct exec of tools/ship counts" '[ $RC = 1 ] && [[ $OUT == *"ship still running"* ]]'
+reset; python3 -I -c 'import fcntl,sys,time
+f=open(sys.argv[1],"w");fcntl.flock(f,fcntl.LOCK_EX);open(sys.argv[2],"w").close();time.sleep(20)' "$T/lock" "$T/locked" &
+HP=$!; for _ in $(seq 50); do [ -e "$T/locked" ] && break; sleep 0.1; done
+run; kill $HP 2>/dev/null; wait $HP 2>/dev/null; rm -f "$T/locked"
+chk "A9 lock still held -> failed, exit 1" '[ $RC = 1 ] && [ "$(st)" = "failed cli" ] && [[ $OUT == *"lock still held"* ]]'
+# resume
+reset; : >"$STATE_DIR/STOP-ALL"; : >"$STATE_DIR/ALERT-claude-work"; run --resume --by phone
+chk "R1 resume: switch+alert gone, RESUME written" '[ $RC = 0 ] && [ ! -e "$STATE_DIR/STOP-ALL" ] && [ ! -e "$STATE_DIR/ALERT-claude-work" ] && [ -e "$STATE_DIR/RESUME" ]'
+chk "R2 resume starts claude-work once" '[ "$LOG" = "sysctl start --no-block claude-work.service" ] && [ "$(st)" = "resumed phone" ]'
+reset; : >"$STATE_DIR/STOP-ALL"; proc 79 /usr/bin/python3 -I /x/tools/ship; run --resume
+chk "R3 resume refused while a ship runs" '[ $RC = 1 ] && [ -e "$STATE_DIR/STOP-ALL" ] && [ -z "$LOG" ]'
+reset; : >"$STATE_DIR/STOP-ALL"; echo 5 >"$T/sys.rc"; run --resume
+chk "R4 start fails -> failed, exit 1" '[ $RC = 1 ] && [ "$(st)" = "failed cli" ]'
+# args
+reset; run --by 'a;b'; R1=$RC; run --by; R2=$RC; run --bogus; R3=$RC
+chk "B1 bad --by / unknown arg -> exit 2, nothing done" '[ $R1$R2$R3 = 222 ] && [ -z "$LOG" ] && [ ! -e "$STATE_DIR/STOP-ALL" ] && alive'
+echo "---"; echo "passed $P, failed $F"
+[ $F = 0 ]
