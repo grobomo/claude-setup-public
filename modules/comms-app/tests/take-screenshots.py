@@ -1166,11 +1166,15 @@ def scrolled_refresh(browser):
         page.screenshot(path=os.path.join(out, "196-0-before-tap.png"))
         page.click("#refresh")
         page.wait_for_selector("#list>.drop")
+        # Seeking a row back from its active phase to its delay fires
+        # animationend (CSS Animations 2, event dispatch), and the app
+        # then drops the class: block that event while stepping.
         dbg = page.evaluate("(()=>{let A=document.getAnimations();A.forEach("
-                            "a=>a.pause());return [performance.now(),A.map(a=>["
-                            "a.animationName,a.effect.target.textContent.slice(-8),"
+                            "a=>a.pause());addEventListener('animationend',"
+                            "e=>e.stopPropagation(),true);return A.map(a=>["
+                            "a.effect.target.textContent.slice(-8),"
                             "Math.round(a.currentTime),a.effect.target.style."
-                            "animationDelay])]})()")
+                            "animationDelay])})()")
         end = page.evaluate("Math.max(...document.getAnimations().map("
                             "a=>a.effect.getComputedTiming().endTime))")
         y1 = page.evaluate("scrollY")
