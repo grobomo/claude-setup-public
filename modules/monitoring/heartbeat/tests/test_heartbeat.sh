@@ -3,7 +3,7 @@
 # that keeps issues in a JSON file. No network.
 # shellcheck disable=SC2016,SC2034
 D=$(cd "$(dirname "$0")/.." && pwd)
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+T=$(mktemp -d); HP=; trap '[ -n "$HP" ] && kill $HP 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
 cat > "$T/gh" <<'G'
@@ -31,6 +31,7 @@ m = re.match(r"repos/[^/]+/[^/]+/issues(?:/(\d+))?(/comments)?(?:\?labels=(\w[\w
 n, com, lab = m.group(1), m.group(2), m.group(3)
 if lab: out = [x for x in st["issues"] if lab in x["labels"] and x["state"] == "open"]
 elif com: st["comments"].append([int(n), f["body"]]); out = {}
+elif n and meth == "GET": out = [x for x in st["issues"] if x["number"] == int(n)][0]
 elif n and meth == "PATCH":
     x = [x for x in st["issues"] if x["number"] == int(n)][0]; x.update(f); out = x
 elif meth == "POST":
@@ -156,5 +157,37 @@ check "32 expires in 1 day (< 3): alert says 24 h left" '[ "$(lgn)" = 1 ] && gre
 reset; CLAUDE_BIN=$T/nope sh "$D/send-heartbeat.sh" >/dev/null; b7=$(bod)
 out=$(NOW=$((E3+60)) chk)
 check "33 no claude binary: unknown, no alert" 'grep -qx "claude-login: unknown" <<<"$b7" && [ "$(lgn)" = 0 ]'
+# Manager session alarm on the server (#304): fake clock (NOW), fake gh,
+# a real flock on a temp lock stands in for the manager Claude.
+export CLAUDE_LOCK=$T/claude.lock; MS=$T/ms; export BOOT_TIME=0
+mgr() { STATE_DIR=$MS python3 -I "$D/check-manager-session.py" 2>&1; }
+# hold: the sleep itself keeps fd 9 (the lock); no output pipe kept open.
+hold() { ( exec 9>"$CLAUDE_LOCK"; flock 9; exec sleep 600 ) >/dev/null 2>&1 & HP=$!; sleep 0.3; }
+mstuck() { python3 -c 'import json,sys; print(sum(1 for x in json.load(open(sys.argv[1]))["issues"] if "claude-stuck" in x["labels"] and x["state"]=="open"))' "$DB"; }
+posts() { grep -c "issues -X POST" "$CALLS"; }
+reset; rm -rf "$MS"; T0=1000000
+out=$(NOW=$T0 mgr)
+check "34 manager gone: tick 0 starts the clock, no alert" '[ "$(mstuck)" = 0 ] && [ "$(cat $MS/manager-down-since)" = $T0 ]'
+out=$(NOW=$((T0+600)) mgr)
+check "35 down 10 min: no alert" '[ "$(mstuck)" = 0 ] && [[ "$out" == *"down 10 min"*waiting* ]]'
+out=$(NOW=$((T0+960)) mgr)
+check "36 down 16 min: exactly one claude-stuck alert, owner cc" '[ "$(mstuck)" = 1 ] && [ "$(posts)" = 1 ] && [[ "$out" == *"opened alert #2"* ]] && grep -q "cc @o" "$CALLS" && grep -q "assignees\[\]=o" "$CALLS"'
+out=$(NOW=$((T0+1800)) mgr)
+check "37 down 30 min: still one alert, nothing new posted" '[ "$(mstuck)" = 1 ] && [ "$(posts)" = 1 ]'
+# The GitHub check closes its own claude-stuck when the queue is fine,
+# but must leave this one open (only the server knows the session).
+E4=$(date +%s); echo "{\"issues\":$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["issues"]))' "$DB" | sed "s/\"body\": \"x\"/\"body\": \"last-seen-epoch: $E4\\\\nqueue-oldest-min: 5\"/"),\"comments\":[]}" > "$DB"
+out=$(NOW=$((E4+60)) chk)
+check "38 GitHub check, queue fine: leaves the manager alarm open" '[ "$(mstuck)" = 1 ] && [[ "$out" != *"claude-stuck: closed"* ]]'
+hold; out=$(NOW=$((T0+2400)) mgr)
+check "39 session back (lock held): alert closed, state cleared" '[ "$(mstuck)" = 0 ] && [[ "$out" == *"closed alert #2"* ]] && [ ! -e $MS/manager-down-alert ] && [ ! -e $MS/manager-down-since ]'
+nc=$(wc -l < "$CALLS"); out=$(NOW=$((T0+2700)) mgr); kill $HP 2>/dev/null; wait $HP 2>/dev/null
+check "40 still live: no gh call at all" '[[ "$out" == "ok: manager session live" ]] && [ "$(wc -l < "$CALLS")" = "$nc" ]'
+reset; rm -rf "$MS"; mkdir -p "$MS"; touch "$MS/STOP-ALL"
+NOW=$T0 mgr >/dev/null; out=$(NOW=$((T0+3600)) mgr)
+check "41 STOP-ALL (on purpose): no clock, no alert" '[ "$(mstuck)" = 0 ] && [ ! -e $MS/manager-down-since ] && [[ "$out" == *STOP-ALL* ]]'
+rm -f "$MS/STOP-ALL"; echo $((T0-100)) > "$MS/manager-down-since"
+out=$(BOOT_TIME=$T0 NOW=$((T0+300)) mgr)
+check "42 down-since before the last boot: counts from boot, no alert" '[ "$(mstuck)" = 0 ] && [ "$(cat $MS/manager-down-since)" = $((T0+300)) ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

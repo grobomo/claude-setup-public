@@ -1,0 +1,9 @@
+[Unit]
+Description=Alarm when the manager Claude session is gone >15 min (claude-setup)
+
+[Service]
+Type=oneshot
+# HEARTBEAT_REPO (user-specific, not in the repo):
+EnvironmentFile=%h/.config/claude-setup/heartbeat.env
+Environment=GH=%h/.local/bin/gh
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/heartbeat/check-manager-session.py

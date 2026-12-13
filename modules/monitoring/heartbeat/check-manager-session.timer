@@ -1,0 +1,12 @@
+# Every 5 min, like the watchdog (claude-work.timer). OnBootSec 5 min:
+# the watchdog starts Claude 1 min after boot, so give it time first.
+[Unit]
+Description=Check the manager Claude session every 5 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

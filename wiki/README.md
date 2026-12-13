@@ -126,6 +126,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0051: worker alarm reads the router heartbeat (#275)](decisions/0051-alarm-reads-router-heartbeat.md) -- accepted, changes the idle-alarm plan
 - [0052 Workers have full control](decisions/0052-workers-have-full-control.md) -- accepted
 - [0053 Protected paths: one list, a local check](decisions/0053-protected-paths-local-check.md) -- accepted
+- [0054 Manager-session alarm runs on the server (#304)](decisions/0054-manager-alarm-on-server.md) -- accepted
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)

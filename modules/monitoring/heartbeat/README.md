@@ -22,6 +22,12 @@ on GitHub.
   org are never sent). Logged out, or login ends within 3 days
   (`LOGIN_WARN_DAYS`): one `claude-login` issue. Local state only: a
   login revoked on Anthropic's side may still read "yes".
+- On the server (#304, decision 0054): `check-manager-session.py`
+  (timer, every 5 min) tests the Claude lock, like the watchdog. No
+  manager session for more than 15 min (`DOWN_MAX_MIN`): one
+  `claude-stuck` issue, closed when the session is back. GitHub's
+  cron runs too rarely for this (twice a day in RCA #303). STOP-ALL
+  and a fresh PAUSE are on purpose: no alarm.
 - Alerts @mention and assign the repo owner (GitHub Mobile can push
   on mentions/assignments).
 
@@ -56,6 +62,7 @@ needs triage access anyway (GitHub docs, managing-labels).
 ## Undo
 
     systemctl --user disable --now send-heartbeat.timer
+    systemctl --user disable --now check-manager-session.timer
 
 ## Tests
 
