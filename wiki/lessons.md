@@ -2591,3 +2591,8 @@ history files and the dated symlinks.
 - What: the router stopped (`route-prs: /usr/bin/python3: Argument list too long`) once PR 14 landed. `gh pr list --json ...statusCheckRollup` for 14 PRs was 132084 bytes, passed to `python3 -c` as one argument. Linux caps one argument at 32 pages, 128 KiB (`MAX_ARG_STRLEN`, `man 2 execve`), separate from the larger total `ARG_MAX`.
 - How: `printf '%s' "$J" | python3 -I -c '...json.load(sys.stdin)...'`. `printf` is a bash builtin, so no exec and no limit.
 - Check: test P15 feeds >128 KiB of fake gh output; the old argv version fails it. Data that grows with time (PR lists, logs) will cross the limit one day: never pass it via argv.
+
+## Lesson: optimistic UI must outlive a redraw from stale data (#248, 2026-12-13)
+- What: tapping a suggestion hid the buttons at once (#101), but the reload 800 ms after a good post, and the 5 s poll, redrew the issue from GitHub data that did not hold the new comment yet, so the buttons came back until the comment appeared. A failed post never brought them back at all (the poll redraws only on changed data).
+- How: keep the sends in flight per issue (`PEND[n]`: text, message count at send, time). Every redraw re-adds their bubbles and hides the buttons; an entry ends when a new user comment holds its text (only comments past the count at send, so an older equal answer does not count), after 60 s, or on failure (then redraw, so the buttons return).
+- Check: the browser test answers the post with success while the issue data stays old; buttons must still be hidden after the reload. Dropping the "hide while pending" rule makes it fail.

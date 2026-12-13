@@ -117,7 +117,7 @@ check "GS4 conversation view: full screen under the title (#208), slides in from
 check "CV1 conversation view: top close shows < (#88)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'$("close").textContent=CONV?"<":"x"'"'"'* && "$J" == *'"'"'setAttribute("aria-label",CONV?"Back":"Close")'"'"'* ]]'
 check "CV2 back button: own full-width gray row under send (#88, #140)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<div id=\"frow\"><button id=\"pic\""*"<button id=\"send\">Send</button></div><button id=\"back\">&lt; Back</button><p id=\"msg\">"* && "$C" == *"#back{display:none"* && "$C" == *"body.conv #back{display:block;width:100%"*"border:1px solid #fff"*"background:#6b6b6b;color:#fff}"* && "$J" == *'"'"'$("back").onclick=function(){$("close").click()}'"'"'* ]]'
 check "QN1 answer button sends Q k/n prefix (#113)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)'"'"'* ]]'
-check "QN2 X skips a question, remembered per question (#113)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *'"'"'el("button","skip","X")'"'"'* && "$J" == *"localStorage.setItem(SK,\"1\")"* && "$J" == *"if(localStorage.getItem(SK))d.ask=[]"* && "$C" == *"#ask .skip{"* ]]'
+check "QN2 X skips a question, remembered per question (#113)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *'"'"'el("button","skip","X")'"'"'* && "$J" == *"localStorage.setItem(SK,\"1\")"* && "$J" == *"if(localStorage.getItem(SK)||W.length)d.ask=[]"* && "$C" == *"#ask .skip{"* ]]'
 check "CV4 reply bar flush with the bottom, no gap (#103)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#box{padding-bottom:0;"*"#foot{position:sticky;bottom:0"* && "$C" == *"env(safe-area-inset-bottom)"* ]]'
 check "CV5 reply bar starts at the bottom while loading (#200)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#box{padding-bottom:0;display:flex;flex-direction:column}#box>*{flex-shrink:0}#foot{margin-top:auto}"* ]]'
 check "PV1 comment picture opens the big view, not GitHub (#201)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function bigpic(src)"*"el(\"button\",\"bx\",\"x\")"*"v.id=\"bigpic\""* && "$J" == *"a.appendChild(im);im.onclick=function(e){e.preventDefault();e.stopPropagation();bigpic(this.src)}"* ]]'
@@ -193,6 +193,7 @@ check "AQ1 2 questions, no answer: buttons of question 1 (#101)" '[ "$(aq "$q5")
 check "AQ2 one answer: buttons move to question 2 (#101)" '[ "$(aq "$q6")" = "['"'"'yes'"'"', '"'"'no'"'"'] [2, 2]" ]'
 check "AQ3 both answered: no buttons (#101)" '[ "$(aq "$q7")" = "[] [0, 0]" ]'
 check "AQ4 page labels \"Question k of N\" (#101)" 'curl -s $U/app.js | grep -q "\"Question \"+d.q\[0\]+\" of \"+d.q\[1\]"'
+check "AQ5 #248 sends in flight survive redraws: bubble re-added, buttons hidden, failure redraws" 'J=$(curl -s $U/app.js); [[ "$J" == *"W.forEach(function(e){C.appendChild(e.P=pend(e.show))});LT=d.total;"* && "$J" == *"if(localStorage.getItem(SK)||W.length)d.ask=[];"* && "$J" == *"if(!d.verify||W.length)return;"* && "$J" == *"(PEND[n]=PEND[n]||[]).push(e);"* && "$J" == *"keep(n,text);if(!\$(\"modal\").hidden&&cur==n)open_(n,undefined,\$(\"box\").scrollTop)}"* ]]'
 TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"n":2,"text":"yes","token":"wrong"}' $U/api/reply)
 check "4 wrong token: 403, nothing posted" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
@@ -553,7 +554,7 @@ out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json'
 check "N6c fresh server learns the field id, sets P2 (#134)" '[ "$out" = 200 ] && grep "issues/99/issue-field-values" "$POSTED" | grep -q "field_id\]=51030419\".*value\]=P2\""'
 check "S1 page token survives a restart (private file, 600)" '[ -n "$T1" ] && [ "$T1" = "$T2" ] && [ "$(stat -c %a "$T/st/comms-app-token")" = 600 ]'
 out=$(curl -s $U/app.js)
-check "S2 answers kept: draft saved while typing, restored on open, kept on failure" '[[ "$out" == *"localStorage.setItem(\"draft\"+cur"* && "$out" == *"localStorage.getItem(\"draft\"+n)"* && "$out" == *".catch(function(){gone();"* && "$out" == *"function gone(){P.remove();keep(n,text)}"* ]]'
+check "S2 answers kept: draft saved while typing, restored on open, kept on failure" '[[ "$out" == *"localStorage.setItem(\"draft\"+cur"* && "$out" == *"localStorage.getItem(\"draft\"+n)"* && "$out" == *".catch(function(){gone();"* && "$out" == *"function gone(){e.P.remove();"*"keep(n,text);"* ]]'
 check "S3 first answer option (my pick) is always the green button" '[[ "$out" == *"var t=i?tone(a.toLowerCase()):\"yes\""* ]]'
 out=$(grep -c 'comms-app: GET /api/list 200 [0-9]*ms' "$T/log")
 check "L1 request log: method, path, status, ms (#103)" '[ "$out" -ge 1 ] && ! grep -q "token=" "$T/log"'
@@ -741,7 +742,7 @@ check "RC4 chat: #N links to the repo, reply button quotes (#80)" '[[ "$out" == 
 out=$(curl -s $U/api/approvals)
 check "AP1 waiting runs listed; bad name, unreadable repo, non-GitHub URL left out (#68)" '[ "$out" = "[{\"name\": \"deploy-fleet\", \"url\": \"https://github.com/o/d/actions/runs/9\"}]" ]'
 check "AP2 list shows a button per waiting run, opens GitHub (#68)" 'J=$(curl -s $U/app.js); [[ "$(curl -s $U/)" == *"<div id=\"approve\"></div><a id=\"usage\" href=\"stats\">"* && "$J" == *"function load(fresh){usage();approve();"* && "$J" == *"el(\"button\",\"yes\",\"Approve: \"+w.name)"* && "$J" == *"window.open(w.url,\"_blank\",\"noopener\")"* ]]'
-check "AB1 answer shows at once, buttons hidden before the post (#101)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"ask\").textContent=\"\";var P=el(\"div\",\"c user pend\")"*"fetch(pic?\"api/picture\":\"api/reply\""* && "$J" == *"function gone(){P.remove();keep(n,text)}"* && "$J" == *"else{gone();"* && "$J" == *".catch(function(){gone();"* ]]'
+check "AB1 answer shows at once, buttons hidden before the post (#101)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"ask\").textContent=\"\";e.P=pend(sh)"*"fetch(pic?\"api/picture\":\"api/reply\""* && "$J" == *"function gone(){e.P.remove();"*"keep(n,text);"* && "$J" == *"function pend(t){var P=el(\"div\",\"c user pend\")"* && "$J" == *"else{gone();"* && "$J" == *".catch(function(){gone();"* ]]'
 out=$(curl -s -D- -o "$T/img" "$U/api/img/images/a-1.png" | grep -i "^content-type" | tr -d "\r")
 check "TH1 picture route returns bytes as image/png (#125)" '[ "$out" = "Content-Type: image/png" ] && [ "$(head -c 4 $T/img | tail -c 3)" = PNG ]'
 out=""; for b in "images/..%2F..%2Fx.png" "images/a.gif" "other/a.png" "images/a/b.png" "images/a.png.txt"; do out="$out$(curl -s -o /dev/null -w "%{http_code}" "$U/api/img/$b") "; done
@@ -859,7 +860,7 @@ check "PN9 issue view: pin false, true after pin tap (#253)" '[ "$p0$p1" = False
 check "PN10 issue page: pin button in #mpin, redraws (#253)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()})'"'"'* ]]'
 check "OK3 issue view: Verify card, no question -> verify true (#164)" '[ "$v7" = "[] True" ]'
 check "OK4 not in Verify -> verify false (#164)" '[ "$v5" = "['"'"'a'"'"', '"'"'b'"'"'] False" ]'
-check "OK5 app: 'Good, close it' suggestion on Verify issues, sends OKT (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function okg(){if(!d.verify)return;var g=el(\"button\",\"yes\",\"Good, close it\");g.title=OKT;g.onclick=function(){send(OKT)}"* ]]'
+check "OK5 app: 'Good, close it' suggestion on Verify issues, sends OKT (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function okg(){if(!d.verify||W.length)return;var g=el(\"button\",\"yes\",\"Good, close it\");g.title=OKT;g.onclick=function(){send(OKT)}"* ]]'
 check "OK6 it comes before question buttons and survives skip (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"okg();d.ask.forEach"* && "$J" == *"A.textContent=\"\";okg()}"* ]]'
 check "OK7 check mark is centered in its row like the pin (#164)" 'C=$(curl -s $U/app.css); [[ "$C" == *".okb{flex:none;align-self:center;"* ]]'
 check "PN7 pin tap: instant on/busy + aria-pressed, undo on error (#145)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'b.disabled=true;b.classList.toggle("on",!i.pin);b.classList.add("busy");b.setAttribute("aria-pressed",!i.pin)'"'"'* && "$J" == *'"'"'b.classList.remove("busy");b.classList.toggle("on",!!i.pin)'"'"'* ]]'

@@ -12,6 +12,8 @@ Community opinion (Reddit, not official docs): move the toggle to its new state 
 
 Test: in the browser test, hold the server response (Playwright `page.route` that does not answer yet) and check that the control changed anyway; then answer with an error and check it is undone. Example: the pin check in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
 
+Optimistic state must survive redraws (#248). If the page redraws from server data (a poll, a reload after the post), keep a list of changes in flight and re-apply them on every redraw until the data shows them, with a time cap. Otherwise the change flickers back: the suggestion buttons came back after a good post because GitHub did not list the new comment yet. Test: answer the post with success but leave the comment out of the issue data, wait past the reload, and check the buttons are still hidden; then add the comment and check the pending bubble turns into it.
+
 ## Respect "reduce motion" (#133)
 
 Every animation gets an off switch under `@media (prefers-reduced-motion:reduce)`. The feedback must still show without motion (a state or color change, not only a pulse).
