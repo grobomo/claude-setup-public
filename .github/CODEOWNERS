@@ -1,0 +1,45 @@
+# Protected paths (#285, plan workers-do-all-work.md, decision 0052).
+# A PR that touches any path below is never self-merged by a worker:
+# the user reviews it. tools/check-protected-paths reads THIS file
+# (from the trusted main tree, never from the PR) and is the check the
+# self-merge step runs. The branch rule "require review from code
+# owners" on main is a second layer: wiki/howto/protect-guard-paths.md.
+#
+# Syntax kept to a subset so the checker can parse it exactly:
+# every pattern starts with "/" (repo root); "*" = one name part,
+# "**" = any depth, a trailing "/" = everything under that folder.
+# No "!", "[", "\" (the checker refuses the file if it sees them).
+# @REPO-OWNER is a placeholder: see the howto before enabling.
+#
+# Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# gsu itself, and every script that writes a sudoers rule
+/modules/claude/sudo-window/                          @REPO-OWNER
+/modules/claude/claude-user/create-claude-user.sh     @REPO-OWNER
+/modules/vps-builder/roles/vps_claude_ro_user/        @REPO-OWNER
+/modules/vps-builder/roles/vps_deploy_user/           @REPO-OWNER
+/tools/setup-worker-account                           @REPO-OWNER
+/tools/as-worker                                      @REPO-OWNER
+/tools/sync-worker-rules                              @REPO-OWNER
+
+# Routing, deny check, review and grading of worker PRs
+/tools/worker_card.py                                 @REPO-OWNER
+/tools/review-worker-pr                               @REPO-OWNER
+/tools/grade-worker-pr                                @REPO-OWNER
+/tools/route-*                                        @REPO-OWNER
+/wiki/howto/review-worker-prs.md                      @REPO-OWNER
+
+# Session guards: sudo-probe block and the stop rules
+/modules/claude/continuous-work/block-sudo-probes.py  @REPO-OWNER
+/modules/claude/continuous-work/keep-working-on-stop.py @REPO-OWNER
+/modules/claude/continuous-work/stop-rules/           @REPO-OWNER
+/modules/claude/continuous-work/write-stop-rules-bundle.sh @REPO-OWNER
+
+# CI, branch rules, this list and its checker
+/.github/                                             @REPO-OWNER
+/.gitattributes                                       @REPO-OWNER
+/CODEOWNERS                                           @REPO-OWNER
+/docs/CODEOWNERS                                      @REPO-OWNER
+/tools/check-protected-paths                          @REPO-OWNER
+/tests/test_check_protected_paths.sh                  @REPO-OWNER
+/wiki/plans/workers-do-all-work.md                    @REPO-OWNER

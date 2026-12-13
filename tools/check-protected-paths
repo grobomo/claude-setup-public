@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""check-protected-paths: does a change touch a protected path? (#285)
+
+  check-protected-paths FILE...        # paths relative to repo root
+  git diff --name-only --no-renames origin/main...HEAD \\
+    | check-protected-paths            # or one path per line on stdin
+
+The protected list is .github/CODEOWNERS of THIS tree (the trusted
+main checkout), never the PR's copy, so a PR cannot shrink the list it
+is judged by. Self-merge (plan workers-do-all-work.md step 3) runs this
+and merges only on exit 0.
+
+Pass both sides of a rename (git diff --no-renames lists the old path
+as deleted), else moving a guard away hides it.
+
+Output: "protected: PATH" per hit. Exit: 0 no protected path,
+1 at least one (do not self-merge), 2 usage or a CODEOWNERS line the
+checker cannot parse (fail closed: also do not self-merge).
+Env: CODEOWNERS_FILE (tests).
+"""
+import os
+import posixpath
+import re
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+DEFAULT = os.path.join(HERE, "..", ".github", "CODEOWNERS")
+
+
+def die(msg):
+    print(f"check-protected-paths: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def to_regex(pat):
+    """One anchored CODEOWNERS pattern -> regex. Subset only."""
+    if not pat.startswith("/") or any(c in pat for c in "![\\"):
+        return None
+    body, folder = pat[1:], pat.endswith("/")
+    out, i = "", 0
+    while i < len(body):
+        if body.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif body[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        elif body[i] == "?":
+            out, i = out + "[^/]", i + 1
+        else:
+            out, i = out + re.escape(body[i]), i + 1
+    # "/dir/" = everything under dir; "/name" = file name or dir name.
+    return re.compile("^" + out + (".*$" if folder else "(/.*)?$"))
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError as e:
+        die(f"cannot read {path}: {e.strerror}")
+    pats = []
+    for n, line in enumerate(lines, 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        rx = to_regex(line.split()[0])
+        if rx is None:
+            die(f"{path}:{n}: unsupported pattern (start with /, no ! [ \\)")
+        pats.append(rx)
+    if not pats:
+        die(f"{path}: no patterns")
+    return pats
+
+
+def main(argv):
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    pats = load(os.environ.get("CODEOWNERS_FILE") or DEFAULT)
+    files = argv or [l.strip() for l in sys.stdin.read().splitlines()]
+    # normpath: "tools/../tools/x" and "./x" must match like "tools/x".
+    files = [posixpath.normpath(f).lstrip("/") for f in files if f]
+    if not files:
+        die("no files given")
+    hits = [f for f in files if any(p.search(f) for p in pats)]
+    for f in hits:
+        print(f"protected: {f}")
+    return 1 if hits else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

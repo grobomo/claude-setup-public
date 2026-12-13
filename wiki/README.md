@@ -125,6 +125,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0050: workers plan their own cards (#275)](decisions/0050-workers-plan-their-own-cards.md) -- accepted, supersedes the 0048 start gate
 - [0051: worker alarm reads the router heartbeat (#275)](decisions/0051-alarm-reads-router-heartbeat.md) -- accepted, changes the idle-alarm plan
 - [0052 Workers have full control](decisions/0052-workers-have-full-control.md) -- accepted
+- [0053 Protected paths: one list, a local check](decisions/0053-protected-paths-local-check.md) -- accepted
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -276,6 +277,7 @@ How-to
 - [How the GitHub secretary works](howto/how-the-secretary-works.md) -- #73
 - [The "what is Claude doing" line](howto/status-line.md) -- task line via tools/doing + automatic step line (#132)
 - [Review a worker Claude's PR](howto/review-worker-prs.md) -- rubric for me and tools/review-worker-pr (#239)
+- [Protect the guard paths](howto/protect-guard-paths.md) -- CODEOWNERS list, the self-merge check, the branch rule (#285)
 
 ## Writing rules
 

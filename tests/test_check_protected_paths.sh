@@ -1,0 +1,101 @@
+#!/bin/bash
+# Tests for tools/check-protected-paths (#285): a PR touching a
+# protected path is never self-merged (exit != 0), others pass.
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+CK=${CK:-$D/tools/check-protected-paths}
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+ok() { echo "ok   $1"; pass=$((pass+1)); }
+no() { echo "FAIL $1"; fail=$((fail+1)); }
+# r: run the checker on args, keep rc and output.
+r() { "$CK" "$@" </dev/null >"$T/o" 2>"$T/e"; rc=$?; }
+
+# ---- protected: one per CODEOWNERS group (real list) ----
+for f in modules/claude/sudo-window/claude-sudo-window.sh \
+  modules/claude/sudo-window/tests/new.sh \
+  modules/claude/claude-user/create-claude-user.sh \
+  modules/vps-builder/roles/vps_deploy_user/tasks/main.yml \
+  tools/setup-worker-account tools/worker_card.py \
+  tools/as-worker tools/sync-worker-rules .gitattributes \
+  tools/review-worker-pr tools/grade-worker-pr tools/route-prs \
+  tools/route-new-thing wiki/howto/review-worker-prs.md \
+  modules/claude/continuous-work/block-sudo-probes.py \
+  modules/claude/continuous-work/keep-working-on-stop.py \
+  modules/claude/continuous-work/stop-rules/99-new.yaml \
+  .github/CODEOWNERS .github/workflows/test-modules.yml \
+  CODEOWNERS docs/CODEOWNERS tools/check-protected-paths \
+  tests/test_check_protected_paths.sh \
+  wiki/plans/workers-do-all-work.md \
+  ./tools/worker_card.py tools/../tools/route-act; do
+  r "$f"
+  if [ $rc = 1 ] && grep -q "^protected: " "$T/o"; then
+    ok "P $f"; else no "P $f (rc $rc)"; fi
+done
+
+# ---- not protected ----
+for f in README.md tools/board tools/ship wiki/lessons.md \
+  modules/claude/continuous-work/claude-wake.timer \
+  modules/claude/claude-user/README.md tools/route \
+  wiki/plans/other.md xtools/worker_card.py \
+  sub/.github/x tools/worker_card.py.bak; do
+  r "$f"
+  if [ $rc = 0 ] && [ ! -s "$T/o" ]; then
+    ok "N $f"; else no "N $f (rc $rc)"; fi
+done
+
+# ---- a mixed PR: one protected file blocks it; stdin works ----
+printf 'README.md\ntools/route-act\nwiki/lessons.md\n' >"$T/in"
+"$CK" <"$T/in" >"$T/o" 2>&1; rc=$?
+if [ $rc = 1 ] && [ "$(cat "$T/o")" = "protected: tools/route-act" ]
+then ok "mixed PR on stdin -> blocked, names the file"
+else no "mixed PR on stdin (rc $rc)"; fi
+
+# ---- fail closed ----
+r
+if [ $rc = 2 ]; then ok "no files -> 2"; else no "no files ($rc)"; fi
+for bad in 'tools/x @o' '/a/!b @o' '/a/[ab] @o'; do
+  printf '%s\n' "$bad" >"$T/co"
+  CODEOWNERS_FILE=$T/co r README.md
+  if [ $rc = 2 ]; then ok "bad line '$bad' -> 2"
+  else no "bad line '$bad' ($rc)"; fi
+done
+printf '# only comments\n\n' >"$T/co"
+CODEOWNERS_FILE=$T/co r README.md
+if [ $rc = 2 ]; then ok "empty list -> 2"; else no "empty ($rc)"; fi
+CODEOWNERS_FILE=$T/missing r README.md
+if [ $rc = 2 ]; then ok "missing file -> 2"; else no "missing ($rc)"; fi
+
+# ---- pattern forms (GitHub: "/dir" without "/" covers its files) ----
+printf '/a/dir @o\n/b/** @o\n/c/*.sh @o\n' >"$T/co"
+for c in 1:a/dir 1:a/dir/x/y 0:a/dirx 1:b/q/r 0:bb/q \
+  1:c/x.sh 0:c/d/x.sh 0:c/x.shx; do
+  CODEOWNERS_FILE=$T/co r "${c#*:}"
+  if [ $rc = "${c%%:*}" ]; then ok "form ${c#*:} -> $rc"
+  else no "form ${c#*:} ($rc)"; fi
+done
+
+# ---- every CODEOWNERS pattern matches a tracked file ----
+# A typo would protect nothing, silently.
+if git -C "$D" rev-parse --git-dir >/dev/null 2>&1; then
+  git -C "$D" ls-files >"$T/all"
+  # The checker's own test file and CODEOWNERS may be untracked in a
+  # fresh worktree; add them so the check does not depend on staging.
+  printf '%s\n' .github/CODEOWNERS tests/test_check_protected_paths.sh \
+    tools/check-protected-paths >>"$T/all"
+  grep -v '^#' "$D/.github/CODEOWNERS" | awk 'NF{print $1}' |
+  while read -r p; do
+    case $p in /CODEOWNERS|/docs/CODEOWNERS) continue ;; esac
+    echo "$p @o" >"$T/co"
+    CODEOWNERS_FILE=$T/co "$CK" <"$T/all" >/dev/null 2>&1
+    if [ $? = 1 ]; then echo "ok   live $p"
+    else echo "FAIL stale $p"; fi
+  done >"$T/live"
+  cat "$T/live"
+  pass=$((pass+$(grep -c '^ok' "$T/live")))
+  fail=$((fail+$(grep -c '^FAIL' "$T/live")))
+fi
+
+echo "pass=$pass fail=$fail"
+[ "$fail" = 0 ]
