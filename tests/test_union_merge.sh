@@ -62,10 +62,15 @@ git merge -q a -m m >/dev/null 2>&1 \
 # entries, so two lesson paragraphs get glued into one.
 setup wiki/lessons.md
 git merge -q a -m m >/dev/null 2>&1
+# An entry starts with "**Lesson" or a "## ... Lesson"
+# heading (#286: a heading entry hid a glue). A heading's
+# next line may be "**Lesson:**" of the same entry.
 glue() {
-  awk '/^$/ {inp=0; s=0; next}
+  awk '/^$/ {inp=0; s=0; h=0; next}
+    /^#/ {inp=1; s=/Lesson/; h=1; next}
     !inp {inp=1; s=/^\*\*Lesson/; next}
-    /^\*\*Lesson/ && s {print FILENAME ":" NR}' "$1"
+    /^\*\*Lesson/ && s && !h {print FILENAME ":" NR}
+    {h=0}' "$1"
 }
 [ -n "$(glue wiki/lessons.md)" ] \
   && ok "glue check sees a glued union merge" \
