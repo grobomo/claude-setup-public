@@ -584,42 +584,33 @@ def shots(page, mode):
         page.wait_for_timeout(100)
     else:
         fail("back-to-top did not reach the top")
-    # #255: one block per Claude, 2 rows; the long row scrolls like a
-    # ticker (copy hidden from screen readers), the short one does not;
-    # a tap shows all the text, another tap 2 rows again; reduce
-    # motion -> no animation.
+    # #255 v2: one block per Claude, 2 static rows; the long row is
+    # cut with "..." (text wider than its box, nothing moves); a tap
+    # shows all the text, another tap 2 rows again; text .9em.
     page.evaluate("scrollTo(0,0)"); page.wait_for_selector("#cstat .cb")
     page.wait_for_timeout(1500)
     ck = """(() => {var S=document.querySelector('#cstat'),R=[...S.querySelectorAll('.cr')];
       return [S.querySelectorAll('.cb').length, R.length,
-        R.map(r=>r.classList.contains('tk')),
-        R.map(r=>getComputedStyle(r.firstChild).animationName),
+        R.map(r=>r.scrollWidth>r.clientWidth),
+        R.map(r=>getComputedStyle(r).textOverflow),
         R.map(r=>r.getBoundingClientRect().height),
         S.getAttribute('aria-expanded'),
-        R.map(r=>r.querySelectorAll('[aria-hidden=true]').length),
-        getComputedStyle(S).fontSize==getComputedStyle(document.body).fontSize]})()"""
-    g = page.evaluate(ck); snap("7c-status-ticker")
-    x0 = page.evaluate("document.querySelector('#cstat .cr.tk .in').getBoundingClientRect().left")
-    page.wait_for_timeout(700)
-    x1 = page.evaluate("document.querySelector('#cstat .cr.tk .in').getBoundingClientRect().left")
+        document.getAnimations().filter(a=>S.contains(a.effect&&a.effect.target)).length,
+        parseFloat(getComputedStyle(S).fontSize)/parseFloat(getComputedStyle(document.body).fontSize)]})()"""
+    g = page.evaluate(ck); snap("7c-status-cut")
     if (g[0] != 1 or g[1] != 2 or g[2] != [False, True]
-            or g[3] != ["none", "cstk"] or g[5] != "false"
-            or g[6] != [0, 1] or not g[7] or not x1 < x0):
-        fail("#255 ticker wrong: %r %r %r" % (g, x0, x1))
+            or g[3] != ["ellipsis", "ellipsis"] or g[5] != "false"
+            or g[6] != 0 or abs(g[7] - .9) > .01):
+        fail("#255 static rows wrong: %r" % g)
     h2 = g[4][1]
     page.click("#cstat"); page.wait_for_timeout(200)
     g = page.evaluate(ck); snap("7d-status-open")
-    if g[5] != "true" or g[3][1] != "none" or not g[4][1] > 2 * h2:
+    if g[5] != "true" or g[2][1] or not g[4][1] > 2 * h2:
         fail("#255 tap did not open: %r" % g)
     page.click("#cstat"); page.wait_for_timeout(200)
     g = page.evaluate(ck)
-    if g[5] != "false" or g[3][1] != "cstk" or g[4][1] > h2 + 1:
+    if g[5] != "false" or not g[2][1] or g[4][1] > h2 + 1:
         fail("#255 second tap did not close: %r" % g)
-    page.emulate_media(reduced_motion="reduce"); page.wait_for_timeout(200)
-    g = page.evaluate(ck)
-    if g[3] != ["none", "none"] or g[4][1] > h2 + 1:
-        fail("#255 reduce motion still moves: %r" % g)
-    page.emulate_media(reduced_motion="no-preference")
     # #214: by default title, links and search stay stacked on
     # screen when scrolling down; "Hide search bar while scrolling
     # down" (Settings) brings back #175.

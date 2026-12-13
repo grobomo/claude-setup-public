@@ -178,6 +178,13 @@ mkproc 72 5 72 bash /x/other route-9
 : >"$T/log"; r
 chk "F2 sweep stops a route leader with no row" '[[ $LOG == *"stop claude2 7 70 5"* ]]'
 chk "F3 sweep spares rows, non-leaders, others" '[[ $LOG != *"stop claude2 5 "* && $LOG != *" 8 71"* && $LOG != *" 9 72"* ]]'
+# 3 workers (#262): each orphan stopped as its own worker
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+mkproc 73 5 73 bash /x/as-worker claude3 route-11 bash -lc y
+mkproc 74 5 74 bash /x/as-worker claude4 route-12 bash -lc y
+mkproc 75 5 75 bash /x/as-worker claude1 route-13
+: >"$T/log"; r
+chk "F5 sweep: claude3/claude4 orphans by worker" '[[ $LOG == *"stop claude3 11 73 5"* && $LOG == *"stop claude4 12 74 5"* && $LOG != *" 13 75"* ]]'
 reset; python3 -I -c 'import sqlite3,sys
 c=sqlite3.connect(sys.argv[1]); c.execute("create table routes(card INTEGER UNIQUE, worker TEXT, started INTEGER, pid INTEGER, state TEXT, pr TEXT)")
 c.execute("insert into routes values(5,\"claude2\",1,45,\"review\",\"u\")"); c.commit()' "$T/routes.db"

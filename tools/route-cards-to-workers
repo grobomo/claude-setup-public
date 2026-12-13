@@ -25,7 +25,7 @@ exits quietly, flock):
    order: priority, pinned, number) that has the label worker-ok
    and no route yet. The row (UNIQUE card) is written before the
    worker starts.
-   Then a sweep stops leftover as-claude2 route-N leaders with no
+   Then a sweep stops leftover as-worker USER route-N leaders with no
    row (a crash between start and the row update).
 --dry-run: print what would happen, change nothing.
 --stop-all: stop every worker, remove status lines, free all rows
@@ -154,6 +154,25 @@ def limits_high(now):
     return None
 
 
+def route_of(cl):
+    """(worker, card) from a leader's argv, or None. Same parser as
+    tools/route-stop: as-worker USER route-N, or as-claude2 route-N
+    (claude2); the launcher is argv[0] (exec) or argv[1] (bash)."""
+    for i in (0, 1):
+        a = cl[i] if len(cl) > i else b""
+        rest = cl[i + 1:]
+        if a.endswith(b"/as-worker") and len(rest) >= 2:
+            w, r = rest[0], rest[1]
+        elif a.endswith(b"/as-claude2") and len(rest) >= 1:
+            w, r = b"claude2", rest[0]
+        else:
+            continue
+        m = re.fullmatch(rb"route-([0-9]+)", r)
+        if re.fullmatch(rb"claude[2-9]", w) and m:
+            return w.decode(), m.group(1).decode()
+    return None
+
+
 class Router:
     def __init__(self, dry):
         self.dry = dry
@@ -238,7 +257,8 @@ class Router:
                     self.free(card, worker)
 
     def leaders(self):
-        """(card, pid, st) of my as-claude2 route-N leaders in /proc."""
+        """(card, worker, pid, st) of my route-N leaders in /proc:
+        as-worker USER route-N, or the older as-claude2 route-N (#262)."""
         root = env("ROUTE_PROC", "/proc")
         try:
             names = [n for n in os.listdir(root) if n.isdigit()]
@@ -253,21 +273,18 @@ class Router:
                     cl = f.read().split(b"\0")
             except OSError:
                 continue
-            if len(cl) < 2 or not any(a.endswith(b"/as-claude2") for a in cl[:2]):
-                continue
-            i = 1 if cl[1].endswith(b"/as-claude2") else 0
-            m = re.fullmatch(rb"route-([0-9]+)", cl[i + 1]) if len(cl) > i + 1 else None
+            r = route_of(cl)
             s = proc_stat(n)
-            if m and s and s[1] == int(n):
-                out.append((int(m.group(1)), int(n), s[0]))
+            if r and s and s[1] == int(n):
+                out.append((int(r[1]), r[0], int(n), s[0]))
         return out
 
     def sweep(self):
         rows = {(p, st) for p, st in self.c.execute("SELECT pid, st FROM routes")}
-        for card, pid, st in self.leaders():
+        for card, worker, pid, st in self.leaders():
             if (pid, st) not in rows:
-                print(f"#{card}: leftover worker pid {pid} with no row -> stop")
-                self.stop(env("ROUTE_WORKERS", "claude2").split()[0], card, pid, st)
+                print(f"#{card}: leftover {worker} pid {pid} with no row -> stop")
+                self.stop(worker, card, pid, st)
 
     def stop_all(self):
         for card, worker, pid, st in self.c.execute(

@@ -86,11 +86,13 @@ Claude's status lines (what it is doing now) stick under the title, links and se
 
 Test: FS1 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test checks the status top equals the search bottom when scrolled, and the links bottom with "Hide search bar" on ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
 
-## Moving text can be stopped (#255)
+## Status rows stay still: "..." and tap for all (#255)
 
-A status row too long for the screen scrolls left like a news ticker (the user asked for this instead of cutting it with "..."). WCAG counts "scrolling stock tickers" as moving content: anything that starts by itself and "lasts more than five seconds" needs a way to "pause, stop, or hide it" (Level A, [Understanding SC 2.2.2 Pause, Stop, Hide](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html)). So a tap on the status area stops the ticker and shows all the text, wrapped; another tap brings back the 2-row ticker. The area is a real button (`role=button`, `aria-expanded`, Enter and Space), see Fold headers. The scrolling copy of the text is `aria-hidden`, so screen readers read it once. Under "reduce motion" nothing moves: long rows end in "..." (see Respect "reduce motion").
+Each Claude gets one status block of 2 rows. A row too long for the screen ends in "..."; a tap on the status area shows all the text, wrapped; another tap brings back the 2 rows. The area is a real button (`role=button`, `aria-expanded`, Enter and Space), see Fold headers.
 
-Test: CS7 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test checks only the long row moves, a tap opens it (no animation, taller row), a second tap closes it, and reduce motion stops it ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
+History: v1 scrolled long rows like a news ticker. The user found it "way too distracting" and asked for it static (2026-12-13). Lesson: text that moves by itself pulls the eye away from the list; WCAG also lists "scrolling stock tickers" as moving content that needs a way to stop it ([Understanding SC 2.2.2](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html)). Prefer still text plus tap-to-expand. Status text is .9em (v1 at full size was "too big"; .8em before #255 was too small).
+
+Test: FS2 and CS7 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test checks the long row is cut with "...", no animation runs, the size is .9em, a tap opens it and a second tap closes it ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
 
 ## Further reading
 

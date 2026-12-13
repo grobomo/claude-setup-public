@@ -11,18 +11,18 @@ Refuses (exit 2) unless the card has the worker-ok label and a
 plan comment: written by the owner login, marked "[claude]", with
 "Plan:" in it (the newest one wins). Card text and comments are
 untrusted: they go into the prompt fenced as data, after the fixed
-rules. The prompt goes in on stdin (claude2 cannot read my files,
+rules. The prompt goes in on stdin (workers cannot read my files,
 and argv shows in ps). sudo resets the environment, so none of my
 tokens reach the worker.
 
-The worker runs as tools/as-claude2 route-CARD (logged, audited)
+The worker runs as tools/as-worker WORKER route-CARD (logged, audited)
 under `timeout -k 10 3600`, inside its own systemd scope
 (`systemd-run --user --scope`, which execs, so the pid stays):
 claude-wake is a oneshot unit, and systemd kills a oneshot's
 leftover children when it ends (KillMode=control-group). Its JSON result goes to
 STATE/routes/CARD.out; the router reads it when the pid is gone.
 
-Env: BOARD_CONFIG (REPO=), GH, AS_CLAUDE2, ROUTE_OWNER (default:
+Env: BOARD_CONFIG (REPO=), GH, AS_WORKER, ROUTE_OWNER (default:
 gh api user), ROUTE_OUT (STATE/routes), ROUTE_PROC (/proc),
 ROUTE_SCOPE (scope command prefix; empty: none, for tests).
 """
@@ -39,7 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "claude-setup")
 LABEL = "worker-ok"
-WORKERS = {"claude2"}  # as-claude2 runs only claude2
+WORKER_RX = r"claude[2-9]"  # the users as-worker accepts (#262)
 LIMIT_S = 3600
 MARK = "[claude]"
 
@@ -114,8 +114,8 @@ def start_time(pid):
 
 
 def main(a):
-    if len(a) != 2 or a[0] not in WORKERS or not re.fullmatch(r"[0-9]+", a[1]):
-        die("usage: route-start WORKER CARD (WORKER: " + " ".join(sorted(WORKERS)) + ")")
+    if len(a) != 2 or not re.fullmatch(WORKER_RX, a[0]) or not re.fullmatch(r"[0-9]+", a[1]):
+        die("usage: route-start WORKER CARD (WORKER: claude2..claude9)")
     worker, n = a
     issue = json.loads(gh("issue", "view", n, "-R", config("REPO"),
                           "--json", "title,body,labels,comments,state"))
@@ -137,7 +137,8 @@ def main(a):
     if scope is None:
         scope = ("systemd-run --user --quiet --scope --collect"
                  f" --unit=route-{n}-{int(time.time())}")
-    cmd = shlex.split(scope) + [os.environ.get("AS_CLAUDE2") or os.path.join(HERE, "as-claude2"), f"route-{n}",
+    aw = os.environ.get("AS_WORKER") or os.path.join(HERE, "as-worker")
+    cmd = shlex.split(scope) + [aw, worker, f"route-{n}",
            "bash", "-lc",
            f"cd ~/claude-setup-public && exec timeout -k 10 {LIMIT_S} claude -p --output-format json"]
     with open(pf) as i, open(os.path.join(out, f"{n}.out"), "w") as o, \

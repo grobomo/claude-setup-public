@@ -23,4 +23,21 @@ sh "$S" --bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad arg -> 2" || no "bad arg ($rc)"
 RULES=$T/none sh "$S" >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "no rules file -> 2" || no "no rules ($rc)"
+sh "$S" claude1 >/dev/null 2>&1; rc=$?
+[ $rc = 2 ] && ok "USER claude1 -> 2" || no "claude1 ($rc)"
+sh "$S" claude3 x >/dev/null 2>&1; rc=$?
+[ $rc = 2 ] && ok "extra arg -> 2" || no "extra arg ($rc)"
+# Default runner: as-worker with a fake sudo that records the user
+# and runs the command with the fake worker HOME (#262).
+cat > "$T/sudo" <<'X'
+#!/bin/sh
+echo "$3" >> "$FAKE_LOG"; shift 4; HOME=$FAKE_HOME exec "$@"
+X
+chmod +x "$T/sudo"
+out=$(env -u WORKER_RUN AS_WORKER_SUDO="$T/sudo" \
+  AS_WORKER_LOG="$T/as.log" FAKE_LOG="$T/users" FAKE_HOME="$T/w" \
+  sh "$S" --fix claude3); rc=$?
+[ $rc = 0 ] && [ "$(sort -u "$T/users")" = claude3 ] \
+  && ok "USER claude3 via as-worker" || no "claude3 ($rc: $out)"
+grep -q rules-sync "$T/as.log" && ok "step logged" || no "no log"
 exit $fail

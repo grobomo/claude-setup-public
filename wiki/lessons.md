@@ -2439,3 +2439,14 @@ A literal fake token (`ghp_...`) in a test trips the pre-push secret scanner eve
 
 ## Check the mutant, not only the test (#262, 2026-12-13)
 To prove a test catches a missing guard, I disabled the guard `[[ ... ]] || { refuse; }` with sed. My first two tries (`true &&`, `false ||`) made it refuse everything instead, so every test failed and proved nothing. The right mutant was `true ||`. Check: the failures must be in the test for that guard (here AW4), not across the board. If everything fails, suspect the mutant first.
+
+## Aim mutants by line number, then read the diff (#262, 2026-12-13)
+A sed mutant meant for `sweep()` matched the same text `self.stop(worker, card, pid, st)` at an earlier line (the card-closed path), so the "sweep" mutant tested the wrong code. The test still failed, which looked like proof. Fix: aim with a line number (`sed -i '287s/.../.../'`) and always print `diff` of the mutant before trusting the result.
+
+## Do only the asked change in UI tweaks (#255, 2026-12-13)
+The user asked for "larger" status text. I also added a ticker for long rows, and went from .8em to full size. Both came back: the ticker "way too distracting", the size "too big". Fix: static rows with "...", tap to expand, .9em. Lesson: for a UI tweak, change the one thing asked, in a small step (.8 -> .9, not -> 1.0), and offer extras as a question instead of shipping them.
+
+## Lesson: rename a term without editing history
+- What: accepted decision records must not be edited, but they still use an old name ("sudo window", #227). Readers would not know it is the same tool as "gsu run".
+- How: put the pointer where every reader passes: one "Names:" note in the wiki index plus a short tag on each old-name link. The records stay as written.
+- Check: test_gsu_wording.sh fails if an index link with the old name lacks the tag, or the note is gone (mutation-tested).

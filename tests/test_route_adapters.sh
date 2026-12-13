@@ -28,7 +28,7 @@ case \$1 in
   api) echo owner ;;
 esac
 EOF
-# fake as-claude2: args to a file, stdin to a file
+# fake as-worker: args to a file, stdin to a file
 cat >"$T/bin/as2" <<EOF
 #!/bin/bash
 printf '%s\n' "\$@" >"$T/a2.args"
@@ -57,7 +57,7 @@ PY
 }
 start() { # run route-start, keep rc and output
   rm -rf "$T/out" "$T/a2."* "$T/scope.args"
-  OUT=$(PATH=$T/bin:$PATH GH=$T/bin/gh AS_CLAUDE2=$T/bin/as2 \
+  OUT=$(PATH=$T/bin:$PATH GH=$T/bin/gh AS_WORKER=$T/bin/as2 \
     ROUTE_OUT=$T/out $ENVX "$RS" "$@" 2>&1)
   RC=$?
 }
@@ -81,7 +81,7 @@ t "S3 plan by a non-owner refused" \
 issue OPEN worker-ok owner "Plan: no mark"; start claude2 5
 t "S4 owner plan without [claude] refused" \
   '[ $RC = 2 ] && [ ! -e $T/out/5.prompt ]'
-issue OPEN worker-ok owner "$P"; start claude3 5
+issue OPEN worker-ok owner "$P"; start claude1 5
 t "S5 unknown worker refused" \
   '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
 start claude2 '5;x'
@@ -91,8 +91,8 @@ start claude2 5; waitdone
 read -r SP SST <<<"$OUT"
 t "S7 prints PID STARTTIME of the leader" \
   '[[ $SP =~ ^[0-9]+$ ]] && [[ $SST =~ ^[0-9]+$ ]] && [ $RC = 0 ]'
-t "S8 runs as-claude2 route-5 with timeout" \
-  'grep -qx route-5 $T/a2.args && grep -q "timeout -k 10 3600 claude -p" $T/a2.args'
+t "S8 runs as-worker claude2 route-5 with timeout" \
+  '[ "$(head -2 $T/a2.args | tr "\n" " ")" = "claude2 route-5 " ] && grep -q "timeout -k 10 3600 claude -p" $T/a2.args'
 t "S8b runs in its own user scope" \
   'grep -qx -- --scope $T/scope.args && grep -qx -- --user $T/scope.args && grep -qx -- "--unit=route-5-[0-9]*" $T/scope.args && grep -qx $T/bin/as2 $T/scope.args'
 t "S9 prompt on stdin, not argv" \
@@ -149,6 +149,13 @@ PY
 t "S17 fence tag in card text is stripped" \
   '[ "$(grep -c "DATA-f\{16\}" $T/fence)" = 3 ]'
 
+# any worker claude2..9: claude3 gets its own user and prompt
+issue OPEN worker-ok owner "$P"
+rm -f "$T/a2.done" "$T/a2.args" "$T/a2.stdin"
+start claude3 5; waitdone
+t "S18 claude3 runs as-worker claude3" \
+  '[ $RC = 0 ] && [ "$(head -2 $T/a2.args | tr "\n" " ")" = "claude3 route-5 " ] && grep -q "^You are claude3, doing card #5" $T/a2.stdin'
+
 # ---- route-stop ----
 mkdir -p "$T/proc"
 mkproc() { # PID START PGID [CMDLINE...]
@@ -158,17 +165,17 @@ mkproc() { # PID START PGID [CMDLINE...]
   [ $# -gt 0 ] && printf '%s\0' "$@" >"$d/cmdline"
   return 0
 }
-# fake as-claude2: log; exit the procs on the given signal
+# fake as-worker: log; exit the procs on the given signal
 cat >"$T/bin/as2k" <<EOF
 #!/bin/bash
 echo "\$*" >>"$T/kill.log"
-[ "\$3" = "-\$DIES_ON" ] && rm -rf "$T/proc/"*
+[ "\$4" = "-\$DIES_ON" ] && rm -rf "$T/proc/"*
 exit 0
 EOF
 chmod +x "$T/bin/as2k"
 stop() {
   rm -f "$T/kill.log"
-  OUT=$(AS_CLAUDE2=$T/bin/as2k ROUTE_PROC=$T/proc \
+  OUT=$(AS_WORKER=$T/bin/as2k ROUTE_PROC=$T/proc \
     ROUTE_STOP_WAIT=1 $ENVX "$RT" "$@" 2>&1)
   RC=$?
 }
@@ -192,11 +199,11 @@ t "T5 not as-claude2 refused" \
 mkproc $L 777 $L bash $A2 route-5
 DIES_ON=TERM; export DIES_ON; stop claude2 5 $L 777
 t "T6 TERM to the group as worker" \
-  '[ "$OUT" = stopped ] && [ "$(cat $T/kill.log)" = "route-stop-5 kill -TERM -- -$L" ]'
+  '[ "$OUT" = stopped ] && [ "$(cat $T/kill.log)" = "claude2 route-stop-5 kill -TERM -- -$L" ]'
 mkproc $L 777 $L bash $A2 route-5
 DIES_ON=KILL; stop claude2 5 $L 777
 t "T7 TERM ignored -> KILL" \
-  '[ "$OUT" = killed ] && grep -q "^route-stop-5 kill -KILL -- -$L$" $T/kill.log'
+  '[ "$OUT" = killed ] && grep -q "^claude2 route-stop-5 kill -KILL -- -$L$" $T/kill.log'
 # leader exits on TERM, a member of its group stays
 mkproc $L 777 $L bash $A2 route-5
 cat >"$T/bin/as2k" <<EOF
@@ -212,9 +219,23 @@ stop claude2 5 x 777
 t "T9 bad args refused" '[ $RC = 2 ]'
 # someone else's process: pid 1 in the real /proc
 ST1=$(python3 -I -c 's=open("/proc/1/stat").read();print(s[s.rindex(")")+2:].split()[19])')
-OUT=$(AS_CLAUDE2=$T/bin/as2k "$RT" claude2 5 1 "$ST1" 2>&1); RC=$?
+OUT=$(AS_WORKER=$T/bin/as2k "$RT" claude2 5 1 "$ST1" 2>&1); RC=$?
 t "T10 pid owned by someone else refused" \
   '[ $RC = 2 ] && [[ $OUT == *"not mine"* ]]'
+AW=/x/tools/as-worker
+mkproc $L 777 $L bash $AW claude3 route-5
+stop claude3 5 $L 777
+t "T11 as-worker claude3 leader stopped as claude3" \
+  '[ "$OUT" = stopped ] && [ "$(head -c 22 $T/kill.log)" = "claude3 route-stop-5 k" ]'
+mkproc $L 777 $L bash $AW claude3 route-5
+stop claude4 5 $L 777
+t "T12 worker mismatch refused" \
+  '[ $RC = 2 ] && [ ! -e $T/kill.log ]'
+mkproc $L 777 $L bash $A2 route-5
+stop claude3 5 $L 777
+t "T13 legacy as-claude2 leader is claude2 only" \
+  '[ $RC = 2 ] && [ ! -e $T/kill.log ]'
+rm -rf "$T/proc/"*
 
 # ---- route-act ----
 for b in board secretary; do

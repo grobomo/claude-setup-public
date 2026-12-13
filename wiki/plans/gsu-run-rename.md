@@ -1,6 +1,6 @@
 # Plan: rename "sudo window" to "gsu run" (#227)
 
-Status: draft 2026-12-12. From #187: Claude no longer gets sudo in a time window (decision 0030: gsu runs only), but scripts and docs still say "sudo window".
+Status: phase 1 shipped 2026-12-12 (16c50b2); index note added (#227 PR); phase 2 waits for the user. From #187: Claude no longer gets sudo in a time window (decision 0030: gsu runs only), but scripts and docs still say "sudo window".
 
 ## What is true today (checked 2026-12-12)
 - 54 files mention "sudo-window" or "sudo window" (about 250 hits); 22 use the phrase "sudo window" in prose: 16 in modules/claude, 9 plans, 2 decisions, comms-app, tools/secretary, wiki pages.

@@ -3,17 +3,18 @@
 
 usage: route-stop WORKER CARD PID STARTTIME
 
-PID is the setsid leader that route-start printed (tools/as-claude2,
+PID is the setsid leader that route-start printed (tools/as-worker,
 running as me); its process group holds sudo and the worker's
 processes. If /proc/PID is gone or has another STARTTIME (field 22:
 a reused pid), it prints "gone" and exits 0. It refuses (exit 2)
 unless PID is mine (uid), a group leader, and runs
-"as-claude2 route-CARD".
+"as-worker WORKER route-CARD" (or the older "as-claude2 route-CARD"
+when WORKER is claude2).
 
-Stop: SIGTERM to the group, sent as WORKER (tools/as-claude2: only
+Stop: SIGTERM to the group, sent as WORKER (tools/as-worker: only
 the worker can signal its own processes) and as me (the leader);
 then SIGKILL the same way if the group is still there after 10 s.
-Env: AS_CLAUDE2, ROUTE_PROC (/proc), ROUTE_STOP_WAIT (10).
+Env: AS_WORKER, ROUTE_PROC (/proc), ROUTE_STOP_WAIT (10).
 """
 import os
 import re
@@ -45,6 +46,26 @@ def cmdline(pid):
         return []
 
 
+def route_of(cl):
+    """(worker, card) from a leader's argv, or None (#262).
+
+    as-worker USER route-N, or the older as-claude2 route-N (claude2);
+    the launcher is argv[0] (exec) or argv[1] (bash SCRIPT)."""
+    for i in (0, 1):
+        a = cl[i] if len(cl) > i else b""
+        rest = cl[i + 1:]
+        if a.endswith(b"/as-worker") and len(rest) >= 2:
+            w, r = rest[0], rest[1]
+        elif a.endswith(b"/as-claude2") and len(rest) >= 1:
+            w, r = b"claude2", rest[0]
+        else:
+            continue
+        m = re.fullmatch(rb"route-([0-9]+)", r)
+        if re.fullmatch(rb"claude[2-9]", w) and m:
+            return w.decode(), m.group(1).decode()
+    return None
+
+
 def group_alive(pgid):
     try:
         names = os.listdir(PROC)
@@ -54,8 +75,8 @@ def group_alive(pgid):
 
 
 def signal_group(worker, card, pgid, sig):
-    a2 = os.environ.get("AS_CLAUDE2") or os.path.join(HERE, "as-claude2")
-    subprocess.run([a2, f"route-stop-{card}", "kill", f"-{sig.name[3:]}", "--", f"-{pgid}"],
+    aw = os.environ.get("AS_WORKER") or os.path.join(HERE, "as-worker")
+    subprocess.run([aw, worker, f"route-stop-{card}", "kill", f"-{sig.name[3:]}", "--", f"-{pgid}"],
                    capture_output=True, timeout=30)  # EPERM on sudo (root) is expected
     try:
         os.killpg(pgid, sig)
@@ -64,7 +85,7 @@ def signal_group(worker, card, pgid, sig):
 
 
 def main(a):
-    if len(a) != 4 or not re.fullmatch(r"[a-z0-9]+", a[0]) or not all(x.isdigit() for x in a[1:]):
+    if len(a) != 4 or not re.fullmatch(r"claude[2-9]", a[0]) or not all(x.isdigit() for x in a[1:]):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     worker, card, pid, st = a[0], a[1], int(a[2]), int(a[3])
@@ -82,9 +103,8 @@ def main(a):
     if s[1] != pid:
         print(f"route-stop: pid {pid} is not a group leader: refused", file=sys.stderr)
         return 2
-    cl = cmdline(pid)
-    if not (any(x.endswith(b"as-claude2") for x in cl) and f"route-{card}".encode() in cl):
-        print(f"route-stop: pid {pid} is not as-claude2 route-{card}: refused", file=sys.stderr)
+    if route_of(cmdline(pid)) != (worker, card):
+        print(f"route-stop: pid {pid} is not as-worker {worker} route-{card}: refused", file=sys.stderr)
         return 2
     signal_group(worker, card, pid, signal.SIGTERM)
     end = time.time() + float(os.environ.get("ROUTE_STOP_WAIT") or 10)

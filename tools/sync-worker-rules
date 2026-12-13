@@ -1,26 +1,28 @@
 #!/bin/sh
-# sync-worker-rules: check that a worker Claude (claude2) has the same
+# sync-worker-rules: check that a worker Claude (claude2..9) has the same
 # global rules file as mine (#107, wiki/plans/claude-oversight.md:
 # "the worker's ~/.claude/CLAUDE.md is a copy of mine").
 #
-#   tools/sync-worker-rules          # check only
-#   tools/sync-worker-rules --fix    # copy mine over, then check
+#   tools/sync-worker-rules [USER]        # check only
+#   tools/sync-worker-rules --fix [USER]  # copy mine over, then check
 #
-# Compares sha256 of my ~/.claude/CLAUDE.md with the worker's, read
-# through tools/as-claude2 (logged). Exit: 0 same, 1 differs or
+# USER: claude2..claude9 (default claude2, #262). Compares sha256 of
+# my ~/.claude/CLAUDE.md with the worker's, read through
+# tools/as-worker (logged). Exit: 0 same, 1 differs or
 # missing, 2 usage or error.
 # Env: RULES (my file), WORKER_RUN (command prefix that runs as the
-# worker; default: tools/as-claude2 rules-sync).
+# worker; default: tools/as-worker USER rules-sync).
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 RULES=${RULES:-$HOME/.claude/CLAUDE.md}
-RUN=${WORKER_RUN:-"$D/tools/as-claude2 rules-sync"}
 fix=0
-case "${1:-}" in
-  --fix) fix=1 ;;
-  "") ;;
-  *) echo "usage: sync-worker-rules [--fix]" >&2; exit 2 ;;
+[ "${1:-}" = --fix ] && { fix=1; shift; }
+user=${1:-claude2}
+case "$#:$user" in
+  [01]:claude[2-9]) ;;
+  *) echo "usage: sync-worker-rules [--fix] [claude2..9]" >&2; exit 2 ;;
 esac
+RUN=${WORKER_RUN:-"$D/tools/as-worker $user rules-sync"}
 [ -f "$RULES" ] || { echo "no rules file $RULES" >&2; exit 2; }
 mine=$(sha256sum < "$RULES" | cut -d' ' -f1)
 # $HOME inside the quotes expands as the worker, on purpose.

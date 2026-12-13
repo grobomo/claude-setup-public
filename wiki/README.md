@@ -65,6 +65,9 @@ How the setup works today, in five points:
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
 
 Decisions
+
+Names: older records and plans say "sudo window". Since [0030](decisions/0030-gsu-run-only.md) Claude never holds sudo; the same tool is called "gsu run" (#227). Those records stay as written (history).
+
 - [0001 Work from GitHub issues, unattended](decisions/0001-github-issues-workflow.md)
 - [0002 A script installs the prerequisites](decisions/0002-prereqs-script.md)
 - [0003 Install man pages](decisions/0003-install-man-pages.md)
@@ -84,14 +87,14 @@ Decisions
 - [0017 Todo board: GitHub Projects, issues are the cards](decisions/0017-todo-board-github-projects.md)
 - [0018 EPEL via AlmaLinux x86_64_v2 rebuild, pinned to minor](decisions/0018-epel-almalinux-altarch.md)
 - [0019 Firewall: public zone allows ssh only](decisions/0019-firewall-public-zone-ssh-only.md)
-- [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md)
+- [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
 - [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001
 - [0023 Secretary stays a module of this repo](decisions/0023-secretary-stays-in-this-repo.md) (#6)
 - [0024 Claude gets its own Unix user; window = plan commands](decisions/0024-claude-own-unix-user.md) (#8)
 - [0025 Two repos: public setup + private claude-comms](decisions/0025-two-repos-public-and-claude-comms.md) (#64) -- superseded by 0026
 - [0026 Three repos: setup public, setup private, comms](decisions/0026-three-repos-public-private-comms.md) (#64)
-- [0027: gsu runs approved plan steps (sudo window v4)](decisions/0027-gsu-runs-approved-steps.md)
+- [0027: gsu runs approved plan steps (sudo window v4)](decisions/0027-gsu-runs-approved-steps.md) (old name; now "gsu run", see 0030)
 - [0028: Claude posts as its own GitHub machine account](decisions/0028-machine-account-for-claude.md)
 - [0029: Ansible (distro packages only) for the VPS builder](decisions/0029-ansible-for-vps-builder.md)
 - [0030: gsu-run only: Claude never holds sudo](decisions/0030-gsu-run-only.md)
@@ -131,9 +134,9 @@ Plans
 - [Backup and disaster recovery](plans/backup-and-recovery.md)
 - [Turn SELinux on](plans/selinux.md)
 - [Continuous work module](plans/continuous-work.md)
-- [Fresh restarts, self-review, sudo windows](plans/self-management.md)
+- [Fresh restarts, self-review, sudo windows](plans/self-management.md) (old name; now "gsu run", see 0030)
 - [sshd hardening drop-in (0016)](plans/ssh-hardening-dropin.md)
-- [one GitHub issue per sudo window](plans/sudo-window-github-record.md)
+- [one GitHub issue per sudo window](plans/sudo-window-github-record.md) (old name; now "gsu run", see 0030)
 - [Stop hook rules judged by Haiku](plans/stop-hook-model-judge.md)
 - [Root maintenance while Claude is stopped](plans/maintenance-while-claude-stopped.md)
 - [Board keeps itself current](plans/board-automation.md)
@@ -222,7 +225,7 @@ Plans
 - [Browser live view (#187)](plans/browser-live-view.md) -- done 2026-12-12
 - [UI tokens: one style for all pages (#217)](plans/ui-tokens.md) -- proposed
 - [Summarize a link on long press (#220)](plans/summarize-link.md) -- proposed
-- [Rename sudo window to gsu run (#227)](plans/gsu-run-rename.md) -- phase 1 done
+- [Rename sudo window to gsu run (#227)](plans/gsu-run-rename.md) -- phase 1 and index note done; phase 2 waits for the user
 - [Issue process alignment (#245)](plans/issue-process-alignment.md) -- proposed
 - [Sell as a product (#235)](plans/sell-as-product.md) -- proposed
 - [Updates feed with an account manager (#233)](plans/updates-feed.md) -- approved, building
