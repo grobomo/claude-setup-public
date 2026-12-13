@@ -2207,7 +2207,7 @@ function open_(n,t,st){seen(n);if(n!=cur||$("modal").hidden){$("msg").textConten
  // its text, or after 60 s.
  var W=PEND[n]=(PEND[n]||[]).filter(function(e){var k=d.total-e.tot;return Date.now()-e.at<60000&&!(k>0&&d.comments.slice(-k).some(function(c){return c.who=="user"&&c.body.indexOf(e.text)>=0}))});
  W.forEach(function(e){C.appendChild(e.P=pend(e.show))});LT=d.total;
- var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK)||W.length)d.ask=[];
+ var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK))d.ask=[];
  function okg(){if(!d.verify||W.length)return;var g=el("button","yes","Good, close it");g.title=OKT;g.onclick=function(){send(OKT)};A.appendChild(g)}// #164: first suggestion on Verify issues
  if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));okg();d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
  if(t=="no")return;
