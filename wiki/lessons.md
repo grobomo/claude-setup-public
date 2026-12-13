@@ -2401,3 +2401,18 @@ The #247 tests check an exact JSON key ("removed") and an audit name ("unreact")
 - What: a test flipped a fixture file, then read /api/issue twice. The second read came from the issue cache, so the change never showed (#253).
 - How: do what the user does: tap pin (a `gh -X` write that clears the cache), then read. That also tests the cache clearing.
 - Check: mutant `"pin": False` fails PN9; the real code passes.
+
+## Lesson: a oneshot unit kills what it starts
+- What: claude-wake.service is `Type=oneshot` with the default `KillMode=control-group`. When its script ends, systemd kills every process still in its cgroup, including a `setsid` child (#239).
+- How: start long-lived children in their own scope: `systemd-run --user --scope --collect --unit=NAME CMD`. It execs CMD, so the pid stays the same.
+- Check: in a test oneshot, the setsid child was gone and the scoped one was alive; `/proc/PID/cgroup` ends in `NAME.scope`.
+
+## Lesson: a pid alone does not name a process
+- What: pids are reused. A stored pid can point at a new, unrelated process later (#239 router).
+- How: store the pid plus its start time (`/proc/PID/stat` field 22) and compare both before any kill. Also check the uid and the cmdline.
+- Check: route-stop tests T1-T10: a changed start time -> "gone", another user's pid (pid 1) -> refused.
+
+## Lesson: migrate a schema only under the lock
+- What: two router runs at once could both run `ALTER TABLE ADD COLUMN`; the second fails with "duplicate column".
+- How: open and migrate the database only after taking the flock that serializes runs.
+- Check: tools/route-cards-to-workers `db()` docstring; parallel-run test in tests/test_route_cards_to_workers.sh.

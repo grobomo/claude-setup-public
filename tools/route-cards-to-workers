@@ -2,13 +2,20 @@
 """route-cards-to-workers: give each idle worker Claude its next card
 (#239, plan: wiki/plans/route-cards-to-workers.md).
 
-  route-cards-to-workers [--dry-run]
+  route-cards-to-workers [--dry-run | --stop-all]
 
 One run (the wake timer calls it; a second run at the same time
 exits quietly, flock):
-1. Check every open route (a row in routes.db):
-   - card closed, label worker-ok gone, or card moved out of Now
-     -> stop the worker, free the row, note it
+1. Check every open route (a row in routes.db). A running route's
+   status line (route-act status) is refreshed first, so
+   `board sync-now` keeps its card in Now (#219).
+   - card closed or label worker-ok gone -> stop the worker, free
+     the row, note it
+   - card not in Now on 2 runs in a row, route older than 10 min
+     (the user moved it) -> same
+   - worker gone + last message "DECISION: ..." -> the question
+     goes on the card (500 chars, no @ or links), Waiting on
+     user, row freed, not a failure
    - worker process gone + a PR for the card -> state "review"
    - worker process gone + no PR -> failure: note on the card,
      card back to Queued, failures+1; at 2 the label is removed
@@ -18,7 +25,13 @@ exits quietly, flock):
    order: priority, pinned, number) that has the label worker-ok
    and no route yet. The row (UNIQUE card) is written before the
    worker starts.
+   Then a sweep stops leftover as-claude2 route-N leaders with no
+   row (a crash between start and the row update).
 --dry-run: print what would happen, change nothing.
+--stop-all: stop every worker, remove status lines, free all rows
+   (undo: unset ROUTE_ENABLED first, then run this).
+A route is pid + start time (/proc/PID/stat field 22), so a reused
+pid never counts as the worker.
 
 Env (tests and config):
   ROUTE_DB        sqlite file (default state dir/routes.db)
@@ -28,12 +41,14 @@ Env (tests and config):
   ROUTE_PRS_CMD   WORKER CARD -> prints JSON [{number,state,url}] of
                   PRs whose branch is WORKER/CARD-* (default
                   tools/route-prs)
-  ROUTE_START_CMD WORKER CARD -> starts the worker, prints its pid
-                  (default tools/route-start, not built yet: step 3)
-  ROUTE_STOP_CMD  WORKER PID -> stops it (tools/route-stop, step 3)
+  ROUTE_START_CMD WORKER CARD -> starts the worker, prints
+                  "PID STARTTIME" (tools/route-start)
+  ROUTE_STOP_CMD  WORKER CARD PID STARTTIME -> stops its process
+                  group (tools/route-stop)
   ROUTE_ACT_CMD   ACTION CARD [ARG] -> board/GitHub side effects
-                  (tools/route-act, step 3):
-                  move CARD STATUS | note CARD TEXT | unlabel CARD
+                  (tools/route-act): note, ask, move, now,
+                  status, release, unlabel
+  ROUTE_OUT       worker output dir (state dir/routes): CARD.out
   ROUTE_LIMITS    csv epoch,five_hour_pct,seven_day_pct (statusline)
   ROUTE_MAX_5H (80) ROUTE_MAX_7D (90) ROUTE_PROC (/proc)
 """
@@ -41,6 +56,7 @@ import csv
 import fcntl
 import json
 import os
+import re
 import shlex
 import sqlite3
 import subprocess
@@ -53,6 +69,7 @@ STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.
 LABEL = "worker-ok"
 MAX_FAILS = 2
 LIMIT_FRESH = 3600  # older limit rows are ignored
+GRACE_S = 600  # a younger route is never "moved out of Now" (sync-now lag)
 
 
 def env(k, d=""):
@@ -68,18 +85,58 @@ def run(cmd, *args):
     return r.stdout
 
 
-def db():
+def db_path():
     p = env("ROUTE_DB", os.path.join(STATE, "routes.db"))
     os.makedirs(os.path.dirname(p), exist_ok=True)
+    return p
+
+
+def db():
+    """Open + migrate. Call only under the flock (ALTER races)."""
+    p = db_path()
     c = sqlite3.connect(p, isolation_level=None)
     c.execute("CREATE TABLE IF NOT EXISTS routes(card INTEGER UNIQUE, worker TEXT,"
               " started INTEGER, pid INTEGER, state TEXT, pr TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS fails(card INTEGER PRIMARY KEY, n INTEGER)")
+    cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
+    for col in ("st", "miss"):  # step 3 columns
+        if col not in cols:
+            c.execute(f"ALTER TABLE routes ADD COLUMN {col} INTEGER DEFAULT 0")
     return c, p
 
 
-def alive(pid):
-    return bool(pid) and os.path.exists(os.path.join(env("ROUTE_PROC", "/proc"), str(pid)))
+def proc_stat(pid):
+    """(start time, pgid) from /proc/PID/stat, or None."""
+    try:
+        with open(os.path.join(env("ROUTE_PROC", "/proc"), str(pid), "stat")) as f:
+            s = f.read()
+        rest = s[s.rindex(")") + 2:].split()
+        return int(rest[19]), int(rest[2])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def alive(pid, st):
+    """The worker still runs: pid exists AND has the start time we saw."""
+    s = bool(pid) and proc_stat(pid)
+    return bool(s) and s[0] == st
+
+
+def decision(card):
+    """The worker's "DECISION: ..." question, cleaned, or None."""
+    p = os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")
+    try:
+        with open(p) as f:
+            res = json.load(f).get("result") or ""
+    except (OSError, ValueError, AttributeError):
+        return None
+    res = res.strip()
+    if not res.startswith("DECISION:"):
+        return None
+    res = re.sub(r"(?i)\b(?:https?|ftp)://\S+|\bwww\.\S+", "[link removed]", res)
+    res = res.replace("@", "")  # no mentions
+    res = re.sub(r"<!--|-->", "", res)  # no hidden markers
+    return res[:500]
 
 
 def limits_high(now):
@@ -113,29 +170,48 @@ class Router:
         out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card)
         return json.loads(out or "[]")
 
-    def free(self, card):
+    def stop(self, worker, card, pid, st):
+        if alive(pid, st) and not self.dry:
+            run(env("ROUTE_STOP_CMD", os.path.join(HERE, "route-stop")), worker, card, pid, st)
+
+    def free(self, card, worker):
         self.freed.add(card)
+        self.act("release", card, worker)
         if not self.dry:
             self.c.execute("DELETE FROM routes WHERE card=?", (card,))
 
-    def check(self, cards):
+    def check(self, cards, now):
         by = {x["number"]: x for x in cards}
-        for card, worker, pid, state, pr in self.c.execute(
-                "SELECT card, worker, pid, state, pr FROM routes").fetchall():
+        for card, worker, started, pid, st, miss, state, pr in self.c.execute(
+                "SELECT card, worker, started, pid, st, miss, state, pr FROM routes").fetchall():
             x = by.get(card)
-            gone = (x is None or x.get("state") != "OPEN" or LABEL not in x.get("labels", [])
-                    or (state == "running" and x.get("status") != "Now"))
-            if gone:
+            run_ok = state == "running" and alive(pid, st)
+            if run_ok:
+                self.act("status", card, worker)  # keep the Now line fresh
+            moved = False
+            if state == "running" and x is not None and x.get("status") != "Now":
+                if now - started >= GRACE_S and miss >= 1:
+                    moved = True
+                elif not self.dry:
+                    self.c.execute("UPDATE routes SET miss=miss+1 WHERE card=?", (card,))
+            elif state == "running" and miss and not self.dry:
+                self.c.execute("UPDATE routes SET miss=0 WHERE card=?", (card,))
+            gone = x is None or x.get("state") != "OPEN" or LABEL not in x.get("labels", [])
+            if gone or moved:
                 print(f"#{card} {worker}: card closed, moved or unlabelled -> stop, free")
-                if alive(pid):
-                    if not self.dry:
-                        run(env("ROUTE_STOP_CMD", os.path.join(HERE, "route-stop")), worker, pid)
+                self.stop(worker, card, pid, st)
                 self.act("note", card, f"{worker} stopped: card closed, moved or label removed")
-                self.free(card)
+                self.free(card, worker)
                 continue
             if state == "running":
-                if alive(pid):
+                if run_ok:
                     print(f"#{card} {worker}: running (pid {pid})")
+                    continue
+                q = decision(card)
+                if q:
+                    print(f"#{card} {worker}: asks the user -> Waiting on user")
+                    self.act("ask", card, f"{worker} needs a decision to go on:\n\n{q}")
+                    self.free(card, worker)
                     continue
                 open_prs = [p for p in self.prs(worker, card) if p.get("state") == "OPEN"]
                 if open_prs:
@@ -153,13 +229,53 @@ class Router:
                     self.act("unlabel", card)
                 if not self.dry:
                     self.c.execute("INSERT OR REPLACE INTO fails VALUES(?,?)", (card, n))
-                self.free(card)
+                self.free(card, worker)
             elif state == "review":
                 if any(p.get("state") == "OPEN" for p in self.prs(worker, card)):
                     print(f"#{card} {worker}: waiting for my review ({pr})")
                 else:
                     print(f"#{card} {worker}: PR closed -> worker free")
-                    self.free(card)
+                    self.free(card, worker)
+
+    def leaders(self):
+        """(card, pid, st) of my as-claude2 route-N leaders in /proc."""
+        root = env("ROUTE_PROC", "/proc")
+        try:
+            names = [n for n in os.listdir(root) if n.isdigit()]
+        except OSError:
+            return []
+        out = []
+        for n in names:
+            try:
+                if os.stat(os.path.join(root, n)).st_uid != os.getuid():
+                    continue
+                with open(os.path.join(root, n, "cmdline"), "rb") as f:
+                    cl = f.read().split(b"\0")
+            except OSError:
+                continue
+            if len(cl) < 2 or not any(a.endswith(b"/as-claude2") for a in cl[:2]):
+                continue
+            i = 1 if cl[1].endswith(b"/as-claude2") else 0
+            m = re.fullmatch(rb"route-([0-9]+)", cl[i + 1]) if len(cl) > i + 1 else None
+            s = proc_stat(n)
+            if m and s and s[1] == int(n):
+                out.append((int(m.group(1)), int(n), s[0]))
+        return out
+
+    def sweep(self):
+        rows = {(p, st) for p, st in self.c.execute("SELECT pid, st FROM routes")}
+        for card, pid, st in self.leaders():
+            if (pid, st) not in rows:
+                print(f"#{card}: leftover worker pid {pid} with no row -> stop")
+                self.stop(env("ROUTE_WORKERS", "claude2").split()[0], card, pid, st)
+
+    def stop_all(self):
+        for card, worker, pid, st in self.c.execute(
+                "SELECT card, worker, pid, st FROM routes").fetchall():
+            print(f"#{card} {worker}: stop-all -> stop, free")
+            self.stop(worker, card, pid, st)
+            self.free(card, worker)
+        self.sweep()
 
     def assign(self, cards, now):
         busy = {w for (w,) in self.c.execute("SELECT worker FROM routes")}
@@ -179,36 +295,50 @@ class Router:
             if self.dry:
                 continue
             try:
-                self.c.execute("INSERT INTO routes VALUES(?,?,?,?,?,?)", (n, w, now, 0, "running", ""))
+                self.c.execute("INSERT INTO routes(card, worker, started, pid, state, pr, st, miss)"
+                               " VALUES(?,?,?,0,'running','',0,0)", (n, w, now))
             except sqlite3.IntegrityError:
                 print(f"#{n}: already routed (another run)")
                 continue
+            started = False
             try:
-                pid = int(run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")), w, n).split()[-1])
-            except (RuntimeError, ValueError, IndexError) as e:
+                pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
+                                       w, n).split()[-2:])
+                self.c.execute("UPDATE routes SET pid=?, st=? WHERE card=?", (pid, st, n))
+                started = True
+            except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
                 print(f"#{n}: start failed: {e}")
-                self.free(n)
+            finally:
+                if not started:  # no row without a worker
+                    self.c.execute("DELETE FROM routes WHERE card=?", (n,))
+                    self.freed.add(n)
+            if not started:
                 continue
-            self.c.execute("UPDATE routes SET pid=? WHERE card=?", (pid, n))
-            self.act("move", n, "Now")
+            # route-act is idempotent: if this fails, the status
+            # refresh in check() repairs Now on the next run.
+            self.act("now", n, w)
             self.act("note", n, f"{w} took this card")
 
 
 def main(a):
     dry = a == ["--dry-run"]
-    if a and not dry:
+    stop_all = a == ["--stop-all"]
+    if a and not (dry or stop_all):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    _, p = db()
-    lock = open(p + ".lock", "w")
+    lock = open(db_path() + ".lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         print("another route run is active")
         return 0
     r = Router(dry)
+    if stop_all:
+        r.stop_all()
+        return 0
     cards = json.loads(run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json")))
-    r.check(cards)
+    r.check(cards, int(time.time()))
+    r.sweep()
     why = limits_high(int(time.time()))
     if why:
         print(f"no new cards: {why}")

@@ -24,11 +24,22 @@ cat >"$T/bin/start" <<'EOF'
 #!/bin/bash
 echo "start $1 $2" >>"$RT/log"
 [ -e "$RT/start-fails" ] && exit 1
-mkdir -p "$RT/proc/4$2"; echo "4$2"
+mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
 EOF
 cat >"$T/bin/stop" <<'EOF'
 #!/bin/bash
-echo "stop $1 $2" >>"$RT/log"; rm -rf "$RT/proc/$2"
+echo "stop $1 $2 $3 $4" >>"$RT/log"; rm -rf "$RT/proc/$3"
+EOF
+# mkproc PID START [PGID [CMDLINE...]]: fake /proc entry in the
+# real stat layout (field 22 = start time, 5 = process group).
+cat >"$T/bin/mkproc" <<'EOF'
+#!/bin/bash
+d=$RT/proc/$1; mkdir -p "$d"; g=${3:-$1}
+printf '%s (a) b) S 1 %s %s %s %s\n' "$1" "$g" "$g" \
+  "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" "$2" >"$d/stat"
+rm -f "$d/cmdline"
+[ $# -gt 3 ] && printf '%s\0' "${@:4}" >"$d/cmdline"
+exit 0
 EOF
 cat >"$T/bin/act" <<'EOF'
 #!/bin/bash
@@ -39,10 +50,11 @@ export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
-export ROUTE_WORKERS=claude2
+export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
+mkdir -p "$T/out"
 
 reset() { rm -f "$T/routes.db" "$T/log" "$T/start-fails"
-  rm -rf "$T/proc"/* "$T/prs"/*; : >"$T/log"; : >"$T/limits.csv"; }
+  rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
     "$1" "$2" "$3" "${5:-OPEN}" "$4"; }
@@ -52,13 +64,16 @@ r() { OUT=$(python3 -I "$S" "$@" 2>&1); RC=$?; LOG=$(cat "$T/log"); }
 rows() { python3 -I -c 'import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 print(" ".join("%s:%s:%s"%r for r in c.execute("select card,worker,state from routes order by card")))' "$T/routes.db"; }
+sql() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$T/routes.db" "$1"; }
+age() { sql "update routes set started=started-700"; }
 
 # A: assignment
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")" "$(card 7 Queued 0 '"P0"')"
 r
 chk "A1 idle worker gets top worker-ok card (prio)" '[[ $OUT == *"claude2: gets #6"* ]] && [[ $LOG == *"start claude2 6"* ]]'
 chk "A2 unlabelled card never routed" '[[ $LOG != *" 7"* ]]'
-chk "A3 card moved to Now + noted" '[[ $LOG == *"act move 6 Now"* && $LOG == *"act note 6 claude2 took"* ]]'
+chk "A3 card to Now (status line) + noted" '[[ $LOG == *"act now 6 claude2"* && $LOG == *"act note 6 claude2 took"* && $LOG != *"move 6 Now"* ]]'
 chk "A4 row written running" '[ "$(rows)" = "6:claude2:running" ]'
 cards "$(card 5 Queued 3 "$W")" "$(card 6 Now 1 "$W")"; r
 chk "A5 busy worker gets nothing more" '[ "$(grep -c "^start" "$T/log")" = 1 ]'
@@ -76,12 +91,15 @@ chk "A9 stale limit row ignored" '[[ $LOG == *"start claude2 5"* ]]'
 
 reset; cards "$(card 5 Queued 3 "$W")"; touch "$T/start-fails"; r
 chk "A10 start fails -> row freed" '[[ $OUT == *"start failed"* ]] && [ -z "$(rows)" ]'
+rm -f "$T/start-fails"; printf '#!/bin/bash\necho 4\n' >"$T/bin/start2"; chmod +x "$T/bin/start2"
+OUT=$(ROUTE_START_CMD=$T/bin/start2 python3 -I "$S" 2>&1)
+chk "A11 start prints no start time -> no row" '[[ $OUT == *"start failed"* ]] && [ -z "$(rows)" ]'
 
 # B: two parallel runs -> one assignment
 reset; cards "$(card 5 Queued 3 "$W")"
 cat >"$T/bin/start" <<'EOF'
 #!/bin/bash
-echo "start $1 $2" >>"$RT/log"; sleep 1; mkdir -p "$RT/proc/4$2"; echo "4$2"
+echo "start $1 $2" >>"$RT/log"; sleep 1; mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
 EOF
 python3 -I "$S" >"$T/o1" 2>&1 & python3 -I "$S" >"$T/o2" 2>&1; wait
 OUT=$(cat "$T/o1" "$T/o2")
@@ -90,7 +108,7 @@ cat >"$T/bin/start" <<'EOF'
 #!/bin/bash
 echo "start $1 $2" >>"$RT/log"
 [ -e "$RT/start-fails" ] && exit 1
-mkdir -p "$RT/proc/4$2"; echo "4$2"
+mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
 EOF
 
 # C: life cycle of a route
@@ -114,11 +132,58 @@ chk "C3c dry-run on a crash: no action, row kept" '[[ $OUT == *"would note 5"* ]
 r
 chk "C4 2nd failure -> label removed" '[[ $LOG == *"act unlabel 5"* ]]'
 
-for c in "5 Queued 3 $W" "5 Now 3 \"P1\"" "5 Now 3 $W CLOSED"; do
+for c in "5 Now 3 \"P1\"" "5 Now 3 $W CLOSED"; do
   reset; cards "$(card 5 Queued 3 "$W")"; r
   read -r n s p l st <<<"$c"; cards "$(card "$n" "$s" "$p" "$l" "$st")"; : >"$T/log"; r
-  chk "C5 card '$c' -> worker stopped, row freed" '[[ $LOG == *"stop claude2 45"* ]] && [ -z "$(rows)" ]'
+  chk "C5 card '$c' -> worker stopped, row freed" '[[ $LOG == *"stop claude2 5 45 777"* && $LOG == *"act release 5 claude2"* ]] && [ -z "$(rows)" ]'
 done
+
+# D: Now line and "moved out of Now" (review findings 1, 2)
+reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"
+cards "$(card 5 Now 3 "$W")"; r
+chk "D1 running route: status line refreshed" '[[ $LOG == *"act status 5 claude2"* ]] && [ "$(rows)" = "5:claude2:running" ]'
+cards "$(card 5 Queued 3 "$W")"; : >"$T/log"; r; r; r
+chk "D2 young route (<10 min) never stopped for Now" '[[ $LOG != *stop* ]] && [ "$(rows)" = "5:claude2:running" ]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; age; : >"$T/log"; r
+chk "D3 old route, 1st run not in Now -> kept" '[[ $LOG != *stop* ]] && [ "$(rows)" = "5:claude2:running" ]'
+cards "$(card 5 Now 3 "$W")"; r; cards "$(card 5 Queued 3 "$W")"; r
+chk "D4 back in Now resets the count" '[[ $LOG != *stop* ]]'
+r
+chk "D5 2nd run in a row not in Now -> stopped" '[[ $LOG == *"stop claude2 5 45 777"* ]] && [ -z "$(rows)" ]'
+
+# E: pid reuse, DECISION (review findings 3, 7)
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+mkproc 45 999; : >"$T/log"; r
+chk "E1 same pid, new start time -> worker gone" '[[ $OUT == *"ended with no PR"* && $LOG != *"stop "* && $LOG != *"status 5"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+L=$(printf 'x%.0s' $(seq 600))
+printf '{"result":"DECISION: ask @%s at https://evil.example/x or www.e.example? <!-- ask: y --> %s"}' bob "$L" >"$T/out/5.out"
+: >"$T/log"; r
+chk "E2 DECISION -> ask, row freed, no failure" '[[ $LOG == *"act ask 5 claude2 needs a decision"* && $LOG == *"act release 5"* && $LOG != *"move 5 Queued"* ]] && [ -z "$(rows)" ]'
+chk "E3 DECISION: no @, links or markers" '[[ $LOG != *"@"* && $LOG != *"evil"* && $LOG != *"www."* && $LOG != *"<!--"* && $LOG == *"ask bob"* ]]'
+chk "E4 DECISION capped at 500 chars" '[ ${#LOG} -lt 650 ]'
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(c.execute("select count(*) from fails").fetchone()[0])' "$T/routes.db"
+chk "E5 DECISION not counted as a failure" '[ $? = 0 ]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+echo '{"result":"Done. DECISION: none"}' >"$T/out/5.out"; : >"$T/log"; r
+chk "E6 other last message -> failure path" '[[ $LOG == *"failure 1"* && $LOG != *"act ask"* ]]'
+
+# F: stop-all, sweep (review findings 4, 8), old db
+reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"; r --stop-all
+chk "F1 --stop-all: stop, release, no rows" '[[ $LOG == *"stop claude2 5 45 777"* && $LOG == *"act release 5 claude2"* ]] && [ -z "$(rows)" ]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+mkproc 70 5 70 bash /x/as-claude2 route-7 bash -lc y
+mkproc 71 5 70 bash /x/as-claude2 route-8 bash -lc y
+mkproc 72 5 72 bash /x/other route-9
+: >"$T/log"; r
+chk "F2 sweep stops a route leader with no row" '[[ $LOG == *"stop claude2 7 70 5"* ]]'
+chk "F3 sweep spares rows, non-leaders, others" '[[ $LOG != *"stop claude2 5 "* && $LOG != *" 8 71"* && $LOG != *" 9 72"* ]]'
+reset; python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute("create table routes(card INTEGER UNIQUE, worker TEXT, started INTEGER, pid INTEGER, state TEXT, pr TEXT)")
+c.execute("insert into routes values(5,\"claude2\",1,45,\"review\",\"u\")"); c.commit()' "$T/routes.db"
+echo '[{"number":12,"state":"OPEN","url":"u12"}]' >"$T/prs/5"
+cards "$(card 5 Verify 3 "$W")"; r
+chk "F4 old routes.db (no st/miss) still works" '[ $RC = 0 ] && [ "$(rows)" = "5:claude2:review" ]'
 
 # P: tools/route-prs (fake gh, fake config)
 RP=${RP:-"$D/tools/route-prs"}

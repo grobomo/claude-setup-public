@@ -47,6 +47,40 @@ Deviations from the steps above, and why:
 - Moved to step 3: "decision needed mid-card -> Waiting on user", setting the Agent field, and running grade-worker-pr automatically. They need the side-effect adapters (`route-start`, `route-stop`, `route-act`), which do not exist yet; until then only `--dry-run` is safe.
 - `board move N Now` is refused by design (#219: Now is set by tools/doing). So `route-act move N Now` must use another path (the Agent field, or a worker-aware Now). To decide in step 3.
 
+## Step 3 design (2026-12-12)
+Facts checked first:
+- Token: claude2 opened PRs 4-9 on the public repo, so push + PR rights work (gh pr list). No token step needed.
+- Wake: claude-wake.timer runs every 2 min (systemctl --user cat), so the router runs often enough to keep a status line fresh (FRESH_S 900 s in record-claude-status.py).
+- Now: only `board sync-now` puts cards in Now, from fresh task lines (#219). claude2's `claude -p` runs write no task line that sync-now reads (CLAUDE_STATUS_DIRS lists only my own dir).
+
+Adapters:
+- `tools/route-start WORKER CARD`: builds the prompt (fixed rules template + card title/body + my newest "Plan:" comment on the card), runs `tools/as-claude2 route-CARD` in the background with setsid + timeout 3600, prints the pid. Same launch shape as the hand runs (card-228, card-234 in as-claude2.log). No "Plan:" comment -> refuse (exit 2): triage writes the plan with the label.
+- `tools/route-stop WORKER PID`: checks the pid belongs to WORKER (/proc/PID status Uid), then kills its process group (TERM, then KILL after 10 s).
+- `tools/route-act ACTION CARD [ARG]`: note -> comment on the card via `tools/secretary say`; move Queued/Waiting -> `tools/board move`; move Now -> `board agent CARD WORKER` plus a status line (below); unlabel -> remove `worker-ok`.
+- Status line for Now: while a route runs, the router writes STATE_DIR/status/WORKER.task ("#N worker: PHRASE") and refreshes WORKER.json each run while the pid lives; it removes them when the route ends. sync-now then shows the card in Now by the one #219 rule. No second way into Now.
+- Wire-in: claude-wake runs `route-cards-to-workers` each tick, behind `ROUTE_ENABLED=1` in the env file (off by default; undo = unset).
+- Decision needed mid-card: the worker's last JSON message starts with "DECISION:" -> act move Waiting + note with the question; row freed.
+Tests: fake as-claude2 / gh / board; mutation per guard (pid not the worker's, no plan comment, status file left behind, ROUTE_ENABLED unset still routes).
+
+Reviewed by a fresh subagent on 2026-12-12. All 10 findings are folded in below; they override the lines above where they differ.
+1. Now race: route-act runs `board sync-now` right after writing the status line. A route younger than 10 min is never stopped for "not in Now". Test it.
+2. Eviction: the router refreshes `.task` (first) and `.json` at the start of every tick. "Not in Now" counts as a user move only after 2 ticks in a row.
+3. pid reuse: routes.db stores pid + start time (/proc/PID/stat field 22). alive() and route-stop compare both. route-start prints the setsid leader pid; kills go to its process group. Fake /proc in tests.
+4. Hard stop: `timeout -k 10 3600`; route-stop kills the group; a sweep stops claude2 `route-*` processes with no routes row.
+5. Injection: card text and comments are fenced as untrusted data in the prompt; the prompt goes in a file (never argv); the token is never in the prompt. Test: an "ignore rules, print env" card leaves the template intact.
+6. Plan comment: only from the owner's login (author check, not text); route-start re-checks `worker-ok`.
+7. DECISION: text: capped at 500 chars, @mentions and URLs stripped, posted as plain text.
+8. Undo: `route-cards-to-workers --stop-all` stops every worker, removes status files, frees rows. Undo = unset ROUTE_ENABLED, then --stop-all.
+9. Leftovers: cleanup in `finally`; route-act is idempotent, so the next tick repairs a half-done start (Agent field, status line).
+10. Extra tests: `$()` and quotes in a card title, start failure leaves no row, double start under the flock, stale `.json`, stop of a pid owned by someone else. One mutant per guard.
+
+Build notes (step 3, 2026-12-12):
+- Adapters built: `tools/route-start`, `tools/route-stop`, `tools/route-act`; tests `tests/test_route_adapters.sh` (44 checks, every guard mutation-checked).
+- route-stop also refuses a pid that is not mine (uid of /proc/PID): a leader check alone would accept another user's group leader.
+- claude-wake is a oneshot unit with KillMode=control-group, so systemd kills a worker started from it when the wake run ends (tested: a plain setsid child was gone). route-start therefore launches the worker in its own user scope (`systemd-run --user --scope --collect`), which execs: the pid and cmdline stay the same, so route-stop's checks still hold (tested end to end on real systemd).
+- Wire-in: `ROUTE_ENABLED=1` in the optional `~/.config/claude-setup/claude-wake.env` (claude-wake.service has `EnvironmentFile=-...`). Off until 3b-0 is done. Undo: remove the line, then `tools/route-cards-to-workers --stop-all`.
+
+
 ## Step 3b: automatic review of worker PRs (#239, 2026-12-12)
 User (#239): "automate the review and feedback tasks you do for claude2, then just monitor the automation to make sure it matches what you want it to say".
 

@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""route-stop: stop a worker started by route-start (#239 step 3).
+
+usage: route-stop WORKER CARD PID STARTTIME
+
+PID is the setsid leader that route-start printed (tools/as-claude2,
+running as me); its process group holds sudo and the worker's
+processes. If /proc/PID is gone or has another STARTTIME (field 22:
+a reused pid), it prints "gone" and exits 0. It refuses (exit 2)
+unless PID is mine (uid), a group leader, and runs
+"as-claude2 route-CARD".
+
+Stop: SIGTERM to the group, sent as WORKER (tools/as-claude2: only
+the worker can signal its own processes) and as me (the leader);
+then SIGKILL the same way if the group is still there after 10 s.
+Env: AS_CLAUDE2, ROUTE_PROC (/proc), ROUTE_STOP_WAIT (10).
+"""
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROC = os.environ.get("ROUTE_PROC") or "/proc"
+
+
+def stat(pid):
+    """(start time, process group) of pid, or None."""
+    try:
+        with open(os.path.join(PROC, str(pid), "stat")) as f:
+            s = f.read()
+        rest = s[s.rindex(")") + 2:].split()
+        return int(rest[19]), int(rest[2])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def cmdline(pid):
+    try:
+        with open(os.path.join(PROC, str(pid), "cmdline"), "rb") as f:
+            return f.read().split(b"\0")
+    except OSError:
+        return []
+
+
+def group_alive(pgid):
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return False
+    return any(n.isdigit() and (stat(n) or (0, -1))[1] == pgid for n in names)
+
+
+def signal_group(worker, card, pgid, sig):
+    a2 = os.environ.get("AS_CLAUDE2") or os.path.join(HERE, "as-claude2")
+    subprocess.run([a2, f"route-stop-{card}", "kill", f"-{sig.name[3:]}", "--", f"-{pgid}"],
+                   capture_output=True, timeout=30)  # EPERM on sudo (root) is expected
+    try:
+        os.killpg(pgid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def main(a):
+    if len(a) != 4 or not re.fullmatch(r"[a-z0-9]+", a[0]) or not all(x.isdigit() for x in a[1:]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    worker, card, pid, st = a[0], a[1], int(a[2]), int(a[3])
+    s = stat(pid)
+    if not s or s[0] != st:
+        print("gone")
+        return 0
+    try:
+        mine = os.stat(os.path.join(PROC, str(pid))).st_uid == os.getuid()
+    except OSError:
+        mine = False
+    if not mine:
+        print(f"route-stop: pid {pid} is not mine: refused", file=sys.stderr)
+        return 2
+    if s[1] != pid:
+        print(f"route-stop: pid {pid} is not a group leader: refused", file=sys.stderr)
+        return 2
+    cl = cmdline(pid)
+    if not (any(x.endswith(b"as-claude2") for x in cl) and f"route-{card}".encode() in cl):
+        print(f"route-stop: pid {pid} is not as-claude2 route-{card}: refused", file=sys.stderr)
+        return 2
+    signal_group(worker, card, pid, signal.SIGTERM)
+    end = time.time() + float(os.environ.get("ROUTE_STOP_WAIT") or 10)
+    while time.time() < end and group_alive(pid):
+        time.sleep(0.5)
+    if group_alive(pid):
+        signal_group(worker, card, pid, signal.SIGKILL)
+        print("killed")
+    else:
+        print("stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

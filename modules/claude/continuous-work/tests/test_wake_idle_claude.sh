@@ -117,6 +117,15 @@ echo "WAITING: x" > "$IDLE"; q 5 0 no 6
 WORK_SESSION=tui WAKE_ENTER_DELAY=0.5 sh "$S" >/dev/null 2>&1; sleep 1
 p14=$(tm capture-pane -p -t tui)
 check "14 swallowed Enter: wake presses Enter again, text sent" 'printf "%s\n" "$p14" | grep -q "^SENT: Secretary.*5 item(s)" && grep -q "Enter again (1)" "$STATE_DIR"/*.log'
+# #239 step 3: router runs only with ROUTE_ENABLED=1; a failing
+# router does not stop the wake run.
+printf '#!/bin/sh\necho x >> "%s/routecalls"\nexit "${RX:-0}"\n' "$T" > "$T/route"; chmod +x "$T/route"
+rm -f "$IDLE"; ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1
+check "15 ROUTE_ENABLED unset: router not run" '[ ! -e "$T/routecalls" ]'
+ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1
+check "16 ROUTE_ENABLED=1: router runs (also when not idle)" '[ "$(wc -l < "$T/routecalls")" = 1 ]'
+RX=3 ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" >/dev/null 2>&1; rc=$?
+check "17 router fails: logged, wake exits 0" '[ $rc -eq 0 ] && grep -q "router failed (rc 3)" "$STATE_DIR/claude-work.log"'
 tm kill-server 2>/dev/null; rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

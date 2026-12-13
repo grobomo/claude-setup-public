@@ -8,4 +8,6 @@ Description=Wake an idle Claude on new board activity
 Type=oneshot
 # PATH: systemd user services do not read ~/.bashrc (gh, tmux)
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Optional settings, e.g. ROUTE_ENABLED=1 (#239). "-": may be absent.
+EnvironmentFile=-%h/.config/claude-setup/claude-wake.env
 ExecStart=/bin/sh %h/claude-setup/modules/claude/continuous-work/wake-idle-claude.sh

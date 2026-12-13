@@ -14,6 +14,9 @@
 # Env (tests): STATE_DIR, TMUX_SOCKET, WORK_SESSION, BOARD_CMD, SECRETARY_CMD,
 # SECRETARY_GRACE_MIN,
 # IDLE_QUIET_SECS (90), PROJECT_DIR, SNAP_MAX_MIN (15), CLAUDE_COMM.
+# ROUTE_ENABLED (1: run ROUTE_CMD, default tools/route-cards-to-workers,
+# each tick: claude2 works worker-ok cards, #239), from the optional
+# env file ~/.config/claude-setup/claude-wake.env.
 # WORK_SESSION unset = the session where Claude runs (default work).
 set -u
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -65,6 +68,12 @@ if [ "$(cat "$ST/board-lint.day" 2>/dev/null)" != "$DAY" ]; then
   else
     rm -f "$ST/board-lint.txt.tmp"
   fi
+fi
+# Route worker-ok cards to claude2 (#239 step 3); off unless enabled.
+# Before the idle check: workers run while I work too.
+if [ "${ROUTE_ENABLED:-}" = 1 ]; then
+  R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
+  timeout 120 "$R" >> "$LOG" 2>&1 || log "router failed (rc $?)"
 fi
 [ -f "$IDLE" ] || exit 0
 tm has-session -t "$S" 2>/dev/null || exit 0
