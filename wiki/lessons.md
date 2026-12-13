@@ -2534,8 +2534,10 @@ history files and the dated symlinks.
 - What: a fake value in a test, `SECRET = "S3cr3t-..."`, tripped the gitleaks rule `generic-api-key` in public CI (the rule looks at the variable name plus the value). Renamed it `TYPED = "typed-sentinel-zqx"`.
 - Gotcha: CI also scans git history, so the rename alone is not enough; the old commit's fingerprint goes in `.gitleaksignore` with a comment (modules/monitoring/leak-scan/README.md).
 - Check: `gitleaks dir` on the file and `gitleaks git -i .gitleaksignore` on a fresh clone both say "no leaks found".
+
 ## Lesson: carry an animation across a redraw with a negative delay (#133, 2026-12-13)
 - What: the refresh drop had to start at the tap, but the fresh list from the server redraws every row a moment later, which would restart the fall. Fix: note the tap time `t`; on each (re)draw set each row's `animation-delay` to its planned delay minus the time already gone. A negative delay starts the animation "immediately, but partway through its cycle" ([MDN animation-delay](https://developer.mozilla.org/en-US/docs/Web/CSS/animation-delay)), so the new row continues where the old one was. Skip rows whose fall is already over (delay <= -duration), or they jump.
 - Also: do not redraw at all when the fresh data equals the saved copy (`JSON.stringify` compare, as `live()` already did). That is the usual case for a refresh.
+- Gotcha: the tap-time drop skips lines that are still empty (the usage line fills from its own fetch). Run drop(t) again when the list lands, even if nothing changed, so late lines join; CI caught this ("reload: status lines did not drop").
 - Gotcha: a whole test run going red at once (137 fails) was again a port held by another worker; run with `TEST_PORT=<free port>` (see #234 above) before suspecting the change.
 - Check: removing the drop call before the fetch makes RF5 fail (only RF5).
