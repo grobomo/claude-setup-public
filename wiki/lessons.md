@@ -2586,3 +2586,8 @@ history files and the dated symlinks.
 - What: the user answered my button question on #48 with "a". The reply reached me alone, without the question, and I took it for a stray tap. Now `secretary next` prints "ANSWERS YOUR QUESTION" with my last ask-marker comment on that issue, when it was queued before the reply.
 - Why: a one-word reply only makes sense next to its question. The outbox already holds every question I asked, so this needs no new state.
 - Check: `tests/test_secretary_say.sh` Q1-Q3. Each of three mutants (no time check, no marker check, line never shown) fails 2 tests. On the real queue, item 934 ("a") now gets the a|b question.
+
+## Lesson: pass big data on stdin, not as one argument (2026-12-13)
+- What: the router stopped (`route-prs: /usr/bin/python3: Argument list too long`) once PR 14 landed. `gh pr list --json ...statusCheckRollup` for 14 PRs was 132084 bytes, passed to `python3 -c` as one argument. Linux caps one argument at 32 pages, 128 KiB (`MAX_ARG_STRLEN`, `man 2 execve`), separate from the larger total `ARG_MAX`.
+- How: `printf '%s' "$J" | python3 -I -c '...json.load(sys.stdin)...'`. `printf` is a bash builtin, so no exec and no limit.
+- Check: test P15 feeds >128 KiB of fake gh output; the old argv version fails it. Data that grows with time (PR lists, logs) will cross the limit one day: never pass it via argv.

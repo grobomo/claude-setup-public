@@ -371,6 +371,19 @@ gj CONFLICTING "[]" CLOSED
 chk "P13 closed PR -> no fix" '[ -z "$OUT" ]'
 gj MERGEABLE '[{"name":"old","status":"COMPLETED","conclusion":"FAILURE"}]'
 chk "P14 CheckRun without __typename -> ci" '[ "$OUT" = "ci: old" ]'
+# >128 KiB of gh output (one argv string max, man 2 execve)
+python3 -I -c '
+import json
+c = [{"__typename": "CheckRun", "name": "n" * 60,
+      "status": "COMPLETED", "conclusion": "SUCCESS"}] * 40
+x = [{"number": i, "state": "MERGED", "url": "u", "mergeable":
+      "UNKNOWN", "headRefName": "claude2/%d-x" % i,
+      "headRefOid": "h", "statusCheckRollup": c}
+     for i in range(100)]
+print(json.dumps(x))' >"$T/gh.json"
+p claude2 18
+chk "P15 gh output >128 KiB -> still parsed" \
+  '[ $RC = 0 ] && [ $(wc -c <"$T/gh.json") -gt 131072 ] && [[ $OUT == "[{\"number\": 18,"* ]]'
 rm -f "$T/gh.json"
 
 echo "---"; echo "passed $P, failed $F"

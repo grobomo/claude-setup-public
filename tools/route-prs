@@ -20,7 +20,9 @@ R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 [ -n "$R" ] || { echo "route-prs: no PUBLIC_REPO in $C" >&2; exit 2; }
 F=number,state,url,headRefName,headRefOid,mergeable,statusCheckRollup
 J=$(${GH:-gh} pr list -R "$R" --state all -L 100 --json "$F") || exit 1
-python3 -I -c '
+# J goes on stdin, not argv: one argument is capped at 128 KiB
+# (MAX_ARG_STRLEN, man 2 execve); 14 PRs with ~40 checks hit it.
+printf '%s' "$J" | python3 -I -c '
 import json, sys
 RED_RUN = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
            "STARTUP_FAILURE"}
@@ -50,6 +52,6 @@ p = sys.argv[1] + "/" + sys.argv[2] + "-"
 print(json.dumps([{"number": x["number"], "state": x["state"],
                    "url": x["url"], "head": x.get("headRefOid", ""),
                    "fix": fix(x)}
-                  for x in json.loads(sys.argv[3])
+                  for x in json.load(sys.stdin)
                   if x["headRefName"].startswith(p)]))
-' "$1" "$2" "$J"
+' "$1" "$2"

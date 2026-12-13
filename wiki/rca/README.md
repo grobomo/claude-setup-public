@@ -40,3 +40,4 @@ fixes such as a typo). Decision: [0038](../decisions/0038-rca-for-bug-fixes.md).
 - [0015: VPS2 stopped receiving logs after step 4](0015-log-receiver-wiped-by-sender.md)
 - [0016: "[claude] reply" posted as a real comment](0016-placeholder-reply-posted.md)
 - [0017: closing note hid the answer buttons](0017-closing-note-hid-ask.md)
+- [0018: router stopped, PR list too big for one argument](0018-route-prs-argv-too-long.md)
