@@ -462,7 +462,7 @@ check "U5 polling again: no duplicates" '[ "$(echo "$out" | grep -c "working on:
 sq "insert into outbox values(2,80,'[claude] zoom added','o/r','x')"; sq "insert into outbox values(3,80,'[claude] other repo','x/y',null)"
 out=$(ev)
 check "U6 new reply on #80 relayed; other repo not" '[[ "$out" == *"Claude on #80: zoom added"* && "$out" != *"other repo"* ]]'
-echo "#81 [Now] dark mode" >> "$T/st/board-snapshot.txt"
+echo "#81 [Now] dark mode {claude2} {worker-ok}" >> "$T/st/board-snapshot.txt"
 mkdir -p "$T/st/status"; printf '{"name":"cx","time":%s,"text":"x"}' "$(date +%s)" > "$T/st/status/cx.json"; printf '{"time":1,"task":"#81 dark"}' > "$T/st/status/cx.task"  # #219: Now = task line
 sq "update items set status='done', note='#81 opened for dark mode' where id=5"; out=$(ev)
 check "U7 item done: Claude's note shown; #N in it is tracked (board column)" '[[ "$out" == *"Claude: #81 opened for dark mode"* && "$out" == *"#81 is in: Now"* ]]'

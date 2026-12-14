@@ -252,7 +252,8 @@ class Board:
                 "items(first:100" + (",after:$a" if after else "") + "){pageInfo{hasNextPage endCursor}"
                 " nodes{id updatedAt content{...on Issue{number title state" + (RANK_Q if rank else "") + "}"
                 " ...on DraftIssue{title}}"
-                ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}}}',
+                ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
+                + (' agent:fieldValueByName(name:"Agent"){...on ProjectV2ItemFieldSingleSelectValue{name}}' if rank else "") + '}}',
                 [("a", after)] if after else [])["items"]
             for i in page["nodes"]:
                 c = i.get("content") or {}
@@ -262,7 +263,8 @@ class Board:
                             "state": c.get("state"),  # OPEN / CLOSED (issues only)
                             "content": {"number": c.get("number")} if c.get("number") else {}})
                 if rank:
-                    out[-1].update(rank_of(c), labels=labels_of(c))
+                    out[-1].update(rank_of(c), labels=labels_of(c),
+                                   agent=(i.get("agent") or {}).get("name"))  # #297
             if not page["pageInfo"]["hasNextPage"]:
                 return out
             after = page["pageInfo"]["endCursor"]
@@ -423,7 +425,10 @@ class Board:
         rows.sort(key=lambda i: (order.get(i.get("status"), 99), i.get("prio", 3),
                                  not i.get("pin"), i.get("content", {}).get("number", 0)))
         for i in rows:
-            tag = " " + WORKER_TAG if WORKER_LABEL in i.get("labels", []) else ""  # #307
+            # #297: owner first ({claude2}), then {worker-ok}: the Stop hook
+            # tests endswith(worker-ok), so that tag stays last.
+            tag = " {%s}" % i["agent"] if i.get("agent") else ""
+            tag += " " + WORKER_TAG if WORKER_LABEL in i.get("labels", []) else ""  # #307
             print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{tag}")
 
     def cards_json(self):
@@ -612,8 +617,9 @@ def snapshot_set(number, status, title=None):
         return
     old = [l for l in lines if l.split(" ", 1)[0] == f"#{number}"]
     if title is None and old:
-        # #307: drop the tag; a stale tag would hide a card from the hook
-        title = old[0].split("] ", 1)[-1].removesuffix(" " + WORKER_TAG)
+        # #307: drop the tags; a stale worker-ok tag would hide a card from the hook
+        # #297: also drop the {owner} tag (the owner may change with the move)
+        title = re.sub(r"( \{[^{}\s]+\})+$", "", old[0].split("] ", 1)[-1])
     lines = [l for l in lines if l.split(" ", 1)[0] != f"#{number}"]
     if status in SNAP_STATUSES and title is not None:
         lines.append(f"#{number} [{status}] {title}")
