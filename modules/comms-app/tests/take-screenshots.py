@@ -1427,10 +1427,16 @@ def shots(page, mode):
     if rows() != 50:
         fail(f"#283 first page has {rows()} rows, want 50")
     snap("20c-activity-first-page")
-    page.locator("#aend").scroll_into_view_if_needed()
+    # one scroll to the end loads one page; scroll again until the end
     # (no wait_for_function: CSP0 forbids it)
-    page.wait_for_selector("#atab tr:nth-child(52)", state="attached")
-    page.wait_for_selector("#aend:has-text('End of log')", timeout=10000)
+    page.locator("#aend").scroll_into_view_if_needed()
+    page.wait_for_selector("#atab tr >> nth=51", state="attached")
+    snap("20c2-activity-more-rows")
+    for _ in range(20):
+        if page.inner_text("#aend") == "End of log":
+            break
+        page.locator("#aend").scroll_into_view_if_needed()
+        page.wait_for_timeout(400)
     snap("20d-activity-end-of-log")
     total = page.evaluate("""async()=>{let n=0,b=null;for(;;){
       let d=await (await fetch('api/activity'+(b===null?'':'?before='+b))).json();
