@@ -110,5 +110,9 @@ out=$($S say --as router 2>&1); rc=$?
 check "S5 --as without issue/text: usage error (#276)" "[ $rc -eq 2 ]"
 out=$($S say --as router '#40' 'text' 2>&1)
 check "S6 --as placeholder still refused (#276)" '[[ "$out" == *placeholder* ]]'
+out=$($S say '#41' 'pick? <!-- ask: a||b -->' 2>&1); rc=$?
+check "S7 ask marker with an empty option refused (#284)" '[ $rc -eq 2 ] && [ "$(rows 41 o/r)" = 0 ] && [[ "$out" == *"empty option"* ]]'
+out=$($S say '#41' 'pick? <!-- ask: red | blue -->' 2>&1); rc=$?
+check "S8 good ask marker queued (#284)" '[ $rc -eq 0 ] && [ "$(rows 41 o/r)" = 1 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

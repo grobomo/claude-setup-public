@@ -227,7 +227,7 @@ check "AQ1 2 questions, no answer: buttons of question 1 (#101)" '[ "$(aq "$q5")
 check "AQ2 one answer: buttons move to question 2 (#101)" '[ "$(aq "$q6")" = "['"'"'yes'"'"', '"'"'no'"'"'] [2, 2]" ]'
 check "AQ3 both answered: no buttons (#101)" '[ "$(aq "$q7")" = "[] [0, 0]" ]'
 check "AQ4 page labels \"Question k of N\" (#101)" 'curl -s $U/app.js | grep -q "\"Question \"+d.q\[0\]+\" of \"+d.q\[1\]"'
-check "AQ5 #248 sends in flight survive redraws: bubble re-added, buttons hidden, failure redraws" 'J=$(curl -s $U/app.js); [[ "$J" == *"W.forEach(function(e){C.appendChild(e.P=pend(e.show))});LT=d.total;"* && "$J" == *"if(localStorage.getItem(SK)||W.length)d.ask=[];"* && "$J" == *"if(!d.verify||W.length)return;"* && "$J" == *"(PEND[n]=PEND[n]||[]).push(e);"* && "$J" == *"keep(n,text);if(!\$(\"modal\").hidden&&cur==n)open_(n,undefined,\$(\"box\").scrollTop)}"* ]]'
+check "AQ5 #248 sends in flight survive redraws: bubble re-added, buttons hidden, failure redraws" 'J=$(curl -s $U/app.js); [[ "$J" == *"W.forEach(function(e){C.appendChild(e.P=pend(e.show))});LT=d.total;"* && "$J" == *"if(localStorage.getItem(SK)||W.length)d.ask=[];"* && "$J" == *"(PEND[n]=PEND[n]||[]).push(e);"* && "$J" == *"keep(n,text);if(!\$(\"modal\").hidden&&cur==n)open_(n,undefined,\$(\"box\").scrollTop)}"* ]]'
 TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"n":2,"text":"yes","token":"wrong"}' $U/api/reply)
 check "4 wrong token: 403, nothing posted" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
@@ -923,8 +923,8 @@ check "PN9 issue view: pin false, true after pin tap (#253)" '[ "$p0$p1" = False
 check "PN10 issue page: pin button in #mpin, redraws (#253)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()})'"'"'* ]]'
 check "OK3 issue view: Verify card, no question -> verify true (#164)" '[ "$v7" = "[] True" ]'
 check "OK4 not in Verify -> verify false (#164)" '[ "$v5" = "['"'"'a'"'"', '"'"'b'"'"'] False" ]'
-check "OK5 app: 'Good, close it' suggestion on Verify issues, sends OKT (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function okg(){if(!d.verify||W.length)return;var g=el(\"button\",\"yes\",\"Good, close it\");g.title=OKT;g.onclick=function(){send(OKT)}"* ]]'
-check "OK6 it comes before question buttons and survives skip (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"okg();d.ask.forEach"* && "$J" == *"A.textContent=\"\";okg()}"* ]]'
+check "OK5 #284 app no longer hardcodes 'Good, close it' on Verify; buttons come from the rule table" 'J=$(curl -s $U/app.js); [[ "$J" != *"function okg"* && "$J" != *"okg()"* ]]'
+check "OK6 #284 issue JSON carries the table state" 'curl -s $U/api/issue/5 | grep -q "\"state\": \"question\""'
 check "OK7 check mark is centered in its row like the pin (#164)" 'C=$(curl -s $U/app.css); [[ "$C" == *".okb{flex:none;align-self:center;"* ]]'
 check "PN7 pin tap: instant on/busy + aria-pressed, undo on error (#145)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'b.disabled=true;b.classList.toggle("on",!i.pin);b.classList.add("busy");b.setAttribute("aria-pressed",!i.pin)'"'"'* && "$J" == *'"'"'b.classList.remove("busy");b.classList.toggle("on",!!i.pin)'"'"'* ]]'
 check "PN8 pin busy pulse; none with reduced motion (#145)" 'C=$(curl -s $U/app.css); [[ "$C" == *".pin.busy{animation:pinb"* && "$C" == *"@media (prefers-reduced-motion:reduce){.pin.busy,#cstat .wkb.busy{animation:none}}"* ]]'

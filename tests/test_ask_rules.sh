@@ -1,0 +1,64 @@
+#!/bin/bash
+# Tests for the answer-button rule table (#284): one case per state,
+# plus a scan that every ask marker a script sends fits the table.
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+# pk 'json list newest first' [verify]: prints "state buttons k/total"
+pk() { python3 -I - "$1" "${2:-0}" <<PY
+import json, sys
+sys.path.insert(0, "$ROOT/modules/comms-app")
+import ask_rules as r
+p = r.pick(json.loads(sys.argv[1]), sys.argv[2] == "1")
+print(p.state, "|".join(p.buttons), f"{p.k}/{p.total}")
+PY
+}
+out=$(pk '["[claude] shipped, please try it"]')
+check "T1 shipped, waiting for test -> test buttons" '[ "$out" = "test ok tested it, it works|test failed 0/0" ]'
+out=$(pk '["[claude] done, merged"]' 1)
+check "T2 card in Verify, Claude spoke last -> test buttons (#264)" '[[ "$out" == "test ok tested it"* ]]'
+out=$(pk '["[claude] done, merged"]' 0)
+check "T3 plain note, not Verify -> none" '[ "$out" = "none  0/0" ]'
+out=$(pk '["[claude] pick?\n<!-- ask: red | blue -->"]')
+check "Q1 question with options -> those options" '[ "$out" = "question red|blue 1/1" ]'
+out=$(pk '["thanks","[claude] pick?\n<!-- ask: red | blue -->"]')
+check "Q2 new user comment after the question -> answered, none" '[ "$out" = "none  0/0" ]'
+out=$(pk '["thanks","[claude] shipped, please try it"]' 1)
+check "N1 new user comment after test prompt -> no stale buttons" '[ "$out" = "none  0/0" ]'
+out=$(pk '["[claude] shipped, try it","[claude] q\n<!-- ask: a | b -->"]')
+check "N2 newer Claude comment ends the question, re-picks test" '[[ "$out" == "test "* ]]'
+out=$(pk '["a","[claude] two\n<!-- ask: x|y -->\n<!-- ask: p|q -->"]')
+check "Q3 two questions, one answer -> second question" '[ "$out" = "question p|q 2/2" ]'
+out=$(pk '[]')
+check "N3 no comments -> none" '[ "$out" = "none  0/0" ]'
+out=$(pk '["[claude] FYI\n<!-- ask: reply in a comment -->"]')
+check "Q4 lone long hint is not a button" '[ "$out" = "question  1/1" ]'
+out=$(pk '["[claude] ready\n<!-- ask: yes|no -->"]' 1)
+check "Q5 open question beats the Verify column" '[[ "$out" == "question yes|no"* ]]'
+# every marker a script sends fits the table
+out=$(cd "$ROOT" && python3 -I - <<'PY'
+import re, subprocess, sys
+sys.path.insert(0, "modules/comms-app")
+import ask_rules as r
+files = subprocess.run(["git", "ls-files", "tools", "modules"], capture_output=True, text=True).stdout.split()
+n = 0
+for f in files:
+    if "/tests/" in f or f.endswith((".md", ".in")) or "serve-comms-app" in f:
+        continue
+    try:
+        t = open(f, encoding="utf-8").read()
+    except (OSError, UnicodeDecodeError):
+        continue
+    for m in re.findall(r"<!--\s*ask:\s*([^\n]*?)\s*-->", t):
+        n += 1
+        for b in r.check_marker(m):
+            print(f"BAD {f}: {m!r}: {b}")
+print("scanned", n)
+PY
+)
+check "S1 every ask marker in tools/ and modules/ fits the table" 'echo "$out" | grep -q "^scanned [1-9]" && ! echo "$out" | grep -q "^BAD"'
+for m in "a||b" "a|a" "x|y|z|1|2|3|4" "$(printf 'x%.0s' {1..41})" ""; do
+  out=$(python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import ask_rules as r; print(r.check_marker(sys.argv[2]))' "$ROOT/modules/comms-app" "$m")
+  check "S2 bad marker '${m:0:12}' is caught" '[ "$out" != "[]" ]'
+done
+echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
