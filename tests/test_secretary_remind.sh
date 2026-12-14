@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests for `secretary remind`: a reminder is queued now but hidden from
-# next/watch/status until it is due; it posts an [L4 claude] note on the
+# next/watch/status until it is due; it posts an [L1 secretary] note on the
 # issue. Fake gh (records POSTs), no network.
 # shellcheck disable=SC2016
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,7 +20,7 @@ if "POST" in a:
 print("[]")
 G
 chmod +x "$T/gh"
-export GH=$T/gh POSTS=$T/posts REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=
+export CLAUDE_AGENT=claude GH=$T/gh POSTS=$T/posts REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=
 touch "$POSTS"
 S="python3 -I $ROOT/tools/secretary"
 

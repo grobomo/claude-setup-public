@@ -23,7 +23,7 @@ if c and os.path.exists(c) and any("/comments" in x for x in a):
 print("[]")
 G
 chmod +x "$T/gh"
-export GH=$T/gh POSTS=$T/posts REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD=
+export CLAUDE_AGENT=claude GH=$T/gh POSTS=$T/posts REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD=
 touch "$POSTS"
 S="python3 -I $ROOT/tools/secretary"
 rows() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("SELECT count(*) FROM outbox WHERE issue=? AND repo=?",(int(sys.argv[2]),sys.argv[3])).fetchone()[0])' "$SECRETARY_DB" "$1" "$2"; }
@@ -269,5 +269,25 @@ check "L2 test steps with only rn/gsu pass" '[ $rc -eq 0 ] && [ "$(rows 70 o/r)"
 out=$($S say '#71' 'Shipped. Example:
   curl http://x' 2>&1); rc=$?
 check "L3 a non How-to-test comment is not linted" '[ $rc -eq 0 ]'
+
+# #431: with no --as, the default tag follows the account: a worker
+# (claude2..9) is [L3 claudeN], never the manager's [L4 claude].
+# Login faked via env (getpass reads LOGNAME/USER); own DB.
+unset COMMENTS; : > "$POSTS"
+as_user() { u=$1; shift; env -u CLAUDE_AGENT LOGNAME="$u" USER="$u" SECRETARY_DB="$T/w.db" python3 -I "$ROOT/tools/secretary" "$@"; }
+as_user claude4 say '#70' 'Fix pushed.' >/dev/null 2>&1
+as_user claude4 remind '#70' 2099-01-01 'recheck CI' >/dev/null 2>&1
+wid=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT id FROM items WHERE kind=?",("reminder",)).fetchone()[0])' "$T/w.db")
+as_user claude4 "done" "$wid" 'CI green now.' >/dev/null 2>&1
+CLAUDE_AGENT=claude5 SECRETARY_DB=$T/w.db $S say '#70' 'Agent name wins.' >/dev/null 2>&1
+as_user claude say '#70' 'Manager here.' >/dev/null 2>&1
+SECRETARY_DB=$T/w.db $S relay >/dev/null 2>&1
+out=$(cat "$POSTS")
+check "W1 worker say, no --as -> [L3 claude4] (#431)" 'grep -qx "repos/o/r/issues/70/comments \[L3 claude4\] Fix pushed." "$POSTS"'
+check "W2 worker remind note -> [L1 secretary], not [L4 claude] (#421, #431)" 'grep -q "^repos/o/r/issues/70/comments \[L1 secretary\] Reminder set for" "$POSTS"'
+check "W3 worker done reply -> [L3 claude4] (#431)" 'grep -qx "repos/o/r/issues/70/comments \[L3 claude4\] CI green now." "$POSTS"'
+check "W4 CLAUDE_AGENT=claude5 -> [L3 claude5] (#431)" 'grep -qx "repos/o/r/issues/70/comments \[L3 claude5\] Agent name wins." "$POSTS"'
+check "W5 manager login -> [L4 claude] (#431)" 'grep -qx "repos/o/r/issues/70/comments \[L4 claude\] Manager here." "$POSTS"'
+check "W6 no worker post claims [L4 claude] (#431)" '[ "$(grep -c "\[L4 claude\]" "$POSTS")" = 1 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
