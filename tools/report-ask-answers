@@ -27,6 +27,10 @@ Nothing new is tracked: this only reads GitHub history.
 import json, os, re, statistics, subprocess, sys
 from datetime import datetime, timedelta, timezone
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                "..", "modules", "comms-app"))
+from ask_rules import bad_commands  # #420: shared with secretary say
+
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
 QPRE = re.compile(r"^(\[[a-z][a-z0-9-]{0,20}\] )?(q\d+/\d+:\s*)?")  # #190 author tag
 W = 38
@@ -141,22 +145,6 @@ def analyse(comments, days, now=None):
             and abs((b["at"] - a["at"]).total_seconds()) <= REPEAT_H * 3600
             for b in asks)
     return asks, bad
-
-
-def bad_commands(text):
-    """Command lines of a test-steps comment (inside ``` fences or
-    indented 2+ spaces) whose first word is not rn or gsu."""
-    out, fence = [], False
-    for line in text.splitlines():
-        if line.strip().startswith("```"):
-            fence = not fence
-            continue
-        if not (fence or re.match(r"^ {2,}\S", line)):
-            continue
-        w = line.split()[0] if line.split() else ""
-        if w not in ("rn", "gsu"):
-            out.append(" ".join(line.split()))
-    return out
 
 
 def summary(asks, bad):

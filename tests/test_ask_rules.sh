@@ -30,7 +30,7 @@ check "B4 ready to test -> test" '[[ "$out" == "test "* ]]'
 out=$(pk '["[claude] unblocked, merged, ready to test"]' 0)
 check "B5 unblocked is not blocked -> test" '[[ "$out" == "test "* ]]'
 out=$(pk '["[claude] pick?\n<!-- ask: red | blue -->"]')
-check "Q1 question with options -> those options" '[ "$out" = "question red|blue 1/1" ]'
+check "Q1 question with options -> those options" '[ "$out" = "question red|blue|Explain first 1/1" ]'
 out=$(pk '["thanks","[claude] pick?\n<!-- ask: red | blue -->"]')
 check "Q2 new user comment after the question -> answered, none" '[ "$out" = "none  0/0" ]'
 out=$(pk '["thanks","[claude] shipped, please try it"]' 1)
@@ -38,7 +38,7 @@ check "N1 new user comment after test prompt -> no stale buttons" '[ "$out" = "n
 out=$(pk '["[claude] shipped, try it","[claude] q\n<!-- ask: a | b -->"]')
 check "N2 newer Claude comment ends the question, re-picks test" '[[ "$out" == "test "* ]]'
 out=$(pk '["a","[claude] two\n<!-- ask: x|y -->\n<!-- ask: p|q -->"]')
-check "Q3 two questions, one answer -> second question" '[ "$out" = "question p|q 2/2" ]'
+check "Q3 two questions, one answer -> second question" '[ "$out" = "question p|q|Explain first 2/2" ]'
 out=$(pk '[]')
 check "N3 no comments -> none" '[ "$out" = "none  0/0" ]'
 out=$(pk '["[claude] FYI\n<!-- ask: reply in a comment -->"]')
@@ -71,4 +71,14 @@ for m in "a||b" "a|a" "x|y|z|1|2|3|4" "$(printf 'x%.0s' {1..41})" ""; do
   out=$(python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import ask_rules as r; print(r.check_marker(sys.argv[2]))' "$ROOT/modules/comms-app" "$m")
   check "S2 bad marker '${m:0:12}' is caught" '[ "$out" != "[]" ]'
 done
+out=$(pk '["[claude] q\n<!-- ask: red | Why this? -->"]')
+check "E1 option already means why -> no Explain first (#420)" '[ "$out" = "question red|Why this? 1/1" ]'
+out=$(pk '["[claude] q\n<!-- ask: a|b|c|d|e -->"]')
+check "E2 5 options -> 6th is Explain first (#420)" '[ "$out" = "question a|b|c|d|e|Explain first 1/1" ]'
+out=$(pk '["[claude] q\n<!-- ask: a|b|c|d|e|f -->"]')
+check "E3 6 options -> no Explain first (#420)" '[ "$out" = "question a|b|c|d|e|f 1/1" ]'
+out=$(pk '["[claude] q\n<!-- ask: reply in a comment please -->"]')
+check "E4 free-text hint -> no buttons at all (#420)" '[ "$out" = "question  1/1" ]'
+out=$(python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import ask_rules as r; print("|".join(r.bad_commands("how to test\n  rn x\n```\ngsu y\nls -l\n```\nprose")))' "$ROOT/modules/comms-app")
+check "L1 bad_commands keeps only non rn/gsu lines (#420)" '[ "$out" = "ls -l" ]'
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

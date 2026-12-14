@@ -6,6 +6,9 @@ the ask marker it sends). Pure functions, no I/O, no GitHub calls.
 Input: comment bodies NEWEST FIRST, and whether the card sits in the
 board column "Verify". Output: Pick(state, buttons, k, total).
 
+A marker with 2-5 options and none meaning explain/why also gets a
+last button "Explain first" (#420).
+
 Rules, first match wins (the table is RULES at the bottom):
   question  Claude's newest comment with <!-- ask: a|b --> markers that
             the user has not answered yet -> those options. Each later
@@ -25,6 +28,8 @@ CLAUDE_TAGS = ("[claude]", "[L2]", "[router]")
 TEST_BUTTONS = ["ok tested it, it works", "test failed"]
 MAX_BUTTONS = 6
 MAX_LABEL = 40
+EXPLAIN = "Explain first"   # #420: the user can ask why before deciding
+EXPLAIN_RX = re.compile(r"\b(explain|why)\b", re.I)
 TEST_RX = re.compile(r"\b(please (check|try|test)|try it|test it|ready to test"
                      r"|waiting for (a |your )?test)\b", re.I)
 
@@ -46,6 +51,8 @@ def options(marker):
     opts = [a.strip() for a in marker.split("|") if a.strip()][:MAX_BUTTONS]
     if len(opts) == 1 and len(opts[0].split()) > 3:
         return []
+    if 2 <= len(opts) <= 5 and not any(EXPLAIN_RX.search(o) for o in opts):
+        opts.append(EXPLAIN)
     return opts
 
 
@@ -100,3 +107,20 @@ def check_marker(marker):
     if any(len(a) > MAX_LABEL for a in opts):
         bad.append(f"option longer than {MAX_LABEL} characters")
     return bad
+
+
+def bad_commands(text):
+    """Command lines of a test-steps comment (inside ``` fences or
+    indented 2+ spaces) whose first word is not rn or gsu. Shared by
+    `secretary say` and report-ask-answers (#420)."""
+    out, fence = [], False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            fence = not fence
+            continue
+        if not (fence or re.match(r"^ {2,}\S", line)):
+            continue
+        w = line.split()[0] if line.split() else ""
+        if w not in ("rn", "gsu"):
+            out.append(" ".join(line.split()))
+    return out

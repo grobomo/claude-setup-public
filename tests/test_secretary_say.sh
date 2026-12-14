@@ -173,13 +173,13 @@ $S 'done' "$id" --no-ask 'Rhetorical, right?' >/dev/null 2>&1
 check "A10b done --no-ask posts it (#272)" '[ "$(rows 52 o/r)" = 1 ]'
 # ask -> note -> ask: the newest comment still has buttons (#272)
 pickq() { python3 -I -c 'import sqlite3,sys; sys.path.insert(0,sys.argv[3]); import ask_rules as a; c=sqlite3.connect(sys.argv[1]); b=[r[0] for r in c.execute("SELECT body FROM outbox WHERE issue=? ORDER BY id DESC",(int(sys.argv[2]),))]; p=a.pick(b); print(p.state, "|".join(p.buttons))' "$SECRETARY_DB" "$1" "$ROOT/modules/comms-app"; }
-$S say '#53' 'Deploy now? <!-- ask: yes|no -->' >/dev/null 2>&1
+$S say '#53' 'Deploy now? <!-- ask: deploy now|hold -->' >/dev/null 2>&1
 out=$($S say '#53' 'Also: is the log clean?' 2>&1); rc=$?
-check "Q4 ask -> note ending in ?: refused (#272)" '[ $rc -eq 2 ] && [ "$(rows 53 o/r)" = 1 ] && [ "$(pickq 53)" = "question yes|no" ]'
+check "Q4 ask -> note ending in ?: refused (#272)" '[ $rc -eq 2 ] && [ "$(rows 53 o/r)" = 1 ] && [ "$(pickq 53)" = "question deploy now|hold|Explain first" ]'
 item k6 53 yes 2099-01-01T00:00:00Z
 $S say '#53' 'Deployed.' >/dev/null 2>&1
-$S say '#53' 'Roll back? <!-- ask: keep|roll back -->' >/dev/null 2>&1
-check "Q5 ask -> answer -> note -> ask: buttons shown (#272)" '[ "$(rows 53 o/r)" = 3 ] && [ "$(pickq 53)" = "question keep|roll back" ]'
+$S say '#53' 'Roll back? <!-- ask: keep it|roll back -->' >/dev/null 2>&1
+check "Q5 ask -> answer -> note -> ask: buttons shown (#272)" '[ "$(rows 53 o/r)" = 3 ] && [ "$(pickq 53)" = "question keep it|roll back|Explain first" ]'
 # #389: the user's reply is on GitHub but not polled into items yet:
 # say --no-ask must post, not "would hide open question"
 export COMMENTS=$T/comments.json
@@ -208,5 +208,29 @@ check "FA3 focus done without text: nothing queued (#427)" '[ "$(rows 73 o/r)" =
 id=$($S add-local chat "Focus #74 now" "not a focus" | grep -o '[0-9]*$')
 out=$($S "done" "$id" "x" 2>&1)
 check "FA4 other local kinds still post nowhere (#427)" '[ "$(rows 74 o/r)" = 0 ]'
+
+# #420: no re-asks, test-step lint
+$S say '#61' 'Pick. <!-- ask: alpha|beta -->' >/dev/null 2>&1
+out=$($S say '#62' 'Pick. <!-- ask: Alpha | beta -->' 2>&1); rc=$?
+check "R1 same marker on a 2nd issue within 24h refused (#420)" '[ $rc -eq 2 ] && [ "$(rows 62 o/r)" = 0 ] && echo "$out" | grep -q "#61"'
+out=$($S say '#62' 'Pick. <!-- ask: alpha|gamma -->' 2>&1); rc=$?
+check "R2 different marker on another issue is fine" '[ $rc -eq 0 ] && [ "$(rows 62 o/r)" = 1 ]'
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE outbox SET created=? WHERE issue=61",("2000-01-01T00:00:00Z",)); c.commit()' "$SECRETARY_DB"
+out=$($S say '#63' 'Pick. <!-- ask: alpha|beta -->' 2>&1); rc=$?
+check "R3 same marker, first ask older than 24h: allowed" '[ $rc -eq 0 ] && [ "$(rows 63 o/r)" = 1 ]'
+item k61 61 alpha 2099-01-01T00:00:00Z
+out=$($S say '#61' 'Again. <!-- ask: alpha|beta -->' 2>&1); rc=$?
+check "R4 same marker asked and answered on this issue refused (#420)" '[ $rc -eq 2 ] && [ "$(rows 61 o/r)" = 1 ] && echo "$out" | grep -q "already asked and answered"'
+out=$($S say '#61' 'New. <!-- ask: delta|epsilon -->' 2>&1); rc=$?
+check "R5 a new marker after the answer is fine" '[ $rc -eq 0 ]'
+printf 'How to test #70:\n  rn board list\n  curl http://x\n' > "$T/t1.txt"
+out=$($S say '#70' -F "$T/t1.txt" 2>&1); rc=$?
+check "L1 test steps with a non rn/gsu command refused (#420)" '[ $rc -eq 2 ] && [ "$(rows 70 o/r)" = 0 ] && echo "$out" | grep -q "curl http://x"'
+printf 'How to test #70:\n  rn board list\n  gsu x\n' > "$T/t2.txt"
+out=$($S say '#70' -F "$T/t2.txt" 2>&1); rc=$?
+check "L2 test steps with only rn/gsu pass" '[ $rc -eq 0 ] && [ "$(rows 70 o/r)" = 1 ]'
+out=$($S say '#71' 'Shipped. Example:
+  curl http://x' 2>&1); rc=$?
+check "L3 a non How-to-test comment is not linted" '[ $rc -eq 0 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
