@@ -31,10 +31,10 @@ run() { OUT=$(bash "$S" "$@" 2>&1); RC=$?; }
 rem() { git -C "$T/remote" log --format=%s "$1" 2>/dev/null | head -1; }
 
 B=claude4/260-thing
-mkrepo $B; echo b >"$T/co/new"; run claude4 260
+mkrepo $B; echo b >"$T/co/f"; run claude4 260
 chk "1 dirty: committed as WIP (stop-all) and pushed" '[ $RC = 0 ] && [ "$(rem $B)" = "WIP (stop-all)" ] && [[ $OUT == saved:* ]]'
 chk "2 ran as the worker via as-worker" 'grep -q "aw claude4 wip-260" "$AWLOG"'
-chk "3 work tree clean afterwards, file in the commit" '[ -z "$(git -C $T/co status --porcelain)" ] && git -C $T/remote show $B:new >/dev/null'
+chk "3 work tree clean afterwards, change in the commit" '[ -z "$(git -C $T/co status --porcelain)" ] && [ "$(git -C $T/remote show $B:f)" = b ]'
 
 mkrepo $B; run claude4 260
 chk "4 clean, nothing new: no push, no branch" '[ $RC = 0 ] && [[ $OUT == clean* ]] && [ -z "$(rem $B)" ]'
@@ -45,7 +45,7 @@ chk "5 unpushed commit, clean tree: pushed, no WIP commit" '[ $RC = 0 ] && [ "$(
 mkrepo $B; ( cd $T/co && echo c >c && git add c && git commit -q -m mine && git push -q origin $B ); run claude4 260
 chk "6 all pushed: clean" '[ $RC = 0 ] && [[ $OUT == clean* ]]'
 
-mkrepo $B; echo b >"$T/co/new"; git -C "$T/co" remote set-url origin "$T/nowhere"; run claude4 260
+mkrepo $B; echo b >"$T/co/f"; git -C "$T/co" remote set-url origin "$T/nowhere"; run claude4 260
 chk "7 push fails: exit 1, failed line, work kept as local commit" '[ $RC = 1 ] && [[ $OUT == *"failed: push"* ]] && [ "$(git -C $T/co log --format=%s -1)" = "WIP (stop-all)" ]'
 
 mkrepo main; echo b >"$T/co/new"; run claude4 260
@@ -60,9 +60,16 @@ cat >"$T/slow" <<'X'
 sleep 30
 X
 chmod +x "$T/slow"
-mkrepo $B; echo b >"$T/co/new"; t0=$SECONDS
+mkrepo $B; echo b >"$T/co/f"; t0=$SECONDS
 AS_WORKER=$T/slow SAVE_WIP_LIMIT=1 run claude4 260
 chk "11 hangs: gives up at the limit, exit 1" '[ $RC = 1 ] && [[ $OUT == *"timed out"* ]] && [ $((SECONDS-t0)) -lt 10 ]'
+
+# 13: untracked files are never committed or pushed (rule 8)
+mkrepo $B; echo b >"$T/co/f"; echo s >"$T/co/secret1"; echo s >"$T/co/secret2"; run claude4 260
+chk "13 untracked: not in the commit, not pushed, counted" '[ $RC = 0 ] && [[ $OUT == "saved: "*", 2 untracked not saved" ]] && ! git -C $T/remote show $B:secret1 >/dev/null 2>&1 && [ -f $T/co/secret1 ] && [ "$(git -C $T/co ls-files --others | wc -l)" = 2 ]'
+mkrepo $B; echo s >"$T/co/secret1"; run claude4 260
+chk "14 only untracked: clean, nothing pushed, counted" '[ $RC = 0 ] && [ "$OUT" = "clean, 1 untracked not saved" ] && [ -z "$(rem $B)" ]'
+chk "15 script never uses git add -A" '! grep -q "add -A" "$S"'
 
 run claude4 abc; R1=$RC; run bob 260; R2=$RC; run claude4; R3=$RC
 chk "12 bad usage -> exit 2" '[ $R1$R2$R3 = 222 ]'
