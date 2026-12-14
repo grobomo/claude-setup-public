@@ -100,9 +100,9 @@ Test: FS2 and CS7 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_s
 
 ## Open a thread where the reader left off (#257)
 
-An issue with unread Claude messages opens with the oldest unread one at the top, just under the sticky header, so the reader does not scroll up to find their place. Unread uses the same rule as the red dot (#127), so the dot and the scroll never disagree. Earlier pages load first if needed; nothing unread keeps the old place (the newest message at the bottom). Opening still marks the issue read, as before. The position is held while late pictures load, until the reader touches the thread.
+An issue with unread Claude messages opens with the oldest unread one at the top, just under the sticky header, so the reader does not scroll up to find their place. Unread uses the same rule as the red dot (#127), so the dot and the scroll never disagree. Earlier pages load first if needed; nothing unread keeps the old place (the newest message at the bottom). Opening still marks the issue read, as before. The position (oldest unread at the top, or the bottom when nothing is unread) is held while late pictures load and while the thread box resizes (the page header settling its height, #368), until the reader touches the thread.
 
-Test: OU1 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); `oldest_unread` in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py) checks some unread (marker 150 messages back), all unread, and nothing unread.
+Test: OU1 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); `oldest_unread` in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py) checks some unread (marker 150 messages back), all unread, and nothing unread; OU2 and the #368 step (header grows after the open: still at the bottom) check the hold on resize.
 
 ## One worker, one color (#265)
 
