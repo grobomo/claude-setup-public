@@ -1,0 +1,41 @@
+# remote-workers: drive workers on a second server (#319)
+
+Step 1 of [the VPS2 plan](../../wiki/plans/vps2-workers.md): the control scripts and their tests. Nothing here is installed yet; step 3 (a sudo plan the user approves) installs them.
+
+## What runs where
+
+```
+router here --ssh--> ctl@SERVER
+  forced command: worker-ctl
+    sudo -u WORKER worker-launch
+      claude -p (one run per worker)
+```
+
+- `worker-ctl`: the only program the control key can run. It reads `SSH_ORIGINAL_COMMAND` (sshd puts the client's command there when the key line has `command=`; see `man sshd`, AUTHORIZED_KEYS FILE FORMAT), checks it strictly and refuses anything else. Verbs: `start USER CARD` (prompt on stdin, max 64 KB), `status [USER]`, `result USER CARD`, `stop USER [CARD]`, `sweep`. Usage and exit codes: the docstring at the top of the file.
+- `worker-launch`: runs as the worker (through one sudo rule). It owns all of the worker's route files, so the control account never reads a worker's home. One run per worker at a time (a lock held for the whole run).
+
+## First-time install (step 3, as root)
+
+```
+LX=/usr/local/libexec/claude-setup
+install -d -m 755 $LX
+install -d -m 755 /etc/claude-setup
+install -m 755 worker-ctl $LX/
+install -m 755 worker-launch $LX/
+```
+
+Then, for control account CTL and workers W1, W2:
+- `/etc/claude-setup/workers.allow`: one worker name per line, root-owned, mode 644 (worker-ctl refuses a file others can write).
+- `/etc/sudoers.d/worker-ctl` (mode 440, check with `visudo -c`): `CTL ALL=(W1,W2) NOPASSWD: /usr/local/libexec/claude-setup/worker-launch`
+- CTL's `~/.ssh/authorized_keys`, one line: `restrict,no-pty,from="HOME_IP",command="/usr/local/libexec/claude-setup/worker-ctl" KEY`. CTL needs a normal login shell: sshd runs the forced command through it.
+- Each worker needs `~/claude-setup-public` and a `claude` on PATH (steps 4-5).
+
+## Test
+
+`tests/test_worker_ctl.sh`, as root in a throwaway container only (it adds users, a sudoers file and an sshd). CI runs it in `almalinux:10`, plus a mutant (`MUT=recycle`) that must fail check 5a.
+
+## Not yet (later steps)
+
+- WIP push before stop (#326): needs git on the server (step 3/5).
+- Memory limits per worker (systemd slices, plan item 7): step 3.
+- Router side (ssh calls, roster, `ROUTE_REMOTE`): step 2.

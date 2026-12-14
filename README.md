@@ -59,6 +59,7 @@ Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
   todo app's Schedule page shows it (#193).
 - `claude/lock`: **built**, still in `tools/`. One Claude at a time.
 - `claude/research`: **built**, still in `tools/`. Reddit reader wrapper.
+- `remote-workers`: **built, not installed** (#337). Forced-command control script for workers on a second server (plan: wiki/plans/vps2-workers.md).
 - Everything else: planned, see the project board (`tools/board list`).
 
 ## How we work

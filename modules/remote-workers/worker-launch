@@ -1,0 +1,346 @@
+#!/usr/bin/python3 -I
+"""worker-launch: the worker side of worker-ctl (#319 step 1).
+
+Installed root-owned at /usr/local/libexec/claude-setup/worker-launch.
+worker-ctl runs it AS THE WORKER through sudo, so every file it
+touches is the worker's own and it can signal only the worker's
+processes. State: ~/.local/state/claude-setup/routes/ (0700):
+CARD.prompt (0600), CARD.out, CARD.err, CARD.pid ("PID STARTTIME"),
+CARD.rc (exit code, written by the run leader when claude ends).
+
+usage: worker-launch start CARD     (prompt on stdin)
+       worker-launch result CARD
+       worker-launch stop [CARD]
+       worker-launch status
+       worker-launch sweep
+
+start: takes the per-worker lock (flock on routes/.lock, held by the
+run leader for the whole run, so one run per worker; a second start
+exits 3 "busy"), forks a session leader (setsid) that runs
+  bash -lc 'cd ~/claude-setup-public && exec timeout -k 10 3600 claude -p --output-format json'
+with the prompt on stdin, and prints "PID STARTTIME" (/proc stat
+field 22). The leader ignores SIGTERM so it can still write CARD.rc
+after a stop; SIGKILL leaves no rc (result says "killed").
+stop: if /proc/PID has another start time (a recycled pid) it prints
+"gone" and signals nothing; it refuses (exit 2) unless PID is mine,
+a session leader, and this script's "start CARD". Then SIGTERM to
+the whole session (timeout makes its own process group, so a group
+kill misses claude), 10 s, SIGKILL.
+"""
+import fcntl
+import json
+import os
+import pwd
+import re
+import signal
+import subprocess
+import sys
+import time
+
+ME = os.path.realpath(__file__)
+PROC = "/proc"
+CARD_RX = r"[0-9]{1,9}"
+OUT_CAP = 256 * 1024
+ERR_LINES = 50
+STATUS_CAP = 16 * 1024
+STOP_WAIT = 10
+RUN = ("cd ~/claude-setup-public && exec timeout -k 10 3600"
+       " claude -p --output-format json")
+
+
+def die(msg, rc=2):
+    print(f"worker-launch: {msg}", file=sys.stderr)
+    sys.exit(rc)
+
+
+PW = pwd.getpwuid(os.getuid())
+STATE = os.path.join(PW.pw_dir, ".local/state/claude-setup")
+ROUTES = os.path.join(STATE, "routes")
+
+
+def path(card, ext):
+    return os.path.join(ROUTES, f"{card}.{ext}")
+
+
+def stat(pid):
+    """(session, start time, state letter) of pid, or None."""
+    try:
+        with open(os.path.join(PROC, str(pid), "stat")) as f:
+            s = f.read()
+        rest = s[s.rindex(")") + 2:].split()
+        return int(rest[3]), int(rest[19]), rest[0]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def alive(s):
+    """stat() says it runs: a zombie (Z) is dead, only not yet reaped.
+    Under an init that never reaps (CI's `tail -f /dev/null`) a stopped
+    route stays in /proc as Z forever; it cannot be signalled either."""
+    return s is not None and s[2] != "Z"
+
+
+def comm(pid):
+    """Kernel task name, one word. Not argv0: a multi-call binary
+    (coreutils' sleep is '#!/usr/bin/coreutils ...') has argv0
+    'coreutils'; comm is still 'sleep'."""
+    try:
+        with open(os.path.join(PROC, str(pid), "comm"), "rb") as f:
+            name = f.read().strip().decode("utf-8", "replace")
+    except OSError:
+        return "-"
+    return re.sub(r"[^A-Za-z0-9._+@:-]", "_", name) or "-"
+
+
+def cmdline(pid):
+    try:
+        with open(os.path.join(PROC, str(pid), "cmdline"), "rb") as f:
+            return f.read().rstrip(b"\0").split(b"\0")
+    except OSError:
+        return []
+
+
+def uid_of(pid):
+    try:
+        return os.stat(os.path.join(PROC, str(pid))).st_uid
+    except OSError:
+        return None
+
+
+def read_pid(card):
+    """(pid, start) from CARD.pid, or None."""
+    try:
+        with open(path(card, "pid")) as f:
+            p, s = f.read().split()
+        return int(p), int(s)
+    except (OSError, ValueError):
+        return None
+
+
+def is_route(pid, card):
+    """pid is mine, a session leader and 'worker-launch start CARD'."""
+    s = stat(pid)
+    cl = cmdline(pid)
+    return (s is not None and s[0] == pid and uid_of(pid) == os.getuid()
+            and len(cl) >= 2 and cl[-2:] == [b"start", card.encode()]
+            and any(os.path.basename(a) == b"worker-launch" for a in cl[:-2]))
+
+
+def live(card):
+    """The route's leader pid if it runs now (same start time), else None."""
+    r = read_pid(card)
+    if r and (stat(r[0]) or (0, -1))[1] == r[1] and is_route(r[0], card):
+        return r[0]
+    return None
+
+
+def cards():
+    try:
+        names = os.listdir(ROUTES)
+    except OSError:
+        return []
+    return sorted((n[:-4] for n in names
+                   if n.endswith(".pid") and re.fullmatch(CARD_RX, n[:-4])), key=int)
+
+
+def state_of(card):
+    """(state, rc): running, done, killed (no rc), none."""
+    if live(card):
+        return "running", None
+    try:
+        with open(path(card, "rc")) as f:
+            return "done", int(f.read().strip())
+    except (OSError, ValueError):
+        pass
+    return ("killed", None) if read_pid(card) else ("none", None)
+
+
+def dfl_signals():
+    """The leader ignores TERM/HUP; claude must not inherit that."""
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
+
+
+def start(card):
+    data = sys.stdin.buffer.read()
+    os.umask(0o077)  # every route file is the worker's alone
+    os.makedirs(ROUTES, mode=0o700, exist_ok=True)
+    os.chmod(ROUTES, 0o700)
+    lk = os.open(os.path.join(ROUTES, ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        die("busy: a run is live for this worker", 3)
+    for ext in ("rc", "pid"):
+        try:
+            os.remove(path(card, ext))
+        except FileNotFoundError:
+            pass
+    fd = os.open(path(card, "prompt"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    os.write(fd, data)
+    os.close(fd)
+    rd, wr = os.pipe()
+    pid = os.fork()
+    if pid == 0:  # run leader: keeps lk (the lock) until it exits
+        os.close(rd)
+        os.setsid()
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        null = os.open(os.devnull, os.O_RDWR)
+        for i in (0, 1, 2):
+            os.dup2(null, i)
+        os.write(wr, b"1")
+        os.close(wr)
+        env = {"HOME": PW.pw_dir, "USER": PW.pw_name, "LOGNAME": PW.pw_name,
+               "SHELL": "/bin/bash", "PATH": "/usr/local/bin:/usr/bin:/bin",
+               "LANG": "C.UTF-8"}
+        try:
+            with open(path(card, "prompt"), "rb") as i, \
+                    open(path(card, "out"), "wb") as o, open(path(card, "err"), "wb") as e:
+                p = subprocess.Popen(["/bin/bash", "-lc", RUN], stdin=i, stdout=o, stderr=e,
+                                     cwd=PW.pw_dir, env=env, close_fds=True,
+                                     preexec_fn=dfl_signals)
+            rc = p.wait()
+            rc = 128 - rc if rc < 0 else rc  # killed by signal N -> 128+N
+        except OSError:
+            rc = 127
+        tmp = path(card, "rc.tmp")
+        with open(tmp, "w") as f:
+            f.write(f"{rc}\n")
+        os.replace(tmp, path(card, "rc"))
+        os._exit(0)
+    os.close(wr)
+    os.read(rd, 1)  # leader has its own session now
+    os.close(rd)
+    s = stat(pid)
+    if not s:
+        die(f"cannot read start time of pid {pid}", 1)
+    tmp = path(card, "pid.tmp")
+    with open(tmp, "w") as f:
+        f.write(f"{pid} {s[1]}\n")
+    os.replace(tmp, path(card, "pid"))
+    print(pid, s[1])
+    return 0
+
+
+def tail(p, n):
+    try:
+        with open(p, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 64 * 1024))
+            lines = f.read().splitlines()[-n:]
+    except OSError:
+        return ""
+    return b"\n".join(lines).decode("utf-8", "replace")
+
+
+def result(card):
+    st, rc = state_of(card)
+    out, trunc = "", False
+    try:
+        with open(path(card, "out"), "rb") as f:
+            b = f.read(OUT_CAP + 1)
+        trunc = len(b) > OUT_CAP
+        out = b[:OUT_CAP].decode("utf-8", "replace")
+    except OSError:
+        pass
+    print(json.dumps({"card": int(card), "state": st, "rc": rc, "out": out,
+                      "out_truncated": trunc, "err_tail": tail(path(card, "err"), ERR_LINES)}))
+    return 0
+
+
+def session_pids(sid):
+    out = []
+    for n in os.listdir(PROC):
+        s = stat(n) if n.isdigit() else None
+        if alive(s) and s[0] == sid:
+            out.append(int(n))
+    return out
+
+
+def signal_session(sid, sig):
+    for p in session_pids(sid):
+        try:
+            os.kill(p, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def stop_one(card):
+    r = read_pid(card)
+    if not r or (stat(r[0]) or (0, -1))[1] != r[1]:
+        print(f"{card} gone")
+        return 0
+    if not alive(stat(r[0])):  # zombie: already dead
+        print(f"{card} gone")
+        return 0
+    pid = r[0]
+    if not is_route(pid, card):
+        print(f"worker-launch: pid {pid} is not route {card} of this worker: refused",
+              file=sys.stderr)
+        return 2
+    signal_session(pid, signal.SIGTERM)
+    end = time.time() + STOP_WAIT
+    while time.time() < end and session_pids(pid):
+        time.sleep(0.2)
+    if session_pids(pid):
+        signal_session(pid, signal.SIGKILL)
+        print(f"{card} killed")
+    else:
+        print(f"{card} stopped")
+    return 0
+
+
+def stop(card=None):
+    rc = 0
+    for c in ([card] if card else [c for c in cards() if live(c)]):
+        rc = max(rc, stop_one(c))
+    return rc
+
+
+def status():
+    routes = []
+    for c in cards():
+        st, rc = state_of(c)
+        p = read_pid(c) or (None, None)
+        routes.append({"card": int(c), "pid": p[0], "start": p[1], "state": st, "rc": rc})
+    try:
+        with open(os.path.join(STATE, "status"), "rb") as f:
+            text = f.read(STATUS_CAP).decode("utf-8", "replace")
+    except OSError:
+        text = None
+    print(json.dumps({"user": PW.pw_name, "routes": routes, "status": text}))
+    return 0
+
+
+def sweep():
+    """Processes of mine outside every live route session, minus this
+    call's own session and the systemd user manager (linger)."""
+    keep = {p for p in (live(c) for c in cards()) if p}
+    mine = os.getuid()
+    own = (stat(os.getpid()) or (None,))[0]
+    for n in sorted((n for n in os.listdir(PROC) if n.isdigit()), key=int):
+        s = stat(n)
+        if not alive(s) or uid_of(n) != mine or s[0] in keep or s[0] == own:
+            continue
+        cl = cmdline(n)
+        a0 = (cl[0] if cl else b"").decode("utf-8", "replace")
+        if a0 in ("/usr/lib/systemd/systemd", "(sd-pam)"):
+            continue
+        print(PW.pw_name, n, s[1], comm(n))
+    return 0
+
+
+def main(a):
+    if os.getuid() == 0:
+        die("not as root")
+    if len(a) == 2 and a[0] in ("start", "result", "stop") and re.fullmatch(CARD_RX, a[1]):
+        return {"start": start, "result": result, "stop": stop}[a[0]](a[1])
+    if len(a) == 1 and a[0] in ("status", "sweep", "stop"):
+        return {"status": status, "sweep": sweep, "stop": stop}[a[0]]()
+    die("usage: worker-launch start|result|stop CARD, or stop|status|sweep")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,133 @@
+#!/usr/bin/python3 -I
+"""worker-ctl: the only thing the control key may run (#319 step 1).
+
+Installed root-owned at /usr/local/libexec/claude-setup/worker-ctl
+and named in the control account's authorized_keys line:
+  restrict,no-pty,from="HOME_IP",command="/usr/local/libexec/claude-setup/worker-ctl" KEY
+sshd ignores the client's command and puts it in
+SSH_ORIGINAL_COMMAND (man sshd, AUTHORIZED_KEYS FILE FORMAT). This
+script parses it strictly: one line, split on single spaces, no
+shell, no eval. Anything else is refused (exit 2).
+
+Verbs (USER must be in ALLOW, CARD is 1-9 digits):
+  start USER CARD    prompt on stdin (max 64 KB); prints "PID STARTTIME"
+  status [USER]      one JSON line per worker: routes + status file
+  result USER CARD   one JSON line: state, rc, .out (256 KB), .err tail
+  stop USER [CARD]   stop one route (or all of USER's); refuses a
+                     recycled or foreign pid
+  sweep              "USER PID STARTTIME COMM" per process of a worker
+                     that is in no live route (the router decides)
+
+Each verb runs LAUNCH as the worker through sudo (rule:
+  CTL ALL=(W1,W2) NOPASSWD: /usr/local/libexec/claude-setup/worker-launch
+), so this account never reads or signals a worker's files itself.
+Exit: 0 ok, 1 internal error, 2 refused, 3 busy (a run is live).
+No environment overrides on purpose: paths are fixed.
+"""
+import os
+import pwd
+import re
+import stat
+import subprocess
+import sys
+
+ALLOW = "/etc/claude-setup/workers.allow"
+LAUNCH = "/usr/local/libexec/claude-setup/worker-launch"
+SUDO = "/usr/bin/sudo"
+CAP = 64 * 1024
+USER_RX = r"[a-z_][a-z0-9_-]{0,31}"
+CARD_RX = r"[0-9]{1,9}"
+VERBS = {  # verb: allowed token counts after the verb
+    "start": (2,), "status": (0, 1), "result": (2,), "stop": (1, 2), "sweep": (0,),
+}
+
+
+def refuse(msg, rc=2):
+    print(f"worker-ctl: {msg}", file=sys.stderr)
+    sys.exit(rc)
+
+
+def allowed():
+    """Names from ALLOW; the file must be root-owned and not writable by others."""
+    try:
+        st = os.stat(ALLOW)
+        with open(ALLOW) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        refuse(f"cannot read {ALLOW}", 1)
+    if st.st_uid != 0 or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        refuse(f"{ALLOW} must be root-owned, not group/other writable", 1)
+    names = []
+    for line in lines:
+        line = line.strip()
+        if line and not line.startswith("#"):
+            if not re.fullmatch(USER_RX, line):
+                refuse(f"bad name in {ALLOW}", 1)
+            names.append(line)
+    return names
+
+
+def check_user(u, names):
+    if u not in names:
+        refuse("user not allowed")
+    try:
+        if pwd.getpwnam(u).pw_uid < 1000:
+            refuse("user not allowed")
+    except KeyError:
+        refuse("user not allowed")
+
+
+def parse(cmd):
+    """(verb, args) from SSH_ORIGINAL_COMMAND, or refuse."""
+    if cmd is None:
+        refuse("no command (this key runs worker-ctl verbs only)")
+    if len(cmd) > 100 or not re.fullmatch(r"[a-z0-9_ -]+", cmd):
+        refuse("bad command")
+    t = cmd.split(" ")
+    if "" in t or t[0] not in VERBS or len(t) - 1 not in VERBS[t[0]]:
+        refuse("bad command")
+    verb, args = t[0], t[1:]
+    if verb != "sweep" and args:
+        names = allowed()
+        check_user(args[0], names)
+    if len(args) == 2 and not re.fullmatch(CARD_RX, args[1]):
+        refuse("bad CARD")
+    return verb, args
+
+
+def launch(user, args, data=None, timeout=60):
+    """Run LAUNCH as user; its stdout passes through. Returns exit code."""
+    r = subprocess.run([SUDO, "-n", "-u", user, "--", LAUNCH] + args,
+                       input=data, stdout=subprocess.PIPE, timeout=timeout)
+    sys.stdout.buffer.write(r.stdout)
+    sys.stdout.flush()
+    return r.returncode
+
+
+def main():
+    if os.getuid() == 0:
+        refuse("not as root")
+    verb, args = parse(os.environ.get("SSH_ORIGINAL_COMMAND"))
+    if verb == "start":
+        data = sys.stdin.buffer.read(CAP + 1)
+        if len(data) > CAP:
+            refuse("prompt over 64 KB")
+        if not data.strip():
+            refuse("empty prompt")
+        return launch(args[0], ["start", args[1]], data)
+    if verb == "result":
+        return launch(args[0], ["result", args[1]])
+    if verb == "stop":
+        return launch(args[0], ["stop"] + args[1:], timeout=120)
+    users = args or allowed()
+    rc = 0
+    for u in users:
+        rc = max(rc, launch(u, [verb]))
+    return rc
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except subprocess.TimeoutExpired:
+        refuse("timed out", 1)
