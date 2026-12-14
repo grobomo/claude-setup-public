@@ -1,25 +1,30 @@
-"""worker_card: can a worker take this card without me? (#264, decision 0048)
+"""worker_card: checks on a card before a worker takes it.
 
-Plain-code check shared by route-start (at start time) and L2
-dispatch (at label time). It can only say no: the real bounds are the
-worker's own user (no tokens of mine), its fixed rules, and my PR
-review + tools/ship.
+Plain code shared by route-start (at start time) and L2 dispatch (at
+label time). #264, decision 0048; changed by #290, decision 0052.
 
-refusal(issue, owner, extra="") -> "" if OK, else the reason.
-  issue: gh issue JSON with title, body, comments, author (optional).
+refusal(issue, owner) -> "" if OK, else the reason.
+  Only the author check: a card written by another login is
+  untrusted input, so no worker runs it.
+hint(issue, extra="") -> the first sensitive word, or "".
+  A routing hint, never a refusal (0052, plan workers-do-all-work
+  step 6): such a card should go to a worker that passed the exam,
+  and its PR is graded first. The real guards stay elsewhere: the
+  user's gsu yes for root work, and protected paths for the guards.
+  issue: gh issue JSON with title, body, author (optional).
   Checks title + body + `extra` (the brief or plan text).
 """
 import re
 
 # whole words, any case. "rooted" or "tokenize" do not match.
-DENY = [
+SENSITIVE = [
     "sudo", "gsu", "as root", "root user", "/root", "/etc", "~/.ssh",
     ".env", "secret", "secrets", "api key", "password", "passwords",
     "publish", "public repo", "make public",
     "force push", "git push", "rm -rf", "chmod", "dnf", "systemctl",
     "curl | sh", "curl|sh", "P0", "urgent",
 ]
-_RX = re.compile(r"(?<![\w./~-])(" + "|".join(re.escape(w) for w in DENY)
+_RX = re.compile(r"(?<![\w./~-])(" + "|".join(re.escape(w) for w in SENSITIVE)
                  + r")(?![\w-])", re.I)
 
 
@@ -30,11 +35,13 @@ def card_text(issue):
     return (issue.get("title") or "") + "\n" + (issue.get("body") or "")
 
 
-def refusal(issue, owner, extra=""):
+def refusal(issue, owner):
     author = (issue.get("author") or {}).get("login")
     if author is not None and author != owner:
         return f"author {author} is not the owner"
-    m = _RX.search(card_text(issue) + "\n" + (extra or ""))
-    if m:
-        return f"mentions '{m.group(1)}' (needs me)"
     return ""
+
+
+def hint(issue, extra=""):
+    m = _RX.search(card_text(issue) + "\n" + (extra or ""))
+    return m.group(1) if m else ""
