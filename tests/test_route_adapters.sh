@@ -99,7 +99,7 @@ ENVX="env -u XDG_RUNTIME_DIR ROUTE_OWNER=owner" \
   ROUTE_SCOPE="systemd-run --user --scope"; export ROUTE_SCOPE
 start claude2 5; waitdone; unset ROUTE_SCOPE
 ENVX="env ROUTE_OWNER=owner"
-XR=/run/user/$(id -u); [ -d "$XR" ] || XR=unset
+XR=/run/user/$(id -u); [ -d "$XR" ] || XR="unset"
 t "S4c XDG_RUNTIME_DIR filled in for the scope (#317)" \
   '[ $RC = 0 ] && [ "$(cat $T/scope.xdg)" = "$XR" ]'
 issue OPEN worker-ok owner "$P"; start claude1 5
