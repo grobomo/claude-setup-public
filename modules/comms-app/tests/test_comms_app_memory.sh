@@ -2,7 +2,7 @@
 # Memory and restart guards for comms-app (#336). No network, fake gh.
 # shellcheck disable=SC2016  # check() evals single-quoted tests on purpose
 #  U*: the unit never gives up and has room for app + gh children
-#  C*: ISSUE_CACHE is bounded; at most 2 gh calls run at once
+#  C*: ISSUE_CACHE and IMG_CACHE (bytes) are bounded; at most 2 gh calls run at once
 #  S1: soak: memory stays flat while the app is polled
 # SOAK_SECONDS (default 20) sets the soak length; 1800 = 30 min.
 # Sources: systemd.unit(5) StartLimitIntervalSec=,
@@ -31,6 +31,7 @@ fi
 cat > "$T/inproc.py" <<'P'
 import importlib.util, os, sys, threading, time
 sp = importlib.util.spec_from_file_location("m", sys.argv[1]); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+m._gh_real = m.gh
 m.issue = lambda n, show=5: {"n": n, "pad": "x" * 1000}
 m.issue_ttl = lambda: 60
 for n in range(1, 101):
@@ -38,6 +39,15 @@ for n in range(1, 101):
     m.issue_cached(n, 50)
 print("cache", len(m.ISSUE_CACHE), "max", m.ISSUE_CACHE_MAX)
 print("newest-kept", (100, 50) in m.ISSUE_CACHE, "oldest-gone", (1, 5) not in m.ISSUE_CACHE)
+# picture cache: 30 pictures of 1 MB must stay within IMG_CACHE_BYTES
+import base64
+m.SKETCH_REPO = "p/q"
+m.gh = lambda path: {"content": base64.b64encode(path[-6:].encode() * ((1 << 20) // 6 + 1)).decode()}
+got = [m.picture(f"images/p{i:02d}.png") for i in range(30)]
+print("img-bytes-ok", sum(map(len, m.IMG_CACHE.values())) <= m.IMG_CACHE_BYTES,
+      "newest-kept", "images/p29.png" in m.IMG_CACHE, "oldest-gone", "images/p00.png" not in m.IMG_CACHE,
+      "right-bytes", got[29][:6] == b"29.png" and m.picture("images/p29.png") == got[29])
+m.gh = m.__dict__["_gh_real"]
 # concurrency of gh(): the fake counts running copies in a dir
 m.GH = sys.argv[2]
 ts = [threading.Thread(target=lambda: m.gh("x")) for _ in range(8)]
@@ -56,6 +66,7 @@ chmod +x "$T/slowgh"
 out=$(RUNDIR=$T/run PEAK=$T/peak COMMS_REPO=o/r STATE_DIR=$T/st python3 -I "$T/inproc.py" "$S" "$T/slowgh" "$T/peak" 2>&1)
 check "C1 issue cache holds at most ISSUE_CACHE_MAX (20) of 200 keys" 'echo "$out" | grep -q "^cache 20 max 20$"'
 check "C2 cache drops the oldest, keeps the newest" 'echo "$out" | grep -q "^newest-kept True oldest-gone True$"'
+check "C4 picture cache stays within IMG_CACHE_BYTES, oldest out" 'echo "$out" | grep -q "^img-bytes-ok True newest-kept True oldest-gone True right-bytes True$"'
 check "C3 8 threads call gh(): at most 2 run at once" 'echo "$out" | grep -q "^peak [12]$"'
 
 # soak: poll the app, compare RSS after warm-up with the end
