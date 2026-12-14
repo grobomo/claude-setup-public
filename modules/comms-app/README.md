@@ -112,6 +112,16 @@ labelled "from the web, unverified". One at a time, LOOKUP_DAILY_MAX
 a day (default 20), logged to STATE_DIR/receptionist-lookups.jsonl
 (mode 600). SUMMARIZE_LINKS=0 turns it off (plain links, API 404).
 
+Md reader (#252): a link in an issue to a .md file on GitHub
+(github.com/OWNER/REPO/blob/REF/PATH.md) opens in a popup instead
+of a new tab; "GitHub" in its title row opens the original. The
+server reads the file with gh (GET /api/md/OWNER/REPO/REF/PATH.md),
+only for owners of COMMS_REPO, SKETCH_REPO or APPROVE_REPOS; other
+owners, dot segments and non-.md paths get 404. Minimal markdown,
+built from DOM nodes (file text cannot inject HTML). Relative links
+in the file open in the same popup. Not yet: branch names with "/"
+(they open in GitHub), images, real tables (shown as text).
+
 Receptionist (#80 step 2): /chat. Quick questions answered by Claude
 Code with Haiku, read-only: only Read/Grep/Glob, `--restricted` (no
 user settings or hooks; file tools stay in its folder), run in

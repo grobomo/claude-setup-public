@@ -109,7 +109,18 @@ elif p.startswith("repos/o/r/issues/11/comments"):
 elif p == "repos/o/r/issues/10":  # #125: thread with a picture
     print(json.dumps({"title": "picture", "html_url": "https://github.com/o/r/issues/10", "created_at": "2026-01-01T00:00:00Z", "body": "start"}))
 elif p.startswith("repos/o/r/issues/10/comments"):
-    print(json.dumps([{"created_at": "2026-01-01T01:00:00Z", "body": "see this\n![picture](https://github.com/p/q/blob/main/images/pic-1.png?raw=true)"}]))
+    print(json.dumps([{"created_at": "2026-01-01T01:00:00Z", "body": "see this\n![picture](https://github.com/p/q/blob/main/images/pic-1.png?raw=true)"},
+                      {"created_at": "2026-01-01T02:00:00Z", "body": "read https://github.com/o/docs/blob/main/wiki/a.md"}]))
+elif p.startswith("repos/o/docs/contents/wiki/"):  # #252: md reader
+    import base64
+    md = {"a.md": "# Title A\n\nSome **bold** and `code` text\nsame paragraph.\n\n- one\n- [next page](b.md)\n"
+                  "- [bad](javascript:alert(1))\n\n```\n<script>x</script>\n```\n\n| a | b |\n|---|---|\n\n"
+                  "> quoted\n\n<img src=x onerror=alert(1)>\n",
+          "b.md": "## Page B\n\nback to [A](./a.md)\n"}
+    k = p.split("/contents/wiki/")[1]
+    if k.startswith("dir.md?"): print("[]"); sys.exit(0)  # a directory: list
+    if k.split("?")[0] not in md or not k.endswith("?ref=main"): sys.exit(1)
+    print(json.dumps({"encoding": "base64", "content": base64.b64encode(md[k.split("?")[0]].encode()).decode()}))
 elif p.startswith("repos/o/d/actions/runs?status=waiting"):  # #68
     print(json.dumps({"workflow_runs": [{"name": "deploy-fleet", "html_url": "https://github.com/o/d/actions/runs/9"},
                                         {"name": "evil", "html_url": "javascript:alert(1)"}]}))
