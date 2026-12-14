@@ -624,7 +624,7 @@ def snapshot_set(number, status, title=None, worker=None):
         return
     old = [l for l in lines if l.split(" ", 1)[0] == f"#{number}"]
     if title is None and old:
-        # #307: drop the tags; a stale worker-ok tag would hide a card from the hook
+        # strip tags from the reused title; worker-ok is re-added below (#347)
         # #297: also drop the {owner} tag (the owner may change with the move)
         title = re.sub(r"( \{[^{}\s]+\})+$", "", old[0].split("] ", 1)[-1])
     if worker is None:
