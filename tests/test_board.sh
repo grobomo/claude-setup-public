@@ -59,6 +59,8 @@ elif a[:2] == ["project", "item-edit"]:
 elif a[:2] == ["issue", "create"]:
     n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN"}
     out = "https://github.com/OWNER/REPO/issues/" + n
+elif a[:2] == ["issue", "edit"] and "--add-label" in a:  # #410
+    st["issues"].setdefault(a[2], {"state": "OPEN"}).setdefault("labels", []).append(arg("--add-label"))
 elif a[:2] == ["issue", "edit"]: st["issues"].setdefault(a[2], {"state": "OPEN"})["title"] = arg("--title")
 elif a[:2] == ["issue", "close"]:
     n = a[4].rsplit("/", 1)[-1]; st["issues"][n]["state"] = "CLOSED"
@@ -369,5 +371,25 @@ out=$($B verify 91 --test-text "   " 2>&1); rc=$?
 check "V6 blank steps count as none: exit 2" '[ $rc -eq 2 ] && [[ "$out" == *"no test steps"* ]]'
 out=$($B verify 91 --bogus 2>&1); rc=$?
 check "V7 unknown flag: usage, exit 2" '[ $rc -eq 2 ]'
+# #410: block = label + reason + {blocked} in the snapshot at once,
+# so the Stop hook stops listing the card (no 15 min wait).
+labels() { python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["issues"][sys.argv[2]].get("labels", [])))' "$STATE" "$1"; }
+H=$ROOT/modules/claude/continuous-work/keep-working-on-stop.py
+hook_mine() { python3 -I -c 'import importlib.util as u,sys; s=u.spec_from_file_location("h",sys.argv[1]); h=u.module_from_spec(s); s.loader.exec_module(h); print(" ".join(l.split()[0] for l in h.split_worker(open(sys.argv[2]).read().splitlines())[0] if "[Queued]" in l))' "$H" "$T/snap"; }
+$B move 91 Queued >/dev/null
+check "K0 before: hook lists #91 as manager work" '[[ " $(hook_mine) " == *" #91 "* ]]'
+out=$($B block 91 2>&1); rc=$?
+check "K1 block without why: usage, exit 2, no label" '[ $rc -eq 2 ] && [ -z "$(labels 91)" ]'
+out=$($B block 91 "  " 2>&1); rc=$?
+check "K2 blank why: exit 2, no label" '[ $rc -eq 2 ] && [ -z "$(labels 91)" ]'
+out=$(FAKE_SAY_FAIL=1 $B block 91 "waits on PR 5" 2>&1); rc=$?
+check "K3 secretary refuses: exit 2, no label, snapshot untouched" '[ $rc -eq 2 ] && [ -z "$(labels 91)" ] && ! grep -q "^#91 .*{blocked}" "$T/snap"'
+others=$(grep -v "^#91 " "$T/snap")
+out=$($B block "#91" "waits on  PR 5" 2>&1); rc=$?
+check "K4 block: label, reason posted, snapshot tagged (#410)" '[ $rc -eq 0 ] && [ "$out" = "#91 blocked: waits on PR 5" ] && [ "$(labels 91)" = blocked ] && grep -q "^say #91 -F " "$T/say.args" && grep -qx "Blocked: waits on PR 5" "$T/say.body" && grep -qx "#91 \[Queued\] .* {blocked}" "$T/snap"'
+check "K5 after: hook no longer lists #91 (#410)" '[[ " $(hook_mine) " != *" #91 "* ]]'
+$B block 91 "again" >/dev/null 2>&1
+check "K6 block twice: one {blocked} tag" '[ "$(grep "^#91 " "$T/snap" | grep -o "{blocked}" | wc -l)" = 1 ]'
+check "K7 other snapshot lines unchanged" '[ -n "$others" ] && [ "$(grep -v "^#91 " "$T/snap")" = "$others" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

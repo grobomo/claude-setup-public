@@ -97,7 +97,7 @@ check "5w5 rules 02+06 read the {NAME} owner tag, not the reply (#297)" 'grep -q
 printf '#30 [Queued] waits PR {blocked}\n#31 [Queued] waits card {blocked}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5b1 only blocked queued: allowed, logged (#358)" '[[ "$out" != *"block"* ]] && grep -qs "allow: blocked: 2" "$T/.cache/claude-setup/work-hooks.log"'
 printf '#30 [Queued] waits PR {blocked}\n#32 [Queued] free card\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
-check "5b2 blocked + unlabelled: blocks, lists only unlabelled, counts blocked (#358)" '[[ "$out" == *"\"block\""* && "$out" == *"#32"* && "$out" != *"#30"* && "$out" == *"blocked: 1"* && "$out" == *"--add-label blocked"* ]]'
+check "5b2 blocked + unlabelled: blocks, lists only unlabelled, counts blocked (#358)" '[[ "$out" == *"\"block\""* && "$out" == *"#32"* && "$out" != *"#30"* && "$out" == *"blocked: 1"* && "$out" == *"tools/board block N"* ]]'
 printf '#33 [Queued] mine {claude3} {blocked}\n#34 [Queued] w {claude2} {worker-ok}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5b3 owner tag before blocked, plus worker card: allowed (#358)" '[[ "$out" != *"block"* ]]'
 printf '#35 [Queued] says {blocked} in title\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
