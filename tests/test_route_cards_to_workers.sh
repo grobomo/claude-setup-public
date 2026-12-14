@@ -235,7 +235,8 @@ printf '{"result":"DECISION: ask @%s at https://evil.example/x or www.e.example?
 chk "E2 DECISION -> flag for me, no user ask, unlabel, Queued, freed" '[[ $LOG != *"act ask"* && $LOG == *"act unlabel 5"* && $LOG == *"act move 5 Queued"* && $LOG == *"act release 5"* ]] && [ -z "$(rows)" ] && [ "$(wc -l <"$T/state/flags.jsonl")" = 1 ]'
 FL=$(cat "$T/state/flags.jsonl")
 chk "E3 flag text: no @, links or markers" '[[ $FL != *"@"* && $FL != *"evil"* && $FL != *"www."* && $FL != *"<!--"* && $FL == *"ask bob"* && $FL == *"\"worker\": \"claude2\""* ]]'
-chk "E4 flag text capped at 500 chars" '[ ${#FL} -lt 650 ]'
+chk "E4 flag text capped at 500 chars" '[ "$(python3 -c "import json;print(len(json.loads(open(\"$T/state/flags.jsonl\").read())[\"text\"]))")" -le 500 ]'
+chk "E4b whole text stored in full (#352), still no @ or links" '[ "$(python3 -c "import json;print(len(json.loads(open(\"$T/state/flags.jsonl\").read())[\"full\"]))")" -gt 600 ] && [[ $FL != *"evil"* ]]'
 chk "E5 DECISION not counted as a failure" '[ $? = 0 ]'
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
 echo '{"result":"Done. DECISION: none"}' >"$T/out/5.out"; : >"$T/log"; r

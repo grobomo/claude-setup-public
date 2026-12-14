@@ -291,7 +291,9 @@ ENDINGS = (("FLAG USER:", "user"), ("DONE ALREADY:", "done"),
 
 
 def flag(card):
-    """(kind, cleaned text) of the worker's ending marker, or None.
+    """(kind, cleaned text, whole cleaned text) of the worker's ending
+    marker, or None. The 500-char text is for card notes; the whole text
+    (FULL_MAX cap) is stored in the flag row (#352: #220 was cut mid-word).
     kind: "flag" (FLAG:, alias DECISION:), "user" (FLAG USER: only
     the user can answer), "done" (DONE ALREADY: nothing to do).
     Leading markdown ("**FLAG:**", "> ") is ignored."""
@@ -304,7 +306,7 @@ def flag(card):
     res = res.strip().lstrip("*#> ")
     for mark, kind in ENDINGS:
         if res.startswith(mark):
-            return kind, clean(res)
+            return kind, clean(res), clean(res, FULL_MAX)  # #352: whole text too
     return None
 
 
@@ -324,13 +326,16 @@ def save_flag(row):
     os.replace(t, p)
 
 
-def clean(res):
+FULL_MAX = 20000  # #352: sanity cap for the stored whole flag text
+
+
+def clean(res, limit=500):
     """Worker-shaped text made safe for a card note: 500 chars, no
     links, @ mentions or hidden markers."""
     res = re.sub(r"(?i)\b(?:https?|ftp)://\S+|\bwww\.\S+", "[link removed]", res)
     res = res.replace("@", "")  # no mentions
     res = re.sub(r"<!--|-->", "", res)  # no hidden markers
-    return res[:500]
+    return res[:limit]
 
 
 def num(s):
@@ -661,13 +666,13 @@ class Router:
                     self.fetch_result(worker, card)  # CARD.out for flag(), the exit code
                 q = flag(card)
                 if q:  # checked before the PR: a flag wins
-                    kind, text = q
+                    kind, text, full = q
                     where = {"flag": "Queued", "user": "Waiting on user"}.get(kind)
                     print(f"#{card} {worker}: FLAG for the manager ({kind}) -> unlabel,"
                           f" {where or 'not moved'}")
                     if not self.dry:
                         save_flag({"t": int(now), "card": card, "worker": worker,
-                                   "pr": pr, "kind": kind, "text": text})
+                                   "pr": pr, "kind": kind, "text": text, "full": full})
                     # no worker-ok: not re-dispatched until I fix it
                     self.act("unlabel", card)
                     if kind == "done":  # #333: nothing to do; card stays put
