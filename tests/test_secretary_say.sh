@@ -135,5 +135,43 @@ for w in 'L3 claude1' 'L3 claude10' 'L3' 'L3 claude' 'l3 claude3' 'L3  claude3';
   $S say --as "$w" '#40' 'hi' >/dev/null 2>&1; [ $? -eq 2 ] || bad=1
 done
 check "S12 bad worker names exit 2, nothing queued (#299)" "[ $bad = 0 ] && [ \"\$(rows 40 o/r)\" = $n0 ]"
+# #272: a question must come with buttons (ask_shape)
+out=$($S say '#50' 'Should I merge it?' 2>&1); rc=$?
+check "A1 last line ends in ? and no marker: refused (#272)" '[ $rc -eq 2 ] && [ "$(rows 50 o/r)" = 0 ] && [[ "$out" == *"looks like a question"* ]]'
+printf 'Tests pass.\nReady?\n\n  \n' > "$f"
+out=$($S say '#50' -F "$f" 2>&1); rc=$?
+check "A2 trailing blank lines skipped: still refused (#272)" '[ $rc -eq 2 ] && [ "$(rows 50 o/r)" = 0 ]'
+printf 'Why did it fail?\nThe cache was stale.\n' > "$f"
+$S say '#50' -F "$f" >/dev/null 2>&1
+check "A3 ? on an earlier line only: queued (#272)" '[ "$(rows 50 o/r)" = 1 ]'
+$S say --no-ask '#50' 'The user asked: why?' >/dev/null 2>&1
+check "A4 --no-ask lets a quoted ? through (#272)" '[ "$(rows 50 o/r)" = 2 ]'
+$S say --no-ask --as router '#50' 'who knows?' >/dev/null 2>&1
+check "A5 --no-ask combines with --as (#272)" '[ "$(rows 50 o/r)" = 3 ]'
+out=$($S say '#50' 'use' '--no-ask' 'then?' 2>&1); rc=$?
+check "A6 --no-ask inside the text is not the flag (#272)" '[ $rc -eq 2 ] && [ "$(rows 50 o/r)" = 3 ]'
+out=$($S say '#51' 'Merge? <!-- ask: yes -->' 2>&1); rc=$?
+check "A7 marker with one button refused (#272)" '[ $rc -eq 2 ] && [ "$(rows 51 o/r)" = 0 ] && [[ "$out" == *"one button"* ]]'
+$S say '#51' 'Which name? <!-- ask: reply in a comment -->' >/dev/null 2>&1
+check "A8 one long free-text hint (route-act ask) queued (#272)" '[ "$(rows 51 o/r)" = 1 ]'
+item k5 52 hello 2099-01-01T00:00:00Z
+id=$($S next 2>&1 | sed -n "s/^ITEM \([0-9]*\).*/\1/p")
+$S 'done' "$id" 'Shall I start?' >/dev/null 2>&1; rc=$?
+check "A9 done with a bare question refused, item open (#272)" "[ $rc -eq 2 ]"' && [ "$(rows 52 o/r)" = 0 ] && $S next 2>&1 | grep -q "^ITEM $id"'
+o1=$($S 'done' "$id" --no-ask --react eyes 'x?' 2>&1)
+o2=$($S 'done' "$id" --react eyes --no-ask 'x?' 2>&1)
+out="$o1 / $o2"
+check "A10a --no-ask before/after --react is parsed (#272)" '[[ "$o1" == *"no GitHub comment"* && "$o2" == *"no GitHub comment"* ]]'
+$S 'done' "$id" --no-ask 'Rhetorical, right?' >/dev/null 2>&1
+check "A10b done --no-ask posts it (#272)" '[ "$(rows 52 o/r)" = 1 ]'
+# ask -> note -> ask: the newest comment still has buttons (#272)
+pickq() { python3 -I -c 'import sqlite3,sys; sys.path.insert(0,sys.argv[3]); import ask_rules as a; c=sqlite3.connect(sys.argv[1]); b=[r[0] for r in c.execute("SELECT body FROM outbox WHERE issue=? ORDER BY id DESC",(int(sys.argv[2]),))]; p=a.pick(b); print(p.state, "|".join(p.buttons))' "$SECRETARY_DB" "$1" "$ROOT/modules/comms-app"; }
+$S say '#53' 'Deploy now? <!-- ask: yes|no -->' >/dev/null 2>&1
+out=$($S say '#53' 'Also: is the log clean?' 2>&1); rc=$?
+check "Q4 ask -> note ending in ?: refused (#272)" '[ $rc -eq 2 ] && [ "$(rows 53 o/r)" = 1 ] && [ "$(pickq 53)" = "question yes|no" ]'
+item k6 53 yes 2099-01-01T00:00:00Z
+$S say '#53' 'Deployed.' >/dev/null 2>&1
+$S say '#53' 'Roll back? <!-- ask: keep|roll back -->' >/dev/null 2>&1
+check "Q5 ask -> answer -> note -> ask: buttons shown (#272)" '[ "$(rows 53 o/r)" = 3 ] && [ "$(pickq 53)" = "question keep|roll back" ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
