@@ -205,6 +205,8 @@ check "R5 heartbeat 1 h old (router stopped): no wake" '[ -f "$IDLE" ] && [ "$(r
 q 1 0 no 9; hb 10 busy "$(pr 600)"; out=$(sh "$S" 2>&1); sleep 1
 check "R6 user items and PRs both: secretary line wins" 'typed | grep -qF "1 item(s) from the user, oldest 9 min" && [ "$(rc_n)" = "$n" ]'
 rm -f "$HB" "$T/secst"
+# #338/#373: a plain timeout can hang on a child; always -k
+check "K1 every timeout has -k (kill after TERM)" '! grep -nE "\btimeout [0-9]" "$S"'
 tm kill-server 2>/dev/null; rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

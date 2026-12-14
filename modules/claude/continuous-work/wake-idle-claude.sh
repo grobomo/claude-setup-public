@@ -102,8 +102,8 @@ SF=$ST/board-snapshot.full
 if [ -s "$ST/board-snapshot.txt" ] &&
    [ -n "$(find "$SF" -mmin "-$M" 2>/dev/null)" ]; then
   :   # fresh enough
-elif timeout 20 "$B" sync-now >/dev/null 2>&1   # #219: Now = task lines
-     timeout 20 "$B" list Now Next "Waiting on user" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
+elif timeout -k 10 20 "$B" sync-now >/dev/null 2>&1   # #219: Now = task lines
+     timeout -k 10 20 "$B" list Now Next "Waiting on user" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
   mv -f "$ST/board-snapshot.txt.tmp" "$ST/board-snapshot.txt"
   touch "$SF"
 else
@@ -113,7 +113,7 @@ fi
 # once per day; the Stop hook shows it once (then renames it .shown).
 DAY=$(date +%F)
 if [ "$(cat "$ST/board-lint.day" 2>/dev/null)" != "$DAY" ]; then
-  if timeout 20 "$B" lint > "$ST/board-lint.txt.tmp" 2>/dev/null; then
+  if timeout -k 10 20 "$B" lint > "$ST/board-lint.txt.tmp" 2>/dev/null; then
     echo "$DAY" > "$ST/board-lint.day"
     if [ -s "$ST/board-lint.txt.tmp" ]; then mv -f "$ST/board-lint.txt.tmp" "$ST/board-lint.txt"
     else rm -f "$ST/board-lint.txt.tmp"; fi
@@ -125,14 +125,14 @@ fi
 # Before the router, so a card labelled now is routed this tick.
 if [ "${DISPATCH_ENABLED:-}" = 1 ]; then
   W=${SWEEP_CMD-$P/tools/dispatch-queued-cards}
-  timeout 600 "$W" >> "$LOG" 2>&1 || log "dispatch sweep failed (rc $?)"
+  timeout -k 10 600 "$W" >> "$LOG" 2>&1 || log "dispatch sweep failed (rc $?)"
 fi
 # Route worker-ok cards to claude2 (#239 step 3); off unless enabled.
 # Before the idle check: workers run while I work too.
 if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
   # 960: room for one shadow review (900 s in the router).
-  timeout 960 "$R" >> "$LOG" 2>&1 || log "router failed (rc $?)"
+  timeout -k 10 960 "$R" >> "$LOG" 2>&1 || log "router failed (rc $?)"
   # #325: keep each heartbeat (one JSON line) for the daily manager
   # scorecard (idle minutes); trimmed to ~2 days of 2-min ticks.
   HBF=${ROUTE_HEARTBEAT:-$ST/router-heartbeat.json}
@@ -146,12 +146,12 @@ fi
 # counts. Same gates as a worker's self-merge (tools/self-merge-pr).
 if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ]; then
   MC=${MERGE_CMD-$P/tools/route-merge-green-prs}
-  timeout 300 "$MC" >> "$LOG" 2>&1 || log "merge sweep failed (rc $?)"
+  timeout -k 10 300 "$MC" >> "$LOG" 2>&1 || log "merge sweep failed (rc $?)"
 fi
 # Queue check (#338): cards nobody can take; merged cards to Verify.
 if [ "${QUEUE_CHECK_ENABLED:-}" = 1 ]; then
   QC=${QUEUE_CMD-$P/tools/check-queued-cards}
-  timeout 300 "$QC" >> "$LOG" 2>&1 || log "queue check failed (rc $?)"
+  timeout -k 10 300 "$QC" >> "$LOG" 2>&1 || log "queue check failed (rc $?)"
 fi
 [ -f "$IDLE" ] || exit 0
 tm has-session -t "$S" 2>/dev/null || exit 0
@@ -175,7 +175,7 @@ else
   GRACE=${SECRETARY_GRACE_MIN:-5}   # cap: wake once the OLDEST item is this old
   QUIET=${SECRETARY_QUIET_MIN:-2}   # #78: or once the NEWEST is this old (burst over)
   st=""
-  [ -z "$SEC" ] || st=$(timeout 20 "$SEC" status 2>/dev/null) || st=""
+  [ -z "$SEC" ] || st=$(timeout -k 10 20 "$SEC" status 2>/dev/null) || st=""
   w=$(echo "$st" | sed -n 's/^waiting \([0-9]*\),.*/\1/p')
   g=$(echo "$st" | sed -n 's/.* given \([0-9]*\),.*/\1/p')
   age=$(echo "$st" | sed -n 's/.*oldest \([0-9]*\) min.*/\1/p')
