@@ -1807,9 +1807,8 @@ def focus_handoff(browser):
     B = "#mfoc .focb"
     if page.inner_text(B) != "Focus" or page.inner_text("#mp") != "P3":
         fail("#282 before tap: %r %r" % (page.inner_text(B), page.inner_text("#mp")))
-    hb = page.locator("#gh").bounding_box(); pb = page.locator("#mp").bounding_box()
-    if abs(hb["y"] - pb["y"]) > 12:  # #257 scroll check broke on a 2-row header
-        fail("#282 issue header wrapped to 2 rows: %r %r" % (pb, hb))
+    if page.locator("#head .focb").count():  # a header button broke #257's scroll check
+        fail("#282 Focus is in the issue header (keep it in the reply row)")
     snap_page(page, "24a-focus-before-282")
     held = []
     page.route("**/api/focus", lambda r: held.append(r))
