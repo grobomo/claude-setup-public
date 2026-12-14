@@ -1,0 +1,76 @@
+#!/bin/bash
+# write-gsu-install-plan: print a gsu plan that installs (or updates)
+# the gsu tool from a merged checkout (#293, step 5c of
+# wiki/plans/workers-do-all-work.md).
+#
+#   tools/write-gsu-install-plan [CHECKOUT] > PLAN.md
+#
+# The plan installs the same three root-owned files as
+# modules/claude/sudo-window/install-claude-sudo-window.sh:
+#   /usr/local/sbin/claude-sudo-window             (the tool, 755)
+#   /usr/local/share/claude-sudo-window/commands.sh       (644)
+#   /usr/local/share/claude-sudo-window/user-shortcuts.sh (644)
+# Each file is pinned with "$ gsu-file NAME SHA256 PATH", so root
+# installs exactly the bytes the user saw hashed.
+#
+# Why "install", never "cp": gsu runs this plan from inside the old
+# tool. cp rewrites the running script in place and bash then reads
+# the new bytes at the old offset (lesson 320). install writes a new
+# file (new inode); the running old copy finishes untouched.
+#
+# Guards (refuse, exit 1):
+# - the module folder has uncommitted or untracked changes (the plan
+#   must install reviewed code only);
+# - HEAD is not on main (REF, default origin/main): the module is a
+#   protected path, so "merged" means the user reviewed it;
+# - a path with white space (gsu-file splits on spaces).
+# Undo: run this tool on the previous commit (a git worktree at the
+# old commit is still on main) and run that plan.
+# Env: REF (tests).
+set -euo pipefail
+die() { echo "write-gsu-install-plan: $*" >&2; exit 1; }
+
+C=${1:-$(cd "$(dirname "$0")/.." && pwd)}
+C=$(cd "$C" 2>/dev/null && pwd -P) || die "no such folder: ${1:-}"
+REF=${REF:-origin/main}
+M=modules/claude/sudo-window
+case $C in *[[:space:]]*) die "path has white space: $C";; esac
+git -C "$C" rev-parse --git-dir >/dev/null 2>&1 || die "not a git checkout: $C"
+[ -z "$(git -C "$C" status --porcelain -- "$M")" ] \
+  || die "$M has uncommitted changes; commit or reset first"
+git -C "$C" rev-parse -q --verify "$REF^{commit}" >/dev/null \
+  || die "no $REF here (git fetch first)"
+git -C "$C" merge-base --is-ancestor HEAD "$REF" \
+  || die "HEAD is not on $REF: install merged code only"
+
+BIN=/usr/local/sbin/claude-sudo-window
+SHARE=/usr/local/share/claude-sudo-window
+# NAME  SOURCE (in the module)  TARGET  MODE
+FILES="tool claude-sudo-window.sh $BIN 0755
+cmds shell/claude-sudo-window-commands.sh $SHARE/commands.sh 0644
+keys shell/user-shortcuts.sh $SHARE/user-shortcuts.sh 0644"
+
+ver=$(sed -n 's/^VER=//p' "$C/$M/claude-sudo-window.sh" | head -n 1)
+[ -n "$ver" ] || die "no VER= line in $M/claude-sudo-window.sh"
+sha=$(git -C "$C" rev-parse --short=12 HEAD)
+
+echo "# Update gsu to $ver (main $sha)"
+echo "Why: install the merged, reviewed gsu tool (#293). Same"
+echo "files as install-claude-sudo-window.sh, each pinned by"
+echo "sha256. install (not cp) replaces the running tool safely."
+echo "Undo: a plan from this tool on the previous commit."
+echo
+while read -r n src _ _; do
+  f=$C/$M/$src
+  [ -f "$f" ] || die "missing $M/$src"
+  echo "\$ gsu-file $n $(sha256sum "$f" | cut -d' ' -f1) $f"
+done <<< "$FILES"
+echo "\$ gsu-run sh -n \$GSU_FILES/tool"
+echo "\$ gsu-run install -d -o root -g root -m 0755 $SHARE"
+while read -r n _ dst mode; do
+  echo "\$ gsu-run install -o root -g root -m $mode \$GSU_FILES/$n $dst"
+done <<< "$FILES"
+while read -r n _ dst _; do
+  echo "\$ gsu-run cmp \$GSU_FILES/$n $dst"
+done <<< "$FILES"
+echo "\$ gsu-run grep -m 1 '^VER=' $BIN"
