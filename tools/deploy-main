@@ -1,0 +1,111 @@
+#!/bin/bash
+# deploy-main: apply merged main to the live tree, or roll back (#289).
+#
+#   tools/deploy-main           # run once (a timer calls this)
+#
+# Plan workers-do-all-work.md step 4c, decision 0052. Runs as the
+# claude user, never root. Needs the live tree to be a git clone
+# (tools/swap-live-tree, step 4b).
+#  1 lock; fetch; nothing new -> exit 0, silent
+#  2 stop (alarm) if the tree has local edits or cannot fast-forward
+#  3 list changed files; root-installed ones are NOT applied: open
+#    one "needs gsu plan" card per new commit (the rest still deploys)
+#  4 git merge --ff-only
+#  5 user-level steps: copy changed user units that are already
+#    installed, systemctl --user daemon-reload
+#  6 health checks (syntax of changed scripts, then HEALTH_CMD)
+#  7 any failure: git reset --hard to the old commit, put the old
+#    units back, alarm
+# Alarm = a line in ALARM_FILE (read by the manager's tools) plus
+# ALARM_CMD if set (gets the message as $1).
+# Env (tests override): LIVE REMOTE STATE_DIR UNIT_DIR SYSTEMCTL
+#   HEALTH_CMD ALARM_CMD CARD_CMD CARD_REPO
+set -u
+LIVE=${LIVE:-$HOME/claude-setup}
+REMOTE=${REMOTE:-origin}
+STATE_DIR=${STATE_DIR:-$HOME/.local/state/claude-setup}
+UNIT_DIR=${UNIT_DIR:-$HOME/.config/systemd/user}
+SC=${SYSTEMCTL:-systemctl --user}
+HEALTH_CMD=${HEALTH_CMD:-}
+ALARM_CMD=${ALARM_CMD:-}
+CARD_REPO=${CARD_REPO:-}
+ALARM_FILE=$STATE_DIR/deploy-alarm.txt
+LOG=$STATE_DIR/deploy-main.log
+REJECTED=$STATE_DIR/deploy-rejected.txt
+# Paths that root installs or runs: never applied by this tool.
+ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|modules/network/|modules/claude/claude-user/|modules/vps-builder/|.*sudoers)'
+mkdir -p "$STATE_DIR" || exit 1
+log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
+alarm() {
+  log "ALARM $*"; echo "$(date '+%F %T') deploy-main: $*" >>"$ALARM_FILE"
+  [ -z "$ALARM_CMD" ] || "$ALARM_CMD" "deploy-main: $*"
+  echo "deploy-main: ALARM $*" >&2
+}
+sc() { $SC "$@"; }
+if ! cd "$LIVE" 2>/dev/null || [ ! -e .git ]; then
+  alarm "$LIVE is not a git clone"; exit 1
+fi
+exec 9>"$STATE_DIR/deploy-main.lock"
+flock -n 9 || { log "another run is active"; exit 0; }
+
+git fetch -q "$REMOTE" main || { alarm "fetch failed"; exit 1; }
+old=$(git rev-parse HEAD); new=$(git rev-parse FETCH_HEAD)
+[ "$old" = "$new" ] && exit 0
+# a commit that failed its checks is not retried (no alarm every 5 min)
+grep -qx "$new" "$REJECTED" 2>/dev/null && exit 0
+git merge-base --is-ancestor "$old" "$new" \
+  || { alarm "cannot fast-forward $old to $new (local commits?)"; exit 1; }
+[ -z "$(git status --porcelain --untracked-files=no)" ] \
+  || { alarm "live tree has local edits; not deploying $new"; exit 1; }
+
+files=$(git diff --name-only "$old" "$new")
+root=$(echo "$files" | grep -E "$ROOT_RE")
+# ---- 3 root-installed changes: a card, not an install ----
+if [ -n "$root" ] ; then
+  body="Merged to main ($new) but not applied: root installs these.
+Write a gsu plan for:
+$(printf -- '- %s\n' "$root")"
+  title="Needs gsu plan: ${new:0:8}"
+  if [ -n "${CARD_CMD:-}" ]; then "$CARD_CMD" "$title" "$body"
+  elif [ -n "$CARD_REPO" ]; then
+    gh issue create -R "$CARD_REPO" --title "$title" --body "$body" >/dev/null
+  else false; fi
+  # shellcheck disable=SC2181  # status of the if-chain above
+  [ $? = 0 ] || alarm "could not open gsu card for $new"
+fi
+
+# put the units of commit $1 back for the installed ones in $2
+sync_units() {
+  local f b
+  for f in $2; do
+    case "$f" in *.service|*.timer) ;; *) continue ;; esac
+    b=$(basename "$f")
+    [ -e "$UNIT_DIR/$b" ] || continue
+    if git cat-file -e "$1:$f" 2>/dev/null; then
+      git show "$1:$f" >"$UNIT_DIR/$b.tmp" && mv "$UNIT_DIR/$b.tmp" "$UNIT_DIR/$b"
+    fi
+  done
+  sc daemon-reload
+}
+rollback() {
+  echo "$new" >>"$REJECTED"
+  git reset -q --hard "$old"; sync_units "$old" "$files"
+  alarm "$1; rolled back to $old (rejected $new)"; exit 1
+}
+
+git merge -q --ff-only "$new" || { alarm "merge failed for $new"; exit 1; }
+sync_units "$new" "$files" || rollback "unit install failed"
+# ---- 6 health ----
+for f in $files; do
+  [ -f "$f" ] || continue
+  echo "$root" | grep -qx "$f" && continue
+  case "$f" in
+    *.sh) bash -n "$f" || rollback "syntax error in $f" ;;
+    *.py) python3 -I -c 'import sys;compile(open(sys.argv[1]).read(),sys.argv[1],"exec")' "$f" \
+            || rollback "syntax error in $f" ;;
+  esac
+done
+[ -z "$HEALTH_CMD" ] || bash -c "$HEALTH_CMD" >>"$LOG" 2>&1 \
+  || rollback "health check failed"
+log "deployed $old -> $new"
+echo "deploy-main: $old -> $new"

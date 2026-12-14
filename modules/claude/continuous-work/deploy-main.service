@@ -1,0 +1,9 @@
+# Apply merged main to the live tree, roll back on a failed check (#289).
+# Installed by hand for now into ~/.config/systemd/user/.
+[Unit]
+Description=Deploy main to the live tree (rollback on failure)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/sh %h/claude-setup/tools/deploy-main
