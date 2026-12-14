@@ -265,9 +265,9 @@ def gh_put_json(path, data):
 IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg"}
 
 
-def check_image(b64, jpeg_ok=False):
-    """Decode and check one image. Returns (http code, raw bytes or
-    error, extension)."""
+def validate_image(b64, jpeg_ok=False):
+    """Decode one image and check type and size (no repo needed).
+    Returns (http code, raw bytes or error, extension)."""
     b64 = re.sub(r"^data:image/[a-z]+;base64,", "", b64)
     try:
         raw = base64.b64decode(b64, validate=True)
@@ -278,6 +278,14 @@ def check_image(b64, jpeg_ok=False):
         return 400, "not a PNG" + (" or JPEG" if jpeg_ok else ""), ""
     if len(raw) > SKETCH_MAX:
         return 413, "too big", ""
+    return 200, raw, ext
+
+
+def check_image(b64, jpeg_ok=False):
+    """validate_image plus the repo check, for commits."""
+    code, raw, ext = validate_image(b64, jpeg_ok)
+    if code != 200:
+        return code, raw, ext
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", SKETCH_REPO):
         return 503, "SKETCH_REPO not set", ""
     return 200, raw, ext
@@ -623,7 +631,8 @@ def chat_history(sid):
                     continue
                 if isinstance(d, dict) and d.get("sid") == sid:
                     rows.append({"q": d.get("q", ""), "a": d.get("a", ""), "at": d.get("at", ""),
-                                 "ts": at_ts(d.get("at")), "routed": d.get("routed", "")})
+                                 "ts": at_ts(d.get("at")), "routed": d.get("routed", ""),
+                                 "pics": len(d.get("pics") or [])})
     except OSError:
         pass
     return rows
@@ -726,12 +735,44 @@ def lookup(url):
         LOOKUP_LOCK.release()
 
 
-def chat(text, sid):
-    """Ask the receptionist. Returns (http code, dict)."""
+CHAT_PICS_DAYS = 7                      # #243: kept this long for the hand-over
+
+
+def chat_save_pics(pics):
+    """#243: write validated pictures [(raw, ext)] to STATE/chat-pics
+    (folder 0700, files 0600, O_EXCL, server-made names; never the
+    client's). Deletes files older than CHAT_PICS_DAYS first.
+    Returns the absolute paths."""
+    d = os.path.join(STATE, "chat-pics")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    os.chmod(d, 0o700)
+    old = time.time() - CHAT_PICS_DAYS * 86400
+    for n in os.listdir(d):
+        try:
+            if os.lstat(os.path.join(d, n)).st_mtime < old:
+                os.unlink(os.path.join(d, n))
+        except OSError:
+            pass
+    out = []
+    for raw, ext in pics:
+        path = os.path.join(d, "chat-%s-%s.%s" % (time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(4), ext))
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(raw)
+        out.append(path)
+    return out
+
+
+def chat(text, sid, pics=()):
+    """Ask the receptionist. pics: [(raw, ext)], already validated
+    (#243). Returns (http code, dict)."""
     if not CHAT_LOCK.acquire(blocking=False):
         return 429, {"error": "busy: one chat at a time, try again"}
     try:
         os.makedirs(RECEPTION, exist_ok=True)
+        saved = chat_save_pics(pics) if pics else []
+        turn_pics = os.path.join(RECEPTION, "pics")
+        shutil.rmtree(turn_pics, ignore_errors=True)  # a crashed turn's leftovers
         refresh_reception(text, sid)
         fresh = bool(UUID.fullmatch(sid)) and len(chat_history(sid)) >= CHAT_MAX_TURNS
         if fresh:  # cap context growth: start a new session
@@ -741,10 +782,18 @@ def chat(text, sid):
             "Server updates on this chat since your last answer (facts from the "
             "secretary, not from the user):\n" + "\n".join("- " + n for n in news)
             + "\n\nUser: " + text)
+        if saved:  # Read needs absolute paths, and the turn sees only its own copy
+            os.makedirs(turn_pics, mode=0o700)
+            paths = []
+            for pth in saved:
+                paths.append(os.path.join(turn_pics, os.path.basename(pth)))
+                shutil.copyfile(pth, paths[-1])
+            prompt += ("\n\nThe user attached %d picture(s): %s. Read them all in one step."
+                       % (len(paths), ", ".join(paths)))
         cmd = SCOPE_CMD + [CLAUDE_BIN, "-p", prompt, "--restricted", "--model", "haiku",
                            "--tools", "Read,Grep,Glob", "--disallowedTools", "mcp__*",
                            "--strict-mcp-config", "--permission-mode", "dontAsk",
-                           "--max-turns", "6", "--output-format", "json",
+                           "--max-turns", str(6 + len(saved)), "--output-format", "json",
                            "--append-system-prompt", RECEPTION_PROMPT]
         if UUID.fullmatch(sid):
             cmd += ["--resume", sid]
@@ -777,7 +826,8 @@ def chat(text, sid):
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "sid": d.get("session_id"),
                                 "q": text, "a": answer, "routed": routed, "tokens": tok,
-                                "cost_usd": d.get("total_cost_usd")}) + "\n")
+                                "cost_usd": d.get("total_cost_usd"),
+                                "pics": [os.path.basename(x) for x in saved]}) + "\n")
         # #234: every #N in the turn (question, answer, ROUTE tag)
         record_recent(MENTION.findall(" ".join([text, answer] + tags)), "discussed")
         if routed:
@@ -787,6 +837,7 @@ def chat(text, sid):
                      # #117: the turn cap, so the app can say it.
                      "fresh": CHAT_MAX_TURNS if fresh else False}
     finally:
+        shutil.rmtree(os.path.join(RECEPTION, "pics"), ignore_errors=True)
         CHAT_LOCK.release()
 
 
@@ -2274,7 +2325,7 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em;font-size:var(--fs-s);padding:0 .5em}
-#cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em}#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
+#cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em}#cpics{display:flex;flex-wrap:wrap;gap:.6em;margin:.3em 0}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:4em;border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-.5em;right:-.5em;min-width:44px;min-height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg)}#cpic{min-height:44px;min-width:44px}#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}"""
 
@@ -2957,7 +3008,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
 <div id="chatlog"></div><div id="cfoot"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
-<button id="qsend">Ask</button><p id="msg"></p></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
+<span id="cpics" hidden></span><button id="cpic" title="Add picture" aria-label="Add picture">Picture</button><input id="cpicf" type="file" accept="image/*" multiple hidden><button id="qsend">Ask</button><p id="msg"></p></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
 if(/[?&]embed=1/.test(location.search))document.body.classList.add("embed");// #142
@@ -2982,12 +3033,29 @@ function add(who,t,at){var d=document.createElement("div");d.className="c "+who;
  d.appendChild(links(t));
  if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below
 $("chatlog").appendChild(d);d.scrollIntoView()}
-function ask(){var q=$("q").value.trim();if(!q||$("qsend").disabled)return;add("user",q);$("q").value="";
- $("qsend").disabled=true;$("msg").textContent="thinking...";
+// #243: pictures: paste or Picture button; shrunk to under 950 KB; max 5
+var PICS=[],PMAX=5;
+function showpics(){var b=$("cpics");b.textContent="";b.hidden=!PICS.length;PICS.forEach(function(d,i){var w=document.createElement("span"),im=new Image(),x=document.createElement("button");
+ im.src=d;im.alt="picture "+(i+1);x.textContent="x";x.title="Remove picture";x.setAttribute("aria-label","Remove picture "+(i+1));x.onclick=function(){PICS.splice(i,1);showpics()};w.appendChild(im);w.appendChild(x);b.appendChild(w)});fh()}
+function setpic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObjectURL(f),im=new Image();
+ im.onerror=function(){$("msg").textContent="could not read that picture"};
+ im.onload=function(){URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
+  for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
+   c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
+   if(d.length*.75<=950000)break;s*=.75}
+  if(PICS.length>=PMAX){$("msg").textContent="max "+PMAX+" pictures";return}
+  PICS.push(d);showpics();$("msg").textContent=""};im.src=u}
+$("cpic").onclick=function(){$("cpicf").click()};
+$("cpicf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.files[i]);this.value=""};
+$("q").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[],got=0;
+ for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0&&it[i].getAsFile()){setpic(it[i].getAsFile());got=1}
+ if(got)e.preventDefault();else if(!/text/.test([].map.call(it,function(x){return x.type}).join()))$("msg").textContent="no picture in that paste: use Picture"});// a paste is never silent (#203)
+function ask(){var q=$("q").value.trim(),P=PICS.slice();if(!q&&!P.length||$("qsend").disabled)return;add("user",(q||"(picture)")+(P.length?" ["+P.length+" picture"+(P.length>1?"s":"")+"]":""));$("q").value="";PICS=[];showpics();
+ $("qsend").disabled=true;$("msg").textContent=P.length?"sending "+P.length+" picture"+(P.length>1?"s":"")+"...":"thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({text:q,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
+ body:JSON.stringify({text:q,pngs:P,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
  $("qsend").disabled=false;if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
- else{$("q").value=q;$("msg").textContent="failed: "+(d.error||r.status)+" (question kept, send again)"}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+ else{$("q").value=q;PICS=P;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&P.length?"failed: "+(d.error||r.status)+" (kept, send again)":"failed: "+(d.error||r.status)+" (question kept, send again)"}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;PICS=P;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
  d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}
@@ -2998,7 +3066,7 @@ function history(){if(!sid)return poll();Promise.all([J("api/chat/history/"),J("
  var L=[],p=0;a[0].turns.forEach(function(t){p=t.ts||p;L.push({k:p,t:t})});
  p=0;a[1].events.forEach(function(e){p=e.ts||p;L.push({k:p,e:e})});
  L.forEach(function(x,i){x.i=i});L.sort(function(x,y){return x.k-y.k||x.i-y.i});
- L.forEach(function(x){if(x.t){add("user",x.t.q);add("claude",x.t.a);passed(x.t.routed,x.t.at)}else add("update",x.e.text,x.e.at)});
+ L.forEach(function(x){if(x.t){add("user",x.t.q+(x.t.pics?" ["+x.t.pics+" picture"+(x.t.pics>1?"s":"")+"]":""));add("claude",x.t.a);passed(x.t.routed,x.t.at)}else add("update",x.e.text,x.e.at)});
  shown=a[1].events.length}).catch(function(){}).then(poll)}
 history();setInterval(poll,20000);
 // #144: gear -> settings (dark mode, same key as the todo page)
@@ -3157,6 +3225,8 @@ class H(http.server.BaseHTTPRequestHandler):
         # #207: UTF-8 is up to 4 bytes a char; never read a request
         # only in part (that cut a long reply into "bad json").
         limit = SKETCH_BODY_MAX * (1 if one else PICS_MAX) if big else REPLY_MAX * 4 + 4096
+        if self.path == "/api/chat":  # #243: text plus up to PICS_MAX pictures
+            limit = 8192 + SKETCH_BODY_MAX * PICS_MAX
         try:
             n = int(self.headers.get("Content-Length", "0"))
             if n > limit:
@@ -3188,9 +3258,18 @@ class H(http.server.BaseHTTPRequestHandler):
             if stop_state()["on"]:  # #250: no Claude while stopped
                 return self.out(503, '{"error":"paused (Stop all)"}')
             text = str(d.get("text", "")).strip()[:2000]
-            if not text:
+            b64s = d.get("pngs") or []
+            if not isinstance(b64s, list) or len(b64s) > PICS_MAX:
+                return self.out(400, '{"error":"max %d pictures"}' % PICS_MAX)
+            pics = []
+            for b in b64s:
+                code, raw, ext = validate_image(str(b), jpeg_ok=True)
+                if code != 200:
+                    return self.out(code, json.dumps({"error": raw}))
+                pics.append((raw, ext))
+            if not text and not pics:
                 return self.out(400, '{"error":"empty"}')
-            code, res = chat(text, str(d.get("sid", "")))
+            code, res = chat(text or "(picture)", str(d.get("sid", "")), pics)
             return self.out(code, json.dumps(res))
         if self.path == "/api/sketch":  # #80 step 1
             try:

@@ -1,6 +1,6 @@
 # Plan: pictures in the receptionist chat (#243)
 
-Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below); build next, starting with the step 0 spike.
+Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below). PR 1 (2026-12-13) built step 1 (server) and a small chat page (paste, Picture button, thumbnails, errors, history count) with its own code, not the shared kit. Still open: step 2 (shared JS kit), step 4 (hand-over links via commit_raw), step 3 screenshots.
 
 The user, #243 (from the receptionist chat): "paste images into the receptionist chat, like in the todo app's issue details (#203)". P3.
 
