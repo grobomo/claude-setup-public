@@ -245,6 +245,8 @@ start claude3 5; waitdone
 t "S18 claude3 runs as-worker claude3" \
   '[ $RC = 0 ] && [ "$(head -2 $T/a2.args | tr "\n" " ")" = "claude3 route-5 " ] && grep -q "^You are claude3, a developer on this project, doing card #5" $T/a2.stdin'
 
+t "S19 first-run prompt: last message also a PR comment (#388)" \
+  'grep -q "post that last message as a PR comment" $T/a2.stdin'
 # ---- route-start --fix (plan step 3a) ----
 U=https://github.com/o/p/pull/7
 prj() { # STATE BASE CROSS HEAD [NUMBER]
@@ -263,6 +265,8 @@ t "F1 --fix ci: starts, prompt names PR and branch" \
   '[ $RC = 0 ] && grep -q "^You are claude2, a developer on this project. Your PR #7 for card #5 (branch claude2/5-thing) needs a fix: checks failing" $T/a2.stdin'
 t "F2 --fix prompt has no check names (fixed phrase)" \
   '! grep -q "lint" $T/a2.stdin'
+t "F2b --fix prompt: read PR plan + comments first (#388)" \
+  'grep -q "gh pr view 7 --comments" $T/a2.stdin'
 fixis conflict; rm -f "$T/a2.done"; start claude2 5 --fix $U; waitdone
 t "F3 --fix conflict: merge-conflict phrase" \
   '[ $RC = 0 ] && grep -q "needs a fix: merge conflict with main" $T/a2.stdin'
