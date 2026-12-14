@@ -48,6 +48,10 @@ out=$($S say '#9' 2>&1)
 check "text is required" '[ $? -eq 2 ]'
 out=$($S say '#9' -F "$T/missing" 2>&1)
 check "missing -F file is refused" '[ $? -ne 0 ] && [ "$(rows 9 o/r)" = 3 ]'
+out=$($S say '#9' --no-ask -F "$T/body" 2>&1)
+check "F1 flag after #N refused, nothing queued (#406)" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 3 ]'
+out=$($S say '#9' -F "$T/body" extra 2>&1)
+check "F2 -F with extra words refused (#406)" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 3 ]'
 
 # #159: bare repo paths become links to LINK_REPO (public repo)
 export LINK_REPO=O/P; : > "$POSTS"
