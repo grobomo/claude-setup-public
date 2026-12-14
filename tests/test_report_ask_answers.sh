@@ -80,5 +80,50 @@ o=["yes","no"]
 print(*c(o,"[user1] yes"),*c(o,"[user2] Q1/2: no"))' 2>&1)
 check "R15 author tag (#190) stripped" \
   "[ \"\$RA\" = \"first 0 other 1\" ]"
+# --- #415: classes, repeats, summary, propose (stubbed board) ---
+{
+  echo "["
+  for n in 21 22 23; do
+    q $n 2026-12-02T10:00:00Z 'go|stop'; echo ","
+    a $n 2026-12-02T10:05:00Z 'Why again? can you explain'; echo ","
+  done
+  q 24 2026-12-02T12:00:00Z 'go|stop'; echo ","
+  a 24 2026-12-02T12:01:00Z 'stop'; echo ","
+  q 25 2026-12-02T10:00:00Z 'solo|x'; echo ","
+  a 25 2026-12-02T10:01:00Z '[claude] How to test #25:\n  rn status\n  ls -l\n```\ngsu run\ncurl x\n```'
+  echo "]"
+} > "$T/n.json"
+RA=$($R --file "$T/n.json" --days 0 --summary)
+check "N1 summary is 5 lines" '[ "$(wc -l <<<"$RA")" = 5 ]'
+check "N2 repeats: 4 same-marker asks in 24h" \
+  '[[ "$RA" == *"repeats (24h): 4"* ]]'
+check "N3 typed with buttons 3, other button 1" \
+  '[[ "$RA" == *"other 1"* && "$RA" == *"typed+btn 3"* ]]'
+check "N4 why/can you counted" '[[ "$RA" == *"why/can you: 3"* ]]'
+check "N5 test steps: ls and curl, not rn/gsu" \
+  '[[ "$RA" == *"other cmds: 2"* ]]'
+check "N6 summary fits 38 columns" \
+  '[ -z "$(awk "length>38" <<<"$RA")" ]'
+mkdir "$T/bin"
+cat > "$T/bin/board" <<'EOS'
+#!/bin/bash
+echo "$@" >> "$BLOG"
+[ "$1" = list ] && cat "$BLIST" 2>/dev/null
+exit 0
+EOS
+chmod +x "$T/bin/board"
+export BLOG="$T/log" BLIST="$T/list" BOARD_CMD="$T/bin/board"
+RA=$($R --file "$T/n.json" --days 0 --propose)
+check "N7 propose: one card for 'typed with buttons'" \
+  '[ "$(grep -c "^add Queued" "$T/log")" = 1 ] &&
+   grep -q "typed with buttons" "$T/log"'
+check "N8 card body has an example" 'grep -q "#21 go|stop" "$T/log"'
+rm "$T/log"; echo "#9 [Queued] Ask rule: 'typed with buttons' repeats, change ask_rules.py" > "$T/list"
+RA=$($R --file "$T/n.json" --days 0 --propose)
+check "N9 open card with same title: no duplicate" \
+  '! grep -q "^add " "$T/log"'
+rm "$T/log" "$T/list"
+RA=$($R --file "$T/c.json" --days 0 --propose)
+check "N10 below 3: nothing queued" '! grep -q "^add " "$T/log" 2>/dev/null'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

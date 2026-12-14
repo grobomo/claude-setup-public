@@ -16,7 +16,9 @@ secretary item. Plan: [plans/secretary-multi-repo-and-review.md](../plans/secret
 5. Board matches reality: `tools/board lint` flags closed issues outside
    Done and open ones in Done (move or reopen), stale cards, duplicates.
 6. Rerun the report: 0 findings (or each remaining one explained).
-7. Mondays, first review of the day: `tools/report-ask-answers
-   --days 7`; summary on the #123 card (plan:
-   [ask-answer-analytics](../plans/ask-answer-analytics.md)).
+7. Every review: `tools/report-ask-answers --days 7 --summary`;
+   post the 5 lines on #123. Mondays, first review of the day,
+   also `--propose` (#415: queues a card when an answer class
+   repeats 3+ times). Plan:
+   [ask-answer-analytics](../plans/ask-answer-analytics.md).
 8. `tools/secretary done ID` (no text: local item, nothing is posted).

@@ -2,6 +2,13 @@
 """report-ask-answers: how the user answers my button questions (#123).
 
   report-ask-answers [--days N] [--file COMMENTS.json]
+                     [--summary | --propose]
+
+--summary: 5 lines for the self-review post on #123 (#415).
+--propose: weekly; when one class repeats 3+ times, queue a card
+proposing an ask_rules.py change, with examples (#415). Cards are
+made with $BOARD_CMD (default tools/board); a card with the same
+title that is still open is not made twice.
 
 A question is a "[claude]" comment with an ask marker
 (<!-- ask: a|b -->); its answer is the next non-Claude comment
@@ -80,6 +87,129 @@ def classify(opts, answer):
     return "typed", None
 
 
+CLASSES = ("button", "other button", "typed with buttons",
+           "no buttons", "no answer")
+WHY = re.compile(r"\b(explain|why|can you|already)\b", re.I)
+RULE_MIN = 3        # a class this often -> propose a rule change
+REPEAT_H = 24       # same marker text within this many hours = repeat
+
+
+def analyse(comments, days, now=None):
+    """-> list of asks (dicts: num, cls, opts, marker, answer, at)
+    and the test-step lines whose command is not rn or gsu."""
+    now = now or datetime.now(timezone.utc)
+    since = now - timedelta(days=days) if days else None
+    by = {}
+    for c in sorted(comments, key=lambda c: c["created_at"]):
+        by.setdefault(c["issue_url"], []).append(c)
+    asks, bad = [], []
+    for url, cs in by.items():
+        num = url.rsplit("/", 1)[-1]
+        for i, c in enumerate(cs):
+            body = c.get("body") or ""
+            if not mine(c) or (since and when(c["created_at"]) < since):
+                continue
+            m = ASK.search(body)
+            if re.match(r"\[claude\]\s*how to test", body, re.I):
+                bad += [f"#{num} {l}" for l in bad_commands(body)]
+            if not m:
+                continue
+            opts = [o.strip().lower() for o in m.group(1).split("|")]
+            j = next((j for j in range(i + 1, len(cs))
+                      if not mine(cs[j])), None)
+            a = {"num": num, "opts": opts, "at": when(c["created_at"]),
+                 "marker": " ".join(m.group(1).lower().split()),
+                 "answer": ""}
+            if j is None:
+                up = (c.get("reactions") or {}).get("+1", 0)
+                a["cls"] = "button" if up else "no answer"
+            else:
+                a["answer"] = " ".join((cs[j].get("body") or "").split())
+                kind, _ = classify(opts, a["answer"])
+                if kind == "first":
+                    a["cls"] = "button"
+                elif kind == "other":
+                    a["cls"] = "other button"
+                elif any(mine(d) for d in cs[i + 1:j]):
+                    a["cls"] = "no buttons"
+                else:
+                    a["cls"] = "typed with buttons"
+            asks.append(a)
+    for a in asks:   # repeats: same marker text, any issue, 24 h
+        a["repeat"] = any(
+            b is not a and b["marker"] == a["marker"]
+            and abs((b["at"] - a["at"]).total_seconds()) <= REPEAT_H * 3600
+            for b in asks)
+    return asks, bad
+
+
+def bad_commands(text):
+    """Command lines of a test-steps comment (inside ``` fences or
+    indented 2+ spaces) whose first word is not rn or gsu."""
+    out, fence = [], False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            fence = not fence
+            continue
+        if not (fence or re.match(r"^ {2,}\S", line)):
+            continue
+        w = line.split()[0] if line.split() else ""
+        if w not in ("rn", "gsu"):
+            out.append(" ".join(line.split()))
+    return out
+
+
+def summary(asks, bad):
+    """Five lines, phone width."""
+    n = len(asks)
+    cnt = {k: sum(a["cls"] == k for a in asks) for k in CLASSES}
+    rep = sum(a["repeat"] for a in asks)
+    why = sum(bool(WHY.search(a["answer"])) for a in asks
+              if a["cls"] in ("typed with buttons", "no buttons"))
+    return "\n".join(l[:W] for l in [
+        f"Asks: {n}; repeats (24h): {rep}",
+        f"button {cnt['button']}, other {cnt['other button']}",
+        f"typed+btn {cnt['typed with buttons']}, "
+        f"no btn {cnt['no buttons']}",
+        f"no answer {cnt['no answer']}; why/can you: {why}",
+        f"test steps w/ other cmds: {len(bad)}"])
+
+
+def proposals(asks):
+    """Classes that repeat RULE_MIN+ times (not the good ones) ->
+    {class: [examples]}."""
+    out = {}
+    for k in ("other button", "typed with buttons", "no buttons",
+              "no answer"):
+        ex = [a for a in asks if a["cls"] == k]
+        if len(ex) >= RULE_MIN:
+            out[k] = [f"#{a['num']} {a['marker']} -> {a['answer'] or '-'}"
+                      [:200] for a in ex[:5]]
+    return out
+
+
+def propose(asks, run=subprocess.run):
+    """Queue one card per repeating class. Returns titles made."""
+    board = os.environ.get("BOARD_CMD") or "tools/board"
+    made = []
+    for k, ex in proposals(asks).items():
+        title = f"Ask rule: '{k}' repeats, change ask_rules.py"
+        cur = run([board, "list", "Queued", "Doing", "Inbox"],
+                  capture_output=True, text=True)
+        if title in (cur.stdout or ""):
+            continue
+        body = (f"Asks answered as '{k}' {len(ex)}+ times this week "
+                "(report-ask-answers --propose, #415). Propose a "
+                "change in modules/comms-app/ask_rules.py. Examples:\n"
+                + "\n".join(f"- {e}" for e in ex))
+        r = run([board, "add", "Queued", title, body],
+                capture_output=True, text=True)
+        if r.returncode:
+            die("board add failed: " + (r.stderr or "")[:200], 1)
+        made.append(title)
+    return made
+
+
 def report(comments, days, now=None):
     now = now or datetime.now(timezone.utc)
     since = now - timedelta(days=days) if days else None
@@ -140,18 +270,28 @@ def report(comments, days, now=None):
 
 
 def main(argv):
-    days, path = 7, None
+    days, path, mode = 7, None, None
     it = iter(argv)
     for a in it:
         if a == "--days":
             days = int(next(it, "7"))
         elif a == "--file":
             path = next(it, None)
+        elif a in ("--summary", "--propose"):
+            mode = a
         elif a in ("-h", "--help"):
             print(__doc__.strip())
             return 0
         else:
             die(f"unknown argument {a!r} (see --help)")
+    if mode:
+        asks, bad = analyse(load(path), days)
+        if mode == "--summary":
+            print(summary(asks, bad))
+        else:
+            for t in propose(asks):
+                print("queued:", t)
+        return 0
     print(report(load(path), days))
     return 0
 
