@@ -5,9 +5,10 @@ One manifest (checks.conf next to this file) lists every check; one
 user timer runs this script every minute. Plan:
 wiki/plans/health-checks.md.
 
-Manifest line:  NAME  EVERY  ON-FAIL  SCRIPT [ARG ...]
+Manifest line:  NAME  EVERY  ON-FAIL  FIX  SCRIPT [ARG ...]
   EVERY    Nm or Nh (e.g. 15m, 1h, 3h, 6h)
   ON-FAIL  card (open one P1 card per failure) or log (journal only)
+  FIX      - (none) or restart-unit:UNIT (#245, see Auto-repair)
   SCRIPT   a file in checks/ (no "/", no shell); exit 0 = ok, else
            fail; its first output line is the short reason.
 
@@ -29,9 +30,25 @@ NAME failing"); if opening fails, it is retried next run. fail -> ok
 is logged. A card is opened with HEALTH_CARD_CMD (default:
 tools/board add Queued TITLE BODY --label P1).
 
+Auto-repair (#245, plan: wiki/plans/issue-process-alignment.md): a
+failed check with a FIX runs it before alerting. restart-unit:UNIT is
+the only action (an allow-list, never free shell): UNIT must be a
+.service file under modules/ and not on the deny list (DENY: sudo,
+firewall, hardening, locks, Claude's own session units, this
+runner). It acts only when the unit is failed or inactive (never
+while systemd itself is starting it), when no tools/ship runs, and
+at most FIX_MAX (3) times per check per hour. Steps: systemctl
+--user reset-failed UNIT, restart UNIT, wait HEALTH_RECHECK (30 s),
+run the check again; a second try if still failing. Fixed -> one
+closed card "health: NAME fixed by restart" (HEALTH_NOTE_CMD,
+default tools/board add Done), so GitHub has a record and nobody is
+paged. Still failing -> the normal P1 card, which says what was
+tried; the secretary routes it to a Claude.
+
 Usage: run-health-checks.py          run what is due now
        run-health-checks.py --list   each check, period and slot
-Env for tests: HEALTH_NOW (epoch seconds), HEALTH_CONF.
+Env for tests: HEALTH_NOW (epoch seconds), HEALTH_CONF,
+HEALTH_SYSTEMCTL, HEALTH_UNITS_DIR, HEALTH_RECHECK, SHIP_PROC_ROOT.
 Exit: 0 ok, 2 manifest errors (the valid lines still ran).
 """
 import fcntl, json, os, re, shlex, signal, subprocess, sys, time, zlib
@@ -40,11 +57,36 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 EVERY = re.compile(r"([1-9][0-9]*)([mh])")
+UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9@._-]*\.service")
+DENY = re.compile(r"sudo|firewall|hardening|lock|claude-work|claude-wake|"
+                  r"check-manager-session|run-health-checks")
+FIX_MAX = 3  # repair tries per check per rolling hour (#245)
+
+
+def module_units():
+    """Unit file names shipped in modules/ (the restart allow-list)."""
+    top = os.environ.get("HEALTH_UNITS_DIR") or os.path.join(ROOT, "modules")
+    return {f for _, _, fs in os.walk(top) for f in fs if f.endswith(".service")}
+
+
+def fix_error(fix, units):
+    """'' if FIX is allowed, else why not (checked at load)."""
+    if fix == "-":
+        return ""
+    action, _, unit = fix.partition(":")
+    if action != "restart-unit":
+        return "bad FIX (- or restart-unit:UNIT)"
+    if not UNIT.fullmatch(unit) or unit not in units:
+        return "FIX unit is not a .service file in modules/"
+    if DENY.search(unit):
+        return "FIX unit is on the deny list"
+    return ""
 
 
 def parse(path):
     """Return (checks, errors). A bad line is skipped, never fatal."""
     checks, errors, seen = [], [], set()
+    units = None
     for no, raw in enumerate(open(path).read().splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -54,27 +96,29 @@ def parse(path):
         except ValueError as e:
             errors.append(f"line {no}: {e}")
             continue
-        if len(parts) < 4:
-            errors.append(f"line {no}: need NAME EVERY ON-FAIL SCRIPT")
+        if len(parts) < 5:
+            errors.append(f"line {no}: need NAME EVERY ON-FAIL FIX SCRIPT")
             continue
-        name, every, on_fail, script = parts[:4]
+        name, every, on_fail, fix, script = parts[:5]
         m = EVERY.fullmatch(every)
+        if units is None and fix != "-":
+            units = module_units()
         bad = ("bad name" if not NAME.fullmatch(name) else
                "duplicate name" if name in seen else
                "bad EVERY (Nm or Nh)" if not m else
                "bad ON-FAIL (card or log)" if on_fail not in ("card", "log") else
                "SCRIPT must be a file in checks/" if "/" in script or
                not os.path.isfile(os.path.join(os.path.dirname(path), "checks", script))
-               else "")
+               else fix_error(fix, units))
         if bad:
             errors.append(f"line {no}: {bad}")
             continue
         seen.add(name)
         period = int(m.group(1)) * (60 if m.group(2) == "h" else 1)
         checks.append(dict(name=name, every=every, period=period,
-                           slot=None, on_fail=on_fail,
+                           slot=None, on_fail=on_fail, fix=fix,
                            argv=[os.path.join(os.path.dirname(path), "checks", script)]
-                           + parts[4:]))
+                           + parts[5:]))
     # Stagger: start at the name's hash, then take the next minute no
     # earlier check of the same period has (two names can hash alike).
     taken = {}
@@ -126,15 +170,81 @@ def save(path, state):
     os.replace(tmp, path)
 
 
-def open_card(c, text):
-    cmd = os.environ.get("HEALTH_CARD_CMD")
-    base = shlex.split(cmd) if cmd else [os.path.join(ROOT, "tools", "board"), "add", "Queued"]
-    title = f"P1 health: {c['name']} failing"
-    body = (f"[claude] Health check `{c['name']}` (every {c['every']}) failed:\n\n"
-            f"    {text}\n\nOpened by run-health-checks (#224). It is not "
-            "opened again until the check has passed once.")
+def ship_running():
+    """A tools/ship run is going (it swaps the live tree: never restart
+    mid-swap). Reuses keep-working-on-stop.py's test, but strict: if
+    /proc (SHIP_PROC_ROOT) or that file cannot be read, say yes, so the
+    repair waits instead of guessing."""
+    root = os.environ.get("SHIP_PROC_ROOT", "/proc")
+    if not os.access(os.path.join(root, "uptime"), os.R_OK):
+        return True
     try:
-        r = subprocess.run(base + [title, body, "--label", "P1"], capture_output=True,
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("kwos", os.path.join(
+            ROOT, "modules", "claude", "continuous-work", "keep-working-on-stop.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return bool(mod.ship_running())
+    except Exception:
+        return True
+
+
+def repair(c, st, now):
+    """Try the check's FIX (at most 2 tries). Returns (fixed, note):
+    note says what was done or why nothing was, for the card."""
+    unit = c["fix"].partition(":")[2]
+    tries = [t for t in st.get("fixes", []) if t > now - 3600]
+    st["fixes"] = tries
+    sysctl = shlex.split(os.environ.get("HEALTH_SYSTEMCTL") or "systemctl")
+    wait = float(os.environ.get("HEALTH_RECHECK") or 30)
+    for _ in range(2):
+        if len(tries) >= FIX_MAX:
+            return False, f"auto-fix paused: {FIX_MAX} tries in the last hour"
+        if ship_running():
+            return False, "auto-fix waits: a ship is running"
+        try:
+            state = subprocess.run(sysctl + ["--user", "show", "-p", "ActiveState",
+                                             "--value", unit], capture_output=True,
+                                   text=True, timeout=30).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            return False, f"auto-fix skipped: cannot read {unit} state"
+        if state not in ("failed", "inactive"):
+            return False, f"auto-fix skipped: {unit} is {state or 'unknown'}"
+        tries.append(now)
+        print(f"{c['name']}: auto-fix: restart {unit}")
+        for verb in ("reset-failed", "restart"):
+            try:
+                subprocess.run(sysctl + ["--user", verb, unit], capture_output=True,
+                               timeout=60, stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        time.sleep(wait)
+        ok, text = run(c["argv"], float(os.environ.get("HEALTH_TIMEOUT") or 20))
+        if ok:
+            return True, f"fixed by restarting {unit}"
+        st["text"] = text
+    return False, f"auto-fix tried: restarted {unit} {len(tries)}x this hour, still failing"
+
+
+def open_card(c, text, note="", fixed=False):
+    env = os.environ.get
+    cmd = env("HEALTH_NOTE_CMD") if fixed else env("HEALTH_CARD_CMD")
+    status = "Done" if fixed else "Queued"
+    base = shlex.split(cmd) if cmd else [os.path.join(ROOT, "tools", "board"), "add", status]
+    if fixed:
+        title = f"health: {c['name']} fixed by restart"
+        body = (f"[claude] Health check `{c['name']}` failed ({text}) and was "
+                f"{note} (#245). No action needed.")
+        labels = []
+    else:
+        title = f"P1 health: {c['name']} failing"
+        body = (f"[claude] Health check `{c['name']}` (every {c['every']}) failed:\n\n"
+                f"    {text}\n\n" + (note + ".\n\n" if note else "") +
+                "Opened by run-health-checks (#224). It is not "
+                "opened again until the check has passed once.")
+        labels = ["--label", "P1"]
+    try:
+        r = subprocess.run(base + [title, body] + labels, capture_output=True,
                            text=True, timeout=60, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"{c['name']}: card not opened ({e}); retry next run", file=sys.stderr)
@@ -154,7 +264,7 @@ def main(argv):
     if argv[1:] == ["--list"]:
         for c in checks:
             print(f"{c['name']:<16} every {c['every']:<4} slot {c['slot']:>3}"
-                  f"  {c['on_fail']}")
+                  f"  {c['on_fail']}  fix {c['fix']}")
         return 2 if errors else 0
     if argv[1:]:
         print(__doc__.split("\n\n")[-2], file=sys.stderr)
@@ -180,18 +290,33 @@ def main(argv):
         if not due(c, now_min, st.get("last_min")):
             # A card that failed to open is retried every run.
             if st.get("status") == "fail" and c["on_fail"] == "card" and not st.get("carded"):
-                st["carded"] = open_card(c, st.get("text", ""))
+                st["carded"] = open_card(c, st.get("text", ""), st.get("note", ""))
             continue
         ok, text = run(c["argv"], timeout)
         was = st.get("status")
         st.update(last_min=now_min, status="ok" if ok else "fail", text=text)
         print(f"{c['name']}: {'ok' if ok else 'FAIL'}: {text}")
+        note = ""
+        if not ok and c["fix"] != "-":
+            # Save first: if the state cannot be written, the hourly
+            # cap would silently reset, so no repair (#224 plan).
+            save(path, state)
+            fixed, note = repair(c, st, now)
+            print(f"{c['name']}: {note}")
+            save(path, state)
+            if fixed:
+                open_card(c, text, note, fixed=True)
+                ok = True
+                st.update(status="ok", text=note)
+            else:
+                text = st["text"]
+        st["note"] = note
         if ok:
             if was == "fail":
                 print(f"{c['name']}: recovered")
             st["carded"] = False
         elif c["on_fail"] == "card" and not st.get("carded"):
-            st["carded"] = open_card(c, text)
+            st["carded"] = open_card(c, text, note)
     # Drop state of checks removed from the manifest.
     for name in set(state) - {c["name"] for c in checks}:
         del state[name]
