@@ -2,7 +2,7 @@ name: check-wiki
 # Every wiki page is in the index; every relative link in any .md resolves.
 on:
   push:
-    paths: ["**.md", "tools/check-wiki-links.py", "tests/test_check_wiki_links.sh", ".github/workflows/check-wiki.yml"]
+    paths: ["**.md", "tools/check-wiki-links.py", "tests/test_check_wiki_links.sh", "tests/test_lessons_layout.sh", ".github/workflows/check-wiki.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,3 +14,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash tests/test_check_wiki_links.sh
       - run: python3 -I tools/check-wiki-links.py
+      - run: bash tests/test_lessons_layout.sh
