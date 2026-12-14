@@ -19,6 +19,8 @@
 #   skipDangerousModePermissionPrompt = true (backup first:
 #   settings.json.bak). Claude then runs tools without asking;
 #   only for an account with no sudo rights (#107, plan 70).
+# Also sets git user.name = USER and user.email =
+# USER@users.noreply.example (global), only when unset (#425).
 # The login itself (OAuth in a browser) stays with the user.
 # Runs the write as USER (file stays theirs, mode 600).
 # Exit: 0 ok, 1 failed, 2 usage.
@@ -67,16 +69,31 @@ if sys.argv[3]:
     print("prepare-claude-first-run: bypass mode in " + p)
 os.umask(old)
 '
-if [ "$(id -un)" = "$U" ]; then
-    python3 -c "$PY" "$H" "$V" "$B"
-elif [ "$(id -u)" = 0 ] && command -v runuser >/dev/null; then
-    runuser -u "$U" -- python3 -c "$PY" "$H" "$V" "$B"
-elif [ "$(id -u)" = 0 ] && command -v su >/dev/null; then
-    # shellcheck disable=SC2016  # $0-$3 expand in the inner sh
-    su -s /bin/sh "$U" -c 'python3 -c "$0" "$1" "$2" "$3"' "$PY" "$H" "$V" "$B"
-elif [ "$(id -u)" = 0 ]; then
-    echo "runuser/su not found: install util-linux" >&2; exit 2
-else
-    echo "run as root or as $U" >&2; exit 2
-fi
+# Run a command as USER: asuser CMD ARG... (#425)
+asuser() {
+    if [ "$(id -un)" = "$U" ]; then
+        "$@"
+    elif [ "$(id -u)" = 0 ] && command -v runuser >/dev/null; then
+        runuser -u "$U" -- "$@"
+    elif [ "$(id -u)" = 0 ] && command -v su >/dev/null; then
+        # shellcheck disable=SC2016  # "$@" expands in the inner sh
+        su -s /bin/sh "$U" -c 'exec "$@"' sh "$@"
+    elif [ "$(id -u)" = 0 ]; then
+        echo "runuser/su not found: install util-linux" >&2; exit 2
+    else
+        echo "run as root or as $U" >&2; exit 2
+    fi
+}
+asuser python3 -c "$PY" "$H" "$V" "$B"
+# Git identity, so the account can commit (#425). Only when unset:
+# an identity the owner chose is kept.
+for K in name email; do
+    [ -n "$(asuser git config --global "user.$K" 2>/dev/null)" ] && continue
+    case $K in
+        name) X=$U ;;
+        *) X=$U@users.noreply.example ;;
+    esac
+    asuser git config --global "user.$K" "$X"
+done
+echo "prepare-claude-first-run: git identity set (if it was unset)"
 echo "Next ($U): run claude, then /login and open the link."
