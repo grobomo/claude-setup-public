@@ -286,8 +286,16 @@ class Router:
                 print(f"  WARNING: note refused, routing goes on: {e}")
 
     def prs(self, worker, card):
-        out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card)
-        return json.loads(out or "[]")
+        """Open PRs of worker for card, or None when the lookup
+        failed. 2026-12-14: one GitHub 504 / cut-off JSON reply
+        raised out of check() and killed the whole tick, so no
+        worker got work. Callers skip just this card instead."""
+        try:
+            out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card)
+            return [p for p in json.loads(out or "[]") if p.get("state") == "OPEN"]
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+            print(f"  WARNING: #{card} {worker}: PR lookup failed, card skipped this tick: {str(e)[:160]}")
+            return None
 
     def stop(self, worker, card, pid, st):
         if alive(pid, st) and not self.dry:
@@ -337,7 +345,9 @@ class Router:
                     self.act("move", card, "Queued")
                     self.free(card, worker)
                     continue
-                open_prs = [p for p in self.prs(worker, card) if p.get("state") == "OPEN"]
+                open_prs = self.prs(worker, card)
+                if open_prs is None:
+                    continue
                 if not open_prs and pr:  # a fix run (step 3a); the PR closed
                     print(f"#{card} {worker}: fix run ended, PR closed -> worker free")
                     self.free(card, worker)
@@ -359,7 +369,9 @@ class Router:
                     self.c.execute("INSERT OR REPLACE INTO fails VALUES(?,?)", (card, n))
                 self.free(card, worker)
             elif state == "review":
-                open_prs = [p for p in self.prs(worker, card) if p.get("state") == "OPEN"]
+                open_prs = self.prs(worker, card)
+                if open_prs is None:
+                    continue
                 mine = next((p for p in open_prs if p.get("url") == pr), None)
                 if mine and (mine.get("fix") or mine.get("changes")):
                     # #344: a change the manager asked for after the
@@ -565,7 +577,10 @@ class Router:
         # as a review row instead of a second run: 2026-12-13
         # claude2 opened PR 18 next to PR 16 for the same card.
         for ow in self.workers:
-            old = [p for p in self.prs(ow, n) if p.get("state") == "OPEN"]
+            old = self.prs(ow, n)
+            if old is None:  # unknown: starting could duplicate a PR (#257)
+                print(f"#{n}: PR state unknown -> not started this tick")
+                return False
             if old:
                 print(f"#{n}: has open PR {old[0]['url']} by {ow} -> review, not a new run")
                 if not self.dry:

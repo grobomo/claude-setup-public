@@ -77,7 +77,8 @@ def fix(x):
 def when(t):
     return datetime.fromisoformat((t or "").replace("Z", "+00:00"))
 MARKER = "<!-- manager: changes -->"
-PREFIXES = ("manager review", "[claude] review: changes")
+PREFIXES = ("manager review", "[claude] manager review",
+            "[claude] review: changes")
 def asks(body):
     b = (body or "").strip()
     if b.lower().startswith("fixed"):
