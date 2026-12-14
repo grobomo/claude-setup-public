@@ -873,6 +873,50 @@ def shots(page, mode):
     page.wait_for_timeout(200); g = page.evaluate(wk); snap("7g-wake-sent")
     if g[0] != "Wake sent" or not g[1]:
         fail("#313 sent state: %r" % g)
+    # #330: a red square X on the right of every row; asks first (names
+    # the Claude), busy at once, sends the name; a stopped row says so
+    # and offers Resume instead.
+    held2 = []
+    page.route("**/api/stop-one", lambda r: held2.append(r))
+    rs = """(() => {var b=document.querySelector('#cstat .cb[data-w=claude3] .rsb'),
+      r=b.getBoundingClientRect(),c=document.querySelector('#cstat .cb[data-w=claude3]').getBoundingClientRect();
+      return [b.textContent,r.width,r.height,c.right-r.right,
+      getComputedStyle(b).backgroundColor,document.querySelectorAll('#cstat .rsb').length,
+      b.disabled]})()"""
+    g = page.evaluate(rs); snap("7h-row-stop-button")
+    if g[0] != "X" or g[1] < 44 or g[2] < 44 or g[3] > 12 or g[4] == "rgba(0, 0, 0, 0)" or g[5] != 2:
+        fail("#330 row stop button: %r" % g)
+    seen2 = []
+    page.once("dialog", lambda d: (seen2.append(d.message), d.dismiss()))
+    page.click("#cstat .cb[data-w=claude3] .rsb"); page.wait_for_timeout(300)
+    if seen2 != ["Stop claude3 now?"] or held2:
+        fail("#330 cancel must do nothing: %r %r" % (seen2, held2))
+    page.once("dialog", lambda d: d.accept())
+    page.click("#cstat .cb[data-w=claude3] .rsb"); page.wait_for_timeout(100)
+    if not page.evaluate(rs)[6] or page.evaluate("document.querySelector('#cstat').getAttribute('aria-expanded')") != "true":
+        fail("#330 not busy at once (or tap folded the status area)")
+    for _ in range(20):
+        if held2:
+            break
+        page.wait_for_timeout(100)
+    if not held2 or '"name": "claude3"' not in held2[0].request.post_data.replace('":"', '": "'):
+        fail("#330 no stop request with the name: %r" % [h.request.post_data for h in held2])
+    held2.pop().fulfill(status=202, json={"ok": True})
+    def st4(r):
+        r.fulfill(json={"lines": [], "stop": {"on": False, "since": "", "state": "",
+                  "detail": "", "one": {"claude3": {"since": "12:41", "state": "stopped",
+                  "detail": ""}}}, "blocks": [
+            {"name": "claude", "task": "#313 review", "step": "Reading",
+             "idle": "", "at": "14:05"},
+            {"name": "claude3", "task": "", "step": "", "idle": "12:40",
+             "at": "12:40"}]})
+    page.route("**/api/status*", st4)
+    page.wait_for_selector("#cstat .cb[data-w=claude3] .rsb.res", timeout=15000)
+    g = page.evaluate("""[document.querySelector('#cstat .cb[data-w=claude3]').textContent,
+      document.querySelectorAll('#cstat .cb[data-w=claude3] .wkb').length]"""); snap("7i-row-stopped")
+    if "stopped since 12:41" not in g[0] or "Resume" not in g[0] or g[1] != 0:
+        fail("#330 stopped row: %r" % g)
+    page.unroute("**/api/status*", st4); page.unroute("**/api/stop-one")
     page.unroute("**/api/status*", st3); page.unroute("**/api/wake")
     # back to the real status (one busy block, no Wake), in place
     page.wait_for_selector("#cstat .wkb", state="detached", timeout=15000)

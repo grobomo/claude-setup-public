@@ -63,6 +63,11 @@ command -v flock >/dev/null 2>&1 || { log "ERROR flock not installed"; exit 1; }
 # removes it. Separate from PAUSE (maintenance never touches it).
 if [ -e "$STATE/STOP-ALL" ]; then log "STOP-ALL set; not starting"; exit 0; fi
 
+# Stop on my own row (#330): tools/stop-all-claude --only NAME; the
+# same name the app shows (CLAUDE_STATUS_NAME, else the login name).
+ME=${CLAUDE_STATUS_NAME:-$(id -un)}
+if [ -e "$STATE/STOP-ONE/$ME" ]; then log "stopped (STOP-ONE/$ME); not starting"; exit 0; fi
+
 # Paused (e.g. for updates): honored for PAUSE_MINS, then expires by
 # itself so a forgotten pause cannot stop work for good.
 PAUSE=$STATE/PAUSE

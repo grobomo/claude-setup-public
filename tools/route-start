@@ -236,6 +236,9 @@ def main(a):
     stop = os.path.join(os.environ.get("STATE_DIR") or STATE, "STOP-ALL")
     if os.path.exists(stop):  # #250: the real choke point
         die(f"STOP-ALL set ({stop}); not starting", 3)
+    one = os.path.join(os.environ.get("STATE_DIR") or STATE, "STOP-ONE", worker)
+    if os.path.exists(one):  # #330: Stop on this worker's row
+        die(f"{worker} is stopped ({one}); not starting", 3)
     issue = json.loads(gh("issue", "view", n, "-R", config("REPO"),
                           "--json", "title,body,labels,comments,state,author"))
     if issue.get("state") != "OPEN":

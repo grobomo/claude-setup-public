@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """stop-all-claude: stop every Claude on this server, or resume (#250).
 
-usage: stop-all-claude [--resume] [--by WHO]
+usage: stop-all-claude [--only NAME] [--resume] [--by WHO]
 
 Stop, in this order (so nothing restarts in between):
   1. write STATE/STOP-ALL (who, when). Every starter checks it and
@@ -27,10 +27,24 @@ start "resume", not counted toward MAX_STARTS), then (after a
 running ship ends, up to RESUME_WAIT, 3600 s) start
 claude-work.service once.
 
+--only NAME (#330): the same for ONE Claude. Writes STATE/STOP-ONE/NAME
+(who, when); the starters of that Claude check it (router assign, fix
+and review runs, route-start, start-claude-work). Worker: router
+--stop-one NAME, then check no "as-worker NAME route-N" is left; other
+Claudes keep running. The manager (NAME = MANAGER_NAME, else
+CLAUDE_STATUS_NAME, else the login name): wait for a running ship
+(never a half-publish), then kill the session as in step 4. A ship
+is not a worker's run, so a worker stop does not wait for it.
+Status: STATE/STOP-ONE/NAME.status (JSON). --only NAME --resume:
+remove its switch; the manager's session is started once (as above),
+a worker is picked up by the next router run. STOP-ALL is untouched.
+
 Env (tests): STATE_DIR, ROUTE_CMD, TMUX_SOCKET, WORK_SESSION,
-SYSTEMCTL, CLAUDE_LOCK, SHIP_WAIT, RESUME_WAIT, PROC (/proc), STEP_SLEEP.
+SYSTEMCTL, CLAUDE_LOCK, SHIP_WAIT, RESUME_WAIT, PROC (/proc), STEP_SLEEP,
+MANAGER_NAME.
 """
 import fcntl
+import getpass
 import json
 import os
 import re
@@ -58,8 +72,23 @@ def now():
     return time.strftime("%F %T %Z")
 
 
+ONE = None  # --only NAME: this Claude only (#330)
+
+
+def one_dir():
+    return os.path.join(STATE, "STOP-ONE")
+
+
+def switch():
+    return os.path.join(one_dir(), ONE) if ONE else STOP
+
+
 def status(state, detail, by=""):
+    global STATUS
     os.makedirs(STATE, exist_ok=True)
+    if ONE:
+        os.makedirs(one_dir(), exist_ok=True)
+        STATUS = switch() + ".status"
     d = {"state": state, "at": now(), "detail": detail}
     if by:
         d["by"] = by
@@ -87,7 +116,12 @@ def cmdlines():
 def leaders():
     # match the joined argv, not a pgrep -f pattern (that matches
     # its own shell, Lesson: pgrep self-match)
-    return [p for p, a in cmdlines() if LEADER_RX.search(" ".join(a))]
+    rx = re.compile(r"(^|/)as-worker\s+%s\b.*\broute-[0-9]+\b" % re.escape(ONE)) if ONE else LEADER_RX
+    return [p for p, a in cmdlines() if rx.search(" ".join(a))]
+
+
+def manager():
+    return env("MANAGER_NAME") or env("CLAUDE_STATUS_NAME") or getpass.getuser()
 
 
 def is_ship(a):
@@ -146,26 +180,31 @@ def wait_for(test, secs, step):
 
 def stop(by):
     step = float(env("STEP_SLEEP", "2"))
-    os.makedirs(STATE, exist_ok=True)
-    with open(STOP, "w") as f:
+    worker = bool(ONE) and ONE != manager()  # #330
+    os.makedirs(os.path.dirname(switch()), exist_ok=True)
+    with open(switch(), "w") as f:
         f.write(f"{now()} by {by}\n")
-    status("stopping", "switch set; stopping workers", by)
-    rc, out = run(shlex.split(env("ROUTE_CMD", os.path.join(HERE, "route-cards-to-workers")))
-                  + ["--stop-all"])
-    if out:
-        print(out)
-    if rc != 0:
-        status("failed", f"router --stop-all exit {rc}: {out[-200:]}", by)
-        return 1
-    if not wait_for(lambda: not leaders(), 10, step):
-        status("failed", f"worker leader(s) left: {leaders()}", by)
-        return 1
+    if not ONE or worker:
+        status("stopping", "switch set; stopping workers", by)
+        rc, out = run(shlex.split(env("ROUTE_CMD", os.path.join(HERE, "route-cards-to-workers")))
+                      + (["--stop-one", ONE] if ONE else ["--stop-all"]))
+        if out:
+            print(out)
+        if rc != 0:
+            status("failed", f"router stop exit {rc}: {out[-200:]}", by)
+            return 1
+        if not wait_for(lambda: not leaders(), 10, step):
+            status("failed", f"worker leader(s) left: {leaders()}", by)
+            return 1
+    if worker:  # a ship is not a worker's run: nothing to wait for
+        status("stopped", f"{ONE} stopped; tap Resume to start again", by)
+        return 0
     if ships():
         status("ship finishing", "workers stopped; waiting for the running ship", by)
         if not wait_for(lambda: not ships(), int(env("SHIP_WAIT", "600")), step):
             status("failed", "ship still running after SHIP_WAIT; Claude not stopped", by)
             return 1
-    if not os.path.exists(STOP):  # #275: Resume pressed meanwhile
+    if not os.path.exists(switch()):  # #275: Resume pressed meanwhile
         status("resumed", "Resume pressed during the wait; Claude kept", by)
         return 0
     # last status before the scope stop: if this tool runs inside
@@ -183,11 +222,14 @@ def stop(by):
 def resume(by):
     # #275: the switch goes at once (workers may start; a ship does
     # not touch them). Only starting my session waits for the ship.
-    for p in (STOP, os.path.join(STATE, "ALERT-claude-work")):
+    for p in (switch(), None if ONE else os.path.join(STATE, "ALERT-claude-work")):
         try:
             os.remove(p)
-        except FileNotFoundError:
+        except (FileNotFoundError, TypeError):
             pass
+    if ONE and ONE != manager():  # #330: the router starts it again
+        status("resumed", f"{ONE} may start again", by)
+        return 0
     if ships():
         status("resume queued", "switch removed, workers may start; "
                "Claude starts when the running ship ends", by)
@@ -214,6 +256,14 @@ def main(a):
             a = ["?"]
         else:
             by = a[i + 1]
+            a = a[:i] + a[i + 2:]
+    global ONE
+    if "--only" in a:  # #330
+        i = a.index("--only")
+        if i + 1 >= len(a) or not re.fullmatch(r"[a-z0-9_-]{1,20}", a[i + 1]):
+            a = ["?"]
+        else:
+            ONE = a[i + 1]
             a = a[:i] + a[i + 2:]
     if a == []:
         return stop(by)

@@ -1708,6 +1708,8 @@ def wake(name, now=None):
     now = time.time() if now is None else now
     if stop_state()["on"]:
         return 503, "paused (Stop all)"
+    if name in stop_state()["one"]:  # #330
+        return 503, "stopped (Stop on its row)"
     b = {x["name"]: x for x in status_blocks()}.get(name)
     if b is None:
         return 404, "unknown Claude"
@@ -1735,7 +1737,23 @@ def stop_state():
     """#250: {"on", "since" (HH:MM), "state", "detail"} from the
     STOP-ALL switch file and stop-all.status (tools/stop-all-claude)."""
     sw = os.path.join(STATE, "STOP-ALL")
-    out = {"on": os.path.exists(sw), "since": "", "state": "", "detail": ""}
+    out = {"on": os.path.exists(sw), "since": "", "state": "", "detail": "",
+           "one": {}}  # #330: {name: {"since", "state", "detail"}}
+    d = os.path.join(STATE, "STOP-ONE")
+    try:
+        names = sorted(n for n in os.listdir(d) if re.fullmatch(r"[a-z0-9_-]{1,20}", n))
+    except OSError:
+        names = []
+    for n in names:
+        o = out["one"][n] = {"since": "", "state": "", "detail": ""}
+        try:
+            o["since"] = time.strftime("%H:%M", time.localtime(os.path.getmtime(os.path.join(d, n))))
+            with open(os.path.join(d, n + ".status"), encoding="utf-8") as f:
+                j = json.load(f)
+            o["state"] = str(j.get("state", ""))[:40]
+            o["detail"] = str(j.get("detail", ""))[:200]
+        except (OSError, ValueError, AttributeError):
+            pass
     if out["on"]:
         try:
             out["since"] = time.strftime("%H:%M", time.localtime(os.path.getmtime(sw)))
@@ -1755,15 +1773,17 @@ STOP_TOOL = os.path.abspath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "stop-all-claude"))
 
 
-def start_stop_all(resume):
+def start_stop_all(resume, only=""):
     """#250: run tools/stop-all-claude detached, in its own systemd
     unit (outside this service's cgroup and MemoryMax). No waiting."""
     cmd = shlex.split(os.environ.get("STOP_ALL_CMD") or (
         "systemd-run --user --collect --quiet --unit=stop-all-claude-%d %s"
         % (int(time.time()), shlex.quote(STOP_TOOL))))
-    cmd += (["--resume"] if resume else []) + ["--by", "phone"]
+    cmd += (["--only", only] if only else []) + (["--resume"] if resume else []) + ["--by", "phone"]
+    # the tool decides "manager or worker" with the app's own rule (#330)
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
+                     stderr=subprocess.DEVNULL, start_new_session=True,
+                     env={**os.environ, "MANAGER_NAME": manager_name()})
 
 
 def status_lines(blocks=None):
@@ -2439,7 +2459,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
 #usage{display:block;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:0}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
-#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}
+#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#cstat .rsb{float:right;margin-left:.5em;min-width:44px;min-height:44px;padding:0 .5em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em;font-weight:bold}#cstat .rsb.res{background:var(--yes);padding:0 1em}#cstat .rsb.busy{animation:pinb .6s ease-in-out infinite alternate}#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],#cstat .cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
@@ -2516,9 +2536,17 @@ function stopbar(S,st){var b=el("div","",""),on=st&&st.on,t=on?"Paused since "+s
 var WK={};function wakeb(n){var k=el("button","wkb","Wake");function set(t,b){k.textContent=t;k.disabled=b}if(WK[n]>Date.now())set("Wake sent",true);
  k.onclick=function(e){e.stopPropagation();if(k.disabled)return;set("Waking...",true);k.classList.add("busy");
  fetch("api/wake",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){k.classList.remove("busy");if(!r.ok)throw r.status;WK[n]=Date.now()+60000;set("Wake sent",true)}).catch(function(x){k.classList.remove("busy");set("Failed ("+x+"), retry",false)})};return k}
+// #330: Stop on a Claude's row (red square, white X). Asks first, busy at
+// once (ux #145), then polls like Stop all. A stopped row shows
+// "stopped" and a Resume instead. Hidden while Stop all is on.
+function rowstop(n,one){var on=!!one,k=el("button",on?"rsb res":"rsb",on?"Resume":"X");k.title=on?"Resume "+n:"Stop "+n;k.setAttribute("aria-label",k.title);
+ k.onclick=function(e){e.stopPropagation();if(k.disabled)return;if(!on&&!confirm("Stop "+(n=="claude"?"Manager":n)+" now?"))return;k.disabled=true;k.classList.add("busy");if(on)k.textContent="Resuming...";
+ fetch(on?"api/resume-one":"api/stop-one",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){if(!r.ok)throw r.status;var c=0,i=setInterval(function(){CSK="";cstat();if(++c>=40)clearInterval(i)},3000)}).catch(function(x){k.disabled=false;k.classList.remove("busy");k.textContent="Failed ("+x+")"})};return k}
 var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],k=JSON.stringify([B,d.stop]),S=$("cstat");if(k==CSK&&(!B.length||S.querySelector(".cb")))return;CSK=k;S.textContent="";var SS=$("stopslot");SS.textContent="";if(T)stopbar(SS,d.stop);
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
- if(b.idle){r(nm+": idle since "+b.idle);if(T)c.lastChild.appendChild(wakeb(b.name))}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step)}S.appendChild(c)});
+ var one=(d.stop&&d.stop.one||{})[b.name];
+ if(one){r(nm+": stopped since "+one.since+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
+ else if(b.idle){r(nm+": idle since "+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}S.appendChild(c)});
  if(B.length){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){})}
 function cfold(){var S=$("cstat");if(!S.querySelector(".cb"))return;S.setAttribute("aria-expanded",S.classList.toggle("open"))}
 $("cstat").onclick=cfold;$("cstat").onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();cfold()}}
@@ -3516,7 +3544,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/focus",
-                             "/api/stop-all", "/api/resume", "/api/browser-tap",
+                             "/api/stop-all", "/api/resume", "/api/stop-one", "/api/resume-one", "/api/browser-tap",
                              "/api/browser-keys", "/api/lookup", "/api/wake"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
@@ -3552,6 +3580,13 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(200, '{"ok":true}')
         if self.path in ("/api/stop-all", "/api/resume"):  # #250
             start_stop_all(self.path == "/api/resume")
+            return self.out(202, '{"ok":true}')
+        if self.path in ("/api/stop-one", "/api/resume-one"):  # #330
+            name = str(d.get("name", ""))[:20]
+            if name not in {x["name"] for x in status_blocks()} or not re.fullmatch(r"[a-z0-9_-]{1,20}", name):
+                return self.out(404, '{"error":"unknown Claude"}')
+            self.audit(f"{self.path[5:]} {name}")
+            start_stop_all(self.path == "/api/resume-one", name)
             return self.out(202, '{"ok":true}')
         if self.path == "/api/wake":  # #313: one-tap Wake
             name = str(d.get("name", ""))[:20]
