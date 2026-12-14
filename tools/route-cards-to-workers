@@ -377,6 +377,7 @@ class Router:
         self.rcs = {}  # card -> exit code of a remote run that ended
         self.down = set()  # hosts reported unreachable (stop-all exit code)
         self.freed = set()  # not re-routed in the same run
+        self.deferred = {}  # worker -> (card, pr, x): fix skipped as busy
         self.adopted = set()  # open PR found: review row, not a failed start
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
         self.waiting = []  # #312: worker PRs waiting for my review
@@ -696,6 +697,9 @@ class Router:
         if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                           (worker,)).fetchone():  # #275: one process per worker
             print(f"#{card} {worker}: PR needs a fix; worker busy, next run")
+            # its running card may end later in this same check():
+            # assign() then runs this fix before any new card
+            self.deferred.setdefault(worker, (card, p, x))
             return
         if not self.room(worker):
             print(f"#{card} {worker}: PR needs a fix; {self.where(worker)} down or full, next run")
@@ -858,6 +862,11 @@ class Router:
             v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
                 continue
+            if w in self.deferred:  # a fix on its own PR beats a new card
+                self.fix(self.deferred[w][0], w, self.deferred[w][1], now, self.deferred[w][2])
+                if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
+                                  (w,)).fetchone():
+                    continue
             if worker_stopped(w):  # #330: Stop on its row
                 print(f"{w}: stopped (STOP-ONE), no new card")
                 v["state"] = "stopped"
