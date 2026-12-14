@@ -61,7 +61,7 @@ sudo -iu claude start-work
 It runs `start-claude-work.sh --by-hand`: same lock, same tmux
 session `work`, then attaches. The next watchdog tick sees it as
 running; if it dies, the watchdog restarts it (the lock frees itself
-when the process ends: flock(1)). Back-off does not block a hand
+when `cl` ends, even if a tool child of Claude is left running: flock(1), #306). Back-off does not block a hand
 start. Installed into `~/.local/bin` by the installer.
 
 You stay attached

@@ -23,6 +23,8 @@ cat > "$CLAUDE_BIN" <<'EOF'
 #!/usr/bin/env bash
 # fake claude: "sleep N" runs N seconds, anything else exits at once
 [ "${1:-}" = sleep ] && exec -a "$0-sleeping" sleep "$2"
+# "leak": leaves a tool child running after Claude exits (#306)
+[ "${1:-}" = leak ] && { ( exec -a "$0-orphan" sleep "$2" ) >/dev/null 2>&1 & exit 0; }
 echo "fake claude ran: $*"
 EOF
 chmod +x "$CLAUDE_BIN"
@@ -62,12 +64,19 @@ pkill -9 -f "$T/fake-claude" 2>/dev/null; sleep 1
 "$TOOLS/claude-unattended" hi >/dev/null 2>&1; rc=$?
 check "6 lock is free after kill -9 of holder" '[ $rc -eq 0 ]'
 
-# 7. SSH drop: the wrapper dies but Claude lives on -> lock must still be held.
+# 7. (#306) The lock follows cl, not Claude: after kill -9 of cl the lock is free.
 "$TOOLS/cl" sleep 20 >/dev/null 2>&1 & W=$!; sleep 1
 kill -9 "$W"; sleep 1
-"$TOOLS/claude-unattended" hi >/dev/null 2>&1; rc=$?
-check "7 lock held by Claude itself after its wrapper dies" '[ $rc -eq 75 ]'
+check "7 lock is free after kill -9 of the wrapper (cl holds it)" 'flock -n "$CLAUDE_LOCK" true'
 cleanup; wait 2>/dev/null
+
+# 7b (#306). A tool child that outlives Claude must not keep the lock
+# (the watchdog would see "running" forever). cl holds the lock itself and
+# closes fd 9 for Claude and its children.
+"$TOOLS/cl" leak 20 >/dev/null 2>&1; sleep 1
+pgrep -f "$T/fake-claude-orphan" >/dev/null || echo "      (setup problem: orphan not running)"
+check "7b orphan child of an exited Claude does not hold the lock" 'flock -n "$CLAUDE_LOCK" true'
+pkill -f "$T/fake-claude-orphan" 2>/dev/null; cleanup; wait 2>/dev/null
 
 # 8. Refusal names the tmux session (holder's ancestor = pane pid = this shell).
 "$TOOLS/cl" sleep 20 >/dev/null 2>&1 & sleep 1
