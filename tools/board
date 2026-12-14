@@ -59,7 +59,7 @@ Statuses (#141, decision 0041): Now, Queued, "Waiting on user", Verify
 Queued is one list for all waiting work, ordered by priority. The old
 names Inbox, Next, Backlog and a card with no Status all read as Queued.
 Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file),
-BOARD_AS (#412: speaker tag on new issues, L1..L4),
+BOARD_AS (#412: speaker tag on new issues, L1..L4; `board tag` prints it, #414),
 BOARD_NOW (command printing "N NAME" lines, #219; default
 record-claude-status.py --now), CLAUDE_STATUS_DIRS (else the same key
 in the config), BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
@@ -927,6 +927,9 @@ def main(a):
     if cmd == "qa-noted" and len(a) == 2 and a[1].lstrip("#").isdigit():
         qa_noted(a[1].lstrip("#"), time.time())
         print(f"#{a[1].lstrip('#')}: status note recorded")
+        return 0
+    if cmd == "tag" and len(a) == 1:  # #414: scripts prefix issue bodies
+        print(issue_tag())
         return 0
     b = Board()
     if cmd == "now" and len(a) == 2:

@@ -49,8 +49,9 @@ box "STEP 1 of 3: LABELS AND ISSUE"
 N=$("$GH" api "repos/$REPO/issues?labels=heartbeat&state=open&per_page=10" \
   --jq '[.[] | select(.author_association == "OWNER")][0].number // empty')
 if [ -z "$N" ]; then
+  TAG=$("$HERE/../../../tools/board" tag 2>/dev/null) || TAG="[L4]"  # #414: tag on its own line below (parsed by line)
   U=$("$GH" issue create -R "$REPO" -l heartbeat \
-    -t "Server heartbeat" -b "last-seen-epoch: 0")
+    -t "Server heartbeat" -b "$(printf '%s\nlast-seen-epoch: 0' "$TAG")")
   N=${U##*/}
 fi
 echo "heartbeat issue: #$N"

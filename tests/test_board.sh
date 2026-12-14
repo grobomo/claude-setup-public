@@ -356,6 +356,13 @@ out=$(BOARD_AS=L2 $B add Queued "T2" 2>&1)
 check "51 BOARD_AS=L2 and no body: [L2] (added by Claude)" 'calls | grep "^issue create" | tail -1 | grep -q -- "--body \[L2\] (added by Claude)"'
 out=$(BOARD_AS=L9 CLAUDE_AGENT=claude $B add Queued "T4" 2>&1)
 check "52 bad BOARD_AS ignored: manager [L4]" 'calls | grep "^issue create" | tail -1 | grep -q -- "--body \[L4\] (added"'
+# #414: `board tag` prints the tag scripts put on issue bodies (no gh, no config)
+out=$(CLAUDE_AGENT=claude4 $B tag 2>&1)
+check "53 tag as claude4: [L3 claude4]" '[ "$out" = "[L3 claude4]" ]'
+out=$(BOARD_AS=L2 $B tag 2>&1)
+check "54 tag with BOARD_AS=L2: [L2]" '[ "$out" = "[L2]" ]'
+out=$($B tag extra 2>&1); rc=$?
+check "55 tag with an extra argument: usage, rc 2" '[ $rc -eq 2 ]'
 out=$($B add Queued "t" --label 2>&1); rc=$?
 check "49 add --label without a value: usage, no issue" '[ $rc -ne 0 ] && ! calls | grep "^issue create" | tail -1 | grep -q -- "--title t "'
 # #347: snapshot keeps the worker-ok tag through add and moves

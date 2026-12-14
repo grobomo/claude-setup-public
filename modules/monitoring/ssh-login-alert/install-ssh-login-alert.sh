@@ -42,8 +42,9 @@ box "STEP 1 of 3: LABEL AND ISSUE"
 N=$("$GH" api "repos/$REPO/issues?labels=ssh-login&state=open&per_page=10" \
   --jq '[.[] | select(.author_association == "OWNER")][0].number // empty')
 if [ -z "$N" ]; then
+  TAG=$("$HERE/../../../tools/board" tag 2>/dev/null) || TAG="[L4]"  # #414
   U=$("$GH" issue create -R "$REPO" -l ssh-login -t "SSH logins" \
-    -b "[claude] The server comments here on every successful SSH login (modules/monitoring/ssh-login-alert).")
+    -b "$TAG [claude] The server comments here on every successful SSH login (modules/monitoring/ssh-login-alert).")
   N=${U##*/}
 fi
 echo "alert issue: #$N"

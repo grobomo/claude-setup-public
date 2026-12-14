@@ -87,7 +87,9 @@ for f in "$AD"/*.md; do
   # second issue for the same window)
   url=$(cat "$f.issue" 2>/dev/null || true)
   if [ -z "$url" ]; then
-    url=$(gh issue create -R "$REPO" --title "$title" --label sudo-window --body-file "$TMP/body.md") \
+    tag=$("$(dirname "$0")/../../../tools/board" tag 2>/dev/null) || tag="[L4]"  # #414
+    { printf "%s " "$tag"; cat "$TMP/body.md"; } > "$TMP/body.tagged"
+    url=$(gh issue create -R "$REPO" --title "$title" --label sudo-window --body-file "$TMP/body.tagged") \
       || { log "ERROR: could not create the issue for $ts (will retry)"; rc=1; continue; }
     echo "$url" > "$f.issue"
   fi
