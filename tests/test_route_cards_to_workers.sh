@@ -332,8 +332,8 @@ pr5 OPEN h1 ""; r; pr5 OPEN h1 "ci: build"; : >"$T/log"; r
 chk "G21 worker busy -> fix waits, no 2nd process" '[[ $OUT == *"worker busy"* ]] && [[ $LOG != *"--fix"* ]] && [[ $(rows) == *"9:claude2:running"* ]]'
 
 # V: shadow auto-review of a green worker PR (plan step 3b-0)
-# called only inside chk strings (eval): SC2317
-# shellcheck disable=SC2317
+# called only inside chk strings (eval): SC2317, SC2329 (newer shellcheck)
+# shellcheck disable=SC2317,SC2329
 rv() { python3 -I -c 'import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 print(" ".join("%s:%s:%s:%s"%r for r in c.execute("select pr,head,rc,verdict from reviews order by at")))' "$T/routes.db"; }
