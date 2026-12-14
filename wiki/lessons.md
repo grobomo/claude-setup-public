@@ -2732,3 +2732,5 @@ A check that decides "may this PR merge itself" must read its rules from main, n
 
 ### Lesson (#260): measure rules before pruning
 Count bytes (`wc -c`) of every always-loaded file first. Most of the weight sat in files a worker cannot edit (global rules, protected stop rules), so a worker PR can only trim the repo file and write proposals.
+
+**Lesson: a guard on one write path is only as good as the list of write paths (#274).** The bare-@mention guard covered `say` and `done`, but `remind` also queues its text for GitHub and skipped it. Check: grep for the sink (here `INSERT INTO outbox`), not the command names, and confirm each hit calls the guard. Second gotcha: a lookbehind that excludes a backtick looked like "skip code", but real code spans were already stripped; a leftover backtick is unclosed, so literal text (CommonMark), and the mention after it still notifies. Fail closed: a false refusal costs a rewrite, a false pass pings a stranger.
