@@ -34,9 +34,12 @@ q 1 0 no 9
 out=$(sh "$S" 2>&1); rc=$?
 check "2b board snapshot written (for the Stop judge)" 'grep -q "#1 \[Now\] card one" "$STATE_DIR/board-snapshot.txt"'
 n1=$(wc -l < "$T/listcalls"); sh "$S" >/dev/null 2>&1; n2=$(wc -l < "$T/listcalls")
-touch -d '20 minutes ago' "$STATE_DIR/board-snapshot.txt"; sh "$S" >/dev/null 2>&1; n3=$(wc -l < "$T/listcalls")
+touch -d '20 minutes ago' "$STATE_DIR/board-snapshot.full"; sh "$S" >/dev/null 2>&1; n3=$(wc -l < "$T/listcalls")
 check "2c snapshot fresh: board not asked again; 20 min old: refreshed" '[ "$n1" = 1 ] && [ "$n2" = 1 ] && [ "$n3" = 2 ]'
-check "2d #219: sync-now runs right before each refresh, not on fresh runs" '[ "$(tr "\n" " " < "$T/order")" = "sync list sync list " ]'
+touch "$STATE_DIR/board-snapshot.txt"; touch -d '20 minutes ago' "$STATE_DIR/board-snapshot.full"
+sh "$S" >/dev/null 2>&1; n4=$(wc -l < "$T/listcalls")
+check "2e #363: a move-touched snapshot still gets the full list after 15 min" '[ "$n4" = 3 ]'
+check "2d #219: sync-now runs right before each refresh, not on fresh runs" '[ "$(tr "\n" " " < "$T/order")" = "sync list sync list sync list " ]'
 check "2 not idle (Claude working): no wake" '[ $rc -eq 0 ] && ! typed | grep -q "Secretary"'
 
 echo "WAITING: user answers" > "$IDLE"; rm -f "$T/secst"
