@@ -1,0 +1,19 @@
+# Remote Claude workers on a fleet server (#319, plan
+# wiki/plans/vps2-workers.md). Empty key file or empty worker
+# list = role skips. Set both in the private inventory.
+# Worker accounts (no wheel, home 700, linger). Names only.
+vps_remote_workers: []
+# Control account: one forced-command key, no password.
+vps_worker_ctl_user: ctl
+# Public key of the control key (file on the CONTROL machine).
+vps_worker_ctl_pubkey_file: ""
+# Per worker user slice (MemoryHigh throttles, Max kills).
+# 955 MB server: one worker at 450M/600M (plan point 7).
+vps_worker_memory_high: 450M
+vps_worker_memory_max: 600M
+# Distro packages only (no EPEL): gh goes in per worker as the
+# hash-checked release binary (wiki/inventory/dependencies.md).
+vps_worker_packages: [git, tmux, acl]
+# Fixed paths: worker-ctl has them built in (no overrides).
+vps_worker_libexec: /usr/local/libexec/claude-setup
+vps_worker_allow_file: /etc/claude-setup/workers.allow

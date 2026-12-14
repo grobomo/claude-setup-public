@@ -7,6 +7,7 @@
 #   FLEET_KNOWN_HOSTS    pinned host keys (known_hosts)      required
 #   FLEET_SSH_KEY        admin private key (step c)          required
 #   FLEET_CLAUDE_RO_PUB  claude-ro public key                optional
+#   FLEET_WORKER_CTL_PUB worker control key (#319)           optional
 #   FLEET_LOG_CA_CERT    log CA cert (PEM), tag log_forward  optional
 #   FLEET_LOG_CA_KEY     log CA key (PEM); both or neither   optional
 # Run choices (workflow inputs; validated, never eval'd):
@@ -97,6 +98,10 @@ EXTRA=""
 if [ -n "${FLEET_CLAUDE_RO_PUB:-}" ]; then
     printf '%s\n' "$FLEET_CLAUDE_RO_PUB" > "$D/claude_ro.pub"
     EXTRA="vps_claude_ro_pubkey_file=$D/claude_ro.pub"
+fi
+if [ -n "${FLEET_WORKER_CTL_PUB:-}" ]; then
+    printf '%s\n' "$FLEET_WORKER_CTL_PUB" > "$D/worker_ctl.pub"
+    EXTRA="${EXTRA:+$EXTRA }vps_worker_ctl_pubkey_file=$D/worker_ctl.pub"
 fi
 LOGCA=""
 if [ -n "${FLEET_LOG_CA_KEY:-}" ]; then

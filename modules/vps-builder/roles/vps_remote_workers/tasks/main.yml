@@ -1,0 +1,7 @@
+# Skip the whole role unless both key and workers are set
+# (meta: end_role needs ansible-core 2.18; we run 2.16).
+- name: Remote workers (needs key file and worker list)
+  ansible.builtin.include_tasks: workers.yml
+  when:
+    - vps_worker_ctl_pubkey_file | length > 0
+    - vps_remote_workers | length > 0

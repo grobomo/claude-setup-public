@@ -58,6 +58,17 @@ grep -qx vps2 "$T/args" && ok || bad "limit missing"
 grep -q '^vps_claude_ro_pubkey_file=.*/claude_ro.pub$' "$T/args" && ok ||
     bad "ro key var missing"
 
+# 2a. Worker control key (#319): alone, and with the ro key
+# (one -e "k=v k=v", which ansible splits on spaces).
+rc=$(FLEET_WORKER_CTL_PUB="ssh-ed25519 AAAA ctl" run)
+[ "$rc" = 0 ] && ok || bad "ctl key rc=$rc"
+grep -q '^vps_worker_ctl_pubkey_file=.*/worker_ctl.pub$' "$T/args" &&
+    ok || bad "ctl key var missing"
+rc=$(FLEET_CLAUDE_RO_PUB="ssh-ed25519 AAAA ro" FLEET_WORKER_CTL_PUB="ssh-ed25519 AAAA ctl" run)
+grep -q '^vps_claude_ro_pubkey_file=[^ ]*/claude_ro.pub vps_worker_ctl_pubkey_file=[^ ]*/worker_ctl.pub$' "$T/args" &&
+    ok || bad "ro + ctl vars not one -e"
+grep -q 'AAAA ctl' "$T/args" && bad "ctl key on command line" || ok
+
 # 2b. Log CA: files passed by path (never the key text), mode 600.
 sed -i '/^exit/i for a in "$@"; do case $a in vps_log_ca_key_src=*)\
   stat -c %a "${a#*=}" > "$OUT/ca_mode"; cat "${a#*=}" > "$OUT/ca_key";; esac; done' "$T/fake"
