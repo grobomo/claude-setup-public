@@ -1350,5 +1350,8 @@ check "MEM1 memory and restart guards pass (#336, tests/test_comms_app_memory.sh
 out=$(bash "$(dirname "$0")/test_comms_app_login.sh" 2>&1)
 check "LG1 login gate tests pass (#261, tests/test_comms_app_login.sh)" '[ "${out##*failed }" = 0 ]'
 
+out=$(python3 -I "$(dirname "$0")/test_issue_route.py" 2>&1)
+check "IR1 issue route fetched once, before page.route (#378, tests/test_issue_route.py)" '[ "${out##*failed }" = 0 ]'
+
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
