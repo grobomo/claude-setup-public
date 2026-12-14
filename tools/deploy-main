@@ -75,7 +75,7 @@ $(printf -- '- %s\n' "$root")"
   if [ -n "${CARD_CMD:-}" ]; then "$CARD_CMD" "$title" "$body"
   elif [ -n "$CARD_REPO" ]; then
     tag=$("$(dirname "$0")/board" tag 2>/dev/null) || tag="[L4]"  # #414
-    gh issue create -R "$CARD_REPO" --title "$title" --body "$tag $body" >/dev/null
+    gh issue create -R "$CARD_REPO" --title "$title" --body "$tag $(python3 -I "$(dirname "$0")/link_paths.py" <<<"$body")" >/dev/null
   else false; fi
   # shellcheck disable=SC2181  # status of the if-chain above
   if [ $? = 0 ]; then echo "$setid" >>"$CARDED"

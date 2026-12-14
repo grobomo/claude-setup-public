@@ -11,6 +11,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 export BOARD_SNAPSHOT=$T/snap; echo '#7 [Queued] old card' > "$T/snap"
 export BOARD_QA=$T/qa.tsv BOARD_PRIOR=$T/prior.json
+export LINK_REPO=  # #418: no links unless a test asks
 export CLAUDE_AGENT=claude  # #107: not the login name of the test runner
 export SECRETARY_DB=$T/none.db BOARD_CONFIG=$T/board.env GH=$T/gh STATE=$T/state.json BOARD_SEEN=$T/seen.json
 pass=0; fail=0
@@ -412,5 +413,14 @@ check "K5 after: hook no longer lists #91 (#410)" '[[ " $(hook_mine) " != *" #91
 $B block 91 "again" >/dev/null 2>&1
 check "K6 block twice: one {blocked} tag" '[ "$(grep "^#91 " "$T/snap" | grep -o "{blocked}" | wc -l)" = 1 ]'
 check "K7 other snapshot lines unchanged" '[ -n "$others" ] && [ "$(grep -v "^#91 " "$T/snap")" = "$others" ]'
+# #418: card bodies get the same path links as secretary comments
+out=$(LINK_REPO=O/P $B add Queued "L1" "see wiki/lessons.md and \`tools/board\` now" 2>&1)
+check "56 add: wiki/ and tools/ paths in the body become links" 'calls | grep "^issue create" | tail -1 | grep -qF -- "[wiki/lessons.md](https://github.com/O/P/blob/main/wiki/lessons.md) and [\`tools/board\`](https://github.com/O/P/blob/main/tools/board) now"'
+out=$(LINK_REPO=O/P $B add Queued "L2" "no such wiki/nope.md here" 2>&1)
+check "57 add: a path that is not in the checkout stays plain" 'calls | grep "^issue create" | tail -1 | grep -qF -- "--body [L4] no such wiki/nope.md here"'
+out=$($B add Queued "L3" "see wiki/lessons.md" 2>&1)
+check "58 add: LINK_REPO empty -> body unchanged" 'calls | grep "^issue create" | tail -1 | grep -qF -- "--body [L4] see wiki/lessons.md"'
+out=$(echo "see wiki/lessons.md" | LINK_REPO=O/P python3 -I "$ROOT/tools/link_paths.py")
+check "59 link_paths filter (deploy-main uses it)" '[ "$out" = "see [wiki/lessons.md](https://github.com/O/P/blob/main/wiki/lessons.md)" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
