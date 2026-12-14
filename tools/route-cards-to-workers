@@ -60,7 +60,10 @@ exits quietly, flock):
 --stop-one NAME (#330): the same for one worker. While STATE/STOP-ONE/NAME
 exists, that worker gets no start, fix run or review.
 
---stop-all: stop every worker, remove status lines, free all rows
+--stop-all: save each running worker's work (ROUTE_SAVE_CMD: WIP
+   commit + push of its claudeN/CARD-* branch, 20 s at most, a failure
+   never blocks the stop, #326), stop every worker, remove status lines,
+   free all rows; each worker's result is also a line in claude-work.log
    (undo: unset ROUTE_ENABLED first, then run this).
 A route is pid + start time (/proc/PID/stat field 22), so a reused
 pid never counts as the worker.
@@ -97,6 +100,8 @@ Env (tests and config):
                   "PID STARTTIME" (tools/route-start)
   ROUTE_STOP_CMD  WORKER CARD PID STARTTIME -> stops its process
                   group (tools/route-stop)
+  ROUTE_SAVE_CMD  WORKER CARD -> saves the worker's work before a
+                  stop-all (tools/save-worker-wip); prints one line
   ROUTE_ACT_CMD   ACTION CARD [ARG] -> board/GitHub side effects
                   (tools/route-act): note, ask, move, now,
                   status, release, unlabel
@@ -208,6 +213,17 @@ def untriaged(cards, now, dry):
         except OSError as e:
             print(f"untriaged-seen not written: {e}")
     return out
+
+
+def journal(msg):
+    """#326: one line in claude-work.log (stop-all.status is overwritten
+    by resume, so this is the lasting record). Never raises."""
+    p = os.path.join(env("STATE_DIR", STATE), "claude-work.log")
+    try:
+        with open(p, "a") as f:
+            f.write(f"{time.strftime('%F %T')} {msg}\n")
+    except OSError as e:
+        print(f"journal not written: {e}")
 
 
 def stop_file():
@@ -554,6 +570,19 @@ class Router:
             return False
         return self.running_on(h) < self.maxc.get(h, 1)
 
+    def save_wip(self, worker, card, pid, st):
+        """#326: commit + push the worker's branch before it is killed.
+        Never raises: a failed save must not keep the worker running."""
+        if not alive(pid, st):
+            return "not running"
+        try:
+            out = run(env("ROUTE_SAVE_CMD", os.path.join(HERE, "save-worker-wip")),
+                      worker, card).strip()
+            return (out.splitlines() or ["saved"])[-1][:200]
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"  WARNING: work not saved, stopping anyway: {e}")
+            return f"NOT SAVED ({str(e)[:120]})"
+
     def free(self, card, worker):
         self.freed.add(card)
         self.act("release", card, worker)
@@ -873,13 +902,15 @@ class Router:
                 continue
             if h and not pid and (self.rs[h].get(worker) or {}).get(card):  # unanswered start
                 pid, st = self.rs[h][worker][card]["pid"], self.rs[h][worker][card]["start"]
-            print(f"#{card} {worker}: {'stop-one' if only else 'stop-all'} -> stop, free")
+            print(f"#{card} {worker}: {'stop-one' if only else 'stop-all'} -> save, stop, free")
+            res = "remote: not saved" if h else self.save_wip(worker, card, pid, st)  # #326
             try:
                 self.stop(worker, card, pid, st)
             except HostDown as e:
                 print(f"  NOT stopped: {e}; row kept")
                 ok = False
                 continue
+            journal(f"stop-all: #{card} {worker} stopped; work: {res}")
             self.free(card, worker)
         self.sweep()
         self.sweep_remote()
