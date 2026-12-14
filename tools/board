@@ -299,7 +299,8 @@ class Board:
         if name == "Done":
             gh("issue", "close", "-R", self.c["REPO"], url)
         print(f"{name}: #{url.rsplit('/', 1)[-1]} {title}")
-        snapshot_set(url.rsplit('/', 1)[-1], name, title)
+        snapshot_set(url.rsplit('/', 1)[-1], name, title,
+                     worker=WORKER_LABEL in labels)
 
     def adopt(self, number):
         """Put an existing issue on the board (Queued) unless it is there."""
@@ -610,7 +611,7 @@ def prior_drop(number):
         prior_save(d)
 
 
-def snapshot_set(number, status, title=None):
+def snapshot_set(number, status, title=None, worker=None):
     """Keep board-snapshot.txt current after Claude's own move/add, so the
     Stop hook (which reads only the snapshot) sees it at once. Updates an
     existing file only (BOARD_SNAPSHOT, default state dir); never fails."""
@@ -626,9 +627,14 @@ def snapshot_set(number, status, title=None):
         # #307: drop the tags; a stale worker-ok tag would hide a card from the hook
         # #297: also drop the {owner} tag (the owner may change with the move)
         title = re.sub(r"( \{[^{}\s]+\})+$", "", old[0].split("] ", 1)[-1])
+    if worker is None:
+        # #347: a move keeps the card's labels, so keep its worker-ok tag;
+        # dropping it made the Stop hook claim worker cards for 15 min
+        # (until the wake timer's full `list`) after every router move
+        worker = bool(old) and old[0].endswith(" " + WORKER_TAG)
     lines = [l for l in lines if l.split(" ", 1)[0] != f"#{number}"]
     if status in SNAP_STATUSES and title is not None:
-        lines.append(f"#{number} [{status}] {title}")
+        lines.append(f"#{number} [{status}] {title}" + (" " + WORKER_TAG if worker else ""))
     try:
         with open(path + ".tmp", "w") as f:
             f.write("\n".join(lines) + ("\n" if lines else ""))
