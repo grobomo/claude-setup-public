@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""select-ci-jobs: which test-modules jobs does a change need? (#256)
+
+  git diff --name-only --no-renames BASE...HEAD \\
+    | select-ci-jobs WORKFLOW.yml
+
+Prints one line for $GITHUB_OUTPUT use:
+  jobs=["shellcheck","secretary"]   run only these
+  jobs=["*"]                        run every job
+
+How a job's paths are found (no hand-kept list that can rot):
+  1. every modules/A/B, tests/... and tools/... path named in the
+     job's own YAML text;
+  2. the same kinds of paths named inside those test files (one
+     level), so a test's helper tools count too.
+A changed file matches a job when it starts with one of its paths.
+
+Fail OPEN (run everything), because a skipped job looks green:
+  - a changed file that no job claims,
+  - the workflow file or this tool changed,
+  - no changed files at all, or any error here.
+Files outside the workflow's on.push.paths are ignored first
+(a wiki/ lesson must not force a full run).
+Exit is always 0 so a bug here cannot skip the tests.
+"""
+import json
+import os
+import re
+import sys
+
+ALL = ["*"]
+# modules/A/B (a module dir), or a tests/ or tools/ file.
+PATH_RE = re.compile(
+    r"(?<![\w./-])(modules/[\w.-]+(?:/[\w.-]+)?|tests/[\w./-]+"
+    r"|tools/[\w.-]+)")
+JOB_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
+SELF = "tools/select-ci-jobs"
+
+
+def job_blocks(text):
+    """Map job name -> its YAML text (2-space job keys under jobs:)."""
+    jobs, name, buf, inside = {}, None, [], False
+    for line in text.splitlines():
+        if line.startswith("jobs:"):
+            inside = True
+            continue
+        if not inside:
+            continue
+        if line and not line.startswith(" ") and not line.startswith("#"):
+            break  # next top-level key
+        m = JOB_RE.match(line)
+        if m:
+            if name:
+                jobs[name] = "\n".join(buf)
+            name, buf = m.group(1), []
+        elif name:
+            buf.append(line)
+    if name:
+        jobs[name] = "\n".join(buf)
+    return jobs
+
+
+def module_dir(p, root):
+    """The module a modules/ path belongs to. modules/A with its own
+    README.md is a module; else A is a group and B is the module."""
+    parts = p.split("/")
+    if os.path.isfile(os.path.join(root, "modules", parts[1], "README.md")):
+        return "/".join(parts[:2])
+    return "/".join(parts[:3])
+
+
+def paths_in(text, root):
+    out = set()
+    for p in PATH_RE.findall(text):
+        p = p.rstrip(".")
+        if p.startswith("modules/"):
+            p = module_dir(p, root)  # whole module dir
+        else:
+            p = p.split("*")[0]  # a glob: keep its prefix
+        out.add(p)
+    return out
+
+
+def job_paths(body, root):
+    own = paths_in(body, root)
+    found = set(own)
+    for p in own:
+        f = os.path.join(root, p)
+        if os.path.isfile(f):
+            try:
+                with open(f, errors="replace") as fh:
+                    found |= paths_in(fh.read(), root)
+            except OSError:
+                pass
+    # A module dir also covers its tests; a bare prefix like
+    # "tests/" from a glob is too wide to mean anything: drop it.
+    return {p for p in found if p not in ("tests/", "tools/")}
+
+
+def matches(path, prefix):
+    if prefix.endswith("/"):
+        return path.startswith(prefix)
+    return path == prefix or path.startswith(prefix + "/")
+
+
+def trigger_paths(text):
+    """The on.push.paths list as prefixes, or None if not found."""
+    m = re.search(r"^\s+paths:\s*\[(.*)\]\s*$", text, re.M)
+    if not m:
+        return None
+    return [g.split("*")[0] for g in re.findall(r'"([^"]+)"', m.group(1))]
+
+
+def select(workflow_path, changed, root):
+    wf_rel = os.path.relpath(workflow_path, root)
+    if not changed or wf_rel in changed or SELF in changed:
+        return ALL
+    with open(workflow_path) as fh:
+        text = fh.read()
+    trig = trigger_paths(text)
+    if trig is not None:
+        # Files the workflow does not watch (wiki/, other
+        # workflows) cannot affect these jobs: ignore them.
+        changed = [f for f in changed
+                   if any(matches(f, t) for t in trig)]
+        if not changed:
+            return ALL  # odd (why did we run?): be safe
+    jobs = job_blocks(text)
+    if not jobs:
+        return ALL
+    table = {j: job_paths(b, root) for j, b in jobs.items()}
+    picked = set()
+    for f in changed:
+        hit = {j for j, ps in table.items()
+               if any(matches(f, p) for p in ps)}
+        if not hit:
+            return ALL  # unclaimed file: run everything
+        picked |= hit
+    return sorted(picked)
+
+
+def main():
+    if len(sys.argv) != 2:
+        print("usage: select-ci-jobs WORKFLOW.yml < changed-files",
+              file=sys.stderr)
+        print("jobs=" + json.dumps(ALL))
+        return 0
+    wf = sys.argv[1]
+    root = os.environ.get("REPO_ROOT", ".")
+    changed = [l.strip() for l in sys.stdin if l.strip()]
+    try:
+        jobs = select(wf, changed, root)
+    except Exception as e:  # fail open
+        print(f"select-ci-jobs: {e}; running all", file=sys.stderr)
+        jobs = ALL
+    print("jobs=" + json.dumps(jobs, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
