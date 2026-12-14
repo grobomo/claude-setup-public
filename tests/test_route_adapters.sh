@@ -41,6 +41,7 @@ EOF
 cat >"$T/bin/systemd-run" <<EOF
 #!/bin/bash
 printf '%s\n' "\$@" >"$T/scope.args"
+echo "\${XDG_RUNTIME_DIR-unset}" >"$T/scope.xdg"
 while [[ \$1 == -* ]]; do shift; done
 exec "\$@"
 EOF
@@ -91,6 +92,16 @@ t "S4 plan without [claude]: not a plan" \
   '[ $RC = 0 ] && grep -q "write your own" $T/out/5.prompt && ! grep -q "no mark" $T/out/5.prompt'
 t "S4b no plan: PR body starts with ## Plan" \
   'grep -q "PR body: \"## Plan\" first" $T/out/5.prompt'
+# #317: no XDG_RUNTIME_DIR -> route-start sets /run/user/UID
+# (when it exists), else systemd-run --user fails at once
+issue OPEN worker-ok owner "$P"
+ENVX="env -u XDG_RUNTIME_DIR ROUTE_OWNER=owner" \
+  ROUTE_SCOPE="systemd-run --user --scope"; export ROUTE_SCOPE
+start claude2 5; waitdone; unset ROUTE_SCOPE
+ENVX="env ROUTE_OWNER=owner"
+XR=/run/user/$(id -u); [ -d "$XR" ] || XR=unset
+t "S4c XDG_RUNTIME_DIR filled in for the scope (#317)" \
+  '[ $RC = 0 ] && [ "$(cat $T/scope.xdg)" = "$XR" ]'
 issue OPEN worker-ok owner "$P"; start claude1 5
 t "S5 unknown worker refused" \
   '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
