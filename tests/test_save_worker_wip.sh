@@ -9,8 +9,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
-export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=test@users.noreply.github.com
+export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=test@users.noreply.github.com
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 cat >"$T/aw" <<'X'
 #!/bin/bash
