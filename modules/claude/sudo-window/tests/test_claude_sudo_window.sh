@@ -62,7 +62,7 @@ check "1 install: boot cleanup enabled, user recorded" '[ $rc -eq 0 ] && systemc
 for d in /usr/local/lib/android /usr/share/dotnet /opt/ghc \
   /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost \
   /usr/lib/jvm /usr/local/share/powershell /usr/local/share/chromium \
-  /opt/microsoft /opt/google /opt/az; do
+  /opt/microsoft /opt/google /opt/az /etc/skel; do   # skel: #411
   [ -d "$d" ] || continue
   mount -t tmpfs -o size=1m,mode=755 none "$d" && echo "    hidden: $d"
 done
