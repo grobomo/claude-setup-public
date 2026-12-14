@@ -1935,7 +1935,10 @@ def newform_close_matrix(browser):
                     page.click("#new")
                 else:
                     if way == "issueq":
-                        page.click("#list li:not(.grp):has-text('needs you')")
+                        # dispatch: on small screens a sticky bar can
+                        # cover the row (not what this test checks)
+                        page.locator("#list li:not(.grp):has-text("
+                                     "'needs you')").dispatch_event("click")
                         page.wait_for_selector("#modal", state="visible")
                     page.click("#help"); page.click("#hfeed")
                 page.wait_for_selector("#newmodal", state="visible")
