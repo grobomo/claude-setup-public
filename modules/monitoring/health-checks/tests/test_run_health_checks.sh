@@ -51,7 +51,7 @@ def slot(name, period):
     return zlib.crc32(name.encode()) % period
 
 # 1 stagger: a 15m check runs only on its slot minute, then once per 15.
-conf("flaky 15m card flaky.sh\n")
+conf("flaky 15m card - flaky.sh\n")
 s = slot("flaky", 15); base = 15 * 1000
 ran = [mn for mn in range(base, base + 45)
        if "flaky:" in run(mn)[1]]
@@ -66,7 +66,7 @@ check("2 missed slot: runs at the next call, not 15 min later", "flaky:" in out,
 
 # 3 two names that hash to the same minute get different slots.
 a = "aa"; b = next(f"x{i}" for i in range(9999) if slot(f"x{i}", 15) == slot(a, 15))
-conf(f"{a} 15m log okay.sh\n{b} 15m log okay.sh\n")
+conf(f"{a} 15m log - okay.sh\n{b} 15m log - okay.sh\n")
 rc, out = run(0, "--list")
 slots = [l.split()[4] for l in out.splitlines()]
 check("3 hash collision: second check moved to the next free minute",
@@ -74,7 +74,7 @@ check("3 hash collision: second check moved to the next free minute",
 
 # 4 failure opens ONE P1 card; still failing -> no second card;
 #   recovery -> logged; failing again -> a new card.
-os.remove(STATE); conf("flaky 15m card flaky.sh\n")
+os.remove(STATE); conf("flaky 15m card - flaky.sh\n")
 open(t + "/res", "w").write("bad")
 rc, out = run(base + s)
 body = open(cards).read() if os.path.exists(cards) else ""
@@ -101,20 +101,20 @@ run(base + s + 2)
 check("5b retried next minute, opened once", ncards() == 1, ncards())
 
 # 6 log-only check: no card.
-os.remove(STATE); os.remove(cards); conf("flaky 15m log flaky.sh\n")
+os.remove(STATE); os.remove(cards); conf("flaky 15m log - flaky.sh\n")
 rc, out = run(base + s)
 check("6 on-fail log: FAIL in the journal, no card",
       "flaky: FAIL: flaky says bad" in out and ncards() == 0, out)
 
 # 7 a hung check is killed at the timeout (whole group, so its
 #   background child cannot hold the pipe open).
-os.remove(STATE); conf("hang 1m log hang.sh\n")
+os.remove(STATE); conf("hang 1m log - hang.sh\n")
 t0 = time.time(); rc, out = run(5, timeout="2"); took = time.time() - t0
 check("7 hung check: killed at the timeout, marked failed",
       took < 10 and "hang: FAIL: timeout after 2.0 s" in out, (round(took, 1), out))
 
 # 8 lock: a run still going -> this minute is skipped.
-conf("okay 1m log okay.sh\n")
+conf("okay 1m log - okay.sh\n")
 with open(STATE + ".lock", "w") as lk:
     fcntl.flock(lk, fcntl.LOCK_EX)
     rc, out = run(6)
@@ -122,8 +122,8 @@ check("8 lock held: run skipped, says so", rc == 0 and "still going" in out
       and "okay:" not in out, out)
 
 # 9 bad manifest lines: reported and skipped, good lines still run, exit 2.
-conf("okay 1m log okay.sh\nbad 7x log okay.sh\nok2 1m mail okay.sh\n"
-     "ok3 1m log ../okay.sh\nok4 1m log missing.sh\nokay 1m log okay.sh\nshort 1m\n")
+conf("okay 1m log - okay.sh\nbad 7x log - okay.sh\nok2 1m mail - okay.sh\n"
+     "ok3 1m log - ../okay.sh\nok4 1m log - missing.sh\nokay 1m log - okay.sh\nshort 1m\n")
 rc, out = run(7)
 check("9 bad lines: each reported, good line still ran, exit 2",
       rc == 2 and "okay: ok" in out and out.count("(skipped)") == 6, out)
@@ -165,6 +165,99 @@ rc, out = sh("check-vpn-snapshot.sh", t + "/snap", "600")
 check("14a VPN snapshot 15 min old: fail", rc == 1 and "old (max 600s)" in out, out)
 rc, out = sh("check-vpn-snapshot.sh", t + "/nope")
 check("14b VPN snapshot missing: fail", rc == 1 and "missing" in out, out)
+
+# 15-20 auto-repair (#245): fake systemctl, fake units dir, fake /proc.
+u = os.path.join(t, "units", "mod"); os.makedirs(u)
+for f in ("demo.service", "claude-work.service"):
+    open(os.path.join(u, f), "w").close()
+proc = os.path.join(t, "proc"); os.makedirs(proc)
+open(proc + "/uptime", "w").write("1000.0 1.0\n")
+sc_log = os.path.join(t, "sc.log")
+# show -> $T/unitstate; restart -> check passes if $T/fixworks exists
+open(t + "/sc", "w").write('#!/bin/sh\necho "$*" >> %s\n'
+    'case "$*" in *show*) cat %s/unitstate;; *" restart "*)\n'
+    '  [ -e %s/fixworks ] && echo ok > %s/res;; esac\nexit 0\n' % (sc_log, t, t, t))
+os.chmod(t + "/sc", 0o755)
+notes = os.path.join(t, "notes")
+open(t + "/note", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s; echo >> %s\n'
+                             % (notes, notes))
+os.chmod(t + "/note", 0o755)
+
+def rrun(now_min, proc_root=proc):
+    env = dict(os.environ, HEALTH_CONF=m + "/checks.conf", HEALTH_STATE=STATE,
+               HEALTH_NOW=str(now_min * 60 + 7), HEALTH_CARD_CMD=t + "/card Queued",
+               HEALTH_NOTE_CMD=t + "/note Done", HEALTH_SYSTEMCTL=t + "/sc",
+               HEALTH_UNITS_DIR=os.path.join(t, "units"), HEALTH_RECHECK="0",
+               SHIP_PROC_ROOT=proc_root)
+    p = subprocess.run([sys.executable, "-I", R], env=env,
+                       capture_output=True, text=True, timeout=60)
+    return p.returncode, p.stdout + p.stderr
+
+def restarts():
+    return open(sc_log).read().count(" restart ") if os.path.exists(sc_log) else 0
+
+def reset(state="failed", works=True):
+    for f in (STATE, cards, notes, sc_log, t + "/fixworks"):
+        if os.path.exists(f):
+            os.remove(f)
+    open(t + "/res", "w").write("bad")
+    open(t + "/unitstate", "w").write(state + "\n")
+    if works:
+        open(t + "/fixworks", "w").close()
+
+conf("flaky 1m card restart-unit:demo.service flaky.sh\n")
+# 15 restart fixes it: reset-failed then restart, one closed note, no P1.
+reset()
+rc, out = rrun(100)
+log = open(sc_log).read() if os.path.exists(sc_log) else ""
+nb = open(notes).read() if os.path.exists(notes) else ""
+check("15 fixed: reset-failed + restart once, one Done note, no P1 card",
+      restarts() == 1 and "--user reset-failed demo.service" in log
+      and ncards() == 0 and nb.startswith("Done|health: flaky fixed by restart|")
+      and json.load(open(STATE))["flaky"]["status"] == "ok", out + log + nb)
+
+# 16 restart does not help: 2 tries, then the P1 card says so.
+reset(works=False)
+rc, out = rrun(100)
+body = open(cards).read() if os.path.exists(cards) else ""
+check("16 not fixed: exactly 2 tries, then one P1 card naming the tries",
+      restarts() == 2 and ncards() == 1 and "auto-fix tried" in body, out + body)
+
+# 17 hourly cap: 3 tries per check per hour, the 4th is refused.
+run_mins = [101, 102]   # 16 used 2 tries at min 100; 101 -> 1 more; 102 -> none
+for mn in run_mins:
+    rc, out = rrun(mn)
+check("17a cap: 3 tries in the hour, then paused", restarts() == 3
+      and "auto-fix paused" in out, (restarts(), out))
+rc, out = rrun(100 + 61)
+check("17b cap: after an hour, tries again", restarts() == 5, restarts())
+
+# 18 unit not failed/inactive (systemd is restarting it) -> hands off.
+reset(state="activating")
+rc, out = rrun(200)
+check("18 unit activating: no restart, P1 card says why",
+      restarts() == 0 and ncards() == 1 and "is activating" in open(cards).read(), out)
+
+# 19 a ship is running, or /proc unreadable -> repair waits.
+reset()
+shp = os.path.join(proc, "4242"); os.makedirs(shp)
+open(shp + "/cmdline", "wb").write(b"python3\0/x/tools/ship\0msg\0")
+open(shp + "/status", "w").write("Uid:\t%d\t0\t0\t0\n" % os.getuid())
+open(shp + "/stat", "w").write("4242 (ship) S" + " 0" * 18 + " 99000 0\n")
+rc, out = rrun(300)
+check("19a ship running: no restart", restarts() == 0 and "ship is running" in out, out)
+import shutil; shutil.rmtree(shp); reset()
+rc, out = rrun(300, proc_root=os.path.join(t, "noproc"))
+check("19b /proc unreadable: no restart (strict)", restarts() == 0, out)
+
+# 20 FIX rejected at load: unknown action, unit not in modules/, deny list.
+conf("a 1m log rm:demo.service okay.sh\nb 1m log restart-unit:nope.service okay.sh\n"
+     "c 1m log restart-unit:claude-work.service okay.sh\n"
+     "d 1m log restart-unit:demo.service okay.sh\n")
+rc, out = rrun(400)
+check("20 bad FIX lines: 3 rejected with reasons, good one kept",
+      rc == 2 and "bad FIX" in out and "not a .service file" in out
+      and "deny list" in out and out.count("(skipped)") == 3, out)
 
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)

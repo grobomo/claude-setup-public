@@ -2,8 +2,14 @@
 
 One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki/plans/health-checks.md)). `checks.conf` lists each check, how often it runs and what a failure does. `run-health-checks.timer` fires every minute and runs only the checks that are due. A check that starts failing opens one P1 card on the board (`tools/board add Queued ... --label P1`); it opens no more cards until it has passed once.
 
+
+## Auto-repair (#245)
+The `FIX` column (`-` or `restart-unit:UNIT`) lets a failed check repair itself before anyone is told. The runner runs `systemctl --user reset-failed UNIT` and `restart UNIT`, waits 30 s and runs the check again (a second try if needed). Fixed -> one closed card "health: NAME fixed by restart" (a record on GitHub, nobody paged). Still failing -> the normal P1 card, which says what was tried.
+
+Guards (each has a test): UNIT is a `.service` file in `modules/` and not on the deny list (sudo, firewall, hardening, locks, Claude's own session units, this runner); it is `failed` or `inactive` (never while systemd itself restarts it); no `tools/ship` runs (unreadable /proc counts as running); at most 3 tries per check per hour. No check uses a FIX yet: add one per line in `checks.conf` when a check for a unit exists.
+
 ## Files
-- `checks.conf`: the manifest (format in its header).
+- `checks.conf`: the manifest (format in its header and in the runner's docstring).
 - `checks/`: the check scripts. Exit 0 = ok; the first output line is the reason shown in the card.
 - `run-health-checks.py`: the runner (stagger, timeout, lock, state).
 - `run-health-checks.{service,timer}`: the user timer.
@@ -14,7 +20,7 @@ One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki
 - `cpu-load`, every 15m: 15-minute load at most 2 per CPU.
 - `vpn-snapshot`, every 1h: the WireGuard handshake snapshot (read by the VPN login alert) is under 10 min old.
 
-Later PRs (see the plan): status line vs Now (3h), app pages via Haiku (6h), auto-fix.
+Later PRs (see the plan): status line vs Now (3h), app pages via Haiku (6h), checks that use the FIX column.
 
 ## Install (user timer, no root)
 ```
