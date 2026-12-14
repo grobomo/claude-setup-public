@@ -12,6 +12,9 @@ chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
   else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.org
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.org
+# The tool is run with ALLOW_DIFF=1 for real swaps; the tests run
+# inside it and must not inherit it (#288).
+unset ALLOW_DIFF REMOTE
 # fresh world: bare remote with main, a plain live folder, units
 mk() {
   rm -rf "$T/w"; mkdir -p "$T/w/units" "$T/w/seed"
