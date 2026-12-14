@@ -1,0 +1,13 @@
+#!/bin/sh
+# list-lessons: print the index of wiki/lessons/*.md (#318).
+# One line per lesson: file name and its title (first line).
+# Usage: tools/list-lessons [LESSONS_DIR]
+# The index is generated, never committed, so two PRs that
+# each add a lesson file cannot conflict on it.
+D=${1:-$(dirname "$0")/../wiki/lessons}
+for f in "$D"/*.md; do
+  n=$(basename "$f")
+  [ "$n" = README.md ] && continue
+  [ -f "$f" ] || continue
+  printf '%s: %s\n' "$n" "$(head -n 1 "$f" | sed 's/^# *//')"
+done

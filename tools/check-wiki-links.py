@@ -11,6 +11,7 @@ Index = WIKI_DIR/README.md. Links: markdown [text](target); web links
 import os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AUTO_INDEXED = ("lessons",)  # one file per lesson, listed by tools/list-lessons
 
 
 def links(base, rel, text):
@@ -29,7 +30,14 @@ def check(w):
     idx = open(os.path.join(w, "README.md"), encoding="utf-8").read()
     pages = sorted(os.path.relpath(os.path.join(d, n), w)
                    for d, _, ns in os.walk(w) for n in ns if n.endswith(".md"))
-    out = [f"not in the index: {p}" for p in pages if p != "README.md" and f"({p})" not in idx]
+    # Pages in an AUTO_INDEXED folder need no index line of their own
+    # (one line per PR would make PRs conflict, #318); the folder's
+    # README.md must be in the index.
+    def indexed(p):
+        d = p.split("/")[0]
+        return f"({p})" in idx or (d in AUTO_INDEXED and p.count("/") == 1
+                                   and f"({d}/README.md)" in idx)
+    out = [f"not in the index: {p}" for p in pages if p != "README.md" and not indexed(p)]
     for p in pages:
         out += links(w, p, open(os.path.join(w, p), encoding="utf-8").read())
     # The rest of the repo (top README, module READMEs): links only.

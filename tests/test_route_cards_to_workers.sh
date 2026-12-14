@@ -332,6 +332,8 @@ pr5 OPEN h1 ""; r; pr5 OPEN h1 "ci: build"; : >"$T/log"; r
 chk "G21 worker busy -> fix waits, no 2nd process" '[[ $OUT == *"worker busy"* ]] && [[ $LOG != *"--fix"* ]] && [[ $(rows) == *"9:claude2:running"* ]]'
 
 # V: shadow auto-review of a green worker PR (plan step 3b-0)
+# called only inside chk strings (eval): SC2317
+# shellcheck disable=SC2317
 rv() { python3 -I -c 'import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 print(" ".join("%s:%s:%s:%s"%r for r in c.execute("select pr,head,rc,verdict from reviews order by at")))' "$T/routes.db"; }
@@ -384,7 +386,7 @@ EOF2
 chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
 p() { OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
 p claude2 18
-chk "P1 only WORKER/CARD- branches" '[ "$OUT" = "[{\"number\": 2, \"state\": \"CLOSED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\"}]" ]'
+chk "P1 only WORKER/CARD- branches" '[ "$OUT" = "[{\"number\": 2, \"state\": \"CLOSED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 p 'a;b' 1
 chk "P3 bad worker name -> exit 2" '[ $RC = 2 ]'
@@ -416,6 +418,16 @@ gj CONFLICTING "[]" CLOSED
 chk "P13 closed PR -> no fix" '[ -z "$OUT" ]'
 gj MERGEABLE '[{"name":"old","status":"COMPLETED","conclusion":"FAILURE"}]'
 chk "P14 CheckRun without __typename -> ci" '[ "$OUT" = "ci: old" ]'
+# #312: pending = a check still runs (Stop hook counts only done PRs)
+gp() { gj "$@"; OUT=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["pending"])' <<<"$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" claude2 18)"); }
+gp MERGEABLE "[$(CR a COMPLETED SUCCESS),$(CR b IN_PROGRESS "")]"
+chk "P16 running CheckRun -> pending" '[ "$OUT" = True ]'
+gp MERGEABLE "[$(SC ext EXPECTED)]"
+chk "P17 expected StatusContext -> pending" '[ "$OUT" = True ]'
+gp MERGEABLE "[$(CR a COMPLETED SUCCESS),$(SC ext SUCCESS)]"
+chk "P18 all done -> not pending" '[ "$OUT" = False ]'
+gp MERGEABLE "[$(CR b IN_PROGRESS "")]" CLOSED
+chk "P19 closed PR -> not pending" '[ "$OUT" = False ]'
 # >128 KiB of gh output (one argv string max, man 2 execve)
 python3 -I -c '
 import json
@@ -471,5 +483,28 @@ chk "H6 dry-run writes no heartbeat" '[ ! -e "$HB" ]'
 reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/31"; r
 chk "H7 only an adopted PR -> no-cards, not start-fails" '[ "$(hb)" = "no-cards " ]'
+# #312: heartbeat "review" = PRs waiting for the manager
+rv() { python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+print(" ".join("%s:%s:%s" % (x["card"], x["pr"], x["since"] > 0) for x in d["review"]))' "$HB"; }
+reset; cards "$(card 31 Queued 1 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":""}]' >"$T/prs/31"; r; r
+chk "H8 green PR in review -> listed" '[ "$(rv)" = "31:u/pull/9:True" ]'
+s1=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["review"][0]["since"])' "$HB")
+sql "update waits set since=since-600"; r
+s2=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["review"][0]["since"])' "$HB")
+chk "H9 since kept across runs" '[ "$s2" = $((s1 - 600)) ]'
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":"","pending":true}]' >"$T/prs/31"; r
+chk "H10 CI pending -> not listed" '[ -z "$(rv)" ]'
+cards "$(card 31 "Waiting on user" 1 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":""}]' >"$T/prs/31"; r
+chk "H11 card Waiting on user -> not listed" '[ -z "$(rv)" ]'
+cards "$(card 31 Queued 1 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":"ci: lint"}]' >"$T/prs/31"; r
+chk "H12 red PR -> fix run, not listed" '[ -z "$(rv)" ]'
+reset; cards "$(card 31 Queued 1 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":""}]' >"$T/prs/31"; r; r
+echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
+chk "H13 limits high -> still listed" '[ "$(rv)" = "31:u/pull/9:True" ]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
