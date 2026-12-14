@@ -749,7 +749,12 @@ class Router:
         url, head = p["url"], p.get("head") or ""
         n, noted, last, fhead = self.c.execute(
             "SELECT n, noted, last, head FROM fixes WHERE pr=?", (url,)).fetchone() or (0, 0, 0, None)
-        if n >= MAX_FIXES:
+        # #374: a manager ask on a head newer than the last fix run's
+        # head is a new ask: ONE extra run past MAX_FIXES (n becomes
+        # MAX_FIXES + 1, so it can never repeat)
+        extra = (n == MAX_FIXES and p.get("changes") and not p.get("fix")
+                 and head != fhead)
+        if n >= MAX_FIXES and not extra:
             print(f"#{card} {worker}: PR still needs a fix after {n} fix runs")
             if not noted:
                 self.act("note", card, f"{worker}'s PR {url} still needs help after"
@@ -776,7 +781,8 @@ class Router:
         if why or os.path.exists(stop_file()) or worker_stopped(worker):
             print(f"#{card} {worker}: PR needs a fix; not now ({why or 'stopped'})")
             return
-        print(f"#{card} {worker}: PR needs a fix -> fix run {n + 1} of {MAX_FIXES}")
+        print(f"#{card} {worker}: PR needs a fix -> fix run {n + 1} of {MAX_FIXES}"
+              + (" (extra: new manager ask, #374)" if extra else ""))
         if self.dry:
             print("  would start a fix run")
             return
