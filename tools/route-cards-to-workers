@@ -30,11 +30,13 @@ exits quietly, flock):
      card back to Queued, failures+1; at 2 the label is removed
    - state review + PR no longer open -> row freed (worker idle)
    - state review + PR open and green (no fix needed) -> an
-     automatic review in shadow mode (plan step 3b-0):
-     tools/review-worker-pr N writes a file, posts nothing. Once
-     per PR head commit (rc 0 or 3 done; rc 2 retried), at most 1
-     try per card per hour, never when limits are high, STOP-ALL
-     is set or ROUTE_REVIEW=off.
+     automatic review (plan step 3b): tools/review-worker-pr N
+     writes a file. Once per PR head commit (rc 0 or 3 done; rc 2
+     retried), at most 1 try per card per hour, never when limits
+     are high, STOP-ALL is set or ROUTE_REVIEW=off. 3b-1 (#432):
+     verdict "changes" is posted on the PR once per (pr, head)
+     (route-act reviewpost; reviews.posted_at), so route-prs sees
+     a manager ask and a fix run starts. Other verdicts stay local.
    - state review + PR has a conflict or red checks (route-prs
      "fix", plan step 3a), or the manager asked for a change after
      its head commit (route-prs "changes", #340, #344) -> a fix run: route-start WORKER CARD
@@ -124,10 +126,12 @@ Env (tests and config):
                   stop-all (tools/save-worker-wip); prints one line
   ROUTE_ACT_CMD   ACTION CARD [ARG] -> board/GitHub side effects
                   (tools/route-act): note, prnote, ask, move, now,
-                  agent, status, release, unlabel
+                  agent, status, release, unlabel,
+                  reviewpost PR FILE
   ROUTE_OUT       worker output dir (state dir/routes): CARD.out
   ROUTE_REVIEW_CMD PR_NUMBER -> review file (tools/review-worker-pr)
-  ROUTE_REVIEW    "off" = no automatic reviews
+  ROUTE_REVIEW    "off" = no automatic reviews and no posting
+  REVIEW_DIR      where review-worker-pr writes (default state dir/auto-reviews)
   ROUTE_LIMITS    csv epoch,five_hour_pct,seven_day_pct (statusline)
   ROUTE_MAX_5H (80) ROUTE_MAX_7D (90) ROUTE_PROC (/proc)
   ROUTE_MIN_MEM_MB (350) ROUTE_MAX_LOAD (4 x CPUs) ROUTE_MEMINFO ROUTE_LOADAVG:
@@ -350,6 +354,8 @@ def db():
               " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS reviews(pr TEXT, head TEXT, card INTEGER,"
               " at INTEGER, rc INTEGER, verdict TEXT, PRIMARY KEY(pr, head))")
+    if "posted_at" not in [r[1] for r in c.execute("PRAGMA table_info(reviews)")]:
+        c.execute("ALTER TABLE reviews ADD COLUMN posted_at INTEGER")  # #432
     # #312: since when a worker PR waits for the manager's review
     c.execute("CREATE TABLE IF NOT EXISTS waits(pr TEXT PRIMARY KEY, since INTEGER)")
     # #333: merged PRs a start was already skipped for (flagged once)
@@ -1000,12 +1006,16 @@ class Router:
         self.act("status", card, worker)
 
     def review(self, card, p, now):
-        """Step 3b-0: one shadow auto-review per PR head commit."""
+        """Step 3b: one auto-review per PR head commit. 3b-1 (#432): a
+        "changes" verdict is posted on the PR once per (pr, head)."""
         url, head, num = p["url"], p.get("head") or "", p.get("number")
         if env("ROUTE_REVIEW") == "off" or not head or not str(num).isdigit():
             return
-        done = self.c.execute("SELECT rc FROM reviews WHERE pr=? AND head=?", (url, head)).fetchone()
+        done = self.c.execute("SELECT rc, verdict, posted_at FROM reviews WHERE pr=? AND head=?",
+                              (url, head)).fetchone()
         if done and done[0] in (0, 3):
+            if done[0] == 0 and done[1] == "changes" and done[2] is None:
+                self.post_review(card, url, head, num, now)  # an earlier post failed
             return
         last = self.c.execute("SELECT max(at) FROM reviews WHERE card=?", (card,)).fetchone()[0]
         if last and now - last < REVIEW_GAP:
@@ -1016,13 +1026,13 @@ class Router:
             print(f"#{card}: auto-review not now ({why or 'STOP-ALL set'})")
             return
         if self.dry:
-            print(f"  would auto-review PR {num} (shadow)")
+            print(f"  would auto-review PR {num}")
             return
         cmd = env("ROUTE_REVIEW_CMD", os.path.join(HERE, "review-worker-pr"))
         # Row first (rc 2 = retry): if the wake timeout kills me mid-
         # review, the next tick waits an hour instead of starting again.
-        self.c.execute("INSERT OR REPLACE INTO reviews VALUES(?,?,?,?,?,?)",
-                       (url, head, card, now, 2, ""))
+        self.c.execute("INSERT OR REPLACE INTO reviews(pr, head, card, at, rc, verdict)"
+                       " VALUES(?,?,?,?,?,?)", (url, head, card, now, 2, ""))
         try:
             r = subprocess.run(shlex.split(cmd) + [str(num)], capture_output=True,
                                text=True, timeout=900)
@@ -1031,9 +1041,28 @@ class Router:
             rc, out = 2, ""
         m = re.search(r"^verdict: ([a-z-]+)$", out, re.M)
         verdict = m.group(1) if m and rc == 0 else ""
-        self.c.execute("INSERT OR REPLACE INTO reviews VALUES(?,?,?,?,?,?)",
-                       (url, head, card, now, rc, verdict))
+        self.c.execute("INSERT OR REPLACE INTO reviews(pr, head, card, at, rc, verdict)"
+                       " VALUES(?,?,?,?,?,?)", (url, head, card, now, rc, verdict))
         print(f"#{card}: auto-review PR {num} rc={rc} {verdict or '(none)'}")
+        if rc == 0 and verdict == "changes":
+            self.post_review(card, url, head, num, now)
+
+    def post_review(self, card, url, head, num, now):
+        """#432: post the "changes" review of (pr, head) once. Only this
+        verdict goes out; no-blocking-findings and needs-main-review stay
+        local for the manager. The file is rebuilt from the same rule as
+        review-worker-pr (REVIEW_DIR, pr-N-HEAD12.md); route-act checks it."""
+        if self.dry:
+            return
+        d = env("REVIEW_DIR") or os.path.join(STATE, "auto-reviews")
+        path = os.path.join(d, f"pr-{num}-{head[:12]}.md")
+        try:
+            run(env("ROUTE_ACT_CMD", os.path.join(HERE, "route-act")), "reviewpost", num, path)
+        except (RuntimeError, ValueError, subprocess.SubprocessError, OSError) as e:
+            print(f"#{card}: auto-review post failed ({e}); retried next tick")
+            return
+        self.c.execute("UPDATE reviews SET posted_at=? WHERE pr=? AND head=?", (now, url, head))
+        print(f"#{card}: auto-review posted on PR {num}")
 
     def leaders(self):
         """(card, worker, pid, st) of my route-N leaders in /proc:

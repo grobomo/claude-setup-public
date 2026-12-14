@@ -473,6 +473,7 @@ done
 cat >"$T/bin/gh2" <<EOF
 #!/bin/bash
 echo "gh \$*" >>"$T/act.log"
+cat >"$T/act.in"
 EOF
 chmod +x "$T/bin/"*
 S=$T/state/status
@@ -484,6 +485,24 @@ act() {
   RC=$?
   LOG=$(cat "$T/act.log" 2>/dev/null)
 }
+# reviewpost (#432): only a "changes" review of this PR is posted
+printf '[auto-review] changes (PR 12, head abc1234)\n\nFixes:\n1. Add a test.\n' >"$T/rev.md"
+act reviewpost 12 "$T/rev.md"
+t "R10 reviewpost: gh pr comment on PUBLIC_REPO, marker first" \
+  '[ $RC = 0 ] && [ "$LOG" = "gh pr comment 12 -R o/p -F -" ] && [ "$(head -1 "$T/act.in")" = "[claude] Manager review (auto)" ] && grep -q "^1. Add a test" "$T/act.in"'
+t "R10 the posted comment is one route-prs counts as an ask" \
+  'python3 -I -c "import sys; sys.exit(0 if open(sys.argv[1]).read().lower().startswith(\"[claude] manager review\") else 1)" "$T/act.in"'
+printf '[auto-review] no-blocking-findings (PR 12, head abc1234)\n' >"$T/rev.md"
+act reviewpost 12 "$T/rev.md"
+t "R11 reviewpost: other verdict refused, no gh" '[ $RC = 2 ] && [ -z "$LOG" ]'
+printf '[auto-review] changes (PR 13, head abc1234)\n' >"$T/rev.md"
+act reviewpost 12 "$T/rev.md"
+t "R12 reviewpost: review of another PR refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
+printf '[auto-review] changes (PR 12, head abc1234)\nping @someone\n' >"$T/rev.md"
+act reviewpost 12 "$T/rev.md"
+t "R13 reviewpost: @ refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
+act reviewpost 12 "$T/none.md"
+t "R14 reviewpost: missing file refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
 act note 5 hello there
 t "R1 note -> secretary say --as L4 router o/r#5 (#421)" \
   '[ "$LOG" = "secretary say --as L4 router o/r#5 hello there" ]'
