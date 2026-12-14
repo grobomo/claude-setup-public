@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for #279: planned_by_gsu_file and the setuid scan.
 # No root needed: the function is cut out of the script.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2034
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
