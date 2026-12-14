@@ -758,6 +758,13 @@ def shots(page, mode):
     g = page.evaluate(sb)
     if g[0] != "Stop all" or g[1] != "rgb(163, 32, 32)" or g[2] < 44:
         fail("#250 stop button: %r" % g)
+    # #322: the bar sits above the search bar, outside the status block
+    pos = page.evaluate("""(() => {var b=document.querySelector('#stopbar'),
+      s=document.querySelector('#sbar');
+      return [b.getBoundingClientRect().bottom <= s.getBoundingClientRect().top,
+        !!b.closest('#cstat')]})()""")
+    if pos != [True, False]:
+        fail("#322 stop bar must be above the search bar: %r" % pos)
     seen = []
     page.once("dialog", lambda d: (seen.append(d.message), d.dismiss()))
     page.click("#stopbar button"); page.wait_for_timeout(300)
