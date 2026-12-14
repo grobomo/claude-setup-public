@@ -2803,7 +2803,8 @@ function filter(){$("sclr").hidden=!$("sq").value;var U=localStorage.getItem("un
  else{var v=q?(!li.dataset.d||SDONE)&&(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0:!li.dataset.pc&&(!li.dataset.d||SHOWD);if(U&&!li.querySelector(".dot"))v=false;li.hidden=!v||f;if(v){n++;tot++}}}if(g)ghd(g,n,f);// #209: unread only, in the Now and pinned blocks too
  ["nowl","pins"].forEach(function(id){var c=$(id).children,m=0,f=!!c[0]&&F.indexOf(c[0].dataset.g)>=0;for(var k=0;k<c.length;k++){if(c[k].className=="grp")continue;var w=!U||!!c[k].querySelector(".dot");c[k].hidden=!w||f;if(w){m++;tot++}}if(c[0])ghd(c[0],m,f);$(id).dataset.m=m});$("unone").hidden=!U||!!tot;var ub=$("unread");ub.setAttribute("aria-checked",U?"true":"false");ub.classList.toggle("on",U);
 
- $("pins").hidden=!!q||!$("pins").children.length||$("pins").dataset.m=="0";$("nowl").hidden=!!q||!$("nowl").children.length||$("nowl").dataset.m=="0"}
+ // #376: the Claude status lines hide while searching (trimmed q)
+ $("cstat").hidden=!!q;$("pins").hidden=!!q||!$("pins").children.length||$("pins").dataset.m=="0";$("nowl").hidden=!!q||!$("nowl").children.length||$("nowl").dataset.m=="0"}
 // #176: URLs, #N (opens in the app) and owner/repo#N become links.
 // DOM nodes only, never innerHTML: comment text cannot inject HTML.
 // #125: a picture in the private repo shows as a thumbnail (fetched
