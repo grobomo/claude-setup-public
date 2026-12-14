@@ -84,7 +84,9 @@ def grade(diff, body, files):
          "PR body reports no mutation test"),
         ("ascii", not nonascii, f"{len(nonascii)} non-ASCII line(s): " + "; ".join(nonascii[:3])),
         ("width", not wide, f"{len(wide)} code line(s) over 38: " + "; ".join(wide[:3])),
-        ("lesson", any(f in ("wiki/lessons.md",) or f.startswith("wiki/decisions/") for f in files),
+        ("lesson", any(f == "wiki/lessons.md" or f.startswith("wiki/decisions/")
+             or (f.startswith("wiki/lessons/") and f.endswith(".md") and f != "wiki/lessons/README.md")
+             for f in files),
          "no lesson or decision record"),
         ("source", bool(re.search(r"https?://|\bman \w|command output", body + diff, re.I)),
          "no source cited"),
