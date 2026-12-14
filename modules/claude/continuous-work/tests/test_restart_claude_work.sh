@@ -81,6 +81,30 @@ C3=$!; sleep 2; out=$(cat "$T/sdrun" 2>/dev/null)
 check "10c dir missing: stays unset" '[ "$out" = "xdg=UNSET" ]'
 kill $C2 $C3 2>/dev/null
 
+# 11: #371. The real launcher (modules/claude/lock/cl, since #306) holds
+# the lock itself and starts Claude WITHOUT it (9>&-). Same shape here:
+# wrapper "cl" -> "claude" (no lock fd) -> the script.
+cp "$(command -v bash)" "$T/cl"
+printf '%s\n' "sh '$S' >'$T/out11' 2>&1; echo \$? >>'$T/out11'; sleep 60" > "$T/claude-body"
+printf '%s\n' "exec 9>'$CLAUDE_LOCK'; flock 9" \
+  "'$T/claude' '$T/claude-body' 9>&- & echo \$! >'$T/cpid'; wait" \
+  "echo END >>'$T/wrap'; sleep 60 9>&-" > "$T/cl-body"
+rm -f "$T/started" "$T/wrap"; echo "Did: A. Next: B." > "$STATE_DIR/handoff.md"
+"$T/cl" "$T/cl-body" >/dev/null 2>&1 & W=$!
+sleep 3; C=$(cat "$T/cpid"); out=$(cat "$T/out11" 2>/dev/null)
+check "11 lock held by the cl wrapper: not refused" '[[ "$out" != *REFUSED* ]] && [[ "$out" == *"ending Claude pid $C"* ]]'
+check "11b ... the Claude (not the wrapper) was ended" '! kill -0 $C 2>/dev/null && grep -q END "$T/wrap"'
+check "11c ... fresh start scheduled" '[ -e "$T/started" ]'
+kill $W 2>/dev/null; sleep 1
+# 12: only the DIRECT parent counts: lock two levels up -> refused.
+printf '%s\n' "exec 9>'$CLAUDE_LOCK'; flock 9" \
+  "'$T/cl' -c \"'$T/claude' '$T/claude-body'; true\" 9>&- & echo \$! >'$T/mid'; wait" > "$T/gp-body"
+rm -f "$T/out11"; echo "Did: A. Next: B." > "$STATE_DIR/handoff.md"
+"$T/cl" "$T/gp-body" >/dev/null 2>&1 & G=$!
+sleep 3; out=$(cat "$T/out11" 2>/dev/null)
+check "12 lock held by a grandparent only: REFUSED exit 3" '[[ "$out" == REFUSED* ]] && [[ "$out" == *3 ]]'
+pkill -P "$(cat "$T/mid")" 2>/dev/null; kill $G "$(cat "$T/mid")" 2>/dev/null
+
 kill $C $H 2>/dev/null; rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

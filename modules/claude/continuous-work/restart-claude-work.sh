@@ -1,12 +1,12 @@
 #!/bin/sh
-# restart-claude-work.sh v2
+# restart-claude-work.sh v3
 # Ends the current Claude session cleanly so a FRESH one takes over:
 #   1. refuses unless Claude wrote a handoff in the last 30 minutes
 #      (~/.local/state/claude-setup/handoff.md: what it did, what is next);
 #   2. writes the session state (write-session-state.py);
 #   3. schedules claude-work.service to start in 20 seconds (systemd-run);
-#   4. ends the Claude that ran it (SIGTERM); refuses (exit 3) if that
-#      Claude does not hold the lock.
+#   4. ends the Claude that ran it (SIGTERM); refuses (exit 3) unless
+#      that Claude or its direct parent (the cl wrapper) holds the lock.
 # The fresh session's start hook shows handoff + state + facts.
 # Run by Claude itself (via Bash) at a logical break. No sudo.
 # Env (tests): CLAUDE_LOCK, STATE_DIR, START_CMD,
@@ -35,6 +35,10 @@ fi
 # real session during a test (2026-12-06 19:34). v1 ended whichever
 # Claude held the lock; when the caller did not hold it, the wrong
 # session died and two Claudes ran on low RAM (2026-12-07 12:46).
+# v3 (#371): since #306 the cl wrapper holds the lock and starts Claude
+# without it (9>&-), so the holder is Claude's direct parent. Only that
+# one parent counts, never a further ancestor; the Claude is still the
+# process ended (cl then exits and frees the lock).
 holds_lock() {
   for fd in "/proc/$1"/fd/*; do
     [ "$(readlink "$fd" 2>/dev/null)" = "$LOCK" ] && return 0
@@ -48,8 +52,9 @@ while [ "${p:-0}" -gt 1 ]; do
   [ "$(cat "/proc/${p:-0}/comm" 2>/dev/null)" = claude ] && pid=$p && break
 done
 [ -n "$pid" ] || { log "ERROR: not run from inside a Claude session"; exit 1; }
-if ! holds_lock "$pid"; then
-  log "REFUSED: this Claude (pid $pid) does not hold $LOCK; ending another session would be wrong. Exit this session yourself."
+ppid=$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null)
+if ! holds_lock "$pid" && ! holds_lock "${ppid:-0}"; then
+  log "REFUSED: neither this Claude (pid $pid) nor its parent (cl, pid ${ppid:-?}) holds $LOCK; ending another session would be wrong. Exit this session yourself."
   exit 3
 fi
 
