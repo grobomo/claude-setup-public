@@ -32,7 +32,7 @@ A sample of the typed answers shows why the count is high:
    the next user comment, and sorts answers:
    - first / other option (exact text, `Qn/m:` stripped)
    - typed, starts like an option (agree plus more)
-   - typed, different
+   - typed, no buttons / had buttons (#273)
    - reaction only, unanswered
    Prints counts, median answer time, and the typed answers
    (for me to read), phone width.

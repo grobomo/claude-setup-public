@@ -11,7 +11,9 @@ text answer counts as the first option.
 
 Reads every issue comment of REPO (env, or REPO= in
 ~/.config/claude-setup/board.env) with `gh api`, or the JSON
-list in --file (tests). Counts questions asked in the last N
+list in --file (tests). "typed, different" is split (#273): "no buttons" if a later
+[claude] comment came before the answer, else "had buttons".
+Counts questions asked in the last N
 days (default 7; 0 = all). Output fits a 38-column phone.
 Nothing new is tracked: this only reads GitHub history.
 """
@@ -84,8 +86,8 @@ def report(comments, days, now=None):
     by = {}
     for c in sorted(comments, key=lambda c: c["created_at"]):
         by.setdefault(c["issue_url"], []).append(c)
-    n = {k: 0 for k in ("first", "other", "typed-like", "typed",
-                        "reaction", "open")}
+    n = {k: 0 for k in ("first", "other", "typed-like", "typed-btn",
+                        "typed-nobtn", "reaction", "open")}
     hours, typed = [], []
     for url, cs in by.items():
         num = url.rsplit("/", 1)[-1]
@@ -96,12 +98,19 @@ def report(comments, days, now=None):
             if since and when(c["created_at"]) < since:
                 continue
             opts = [o.strip().lower() for o in m.group(1).split("|")]
-            ans = next((d for d in cs[i + 1:] if not mine(d)), None)
+            j = next((j for j in range(i + 1, len(cs))
+                      if not mine(cs[j])), None)
+            ans = cs[j] if j is not None else None
             if not ans:
                 up = (c.get("reactions") or {}).get("+1", 0)
                 n["reaction" if up else "open"] += 1
                 continue
             kind, _ = classify(opts, ans.get("body") or "")
+            if kind == "typed":
+                # Buttons were on screen only if no later Claude
+                # comment came between the question and the answer.
+                late = any(mine(d) for d in cs[i + 1:j])
+                kind = "typed-nobtn" if late else "typed-btn"
             n[kind] += 1
             hours.append((when(ans["created_at"])
                           - when(c["created_at"])).total_seconds() / 3600)
@@ -119,7 +128,8 @@ def report(comments, days, now=None):
         row("thumbs-up (1st)", "reaction")
         row("other option", "other")
         row("typed, like option", "typed-like")
-        row("typed, different", "typed")
+        row("typed, no buttons", "typed-nobtn")
+        row("typed, had buttons", "typed-btn")
         row("no answer yet", "open")
     if hours:
         med = statistics.median(hours)
