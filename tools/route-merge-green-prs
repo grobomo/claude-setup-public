@@ -140,7 +140,7 @@ class Sweep:
                 log(f"{who}: all gates pass, would merge")
                 return
             log(f"{who}: all gates passed, merged")
-            vrc, _ = call(self.board, "verify", card)
+            vrc, _ = call(self.board, "verify", card, "--no-test", "router: merged PR")
             if vrc:
                 log(f"{who}: merged, but board verify #{card} failed (rc {vrc})")
             self.seen.pop(n, None)

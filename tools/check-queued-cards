@@ -153,7 +153,8 @@ class Check:
         if self.dry:
             log(f"#{n}: PR merged ({url}), would move to Verify")
             return
-        rc, _ = call(self.board, "verify", n, f"merged: {url}")
+        rc, _ = call(self.board, "verify", n, f"merged: {url}",
+                      "--no-test", "router: merged PR")
         log(f"#{n}: PR merged ({url}), moved to Verify" if rc == 0
             else f"#{n}: PR merged but board verify failed (rc {rc}); next tick")
 

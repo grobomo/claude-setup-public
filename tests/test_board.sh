@@ -212,7 +212,7 @@ check "29b answered on a Queued card: unchanged" '[ "$($B answered 90 2>&1)" = "
 out=$($B answered 90 2>&1)
 $B focus 90 >/dev/null; out=$($B answered 90 2>&1)
 check "30 answered on a card already in Now: unchanged" '[ "$out" = "#90 unchanged" ]'
-$B move 90 Parked >/dev/null 2>&1 || $B verify 90 >/dev/null; out=$($B answered 90 2>&1)
+$B move 90 Parked >/dev/null 2>&1 || $B verify 90 --no-test t >/dev/null; out=$($B answered 90 2>&1)
 check "31 answered on a Verify card: -> Queued (#87)" '[ "$out" = "#90 -> Queued (user answered)" ]'
 $B move 90 Done --user-asked >/dev/null; out=$($B answered 90 2>&1)
 check "32 answered on a Done card: unchanged (review handles it)" '[ "$out" = "#90 unchanged" ]'
@@ -246,7 +246,7 @@ check "34h sync-now: listed card -> Now with its agent, other Now -> Queued, unk
 out=$($B sync-now 2>&1)
 check "34i sync-now again: nothing moves (idempotent)" '[ "$out" = "Now: #91 #92" ]'
 # #310: prior memory lost, QA watch row survives: back to Verify
-printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 >/dev/null
+printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 --no-test t >/dev/null
 $B focus 90 >/dev/null; echo '{}' > "$BOARD_PRIOR"
 printf '91 claude2\n' > "$T/now.txt"; out=$($B sync-now 2>&1)
 check "34j sync-now: lost memory + QA row -> back to Verify (#310)" '[[ "$out" == *"#90 -> Verify (not active)"* ]]'
@@ -282,14 +282,14 @@ $B move 91 Queued >/dev/null; out=$(CLAUDE_AGENT=claude2 $B focus 91 2>&1)
 check "AG5 CLAUDE_AGENT picks the agent (#107)" '[ "$(agent 91)" = claude2 ]'
 $B move 91 Queued >/dev/null; $B move 90 Queued >/dev/null
 # #83: QA watch. verify -> Verify + due row; qa-due lists due rows only.
-out=$(QA_HOURS=0 $B verify 90 "search bar" 2>&1); rc=$?
+out=$(QA_HOURS=0 $B verify 90 "search bar" --no-test t 2>&1); rc=$?
 check "35 verify: card -> Verify, due row written (#83)" '[ $rc -eq 0 ] && [[ "$out" == "#90 -> Verify (QA due "* ]] && $B list Verify | grep -q "^#90 " && grep -q "^90	.*	search bar$" "$BOARD_QA"'
-out=$($B verify 91 2>&1)
+out=$($B verify 91 --no-test t 2>&1)
 check "36 verify again later: one row per card, default 48 h (#167)" '[ $(grep -c "" "$BOARD_QA") = 2 ] && [ $(( $(awk -F"\t" "\$1==91{print \$2}" "$BOARD_QA") - $(date +%s) )) -gt 172000 ]'
 n=$(grep -c "" "$T/state.json"); calls_before=$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))[\"calls\"]))" "$STATE")
 out=$($B qa-due 2>&1); rc=$?
 check "37 qa-due: only due cards, no gh calls" '[ $rc -eq 0 ] && [[ "$out" == "#90 QA due"*"search bar" ]] && [[ "$out" != *"#91"* ]] && [ "$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))[\"calls\"]))" "$STATE")" = "$calls_before" ]'
-QA_HOURS=0 $B verify 90 "again" >/dev/null
+QA_HOURS=0 $B verify 90 "again" --no-test t >/dev/null
 check "38 verify same card twice: row replaced" '[ $(grep -c "^90	" "$BOARD_QA") = 1 ] && grep -q "^90	.*	again$" "$BOARD_QA"'
 $B move 90 Done --user-asked >/dev/null
 check "39 move off Verify: row removed" '! grep -q "^90	" "$BOARD_QA" && grep -q "^91	" "$BOARD_QA"'
@@ -310,10 +310,10 @@ $B qa-noted 91 >/dev/null; $B move 91 Done --user-asked >/dev/null
 check "39g move off Verify: note row removed too" '! grep -q "^91	" "$BOARD_QA.notes" && grep -q "^70	" "$BOARD_QA.notes"'
 # #167: qa-close closes due watches still in Verify; others just drop.
 $B move 90 Queued >/dev/null; $B move 91 Queued >/dev/null
-QA_HOURS=0 $B verify 90 x >/dev/null
+QA_HOURS=0 $B verify 90 x --no-test t >/dev/null
 printf '91\t%s\tanswered\n' $(( $(date +%s) - 60 )) >> "$BOARD_QA"
 icomment 90 "[claude] shipped, please check"
-QA_HOURS=0 $B verify 2 y >/dev/null; icomment 2 "[claude] done"; icomment 2 "looks wrong"
+QA_HOURS=0 $B verify 2 y --no-test t >/dev/null; icomment 2 "[claude] done"; icomment 2 "looks wrong"
 out=$($B qa-close 2>&1); rc=$?
 cn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("closenotes",{}).get(sys.argv[2],""))' "$STATE" "$1"; }
 check "QC6 user replied but card still in Verify: -> Queued, not closed" '[[ "$out" == *"#2 -> Queued (user replied; not closed)"* ]] && [ "$(state 2)" = OPEN ] && [ -z "$(cn 2)" ] && $B list Queued | grep -q "^#2 "'
@@ -343,5 +343,26 @@ wn=$(echo "$out" | sed -n 's/^Queued: #\([0-9]*\) .*/\1/p')
 check "50s add --label worker-ok: snapshot tagged" '[ -n "$wn" ] && grep -qx "#$wn \[Queued\] worker job {worker-ok}" "$T/snap"'
 out=$($B focus "$wn" 2>&1)
 check "51s move (focus) keeps worker-ok tag" 'grep -qx "#$wn \[Now\] worker job {worker-ok}" "$T/snap"'
+# #396: verify needs How-to-test steps; they go out via secretary say.
+printf '#!/bin/sh\necho "$*" > "%s/say.args"\ncat "$4" > "%s/say.body"\n[ -z "$FAKE_SAY_FAIL" ]\n' "$T" "$T" > "$T/secretary"; chmod +x "$T/secretary"
+export SECRETARY=$T/secretary
+$B move 91 Queued >/dev/null; : > "$BOARD_QA"
+out=$($B verify 91 2>&1); rc=$?
+check "V1 verify without steps: exit 2, clear error, card unmoved (#396)" '[ $rc -eq 2 ] && [[ "$out" == *"no test steps"* ]] && ! $B list Verify | grep -q "^#91 " && [ ! -s "$BOARD_QA" ]'
+printf 'Open the app.\nYou see X.\n' > "$T/steps.txt"
+out=$($B verify 91 note --test "$T/steps.txt" 2>&1); rc=$?
+check "V2 verify --test: steps posted with ok|problem ask, card -> Verify (#396)" '[ $rc -eq 0 ] && grep -q "^say #91 -F " "$T/say.args" && grep -q "^How to test #91:" "$T/say.body" && grep -q "You see X" "$T/say.body" && grep -q "<!-- ask: ok|problem -->" "$T/say.body" && $B list Verify | grep -q "^#91 "'
+$B move 91 Queued >/dev/null
+out=$($B verify 91 --test-text "How to test: tap Y. <!-- ask: yes|no -->" 2>&1); rc=$?
+check "V3 own heading and ask marker are kept, not doubled" '[ $rc -eq 0 ] && [ "$(grep -c "How to test" "$T/say.body")" = 1 ] && [ "$(grep -c "<!-- ask:" "$T/say.body")" = 1 ]'
+$B move 91 Queued >/dev/null
+out=$(FAKE_SAY_FAIL=1 $B verify 91 --test-text "tap Y" 2>&1); rc=$?
+check "V4 secretary refuses the text: exit 2, card NOT moved" '[ $rc -eq 2 ] && ! $B list Verify | grep -q "^#91 "'
+out=$($B verify 91 --test /nonexistent/x 2>&1); rc=$?
+check "V5 unreadable --test file: exit 2" '[ $rc -eq 2 ]'
+out=$($B verify 91 --test-text "   " 2>&1); rc=$?
+check "V6 blank steps count as none: exit 2" '[ $rc -eq 2 ] && [[ "$out" == *"no test steps"* ]]'
+out=$($B verify 91 --bogus 2>&1); rc=$?
+check "V7 unknown flag: usage, exit 2" '[ $rc -eq 2 ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
