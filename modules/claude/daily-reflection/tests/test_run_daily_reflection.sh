@@ -35,7 +35,17 @@ L += ["2026-12-12 01:00:00 stop: dd skip: headless"] * 6
 loops = r.stop_loops(L, now - datetime.timedelta(days=1))
 check("stop loops: only bursts (5 in 10 min) in window",
       len(loops) == 1 and loops[0].startswith("aa: 6 blocks")
-      and loops[0].endswith("up to 6 in 10 min"))
+      and "up to 6 in 10 min" in loops[0])
+M = ["2026-12-12 02:00:%02d stop: ee block: WAITING with %d Queued card(s)" % (i, i + 1) for i in range(4)]
+M += ["2026-12-12 02:01:00 stop: ee block: board lint (9 items)",
+      "2026-12-12 02:01:01 stop: ee block: secretary #12",
+      "2026-12-12 02:01:02 stop: ee block: secretary BLOCKED",
+      "2026-12-12 02:01:03 stop: ee block (active=True)"]
+mx = r.stop_loops(M, now - datetime.timedelta(days=1))
+check("#364 reasons: counted per rule, most first",
+      len(mx) == 1 and mx[0].splitlines()[1:] == [
+          "  WAITING with: 4", "  secretary: 2",
+          "  board lint: 1", "  (no reason): 1"])
 check("new lessons: diff after snapshot",
       r.new_lessons("a\nb\n", "a\n") == "b\n")
 check("new lessons: no snapshot -> tail",
