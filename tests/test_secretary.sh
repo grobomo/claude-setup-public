@@ -336,5 +336,30 @@ export SECRETARY_DB=$T/s.db
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO items(gh_key,kind,issue,title,body,created,status,repo) VALUES(?,?,?,?,?,?,?,?)",("t177","comment",59,"t","A","2999-01-01T00:00:00Z","done","o/r")); c.commit()' "$SECRETARY_DB"
 out=$(REPO=o/r $S say "#59" "plain note" 2>&1); rc=$?
 check "13c user answered since the ask: plain say allowed" '[ $rc -eq 0 ]'
+# #295: a comment on a card the router gave to a worker goes to that
+# worker (router map only), not to me; old ones fall back to me.
+export ROUTE_DB=$T/routes.db
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE routes(card INTEGER UNIQUE, worker TEXT, started INTEGER, pid INTEGER, state TEXT, pr TEXT)"); c.execute("INSERT INTO routes(card,worker,state) VALUES(295,?,?)",("claude3","running")); c.commit()' "$ROUTE_DB"
+iss 295 "worker card" "x"; $S collect >/dev/null
+for _ in 1 2 3 4 5 6 7 8 9 10; do $S next >/dev/null; id=$($S next | sed -n 's/^ITEM \([0-9]*\).*/\1/p'); [ -n "$id" ] && $S defer "$id" "clear" >/dev/null; done
+com 600 295 "[L3 claude4] answer: use option b @claude4"
+$S collect >/dev/null
+out=$($S next)
+check "W1 comment on a card routed to claude3: not given to me (spoofed tag ignored)" '[ "$out" = "nothing waiting" ]'
+out=$($S answers claude4)
+check "W2 spoofed claude4 tag: claude4 gets nothing" '[ "$out" = "no answers" ]'
+out=$($S answers claude3)
+check "W3 the routed worker gets the answer, once" '[[ "$out" == *"ANSWER on #295"*"option b"* ]] && [ "$($S answers claude3)" = "no answers" ]'
+com 601 295 "second answer"; $S collect >/dev/null
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET created=? WHERE body=?",("2000-01-01T00:00:00Z","second answer")); c.commit()' "$SECRETARY_DB"
+out=$($S next)
+check "W4 not fetched in time: falls back to me" '[[ "$out" == *"second answer"* ]]'
+$S defer "$(echo "$out" | sed -n "s/^ITEM \([0-9]*\).*/\1/p")" "done" >/dev/null
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM routes"); c.commit()' "$ROUTE_DB"
+com 602 295 "after the route ended"; $S collect >/dev/null
+out=$($S next)
+check "W5 no route row: comment comes to me" '[[ "$out" == *"after the route ended"* ]]'
+check "W6 bad worker name refused" '! $S answers root >/dev/null 2>&1'
+unset ROUTE_DB
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
