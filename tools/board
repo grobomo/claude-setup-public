@@ -240,8 +240,8 @@ class Board:
         warns (stderr) when the field or option is missing: the move
         that called it still counts."""
         agent = agent or os.environ.get("CLAUDE_AGENT") or getpass.getuser()
-        try:
-            return self._set_agent(item_id, agent)
+        try:  # #423: the name on success, for the snapshot's {owner}
+            return agent if self._set_agent(item_id, agent) else False
         except SystemExit:  # gh failed; die() printed why
             print(f"board: warning: #{number}: Agent not set", file=sys.stderr)
             return False
@@ -373,7 +373,7 @@ class Board:
             gh("issue", "close", "-R", self.c["REPO"], url)
         print(f"{name}: #{url.rsplit('/', 1)[-1]} {title}")
         snapshot_set(url.rsplit('/', 1)[-1], name, title,
-                     worker=WORKER_LABEL in labels)
+                     item={"labels": list(labels)})
 
     def adopt(self, number):
         """Put an existing issue on the board (Queued) unless it is there."""
@@ -416,7 +416,7 @@ class Board:
         -> Queued, so Now shows only what Claude is working on.
         #132: a card pulled in from Verify or Parked goes back there when
         it leaves Now this way (its QA watch or pause still applies)."""
-        items = self.items()
+        items = self.items(rank=True)  # #423: labels + Agent for the tags
         want = {str(n) for n in numbers}
         prior = prior_load()
         moved = 0
@@ -429,7 +429,7 @@ class Board:
                     # a QA watch row came from Verify, not the queue.
                     back = "Verify" if any(r[0] == n for r in qa_rows()) else QUEUED
                 self.set_status(it["id"], back)
-                snapshot_set(n, back, it.get("title"))
+                snapshot_set(n, back, it.get("title"), it)
                 print(f"#{n} -> {back} (not active)")
                 moved += 1
         for it in items:
@@ -440,8 +440,8 @@ class Board:
                 else:
                     prior.pop(n, None)
                 self.set_status(it["id"], "Now")
-                self.set_agent(it["id"], n, (agents or {}).get(n))
-                snapshot_set(n, "Now", it.get("title"))
+                it["agent"] = self.set_agent(it["id"], n, (agents or {}).get(n)) or it.get("agent")
+                snapshot_set(n, "Now", it.get("title"), it)
                 print(f"#{n} -> Now (focus)")
                 moved += 1
         prior_save(prior)
@@ -454,7 +454,8 @@ class Board:
             die(f"#{number}: Now follows the task lines. Use: "
                 f'tools/doing "#{number} phrase" (runs board sync-now)')
         prior_drop(number)  # #132: an explicit move wins
-        it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
+        # #423: rank=True fetches labels + Agent: the snapshot keeps the tags
+        it = next((i for i in self.items(rank=True) if str(i.get("content", {}).get("number")) == str(number)), None)
         if it is None:
             die(f"#{number} is not on the board")
         if name == "Done" and it.get("state") == "OPEN" and not user_asked:
@@ -469,7 +470,7 @@ class Board:
         gh("issue", "close" if name == "Done" else "reopen", "-R", self.c["REPO"], str(number))
         if say:
             print(f"#{number} -> {name}")
-        snapshot_set(number, name, it.get("title"))
+        snapshot_set(number, name, it.get("title"), it)
         if name != "Verify":
             qa_set(number, None)  # watch over (Done) or a problem (Next)
 
@@ -540,12 +541,8 @@ class Board:
         rows.sort(key=lambda i: (order.get(i.get("status"), 99), i.get("prio", 3),
                                  not i.get("pin"), i.get("content", {}).get("number", 0)))
         for i in rows:
-            # #297: owner first ({claude2}), then {worker-ok}, then {blocked}
-            # (#358); the Stop hook reads the trailing {tags}.
-            tag = " {%s}" % i["agent"] if i.get("agent") else ""
-            tag += " " + WORKER_TAG if WORKER_LABEL in i.get("labels", []) else ""  # #307
-            tag += " " + BLOCKED_TAG if BLOCKED_LABEL in i.get("labels", []) else ""  # #358
-            print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{tag}")
+            # the Stop hook reads the trailing {tags} (snap_tags, #423)
+            print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{snap_tags(i)}")
 
     def cards_json(self):
         """#239: issue cards (drafts skipped) as one JSON list."""
@@ -762,10 +759,28 @@ def snapshot_tag(number, tag):
         pass
 
 
-def snapshot_set(number, status, title=None, worker=None):
+def snap_tags(item):
+    """#423: the trailing {tags} of a card line, from GitHub's truth:
+    #297 owner first ({claude2}), then #307 {worker-ok}, then #358
+    {blocked}. `list` and snapshot_set share it, so a move writes the
+    same tags a full `list` would."""
+    labels = item.get("labels") or []
+    tag = " {%s}" % item["agent"] if item.get("agent") else ""
+    tag += " " + WORKER_TAG if WORKER_LABEL in labels else ""
+    tag += " " + BLOCKED_TAG if BLOCKED_LABEL in labels else ""
+    return tag
+
+
+TAGS_RE = re.compile(r"( \{[^{}\s]+\})+$")  # trailing {tags} of a line
+
+
+def snapshot_set(number, status, title=None, item=None):
     """Keep board-snapshot.txt current after Claude's own move/add, so the
     Stop hook (which reads only the snapshot) sees it at once. Updates an
-    existing file only (BOARD_SNAPSHOT, default state dir); never fails."""
+    existing file only (BOARD_SNAPSHOT, default state dir); never fails.
+    #423: item with "labels" (items(rank=True)) = write its full tag set;
+    no item = keep the line's old tags (dropping them made the Stop hook
+    claim owned and blocked cards until the next full `list`)."""
     path = os.environ.get("BOARD_SNAPSHOT") or os.path.expanduser(
         "~/.local/state/claude-setup/board-snapshot.txt")
     try:
@@ -774,20 +789,17 @@ def snapshot_set(number, status, title=None, worker=None):
     except OSError:
         return
     old = [l for l in lines if l.split(" ", 1)[0] == f"#{number}"]
+    old_rest = old[0].split("] ", 1)[-1] if old else ""
+    m = TAGS_RE.search(old_rest)
     if title is None and old:
-        # strip tags from the reused title; worker-ok is re-added below (#347)
-        # #297: also drop the {owner} tag (the owner may change with the move)
-        title = re.sub(r"( \{[^{}\s]+\})+$", "", old[0].split("] ", 1)[-1])
-    if worker is None:
-        # #347: a move keeps the card's labels, so keep its worker-ok tag;
-        # dropping it made the Stop hook claim worker cards for 15 min
-        # (until the wake timer's full `list`) after every router move
-        worker = bool(old) and (" " + WORKER_TAG) in old[0].split("] ", 1)[-1]
-    # #358: a move DROPS {blocked}: a stale tag would hide a manager card
-    # (silent); the next full `list` re-adds it if the label is still set.
+        title = old_rest[:m.start()] if m else old_rest
+    if item is not None and "labels" in item:
+        tags = snap_tags(item)
+    else:
+        tags = m.group(0) if m else ""
     lines = [l for l in lines if l.split(" ", 1)[0] != f"#{number}"]
     if status in SNAP_STATUSES and title is not None:
-        lines.append(f"#{number} [{status}] {title}" + (" " + WORKER_TAG if worker else ""))
+        lines.append(f"#{number} [{status}] {title}{tags}")
     try:
         with open(path + ".tmp", "w") as f:
             f.write("\n".join(lines) + ("\n" if lines else ""))
