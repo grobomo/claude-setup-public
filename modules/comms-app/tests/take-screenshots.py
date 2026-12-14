@@ -1665,7 +1665,7 @@ def claude_card(browser):
                       "[...document.querySelectorAll('#ask button:not(.skip)')]"
                       ".map(e=>e.textContent)]}")
     # "no" is not a button (A1: the user types it in the box)
-    if not (r[0] and r[1] < r[2] and r[3] == ["yes"]):
+    if not (r[0] and r[1] < r[2] and r[3] == ["yes", "Explain first"]):
         fail(f"#387 by-claude body not a left Claude bubble with yes: {r}")
     snap_page(page, "light-13-claude-card")
     ctx.close()

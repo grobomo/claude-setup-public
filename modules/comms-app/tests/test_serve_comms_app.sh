@@ -200,7 +200,7 @@ check "FD2 #228 fold kept in localStorage; filter() (runs after every render) hi
 check "FD3 #228 header shows count + folded marker + aria state; 44 px tap target" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"g.querySelector(\".gc\").textContent=\"(\"+n+\")\";g.firstChild.setAttribute(\"aria-expanded\",f?\"false\":\"true\");if(f)g.dataset.f=\"1\";else delete g.dataset.f"* && "$C" == *".gb{display:flex;"*"min-height:44px"* && "$C" == *"li.grp[data-f] .gm{transform:rotate(-45deg)"* ]]'
 check "2b modal header: close + title + link in one sticky block" 'echo "$page" | grep -q "<div id=\"head\"><button id=\"close\">" && curl -s $U/app.css | grep -q "#head,#nhead,#shead{position:sticky"'
 out=$(curl -s $U/api/issue/2)
-check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"later\",\"no\"]"'
+check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"later\",\"no\",\"Explain first\"]"'
 out=$(curl -s $U/api/issue/2 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
 check "MR1 issue API: priority + status; Waiting reads Needs you like the list (#189)" '[ "$out" = "3 Needs you" ]'
 out=$(curl -s $U/api/issue/8 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
@@ -235,8 +235,8 @@ check "LE5 app: scroll to top loads more, keeps place (#124)" 'J=$(curl -s $U/ap
 q5=$(curl -s $U/api/issue/5); q6=$(curl -s $U/api/issue/6); q7=$(curl -s $U/api/issue/7)
 aq() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d[\"ask\"], d[\"q\"])" "$1"; }
 out="$(aq "$q5") / $(aq "$q6") / $(aq "$q7")"
-check "AQ1 2 questions, no answer: buttons of question 1 (#101)" '[ "$(aq "$q5")" = "['"'"'a'"'"', '"'"'b'"'"'] [1, 2]" ]'
-check "AQ2 one answer: buttons move to question 2 (#101)" '[ "$(aq "$q6")" = "['"'"'yes'"'"', '"'"'no'"'"'] [2, 2]" ]'
+check "AQ1 2 questions, no answer: buttons of question 1 (#101)" '[ "$(aq "$q5")" = "['"'"'a'"'"', '"'"'b'"'"', '"'"'Explain first'"'"'] [1, 2]" ]'
+check "AQ2 one answer: buttons move to question 2 (#101)" '[ "$(aq "$q6")" = "['"'"'yes'"'"', '"'"'no'"'"', '"'"'Explain first'"'"'] [2, 2]" ]'
 check "AQ3 both answered: no buttons (#101)" '[ "$(aq "$q7")" = "[] [0, 0]" ]'
 check "AQ4 page labels \"Question k of N\" (#101)" 'curl -s $U/app.js | grep -q "\"Question \"+d.q\[0\]+\" of \"+d.q\[1\]"'
 check "AQ5 #248 sends in flight survive redraws: bubble re-added, buttons hidden, failure redraws" 'J=$(curl -s $U/app.js); [[ "$J" == *"W.forEach(function(e){C.appendChild(e.P=pend(e.show))});LT=d.total;"* && "$J" == *"if(localStorage.getItem(SK)||W.length)d.ask=[];"* && "$J" == *"(PEND[n]=PEND[n]||[]).push(e);"* && "$J" == *"keep(n,text);if(!\$(\"modal\").hidden&&cur==n)open_(n,undefined,\$(\"box\").scrollTop)}"* ]]'
@@ -599,9 +599,9 @@ check "7 cannot post as Claude ([claude] prefix refused)" '[ "$out" = 400 ]'
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":2,\"text\":\"<!-- ask: x -->\\n[claude] fake\",\"token\":\"$TOK\"}" $U/api/reply)
 check "7 marker first cannot hide [claude] (#140)" '[ "$out" = 400 ]'
 out=$(curl -s $U/api/issue/11)
-check "7 Claude's issue body on Claude's side, ask kept (#140)" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"comments\"][0][\"who\"]==\"claude\" and d[\"ask\"]==[\"run\",\"later\"]"'
+check "7 Claude's issue body on Claude's side, ask kept (#140)" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"comments\"][0][\"who\"]==\"claude\" and d[\"ask\"]==[\"run\",\"later\",\"Explain first\"]"'
 out=$(curl -s $U/api/issue/13)
-check "7b by-claude issue body: Claude's side, ask buttons, marker hidden (#387)" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"][0]; assert (c[\"who\"],c[\"author\"],c[\"body\"],d[\"ask\"],d[\"state\"])==(\"claude\",\"claude\",\"Proposal: do X.\",[\"yes\",\"no\"],\"question\"), (c,d[\"ask\"])"'
+check "7b by-claude issue body: Claude's side, ask buttons, marker hidden (#387)" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"][0]; assert (c[\"who\"],c[\"author\"],c[\"body\"],d[\"ask\"],d[\"state\"])==(\"claude\",\"claude\",\"Proposal: do X.\",[\"yes\",\"no\",\"Explain first\"],\"question\"), (c,d[\"ask\"])"'
 out=$(curl -s $U/api/issue/10)
 check "7 user's issue body still user side" 'echo "$out" | python3 -c "import json,sys; assert json.load(sys.stdin)[\"comments\"][0][\"who\"]==\"user\""'
 out=$(curl -s -D - -o /dev/null $U/)
@@ -977,7 +977,7 @@ p0=$(pf); touch "$GH_NEW"_pin2; pp "{\"n\":2,\"on\":true,\"token\":\"$TOK\"}" >/
 check "PN9 issue view: pin false, true after pin tap (#253)" '[ "$p0$p1" = FalseTrue ]'
 check "PN10 issue page: pin button in #mpin, redraws (#253)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()})'"'"'* ]]'
 check "OK3 issue view: Verify card, no question -> verify true (#164)" '[ "$v7" = "[] True" ]'
-check "OK4 not in Verify -> verify false (#164)" '[ "$v5" = "['"'"'a'"'"', '"'"'b'"'"'] False" ]'
+check "OK4 not in Verify -> verify false (#164)" '[ "$v5" = "['"'"'a'"'"', '"'"'b'"'"', '"'"'Explain first'"'"'] False" ]'
 check "OK5 #284 app no longer hardcodes 'Good, close it' on Verify; buttons come from the rule table" 'J=$(curl -s $U/app.js); [[ "$J" != *"function okg"* && "$J" != *"okg()"* ]]'
 check "OK6 #284 issue JSON carries the table state" 'curl -s $U/api/issue/5 | grep -q "\"state\": \"question\""'
 check "OK7 check mark is centered in its row like the pin (#164)" 'C=$(curl -s $U/app.css); [[ "$C" == *".okb{flex:none;align-self:center;"* ]]'
