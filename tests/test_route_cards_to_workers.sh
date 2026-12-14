@@ -779,7 +779,7 @@ chk "Z-ok: every step ran, rc 0, empty errors" '[[ $OUT == *"RAN $ALL RC 0"* && 
 P0F=$STATE_DIR/P0; rm -rf "$STATE_DIR/P0-release" "$P0F"
 p0() { printf '{"card":%s,"old":1,"who":"u","when":%s}' "$1" "${2:-$(date +%s)}" >"$P0F"; }
 lab() { echo "$W,\"p0-of-$1\""; }
-two() { ROUTE_WORKERS="claude2 claude3" r "$@"; }
+two() { ROUTE_WORKERS="claude2 claude3" r; }
 # two workers busy on 5 and 6; no P0 file = today's behaviour
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"
 two; two
