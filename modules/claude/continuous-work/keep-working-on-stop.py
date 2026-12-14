@@ -476,6 +476,11 @@ def headless():
     return False
 
 
+# #417: every manager job runs on a card. A phrase with no #N makes
+# tools/doing open (or reuse) the card titled with it (board ensure).
+CARD_FIRST = 'tools/doing "{}" (#417: opens or reuses its card).'
+
+
 def self_review_once():
     """#188: tools/ship writes STATE_DIR/self-review-due.md when one issue
     fails 3, 5, 7 ships in a row. Returned once (renamed to .shown), so
@@ -521,14 +526,16 @@ def main():
         if lint:  # daily board hygiene, shown once
             log(f"{sid} block: board lint ({len(lint.splitlines())} items)")
             print(json.dumps({"decision": "block", "reason":
-                  "BOARD LINT (daily, shown once): fix what is real (move, merge or close "
+                  "BOARD LINT (daily, shown once). First: " + CARD_FIRST.format("Board lint")
+                  + " Fix what is real (move, merge or close "
                   "cards; comment why), ignore the rest:\n" + lint[:3000]}))
             return 0
         due = self_review_once()
         if due:  # #188: stuck ship loop
             log(f"{sid} block: self-review due")
             print(json.dumps({"decision": "block", "reason":
-                  "SELF-REVIEW DUE (shown once): stop retrying the ship. Find the root "
+                  "SELF-REVIEW DUE (shown once): stop retrying the ship. First: "
+                  + CARD_FIRST.format("Self-review: stuck ship") + " Find the root "
                   "cause, write it on the issue and in wiki/lessons.md, then fix or ask:\n"
                   + due[:3000]}))
             return 0

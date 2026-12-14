@@ -18,8 +18,18 @@ claude: #132 building status line
    ```
    tools/doing "#132 building status"
    ```
-   It must start with `#` (the issue
-   number), else exit 2. Max 80 chars.
+   It starts with `#` (the issue
+   number). Max 80 chars.
+   No `#N` (#417), e.g. `tools/doing
+   "Self-review"`: `board ensure` finds
+   the open card with exactly that
+   title, or opens one (Queued,
+   by-claude), and the line becomes
+   `#N Self-review`. Board down: exit 2,
+   as before. So no work runs without a
+   card; scheduled manager jobs (deep
+   GitHub review, board lint, stuck-ship
+   self-review) start this way.
    `tools/doing ""` clears it.
    File: `STATE/status/NAME.task`.
    The task line is also the one source

@@ -8,11 +8,21 @@
 # (board sync-now, #219), so the status line and the
 # Now group always agree. "" clears and syncs too.
 # BOARD_CMD="" skips the board (tests: a fake).
+# #417: no #N ("Self-review")? board ensure finds or
+# opens the card with that title, and the line becomes
+# "#N Self-review": no work without a Now card.
 D=$(cd "$(dirname "$0")/.." && pwd)
 M=modules/claude/continuous-work
 [ $# -gt 0 ] || { echo "usage: doing \"#N phrase\"" >&2; exit 2; }
-python3 -I "$D/$M/record-claude-status.py" --task "$*" || exit
 B=${BOARD_CMD-$D/tools/board}
+T=$*
+T=${T#"${T%%[! ]*}"}  # leading blanks: "  #5 x" has a number
+case $T in
+  ""|"#"*) ;;
+  *) N=$([ -n "$B" ] && "$B" ensure "$T") &&
+     case $N in *[!0-9]*|"") ;; *) T="#$N $T" ;; esac ;;
+esac
+python3 -I "$D/$M/record-claude-status.py" --task "$T" || exit
 [ -n "$B" ] || exit 0
 "$B" sync-now >/dev/null 2>&1 ||
   echo "doing: board sync-now failed" >&2
