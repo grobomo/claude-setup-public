@@ -61,7 +61,7 @@ openssl req -new -key k.key -subj /CN=x -outform DER > good.der 2>/dev/null
 n=$(wc -c < good.der)
 b=$(tail -c 1 good.der | od -An -tu1 | tr -d ' ')
 head -c $((n - 1)) good.der > tam.der
-printf "\\$(printf %03o $((b ^ 1)))" >> tam.der
+printf %b "\\0$(printf %03o $((b ^ 1)))" >> tam.der
 cmp -s good.der tam.der && echo "BUG: tam.der unchanged"
 sign host1.example.org "$(base64 -w0 tam.der)"
 check "17 tampered CSR refused" '[ $rc != 0 ] && [ ! -s out ]'
