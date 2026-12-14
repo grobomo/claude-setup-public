@@ -5,6 +5,10 @@
 #   session can stop it cleanly and the kernel kills it (not you) if memory runs out.
 # Usage: claude-unattended [claude args...]     e.g. claude-unattended -p "prompt"
 set -uo pipefail
+# A Claude Bash shell has no XDG_RUNTIME_DIR; systemctl/systemd-run --user
+# then cannot find the user bus (#315). RUN_USER_DIR: tests only.
+R=${RUN_USER_DIR:-/run/user/$(id -u)}
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$R" ]; then XDG_RUNTIME_DIR=$R; export XDG_RUNTIME_DIR; fi
 LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
 LOG=${CLAUDE_LOCK_LOG:-$HOME/.cache/claude/lock.log}
 # Package install first (#40: /usr/bin/claude, signed dnf repo), else

@@ -6,6 +6,10 @@
 # records the weekly %. Undo:
 #   systemctl --user disable --now claude-usage-report.timer
 set -eu
+# A Claude Bash shell has no XDG_RUNTIME_DIR; systemctl/systemd-run --user
+# then cannot find the user bus (#315). RUN_USER_DIR: tests only.
+R=${RUN_USER_DIR:-/run/user/$(id -u)}
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$R" ]; then XDG_RUNTIME_DIR=$R; export XDG_RUNTIME_DIR; fi
 T=${1:-}
 case "$T" in */*\#[0-9]*) ;; *) echo "Usage: sh $0 OWNER/REPO#ISSUE"; exit 2 ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd)
