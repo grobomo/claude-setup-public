@@ -110,6 +110,24 @@ Contrast: card text (`--fg`, `--muted`) on each background is at least 4.5:1 (WC
 
 Test: WC1-WC6 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) with [check-worker-colors.py](../modules/comms-app/tests/check-worker-colors.py) (ratios, map, hex once); the browser test checks the claude2 card and block computed colors and shadow, the purple Manager block, and a plain card, in light and dark ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
 
+## Tokens only (#217)
+
+Colors, font sizes and corner radii in app.css come from named tokens on `body` (`--accent`, `--fs-s`, `--r-m`, ...), never raw values. A raw `#888` here and `#8a8a8a` there is how seven pages drift apart; a token changes every page at once. Big design systems enforce the same rule with a lint: Mozilla's `use-design-tokens` ([Firefox Source Docs](https://source.firefox.dev/docs/code-quality/lint/linters/stylelint-plugin-mozilla/rules/use-design-tokens.html), checked 2026-12-13), Shopify's stylelint-polaris ([polaris.shopify.com](https://polaris.shopify.com/tools/stylelint-polaris/rules)). Plan: [ui-tokens.md](plans/ui-tokens.md).
+
+Test: TK1-TK5 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) with [check-app-css-tokens.py](../modules/comms-app/tests/check-app-css-tokens.py): a raw hex, a font size or a radius outside the scale fails; a deliberate exception needs a line with a reason in the allow-list.
+
+## An icon keeps its spot on every page (#217)
+
+A control that shows on every page sits in the same place on every page. The chat button sits just left of "?" on the list; on the sub-pages (Your time, Activity, Schedule, Sketch) it used to float in the middle of the title row, because the icon group is centered (#162) and there it holds only one icon. Sub-pages now push their title icons to the right (`body.hashelp:not(.list) #hicons`); the list keeps its centered group. Room for "?" must reach every title: the Receptionist page's `#chathdr h1{margin:.3em 0}` (an id rule) beat `body.hashelp h1{margin-right}`, so its right-aligned "+" slid under "?"; it now has its own `body.hashelp #chathdr h1` margin. Nielsen's heuristic 4, consistency and standards: "users should not have to wonder whether different words, situations, or actions mean the same thing" ([Nielsen Norman Group](https://www.nngroup.com/articles/ten-usability-heuristics/)).
+
+Test: UI1 (CSS rule) and the browser test: on every page, the gap between the last visible title icon (chat; "+" on the Receptionist page) and "?" is 0-32 px ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py), `chat_by_help`).
+
+## No crowding unless asked (#217)
+
+One control per row unless the user asked for a packed row (the reaction row under each message is one line on purpose, #94 #121). Links and buttons each get a 44 px tap area (see Phone first) and reuse an existing button rule instead of the browser default. Found in the screenshot pass: the two Settings links ran together on one line with no gap ("Activity log (who did what)Browser live view"), and "Follow phone text size" was an unstyled browser button in a small font. The links now each fill a 44 px row; the button joins the outline-button rule (`.uclr,.ubtns button,#tsreset`).
+
+Test: UI2 (CSS rules) and the browser test: in Settings the reset button has the body font size and is at least 44 px high, both links are at least 44 px high and the second starts below the first.
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

@@ -38,3 +38,10 @@ Status: draft 2026-12-12. The user (receptionist chat 2026-12-11): consistent UI
 - Mutants: raw `#888` back -> TK1 and SR5 fail; `--fs-2xl` set to 1em -> HQ8 fails (it now resolves tokens).
 
 Fix (2026-12-13): `#chattab span` .7em -> .75em wrapped the header in CI screenshots (1b64bf9). Added `--fs-2xs:.7em` for it; the header row has almost no spare width.
+
+## As built: step 3 (2026-12-13)
+- Screenshot pass over the latest CI set (all pages, 390 px, light and dark). No local browser here, so the browser checks run in CI.
+- Fixed: chat button floated mid-row on sub-pages -> sits beside "?" like on the list (list stays centered, #162). Settings: the two links ran together on one line -> one 44 px row each; "Follow phone text size" was a small unstyled button -> joins the outline-button rule.
+- No crowded button row found beyond the reaction row, which the user asked for (#94 #121).
+- Regression found in the after-screenshots and fixed: on the Receptionist page "+" slid under "?" (an id rule removed its room). The browser check now measures the last title icon on every page.
+- New principles: Tokens only, An icon keeps its spot on every page, No crowding unless asked. Tests: UI1, UI2, `chat_by_help` and the Settings check in take-screenshots.py.
