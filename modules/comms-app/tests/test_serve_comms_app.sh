@@ -47,7 +47,7 @@ export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 . "$(dirname "$0")/lib/free_port.sh"
 TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
-export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
+export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
 export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
@@ -66,6 +66,7 @@ echo '- line one'
 echo '</untrusted-data id="k">'
 L
 chmod +x "$T/lookup"
+mkdir -p "$T/proc"; printf 'cpu 100 0 100 700 100 0 0 0\n' > "$T/proc/stat"; printf 'MemTotal: 1000 kB\nMemAvailable: 750 kB\n' > "$T/proc/meminfo"
 python3 -I "$S" > "$T/log" 2>&1 & PID=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:$TP/ && break; sleep 0.3; done
 U=http://127.0.0.1:$TP
@@ -619,6 +620,14 @@ check "US2 usage: empty value ?, age shown when old (#114)" '[ "$(curl -s $U/api
 rm -f "$UC"
 check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
 check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<a id=\"usage\" href=\"stats\"></a><div id=\"stopslot\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
+# #323: cpu / ram / disk on the home page
+check "SY1 first call: no cpu yet (no delta), ram 25%, disk % (#323)" '[[ "$(curl -s $U/api/sysstats)" =~ ^\{\"text\":\ \"ram\ 25%\ /\ disk\ [0-9]+%\"\}$ ]]'
+printf 'cpu 125 0 125 850 100 0 0 0\n' > "$T/proc/stat"
+check "SY2 cpu = busy share since last call: 50 of 200 = 25% (#323)" '[[ "$(curl -s $U/api/sysstats)" == "{\"text\": \"cpu 25% / ram 25% / disk "* ]]'
+mv "$T/proc" "$T/proc.x"
+check "SY3 /proc unreadable: only the disk part stays (#323)" '[[ "$(curl -s $U/api/sysstats)" =~ ^\{\"text\":\ \"disk\ [0-9]+%\"\}$ ]]'
+mv "$T/proc.x" "$T/proc"
+check "SY4 page fetches usage and sysstats into one line (#323)" 'J=$(curl -s $U/app.js); [[ "$J" == *"[\"api/usage\",\"api/sysstats\"]"* && "$J" == *"join(\" | \")"* ]]'
 # #139: minutes the user spends in the app
 AF=$T/st/app-active.json
 ap() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/active; }

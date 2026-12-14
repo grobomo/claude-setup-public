@@ -13,7 +13,8 @@ Listens ONLY on the WireGuard address (default 10.20.30.1:8080; #89).
 Env: COMMS_REPO=OWNER/REPO (required), BIND, PORT, GH, STATE_DIR,
 SKETCH_REPO=OWNER/REPO (private; unset = sketch Send refused), SECRETARY,
 CLAUDE_USAGE_CSV (#114; default STATE_DIR/usage-limits.csv),
-CLAUDE_STATUS_DIRS (#132; extra status dirs, ":"-separated).
+CLAUDE_STATUS_DIRS (#132; extra status dirs, ":"-separated),
+PROC_DIR, DISK_PATH (#323; cpu/ram/disk line source; /proc and /).
 
 /chat (#80 step 2): "receptionist", Claude Code with Haiku, read-only
 (Read/Grep/Glob only, --restricted: no user settings or hooks), run in
@@ -1375,6 +1376,55 @@ def usage_line():
     return text
 
 
+PROC_DIR = os.environ.get("PROC_DIR", "/proc")  # #323 (tests use fakes)
+DISK_PATH = os.environ.get("DISK_PATH", "/")
+_CPU_LAST = None  # (busy, total) from the previous /proc/stat read
+
+
+def cpu_times():
+    """(busy, total) jiffies from the first line of /proc/stat."""
+    with open(os.path.join(PROC_DIR, "stat")) as f:
+        v = [int(x) for x in f.readline().split()[1:]]
+    idle = v[3] + (v[4] if len(v) > 4 else 0)  # idle + iowait
+    return sum(v) - idle, sum(v)
+
+
+def sys_stats():
+    """#323: "cpu 12% / ram 40% / disk 55%" for the home page. CPU is the
+    busy share since the previous call (first call: a 0.2 s sample);
+    ram = 1 - MemAvailable/MemTotal; disk = used share of DISK_PATH.
+    "" when /proc is unreadable; one part is dropped if only it fails."""
+    global _CPU_LAST
+    parts = []
+    try:
+        if _CPU_LAST is None:
+            _CPU_LAST = cpu_times()
+            time.sleep(0.2)
+        now = cpu_times()
+        db, dt = now[0] - _CPU_LAST[0], now[1] - _CPU_LAST[1]
+        _CPU_LAST = now
+        if dt > 0:
+            parts.append(f"cpu {100 * db / dt:.0f}%")
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        m = {}
+        with open(os.path.join(PROC_DIR, "meminfo")) as f:
+            for l in f:
+                k, _, r = l.partition(":")
+                m[k] = int(r.split()[0])
+        parts.append(f"ram {100 * (1 - m['MemAvailable'] / m['MemTotal']):.0f}%")
+    except (OSError, ValueError, IndexError, KeyError, ZeroDivisionError):
+        pass
+    try:
+        d = os.statvfs(DISK_PATH)
+        used = d.f_blocks - d.f_bfree
+        parts.append(f"disk {100 * used / (used + d.f_bavail):.0f}%")
+    except (OSError, ZeroDivisionError):
+        pass
+    return " / ".join(parts)
+
+
 GSU_LOG = os.environ.get("GSU_LOG_DIR", "/var/log/claude-sudo-window")
 
 
@@ -2524,7 +2574,7 @@ function cfold(){var S=$("cstat");if(!S.querySelector(".cb"))return;S.setAttribu
 $("cstat").onclick=cfold;$("cstat").onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();cfold()}}
 var CEXP=localStorage.getItem("cexp")!="0";function cexp(){var S=$("cstat");S.classList.toggle("open",CEXP);if(S.querySelector(".cb"))S.setAttribute("aria-expanded",CEXP)}cexp();
 $("cexp").checked=CEXP;$("cexp").onchange=function(){CEXP=this.checked;localStorage.setItem("cexp",CEXP?"1":"0");cexp()};
-function usage(){cstat();fetch("api/usage").then(function(r){return r.json()}).then(function(d){$("usage").textContent=d.text||""}).catch(function(){})}
+function usage(){cstat();Promise.all(["api/usage","api/sysstats"].map(function(u){return fetch(u).then(function(r){return r.json()}).then(function(d){return d.text||""}).catch(function(){return ""})})).then(function(t){$("usage").textContent=t.filter(Boolean).join(" | ")})}
 // #68: one button per Actions run waiting for approval; opens
 // GitHub's run page, where "Review deployments" approves it.
 function approve(){fetch("api/approvals").then(function(r){return r.json()}).then(function(d){var A=$("approve");A.textContent="";
@@ -3468,6 +3518,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps({"lines": lines, "blocks": b, "stop": st}))
             if p == "/api/usage":
                 return self.out(200, json.dumps({"text": usage_line()}))
+            if p == "/api/sysstats":  # #323
+                return self.out(200, json.dumps({"text": sys_stats()}))
             if p == "/api/approvals":
                 return self.out(200, json.dumps(approvals()))
             if p == "/api/labels":
