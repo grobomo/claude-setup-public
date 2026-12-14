@@ -92,6 +92,12 @@ $S 'done' "$id" 'thanks @someone' >/dev/null 2>&1; rc=$?
 check "M4 done with a bare @login refused (#274)" "[ $rc -eq 2 ]"' && [ "$(rows 31 o/r)" = 0 ]'
 SAY_MENTIONS=someone $S 'done' "$id" 'thanks @someone' >/dev/null 2>&1
 check "M5 SAY_MENTIONS allows a login (#274)" '[ "$(rows 31 o/r)" = 1 ]'
+out=$($S say '#32' 'an unclosed `@claude2 tick' 2>&1); rc=$?
+check "M6 unclosed backtick does not hide @login (#274)" "[ $rc -eq 2 ]"' && [ "$(rows 32 o/r)" = 0 ]'
+out=$($S remind '#33' 2099-01-01 'ping @claude2' 2>&1); rc=$?
+check "M7 remind with a bare @login refused (#274)" "[ $rc -eq 2 ]"' && [ "$(rows 33 o/r)" = 0 ]'
+$S remind '#33' 2099-01-01 'ping `@claude2`' >/dev/null 2>&1
+check "M8 remind with @login in code is fine (#274)" '[ "$(rows 33 o/r)" = 1 ]'
 
 # #276: say --as SPEAKER tags the comment with its real speaker
 : > "$POSTS"
