@@ -777,6 +777,54 @@ def shots(page, mode):
     page.wait_for_selector("#stopbar:not(.on)", timeout=15000)
     if page.evaluate(sb)[0] != "Stop all":
         fail("#250 resume did not return: %r" % page.evaluate(sb))
+    # #313: busy rows show the last activity time; an idle Claude has
+    # a Wake button (44 px): busy at once, "Wake sent" on 202, retry on
+    # an error, and the tap does not fold the status area.
+    def st3(r):
+        r.fulfill(json={"lines": [], "stop": {"on": False, "since": "",
+                  "state": "", "detail": ""}, "blocks": [
+            {"name": "claude", "task": "#313 review", "step": "Reading",
+             "idle": "", "at": "14:05"},
+            {"name": "claude3", "task": "", "step": "", "idle": "12:40",
+             "at": "12:40"}]})
+    held = []
+    page.route("**/api/status*", st3)
+    page.route("**/api/wake", lambda r: held.append(r))
+    page.reload(); page.wait_for_selector("#cstat .cb[data-w=claude3] .wkb")
+    wk = """(() => {var b=document.querySelector('#cstat .wkb');return [b.textContent,
+      b.disabled, b.getBoundingClientRect().height,
+      document.querySelector('#cstat .cb[data-w=claude]').textContent.slice(0,16),
+      document.querySelectorAll('#cstat .wkb').length,
+      document.querySelector('#cstat').getAttribute('aria-expanded')]})()"""
+    g = page.evaluate(wk); snap("7f-wake-header")
+    if g[0] != "Wake" or g[2] < 44 or g[3] != "Manager (14:05):" or g[4] != 1:
+        fail("#313 header: %r" % g)
+    page.click("#cstat .wkb"); page.wait_for_timeout(100)
+    g = page.evaluate(wk)
+    if g[0] != "Waking..." or not g[1] or g[5] != "true":
+        fail("#313 not busy at once (or tap folded): %r" % g)
+    for _ in range(20):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    if not held:
+        fail("#313 no wake request")
+    held.pop().fulfill(status=429, json={"error": "wait 30 s"})
+    page.wait_for_timeout(200); g = page.evaluate(wk)
+    if g[0] != "Failed (429), retry" or g[1]:
+        fail("#313 error not shown / not retryable: %r" % g)
+    page.click("#cstat .wkb")
+    for _ in range(20):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    if not held:
+        fail("#313 no second wake request")
+    held.pop().fulfill(status=202, json={"ok": True})
+    page.wait_for_timeout(200); g = page.evaluate(wk); snap("7g-wake-sent")
+    if g[0] != "Wake sent" or not g[1]:
+        fail("#313 sent state: %r" % g)
+    page.unroute("**/api/status*", st3); page.unroute("**/api/wake")
     # #214: by default title, links and search stay stacked on
     # screen when scrolling down; "Hide search bar while scrolling
     # down" (Settings) brings back #175.

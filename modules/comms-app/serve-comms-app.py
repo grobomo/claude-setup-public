@@ -22,7 +22,7 @@ and issues.md (board snapshot). Inside its own memory-capped scope
 (SCOPE_CMD), because this service's 60 MB cap would kill it. Env:
 CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 """
-import base64, calendar, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
+import base64, calendar, getpass, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
 SUM = "0" if os.environ.get("SUMMARIZE_LINKS") == "0" else "1"  # #220
@@ -1537,13 +1537,59 @@ def status_blocks():
     now, out = time.time(), []
     for name in order:
         t, text = step[name]
+        at = time.strftime("%H:%M", time.localtime(t))  # #313: last activity
         if now - t > 900:
-            out.append({"name": name, "task": "", "step": "", "idle":
-                        time.strftime("%H:%M", time.localtime(t))})
+            out.append({"name": name, "task": "", "step": "", "idle": at, "at": at})
         else:
             out.append({"name": name, "task": task.get(name, (0, ""))[1],
-                        "step": text, "idle": ""})
+                        "step": text, "idle": "", "at": at})
     return out
+
+
+WAKE_GAP = 60     # #313: one Wake per Claude per minute
+WAKE_LAST = {}    # name -> time of the last accepted Wake
+WAKE_LOCK = threading.Lock()
+
+
+def manager_name():
+    """#313: the manager's status name; same rule as the hook
+    (record-claude-status.py): $CLAUDE_STATUS_NAME or the login name.
+    This app runs as the manager's user."""
+    return os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
+
+
+def wake(name, now=None):
+    """#313: Wake button. Starts claude-wake.service, the unit
+    claude-wake.timer runs (no new wake path). For the manager it first
+    writes STATE/wake-request, so wake-idle-claude.sh types a wake line
+    even with an empty secretary queue; workers are woken by the router
+    step of that same run (it starts any worker with a worker-ok card).
+    Only an idle Claude (status_blocks), not while Stop all is on, once
+    per WAKE_GAP s per name. Returns (HTTP code, message)."""
+    now = time.time() if now is None else now
+    if stop_state()["on"]:
+        return 503, "paused (Stop all)"
+    b = {x["name"]: x for x in status_blocks()}.get(name)
+    if b is None:
+        return 404, "unknown Claude"
+    if not b["idle"]:
+        return 409, "busy"
+    with WAKE_LOCK:
+        left = int(WAKE_LAST.get(name, 0) + WAKE_GAP - now)
+        if left > 0:
+            return 429, f"wait {left} s"
+        WAKE_LAST[name] = now
+    if name == manager_name():
+        with open(os.path.join(STATE, "wake-request"), "w", encoding="utf-8") as f:
+            json.dump({"name": name, "time": int(now)}, f)
+    cmd = shlex.split(os.environ.get("WAKE_CMD")
+                      or "systemctl --user start --no-block claude-wake.service")
+    try:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as e:
+        return 502, f"could not start the wake: {e.strerror}"
+    return 202, "wake sent"
 
 
 def stop_state():
@@ -2225,11 +2271,11 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
 #usage{display:block;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:0}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
-#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr{white-space:normal}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}
+#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr{white-space:normal}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],#cstat .cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
-.pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
+.pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}
 .dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
 li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
@@ -2297,9 +2343,14 @@ function stopbar(S,st){var b=el("div","",""),on=st&&st.on,t=on?"Paused since "+s
  var k=el("button",on?"res":"",on?"Resume":"Stop all");k.onclick=function(e){e.stopPropagation();if(k.disabled)return;if(!on&&!confirm("Stop every Claude now?"))return;k.disabled=true;k.classList.add("busy");k.textContent=on?"Resuming...":"Stopping...";
  fetch(on?"api/resume":"api/stop-all",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).then(function(r){if(!r.ok)throw r.status;var n=0,i=setInterval(function(){CSK="";cstat();if(++n>=40)clearInterval(i)},3000)}).catch(function(x){k.disabled=false;k.classList.remove("busy");k.textContent="Failed ("+x+"), tap to retry"})};
  b.appendChild(k);S.appendChild(b)}
+// #313: Wake on an idle Claude's row. Busy at once (ux #145), then
+// "Wake sent" for 60 s (the server allows 1 per min per Claude).
+var WK={};function wakeb(n){var k=el("button","wkb","Wake");function set(t,b){k.textContent=t;k.disabled=b}if(WK[n]>Date.now())set("Wake sent",true);
+ k.onclick=function(e){e.stopPropagation();if(k.disabled)return;set("Waking...",true);k.classList.add("busy");
+ fetch("api/wake",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){k.classList.remove("busy");if(!r.ok)throw r.status;WK[n]=Date.now()+60000;set("Wake sent",true)}).catch(function(x){k.classList.remove("busy");set("Failed ("+x+"), retry",false)})};return k}
 var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],k=JSON.stringify([B,d.stop]),S=$("cstat");if(k==CSK&&(!B.length||S.querySelector(".cb")))return;CSK=k;S.textContent="";if(T)stopbar(S,d.stop);
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
- if(b.idle)r(nm+": idle since "+b.idle);else if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);S.appendChild(c)});
+ if(b.idle){r(nm+": idle since "+b.idle);if(T)c.lastChild.appendChild(wakeb(b.name))}else{nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step)}S.appendChild(c)});
  if(B.length){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){})}
 function cfold(){var S=$("cstat");if(!S.querySelector(".cb"))return;S.setAttribute("aria-expanded",S.classList.toggle("open"))}
 $("cstat").onclick=cfold;$("cstat").onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();cfold()}}
@@ -3144,7 +3195,7 @@ class H(http.server.BaseHTTPRequestHandler):
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum",
                              "/api/stop-all", "/api/resume", "/api/browser-tap",
-                             "/api/browser-keys", "/api/lookup"):
+                             "/api/browser-keys", "/api/lookup", "/api/wake"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -3178,6 +3229,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path in ("/api/stop-all", "/api/resume"):  # #250
             start_stop_all(self.path == "/api/resume")
             return self.out(202, '{"ok":true}')
+        if self.path == "/api/wake":  # #313: one-tap Wake
+            name = str(d.get("name", ""))[:20]
+            code, msg = wake(name)
+            self.audit(f"wake {name}" + ("" if code == 202 else f" {code}"))
+            return self.out(code, json.dumps({"ok": True} if code == 202 else {"error": msg}))
         if self.path == "/api/lookup":  # #220: summarize a link
             if stop_state()["on"]:  # #250: no Claude while stopped
                 return self.out(503, '{"error":"paused (Stop all)"}')

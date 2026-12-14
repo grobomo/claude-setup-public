@@ -49,6 +49,9 @@ export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
 export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
+# #313: the wake unit start is a fake that logs its argv
+printf '#!/bin/sh\necho "wake $*" >> "$WAKE_LOG"\n' > "$T/wake"; chmod +x "$T/wake"
+export WAKE_CMD="$T/wake --no-block" WAKE_LOG=$T/wake.log CLAUDE_STATUS_NAME=claude
 # #220: fake quarantined summarizer; logs each URL it was given
 export LOOKUP_BIN=$T/lookup LOOKUP_DAILY_MAX=2 T_LK=$T/lk
 cat > "$T/lookup" <<'L'
@@ -924,7 +927,7 @@ check "OK5 app: 'Good, close it' suggestion on Verify issues, sends OKT (#164)" 
 check "OK6 it comes before question buttons and survives skip (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"okg();d.ask.forEach"* && "$J" == *"A.textContent=\"\";okg()}"* ]]'
 check "OK7 check mark is centered in its row like the pin (#164)" 'C=$(curl -s $U/app.css); [[ "$C" == *".okb{flex:none;align-self:center;"* ]]'
 check "PN7 pin tap: instant on/busy + aria-pressed, undo on error (#145)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'b.disabled=true;b.classList.toggle("on",!i.pin);b.classList.add("busy");b.setAttribute("aria-pressed",!i.pin)'"'"'* && "$J" == *'"'"'b.classList.remove("busy");b.classList.toggle("on",!!i.pin)'"'"'* ]]'
-check "PN8 pin busy pulse; none with reduced motion (#145)" 'C=$(curl -s $U/app.css); [[ "$C" == *".pin.busy{animation:pinb"* && "$C" == *"@media (prefers-reduced-motion:reduce){.pin.busy{animation:none}}"* ]]'
+check "PN8 pin busy pulse; none with reduced motion (#145)" 'C=$(curl -s $U/app.css); [[ "$C" == *".pin.busy{animation:pinb"* && "$C" == *"@media (prefers-reduced-motion:reduce){.pin.busy,#cstat .wkb.busy{animation:none}}"* ]]'
 check "BK1 #168: link in an issue pushes it; back pops it" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(n==cur){open_(n);return}if(!\$(\"modal\").hidden)BACK.push([cur,"* && "$J" == *"]);open_(n,\"\")}"* && "$J" == *"var p=BACK.pop();open_(p[0],p[1]);return}closeSheet()"* && "$J" == *"replace(/^#\d+ /,\"\")"* ]]'
 check "BK2 #168: hold back 1 s = list; both buttons" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"HELD=true;BACK=[];"* && "$J" == *"},1000)"* && "$J" == *"hold(\"close\");hold(\"back\")"* && "$C" == *"#close.held,#back.held{opacity:.5}"* ]]'
 check "BK3 #168: opening from the list clears the stack" '[[ "$(curl -s $U/app.js)" == *"BACK=[];open_(i.n,i.title)}"* ]]'
@@ -1128,6 +1131,28 @@ check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c 
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
 check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
 
+# #313 Wake button: idle only, 1 per min per Claude, audited, manager request file
+mkdir -p "$T/st/status" "$T/st2"; now=$(date +%s); WR=$T/st/wake-request
+printf '{"name":"claude","time":%s,"text":"Busy"}' "$now" > "$T/st/status/claude.json"
+printf '{"name":"claude2","time":%s,"text":"x"}' $((now-3600)) > "$T/st2/claude2.json"
+w1=$(apost wake '{"name":"claude2"}'); sleep 0.3
+check "WK1 api/wake without token: 403, nothing run" '[ "$w1" = 403 ] && [ ! -e "$T/wake.log" ]'
+w2=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude\"}"); w3=$(apost wake "{\"token\":\"$TOK\",\"name\":\"ghost\"}"); sleep 0.3
+check "WK2 busy Claude 409, unknown name 404, nothing run" '[ "$w2" = 409 ] && [ "$w3" = 404 ] && [ ! -e "$T/wake.log" ]'
+w4=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude2\"}"); sleep 0.3
+check "WK3 idle worker: 202, wake unit started (mock), no manager request, audited" '[ "$w4" = 202 ] && [ "$(cat "$T/wake.log")" = "wake --no-block" ] && [ ! -e "$WR" ] && tail -n 1 "$A" | grep -q "\"action\": \"wake claude2\""'
+w5=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude2\"}"); sleep 0.3
+check "WK4 second tap within a minute: 429, unit started once, audited with code" '[ "$w5" = 429 ] && [ "$(wc -l < "$T/wake.log")" = 1 ] && tail -n 1 "$A" | grep -q "wake claude2 429"'
+printf '{"name":"claude","time":%s,"text":"Busy"}' $((now-3600)) > "$T/st/status/claude.json"
+w6=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude\"}"); sleep 0.3
+check "WK5 idle manager: 202, wake-request written for the wake script, unit started" '[ "$w6" = 202 ] && grep -q "\"name\": \"claude\"" "$WR" && [ "$(wc -l < "$T/wake.log")" = 2 ]'
+: > "$T/st/STOP-ALL"; printf '{"name":"claude3","time":%s,"text":"x"}' $((now-3600)) > "$T/st2/claude3.json"
+w7=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude3\"}"); rm -f "$T/st/STOP-ALL"
+check "WK6 Stop all on: 503, nothing run" '[ "$w7" = 503 ] && [ "$(wc -l < "$T/wake.log")" = 2 ]'
+printf '{"name":"claude","time":%s,"text":"Busy"}' "$now" > "$T/st/status/claude.json"
+at=$(date -d @"$now" +%H:%M); out=$(curl -s $U/api/status); J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
+check "WK7 header: last activity time on every block; Wake on idle rows only, busy at once, 44 px, no raw color" 'echo "$out" | python3 -c "import json,sys;b={x[\"name\"]:x for x in json.load(sys.stdin)[\"blocks\"]};assert b[\"claude\"][\"at\"]==\"$at\" and b[\"claude2\"][\"at\"]==b[\"claude2\"][\"idle\"]" && [[ "$J" == *"if(b.idle){r(nm+\": idle since \"+b.idle);if(T)c.lastChild.appendChild(wakeb(b.name))}else{nm+=\" (\"+b.at+\")\""* && "$J" == *"set(\"Waking...\",true);k.classList.add(\"busy\")"* && "$J" == *"fetch(\"api/wake\""* && "$C" == *"#cstat .wkb{float:right;margin-left:.5em;min-height:44px"* ]]'
+rm -r "$T/st/status" "$T/st2" "$WR"
 # #220 link summaries: token, http(s) only, label, log, cap, UI
 lk() { curl -s -w ' %{http_code}' -H 'Content-Type: application/json' -d "$1" "$U/api/lookup"; }
 R0=$(wc -l < "$T/st/receptionist-chats.jsonl" 2>/dev/null || echo 0)

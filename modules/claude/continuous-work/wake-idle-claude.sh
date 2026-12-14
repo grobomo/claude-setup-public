@@ -12,6 +12,10 @@
 # IDLE_QUIET_SECS (user typing: never mix into their text).
 # The typed text is only counts from the local queue (no GitHub text).
 # Env (tests): STATE_DIR, TMUX_SOCKET, WORK_SESSION, BOARD_CMD, SECRETARY_CMD,
+# Wake button (#313): the todo app writes STATE_DIR/wake-request and
+# starts this unit. Read (and removed) once per run; if under 10 min
+# old and Claude is idle, a wake line is typed even with an empty
+# secretary queue. Same guards: STOP-ALL, idle file, user typing.
 # SECRETARY_GRACE_MIN,
 # IDLE_QUIET_SECS (90), PROJECT_DIR, SNAP_MAX_MIN (15), CLAUDE_COMM.
 # ROUTE_ENABLED (1: run ROUTE_CMD, default tools/route-cards-to-workers,
@@ -43,6 +47,11 @@ log() { echo "$(date '+%F %T') wake: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
 # Stop all (#250): the user stopped every Claude; do nothing at all
 # (not even the board refresh) until tools/stop-all-claude --resume.
 if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipping"; exit 0; fi
+REQ=""
+if [ -e "$ST/wake-request" ]; then
+  [ -n "$(find "$ST/wake-request" -mmin -10 2>/dev/null)" ] && REQ=1
+  rm -f "$ST/wake-request"
+fi
 
 [ -n "$B" ] && [ -x "$B" ] || exit 0
 # Board snapshot for the Stop judge (read there, never fetched at stop
@@ -101,26 +110,31 @@ fi
 # reach a working Claude through the Stop hook; an idle one only here
 # (no Monitor watch since #72). If an item has waited GRACE min,
 # type a nudge. Only counts are typed, never GitHub text.
-SEC=${SECRETARY_CMD-$P/tools/secretary}
-GRACE=${SECRETARY_GRACE_MIN:-5}   # cap: wake once the OLDEST item is this old
-QUIET=${SECRETARY_QUIET_MIN:-2}   # #78: or once the NEWEST is this old (burst over)
-[ -n "$SEC" ] || exit 0
-st=$(timeout 20 "$SEC" status 2>/dev/null) || exit 0
-w=$(echo "$st" | sed -n 's/^waiting \([0-9]*\),.*/\1/p')
-g=$(echo "$st" | sed -n 's/.* given \([0-9]*\),.*/\1/p')
-age=$(echo "$st" | sed -n 's/.*oldest \([0-9]*\) min.*/\1/p')
-new=$(echo "$st" | sed -n 's/.*newest \([0-9]*\) min.*/\1/p')   # empty on old secretary: cap only
-case "$st" in
-  *"failing yes"*) line="the GitHub relay is failing; run tools/secretary next" ;;
-  *) [ $(( ${w:-0} + ${g:-0} )) -gt 0 ] || exit 0
-     { [ "${age:-0}" -ge "$GRACE" ] || { [ -n "$new" ] && [ "$new" -ge "$QUIET" ]; }; } || exit 0
-     line="$(( ${w:-0} + ${g:-0} )) item(s) from the user, oldest ${age} min; run tools/secretary next" ;;
-esac
+M="Secretary (automated wake-up)"
+if [ -n "$REQ" ]; then
+  M="Wake button (automated wake-up)"
+  line="the user tapped Wake in the todo app; check the board and continue"
+else
+  SEC=${SECRETARY_CMD-$P/tools/secretary}
+  GRACE=${SECRETARY_GRACE_MIN:-5}   # cap: wake once the OLDEST item is this old
+  QUIET=${SECRETARY_QUIET_MIN:-2}   # #78: or once the NEWEST is this old (burst over)
+  [ -n "$SEC" ] || exit 0
+  st=$(timeout 20 "$SEC" status 2>/dev/null) || exit 0
+  w=$(echo "$st" | sed -n 's/^waiting \([0-9]*\),.*/\1/p')
+  g=$(echo "$st" | sed -n 's/.* given \([0-9]*\),.*/\1/p')
+  age=$(echo "$st" | sed -n 's/.*oldest \([0-9]*\) min.*/\1/p')
+  new=$(echo "$st" | sed -n 's/.*newest \([0-9]*\) min.*/\1/p')   # empty on old secretary: cap only
+  case "$st" in
+    *"failing yes"*) line="the GitHub relay is failing; run tools/secretary next" ;;
+    *) [ $(( ${w:-0} + ${g:-0} )) -gt 0 ] || exit 0
+       { [ "${age:-0}" -ge "$GRACE" ] || { [ -n "$new" ] && [ "$new" -ge "$QUIET" ]; }; } || exit 0
+       line="$(( ${w:-0} + ${g:-0} )) item(s) from the user, oldest ${age} min; run tools/secretary next" ;;
+  esac
+fi
 # Enter right after a burst of typed text can be swallowed (seen
 # 2026-12-07 00:05: text sat unsent in the box). So: pause, Enter,
 # then if the marker is still in the bottom lines (the input box),
 # press Enter again. An Enter on an empty box does nothing.
-M="Secretary (automated wake-up)"
 D=${WAKE_ENTER_DELAY:-1}
 # Input box = lines between the last two rule lines (U+2500 "─").
 in_box() {
