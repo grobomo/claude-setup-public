@@ -253,6 +253,12 @@ out=$($S say '#61' 'Again. <!-- ask: alpha|beta -->' 2>&1); rc=$?
 check "R4 same marker asked and answered on this issue refused (#420)" '[ $rc -eq 2 ] && [ "$(rows 61 o/r)" = 1 ] && echo "$out" | grep -q "already asked and answered"'
 out=$($S say '#61' 'New. <!-- ask: delta|epsilon -->' 2>&1); rc=$?
 check "R5 a new marker after the answer is fine" '[ $rc -eq 0 ]'
+$S say '#64' 'How to test: a. <!-- ask: ok|problem -->' >/dev/null 2>&1
+out=$($S say '#65' 'How to test: b. <!-- ask: OK | problem -->' 2>&1); rc=$?
+check "R6 test-step buttons on a 2nd card in 24h are fine" '[ $rc -eq 0 ] && [ "$(rows 65 o/r)" = 1 ]'
+item k64 64 problem 2099-01-01T00:00:00Z
+out=$($S say '#64' 'How to test, after the fix. <!-- ask: ok|problem -->' 2>&1); rc=$?
+check "R7 test steps again after a problem answer are fine" '[ $rc -eq 0 ] && [ "$(rows 64 o/r)" = 2 ]'
 printf 'How to test #70:\n  rn board list\n  curl http://x\n' > "$T/t1.txt"
 out=$($S say '#70' -F "$T/t1.txt" 2>&1); rc=$?
 check "L1 test steps with a non rn/gsu command refused (#420)" '[ $rc -eq 2 ] && [ "$(rows 70 o/r)" = 0 ] && echo "$out" | grep -q "curl http://x"'
