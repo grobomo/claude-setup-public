@@ -949,6 +949,26 @@ grep -q '"action": "pin"' "$A"; rp_=$?
 check "AL4 earlier react and pin were logged (#177)" '[ $ra = 0 ] && [ $rp_ = 0 ]'
 pg=$(curl -s $U/activity)
 check "AL5 /activity: newest first, max 50, issue link; settings links it (#177)" '[[ "$pg" == *"<table id=\"atab\">"* && "$pg" == *"<td>comment</td><td><a href=\"./?open=5\">#5</a>"* ]] && [ "$(echo "$pg" | grep -o "<tr><td>" | wc -l)" -le 50 ] && [ "$(echo "$pg" | grep -o "<tr><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td>" | head -1 | grep -c comment)" = 1 ] && curl -s $U/ | grep -q "<a id=\"actlink\" href=\"activity\">"'
+# #283: paging by cursor; 130 lines appended (issues 1000..1129)
+cp "$A" "$T/audit.pre"; n0=$(wc -l < "$A")
+python3 -c 'import json,time; t=int(time.time()); print("".join(json.dumps({"t": t+i, "who": "user1", "ip": "127.0.0.1", "action": "comment", "n": 1000+i})+"\n" for i in range(130)), end="")' >> "$A"
+pgall=$(python3 - "$U" <<'PY'
+import json, sys, urllib.request
+u, b, got, sizes = sys.argv[1], None, [], []
+while True:
+    d = json.load(urllib.request.urlopen(u + "/api/activity" + ("" if b is None else "?before=%d" % b)))
+    sizes.append(len(d["rows"])); got += [r["n"] for r in d["rows"]]
+    if d["next"] is None: break
+    b = d["next"]
+big = [n for n in got if n and n >= 1000]
+print(sizes[0], len(got), got[:3], len(big) == len(set(big)) == 130)
+PY
+)
+out="$pgall"; check "AL10 /api/activity pages 50 at a time, newest first, to the end, no repeats (#283)" '[[ "$pgall" == "50 $((n0+130)) [1129, 1128, 1127] True" ]]'
+n1=$(curl -s "$U/activity" | grep -o "data-next=\"[0-9]*\"")
+check "AL11 /activity: 50 rows, cursor for the rest, loads activity.js (#283)" '[ "$n1" = "data-next=\"$((n0+130-50))\"" ] && curl -s $U/activity | grep -q "<script src=\"activity.js\">" && curl -s $U/activity.js | grep -q "api/activity?before="'
+check "AL12 bad cursor: 0 or past the end gives an empty page / newest, no error (#283)" '[ "$(curl -s "$U/api/activity?before=0")" = "{\"rows\": [], \"next\": null}" ] && curl -s "$U/api/activity?before=999999" | grep -q "\"next\": $((n0+130-50))" && [ "$(curl -s -o /dev/null -w %{http_code} "$U/api/activity?before=x")" = 200 ]'
+cp "$T/audit.pre" "$A"
 mv "$A" "$T/audit.bak"; mkdir "$A"; r4=$(apost reply "{\"n\":5,\"text\":\"x\",\"token\":\"$TOK\"}"); rmdir "$A"; mv "$T/audit.bak" "$A"
 check "AL6 broken log file: the comment still posts, error logged (#177)" '[ "$r4" = 200 ] && grep -q "comms-app: audit log failed" "$T/log"'
 out=$(cd "$T" && printf '192.0.2.1=amy\n# c\n192.0.2.5=bob\n192.0.2.9=Bad\n' > wgp && STATE_DIR=$T/u COMMS_REPO=o/r GH=$T/gh WG_PEOPLE_FILE=$T/wgp COMMS_PEOPLE="192.0.2.5=cat" python3 -I -c "

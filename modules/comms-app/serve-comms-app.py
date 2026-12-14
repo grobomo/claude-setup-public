@@ -1088,17 +1088,40 @@ def audit_read(p=None):
     return out
 
 
+AUDIT_PAGE = 50
+
+
+def activity_rows(before=None):
+    """#283: one page of audit lines, newest first. before = how many
+    lines (counted from the oldest) are older than the page: new lines
+    only append, so a cursor never repeats or skips a row while you
+    scroll. Returns (rows, next): next = cursor of the following
+    page, None at the end."""
+    lines = audit_read()
+    end = len(lines) if before is None else max(0, min(before, len(lines)))
+    start = max(0, end - AUDIT_PAGE)
+    rows = [{"when": time.strftime("%m-%d %H:%M", time.localtime(e["t"])),
+             "who": str(e.get("who", "?")), "ip": str(e.get("ip", "")),
+             "action": str(e.get("action", "")),
+             "n": e["n"] if isinstance(e.get("n"), int) and not isinstance(e.get("n"), bool) else None}
+            for e in reversed(lines[start:end])]
+    return rows, (start if start > 0 else None)
+
+
 def activity_page():
-    """#177: newest 50 audit lines. No script, no inline style."""
+    """#177: newest AUDIT_PAGE audit lines; #283: activity.js loads
+    older pages when the end scrolls into view."""
+    items, nxt = activity_rows()
     rows = "".join(
         "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
-            time.strftime("%m-%d %H:%M", time.localtime(e["t"])),
-            html.escape(str(e.get("who", "?"))), html.escape(str(e.get("ip", ""))),
-            html.escape(str(e.get("action", ""))),
-            f'<a href="./?open={e["n"]}">#{e["n"]}</a>' if isinstance(e.get("n"), int) else "")
-        for e in reversed(audit_read()[-50:]))
+            html.escape(e["when"]), html.escape(e["who"]), html.escape(e["ip"]),
+            html.escape(e["action"]),
+            f'<a href="./?open={e["n"]}">#{e["n"]}</a>' if e["n"] is not None else "")
+        for e in items)
     return ACTIVITY_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), days=AUDIT_DAYS,
-                                rows=rows or '<tr><td colspan="5">nothing yet</td></tr>')
+                                rows=rows or '<tr><td colspan="5">nothing yet</td></tr>',
+                                nxt="" if nxt is None else nxt,
+                                end="" if nxt is not None else "End of log" if items else "")
 
 
 def live_state(now=None):
@@ -2987,9 +3010,24 @@ ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Activity</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark stats"><h1>Activity</h1><a href="./">&lt; todos</a>
-<p>Who did what in the app: newest 50, kept {days} days. No message text.</p>
+<p>Who did what in the app: newest first, kept {days} days. No message text.</p>
 <table id="atab"><tr><th>when</th><th>who</th><th>from</th><th>did</th><th>issue</th></tr>{rows}</table>
-<script src="help.js"></script></body></html>"""
+<p id="aend" data-next="{nxt}">{end}</p>
+<script src="activity.js"></script><script src="help.js"></script></body></html>"""
+ACTIVITY_JS = r"""(function(){
+// #283: older rows load when the end of the log scrolls into view.
+var t=document.getElementById("atab"),e=document.getElementById("aend"),busy=false;
+function td(tr,x){var c=document.createElement("td");c.textContent=x;tr.appendChild(c);return c}
+function row(r){var tr=document.createElement("tr");td(tr,r.when);td(tr,r.who);td(tr,r.ip);td(tr,r.action);var c=td(tr,"");
+ if(r.n!==null){var a=document.createElement("a");a.href="./?open="+r.n;a.textContent="#"+r.n;c.appendChild(a)}t.appendChild(tr)}
+function more(){var nx=e.dataset.next;if(busy||nx===""||e.getBoundingClientRect().top>innerHeight+200)return;
+ busy=true;e.textContent="loading...";
+ fetch("api/activity?before="+nx).then(function(r){return r.json()}).then(function(d){busy=false;
+  d.rows.forEach(row);e.dataset.next=d.next===null?"":d.next;e.textContent=d.next===null?"End of log":"";more()})
+ .catch(function(){busy=false;e.textContent="Could not load more (scroll to retry)"})}
+addEventListener("scroll",more,{passive:true});more();
+})();
+"""
 SCHEDULE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -3115,6 +3153,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, stats_page(), "text/html", csp=PAGE_CSP)
             if p == "/activity":  # #177
                 return self.out(200, activity_page(), "text/html", csp=PAGE_CSP)
+            if p == "/activity.js":  # #283
+                return self.out(200, ACTIVITY_JS, "text/javascript")
+            if p == "/api/activity":  # #283: ?before=CURSOR
+                k = re.search(r"[?&]before=(\d{1,9})(&|$)", self.path)
+                rows, nxt = activity_rows(int(k.group(1)) if k else None)
+                return self.out(200, json.dumps({"rows": rows, "next": nxt}))
             if p == "/live":  # #187
                 return self.out(200, LIVE_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
             if p == "/live.js":
