@@ -21,6 +21,8 @@
 # ROUTE_ENABLED (1: run ROUTE_CMD, default tools/route-cards-to-workers,
 # each tick: claude2 works worker-ok cards, #239), from the optional
 # env file ~/.config/claude-setup/claude-wake.env.
+# MERGE_SWEEP_CMD (default tools/merge-green-worker-prs, #324): merges green worker PRs
+# after the router (needs ROUTE_ENABLED=1); set empty to turn off.
 # DISPATCH_ENABLED (1: run SWEEP_CMD, default tools/dispatch-queued-cards,
 # before the router: L2 labels Queued cards worker-ok, #264). Off unless
 # set. Up to 600 s per tick (2 model calls); timer ticks skip meanwhile.
@@ -128,6 +130,13 @@ if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   if [ "$(wc -l < "$HIS" 2>/dev/null || echo 0)" -gt 2000 ]; then
     tail -n 1500 "$HIS" > "$HIS.tmp" && mv -f "$HIS.tmp" "$HIS"
   fi
+fi
+# Merge green worker PRs (#324): a manager-side sweep, so PRs do not
+# stack up while I am down. Same enable flag as the router.
+if [ "${ROUTE_ENABLED:-}" = 1 ]; then
+  M=${MERGE_SWEEP_CMD-$P/tools/merge-green-worker-prs}
+  # 960: room for a few reviews (600 s each, only for green PRs).
+  [ -z "$M" ] || timeout 960 "$M" >> "$LOG" 2>&1 || log "merge sweep failed (rc $?)"
 fi
 [ -f "$IDLE" ] || exit 0
 tm has-session -t "$S" 2>/dev/null || exit 0

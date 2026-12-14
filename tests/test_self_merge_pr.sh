@@ -161,5 +161,19 @@ mv "$T/rv" "$T/tools/review-worker-pr"
 reset; echo 1 >"$T/merge.rc"; go 12
 t "merge refused (new push): exit 2" '[ $rc = 2 ] && grep -q "^not merged" <<<"$out"'
 
+# --owner (#324): the manager sweep names the branch owner
+reset; sed -i "s#$ME/286-x#claude7/286-x#" "$T/pr.json"; go --owner claude7 12
+t "--owner: that owner's PR is merged" '[ $rc = 0 ] && merged'
+reset; sed -i "s#$ME/286-x#claude7/286-x#" "$T/pr.json"; go --owner claude8 12
+t "--owner: another owner's PR refused" '[ $rc = 1 ] && ! merged'
+reset; go --owner claude7 12
+t "--owner: my own uid branch refused (owner replaces uid)" '[ $rc = 1 ] && ! merged'
+reset; sed -i "s#$ME/286-x#main#" "$T/pr.json"; go --owner claude7 12
+t "--owner: branch with no claudeN/ prefix refused" '[ $rc = 1 ] && ! merged'
+reset; go --owner 12; t "--owner: no name: usage 4" '[ $rc = 4 ]'
+reset; go --owner "../x" 12; t "--owner: odd name: usage 4" '[ $rc = 4 ] && ! merged'
+reset; sed -i "s#$ME/286-x#claude7/286-x#" "$T/pr.json"; go --dry-run --owner claude7 12
+t "--owner with --dry-run: would merge, no merge" '[ $rc = 0 ] && ! merged && grep -q "would be merged" <<<"$out"'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""merge-green-worker-prs: the manager-side merge sweep (#324).
+
+  tools/merge-green-worker-prs
+
+Run by the wake timer after the router, as the manager account (it can
+read the private comms repo, which the self-review needs; worker
+accounts cannot). Workers try tools/self-merge-pr once, when CI is
+usually still pending; this retries every tick, so PRs do not stack up
+while the manager is down.
+
+For each open PR on a branch claudeN/CARD-name:
+- a conflict (mergeable CONFLICTING): not merged; the router's fix run
+  (plan route-cards-to-workers 3a) hands it back to the worker.
+- else tools/self-merge-pr --owner claudeN PR judges the gates (open,
+  not draft, CI green, no protected path, review no-blocking-findings)
+  and merges with --squash --match-head-commit. After a merge:
+  `board verify CARD`.
+- a gate said no: CI pending or red = one log line (red CI is the
+  worker's fix run). Protected path or review verdict = one comment
+  per head commit (never repeated; the verdict is not re-asked for the
+  same head either, it costs a model call). A new push = a new try.
+- could not decide (rc 2): retry after RETRY_GAP seconds.
+One plain line per PR on stdout (the wake script appends it to
+claude-work.log). Comments are fixed text: nothing from the PR or the
+review is copied into GitHub.
+
+Env: REPO (default PUBLIC_REPO= in board.env), STATE_DIR (default
+~/.local/state/claude-setup; STOP-ALL there = do nothing),
+MERGE_BOARD_CMD (default tools/board), GH (default gh), RETRY_GAP (600).
+Exit: 0 done, 2 could not list PRs.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+SELF_MERGE = os.path.join(HERE, "self-merge-pr")
+BRANCH = re.compile(r"(claude[2-9])/([0-9]+)-[A-Za-z0-9._-]+")
+COMMENTS = {
+    "protected": "Merge sweep: this PR changes a protected path, so it"
+                 " waits for the manager's review. It will not be"
+                 " merged automatically.",
+    "review": "Merge sweep: the automatic review has blocking findings"
+              " (or needs the manager's hand review). Push a fix and"
+              " the sweep looks again; it comments once per commit.",
+}
+
+
+def env(k, d=""):
+    return os.environ.get(k) or d
+
+
+def say(msg):
+    print(f"merge-sweep: {msg}", flush=True)
+
+
+def load_repo():
+    if env("REPO"):
+        return env("REPO")
+    p = env("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def state_path():
+    return os.path.join(env("STATE_DIR", os.path.expanduser(
+        "~/.local/state/claude-setup")), "merge-sweep.json")
+
+
+def load_state(p):
+    try:
+        d = json.load(open(p, encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(p, st):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(st, f)
+    os.replace(p + ".tmp", p)
+
+
+def classify(rc, out):
+    """self-merge-pr result -> (kind, short reason)."""
+    if rc == 0:
+        return "merged", ""
+    why = out.strip().splitlines()[-1] if out.strip() else ""
+    for line in out.splitlines():
+        if line.startswith("not merged: "):
+            why = line[len("not merged: "):]
+            break
+    if rc == 2:
+        return "undecided", why
+    if why.startswith("protected path"):
+        return "protected", "a protected path"
+    if why.startswith("self-review"):
+        return "review", "the review says no"
+    if why.startswith("CI not green"):
+        # pending is normal; "failed" is the worker's fix run
+        red = [x for x in why.split(": ", 1)[-1].split(", ")
+               if not x.endswith("=pending")]
+        return ("ci-red", "CI is red") if red else ("ci-pending", "CI is pending")
+    return "other", why[:80]
+
+
+def main():
+    repo = load_repo()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        say("no repo (REPO or PUBLIC_REPO in board.env)")
+        return 2
+    sp = state_path()
+    if os.path.exists(os.path.join(os.path.dirname(sp), "STOP-ALL")):
+        say("STOP-ALL is set: no merging")
+        return 0
+    gh = env("GH", "gh")
+    r = subprocess.run([gh, "pr", "list", "-R", repo, "--state", "open", "-L", "100",
+                        "--json", "number,headRefName,headRefOid,isDraft,mergeable"],
+                       capture_output=True, text=True)
+    try:
+        prs = json.loads(r.stdout) if r.returncode == 0 else None
+    except ValueError:
+        prs = None
+    if not isinstance(prs, list):
+        say(f"cannot list PRs: {r.stderr.strip()[:150]}")
+        return 2
+    st, gap, now = load_state(sp), int(env("RETRY_GAP", "600")), int(time.time())
+    live = {str(p.get("number")) for p in prs}
+    st = {k: v for k, v in st.items() if k in live}  # closed PRs: forget
+    board = env("MERGE_BOARD_CMD", os.path.join(HERE, "board")).split()
+    for pr in prs:
+        n, head = str(pr.get("number")), pr.get("headRefOid") or ""
+        m = BRANCH.fullmatch(pr.get("headRefName") or "")
+        if not m or pr.get("isDraft"):
+            continue
+        worker, card = m.group(1), m.group(2)
+        tag = f"PR {n} (card {card})"
+        if pr.get("mergeable") == "CONFLICTING":
+            say(f"{tag} has a conflict: not merged; the router hands it back"
+                " to its worker for a rebase")
+            continue
+        seen = st.get(n) or {}
+        if seen.get("head") == head:
+            if seen.get("final"):
+                continue  # already told, same commit: say nothing, ask nothing
+            if now - seen.get("time", 0) < gap:
+                continue  # could not decide a moment ago
+        res = subprocess.run([SELF_MERGE, "--owner", worker, n],
+                             capture_output=True, text=True, env={**os.environ, "REPO": repo})
+        kind, why = classify(res.returncode, res.stdout)
+        if kind == "merged":
+            v = subprocess.run([*board, "verify", card], capture_output=True, text=True)
+            say(f"{tag} merged (all gates passed); board verify rc {v.returncode}")
+            st.pop(n, None)
+        elif kind in COMMENTS:
+            c = subprocess.run([gh, "pr", "comment", n, "-R", repo, "--body", COMMENTS[kind]],
+                               capture_output=True, text=True)
+            posted = c.returncode == 0
+            say(f"{tag} not merged: {why}; "
+                + ("commented once for this commit" if posted else "comment failed, will retry"))
+            if posted:
+                st[n] = {"head": head, "final": True}
+        elif kind == "undecided":
+            say(f"{tag} could not be judged ({why}); retry in {gap} s")
+            st[n] = {"head": head, "time": now}
+        else:
+            say(f"{tag} not merged yet: {why}")
+    save_state(sp, st)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

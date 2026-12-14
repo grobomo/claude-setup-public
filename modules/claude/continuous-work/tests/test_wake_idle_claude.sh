@@ -8,7 +8,7 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 S=${1:-$HERE/wake-idle-claude.sh}
 T=$(mktemp -d)
-export STATE_DIR=$T/state TMUX_SOCKET=wake$$ WORK_SESSION=work BOARD_CMD=$T/board IDLE_QUIET_SECS=90
+export MERGE_SWEEP_CMD= STATE_DIR=$T/state TMUX_SOCKET=wake$$ WORK_SESSION=work BOARD_CMD=$T/board IDLE_QUIET_SECS=90
 mkdir -p "$STATE_DIR"
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
@@ -149,6 +149,15 @@ rm -f "$HIS" "$STATE_DIR/router-heartbeat.json"
 ROUTE_CMD=$T/route3 sh "$S" >/dev/null 2>&1
 check "H3 router off: no history written" '[ ! -e "$HIS" ]'
 rm -f "$STATE_DIR/router-heartbeat.json"
+# #324: merge sweep after the router, same flag; failure only logged
+printf '#!/bin/sh\necho merge >> "%s/wo"\nexit "${MX:-0}"\n' "$T" > "$T/msweep"; chmod +x "$T/msweep"
+ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 MERGE_SWEEP_CMD=$T/msweep sh "$S" >/dev/null 2>&1
+check "21 merge sweep runs after the router" '[ "$(tr "\n" " " < "$T/wo")" = "route merge " ]'
+rm -f "$T/wo"; MERGE_SWEEP_CMD=$T/msweep sh "$S" >/dev/null 2>&1
+check "22 ROUTE_ENABLED unset: no merge sweep" '[ ! -e "$T/wo" ]'
+MX=5 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 MERGE_SWEEP_CMD=$T/msweep sh "$S" >/dev/null 2>&1; rc=$?
+check "23 merge sweep fails: logged, exit 0" '[ $rc -eq 0 ] && grep -q "merge sweep failed (rc 5)" "$STATE_DIR/claude-work.log"'
+rm -f "$T/wo"
 # #250: STOP-ALL: no board refresh, no router, nothing typed
 L0=$(wc -l < "$T/listcalls" 2>/dev/null || echo 0); R0=$(wc -l < "$T/routecalls"); : > "$STATE_DIR/STOP-ALL"
 out=$(DISPATCH_ENABLED=1 SWEEP_CMD=$T/sweep ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" 2>&1); rc=$?

@@ -26,12 +26,24 @@ Cheapest first. The first "no" stops it; anything it cannot read counts as "no" 
 
 Then `gh pr merge --squash --match-head-commit SHA`, with the head read before gate 1. A push after the gates makes GitHub refuse the merge, so a commit nobody checked never lands.
 
+## The manager sweep (#324)
+
+A worker runs the tool once, at the end of its run, when CI is usually still pending, and the self-review cannot read the private comms repo from a worker account. So `tools/merge-green-worker-prs` runs every `claude-wake.timer` tick as the manager account (after the router, same `ROUTE_ENABLED` flag). For each open PR on a `claudeN/CARD-name` branch it runs `tools/self-merge-pr --owner claudeN PR`: the same four gates, with the expected branch owner given instead of the running uid (a branch without the `claudeN/` prefix is still refused). After a merge it runs `board verify CARD`.
+
+- Conflict (mergeable CONFLICTING): not merged; the router's fix run hands it back to the worker for a rebase.
+- CI pending or red: one log line in claude-work.log, no comment (red CI is the worker's fix run).
+- Protected path or blocking review: one fixed-text PR comment per head commit, and no new model call for the same commit. A push starts a new try.
+- Could not decide (rc 2): retried after `RETRY_GAP` seconds (600).
+- STOP-ALL in the state dir: the sweep does nothing.
+
+State: `merge-sweep.json` in the state dir. Test: `bash tests/test_merge_green_worker_prs.sh`.
+
 ## Exit codes
 
 - 0: merged (or the dry run passed).
 - 1: a gate said no. The output says which and why.
 - 2: could not decide (gh, the checker or the review failed, or the head moved). Retry later.
-- 4: usage.
+- 4: usage (`--owner` takes a name like claude3).
 
 ## Limits
 

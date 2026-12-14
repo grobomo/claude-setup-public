@@ -4,11 +4,16 @@
 
   tools/self-merge-pr N            # check the gates, then merge
   tools/self-merge-pr --dry-run N  # check the gates only
+  tools/self-merge-pr --owner claudeN N  # the manager sweep (#324)
 
 Run it from an up-to-date main checkout. Gates, cheapest first; the
 first one that fails stops it (fail closed):
 1. PR N is open, not a draft, and on a branch of the account that
    runs this (claudeN/CARD-name): a worker merges only its own PR.
+   --owner claudeN (#324, tools/merge-green-worker-prs) names the
+   expected branch owner instead: the manager sweep merges a
+   worker's PR. The branch must still be claudeN/CARD-name, so a
+   branch with no such prefix is refused either way.
 2. CI is green on the head commit: at least one check, every check
    passed or skipped (none pending, failed or cancelled).
 3. No protected path: tools/check-protected-paths (next to this
@@ -142,8 +147,14 @@ def gate_review(n, repo, head):
 
 
 def main(a):
-    dry = bool(a) and a[0] == "--dry-run"
-    a = a[1:] if dry else a
+    dry, owner = False, ""
+    while a and a[0] in ("--dry-run", "--owner"):
+        if a[0] == "--dry-run":
+            dry, a = True, a[1:]
+        elif len(a) > 1 and re.fullmatch(r"claude[0-9]+", a[1]):
+            owner, a = a[1], a[2:]
+        else:
+            a = []
     if len(a) != 1 or not a[0].isdigit():
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 4
@@ -153,7 +164,7 @@ def main(a):
         print("not merged: no repo (REPO or PUBLIC_REPO in board.env)")
         return 2
     try:
-        head = gate_pr(n, repo, pwd.getpwuid(os.getuid()).pw_name)
+        head = gate_pr(n, repo, owner or pwd.getpwuid(os.getuid()).pw_name)
         print("gate pr: ok")
         gate_ci(n, repo)
         print("gate ci: ok")
