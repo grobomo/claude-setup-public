@@ -15,7 +15,7 @@ Verbs (USER must be in ALLOW, CARD is 1-9 digits):
   result USER CARD   one JSON line: state, rc, .out (256 KB), .err tail
   stop USER [CARD]   stop one route (or all of USER's); refuses a
                      recycled or foreign pid
-  sweep              "USER PID STARTTIME ARGV0" per process of a worker
+  sweep              "USER PID STARTTIME COMM" per process of a worker
                      that is in no live route (the router decides)
 
 Each verb runs LAUNCH as the worker through sudo (rule:

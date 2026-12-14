@@ -63,14 +63,33 @@ def path(card, ext):
 
 
 def stat(pid):
-    """(session, start time) of pid, or None."""
+    """(session, start time, state letter) of pid, or None."""
     try:
         with open(os.path.join(PROC, str(pid), "stat")) as f:
             s = f.read()
         rest = s[s.rindex(")") + 2:].split()
-        return int(rest[3]), int(rest[19])
+        return int(rest[3]), int(rest[19]), rest[0]
     except (OSError, ValueError, IndexError):
         return None
+
+
+def alive(s):
+    """stat() says it runs: a zombie (Z) is dead, only not yet reaped.
+    Under an init that never reaps (CI's `tail -f /dev/null`) a stopped
+    route stays in /proc as Z forever; it cannot be signalled either."""
+    return s is not None and s[2] != "Z"
+
+
+def comm(pid):
+    """Kernel task name, one word. Not argv0: a multi-call binary
+    (coreutils' sleep is '#!/usr/bin/coreutils ...') has argv0
+    'coreutils'; comm is still 'sleep'."""
+    try:
+        with open(os.path.join(PROC, str(pid), "comm"), "rb") as f:
+            name = f.read().strip().decode("utf-8", "replace")
+    except OSError:
+        return "-"
+    return re.sub(r"[^A-Za-z0-9._+@:-]", "_", name) or "-"
 
 
 def cmdline(pid):
@@ -234,7 +253,8 @@ def result(card):
 def session_pids(sid):
     out = []
     for n in os.listdir(PROC):
-        if n.isdigit() and (stat(n) or (-1, 0))[0] == sid:
+        s = stat(n) if n.isdigit() else None
+        if alive(s) and s[0] == sid:
             out.append(int(n))
     return out
 
@@ -250,6 +270,9 @@ def signal_session(sid, sig):
 def stop_one(card):
     r = read_pid(card)
     if not r or (stat(r[0]) or (0, -1))[1] != r[1]:
+        print(f"{card} gone")
+        return 0
+    if not alive(stat(r[0])):  # zombie: already dead
         print(f"{card} gone")
         return 0
     pid = r[0]
@@ -299,13 +322,13 @@ def sweep():
     own = (stat(os.getpid()) or (None,))[0]
     for n in sorted((n for n in os.listdir(PROC) if n.isdigit()), key=int):
         s = stat(n)
-        if not s or uid_of(n) != mine or s[0] in keep or s[0] == own:
+        if not alive(s) or uid_of(n) != mine or s[0] in keep or s[0] == own:
             continue
         cl = cmdline(n)
         a0 = (cl[0] if cl else b"").decode("utf-8", "replace")
         if a0 in ("/usr/lib/systemd/systemd", "(sd-pam)"):
             continue
-        print(PW.pw_name, n, s[1], os.path.basename(a0) or "-")
+        print(PW.pw_name, n, s[1], comm(n))
     return 0
 
 
