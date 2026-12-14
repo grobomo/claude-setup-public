@@ -42,7 +42,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Words that claim work continues after the reply ends.
 CLAIM = re.compile(r"\b(meanwhile|in the meantime|i'?ll keep (working|building|going)|"
-                   r"while (you|i wait|waiting))\b", re.IGNORECASE)
+                   r"while (you (wait|sleep)|i wait|waiting))\b", re.IGNORECASE)
 CLAIM_REASON = ("Your reply ends with WAITING: but claims work goes on ({}). "
                 "After the reply ends you are idle, so that claim is false. "
                 "Either do the unblocked work now (before replying), or remove the claim.")
