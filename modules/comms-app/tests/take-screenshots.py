@@ -642,7 +642,7 @@ def shots(page, mode):
         fail("#436 pending block text/fit at phone width: %r" % (pv,))
     snap("4g-pending-steps")
     pend[0] = []
-    page.evaluate("cstat()")
+    page.reload()
     page.wait_for_selector("#cstat .cb.pend", state="detached")
     page.unroute("**/api/status*", stp)
     # #145 (506): pinned #1 hides from the pin block while searching

@@ -736,6 +736,7 @@ check "CS5 bad task file: step line only (#132)" '[ "$(curl -s $U/api/status | p
 rm -r "$T/st/status" "$T/st2"
 check "CS3 status: no dirs -> empty list (#132); stop off (#250)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys;d=json.load(sys.stdin);print(d[\"lines\"],d[\"blocks\"],d[\"stop\"][\"on\"])")" = "[] [] False" ]' 
 # #436: pending steps (secretary pending) in the status
+# shellcheck disable=SC2317  # called inside check strings
 pj() { curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps(d[\"pending\"]), [x for x in d[\"lines\"] if \"gsu\" in x or \"deploy\" in x])"; }
 check "PN1 no runs table: pending empty, status still loads (#436)" '[ "$(pj)" = "[] []" ]'
 sq "create table runs(id integer primary key, run_repo text, run_id integer, repo text, issue integer, last text, created text, done integer default 0)"
