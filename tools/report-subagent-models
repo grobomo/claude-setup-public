@@ -54,10 +54,10 @@ def scan(dirs, days):
             tally[(typ, model)] += 1
             fam = model.lower()
             if "opus" in fam:
-                flags.append(f"OPUS: {typ} ran on {model} ({mp})")
+                flags.append(f"OPUS: {typ} ran on {model} ({os.path.basename(mp)})")
             want = RULES.get(typ)
             if want and want not in fam:
-                flags.append(f"RULE: {typ} should be {want}, ran {model} ({mp})")
+                flags.append(f"RULE: {typ} should be {want}, ran {model} ({os.path.basename(mp)})")
     return tally, flags
 
 
