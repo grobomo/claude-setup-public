@@ -105,6 +105,6 @@ sleep 3; out=$(cat "$T/out11" 2>/dev/null)
 check "12 lock held by a grandparent only: REFUSED exit 3" '[[ "$out" == REFUSED* ]] && [[ "$out" == *3 ]]'
 pkill -P "$(cat "$T/mid")" 2>/dev/null; kill $G "$(cat "$T/mid")" 2>/dev/null
 
-kill $C $H 2>/dev/null; rm -rf "$T"
+kill "$C" "$H" 2>/dev/null; rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
