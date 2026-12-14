@@ -120,3 +120,32 @@ Mutation checks in 5b: drop the `flock` line (test 4 must fail), drop the accoun
 ## Not in this design
 
 Running two plans in one yes (stacking across accounts): no, one account per run. A worker asking for `$ sudo`: no (0030).
+
+## 5c: install steps (#293)
+
+Tool: `tools/write-gsu-install-plan` prints a gsu plan that installs the three root-owned files (tool, `commands.sh`, `user-shortcuts.sh`) from a merged checkout, each pinned by `gsu-file` sha256, then checks them with `cmp`. It refuses a module folder with local changes and a HEAD that is not on origin/main (the module is a protected path, so merged means the user reviewed it). Test: `tests/test_write_gsu_install_plan.sh` runs the plan lines unchanged as fake root in a private mount.
+
+Why not `install-claude-sudo-window.sh` or `claude-sudo-window install`: `install` needs `SUDO_USER` (who typed sudo), and gsu steps run in a clean env. Why `install` and never `cp`: gsu runs the plan from inside the old tool; `cp` would rewrite the running script (lesson 320).
+
+Stage 1, after 5b (PR for #292) is merged. Before v13 only PLANUSER's plans are read, so the PLANUSER account (the manager) writes it, from its up-to-date main checkout:
+
+```
+git pull --ff-only
+S=~/.local/state/claude-setup
+P=$S/sudo-plans/50-gsu-update.md
+tools/write-gsu-install-plan > $P
+```
+
+The user runs `gsu` and types yes. Expected: the last step prints the new `VER=`; the audit shows no change in /etc and no alert. `WORKERS=` is still empty, so gsu behaves as before; the next run sets the log root to `root:root 711`.
+
+Stage 2, the user types it (it needs `SUDO_USER`). PLANUSER is the name in `/etc/claude-sudo-window.conf`:
+
+```
+G=claude-sudo-window
+W="claude2 claude3 claude4"
+sudo $G install PLANUSER $W
+```
+
+Then one harmless worker run: the worker writes its own plan (`# Test run`, a `Why:` line, `$ gsu-run id -un`); the user runs `sudo $G grant claude2` (`gsu claude2` once 5b part 2 lands). Check: run.log says `claude2`, `audit.md` has `account: claude2`, and a copy is in the manager's `sudo-audits/`.
+
+Undo: stage 2, run `sudo $G install PLANUSER` (no workers). Stage 1, a plan from this tool on the previous commit (`git worktree add` at that commit).

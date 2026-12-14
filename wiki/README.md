@@ -257,7 +257,7 @@ Plans
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
 - [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
 - [Workers do all the work (#275)](plans/workers-do-all-work.md) -- reviewed, building
-- [gsu per worker: design (#291)](plans/gsu-per-worker.md) -- design, step 5a
+- [gsu per worker: design (#291)](plans/gsu-per-worker.md) -- design (step 5a), install steps (5c, #293)
 - [Second-family plan reviewer (#259)](plans/second-family-reviewer.md) -- research done, waits on user
 - [Two workers on VPS2 (#319)](plans/vps2-workers.md) -- reviewed, building step 1
 - [Office watchdog (#332)](plans/office-watchdog.md) -- reviewed, building step 1
