@@ -63,4 +63,10 @@ for f in "$D"/wiki/lessons/*.md; do
   head -n 1 "$f" | grep -q '^# Lesson' \
     || no "$f: first line must be '# Lesson: ...'"
 done
+# Repo state: lessons.md is frozen at 100 lessons (#318).
+# A new lesson there means a worker used the old layout
+# (#331: route-start still said so; PRs 51 and 54).
+n=$(grep -cE '^\*\*Lesson:|^### Lesson' "$D/wiki/lessons.md")
+[ "$n" -le 100 ] && ok "lessons.md frozen ($n lessons)" \
+  || no "lessons.md has $n lessons (max 100): new ones go in wiki/lessons/CARD-slug.md"
 exit $fail
