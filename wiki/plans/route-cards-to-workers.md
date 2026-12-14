@@ -131,7 +131,16 @@ Mutants: allow --approve or verdict "approve", drop the once-per-commit key, dro
 - Shadow sample 2: PR 14 (#248), `no-blocking-findings` with 1 nit, on 2026-12-13. My blind verdict (written first) was the same, with 2 nits; the shadow found one of them (empty picture text matches any comment) and missed the other (the 60 s cap can show the buttons again if GitHub is slow).
 - Shadow sample 3: PR 15 (#255), `no-blocking-findings` with 2 nits (scope narrower than the card title; CS8 is a string grep only). My blind verdict was the same; I merged it.
 - Shadow sample 4: PR 16 (#257), `no-blocking-findings` with 1 nit (the late-picture re-pin has no test). My blind verdict was the same. CI was red only because main was red (#217 header wrap).
-- Tally: 4 of 4 agree. One more sample is needed before 3b-1.
+- Samples 5 and 6 (2026-12-14): PR 207, auto and manager both no-blocking-findings; PR 218, both changes (auto found 2 scope gaps the manager missed).
+- Tally: 6 of 6 agree on verdict (gate: 4 of 5). 3b-1 is open.
+
+### Step 3b-1 as built (#432, 2026-12-14): DONE
+- The router posts a `changes` review once per (pr, head): `tools/route-act reviewpost PR FILE` runs `gh pr comment` on PUBLIC_REPO with the body "[claude] Manager review (auto)" + the review file. route-prs already counts that prefix as a manager ask, so the fix run starts on the next tick.
+- `reviews.posted_at` is set after a successful post (old DBs get the column on start). A failed post leaves it empty and is retried each tick; the review is not run again.
+- `no-blocking-findings` and `needs-main-review` are never posted; route-act refuses any file that is not a `changes` review of that PR, or has `@` or non-ASCII.
+- Kill switch: `ROUTE_REVIEW=off` stops reviews and posts (also the retry) at once.
+- Known gap: the head can change while a review runs (up to 15 min); the comment then lands on the new head. Rare; 3a/3b-2 can add a head check.
+- Tests: V13-V20 (router), R10-R14 (route-act). Mutants killed: post twice, post any verdict, ignore the kill switch, route-act accepts any verdict.
 
 ## Step 3a: fix runs for red or conflicting worker PRs (#239, 2026-12-13)
 Why: PR 12 (#133) sat with a merge conflict and a red leak scan (caused by my commit). I asked claude2 on the PR to rebase, but the worker process had already ended, so nobody read it; the router showed claude2 busy ("waiting for my review") and gave it no card. I rebased it by hand. This is point 7 of step 3b in plain code, with no LLM review, so it can ship before 3b.

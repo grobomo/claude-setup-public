@@ -13,6 +13,10 @@
 #   status N WORKER   refresh WORKER's status line for card N
 #   release N WORKER  remove WORKER's status line if it is N's
 #   unlabel N         remove the worker-ok label
+#   reviewpost PR FILE [router, #432] post an auto-review FILE with
+#                     verdict "changes" on PR (PUBLIC_REPO) as a
+#                     comment starting "[claude] Manager review
+#                     (auto)", the line route-prs counts as an ask
 # Now has one way in (#219): a fresh task line. "now" writes
 # WORKER.task then WORKER.json in STATE_DIR/status, so sync-now
 # puts the card in Now by the same rule as my own cards.
@@ -23,7 +27,7 @@ BOARD=${BOARD:-$H/board}
 SEC=${SECRETARY:-$H/secretary}
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 S=${STATE_DIR:-$HOME/.local/state/claude-setup}/status
-usage() { sed -n 2,14p "$0" >&2; exit 2; }
+usage() { sed -n 2,18p "$0" >&2; exit 2; }
 [ $# -ge 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
 act=$1 n=$2
 repo() {
@@ -137,6 +141,26 @@ sys.exit(0 if t.startswith("#" + sys.argv[2] + " ") else 1)
 ' "$T" "$n"; then
       rm -f "$T" "$S/$3.json"
     fi ;;
+  reviewpost)
+    # The file must be a "changes" review of THIS PR (first line),
+    # plain printable ASCII, no @: nothing else is ever posted.
+    [ $# -eq 3 ] || usage
+    R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
+    [ -n "$R" ] || { echo "route-act: no PUBLIC_REPO in $C" >&2; exit 2; }
+    B=$(python3 -I - "$n" "$3" <<'PY'
+import re, sys
+n, p = sys.argv[1:]
+try:
+    t = open(p, encoding="ascii").read()
+except (OSError, ValueError):
+    sys.exit(1)
+if not re.match(r"\[auto-review\] changes \(PR " + n + r", head [0-9a-f]+\)\n", t) \
+        or "@" in t or re.search(r"[^\n -~]", t):
+    sys.exit(1)
+print("[claude] Manager review (auto)\n\n" + t)
+PY
+    ) || { echo "route-act: $3 is not a changes review of PR $n" >&2; exit 2; }
+    printf '%s\n' "$B" | ${GH:-gh} pr comment "$n" -R "$R" -F - >/dev/null ;;
   unlabel)
     [ $# -eq 2 ] || usage; repo
     ${GH:-gh} issue edit "$n" -R "$R" --remove-label worker-ok \

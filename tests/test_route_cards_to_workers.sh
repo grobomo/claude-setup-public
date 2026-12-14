@@ -55,7 +55,8 @@ cat >"$T/bin/review" <<'EOF'
 echo "review $*" >>"$RT/log"
 # "kill": the wake timeout kills the router mid-review
 [ -f "$RT/review.kill" ] && kill -9 "$PPID"
-echo "verdict: changes"; exit "$(cat "$RT/review.rc" 2>/dev/null || echo 0)"
+V=$(cat "$RT/review.verdict" 2>/dev/null || echo changes)
+echo "verdict: $V"; exit "$(cat "$RT/review.rc" 2>/dev/null || echo 0)"
 EOF
 cat >"$T/bin/act" <<'EOF'
 #!/bin/bash
@@ -68,7 +69,7 @@ export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
-export ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
+export REVIEW_DIR=$T/rev ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
 # #408 exam passes: claude2-4 pass, claude5 has no row. The fake hint
@@ -91,7 +92,7 @@ host() { printf 'MemTotal: 2000000 kB\nMemAvailable: %s kB\n' "$1" >"$T/meminfo"
   echo "$2 1.00 1.00 1/200 999" >"$T/loadavg"; }
 host 1000000 0.50
 
-reset() { rm -f "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T"/hint-*
+reset() { rm -f "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-*
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -431,7 +432,7 @@ print(" ".join("%s:%s:%s:%s"%r for r in c.execute("select pr,head,rc,verdict fro
 rvage() { sql "update reviews set at=at-3700"; }
 rvnow() { sql "update reviews set at=strftime('%s','now')"; }
 review ""; r
-chk "V1 green PR -> one review, row kept" '[[ $LOG == "review 12" ]] && [ "$(rv)" = "u12:h1:0:changes" ] && [ "$(rows)" = "5:claude2:review" ]'
+chk "V1 green PR -> one review, row kept" '[[ $LOG == "review 12"* ]] && [ "$(rv)" = "u12:h1:0:changes" ] && [ "$(rows)" = "5:claude2:review" ]'
 : >"$T/log"; r
 chk "V2 same head: no second review" '[[ $LOG != *review* ]]'
 rvage; r
@@ -456,11 +457,42 @@ chk "V8 ROUTE_REVIEW=off: no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 r --dry-run
 chk "V9 dry run: would, no call" '[[ $OUT == *"would auto-review PR 12"* ]] && [[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 r
-chk "V10 shadow: no act after review" '[[ $LOG == "review 12" ]] && [ "$(rows)" = "5:claude2:review" ]'
+chk "V10 post: only the post, no other act" '[[ $LOG == "review 12"$'"'"'\n'"'"'"act reviewpost 12 $T/rev/pr-12-h1.md" ]] && [ "$(rows)" = "5:claude2:review" ]'
 review ""; : >"$T/review.kill"; r; rm -f "$T/review.kill"
 chk "V12 router killed mid-review: rc 2 row" '[ "$(rv)" = "u12:h1:2:" ]'
 : >"$T/log"; r
 chk "V12 next tick: no new review" '[[ $LOG != *review* ]]'
+
+# V13-V19 (#432, step 3b-1): "changes" is posted once per (pr, head)
+pa() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+print(" ".join("%s:%s" % (r[0], "posted" if r[1] else "none") for r in c.execute("select head,posted_at from reviews order by at")))' "$T/routes.db"; }
+review ""; r
+chk "V13 changes -> posted, posted_at set" '[[ $LOG == *"act reviewpost 12 $T/rev/pr-12-h1.md"* ]] && [ "$(pa)" = "h1:posted" ]'
+: >"$T/log"; rvage; r
+chk "V14 same head again: not posted twice" '[[ $LOG != *reviewpost* && $LOG != *review* ]]'
+rvnow; pr5 OPEN h2 ""; rvage; r
+chk "V14 new head: its own post" '[[ $LOG == *"reviewpost 12 $T/rev/pr-12-h2.md"* ]] && [ "$(pa)" = "h1:posted h2:posted" ]'
+for v in no-blocking-findings needs-main-review; do
+  review ""; echo $v >"$T/review.verdict"; r
+  chk "V15 $v: never posted" '[[ $LOG == "review 12" ]] && [ "$(pa)" = "h1:none" ]'
+done
+review ""; : >"$T/actfail-reviewpost"; r
+chk "V16 post fails: not marked, review kept" '[ "$(pa)" = "h1:none" ] && [ "$(rv)" = "u12:h1:0:changes" ]'
+rm -f "$T/actfail-reviewpost"; : >"$T/log"; r
+chk "V16 post retried next tick, no new review" '[[ $LOG == "act reviewpost 12 "* ]] && [ "$(pa)" = "h1:posted" ]'
+review ""; : >"$T/actfail-reviewpost"; r; rm -f "$T/actfail-reviewpost"; : >"$T/log"
+ROUTE_REVIEW=off r
+chk "V17 kill switch: failed post is not retried" '[[ $LOG != *reviewpost* ]] && [ "$(pa)" = "h1:none" ]'
+review ""; echo 3 >"$T/review.rc"; r
+chk "V18 refused review (rc 3): nothing posted" '[[ $LOG != *reviewpost* ]]'
+review ""; echo 2 >"$T/review.rc"; r
+chk "V18 retry review (rc 2): nothing posted" '[[ $LOG != *reviewpost* ]]'
+review ""; r --dry-run
+chk "V19 dry run: nothing posted" '[[ $LOG != *reviewpost* ]]'
+# an old DB without posted_at is upgraded in place
+review ""; sql "alter table reviews drop column posted_at"; r
+chk "V20 old table without posted_at is upgraded" '[ "$(pa)" = "h1:none" ] || [ "$(pa)" = "h1:posted" ]'
 review "ci: build"
 chk "V11 red PR: fix run, no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 
