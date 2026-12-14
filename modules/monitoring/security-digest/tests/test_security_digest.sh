@@ -78,5 +78,22 @@ echo hit > "$T/tmode"; out=$($P)
 check "19 token reads: count 2, program, how to check" 'grep -q "token reads by others (audit): 2 -- 0 is normal" "$BODY" && grep -q "/usr/bin/cat: 2" "$BODY"'
 check "19b rule load (CONFIG_CHANGE) is not a read" '! grep -q auditctl "$BODY"'
 check "20 root commands line not mixed up with tokens" 'grep -q "by logged-in users): 3" "$BODY"'
+# 21-23: big input streams (#361). 1.5M journal lines + 1.5M audit events.
+python3 -c '
+import json
+for i in range(1500000):
+    print(json.dumps({"SYSLOG_IDENTIFIER":"sshd-session","MESSAGE":"Invalid user u%d from 203.0.113.%d port 1" % (i, i % 250)}))
+print(json.dumps({"SYSLOG_IDENTIFIER":"sudo","MESSAGE":"alice : COMMAND=/bin/ls"}))' > "$FJ"
+cat > "$T/ausearch" <<'A'
+#!/bin/sh
+python3 -c '
+for i in range(1500000):
+    print("----"); print("type=SYSCALL msg=audit(1.1:%d): exe=\"/usr/bin/cat\" key=\"rootcmd\"" % i)'
+A
+rm -f "$BODY" "$T/amode"
+out=$(ulimit -v 200000; $P 2>&1); rc=$?
+check "21 big input under a 200 MB address-space cap: posts" '[ $rc -eq 0 ] && grep -q "Failed SSH attempts: 1500000 from 250 IPs" "$BODY"'
+check "22 big audit output counted" 'grep -q "root commands (audit, by logged-in users): 1500000" "$BODY"'
+check "23 sudo line still counted" 'grep -q "sudo commands: 1" "$BODY"'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

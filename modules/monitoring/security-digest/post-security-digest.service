@@ -7,3 +7,8 @@ Type=oneshot
 EnvironmentFile=%h/.config/claude-setup/security-digest.env
 Environment=GH=%h/.local/bin/gh
 ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/security-digest/post-security-digest.py
+# Memory cap (#361): a 1.9 GB peak got this unit OOM-killed. The script
+# now streams (about 30 MB); the cap makes any future leak kill only this.
+MemoryHigh=200M
+MemoryMax=300M
+MemorySwapMax=0
