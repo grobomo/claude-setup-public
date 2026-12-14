@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""report-subagent-models: which model did each subagent really run on (#246)?
+
+Reads the subagent files Claude Code writes under
+PROJECTS/*/*/subagents/: agent-ID.meta.json (agentType, maybe model)
+and agent-ID.jsonl (replies carry message.model). Tallies agent type x
+model for the last DAYS days (default 1), and flags:
+  - any subagent on an Opus model
+  - any agent type whose model differs from RULES (wiki/plans/
+    subagent-model-rules.md): web-fetch haiku, scan-files haiku,
+    general-purpose sonnet, Plan sonnet
+Unknown format (bad JSON, no agentType, no model anywhere) is an
+error, never a silent zero.
+
+Usage: report-subagent-models [PROJECTS_DIR ...]
+Env: DAYS. Exit: 0 clean, 1 flags, 2 error.
+"""
+import glob, json, os, sys, time, collections
+
+RULES = {"web-fetch": "haiku", "scan-files": "haiku",
+         "general-purpose": "sonnet", "Plan": "sonnet"}
+
+
+def model_of(meta, jsonl):
+    m = meta.get("model")
+    if m:
+        return m
+    try:
+        for line in open(jsonl):
+            try:
+                m = json.loads(line).get("message", {}).get("model")
+            except (ValueError, AttributeError):
+                raise ValueError(f"{jsonl}: not JSON lines")
+            if m and not m.startswith("<"):
+                return m
+    except OSError:
+        pass
+    raise ValueError(f"{jsonl}: no model found")
+
+
+def scan(dirs, days):
+    cut = time.time() - days * 86400
+    tally, flags = collections.Counter(), []
+    for d in dirs:
+        for mp in glob.glob(os.path.join(d, "*", "*", "subagents", "*.meta.json")):
+            if os.path.getmtime(mp) < cut:
+                continue
+            try:
+                meta = json.load(open(mp))
+                typ = meta["agentType"]
+            except (ValueError, KeyError, TypeError):
+                raise ValueError(f"{mp}: unknown meta format")
+            model = model_of(meta, mp[:-len(".meta.json")] + ".jsonl")
+            tally[(typ, model)] += 1
+            fam = model.lower()
+            if "opus" in fam:
+                flags.append(f"OPUS: {typ} ran on {model} ({mp})")
+            want = RULES.get(typ)
+            if want and want not in fam:
+                flags.append(f"RULE: {typ} should be {want}, ran {model} ({mp})")
+    return tally, flags
+
+
+def main(argv):
+    dirs = argv or [os.path.expanduser("~/.claude/projects")]
+    try:
+        days = float(os.environ.get("DAYS", "1"))
+        tally, flags = scan(dirs, days)
+    except ValueError as e:
+        print(f"report-subagent-models: error: {e}", file=sys.stderr)
+        return 2
+    print(f"subagents, last {days:g} day(s): agent type x model")
+    for (t, m), n in sorted(tally.items()):
+        print(f"  {t} {m} {n}")
+    if not tally:
+        print("  none")
+    for f in flags:
+        print(f"FLAG {f}")
+    return 1 if flags else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
