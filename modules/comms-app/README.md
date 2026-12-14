@@ -13,7 +13,7 @@ within 1 s; off when the phone asks for reduced motion (#133).
 
 Pin icon (right of each open card): adds the `pinned` label (made on first use), so the pin follows you to any device. Pinned cards sit in a sticky block above the list; while you search, the pinned block hides and the search finds pinned cards in the list (#145). `tools/board list` sorts each column by priority, then pinned first (#145).
 
-Focus (issue page, next to the pin): sets the issue's Priority to P0 and queues a secretary item of kind `focus` at P0, so the manager takes that issue at its next step. Nothing stops or restarts; workers keep their cards; Stop all stays the emergency brake. A toast confirms; the button reads "Focused" while the issue is P0 (#282).
+Focus (issue page, reply row beside Send): sets the issue's Priority to P0 and queues a secretary item of kind `focus` at P0, so the manager takes that issue at its next step. Nothing stops or restarts; workers keep their cards; Stop all stays the emergency brake. A toast confirms; the button reads "Focused" while the issue is P0 (#282).
 
 Unread only (switch above the first card, right side): shows only cards with a red dot, in the Now and pinned blocks too; "Nothing unread" when none are left. Saved per device (#209).
 

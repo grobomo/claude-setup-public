@@ -1265,7 +1265,7 @@ cp "$T/sec" "$T/sec.ok"; printf '#!/bin/sh\necho "db locked" >&2; exit 1\n' > "$
 out=$(curl -s -H 'Content-Type: application/json' -d "{\"n\":7,\"token\":\"$TOK\"}" $U/api/focus); mv "$T/sec.ok" "$T/sec"
 check "FO8 queue fails: error says P0 set but not queued" '[[ "$out" == *"P0 set but not queued: db locked"* ]]'
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); P=$(curl -s $U/)
-check "FO9 issue page: Focus button beside the pin, Focused while P0; toast after the modal" '[[ "$J" == *"P.appendChild(focb(d))"* && "$J" == *"on=d.p===0||Date.now()-(FOC[d.n]||0)<60000"* && "$J" == *"ftoast(\"#\"+d.n+\" is P0; the manager takes it next\")"* && "$P" == *"</div></div></div><div id=\"ftoast\" role=\"status\" hidden></div>"* ]]'
+check "FO9 issue page: Focus button in the footer beside Send, Focused while P0; toast after the modal" '[[ "$J" == *"Fo.textContent=\"\";if(d.n)Fo.appendChild(focb(d))"* && "$P" == *"hidden><span id=\"mfoc\"></span><button id=\"send\">"* && "$J" == *"on=d.p===0||Date.now()-(FOC[d.n]||0)<60000"* && "$J" == *"ftoast(\"#\"+d.n+\" is P0; the manager takes it next\")"* && "$P" == *"</div></div></div><div id=\"ftoast\" role=\"status\" hidden></div>"* ]]'
 check "FO10 Focus: 44 px outline button, no pulse with reduced motion" '[[ "$C" == *".uclr,.ubtns button,#tsreset,.focb{min-height:44px"* && "$C" == *"@media (prefers-reduced-motion:reduce){.focb.busy{animation:none}}"* ]]'
 
 NL=$'\n'
