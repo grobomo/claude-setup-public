@@ -53,7 +53,7 @@ with redirect_stdout(out):
 j = json.loads(out.getvalue())
 c3 = [x for x in j if x["number"] == 3]
 ok3 = (len(j) == 7 and c3 == [{"number": 3, "status": "Queued", "prio": 1,
-       "pin": False, "state": "CLOSED", "labels": ["P1"]}]
+       "pin": False, "state": "CLOSED", "labels": ["P1"], "agent": None}]
        and [x["labels"] for x in j if x["number"] == 7] == [["pinned", "P1"]])
 print(("PASS" if ok3 else "FAIL") + "  BR3 cards-json: issues, labels, state:", c3)
 # #307: list tags worker-ok cards; #347: snapshot_set keeps the tag on a move

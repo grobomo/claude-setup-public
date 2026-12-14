@@ -116,6 +116,22 @@ printf '{"time":%s,"workers":{}}' "$(date +%s)" > "$HB"; out=$(stop "$(js $'x\nW
 check "5pr5 old heartbeat without review key: allowed" '[[ "$out" != *"block"* ]]'
 echo 'not json' > "$HB"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5pr6 broken heartbeat: fail open" '[[ "$out" != *"block"* ]]'
+# #343: untriaged P1/P2 cards (heartbeat key "untriaged", written by the router)
+hbu() { # AGE-SECONDS CARD...: heartbeat listing untriaged P1 cards
+  python3 -I -c 'import json,sys,time
+t=int(time.time())-int(sys.argv[2])
+u=[{"card":int(c),"prio":1,"since":t-900} for c in sys.argv[3:]]
+json.dump({"time":t,"workers":{},"review":[],"untriaged":u},open(sys.argv[1],"w"))' "$HB" "$@"; }
+hbu 30 312 336; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5u1 untriaged P1 cards: WAITING blocked, cards named, fix said (#343)" '[[ "$out" == *"\"block\""* && "$out" == *"#312 P1"* && "$out" == *"#336 P1"* && "$out" == *"add worker-ok or tag {claude}"* ]]'
+out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5u2 not once-only: still blocked while they stay" '[[ "$out" == *"untriaged"* ]]'
+hbu 30; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5u3 router lists none (labelled or {claude}-tagged): allowed" '[[ "$out" != *"block"* ]]'
+hbu 1200 312; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5u4 heartbeat >15 min old: ignored" '[[ "$out" != *"block"* ]]'
+printf '{"time":%s,"workers":{},"review":[],"untriaged":"junk"}' "$(date +%s)" > "$HB"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5u5 malformed untriaged key: fail open" '[[ "$out" != *"block"* ]]'
 rm -f "$HB" "$STATE_DIR/review-block-asked"
 check "5x stops never list the board live (GraphQL budget)" '! grep -qs "^list|" "$T/board.log"'
 echo "#9 [Now] untouched 5 days: x" > "$STATE_DIR/board-lint.txt"

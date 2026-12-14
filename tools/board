@@ -29,7 +29,7 @@ Cards are issues in REPO; the column is the Project's Status field.
   board list [STATUS ...]           list cards, e.g. board list Queued Now
   board cards-json                  #239: every issue card as JSON, for
                                     tools/route-cards-to-workers:
-                                    [{number,status,prio,pin,state,labels}]
+                                    [{number,status,prio,pin,state,labels,agent}]
   board news                        user's new comments + cards new on the board
   board lint                        stale cards (LINT_DAYS, 3), likely duplicates,
                                     issue state vs column (closed but not Done)
@@ -443,7 +443,7 @@ class Board:
         """#239: issue cards (drafts skipped) as one JSON list."""
         print(json.dumps([{"number": i["content"]["number"], "status": i["status"],
                            "prio": i["prio"], "pin": i["pin"], "state": i["state"],
-                           "labels": i["labels"]}
+                           "labels": i["labels"], "agent": i.get("agent")}
                           for i in self.items(rank=True) if i["content"]]))
 
 

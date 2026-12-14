@@ -50,6 +50,12 @@ exits quietly, flock):
    started (#333): flag, note, unlabel; re-labelled, it starts.
    Then a sweep stops leftover as-worker USER route-N leaders with no
    row (a crash between start and the row update).
+4. #343: a Queued P0-P2 card without worker-ok is skipped by step 3.
+   One line per card ("#N P1 skipped: no worker-ok"). One that has
+   no owner (Agent field) and was seen so for UNTRIAGED_MIN (10)
+   minutes goes into the heartbeat key "untriaged"; the manager's
+   Stop hook then blocks until it is triaged (worker-ok, or an
+   owner such as claude). First-seen times: STATE/untriaged-seen.json.
 --dry-run: print what would happen, change nothing.
 --stop-one NAME (#330): the same for one worker. While STATE/STOP-ONE/NAME
 exists, that worker gets no start, fix run or review.
@@ -83,7 +89,7 @@ Env (tests and config):
   ROUTE_DB        sqlite file (default state dir/routes.db)
   ROUTE_WORKERS   space-separated worker users (default claude2)
   ROUTE_CARDS_CMD prints the board as JSON (default tools/board
-                  cards-json): [{number,status,prio,pin,state,labels}]
+                  cards-json): [{number,status,prio,pin,state,labels,agent}]
   ROUTE_PRS_CMD   WORKER CARD -> prints JSON [{number,state,url,
                   head,fix,pending,changes}] of PRs whose branch is WORKER/CARD-* (default
                   tools/route-prs)
@@ -152,23 +158,56 @@ def run(cmd, *args, extra_env=None):
     return r.stdout
 
 
-def beat(workers, state=None, verdict=None, review=None):
+def beat(workers, state=None, verdict=None, review=None, untriaged=None):
     """#275: heartbeat for tools/worker-alarm: when the router last
     ran and why each worker is (not) working. One small file,
     replaced atomically; the alarm reads it, the router never does.
     #312: "review" lists worker PRs that wait for the manager (green,
     CI done, card not Waiting on user), read by the Stop hook and
-    wake-idle-claude.sh."""
+    wake-idle-claude.sh. #343: "untriaged" lists P0-P2 Queued cards
+    with no worker-ok and no owner for 10+ min (Stop hook)."""
     p = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
                                             "router-heartbeat.json"))
     v = verdict or {w: {"state": state} for w in workers}
     try:
         with open(p + ".tmp", "w") as f:
             json.dump({"time": int(time.time()), "workers": v,
-                       "review": review or []}, f)
+                       "review": review or [], "untriaged": untriaged or []}, f)
         os.replace(p + ".tmp", p)
     except OSError as e:
         print(f"heartbeat not written: {e}")
+
+
+def untriaged(cards, now, dry):
+    """#343: Queued P0-P2 cards the router skips for want of worker-ok.
+    Prints one line each. Returns those with no owner (Agent field) that
+    stayed so for UNTRIAGED_MIN minutes: [{card, prio, since}]. The
+    first-seen times live in untriaged-seen.json (not written on dry)."""
+    sp = os.path.join(env("STATE_DIR", STATE), "untriaged-seen.json")
+    try:
+        with open(sp, encoding="utf-8") as f:
+            seen = {int(k): int(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError, AttributeError):
+        seen = {}
+    gap = 60 * int(env("UNTRIAGED_MIN", "10"))
+    cur, out = {}, []
+    for x in sorted(cards, key=lambda x: (x.get("prio", 3), x["number"])):
+        if (x.get("status") != "Queued" or x.get("state") != "OPEN" or x.get("prio", 3) > 2
+                or LABEL in x.get("labels", [])):
+            continue
+        n = x["number"]
+        print(f"#{n} P{x.get('prio', 3)} skipped: no worker-ok")
+        cur[n] = seen.get(n, now)
+        if not x.get("agent") and now - cur[n] >= gap:
+            out.append({"card": n, "prio": x.get("prio", 3), "since": cur[n]})
+    if not dry and cur != seen:
+        try:
+            with open(sp + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({str(k): v for k, v in cur.items()}, f)
+            os.replace(sp + ".tmp", sp)
+        except OSError as e:
+            print(f"untriaged-seen not written: {e}")
+    return out
 
 
 def stop_file():
@@ -1009,6 +1048,7 @@ def main(a):
         return 0 if r.stop_all(one) else 1
     cards = json.loads(run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json")))
     r.check(cards, int(time.time()))
+    untri = untriaged(cards, int(time.time()), dry)
     r.prune_waits()
     r.sweep()
     r.sweep_remote()
@@ -1016,12 +1056,12 @@ def main(a):
     if why:
         print(f"no new cards: {why}")
         if not dry:
-            beat(workers, "limits", review=r.waiting)
+            beat(workers, "limits", review=r.waiting, untriaged=untri)
         return 0
     r.assign(cards, int(time.time()))
     if not dry:
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"})
-                               for w in workers}, review=r.waiting)
+                               for w in workers}, review=r.waiting, untriaged=untri)
     return 0
 
 

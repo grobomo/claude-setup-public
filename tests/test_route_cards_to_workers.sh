@@ -645,5 +645,23 @@ chk "X7 merged + open PR -> adopted for review, no skip flag" '[ "$(rows)" = "5:
 reset; cards "$(card 5 Queued 3 "$W")"
 echo '[{"state":"MERGED","url":"u/pull/60"}]' >"$T/prs/5"; r --dry-run
 chk "X8 dry-run: skip printed, nothing written" '[[ $OUT == *"already merged"* && $OUT == *"would unlabel 5"* ]] && [ -z "$LOG" ] && [ ! -e "$T/state/flags.jsonl" ]'
+# Y: #343 Queued P0-P2 cards without worker-ok are named; old and
+# ownerless ones go into the heartbeat "untriaged" (Stop hook)
+SEEN=$T/state/untriaged-seen.json
+ut() { python3 -I -c 'import json,sys
+print(sorted(x["card"] for x in json.load(open(sys.argv[1]))["untriaged"]))' "$HB"; }
+agent() { printf '{"number":%s,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":[],"agent":"claude"}' "$1"; }
+reset; rm -f "$SEEN"; cards "$(card 7 Queued 1 "")" "$(card 8 Queued 2 "$W")" "$(card 9 Queued 3 "")"
+r
+chk "Y1 P1 without worker-ok: skip line; labelled P2 and P3 not named" '[[ $OUT == *"#7 P1 skipped: no worker-ok"* && $OUT != *"#8 P"* && $OUT != *"#9 P"* ]]'
+chk "Y2 first seen now: not yet in the heartbeat" '[ "$(ut)" = "[]" ] && [ -e "$SEEN" ]'
+echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; r
+chk "Y3 seen 11+ min: in the heartbeat" '[ "$(ut)" = "[7]" ]'
+cards "$(card 7 Queued 1 "$W")"; r
+chk "Y4 worker-ok added: gone from the heartbeat and the seen file" '[ "$(ut)" = "[]" ] && [[ $OUT != *"#7 P1"* ]] && [ "$(cat "$SEEN")" = "{}" ]'
+echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; cards "$(agent 7)"; r
+chk "Y5 owner tag (Agent field): named in output, not in the heartbeat" '[[ $OUT == *"#7 P1 skipped"* ]] && [ "$(ut)" = "[]" ]'
+echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; cards "$(card 7 Queued 1 "")" "$(card 6 Waiting 1 "")" "$(card 5 Queued 1 "" CLOSED)"; r --dry-run
+chk "Y6 dry-run: line printed, seen file and heartbeat untouched; other statuses ignored" '[[ $OUT == *"#7 P1 skipped"* && $OUT != *"#6 P"* && $OUT != *"#5 P"* ]] && grep -q "\"7\": " "$SEEN" && [ "$(ut)" = "[]" ]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

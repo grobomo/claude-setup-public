@@ -21,6 +21,9 @@ block either.
 #312: a WAITING stop is also blocked (once per session per set of PR
 heads) while worker PRs wait for the manager's review: the "review"
 list the router writes into router-heartbeat.json.
+#343: a WAITING stop is also blocked while a Queued P0-P2 card has no
+worker-ok and no owner for 10+ min: the router lists them as
+"untriaged" in the heartbeat (the workers skip such cards).
 On an allowed WAITING stop it writes state/claude-idle (for the wake
 timer). Board cards are moved by Claude per task (user, 2026-12-07:
 one card per task, not one renamed "Doing now" card).
@@ -335,6 +338,30 @@ def reviews_waiting(sid):
     return rv
 
 
+UNTRIAGED_REASON = ("{} urgent Queued card(s) wait untriaged: workers skip them (no "
+                    "worker-ok), nobody owns them (#343):\n{}\n"
+                    "For each: add worker-ok or tag {{claude}} with a reason "
+                    "(gh issue edit N --add-label worker-ok, or: tools/board agent N claude "
+                    "plus a comment why).")
+
+
+def untriaged_waiting():
+    """#343: [{card, prio}] from the router heartbeat key "untriaged"
+    (P0-P2, Queued, no worker-ok, no owner, 10+ min). Not once-only: it
+    blocks while the cards stay so. Stale (> REVIEW_HB_MAX_MIN) or
+    missing heartbeat: []."""
+    st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+    p = os.environ.get("ROUTE_HEARTBEAT", os.path.join(st, "router-heartbeat.json"))
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        if time.time() - d.get("time", 0) > 60 * int(os.environ.get("REVIEW_HB_MAX_MIN", "15") or 15):
+            return []
+        return [x for x in d.get("untriaged") or [] if isinstance(x, dict) and x.get("card")]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
 OLD_SHIP_NOTE = ("A SHIP OVER 30 MIN OLD IS STILL RUNNING (pid {}): do not edit the "
                  "repo until it exits. Check why it is stuck (CI?) first; pick only work "
                  "outside the repo meanwhile.\n")
@@ -459,6 +486,13 @@ def main():
                 if OLD_SHIP:  # #185 gap: the cap ends the wait, not the ship
                     why = OLD_SHIP_NOTE.format(", ".join(OLD_SHIP)) + why
                 print(json.dumps({"decision": "block", "reason": why}))
+                return 0
+            ut = untriaged_waiting()
+            if ut:
+                log(f"{sid} block: WAITING with {len(ut)} untriaged P1/P2 card(s)")
+                lst = "\n".join(f"#{x['card']} P{x.get('prio', 1)}" for x in ut[:10])
+                print(json.dumps({"decision": "block",
+                                  "reason": UNTRIAGED_REASON.format(len(ut), lst)}))
                 return 0
             rv = reviews_waiting(sid)
             if rv:
