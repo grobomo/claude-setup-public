@@ -111,11 +111,13 @@ out=$(pend)
 check "G1 pending lists gsu (once) and deploy runs" '[ "$(echo "$out" | grep -c "^gsu 20261209-120000 running -> o/r#8")" = 1 ] && echo "$out" | grep -q "^deploy o/pub run 60 waiting -> o/r#9"'
 $S collect >/dev/null 2>&1
 check "G2 collect leaves a gsu row open" 'pend | grep -q "^gsu "'
+# shellcheck disable=SC2034
 u0=$($S status | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')
 out=$($S status); check "G3 status counts steps" 'echo "$out" | grep -q "steps [1-9][0-9]*, urgent"'
 $S gsu-done 20261209-120000 ok >/dev/null 2>&1; $S gsu-done 20261209-120000 ok >/dev/null 2>&1
 out=$(items)
 check "G4 gsu ok: one item on card 8, step gone" '[ "$(echo "$out" | grep -c "gsu run 20261209-120000 finished: ok")" = 1 ] && ! pend | grep -q "^gsu "'
+# shellcheck disable=SC2034
 u1=$($S status | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')
 check "G5 the finish is urgent (wake skips the quiet rule)" '[ "$u1" = $((u0 + 1)) ]'
 $S gsu-run 20261210-120000 '#8' >/dev/null 2>&1; $S gsu-done 20261210-120000 failed >/dev/null 2>&1
