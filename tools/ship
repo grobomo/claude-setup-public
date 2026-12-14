@@ -27,6 +27,8 @@
    lines of .github/workflows/*.yml run here first (CI's exact
    commands; SHELLCHECK = binary). Findings stop the push. Not
    installed = a note, CI still checks.
+   Version (#329): local shellcheck vs SC_VERSION in
+   tools/install-shellcheck (CI's pin); a mismatch is a WARN line.
 4b. Root cause (#128): a message saying fix/bug needs
    "RCA: wiki/rca/NNNN-name.md" (existing file) or "RCA: none WHY".
 5. Cards: `done #N` in MESSAGE moves card N to Done after green CI,
@@ -356,6 +358,34 @@ def rca_problem(msg):
     return None
 
 
+def shellcheck_drift(sc):
+    """#329: compare local shellcheck with CI's pin (SC_VERSION= in
+    tools/install-shellcheck). Prints one line; a mismatch is a WARN
+    (results may differ from CI), not a block. Returns True = drift."""
+    pin_file = os.path.join(ROOT, "tools", "install-shellcheck")
+    try:
+        with open(pin_file, encoding="utf-8") as f:
+            m = re.search(r"^SC_VERSION=(\S+)$", f.read(), re.M)
+    except OSError:
+        return False  # no pin in this tree: nothing to compare
+    if not m:
+        return False
+    pin = m.group(1)
+    try:
+        r = subprocess.run([sc, "--version"], capture_output=True,
+                           text=True, timeout=30)
+        v = re.search(r"^version:\s*(\S+)", r.stdout, re.M)
+        local = v.group(1) if v else "unknown"
+    except (OSError, subprocess.SubprocessError):
+        local = "unknown"
+    if local == pin:
+        print(f"  ok   shellcheck {local} = CI pin")
+        return False
+    print(f"  WARN shellcheck {local} here, CI pins {pin}"
+          " (tools/install-shellcheck): results may differ from CI")
+    return True
+
+
 def ci_shellcheck(paths):
     """Run CI's shellcheck lines locally (#156). True = ok or skipped."""
     if not any(p.endswith(".sh") for p in paths):
@@ -376,6 +406,7 @@ def ci_shellcheck(paths):
     if not shutil.which(sc):
         print("  note shellcheck not installed: CI checks the .sh files")
         return True
+    shellcheck_drift(sc)
     changed = {os.path.normpath(p) for p in paths}
     bad, other = [], 0
     for c in cmds:

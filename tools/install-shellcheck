@@ -1,0 +1,37 @@
+#!/bin/bash
+# install-shellcheck: put the ONE pinned shellcheck into DIR (#329).
+#
+#   tools/install-shellcheck DIR    # -> DIR/shellcheck
+#
+# CI runs this so it lints with the same version as this server
+# (EPEL ShellCheck, decision 0058). tools/ship reads SC_VERSION below
+# and warns when the local shellcheck differs. Bump both together:
+# when EPEL moves, change SC_VERSION and SC_SHA256 here.
+# Linux x86_64 only (GitHub's ubuntu runners).
+# Env: SC_URL_BASE (tests: a local file:// mirror).
+set -euo pipefail
+SC_VERSION=0.10.0
+# sha256 of shellcheck-v0.10.0.linux.x86_64.tar.xz, computed on
+# download (upstream publishes no digest for this release).
+SC_SHA256=6c881ab0698e4e6ea235245f22832860544f17ba386442fe7e9d629f8cbedf87
+SC_URL_BASE=${SC_URL_BASE:-https://github.com/koalaman/shellcheck/releases/download}
+
+[ $# -eq 1 ] || { echo "usage: install-shellcheck DIR" >&2; exit 2; }
+dir=$1
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+tarball=shellcheck-v$SC_VERSION.linux.x86_64.tar.xz
+curl -fsSL -o "$tmp/$tarball" "$SC_URL_BASE/v$SC_VERSION/$tarball"
+# Check BEFORE unpacking: an unchecked archive is never opened.
+echo "$SC_SHA256  $tmp/$tarball" | sha256sum -c --quiet - || {
+  echo "install-shellcheck: sha256 mismatch, not installed" >&2
+  exit 1
+}
+tar -xJf "$tmp/$tarball" -C "$tmp"
+mkdir -p "$dir"
+install -m 0755 "$tmp/shellcheck-v$SC_VERSION/shellcheck" "$dir/shellcheck"
+"$dir/shellcheck" --version | grep -qx "version: $SC_VERSION" || {
+  echo "install-shellcheck: installed binary is not $SC_VERSION" >&2
+  exit 1
+}
+echo "installed shellcheck $SC_VERSION in $dir"

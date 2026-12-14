@@ -133,6 +133,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0054 Manager-session alarm runs on the server (#304)](decisions/0054-manager-alarm-on-server.md) -- accepted
 - [0055 Sell setup plus training; no hosting (#235)](decisions/0055-sell-setup-plus-training.md) -- proposed
 - [0057 gsu per worker: one run, one account, one lock (#291)](decisions/0057-gsu-per-worker.md) -- proposed
+- [0058 one shellcheck version: CI pinned to the server's EPEL release (#329)](decisions/0058-one-shellcheck-version.md)
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)

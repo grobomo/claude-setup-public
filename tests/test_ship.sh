@@ -246,7 +246,7 @@ printf 'jobs:\n  x:\n    steps:\n      - run: shellcheck --version | head -n 2\n
 cat > "$T/bin/shellcheck" <<EOF
 #!/bin/sh
 echo "\$*" >> $T/f/scargs
-[ "\$1" = --version ] && exit 0
+[ "\$1" = --version ] && { [ ! -e $T/f/scver ] || echo "version: \$(cat $T/f/scver)"; exit 0; }
 [ "\$1" = -f ] && shift 2
 rc=0
 for f in "\$@"; do
@@ -278,6 +278,16 @@ echo "echo BADQ" > "$R/mod/a/old.sh"; echo "echo ok6" > "$R/mod/a/new.sh"
 tree old:mod/a/new.sh
 $S --plan >/dev/null 2>&1; out=$($S "msg sc other" 2>&1); rc=$?
 check "SC6 finding in unchanged file: note, ships" '[[ "$out" == *"ok   shellcheck"* && "$out" == *"1 finding(s) in unchanged files"* ]] && grep -qx "msg sc other" "$F/pushed"'
+# SC7-SC8 (#329): local shellcheck vs CI pin. The fake prints a
+# version from f/scver; the pin is SC_VERSION in the installer.
+printf 'SC_VERSION=0.10.0\n' > "$R/tools/install-shellcheck"
+echo 0.10.0 > "$F/scver"; echo "echo ok7" > "$R/mod/a/new.sh"
+out=$($S --plan 2>&1); rc=$?
+check "SC7 same version as CI pin: ok line" '[ $rc -eq 0 ] && [[ "$out" == *"ok   shellcheck 0.10.0 = CI pin"* && "$out" != *WARN* ]]'
+echo 0.11.0 > "$F/scver"; echo "echo ok8" > "$R/mod/a/new.sh"
+out=$($S --plan 2>&1); rc=$?
+check "SC8 version drift: --plan warns, still saves" '[ $rc -eq 0 ] && [[ "$out" == *"WARN shellcheck 0.11.0 here, CI pins 0.10.0"* && "$out" == *"plan saved"* ]]'
+rm -f "$R/tools/install-shellcheck"
 rm -rf "$R/.github" "$R/mod/a/new.sh" "$R/mod/a/old.sh"
 # #188: status line + attempt count + self-review
 printf 'import sys\nopen("%s/status","a").write(" ".join(sys.argv[1:])+"\\n")\n' "$F" > "$T/st"
