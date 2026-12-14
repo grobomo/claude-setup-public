@@ -73,6 +73,11 @@ export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
 export ROUTE_FLAGS=$T/state/flags.jsonl
 mkdir -p "$T/out"
+# host load/memory (#373): healthy fakes, so the real host never matters
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+host() { printf 'MemTotal: 2000000 kB\nMemAvailable: %s kB\n' "$1" >"$T/meminfo"
+  echo "$2 1.00 1.00 1/200 999" >"$T/loadavg"; }
+host 1000000 0.50
 
 reset() { rm -f "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc"
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
@@ -112,6 +117,13 @@ chk "A9 stale limit row ignored" '[[ $LOG == *"start claude2 5"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"; n=$(date +%s)
 printf '%s,85,10,0\n%s,,50,0\n' "$n" "$n" >"$T/limits.csv"; r
 chk "A9b empty percent at reset: last good row used (no crash)" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'
+host 200000 0.5; reset; cards "$(card 5 Queued 3 "$W")"; r
+chk "A9c low memory -> no start" '[[ $OUT == *"low on memory (195 MB"* ]] && [ -z "$LOG" ]'
+host 1000000 50; r
+chk "A9d high load -> no start" '[[ $OUT == *"load high (50.0)"* ]] && [ -z "$LOG" ]'
+rm -f "$T/meminfo"; r
+chk "A9e unreadable host files -> fails open, starts" '[[ $LOG == *"start claude2 5"* ]]'
+host 1000000 0.5
 
 reset; cards "$(card 5 Queued 3 "$W")"; touch "$T/start-fails"; r
 chk "A10 start fails -> row freed" '[[ $OUT == *"start failed"* ]] && [ -z "$(rows)" ]'

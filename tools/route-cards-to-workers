@@ -112,6 +112,8 @@ Env (tests and config):
   ROUTE_REVIEW    "off" = no automatic reviews
   ROUTE_LIMITS    csv epoch,five_hour_pct,seven_day_pct (statusline)
   ROUTE_MAX_5H (80) ROUTE_MAX_7D (90) ROUTE_PROC (/proc)
+  ROUTE_MIN_MEM_MB (350) ROUTE_MAX_LOAD (4 x CPUs) ROUTE_MEMINFO ROUTE_LOADAVG:
+                  below / above these no new run, fix or review starts (#373)
   ROUTE_REMOTE    "1" = read the roster and drive remote workers
   ROUTE_ROSTER    roster file (~/.config/claude-setup/workers)
   ROUTE_SSH       ssh command prefix (BatchMode, ConnectTimeout=10,
@@ -357,7 +359,32 @@ def merged_at(p):
         return 0
 
 
+def host_busy():
+    """Why the host is too loaded to start more work (#373), or None.
+    The 2 GB server stalled for 1h45 (load 30, OOM kills) when runs
+    piled up. MemAvailable (proc_meminfo(5)) and the 1-minute load
+    (proc_loadavg(5)) are read; a missing or unreadable file is "fine"
+    (fail open, the same as limits_high)."""
+    try:
+        with open(env("ROUTE_MEMINFO", "/proc/meminfo")) as f:
+            m = re.search(r"^MemAvailable:\s+(\d+) kB", f.read(), re.M)
+        with open(env("ROUTE_LOADAVG", "/proc/loadavg")) as f:
+            load = float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    mb = int(m.group(1)) // 1024 if m else None
+    if mb is not None and mb < int(env("ROUTE_MIN_MEM_MB", "350")):
+        return f"host low on memory ({mb} MB available)"
+    if load > float(env("ROUTE_MAX_LOAD", str(4 * (os.cpu_count() or 1)))):
+        return f"host load high ({load:.1f})"
+    return None
+
+
 def limits_high(now):
+    return usage_high(now) or host_busy()
+
+
+def usage_high(now):
     p = env("ROUTE_LIMITS", os.path.join(STATE, "usage-limits.csv"))
     try:
         with open(p) as f:
