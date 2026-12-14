@@ -1,0 +1,55 @@
+#!/bin/bash
+# save-worker-wip: before a worker run is killed, push its work (#326).
+#
+# usage: save-worker-wip WORKER CARD
+#
+# As WORKER (tools/as-worker), in its checkout (~/claude-setup-public):
+# if it is on a branch WORKER/CARD-* and has uncommitted changes, commit
+# them all as "WIP (stop-all)"; if the branch then has commits that are
+# not on its remote copy, push it (plain push, no force, no PR). The
+# next run on that card starts from the branch.
+# The whole thing is limited to SAVE_WIP_LIMIT seconds (default 20).
+# Prints one line: "clean", "saved: ..." or "failed: ...".
+# Exit 0 = clean or saved; 1 = failed or timed out (the caller kills
+# the worker anyway); 2 = bad usage.
+# Env (tests): AS_WORKER, SAVE_WIP_LIMIT, SAVE_WIP_CHECKOUT (default
+# ~/claude-setup-public, resolved as the worker).
+set -u
+[[ ${1:-} =~ ^claude[2-9]$ && ${2:-} =~ ^[0-9]+$ && $# -eq 2 ]] ||
+  { echo "usage: save-worker-wip WORKER CARD" >&2; exit 2; }
+W=$1 C=$2
+HERE=$(cd "$(dirname "$0")" && pwd)
+AW=${AS_WORKER:-$HERE/as-worker}
+LIM=${SAVE_WIP_LIMIT:-20}
+[[ $LIM =~ ^[0-9]+$ ]] || LIM=20
+# runs as the worker; $1 worker, $2 card
+read -r -d '' SCRIPT <<'X'
+cd "${SAVE_WIP_CHECKOUT:-$HOME/claude-setup-public}" 2>/dev/null || { echo "failed: no checkout"; exit 1; }
+b=$(git branch --show-current)
+case $b in "$1/$2-"*) ;; *) echo "clean (branch '$b' is not $1/$2-*)"; exit 0;; esac
+what=
+if [ -n "$(git status --porcelain)" ]; then
+  git add -A &&
+    git commit -q --no-verify -m "WIP (stop-all)" || { echo "failed: commit"; exit 1; }
+  what="committed"
+fi
+if git rev-parse -q --verify "refs/remotes/origin/$b" >/dev/null; then
+  base=origin/$b
+else
+  base=origin/main
+fi
+n=$(git rev-list --count "$base..HEAD" 2>/dev/null) || n=1
+if [ "$n" = 0 ]; then
+  echo "clean"; exit 0
+fi
+git push -q origin "HEAD:refs/heads/$b" 2>&1 | tail -n 2 | tr '\n' ' '
+[ "${PIPESTATUS[0]}" = 0 ] || { echo "failed: push"; exit 1; }
+echo "saved: ${what:+$what, }pushed $n commit(s) to $b"
+X
+out=$(timeout -k 2 "$LIM" "$AW" "$W" "wip-$C" bash -c "$SCRIPT" wip "$W" "$C" 2>&1)
+rc=$?
+if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+  echo "failed: timed out after ${LIM}s"; exit 1
+fi
+echo "$out" | tail -n 1
+[ "$rc" = 0 ]

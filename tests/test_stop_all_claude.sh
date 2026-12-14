@@ -40,6 +40,7 @@ reset; proc leader bash /x/as-worker claude2 route-5; run --by phone
 chk "A1 order: switch set, session alive at router call" '[[ $LOG == "route --stop-all switch=yes session=yes"* ]]'
 chk "A2 session killed, scopes stopped, exit 0" '[ $RC = 0 ] && ! alive && [[ $LOG == *"sysctl stop claude-work-tmux-*.scope"* ]]'
 chk "A3 status stopped by phone" '[ "$(st)" = "stopped phone" ] && grep -q " by phone" "$STATE_DIR/STOP-ALL"'
+chk "A3b stop and result are lines in claude-work.log (#326)" 'grep -q "stop requested by phone" "$STATE_DIR/claude-work.log" && grep -q "stop-all: stopped by phone" "$STATE_DIR/claude-work.log"'
 reset; echo 1 >"$T/route.rc"; run
 chk "A4 router fails -> exit 1, session kept" '[ $RC = 1 ] && alive && [ "$(st)" = "failed cli" ] && [ -e "$STATE_DIR/STOP-ALL" ]'
 reset; proc 77 bash /x/as-worker claude3 route-9; run
@@ -61,6 +62,7 @@ chk "A9 lock still held -> failed, exit 1" '[ $RC = 1 ] && [ "$(st)" = "failed c
 reset; : >"$STATE_DIR/STOP-ALL"; : >"$STATE_DIR/ALERT-claude-work"; run --resume --by phone
 chk "R1 resume: switch+alert gone, RESUME written" '[ $RC = 0 ] && [ ! -e "$STATE_DIR/STOP-ALL" ] && [ ! -e "$STATE_DIR/ALERT-claude-work" ] && [ -e "$STATE_DIR/RESUME" ]'
 chk "R2 resume starts claude-work once" '[ "$LOG" = "sysctl start --no-block claude-work.service" ] && [ "$(st)" = "resumed phone" ]'
+chk "R2b resume is a line in claude-work.log (#326)" 'grep -q "stop-all: resumed by phone" "$STATE_DIR/claude-work.log"'
 # #275: Resume during a ship is queued, not refused
 reset; : >"$STATE_DIR/STOP-ALL"; proc 79 /usr/bin/python3 -I /x/tools/ship
 (sleep 0.4; [ -e "$STATE_DIR/STOP-ALL" ] && echo on >"$T/mid"; [ -e "$T/log" ] && echo started >>"$T/mid"; rm -rf "$T/proc/79") &

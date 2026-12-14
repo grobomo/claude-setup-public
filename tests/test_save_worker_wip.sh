@@ -1,0 +1,70 @@
+#!/bin/bash
+# Offline tests for tools/save-worker-wip (#326). Real git on a local
+# bare "remote" in a temp dir; as-worker is a fake that runs the
+# command as me. S=path overrides the script (mutation checks).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/save-worker-wip"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
+  else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
+export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+cat >"$T/aw" <<'X'
+#!/bin/bash
+# fake as-worker USER STEP CMD...
+echo "aw $1 $2" >>"$AWLOG"; shift 2; exec "$@"
+X
+chmod +x "$T/aw"
+export AS_WORKER=$T/aw AWLOG=$T/awlog SAVE_WIP_CHECKOUT=$T/co
+mkrepo() { # BRANCH: fresh remote + checkout on BRANCH
+  rm -rf "$T/remote" "$T/co" "$T/awlog"
+  git init -q --bare -b main "$T/remote"
+  git clone -q "$T/remote" "$T/co" 2>/dev/null
+  ( cd "$T/co" && git checkout -q -b main 2>/dev/null; echo a >f && git add f &&
+    git commit -q -m init && git push -q origin main &&
+    git checkout -q -B "$1" )
+}
+run() { OUT=$(bash "$S" "$@" 2>&1); RC=$?; }
+rem() { git -C "$T/remote" log --format=%s "$1" 2>/dev/null | head -1; }
+
+B=claude4/260-thing
+mkrepo $B; echo b >"$T/co/new"; run claude4 260
+chk "1 dirty: committed as WIP (stop-all) and pushed" '[ $RC = 0 ] && [ "$(rem $B)" = "WIP (stop-all)" ] && [[ $OUT == saved:* ]]'
+chk "2 ran as the worker via as-worker" 'grep -q "aw claude4 wip-260" "$AWLOG"'
+chk "3 work tree clean afterwards, file in the commit" '[ -z "$(git -C $T/co status --porcelain)" ] && git -C $T/remote show $B:new >/dev/null'
+
+mkrepo $B; run claude4 260
+chk "4 clean, nothing new: no push, no branch" '[ $RC = 0 ] && [[ $OUT == clean* ]] && [ -z "$(rem $B)" ]'
+
+mkrepo $B; ( cd $T/co && echo c >c && git add c && git commit -q -m mine && git push -q origin $B && echo d >d && git add d && git commit -q -m unpushed ); run claude4 260
+chk "5 unpushed commit, clean tree: pushed, no WIP commit" '[ $RC = 0 ] && [ "$(rem $B)" = unpushed ] && [[ $OUT == saved:* ]]'
+
+mkrepo $B; ( cd $T/co && echo c >c && git add c && git commit -q -m mine && git push -q origin $B ); run claude4 260
+chk "6 all pushed: clean" '[ $RC = 0 ] && [[ $OUT == clean* ]]'
+
+mkrepo $B; echo b >"$T/co/new"; git -C "$T/co" remote set-url origin "$T/nowhere"; run claude4 260
+chk "7 push fails: exit 1, failed line, work kept as local commit" '[ $RC = 1 ] && [[ $OUT == *"failed: push"* ]] && [ "$(git -C $T/co log --format=%s -1)" = "WIP (stop-all)" ]'
+
+mkrepo main; echo b >"$T/co/new"; run claude4 260
+chk "8 other branch (main): untouched, nothing pushed" '[ $RC = 0 ] && [[ $OUT == clean* ]] && [ -n "$(git -C $T/co status --porcelain)" ]'
+mkrepo claude4/26-x; echo b >"$T/co/new"; run claude4 260
+chk "9 card 26 branch is not card 260" '[[ $OUT == clean* ]] && [ -n "$(git -C $T/co status --porcelain)" ]'
+mkrepo claude5/260-x; echo b >"$T/co/new"; run claude4 260
+chk "10 another worker's branch: untouched" '[[ $OUT == clean* ]]'
+
+cat >"$T/slow" <<'X'
+#!/bin/bash
+sleep 30
+X
+chmod +x "$T/slow"
+mkrepo $B; echo b >"$T/co/new"; t0=$SECONDS
+AS_WORKER=$T/slow SAVE_WIP_LIMIT=1 run claude4 260
+chk "11 hangs: gives up at the limit, exit 1" '[ $RC = 1 ] && [[ $OUT == *"timed out"* ]] && [ $((SECONDS-t0)) -lt 10 ]'
+
+run claude4 abc; R1=$RC; run bob 260; R2=$RC; run claude4; R3=$RC
+chk "12 bad usage -> exit 2" '[ $R1$R2$R3 = 222 ]'
+echo "---"; echo "passed $P, failed $F"
+[ $F = 0 ]

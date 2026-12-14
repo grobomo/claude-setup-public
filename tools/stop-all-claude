@@ -83,12 +83,24 @@ def switch():
     return os.path.join(one_dir(), ONE) if ONE else STOP
 
 
+def journal(msg):
+    """#326: lasting record in claude-work.log (the status file is
+    overwritten by the next stop or resume)."""
+    try:
+        with open(os.path.join(STATE, "claude-work.log"), "a") as f:
+            f.write(f"{time.strftime('%F %T')} {msg}\n")
+    except OSError:
+        pass
+
+
 def status(state, detail, by=""):
     global STATUS
     os.makedirs(STATE, exist_ok=True)
     if ONE:
         os.makedirs(one_dir(), exist_ok=True)
         STATUS = switch() + ".status"
+    if state != "stopping":
+        journal(f"stop-all: {state} by {by or 'cli'}: {detail}"[:300])
     d = {"state": state, "at": now(), "detail": detail}
     if by:
         d["by"] = by
@@ -184,6 +196,7 @@ def stop(by):
     os.makedirs(os.path.dirname(switch()), exist_ok=True)
     with open(switch(), "w") as f:
         f.write(f"{now()} by {by}\n")
+    journal(f"stop-all: stop requested by {by}")
     if not ONE or worker:
         status("stopping", "switch set; stopping workers", by)
         rc, out = run(shlex.split(env("ROUTE_CMD", os.path.join(HERE, "route-cards-to-workers")))

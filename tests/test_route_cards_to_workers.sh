@@ -44,6 +44,12 @@ rm -f "$d/cmdline"
 [ $# -gt 3 ] && printf '%s\0' "${@:4}" >"$d/cmdline"
 exit 0
 EOF
+cat >"$T/bin/save" <<'EOF'
+#!/bin/bash
+echo "save $*" >>"$RT/log"
+[ -e "$RT/save-fails" ] && { echo "boom" >&2; exit 1; }
+echo "saved: pushed 1 commit(s) to $1/$2-x"
+EOF
 cat >"$T/bin/review" <<'EOF'
 #!/bin/bash
 echo "review $*" >>"$RT/log"
@@ -61,14 +67,14 @@ chmod +x "$T"/bin/*
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
-export ROUTE_REVIEW_CMD=$T/bin/review
+export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
 export ROUTE_FLAGS=$T/state/flags.jsonl
 mkdir -p "$T/out"
 
-reset() { rm -f "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T"/fail-* "$T/review.rc"
+reset() { rm -f "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc"
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -236,6 +242,14 @@ chk "E9 flag file keeps the last 200" '[ "$(wc -l <"$T/state/flags.jsonl")" = 20
 # F: stop-all, sweep (review findings 4, 8), old db
 reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"; r --stop-all
 chk "F1 --stop-all: stop, release, no rows" '[[ $LOG == *"stop claude2 5 45 777"* && $LOG == *"act release 5 claude2"* ]] && [ -z "$(rows)" ]'
+# #326: save the work before the kill, journal it, never block the stop
+reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"; r --stop-all
+chk "F2 --stop-all saves before it stops (#326)" '[[ $LOG == *"save claude2 5"*"stop claude2 5 45 777"* ]]'
+chk "F3 result is a line in claude-work.log" 'grep -q "stop-all: #5 claude2 stopped; work: saved: pushed 1" "$T/state/claude-work.log"'
+reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"; : >"$T/save-fails"; r --stop-all
+chk "F4 save fails: worker still stopped, freed, rc 0" '[ $RC = 0 ] && [[ $LOG == *"stop claude2 5 45 777"* ]] && [ -z "$(rows)" ] && grep -q "NOT SAVED" "$T/state/claude-work.log"'
+reset; cards "$(card 5 Queued 3 "$W")"; r; rm -rf "$T/proc"/*; : >"$T/log"; r --stop-all
+chk "F5 worker already gone: nothing to save" '[[ $LOG != *"save "* ]] && grep -q "work: not running" "$T/state/claude-work.log"'
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 mkproc 70 5 70 bash /x/as-claude2 route-7 bash -lc y
 mkproc 71 5 70 bash /x/as-claude2 route-8 bash -lc y
