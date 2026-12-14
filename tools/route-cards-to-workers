@@ -18,6 +18,9 @@ exits quietly, flock):
      chars, no @ or links), worker-ok removed, card back to
      Queued, row freed, not a failure. Checked before the PR.
      The manager fixes it or asks the user (#275).
+     #333: "FLAG USER: ..." (only the user can answer) -> the
+     same, but card to Waiting on user; "DONE ALREADY: ..."
+     -> the same, but a note and the card is not moved.
    - worker process gone + a PR for the card -> state "review"
    - worker process gone + its PR merged since the route started
      (self-merge, #286) -> note, row freed, not a failure (#331)
@@ -43,7 +46,8 @@ exits quietly, flock):
    ROUTE_MAX_OPEN_PRS (3) PRs in review gets the top Queued card (board
    order: priority, pinned, number) that has the label worker-ok
    and no route yet. The row (UNIQUE card) is written before the
-   worker starts.
+   worker starts. A card with a merged PR not seen before is not
+   started (#333): flag, note, unlabel; re-labelled, it starts.
    Then a sweep stops leftover as-worker USER route-N leaders with no
    row (a crash between start and the row update).
 --dry-run: print what would happen, change nothing.
@@ -196,6 +200,8 @@ def db():
               " at INTEGER, rc INTEGER, verdict TEXT, PRIMARY KEY(pr, head))")
     # #312: since when a worker PR waits for the manager's review
     c.execute("CREATE TABLE IF NOT EXISTS waits(pr TEXT PRIMARY KEY, since INTEGER)")
+    # #333: merged PRs a start was already skipped for (flagged once)
+    c.execute("CREATE TABLE IF NOT EXISTS done(card INTEGER, pr TEXT, PRIMARY KEY(card, pr))")
     cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
     for col in ("st", "miss"):  # step 3 columns
         if col not in cols:
@@ -220,20 +226,29 @@ def alive(pid, st):
     return bool(s) and s[0] == st
 
 
+# #333: how a worker may end without a PR and without a failure.
+# Longest marker first ("FLAG USER:" before "FLAG:"). Every kind is
+# a flag for the manager (#275): the worker never asks the user.
+ENDINGS = (("FLAG USER:", "user"), ("DONE ALREADY:", "done"),
+           ("FLAG:", "flag"), ("DECISION:", "flag"))
+
+
 def flag(card):
-    """The worker's "FLAG: ..." (alias "DECISION: ...") text,
-    cleaned, or None. A flag goes to the manager, not the user
-    (#275 worker autonomy: the manager fixes or escalates)."""
+    """(kind, cleaned text) of the worker's ending marker, or None.
+    kind: "flag" (FLAG:, alias DECISION:), "user" (FLAG USER: only
+    the user can answer), "done" (DONE ALREADY: nothing to do).
+    Leading markdown ("**FLAG:**", "> ") is ignored."""
     p = os.path.join(env("ROUTE_OUT", os.path.join(STATE, "routes")), f"{card}.out")
     try:
         with open(p) as f:
             res = json.load(f).get("result") or ""
     except (OSError, ValueError, AttributeError):
         return None
-    res = res.strip()
-    if not res.startswith(("FLAG:", "DECISION:")):
-        return None
-    return clean(res)
+    res = res.strip().lstrip("*#> ")
+    for mark, kind in ENDINGS:
+        if res.startswith(mark):
+            return kind, clean(res)
+    return None
 
 
 def save_flag(row):
@@ -564,13 +579,19 @@ class Router:
                     self.fetch_result(worker, card)  # CARD.out for flag(), the exit code
                 q = flag(card)
                 if q:  # checked before the PR: a flag wins
-                    print(f"#{card} {worker}: FLAG for the manager -> unlabel, Queued")
+                    kind, text = q
+                    where = {"flag": "Queued", "user": "Waiting on user"}.get(kind)
+                    print(f"#{card} {worker}: FLAG for the manager ({kind}) -> unlabel,"
+                          f" {where or 'not moved'}")
                     if not self.dry:
                         save_flag({"t": int(now), "card": card, "worker": worker,
-                                   "pr": pr, "text": q})
+                                   "pr": pr, "kind": kind, "text": text})
                     # no worker-ok: not re-dispatched until I fix it
                     self.act("unlabel", card)
-                    self.act("move", card, "Queued")
+                    if kind == "done":  # #333: nothing to do; card stays put
+                        self.act("note", card, f"{worker}: {text}")
+                    else:
+                        self.act("move", card, where)
                     self.free(card, worker)
                     continue
                 open_prs = self.prs(worker, card, since=started)
@@ -880,11 +901,14 @@ class Router:
         # db reset) may already have an open worker PR. Adopt it
         # as a review row instead of a second run: 2026-12-13
         # claude2 opened PR 18 next to PR 16 for the same card.
+        merged = []
         for ow in self.workers:
-            old = self.prs(ow, n)
+            old = self.prs(ow, n, since=0)  # since=0: merged ones too (#333)
             if old is None:  # unknown: starting could duplicate a PR (#257)
                 print(f"#{n}: PR state unknown -> not started this tick")
                 return False
+            merged += [p["url"] for p in old if p.get("state") == "MERGED"]
+            old = [p for p in old if p.get("state") == "OPEN"]
             if old:
                 print(f"#{n}: has open PR {old[0]['url']} by {ow} -> review, not a new run")
                 if not self.dry:
@@ -894,6 +918,25 @@ class Router:
                 self.freed.add(n)
                 self.adopted.add(n)
                 return False
+        seen = {u for (u,) in self.c.execute("SELECT pr FROM done WHERE card=?", (n,))}
+        new = sorted(set(merged) - seen)
+        if new:
+            # #333: 2026-12-14 cards 235, 283 were routed again after
+            # their PR merged. A merged PR not seen before -> skip and
+            # flag once; the manager re-adds worker-ok to go on (a
+            # split card), and the same PRs never block again.
+            print(f"#{n}: PR {new[0]} already merged -> not started, flag, unlabel")
+            if not self.dry:
+                self.c.executemany("INSERT OR IGNORE INTO done VALUES(?,?)",
+                                   [(n, u) for u in new])
+                save_flag({"t": int(now), "card": n, "worker": w, "pr": new[0],
+                           "kind": "done", "text": "not started: PR merged already"})
+            self.act("unlabel", n)
+            self.act("note", n, f"not started: PR {new[0]} for this card is merged."
+                                " Re-add worker-ok if more work is left.")
+            self.freed.add(n)
+            self.adopted.add(n)  # not a failed start
+            return False
         if self.dry:
             return True
         try:

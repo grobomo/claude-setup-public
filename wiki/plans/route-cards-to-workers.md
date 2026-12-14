@@ -26,6 +26,7 @@ claude2 sat idle while Queued grew: it got a card only when I remembered to star
 - Run record: a `routes` table (card, worker, started, pid, state, PR). Idle = no row in state running/review. A row closes only on a PR URL.
 - Crash / no PR: dead pid and no PR -> comment on the card, card back to Queued, failure count +1; 2 failures -> remove `worker-ok`.
 - Update 2026-12-14 (#331): a PR the worker merged itself (#286) after the route started counts as success: note on the card, row freed, no failure, card not moved.
+- Update 2026-12-14 (#333): three more endings are not failures. Each is a flag for the manager (worker-flags.jsonl, field `kind`) and removes `worker-ok`: `FLAG USER:` (only the user can answer) moves the card to Waiting on user; `DONE ALREADY:` leaves a note and does not move the card; `FLAG:` as before (Queued). Leading markdown (`**FLAG:**`) is ignored. Before a start, a merged PR for the card that was not seen before skips the card once (flag, note, unlabel; table `done`); re-adding `worker-ok` then starts it (a split card). The worker prompt names all three and says protected paths are no reason to stop.
 - Two wake runs: `flock` on the db for the whole route run; UNIQUE(card) row inserted before the worker starts.
 - User moves/closes the card: each run re-reads assigned cards; closed, not in Now, or label gone -> stop the worker, free the row, note it.
 - Usage limit: skip routing above a set limit %; a limit exit is "retry later", not a failure.
