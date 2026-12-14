@@ -612,6 +612,13 @@ def shots(page, mode):
     if g[3][0] != "rgba(0, 0, 0, 0)" or g[3][1] != "none":
         fail("#265 plain card colored: %r" % g[3])
     snap("4f-worker-colors")
+    # #376: status lines hide while the search has text (spaces
+    # only = empty, like the filter) and come back when cleared.
+    c = []
+    for q in ("   ", "zebra", ""):
+        page.fill("#sq", q); c.append(page.is_visible("#cstat"))
+    if c != [True, False, True]:
+        fail("#376 status lines on search spaces/text/clear: %r" % c)
     page.unroute("**/api/list*", w2); page.unroute("**/api/status*", st2)
     # #145 (506): pinned #1 hides from the pin block while searching
     # and the search finds it in the list.
