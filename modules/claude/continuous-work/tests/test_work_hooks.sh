@@ -39,6 +39,12 @@ out=$(stop "$(js $'I will keep working on the hooks in the meantime.\nWAITING: u
 check "5c in the meantime (any line) -> blocked" '[[ "$out" == *"claims work"* ]]'
 out=$(stop "$(js $'Harden applied; nothing else is unblocked.\nWAITING: user logs in again')"); rc=$?
 check "5d honest WAITING: still allowed" '[ $rc -eq 0 ] && [ -z "$out" ]'
+out=$(stop "$(js $'You asked me to decide while you are away.\nWAITING: user answers question 1')"); rc=$?
+check "5d2 while you are away (not a claim) -> allowed (#355)" '[ $rc -eq 0 ] && [ -z "$out" ]'
+out=$(stop "$(js $'I will build more while you sleep.\nWAITING: user answer 1')")
+check "5d3 while you sleep (a claim) -> blocked (#355)" '[[ "$out" == *"claims work"* ]]'
+out=$(stop "$(js $'More work while you wait.\nWAITING: user answer 1')")
+check "5d4 while you wait (a claim) -> blocked (#355)" '[[ "$out" == *"claims work"* ]]'
 sleep 1
 check "5e allowed WAITING: no board title update (user: one card per task)" '! grep -qs "^now|" "$T/board.log"'
 check "5f blocked replies: no board update" '[ "$(cat "$T/board.log" 2>/dev/null | grep -c "^now|")" -le 3 ]'
