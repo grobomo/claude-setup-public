@@ -20,6 +20,7 @@ import datetime, glob, json, os, re, shlex, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
 FACTS = os.path.join(HERE, "collect-issue-facts.py")
+LABEL = os.path.join(HERE, "label-issue-types.py")
 SCORE = os.path.join(HERE, "score-manager.py")
 ASKS = os.path.join(ROOT, "tools", "report-ask-answers")
 DISP = os.path.join(ROOT, "tools", "report-l1-dispatch")
@@ -113,6 +114,11 @@ def new_lessons(text, old):
 
 def gather(repo, days, out, now, runner=run):
     """Write the stage 2 inputs into OUT. Raises RuntimeError."""
+    # #366: type labels first, so the counts below use them; a
+    # failure is a line, never a stop.
+    r = runner([sys.executable, "-I", LABEL, repo], timeout=600)
+    write(out, "labels.txt", r.stdout if r.returncode == 0
+          else "label-issue-types failed: " + r.stderr[:200])
     r = runner([sys.executable, "-I", FACTS, repo, "--days",
                 str(days)], timeout=300)
     if r.returncode:
