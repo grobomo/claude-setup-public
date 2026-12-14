@@ -6,6 +6,7 @@ idle for 96 min and nothing told the manager. This tool reads
 what already exists and prints one actionable line per problem:
 
   ROUTER DEAD  router heartbeat missing or older than DEAD_MIN
+  ROUTER ERRORS  heartbeat lists failed steps for 3 ticks (#365)
   NO CARDS     worker free, no worker-ok card in Queued
   START FAILS  worker free, every card failed to start
   PR CAP       worker has ROUTE_MAX_OPEN_PRS PRs in review
@@ -33,7 +34,8 @@ Data (env, same defaults as tools/route-cards-to-workers):
   ALARM_STATE (STATE_DIR/worker-alarm.json),
   ALARM_LOG (STATE_DIR/worker-alarm.log)
 Thresholds in minutes (env): ALARM_DEAD_MIN 6, ALARM_NOCARDS_MIN
-  5, ALARM_MIN 15 (the others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
+  5, ALARM_ERRORS_MIN 4 (3 ticks of 2 min), ALARM_MIN 15 (the
+  others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
   70 (route-start kills a run at 60), ALARM_REPEAT_MIN 30.
 """
 import json
@@ -141,6 +143,12 @@ def active(now):
         why = "no heartbeat" if age is None else f"last run {age // 60} min ago"
         a["router:dead"] = (0, f"router ROUTER DEAD: {why}; check claude-wake.timer "
                                "and ROUTE_ENABLED")
+    errs = hb.get("errors")
+    if age is not None and age <= dead and isinstance(errs, list) and errs:
+        names = ", ".join(str(e).split(":")[0][:20] for e in errs[:5])
+        a["router:errors"] = (mins("ALARM_ERRORS_MIN", 4),
+                              f"router ROUTER ERRORS: steps failing: {names}; "
+                              "see the wake log for the traceback")
     vs = hb.get("workers") if isinstance(hb.get("workers"), dict) else {}
     if any(isinstance(v, dict) and v.get("state") == "limits" for v in vs.values()):
         return a  # limits high: no starts on purpose

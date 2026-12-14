@@ -736,5 +736,44 @@ echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; cards "$(agent 7)"; r
 chk "Y5 owner tag (Agent field): named in output, not in the heartbeat" '[[ $OUT == *"#7 P1 skipped"* ]] && [ "$(ut)" = "[]" ]'
 echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; cards "$(card 7 Queued 1 "")" "$(card 6 Waiting 1 "")" "$(card 5 Queued 1 "" CLOSED)"; r --dry-run
 chk "Y6 dry-run: line printed, seen file and heartbeat untouched; other statuses ignored" '[[ $OUT == *"#7 P1 skipped"* && $OUT != *"#6 P"* && $OUT != *"#5 P"* ]] && grep -q "\"7\": " "$SEEN" && [ "$(ut)" = "[]" ]'
+# Z: #365 a raising step must not stop the later ones. The driver
+# imports the script, makes one step raise and logs which ran.
+cat >"$T/drive.py" <<'EOF2'
+import importlib.machinery as m, importlib.util as u, sys
+fail, path = sys.argv[1], sys.argv[2]
+sp = u.spec_from_loader("rt", m.SourceFileLoader("rt", path))
+rt = u.module_from_spec(sp); sp.loader.exec_module(rt)
+ran = []
+def wrap(o, n, label):
+    f = getattr(o, n)
+    def g(*a, **k):
+        ran.append(label)
+        if label == fail:
+            raise ValueError("boom " + label)
+        return f(*a, **k)
+    setattr(o, n, g)
+for n in ("check", "prune_waits", "sweep", "sweep_remote", "assign"):
+    wrap(rt.Router, n, n)
+wrap(rt, "untriaged", "untriaged"); wrap(rt, "limits_high", "limits_high")
+rc = rt.main([])
+print("RAN", ",".join(ran), "RC", rc)
+EOF2
+zr() { OUT=$(python3 -I "$T/drive.py" "$1" "$S" 2>&1); RC=$?; LOG=$(cat "$T/log"); }
+zhb() { python3 -I -c 'import json,sys
+print(json.load(open(sys.argv[1]))["errors"])' "$HB"; }
+ALL=check,untriaged,prune_waits,sweep,sweep_remote,limits_high,assign
+for st in check untriaged prune_waits sweep sweep_remote; do
+  reset; cards "$(card 5 Queued 3 "$W")"; zr $st
+  chk "Z-$st raises: later steps ran, card still assigned, rc 1, heartbeat names it" '[[ $OUT == *"RAN $ALL RC 1"* && $LOG == *"start claude2 5"* && $(zhb) == *"$st: ValueError"* ]]'
+done
+reset; cards "$(card 5 Queued 3 "$W")"; zr limits_high
+chk "Z-limits raises: fail closed, no start, heartbeat limits + error" '[[ $OUT == *"RC 1"* && $OUT == *"limits check failed"* && $OUT != *"RAN"*assign* && -z $LOG && $(zhb) == *"limits_high"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; zr assign
+chk "Z-assign raises: nothing starts, rc 1, heartbeat names it" '[[ $OUT == *"RC 1"* && -z $LOG && $(zhb) == *"assign:"* ]]'
+reset; echo 'not json' >"$T/cards.json"; zr none
+chk "Z-cards unreadable: sweeps ran, no assign, rc 1" '[[ $OUT == *"RAN prune_waits,sweep,sweep_remote,limits_high RC 1"* && -z $LOG && $(zhb) == *"cards:"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; zr none
+chk "Z-ok: every step ran, rc 0, empty errors" '[[ $OUT == *"RAN $ALL RC 0"* && $(zhb) == "[]" ]]'
+
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
