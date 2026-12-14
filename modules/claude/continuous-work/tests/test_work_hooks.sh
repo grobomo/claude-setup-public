@@ -87,6 +87,15 @@ printf '#20 [Queued] w1 {claude2} {worker-ok}\n#22 [Queued] mine {claude3}\n' > 
 check "5w4 owner tag before worker-ok: still a worker card (#297)" '[[ "$out" == *"\"block\""* && "$out" == *"#22"* && "$out" != *"#20"* && "$out" == *"1 card(s) wait for workers"* ]]'
 R=$(cd "$(dirname "$0")/../stop-rules" && pwd)
 check "5w5 rules 02+06 read the {NAME} owner tag, not the reply (#297)" 'grep -q "owner tag {NAME}" "$R/02-unblocked-work-left.yaml" && grep -q "owner tag {NAME}" "$R/06-board-matches-work.yaml" && ! grep -q "reply says another Claude" "$R"/0[26]-*.yaml'
+# #358: blocked cards truly wait: they do not block WAITING
+printf '#30 [Queued] waits PR {blocked}\n#31 [Queued] waits card {blocked}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5b1 only blocked queued: allowed, logged (#358)" '[[ "$out" != *"block"* ]] && grep -qs "allow: blocked: 2" "$T/.cache/claude-setup/work-hooks.log"'
+printf '#30 [Queued] waits PR {blocked}\n#32 [Queued] free card\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5b2 blocked + unlabelled: blocks, lists only unlabelled, counts blocked (#358)" '[[ "$out" == *"\"block\""* && "$out" == *"#32"* && "$out" != *"#30"* && "$out" == *"blocked: 1"* && "$out" == *"--add-label blocked"* ]]'
+printf '#33 [Queued] mine {claude3} {blocked}\n#34 [Queued] w {claude2} {worker-ok}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5b3 owner tag before blocked, plus worker card: allowed (#358)" '[[ "$out" != *"block"* ]]'
+printf '#35 [Queued] says {blocked} in title\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5b4 {blocked} mid-title is not a tag: blocks (#358)" '[[ "$out" == *"\"block\""* && "$out" == *"#35"* ]]'
 printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"
 # #312: worker PRs waiting for review (router heartbeat "review")
 HB=$STATE_DIR/router-heartbeat.json

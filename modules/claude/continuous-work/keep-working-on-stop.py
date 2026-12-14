@@ -16,6 +16,8 @@ Source: https://code.claude.com/docs/en/hooks (Stop; read 2026-12-06).
 A WAITING stop is also blocked while the board's Queued column has cards
 (plan: wiki/plans/board-automation.md, step 2). #307: cards tagged
 {worker-ok} (tools/board list) are for workers and do not block.
+#358: cards tagged {blocked} (they truly wait: PR, other card) do not
+block either.
 #312: a WAITING stop is also blocked (once per session per set of PR
 heads) while worker PRs wait for the manager's review: the "review"
 list the router writes into router-heartbeat.json.
@@ -83,14 +85,27 @@ def secretary_item():
 
 QUEUED_TAGS = re.compile(r"\[(Queued|Next|Inbox)\]")  # #141
 WORKER_TAG = "{worker-ok}"  # #307: same tag as tools/board WORKER_TAG
+BLOCKED_TAG = "{blocked}"  # #358: same as tools/board BLOCKED_TAG
+TRAIL_TAGS = re.compile(r"((?: \{[^{}\s]+\})+)$")
 WORKER_NOTE = "{} card(s) wait for workers; priority 2 is more workers (#275)."
+BLOCKED_NOTE = "blocked: {} (card labelled blocked, not shown)."
+
+
+def _tags(line):
+    m = TRAIL_TAGS.search(line)
+    return m.group(1).split() if m else []
 
 
 def split_worker(lines):
-    """#307: (manager cards, worker-ok cards). An old snapshot has no
-    tags, so every card counts for the manager (old behaviour)."""
-    mine = [l for l in lines if not l.endswith(WORKER_TAG)]
-    return mine, [l for l in lines if l.endswith(WORKER_TAG)]
+    """#307/#358: (manager cards, worker-ok cards, blocked cards). A card
+    is a worker card or blocked when that tag is among its trailing
+    {tags}; worker-ok wins. An old snapshot has no tags, so every card
+    counts for the manager (old behaviour)."""
+    mine, wrk, blk = [], [], []
+    for l in lines:
+        t = _tags(l)
+        (wrk if WORKER_TAG in t else blk if BLOCKED_TAG in t else mine).append(l)
+    return mine, wrk, blk
 
 
 def board_next():
@@ -279,7 +294,7 @@ NEXT_REASON = ("QUEUED HAS CARDS, so you are not done (user 2026-12-06: tackle t
                "one while waiting on something else):\n{}\n"
                "Start the top one now: tools/doing \"#N phrase\", then work on it. If it "
                "cannot be done now, move it to 'Waiting on user' (or leave it in Queued "
-               "with a comment saying why) and take the next. Only then stop with WAITING.")
+               "with a comment saying why AND the label: gh issue edit N --add-label blocked) and take the next. Only then stop with WAITING.")
 
 
 def restart_hint():
@@ -377,7 +392,7 @@ def main():
                 log(f"{sid} block: WAITING claims work ({m.group(0)})")
                 print(json.dumps({"decision": "block", "reason": CLAIM_REASON.format(m.group(0))}))
                 return 0
-            nxt, wrk = split_worker([] if usage_paused() else board_next())
+            nxt, wrk, blk = split_worker([] if usage_paused() else board_next())
             if nxt and ship_running():
                 log(f"{sid} allow: {len(nxt)} Queued card(s), but a ship is running")
                 nxt = []
@@ -386,6 +401,8 @@ def main():
                 why = NEXT_REASON.format("\n".join(nxt[:15]))
                 if wrk:
                     why += "\n" + WORKER_NOTE.format(len(wrk))
+                if blk:
+                    why += "\n" + BLOCKED_NOTE.format(len(blk))
                 if OLD_SHIP:  # #185 gap: the cap ends the wait, not the ship
                     why = OLD_SHIP_NOTE.format(", ".join(OLD_SHIP)) + why
                 print(json.dumps({"decision": "block", "reason": why}))
@@ -406,6 +423,8 @@ def main():
                 return 0
             if wrk:  # #307: only worker cards queued: not the manager's job
                 log(f"{sid} allow: " + WORKER_NOTE.format(len(wrk)))
+            if blk:  # #358
+                log(f"{sid} allow: " + BLOCKED_NOTE.format(len(blk)))
             log(f"{sid} allow ({last.strip()[:60]})")
             try:  # idle flag for wake-idle-claude.sh (removed when a turn starts)
                 st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))

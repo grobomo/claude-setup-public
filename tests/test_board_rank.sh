@@ -87,5 +87,18 @@ ok5 = ("#1 [Queued] t1 {claude2} {worker-ok}" in ls
        and "agent:fieldValueByName" in seen[-1]
        and open(snap).read() == "#1 [Now] t1 {worker-ok}\n#6 [Queued] t6\n#9 [Now] x {y} z\n")
 print(("PASS" if ok5 else "FAIL") + "  BR5 list marks owner; snapshot_set strips it (#297)")
-sys.exit(0 if ok and ok2 and ok3 and ok4 and ok5 else 1)
+# #358: list tags blocked cards after worker-ok; snapshot_set keeps it
+NODES[0]["content"]["labels"]["nodes"].append({"name": "blocked"})
+NODES[1]["content"]["labels"]["nodes"].append({"name": "blocked"})
+out = io.StringIO()
+with redirect_stdout(out):
+    B().list(["Queued"])
+ls = out.getvalue().splitlines()
+open(snap, "w").write("#1 [Queued] t1 {worker-ok} {blocked}\n#2 [Queued] t2 {blocked}\n")
+b.snapshot_set(1, "Now"); b.snapshot_set(2, "Waiting on user")
+ok6 = (any(l.startswith("#1 ") and l.endswith("{worker-ok} {blocked}") for l in ls)
+       and "#2 [Queued] t2 {blocked}" in ls
+       and open(snap).read() == "#1 [Now] t1 {worker-ok}\n#2 [Waiting on user] t2\n")
+print(("PASS" if ok6 else "FAIL") + "  BR6 list tags blocked; snapshot_set drops it (#358)")
+sys.exit(0 if ok and ok2 and ok3 and ok4 and ok5 and ok6 else 1)
 PY
