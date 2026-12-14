@@ -21,7 +21,14 @@ Cards are issues in REPO; the column is the Project's Status field.
   board agent N NAME                set the Agent field of #N by hand (#107)
   board agent N -                   clear it (#357: the router, card handed back)
   board adopt N                     put existing issue #N on the board (Queued)
-  board verify N [NOTE]             shipped: #N -> Verify, QA due in QA_HOURS (48)
+  board verify N [NOTE] --test FILE shipped: #N -> Verify, QA due in QA_HOURS (48).
+                                    #396: FILE (or --test-text TEXT) = the
+                                    "How to test" steps for the user (phone,
+                                    expected result); posted on the card via
+                                    secretary say with <!-- ask: ok|problem -->.
+                                    No steps: exit 2, nothing changes.
+                                    --no-test REASON: only for the routers that
+                                    verify a merged PR with no human author
   board qa-due                      Verify cards whose watch is over, and cards
                                     due a status note (every QA_NOTE_HOURS, 24)
   board qa-close                    #167: due watches still in Verify (no reply):
@@ -58,6 +65,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import sys
 import time
 
@@ -75,6 +83,33 @@ QA = os.environ.get("BOARD_QA", os.path.expanduser("~/.local/state/claude-setup/
 def die(msg, code=1):
     print(f"board: {msg}", file=sys.stderr)
     sys.exit(code)
+
+
+def verify_args(rest):
+    """#396: [NOTE] [--test FILE] [--test-text TEXT] [--no-test REASON]
+    -> (note, steps, no_test reason). Bad shape: usage error, exit 2."""
+    note, steps, no_test, i = "", "", "", 0
+    while i < len(rest):
+        x = rest[i]
+        if x in ("--test", "--test-text", "--no-test"):
+            if i + 1 >= len(rest):
+                die(f"{x} needs a value", 2)
+            v = rest[i + 1]
+            i += 2
+            if x == "--test":
+                try:
+                    steps = open(v).read()
+                except OSError as e:
+                    die(f"cannot read {v}: {e.strerror}", 2)
+            elif x == "--test-text":
+                steps = v
+            else:
+                no_test = v
+        elif not note and not x.startswith("--"):
+            note, i = x, i + 1
+        else:
+            die("usage: board verify N [NOTE] --test FILE", 2)
+    return note, steps, no_test
 
 
 def conf():
@@ -99,6 +134,7 @@ def gh(*args, parse=False):
     return json.loads(r.stdout) if parse else r.stdout.strip()
 
 
+TEST_ASK = "<!-- ask: ok|problem -->"  # #396: buttons under How to test
 ASK = "<!-- ask:"  # marker in a question comment (the app shows buttons)
 
 
@@ -415,8 +451,37 @@ class Board:
         if name != "Verify":
             qa_set(number, None)  # watch over (Done) or a problem (Next)
 
-    def verify(self, number, note=""):
-        """#83: shipped and CI green -> Verify; QA watch due in QA_HOURS."""
+    def post_test_steps(self, number, steps):
+        """#396: post the How-to-test block through the secretary (it queues
+        the comment; the ask marker gives the user ok|problem buttons)."""
+        text = steps.strip()
+        if not text.lower().startswith("how to test"):
+            text = f"How to test #{number}:\n{text}"
+        if ASK not in text:
+            text += f"\n\nReply when done. {TEST_ASK}"
+        sec = os.environ.get("SECRETARY") or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "secretary")
+        fd, path = tempfile.mkstemp(suffix=".txt")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(text + "\n")
+            r = subprocess.run([sec, "say", f"#{number}", "-F", path],
+                               capture_output=True, text=True)
+        finally:
+            os.unlink(path)
+        if r.returncode:
+            die(f"#{number}: secretary say refused the test steps (nothing "
+                f"moved): {(r.stderr or r.stdout).strip()}", 2)
+
+    def verify(self, number, note="", steps="", no_test=""):
+        """#83: shipped and CI green -> Verify; QA watch due in QA_HOURS.
+        #396: the user gets "How to test" steps first; none = refused."""
+        if steps.strip():
+            self.post_test_steps(number, steps)
+        elif not no_test.strip():
+            die(f"#{number}: no test steps. Give the user phone steps: "
+                f"board verify {number} --test FILE (what to open, what to "
+                "expect, reply ok|problem)", 2)
         self.move(number, "Verify", say=False)
         due = int(time.time() + qa_hours() * 3600)
         qa_set(number, (due, " ".join(note.split())))
@@ -825,8 +890,9 @@ def main(a):
         b.move(a[1].lstrip("#"), a[2], user_asked=len(a) == 4)
     elif cmd == "qa-close" and len(a) == 1:
         b.qa_close()
-    elif cmd == "verify" and len(a) in (2, 3) and a[1].lstrip("#").isdigit():
-        b.verify(a[1].lstrip("#"), a[2] if len(a) == 3 else "")
+    elif cmd == "verify" and len(a) >= 2 and a[1].lstrip("#").isdigit():
+        note, steps, no_test = verify_args(a[2:])
+        b.verify(a[1].lstrip("#"), note, steps, no_test)
     elif cmd == "list":
         b.list(a[1:])
     elif cmd == "cards-json" and len(a) == 1:

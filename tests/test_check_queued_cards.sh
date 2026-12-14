@@ -81,7 +81,7 @@ echo '[{"number":10,"title":"#282 Focus button (#120)","url":"https://example.te
 echo '[{"number":282,"status":"Queued","labels":[]},
       {"number":301,"status":"Queued","labels":["worker-ok"]}]' >"$T/cards.json"
 go
-t "merged PR title #N: card moved to Verify" 'grep -q "^verify 282 merged: https://example.test/o/p/pull/10$" "$T/board.log"'
+t "merged PR title #N: card moved to Verify" 'grep -q "^verify 282 merged: https://example.test/o/p/pull/10 --no-test router: merged PR$" "$T/board.log"'
 t "only leading #N matches" '[ "$(wc -l <"$T/board.log")" = 1 ]'
 t "gh asked for merged PRs" 'grep -q -- "--state merged" "$T/gh.log"'
 t "verified card never alerted" 'NOW=$((1000000+9000)) go; says 0'

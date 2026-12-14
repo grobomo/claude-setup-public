@@ -60,7 +60,7 @@ says() { [ "$( { wc -l <"$T/say.log"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
 reset; go
 t "green: exit 0, merged" '[ $rc = 0 ] && merged'
 t "green: squash, head pinned" 'grep -qx "pr merge 12 -R o/p --squash --match-head-commit $H" "$T/gh.log"'
-t "green: board verify card" 'grep -qx "verify 324" "$T/board.log"'
+t "green: board verify card" 'grep -qx "verify 324 --no-test router: merged PR" "$T/board.log"'
 t "green: plain log line" 'grep -q "merge-sweep: PR 12 (#324, claude3): all gates passed, merged" <<<"$out"'
 t "green: no review run, no comment" '[ ! -e "$T/review.ran" ] && says 0'
 
