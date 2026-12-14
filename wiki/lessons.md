@@ -2163,7 +2163,7 @@ I chose #185 as claude2's pilot card at 22:25 CST, but the #188 ship at 21:52 ha
 **Lesson:** take-screenshots.py ran only in CI and stopped at the first failed check, so three ships (about 20 min each) each showed one more failure. When a test can only run somewhere slow, make it collect every failure and report them all at the end (`fail(msg)` appends; exit 1 if any). Gotcha: a check that measures layout while data is still loading is a race; force the worst case and measure in the same step. Check: break two checks on purpose; one run must list both. RCA: [0012](rca/0012-screenshot-check-one-failure-per-ship.md).
 
 ## Check real usage logs before estimating cost (#52)
-**Lesson:** my first estimate for running Claude-sized work on another model assumed 20M tokens a day. [usage.md](usage.md) showed 200-300M cache reads a day, so the estimate was 10x low. Before any cost estimate, read the measured numbers first (wiki/usage.md, ccusage), and say which number the estimate is built on.
+**Lesson:** my first estimate for running Claude-sized work on another model assumed 20M tokens a day. The usage report (private wiki since #391) showed 200-300M cache reads a day, so the estimate was 10x low. Before any cost estimate, read the measured numbers first (the usage report, ccusage), and say which number the estimate is built on.
 
 ## Test UI changes in the user's default view (#208)
 **Lesson:** the #208 title tap was built and tested in the sheet view. The app's default is conversation view (`conv` on unless set to "0"), where the issue fills the screen and covers the title. CI's screenshot check caught it. When a change depends on layout, find the default settings first (grep the localStorage defaults) and test in that view.
