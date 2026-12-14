@@ -17,7 +17,7 @@ tm() { tmux -L "$TMUX_SOCKET" "$@"; }
 # server breaks later runs (seen 2026-12-06 after an Esc mid-test).
 trap 'tm kill-server 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 # fake board: "news" prints $T/news once (like the real one, marks it seen)
-printf '#!/bin/sh\n[ "$1" = sync-now ] && echo sync >> "%s/order"\n[ "$1" = list ] && echo list >> "%s/order" && echo x >> "%s/listcalls" && echo "#1 [Now] card one"\n[ "$1" = lint ] && echo x >> "%s/lintcalls" && echo "#9 [Now] untouched 5 days: x"\n[ "$1" = news ] && [ -f "%s/news" ] && cat "%s/news" && rm -f "%s/news"\nexit 0\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T" > "$T/board"
+printf '#!/bin/sh\n[ "$1" = sync-now ] && echo sync >> "%s/order"\n[ "$1" = list ] && echo list >> "%s/order" && echo x >> "%s/listcalls" && { cat "%s/listout" 2>/dev/null || echo "#1 [Now] card one"; }\n[ "$1" = lint ] && echo x >> "%s/lintcalls" && echo "#9 [Now] untouched 5 days: x"\n[ "$1" = news ] && [ -f "%s/news" ] && cat "%s/news" && rm -f "%s/news"\nexit 0\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T" "$T" > "$T/board"
 chmod +x "$T/board"
 typed() { tm capture-pane -p -t work 2>/dev/null; }
 # fake secretary: `status` prints $T/secst (or an empty queue)
@@ -40,6 +40,19 @@ touch "$STATE_DIR/board-snapshot.txt"; touch -d '20 minutes ago' "$STATE_DIR/boa
 sh "$S" >/dev/null 2>&1; n4=$(wc -l < "$T/listcalls")
 check "2e #363: a move-touched snapshot still gets the full list after 15 min" '[ "$n4" = 3 ]'
 check "2d #219: sync-now runs right before each refresh, not on fresh runs" '[ "$(tr "\n" " " < "$T/order")" = "sync list sync list sync list " ]'
+# #390: a tagless list must not overwrite a tagged snapshot (seen
+# 2026-12-14: the Stop hook then claimed worker-ok/blocked cards).
+SN=$STATE_DIR/board-snapshot.txt
+printf '#5 [Next] w {claude2} {worker-ok}\n#6 [Now] b {blocked}\n' > "$SN"
+printf '#5 [Next] w\n#6 [Now] b\n' > "$T/listout"
+touch -d '20 minutes ago' "$STATE_DIR/board-snapshot.full"; sh "$S" >/dev/null 2>&1
+check "2f #390: tagless list keeps the tagged snapshot, no stamp" 'grep -q "^#5 .*{worker-ok}$" "$SN" && grep -q "^#6 .*{blocked}$" "$SN" && [ -z "$(find "$STATE_DIR/board-snapshot.full" -mmin -15)" ] && grep -q "kept the tagged snapshot" "$STATE_DIR/claude-work.log"'
+printf '#5 [Next] w {worker-ok}\n#7 [Now] new\n' > "$T/listout"; sh "$S" >/dev/null 2>&1
+check "2g #390: a list with tags replaces it (and stamps)" 'grep -q "^#7 " "$SN" && ! grep -q "^#6 " "$SN" && [ -n "$(find "$STATE_DIR/board-snapshot.full" -mmin -15)" ]'
+printf '#8 [Now] plain\n' > "$T/listout"; printf '#5 [Next] w {worker-ok}\n' > "$SN"
+touch -d '61 minutes ago' "$STATE_DIR/board-snapshot.full"; sh "$S" >/dev/null 2>&1
+check "2h #390: after 60 min without a full list, a tagless list is taken" '[ "$(cat "$SN")" = "#8 [Now] plain" ]'
+rm -f "$T/listout"
 check "2 not idle (Claude working): no wake" '[ $rc -eq 0 ] && ! typed | grep -q "Secretary"'
 
 echo "WAITING: user answers" > "$IDLE"; rm -f "$T/secst"
