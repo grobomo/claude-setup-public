@@ -722,6 +722,20 @@ check "CS2 status line under the search bar, text only, on the usage timer (#132
 printf '{"time":%s,"task":"#138  Investigating SSH"}' "$now" > "$T/st/status/claude.task"
 printf '{"time":%s,"task":"#9 old"}' "$now" > "$T/st2/claude2.task"
 check "CS4 task line first, step under it; idle hides task (#132)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)[\"lines\"]))")" = "[\"claude: #138 Investigating SSH\", \"  - Running tests\", \"claude2: idle since $idle\"]" ]'
+# #441: a task line naming a card outside Now shows its column
+echo "#9 [Now] in now" >> "$T/st/board-snapshot.txt"
+printf '#77 [Verify] shipped\n' > "$T/st/reception-board.txt"
+tl() { printf '{"time":%s,"task":"%s"}' "$now" "$1" > "$T/st/status/claude.task"; curl -s $U/api/status | python3 -c "import json,sys; print(json.load(sys.stdin)['lines'][0])"; }
+out=$(tl "#77 check dry run")
+check "CS9 Verify card in task line shows (Verify) (#441)" '[ "$out" = "claude: #77 (Verify): check dry run" ]'
+out=$(tl "#2 waiting")
+check "CS10 Waiting card shows its column (#441)" '[ "$out" = "claude: #2 (Waiting on user): waiting" ]'
+out=$(tl "#9 now card")
+check "CS11 Now card unchanged (#441)" '[ "$out" = "claude: #9 now card" ]'
+out=$(tl "#555 not on board")
+check "CS12 unknown card unchanged (#441)" '[ "$out" = "claude: #555 not on board" ]'
+sed -i '/^#9 \[Now\]/d' "$T/st/board-snapshot.txt"; rm -f "$T/st/reception-board.txt"
+printf '{"time":%s,"task":"#138  Investigating SSH"}' "$now" > "$T/st/status/claude.task"
 # #255: claude2 in two dirs (route-act in mine, its hook in its own) = one block
 mv "$T/st2/claude2.task" "$T/c2.task"
 printf '{"name":"claude2","time":%s,"text":"Working on the card"}' $((now-60)) > "$T/st/status/claude2.json"

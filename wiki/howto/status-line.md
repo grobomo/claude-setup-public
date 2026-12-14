@@ -30,6 +30,12 @@ claude: #132 building status line
    card; scheduled manager jobs (deep
    GitHub review, board lint, stuck-ship
    self-review) start this way.
+   A card that is not in Now (#441), e.g.
+   waiting on the user or in Verify, shows
+   its column in the app:
+   `#319 (Waiting on user): check`. The
+   card is not moved. Now cards, and
+   numbers not on the board, are as is.
    `tools/doing ""` clears it.
    File: `STATE/status/NAME.task`.
    The task line is also the one source
