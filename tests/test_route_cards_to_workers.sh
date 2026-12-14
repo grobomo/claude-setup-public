@@ -479,6 +479,9 @@ RV='[{"submittedAt":"2026-12-14T06:00:00Z","body":"Manager review: rename it","a
 chk "P25 fallback 'Manager review' (review) -> changes" '[ "$OUT" = True ]'
 CM="[$(cm 2026-12-14T06:00:00Z "[claude] Review: changes - add a test")]" gv 2026-12-14T05:40:00Z
 chk "P25b fallback '[claude] Review: changes' -> changes" '[ "$OUT" = True ]'
+# #348: my comments get a "[claude] " prefix
+CM="[$(cm 2026-12-14T06:00:00Z "[claude] Manager review: add X")]" gv 2026-12-14T05:40:00Z
+chk "P25h fallback '[claude] Manager review' -> changes" '[ "$OUT" = True ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK" stranger)]" gv 2026-12-14T05:40:00Z
 chk "P25c marker from another login -> no changes" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK
