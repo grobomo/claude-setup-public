@@ -3,9 +3,18 @@
 # runs on a throwaway CI VM (GitHub ubuntu-latest), NEVER on a real server:
 # it creates a test user and installs into /usr/local/sbin.
 # Usage: sudo CI=true bash tests/test_claude_sudo_window.sh
+# CSW_PART=window|steps|more runs one part after the install (#346:
+# CI runs the parts in parallel; they wait on real minutes). Default
+# all. window = grant, expiry, audit, NOTAFTER (checks 2-18);
+# steps = gsu-run, gates, stop, step limit (19-35); more = gsu-ask,
+# symlink, stacked plans, gsu-file, Claude user (16, 36-46).
 # Checks are strings run later by eval (shellcheck cannot see inside).
 # shellcheck disable=SC2016,SC2034
 set -u
+PARTS="window steps more"; PART=${CSW_PART:-all}
+case " all $PARTS " in *" $PART "*) ;; *) echo "FATAL: CSW_PART must be all or one of: $PARTS"; exit 1;; esac
+# a block whose name is not in PARTS would never run: refuse it
+want() { case " $PARTS " in *" $1 "*) ;; *) echo "FATAL: unknown part $1"; exit 1;; esac; [ "$PART" = all ] || [ "$PART" = "$1" ]; }
 if [ "${CI:-}" != true ] || [ "$(id -u)" != 0 ]; then echo "FATAL: CI VM as root only"; exit 1; fi
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-$HERE/claude-sudo-window.sh}
@@ -16,6 +25,11 @@ U=cswtest; id $U >/dev/null 2>&1 || useradd -m $U
 H=$(getent passwd $U | cut -d: -f6); S=$H/.local/state/claude-setup
 mkdir -p "$S"; chown -R $U: "$H/.local"
 as() { sudo -u $U -H "$@"; }
+# shellcheck disable=SC2012  # log dirs are timestamps, no odd names
+LD() { ls -td /var/log/claude-sudo-window/2*/ | head -n 1; }
+# shellcheck disable=SC2059  # the format holds the test escapes on purpose
+plan() { printf "$1" > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"; rm -f "$S/sudo-audit-latest.md"; }
+AUD() { for _ in $(seq 30); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 1; done; }
 # install through the real installer, as the user would
 mkdir -p "$H/.bashrc.d"; chown $U: "$H/.bashrc.d"
 cp -r "$HERE" /tmp/csw-src; chmod -R a+rX /tmp/csw-src
@@ -27,6 +41,8 @@ check "0 installer: root copies + gsu commands linked" '[ $rc -eq 0 ] && [ "$(st
 
 out=$(SUDO_USER=$U $B install 2>&1); rc=$?
 check "1 install: boot cleanup enabled, user recorded" '[ $rc -eq 0 ] && systemctl is-enabled -q claude-sudo-window-cleanup.service && grep -qx "USER=$U" /etc/claude-sudo-window.conf'
+
+if want window; then
 out=$(as sudo -n true 2>&1); rc=$?
 check "2 before a grant: no passwordless sudo" '[ $rc -ne 0 ]'
 out=$(echo yes | $B grant 1 2>&1); rc=$?
@@ -91,12 +107,10 @@ else
   echo "SKIP  18 lost-timer backstop needs NOTAFTER"
 fi
 out=$($B expire manual 2>&1)
+fi  # part window
 
+if want steps; then
 # v4 gsu-run steps (claude-comms#7, 2026-12-08)
-# shellcheck disable=SC2012  # log dirs are timestamps, no odd names
-LD() { ls -td /var/log/claude-sudo-window/2*/ | head -n 1; }
-# shellcheck disable=SC2059  # the format holds the test escapes on purpose
-plan() { printf "$1" > "$S/sudo-plan.md"; chown $U: "$S/sudo-plan.md"; rm -f "$S/sudo-audit-latest.md"; }
 plan '# Plan\n$ gsu-run echo step-one-out\n$ gsu-pause Copy the key now\n$ gsu-run-private echo SECRET-$((40+2))\n$ gsu-run touch /etc/cswtest-gsurun\n$ sudo id -u\n'
 out=$(printf 'yes\n\n' | $B grant 1 2>&1); rc=$?; L=$(LD)
 check "19 gsu-run: steps run in order, pause + private output shown, then window opens" '[ $rc -eq 0 ] && [[ "$out" == *step-one-out*"Copy the key now"*SECRET-42*"WINDOW OPEN"* ]] && [ -e /etc/cswtest-gsurun ] && [ -e /etc/sudoers.d/90-claude-sudo-window ]'
@@ -139,7 +153,6 @@ out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "26 a plan answered no is not used up" '[ $rc -eq 0 ]'
 rm -f /etc/cswtest-once
 # v6 (#70): gates, watch, stop, time limit
-AUD() { for _ in $(seq 30); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 1; done; }
 plan '$ gsu-check true\n$ gsu-if-ok touch /etc/csw-ok\n$ gsu-if-fail touch /etc/csw-fail\n'
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "27 gate, check passes: only the if-ok line runs" '[ $rc -eq 0 ] && [ -e /etc/csw-ok ] && [ ! -e /etc/csw-fail ]'
@@ -176,6 +189,9 @@ out="dt=$dt $out"
 check "34 time limit: step killed, rest skipped, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ] && [ ! -e /etc/csw-after ] && [[ "$out" == *"time limit"* ]]'
 check "35 log dir: root-owned, group-readable only" '[ "$(stat -c %U:%a "$(LD)")" = root:750 ] && [ "$(stat -c %a /var/log/claude-sudo-window/used-plans)" = 600 ]'
 rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc
+fi  # part steps
+
+if want more; then
 # v11 (#107): gsu-ask steps get typed answers (a pty types like a person)
 DRV="timeout 150 python3 $HERE/tests/drive-pty.py"
 printf '%s\n' '#!/bin/sh' "printf 'Name? '; read -r n; echo \"hi-\$n\"" "stty -echo; printf 'Pass? '; read -r p; stty echo; echo" '[ "$p" = PW-77 ] && echo pass-ok' > /tmp/csw-ask.sh
@@ -266,6 +282,7 @@ check "38 Claude user: sudo-line plan refused, no window" '[ $rc -eq 1 ] && [[ "
 printf '$ gsu-run echo from-claude-user\n' > "$CS/sudo-plan.md"; chown $C: "$CS/sudo-plan.md"
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "39 Claude user: its plan runs, audit in its home, log group is its group" '[ $rc -eq 0 ] && [[ "$out" == *from-claude-user* ]] && [ "$(stat -c %U "$CS/sudo-audit-latest.md")" = $C ] && [ "$(stat -c %G "$(LD)")" = "$(id -gn $C)" ]'
+fi  # part more
 journalctl -q --no-pager -t claude-sudo-window | tail -n 8
-echo "---"; echo "passed $pass, failed $fail"
+echo "---"; echo "part $PART: passed $pass, failed $fail"
 [ $fail -eq 0 ]

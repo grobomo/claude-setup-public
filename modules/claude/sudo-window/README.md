@@ -142,7 +142,8 @@ audit. The audit catches mistakes and honest drift, not a hostile
 root. Independent records: auditd `rootcmd` rules (hardening/logging),
 and later off-box forwarding (decision 0015).
 Test: tests/test_claude_sudo_window.sh, CI only (makes a user, needs
-root + systemd).
+root + systemd). CSW_PART=window|steps|more runs one part; CI runs
+the three in parallel once the workflow has the part axis (#346).
 
 ## Failed runs reach Claude at once (#97)
 `watch-gsu-runs.py` reads the run logs every minute (user timer,
