@@ -1,0 +1,26 @@
+# Sudo plan #279: install the fixed audit script (NOT RUN)
+
+Status: written, not run. A gsu run needs the user's yes. Do this
+after the PR is merged, from an up-to-date main checkout.
+
+Why: claude-sudo-window.sh is root-owned at
+/usr/local/sbin/claude-sudo-window. The #279 fix (planned,
+hash-checked sudoers.d installs; setuid scan files only) only
+takes effect once that copy is replaced.
+
+Fill in SHA with:
+    sha256sum modules/claude/sudo-window/claude-sudo-window.sh
+
+Plan lines (SHA and PATH are placeholders):
+
+    $ gsu-file csw SHA /home/USER/claude-setup/modules/claude/sudo-window/claude-sudo-window.sh
+    $ gsu-run install -o root -g root -m 755 $GSU_FILES/csw /usr/local/sbin/claude-sudo-window
+    $ gsu-run /usr/local/sbin/claude-sudo-window status
+
+Notes:
+- The same pinned-file route as a sudoers.d install, but the
+  target is /usr/local/sbin, so this plan itself does not
+  trigger the sudoers.d check.
+- Check afterwards: `sha256sum /usr/local/sbin/claude-sudo-window`
+  equals SHA.
+- Undo: re-run with the previous commit's file.

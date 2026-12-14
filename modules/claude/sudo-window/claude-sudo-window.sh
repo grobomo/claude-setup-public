@@ -248,6 +248,20 @@ explained_by() {
   return 1
 }
 
+# planned_by_gsu_file FILE DIR (#279): succeed if FILE's sha256 is
+# the one a "$ gsu-file NAME SHA256 PATH" line of the plan pinned,
+# gsu's root-owned copy still has that hash, and a step that ran
+# used $GSU_FILES/NAME. A different hash fails (stays CHANGED).
+planned_by_gsu_file() {
+  got=$(sha256sum "$1" 2>/dev/null | cut -d' ' -f1) || return 1
+  [ -n "$got" ] || return 1
+  grep '^\$ gsu-file ' "$2/plan.md" 2>/dev/null | while read -r _ _ n h _; do
+    [ "$h" = "$got" ] || continue
+    [ "$(sha256sum "$2/files/$n" 2>/dev/null | cut -d' ' -f1)" = "$got" ] || continue
+    grep -Eq "^== step [0-9]+ \\([^)]*\\): .*GSU_FILES/$n([^A-Za-z0-9_.-]|\$)" "$2/run.log" 2>/dev/null && echo ok
+  done | grep -q .
+}
+
 audit() {
   set +e   # an audit must finish even if one check fails
   ts=$1; start=$2; why=$3; D=$LOGROOT/$ts; U=$(user_of); A=$D/audit.md
@@ -306,12 +320,14 @@ audit() {
     for f in /etc/sudoers.d/*; do
       [ -e "$f" ] || continue
       if [ -n "$(find "$f" -newer "$D/start.stamp" 2>/dev/null)" ]
-      then echo "    CHANGED: $f"
+      then if planned_by_gsu_file "$f" "$D"
+        then echo "    changed (planned: gsu-file, sha OK): $f"
+        else echo "    CHANGED: $f"; fi
       else echo "    present, unchanged: sudoers.d/${f##*/}"; fi
     done
     echo
     echo "## New setuid/setgid files"
-    nice find / -xdev \( -perm -4000 -o -perm -2000 \) -newer "$D/start.stamp" 2>/dev/null | sed 's/^/    /'
+    nice find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -newer "$D/start.stamp" 2>/dev/null | sed 's/^/    /'
     echo
     echo "## Plan as granted"
     echo
