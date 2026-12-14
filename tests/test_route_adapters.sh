@@ -104,6 +104,29 @@ t "SA12 ROUTE_PROMPT_ONLY: prompt on stdout, no worker, no prompt file" \
 issue OPEN other owner "$P"; start claude5 5
 t "SA13 ROUTE_PROMPT_ONLY still refuses an unlabelled card" '[ $RC = 2 ] && [[ $OUT == *"no worker-ok"* ]]'
 ENVX="env ROUTE_OWNER=owner"
+# #382: a branch saved by a stopped run: the prompt says continue on it
+cat >"$T/bin/gh3" <<EOF
+#!/bin/bash
+case \$1 in
+  api) case \$2 in *matching-refs*) [ -e "$T/refs-fail" ] && exit 1; cat "$T/refs" 2>/dev/null; exit 0;; *) echo owner;; esac ;;
+  *) $T/bin/gh "\$@" ;;
+esac
+EOF
+chmod +x "$T/bin/gh3"
+issue OPEN worker-ok owner "$P"
+rm -f "$T/refs" "$T/refs-fail"
+rs() { rm -rf "$T/out"; OUT=$(PATH=$T/bin:$PATH GH=$T/bin/gh3 ROUTE_OWNER=owner ROUTE_PROMPT_ONLY=1 "$RS" "$@" 2>&1); RC=$?; }
+rs claude2 5
+t "RB1 no saved branch: branch from origin/main" '[ $RC = 0 ] && [[ $OUT == *"branch claude2/5-SHORT-NAME from origin/main"* ]]'
+echo "refs/heads/claude2/5-fix-thing" >"$T/refs"; rs claude2 5
+t "RB2 saved branch: continue on it, no fresh branch" '[[ $OUT == *"saved on branch claude2/5-fix-thing"* && $OUT != *"SHORT-NAME"* ]]'
+printf 'refs/heads/claude2/5-b\nrefs/heads/claude2/5-a\n' >"$T/refs"; rs claude2 5
+t "RB3 two branches: the first by name" '[[ $OUT == *"saved on branch claude2/5-a."* ]]'
+printf 'refs/heads/claude3/5-x\nrefs/heads/claude2/5-x;rm\nrefs/heads/claude2/50-x\n' >"$T/refs"; rs claude2 5
+t "RB4 other worker, odd name, other card: not used" '[[ $OUT == *"SHORT-NAME"* && $OUT != *"saved on"* ]]'
+echo "refs/heads/claude2/5-x" >"$T/refs"; : >"$T/refs-fail"; rs claude2 5
+t "RB5 lookup fails: fresh start, not an error" '[ $RC = 0 ] && [[ $OUT == *"SHORT-NAME"* ]]'
+rm -f "$T/refs" "$T/refs-fail"
 # #317: no XDG_RUNTIME_DIR -> route-start sets /run/user/UID
 # (when it exists), else systemd-run --user fails at once
 issue OPEN worker-ok owner "$P"
