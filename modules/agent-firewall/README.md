@@ -19,7 +19,7 @@ Flags, never blocks: callers decide.
   SSRF guards: http/https on 80/443, no user:pass@, one DNS
   lookup where every address must be global and not this host's
   own, connect to the checked address (no rebinding), no proxies,
-  each redirect re-checked (max 3), text/html or text/plain only,
+  each redirect re-checked (max 3), text/markdown, text/html or text/plain only,
   1 MB cap, 20 s total. Page text on stdout, JSON meta on stderr.
 - `summarize-url-quarantined URL`: fetch-url-safely, then the same
   Haiku quarantine as Reddit (#220). Prints "raw screen: ..." and
