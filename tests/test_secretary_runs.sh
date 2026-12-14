@@ -12,17 +12,24 @@ cat > "$T/gh" <<'G'
 import json, os, sys
 a = sys.argv[1:]
 p = [x for x in a if x.startswith("repos/")]
-if p and "/actions/runs/" in p[0]:
-    if not os.path.exists(os.environ["RUN"]):
+if p and "/actions/runs?" in p[0]:  # #424 list: $LIST (missing = gh fails)
+    if not os.path.exists(os.environ["LIST"]):
         sys.exit(1)
-    st, co = (open(os.environ["RUN"]).read().split() + [""])[:2]
+    print(open(os.environ["LIST"]).read())
+    sys.exit(0)
+if p and "/actions/runs/" in p[0]:
+    f = os.environ["RUN"] + "." + p[0].rsplit("/", 1)[1]  # per run, else $RUN
+    f = f if os.path.exists(f) else os.environ["RUN"]
+    if not os.path.exists(f):
+        sys.exit(1)
+    st, co = (open(f).read().split() + [""])[:2]
     print(json.dumps({"status": st, "conclusion": co or None,
                       "html_url": "https://example.com/run"}))
     sys.exit(0)
 print("[]")
 G
 chmod +x "$T/gh"
-export GH=$T/gh RUN=$T/run REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=
+export GH=$T/gh RUN=$T/run LIST=$T/list REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=
 S="python3 -I $ROOT/tools/secretary"
 items() { python3 -I -c 'import sqlite3,sys; print("\n".join(r[0] for r in sqlite3.connect(sys.argv[1]).execute("SELECT title FROM items WHERE kind=\"run\" ORDER BY id")))' "$SECRETARY_DB"; }
 
@@ -62,6 +69,39 @@ python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UP
 $S collect >/dev/null 2>&1
 out=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT done FROM runs WHERE run_id=43").fetchone()[0])' "$SECRETARY_DB")
 check "R12 watch dropped after 7 days" '[ "$out" = 1 ]'
+
+
+# #424: dispatched runs are found without watch-run
+lst() { # ID STATUS ...: the run list gh returns
+  python3 -I -c 'import json,sys; a=sys.argv[2:]; json.dump({"workflow_runs":[{"id":int(a[i]),"status":a[i+1]} for i in range(0,len(a),2)]},open(sys.argv[1],"w"))' "$LIST" "$@"; }
+rows() { python3 -I -c 'import sqlite3,sys; print("\n".join("%s %s %s" % r for r in sqlite3.connect(sys.argv[1]).execute("SELECT run_id,issue,done FROM runs WHERE run_id>=50 ORDER BY id")))' "$SECRETARY_DB"; }
+alerts() { python3 -I -c 'import sqlite3,sys; print("\n".join(r[0] for r in sqlite3.connect(sys.argv[1]).execute("SELECT title FROM items WHERE kind=\"alert\" ORDER BY id")))' "$SECRETARY_DB"; }
+ob() { python3 -I -c 'import sqlite3,sys; print("\n".join(r[0] for r in sqlite3.connect(sys.argv[1]).execute("SELECT body FROM outbox WHERE issue=? ORDER BY id", (int(sys.argv[2]),))))' "$SECRETARY_DB" "$1"; }
+check "R12b watched run with a card: result also queued as a [router] comment" '[ "$(ob 9 | grep -c "^\[router\] run 42 ")" = 2 ]'
+lst 50 in_progress; echo in_progress > "$RUN.50"
+out=$($S collect 2>&1)
+check "R13 collect finds a dispatched run with no watch-run (no card)" '[ "$(rows)" = "50 0 0" ] && echo "$out" | grep -q "runs found: 50"'
+$S collect >/dev/null 2>&1
+check "R14 found once, not twice" '[ "$(rows)" = "50 0 0" ] && [ -z "$(alerts)" ]'
+echo "completed failure" > "$RUN.50"
+$S collect >/dev/null 2>&1; out=$(alerts)
+check "R15 no card: finish is an alert item, nothing posted" '[ "$out" = "run 50 finished: failure (no card)" ] && [ -z "$(ob 0)" ]'
+lst 50 completed 51 waiting; echo waiting > "$RUN.51"
+$S collect >/dev/null 2>&1
+out=$($S watch-run o/r 51 '#7' 2>&1)
+check "R16 watch-run links the found run (one row, card 7)" '[ "$(rows | grep -c "^51 ")" = 1 ] && rows | grep -qx "51 7 0"'
+echo in_progress > "$RUN.51"
+$S collect >/dev/null 2>&1; out=$(ob 7)
+check "R17 approved: [router] comment on card 7 with the link" '[ "$out" = "[router] run 51 approved, now in_progress (o/r) https://example.com/run" ]'
+echo "completed success" > "$RUN.51"
+$S collect >/dev/null 2>&1; $S collect >/dev/null 2>&1; out=$(ob 7)
+check "R18 finished: one more comment, no repeats" '[ "$(echo "$out" | wc -l)" = 2 ] && echo "$out" | sed -n 2p | grep -q "run 51 finished: success"'
+rm -f "$LIST"
+out=$($S collect 2>&1)
+check "R19 run list fails (no Actions/access): collect still works" '[ $? -eq 0 ]'
+lst 52 queued
+RUN_DISCOVER_MIN=0 $S collect >/dev/null 2>&1
+check "R20 RUN_DISCOVER_MIN=0: no discovery" '! rows | grep -q "^52 "'
 
 echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
