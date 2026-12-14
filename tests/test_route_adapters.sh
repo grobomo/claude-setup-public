@@ -244,6 +244,14 @@ cards t b owner "owner|[claude] [L2] Brief: run sudo dnf up"
 start claude2 5; waitdone
 t "S26c word only in the Brief: starts, hinted" \
   '[ $RC = 0 ] && [ -e $T/a2.args ] && grep -qx "sensitive: sudo" $T/out/5.hint'
+# #408: --hint prints the word, starts nothing, writes no file
+cards t "please sudo dnf up" owner "owner|$P"
+start --hint 5
+t "S27 --hint: word on stdout, no process, no hint file" \
+  '[ $RC = 0 ] && [ "$OUT" = sudo ] && [ ! -e $T/a2.args ] && [ ! -e $T/out/5.hint ]'
+cards t "plain card" owner "owner|$P"
+start --hint 5
+t "S27b --hint: no word -> empty output, rc 0" '[ $RC = 0 ] && [ -z "$OUT" ]'
 # start() wipes $T/out, so keep the old hint in its own dir
 cards t b owner "owner|$B"; mkdir -p "$T/out2"
 echo "sensitive: sudo" >"$T/out2/5.hint"

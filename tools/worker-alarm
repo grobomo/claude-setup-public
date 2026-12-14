@@ -191,11 +191,21 @@ def active(now):
     return a
 
 
+def hinted(k):
+    """#408: key ends in a card number with a ROUTE_OUT/N.hint file."""
+    n = k.rsplit(":", 1)[-1]
+    return n.isdigit() and os.path.exists(os.path.join(
+        env("ROUTE_OUT", os.path.join(st_dir(), "routes")), n + ".hint"))
+
+
 def due(now, a, st, repeat):
     """Lines past their threshold, not acked; and those due again."""
     acks = st.get("ack", {})
     out = []
-    for k, (thr, line) in sorted(a.items()):
+    # #408: sensitive-word cards first, then by key
+    for k, (thr, line) in sorted(a.items(), key=lambda kv: (not hinted(kv[0]), kv[0])):
+        if hinted(k):
+            line += " [sensitive: grade first]"
         e = st["seen"].setdefault(k, {"first": now, "shown": 0})
         if now - e["first"] < thr:
             continue
