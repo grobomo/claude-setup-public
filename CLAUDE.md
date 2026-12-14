@@ -9,7 +9,7 @@ Sources, in order: wiki.almalinux.org, docs.redhat.com (RHEL 10), CentOS Stream 
 
 ## Knowledge base: wiki/
 All project knowledge lives in `wiki/` (index: `wiki/README.md`). It will be published, so follow its writing rules: no secrets, IPs, hostnames, or personal details.
-- Training notes (Lesson entries) go in `wiki/lessons.md`. This replaces the global rule's LESSONS.md.
+- Training notes (Lesson entries) go in `wiki/lessons/` (one file per lesson, see its README; older ones are in `wiki/lessons.md`). This replaces the global rule's LESSONS.md.
 - Every significant decision gets a decision record in `wiki/decisions/NNNN-short-name.md`: context, options, choice, why. Never edit an accepted record to change it; write a new one that supersedes it.
 - Before building or changing any user interface, read `wiki/ux-principles.md` and add new principles there (with a test).
 - Plans go in `wiki/plans/` before building. How-to guides go in `wiki/howto/`.

@@ -1,0 +1,3 @@
+# Lesson: shared append points make every PR conflict; give each PR its own file (#318)
+
+Two worker PRs that both appended a lesson to the end of one file conflict as soon as one merges; each other open PR then needs a fix run. A `.gitattributes` `merge=union` rule only helps local merges, because the GitHub merge button ignores it. Fix the layout, not the merge: one new file per lesson, and no hand-kept index (an index line is the same shared append point). Generate the index on demand instead (`tools/list-lessons`). Check: `tests/test_lessons_layout.sh` merges two branches that each add a lesson, in a throwaway repo, and fails if git reports a conflict. Same trap applies to any "list that every PR appends to": changelogs, indexes, decision lists.
