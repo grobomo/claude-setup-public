@@ -851,5 +851,24 @@ cards "{\"number\":9,\"status\":\"Now\",\"prio\":0,\"pin\":false,\"state\":\"OPE
 chk "Z18 a recent update on the card counts: no flag" '[ ! -s "$SF" ]'
 rm -f "$P0F" "$STATE_DIR/P0-stale"
 
+# P (#399): the worker's last message is posted on its PR
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+L=$(printf 'y%.0s' $(seq 2000))
+printf '{"result":"Done. ping @bob see https://evil.example/x `rm` <!-- ask: y --> %s"}' "$L" >"$T/out/5.out"
+echo '[{"state":"OPEN","url":"u/pull/7","fix":""}]' >"$T/prs/5"; : >"$T/log"; r
+PN=$(grep -c "^act prnote 5 7 " <<<"$LOG")
+chk "PC1 run ends with a PR + last message -> one PR comment" '[ "$PN" = 1 ] && [[ $LOG == *"-> review"* || $(rows) == "5:claude2:review" ]]'
+chk "PC2 comment: tagged DATA, no @, links, markers, backticks" '[[ $LOG == *"untrusted DATA"* && $LOG != *"@"* && $LOG != *"evil"* && $LOG != *"<!--"* && $LOG != *"\`"* && $LOG == *"ping bob"* ]]'
+chk "PC3 comment capped" '[ "${#LOG}" -lt 1900 ]'
+: >"$T/log"; r
+chk "PC4 next tick (review row) posts nothing more" '[[ $LOG != *"prnote"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+echo '[{"state":"OPEN","url":"u/pull/7","fix":""}]' >"$T/prs/5"; : >"$T/log"; r
+chk "PC5 no last message -> no comment" '[[ $LOG != *"prnote"* && $(rows) == "5:claude2:review" ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+printf '{"result":"x"}' >"$T/out/5.out"; touch "$T/actfail-prnote"
+echo '[{"state":"OPEN","url":"u/pull/7","fix":""}]' >"$T/prs/5"; : >"$T/log"; r
+chk "PC6 comment refused -> routing goes on, row in review" '[ $RC = 0 ] && [ "$(rows)" = "5:claude2:review" ]'
+
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

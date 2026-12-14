@@ -459,6 +459,11 @@ act() {
 act note 5 hello there
 t "R1 note -> secretary say --as router o/r#5 (#276)" \
   '[ "$LOG" = "secretary say --as router o/r#5 hello there" ]'
+act prnote 5 12 hello there
+t "R1b prnote -> say --no-ask --as router o/r#12 (#399)" \
+  '[ "$LOG" = "secretary say --no-ask --as router o/r#12 hello there" ]'
+act prnote 5 x hi
+t "R1c prnote needs a PR number" '[ $RC = 2 ]'
 act ask 5 "Which one?"
 t "R2 ask: [router] marker, then Waiting on user" \
   '[[ $LOG == "secretary say --as router "*"<!-- ask:"* ]] && [ "$(tail -1 $T/act.log)" = "board move 5 Waiting on user" ]'
