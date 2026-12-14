@@ -74,6 +74,9 @@ import tempfile
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from link_paths import linkify  # #418: same links as secretary comments
+
 CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
 GH = os.environ.get("GH", "gh")
 SEEN = os.environ.get("BOARD_SEEN", os.path.expanduser("~/.local/state/claude-setup/board-seen.json"))
@@ -362,7 +365,7 @@ class Board:
            "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
         url = gh("issue", "create", "-R", self.c["REPO"], "--title", title,
                  "--label", "by-claude", *[x for l in labels for x in ("--label", l)],
-                 "--body", f"{issue_tag()} {body or '(added by Claude)'}")
+                 "--body", f"{issue_tag()} " + linkify(body or "(added by Claude)"))
         item = gh("project", "item-add", self.c["PROJECT"], *self.p, "--url", url,
                   "--format", "json", parse=True)["id"]
         self.set_status(item, name)
