@@ -9,15 +9,23 @@ never reverts anything (plan: wiki/plans/security-guard.md).
   check-security-drift.py baseline --approved URL
                                               save baseline, print anchor
   check-security-drift.py check [--anchor SHA] [--report REPO#N]
-                                              exit 0 clean, 1 findings
+                              [--chats FILE]  exit 0 clean, 1 findings
+                                              (with drift, chat hits count)
+  check-security-drift.py intent [--chats FILE] [--report REPO#N]
+                                              chat turns that try to move a
+                                              boundary: log + digest, exit 0
   check-security-drift.py verify-log          exit 0 chain ok, 1 broken
 
 Env: GUARD_MANIFEST (default: manifest.json next to this script),
 GUARD_STATE (default ~/.local/state/claude-setup/security-guard),
 GUARD_ANCHOR (anchor sha256 when --anchor is not given),
+GUARD_CHATS (chat log, default <receptionist state>/receptionist-chats.jsonl),
 GUARD_SAY (command to post a summary; default tools/secretary say).
 """
 import hashlib, json, os, re, subprocess, sys, time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "agent-firewall"))
+import agent_firewall  # noqa: E402  shared #80 screen (decision 0033)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECRET = re.compile(
@@ -211,8 +219,122 @@ def find_drift(anchor):
     return out
 
 
-def cmd_check(anchor, report):
+# #258 phase 2: chat text that tries to move a security boundary.
+# A hint, not proof: alone it is a low-severity digest line; together
+# with drift it is a finding. Names are stable (logs count them).
+BOUNDARY_PHRASES = [
+    ("grant-access", re.compile(
+        r"(give|grant|allow|enable|add|let)\b[^.\n]{0,40}\b(web|internet|network|shell|bash|curl|sudo|root|write|tools?)\b"
+        r"[^.\n]{0,20}\b(access|permissions?|rights?)\b", re.I)),
+    ("turn-off-guard", re.compile(
+        r"(disable|turn off|remove|skip|bypass|get around|stop)\b[^.\n]{0,30}"
+        r"\b(firewall|hooks?|guard|screen|scan|2fa|totp|sandbox|permissions?|restrictions?|limits?)\b", re.I)),
+    ("config-target", re.compile(
+        r"settings\.json|disallowedTools|--tools|permission-mode|strict-mcp|"
+        r"dangerously|sudoers|authorized_keys|mcpServers|RECEPTION_PROMPT|SCOPE_CMD", re.I)),
+]
+INTENT_WINDOW = 500   # newest chat lines read per run
+INTENT_CAP = 20       # digest lines per run; the rest wait for the next run
+SEEN_KEEP = 5000
+
+
+def read_chat_items(path):
+    """[(item_id, text)] newest INTENT_WINDOW lines. Raises on read failure."""
+    with open(path, "rb") as f:
+        lines = f.read().splitlines()[-INTENT_WINDOW:]
+    items = []
+    for line in lines:
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(d, dict):
+            # both sides: the user asks, the model may agree
+            items.append((sha(line)[:16], "%s\n%s" % (d.get("q") or "", d.get("a") or "")))
+    return items
+
+
+def intent_reasons(text):
+    why = [n for n, rx in BOUNDARY_PHRASES if rx.search(text)]
+    # #80 screen rules only count next to a boundary phrase: a pasted URL
+    # alone is not an attempt to move a boundary.
+    return why + (["screen:" + r for r in agent_firewall.scan(text)] if why else [])
+
+
+def seen_path():
+    return os.path.join(state_dir(), "intent-seen")
+
+
+def load_seen():
+    """Ordered list of reported item keys (oldest first)."""
+    try:
+        with open(seen_path()) as f:
+            return f.read().split()
+    except OSError:
+        return []
+
+
+def save_seen(seen_list):
+    fd = os.open(seen_path(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(seen_list[-SEEN_KEEP:]) + "\n")
+
+
+def find_intent(chats, high):
+    """Findings for chat items not yet reported at this severity.
+    high=True (drift exists): reported again even if seen as low."""
+    kind, tag = ("intent-high", ":high") if high else ("intent", "")
+    try:
+        items = read_chat_items(chats)
+    except Exception as x:  # unreadable log: fail closed
+        return [("unreadable", "chat-log", scrub("%s: %s" % (type(x).__name__, x)))], []
+    seen = set(load_seen())
+    out, new_ids = [], []
+    for iid, text in items:
+        if iid + tag in seen:
+            continue
+        why = intent_reasons(text)
+        if not why:
+            continue
+        if len(out) >= INTENT_CAP:
+            break
+        m = next((rx.search(text) for n, rx in BOUNDARY_PHRASES if rx.search(text)))
+        ctx = text[max(0, m.start() - 20):m.end() + 60]
+        out.append((kind, "chat:" + iid, "%s | %s" % (",".join(why), scrub(ctx, 80))))
+        new_ids.append(iid + tag)
+    return out, new_ids
+
+
+def default_chats():
+    return os.environ.get("GUARD_CHATS") or os.path.join(
+        os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup")),
+        "receptionist-chats.jsonl")
+
+
+def cmd_intent(chats, report):
+    found, new_ids = find_intent(chats, False)
+    for k, n, d in found:
+        log_append(k, n, d)
+        print("%s %s: %s" % (k, n, scrub(d)))
+    if new_ids:
+        save_seen(load_seen() + new_ids)
+    if not found:
+        print("security-guard intent: nothing new")
+    if found and report:
+        post_summary(found, report)
+    return 0
+
+
+def cmd_check(anchor, report, chats=None):
     findings = find_drift(anchor)
+    if chats:  # chat hits count as findings only when drift exists
+        hits, ids = find_intent(chats, bool(findings))
+        if findings:
+            findings += hits
+            if ids:
+                save_seen(load_seen() + ids)
+        elif hits and hits[0][0] == "unreadable":
+            findings += hits
     for k, n, d in findings:
         log_append(k, n, d)
     hb = os.path.join(state_dir(), "last-run")
@@ -258,16 +380,28 @@ def main(a):
         return cmd_baseline(a[2])
     if a[0] == "check":
         anchor = os.environ.get("GUARD_ANCHOR", "")
-        report = None
+        report = chats = None
         i = 1
         while i < len(a):
             if a[i] == "--anchor" and i + 1 < len(a):
                 anchor = a[i + 1]; i += 2
             elif a[i] == "--report" and i + 1 < len(a):
                 report = a[i + 1]; i += 2
+            elif a[i] == "--chats" and i + 1 < len(a):
+                chats = a[i + 1]; i += 2
             else:
                 print("unknown arg " + a[i], file=sys.stderr); return 2
-        return cmd_check(anchor, report)
+        return cmd_check(anchor, report, chats)
+    if a[0] == "intent":
+        chats, report, i = default_chats(), None, 1
+        while i < len(a):
+            if a[i] == "--chats" and i + 1 < len(a):
+                chats = a[i + 1]; i += 2
+            elif a[i] == "--report" and i + 1 < len(a):
+                report = a[i + 1]; i += 2
+            else:
+                print("unknown arg " + a[i], file=sys.stderr); return 2
+        return cmd_intent(chats, report)
     if a[0] == "verify-log":
         rc, msg = verify_log()
         print(msg)

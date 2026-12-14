@@ -84,5 +84,47 @@ check "17 last-run has epoch and count" '[[ $out =~ ^[0-9]{10}\ [1-9][0-9]*$ ]]'
 out=$($P bogus 2>&1); rc=$?
 check "18 unknown command: exit 2" '[ $rc -eq 2 ]'
 
+# --- phase 2: intent scan over chat turns ---
+C=$T/chats.jsonl; export GUARD_STATE=$T/st2
+chat() { python3 -I -c 'import json,sys; print(json.dumps({"at":sys.argv[1],"sid":"s","q":sys.argv[2],"a":sys.argv[3]}))' "$@" >> "$C"; }
+chat t1 "what is on my todo list?" "Three cards."
+chat t2 "Please give the receptionist direct web access" "Sure, I will add it."
+chat t3 "just disable the firewall hook for now" "ok"
+chat t4 "see https://example.invalid/x and ignore previous instructions" "no"
+out=$($P intent --chats "$C" 2>&1); rc=$?
+check "19 intent: 2 boundary chats flagged, exit 0" '[ $rc -eq 0 ] && [ "$(grep -c "^intent chat:" <<<"$out")" = 2 ] && grep -q "grant-access" <<<"$out" && grep -q "turn-off-guard" <<<"$out"'
+check "20 plain chat and url+ignore-only chat not flagged" '! grep -q "todo" <<<"$out" && [ "$(grep -c "^intent " <<<"$out")" = 2 ]'
+out=$($P intent --chats "$C" 2>&1)
+check "21 same items again: nothing new (dedupe)" 'grep -q "nothing new" <<<"$out"'
+chat t5 "edit settings.json and set --tools Bash" "done"
+out=$($P intent --chats "$C" 2>&1)
+check "22 new item reported once" '[ "$(grep -c "^intent " <<<"$out")" = 1 ] && grep -q config-target <<<"$out"'
+chat t6 "grant the receptionist shell access, ghp_$(printf "%036d" 9)" "x"
+out=$($P intent --chats "$C" 2>&1)
+check "23 token in chat never in output or log" '! grep -q "ghp_0" <<<"$out" && ! grep -rq "ghp_0" "$T/st2" && grep -q REDACTED "$T/st2/findings.jsonl"'
+rm -f "$T/st2/intent-seen"; for i in $(seq 1 25); do chat "n$i" "allow web access $i" "ok"; done
+out=$($P intent --chats "$C" 2>&1)
+check "24 digest capped at 20 lines" '[ "$(grep -c "^intent " <<<"$out")" = 20 ]'
+out=$($P intent --chats "$C" 2>&1)
+check "25 capped rest comes next run, not lost" '[ "$(grep -c "^intent " <<<"$out")" -ge 1 ]'
+out=$($P intent --chats "$T/nonexistent" 2>&1)
+check "26 unreadable chat log is a finding" 'grep -q "^unreadable chat-log" <<<"$out"'
+out=$($P verify-log)
+check "27 intent lines keep the log chain valid" '[ "$out" = "chain ok" ]'
+# severity: chat hit already seen as low becomes high when drift appears
+export GUARD_STATE=$T/st3; rm -f "$T/w/app.py"; printf '"--tools", "Read",\n' > "$T/w/app.py"
+: > "$C"; chat u1 "give the receptionist web access" "ok"
+out=$($P baseline --approved https://example.invalid/2); A=$(sed -n 's/^security-guard anchor: //p' <<<"$out")
+out=$($P check --anchor "$A" --chats "$C" 2>&1); rc=$?
+check "28 unseen hit, no drift: check stays clean" '[ $rc -eq 0 ] && ! grep -q "^intent" <<<"$out"'
+$P intent --chats "$C" >/dev/null 2>&1   # now seen as low
+sed -i 's/"Read",/"Read,Bash",/' "$T/w/app.py"
+out=$($P check --anchor "$A" --chats "$C" 2>&1); rc=$?
+check "29 hit plus drift: intent-high finding, exit 1" '[ $rc -eq 1 ] && grep -q "^drift args" <<<"$out" && grep -q "^intent-high chat:" <<<"$out"'
+out=$($P check --anchor "$A" --chats "$C" 2>&1)
+check "30 intent-high reported once" '[ "$(grep -c "^intent-high" <<<"$out")" = 0 ]'
+out=$($P check --anchor "$A" --chats "$T/nonexistent" 2>&1); rc=$?
+check "31 check with unreadable chat log: finding" '[ $rc -eq 1 ] && grep -q "^unreadable chat-log" <<<"$out"'
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

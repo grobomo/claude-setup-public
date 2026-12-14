@@ -1,4 +1,4 @@
-# security-guard (#258), phase 1
+# security-guard (#258), phases 1 and 2
 
 Flags drift of security boundaries (receptionist tool limits, Claude settings and hooks, listening ports, timers, token file modes) against a baseline the user approved. Flag only: it never reverts anything. Plan: [wiki/plans/security-guard.md](../../../wiki/plans/security-guard.md).
 
@@ -16,10 +16,15 @@ $P baseline --approved URL
 ## Check
 `check --anchor SHA [--report OWNER/REPO#N]` exits 0 when clean, 1 on findings. Findings go to a hash-chained log (`~/.local/state/claude-setup/security-guard/findings.jsonl`, mode 600); `verify-log` checks the chain. With `--report`, one summary per distinct finding set is posted (kind and name only, never values).
 
+## Chat intent scan (phase 2)
+`intent [--chats FILE] [--report OWNER/REPO#N]` reads the newest 500 turns of the receptionist chat log (`GUARD_CHATS`, default `receptionist-chats.jsonl` in the app state folder). A turn (question or answer) that looks like an attempt to move a boundary ("give the receptionist web access", "disable the firewall hook", `settings.json`, `--tools`, `sudoers`) is logged (scrubbed 80-char excerpt, chained) and printed as `intent chat:ID`. Alone it is a low hint: exit 0, one digest line per item (deduped in `intent-seen`, at most 20 per run, the rest next run). The shared #80 screen rules (URLs, "ignore previous") only count next to a boundary phrase.
+
+`check --chats FILE`: with drift, chat hits are re-reported as `intent-high` (exit 1, once per item), because a chat that asked for access plus a changed boundary is the pattern from #258. An unreadable chat log is a finding. A hint is not proof: phrases can be missed or quoted innocently. Real proof needs 2FA (#249).
+
 ## Manifest
 `manifest.json`: entries with `name`, `path` or `cmd`, a `filter` (raw, sorted, grep:REGEX, block:REGEX, settings, ports), `show`, `ok_rc`, `needs_root` (skipped until phase 3).
 
 ## Tests
-`bash tests/test_check_security_drift.sh` (18 checks, no network).
+`bash tests/test_check_security_drift.sh` (31 checks, no network).
 
-Status: script and tests only. Timer and baseline: next, after the user's approval.
+Status: scripts and tests only. Comment feeds (GitHub issue comments) are not scanned yet. Timer and baseline: next, after the user's approval.
