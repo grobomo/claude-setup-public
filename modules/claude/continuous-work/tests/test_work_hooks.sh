@@ -84,6 +84,26 @@ check "5w2 mixed: blocks, lists only manager card (#307)" '[[ "$out" == *"\"bloc
 printf '#20 [Queued] w1\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5w3 old snapshot, no tags: blocks as before (#307)" '[[ "$out" == *"\"block\""* && "$out" == *"#20"* ]]'
 printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"
+# #312: worker PRs waiting for review (router heartbeat "review")
+HB=$STATE_DIR/router-heartbeat.json
+hbw() { # AGE-SECONDS HEAD...: heartbeat listing one PR per head
+  python3 -I -c 'import json,sys,time
+t=int(time.time())-int(sys.argv[2])
+r=[{"card":5,"worker":"claude2","pr":"u/pull/%d"%i,"head":h,"since":t-600} for i,h in enumerate(sys.argv[3:])]
+json.dump({"time":t,"workers":{},"review":r},open(sys.argv[1],"w"))' "$HB" "$@"; }
+hbw 30 h1; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5pr1 worker PR waits: WAITING blocked, PR named (#312)" '[[ "$out" == *"\"block\""* && "$out" == *"1 worker PR(s) wait for review"* && "$out" == *"u/pull/0"* && "$out" == *"10 min"* ]]'
+out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5pr2 same PRs, same session: asked once, then allowed" '[[ "$out" != *"block"* ]]'
+hbw 30 h2; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5pr3 new head: blocked again" '[[ "$out" == *"wait for review"* ]]'
+hbw 1200 h3; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5pr4 heartbeat >15 min old: ignored" '[[ "$out" != *"block"* ]]'
+printf '{"time":%s,"workers":{}}' "$(date +%s)" > "$HB"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5pr5 old heartbeat without review key: allowed" '[[ "$out" != *"block"* ]]'
+echo 'not json' > "$HB"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5pr6 broken heartbeat: fail open" '[[ "$out" != *"block"* ]]'
+rm -f "$HB" "$STATE_DIR/review-block-asked"
 check "5x stops never list the board live (GraphQL budget)" '! grep -qs "^list|" "$T/board.log"'
 echo "#9 [Now] untouched 5 days: x" > "$STATE_DIR/board-lint.txt"
 out=$(stop "$(js $'x\nWAITING: CI run')"); out2=$(stop "$(js $'x\nWAITING: CI run')")
