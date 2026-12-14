@@ -19,6 +19,7 @@ cat "$RT/cards.json"
 EOF
 cat >"$T/bin/prs" <<'EOF'
 #!/bin/bash
+[ -e "$RT/prsfail-$2" ] && { echo "HTTP 504" >&2; exit 1; }
 cat "$RT/prs/$2" 2>/dev/null || echo '[]'
 EOF
 cat >"$T/bin/start" <<'EOF'
@@ -67,7 +68,7 @@ export STATE_DIR=$T/state; mkdir -p "$T/state"
 export ROUTE_FLAGS=$T/state/flags.jsonl
 mkdir -p "$T/out"
 
-reset() { rm -f "$T"/actfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T"/fail-* "$T/review.rc"
+reset() { rm -f "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T"/fail-* "$T/review.rc"
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -577,5 +578,13 @@ chk "H17 change asked, budget used -> note, listed, no start" '[[ $LOG != *start
 reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","head":"h2","fix":"","changes":false}]' >"$T/prs/31"; r; rm -rf "$T/proc/431"; r; : >"$T/log"; r
 chk "H18 no change asked, green -> no fix run" '[[ $LOG != *start* ]] && [ "$(rv)" = "31:u/pull/9:True" ]'
+# 2026-12-14: a GitHub 504 in one PR lookup killed the whole tick
+reset; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"; touch "$T/prsfail-5"; : >"$T/log"; r
+chk "L1 ended run, PR lookup fails -> rc 0, row kept" '[ $RC = 0 ] && [[ $OUT == *"PR lookup failed"* ]] && [ "$(rows)" = "5:claude2:running" ]'
+rm -f "$T/prsfail-5"; echo '[{"state":"OPEN","url":"u12"}]' >"$T/prs/5"; r; touch "$T/prsfail-5"; : >"$T/log"; r
+chk "L2 review row, PR lookup fails -> rc 0, row kept" '[ $RC = 0 ] && [ "$(rows)" = "5:claude2:review" ]'
+reset; cards "$(card 6 Queued 1 "$W")" "$(card 7 Queued 3 "$W")"; touch "$T/prsfail-6"; r
+chk "L3 start: lookup fails -> card skipped, next one starts" '[ $RC = 0 ] && [[ $OUT == *"#6: PR state unknown"* ]] && [[ $LOG != *"start claude2 6"* ]] && [[ $LOG == *"start claude2 7"* ]]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
