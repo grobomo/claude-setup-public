@@ -252,6 +252,7 @@ Plans
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
 - [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
 - [Workers do all the work (#275)](plans/workers-do-all-work.md) -- reviewed, building
+- [Second-family plan reviewer (#259)](plans/second-family-reviewer.md) -- research done, waits on user
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
@@ -263,6 +264,7 @@ Research
 - [Screening receptionist hand-overs](research/2026-12-08-receptionist-screen.md) -- #80
 - [Two Claudes on shared work](research/2026-12-08-two-claudes.md) -- #68
 - [Managing tokens: inventory and audit](research/2026-12-09-token-management.md) -- #99
+- [Second-family reviewer (#259)](research/2026-12-13-second-family-reviewer.md) -- other-vendor review, privacy
 - [Several Claudes on one server](research/2026-12-09-several-claudes-one-server.md) -- #107
 - [How Claude Code works (docs only)](research/2026-12-11-how-claude-code-works.md) -- #52
 - [Open-source agents vs Claude Code](research/2026-12-11-open-source-agents.md) -- #52
