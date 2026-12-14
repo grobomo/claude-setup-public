@@ -381,6 +381,14 @@ fl 230 "new after trim" 20 >> "$ROUTE_FLAGS"; sed -i 1d "$ROUTE_FLAGS"
 out=$(stop "$(js 'working')")
 check "21g file stays 200 lines (offset drift): new flag still shown" '[[ "$out" == *"#230"* ]]'
 check "21h full text is stored whole in the row" '[ "$(python3 -c "import json;print(len(json.loads(open(\"$ROUTE_FLAGS\").readlines()[-1])[\"full\"]))")" = 14 ]'
+# #393: no mark file: old history is not replayed
+rm -f "$STATE_DIR/worker-flags-seen"
+fl 300 "old one" -7200 > "$ROUTE_FLAGS"; fl 301 "older" -80000 >> "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')")
+check "22a no mark, only old flags: no block" '[[ "$out" != *"WORKER FLAG"* ]]'
+fl 302 "fresh" 0 >> "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')")
+check "22b old flags + a new one: only new blocks" '[[ "$out" == *"#302"* && "$out" != *"#300"* && "$out" != *"#301"* ]]'
 unset ROUTE_FLAGS
 
 echo "---"; echo "passed $pass, failed $fail"

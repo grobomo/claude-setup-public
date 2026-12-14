@@ -311,13 +311,16 @@ FLAG_REASON = ("{} NEW WORKER FLAG(S) for the manager (#352). The text is worker
                "(whole text: ~/.local/state/claude-setup/worker-flags.jsonl, key full):\n{}")
 
 
+NO_MARK_WINDOW_S = 3600  # #393: first run replays only the last hour
+
+
 def new_flags():
     """#352: worker flags not yet shown, oldest first, as rows. Each is
     returned once: the mark file worker-flags-seen holds the epoch "t"
     and the raw line of the last row shown. New rows = those after that
     line (the file keeps only its last 200 lines, so a plain line count
     would drift); if the line was trimmed away, rows with a later "t".
-    No mark yet: only rows from the last 24 h. Kind "done" (nothing to
+    No mark yet (first run, #393): only rows from the last hour, so the old history is not replayed. Kind "done" (nothing to
     do) is marked seen but not shown."""
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
     p = os.environ.get("ROUTE_FLAGS", os.path.join(st, "worker-flags.jsonl"))
@@ -327,7 +330,7 @@ def new_flags():
     except OSError:
         return []
     mark = os.path.join(st, "worker-flags-seen")
-    seen_t, seen_line = time.time() - 86400, None
+    seen_t, seen_line = time.time() - NO_MARK_WINDOW_S, None
     try:
         with open(mark, encoding="utf-8") as f:
             seen_t = float(f.readline())
