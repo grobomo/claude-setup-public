@@ -34,12 +34,18 @@ fi
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 [ -n "$R" ] || { echo "route-prs: no PUBLIC_REPO in $C" >&2; exit 2; }
-F=number,state,url,headRefName,headRefOid,mergeable,statusCheckRollup,mergedAt
-J=$(${GH:-gh} pr list -R "$R" --state all -L 100 --json "$F") || exit 1
-# J goes on stdin, not argv: one argument is capped at 128 KiB
-# (MAX_ARG_STRLEN, man 2 execve); 14 PRs with ~40 checks hit it.
-printf '%s' "$J" | python3 -I -c '
-import json, os, subprocess, sys
+# #353: two lists, not one. "--state all -L 100" WITH
+# statusCheckRollup timed out at GitHub (HTTP 504, or a cut reply
+# that gh reports as "unexpected end of JSON input"): 100 PRs x ~40
+# checks is too much work for one GraphQL request. So: all PRs with
+# light fields, then checks for open PRs only, and only when this
+# worker/card has one. Each gh call: 3 tries, backoff 2s then 4s
+# (ROUTE_PRS_BACKOFF = first wait), 30s timeout each, so the worst
+# case (~100s) stays under the router's 120s limit for route-prs.
+# Python runs gh itself: the JSON never goes through argv
+# (MAX_ARG_STRLEN 128 KiB, man 2 execve; rca 0018).
+python3 -I -c '
+import json, os, subprocess, sys, time
 from datetime import datetime
 RED_RUN = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
            "STARTUP_FAILURE"}
@@ -118,15 +124,43 @@ def ask(x):
     except (OSError, ValueError, KeyError, IndexError, TypeError,
             subprocess.SubprocessError):
         return None
+def gh_json(*args):
+    """gh ARGS output as JSON; exit 1 after 3 failed tries (#353)."""
+    wait = float(os.environ.get("ROUTE_PRS_BACKOFF") or 2)
+    for n in range(3):
+        try:
+            r = subprocess.run([os.environ.get("GH") or "gh", *args],
+                               capture_output=True, text=True, timeout=30)
+            if r.returncode == 0:
+                return json.loads(r.stdout)
+            err = r.stderr.strip() or "rc %d" % r.returncode
+        except ValueError as e:  # empty or cut-off reply
+            err = "bad JSON: %s" % e
+        except subprocess.TimeoutExpired:
+            err = "no reply in 30s"
+        print("route-prs: try %d/3: %s" % (n + 1, err[:200]), file=sys.stderr)
+        if n < 2:
+            time.sleep(wait * 2 ** n)
+    sys.exit(1)
+R = sys.argv[3]
 p = sys.argv[1] + "/" + sys.argv[2] + "-"
+mine = [x for x in gh_json("pr", "list", "-R", R, "--state", "all",
+                           "-L", "100", "--json", "number,state,url,"
+                           "headRefName,headRefOid,mergedAt")
+        if x["headRefName"].startswith(p)]
+if any(x["state"] == "OPEN" for x in mine):
+    more = {y["number"]: y for y in gh_json(
+        "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json",
+        "number,mergeable,statusCheckRollup")}
+    for x in mine:
+        x.update(more.get(x["number"]) or {})
 out = []
-for x in json.load(sys.stdin):
-    if x["headRefName"].startswith(p):
-        a = ask(x)
-        out.append({"number": x["number"], "state": x["state"],
-                    "url": x["url"], "head": x.get("headRefOid", ""),
-                    "fix": fix(x), "pending": pending(x),
-                    "changes": a is not None, "ask": a or "",
-                    "merged": x.get("mergedAt") or ""})
+for x in mine:
+    a = ask(x)
+    out.append({"number": x["number"], "state": x["state"],
+                "url": x["url"], "head": x.get("headRefOid", ""),
+                "fix": fix(x), "pending": pending(x),
+                "changes": a is not None, "ask": a or "",
+                "merged": x.get("mergedAt") or ""})
 print(json.dumps(out))
 ' "$1" "$2" "$R"

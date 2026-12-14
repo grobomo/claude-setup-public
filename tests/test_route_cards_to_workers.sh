@@ -433,17 +433,25 @@ cat >"$T/bin/gh" <<'EOF2'
 if [ "$1 $2" = "pr view" ]; then echo "$*" >"$RT/view-args"
   [ -e "$RT/view.json" ] && cat "$RT/view.json"; exit; fi
 if [ "$1" = api ]; then echo "$*" >"$RT/api-args"; echo apiuser; exit; fi
-echo "$*" >"$RT/gh-args"
+echo "$*" >>"$RT/gh-args"
+# #353: each line of gh-fails is one bad reply, used up in order
+if [ -s "$RT/gh-fails" ]; then m=$(head -1 "$RT/gh-fails"); sed -i 1d "$RT/gh-fails"
+  case $m in empty) exit 0;; cut) echo '[{"number":'; exit 0;;
+  *) echo "HTTP 504: 504 Gateway Timeout" >&2; exit 1;; esac; fi
 if [ -e "$RT/gh.json" ]; then cat "$RT/gh.json"; exit; fi
 echo '[{"number":1,"state":"OPEN","url":"u1","headRefName":"claude2/185-x"},
 {"number":2,"state":"MERGED","url":"u2","headRefName":"claude2/18-y","headRefOid":"h2","mergedAt":"2026-12-14T09:00:00Z"},
 {"number":3,"state":"OPEN","url":"u3","headRefName":"claude3/18-z"}]'
 EOF2
 chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
-p() { OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
+export ROUTE_PRS_BACKOFF=0.01
+p() { rm -f "$T/gh-args"; OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
 p claude2 18
 chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"merged\": \"2026-12-14T09:00:00Z\"}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
+# #353: checks of all 100 PRs in one query -> GitHub 504
+chk "P2b all-PR list: no checks, no mergeable" '[[ $(head -1 "$T/gh-args") == *headRefOid*mergedAt* && $(head -1 "$T/gh-args") != *statusCheckRollup* && $(head -1 "$T/gh-args") != *mergeable* ]]'
+chk "P2c no open PR of mine -> one gh call" '[ "$(wc -l <"$T/gh-args")" = 1 ]'
 p 'a;b' 1
 chk "P3 bad worker name -> exit 2" '[ $RC = 2 ]'
 : >"$T/board.env"; p claude2 18
@@ -455,7 +463,8 @@ gj() { # MERGEABLE ROLLUP-JSON [STATE]: one PR, print its fix
   p claude2 18; OUT=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["fix"])' <<<"$OUT"); }
 CR() { printf '{"__typename":"CheckRun","name":"%s","status":"%s","conclusion":"%s"}' "$@"; }
 SC() { printf '{"__typename":"StatusContext","context":"%s","state":"%s"}' "$@"; }
-chk "P5 fields asked: head, mergeable, rollup" '[[ $(cat "$T/gh-args") == *headRefOid*mergeable*statusCheckRollup* ]]'
+gj MERGEABLE "[]"
+chk "P5 open PR -> 2nd call: open PRs, mergeable, rollup" '[ "$(wc -l <"$T/gh-args")" = 2 ] && [[ $(tail -1 "$T/gh-args") == *"--state open"*mergeable,statusCheckRollup* ]]'
 gj MERGEABLE "[$(CR lint COMPLETED FAILURE),$(CR test COMPLETED SUCCESS),$(CR build COMPLETED TIMED_OUT)]"
 chk "P6 red CheckRuns -> ci: sorted names" '[ "$OUT" = "ci: build, lint" ]'
 gj MERGEABLE "[$(SC ext ERROR)]"
@@ -546,7 +555,20 @@ CM="[$(cm 2026-12-14T06:00:00Z "$MK")]" gv 2026-12-14T05:40:00Z CLOSED
 chk "P26 closed PR -> no changes, no view call" '[ "$OUT" = False ] && [ ! -e "$T/view-args" ]'
 gv 2026-12-14T05:40:00Z; echo "not json" >"$T/view.json"; GH=$T/bin/gh BOARD_CONFIG=$T/board.env ROUTE_OWNER=me "$RP" claude2 18 >"$T/o" 2>&1; rc=$?
 chk "P27 bad view output -> changes false, still exit 0" '[ $rc = 0 ] && [ -e "$T/view-args" ] && grep -q "changes.: false" "$T/o"'
-rm -f "$T/gh.json" "$T/view.json"
+rm -f "$T/view.json"
+# #353: retry with backoff when gh gives a bad reply
+gf() { printf '%s\n' "$@" >"$T/gh-fails"; }
+gj MERGEABLE "[$(CR lint COMPLETED FAILURE)]"; gf empty; p claude2 18
+chk "R1 empty reply once -> retried, right result" '[ $RC = 0 ] && [[ $OUT == *"try 1/3: bad JSON"* && $OUT == *\"fix\":\ \"ci:\ lint\"* ]] && [ "$(wc -l <"$T/gh-args")" = 3 ]'
+gf cut; p claude2 18
+chk "R2 cut-off JSON once -> retried, exit 0, says why" '[ $RC = 0 ] && [[ $OUT == *"try 1/3: bad JSON"* ]] && [[ $OUT == *\"fix\"* ]]'
+gf 504 504 504; p claude2 18
+chk "R3 3 bad replies -> exit 1, 3 tries, no JSON" '[ $RC = 1 ] && [[ $OUT == *"try 3/3: HTTP 504"* ]] && [ "$(wc -l <"$T/gh-args")" = 3 ] && [[ $OUT != *\"fix\"* ]]'
+printf '%s\n' x 504 >"$T/gh-fails"; sed -i 1d "$T/gh-fails"; p claude2 18
+chk "R4 2nd call (open PRs) retried too" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 3 ] && [[ $(tail -1 "$T/gh-args") == *"--state open"* ]]'
+gf 504 504; s=$(date +%s%N); ROUTE_PRS_BACKOFF=0.5 p claude2 18; s=$(( ($(date +%s%N)-s)/1000000 ))
+chk "R5 backoff grows: 0.5s + 1s waits" '[ $RC = 0 ] && [ "$s" -ge 1500 ]'
+rm -f "$T/gh.json" "$T/gh-fails"
 
 # #275: 3 workers, 3 worker-ok cards -> one distinct card each,
 # top priority first; a 4th card waits (no double booking)
