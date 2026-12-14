@@ -1,0 +1,49 @@
+# Sign a host's log certificate request (#68 log forwarding).
+# Manual start only. The CA key lives in the "fleet" environment
+# (FLEET_LOG_CA_KEY): a required reviewer (the user) approves each
+# run, and the key never leaves this job. The host makes its own key
+# and request (modules/vps-builder/make-log-request.sh); the signed
+# cert is public and is printed in the log and kept as an artifact.
+# Logic and input checks: modules/vps-builder/sign-log-cert.sh
+name: sign-log-cert
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: "Host name in the cert (letters, digits, - .)"
+        required: true
+      csr_b64:
+        description: "Request from make-log-request.sh (one line)"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: sign-log-cert
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: fleet
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Sign
+        # Inputs go in as env vars, never into the script text.
+        env:
+          FLEET_LOG_CA_CERT: ${{ secrets.FLEET_LOG_CA_CERT }}
+          FLEET_LOG_CA_KEY: ${{ secrets.FLEET_LOG_CA_KEY }}
+          LOG_NAME: ${{ inputs.name }}
+          LOG_CSR_B64: ${{ inputs.csr_b64 }}
+        run: |
+          mkdir -p out
+          sh modules/vps-builder/sign-log-cert.sh > out/host.crt
+          openssl x509 -in out/host.crt -noout -subject -ext subjectAltName -dates
+          cat out/host.crt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-cert
+          path: out/host.crt
+          retention-days: 7
