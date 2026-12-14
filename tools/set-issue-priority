@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""set-issue-priority: set the Priority field of one issue, only if empty.
+
+  set-issue-priority OWNER/NAME#N P0|P1|P2|P3|P4
+
+Used by L2 triage (#240, wiki/plans/l1-auto-triage.md step 1). The
+"still empty" check runs right before the mutation, so a priority the
+user chose is never overwritten. Setting values may replace all other
+issue-field values (REST docs), so an issue that has other values is
+skipped.
+Prints one line: "set Px", "kept Px" or "skip: why".
+Exit: 0 set, 3 kept or skipped (nothing changed), 1 error, 2 usage.
+Env (tests): GH.
+Source: https://docs.github.com/en/rest/issues/issue-field-values
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+GH = os.environ.get("GH", "gh")
+FIELD = "Priority"
+QUERY = (
+    "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
+    "issueFields(first:20){nodes{...on IssueFieldSingleSelect"
+    "{id name options{id name}}}}"
+    " issue(number:$n){id issueFieldValues(first:20){nodes{__typename"
+    " ...on IssueFieldSingleSelectValue{name"
+    " field{...on IssueFieldSingleSelect{name}}}}}}}}")
+MUTATION = ("mutation($i:ID!,$f:ID!,$o:ID!){setIssueFieldValue("
+            "input:{issueId:$i,issueFields:[{fieldId:$f,"
+            "singleSelectOptionId:$o}]}){clientMutationId}}")
+
+
+def gql(query, **var):
+    args = [GH, "api", "graphql", "-f", "query=" + query]
+    for k, v in var.items():
+        args += ["-F" if isinstance(v, int) else "-f", f"{k}={v}"]
+    r = subprocess.run(args, capture_output=True, text=True,
+                       check=False, timeout=60)
+    if r.returncode:
+        raise RuntimeError("gh failed: " + r.stderr.strip()[:200])
+    d = json.loads(r.stdout)
+    if d.get("errors"):
+        raise RuntimeError("graphql: " + d["errors"][0].get("message", "?"))
+    return d["data"]
+
+
+def decide(repo, iss, value):
+    """(exit code, line) from the repo fields and the issue values."""
+    vals = iss["issueFieldValues"]["nodes"]
+    mine = [v for v in vals if (v.get("field") or {}).get("name") == FIELD]
+    if mine:
+        return 3, "kept " + mine[0]["name"]
+    if vals:
+        return 3, "skip: has other field values"
+    f = [x for x in repo["issueFields"]["nodes"] if x.get("name") == FIELD]
+    opt = {o["name"]: o["id"] for o in f[0]["options"]} if f else {}
+    if value not in opt:
+        return 3, f"skip: no {FIELD} option {value}"
+    return 0, (f[0]["id"], opt[value])
+
+
+def main(argv):
+    m = re.fullmatch(r"([\w.-]+)/([\w.-]+)#(\d+)", argv[0]) \
+        if len(argv) == 2 else None
+    if not m or not re.fullmatch(r"P[0-4]", argv[1]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    try:
+        repo = gql(QUERY, o=m[1], r=m[2], n=int(m[3]))["repository"]
+        rc, res = decide(repo, repo["issue"], argv[1])
+        if rc:
+            print(res)
+            return rc
+        gql(MUTATION, i=repo["issue"]["id"], f=res[0], o=res[1])
+    except (RuntimeError, ValueError, KeyError, TypeError, OSError,
+            subprocess.SubprocessError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print("set " + argv[1])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
