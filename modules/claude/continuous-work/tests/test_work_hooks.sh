@@ -76,6 +76,14 @@ mv "$STATE_DIR/board-snapshot.txt" "$T/snap.bak"; out=$(stop "$(js $'x\nWAITING:
 check "5u no board snapshot: fail open (allowed)" '[[ "$out" != *"block"* ]]'
 printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5t Queued empty: allowed" '[[ "$out" != *"block"* ]]'
+# #307: worker-ok cards are for workers, not the manager
+printf '#9 [Now] other\n#20 [Queued] w1 {worker-ok}\n#21 [Queued] w2 {worker-ok}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5w1 only worker-ok queued: allowed, logged (#307)" '[[ "$out" != *"block"* ]] && grep -qs "allow: 2 card(s) wait for workers; priority 2 is more workers" "$T/.cache/claude-setup/work-hooks.log"'
+printf '#20 [Queued] w1 {worker-ok}\n#22 [Queued] mine\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5w2 mixed: blocks, lists only manager card (#307)" '[[ "$out" == *"\"block\""* && "$out" == *"#22"* && "$out" != *"#20"* && "$out" == *"1 card(s) wait for workers"* ]]'
+printf '#20 [Queued] w1\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5w3 old snapshot, no tags: blocks as before (#307)" '[[ "$out" == *"\"block\""* && "$out" == *"#20"* ]]'
+printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"
 check "5x stops never list the board live (GraphQL budget)" '! grep -qs "^list|" "$T/board.log"'
 echo "#9 [Now] untouched 5 days: x" > "$STATE_DIR/board-lint.txt"
 out=$(stop "$(js $'x\nWAITING: CI run')"); out2=$(stop "$(js $'x\nWAITING: CI run')")

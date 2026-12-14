@@ -14,7 +14,8 @@ Code also ends the turn after 8 blocks in a row without a tool call.
 Source: https://code.claude.com/docs/en/hooks (Stop; read 2026-12-06).
 
 A WAITING stop is also blocked while the board's Queued column has cards
-(plan: wiki/plans/board-automation.md, step 2).
+(plan: wiki/plans/board-automation.md, step 2). #307: cards tagged
+{worker-ok} (tools/board list) are for workers and do not block.
 On an allowed WAITING stop it writes state/claude-idle (for the wake
 timer). Board cards are moved by Claude per task (user, 2026-12-07:
 one card per task, not one renamed "Doing now" card).
@@ -78,6 +79,15 @@ def secretary_item():
 
 
 QUEUED_TAGS = re.compile(r"\[(Queued|Next|Inbox)\]")  # #141
+WORKER_TAG = "{worker-ok}"  # #307: same tag as tools/board WORKER_TAG
+WORKER_NOTE = "{} card(s) wait for workers; priority 2 is more workers (#275)."
+
+
+def split_worker(lines):
+    """#307: (manager cards, worker-ok cards). An old snapshot has no
+    tags, so every card counts for the manager (old behaviour)."""
+    mine = [l for l in lines if not l.endswith(WORKER_TAG)]
+    return mine, [l for l in lines if l.endswith(WORKER_TAG)]
 
 
 def board_next():
@@ -328,13 +338,15 @@ def main():
                 log(f"{sid} block: WAITING claims work ({m.group(0)})")
                 print(json.dumps({"decision": "block", "reason": CLAIM_REASON.format(m.group(0))}))
                 return 0
-            nxt = [] if usage_paused() else board_next()
+            nxt, wrk = split_worker([] if usage_paused() else board_next())
             if nxt and ship_running():
                 log(f"{sid} allow: {len(nxt)} Queued card(s), but a ship is running")
                 nxt = []
             if nxt:
                 log(f"{sid} block: WAITING with {len(nxt)} Queued card(s)")
                 why = NEXT_REASON.format("\n".join(nxt[:15]))
+                if wrk:
+                    why += "\n" + WORKER_NOTE.format(len(wrk))
                 if OLD_SHIP:  # #185 gap: the cap ends the wait, not the ship
                     why = OLD_SHIP_NOTE.format(", ".join(OLD_SHIP)) + why
                 print(json.dumps({"decision": "block", "reason": why}))
@@ -344,6 +356,8 @@ def main():
                 log(f"{sid} block: big context before idle")
                 print(json.dumps({"decision": "block", "reason": why}))
                 return 0
+            if wrk:  # #307: only worker cards queued: not the manager's job
+                log(f"{sid} allow: " + WORKER_NOTE.format(len(wrk)))
             log(f"{sid} allow ({last.strip()[:60]})")
             try:  # idle flag for wake-idle-claude.sh (removed when a turn starts)
                 st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
