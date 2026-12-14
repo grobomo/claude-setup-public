@@ -129,6 +129,9 @@
     group: root
     mode: "0755"
   loop: "{{ vps_remote_workers }}"
+  # Check mode creates no users, so getent has no UID yet (#319).
+  # A real run still fails loudly on a missing user.
+  when: not ansible_check_mode or item in getent_passwd
 
 - name: Memory limits per worker user slice
   ansible.builtin.copy:
@@ -142,6 +145,9 @@
     group: root
     mode: "0644"
   loop: "{{ vps_remote_workers }}"
+  # Check mode creates no users, so getent has no UID yet (#319).
+  # A real run still fails loudly on a missing user.
+  when: not ansible_check_mode or item in getent_passwd
   notify: Reload systemd
 
 - name: ~ctl/.ssh, private

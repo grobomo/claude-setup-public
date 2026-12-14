@@ -42,6 +42,15 @@ run -e "$W"
 check "1 no key: role skips, no accounts" '[ $rc -eq 0 ] && ! id ctl >/dev/null 2>&1 && ! id wk1 >/dev/null 2>&1'
 run -e vps_worker_ctl_pubkey_file="$T/key.pub"
 check "1b no workers: role skips" '[ $rc -eq 0 ] && ! id ctl >/dev/null 2>&1'
+# Dry run on a fresh host: no users yet, so no UIDs (#319 CI run)
+# apt check mode needs python3-apt (not in CI's debian image).
+if command -v apt-get >/dev/null &&
+   ! python3 -c 'import apt' 2>/dev/null; then
+  echo "SKIP  1c: apt host without python3-apt"
+else
+run -e "$W" -e vps_worker_ctl_pubkey_file="$T/key.pub" --check
+check "1c check mode, fresh host: exit 0, no accounts" '[ $rc -eq 0 ] && ! id ctl >/dev/null 2>&1 && ! id wk1 >/dev/null 2>&1'
+fi
 
 run -e "$W" -e vps_worker_ctl_pubkey_file="$T/key.pub"
 check "2 apply: exit 0, accounts made" '[ $rc -eq 0 ] && id wk1 >/dev/null && id ctl >/dev/null'
