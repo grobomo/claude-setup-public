@@ -356,6 +356,33 @@ check "20i FIRM_RESTART_TOKENS=0: off" '[[ "$out" != *"RESTART NOW"* ]]'
 check "20j both asks logged" '[ "$(grep -c "firm restart ask" $HOME/.cache/claude-setup/work-hooks.log)" -ge 4 ]'
 echo 0 > "$STATE_DIR/compactions"
 
+# #352: new worker flags block once each (fake flags file)
+export ROUTE_FLAGS=$T/flags.jsonl; rm -f "$STATE_DIR/worker-flags-seen"
+fl() { python3 -c 'import json,sys,time; print(json.dumps({"t":int(time.time())+int(sys.argv[4]),"card":int(sys.argv[1]),"worker":"claude3","kind":sys.argv[5] if len(sys.argv)>5 else "flag","text":sys.argv[2][:500],"full":sys.argv[2]}))' "$1" "$2" x "$3" "${4:-flag}"; }
+LONG=$(printf 'w%.0s' $(seq 400))END
+: > "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')"); check "21a no flags: normal block only" '[[ "$out" != *"WORKER FLAG"* ]]'
+fl 220 "$LONG" 0 >> "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')")
+check "21b new flag blocks: card, worker, 300 chars, not the end" '[[ "$out" == *"WORKER FLAG"* && "$out" == *"#220 claude3"* && "$out" == *"www"* && "$out" != *"wEND"* && "$out" != *"END"* ]]'
+out=$(stop "$(js 'working')")
+check "21c second stop: not blocked again" '[[ "$out" != *"WORKER FLAG"* ]]'
+fl 221 "second" 1 >> "$ROUTE_FLAGS"; fl 222 "same-second" 1 >> "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')")
+check "21d two more: both shown, old one not" '[[ "$out" == *"#221"* && "$out" == *"#222"* && "$out" != *"#220"* ]]'
+fl 223 "done one" 2 done >> "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')")
+check "21e kind done: not shown" '[[ "$out" != *"WORKER FLAG"* ]]'
+python3 -c 'import json,time
+for i in range(200): print(json.dumps({"t":int(time.time())+10,"card":900+i,"worker":"w","kind":"flag","text":"x","full":"x"}))' > "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')")
+check "21f trimmed file (last line gone): later rows still shown" '[[ "$out" == *"WORKER FLAG"* ]]'
+fl 230 "new after trim" 20 >> "$ROUTE_FLAGS"; sed -i 1d "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')")
+check "21g file stays 200 lines (offset drift): new flag still shown" '[[ "$out" == *"#230"* ]]'
+check "21h full text is stored whole in the row" '[ "$(python3 -c "import json;print(len(json.loads(open(\"$ROUTE_FLAGS\").readlines()[-1])[\"full\"]))")" = 14 ]'
+unset ROUTE_FLAGS
+
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"
 [ $fail -eq 0 ]
