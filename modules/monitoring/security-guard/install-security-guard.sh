@@ -1,0 +1,35 @@
+#!/bin/sh
+# install-security-guard.sh v1 (#258): run the drift check every 15 min.
+# Usage:  sh install-security-guard.sh ANCHOR OWNER/REPO#N
+#   ANCHOR = the sha256 printed by `check-security-drift.py baseline`
+#   when the user approved it. OWNER/REPO#N = where summaries go.
+# Run as your normal user, after the baseline exists. Safe to re-run.
+# Refuses to install when the saved baseline does not hash to ANCHOR.
+# Undo:
+#   systemctl --user disable --now run-security-guard.timer
+#   rm ~/.config/claude-setup/security-guard.env
+# Env (tests): GUARD_STATE, GUARD_NO_SYSTEMCTL=1, HOME.
+set -eu
+fail() { echo "PROBLEM: $*" >&2; exit 1; }
+A=${1:-}; R=${2:-}
+case "$A" in *[!0-9a-f]*|'') fail "ANCHOR must be 64 hex chars";; esac
+[ "${#A}" = 64 ] || fail "ANCHOR must be 64 hex chars"
+case "$R" in */*#[0-9]*) ;; *) fail "second argument: OWNER/REPO#N";; esac
+[ "$(id -u)" != 0 ] || fail "Run as your normal user."
+HERE=$(cd "$(dirname "$0")" && pwd)
+S=${GUARD_STATE:-$HOME/.local/state/claude-setup/security-guard}
+[ -r "$S/baseline.json" ] || fail "no baseline in $S: run baseline first"
+got=$(sha256sum "$S/baseline.json" | cut -d' ' -f1)
+[ "$got" = "$A" ] || fail "baseline hash $got is not the anchor"
+mkdir -p "$HOME/.config/claude-setup" "$HOME/.config/systemd/user"
+umask 077
+printf 'GUARD_ANCHOR=%s\nGUARD_REPORT=%s\n' "$A" "$R" \
+  > "$HOME/.config/claude-setup/security-guard.env"
+cp "$HERE/run-security-guard.service" "$HERE/run-security-guard.timer" \
+  "$HOME/.config/systemd/user/"
+if [ "${GUARD_NO_SYSTEMCTL:-}" != 1 ]; then
+  systemctl --user daemon-reload
+  systemctl --user enable --now run-security-guard.timer >/dev/null 2>&1 \
+    || fail "could not enable the timer"
+fi
+echo "security-guard timer installed (every 15 min)"
