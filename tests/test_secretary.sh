@@ -381,6 +381,19 @@ com 602 295 "after the route ended"; $S collect >/dev/null
 out=$($S next)
 check "W5 no route row: comment comes to me" '[[ "$out" == *"after the route ended"* ]]'
 check "W6 bad worker name refused" '! $S answers root >/dev/null 2>&1'
+# #437: `held WORKER` lists cards with a fresh run item held for the worker
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO routes(card,worker,state) VALUES(295,?,?)",("claude3","review")); c.commit()' "$ROUTE_DB"
+run_item() { python3 -c 'import sqlite3,sys,datetime; c=sqlite3.connect(sys.argv[1]); t=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(minutes=int(sys.argv[4]))).strftime("%Y-%m-%dT%H:%M:%SZ"); r=c.execute("SELECT repo FROM items WHERE issue=295 LIMIT 1").fetchone(); c.execute("INSERT INTO items(gh_key,kind,issue,title,body,created,repo) VALUES(?,?,?,?,?,?,?)",(sys.argv[2],"run",295,"gsu run finished: ok","gsu run finished: ok",t,r[0])); c.commit()' "$SECRETARY_DB" "$1" 295 "$2"; }
+check "H1 no run item: nothing held" '[ -z "$($S held claude3)" ]'
+run_item h1 0
+check "H2 fresh run item on a card routed to claude3: held for claude3" '[ "$($S held claude3)" = 295 ]'
+check "H3 held is read only: the item is still there for answers" '[ "$($S held claude3)" = 295 ] && [[ "$($S answers claude3)" == *"gsu run finished"* ]]'
+check "H4 closed by answers: no longer held" '[ -z "$($S held claude3)" ]'
+run_item h2 0
+check "H5 another worker: nothing held" '[ -z "$($S held claude4)" ]'
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET created=? WHERE gh_key=?",("2000-01-01T00:00:00Z","h2")); c.commit()' "$SECRETARY_DB"
+check "H6 older than ROUTED_WAIT_MIN: no longer held (falls back to me)" '[ -z "$($S held claude3)" ]'
+check "H7 bad worker name refused" '! $S held root >/dev/null 2>&1'
 unset ROUTE_DB
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
