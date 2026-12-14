@@ -87,7 +87,10 @@ rs --hand "#9 h"; rs --task "#51 new"
 [ ! -f "$R" ] && ok || bad "manual task kept resume"
 [ -z "$(rs --resume)" ] && [ "$(tk)" = "#51 new" ] && ok || bad "stale resume"
 rs --task ""; rs --hand "#9 h"
-[ ! -f "$R" ] && ok || bad "empty task saved"
+# #405: hand-off over no task -> resume clears the line
+[ -z "$(rs --resume)" ] && ok || bad "empty resume printed"
+[ ! -f "$TK" ] && ok || bad "hand-off line left (#405)"
+[ ! -f "$R" ] && ok || bad "empty resume file left"
 "$D" "" && ok || bad "clear twice"
 
 # #219: --now = numbers of fresh task lines, all status dirs
