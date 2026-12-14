@@ -48,10 +48,25 @@ out=$($S say '#9' 2>&1)
 check "text is required" '[ $? -eq 2 ]'
 out=$($S say '#9' -F "$T/missing" 2>&1)
 check "missing -F file is refused" '[ $? -ne 0 ] && [ "$(rows 9 o/r)" = 3 ]'
-out=$($S say '#9' --no-ask -F "$T/body" 2>&1)
-check "F1 flag after #N refused, nothing queued (#406)" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 3 ]'
+printf 'is it fine?\n' > "$T/q"; : > "$POSTS"
+out=$($S say '#9' --no-ask -F "$T/q" 2>&1); rc=$?
+check "F1 flags after #N accepted (#419)" '[ $rc -eq 0 ] && [ "$(rows 9 o/r)" = 4 ]'
+out=$($S say --no-ask '#9' -F "$T/q" 2>&1)
+check "F1b flags before #N still work" '[ $? -eq 0 ] && [ "$(rows 9 o/r)" = 5 ]'
+out=$($S say '#9' --as L2 --no-ask -F "$T/q" 2>&1); $S relay >/dev/null 2>&1
+check "F1c --as and --no-ask after #N, any order (#419)" 'grep -qF "[L2] is it fine?" "$POSTS"'
+out=$($S say '#9' --no-ask "plain text?" 2>&1)
+check "F1d --no-ask then inline text" '[ $? -eq 0 ] && [ "$(rows 9 o/r)" = 7 ]'
+out=$($S say '#9' --as nobody "x" 2>&1)
+check "F1e bad --as after #N refused" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 7 ]'
+out=$($S say '#9' --bogus "x" 2>&1)
+check "F1f unknown flag refused, nothing queued" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 7 ]'
+out=$($S say '#9' "/tmp/body.md" 2>&1)
+check "F1g body that is only a file path refused (#419)" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 7 ]'
+out=$($S say '#9' "see /tmp/body.md for it" 2>&1)
+check "F1h path inside a sentence is fine" '[ $? -eq 0 ]'
 out=$($S say '#9' -F "$T/body" extra 2>&1)
-check "F2 -F with extra words refused (#406)" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 3 ]'
+check "F2 -F with extra words refused (#406)" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 8 ]'
 
 # #159: bare repo paths become links to LINK_REPO (public repo)
 export LINK_REPO=O/P; : > "$POSTS"
@@ -165,6 +180,8 @@ item k5 52 hello 2099-01-01T00:00:00Z
 id=$($S next 2>&1 | sed -n "s/^ITEM \([0-9]*\).*/\1/p")
 $S 'done' "$id" 'Shall I start?' >/dev/null 2>&1; rc=$?
 check "A9 done with a bare question refused, item open (#272)" "[ $rc -eq 2 ]"' && [ "$(rows 52 o/r)" = 0 ] && $S next 2>&1 | grep -q "^ITEM $id"'
+$S 'done' "$id" '/tmp/body.md' >/dev/null 2>&1; rc=$?
+check "A9b done with only a file path refused, item open (#419)" "[ $rc -eq 2 ]"' && $S next 2>&1 | grep -q "^ITEM $id"'
 o1=$($S 'done' "$id" --no-ask --react eyes 'x?' 2>&1)
 o2=$($S 'done' "$id" --react eyes --no-ask 'x?' 2>&1)
 out="$o1 / $o2"
