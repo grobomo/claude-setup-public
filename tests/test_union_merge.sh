@@ -14,7 +14,10 @@ no() { echo "FAIL $1"; fail=1; }
 UNION="wiki/lessons.md wiki/worker-notes.md"
 for f in $UNION; do
   [ -f "$D/$f" ] && ok "$f exists" || no "$f missing (renamed?)"
-  a=$(git -C "$D" check-attr merge -- "$f" | sed 's/.*: //')
+  # A temp repo with the real .gitattributes: $D may be a plain
+  # copy (no .git) where check-attr prints nothing.
+  [ -d "$T/attr" ] || { git init -q "$T/attr"; cp "$D/.gitattributes" "$T/attr/"; }
+  a=$(git -C "$T/attr" check-attr merge -- "$f" | sed 's/.*: //')
   [ "$a" = union ] && ok "$f has merge=union" \
     || no "$f merge attribute is '$a', want union"
 done

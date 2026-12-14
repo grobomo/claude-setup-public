@@ -60,7 +60,7 @@ SM=$T/tools/self-merge-pr
 # reset: every gate green
 reset() {
   rm -f "$T/gh.log" "$T/review.args"
-  echo '{"state":"OPEN","isDraft":false,"headRefName":"'$ME'/286-x","headRefOid":"'$H'"}' >"$T/pr.json"
+  echo '{"state":"OPEN","isDraft":false,"headRefName":"'"$ME"'/286-x","headRefOid":"'$H'"}' >"$T/pr.json"
   echo '[{"name":"scan","bucket":"pass"},{"name":"wiki","bucket":"skipping"}]' >"$T/checks.json"
   echo 0 >"$T/checks.rc"
   echo '[[{"filename":"tools/new-tool"},{"filename":"wiki/x.md"}]]' >"$T/files.json"

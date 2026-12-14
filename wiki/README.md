@@ -32,6 +32,7 @@ How the setup works today, in five points:
 - `howto/` -- Short, task-focused guides.
 - `rca/` -- Root cause analysis per bug fix (required by tools/ship).
 - `lessons.md` -- Training manual: reusable patterns and gotchas.
+- `lessons/` -- New lessons, one file each (no shared append point).
 - `inventory/` -- What we own (projects) and what we trust (dependencies).
 - `research/` -- What others do, with sources (community opinion labeled).
 - `reviews/` -- Plan vs outcome reviews.
@@ -39,6 +40,7 @@ How the setup works today, in five points:
 ## Index
 
 - [Lessons (training manual)](lessons.md)
+- [New lessons: one file each (#318)](lessons/README.md) -- list: `tools/list-lessons`
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [Glossary: names and levels L1-L4](glossary.md)
@@ -281,6 +283,7 @@ How-to
 - [The "what is Claude doing" line](howto/status-line.md) -- task line via tools/doing + automatic step line (#132)
 - [Review a worker Claude's PR](howto/review-worker-prs.md) -- rubric for me and tools/review-worker-pr (#239)
 - [Protect the guard paths](howto/protect-guard-paths.md) -- CODEOWNERS list, the self-merge check, the branch rule (#285)
+- [Prune always-loaded rules](howto/prune-always-loaded-rules.md) -- audit, sizes before/after, proposals (#260)
 
 ## Writing rules
 
