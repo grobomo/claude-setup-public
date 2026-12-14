@@ -66,6 +66,7 @@ How the setup works today, in five points:
 - [RCA 0017: closing note hid the answer buttons](rca/0017-closing-note-hid-ask.md) (#177)
 - [RCA 0018: router stopped, PR list too big for one argument](rca/0018-route-prs-argv-too-long.md)
 - [RCA 0019: main CI red after merging PR 43 (push-only workflow)](rca/0019-push-only-workflow-broke-main.md)
+- [RCA 0020: router crashed on an empty usage percent](rca/0020-router-crash-empty-limit.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
