@@ -370,7 +370,7 @@ check "21c second stop: not blocked again" '[[ "$out" != *"WORKER FLAG"* ]]'
 fl 221 "second" 1 >> "$ROUTE_FLAGS"; fl 222 "same-second" 1 >> "$ROUTE_FLAGS"
 out=$(stop "$(js 'working')")
 check "21d two more: both shown, old one not" '[[ "$out" == *"#221"* && "$out" == *"#222"* && "$out" != *"#220"* ]]'
-fl 223 "done one" 2 done >> "$ROUTE_FLAGS"
+fl 223 "done one" 2 "done" >> "$ROUTE_FLAGS"
 out=$(stop "$(js 'working')")
 check "21e kind done: not shown" '[[ "$out" != *"WORKER FLAG"* ]]'
 python3 -c 'import json,time
