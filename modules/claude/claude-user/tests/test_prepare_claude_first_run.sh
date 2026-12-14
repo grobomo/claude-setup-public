@@ -43,14 +43,18 @@ s() { python3 -c "import json;d=json.load(open('$SJ'));print($1)"; }
 grep -q dark "$SJ.bak" && ok || bad "no backup"
 [ "$(stat -c %U "$SJ")" = pcfr-test ] && ok || bad "owner $(stat -c %U "$SJ")"
 
-# 5. Git identity set when unset, kept when set (#425).
-g() { runuser -u pcfr-test -- git config --global "$1"; }
-[ "$(g user.name)" = pcfr-test ] && ok || bad "git name"
-[ "$(g user.email)" = pcfr-test@users.noreply.example ] && ok || bad "git email"
-runuser -u pcfr-test -- git config --global user.name Mine
-sh "$S" pcfr-test >/dev/null && ok || bad "rc3"
-[ "$(g user.name)" = Mine ] && ok || bad "git name overwritten"
-runuser -u pcfr-test -- sh -c "cd $H && git init -q r && cd r && echo a>a && git add a && git commit -qm x" && ok || bad "commit fails"
+# 5. Git identity set when unset, kept when set (#425). Needs git; the script skips it without.
+if command -v git >/dev/null; then
+    g() { runuser -u pcfr-test -- git config --global "$1"; }
+    [ "$(g user.name)" = pcfr-test ] && ok || bad "git name"
+    [ "$(g user.email)" = pcfr-test@users.noreply.example ] && ok || bad "git email"
+    runuser -u pcfr-test -- git config --global user.name Mine
+    sh "$S" pcfr-test >/dev/null && ok || bad "rc3"
+    [ "$(g user.name)" = Mine ] && ok || bad "git name overwritten"
+    runuser -u pcfr-test -- sh -c "cd $H && git init -q r && cd r && echo a>a && git add a && git commit -qm x" && ok || bad "commit fails"
+else
+    echo "note: git absent, git identity checks skipped"
+fi
 
 # 4. Usage errors.
 sh "$S" >/dev/null 2>&1; [ $? = 2 ] && ok || bad "no arg"

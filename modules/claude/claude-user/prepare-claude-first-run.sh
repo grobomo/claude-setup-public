@@ -87,13 +87,17 @@ asuser() {
 asuser python3 -c "$PY" "$H" "$V" "$B"
 # Git identity, so the account can commit (#425). Only when unset:
 # an identity the owner chose is kept.
-for K in name email; do
-    [ -n "$(asuser git config --global "user.$K" 2>/dev/null)" ] && continue
-    case $K in
-        name) X=$U ;;
-        *) X=$U@users.noreply.example ;;
-    esac
-    asuser git config --global "user.$K" "$X"
-done
-echo "prepare-claude-first-run: git identity set (if it was unset)"
+if command -v git >/dev/null; then
+    for K in name email; do
+        [ -n "$(asuser git config --global "user.$K" 2>/dev/null)" ] && continue
+        case $K in
+            name) X=$U ;;
+            *) X=$U@users.noreply.example ;;
+        esac
+        asuser git config --global "user.$K" "$X"
+    done
+    echo "prepare-claude-first-run: git identity set (if it was unset)"
+else
+    echo "prepare-claude-first-run: git not installed, identity skipped"
+fi
 echo "Next ($U): run claude, then /login and open the link."
