@@ -31,13 +31,19 @@ check "5 Opus flagged" '[ $rc -eq 1 ] && [[ "$out" == *"FLAG OPUS: general-purpo
 rm "$T"/p/x/s/subagents/c.*; mk d web-fetch claude-sonnet-5-5 -
 out=$(python3 -I "$R" "$T/p" 2>&1); rc=$?
 check "6 rule break flagged" '[ $rc -eq 1 ] && [[ "$out" == *"FLAG RULE: web-fetch should be haiku"* ]]'
-rm "$T"/p/x/s/subagents/d.*; echo 'junk' > "$T/p/x/s/subagents/e.meta.json"
+rm "$T"/p/x/s/subagents/d.*
+mkdir -p "$T/q/x/s/subagents"; echo 'junk' > "$T/q/x/s/subagents/e.meta.json"
+out=$(python3 -I "$R" "$T/q" 2>&1); rc=$?
+check "7 only unreadable files: loud error" '[ $rc -eq 2 ] && [[ "$out" == *"none readable"* ]]'
+mk a2 web-fetch - claude-haiku-5-5; : > "$T/p/x/s/subagents/b2.meta.json"
+printf '          ' > "$T/p/x/s/subagents/b2.meta.json"
 out=$(python3 -I "$R" "$T/p" 2>&1); rc=$?
-check "7 bad meta: loud error" '[ $rc -eq 2 ] && [[ "$out" == *"unknown meta format"* ]]'
-rm "$T"/p/x/s/subagents/e.*; mk f general-purpose - -
-out=$(python3 -I "$R" "$T/p" 2>&1); rc=$?
+check "7b blank meta beside good one: flagged, rest reported" '[ $rc -eq 1 ] && [[ "$out" == *"FLAG UNREADABLE: b2.meta.json"* ]] && [[ "$out" == *"web-fetch claude-haiku-5-5"* ]]'
+rm "$T"/p/x/s/subagents/a2.* "$T"/p/x/s/subagents/b2.*; rm -r "$T/q"
+mkdir -p "$T/q/x/s/subagents"; echo '{"agentType":"Plan"}' > "$T/q/x/s/subagents/f.meta.json"
+out=$(python3 -I "$R" "$T/q" 2>&1); rc=$?
 check "8 no model anywhere: error" '[ $rc -eq 2 ]'
-rm "$T"/p/x/s/subagents/f.*; touch -d '3 days ago' "$T"/p/x/s/subagents/a.meta.json
+rm -r "$T/q"; touch -d '3 days ago' "$T"/p/x/s/subagents/a.meta.json
 mk g Plan - claude-opus-5-5; touch -d '3 days ago' "$T"/p/x/s/subagents/g.meta.json
 out=$(python3 -I "$R" "$T/p" 2>&1); rc=$?
 check "9 old files ignored" '[ $rc -eq 0 ]'
