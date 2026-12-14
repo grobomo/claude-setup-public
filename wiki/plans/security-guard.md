@@ -49,17 +49,64 @@ chat that tries to move a security boundary without 2FA approval
 8. Response: flag only. No auto-revert (a wrong baseline would do
    harm); revisit only after root-owned guard + 2FA.
 
-## Phases
+## Phases (all planned 2026-12-13, user1 #258: "plan everything now")
 1. As claude, flag only: manifest, baseline + anchor, author
    check, drift, unreadable = finding, scrubbed chained log,
    heartbeat, summary comment. Tests: planted drift (receptionist
    tools in a copy), planted claude2 hook, unreadable entry,
    tampered baseline vs anchor,
    chain break detected, no secret in log (planted token).
-2. Intent hint digest.
-3. Root-owned script + system timer + auditd watch on boundary
-   files (decision 0015: who changed it). Needs sudo plan + yes.
-4. 2FA approvals (#249). Revert only after that, if wanted.
+   Baseline goes live only after user1 approves the snapshot.
+1b. Second pass entries (still as claude): firewalld zones and
+   rules (`firewall-cmd --list-all-zones`, hash), WireGuard peer
+   public keys (`wg show` needs root -> phase 3; config file hash
+   if readable), repo visibility (`gh repo view --json
+   visibility` per repo in inventory), gh token scopes (header
+   `x-oauth-scopes`, names only). Tests: planted public repo in a
+   fake gh, extra scope, changed zone file.
+2. Intent hint digest (design point 5). Tests: phrase hit gives
+   one digest line; same item twice = one line; cap holds; hit +
+   drift raises severity.
+3. Root scan (sudoers and other root-only boundaries). Needs a
+   sudo plan + user1 yes (security boundary).
+   - /usr/local/sbin/claude-guard-root-scan, root:root 755,
+     installed by gsu-file with pinned sha256.
+   - System timer (root) every 15 min writes
+     /var/lib/claude-guard/root-scan.json, root:root 644: hashes
+     only, never rule text:
+     * /etc/sudoers and every /etc/sudoers.d file: sha256, owner,
+       mode (sudo ignores bad modes silently: a finding).
+     * `visudo -c` result (syntax ok yes/no).
+     * Effective rights: `sudo -l -U U` for each login user
+       (uid >= 1000 + root): sha256 of the output, plus counts
+       of NOPASSWD and ALL rules (numbers, not text).
+     * /usr/local/sbin/* hashes (gsu scripts), sshd -T hash,
+       wg peer public keys, members of wheel.
+   - The claude guard reads the JSON; a stale file (> 1 h) or a
+     hash change = finding. Claude cannot write the file, so a
+     claude-side tamper cannot hide sudoers drift.
+   - auditd rules (/etc/audit/rules.d/claude-guard.rules):
+     `-w /etc/sudoers -p wa -k claude-sudoers`,
+     `-w /etc/sudoers.d/ -p wa -k claude-sudoers`, the same for
+     /usr/local/sbin and /etc/ssh/sshd_config. The root scan adds
+     `ausearch -k claude-sudoers` hits since its last run
+     (count + auid + exe, no file text) to the JSON: who changed
+     it (decision 0015).
+   - Tests (container, CI): planted NOPASSWD line in a
+     sudoers.d file -> finding; mode 666 file -> finding; visudo
+     fail -> finding; stale JSON -> finding; output holds no rule
+     text (grep for "ALL=" fails). Live test after install:
+     touch a harmless file in /etc/sudoers.d via gsu, see the
+     finding with auid, remove it.
+   - Undo: disable timer, remove script, rules file,
+     /var/lib/claude-guard; `augenrules --load`.
+4. 2FA approvals (#249): a new baseline anchor counts only with a
+   TOTP code checked by a root-owned verifier. Revert only after
+   that, and only if user1 asks.
+
+## Order
+1 -> 1b -> 3 (after yes) -> 2 -> 4. Root scan before intent
+hints: sudoers drift is the bigger risk.
 
 ## Not doing now
 ConfigChange hook (blocks reload only; file stays changed; misses

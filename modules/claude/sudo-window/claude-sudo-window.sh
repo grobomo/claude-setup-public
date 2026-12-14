@@ -252,9 +252,19 @@ audit() {
   set +e   # an audit must finish even if one check fails
   ts=$1; start=$2; why=$3; D=$LOGROOT/$ts; U=$(user_of); A=$D/audit.md
   # every command sudo logged for the user since the grant
+  # #316: runs as a worker user (claude2..claude9, via as-worker and
+  # the router's sudoers.d/claude-as-* rules, allowed outside windows
+  # too) are counted, not listed: busy workers logged 1565 subcommands
+  # in one window. Runs as root or any other user are still listed.
   journalctl -q --no-pager -o cat --since "@$start" SYSLOG_IDENTIFIER=sudo 2>/dev/null \
     | grep "^ *$U : " | grep -v "COMMAND=$(command -v claude-sudo-window 2>/dev/null || echo /usr/local/sbin/claude-sudo-window)" \
-    | sed -n 's/.*COMMAND=//p' > "$D/sudo-commands.txt" || true
+    > "$D/sudo-lines.txt" || true
+  # Only a line with exactly one "USER=" is a worker run: PWD and the
+  # command are free text, so a folder named "x ; USER=claude2 ;" must
+  # not hide a root command (it stays listed).
+  wk='{ n = gsub(/USER=/, "&"); w = (n == 1 && / ; USER=claude[2-9] ; /) }'
+  awk "$wk !w" "$D/sudo-lines.txt" | sed -n 's/.*COMMAND=//p' > "$D/sudo-commands.txt" || true
+  workers=$(awk "$wk w" "$D/sudo-lines.txt" | grep -c 'COMMAND=' || true)
   # planned commands: "$ sudo CMD ARGS" lines, CMD resolved to its path
   # compare without the command's folder: sudo may log /bin/true for
   # /usr/bin/true (seen on this server's journal, 2026-12-06)
@@ -265,6 +275,7 @@ audit() {
     echo "# sudo window audit ($ts, closed: $why)"
     echo
     echo "## Commands run with sudo ($(wc -l < "$D/sudo-commands.txt"))"
+    echo "    (not listed: ${workers:-0} worker runs, sudo -u claude2..9, #316)"
     sed 's/^/    /' "$D/sudo-commands.txt"
     echo
     if [ -n "$unplanned" ]; then echo "## NOT IN THE PLAN"; printf '%s\n' "$unplanned" | sed 's/^/    /'
