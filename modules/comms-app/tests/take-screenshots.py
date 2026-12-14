@@ -880,11 +880,11 @@ def shots(page, mode):
     page.route("**/api/stop-one", lambda r: held2.append(r))
     rs = """(() => {var b=document.querySelector('#cstat .cb[data-w=claude3] .rsb'),
       r=b.getBoundingClientRect(),c=document.querySelector('#cstat .cb[data-w=claude3]').getBoundingClientRect();
-      return [b.textContent,r.width,r.height,c.right-r.right,
+      return [getComputedStyle(b,'::before').content,r.width,r.height,c.right-r.right,
       getComputedStyle(b).backgroundColor,document.querySelectorAll('#cstat .rsb').length,
       b.disabled]})()"""
     g = page.evaluate(rs); snap("7h-row-stop-button")
-    if g[0] != "X" or g[1] < 44 or g[2] < 44 or g[3] > 12 or g[4] == "rgba(0, 0, 0, 0)" or g[5] != 2:
+    if g[0] != '"X"' or g[1] < 44 or g[2] < 44 or g[3] > 12 or g[4] == "rgba(0, 0, 0, 0)" or g[5] != 2:
         fail("#330 row stop button: %r" % g)
     seen2 = []
     page.once("dialog", lambda d: (seen2.append(d.message), d.dismiss()))
