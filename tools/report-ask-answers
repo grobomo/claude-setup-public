@@ -188,15 +188,27 @@ def proposals(asks):
     return out
 
 
+# Open board statuses (tools/board --help; Done is not open).
+OPEN_STATUSES = ("Now", "Queued", "Waiting on user", "Verify", "Parked")
+
+
 def propose(asks, run=subprocess.run):
     """Queue one card per repeating class. Returns titles made."""
     board = os.environ.get("BOARD_CMD") or "tools/board"
     made = []
-    for k, ex in proposals(asks).items():
+    props = proposals(asks)
+    if not props:
+        return made
+    # #422: real open statuses (tools/board --help, decision 0041);
+    # Done is left out so a closed card can be proposed again. A failed
+    # list must not add: that made a duplicate card every week.
+    cur = run([board, "list", *OPEN_STATUSES],
+              capture_output=True, text=True)
+    if cur.returncode:
+        die("board list failed: " + (cur.stderr or "")[:200], 1)
+    for k, ex in props.items():
         title = f"Ask rule: '{k}' repeats, change ask_rules.py"
-        cur = run([board, "list", "Queued", "Doing", "Inbox"],
-                  capture_output=True, text=True)
-        if title in (cur.stdout or ""):
+        if title in cur.stdout:
             continue
         body = (f"Asks answered as '{k}' {len(ex)}+ times this week "
                 "(report-ask-answers --propose, #415). Propose a "

@@ -108,7 +108,18 @@ mkdir "$T/bin"
 cat > "$T/bin/board" <<'EOS'
 #!/bin/bash
 echo "$@" >> "$BLOG"
-[ "$1" = list ] && cat "$BLIST" 2>/dev/null
+# #422: like tools/board, an unknown status is an error (exit 2)
+if [ "$1" = list ]; then
+  shift
+  for s in "$@"; do
+    case $s in
+      Now|Queued|"Waiting on user"|Verify|Parked|Done) ;;
+      *) echo "unknown status '$s'" >&2; exit 2 ;;
+    esac
+  done
+  [ -n "$BFAIL" ] && exit 1
+  cat "$BLIST" 2>/dev/null
+fi
 exit 0
 EOS
 chmod +x "$T/bin/board"
@@ -122,7 +133,16 @@ rm "$T/log"; echo "#9 [Queued] Ask rule: 'typed with buttons' repeats, change as
 RA=$($R --file "$T/n.json" --days 0 --propose)
 check "N9 open card with same title: no duplicate" \
   '! grep -q "^add " "$T/log"'
+rm "$T/log"
+echo "#9 [Waiting on user] Ask rule: 'typed with buttons' repeats, change ask_rules.py" > "$T/list"
+RA=$($R --file "$T/n.json" --days 0 --propose)
+check "N9b same title in Waiting on user: no add" \
+  '! grep -q "^add " "$T/log"'
 rm "$T/log" "$T/list"
+RA=$(BFAIL=1 $R --file "$T/n.json" --days 0 --propose 2>&1)
+check "N9c board list fails: no add, error shown" \
+  '! grep -q "^add " "$T/log" && [[ "$RA" == *"list failed"* ]]'
+rm "$T/log"
 RA=$($R --file "$T/c.json" --days 0 --propose)
 check "N10 below 3: nothing queued" '! grep -q "^add " "$T/log" 2>/dev/null'
 echo "---"; echo "passed $pass, failed $fail"
