@@ -50,6 +50,26 @@ exits quietly, flock):
 A route is pid + start time (/proc/PID/stat field 22), so a reused
 pid never counts as the worker.
 
+Remote workers (#356, plan: wiki/plans/vps2-workers.md), only with
+ROUTE_REMOTE=1 and a roster file (lines "HOST USER MAXCONC", HOST
+"local" = this server; missing file = ROUTE_WORKERS as before):
+a remote worker is driven over ssh by the forced command worker-ctl
+(modules/remote-workers): start (prompt on stdin, built here by
+route-start with ROUTE_PROMPT_ONLY=1), status, result, stop, sweep.
+- pid and start time of a remote route are the remote's own numbers;
+  they are compared only with what the remote reports (never with
+  this server's /proc).
+- host down (ssh timeout or exit 255): its running routes are left
+  alone (row kept, no failure, no second copy) and no card starts
+  there, until status says what happened to the old run.
+- a start that timed out may have started: the row stays with
+  pid 0 and is adopted from the next status (or freed quietly
+  after 2 min if the run never appeared).
+- exit code 137 (OOM) is not a failure: card back to Queued.
+- a remote run that no row knows is stopped (crash orphan);
+  other stray processes are only reported.
+- MAXCONC: most running routes per remote host (local: not limited).
+
 Env (tests and config):
   ROUTE_DB        sqlite file (default state dir/routes.db)
   ROUTE_WORKERS   space-separated worker users (default claude2)
@@ -70,6 +90,13 @@ Env (tests and config):
   ROUTE_REVIEW    "off" = no automatic reviews
   ROUTE_LIMITS    csv epoch,five_hour_pct,seven_day_pct (statusline)
   ROUTE_MAX_5H (80) ROUTE_MAX_7D (90) ROUTE_PROC (/proc)
+  ROUTE_REMOTE    "1" = read the roster and drive remote workers
+  ROUTE_ROSTER    roster file (~/.config/claude-setup/workers)
+  ROUTE_SSH       ssh command prefix (BatchMode, ConnectTimeout=10,
+                  ServerAliveInterval=15, StrictHostKeyChecking=yes);
+                  called as PREFIX CTL@HOST "VERB ARGS"
+  ROUTE_CTL_USER  control account on the remote (ctl)
+  ROUTE_SSH_TIMEOUT seconds per ssh call (60; stop 150)
   ROUTE_HEARTBEAT json for tools/worker-alarm (state dir/
                   router-heartbeat.json): time, workers
 """
@@ -93,6 +120,11 @@ MAX_FIXES = 2  # fix runs per PR (step 3a)
 FIX_GAP = 600  # same head: wait this long before another fix run
 REVIEW_GAP = 3600  # automatic review tries per card (step 3b)
 LIMIT_FRESH = 3600  # older limit rows are ignored
+PENDING_S = 120  # a remote start with no answer: wait this long for it to show
+SSH_DEFAULT = ("ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15"
+               " -o ServerAliveCountMax=2 -o StrictHostKeyChecking=yes")
+NAME_RX = r"[a-z_][a-z0-9_-]{0,31}"
+HOST_RX = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
 GRACE_S = 600  # a younger route is never "moved out of Now" (sync-now lag)
 
 
@@ -100,10 +132,11 @@ def env(k, d=""):
     return os.environ.get(k) or d
 
 
-def run(cmd, *args):
+def run(cmd, *args, extra_env=None):
     """Run a configured command; stdout text. Raises on failure."""
     r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
-                       capture_output=True, text=True, timeout=120)
+                       capture_output=True, text=True, timeout=120,
+                       env={**os.environ, **(extra_env or {})})
     if r.returncode:
         raise RuntimeError(f"{cmd} {' '.join(map(str, args))}: rc={r.returncode} {r.stderr.strip()[:200]}")
     return r.stdout
@@ -244,6 +277,38 @@ def limits_high(now):
     return None
 
 
+class HostDown(Exception):
+    """ssh to a remote host failed or timed out: its state is unknown."""
+
+
+def roster(warn=False):
+    """(workers, host, maxc) from the roster, or None for the old
+    behaviour (ROUTE_REMOTE off, or no file). host: worker -> HOST;
+    maxc: HOST -> most running routes there. Bad lines are skipped."""
+    if env("ROUTE_REMOTE") != "1":
+        return None
+    p = env("ROUTE_ROSTER", os.path.expanduser("~/.config/claude-setup/workers"))
+    try:
+        with open(p) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    workers, host, maxc = [], {}, {}
+    for line in lines:
+        t = line.split("#")[0].split()
+        if not t:
+            continue
+        if (len(t) != 3 or not re.fullmatch(HOST_RX, t[0]) or not re.fullmatch(NAME_RX, t[1])
+                or not t[2].isdigit() or int(t[2]) < 1 or t[1] in host):
+            if warn:
+                print(f"roster: line skipped: {line[:60]!r}")
+            continue
+        workers.append(t[1])
+        host[t[1]] = t[0]
+        maxc[t[0]] = int(t[2])  # the last line of a host wins
+    return (workers, host, maxc) if workers else None
+
+
 def route_of(cl):
     """(worker, card) from a leader's argv, or None. Same parser as
     tools/route-stop: as-worker USER route-N, or as-claude2 route-N
@@ -267,7 +332,14 @@ class Router:
     def __init__(self, dry):
         self.dry = dry
         self.c, _ = db()
-        self.workers = env("ROUTE_WORKERS", "claude2").split()
+        ro = roster(warn=True)
+        if ro:
+            self.workers, self.host, self.maxc = ro
+        else:
+            self.workers, self.host, self.maxc = env("ROUTE_WORKERS", "claude2").split(), {}, {}
+        self.rs = {}  # HOST -> {worker: {card: route}} or None (down), once per run
+        self.rcs = {}  # card -> exit code of a remote run that ended
+        self.down = set()  # hosts reported unreachable (stop-all exit code)
         self.freed = set()  # not re-routed in the same run
         self.adopted = set()  # open PR found: review row, not a failed start
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
@@ -289,9 +361,111 @@ class Router:
         out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card)
         return json.loads(out or "[]")
 
+    def where(self, worker):
+        h = self.host.get(worker, "local")
+        return None if h == "local" else h
+
+    def ssh(self, host, cmd, data=None, tmo=None):
+        """Run one worker-ctl verb on host: CompletedProcess. HostDown if
+        ssh timed out or failed (exit 255: ssh's own error, man ssh)."""
+        argv = (shlex.split(env("ROUTE_SSH", SSH_DEFAULT))
+                + [f"{env('ROUTE_CTL_USER', 'ctl')}@{host}", cmd])
+        try:
+            r = subprocess.run(argv, input=data, capture_output=True, text=True,
+                               timeout=tmo or int(env("ROUTE_SSH_TIMEOUT", "60")))
+        except subprocess.TimeoutExpired:
+            raise HostDown(f"{host}: ssh timed out") from None
+        if r.returncode == 255:
+            raise HostDown(f"{host}: ssh failed: {r.stderr.strip()[:100]}")
+        return r
+
+    def rstatus(self, host):
+        """{worker: {card: route}} from worker-ctl status, or None if the
+        host is down. Asked once per run."""
+        if host not in self.rs:
+            out = None
+            try:
+                r = self.ssh(host, "status")
+                if r.returncode == 0:
+                    out = {}
+                    for line in r.stdout.splitlines():
+                        j = json.loads(line)
+                        out[j["user"]] = {x["card"]: x for x in j["routes"]}
+            except (HostDown, ValueError, KeyError, TypeError) as e:
+                print(f"{host}: unreachable or bad answer ({e})")
+                out = None
+            if out is None:
+                self.down.add(host)
+            self.rs[host] = out
+        return self.rs[host]
+
+    def remote_alive(self, worker, card, pid, st):
+        """The remote run is still going: its own status says so (pid
+        and start time are the remote's; this server's /proc is not asked)."""
+        r = ((self.rs.get(self.where(worker)) or {}).get(worker) or {}).get(card)
+        return bool(pid) and bool(r) and r.get("state") == "running" \
+            and r.get("pid") == pid and r.get("start") == st
+
+    def fetch_result(self, worker, card):
+        """Copy a finished remote run's output to ROUTE_OUT/CARD.out (and
+        .err), so flag() reads it as for a local run; remember the rc."""
+        try:
+            r = self.ssh(self.where(worker), f"result {worker} {card}")
+            j = json.loads(r.stdout) if r.returncode == 0 else {}
+        except (HostDown, ValueError) as e:
+            print(f"#{card}: result not fetched ({e})")
+            return
+        out = env("ROUTE_OUT", os.path.join(STATE, "routes"))
+        os.makedirs(out, mode=0o700, exist_ok=True)
+        for ext, text in (("out", j.get("out") or ""), ("err", j.get("err_tail") or "")):
+            fd = os.open(os.path.join(out, f"{card}.{ext}"),
+                         os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(text)
+        if isinstance(j.get("rc"), int):
+            self.rcs[card] = j["rc"]
+
     def stop(self, worker, card, pid, st):
+        """Stop the run. Remote: HostDown if the host cannot be reached
+        (the caller keeps the row)."""
+        h = self.where(worker)
+        if h:
+            if self.dry or not self.remote_alive(worker, card, pid, st):
+                return
+            r = self.ssh(h, f"stop {worker} {card}", tmo=int(env("ROUTE_SSH_TIMEOUT", "60")) + 90)
+            if r.returncode:
+                raise HostDown(f"{h}: stop {worker} {card} refused, rc={r.returncode}")
+            return
         if alive(pid, st) and not self.dry:
             run(env("ROUTE_STOP_CMD", os.path.join(HERE, "route-stop")), worker, card, pid, st)
+
+    def launch(self, w, n, fix=None):
+        """Start the worker on card n: (pid, start time). Remote: the
+        prompt is built here (route-start, ROUTE_PROMPT_ONLY=1: checks and
+        hint as ever, no process) and piped to worker-ctl start."""
+        extra = ["--fix", fix] if fix else []
+        cmd = env("ROUTE_START_CMD", os.path.join(HERE, "route-start"))
+        h = self.where(w)
+        if not h:
+            return map(int, run(cmd, w, n, *extra).split()[-2:])
+        prompt = run(cmd, w, n, *extra, extra_env={"ROUTE_PROMPT_ONLY": "1"})
+        r = self.ssh(h, f"start {w} {n}", data=prompt)
+        if r.returncode:
+            raise RuntimeError(f"remote start rc={r.returncode} {r.stderr.strip()[:200]}")
+        return map(int, r.stdout.split()[-2:])
+
+    def running_on(self, host):
+        return sum(1 for w, in self.c.execute("SELECT worker FROM routes WHERE state='running'")
+                   if self.host.get(w, "local") == host)
+
+    def room(self, w):
+        """Can w start a run now? False: host down or at MAXCONC."""
+        h = self.where(w)
+        if not h:
+            return True
+        if self.rstatus(h) is None:
+            return False
+        return self.running_on(h) < self.maxc.get(h, 1)
 
     def free(self, card, worker):
         self.freed.add(card)
@@ -304,7 +478,31 @@ class Router:
         for card, worker, started, pid, st, miss, state, pr in self.c.execute(
                 "SELECT card, worker, started, pid, st, miss, state, pr FROM routes").fetchall():
             x = by.get(card)
-            run_ok = state == "running" and alive(pid, st)
+            h = self.where(worker)
+            if h and state == "running":
+                rs = self.rstatus(h)
+                if rs is None:  # unknown, not gone: keep the row, no second copy
+                    print(f"#{card} {worker}: {h} unreachable; route kept")
+                    continue
+                if not pid:  # a start that got no answer (see the docstring)
+                    seen = (rs.get(worker) or {}).get(card)
+                    if seen and seen.get("state") == "running":
+                        pid, st = seen["pid"], seen["start"]
+                        print(f"#{card} {worker}: late start found on {h} (pid {pid})")
+                        if not self.dry:
+                            self.c.execute("UPDATE routes SET pid=?, st=? WHERE card=?", (pid, st, card))
+                    elif now - started < PENDING_S:
+                        print(f"#{card} {worker}: start on {h} not seen yet; waiting")
+                        continue
+                    else:
+                        print(f"#{card} {worker}: start on {h} never appeared -> free, no failure")
+                        if pr and not self.dry:  # a fix run: back to its review row
+                            self.c.execute("UPDATE routes SET state='review' WHERE card=?", (card,))
+                        elif not pr:
+                            self.free(card, worker)
+                        continue
+            run_ok = state == "running" and (self.remote_alive(worker, card, pid, st) if h
+                                             else alive(pid, st))
             if run_ok:
                 self.act("status", card, worker)  # keep the Now line fresh
             moved = False
@@ -318,7 +516,11 @@ class Router:
             gone = x is None or x.get("state") != "OPEN" or LABEL not in x.get("labels", [])
             if gone or moved:
                 print(f"#{card} {worker}: card closed, moved or unlabelled -> stop, free")
-                self.stop(worker, card, pid, st)
+                try:
+                    self.stop(worker, card, pid, st)
+                except HostDown as e:
+                    print(f"#{card} {worker}: not stopped ({e}); row kept")
+                    continue
                 self.act("note", card, f"{worker} stopped: card closed, moved or label removed")
                 self.free(card, worker)
                 continue
@@ -326,6 +528,8 @@ class Router:
                 if run_ok:
                     print(f"#{card} {worker}: running (pid {pid})")
                     continue
+                if h and pid and not self.dry:
+                    self.fetch_result(worker, card)  # CARD.out for flag(), the exit code
                 q = flag(card)
                 if q:  # checked before the PR: a flag wins
                     print(f"#{card} {worker}: FLAG for the manager -> unlabel, Queued")
@@ -347,6 +551,13 @@ class Router:
                     if not self.dry:
                         self.c.execute("UPDATE routes SET state='review', pr=? WHERE card=?",
                                        (open_prs[0]["url"], card))
+                    continue
+                if self.rcs.get(card) == 137:  # killed (OOM): not the card's fault
+                    print(f"#{card} {worker}: exit 137 (killed, memory) -> Queued, retry later, no failure")
+                    self.act("note", card, f"{worker} was killed (exit 137, memory);"
+                                           " card back to Queued, not counted as a failure")
+                    self.act("move", card, "Queued")
+                    self.free(card, worker)
                     continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 print(f"#{card} {worker}: ended with no PR (failure {n})")
@@ -418,6 +629,9 @@ class Router:
                           (worker,)).fetchone():  # #275: one process per worker
             print(f"#{card} {worker}: PR needs a fix; worker busy, next run")
             return
+        if not self.room(worker):
+            print(f"#{card} {worker}: PR needs a fix; {self.where(worker)} down or full, next run")
+            return
         why = limits_high(now)
         if why or os.path.exists(stop_file()):
             print(f"#{card} {worker}: PR needs a fix; not now ({why or 'STOP-ALL set'})")
@@ -430,8 +644,10 @@ class Router:
         self.c.execute("INSERT OR REPLACE INTO fixes(pr, card, n, noted, last, head)"
                        " VALUES(?,?,?,0,?,?)", (url, card, n + 1, now, head))
         try:
-            pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
-                                   worker, card, "--fix", url).split()[-2:])
+            pid, st = self.launch(worker, card, url)
+        except HostDown as e:  # may have started: pid 0, adopted from status
+            print(f"#{card}: fix start unanswered ({e}); waiting for status")
+            pid = st = 0
         except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
             print(f"#{card}: fix start failed: {e}")  # row stays review
             return
@@ -506,13 +722,54 @@ class Router:
                 print(f"#{card}: leftover {worker} pid {pid} with no row -> stop")
                 self.stop(worker, card, pid, st)
 
+    def sweep_remote(self):
+        """Remote crash orphans: a run the host reports as running that no
+        row knows -> stop it. Other stray processes: reported only (worker-ctl
+        stop can only name a route, and a stray may be the worker's own login)."""
+        known = {(w, c) for c, w in self.c.execute("SELECT card, worker FROM routes")}
+        for h in sorted({h for h in self.host.values() if h != "local"}):
+            rs = self.rstatus(h)
+            if rs is None:
+                continue
+            for w, routes in rs.items():
+                for card, r in routes.items():
+                    if w in self.host and r.get("state") == "running" and (w, card) not in known:
+                        print(f"#{card}: leftover {w} run on {h} with no row -> stop")
+                        try:
+                            self.stop(w, card, r["pid"], r["start"])
+                        except HostDown as e:
+                            print(f"  not stopped: {e}")
+            if self.dry:
+                continue
+            try:
+                for line in self.ssh(h, "sweep").stdout.splitlines()[:10]:
+                    print(f"{h}: stray process (not in a route): {line[:100]}")
+            except HostDown:
+                pass
+
     def stop_all(self):
+        """True if every run was stopped (a down host: row kept, False)."""
+        ok = True
         for card, worker, pid, st in self.c.execute(
                 "SELECT card, worker, pid, st FROM routes").fetchall():
+            h = self.where(worker)
+            if h and self.rstatus(h) is None:
+                print(f"#{card} {worker}: {h}: unreachable, NOT stopped, row kept")
+                ok = False
+                continue
+            if h and not pid and (self.rs[h].get(worker) or {}).get(card):  # unanswered start
+                pid, st = self.rs[h][worker][card]["pid"], self.rs[h][worker][card]["start"]
             print(f"#{card} {worker}: stop-all -> stop, free")
-            self.stop(worker, card, pid, st)
+            try:
+                self.stop(worker, card, pid, st)
+            except HostDown as e:
+                print(f"  NOT stopped: {e}; row kept")
+                ok = False
+                continue
             self.free(card, worker)
         self.sweep()
+        self.sweep_remote()
+        return ok
 
     def assign(self, cards, now):
         # #275: only a running process makes a worker busy; a PR that
@@ -529,6 +786,10 @@ class Router:
         for w in self.workers:
             v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
+                continue
+            if not self.room(w):
+                print(f"{w}: {self.where(w)} unreachable or at its limit; no new card")
+                v["state"] = "host-down" if self.rs.get(self.where(w), 1) is None else "cap"
                 continue
             if waiting.get(w, 0) >= cap:
                 print(f"{w}: {waiting[w]} PRs wait for my review (cap {cap}); no new card")
@@ -585,9 +846,11 @@ class Router:
             return False
         started = False
         try:
-            pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
-                                   w, n).split()[-2:])
+            pid, st = self.launch(w, n)
             self.c.execute("UPDATE routes SET pid=?, st=? WHERE card=?", (pid, st, n))
+            started = True
+        except HostDown as e:  # may have started: keep the row (pid 0), never a 2nd copy
+            print(f"#{n}: start unanswered ({e}); row kept, waiting for status")
             started = True
         except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
             print(f"#{n}: start failed: {e}")
@@ -624,7 +887,7 @@ def main(a):
                 print("another route run is active")
                 return 1 if stop_all else 0
             time.sleep(1)
-    workers = env("ROUTE_WORKERS", "claude2").split()
+    workers = (roster() or (env("ROUTE_WORKERS", "claude2").split(),))[0]
     if not stop_all and os.path.exists(stop_file()):
         print("STOP-ALL set; not routing")
         if not dry:
@@ -632,12 +895,12 @@ def main(a):
         return 0
     r = Router(dry)
     if stop_all:
-        r.stop_all()
-        return 0
+        return 0 if r.stop_all() else 1
     cards = json.loads(run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json")))
     r.check(cards, int(time.time()))
     r.prune_waits()
     r.sweep()
+    r.sweep_remote()
     why = limits_high(int(time.time()))
     if why:
         print(f"no new cards: {why}")

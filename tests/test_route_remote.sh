@@ -1,0 +1,215 @@
+#!/bin/bash
+# Offline tests for the remote-worker part of tools/route-cards-to-workers
+# (#356, plan wiki/plans/vps2-workers.md). ssh is a fake worker-ctl: a
+# python script with its state in a json file. S=path overrides the
+# router (mutation checks).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/route-cards-to-workers"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+ok() { echo "PASS  $1"; P=$((P+1)); }
+no() { echo "FAIL  $1"; echo "      out: $2"; F=$((F+1)); }
+chk() { if eval "$2"; then ok "$1"; else no "$1" "$OUT"; fi; }
+
+mkdir -p "$T/bin" "$T/proc" "$T/out" "$T/state" "$T/prs"
+cat >"$T/bin/cards" <<'EOF'
+#!/bin/bash
+cat "$RT/cards.json"
+EOF
+cat >"$T/bin/prs" <<'EOF'
+#!/bin/bash
+cat "$RT/prs/$2" 2>/dev/null || echo '[]'
+EOF
+# the local start: with ROUTE_PROMPT_ONLY=1 it prints a prompt, else a pid
+cat >"$T/bin/start" <<'EOF'
+#!/bin/bash
+echo "start $* only=$ROUTE_PROMPT_ONLY" >>"$RT/log"
+[ -e "$RT/refuse-$2" ] && exit 2
+[ "$ROUTE_PROMPT_ONLY" = 1 ] && { echo "PROMPT for $1 card $2"; exit 0; }
+mkdir -p "$RT/proc/4$2"
+printf '4%s (a) b) S 1 4%s 4%s 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n' "$2" "$2" "$2" >"$RT/proc/4$2/stat"
+echo "4$2 777"
+EOF
+cat >"$T/bin/stop" <<'EOF'
+#!/bin/bash
+echo "stop $*" >>"$RT/log"
+EOF
+cat >"$T/bin/act" <<'EOF'
+#!/bin/bash
+echo "act $*" >>"$RT/log"
+EOF
+cat >"$T/bin/fakessh" <<'EOF'
+#!/usr/bin/python3 -I
+import json, os, sys, time
+rt = os.environ["RT"]
+host, cmd = sys.argv[-2], sys.argv[-1]
+t0 = cmd.split()[0]
+open(rt + "/ssh.log", "a").write(f"{host} {cmd}\n")
+if os.path.exists(rt + "/ssh-hang"):
+    time.sleep(30)
+if t0 == "stop" and os.path.exists(rt + "/ssh-stop-down"):
+    sys.exit(255)  # the host drops between status and stop
+if t0 == "start" and os.path.exists(rt + "/ssh-start-hang"):
+    time.sleep(30)  # the answer never comes and nothing started
+if os.path.exists(rt + "/ssh-down"):
+    print("ssh: connect: no route to host", file=sys.stderr); sys.exit(255)
+p = rt + "/remote.json"
+st = json.load(open(p)) if os.path.exists(p) else {}
+t = cmd.split()
+users = ["claude5", "claude6"]
+def save(): json.dump(st, open(p, "w"))
+if t[0] == "start":
+    if os.path.exists(rt + "/ssh-lost-answer"):  # started, but the answer never arrives
+        st.setdefault(t[1], {})[t[2]] = {"pid": 5000 + int(t[2]), "start": 111, "state": "running", "rc": None}
+        save(); time.sleep(30)
+    if any(r["state"] == "running" for r in st.get(t[1], {}).values()):
+        print("busy", file=sys.stderr); sys.exit(3)
+    prompt = sys.stdin.read()
+    open(rt + "/prompt-" + t[2], "w").write(prompt)
+    st.setdefault(t[1], {})[t[2]] = {"pid": 5000 + int(t[2]), "start": 111, "state": "running", "rc": None}
+    save(); print(5000 + int(t[2]), 111)
+elif t[0] == "status":
+    for u in users:
+        print(json.dumps({"user": u, "status": None, "routes": [
+            dict(card=int(c), **{k: v for k, v in r.items() if k != "out"}) for c, r in st.get(u, {}).items()]}))
+elif t[0] == "result":
+    r = st.get(t[1], {}).get(t[2], {})
+    print(json.dumps({"card": int(t[2]), "state": r.get("state", "none"), "rc": r.get("rc"),
+                      "out": r.get("out", ""), "out_truncated": False, "err_tail": ""}))
+elif t[0] == "stop":
+    for c, r in st.get(t[1], {}).items():
+        if r["state"] == "running" and (len(t) < 3 or c == t[2]):
+            r["state"] = "killed"
+    save(); print(t[2], "stopped")
+elif t[0] == "sweep":
+    pass
+EOF
+chmod +x "$T"/bin/*
+export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
+export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
+export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+export ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv ROUTE_REVIEW=off
+export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out STATE_DIR=$T/state
+export ROUTE_FLAGS=$T/state/flags.jsonl ROUTE_SSH=$T/bin/fakessh
+export ROUTE_HEARTBEAT=$T/hb.json ROUTE_ROSTER=$T/roster ROUTE_REMOTE=1
+export ROUTE_SSH_TIMEOUT=2 ROUTE_CTL_USER=ctl
+
+reset() { rm -rf "$T/routes.db" "$T/log" "$T/ssh.log" "$T/remote.json" "$T"/ssh-* "$T"/refuse-* \
+  "$T"/prompt-* "$T/proc"/* "$T/prs"/* "$T/out"/* "$T/state/flags.jsonl"; : >"$T/log"; : >"$T/ssh.log"
+  : >"$T/limits.csv"; printf 'vps2 claude5 1\n' >"$T/roster"; }
+card() { printf '{"number":%s,"status":"%s","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]}' "$1" "$2"; }
+cards() { local IFS=,; echo "[$*]" >"$T/cards.json"; }
+r() { OUT=$(python3 -I "$S" "$@" 2>&1); RC=$?; LOG=$(cat "$T/log"); SSH=$(cat "$T/ssh.log"); }
+rows() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+print(" ".join("%s:%s:%s:%s:%s"%r for r in c.execute("select card,worker,state,pid,st from routes order by card")))' "$T/routes.db"; }
+fails() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+print(c.execute("select count(*) from fails").fetchone()[0])' "$T/routes.db"; }
+sql() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$T/routes.db" "$1"; }
+# rem WORKER CARD STATE RC OUT: change a fake remote route
+rem() { python3 -I -c 'import json,sys,os
+p=sys.argv[1]; st=json.load(open(p)); a=sys.argv[2:]
+r=st[a[0]][a[1]]; r["state"]=a[2]; r["rc"]=None if a[3]=="-" else int(a[3]); r["out"]=a[4]
+json.dump(st,open(p,"w"))' "$T/remote.json" "$@"; }
+starts() { grep -c " start " "$T/ssh.log"; }
+
+# A: rosters
+reset; printf 'local claude2 1\n' >"$T/roster"; cards "$(card 5 Queued)"; r
+chk "A1 local roster: old path, no ssh" '[[ $LOG == *"start claude2 5 only="* ]] && [ ! -s "$T/ssh.log" ] && [ "$(rows)" = "5:claude2:running:45:777" ]'
+reset; unset ROUTE_REMOTE; cards "$(card 5 Queued)"; r
+chk "A2 ROUTE_REMOTE off: roster ignored, ROUTE_WORKERS used" '[[ $OUT == *"claude2: gets #5"* ]] && [ ! -s "$T/ssh.log" ]'
+export ROUTE_REMOTE=1
+reset; printf '# c\nvps2 claude5 1\nbad line\nvps2 claude6 x\nvps2 claude5 1\n' >"$T/roster"; cards "$(card 5 Queued)"; r
+chk "A3 bad and duplicate roster lines skipped" '[[ $OUT == *"roster: line skipped"* ]] && [ "$(grep -c skipped <<<"$OUT")" = 3 ]'
+
+# B: remote start
+reset; cards "$(card 5 Queued)"; r
+chk "B1 remote start over ssh as ctl, prompt piped" '[[ $SSH == *"vps2 start claude5 5"* ]] && [ "$(cat "$T/prompt-5")" = "PROMPT for claude5 card 5" ] && [[ $LOG == *"start claude5 5 only=1"* ]]'
+chk "B2 row holds the remote pid and start time" '[ "$(rows)" = "5:claude5:running:5005:111" ]'
+chk "B3 card to Now" '[[ $LOG == *"act now 5 claude5"* ]]'
+cards "$(card 5 Now)"; r
+chk "B4 start time never compared with local /proc: still running" '[[ $OUT == *"#5 claude5: running (pid 5005)"* ]] && [ "$(rows)" = "5:claude5:running:5005:111" ] && [ "$(starts)" = 1 ]'
+mkdir -p "$T/proc/5005"; printf '5005 (a) b) S 1 5005 5005 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 999\n' >"$T/proc/5005/stat"; r
+chk "B5 a local process with the same pid and another start time changes nothing" '[[ $OUT == *"running (pid 5005)"* ]]'
+reset; cards "$(card 5 Queued)"; touch "$T/refuse-5"; r
+chk "B6 start refused here (no plan): no ssh start, no row" '[ "$(starts)" = 0 ] && [ -z "$(rows)" ]'
+
+# C: the run ends
+reset; cards "$(card 5 Queued)"; r; cards "$(card 5 Now)"
+rem claude5 5 'done' 0 '{"result":"FLAG: need a decision"}'; r
+chk "C1 run ended with FLAG: output fetched, flag saved, card Queued" '[[ $LOG == *"act unlabel 5"* ]] && grep -q "need a decision" "$T/state/flags.jsonl" && [ -z "$(rows)" ] && [ "$(fails)" = 0 ]'
+reset; cards "$(card 5 Queued)"; r; cards "$(card 5 Now)"
+rem claude5 5 'done' 0 '{"result":"done"}'
+echo '[{"state":"OPEN","url":"u/pull/3","head":"h","fix":"","changes":false}]' >"$T/prs/5"; r
+chk "C2 run ended + PR -> review" '[ "$(rows)" = "5:claude5:review:5005:111" ]'
+reset; cards "$(card 5 Queued)"; r; cards "$(card 5 Now)"
+rem claude5 5 'done' 0 '{"result":"done"}'; r
+chk "C3 run ended, no PR -> a failure" '[[ $OUT == *"ended with no PR (failure 1)"* ]] && [ "$(fails)" = 1 ]'
+
+# D: 137
+reset; cards "$(card 5 Queued)"; r; cards "$(card 5 Now)"
+rem claude5 5 'done' 137 ''; r
+chk "D1 exit 137: Queued, no failure counted, row freed" '[[ $OUT == *"exit 137"* && $LOG == *"act move 5 Queued"* ]] && [ "$(fails)" = 0 ] && [ -z "$(rows)" ] && [[ $LOG != *unlabel* ]]'
+reset; cards "$(card 5 Queued)"; r; cards "$(card 5 Now)"
+rem claude5 5 'done' 1 ''; r
+chk "D2 any other rc without PR still counts" '[ "$(fails)" = 1 ]'
+
+# E: host down mid-run, then back
+reset; cards "$(card 5 Queued)" "$(card 6 Queued)"; r
+cards "$(card 5 Now)" "$(card 6 Queued)"; touch "$T/ssh-down"; : >"$T/log"; r
+chk "E1 host down mid-run: row kept, no failure, no note" '[[ $OUT == *"vps2 unreachable"* ]] && [ "$(rows)" = "5:claude5:running:5005:111" ] && [ "$(fails)" = 0 ] && [[ $LOG != *"act note"* ]]'
+chk "E2 host down: no card starts anywhere" '[[ $LOG != *start* ]]'
+rm -f "$T/ssh-down"; r
+chk "E3 host back, run still going: same row, no second copy" '[ "$(rows)" = "5:claude5:running:5005:111" ] && [ "$(starts)" = 1 ]'
+touch "$T/ssh-down"; r; rem claude5 5 'done' 0 '{"result":"done"}'; rm -f "$T/ssh-down"
+echo '[{"state":"OPEN","url":"u/pull/3","head":"h","fix":"","changes":false}]' >"$T/prs/5"; r
+chk "E4 run ended while down: found on return, review" '[[ "$(rows)" == "5:claude5:review:5005:111"* ]]'
+# card closed while the host is down: no stop possible, row kept
+reset; cards "$(card 5 Queued)"; r; echo "[]" >"$T/cards.json"; touch "$T/ssh-down"; r
+chk "E5 card closed while host down: row kept, nothing freed" '[ "$(rows)" = "5:claude5:running:5005:111" ] && [[ $LOG != *"act release"* ]]'
+rm -f "$T/ssh-down"; r
+chk "E6 host back: stop sent, then freed" '[[ $SSH == *"vps2 stop claude5 5"* ]] && [ -z "$(rows)" ]'
+
+reset; cards "$(card 5 Queued)"; r; echo "[]" >"$T/cards.json"; touch "$T/ssh-stop-down"; r
+chk "E7 host drops during stop: run may live, row kept, not freed" '[[ $OUT == *"not stopped"* ]] && [ "$(rows)" = "5:claude5:running:5005:111" ] && [[ $LOG != *"act release"* ]]'
+
+# F: start whose answer is lost (timeout): maybe started
+reset; cards "$(card 5 Queued)" "$(card 6 Queued)"; touch "$T/ssh-lost-answer"; r
+chk "F1 start timed out: row kept with pid 0, no failure" '[[ $OUT == *"start unanswered"* ]] && [ "$(rows)" = "5:claude5:running:0:0" ] && [ "$(fails)" = 0 ]'
+rm -f "$T/ssh-lost-answer"; cards "$(card 5 Now)" "$(card 6 Queued)"; r
+chk "F2 next run adopts the run it finds, no second copy" '[[ $OUT == *"late start found"* ]] && [ "$(rows)" = "5:claude5:running:5005:111" ] && [ "$(starts)" = 1 ]'
+reset; cards "$(card 5 Queued)"; touch "$T/ssh-start-hang"; r
+chk "F3 start timed out and nothing started: row kept pid 0" '[ "$(rows)" = "5:claude5:running:0:0" ]'
+rm -f "$T/ssh-start-hang"; r
+chk "F4 young pid-0 row, run not seen: waits" '[[ $OUT == *"not seen yet"* ]] && [ "$(starts)" = 1 ]'
+sql "update routes set started=started-300"; r
+chk "F5 old pid-0 row, run never appeared: freed, no failure" '[[ $OUT == *"never appeared"* ]] && [ "$(fails)" = 0 ] && [ -z "$(rows)" ]'
+
+# G: timeouts
+reset; cards "$(card 5 Queued)"; r; touch "$T/ssh-hang"; cards "$(card 5 Now)"
+SECONDS=0; r
+chk "G1 hanging ssh: timeout, host treated as down, row kept" '[[ $OUT == *"unreachable"* ]] && [ "$(rows)" = "5:claude5:running:5005:111" ] && [ $SECONDS -lt 20 ]'
+
+# H: MAXCONC and the roster's two workers on one host
+reset; printf 'vps2 claude5 1\nvps2 claude6 1\n' >"$T/roster"; cards "$(card 5 Queued)" "$(card 6 Queued)"; r
+chk "H1 MAXCONC 1: one run on the host" '[ "$(starts)" = 1 ] && [[ $OUT == *"at its limit"* ]]'
+reset; printf 'vps2 claude5 1\nvps2 claude6 2\n' >"$T/roster"; cards "$(card 5 Queued)" "$(card 6 Queued)"; r
+chk "H2 MAXCONC 2: both start" '[ "$(starts)" = 2 ]'
+
+# I: orphans, stop-all
+reset; cards "$(card 5 Queued)"; r; sql "delete from routes"; cards "$(card 5 Now)"; r
+chk "I1 remote run no row knows: stopped" '[[ $OUT == *"leftover claude5 run on vps2"* && $SSH == *"vps2 stop claude5 5"* ]]'
+reset; cards "$(card 5 Queued)"; r; touch "$T/ssh-down"; r --stop-all
+chk "I2 stop-all, host down: exit 1, row kept, says so" '[ $RC = 1 ] && [[ $OUT == *"vps2: unreachable, NOT stopped"* ]] && [ "$(rows)" = "5:claude5:running:5005:111" ]'
+rm -f "$T/ssh-down"; r --stop-all
+chk "I3 stop-all, host up: stop sent, row freed, exit 0" '[ $RC = 0 ] && [[ $SSH == *"vps2 stop claude5 5"* ]] && [ -z "$(rows)" ]'
+
+# J: dry run touches nothing remote that changes state
+reset; cards "$(card 5 Queued)"; r --dry-run
+chk "J1 dry-run: no ssh start, no row" '[ "$(starts)" = 0 ] && [ -z "$(rows)" ]'
+
+echo "---"; echo "passed $P, failed $F"
+[ "$F" = 0 ]
