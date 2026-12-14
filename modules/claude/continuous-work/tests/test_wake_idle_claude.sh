@@ -157,6 +157,29 @@ check "W3 request while busy: dropped, not kept for a later idle" '[ ! -e "$WR" 
 echo x > "$WR"; : > "$STATE_DIR/STOP-ALL"; out=$(sh "$S" 2>&1); sleep 1
 check "W4 STOP-ALL: request ignored, nothing typed" '[ -f "$IDLE" ] && [ "$(typed | grep -c "Wake button")" = "$n" ]'
 rm -f "$STATE_DIR/STOP-ALL" "$WR"
+# #312 review wake: router heartbeat lists worker PRs waiting for me
+HB=$STATE_DIR/router-heartbeat.json; rm -f "$T/secst"
+hb() { now=$(date +%s); printf '{"time": %s, "workers": {"w1": {"state": "%s"}}, "review": [%s]}' "$(( now - $1 ))" "$2" "$3" > "$HB"; }
+pr() { printf '{"card": 1, "pr": "u", "since": %s}' "$(( $(date +%s) - $1 ))"; }
+rc_n() { typed | grep -c "Review queue"; }
+echo "WAITING: x" > "$IDLE"; hb 10 busy "$(pr 600)"
+out=$(sh "$S" 2>&1); rc=$?; sleep 1
+check "R1 idle, empty queue, PR waiting 10 min: review wake typed, idle gone" '[ $rc -eq 0 ] && tm capture-pane -pJ -t work | grep -qF "Review queue (automated wake-up): 1 worker PR(s) wait for review, oldest 10 min; review/merge them first" && [ ! -f "$IDLE" ]'
+n=$(rc_n)
+echo "WAITING: x" > "$IDLE"; hb 10 busy "$(pr 60)"
+out=$(sh "$S" 2>&1); sleep 1
+check "R2 PR waiting 1 min (under grace): no wake" '[ -f "$IDLE" ] && [ "$(rc_n)" = "$n" ]'
+hb 10 busy ""; out=$(sh "$S" 2>&1); sleep 1
+check "R3 no PRs waiting: no wake" '[ -f "$IDLE" ] && [ "$(rc_n)" = "$n" ]'
+hb 10 cap "$(pr 60)"; out=$(sh "$S" 2>&1); sleep 1
+check "R4 worker at review cap: wakes at once (no grace)" 'typed | grep -qF "at review cap: w1" && [ ! -f "$IDLE" ]'
+n=$(rc_n)
+echo "WAITING: x" > "$IDLE"; hb 3600 busy "$(pr 7200)"
+out=$(sh "$S" 2>&1); sleep 1
+check "R5 heartbeat 1 h old (router stopped): no wake" '[ -f "$IDLE" ] && [ "$(rc_n)" = "$n" ]'
+q 1 0 no 9; hb 10 busy "$(pr 600)"; out=$(sh "$S" 2>&1); sleep 1
+check "R6 user items and PRs both: secretary line wins" 'typed | grep -qF "1 item(s) from the user, oldest 9 min" && [ "$(rc_n)" = "$n" ]'
+rm -f "$HB" "$T/secst"
 tm kill-server 2>/dev/null; rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

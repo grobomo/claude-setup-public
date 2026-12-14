@@ -16,7 +16,7 @@
 # starts this unit. Read (and removed) once per run; if under 10 min
 # old and Claude is idle, a wake line is typed even with an empty
 # secretary queue. Same guards: STOP-ALL, idle file, user typing.
-# SECRETARY_GRACE_MIN,
+# SECRETARY_GRACE_MIN, ROUTE_HEARTBEAT (#312 review wake),
 # IDLE_QUIET_SECS (90), PROJECT_DIR, SNAP_MAX_MIN (15), CLAUDE_COMM.
 # ROUTE_ENABLED (1: run ROUTE_CMD, default tools/route-cards-to-workers,
 # each tick: claude2 works worker-ok cards, #239), from the optional
@@ -48,6 +48,30 @@ log() { echo "$(date '+%F %T') wake: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
 # (not even the board refresh) until tools/stop-all-claude --resume.
 if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipping"; exit 0; fi
 REQ=""
+line=""
+# #312: prints a wake line when the router heartbeat (ROUTE_HEARTBEAT,
+# default STATE_DIR/router-heartbeat.json, under 30 min old) lists
+# worker PRs waiting ARG1 min or more, or a worker at its review cap.
+review_wait() {
+  H=${ROUTE_HEARTBEAT:-$ST/router-heartbeat.json}
+  [ -f "$H" ] || return 0
+  python3 -I - "$H" "$1" 2>/dev/null <<'PY2'
+import json, sys, time
+h = json.load(open(sys.argv[1]))
+now = time.time()
+if now - h.get("time", 0) > 1800:
+    sys.exit()  # router stopped: stale list
+r = h.get("review") or []
+cap = sorted(w for w, v in (h.get("workers") or {}).items()
+             if (v or {}).get("state") == "cap")
+old = int(now - min([x.get("since", now) for x in r] or [now]))
+if cap or (r and old >= int(sys.argv[2]) * 60):
+    m = f"{len(r)} worker PR(s) wait for review, oldest {old // 60} min"
+    if cap:
+        m += "; at review cap: " + " ".join(cap)
+    print(m + "; review/merge them first")
+PY2
+}
 if [ -e "$ST/wake-request" ]; then
   [ -n "$(find "$ST/wake-request" -mmin -10 2>/dev/null)" ] && REQ=1
   rm -f "$ST/wake-request"
@@ -118,18 +142,27 @@ else
   SEC=${SECRETARY_CMD-$P/tools/secretary}
   GRACE=${SECRETARY_GRACE_MIN:-5}   # cap: wake once the OLDEST item is this old
   QUIET=${SECRETARY_QUIET_MIN:-2}   # #78: or once the NEWEST is this old (burst over)
-  [ -n "$SEC" ] || exit 0
-  st=$(timeout 20 "$SEC" status 2>/dev/null) || exit 0
+  st=""
+  [ -z "$SEC" ] || st=$(timeout 20 "$SEC" status 2>/dev/null) || st=""
   w=$(echo "$st" | sed -n 's/^waiting \([0-9]*\),.*/\1/p')
   g=$(echo "$st" | sed -n 's/.* given \([0-9]*\),.*/\1/p')
   age=$(echo "$st" | sed -n 's/.*oldest \([0-9]*\) min.*/\1/p')
   new=$(echo "$st" | sed -n 's/.*newest \([0-9]*\) min.*/\1/p')   # empty on old secretary: cap only
   case "$st" in
     *"failing yes"*) line="the GitHub relay is failing; run tools/secretary next" ;;
-    *) [ $(( ${w:-0} + ${g:-0} )) -gt 0 ] || exit 0
-       { [ "${age:-0}" -ge "$GRACE" ] || { [ -n "$new" ] && [ "$new" -ge "$QUIET" ]; }; } || exit 0
-       line="$(( ${w:-0} + ${g:-0} )) item(s) from the user, oldest ${age} min; run tools/secretary next" ;;
+    *) if [ $(( ${w:-0} + ${g:-0} )) -gt 0 ] \
+         && { [ "${age:-0}" -ge "$GRACE" ] || { [ -n "$new" ] && [ "$new" -ge "$QUIET" ]; }; }; then
+         line="$(( ${w:-0} + ${g:-0} )) item(s) from the user, oldest ${age} min; run tools/secretary next"
+       fi ;;
   esac
+  # #312: nothing from the user, but worker PRs wait for my review
+  # (router heartbeat): wake once the oldest waited GRACE min, or at
+  # once when a worker is idle at its review cap.
+  if [ -z "$line" ]; then
+    line=$(review_wait "$GRACE")
+    [ -n "$line" ] || exit 0
+    M="Review queue (automated wake-up)"
+  fi
 fi
 # Enter right after a burst of typed text can be swallowed (seen
 # 2026-12-07 00:05: text sat unsent in the box). So: pause, Enter,
