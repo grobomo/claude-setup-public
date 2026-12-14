@@ -2732,3 +2732,5 @@ A check that decides "may this PR merge itself" must read its rules from main, n
 
 ### Lesson (#260): measure rules before pruning
 Count bytes (`wc -c`) of every always-loaded file first. Most of the weight sat in files a worker cannot edit (global rules, protected stop rules), so a worker PR can only trim the repo file and write proposals.
+
+**Lesson: a worker run can fake test failures (#260).** Hook tests that walk the parent processes see the worker's own `claude -p` and skip the hook, so 26 checks fail on unchanged main. Compare against a baseline first, then rerun detached with `setsid -f` so the walk ends at init.
