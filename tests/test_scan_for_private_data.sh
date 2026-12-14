@@ -71,5 +71,9 @@ reset; printf 'uses: x/mybox-77/w.yml@1  # mybox-77\n' > "$T/r/docs/a.yml"
 out=$(PII_DENYLIST='mybox-77' $S "$T/r" 2>&1); rc=$?
 check "13 rest of a uses: line still checked" '[ $rc -eq 1 ]'
 
+reset; echo "host is mybox-77" > "$T/r/docs/a.md"
+out=$(PII_DENYLIST='mybox-77' $S "$T/r/docs/a.md" 2>&1); rc=$?
+check "14 a file path is refused, not a silent pass" '[ $rc -eq 2 ] && [[ "$out" == *"not a directory"* ]]'
+
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
