@@ -825,6 +825,10 @@ def shots(page, mode):
     if g[0] != "Wake sent" or not g[1]:
         fail("#313 sent state: %r" % g)
     page.unroute("**/api/status*", st3); page.unroute("**/api/wake")
+    # back to the real status (one busy block), so the layout checks
+    # below see the page they were written for
+    page.reload(); page.wait_for_selector("#cstat .cb[data-w=claude]")
+    page.wait_for_timeout(1500)  # reload "drop" ends
     # #214: by default title, links and search stay stacked on
     # screen when scrolling down; "Hide search bar while scrolling
     # down" (Settings) brings back #175.

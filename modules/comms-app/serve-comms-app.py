@@ -2350,7 +2350,7 @@ var WK={};function wakeb(n){var k=el("button","wkb","Wake");function set(t,b){k.
  fetch("api/wake",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){k.classList.remove("busy");if(!r.ok)throw r.status;WK[n]=Date.now()+60000;set("Wake sent",true)}).catch(function(x){k.classList.remove("busy");set("Failed ("+x+"), retry",false)})};return k}
 var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],k=JSON.stringify([B,d.stop]),S=$("cstat");if(k==CSK&&(!B.length||S.querySelector(".cb")))return;CSK=k;S.textContent="";if(T)stopbar(S,d.stop);
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
- if(b.idle){r(nm+": idle since "+b.idle);if(T)c.lastChild.appendChild(wakeb(b.name))}else{nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step)}S.appendChild(c)});
+ if(b.idle){r(nm+": idle since "+b.idle);if(T)c.lastChild.appendChild(wakeb(b.name))}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step)}S.appendChild(c)});
  if(B.length){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){})}
 function cfold(){var S=$("cstat");if(!S.querySelector(".cb"))return;S.setAttribute("aria-expanded",S.classList.toggle("open"))}
 $("cstat").onclick=cfold;$("cstat").onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();cfold()}}
