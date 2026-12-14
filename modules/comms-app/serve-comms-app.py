@@ -127,7 +127,7 @@ def is_claude(body):
     also [L2] and [router], the other speakers of tools/secretary;
     #299: and the workers, [L3 claude2] .. [L3 claude9]."""
     return ASK.sub("", body or "").lstrip().startswith(CLAUDE_TAGS)
-CLAUDE_TAGS = ("[claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
+CLAUDE_TAGS = ("[claude]", "[L4 claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'"
 # #120: the picture preview is a local blob:/data: image (made on the
 # phone, never fetched); without img-src the browser blocks it.

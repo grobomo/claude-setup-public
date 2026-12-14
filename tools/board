@@ -84,7 +84,7 @@ MARK = "[claude]"
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
 # #299: plus the workers, [L3 claude2] .. [L3 claude9].
-TAGS = ("[claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
+TAGS = ("[claude]", "[L4 claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
 LEVELS = ("L1", "L2", "L3", "L4")
 
 

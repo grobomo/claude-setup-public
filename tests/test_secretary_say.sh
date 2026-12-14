@@ -33,10 +33,11 @@ check "say queues one outbox row for o/r#9" '[ $? -eq 0 ] && [ "$(rows 9 o/r)" =
 check "say does not post by itself (relay does)" '[ ! -s "$POSTS" ]'
 $S relay >/dev/null 2>&1
 out=$(cat "$POSTS")
-check "relay posts it with the [claude] mark" 'echo "$out" | grep -q "repos/o/r/issues/9/comments \[claude\] step 2 failed"'
+check "relay posts it with the [L4 claude] tag (#428)" 'echo "$out" | grep -q "repos/o/r/issues/9/comments \[L4 claude\] step 2 failed"'
 out=$($S say '#9' "[claude] already marked" 2>&1); $S relay >/dev/null 2>&1
 out=$(cat "$POSTS")
-check "mark is not doubled" '! grep -q "\[claude\] \[claude\]" "$POSTS"'
+check "mark is not doubled" '! grep -q "\[claude\] \[claude\]\|\[L4 claude\] \[" "$POSTS"'
+check "old [claude] text is kept as is (#428)" 'grep -q "comments \[claude\] already marked" "$POSTS"'
 out=$($S say 'x/y#4' "other repo" 2>&1)
 check "OWNER/NAME#N goes to that repo" '[ "$(rows 4 x/y)" = 1 ]'
 f=$T/reply.md; printf 'line one\nline two\n' > "$f"
@@ -64,7 +65,7 @@ out=$($S say '#9' -F "$f" 2>&1); $S relay >/dev/null 2>&1
 check "L3 fence, missing file, link, .. untouched; :N -> #LN (#159)" 'grep -qF "\`\`\`|wiki/lessons.md|\`\`\`|wiki/nope.md [x](wiki/lessons.md) [tools/board:12](https://github.com/O/P/blob/main/tools/board#L12) x/../../etc/passwd" "$POSTS"'
 export LINK_REPO=''; : > "$POSTS"
 out=$($S say '#9' 'see wiki/lessons.md' 2>&1); $S relay >/dev/null 2>&1
-check "L4 LINK_REPO empty: no links (#159)" 'grep -qF "[claude] see wiki/lessons.md" "$POSTS"'
+check "L4 LINK_REPO empty: no links (#159)" 'grep -qF "[L4 claude] see wiki/lessons.md" "$POSTS"'
 
 # #48: `next` shows the open question a reply answers
 item() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO items(gh_key,kind,issue,body,created,status,repo) VALUES(?,?,?,?,?,?,?)",(sys.argv[2],"comment",int(sys.argv[3]),sys.argv[4],sys.argv[5],"waiting","o/r")); c.commit()' "$SECRETARY_DB" "$@"; }
@@ -115,7 +116,7 @@ $S say '#40' '[L2] Brief: no --as' >/dev/null 2>&1
 $S relay >/dev/null 2>&1
 check "S1 --as L2 -> [L2] comment (#276)" 'grep -qx "repos/o/r/issues/40/comments \[L2\] Suggested priority P2." "$POSTS"'
 check "S2 --as router -> [router], not doubled (#276)" 'grep -qx "repos/o/r/issues/40/comments \[router\] Queued for claude2" "$POSTS" && grep -qx "repos/o/r/issues/40/comments \[router\] already tagged" "$POSTS"'
-check "S3 no --as: still [claude] first (#276)" 'grep -qx "repos/o/r/issues/40/comments \[claude\] \[L2\] Brief: no --as" "$POSTS"'
+check "S3 no --as: [L4 claude] first (#276)" 'grep -qx "repos/o/r/issues/40/comments \[L4 claude\] \[L2\] Brief: no --as" "$POSTS"'
 n0=$(rows 40 o/r)
 out=$($S say --as user1 '#40' 'pretend to be the user' 2>&1); rc=$?
 check "S4 speaker not on the allow-list refused (#276)" "[ $rc -eq 2 ] && [ \"\$(rows 40 o/r)\" = $n0 ]"' && echo "$out" | grep -q "claude, L2, router"'

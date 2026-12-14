@@ -69,6 +69,7 @@ LABEL = "worker-ok"
 WORKER_RX = r"claude[2-9]"  # the users as-worker accepts (#262)
 LIMIT_S = 3600
 MARK = "[claude]"
+MARK4 = "[L4 claude]"
 PLAN = MARK + " Plan:"           # agreed with the user
 BRIEF = MARK + " [L2] Brief:"    # L2 summary (decision 0048)
 OLD_BRIEF = MARK + " [L1] Brief:"  # before #267; old comments stay
@@ -171,10 +172,14 @@ def config(key):
 
 def newest(comments, owner, head):
     """Newest owner comment starting with head; text from after MARK."""
+    heads = (head,) if isinstance(head, str) else head
     for c in reversed(comments):
         body = c.get("body") or ""
-        if (c.get("author") or {}).get("login") == owner and body.startswith(head):
-            return body[len(MARK) + 1:]
+        if (c.get("author") or {}).get("login") != owner:
+            continue
+        for m in (MARK, MARK4):  # #428: the manager now tags "[L4 claude]"
+            if body.startswith(tuple(m + h[len(MARK):] for h in heads)):
+                return body[len(m) + 1:]
     return None
 
 
