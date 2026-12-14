@@ -61,5 +61,8 @@ check "14 hand-overs: batch = 1, open skipped; medians wait 6, 2500k" '[ $rc -eq
 check "15 hand-over text fits 38 columns" '[ "$(sed -n "/^## Hand-overs/,/^Weekly/{/^Weekly/!p}" "$T/out/usage.md" | awk "length>38" | wc -l)" -eq 0 ]'
 rm -f "$T/q.db"; out=$(python3 -I "$S" "$T/out" 2>&1); rc=$?
 check "16 no queue database: page without the section" '[ $rc -eq 0 ] && ! grep -q "Hand-overs" "$T/out/usage.md"'
+SVC=$(dirname "$S")/claude-usage-report.service
+check "17 service writes outside the live tree (#391)" '! grep "^ExecStart=" "$SVC" | grep -q "report-claude-usage.py %h/claude-setup/"'
+check "18 service writes to the private wiki (#391)" 'grep "^ExecStart=" "$SVC" | grep -q "report-claude-usage.py %h/claude-setup-private/wiki "'
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

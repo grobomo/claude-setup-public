@@ -21,4 +21,4 @@ cp "$HERE/claude-usage-report.service" "$HERE/claude-usage-report.timer" "$HOME/
 systemctl --user daemon-reload
 systemctl --user enable --now claude-usage-report.timer
 systemctl --user start claude-usage-report.service
-echo "usage report: timer on; page: wiki/usage.md"
+echo "usage report: timer on; page: ~/claude-setup-private/wiki/usage.md"
