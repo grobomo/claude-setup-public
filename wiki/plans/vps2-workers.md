@@ -29,7 +29,7 @@ Status: draft 2026-12-13 CST, revised after a fresh-subagent review (13 findings
 ## Steps (each with a test; stop and report on failure)
 1. `worker-ctl` + launcher + tests in a container: allow-list, bad verb, bad CARD, 64 KB cap, per-user lock (two concurrent starts), stop refuses recycled pid, result after a kill, sweep, forced-command abuse (`ssh host 'id; bash'`, scp, port forward all refused).
 2. Router changes behind `ROUTE_REMOTE`: roster with MAXCONC, remote start/status/result/stop/sweep over ssh. Fake-ssh tests: local roster, remote roster, host down mid-run then back (no second copy), timeouts, 137 retry, clock skew (VPS2 start times only compared with VPS2 `/proc`). Protected paths: PR for the user's review.
-3. Sudo plan on #319 (user's yes): packages gh git tmux; `ctl` + worker users; slices; sudoers; worker-ctl install; key line. Run, log in the server changelog, verify each line. Then ask to remove the `deploy` key from here.
+3. (Done differently, decision 0062: role `vps_remote_workers`, run by deploy-fleet with one approval.) Was: sudo plan on #319 (user's yes): packages gh git tmux; `ctl` + worker users; slices; sudoers; worker-ctl install; key line. Run, log in the server changelog, verify each line. Then ask to remove the `deploy` key from here.
 4. User: tokens + Claude logins (exact commands on #319, 38 columns).
 5. Setup as each worker (clone, git identity, rules, board.env) = `setup-worker-account` run remotely, then `--check`.
 6. Stop-all and watchdog (#332) read the roster; stop-all shows per-host results ("VPS2: unreachable" in red). Test stop-all against a live remote worker before any pilot.
