@@ -43,6 +43,7 @@ j = lambda n, p, s, f, r="success": dict(job=n, scope="user", period=p, secs=s, 
 print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), dict(j("<b>x", "daily 07:00", 86400, False), why="Back up <cfg>")], "missing": ["ghost.timer"]}))
 C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
+# shellcheck source=/dev/null  # CI runs shellcheck without -x
 . "$(dirname "$0")/lib/free_port.sh"
 TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
@@ -1220,7 +1221,7 @@ print(json.dumps({'text':'','pngs':[],'token':sys.argv[1]}))" "$TOK" | curl -s -
 check "CP8 no text and no picture: 400" '[ "${out##*$'"'"'\n'"'"'}" = 400 ]'
 out=$(chp 1 5000 "$TOK" "")
 check "CP9 picture only: sent as (picture)" '[ "${out##*$'"'"'\n'"'"'}" = 200 ] && python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readlines()[-1]); assert d[\"q\"]==\"(picture)\"" "$T/st/receptionist-chats.jsonl"'
-touch -d "8 days ago" "$CP"/$(ls $CP | head -1); OLD=$(ls -t $CP | tail -1)
+F=$(find "$CP" -maxdepth 1 -type f | sort | head -1); touch -d "8 days ago" "$F"; OLD=${F##*/}
 chp 1 5000 "$TOK" "purge" >/dev/null
 check "CP10 file older than 7 days purged, fresh ones kept" '[ ! -e "$CP/$OLD" ] && [ "$(ls $CP | wc -l)" -ge 5 ]'
 H=$(curl -s $U/api/chat/history/11111111-2222-3333-4444-555555555555)

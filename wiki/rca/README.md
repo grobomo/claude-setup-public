@@ -41,3 +41,4 @@ fixes such as a typo). Decision: [0038](../decisions/0038-rca-for-bug-fixes.md).
 - [0016: "[claude] reply" posted as a real comment](0016-placeholder-reply-posted.md)
 - [0017: closing note hid the answer buttons](0017-closing-note-hid-ask.md)
 - [0018: router stopped, PR list too big for one argument](0018-route-prs-argv-too-long.md)
+- [0019: main CI red after merging PR 43 (push-only workflow)](0019-push-only-workflow-broke-main.md)
