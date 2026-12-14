@@ -2739,7 +2739,6 @@ A check that decides "may this PR merge itself" must read its rules from main, n
 
 **Lesson: a hash-based stagger needs a collision check (#224).** Spreading checks over a period with `crc32(name) mod 15` looked fair, but with only three checks two landed on the same minute: 15 slots and few names collide often (birthday problem). Fix: start at the hash, then take the next minute no earlier check of that period holds. Check: print every check's slot (`--list`) and look for duplicates before trusting a stagger; a test with two names known to collide keeps it fixed. Second gotcha from the same card: a subprocess timeout must kill the process group (`start_new_session=True` plus `os.killpg`). `Popen.kill()` only kills the shell; its background child keeps the output pipe open, so `communicate()` still waits for it (the mutant took the full 30 s).
 
-**Lesson: a test that slices HTML with `${P%%</div>*}` breaks when you nest a new `<div>` in it (#243).** The footer test cut the chat footer at the first `</div>`, so adding a pictures `<div>` before the Ask button made it fail. Use a `<span>` (styled as flex) for inner pieces, or fix the test to match the real end. Check: after adding markup inside an existing container, run the whole suite, not only the new tests.
 ### Lesson (#260): measure rules before pruning
 Count bytes (`wc -c`) of every always-loaded file first. Most of the weight sat in files a worker cannot edit (global rules, protected stop rules), so a worker PR can only trim the repo file and write proposals.
 
