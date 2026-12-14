@@ -104,8 +104,21 @@ if [ -s "$ST/board-snapshot.txt" ] &&
   :   # fresh enough
 elif timeout -k 10 20 "$B" sync-now >/dev/null 2>&1   # #219: Now = task lines
      timeout -k 10 20 "$B" list Now Next "Waiting on user" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
-  mv -f "$ST/board-snapshot.txt.tmp" "$ST/board-snapshot.txt"
-  touch "$SF"
+  # #390: a list with no {tags} at all, over a tagged snapshot, means the
+  # list lost its label data (2026-12-14: the Stop hook then claimed
+  # worker-ok and blocked cards). Keep the old file, no stamp (retry next
+  # tick). Bounded: after 4*M min without a full list, accept it (a board
+  # may truly have no tags left).
+  TAG=' \{[^{} ]+\}$'
+  if grep -Eq "$TAG" "$ST/board-snapshot.txt" 2>/dev/null &&
+     ! grep -Eq "$TAG" "$ST/board-snapshot.txt.tmp" &&
+     [ -n "$(find "$SF" -mmin "-$((M * 4))" 2>/dev/null)" ]; then
+    rm -f "$ST/board-snapshot.txt.tmp"
+    log "board list had no tags; kept the tagged snapshot (#390)" >/dev/null
+  else
+    mv -f "$ST/board-snapshot.txt.tmp" "$ST/board-snapshot.txt"
+    touch "$SF"
+  fi
 else
   rm -f "$ST/board-snapshot.txt.tmp"
 fi
