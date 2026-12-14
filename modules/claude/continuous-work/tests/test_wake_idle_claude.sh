@@ -8,7 +8,7 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 S=${1:-$HERE/wake-idle-claude.sh}
 T=$(mktemp -d)
-export MERGE_SWEEP_CMD= STATE_DIR=$T/state TMUX_SOCKET=wake$$ WORK_SESSION=work BOARD_CMD=$T/board IDLE_QUIET_SECS=90
+export MERGE_SWEEP_CMD='' STATE_DIR=$T/state TMUX_SOCKET=wake$$ WORK_SESSION=work BOARD_CMD=$T/board IDLE_QUIET_SECS=90
 mkdir -p "$STATE_DIR"
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }

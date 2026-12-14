@@ -66,7 +66,7 @@ reset() {
 go() { out=$("$SW" 2>&1); rc=$?; }
 merged() { grep -q '^pr merge' "$T/gh.log" 2>/dev/null; }
 commented() { grep -c '^pr comment' "$T/gh.log" 2>/dev/null; }
-reviews() { cat "$T/review.calls" 2>/dev/null | wc -l; }
+reviews() { [ -f "$T/review.calls" ] && wc -l <"$T/review.calls" || echo 0; }
 
 reset; go
 t "green: exit 0" '[ $rc = 0 ]'
