@@ -3,7 +3,9 @@
 
 Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
-  board add STATUS "TITLE" [BODY]   new card (Done also closes it)
+  board add STATUS "TITLE" [BODY] [--label L]...
+                                    new card (Done also closes it);
+                                    #224: extra labels (must exist), e.g. P1
   board move N STATUS [--user-asked]
                                     move card #N (Done closes, others reopen;
                                     Now is refused: use tools/doing, #219);
@@ -279,13 +281,14 @@ class Board:
         gh("issue", "edit", self.c["DOING"], "-R", self.c["REPO"], "--title", title)
         print(title)
 
-    def add(self, status, title, body=""):
+    def add(self, status, title, body="", labels=()):
         name, _ = self.option(status)
         # label by-claude: the secretary skips Claude's own issues
         gh("label", "create", "by-claude", "-R", self.c["REPO"], "--force",
            "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
         url = gh("issue", "create", "-R", self.c["REPO"], "--title", title,
-                 "--label", "by-claude", "--body", body or "(added by Claude)")
+                 "--label", "by-claude", *[x for l in labels for x in ("--label", l)],
+                 "--body", body or "(added by Claude)")
         item = gh("project", "item-add", self.c["PROJECT"], *self.p, "--url", url,
                   "--format", "json", parse=True)["id"]
         self.set_status(item, name)
@@ -731,6 +734,20 @@ def lint(b, days=None, now=None):
         print(line)
 
 
+def add_args(a):
+    """#224: STATUS TITLE [BODY] [--label L]... -> (positional, labels),
+    or None when the shape is wrong (then main prints usage)."""
+    pos, labels, i = [], [], 0
+    while i < len(a):
+        if a[i] == "--label":
+            if i + 1 >= len(a) or not a[i + 1]:
+                return None
+            labels.append(a[i + 1]); i += 2
+        else:
+            pos.append(a[i]); i += 1
+    return (pos, labels) if len(pos) in (2, 3) else None
+
+
 def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
@@ -746,8 +763,9 @@ def main(a):
     b = Board()
     if cmd == "now" and len(a) == 2:
         b.now(a[1])
-    elif cmd == "add" and len(a) in (3, 4):
-        b.add(a[1], a[2], a[3] if len(a) == 4 else "")
+    elif cmd == "add" and len(a) >= 3 and add_args(a[1:]):
+        pos, labels = add_args(a[1:])
+        b.add(pos[0], pos[1], pos[2] if len(pos) == 3 else "", labels)
     elif cmd == "answered" and len(a) == 2 and a[1].lstrip("#").isdigit():
         b.answered(a[1].lstrip("#"))
     elif cmd == "sync-now" and len(a) == 1:

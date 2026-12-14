@@ -320,5 +320,10 @@ check "46 question only in the issue body, no comments: accepted" '[ $rc -eq 0 ]
 icomment "$n" "No thanks"
 out=$($B lint 2>&1)
 check "47 body question answered by a comment: lint flags it" '[[ "$out" == *"#$n in [Waiting on user] but asks nothing open"* ]]'
+# #224: board add --label (run-health-checks opens P1 cards)
+out=$($B add Queued "P1 health: disk failing" "why" --label P1 2>&1); rc=$?
+check "48 add --label P1: issue created with by-claude and P1" '[ $rc -eq 0 ] && [[ "$out" == "Queued: #"*" P1 health: disk failing" ]] && calls | grep "^issue create" | tail -1 | grep -q -- "--label by-claude --label P1 --body why"'
+out=$($B add Queued "t" --label 2>&1); rc=$?
+check "49 add --label without a value: usage, no issue" '[ $rc -ne 0 ] && ! calls | grep "^issue create" | tail -1 | grep -q -- "--title t "'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

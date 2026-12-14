@@ -92,3 +92,19 @@ Mutants: drop the 24 h cap, drop the ship check, drop the dirty-tree check, drop
 
 ## Open
 - Should a fail -> ok recovery post too, or only failures? Default: both (one line each).
+
+## #224 split into PRs (2026-12-13, claude2)
+Card #224 restates the plan with newer choices, so the card wins where they differ:
+- A failure opens a P1 card (card text), not a comment on a pinned Health issue (step 6 above). One card per failure; no new card until the check has passed once.
+- Intervals from the card: disk/memory 15m, CPU load 15m, VPN 1h, status line vs Now 3h, app pages via Haiku 6h.
+- State file is `health.json` (one object per check), not `health.tsv`.
+
+Stagger fix found while building: two names can hash to the same minute (`disk-memory` and `cpu-load` both got minute 10 of 15). The runner now takes the next free minute among checks of the same period, so slots stay fixed but never collide. A check never run waits for its slot (no burst on install); a missed slot (late timer) runs at the next call.
+
+PR 1 (this one): runner, manifest, timer, the three plain checks (disk/memory, CPU load, VPN snapshot age), `board add --label`. Not installed: the user timer is enabled by hand (module README).
+
+Next PRs, each small:
+1. `status-now` (3h): status line vs the Now column. Plain script first (compare the task line with `board list Now`); Haiku only if a plain compare cannot judge it.
+2. `app-pages` (6h): Haiku looks at screenshots of the app pages. Needs a read-only `claude -p` sandbox like daily-reflection, and its cost in the usage report.
+3. Heartbeat `health-last-run` (Phase 1 step 5 above), so a dead runner is noticed.
+4. Auto-fix Phase 1 and RCA steps above.
