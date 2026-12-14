@@ -152,6 +152,9 @@ check "13a done with a question (ask marker): -> Waiting on user (#87)" 'grep -q
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET created=? WHERE issue=59", ("2000-01-01T00:00:00Z",)); c.commit()' "$SECRETARY_DB"
 out=$($S say "#59" "plain note" 2>&1); rc=$?
 check "13b say without marker after an open ask: refused (#177)" '[ $rc -eq 2 ] && [[ "$out" == *"would hide the open question on #59"* ]]'
+out=$($S say --withdraw "#59" "Decided: yes" 2>&1); rc=$?
+check "13w say --withdraw: decision queued despite the open ask" '[ $rc -eq 0 ] && python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(0 if c.execute(\"SELECT 1 FROM outbox WHERE issue=59 AND body LIKE ? AND sent_at IS NULL\", (\"%Decided: yes%\",)).fetchone() else 1)" "$SECRETARY_DB"'
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM outbox WHERE body LIKE ?", ("%Decided: yes%",)); c.commit()' "$SECRETARY_DB"
 out=$(FAKE_POST_FAIL=1 $S relay); rc=$?
 check "13 post fails: kept for retry, exit 1" '[ $rc -eq 1 ] && [ "$out" = "relay: sent 0, failed 1" ]'
 out=$($S status)
