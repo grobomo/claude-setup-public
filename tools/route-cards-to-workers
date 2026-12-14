@@ -62,7 +62,8 @@ exists, that worker gets no start, fix run or review.
 
 --stop-all: save each running worker's work (ROUTE_SAVE_CMD: WIP
    commit + push of its claudeN/CARD-* branch, 20 s at most, a failure
-   never blocks the stop, #326), stop every worker, remove status lines,
+   never blocks the stop, #326; a remote worker is not saved, its
+   journal line says so), stop every worker, remove status lines,
    free all rows; each worker's result is also a line in claude-work.log
    (undo: unset ROUTE_ENABLED first, then run this).
 A route is pid + start time (/proc/PID/stat field 22), so a reused
