@@ -14,11 +14,7 @@ plan: [plans/three-repos.md](../plans/three-repos.md).
 
 - **Work in the code folder** (`~/claude-setup`). Never edit the public
   repo on GitHub directly.
-- **Publish only with `tools/ship`.** It scans the tree (scanner + your
-  deny-list), runs the tests, and pushes ONLY to the public repo
-  (`PUBLIC_REPO=` in `~/.config/claude-setup/board.env`). It refuses if
-  a file changed after the plan was made. The commit message is
-  published too, so it must pass the deny-list.
+- **Publish only by pull request** to the public repo (tools/ship is retired, decision 0056). CI scans for private data and runs the tests; run `tools/run-local-tests` first. The commit message is published too, so it must pass the deny-list.
 - **CI runs in the public repo** (free for public repos), including the
   heartbeat check (the dead man's switch).
 - **Talk happens in private issues** (claude-comms). Public comments are
