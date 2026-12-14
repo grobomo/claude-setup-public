@@ -23,7 +23,7 @@ check "U3 still Restart=on-failure (an OOM kill is a failure)" '[ "$(val Restart
 check "U4 MemoryMax at least 120M (app 30M + 2 gh 48M)" '[ "$(mb "$(val MemoryMax)")" -ge 120 ]'
 check "U5 MemoryHigh below MemoryMax (slow down before kill)" '[ "$(mb "$(val MemoryHigh)")" -lt "$(mb "$(val MemoryMax)")" ] && [ "$(mb "$(val MemoryHigh)")" -gt 0 ]'
 if command -v systemd-analyze >/dev/null; then
-  out=$(systemd-analyze verify --user "$UNIT" 2>&1 | grep -iE "unknown|invalid|failed to parse|bad")
+  out=$(XDG_RUNTIME_DIR=$(mktemp -d) systemd-analyze verify --user "$UNIT" 2>&1 | grep -iE "unknown|invalid|failed to parse|bad")
   check "U6 systemd-analyze verify: no unknown or bad setting" '[ -z "$out" ]'
 fi
 
