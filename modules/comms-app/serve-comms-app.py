@@ -1739,14 +1739,22 @@ def status_blocks():
                 continue
             if kt and (name not in task or ktime > task[name][0]):
                 task[name] = (ktime, kt)
-    now, out = time.time(), []
+    now, out, cols = time.time(), [], None
     for name in order:
         t, text = step[name]
         at = time.strftime("%H:%M", time.localtime(t))  # #313: last activity
         if now - t > 900:
             out.append({"name": name, "task": "", "step": "", "idle": at, "at": at})
         else:
-            out.append({"name": name, "task": task.get(name, (0, ""))[1],
+            tk = task.get(name, (0, ""))[1]
+            m = re.match(r"#(\d+)\b", tk)
+            if m:  # #441: card not in Now -> show its column
+                if cols is None:
+                    cols = board(full=True, raw=True)
+                c = cols.get(int(m.group(1)))
+                if c and c != "Now":
+                    tk = f"#{m.group(1)} ({c}):" + tk[m.end():]
+            out.append({"name": name, "task": tk,
                         "step": text, "idle": "", "at": at})
     return out
 
@@ -1865,11 +1873,12 @@ def status_lines(blocks=None):
     return out
 
 
-def board(full=False):
+def board(full=False, raw=False):
     """{number: status} from the board snapshot (active columns, kept
     current by board moves). full: first the other columns (Verify,
     Parked, Done; cached BOARD_MAX_AGE s); the snapshot wins. The list
-    needs full, or Verify and Parked cards all show as "Queued" (#141)."""
+    needs full, or Verify and Parked cards all show as "Queued" (#141).
+    raw: the board's own columns, without the Now rule (#441)."""
     out = {}
     lines = list(other_columns()) if full else []
     try:
@@ -1880,7 +1889,7 @@ def board(full=False):
         m = re.match(r"#(\d+) \[([^\]]+)\]", line)
         if m:
             out[int(m.group(1))] = m.group(2)
-    return now_override(out)
+    return out if raw else now_override(out)
 
 
 def now_override(st):
