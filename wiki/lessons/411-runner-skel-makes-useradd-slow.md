@@ -1,0 +1,5 @@
+# Lesson: on GitHub's Ubuntu runner, `useradd -m` copies whole toolchains from /etc/skel; test users need `-k EMPTYDIR` (#411)
+
+The card said the sudo-window installer took 27-100 s per CI job. That number came from one log gap before check 0. A timer around the installer alone said 0-1 s, so the gap was somewhere else in the same stretch with no log lines. Lap prints (one line per prelude step) found it: `useradd -m cswtest` took 14-88 s. The runner image puts Rust, nvm and other tools under /etc/skel (actions/runner-images `images/ubuntu/scripts/build/install-rust.sh` sets `RUSTUP_HOME=/etc/skel/.rustup`; `install-nvm.sh` uses `/etc/skel/.nvm`), and `useradd -m` copies all of it into every new home from a cold disk. `useradd -m -k "$(mktemp -d)"` gives an empty home instantly (`man useradd`, `-k, --skel`).
+
+Check: a log gap names a stretch, not a step. Before fixing, put a timestamped line after each step inside the gap. On a GitHub runner, any test that makes a user with `useradd -m` should pass an empty `-k` dir unless it needs the dotfiles.

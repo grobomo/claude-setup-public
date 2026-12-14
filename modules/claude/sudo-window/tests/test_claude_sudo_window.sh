@@ -16,12 +16,22 @@ case " all $PARTS " in *" $PART "*) ;; *) echo "FATAL: CSW_PART must be all or o
 # a block whose name is not in PARTS would never run: refuse it
 want() { case " $PARTS " in *" $1 "*) ;; *) echo "FATAL: unknown part $1"; exit 1;; esac; [ "$PART" = all ] || [ "$PART" = "$1" ]; }
 if [ "${CI:-}" != true ] || [ "$(id -u)" != 0 ]; then echo "FATAL: CI VM as root only"; exit 1; fi
+# #411: the log showed a 34-93 s gap before "installer ran in"; the
+# installer itself is 0-1 s. Lap times name the slow prelude step.
+L=$(date +%s); echo "    test started"
+lap() { echo "    $1 in $(( $(date +%s) - L )) s"; L=$(date +%s); }
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-$HERE/claude-sudo-window.sh}
 B=/usr/local/sbin/claude-sudo-window
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
-U=cswtest; id $U >/dev/null 2>&1 || useradd -m $U
+# #411: the runner's /etc/skel holds Rust, nvm and more (actions/
+# runner-images install-rust.sh, install-nvm.sh), so useradd -m copied
+# them from a cold disk: 14-88 s per job. Test users need an empty home.
+SKEL=$(mktemp -d)
+mkuser() { id "$1" >/dev/null 2>&1 || useradd -m -k "$SKEL" "$1"; }
+U=cswtest; mkuser $U
+lap "test user made"
 H=$(getent passwd $U | cut -d: -f6); S=$H/.local/state/claude-setup
 mkdir -p "$S"; chown -R $U: "$H/.local"
 as() { sudo -u $U -H "$@"; }
@@ -33,6 +43,7 @@ AUD() { for _ in $(seq 30); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 
 # install through the real installer, as the user would
 mkdir -p "$H/.bashrc.d"; chown $U: "$H/.bashrc.d"
 cp -r "$HERE" /tmp/csw-src; chmod -R a+rX /tmp/csw-src
+lap "source copied"
 echo "$U ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/89-csw-installer   # installer needs sudo
 i0=$(date +%s); out=$(as sh /tmp/csw-src/install-claude-sudo-window.sh 2>&1); rc=$?
 echo "    installer ran in $(( $(date +%s) - i0 )) s"   # #407: measured
@@ -293,7 +304,7 @@ rm -f /etc/csw-env "$F" "$S/sudo-plan.md"
 out=$(SUDO_USER=$U $B install 'x;id' 2>&1); rc1=$?
 out=$(SUDO_USER=$U $B install root 2>&1); rc2=$?
 check "36 install: bad or root Claude user refused" '[ $rc1 -eq 1 ] && [ $rc2 -eq 1 ]'
-C=cswclaude; id $C >/dev/null 2>&1 || useradd -m $C
+C=cswclaude; mkuser $C
 CH=$(getent passwd $C | cut -d: -f6); CS=$CH/.local/state/claude-setup
 mkdir -p "$CS"; chown -R $C: "$CH/.local"
 out=$(SUDO_USER=$U $B install $C 2>&1); rc=$?
