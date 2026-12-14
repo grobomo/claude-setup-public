@@ -31,7 +31,7 @@ set -eu
 R=${RUN_USER_DIR:-/run/user/$(id -u)}
 if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$R" ]; then XDG_RUNTIME_DIR=$R; export XDG_RUNTIME_DIR; fi
 # `sudo -iu claude start-work` can leave ~/.local/bin off PATH; then gh-based
-# tools in the new session fail (#306). tmux gives the session this env.
+# tools in the new session fail (#306). Passed to tmux with -e below (#308).
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH=$HOME/.local/bin:$PATH; export PATH ;; esac
 BYHAND=""; [ "${1:-}" = --by-hand ] && BYHAND=1
 LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
@@ -139,15 +139,23 @@ MSG="Fresh session started by start-claude-work at $(date '+%F %H:%M %Z'). Read 
 # journal 19:34:48-50). A transient scope keeps tmux out of that cgroup.
 # Reuse: respawn-pane runs inside the existing tmux server (already out of
 # the service cgroup); -k ends whatever still runs in the pane.
+# A tmux session gets the SERVER's environment, not this script's (#308):
+# a server born in `sudo -iu claude` has no XDG_RUNTIME_DIR, so the new
+# Claude could not run `systemctl --user`. Pass the vars with -e.
+set --
+if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+  set -- -e "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" -e "DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus"
+fi
+set -- "$@" -e "PATH=$PATH"
 if [ -n "$REUSE" ]; then
-  tm respawn-pane -k -t "$S" -c "$P" "$CL" "$MSG"
+  tm respawn-pane -k "$@" -t "$S" -c "$P" "$CL" "$MSG"
 elif [ -z "${TMUX_SOCKET:-}" ] && systemd-run --user --scope --quiet true >/dev/null 2>&1; then
   # Soft memory cap (#107 step A): over MEMORY_HIGH the kernel reclaims
   # and slows this Claude instead of freezing the server.
   systemd-run --user --scope --quiet --unit="claude-work-tmux-$now" \
-    -p MemoryHigh="${MEMORY_HIGH:-700M}" tmux new-session -d -s "$S" -c "$P" "$CL" "$MSG"
+    -p MemoryHigh="${MEMORY_HIGH:-700M}" tmux new-session -d "$@" -s "$S" -c "$P" "$CL" "$MSG"
 else
-  tm new-session -d -s "$S" -c "$P" "$CL" "$MSG"
+  tm new-session -d "$@" -s "$S" -c "$P" "$CL" "$MSG"
 fi
 tm set-option -w -t "$S" remain-on-exit on 2>/dev/null || true
 sleep 2
