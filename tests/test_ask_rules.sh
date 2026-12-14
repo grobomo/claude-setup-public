@@ -19,6 +19,16 @@ out=$(pk '["[claude] done, merged"]' 1)
 check "T2 card in Verify, Claude spoke last -> test buttons (#264)" '[[ "$out" == "test ok tested it"* ]]'
 out=$(pk '["[claude] done, merged"]' 0)
 check "T3 plain note, not Verify -> none" '[ "$out" = "none  0/0" ]'
+out=$(pk '["[claude] Blocked until CI is green, then merge and Verify"]' 1)
+check "B1 #405 sentence in Verify -> none" '[ "$out" = "none  0/0" ]'
+out=$(pk '["[claude] Blocked until CI is green, then merge and Verify"]' 0)
+check "B2 #405 sentence, not Verify -> none (bare verify)" '[ "$out" = "none  0/0" ]'
+out=$(pk '["[claude] waiting on CI, not ready yet"]' 1)
+check "B3 waits on CI in Verify -> none" '[ "$out" = "none  0/0" ]'
+out=$(pk '["[claude] ready to test"]' 0)
+check "B4 ready to test -> test" '[[ "$out" == "test "* ]]'
+out=$(pk '["[claude] unblocked, merged, ready to test"]' 0)
+check "B5 unblocked is not blocked -> test" '[[ "$out" == "test "* ]]'
 out=$(pk '["[claude] pick?\n<!-- ask: red | blue -->"]')
 check "Q1 question with options -> those options" '[ "$out" = "question red|blue 1/1" ]'
 out=$(pk '["thanks","[claude] pick?\n<!-- ask: red | blue -->"]')
