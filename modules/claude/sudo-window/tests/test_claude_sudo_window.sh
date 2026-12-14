@@ -25,7 +25,12 @@ SRC=${1:-$HERE/claude-sudo-window.sh}
 B=/usr/local/sbin/claude-sudo-window
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
-U=cswtest; id $U >/dev/null 2>&1 || useradd -m $U
+# #411: the runner's /etc/skel holds Rust, nvm and more (actions/
+# runner-images install-rust.sh, install-nvm.sh), so useradd -m copied
+# them from a cold disk: 14-88 s per job. Test users need an empty home.
+SKEL=$(mktemp -d)
+mkuser() { id "$1" >/dev/null 2>&1 || useradd -m -k "$SKEL" "$1"; }
+U=cswtest; mkuser $U
 lap "test user made"
 H=$(getent passwd $U | cut -d: -f6); S=$H/.local/state/claude-setup
 mkdir -p "$S"; chown -R $U: "$H/.local"
@@ -299,7 +304,7 @@ rm -f /etc/csw-env "$F" "$S/sudo-plan.md"
 out=$(SUDO_USER=$U $B install 'x;id' 2>&1); rc1=$?
 out=$(SUDO_USER=$U $B install root 2>&1); rc2=$?
 check "36 install: bad or root Claude user refused" '[ $rc1 -eq 1 ] && [ $rc2 -eq 1 ]'
-C=cswclaude; id $C >/dev/null 2>&1 || useradd -m $C
+C=cswclaude; mkuser $C
 CH=$(getent passwd $C | cut -d: -f6); CS=$CH/.local/state/claude-setup
 mkdir -p "$CS"; chown -R $C: "$CH/.local"
 out=$(SUDO_USER=$U $B install $C 2>&1); rc=$?
