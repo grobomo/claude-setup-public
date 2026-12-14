@@ -1,5 +1,6 @@
 #!/bin/bash
-# route-prs WORKER CARD: JSON list [{number,state,url,head,fix,pending}] of
+# route-prs WORKER CARD: JSON list [{number,state,url,head,fix,pending,
+# changes}] of
 # PRs on the public repo whose branch is WORKER/CARD-* (#239; branch
 # rule from wiki/plans/claude2-real-work.md). Read-only. Used by
 # route-cards-to-workers. Repo: PUBLIC_REPO in board.env.
@@ -12,6 +13,12 @@
 # ACTION_REQUIRED, STARTUP_FAILURE; StatusContext state FAILURE,
 # ERROR (the two shapes in statusCheckRollup).
 # pending (#312): true while a check still runs (open PRs only).
+# changes (#340): true when the manager asked for a change after the
+#   head commit: a comment or review newer than the head commit's
+#   committedDate whose text starts with "Manager" or contains
+#   "change" (any case). The manager and workers share one GitHub
+#   account, so GitHub refuses a real request-changes review.
+#   Open PRs only; one gh pr view each. gh error -> false.
 set -u
 if ! [[ $# -eq 2 && $1 =~ ^[a-z0-9]+$ && ${2:-} =~ ^[0-9]+$ ]]; then
   echo "usage: route-prs WORKER CARD" >&2; exit 2
@@ -24,7 +31,8 @@ J=$(${GH:-gh} pr list -R "$R" --state all -L 100 --json "$F") || exit 1
 # J goes on stdin, not argv: one argument is capped at 128 KiB
 # (MAX_ARG_STRLEN, man 2 execve); 14 PRs with ~40 checks hit it.
 printf '%s' "$J" | python3 -I -c '
-import json, sys
+import json, os, subprocess, sys
+from datetime import datetime
 RED_RUN = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
            "STARTUP_FAILURE"}
 def pending(x):
@@ -59,10 +67,32 @@ def fix(x):
     if pending or not red:
         return ""
     return "ci: " + ", ".join(sorted(set(red)))
+def when(t):
+    return datetime.fromisoformat((t or "").replace("Z", "+00:00"))
+def asks(body):
+    b = (body or "").strip()
+    return b.lower().startswith("manager") or "change" in b.lower()
+def changes(x):
+    if x.get("state") != "OPEN":
+        return False
+    try:
+        r = subprocess.run([os.environ.get("GH") or "gh", "pr", "view",
+                            str(x["number"]), "-R", sys.argv[3], "--json",
+                            "comments,reviews,commits"],
+                           capture_output=True, text=True, timeout=60)
+        d = json.loads(r.stdout) if r.returncode == 0 else {}
+        head = when(d["commits"][-1]["committedDate"])
+        return any(asks(m.get("body")) and
+                   when(m.get("createdAt") or m.get("submittedAt")) > head
+                   for m in (d.get("comments") or []) + (d.get("reviews") or []))
+    except (OSError, ValueError, KeyError, IndexError, TypeError,
+            subprocess.SubprocessError):
+        return False
 p = sys.argv[1] + "/" + sys.argv[2] + "-"
 print(json.dumps([{"number": x["number"], "state": x["state"],
                    "url": x["url"], "head": x.get("headRefOid", ""),
-                   "fix": fix(x), "pending": pending(x)}
+                   "fix": fix(x), "pending": pending(x),
+                   "changes": changes(x)}
                   for x in json.load(sys.stdin)
                   if x["headRefName"].startswith(p)]))
-' "$1" "$2"
+' "$1" "$2" "$R"
