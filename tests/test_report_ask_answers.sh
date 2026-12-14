@@ -100,8 +100,8 @@ check "N2 repeats: 4 same-marker asks in 24h" \
 check "N3 typed with buttons 3, other button 1" \
   '[[ "$RA" == *"other 1"* && "$RA" == *"typed+btn 3"* ]]'
 check "N4 why/can you counted" '[[ "$RA" == *"why/can you: 3"* ]]'
-check "N5 test steps: ls and curl, not rn/gsu" \
-  '[[ "$RA" == *"other cmds: 2"* ]]'
+check "N5 commands: rn, ls and curl, not gsu (#440)" \
+  '[[ "$RA" == *"non-gsu cmds: 3"* ]]'
 check "N6 summary fits 38 columns" \
   '[ -z "$(awk "length>38" <<<"$RA")" ]'
 mkdir "$T/bin"

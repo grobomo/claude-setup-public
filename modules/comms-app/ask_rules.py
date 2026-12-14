@@ -110,18 +110,33 @@ def check_marker(marker):
     return bad
 
 
+# #440: the user runs no commands except gsu (tracked, no
+# copy-paste). Anything else: Claude runs it, or wraps it as a gsu step.
+USER_COMMANDS = ("gsu",)
+# A fence whose info string is one of these (or empty) holds commands;
+# ```text / ```diff / ```json ... hold output or diagrams to read
+# (CommonMark info string: https://spec.commonmark.org/0.31.2/#info-string).
+SHELL_INFO = ("", "sh", "bash", "shell", "console", "zsh")
+TEST_STEPS_RX = re.compile(r"(\[[^\]]*\]\s*)?how to test", re.I)
+
+
 def bad_commands(text):
-    """Command lines of a test-steps comment (inside ``` fences or
-    indented 2+ spaces) whose first word is not rn or gsu. Shared by
-    `secretary say` and report-ask-answers (#420)."""
-    out, fence = [], False
+    """Command lines the user would have to run, other than gsu (#440,
+    one rule for `secretary say`/done/remind and report-ask-answers).
+    Command lines: inside ``` fences with no or a shell info string,
+    in any text; and lines indented 2+ spaces in "How to test" texts
+    (steps written as "  cmd", #420). -> list of offending lines."""
+    out, fence, cmd = [], False, False
+    steps = bool(TEST_STEPS_RX.match(text.strip()))
     for line in text.splitlines():
-        if line.strip().startswith("```"):
+        s = line.strip()
+        if s.startswith("```"):
             fence = not fence
+            cmd = fence and s[3:].strip().lower() in SHELL_INFO
             continue
-        if not (fence or re.match(r"^ {2,}\S", line)):
+        if not (cmd or (not fence and steps and re.match(r"^ {2,}\S", line))):
             continue
         w = line.split()[0] if line.split() else ""
-        if w not in ("rn", "gsu"):
+        if w and w not in USER_COMMANDS:
             out.append(" ".join(line.split()))
     return out

@@ -80,5 +80,12 @@ check "E3 6 options -> no Explain first (#420)" '[ "$out" = "question a|b|c|d|e|
 out=$(pk '["[claude] q\n<!-- ask: reply in a comment please -->"]')
 check "E4 free-text hint -> no buttons at all (#420)" '[ "$out" = "question  1/1" ]'
 out=$(python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import ask_rules as r; print("|".join(r.bad_commands("how to test\n  rn x\n```\ngsu y\nls -l\n```\nprose")))' "$ROOT/modules/comms-app")
-check "L1 bad_commands keeps only non rn/gsu lines (#420)" '[ "$out" = "ls -l" ]'
+check "L1 bad_commands keeps only non-gsu lines (#420, #440)" '[ "$out" = "rn x|ls -l" ]'
+bc() { python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import ask_rules as r; print("|".join(r.bad_commands(sys.argv[2])))' "$ROOT/modules/comms-app" "$1"; }
+out=$(bc $'Shipped.\n```bash\ncd ~/x\ngit pull\n```')
+check "L2 any text: a shell fence is checked (#440)" '[ "$out" = "cd ~/x|git pull" ]'
+out=$(bc $'Diagram:\n```text\na -> b\n```\n```diff\n-x\n```')
+check "L3 a text/diff fence is output, not commands (#440)" '[ -z "$out" ]'
+out=$(bc $'Note:\n  - nested item\n  curl x')
+check "L4 indented lines only count in How to test (#440)" '[ -z "$out" ]'
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
