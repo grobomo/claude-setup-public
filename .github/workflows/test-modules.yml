@@ -4,7 +4,7 @@
 name: test-modules
 on:
   push:
-    paths: ["modules/claude/sudo-window/**", "modules/system/updates/**", "modules/system/packages/**", "modules/system/maintenance/**", "modules/claude/continuous-work/**", "modules/hardening/ssh/**", "modules/hardening/openscap/**", "modules/hardening/selinux/**", "modules/wiki-viewer/**", "modules/claude/claude-user/**", "modules/claude/second-claude-user/**", "modules/vps-builder/**", "modules/claude/usage/**", "modules/network/wireguard/**", "modules/network/private-ca/**", "modules/comms-app/**", "modules/monitoring/heartbeat/**", "modules/monitoring/scheduled-jobs/**", "modules/monitoring/ssh-login-alert/**", "modules/monitoring/vpn-login-alert/**", "modules/monitoring/security-digest/**", "modules/monitoring/token-inventory/**", "modules/monitoring/security-guard/**", "modules/claude/install/**", "modules/claude/lock/**", "modules/claude/research/**", "tools/reddit", "tools/cl", "tools/claude-unattended", "modules/backup/config-snapshot/**", "modules/agent-firewall/**", "modules/browsing/**", "modules/l1-support/**", "modules/remote-workers/**", "tools/board", "tools/deploy-main", "tests/test_deploy_main.sh", "tests/test_board.sh", "tests/test_board_rank.sh", "tools/route-cards-to-workers", "tools/route-prs", "tests/test_route_cards_to_workers.sh", "tools/stop-all-claude", "tests/test_stop_all_claude.sh", "tools/route-start", "tools/worker-alarm", "tests/test_worker_alarm.sh", "tools/dispatch-queued-cards", "tests/test_dispatch_queued_cards.sh", "tools/report-l1-dispatch", "tests/test_report_l1_dispatch.sh", "tests/test_route_adapters.sh", "tools/worker_card.py", "tests/test_worker_card.sh", "tools/run-local-tests", "tools/local-tests.conf", "tools/install-shellcheck", "tests/test_install_shellcheck.sh", "tests/test_run_local_tests.sh", "tests/test_no_unsafe_user_verify.sh", "tools/secretary", "tests/test_secretary.sh", "tests/test_secretary_repos.sh", "tests/test_secretary_remind.sh", "tests/test_secretary_say.sh", "tests/test_secretary_reactions.sh", "tests/test_secretary_react.sh", "tests/test_secretary_runs.sh", "tools/github-review-report", "tests/test_github_review_report.sh", "tools/grade-worker-pr", "tools/review-worker-pr", "tests/test_review_worker_pr.sh", "wiki/howto/review-worker-prs.md", "tools/draw-shadow-redo", "tests/test_grade_worker_pr.sh", "tools/run-worker-exam", "tests/test_run_worker_exam.sh", "tools/report-worker-signals", "tests/test_report_worker_signals.sh", "tests/test_service_restart_guard.sh", "tools/check-protected-paths", "tests/test_check_protected_paths.sh", "tools/self-merge-pr", "tests/test_self_merge_pr.sh", ".github/CODEOWNERS", ".github/workflows/test-modules.yml"]
+    paths: ["modules/claude/sudo-window/**", "modules/system/updates/**", "modules/system/packages/**", "modules/system/maintenance/**", "modules/claude/continuous-work/**", "modules/hardening/ssh/**", "modules/hardening/openscap/**", "modules/hardening/selinux/**", "modules/wiki-viewer/**", "modules/claude/claude-user/**", "modules/claude/second-claude-user/**", "modules/vps-builder/**", "modules/claude/usage/**", "modules/network/wireguard/**", "modules/network/private-ca/**", "modules/comms-app/**", "modules/monitoring/heartbeat/**", "modules/monitoring/scheduled-jobs/**", "modules/monitoring/ssh-login-alert/**", "modules/monitoring/vpn-login-alert/**", "modules/monitoring/security-digest/**", "modules/monitoring/token-inventory/**", "modules/monitoring/security-guard/**", "modules/claude/install/**", "modules/claude/lock/**", "modules/claude/research/**", "tools/reddit", "tools/cl", "tools/claude-unattended", "modules/backup/config-snapshot/**", "modules/agent-firewall/**", "modules/browsing/**", "modules/l1-support/**", "modules/remote-workers/**", "tools/board", "tools/deploy-main", "tests/test_deploy_main.sh", "tests/test_board.sh", "tests/test_board_rank.sh", "tools/route-cards-to-workers", "tools/route-prs", "tests/test_route_cards_to_workers.sh", "tools/stop-all-claude", "tests/test_stop_all_claude.sh", "tools/route-start", "tools/worker-alarm", "tests/test_worker_alarm.sh", "tools/dispatch-queued-cards", "tests/test_dispatch_queued_cards.sh", "tools/report-l1-dispatch", "tests/test_report_l1_dispatch.sh", "tests/test_route_adapters.sh", "tools/worker_card.py", "tests/test_worker_card.sh", "tools/run-local-tests", "tools/local-tests.conf", "tools/install-shellcheck", "tests/test_install_shellcheck.sh", "tests/test_run_local_tests.sh", "tests/test_no_unsafe_user_verify.sh", "tools/secretary", "tests/test_secretary.sh", "tests/test_secretary_repos.sh", "tests/test_secretary_remind.sh", "tests/test_secretary_say.sh", "tests/test_secretary_reactions.sh", "tests/test_secretary_react.sh", "tests/test_secretary_runs.sh", "tools/github-review-report", "tests/test_github_review_report.sh", "tools/grade-worker-pr", "tools/review-worker-pr", "tests/test_review_worker_pr.sh", "wiki/howto/review-worker-prs.md", "tools/draw-shadow-redo", "tests/test_grade_worker_pr.sh", "tools/run-worker-exam", "tests/test_run_worker_exam.sh", "tools/report-worker-signals", "tests/test_report_worker_signals.sh", "tests/test_service_restart_guard.sh", "tools/check-protected-paths", "tests/test_check_protected_paths.sh", "tools/self-merge-pr", "tests/test_self_merge_pr.sh", "tools/select-ci-jobs", "tests/test_select_ci_jobs.sh", ".github/CODEOWNERS", ".github/workflows/test-modules.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,36 @@ concurrency:
   group: test-modules-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # #256: run only the jobs a change needs
+  # (tools/select-ci-jobs; fails open).
+  # main and manual runs: everything.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      jobs: ${{ steps.pick.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: pick
+        run: |
+          all() { echo 'jobs=["*"]' >> "$GITHUB_OUTPUT"; exit 0; }
+          [ "$GITHUB_EVENT_NAME" = push ] || all
+          [ "$GITHUB_REF" = refs/heads/main ] && all
+          base=$(git merge-base origin/main HEAD) || all
+          out=$(git diff --name-only --no-renames "$base" HEAD \
+            | python3 tools/select-ci-jobs .github/workflows/test-modules.yml)
+          # Empty or odd output would skip every job: fail open.
+          case "$out" in 'jobs=["'*) ;; *) all ;; esac
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
   shellcheck:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"shellcheck"'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -50,7 +79,7 @@ jobs:
       - run: shellcheck modules/essence-tests/pack-essence-runs-for-local-user.sh modules/essence-tests/tests/test_pack_essence_runs_for_local_user.sh
       - run: bash modules/essence-tests/tests/test_pack_essence_runs_for_local_user.sh
       - run: for t in modules/claude/usage/tests/*.sh; do bash "$t" || exit 1; done
-      - run: shellcheck tests/test_board.sh tests/test_grade_worker_pr.sh tests/test_review_worker_pr.sh tests/test_draw_shadow_redo.sh tests/test_board_rank.sh tests/test_route_cards_to_workers.sh tools/route-prs tests/test_run_local_tests.sh tests/test_no_unsafe_user_verify.sh tests/test_secretary.sh tests/test_secretary_repos.sh tests/test_secretary_remind.sh tests/test_secretary_say.sh tests/test_secretary_reactions.sh tests/test_secretary_react.sh tests/test_secretary_runs.sh tests/test_github_review_report.sh tests/test_run_worker_exam.sh tools/run-worker-exam tests/test_report_worker_signals.sh tools/report-worker-signals tests/test_service_restart_guard.sh tests/test_stop_all_claude.sh tests/test_worker_card.sh tests/test_dispatch_queued_cards.sh tests/test_report_l1_dispatch.sh tests/test_worker_alarm.sh tests/test_check_protected_paths.sh tests/test_self_merge_pr.sh
+      - run: shellcheck tests/test_board.sh tests/test_grade_worker_pr.sh tests/test_review_worker_pr.sh tests/test_draw_shadow_redo.sh tests/test_board_rank.sh tests/test_route_cards_to_workers.sh tools/route-prs tests/test_run_local_tests.sh tests/test_no_unsafe_user_verify.sh tests/test_secretary.sh tests/test_secretary_repos.sh tests/test_secretary_remind.sh tests/test_secretary_say.sh tests/test_secretary_reactions.sh tests/test_secretary_react.sh tests/test_secretary_runs.sh tests/test_github_review_report.sh tests/test_run_worker_exam.sh tools/run-worker-exam tests/test_report_worker_signals.sh tools/report-worker-signals tests/test_service_restart_guard.sh tests/test_stop_all_claude.sh tests/test_worker_card.sh tests/test_dispatch_queued_cards.sh tests/test_report_l1_dispatch.sh tests/test_worker_alarm.sh tests/test_check_protected_paths.sh tests/test_self_merge_pr.sh tests/test_select_ci_jobs.sh
       - run: shellcheck modules/monitoring/heartbeat/*.sh modules/monitoring/heartbeat/tests/*.sh
       - run: shellcheck modules/claude/install/*.sh modules/claude/install/tests/*.sh
       - run: shellcheck modules/claude/research/*.sh modules/claude/research/tests/*.sh tools/reddit
@@ -61,6 +90,12 @@ jobs:
       - run: shellcheck modules/backup/config-snapshot/*.sh modules/backup/config-snapshot/tests/*.sh
 
   updates:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"updates"'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -82,6 +117,12 @@ jobs:
         run: sh modules/system/updates/tests/test_apply_system_updates.sh
 
   continuous-work:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"continuous-work"'))
     runs-on: ubuntu-latest
     timeout-minutes: 10  # 4.5 min on main (#305)
     steps:
@@ -100,6 +141,7 @@ jobs:
       - run: bash tests/test_report_worker_signals.sh
       - run: bash tests/test_check_protected_paths.sh
       - run: bash tests/test_self_merge_pr.sh
+      - run: bash tests/test_select_ci_jobs.sh
       - run: bash tests/test_service_restart_guard.sh
       - run: bash tests/test_run_local_tests.sh
       - run: bash tests/test_no_unsafe_user_verify.sh
@@ -116,6 +158,12 @@ jobs:
       - run: bash tests/test_worker_card.sh
 
   agent-firewall:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"agent-firewall"'))
     # offline: fake gh/claude/secretary; python3 is on the runner
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -128,6 +176,12 @@ jobs:
       - run: bash modules/l1-support/tests/test_triage_issue_with_l1.sh
 
   browsing:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"browsing"'))
     # offline: fake podman/browser; no container is started
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -139,6 +193,12 @@ jobs:
       - run: sh modules/browsing/tests/test_input_browser.sh
 
   ssh:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"ssh"'))
     # alma: systemd-less, no login log (confirm-by-hand path);
     # alpine: busybox syslogd (login-log path), sshd without GSSAPI.
     strategy:
@@ -162,6 +222,12 @@ jobs:
       - run: bash tests/test_enable_ssh_key_only_login.sh
 
   packages:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"packages"'))
     # installs real packages: a throwaway container. No x86_64_v2 image
     # exists (Docker Hub, 2026-12-07), so altarch=1 forces this server's
     # path (AlmaLinux EPEL rebuild) on the normal image.
@@ -176,6 +242,12 @@ jobs:
       - run: docker run --rm -e FORCE_ALTARCH=${{ matrix.altarch }} -v "$PWD:/w" -w /w almalinux:10.2 sh modules/system/packages/tests/test_install_dev_tools.sh
 
   podman-man-pages:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"podman-man-pages"'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -183,6 +255,12 @@ jobs:
       - run: docker run --rm -v "$PWD:/w" -w /w almalinux:10.2 sh modules/system/packages/tests/test_install_podman_and_man_pages.sh
 
   maintenance:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"maintenance"'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -190,6 +268,12 @@ jobs:
       - run: docker run --rm -v "$PWD:/w" -w /w almalinux:10.2 sh -c 'dnf -y -q install util-linux shadow-utils >/dev/null && sh modules/system/maintenance/tests/test_run_maintenance.sh'
 
   openscap:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"openscap"'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Note: with the reference server's limits (--memory 450m --memory-swap 962m) the full
@@ -201,6 +285,12 @@ jobs:
       - run: sh modules/hardening/openscap/tests/test_scan_cis_compliance.sh
 
   selinux:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"selinux"'))
     # fake SELinux tools + a config copy: tests the logic only (CI
     # cannot run SELinux; the real test is the server, plans/selinux.md)
     runs-on: ubuntu-latest
@@ -215,6 +305,12 @@ jobs:
       - run: sh modules/hardening/selinux/tests/test_set_selinux_mode.sh
 
   wiki-viewer:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"wiki-viewer"'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     container: almalinux:10
@@ -225,6 +321,12 @@ jobs:
       - run: python3 -I modules/wiki-viewer/render-wiki-as-html.py wiki /tmp/out
 
   claude-user:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"claude-user"'))
     # creates accounts: only in throwaway containers, as root
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -244,6 +346,12 @@ jobs:
       - run: sh modules/claude/second-claude-user/tests/test_login_claude_with_setup_token.sh
 
   vps-claude-ro-user:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"vps-claude-ro-user"'))
     # ansible role makes accounts: throwaway containers only (#68)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -267,6 +375,12 @@ jobs:
       - run: sh modules/vps-builder/tests/test_log_role_vars.sh
 
   log-forwarding-e2e:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"log-forwarding-e2e"'))
     # privileged systemd containers on a throwaway runner (#68)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -296,6 +410,12 @@ jobs:
           grep -q "^FAIL  8 " out.txt && grep -q "^FAIL  9 " out.txt
 
   sudo-window:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"sudo-window"'))
     # needs root + systemd + journald: a throwaway VM, never a real server
     runs-on: ubuntu-latest
     timeout-minutes: 20   # 7-10 min in Dec 2026; 10 cut a passing run (79bd698)
@@ -333,6 +453,12 @@ jobs:
       - run: sudo CI=true CSW_PART=${{ matrix.part }} bash modules/claude/sudo-window/tests/test_claude_sudo_window.sh
 
   heartbeat:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"heartbeat"'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -341,6 +467,12 @@ jobs:
       - run: bash modules/monitoring/scheduled-jobs/tests/test_list_scheduled_jobs.sh
 
   ssh-login-alert:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"ssh-login-alert"'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -350,6 +482,12 @@ jobs:
       - run: bash modules/monitoring/ssh-login-alert/tests/test_ssh_login_alert.sh
 
   vpn-login-alert:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"vpn-login-alert"'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -366,6 +504,12 @@ jobs:
       - run: bash modules/monitoring/token-inventory/tests/test_make_token_audit_rules.sh
 
   secretary:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"secretary"'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -383,6 +527,12 @@ jobs:
       - run: sh tests/test_draw_shadow_redo.sh
 
   claude-install:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"claude-install"'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -401,6 +551,12 @@ jobs:
       - run: bash modules/claude/install/tests/test_check_claude_code_daily.sh
 
   config-snapshot:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"config-snapshot"'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -418,6 +574,12 @@ jobs:
       - run: bash modules/backup/config-snapshot/tests/test_restore_personal_configs.sh
 
   remote-workers:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (needs.changes.result != 'success' ||
+      contains(needs.changes.outputs.jobs, '"*"') ||
+      contains(needs.changes.outputs.jobs, '"remote-workers"'))
     # adds users, a sudoers rule and an sshd: throwaway container (#337)
     runs-on: ubuntu-latest
     timeout-minutes: 10

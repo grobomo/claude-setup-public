@@ -135,6 +135,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0057 gsu per worker: one run, one account, one lock (#291)](decisions/0057-gsu-per-worker.md) -- proposed
 - [0059 Protect main with a ruleset: no delete, no force push (#354)](decisions/0059-protect-main-ruleset.md) -- accepted
 - [0060 Copy only sshd Accepted lines for the login alert (#370)](decisions/0060-sshd-accepted-copy.md) -- proposed
+- [0061 Run only the test-modules jobs a change needs (#256)](decisions/0061-per-job-ci-path-filters.md) -- accepted
 - [0058 one shellcheck version: CI pinned to the server's EPEL release (#329)](decisions/0058-one-shellcheck-version.md)
 - [0056 Retire tools/ship; PRs only (#287)](decisions/0056-retire-tools-ship.md) -- accepted
 
