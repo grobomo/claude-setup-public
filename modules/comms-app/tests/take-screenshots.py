@@ -1911,6 +1911,52 @@ def newform_close(browser):
         fail("#269 X did not close the new issue form")
     ctx.close()
 
+def newform_close_matrix(browser):
+    """#281: the X of the new issue form must be tappable from every
+    way in (list "+", list "?" -> feedback, issue open + "?"), at
+    normal and big text, on small and short screens (#269 only
+    covered one path). Each corner area must hit the X, the X must
+    lie fully on screen, and a tap closes the form."""
+    sizes = [("390x844", 390, 844), ("320x568", 320, 568),
+             ("844x390", 844, 390), ("390x420", 390, 420)]
+    for tsz in ("17", "27"):
+        for sname, w, h in sizes:
+            for way in ("plus", "listq", "issueq"):
+                tag = f"{way} text{tsz} {sname}"
+                ctx = browser.new_context(viewport={"width": w, "height": h},
+                                          locale="en-US",
+                                          timezone_id="America/Chicago")
+                ctx.add_init_script(
+                    f"localStorage.setItem('textsize','{tsz}')")
+                page = ctx.new_page()
+                page.on("pageerror", lambda e: errors.append(f"281: {e}"))
+                page.goto(base + "/")
+                if way == "plus":
+                    page.click("#new")
+                else:
+                    if way == "issueq":
+                        page.click("#list li:not(.grp):has-text('needs you')")
+                        page.wait_for_selector("#modal", state="visible")
+                    page.click("#help"); page.click("#hfeed")
+                page.wait_for_selector("#newmodal", state="visible")
+                page.wait_for_timeout(100)
+                res = page.evaluate("""()=>{var x=document.getElementById('newclose'),
+                  r=x.getBoundingClientRect(),o=[];
+                  [[.2,.2],[.8,.2],[.5,.5],[.2,.8],[.8,.8]].forEach(function(p){
+                    var e=document.elementFromPoint(r.left+p[0]*r.width,
+                      r.top+p[1]*r.height);
+                    o.push(e&&x.contains(e)?'x':(e?(e.id||e.tagName):'none'))});
+                  return {hits:o,on:r.top>=0&&r.left>=0&&
+                    r.bottom<=innerHeight&&r.right<=innerWidth,
+                    r:[r.left,r.top,r.right,r.bottom]}}""")
+                if any(x != "x" for x in res["hits"]) or not res["on"]:
+                    snap_page(page, "24-newform-close-281")
+                    fail(f"#281 new issue X hidden ({tag}): {res}")
+                page.click("#newclose", timeout=5000)
+                if not page.is_hidden("#newmodal"):
+                    fail(f"#281 X did not close the form ({tag})")
+                ctx.close()
+
 def focus_handoff(browser):
     """#282: Focus on the issue page. A held tap shows "Focused" at
     once (#145) and is undone on a server error; a real tap sets the
@@ -2000,6 +2046,10 @@ with sync_playwright() as p:
         newform_close(browser)
     except Exception as e:
         fail(f"#269: stopped: {str(e)[:400]}")
+    try:
+        newform_close_matrix(browser)
+    except Exception as e:
+        fail(f"#281: stopped: {str(e)[:400]}")
     try:
         focus_handoff(browser)
     except Exception as e:
