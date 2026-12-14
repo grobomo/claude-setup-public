@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v12
+# claude-sudo-window.sh v13
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -12,6 +12,7 @@
 #   sudo /usr/local/sbin/claude-sudo-window grant [MINUTES]   (default 5, max 60)
 # Commands:
 #   install  boot-cleanup unit (removes a leftover grant at boot)
+#   grant [ACCOUNT] [MINUTES]  (v13, #292: ACCOUNT = a worker)
 #   grant    show Claude's sudo plan, ask "yes", run the plan's gsu-run
 #            steps (v4), then allow passwordless sudo for the user for
 #            MINUTES (only if the plan has "$ sudo" lines), schedule
@@ -66,7 +67,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v11
+VER=v13
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -111,6 +112,16 @@ planuser() { sed -n 's/^PLANUSER=//p' "$CONF" 2>/dev/null | head -n 1; }
 user_of() { p=$(planuser); [ -n "$p" ] && { echo "$p"; return; }
   sed -n 's/^USER=//p' "$CONF" 2>/dev/null | head -n 1; }
 
+# v13 (#292, decision 0057): WORKERS= in the conf lists worker accounts
+# (claude2 ...). Only root's conf names an account; a caller or a plan
+# never can. A worker gets gsu-run steps only (no sudo, no window).
+workers() { sed -n 's/^WORKERS=//p' "$CONF" 2>/dev/null | head -n 1; }
+is_worker() { for w in $(workers); do [ "$w" = "$1" ] && return 0; done; return 1; }
+valid_account() {
+  printf '%s\n' "$1" | grep -qxE '[a-z_][a-z0-9_-]{0,31}' && id -u "$1" >/dev/null 2>&1 \
+    && [ "$(id -u "$1")" != 0 ] && [ "$1" != "$(sed -n 's/^USER=//p' "$CONF" | head -n 1)" ]
+}
+
 expire() {
   why=$1
   [ -e "$SUDOERS" ] || [ -e "$OPEN" ] || { echo "no window open"; return 0; }
@@ -153,10 +164,12 @@ run_one() {
   if [ "$PRIV" = ask ]; then set -- "$@" script -q -e -f -a -O "$log" -c "$3"
   else set -- "$@" sh -c "$3"; fi
   shift 3
-  if [ "$PRIV" = yes ]; then setsid "$@" < /dev/null & pid=$!
-  elif [ "$PRIV" = ask ]; then setsid "$@" <&4 & pid=$!
-  else setsid "$@" < /dev/null >> "$log" 2>&1 & pid=$!
-    tail -c +"$off" -f --pid="$pid" "$log" & tp=$!; fi
+  # v13: 9>&- = a step (or a process it leaves behind) must not
+  # inherit the run lock (fd 9), or it would block the next gsu run.
+  if [ "$PRIV" = yes ]; then setsid "$@" < /dev/null 9>&- & pid=$!
+  elif [ "$PRIV" = ask ]; then setsid "$@" <&4 9>&- & pid=$!
+  else setsid "$@" < /dev/null >> "$log" 2>&1 9>&- & pid=$!
+    tail -c +"$off" -f --pid="$pid" "$log" 9>&- & tp=$!; fi
   t=0
   while kill -0 "$pid" 2>/dev/null; do
     if stop_asked; then why=stopped; elif [ "$t" -ge "$lim" ]; then why="time limit"; fi
@@ -264,7 +277,9 @@ planned_by_gsu_file() {
 
 audit() {
   set +e   # an audit must finish even if one check fails
-  ts=$1; start=$2; why=$3; D=$LOGROOT/$ts; U=$(user_of); A=$D/audit.md
+  ts=$1; start=$2; why=$3; D=$LOGROOT/$ts; A=$D/audit.md
+  # v13: the account is the one root wrote at the grant, not plan text
+  U=$(cat "$D/account" 2>/dev/null || true); [ -n "$U" ] || U=$(user_of)
   # every command sudo logged for the user since the grant
   # #316: runs as a worker user (claude2..claude9, via as-worker and
   # the router's sudoers.d/claude-as-* rules, allowed outside windows
@@ -287,6 +302,7 @@ audit() {
   unplanned=$(base < "$D/sudo-commands.txt" | grep -vxF -f "$D/planned.txt" || true)
   {
     echo "# gsu run audit ($ts, closed: $why)"
+    echo "account: $U"
     echo
     echo "## Commands run with sudo ($(wc -l < "$D/sudo-commands.txt"))"
     echo "    (not listed: ${workers:-0} worker runs, sudo -u claude2..9, #316)"
@@ -337,7 +353,7 @@ audit() {
   as_user mkdir -p "$S"
   if [ -n "$unplanned" ] || grep -q "CHANGED:" "$A"; then
     # shellcheck disable=SC2016  # $1 expands in the user's shell
-    echo "$(date '+%F %T %Z'): gsu run $ts: unplanned commands or sensitive changes. See $S/sudo-audit-latest.md" \
+    echo "$(date '+%F %T %Z'): gsu run $ts ($U): unplanned commands or sensitive changes. See $S/sudo-audit-latest.md" \
       | as_user sh -c 'cat > "$1"' _ "$S/ALERT-sudo-window"
   fi
   # one file per window, for the GitHub record (post-sudo-audits-to-github.sh)
@@ -347,6 +363,20 @@ audit() {
   # written last: its presence means "audit finished"
   # shellcheck disable=SC2016  # $1 expands in the user's shell
   as_user sh -c 'cat > "$1.tmp" && mv -f "$1.tmp" "$1"' _ "$S/sudo-audit-latest.md" < "$A"
+  # v13: a worker's run is also copied to the manager account (PLANUSER),
+  # who reads every audit (decision 0052). The ALERT goes there too.
+  M=$(planuser)
+  if [ -n "$M" ] && [ "$M" != "$U" ] && id -u "$M" >/dev/null 2>&1; then
+    MS=$(getent passwd "$M" | cut -d: -f6)/.local/state/claude-setup
+    runuser -u "$M" -- mkdir -p "$MS/sudo-audits"
+    # shellcheck disable=SC2016  # $1 expands in the manager's shell
+    runuser -u "$M" -- sh -c 'cat > "$1.tmp" && mv -f "$1.tmp" "$1"' _ "$MS/sudo-audits/$ts-$U.md" < "$A"
+    if [ -n "$unplanned" ] || grep -q "CHANGED:" "$A"; then
+      # shellcheck disable=SC2016  # $1 expands in the manager's shell
+      echo "$(date '+%F %T %Z'): gsu run $ts by $U: unplanned commands or sensitive changes. See $MS/sudo-audits/$ts-$U.md" \
+        | runuser -u "$M" -- sh -c 'cat > "$1"' _ "$MS/ALERT-sudo-window"
+    fi
+  fi
   logger -t "$NAME" "audit written: $A (unplanned: $(printf '%s' "$unplanned" | grep -c . || true))"
 }
 
@@ -357,13 +387,22 @@ case "$CMD" in
       fail "Run as: sudo $NAME install" "(from your normal user)."
     fi
     PU=${2:-}   # optional: Claude's own account (#8)
+    shift; [ $# -eq 0 ] || shift   # v13: the rest are worker accounts (#292)
+    for w in "$@"; do
+      [ -n "$PU" ] || fail "Workers need Claude's own account first:" "install PLANUSER WORKER..."
+      printf '%s\n' "$w" | grep -qxE '[a-z_][a-z0-9_-]{0,31}' || fail "Bad user name: $w"
+      id -u "$w" >/dev/null 2>&1 || fail "No such user: $w"
+      if [ "$(id -u "$w")" = 0 ] || [ "$w" = "$U" ] || [ "$w" = "$PU" ]; then fail "A worker must not be" "root, $U or $PU."; fi
+    done
     if [ -n "$PU" ]; then
       printf '%s\n' "$PU" | grep -qxE '[a-z_][a-z0-9_-]{0,31}' || fail "Bad user name: $PU"
       id -u "$PU" >/dev/null 2>&1 || fail "No such user: $PU"
       if [ "$(id -u "$PU")" = 0 ] || [ "$PU" = "$U" ]; then fail "Claude's user must not be" "root or $U."; fi
     fi
-    { echo "USER=$U"; [ -z "$PU" ] || echo "PLANUSER=$PU"; } > "$CONF"; chmod 644 "$CONF"
-    mkdir -p "$LOGROOT"; chmod 750 "$LOGROOT"
+    { echo "USER=$U"; [ -z "$PU" ] || echo "PLANUSER=$PU"
+      [ $# -eq 0 ] || echo "WORKERS=$*"; } > "$CONF"; chmod 644 "$CONF"
+    # v13: 711 = enter, no listing; only run dirs carry an account group
+    mkdir -p "$LOGROOT"; chown root:root "$LOGROOT"; chmod 711 "$LOGROOT"
     cat > "$UNIT" <<UNITEOF
 [Unit]
 Description=Remove a leftover Claude gsu run at boot (and audit it)
@@ -377,13 +416,27 @@ ExecStart=/usr/local/sbin/$NAME expire boot
 WantedBy=multi-user.target
 UNITEOF
     systemctl daemon-reload; systemctl enable "$(basename "$UNIT")" >/dev/null 2>&1
-    box "INSTALLED $VER" "user: $U" "Claude's user: ${PU:-(same)}" "boot cleanup: $(systemctl is-enabled "$(basename "$UNIT")")"
+    box "INSTALLED $VER" "user: $U" "Claude's user: ${PU:-(same)}" "workers: ${*:-(none)}" "boot cleanup: $(systemctl is-enabled "$(basename "$UNIT")")"
     ;;
   grant)
     U=$(user_of); [ -n "$U" ] || fail "Not installed. Run:" "sudo $NAME install"
+    # v13 (#292): grant [ACCOUNT] [MINUTES]. A number is never an
+    # account name, so the two forms cannot be mixed up.
+    case "${2:-}" in
+      ''|[0-9]*) ;;
+      *) if ! { valid_account "$2" && { is_worker "$2" || [ "$2" = "$(planuser)" ]; }; }; then
+           fail "Unknown account: $2" "(not PLANUSER or in WORKERS= of $CONF)"
+         fi
+         U=$2; shift ;;
+    esac
     MIN=${2:-5}
     case "$MIN" in [1-9]|[1-5][0-9]|60) ;; *) fail "MINUTES must be 1-60.";; esac
     [ ! -e "$SUDOERS" ] || fail "A window is already open." "sudo $NAME status"
+    # v13: one run at a time (plan, yes, steps, audit). flock dies with
+    # the process, so a crash leaves no stale lock.
+    mkdir -p "$LOGROOT"; chown root:root "$LOGROOT"; chmod 711 "$LOGROOT"
+    exec 9>"$LOGROOT/lock"; chmod 600 "$LOGROOT/lock"
+    flock -n 9 || fail "Another gsu run is in progress." "Wait for it, then try again."
     H=$(getent passwd "$U" | cut -d: -f6); PLAN=$H/.local/state/claude-setup/sudo-plan.md
     # One copy, read as the user, printable ASCII only (a plan must not
     # hide text with control codes). It is what is shown AND what runs.
@@ -396,7 +449,7 @@ UNITEOF
       | tr -cd '\11\12\40-\176' > "$P" || true
     [ -s "$P" ] || fail "No sudo plan from Claude:" "$PLAN"
     nsudo=$(grep -c '^\$ sudo ' "$P" || true)
-    [ -z "$(planuser)" ] || [ "$nsudo" -eq 0 ] || fail "Claude's own user gets no" "sudo (decision 0030, gsu runs only):" "plan must use gsu-run lines."
+    { [ -z "$(planuser)" ] && ! is_worker "$U"; } || [ "$nsudo" -eq 0 ] || fail "Claude's own user gets no" "sudo (decision 0030, gsu runs only):" "plan must use gsu-run lines."
     nrun=$(grep -c '^\$ gsu-\(run\|run-private\|ask\|check\|if-ok\|if-fail\) ' "$P" || true)
     # v6: gsu-limit must be a plain number 1-120 (it reaches shell
     # arithmetic); gsu-if-* needs a gsu-check above it.
@@ -411,8 +464,11 @@ UNITEOF
     # the same plan again is refused, even if a step failed last time.
     USED=$LOGROOT/used-plans
     h=$(sha256sum "$P" | cut -d' ' -f1)
-    if [ -f "$USED" ] && grep -q "^$h " "$USED"; then
-      when=$(grep "^$h " "$USED" | tail -n 1 | cut -d' ' -f2)
+    # v13: a row is "HASH TS ACCOUNT". The same plan text from another
+    # account is a different run; an old row with no account blocks all.
+    seen() { [ -f "$USED" ] && awk -v h="$h" -v u="$U" '$1 == h && (NF < 3 || $3 == u) { f = 1 } END { exit !f }' "$USED"; }
+    if seen; then
+      when=$(awk -v h="$h" '$1 == h { t = $2 } END { print t }' "$USED")
       fail "This plan already ran" "(window $when)." "Ask Claude for a new plan."
     fi
     # v9 (#106): pin each "$ gsu-file NAME SHA256 PATH" now, before
@@ -441,7 +497,7 @@ UNITEOF
       fl="$fl
  file $2: sha256 OK, $(wc -c < "$W/files/$2") bytes"
     done < "$W/filelines"
-    box "CLAUDE'S SUDO PLAN" "(read it all; only these" "commands should run)"
+    box "CLAUDE'S SUDO PLAN" "account: $U" "(read it all; only these" "commands should run)"
     cat "$P"
     [ -z "$fl" ] || { echo; echo "Pinned files (steps use \$GSU_FILES/NAME):$fl"; }
     q="Open a $MIN-minute window for $U?"
@@ -457,12 +513,22 @@ UNITEOF
     ts=$(date +%Y%m%d-%H%M%S); start=$(date +%s); D=$LOGROOT/$ts
     # v6: Claude's group may READ the log live (watch), never write:
     # dirs root-owned 750 root:GROUP, files root-owned. used-plans: 600.
-    G=$(id -gn "$U"); chgrp "$G" "$LOGROOT"; chmod 750 "$LOGROOT"
+    # v13: the log root stays root:root 711 (set above); the account's
+    # group is on its own run dir only, so a worker reads only its run.
+    G=$(id -gn "$U")
     mkdir -p "$D"; chgrp "$G" "$D"; chmod 750 "$D"; cp "$P" "$D/plan.md"; touch "$D/start.stamp" "$D/run.log"
+    echo "$U" > "$D/account"; chmod 644 "$D/account"
     chmod 644 "$D/plan.md" "$D/run.log"
     cp -r "$W/files" "$D/files"; chgrp "$G" "$D/files"; chmod 750 "$D/files"
     find "$D/files" -type f -exec chmod 644 {} +
-    echo "$h $ts" >> "$USED"; chmod 600 "$USED"
+    echo "$h $ts $U" >> "$USED"; chmod 600 "$USED"
+    # v13: the manager account (PLANUSER) may read a worker's run dir
+    # (one ACL per run dir, not a shared group: workers must not read
+    # each other's plans). Missing setfacl: the audit copy still goes.
+    M=$(planuser)
+    if [ -n "$M" ] && [ "$M" != "$U" ]; then
+      setfacl -m "u:$M:rX" "$D" "$D/files" 2>/dev/null || :
+    fi
     if [ "$nrun" -gt 0 ]; then
       logger -t "$NAME" "gsu-run: $nrun step(s) for $U, plan $D/plan.md"
       src=0; run_steps "$D" || src=$?

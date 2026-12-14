@@ -84,6 +84,20 @@ How a window works:
 Full logs: /var/log/claude-sudo-window/<time>/ (root-owned; v6:
 Claude's group may read new ones; used-plans stays root only).
 
+Workers (v13, #292, decision 0057, plan gsu-per-worker): root's
+config may list worker accounts (`sudo claude-sudo-window install
+PLANUSER WORKER...`). `claude-sudo-window grant ACCOUNT [MIN]` runs
+that account's plan (ACCOUNT = PLANUSER or a listed worker; a number
+is minutes, never an account). A worker plan may have gsu-run steps
+only: `$ sudo` lines are refused, so no worker window or sudoers rule
+exists. One `flock` lock = one run at a time. Run dir has an `account`
+file; used-plans rows are `HASH TS ACCOUNT`; the log root is root 711
+(only each run dir carries its account's group); a worker run is also
+copied to PLANUSER's sudo-audits/TS-ACCOUNT.md (and its ALERT), with
+an ACL on the run dir. Not yet (5b part 2): `pending` list, the gsu
+shell wrapper taking an account, watcher/retire per account. Tests:
+tests/test_gsu_per_worker.sh (no root, user namespace).
+
 Asking for gsu on GitHub (claude-comms#8, 2026-12-08): the ask
 marker's first button means "done", so the user runs gsu, then taps
 once: `<!-- ask: gsu done|wait|problem -->`. Not "ok, gsu now": that
