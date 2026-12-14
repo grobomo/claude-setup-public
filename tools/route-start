@@ -30,8 +30,9 @@ STATE/routes/CARD.out; the router reads it when the pid is gone.
 
 --wake PR_URL (#437): the worker's run ended and a gsu/deploy step
 finished on its card. The same PR checks, then a short run whose
-prompt carries the held run items (secretary answers WORKER, which
-closes them), fenced as data.
+prompt carries the held run items of this card only, fenced as data
+(#443: secretary answers WORKER --card N --peek; the items are
+closed only after the run has started, so a failed start loses none).
 
 --fix PR_URL (plan step 3a): the same checks, then a fix run on the
 worker's own open PR: rebase a conflict or fix red checks, push
@@ -284,18 +285,43 @@ def own_pr(worker, n, url, flag="--fix"):
     return pr, head
 
 
-def wake_prompt(worker, n, url):
-    """#437: the wake prompt with the held run items (closes them), or die."""
-    pr, head = own_pr(worker, n, url, "--wake")
+def secretary(*args):
     sec = os.environ.get("ROUTE_SECRETARY_CMD") or os.path.join(HERE, "secretary")
-    r = subprocess.run(shlex.split(sec) + ["answers", worker], capture_output=True,
-                       text=True, timeout=60)
+    return subprocess.run(shlex.split(sec) + list(args), capture_output=True,
+                          text=True, timeout=60)
+
+
+def wake_prompt(worker, n, url):
+    """#437, #443: (wake prompt, held item ids) for card n only. Nothing
+    is closed here: close_held does it once the run has started."""
+    pr, head = own_pr(worker, n, url, "--wake")
+    r = secretary("answers", worker, "--card", n, "--peek")
     if r.returncode:
         die(f"--wake: secretary answers failed: {r.stderr.strip()[:200]}", 1)
+    body, _, last = r.stdout.rstrip("\n").rpartition("\n")
+    if re.fullmatch(r"ITEMS [0-9,]*", last):
+        ids = last[6:]
+    else:  # no ITEMS line: the whole output is the text
+        body, ids = r.stdout, ""
     tag = "DATA-" + secrets.token_hex(8)
-    items = r.stdout.replace(tag, "")
+    items = body.replace(tag, "")
     return (WAKE_RULES.format(worker=worker, n=n, pr=pr, branch=head, tag=tag)
-            + f"\n{tag} begin\n{items}\n{tag} end\n")
+            + f"\n{tag} begin\n{items}\n{tag} end\n"), ids
+
+
+def close_held(worker, n, ids):
+    """#443: the run started: close the items it was given. A failure
+    only warns: the items stay open and the next wake gives them again
+    (twice is better than lost)."""
+    if not ids:
+        return
+    try:
+        r = secretary("answers", worker, "--card", n, "--close", ids)
+        bad = r.returncode and r.stderr.strip()[:200]
+    except (OSError, subprocess.SubprocessError) as e:
+        bad = str(e)[:200]
+    if bad:
+        print(f"route-start: could not close held items {ids}: {bad}", file=sys.stderr)
 
 
 def fix_prompt(worker, n, url):
@@ -365,7 +391,13 @@ def main(a):
     why = worker_card.refusal(issue, owner)
     if why:  # checked again at start: later edits, hand-added labels
         die(f"#{n} not for a worker: {why}")
-    text = ((wake_prompt if mode == "--wake" else fix_prompt)(worker, n, fix)) if fix else build_prompt(worker, n, issue, plan, saved_branch(worker, n))
+    held_ids = ""
+    if fix and mode == "--wake":
+        text, held_ids = wake_prompt(worker, n, fix)
+    elif fix:
+        text = fix_prompt(worker, n, fix)
+    else:
+        text = build_prompt(worker, n, issue, plan, saved_branch(worker, n))
     out = os.environ.get("ROUTE_OUT") or os.path.join(STATE, "routes")
     os.makedirs(out, mode=0o700, exist_ok=True)
     # #290: a sensitive word is a hint, not a refusal (0052): N.hint
@@ -381,6 +413,8 @@ def main(a):
         os.remove(hf)
     if os.environ.get("ROUTE_PROMPT_ONLY") == "1":  # remote worker (#356): the
         sys.stdout.write(text)  # router pipes this to worker-ctl start
+        sys.stdout.flush()
+        close_held(worker, n, held_ids)
         return 0
     pf = os.path.join(out, f"{n}.prompt")
     fd = os.open(pf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -411,6 +445,7 @@ def main(a):
     except (OSError, ValueError, IndexError):
         p.kill()
         die(f"cannot read start time of pid {p.pid}", 1)
+    close_held(worker, n, held_ids)
     print(p.pid, st)
     return 0
 
