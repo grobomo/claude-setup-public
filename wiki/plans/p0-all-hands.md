@@ -36,11 +36,18 @@ The user wants "all hands on deck": tap once, everyone drops their card and work
 
 ## Steps (one PR each, worker-ok, in this order)
 
-1. Router + route-start: STATE/P0 gate (behind a missing file = no change), the stop pass before the limits check, move-to-Queued on stop, `p0-of-N` filter, release files, stale FLAG, WIP-branch resume in route-start. Tests in `test_route_cards_to_workers.sh` with fake workers.
+1. (built, #382) Router + route-start: STATE/P0 gate (behind a missing file = no change), the stop pass before the limits check, move-to-Queued on stop, `p0-of-N` filter, release files, stale FLAG, WIP-branch resume in route-start. Tests in `test_route_cards_to_workers.sh` with fake workers.
 2. Server + secretary: `/api/p0`, STATE/P0 JSON with old priority, old-P0 swap, `p0` in `LOCAL_KINDS` and the prio-0 tuple of tools/secretary. Keep `/api/focus` for now. Tests.
 3. App UI: P0 header button, pick mode, darken, label, red bar; remove the Focus button, then the `/api/focus` route and the `focus` kind in the same PR. Read wiki/ux-principles.md first. Screenshots at phone width.
 4. Manager prompt + Stop hook: the p0 item tells the manager how to split, label, release and end. Stop hook: while P0 is set, only the P0 card and `p0-of-N` cards count as next work (needs the label from step 1).
 5. Docs: README and howto; mark Focus (#282) superseded in its plan.
+
+### Step 1 as built (#382)
+
+- STATE/P0 is read with one rule: missing file = today's behaviour; a file that is not JSON with a `card` number is ignored with a warning (never stops everyone on garbage).
+- A `p0-of-N` label counts only when N is the current P0 card, so a label left from an older P0 does not pull workers.
+- Stale check needs an update time: `tools/board cards-json` now also emits `updated` (the project item's `updatedAt`). The check uses the newest of that over the P0 card and its sub-issues, and the `when` field of STATE/P0 (epoch or ISO). Limit: project item `updatedAt` may not move on a plain comment. One flag (kind `p0-stale`), once per P0 (marker file STATE/P0-stale).
+- Resume looks up the branch with `gh api .../matching-refs/heads/WORKER/CARD-` (same worker only, first by name, plain names only); a failed lookup means a fresh start.
 
 ## Decided open points
 

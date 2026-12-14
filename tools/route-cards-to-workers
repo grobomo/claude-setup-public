@@ -58,6 +58,20 @@ exits quietly, flock):
    minutes goes into the heartbeat key "untriaged"; the manager's
    Stop hook then blocks until it is triaged (worker-ok, or an
    owner such as claude). First-seen times: STATE/untriaged-seen.json.
+5. #382 (plan: wiki/plans/p0-all-hands.md): while the file STATE/P0
+   exists (JSON {"card": N, ...}; read once per tick; missing = none
+   of this applies), everything below happens, in this order:
+   - the P0 stop pass runs right after step 1 and BEFORE the limits
+     check (stopping is cheap): each running worker on a card that is
+     not N, not labelled p0-of-N, and whose worker has no file
+     STATE/P0-release/NAME, is saved, stopped, freed, and its card
+     moved back to Queued. A worker on N or a p0-of-N card is never
+     stopped. Review and fix runs are not touched.
+   - step 3 gives such a worker only card N and p0-of-N cards; a
+     released worker gets normal cards.
+   - no update on card N and its p0-of-N cards for P0_STALE_S (2 h)
+     -> one FLAG for the manager (kind "p0-stale"), once per P0.
+   A P0 file that is not JSON with a card number is ignored (warning).
 --dry-run: print what would happen, change nothing.
 --stop-one NAME (#330): the same for one worker. While STATE/STOP-ONE/NAME
 exists, that worker gets no start, fix run or review.
@@ -151,6 +165,7 @@ SSH_DEFAULT = ("ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval
                " -o ServerAliveCountMax=2 -o StrictHostKeyChecking=yes")
 NAME_RX = r"[a-z_][a-z0-9_-]{0,31}"
 HOST_RX = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
+P0_STALE_S = 7200  # #382
 GRACE_S = 600  # a younger route is never "moved out of Now" (sync-now lag)
 
 
@@ -241,6 +256,46 @@ def stop_file():
 def worker_stopped(w):
     """#330: STOP-ONE/W exists: start nothing for worker W."""
     return os.path.exists(os.path.join(env("STATE_DIR", STATE), "STOP-ONE", w))
+
+
+def p0_dir():
+    return env("STATE_DIR", STATE)
+
+
+def read_p0():
+    """#382: the P0 file as a dict with an int "card", or None (no file,
+    or one that is not JSON with a card number: warn, route as usual)."""
+    p = os.path.join(p0_dir(), "P0")
+    try:
+        with open(p) as f:
+            d = json.load(f)
+        d["card"] = int(d["card"])
+        return d
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        print(f"WARNING: {p} is not JSON with a card number; ignored")
+        return None
+
+
+def to_epoch(v):
+    """Epoch seconds from a number or an ISO 8601 string; 0 if unknown."""
+    try:
+        if isinstance(v, (int, float)):
+            return float(v)
+        return datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def p0_released(w):
+    """#382: STATE/P0-release/W exists: W gets normal cards during P0."""
+    return os.path.exists(os.path.join(p0_dir(), "P0-release", w))
+
+
+def p0_card(x, p0):
+    """#382: x is the P0 card or one of its p0-of-N sub-issues."""
+    return x["number"] == p0["card"] or f"p0-of-{p0['card']}" in x.get("labels", [])
 
 
 def db_path():
@@ -612,6 +667,8 @@ class Router:
         Never raises: a failed save must not keep the worker running."""
         if not alive(pid, st):
             return "not running"
+        if self.dry:
+            return "dry-run"
         try:
             out = run(env("ROUTE_SAVE_CMD", os.path.join(HERE, "save-worker-wip")),
                       worker, card).strip()
@@ -941,13 +998,18 @@ class Router:
             except HostDown:
                 pass
 
-    def stop_all(self, only=None):
+    def stop_all(self, only=None, pick=None):
         """True if every run was stopped (a down host: row kept, False).
-        only: just that worker's runs (#330)."""
+        only: just that worker's runs (#330).
+        pick: (card, worker) -> bool, stop only those runs; then each card
+        goes back to Queued (#382, the P0 stop pass). Rows of state
+        "review" have no process and are never stopped by it."""
         ok = True
-        for card, worker, pid, st in self.c.execute(
-                "SELECT card, worker, pid, st FROM routes").fetchall():
+        for card, worker, pid, st, state in self.c.execute(
+                "SELECT card, worker, pid, st, state FROM routes").fetchall():
             if only and worker != only:
+                continue
+            if pick and (state != "running" or not pick(card, worker)):
                 continue
             h = self.where(worker)
             if h and self.rstatus(h) is None:
@@ -956,7 +1018,8 @@ class Router:
                 continue
             if h and not pid and (self.rs[h].get(worker) or {}).get(card):  # unanswered start
                 pid, st = self.rs[h][worker][card]["pid"], self.rs[h][worker][card]["start"]
-            print(f"#{card} {worker}: {'stop-one' if only else 'stop-all'} -> save, stop, free")
+            kind = "p0" if pick else "stop-one" if only else "stop-all"
+            print(f"#{card} {worker}: {kind} -> save, stop, free" + (", Queued" if pick else ""))
             res = "remote: not saved" if h else self.save_wip(worker, card, pid, st)  # #326
             try:
                 self.stop(worker, card, pid, st)
@@ -964,13 +1027,55 @@ class Router:
                 print(f"  NOT stopped: {e}; row kept")
                 ok = False
                 continue
-            journal(f"stop-all: #{card} {worker} stopped; work: {res}")
+            if not self.dry:
+                journal(f"{kind}: #{card} {worker} stopped; work: {res}")
             self.free(card, worker)
+            if pick:  # free() does not move the card (#382)
+                self.act("move", card, "Queued")
         self.sweep()
         self.sweep_remote()
         return ok
 
-    def assign(self, cards, now):
+    def p0_pass(self, cards, p0, now):
+        """#382: stop every running worker that is not on the P0 card, a
+        p0-of-N card or released; then the stale check."""
+        by = {x["number"]: x for x in cards}
+
+        def pick(card, worker):
+            x = by.get(card)
+            return not (p0_released(worker) or (x and p0_card(x, p0)))
+        self.stop_all(pick=pick)
+        self.p0_stale(cards, p0, now)
+
+    def p0_stale(self, cards, p0, now):
+        """No update on the P0 card and its sub-issues for P0_STALE_S: one
+        flag per P0 (marker file P0-stale holds the P0 'when')."""
+        last = 0.0
+        for u in [x.get("updated") for x in cards if p0_card(x, p0)] + [p0.get("when")]:
+            last = max(last, to_epoch(u))
+        if not last or now - last < P0_STALE_S:
+            return
+        mark = os.path.join(p0_dir(), "P0-stale")
+        key = f"{p0['card']} {p0.get('when', '')}"
+        try:
+            with open(mark) as f:
+                if f.read().strip() == key:
+                    return
+        except OSError:
+            pass
+        print(f"#{p0['card']}: P0 has had no update for {int((now - last) // 3600)} h -> flag")
+        if self.dry:
+            return
+        save_flag({"t": int(now), "card": p0["card"], "worker": "", "pr": "",
+                   "kind": "p0-stale", "text": "P0 card and its sub-issues: no update for 2 h"})
+        with open(mark, "w") as f:
+            f.write(key + "\n")
+
+    def may(self, w, x, p0):
+        """#382: may worker w start card x (during P0 only P0 cards)?"""
+        return not p0 or p0_released(w) or p0_card(x, p0)
+
+    def assign(self, cards, now, p0=None):
         # #275: only a running process makes a worker busy; a PR that
         # waits for my review does not, up to ROUTE_MAX_OPEN_PRS each
         busy = {w for (w,) in self.c.execute(
@@ -1003,20 +1108,22 @@ class Router:
                 print(f"{w}: {waiting[w]} PRs wait for my review (cap {cap}); no new card")
                 v["state"] = "cap"
                 continue
-            if not pool:
-                print(f"{w}: idle, no worker-ok card in Queued")
+            if not any(self.may(w, x, p0) for x in pool):
+                print(f"{w}: idle, " + ("no P0 card to start (P0 #%d)" % p0["card"] if p0 else
+                                        "no worker-ok card in Queued"))
                 v["state"] = "no-cards"
                 continue
             # a card that will not start (e.g. no Plan comment) must not
             # block the queue: try the next one for this worker (#239)
             v["state"] = "start-fails"
-            while pool:
+            while any(self.may(w, x, p0) for x in pool):
                 if os.path.exists(stop_file()) or worker_stopped(w):  # checked before each start
                     all_ = os.path.exists(stop_file())
                     print(f"{w}: {'STOP-ALL set' if all_ else 'stopped'}, not starting")
                     v["state"] = "stop-all" if all_ else "stopped"
                     return
-                x = pool.pop(0)
+                x = next(x for x in pool if self.may(w, x, p0))
+                pool.remove(x)
                 if self.start(w, x, now):
                     v["state"] = "busy"
                     break
@@ -1146,8 +1253,12 @@ def main(a):
     ok, cards = step("cards", lambda: json.loads(
         run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))))
     untri = []
+    p0 = None
     if ok:
         step("check", r.check, cards, int(time.time()))
+        p0 = read_p0()  # #382: once per tick; before the limits check
+        if p0:
+            step("p0_pass", r.p0_pass, cards, p0, int(time.time()))
         ok_u, u = step("untriaged", untriaged, cards, int(time.time()), dry)
         untri = u if ok_u else []
     step("prune_waits", r.prune_waits)
@@ -1159,7 +1270,7 @@ def main(a):
         why = "limits check failed"
     assigned = False
     if not why and ok:
-        assigned, _ = step("assign", r.assign, cards, int(time.time()))
+        assigned, _ = step("assign", r.assign, cards, int(time.time()), p0)
     rc = 1 if errors else 0
     for e in errors:
         print(f"step failed: {e}")
