@@ -134,3 +134,9 @@ Test: UI2 (CSS rules) and the browser test: in Settings the reset button has the
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
 - [UX Project Checklist](https://github.com/orepras/uxchecklist.github.io) (community, open source).
+
+## Row Stop button: small, drawn in CSS (#377)
+
+The Stop button on a status row is a 32 px red square with two white bars (pause), drawn with a CSS gradient on `::before`: no Unicode glyph (ASCII-only rule), and no text in the button. It was 44 px with an X and crowded the row text. The 44 px tap target ([Apple HIG](https://developer.apple.com/design/tips)) stays: an invisible `::after` grows the hit area 6 px on each side. Resume stays a 44 px text button.
+
+Test: SO5 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) (CSS rules); the browser test checks the square is 28-40 px, has no text, and that a point 5 px outside it still hits the button ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)). The 375 px screenshot is `7h-row-stop-button`; I could not run a browser here (no Playwright), so CI makes it.

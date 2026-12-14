@@ -950,8 +950,16 @@ def shots(page, mode):
       getComputedStyle(b).backgroundColor,document.querySelectorAll('#cstat .rsb').length,
       b.disabled]})()"""
     g = page.evaluate(rs); snap("7h-row-stop-button")
-    if g[0] != '"X"' or g[1] < 44 or g[2] < 44 or g[3] > 12 or g[4] == "rgba(0, 0, 0, 0)" or g[5] != 2:
+    if g[0] != '""' or g[1] > 40 or g[2] > 40 or g[1] < 28 or g[3] > 12 or g[4] == "rgba(0, 0, 0, 0)" or g[5] != 2:
         fail("#330 row stop button: %r" % g)
+    # #377: smaller than 44 px, but the tap area stays 44 px (a point 6 px
+    # outside the visible square still hits the button) and no X glyph.
+    hit = page.evaluate("""(() => {var b=document.querySelector('#cstat .cb[data-w=claude3] .rsb'),
+      r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left-5,r.top+r.height/2);
+      return [e===b,getComputedStyle(b,'::before').backgroundImage.indexOf('linear-gradient')>=0,
+      b.textContent]})()""")
+    if hit != [True, True, ""]:
+        fail("#377 pause bars / 44 px tap area: %r" % hit)
     seen2 = []
     page.once("dialog", lambda d: (seen2.append(d.message), d.dismiss()))
     page.click("#cstat .cb[data-w=claude3] .rsb"); page.wait_for_timeout(300)
