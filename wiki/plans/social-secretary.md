@@ -47,6 +47,11 @@ Leaning: 2, if the needs stay small (log, remind, summarize). 1 if a full contac
 4. Notes: typed and dictated.
 5. Over 50 friends: search plus the "Today" list.
 
+## Build status
+- Part 1 done: `modules/social-secretary/friends.py` + tests (file format, due list, dates, search, add note + commit, one-file summary input).
+- CI: the test runs locally via tools/local-tests.conf. Adding it to .github/workflows/test-modules.yml (path + one run step) needs the workflow token scope; a human does that.
+- Next PRs: (2) phone page + login, (3) daily timer, (4) Claude summary call.
+
 ## Open questions
 None yet; new ones go on #191.
 
