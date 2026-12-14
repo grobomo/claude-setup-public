@@ -278,6 +278,7 @@ How-to
 - [Create the normal admin user](howto/create-admin-user.md) -- useradd, wheel, sudo check (#39)
 - [The 6-hourly GitHub review](howto/github-review.md)
 - [Self-merge a worker PR](howto/self-merge-worker-prs.md) -- the four gates, exit codes, limits (#286)
+- [Swap the live tree for a git clone](howto/swap-live-tree-to-git-clone.md) -- tools/swap-live-tree: clone, test, pause timers, swap, rollback (#288)
 - [The three repos: where things live](howto/three-repos.md) -- read first: setup public, setup private, comms
 - [GitHub machine account for Claude](howto/set-up-claude-machine-account.md) -- phone pushes for Claude posts (#6)
 - [QuickStart: join the VPN from your phone](howto/join-the-vpn-quickstart.md) -- for invited users, placeholders (#169)

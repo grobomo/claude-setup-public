@@ -1,0 +1,157 @@
+#!/bin/bash
+# swap-live-tree: replace the live tree by a git clone of main (#288).
+#
+#   tools/swap-live-tree            # dry run: show the plan, change nothing
+#   tools/swap-live-tree --apply    # clone, test, pause, swap, resume
+#   tools/swap-live-tree --rollback # put the old tree back
+#
+# Steps (plan workers-do-all-work.md 4b, decision 0052):
+#  1 clone REMOTE to NEW (must not exist)
+#  2 list files in LIVE that the clone lacks (untracked state) and
+#    files whose content differs (edits not in main); copy the first
+#    kind into NEW. Differing files stop the swap unless ALLOW_DIFF=1
+#    (they would be lost from the live tree; the old tree is kept).
+#  3 run TEST_CMD inside NEW; failure stops here, nothing paused
+#  4 stop the active timers whose service runs from LIVE; stop if one
+#    of their services is running right now
+#  5 swap: LIVE -> OLD (LIVE.old-STAMP), NEW -> LIVE; a failed second
+#    move puts LIVE back
+#  6 start the timers again (also when the swap failed)
+# Services that run for long (not timers) keep the old files open:
+# the tool lists them; restart them yourself.
+# Env (tests override): LIVE NEW REMOTE UNIT_DIR SYSTEMCTL TEST_CMD
+#   ALLOW_DIFF STAMP
+set -u
+LIVE=${LIVE:-$HOME/claude-setup}
+NEW=${NEW:-$HOME/claude-setup-live}
+REMOTE=${REMOTE:-}
+UNIT_DIR=${UNIT_DIR:-$HOME/.config/systemd/user}
+SC=${SYSTEMCTL:-systemctl --user}
+# shellcheck disable=SC2016  # runs later, inside the clone
+TEST_CMD=${TEST_CMD:-'for t in tests/test_*.sh; do bash "$t" || exit 1; done'}
+STAMP=${STAMP:-$(date +%Y%m%d-%H%M%S)}
+OLD_GLOB="$LIVE.old-"
+mode=plan
+case "${1:-}" in
+  "") ;; --apply) mode=apply ;; --rollback) mode=rollback ;;
+  *) echo "usage: swap-live-tree [--apply|--rollback]" >&2; exit 2 ;;
+esac
+say() { echo "swap: $*"; }
+die() { echo "swap: STOP: $*" >&2; exit 1; }
+[ -d "$LIVE" ] || die "live tree $LIVE not found"
+# $SC is split on purpose (a command plus options)
+sc() { $SC "$@"; }
+
+# Timers whose service runs from the live tree (name of the unit).
+timers_from_live() {
+  local f b
+  for f in "$UNIT_DIR"/*.service; do
+    [ -e "$f" ] || continue
+    grep -q '%h/claude-setup/' "$f" || continue
+    b=$(basename "$f" .service)
+    [ -e "$UNIT_DIR/$b.timer" ] && echo "$b"
+  done
+}
+# Active ones only; the ones we stop are the ones we restart.
+active_timers() {
+  local b
+  for b in $(timers_from_live); do
+    sc is-active --quiet "$b.timer" && echo "$b"
+  done
+}
+# Long-running services from the live tree (not a timer job).
+long_services() {
+  local f b
+  for f in "$UNIT_DIR"/*.service; do
+    [ -e "$f" ] || continue
+    grep -q '%h/claude-setup/' "$f" || continue
+    b=$(basename "$f" .service)
+    [ -e "$UNIT_DIR/$b.timer" ] && continue
+    grep -q '^Type=oneshot' "$f" && continue
+    echo "$b"
+  done
+}
+
+if [ "$mode" = rollback ]; then
+  old=$(find "$(dirname "$LIVE")" -maxdepth 1 -name "$(basename "$LIVE").old-*" | sort | tail -n 1)
+  [ -n "$old" ] || die "no $OLD_GLOB* folder to go back to"
+  say "rollback: $old -> $LIVE"
+  timers=$(active_timers)
+  for b in $timers; do sc stop "$b.timer"; done
+  mv "$LIVE" "$LIVE.undone-$STAMP" || die "could not move live tree"
+  if ! mv "$old" "$LIVE"; then
+    mv "$LIVE.undone-$STAMP" "$LIVE"
+    for b in $timers; do sc start "$b.timer"; done
+    die "rollback move failed; live tree restored"
+  fi
+  for b in $timers; do sc start "$b.timer"; done
+  say "done; the clone is kept as $LIVE.undone-$STAMP"
+  exit 0
+fi
+
+[ -n "$REMOTE" ] || die "set REMOTE to the clone URL of the repo"
+[ -e "$NEW" ] && die "$NEW exists; remove or rename it first"
+[ -e "$LIVE/.git" ] && die "$LIVE is already a git clone; nothing to do"
+
+if [ "$mode" = plan ]; then
+  say "DRY RUN (use --apply to do it)"
+  say "would clone $REMOTE -> $NEW"
+  say "would test with: $TEST_CMD"
+  say "would pause: $(active_timers | tr '\n' ' ')"
+  say "would restart by hand: $(long_services | tr '\n' ' ')"
+  say "untracked state is listed after the clone (--apply)"
+  exit 0
+fi
+
+# ---- 1 clone ----
+git clone -q "$REMOTE" "$NEW" || { rm -rf "$NEW"; die "clone failed"; }
+# ---- 2 untracked and differing ----
+extra=$(cd "$LIVE" && find . -type f -not -path './.git/*' | sed 's|^\./||' | sort)
+untracked=""; differ=""
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  if [ ! -e "$NEW/$f" ]; then untracked="$untracked$f
+"
+  elif ! cmp -s "$LIVE/$f" "$NEW/$f"; then differ="$differ$f
+"
+  fi
+done <<<"$extra"
+say "untracked in live (moved into the clone):"
+printf '%s' "$untracked" | sed 's/^/  /'
+say "differs from main (lost from live, kept in old tree):"
+printf '%s' "$differ" | sed 's/^/  /'
+if [ -n "$differ" ] && [ "${ALLOW_DIFF:-0}" != 1 ]; then
+  rm -rf "$NEW"
+  die "live files differ from main; merge them by PR or set ALLOW_DIFF=1"
+fi
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  mkdir -p "$NEW/$(dirname "$f")"
+  cp -p "$LIVE/$f" "$NEW/$f" || { rm -rf "$NEW"; die "copy of $f failed"; }
+done <<<"$untracked"
+# ---- 3 test ----
+say "testing in $NEW"
+if ! (cd "$NEW" && bash -c "$TEST_CMD"); then
+  rm -rf "$NEW"; die "tests failed in the clone; nothing paused or moved"
+fi
+# ---- 4 pause ----
+timers=$(active_timers)
+for b in $timers; do
+  if sc is-active --quiet "$b.service"; then
+    rm -rf "$NEW"
+    die "$b.service is running now; try again later (nothing paused)"
+  fi
+done
+resume() { for b in $timers; do sc start "$b.timer"; done; }
+trap resume EXIT
+for b in $timers; do sc stop "$b.timer"; done
+say "paused: $(echo "$timers" | tr '\n' ' ')"
+# ---- 5 swap ----
+OLD="$OLD_GLOB$STAMP"
+mv "$LIVE" "$OLD" || die "could not move the live tree away"
+if ! mv "$NEW" "$LIVE"; then
+  mv "$OLD" "$LIVE"; die "second move failed; live tree restored"
+fi
+say "swapped; old tree kept at $OLD (tools/swap-live-tree --rollback)"
+say "restart by hand: $(long_services | tr '\n' ' ')"
+# ---- 6 resume: done by the EXIT trap ----
