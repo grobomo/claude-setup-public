@@ -34,10 +34,19 @@ def solid_png(w, rgb, name):
             "buffer": b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, w, 8, 2, 0, 0, 0))
             + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")}
 
-def sketch_picture(page):
+def sketch_picture():
     """#349: a picture on the sketch pad sits under the ink: the pen
     covers it, the eraser removes ink but never the picture, undo
-    removes it; a photo too big as PNG is sent as JPEG under 1 MB."""
+    removes it; a photo too big as PNG is sent as JPEG under 1 MB.
+    Own context at 3x pixels like a phone (at 1x the photo fits as
+    PNG, so the JPEG path never ran); /api/sketch is caught, so no
+    item lands in the #282 focus queue (SECRETARY)."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              device_scale_factor=3, locale="en-US")
+    page = ctx.new_page()
+    sent = []
+    page.route("**/api/sketch", lambda r: (sent.append(r.request.post_data),
+               r.fulfill(json={"ok": True, "msg": "sent"})))
     page.goto(base + "/sketch")
     def mid():  # RGB at the canvas center
         return page.evaluate("(()=>{var c=document.getElementById('pad');return [...c.getContext('2d')"
@@ -61,11 +70,15 @@ def sketch_picture(page):
     page.click("#erase")
     page.set_input_files("#kpicf", noise_png())
     page.wait_for_selector("#msg >> text=picture added", timeout=60000)
-    with page.expect_request("**/api/sketch") as rq:
-        page.click("#ksend")
-    d = json.loads(rq.value.post_data).get("png", "")
+    page.click("#ksend")
+    for _ in range(100):
+        if sent:
+            break
+        page.wait_for_timeout(100)
+    d = json.loads(sent[0]).get("png", "") if sent else ""
     if not d.startswith("data:image/jpeg") or len(d) * .75 > 950000:
         fail("#349 big sketch not JPEG under 1 MB: %r %d" % (d[:20], len(d)))
+    ctx.close()
 
 def shots(page, mode):
     def snap(name):
@@ -1576,7 +1589,7 @@ def shots(page, mode):
         if p == "stats":
             hq_align("stats"); snap("19-stats-title")
     if mode == "light":
-        sketch_picture(page)
+        sketch_picture()
     # #177 (827): an issue link in the activity log opens that
     # issue's sheet, not just the list. Earlier steps commented,
     # so the log has rows with issue numbers.
