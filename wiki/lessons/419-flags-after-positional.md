@@ -1,4 +1,4 @@
-# 419: flags after a positional argument
+# Lesson: flags after a positional argument
 
 A CLI that only parses flags before its positional args turns later flags into text. For a tool that posts text, that means garbage goes public.
 
