@@ -268,6 +268,13 @@ printf '{"time":1,"task":"#90 work"}' > "$T/sd2/c2.task"
 # shellcheck disable=SC2086  # $B is "python3 -I PATH" on purpose
 out=$(env -u CLAUDE_STATUS_DIRS STATE_DIR="$T/sd1" $B sync-now 2>&1); rc=$?
 check "34l sync-now reads CLAUDE_STATUS_DIRS from board.env (#219)" '[ $rc -eq 0 ] && [[ "$out" == *"Now: #90"* ]] && [ "$(agent 90)" = claude2 ]'
+# #395: two Claudes, multi-number lines -> exactly 2 Now cards
+printf '{"time":1,"task":"#90 #2 #91 work"}' > "$T/sd2/c2.task"
+printf '{"name":"claude","time":%s,"text":"x"}' "$(date +%s)" > "$T/sd2/c1.json"
+printf '{"time":1,"task":"#91 #90 x"}' > "$T/sd2/c1.task"
+# shellcheck disable=SC2086  # $B is "python3 -I PATH" on purpose
+out=$(env -u CLAUDE_STATUS_DIRS STATE_DIR="$T/sd1" $B sync-now 2>&1)
+check "34m sync-now: first #N per task line only, 2 Claudes -> 2 Now (#395)" '[[ "$out" == *"Now: #91 #90"* ]] && [ "$($B list Now | grep -c "^#")" = 2 ]'
 cp "$T/board.env.bak" "$T/board.env"; rm -r "$T/sd1" "$T/sd2"
 # #107: focus sets the Agent field; board agent N NAME by hand
 $B move 91 Queued >/dev/null; out=$($B focus 91 2>&1); rc=$?

@@ -87,7 +87,7 @@ sts() { curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(
 out=$(sts)
 check "NO1 list: task line #4 -> Now; board-only Now #1 -> Queued (#219)" '[ "$out" = "4Now,2Waiting on user,1Queued" ]'
 out=$(curl -s $U/api/issue/8?show=7 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"status\"])")
-check "NO2 issue detail: same rule, #8 Now (#219)" '[ "$out" = "Now" ]'
+check "NO2 issue detail: same rule, second #8 is not Now, board Queued (#395)" '[ "$out" = "Queued" ]'
 out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i[\"w\"] for i in json.load(sys.stdin)))")
 check "WC1 Now card carries its worker (task line owner), others none (#265)" '[ "$out" = "4:cx,2:,1:" ]'
 printf '{"name":"cx","time":%s,"text":"x"}' $((now-901)) > "$SD/cx.json"

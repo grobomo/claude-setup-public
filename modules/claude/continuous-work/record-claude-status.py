@@ -130,7 +130,9 @@ def resume():
 
 
 FRESH_S = 900
-LEAD_NUMS = re.compile(r"^((?:#\d+[ ,]*)+)")
+# #395: only the FIRST #N counts: one Now card per Claude.
+# Later numbers stay in the text (was every leading #N, #219).
+LEAD_NUM = re.compile(r"^#(\d+)")
 
 
 def now_numbers(now=None):
@@ -157,10 +159,9 @@ def now_numbers(now=None):
                     task = str(json.load(f)["task"])
             except (OSError, ValueError, KeyError, TypeError):
                 continue
-            m = LEAD_NUMS.match(task.strip())
-            for k in re.findall(r"\d+", m.group(1)) if m else []:
-                if (int(k), name) not in out:
-                    out.append((int(k), name))
+            m = LEAD_NUM.match(task.strip())
+            if m and (int(m.group(1)), name) not in out:
+                out.append((int(m.group(1)), name))
     return out
 
 
