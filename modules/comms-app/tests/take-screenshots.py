@@ -864,14 +864,18 @@ def shots(page, mode):
     # #103: after Send both back buttons must still be on screen.
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5")
-    # #179: the reply box grows with the text, up to 40% of the screen.
+    # #179: the reply box grows with the text, up to 30% of the screen.
     hh = "document.querySelector('#text').offsetHeight"
     h0 = page.evaluate(hh)
     page.fill("#text", "line\n" * 30)
     h1 = page.evaluate(hh)
-    if not h0 < h1 <= 844 * .4 + 3:
+    if not h0 < h1 <= 844 * .3 + 3:
         fail(f"reply box did not grow to the cap: {h0} -> {h1}")
     snap("10a-tall-reply")
+    # #280: even with a tall reply the comments keep room.
+    ch = page.evaluate("document.querySelector('#box').getBoundingClientRect().height - document.querySelector('#head').offsetHeight - document.querySelector('#foot').offsetHeight")
+    if ch < 844 * .2:
+        fail(f"comments area too small with a tall reply: {ch}px")
     page.fill("#text", "")
     if page.evaluate(hh) > h0 + 2:
         fail("reply box did not shrink when cleared")
