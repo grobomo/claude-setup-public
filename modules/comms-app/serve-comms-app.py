@@ -118,6 +118,7 @@ def shown_status(s, ask):
 # GitHub's reaction names (docs.github.com/en/rest/reactions)
 REACTIONS = ("+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes")
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
+BY_CLAUDE = "by-claude"  # label tools/board add puts on issues Claude opens
 
 
 def is_claude(body):
@@ -2537,17 +2538,23 @@ def issue(n, show=5):
             break
         page += 1
     re_ = lambda x: {k: (x.get("reactions") or {}).get(k, 0) for k in REACTIONS}
-    items = [{"who": "claude" if is_claude(i.get("body")) else "user", "at": i["created_at"], "body": i.get("body") or "",
+    # #387: an issue Claude opened (label by-claude, tools/board add)
+    # speaks as Claude even with no [claude] tag in its body
+    mine = BY_CLAUDE in [lb.get("name") for lb in i.get("labels", [])]
+    items = [{"who": "claude" if mine or is_claude(i.get("body")) else "user", "at": i["created_at"], "body": i.get("body") or "",
               "id": "body", "re": re_(i), "url": i.get("html_url") or ""}]
     items += [{"who": "claude" if is_claude(c.get("body")) else "user",
                "at": c["created_at"], "body": c.get("body") or "",
                "id": c.get("id"), "re": re_(c), "url": c.get("html_url") or ""} for c in cs]
     last = items[-show:]
     vf = board(full=True).get(n) == "Verify"
-    pk = ask_rules.pick([c["body"] for c in reversed(items)], vf)  # #284
+    # #387: the rules read the speaker from the tag, so tag Claude's body
+    bodies = [("[claude] " if c["who"] == "claude" and not is_claude(c["body"]) else "") + c["body"]
+              for c in reversed(items)]
+    pk = ask_rules.pick(bodies, vf)  # #284
     ask, k, tot = pk.buttons, pk.k, pk.total
     for c in last:  # #190: who wrote it; the tag becomes a label
-        c["author"] = author_of(c["body"])
+        c["author"] = "claude" if c["who"] == "claude" else author_of(c["body"])
         c["body"] = untag(ASK.sub("", c["body"]).strip())
     return {"n": n, "title": i["title"], "url": i["html_url"], "comments": last, "ask": ask, "q": [k, tot],
             "total": len(items),

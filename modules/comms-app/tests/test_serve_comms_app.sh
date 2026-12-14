@@ -594,6 +594,8 @@ out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json'
 check "7 marker first cannot hide [claude] (#140)" '[ "$out" = 400 ]'
 out=$(curl -s $U/api/issue/11)
 check "7 Claude's issue body on Claude's side, ask kept (#140)" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"comments\"][0][\"who\"]==\"claude\" and d[\"ask\"]==[\"run\",\"later\"]"'
+out=$(curl -s $U/api/issue/13)
+check "7b by-claude issue body: Claude's side, ask buttons, marker hidden (#387)" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"][0]; assert (c[\"who\"],c[\"author\"],c[\"body\"],d[\"ask\"],d[\"state\"])==(\"claude\",\"claude\",\"Proposal: do X.\",[\"yes\",\"no\"],\"question\"), (c,d[\"ask\"])"'
 out=$(curl -s $U/api/issue/10)
 check "7 user's issue body still user side" 'echo "$out" | python3 -c "import json,sys; assert json.load(sys.stdin)[\"comments\"][0][\"who\"]==\"user\""'
 out=$(curl -s -D - -o /dev/null $U/)
