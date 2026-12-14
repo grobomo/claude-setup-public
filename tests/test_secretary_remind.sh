@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests for `secretary remind`: a reminder is queued now but hidden from
-# next/watch/status until it is due; it posts a [claude] note on the
+# next/watch/status until it is due; it posts an [L4 claude] note on the
 # issue. Fake gh (records POSTs), no network.
 # shellcheck disable=SC2016
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
