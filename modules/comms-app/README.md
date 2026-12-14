@@ -98,6 +98,11 @@ the download command. Needs in comms-app.env:
     SKETCH_REPO=OWNER/PRIVATE-REPO
 (unset: Send answers 503). SECRETARY overrides the tool path.
 
+Draw on a picture (#349): "picture" on the sketch pad (or paste an
+image) puts a photo or screenshot under the ink, fitted to the pad.
+The eraser removes ink only; undo and clear remove the picture too.
+A sketch too big as PNG is sent as JPEG (still max 1 MB).
+
 Pictures (#120): "Picture" next to Send picks an image (or paste
 one into the box). The phone redraws it (max 2000 px, PNG, else
 JPEG; under 1 MB; drops EXIF) and shows a preview. Send commits it

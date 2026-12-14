@@ -336,6 +336,7 @@ out=$(sk "{\"png\":\"data:image/png;base64,$PNG\",\"note\":\"the login page\",\"
 check "K6 good sketch: PUT to private repo images/, same bytes, via stdin" '[ "$out" = 200 ] && python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readline()); a=d[\"args\"]; assert a[a.index(\"-X\")+1]==\"PUT\" and a[a.index(\"-X\")+2].startswith(\"repos/p/q/contents/images/sketch-\") and a[a.index(\"-X\")+2].endswith(\".png\") and d[\"in\"][\"content\"]==sys.argv[2] and d[\"in\"][\"message\"]" "$POSTED" "$PNG"'
 check "K7 good sketch: secretary item with the link and the note" 'A=$(cat "$SEC_ARGS"); [[ "$A" == "add-local"*"sketch"* && "$A" == *"https://github.com/p/q/blob/main/images/sketch-"* && "$A" == *"the login page"* ]]'
 check "A1 no red/no buttons: a \"no\" answer is not shown (user: comment box instead)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(t==\"no\")return"* && "$J" != *"\"brk\""* ]]'
+check "K9 sketch: picture button + paste, ink layer (eraser spares the picture), JPEG fallback (#349)" 'P=$(curl -s $U/sketch); J=$(curl -s $U/sketch.js); [[ "$P" == *"id=\"kpic\""* && "$P" == *"id=\"kpicf\" type=\"file\" accept=\"image/*\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"destination-out"* && "$J" == *"drawImage(s.i"* && "$J" == *"toDataURL(\"image/jpeg\""* ]]'
 check "K8 sketch: two-finger pinch zoom + pan, export at full view" 'J=$(curl -s $U/sketch.js); [[ "$J" == *"setTransform"* && "$J" == *"Math.hypot"* && "$J" == *"function snap"* ]]'
 # #120: picture in the answer box
 pc() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary "$1" $U/api/picture; }
@@ -355,7 +356,7 @@ w=0; until grep -qx "answered 7" "$T/board.log" 2>/dev/null || [ $w -ge 50 ]; do
 check "PC5b picture reply also moves the card (#128)" 'grep -qx "answered 7" "$T/board.log"'
 rm -f "$POSTED"; JPG=$(printf '\xff\xd8\xff\xe0fakejpeg' | base64)
 out=$(pc "{\"n\":7,\"png\":\"$JPG\",\"token\":\"$TOK\"}")
-check "PC6 JPEG ok for pictures (.jpg), not for sketches" '[ "$out" = 200 ] && grep -q "images/picture-.*\.jpg" "$POSTED" && rm -f "$POSTED" && [ "$(sk "{\"png\":\"$JPG\",\"token\":\"$TOK\"}")" = 400 ] && [ ! -e "$POSTED" ]'
+check "PC6 JPEG ok for pictures (.jpg) and, since #349, sketches (.jpg, told to the secretary)" '[ "$out" = 200 ] && grep -q "images/picture-.*\.jpg" "$POSTED" && rm -f "$POSTED" "$SEC_ARGS" && [ "$(sk "{\"png\":\"$JPG\",\"token\":\"$TOK\"}")" = 200 ] && grep -q "images/sketch-.*\.jpg" "$POSTED" && grep -q "sketch\.jpg" "$SEC_ARGS"'
 rm -f "$POSTED"
 out=$(pc "{\"n\":7,\"text\":\"three\",\"pngs\":[\"$PNG\",\"$JPG\",\"$PNG\"],\"token\":\"$TOK\"}")
 check "PC9 3 pictures: 3 commits, ONE comment with all 3" '[ "$out" = 200 ] && python3 -c "import json,sys; L=open(sys.argv[1]).read().splitlines(); assert len(L)==4; b=json.loads(L[3])[-1]; assert b.startswith(\"body=[user1] three\n\n![picture](\") and b.count(\"![picture](https://github.com/p/q/blob/main/images/picture-\")==3 and \".jpg?raw=true)\n\" in b" "$POSTED"'

@@ -25,6 +25,48 @@ def noise_png(w=1600, name="noise.png"):
             "buffer": b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, w, 8, 2, 0, 0, 0))
             + ch(b"IDAT", zlib.compress(raw, 1)) + ch(b"IEND", b"")}
 
+def solid_png(w, rgb, name):
+    """w x w PNG of one color (#349: a pixel check needs a known color)."""
+    import struct, zlib
+    def ch(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    raw = (b"\0" + bytes(rgb) * w) * w
+    return {"name": name, "mimeType": "image/png",
+            "buffer": b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, w, 8, 2, 0, 0, 0))
+            + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")}
+
+def sketch_picture(page):
+    """#349: a picture on the sketch pad sits under the ink: the pen
+    covers it, the eraser removes ink but never the picture, undo
+    removes it; a photo too big as PNG is sent as JPEG under 1 MB."""
+    page.goto(base + "/sketch")
+    def mid():  # RGB at the canvas center
+        return page.evaluate("(()=>{var c=document.getElementById('pad');return [...c.getContext('2d')"
+                             ".getImageData(c.width>>1,c.height>>1,1,1).data].slice(0,3)})()")
+    def stroke():
+        b = page.locator("#pad").bounding_box()
+        y = b["y"] + b["height"] / 2
+        page.mouse.move(b["x"] + b["width"] * .3, y); page.mouse.down()
+        page.mouse.move(b["x"] + b["width"] * .7, y, steps=8); page.mouse.up()
+    page.set_input_files("#kpicf", solid_png(50, (200, 0, 0), "red.png"))
+    page.wait_for_selector("#msg >> text=picture added", timeout=10000)
+    steps = [("picture", mid())]
+    page.click("#pen3"); stroke(); steps.append(("pen", mid()))
+    page.click("#erase"); stroke(); steps.append(("eraser", mid()))
+    for _ in range(3):
+        page.click("#undo")
+    steps.append(("undo", mid()))
+    want = [[200, 0, 0], [17, 17, 17], [200, 0, 0], [255, 255, 255]]
+    if [x[1] for x in steps] != want:
+        fail("#349 sketch picture layers: %r" % steps)
+    page.click("#erase")
+    page.set_input_files("#kpicf", noise_png())
+    page.wait_for_selector("#msg >> text=picture added", timeout=60000)
+    with page.expect_request("**/api/sketch") as rq:
+        page.click("#ksend")
+    d = json.loads(rq.value.post_data).get("png", "")
+    if not d.startswith("data:image/jpeg") or len(d) * .75 > 950000:
+        fail("#349 big sketch not JPEG under 1 MB: %r %d" % (d[:20], len(d)))
+
 def shots(page, mode):
     def snap(name):
         page.wait_for_timeout(400)  # let CSS transitions finish
@@ -1533,6 +1575,8 @@ def shots(page, mode):
         chat_by_help(p)
         if p == "stats":
             hq_align("stats"); snap("19-stats-title")
+    if mode == "light":
+        sketch_picture(page)
     # #177 (827): an issue link in the activity log opens that
     # issue's sheet, not just the list. Earlier steps commented,
     # so the log has rows with issue numbers.
