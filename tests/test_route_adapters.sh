@@ -445,7 +445,21 @@ t "R4 move to Now refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
 act move 5 Done
 t "R5 move to Done refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
 act move 5 Queued
-t "R6 move to Queued allowed" '[ "$LOG" = "board move 5 Queued" ]'
+t "R6 move to Queued, then Agent cleared (#357)" '[ $RC = 0 ] && [ "$LOG" = "board move 5 Queued
+board agent 5 -" ]'
+FAILS_board=1; export FAILS_board
+act move 5 Queued
+t "R6b move fails -> Agent kept, rc 1 (#357)" \
+  '[ $RC = 1 ] && [ "$LOG" = "board move 5 Queued" ]'
+act now 5 claude2
+t "R6c now: Agent fails -> still sync-now (#357)" \
+  '[[ $LOG == *"board sync-now"* && $OUT == *"Agent not set"* ]]'
+unset FAILS_board
+act agent 5 claude2
+t "R6d agent N WORKER -> board agent (#357)" \
+  '[ $RC = 0 ] && [ "$LOG" = "board agent 5 claude2" ]'
+act agent 5 'x;y'
+t "R6e agent: bad worker name refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
 act now 5 claude2
 t "R7 now: status files, agent, sync-now" \
   '[ $RC = 0 ] && grep -q "\"#5 Starting" $S/claude2.task && [ -f $S/claude2.json ] && [ "$LOG" = "board agent 5 claude2

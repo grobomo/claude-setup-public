@@ -8,7 +8,9 @@ One run (the wake timer calls it; a second run at the same time
 exits quietly, flock):
 1. Check every open route (a row in routes.db). A running route's
    status line (route-act status) is refreshed first, so
-   `board sync-now` keeps its card in Now (#219).
+   `board sync-now` keeps its card in Now (#219). If the card's
+   Agent field is not the worker, it is set (#357; a failure only
+   warns). A card the router moves back (route-act move) loses it.
    - card closed or label worker-ok gone -> stop the worker, free
      the row, note it
    - card not in Now on 2 runs in a row, route older than 10 min
@@ -104,7 +106,7 @@ Env (tests and config):
                   stop-all (tools/save-worker-wip); prints one line
   ROUTE_ACT_CMD   ACTION CARD [ARG] -> board/GitHub side effects
                   (tools/route-act): note, ask, move, now,
-                  status, release, unlabel
+                  agent, status, release, unlabel
   ROUTE_OUT       worker output dir (state dir/routes): CARD.out
   ROUTE_REVIEW_CMD PR_NUMBER -> review file (tools/review-worker-pr)
   ROUTE_REVIEW    "off" = no automatic reviews
@@ -583,6 +585,15 @@ class Router:
             print(f"  WARNING: work not saved, stopping anyway: {e}")
             return f"NOT SAVED ({str(e)[:120]})"
 
+    def fix_agent(self, card, worker):
+        """#357: a running card shows its worker in the Agent field
+        (the Stop judge reads it). Repairs a start whose Agent call
+        failed. A failure only warns: routing goes on."""
+        try:
+            self.act("agent", card, worker)
+        except RuntimeError as e:
+            print(f"  WARNING: #{card} Agent not set: {e}")
+
     def free(self, card, worker):
         self.freed.add(card)
         self.act("release", card, worker)
@@ -621,6 +632,8 @@ class Router:
                                              else alive(pid, st))
             if run_ok:
                 self.act("status", card, worker)  # keep the Now line fresh
+                if x is not None and str(x.get("agent") or "").lower() != worker.lower():
+                    self.fix_agent(card, worker)
             moved = False
             if state == "running" and x is not None and x.get("status") != "Now":
                 if now - started >= GRACE_S and miss >= 1:
@@ -1040,8 +1053,8 @@ class Router:
                 self.freed.add(n)
         if not started:
             return False
-        # route-act is idempotent: if this fails, the status
-        # refresh in check() repairs Now on the next run.
+        # route-act is idempotent: if this fails, check() on the
+        # next run repairs Now (status) and the Agent (#357).
         self.act("now", n, w)
         # no "took this card" comment (#267): routine noise; the board
         # (Now) and the app's status row already show who has the card

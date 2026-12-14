@@ -5,8 +5,10 @@
 # step failed half way.
 #   note N TEXT       [router] comment on card N (secretary outbox)
 #   ask N TEXT        question (ask marker) + Waiting on user
-#   move N COLUMN     board move (Queued or Waiting on user)
+#   move N COLUMN     board move (Queued or Waiting on user),
+#                     then clear its Agent (no worker has it, #357)
 #   now N WORKER      status line + Agent field + board sync-now
+#   agent N WORKER    set the Agent field (the tick repairs it, #357)
 #   status N WORKER   refresh WORKER's status line for card N
 #   release N WORKER  remove WORKER's status line if it is N's
 #   unlabel N         remove the worker-ok label
@@ -20,7 +22,7 @@ BOARD=${BOARD:-$H/board}
 SEC=${SECRETARY:-$H/secretary}
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 S=${STATE_DIR:-$HOME/.local/state/claude-setup}/status
-usage() { sed -n 2,11p "$0" >&2; exit 2; }
+usage() { sed -n 2,13p "$0" >&2; exit 2; }
 [ $# -ge 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
 act=$1 n=$2
 repo() {
@@ -104,12 +106,20 @@ case $act in
     case $3 in Queued|"Waiting on user") ;; *)
       echo "route-act: move to '$3' refused (Now: use now)" >&2
       exit 2 ;; esac
-    "$BOARD" move "$n" "$3" ;;
+    "$BOARD" move "$n" "$3" || exit 1
+    "$BOARD" agent "$n" - ||
+      echo "route-act: #$n Agent not cleared" >&2 ;;
   now)
     [ $# -eq 3 ] || usage; worker "$3"
     status "$n" "$3" start
-    "$BOARD" agent "$n" "$3" || exit 1
+    # #357: a failed Agent must not keep the card out of Now;
+    # the router's next tick sets it (action agent).
+    "$BOARD" agent "$n" "$3" ||
+      echo "route-act: #$n Agent not set; next tick retries" >&2
     "$BOARD" sync-now ;;
+  agent)
+    [ $# -eq 3 ] || usage; worker "$3"
+    "$BOARD" agent "$n" "$3" ;;
   status)
     [ $# -eq 3 ] || usage; worker "$3"
     status "$n" "$3" ;;

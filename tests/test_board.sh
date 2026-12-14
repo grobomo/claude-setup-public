@@ -53,7 +53,8 @@ elif a[:2] == ["project", "item-add"]:
 elif a[:2] == ["project", "item-edit"]:
     for i in st["items"]:
         if i["id"] != arg("--id"): continue
-        if arg("--field-id") == "FA": i["agent"] = {"a1": "claude", "a2": "claude2"}[arg("--single-select-option-id")]
+        if arg("--field-id") == "FA" and "--clear" in a: i.pop("agent", None)
+        elif arg("--field-id") == "FA": i["agent"] = {"a1": "claude", "a2": "claude2"}[arg("--single-select-option-id")]
         else: i["status"] = None if "--clear" in a else names[arg("--single-select-option-id")]
 elif a[:2] == ["issue", "create"]:
     n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN"}
@@ -270,6 +271,11 @@ out=$($B agent 91 Claude2 2>&1); rc=$?
 check "AG2 agent N NAME sets it by hand, any case (#107)" '[ $rc -eq 0 ] && [ "$out" = "#91: agent Claude2" ] && [ "$(agent 91)" = claude2 ]'
 out=$($B agent 91 nobody 2>&1); rc=$?
 check "AG3 unknown agent: warning, rc 1, unchanged (#107)" '[ $rc -eq 1 ] && [[ "$out" == *"no option '"'"'nobody'"'"'"* ]] && [ "$(agent 91)" = claude2 ]'
+out=$($B agent 91 - 2>&1); rc=$?
+check "AG6 agent N - clears it (#357)" '[ $rc -eq 0 ] && [ "$out" = "#91: agent cleared" ] && [ "$(agent 91)" = - ]'
+out=$(FAKE_NO_AGENT=1 $B agent 91 - 2>&1); rc=$?
+check "AG7 clear, no Agent field: warning, rc 1 (#357)" '[ $rc -eq 1 ] && [[ "$out" == *"no Agent field"* ]]'
+$B agent 91 claude2 >/dev/null
 $B move 91 Queued >/dev/null; out=$(FAKE_NO_AGENT=1 $B focus 91 2>&1); rc=$?
 check "AG4 no Agent field: warning, focus still moves (#107)" '[ $rc -eq 0 ] && [[ "$out" == *"#91 -> Now (focus)"* && "$out" == *"warning: project has no Agent field"* && "$out" != *"Agent not set"* ]] && $B list Now | grep -q "^#91 "'
 $B move 91 Queued >/dev/null; out=$(CLAUDE_AGENT=claude2 $B focus 91 2>&1)

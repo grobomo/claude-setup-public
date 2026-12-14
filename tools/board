@@ -19,6 +19,7 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     (or back to Verify/Parked if they came from there)
                                     (#107: also sets its Agent field to this agent)
   board agent N NAME                set the Agent field of #N by hand (#107)
+  board agent N -                   clear it (#357: the router, card handed back)
   board adopt N                     put existing issue #N on the board (Queued)
   board verify N [NOTE]             shipped: #N -> Verify, QA due in QA_HOURS (48)
   board qa-due                      Verify cards whose watch is over, and cards
@@ -200,11 +201,25 @@ class Board:
            "--field-id", f[1], "--single-select-option-id", oid)
         return True
 
+    def clear_agent(self, item_id):
+        """#357: no Claude works the card any more."""
+        f = self.select_field("Agent")
+        if not f:
+            print("board: warning: project has no Agent field (#107)", file=sys.stderr)
+            return False
+        gh("project", "item-edit", "--id", item_id, "--project-id", f[0],
+           "--field-id", f[1], "--clear")
+        return True
+
     def agent(self, number, name):
         it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
         if not it:
             die(f"#{number} is not on the board")
-        if self.set_agent(it["id"], number, name):
+        if name == "-":
+            if not self.clear_agent(it["id"]):
+                return 1
+            print(f"#{number}: agent cleared")
+        elif self.set_agent(it["id"], number, name):
             print(f"#{number}: agent {name}")
         else:
             return 1
