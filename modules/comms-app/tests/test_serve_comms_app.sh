@@ -572,6 +572,8 @@ python3 -c 'import json,sys,time; json.dump({"images/picture-old-0000.png":[time
 out=$(up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload)
 check "U8 upload purges pending older than a day, keeps newer" '[[ "$out" == *" 200" ]] && grep "\"DELETE\"" "$POSTED" | grep -q "picture-old-0000" && ! grep "\"DELETE\"" "$POSTED" | grep -q "picture-new-0000" && grep -q "picture-new" "$PF" && ! grep -q "picture-old" "$PF"'
 check "U9 client: upload on attach, faded until done, x unuploads, Create waits" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"e.p=npost(\"api/upload\",{png:d})"* && "$J" == *"e.p.then(function(){if(e.name)nunup(e.name)})"* && "$J" == *"Promise.all(L.map(function(e){return e.p}))"* && "$J" == *"a picture did not upload"* && "$C" == *"#npics .up img{opacity:.4}"* ]]'
+touch "$GH_NEW"_slowput; rm -f "$POSTED"; up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload >"$T/u11a" & up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload >"$T/u11b"; wait $!; rm -f "$GH_NEW"_slowput
+check "UC1 two pictures at once: both upload, writes one at a time (#342)" '[[ $(cat "$T/u11a") == *" 200" && $(cat "$T/u11b") == *" 200" ]] && [ "$(grep -c /contents/ "$POSTED")" = 2 ]'
 check "U10 big view: X in a circle, top right, 44 px (#143)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"bx=mk(\"button\",\"\",\"x\");bx.className=\"bx\""* && "$J" == *"v.appendChild(bx)"* && "$C" == *"#bigpic .bx{position:absolute;top:calc(.6em + env(safe-area-inset-top));right:.6em;width:44px;height:44px;"*"border-radius:50%"* ]]'
 rm -f "$POSTED"
 

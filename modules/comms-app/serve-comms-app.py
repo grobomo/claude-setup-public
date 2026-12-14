@@ -304,6 +304,13 @@ def gh_put_json(path, data):
     return json.loads(r.stdout or "null")
 
 
+# #342: two pictures attached at once uploaded in parallel and GitHub
+# refused the second write ("Create or update file contents" and
+# "Delete a file" conflict in parallel; docs: "You must use these
+# endpoints serially"). Every contents write takes this lock.
+CONTENTS_LOCK = threading.Lock()
+
+
 IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg"}
 
 
@@ -340,9 +347,10 @@ def commit_image(b64, kind, jpeg_ok=False):
     if code != 200:
         return code, raw, ""
     name = "images/%s-%s-%s.%s" % (kind, time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2), ext)
-    r = gh_put_json(f"repos/{SKETCH_REPO}/contents/{name}",
-                    {"message": kind + " from the web app (#80, #120)",
-                     "content": base64.b64encode(raw).decode()})
+    with CONTENTS_LOCK:
+        r = gh_put_json(f"repos/{SKETCH_REPO}/contents/{name}",
+                        {"message": kind + " from the web app (#80, #120)",
+                         "content": base64.b64encode(raw).decode()})
     return 200, ((r or {}).get("content") or {}).get("html_url") or name, name
 
 
@@ -417,8 +425,9 @@ def pending_save(p):
 def delete_image(name):
     """Delete SKETCH_REPO/name (the contents API needs its sha)."""
     sha = gh(f"repos/{SKETCH_REPO}/contents/{name}")["sha"]
-    gh("-X", "DELETE", f"repos/{SKETCH_REPO}/contents/{name}",
-       "-f", "message=unused picture (#143)", "-f", "sha=" + sha)
+    with CONTENTS_LOCK:  # #342
+        gh("-X", "DELETE", f"repos/{SKETCH_REPO}/contents/{name}",
+           "-f", "message=unused picture (#143)", "-f", "sha=" + sha)
     IMG_CACHE.pop(name, None)
 
 
