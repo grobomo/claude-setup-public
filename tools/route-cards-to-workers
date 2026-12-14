@@ -256,7 +256,14 @@ class Router:
     def act(self, *a):
         print("  " + ("would " if self.dry else "") + " ".join(map(str, a)))
         if not self.dry:
-            run(env("ROUTE_ACT_CMD", os.path.join(HERE, "route-act")), *a)
+            try:
+                run(env("ROUTE_ACT_CMD", os.path.join(HERE, "route-act")), *a)
+            except RuntimeError as e:
+                # #314: a refused note (e.g. the secretary hides it) must
+                # not stop routing; every other action still raises.
+                if a[0] != "note":
+                    raise
+                print(f"  WARNING: note refused, routing goes on: {e}")
 
     def prs(self, worker, card):
         out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card)

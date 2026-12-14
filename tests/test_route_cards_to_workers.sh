@@ -53,6 +53,8 @@ EOF
 cat >"$T/bin/act" <<'EOF'
 #!/bin/bash
 echo "act $*" >>"$RT/log"
+[ -e "$RT/actfail-$1" ] && { echo refused >&2; exit 1; }
+exit 0
 EOF
 chmod +x "$T"/bin/*
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
@@ -65,7 +67,7 @@ export STATE_DIR=$T/state; mkdir -p "$T/state"
 export ROUTE_FLAGS=$T/state/flags.jsonl
 mkdir -p "$T/out"
 
-reset() { rm -f "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T"/fail-* "$T/review.rc"
+reset() { rm -f "$T"/actfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T"/fail-* "$T/review.rc"
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -152,6 +154,15 @@ chk "C2c cap 4 -> new card starts" '[[ $LOG == *"start claude2 4"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3 crash, no PR -> note + Queued, fail 1" '[[ $LOG == *"note 5 claude2 ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* && $LOG != *unlabel* ]]'
+# #314: a refused note must not crash routing
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W")"
+rm -rf "$T/proc/45"; : >"$T/log"; touch "$T/actfail-note"; r
+chk "C3n refused note -> warning, next card routed" '[ $RC = 0 ] && [[ $OUT == *"note refused"* && $LOG == *"move 5 Queued"* && $LOG == *"start claude2 6"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W")"
+rm -rf "$T/proc/45"; : >"$T/log"; touch "$T/actfail-move"; r
+chk "C3m refused move -> still raises" '[ $RC != 0 ] && [[ $OUT == *"RuntimeError"* && $LOG != *"start claude2 6"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3b crash: not re-routed in the same run" '[[ $LOG != *start* ]] && [ -z "$(rows)" ]'
 cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; r
