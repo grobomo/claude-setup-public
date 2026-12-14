@@ -66,6 +66,10 @@ Three roles; rsyslog over TLS (port 6514), set up with the
   (`vps_log_ca_cert_src`, `vps_log_ca_key_src`: controller
   paths; the CA key is a "fleet" environment secret). Renews
   `vps_log_renew_days` before expiry.
+- Hosts the deploy cannot reach (e.g. the builder itself): run
+  `make-log-request.sh NAME KEY_FILE` on the host, paste its
+  one line into the `sign-log-cert` workflow (approval needed),
+  and take the cert from the run (log or artifact).
 - `vps_log_receiver`: the log host. Accepts only certs from the
   fleet CA whose name is in `vps_log_permitted_clients`
   (x509/name). Firewall: only `vps_log_sender_addrs` may connect.

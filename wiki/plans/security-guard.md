@@ -64,7 +64,7 @@ chat that tries to move a security boundary without 2FA approval
    visibility` per repo in inventory), gh token scopes (header
    `x-oauth-scopes`, names only). Tests: planted public repo in a
    fake gh, extra scope, changed zone file.
-2. Intent hint digest (design point 5). Tests: phrase hit gives
+2. Intent hint digest (design point 5). BUILT for the receptionist chat log (#258 PR); comment feeds still open. Tests: phrase hit gives
    one digest line; same item twice = one line; cap holds; hit +
    drift raises severity.
 3. Root scan (sudoers and other root-only boundaries). Needs a

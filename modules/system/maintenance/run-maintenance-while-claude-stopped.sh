@@ -5,11 +5,11 @@
 # a result for the next Claude session, ends the pause, and reboots if
 # a newer kernel was installed. Plan: wiki/plans/maintenance-while-claude-stopped.md
 #
-# Usage (root, normally via a sudo window + systemd-run, see README):
+# Usage (root, normally via a gsu run + systemd-run, see README):
 #   run-maintenance-while-claude-stopped.sh JOB...
 #   JOB: updates | dev-tools | openscap   (run in the order given)
 # Jobs run ROOT-OWNED copies from JOBDIR (/usr/local/lib/claude-maint),
-# installed in the sudo window, so they cannot change after approval.
+# installed in the gsu run, so they cannot change after approval.
 # Log: LOGROOT/<time>/ (/var/log/claude-maint). Result (user-owned):
 # ~USER/.local/state/claude-setup/maintenance-result.md (start hook).
 # Env (tests): MAINT_USER (default: USER= in /etc/claude-sudo-window.conf),

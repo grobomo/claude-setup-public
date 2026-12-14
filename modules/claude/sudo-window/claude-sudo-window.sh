@@ -106,7 +106,7 @@ CMD=${1:-status}
 CONF=/etc/claude-sudo-window.conf
 # v6 (#8 step 2): PLANUSER= names Claude's own account. Then plans,
 # audits, the stop file and the log group are that user's, and no
-# sudo window is ever opened (decision 0030: gsu-run only).
+# sudo is ever granted in a window (decision 0030: gsu runs only).
 planuser() { sed -n 's/^PLANUSER=//p' "$CONF" 2>/dev/null | head -n 1; }
 user_of() { p=$(planuser); [ -n "$p" ] && { echo "$p"; return; }
   sed -n 's/^USER=//p' "$CONF" 2>/dev/null | head -n 1; }
@@ -272,7 +272,7 @@ audit() {
   sed -n 's/^\$ sudo //p' "$D/plan.md" | base > "$D/planned.txt"
   unplanned=$(base < "$D/sudo-commands.txt" | grep -vxF -f "$D/planned.txt" || true)
   {
-    echo "# sudo window audit ($ts, closed: $why)"
+    echo "# gsu run audit ($ts, closed: $why)"
     echo
     echo "## Commands run with sudo ($(wc -l < "$D/sudo-commands.txt"))"
     echo "    (not listed: ${workers:-0} worker runs, sudo -u claude2..9, #316)"
@@ -321,7 +321,7 @@ audit() {
   as_user mkdir -p "$S"
   if [ -n "$unplanned" ] || grep -q "CHANGED:" "$A"; then
     # shellcheck disable=SC2016  # $1 expands in the user's shell
-    echo "$(date '+%F %T %Z'): sudo window $ts: unplanned commands or sensitive changes. See $S/sudo-audit-latest.md" \
+    echo "$(date '+%F %T %Z'): gsu run $ts: unplanned commands or sensitive changes. See $S/sudo-audit-latest.md" \
       | as_user sh -c 'cat > "$1"' _ "$S/ALERT-sudo-window"
   fi
   # one file per window, for the GitHub record (post-sudo-audits-to-github.sh)
@@ -350,7 +350,7 @@ case "$CMD" in
     mkdir -p "$LOGROOT"; chmod 750 "$LOGROOT"
     cat > "$UNIT" <<UNITEOF
 [Unit]
-Description=Remove a leftover Claude sudo window at boot (and audit it)
+Description=Remove a leftover Claude gsu run at boot (and audit it)
 After=local-fs.target systemd-journald.service
 
 [Service]
@@ -380,7 +380,7 @@ UNITEOF
       | tr -cd '\11\12\40-\176' > "$P" || true
     [ -s "$P" ] || fail "No sudo plan from Claude:" "$PLAN"
     nsudo=$(grep -c '^\$ sudo ' "$P" || true)
-    [ -z "$(planuser)" ] || [ "$nsudo" -eq 0 ] || fail "Claude's own user gets no" "sudo window (decision 0030):" "plan must use gsu-run lines."
+    [ -z "$(planuser)" ] || [ "$nsudo" -eq 0 ] || fail "Claude's own user gets no" "sudo (decision 0030, gsu runs only):" "plan must use gsu-run lines."
     nrun=$(grep -c '^\$ gsu-\(run\|run-private\|ask\|check\|if-ok\|if-fail\) ' "$P" || true)
     # v6: gsu-limit must be a plain number 1-120 (it reaches shell
     # arithmetic); gsu-if-* needs a gsu-check above it.

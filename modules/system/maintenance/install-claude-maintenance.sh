@@ -1,7 +1,7 @@
 #!/bin/sh
 # install-claude-maintenance.sh v2
 # Copies the maintenance runner and its job scripts to a root-owned
-# folder (default /usr/local/lib/claude-maint), so what a sudo window
+# folder (default /usr/local/lib/claude-maint), so what a gsu run
 # approved cannot be changed by the normal user afterwards.
 # Usage: sudo sh install-claude-maintenance.sh   (re-run after updates)
 # Env (tests): JOBDIR.

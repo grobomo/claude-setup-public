@@ -1,10 +1,11 @@
 [Unit]
 Description=Comms web app on the WireGuard address (claude-setup #74)
 After=network-online.target
-# Loop guard (#245): 3 starts per 5 min, then stay failed
-# for the health runner (#224). systemd.unit(5).
+# Never give up (#336): systemd.unit(5) StartLimitIntervalSec=0
+# turns the start limit off. The back-off below (RestartSteps)
+# keeps a crash loop slow instead: 10 s, growing to 5 min.
+StartLimitIntervalSec=0
 StartLimitBurst=3
-StartLimitIntervalSec=300
 
 [Service]
 # COMMS_REPO=OWNER/REPO (user-specific, not in the repo):
@@ -12,8 +13,16 @@ EnvironmentFile=%h/.config/claude-setup/comms-app.env
 Environment=GH=%h/.local/bin/gh
 ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/comms-app/serve-comms-app.py
 Restart=on-failure
+# Back-off, systemd >= 254 (systemd.service(5)): 10 s, then
+# rising in 5 steps to 300 s, and it stays there.
 RestartSec=10
-MemoryMax=60M
+RestartSteps=5
+RestartMaxDelaySec=300
+# #336: the app is ~30 MB, one gh child ~48 MB (at most 2 at once,
+# GH_SLOTS in the app). 60M was below that and got it OOM-killed.
+# Over MemoryHigh the kernel slows it first; MemoryMax kills it.
+MemoryHigh=100M
+MemoryMax=160M
 
 [Install]
 WantedBy=default.target
