@@ -1802,8 +1802,8 @@ def focus_handoff(browser):
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"282: {e}"))
     page.goto(base + "/")
-    page.click("#list li:not(.grp):has-text('old next')")
-    page.wait_for_selector("#mpin .focb")
+    page.click("#list li:not(.grp):has-text('needs you')")  # #2: the fake has its detail
+    page.wait_for_selector("#mp:has-text('P3')")
     B = "#mpin .focb"
     if page.inner_text(B) != "Focus" or page.inner_text("#mp") != "P3":
         fail("#282 before tap: %r %r" % (page.inner_text(B), page.inner_text("#mp")))
@@ -1829,14 +1829,14 @@ def focus_handoff(browser):
         fail("#282 failed focus not undone")
     page.unroute("**/api/focus")
     page.click(B)  # now the real server, fake gh, real secretary
-    page.wait_for_selector("#ftoast:has-text('#1 is P0; the manager takes it next')")
+    page.wait_for_selector("#ftoast:has-text('#2 is P0; the manager takes it next')")
     snap_page(page, "24b-focus-done-282")
     posted = open(os.environ["POSTED"]).read() if os.path.exists(os.environ["POSTED"]) else ""
-    if not re.search(r'issues/1/issue-field-values".*value\]=P0"', posted):
-        fail("#282 Priority P0 not written for #1")
+    if not re.search(r'issues/2/issue-field-values".*value\]=P0"', posted):
+        fail("#282 Priority P0 not written for #2")
     nx = subprocess.run([os.environ["FOCUS_SEC"], "next"], capture_output=True,
                         text=True, timeout=30).stdout
-    if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ focus -- Focus #1 now", nx):
+    if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ focus -- Focus #2 now", nx):
         fail("#282 focus item not first in the secretary queue: %r" % nx[:200])
     page.wait_for_timeout(6000)  # one 5 s issue poll: fake gh still says P3
     if page.inner_text(B) != "Focused" or not page.is_disabled(B):
