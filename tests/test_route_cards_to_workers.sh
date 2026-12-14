@@ -382,6 +382,7 @@ cat >"$T/bin/gh" <<'EOF2'
 #!/bin/bash
 if [ "$1 $2" = "pr view" ]; then echo "$*" >"$RT/view-args"
   [ -e "$RT/view.json" ] && cat "$RT/view.json"; exit; fi
+if [ "$1" = api ]; then echo "$*" >"$RT/api-args"; echo apiuser; exit; fi
 echo "$*" >"$RT/gh-args"
 if [ -e "$RT/gh.json" ]; then cat "$RT/gh.json"; exit; fi
 echo '[{"number":1,"state":"OPEN","url":"u1","headRefName":"claude2/185-x"},
@@ -391,7 +392,7 @@ EOF2
 chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
 p() { OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
 p claude2 18
-chk "P1 only WORKER/CARD- branches" '[ "$OUT" = "[{\"number\": 2, \"state\": \"CLOSED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false}]" ]'
+chk "P1 only WORKER/CARD- branches" '[ "$OUT" = "[{\"number\": 2, \"state\": \"CLOSED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\"}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 p 'a;b' 1
 chk "P3 bad worker name -> exit 2" '[ $RC = 2 ]'
@@ -446,28 +447,51 @@ print(json.dumps(x))' >"$T/gh.json"
 p claude2 18
 chk "P15 gh output >128 KiB -> still parsed" \
   '[ $RC = 0 ] && [ $(wc -c <"$T/gh.json") -gt 131072 ] && [[ $OUT == "[{\"number\": 18,"* ]]'
-# #340 changes: a "Manager"/"change" comment or review newer
-# than the head commit. Fake PR JSON both ways.
-gv() { # COMMIT-DATE [STATE]: one PR + view.json, print changes
+# #340/#344 changes: an owner comment or review newer than the head
+# commit with the marker line or a fallback prefix; never "Fixed".
+# Fake PR JSON both ways.
+gv() { # COMMIT-DATE [STATE] [FIELD]: one PR + view.json, print FIELD
   printf '[{"number":9,"state":"%s","url":"u9","headRefName":"claude2/18-a","headRefOid":"h9"}]' "${2:-OPEN}" >"$T/gh.json"
   python3 -I -c 'import json,sys; print(json.dumps({"commits": [{"committedDate": "2026-01-01T00:00:00Z"}, {"committedDate": sys.argv[1]}], "comments": json.loads(sys.argv[2]), "reviews": json.loads(sys.argv[3])}))' "$1" "${CM:-[]}" "${RV:-[]}" >"$T/view.json"
-  rm -f "$T/view-args"
-  OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" claude2 18 | python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["changes"])'); }
-cm() { printf '{"createdAt":"%s","body":"%s"}' "$@"; }
-CM="[$(cm 2026-12-14T05:33:24Z "Manager review: fix X")]" gv 2026-12-14T05:32:19Z
-chk "P20 Manager comment newer than head -> changes" '[ "$OUT" = True ]'
+  rm -f "$T/view-args" "$T/api-args"
+  OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env ROUTE_OWNER=${OWN-me} "$RP" claude2 18 | python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0][sys.argv[1]])' "${3:-changes}"); }
+cm() { # DATE BODY [AUTHOR]
+  python3 -I -c 'import json,sys; print(json.dumps({"createdAt": sys.argv[1], "body": sys.argv[2], "author": {"login": sys.argv[3]}}))' "$1" "$2" "${3:-me}"; }
+MK='<!-- manager: changes -->'
+CM="[$(cm 2026-12-14T05:33:24Z "$MK
+Rename X to Y.")]" gv 2026-12-14T05:32:19Z
+chk "P20 marker line, newer than head -> changes" '[ "$OUT" = True ]'
 chk "P21 view asks PR 9 on the public repo" '[ "$(cat "$T/view-args")" = "pr view 9 -R OWNER/PUB --json comments,reviews,commits" ]'
-CM="[$(cm 2026-12-14T05:33:24Z "Manager review: fix X")]" gv 2026-12-14T05:40:00Z
+CM="[$(cm 2026-12-14T05:33:24Z "$MK
+Rename X to Y.")]" gv 2026-12-14T05:40:00Z
 chk "P22 worker pushed after it -> no changes" '[ "$OUT" = False ]'
+CM="[$(cm 2026-12-14T06:00:00Z "Fixed: changed X")]" gv 2026-12-14T05:40:00Z
+chk "P23 worker reply 'Fixed: changed X' -> no changes (#344 bug)" '[ "$OUT" = False ]'
+CM="[$(cm 2026-12-14T06:00:00Z "Fixed: quoted the request:
+$MK")]" gv 2026-12-14T05:40:00Z
+chk "P23b body starting Fixed never counts, even with marker" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "One CHANGE needed")]" gv 2026-12-14T05:40:00Z
-chk "P23 newer comment containing change (any case) -> changes" '[ "$OUT" = True ]'
+chk "P23c plain 'change' word -> no changes" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "Reviewed by the manager: approved")]" gv 2026-12-14T05:40:00Z
 chk "P24 newer approval comment -> no changes" '[ "$OUT" = False ]'
-RV='[{"submittedAt":"2026-12-14T06:00:00Z","body":"Manager: rename it"}]' gv 2026-12-14T05:40:00Z
-chk "P25 newer Manager review (COMMENT) -> changes" '[ "$OUT" = True ]'
-CM="[$(cm 2026-12-14T06:00:00Z "Manager: x")]" gv 2026-12-14T05:40:00Z CLOSED
+RV='[{"submittedAt":"2026-12-14T06:00:00Z","body":"Manager review: rename it","author":{"login":"me"}}]' gv 2026-12-14T05:40:00Z
+chk "P25 fallback 'Manager review' (review) -> changes" '[ "$OUT" = True ]'
+CM="[$(cm 2026-12-14T06:00:00Z "[claude] Review: changes - add a test")]" gv 2026-12-14T05:40:00Z
+chk "P25b fallback '[claude] Review: changes' -> changes" '[ "$OUT" = True ]'
+CM="[$(cm 2026-12-14T06:00:00Z "$MK" stranger)]" gv 2026-12-14T05:40:00Z
+chk "P25c marker from another login -> no changes" '[ "$OUT" = False ]'
+CM="[$(cm 2026-12-14T06:00:00Z "$MK
+old ask"),$(cm 2026-12-14T07:00:00Z "Manager review: new ask"),$(cm 2026-12-14T08:00:00Z "Fixed: done")]" gv 2026-12-14T05:40:00Z OPEN ask
+chk "P25d ask = newest request, not the Fixed reply" '[ "$OUT" = "Manager review: new ask" ]'
+CM="[$(cm 2026-12-14T06:00:00Z "$MK")]" gv 2026-12-14T05:40:00Z OPEN ask
+chk "P25e marker-only request -> ask is the body" '[ "$OUT" = "$MK" ]'
+CM="[$(cm 2026-12-14T06:00:00Z "Fixed: x")]" gv 2026-12-14T05:40:00Z OPEN ask
+chk "P25f no request -> ask empty" '[ -z "$OUT" ]'
+CM="[$(cm 2026-12-14T06:00:00Z "$MK" apiuser)]" OWN="" gv 2026-12-14T05:40:00Z
+chk "P25g no ROUTE_OWNER -> owner from gh api user" '[ "$OUT" = True ] && [ -e "$T/api-args" ]'
+CM="[$(cm 2026-12-14T06:00:00Z "$MK")]" gv 2026-12-14T05:40:00Z CLOSED
 chk "P26 closed PR -> no changes, no view call" '[ "$OUT" = False ] && [ ! -e "$T/view-args" ]'
-gv 2026-12-14T05:40:00Z; echo "not json" >"$T/view.json"; GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" claude2 18 >"$T/o" 2>&1; rc=$?
+gv 2026-12-14T05:40:00Z; echo "not json" >"$T/view.json"; GH=$T/bin/gh BOARD_CONFIG=$T/board.env ROUTE_OWNER=me "$RP" claude2 18 >"$T/o" 2>&1; rc=$?
 chk "P27 bad view output -> changes false, still exit 0" '[ $rc = 0 ] && [ -e "$T/view-args" ] && grep -q "changes.: false" "$T/o"'
 rm -f "$T/gh.json" "$T/view.json"
 
@@ -539,12 +563,19 @@ reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":"ci: lint"}]' >"$T/prs/31"; r
 sql "insert or replace into fixes(pr,card,n,noted,last,head) values('u/pull/9',31,2,1,0,'h1')"; r
 chk "H14 red PR, fix runs used up -> listed" '[ "$(rv)" = "31:u/pull/9:True" ]'
-# #340: manager asked for a change after the head commit -> the
-# worker's turn: not listed, no auto-review; both ways
+# #344: manager asked for a change after the head commit -> the
+# worker's turn: a fix run (same budget), not listed, no review
 reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":"","changes":true}]' >"$T/prs/31"; r; r
-chk "H15 change asked -> not listed, no review" '[ -z "$(rv)" ] && [[ $LOG != *review* ]] && [[ $OUT == *"waiting on worker"* ]]'
-echo '[{"state":"OPEN","url":"u/pull/9","head":"h2","fix":"","changes":false}]' >"$T/prs/31"; r
+chk "H15 change asked -> fix run, not listed, no review" '[[ $LOG == *"start claude2 31 --fix u/pull/9"* ]] && [ -z "$(rv)" ] && [[ $LOG != *review* ]] && [ "$(rows)" = "31:claude2:running" ]'
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h2","fix":"","changes":false}]' >"$T/prs/31"
+rm -rf "$T/proc/431"; r; r
 chk "H16 worker pushed after it -> listed again" '[ "$(rv)" = "31:u/pull/9:True" ]'
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h2","fix":"","changes":true}]' >"$T/prs/31"
+sql "update fixes set n=2"; : >"$T/log"; r
+chk "H17 change asked, budget used -> note, listed, no start" '[[ $LOG != *start* && $LOG == *"after 2 fix runs: change asked"* ]] && [ "$(rv)" = "31:u/pull/9:True" ]'
+reset; cards "$(card 31 Queued 1 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h2","fix":"","changes":false}]' >"$T/prs/31"; r; rm -rf "$T/proc/431"; r; : >"$T/log"; r
+chk "H18 no change asked, green -> no fix run" '[[ $LOG != *start* ]] && [ "$(rv)" = "31:u/pull/9:True" ]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

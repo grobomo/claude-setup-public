@@ -28,11 +28,9 @@ exits quietly, flock):
      per PR head commit (rc 0 or 3 done; rc 2 retried), at most 1
      try per card per hour, never when limits are high, STOP-ALL
      is set or ROUTE_REVIEW=off.
-   - state review + PR open, the manager asked for a change after
-     its head commit (route-prs "changes", #340) -> waiting on the
-     worker: not in the review list, no automatic review
    - state review + PR has a conflict or red checks (route-prs
-     "fix", plan step 3a) -> a fix run: route-start WORKER CARD
+     "fix", plan step 3a), or the manager asked for a change after
+     its head commit (route-prs "changes", #340, #344) -> a fix run: route-start WORKER CARD
      --fix PR_URL, row back to running. At most 2 per PR; a new
      one only when the PR head changed since the last fix start
      or 10 min passed; never when limits are high or STOP-ALL is
@@ -363,12 +361,11 @@ class Router:
             elif state == "review":
                 open_prs = [p for p in self.prs(worker, card) if p.get("state") == "OPEN"]
                 mine = next((p for p in open_prs if p.get("url") == pr), None)
-                if mine and mine.get("fix"):
+                if mine and (mine.get("fix") or mine.get("changes")):
+                    # #344: a change the manager asked for after the
+                    # last commit is the worker's turn: a fix run,
+                    # same budget as red checks, never a review
                     self.fix(card, worker, mine, now, x)
-                elif mine and mine.get("changes"):
-                    # #340: the manager asked for a change after the
-                    # last commit: the worker's turn, not a review
-                    print(f"#{card} {worker}: waiting on worker (change asked, {pr})")
                 elif open_prs:
                     print(f"#{card} {worker}: waiting for my review ({pr})")
                     if mine:
@@ -399,7 +396,8 @@ class Router:
                            % ",".join("?" * len(keep)), keep)
 
     def fix(self, card, worker, p, now, x=None):
-        """Step 3a: start a fix run on the worker's red or conflicting PR."""
+        """Step 3a: start a fix run on the worker's red or conflicting PR,
+        or one the manager asked to change (#344)."""
         url, head = p["url"], p.get("head") or ""
         n, noted, last, fhead = self.c.execute(
             "SELECT n, noted, last, head FROM fixes WHERE pr=?", (url,)).fetchone() or (0, 0, 0, None)
@@ -407,10 +405,10 @@ class Router:
             print(f"#{card} {worker}: PR still needs a fix after {n} fix runs")
             if not noted:
                 self.act("note", card, f"{worker}'s PR {url} still needs help after"
-                                       f" {n} fix runs: {clean(p['fix'])}")
+                                       f" {n} fix runs: {clean(p.get('fix') or 'change asked')}")
                 if not self.dry:
                     self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
-            # #312: fix runs are used up: a red PR needs a manager decision
+            # #312: fix runs are used up: the PR needs a manager decision
             self.wait(card, worker, p, x, now)
             return
         if head == fhead and now - last < FIX_GAP:

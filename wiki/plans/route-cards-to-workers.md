@@ -159,3 +159,11 @@ Undo: remove the fix branch in check(); the table is harmless.
 - `fixes` is keyed by PR URL, not card. A new PR on the same card starts with a fresh round count; the old PR's count cannot block it.
 - Review finding 7's "needs main review" note is a line printed by `tools/grade-worker-pr`, not a router note. Every worker PR goes through grade-worker-pr before I merge it, so the check sits where the merge decision is made. The router never reads diffs.
 - Tests: route-start `--fix` F1-F10 (`tests/test_route_adapters.sh`), router G0-G20 and route-prs P5-P14 (`tests/test_route_cards_to_workers.sh`), grade guard (`tests/test_grade_worker_pr.sh`). Every mutant listed in finding 8 fails at least one test.
+
+### Step 3a: change requests start a fix run (#344, 2026-12-14)
+The manager and workers share one GitHub account, so a manager change request is a plain comment. #340 hid a PR from review when any newer comment contained "change"; that also matched worker replies ("Fixed: changed X"), and nothing started the worker.
+- How the manager asks for a change: a PR comment with the line `<!-- manager: changes -->` (GitHub hides it), or one that starts with "Manager review" or "[claude] Review: changes". It counts only if it is newer than the head commit and written by the owner login. A comment that starts with "Fixed" never counts (worker replies).
+- `tools/route-prs` reports `changes` and `ask` (the newest such comment, max 4000 chars).
+- The router treats `changes` like `fix`: `route-start WORKER CARD --fix PR_URL`, same `fixes` budget (2 per PR, 10 min gap on the same head), then one note and the PR goes back on the review list.
+- `route-start --fix` accepts `changes` as a reason ("the manager asked for changes") and appends the request text fenced as DATA (random tag). The worker pushes a new commit (which ends the request) and replies starting "Fixed:".
+- Tests: P20-P27 (route-prs), H15-H18 (router), F11-F16 (route-start).
