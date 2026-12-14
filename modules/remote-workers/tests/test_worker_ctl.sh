@@ -78,7 +78,7 @@ check "1i launcher refuses root"    '[ "$("$LX/worker-launch" status >/dev/null 
 # --- 2. start, result, 64 KB cap ---
 check "2a start prints PID START"   '[ "$(rc "start w1 10" "$T/ok")" = 0 ] && grep -Eq "^[0-9]+ [0-9]+$" "$T/o"'
 check "2b result done rc 0"         'waitdone w1 10 && [ "$(field state)" = done ] && [ "$(field rc)" = 0 ] && grep -q "result" "$T/o"'
-check "2c prompt 0600, owned by w1" '[ "$(stat -c "%a %U" "$R/10.prompt")" = "600 w1" ] && [ "$(stat -c %a "$R")" = 700 ]'
+check "2c files 0600, owned by w1"  '[ "$(stat -c "%a %U" "$R/10.prompt" "$R/10.out" "$R/10.rc" | sort -u)" = "600 w1" ] && [ "$(stat -c %a "$R")" = 700 ]'
 check "2d ctl cannot read it"       '! runuser -u ctl -- cat "$R/10.prompt" 2>/dev/null'
 head -c 65536 /dev/zero | tr '\0' a > "$T/64k"; head -c 65537 /dev/zero | tr '\0' a > "$T/64k1"
 check "2e 64 KB exactly is taken"   '[ "$(rc "start w1 11" "$T/64k")" = 0 ] && waitdone w1 11 && [ "$(field out)" = "{\"result\":\"ok\",\"len\":65536}" ]'

@@ -144,6 +144,7 @@ def dfl_signals():
 
 def start(card):
     data = sys.stdin.buffer.read()
+    os.umask(0o077)  # every route file is the worker's alone
     os.makedirs(ROUTES, mode=0o700, exist_ok=True)
     os.chmod(ROUTES, 0o700)
     lk = os.open(os.path.join(ROUTES, ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
