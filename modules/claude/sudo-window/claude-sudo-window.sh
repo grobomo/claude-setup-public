@@ -109,6 +109,17 @@ CONF=/etc/claude-sudo-window.conf
 # audits, the stop file and the log group are that user's, and no
 # sudo is ever granted in a window (decision 0030: gsu runs only).
 planuser() { sed -n 's/^PLANUSER=//p' "$CONF" 2>/dev/null | head -n 1; }
+
+# v13: LOGROOT is root:root 711 (enter, no listing: workers cannot see
+# each other's run names). The manager account (PLANUSER) gets list
+# rights by one ACL, so its monitors can still list runs (#344). The
+# ACL goes after chmod: chmod would reset the ACL mask. Missing
+# setfacl: no listing for the manager, workers still locked out.
+prepare_logroot() {
+  mkdir -p "$LOGROOT"; chown root:root "$LOGROOT"; chmod 711 "$LOGROOT"
+  setfacl -b "$LOGROOT" 2>/dev/null || :
+  if [ -n "${1:-}" ]; then setfacl -m "u:$1:rx" "$LOGROOT" 2>/dev/null || :; fi
+}
 user_of() { p=$(planuser); [ -n "$p" ] && { echo "$p"; return; }
   sed -n 's/^USER=//p' "$CONF" 2>/dev/null | head -n 1; }
 
@@ -402,7 +413,7 @@ case "$CMD" in
     { echo "USER=$U"; [ -z "$PU" ] || echo "PLANUSER=$PU"
       [ $# -eq 0 ] || echo "WORKERS=$*"; } > "$CONF"; chmod 644 "$CONF"
     # v13: 711 = enter, no listing; only run dirs carry an account group
-    mkdir -p "$LOGROOT"; chown root:root "$LOGROOT"; chmod 711 "$LOGROOT"
+    prepare_logroot "$PU"
     cat > "$UNIT" <<UNITEOF
 [Unit]
 Description=Remove a leftover Claude gsu run at boot (and audit it)
@@ -434,7 +445,7 @@ UNITEOF
     [ ! -e "$SUDOERS" ] || fail "A window is already open." "sudo $NAME status"
     # v13: one run at a time (plan, yes, steps, audit). flock dies with
     # the process, so a crash leaves no stale lock.
-    mkdir -p "$LOGROOT"; chown root:root "$LOGROOT"; chmod 711 "$LOGROOT"
+    prepare_logroot "$(planuser)"
     exec 9>"$LOGROOT/lock"; chmod 600 "$LOGROOT/lock"
     flock -n 9 || fail "Another gsu run is in progress." "Wait for it, then try again."
     H=$(getent passwd "$U" | cut -d: -f6); PLAN=$H/.local/state/claude-setup/sudo-plan.md

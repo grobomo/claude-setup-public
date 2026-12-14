@@ -104,6 +104,7 @@ check "8 worker run: copy for the manager, named with the account" 'ls $M/sudo-a
 check "8b worker keeps its own copy" 'ls $T/home/tw3/.local/state/claude-setup/sudo-audits/*.md >/dev/null 2>&1'
 check "8c manager gets an ACL on the run dir, not a group" 'grep -q "setfacl -m u:tman:rX" $T/stub.log'
 check "9 log root is root 711 after runs of two accounts" '[ "$(stat -c %a $LOG)" = 711 ]'
+check "9a manager gets list rights on the log root by ACL" 'grep -qx "setfacl -m u:tman:rx $LOG" $T/stub.log'
 check "9b group is never put on the log root" '! grep -E "^chgrp .* $LOG\$" $T/stub.log'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

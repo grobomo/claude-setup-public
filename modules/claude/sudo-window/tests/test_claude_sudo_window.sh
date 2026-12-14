@@ -282,6 +282,10 @@ check "38 Claude user: sudo-line plan refused, no window" '[ $rc -eq 1 ] && [[ "
 printf '$ gsu-run echo from-claude-user\n' > "$CS/sudo-plan.md"; chown $C: "$CS/sudo-plan.md"
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "39 Claude user: its plan runs, audit in its home, log group is its group" '[ $rc -eq 0 ] && [[ "$out" == *from-claude-user* ]] && [ "$(stat -c %U "$CS/sudo-audit-latest.md")" = $C ] && [ "$(stat -c %G "$(LD)")" = "$(id -gn $C)" ]'
+# #344: the manager lists the log root (monitors need it); a worker cannot
+out=$(sudo -u $C ls /var/log/claude-sudo-window 2>&1); rc=$?; W=$(sudo -u claude2 ls /var/log/claude-sudo-window 2>&1); wrc=$?
+check "39b log root: PLANUSER lists the run dir, a worker cannot, group/other stay --x" '[ $rc -eq 0 ] && [[ "$out" == *"$(basename "$(LD)")"* ]] && [ $wrc -ne 0 ] && getfacl -p /var/log/claude-sudo-window 2>/dev/null > /tmp/csw-acl && grep -qx "user:$C:r-x" /tmp/csw-acl && grep -qx "group::--x" /tmp/csw-acl && grep -qx "other::--x" /tmp/csw-acl'
+rm -f /tmp/csw-acl
 fi  # part more
 journalctl -q --no-pager -t claude-sudo-window | tail -n 8
 echo "---"; echo "part $PART: passed $pass, failed $fail"

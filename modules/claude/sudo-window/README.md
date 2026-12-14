@@ -91,7 +91,7 @@ that account's plan (ACCOUNT = PLANUSER or a listed worker; a number
 is minutes, never an account). A worker plan may have gsu-run steps
 only: `$ sudo` lines are refused, so no worker window or sudoers rule
 exists. One `flock` lock = one run at a time. Run dir has an `account`
-file; used-plans rows are `HASH TS ACCOUNT`; the log root is root 711
+file; used-plans rows are `HASH TS ACCOUNT`; the log root is root 711 plus one ACL (`u:PLANUSER:rx`) so the manager can list runs, workers cannot
 (only each run dir carries its account's group); a worker run is also
 copied to PLANUSER's sudo-audits/TS-ACCOUNT.md (and its ALERT), with
 an ACL on the run dir. Not yet (5b part 2): `pending` list, the gsu
