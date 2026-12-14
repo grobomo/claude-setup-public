@@ -1,8 +1,9 @@
 name: check-wiki
 # Every wiki page is in the index; every relative link in any .md resolves.
+# #429: plus level names (#267); it scans whole trees.
 on:
   push:
-    paths: ["**.md", "tools/check-wiki-links.py", "tests/test_check_wiki_links.sh", "tests/test_lessons_layout.sh", ".github/workflows/check-wiki.yml"]
+    paths: ["**.md", "tools/check-wiki-links.py", "tests/test_check_wiki_links.sh", "tests/test_lessons_layout.sh", ".github/**", "modules/**", "tools/**", "tests/**", "wiki/**"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,3 +16,4 @@ jobs:
       - run: bash tests/test_check_wiki_links.sh
       - run: python3 -I tools/check-wiki-links.py
       - run: bash tests/test_lessons_layout.sh
+      - run: bash tests/test_level_names.sh
