@@ -19,6 +19,8 @@ exits quietly, flock):
      Queued, row freed, not a failure. Checked before the PR.
      The manager fixes it or asks the user (#275).
    - worker process gone + a PR for the card -> state "review"
+   - worker process gone + its PR merged since the route started
+     (self-merge, #286) -> note, row freed, not a failure (#331)
    - worker process gone + no PR -> failure: note on the card,
      card back to Queued, failures+1; at 2 the label is removed
    - state review + PR no longer open -> row freed (worker idle)
@@ -101,6 +103,7 @@ Env (tests and config):
                   router-heartbeat.json): time, workers
 """
 import csv
+import datetime
 import fcntl
 import json
 import os
@@ -259,6 +262,16 @@ def num(s):
         return False
 
 
+def merged_at(p):
+    """Epoch of a PR's mergedAt ("2026-12-14T09:46:33Z"), 0 when
+    missing or unreadable (#331: then it never counts as new)."""
+    try:
+        t = (p.get("merged") or "").replace("Z", "+00:00")
+        return datetime.datetime.fromisoformat(t).timestamp()
+    except (ValueError, TypeError):
+        return 0
+
+
 def limits_high(now):
     p = env("ROUTE_LIMITS", os.path.join(STATE, "usage-limits.csv"))
     try:
@@ -357,14 +370,17 @@ class Router:
                     raise
                 print(f"  WARNING: note refused, routing goes on: {e}")
 
-    def prs(self, worker, card):
+    def prs(self, worker, card, since=None):
         """Open PRs of worker for card, or None when the lookup
         failed. 2026-12-14: one GitHub 504 / cut-off JSON reply
         raised out of check() and killed the whole tick, so no
-        worker got work. Callers skip just this card instead."""
+        worker got work. Callers skip just this card instead.
+        since=EPOCH (#331): also PRs merged at or after EPOCH."""
         try:
             out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), worker, card)
-            return [p for p in json.loads(out or "[]") if p.get("state") == "OPEN"]
+            return [p for p in json.loads(out or "[]") if p.get("state") == "OPEN"
+                    or (since is not None and p.get("state") == "MERGED"
+                        and merged_at(p) >= since)]
         except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
             print(f"  WARNING: #{card} {worker}: PR lookup failed, card skipped this tick: {str(e)[:160]}")
             return None
@@ -549,8 +565,19 @@ class Router:
                     self.act("move", card, "Queued")
                     self.free(card, worker)
                     continue
-                open_prs = self.prs(worker, card)
+                open_prs = self.prs(worker, card, since=started)
                 if open_prs is None:
+                    continue
+                done = [p for p in open_prs if p.get("state") == "MERGED"]
+                open_prs = [p for p in open_prs if p.get("state") == "OPEN"]
+                if done and not open_prs and not pr:
+                    # #331: the worker merged its own PR (#286
+                    # self-merge) before it ended: success, not
+                    # "ended without a PR". The card stays where it
+                    # is, like a review row whose PR merged.
+                    print(f"#{card} {worker}: PR {done[0]['url']} merged -> worker free")
+                    self.act("note", card, f"{worker} merged its PR {done[0]['url']}")
+                    self.free(card, worker)
                     continue
                 if not open_prs and pr:  # a fix run (step 3a); the PR closed
                     print(f"#{card} {worker}: fix run ended, PR closed -> worker free")

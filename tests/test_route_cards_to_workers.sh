@@ -158,6 +158,16 @@ chk "C2c cap 4 -> new card starts" '[[ $LOG == *"start claude2 4"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3 crash, no PR -> note + Queued, fail 1" '[[ $LOG == *"note 5 claude2 ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* && $LOG != *unlabel* ]]'
+# #331: a worker that self-merged (#286) before it ended succeeded
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+M=$(date -u -d '+1 min' +%FT%TZ)
+echo '[{"number":12,"state":"MERGED","url":"u12","merged":"'"$M"'"}]' >"$T/prs/5"
+rm -rf "$T/proc/45"; : >"$T/log"; r
+chk "C3s self-merged PR -> note, row free, no failure" '[[ $OUT == *"u12 merged -> worker free"* && $LOG == *"note 5 claude2 merged its PR u12"* && $LOG != *"move 5"* && $LOG != *"without a PR"* ]] && [ -z "$(rows)" ] && [ -z "$(sql "select n from fails")" ]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+echo '[{"number":11,"state":"MERGED","url":"u11","merged":"2020-01-01T00:00:00Z"}]' >"$T/prs/5"
+rm -rf "$T/proc/45"; : >"$T/log"; r
+chk "C3o PR merged before the route -> still a failure" '[[ $LOG == *"ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* ]]'
 # #314: a refused note must not crash routing
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; touch "$T/actfail-note"; r
@@ -387,13 +397,13 @@ if [ "$1" = api ]; then echo "$*" >"$RT/api-args"; echo apiuser; exit; fi
 echo "$*" >"$RT/gh-args"
 if [ -e "$RT/gh.json" ]; then cat "$RT/gh.json"; exit; fi
 echo '[{"number":1,"state":"OPEN","url":"u1","headRefName":"claude2/185-x"},
-{"number":2,"state":"CLOSED","url":"u2","headRefName":"claude2/18-y","headRefOid":"h2"},
+{"number":2,"state":"MERGED","url":"u2","headRefName":"claude2/18-y","headRefOid":"h2","mergedAt":"2026-12-14T09:00:00Z"},
 {"number":3,"state":"OPEN","url":"u3","headRefName":"claude3/18-z"}]'
 EOF2
 chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
 p() { OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
 p claude2 18
-chk "P1 only WORKER/CARD- branches" '[ "$OUT" = "[{\"number\": 2, \"state\": \"CLOSED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\"}]" ]'
+chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"merged\": \"2026-12-14T09:00:00Z\"}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 p 'a;b' 1
 chk "P3 bad worker name -> exit 2" '[ $RC = 2 ]'
