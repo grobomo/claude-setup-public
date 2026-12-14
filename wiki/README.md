@@ -261,7 +261,7 @@ Plans
 - [gsu per worker: design (#291)](plans/gsu-per-worker.md) -- design (step 5a), install steps (5c, #293)
 - [Second-family plan reviewer (#259)](plans/second-family-reviewer.md) -- research done, waits on user
 - [Two workers on VPS2 (#319)](plans/vps2-workers.md) -- reviewed, building step 1
-- [Office watchdog (#332)](plans/office-watchdog.md) -- reviewed, building step 1
+- [Office watchdog (#332)](plans/office-watchdog.md) -- reviewed; step 1 (dry-mode checker) built, [module](../modules/claude/office-watchdog/README.md)
 - [Sudo plan: install fixed audit (#279)](plans/279-sudo-audit-install-plan.md) -- written, not run
 
 Research

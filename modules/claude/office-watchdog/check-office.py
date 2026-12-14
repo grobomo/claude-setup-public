@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""check-office: watch every Claude, log what is wrong (#332).
+
+Plan: wiki/plans/office-watchdog.md (step 1: dry mode). It only
+CHECKS and LOGS. It never types into tmux, starts anything, or
+posts; escalation is a later step. Run it from its own timer.
+
+Checks (key -> message):
+  manager:abandoned    ALERT-claude-work exists (restarts given up)
+  manager:down         manager lock is free (no Claude running)
+  manager:noresponse   last 2 wake lines got no status step in 5 min
+  manager:restart      a start got no transcript write in 5 min
+  watchdog:alarm       tools/worker-alarm failed to run
+  worker:...           one per line of `worker-alarm show`
+
+Silent while STOP-ALL is set (the stop is on purpose).
+
+Each key has a streak (consecutive runs seen); level 1 = first
+sighting, 2 = second in a row, 3 = third or more. Levels are only
+logged now. A key that clears logs "fixed".
+
+Files (STATE_DIR, default ~/.local/state/claude-setup):
+  watchdog.log         JSON lines: seen / fixed events
+  watchdog.json        latest run: {"time", "problems": {...}}
+  watchdog-state.json  streaks
+  watchdog.lock        flock: overlapping runs exit 0 at once
+Env (tests): STATE_DIR, WATCHDOG_NOW (epoch), CLAUDE_LOCK,
+  WORKER_ALARM_CMD (default tools/worker-alarm show),
+  TRANSCRIPT_DIR (the manager's project dir under ~/.claude),
+  WATCHDOG_STATUS (default STATE_DIR/status/NAME.json),
+  CLAUDE_STATUS_NAME (default claude), WAKE_GRACE_MIN (5).
+"""
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GRACE_DEFAULT = 5
+WINDOW = 3600  # only look at wakes and starts this recent
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def state_dir():
+    return env("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+
+
+def load(p):
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(p, obj):
+    with open(p + ".tmp", "w") as f:
+        json.dump(obj, f)
+    os.replace(p + ".tmp", p)
+
+
+def grace():
+    try:
+        return int(env("WAKE_GRACE_MIN", str(GRACE_DEFAULT))) * 60
+    except ValueError:
+        return GRACE_DEFAULT * 60
+
+
+def lock_free(path):
+    """True when nobody holds the manager lock (flock -n, see flock(2))."""
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError:
+        return None  # cannot tell: no verdict
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)  # closing also drops our lock
+
+
+def status_time():
+    name = env("CLAUDE_STATUS_NAME", "claude")
+    p = env("WATCHDOG_STATUS", os.path.join(state_dir(), "status", name + ".json"))
+    try:
+        return int(load(p).get("time", 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+WAKE_RE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) wake: woke Claude")
+
+
+def wake_times(now):
+    """Epochs of recent 'woke Claude' lines, oldest first (local time)."""
+    out = []
+    try:
+        with open(os.path.join(state_dir(), "claude-work.log"), errors="replace") as f:
+            lines = f.readlines()[-2000:]
+    except OSError:
+        return out
+    for ln in lines:
+        m = WAKE_RE.match(ln)
+        if not m:
+            continue
+        try:
+            t = int(time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")))
+        except (ValueError, OverflowError):
+            continue
+        if 0 <= now - t <= WINDOW:  # a time in the future = clock jump: ignore
+            out.append(t)
+    return sorted(out)
+
+
+def start_times(now):
+    """Epochs of recent real starts (not boot/resume) in claude-work.starts."""
+    out = []
+    try:
+        with open(os.path.join(state_dir(), "claude-work.starts"), errors="replace") as f:
+            lines = f.readlines()[-200:]
+    except OSError:
+        return out
+    for ln in lines:
+        w = ln.split()
+        if not w or not w[0].isdigit():
+            continue
+        t = int(w[0])
+        if 0 <= now - t <= WINDOW and not (len(w) > 1 and w[1] in ("boot", "resume")):
+            out.append(t)
+    return sorted(out)
+
+
+def newest_write(d):
+    best = 0
+    try:
+        for n in os.listdir(d):
+            if n.endswith(".jsonl"):
+                best = max(best, int(os.path.getmtime(os.path.join(d, n))))
+    except OSError:
+        pass
+    return best
+
+
+def manager_checks(now):
+    p = {}
+    sd = state_dir()
+    if os.path.exists(os.path.join(sd, "ALERT-claude-work")):
+        p["manager:abandoned"] = "restarts were given up (ALERT-claude-work)"
+    free = lock_free(env("CLAUDE_LOCK", os.path.expanduser("~/.cache/claude/claude.lock")))
+    if free:
+        p["manager:down"] = "no Claude holds the manager lock"
+    g = grace()
+    st = status_time()
+    # M2: the two newest wakes that are old enough to judge both failed
+    judged = [t for t in wake_times(now) if now - t >= g]
+    if len(judged) >= 2 and all(st < t for t in judged[-2:]):
+        p["manager:noresponse"] = "last 2 wakes got no status step"
+    # M3: the newest start that is old enough must show a transcript write
+    starts = [t for t in start_times(now) if now - t >= g]
+    td = env("TRANSCRIPT_DIR", "")
+    if starts and td and newest_write(td) < starts[-1]:
+        p["manager:restart"] = "a restart wrote no transcript"
+    return p
+
+
+def worker_checks():
+    cmd = env("WORKER_ALARM_CMD", "")
+    argv = cmd.split() if cmd else [os.path.join(HERE, "..", "..", "..", "tools", "worker-alarm"), "show"]
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"watchdog:alarm": f"worker-alarm did not run ({type(e).__name__})"}
+    if r.returncode != 0:
+        return {"watchdog:alarm": f"worker-alarm exit {r.returncode}"}
+    p = {}
+    for ln in r.stdout.splitlines():
+        ln = ln.strip()
+        if ln:
+            # drop the "(N min)" age so the key stays the same while it lasts
+            key = "worker:" + re.sub(r"\s*\(\d+ min\)$", "", ln)[:120]
+            p[key] = ln
+    return p
+
+
+def event(now, **kw):
+    try:
+        with open(os.path.join(state_dir(), "watchdog.log"), "a") as f:
+            f.write(json.dumps({"time": now, **kw}, sort_keys=True) + "\n")
+    except OSError:
+        pass
+
+
+def run(now):
+    sd = state_dir()
+    if os.path.exists(os.path.join(sd, "STOP-ALL")):
+        problems = {}
+    else:
+        problems = {**manager_checks(now), **worker_checks()}
+    sp = os.path.join(sd, "watchdog-state.json")
+    old = load(sp).get("streaks", {})
+    streaks = {}
+    for k, msg in problems.items():
+        n = int(old.get(k, {}).get("n", 0)) + 1 if isinstance(old.get(k), dict) else 1
+        streaks[k] = {"n": n, "first": old.get(k, {}).get("first", now) if isinstance(old.get(k), dict) else now}
+        event(now, event="seen", key=k, msg=msg, streak=n, level=min(n, 3))
+    for k in old:
+        if k not in problems:
+            event(now, event="fixed", key=k)
+    save(sp, {"streaks": streaks})
+    save(os.path.join(sd, "watchdog.json"),
+         {"time": now, "problems": {k: {"msg": m, "level": min(streaks[k]["n"], 3)}
+                                    for k, m in problems.items()}})
+    return problems
+
+
+def main():
+    sd = state_dir()
+    os.makedirs(sd, exist_ok=True)
+    lk = os.open(os.path.join(sd, "watchdog.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("another run holds the lock; exiting")
+        return 0
+    now = int(env("WATCHDOG_NOW", "0")) or int(time.time())
+    problems = run(now)
+    print(f"office-watchdog: {len(problems)} problem(s)")
+    for k, m in sorted(problems.items()):
+        print(f"  {k}: {m}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

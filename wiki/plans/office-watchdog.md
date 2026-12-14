@@ -41,6 +41,9 @@ Status: draft 2026-12-13 CST, revised after a fresh-subagent review (11 findings
 4. Turn on escalation (secretary item, comment, caps). Tests for the ladder and the caps.
 5. Remote rows once the VPS2 `worker-ctl status` lands.
 
+## Progress
+- 2026-12-14: step 1 built (PR for #332): `modules/claude/office-watchdog/check-office.py` with M1, M2, M3, worker-alarm reuse, streaks and log. Left out on purpose: `roster.py` (worker-alarm already reads `ROUTE_WORKERS`; a shared parser touches the router, so its own PR), M4, the STOP-ALL half-done check. Steps 2-5 open.
+
 ## Risks
 - Noise: dry day first, keyed caps, one comment per key per 6 h.
 - Two alarm systems disagreeing: avoided by reading worker-alarm, not copying it.
