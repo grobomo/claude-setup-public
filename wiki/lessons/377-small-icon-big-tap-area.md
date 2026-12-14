@@ -5,3 +5,5 @@ The user wanted the row Stop button smaller so it stops crowding the status text
 Gotcha: `git checkout -- .` to undo a test mutation also threw away the real uncommitted edits. Commit first, then mutate, then `git checkout`.
 
 Check: the SO5 test pins the CSS; the browser test checks the button box is >= 44 px while the ::before has a background.
+
+Source: the 44 px tap-target rule in [ux-principles.md](../ux-principles.md) (Phone first), and cards #330 and #377.
