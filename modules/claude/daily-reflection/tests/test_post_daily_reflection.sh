@@ -91,6 +91,38 @@ check("no proposals -> comment only",
       and [c[1] for c in calls] == ["say"]
       and "None today." in open(calls[0][4]).read())
 
+# #325: scorecard OVER lines -> Queued cards, no ask; in comment
+d4 = os.path.join(t, "2026-12-15"); os.makedirs(d4)
+for n in ("facts.md", "patterns.md"):
+    open(os.path.join(d4, n), "w").write("x")
+open(os.path.join(d4, "proposals.md"), "w").write("## 1. Gamma\n\ng")
+open(os.path.join(d4, "scorecard.md"), "w").write(
+    "## Manager scorecard (24 h)\n\n- ok: no open worker PR\n"
+    "- OVER: workers idle 42 min; limit 30\n"
+    "- OVER: longest secretary item wait 90 min, item 7; limit 60\n")
+calls.clear()
+check("#325 scorecard: rc 0", p.main([d4, T], fake()) == 0)
+adds = [c for c in calls if c[1] == "add"]
+check("#325 one Queued card per OVER line, proposal still asks",
+      [(c[2], c[3]) for c in adds] == [
+          ("Waiting on user", "Reflection: Gamma"),
+          ("Queued", "Reflection: scorecard: workers idle 42 min;"
+           " limit 30"),
+          ("Queued", "Reflection: scorecard: longest secretary item"
+           " wait 90 min, item 7; limit 60")])
+check("#325 scorecard card: no ask, has the line",
+      "ask:" not in adds[1][4] and "idle 42 min" in adds[1][4])
+body = open([c for c in calls if c[1] == "say"][0][4]).read()
+check("#325 comment has scorecard and its cards",
+      "## Manager scorecard" in body and "- ok: no open worker PR"
+      in body and "Reflection" not in body
+      and body.count("scorecard: ") == 2)
+os.remove(os.path.join(d4, "posted"))
+calls.clear()
+check("#325 retry: no duplicate scorecard cards",
+      p.main([d4, T], fake()) == 0
+      and not [c for c in calls if c[1] == "add"])
+
 d3 = os.path.join(t, "2026-12-14"); os.makedirs(d3)
 for n in ("facts.md", "patterns.md", "proposals.md"):
     open(os.path.join(d3, n), "w").write("## 1. X\n\ny")

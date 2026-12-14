@@ -1,0 +1,196 @@
+#!/usr/bin/python3 -I
+"""Manager scorecard for the daily reflection (#325).
+
+Usage: score-manager.py OWNER/REPO [--hours N]
+Scores the manager on outcomes over the last N hours (24):
+- idle: minutes workers sat idle while worker-ok cards were
+  queued (router states "cap" and "start-fails");
+- pr: the oldest open worker PR (branch claudeN/...), wait in h;
+- item: the longest wait of any secretary item (created or due
+  -> closed, or now if still open).
+Prints markdown: one "- ok:", "- OVER:" or "- no data:" line per
+score. The post step turns each "- OVER:" line into a card.
+Exit 0 (missing data is a "no data" line), 2 usage.
+
+Data (env, tests stub these):
+  ROUTER_HISTORY  heartbeat lines the wake script appends
+                  (STATE_DIR/router-history.jsonl)
+  SCORE_PRS_CMD   prints JSON [{number,createdAt,headRefName}]
+                  (default: gh pr list -R REPO --state open)
+  SECRETARY_DB    secretary queue (STATE_DIR/secretary.db)
+  SCORE_NOW       epoch seconds (default: now)
+Limits (env): SCORE_IDLE_MIN 30, SCORE_PR_HOURS 4,
+  SCORE_ITEM_MIN 60.
+"""
+import datetime, json, os, re, shlex, sqlite3, subprocess, sys, time
+
+STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
+    "~/.local/state/claude-setup")
+IDLE = ("cap", "start-fails")  # free worker, cards it could take
+MAX_GAP = 300  # a longer gap between router runs counts 5 min
+WORKER_BRANCH = re.compile(r"claude[2-9]/")
+
+
+def env_int(k, d):
+    try:
+        return int(os.environ.get(k) or d)
+    except ValueError:
+        return d
+
+
+def idle_minutes(lines, since, now):
+    """{worker: idle minutes} from heartbeat JSON lines, or None
+    when no line falls in [since, now]."""
+    beats = {}
+    for line in lines:
+        try:
+            h = json.loads(line)
+            t = int(h["time"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if since <= t <= now and isinstance(h.get("workers"), dict):
+            beats[t] = h["workers"]  # same time twice: one beat
+    if not beats:
+        return None
+    ts = sorted(beats)
+    out = {}
+    for i, t in enumerate(ts):
+        nxt = ts[i + 1] if i + 1 < len(ts) else now
+        gap = min(nxt - t, MAX_GAP)
+        for w, v in beats[t].items():
+            out.setdefault(w, 0)
+            if isinstance(v, dict) and v.get("state") in IDLE:
+                out[w] += gap
+    return {w: s // 60 for w, s in out.items()}
+
+
+def iso(ts):
+    """'2026-12-13T05:00:00Z' -> epoch seconds."""
+    return int(datetime.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")
+               .replace(tzinfo=datetime.timezone.utc).timestamp())
+
+
+def oldest_pr(prs, now):
+    """(hours, number) of the oldest worker PR, or None."""
+    ws = [(now - iso(p["createdAt"]), p["number"]) for p in prs
+          if WORKER_BRANCH.match(p.get("headRefName") or "")]
+    if not ws:
+        return None
+    s, n = max(ws)
+    return s / 3600, n
+
+
+def longest_item(db, since, now):
+    """(minutes, item id, issue) of the longest secretary wait
+    that was still running after SINCE, or None."""
+    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+    try:
+        rows = c.execute("SELECT id, issue, COALESCE(due, created),"
+                         " closed_at, status FROM items").fetchall()
+    finally:
+        c.close()
+    best = None
+    for iid, issue, start, closed, st in rows:
+        try:
+            a = iso(start)
+            b = iso(closed) if st in ("done", "deferred") else now
+        except (TypeError, ValueError):
+            continue
+        if b < since or a > now:
+            continue
+        w = (max(0, b - a) // 60, iid, issue)
+        best = max(best, w) if best else w
+    return best
+
+
+def line(over, text):
+    return f"- {'OVER' if over else 'ok'}: {text}"
+
+
+def score(repo, hours, now, runner=subprocess.run):
+    since = now - hours * 3600
+    out = [f"## Manager scorecard ({hours} h)", ""]
+    lim = env_int("SCORE_IDLE_MIN", 30)
+    p = os.environ.get("ROUTER_HISTORY") or os.path.join(
+        STATE, "router-history.jsonl")
+    try:
+        with open(p, encoding="utf-8") as f:
+            idle = idle_minutes(f, since, now)
+    except OSError:
+        idle = None
+    if idle is None:
+        out.append("- no data: idle workers (no router history)")
+    else:
+        tot = sum(idle.values())
+        per = ", ".join(f"{w} {m}" for w, m in sorted(idle.items())
+                        if m)
+        out.append(line(tot > lim, f"workers idle {tot} min while "
+                        f"worker-ok cards were queued"
+                        + (f" ({per})" if per else "")
+                        + f"; limit {lim}"))
+    lim = env_int("SCORE_PR_HOURS", 4)
+    cmd = shlex.split(os.environ.get("SCORE_PRS_CMD") or
+                      "gh pr list --state open --limit 100 --json "
+                      "number,createdAt,headRefName -R") + [repo]
+    try:
+        r = runner(cmd, capture_output=True, text=True, timeout=60,
+                   stdin=subprocess.DEVNULL)
+        prs = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        prs = None
+    if not isinstance(prs, list):
+        out.append("- no data: worker PRs (gh failed)")
+    else:
+        try:
+            o = oldest_pr(prs, now)
+        except (KeyError, TypeError, ValueError):
+            o = "bad"
+        if o == "bad":
+            out.append("- no data: worker PRs (bad JSON)")
+        elif o is None:
+            out.append(line(False, "no open worker PR"))
+        else:
+            out.append(line(o[0] > lim, f"oldest open worker PR "
+                            f"#{o[1]} waits {o[0]:.1f} h; limit {lim}"))
+    lim = env_int("SCORE_ITEM_MIN", 60)
+    db = os.environ.get("SECRETARY_DB") or os.path.join(
+        STATE, "secretary.db")
+    try:
+        it = longest_item(db, since, now) if os.path.exists(db) \
+            else "none"
+    except sqlite3.Error:
+        it = "none"
+    if it == "none":
+        out.append("- no data: secretary items (no queue)")
+    elif it is None:
+        out.append(line(False, "no secretary item"))
+    else:
+        m, iid, issue = it
+        where = f" (#{issue})" if issue else ""
+        out.append(line(m > lim, f"longest secretary item wait "
+                        f"{m} min, item {iid}{where}; limit {lim}"))
+    return "\n".join(out) + "\n"
+
+
+def main(argv, runner=subprocess.run):
+    args = list(argv)
+    hours = 24
+    if "--hours" in args:
+        i = args.index("--hours")
+        v = args[i + 1] if i + 1 < len(args) else ""
+        if not v.isdigit() or int(v) < 1:
+            args = []
+        else:
+            hours = int(v)
+            del args[i:i + 2]
+    if len(args) != 1 or "/" not in args[0]:
+        print(next(x for x in __doc__.splitlines()
+                   if x.startswith("Usage")), file=sys.stderr)
+        return 2
+    now = env_int("SCORE_NOW", 0) or int(time.time())
+    print(score(args[0], hours, now, runner), end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

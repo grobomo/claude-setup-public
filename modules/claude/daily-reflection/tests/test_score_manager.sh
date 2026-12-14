@@ -1,0 +1,110 @@
+#!/bin/sh
+# Tests for score-manager.py (#325): stub history, PRs, queue.
+set -eu
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+exec python3 -I - "$D" "$T" <<'EOF'
+import importlib.util, json, os, sqlite3, sys, types
+d, t = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location(
+    "s", os.path.join(d, "score-manager.py"))
+s = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(s)
+fails = 0
+
+def check(name, cond):
+    global fails
+    print(("ok   " if cond else "FAIL ") + name)
+    fails += not cond
+
+NOW = s.iso("2026-12-13T10:00:00Z")
+H = 3600
+
+def beat(ago, **w):
+    return json.dumps({"time": NOW - ago, "workers": {
+        k: {"state": v} for k, v in w.items()}})
+
+# idle: 120 s beats; only cap and start-fails count
+L = [beat(25 * H, w1="cap"),          # before the window
+     beat(600, w1="cap", w2="busy"),
+     beat(480, w1="start-fails", w2="no-cards"),
+     beat(360, w1="busy", w2="cap"),
+     beat(240, w1="limits", w2="busy"),
+     beat(240, w1="limits", w2="busy"),  # duplicate beat
+     "not json", '{"time": "x"}']
+check("idle: cap + start-fails only, window, dedup",
+      s.idle_minutes(L, NOW - 24 * H, NOW) ==
+      {"w1": 4, "w2": 2})
+check("idle: gap capped at 5 min (router off)",
+      s.idle_minutes([beat(3 * H, w1="cap")], NOW - 24 * H, NOW)
+      == {"w1": 5})
+check("idle: no beat in window -> None",
+      s.idle_minutes(L[:1], NOW - 24 * H, NOW) is None)
+
+PRS = [{"number": 5, "createdAt": "2026-12-13T04:00:00Z",
+        "headRefName": "claude2/5-a"},
+       {"number": 6, "createdAt": "2026-12-12T00:00:00Z",
+        "headRefName": "claude1/6-mine"},
+       {"number": 7, "createdAt": "2026-12-13T08:00:00Z",
+        "headRefName": "claude3/7-b"}]
+check("pr: oldest worker PR, manager branch ignored",
+      s.oldest_pr(PRS, NOW) == (6.0, 5))
+check("pr: none", s.oldest_pr(PRS[1:2], NOW) is None)
+
+db = os.path.join(t, "secretary.db")
+c = sqlite3.connect(db)
+c.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, issue INTEGER,"
+          " created TEXT, due TEXT, closed_at TEXT, status TEXT)")
+c.executemany("INSERT INTO items VALUES(?,?,?,?,?,?)", [
+    (1, 10, "2026-12-11T00:00:00Z", None, "2026-12-11T09:00:00Z",
+     "done"),                                  # ended before window
+    (2, 11, "2026-12-13T07:00:00Z", None, "2026-12-13T08:30:00Z",
+     "done"),                                  # 90 min
+    (3, 0, "2026-12-13T09:00:00Z", None, None, "given"),  # 60, open
+    (4, 12, "2026-12-01T00:00:00Z", "2026-12-14T00:00:00Z", None,
+     "waiting"),                               # reminder, not due
+    (5, 13, "2026-12-13T09:50:00Z", None, "2026-12-13T09:55:00Z",
+     "deferred")])
+c.commit(); c.close()
+check("item: longest wait in window, reminder from due",
+      s.longest_item(db, NOW - 24 * H, NOW) == (90, 2, 11))
+
+hist = os.path.join(t, "h.jsonl")
+open(hist, "w").write("\n".join(L) + "\n")
+calls = []
+def gh(out, rc=0):
+    def go(cmd, **kw):
+        calls.append(cmd)
+        return types.SimpleNamespace(returncode=rc, stdout=out)
+    return go
+os.environ.update(ROUTER_HISTORY=hist, SECRETARY_DB=db,
+                  SCORE_NOW=str(NOW))
+txt = s.score("o/r", 24, NOW, gh(json.dumps(PRS)))
+lines = txt.splitlines()
+check("score: 3 lines; PR 6 h and item 90 min over defaults",
+      lines[0] == "## Manager scorecard (24 h)" and
+      [x.split(":")[0] for x in lines[2:]] == ["- ok", "- OVER", "- OVER"]
+      and "item 2 (#11); limit 60" in lines[4])
+check("score: gh gets the repo", calls[-1][-2:] == ["-R", "o/r"])
+os.environ.update(SCORE_IDLE_MIN="5", SCORE_PR_HOURS="5",
+                  SCORE_ITEM_MIN="90")
+txt = s.score("o/r", 24, NOW, gh(json.dumps(PRS)))
+check("score: limits from env; equal is not over",
+      "- OVER: workers idle 6 min while worker-ok cards were queued"
+      " (w1 4, w2 2); limit 5" in txt
+      and "- OVER: oldest open worker PR #5 waits 6.0 h; limit 5"
+      in txt and "- ok: longest secretary item wait 90 min" in txt)
+os.environ.update(ROUTER_HISTORY=os.path.join(t, "none"),
+                  SECRETARY_DB=os.path.join(t, "none.db"))
+txt = s.score("o/r", 24, NOW, gh("", 1))
+check("score: missing sources -> 3 no-data lines, no OVER",
+      txt.count("- no data:") == 3 and "OVER" not in txt)
+txt = s.score("o/r", 24, NOW, gh('[{"number": 1, "headRefName": "claude2/1-x"}]'))
+check("score: bad PR JSON -> no data",
+      "- no data: worker PRs (bad JSON)" in txt)
+check("main: bad args -> 2", s.main([]) == 2
+      and s.main(["o/r", "--hours"]) == 2
+      and s.main(["o/r", "--hours", "0"]) == 2)
+sys.exit(1 if fails else 0)
+EOF
