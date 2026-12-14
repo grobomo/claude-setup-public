@@ -1,0 +1,3 @@
+# Lesson: a tool shell is not a login shell, so env the user manager needs may be missing (#315)
+
+Claude's Bash tool has no `XDG_RUNTIME_DIR`, so `systemd-run --user` and `systemctl --user` fail with "Failed to connect to user scope bus". Fix: each script that talks to the user manager sets `XDG_RUNTIME_DIR=/run/user/$(id -u)` itself when unset and the dir exists. Test it with `env -u XDG_RUNTIME_DIR` and a stub `systemd-run` on PATH that records the variable; a test-only override (`RUN_USER_DIR`) keeps the test independent of the host. Gotcha: GNU `env` wants `-u NAME` before `NAME=value` words. Check: delete the block and the test must fail.
