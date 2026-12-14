@@ -61,6 +61,11 @@ How a window works:
    worked ("YOUR TURN (do this now)"). The leftover "No window
    (none planned)" line is gone.
        $ gsu-user-action sudo -iu claude2
+   v11 (#279): a sudoers.d file whose sha256 equals a plan
+   `gsu-file` line (copy re-checked, a step used it) shows
+   "changed (planned: gsu-file, sha OK)", no alert; any other
+   change still alerts. The setuid scan lists files only.
+   Test: test_audit_gsu_file.sh
    v9 (#106): a step never runs a file Claude can still edit. Pin it:
        $ gsu-file NAME SHA256 /abs/path
        $ gsu-run sh $GSU_FILES/NAME

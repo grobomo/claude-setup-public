@@ -258,6 +258,7 @@ Plans
 - [Second-family plan reviewer (#259)](plans/second-family-reviewer.md) -- research done, waits on user
 - [Two workers on VPS2 (#319)](plans/vps2-workers.md) -- reviewed, building step 1
 - [Office watchdog (#332)](plans/office-watchdog.md) -- reviewed, building step 1
+- [Sudo plan: install fixed audit (#279)](plans/279-sudo-audit-install-plan.md) -- written, not run
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
