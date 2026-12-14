@@ -1310,7 +1310,7 @@ check "FO2 focus, bad n: 400, nothing posted or queued" '[ "$out" = 400400400 ] 
 out=$(fo "{\"n\":7,\"token\":\"$TOK\"}")
 check "FO3 focus: Priority field P0 on #7 (#134 field, not a label)" '[ "$out" = 200 ] && grep "repos/o/r/issues/7/issue-field-values" "$POSTED" | grep -q "value\]=P0\"" && ! grep -q "labels" "$POSTED"'
 A=$(cat "$SEC_ARGS" 2>/dev/null)
-check "FO4 focus: secretary item kind focus names #7 (the hand-off)" '[[ "$A" == "add-local"$'"'"'\n'"'"'"focus"$'"'"'\n'"'"'"Focus #7 now"$'"'"'\n'"'"'*"#7 is now P0"* ]]'
+check "FO4 focus: secretary item kind focus names #7 (the hand-off)" '[[ "$A" == "add-local"$'"'"'\n'"'"'"focus"$'"'"'\n'"'"'"Focus o/r#7 now"$'"'"'\n'"'"'*"#7 is now P0"* ]]'
 check "FO5 focus: no Stop all, no restart, no board move (workers keep cards)" '[ ! -e "$STOP_LOG" ] && [ "$(wc -l < "$BOARD_LOG")" = "$bl" ]'
 check "FO6 focus logged in the activity log (#177)" 'grep -q "\"action\": \"focus\", \"n\": 7" "$T/st/app-audit.jsonl"'
 rm -f "$SEC_ARGS"; touch "$GH_NEW"_fieldfail; out=$(fo "{\"n\":7,\"token\":\"$TOK\"}"); rm -f "$GH_NEW"_fieldfail

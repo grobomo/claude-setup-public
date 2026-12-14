@@ -1954,7 +1954,7 @@ def focus(num):
     manager takes it at its next step). No stop, no restart, no board
     move: workers keep their cards. Raises RuntimeError."""
     set_priority(num, "P0")
-    q = subprocess.run([SECRETARY, "add-local", "focus", f"Focus #{num} now",
+    q = subprocess.run([SECRETARY, "add-local", "focus", f"Focus {REPO}#{num} now",
                         f"The user tapped Focus on #{num} in the todo app (#282). "
                         f"#{num} is now P0. Make it your next work: read it and do "
                         "it or hand it to a free worker. Do not stop or restart "

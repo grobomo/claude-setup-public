@@ -193,5 +193,20 @@ check "Q7 only claude/outsider/old comments: refused (#389)" '[ $rc -eq 2 ] && [
 echo '[{"body":"Later","author_association":"OWNER","created_at":"2099-01-01T00:00:00Z"}]' > "$COMMENTS"
 out=$($S say --no-ask '#60' 'Note, no question.' 2>&1); rc=$?
 check "Q8 owner replied on GitHub, not polled: posts (#389)" '[ $rc -eq 0 ] && [ "$(rows 60 o/r)" = 2 ]'
+# #427: done on a focus item (local, issue 0) posts the ack on the
+# focused issue named in its title, not nowhere
+unset COMMENTS
+id=$($S add-local focus "Focus #71 now" "tapped" | grep -o '[0-9]*$')
+out=$($S "done" "$id" "On it, taking #71 next." 2>&1); rc=$?
+check "FA1 focus done: reply queued for #71 (#427)" '[ $rc -eq 0 ] && [ "$(rows 71 o/r)" = 1 ] && [[ "$out" == *"reply queued"* ]]'
+id=$($S add-local focus "Focus x/y#72 now" "tapped" | grep -o '[0-9]*$')
+out=$($S "done" "$id" "On it." 2>&1)
+check "FA2 focus title OWNER/NAME#N: reply goes to that repo (#427)" '[ "$(rows 72 x/y)" = 1 ] && [ "$(rows 72 o/r)" = 0 ]'
+id=$($S add-local focus "Focus #73 now" "tapped" | grep -o '[0-9]*$')
+out=$($S "done" "$id" 2>&1)
+check "FA3 focus done without text: nothing queued (#427)" '[ "$(rows 73 o/r)" = 0 ]'
+id=$($S add-local chat "Focus #74 now" "not a focus" | grep -o '[0-9]*$')
+out=$($S "done" "$id" "x" 2>&1)
+check "FA4 other local kinds still post nowhere (#427)" '[ "$(rows 74 o/r)" = 0 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
