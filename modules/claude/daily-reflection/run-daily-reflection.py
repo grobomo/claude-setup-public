@@ -15,7 +15,7 @@ only mode until the posting step is approved and built).
 Exit 0 ok, 2 error.
 Plan: wiki/plans/daily-reflection.md
 """
-import datetime, glob, json, os, re, shlex, shutil, subprocess, sys
+import collections, datetime, glob, json, os, re, shlex, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
@@ -73,13 +73,23 @@ def run(cmd, **kw):
                           stdin=subprocess.DEVNULL, **kw)
 
 
+def block_reason(rest):
+    """Text after "block" in a hook-log line -> the rule name:
+    ": WAITING with 3 Queued card(s)" -> "WAITING with"; the
+    secretary item text is cut to "secretary" (#364)."""
+    r = re.split(r"\s*\(|\s*\d", rest.lstrip(": "), 1)[0].strip()
+    if r.startswith("secretary"):
+        return "secretary"
+    return r or "(no reason)"
+
+
 def stop_loops(lines, since, window=600, min_burst=5):
     """Hook-log lines -> one line per session whose Stop blocks
     since SINCE include a burst: MIN_BURST or more within WINDOW
     seconds. Single blocks are the normal keep-working nudge."""
     per = {}
     for l in lines:
-        m = re.match(r"(\S+ \S+) stop: (\S+) block", l)
+        m = re.match(r"(\S+ \S+) stop: (\S+) block(.*)", l)
         if not m:
             continue
         try:
@@ -88,10 +98,13 @@ def stop_loops(lines, since, window=600, min_burst=5):
         except ValueError:
             continue
         if t >= since:
-            per.setdefault(m.group(2), []).append(t)
+            per.setdefault(m.group(2), []).append(
+                (t, block_reason(m.group(3))))
     out = []
     for s, v in sorted(per.items()):
         v.sort()
+        why = collections.Counter(r for _, r in v)
+        v = [t for t, _ in v]
         j, burst = 0, 0
         for i, t in enumerate(v):
             while (t - v[j]).total_seconds() > window:
@@ -100,7 +113,9 @@ def stop_loops(lines, since, window=600, min_burst=5):
         if burst >= min_burst:
             out.append(f"{s}: {len(v)} blocks {v[0]:%F %R}.."
                        f"{v[-1]:%F %R}, up to {burst} in "
-                       f"{window // 60} min")
+                       f"{window // 60} min\n" + "\n".join(
+                           f"  {r}: {n}" for r, n in
+                           why.most_common()))
     return out
 
 
