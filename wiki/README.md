@@ -132,6 +132,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0053 Protected paths: one list, a local check](decisions/0053-protected-paths-local-check.md) -- accepted
 - [0054 Manager-session alarm runs on the server (#304)](decisions/0054-manager-alarm-on-server.md) -- accepted
 - [0055 Sell setup plus training; no hosting (#235)](decisions/0055-sell-setup-plus-training.md) -- proposed
+- [0057 gsu per worker: one run, one account, one lock (#291)](decisions/0057-gsu-per-worker.md) -- proposed
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
@@ -256,6 +257,7 @@ Plans
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
 - [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
 - [Workers do all the work (#275)](plans/workers-do-all-work.md) -- reviewed, building
+- [gsu per worker: design (#291)](plans/gsu-per-worker.md) -- design, step 5a
 - [Second-family plan reviewer (#259)](plans/second-family-reviewer.md) -- research done, waits on user
 - [Two workers on VPS2 (#319)](plans/vps2-workers.md) -- reviewed, building step 1
 - [Office watchdog (#332)](plans/office-watchdog.md) -- reviewed, building step 1
