@@ -201,7 +201,7 @@ printf 'Is it fine, though?\n' > "$T/dq"
 $S 'done' "$id" -F "$T/dq" >/dev/null 2>&1; rc=$?
 check "A11a done -F with a question, no flag: refused, open (#419)" "[ $rc -eq 2 ]"' && [ "$(rows 54 o/r)" = 0 ] && $S next 2>&1 | grep -q "^ITEM $id"'
 $S 'done' "$id" -F "$T/dq" --no-ask >/dev/null 2>&1; rc=$?
-check "A11b done -F FILE --no-ask closes and queues the file text (#419)" "[ $rc -eq 0 ]"' && [ "$(rows 54 o/r)" = 1 ] && ! $S next 2>&1 | grep -q "^ITEM $id" && $S relay >/dev/null 2>&1 && grep -qF "[claude] Is it fine, though?" "$POSTS"'
+check "A11b done -F FILE --no-ask closes and queues the file text (#419)" "[ $rc -eq 0 ]"' && [ "$(rows 54 o/r)" = 1 ] && ! $S next 2>&1 | grep -q "^ITEM $id" && $S relay >/dev/null 2>&1 && grep -qF "[L4 claude] Is it fine, though?" "$POSTS"'
 # ask -> note -> ask: the newest comment still has buttons (#272)
 pickq() { python3 -I -c 'import sqlite3,sys; sys.path.insert(0,sys.argv[3]); import ask_rules as a; c=sqlite3.connect(sys.argv[1]); b=[r[0] for r in c.execute("SELECT body FROM outbox WHERE issue=? ORDER BY id DESC",(int(sys.argv[2]),))]; p=a.pick(b); print(p.state, "|".join(p.buttons))' "$SECRETARY_DB" "$1" "$ROOT/modules/comms-app"; }
 $S say '#53' 'Deploy now? <!-- ask: deploy now|hold -->' >/dev/null 2>&1
