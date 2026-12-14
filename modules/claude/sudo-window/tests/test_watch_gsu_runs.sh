@@ -5,7 +5,7 @@ W=$(cd "$(dirname "$0")/.." && pwd)/watch-gsu-runs.py
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
-printf '#!/bin/sh\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
 chmod +x "$T/sec"
 export GSU_PROC=no-such-gsu-proc-$$ GSU_LOGROOT=$T/log SECRETARY=$T/sec STATE_DIR=$T/st Q=$T/q
 mk() {  # mk RUN LOGTEXT [done]
@@ -43,7 +43,7 @@ run; rc=$?
 check "W7 queue fails: exit 1, run not marked seen" '[ $rc -eq 1 ] && ! grep -q 20261209-150000 "$T/st/gsu-watch-seen"'
 
 # #231: a run killed mid-step writes no step result.
-printf '#!/bin/sh\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
 : > "$T/q"
 mk 20261209-160000 '== step 1 (gsu-ask): login\nScript done on 2026-12-09 16:01:00-06:00 [COMMAND_EXIT_CODE="1"]\n'
 run; check "W8 ask killed (Script done 1, no step exit): queued" 'grep -q "20261209-160000 failed: run ended during step 1 (exit 1" "$T/q"'
@@ -63,7 +63,7 @@ GSU_PROC='sleep 41.25' run; check "W14 quiet 6 min, gsu running: not queued" '! 
 kill $sp
 run; check "W15 quiet 6 min, gsu gone: queued" 'grep -q "20261209-195000 failed: no result" "$T/q"'
 # A stacked plan.md starts with a blank line and "=== ..." (#231).
-printf '#!/bin/sh\nprintf "%%s\\n" "$4" >> "$Q.body"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\nprintf "%%s\\n" "$4" >> "$Q.body"\n' > "$T/sec"
 mk 20261209-200000 '== step 1 (gsu-run): x\n== step 1 exit 1\n' done-marker
 printf '\n=== stacked plan: a.md ===\n# Sudo plan: login (#107)\n$ gsu-run x\n=== stacked plan: b.md ===\n# Sudo plan: hooks (#231, #107)\n' > "$T/log/20261209-200000/plan.md"
 run; check "W13 stacked plan: titles and all issues" 'grep -q "^Plan: Sudo plan: login (#107) | Sudo plan: hooks (#231, #107)" "$Q.body" && grep -q "^Issue: #107 #231$" "$Q.body"'
@@ -83,14 +83,14 @@ out=$(UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$I" undo 2>&1)
 check "I5 undo removes both units" '[ ! -e "$U/$N.service" ] && [ ! -e "$U/$N.timer" ]'
 
 # #231: a failed note is retried, and only for the issue it missed
-printf '#!/bin/sh\n[ "$2" = "#9" ] && [ ! -e "$T/ok9" ] && exit 1\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\n[ "$2" = "#9" ] && [ ! -e "$T/ok9" ] && exit 1\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
 : > "$T/q"; mk 20261209-210000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
 printf '# Sudo plan: a (#8)\n# Sudo plan: b (#9)\n' > "$T/log/20261209-210000/plan.md"
 export T; run; rc=$?
 check "W20 one note fails: exit 1, run not seen, the other posted" '[ $rc -eq 1 ] && ! grep -qx 20261209-210000 "$T/st/gsu-watch-seen" && grep -q "^#8|" "$T/q"'
 touch "$T/ok9"; run
 check "W21 retry posts only the missed issue" '[ "$(grep -c "^#8|" "$T/q")" = 1 ] && [ "$(grep -c "^#9|" "$T/q")" = 1 ] && grep -qx 20261209-210000 "$T/st/gsu-watch-seen"'
-printf '#!/bin/sh\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
 
 # #138: the fake secretary hid that the real one refused
 # the kind (#80 whitelist). Run the real one with it.
@@ -98,6 +98,26 @@ R=$(cd "$(dirname "$W")/../../.." && pwd)/tools/secretary
 K=$(grep -o '"add-local", "[a-z-]*"' "$W" | cut -d'"' -f4)
 out=$(SECRETARY_DB=$T/s.db BOARD_CMD='' python3 -I "$R" add-local "$K" t b 2>&1)
 check "C1 real secretary takes kind $K" '[[ "$out" == *"queued: item"* ]]'
+
+# #430: pending steps are reported to the secretary
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g";; esac\n' > "$T/sec"
+: > "$Q.g"; rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen"
+mk 20261211-100000 '== step 1 (gsu-run): true\n'
+run; check "P1 unfinished run: gsu-run with its issue" 'grep -qx "gsu-run 20261211-100000 #8" "$Q.g"'
+mk 20261211-110000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+run; check "P2 finished ok: gsu-done ok" 'grep -qx "gsu-done 20261211-110000 ok #8" "$Q.g"'
+mk 20261211-120000 '== step 1 (gsu-run): x\n== step 1 exit 3\n'
+run; check "P3 failed: gsu-done failed" 'grep -qx "gsu-done 20261211-120000 failed #8" "$Q.g"'
+
+# #430: a hung secretary must not stall the watcher
+printf '#!/bin/sh\nsleep 30\n' > "$T/sec"
+: > "$Q.g"; rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen"
+mk 20261212-100000 '== step 1 (gsu-run): true\n'
+s0=$SECONDS; out=$(SEC_TIMEOUT=1 python3 -I "$W" 2>&1); rc=$?
+check "T1 hung secretary: sec() times out, watcher returns fast" '[ $((SECONDS-s0)) -lt 10 ] && [ $rc -eq 0 ]'
+mk 20261212-110000 '== step 1 (gsu-run): x\n== step 1 exit 3\n'
+s0=$SECONDS; out=$(SEC_TIMEOUT=1 python3 -I "$W" 2>&1); rc=$?
+check "T2 hung queue: exit 1, run not marked seen, no stall" '[ $((SECONDS-s0)) -lt 15 ] && [ $rc -eq 1 ] && ! grep -q 20261212-110000 "$T/st/gsu-watch-seen" && [[ "$out" == *"timed out"* ]]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

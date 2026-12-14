@@ -94,6 +94,10 @@ echo "WAITING: x" > "$IDLE"; qn 4 1; out=$(sh "$S" 2>&1); sleep 1
 check "9r newest only 1 min old (burst going on): no wake" '[ -f "$IDLE" ] && ! typed | grep -q "oldest 4 min"'
 echo "WAITING: x" > "$IDLE"; qn 5 0; out=$(sh "$S" 2>&1); sleep 1
 check "9s cap: oldest 5 min wakes even mid-burst" 'typed | grep -q "oldest 5 min"'
+# #430: a finished deploy/gsu run (urgent) skips the quiet rule
+echo "WAITING: x" > "$IDLE"; echo "waiting 1, given 0, outbox 0, failing no, oldest 0 min, reminders 0, newest 0 min, steps 0, urgent 1, stale marks 0" > "$T/secst"
+out=$(sh "$S" 2>&1); sleep 1
+check "9u urgent item: wakes at once, no quiet wait" 'typed | grep -q "oldest 0 min"'
 echo "WAITING: x" > "$IDLE"   # the next test expects an idle Claude
 q 0 0 yes 0
 out=$(sh "$S" 2>&1); sleep 1

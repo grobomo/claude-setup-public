@@ -198,10 +198,12 @@ else
   g=$(echo "$st" | sed -n 's/.* given \([0-9]*\),.*/\1/p')
   age=$(echo "$st" | sed -n 's/.*oldest \([0-9]*\) min.*/\1/p')
   new=$(echo "$st" | sed -n 's/.*newest \([0-9]*\) min.*/\1/p')   # empty on old secretary: cap only
+  urg=$(echo "$st" | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')  # #430: a deploy/gsu run ended
   case "$st" in
     *"failing yes"*) line="the GitHub relay is failing; run tools/secretary next" ;;
     *) if [ $(( ${w:-0} + ${g:-0} )) -gt 0 ] \
-         && { [ "${age:-0}" -ge "$GRACE" ] || { [ -n "$new" ] && [ "$new" -ge "$QUIET" ]; }; }; then
+         && { [ "${age:-0}" -ge "$GRACE" ] || [ "${urg:-0}" -gt 0 ] \
+              || { [ -n "$new" ] && [ "$new" -ge "$QUIET" ]; }; }; then
          line="$(( ${w:-0} + ${g:-0} )) item(s) from the user, oldest ${age} min; run tools/secretary next"
        fi ;;
   esac
