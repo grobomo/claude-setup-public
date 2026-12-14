@@ -189,6 +189,20 @@ check "E1 env -i start: session has XDG_RUNTIME_DIR" '[ "$(sed -n 1p $T/env)" = 
 check "E2 env -i start: session PATH has ~/.local/bin once" '[ "$(sed -n 2p $T/env | tr : "\n" | grep -cx "$T/home/.local/bin")" = 1 ]'
 reset_tm
 
+# #308: a session takes the tmux SERVER's env, not the caller's. The server
+# below is born bare (like one from `sudo -iu`); the script runs with XDG set.
+envrun() { env -i PATH=/usr/bin:/bin HOME="$T/home" XDG_RUNTIME_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"; }
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$T/env"
+env -i PATH=/usr/bin:/bin tmux -L "$TMUX_SOCKET" new-session -d -s other sleep 600
+out=$(envrun); sleep 1
+check "E3 old bare server, new session: has XDG_RUNTIME_DIR" '[ "$(sed -n 1p $T/env)" = "$T/run" ]'
+# E4: the old session itself was made bare (E3's has the vars from -e)
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$T/env"
+env -i PATH=/usr/bin:/bin tmux -L "$TMUX_SOCKET" new-session -d -s work sleep 600
+out=$(envrun); sleep 1
+check "E4 old bare server, respawn-pane: has XDG_RUNTIME_DIR" '[[ "$out" == *"restarting Claude"* ]] && [ "$(sed -n 1p $T/env)" = "$T/run" ]'
+reset_tm
+
 # 17 (#107): the scope gets the soft memory cap, and systemd accepts it.
 out=$(grep -c 'MemoryHigh="${MEMORY_HIGH:-700M}"' "$HERE/start-claude-work.sh")
 check "17a scope start sets MemoryHigh" '[ "$out" = 1 ]'
