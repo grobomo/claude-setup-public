@@ -83,6 +83,10 @@ printf '#20 [Queued] w1 {worker-ok}\n#22 [Queued] mine\n' > "$STATE_DIR/board-sn
 check "5w2 mixed: blocks, lists only manager card (#307)" '[[ "$out" == *"\"block\""* && "$out" == *"#22"* && "$out" != *"#20"* && "$out" == *"1 card(s) wait for workers"* ]]'
 printf '#20 [Queued] w1\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5w3 old snapshot, no tags: blocks as before (#307)" '[[ "$out" == *"\"block\""* && "$out" == *"#20"* ]]'
+printf '#20 [Queued] w1 {claude2} {worker-ok}\n#22 [Queued] mine {claude3}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5w4 owner tag before worker-ok: still a worker card (#297)" '[[ "$out" == *"\"block\""* && "$out" == *"#22"* && "$out" != *"#20"* && "$out" == *"1 card(s) wait for workers"* ]]'
+R=$(cd "$(dirname "$0")/../stop-rules" && pwd)
+check "5w5 rules 02+06 read the {NAME} owner tag, not the reply (#297)" 'grep -q "owner tag {NAME}" "$R/02-unblocked-work-left.yaml" && grep -q "owner tag {NAME}" "$R/06-board-matches-work.yaml" && ! grep -q "reply says another Claude" "$R"/0[26]-*.yaml'
 printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"
 # #312: worker PRs waiting for review (router heartbeat "review")
 HB=$STATE_DIR/router-heartbeat.json
