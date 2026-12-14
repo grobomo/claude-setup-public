@@ -86,6 +86,11 @@ DISPATCH_PROMPT = (
     "ASCII, at most 12 short lines. reason = one short line.")
 
 
+def sensitive(iss, extra=""):
+    w = worker_card.hint(iss, extra)
+    return f"mentions '{w}' (L2 says no; label by hand)" if w else ""
+
+
 def repo():
     r = os.environ.get("REPO")
     if not r:
@@ -260,8 +265,11 @@ def dispatch(rp, num, ref):
     if has_note(iss.get("comments"), owner):
         print("skipped: already has a Plan or a Brief", file=sys.stderr)
         return 4
-    # plain code first: no model call for a card it would refuse anyway
-    why = worker_card.refusal(iss, owner)
+    # plain code first: no model call for a card it would refuse anyway.
+    # #290: worker_card.hint no longer refuses in route-start (0052),
+    # but DISPATCH_PROMPT still says no to sudo/secrets cards, so L2
+    # keeps saying no to them here; those get labelled by hand.
+    why = worker_card.refusal(iss, owner) or sensitive(iss)
     if why:
         return no(why, model=False)
     # L2 sees only the owner's comments (plan l1-dispatch, design 3)
@@ -286,7 +294,7 @@ def dispatch(rp, num, ref):
     flags = fw.scan(brief)
     if flags:
         return no("firewall flags " + ", ".join(flags), in_flags=in_flags)
-    why = worker_card.refusal(iss, owner, brief)
+    why = sensitive(iss, brief)
     if why:
         return no(why)
     # brief first, label only after the brief is posted (route-start
