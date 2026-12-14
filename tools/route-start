@@ -242,9 +242,18 @@ def main(a):
     cmd = shlex.split(scope) + [aw, worker, f"route-{n}",
            "bash", "-lc",
            f"cd ~/claude-setup-public && exec timeout -k 10 {LIMIT_S} claude -p --output-format json"]
+    env = dict(os.environ)
+    # #317: a router run from a shell without XDG_RUNTIME_DIR made
+    # systemd-run --user fail at once ("user scope bus"), and the
+    # card counted a worker failure. pam_systemd(8) sets it to
+    # /run/user/UID; use that when it is missing.
+    rd = f"/run/user/{os.getuid()}"
+    if not env.get("XDG_RUNTIME_DIR") and os.path.isdir(rd):
+        env["XDG_RUNTIME_DIR"] = rd
     with open(pf) as i, open(os.path.join(out, f"{n}.out"), "w") as o, \
             open(os.path.join(out, f"{n}.err"), "w") as e:
-        p = subprocess.Popen(cmd, stdin=i, stdout=o, stderr=e, start_new_session=True)
+        p = subprocess.Popen(cmd, stdin=i, stdout=o, stderr=e,
+                             start_new_session=True, env=env)
     try:
         st = start_time(p.pid)
     except (OSError, ValueError, IndexError):
