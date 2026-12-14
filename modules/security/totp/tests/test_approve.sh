@@ -38,4 +38,16 @@ chmod 777 "$T/d"; ap request --id r6 --text x
 check "T15 world-writable dir refused" '[ $rc = 2 ]'; chmod 755 "$T/d"
 rc=0; python3 -I "$A" --dir "$T/d" request --id r7 --text x 2>/dev/null || rc=$?
 check "T16 owner check default: non-root dir refused" '[ "$(id -u)" = 0 ] || [ $rc = 2 ]'
+# notify hook (#249 part 4): command in a file, message on stdin
+printf '%s\n' "tee $T/got" > "$T/nf"; chmod 600 "$T/nf"
+ap request --id n1 --text "grant sudo" --notify-file "$T/nf"
+check "T17 notify runs, gets id+text on stdin" '[ $rc = 0 ] && grep -q "Approve n1? grant sudo" "$T/got"'
+printf 'false\n' > "$T/nf"; ap request --id n2 --text x --notify-file "$T/nf"
+check "T18 failing notify does not fail the request" '[ $rc = 0 ] && [ -f "$T/d/n2.req" ]'
+printf '%s\n' "touch $T/ran" > "$T/nf"; chmod 666 "$T/nf"; ap request --id n3 --text x --notify-file "$T/nf"
+check "T19 world-writable notify file not run" '[ $rc = 0 ] && [ ! -f "$T/ran" ]'
+ap request --id n4 --text x --notify-file "$T/none"
+check "T20 no notify file = plain request" '[ $rc = 0 ] && [ -f "$T/d/n4.req" ]'
+printf '%s\n' "tee $T/got5" > "$T/nf"; chmod 600 "$T/nf"; ap request --id n5 --text '$(touch '"$T"'/inj2)' --notify-file "$T/nf"
+check "T21 no shell: nothing interpreted" '[ ! -f "$T/inj2" ] && grep -q "inj2" "$T/got5"'
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

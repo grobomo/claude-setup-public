@@ -21,7 +21,7 @@ Parts:
 1. `modules/security/totp/totp-verify.py` (DONE, this PR): RFC 6238 check, window +-1 step, a code works once (state keeps last counter), 5 wrong = 15 min lock, secret must be root-owned mode 600, fail closed. Stdlib only, no new dependency.
 2. Root-owned install: secret created by `new-secret` and shown ONCE to the user (gsu-run-private), scanned into the Authenticator app; files `/etc/claude-approve/secret` and `/var/lib/claude-approve/state`, both root, 600. (SCRIPT DONE, NOT RUN: `modules/security/totp/install-totp-approve.sh`, sudo plan below; running it needs the user's yes.)
 3. (DONE, `modules/security/totp/approve.py`: `request`, `confirm` with a hidden terminal prompt, `check [--consume]`; record `ID.ok` binds sha256 of the text, valid 10 min, one use; dir must be root-owned and not group/other-writable; lesson 249-approval-record-lifecycle) `approve` request tool + the signed-off record (id, text hash, time). Guard and sudo-window read the record; no record = no boundary change.
-4. Push notification to the phone.
+4. Push notification to the phone. (DONE as a channel-agnostic hook: `request` runs the command in `/etc/claude-approve/notify`, message on stdin, root-owned file only, best-effort. ntfy = `curl -s --data-binary @- URL`. Nothing is configured, so no push is sent until the user picks a channel, Open 1.)
 
 ## Decisions for the user
 - Code entry: the code must NOT go into chat or a GitHub comment. Claude reads those and could use the code first (replay protection only stops a second use). It must go straight to a root-owned prompt.
