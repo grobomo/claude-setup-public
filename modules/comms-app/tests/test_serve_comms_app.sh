@@ -47,7 +47,7 @@ export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 . "$(dirname "$0")/lib/free_port.sh"
 TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
-export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
+export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_REPO=o/alerts APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
 export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
@@ -550,7 +550,7 @@ check "NP8 paste never silent; no separate paste box (#203, #212)" 'J=$(curl -s 
 check "FB2 page checkbox on one line with its text (#212)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#newbox #npagel{display:flex;align-items:center;"* && "$C" == *"#newbox #npagel[hidden]{display:none}"* && "$C" == *"#newbox #npagel input{margin:0;width:1.3em;"* ]]'
 check "CB4 no x; _ minimizes; the Settings box shows/hides the chat button, kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); P=$(curl -s $U/); [[ "$J" != *"cpx"* && "$J" == *"pm.onclick=function(){pan.hidden=true}"* && "$J" == *"cbx.onchange=function(){tab.hidden=!this.checked;if(this.checked)localStorage.removeItem(\"chattab\");else localStorage.setItem(\"chattab\",\"off\")}"* && "$J" == *"tab.hidden=localStorage.getItem(\"chattab\")==\"off\""* && "$P" == *"<input type=\"checkbox\" id=\"chatbtn\"> Chat button in the title bar"* && "$C" == *"#chattab[hidden]{display:none}"* ]]' 
 check "UI1 sub-pages: title icons sit beside ?, list stays centered (#217, #162)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.hashelp:not(.list) #hicons{justify-content:flex-end}"* && "$C" == *"body.hashelp #chathdr h1{margin-right:2.9em}"* && "$C" == *"#hicons{flex:1;display:flex;justify-content:center;gap:.9em}"* ]]'
-check "UI2 settings: each link its own 44 px row; reset button is an outline button (#217)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#actlink,#livelink{display:flex;align-items:center;min-height:44px}"* && "$C" == *".uclr,.ubtns button,#tsreset,.focb{min-height:44px;"*"font:inherit"* ]]'
+check "UI2 settings: each link its own 44 px row; reset button is an outline button (#217)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#actlink,#livelink,#alertlink{display:flex;align-items:center;min-height:44px}"* && "$C" == *".uclr,.ubtns button,#tsreset,.focb{min-height:44px;"*"font:inherit"* ]]'
 check "CB5 ? centered on the title icons, room kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"q.style.top=Math.max(2,r.top+r.height/2-q.offsetHeight/2)"* && "$C" == *"body.hashelp h1{margin-right:2.9em}"* && "$C" == *"body.hashelp.list h1{margin-right:-.5em;padding-right:3.4em}"* ]]'
 check "CB6 ? re-centers when a sheet opens (hidden/class change, #215)" 'J=$(curl -s $U/help.js); [[ "$J" == *'"'"'.observe(B,{attributes:true,subtree:true,attributeFilter:["hidden","class"]})'"'"'* && "$J" == *"alq=requestAnimationFrame"* ]]'
 # #143: upload on attach; Create sends names; x deletes; 24 h purge
@@ -1017,6 +1017,12 @@ out="$pgall"; check "AL10 /api/activity pages 50 at a time, newest first, to the
 n1=$(curl -s "$U/activity" | grep -o "data-next=\"[0-9]*\"")
 check "AL11 /activity: 50 rows, cursor for the rest, loads activity.js (#283)" '[ "$n1" = "data-next=\"$((n0+130-50))\"" ] && curl -s $U/activity | grep -q "<script src=\"activity.js\">" && curl -s $U/activity.js | grep -q "api/activity?before="'
 check "AL12 bad cursor: 0 or past the end gives an empty page / newest, no error (#283)" '[ "$(curl -s "$U/api/activity?before=0")" = "{\"rows\": [], \"next\": null}" ] && curl -s "$U/api/activity?before=999999" | grep -q "\"next\": $((n0+130-50))" && [ "$(curl -s -o /dev/null -w %{http_code} "$U/api/activity?before=x")" = 200 ]'
+# #402: Alerts list from the private alerts repo
+out=$(curl -s $U/api/alerts)
+check "AA1 /api/alerts: open issues only (no closed, no PR), newest first" '[ "$(echo "$out" | python3 -c "import json,sys;print([a[\"n\"] for a in json.load(sys.stdin)])")" = "[5, 3]" ]'
+pg=$(curl -s $U/alerts)
+check "AA2 /alerts: links to GitHub, newest first, title escaped, no closed one" '[[ "$pg" == *"<a href=\"https://github.com/o/alerts/issues/5\">VPN login</a>"* && "$pg" == *"SSH login &lt;b&gt;x&lt;/b&gt;"* && "$pg" != *"old closed"* && "$pg" != *"a PR"* && "${pg%%issues/3*}" == *"issues/5"* ]]'
+check "AA3 settings links Alerts (#402)" 'curl -s $U/ | grep -q "<a id=\"alertlink\" href=\"alerts\">"'
 cp "$T/audit.pre" "$A"
 mv "$A" "$T/audit.bak"; mkdir "$A"; r4=$(apost reply "{\"n\":5,\"text\":\"x\",\"token\":\"$TOK\"}"); rmdir "$A"; mv "$T/audit.bak" "$A"
 check "AL6 broken log file: the comment still posts, error logged (#177)" '[ "$r4" = 200 ] && grep -q "comms-app: audit log failed" "$T/log"'
