@@ -1,7 +1,7 @@
 # Root cause analyses (RCA)
 
 Why: fix the cause, not only the symptom (#128). Every bug fix
-gets one page here. `tools/ship` refuses a commit message that
+gets one page here. `tools/ship` (retired, 0056) refused a commit message that
 says fix/fixes/fixed/bug/bugfix unless it has a line
 
     RCA: wiki/rca/NNNN-short-name.md

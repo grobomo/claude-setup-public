@@ -19,5 +19,5 @@ old paths keep working.
 ## Tests
     bash tests/test_lock.sh
 Private lock and a fake claude (never the real one). Needs a user
-systemd session, so GitHub CI runs shellcheck only; tools/ship runs
+systemd session, so GitHub CI runs shellcheck only; tools/run-local-tests runs
 the full suite locally.

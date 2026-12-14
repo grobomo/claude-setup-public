@@ -1,0 +1,28 @@
+#!/bin/bash
+# Tests for tools/run-local-tests (#287): path -> test mapping, exit codes.
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+RT=${RT:-$D/tools/run-local-tests}
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
+export LOCAL_TESTS_CONF=$T/conf
+printf 'a/\ttrue\nb/\tfalse\nc/\techo C\n# note\nc/x\techo C\n' > "$T/conf"
+# shellcheck disable=SC2034  # rc is read inside check (eval)
+r() { "$RT" "$@" >"$T/o" 2>&1; rc=$?; }
+
+r a/f; check "T1 match, passing test: exit 0" '[ $rc = 0 ] && grep -q "^ok   true" "$T/o"'
+r b/f; check "T2 failing test: exit 1, FAIL line" '[ $rc = 1 ] && grep -q "^FAIL false" "$T/o"'
+r z/f; check "T3 no match: exit 0, nothing run" '[ $rc = 0 ] && [ ! -s "$T/o" ]'
+r --list a/f b/f; check "T4 --list prints, runs nothing" '[ $rc = 0 ] && [ "$(cat "$T/o")" = "$(printf "true\nfalse")" ]'
+r c/x c/y; check "T5 same command twice runs once" '[ "$(grep -c "^ok   echo C" "$T/o")" = 1 ]'
+r --bogus; check "T6 unknown flag: exit 2" '[ $rc = 2 ]'
+LOCAL_TESTS_CONF=$T/none r a/f; check "T7 missing conf: exit 2" '[ $rc = 2 ]'
+# T8: no args uses git diff vs BASE in a throwaway repo
+G=$T/g; mkdir -p "$G/tools" "$G/a"; cp "$RT" "$G/tools/run-local-tests"
+git -C "$G" init -q -b main; git -C "$G" -c user.name=t -c user.email=t@e commit -q --allow-empty -m i
+git -C "$G" checkout -q -b w; echo x > "$G/a/f"; git -C "$G" add a/f
+RT=$G/tools/run-local-tests BASE=main r
+check "T8 no args: staged change in a/ runs its test" '[ $rc = 0 ] && grep -q "^ok   true" "$T/o"'
+echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
