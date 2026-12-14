@@ -38,9 +38,10 @@ box "STEP 1 of 3: LABEL AND ISSUE"
 N=$("$GH" issue list -R "$REPO" --label token-alert --state open \
   --json number --jq '.[0].number // empty')
 if [ -z "$N" ]; then
+  TAG=$("$HERE/../../../tools/board" tag 2>/dev/null) || TAG="[L4]"  # #414
   U=$("$GH" issue create -R "$REPO" --label token-alert \
     --title "Token alerts" \
-    --body "Credential check posts here when its problem list changes (modules/monitoring/token-inventory).")
+    --body "$TAG Credential check posts here when its problem list changes (modules/monitoring/token-inventory).")
   N=${U##*/}
 fi
 echo " issue #$N"

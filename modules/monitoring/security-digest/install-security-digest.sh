@@ -41,8 +41,9 @@ box "STEP 1 of 3: LABEL AND ISSUE"
 N=$("$GH" api "repos/$REPO/issues?labels=security-digest&state=open&per_page=10" \
   --jq '[.[] | select(.author_association == "OWNER")][0].number // empty')
 if [ -z "$N" ]; then
+  TAG=$("$HERE/../../../tools/board" tag 2>/dev/null) || TAG="[L4]"  # #414
   U=$("$GH" issue create -R "$REPO" -l security-digest -t "Security digest" \
-    -b "[claude] The server posts a security summary here every day at 07:00 (modules/monitoring/security-digest).")
+    -b "$TAG [claude] The server posts a security summary here every day at 07:00 (modules/monitoring/security-digest).")
   N=${U##*/}
 fi
 echo "digest issue: #$N"

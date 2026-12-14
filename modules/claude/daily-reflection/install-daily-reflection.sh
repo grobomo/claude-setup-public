@@ -15,8 +15,9 @@ N=$(gh issue list -R "$R" --state open \
   --search 'in:title "Daily reflection"' --json number,title \
   --jq '[.[]|select(.title=="Daily reflection")][0].number // empty')
 if [ -z "$N" ]; then
+  TAG=$("$HERE/../../../tools/board" tag 2>/dev/null) || TAG="[L4]"  # #414
   U=$(gh issue create -R "$R" --title "Daily reflection" --body \
-    "One comment per day: counts, recurring problems, proposed changes. Each proposal is its own card with a yes|no question. Plan: claude-setup wiki/plans/daily-reflection.md")
+    "$TAG One comment per day: counts, recurring problems, proposed changes. Each proposal is its own card with a yes|no question. Plan: claude-setup wiki/plans/daily-reflection.md")
   N=${U##*/}
   gh issue pin "$N" -R "$R"
 fi

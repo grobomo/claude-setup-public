@@ -74,7 +74,8 @@ $(printf -- '- %s\n' "$root")"
   title="Needs gsu plan: ${new:0:8}"
   if [ -n "${CARD_CMD:-}" ]; then "$CARD_CMD" "$title" "$body"
   elif [ -n "$CARD_REPO" ]; then
-    gh issue create -R "$CARD_REPO" --title "$title" --body "$body" >/dev/null
+    tag=$("$(dirname "$0")/board" tag 2>/dev/null) || tag="[L4]"  # #414
+    gh issue create -R "$CARD_REPO" --title "$title" --body "$tag $body" >/dev/null
   else false; fi
   # shellcheck disable=SC2181  # status of the if-chain above
   if [ $? = 0 ]; then echo "$setid" >>"$CARDED"

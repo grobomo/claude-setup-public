@@ -61,6 +61,7 @@ check "2 posts both windows (2 issues)" '[ $rc -eq 0 ] && [ "$(calls create)" = 
 check "3 titles: time, count, result" 'grep -q "gsu run 2026-12-06 23:41: 5 cmds, 1 unplanned" $T/gh.log && grep -q "gsu run 2026-12-07 10:15: 2 cmds, OK" $T/gh.log'
 check "4 label sudo-window, repo from config" '[ "$(grep "^issue|create" $T/gh.log | grep -c "|--label|sudo-window|")" = 2 ] && grep "^issue|create" $T/gh.log | grep -q -- "-R|OWNER/REPO"'
 check "5 body has the plan, comment has the audit" 'grep -q "# Sudo plan: test 20261206-234110" $T/bodies && grep -q "## NOT IN THE PLAN" $T/bodies'
+check "5b issue body starts with a [Ln] tag (#414)" 'grep -q "^\[L[1-4][] ]" $T/bodies'
 check "6 every issue closed" '[ "$(calls close)" = 2 ]'
 check "7 markers keep the issue URL" 'grep -q "issues/1" $AD/20261206-234110.md.posted && grep -q "issues/2" $AD/20261207-101500.md.posted'
 
