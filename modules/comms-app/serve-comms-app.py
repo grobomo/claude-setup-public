@@ -518,14 +518,14 @@ def mark_answered(num):
 def save_sketch(b64, note):
     """Commit the PNG to SKETCH_REPO/images/ and queue a secretary item.
     Returns (http code, message)."""
-    code, url, name = commit_image(b64, "sketch")
+    code, url, name = commit_image(b64, "sketch", jpeg_ok=True)  # #349: photo
     if code != 200:
         return code, url
     note = " ".join(note.split())[:500]
     body = (f"The user drew a sketch in the web app.\nImage: {url}\n"
             f"Note: {note or '(none)'}\nGet it (gh api mangles raw binary; use the "
             f"base64 field):\n  gh api repos/{SKETCH_REPO}/contents/{name} -q .content"
-            f" | base64 -d > SCRATCH/sketch.png\nthen Read it, and act on it or ask on "
+            f" | base64 -d > SCRATCH/sketch.{name.rsplit('.', 1)[-1]}\nthen Read it, and act on it or ask on "
             f"the right issue.")
     q = subprocess.run([SECRETARY, "add-local", "sketch",
                         "sketch" + (": " + note[:80] if note else " from the web app"), body],
@@ -3126,37 +3126,45 @@ SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <button class="sw2" data-c="#111111" title="black"></button><button class="sw2" data-c="#d22b2b" title="red"></button>
 <button class="sw2" data-c="#1f5fd1" title="blue"></button><button class="sw2" data-c="#2e8b3a" title="green"></button>
 <button class="sw2" data-c="#e0a800" title="yellow"></button><button id="erase">eraser</button>
-<button id="undo">undo</button><button id="clear">clear</button></div>
+<button id="undo">undo</button><button id="clear">clear</button>
+<button id="kpic" title="Draw on a picture (or paste one)">picture</button><input id="kpicf" type="file" accept="image/*" hidden></div>
 <canvas id="pad"></canvas><small>Two fingers: zoom and move.</small><input id="note" maxlength="500" placeholder="Note (optional): what is this about?">
 <button id="ksend">Send to Claude</button><p id="msg"></p>
 <script src="sketch.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 # Strokes are kept as data (page coordinates), so undo = redraw all but
 # the last one, and zoom/pan (two fingers) is only a view transform.
+# #349: a picture (button or paste) is an entry too ({i,x,y,w,h}), drawn
+# under an ink layer (K), so the eraser removes ink, never the picture.
 SKETCH_JS = r"""(function(){
 var T=document.body.dataset.token,C=document.getElementById("pad"),X=C.getContext("2d");
+var K=document.createElement("canvas"),Y=K.getContext("2d");
 function $(i){return document.getElementById(i)}
 var S=[],cur=null,col="#111111",W=[2,6,16],w=6,er=false,R=window.devicePixelRatio||1;
 var sc=1,ox=0,oy=0,P={},G=null;
 document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
-function size(){C.width=Math.round(C.clientWidth*R);C.height=Math.round(C.clientHeight*R);snap();draw()}
+function size(){K.width=C.width=Math.round(C.clientWidth*R);K.height=C.height=Math.round(C.clientHeight*R);snap();draw()}
 function snap(){var cw=C.clientWidth,ch=C.clientHeight;sc=Math.min(5,Math.max(1,sc));
  ox=Math.min(0,Math.max(cw-cw*sc,ox));oy=Math.min(0,Math.max(ch-ch*sc,oy))}
-function line(s){X.setTransform(R*sc,0,0,R*sc,R*ox,R*oy);X.strokeStyle=s.c;X.lineWidth=s.w;X.lineCap=X.lineJoin="round";X.beginPath();
- s.p.forEach(function(q,i){i?X.lineTo(q[0],q[1]):X.moveTo(q[0],q[1])});
- if(s.p.length==1)X.lineTo(s.p[0][0]+.1,s.p[0][1]);X.stroke()}
-function draw(){X.setTransform(1,0,0,1,0,0);X.fillStyle="#fff";X.fillRect(0,0,C.width,C.height);
- var from=0;S.forEach(function(s,i){if(s=="clear")from=i+1});S.slice(from).forEach(line)}
+function vis(){var from=0;S.forEach(function(s,i){if(s=="clear")from=i+1});return S.slice(from)}
+function line(s){if(s.i)return;Y.setTransform(R*sc,0,0,R*sc,R*ox,R*oy);Y.globalCompositeOperation=s.e?"destination-out":"source-over";
+ Y.strokeStyle=s.c;Y.lineWidth=s.w;Y.lineCap=Y.lineJoin="round";Y.beginPath();
+ s.p.forEach(function(q,i){i?Y.lineTo(q[0],q[1]):Y.moveTo(q[0],q[1])});
+ if(s.p.length==1)Y.lineTo(s.p[0][0]+.1,s.p[0][1]);Y.stroke()}
+function show(){X.setTransform(1,0,0,1,0,0);X.fillStyle="#fff";X.fillRect(0,0,C.width,C.height);
+ X.setTransform(R*sc,0,0,R*sc,R*ox,R*oy);vis().forEach(function(s){if(s.i)X.drawImage(s.i,s.x,s.y,s.w,s.h)});
+ X.setTransform(1,0,0,1,0,0);X.drawImage(K,0,0)}
+function draw(){Y.setTransform(1,0,0,1,0,0);Y.clearRect(0,0,K.width,K.height);vis().forEach(line);show()}
 function scr(e){var b=C.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]}
 function world(q){return[(q[0]-ox)/sc,(q[1]-oy)/sc]}
 function two(){var k=Object.keys(P),a=P[k[0]],b=P[k[1]];return{d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,m:[(a[0]+b[0])/2,(a[1]+b[1])/2]}}
 C.onpointerdown=function(e){C.setPointerCapture(e.pointerId);P[e.pointerId]=scr(e);var n=Object.keys(P).length;
- if(n==1){cur={c:er?"#ffffff":col,w:er?w*3:w,p:[world(P[e.pointerId])]};S.push(cur);line(cur)}
+ if(n==1){cur={c:col,e:er,w:er?w*3:w,p:[world(P[e.pointerId])]};S.push(cur);line(cur);show()}
  else if(n==2){if(cur){S.splice(S.indexOf(cur),1);cur=null;draw()}var t=two();G={d:t.d,m:t.m,sc:sc,ox:ox,oy:oy}}};
 C.onpointermove=function(e){if(!(e.pointerId in P))return;P[e.pointerId]=scr(e);
  if(G&&Object.keys(P).length==2){var t=two();sc=Math.min(5,Math.max(1,G.sc*t.d/G.d));var k=sc/G.sc;
   ox=t.m[0]-(G.m[0]-G.ox)*k;oy=t.m[1]-(G.m[1]-G.oy)*k;snap();draw();return}
- if(cur){cur.p.push(world(P[e.pointerId]));line({c:cur.c,w:cur.w,p:cur.p.slice(-2)})}};
+ if(cur){cur.p.push(world(P[e.pointerId]));line({c:cur.c,e:cur.e,w:cur.w,p:cur.p.slice(-2)});show()}};
 C.onpointerup=C.onpointercancel=function(e){delete P[e.pointerId];cur=null;if(Object.keys(P).length<2)G=null};
 function pick(){["pen1","pen2","pen3"].forEach(function(id,i){$(id).classList.toggle("on",W[i]==w)});
  $("erase").classList.toggle("on",er);
@@ -3166,8 +3174,17 @@ document.querySelectorAll(".sw2").forEach(function(b){b.style.background=b.datas
 $("erase").onclick=function(){er=!er;pick()};
 $("undo").onclick=function(){S.pop();draw()};
 $("clear").onclick=function(){if(S.length&&S[S.length-1]!="clear"){S.push("clear");draw()}};
+function addpic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObjectURL(f),im=new Image();
+ im.onerror=function(){URL.revokeObjectURL(u);$("msg").textContent="could not read that picture"};
+ im.onload=function(){var cw=C.clientWidth,ch=C.clientHeight,k=Math.min(cw/im.width,ch/im.height),w=im.width*k,h=im.height*k;
+ S.push({i:im,x:(cw-w)/2,y:(ch-h)/2,w:w,h:h});sc=1;ox=oy=0;draw();$("msg").textContent="picture added; draw on it"};im.src=u}
+$("kpic").onclick=function(){$("kpicf").click()};
+$("kpicf").onchange=function(){addpic(this.files[0]);this.value=""};
+document.addEventListener("paste",function(e){if(e.target==$("note"))return;var it=(e.clipboardData||{}).items||[];
+ for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0){addpic(it[i].getAsFile());e.preventDefault();return}});
 $("ksend").onclick=function(){$("msg").textContent="sending...";$("ksend").disabled=true;
  var v=[sc,ox,oy];sc=1;ox=oy=0;draw();var png=C.toDataURL("image/png");sc=v[0];ox=v[1];oy=v[2];draw();
+ for(var q=.85;png.length*.75>950000&&q>.3;q-=.2)png=C.toDataURL("image/jpeg",q);// #349: a photo is too big as PNG
  fetch("api/sketch",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({png:png,note:$("note").value,token:T})}).then(function(r){
  return r.json().then(function(d){$("ksend").disabled=false;
