@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""sketch-draw: draw a sketch one shape at a time (#350).
+
+  tools/sketch-draw DIR new [W H]            # blank canvas (default 480 360)
+  tools/sketch-draw DIR line X1 Y1 X2 Y2 [COLOR]
+  tools/sketch-draw DIR arrow X1 Y1 X2 Y2 [COLOR]
+  tools/sketch-draw DIR rect X Y W H [COLOR] [fill]
+  tools/sketch-draw DIR circle CX CY R [COLOR] [fill]
+  tools/sketch-draw DIR text X Y "WORDS" [COLOR] [SCALE]
+  tools/sketch-draw DIR undo                 # drop the last shape
+  tools/sketch-draw DIR show                 # redraw, print the PNG path
+
+Every call changes ONE thing, then redraws the WHOLE sketch from the
+shape list (DIR/sketch.json) into DIR/sketch.png and DIR/sketch.svg,
+and prints the PNG path. Read the PNG, judge the whole picture, draw
+the next shape. Pure stdlib (no image library on the server).
+COLOR: black red blue green yellow orange purple gray, or #rrggbb.
+Text uses a 5x7 pixel font, upper case only (lower case is shown as
+upper). Limits: canvas 1200x1200, 500 shapes, text 80 chars.
+Exit: 0 ok, 2 usage or bad input (nothing is changed then).
+"""
+import json, math, os, struct, sys, zlib
+
+COLORS = {"black": "#111111", "red": "#d22b2b", "blue": "#1f5fd1",
+          "green": "#2e8b3a", "yellow": "#e0a800", "orange": "#e07a00",
+          "purple": "#7b3fb5", "gray": "#888888"}
+MAXC, MAXSHAPES, MAXTEXT = 1200, 500, 80
+FONT = {}
+_F = """A 0E 11 11 1F 11 11 11|B 1E 11 11 1E 11 11 1E|C 0E 11 10 10 10 11 0E
+D 1E 11 11 11 11 11 1E|E 1F 10 10 1E 10 10 1F|F 1F 10 10 1E 10 10 10
+G 0E 11 10 17 11 11 0F|H 11 11 11 1F 11 11 11|I 0E 04 04 04 04 04 0E
+J 07 02 02 02 02 12 0C|K 11 12 14 18 14 12 11|L 10 10 10 10 10 10 1F
+M 11 1B 15 15 11 11 11|N 11 11 19 15 13 11 11|O 0E 11 11 11 11 11 0E
+P 1E 11 11 1E 10 10 10|Q 0E 11 11 11 15 12 0D|R 1E 11 11 1E 14 12 11
+S 0F 10 10 0E 01 01 1E|T 1F 04 04 04 04 04 04|U 11 11 11 11 11 11 0E
+V 11 11 11 11 11 0A 04|W 11 11 11 15 15 15 0A|X 11 11 0A 04 0A 11 11
+Y 11 11 0A 04 04 04 04|Z 1F 01 02 04 08 10 1F|0 0E 11 13 15 19 11 0E
+1 04 0C 04 04 04 04 0E|2 0E 11 01 02 04 08 1F|3 1F 02 04 02 01 11 0E
+4 02 06 0A 12 1F 02 02|5 1F 10 1E 01 01 11 0E|6 06 08 10 1E 11 11 0E
+7 1F 01 02 04 08 08 08|8 0E 11 11 0E 11 11 0E|9 0E 11 11 0F 01 02 0C
+. 00 00 00 00 00 0C 0C|, 00 00 00 00 0C 04 08|: 00 0C 0C 00 0C 0C 00
+- 00 00 00 1F 00 00 00|? 0E 11 01 02 04 00 04|! 04 04 04 04 04 00 04
+/ 01 01 02 04 08 10 10|( 02 04 08 08 08 04 02|) 08 04 02 02 02 04 08
++ 00 04 04 1F 04 04 00|= 00 00 1F 00 1F 00 00|_ 00 00 00 00 00 00 1F
+> 08 04 02 01 02 04 08|< 02 04 08 10 08 04 02|' 04 04 08 00 00 00 00
+# 0A 0A 1F 0A 1F 0A 0A|  00 00 00 00 00 00 00"""
+for _g in _F.replace("\n", "|").split("|"):
+    FONT[_g[0]] = [int(x, 16) for x in _g[2:].split()]
+
+
+def die(msg):
+    print("sketch-draw: " + msg, file=sys.stderr)
+    sys.exit(2)
+
+
+def num(s, lo=-5000, hi=5000):
+    try:
+        v = float(s)
+    except ValueError:
+        die("not a number: " + s)
+    if not (lo <= v <= hi) or v != v:
+        die("number out of range: " + s)
+    return v
+
+
+def color(s):
+    s = COLORS.get(s, s)
+    if len(s) == 7 and s[0] == "#":
+        try:
+            int(s[1:], 16)
+            return s.lower()
+        except ValueError:
+            pass
+    die("unknown color: " + s)
+
+
+def rgb(h):
+    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def seg_dist(px, py, x1, y1, x2, y2):
+    dx, dy = x2 - x1, y2 - y1
+    L = dx * dx + dy * dy
+    t = 0 if L == 0 else max(0, min(1, ((px - x1) * dx + (py - y1) * dy) / L))
+    return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+
+
+class Canvas:
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.px = [[(255, 255, 255)] * w for _ in range(h)]
+
+    def blend(self, x, y, c, a):
+        if 0 <= x < self.w and 0 <= y < self.h and a > 0:
+            o = self.px[y][x]
+            a = min(1.0, a)
+            self.px[y][x] = tuple(round(o[i] * (1 - a) + c[i] * a) for i in range(3))
+
+    def shape(self, bbox, cov, c):
+        """cov(x, y) -> 0..1 coverage, evaluated at pixel centers in bbox."""
+        x0, y0, x1, y1 = bbox
+        for y in range(max(0, int(y0)), min(self.h, int(y1) + 1)):
+            for x in range(max(0, int(x0)), min(self.w, int(x1) + 1)):
+                self.blend(x, y, c, cov(x + .5, y + .5))
+
+    def line(self, x1, y1, x2, y2, c, wd=2.0):
+        r = wd / 2
+        bb = (min(x1, x2) - r - 1, min(y1, y2) - r - 1, max(x1, x2) + r + 1, max(y1, y2) + r + 1)
+        self.shape(bb, lambda x, y: r + .5 - seg_dist(x, y, x1, y1, x2, y2), c)
+
+    def rect(self, x, y, w, h, c, fill):
+        if fill:
+            self.shape((x, y, x + w, y + h), lambda px, py: 1 if x <= px <= x + w and y <= py <= y + h else 0, c)
+        else:
+            for a in ((x, y, x + w, y), (x + w, y, x + w, y + h), (x + w, y + h, x, y + h), (x, y + h, x, y)):
+                self.line(*a, c)
+
+    def circle(self, cx, cy, r, c, fill):
+        def cov(x, y):
+            d = math.hypot(x - cx, y - cy)
+            return r + .5 - d if fill else 1.5 - abs(d - r)
+        self.shape((cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 2), cov, c)
+
+    def arrow(self, x1, y1, x2, y2, c):
+        self.line(x1, y1, x2, y2, c)
+        a = math.atan2(y2 - y1, x2 - x1)
+        for s in (-1, 1):
+            self.line(x2, y2, x2 - 12 * math.cos(a + s * .45), y2 - 12 * math.sin(a + s * .45), c)
+
+    def text(self, x, y, s, c, scale):
+        for i, ch in enumerate(s):
+            rows = FONT.get(ch.upper(), FONT.get(" "))
+            for ry, bits in enumerate(rows):
+                for rx in range(5):
+                    if bits >> (4 - rx) & 1:
+                        px, py = x + (i * 6 + rx) * scale, y + ry * scale
+                        for dy in range(int(scale)):
+                            for dx in range(int(scale)):
+                                self.blend(int(px) + dx, int(py) + dy, c, 1)
+
+    def png(self):
+        raw = b"".join(b"\0" + bytes(v for p in row for v in p) for row in self.px)
+        def chunk(t, d):
+            return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", self.w, self.h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def render(st):
+    cv = Canvas(st["w"], st["h"])
+    for s in st["shapes"]:
+        k, a, c = s["k"], s["a"], rgb(s["c"])
+        if k == "line":
+            cv.line(*a, c)
+        elif k == "arrow":
+            cv.arrow(*a, c)
+        elif k == "rect":
+            cv.rect(*a, c, s.get("fill"))
+        elif k == "circle":
+            cv.circle(*a, c, s.get("fill"))
+        elif k == "text":
+            cv.text(a[0], a[1], s["s"], c, s["scale"])
+    return cv
+
+
+def esc(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def svg(st):
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{st["w"]}" height="{st["h"]}">',
+         '<rect width="100%" height="100%" fill="#fff"/>']
+    for s in st["shapes"]:
+        k, a, c = s["k"], s["a"], s["c"]
+        f = c if s.get("fill") else "none"
+        if k == "line":
+            o.append(f'<line x1="{a[0]}" y1="{a[1]}" x2="{a[2]}" y2="{a[3]}" stroke="{c}" stroke-width="2" stroke-linecap="round"/>')
+        elif k == "arrow":
+            ang = math.atan2(a[3] - a[1], a[2] - a[0])
+            pts = [(a[2] - 12 * math.cos(ang + d), a[3] - 12 * math.sin(ang + d)) for d in (-.45, .45)]
+            o.append(f'<path d="M{a[0]} {a[1]}L{a[2]} {a[3]}M{pts[0][0]:.1f} {pts[0][1]:.1f}L{a[2]} {a[3]}L{pts[1][0]:.1f} {pts[1][1]:.1f}" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round"/>')
+        elif k == "rect":
+            o.append(f'<rect x="{a[0]}" y="{a[1]}" width="{a[2]}" height="{a[3]}" fill="{f}" stroke="{c}" stroke-width="2"/>')
+        elif k == "circle":
+            o.append(f'<circle cx="{a[0]}" cy="{a[1]}" r="{a[2]}" fill="{f}" stroke="{c}" stroke-width="2"/>')
+        elif k == "text":
+            o.append(f'<text x="{a[0]}" y="{a[1] + 7 * s["scale"]}" font-family="monospace" font-size="{7 * s["scale"]}" fill="{c}">{esc(s["s"].upper())}</text>')
+    return "\n".join(o + ["</svg>"]) + "\n"
+
+
+def main(argv):
+    if len(argv) < 2:
+        die("usage: sketch-draw DIR new|line|arrow|rect|circle|text|undo|show ...")
+    d, cmd, args = argv[0], argv[1], argv[2:]
+    path = os.path.join(d, "sketch.json")
+    if cmd == "new":
+        if len(args) not in (0, 2):
+            die("new takes W H or nothing")
+        w, h = (int(num(args[0], 1, MAXC)), int(num(args[1], 1, MAXC))) if args else (480, 360)
+        st = {"w": w, "h": h, "shapes": []}
+    else:
+        try:
+            st = json.load(open(path))
+        except (OSError, ValueError):
+            die("no sketch in " + d + " (run: new)")
+        if cmd == "undo":
+            if not st["shapes"]:
+                die("nothing to undo")
+            st["shapes"].pop()
+        elif cmd == "show":
+            pass
+        elif cmd in ("line", "arrow", "rect", "circle", "text"):
+            sh = parse_shape(cmd, args)
+            if len(st["shapes"]) >= MAXSHAPES:
+                die("too many shapes")
+            st["shapes"].append(sh)
+        else:
+            die("unknown command: " + cmd)
+    cv = render(st)  # render first: a crash leaves the old files alone
+    os.makedirs(d, exist_ok=True)
+    for name, data, mode in (("sketch.json", json.dumps(st), "w"), ("sketch.svg", svg(st), "w"),
+                             ("sketch.png", cv.png(), "wb")):
+        tmp = os.path.join(d, name + ".tmp")
+        with open(tmp, mode) as f:
+            f.write(data)
+        os.replace(tmp, os.path.join(d, name))
+    print(f"{os.path.join(d, 'sketch.png')} ({len(st['shapes'])} shapes)")
+
+
+def parse_shape(cmd, a):
+    need = {"line": 4, "arrow": 4, "rect": 4, "circle": 3, "text": 3}[cmd]
+    if len(a) < need:
+        die(f"{cmd} needs {need} arguments")
+    if cmd == "text":
+        if len(a[2]) > MAXTEXT:
+            die("text too long")
+        sc = num(a[4], 1, 10) if len(a) > 4 else 2
+        return {"k": cmd, "a": [num(a[0]), num(a[1])], "s": a[2],
+                "c": color(a[3]) if len(a) > 3 else "#111111", "scale": int(sc)}
+    nums = [num(x) for x in a[:need]]
+    rest = a[need:]
+    fill = "fill" in rest
+    rest = [r for r in rest if r != "fill"]
+    if len(rest) > 1 or (fill and cmd in ("line", "arrow")):
+        die("extra arguments")
+    sh = {"k": cmd, "a": nums, "c": color(rest[0]) if rest else "#111111"}
+    if fill:
+        sh["fill"] = True
+    return sh
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
