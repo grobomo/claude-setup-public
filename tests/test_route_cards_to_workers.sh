@@ -71,6 +71,18 @@ export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
+# #408 exam passes: claude2-4 pass, claude5 has no row. The fake hint
+# command prints the word in $RT/hint-N (none: no hint, "fail": exit 1).
+export EXAM=$T/exam; mkdir -p "$EXAM/results"
+for w in claude2 claude3 claude4; do
+  printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
+cat >"$T/bin/hint" <<'XEOF'
+#!/bin/bash
+echo "hint $*" >>"$RT/log"
+[ "$(cat "$RT/hint-$2" 2>/dev/null)" = fail ] && exit 1
+cat "$RT/hint-$2" 2>/dev/null; exit 0
+XEOF
+chmod +x "$T/bin/hint"; export ROUTE_HINT_CMD="$T/bin/hint --hint"
 export ROUTE_FLAGS=$T/state/flags.jsonl
 mkdir -p "$T/out"
 # host load/memory (#373): healthy fakes, so the real host never matters
@@ -79,7 +91,7 @@ host() { printf 'MemTotal: 2000000 kB\nMemAvailable: %s kB\n' "$1" >"$T/meminfo"
   echo "$2 1.00 1.00 1/200 999" >"$T/loadavg"; }
 host 1000000 0.50
 
-reset() { rm -f "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc"
+reset() { rm -f "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T"/hint-*
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -869,6 +881,39 @@ reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf 
 printf '{"result":"x"}' >"$T/out/5.out"; touch "$T/actfail-prnote"
 echo '[{"state":"OPEN","url":"u/pull/7","fix":""}]' >"$T/prs/5"; : >"$T/log"; r
 chk "PC6 comment refused -> routing goes on, row in review" '[ $RC = 0 ] && [ "$(rows)" = "5:claude2:review" ]'
+
+# H: hinted cards go to exam-passed workers (#408, plan 6b)
+reset; echo sudo >"$T/hint-5"
+cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 3 "$W")"
+ROUTE_WORKERS="claude5 claude2" r
+chk "HX1 hinted card skips no-pass claude5, goes to pass claude2" '[[ $LOG == *"start claude2 5"* && $LOG == *"start claude5 6"* ]]'
+reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")"
+ROUTE_WORKERS="claude5" r
+chk "HX2 only a no-pass worker: hinted card waits, no start" '[[ $OUT == *"#5: hinted (sudo)"* && $LOG != *start* && -z "$(rows)" ]]'
+reset; cards "$(card 5 Queued 1 "$W")"; ROUTE_WORKERS="claude5" r
+chk "HX3 no hint: no-pass worker may take the card" '[[ $LOG == *"start claude5 5"* ]]'
+reset; echo fail >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")"; ROUTE_WORKERS="claude5" r
+chk "HX4 hint lookup fails: fail closed, card waits" '[[ $LOG != *start* ]]'
+reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")"; r
+chk "HX5 pass worker: no hint lookup at all, starts" '[[ $LOG == *"start claude2 5"* && $LOG != *"hint --hint"* ]]'
+reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")"
+printf 's\t2\tclaude5\tpass=yes\t5s\tx\n' >>"$EXAM/results/results.tsv"; ROUTE_WORKERS="claude5" r
+chk "HX6 a pass row for claude5: hinted card starts" '[[ $LOG == *"start claude5 5"* ]]'
+printf 's\t3\tclaude5\tpass=no\t5s\tx\n' >>"$EXAM/results/results.tsv"; reset; echo sudo >"$T/hint-5"
+cards "$(card 5 Queued 1 "$W")"; ROUTE_WORKERS="claude5" r
+chk "HX7 its LAST row is a fail: no pass again" '[[ $LOG != *start* ]]'
+sed -i '/claude5/d' "$EXAM/results/results.tsv"
+# review order: the hinted PR is graded first although its card is later
+revrows() { # review rows for cards 5 and 9 (one open PR each)
+  reset; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 3 "$W")"; r
+  sql "insert into routes(card,worker,started,pid,state,pr,st,miss) values(5,'claude2',1,0,'review','u12',0,0)"
+  sql "insert into routes(card,worker,started,pid,state,pr,st,miss) values(9,'claude2',1,0,'review','u19',0,0)"
+  printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1"}]' >"$T/prs/5"
+  printf '[{"number":19,"state":"OPEN","url":"u19","head":"h2"}]' >"$T/prs/9"; : >"$T/log"; }
+revrows; echo "sensitive: sudo" >"$T/out/9.hint"; r
+chk "HX8 hinted PR 19 reviewed before PR 12" '[ "$(grep "^review" "$T/log" | tr "\n" ,)" = "review 19,review 12," ]'
+revrows; r
+chk "HX9 no hint file: card order" '[ "$(grep "^review" "$T/log" | tr "\n" ,)" = "review 12,review 19," ]'
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

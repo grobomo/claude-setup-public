@@ -490,6 +490,30 @@ class HostDown(Exception):
     """ssh to a remote host failed or timed out: its state is unknown."""
 
 
+def exam_passed(w):
+    """#408: did worker w pass the exam? Its LAST row in results.tsv
+    (stamp, item, worker, pass=yes|no, ...; tools/run-worker-exam)
+    says pass=yes. No file or no row: no pass (fail closed)."""
+    d = env("EXAM", os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
+                                 "claude-setup", "worker-exam"))
+    last = ""
+    try:
+        with open(os.path.join(d, "results", "results.tsv")) as f:
+            for line in f:
+                c = line.rstrip("\n").split("\t")
+                if len(c) > 3 and c[2] == w:
+                    last = c[3]
+    except OSError:
+        return False
+    return last == "pass=yes"
+
+
+def hint_file(n):
+    """#408: route-start wrote ROUTE_OUT/N.hint: grade that PR first."""
+    d = env("ROUTE_OUT", os.path.join(STATE, "routes"))
+    return os.path.exists(os.path.join(d, f"{n}.hint"))
+
+
 def roster(warn=False):
     """(workers, host, maxc) from the roster, or None for the old
     behaviour (ROUTE_REMOTE off, or no file). host: worker -> HOST;
@@ -540,6 +564,7 @@ def route_of(cl):
 class Router:
     def __init__(self, dry):
         self.dry = dry
+        self.hints = {}  # #408: card -> sensitive word ("" none), per run
         self.c, _ = db()
         ro = roster(warn=True)
         if ro:
@@ -720,8 +745,11 @@ class Router:
 
     def check(self, cards, now):
         by = {x["number"]: x for x in cards}
-        for card, worker, started, pid, st, miss, state, pr in self.c.execute(
-                "SELECT card, worker, started, pid, st, miss, state, pr FROM routes").fetchall():
+        rows = self.c.execute(
+            "SELECT card, worker, started, pid, st, miss, state, pr FROM routes").fetchall()
+        # #408: a hinted card's PR is looked at first (sort is stable)
+        rows.sort(key=lambda r: not hint_file(r[0]))
+        for card, worker, started, pid, st, miss, state, pr in rows:
             x = by.get(card)
             h = self.where(worker)
             if h and state == "running":
@@ -1101,8 +1129,28 @@ class Router:
             f.write(key + "\n")
 
     def may(self, w, x, p0):
-        """#382: may worker w start card x (during P0 only P0 cards)?"""
-        return not p0 or p0_released(w) or p0_card(x, p0)
+        """#382: may worker w start card x (during P0 only P0 cards)?
+        #408: a hinted card only goes to a worker with an exam pass."""
+        return (not p0 or p0_released(w) or p0_card(x, p0)) and self.fits(w, x)
+
+    def fits(self, w, x):
+        """#408 (plan workers-do-all-work 6b, decision 0052): False when
+        card x has a sensitive-word hint and w has no exam pass. The
+        hint is asked only for a worker without a pass, once per card
+        and tick. A failed lookup counts as hinted (fail closed)."""
+        if exam_passed(w):
+            return True
+        n = x["number"]
+        if n not in self.hints:
+            try:
+                r = subprocess.run(shlex.split(env("ROUTE_HINT_CMD", os.path.join(HERE, "route-start") + " --hint"))
+                                   + [str(n)], capture_output=True, text=True, timeout=90)
+                self.hints[n] = r.stdout.strip() if r.returncode == 0 else "unknown"
+            except (OSError, subprocess.SubprocessError):
+                self.hints[n] = "unknown"
+            if self.hints[n]:
+                print(f"#{n}: hinted ({self.hints[n]}): waits for a worker with an exam pass")
+        return not self.hints[n]
 
     def assign(self, cards, now, p0=None):
         # #275: only a running process makes a worker busy; a PR that

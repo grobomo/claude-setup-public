@@ -166,6 +166,18 @@ chk "E3 clean heartbeat: alarm gone" '! has "ROUTER ERRORS"'
 reset; hbe "sweep: boom" 400; run
 chk "E4 stale heartbeat: only ROUTER DEAD" 'has "ROUTER DEAD" && ! has "ROUTER ERRORS"'
 
+echo "== sensitive-word PRs first (#408)"
+export ROUTE_OUT=$T/out; mkdir -p "$ROUTE_OUT"
+reset; rm -f "$ROUTE_OUT"/*; hb busy
+sql "INSERT INTO routes VALUES(3,'claude2',$T0,0,'review','13',0,0)" \
+    "INSERT INTO routes VALUES(9,'claude2',$T0,0,'review','19',0,0)" \
+    "INSERT INTO fixes VALUES('13',3,2,0,0,'')" "INSERT INTO fixes VALUES('19',9,2,0,0,'')"
+run; NOW=$((T0+900)); hb busy; run show
+chk "S1 no hint file: card order, no tag" '[ "$(head -1 <<<"$OUT" | grep -c "#3 ")" = 1 ] && ! has "grade first"'
+echo "sensitive: sudo" >"$ROUTE_OUT/9.hint"; run show
+chk "S2 hint file: #9 listed first and tagged" '[ "$(head -1 <<<"$OUT" | grep -c "#9 ")" = 1 ] && has "#9 19 still failing after 2 fix runs [sensitive: grade first]"'
+chk "S3 the other PR is not tagged" '[ "$(grep -c "grade first" <<<"$OUT")" = 1 ]'
+
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'
 

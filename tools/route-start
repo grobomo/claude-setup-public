@@ -17,7 +17,9 @@ tokens reach the worker.
 
 A sensitive word (sudo, /etc, publish, ...) in the card or plan does
 not refuse (#290, decision 0052): route-start writes ROUTE_OUT/CARD.hint
-("sensitive: WORD") so that PR is graded first.
+("sensitive: WORD") so that PR is graded first. `route-start --hint
+CARD` only prints the word (#408: the router asks it before choosing
+a worker, so a hinted card goes to an exam-passed worker).
 
 The worker runs as tools/as-worker WORKER route-CARD (logged, audited)
 under `timeout -k 10 3600`, inside its own systemd scope
@@ -277,8 +279,21 @@ def start_time(pid):
     return int(s[s.rindex(")") + 2:].split()[19])  # field 22 overall
 
 
+def hint_only(n):
+    """#408: print the sensitive word of card n, or nothing. The router
+    asks this BEFORE it picks a worker; it writes no file."""
+    issue = json.loads(gh("issue", "view", n, "-R", config("REPO"),
+                          "--json", "title,body,comments"))
+    owner = os.environ.get("ROUTE_OWNER") or gh("api", "user", "--jq", ".login").strip()
+    plan = plan_of(issue.get("comments", []), owner)
+    print(worker_card.hint(issue, plan[1] if plan else ""))
+    return 0
+
+
 def main(a):
     fix = None
+    if len(a) == 2 and a[0] == "--hint" and re.fullmatch(r"[0-9]+", a[1]):
+        return hint_only(a[1])
     if len(a) == 4 and a[2] == "--fix":
         fix, a = a[3], a[:2]
     if len(a) != 2 or not re.fullmatch(WORKER_RX, a[0]) or not re.fullmatch(r"[0-9]+", a[1]):
