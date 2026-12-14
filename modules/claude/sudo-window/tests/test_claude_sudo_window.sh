@@ -34,7 +34,8 @@ AUD() { for _ in $(seq 30); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 
 mkdir -p "$H/.bashrc.d"; chown $U: "$H/.bashrc.d"
 cp -r "$HERE" /tmp/csw-src; chmod -R a+rX /tmp/csw-src
 echo "$U ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/89-csw-installer   # installer needs sudo
-out=$(as sh /tmp/csw-src/install-claude-sudo-window.sh 2>&1); rc=$?
+i0=$(date +%s); out=$(as sh /tmp/csw-src/install-claude-sudo-window.sh 2>&1); rc=$?
+echo "    installer ran in $(( $(date +%s) - i0 )) s"   # #407: measured
 rm -f /etc/sudoers.d/89-csw-installer
 check "0 installer: root copies + gsu commands linked" '[ $rc -eq 0 ] && [ "$(stat -c %U "$B")" = root ] && [ "$(stat -c %U /usr/local/share/claude-sudo-window/commands.sh)" = root ] && [ -L "$H/.bashrc.d/claude-sudo-window-commands.sh" ] && as bash -c ". $H/.bashrc.d/claude-sudo-window-commands.sh; type gsu" >/dev/null'
 [ "$SRC" = "$HERE/claude-sudo-window.sh" ] || install -o root -g root -m 0755 "$SRC" $B
@@ -44,6 +45,20 @@ check "1 install: boot cleanup enabled, user recorded" '[ $rc -eq 0 ] && systemc
 # #372: the audit scans / for new setuid files. On a fresh CI VM the
 # first scan reads a cold disk (big toolcache): 80-100 s, so the first
 # grant in a part could pass the driver's 150 s limit. Warm it once.
+# #407: that walk took 79-186 s per job, mostly the runner's big unused
+# toolchains. An empty tmpfs over each hides them (instant); the audit
+# code is the same. Then the warm-up is short. CI VM only (see above).
+for d in /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+  /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost \
+  /usr/lib/jvm /usr/local/share/powershell /usr/local/share/chromium \
+  /opt/microsoft /opt/google /opt/az; do
+  [ -d "$d" ] || continue
+  mount -t tmpfs -o size=1m,mode=755 none "$d" && echo "    hidden: $d"
+done
+# never hide what the test runs on (one check per tool: #407 lesson)
+for c in python3 sudo systemctl visudo useradd; do
+  command -v "$c" >/dev/null || { echo "FATAL: $c hidden"; exit 1; }
+done
 s0=$(date +%s); nice find / -xdev -type f -perm -4000 > /dev/null 2>&1
 echo "    disk cache warmed for the audit in $(( $(date +%s) - s0 )) s"
 
