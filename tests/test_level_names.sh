@@ -20,6 +20,9 @@ IDX='^wiki/README\.md:[0-9]+:(.*L1 = now L2|Levels: )'
 # and old-marker readers tagged #267.
 NOTOLD='CIS (Server )?L1|receptionist|\[L1\] [Bb]rief.*#267'
 NOTOLD="$NOTOLD|(check|chk|ok|t) \"?L1 |<<'L1'|:L1\$"
+# #429: the old scheme had no L4 (plans/level-rename.md), so a
+# line that also names L4 (BOARD_AS L1..L4) is the new scheme.
+NOTOLD="$NOTOLD|(^|[^[:alnum:]_])L4([^[:alnum:]_]|\$)"
 # Strip identifiers first, then look for a bare word L1.
 bad=$(grep -rIn -w L1 modules tools tests wiki .github |
   grep -vE "$HIST" | grep -vE "$IDX" | grep -vE "$NOTOLD" |
