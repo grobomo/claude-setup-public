@@ -108,16 +108,20 @@ def run(cmd, *args):
     return r.stdout
 
 
-def beat(workers, state=None, verdict=None):
+def beat(workers, state=None, verdict=None, review=None):
     """#275: heartbeat for tools/worker-alarm: when the router last
     ran and why each worker is (not) working. One small file,
-    replaced atomically; the alarm reads it, the router never does."""
+    replaced atomically; the alarm reads it, the router never does.
+    #312: "review" lists worker PRs that wait for the manager (green,
+    CI done, card not Waiting on user), read by the Stop hook and
+    wake-idle-claude.sh."""
     p = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
                                             "router-heartbeat.json"))
     v = verdict or {w: {"state": state} for w in workers}
     try:
         with open(p + ".tmp", "w") as f:
-            json.dump({"time": int(time.time()), "workers": v}, f)
+            json.dump({"time": int(time.time()), "workers": v,
+                       "review": review or []}, f)
         os.replace(p + ".tmp", p)
     except OSError as e:
         print(f"heartbeat not written: {e}")
@@ -145,6 +149,8 @@ def db():
               " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS reviews(pr TEXT, head TEXT, card INTEGER,"
               " at INTEGER, rc INTEGER, verdict TEXT, PRIMARY KEY(pr, head))")
+    # #312: since when a worker PR waits for the manager's review
+    c.execute("CREATE TABLE IF NOT EXISTS waits(pr TEXT PRIMARY KEY, since INTEGER)")
     cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
     for col in ("st", "miss"):  # step 3 columns
         if col not in cols:
@@ -252,6 +258,7 @@ class Router:
         self.freed = set()  # not re-routed in the same run
         self.adopted = set()  # open PR found: review row, not a failed start
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
+        self.waiting = []  # #312: worker PRs waiting for my review
 
     def act(self, *a):
         print("  " + ("would " if self.dry else "") + " ".join(map(str, a)))
@@ -346,10 +353,31 @@ class Router:
                 elif open_prs:
                     print(f"#{card} {worker}: waiting for my review ({pr})")
                     if mine:
+                        self.wait(card, worker, mine, x, now)
                         self.review(card, mine, now)
                 else:
                     print(f"#{card} {worker}: PR closed -> worker free")
                     self.free(card, worker)
+
+    def wait(self, card, worker, p, x, now):
+        """#312: note a PR the manager must review: CI done (not
+        pending), not red/conflicting (those get fix runs), and its
+        card not parked in Waiting on user."""
+        if p.get("pending") or (x or {}).get("status") == "Waiting on user":
+            return
+        url = p["url"]
+        if not self.dry:
+            self.c.execute("INSERT OR IGNORE INTO waits VALUES(?,?)", (url, now))
+        row = self.c.execute("SELECT since FROM waits WHERE pr=?", (url,)).fetchone()
+        self.waiting.append({"card": card, "worker": worker, "pr": url,
+                             "head": p.get("head") or "",
+                             "since": row[0] if row else now})
+
+    def prune_waits(self):
+        if not self.dry:
+            keep = [w["pr"] for w in self.waiting]
+            self.c.execute("DELETE FROM waits WHERE pr NOT IN (%s)"
+                           % ",".join("?" * len(keep)), keep)
 
     def fix(self, card, worker, p, now):
         """Step 3a: start a fix run on the worker's red or conflicting PR."""
@@ -589,17 +617,18 @@ def main(a):
         return 0
     cards = json.loads(run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json")))
     r.check(cards, int(time.time()))
+    r.prune_waits()
     r.sweep()
     why = limits_high(int(time.time()))
     if why:
         print(f"no new cards: {why}")
         if not dry:
-            beat(workers, "limits")
+            beat(workers, "limits", review=r.waiting)
         return 0
     r.assign(cards, int(time.time()))
     if not dry:
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"})
-                               for w in workers})
+                               for w in workers}, review=r.waiting)
     return 0
 
 

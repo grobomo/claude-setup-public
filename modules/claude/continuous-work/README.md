@@ -15,6 +15,10 @@ Directives and tools so Claude keeps working on its own until you interrupt it
 
 Ideas taken from hook-runner and context-reset (user's earlier projects); clutter left out.
 
+## Wake button (#313)
+
+The todo app's Wake button writes `~/.local/state/claude-setup/wake-request` and starts `claude-wake.service`. `wake-idle-claude.sh` reads and removes the file on every run; if it is under 10 minutes old and Claude is idle, it types "Wake button (automated wake-up): ..." even with an empty secretary queue. The usual guards still apply (STOP-ALL, idle file, user typing in the last 90 s). A request that finds Claude busy is dropped, not kept for later.
+
 ## Handoff
 
 Before a planned restart or reboot, Claude writes `~/.local/state/claude-setup/handoff.md`

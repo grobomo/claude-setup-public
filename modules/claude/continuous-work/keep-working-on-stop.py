@@ -16,6 +16,9 @@ Source: https://code.claude.com/docs/en/hooks (Stop; read 2026-12-06).
 A WAITING stop is also blocked while the board's Queued column has cards
 (plan: wiki/plans/board-automation.md, step 2). #307: cards tagged
 {worker-ok} (tools/board list) are for workers and do not block.
+#312: a WAITING stop is also blocked (once per session per set of PR
+heads) while worker PRs wait for the manager's review: the "review"
+list the router writes into router-heartbeat.json.
 On an allowed WAITING stop it writes state/claude-idle (for the wake
 timer). Board cards are moved by Claude per task (user, 2026-12-07:
 one card per task, not one renamed "Doing now" card).
@@ -233,6 +236,42 @@ def idle_restart_reason(data, sid):
             "stop with WAITING again (asked once per session).")
 
 
+REVIEW_REASON = ("{} worker PR(s) wait for review; review/merge first (#275):\n{}\n"
+                 "Merge when good, or comment what must change. To hold one for the "
+                 "user, move its card to 'Waiting on user'. Asked once per set of PRs.")
+
+
+def reviews_waiting(sid):
+    """#312: worker PRs waiting for my review, from the router heartbeat
+    (no live gh call at stop time). Stale heartbeat (> REVIEW_HB_MAX_MIN,
+    15) or missing: []. Returns [] too when this session was already
+    blocked for the same PRs at the same heads (never loop)."""
+    st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+    p = os.environ.get("ROUTE_HEARTBEAT", os.path.join(st, "router-heartbeat.json"))
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return []
+    max_s = 60 * int(os.environ.get("REVIEW_HB_MAX_MIN", "15") or 15)
+    if time.time() - d.get("time", 0) > max_s:
+        return []
+    rv = [x for x in d.get("review") or [] if isinstance(x, dict) and x.get("pr")]
+    if not rv:
+        return []
+    key = sid + " " + " ".join(sorted(f"{x['pr']}@{x.get('head', '')}" for x in rv))
+    mark = os.path.join(st, "review-block-asked")
+    try:
+        if open(mark, encoding="utf-8").read().strip() == key:
+            return []
+    except OSError:
+        pass
+    os.makedirs(st, exist_ok=True)
+    with open(mark, "w", encoding="utf-8") as f:
+        f.write(key + "\n")
+    return rv
+
+
 OLD_SHIP_NOTE = ("A SHIP OVER 30 MIN OLD IS STILL RUNNING (pid {}): do not edit the "
                  "repo until it exits. Check why it is stuck (CI?) first; pick only work "
                  "outside the repo meanwhile.\n")
@@ -350,6 +389,15 @@ def main():
                 if OLD_SHIP:  # #185 gap: the cap ends the wait, not the ship
                     why = OLD_SHIP_NOTE.format(", ".join(OLD_SHIP)) + why
                 print(json.dumps({"decision": "block", "reason": why}))
+                return 0
+            rv = reviews_waiting(sid)
+            if rv:
+                log(f"{sid} block: WAITING with {len(rv)} worker PR(s) to review")
+                now = time.time()
+                lst = "\n".join(f"#{x.get('card')} {x.get('worker')}: {x['pr']}"
+                                f" ({int((now - x.get('since', now)) // 60)} min)" for x in rv[:10])
+                print(json.dumps({"decision": "block",
+                                  "reason": REVIEW_REASON.format(len(rv), lst)}))
                 return 0
             why = idle_restart_reason(data, sid)
             if why:
