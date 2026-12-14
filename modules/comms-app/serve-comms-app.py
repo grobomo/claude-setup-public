@@ -2728,8 +2728,12 @@ function unr(n){var m=localStorage.getItem("seen"+n),r=null;(JSON.parse(localSto
 function unreadAt(cs,mark,more){var k=-1,i;for(i=0;i<cs.length;i++)if(String(cs[i].id)===mark)k=i;
  if(k<0&&more>0)return -2;for(i=k+1;i<cs.length;i++)if(cs[i].who=="claude")return i;return -1}
 // Top of PIN just under the sticky header; again when a picture above
-// it loads late, until the reader touches the thread.
-function pin(){if(PIN&&PIN.isConnected)$("box").scrollTop+=PIN.getBoundingClientRect().top-$("head").getBoundingClientRect().bottom}
+// it loads late, until the reader touches the thread. PIN "end"
+// (#368): nothing unread, hold the bottom the same way. Also again
+// when the box resizes: top.js sets the header height (--hh) after
+// app.js, sometimes after the issue is drawn.
+function pin(){var B=$("box");if(PIN=="end")B.scrollTop=B.scrollHeight;else if(PIN&&PIN.isConnected)B.scrollTop+=PIN.getBoundingClientRect().top-$("head").getBoundingClientRect().bottom}
+if(window.ResizeObserver)new ResizeObserver(pin).observe($("box"));
 ["touchstart","wheel","pointerdown","keydown"].forEach(function(e){$("box").addEventListener(e,function(){PIN=null},{passive:true})});
 $("comments").addEventListener("load",pin,true);
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
@@ -2757,7 +2761,7 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
  if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent=""};A.appendChild(x)}
  // #122: a reaction reloads in place (st = old scrollTop).
- var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight
+ var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else if(st!=null)B.scrollTop=st;else{PIN="end";pin()}
  if(UNR!=null&&st==null){var u=unreadAt(d.comments,UNR,SHOW<500?MORE:0);if(u==-2){SHOW=Math.min(500,SHOW+50);LOADING=true;open_(n);return}
  UNR=null;if(u>=0){PIN=X[u];pin()}}}).catch(function(){LOADING=false;KEEPB=null})}
 $("box").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{passive:true});
