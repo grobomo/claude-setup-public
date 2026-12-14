@@ -14,7 +14,8 @@ Rules, first match wins (the table is RULES at the bottom):
   test      Claude's newest comment is the newest of all, has no open
             question, and says it shipped / is ready to test (or the
             card is in Verify) -> "ok tested it, it works" | "test failed".
-  none      anything else (a new user comment re-picks: no stale buttons).
+  none      "blocked" / "waits on CI" / "not ready" (even in Verify, #413),
+            or anything else (a new user comment re-picks: no stale buttons).
 """
 import re
 from collections import namedtuple
@@ -24,8 +25,12 @@ CLAUDE_TAGS = ("[claude]", "[L2]", "[router]")
 TEST_BUTTONS = ["ok tested it, it works", "test failed"]
 MAX_BUTTONS = 6
 MAX_LABEL = 40
-TEST_RX = re.compile(r"\b(verify|please (check|try|test)|try it|test it|ready to test"
+TEST_RX = re.compile(r"\b(please (check|try|test)|try it|test it|ready to test"
                      r"|waiting for (a |your )?test)\b", re.I)
+
+# Nothing to test yet: no test buttons, even in the Verify column (#413).
+NOT_READY_RX = re.compile(r"\b(blocked|not (yet )?ready|(waits?|waiting) (on|for) (the )?(ci|checks?|merge)"
+                          r"|until (the )?(ci|checks?)\b)", re.I)
 
 Pick = namedtuple("Pick", "state buttons k total")
 NONE = Pick("none", [], 0, 0)
@@ -59,6 +64,8 @@ def rule_question(bodies, in_verify):
 
 def rule_test(bodies, in_verify):
     if not bodies or not is_claude(bodies[0]) or ASK.search(bodies[0]):
+        return None
+    if NOT_READY_RX.search(bodies[0]):
         return None
     if in_verify or TEST_RX.search(bodies[0]):
         return Pick("test", list(TEST_BUTTONS), 0, 0)
