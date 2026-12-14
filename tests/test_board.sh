@@ -331,5 +331,11 @@ out=$($B add Queued "P1 health: disk failing" "why" --label P1 2>&1); rc=$?
 check "48 add --label P1: issue created with by-claude and P1" '[ $rc -eq 0 ] && [[ "$out" == "Queued: #"*" P1 health: disk failing" ]] && calls | grep "^issue create" | tail -1 | grep -q -- "--label by-claude --label P1 --body why"'
 out=$($B add Queued "t" --label 2>&1); rc=$?
 check "49 add --label without a value: usage, no issue" '[ $rc -ne 0 ] && ! calls | grep "^issue create" | tail -1 | grep -q -- "--title t "'
+# #347: snapshot keeps the worker-ok tag through add and moves
+out=$($B add Queued "worker job" --label worker-ok 2>&1)
+wn=$(echo "$out" | sed -n 's/^Queued: #\([0-9]*\) .*/\1/p')
+check "50s add --label worker-ok: snapshot tagged" '[ -n "$wn" ] && grep -qx "#$wn \[Queued\] worker job {worker-ok}" "$T/snap"'
+out=$($B focus "$wn" 2>&1)
+check "51s move (focus) keeps worker-ok tag" 'grep -qx "#$wn \[Now\] worker job {worker-ok}" "$T/snap"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
