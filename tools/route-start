@@ -188,7 +188,8 @@ def plan_of(comments, owner):
 
 
 def saved_branch(worker, n):
-    """#382: name of a WORKER/CARD-* branch on origin, else None. The name
+    """#382: name of a WORKER/CARD-* branch on origin whose PR is not merged
+    or closed (#409), else None. The name
     comes from GitHub (worker-shaped text), so only a plain name passes;
     a failed lookup means a fresh start (never blocks the run)."""
     try:
@@ -198,7 +199,23 @@ def saved_branch(worker, n):
         return None
     rx = re.compile(r"refs/heads/(" + re.escape(worker) + "/" + n + r"-[A-Za-z0-9._-]{1,80})")
     names = sorted(m.group(1) for m in map(rx.fullmatch, out.split()) if m)
-    return names[0] if names else None
+    for name in names:
+        if not pr_done(name):
+            return name
+    return None
+
+
+def pr_done(branch):
+    """#409: True if the branch has PRs and none is open (merged or closed:
+    its work is on main already, resuming would duplicate it). The repo keeps
+    merged branches. A failed lookup counts as done: fresh start is safe."""
+    try:
+        out = gh("pr", "list", "-R", config("PUBLIC_REPO"), "--head", branch,
+                 "--state", "all", "--json", "state", "--jq", ".[].state")
+    except SystemExit:
+        return True
+    states = out.split()
+    return bool(states) and "OPEN" not in states
 
 
 def build_prompt(worker, n, issue, plan, branch=None):

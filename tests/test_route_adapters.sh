@@ -109,6 +109,7 @@ cat >"$T/bin/gh3" <<EOF
 #!/bin/bash
 case \$1 in
   api) case \$2 in *matching-refs*) [ -e "$T/refs-fail" ] && exit 1; cat "$T/refs" 2>/dev/null; exit 0;; *) echo owner;; esac ;;
+  pr) [ -e "$T/prs-fail" ] && exit 1; cat "$T/prs.\$(echo \$6 | tr / _)" 2>/dev/null; exit 0 ;;
   *) $T/bin/gh "\$@" ;;
 esac
 EOF
@@ -126,6 +127,22 @@ printf 'refs/heads/claude3/5-x\nrefs/heads/claude2/5-x;rm\nrefs/heads/claude2/50
 t "RB4 other worker, odd name, other card: not used" '[[ $OUT == *"SHORT-NAME"* && $OUT != *"saved on"* ]]'
 echo "refs/heads/claude2/5-x" >"$T/refs"; : >"$T/refs-fail"; rs claude2 5
 t "RB5 lookup fails: fresh start, not an error" '[ $RC = 0 ] && [[ $OUT == *"SHORT-NAME"* ]]'
+# #409: a branch whose PR is merged or closed is not resumed
+rm -f "$T/refs-fail"; echo "refs/heads/claude2/5-x" >"$T/refs"
+echo MERGED >"$T/prs.claude2_5-x"; rs claude2 5
+t "RB6 merged PR: fresh start" '[ $RC = 0 ] && [[ $OUT == *"SHORT-NAME"* && $OUT != *"saved on"* ]]'
+echo CLOSED >"$T/prs.claude2_5-x"; rs claude2 5
+t "RB7 closed PR: fresh start" '[[ $OUT == *"SHORT-NAME"* && $OUT != *"saved on"* ]]'
+echo OPEN >"$T/prs.claude2_5-x"; rs claude2 5
+t "RB8 open PR: resume" '[[ $OUT == *"saved on branch claude2/5-x"* ]]'
+printf 'MERGED\nOPEN\n' >"$T/prs.claude2_5-x"; rs claude2 5
+t "RB9 old merged and a new open PR: resume" '[[ $OUT == *"saved on branch claude2/5-x"* ]]'
+printf 'refs/heads/claude2/5-a\nrefs/heads/claude2/5-b\n' >"$T/refs"
+echo MERGED >"$T/prs.claude2_5-a"; : >"$T/prs.claude2_5-b"; rs claude2 5
+t "RB10 first merged, second no PR: second" '[[ $OUT == *"saved on branch claude2/5-b."* ]]'
+echo OPEN >"$T/prs.claude2_5-b"; : >"$T/prs-fail"; rs claude2 5
+t "RB11 PR lookup fails: fresh start" '[ $RC = 0 ] && [[ $OUT == *"SHORT-NAME"* ]]'
+rm -f "$T"/prs.* "$T/prs-fail"
 rm -f "$T/refs" "$T/refs-fail"
 # #317: no XDG_RUNTIME_DIR -> route-start sets /run/user/UID
 # (when it exists), else systemd-run --user fails at once
