@@ -2063,12 +2063,12 @@ def p0_end():
         return n, []
 
 
-def open_asks():
-    """{issue number: (ask, lc)} from the repo's 100 newest comments, one
-    API call. ask: an unanswered question marker (#76: a card outside
-    'Waiting on user' can still hold one). lc: id of Claude's newest
-    comment; the app hides the red dot once that id was seen (#127)."""
-    per, lc = {}, {}  # issue -> bodies, newest first; issue -> id
+def newest_comments():
+    """(bodies, lc) from the repo's 100 newest comments, one API call.
+    bodies: {issue: [comment bodies, newest first]}; lc: {issue: id of
+    Claude's newest comment} (the app hides the red dot once that id
+    was seen, #127)."""
+    per, lc = {}, {}
     for c in gh(f"repos/{REPO}/issues/comments?sort=created&direction=desc&per_page=100"):
         n = int(c.get("issue_url", "").rsplit("/", 1)[-1] or 0)
         if n:
@@ -2076,7 +2076,27 @@ def open_asks():
             per.setdefault(n, []).append(b)
             if is_claude(b):
                 lc.setdefault(n, c.get("id", 0))
-    return {n: (bool(pending_ask(bs)[0]), lc.get(n, 0)) for n, bs in per.items()}
+    return per, lc
+
+
+def open_asks(recent, issues):
+    """{issue number: (ask, lc)}. ask: an unanswered question marker
+    (#76: a card outside 'Waiting on user' can still hold one). #398: a
+    by-claude issue's body counts as Claude's oldest message (as on its
+    page, #387), so a fresh card asking in its body gets the dot; lc is
+    then the issue id until Claude comments. Only when all its comments
+    are in the window: else an older reply may have answered it."""
+    per, lc = recent
+    out = {n: (bool(pending_ask(bs)[0]), lc.get(n, 0)) for n, bs in per.items()}
+    for i in issues:
+        n, bs = i.get("number"), per.get(i.get("number"), [])
+        if BY_CLAUDE not in [lb.get("name") for lb in i.get("labels", [])] \
+                or i.get("comments", 0) != len(bs):
+            continue
+        b = i.get("body") or ""
+        if pending_ask(bs + [b if is_claude(b) else "[claude] " + b])[0]:
+            out[n] = (True, lc.get(n) or i.get("id", 0))
+    return out
 
 
 def pending_ask(bodies):
@@ -2098,8 +2118,9 @@ LIST_TTL = 10    # seconds; board statuses are a local file, read every time
 
 
 def github_lists(fresh=False):
-    """(open_asks(), open issues): two GitHub reads, run in parallel and
-    kept LIST_TTL s, so reopening the list does not wait ~2 s each time."""
+    """(open_asks(), open issues): two GitHub reads (newest comments,
+    open issues), run in parallel and kept LIST_TTL s, so reopening the
+    list does not wait ~2 s each time."""
     c = LIST_CACHE.copy()
     if fresh or not c or time.time() - c["t"] > LIST_TTL:
         out = {}
@@ -2108,7 +2129,7 @@ def github_lists(fresh=False):
                 out[k] = f(*a)
             except RuntimeError as e:
                 out[k] = e
-        ts = [threading.Thread(target=get, args=("asks", open_asks)),
+        ts = [threading.Thread(target=get, args=("asks", newest_comments)),
               threading.Thread(target=get, args=("issues", gh, f"repos/{REPO}/issues?state=open&per_page=100"))]
         for t in ts:
             t.start()
@@ -2117,6 +2138,7 @@ def github_lists(fresh=False):
         for v in out.values():
             if isinstance(v, RuntimeError):
                 raise v
+        out["asks"] = open_asks(out["asks"], out["issues"])  # #398: needs the bodies
         c = {"t": time.time(), **out}
         LIST_CACHE.clear()
         LIST_CACHE.update(c)

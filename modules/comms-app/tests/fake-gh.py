@@ -51,6 +51,17 @@ elif p.startswith("repos/o/r/issues?"):
               {"number": 6, "title": "new verify", "labels": [], "comments": 0,
                "updated_at": "2026-01-01T00:00:00Z"}]
              if os.path.exists(os.environ.get("GH_NEW", "/nonexistent")) else [])
+    # #398: GH_NEW_bodyask -> by-claude cards (fake issue ids 9000+n):
+    # 14 body ask, no comments; 15 body ask answered by a comment;
+    # 16 body ask, 2 comments outside the window; 17 no ask
+    if os.path.exists(os.environ.get("GH_NEW", "") + "_bodyask"):
+        bc = lambda n, c, b: {"number": n, "id": 9000 + n, "title": "claude card %d" % n,
+                              "labels": [{"name": "by-claude"}], "comments": c, "body": b,
+                              "updated_at": "2026-01-01T00:00:00Z"}
+        extra += [bc(14, 0, "Proposal\n<!-- ask: yes | no -->"),
+                  bc(15, 1, "Proposal\n<!-- ask: yes | no -->"),
+                  bc(16, 2, "Proposal\n<!-- ask: yes | no -->"),
+                  bc(17, 0, "Just a task, no question")]
     # #196: GH_MANY file present -> 40 more Queued cards (list scrolls)
     if os.path.exists(os.environ.get("GH_MANY", "/nonexistent")):
         extra += [{"number": 100 + k, "title": "queued card %d" % k, "labels": [],
@@ -71,7 +82,9 @@ elif p.startswith("repos/o/r/issues/comments?"):  # newest first
       {"id": 504, "issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] which?\n<!-- ask: a|b -->"},
       {"id": 503, "issue_url": "https://api.github.com/repos/o/r/issues/2", "body": "[claude] noted, no question"},
       {"id": 502, "issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "[claude] ok?\n<!-- ask: yes|no -->"},
-      {"id": 501, "issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] older"}]))
+      {"id": 501, "issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] older"}]
+      + ([{"id": 500, "issue_url": "https://api.github.com/repos/o/r/issues/15", "body": "yes"}]
+         if os.path.exists(os.environ.get("GH_NEW", "") + "_bodyask") else [])))
 elif p.startswith("repos/o/r/issues/comments/"):  # #102: one comment
     cid = p.split("/")[-1]
     one = {"777": "[claude] ok?", "778": "mine", "779": "elsewhere", "780": "[user2] theirs"}
