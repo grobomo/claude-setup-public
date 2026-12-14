@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """approve: request, confirm and check one approval. (#249 part 2)
 
-  approve.py request --id ID --text TEXT   -> pending request
+  approve.py request --id ID --text TEXT   -> pending request; pushes
+                                              via the notify file, if any
   approve.py confirm --id ID               -> 6-digit code typed on the
                                               terminal (hidden), verified
   approve.py check --id ID --text TEXT [--consume]
@@ -25,6 +26,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -75,6 +77,31 @@ def load(path):
         return json.load(f)
 
 
+def notify(a, rid, text):
+    """Best-effort push (#249 part 4): run the command in the notify
+    file (no shell), message on stdin. Channel-agnostic: ntfy is
+    `curl -s --data-binary @- URL`. The file must be root-owned and not
+    group/other-writable, else it is skipped (it runs as root).
+    A missing file means no push. Never fails the request."""
+    p = a.notify_file
+    try:
+        st = os.stat(p)
+    except FileNotFoundError:
+        return
+    if st.st_mode & 0o022 or (not a.no_owner_check and st.st_uid != 0):
+        print("approve: notify file unsafe, skipped", file=sys.stderr)
+        return
+    try:
+        cmd = shlex.split(open(p).read())
+        if cmd:
+            subprocess.run(cmd, input="Approve %s? %s\n" % (rid, text),
+                           text=True, timeout=10, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, check=True)
+    except Exception as e:
+        print("approve: notify failed (%s)" % type(e).__name__,
+              file=sys.stderr)
+
+
 def cmd_request(a):
     rid = safe_id(a.id)
     p = os.path.join(a.dir, rid + ".req")
@@ -83,6 +110,7 @@ def cmd_request(a):
         raise ValueError("id already used")
     write_json(p, {"id": rid, "text": a.text, "sha256": sha(a.text),
                    "created": now()})
+    notify(a, rid, a.text)
     print(rid)
     return 0
 
@@ -144,6 +172,7 @@ def main(argv):
     r = sub.add_parser("request")
     r.add_argument("--id", required=True)
     r.add_argument("--text", required=True)
+    r.add_argument("--notify-file", default="/etc/claude-approve/notify")
     c = sub.add_parser("confirm")
     c.add_argument("--id", required=True)
     c.add_argument("--secret-file", default="/etc/claude-approve/secret")
