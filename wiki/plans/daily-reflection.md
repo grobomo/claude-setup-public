@@ -82,3 +82,4 @@ as a short "system" block. The 6-hourly deep GitHub review
 - Step 4 built: `post-daily-reflection.py` (one `yes|no` card per proposal, one comment on the pinned issue), `install-daily-reflection.sh`, service + timer at 05:00. Deviation: the service posts only after a successful run; a failed run shows on the Schedule page instead of a comment.
 - Step 5 (cost check) due 2026-12-15.
 - 2026-12-13 (#325): manager scorecard added to the run and the post (`score-manager.py`, README section "Manager scorecard"): idle worker minutes, oldest worker PR, longest secretary item wait; over-limit lines become Queued cards.
+- 2026-12-14 (#366): the type-label step (section 1, stage 1 Haiku) was never built; 93 of 93 new issues had no type label. Built: `label-issue-types.py`, called first in the reflection run (keywords, then one Haiku call, add-only, 50 per run).

@@ -43,7 +43,8 @@ check("new lessons: no snapshot -> tail",
 open(r.HOOKLOG, "w").write("\n".join(L))
 
 calls = []
-def fake(cost=0.5, err=False, facts_rc=0, score_rc=0):
+def fake(cost=0.5, err=False, facts_rc=0, score_rc=0,
+         label_rc=0):
     def go(c, **kw):
         calls.append((c, kw))
         o = types.SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -55,6 +56,9 @@ def fake(cost=0.5, err=False, facts_rc=0, score_rc=0):
         elif any(x.endswith("collect-issue-facts.py") for x in c):
             o.returncode, o.stdout = facts_rc, "FACTS"
             o.stderr = "boom"
+        elif any(x.endswith("label-issue-types.py") for x in c):
+            o.returncode, o.stdout = label_rc, "LABELS"
+            o.stderr = "nolabel"
         elif any(x.endswith("score-manager.py") for x in c):
             o.returncode, o.stdout = score_rc, "SCORE"
             o.stderr = "nogh"
@@ -78,6 +82,12 @@ check("#325 run: scorecard written, 24 h for 1 day",
       read("scorecard.md") == "SCORE" and any(
           c[-2:] == ["--hours", "24"] and c[-3] == "o/r"
           for c, kw in calls if "-p" not in c))
+check("#366 run: labels before facts",
+      read("labels.txt") == "LABELS" and [
+          i for i, (c, kw) in enumerate(calls)
+          if any(x.endswith(("label-issue-types.py",
+                             "collect-issue-facts.py")) for x in c)
+      ] == [0, 1])
 check("run: outputs written", read("patterns.md") == "sonnet says"
       and read("proposals.md") == "opus says")
 p = [c for c, kw in calls if "-p" in c]
@@ -105,6 +115,9 @@ check("model error: snapshot not moved", not os.path.exists(
 check("#325 scorer fails: still rc 0, reason kept",
       r.main(["o/r"], fake(score_rc=1), now) == 0
       and read("scorecard.md") == "score-manager failed: nogh")
+check("#366 labeller fails: still rc 0, reason kept",
+      r.main(["o/r"], fake(label_rc=1), now) == 0
+      and read("labels.txt") == "label-issue-types failed: nolabel")
 check("facts error -> 2",
       r.main(["o/r"], fake(facts_rc=1), now) == 2)
 check("bad args -> 2", r.main([], fake(), now) == 2

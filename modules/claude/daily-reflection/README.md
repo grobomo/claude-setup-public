@@ -11,6 +11,13 @@ Status: stages 1-3, posting and the daily timer built.
 
 Counts per type label (ux, process, infra, research, bug), closed and reopened cards, median hours in each board column before a move. `--json` for the next stage. Exit 0 ok, 2 error. Needs gh with read access.
 
+## Stage 1: type labels (#366)
+
+    S=label-issue-types.py
+    python3 -I $S OWNER/REPO --dry-run
+
+Gives open issues with no type label one of ux, process, infra, research, bug, so the counts above are real. Never replaces a label: it skips any issue that has a type label and only runs `gh issue edit --add-label`. Title keywords first (free, e.g. `crash|fails|broke` gives bug), then one Haiku call (`claude-haiku-5-5`, no tools) for the rest; an answer that is not exactly `N TYPE` with one of the 5 types is skipped. At most 50 issues per run (`--max N`). The reflection run calls it first and keeps its output in DATE/labels.txt; a failure there never stops the run. The 5 labels must exist in the repo (plan step 1); a missing one shows as a `fail #N` line. Exit 0 ok, 2 error.
+
 ## Stages 2-3: patterns and proposals (models)
 
     S=run-daily-reflection.py
@@ -60,6 +67,7 @@ Creates and pins a "Daily reflection" issue once, writes `~/.config/claude-setup
 
     cd tests
     sh test_collect_issue_facts.sh
+    sh test_label_issue_types.sh
     sh test_run_daily_reflection.sh
     sh test_post_daily_reflection.sh
     sh test_score_manager.sh
