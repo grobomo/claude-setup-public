@@ -240,10 +240,11 @@ fx startup
 check "R1 fresh start: counter 0" '[ "$(cat $STATE_DIR/compactions)" = 0 ]'
 out=$(stop "$(js "working")")
 check "R2 no compaction: no restart hint" '[[ "$out" != *"CONTEXT: compacted"* ]]'
-fx compact; fx compact
-check "R3 two compactions counted" '[ "$(cat $STATE_DIR/compactions)" = 2 ]'
+fx compact
 out=$(stop "$(js "working")")
-check "R4 after compaction: block message suggests restart at a break" '[[ "$out" == *"KEEP WORKING"* ]] && [[ "$out" == *"CONTEXT: compacted 2 time(s)"* ]] && [[ "$out" == *"restart-claude-work.sh"* ]]'
+check "R4 after 1 compaction: block message suggests restart at a break" '[[ "$out" == *"KEEP WORKING"* ]] && [[ "$out" == *"CONTEXT: compacted 1 time(s)"* ]] && [[ "$out" == *"restart-claude-work.sh"* ]]'
+fx compact
+check "R3 two compactions counted" '[ "$(cat $STATE_DIR/compactions)" = 2 ]'
 fx resume
 check "R5 resume keeps the count" '[ "$(cat $STATE_DIR/compactions)" = 2 ]'
 fx clear
@@ -293,9 +294,9 @@ kill $A4 $A5 2>/dev/null
 mk_tr() { printf '{"type":"user"}\n{"message":{"usage":{"input_tokens":5,"cache_read_input_tokens":%s,"cache_creation_input_tokens":0}}}\n' "$2" > "$1"; }
 jt() { python3 -c 'import json,sys; print(json.dumps({"session_id":sys.argv[3],"stop_hook_active":False,"transcript_path":sys.argv[2],"last_assistant_message":sys.argv[1]}))' "$1" "$2" "$3"; }
 rm -f "$T/next" "$STATE_DIR/usage-pause-until"
-mk_tr "$T/big.jsonl" 150000; mk_tr "$T/small.jsonl" 40000
+mk_tr "$T/big.jsonl" 120000; mk_tr "$T/small.jsonl" 40000
 out=$(stop "$(jt $'done\nWAITING: user' "$T/big.jsonl" bigsess1)")
-check "19a WAITING + 150k context: blocked, asks for restart" '[[ "$out" == *"\"block\""* && "$out" == *"BIG CONTEXT"* && "$out" == *"150k"* ]]'
+check "19a WAITING + 120k context: blocked, asks for restart" '[[ "$out" == *"\"block\""* && "$out" == *"BIG CONTEXT"* && "$out" == *"120k"* ]]'
 out=$(stop "$(jt $'done\nWAITING: user' "$T/big.jsonl" bigsess1)")
 check "19b same session again: allowed (asked once, no loop)" '[[ "$out" != *"block"* ]]'
 out=$(stop "$(jt $'done\nWAITING: user' "$T/small.jsonl" smallses)")
@@ -304,6 +305,34 @@ out=$(IDLE_RESTART_TOKENS=0 stop "$(jt $'done\nWAITING: user' "$T/big.jsonl" off
 check "19d IDLE_RESTART_TOKENS=0: off, allowed" '[[ "$out" != *"block"* ]]'
 out=$(stop "$(jt $'done\nWAITING: user' "$T/missing.jsonl" nofile01)")
 check "19e missing transcript: allowed (fail open)" '[[ "$out" != *"block"* ]]'
+
+# 20 (#334): firm restart ask: big context or 2 compactions
+mk_tr "$T/huge.jsonl" 160000
+echo 0 > "$STATE_DIR/compactions"; rm -f "$STATE_DIR/firm-restart-asked"
+out=$(stop "$(jt $'working' "$T/huge.jsonl" firm0001)")
+check "20a 160k mid-work: blocked, firm ask" '[[ "$out" == *"RESTART NOW"* && "$out" == *"160k"* ]]'
+out=$(stop "$(jt $'working' "$T/huge.jsonl" firm0001)")
+check "20b same session soon after: no 2nd ask" '[[ "$out" != *"RESTART NOW"* ]]'
+echo "firm0001 1 $(( $(date +%s) - 1900 ))" > "$STATE_DIR/firm-restart-asked"
+out=$(stop "$(jt $'working' "$T/huge.jsonl" firm0001)")
+check "20c 30+ min later: escalates (2nd ask)" '[[ "$out" == *"RESTART NOW (2nd ask)"* ]]'
+out=$(stop "$(jt $'working' "$T/huge.jsonl" firm0001)")
+check "20d never a 3rd ask" '[[ "$out" != *"RESTART NOW"* ]]'
+out=$(stop "$(jt $'working' "$T/huge.jsonl" firm0002)")
+check "20e new session id (restarted): asked afresh" '[[ "$out" == *"RESTART NOW"* ]]'
+echo "firm0002 1 $(date +%s)" > "$STATE_DIR/firm-restart-asked"
+out=$(stop "$(jt $'working' "$T/small.jsonl" firm0003)")
+check "20f 40k, no compactions: no ask" '[[ "$out" != *"RESTART NOW"* ]]'
+echo 2 > "$STATE_DIR/compactions"
+out=$(stop "$(jt $'working' "$T/small.jsonl" firm0003)")
+check "20g 40k but 2 compactions: ask" '[[ "$out" == *"RESTART NOW"* && "$out" == *"2 compaction"* ]]'
+echo 1 > "$STATE_DIR/compactions"
+out=$(stop "$(jt $'working' "$T/small.jsonl" firm0004)")
+check "20h 1 compaction: no firm ask" '[[ "$out" != *"RESTART NOW"* ]]'
+out=$(FIRM_RESTART_TOKENS=0 stop "$(jt $'working' "$T/huge.jsonl" firm0005)")
+check "20i FIRM_RESTART_TOKENS=0: off" '[[ "$out" != *"RESTART NOW"* ]]'
+check "20j both asks logged" '[ "$(grep -c "firm restart ask" $HOME/.cache/claude-setup/work-hooks.log)" -ge 4 ]'
+echo 0 > "$STATE_DIR/compactions"
 
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"

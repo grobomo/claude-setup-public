@@ -25,6 +25,8 @@ On an allowed WAITING stop it writes state/claude-idle (for the wake
 timer). Board cards are moved by Claude per task (user, 2026-12-07:
 one card per task, not one renamed "Doing now" card).
 
+#334: at a big context (> 150k tokens) or after 2 compactions, any stop
+is blocked once with a firm restart ask, and once more 30 min later.
 Fails open: on any error it lets Claude stop and logs the error.
 Log: ~/.cache/claude-setup/work-hooks.log
 """
@@ -251,6 +253,52 @@ def idle_restart_reason(data, sid):
             "stop with WAITING again (asked once per session).")
 
 
+FIRM_ASK = ("RESTART NOW{}: {}. Do not carry on mid-task with a bloated context. "
+            "At this break: write the handoff (~/.local/state/claude-setup/handoff.md: "
+            "done, check first, next), then run "
+            "modules/claude/continuous-work/restart-claude-work.sh.{}")
+
+
+def firm_restart_reason(data, sid):
+    """#334: firm restart ask at any stop when the context is big
+    (context_tokens > FIRM_RESTART_TOKENS, default 150000; 0 = off) or
+    the session compacted >= 2 times. Two asks per session at most:
+    the first at once, the second FIRM_RESTART_REPEAT_MIN (30) minutes
+    later if the session still runs. A restart is a new session id, so
+    it starts with no mark. Mark file: sid, ask count, epoch of last."""
+    limit = int(os.environ.get("FIRM_RESTART_TOKENS", "150000") or 0)
+    if limit <= 0:
+        return ""
+    st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+    n = context_tokens(data.get("transcript_path"))
+    try:
+        comp = int(open(os.path.join(st, "compactions"), encoding="utf-8").read().strip() or 0)
+    except (OSError, ValueError):
+        comp = 0
+    if n <= limit and comp < 2:
+        return ""
+    mark = os.path.join(st, "firm-restart-asked")
+    count, last = 0, 0.0
+    try:
+        f = open(mark, encoding="utf-8").read().split()
+        if f[0] == sid:
+            count, last = int(f[1]), float(f[2])
+    except (OSError, ValueError, IndexError):
+        pass
+    now = time.time()
+    wait = float(os.environ.get("FIRM_RESTART_REPEAT_MIN", "30")) * 60
+    if count >= 2 or (count == 1 and now - last < wait):
+        return ""
+    os.makedirs(st, exist_ok=True)
+    with open(mark, "w", encoding="utf-8") as f:
+        f.write(f"{sid} {count + 1} {now:.0f}\n")
+    what = f"{n // 1000}k tokens, {comp} compaction(s)"
+    log(f"{sid} firm restart ask {count + 1}/2 ({what})")
+    return FIRM_ASK.format(" (2nd ask)" if count else "", what,
+                           " You were asked before and did not restart." if count else
+                           " Asked twice per session at most.")
+
+
 REVIEW_REASON = ("{} worker PR(s) wait for review; review/merge first (#275):\n{}\n"
                  "Merge when good, or comment what must change. To hold one for the "
                  "user, move its card to 'Waiting on user'. Asked once per set of PRs.")
@@ -383,6 +431,11 @@ def main():
                   "SELF-REVIEW DUE (shown once): stop retrying the ship. Find the root "
                   "cause, write it on the issue and in wiki/lessons.md, then fix or ask:\n"
                   + due[:3000]}))
+            return 0
+        firm = firm_restart_reason(data, sid)
+        if firm:  # #334
+            log(f"{sid} block: firm restart ask")
+            print(json.dumps({"decision": "block", "reason": firm}))
             return 0
         lines = [l for l in msg.strip().splitlines() if l.strip()]
         last = lines[-1] if lines else ""
