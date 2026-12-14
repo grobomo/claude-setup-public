@@ -1802,6 +1802,36 @@ def prio(labels, issue=None):
     return 3  # #134: unlabelled = P3 (the default)
 
 
+def set_priority(num, pval):
+    """#134: priority is the issue field only (P labels removed).
+    Learns the field id from recent issues if not known yet."""
+    if not PRIO_FIELD.get("id"):
+        for i in gh(f"repos/{REPO}/issues?state=all&per_page=50") or []:
+            prio(i.get("labels", []), i)
+    fid = PRIO_FIELD.get("id")
+    if not fid:
+        raise RuntimeError("Priority field id unknown")
+    gh("-X", "POST", f"repos/{REPO}/issues/{num}/issue-field-values",
+       "-F", f"issue_field_values[][field_id]={fid}",
+       "-f", "issue_field_values[][value]=" + pval)
+
+
+def focus(num):
+    """#282: hand issue num to the manager now. Priority P0, then a
+    secretary item at P0 (kind focus: first in the queue, so the
+    manager takes it at its next step). No stop, no restart, no board
+    move: workers keep their cards. Raises RuntimeError."""
+    set_priority(num, "P0")
+    q = subprocess.run([SECRETARY, "add-local", "focus", f"Focus #{num} now",
+                        f"The user tapped Focus on #{num} in the todo app (#282). "
+                        f"#{num} is now P0. Make it your next work: read it and do "
+                        "it or hand it to a free worker. Do not stop or restart "
+                        "anything; workers keep their current cards."],
+                       capture_output=True, text=True, timeout=30)
+    if q.returncode != 0:
+        raise RuntimeError("P0 set but not queued: " + q.stderr.strip()[:150])
+
+
 def open_asks():
     """{issue number: (ask, lc)} from the repo's 100 newest comments, one
     API call. ask: an unanswered question marker (#76: a card outside
@@ -2336,10 +2366,10 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><span id="mp"></span><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
-<div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div>
+<div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><span id="mfoc"></span><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div><div id="ftoast" role="status" hidden></div>
 <script src="help.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
 
-CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}.uclr,.ubtns button,#tsreset{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#utoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden]{display:none}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
+CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}.uclr,.ubtns button,#tsreset,.focb{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#utoast,#ftoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden],#ftoast[hidden]{display:none}#ftoast{padding:.7em 1em;width:max-content;max-width:90vw;box-sizing:border-box}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
 body{--on-accent:#fff;--paper:#fff;--accent:#2f4f7f;--bubble:#2f7cf6;--link:#6a9fe0;--gray:#6b6b6b;--danger:#d33;--danger-fg:#e55;--ok:#4c4;--ok-bg:#1d4d23;--ok-fg:#9d9;--chosen:#9bb;--shadow:#0005;--shadow-lg:#0008;--scrim:#0008;--scrim-full:#000d;--on-photo:#000a;--tap:#0004;--fs-2xs:.7em;--fs-xs:.75em;--fs-s:.85em;--fs-m:.9em;--fs-l:1.1em;--fs-xl:1.2em;--fs-2xl:1.6em;--fs-title:1.8em;--fs-up2pt:calc(1em + 2pt);--fs-input:max(16px,1em);--r-s:.4em;--r-m:.6em;--r-l:.8em;--r-pill:1.2em;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff;--yes:#2e5e34;--mid:#7a5535;--no:#5c4033;--stop:#a32020;--w-red:#fde4e4;--w-red-sh:#b71c1c;--w-blue:#e1ebfc;--w-blue-sh:#1a56b0;--w-green:#dff3e2;--w-green-sh:#22702b;--w-purple:#eee4fb;--w-purple-sh:#6a3aaf}
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52;--w-red:#3d1e21;--w-red-sh:#d9534f;--w-blue:#1c2a40;--w-blue-sh:#4a86e0;--w-green:#1b3322;--w-green-sh:#45a552;--w-purple:#2e2342;--w-purple-sh:#9467d8}
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
@@ -2359,7 +2389,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],#cstat .cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
-.pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
+.pin.busy{animation:pinb .6s ease-in-out infinite alternate}#mfoc{display:flex}.focb{flex:0 0 auto;margin:.3em 0}.focb:disabled{color:var(--muted)}.focb.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#cstat .wkb.busy{animation:none}}@media (prefers-reduced-motion:reduce){.focb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}
 .dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
 li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
@@ -2515,6 +2545,13 @@ var OKT="Good, this can be closed";
 function pinb(i,done){var b=el("button","pin"+(i.pin?" on":""));b.appendChild(pinsvg());b.title=i.pin?"Unpin":"Pin to top";b.setAttribute("aria-pressed",!!i.pin);b.setAttribute("aria-label",b.title);
  b.onclick=function(e){e.stopPropagation();b.disabled=true;b.classList.toggle("on",!i.pin);b.classList.add("busy");b.setAttribute("aria-pressed",!i.pin);fetch("api/pin",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:i.n,on:!i.pin,token:T})}).then(function(r){if(!r.ok)throw r.status;load(true);if(done)done()}).catch(function(s){b.disabled=false;b.classList.remove("busy");b.classList.toggle("on",!!i.pin);b.setAttribute("aria-pressed",!!i.pin);$("cstat").textContent="pin failed ("+s+")"})};return b}
+// #282: Focus (footer, beside Send: the header keeps one row) = this issue to P0 and handed to the manager next (a
+// secretary item at P0). Optimistic (#145), kept through redraws until
+// the data says P0 or 60 s pass (#248), undone on error.
+var FOC={};function ftoast(t){var f=$("ftoast");f.textContent=t;f.hidden=false;clearTimeout(f.t);f.t=setTimeout(function(){f.hidden=true},4000)}
+function focb(d){var on=d.p===0||Date.now()-(FOC[d.n]||0)<60000,b=el("button","focb",on?"Focused":"Focus");if(on)$("mp").textContent="P0";b.disabled=on;b.setAttribute("aria-pressed",on);b.title=on?"P0: handed to the manager":"Make P0 and hand to the manager now";
+ b.onclick=function(e){e.stopPropagation();if(b.disabled)return;FOC[d.n]=Date.now();b.disabled=true;b.textContent="Focused";b.classList.add("busy");b.setAttribute("aria-pressed",true);$("mp").textContent="P0";
+ fetch("api/focus",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:d.n,token:T})}).then(function(r){if(!r.ok)throw r.status;b.classList.remove("busy");ftoast("#"+d.n+" is P0; the manager takes it next");load(true)}).catch(function(s){delete FOC[d.n];b.disabled=false;b.classList.remove("busy");b.textContent="Focus";b.setAttribute("aria-pressed",false);$("mp").textContent="P"+d.p;ftoast("Focus failed ("+s+")")})};return b}
 function filter(){$("sclr").hidden=!$("sq").value;var U=localStorage.getItem("unread")=="1",tot=0;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0,F=folds(),f=false;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)ghd(g,n,f);g=li;n=0;f=F.indexOf(li.dataset.g)>=0}
  else{var v=q?(!li.dataset.d||SDONE)&&(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0:!li.dataset.pc&&(!li.dataset.d||SHOWD);if(U&&!li.querySelector(".dot"))v=false;li.hidden=!v||f;if(v){n++;tot++}}}if(g)ghd(g,n,f);// #209: unread only, in the Now and pinned blocks too
@@ -2559,7 +2596,7 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
- $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;$("mp").textContent="P"+d.p;$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
+ $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;$("mp").textContent="P"+d.p;$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));var Fo=$("mfoc");Fo.textContent="";if(d.n)Fo.appendChild(focb(d));
  PIN=null;var X=[];MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",(c.author||c.who)+" "+tm(c.at)));
  x.appendChild(links(c.body));
@@ -3318,7 +3355,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
-                             "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum",
+                             "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/focus",
                              "/api/stop-all", "/api/resume", "/api/browser-tap",
                              "/api/browser-keys", "/api/lookup", "/api/wake"):
             return self.out(404, '{"error":"not found"}')
@@ -3448,16 +3485,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 pending_drop(names)
             n = (r or {}).get("number")
             self.audit("new", n)
-            try:  # #134: priority is the issue field only (P labels removed)
-                if not PRIO_FIELD.get("id"):  # learn the field id from recent issues
-                    for i in gh(f"repos/{REPO}/issues?state=all&per_page=50") or []:
-                        prio(i.get("labels", []), i)
-                fid = PRIO_FIELD.get("id")
-                if not fid:
-                    raise RuntimeError("Priority field id unknown")
-                gh("-X", "POST", f"repos/{REPO}/issues/{n}/issue-field-values",
-                   "-F", f"issue_field_values[][field_id]={fid}",
-                   "-f", "issue_field_values[][value]=" + pval)
+            try:
+                set_priority(n, pval)
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": f"#{n} made, priority not set: {e}"}))
             return self.out(200, json.dumps({"ok": True, "n": n}))
@@ -3481,6 +3510,16 @@ class H(http.server.BaseHTTPRequestHandler):
             feed_read(ms)
             for m in ms:  # audit keeps one int issue per line
                 self.audit("feedread", m["n"])
+            return self.out(200, '{"ok":true}')
+        if self.path == "/api/focus":  # #282
+            num = d.get("n")
+            if not isinstance(num, int) or isinstance(num, bool) or not 0 < num < 10**9:
+                return self.out(400, '{"error":"bad issue"}')
+            try:
+                focus(num)
+            except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+                return self.out(502, json.dumps({"error": str(e)}))
+            self.audit("focus", num)
             return self.out(200, '{"ok":true}')
         if self.path == "/api/pin":  # #145
             num, on = d.get("n"), d.get("on")

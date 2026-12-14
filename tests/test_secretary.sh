@@ -210,6 +210,10 @@ $S add-local chat "older chat" "hi" >/dev/null
 $S add-local gsu-fail "gsu run x failed" "step 1 exit 1" >/dev/null
 out=$($S next)
 check "22g gsu-fail jumps the queue as P0 (#231)" '[[ "$out" == "ITEM "*"P0"*"gsu run x failed"* ]]'
+$S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" >/dev/null
+$S add-local focus "Focus #9 now" "the user tapped Focus" >/dev/null
+out=$($S next)
+check "22h focus (#282) jumps the queue as P0, before the older chat" '[[ "$out" == "ITEM "*"P0"*"Focus #9 now"* ]]'
 
 # Local review items (6-hourly timer), in a separate queue file.
 export SECRETARY_DB=$T/review.db

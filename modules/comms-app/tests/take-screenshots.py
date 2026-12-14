@@ -1790,6 +1790,61 @@ def newform_close(browser):
         fail("#269 X did not close the new issue form")
     ctx.close()
 
+def focus_handoff(browser):
+    """#282: Focus on the issue page. A held tap shows "Focused" at
+    once (#145) and is undone on a server error; a real tap sets the
+    Priority field to P0 (fake gh log) and queues a secretary item
+    that the REAL tools/secretary (throwaway DB, FOCUS_SEC) hands out
+    before an older item; "Focused" survives a redraw (#248)."""
+    import subprocess
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US", timezone_id="America/Chicago")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"282: {e}"))
+    page.goto(base + "/")
+    page.click("#list li:not(.grp):has-text('needs you')")  # #2: the fake has its detail
+    page.wait_for_selector("#mp:has-text('P3')")
+    B = "#mfoc .focb"
+    if page.inner_text(B) != "Focus" or page.inner_text("#mp") != "P3":
+        fail("#282 before tap: %r %r" % (page.inner_text(B), page.inner_text("#mp")))
+    if page.locator("#head .focb").count():  # a header button broke #257's scroll check
+        fail("#282 Focus is in the issue header (keep it in the reply row)")
+    snap_page(page, "24a-focus-before-282")
+    held = []
+    page.route("**/api/focus", lambda r: held.append(r))
+    page.click(B)
+    page.wait_for_selector(B + ".busy")
+    b = page.eval_on_selector(B, "e=>[e.textContent,e.disabled,"
+                              "e.getAttribute('aria-pressed')]")
+    if b != ["Focused", True, "true"] or page.inner_text("#mp") != "P0":
+        fail("#282 tap not shown at once: %r" % (b,))
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    if not held:
+        fail("#282 focus request not sent")
+        ctx.close(); return
+    held[0].fulfill(status=502, json={"error": "boom"})
+    page.wait_for_selector("#ftoast:has-text('Focus failed (502)')")
+    if page.inner_text(B) != "Focus" or page.inner_text("#mp") != "P3":
+        fail("#282 failed focus not undone")
+    page.unroute("**/api/focus")
+    page.click(B)  # now the real server, fake gh, real secretary
+    page.wait_for_selector("#ftoast:has-text('#2 is P0; the manager takes it next')")
+    snap_page(page, "24b-focus-done-282")
+    posted = open(os.environ["POSTED"]).read() if os.path.exists(os.environ["POSTED"]) else ""
+    if not re.search(r'issues/2/issue-field-values".*value\]=P0"', posted):
+        fail("#282 Priority P0 not written for #2")
+    nx = subprocess.run([os.environ["FOCUS_SEC"], "next"], capture_output=True,
+                        text=True, timeout=30).stdout
+    if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ focus -- Focus #2 now", nx):
+        fail("#282 focus item not first in the secretary queue: %r" % nx[:200])
+    page.wait_for_timeout(6000)  # one 5 s issue poll: fake gh still says P3
+    if page.inner_text(B) != "Focused" or not page.is_disabled(B):
+        fail("#282 Focused lost on redraw (#248)")
+    ctx.close()
+
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
     for mode in ("light", "dark"):
@@ -1824,6 +1879,10 @@ with sync_playwright() as p:
         newform_close(browser)
     except Exception as e:
         fail(f"#269: stopped: {str(e)[:400]}")
+    try:
+        focus_handoff(browser)
+    except Exception as e:
+        fail(f"#282: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:
