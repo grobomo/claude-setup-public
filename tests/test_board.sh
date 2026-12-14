@@ -373,6 +373,7 @@ out=$($B tag L2 support 2>&1)
 check "55a tag L2 support: [L2 support] (#421)" '[ "$out" = "[L2 support]" ]'
 out=$($B tag L4 router 2>&1)
 check "55b tag L4 router: [L4 router]" '[ "$out" = "[L4 router]" ]'
+# shellcheck disable=SC2086  # $w is split on purpose: LEVEL SERVICE
 bad=0; for w in "L5 x" "L2 Up" "L2 a;b" "l2 x" "L2 "; do $B tag $w >/dev/null 2>&1; [ $? -eq 2 ] || bad=1; done
 $B tag L2 "a b" >/dev/null 2>&1; [ $? -eq 2 ] || bad=1
 check "55c tag with a bad level or service: rc 2" '[ $bad = 0 ]'
