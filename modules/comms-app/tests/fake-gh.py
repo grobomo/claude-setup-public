@@ -26,6 +26,8 @@ if "-X" in a:
     if "issue_field_values[][value]=P4" in a: sys.exit(1)  # #134: field write fails
     if os.path.exists(os.environ.get("GH_NEW", "") + "_fieldfail") and "issue_field_values[][value]=P0" in a:
         sys.exit(1)  # #282: Focus, priority write fails
+    if os.path.exists(os.environ.get("GH_NEW", "") + "_p1fail") and "issue_field_values[][value]=P1" in a:
+        sys.exit(1)  # #383: End P0, priority write fails
     print('{"number": 99}' if a[a.index("-X") + 2] == "repos/o/r/issues" else "{}"); sys.exit(0)
 p = a[0]
 if os.environ.get("GH_CALLS"):  # #86: lets tests count GitHub reads (cache)

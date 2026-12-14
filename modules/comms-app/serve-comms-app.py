@@ -1958,6 +1958,110 @@ def focus(num):
         raise RuntimeError("P0 set but not queued: " + q.stderr.strip()[:150])
 
 
+# #383 (plan wiki/plans/p0-all-hands.md step 2): P0 all-hands mode.
+# STATE/P0 holds {"card", "old", "who", "when"}; the router (step 1)
+# reads it each tick. STATE/P0-release/NAME frees one worker.
+P0_LOCK = threading.Lock()  # one pick or end at a time
+PRIO_RE = re.compile(r"P[0-4]")
+
+
+def p0_path():
+    return os.path.join(STATE, "P0")
+
+
+def p0_read():
+    """The STATE/P0 record, or None (no P0, or not a valid record)."""
+    try:
+        with open(p0_path(), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    ok = isinstance(d, dict) and type(d.get("card")) is int
+    return d if ok else None
+
+
+def p0_clear_releases():
+    """Remove every STATE/P0-release/* file (they belong to one P0)."""
+    rel = os.path.join(STATE, "P0-release")
+    for n in os.listdir(rel) if os.path.isdir(rel) else []:
+        os.remove(os.path.join(rel, n))
+
+
+def p0_queue(title, body):
+    q = subprocess.run([SECRETARY, "add-local", "p0", title, body],
+                       capture_output=True, text=True, timeout=30)
+    if q.returncode != 0:
+        raise RuntimeError("not queued: " + q.stderr.strip()[:150])
+
+
+def p0_pick(num, who):
+    """Make issue num the one P0. Stores its old priority, sets P0,
+    writes STATE/P0 (tmp + rename), gives a replaced P0 its stored
+    old priority back, queues a secretary p0 item. Same card again:
+    no change (re-reading would store "P0" as old). Returns a list
+    of partial failures; raises RuntimeError if nothing changed."""
+    with P0_LOCK:
+        cur = p0_read()
+        if cur and cur["card"] == num:
+            return []
+        i = gh(f"repos/{REPO}/issues/{num}") or {}
+        old = "P%d" % prio(i.get("labels") or [], i)
+        set_priority(num, "P0")
+        f = p0_path()
+        with open(f + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump({"card": num, "old": old, "who": who,
+                       "when": int(time.time())}, fh)
+        os.replace(f + ".tmp", f)
+        errs, was = [], ""
+        p0_clear_releases()  # they were for the old P0
+        if cur:
+            back = cur.get("old") if PRIO_RE.fullmatch(str(cur.get("old"))) else "P1"
+            was = f" It replaces P0 #{cur['card']} (back to {back})."
+            try:
+                set_priority(cur["card"], back)
+            except RuntimeError as e:
+                errs.append(f"#{cur['card']} not set back to {back}: {e}")
+        try:
+            p0_queue(f"P0 #{num}: all hands",
+                     f"The user made #{num} P0 in the todo app (#381).{was} "
+                     "STATE/P0 is set: the router stops workers on other cards "
+                     f"and hands out only #{num} and p0-of-{num} cards. Read "
+                     f"#{num}; split it into sub-issues (labels worker-ok and "
+                     f"p0-of-{num}, Priority P0); release workers it cannot "
+                     "use (STATE/P0-release/NAME). Done: card to Verify, "
+                     "Priority P1, remove STATE/P0 and STATE/P0-release/*. "
+                     "Plan: wiki/plans/p0-all-hands.md.")
+        except RuntimeError as e:
+            errs.append(f"P0 set but {e}")
+        return errs
+
+
+def p0_end():
+    """End P0: the card gets Priority P1 (user, #379; not its old
+    priority), then STATE/P0 and the release files go. A failed
+    priority write keeps STATE/P0 so a retry works. No P0: no-op.
+    Returns (card or None, partial failures)."""
+    with P0_LOCK:
+        cur = p0_read()
+        if cur:
+            set_priority(cur["card"], "P1")
+        p0_clear_releases()
+        if os.path.lexists(p0_path()):
+            os.remove(p0_path())
+        if not cur:
+            return None, []
+        n = cur["card"]
+        try:
+            p0_queue(f"P0 #{n} ended",
+                     f"The user ended P0 #{n} in the todo app (#381). #{n} "
+                     "is now P1; STATE/P0 and the release files are gone, so "
+                     "the router routes normally again. Open p0-of-"
+                     f"{n} cards stay; triage them like any card.")
+        except RuntimeError as e:
+            return n, [f"P0 ended but {e}"]
+        return n, []
+
+
 def open_asks():
     """{issue number: (ask, lc)} from the repo's 100 newest comments, one
     API call. ask: an unanswered question marker (#76: a card outside
@@ -3612,6 +3716,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/recent":  # #234: ?page=K, 10 a page
                 k = re.search(r"[?&]page=(\d{1,2})(&|$)", self.path)
                 return self.out(200, json.dumps(recent_page(int(k.group(1)) if k else 0)))
+            if p == "/api/p0":  # #383: the app reads STATE/P0 on load
+                return self.out(200, json.dumps(p0_read()))
             if p == "/api/feed":  # #233: Updates feed
                 return self.out(200, json.dumps(feed_items()))
         except RuntimeError as e:
@@ -3626,7 +3732,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
-                             "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/focus",
+                             "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/focus", "/api/p0",
                              "/api/stop-all", "/api/resume", "/api/stop-one", "/api/resume-one", "/api/browser-tap",
                              "/api/browser-keys", "/api/lookup", "/api/wake"):
             return self.out(404, '{"error":"not found"}')
@@ -3799,6 +3905,25 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(502, json.dumps({"error": str(e)}))
             self.audit("focus", num)
             return self.out(200, '{"ok":true}')
+        if self.path == "/api/p0":  # #383: {"n": N} or {"end": true}
+            num, end = d.get("n"), d.get("end")
+            if end is True and num is None:
+                try:
+                    num, errs = p0_end()
+                except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+                    return self.out(502, json.dumps({"error": str(e)}))
+                self.audit("p0 end", num)
+            elif end is None and type(num) is int and 0 < num < 10**9:
+                try:
+                    errs = p0_pick(num, who_posts(self.client_address[0]))
+                except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+                    return self.out(502, json.dumps({"error": str(e)}))
+                self.audit("p0", num)
+            else:
+                return self.out(400, '{"error":"bad p0"}')
+            if errs:
+                return self.out(502, json.dumps({"error": "; ".join(errs), "p0": p0_read()}))
+            return self.out(200, json.dumps({"ok": True, "p0": p0_read()}))
         if self.path == "/api/pin":  # #145
             num, on = d.get("n"), d.get("on")
             if not isinstance(num, int) or isinstance(num, bool) or not isinstance(on, bool):

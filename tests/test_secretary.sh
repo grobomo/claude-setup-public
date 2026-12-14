@@ -218,6 +218,10 @@ $S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" >/dev/null
 $S add-local focus "Focus #9 now" "the user tapped Focus" >/dev/null
 out=$($S next)
 check "22h focus (#282) jumps the queue as P0, before the older chat" '[[ "$out" == "ITEM "*"P0"*"Focus #9 now"* ]]'
+$S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" >/dev/null
+$S add-local p0 "P0 #9: all hands" "the user picked P0" >/dev/null
+out=$($S next)
+check "22h2 p0 (#383) is a local kind and jumps the queue as P0, before the older chat" '[[ "$out" == "ITEM "*"P0"*" p0 -- P0 #9: all hands"* ]]'
 $S add-local alert "Queued card #5 has no worker-ok" "body" | grep -q "alert queued"
 check "22i add-local accepts kind alert (#338)" '[ $? = 0 ] && ! $S add-local nosuch t b >/dev/null 2>&1'
 
