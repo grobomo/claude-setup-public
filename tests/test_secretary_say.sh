@@ -115,10 +115,15 @@ $S say '#40' '[L2] Brief: no --as' >/dev/null 2>&1
 $S relay >/dev/null 2>&1
 check "S1 --as L2 -> [L2] comment (#276)" 'grep -qx "repos/o/r/issues/40/comments \[L2\] Suggested priority P2." "$POSTS"'
 check "S2 --as router -> [router], not doubled (#276)" 'grep -qx "repos/o/r/issues/40/comments \[router\] Queued for claude2" "$POSTS" && grep -qx "repos/o/r/issues/40/comments \[router\] already tagged" "$POSTS"'
+$S say --as 'L2 support' '#40' 'Suggested priority P3.' >/dev/null 2>&1
+$S say --as 'L4 router' '#40' 'Merge sweep note' >/dev/null 2>&1
+$S relay >/dev/null 2>&1
+check "S13 --as 'L2 support' -> [L2 support] first (#421)" 'grep -qx "repos/o/r/issues/40/comments \[L2 support\] Suggested priority P3." "$POSTS"'
+check "S14 --as 'L4 router' -> [L4 router] first (#421)" 'grep -qx "repos/o/r/issues/40/comments \[L4 router\] Merge sweep note" "$POSTS"'
 check "S3 no --as: still [claude] first (#276)" 'grep -qx "repos/o/r/issues/40/comments \[claude\] \[L2\] Brief: no --as" "$POSTS"'
 n0=$(rows 40 o/r)
 out=$($S say --as user1 '#40' 'pretend to be the user' 2>&1); rc=$?
-check "S4 speaker not on the allow-list refused (#276)" "[ $rc -eq 2 ] && [ \"\$(rows 40 o/r)\" = $n0 ]"' && echo "$out" | grep -q "claude, L2, router"'
+check "S4 speaker not on the allow-list refused (#276)" "[ $rc -eq 2 ] && [ \"\$(rows 40 o/r)\" = $n0 ]"' && echo "$out" | grep -q "claude, router, Ln"'
 out=$($S say --as router 2>&1); rc=$?
 check "S5 --as without issue/text: usage error (#276)" "[ $rc -eq 2 ]"
 out=$($S say --as router '#40' 'text' 2>&1)
@@ -138,10 +143,10 @@ out=$($S say --as 'L3 claude3' '#40' '[L3 claude3] reply' 2>&1)
 check "S11 reader strips [L3 claude3]: placeholder seen (#299)" '[[ "$out" == *placeholder* ]]'
 n0=$(rows 40 o/r)
 bad=0
-for w in 'L3 claude1' 'L3 claude10' 'L3' 'L3 claude' 'l3 claude3' 'L3  claude3'; do
+for w in 'L3' 'L5 x' 'l3 claude3' 'L3  claude3' 'L3 Claude3' 'L3 a;b' 'L0'; do
   $S say --as "$w" '#40' 'hi' >/dev/null 2>&1; [ $? -eq 2 ] || bad=1
 done
-check "S12 bad worker names exit 2, nothing queued (#299)" "[ $bad = 0 ] && [ \"\$(rows 40 o/r)\" = $n0 ]"
+check "S12 bad speaker shapes exit 2, nothing queued (#299)" "[ $bad = 0 ] && [ \"\$(rows 40 o/r)\" = $n0 ]"
 # #272: a question must come with buttons (ask_shape)
 out=$($S say '#50' 'Should I merge it?' 2>&1); rc=$?
 check "A1 last line ends in ? and no marker: refused (#272)" '[ $rc -eq 2 ] && [ "$(rows 50 o/r)" = 0 ] && [[ "$out" == *"looks like a question"* ]]'

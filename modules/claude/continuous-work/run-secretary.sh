@@ -41,5 +41,12 @@ if [ -n "$L1" ] && [ "$cok" = 1 ]; then
     t=$(timeout 330 python3 -I "$L1" "$ref" 2>&1) || log "L2 $ref: $(echo "$t" | tail -n 1 | cut -c1-200)"
   done
 fi
+# #421: issues Claude itself opened (collect skips them) get the same
+# triage. "pending" lists only untriaged ones; the daily cap still holds.
+if [ -n "$L1" ] && [ "$cok" = 1 ]; then
+  for ref in $(timeout 120 python3 -I "$L1" pending 2>/dev/null); do
+    t=$(timeout 330 python3 -I "$L1" "$ref" 2>&1) || log "L2 $ref: $(echo "$t" | tail -n 1 | cut -c1-200)"
+  done
+fi
 [ $rc -eq 0 ] && date +%s > "${STATE_DIR:-$HOME/.local/state/claude-setup}/secretary-last-ok"
 exit $rc

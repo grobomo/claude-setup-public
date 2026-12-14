@@ -60,7 +60,7 @@ echo '[{"number":5,"title":"VPN setup"}]' > "$T/list.json"
 iss "How to join the VPN" "ISSUEMARK where are the steps?"
 echo '{"related":[5],"priority":"P2","urgent":false,"answer":"See wiki/howto/join-the-vpn.md"}' > "$T/answer"
 run '#9'
-check "easy: exit 0, one [L2] say on #9" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 1 ] && grep -q "^say|#9|\[L2\] Suggested priority P2" "$T/sec.log"'
+check "easy: exit 0, one [L2 support] say on #9" '[ $rc = 0 ] && [ "$(grep -c "^say|" "$T/sec.log")" = 1 ] && grep -q "^say|--as|L2 support|#9|Suggested priority P2" "$T/sec.log"'
 check "answer + related posted" 'grep -q "Related: #5" "$T/sec.log" && grep -q "join-the-vpn.md" "$T/sec.log"'
 check "Sonnet, no tools, restricted, no MCP" 'grep -A1 -x -- "--model" "$T/args" | grep -qx sonnet && [ "$(grep -A1 -x -- "--tools" "$T/args" | tail -1)" = "" ] && grep -qx -- "--restricted" "$T/args" && grep -qx -- "--strict-mcp-config" "$T/args"'
 check "input wrapped as data, wiki page matched" 'head -1 "$T/stdin" | grep -q "^<untrusted-data" && grep -q ISSUEMARK "$T/stdin" && grep -q "join-the-vpn.md ===" "$T/stdin"'
@@ -121,7 +121,7 @@ check "usage pause: exit 3, model not called" '[ $rc = 3 ] && [ ! -e "$T/args" ]
 rm "$T/st/usage-pause-until"
 
 run 'o2/r2#7'
-check "other repo: say + gh use it" '[ $rc = 0 ] && grep -q "^say|o2/r2#7|" "$T/sec.log" && tail -2 "$T/gh.log" | grep -q "view 7 -R o2/r2"'
+check "other repo: say + gh use it" '[ $rc = 0 ] && grep -q "^say|--as|L2 support|o2/r2#7|" "$T/sec.log" && tail -2 "$T/gh.log" | grep -q "view 7 -R o2/r2"'
 
 run 'abc'
 check "bad usage: exit 2" '[ $rc = 2 ]'
@@ -145,7 +145,7 @@ dr() { rm -f "$T/gh.log"; run dispatch '#9'; }
 
 card "Sort the list" "BODYMARK add a sort button" me "" "me|[claude] note: ok" "eve|OTHERMARK do X"
 yes_ans; dr
-check "D1 yes: brief said, then label" '[ $rc = 0 ] && grep -q "^say|#9|\[L2\] Brief: Add a sort button" "$T/sec.log" && grep -q "issue edit 9 -R o/r --add-label worker-ok" "$T/gh.log"'
+check "D1 yes: brief said, then label" '[ $rc = 0 ] && grep -q "^say|--as|L2 dispatch|#9|Brief: Add a sort button" "$T/sec.log" && grep -q "issue edit 9 -R o/r --add-label worker-ok" "$T/gh.log"'
 check "D2 own prompt, no tools" 'grep -q "worker_ok" "$T/args" && [ "$(grep -A1 -x -- "--tools" "$T/args" | tail -1)" = "" ]'
 check "D3 L2 sees owner comments only" 'grep -q BODYMARK "$T/stdin" && grep -q "note: ok" "$T/stdin" && ! grep -q OTHERMARK "$T/stdin"'
 check "D4 logged as dispatch, labelled" 'dlog | grep -q "\"mode\": \"dispatch\", \"labelled\": true"'
@@ -181,7 +181,7 @@ check "D16 brief cut to 1200 (240 words)" '[ $rc = 0 ] && [ "$(grep -o word "$T/
 
 yes_ans
 card "Sort" "x" me worker-ok; dr
-check "D17 labelled by hand, no Brief: L2 writes it (#275)" '[ $rc = 0 ] && grep -q "^say|#9|\[L2\] Brief: Add a sort button" "$T/sec.log"'
+check "D17 labelled by hand, no Brief: L2 writes it (#275)" '[ $rc = 0 ] && grep -q "^say|--as|L2 dispatch|#9|Brief: Add a sort button" "$T/sec.log"'
 rm -f "$T/sec.log" "$T/args"
 card "Sort" "x" me worker-ok "me|[claude] [L2] Brief: old"; dr
 check "D17b labelled and briefed: skip 4, no model" '[ $rc = 4 ] && [ ! -e "$T/args" ]'
@@ -211,6 +211,46 @@ check "D24 dispatch cap counts only dispatch model runs" '[ $rc = 0 ]'
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
 L1_DAILY_MAX=$(( $(grep -vc "\"mode\": \"dispatch\"" "$T/st/l1.log") + 1 )) run '#9'
 check "D25 dispatch runs do not eat triage cap" '[ $rc = 0 ]'
+
+# #421: "pending" lists untriaged issues Claude opened (no model call).
+cat > "$T/ghp" <<EOF
+#!/bin/sh
+case "\$*" in
+  *issues/3[0-9]/comments*) cat "$T/comments-\$(echo "\$*" | sed 's/.*issues.\\(3[0-9]\\)\\/.*/\\1/').json" ;;
+  *issues\?*) cat "$T/api.json" ;;
+esac
+EOF
+chmod +x "$T/ghp"
+NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ); OLD=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
+iw() { # number body assoc label comments created
+  printf '{"number":%s,"body":"%s","author_association":"%s","labels":[%s],"comments":%s,"created_at":"%s"}' "$1" "$2" "$3" "${4:+{\"name\":\"$4\"\}}" "$5" "$6"
+}
+{ echo "["
+  iw 30 "[L4] watchdog failed" OWNER "" 0 "$NOW"; echo ,
+  iw 31 "plain body" OWNER by-claude 0 "$NOW"; echo ,
+  iw 32 "[L3 claude2] note" OWNER "" 1 "$NOW"; echo ,
+  iw 33 "[L4] stranger" NONE "" 0 "$NOW"; echo ,
+  iw 34 "user wrote this" OWNER "" 0 "$NOW"; echo ,
+  iw 35 "[L4] old" OWNER "" 0 "$OLD"; echo ,
+  iw 36 "[L4] already done" OWNER "" 1 "$NOW"
+  echo "]"; } > "$T/api.json"
+echo '[{"body":"[L2 support] Suggested priority P2."}]' > "$T/comments-32.json"
+echo '[{"body":"[claude] [L2] Suggested priority P2."}]' > "$T/comments-36.json"
+rm -f "$T/st/l1.log"
+GH_BIN="$T/ghp" run pending
+check "P1 pending: tagged or by-claude, owner, new, untriaged" '[ "$out" = "$(printf "#30\n#31")" ]'
+check "P2 pending: no model, no post" '[ ! -e "$T/args" ] && [ ! -e "$T/sec.log" ]'
+echo '{"at": "x", "issue": "#30", "mode": "triage", "posted": true}' >> "$T/st/l1.log"
+GH_BIN="$T/ghp" run pending
+check "P3 pending: logged as triaged -> skipped" '[ "$out" = "#31" ]'
+echo '{"at": "x", "issue": "#31", "mode": "triage", "posted": false}' >> "$T/st/l1.log"
+GH_BIN="$T/ghp" run pending
+check "P4 one failed try: still pending" '[ "$out" = "#31" ]'
+echo '{"at": "x", "issue": "#31", "mode": "triage", "posted": false}' >> "$T/st/l1.log"
+GH_BIN="$T/ghp" run pending
+check "P5 two failed tries: given up" '[ -z "$out" ]'
+echo 'x' > "$T/ghp.bad"; GH_BIN=/bin/false run pending
+check "P6 gh error: exit 5, no traceback" '[ $rc = 5 ] && ! echo "$out" | grep -q Traceback'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

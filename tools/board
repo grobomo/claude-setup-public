@@ -51,8 +51,8 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     issue state vs column (closed but not Done)
                                     since the last call (then marks them seen)
 
-Claude's own comments start with "[claude]", "[L2]", "[router]"
-or "[L3 claudeN]" (N 2-9, #299) (#276; all comments show the
+Claude's own comments start with "[claude]", "[router]" or
+"[Ln]" / "[Ln service]" such as "[L2 support]" (#276, #299, #421; all comments show the
 same login, because Claude uses the user's gh login); news skips
 those.
 
@@ -63,7 +63,8 @@ Statuses (#141, decision 0041): Now, Queued, "Waiting on user", Verify
 Queued is one list for all waiting work, ordered by priority. The old
 names Inbox, Next, Backlog and a card with no Status all read as Queued.
 Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file),
-BOARD_AS (#412: speaker tag on new issues, L1..L4; `board tag` prints it, #414),
+BOARD_AS (#412: speaker tag on new issues, L1..L4; `board tag` prints it, #414;
+`board tag Ln SERVICE` prints "[Ln SERVICE]" for comments, #421),
 BOARD_NOW (command printing "N NAME" lines, #219; default
 record-claude-status.py --now), CLAUDE_STATUS_DIRS (else the same key
 in the config), BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
@@ -88,8 +89,22 @@ MARK = "[claude]"
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
 # #299: plus the workers, [L3 claude2] .. [L3 claude9].
-TAGS = ("[claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
+# #421: any "[Ln]" or "[Ln service]" (n 1-4) is ours too; same shape as
+# tools/secretary SPEAKER_RX.
+TAG_RX = re.compile(r"^\[(?:claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]")
 LEVELS = ("L1", "L2", "L3", "L4")
+
+
+def ours(body):
+    return bool(TAG_RX.match(body or ""))
+
+
+def service_tag(level, service):
+    """#421: the tag an agent step starts its comment with:
+    "[L2 support]". Bad shape -> ValueError (callers never post junk)."""
+    if level not in LEVELS or not re.fullmatch(r"[a-z][a-z0-9-]*", service or ""):
+        raise ValueError(f"bad tag: {level!r} {service!r}")
+    return f"[{level} {service}]"
 
 
 def issue_tag():
@@ -188,7 +203,7 @@ def open_question(repo, number):
     # 2026-12-10). Any user comment after it closes the question.
     for line in reversed(lines):
         body = json.loads(line)
-        if not body.startswith(TAGS):
+        if not ours(body):
             return False
         if ASK in body:
             return True
@@ -204,7 +219,7 @@ def user_spoke_last(repo, number):
     issue the user just answered."""
     lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
                "--jq", ".[] | .body | @json").splitlines()
-    return bool(lines) and not json.loads(lines[-1]).startswith(TAGS)
+    return bool(lines) and not ours(json.loads(lines[-1]))
 
 
 QUEUED = "Queued"  # #141: one column for Inbox + Next + Backlog
@@ -839,7 +854,7 @@ def replied_after(repo, number, body):
     if body not in bodies:
         return False
     last = len(bodies) - 1 - bodies[::-1].index(body)
-    return any(b.startswith(TAGS) for b in bodies[last + 1:])
+    return any(ours(b) for b in bodies[last + 1:])
 
 
 def news(b):
@@ -859,7 +874,7 @@ def news(b):
         done = set(seen.get("comments", []))
         for c in comments:
             body = (c.get("body") or "").strip()
-            if c["id"] in done or body.startswith(TAGS):
+            if c["id"] in done or ours(body):
                 continue
             # Workflow bots (e.g. check-heartbeat closing an alert) are not
             # the user (seen 2026-12-07 on #61).
@@ -965,6 +980,12 @@ def main(a):
         return 0
     if cmd == "tag" and len(a) == 1:  # #414: scripts prefix issue bodies
         print(issue_tag())
+        return 0
+    if cmd == "tag" and len(a) == 3:  # #421: board tag L2 support
+        try:
+            print(service_tag(a[1], a[2]))
+        except ValueError as e:
+            die(str(e), 2)
         return 0
     b = Board()
     if cmd == "now" and len(a) == 2:

@@ -92,6 +92,8 @@ com 12 56 "[claude] my own reply"
 com 91 56 "[L2] Brief: my own L2 note"
 com 92 56 "[router] Queued for claude2"
 com 93 56 "[L3 claude3] PR opened"
+com 94 56 "[L2 support] Suggested priority P2."
+com 95 56 "[L4 router] Merge sweep note"
 com 13 61 "Heartbeat is back" Bot
 com 14 59 "second question"
 out=$($S collect); rc=$?

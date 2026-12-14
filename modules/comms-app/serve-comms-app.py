@@ -124,10 +124,11 @@ BY_CLAUDE = "by-claude"  # label tools/board add puts on issues Claude opens
 def is_claude(body):
     """True for a message by Claude: "[claude]" first, after any ask
     markers (#140: an issue body may start with the marker). #276:
-    also [L2] and [router], the other speakers of tools/secretary;
-    #299: and the workers, [L3 claude2] .. [L3 claude9]."""
-    return ASK.sub("", body or "").lstrip().startswith(CLAUDE_TAGS)
-CLAUDE_TAGS = ("[claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
+    also [router] and "[Ln]" / "[Ln service]" (#299, #421), the other
+    speakers of tools/secretary."""
+    return bool(CLAUDE_RX.match(ASK.sub("", body or "").lstrip()))
+# #421: "[Ln]" / "[Ln service]" (n 1-4) is ours too; same shape as tools/secretary.
+CLAUDE_RX = re.compile(r"\[(?:claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]")
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'"
 # #120: the picture preview is a local blob:/data: image (made on the
 # phone, never fetched); without img-src the browser blocks it.
@@ -2421,7 +2422,8 @@ def feed_group(body):
 
 def feed_first_line(body):
     for l in (body or "").splitlines():
-        l = re.sub(r"<!--.*?-->|^\[claude\]\s*|^\[L[12]\]\s*|^\[router\]\s*", "", l).strip()
+        l = re.sub(r"<!--.*?-->", "", l)
+        l = re.sub(r"^(?:(?:%s|\[L[12]\])\s*)+" % CLAUDE_RX.pattern, "", l.lstrip()).strip()  # #421 (+ old bare level tags, #267)
         if l:
             return l[:200]
     return ""

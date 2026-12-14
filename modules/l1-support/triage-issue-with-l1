@@ -4,7 +4,7 @@
 Code (not the model) fetches the issue, the open issue titles and the
 wiki page names; a Sonnet with NO tools, NO files and NO MCP reads them
 as wrapped data and returns JSON. The agent firewall scans the input
-and the answer. A plain script then posts one "[L2]" comment through
+and the answer. A plain script then posts one "[L2 support]" comment through
 `secretary say`, and an urgent issue becomes a reminder that is handed
 to the main Claude right away.
 
@@ -12,11 +12,15 @@ Usage:
   triage-issue-with-l1 [OWNER/NAME]#N      new issue: triage, maybe answer
   triage-issue-with-l1 ask [OWNER/NAME]#N  delegated: answer-only ticket
   triage-issue-with-l1 dispatch [OWNER/NAME]#N
-      can a worker do this card? yes -> "[L2] Brief:" comment, then
+      can a worker do this card? yes -> "[L2 dispatch] Brief:" comment, then
       the worker-ok label (decision 0048, wiki/plans/l1-dispatch.md)
+  triage-issue-with-l1 pending [OWNER/NAME]
+      print refs (#N) of open issues Claude opened (tag or by-claude
+      label) in the last 24 h that L2 has not triaged yet; no model
+      call (#421). run-secretary triages each; the daily cap applies.
   (no OWNER/NAME: REPO from env or board.env)
-Env: REPO, GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIKI_DIR,
-     STATE_DIR, L1_DAILY_MAX (default 20), FIREWALL_LOG,
+Env: REPO, PENDING_HOURS (24), GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIKI_DIR,
+     STATE_DIR, L1_DAILY_MAX (default 30), FIREWALL_LOG,
      dispatch: L1_DISPATCH (0 = off), L1_DISPATCH_DAILY_MAX (30),
      ROUTE_OWNER (default: gh api user),
      L1_SET_PRIO (0 = only suggest a priority), SET_PRIO_BIN.
@@ -50,11 +54,14 @@ SCOPE_CMD = shlex.split(os.environ.get(
 WIKI = os.environ.get("WIKI_DIR", os.path.join(ROOT, "wiki"))
 STATE = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
 LOG = os.path.join(STATE, "l1.log")
-DAILY_MAX = int(os.environ.get("L1_DAILY_MAX", "20"))
+DAILY_MAX = int(os.environ.get("L1_DAILY_MAX", "30"))  # #421: +~10 Claude issues/day
 DISPATCH_MAX = int(os.environ.get("L1_DISPATCH_DAILY_MAX", "30"))
 BRIEF_MAX = 1200
 LABEL = "worker-ok"
 MARK = "[claude]"
+# #421: every comment starts with [Ln service]; secretary say --as adds it
+TAG_SUPPORT = "L2 support"
+TAG_DISPATCH = "L2 dispatch"
 PRIORITIES = ("P0", "P1", "P2", "P3")
 SET_PRIO = os.environ.get("SET_PRIO_BIN",
                           os.path.join(ROOT, "tools", "set-issue-priority"))
@@ -206,10 +213,10 @@ def set_priority(rp, num, prio):
         return None
     out = r.stdout.strip()
     if r.returncode == 0:
-        return (f"[L2] Set priority {use} (change it any time)."
+        return (f"Set priority {use} (change it any time)."
                 + (" L2 suggests P0: your call." if prio == "P0" else ""))
     if out.startswith("kept "):
-        return f"[L2] Suggested priority {prio} (kept yours: {out[5:]})."
+        return f"Suggested priority {prio} (kept yours: {out[5:]})."
     return None
 
 
@@ -219,9 +226,59 @@ def has_note(comments, owner):
         body = (c.get("body") or "").lstrip()
         if ((c.get("author") or {}).get("login") == owner
                 and body.startswith((MARK + " Plan:", MARK + " [L2] Brief:",
-                                     MARK + " [L1] Brief:"))):  # old, #267
+                                     MARK + " [L1] Brief:",  # old, #267
+                                     "[L2 dispatch] Brief:"))):  # #421
             return True
     return False
+
+
+OWN_BODY = re.compile(r"\[(?:claude|L[1-4](?: [a-z][a-z0-9-]*)?)\]")
+L2_NOTE = re.compile(r"(?:\[claude\] )?\[L2[ \]]")
+
+
+def triaged_refs():
+    """Refs the log shows as triaged (posted), or tried twice, so a
+    comment still in the secretary outbox, or a refusal, does not
+    trigger a model call every 2 minutes."""
+    out, tries = set(), {}
+    try:
+        with open(LOG, encoding="utf-8") as f:
+            for ln in f:
+                try:
+                    e = json.loads(ln)
+                except ValueError:
+                    continue
+                if e.get("mode") == "triage":
+                    k = e.get("issue")
+                    tries[k] = tries.get(k, 0) + 1
+                    if e.get("posted") or tries[k] >= 2:
+                        out.add(k)
+    except OSError:
+        pass
+    return out
+
+
+def pending(rp):
+    """#421: issues Claude opened that nobody triaged: owner-written, a
+    speaker tag first in the body or the by-claude label, no [L2 ...]
+    comment, not in the log, created in the last PENDING_HOURS."""
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(
+        time.time() - 3600 * float(os.environ.get("PENDING_HOURS", "24"))))
+    done = triaged_refs()
+    for i in gh_json(["api", f"repos/{rp}/issues?state=open&since={since}&per_page=100"]):
+        if "pull_request" in i or (i.get("created_at") or "") < since:
+            continue
+        labels = {lb.get("name") for lb in i.get("labels") or []}
+        if i.get("author_association") != "OWNER" or not (
+                OWN_BODY.match((i.get("body") or "").lstrip()) or "by-claude" in labels):
+            continue
+        if f"#{i['number']}" in done:
+            continue
+        if i.get("comments"):
+            cs = gh_json(["api", "--paginate", f"repos/{rp}/issues/{i['number']}/comments"])
+            if any(L2_NOTE.match((c.get("body") or "").lstrip()) for c in cs):
+                continue
+        print(f"#{i['number']}")
 
 
 def dispatch(rp, num, ref):
@@ -303,7 +360,7 @@ def dispatch(rp, num, ref):
     # a Brief without the label (report-l1-dispatch lists those).
     errs = (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError)
     try:
-        subprocess.run([SECRETARY, "say", ref, "[L2] Brief: " + brief
+        subprocess.run([SECRETARY, "say", "--as", TAG_DISPATCH, ref, "Brief: " + brief
                         + "\n\n(L2 summary, not agreed by the user.)"],
                        check=True, timeout=60)
     except errs as e:
@@ -323,6 +380,17 @@ def dispatch(rp, num, ref):
 
 def main(argv):
     mode = "triage"
+    if argv[:1] == ["pending"] and len(argv) <= 2:
+        rp = argv[1] if len(argv) == 2 else repo()
+        if not rp:
+            print("set REPO=OWNER/REPO", file=sys.stderr)
+            return 2
+        try:
+            pending(rp)
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
+            print(f"L2 pending failed: {e}", file=sys.stderr)
+            return 5
+        return 0
     if argv[:1] in (["ask"], ["dispatch"]):
         mode, argv = argv[0], argv[1:]
     m = re.fullmatch(r"([\w.-]+/[\w.-]+)?#?(\d+)", argv[0]) if len(argv) == 1 else None
@@ -361,7 +429,7 @@ def main(argv):
     sentence = None
     if mode == "triage":
         sentence = set_priority(rp, num, v["priority"])
-    sentence = sentence or f"[L2] Suggested priority {v['priority']}."
+    sentence = sentence or f"Suggested priority {v['priority']}."
     lines = [sentence.rstrip(".") + (", URGENT" if v["urgent"] else "") + "."]
     if related:
         lines.append("Related: " + " ".join(related))
@@ -372,7 +440,7 @@ def main(argv):
     if in_flags:
         lines.append("Input screen: " + ", ".join(in_flags))
     try:
-        subprocess.run([SECRETARY, "say", ref, "\n".join(lines)], check=True, timeout=60)
+        subprocess.run([SECRETARY, "say", "--as", TAG_SUPPORT, ref, "\n".join(lines)], check=True, timeout=60)
         if v["urgent"]:
             # remind refuses past times; "now" cut to the minute is past
             when = (datetime.datetime.now() + datetime.timedelta(minutes=1)

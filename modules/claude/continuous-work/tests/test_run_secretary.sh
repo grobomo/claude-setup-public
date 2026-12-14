@@ -23,6 +23,8 @@ if os.environ.get("F_QA"): print(os.environ["F_QA"])
 F
 cat > "$T/l1" <<'F'
 import os, sys
+if sys.argv[1] == "pending":  # #421: refs of untriaged Claude issues
+    print(os.environ.get("F_PENDING", "")); sys.exit(0)
 open(os.environ["T"] + "/l1.ran", "a").write(sys.argv[1] + "\n")
 if sys.argv[1] == "#66": print("L2 failed: model failed: exit 1", file=sys.stderr); sys.exit(1)
 F
@@ -66,5 +68,12 @@ check "15 relay failed: L2 still runs" '[ "$(cat "$T/l1.ran")" = "#4" ]'
 mkdir -p "$STATE_DIR"; : > "$STATE_DIR/STOP-ALL"; rm -f "$T/l1.ran"; F_COLLECT="queued 1: #5 new issue" sh "$D/run-secretary.sh"; rc=$?
 check "SA10 STOP-ALL: L2 skipped and logged, collect still runs (#250)" '[ $rc -eq 0 ] && [ ! -e "$T/l1.ran" ] && grep -q "STOP-ALL set; L2 skipped" $LOG'
 rm -f "$STATE_DIR/STOP-ALL"
+# #421: Claude-opened issues come from "pending", not from collect.
+rm -f "$T/l1.ran"; F_PENDING="$(printf '#31\n#32')" sh "$D/run-secretary.sh"
+check "16 Claude-opened issues get L2 (#421)" '[ "$(cat "$T/l1.ran")" = "$(printf "#31\n#32")" ]'
+rm -f "$T/l1.ran"; F_PENDING="#31" F_COLLECT_FAIL=1 sh "$D/run-secretary.sh"
+check "17 collect failed: no pending triage (#421)" '[ ! -e "$T/l1.ran" ]'
+rm -f "$T/l1.ran"; L1='' F_PENDING="#31" sh "$D/run-secretary.sh"
+check "18 L1= off: pending not run (#421)" '[ ! -e "$T/l1.ran" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

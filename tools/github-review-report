@@ -25,7 +25,7 @@ GH = os.environ.get("GH", "gh")
 MARK = "[claude]"
 # Also mine: [router], any [..claude..] tag (workers, L4) and
 # "Manager:". [user1] etc. are the user's relayed words.
-OWN_RE = re.compile(r"^(\[(router|[^\]]*claude[^\]]*)\]|Manager:)")
+OWN_RE = re.compile(r"^(\[(router|L[1-4]\b[^\]]*|[^\]]*claude[^\]]*)\]|Manager:)")  # #421: [Ln service]
 # Issues written by automation: skipped entirely. by-claude cards (Claude's
 # own) are still checked for user comments, only not for NO-REPLY.
 SKIP_LABELS = {"sudo-window", "heartbeat", "server-down"}

@@ -155,7 +155,7 @@ class Sweep:
             text = (f"Merge sweep: not merged at commit {head[:7]}: {why}."
                     " The manager or the worker acts on it; I check again"
                     " after the next push.")
-            src, _ = call(self.sec, "say", "--no-ask", "--as", "router",
+            src, _ = call(self.sec, "say", "--no-ask", "--as", "L4 router",
                           f"{self.repo}#{n}", text)
             if src:
                 log(f"{who}: comment failed (rc {src}); will retry next tick")
