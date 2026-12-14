@@ -148,6 +148,11 @@ SKETCH_REPO = os.environ.get("SKETCH_REPO", "")
 # per waiting run that opens its GitHub page ("Review deployments").
 APPROVE_REPOS = [r for r in os.environ.get("APPROVE_REPOS", "").split(",")
                  if re.fullmatch(r"[\w.-]+/[\w.-]+", r)]
+# #402: private repo whose OPEN issues are alerts (SSH login etc.);
+# name from untracked config (comms-app.env). Unset = empty list.
+ALERTS_REPO = os.environ.get("ALERTS_REPO", "")
+if not re.fullmatch(r"[\w.-]+/[\w.-]+", ALERTS_REPO):
+    ALERTS_REPO = ""
 SECRETARY = os.environ.get("SECRETARY", os.path.expanduser("~/claude-setup/tools/secretary"))
 # GitHub's contents API returns the base64 "content" only for files up
 # to 1 MB (docs.github.com/en/rest/repos/contents), so Claude can fetch it.
@@ -2162,6 +2167,45 @@ def closed_issues(fresh=False):
     return c["d"]
 
 
+ALERTS_CACHE = {}
+
+
+def alerts():
+    """#402: open issues of ALERTS_REPO, newest first: [{n, title, url,
+    at}]. Read-only. state=open is asked of GitHub; a closed issue or
+    a PR is dropped here too. Kept LIST_TTL s like the issue list."""
+    if not ALERTS_REPO:
+        return []
+    c = ALERTS_CACHE.copy()
+    if c and time.time() - c["t"] <= LIST_TTL:
+        return c["out"]
+    d = gh(f"repos/{ALERTS_REPO}/issues?state=open&sort=created"
+           "&direction=desc&per_page=50") or []
+    out = [{"n": i["number"], "title": str(i.get("title") or ""),
+            "url": i.get("html_url") or "", "at": str(i.get("created_at") or "")}
+           for i in d if i.get("state", "open") == "open" and "pull_request" not in i]
+    out.sort(key=lambda a: a["at"], reverse=True)
+    ALERTS_CACHE.update(t=time.time(), out=out)
+    return out
+
+
+def alerts_page():
+    """#402: server-rendered list, no script. Each row opens the issue
+    on GitHub (https://github.com/ links only)."""
+    try:
+        items, err = alerts(), ""
+    except RuntimeError as e:
+        items, err = [], "Could not read alerts: " + str(e)
+    rows = "".join(
+        '<li><a href="{}">{}</a> <small>{}</small></li>'.format(
+            html.escape(a["url"], quote=True) if a["url"].startswith("https://github.com/") else "#",
+            html.escape(a["title"]), html.escape(a["at"][:16].replace("T", " ")))
+        for a in items)
+    note = html.escape(err) if err else "" if items else (
+        "No open alerts." if ALERTS_REPO else "Alerts repo not set (ALERTS_REPO).")
+    return ALERTS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), rows=rows, note=note)
+
+
 PIN = "pinned"  # #145: label; pins follow the user to any device
 
 
@@ -2606,7 +2650,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" data-sum="{sum}" class="dark list"><h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="stopslot"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="stopslot"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><span id="mp"></span><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
@@ -2664,7 +2708,7 @@ body.conv .c small{opacity:.7}
 #back{display:none}#close,#back{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#close.held,#back.held{opacity:.5}
 #box{padding-bottom:0;display:flex;flex-direction:column}#box>*{flex-shrink:0}#foot{margin-top:auto}#foot{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom));z-index:1;box-shadow:0 1.5em 0 var(--card)}#frow{display:flex;gap:.4em}#pic{flex:0 0 auto;margin:.3em 0;padding:.3em .6em;font-size:1em;line-height:0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#picprev{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#picprev[hidden]{display:none}.pv{position:relative}.pv img{display:block;max-height:4.5em;max-width:28vw;border:1px solid var(--line);border-radius:var(--r-s)}.pv button{position:absolute;top:-.4em;right:-.4em;border-radius:50%;width:1.6em;height:1.6em;padding:0}#frow #send{flex:1 1 auto;margin:.3em 0;padding:.8em}#foot #msg{margin:.2em 0}#text{max-height:30vh;overflow-y:auto;resize:vertical}#box>#head{max-height:20vh;overflow-y:auto}#box>#foot{max-height:45vh;overflow-y:auto}.thumb{display:block;max-width:60%;max-height:12em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s)}.earlier{display:block;width:100%;margin:.3em 0;padding:.6em;background:none;border:1px dashed var(--line);border-radius:var(--r-m);color:var(--fg)}
 body.conv #back{display:block;width:100%;box-sizing:border-box;margin:.2em 0 .3em;padding:.5em;font-size:1em;border:1px solid var(--on-accent);border-radius:var(--r-m);background:var(--gray);color:var(--on-accent)}
-#setbox label{display:block;margin:1em 0}#actlink,#livelink{display:flex;align-items:center;min-height:44px}/* #217: one link per row */
+#setbox label{display:block;margin:1em 0}#actlink,#livelink,#alertlink{display:flex;align-items:center;min-height:44px}/* #217: one link per row */
 small{color:var(--muted);display:block}
 #ask button,#send,#ncreate{display:block;width:100%;font-size:var(--fs-l);margin:.4em 0;padding:1em;border:0;border-radius:var(--r-s);
 color:var(--on-accent);background:var(--accent);box-sizing:border-box}#ncreate{background:var(--yes)}
@@ -3377,6 +3421,14 @@ tick(); setInterval(tick, 1000);
 })();
 """
 CSS += "#limg{display:block;max-width:100%;cursor:crosshair}#lin{margin-top:.6em}#ltext{width:100%;box-sizing:border-box;min-height:44px;font:inherit}#lbtns{display:flex;flex-wrap:wrap;gap:.4em;margin-top:.4em}#lbtns button{min-height:44px;min-width:64px;font:inherit}#lin label{display:block;min-height:44px;line-height:44px}"
+ALERTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
+<title>Alerts</title><link rel="stylesheet" href="app.css"></head>
+<body data-token="{token}" class="dark stats"><h1>Alerts</h1><a href="./">&lt; todos</a>
+<p>Open alert issues, newest first. Tap one to open it on GitHub.</p>
+<ul id="alerts">{rows}</ul><p id="anote">{note}</p>
+<script src="help.js"></script></body></html>"""
 ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -3640,6 +3692,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, SKETCH_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
             if p == "/stats":  # #139 step 4
                 return self.out(200, stats_page(), "text/html", csp=PAGE_CSP)
+            if p == "/alerts":  # #402
+                return self.out(200, alerts_page(), "text/html", csp=PAGE_CSP)
+            if p == "/api/alerts":  # #402
+                return self.out(200, json.dumps(alerts()))
             if p == "/activity":  # #177
                 return self.out(200, activity_page(), "text/html", csp=PAGE_CSP)
             if p == "/activity.js":  # #283

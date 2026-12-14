@@ -34,6 +34,8 @@ Group headers (Now, Needs you, Queued, Pinned, ...): tap one to fold its cards a
 
 Done issues (#161): Settings has two boxes. "Search finds done issues" (on by default) lets the search show closed issues; "Show done issues at the end of the list" (off by default) shows them in a Done section at the bottom. Closed issues are fetched when either box is on.
 
+Alerts (#402): Settings -> "Alerts" opens `/alerts`: the open issues of the private alerts repo (SSH logins etc.), newest first, up to 50, tap = the issue on GitHub. Read-only, behind the same login gate (also `GET /api/alerts`). The repo name is `ALERTS_REPO=OWNER/REPO` in the untracked `~/.config/claude-setup/comms-app.env`; unset shows "Alerts repo not set". Closed issues and PRs never show. Tests: AA1-AA3.
+
 Reachable only over WireGuard (modules/network/wireguard): it listens
 on 10.20.30.1:8080 only (BIND), and refuses to listen on all addresses.
 

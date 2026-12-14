@@ -39,6 +39,16 @@ if p.startswith("repos/p/q/contents/images/"):  # #125: picture
     png = b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", 80, 60, 8, 2, 0, 0, 0)) \
         + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")
     print(json.dumps({"content": base64.b64encode(png).decode(), "sha": "abc123"}))
+elif p.startswith("repos/o/alerts/issues?"):  # #402: GitHub honours state=
+    al = [{"number": 3, "title": "SSH login <b>x</b>", "state": "open", "created_at": "2026-12-01T10:00:00Z",
+           "html_url": "https://github.com/o/alerts/issues/3"},
+          {"number": 5, "title": "VPN login", "state": "open", "created_at": "2026-12-03T10:00:00Z",
+           "html_url": "https://github.com/o/alerts/issues/5"},
+          {"number": 4, "title": "old closed alert", "state": "closed", "created_at": "2026-12-02T10:00:00Z",
+           "html_url": "https://github.com/o/alerts/issues/4"},
+          {"number": 6, "title": "a PR", "state": "open", "pull_request": {}, "created_at": "2026-12-04T10:00:00Z",
+           "html_url": "https://github.com/o/alerts/pull/6"}]
+    print(json.dumps([x for x in al if "state=all" in p or x["state"] == "open"]))
 elif p.startswith("repos/o/r/issues?state=closed"):  # #161
     print(json.dumps([{"number": 9, "title": "shipped thing", "state": "closed", "labels": [],
                        "updated_at": "2026-01-05T00:00:00Z", "body": "Walrus done"},
