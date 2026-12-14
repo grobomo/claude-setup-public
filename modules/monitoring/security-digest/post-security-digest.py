@@ -22,7 +22,7 @@ Config (env, from ~/.config/claude-setup/security-digest.env):
                 /usr/sbin/ausearch: not on a user's PATH; tests use fakes)
 Exit: 0 posted, 1 post failed, 2 config error.
 """
-import collections, json, os, re, subprocess, sys, time
+import collections, json, os, re, subprocess, sys, tempfile, time
 
 ACCEPTED = re.compile(r"^Accepted (\S+) for (\S+) from (\S+) port \d+")
 INVALID = re.compile(r"^Invalid user \S* ?from (\S+) port \d+")
@@ -32,50 +32,90 @@ MAX_LIST = 15
 
 
 def entries(jctl):
-    r = subprocess.run([jctl, "_SYSTEMD_UNIT=sshd.service", "+", "_COMM=sudo",
-                        "--since", "-24h", "-o", "json", "--no-pager"],
-                       capture_output=True, text=True, timeout=300)
-    for line in r.stdout.splitlines():
-        try:
-            d = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(d.get("MESSAGE"), str):
-            yield d
+    """Stream journal lines one at a time (#361): the 24 h of sshd bot
+    noise used to be read into memory whole (1.9 GB peak, OOM kill)."""
+    with subprocess.Popen([jctl, "_SYSTEMD_UNIT=sshd.service", "+", "_COMM=sudo",
+                           "--since", "-24h", "-o", "json", "--no-pager",
+                           "--output-fields=MESSAGE,SYSLOG_IDENTIFIER"],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          text=True, errors="replace") as p:
+        deadline = time.time() + 300
+        for line in p.stdout:
+            if time.time() > deadline:
+                p.kill()
+                break
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(d.get("MESSAGE"), str):
+                yield d
+
+
+EVENT = re.compile(r"^type=(\S+) msg=audit\(([^)]+)\)")
+EXE = re.compile(r'^type=SYSCALL .*? exe="([^"]+)"')
 
 
 def audit_hits(ausearch, key):
     """(count, Counter of programs) for one audit key, last 24 h; None if
-    the log cannot be read ("could not check" is not "0", lesson 35)."""
+    the log cannot be read ("could not check" is not "0", lesson 35).
+    Streamed line by line, one event in memory at a time (#361)."""
     start = time.strftime("%x %T", time.localtime(time.time() - 86400)).split()
-    try:
-        r = subprocess.run([ausearch, "-k", key, "-ts", *start],
-                           capture_output=True, text=True, timeout=300,
-                           env=dict(os.environ, LC_ALL="C"))
-    except OSError:
-        return None
-    if "<no matches>" in r.stderr:
+    exes = collections.Counter()
+    with tempfile.TemporaryFile("w+") as err:
+        try:
+            p = subprocess.Popen([ausearch, "-k", key, "-ts", *start],
+                                 stdout=subprocess.PIPE, stderr=err, text=True,
+                                 errors="replace", env=dict(os.environ, LC_ALL="C"))
+        except OSError:
+            return None
+        with p:
+            ev, exe, rule = None, None, False
+
+            def flush():
+                # an audit rule being loaded (auditctl at boot or auditd
+                # restart) is a CONFIG_CHANGE event, not a use of the
+                # file: skip it (#99)
+                if exe and not rule:
+                    exes[exe] += 1
+
+            deadline = time.time() + 300
+            for line in p.stdout:
+                if time.time() > deadline:
+                    p.kill()
+                    return None
+                m = EVENT.match(line)
+                if not m:
+                    continue
+                if m.group(2) != ev:
+                    flush()
+                    ev, exe, rule = m.group(2), None, False
+                if m.group(1) == "CONFIG_CHANGE":
+                    rule = True
+                x = EXE.match(line)
+                if x and exe is None:
+                    exe = x.group(1)
+            flush()
+        err.seek(0)
+        stderr = err.read(4096)
+    if "<no matches>" in stderr:
         return 0, collections.Counter()
-    if r.returncode != 0:
+    if p.returncode != 0:
         return None
-    # an audit rule being loaded (auditctl at boot or auditd restart)
-    # is a CONFIG_CHANGE event, not a use of the file: skip it (#99)
-    rules = set(re.findall(r'^type=CONFIG_CHANGE msg=audit\(([^)]+)\)', r.stdout, re.M))
-    exes = collections.Counter(
-        exe for ev, exe in re.findall(r'^type=SYSCALL msg=audit\(([^)]+)\).*? exe="([^"]+)"',
-                                      r.stdout, re.M) if ev not in rules)
     return sum(exes.values()), exes
 
 
 def digest(items, roots=None, tokens=None):
-    logins, fails, sudo, sudo_fail = collections.Counter(), collections.Counter(), [], 0
+    logins, fails, sudo, sudo_n, sudo_fail = collections.Counter(), collections.Counter(), [], 0, 0
     passwords = 0
     for d in items:
         m, ident = d["MESSAGE"], d.get("SYSLOG_IDENTIFIER", "")
         if ident == "sudo":
             c = SUDO_CMD.match(m)
             if c:
-                sudo.append(f"{c.group(1)}: {c.group(2)[:120]}")
+                sudo_n += 1
+                if len(sudo) < MAX_LIST:
+                    sudo.append(f"{c.group(1)}: {c.group(2)[:120]}")
             elif "authentication failure" in m:
                 sudo_fail += 1
             continue
@@ -95,10 +135,10 @@ def digest(items, roots=None, tokens=None):
     out.append(f"- Failed SSH attempts: {sum(fails.values())} from {len(fails)} IPs"
                + (" (bots; top 5:)" if fails else ""))
     out += [f"  - {ip}: {n}" for ip, n in fails.most_common(5)]
-    out.append(f"- sudo commands: {len(sudo)}")
-    out += [f"  - {s}" for s in sudo[:MAX_LIST]]
-    if len(sudo) > MAX_LIST:
-        out.append(f"  - (+{len(sudo) - MAX_LIST} more: journalctl _COMM=sudo --since -24h)")
+    out.append(f"- sudo commands: {sudo_n}")
+    out += [f"  - {s}" for s in sudo]
+    if sudo_n > MAX_LIST:
+        out.append(f"  - (+{sudo_n - MAX_LIST} more: journalctl _COMM=sudo --since -24h)")
     out.append(f"- sudo password failures: {sudo_fail}")
     if roots is None:
         out.append("- root commands (audit): could not read the audit log "
