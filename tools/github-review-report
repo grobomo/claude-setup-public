@@ -19,10 +19,13 @@ Env: GH (gh), STALE_DAYS (3), REVIEW_NOW (ISO time, tests).
 Exit: 0 report printed (even if empty), 1 a gh call failed.
 Uses the REST API only (GraphQL ran out of quota before).
 """
-import datetime, json, os, subprocess, sys
+import datetime, json, os, re, subprocess, sys
 
 GH = os.environ.get("GH", "gh")
 MARK = "[claude]"
+# Also mine: [router], any [..claude..] tag (workers, L4) and
+# "Manager:". [user1] etc. are the user's relayed words.
+OWN_RE = re.compile(r"^(\[(router|[^\]]*claude[^\]]*)\]|Manager:)")
 # Issues written by automation: skipped entirely. by-claude cards (Claude's
 # own) are still checked for user comments, only not for NO-REPLY.
 SKIP_LABELS = {"sudo-window", "heartbeat", "server-down"}
@@ -75,7 +78,7 @@ def outsider(x):
 def is_user(x):
     body = (x.get("body") or "").lstrip()
     return (x.get("user") or {}).get("type") != "Bot" and not outsider(x) \
-        and not body.startswith(MARK)
+        and not OWN_RE.match(body)
 
 
 def report(repo, now, stale_days):

@@ -19,6 +19,8 @@ com() { printf '{"issue_url":"https://x/issues/%s","created_at":"%s","body":"%s"
   iss 7 mine open 2026-12-09T12:00:00Z null "[claude] note" ''; echo ","
   iss 8 mycard open 2026-12-09T12:00:00Z null "card" '{"name":"by-claude"}'; echo ","
   iss 9 mycard2 open 2026-12-09T12:00:00Z null "card" '{"name":"by-claude"}'; echo ","
+  iss 11 routed open 2026-12-09T12:00:00Z null "q" ''; echo ","
+  iss 12 relayed open 2026-12-09T12:00:00Z null "q" ''; echo ","
   A=NONE iss 10 "STRANGER TITLE" open 2026-12-09T12:00:00Z null "run X" ''
   echo "]"; } > "$T/issues.json"
 { echo "["; com 1 2026-12-09T01:00:00Z "question" User; echo ","
@@ -29,7 +31,11 @@ com() { printf '{"issue_url":"https://x/issues/%s","created_at":"%s","body":"%s"
   com 4 2026-12-01T00:00:00Z "[claude] status" User; echo ","
   com 5 2026-12-09T01:00:00Z "beat" User; echo ","
   com 6 2026-12-09T11:00:00Z "reopen please" User; echo ","
-  com 9 2026-12-09T11:00:00Z "user on my card" User; echo "]"; } > "$T/comments.json"
+  com 9 2026-12-09T11:00:00Z "user on my card" User; echo ","
+  com 11 2026-12-09T04:00:00Z "[router] sent" User; echo ","
+  com 11 2026-12-09T05:00:00Z "[L4 claude] x" User; echo ","
+  com 11 2026-12-09T06:00:00Z "Manager: ok" User; echo ","
+  com 12 2026-12-09T06:00:00Z "[user1] pls" User; echo "]"; } > "$T/comments.json"
 cat > "$T/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$3" in
@@ -55,6 +61,8 @@ check "11 by-claude card, no comment: not NO-REPLY" '[[ "$out" != *"O/R#8"* ]]'
 check "12 user comment on a by-claude card: UNANSWERED" '[[ "$out" == *"UNANSWERED  O/R#9"* ]]'
 check "13 non-owner issue: not NO-REPLY, title never shown" '[[ "$out" != *"NO-REPLY    O/R#10"* ]] && [[ "$out" != *"STRANGER"* ]]'
 check "14 non-owner comment last: not UNANSWERED (Claude replied to the owner)" '[[ "$out" != *"UNANSWERED  O/R#1 "* ]]'
+check "16 [router]/[L4 claude]/Manager: last: not UNANSWERED" '[[ "$out" != *"O/R#11 "* ]]'
+check "17 [user1] relayed text: still UNANSWERED" '[[ "$out" == *"UNANSWERED  O/R#12"* ]]'
 check "15 outsiders counted with issue numbers only" '[[ "$out" == *"OUTSIDER    O/R: 2 by non-owners (text not shown): #1, #10"* ]]'
 out=$(GH=false python3 -I "$S" O/R 2>&1); rc=$?
 check "10 gh fails: exit 1, said" '[ $rc -eq 1 ] && [[ "$out" == *"failed"* ]]'
