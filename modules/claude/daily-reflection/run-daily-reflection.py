@@ -55,8 +55,8 @@ PATTERNS = (
 PROPOSALS = (
     "You propose process changes for an unattended Claude Code "
     "agent. Read facts.md and patterns.md in the current folder. "
-    "The project is at " + os.path.abspath(ROOT) + " (not a git "
-    "repo; tools/ship publishes it; wiki/ holds plans, decisions"
+    "The project is at " + os.path.abspath(ROOT) + " (may not be a git "
+    "repo; changes go in by pull request; wiki/ holds plans, decisions"
     " and lessons; the agent asks the user only through "
     "tools/secretary say on GitHub issues). Before proposing a change, Grep the project "
     "to check it does not exist already, and say what you "

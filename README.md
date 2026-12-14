@@ -25,7 +25,7 @@ modules/
   integrations/  outside services
   backup/        backup + restore
   monitoring/    alerts to your phone
-tools/         ship, secretary, board, scanners
+tools/         run-local-tests, secretary, board, scanners
 wiki/          knowledge base
 ```
 

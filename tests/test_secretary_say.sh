@@ -48,13 +48,13 @@ check "missing -F file is refused" '[ $? -ne 0 ] && [ "$(rows 9 o/r)" = 3 ]'
 
 # #159: bare repo paths become links to LINK_REPO (public repo)
 export LINK_REPO=O/P; : > "$POSTS"
-out=$($S say '#9' 'see wiki/lessons.md and `tools/ship`.' 2>&1); $S relay >/dev/null 2>&1
+out=$($S say '#9' 'see wiki/lessons.md and `tools/board`.' 2>&1); $S relay >/dev/null 2>&1
 check "L1 bare repo path -> GitHub link (#159)" 'grep -qF "[wiki/lessons.md](https://github.com/O/P/blob/main/wiki/lessons.md)" "$POSTS"'
-check "L2 \`path\` keeps its backticks (#159)" 'grep -qF "[\`tools/ship\`](https://github.com/O/P/blob/main/tools/ship)." "$POSTS"'
+check "L2 \`path\` keeps its backticks (#159)" 'grep -qF "[\`tools/board\`](https://github.com/O/P/blob/main/tools/board)." "$POSTS"'
 : > "$POSTS"
-printf '```\nwiki/lessons.md\n```\nwiki/nope.md [x](wiki/lessons.md) tools/ship:12 x/../../etc/passwd\n' > "$f"
+printf '```\nwiki/lessons.md\n```\nwiki/nope.md [x](wiki/lessons.md) tools/board:12 x/../../etc/passwd\n' > "$f"
 out=$($S say '#9' -F "$f" 2>&1); $S relay >/dev/null 2>&1
-check "L3 fence, missing file, link, .. untouched; :N -> #LN (#159)" 'grep -qF "\`\`\`|wiki/lessons.md|\`\`\`|wiki/nope.md [x](wiki/lessons.md) [tools/ship:12](https://github.com/O/P/blob/main/tools/ship#L12) x/../../etc/passwd" "$POSTS"'
+check "L3 fence, missing file, link, .. untouched; :N -> #LN (#159)" 'grep -qF "\`\`\`|wiki/lessons.md|\`\`\`|wiki/nope.md [x](wiki/lessons.md) [tools/board:12](https://github.com/O/P/blob/main/tools/board#L12) x/../../etc/passwd" "$POSTS"'
 export LINK_REPO=''; : > "$POSTS"
 out=$($S say '#9' 'see wiki/lessons.md' 2>&1); $S relay >/dev/null 2>&1
 check "L4 LINK_REPO empty: no links (#159)" 'grep -qF "[claude] see wiki/lessons.md" "$POSTS"'

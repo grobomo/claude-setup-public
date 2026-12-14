@@ -27,4 +27,4 @@ Plan: [wireguard-key-per-person](../../../wiki/plans/wireguard-key-per-person.md
 
 ## Tests
 
-`tests/test_setup_wireguard_server.sh` and `tests/test_manage_wireguard_peers.sh` (fake `wg`, no root; CI and `tools/ship`).
+`tests/test_setup_wireguard_server.sh` and `tests/test_manage_wireguard_peers.sh` (fake `wg`, no root; CI and `tools/run-local-tests`).

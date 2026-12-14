@@ -15,7 +15,7 @@ route-cards-to-workers step 3a). That line does not change the
 exit code. Exit: 0 all pass, 1 some fail,
 2 usage or error.
 Env: REPO (default: PUBLIC_REPO= in ~/.config/claude-setup/board.env,
-the repo tools/ship pushes to).
+the repo worker PRs go to).
 Limit: code-block width is judged from the diff hunks only; a hunk
 that starts inside a fence is read as outside it.
 """

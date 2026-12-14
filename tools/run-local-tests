@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""run-local-tests: run the local tests for the files a branch changed.
+
+  tools/run-local-tests            # files changed vs origin/main
+  tools/run-local-tests FILE...    # or the given paths (from repo root)
+  tools/run-local-tests --list ... # print the commands, run nothing
+
+Replaces the test step of tools/ship (retired, #287). Run it before
+opening a PR: many of these tests are not in CI (they need a user
+systemd session or the real tools). Map: tools/local-tests.conf, one
+"PATH-PREFIX<TAB>COMMAND" per line; each command runs once from the
+repo root. Env: LOCAL_TESTS_CONF (tests), BASE (default origin/main).
+Output: "ok|FAIL COMMAND". Exit: 0 all passed or none to run, 1 a
+test failed, 2 usage or git/conf error.
+"""
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+
+
+def die(msg):
+    print(f"run-local-tests: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def changed():
+    base = os.environ.get("BASE", "origin/main")
+    out = []
+    for args in (["diff", "--name-only", "--no-renames", base + "...HEAD"],
+                 ["diff", "--name-only", "--no-renames", "HEAD"],
+                 ["ls-files", "--others", "--exclude-standard"]):
+        r = subprocess.run(["git", "-C", ROOT] + args, capture_output=True, text=True)
+        if r.returncode != 0:
+            die(f"git {args[0]} failed: {r.stderr.strip()}")
+        out += r.stdout.split()
+    return sorted(set(out))
+
+
+def commands(paths):
+    conf = os.environ.get("LOCAL_TESTS_CONF") or os.path.join(ROOT, "tools", "local-tests.conf")
+    cmds = []
+    try:
+        lines = open(conf, encoding="utf-8").read().splitlines()
+    except OSError as e:
+        die(f"cannot read {conf}: {e}")
+    for line in lines:
+        if not line.strip() or line.startswith("#") or "\t" not in line:
+            continue
+        prefix, cmd = line.split("\t", 1)
+        if any(p.startswith(prefix) for p in paths) and cmd not in cmds:
+            cmds.append(cmd)
+    return cmds
+
+
+def main(argv):
+    only_list = "--list" in argv
+    paths = [a for a in argv if a != "--list"]
+    if any(a.startswith("-") for a in paths):
+        print(__doc__, file=sys.stderr)
+        return 2
+    cmds = commands(paths or changed())
+    bad = 0
+    for c in cmds:
+        if only_list:
+            print(c)
+            continue
+        r = subprocess.run(c, shell=True, cwd=ROOT, capture_output=True, text=True)
+        print(("ok   " if r.returncode == 0 else "FAIL ") + c)
+        if r.returncode != 0:
+            bad += 1
+            for l in (r.stdout + r.stderr).splitlines():
+                if l.startswith("FAIL") or "out:" in l:
+                    print("       " + l[:200])
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

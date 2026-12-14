@@ -30,7 +30,7 @@ How the setup works today, in five points:
   Never edit an old decision to change it; write a new one that supersedes it.
 - `plans/` -- Plans for scripts and features, written before building them.
 - `howto/` -- Short, task-focused guides.
-- `rca/` -- Root cause analysis per bug fix (required by tools/ship).
+- `rca/` -- Root cause analysis per bug fix (tools/ship, which checked it, is retired: 0056).
 - `lessons.md` -- Training manual: reusable patterns and gotchas.
 - `lessons/` -- New lessons, one file each (no shared append point).
 - `inventory/` -- What we own (projects) and what we trust (dependencies).
@@ -134,6 +134,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0055 Sell setup plus training; no hosting (#235)](decisions/0055-sell-setup-plus-training.md) -- proposed
 - [0057 gsu per worker: one run, one account, one lock (#291)](decisions/0057-gsu-per-worker.md) -- proposed
 - [0058 one shellcheck version: CI pinned to the server's EPEL release (#329)](decisions/0058-one-shellcheck-version.md)
+- [0056 Retire tools/ship; PRs only (#287)](decisions/0056-retire-tools-ship.md) -- accepted
 
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
