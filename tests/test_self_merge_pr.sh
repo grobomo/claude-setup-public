@@ -39,6 +39,7 @@ cat >"$T/tools/review-worker-pr" <<EOF
 #!/bin/bash
 echo "\$* REPO=\$REPO" >"$T/review.args"
 cat "$T/review.out"
+[ -f "$T/review.err" ] && cat "$T/review.err" >&2
 exit \$(cat "$T/review.rc")
 EOF
 cat >"$T/bin/gh" <<EOF
@@ -65,7 +66,7 @@ reset() {
   echo 0 >"$T/checks.rc"
   echo '[[{"filename":"tools/new-tool"},{"filename":"wiki/x.md"}]]' >"$T/files.json"
   printf 'verdict: no-blocking-findings\nfile: /r/pr-12-%s.md\n' "${H:0:12}" >"$T/review.out"
-  echo 0 >"$T/review.rc"
+  echo 0 >"$T/review.rc"; rm -f "$T/review.err"
   echo 0 >"$T/merge.rc"
 }
 # go ARGS: run, keep output in $out and exit code in $rc
@@ -147,6 +148,10 @@ reset; printf 'verdict: needs-main-review\nfile: /r/pr-12-%s.md\n' "${H:0:12}" >
 t "needs-main-review: exit 1" '[ $rc = 1 ] && ! merged'
 reset; echo 2 >"$T/review.rc"; go 12
 t "review failed: exit 2" '[ $rc = 2 ] && ! merged'
+reset; echo 2 >"$T/review.rc"; printf 'a\nb\nc\nclaude timed out\n' >"$T/review.err"; go 12
+t "#392 rc 2: stderr tail shown" 'grep -q "rc 2): b | c | claude timed out" <<<"$out" && ! grep -q "a |" <<<"$out"'
+reset; echo 2 >"$T/review.rc"; go 12
+t "#392 rc 2, silent: says no stderr" 'grep -q "(no stderr)" <<<"$out"'
 reset; echo 3 >"$T/review.rc"; go 12
 t "review refused: exit 2" '[ $rc = 2 ] && ! merged'
 reset; printf 'verdict: no-blocking-findings\nfile: /r/pr-12-aaaaaaaaaaaa.md\n' >"$T/review.out"; go 12
