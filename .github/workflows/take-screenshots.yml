@@ -28,6 +28,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/req.txt"
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - run: google-chrome --version
+      - run: tools/install-shellcheck "$RUNNER_TEMP/sc" && echo "$RUNNER_TEMP/sc" >> "$GITHUB_PATH"  # #329 pin
       - run: shellcheck modules/comms-app/tests/take-screenshots.sh
       - run: bash modules/comms-app/tests/take-screenshots.sh "$RUNNER_TEMP/shots"
       - if: always()
