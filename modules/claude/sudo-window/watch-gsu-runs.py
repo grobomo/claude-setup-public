@@ -86,6 +86,16 @@ def plan_info(path):
     return " | ".join(heads) or "(no title)", " ".join(nums)
 
 
+def sec(*args):
+    """#430: tell the secretary (pending step list, wake). Never raises:
+    the log watch must work without it."""
+    try:
+        r = subprocess.run([SEC, *args], capture_output=True, text=True)
+        return r.returncode == 0
+    except OSError:
+        return False
+
+
 def post_ok(run, d, lines, seen):
     """#231: a finished run with no failure -> one short note on each
     issue its plan names. A per-issue mark ("RUN#N") in the seen file
@@ -136,14 +146,17 @@ def main():
                 age = 0
             if age > STALE and not gsu_running():
                 bad = f"no result: no audit and the log unchanged for {int(age // 60)} min (killed or closed?)"
+        title, issues = plan_info(os.path.join(d, "plan.md"))
         if not bad:
-            if done and not post_ok(run, d, lines, seen):
+            if not done:  # #430: still running: one pending step
+                sec("gsu-run", run, *issues.split())
+                continue
+            if not post_ok(run, d, lines, seen):
                 rc = 1
                 continue
-            if done:
-                seen.add(run)
+            sec("gsu-done", run, "ok", *issues.split())
+            seen.add(run)
             continue
-        title, issues = plan_info(os.path.join(d, "plan.md"))
         body = (f"A gsu run FAILED: {bad}.\nRun: {d}\nPlan: {title}\n"
                 f"Issue: {issues or 'unknown: ask the user'}\n"
                 "Write the next round's sudo plan (fix + check), post it on the issue "
@@ -156,6 +169,7 @@ def main():
             rc = 1
             continue
         print(r.stdout.strip())
+        sec("gsu-done", run, "failed", *issues.split())
         seen.add(run)
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE + ".tmp", "w") as f:

@@ -33,3 +33,16 @@ Choice:
 Not done here (follow-ups): waking the owner worker instead of the manager; a faster wake than the secretary's 2-min quiet rule (worst case about 6 min from finish to wake, the comment on the card comes first).
 
 Tests: `tests/test_secretary_runs.sh` R13-R19.
+
+## #430: pending steps list, gsu runs, wake without the quiet rule (step 2 of #424)
+Ask (#430): track gsu runs like deploy runs; one list of pending steps; wake whoever waits when one ends, skipping the 2-min quiet rule.
+
+Choice (smallest design on what exists):
+- gsu runs are rows in the same `runs` table (run_repo `gsu`, run id = the digits of the folder name). `watch-gsu-runs.py` (already polls the logs each minute) calls `secretary gsu-run RUN #N` while a run is unfinished and `secretary gsu-done RUN ok|failed #N` at the end. Both are idempotent. `check_runs` ignores gsu rows (no GitHub call) except to expire them after 7 days.
+- `secretary pending` prints the list (deploy and gsu, with the card). `secretary status` gains `steps N, urgent M` (before `stale marks`, so old parsers still match).
+- Finish: gsu ok adds a `run` item on the card (deploy runs already do); a failed gsu run keeps its `gsu-fail` item. `urgent` counts ready `run` and `gsu-fail` items not held for a worker; `wake-idle-claude.sh` wakes at once when urgent > 0 (no 2-min quiet wait, no 5-min cap). The manager reads it through `next`.
+- Owner worker: a `run` item on a routed card is held for its worker and handed over by `secretary answers WORKER` (existing #295 path). That already carries the finish to the worker; this PR adds no new worker wake.
+
+Not done (split): the list in the app or status line (reads `secretary pending`); a push wake for the worker (today it reads answers at its next turn).
+
+Undo: revert the commit; gsu rows in `runs` are harmless.

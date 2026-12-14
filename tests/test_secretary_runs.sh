@@ -103,5 +103,27 @@ lst 52 queued
 RUN_DISCOVER_MIN=0 $S collect >/dev/null 2>&1
 check "R20 RUN_DISCOVER_MIN=0: no discovery" '! rows | grep -q "^52 "'
 
+# #430: gsu runs are pending steps; the finish wakes without the quiet rule
+pend() { $S pending 2>&1; }
+$S gsu-run 20261209-120000 '#8' '#9' >/dev/null 2>&1; $S gsu-run 20261209-120000 '#8' >/dev/null 2>&1
+echo waiting > "$RUN"; $S watch-run o/pub 60 '#9' >/dev/null 2>&1
+out=$(pend)
+check "G1 pending lists gsu (once) and deploy runs" '[ "$(echo "$out" | grep -c "^gsu 20261209-120000 running -> o/r#8")" = 1 ] && echo "$out" | grep -q "^deploy o/pub run 60 waiting -> o/r#9"'
+$S collect >/dev/null 2>&1
+check "G2 collect leaves a gsu row open" 'pend | grep -q "^gsu "'
+u0=$($S status | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')
+out=$($S status); check "G3 status counts steps" 'echo "$out" | grep -q "steps [1-9][0-9]*, urgent"'
+$S gsu-done 20261209-120000 ok >/dev/null 2>&1; $S gsu-done 20261209-120000 ok >/dev/null 2>&1
+out=$(items)
+check "G4 gsu ok: one item on card 8, step gone" '[ "$(echo "$out" | grep -c "gsu run 20261209-120000 finished: ok")" = 1 ] && ! pend | grep -q "^gsu "'
+u1=$($S status | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')
+check "G5 the finish is urgent (wake skips the quiet rule)" '[ "$u1" = $((u0 + 1)) ]'
+$S gsu-run 20261210-120000 '#8' >/dev/null 2>&1; $S gsu-done 20261210-120000 failed >/dev/null 2>&1
+out=$(items)
+check "G6 gsu failed: no extra item (gsu-fail has its own), step gone" '! echo "$out" | grep -q 20261210 && ! pend | grep -q "^gsu "'
+out=$($S gsu-run bad 2>&1); check "G7 bad run name refused" '[ $? -ne 0 ] || echo "$out" | grep -q usage'
+out=$($S gsu-done 20261209-120000 maybe 2>&1)
+check "G8 gsu-done needs ok|failed" 'echo "$out" | grep -q usage'
+
 echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
