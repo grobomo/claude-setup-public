@@ -1,15 +1,13 @@
 #!/bin/sh
 # #227: user-facing text says "gsu run", not "sudo window".
-# Allowed: history (decisions, plans, lessons, their index
-# lines) and root-installed scripts (phase 2, need a gsu run).
+# Allowed: history only (decisions, plans, lessons, their
+# index lines). Names of files and paths are a later phase.
 set -u
 R="${REPO_ROOT:-$(cd "$(dirname "$0")/../../../.." && pwd)}"
 cd "$R" || exit 1
 ALLOW='^wiki/(decisions|plans)/|^wiki/lessons\.md:'
 ALLOW="$ALLOW|^wiki/README\.md:.*\]\((decisions|plans)/"
-P2='^modules/claude/sudo-window/claude-sudo-window\.sh:'
-P2="$P2|^modules/system/maintenance/[a-z-]+\.sh:"
-ALLOW="$ALLOW|$P2|/tests/test_gsu_wording\.sh:"
+ALLOW="$ALLOW|/tests/test_gsu_wording\.sh:"
 pass=0 fail=0
 ok() { echo "PASS  $1"; pass=$((pass+1)); }
 no() { echo "FAIL  $1"; echo "$2"; fail=$((fail+1)); }
