@@ -48,10 +48,25 @@ out=$($S say '#9' 2>&1)
 check "text is required" '[ $? -eq 2 ]'
 out=$($S say '#9' -F "$T/missing" 2>&1)
 check "missing -F file is refused" '[ $? -ne 0 ] && [ "$(rows 9 o/r)" = 3 ]'
-out=$($S say '#9' --no-ask -F "$T/body" 2>&1)
-check "F1 flag after #N refused, nothing queued (#406)" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 3 ]'
+printf 'is it fine?\n' > "$T/q"; : > "$POSTS"
+out=$($S say '#9' --no-ask -F "$T/q" 2>&1); rc=$?
+check "F1 flags after #N accepted (#419)" '[ $rc -eq 0 ] && [ "$(rows 9 o/r)" = 4 ]'
+out=$($S say --no-ask '#9' -F "$T/q" 2>&1)
+check "F1b flags before #N still work" '[ $? -eq 0 ] && [ "$(rows 9 o/r)" = 5 ]'
+out=$($S say '#9' --as L2 --no-ask -F "$T/q" 2>&1); $S relay >/dev/null 2>&1
+check "F1c --as and --no-ask after #N, any order (#419)" 'grep -qF "[L2] is it fine?" "$POSTS"'
+out=$($S say '#9' --no-ask "plain text?" 2>&1)
+check "F1d --no-ask then inline text" '[ $? -eq 0 ] && [ "$(rows 9 o/r)" = 7 ]'
+out=$($S say '#9' --as nobody "x" 2>&1)
+check "F1e bad --as after #N refused" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 7 ]'
+out=$($S say '#9' --bogus "x" 2>&1)
+check "F1f unknown flag refused, nothing queued" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 7 ]'
+out=$($S say '#9' "/tmp/body.md" 2>&1)
+check "F1g body that is only a file path refused (#419)" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 7 ]'
+out=$($S say '#9' "see /tmp/body.md for it" 2>&1)
+check "F1h path inside a sentence is fine" '[ $? -eq 0 ]'
 out=$($S say '#9' -F "$T/body" extra 2>&1)
-check "F2 -F with extra words refused (#406)" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 3 ]'
+check "F2 -F with extra words refused (#406)" '[ $? -eq 2 ] && [ "$(rows 9 o/r)" = 8 ]'
 
 # #159: bare repo paths become links to LINK_REPO (public repo)
 export LINK_REPO=O/P; : > "$POSTS"
@@ -170,12 +185,22 @@ item k5 52 hello 2099-01-01T00:00:00Z
 id=$($S next 2>&1 | sed -n "s/^ITEM \([0-9]*\).*/\1/p")
 $S 'done' "$id" 'Shall I start?' >/dev/null 2>&1; rc=$?
 check "A9 done with a bare question refused, item open (#272)" "[ $rc -eq 2 ]"' && [ "$(rows 52 o/r)" = 0 ] && $S next 2>&1 | grep -q "^ITEM $id"'
+$S 'done' "$id" '/tmp/body.md' >/dev/null 2>&1; rc=$?
+check "A9b done with only a file path refused, item open (#419)" "[ $rc -eq 2 ]"' && $S next 2>&1 | grep -q "^ITEM $id"'
 o1=$($S 'done' "$id" --no-ask --react eyes 'x?' 2>&1)
 o2=$($S 'done' "$id" --react eyes --no-ask 'x?' 2>&1)
 out="$o1 / $o2"
 check "A10a --no-ask before/after --react is parsed (#272)" '[[ "$o1" == *"no GitHub comment"* && "$o2" == *"no GitHub comment"* ]]'
 $S 'done' "$id" --no-ask 'Rhetorical, right?' >/dev/null 2>&1
 check "A10b done --no-ask posts it (#272)" '[ "$(rows 52 o/r)" = 1 ]'
+# #419: `done ID -F FILE --no-ask` (flag after the file)
+item k7 54 hi 2099-01-01T00:00:00Z
+id=$($S next 2>&1 | sed -n "s/^ITEM \([0-9]*\).*/\1/p")
+printf 'Is it fine, though?\n' > "$T/dq"
+$S 'done' "$id" -F "$T/dq" >/dev/null 2>&1; rc=$?
+check "A11a done -F with a question, no flag: refused, open (#419)" "[ $rc -eq 2 ]"' && [ "$(rows 54 o/r)" = 0 ] && $S next 2>&1 | grep -q "^ITEM $id"'
+$S 'done' "$id" -F "$T/dq" --no-ask >/dev/null 2>&1; rc=$?
+check "A11b done -F FILE --no-ask closes and queues the file text (#419)" "[ $rc -eq 0 ]"' && [ "$(rows 54 o/r)" = 1 ] && ! $S next 2>&1 | grep -q "^ITEM $id" && $S relay >/dev/null 2>&1 && grep -qF "[claude] Is it fine, though?" "$POSTS"'
 # ask -> note -> ask: the newest comment still has buttons (#272)
 pickq() { python3 -I -c 'import sqlite3,sys; sys.path.insert(0,sys.argv[3]); import ask_rules as a; c=sqlite3.connect(sys.argv[1]); b=[r[0] for r in c.execute("SELECT body FROM outbox WHERE issue=? ORDER BY id DESC",(int(sys.argv[2]),))]; p=a.pick(b); print(p.state, "|".join(p.buttons))' "$SECRETARY_DB" "$1" "$ROOT/modules/comms-app"; }
 $S say '#53' 'Deploy now? <!-- ask: deploy now|hold -->' >/dev/null 2>&1
