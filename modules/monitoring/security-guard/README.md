@@ -24,7 +24,19 @@ $P baseline --approved URL
 ## Manifest
 `manifest.json`: entries with `name`, `path` or `cmd`, a `filter` (raw, sorted, grep:REGEX, block:REGEX, settings, ports), `show`, `ok_rc`, `needs_root` (skipped until phase 3).
 
-## Tests
-`bash tests/test_check_security_drift.sh` (31 checks, no network).
+## Run it every 15 minutes
+`run-security-guard.{service,timer}` run `check --chats ...` every 15 min as a user timer. `install-security-guard.sh ANCHOR OWNER/REPO#N` writes `~/.config/claude-setup/security-guard.env` (mode 600: the anchor and the report target), copies the units and enables the timer. It refuses unless the saved baseline hashes to ANCHOR, so a baseline nobody approved cannot be installed by mistake. Run it only after the user approved the baseline (2FA, #249). Findings make the unit fail on purpose (exit 1): `systemctl --user --failed` shows it.
+```
+cd modules/monitoring/security-guard
+sh install-security-guard.sh \
+  ANCHOR OWNER/REPO#N
+```
+Undo: `systemctl --user disable --now run-security-guard.timer`, then delete the env file.
 
-Status: scripts and tests only. Comment feeds (GitHub issue comments) are not scanned yet. Timer and baseline: next, after the user's approval.
+## Heartbeat
+Every run writes `last-run` (time and finding count). The health check `security-guard` (`health-checks/checks/check-security-guard-heartbeat.sh`, every 15 min, P1 card on failure) fails when it is older than 1 h or missing, so a stopped guard is not silent. Before install (no env file) it passes.
+
+## Tests
+`bash tests/test_check_security_drift.sh` (31 checks) and `bash tests/test_install_and_heartbeat.sh` (20 checks: installer, units, heartbeat). No network.
+
+Status: scripts, tests, timer units and heartbeat. Not installed yet: needs the user's baseline approval. Open: comment feeds (GitHub issue comments) are not scanned; phase 1b entries; phase 3 root scan.

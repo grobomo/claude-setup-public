@@ -45,7 +45,8 @@ chat that tries to move a security boundary without 2FA approval
    never raw chat or secret values. One summary comment per run
    max, marked as data, rate-limited.
 7. Heartbeat: each run writes a time; the existing health checks
-   alert if it is older than 1 h.
+   alert if it is older than 1 h. BUILT (#258 PR: check
+   security-guard in health-checks, user timer, installer).
 8. Response: flag only. No auto-revert (a wrong baseline would do
    harm); revisit only after root-owned guard + 2FA.
 
