@@ -43,7 +43,8 @@ j = lambda n, p, s, f, r="success": dict(job=n, scope="user", period=p, secs=s, 
 print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), dict(j("<b>x", "daily 07:00", 86400, False), why="Back up <cfg>")], "missing": ["ghost.timer"]}))
 C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
-TP=${TEST_PORT:-18089}  # #234: another worker may hold 18089
+. "$(dirname "$0")/lib/free_port.sh"
+TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
 export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu
 # #250: the Stop all tool is a fake that logs its argv
@@ -586,14 +587,14 @@ out=$(curl -s $U/api/issue/10)
 check "7 user's issue body still user side" 'echo "$out" | python3 -c "import json,sys; assert json.load(sys.stdin)[\"comments\"][0][\"who\"]==\"user\""'
 out=$(curl -s -D - -o /dev/null $U/)
 check "8 CSP header self-only" '[[ "$out" == *"script-src '"'"'self'"'"'"* ]]'
-out=$(BIND=0.0.0.0 PORT=18090 python3 -I "$S" 2>&1); rc=$?
+out=$(BIND=0.0.0.0 PORT=$(free_port) python3 -I "$S" 2>&1); rc=$?
 check "9 refuses to listen on all addresses" '[ $rc -eq 2 ]'
 tok() { curl -s "$1/" | grep -o 'data-token="[^"]*"' | head -1; }
-T1=$(tok $U); PORT=18091 python3 -I "$S" > "$T/log2" 2>&1 & P2=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:18091/ && break; sleep 0.3; done
-T2=$(tok http://127.0.0.1:18091); rm -f "$POSTED"
+P2PORT=$(free_port); T1=$(tok $U); PORT=$P2PORT python3 -I "$S" > "$T/log2" 2>&1 & P2=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:$P2PORT/ && break; sleep 0.3; done
+T2=$(tok http://127.0.0.1:$P2PORT); rm -f "$POSTED"
 # #134: a fresh server (field id not learned yet) still sets the field
-out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"title\":\"fresh\",\"prio\":\"P2\",\"project\":\"project:beta\",\"token\":\"$TOK\"}" http://127.0.0.1:18091/api/new); kill $P2
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"title\":\"fresh\",\"prio\":\"P2\",\"project\":\"project:beta\",\"token\":\"$TOK\"}" http://127.0.0.1:$P2PORT/api/new); kill $P2
 check "N6c fresh server learns the field id, sets P2 (#134)" '[ "$out" = 200 ] && grep "issues/99/issue-field-values" "$POSTED" | grep -q "field_id\]=51030419\".*value\]=P2\""'
 check "S1 page token survives a restart (private file, 600)" '[ -n "$T1" ] && [ "$T1" = "$T2" ] && [ "$(stat -c %a "$T/st/comms-app-token")" = 600 ]'
 out=$(curl -s $U/app.js)

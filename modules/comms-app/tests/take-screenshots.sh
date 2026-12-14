@@ -7,6 +7,8 @@
 set -u
 OUT=${1:?usage: $0 OUT_DIR}
 H=$(cd "$(dirname "$0")" && pwd)
+. "$H/lib/free_port.sh"
+TP=${TEST_PORT:-$(free_port)}  # #271
 T=$(mktemp -d); PID=""
 trap 'kill $PID 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 cp "$H/fake-gh.py" "$T/gh"; chmod +x "$T/gh"; mkdir -p "$T/st" "$OUT"
@@ -59,9 +61,9 @@ printf '%s\n' '#!/bin/sh' "echo 'raw screen: clean'" \
 chmod +x "$T/lookup"; export LOOKUP_BIN=$T/lookup
 # #238: names fail closed; the browser is a named device
 export COMMS_PEOPLE=127.0.0.1=user1 WG_PEOPLE_FILE=$T/no-wg
-export BIND=127.0.0.1 PORT=18090 CLAUDE_BIN=/bin/false SECRETARY=/bin/false
+export BIND=127.0.0.1 PORT=$TP CLAUDE_BIN=/bin/false SECRETARY=/bin/false
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!
-for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:18090/ && break; sleep 0.3; done
-python3 -I "$H/take-screenshots.py" http://127.0.0.1:18090 "$OUT"; rc=$?
+for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:$TP/ && break; sleep 0.3; done
+python3 -I "$H/take-screenshots.py" http://127.0.0.1:$TP "$OUT"; rc=$?
 [ $rc = 0 ] || { echo "server log:"; cat "$T/log"; }
 exit $rc
