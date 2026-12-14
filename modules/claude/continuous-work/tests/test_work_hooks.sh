@@ -138,6 +138,22 @@ hbu 1200 312; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5u4 heartbeat >15 min old: ignored" '[[ "$out" != *"block"* ]]'
 printf '{"time":%s,"workers":{},"review":[],"untriaged":"junk"}' "$(date +%s)" > "$HB"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5u5 malformed untriaged key: fail open" '[[ "$out" != *"block"* ]]'
+# #403: starved workers (heartbeat key "starved")
+hbs() { # AGE-SECONDS WORKER...: heartbeat listing starved workers
+  python3 -I -c 'import json,sys,time
+t=int(time.time())-int(sys.argv[2])
+u=[{"worker":w,"since":t-400} for w in sys.argv[3:]]
+json.dump({"time":t,"workers":{},"review":[],"untriaged":[],"starved":u},open(sys.argv[1],"w"))' "$HB" "$@"; }
+hbs 30 claude4; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5v1 starved worker: WAITING blocked, worker named, fix said (#403)" '[[ "$out" == *"\"block\""* && "$out" == *"claude4 starved"* && "$out" == *"queue worker-ok cards or split one"* ]]'
+out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5v2 not once-only: still blocked" '[[ "$out" == *"claude4 starved"* ]]'
+hbs 30; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5v3 worker busy again (list empty): allowed" '[[ "$out" != *"block"* ]]'
+hbs 1200 claude4; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5v4 heartbeat >15 min old: ignored" '[[ "$out" != *"block"* ]]'
+printf '{"time":%s,"starved":"junk"}' "$(date +%s)" > "$HB"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5v5 malformed starved key: fail open" '[[ "$out" != *"block"* ]]'
 rm -f "$HB" "$STATE_DIR/review-block-asked"
 check "5x stops never list the board live (GraphQL budget)" '! grep -qs "^list|" "$T/board.log"'
 echo "#9 [Now] untouched 5 days: x" > "$STATE_DIR/board-lint.txt"

@@ -212,6 +212,12 @@ check "R3 no PRs waiting: no wake" '[ -f "$IDLE" ] && [ "$(rc_n)" = "$n" ]'
 hb 10 cap "$(pr 60)"; out=$(sh "$S" 2>&1); sleep 1
 check "R4 worker at review cap: wakes at once (no grace)" 'typed | grep -qF "at review cap: w1" && [ ! -f "$IDLE" ]'
 n=$(rc_n)
+# #403: a starved worker wakes the manager at once
+echo "WAITING: x" > "$IDLE"; now=$(date +%s)
+printf '{"time": %s, "workers": {}, "review": [], "starved": [{"worker": "w9", "since": 1}]}' "$now" > "$HB"
+out=$(sh "$S" 2>&1); sleep 1
+check "R4s starved worker: wakes, names it" 'typed | grep -qF "w9 starved: queue worker-ok cards or split one" && [ ! -f "$IDLE" ]'
+n=$(rc_n)
 echo "WAITING: x" > "$IDLE"; hb 3600 busy "$(pr 7200)"
 out=$(sh "$S" 2>&1); sleep 1
 check "R5 heartbeat 1 h old (router stopped): no wake" '[ -f "$IDLE" ] && [ "$(rc_n)" = "$n" ]'

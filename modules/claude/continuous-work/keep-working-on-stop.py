@@ -24,6 +24,8 @@ list the router writes into router-heartbeat.json.
 #343: a WAITING stop is also blocked while a Queued P0-P2 card has no
 worker-ok and no owner for 10+ min: the router lists them as
 "untriaged" in the heartbeat (the workers skip such cards).
+#403: it is also blocked while a worker idles with no worker-ok card for
+5+ min: the heartbeat key "starved".
 On an allowed WAITING stop it writes state/claude-idle (for the wake
 timer). Board cards are moved by Claude per task (user, 2026-12-07:
 one card per task, not one renamed "Doing now" card).
@@ -402,11 +404,16 @@ UNTRIAGED_REASON = ("{} urgent Queued card(s) wait untriaged: workers skip them 
                     "plus a comment why).")
 
 
-def untriaged_waiting():
-    """#343: [{card, prio}] from the router heartbeat key "untriaged"
+STARVED_REASON = ("{} starved (idle, no worker-ok card for 5+ min) (#403): "
+                  "queue worker-ok cards or split one (gh issue edit N "
+                  "--add-label worker-ok).")
+
+
+def untriaged_waiting(key="untriaged"):
+    """#343: [dict] from the router heartbeat key "untriaged"
     (P0-P2, Queued, no worker-ok, no owner, 10+ min). Not once-only: it
     blocks while the cards stay so. Stale (> REVIEW_HB_MAX_MIN) or
-    missing heartbeat: []."""
+    missing heartbeat: []. #403: key "starved" gives [{worker, since}]."""
     st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
     p = os.environ.get("ROUTE_HEARTBEAT", os.path.join(st, "router-heartbeat.json"))
     try:
@@ -414,7 +421,9 @@ def untriaged_waiting():
             d = json.load(f)
         if time.time() - d.get("time", 0) > 60 * int(os.environ.get("REVIEW_HB_MAX_MIN", "15") or 15):
             return []
-        return [x for x in d.get("untriaged") or [] if isinstance(x, dict) and x.get("card")]
+        name = "worker" if key == "starved" else "card"
+        v = d.get(key)
+        return [x for x in v if isinstance(x, dict) and x.get(name)] if isinstance(v, list) else []
     except (OSError, ValueError, AttributeError):
         return []
 
@@ -557,6 +566,12 @@ def main():
                 lst = "\n".join(f"#{x['card']} P{x.get('prio', 1)}" for x in ut[:10])
                 print(json.dumps({"decision": "block",
                                   "reason": UNTRIAGED_REASON.format(len(ut), lst)}))
+                return 0
+            sv = untriaged_waiting("starved")
+            if sv:
+                log(f"{sid} block: WAITING with {len(sv)} starved worker(s)")
+                print(json.dumps({"decision": "block", "reason": STARVED_REASON.format(
+                    " ".join(x["worker"] for x in sv[:10]))}))
                 return 0
             rv = reviews_waiting(sid)
             if rv:
