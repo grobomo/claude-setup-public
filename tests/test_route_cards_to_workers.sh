@@ -64,7 +64,13 @@ echo "act $*" >>"$RT/log"
 [ -e "$RT/actfail-$1" ] && { echo refused >&2; exit 1; }
 exit 0
 EOF
+# #437: `secretary held WORKER`: card numbers from $RT/held (none: no file)
+cat >"$T/bin/secretary" <<'XEOF'
+#!/bin/bash
+cat "$RT/held" 2>/dev/null; exit 0
+XEOF
 chmod +x "$T"/bin/*
+export ROUTE_SECRETARY_CMD=$T/bin/secretary
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
@@ -965,6 +971,37 @@ revrows; echo "sensitive: sudo" >"$T/out/9.hint"; r
 chk "HX8 hinted PR 19 reviewed before PR 12" '[ "$(grep "^review" "$T/log" | tr "\n" ,)" = "review 19,review 12," ]'
 revrows; r
 chk "HX9 no hint file: card order" '[ "$(grep "^review" "$T/log" | tr "\n" ,)" = "review 12,review 19," ]'
+
+# W: wake the owner when a step finishes (#437)
+wk() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+print(" ".join(str(r[0]) for r in c.execute("select card from wakes")))' "$T/routes.db"; }
+review ""; rm -f "$T/held"; r
+chk "W1 no held item -> no wake run" '[[ $LOG != *"--wake"* ]] && [ "$(rows)" = "5:claude2:review" ]'
+review ""; echo 5 >"$T/held"; r
+chk "W2 held run item, green PR -> wake run at once (same tick)" '[[ $LOG == *"start claude2 5 --wake u12"* ]] && [ "$(rows)" = "5:claude2:running" ] && [ "$(wk)" = 5 ]'
+chk "W3 wake run: card to Now + status line" '[[ $LOG == *"act now 5 claude2"* && $LOG == *"act status 5 claude2"* ]]'
+rm -rf "$T/proc/45"; : >"$T/log"; r
+chk "W4 wake run ends, PR open -> back to review, no second wake < 10 min" '[ "$(rows)" = "5:claude2:review" ] && [[ $LOG != *"--wake"* ]]'
+r
+chk "W4b next tick, still held, < 10 min -> no second wake (gap)" '[[ $LOG != *"--wake"* ]] && [ "$(rows)" = "5:claude2:review" ]'
+sql "update wakes set last=last-700"; : >"$T/log"; r
+chk "W5 10 min later, still held -> wake again" '[[ $LOG == *"--wake u12"* ]]'
+review ""; echo 9 >"$T/held"; r
+chk "W6 item held for another card -> no wake" '[[ $LOG != *"--wake"* ]]'
+review ""; echo 5 >"$T/held"; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
+chk "W7 limits high -> no wake, no row change" '[[ $OUT == *"not waking now"* && $LOG != *"--wake"* ]] && [ -z "$(wk)" ]'
+review ""; echo 5 >"$T/held"; : >"$T/stop-mid"; r; rm -f "$T/stop-mid" "$T/state/STOP-ALL"
+chk "W8 STOP-ALL mid-run -> no wake" '[[ $LOG != *"--wake"* ]] && [ -z "$(wk)" ]'
+review ""; echo 5 >"$T/held"; r --dry-run
+chk "W9 dry-run -> would start, nothing done" '[[ $OUT == *"would start a wake run"* ]] && [[ $LOG != *"start "* ]] && [ -z "$(wk)" ] && [ "$(rows)" = "5:claude2:review" ]'
+review ""; echo 5 >"$T/held"; touch "$T/start-fails"; r; rm -f "$T/start-fails"
+chk "W10 wake start fails -> row stays review" '[[ $OUT == *"wake start failed"* ]] && [ "$(rows)" = "5:claude2:review" ]'
+review "ci: build"; echo 5 >"$T/held"; r
+chk "W11 red PR: the fix run wins, not a wake" '[[ $LOG == *"--fix u12"* && $LOG != *"--wake"* ]]'
+review ""; echo 5 >"$T/held"; sql "insert into routes(card,worker,state,started,pid,pr) values(9,'claude2','running',1,0,'')"; r
+chk "W12 worker busy on another card -> no 2nd process" '[[ $OUT == *"worker busy"* && $LOG != *"--wake"* ]]'
+rm -f "$T/held"
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

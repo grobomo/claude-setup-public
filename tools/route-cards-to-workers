@@ -43,7 +43,12 @@ exits quietly, flock):
      --fix PR_URL, row back to running. At most 2 per PR; a new
      one only when the PR head changed since the last fix start
      or 10 min passed; never when limits are high or STOP-ALL is
-     set. After 2: one note on the card. A fix run that ends with
+     set. After 2: one note on the card.
+     #437: a review row whose PR needs no fix, while `secretary
+     held WORKER` lists the card (a gsu/deploy step finished and
+     its run item is held for the worker) -> a wake run:
+     route-start WORKER CARD --wake PR_URL, at most one per 10 min
+     per card, same gates as a fix run. A fix run that ends with
      the PR closed or merged frees the row (not a failure).
 2. If the 5-hour or weekly limit is high, stop here (retry later).
 3. Each worker with no running row and fewer than
@@ -166,6 +171,7 @@ LABEL = "worker-ok"
 MAX_FAILS = 2
 MAX_FIXES = 2  # fix runs per PR (step 3a)
 FIX_GAP = 600  # same head: wait this long before another fix run
+WAKE_GAP = 600  # #437: a wake run for the same card: at most one per this long
 REVIEW_GAP = 3600  # automatic review tries per card (step 3b)
 LIMIT_FRESH = 3600  # older limit rows are ignored
 PENDING_S = 120  # a remote start with no answer: wait this long for it to show
@@ -358,6 +364,8 @@ def db():
         c.execute("ALTER TABLE reviews ADD COLUMN posted_at INTEGER")  # #432
     # #312: since when a worker PR waits for the manager's review
     c.execute("CREATE TABLE IF NOT EXISTS waits(pr TEXT PRIMARY KEY, since INTEGER)")
+    # #437: last wake run per card (a finished step handed to its worker)
+    c.execute("CREATE TABLE IF NOT EXISTS wakes(card INTEGER PRIMARY KEY, last INTEGER)")
     # #333: merged PRs a start was already skipped for (flagged once)
     c.execute("CREATE TABLE IF NOT EXISTS done(card INTEGER, pr TEXT, PRIMARY KEY(card, pr))")
     cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
@@ -620,6 +628,7 @@ class Router:
         self.adopted = set()  # open PR found: review row, not a failed start
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
         self.waiting = []  # #312: worker PRs waiting for my review
+        self.heldc = {}  # #437: worker -> cards with a held run item
 
     def act(self, *a):
         print("  " + ("would " if self.dry else "") + " ".join(map(str, a)))
@@ -726,11 +735,11 @@ class Router:
         if alive(pid, st) and not self.dry:
             run(env("ROUTE_STOP_CMD", os.path.join(HERE, "route-stop")), worker, card, pid, st)
 
-    def launch(self, w, n, fix=None):
+    def launch(self, w, n, fix=None, mode="--fix"):
         """Start the worker on card n: (pid, start time). Remote: the
         prompt is built here (route-start, ROUTE_PROMPT_ONLY=1: checks and
         hint as ever, no process) and piped to worker-ctl start."""
-        extra = ["--fix", fix] if fix else []
+        extra = [mode, fix] if fix else []
         cmd = env("ROUTE_START_CMD", os.path.join(HERE, "route-start"))
         h = self.where(w)
         if not h:
@@ -912,6 +921,12 @@ class Router:
                 if open_prs is None:
                     continue
                 mine = next((p for p in open_prs if p.get("url") == pr), None)
+                if (mine and not (mine.get("fix") or mine.get("changes"))
+                        and card in self.held(worker)):
+                    # #437: a gsu/deploy step finished on this card: its
+                    # worker reads it now, not at a turn that never comes
+                    if self.wake(card, worker, mine, now, x):
+                        continue
                 if mine and (mine.get("fix") or mine.get("changes")):
                     # #344: a change the manager asked for after the
                     # last commit is the worker's turn: a fix run,
@@ -1004,6 +1019,57 @@ class Router:
                        " WHERE card=?", (now, pid, st, card))
         self.act("now", card, worker)
         self.act("status", card, worker)
+
+    def held(self, worker):
+        """#437: cards with a run item held for worker (secretary held).
+        Any failure: nothing held, the item falls back to me (#295)."""
+        sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
+        if not sec:
+            return set()
+        if worker not in self.heldc:
+            try:
+                out = run(sec, "held", worker)
+                self.heldc[worker] = {int(t) for t in out.split() if t.isdigit()}
+            except (RuntimeError, subprocess.SubprocessError, OSError):
+                self.heldc[worker] = set()
+        return self.heldc[worker]
+
+    def wake(self, card, worker, p, now, x=None):
+        """#437: start a wake run for the owner worker of card, whose
+        run ended (review row) while a run item waits for it. Same
+        gates as a fix run. True if started."""
+        last = (self.c.execute("SELECT last FROM wakes WHERE card=?", (card,)).fetchone() or [0])[0]
+        if now - last < WAKE_GAP:
+            return False
+        if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
+                          (worker,)).fetchone():
+            print(f"#{card} {worker}: step finished; worker busy, next run")
+            return False
+        if not self.room(worker):
+            print(f"#{card} {worker}: step finished; {self.where(worker)} down or full, next run")
+            return False
+        why = limits_high(now)
+        if why or os.path.exists(stop_file()) or worker_stopped(worker):
+            print(f"#{card} {worker}: step finished; not waking now ({why or 'stopped'})")
+            return False
+        print(f"#{card} {worker}: step finished -> wake run (#437)")
+        if self.dry:
+            print("  would start a wake run")
+            return True
+        self.c.execute("INSERT OR REPLACE INTO wakes VALUES(?,?)", (card, now))
+        try:
+            pid, st = self.launch(worker, card, p["url"], "--wake")
+        except HostDown as e:
+            print(f"#{card}: wake start unanswered ({e}); waiting for status")
+            pid = st = 0
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            print(f"#{card}: wake start failed: {e}")
+            return False
+        self.c.execute("UPDATE routes SET state='running', started=?, miss=0, pid=?, st=?"
+                       " WHERE card=?", (now, pid, st, card))
+        self.act("now", card, worker)
+        self.act("status", card, worker)
+        return True
 
     def review(self, card, p, now):
         """Step 3b: one auto-review per PR head commit. 3b-1 (#432): a

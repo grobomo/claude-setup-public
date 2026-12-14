@@ -43,6 +43,6 @@ Choice (smallest design on what exists):
 - Finish: gsu ok adds a `run` item on the card (deploy runs already do); a failed gsu run keeps its `gsu-fail` item. `urgent` counts ready `run` and `gsu-fail` items not held for a worker; `wake-idle-claude.sh` wakes at once when urgent > 0 (no 2-min quiet wait, no 5-min cap). The manager reads it through `next`.
 - Owner worker: a `run` item on a routed card is held for its worker and handed over by `secretary answers WORKER` (existing #295 path). That already carries the finish to the worker; this PR adds no new worker wake.
 
-Not done (split): the list in the app or status line (reads `secretary pending`); a push wake for the worker (today it reads answers at its next turn).
+Not done (split): the list in the app or status line (reads `secretary pending`). The worker wake was done in #437: the router starts a short `--wake` run for an idle owner (see wiki/lessons/437-wake-a-worker-by-starting-a-run.md).
 
 Undo: revert the commit; gsu rows in `runs` are harmless.
