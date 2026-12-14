@@ -28,9 +28,11 @@ exits quietly, flock):
      per PR head commit (rc 0 or 3 done; rc 2 retried), at most 1
      try per card per hour, never when limits are high, STOP-ALL
      is set or ROUTE_REVIEW=off.
-   - state review + PR has a conflict, red checks, or a manager
-     comment newer than its head commit (route-prs "fix", plan
-     step 3a; "change: TEXT", #340) -> a fix run: route-start WORKER CARD
+   - state review + PR open, the manager asked for a change after
+     its head commit (route-prs "changes", #340) -> waiting on the
+     worker: not in the review list, no automatic review
+   - state review + PR has a conflict or red checks (route-prs
+     "fix", plan step 3a) -> a fix run: route-start WORKER CARD
      --fix PR_URL, row back to running. At most 2 per PR; a new
      one only when the PR head changed since the last fix start
      or 10 min passed; never when limits are high or STOP-ALL is
@@ -56,7 +58,7 @@ Env (tests and config):
   ROUTE_CARDS_CMD prints the board as JSON (default tools/board
                   cards-json): [{number,status,prio,pin,state,labels}]
   ROUTE_PRS_CMD   WORKER CARD -> prints JSON [{number,state,url,
-                  head,fix,pending}] of PRs whose branch is WORKER/CARD-* (default
+                  head,fix,pending,changes}] of PRs whose branch is WORKER/CARD-* (default
                   tools/route-prs)
   ROUTE_START_CMD WORKER CARD [--fix URL] -> starts the worker, prints
                   "PID STARTTIME" (tools/route-start)
@@ -363,6 +365,10 @@ class Router:
                 mine = next((p for p in open_prs if p.get("url") == pr), None)
                 if mine and mine.get("fix"):
                     self.fix(card, worker, mine, now, x)
+                elif mine and mine.get("changes"):
+                    # #340: the manager asked for a change after the
+                    # last commit: the worker's turn, not a review
+                    print(f"#{card} {worker}: waiting on worker (change asked, {pr})")
                 elif open_prs:
                     print(f"#{card} {worker}: waiting for my review ({pr})")
                     if mine:
