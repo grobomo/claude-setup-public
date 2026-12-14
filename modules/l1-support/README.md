@@ -14,11 +14,14 @@ open issue titles and matching wiki pages. The model runs with no
 tools, no files, no MCP and no user hooks (`--restricted`), in an
 empty dir under a RAM cap. Input is wrapped as data and scanned by
 `modules/agent-firewall`; the answer is scanned too, and any flag
-means nothing is posted. A plain script posts one `[L2]` comment
-through `tools/secretary say`; an urgent issue becomes a reminder
+means nothing is posted. A plain script posts one `[L2 support]` comment
+through `tools/secretary say --as`; an urgent issue becomes a reminder
 for the main Claude right away.
 
-Limits: 20 runs a day (`L1_DAILY_MAX`); skips while the weekly
+Issues opened by Claude (tag or `by-claude` label, last 24 h, no `[L2` comment yet) are triaged too: `triage-issue-with-l1 pending` lists them, `run-secretary.sh` runs each (#421).
+Every agent comment starts `[Ln service]`: `[L2 support]`, `[L2 dispatch]`, `[L4 router]`, `[L1 secretary]`. `tools/board tag L2 support` prints one.
+
+Limits: 30 runs a day (`L1_DAILY_MAX`); skips while the weekly
 usage pause is on. Log: `~/.local/state/claude-setup/l1.log`
 (JSON lines, mode 600).
 

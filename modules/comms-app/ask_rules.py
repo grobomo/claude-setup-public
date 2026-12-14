@@ -21,7 +21,8 @@ import re
 from collections import namedtuple
 
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
-CLAUDE_TAGS = ("[claude]", "[L2]", "[router]")
+# #421: "[Ln]" / "[Ln service]" (n 1-4) is ours too; same shape as tools/secretary.
+CLAUDE_RX = re.compile(r"\[(?:claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]")
 TEST_BUTTONS = ["ok tested it, it works", "test failed"]
 MAX_BUTTONS = 6
 MAX_LABEL = 40
@@ -37,7 +38,7 @@ NONE = Pick("none", [], 0, 0)
 
 
 def is_claude(body):
-    return ASK.sub("", body or "").lstrip().startswith(CLAUDE_TAGS)
+    return bool(CLAUDE_RX.match(ASK.sub("", body or "").lstrip()))
 
 
 def options(marker):

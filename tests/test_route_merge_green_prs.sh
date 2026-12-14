@@ -82,7 +82,7 @@ t "draft: skipped" '! merged && grep -q "draft, skipped" <<<"$out" && says 0'
 
 reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
 t "protected: no merge" '[ $rc = 0 ] && ! merged'
-t "protected: one comment on the PR" 'says 1 && grep -q "^say --no-ask --as router o/p#12 Merge sweep: not merged at commit ${H:0:7}: protected path: tools/route-prs" "$T/say.log"'
+t "protected: one comment on the PR" 'says 1 && grep -q "^say --no-ask --as L4 router o/p#12 Merge sweep: not merged at commit ${H:0:7}: protected path: tools/route-prs" "$T/say.log"'
 go
 t "protected again, same head: no 2nd comment" 'says 1 && grep -q "already commented" <<<"$out"'
 HD=$H2; pr; review no-blocking-findings; go

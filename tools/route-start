@@ -72,6 +72,7 @@ MARK = "[claude]"
 PLAN = MARK + " Plan:"           # agreed with the user
 BRIEF = MARK + " [L2] Brief:"    # L2 summary (decision 0048)
 OLD_BRIEF = MARK + " [L1] Brief:"  # before #267; old comments stay
+NEW_BRIEF = "[L2 dispatch] Brief:"  # #421: tag-first form
 
 RULES = """You are {worker}, a developer on this project, doing card #{n} end to end. The user and the manager are away: use your own judgement, work alone, finish.
 
@@ -174,7 +175,7 @@ def newest(comments, owner, head):
     for c in reversed(comments):
         body = c.get("body") or ""
         if (c.get("author") or {}).get("login") == owner and body.startswith(head):
-            return body[len(MARK) + 1:]
+            return body[len(MARK) + 1:] if body.startswith(MARK) else body  # #421: tag-first Brief
     return None
 
 
@@ -183,7 +184,7 @@ def plan_of(comments, owner):
     plan = newest(comments, owner, PLAN)
     if plan:
         return "Plan agreed with the user", plan
-    brief = newest(comments, owner, (BRIEF, OLD_BRIEF))
+    brief = newest(comments, owner, (BRIEF, OLD_BRIEF, NEW_BRIEF))
     if brief:
         return "L2 summary, not agreed by the user", brief
     return None

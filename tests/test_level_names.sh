@@ -18,7 +18,7 @@ IDX='^wiki/README\.md:[0-9]+:(.*L1 = now L2|Levels: )'
 # Not the old meaning: ids (L1=, $L1, L1_X, l1-x), test IDs
 # (check or chk "L1 ...", ok L1, heredoc L1), CIS L1, receptionist,
 # and old-marker readers tagged #267.
-NOTOLD='CIS (Server )?L1|receptionist|\[L1\] [Bb]rief.*#267'
+NOTOLD='L1 secretary|CIS (Server )?L1|receptionist|\[L1\] [Bb]rief.*#267'
 NOTOLD="$NOTOLD|(check|chk|ok|t) \"?L1 |<<'L1'|:L1\$"
 # #429: the old scheme had no L4 (plans/level-rename.md), so a
 # line that also names L4 (BOARD_AS L1..L4) is the new scheme.
@@ -37,7 +37,9 @@ bad=$(grep -rInE "$pat" modules tools tests wiki .github |
 if [ -z "$bad" ]; then ok "no 'L1 = Sonnet' style wording"
 else no "stale wording (#267):" "$bad"; fi
 # Writers use the new marker; readers still accept the old.
-if grep -q '"\[L2\] Brief: " + brief' \
+if grep -q '"Brief: " + brief' \
+  modules/l1-support/triage-issue-with-l1 &&
+  grep -q '^TAG_DISPATCH = "L2 dispatch"' \
   modules/l1-support/triage-issue-with-l1 &&
   grep -q '^BRIEF = MARK + " \[L2\] Brief:"' tools/route-start
 then ok "new comments say [L2] Brief"

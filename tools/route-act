@@ -95,13 +95,13 @@ PY
 case $act in
   note)
     [ $# -ge 3 ] || usage; repo
-    "$SEC" say --as router "$R#$n" "${*:3}" ;;
+    "$SEC" say --as "L4 router" "$R#$n" "${*:3}" ;;
   prnote)
     [ $# -ge 4 ] && [[ $3 =~ ^[0-9]+$ ]] || usage; repo
-    "$SEC" say --no-ask --as router "$R#$3" "${*:4}" ;;
+    "$SEC" say --no-ask --as "L4 router" "$R#$3" "${*:4}" ;;
   ask)
     [ $# -ge 3 ] || usage; repo
-    "$SEC" say --as router "$R#$n" "${*:3}
+    "$SEC" say --as "L4 router" "$R#$n" "${*:3}
 
 <!-- ask: reply in a comment -->" || exit 1
     "$BOARD" move "$n" "Waiting on user" ;;

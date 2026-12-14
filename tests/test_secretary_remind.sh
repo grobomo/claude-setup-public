@@ -36,7 +36,7 @@ out=$($S reminders 2>&1)
 check "reminders lists it with issue and text" 'echo "$out" | grep -q "o/r#6" && echo "$out" | grep -q "review SELinux denials"'
 $S relay >/dev/null 2>&1
 out=$(cat "$POSTS")
-check "a [claude] note about the reminder goes to the issue" 'echo "$out" | grep -q "repos/o/r/issues/6/comments \[claude\] Reminder set"'
+check "a [L1 secretary] note about the reminder goes to the issue (#421)" 'echo "$out" | grep -q "repos/o/r/issues/6/comments \[L1 secretary\] Reminder set"'
 
 out=$($S remind '#7' 2000-01-01T08:30 "past due" 2>&1)
 check "past date is refused" '[ $? -ne 0 ] && echo "$out" | grep -qi "past"'

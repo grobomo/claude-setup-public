@@ -218,6 +218,9 @@ t "S20 brief only: starts, labelled L2 summary" \
   '[ $RC = 0 ] && grep -qx "L2 summary, not agreed by the user:" $T/out/5.prompt && grep -q "^\[L2\] Brief: add a button" $T/out/5.prompt'
 t "S21 brief: no agreed-plan label" \
   '! grep -q "^Plan agreed with the user:" $T/out/5.prompt'
+cards t b owner "owner|[L2 dispatch] Brief: tag first"; start claude2 5; waitdone
+t "S20b tag-first Brief (#421): starts, text kept whole" \
+  '[ $RC = 0 ] && grep -qx "L2 summary, not agreed by the user:" $T/out/5.prompt && grep -q "^\[L2 dispatch\] Brief: tag first" $T/out/5.prompt'
 cards t b owner "owner|$P" "owner|$B"; start claude2 5; waitdone
 t "S22 plan and brief: plan wins" \
   'grep -qx "Plan agreed with the user:" $T/out/5.prompt && ! grep -q "add a button" $T/out/5.prompt'
@@ -482,16 +485,16 @@ act() {
   LOG=$(cat "$T/act.log" 2>/dev/null)
 }
 act note 5 hello there
-t "R1 note -> secretary say --as router o/r#5 (#276)" \
-  '[ "$LOG" = "secretary say --as router o/r#5 hello there" ]'
+t "R1 note -> secretary say --as L4 router o/r#5 (#421)" \
+  '[ "$LOG" = "secretary say --as L4 router o/r#5 hello there" ]'
 act prnote 5 12 hello there
-t "R1b prnote -> say --no-ask --as router o/r#12 (#399)" \
-  '[ "$LOG" = "secretary say --no-ask --as router o/r#12 hello there" ]'
+t "R1b prnote -> say --no-ask --as L4 router o/r#12 (#399 #421)" \
+  '[ "$LOG" = "secretary say --no-ask --as L4 router o/r#12 hello there" ]'
 act prnote 5 x hi
 t "R1c prnote needs a PR number" '[ $RC = 2 ]'
 act ask 5 "Which one?"
 t "R2 ask: [router] marker, then Waiting on user" \
-  '[[ $LOG == "secretary say --as router "*"<!-- ask:"* ]] && [ "$(tail -1 $T/act.log)" = "board move 5 Waiting on user" ]'
+  '[[ $LOG == "secretary say --as L4 router "*"<!-- ask:"* ]] && [ "$(tail -1 $T/act.log)" = "board move 5 Waiting on user" ]'
 FAILS_secretary=1; export FAILS_secretary
 act ask 5 "Which one?"
 t "R3 ask: say fails -> no move" \

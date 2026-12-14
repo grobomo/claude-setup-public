@@ -70,5 +70,8 @@ check "18 after close, already answered: not AFTER-CLOSE" '[[ "$out" != *"O/R#13
 check "15 outsiders counted with issue numbers only" '[[ "$out" == *"OUTSIDER    O/R: 2 by non-owners (text not shown): #1, #10"* ]]'
 out=$(GH=false python3 -I "$S" O/R 2>&1); rc=$?
 check "10 gh fails: exit 1, said" '[ $rc -eq 1 ] && [[ "$out" == *"failed"* ]]'
+# #421: [Ln service] tags are ours (the pattern is read from the tool)
+out=$(python3 -I -c 'import sys,re; s=open(sys.argv[1]).read(); exec(re.search(r"^OWN_RE = .*$", s, re.M).group(0).replace("# ","#")); print(*[bool(OWN_RE.match(x)) for x in ("[L2 support] a","[L4 router] a","[L1 secretary] a","[user1] a","[Lx] a")])' "$S")
+check "19 OWN_RE: [Ln service] ours, [user1] not (#421)" '[ "$out" = "True True True False False" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

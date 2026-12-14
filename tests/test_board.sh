@@ -368,6 +368,14 @@ out=$(BOARD_AS=L2 $B tag 2>&1)
 check "54 tag with BOARD_AS=L2: [L2]" '[ "$out" = "[L2]" ]'
 out=$($B tag extra 2>&1); rc=$?
 check "55 tag with an extra argument: usage, rc 2" '[ $rc -eq 2 ]'
+# #421: board tag LEVEL SERVICE prints the comment tag, bad shapes refused
+out=$($B tag L2 support 2>&1)
+check "55a tag L2 support: [L2 support] (#421)" '[ "$out" = "[L2 support]" ]'
+out=$($B tag L4 router 2>&1)
+check "55b tag L4 router: [L4 router]" '[ "$out" = "[L4 router]" ]'
+bad=0; for w in "L5 x" "L2 Up" "L2 a;b" "l2 x" "L2 "; do $B tag $w >/dev/null 2>&1; [ $? -eq 2 ] || bad=1; done
+$B tag L2 "a b" >/dev/null 2>&1; [ $? -eq 2 ] || bad=1
+check "55c tag with a bad level or service: rc 2" '[ $bad = 0 ]'
 out=$($B add Queued "t" --label 2>&1); rc=$?
 check "49 add --label without a value: usage, no issue" '[ $rc -ne 0 ] && ! calls | grep "^issue create" | tail -1 | grep -q -- "--title t "'
 # #347: snapshot keeps the worker-ok tag through add and moves
