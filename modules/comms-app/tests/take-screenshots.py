@@ -1281,10 +1281,12 @@ def shots(page, mode):
               js: a('bad') && a('bad').hasAttribute('href'),
               next: a('next page') && a('next page').href,
               bold: (b.querySelector('b') || {}).textContent,
+              bullet: getComputedStyle(b.querySelector('li')).display,
               x: document.querySelector('#mdview .mdhead button')
                    .getBoundingClientRect().height}}""")
     want = {"h": "Title A", "bad": 0, "pre": "<script>x</script>", "js": False,
-            "next": "https://github.com/o/docs/blob/main/wiki/b.md", "bold": "bold"}
+            "next": "https://github.com/o/docs/blob/main/wiki/b.md", "bold": "bold",
+            "bullet": "list-item"}
     if {k: md[k] for k in want} != want or md["x"] < 44:
         fail("#252 md reader: %r" % md)
     snap("12c-md-reader")
