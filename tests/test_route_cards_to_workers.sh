@@ -380,6 +380,8 @@ chk "V11 red PR: fix run, no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 RP=${RP:-"$D/tools/route-prs"}
 cat >"$T/bin/gh" <<'EOF2'
 #!/bin/bash
+if [ "$1 $2" = "pr view" ]; then echo "$*" >"$RT/view-args"
+  [ -e "$RT/view.json" ] && cat "$RT/view.json"; exit; fi
 echo "$*" >"$RT/gh-args"
 if [ -e "$RT/gh.json" ]; then cat "$RT/gh.json"; exit; fi
 echo '[{"number":1,"state":"OPEN","url":"u1","headRefName":"claude2/185-x"},
@@ -389,7 +391,7 @@ EOF2
 chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
 p() { OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
 p claude2 18
-chk "P1 only WORKER/CARD- branches" '[ "$OUT" = "[{\"number\": 2, \"state\": \"CLOSED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false}]" ]'
+chk "P1 only WORKER/CARD- branches" '[ "$OUT" = "[{\"number\": 2, \"state\": \"CLOSED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 p 'a;b' 1
 chk "P3 bad worker name -> exit 2" '[ $RC = 2 ]'
@@ -444,7 +446,30 @@ print(json.dumps(x))' >"$T/gh.json"
 p claude2 18
 chk "P15 gh output >128 KiB -> still parsed" \
   '[ $RC = 0 ] && [ $(wc -c <"$T/gh.json") -gt 131072 ] && [[ $OUT == "[{\"number\": 18,"* ]]'
-rm -f "$T/gh.json"
+# #340 changes: a "Manager"/"change" comment or review newer
+# than the head commit. Fake PR JSON both ways.
+gv() { # COMMIT-DATE [STATE]: one PR + view.json, print changes
+  printf '[{"number":9,"state":"%s","url":"u9","headRefName":"claude2/18-a","headRefOid":"h9"}]' "${2:-OPEN}" >"$T/gh.json"
+  python3 -I -c 'import json,sys; print(json.dumps({"commits": [{"committedDate": "2026-01-01T00:00:00Z"}, {"committedDate": sys.argv[1]}], "comments": json.loads(sys.argv[2]), "reviews": json.loads(sys.argv[3])}))' "$1" "${CM:-[]}" "${RV:-[]}" >"$T/view.json"
+  rm -f "$T/view-args"
+  OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" claude2 18 | python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["changes"])'); }
+cm() { printf '{"createdAt":"%s","body":"%s"}' "$@"; }
+CM="[$(cm 2026-12-14T05:33:24Z "Manager review: fix X")]" gv 2026-12-14T05:32:19Z
+chk "P20 Manager comment newer than head -> changes" '[ "$OUT" = True ]'
+chk "P21 view asks PR 9 on the public repo" '[ "$(cat "$T/view-args")" = "pr view 9 -R OWNER/PUB --json comments,reviews,commits" ]'
+CM="[$(cm 2026-12-14T05:33:24Z "Manager review: fix X")]" gv 2026-12-14T05:40:00Z
+chk "P22 worker pushed after it -> no changes" '[ "$OUT" = False ]'
+CM="[$(cm 2026-12-14T06:00:00Z "One CHANGE needed")]" gv 2026-12-14T05:40:00Z
+chk "P23 newer comment containing change (any case) -> changes" '[ "$OUT" = True ]'
+CM="[$(cm 2026-12-14T06:00:00Z "Reviewed by the manager: approved")]" gv 2026-12-14T05:40:00Z
+chk "P24 newer approval comment -> no changes" '[ "$OUT" = False ]'
+RV='[{"submittedAt":"2026-12-14T06:00:00Z","body":"Manager: rename it"}]' gv 2026-12-14T05:40:00Z
+chk "P25 newer Manager review (COMMENT) -> changes" '[ "$OUT" = True ]'
+CM="[$(cm 2026-12-14T06:00:00Z "Manager: x")]" gv 2026-12-14T05:40:00Z CLOSED
+chk "P26 closed PR -> no changes, no view call" '[ "$OUT" = False ] && [ ! -e "$T/view-args" ]'
+gv 2026-12-14T05:40:00Z; echo "not json" >"$T/view.json"; GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" claude2 18 >"$T/o" 2>&1; rc=$?
+chk "P27 bad view output -> changes false, still exit 0" '[ $rc = 0 ] && [ -e "$T/view-args" ] && grep -q "changes.: false" "$T/o"'
+rm -f "$T/gh.json" "$T/view.json"
 
 # #275: 3 workers, 3 worker-ok cards -> one distinct card each,
 # top priority first; a 4th card waits (no double booking)
@@ -514,5 +539,12 @@ reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":"ci: lint"}]' >"$T/prs/31"; r
 sql "insert or replace into fixes(pr,card,n,noted,last,head) values('u/pull/9',31,2,1,0,'h1')"; r
 chk "H14 red PR, fix runs used up -> listed" '[ "$(rv)" = "31:u/pull/9:True" ]'
+# #340: manager asked for a change after the head commit -> the
+# worker's turn: not listed, no auto-review; both ways
+reset; cards "$(card 31 Queued 1 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":"","changes":true}]' >"$T/prs/31"; r; r
+chk "H15 change asked -> not listed, no review" '[ -z "$(rv)" ] && [[ $LOG != *review* ]] && [[ $OUT == *"waiting on worker"* ]]'
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h2","fix":"","changes":false}]' >"$T/prs/31"; r
+chk "H16 worker pushed after it -> listed again" '[ "$(rv)" = "31:u/pull/9:True" ]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
