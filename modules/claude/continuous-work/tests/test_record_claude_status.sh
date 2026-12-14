@@ -6,7 +6,9 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export STATE_DIR="$T" CLAUDE_STATUS_NAME=c1
 # fake board: never touch the live board (#132 RCA)
 BL=$T/board.log
-printf '#!/bin/sh\necho "$*" >> "%s"\n' "$BL" > "$T/fb"
+# #417: ensure answers card 42 (FB_DOWN=1: board down)
+# shellcheck disable=SC2016  # the fake expands its own args
+printf '#!/bin/sh\n[ -z "$FB_DOWN" ] || exit 1\necho "$*" >> "%s"\n[ "$1" != ensure ] || echo 42\n' "$BL" > "$T/fb"
 chmod 700 "$T/fb"; export BOARD_CMD="$T/fb"
 F=$T/status/c1.json
 pass=0 fail=0
@@ -60,13 +62,19 @@ D=$(cd "$(dirname "$H")/../../.." && pwd)/tools/doing
 "$D" "#138  Investigating   SSH" && ok || bad "doing exit"
 python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));sys.exit(d["task"]!="#138 Investigating SSH")' "$TK" && ok || bad "task text"
 [ "$(txt)" != "#138 Investigating SSH" ] && ok || bad "task wrote step file"
-"$D" "no issue" 2>/dev/null && bad "no #N accepted" || ok
+FB_DOWN=1 "$D" "no issue" 2>/dev/null && bad "board down: no #N accepted" || ok
 "$D" 2>/dev/null && bad "no args accepted" || ok
 [ -f "$TK" ] && ok || bad "bad call removed task"
 "$D" "" && [ ! -f "$TK" ] && ok || bad "clear"
 [ "$(cat "$BL")" = "$(printf 'sync-now\nsync-now')" ] && ok || bad "doing sync: $(cat "$BL")"
+# #417: no #N -> board ensure opens/reuses a card, line names it
+: > "$BL"; "$D" "  Self-review   of hooks" && ok || bad "no #N refused"
+[ "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["task"])' "$TK")" = "#42 Self-review of hooks" ] && ok || bad "no #N: task not #42"
+[ "$(cat "$BL")" = "$(printf 'ensure Self-review   of hooks\nsync-now')" ] && ok || bad "ensure then sync: $(cat "$BL")"
+: > "$BL"; "$D" "  #43 x" && [ "$(cat "$BL")" = sync-now ] && ok || bad "#N: ensure called"
+"$D" "" && : > "$BL"
 BOARD_CMD="" "$D" "#139 x" && ok || bad "empty board"
-[ "$(wc -l < "$BL")" = 2 ] && ok || bad "empty board called"
+[ ! -s "$BL" ] && ok || bad "empty board called"
 printf '#!/bin/sh\nexit 1\n' > "$T/fb2"; chmod 700 "$T/fb2"
 e=$(BOARD_CMD="$T/fb2" "$D" "#140 y" 2>&1) && ok || bad "focus fail exit"
 case $e in *"sync-now failed"*) ok;; *) bad "no warn: $e";; esac

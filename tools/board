@@ -6,6 +6,10 @@ Cards are issues in REPO; the column is the Project's Status field.
   board add STATUS "TITLE" [BODY] [--label L]...
                                     new card (Done also closes it);
                                     #224: extra labels (must exist), e.g. P1
+  board ensure "TITLE"              #417: print the number of the open card
+                                    titled exactly TITLE; none: add it to
+                                    Queued first (tools/doing: a task line
+                                    with no #N gets a card)
   board move N STATUS [--user-asked]
                                     move card #N (Done closes, others reopen;
                                     Now is refused: use tools/doing, #219);
@@ -358,7 +362,7 @@ class Board:
         gh("issue", "edit", self.c["DOING"], "-R", self.c["REPO"], "--title", title)
         print(title)
 
-    def add(self, status, title, body="", labels=()):
+    def add(self, status, title, body="", labels=(), quiet=False):
         name, _ = self.option(status)
         # label by-claude: the secretary skips Claude's own issues
         gh("label", "create", "by-claude", "-R", self.c["REPO"], "--force",
@@ -371,9 +375,25 @@ class Board:
         self.set_status(item, name)
         if name == "Done":
             gh("issue", "close", "-R", self.c["REPO"], url)
-        print(f"{name}: #{url.rsplit('/', 1)[-1]} {title}")
-        snapshot_set(url.rsplit('/', 1)[-1], name, title,
-                     item={"labels": list(labels)})
+        n = url.rsplit('/', 1)[-1]
+        if not quiet:
+            print(f"{name}: #{n} {title}")
+        snapshot_set(n, name, title, item={"labels": list(labels)})
+        return n
+
+    def ensure(self, title):
+        """#417: the open card titled exactly TITLE, else a new one
+        (Queued; tools/doing then names it, so sync-now makes it Now).
+        Reuse: a scheduled job's phrase ("Deep GitHub review") lands on
+        one card per open run, not a new issue every time."""
+        title = " ".join(title.split())
+        for i in self.items():
+            if i.get("title") == title and i.get("state") == "OPEN" \
+                    and i.get("content", {}).get("number"):
+                print(i["content"]["number"])
+                return
+        print(self.add(QUEUED, title, "Task line with no issue (#417).",
+                       quiet=True))
 
     def adopt(self, number):
         """Put an existing issue on the board (Queued) unless it is there."""
@@ -952,6 +972,8 @@ def main(a):
     elif cmd == "add" and len(a) >= 3 and add_args(a[1:]):
         pos, labels = add_args(a[1:])
         b.add(pos[0], pos[1], pos[2] if len(pos) == 3 else "", labels)
+    elif cmd == "ensure" and len(a) == 2 and a[1].strip():
+        b.ensure(a[1])
     elif cmd == "answered" and len(a) == 2 and a[1].lstrip("#").isdigit():
         b.answered(a[1].lstrip("#"))
     elif cmd == "sync-now" and len(a) == 1:
@@ -980,7 +1002,7 @@ def main(a):
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|move|sync-now|agent|verify|block|qa-due|qa-close|qa-noted|list|cards-json|news|lint (board --help)", 2)
+        die("usage: board now|add|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-noted|list|cards-json|news|lint (board --help)", 2)
     return 0
 
 

@@ -232,6 +232,7 @@ check "19 review-due queues one item, never two" '[[ "$a" == "review queued" && 
 out=$($S next)
 check "20a local item: no hand-off, task kept (#132)" '[ "$(tk)" != "review"* ] && ! grep -q "review" "$TK"'
 check "20 next gives the review with its steps" '[[ "$out" == "ITEM 1"*"review"*"github-review-report"* ]]'
+check "20c review starts on its card: tools/doing, no #N (#417)" '[[ "$out" == *"0. Run: tools/doing \"Deep GitHub review\""*"github-review-report"* ]]'
 out=$($S "done" 1 "all checked"); st=$($S status)
 check "20b done with text: nothing queued for GitHub (local item)" '[[ "$out" == "item 1 done" && "$st" == *"outbox 0"* ]]'
 check "21 after done, the next review can be queued" '[ "$($S review-due)" = "review queued" ]'
