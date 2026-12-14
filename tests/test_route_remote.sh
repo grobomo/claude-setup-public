@@ -94,6 +94,18 @@ export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out STATE_DIR=$T/state
 export ROUTE_FLAGS=$T/state/flags.jsonl ROUTE_SSH=$T/bin/fakessh
 export ROUTE_HEARTBEAT=$T/hb.json ROUTE_ROSTER=$T/roster ROUTE_REMOTE=1
 export ROUTE_SSH_TIMEOUT=2 ROUTE_CTL_USER=ctl
+# #433 hermetic: nothing may read the account running the test.
+# Home and XDG dirs point into $T; the exam, hint and host-load
+# lookups are fakes (claude5, claude6 have an exam pass, no hints).
+export HOME=$T/home XDG_STATE_HOME=$T/home/state XDG_DATA_HOME=$T/home/data XDG_CONFIG_HOME=$T/home/config
+mkdir -p "$HOME"
+export EXAM=$T/exam; mkdir -p "$EXAM/results"
+for w in claude2 claude5 claude6; do
+  printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
+printf '#!/bin/bash\nexit 0\n' >"$T/bin/hint"; chmod +x "$T/bin/hint"
+export ROUTE_HINT_CMD="$T/bin/hint --hint"
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+printf 'MemTotal: 2000000 kB\nMemAvailable: 1500000 kB\n' >"$T/meminfo"; echo "0.1 0.1 0.1 1/100 1" >"$T/loadavg"
 
 reset() { rm -rf "$T/routes.db" "$T/log" "$T/ssh.log" "$T/remote.json" "$T"/ssh-* "$T"/refuse-* \
   "$T"/prompt-* "$T/proc"/* "$T/prs"/* "$T/out"/* "$T/state/flags.jsonl"; : >"$T/log"; : >"$T/ssh.log"
