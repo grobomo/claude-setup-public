@@ -142,6 +142,21 @@ L0=$(wc -l < "$T/listcalls" 2>/dev/null || echo 0); R0=$(wc -l < "$T/routecalls"
 out=$(DISPATCH_ENABLED=1 SWEEP_CMD=$T/sweep ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" 2>&1); rc=$?
 check "SA9 STOP-ALL: exit 0, logged, no board list, no router" '[ $rc -eq 0 ] && [[ "$out" == *"STOP-ALL set"* ]] && [ "$(wc -l < "$T/listcalls" 2>/dev/null || echo 0)" = "$L0" ] && [ "$(wc -l < "$T/routecalls")" = "$R0" ] && [ ! -e "$T/wo" ]'
 rm -f "$STATE_DIR/STOP-ALL"
+# #313 Wake button: the app writes wake-request; empty queue still wakes
+WR=$STATE_DIR/wake-request; rm -f "$T/secst"
+echo "WAITING: x" > "$IDLE"; echo '{"name":"claude"}' > "$WR"
+out=$(sh "$S" 2>&1); rc=$?; sleep 1
+check "W1 fresh wake-request, idle, empty queue: wake line typed, request + idle file gone" '[ $rc -eq 0 ] && typed | grep -qF "Wake button (automated wake-up): the user tapped Wake" && [ ! -e "$WR" ] && [ ! -f "$IDLE" ]'
+n=$(typed | grep -c "Wake button")
+echo "WAITING: x" > "$IDLE"; echo x > "$WR"; touch -d '20 minutes ago' "$WR"
+out=$(sh "$S" 2>&1); sleep 1
+check "W2 request 20 min old: dropped, no wake (still idle)" '[ ! -e "$WR" ] && [ -f "$IDLE" ] && [ "$(typed | grep -c "Wake button")" = "$n" ]'
+rm -f "$IDLE"; echo x > "$WR"; out=$(sh "$S" 2>&1); sleep 1
+echo "WAITING: x" > "$IDLE"; out=$(sh "$S" 2>&1); sleep 1
+check "W3 request while busy: dropped, not kept for a later idle" '[ ! -e "$WR" ] && [ -f "$IDLE" ] && [ "$(typed | grep -c "Wake button")" = "$n" ]'
+echo x > "$WR"; : > "$STATE_DIR/STOP-ALL"; out=$(sh "$S" 2>&1); sleep 1
+check "W4 STOP-ALL: request ignored, nothing typed" '[ -f "$IDLE" ] && [ "$(typed | grep -c "Wake button")" = "$n" ]'
+rm -f "$STATE_DIR/STOP-ALL" "$WR"
 tm kill-server 2>/dev/null; rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
