@@ -361,7 +361,7 @@ class Router:
                 open_prs = [p for p in self.prs(worker, card) if p.get("state") == "OPEN"]
                 mine = next((p for p in open_prs if p.get("url") == pr), None)
                 if mine and mine.get("fix"):
-                    self.fix(card, worker, mine, now)
+                    self.fix(card, worker, mine, now, x)
                 elif open_prs:
                     print(f"#{card} {worker}: waiting for my review ({pr})")
                     if mine:
@@ -391,7 +391,7 @@ class Router:
             self.c.execute("DELETE FROM waits WHERE pr NOT IN (%s)"
                            % ",".join("?" * len(keep)), keep)
 
-    def fix(self, card, worker, p, now):
+    def fix(self, card, worker, p, now, x=None):
         """Step 3a: start a fix run on the worker's red or conflicting PR."""
         url, head = p["url"], p.get("head") or ""
         n, noted, last, fhead = self.c.execute(
@@ -403,6 +403,8 @@ class Router:
                                        f" {n} fix runs: {clean(p['fix'])}")
                 if not self.dry:
                     self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
+            # #312: fix runs are used up: a red PR needs a manager decision
+            self.wait(card, worker, p, x, now)
             return
         if head == fhead and now - last < FIX_GAP:
             print(f"#{card} {worker}: fix run {n} ended < {FIX_GAP // 60} min ago, same head; waiting")

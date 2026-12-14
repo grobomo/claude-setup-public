@@ -509,5 +509,10 @@ reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":""}]' >"$T/prs/31"; r; r
 echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
 chk "H13 limits high -> still listed" '[ "$(rv)" = "31:u/pull/9:True" ]'
+# #312: red PR whose fix runs are used up still needs the manager
+reset; cards "$(card 31 Queued 1 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":"ci: lint"}]' >"$T/prs/31"; r
+sql "insert or replace into fixes(pr,card,n,noted,last,head) values('u/pull/9',31,2,1,0,'h1')"; r
+chk "H14 red PR, fix runs used up -> listed" '[ "$(rv)" = "31:u/pull/9:True" ]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
