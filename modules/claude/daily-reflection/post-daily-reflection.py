@@ -5,8 +5,10 @@ Usage: post-daily-reflection.py DIR OWNER/NAME#N
 DIR holds facts.md, patterns.md, proposals.md (from
 run-daily-reflection.py). For each "## N. TITLE" section of
 proposals.md: one card in "Waiting on user" with a yes|no ask.
+#325: each "- OVER:" line of DIR/scorecard.md (optional) becomes
+a card in Queued, for the manager (no ask: not a user decision).
 Then one comment on the pinned issue OWNER/NAME#N: facts,
-patterns, links to the new cards, cost. Writes DIR/posted so a
+scorecard, patterns, links to the new cards, cost. Writes DIR/posted so a
 second run posts nothing. Exit 0 ok (or already posted), 2 error.
 Plan: wiki/plans/daily-reflection.md
 """
@@ -33,6 +35,11 @@ def split_proposals(text):
         body = parts[i + 1].strip().rstrip("-").strip()
         out.append((parts[i].strip(), body))
     return out[:MAX_CARDS]
+
+
+def over_lines(text):
+    """#325: the scorecard lines over their limit."""
+    return re.findall(r"(?m)^- OVER: (.+)$", text)
 
 
 def read(d, name):
@@ -67,16 +74,25 @@ def main(argv, runner=run):
     except OSError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    try:
+        score = read(d, "scorecard.md")
+    except OSError:
+        score = ""
     day = os.path.basename(os.path.abspath(d))
     made = os.path.join(d, "cards.txt")  # survives a failed say
     cards = open(made).read().splitlines() \
         if os.path.exists(made) else []
-    for title, body in split_proposals(pro):
+    todo = [(t, "Waiting on user", f"From the daily reflection {day}."
+             f"\n\n{b}\n\nApprove this change?\n\n{ASK}\n")
+            for t, b in split_proposals(pro)]
+    todo += [("scorecard: " + x, "Queued", f"From the daily reflection "
+              f"{day}, manager scorecard (#325):\n\n{x}\n\nFind why "
+              "it went over the limit and fix the cause.\n")
+             for x in over_lines(score)]
+    for title, column, text in todo:
         if any(x.endswith(" " + title) for x in cards):
             continue
-        text = (f"From the daily reflection {day}.\n\n"
-                f"{body}\n\nApprove this change?\n\n{ASK}\n")
-        r = runner([BOARD, "add", "Waiting on user",
+        r = runner([BOARD, "add", column,
                     f"Reflection: {title}"[:120], text])
         m = re.search(r": #(\d+) ", r.stdout)
         if r.returncode != 0 or not m:
@@ -87,8 +103,9 @@ def main(argv, runner=run):
         with open(made, "a") as f:
             f.write(cards[-1] + "\n")
     c = cost(d)
-    comment = (f"# Daily reflection {day}\n\n{facts}\n\n{pat}\n\n"
-               "## Proposals (yes|no on each card)\n\n"
+    comment = (f"# Daily reflection {day}\n\n{facts}\n\n"
+               + (f"{score}\n\n" if score else "") + f"{pat}\n\n"
+               "## Cards (yes|no on proposals)\n\n"
                + ("\n".join(cards) or "None today.")
                + (f"\n\nCost: {c}" if c else "") + "\n")
     path = os.path.join(d, "comment.md")

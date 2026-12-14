@@ -137,6 +137,18 @@ check "19 DISPATCH_ENABLED=1: sweep, then router" '[ "$(tr "\n" " " < "$T/wo")" 
 rm -f "$T/wo"; WX=4 DISPATCH_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 SWEEP_CMD=$T/sweep sh "$S" >/dev/null 2>&1; rc=$?
 check "20 sweep fails: logged, router still runs, exit 0" '[ $rc -eq 0 ] && grep -q "dispatch sweep failed (rc 4)" "$STATE_DIR/claude-work.log" && grep -q route "$T/wo"'
 rm -f "$T/wo"
+# #325: each router heartbeat is appended to router-history.jsonl
+HIS=$STATE_DIR/router-history.jsonl; rm -f "$HIS"
+printf '#!/bin/sh\nprintf "{\\"time\\": $(date +%%s)}" > "%s/router-heartbeat.json"\n' "$STATE_DIR" > "$T/route3"; chmod +x "$T/route3"
+ROUTE_ENABLED=1 ROUTE_CMD=$T/route3 sh "$S" >/dev/null 2>&1
+ROUTE_ENABLED=1 ROUTE_CMD=$T/route3 sh "$S" >/dev/null 2>&1
+check "H1 two router runs: two JSON lines in the history" '[ "$(wc -l < "$HIS")" = 2 ] && [ "$(grep -c "^{\"time\": [0-9]*}$" "$HIS")" = 2 ]'
+seq 2001 > "$HIS"; ROUTE_ENABLED=1 ROUTE_CMD=$T/route3 sh "$S" >/dev/null 2>&1
+check "H2 history over 2000 lines: trimmed to the newest 1500" '[ "$(wc -l < "$HIS")" = 1500 ] && tail -n 1 "$HIS" | grep -q "^{\"time\""'
+rm -f "$HIS" "$STATE_DIR/router-heartbeat.json"
+ROUTE_CMD=$T/route3 sh "$S" >/dev/null 2>&1
+check "H3 router off: no history written" '[ ! -e "$HIS" ]'
+rm -f "$STATE_DIR/router-heartbeat.json"
 # #250: STOP-ALL: no board refresh, no router, nothing typed
 L0=$(wc -l < "$T/listcalls" 2>/dev/null || echo 0); R0=$(wc -l < "$T/routecalls"); : > "$STATE_DIR/STOP-ALL"
 out=$(DISPATCH_ENABLED=1 SWEEP_CMD=$T/sweep ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" 2>&1); rc=$?

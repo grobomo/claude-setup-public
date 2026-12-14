@@ -120,6 +120,14 @@ if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
   # 960: room for one shadow review (900 s in the router).
   timeout 960 "$R" >> "$LOG" 2>&1 || log "router failed (rc $?)"
+  # #325: keep each heartbeat (one JSON line) for the daily manager
+  # scorecard (idle minutes); trimmed to ~2 days of 2-min ticks.
+  HBF=${ROUTE_HEARTBEAT:-$ST/router-heartbeat.json}
+  HIS=$ST/router-history.jsonl
+  [ -f "$HBF" ] && { cat "$HBF"; echo; } >> "$HIS" 2>/dev/null
+  if [ "$(wc -l < "$HIS" 2>/dev/null || echo 0)" -gt 2000 ]; then
+    tail -n 1500 "$HIS" > "$HIS.tmp" && mv -f "$HIS.tmp" "$HIS"
+  fi
 fi
 [ -f "$IDLE" ] || exit 0
 tm has-session -t "$S" 2>/dev/null || exit 0

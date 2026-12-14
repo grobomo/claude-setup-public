@@ -43,7 +43,7 @@ check("new lessons: no snapshot -> tail",
 open(r.HOOKLOG, "w").write("\n".join(L))
 
 calls = []
-def fake(cost=0.5, err=False, facts_rc=0):
+def fake(cost=0.5, err=False, facts_rc=0, score_rc=0):
     def go(c, **kw):
         calls.append((c, kw))
         o = types.SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -55,6 +55,9 @@ def fake(cost=0.5, err=False, facts_rc=0):
         elif any(x.endswith("collect-issue-facts.py") for x in c):
             o.returncode, o.stdout = facts_rc, "FACTS"
             o.stderr = "boom"
+        elif any(x.endswith("score-manager.py") for x in c):
+            o.returncode, o.stdout = score_rc, "SCORE"
+            o.stderr = "nogh"
         elif any(x.endswith("report-l1-dispatch") for x in c):
             o.stdout = "DISP"
         else:
@@ -71,6 +74,10 @@ check("run: inputs written", read("facts.md") == "FACTS"
       and read("l1-dispatch.txt") == "DISP"
       and read("stop-loops.txt").startswith("aa:")
       and os.path.exists(os.path.join(out, "rca", "0001-x.md")))
+check("#325 run: scorecard written, 24 h for 1 day",
+      read("scorecard.md") == "SCORE" and any(
+          c[-2:] == ["--hours", "24"] and c[-3] == "o/r"
+          for c, kw in calls if "-p" not in c))
 check("run: outputs written", read("patterns.md") == "sonnet says"
       and read("proposals.md") == "opus says")
 p = [c for c, kw in calls if "-p" in c]
@@ -95,6 +102,9 @@ os.remove(r.STOP_ALL)
 check("model error -> 2", r.main(["o/r"], fake(err=True), now) == 2)
 check("model error: snapshot not moved", not os.path.exists(
     os.path.join(r.STATE, "lessons-snapshot.md")))
+check("#325 scorer fails: still rc 0, reason kept",
+      r.main(["o/r"], fake(score_rc=1), now) == 0
+      and read("scorecard.md") == "score-manager failed: nogh")
 check("facts error -> 2",
       r.main(["o/r"], fake(facts_rc=1), now) == 2)
 check("bad args -> 2", r.main([], fake(), now) == 2

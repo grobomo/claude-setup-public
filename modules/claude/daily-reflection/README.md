@@ -22,6 +22,20 @@ Gathers the day's inputs into a work folder (facts, new RCAs, new lessons, Stop-
 
 Writes facts.md, patterns.md and proposals.md under ~/.local/state/claude-setup/reflection/DATE/, and appends both costs to costs.log there. Posts nothing itself (see Posting). Budget caps: $1 (stage 2), $2 (stage 3); a dry run cost about $0.54. Exit 0 ok, 2 error.
 
+## Manager scorecard (#325)
+
+    S=score-manager.py
+    python3 -I $S OWNER/REPO
+
+Scores the manager, not the workers, on the last 24 h. One line each, "- ok:", "- OVER:" (over its limit) or "- no data:":
+- idle: worker minutes in router state `cap` or `start-fails` (free worker, cards it could take). Source: `router-history.jsonl`, one heartbeat line per router run, appended by `wake-idle-claude.sh`. A gap over 5 min between runs counts 5 min.
+- PR wait: hours since the oldest open worker PR (branch `claudeN/...`, N 2-9) was opened (`gh pr list`).
+- item wait: the longest secretary item wait (created, or due for a reminder, until closed or now) that ran into the window.
+
+Limits (env): `SCORE_IDLE_MIN` 30, `SCORE_PR_HOURS` 4, `SCORE_ITEM_MIN` 60. Starting values; tune them after a week. The reflection run writes it to DATE/scorecard.md (stage 2 reads it too); the post step adds it to the comment and turns each "- OVER:" line into a "Reflection: scorecard: ..." card in Queued (for the manager, no ask).
+
+Known gap: `cap` is counted as idle even when no worker-ok card is queued (the heartbeat does not carry the queue length). The router is a protected path; adding a `queued` count there is a separate change.
+
 ## Posting
 
     S=post-daily-reflection.py
@@ -48,3 +62,4 @@ Creates and pins a "Daily reflection" issue once, writes `~/.config/claude-setup
     sh test_collect_issue_facts.sh
     sh test_run_daily_reflection.sh
     sh test_post_daily_reflection.sh
+    sh test_score_manager.sh

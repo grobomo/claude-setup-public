@@ -20,6 +20,7 @@ import datetime, glob, json, os, re, shlex, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
 FACTS = os.path.join(HERE, "collect-issue-facts.py")
+SCORE = os.path.join(HERE, "score-manager.py")
 ASKS = os.path.join(ROOT, "tools", "report-ask-answers")
 DISP = os.path.join(ROOT, "tools", "report-l1-dispatch")
 RCA = os.path.join(ROOT, "wiki", "rca")
@@ -38,7 +39,8 @@ WIDTH = ("Write markdown. Every line inside a code block is at most "
 PATTERNS = (
     "You review one day of work by an unattended Claude Code agent."
     " The files in the current folder are the evidence: facts.md "
-    "(issue counts, column times), rca/ (new root-cause analyses),"
+    "(issue counts, column times), scorecard.md (the manager's "
+    "idle workers and PR/item waits), rca/ (new root-cause analyses),"
     " lessons-new.md (new lessons), stop-loops.txt (Stop-hook "
     "blocks per session), ask-answers.txt (how the user answered "
     "questions), l1-dispatch.txt (which cards L2 let workers "
@@ -122,6 +124,12 @@ def gather(repo, days, out, now, runner=run):
     r = runner([DISP, "--days", str(days)], timeout=60)
     write(out, "l1-dispatch.txt", r.stdout if r.returncode == 0
           else "report-l1-dispatch failed: " + r.stderr[:200])
+    # #325: the manager's own outcomes (idle workers, PR and item
+    # waits); a failure is a line, never a stop.
+    r = runner([sys.executable, "-I", SCORE, repo, "--hours",
+                str(days * 24)], timeout=120)
+    write(out, "scorecard.md", r.stdout if r.returncode == 0
+          else "score-manager failed: " + r.stderr[:200])
     since = now - datetime.timedelta(days=days)
     os.makedirs(os.path.join(out, "rca"), exist_ok=True)
     for f in glob.glob(os.path.join(RCA, "*.md")):
