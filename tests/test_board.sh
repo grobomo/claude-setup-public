@@ -339,7 +339,14 @@ out=$($B lint 2>&1)
 check "47 body question answered by a comment: lint flags it" '[[ "$out" == *"#$n in [Waiting on user] but asks nothing open"* ]]'
 # #224: board add --label (run-health-checks opens P1 cards)
 out=$($B add Queued "P1 health: disk failing" "why" --label P1 2>&1); rc=$?
-check "48 add --label P1: issue created with by-claude and P1" '[ $rc -eq 0 ] && [[ "$out" == "Queued: #"*" P1 health: disk failing" ]] && calls | grep "^issue create" | tail -1 | grep -q -- "--label by-claude --label P1 --body why"'
+check "48 add --label P1: issue created with by-claude and P1" '[ $rc -eq 0 ] && [[ "$out" == "Queued: #"*" P1 health: disk failing" ]] && calls | grep "^issue create" | tail -1 | grep -q -- "--label by-claude --label P1 --body \[L4\] why"'
+# #412: new issues start with the opener's level tag
+out=$(CLAUDE_AGENT=claude4 $B add Queued "T3" "why" 2>&1)
+check "50 add as claude4: body starts [L3 claude4]" 'calls | grep "^issue create" | tail -1 | grep -q -- "--body \[L3 claude4\] why"'
+out=$(BOARD_AS=L2 $B add Queued "T2" 2>&1)
+check "51 BOARD_AS=L2 and no body: [L2] (added by Claude)" 'calls | grep "^issue create" | tail -1 | grep -q -- "--body \[L2\] (added by Claude)"'
+out=$(BOARD_AS=L9 CLAUDE_AGENT=claude $B add Queued "T4" 2>&1)
+check "52 bad BOARD_AS ignored: manager [L4]" 'calls | grep "^issue create" | tail -1 | grep -q -- "--body \[L4\] (added"'
 out=$($B add Queued "t" --label 2>&1); rc=$?
 check "49 add --label without a value: usage, no issue" '[ $rc -ne 0 ] && ! calls | grep "^issue create" | tail -1 | grep -q -- "--title t "'
 # #347: snapshot keeps the worker-ok tag through add and moves
