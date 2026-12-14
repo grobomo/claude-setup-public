@@ -65,6 +65,8 @@ How the setup works today, in five points:
 - [RCA 0016: "[claude] reply" posted as a real comment](rca/0016-placeholder-reply-posted.md) (#235)
 - [RCA 0017: closing note hid the answer buttons](rca/0017-closing-note-hid-ask.md) (#177)
 - [RCA 0018: router stopped, PR list too big for one argument](rca/0018-route-prs-argv-too-long.md)
+- [RCA 0019: main CI red after merging PR 43 (push-only workflow)](rca/0019-push-only-workflow-broke-main.md)
+- [RCA 0020: router crashed on an empty usage percent](rca/0020-router-crash-empty-limit.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
@@ -214,6 +216,7 @@ Plans
 - [L1 does the repeated triage steps (#240)](plans/l1-auto-triage.md) -- (L1 = now L2) draft: priority, worker briefs, wiki-first answers
 - [L1 dispatches cards to workers (#239, #264)](plans/l1-dispatch.md) -- (L1 = now L2) step 1 built: shared deny check, Brief in route-start
 - [Security guard (#258)](plans/security-guard.md) -- config manifest, drift check, hash-chained log; flag only
+- [2FA (TOTP) approval (#249)](plans/totp-approval.md) -- root-owned verifier, push, draft; part 1 built
 - [Schedule calendar view (#237)](plans/schedule-calendar-view.md) -- zoom views 5 min to a year; v1 built (next + k*period); systemd-analyze next
 - [Receptionist chat pictures (#243)](plans/receptionist-chat-pictures.md) -- paste pictures; Haiku reads them; linked on hand-over
 - [Subagent model rules (#246)](plans/subagent-model-rules.md) -- task-to-model table, daily check
@@ -253,6 +256,8 @@ Plans
 - [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
 - [Workers do all the work (#275)](plans/workers-do-all-work.md) -- reviewed, building
 - [Second-family plan reviewer (#259)](plans/second-family-reviewer.md) -- research done, waits on user
+- [Two workers on VPS2 (#319)](plans/vps2-workers.md) -- reviewed, building step 1
+- [Office watchdog (#332)](plans/office-watchdog.md) -- reviewed, building step 1
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)
@@ -277,6 +282,7 @@ How-to
 - [Create the normal admin user](howto/create-admin-user.md) -- useradd, wheel, sudo check (#39)
 - [The 6-hourly GitHub review](howto/github-review.md)
 - [Self-merge a worker PR](howto/self-merge-worker-prs.md) -- the four gates, exit codes, limits (#286)
+- [Swap the live tree for a git clone](howto/swap-live-tree-to-git-clone.md) -- tools/swap-live-tree: clone, test, pause timers, swap, rollback (#288)
 - [The three repos: where things live](howto/three-repos.md) -- read first: setup public, setup private, comms
 - [GitHub machine account for Claude](howto/set-up-claude-machine-account.md) -- phone pushes for Claude posts (#6)
 - [QuickStart: join the VPN from your phone](howto/join-the-vpn-quickstart.md) -- for invited users, placeholders (#169)

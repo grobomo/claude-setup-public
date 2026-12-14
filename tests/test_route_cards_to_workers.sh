@@ -102,6 +102,9 @@ reset; cards "$(card 5 Queued 3 "$W")"; echo "$(date +%s),85,10,0" >"$T/limits.c
 chk "A8 limits high -> no start" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'
 echo "$(( $(date +%s) - 7200 )),85,10,0" >"$T/limits.csv"; r
 chk "A9 stale limit row ignored" '[[ $LOG == *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; n=$(date +%s)
+printf '%s,85,10,0\n%s,,50,0\n' "$n" "$n" >"$T/limits.csv"; r
+chk "A9b empty percent at reset: last good row used (no crash)" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'
 
 reset; cards "$(card 5 Queued 3 "$W")"; touch "$T/start-fails"; r
 chk "A10 start fails -> row freed" '[[ $OUT == *"start failed"* ]] && [ -z "$(rows)" ]'

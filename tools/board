@@ -35,9 +35,10 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     issue state vs column (closed but not Done)
                                     since the last call (then marks them seen)
 
-Claude's own comments start with "[claude]", "[L2]" or "[router]"
-(#276; all comments show the same login, because Claude uses the
-user's gh login); news skips those.
+Claude's own comments start with "[claude]", "[L2]", "[router]"
+or "[L3 claudeN]" (N 2-9, #299) (#276; all comments show the
+same login, because Claude uses the user's gh login); news skips
+those.
 
 Config (untracked, KEY=VALUE): ~/.config/claude-setup/board.env
   REPO=OWNER/REPO   PROJECT_OWNER=@me   PROJECT=1   DOING=1
@@ -65,7 +66,8 @@ SEEN = os.environ.get("BOARD_SEEN", os.path.expanduser("~/.local/state/claude-se
 MARK = "[claude]"
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
-TAGS = ("[claude]", "[L2]", "[router]")
+# #299: plus the workers, [L3 claude2] .. [L3 claude9].
+TAGS = ("[claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
 QA = os.environ.get("BOARD_QA", os.path.expanduser("~/.local/state/claude-setup/qa-watch.tsv"))
 
 
@@ -252,7 +254,8 @@ class Board:
                 "items(first:100" + (",after:$a" if after else "") + "){pageInfo{hasNextPage endCursor}"
                 " nodes{id updatedAt content{...on Issue{number title state" + (RANK_Q if rank else "") + "}"
                 " ...on DraftIssue{title}}"
-                ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}}}',
+                ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
+                + (' agent:fieldValueByName(name:"Agent"){...on ProjectV2ItemFieldSingleSelectValue{name}}' if rank else "") + '}}',
                 [("a", after)] if after else [])["items"]
             for i in page["nodes"]:
                 c = i.get("content") or {}
@@ -262,7 +265,8 @@ class Board:
                             "state": c.get("state"),  # OPEN / CLOSED (issues only)
                             "content": {"number": c.get("number")} if c.get("number") else {}})
                 if rank:
-                    out[-1].update(rank_of(c), labels=labels_of(c))
+                    out[-1].update(rank_of(c), labels=labels_of(c),
+                                   agent=(i.get("agent") or {}).get("name"))  # #297
             if not page["pageInfo"]["hasNextPage"]:
                 return out
             after = page["pageInfo"]["endCursor"]
@@ -340,7 +344,11 @@ class Board:
         for it in items:
             n = str(it.get("content", {}).get("number"))
             if n not in want and it.get("status") == "Now":
-                back = prior.pop(n, QUEUED)
+                back = prior.pop(n, None)
+                if back is None:
+                    # #310: memory lost (file reset, race): a card with
+                    # a QA watch row came from Verify, not the queue.
+                    back = "Verify" if any(r[0] == n for r in qa_rows()) else QUEUED
                 self.set_status(it["id"], back)
                 snapshot_set(n, back, it.get("title"))
                 print(f"#{n} -> {back} (not active)")
@@ -423,7 +431,10 @@ class Board:
         rows.sort(key=lambda i: (order.get(i.get("status"), 99), i.get("prio", 3),
                                  not i.get("pin"), i.get("content", {}).get("number", 0)))
         for i in rows:
-            tag = " " + WORKER_TAG if WORKER_LABEL in i.get("labels", []) else ""  # #307
+            # #297: owner first ({claude2}), then {worker-ok}: the Stop hook
+            # tests endswith(worker-ok), so that tag stays last.
+            tag = " {%s}" % i["agent"] if i.get("agent") else ""
+            tag += " " + WORKER_TAG if WORKER_LABEL in i.get("labels", []) else ""  # #307
             print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{tag}")
 
     def cards_json(self):
@@ -612,8 +623,9 @@ def snapshot_set(number, status, title=None):
         return
     old = [l for l in lines if l.split(" ", 1)[0] == f"#{number}"]
     if title is None and old:
-        # #307: drop the tag; a stale tag would hide a card from the hook
-        title = old[0].split("] ", 1)[-1].removesuffix(" " + WORKER_TAG)
+        # #307: drop the tags; a stale worker-ok tag would hide a card from the hook
+        # #297: also drop the {owner} tag (the owner may change with the move)
+        title = re.sub(r"( \{[^{}\s]+\})+$", "", old[0].split("] ", 1)[-1])
     lines = [l for l in lines if l.split(" ", 1)[0] != f"#{number}"]
     if status in SNAP_STATUSES and title is not None:
         lines.append(f"#{number} [{status}] {title}")

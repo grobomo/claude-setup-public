@@ -122,8 +122,10 @@ ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
 def is_claude(body):
     """True for a message by Claude: "[claude]" first, after any ask
     markers (#140: an issue body may start with the marker). #276:
-    also [L2] and [router], the other speakers of tools/secretary."""
-    return ASK.sub("", body or "").lstrip().startswith(("[claude]", "[L2]", "[router]"))
+    also [L2] and [router], the other speakers of tools/secretary;
+    #299: and the workers, [L3 claude2] .. [L3 claude9]."""
+    return ASK.sub("", body or "").lstrip().startswith(CLAUDE_TAGS)
+CLAUDE_TAGS = ("[claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'"
 # #120: the picture preview is a local blob:/data: image (made on the
 # phone, never fetched); without img-src the browser blocks it.
@@ -860,6 +862,8 @@ def chat(text, sid, pics=()):
 # #80 screen: one shared copy in modules/agent-firewall (decision 0033).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent-firewall"))
 import agent_firewall  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ask_rules  # noqa: E402  #284: one rule table for the buttons
 
 
 def screen_text(text):
@@ -1155,17 +1159,40 @@ def audit_read(p=None):
     return out
 
 
+AUDIT_PAGE = 50
+
+
+def activity_rows(before=None):
+    """#283: one page of audit lines, newest first. before = how many
+    lines (counted from the oldest) are older than the page: new lines
+    only append, so a cursor never repeats or skips a row while you
+    scroll. Returns (rows, next): next = cursor of the following
+    page, None at the end."""
+    lines = audit_read()
+    end = len(lines) if before is None else max(0, min(before, len(lines)))
+    start = max(0, end - AUDIT_PAGE)
+    rows = [{"when": time.strftime("%m-%d %H:%M", time.localtime(e["t"])),
+             "who": str(e.get("who", "?")), "ip": str(e.get("ip", "")),
+             "action": str(e.get("action", "")),
+             "n": e["n"] if isinstance(e.get("n"), int) and not isinstance(e.get("n"), bool) else None}
+            for e in reversed(lines[start:end])]
+    return rows, (start if start > 0 else None)
+
+
 def activity_page():
-    """#177: newest 50 audit lines. No script, no inline style."""
+    """#177: newest AUDIT_PAGE audit lines; #283: activity.js loads
+    older pages when the end scrolls into view."""
+    items, nxt = activity_rows()
     rows = "".join(
         "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
-            time.strftime("%m-%d %H:%M", time.localtime(e["t"])),
-            html.escape(str(e.get("who", "?"))), html.escape(str(e.get("ip", ""))),
-            html.escape(str(e.get("action", ""))),
-            f'<a href="./?open={e["n"]}">#{e["n"]}</a>' if isinstance(e.get("n"), int) else "")
-        for e in reversed(audit_read()[-50:]))
+            html.escape(e["when"]), html.escape(e["who"]), html.escape(e["ip"]),
+            html.escape(e["action"]),
+            f'<a href="./?open={e["n"]}">#{e["n"]}</a>' if e["n"] is not None else "")
+        for e in items)
     return ACTIVITY_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), days=AUDIT_DAYS,
-                                rows=rows or '<tr><td colspan="5">nothing yet</td></tr>')
+                                rows=rows or '<tr><td colspan="5">nothing yet</td></tr>',
+                                nxt="" if nxt is None else nxt,
+                                end="" if nxt is not None else "End of log" if items else "")
 
 
 def live_state(now=None):
@@ -1777,6 +1804,36 @@ def prio(labels, issue=None):
     return 3  # #134: unlabelled = P3 (the default)
 
 
+def set_priority(num, pval):
+    """#134: priority is the issue field only (P labels removed).
+    Learns the field id from recent issues if not known yet."""
+    if not PRIO_FIELD.get("id"):
+        for i in gh(f"repos/{REPO}/issues?state=all&per_page=50") or []:
+            prio(i.get("labels", []), i)
+    fid = PRIO_FIELD.get("id")
+    if not fid:
+        raise RuntimeError("Priority field id unknown")
+    gh("-X", "POST", f"repos/{REPO}/issues/{num}/issue-field-values",
+       "-F", f"issue_field_values[][field_id]={fid}",
+       "-f", "issue_field_values[][value]=" + pval)
+
+
+def focus(num):
+    """#282: hand issue num to the manager now. Priority P0, then a
+    secretary item at P0 (kind focus: first in the queue, so the
+    manager takes it at its next step). No stop, no restart, no board
+    move: workers keep their cards. Raises RuntimeError."""
+    set_priority(num, "P0")
+    q = subprocess.run([SECRETARY, "add-local", "focus", f"Focus #{num} now",
+                        f"The user tapped Focus on #{num} in the todo app (#282). "
+                        f"#{num} is now P0. Make it your next work: read it and do "
+                        "it or hand it to a free worker. Do not stop or restart "
+                        "anything; workers keep their current cards."],
+                       capture_output=True, text=True, timeout=30)
+    if q.returncode != 0:
+        raise RuntimeError("P0 set but not queued: " + q.stderr.strip()[:150])
+
+
 def open_asks():
     """{issue number: (ask, lc)} from the repo's 100 newest comments, one
     API call. ask: an unanswered question marker (#76: a card outside
@@ -1794,21 +1851,11 @@ def open_asks():
 
 
 def pending_ask(bodies):
-    """bodies newest first -> (buttons, k, total) for the question the
-    user has not answered yet (#101). Claude's newest comment with ask
-    markers holds the questions in order; each later user comment
-    answers one. A newer Claude comment without markers ends them."""
-    answers = 0
-    for b in bodies:
-        if not is_claude(b):
-            answers += 1
-            continue
-        qs = ASK.findall(b)
-        if qs and answers < len(qs):
-            opts = [a.strip() for a in qs[answers].split("|") if a.strip()][:6]
-            return opts, answers + 1, len(qs)
-        break
-    return [], 0, 0
+    """bodies newest first -> (buttons, k, total) of the open question
+    (#101). Only the question rule of ask_rules (the list's "Needs you"
+    dot counts questions, not test prompts)."""
+    p = ask_rules.rule_question(bodies, False)
+    return (p.buttons, p.k, p.total) if p else ([], 0, 0)
 
 
 def project_labels():
@@ -2261,7 +2308,9 @@ def issue(n, show=5):
                "at": c["created_at"], "body": c.get("body") or "",
                "id": c.get("id"), "re": re_(c), "url": c.get("html_url") or ""} for c in cs]
     last = items[-show:]
-    ask, k, tot = pending_ask([c["body"] for c in reversed(items)])
+    vf = board(full=True).get(n) == "Verify"
+    pk = ask_rules.pick([c["body"] for c in reversed(items)], vf)  # #284
+    ask, k, tot = pk.buttons, pk.k, pk.total
     for c in last:  # #190: who wrote it; the tag becomes a label
         c["author"] = author_of(c["body"])
         c["body"] = untag(ASK.sub("", c["body"]).strip())
@@ -2274,7 +2323,7 @@ def issue(n, show=5):
             "status": "Done" if i.get("state") == "closed" else
                       shown_status(norm_status(board(full=True).get(n, "")), ask), "p": prio(i.get("labels", []), i),
             # #164: Verify card -> "Good, close it" suggestion
-            "verify": board(full=True).get(n) == "Verify",
+            "verify": vf, "state": pk.state,
             # #253: Pin button on the issue page too
             "pin": PIN in [lb.get("name") for lb in i.get("labels", [])]}
 
@@ -2315,14 +2364,14 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" data-sum="{sum}" class="dark list"><h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="stopslot"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><span id="mp"></span><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
-<div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div>
+<div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><span id="mfoc"></span><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div><div id="ftoast" role="status" hidden></div>
 <script src="help.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
 
-CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}.uclr,.ubtns button,#tsreset{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#utoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden]{display:none}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
+CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}.uclr,.ubtns button,#tsreset,.focb{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#utoast,#ftoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden],#ftoast[hidden]{display:none}#ftoast{padding:.7em 1em;width:max-content;max-width:90vw;box-sizing:border-box}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
 body{--on-accent:#fff;--paper:#fff;--accent:#2f4f7f;--bubble:#2f7cf6;--link:#6a9fe0;--gray:#6b6b6b;--danger:#d33;--danger-fg:#e55;--ok:#4c4;--ok-bg:#1d4d23;--ok-fg:#9d9;--chosen:#9bb;--shadow:#0005;--shadow-lg:#0008;--scrim:#0008;--scrim-full:#000d;--on-photo:#000a;--tap:#0004;--fs-2xs:.7em;--fs-xs:.75em;--fs-s:.85em;--fs-m:.9em;--fs-l:1.1em;--fs-xl:1.2em;--fs-2xl:1.6em;--fs-title:1.8em;--fs-up2pt:calc(1em + 2pt);--fs-input:max(16px,1em);--r-s:.4em;--r-m:.6em;--r-l:.8em;--r-pill:1.2em;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff;--yes:#2e5e34;--mid:#7a5535;--no:#5c4033;--stop:#a32020;--w-red:#fde4e4;--w-red-sh:#b71c1c;--w-blue:#e1ebfc;--w-blue-sh:#1a56b0;--w-green:#dff3e2;--w-green-sh:#22702b;--w-purple:#eee4fb;--w-purple-sh:#6a3aaf}
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52;--w-red:#3d1e21;--w-red-sh:#d9534f;--w-blue:#1c2a40;--w-blue-sh:#4a86e0;--w-green:#1b3322;--w-green-sh:#45a552;--w-purple:#2e2342;--w-purple-sh:#9467d8}
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
@@ -2338,11 +2387,11 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 #approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
 #usage{display:block;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:0}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
-#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr{white-space:normal}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}
+#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],#cstat .cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
-.pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
+.pin.busy{animation:pinb .6s ease-in-out infinite alternate}#mfoc{display:flex}.focb{flex:0 0 auto;margin:.3em 0}.focb:disabled{color:var(--muted)}.focb.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#cstat .wkb.busy{animation:none}}@media (prefers-reduced-motion:reduce){.focb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}
 .dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
 li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
@@ -2403,7 +2452,7 @@ function tm(s){var d=new Date(s);if(isNaN(d))return s;return d.toLocaleString([]
 // the user found the ticker "way too distracting")
 // v3: Settings "Expand status rows" (on by default; no saved
 // value = on) opens them on load; a tap still folds/unfolds.
-// #250: Stop all / Resume bar on top of the status block. Asks
+// #250: Stop all / Resume bar; #322: in #stopslot above the search bar. Asks
 // first (it stops every Claude), shows "working..." at once (no
 // optimistic state for a destructive action, ux #145), then polls.
 function stopbar(S,st){var b=el("div","",""),on=st&&st.on,t=on?"Paused since "+st.since+(st.state&&st.state!="stopped"?" -- "+st.state+(st.detail?": "+st.detail:""):""):"";b.id="stopbar";if(on)b.className="on";b.appendChild(el("span","",t));
@@ -2415,7 +2464,7 @@ function stopbar(S,st){var b=el("div","",""),on=st&&st.on,t=on?"Paused since "+s
 var WK={};function wakeb(n){var k=el("button","wkb","Wake");function set(t,b){k.textContent=t;k.disabled=b}if(WK[n]>Date.now())set("Wake sent",true);
  k.onclick=function(e){e.stopPropagation();if(k.disabled)return;set("Waking...",true);k.classList.add("busy");
  fetch("api/wake",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){k.classList.remove("busy");if(!r.ok)throw r.status;WK[n]=Date.now()+60000;set("Wake sent",true)}).catch(function(x){k.classList.remove("busy");set("Failed ("+x+"), retry",false)})};return k}
-var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],k=JSON.stringify([B,d.stop]),S=$("cstat");if(k==CSK&&(!B.length||S.querySelector(".cb")))return;CSK=k;S.textContent="";if(T)stopbar(S,d.stop);
+var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],k=JSON.stringify([B,d.stop]),S=$("cstat");if(k==CSK&&(!B.length||S.querySelector(".cb")))return;CSK=k;S.textContent="";var SS=$("stopslot");SS.textContent="";if(T)stopbar(SS,d.stop);
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
  if(b.idle){r(nm+": idle since "+b.idle);if(T)c.lastChild.appendChild(wakeb(b.name))}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step)}S.appendChild(c)});
  if(B.length){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){})}
@@ -2498,6 +2547,13 @@ var OKT="Good, this can be closed";
 function pinb(i,done){var b=el("button","pin"+(i.pin?" on":""));b.appendChild(pinsvg());b.title=i.pin?"Unpin":"Pin to top";b.setAttribute("aria-pressed",!!i.pin);b.setAttribute("aria-label",b.title);
  b.onclick=function(e){e.stopPropagation();b.disabled=true;b.classList.toggle("on",!i.pin);b.classList.add("busy");b.setAttribute("aria-pressed",!i.pin);fetch("api/pin",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:i.n,on:!i.pin,token:T})}).then(function(r){if(!r.ok)throw r.status;load(true);if(done)done()}).catch(function(s){b.disabled=false;b.classList.remove("busy");b.classList.toggle("on",!!i.pin);b.setAttribute("aria-pressed",!!i.pin);$("cstat").textContent="pin failed ("+s+")"})};return b}
+// #282: Focus (footer, beside Send: the header keeps one row) = this issue to P0 and handed to the manager next (a
+// secretary item at P0). Optimistic (#145), kept through redraws until
+// the data says P0 or 60 s pass (#248), undone on error.
+var FOC={};function ftoast(t){var f=$("ftoast");f.textContent=t;f.hidden=false;clearTimeout(f.t);f.t=setTimeout(function(){f.hidden=true},4000)}
+function focb(d){var on=d.p===0||Date.now()-(FOC[d.n]||0)<60000,b=el("button","focb",on?"Focused":"Focus");if(on)$("mp").textContent="P0";b.disabled=on;b.setAttribute("aria-pressed",on);b.title=on?"P0: handed to the manager":"Make P0 and hand to the manager now";
+ b.onclick=function(e){e.stopPropagation();if(b.disabled)return;FOC[d.n]=Date.now();b.disabled=true;b.textContent="Focused";b.classList.add("busy");b.setAttribute("aria-pressed",true);$("mp").textContent="P0";
+ fetch("api/focus",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:d.n,token:T})}).then(function(r){if(!r.ok)throw r.status;b.classList.remove("busy");ftoast("#"+d.n+" is P0; the manager takes it next");load(true)}).catch(function(s){delete FOC[d.n];b.disabled=false;b.classList.remove("busy");b.textContent="Focus";b.setAttribute("aria-pressed",false);$("mp").textContent="P"+d.p;ftoast("Focus failed ("+s+")")})};return b}
 function filter(){$("sclr").hidden=!$("sq").value;var U=localStorage.getItem("unread")=="1",tot=0;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0,F=folds(),f=false;
  for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)ghd(g,n,f);g=li;n=0;f=F.indexOf(li.dataset.g)>=0}
  else{var v=q?(!li.dataset.d||SDONE)&&(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0:!li.dataset.pc&&(!li.dataset.d||SHOWD);if(U&&!li.querySelector(".dot"))v=false;li.hidden=!v||f;if(v){n++;tot++}}}if(g)ghd(g,n,f);// #209: unread only, in the Now and pinned blocks too
@@ -2542,7 +2598,7 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
- $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;$("mp").textContent="P"+d.p;$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
+ $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;$("mp").textContent="P"+d.p;$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));var Fo=$("mfoc");Fo.textContent="";if(d.n)Fo.appendChild(focb(d));
  PIN=null;var X=[];MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",(c.author||c.who)+" "+tm(c.at)));
  x.appendChild(links(c.body));
@@ -2556,11 +2612,10 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  var W=PEND[n]=(PEND[n]||[]).filter(function(e){var k=d.total-e.tot;return Date.now()-e.at<60000&&!(k>0&&d.comments.slice(-k).some(function(c){return c.who=="user"&&c.body.indexOf(e.text)>=0}))});
  W.forEach(function(e){C.appendChild(e.P=pend(e.show))});LT=d.total;
  var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK)||W.length)d.ask=[];
- function okg(){if(!d.verify||W.length)return;var g=el("button","yes","Good, close it");g.title=OKT;g.onclick=function(){send(OKT)};A.appendChild(g)}// #164: first suggestion on Verify issues
- if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));okg();d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
+ if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
  if(t=="no")return;
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
- if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent="";okg()};A.appendChild(x)}
+ if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent=""};A.appendChild(x)}
  // #122: a reaction reloads in place (st = old scrollTop).
  var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight
  if(UNR!=null&&st==null){var u=unreadAt(d.comments,UNR,SHOW<500?MORE:0);if(u==-2){SHOW=Math.min(500,SHOW+50);LOADING=true;open_(n);return}
@@ -3054,9 +3109,28 @@ ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Activity</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark stats"><h1>Activity</h1><a href="./">&lt; todos</a>
-<p>Who did what in the app: newest 50, kept {days} days. No message text.</p>
+<p>Who did what in the app: newest first, kept {days} days. No message text.</p>
 <table id="atab"><tr><th>when</th><th>who</th><th>from</th><th>did</th><th>issue</th></tr>{rows}</table>
-<script src="help.js"></script></body></html>"""
+<p id="aend" data-next="{nxt}">{end}</p>
+<script src="activity.js"></script><script src="help.js"></script></body></html>"""
+ACTIVITY_JS = r"""(function(){
+// #283: older rows load when the end of the log scrolls into view.
+var t=document.getElementById("atab"),e=document.getElementById("aend"),busy=false;
+function td(tr,x){var c=document.createElement("td");c.textContent=x;tr.appendChild(c);return c}
+function row(r){var tr=document.createElement("tr");td(tr,r.when);td(tr,r.who);td(tr,r.ip);td(tr,r.action);var c=td(tr,"");
+ if(r.n!==null){var a=document.createElement("a");a.href="./?open="+r.n;a.textContent="#"+r.n;c.appendChild(a)}t.appendChild(tr)}
+function more(){var nx=e.dataset.next;if(busy||nx==="")return;
+ busy=true;e.textContent="loading...";
+ fetch("api/activity?before="+nx).then(function(r){return r.json()}).then(function(d){busy=false;
+  d.rows.forEach(row);e.dataset.next=d.next===null?"":d.next;e.textContent=d.next===null?"End of log":"";watch()})
+ .catch(function(){busy=false;e.textContent="Could not load more (scroll up and down to retry)"})}
+// An observer, not a scroll event: it works whatever element scrolls.
+// It fires once when watching starts, so a short page keeps loading.
+var io=new IntersectionObserver(function(l){if(l[0].isIntersecting)more()},{rootMargin:"0px 0px 200px 0px"});
+function watch(){io.unobserve(e);io.observe(e)}
+watch();
+})();
+"""
 SCHEDULE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -3199,6 +3273,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, stats_page(), "text/html", csp=PAGE_CSP)
             if p == "/activity":  # #177
                 return self.out(200, activity_page(), "text/html", csp=PAGE_CSP)
+            if p == "/activity.js":  # #283
+                return self.out(200, ACTIVITY_JS, "text/javascript")
+            if p == "/api/activity":  # #283: ?before=CURSOR
+                k = re.search(r"[?&]before=(\d{1,9})(&|$)", self.path)
+                rows, nxt = activity_rows(int(k.group(1)) if k else None)
+                return self.out(200, json.dumps({"rows": rows, "next": nxt}))
             if p == "/live":  # #187
                 return self.out(200, LIVE_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN)), "text/html", csp=PAGE_CSP)
             if p == "/live.js":
@@ -3277,7 +3357,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
-                             "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum",
+                             "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/focus",
                              "/api/stop-all", "/api/resume", "/api/browser-tap",
                              "/api/browser-keys", "/api/lookup", "/api/wake"):
             return self.out(404, '{"error":"not found"}')
@@ -3407,16 +3487,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 pending_drop(names)
             n = (r or {}).get("number")
             self.audit("new", n)
-            try:  # #134: priority is the issue field only (P labels removed)
-                if not PRIO_FIELD.get("id"):  # learn the field id from recent issues
-                    for i in gh(f"repos/{REPO}/issues?state=all&per_page=50") or []:
-                        prio(i.get("labels", []), i)
-                fid = PRIO_FIELD.get("id")
-                if not fid:
-                    raise RuntimeError("Priority field id unknown")
-                gh("-X", "POST", f"repos/{REPO}/issues/{n}/issue-field-values",
-                   "-F", f"issue_field_values[][field_id]={fid}",
-                   "-f", "issue_field_values[][value]=" + pval)
+            try:
+                set_priority(n, pval)
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": f"#{n} made, priority not set: {e}"}))
             return self.out(200, json.dumps({"ok": True, "n": n}))
@@ -3440,6 +3512,16 @@ class H(http.server.BaseHTTPRequestHandler):
             feed_read(ms)
             for m in ms:  # audit keeps one int issue per line
                 self.audit("feedread", m["n"])
+            return self.out(200, '{"ok":true}')
+        if self.path == "/api/focus":  # #282
+            num = d.get("n")
+            if not isinstance(num, int) or isinstance(num, bool) or not 0 < num < 10**9:
+                return self.out(400, '{"error":"bad issue"}')
+            try:
+                focus(num)
+            except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+                return self.out(502, json.dumps({"error": str(e)}))
+            self.audit("focus", num)
             return self.out(200, '{"ok":true}')
         if self.path == "/api/pin":  # #145
             num, on = d.get("n"), d.get("on")

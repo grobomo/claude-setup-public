@@ -51,3 +51,7 @@ Fake failing check -> repair runs once, verify passes, one post. Repair that fai
 - Baeldung, systemd service fail notification (OnFailure= for alerts).
 - GitHub: user-unit Restart=on-failure gist (gist.github.com/pbelskiy/ea7e11b93ce817648b07e75848b7c1ea); OpenVPN commit using on-failure as upstream's recommended mode. No ready-made user-level self-healing project found, so we build the small runner.
 - Reddit (r/sysadmin, community opinion): searched through the quarantine tool; nothing on point.
+
+## Progress
+- 2026-12-13 (claude2, #245 PR 1): the runner's repair column. `checks.conf` has a `FIX` column; `restart-unit:UNIT` is the only action. Two tries 30 s apart, 3 per check per hour, a fixed repair leaves a closed card as the record, a failed one goes into the P1 card. Differences from the plan above: no pinned Health issue (the runner opens cards since #224, so a fix is a closed card); guards from wiki/plans/health-checks.md (allow-list, deny list, unit must be failed/inactive, no ship running) are included. Not yet: `clear-lock` and `rerun` actions (restart-unit also starts a oneshot timer service, so rerun may not be needed), the wake after a failed repair (the P1 card already reaches the secretary), the heartbeat for a dead runner, RCA per fix, and the step 2 loop guard on comms-app.service.
+- Next PRs, each small: (a) a comms-app check that uses `restart-unit:comms-app.service`, plus the step 2 loop guard; (b) RCA-per-fix (wiki/plans/health-checks.md); (c) #239 routing file-overlap rule and L1 limits 1-4.

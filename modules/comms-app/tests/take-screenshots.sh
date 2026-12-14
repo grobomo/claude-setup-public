@@ -7,6 +7,7 @@
 set -u
 OUT=${1:?usage: $0 OUT_DIR}
 H=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=/dev/null  # CI runs shellcheck without -x
 . "$H/lib/free_port.sh"
 TP=${TEST_PORT:-$(free_port)}  # #271
 T=$(mktemp -d); PID=""
@@ -20,6 +21,9 @@ printf '{"name":"claude","time":%s,"text":"Running the full test suite for the c
 printf '{"time":%s,"task":"#255 static"}' "$(date +%s)" > "$T/st/status/claude.task"
 # #234: 120 old recents (named in chat) so the scroll reaches the 100 cap
 python3 -c 'import json,sys; json.dump([{"n": n, "kind": "discussed", "at": 1, "title": "old %d" % n} for n in range(200, 320)], open(sys.argv[1], "w"))' "$T/st/recent-issues.json"
+# #283: 130 old activity lines (issues 1000..1129) so the log pages
+python3 -c 'import json,sys,time; t=int(time.time())-5000; print("".join(json.dumps({"t": t+i, "who": "user1", "ip": "127.0.0.1", "action": "comment", "n": 1000+i})+"\n" for i in range(130)), end="")' > "$T/st/app-audit.jsonl"
+chmod 600 "$T/st/app-audit.jsonl"
 # #233: sent replies for the Updates feed: #2 and #6 ask (needs
 # you), #8 two replies (ready to test), #1 shipped, #5 fyi.
 python3 - "$T/st" <<'PY'
@@ -61,9 +65,17 @@ printf '%s\n' '#!/bin/sh' "echo 'raw screen: clean'" \
 chmod +x "$T/lookup"; export LOOKUP_BIN=$T/lookup
 # #238: names fail closed; the browser is a named device
 export COMMS_PEOPLE=127.0.0.1=user1 WG_PEOPLE_FILE=$T/no-wg
-export BIND=127.0.0.1 PORT=$TP CLAUDE_BIN=/bin/false SECRETARY=/bin/false
+# #282: Focus uses the REAL tools/secretary on a throwaway queue (not
+# the app's feed DB above), with an older item already waiting.
+cat > "$T/focus-sec" <<X
+#!/bin/sh
+SECRETARY_DB=$T/queue.db REPO=o/r BOARD_CMD=/bin/true GH=/bin/false exec "$H/../../../tools/secretary" "\$@"
+X
+chmod +x "$T/focus-sec"; export FOCUS_SEC=$T/focus-sec
+"$FOCUS_SEC" add-local chat "older chat" "queued before the tap" >/dev/null
+export BIND=127.0.0.1 PORT=$TP CLAUDE_BIN=/bin/false SECRETARY=$FOCUS_SEC
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!
-for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:$TP/ && break; sleep 0.3; done
-python3 -I "$H/take-screenshots.py" http://127.0.0.1:$TP "$OUT"; rc=$?
+for _ in $(seq 20); do curl -s -o /dev/null "http://127.0.0.1:$TP/" && break; sleep 0.3; done
+python3 -I "$H/take-screenshots.py" "http://127.0.0.1:$TP" "$OUT"; rc=$?
 [ $rc = 0 ] || { echo "server log:"; cat "$T/log"; }
 exit $rc

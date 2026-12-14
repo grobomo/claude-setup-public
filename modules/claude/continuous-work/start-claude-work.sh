@@ -26,6 +26,10 @@
 # BUSY_PATTERN (pgrep -x pattern of package managers),
 # MEMORY_HIGH (700M; soft cap on the tmux scope).
 set -eu
+# A Claude Bash shell has no XDG_RUNTIME_DIR; systemctl/systemd-run --user
+# then cannot find the user bus (#315). RUN_USER_DIR: tests only.
+R=${RUN_USER_DIR:-/run/user/$(id -u)}
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$R" ]; then XDG_RUNTIME_DIR=$R; export XDG_RUNTIME_DIR; fi
 BYHAND=""; [ "${1:-}" = --by-hand ] && BYHAND=1
 LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
 STATE=${STATE_DIR:-$HOME/.local/state/claude-setup}

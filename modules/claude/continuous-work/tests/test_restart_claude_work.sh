@@ -58,6 +58,29 @@ check "4 ended the calling Claude" '! kill -0 $C 2>/dev/null'
 check "5 fresh start was scheduled and ran" '[ -e "$T/started" ]'
 check "6 logged" 'grep -q "ending Claude pid $C" "$STATE_DIR/claude-work.log"'
 
+# 10: #315. A Claude Bash shell has no XDG_RUNTIME_DIR; the scheduling
+# step (systemd-run --user, stubbed) must see it set.
+mkdir -p "$T/bin" "$T/run"
+printf '#!/bin/sh\necho "xdg=${XDG_RUNTIME_DIR:-UNSET}" > "%s/sdrun"\n' "$T" > "$T/bin/systemd-run"
+chmod +x "$T/bin/systemd-run"
+echo "Did: A. Next: B." > "$STATE_DIR/handoff.md"
+rm -f "$T/sdrun"
+env -u XDG_RUNTIME_DIR -u START_CMD PATH="$T/bin:$PATH" RUN_USER_DIR="$T/run" \
+  "$T/claude" -c "exec 9>'$CLAUDE_LOCK'; flock 9; sh '$S' >'$T/out10' 2>&1; sleep 60 9>&-" >/dev/null 2>&1 &
+C=$!; sleep 2; out=$(cat "$T/sdrun" 2>/dev/null; cat "$T/out10" 2>/dev/null)
+check "10 XDG_RUNTIME_DIR unset: script sets it before systemd-run" '[ "$(cat "$T/sdrun")" = "xdg=$T/run" ]'
+rm -f "$T/sdrun"; echo "Did: A. Next: B." > "$STATE_DIR/handoff.md"
+env -u START_CMD XDG_RUNTIME_DIR=/already/set PATH="$T/bin:$PATH" RUN_USER_DIR="$T/run" \
+  "$T/claude" -c "exec 9>'$CLAUDE_LOCK'; flock 9; sh '$S' >'$T/out10' 2>&1; sleep 60 9>&-" >/dev/null 2>&1 &
+C2=$!; sleep 2; out=$(cat "$T/sdrun" 2>/dev/null)
+check "10b already set: left alone" '[ "$out" = "xdg=/already/set" ]'
+rm -f "$T/sdrun"; echo "Did: A. Next: B." > "$STATE_DIR/handoff.md"
+env -u XDG_RUNTIME_DIR -u START_CMD PATH="$T/bin:$PATH" RUN_USER_DIR="$T/nonexistent" \
+  "$T/claude" -c "exec 9>'$CLAUDE_LOCK'; flock 9; sh '$S' >'$T/out10' 2>&1; sleep 60 9>&-" >/dev/null 2>&1 &
+C3=$!; sleep 2; out=$(cat "$T/sdrun" 2>/dev/null)
+check "10c dir missing: stays unset" '[ "$out" = "xdg=UNSET" ]'
+kill $C2 $C3 2>/dev/null
+
 kill $C $H 2>/dev/null; rm -rf "$T"
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

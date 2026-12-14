@@ -43,6 +43,7 @@ j = lambda n, p, s, f, r="success": dict(job=n, scope="user", period=p, secs=s, 
 print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), dict(j("<b>x", "daily 07:00", 86400, False), why="Back up <cfg>")], "missing": ["ghost.timer"]}))
 C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
+# shellcheck source=/dev/null  # CI runs shellcheck without -x
 . "$(dirname "$0")/lib/free_port.sh"
 TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
@@ -229,7 +230,7 @@ check "AQ1 2 questions, no answer: buttons of question 1 (#101)" '[ "$(aq "$q5")
 check "AQ2 one answer: buttons move to question 2 (#101)" '[ "$(aq "$q6")" = "['"'"'yes'"'"', '"'"'no'"'"'] [2, 2]" ]'
 check "AQ3 both answered: no buttons (#101)" '[ "$(aq "$q7")" = "[] [0, 0]" ]'
 check "AQ4 page labels \"Question k of N\" (#101)" 'curl -s $U/app.js | grep -q "\"Question \"+d.q\[0\]+\" of \"+d.q\[1\]"'
-check "AQ5 #248 sends in flight survive redraws: bubble re-added, buttons hidden, failure redraws" 'J=$(curl -s $U/app.js); [[ "$J" == *"W.forEach(function(e){C.appendChild(e.P=pend(e.show))});LT=d.total;"* && "$J" == *"if(localStorage.getItem(SK)||W.length)d.ask=[];"* && "$J" == *"if(!d.verify||W.length)return;"* && "$J" == *"(PEND[n]=PEND[n]||[]).push(e);"* && "$J" == *"keep(n,text);if(!\$(\"modal\").hidden&&cur==n)open_(n,undefined,\$(\"box\").scrollTop)}"* ]]'
+check "AQ5 #248 sends in flight survive redraws: bubble re-added, buttons hidden, failure redraws" 'J=$(curl -s $U/app.js); [[ "$J" == *"W.forEach(function(e){C.appendChild(e.P=pend(e.show))});LT=d.total;"* && "$J" == *"if(localStorage.getItem(SK)||W.length)d.ask=[];"* && "$J" == *"(PEND[n]=PEND[n]||[]).push(e);"* && "$J" == *"keep(n,text);if(!\$(\"modal\").hidden&&cur==n)open_(n,undefined,\$(\"box\").scrollTop)}"* ]]'
 TOK=$(curl -s $U/ | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"n":2,"text":"yes","token":"wrong"}' $U/api/reply)
 check "4 wrong token: 403, nothing posted" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
@@ -464,7 +465,7 @@ check "U5 polling again: no duplicates" '[ "$(echo "$out" | grep -c "working on:
 sq "insert into outbox values(2,80,'[claude] zoom added','o/r','x')"; sq "insert into outbox values(3,80,'[claude] other repo','x/y',null)"
 out=$(ev)
 check "U6 new reply on #80 relayed; other repo not" '[[ "$out" == *"Claude on #80: zoom added"* && "$out" != *"other repo"* ]]'
-echo "#81 [Now] dark mode" >> "$T/st/board-snapshot.txt"
+echo "#81 [Now] dark mode {claude2} {worker-ok}" >> "$T/st/board-snapshot.txt"
 mkdir -p "$T/st/status"; printf '{"name":"cx","time":%s,"text":"x"}' "$(date +%s)" > "$T/st/status/cx.json"; printf '{"time":1,"task":"#81 dark"}' > "$T/st/status/cx.task"  # #219: Now = task line
 sq "update items set status='done', note='#81 opened for dark mode' where id=5"; out=$(ev)
 check "U7 item done: Claude's note shown; #N in it is tracked (board column)" '[[ "$out" == *"Claude: #81 opened for dark mode"* && "$out" == *"#81 is in: Now"* ]]'
@@ -545,7 +546,7 @@ check "NP8 paste never silent; no separate paste box (#203, #212)" 'J=$(curl -s 
 check "FB2 page checkbox on one line with its text (#212)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#newbox #npagel{display:flex;align-items:center;"* && "$C" == *"#newbox #npagel[hidden]{display:none}"* && "$C" == *"#newbox #npagel input{margin:0;width:1.3em;"* ]]'
 check "CB4 no x; _ minimizes; the Settings box shows/hides the chat button, kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); P=$(curl -s $U/); [[ "$J" != *"cpx"* && "$J" == *"pm.onclick=function(){pan.hidden=true}"* && "$J" == *"cbx.onchange=function(){tab.hidden=!this.checked;if(this.checked)localStorage.removeItem(\"chattab\");else localStorage.setItem(\"chattab\",\"off\")}"* && "$J" == *"tab.hidden=localStorage.getItem(\"chattab\")==\"off\""* && "$P" == *"<input type=\"checkbox\" id=\"chatbtn\"> Chat button in the title bar"* && "$C" == *"#chattab[hidden]{display:none}"* ]]' 
 check "UI1 sub-pages: title icons sit beside ?, list stays centered (#217, #162)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.hashelp:not(.list) #hicons{justify-content:flex-end}"* && "$C" == *"body.hashelp #chathdr h1{margin-right:2.9em}"* && "$C" == *"#hicons{flex:1;display:flex;justify-content:center;gap:.9em}"* ]]'
-check "UI2 settings: each link its own 44 px row; reset button is an outline button (#217)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#actlink,#livelink{display:flex;align-items:center;min-height:44px}"* && "$C" == *".uclr,.ubtns button,#tsreset{min-height:44px;"*"font:inherit"* ]]'
+check "UI2 settings: each link its own 44 px row; reset button is an outline button (#217)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#actlink,#livelink{display:flex;align-items:center;min-height:44px}"* && "$C" == *".uclr,.ubtns button,#tsreset,.focb{min-height:44px;"*"font:inherit"* ]]'
 check "CB5 ? centered on the title icons, room kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"q.style.top=Math.max(2,r.top+r.height/2-q.offsetHeight/2)"* && "$C" == *"body.hashelp h1{margin-right:2.9em}"* && "$C" == *"body.hashelp.list h1{margin-right:-.5em;padding-right:3.4em}"* ]]'
 check "CB6 ? re-centers when a sheet opens (hidden/class change, #215)" 'J=$(curl -s $U/help.js); [[ "$J" == *'"'"'.observe(B,{attributes:true,subtree:true,attributeFilter:["hidden","class"]})'"'"'* && "$J" == *"alq=requestAnimationFrame"* ]]'
 # #143: upload on attach; Create sends names; x deletes; 24 h purge
@@ -617,7 +618,7 @@ printf '%s,31.4,,9\n' $((now-7300)) > "$UC"
 check "US2 usage: empty value ?, age shown when old (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / ? week (2h ago)\"}" ]'
 rm -f "$UC"
 check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
-check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<a id=\"usage\" href=\"stats\"></a><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
+check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<a id=\"usage\" href=\"stats\"></a><div id=\"stopslot\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
 # #139: minutes the user spends in the app
 AF=$T/st/app-active.json
 ap() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/active; }
@@ -949,8 +950,8 @@ check "PN9 issue view: pin false, true after pin tap (#253)" '[ "$p0$p1" = False
 check "PN10 issue page: pin button in #mpin, redraws (#253)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()})'"'"'* ]]'
 check "OK3 issue view: Verify card, no question -> verify true (#164)" '[ "$v7" = "[] True" ]'
 check "OK4 not in Verify -> verify false (#164)" '[ "$v5" = "['"'"'a'"'"', '"'"'b'"'"'] False" ]'
-check "OK5 app: 'Good, close it' suggestion on Verify issues, sends OKT (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function okg(){if(!d.verify||W.length)return;var g=el(\"button\",\"yes\",\"Good, close it\");g.title=OKT;g.onclick=function(){send(OKT)}"* ]]'
-check "OK6 it comes before question buttons and survives skip (#164)" 'J=$(curl -s $U/app.js); [[ "$J" == *"okg();d.ask.forEach"* && "$J" == *"A.textContent=\"\";okg()}"* ]]'
+check "OK5 #284 app no longer hardcodes 'Good, close it' on Verify; buttons come from the rule table" 'J=$(curl -s $U/app.js); [[ "$J" != *"function okg"* && "$J" != *"okg()"* ]]'
+check "OK6 #284 issue JSON carries the table state" 'curl -s $U/api/issue/5 | grep -q "\"state\": \"question\""'
 check "OK7 check mark is centered in its row like the pin (#164)" 'C=$(curl -s $U/app.css); [[ "$C" == *".okb{flex:none;align-self:center;"* ]]'
 check "PN7 pin tap: instant on/busy + aria-pressed, undo on error (#145)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'b.disabled=true;b.classList.toggle("on",!i.pin);b.classList.add("busy");b.setAttribute("aria-pressed",!i.pin)'"'"'* && "$J" == *'"'"'b.classList.remove("busy");b.classList.toggle("on",!!i.pin)'"'"'* ]]'
 check "PN8 pin busy pulse; none with reduced motion (#145)" 'C=$(curl -s $U/app.css); [[ "$C" == *".pin.busy{animation:pinb"* && "$C" == *"@media (prefers-reduced-motion:reduce){.pin.busy,#cstat .wkb.busy{animation:none}}"* ]]'
@@ -975,6 +976,26 @@ grep -q '"action": "pin"' "$A"; rp_=$?
 check "AL4 earlier react and pin were logged (#177)" '[ $ra = 0 ] && [ $rp_ = 0 ]'
 pg=$(curl -s $U/activity)
 check "AL5 /activity: newest first, max 50, issue link; settings links it (#177)" '[[ "$pg" == *"<table id=\"atab\">"* && "$pg" == *"<td>comment</td><td><a href=\"./?open=5\">#5</a>"* ]] && [ "$(echo "$pg" | grep -o "<tr><td>" | wc -l)" -le 50 ] && [ "$(echo "$pg" | grep -o "<tr><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td>" | head -1 | grep -c comment)" = 1 ] && curl -s $U/ | grep -q "<a id=\"actlink\" href=\"activity\">"'
+# #283: paging by cursor; 130 lines appended (issues 1000..1129)
+cp "$A" "$T/audit.pre"; n0=$(wc -l < "$A")
+python3 -c 'import json,time; t=int(time.time()); print("".join(json.dumps({"t": t+i, "who": "user1", "ip": "127.0.0.1", "action": "comment", "n": 1000+i})+"\n" for i in range(130)), end="")' >> "$A"
+pgall=$(python3 - "$U" <<'PY'
+import json, sys, urllib.request
+u, b, got, sizes = sys.argv[1], None, [], []
+while True:
+    d = json.load(urllib.request.urlopen(u + "/api/activity" + ("" if b is None else "?before=%d" % b)))
+    sizes.append(len(d["rows"])); got += [r["n"] for r in d["rows"]]
+    if d["next"] is None: break
+    b = d["next"]
+big = [n for n in got if n and n >= 1000]
+print(sizes[0], len(got), got[:3], len(big) == len(set(big)) == 130)
+PY
+)
+out="$pgall"; check "AL10 /api/activity pages 50 at a time, newest first, to the end, no repeats (#283)" '[[ "$pgall" == "50 $((n0+130)) [1129, 1128, 1127] True" ]]'
+n1=$(curl -s "$U/activity" | grep -o "data-next=\"[0-9]*\"")
+check "AL11 /activity: 50 rows, cursor for the rest, loads activity.js (#283)" '[ "$n1" = "data-next=\"$((n0+130-50))\"" ] && curl -s $U/activity | grep -q "<script src=\"activity.js\">" && curl -s $U/activity.js | grep -q "api/activity?before="'
+check "AL12 bad cursor: 0 or past the end gives an empty page / newest, no error (#283)" '[ "$(curl -s "$U/api/activity?before=0")" = "{\"rows\": [], \"next\": null}" ] && curl -s "$U/api/activity?before=999999" | grep -q "\"next\": $((n0+130-50))" && [ "$(curl -s -o /dev/null -w %{http_code} "$U/api/activity?before=x")" = 200 ]'
+cp "$T/audit.pre" "$A"
 mv "$A" "$T/audit.bak"; mkdir "$A"; r4=$(apost reply "{\"n\":5,\"text\":\"x\",\"token\":\"$TOK\"}"); rmdir "$A"; mv "$T/audit.bak" "$A"
 check "AL6 broken log file: the comment still posts, error logged (#177)" '[ "$r4" = 200 ] && grep -q "comms-app: audit log failed" "$T/log"'
 out=$(cd "$T" && printf '192.0.2.1=amy\n# c\n192.0.2.5=bob\n192.0.2.9=Bad\n' > wgp && STATE_DIR=$T/u COMMS_REPO=o/r GH=$T/gh WG_PEOPLE_FILE=$T/wgp COMMS_PEOPLE="192.0.2.5=cat" python3 -I -c "
@@ -1107,6 +1128,8 @@ assert [m.feed_first_line('[L%d] Brief: x' % k) for k in (1, 2)]==['Brief: x']*2
 assert m.feed_first_line('[router] Queued for claude2')=='Queued for claude2'  # #276
 assert all(m.is_claude(b) for b in ('[claude] x', '[L2] x', '[router] x', '<!-- ask: a -->[router] x'))  # #276
 assert not any(m.is_claude(b) for b in ('x', '[user1] x', '[L3] x'))  # #276
+assert all(m.is_claude(f'[L3 claude{n}] x') for n in range(2, 10))  # #299
+assert not any(m.is_claude(b) for b in ('[L3 claude1] x', '[L3 claude10] x'))  # #299
 print('ok')
 PY
 out=$(STATE_DIR=$T/fd/st SECRETARY_DB=$T/fd/st/s.db COMMS_REPO=o/r python3 -I "$T/fd/t.py" "$S" 2>&1)
@@ -1154,6 +1177,7 @@ out=$(curl -s $U/api/status); b4=$(apost chat "{\"token\":\"$TOK\",\"text\":\"hi
 check "SA3 switch on: status says PAUSED first, stop.on + state; chat 503" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);s=d[\"stop\"];assert d[\"lines\"][0].startswith(\"PAUSED since \") and s[\"on\"] and s[\"state\"]==\"ship finishing\" and len(s[\"since\"])==5" && [ "$b4" = 503 ]'
 rm -f "$T/st/STOP-ALL" "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
 check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert not d[\"stop\"][\"on\"] and not any(\"PAUSED\" in l for l in d[\"lines\"])"'
+check "SA6 Stop all slot sits above the search bar, bar is filled into it, not into #cstat (#322)" 'curl -s $U/ | grep -q "<div id=\"stopslot\"></div><div id=\"sbar\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"var SS=\$(\"stopslot\");SS.textContent=\"\";if(T)stopbar(SS,d.stop);"* ]]'
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
 check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
 
@@ -1220,11 +1244,33 @@ print(json.dumps({'text':'','pngs':[],'token':sys.argv[1]}))" "$TOK" | curl -s -
 check "CP8 no text and no picture: 400" '[ "${out##*$'"'"'\n'"'"'}" = 400 ]'
 out=$(chp 1 5000 "$TOK" "")
 check "CP9 picture only: sent as (picture)" '[ "${out##*$'"'"'\n'"'"'}" = 200 ] && python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readlines()[-1]); assert d[\"q\"]==\"(picture)\"" "$T/st/receptionist-chats.jsonl"'
-touch -d "8 days ago" "$CP"/$(ls $CP | head -1); OLD=$(ls -t $CP | tail -1)
+F=$(find "$CP" -maxdepth 1 -type f | sort | head -1); touch -d "8 days ago" "$F"; OLD=${F##*/}
 chp 1 5000 "$TOK" "purge" >/dev/null
 check "CP10 file older than 7 days purged, fresh ones kept" '[ ! -e "$CP/$OLD" ] && [ "$(ls $CP | wc -l)" -ge 5 ]'
 H=$(curl -s $U/api/chat/history/11111111-2222-3333-4444-555555555555)
 check "CP11 history says how many pictures; chat.js shows them" '[[ "$H" == *"\"pics\": 5"* ]] && curl -s $U/chat.js | grep -q "picture\"+(x.t.pics>1" && curl -s $U/chat | grep -q "id=\"cpic\""'
+# #282: Focus = P0 + a secretary item at P0, no stop or restart
+fo() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/focus; }
+rm -f "$POSTED" "$SEC_ARGS" "$STOP_LOG"; touch "$BOARD_LOG"; bl=$(wc -l < "$BOARD_LOG")
+out=$(fo '{"n":7,"token":"wrong"}')
+check "FO1 focus, wrong token: 403, nothing posted or queued" '[ "$out" = 403 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ]'
+out=$(fo "{\"n\":\"7\",\"token\":\"$TOK\"}")$(fo "{\"n\":true,\"token\":\"$TOK\"}")$(fo "{\"n\":0,\"token\":\"$TOK\"}")
+check "FO2 focus, bad n: 400, nothing posted or queued" '[ "$out" = 400400400 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ]'
+out=$(fo "{\"n\":7,\"token\":\"$TOK\"}")
+check "FO3 focus: Priority field P0 on #7 (#134 field, not a label)" '[ "$out" = 200 ] && grep "repos/o/r/issues/7/issue-field-values" "$POSTED" | grep -q "value\]=P0\"" && ! grep -q "labels" "$POSTED"'
+A=$(cat "$SEC_ARGS" 2>/dev/null)
+check "FO4 focus: secretary item kind focus names #7 (the hand-off)" '[[ "$A" == "add-local"$'"'"'\n'"'"'"focus"$'"'"'\n'"'"'"Focus #7 now"$'"'"'\n'"'"'*"#7 is now P0"* ]]'
+check "FO5 focus: no Stop all, no restart, no board move (workers keep cards)" '[ ! -e "$STOP_LOG" ] && [ "$(wc -l < "$BOARD_LOG")" = "$bl" ]'
+check "FO6 focus logged in the activity log (#177)" 'grep -q "\"action\": \"focus\", \"n\": 7" "$T/st/app-audit.jsonl"'
+rm -f "$SEC_ARGS"; touch "$GH_NEW"_fieldfail; out=$(fo "{\"n\":7,\"token\":\"$TOK\"}"); rm -f "$GH_NEW"_fieldfail
+check "FO7 priority write fails: 502, nothing queued" '[ "$out" = 502 ] && [ ! -e "$SEC_ARGS" ]'
+cp "$T/sec" "$T/sec.ok"; printf '#!/bin/sh\necho "db locked" >&2; exit 1\n' > "$T/sec"
+out=$(curl -s -H 'Content-Type: application/json' -d "{\"n\":7,\"token\":\"$TOK\"}" $U/api/focus); mv "$T/sec.ok" "$T/sec"
+check "FO8 queue fails: error says P0 set but not queued" '[[ "$out" == *"P0 set but not queued: db locked"* ]]'
+J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); P=$(curl -s $U/)
+check "FO9 issue page: Focus button in the footer beside Send, Focused while P0; toast after the modal" '[[ "$J" == *"Fo.textContent=\"\";if(d.n)Fo.appendChild(focb(d))"* && "$P" == *"hidden><span id=\"mfoc\"></span><button id=\"send\">"* && "$J" == *"on=d.p===0||Date.now()-(FOC[d.n]||0)<60000"* && "$J" == *"ftoast(\"#\"+d.n+\" is P0; the manager takes it next\")"* && "$P" == *"</div></div></div><div id=\"ftoast\" role=\"status\" hidden></div>"* ]]'
+check "FO10 Focus: 44 px outline button, no pulse with reduced motion" '[[ "$C" == *".uclr,.ubtns button,#tsreset,.focb{min-height:44px"* && "$C" == *"@media (prefers-reduced-motion:reduce){.focb.busy{animation:none}}"* ]]'
+
 NL=$'\n'
 check "LK7 injected code starts a new statement (CI: \"})var\" broke app.js)" '[[ "$J" == *";${NL}var LK=0"* && "$CJ" == *";${NL}var LK=0"* && "$J" != *"})var LK"* ]]'
 

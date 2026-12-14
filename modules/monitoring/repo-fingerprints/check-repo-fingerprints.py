@@ -98,8 +98,13 @@ def excluded(path):
     return names
 
 
-def compare(base, now):
-    """List of report lines; empty means no change."""
+def compare(base, now, skip=()):
+    """List of report lines; empty means no change.
+
+    Names in skip (excluded repos) are dropped from the baseline
+    too: a repo added to projects.md after --init is not "gone".
+    """
+    base = {n: v for n, v in base.items() if n not in skip}
     out = []
     for n in sorted(set(base) | set(now)):
         if n not in now:
@@ -142,7 +147,7 @@ def main(argv, list_fn=list_repos, refs_fn=fetch_refs, card_fn=None):
     except OSError as e:
         print(f"error: no baseline ({e}); run --init", file=sys.stderr)
         return 2
-    report = compare(base, now)
+    report = compare(base, now, skip)
     last = path + ".last"
     if not report:
         if os.path.exists(last):

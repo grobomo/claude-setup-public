@@ -216,6 +216,15 @@ def clean(res):
     return res[:500]
 
 
+def num(s):
+    """True if S parses as a float."""
+    try:
+        float(s)
+        return True
+    except ValueError:
+        return False
+
+
 def limits_high(now):
     p = env("ROUTE_LIMITS", os.path.join(STATE, "usage-limits.csv"))
     try:
@@ -223,6 +232,9 @@ def limits_high(now):
             rows = [r for r in csv.reader(f) if r and r[0].isdigit()]
     except OSError:
         return None
+    # A sample at a window reset can have an empty percent
+    # ("T,,50.0"): skip unparseable rows, use the last good one.
+    rows = [r for r in rows if len(r) > 2 and num(r[1]) and num(r[2])]
     if not rows or now - int(rows[-1][0]) > LIMIT_FRESH:
         return None
     h5, wk = float(rows[-1][1]), float(rows[-1][2])

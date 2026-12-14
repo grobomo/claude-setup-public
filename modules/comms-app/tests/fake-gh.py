@@ -17,6 +17,8 @@ if "-X" in a:
         print(("HTTP/2.0 200 OK" if old else "HTTP/2.0 201 Created") + "\r\nX-A: b\r\n\r\n"
               + json.dumps({"id": 55 if old else 56})); sys.exit(0)
     if "issue_field_values[][value]=P4" in a: sys.exit(1)  # #134: field write fails
+    if os.path.exists(os.environ.get("GH_NEW", "") + "_fieldfail") and "issue_field_values[][value]=P0" in a:
+        sys.exit(1)  # #282: Focus, priority write fails
     print('{"number": 99}' if a[a.index("-X") + 2] == "repos/o/r/issues" else "{}"); sys.exit(0)
 p = a[0]
 if os.environ.get("GH_CALLS"):  # #86: lets tests count GitHub reads (cache)

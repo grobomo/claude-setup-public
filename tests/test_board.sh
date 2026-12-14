@@ -129,8 +129,9 @@ out=$($B news 2>&1); rc=$?
 check "14 news, first call: baseline, nothing old reported" '[ $rc -eq 0 ] && [ -z "$out" ] && [ -s $T/seen.json ]'
 comment 2 "Yes after hardening works"; comment 2 "[claude] done, see CI"
 comment 2 "[L2] Brief: x"; comment 2 "[router] Queued for claude2"
+comment 2 "[L3 claude3] PR opened"
 out=$($B news 2>&1)
-check "15 news: user comment shown, [claude]/[L2]/[router] skipped (#276)" '[ "$out" = "#2 comment: Yes after hardening works" ]'
+check "15 news: user comment shown, [claude]/[L2]/[router]/[L3 claude3] skipped (#276, #299)" '[ "$out" = "#2 comment: Yes after hardening works" ]'
 out=$($B news 2>&1)
 check "16 news again: nothing (marked seen)" '[ -z "$out" ]'
 comment 2 "Heartbeat is back (1 min old). Closing." Bot
@@ -210,7 +211,7 @@ check "29b answered on a Queued card: unchanged" '[ "$($B answered 90 2>&1)" = "
 out=$($B answered 90 2>&1)
 $B focus 90 >/dev/null; out=$($B answered 90 2>&1)
 check "30 answered on a card already in Now: unchanged" '[ "$out" = "#90 unchanged" ]'
-$B move 90 Parked >/dev/null 2>&1 || $B move 90 Verify >/dev/null; out=$($B answered 90 2>&1)
+$B move 90 Parked >/dev/null 2>&1 || $B verify 90 >/dev/null; out=$($B answered 90 2>&1)
 check "31 answered on a Verify card: -> Queued (#87)" '[ "$out" = "#90 -> Queued (user answered)" ]'
 $B move 90 Done --user-asked >/dev/null; out=$($B answered 90 2>&1)
 check "32 answered on a Done card: unchanged (review handles it)" '[ "$out" = "#90 unchanged" ]'
@@ -243,6 +244,11 @@ out=$($B sync-now 2>&1); rc=$?
 check "34h sync-now: listed card -> Now with its agent, other Now -> Queued, unknown #92 ignored (#219)" '[ $rc -eq 0 ] && [[ "$out" == *"#91 -> Now (focus)"* && "$out" == *"#90 -> Queued (not active)"* && "$out" == *"Now: #91 #92"* ]] && [ "$(agent 91)" = claude2 ] && [ "$($B list Now | grep -c "^#")" = 1 ]'
 out=$($B sync-now 2>&1)
 check "34i sync-now again: nothing moves (idempotent)" '[ "$out" = "Now: #91 #92" ]'
+# #310: prior memory lost, QA watch row survives: back to Verify
+printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 >/dev/null
+$B focus 90 >/dev/null; echo '{}' > "$BOARD_PRIOR"
+printf '91 claude2\n' > "$T/now.txt"; out=$($B sync-now 2>&1)
+check "34j sync-now: lost memory + QA row -> back to Verify (#310)" '[[ "$out" == *"#90 -> Verify (not active)"* ]]'
 : > "$T/now.txt"; out=$($B sync-now 2>&1)
 check "34j sync-now, no task lines: Now emptied" '[[ "$out" == *"#91 -> Queued (not active)"* && "$out" == *"Now: (empty)"* ]] && [ -z "$($B list Now | grep "^#")" ]'
 out=$(BOARD_NOW=false $B sync-now 2>&1); rc=$?

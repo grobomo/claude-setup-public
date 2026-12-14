@@ -8,6 +8,10 @@
 # - Not inside tmux: re-run itself in tmux session "cl" (tmux new -A), so an SSH
 #   drop never kills Claude. CL_NO_TMUX=1 skips this (e.g. tmux broken).
 set -uo pipefail
+# A Claude Bash shell has no XDG_RUNTIME_DIR; systemctl/systemd-run --user
+# then cannot find the user bus (#315). RUN_USER_DIR: tests only.
+R=${RUN_USER_DIR:-/run/user/$(id -u)}
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$R" ]; then XDG_RUNTIME_DIR=$R; export XDG_RUNTIME_DIR; fi
 LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
 LOG=${CLAUDE_LOCK_LOG:-$HOME/.cache/claude/lock.log}
 # Package install first (#40: /usr/bin/claude, signed dnf repo), else

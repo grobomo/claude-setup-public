@@ -13,6 +13,8 @@ within 1 s; off when the phone asks for reduced motion (#133).
 
 Pin icon (right of each open card): adds the `pinned` label (made on first use), so the pin follows you to any device. Pinned cards sit in a sticky block above the list; while you search, the pinned block hides and the search finds pinned cards in the list (#145). `tools/board list` sorts each column by priority, then pinned first (#145).
 
+Focus (issue page, reply row beside Send): sets the issue's Priority to P0 and queues a secretary item of kind `focus` at P0, so the manager takes that issue at its next step. Nothing stops or restarts; workers keep their cards; Stop all stays the emergency brake. A toast confirms; the button reads "Focused" while the issue is P0 (#282).
+
 Unread only (switch above the first card, right side): shows only cards with a red dot, in the Now and pinned blocks too; "Nothing unread" when none are left. Saved per device (#209).
 
 Recents (clock button, left of Unread only): issues you opened in the app or named as #N in a receptionist chat, newest first, 10 at a time, the next 10 when you scroll to the end, 100 at most. Kept on the server (STATE_DIR/recent-issues.json, mode 600), so every device shows the same list; GET /api/recent?page=K (#234).
@@ -20,7 +22,9 @@ Recents (clock button, left of Unread only): issues you opened in the app or nam
 Scrolling (#214): the title row, the wiki/sketch/chat links and the search bar stay on screen. Settings "Hide search bar while scrolling down" brings back the older behaviour (search shows again when you scroll up, #175).
 Schedule (#193, #237): opens on a calendar view (1 h, 5-min rows); tabs switch to 5m, 30m, 6h, 12h, 24h, 72h, week, month, year or the old list. Each row lists the jobs due in that slot ("x12" = 12 runs), "later >" pages forward. Run times are the next run plus whole periods, so they are estimates (see [the plan](../../wiki/plans/schedule-calendar-view.md)).
 
-Claude status (#132, #313): under the search bar, one block per Claude (Manager, claude2..4). A busy one shows its last activity time, task and step ("Manager (14:05): #313 ..."); an idle one shows "idle since HH:MM" and a green Wake button. Wake (POST /api/wake) starts `claude-wake.service`, the unit claude-wake.timer runs, so there is one wake path: for the manager the app first writes STATE_DIR/wake-request, and `wake-idle-claude.sh` then types a wake line even with an empty secretary queue; a worker is woken by that run's router step (it starts a worker that has a worker-ok card; with no such card there is nothing to wake it for). Refused while busy (409), during Stop all (503), and more than once a minute per Claude (429). Every tap is in the Activity log as "wake NAME" (plus the code when refused). Tests: WK1-WK7 in `tests/test_serve_comms_app.sh` (wake unit mocked by WAKE_CMD); browser check and screenshots `7f-wake-header`, `7g-wake-sent` in `tests/take-screenshots.py`.
+Claude status (#132, #313): the Stop all / Resume button sits above the search bar (#322); under the search bar, one block per Claude (Manager, claude2..4). A busy one shows its last activity time, task and step ("Manager (14:05): #313 ..."); an idle one shows "idle since HH:MM" and a green Wake button. Wake (POST /api/wake) starts `claude-wake.service`, the unit claude-wake.timer runs, so there is one wake path: for the manager the app first writes STATE_DIR/wake-request, and `wake-idle-claude.sh` then types a wake line even with an empty secretary queue; a worker is woken by that run's router step (it starts a worker that has a worker-ok card; with no such card there is nothing to wake it for). Refused while busy (409), during Stop all (503), and more than once a minute per Claude (429). Every tap is in the Activity log as "wake NAME" (plus the code when refused). Tests: WK1-WK7 in `tests/test_serve_comms_app.sh` (wake unit mocked by WAKE_CMD); browser check and screenshots `7f-wake-header`, `7g-wake-sent` in `tests/take-screenshots.py`.
+
+Activity log (#283): newest 50 lines, older pages load as the end scrolls into view (`activity.js`, `GET /api/activity?before=CURSOR`; the cursor counts lines from the oldest, so new lines never cause repeats). "End of log" when nothing is left. Tests: AL10-AL12; browser step and screenshots `20c`, `20d`.
 
 ? menu (#241): besides Schedule it has "Activity log" and "Browser live view"; each is left out on its own page (checked by path, since both pages share one body class).
 
@@ -42,6 +46,8 @@ Phone (WireGuard on): http://claude.internal:8080/
 
 Buttons: Claude ends a question comment with a hidden marker, e.g.
 `<!-- ask: yes|no -->` or `<!-- ask: a) keep|b) hide -->`.
+
+Which buttons show (#284): one rule table in `ask_rules.py`, used by the app and checked by `secretary say`. Open question -> its options; Claude spoke last saying it shipped / try it (or the card is in Verify) -> "ok tested it, it works" | "test failed"; a newer user comment or nothing to answer -> none. Tests: `tests/test_ask_rules.sh`.
 The FIRST option is Claude's pick and is always the green button
 (#69: "I expect the green button to match your recommendation").
 Other options: "no"-like ones are hidden (comment box instead).

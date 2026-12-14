@@ -116,5 +116,24 @@ out=$($S say --as router 2>&1); rc=$?
 check "S5 --as without issue/text: usage error (#276)" "[ $rc -eq 2 ]"
 out=$($S say --as router '#40' 'text' 2>&1)
 check "S6 --as placeholder still refused (#276)" '[[ "$out" == *placeholder* ]]'
+out=$($S say '#41' 'pick? <!-- ask: a||b -->' 2>&1); rc=$?
+check "S7 ask marker with an empty option refused (#284)" '[ $rc -eq 2 ] && [ "$(rows 41 o/r)" = 0 ] && [[ "$out" == *"empty option"* ]]'
+out=$($S say '#41' 'pick? <!-- ask: red | blue -->' 2>&1); rc=$?
+check "S8 good ask marker queued (#284)" '[ $rc -eq 0 ] && [ "$(rows 41 o/r)" = 1 ]'
+# #299: workers speak as "L3 claudeN", N 2..9
+: > "$POSTS"
+$S say --as 'L3 claude3' '#40' 'PR opened' >/dev/null 2>&1
+$S say --as 'L3 claude9' '#40' '[L3 claude9] already tagged' >/dev/null 2>&1
+$S relay >/dev/null 2>&1
+check "S9 --as 'L3 claude3' -> [L3 claude3] comment (#299)" 'grep -qx "repos/o/r/issues/40/comments \[L3 claude3\] PR opened" "$POSTS"'
+check "S10 [L3 claude9] already tagged: not doubled (#299)" 'grep -qx "repos/o/r/issues/40/comments \[L3 claude9\] already tagged" "$POSTS"'
+out=$($S say --as 'L3 claude3' '#40' '[L3 claude3] reply' 2>&1)
+check "S11 reader strips [L3 claude3]: placeholder seen (#299)" '[[ "$out" == *placeholder* ]]'
+n0=$(rows 40 o/r)
+bad=0
+for w in 'L3 claude1' 'L3 claude10' 'L3' 'L3 claude' 'l3 claude3' 'L3  claude3'; do
+  $S say --as "$w" '#40' 'hi' >/dev/null 2>&1; [ $? -eq 2 ] || bad=1
+done
+check "S12 bad worker names exit 2, nothing queued (#299)" "[ $bad = 0 ] && [ \"\$(rows 40 o/r)\" = $n0 ]"
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

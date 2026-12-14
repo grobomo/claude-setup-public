@@ -71,5 +71,21 @@ ok4 = ("#1 [Queued] t1 {worker-ok}" in ls
        and "#2 [Queued] t2" in ls
        and open(snap).read() == "#1 [Now] t1\n")
 print(("PASS" if ok4 else "FAIL") + "  BR4 list tags worker-ok (#307)")
-sys.exit(0 if ok and ok2 and ok3 and ok4 else 1)
+# #297: list marks the owner ({claude2}) before {worker-ok}; snapshot_set
+# strips both when it reuses the title; no Agent -> no tag
+NODES[0]["agent"] = {"name": "claude2"}
+NODES[5]["agent"] = {"name": "claude2"}
+out = io.StringIO()
+with redirect_stdout(out):
+    B().list(["Now", "Queued"])
+ls = out.getvalue().splitlines()
+open(snap, "w").write("#1 [Queued] t1 {claude2} {worker-ok}\n#6 [Now] t6 {claude2}\n#9 [Now] x {y} z\n")
+b.snapshot_set(1, "Now"); b.snapshot_set(6, "Queued"); b.snapshot_set(9, "Now")
+ok5 = ("#1 [Queued] t1 {claude2} {worker-ok}" in ls
+       and "#6 [Now] t6 {claude2}" in ls
+       and "#2 [Queued] t2" in ls
+       and "agent:fieldValueByName" in seen[-1]
+       and open(snap).read() == "#1 [Now] t1\n#6 [Queued] t6\n#9 [Now] x {y} z\n")
+print(("PASS" if ok5 else "FAIL") + "  BR5 list marks owner; snapshot_set strips it (#297)")
+sys.exit(0 if ok and ok2 and ok3 and ok4 and ok5 else 1)
 PY

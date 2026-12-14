@@ -179,21 +179,26 @@ cards t b owner "owner|[claude] ok. Plan: x"
 start claude2 5; waitdone
 t "S24 Plan: mid-text is not a plan" \
   '[ $RC = 0 ] && grep -q "write your own" $T/out/5.prompt'
+# #290 (0052): a sensitive word is a hint, not a refusal
 cards t "please sudo dnf up" owner "owner|$P"
-start claude2 5
-t "S25 deny word in body: exit 2 (0048)" \
-  '[ $RC = 2 ] && [[ $OUT == *"not for a worker"* ]] && [ ! -e $T/a2.args ]'
+start claude2 5; waitdone
+t "S25 word in body: starts, hint file (#290)" \
+  '[ $RC = 0 ] && [ -e $T/a2.args ] && [ "$(cat $T/out/5.hint)" = "sensitive: sudo" ] && [[ $OUT == *"grade first"* ]]'
 cards t b owner "owner|[claude] Plan: edit /etc/hosts"
-start claude2 5
-t "S26 deny word in the plan: exit 2" \
-  '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
+start claude2 5; waitdone
+t "S26 word in the plan: starts, hinted" \
+  '[ $RC = 0 ] && [ -e $T/a2.args ] && grep -qx "sensitive: /etc" $T/out/5.hint'
 cards t b owner "owner|[claude] [L2] Brief: run sudo dnf up"
-start claude2 5
-t "S26c deny word only in the Brief: exit 2" \
-  '[ $RC = 2 ] && [[ $OUT == *"not for a worker"* ]] && [ ! -e $T/a2.args ]'
-cards t "edit /etc/hosts" owner; start claude2 5
-t "S26b no plan: deny check still runs" \
-  '[ $RC = 2 ] && [[ $OUT == *"not for a worker"* ]] && [ ! -e $T/a2.args ]'
+start claude2 5; waitdone
+t "S26c word only in the Brief: starts, hinted" \
+  '[ $RC = 0 ] && [ -e $T/a2.args ] && grep -qx "sensitive: sudo" $T/out/5.hint'
+# start() wipes $T/out, so keep the old hint in its own dir
+cards t b owner "owner|$B"; mkdir -p "$T/out2"
+echo "sensitive: sudo" >"$T/out2/5.hint"
+ENVX="env ROUTE_OWNER=owner ROUTE_OUT=$T/out2"
+start claude2 5; waitdone; ENVX="env ROUTE_OWNER=owner"
+t "S26b no word now: old hint file removed" \
+  '[ $RC = 0 ] && [ -e $T/out2/5.prompt ] && [ ! -e $T/out2/5.hint ]'
 cards t b mallory "owner|$P"; start claude2 5
 t "S27 card by a non-owner: exit 2" \
   '[ $RC = 2 ] && [[ $OUT == *"not the owner"* ]]'

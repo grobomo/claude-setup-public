@@ -758,6 +758,13 @@ def shots(page, mode):
     g = page.evaluate(sb)
     if g[0] != "Stop all" or g[1] != "rgb(163, 32, 32)" or g[2] < 44:
         fail("#250 stop button: %r" % g)
+    # #322: the bar sits above the search bar, outside the status block
+    pos = page.evaluate("""(() => {var b=document.querySelector('#stopbar'),
+      s=document.querySelector('#sbar');
+      return [b.getBoundingClientRect().bottom <= s.getBoundingClientRect().top,
+        !!b.closest('#cstat')]})()""")
+    if pos != [True, False]:
+        fail("#322 stop bar must be above the search bar: %r" % pos)
     seen = []
     page.once("dialog", lambda d: (seen.append(d.message), d.dismiss()))
     page.click("#stopbar button"); page.wait_for_timeout(300)
@@ -1423,6 +1430,38 @@ def shots(page, mode):
     page.wait_for_selector("#modal", state="visible", timeout=5000)
     page.wait_for_selector(f"#title >> text=/^{want} /")
     snap("20b-activity-link-opens-issue")
+    # #283: older rows load when the end is reached: the first page
+    # is 50, scrolling adds rows, none twice, and it ends. take-
+    # screenshots.sh seeded 130 lines (issue numbers 1000..1129).
+    page.goto(base + "/activity")
+    rows = lambda: page.locator("#atab tr").count() - 1
+    if rows() != 50:
+        fail(f"#283 first page has {rows()} rows, want 50")
+    snap("20c-activity-first-page")
+    # one scroll to the end loads one page; scroll again until the end
+    # (no wait_for_function: CSP0 forbids it)
+    page.locator("#aend").scroll_into_view_if_needed()
+    page.wait_for_selector("#atab tr >> nth=51", state="attached")
+    snap("20c2-activity-more-rows")
+    for _ in range(20):
+        if page.inner_text("#aend") == "End of log":
+            break
+        page.locator("#aend").scroll_into_view_if_needed()
+        page.wait_for_timeout(400)
+    snap("20d-activity-end-of-log")
+    total = page.evaluate("""async()=>{let n=0,b=null;for(;;){
+      let d=await (await fetch('api/activity'+(b===null?'':'?before='+b))).json();
+      n+=d.rows.length;if(d.next===null)return n;b=d.next}}""")
+    if rows() != total or total < 130:
+        fail(f"#283 table has {rows()} rows, server has {total}")
+    seen = page.eval_on_selector_all("#atab a", "e=>e.map(a=>a.textContent)")
+    big = [x for x in seen if x.startswith("#1") and len(x) == 5 and int(x[1:]) >= 1000]
+    if len(big) != 130 or len(set(big)) != 130:
+        fail(f"#283 seeded rows: {len(big)} shown, {len(set(big))} distinct, want 130")
+    if page.inner_text("#aend") != "End of log":
+        fail("#283 no end-of-log line")
+    if page.evaluate("document.documentElement.scrollWidth") > 390:
+        fail("#283 activity page wider than the phone")
 
 def snap_page(page, name):
     page.wait_for_timeout(400)
@@ -1758,6 +1797,61 @@ def newform_close(browser):
         fail("#269 X did not close the new issue form")
     ctx.close()
 
+def focus_handoff(browser):
+    """#282: Focus on the issue page. A held tap shows "Focused" at
+    once (#145) and is undone on a server error; a real tap sets the
+    Priority field to P0 (fake gh log) and queues a secretary item
+    that the REAL tools/secretary (throwaway DB, FOCUS_SEC) hands out
+    before an older item; "Focused" survives a redraw (#248)."""
+    import subprocess
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US", timezone_id="America/Chicago")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"282: {e}"))
+    page.goto(base + "/")
+    page.click("#list li:not(.grp):has-text('needs you')")  # #2: the fake has its detail
+    page.wait_for_selector("#mp:has-text('P3')")
+    B = "#mfoc .focb"
+    if page.inner_text(B) != "Focus" or page.inner_text("#mp") != "P3":
+        fail("#282 before tap: %r %r" % (page.inner_text(B), page.inner_text("#mp")))
+    if page.locator("#head .focb").count():  # a header button broke #257's scroll check
+        fail("#282 Focus is in the issue header (keep it in the reply row)")
+    snap_page(page, "24a-focus-before-282")
+    held = []
+    page.route("**/api/focus", lambda r: held.append(r))
+    page.click(B)
+    page.wait_for_selector(B + ".busy")
+    b = page.eval_on_selector(B, "e=>[e.textContent,e.disabled,"
+                              "e.getAttribute('aria-pressed')]")
+    if b != ["Focused", True, "true"] or page.inner_text("#mp") != "P0":
+        fail("#282 tap not shown at once: %r" % (b,))
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    if not held:
+        fail("#282 focus request not sent")
+        ctx.close(); return
+    held[0].fulfill(status=502, json={"error": "boom"})
+    page.wait_for_selector("#ftoast:has-text('Focus failed (502)')")
+    if page.inner_text(B) != "Focus" or page.inner_text("#mp") != "P3":
+        fail("#282 failed focus not undone")
+    page.unroute("**/api/focus")
+    page.click(B)  # now the real server, fake gh, real secretary
+    page.wait_for_selector("#ftoast:has-text('#2 is P0; the manager takes it next')")
+    snap_page(page, "24b-focus-done-282")
+    posted = open(os.environ["POSTED"]).read() if os.path.exists(os.environ["POSTED"]) else ""
+    if not re.search(r'issues/2/issue-field-values".*value\]=P0"', posted):
+        fail("#282 Priority P0 not written for #2")
+    nx = subprocess.run([os.environ["FOCUS_SEC"], "next"], capture_output=True,
+                        text=True, timeout=30).stdout
+    if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ focus -- Focus #2 now", nx):
+        fail("#282 focus item not first in the secretary queue: %r" % nx[:200])
+    page.wait_for_timeout(6000)  # one 5 s issue poll: fake gh still says P3
+    if page.inner_text(B) != "Focused" or not page.is_disabled(B):
+        fail("#282 Focused lost on redraw (#248)")
+    ctx.close()
+
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
     for mode in ("light", "dark"):
@@ -1792,6 +1886,10 @@ with sync_playwright() as p:
         newform_close(browser)
     except Exception as e:
         fail(f"#269: stopped: {str(e)[:400]}")
+    try:
+        focus_handoff(browser)
+    except Exception as e:
+        fail(f"#282: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:
