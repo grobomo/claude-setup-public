@@ -1274,5 +1274,9 @@ check "FO10 Focus: 44 px outline button, no pulse with reduced motion" '[[ "$C" 
 NL=$'\n'
 check "LK7 injected code starts a new statement (CI: \"})var\" broke app.js)" '[[ "$J" == *";${NL}var LK=0"* && "$CJ" == *";${NL}var LK=0"* && "$J" != *"})var LK"* ]]'
 
+# #336: memory/restart guards (own file; CI runs only this script)
+out=$(SOAK_SECONDS=20 bash "$(dirname "$0")/test_comms_app_memory.sh" 2>&1)
+check "MEM1 memory and restart guards pass (#336, tests/test_comms_app_memory.sh)" '[ "${out##*failed }" = 0 ]'
+
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
