@@ -8,6 +8,13 @@ if "--input" in a and "/contents/" not in a[a.index("-X") + 2]:  # #207
     a = a + [f"{k}[]={x}" for k, v in d.items() if isinstance(v, list) for x in v] \
         + [f"{k}={v}" for k, v in d.items() if not isinstance(v, list)]
 if "--input" in a and "/contents/" in a[a.index("-X") + 2]:  # #80: sketch upload (JSON on stdin)
+    if os.path.exists(os.environ.get("GH_NEW", "") + "_slowput"):  # #342: overlap = conflict, like GitHub
+        busy = os.environ["GH_NEW"] + "_putbusy"
+        try:
+            os.close(os.open(busy, os.O_CREAT | os.O_EXCL))
+        except FileExistsError:
+            print("gh: is at abc but expected def (HTTP 409)", file=sys.stderr); sys.exit(1)
+        import time; time.sleep(0.5); os.remove(busy)
     open(os.environ["POSTED"], "a").write(json.dumps({"args": a, "in": json.load(sys.stdin)}) + "\n")
     print(json.dumps({"content": {"html_url": "https://github.com/p/q/blob/main/" + a[a.index("-X") + 2].split("/contents/")[1]}})); sys.exit(0)
 if "-X" in a:
