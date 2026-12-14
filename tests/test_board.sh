@@ -138,8 +138,9 @@ check "14 news, first call: baseline, nothing old reported" '[ $rc -eq 0 ] && [ 
 comment 2 "Yes after hardening works"; comment 2 "[claude] done, see CI"
 comment 2 "[L2] Brief: x"; comment 2 "[router] Queued for claude2"
 comment 2 "[L3 claude3] PR opened"
+comment 2 "[L4 claude] manager says hi"
 out=$($B news 2>&1)
-check "15 news: user comment shown, [claude]/[L2]/[router]/[L3 claude3] skipped (#276, #299)" '[ "$out" = "#2 comment: Yes after hardening works" ]'
+check "15 news: user comment shown, [claude]/[L4 claude]/[L2]/[router]/[L3 claude3] skipped (#276, #299)" '[ "$out" = "#2 comment: Yes after hardening works" ]'
 out=$($B news 2>&1)
 check "16 news again: nothing (marked seen)" '[ -z "$out" ]'
 comment 2 "Heartbeat is back (1 min old). Closing." Bot

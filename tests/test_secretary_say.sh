@@ -23,7 +23,7 @@ if c and os.path.exists(c) and any("/comments" in x for x in a):
 print("[]")
 G
 chmod +x "$T/gh"
-export GH=$T/gh POSTS=$T/posts REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD=
+export CLAUDE_AGENT=claude GH=$T/gh POSTS=$T/posts REPO=o/r SECRETARY_DB=$T/s.db LINK_REPO='' BOARD_CMD=
 touch "$POSTS"
 S="python3 -I $ROOT/tools/secretary"
 rows() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("SELECT count(*) FROM outbox WHERE issue=? AND repo=?",(int(sys.argv[2]),sys.argv[3])).fetchone()[0])' "$SECRETARY_DB" "$1" "$2"; }
@@ -33,10 +33,11 @@ check "say queues one outbox row for o/r#9" '[ $? -eq 0 ] && [ "$(rows 9 o/r)" =
 check "say does not post by itself (relay does)" '[ ! -s "$POSTS" ]'
 $S relay >/dev/null 2>&1
 out=$(cat "$POSTS")
-check "relay posts it with the [claude] mark" 'echo "$out" | grep -q "repos/o/r/issues/9/comments \[claude\] step 2 failed"'
+check "relay posts it with the [L4 claude] tag (#428)" 'echo "$out" | grep -q "repos/o/r/issues/9/comments \[L4 claude\] step 2 failed"'
 out=$($S say '#9' "[claude] already marked" 2>&1); $S relay >/dev/null 2>&1
 out=$(cat "$POSTS")
-check "mark is not doubled" '! grep -q "\[claude\] \[claude\]" "$POSTS"'
+check "mark is not doubled" '! grep -q "\[claude\] \[claude\]\|\[L4 claude\] \[" "$POSTS"'
+check "old [claude] text is kept as is (#428)" 'grep -q "comments \[claude\] already marked" "$POSTS"'
 out=$($S say 'x/y#4' "other repo" 2>&1)
 check "OWNER/NAME#N goes to that repo" '[ "$(rows 4 x/y)" = 1 ]'
 f=$T/reply.md; printf 'line one\nline two\n' > "$f"
@@ -79,7 +80,7 @@ out=$($S say '#9' -F "$f" 2>&1); $S relay >/dev/null 2>&1
 check "L3 fence, missing file, link, .. untouched; :N -> #LN (#159)" 'grep -qF "\`\`\`|wiki/lessons.md|\`\`\`|wiki/nope.md [x](wiki/lessons.md) [tools/board:12](https://github.com/O/P/blob/main/tools/board#L12) x/../../etc/passwd" "$POSTS"'
 export LINK_REPO=''; : > "$POSTS"
 out=$($S say '#9' 'see wiki/lessons.md' 2>&1); $S relay >/dev/null 2>&1
-check "L4 LINK_REPO empty: no links (#159)" 'grep -qF "[claude] see wiki/lessons.md" "$POSTS"'
+check "L4 LINK_REPO empty: no links (#159)" 'grep -qF "[L4 claude] see wiki/lessons.md" "$POSTS"'
 
 # #48: `next` shows the open question a reply answers
 item() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO items(gh_key,kind,issue,body,created,status,repo) VALUES(?,?,?,?,?,?,?)",(sys.argv[2],"comment",int(sys.argv[3]),sys.argv[4],sys.argv[5],"waiting","o/r")); c.commit()' "$SECRETARY_DB" "$@"; }
@@ -135,7 +136,7 @@ $S say --as 'L4 router' '#40' 'Merge sweep note' >/dev/null 2>&1
 $S relay >/dev/null 2>&1
 check "S13 --as 'L2 support' -> [L2 support] first (#421)" 'grep -qx "repos/o/r/issues/40/comments \[L2 support\] Suggested priority P3." "$POSTS"'
 check "S14 --as 'L4 router' -> [L4 router] first (#421)" 'grep -qx "repos/o/r/issues/40/comments \[L4 router\] Merge sweep note" "$POSTS"'
-check "S3 no --as: still [claude] first (#276)" 'grep -qx "repos/o/r/issues/40/comments \[claude\] \[L2\] Brief: no --as" "$POSTS"'
+check "S3 no --as: [L4 claude] first (#276)" 'grep -qx "repos/o/r/issues/40/comments \[L4 claude\] \[L2\] Brief: no --as" "$POSTS"'
 n0=$(rows 40 o/r)
 out=$($S say --as user1 '#40' 'pretend to be the user' 2>&1); rc=$?
 check "S4 speaker not on the allow-list refused (#276)" "[ $rc -eq 2 ] && [ \"\$(rows 40 o/r)\" = $n0 ]"' && echo "$out" | grep -q "claude, router, Ln"'
@@ -200,7 +201,7 @@ printf 'Is it fine, though?\n' > "$T/dq"
 $S 'done' "$id" -F "$T/dq" >/dev/null 2>&1; rc=$?
 check "A11a done -F with a question, no flag: refused, open (#419)" "[ $rc -eq 2 ]"' && [ "$(rows 54 o/r)" = 0 ] && $S next 2>&1 | grep -q "^ITEM $id"'
 $S 'done' "$id" -F "$T/dq" --no-ask >/dev/null 2>&1; rc=$?
-check "A11b done -F FILE --no-ask closes and queues the file text (#419)" "[ $rc -eq 0 ]"' && [ "$(rows 54 o/r)" = 1 ] && ! $S next 2>&1 | grep -q "^ITEM $id" && $S relay >/dev/null 2>&1 && grep -qF "[claude] Is it fine, though?" "$POSTS"'
+check "A11b done -F FILE --no-ask closes and queues the file text (#419)" "[ $rc -eq 0 ]"' && [ "$(rows 54 o/r)" = 1 ] && ! $S next 2>&1 | grep -q "^ITEM $id" && $S relay >/dev/null 2>&1 && grep -qF "[L4 claude] Is it fine, though?" "$POSTS"'
 # ask -> note -> ask: the newest comment still has buttons (#272)
 pickq() { python3 -I -c 'import sqlite3,sys; sys.path.insert(0,sys.argv[3]); import ask_rules as a; c=sqlite3.connect(sys.argv[1]); b=[r[0] for r in c.execute("SELECT body FROM outbox WHERE issue=? ORDER BY id DESC",(int(sys.argv[2]),))]; p=a.pick(b); print(p.state, "|".join(p.buttons))' "$SECRETARY_DB" "$1" "$ROOT/modules/comms-app"; }
 $S say '#53' 'Deploy now? <!-- ask: deploy now|hold -->' >/dev/null 2>&1
@@ -268,5 +269,25 @@ check "L2 test steps with only rn/gsu pass" '[ $rc -eq 0 ] && [ "$(rows 70 o/r)"
 out=$($S say '#71' 'Shipped. Example:
   curl http://x' 2>&1); rc=$?
 check "L3 a non How-to-test comment is not linted" '[ $rc -eq 0 ]'
+
+# #431: with no --as, the default tag follows the account: a worker
+# (claude2..9) is [L3 claudeN], never the manager's [L4 claude].
+# Login faked via env (getpass reads LOGNAME/USER); own DB.
+unset COMMENTS; : > "$POSTS"
+as_user() { u=$1; shift; env -u CLAUDE_AGENT LOGNAME="$u" USER="$u" SECRETARY_DB="$T/w.db" python3 -I "$ROOT/tools/secretary" "$@"; }
+as_user claude4 say '#70' 'Fix pushed.' >/dev/null 2>&1
+as_user claude4 remind '#70' 2099-01-01 'recheck CI' >/dev/null 2>&1
+wid=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT id FROM items WHERE kind=?",("reminder",)).fetchone()[0])' "$T/w.db")
+as_user claude4 "done" "$wid" 'CI green now.' >/dev/null 2>&1
+CLAUDE_AGENT=claude5 SECRETARY_DB=$T/w.db $S say '#70' 'Agent name wins.' >/dev/null 2>&1
+as_user claude say '#70' 'Manager here.' >/dev/null 2>&1
+SECRETARY_DB=$T/w.db $S relay >/dev/null 2>&1
+out=$(cat "$POSTS")
+check "W1 worker say, no --as -> [L3 claude4] (#431)" 'grep -qx "repos/o/r/issues/70/comments \[L3 claude4\] Fix pushed." "$POSTS"'
+check "W2 worker remind note -> [L1 secretary], not [L4 claude] (#421, #431)" 'grep -q "^repos/o/r/issues/70/comments \[L1 secretary\] Reminder set for" "$POSTS"'
+check "W3 worker done reply -> [L3 claude4] (#431)" 'grep -qx "repos/o/r/issues/70/comments \[L3 claude4\] CI green now." "$POSTS"'
+check "W4 CLAUDE_AGENT=claude5 -> [L3 claude5] (#431)" 'grep -qx "repos/o/r/issues/70/comments \[L3 claude5\] Agent name wins." "$POSTS"'
+check "W5 manager login -> [L4 claude] (#431)" 'grep -qx "repos/o/r/issues/70/comments \[L4 claude\] Manager here." "$POSTS"'
+check "W6 no worker post claims [L4 claude] (#431)" '[ "$(grep -c "\[L4 claude\]" "$POSTS")" = 1 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

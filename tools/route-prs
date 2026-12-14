@@ -85,7 +85,8 @@ def when(t):
     return datetime.fromisoformat((t or "").replace("Z", "+00:00"))
 MARKER = "<!-- manager: changes -->"
 PREFIXES = ("manager review", "[claude] manager review",
-            "[claude] review: changes")
+            "[claude] review: changes", "[l4 claude] manager review",
+            "[l4 claude] review: changes")
 def asks(body):
     b = (body or "").strip()
     if b.lower().startswith("fixed"):

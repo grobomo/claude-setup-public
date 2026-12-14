@@ -53,7 +53,7 @@ except sqlite3.OperationalError as e: print("locked board", e)
 Q
 B
 chmod +x "$T/board"
-export GH=$T/gh FAKE=$T/fake.json REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=$T/board
+export CLAUDE_AGENT=claude GH=$T/gh FAKE=$T/fake.json REPO=o/r SECRETARY_DB=$T/s.db BOARD_CMD=$T/board
 S="python3 -I $ROOT/tools/secretary"
 echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
 iss() {  # iss N TITLE BODY [label] [Bot]
@@ -144,7 +144,7 @@ out=$($S defer 2 -F 2>&1); rc=$?
 check "10b -F without a file: usage, exit 2" '[ $rc -eq 2 ] && [[ "$out" == *"ID -F FILE"* ]]'
 
 out=$($S relay); rc=$?
-check "11 relay posts the reply as [claude] comment" '[ $rc -eq 0 ] && [ "$out" = "relay: sent 1, failed 0" ] && python3 -c "import json,sys; p=json.load(open(sys.argv[1]))[\"posted\"]; sys.exit(0 if p==[[\"57\",\"[claude] Noted, plan in wiki\"]] else 1)" "$FAKE"'
+check "11 relay posts the reply as [L4 claude] comment (#431)" '[ $rc -eq 0 ] && [ "$out" = "relay: sent 1, failed 0" ] && python3 -c "import json,sys; p=json.load(open(sys.argv[1]))[\"posted\"]; sys.exit(0 if p==[[\"57\",\"[L4 claude] Noted, plan in wiki\"]] else 1)" "$FAKE"'
 out=$($S relay)
 check "12 relay again: nothing resent" '[ "$out" = "relay: sent 0, failed 0" ]'
 
@@ -170,6 +170,8 @@ check "15b watch reports BLOCKED" '[[ "$out" == *"BLOCKED"* ]]'
 $S relay >/dev/null
 out=$($S next); rc=$?
 check "16 relay works again: feeding resumes" '[ $rc -eq 0 ] && [[ "$out" == "ITEM 4"*"third question"* ]]'
+$S "done" 4 "[claude] old-style reply" >/dev/null; $S relay >/dev/null
+check "16b done: old [claude] text is not re-tagged (#431)" 'python3 -c "import json,sys; p=json.load(open(sys.argv[1]))[\"posted\"]; sys.exit(0 if p[-1]==[\"57\",\"[claude] old-style reply\"] else 1)" "$FAKE"'
 
 out=$(REPO='' HOME=$T/nohome $S status 2>&1); rc=$?
 check "17 status needs no repo (local only)" '[ $rc -eq 0 ]'
