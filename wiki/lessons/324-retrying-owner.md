@@ -1,0 +1,3 @@
+# Lesson: a once-at-the-end check needs a retrying owner (#324)
+
+A worker ran self-merge-pr once, when CI was still pending, and nothing tried again, so PRs stacked up. The fix is a sweep on the timer that re-asks every tick, but a retry loop needs two guards: a "told once per head commit" record (else a blocked PR gets a comment every 2 minutes) and the same record to skip expensive re-judging (else the model review runs every tick). Check: mutate the record away and watch the repeat-comment test fail. Also: when you swap "who is the owner" in a shared tool, add a test with a second owner; the first mutant (hard-coded claude3) survived because all fixtures used claude3.
