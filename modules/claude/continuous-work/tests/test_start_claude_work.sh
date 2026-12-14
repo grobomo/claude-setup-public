@@ -175,6 +175,20 @@ else
   echo "SKIP  H7: no 'script' command"
 fi
 
+# #306 Session env: a start from a bare environment (sudo -iu, cron) still
+# gives the session XDG_RUNTIME_DIR and ~/.local/bin on PATH.
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+mkdir -p "$T/run" "$T/home"
+cat > "$T/cl" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\${XDG_RUNTIME_DIR:-NONE}" "\$PATH" > "$T/env"
+exec sleep 600
+STUB
+out=$(env -i PATH=/usr/bin:/bin HOME="$T/home" RUN_USER_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"); sleep 1
+check "E1 env -i start: session has XDG_RUNTIME_DIR" '[ "$(sed -n 1p $T/env)" = "$T/run" ]'
+check "E2 env -i start: session PATH has ~/.local/bin once" '[ "$(sed -n 2p $T/env | tr : "\n" | grep -cx "$T/home/.local/bin")" = 1 ]'
+reset_tm
+
 # 17 (#107): the scope gets the soft memory cap, and systemd accepts it.
 out=$(grep -c 'MemoryHigh="${MEMORY_HIGH:-700M}"' "$HERE/start-claude-work.sh")
 check "17a scope start sets MemoryHigh" '[ "$out" = 1 ]'

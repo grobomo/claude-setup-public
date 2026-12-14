@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Interactive Claude launcher with the one-at-a-time lock (wiki: lessons.md, Lesson 3).
-# - Lock free: start Claude. Claude itself holds the lock (inherits fd 9), so the lock lasts
-#   as long as Claude does, even if this SSH session drops.
+# - Lock free: start Claude. This script holds the lock (fd 9) for as long as Claude runs;
+#   Claude and its children do NOT inherit it (#306): a tool child that outlives Claude
+#   would otherwise keep the lock and the watchdog would see "running" forever. An SSH
+#   drop does not matter: cl runs in tmux. Only kill -9 of cl itself frees the lock early.
 # - Unattended run holds it: stop that run (safe: its state lives in GitHub), then start.
 # - Another interactive Claude holds it: refuse, show it, and say how to reach it
 #   (tmux attach -t NAME when it runs in tmux).
@@ -91,7 +93,7 @@ if ! flock -n 9; then
   fi
 fi
 log "START $*"
-"$CLAUDE_BIN" "$@"
+"$CLAUDE_BIN" "$@" 9>&-
 rc=$?
 log "END rc=$rc"
 exit $rc

@@ -30,6 +30,9 @@ set -eu
 # then cannot find the user bus (#315). RUN_USER_DIR: tests only.
 R=${RUN_USER_DIR:-/run/user/$(id -u)}
 if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$R" ]; then XDG_RUNTIME_DIR=$R; export XDG_RUNTIME_DIR; fi
+# `sudo -iu claude start-work` can leave ~/.local/bin off PATH; then gh-based
+# tools in the new session fail (#306). tmux gives the session this env.
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH=$HOME/.local/bin:$PATH; export PATH ;; esac
 BYHAND=""; [ "${1:-}" = --by-hand ] && BYHAND=1
 LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
 STATE=${STATE_DIR:-$HOME/.local/state/claude-setup}
