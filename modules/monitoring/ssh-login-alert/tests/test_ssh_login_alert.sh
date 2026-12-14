@@ -11,6 +11,13 @@ cat > "$T/journalctl" <<'J'
 import os, sys
 lines = open(os.environ["FJ"]).read().splitlines()
 a = sys.argv[1:]
+if os.path.exists(os.environ.get("FJHINT", "/nonexistent")):
+    # No access, like real journalctl: the hint only in text modes
+    if "json" not in a:
+        print("Hint: You are currently not seeing messages from other users and the system.", file=sys.stderr)
+    print("-- No entries --" if "json" not in a else ""); sys.exit(0)
+if "-n" in a and a[a.index("-n") + 1] == "0":
+    sys.exit(0)
 if "-n" in a:
     print(lines[-1] if lines else ""); sys.exit(0)
 cur = [x.split("=", 1)[1] for x in a if x.startswith("--after-cursor=")]
@@ -25,8 +32,12 @@ cat > "$T/gh" <<'G'
 [ -e "$FGHFAIL" ] && { echo "HTTP 502" >&2; exit 1; }
 printf "%s" "$*" | tr "\n" "~" >> "$POSTS"; echo >> "$POSTS"; echo "{}"
 G
-chmod +x "$T/journalctl" "$T/gh"
-export JOURNALCTL=$T/journalctl GH=$T/gh FJ=$T/j POSTS=$T/posts FGHFAIL=$T/fail \
+cat > "$T/last" <<'L'
+#!/bin/sh
+cat "$FL" 2>/dev/null; echo; echo "wtmp begins 2026-12-01T00:00:00+00:00"
+L
+chmod +x "$T/journalctl" "$T/gh" "$T/last"
+export JOURNALCTL=$T/journalctl GH=$T/gh LAST=$T/last FL=$T/wtmp FJHINT=$T/hint FJ=$T/j POSTS=$T/posts FGHFAIL=$T/fail \
   ALERT_REPO=o/priv ALERT_ISSUE=3 STATE=$T/cursor TZ=UTC
 n=0
 add() {  # add "MESSAGE"
@@ -59,5 +70,46 @@ rm -f "$FGHFAIL"; out=$($P); rc=$?
 check "9 GitHub back: the missed login is posted" '[ $rc -eq 0 ] && tail -n 1 "$POSTS" | grep -q "port 5003\|198.51.100.7" && [ "$(cat "$STATE")" = c8 ]'
 out=$(ALERT_ISSUE='' $P 2>&1); rc=$?
 check "10 no config: clear error, exit 2" '[ $rc -eq 2 ] && [[ "$out" == *ALERT_ISSUE* ]]'
+
+# --- #369: no journal access -> loud warning + wtmp fallback ---
+# Journal entries now carry a real-style cursor with t=<hex usec>.
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%S+00:00; }
+wtmp() {  # wtmp USER IP EPOCH: newest-first, like last(1)
+  { printf '%-8s pts/1        %-15s %s - %s  (00:01)\n' "$1" "$2" "$(iso "$3")" "$(iso "$3")"; cat "$FL" 2>/dev/null; } > "$FL.new"; mv "$FL.new" "$FL"
+}
+B=1796800000  # journal "goes quiet" here
+printf '{"__CURSOR":"s=ab;i=9;t=%x;x=1","__REALTIME_TIMESTAMP":"%s000000","MESSAGE":"Accepted publickey for alice from 198.51.100.7 port 7000 ssh2: ED25519 SHA256:k"}\n' "$((B*1000000))" "$B" > "$FJ"
+printf 's=ab;i=9;t=%x;x=1' "$((B*1000000))" > "$STATE"
+wtmp alice 198.51.100.7 "$B"           # the login the journal saw
+printf 'reboot   system boot  0.0.0.0         %s   still running\n' "$(iso $((B+30)))" > "$FL.r"; cat "$FL.r" "$FL" > "$FL.new"; mv "$FL.new" "$FL"
+wtmp carol 0.0.0.0 $((B+40))           # local console login
+wtmp mallory 203.0.113.66 $((B+120))
+wtmp alice 198.51.100.9 $((B+180))
+touch "$FJHINT"; : > "$POSTS"
+out=$($P 2>&1); rc=$?
+check "11 journal hint: exit 1 + warning comment" '[ $rc -eq 1 ] && grep -q "WARNING.*cannot read sshd.*journalctl hint" "$POSTS" && grep -q "systemd-journal" "$POSTS"'
+check "12 wtmp fallback posts the missed logins, marked" 'grep -q "mallory.*203.0.113.66.*from wtmp, key unknown" "$POSTS" && grep -q "198.51.100.9" "$POSTS" && grep -q "2 SSH logins" "$POSTS"'
+check "13 not posted: login before the cursor, reboot, local" '! grep -q "198.51.100.7\|reboot\|carol" "$POSTS"'
+out=$($P 2>&1); rc=$?
+check "14 same day again: exit 1, no 2nd warning, no repost" '[ $rc -eq 1 ] && [ "$(wc -l < "$POSTS")" = 2 ]'
+wtmp eve 192.0.2.44 $((B+600))
+out=$($P 2>&1)
+check "15 new wtmp login: only it is posted" '[ "$(wc -l < "$POSTS")" = 3 ] && tail -n 1 "$POSTS" | grep -q "eve" && ! tail -n 1 "$POSTS" | grep -q mallory'
+echo 2000-01-01 > "$STATE.warned"; out=$($P 2>&1)
+check "16 next day: warning again" 'tail -n 1 "$POSTS" | grep -q WARNING'
+touch "$FGHFAIL"; wtmp zed 192.0.2.45 $((B+700)); out=$($P 2>&1); rc=$?
+rm -f "$FGHFAIL"; out=$($P 2>&1)
+check "17 GitHub down in fallback: login posted on retry" '[ $rc -eq 1 ] && tail -n 1 "$POSTS" | grep -q zed'
+# Check 2: no hint, but the sshd query is empty and wtmp is newer.
+rm -f "$FJHINT" "$STATE.wtmp" "$STATE.warned"; : > "$POSTS"
+out=$($P 2>&1); rc=$?
+check "18 no hint, journal empty, wtmp newer: exit 1 + warning + fallback" '[ $rc -eq 1 ] && grep -q "WARNING.*wtmp has newer" "$POSTS" && grep -q mallory "$POSTS"'
+: > "$FL"; wtmp alice 198.51.100.7 $((B+1)); rm -f "$STATE.wtmp"; : > "$POSTS"
+out=$($P 2>&1); rc=$?
+check "19 wtmp login 1s after the cursor (same login): no alarm" '[ $rc -eq 0 ] && [ ! -s "$POSTS" ]'
+add "Accepted publickey for alice from 198.51.100.7 port 7001 ssh2: ED25519 SHA256:k"
+echo 1 > "$STATE.wtmp"; out=$($P 2>&1); rc=$?
+check "20 journal readable again: normal post, fallback bookmark reset" '[ $rc -eq 0 ] && grep -q "port 7001\|1 SSH login" "$POSTS" && [ ! -e "$STATE.wtmp" ]'
+
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

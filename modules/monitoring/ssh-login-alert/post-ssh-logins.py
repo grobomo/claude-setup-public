@@ -14,16 +14,36 @@ The cursor moves only after a successful post, so a GitHub outage
 delays alerts but never loses one. First run: saves the current end of
 the journal as the start (no flood of old logins).
 
+No journal access (#369): if this account cannot read sshd's journal,
+journalctl just says "No entries" and exits 0, so the alert would go
+quiet. Two checks catch it: (1) a probe in default output mode prints
+the "not seeing messages from other users" hint on stderr (the hint is
+NOT printed with -o json); (2) the sshd query is empty but wtmp
+(`last`) has a remote login after the cursor's time. Then: post a
+warning once per day, post logins from wtmp instead (user, source,
+time; no key), and exit 1 so the unit shows as failed. When access
+comes back, the journal path re-posts those logins (duplicates beat
+misses).
+
 Config (env, from ~/.config/claude-setup/ssh-login-alert.env):
   ALERT_REPO   OWNER/REPO of the PRIVATE repo (IPs go there)
   ALERT_ISSUE  issue number to comment on
   STATE        cursor file (default ~/.local/state/claude-setup/ssh-login-cursor)
-  JOURNALCTL, GH  programs (default journalctl, gh; tests use fakes)
-Exit: 0 ok, 1 post failed (retried next run), 2 config error.
+  JOURNALCTL, GH, LAST  programs (default journalctl, gh, last; tests use fakes)
+  STATE.wtmp   last wtmp login time posted (epoch seconds; fallback only)
+  STATE.warned date of the last no-access warning (one per day)
+Exit: 0 ok, 1 post failed (retried next run) or no journal access,
+2 config error.
 """
-import json, os, re, subprocess, sys, time
+import datetime, json, os, re, subprocess, sys, time
 
 ACCEPTED = re.compile(r"^Accepted (\S+) for (\S+) from (\S+) port (\d+)(?: \S+)?(?:: (.*))?$")
+NO_ACCESS_HINT = "not seeing messages from other users"
+# `last -i -w --time-format iso` line: user tty ip start ...
+WTMP = re.compile(r"^(\S+)\s+(\S+)\s+(\S+)\s+(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:?\d\d)")
+# wtmp entry seconds after the cursor's entry before check (2) counts
+# it: sshd logs "Accepted" just before the wtmp entry is written.
+SLACK = 10
 
 
 def journal(jctl, args):
@@ -36,6 +56,82 @@ def journal(jctl, args):
         except ValueError:
             continue
     return out
+
+
+def journal_hint(jctl):
+    """True if journalctl says this account cannot see system messages."""
+    r = subprocess.run([jctl, "-u", "sshd", "-n", "0", "--no-pager"],
+                       capture_output=True, text=True, timeout=60)
+    return NO_ACCESS_HINT in r.stderr + r.stdout
+
+
+def cursor_time(cursor):
+    """Realtime (epoch s) inside a journal cursor ("t=<hex usec>"), or None.
+    Cursors are meant to be opaque, so this is best effort."""
+    m = re.search(r"(?:^|;)t=([0-9a-f]+)(?:;|$)", cursor)
+    return int(m.group(1), 16) / 1e6 if m else None
+
+
+def wtmp_logins(last, after):
+    """Remote logins in wtmp after epoch `after`, oldest first: (t, user, ip)."""
+    r = subprocess.run([last, "-i", "-w", "--time-format", "iso"],
+                       capture_output=True, text=True, timeout=60)
+    out = []
+    for line in r.stdout.splitlines():
+        m = WTMP.match(line)
+        if not m:
+            continue
+        user, _tty, ip, start = m.groups()
+        if user in ("reboot", "shutdown") or ip in ("0.0.0.0", "::"):
+            continue  # boot records and local logins
+        try:
+            t = datetime.datetime.fromisoformat(start).timestamp()
+        except ValueError:
+            continue
+        if t > after:
+            out.append((t, user, ip))
+    return sorted(out)
+
+
+def post(gh, repo, issue, body):
+    r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",
+                        "-f", "body=" + body], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        print(f"post-ssh-logins: post failed, will retry: {r.stderr.strip()[:200]}",
+              file=sys.stderr)
+    return r.returncode == 0
+
+
+def no_access(gh, last, repo, issue, state, cursor, why):
+    """Journal unreadable: warn once a day, post logins from wtmp, exit 1."""
+    owner = repo.split("/")[0]
+    print(f"post-ssh-logins: cannot read sshd's journal ({why})", file=sys.stderr)
+    today = time.strftime("%Y-%m-%d")
+    warned = state + ".warned"
+    if not (os.path.exists(warned) and open(warned).read().strip() == today):
+        body = (f"[claude] @{owner} WARNING: the SSH-login alert cannot read sshd's "
+                f"journal ({why}). Logins are posted from wtmp for now (no key info). "
+                "Fix: put the alert's account in group systemd-journal (README, Needs).")
+        if post(gh, repo, issue, body):
+            open(warned, "w").write(today)
+    wstate = state + ".wtmp"
+    if os.path.exists(wstate):
+        since = float(open(wstate).read().strip() or 0)
+    else:  # first fallback run: start where the journal left off
+        since = cursor_time(cursor) or time.time()
+    logins = wtmp_logins(last, since)
+    if logins:
+        n = len(logins)
+        lines = [f"- {time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(t))}: "
+                 f"**{u}** from {ip} (from wtmp, key unknown)" for t, u, ip in logins]
+        body = (f"[claude] @{owner} {n} SSH login{'s' if n > 1 else ''} on the server "
+                "(from wtmp, key unknown). Not you? Treat it as a break-in.\n\n"
+                + "\n".join(lines))
+        if post(gh, repo, issue, body):
+            since = logins[-1][0]
+            print(f"post-ssh-logins: posted {n} login(s) from wtmp")
+    open(wstate, "w").write(str(since))
+    return 1
 
 
 def when(e):
@@ -67,17 +163,29 @@ def main():
     state = os.environ.get("STATE") or os.path.expanduser(
         "~/.local/state/claude-setup/ssh-login-cursor")
     jctl, gh = os.environ.get("JOURNALCTL", "journalctl"), os.environ.get("GH", "gh")
+    last = os.environ.get("LAST", "last")
     os.makedirs(os.path.dirname(state), exist_ok=True)
 
     cursor = open(state).read().strip() if os.path.exists(state) else ""
+    if journal_hint(jctl):
+        return no_access(gh, last, repo, issue, state, cursor, "journalctl hint")
     if not cursor:
-        last = journal(jctl, ["-n", "1"])
-        if last:
-            open(state, "w").write(last[-1]["__CURSOR"])
+        newest = journal(jctl, ["-n", "1"])
+        if newest:
+            open(state, "w").write(newest[-1]["__CURSOR"])
         print("post-ssh-logins: first run, baseline saved (older logins not posted)")
         return 0
 
     entries = journal(jctl, ["--after-cursor=" + cursor])
+    if not entries:
+        t = cursor_time(cursor)
+        if t is not None and wtmp_logins(last, t + SLACK):
+            return no_access(gh, last, repo, issue, state, cursor,
+                             "journal empty, wtmp has newer logins")
+    # Journal readable: end any wtmp episode, so a later one starts from
+    # the journal cursor, not from this stale time.
+    if os.path.exists(state + ".wtmp"):
+        os.remove(state + ".wtmp")
     if not entries:
         return 0
     logins = [d for d in (describe(e) for e in entries) if d]
@@ -85,11 +193,7 @@ def main():
         n = len(logins)
         body = (f"[claude] @{repo.split('/')[0]} {n} SSH login{'s' if n > 1 else ''} "
                 "on the server. Not you? Treat it as a break-in.\n\n" + "\n".join(logins))
-        r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",
-                            "-f", "body=" + body], capture_output=True, text=True, timeout=60)
-        if r.returncode != 0:
-            print(f"post-ssh-logins: post failed, will retry: {r.stderr.strip()[:200]}",
-                  file=sys.stderr)
+        if not post(gh, repo, issue, body):
             return 1
         print(f"post-ssh-logins: posted {n} login(s)")
     open(state, "w").write(entries[-1]["__CURSOR"])
