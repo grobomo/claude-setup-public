@@ -1,0 +1,16 @@
+[Unit]
+Description=Copy sshd "Accepted" journal lines for the login alert (claude-setup, #370)
+
+[Service]
+Type=oneshot
+# Root reads the journal; only Accepted lines leave it (README).
+ExecStart=/usr/bin/python3 -I /usr/local/lib/claude-setup/copy-sshd-accepted.py
+Environment=DIR=/var/lib/claude-sshd-accepted
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/claude-sshd-accepted
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX

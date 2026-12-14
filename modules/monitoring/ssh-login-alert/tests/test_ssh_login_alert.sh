@@ -38,7 +38,7 @@ cat "$FL" 2>/dev/null; echo; echo "wtmp begins 2026-12-01T00:00:00+00:00"
 L
 chmod +x "$T/journalctl" "$T/gh" "$T/last"
 export JOURNALCTL=$T/journalctl GH=$T/gh LAST=$T/last FL=$T/wtmp FJHINT=$T/hint FJ=$T/j POSTS=$T/posts FGHFAIL=$T/fail \
-  ALERT_REPO=o/priv ALERT_ISSUE=3 STATE=$T/cursor TZ=UTC
+  ACCEPTED_FILE=$T/none ALERT_REPO=o/priv ALERT_ISSUE=3 STATE=$T/cursor TZ=UTC
 n=0
 add() {  # add "MESSAGE"
   n=$((n+1)); printf '{"__CURSOR":"c%s","__REALTIME_TIMESTAMP":"%s000000","MESSAGE":"%s"}\n' "$n" "$((1796700000+n*60))" "$1" >> "$FJ"
@@ -110,6 +110,34 @@ check "19 wtmp login 1s after the cursor (same login): no alarm" '[ $rc -eq 0 ] 
 add "Accepted publickey for alice from 198.51.100.7 port 7001 ssh2: ED25519 SHA256:k"
 echo 1 > "$STATE.wtmp"; out=$($P 2>&1); rc=$?
 check "20 journal readable again: normal post, fallback bookmark reset" '[ $rc -eq 0 ] && grep -q "port 7001\|1 SSH login" "$POSTS" && [ ! -e "$STATE.wtmp" ]'
+
+# --- #370: copy file (root unit) gives the key back while the journal is closed ---
+AF=$T/accepted.jsonl; export ACCEPTED_FILE=$AF
+C=$((B+2000))
+cp_line() {  # cp_line EPOCH PORT
+  printf '{"__CURSOR":"x","__REALTIME_TIMESTAMP":"%s000000","MESSAGE":"Accepted publickey for alice from 198.51.100.7 port %s ssh2: ED25519 SHA256:copykey"}\n' "$1" "$2" >> "$AF"
+}
+printf 's=ab;i=9;t=%x;x=1' "$((B*1000000))" > "$STATE"
+rm -f "$STATE.file" "$STATE.wtmp" "$STATE.warned" "$FL"; : > "$POSTS"; : > "$AF"
+touch "$FJHINT"
+cp_line "$C" 8000; wtmp alice 198.51.100.7 "$C"
+out=$($P 2>&1); rc=$?
+check "21 copy file: login posted WITH key, no warning, exit 0" '[ $rc -eq 0 ] && [ "$(wc -l < "$POSTS")" = 1 ] && grep -q "key ED25519 SHA256:copykey" "$POSTS" && ! grep -q "WARNING\|wtmp" "$POSTS"'
+out=$($P 2>&1); rc=$?
+check "22 again: nothing reposted" '[ $rc -eq 0 ] && [ "$(wc -l < "$POSTS")" = 1 ]'
+check "23 journal cursor untouched" '[ "$(cat "$STATE")" = "s=ab;i=9;t=$(printf %x $((B*1000000)));x=1" ]'
+cp_line $((C+60)) 8001; wtmp alice 198.51.100.7 $((C+60))
+out=$($P 2>&1)
+check "24 new line: only it is posted" '[ "$(wc -l < "$POSTS")" = 2 ] && tail -n 1 "$POSTS" | grep -q "port 8001\|198.51.100.7" && ! tail -n 1 "$POSTS" | grep -q "2 SSH logins"'
+wtmp mallory 203.0.113.66 $((C+300))   # in wtmp, NOT in the file: copier dead
+out=$($P 2>&1); rc=$?
+check "25 stale file (wtmp has a login it lacks): wtmp fallback + warning" '[ $rc -eq 1 ] && grep -q "WARNING" "$POSTS" && grep -q "mallory" "$POSTS"'
+rm -f "$AF"; rm -f "$STATE.warned" "$STATE.wtmp"; : > "$POSTS"
+out=$($P 2>&1); rc=$?
+check "26 no copy file: wtmp fallback as before" '[ $rc -eq 1 ] && grep -q "WARNING" "$POSTS"'
+printf 'garbage\n{"__REALTIME_TIMESTAMP":"x"}\n' > "$AF"; cp_line $((C+400)) 8002; : > "$FL"; wtmp alice 198.51.100.7 $((C+400)); : > "$POSTS"; rm -f "$STATE.file"
+out=$($P 2>&1); rc=$?
+check "27 bad lines in the file are skipped" '[ $rc -eq 0 ] && grep -q "port 8002\|copykey" "$POSTS"'
 
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

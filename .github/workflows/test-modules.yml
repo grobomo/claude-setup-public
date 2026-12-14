@@ -340,6 +340,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: shellcheck modules/monitoring/ssh-login-alert/*.sh modules/monitoring/ssh-login-alert/tests/*.sh
       - run: bash modules/monitoring/ssh-login-alert/tests/test_ssh_login_alert.sh
+      - run: bash modules/monitoring/ssh-login-alert/tests/test_copy_sshd_accepted.sh
 
   vpn-login-alert:
     runs-on: ubuntu-latest

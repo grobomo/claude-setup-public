@@ -1,0 +1,10 @@
+[Unit]
+Description=Copy sshd Accepted lines every 30 s (claude-setup, #370)
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
