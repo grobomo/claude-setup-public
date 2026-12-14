@@ -69,7 +69,7 @@ Sender with no ssh to it from CI: this server cannot be a
 deploy target, so its key and CA signing are split.
 1. DONE (this change): `make-log-request.sh NAME KEY` on the
    host makes the key (0600, stays) and prints a one-line
-   request. Workflow `sign-log-cert` (draft file `sign-log-cert.workflow.yml.draft`, to install by hand; needs the "fleet"
+   request. Workflow `sign-log-cert` (`.github/workflows/sign-log-cert.yml`, installed by the manager; needs the "fleet"
    approval) runs `sign-log-cert.sh`: checks the request,
    signs with the CA key (never leaves the job), prints the
    cert (public) and keeps it 7 days as an artifact. Same

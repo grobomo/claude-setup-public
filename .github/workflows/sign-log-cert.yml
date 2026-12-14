@@ -1,5 +1,3 @@
-# DRAFT: copy to .github/workflows/sign-log-cert.yml (a worker token cannot push workflow files). Also add to the modules job in test-modules.yml, after test_vps_log_cert.sh:
-#   - run: sh modules/vps-builder/tests/test_sign_log_cert.sh
 # Sign a host's log certificate request (#68 log forwarding).
 # Manual start only. The CA key lives in the "fleet" environment
 # (FLEET_LOG_CA_KEY): a required reviewer (the user) approves each
