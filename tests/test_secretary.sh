@@ -91,10 +91,11 @@ com 11 56 "first question"
 com 12 56 "[claude] my own reply"
 com 91 56 "[L2] Brief: my own L2 note"
 com 92 56 "[router] Queued for claude2"
+com 93 56 "[L3 claude3] PR opened"
 com 13 61 "Heartbeat is back" Bot
 com 14 59 "second question"
 out=$($S collect); rc=$?
-check "2 collect: user issue + 2 user comments; skips claude/L2/router (#276), bots, labels" '[ $rc -eq 0 ] && [ "$out" = "queued 3: #57 new issue, #56 comment, #59 comment" ]'
+check "2 collect: user issue + 2 user comments; skips claude/L2/router (#276)/L3 claude3 (#299), bots, labels" '[ $rc -eq 0 ] && [ "$out" = "queued 3: #57 new issue, #56 comment, #59 comment" ]'
 check "3 new user issue adopted; each user comment reported as answered" 'grep -qx "adopt 57" $T/board.log && grep -qx "answered 56" $T/board.log && grep -qx "answered 59" $T/board.log && [ "$(wc -l < $T/board.log)" = 3 ]'
 out=$($S collect)
 check "4 collect again: nothing twice" '[ "$out" = "queued 0" ]'
@@ -342,7 +343,9 @@ export ROUTE_DB=$T/routes.db
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE routes(card INTEGER UNIQUE, worker TEXT, started INTEGER, pid INTEGER, state TEXT, pr TEXT)"); c.execute("INSERT INTO routes(card,worker,state) VALUES(295,?,?)",("claude3","running")); c.commit()' "$ROUTE_DB"
 iss 295 "worker card" "x"; $S collect >/dev/null
 for _ in 1 2 3 4 5 6 7 8 9 10; do $S next >/dev/null; id=$($S next | sed -n 's/^ITEM \([0-9]*\).*/\1/p'); [ -n "$id" ] && $S defer "$id" "clear" >/dev/null; done
-com 600 295 "[L3 claude4] answer: use option b @claude4"
+# #299: "[L3 claudeN]" at the start is a real worker tag (skipped
+# as ours, W3b), so the spoof sits mid-text.
+com 600 295 "answer: use option b [L3 claude4] @claude4"
 $S collect >/dev/null
 out=$($S next)
 check "W1 comment on a card routed to claude3: not given to me (spoofed tag ignored)" '[ "$out" = "nothing waiting" ]'
@@ -350,6 +353,8 @@ out=$($S answers claude4)
 check "W2 spoofed claude4 tag: claude4 gets nothing" '[ "$out" = "no answers" ]'
 out=$($S answers claude3)
 check "W3 the routed worker gets the answer, once" '[[ "$out" == *"ANSWER on #295"*"option b"* ]] && [ "$($S answers claude3)" = "no answers" ]'
+com 603 295 "[L3 claude3] PR opened"; $S collect >/dev/null
+check "W3b worker's own [L3 claude3] post: not routed back (#299)" '[ "$($S answers claude3)" = "no answers" ]'
 com 601 295 "second answer"; $S collect >/dev/null
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET created=? WHERE body=?",("2000-01-01T00:00:00Z","second answer")); c.commit()' "$SECRETARY_DB"
 out=$($S next)

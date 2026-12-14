@@ -122,8 +122,10 @@ ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
 def is_claude(body):
     """True for a message by Claude: "[claude]" first, after any ask
     markers (#140: an issue body may start with the marker). #276:
-    also [L2] and [router], the other speakers of tools/secretary."""
-    return ASK.sub("", body or "").lstrip().startswith(("[claude]", "[L2]", "[router]"))
+    also [L2] and [router], the other speakers of tools/secretary;
+    #299: and the workers, [L3 claude2] .. [L3 claude9]."""
+    return ASK.sub("", body or "").lstrip().startswith(CLAUDE_TAGS)
+CLAUDE_TAGS = ("[claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'"
 # #120: the picture preview is a local blob:/data: image (made on the
 # phone, never fetched); without img-src the browser blocks it.
