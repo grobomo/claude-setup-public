@@ -1,4 +1,4 @@
-# 428: a speaker tag has many readers
+# Lesson: a speaker tag has many readers (#428)
 
 Changing the tag the manager writes ("[claude]" -> "[L4 claude]") is not one edit: every tool that recognises our own comments by prefix must accept both the new and the old tag. Missing one makes our comment look like the user's.
 
