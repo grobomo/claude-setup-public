@@ -340,7 +340,11 @@ class Board:
         for it in items:
             n = str(it.get("content", {}).get("number"))
             if n not in want and it.get("status") == "Now":
-                back = prior.pop(n, QUEUED)
+                back = prior.pop(n, None)
+                if back is None:
+                    # #310: memory lost (file reset, race): a card with
+                    # a QA watch row came from Verify, not the queue.
+                    back = "Verify" if any(r[0] == n for r in qa_rows()) else QUEUED
                 self.set_status(it["id"], back)
                 snapshot_set(n, back, it.get("title"))
                 print(f"#{n} -> {back} (not active)")
