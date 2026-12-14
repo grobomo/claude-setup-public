@@ -102,14 +102,20 @@ def load_task():
         return ""
 
 
+HAND_TAIL = "reading your comment"
+
+
 def hand(text):
     """secretary next (#132): show the hand-off ("#N reading your
     comment"), keeping the task it interrupts in NAME.resume.
     A second hand-off keeps the first saved task. No task: save ""
     so --resume clears the hand-off line (#405)."""
     _, r = status_path(".resume")
+    cur = load_task()
+    if cur.endswith(HAND_TAIL):  # a stuck hand-off is not a task
+        cur = ""
     if not os.path.exists(r):
-        save(r, {"time": int(time.time()), "task": load_task()})
+        save(r, {"time": int(time.time()), "task": cur})
     return set_task(text)
 
 

@@ -5,3 +5,5 @@ The secretary shows a hand-off line ("#370 reading your comment") and saves the 
 An older test even asserted "empty task: no resume file", so the gap was written down as intended behaviour. Test the round trip (save, change, restore) from every start state, including empty.
 
 Check: start empty, hand off, resume; the task line must be gone. Revert the fix and confirm the test fails.
+
+Second half: the next hand-off then saved the stuck "#370 reading your comment" line as "the task to go back to", and every later resume put it back. It showed for 54 minutes (12:25 to 13:19 CST). Guard both sides: never save a temporary value as the real one.
