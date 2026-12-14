@@ -25,11 +25,23 @@ time; no key), and exit 1 so the unit shows as failed. When access
 comes back, the journal path re-posts those logins (duplicates beat
 misses).
 
+Copy file (#370): the better fallback. A root unit
+(copy-sshd-accepted.py) copies only sshd "Accepted" lines to
+ACCEPTED_FILE, which this account can read. When the journal is
+closed to us but that file is fresh, logins are posted from it WITH
+the key fingerprint, no warning, exit 0. The file keeps its own
+bookmark (STATE.file, epoch seconds), so the journal cursor stays
+untouched: when journal access returns, logins since then are posted
+again from the journal (duplicates beat misses). If wtmp shows a
+login the file lacks (unit dead), the wtmp fallback above runs.
+
 Config (env, from ~/.config/claude-setup/ssh-login-alert.env):
   ALERT_REPO   OWNER/REPO of the PRIVATE repo (IPs go there)
   ALERT_ISSUE  issue number to comment on
   STATE        cursor file (default ~/.local/state/claude-setup/ssh-login-cursor)
   JOURNALCTL, GH, LAST  programs (default journalctl, gh, last; tests use fakes)
+  ACCEPTED_FILE copy file (default /var/lib/claude-sshd-accepted/accepted.jsonl)
+  STATE.file   last copy-file login time posted (epoch seconds)
   STATE.wtmp   last wtmp login time posted (epoch seconds; fallback only)
   STATE.warned date of the last no-access warning (one per day)
 Exit: 0 ok, 1 post failed (retried next run) or no journal access,
@@ -102,8 +114,61 @@ def post(gh, repo, issue, body):
     return r.returncode == 0
 
 
+def file_entries(path, after):
+    """Entries of the copy file newer than epoch `after`, or None if
+    the file cannot be read."""
+    try:
+        text = open(path).read()
+    except OSError:
+        return None
+    out = []
+    for line in text.splitlines():
+        try:
+            e = json.loads(line)
+            if int(e["__REALTIME_TIMESTAMP"]) / 1e6 > after:
+                out.append(e)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def from_copy_file(gh, last, repo, issue, state, cursor):
+    """Post logins from the copy file. Returns an exit code, or None
+    if the file cannot be used (caller falls back to wtmp)."""
+    path = os.environ.get("ACCEPTED_FILE", "/var/lib/claude-sshd-accepted/accepted.jsonl")
+    fstate = state + ".file"
+    if os.path.exists(fstate):
+        since = float(open(fstate).read().strip() or 0)
+    else:  # first time: start where the journal left off
+        since = cursor_time(cursor) or time.time()
+    entries = file_entries(path, since)
+    if entries is None:
+        return None
+    if not entries:
+        # wtmp has a login the file lacks: the copier is not running
+        if wtmp_logins(last, since + SLACK):
+            return None
+        open(fstate, "w").write(str(since))
+        return 0
+    logins = [d for d in (describe(e) for e in entries) if d]
+    if logins:
+        n = len(logins)
+        body = (f"[claude] @{repo.split('/')[0]} {n} SSH login{'s' if n > 1 else ''} "
+                "on the server. Not you? Treat it as a break-in.\n\n" + "\n".join(logins))
+        if not post(gh, repo, issue, body):
+            return 1
+        print(f"post-ssh-logins: posted {n} login(s) from the copy file")
+    newest = max(int(e["__REALTIME_TIMESTAMP"]) for e in entries) / 1e6
+    open(fstate, "w").write(str(newest))
+    return 0
+
+
 def no_access(gh, last, repo, issue, state, cursor, why):
-    """Journal unreadable: warn once a day, post logins from wtmp, exit 1."""
+    """Journal unreadable: use the copy file, else warn once a day,
+    post logins from wtmp, exit 1."""
+    rc = from_copy_file(gh, last, repo, issue, state, cursor)
+    if rc is not None:
+        return rc
     owner = repo.split("/")[0]
     print(f"post-ssh-logins: cannot read sshd's journal ({why})", file=sys.stderr)
     today = time.strftime("%Y-%m-%d")
