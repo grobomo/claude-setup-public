@@ -1,6 +1,6 @@
 # Plan: Updates feed with an "account manager" (#233)
 
-Status: approved 2026-12-12, building. The user approved building it ("Sounds good build it"). The user wants Slack-style update cards: one per issue that changed, short summary, similar ones grouped and cleared in bulk; swipe right opens the issue, swipe left dismisses and marks it read.
+Status: built (steps 1-3 on main; checked 2026-12-14: comms-app suite 502 pass, UF1-UF7 cover the feed). Open: step 4 only, the user trying it. The user approved building it ("Sounds good build it"). The user wants Slack-style update cards: one per issue that changed, short summary, similar ones grouped and cleared in bulk; swipe right opens the issue, swipe left dismisses and marks it read.
 
 ## Facts (checked 2026-12-12)
 - L1 runs once per new issue and keeps no memory (#233 thread). Its budget is 20 runs/day, so the feed gets its own job and budget.
@@ -20,7 +20,7 @@ Status: approved 2026-12-12, building. The user approved building it ("Sounds go
 2. The page, swipe plus buttons, Clear all, Undo. CI screenshots.
 3. The account-manager summaries, cache and budget. Mutation check: drop the cache -> the test that counts runs fails.
    - Built 2026-12-12: `POST /api/feedsum` runs `claude -p --model haiku --tools ""` once per card, cached in `feed-summaries.json` (mode 600, newest 300) by "issue:last reply id". `FEED_SUMMARY_BUDGET` (default 40) runs a day; a run counts before it starts. The page asks one card at a time and stops at the budget (429). Mutation check done: without the cache, UF6 fails. One real Haiku run returned valid JSON in 1 turn.
-4. Screenshots on #233; then the user tries it.
+4. Screenshots on #233; then the user tries it. Waiting on the user; nothing left to build for #233 unless the trial finds a gap.
 
 ## Not in scope
 - Marking GitHub's own notifications read. That needs a token with the notifications scope, which is a security-boundary change; ask separately if wanted.
