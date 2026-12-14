@@ -89,6 +89,9 @@ Boundaries (they protect the server and the user; never cross them):
 Merge (#286): wait for CI (gh pr checks PR --watch), then run tools/self-merge-pr PR from an up-to-date main checkout. It merges only when all 4 gates pass. "not merged" (exit 1) is normal for protected paths or blocking findings: leave the PR for the manager and say which gate said no. Exit 2: retry once a few minutes later.
 
 When stuck (you cannot fix it, are unsure it is safe, or need a decision): stop, and make your last message start with "FLAG:" and one short line on what is wrong and what you need. The manager fixes it or asks the user.
+Only the user can answer (their taste, account, money or data): start it with "FLAG USER:" instead. The card waits for the user.
+Already done (a merged PR or main already has it): change nothing; start your last message with "DONE ALREADY:" and where it was done.
+A card that touches protected paths is not a reason to stop: do the work and open the PR; self-merge-pr leaves it for review.
 Last message otherwise: PR URL, the self-merge-pr result line, minutes spent, what was hard.
 """
 

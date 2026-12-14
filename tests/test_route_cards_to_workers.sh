@@ -618,5 +618,26 @@ rm -f "$T/prsfail-5"; echo '[{"state":"OPEN","url":"u12"}]' >"$T/prs/5"; r; touc
 chk "L2 review row, PR lookup fails -> rc 0, row kept" '[ $RC = 0 ] && [ "$(rows)" = "5:claude2:review" ]'
 reset; cards "$(card 6 Queued 1 "$W")" "$(card 7 Queued 3 "$W")"; touch "$T/prsfail-6"; r
 chk "L3 start: lookup fails -> card skipped, next one starts" '[ $RC = 0 ] && [[ $OUT == *"#6: PR state unknown"* ]] && [[ $LOG != *"start claude2 6"* ]] && [[ $LOG == *"start claude2 7"* ]]'
+# X (#333): endings that are not failures; skip done cards
+end5() { reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
+  printf '{"result":"%s"}' "$1" >"$T/out/5.out"; : >"$T/log"; r; }
+end5 'FLAG USER: which domain name?'
+chk "X1 FLAG USER -> unlabel, Waiting on user, no failure" '[[ $LOG == *"act unlabel 5"* && $LOG == *"act move 5 Waiting on user"* && $LOG != *"move 5 Queued"* && $LOG != *"without a PR"* ]] && [ -z "$(rows)" ] && [ -z "$(sql "select n from fails")" ]'
+chk "X2 FLAG USER: flag row kind user, no direct ask" '[[ $LOG != *"act ask"* ]] && grep -q "\"kind\": \"user\".*which domain" "$T/state/flags.jsonl"'
+end5 'DONE ALREADY: merged in PR 60'
+chk "X3 DONE ALREADY -> note, unlabel, not moved, no failure" '[[ $LOG == *"act note 5 claude2: DONE ALREADY: merged in PR 60"* && $LOG == *"act unlabel 5"* && $LOG != *"act move"* && $LOG != *"without a PR"* ]] && [ -z "$(rows)" ] && grep -q "\"kind\": \"done\"" "$T/state/flags.jsonl"'
+end5 '**FLAG:** tests need root'
+chk "X4 markdown bold FLAG still a flag" '[[ $LOG == *"move 5 Queued"* && $LOG != *"without a PR"* ]] && grep -q "\"kind\": \"flag\"" "$T/state/flags.jsonl"'
+reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"
+echo '[{"state":"MERGED","url":"u/pull/60","merged":"2026-12-13T09:00:00Z"}]' >"$T/prs/5"; r
+chk "X5 merged PR -> not started, flag, note, unlabel; next card starts" '[[ $LOG != *"start claude2 5"* && $LOG == *"act unlabel 5"* && $LOG == *"act note 5 not started: PR u/pull/60"* && $LOG == *"start claude2 6"* ]] && grep -q "\"card\": 5.*\"kind\": \"done\"" "$T/state/flags.jsonl"'
+rm -rf "$T/proc"/*; sql "delete from routes"; cards "$(card 5 Queued 3 "$W")"; : >"$T/log"; r
+chk "X6 re-labelled, same merged PR -> starts (manager override)" '[[ $LOG == *"start claude2 5"* && $LOG != *"unlabel"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"
+echo '[{"state":"MERGED","url":"u/pull/60"},{"state":"OPEN","url":"u/pull/61"}]' >"$T/prs/5"; r
+chk "X7 merged + open PR -> adopted for review, no skip flag" '[ "$(rows)" = "5:claude2:review" ] && [[ $LOG != *unlabel* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"
+echo '[{"state":"MERGED","url":"u/pull/60"}]' >"$T/prs/5"; r --dry-run
+chk "X8 dry-run: skip printed, nothing written" '[[ $OUT == *"already merged"* && $OUT == *"would unlabel 5"* ]] && [ -z "$LOG" ] && [ ! -e "$T/state/flags.jsonl" ]'
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
