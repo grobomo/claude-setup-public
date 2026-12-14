@@ -624,6 +624,27 @@ def shots(page, mode):
     if c != [True, False, True]:
         fail("#376 status lines on search spaces/text/clear: %r" % c)
     page.unroute("**/api/list*", w2); page.unroute("**/api/status*", st2)
+    # #436: pending steps (gsu + deploy) show in the status lines, fit
+    # the phone width, and are gone when the list is empty.
+    pend = [["gsu 20261214-123456 running -> #436",
+             "deploy o/r run 777 in_progress -> no card"]]
+    def stp(r):
+        r.fulfill(json={"lines": [], "blocks": [], "pending": pend[0],
+                        "stop": {"on": False, "since": "", "state": "",
+                                 "detail": "", "one": {}}})
+    page.route("**/api/status*", stp)
+    page.reload(); page.wait_for_selector("#cstat .cb.pend")
+    pv = page.evaluate("""(()=>{var e=document.querySelector('#cstat .cb.pend');
+      return [e.textContent, e.scrollWidth<=e.clientWidth+1,
+      document.documentElement.scrollWidth<=innerWidth]})()""")
+    if "gsu 20261214-123456" not in pv[0] or "deploy o/r run 777" not in pv[0] \
+            or not pv[1] or not pv[2]:
+        fail("#436 pending block text/fit at phone width: %r" % (pv,))
+    snap("4g-pending-steps")
+    pend[0] = []
+    page.reload()
+    page.wait_for_selector("#cstat .cb.pend", state="detached")
+    page.unroute("**/api/status*", stp)
     # #145 (506): pinned #1 hides from the pin block while searching
     # and the search finds it in the list.
     def pin1(r):

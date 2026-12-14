@@ -187,3 +187,10 @@ Install the re-render timer (user units):
     systemctl --user enable --now render-private-wiki.timer
 
 Login step (#261, off by default): set `LOGIN_SECRET_FILE` (mode 600, made by `modules/security/totp/totp-verify.py new-secret`, scanned into an Authenticator app) and every page and API call needs a session, even on the VPN. `/login` takes the 6-digit code; `/api/login` runs `totp-verify.py` (code on stdin, replay block, 5 wrong = 15 min lock) and sets a random session cookie (HttpOnly, SameSite=Strict, Secure). Only its SHA-256 is kept, in `STATE_DIR/login-sessions.json` (mode 600), so a restart keeps you logged in. Idle limit 30 days (`LOGIN_IDLE_SECS`), hard cap 90 days (`LOGIN_MAX_SECS`). Default deny: the gate sits at the top of `do_GET` and `do_POST`; only `/login` and `/api/login` are open. Fails closed: an unreadable or missing secret means no one can log in. Use a different secret from the approval secret (#249): this one must be readable by the app, so Claude could read it; it keeps out a stranger on the VPN, not Claude. `Secure` cookies need HTTPS (#183); on plain http set `LOGIN_COOKIE_SECURE=0` or the browser drops the cookie. Log out everywhere: delete `STATE_DIR/login-sessions.json` and restart. Not built yet: a log-out button, per-person secrets, the user's setup. Tests: `tests/test_comms_app_login.sh` (L1-L18).
+
+## Pending steps (#436)
+
+The status lines under the search bar end with a "Pending" block: the
+steps `secretary pending` lists (deploy and gsu runs not done), read
+read-only from the secretary DB by `/api/status` (`pending`). A step
+leaves the block when it is marked done.

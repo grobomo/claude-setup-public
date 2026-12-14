@@ -1852,6 +1852,30 @@ def start_stop_all(resume, only=""):
                      env={**os.environ, "MANAGER_NAME": manager_name()})
 
 
+def pending_steps():
+    """#436: the steps that wait (secretary pending, #430): runs not
+    done, from the secretary DB read-only. Same wording as the CLI.
+    [] on any error (the status must still load)."""
+    try:
+        con = sqlite3.connect(f"file:{SEC_DB}?mode=ro", uri=True, timeout=2)
+        try:
+            rows = con.execute("SELECT run_repo,run_id,repo,issue,last FROM runs"
+                               " WHERE done=0 ORDER BY id").fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for rr, rid, r, n, last in rows:
+        card = f" -> #{n}" if n else " -> no card"
+        if rr == "gsu":
+            s = str(rid)
+            out.append(f"gsu {s[:8]}-{s[8:]} {last}{card}")
+        else:
+            out.append(f"deploy {rr} run {rid} {last or '?'}{card}")
+    return out
+
+
 def status_lines(blocks=None):
     """#132: the blocks as text lines (task line, then "  - step")."""
     out = []
@@ -2786,11 +2810,12 @@ function rowstop(n,one){var on=!!one,k=el("button",on?"rsb res":"rsb",on?"Resume
 // list, so it first hands the blocks back (attach() puts them on again).
 function attach(){var S=$("cstat"),N=$("nowl");[].slice.call(N.querySelectorAll(".cb")).forEach(function(c){S.appendChild(c)});
  [].slice.call(S.querySelectorAll(".cb")).forEach(function(c){var li=c.dataset.on&&N.querySelector('li[data-w="'+c.dataset.w+'"]');if(li)N.insertBefore(c,li)})}
-var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],k=JSON.stringify([B,d.stop]),S=$("cstat");if(k==CSK&&(!B.length||document.querySelector(".cb")))return;CSK=k;[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";if(T)stopbar(SS,d.stop);
+var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],k=JSON.stringify([B,d.stop,P]),S=$("cstat");if(k==CSK&&(!B.length||document.querySelector(".cb")))return;CSK=k;[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";if(T)stopbar(SS,d.stop);
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
  if(one){r(nm+": stopped since "+one.since+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
- else if(b.idle){r(nm+": idle since "+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});attach();
+ else if(b.idle){r(nm+": idle since "+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
+ if(P.length){var pc=el("div","cb pend");pc.appendChild(el("div","cr","Pending ("+P.length+"):"));P.forEach(function(x){pc.appendChild(el("div","cr","- "+x))});S.appendChild(pc)}attach();
  if(S.querySelector(".cb")){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){})}
 function cfold(){var S=$("cstat");if(!document.querySelector(".cb"))return;$("nowl").classList.toggle("open",S.classList.toggle("open"));S.setAttribute("aria-expanded",S.classList.contains("open"))}
 $("nowl").addEventListener("click",function(e){if(e.target.closest&&e.target.closest(".cb"))cfold()});
@@ -3772,7 +3797,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 lines = status_lines(b)
                 if st["on"]:
                     lines = [f"PAUSED since {st['since']} (Stop all)"] + lines
-                return self.out(200, json.dumps({"lines": lines, "blocks": b, "stop": st}))
+                pend = pending_steps()
+                if pend:  # #436
+                    lines = lines + ["Pending:"] + [f"  - {x}" for x in pend]
+                return self.out(200, json.dumps({"lines": lines, "blocks": b, "stop": st, "pending": pend}))
             if p == "/api/usage":
                 return self.out(200, json.dumps({"text": usage_line()}))
             if p == "/api/sysstats":  # #323

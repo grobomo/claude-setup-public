@@ -735,6 +735,20 @@ echo 'bad' > "$T/st/status/claude.task"
 check "CS5 bad task file: step line only (#132)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)[\"lines\"]))")" = "[\"claude: Running tests\", \"claude2: idle since $idle\"]" ]'
 rm -r "$T/st/status" "$T/st2"
 check "CS3 status: no dirs -> empty list (#132); stop off (#250)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys;d=json.load(sys.stdin);print(d[\"lines\"],d[\"blocks\"],d[\"stop\"][\"on\"])")" = "[] [] False" ]' 
+# #436: pending steps (secretary pending) in the status
+# shellcheck disable=SC2317  # called inside check strings
+pj() { curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps(d[\"pending\"]), [x for x in d[\"lines\"] if \"gsu\" in x or \"deploy\" in x])"; }
+check "PN1 no runs table: pending empty, status still loads (#436)" '[ "$(pj)" = "[] []" ]'
+sq "create table runs(id integer primary key, run_repo text, run_id integer, repo text, issue integer, last text, created text, done integer default 0)"
+sq "insert into runs(run_repo,run_id,repo,issue,last,done) values('gsu',20261214123456,'o/r',436,'running',0)"
+sq "insert into runs(run_repo,run_id,repo,issue,last,done) values('o/r',777,'o/r',0,'in_progress',0)"
+sq "insert into runs(run_repo,run_id,repo,issue,last,done) values('gsu',20261201000000,'o/r',5,'ok',1)"
+check "PN2 gsu + deploy steps listed, done one not (#436)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys; print(json.load(sys.stdin)[\"pending\"])")" = "['"'"'gsu 20261214-123456 running -> #436'"'"', '"'"'deploy o/r run 777 in_progress -> no card'"'"']" ]'
+check "PN3 pending also in the text lines (#436)" 'curl -s $U/api/status | grep -q "Pending:"'
+sq "update runs set done=1 where run_id=20261214123456"; sq "update runs set done=1 where run_id=777"
+check "PN4 finished steps disappear (#436)" '[ "$(pj)" = "[] []" ]'
+check "PN5 app.js draws a Pending block, redraws on change (#436)" 'J=$(curl -s $U/app.js); [[ "$J" == *"P=d.pending||[],k=JSON.stringify([B,d.stop,P])"* && "$J" == *"el(\"div\",\"cb pend\")"* ]]'
+
 # R: recent.md for the receptionist (#80): chats + active-card comments
 mkdir -p "$T/r"; cat > "$T/r/t.py" <<'PY'
 import importlib.util as u, json, os, sqlite3, sys
@@ -1215,7 +1229,7 @@ rm -f "$T/st/STOP-ALL" "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
 check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert not d[\"stop\"][\"on\"] and not any(\"PAUSED\" in l for l in d[\"lines\"])"'
 check "SA6 Stop all slot sits above the search bar, bar is filled into it, not into #cstat (#322)" 'curl -s $U/ | grep -q "<div id=\"stopslot\"></div><div id=\"sbar\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"var SS=\$(\"stopslot\");SS.textContent=\"\";if(T)stopbar(SS,d.stop);"* ]]'
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
-check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
+check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop,P])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
 
 # #330 Stop on a Claude's row: token, name check, tool args, state, UI
 rm -f "$T/stop.log"; mkdir -p "$T/st/status"; now=$(date +%s)
