@@ -952,7 +952,7 @@ def shots(page, mode):
     g = page.evaluate(rs); snap("7h-row-stop-button")
     if g[0] != '""' or g[1] > 40 or g[2] > 40 or g[1] < 28 or g[3] > 12 or g[4] == "rgba(0, 0, 0, 0)" or g[5] != 2:
         fail("#330 row stop button: %r" % g)
-    # #377: smaller than 44 px, but the tap area stays 44 px (a point 6 px
+    # #377: smaller than 44 px, but the tap area stays 44 px (a point 5 px
     # outside the visible square still hits the button) and no X glyph.
     hit = page.evaluate("""(() => {var b=document.querySelector('#cstat .cb[data-w=claude3] .rsb'),
       r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left-5,r.top+r.height/2);
