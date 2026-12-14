@@ -1,0 +1,127 @@
+#!/bin/bash
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+# Tests for tools/route-merge-green-prs (#324): the manager's merge
+# sweep. Fake gh, secretary and board; the REAL self-merge-pr and
+# protected-path checker (+ CODEOWNERS) run from a temp tools/ copy,
+# so green / pending / DIRTY / protected / review cases go through
+# the same gates a worker's self-merge uses.
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+ok() { echo "ok   $1"; pass=$((pass+1)); }
+no() { echo "FAIL $1"; fail=$((fail+1)); }
+t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
+H=0123456789abcdef0123456789abcdef01234567
+H2=fedcba9876543210fedcba9876543210fedcba98
+mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st"
+cp "$D/tools/route-merge-green-prs" "$D/tools/self-merge-pr" \
+  "$D/tools/check-protected-paths" "$T/tools/"
+cp "$D/.github/CODEOWNERS" "$T/.github/"
+# review-worker-pr must never run: the sweep reads saved reviews
+printf '#!/bin/sh\necho ran >>"%s/review.ran"\nexit 2\n' "$T" >"$T/tools/review-worker-pr"
+cat >"$T/bin/gh" <<EOF
+#!/bin/bash
+echo "\$*" >>"$T/gh.log"
+case "\$1 \$2" in
+  "pr list") cat "$T/list.json" ;;
+  "pr view") cat "$T/view.json" ;;
+  "pr checks") cat "$T/checks.json" ;;
+  "api --paginate") cat "$T/files.json" ;;
+  "pr merge") exit 0 ;;
+  *) exit 1 ;;
+esac
+EOF
+printf '#!/bin/sh\necho "$*" >>"%s/say.log"\nexit "${SAY_RC:-0}"\n' "$T" >"$T/bin/secretary"
+printf '#!/bin/sh\necho "$*" >>"%s/board.log"\n' "$T" >"$T/bin/board"
+chmod +x "$T/bin/"* "$T/tools/"*
+export PATH=$T/bin:$PATH REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
+export SECRETARY=$T/bin/secretary BOARD=$T/bin/board
+SW=$T/tools/route-merge-green-prs
+
+# pr LIST_EXTRA: one open PR 12 on claude3/324-x, head $HD
+pr() {
+  echo '[{"number":12,"headRefName":"claude3/324-x","headRefOid":"'"$HD"'","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]'"${1:-}"'}]' >"$T/list.json"
+  echo '{"state":"OPEN","isDraft":false,"headRefName":"claude3/324-x","headRefOid":"'"$HD"'"}' >"$T/view.json"
+}
+review() { printf '[auto-review] %s (PR 12, head %s)\n' "$1" "${HD:0:7}" >"$T/rv/pr-12-${HD:0:12}.md"; }
+reset() {
+  rm -f "$T"/*.log "$T/review.ran" "$T/rv/"* "$T/st/"*
+  HD=$H; pr
+  echo '[{"name":"tests","bucket":"pass"}]' >"$T/checks.json"
+  echo '[[{"filename":"tools/new-tool"}]]' >"$T/files.json"
+  review no-blocking-findings
+}
+go() { out=$("$SW" "$@" 2>&1); rc=$?; }
+merged() { grep -q '^pr merge' "$T/gh.log" 2>/dev/null; }
+says() { [ "$( { wc -l <"$T/say.log"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
+
+reset; go
+t "green: exit 0, merged" '[ $rc = 0 ] && merged'
+t "green: squash, head pinned" 'grep -qx "pr merge 12 -R o/p --squash --match-head-commit $H" "$T/gh.log"'
+t "green: board verify card" 'grep -qx "verify 324" "$T/board.log"'
+t "green: plain log line" 'grep -q "merge-sweep: PR 12 (#324, claude3): all gates passed, merged" <<<"$out"'
+t "green: no review run, no comment" '[ ! -e "$T/review.ran" ] && says 0'
+
+reset; go --dry-run
+t "dry run: no merge, no verify" '[ $rc = 0 ] && ! merged && [ ! -e "$T/board.log" ] && grep -q "would merge" <<<"$out"'
+
+reset; pr ',"x":1'; sed -i 's/"COMPLETED","conclusion":"SUCCESS"/"IN_PROGRESS"/' "$T/list.json"; go
+t "pending: no merge, no gate run" '[ $rc = 0 ] && ! merged && ! grep -q "pr view" "$T/gh.log"'
+t "pending: says so, no comment" 'grep -q "CI still running" <<<"$out" && says 0'
+
+reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; go
+t "DIRTY: no merge, no comment" '! merged && says 0'
+t "DIRTY: hands back to worker" 'grep -q "conflict, not merged; its worker rebases it" <<<"$out"'
+reset; sed -i 's/"MERGEABLE"/"CONFLICTING"/' "$T/list.json"; go
+t "CONFLICTING: no merge" '! merged && grep -q conflict <<<"$out"'
+
+reset; sed -i 's/"isDraft":false/"isDraft":true/' "$T/list.json"; go
+t "draft: skipped" '! merged && grep -q "draft, skipped" <<<"$out" && says 0'
+
+reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "protected: no merge" '[ $rc = 0 ] && ! merged'
+t "protected: one comment on the PR" 'says 1 && grep -q "^say --no-ask --as router o/p#12 Merge sweep: not merged at commit ${H:0:7}: protected path: tools/route-prs" "$T/say.log"'
+go
+t "protected again, same head: no 2nd comment" 'says 1 && grep -q "already commented" <<<"$out"'
+HD=$H2; pr; review no-blocking-findings; go
+t "protected, new head: comments again" 'says 2 && ! merged'
+
+reset; review changes; go
+t "review blocking: no merge, comment" '! merged && says 1 && grep -q "self-review: changes" "$T/say.log"'
+t "review blocking: no local path in comment" '! grep -q "$T" "$T/say.log"'
+go; t "review blocking twice: one comment" 'says 1'
+reset; review needs-main-review; go
+t "needs-main-review: no merge" '! merged && says 1'
+
+reset; rm -f "$T/rv/"*; go
+t "no review yet: wait, no comment" '! merged && says 0 && grep -q "cannot decide yet" <<<"$out"'
+t "no review yet: reviewer not run" '[ ! -e "$T/review.ran" ]'
+
+reset; echo '[{"name":"tests","bucket":"fail"}]' >"$T/checks.json"; go
+t "red CI: no merge, one comment" '! merged && says 1'
+
+reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; SAY_RC=1 go
+t "comment fails: retried next tick" 'says 1 && [ "$(cat "$T/st/merge-sweep.json")" = "{}" ]'
+go; t "comment retry: posted" 'says 2'
+
+reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+echo '[]' >"$T/list.json"; go
+t "closed PR: forgotten from state" '[ "$(cat "$T/st/merge-sweep.json")" = "{}" ]'
+
+reset; sed -i 's#claude3/324-x#feature/324-x#' "$T/list.json"; go
+t "non-worker branch: ignored" '[ $rc = 0 ] && ! grep -q "pr view" "$T/gh.log" && [ -z "$out" ]'
+reset; sed -i 's#claude3/324-x#claude3-324-x#' "$T/list.json"; go
+t "no claudeN/ prefix: ignored" '! merged && [ -z "$out" ]'
+
+reset; touch "$T/st/STOP-ALL"; go
+t "STOP-ALL: nothing" '[ $rc = 0 ] && [ ! -e "$T/gh.log" ]'
+reset; echo oops >"$T/list.json"; go
+t "gh list broken: exit 1" '[ $rc = 1 ] && ! merged'
+reset; go extra; t "usage: exit 2" '[ $rc = 2 ] && ! merged'
+reset; REPO='bad repo' BOARD_CONFIG=/nonexistent go
+t "bad repo: exit 2" '[ $rc = 2 ] && ! merged'
+
+echo "pass=$pass fail=$fail"
+[ "$fail" = 0 ]
