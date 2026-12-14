@@ -3020,12 +3020,16 @@ var t=document.getElementById("atab"),e=document.getElementById("aend"),busy=fal
 function td(tr,x){var c=document.createElement("td");c.textContent=x;tr.appendChild(c);return c}
 function row(r){var tr=document.createElement("tr");td(tr,r.when);td(tr,r.who);td(tr,r.ip);td(tr,r.action);var c=td(tr,"");
  if(r.n!==null){var a=document.createElement("a");a.href="./?open="+r.n;a.textContent="#"+r.n;c.appendChild(a)}t.appendChild(tr)}
-function more(){var nx=e.dataset.next;if(busy||nx===""||e.getBoundingClientRect().top>innerHeight+200)return;
+function more(){var nx=e.dataset.next;if(busy||nx==="")return;
  busy=true;e.textContent="loading...";
  fetch("api/activity?before="+nx).then(function(r){return r.json()}).then(function(d){busy=false;
-  d.rows.forEach(row);e.dataset.next=d.next===null?"":d.next;e.textContent=d.next===null?"End of log":"";more()})
- .catch(function(){busy=false;e.textContent="Could not load more (scroll to retry)"})}
-addEventListener("scroll",more,{passive:true});more();
+  d.rows.forEach(row);e.dataset.next=d.next===null?"":d.next;e.textContent=d.next===null?"End of log":"";watch()})
+ .catch(function(){busy=false;e.textContent="Could not load more (scroll up and down to retry)"})}
+// An observer, not a scroll event: it works whatever element scrolls.
+// It fires once when watching starts, so a short page keeps loading.
+var io=new IntersectionObserver(function(l){if(l[0].isIntersecting)more()},{rootMargin:"0px 0px 200px 0px"});
+function watch(){io.unobserve(e);io.observe(e)}
+watch();
 })();
 """
 SCHEDULE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">

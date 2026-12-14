@@ -1427,7 +1427,7 @@ def shots(page, mode):
     if rows() != 50:
         fail(f"#283 first page has {rows()} rows, want 50")
     snap("20c-activity-first-page")
-    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    page.locator("#aend").scroll_into_view_if_needed()
     # (no wait_for_function: CSP0 forbids it)
     page.wait_for_selector("#atab tr:nth-child(52)", state="attached")
     page.wait_for_selector("#aend:has-text('End of log')", timeout=10000)
