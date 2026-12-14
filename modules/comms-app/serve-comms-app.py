@@ -212,6 +212,12 @@ def wiki_file(rel):
     return full if os.path.splitext(full)[1] in WIKI_TYPES else None
 
 
+# #336: each gh call is a ~48 MB process inside this unit's memory
+# cap. Browser polls come in parallel (one thread each); at most
+# GH_SLOTS run at once so a burst cannot push the unit over MemoryMax.
+GH_SLOTS = threading.BoundedSemaphore(2)
+
+
 def gh(*args, data=None, status=False):
     """gh api ARGS. data: a JSON body sent on stdin (--input -), not
     as an argument: one argument may hold at most 128 KiB
@@ -224,8 +230,9 @@ def gh(*args, data=None, status=False):
     if "-X" in args:  # a write: the cached issue list may be stale (#86)
         LIST_CACHE.clear()
         ISSUE_CACHE.clear()
-    r = subprocess.run([GH, "api", *args], capture_output=True, text=True, timeout=60,
-                       input=None if data is None else json.dumps(data))
+    with GH_SLOTS:
+        r = subprocess.run([GH, "api", *args], capture_output=True, text=True, timeout=60,
+                           input=None if data is None else json.dumps(data))
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:200])
     if status:  # "HTTP/2.0 200 OK", headers, blank line (CRLF), body
@@ -281,8 +288,9 @@ def md_file(rest):
 def gh_put_json(path, data):
     """PUT with the JSON body on stdin: a base64 image is far over Linux's
     128 KiB limit for ONE command-line argument (MAX_ARG_STRLEN)."""
-    r = subprocess.run([GH, "api", "-X", "PUT", path, "--input", "-"], input=json.dumps(data),
-                       capture_output=True, text=True, timeout=120)
+    with GH_SLOTS:
+        r = subprocess.run([GH, "api", "-X", "PUT", path, "--input", "-"], input=json.dumps(data),
+                           capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:200])
     return json.loads(r.stdout or "null")
@@ -2023,6 +2031,8 @@ def issue_list(fresh=False, done=False):
 # count against the limit (docs.github.com, "Rate limits for the REST
 # API").
 ISSUE_CACHE = {}                        # (n, show) -> {"t":, "d":}
+ISSUE_CACHE_LOCK = threading.Lock()
+ISSUE_CACHE_MAX = 20                    # #336: was unbounded (one entry per card and page size)
 ISSUE_TTL, ISSUE_TTL_LOW, QUOTA_LOW = 5, 30, 1500
 QUOTA = {"t": 0, "left": 5000}
 
@@ -2308,7 +2318,12 @@ def issue_cached(n, show=5):
     k = (n, show)
     c = ISSUE_CACHE.get(k)
     if not c or time.time() - c["t"] >= issue_ttl():
-        c = ISSUE_CACHE[k] = {"t": time.time(), "d": issue(n, show)}
+        c = {"t": time.time(), "d": issue(n, show)}
+        with ISSUE_CACHE_LOCK:  # threads: evict one at a time
+            ISSUE_CACHE.pop(k, None)  # re-insert: dicts keep insertion order, oldest first
+            ISSUE_CACHE[k] = c
+            while len(ISSUE_CACHE) > ISSUE_CACHE_MAX:
+                ISSUE_CACHE.pop(next(iter(ISSUE_CACHE)), None)
     return c["d"]
 
 
