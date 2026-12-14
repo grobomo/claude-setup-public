@@ -37,6 +37,7 @@ Derived from `getent passwd ACCOUNT`, never from the environment:
 - stop file: the worker's `gsu-stop`. A worker can stop only its own run.
 - run dir: `/var/log/claude-sudo-window/<ts>/`, as now. New root-written file `<ts>/account` holds the name. The audit and the watchers read the account from there, not from the run's plan text.
 - group: the run dir is `root:ACCOUNT-group 750`, so the worker reads its own live `run.log` and no other worker's.
+- log root: today (460) `grant` does `chgrp USER-group` and `chmod 750` on `/var/log/claude-sudo-window` itself. With several accounts that breaks: a worker outside that group cannot even enter the folder to reach its own run dir, and each run would re-chgrp it to the last account. So the log root becomes `root:root 711` (enter, no listing) and only run dirs carry the account group. A worker can enter but cannot list, and cannot open another worker's `750` run dir. Lines 366 and 460 change; for the legacy single user nothing is lost, since the run dir is still readable by that user's group.
 
 ### 4. No sudoers rule for workers
 
@@ -107,9 +108,9 @@ Added to `tests/test_claude_sudo_window.sh` (CI only: makes users, needs root) a
 6. Same plan text: claude2 then claude3 both run; claude2 again is refused.
 7. `audit.md` and the user copy name the account; ALERT lands in the worker and manager homes.
 8. `pending` lists two accounts and prints no plan text but the title; an unreadable plan prints "unreadable", not an error.
-9. A worker cannot read another worker's run dir.
+9. A worker can read its own run dir and `run.log`, cannot list the log root, and cannot read another worker's run dir. After runs for two accounts, the log root is still `root:root 711`.
 
-Mutation checks in 5b: drop the `flock` line (test 4 must fail), drop the account check (test 2), drop `9>&-` (test 5), drop the `$ sudo` refusal for workers (test 3).
+Mutation checks in 5b: drop the `flock` line (test 4 must fail), drop the account check (test 2), drop `9>&-` (test 5), drop the `$ sudo` refusal for workers (test 3), set the log root back to `750` group-owned (test 9).
 
 ## Open points for the user
 
