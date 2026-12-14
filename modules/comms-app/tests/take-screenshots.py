@@ -790,7 +790,9 @@ def shots(page, mode):
     held = []
     page.route("**/api/status*", st3)
     page.route("**/api/wake", lambda r: held.append(r))
-    page.reload(); page.wait_for_selector("#cstat .cb[data-w=claude3] .wkb")
+    # no reload: it would reset the long list the scroll checks need
+    page.evaluate("CSK='';cstat()")
+    page.wait_for_selector("#cstat .cb[data-w=claude3] .wkb")
     wk = """(() => {var b=document.querySelector('#cstat .wkb');return [b.textContent,
       b.disabled, b.getBoundingClientRect().height,
       document.querySelector('#cstat .cb[data-w=claude]').textContent.slice(0,16),
@@ -825,10 +827,9 @@ def shots(page, mode):
     if g[0] != "Wake sent" or not g[1]:
         fail("#313 sent state: %r" % g)
     page.unroute("**/api/status*", st3); page.unroute("**/api/wake")
-    # back to the real status (one busy block), so the layout checks
-    # below see the page they were written for
-    page.reload(); page.wait_for_selector("#cstat .cb[data-w=claude]")
-    page.wait_for_timeout(1500)  # reload "drop" ends
+    # back to the real status (one busy block, no Wake), in place
+    page.evaluate("CSK='';cstat()")
+    page.wait_for_selector("#cstat .wkb", state="detached")
     # #214: by default title, links and search stay stacked on
     # screen when scrolling down; "Hide search bar while scrolling
     # down" (Settings) brings back #175.
