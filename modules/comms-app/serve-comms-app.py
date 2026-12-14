@@ -860,6 +860,8 @@ def chat(text, sid, pics=()):
 # #80 screen: one shared copy in modules/agent-firewall (decision 0033).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agent-firewall"))
 import agent_firewall  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ask_rules  # noqa: E402  #284: one rule table for the buttons
 
 
 def screen_text(text):
@@ -1817,21 +1819,11 @@ def open_asks():
 
 
 def pending_ask(bodies):
-    """bodies newest first -> (buttons, k, total) for the question the
-    user has not answered yet (#101). Claude's newest comment with ask
-    markers holds the questions in order; each later user comment
-    answers one. A newer Claude comment without markers ends them."""
-    answers = 0
-    for b in bodies:
-        if not is_claude(b):
-            answers += 1
-            continue
-        qs = ASK.findall(b)
-        if qs and answers < len(qs):
-            opts = [a.strip() for a in qs[answers].split("|") if a.strip()][:6]
-            return opts, answers + 1, len(qs)
-        break
-    return [], 0, 0
+    """bodies newest first -> (buttons, k, total) of the open question
+    (#101). Only the question rule of ask_rules (the list's "Needs you"
+    dot counts questions, not test prompts)."""
+    p = ask_rules.rule_question(bodies, False)
+    return (p.buttons, p.k, p.total) if p else ([], 0, 0)
 
 
 def project_labels():
@@ -2284,7 +2276,9 @@ def issue(n, show=5):
                "at": c["created_at"], "body": c.get("body") or "",
                "id": c.get("id"), "re": re_(c), "url": c.get("html_url") or ""} for c in cs]
     last = items[-show:]
-    ask, k, tot = pending_ask([c["body"] for c in reversed(items)])
+    vf = board(full=True).get(n) == "Verify"
+    pk = ask_rules.pick([c["body"] for c in reversed(items)], vf)  # #284
+    ask, k, tot = pk.buttons, pk.k, pk.total
     for c in last:  # #190: who wrote it; the tag becomes a label
         c["author"] = author_of(c["body"])
         c["body"] = untag(ASK.sub("", c["body"]).strip())
@@ -2297,7 +2291,7 @@ def issue(n, show=5):
             "status": "Done" if i.get("state") == "closed" else
                       shown_status(norm_status(board(full=True).get(n, "")), ask), "p": prio(i.get("labels", []), i),
             # #164: Verify card -> "Good, close it" suggestion
-            "verify": board(full=True).get(n) == "Verify",
+            "verify": vf, "state": pk.state,
             # #253: Pin button on the issue page too
             "pin": PIN in [lb.get("name") for lb in i.get("labels", [])]}
 
@@ -2579,11 +2573,10 @@ function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$(
  var W=PEND[n]=(PEND[n]||[]).filter(function(e){var k=d.total-e.tot;return Date.now()-e.at<60000&&!(k>0&&d.comments.slice(-k).some(function(c){return c.who=="user"&&c.body.indexOf(e.text)>=0}))});
  W.forEach(function(e){C.appendChild(e.P=pend(e.show))});LT=d.total;
  var A=$("ask");A.textContent="";var M=d.q&&d.q[1]>1,SK="skip:"+n+":"+(d.q||[]).join("/")+":"+d.ask.join("|");if(localStorage.getItem(SK)||W.length)d.ask=[];
- function okg(){if(!d.verify||W.length)return;var g=el("button","yes","Good, close it");g.title=OKT;g.onclick=function(){send(OKT)};A.appendChild(g)}// #164: first suggestion on Verify issues
- if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));okg();d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
+ if(M&&d.ask.length)A.appendChild(el("p","qn","Question "+d.q[0]+" of "+d.q[1]));d.ask.forEach(function(a,i){var t=i?tone(a.toLowerCase()):"yes";
  if(t=="no")return;
  var b=el("button",t,a);b.onclick=function(){send((M?"Q"+d.q[0]+"/"+d.q[1]+": ":"")+a)};A.appendChild(b)});
- if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent="";okg()};A.appendChild(x)}
+ if(d.ask.length){var x=el("button","skip","X");x.title="Skip this question (hide its buttons)";x.onclick=function(){localStorage.setItem(SK,"1");A.textContent=""};A.appendChild(x)}
  // #122: a reaction reloads in place (st = old scrollTop).
  var B=$("box");if(KEEPB!=null){B.scrollTop=B.scrollHeight-KEEPB;KEEPB=null}else B.scrollTop=st!=null?st:B.scrollHeight
  if(UNR!=null&&st==null){var u=unreadAt(d.comments,UNR,SHOW<500?MORE:0);if(u==-2){SHOW=Math.min(500,SHOW+50);LOADING=true;open_(n);return}

@@ -1,0 +1,95 @@
+"""One rule table: which answer buttons the conversation state gets (#284).
+
+Used by the app (serve-comms-app.py) and by `secretary say` (to check
+the ask marker it sends). Pure functions, no I/O, no GitHub calls.
+
+Input: comment bodies NEWEST FIRST, and whether the card sits in the
+board column "Verify". Output: Pick(state, buttons, k, total).
+
+Rules, first match wins (the table is RULES at the bottom):
+  question  Claude's newest comment with <!-- ask: a|b --> markers that
+            the user has not answered yet -> those options. Each later
+            user comment answers one marker, in order. A newer Claude
+            comment without a marker ends the question (#101).
+  test      Claude's newest comment is the newest of all, has no open
+            question, and says it shipped / is ready to test (or the
+            card is in Verify) -> "ok tested it, it works" | "test failed".
+  none      anything else (a new user comment re-picks: no stale buttons).
+"""
+import re
+from collections import namedtuple
+
+ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
+CLAUDE_TAGS = ("[claude]", "[L2]", "[router]")
+TEST_BUTTONS = ["ok tested it, it works", "test failed"]
+MAX_BUTTONS = 6
+MAX_LABEL = 40
+TEST_RX = re.compile(r"\b(verify|please (check|try|test)|try it|test it|ready to test"
+                     r"|waiting for (a |your )?test)\b", re.I)
+
+Pick = namedtuple("Pick", "state buttons k total")
+NONE = Pick("none", [], 0, 0)
+
+
+def is_claude(body):
+    return ASK.sub("", body or "").lstrip().startswith(CLAUDE_TAGS)
+
+
+def options(marker):
+    """'a | b' -> ['a', 'b']. One long option (more than 3 words) is a
+    hint for free text ("reply in a comment"), not a button."""
+    opts = [a.strip() for a in marker.split("|") if a.strip()][:MAX_BUTTONS]
+    if len(opts) == 1 and len(opts[0].split()) > 3:
+        return []
+    return opts
+
+
+def rule_question(bodies, in_verify):
+    answers = 0
+    for b in bodies:
+        if not is_claude(b):
+            answers += 1
+            continue
+        qs = ASK.findall(b)
+        if qs and answers < len(qs):
+            return Pick("question", options(qs[answers]), answers + 1, len(qs))
+        break
+    return None
+
+
+def rule_test(bodies, in_verify):
+    if not bodies or not is_claude(bodies[0]) or ASK.search(bodies[0]):
+        return None
+    if in_verify or TEST_RX.search(bodies[0]):
+        return Pick("test", list(TEST_BUTTONS), 0, 0)
+    return None
+
+
+RULES = (rule_question, rule_test)
+
+
+def pick(bodies, in_verify=False):
+    for rule in RULES:
+        p = rule(bodies, in_verify)
+        if p:
+            return p
+    return NONE
+
+
+def check_marker(marker):
+    """Problems with one ask marker's text (the part between 'ask:' and
+    '-->'), as a list of strings; empty = it matches the table."""
+    bad = []
+    raw = [a.strip() for a in marker.split("|")]
+    if not marker.strip():
+        return ["empty ask marker"]
+    if any(not a for a in raw):
+        bad.append("empty option")
+    opts = [a for a in raw if a]
+    if len(opts) > MAX_BUTTONS:
+        bad.append(f"more than {MAX_BUTTONS} options")
+    if len({a.lower() for a in opts}) != len(opts):
+        bad.append("duplicate option")
+    if any(len(a) > MAX_LABEL for a in opts):
+        bad.append(f"option longer than {MAX_LABEL} characters")
+    return bad
