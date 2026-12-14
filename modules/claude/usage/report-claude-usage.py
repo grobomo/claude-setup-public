@@ -218,6 +218,20 @@ def alert(target, last):
     return 0
 
 
+def subagent_section():
+    """Which model each subagent ran on, flags on Opus (#246)."""
+    tool = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "..", "..", "..", "tools", "report-subagent-models")
+    try:
+        r = subprocess.run([sys.executable, "-I", tool, PROJ],
+                           capture_output=True, text=True, timeout=60)
+        txt = (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        txt = f"report-subagent-models failed: {e}"
+    return "\n## Subagent models (#246)\n\n" + "\n".join(
+        "    " + ln for ln in txt.splitlines()) + "\n"
+
+
 def main(argv):
     args = list(argv)
     target = ""
@@ -237,7 +251,7 @@ def main(argv):
     with open(os.path.join(args[0], "usage-chart.svg"), "w") as f:
         f.write(svg(rows))
     with open(os.path.join(args[0], "usage.md"), "w") as f:
-        f.write(page(rows, wk, last, wakes(reps)))
+        f.write(page(rows, wk, last, wakes(reps)) + subagent_section())
     print(f"report-claude-usage: {len(rows)} days -> {args[0]}/usage.md")
     return alert(target, last) if target else 0
 

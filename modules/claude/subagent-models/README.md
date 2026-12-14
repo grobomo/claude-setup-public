@@ -1,0 +1,33 @@
+# claude/subagent-models
+
+Cheaper subagents for every worker (#246). Plan:
+wiki/plans/subagent-model-rules.md.
+
+- `install-subagent-models.sh`: run as the account itself. Adds the
+  Haiku `scan-files` agent (read-only) and sets
+  `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` in settings.json.
+- `tools/report-subagent-models`: tallies agent type x model that
+  really ran; flags Opus and rule breaks. Runs inside the usage
+  report timer; its section lands in wiki/usage.md.
+
+## Rules (task -> model)
+
+- Read or summarize a web page, Reddit: Haiku (web-fetch).
+- Grep or read many files, logs: Haiku (`scan-files`).
+- Multi-step research, code search: Sonnet (general-purpose).
+- Mechanical judges: Haiku (`claude -p`).
+- Code, plans, decisions, security review, anything shipped: main
+  model, no subagent.
+- Do not use Explore: on subscription accounts it runs on Opus.
+
+Add these lines to the worker's ~/.claude/CLAUDE.md.
+
+## First-time steps
+
+    sh install-subagent-models.sh
+    python3 -I ../../../tools/report-subagent-models
+
+Undo: delete ~/.claude/agents/scan-files.md; restore
+settings.json.bak-subagent-model.
+
+Tests: `tests/*.sh` (fakes only).

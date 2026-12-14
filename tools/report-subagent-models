@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""report-subagent-models: which model did each subagent really run on (#246)?
+
+Reads the subagent files Claude Code writes under
+PROJECTS/*/*/subagents/: agent-ID.meta.json (agentType, maybe model)
+and agent-ID.jsonl (replies carry message.model). Tallies agent type x
+model for the last DAYS days (default 1), and flags:
+  - any subagent on an Opus model
+  - any agent type whose model differs from RULES (wiki/plans/
+    subagent-model-rules.md): web-fetch haiku, scan-files haiku,
+    general-purpose sonnet, Plan sonnet
+An unreadable file (bad or blank JSON, no agentType, no model
+anywhere) is skipped and printed as "FLAG UNREADABLE: file" (exit 1),
+so one bad file does not hide the rest. If files exist but none can
+be read (a real format change) it is an error, never a silent zero.
+
+Usage: report-subagent-models [PROJECTS_DIR ...]
+Env: DAYS. Exit: 0 clean, 1 flags, 2 error.
+"""
+import glob, json, os, sys, time, collections
+
+RULES = {"web-fetch": "haiku", "scan-files": "haiku",
+         "general-purpose": "sonnet", "Plan": "sonnet"}
+
+
+def model_of(meta, jsonl):
+    m = meta.get("model")
+    if m:
+        return m
+    try:
+        for line in open(jsonl):
+            try:
+                m = json.loads(line).get("message", {}).get("model")
+            except (ValueError, AttributeError):
+                raise ValueError(f"{jsonl}: not JSON lines")
+            if m and not m.startswith("<"):
+                return m
+    except OSError:
+        pass
+    raise ValueError(f"{jsonl}: no model found")
+
+
+def scan(dirs, days):
+    cut = time.time() - days * 86400
+    tally, flags, seen, ok = collections.Counter(), [], 0, 0
+    for d in dirs:
+        for mp in glob.glob(os.path.join(d, "*", "*", "subagents", "*.meta.json")):
+            if os.path.getmtime(mp) < cut:
+                continue
+            seen += 1
+            try:
+                meta = json.load(open(mp))
+                typ = meta["agentType"]
+                model = model_of(meta, mp[:-len(".meta.json")] + ".jsonl")
+            except (ValueError, KeyError, TypeError, OSError):
+                flags.append(f"UNREADABLE: {os.path.basename(mp)}")
+                continue
+            ok += 1
+            tally[(typ, model)] += 1
+            fam = model.lower()
+            if "opus" in fam:
+                flags.append(f"OPUS: {typ} ran on {model} ({os.path.basename(mp)})")
+            want = RULES.get(typ)
+            if want and want not in fam:
+                flags.append(f"RULE: {typ} should be {want}, ran {model} ({os.path.basename(mp)})")
+    if seen and not ok:
+        raise ValueError(f"{seen} meta file(s), none readable: unknown format")
+    return tally, flags
+
+
+def main(argv):
+    dirs = argv or [os.path.expanduser("~/.claude/projects")]
+    try:
+        days = float(os.environ.get("DAYS", "1"))
+        tally, flags = scan(dirs, days)
+    except ValueError as e:
+        print(f"report-subagent-models: error: {e}", file=sys.stderr)
+        return 2
+    print(f"subagents, last {days:g} day(s): agent type x model")
+    for (t, m), n in sorted(tally.items()):
+        print(f"  {t} {m} {n}")
+    if not tally:
+        print("  none")
+    for f in flags:
+        print(f"FLAG {f}")
+    return 1 if flags else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
