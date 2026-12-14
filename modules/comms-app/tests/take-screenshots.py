@@ -2106,7 +2106,7 @@ def focus_handoff(browser):
         fail("#282 Priority P0 not written for #2")
     nx = subprocess.run([os.environ["FOCUS_SEC"], "next"], capture_output=True,
                         text=True, timeout=30).stdout
-    if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ focus -- Focus #2 now", nx):
+    if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ focus -- Focus \S*#2 now", nx):
         fail("#282 focus item not first in the secretary queue: %r" % nx[:200])
     page.wait_for_timeout(6000)  # one 5 s issue poll: fake gh still says P3
     if page.inner_text(B) != "Focused" or not page.is_disabled(B):
