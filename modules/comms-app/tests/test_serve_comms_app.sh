@@ -1284,5 +1284,9 @@ check "LK7 injected code starts a new statement (CI: \"})var\" broke app.js)" '[
 out=$(SOAK_SECONDS=20 bash "$(dirname "$0")/test_comms_app_memory.sh" 2>&1)
 check "MEM1 memory and restart guards pass (#336, tests/test_comms_app_memory.sh)" '[ "${out##*failed }" = 0 ]'
 
+# #261: login gate (own file; CI runs only this script)
+out=$(bash "$(dirname "$0")/test_comms_app_login.sh" 2>&1)
+check "LG1 login gate tests pass (#261, tests/test_comms_app_login.sh)" '[ "${out##*failed }" = 0 ]'
+
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

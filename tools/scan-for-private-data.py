@@ -110,6 +110,9 @@ def main(argv):
         print(__doc__)
         return 0
     root = os.path.abspath(argv[0]) if argv else os.path.dirname(HERE)
+    if not os.path.isdir(root):  # a file would scan nothing and "pass"
+        print("scan: not a directory: " + root + " (give the tree root)")
+        return 2
     deny = denylist()
     if not deny:  # missing or empty: an empty CI secret must not pass silently
         if os.environ.get("REQUIRE_DENYLIST") == "1":

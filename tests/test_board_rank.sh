@@ -56,7 +56,7 @@ ok3 = (len(j) == 7 and c3 == [{"number": 3, "status": "Queued", "prio": 1,
        "pin": False, "state": "CLOSED", "labels": ["P1"]}]
        and [x["labels"] for x in j if x["number"] == 7] == [["pinned", "P1"]])
 print(("PASS" if ok3 else "FAIL") + "  BR3 cards-json: issues, labels, state:", c3)
-# #307: list tags worker-ok cards; snapshot_set drops a stale tag
+# #307: list tags worker-ok cards; #347: snapshot_set keeps the tag on a move
 import os, tempfile
 NODES[0]["content"]["labels"]["nodes"].append({"name": "worker-ok"})
 out = io.StringIO()
@@ -69,10 +69,10 @@ open(snap, "w").write("#1 [Queued] t1 {worker-ok}\n")
 b.snapshot_set(1, "Now")
 ok4 = ("#1 [Queued] t1 {worker-ok}" in ls
        and "#2 [Queued] t2" in ls
-       and open(snap).read() == "#1 [Now] t1\n")
+       and open(snap).read() == "#1 [Now] t1 {worker-ok}\n")
 print(("PASS" if ok4 else "FAIL") + "  BR4 list tags worker-ok (#307)")
 # #297: list marks the owner ({claude2}) before {worker-ok}; snapshot_set
-# strips both when it reuses the title; no Agent -> no tag
+# strips the owner (keeps worker-ok, #347); no Agent -> no tag
 NODES[0]["agent"] = {"name": "claude2"}
 NODES[5]["agent"] = {"name": "claude2"}
 out = io.StringIO()
@@ -85,7 +85,7 @@ ok5 = ("#1 [Queued] t1 {claude2} {worker-ok}" in ls
        and "#6 [Now] t6 {claude2}" in ls
        and "#2 [Queued] t2" in ls
        and "agent:fieldValueByName" in seen[-1]
-       and open(snap).read() == "#1 [Now] t1\n#6 [Queued] t6\n#9 [Now] x {y} z\n")
+       and open(snap).read() == "#1 [Now] t1 {worker-ok}\n#6 [Queued] t6\n#9 [Now] x {y} z\n")
 print(("PASS" if ok5 else "FAIL") + "  BR5 list marks owner; snapshot_set strips it (#297)")
 sys.exit(0 if ok and ok2 and ok3 and ok4 and ok5 else 1)
 PY
