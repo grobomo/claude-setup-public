@@ -7,7 +7,8 @@
 # claude user, never root. Needs the live tree to be a git clone
 # (tools/swap-live-tree, step 4b).
 #  1 lock; fetch; nothing new -> exit 0, silent
-#  2 stop (alarm) if the tree has local edits or cannot fast-forward
+#  2 stop (alarm) if the tree is not on branch main (#442), has
+#    local edits or cannot fast-forward
 #  3 list changed files; root-installed ones are NOT applied: open
 #    one "needs gsu plan" card per root file SET (the rest still
 #    deploys; a newer commit with the same set opens no 2nd card)
@@ -52,6 +53,11 @@ if ! cd "$LIVE" 2>/dev/null || [ ! -e .git ]; then
 fi
 exec 9>"$STATE_DIR/deploy-main.lock"
 flock -n 9 || { log "another run is active"; exit 0; }
+
+# #442: a feature branch in the live tree would get main merged in
+br=$(git symbolic-ref --short -q HEAD) || br="(detached HEAD)"
+[ "$br" = main ] \
+  || { alarm "live tree is on $br, not main; not deploying"; exit 1; }
 
 git fetch -q "$REMOTE" main || { alarm "fetch failed"; exit 1; }
 old=$(git rev-parse HEAD); new=$(git rev-parse FETCH_HEAD)

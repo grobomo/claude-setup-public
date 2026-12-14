@@ -119,4 +119,11 @@ echo y >>"$W/dev/modules/claude/sudo-window/g.sh"; echo 'echo m' >"$W/dev/m.sh";
 chk "same root file set again later: still one card" '[ $(grep -c "^CARD" $W/log) = 1 ]'
 mkdir -p "$W/dev/modules/hardening"; echo h >"$W/dev/modules/hardening/h.sh"; push r4; run
 chk "a different root file set: a new card" '[ $(grep -c "^CARD" $W/log) = 2 ]'
+# ---- #442: live tree must be on main ----
+mk; git -C "$W/live" checkout -q -b feat; echo n >"$W/dev/c.sh"; push two; before=$(head_of); run
+chk "feature branch: not deployed, alarm names it" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "ALARM.*on feat, not main" $W/log'
+mk; git -C "$W/live" checkout -q --detach; echo n >"$W/dev/c.sh"; push two; run
+chk "detached HEAD: not deployed, alarm" '[ $RC = 1 ] && grep -q "ALARM.*detached HEAD" $W/log'
+mk; git -C "$W/live" checkout -q -b feat; run
+chk "feature branch, nothing new: still alarms" '[ $RC = 1 ] && grep -q ALARM $W/log'
 echo "passed $P, failed $F"; [ $F = 0 ]
