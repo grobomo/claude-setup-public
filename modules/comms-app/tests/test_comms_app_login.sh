@@ -1,7 +1,7 @@
 #!/bin/bash
 # Login gate for comms-app (#261). Real server on a free port,
 # real totp-verify.py, fixed clock (TOTP_NOW). No network.
-# shellcheck disable=SC2016  # check() evals single-quoted tests on purpose
+# shellcheck disable=SC2016,SC2034,SC2086  # check() evals single-quoted tests; $U is a URL with a numeric port
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=$D/serve-comms-app.py
 V=$D/../security/totp/totp-verify.py
