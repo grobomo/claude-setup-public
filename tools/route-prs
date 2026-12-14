@@ -1,6 +1,6 @@
 #!/bin/bash
 # route-prs WORKER CARD: JSON list [{number,state,url,head,fix,pending,
-# changes,ask}] of
+# changes,ask,merged}] of
 # PRs on the public repo whose branch is WORKER/CARD-* (#239; branch
 # rule from wiki/plans/claude2-real-work.md). Read-only. Used by
 # route-cards-to-workers. Repo: PUBLIC_REPO in board.env.
@@ -22,6 +22,7 @@
 #   account, so GitHub refuses a real request-changes review, and
 #   the author check only keeps outsiders out (public repo).
 #   Open PRs only; one gh pr view each. gh error -> false.
+# merged (#331): mergedAt (ISO 8601, UTC "Z"), "" if not merged.
 # ask (#344): body of the newest such comment (max 4000 chars), ""
 #   if none. route-start puts it in the fix prompt, fenced as data.
 # Owner: ROUTE_OWNER, else gh api user (asked once, only when an
@@ -33,7 +34,7 @@ fi
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 [ -n "$R" ] || { echo "route-prs: no PUBLIC_REPO in $C" >&2; exit 2; }
-F=number,state,url,headRefName,headRefOid,mergeable,statusCheckRollup
+F=number,state,url,headRefName,headRefOid,mergeable,statusCheckRollup,mergedAt
 J=$(${GH:-gh} pr list -R "$R" --state all -L 100 --json "$F") || exit 1
 # J goes on stdin, not argv: one argument is capped at 128 KiB
 # (MAX_ARG_STRLEN, man 2 execve); 14 PRs with ~40 checks hit it.
@@ -125,6 +126,7 @@ for x in json.load(sys.stdin):
         out.append({"number": x["number"], "state": x["state"],
                     "url": x["url"], "head": x.get("headRefOid", ""),
                     "fix": fix(x), "pending": pending(x),
-                    "changes": a is not None, "ask": a or ""})
+                    "changes": a is not None, "ask": a or "",
+                    "merged": x.get("mergedAt") or ""})
 print(json.dumps(out))
 ' "$1" "$2" "$R"
