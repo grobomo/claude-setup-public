@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Add one row to the server changelog repo (#294, plan step 7).
+
+One row = one new file rows/UTC-WHO-SLUG.md, so two workers never
+conflict. Commits and pushes with the caller's own fine-grained token
+(that repo only), read from a mode-600 file and handed to git through
+GIT_ASKPASS, never through argv or the environment of other tools.
+
+Usage: log-server-change --repo CLONE --who NAME --what TEXT
+         --evidence TEXT --in-script yes|planned:URL|no:REASON
+         [--token-file F] [--no-push]
+Token default: ~/.config/claude-setup/changelog-token (600).
+Prints the new file path. Exit 0 ok, 1 failed, 2 usage error.
+"""
+import os, re, stat, subprocess, sys, tempfile, time
+
+USAGE = next(x for x in __doc__.splitlines() if x.startswith("Usage"))
+FIELDS = ("repo", "who", "what", "evidence", "in-script")
+SCRIPT_OK = re.compile(r"^(yes|planned:\S.*|no:\S.*)$")
+
+
+def die(msg, rc=1):
+    print("log-server-change: " + msg, file=sys.stderr)
+    sys.exit(rc)
+
+
+def git(repo, *a, env=None, check=True):
+    r = subprocess.run(["git", "-C", repo] + list(a), capture_output=True,
+                       text=True, env=env)
+    if check and r.returncode:
+        die("git %s failed: %s" % (a[0], r.stderr.strip()))
+    return r
+
+
+def parse(argv):
+    o = {"token-file": os.path.expanduser(
+        "~/.config/claude-setup/changelog-token"), "no-push": False}
+    a = list(argv)
+    while a:
+        k = a.pop(0)
+        if k == "--no-push":
+            o["no-push"] = True
+        elif k.startswith("--") and k[2:] in FIELDS + ("token-file",) and a:
+            o[k[2:]] = a.pop(0)
+        else:
+            die(USAGE, 2)
+    if any(not o.get(f) for f in FIELDS):
+        die(USAGE, 2)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,30}", o["who"]):
+        die("--who must be letters, digits, - or _ (max 30)", 2)
+    if not SCRIPT_OK.match(o["in-script"]):
+        die("--in-script must be yes, planned:URL or no:REASON", 2)
+    if "\n" in o["what"] + o["evidence"] + o["in-script"]:
+        die("fields must be one line each", 2)
+    return o
+
+
+def read_token(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        die("token file missing: " + path)
+    if st.st_mode & 0o077:
+        die("token file must be mode 600: chmod 600 " + path)
+    tok = open(path).read().strip()
+    if not tok:
+        die("token file is empty")
+    return tok
+
+
+def main(argv):
+    o = parse(argv)
+    repo = o["repo"]
+    if not os.path.isdir(os.path.join(repo, ".git")):
+        die("not a git clone: " + repo)
+    tok = None if o["no-push"] else read_token(o["token-file"])
+    now = time.gmtime()
+    slug = re.sub(r"[^a-z0-9]+", "-", o["what"].lower()).strip("-")[:40]
+    name = "%s-%s-%s.md" % (time.strftime("%Y%m%dT%H%M%SZ", now), o["who"],
+                            slug or "change")
+    d = os.path.join(repo, "rows")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, name)
+    body = ("# %s\n\n- When: %s\n- By: %s\n- What: %s\n- Evidence: %s\n"
+            "- In script?: %s\n") % (name[:-3], time.strftime(
+                "%Y-%m-%d %H:%M:%SZ", now), o["who"], o["what"],
+                o["evidence"], o["in-script"])
+    try:
+        with open(path, "x") as f:  # "x": never overwrite a row
+            f.write(body)
+    except FileExistsError:
+        die("row file exists (same second, same text): " + name)
+    git(repo, "add", "--", path)
+    ident = ["-c", "user.name=" + o["who"],
+             "-c", "user.email=%s@users.noreply.invalid" % o["who"]]
+    git(repo, *ident, "commit", "-q", "-m", "row: " + o["what"][:60])
+    if tok:
+        with tempfile.TemporaryDirectory() as td:
+            ask = os.path.join(td, "ask")
+            with open(ask, "w") as f:
+                f.write('#!/bin/sh\ncase "$1" in Username*) echo '
+                        'x-access-token;; *) cat "$TOKFILE";; esac\n')
+            os.chmod(ask, 0o700)
+            env = dict(os.environ, GIT_ASKPASS=ask, TOKFILE=o["token-file"],
+                       GIT_TERMINAL_PROMPT="0")
+            br = git(repo, "rev-parse", "--abbrev-ref",
+                     "HEAD").stdout.strip()
+            r = git(repo, "push", "-q", "origin", br, env=env, check=False)
+            if r.returncode:  # remote moved: new files only, so rebase is clean
+                git(repo, *ident, "pull", "-q", "--rebase", "origin", br,
+                    env=env)
+                git(repo, "push", "-q", "origin", br, env=env)
+    print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
