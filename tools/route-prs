@@ -1,6 +1,6 @@
 #!/bin/bash
 # route-prs WORKER CARD: JSON list [{number,state,url,head,fix,pending,
-# changes}] of
+# changes,ask}] of
 # PRs on the public repo whose branch is WORKER/CARD-* (#239; branch
 # rule from wiki/plans/claude2-real-work.md). Read-only. Used by
 # route-cards-to-workers. Repo: PUBLIC_REPO in board.env.
@@ -13,12 +13,19 @@
 # ACTION_REQUIRED, STARTUP_FAILURE; StatusContext state FAILURE,
 # ERROR (the two shapes in statusCheckRollup).
 # pending (#312): true while a check still runs (open PRs only).
-# changes (#340): true when the manager asked for a change after the
-#   head commit: a comment or review newer than the head commit's
-#   committedDate whose text starts with "Manager" or contains
-#   "change" (any case). The manager and workers share one GitHub
-#   account, so GitHub refuses a real request-changes review.
+# changes (#340, #344): true when the manager asked for a change
+#   after the head commit: a comment or review newer than the head
+#   commit's committedDate, by the owner login, that has a line
+#   "<!-- manager: changes -->" or starts with "Manager review" or
+#   "[claude] Review: changes". A body starting "Fixed" never counts
+#   (a worker reply). The manager and workers share one GitHub
+#   account, so GitHub refuses a real request-changes review, and
+#   the author check only keeps outsiders out (public repo).
 #   Open PRs only; one gh pr view each. gh error -> false.
+# ask (#344): body of the newest such comment (max 4000 chars), ""
+#   if none. route-start puts it in the fix prompt, fenced as data.
+# Owner: ROUTE_OWNER, else gh api user (asked once, only when an
+#   open PR exists).
 set -u
 if ! [[ $# -eq 2 && $1 =~ ^[a-z0-9]+$ && ${2:-} =~ ^[0-9]+$ ]]; then
   echo "usage: route-prs WORKER CARD" >&2; exit 2
@@ -69,12 +76,29 @@ def fix(x):
     return "ci: " + ", ".join(sorted(set(red)))
 def when(t):
     return datetime.fromisoformat((t or "").replace("Z", "+00:00"))
+MARKER = "<!-- manager: changes -->"
+PREFIXES = ("manager review", "[claude] review: changes")
 def asks(body):
     b = (body or "").strip()
-    return b.lower().startswith("manager") or "change" in b.lower()
-def changes(x):
-    if x.get("state") != "OPEN":
+    if b.lower().startswith("fixed"):
         return False
+    return (b.lower().startswith(PREFIXES) or
+            any(l.strip() == MARKER for l in b.splitlines()))
+OWNER = []
+def owner():
+    if not OWNER:
+        o = os.environ.get("ROUTE_OWNER") or ""
+        if not o:
+            r = subprocess.run([os.environ.get("GH") or "gh", "api", "user",
+                                "--jq", ".login"],
+                               capture_output=True, text=True, timeout=60)
+            o = r.stdout.strip() if r.returncode == 0 else ""
+        OWNER.append(o)
+    return OWNER[0]
+def ask(x):
+    """Body of the newest change request after the head commit, or None."""
+    if x.get("state") != "OPEN":
+        return None
     try:
         r = subprocess.run([os.environ.get("GH") or "gh", "pr", "view",
                             str(x["number"]), "-R", sys.argv[3], "--json",
@@ -82,17 +106,24 @@ def changes(x):
                            capture_output=True, text=True, timeout=60)
         d = json.loads(r.stdout) if r.returncode == 0 else {}
         head = when(d["commits"][-1]["committedDate"])
-        return any(asks(m.get("body")) and
-                   when(m.get("createdAt") or m.get("submittedAt")) > head
-                   for m in (d.get("comments") or []) + (d.get("reviews") or []))
+        me = owner()
+        hits = [(when(m.get("createdAt") or m.get("submittedAt")), m.get("body"))
+                for m in (d.get("comments") or []) + (d.get("reviews") or [])
+                if me and (m.get("author") or {}).get("login") == me
+                and asks(m.get("body"))]
+        hits = [h for h in hits if h[0] > head]
+        return max(hits, key=lambda h: h[0])[1].strip()[:4000] if hits else None
     except (OSError, ValueError, KeyError, IndexError, TypeError,
             subprocess.SubprocessError):
-        return False
+        return None
 p = sys.argv[1] + "/" + sys.argv[2] + "-"
-print(json.dumps([{"number": x["number"], "state": x["state"],
-                   "url": x["url"], "head": x.get("headRefOid", ""),
-                   "fix": fix(x), "pending": pending(x),
-                   "changes": changes(x)}
-                  for x in json.load(sys.stdin)
-                  if x["headRefName"].startswith(p)]))
+out = []
+for x in json.load(sys.stdin):
+    if x["headRefName"].startswith(p):
+        a = ask(x)
+        out.append({"number": x["number"], "state": x["state"],
+                    "url": x["url"], "head": x.get("headRefOid", ""),
+                    "fix": fix(x), "pending": pending(x),
+                    "changes": a is not None, "ask": a or ""})
+print(json.dumps(out))
 ' "$1" "$2" "$R"
