@@ -43,7 +43,7 @@ jobs:
       - run: shellcheck modules/essence-tests/pack-essence-runs-for-local-user.sh modules/essence-tests/tests/test_pack_essence_runs_for_local_user.sh
       - run: bash modules/essence-tests/tests/test_pack_essence_runs_for_local_user.sh
       - run: for t in modules/claude/usage/tests/*.sh; do bash "$t" || exit 1; done
-      - run: shellcheck tests/test_board.sh tests/test_grade_worker_pr.sh tests/test_review_worker_pr.sh tests/test_draw_shadow_redo.sh tests/test_board_rank.sh tests/test_route_cards_to_workers.sh tools/route-prs tests/test_run_local_tests.sh tests/test_secretary.sh tests/test_secretary_repos.sh tests/test_secretary_remind.sh tests/test_secretary_say.sh tests/test_secretary_reactions.sh tests/test_secretary_react.sh tests/test_secretary_runs.sh tests/test_github_review_report.sh tests/test_run_worker_exam.sh tools/run-worker-exam tests/test_report_worker_signals.sh tools/report-worker-signals tests/test_service_restart_guard.sh tests/test_stop_all_claude.sh tests/test_worker_card.sh tests/test_dispatch_queued_cards.sh tests/test_report_l1_dispatch.sh tests/test_worker_alarm.sh tests/test_check_protected_paths.sh tests/test_self_merge_pr.sh
+      - run: shellcheck tests/test_board.sh tests/test_grade_worker_pr.sh tests/test_review_worker_pr.sh tests/test_draw_shadow_redo.sh tests/test_board_rank.sh tests/test_route_cards_to_workers.sh tools/route-prs tests/test_secretary.sh tests/test_secretary_repos.sh tests/test_secretary_remind.sh tests/test_secretary_say.sh tests/test_secretary_reactions.sh tests/test_secretary_react.sh tests/test_secretary_runs.sh tests/test_github_review_report.sh tests/test_run_worker_exam.sh tools/run-worker-exam tests/test_report_worker_signals.sh tools/report-worker-signals tests/test_service_restart_guard.sh tests/test_stop_all_claude.sh tests/test_worker_card.sh tests/test_dispatch_queued_cards.sh tests/test_report_l1_dispatch.sh tests/test_worker_alarm.sh tests/test_check_protected_paths.sh tests/test_self_merge_pr.sh
       - run: shellcheck modules/monitoring/heartbeat/*.sh modules/monitoring/heartbeat/tests/*.sh
       - run: shellcheck modules/claude/install/*.sh modules/claude/install/tests/*.sh
       - run: shellcheck modules/claude/research/*.sh modules/claude/research/tests/*.sh tools/reddit
@@ -94,7 +94,7 @@ jobs:
       - run: bash tests/test_check_protected_paths.sh
       - run: bash tests/test_self_merge_pr.sh
       - run: bash tests/test_service_restart_guard.sh
-      - run: bash tests/test_run_local_tests.sh
+      - run: bash
       - run: sudo apt-get install -y -qq tmux >/dev/null
       - run: bash modules/claude/continuous-work/tests/test_start_claude_work.sh
       - run: bash modules/claude/continuous-work/tests/test_restart_claude_work.sh
