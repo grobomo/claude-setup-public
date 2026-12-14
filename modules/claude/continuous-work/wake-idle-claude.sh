@@ -91,11 +91,18 @@ fi
 # so this limit is now a safety margin, not a necessity (Lesson 29).
 mkdir -p "$ST"
 M=${SNAP_MAX_MIN:-15}
-if [ -n "$(find "$ST/board-snapshot.txt" -mmin "-$M" 2>/dev/null)" ]; then
+# #363: age = last FULL list (stamp file), not the snapshot's mtime:
+# tools/board snapshot_set rewrites the file on every move, so on a
+# busy board the full list never ran and a lost {worker-ok} tag
+# stayed for hours (the Stop hook then claimed worker cards).
+SF=$ST/board-snapshot.full
+if [ -s "$ST/board-snapshot.txt" ] &&
+   [ -n "$(find "$SF" -mmin "-$M" 2>/dev/null)" ]; then
   :   # fresh enough
 elif timeout 20 "$B" sync-now >/dev/null 2>&1   # #219: Now = task lines
      timeout 20 "$B" list Now Next "Waiting on user" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
   mv -f "$ST/board-snapshot.txt.tmp" "$ST/board-snapshot.txt"
+  touch "$SF"
 else
   rm -f "$ST/board-snapshot.txt.tmp"
 fi
