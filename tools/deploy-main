@@ -9,13 +9,17 @@
 #  1 lock; fetch; nothing new -> exit 0, silent
 #  2 stop (alarm) if the tree has local edits or cannot fast-forward
 #  3 list changed files; root-installed ones are NOT applied: open
-#    one "needs gsu plan" card per new commit (the rest still deploys)
+#    one "needs gsu plan" card per root file SET (the rest still
+#    deploys; a newer commit with the same set opens no 2nd card)
 #  4 git merge --ff-only
 #  5 user-level steps: copy changed user units that are already
 #    installed, systemctl --user daemon-reload
-#  6 health checks (syntax of changed scripts, then HEALTH_CMD)
-#  7 any failure: git reset --hard to the old commit, put the old
-#    units back, alarm
+#  6 syntax of changed scripts (by extension, else by shebang)
+#  7 restart running user services whose ExecStart file or
+#    WorkingDirectory/script dir holds a changed file (not oneshot,
+#    not this tool); then is-active of each; then HEALTH_CMD
+#  8 any failure: git reset --hard to the old commit, put the old
+#    units back, restart those services again, alarm
 # Alarm = a line in ALARM_FILE (read by the manager's tools) plus
 # ALARM_CMD if set (gets the message as $1).
 # Env (tests override): LIVE REMOTE STATE_DIR UNIT_DIR SYSTEMCTL
@@ -32,6 +36,7 @@ CARD_REPO=${CARD_REPO:-}
 ALARM_FILE=$STATE_DIR/deploy-alarm.txt
 LOG=$STATE_DIR/deploy-main.log
 REJECTED=$STATE_DIR/deploy-rejected.txt
+CARDED=$STATE_DIR/deploy-carded-sets.txt
 # Paths that root installs or runs: never applied by this tool.
 ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|modules/network/|modules/claude/claude-user/|modules/vps-builder/|.*sudoers)'
 mkdir -p "$STATE_DIR" || exit 1
@@ -61,7 +66,8 @@ git merge-base --is-ancestor "$old" "$new" \
 files=$(git diff --name-only "$old" "$new")
 root=$(echo "$files" | grep -E "$ROOT_RE")
 # ---- 3 root-installed changes: a card, not an install ----
-if [ -n "$root" ] ; then
+setid=$(echo "$root" | sort | sha256sum | cut -d' ' -f1)
+if [ -n "$root" ] && ! grep -qx "$setid" "$CARDED" 2>/dev/null; then
   body="Merged to main ($new) but not applied: root installs these.
 Write a gsu plan for:
 $(printf -- '- %s\n' "$root")"
@@ -71,7 +77,8 @@ $(printf -- '- %s\n' "$root")"
     gh issue create -R "$CARD_REPO" --title "$title" --body "$body" >/dev/null
   else false; fi
   # shellcheck disable=SC2181  # status of the if-chain above
-  [ $? = 0 ] || alarm "could not open gsu card for $new"
+  if [ $? = 0 ]; then echo "$setid" >>"$CARDED"
+  else alarm "could not open gsu card for $new"; fi
 fi
 
 # put the units of commit $1 back for the installed ones in $2
@@ -87,23 +94,72 @@ sync_units() {
   done
   sc daemon-reload
 }
+# running user services that use a changed file (#336: new script
+# code needs a restart). Prints unit names. Oneshot units and the
+# unit that runs this tool are skipped.
+affected_services() {
+  local u n l t d f dirs
+  for u in "$UNIT_DIR"/*.service; do
+    [ -e "$u" ] || continue
+    n=$(basename "$u")
+    sc is-active -q "$n" || continue
+    grep -qE '^Type=oneshot' "$u" && continue
+    grep -qE '^ExecStart=.*tools/deploy-main' "$u" && continue
+    dirs=
+    while read -r l; do
+      l=${l//%h/$HOME}
+      case "$l" in
+        ExecStart=*) for t in ${l#ExecStart=}; do
+            case "$t" in "$LIVE"/*) dirs="$dirs $(dirname "$t")" ;; esac
+          done ;;
+        WorkingDirectory=*) d=${l#WorkingDirectory=}
+          case "$d" in "$LIVE"/*) dirs="$dirs $d" ;; esac ;;
+      esac
+    done <"$u"
+    for f in $files; do
+      echo "$root" | grep -qx "$f" && continue
+      if [ "${f##*/}" = "$n" ]; then echo "$n"; break; fi
+      for d in $dirs; do
+        case "$LIVE/$f" in "$d"/*) echo "$n"; continue 3 ;; esac
+      done
+    done
+  done
+}
+svcs=
+restart_services() { local n; for n in $svcs; do sc restart "$n"; done; }
 rollback() {
   echo "$new" >>"$REJECTED"
   git reset -q --hard "$old"; sync_units "$old" "$files"
+  restart_services
   alarm "$1; rolled back to $old (rejected $new)"; exit 1
 }
 
 git merge -q --ff-only "$new" || { alarm "merge failed for $new"; exit 1; }
 sync_units "$new" "$files" || rollback "unit install failed"
 # ---- 6 health ----
+# checker by extension, else by shebang (most of tools/ has no ext)
+check_syntax() {
+  local f=$1 kind first
+  case "$f" in *.sh) kind="sh" ;; *.py) kind="py" ;; *)
+    first=$(head -n 1 "$f" 2>/dev/null)
+    case "$first" in
+      '#!'*python*) kind="py" ;;
+      '#!'*sh*) kind="sh" ;;
+      *) return 0 ;;
+    esac ;;
+  esac
+  if [ $kind = sh ]; then bash -n "$f"
+  else python3 -I -c 'import sys;compile(open(sys.argv[1]).read(),sys.argv[1],"exec")' "$f"; fi
+}
 for f in $files; do
   [ -f "$f" ] || continue
   echo "$root" | grep -qx "$f" && continue
-  case "$f" in
-    *.sh) bash -n "$f" || rollback "syntax error in $f" ;;
-    *.py) python3 -I -c 'import sys;compile(open(sys.argv[1]).read(),sys.argv[1],"exec")' "$f" \
-            || rollback "syntax error in $f" ;;
-  esac
+  check_syntax "$f" || rollback "syntax error in $f"
+done
+svcs=$(affected_services | sort -u)
+restart_services
+for n in $svcs; do
+  sc is-active -q "$n" || rollback "service $n not active after restart"
 done
 [ -z "$HEALTH_CMD" ] || bash -c "$HEALTH_CMD" >>"$LOG" 2>&1 \
   || rollback "health check failed"

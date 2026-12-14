@@ -23,7 +23,17 @@ mk() {
   git clone -q "$W/remote.git" "$W/dev"
   echo old >"$W/units/u.service"
   : >"$W/log"
-  printf '#!/bin/bash\necho "$*" >>"$W/log"\n' >"$W/sysctl"
+  mkdir -p "$W/active" "$W/crash"
+  # fake systemctl: is-active true iff $W/active/UNIT exists;
+  # restart of a unit in $W/crash/ makes it inactive
+  cat >"$W/sysctl" <<'EOS'
+#!/bin/bash
+echo "$*" >>"$W/log"
+case "$1" in
+  is-active) [ -e "$W/active/${@: -1}" ] ;;
+  restart) [ ! -e "$W/crash/$2" ] || rm -f "$W/active/$2" ;;
+esac
+EOS
   printf '#!/bin/bash\necho "ALARM $*" >>"$W/log"\n' >"$W/alarm"
   printf '#!/bin/bash\necho "CARD $1 :: $2" >>"$W/log"\n' >"$W/card"
   chmod +x "$W/sysctl" "$W/alarm" "$W/card"
@@ -71,4 +81,42 @@ mk; rm -rf "$W/live/.git"; run
 chk "not a git clone: alarm, rc 1" '[ $RC = 1 ] && grep -q "not a git clone" $W/log'
 mk; echo 'echo n' >"$W/dev/a.sh"; push two; exec 8>"$W/state/deploy-main.lock"; flock -n 8; before=$(head_of); run; exec 8>&-
 chk "locked: second run does nothing" '[ $RC = 0 ] && [ "$(head_of)" = "$before" ]'
+# ---- #345: shebang checker, service restart, one card per set ----
+mk; printf '#!/bin/bash\nif then\n' >"$W/dev/mytool"; push bad; before=$(head_of); run
+chk "no extension, bash shebang: syntax error rolled back" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "syntax error in mytool" $W/log'
+mk; printf '#!/usr/bin/env python3\ndef (:\n' >"$W/dev/pytool"; push bad; before=$(head_of); run
+chk "no extension, python shebang: syntax error rolled back" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "syntax error in pytool" $W/log'
+mk; printf 'not a script (\n' >"$W/dev/notes"; printf '#!/bin/bash\necho ok\n' >"$W/dev/okool"; push ok; run
+chk "no extension, no shebang / valid script: deployed" '[ $RC = 0 ] && ! grep -q ALARM $W/log'
+svc() { # unit running a script in the live tree
+  mkdir -p "$W/dev/app"; echo 'print(1)' >"$W/dev/app/serve.py"; echo 'x=1' >"$W/dev/app/helper.py"
+  G add -A; G commit -qm app; G push -q origin main; git -C "$W/live" pull -q --ff-only
+  printf '[Service]\nExecStart=/usr/bin/python3 -I %s/app/serve.py\n' "$W/live" >"$W/units/app.service"
+  touch "$W/active/app.service"; : >"$W/log"
+}
+mk; svc; echo 'x=2' >"$W/dev/app/helper.py"; push helper; run
+chk "running service, changed file in its script dir: restarted" '[ $RC = 0 ] && grep -qx "restart app.service" $W/log'
+mk; svc; echo 'z' >"$W/dev/other.txt"; push other; run
+chk "unrelated change: service not restarted" '[ $RC = 0 ] && ! grep -q "^restart" $W/log'
+mk; svc; rm "$W/active/app.service"; echo 'x=2' >"$W/dev/app/helper.py"; push helper; run
+chk "stopped service: not restarted" '! grep -q "^restart" $W/log'
+mk; svc; printf '[Service]\nType=oneshot\nExecStart=/bin/sh %s/app/serve.py\n' "$W/live" >"$W/units/app.service"; echo 'x=2' >"$W/dev/app/helper.py"; push helper; run
+chk "oneshot unit: not restarted" '! grep -q "^restart" $W/log'
+mk; svc; printf '[Service]\nExecStart=/bin/sh %s/tools/deploy-main\n' "$W/live" >"$W/units/app.service"; mkdir -p "$W/dev/tools"; echo x >"$W/dev/tools/t"; push t; run
+chk "the deploy unit itself is never restarted" '! grep -q "^restart" $W/log'
+mk; svc; touch "$W/crash/app.service"; echo 'x=2' >"$W/dev/app/helper.py"; push helper; before=$(head_of); run
+chk "service dead after restart: rolled back, alarm" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "ALARM.*app.service not active" $W/log'
+chk "rollback restarts the service again" '[ $(grep -c "^restart app.service" $W/log) = 2 ]'
+mk; svc; echo 'x=2' >"$W/dev/app/helper.py"; HEALTH_CMD='false'; export HEALTH_CMD; push helper; run
+chk "HEALTH_CMD fails: service restarted again on rollback" '[ $(grep -c "^restart app.service" $W/log) = 2 ] && grep -q "health check" $W/log'
+mk; svc; printf '[Service]\nExecStart=/usr/bin/python3 -I %s/app/serve.py\nX=1\n' "$W/live" >"$W/dev/app.service"; printf '[Service]\nExecStart=/usr/bin/python3 -I %s/app/serve.py\nX=1\n' "$W/live" >"$W/dev/app.service"; push unitchg; run
+chk "changed unit file of a running service: restarted" 'grep -qx "restart app.service" $W/log'
+# one card per root file set
+mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo 'if then' >"$W/dev/modules/claude/sudo-window/g.sh"; echo 'if then' >"$W/dev/a.sh"; push r1; run
+echo 'echo fixed' >"$W/dev/a.sh"; push r2; run
+chk "rejected + newer commit, same root files: one card" '[ $(grep -c "^CARD" $W/log) = 1 ]'
+echo y >>"$W/dev/modules/claude/sudo-window/g.sh"; echo 'echo m' >"$W/dev/m.sh"; push r3; run
+chk "same root file set again later: still one card" '[ $(grep -c "^CARD" $W/log) = 1 ]'
+mkdir -p "$W/dev/modules/hardening"; echo h >"$W/dev/modules/hardening/h.sh"; push r4; run
+chk "a different root file set: a new card" '[ $(grep -c "^CARD" $W/log) = 2 ]'
 echo "passed $P, failed $F"; [ $F = 0 ]
