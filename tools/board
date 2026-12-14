@@ -34,6 +34,10 @@ Cards are issues in REPO; the column is the Project's Status field.
   board qa-close                    #167: due watches still in Verify (no reply):
                                     close with the no-response note, -> Done
   board qa-noted N                  status note posted on #N: restart its interval
+  board block N "WHY"               #410: #N truly waits (PR, other card):
+                                    posts WHY (secretary say), adds the
+                                    blocked label, tags its snapshot line
+                                    {blocked} so the Stop hook skips it now
   board list [STATUS ...]           list cards, e.g. board list Queued Now
   board cards-json                  #239: every issue card as JSON, for
                                     tools/route-cards-to-workers:
@@ -474,19 +478,20 @@ class Board:
             text = f"How to test #{number}:\n{text}"
         if ASK not in text:
             text += f"\n\nReply when done. {TEST_ASK}"
-        sec = os.environ.get("SECRETARY") or os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "secretary")
-        fd, path = tempfile.mkstemp(suffix=".txt")
-        try:
-            with os.fdopen(fd, "w") as f:
-                f.write(text + "\n")
-            r = subprocess.run([sec, "say", f"#{number}", "-F", path],
-                               capture_output=True, text=True)
-        finally:
-            os.unlink(path)
-        if r.returncode:
-            die(f"#{number}: secretary say refused the test steps (nothing "
-                f"moved): {(r.stderr or r.stdout).strip()}", 2)
+        secretary_say(number, text, "the test steps (nothing moved)")
+
+    def block(self, number, why):
+        """#410: card truly waits (PR, other card): post why, add the
+        blocked label, tag the snapshot line {blocked} at once. Without
+        the tag the Stop hook listed the card until the wake timer's
+        next full `list` (15 min), so the manager looped on it."""
+        why = " ".join(why.split())
+        if not why:
+            die(f'#{number}: say why: board block {number} "waits on PR #M"', 2)
+        secretary_say(number, f"Blocked: {why}", "the reason (not blocked)")
+        gh("issue", "edit", str(number), "-R", self.c["REPO"], "--add-label", BLOCKED_LABEL)
+        snapshot_tag(number, BLOCKED_TAG)
+        print(f"#{number} blocked: {why}")
 
     def verify(self, number, note="", steps="", no_test=""):
         """#83: shipped and CI green -> Verify; QA watch due in QA_HOURS.
@@ -717,6 +722,43 @@ def prior_drop(number):
         prior_save(d)
 
 
+def secretary_say(number, text, what):
+    """Post `text` on #N through tools/secretary say (SECRETARY in tests);
+    a refusal exits 2 before the caller changes anything."""
+    sec = os.environ.get("SECRETARY") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "secretary")
+    fd, path = tempfile.mkstemp(suffix=".txt")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text + "\n")
+        r = subprocess.run([sec, "say", f"#{number}", "-F", path],
+                           capture_output=True, text=True)
+    finally:
+        os.unlink(path)
+    if r.returncode:
+        die(f"#{number}: secretary say refused {what}: "
+            f"{(r.stderr or r.stdout).strip()}", 2)
+
+
+def snapshot_tag(number, tag):
+    """#410: append `tag` to #N's snapshot line (once), so the Stop hook
+    sees a label change at once. No line or no file: nothing to do (the
+    next full `list` writes it); never fails."""
+    path = os.environ.get("BOARD_SNAPSHOT") or os.path.expanduser(
+        "~/.local/state/claude-setup/board-snapshot.txt")
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+        out = [l + " " + tag if l.split(" ", 1)[0] == f"#{number}"
+               and tag not in l.split("] ", 1)[-1].split() else l for l in lines]
+        if out != lines:
+            with open(path + ".tmp", "w") as f:
+                f.write("\n".join(out) + "\n")
+            os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
 def snapshot_set(number, status, title=None, worker=None):
     """Keep board-snapshot.txt current after Claude's own move/add, so the
     Stop hook (which reads only the snapshot) sees it at once. Updates an
@@ -909,6 +951,8 @@ def main(a):
     elif cmd == "verify" and len(a) >= 2 and a[1].lstrip("#").isdigit():
         note, steps, no_test = verify_args(a[2:])
         b.verify(a[1].lstrip("#"), note, steps, no_test)
+    elif cmd == "block" and len(a) == 3 and a[1].lstrip("#").isdigit():
+        b.block(a[1].lstrip("#"), a[2])
     elif cmd == "list":
         b.list(a[1:])
     elif cmd == "cards-json" and len(a) == 1:
@@ -918,7 +962,7 @@ def main(a):
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|move|sync-now|agent|verify|qa-due|qa-close|qa-noted|list|cards-json|news|lint (board --help)", 2)
+        die("usage: board now|add|move|sync-now|agent|verify|block|qa-due|qa-close|qa-noted|list|cards-json|news|lint (board --help)", 2)
     return 0
 
 
