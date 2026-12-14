@@ -44,7 +44,10 @@ if a[:2] == ["api", "graphql"]:
                 {"id": "FA", "options": [{"name": "claude", "id": "a1"}, {"name": "claude2", "id": "a2"}]}}
     if "items(" in q:
         proj["items"] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
-            {"id": i["id"], "updatedAt": i.get("updated", "2026-01-01T00:00:00Z"), "content": {"number": int(i["n"]), "title": st["issues"][i["n"]]["title"], "state": st["issues"][i["n"]].get("state", "OPEN")},
+            {"id": i["id"], "updatedAt": i.get("updated", "2026-01-01T00:00:00Z"), "content": {"number": int(i["n"]), "title": st["issues"][i["n"]]["title"], "state": st["issues"][i["n"]].get("state", "OPEN"),
+              # #423: rank queries (labels(...)) also get labels + Agent
+              **({"labels": {"nodes": [{"name": l} for l in st["issues"][i["n"]].get("labels", [])]}} if "labels(" in q else {})},
+             **({"agent": {"name": i["agent"]} if i.get("agent") else None} if "labels(" in q else {}),
              "fieldValueByName": {"name": i["status"]} if i.get("status") else None} for i in st["items"]]}
     root = "viewer" if "viewer{" in q else "repositoryOwner"
     out = json.dumps({"data": {root: {"projectV2": proj}}})
@@ -58,7 +61,8 @@ elif a[:2] == ["project", "item-edit"]:
         elif arg("--field-id") == "FA": i["agent"] = {"a1": "claude", "a2": "claude2"}[arg("--single-select-option-id")]
         else: i["status"] = None if "--clear" in a else names[arg("--single-select-option-id")]
 elif a[:2] == ["issue", "create"]:
-    n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN"}
+    n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN",
+        "labels": [a[k + 1] for k, x in enumerate(a) if x == "--label"]}  # #423
     out = "https://github.com/OWNER/REPO/issues/" + n
 elif a[:2] == ["issue", "edit"] and "--add-label" in a:  # #410
     st["issues"].setdefault(a[2], {"state": "OPEN"}).setdefault("labels", []).append(arg("--add-label"))
@@ -371,7 +375,7 @@ out=$($B add Queued "worker job" --label worker-ok 2>&1)
 wn=$(echo "$out" | sed -n 's/^Queued: #\([0-9]*\) .*/\1/p')
 check "50s add --label worker-ok: snapshot tagged" '[ -n "$wn" ] && grep -qx "#$wn \[Queued\] worker job {worker-ok}" "$T/snap"'
 out=$($B focus "$wn" 2>&1)
-check "51s move (focus) keeps worker-ok tag" 'grep -qx "#$wn \[Now\] worker job {worker-ok}" "$T/snap"'
+check "51s move (focus) keeps worker-ok, adds owner (#423)" 'grep -qx "#$wn \[Now\] worker job {claude} {worker-ok}" "$T/snap"'
 # #396: verify needs How-to-test steps; they go out via secretary say.
 printf '#!/bin/sh\necho "$*" > "%s/say.args"\ncat "$4" > "%s/say.body"\n[ -z "$FAKE_SAY_FAIL" ]\n' "$T" "$T" > "$T/secretary"; chmod +x "$T/secretary"
 export SECRETARY=$T/secretary
@@ -413,6 +417,23 @@ check "K5 after: hook no longer lists #91 (#410)" '[[ " $(hook_mine) " != *" #91
 $B block 91 "again" >/dev/null 2>&1
 check "K6 block twice: one {blocked} tag" '[ "$(grep "^#91 " "$T/snap" | grep -o "{blocked}" | wc -l)" = 1 ]'
 check "K7 other snapshot lines unchanged" '[ -n "$others" ] && [ "$(grep -v "^#91 " "$T/snap")" = "$others" ]'
+# #423: every snapshot update writes the full tag set from GitHub
+# (Agent + labels), so a move cannot hand a card back to the manager.
+$B agent 91 claude2 >/dev/null
+$B move 91 Verify >/dev/null; $B move 91 Queued >/dev/null
+check "T1 move a blocked, owned card: line keeps both tags (#423)" 'grep -qx "#91 \[Queued\] .* {claude2} {blocked}" "$T/snap"'
+check "T2 after the move: hook still skips #91 (#423)" '[[ " $(hook_mine) " != *" #91 "* ]]'
+$B block 91 "still waits" >/dev/null 2>&1
+check "T3 block after a move keeps {claude2} (#423)" 'grep -qx "#91 \[Queued\] .* {claude2} {blocked}" "$T/snap"'
+sed -i "s/^#91 .*/#91 [Waiting on user] t {claude2} {blocked}/" "$T/snap"
+snapshot_set_bare() { python3 -I -c 'import importlib.machinery as m,sys; b=m.SourceFileLoader("b",sys.argv[1]).load_module(); b.snapshot_set(91, "Queued")' "$ROOT/tools/board"; }
+snapshot_set_bare
+check "T4 no fresh labels (answered/news path): old tags kept (#423)" 'grep -qx "#91 \[Queued\] t {claude2} {blocked}" "$T/snap"'
+out=$($B add Queued "sync job" --label worker-ok 2>&1)
+sn=$(echo "$out" | sed -n 's/^Queued: #\([0-9]*\) .*/\1/p')
+sed -i "/^#$sn /d" "$T/snap"
+out=$(BOARD_NOW="echo $sn claude2" $B sync-now 2>&1)
+check "T5 sync-now: new card's line gets {owner} {worker-ok} (#423)" '[ -n "$sn" ] && grep -qx "#$sn \[Now\] sync job {claude2} {worker-ok}" "$T/snap"'
 # #418: card bodies get the same path links as secretary comments
 out=$(LINK_REPO=O/P $B add Queued "L1" "see wiki/lessons.md and \`tools/board\` now" 2>&1)
 check "56 add: wiki/ and tools/ paths in the body become links" 'calls | grep "^issue create" | tail -1 | grep -qF -- "[wiki/lessons.md](https://github.com/O/P/blob/main/wiki/lessons.md) and [\`tools/board\`](https://github.com/O/P/blob/main/tools/board) now"'
