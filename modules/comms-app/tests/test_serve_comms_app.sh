@@ -1306,6 +1306,37 @@ check "FO8 queue fails: error says P0 set but not queued" '[[ "$out" == *"P0 set
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); P=$(curl -s $U/)
 check "FO9 issue page: Focus button in the footer beside Send, Focused while P0; toast after the modal" '[[ "$J" == *"Fo.textContent=\"\";if(d.n)Fo.appendChild(focb(d))"* && "$P" == *"hidden><span id=\"mfoc\"></span><button id=\"send\">"* && "$J" == *"on=d.p===0||Date.now()-(FOC[d.n]||0)<60000"* && "$J" == *"ftoast(\"#\"+d.n+\" is P0; the manager takes it next\")"* && "$P" == *"</div></div></div><div id=\"ftoast\" role=\"status\" hidden></div>"* ]]'
 check "FO10 Focus: 44 px outline button, no pulse with reduced motion" '[[ "$C" == *".uclr,.ubtns button,#tsreset,.focb{min-height:44px"* && "$C" == *"@media (prefers-reduced-motion:reduce){.focb.busy{animation:none}}"* ]]'
+# #383: P0 all-hands (plan p0-all-hands.md step 2)
+NL=$'\n'
+p0() { curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/p0; }
+P0F=$T/st/P0; REL=$T/st/P0-release; rm -f "$POSTED" "$SEC_ARGS" "$P0F"
+fld() { grep "repos/o/r/issues/$1/issue-field-values" "$POSTED" 2>/dev/null | grep -c "value\]=$2\""; }
+p0j() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['card'],d['old'],d['who'],type(d['when']).__name__)" "$P0F"; }
+out=$(p0 '{"n":8,"token":"wrong"}')
+check "AH1 p0, wrong token: 403, nothing posted, queued or stored" '[ "${out##*"$NL"}" = 403 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ] && [ ! -e "$P0F" ]'
+out=""; for b in '"n":"8",' '"n":0,' '"end":1,' '"n":8,"end":true,' ''; do r=$(p0 "{$b\"token\":\"$TOK\"}"); out="$out${r##*"$NL"}"; done
+check "AH2 p0, bad bodies (n string or 0, end not true, both, neither): 400 each, nothing done" '[ "$out" = 400400400400400 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ] && [ ! -e "$P0F" ]'
+out=$(p0 "{\"n\":8,\"token\":\"$TOK\"}")
+check "AH3 pick #8: 200, Priority field P0, STATE/P0 = card 8, old P1 (its label), who, when" '[ "${out##*"$NL"}" = 200 ] && [ "$(fld 8 P0)" = 1 ] && [ "$(p0j)" = "8 P1 user1 int" ] && [ ! -e "$P0F.tmp" ]'
+A=$(cat "$SEC_ARGS" 2>/dev/null)
+check "AH4 pick: secretary item kind p0 names #8 and the p0-of-8 label" '[[ "$A" == "add-local"$NL"p0"$NL"P0 #8: all hands"$NL*"p0-of-8"* ]] && [[ "$A" != *"replaces"* ]]'
+check "AH5 GET /api/p0 returns the record (the app reads it on load)" '[ "$(curl -s $U/api/p0 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"card\"])")" = 8 ]'
+rm -f "$POSTED" "$SEC_ARGS"; out=$(p0 "{\"n\":8,\"token\":\"$TOK\"}")
+check "AH6 pick #8 again: 200, no write, no item, old stays P1 (not P0)" '[ "${out##*"$NL"}" = 200 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ] && [ "$(p0j)" = "8 P1 user1 int" ]'
+mkdir -p "$REL"; touch "$REL/claude3"; out=$(p0 "{\"n\":7,\"token\":\"$TOK\"}"); A=$(cat "$SEC_ARGS" 2>/dev/null)
+check "AH7 pick #7 replaces #8: #8 gets its stored P1 back, STATE/P0 = 7 old P3, releases cleared" '[ "${out##*"$NL"}" = 200 ] && [ "$(fld 7 P0)" = 1 ] && [ "$(fld 8 P1)" = 1 ] && [ "$(p0j)" = "7 P3 user1 int" ] && [ -z "$(ls -A "$REL")" ] && [[ "$A" == *"replaces P0 #8 (back to P1)"* ]]'
+rm -f "$POSTED" "$SEC_ARGS"; touch "$REL/claude3" "$GH_NEW"_p1fail; out=$(p0 "{\"end\":true,\"token\":\"$TOK\"}"); rm -f "$GH_NEW"_p1fail
+check "AH8 End P0, priority write fails: 502, STATE/P0 and releases kept (retry works), nothing queued" '[ "${out##*"$NL"}" = 502 ] && [ "$(p0j)" = "7 P3 user1 int" ] && [ -e "$REL/claude3" ] && [ ! -e "$SEC_ARGS" ]'
+rm -f "$POSTED"; out=$(p0 "{\"end\":true,\"token\":\"$TOK\"}"); A=$(cat "$SEC_ARGS" 2>/dev/null)
+check "AH9 End P0: #7 gets P1 (#379: not its old P3), STATE/P0 and releases gone, p0 item says ended" '[ "${out##*"$NL"}" = 200 ] && [ "$(fld 7 P1)" = 1 ] && [ "$(fld 7 P3)" = 0 ] && [ ! -e "$P0F" ] && [ -z "$(ls -A "$REL")" ] && [[ "$A" == "add-local"$NL"p0"$NL"P0 #7 ended"$NL* ]] && [ "$(curl -s $U/api/p0)" = null ]'
+check "AH10 picks and the end are in the activity log (#177)" 'grep -q "\"action\": \"p0\", \"n\": 8" "$T/st/app-audit.jsonl" && grep -q "\"action\": \"p0 end\", \"n\": 7" "$T/st/app-audit.jsonl"'
+rm -f "$POSTED" "$SEC_ARGS"; out=$(p0 "{\"end\":true,\"token\":\"$TOK\"}")
+check "AH11 End with no P0: 200, nothing written or queued" '[ "${out##*"$NL"}" = 200 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ]'
+touch "$GH_NEW"_fieldfail; out=$(p0 "{\"n\":7,\"token\":\"$TOK\"}"); rm -f "$GH_NEW"_fieldfail
+check "AH12 pick, P0 write fails: 502, no STATE/P0, nothing queued" '[ "${out##*"$NL"}" = 502 ] && [ ! -e "$P0F" ] && [ ! -e "$SEC_ARGS" ]'
+cp "$T/sec" "$T/sec.ok"; printf '#!/bin/sh\necho "db locked" >&2; exit 1\n' > "$T/sec"
+out=$(p0 "{\"n\":7,\"token\":\"$TOK\"}"); mv "$T/sec.ok" "$T/sec"; rm -f "$P0F"
+check "AH13 pick, queue fails: 502 says P0 set but not queued (STATE/P0 was written)" '[ "${out##*"$NL"}" = 502 ] && [[ "$out" == *"P0 set but not queued: db locked"* && "$out" == *"\"card\": 7"* ]]'
 
 NL=$'\n'
 check "LK7 injected code starts a new statement (CI: \"})var\" broke app.js)" '[[ "$J" == *";${NL}var LK=0"* && "$CJ" == *";${NL}var LK=0"* && "$J" != *"})var LK"* ]]'
