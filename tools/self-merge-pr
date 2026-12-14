@@ -159,12 +159,20 @@ def gate_saved_review(n, head):
         raise Stop(1, f"self-review: {m.group(1)} (see {p})")
 
 
+def stderr_tail(text, lines=3, width=200):
+    """Last lines of a tool's stderr, ASCII only, for a Stop message (#392)."""
+    keep = [re.sub(r"[^ -~]", "?", x.strip())[:width]
+            for x in (text or "").splitlines() if x.strip()][-lines:]
+    return ": " + " | ".join(keep) if keep else " (no stderr)"
+
+
 def gate_review(n, repo, head):
     if not os.access(REVIEWER, os.X_OK):
         raise Stop(1, "tools/review-worker-pr is missing")
     r = run([REVIEWER, n], env={**os.environ, "REPO": repo})
     if r.returncode:
-        raise Stop(2, f"self-review could not run (rc {r.returncode})")
+        raise Stop(2, f"self-review could not run (rc {r.returncode})"
+                   + stderr_tail(r.stderr))
     got = dict(x.split(": ", 1) for x in r.stdout.splitlines() if ": " in x)
     if head[:12] not in os.path.basename(got.get("file", "")):
         raise Stop(2, "self-review is not of the head commit")
