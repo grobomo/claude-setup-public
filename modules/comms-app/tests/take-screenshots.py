@@ -600,6 +600,46 @@ def shots(page, mode):
     page.unroute("**/api/pin")
     page.unroute("**/api/list*", pin1); page.reload()
     page.wait_for_selector("#list li")
+    # #253: pin button on the issue page. A tap shows at once, sends
+    # {n:2, on:true}; after the OK the page redraws from the issue
+    # data (now pinned): a fresh button, on and not busy.
+    page.click("#list li:not(.grp):has-text('needs you')")
+    M = "#mpin button.pin"
+    page.wait_for_selector(M + ":not(.on)")
+    r = page.eval_on_selector(M, "e=>{const r=e.getBoundingClientRect();"
+                              "return [r.width,r.height]}")
+    if min(r) < 44:  # ux-principles: tap targets >= 44 px
+        fail("#253 issue page pin smaller than 44 px: %r" % (r,))
+    held = []
+    page.route("**/api/pin", lambda r: held.append(r))
+    page.click(M)
+    page.wait_for_selector(M + ".on.busy")
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    if not held:
+        fail("#253 issue page pin request not sent")
+    else:
+        sent = held[0].request.post_data_json
+        if sent.get("n") != 2 or sent.get("on") is not True:
+            fail("#253 issue page pin sent %r" % sent)
+        def pinned(r):
+            d = r.fetch().json(); d["pin"] = True; r.fulfill(json=d)
+        page.route("**/api/issue/2*", pinned)
+        held[0].fulfill(json={"ok": True})
+        try:
+            page.wait_for_selector(M + ".on:not(.busy)", timeout=7000)
+        except Exception:
+            fail("#253 issue page did not redraw as pinned")
+        b = page.eval_on_selector(M, "e=>[e.title,"
+                                  "e.getAttribute('aria-pressed')]")
+        if b != ["Unpin", "true"]:
+            fail("#253 issue page pin after redraw: %r" % (b,))
+        snap("4g-issue-pin")
+        page.unroute("**/api/issue/2*", pinned)
+    page.unroute("**/api/pin")
+    page.click("#back"); page.wait_for_selector("#list li")
     # #86: search bar always there; "zebra" is only in #4's text (body).
     page.fill("#sq", "zebra"); snap("5-search")
     shown = page.evaluate("[...document.querySelectorAll('#list li:not([hidden]):not(.grp)')].map(l=>l.textContent)")
