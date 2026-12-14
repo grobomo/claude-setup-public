@@ -18,7 +18,8 @@ Usage:
 Env: REPO, GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIKI_DIR,
      STATE_DIR, L1_DAILY_MAX (default 20), FIREWALL_LOG,
      dispatch: L1_DISPATCH (0 = off), L1_DISPATCH_DAILY_MAX (30),
-     ROUTE_OWNER (default: gh api user).
+     ROUTE_OWNER (default: gh api user),
+     L1_SET_PRIO (0 = only suggest a priority), SET_PRIO_BIN.
 Exit: 0 posted, 1 failed or refused (logged), 2 bad usage,
       3 skipped (daily cap, usage pause; dispatch: off, STOP-ALL),
       dispatch only: 4 already labelled or briefed, 5 gh error
@@ -55,6 +56,8 @@ BRIEF_MAX = 1200
 LABEL = "worker-ok"
 MARK = "[claude]"
 PRIORITIES = ("P0", "P1", "P2", "P3")
+SET_PRIO = os.environ.get("SET_PRIO_BIN",
+                          os.path.join(ROOT, "tools", "set-issue-priority"))
 STOP = {"the", "and", "for", "how", "can", "you", "why", "what", "with",
         "this", "that", "not", "need", "does", "are", "from"}
 
@@ -182,6 +185,27 @@ def ask_model(data):
     if not ok:
         raise RuntimeError("model output is not the expected JSON")
     return v
+
+
+def set_priority(rp, num, prio):
+    """Fill an EMPTY Priority field (#240). Returns a sentence for the
+    reply, or None when nothing was set. L2 never sets P0: that stays
+    a human call (an urgent issue still raises a reminder)."""
+    if os.environ.get("L1_SET_PRIO", "1") == "0":
+        return None
+    use = "P1" if prio == "P0" else prio
+    try:
+        r = subprocess.run([SET_PRIO, f"{rp}#{num}", use],
+                           capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = r.stdout.strip()
+    if r.returncode == 0:
+        return (f"[L2] Set priority {use} (change it any time)."
+                + (" L2 suggests P0: your call." if prio == "P0" else ""))
+    if out.startswith("kept "):
+        return f"[L2] Suggested priority {prio} (kept yours: {out[5:]})."
+    return None
 
 
 def has_note(comments, owner):
@@ -326,8 +350,11 @@ def main(argv):
         print("L2 refused: firewall flags " + ", ".join(out_flags), file=sys.stderr)
         return 1
     related = [f"#{int(n)}" for n in v["related"] if str(n).lstrip("#").isdigit()][:5]
-    lines = [f"[L2] Suggested priority {v['priority']}"
-             + (", URGENT" if v["urgent"] else "") + "."]
+    sentence = None
+    if mode == "triage":
+        sentence = set_priority(rp, num, v["priority"])
+    sentence = sentence or f"[L2] Suggested priority {v['priority']}."
+    lines = [sentence.rstrip(".") + (", URGENT" if v["urgent"] else "") + "."]
     if related:
         lines.append("Related: " + " ".join(related))
     if answer:

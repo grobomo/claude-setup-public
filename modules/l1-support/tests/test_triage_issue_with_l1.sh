@@ -36,13 +36,20 @@ if [ "\$1" = remind ] && [ "\$(date -d "\$3" +%s)" -le "\$(date +%s)" ]; then ex
 [ -e "$T/sec.fail" ] && exit 1
 exit 0
 EOF
-chmod +x "$T/gh" "$T/claude" "$T/sec"
+# Fake set-issue-priority: logs args, answers with $T/prio.out / $T/prio.rc
+cat > "$T/prio" <<EOF
+#!/bin/sh
+echo "\$@" >> "$T/prio.log"
+cat "$T/prio.out" 2>/dev/null
+exit \$(cat "$T/prio.rc" 2>/dev/null || echo 3)
+EOF
+chmod +x "$T/gh" "$T/claude" "$T/sec" "$T/prio"
 mkdir -p "$T/wiki/howto" "$T/st"
 echo "Join steps: run the QuickStart." > "$T/wiki/howto/join-the-vpn.md"
-export GH_BIN="$T/gh" CLAUDE_BIN="$T/claude" SECRETARY_BIN="$T/sec"
+export SET_PRIO_BIN="$T/prio" GH_BIN="$T/gh" CLAUDE_BIN="$T/claude" SECRETARY_BIN="$T/sec"
 export SCOPE_CMD="" WIKI_DIR="$T/wiki" STATE_DIR="$T/st" REPO=o/r
 run() {
-  rm -f "$T/args" "$T/stdin" "$T/sec.log"
+  rm -f "$T/args" "$T/stdin" "$T/sec.log" "$T/prio.log"
   out=$(python3 -I "$S" "$@" 2>&1); rc=$?
 }
 iss() {
@@ -76,6 +83,27 @@ check "bad JSON: refused, nothing posted" '[ $rc = 1 ] && [ ! -e "$T/sec.log" ]'
 echo '{"related":[],"priority":"P9","urgent":false,"answer":null}' > "$T/answer"
 run '#9'
 check "bad priority: refused" '[ $rc = 1 ] && [ ! -e "$T/sec.log" ]'
+
+# --- priority is set when empty (#240) ---
+echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
+echo "set P2" > "$T/prio.out"; echo 0 > "$T/prio.rc"
+run '#9'
+check "empty field: helper called, reply says Set" '[ $rc = 0 ] && grep -qx "o/r#9 P2" "$T/prio.log" && grep -q "Set priority P2 (change it any time)" "$T/sec.log"'
+echo '{"related":[],"priority":"P0","urgent":true,"answer":null}' > "$T/answer"
+run '#9'
+check "P0: L2 sets P1 only, says it suggests P0" '[ $rc = 0 ] && grep -qx "o/r#9 P1" "$T/prio.log" && grep -q "suggests P0" "$T/sec.log" && grep -q URGENT "$T/sec.log"'
+echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
+echo "kept P1" > "$T/prio.out"; echo 3 > "$T/prio.rc"
+run '#9'
+check "field already set: reply only suggests, shows yours" '[ $rc = 0 ] && grep -q "Suggested priority P2 (kept yours: P1)" "$T/sec.log"'
+echo "error: x" > "$T/prio.out"; echo 1 > "$T/prio.rc"
+run '#9'
+check "helper error: plain suggestion, still posted" '[ $rc = 0 ] && grep -q "Suggested priority P2\.|" "$T/sec.log"'
+L1_SET_PRIO=0 run '#9'
+check "L1_SET_PRIO=0: helper not called" '[ $rc = 0 ] && [ ! -e "$T/prio.log" ]'
+run ask '#9'
+check "ask mode: helper not called" '[ ! -e "$T/prio.log" ]'
+rm -f "$T/prio.out" "$T/prio.rc"
 
 echo '{"related":[],"priority":"P3","urgent":false,"answer":null}' > "$T/answer"
 run ask '#9'
