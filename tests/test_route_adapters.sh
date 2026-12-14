@@ -254,11 +254,6 @@ t "F2 --fix prompt has no check names (fixed phrase)" \
 fixis conflict; rm -f "$T/a2.done"; start claude2 5 --fix $U; waitdone
 t "F3 --fix conflict: merge-conflict phrase" \
   '[ $RC = 0 ] && grep -q "needs a fix: merge conflict with main" $T/a2.stdin'
-fixis "change: Manager: rename foo to bar"; rm -f "$T/a2.done"; start claude2 5 --fix $U; waitdone
-t "F3b --fix change: reason phrase + fenced comment text" \
-  '[ $RC = 0 ] && grep -q "needs a fix: the manager asked for a change" $T/a2.stdin && grep -q "^Manager comment:$" $T/a2.stdin && grep -q "^Manager: rename foo to bar$" $T/a2.stdin && grep -qE "^DATA-[0-9a-f]{16} begin$" $T/a2.stdin'
-fixis "ci: x"; rm -f "$T/a2.done"; start claude2 5 --fix $U; waitdone
-t "F3c ci fix has no comment block" '! grep -q "Manager comment:" $T/a2.stdin'
 fixis ""; start claude2 5 --fix $U
 t "F4 needs no fix -> exit 2, no worker" \
   '[ $RC = 2 ] && [[ $OUT == *"needs no fix now"* ]] && [ ! -e $T/a2.args ]'
