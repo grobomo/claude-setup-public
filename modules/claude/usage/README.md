@@ -6,7 +6,9 @@ See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
   logs the limits (rate_limits from Claude Code, subscribers only) to
   ~/.local/state/claude-setup/usage-limits.csv, max every 10 min.
 - `report-claude-usage.py`: hourly; tokens per day from the session
-  logs + weekly % -> wiki/usage.md and usage-chart.svg; one GitHub
+  logs + weekly % -> usage.md and usage-chart.svg in the PRIVATE
+  wiki (~/claude-setup-private/wiki), not the live git tree, so
+  deploy-main never sees local edits (#391); one GitHub
   comment when the weekly % passes 50, 75, 90 (once per week window).
   Also hand-overs per day (#78) from the secretary queue
   (SECRETARY_DB, default ~/.local/state/claude-setup/secretary.db):

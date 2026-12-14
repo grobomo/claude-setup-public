@@ -151,7 +151,6 @@ Plans
 - [Claude usage: see it, reduce it](plans/claude-usage.md) -- #72
 - [Comms web app (phone todo list for issues)](plans/comms-web-app.md) -- #74
 - [Lessons archive (lessons that no longer apply)](lessons-archive.md)
-- [Claude usage page (daily, auto-generated)](usage.md)
 - [Module layout (draft)](plans/modules.md)
 - [Install prerequisites script](plans/install-prereqs.md)
 - [Backup and disaster recovery](plans/backup-and-recovery.md)
