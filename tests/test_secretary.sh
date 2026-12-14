@@ -218,6 +218,8 @@ $S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" >/dev/null
 $S add-local focus "Focus #9 now" "the user tapped Focus" >/dev/null
 out=$($S next)
 check "22h focus (#282) jumps the queue as P0, before the older chat" '[[ "$out" == "ITEM "*"P0"*"Focus #9 now"* ]]'
+$S add-local alert "Queued card #5 has no worker-ok" "body" | grep -q "alert queued"
+check "22i add-local accepts kind alert (#338)" '[ $? = 0 ] && ! $S add-local nosuch t b >/dev/null 2>&1'
 
 # Local review items (6-hourly timer), in a separate queue file.
 export SECRETARY_DB=$T/review.db

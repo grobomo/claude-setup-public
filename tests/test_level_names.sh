@@ -16,10 +16,10 @@ HIST="$HIST|^wiki/glossary\.md:|^tests/test_level_names\.sh:"
 # Index lines that point old names to new ones.
 IDX='^wiki/README\.md:[0-9]+:(.*L1 = now L2|Levels: )'
 # Not the old meaning: ids (L1=, $L1, L1_X, l1-x), test IDs
-# (check "L1 ...", ok L1, heredoc L1), CIS L1, receptionist,
+# (check or chk "L1 ...", ok L1, heredoc L1), CIS L1, receptionist,
 # and old-marker readers tagged #267.
 NOTOLD='CIS (Server )?L1|receptionist|\[L1\] [Bb]rief.*#267'
-NOTOLD="$NOTOLD|(check|ok|t) \"?L1 |<<'L1'|:L1\$"
+NOTOLD="$NOTOLD|(check|chk|ok|t) \"?L1 |<<'L1'|:L1\$"
 # Strip identifiers first, then look for a bare word L1.
 bad=$(grep -rIn -w L1 modules tools tests wiki .github |
   grep -vE "$HIST" | grep -vE "$IDX" | grep -vE "$NOTOLD" |

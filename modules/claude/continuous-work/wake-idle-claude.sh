@@ -27,6 +27,9 @@
 # MERGE_SWEEP_ENABLED (1: run MERGE_CMD, default tools/route-merge-green-prs,
 # after the router: merges green worker PRs while I am down, #324). Off
 # unless set.
+# QUEUE_CHECK_ENABLED (1: run QUEUE_CMD, default tools/check-queued-cards,
+# after the merge sweep: alerts on Queued cards no worker can take, moves
+# merged ones to Verify, #338). Off unless set.
 # WORK_SESSION unset = the session where Claude runs (default work).
 set -u
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -144,6 +147,11 @@ fi
 if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ]; then
   MC=${MERGE_CMD-$P/tools/route-merge-green-prs}
   timeout 300 "$MC" >> "$LOG" 2>&1 || log "merge sweep failed (rc $?)"
+fi
+# Queue check (#338): cards nobody can take; merged cards to Verify.
+if [ "${QUEUE_CHECK_ENABLED:-}" = 1 ]; then
+  QC=${QUEUE_CMD-$P/tools/check-queued-cards}
+  timeout 300 "$QC" >> "$LOG" 2>&1 || log "queue check failed (rc $?)"
 fi
 [ -f "$IDLE" ] || exit 0
 tm has-session -t "$S" 2>/dev/null || exit 0
