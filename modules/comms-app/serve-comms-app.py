@@ -255,6 +255,29 @@ def picture(name):
     return IMG_CACHE[name]
 
 
+# #252: md reader. A GitHub link to a .md file opens in a popup; the
+# server reads the file with gh (private repos too). Only owners of a
+# repo this app is set up for (COMMS_REPO, SKETCH_REPO, APPROVE_REPOS),
+# so the app is not a reader for every repo the gh login can see. No
+# path segment may start with "." (no "..", no hidden dirs).
+SEG = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*"
+MD_PATH = re.compile(rf"({SEG})/({SEG})/({SEG})/((?:{SEG}/){{0,20}}{SEG}\.md)")
+MD_OWNERS = {r.split("/")[0].lower() for r in [REPO, SKETCH_REPO, *APPROVE_REPOS] if "/" in r}
+
+
+def md_file(rest):
+    """#252: text of OWNER/REPO/REF/PATH.md, or None (not allowed, not
+    a file, or over the contents API's 1 MB base64 limit)."""
+    m = MD_PATH.fullmatch(rest)
+    if not m or m.group(1).lower() not in MD_OWNERS:
+        return None
+    owner, repo, ref, path = m.groups()
+    d = gh(f"repos/{owner}/{repo}/contents/{path}?ref={ref}")
+    if not isinstance(d, dict) or d.get("encoding") != "base64":
+        return None
+    return base64.b64decode(d["content"]).decode("utf-8", "replace")
+
+
 def gh_put_json(path, data):
     """PUT with the JSON body on stdin: a base64 image is far over Linux's
     128 KiB limit for ONE command-line argument (MAX_ARG_STRLEN)."""
@@ -2572,7 +2595,7 @@ function links(s){var f=document.createDocumentFragment(),i=0,m,
   if(g){var im=el("img","thumb");im.alt="picture";im.src="api/img/"+g[1];a.textContent="";a.appendChild(im);im.onclick=function(e){e.preventDefault();e.stopPropagation();bigpic(this.src)};
    im.onerror=(function(a,t){return function(){a.textContent=t}})(a,m[0])}
   if(m[2]&&!m[1]){a.href="#";a.onclick=(function(n){return function(e){e.preventDefault();if(n==cur){open_(n);return}if(!$("modal").hidden)BACK.push([cur,$("title").textContent.replace(/^#\d+ /,"")]);open_(n,"")}})(+m[2])}
-  else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener";if(!m[2]&&!g)linkmenu(a,m[0])}
+  else{a.href=m[2]?"https://github.com/"+m[1]+"/issues/"+m[2]:m[0];a.target="_blank";a.rel="noopener";if(!m[2]&&!g&&!mdlink(a,m[0]))linkmenu(a,m[0])}
   f.appendChild(a);i=re.lastIndex}
  f.appendChild(document.createTextNode(s.slice(i)));return f}
 // #124: scrolled to the top -> 10 earlier messages; KEEPB keeps the
@@ -3241,8 +3264,55 @@ function lookup(a,u){var b=lkel("div","lookup","Summarizing... (up to 2 min)");a
  .then(function(){LK=0;clearTimeout(k)})}
 """
 CSS += ".lookup{white-space:pre-wrap;overflow-wrap:anywhere;margin:.3em 0;padding:.5em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:var(--fg);font-style:normal}.lmenu{display:inline-flex}.lmenu button{min-height:44px;min-width:64px;font:inherit}"
+# #252: md reader. A GitHub link to a .md file (in a comment, or in a
+# file shown here) opens in a near full-screen popup, like the picture
+# viewer; the server reads the file (api/md). Minimal markdown: code
+# fences, headings, lists, quotes, tables as plain text, links, `code`
+# and **bold**. DOM nodes only, never innerHTML: file text cannot
+# inject HTML. Relative links resolve in the same repo and ref.
+MD_JS = r"""var MDRE=/^https:\/\/github\.com\/([\w-][\w.-]*\/[\w-][\w.-]*)\/blob\/([\w-][\w.-]*)\/((?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.md)(?:#[\w-]*)?$/;
+function mdlink(a,u){var g=MDRE.exec(u);if(!g)return false;a.removeAttribute("target");
+ a.onclick=function(e){e.preventDefault();e.stopPropagation();mdview(g[1],g[2],g[3],u)};return true}
+function mdview(repo,ref,path,u){var o=document.getElementById("mdview");if(o)o.remove();
+ var v=el("div"),h=el("div","mdhead"),b=el("div","mdbody","Loading..."),x=el("button","","x"),gl=el("a","","GitHub");
+ v.id="mdview";v.setAttribute("role","dialog");v.setAttribute("aria-label",path);
+ x.title="Close";x.setAttribute("aria-label","Close");x.onclick=function(){v.remove()};
+ gl.href=u;gl.target="_blank";gl.rel="noopener";
+ h.appendChild(el("b","",path.split("/").pop()));h.appendChild(gl);h.appendChild(x);v.appendChild(h);v.appendChild(b);
+ v.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("a");if(t&&t.getAttribute("href")=="#")v.remove()});// #N opens the issue: close
+ document.body.appendChild(v);
+ fetch("api/md/"+repo+"/"+ref+"/"+path).then(function(r){if(!r.ok)throw r.status;return r.json()})
+ .then(function(d){b.textContent="";b.appendChild(mdrender(d.text,{repo:repo,ref:ref,dir:path.replace(/[^\/]*$/,"")}));b.scrollTop=0})
+ .catch(function(s){b.textContent="Could not load this file ("+s+"). Tap GitHub above to open it there."})}
+function mdrender(t,c){var f=document.createDocumentFragment(),L=t.replace(/\r/g,"").split("\n"),i,p=null,ul=null,m,q;
+ function end(){p=null;ul=null}
+ for(i=0;i<L.length;i++){var s=L[i];
+  if(/^\s*```/.test(s)){end();var pre=el("pre");q=[];for(i++;i<L.length&&!/^\s*```/.test(L[i]);i++)q.push(L[i]);pre.textContent=q.join("\n");f.appendChild(pre);continue}
+  if(!s.trim()){end();continue}
+  if((m=/^(#{1,6})\s+(.*)$/.exec(s))){end();var hh=el("h"+Math.min(6,m[1].length+1));hh.appendChild(mdinline(m[2].replace(/\s+#+\s*$/,""),c));f.appendChild(hh);continue}
+  if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(s)){end();f.appendChild(el("hr"));continue}
+  if(/^\s*\|/.test(s)){end();var tp=el("pre","mdtable");q=[];for(;i<L.length&&/^\s*\|/.test(L[i]);i++)q.push(L[i].trim());i--;tp.textContent=q.join("\n");f.appendChild(tp);continue}
+  if((m=/^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(s))){if(!ul){ul=el(/\d/.test(m[2])?"ol":"ul");f.appendChild(ul)}var li=el("li",m[1].length>=2?"mdsub":"");li.appendChild(mdinline(m[3],c));ul.appendChild(li);p=li;continue}
+  if((m=/^\s*>\s?(.*)$/.exec(s))){if(!p||p.tagName!="BLOCKQUOTE"){end();p=el("blockquote");f.appendChild(p)}else p.appendChild(document.createTextNode(" "));p.appendChild(mdinline(m[1],c));continue}
+  if(!p){p=el("p");f.appendChild(p)}else p.appendChild(document.createTextNode(" "));p.appendChild(mdinline(s.trim(),c))}
+ return f}
+function mdinline(s,c){var f=document.createDocumentFragment(),re=/!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|`([^`]+)`|\*\*([^*]+)\*\*/g,i=0,m;
+ while((m=re.exec(s))){f.appendChild(links(s.slice(i,m.index)));
+  if(m[3]!=null)f.appendChild(el("code","",m[3]));
+  else if(m[4]!=null)f.appendChild(el("b","",m[4]));
+  else{var u=mdurl(m[2],c),a=el("a","",m[1]||m[2]);if(u){a.href=u;a.target="_blank";a.rel="noopener";mdlink(a,u)}f.appendChild(a)}
+  i=re.lastIndex}
+ f.appendChild(links(s.slice(i)));return f}
+// Absolute http(s) as is; relative -> GitHub blob URL in the same
+// repo and ref; any other scheme (javascript:, data:) -> no link.
+function mdurl(u,c){if(/^https?:\/\//.test(u))return u;if(/^[a-z][\w+.-]*:/i.test(u)||u[0]=="#")return "";
+ var k=u.replace(/[?#].*$/,""),h=(u.match(/#.*$/)||[""])[0],o=[];
+ (k[0]=="/"?"":c.dir).split("/").concat(k.split("/")).forEach(function(x){if(x=="..")o.pop();else if(x&&x!=".")o.push(x)});
+ return "https://github.com/"+c.repo+"/blob/"+c.ref+"/"+o.join("/")+h}
+"""
+CSS += "#mdview{position:fixed;top:calc(.4em + env(safe-area-inset-top));left:.4em;right:.4em;bottom:.4em;z-index:13;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:0 2px 10px var(--shadow-lg);display:flex;flex-direction:column}.mdhead{display:flex;align-items:center;gap:.4em;padding:.2em .5em;border-bottom:1px solid var(--line)}.mdhead b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mdhead a{min-height:44px;display:flex;align-items:center;padding:0 .4em;color:var(--link)}.mdhead button{min-width:44px;min-height:44px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s);font-size:var(--fs-l)}.mdbody{flex:1;overflow:auto;padding:.4em .8em 1em;overflow-wrap:anywhere}.mdbody pre{overflow-x:auto;overflow-wrap:normal;padding:.5em;border:1px solid var(--line);border-radius:var(--r-s);font-size:var(--fs-s)}.mdbody h2,.mdbody h3{font-size:var(--fs-xl)}.mdbody h4,.mdbody h5,.mdbody h6{font-size:var(--fs-l)}.mdbody .mdsub{margin-left:1.2em}.mdbody blockquote{margin:.4em 0;padding-left:.7em;border-left:3px solid var(--line);color:var(--muted)}"
 # At the end, inside each IIFE: the page's own start stays first.
-JS = JS[:JS.rindex("})();")] + ";\n" + LINK_JS + JS[JS.rindex("})();"):]
+JS = JS[:JS.rindex("})();")] + ";\n" + LINK_JS + MD_JS + JS[JS.rindex("})();"):]
 CHAT_JS = CHAT_JS[:CHAT_JS.rindex("})();")] + ";\n" + LINK_JS + CHAT_JS[CHAT_JS.rindex("})();"):]
 
 
@@ -3339,6 +3409,11 @@ class H(http.server.BaseHTTPRequestHandler):
                 if b is None:
                     return self.out(404, "not found", "text/plain")
                 return self.out(200, b, "image/png" if p.endswith(".png") else "image/jpeg")
+            if p.startswith("/api/md/"):  # #252
+                t = md_file(p[len("/api/md/"):])
+                if t is None:
+                    return self.out(404, '{"error":"not found"}')
+                return self.out(200, json.dumps({"text": t}))
             m = re.fullmatch(r"/api/issue/(\d+)", p)
             if m:
                 k = re.search(r"[?&]show=(\d{1,4})(&|$)", self.path)

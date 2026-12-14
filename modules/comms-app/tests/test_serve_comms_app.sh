@@ -835,6 +835,12 @@ check "TH1 picture route returns bytes as image/png (#125)" '[ "$out" = "Content
 out=""; for b in "images/..%2F..%2Fx.png" "images/a.gif" "other/a.png" "images/a/b.png" "images/a.png.txt"; do out="$out$(curl -s -o /dev/null -w "%{http_code}" "$U/api/img/$b") "; done
 check "TH2 bad picture names -> 404 (#125)" '[ "$out" = "404 404 404 404 404 " ]'
 check "TH3 links() turns picture links into thumbnails; CSP allows self images (#125)" 'J=$(curl -s $U/app.js); H=$(curl -s -D- -o /dev/null $U/); [[ "$J" == *"var IMGRE="* && "$J" == *"im.src=\"api/img/\"+g[1]"* && "$J" == *"im.onerror="* && "$H" == *"img-src '"'"'self'"'"'"* ]]'
+# #252: md reader route: allowed owner -> text; others -> 404
+out=$(curl -s "$U/api/md/o/docs/main/wiki/a.md" | python3 -c "import json,sys; print(json.load(sys.stdin)['text'].splitlines()[0])")
+check "MD1 md file from an allowed owner returns its text (#252)" '[ "$out" = "# Title A" ]'
+: > "$T/calls"; out=""; for b in "z/docs/main/wiki/a.md" "o/docs/main/wiki/../a.md" "o/docs/main/.git/a.md" "o/docs/main/wiki/a.txt" "o/docs/main/a%2F..%2Fb.md" "o/docs/main/wiki/dir.md" "o/docs/main/wiki/none.md"; do out="$out$(curl -s --path-as-is -o /dev/null -w "%{http_code}" "$U/api/md/$b") "; done
+check "MD2 other owner, dot segments, non-.md, encoded, directory -> 404, missing -> 502; GitHub asked only for the last two (#252)" '[ "$out" = "404 404 404 404 404 404 502 " ] && [ "$(grep -c docs "$T/calls")" = 2 ]'
+check "MD3 GitHub .md links open the reader; DOM only, other schemes no link (#252)" 'J=$(curl -s $U/app.js); [[ "$J" == *"!mdlink(a,m[0]))linkmenu(a,m[0])"* && "$J" == *"fetch(\"api/md/\"+repo"* && "$J" == *"if(/^[a-z][\w+.-]*:/i.test(u)||u[0]==\"#\")return \"\""* ]] && ! sed -n "/^var MDRE=/,/^\/\/ Absolute/p" <<<"$J" | grep -q innerHTML'
 curl -s "$U/api/approvals" >/dev/null; curl -s "$U/api/approvals" >/dev/null; a0=$(grep -c "actions/runs" "$T/calls"); curl -s "$U/api/approvals" >/dev/null; curl -s "$U/api/approvals" >/dev/null; a1=$(grep -c "actions/runs" "$T/calls")
 check "LE9 reopening from the list resets paging (#124)" 'J=$(curl -s "$U/app.js"); [[ "$J" == *"if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}"* ]]'
 check "LV1 approvals cached: repeat calls within 20 s read GitHub 0 more times (#126)" '[ "$a1" = "$a0" ]'
