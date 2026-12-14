@@ -894,6 +894,8 @@ reset; cards "$(card 5 Queued 1 "$W")"; ROUTE_WORKERS="claude5" r
 chk "HX3 no hint: no-pass worker may take the card" '[[ $LOG == *"start claude5 5"* ]]'
 reset; echo fail >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")"; ROUTE_WORKERS="claude5" r
 chk "HX4 hint lookup fails: fail closed, card waits" '[[ $LOG != *start* ]]'
+reset; cards "$(card 5 Queued 1 "$W")"; ROUTE_HINT_CMD=/nonexistent/x ROUTE_WORKERS="claude5" r
+chk "HX4b hint command missing: fail closed, card waits" '[[ $LOG != *start* && $OUT == *"hinted (unknown)"* ]]'
 reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")"; r
 chk "HX5 pass worker: no hint lookup at all, starts" '[[ $LOG == *"start claude2 5"* && $LOG != *"hint --hint"* ]]'
 reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")"
