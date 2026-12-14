@@ -1423,6 +1423,38 @@ def shots(page, mode):
     page.wait_for_selector("#modal", state="visible", timeout=5000)
     page.wait_for_selector(f"#title >> text=/^{want} /")
     snap("20b-activity-link-opens-issue")
+    # #283: older rows load when the end is reached: the first page
+    # is 50, scrolling adds rows, none twice, and it ends. take-
+    # screenshots.sh seeded 130 lines (issue numbers 1000..1129).
+    page.goto(base + "/activity")
+    rows = lambda: page.locator("#atab tr").count() - 1
+    if rows() != 50:
+        fail(f"#283 first page has {rows()} rows, want 50")
+    snap("20c-activity-first-page")
+    # one scroll to the end loads one page; scroll again until the end
+    # (no wait_for_function: CSP0 forbids it)
+    page.locator("#aend").scroll_into_view_if_needed()
+    page.wait_for_selector("#atab tr >> nth=51", state="attached")
+    snap("20c2-activity-more-rows")
+    for _ in range(20):
+        if page.inner_text("#aend") == "End of log":
+            break
+        page.locator("#aend").scroll_into_view_if_needed()
+        page.wait_for_timeout(400)
+    snap("20d-activity-end-of-log")
+    total = page.evaluate("""async()=>{let n=0,b=null;for(;;){
+      let d=await (await fetch('api/activity'+(b===null?'':'?before='+b))).json();
+      n+=d.rows.length;if(d.next===null)return n;b=d.next}}""")
+    if rows() != total or total < 130:
+        fail(f"#283 table has {rows()} rows, server has {total}")
+    seen = page.eval_on_selector_all("#atab a", "e=>e.map(a=>a.textContent)")
+    big = [x for x in seen if x.startswith("#1") and len(x) == 5 and int(x[1:]) >= 1000]
+    if len(big) != 130 or len(set(big)) != 130:
+        fail(f"#283 seeded rows: {len(big)} shown, {len(set(big))} distinct, want 130")
+    if page.inner_text("#aend") != "End of log":
+        fail("#283 no end-of-log line")
+    if page.evaluate("document.documentElement.scrollWidth") > 390:
+        fail("#283 activity page wider than the phone")
 
 def snap_page(page, name):
     page.wait_for_timeout(400)

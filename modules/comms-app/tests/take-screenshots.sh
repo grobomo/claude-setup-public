@@ -21,6 +21,9 @@ printf '{"name":"claude","time":%s,"text":"Running the full test suite for the c
 printf '{"time":%s,"task":"#255 static"}' "$(date +%s)" > "$T/st/status/claude.task"
 # #234: 120 old recents (named in chat) so the scroll reaches the 100 cap
 python3 -c 'import json,sys; json.dump([{"n": n, "kind": "discussed", "at": 1, "title": "old %d" % n} for n in range(200, 320)], open(sys.argv[1], "w"))' "$T/st/recent-issues.json"
+# #283: 130 old activity lines (issues 1000..1129) so the log pages
+python3 -c 'import json,sys,time; t=int(time.time())-5000; print("".join(json.dumps({"t": t+i, "who": "user1", "ip": "127.0.0.1", "action": "comment", "n": 1000+i})+"\n" for i in range(130)), end="")' > "$T/st/app-audit.jsonl"
+chmod 600 "$T/st/app-audit.jsonl"
 # #233: sent replies for the Updates feed: #2 and #6 ask (needs
 # you), #8 two replies (ready to test), #1 shipped, #5 fyi.
 python3 - "$T/st" <<'PY'
