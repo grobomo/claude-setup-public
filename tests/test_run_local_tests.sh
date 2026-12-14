@@ -1,5 +1,6 @@
 #!/bin/bash
 # Tests for tools/run-local-tests (#287): path -> test mapping, exit codes.
+# shellcheck disable=SC2016  # check() evals single-quoted tests on purpose
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 RT=${RT:-$D/tools/run-local-tests}
