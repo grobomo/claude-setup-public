@@ -661,8 +661,19 @@ echo '[{"state":"OPEN","url":"u/pull/9","head":"h2","fix":"","changes":false}]' 
 rm -rf "$T/proc/431"; r; r
 chk "H16 worker pushed after it -> listed again" '[ "$(rv)" = "31:u/pull/9:True" ]'
 echo '[{"state":"OPEN","url":"u/pull/9","head":"h2","fix":"","changes":true}]' >"$T/prs/31"
-sql "update fixes set n=2"; : >"$T/log"; r
+sql "update fixes set n=2,head='h2'"; : >"$T/log"; r
 chk "H17 change asked, budget used -> note, listed, no start" '[[ $LOG != *start* && $LOG == *"after 2 fix runs: change asked"* ]] && [ "$(rv)" = "31:u/pull/9:True" ]'
+# #374: budget used, worker pushed h2 after the last run, manager
+# then asks on h2 -> ONE extra run; never a second extra
+sql "update fixes set head='h1',noted=1"; : >"$T/log"; r
+chk "H17b new ask on new head, budget used -> extra run" '[[ $LOG == *"start claude2 31 --fix u/pull/9"* && $OUT == *"extra"* ]] && [ "$(fx)" = "3:0:h2" ]'
+rm -rf "$T/proc/431"; r; : >"$T/log"
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h3","fix":"","changes":true}]' >"$T/prs/31"; r
+chk "H17c extra used -> no second extra, note, listed" '[[ $LOG != *start* && $LOG == *"after 3 fix runs"* ]] && [ "$(rv)" = "31:u/pull/9:True" ]'
+reset; cards "$(card 31 Queued 1 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":"ci: lint"}]' >"$T/prs/31"; r
+sql "insert or replace into fixes(pr,card,n,noted,last,head) values('u/pull/9',31,2,1,0,'h0')"; : >"$T/log"; r
+chk "H17d red PR, budget used, new head -> no extra" '[[ $LOG != *start* ]] && [ "$(rv)" = "31:u/pull/9:True" ]'
 reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","head":"h2","fix":"","changes":false}]' >"$T/prs/31"; r; rm -rf "$T/proc/431"; r; : >"$T/log"; r
 chk "H18 no change asked, green -> no fix run" '[[ $LOG != *start* ]] && [ "$(rv)" = "31:u/pull/9:True" ]'
