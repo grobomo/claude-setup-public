@@ -516,7 +516,7 @@ class Board:
         if not text.lower().startswith("how to test"):
             text = f"How to test #{number}:\n{text}"
         if ASK not in text:
-            text += f"\n\nReply when done. {TEST_ASK}"
+            text += f"\n\nTap ok if it works, problem if not. {TEST_ASK}"
         secretary_say(number, text, "the test steps (nothing moved)")
 
     def block(self, number, why):

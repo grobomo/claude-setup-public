@@ -11,3 +11,6 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-13 fix runs: append-only files on conflict
 - Wrong: a conflict in wiki/lessons.md kept one side only.
 - Rule: in append-only files keep both sides and the blank line between entries.
+## 2026-12-14 mutation checks: fixed /tmp backup name
+- Wrong: `cp file /tmp/x.bak` for a mutation check; the name belonged to another worker, the cp failed and the restore copied their file over mine (lessons 249, 312, 363, 402, 409, 412, 428).
+- Rule: `d=$(mktemp -d)`; back up into `$d`; or restore with `git checkout -- FILE`.
