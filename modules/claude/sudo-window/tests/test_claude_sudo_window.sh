@@ -41,6 +41,11 @@ check "0 installer: root copies + gsu commands linked" '[ $rc -eq 0 ] && [ "$(st
 
 out=$(SUDO_USER=$U $B install 2>&1); rc=$?
 check "1 install: boot cleanup enabled, user recorded" '[ $rc -eq 0 ] && systemctl is-enabled -q claude-sudo-window-cleanup.service && grep -qx "USER=$U" /etc/claude-sudo-window.conf'
+# #372: the audit scans / for new setuid files. On a fresh CI VM the
+# first scan reads a cold disk (big toolcache): 80-100 s, so the first
+# grant in a part could pass the driver's 150 s limit. Warm it once.
+s0=$(date +%s); nice find / -xdev -type f -perm -4000 > /dev/null 2>&1
+echo "    disk cache warmed for the audit in $(( $(date +%s) - s0 )) s"
 
 if want window; then
 out=$(as sudo -n true 2>&1); rc=$?
@@ -194,6 +199,8 @@ fi  # part steps
 if want more; then
 # v11 (#107): gsu-ask steps get typed answers (a pty types like a person)
 DRV="timeout 150 python3 $HERE/tests/drive-pty.py"
+out=$(timeout 3 python3 "$HERE/tests/drive-pty.py" -- sh -c 'echo early-out; sleep 30' 2>&1); rc=$?
+check "42t driver killed by timeout: output still shown (#372)" '[ $rc -eq 124 ] && [[ "$out" == *early-out* ]]'
 printf '%s\n' '#!/bin/sh' "printf 'Name? '; read -r n; echo \"hi-\$n\"" "stty -echo; printf 'Pass? '; read -r p; stty echo; echo" '[ "$p" = PW-77 ] && echo pass-ok' > /tmp/csw-ask.sh
 plan '$ gsu-ask sh /tmp/csw-ask.sh\n$ gsu-run touch /etc/csw-after\n'
 out=$($DRV "Type yes" yes "Name?" bob "Pass?" PW-77 -- $B grant 1 2>&1); rc=$?; L=$(LD)
