@@ -9,7 +9,8 @@ receptionist itself (it reads this file) and for the user (#117).
 - Tools: read and search files only (Read, Grep, Glob). No shell,
   no web, no GitHub, no editing.
 - Files it can read: `wiki/` (this wiki), `issues.md` (board
-  snapshot), `recent.md` (its last 10 chat turns, the latest
+  snapshot), `recent.md` (its last 10 chat turns, one line per
+  Claude: task and step or "idle since HH:MM" (#270), the latest
   comments on active cards, and the comments of up to 5 issues
   named as #N in the question or this chat's last 3 questions,
   #135).
