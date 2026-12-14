@@ -1192,6 +1192,37 @@ check "LK4 daily cap (2): third call 429, summarizer ran twice" '[ "${out##* }" 
 J=$(curl -s $U/app.js); CJ=$(curl -s $U/chat.js)
 check "LK5 both pages: data-sum=1, menu code in app.js and chat.js" '[[ "$(curl -s "$U/")" == *"data-sum=\"1\""* && "$(curl -s "$U/chat")" == *"data-sum=\"1\""* && "$J" == *"linkmenu(a,m[0])"* && "$CJ" == *"linkmenu(a,m[0])"* && "$J" == *"function lookup(a,u)"* ]]'
 check "LK6 receptionist chat log untouched by lookups" '[ "$(wc -l < "$T/st/receptionist-chats.jsonl" 2>/dev/null || echo 0)" = "$R0" ]'
+# #243: pictures in the chat
+pj() { python3 -c "
+import base64,json,sys
+n,sz,tok=int(sys.argv[1]),int(sys.argv[2]),sys.argv[3]
+b=base64.b64encode(b'\x89PNG\r\n\x1a\n'+b'x'*(sz-8)).decode()
+print(json.dumps({'text':sys.argv[4],'pngs':[b]*n,'token':tok}))" "$@"; }
+chp() { pj "$@" | curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d @- $U/api/chat; }
+CP=$T/st/chat-pics; rm -f "$CL_ARGS"
+out=$(chp 2 5000 wrong hi)
+check "CP1 pictures, wrong token: 403, no file, Claude not run" '[ "${out##*$'"'"'\n'"'"'}" = 403 ] && [ ! -e "$CL_ARGS" ] && [ ! -e "$CP" ]'
+out=$(chp 5 950000 "$TOK" "look")
+check "CP2 5 pictures of 950 KB: 200; prompt has their absolute paths; max-turns 6+5" 'python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; p=a[a.index(\"-p\")+1]; assert p.count(sys.argv[2]+\"/pics/chat-\")==5 and \"attached 5 picture(s)\" in p and a[a.index(\"--max-turns\")+1]==\"11\"" "$CL_ARGS" "$T/rec" && [ "${out##*$'"'"'\n'"'"'}" = 200 ]'
+check "CP3 stored 0600 in a 0700 folder; per-turn copy removed after the turn" '[ "$(stat -c %a "$CP")" = 700 ] && [ "$(ls $CP | wc -l)" = 5 ] && [ "$(stat -c %a $CP/* | sort -u)" = 600 ] && [ ! -e "$T/rec/pics" ]'
+check "CP4 log has pic names, no base64" 'python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readlines()[-1]); assert len(d[\"pics\"])==5 and all(x.startswith(\"chat-\") for x in d[\"pics\"]) and len(json.dumps(d))<2000" "$T/st/receptionist-chats.jsonl"'
+out=$(chp 1 1000001 "$TOK" "big")
+check "CP5 one byte over 1 MB: 413" '[ "${out##*$'"'"'\n'"'"'}" = 413 ]'
+out=$(chp 6 5000 "$TOK" "six")
+check "CP6 6 pictures: 400" '[ "${out##*$'"'"'\n'"'"'}" = 400 ] && [[ "$out" == *"max 5"* ]]'
+out=$(pj 1 100 "$TOK" "x" | sed 's/"pngs": \["/"pngs": ["AAAA/' | curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d @- $U/api/chat)
+check "CP7 not a picture: 400" '[ "${out##*$'"'"'\n'"'"'}" = 400 ]'
+out=$(python3 -c "
+import json,sys
+print(json.dumps({'text':'','pngs':[],'token':sys.argv[1]}))" "$TOK" | curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d @- $U/api/chat)
+check "CP8 no text and no picture: 400" '[ "${out##*$'"'"'\n'"'"'}" = 400 ]'
+out=$(chp 1 5000 "$TOK" "")
+check "CP9 picture only: sent as (picture)" '[ "${out##*$'"'"'\n'"'"'}" = 200 ] && python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readlines()[-1]); assert d[\"q\"]==\"(picture)\"" "$T/st/receptionist-chats.jsonl"'
+touch -d "8 days ago" "$CP"/$(ls $CP | head -1); OLD=$(ls -t $CP | tail -1)
+chp 1 5000 "$TOK" "purge" >/dev/null
+check "CP10 file older than 7 days purged, fresh ones kept" '[ ! -e "$CP/$OLD" ] && [ "$(ls $CP | wc -l)" -ge 5 ]'
+H=$(curl -s $U/api/chat/history/11111111-2222-3333-4444-555555555555)
+check "CP11 history says how many pictures; chat.js shows them" '[[ "$H" == *"\"pics\": 5"* ]] && curl -s $U/chat.js | grep -q "picture\"+(x.t.pics>1" && curl -s $U/chat | grep -q "id=\"cpic\""'
 NL=$'\n'
 check "LK7 injected code starts a new statement (CI: \"})var\" broke app.js)" '[[ "$J" == *";${NL}var LK=0"* && "$CJ" == *";${NL}var LK=0"* && "$J" != *"})var LK"* ]]'
 
