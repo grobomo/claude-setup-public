@@ -17,6 +17,9 @@ if "POST" in a:
     with open(os.environ["POSTS"], "a") as f:
         f.write(path + " " + body.replace("\n", "|") + "\n")
     print("{}"); sys.exit(0)
+c = os.environ.get("COMMENTS")
+if c and os.path.exists(c) and any("/comments" in x for x in a):
+    print(open(c).read()); sys.exit(0)
 print("[]")
 G
 chmod +x "$T/gh"
@@ -173,5 +176,18 @@ item k6 53 yes 2099-01-01T00:00:00Z
 $S say '#53' 'Deployed.' >/dev/null 2>&1
 $S say '#53' 'Roll back? <!-- ask: keep|roll back -->' >/dev/null 2>&1
 check "Q5 ask -> answer -> note -> ask: buttons shown (#272)" '[ "$(rows 53 o/r)" = 3 ] && [ "$(pickq 53)" = "question keep|roll back" ]'
+# #389: the user's reply is on GitHub but not polled into items yet:
+# say --no-ask must post, not "would hide open question"
+export COMMENTS=$T/comments.json
+$S say '#60' 'Later or now? <!-- ask: later|now -->' >/dev/null 2>&1
+echo '[]' > "$COMMENTS"
+out=$($S say --no-ask '#60' 'Note, no question.' 2>&1); rc=$?
+check "Q6 ask, no reply anywhere: still refused (#389)" '[ $rc -eq 2 ] && [ "$(rows 60 o/r)" = 1 ]'
+echo '[{"body":"[claude] bot","author_association":"OWNER","created_at":"2099-01-01T00:00:00Z"},{"body":"Later","author_association":"NONE","created_at":"2099-01-01T00:00:00Z"},{"body":"old","author_association":"OWNER","created_at":"2000-01-01T00:00:00Z"}]' > "$COMMENTS"
+out=$($S say --no-ask '#60' 'Note, no question.' 2>&1); rc=$?
+check "Q7 only claude/outsider/old comments: refused (#389)" '[ $rc -eq 2 ] && [ "$(rows 60 o/r)" = 1 ]'
+echo '[{"body":"Later","author_association":"OWNER","created_at":"2099-01-01T00:00:00Z"}]' > "$COMMENTS"
+out=$($S say --no-ask '#60' 'Note, no question.' 2>&1); rc=$?
+check "Q8 owner replied on GitHub, not polled: posts (#389)" '[ $rc -eq 0 ] && [ "$(rows 60 o/r)" = 2 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
