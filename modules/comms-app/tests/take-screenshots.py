@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright
 # -I drops the script's folder from sys.path; add our lib/ explicitly
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(
     __file__)), "lib"))
-from issue_route import route_issue  # noqa: E402
+from issue_route import route_issue, watch_issue_requests  # noqa: E402
 
 base, out = sys.argv[1], sys.argv[2]
 errors = []
@@ -2098,6 +2098,7 @@ with sync_playwright() as p:
         ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
         page = ctx.new_page()
         page.on("pageerror", lambda e, m=mode: errors.append(f"{m}: {e}"))
+        watch_issue_requests(page)  # #378: route_issue reuses the query
         try:
             shots(page, mode)
         except Exception as e:  # a stuck step ends this mode only

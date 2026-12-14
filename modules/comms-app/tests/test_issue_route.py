@@ -8,7 +8,7 @@ Prints PASS/FAIL lines and "failed N"; exit 1 on any failure.
 import os, re, sys
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(H, "lib"))
-from issue_route import route_issue  # noqa: E402
+from issue_route import route_issue, watch_issue_requests  # noqa: E402
 
 BASE = "http://127.0.0.1:8999"
 fails = 0
@@ -39,15 +39,22 @@ class Request:  # page.request
 
 
 class Page:
-    def __init__(self, show=5, status=200):
-        self.show, self.status = show, status
+    def __init__(self, status=200):
+        self.status = status
         self.data = {"comments": [{"body": "c0"}], "total": 1}
-        self.gets, self.routes = [], []
+        self.gets, self.routes, self.listeners = [], [], []
         self.request = Request(self)
 
-    def evaluate(self, js):
-        assert js == "SHOW", js
-        return self.show
+    def evaluate(self, js):  # the real app has no SHOW global (#378)
+        raise AssertionError("helper called page.evaluate(%r)" % js)
+
+    def on(self, event, f):
+        if event == "request":
+            self.listeners.append(f)
+
+    def app_get(self, path):  # the app sends a request
+        for f in self.listeners:
+            f(type("Q", (), {"url": BASE + path})())
 
     def route(self, glob, handler):
         self.routes.append((glob, handler))
@@ -80,9 +87,20 @@ check("R1 one GET of /api/issue/2 before routing",
       p.gets == [BASE + "/api/issue/2"] and len(p.routes) == 1)
 check("R1 glob matches the unroute in take-screenshots.py",
       p.routes[0] == ("**/api/issue/2*", h))
-p15 = Page(show=15)
+p15 = Page()
+watch_issue_requests(p15)
+p15.app_get("/api/issue/2?show=15")
+p15.app_get("/api/issue/21")  # another issue does not change #2's query
 route_issue(p15, BASE, 2, add)
-check("R1 app's ?show= is kept", p15.gets == [BASE + "/api/issue/2?show=15"])
+check("R1 query of the app's last /api/issue/2 is kept",
+      p15.gets == [BASE + "/api/issue/2?show=15"])
+p5b = Page()
+watch_issue_requests(p5b)
+p5b.app_get("/api/issue/2?show=15")
+p5b.app_get("/api/issue/2")  # app reopened: back to the default
+route_issue(p5b, BASE, 2, add)
+check("R1 latest request wins (no query)",
+      p5b.gets == [BASE + "/api/issue/2"])
 
 # R2: the handler never fetches, it fulfills the edited data
 r = Route(BASE + "/api/issue/2")
