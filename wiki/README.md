@@ -292,6 +292,7 @@ How-to
 - [Self-merge a worker PR](howto/self-merge-worker-prs.md) -- the four gates, exit codes, limits (#286)
 - [Swap the live tree for a git clone](howto/swap-live-tree-to-git-clone.md) -- tools/swap-live-tree: clone, test, pause timers, swap, rollback (#288)
 - [Deploy main to the live tree](howto/deploy-main-timer.md) -- tools/deploy-main: pull, health check, roll back (#289)
+- [Draw a sketch, one shape at a time](howto/draw-a-sketch.md) -- tools/sketch-draw: add a shape, redraw all, look, repeat (#350)
 - [The three repos: where things live](howto/three-repos.md) -- read first: setup public, setup private, comms
 - [GitHub machine account for Claude](howto/set-up-claude-machine-account.md) -- phone pushes for Claude posts (#6)
 - [QuickStart: join the VPN from your phone](howto/join-the-vpn-quickstart.md) -- for invited users, placeholders (#169)
