@@ -56,7 +56,13 @@ sign host1.example.org "$(printf garbage | base64 -w0)"
 check "16 garbage CSR refused" '[ $rc = 2 ] && [ ! -s out ]'
 # CSR with a broken signature (flip one byte near the end)
 openssl req -new -key k.key -subj /CN=x -outform DER > good.der 2>/dev/null
-n=$(wc -c < good.der); head -c $((n - 1)) good.der > tam.der; printf '\001' >> tam.der
+# XOR the last byte so it always changes
+# (a fixed byte matched 1 run in 256)
+n=$(wc -c < good.der)
+b=$(tail -c 1 good.der | od -An -tu1 | tr -d ' ')
+head -c $((n - 1)) good.der > tam.der
+printf %b "\\0$(printf %03o $((b ^ 1)))" >> tam.der
+cmp -s good.der tam.der && echo "BUG: tam.der unchanged"
 sign host1.example.org "$(base64 -w0 tam.der)"
 check "17 tampered CSR refused" '[ $rc != 0 ] && [ ! -s out ]'
 # weak RSA key
