@@ -595,10 +595,10 @@ def shots(page, mode):
              "idle": ""}]})
     page.route("**/api/list*", w2); page.route("**/api/status*", st2)
     page.reload(); page.wait_for_selector("#nowl li[data-w=claude2]")
-    page.wait_for_selector("#cstat .cb[data-w=claude2]")
+    page.wait_for_selector(".cb[data-w=claude2]")
     page.wait_for_timeout(1500)  # reload "drop" ends, all rows in place
     g = page.evaluate("""['#nowl li[data-w=claude2]',
-      '#cstat .cb[data-w=claude2]','#cstat .cb[data-w=claude]',
+      '.cb[data-w=claude2]','#cstat .cb[data-w=claude]',
       '#list li:not([data-w])'].map(q=>{var e=document.querySelector(q),
       c=getComputedStyle(e);return [c.backgroundColor,c.boxShadow,
       e.textContent.slice(0,12)]})""")
@@ -1003,9 +1003,11 @@ def shots(page, mode):
     if (abs(g[0]) > 1 or abs(g[2] - g[1]) > 2 or abs(g[4] - g[3]) > 2
             or g[5] == "wide"):
         fail("#214 float on scroll down wrong: %r" % g)
-    # #251: Claude status lines stick right under the search bar.
-    if abs(g[7] - g[6]) > 2:
-        fail("#251 status lines not under search: %r" % g)
+    # #400 (was #251): status lines no longer float; working ones sit
+    # on their Now card, idle ones in plain flow in #cstat.
+    ps = page.evaluate("getComputedStyle(document.querySelector('#cstat')).position")
+    if ps == "sticky" or ps == "fixed":
+        fail("#400 status lines must not float: %r" % ps)
     page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
     page.click("#help"); page.click("#hset"); page.check("#shide"); page.click("#setclose")
     if page.evaluate("localStorage.getItem('shide')") != "on":
@@ -1021,9 +1023,6 @@ def shots(page, mode):
       document.querySelector('#cstat').getBoundingClientRect().top]""")
     if abs(g[0]) > 1 or g[1] > 0 or g[2] == "wide":
         fail("#175 scroll down wrong: %r" % g)
-    # #251: search hidden -> status lines move up under the links.
-    if abs(g[4] - g[3]) > 2:
-        fail("#251 status lines not under links: %r" % g)
     page.evaluate("scrollTo(0,1400)"); page.wait_for_timeout(300)
     g = page.evaluate("""[document.querySelector('#links').getBoundingClientRect().bottom,
       document.querySelector('#sbar').getBoundingClientRect().top,
