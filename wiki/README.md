@@ -265,6 +265,7 @@ Plans
 - [Two workers on VPS2 (#319)](plans/vps2-workers.md) -- reviewed, building step 1
 - [Office watchdog (#332)](plans/office-watchdog.md) -- reviewed; step 1 (dry-mode checker) built, [module](../modules/claude/office-watchdog/README.md)
 - [Sudo plan: install fixed audit (#279)](plans/279-sudo-audit-install-plan.md) -- written, not run
+- [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- draft
 
 Research
 - [How others run Claude from GitHub issues](research/2026-12-06-autonomous-issue-workers.md)

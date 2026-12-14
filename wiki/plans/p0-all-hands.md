@@ -1,0 +1,48 @@
+# P0 all-hands mode (#381, from #379)
+
+Status: reviewed 2026-12-14 (fresh Plan subagent, 8 changes folded in). Ready to build.
+
+## Problem
+
+Focus (#282) set a card to P0 and told the manager, but it never interrupted anyone (by design). On 2026-12-14 the user focused #370 while all 3 workers were on hour-long runs. Nothing visibly changed for about an hour (#379).
+
+The user wants "all hands on deck": tap once, everyone drops their card and works on this one until it is done.
+
+## Behaviour
+
+1. **One P0 button** in the header, beside Stop all. It replaces the per-issue Focus button, which sits too close to Send.
+2. Tap P0 and the app enters pick mode: "Tap the card to make P0" plus Cancel. Tapping a card darkens it for about 1 s and does not open it. The button then reads "P0: #N". Tapping it again offers "End P0" (confirm).
+3. Server: `POST /api/p0 {num}` (and `{end:true}`) writes STATE/P0 atomically (tmp file + rename) as JSON: card, old priority, who, when. It sets Priority P0 (reuse `set_priority`, same pattern as `focus()`), and queues a secretary item of kind `p0` (prio 0, a LOCAL kind). Only one P0 at a time: a new pick replaces the old one, and the old card gets its stored old priority back (not always P1). The app reads STATE/P0 on load, so a server restart loses nothing.
+4. Sub-issues are marked with the label `p0-of-N` (machine-readable; `tools/board cards-json` emits labels already, so the router sees it with no new field).
+5. Router, while STATE/P0 exists (read once per tick):
+   - The stop pass runs **before** the limits check, so it also runs when limits are high (stopping is cheap).
+   - The P0 card itself: if worker-ok it is routed like any card (it sorts first by priority). A worker already on it is never stopped.
+   - Each worker on any other card (not P0, not `p0-of-N`) and not released is stopped the #326 way: save-worker-wip, stop, free, and the card is moved back to Queued (`act("move", card, "Queued")`, which `free` does not do today).
+   - It hands out no new card except the P0 card and `p0-of-N` cards. A worker with STATE/P0-release/NAME gets normal cards.
+   - Review/fix runs and the green-PR merge for P0 and `p0-of-N` PRs keep going.
+   - Remote workers: not saved today ("remote: not saved"); accepted for now, they are stopped like the rest and their card goes back to Queued.
+   - A worker mid-push: save-worker-wip does a plain push afterwards, so it is safe.
+   - If P0 ends mid-tick, the next tick simply routes normally.
+   - Stale check: if the P0 card and its sub-issues have had no update for 2 h, the router raises a FLAG on the P0 card (once).
+6. Resuming: route-start checks for an existing `WORKER/CARD-*` branch on origin; if found, the prompt says "continue on branch X" instead of "branch from origin/main". Without this, a stopped card would restart from scratch.
+7. Manager, on the p0 item:
+   - Read the card. Split it into sub-issues (`tools/board add ...`, labels worker-ok + `p0-of-N`, priority P0).
+   - The router gives them to the freed workers.
+   - Coordinate: review and merge the sub-PRs; add more sub-issues as needed.
+   - **Release** workers the card cannot use: write STATE/P0-release/NAME. The router then gives that worker normal cards. Small P0s (like #370) need one worker, not three.
+   - Done: the card goes to Verify; STATE/P0 and all STATE/P0-release/* files are removed; normal routing resumes.
+8. The status lines show "P0 #N" for everyone involved. The app shows a thin red bar "All hands: #N" while P0 mode is active.
+9. Safety: STOP-ALL wins over P0. P0 never starts a run when limits are high (the existing check). A missing STATE/P0 means exactly today's behaviour.
+
+## Steps (one PR each, worker-ok, in this order)
+
+1. Router + route-start: STATE/P0 gate (behind a missing file = no change), the stop pass before the limits check, move-to-Queued on stop, `p0-of-N` filter, release files, stale FLAG, WIP-branch resume in route-start. Tests in `test_route_cards_to_workers.sh` with fake workers.
+2. Server + secretary: `/api/p0`, STATE/P0 JSON with old priority, old-P0 swap, `p0` in `LOCAL_KINDS` and the prio-0 tuple of tools/secretary. Keep `/api/focus` for now. Tests.
+3. App UI: P0 header button, pick mode, darken, label, red bar; remove the Focus button, then the `/api/focus` route and the `focus` kind in the same PR. Read wiki/ux-principles.md first. Screenshots at phone width.
+4. Manager prompt + Stop hook: the p0 item tells the manager how to split, label, release and end. Stop hook: while P0 is set, only the P0 card and `p0-of-N` cards count as next work (needs the label from step 1).
+5. Docs: README and howto; mark Focus (#282) superseded in its plan.
+
+## Decided open points
+
+- Workers drop their card at once; the WIP is saved and the next run resumes it (step 1).
+- Only the user sets P0 (not a worker FLAG).
