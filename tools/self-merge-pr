@@ -4,6 +4,8 @@
 
   tools/self-merge-pr N            # check the gates, then merge
   tools/self-merge-pr --dry-run N  # check the gates only
+  tools/self-merge-pr --owner claude2 --saved-review N
+      # the manager's merge sweep (#324, tools/route-merge-green-prs)
 
 Run it from an up-to-date main checkout. Gates, cheapest first; the
 first one that fails stops it (fail closed):
@@ -16,6 +18,11 @@ first one that fails stops it (fail closed):
    A missing checker means "not merged" (step 2, #285).
 4. Self-review: tools/review-worker-pr N says no-blocking-findings
    for this head commit.
+--owner USER (claudeN): gate 1 expects USER's branch instead of the
+   account that runs this (the manager merges for a worker).
+--saved-review: gate 4 reads the review the router already wrote
+   for this head commit (REVIEW_DIR/pr-N-HEAD12.md) and never starts
+   a new one (no model call per timer tick). None yet = exit 2.
 Then `gh pr merge --squash --match-head-commit HEAD`: a push after
 the gates were checked makes GitHub refuse the merge.
 The manager grades every merged PR afterwards (tools/grade-worker-pr).
@@ -23,7 +30,8 @@ The manager grades every merged PR afterwards (tools/grade-worker-pr).
 Output: "gate NAME: ok" per gate passed, then "merged: PR N" or
 "not merged: REASON". Exit: 0 merged (or dry run passed), 1 a gate
 said no, 2 could not decide (retry later), 4 usage.
-Env: REPO (default PUBLIC_REPO= in board.env).
+Env: REPO (default PUBLIC_REPO= in board.env), REVIEW_DIR (default
+~/.local/state/claude-setup/auto-reviews, as review-worker-pr).
 """
 import pwd
 import json
@@ -36,6 +44,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 CHECKER = os.path.join(HERE, "check-protected-paths")
 REVIEWER = os.path.join(HERE, "review-worker-pr")
 OK_BUCKETS = ("pass", "skipping")
+OWNER_RX = r"claude[0-9]+"  # worker accounts (claudeN)
+SAVED_RX = r"\[auto-review\] ([a-z-]+) \(PR ([0-9]+), head ([0-9a-f]{7})\)"
 PROTECTED_HINT = ("Start the PR body with \"Protected path: needs the"
                   " user's review\" (wiki/howto/self-merge-worker-prs.md).")
 
@@ -128,6 +138,27 @@ def gate_paths(n, repo):
         raise Stop(2, f"check-protected-paths failed (rc {r.returncode})")
 
 
+def review_dir():
+    return os.environ.get("REVIEW_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "auto-reviews")
+
+
+def gate_saved_review(n, head):
+    """--saved-review: the router's review file of this head commit."""
+    p = os.path.join(review_dir(), f"pr-{n}-{head[:12]}.md")
+    try:
+        with open(p, encoding="utf-8") as f:
+            first = f.readline().strip()
+    except OSError:
+        raise Stop(2, "no saved review of the head commit yet")
+    m = re.fullmatch(SAVED_RX, first)
+    if not m or m.group(2) != n or m.group(3) != head[:7]:
+        raise Stop(2, "saved review is unreadable or of another PR or head")
+    if m.group(1) != "no-blocking-findings":
+        raise Stop(1, f"self-review: {m.group(1)} (see {p})")
+
+
 def gate_review(n, repo, head):
     if not os.access(REVIEWER, os.X_OK):
         raise Stop(1, "tools/review-worker-pr is missing")
@@ -142,8 +173,16 @@ def gate_review(n, repo, head):
 
 
 def main(a):
-    dry = bool(a) and a[0] == "--dry-run"
-    a = a[1:] if dry else a
+    dry, saved, owner = False, False, None
+    while len(a) > 1 and a[0].startswith("--"):
+        if a[0] == "--dry-run":
+            dry, a = True, a[1:]
+        elif a[0] == "--saved-review":
+            saved, a = True, a[1:]
+        elif a[0] == "--owner" and re.fullmatch(OWNER_RX, a[1]):
+            owner, a = a[1], a[2:]
+        else:
+            break
     if len(a) != 1 or not a[0].isdigit():
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 4
@@ -153,13 +192,16 @@ def main(a):
         print("not merged: no repo (REPO or PUBLIC_REPO in board.env)")
         return 2
     try:
-        head = gate_pr(n, repo, pwd.getpwuid(os.getuid()).pw_name)
+        head = gate_pr(n, repo, owner or pwd.getpwuid(os.getuid()).pw_name)
         print("gate pr: ok")
         gate_ci(n, repo)
         print("gate ci: ok")
         gate_paths(n, repo)
         print("gate protected-paths: ok")
-        gate_review(n, repo, head)
+        if saved:
+            gate_saved_review(n, head)
+        else:
+            gate_review(n, repo, head)
         print("gate self-review: ok")
         if dry:
             print(f"dry run: PR {n} would be merged (head {head[:7]})")

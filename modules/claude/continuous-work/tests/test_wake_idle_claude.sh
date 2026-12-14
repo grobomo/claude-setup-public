@@ -137,6 +137,16 @@ check "19 DISPATCH_ENABLED=1: sweep, then router" '[ "$(tr "\n" " " < "$T/wo")" 
 rm -f "$T/wo"; WX=4 DISPATCH_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 SWEEP_CMD=$T/sweep sh "$S" >/dev/null 2>&1; rc=$?
 check "20 sweep fails: logged, router still runs, exit 0" '[ $rc -eq 0 ] && grep -q "dispatch sweep failed (rc 4)" "$STATE_DIR/claude-work.log" && grep -q route "$T/wo"'
 rm -f "$T/wo"
+# #324: merge sweep only with MERGE_SWEEP_ENABLED=1, after the
+# router; a failing sweep is logged and the wake run goes on.
+printf '#!/bin/sh\necho merge >> "%s/wo"\nexit "${MX:-0}"\n' "$T" > "$T/merge"; chmod +x "$T/merge"
+ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1
+check "21 MERGE_SWEEP_ENABLED unset: sweep not run" '[ "$(cat "$T/wo")" = route ]'
+rm -f "$T/wo"; MERGE_SWEEP_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1
+check "22 MERGE_SWEEP_ENABLED=1: router, then sweep" '[ "$(tr "\n" " " < "$T/wo")" = "route merge " ]'
+rm -f "$T/wo"; MX=5 MERGE_SWEEP_ENABLED=1 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1; rc=$?
+check "23 sweep fails: logged, exit 0" '[ $rc -eq 0 ] && grep -q "merge sweep failed (rc 5)" "$STATE_DIR/claude-work.log"'
+rm -f "$T/wo"
 # #325: each router heartbeat is appended to router-history.jsonl
 HIS=$STATE_DIR/router-history.jsonl; rm -f "$HIS"
 printf '#!/bin/sh\nprintf "{\\"time\\": $(date +%%s)}" > "%s/router-heartbeat.json"\n' "$STATE_DIR" > "$T/route3"; chmod +x "$T/route3"
@@ -151,7 +161,7 @@ check "H3 router off: no history written" '[ ! -e "$HIS" ]'
 rm -f "$STATE_DIR/router-heartbeat.json"
 # #250: STOP-ALL: no board refresh, no router, nothing typed
 L0=$(wc -l < "$T/listcalls" 2>/dev/null || echo 0); R0=$(wc -l < "$T/routecalls"); : > "$STATE_DIR/STOP-ALL"
-out=$(DISPATCH_ENABLED=1 SWEEP_CMD=$T/sweep ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" 2>&1); rc=$?
+out=$(MERGE_SWEEP_ENABLED=1 MERGE_CMD=$T/merge DISPATCH_ENABLED=1 SWEEP_CMD=$T/sweep ROUTE_ENABLED=1 ROUTE_CMD=$T/route sh "$S" 2>&1); rc=$?
 check "SA9 STOP-ALL: exit 0, logged, no board list, no router" '[ $rc -eq 0 ] && [[ "$out" == *"STOP-ALL set"* ]] && [ "$(wc -l < "$T/listcalls" 2>/dev/null || echo 0)" = "$L0" ] && [ "$(wc -l < "$T/routecalls")" = "$R0" ] && [ ! -e "$T/wo" ]'
 rm -f "$STATE_DIR/STOP-ALL"
 # #313 Wake button: the app writes wake-request; empty queue still wakes

@@ -157,6 +157,43 @@ reset; mv "$T/tools/review-worker-pr" "$T/rv"; go 12
 t "reviewer missing: exit 1" '[ $rc = 1 ] && ! merged'
 mv "$T/rv" "$T/tools/review-worker-pr"
 
+# #324: --owner (manager merges for a worker) and --saved-review
+RD=$T/reviews; export REVIEW_DIR=$RD; mkdir -p "$RD"
+saved() { printf '[auto-review] %s (PR %s, head %s)\n' "$1" "${2:-12}" "${3:-${H:0:7}}" >"$RD/pr-12-${H:0:12}.md"; }
+w2() { sed -i "s#$ME/286-x#claude7/286-x#" "$T/pr.json"; }
+reset; w2; go --owner claude7 12
+t "owner: other account's PR merged" '[ $rc = 0 ] && merged'
+reset; w2; go 12
+t "no owner: claude7's PR refused" '[ $rc = 1 ] && ! merged'
+reset; w2; go --owner claude8 12
+t "owner: wrong worker refused" '[ $rc = 1 ] && ! merged && grep -q "not a branch of claude8" <<<"$out"'
+reset; sed -i "s#$ME/286-x#286-x#" "$T/pr.json"; go --owner claude7 12
+t "owner: no claudeN/ prefix refused" '[ $rc = 1 ] && ! merged'
+reset; sed -i "s#$ME/286-x#main#" "$T/pr.json"; go --owner claude7 12
+t "owner: main refused" '[ $rc = 1 ] && ! merged'
+reset; go --owner main 12; t "owner main: usage" '[ $rc = 4 ] && ! merged'
+reset; go --owner 'claude7/x' 12; t "owner odd: usage" '[ $rc = 4 ]'
+reset; go --owner 12; t "owner no value: usage" '[ $rc = 4 ]'
+reset; w2; saved no-blocking-findings; go --owner claude7 --saved-review 12
+t "saved green: merged, no new review" '[ $rc = 0 ] && merged && ! reviewed'
+reset; w2; saved no-blocking-findings; go --saved-review --owner claude7 --dry-run 12
+t "flags any order, dry run" '[ $rc = 0 ] && ! merged'
+reset; w2; rm -f "$RD"/*; go --owner claude7 --saved-review 12
+t "saved missing: exit 2, no review run" '[ $rc = 2 ] && ! merged && ! reviewed'
+reset; w2; saved changes; go --owner claude7 --saved-review 12
+t "saved changes: exit 1" '[ $rc = 1 ] && ! merged && grep -q "self-review: changes" <<<"$out"'
+reset; w2; saved needs-main-review; go --owner claude7 --saved-review 12
+t "saved needs-main-review: exit 1" '[ $rc = 1 ] && ! merged'
+reset; w2; saved no-blocking-findings 13; go --owner claude7 --saved-review 12
+t "saved of other PR: exit 2" '[ $rc = 2 ] && ! merged'
+reset; w2; saved no-blocking-findings 12 aaaaaaa; go --owner claude7 --saved-review 12
+t "saved of other head: exit 2" '[ $rc = 2 ] && ! merged'
+reset; w2; echo junk >"$RD/pr-12-${H:0:12}.md"; go --owner claude7 --saved-review 12
+t "saved junk: exit 2" '[ $rc = 2 ] && ! merged'
+reset; w2; saved no-blocking-findings; echo '[{"name":"a","bucket":"pending"}]' >"$T/checks.json"; go --owner claude7 --saved-review 12
+t "saved green, CI pending: exit 1" '[ $rc = 1 ] && ! merged'
+rm -f "$RD"/*
+
 # the merge itself
 reset; echo 1 >"$T/merge.rc"; go 12
 t "merge refused (new push): exit 2" '[ $rc = 2 ] && grep -q "^not merged" <<<"$out"'

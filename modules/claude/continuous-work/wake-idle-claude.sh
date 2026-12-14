@@ -24,6 +24,9 @@
 # DISPATCH_ENABLED (1: run SWEEP_CMD, default tools/dispatch-queued-cards,
 # before the router: L2 labels Queued cards worker-ok, #264). Off unless
 # set. Up to 600 s per tick (2 model calls); timer ticks skip meanwhile.
+# MERGE_SWEEP_ENABLED (1: run MERGE_CMD, default tools/route-merge-green-prs,
+# after the router: merges green worker PRs while I am down, #324). Off
+# unless set.
 # WORK_SESSION unset = the session where Claude runs (default work).
 set -u
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
@@ -128,6 +131,12 @@ if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   if [ "$(wc -l < "$HIS" 2>/dev/null || echo 0)" -gt 2000 ]; then
     tail -n 1500 "$HIS" > "$HIS.tmp" && mv -f "$HIS.tmp" "$HIS"
   fi
+fi
+# Merge sweep (#324): after the router, so a review it wrote this tick
+# counts. Same gates as a worker's self-merge (tools/self-merge-pr).
+if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ]; then
+  MC=${MERGE_CMD-$P/tools/route-merge-green-prs}
+  timeout 300 "$MC" >> "$LOG" 2>&1 || log "merge sweep failed (rc $?)"
 fi
 [ -f "$IDLE" ] || exit 0
 tm has-session -t "$S" 2>/dev/null || exit 0
