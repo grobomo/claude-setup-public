@@ -740,16 +740,16 @@ chk "Y6 dry-run: line printed, seen file and heartbeat untouched; other statuses
 SS=$T/state/starved-seen.json
 sv() { python3 -I -c 'import json,sys
 print(" ".join(x["worker"] for x in json.load(open(sys.argv[1]))["starved"]))' "$HB"; }
-age() { echo "{\"claude2\": $(( $(date +%s) - $1 ))}" >"$SS"; }
+sage() { echo "{\"claude2\": $(( $(date +%s) - $1 ))}" >"$SS"; }
 reset; rm -f "$SS"; cards "$(card 5 Now 3 "$W")"; r
 chk "S1 first no-cards tick: clock starts, not starved" '[ -z "$(sv)" ] && [ -e "$SS" ]'
-age 240; r
+sage 240; r
 chk "S2 no-cards 4 min: not starved" '[ -z "$(sv)" ]'
-age 360; r
+sage 360; r
 chk "S3 no-cards 6 min: claude2 starved" '[ "$(sv)" = claude2 ]'
-age 360; r --dry-run; cp "$SS" "$T/ss.dry"
+sage 360; r --dry-run; cp "$SS" "$T/ss.dry"
 chk "S4 dry-run: seen file untouched" 'grep -q "claude2" "$T/ss.dry" && [ "$(sv)" = claude2 ]'
-age 360; cards "$(card 5 Queued 3 "$W")"; r
+sage 360; cards "$(card 5 Queued 3 "$W")"; r
 chk "S5 worker busy again: cleared, clock gone" '[ -z "$(sv)" ] && [ "$(cat "$SS")" = "{}" ]'
 # Z: #365 a raising step must not stop the later ones. The driver
 # imports the script, makes one step raise and logs which ran.
