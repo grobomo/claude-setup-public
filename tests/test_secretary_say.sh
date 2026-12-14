@@ -270,6 +270,18 @@ out=$($S say '#71' 'Shipped. Example:
   curl http://x' 2>&1); rc=$?
 check "L3 a non How-to-test comment is not linted" '[ $rc -eq 0 ]'
 
+# #439: test steps (ok|problem) move the card to Verify, not Waiting on user
+printf '#!/bin/bash\necho "$*" >> "%s"\n' "$T/board.log" > "$T/board"; chmod +x "$T/board"
+: > "$T/board.log"
+BOARD_CMD=$T/board $S say '#80' 'How to test #80: rn board list <!-- ask: ok|problem -->' >/dev/null 2>&1
+check "V1 say with ok|problem -> board verify 80 (#439)" 'grep -q "^verify 80 --no-test " "$T/board.log" && ! grep -q "^move" "$T/board.log"'
+: > "$T/board.log"
+BOARD_CMD=$T/board $S say '#81' 'Which one? <!-- ask: cyan|mauve -->' >/dev/null 2>&1
+check "V2 other question still -> Waiting on user" 'grep -qx "move 81 Waiting on user" "$T/board.log" && ! grep -q "^verify" "$T/board.log"'
+: > "$T/board.log"
+BOARD_CMD=$T/board $S say '#82' 'Plain note.' >/dev/null 2>&1
+check "V3 no marker -> board untouched" '[ ! -s "$T/board.log" ]'
+
 # #431: with no --as, the default tag follows the account: a worker
 # (claude2..9) is [L3 claudeN], never the manager's [L4 claude].
 # Login faked via env (getpass reads LOGNAME/USER); own DB.
