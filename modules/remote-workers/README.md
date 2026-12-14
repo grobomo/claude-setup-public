@@ -16,6 +16,8 @@ router here --ssh--> ctl@SERVER
 
 ## First-time install (step 3, as root)
 
+Preferred: the vps-builder role `vps_remote_workers` (tag `remote_workers`, run by the deploy-fleet workflow; decision 0062) does all of this. Manual steps, for reference:
+
 ```
 LX=/usr/local/libexec/claude-setup
 install -d -m 755 $LX

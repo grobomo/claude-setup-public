@@ -28,6 +28,16 @@ Tag `claude_ro`. Skipped when the var is empty. Fleet plan (#68):
 Claude keeps only this login; admin changes run from CI.
 Limit: audit logs (/var/log/audit) stay root-only.
 
+Optional: `vps_remote_workers` (list of names) plus
+`vps_worker_ctl_pubkey_file` add remote Claude workers (#319,
+decision 0062): worker users (no groups, locked password, home
+700, linger, per-user memory slice), the `ctl` account whose
+only key runs `worker-ctl` (`restrict,no-pty,from=`), the two
+scripts from `modules/remote-workers` root-owned, the allow
+list, and one visudo-checked sudoers rule. Tag
+`remote_workers`. Skipped when either var is empty. Test:
+`tests/test_vps_remote_workers.sh` (CI, alma10 + debian12).
+
 ## Tests
 `tests/test_vps_claude_ro_user.sh` plays the claude-ro role on
 the container itself (root, throwaway container only; CI job
@@ -47,7 +57,8 @@ Approve in a mobile browser: the GitHub phone app cannot approve
 deployments (seen by the user, #68). All private values are
 environment secrets: `FLEET_INVENTORY`, `FLEET_KNOWN_HOSTS`
 (pinned; an unknown or changed host key fails the run),
-`FLEET_SSH_KEY`, optional `FLEET_CLAUDE_RO_PUB` and
+`FLEET_SSH_KEY`, optional `FLEET_CLAUDE_RO_PUB`,
+`FLEET_WORKER_CTL_PUB` (remote workers ctl key) and
 `FLEET_LOG_CA_CERT` + `FLEET_LOG_CA_KEY` (log CA, both or neither;
 written to 0600 files, passed by path). The logic and input
 allow-lists are in `run-fleet-deploy.sh`; test:

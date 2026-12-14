@@ -1,0 +1,166 @@
+- name: Refuse unsafe settings
+  ansible.builtin.assert:
+    that:
+      - (vps_remote_workers + [vps_worker_ctl_user])
+        | select('match', '^[a-z_][a-z0-9_-]{0,31}$')
+        | list | length == vps_remote_workers | length + 1
+      - (vps_remote_workers + [vps_worker_ctl_user])
+        | intersect(['root', 'claude-ro',
+                     vps_deploy_user | default('deploy'),
+                     vps_admin_user | default('')])
+        | length == 0
+      - vps_worker_ctl_user not in vps_remote_workers
+      - vps_remote_workers | unique | length == vps_remote_workers | length
+      - vps_deploy_from | default('') | length > 0
+      - vps_worker_memory_high is match('^[0-9]+[KMG]$')
+      - vps_worker_memory_max is match('^[0-9]+[KMG]$')
+    fail_msg: >-
+      remote workers: bad or reserved name, duplicate,
+      vps_deploy_from unset, or bad memory size.
+
+- name: Key file holds one public key
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.file', vps_worker_ctl_pubkey_file) is match('^(ssh-|ecdsa-|sk-)')
+    fail_msg: "{{ vps_worker_ctl_pubkey_file }} is not a public key."
+
+- name: Packages the launcher needs (distro repos only)
+  ansible.builtin.package:
+    name: "{{ vps_worker_packages }}"
+    state: present
+
+# groups: [] + append: false drops any group added by hand,
+# so a worker can never drift into wheel.
+- name: Worker accounts, no extra groups, no password
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: []
+    append: false
+    shell: /bin/bash
+    create_home: true
+    password: "!"
+    update_password: always
+  loop: "{{ vps_remote_workers }}"
+
+- name: Worker homes private (700)
+  ansible.builtin.file:
+    path: "/home/{{ item }}"
+    state: directory
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0700"
+  loop: "{{ vps_remote_workers }}"
+
+# Linger: the worker's user manager runs with no login (man
+# loginctl). The flag file is how logind records it.
+- name: Linger on for workers
+  ansible.builtin.command: loginctl enable-linger {{ item }}
+  args:
+    creates: "/var/lib/systemd/linger/{{ item }}"
+  loop: "{{ vps_remote_workers }}"
+
+# Bash needed: sshd runs the forced command through the shell.
+- name: Control account, no password, no groups
+  ansible.builtin.user:
+    name: "{{ vps_worker_ctl_user }}"
+    groups: []
+    append: false
+    shell: /bin/bash
+    create_home: true
+    password: "!"
+    update_password: always
+
+- name: Libexec dir, root-owned
+  ansible.builtin.file:
+    path: "{{ vps_worker_libexec }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Copied from this checkout (modules/remote-workers), so the
+# deployed bytes are the reviewed commit the run was started on.
+- name: worker-ctl and worker-launch, root-owned
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../../remote-workers/{{ item }}"
+    dest: "{{ vps_worker_libexec }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [worker-ctl, worker-launch]
+
+- name: Allow-list dir
+  ansible.builtin.file:
+    path: "{{ vps_worker_allow_file | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Allow-list = the worker names (whole file)
+  ansible.builtin.copy:
+    dest: "{{ vps_worker_allow_file }}"
+    content: "{{ vps_remote_workers | join('\n') }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+# One rule: ctl may run only the fixed launcher, as a worker.
+# validate = visudo checks it before it goes live.
+- name: Sudoers rule for the control account
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/worker-ctl
+    content: >
+      {{ vps_worker_ctl_user }} ALL=({{ vps_remote_workers | join(',') }})
+      NOPASSWD: {{ vps_worker_libexec }}/worker-launch
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+
+- name: Look up worker UIDs
+  ansible.builtin.getent:
+    database: passwd
+
+- name: Slice drop-in dir per worker
+  ansible.builtin.file:
+    path: "/etc/systemd/system/user-{{ getent_passwd[item][1] }}.slice.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ vps_remote_workers }}"
+
+- name: Memory limits per worker user slice
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/user-{{ getent_passwd[item][1] }}.slice.d/50-claude-worker.conf"
+    content: |
+      # claude-setup #319: one Claude worker per user
+      [Slice]
+      MemoryHigh={{ vps_worker_memory_high }}
+      MemoryMax={{ vps_worker_memory_max }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ vps_remote_workers }}"
+  notify: Reload systemd
+
+- name: ~ctl/.ssh, private
+  ansible.builtin.file:
+    path: "/home/{{ vps_worker_ctl_user }}/.ssh"
+    state: directory
+    owner: "{{ vps_worker_ctl_user }}"
+    group: "{{ vps_worker_ctl_user }}"
+    mode: "0700"
+
+# restrict = no forwarding/pty/rc; command= ignores what the
+# client asks to run (man sshd, AUTHORIZED_KEYS FILE FORMAT).
+- name: One forced-command key, from the builder only
+  ansible.builtin.copy:
+    dest: "/home/{{ vps_worker_ctl_user }}/.ssh/authorized_keys"
+    content: >
+      restrict,no-pty,from="{{ vps_deploy_from }}",command="{{
+      vps_worker_libexec }}/worker-ctl"
+      {{ lookup('ansible.builtin.file', vps_worker_ctl_pubkey_file) | trim }}
+    owner: "{{ vps_worker_ctl_user }}"
+    group: "{{ vps_worker_ctl_user }}"
+    mode: "0600"
