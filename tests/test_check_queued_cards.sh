@@ -1,0 +1,106 @@
+#!/bin/bash
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+# Tests for tools/check-queued-cards (#338): fake board JSON, fake
+# gh (merged PR list), fake board and secretary that log their calls.
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+ok() { echo "ok   $1"; pass=$((pass+1)); }
+no() { echo "FAIL $1"; fail=$((fail+1)); }
+t() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
+mkdir -p "$T/bin" "$T/st"
+cat >"$T/bin/gh" <<EOF2
+#!/bin/bash
+echo "\$*" >>"$T/gh.log"
+[ "\$1 \$2" = "pr list" ] && cat "$T/prs.json"
+EOF2
+printf '#!/bin/sh\ncat "%s/cards.json"\n' "$T" >"$T/bin/cards"
+printf '#!/bin/sh\necho "$*" >>"%s/board.log"\nexit "${BOARD_RC:-0}"\n' "$T" >"$T/bin/board"
+printf '#!/bin/sh\necho "$*" >>"%s/say.log"\nexit "${SAY_RC:-0}"\n' "$T" >"$T/bin/secretary"
+chmod +x "$T/bin/"*
+export GH=$T/bin/gh BOARD=$T/bin/board SECRETARY=$T/bin/secretary
+export CARDS_CMD=$T/bin/cards STATE_DIR=$T/st REPO=o/p
+export NOW=1000000
+reset() {
+  rm -f "$T"/*.log "$T/st/"*
+  echo '[]' >"$T/prs.json"
+  echo '[{"number":282,"status":"Queued","labels":[]},
+        {"number":300,"status":"Queued","labels":["worker-ok"]},
+        {"number":301,"status":"Now","labels":[]}]' >"$T/cards.json"
+}
+go() { out=$("$D/tools/check-queued-cards" "$@" 2>&1); rc=$?; }
+says() { [ "$( ( cat "$T/say.log" 2>/dev/null || true ) | wc -l)" = "$1" ]; }
+
+reset; go
+t "first sight: no alert yet" '[ $rc = 0 ] && says 0'
+NOW=$((1000000+7000)) go
+t "under 2h: no alert" 'says 0'
+NOW=$((1000000+7300)) go
+t "over 2h without worker-ok: one alert" 'says 1 && grep -q "^add-local alert .*#282" "$T/say.log"'
+t "alert names only the stuck card" '! grep -q "#300\|#301" "$T/say.log"'
+NOW=$((1000000+9000)) go
+t "next tick: not alerted twice" 'says 1'
+
+reset; go; echo '[{"number":282,"status":"Queued","labels":["worker-ok"]}]' >"$T/cards.json"
+NOW=$((1000000+8000)) go
+t "got the label: no alert" 'says 0'
+echo '[{"number":282,"status":"Queued","labels":[]}]' >"$T/cards.json"
+NOW=$((1000000+9000)) go
+t "label gone again: clock restarted" 'says 0'
+
+reset; go; echo '[{"number":282,"status":"Now","labels":[]}]' >"$T/cards.json"
+NOW=$((1000000+8000)) go
+echo '[{"number":282,"status":"Queued","labels":[]}]' >"$T/cards.json"
+NOW=$((1000000+8100)) go
+t "left Queued and came back: clock restarted" 'says 0'
+
+reset; go; echo '[{"number":282,"status":"Queued","labels":["blocked"]}]' >"$T/cards.json"
+NOW=$((1000000+8000)) go
+t "blocked label: no alert" 'says 0'
+
+reset; go; SAY_RC=1 NOW=$((1000000+8000)) go
+t "alert fails: retried next tick" 'says 1'
+NOW=$((1000000+8100)) go
+t "retry posts once more" 'says 2'
+NOW=$((1000000+8200)) go
+t "then stops" 'says 2'
+
+reset; QUEUE_ALERT_HOURS=1 go; QUEUE_ALERT_HOURS=1 NOW=$((1000000+3700)) go
+t "QUEUE_ALERT_HOURS=1 is honoured" 'says 1'
+
+reset; NOW=$((1000000+8000)) go --dry-run
+t "dry run: no alert, no state" 'says 0 && [ ! -e "$T/st/queue-check.json" ] '
+
+# merged PR -> Verify
+reset
+echo '[{"number":10,"title":"#282 Focus button (#120)","url":"https://example.test/o/p/pull/10"},
+      {"number":11,"title":"Fix thing for #301","url":"https://example.test/o/p/pull/11"},
+      {"number":12,"title":"#300x nope","url":"https://example.test/o/p/pull/12"}]' >"$T/prs.json"
+echo '[{"number":282,"status":"Queued","labels":[]},
+      {"number":301,"status":"Queued","labels":["worker-ok"]}]' >"$T/cards.json"
+go
+t "merged PR title #N: card moved to Verify" 'grep -q "^verify 282 merged: https://example.test/o/p/pull/10$" "$T/board.log"'
+t "only leading #N matches" '[ "$(wc -l <"$T/board.log")" = 1 ]'
+t "gh asked for merged PRs" 'grep -q -- "--state merged" "$T/gh.log"'
+t "verified card never alerted" 'NOW=$((1000000+9000)) go; says 0'
+reset; echo '[{"number":10,"title":"#282 x","url":"u"}]' >"$T/prs.json"; go --dry-run
+t "dry run: no verify" '[ ! -e "$T/board.log" ] && grep -q "would move" <<<"$out"'
+reset; echo '[{"number":10,"title":"#301 x","url":"u"}]' >"$T/prs.json"; go
+t "merged PR but card not Queued: untouched" '[ ! -e "$T/board.log" ]'
+reset; echo '[{"number":10,"title":"#282 x","url":"u"}]' >"$T/prs.json"; BOARD_RC=1 go
+t "verify fails: reported, exit 0" '[ $rc = 0 ] && grep -q "verify failed" <<<"$out"'
+
+reset; touch "$T/st/STOP-ALL"; go
+t "STOP-ALL: nothing" '[ $rc = 0 ] && [ ! -e "$T/gh.log" ]'
+reset; echo oops >"$T/cards.json"; go
+t "board JSON broken: exit 1" '[ $rc = 1 ]'
+reset; echo oops >"$T/prs.json"; go
+t "gh broken: exit 1" '[ $rc = 1 ]'
+reset; go extra; t "usage: exit 2" '[ $rc = 2 ]'
+reset; REPO='bad repo' BOARD_CONFIG=/nonexistent go
+t "bad repo: exit 2" '[ $rc = 2 ]'
+
+echo "pass=$pass fail=$fail"
+[ "$fail" = 0 ]

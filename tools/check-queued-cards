@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""check-queued-cards: watch the Queued column (#338).
+
+  check-queued-cards [--dry-run]
+
+Run by wake-idle-claude.sh after the merge sweep when
+QUEUE_CHECK_ENABLED=1 (claude-wake.env). Two checks per tick:
+- a Queued card whose number leads a MERGED PR title ("#338 ...")
+  -> `board verify CARD "PR URL"` (the card was shipped, #257, #283)
+- a Queued card without the label worker-ok for over QUEUE_ALERT_HOURS
+  (2) -> ONE `secretary add-local alert` item naming the card, so the
+  manager sees a card no worker can take (#282). The clock starts when
+  this tool first sees the card Queued without the label; leaving
+  Queued or getting the label resets it (a re-queue alerts again).
+One plain-language line per action on stdout. STOP-ALL set -> nothing.
+Cards with the label `blocked` or `parked` are not alerted.
+Exit: 0 done, 1 could not read board or PRs, 2 usage or no repo.
+Env: REPO (default PUBLIC_REPO= in board.env), GH (gh), BOARD,
+SECRETARY, CARDS_CMD (prints board cards-json), STATE_DIR,
+QUEUE_ALERT_HOURS, NOW (epoch, tests).
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+WORKER_LABEL = "worker-ok"
+SKIP_LABELS = ("blocked", "parked")
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def state_dir():
+    return env("STATE_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "claude-setup"))
+
+
+def public_repo():
+    p = env("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def log(msg):
+    print(f"{time.strftime('%F %T')} queue-check: {msg}", flush=True)
+
+
+def call(cmd, *args):
+    """(rc, stdout) of a configured command; rc 127 if it cannot run."""
+    try:
+        r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                           capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+    return r.returncode, r.stdout
+
+
+def merged_by_card(prs):
+    """{card number: PR url} from merged PRs titled "#N ..."; the
+    newest merged PR wins."""
+    out = {}
+    for p in sorted(prs, key=lambda x: x.get("number", 0)):
+        m = re.match(r"\s*#(\d+)\b", p.get("title") or "")
+        if m and p.get("url"):
+            out[int(m.group(1))] = p["url"]
+    return out
+
+
+def ascii_line(s):
+    return "".join(c if 32 <= ord(c) < 127 else "?" for c in s)
+
+
+class Check:
+    def __init__(self, repo, dry):
+        self.repo, self.dry = repo, dry
+        self.gh = env("GH", "gh")
+        self.board = env("BOARD", os.path.join(HERE, "board"))
+        self.sec = env("SECRETARY", os.path.join(HERE, "secretary"))
+        self.cards_cmd = env("CARDS_CMD", self.board + " cards-json")
+        self.path = os.path.join(state_dir(), "queue-check.json")
+        self.hours = float(env("QUEUE_ALERT_HOURS", "2"))
+        self.now = int(env("NOW", str(int(time.time()))))
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                self.st = json.load(f)
+        except (OSError, ValueError):
+            self.st = {}
+        if not isinstance(self.st, dict):
+            self.st = {}
+        # card -> {"since": epoch, "alerted": bool}
+        self.waiting = {k: v for k, v in (self.st.get("waiting") or {}).items()
+                        if isinstance(v, dict) and isinstance(v.get("since"), int)}
+
+    def save(self):
+        if self.dry:
+            return
+        os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+        with open(self.path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"waiting": self.waiting}, f)
+        os.replace(self.path + ".tmp", self.path)
+
+    def run(self):
+        rc, out = call(self.cards_cmd)
+        try:
+            cards = json.loads(out) if rc == 0 else None
+        except ValueError:
+            cards = None
+        if not isinstance(cards, list):
+            log(f"cannot read the board (rc {rc})")
+            return 1
+        rc, out = call(self.gh, "pr", "list", "-R", self.repo, "--state", "merged",
+                       "-L", "100", "--json", "number,title,url")
+        try:
+            prs = json.loads(out) if rc == 0 else None
+        except ValueError:
+            prs = None
+        if not isinstance(prs, list):
+            log(f"cannot list merged PRs (gh rc {rc})")
+            return 1
+        merged = merged_by_card(prs)
+        keep = {}
+        for c in cards:
+            n = c.get("number")
+            if c.get("status") != "Queued" or not isinstance(n, int):
+                continue
+            if n in merged:
+                self.verify(n, merged[n])
+                continue
+            labels = c.get("labels") or []
+            if WORKER_LABEL in labels or any(x in labels for x in SKIP_LABELS):
+                continue
+            w = self.waiting.get(str(n)) or {"since": self.now, "alerted": False}
+            if not w["alerted"] and self.now - w["since"] >= self.hours * 3600:
+                if self.alert(n, self.now - w["since"]):
+                    w["alerted"] = True
+            keep[str(n)] = w
+        self.waiting = keep
+        self.save()
+        return 0
+
+    def verify(self, n, url):
+        if self.dry:
+            log(f"#{n}: PR merged ({url}), would move to Verify")
+            return
+        rc, _ = call(self.board, "verify", n, f"merged: {url}")
+        log(f"#{n}: PR merged ({url}), moved to Verify" if rc == 0
+            else f"#{n}: PR merged but board verify failed (rc {rc}); next tick")
+
+    def alert(self, n, secs):
+        h = int(secs // 3600)
+        title = f"Queued card #{n} has no worker-ok for {h}h"
+        body = (f"Card #{n} sat in Queued without the label {WORKER_LABEL} for"
+                f" {h} h, so no worker will take it. Label it, do it, or park it.")
+        if self.dry:
+            log(f"#{n}: would alert ({title})")
+            return False
+        rc, _ = call(self.sec, "add-local", "alert", ascii_line(title), body)
+        log(f"#{n}: alert queued for the manager" if rc == 0
+            else f"#{n}: alert failed (rc {rc}); next tick")
+        return rc == 0
+
+
+def main(a):
+    if a not in ([], ["--dry-run"]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    if os.path.exists(os.path.join(state_dir(), "STOP-ALL")):
+        log("STOP-ALL set; not checking")
+        return 0
+    repo = env("REPO", public_repo())
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        log("no repo (REPO or PUBLIC_REPO in board.env)")
+        return 2
+    return Check(repo, bool(a)).run()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

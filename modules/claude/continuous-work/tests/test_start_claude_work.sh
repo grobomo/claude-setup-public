@@ -213,8 +213,9 @@ reset_tm
 # 17 (#107): the scope gets the soft memory cap, and systemd accepts it.
 out=$(grep -c 'MemoryHigh="${MEMORY_HIGH:-700M}"' "$HERE/start-claude-work.sh")
 check "17a scope start sets MemoryHigh" '[ "$out" = 1 ]'
-if systemd-run --user --scope --quiet true >/dev/null 2>&1; then
-  out=$(systemd-run --user --scope --quiet -p MemoryHigh=700M sh -c 'cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.high')
+# Opt-in only (#363): systemd-run --user on the live bus is a suspect in
+# the 2nd bus break; test_no_unsafe_user_verify.sh flags unguarded uses.
+if [ "${ALLOW_LIVE_USER_BUS:-}" = 1 ] && out=$(systemd-run --user --scope --quiet -p MemoryHigh=700M sh -c 'cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.high'); then
   check "17b live scope gets memory.high 700M" '[ "$out" = 734003200 ]'
 fi
 

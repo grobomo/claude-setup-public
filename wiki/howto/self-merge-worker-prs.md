@@ -58,3 +58,12 @@ Check: `bash tests/test_route_merge_green_prs.sh` ends with `fail=0`.
 ## Check it works
 
 `bash tests/test_self_merge_pr.sh` ends with `fail=0`. It uses the real checker when the tree has it, else a fake.
+
+## Queue check (#338)
+
+`tools/check-queued-cards` runs after the merge sweep on each wake tick when `QUEUE_CHECK_ENABLED=1` is in `claude-wake.env`. Two jobs:
+
+- A Queued card whose number leads a merged PR title ("#338 ...") is moved to Verify with the PR link (`board verify`). This catches cards whose PR merged by a route that did not move the card.
+- A Queued card without the `worker-ok` label for over 2 hours (`QUEUE_ALERT_HOURS`) gets one `secretary add-local alert` item naming it, so the manager sees a card no worker can take. The clock starts when the tool first sees the card (state: `queue-check.json`); getting the label or leaving Queued resets it. Cards labeled `blocked` are skipped.
+
+Tests: `tests/test_check_queued_cards.sh` (fake board JSON, gh, board, secretary).
