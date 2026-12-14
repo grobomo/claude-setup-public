@@ -395,3 +395,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash modules/backup/config-snapshot/tests/test_save_personal_configs.sh
       - run: bash modules/backup/config-snapshot/tests/test_restore_personal_configs.sh
+
+  remote-workers:
+    # adds users, a sudoers rule and an sshd: throwaway container (#337)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mut: ["", "recycle"]   # recycle = mutation: check 5a must fail
+    container: almalinux:10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: dnf -y -q install python3 sudo openssh-server openssh-clients procps-ng util-linux shadow-utils >/dev/null
+      - name: worker-ctl test
+        if: matrix.mut == ''
+        run: bash modules/remote-workers/tests/test_worker_ctl.sh
+      - name: mutant is caught
+        if: matrix.mut == 'recycle'
+        run: |
+          MUT=recycle bash modules/remote-workers/tests/test_worker_ctl.sh > out.txt 2>&1 || true
+          cat out.txt
+          grep -q "^MUTANT: recycle" out.txt && grep -q "^FAIL  5a " out.txt
