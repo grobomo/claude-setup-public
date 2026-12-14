@@ -37,6 +37,15 @@ appears on the issue.
 - Your user can read sshd's journal: groups wheel, adm or
   systemd-journal (man journalctl).
 
+## If it cannot read the journal (#369)
+Without that group, journalctl says "No entries" and exits 0, so the
+alert would go silent. The script checks for this (journalctl's "not
+seeing messages" hint, or wtmp logins the journal does not show).
+Then it posts a WARNING on the issue once a day, posts logins from
+wtmp instead ("from wtmp, key unknown"), and exits 1, so
+`systemctl --user --failed` shows it. Fix the group; when the journal
+is readable again, those logins are posted once more from the journal.
+
 ## Undo
     systemctl --user disable --now post-ssh-logins.timer
     rm ~/.config/systemd/user/post-ssh-logins.*
