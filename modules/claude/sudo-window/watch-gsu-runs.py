@@ -86,12 +86,26 @@ def plan_info(path):
     return " | ".join(heads) or "(no title)", " ".join(nums)
 
 
+SEC_TIMEOUT = int(os.environ.get("SEC_TIMEOUT", "60"))
+
+
+def run_sec(*args):
+    """Run the secretary with a time limit: a hung one (DB lock) must not
+    stall this watcher, or the FAILED alerts stop too. A timeout gives a
+    result with returncode 124 and a short reason in stderr."""
+    try:
+        return subprocess.run([SEC, *args], capture_output=True, text=True,
+                              timeout=SEC_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(
+            [SEC, *args], 124, "", f"secretary timed out after {SEC_TIMEOUT}s")
+
+
 def sec(*args):
     """#430: tell the secretary (pending step list, wake). Never raises:
     the log watch must work without it."""
     try:
-        r = subprocess.run([SEC, *args], capture_output=True, text=True)
-        return r.returncode == 0
+        return run_sec(*args).returncode == 0
     except OSError:
         return False
 
@@ -109,10 +123,9 @@ def post_ok(run, d, lines, seen):
     for n in issues.split():
         if run + n in seen:
             continue
-        r = subprocess.run([SEC, "say", n,
-                            f"gsu run {when} finished ({title}): {res}. "
-                            "The audit record follows."],
-                           capture_output=True, text=True)
+        r = run_sec("say", n,
+                    f"gsu run {when} finished ({title}): {res}. "
+                    "The audit record follows.")
         if r.returncode != 0:
             print("watch-gsu-runs: post failed:", n, r.stderr.strip(), file=sys.stderr)
             ok = False
@@ -162,8 +175,7 @@ def main():
                 "Write the next round's sudo plan (fix + check), post it on the issue "
                 "and ask for a new yes. Never run it yourself.\n\nLast log lines:\n"
                 + "\n".join(lines[-TAIL:]))
-        r = subprocess.run([SEC, "add-local", "gsu-fail", f"gsu run {run} failed: {bad}", body],
-                           capture_output=True, text=True)
+        r = run_sec("add-local", "gsu-fail", f"gsu run {run} failed: {bad}", body)
         if r.returncode != 0:
             print("watch-gsu-runs: queue failed:", r.stderr.strip(), file=sys.stderr)
             rc = 1

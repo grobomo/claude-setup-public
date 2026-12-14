@@ -109,5 +109,15 @@ run; check "P2 finished ok: gsu-done ok" 'grep -qx "gsu-done 20261211-110000 ok 
 mk 20261211-120000 '== step 1 (gsu-run): x\n== step 1 exit 3\n'
 run; check "P3 failed: gsu-done failed" 'grep -qx "gsu-done 20261211-120000 failed #8" "$Q.g"'
 
+# #430: a hung secretary must not stall the watcher
+printf '#!/bin/sh\nsleep 30\n' > "$T/sec"
+: > "$Q.g"; rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen"
+mk 20261212-100000 '== step 1 (gsu-run): true\n'
+s0=$SECONDS; out=$(SEC_TIMEOUT=1 python3 -I "$W" 2>&1); rc=$?
+check "T1 hung secretary: sec() times out, watcher returns fast" '[ $((SECONDS-s0)) -lt 10 ] && [ $rc -eq 0 ]'
+mk 20261212-110000 '== step 1 (gsu-run): x\n== step 1 exit 3\n'
+s0=$SECONDS; out=$(SEC_TIMEOUT=1 python3 -I "$W" 2>&1); rc=$?
+check "T2 hung queue: exit 1, run not marked seen, no stall" '[ $((SECONDS-s0)) -lt 15 ] && [ $rc -eq 1 ] && ! grep -q 20261212-110000 "$T/st/gsu-watch-seen" && [[ "$out" == *"timed out"* ]]'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
