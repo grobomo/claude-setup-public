@@ -35,9 +35,10 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     issue state vs column (closed but not Done)
                                     since the last call (then marks them seen)
 
-Claude's own comments start with "[claude]", "[L2]" or "[router]"
-(#276; all comments show the same login, because Claude uses the
-user's gh login); news skips those.
+Claude's own comments start with "[claude]", "[L2]", "[router]"
+or "[L3 claudeN]" (N 2-9, #299) (#276; all comments show the
+same login, because Claude uses the user's gh login); news skips
+those.
 
 Config (untracked, KEY=VALUE): ~/.config/claude-setup/board.env
   REPO=OWNER/REPO   PROJECT_OWNER=@me   PROJECT=1   DOING=1
@@ -65,7 +66,8 @@ SEEN = os.environ.get("BOARD_SEEN", os.path.expanduser("~/.local/state/claude-se
 MARK = "[claude]"
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
-TAGS = ("[claude]", "[L2]", "[router]")
+# #299: plus the workers, [L3 claude2] .. [L3 claude9].
+TAGS = ("[claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
 QA = os.environ.get("BOARD_QA", os.path.expanduser("~/.local/state/claude-setup/qa-watch.tsv"))
 
 

@@ -1128,6 +1128,8 @@ assert [m.feed_first_line('[L%d] Brief: x' % k) for k in (1, 2)]==['Brief: x']*2
 assert m.feed_first_line('[router] Queued for claude2')=='Queued for claude2'  # #276
 assert all(m.is_claude(b) for b in ('[claude] x', '[L2] x', '[router] x', '<!-- ask: a -->[router] x'))  # #276
 assert not any(m.is_claude(b) for b in ('x', '[user1] x', '[L3] x'))  # #276
+assert all(m.is_claude(f'[L3 claude{n}] x') for n in range(2, 10))  # #299
+assert not any(m.is_claude(b) for b in ('[L3 claude1] x', '[L3 claude10] x'))  # #299
 print('ok')
 PY
 out=$(STATE_DIR=$T/fd/st SECRETARY_DB=$T/fd/st/s.db COMMS_REPO=o/r python3 -I "$T/fd/t.py" "$S" 2>&1)
