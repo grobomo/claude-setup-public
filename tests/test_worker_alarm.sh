@@ -154,6 +154,18 @@ NOW=$((T0+360)); hb no-cards "" 420; run
 chk "K6 ack is per worker: router still alarms" 'has "ROUTER DEAD"'
 NOW=$((T0+601)); hb no-cards; run
 chk "K7 ack expired: alarms again" 'has "NO CARDS"'
+echo "== router errors (#365)"
+hbe() { printf '{"time": %s, "workers": {"claude2": {"state": "busy"}}, "errors": ["%s"]}' \
+    $((NOW-${2:-0})) "$1" >"$STATE_DIR/router-heartbeat.json"; }
+reset; hbe "sweep: KeyError: x"; run
+chk "E1 errors just seen: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+240)); hbe "sweep: KeyError: x"; run
+chk "E2 errors 4 min: ROUTER ERRORS names the step" 'has "ROUTER ERRORS" && has "sweep"'
+NOW=$((T0+300)); hb busy; run show
+chk "E3 clean heartbeat: alarm gone" '! has "ROUTER ERRORS"'
+reset; hbe "sweep: boom" 400; run
+chk "E4 stale heartbeat: only ROUTER DEAD" 'has "ROUTER DEAD" && ! has "ROUTER ERRORS"'
+
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'
 

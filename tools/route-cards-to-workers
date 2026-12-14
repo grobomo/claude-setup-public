@@ -131,6 +131,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
@@ -163,7 +164,8 @@ def run(cmd, *args, extra_env=None):
     return r.stdout
 
 
-def beat(workers, state=None, verdict=None, review=None, untriaged=None):
+def beat(workers, state=None, verdict=None, review=None, untriaged=None,
+         errors=None):
     """#275: heartbeat for tools/worker-alarm: when the router last
     ran and why each worker is (not) working. One small file,
     replaced atomically; the alarm reads it, the router never does.
@@ -177,7 +179,8 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None):
     try:
         with open(p + ".tmp", "w") as f:
             json.dump({"time": int(time.time()), "workers": v,
-                       "review": review or [], "untriaged": untriaged or []}, f)
+                       "review": review or [], "untriaged": untriaged or [],
+                       "errors": errors or []}, f)
         os.replace(p + ".tmp", p)
     except OSError as e:
         print(f"heartbeat not written: {e}")
@@ -1077,23 +1080,49 @@ def main(a):
     r = Router(dry)
     if stop_all:
         return 0 if r.stop_all(one) else 1
-    cards = json.loads(run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json")))
-    r.check(cards, int(time.time()))
-    untri = untriaged(cards, int(time.time()), dry)
-    r.prune_waits()
-    r.sweep()
-    r.sweep_remote()
-    why = limits_high(int(time.time()))
+    errors = []
+
+    def step(name, fn, *args):
+        """#365: one failing step must not stop the tick. Log the
+        traceback, remember the step name, return (ok, value)."""
+        try:
+            return True, fn(*args)
+        except Exception as e:  # noqa: BLE001 - any input shape
+            traceback.print_exc()
+            errors.append(f"{name}: {type(e).__name__}: {e}"[:200])
+            return False, None
+
+    ok, cards = step("cards", lambda: json.loads(
+        run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json"))))
+    untri = []
+    if ok:
+        step("check", r.check, cards, int(time.time()))
+        ok_u, u = step("untriaged", untriaged, cards, int(time.time()), dry)
+        untri = u if ok_u else []
+    step("prune_waits", r.prune_waits)
+    step("sweep", r.sweep)
+    step("sweep_remote", r.sweep_remote)
+    # Fail closed: an error in the limits check counts as "high".
+    ok_l, why = step("limits_high", limits_high, int(time.time()))
+    if not ok_l:
+        why = "limits check failed"
+    assigned = False
+    if not why and ok:
+        assigned, _ = step("assign", r.assign, cards, int(time.time()))
+    rc = 1 if errors else 0
+    for e in errors:
+        print(f"step failed: {e}")
     if why:
         print(f"no new cards: {why}")
         if not dry:
-            beat(workers, "limits", review=r.waiting, untriaged=untri)
-        return 0
-    r.assign(cards, int(time.time()))
+            beat(workers, "limits", review=r.waiting, untriaged=untri, errors=errors)
+        return rc
     if not dry:
-        beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"})
-                               for w in workers}, review=r.waiting, untriaged=untri)
-    return 0
+        beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"}
+                                                 if assigned else {"state": "error"})
+                               for w in workers},
+             review=r.waiting, untriaged=untri, errors=errors)
+    return rc
 
 
 if __name__ == "__main__":
