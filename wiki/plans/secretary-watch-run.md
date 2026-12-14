@@ -19,3 +19,17 @@ Ask (#180): when a CI run waits for an approval (deploy environment), the secret
 
 ## Undo
 Revert the commit; the `runs` table is unused afterwards (harmless).
+
+## #424: every dispatched run is watched, result on the card
+Ask (#424, from #319): a deploy run that a card waits on should report on that card by itself. The dry run 49385514717 failed at 15:20; I learned at 15:35. The cause is the same as the Lesson in wiki/lessons.md ("register the run with watch-run"): watching needs a manual step, and it was missed again. A rule that needs remembering failed twice, so the fix is to stop needing it.
+
+Choice:
+- Each collect lists the `workflow_dispatch` runs of every watched repo created in the last `RUN_DISCOVER_MIN` (60) minutes: one `gh api repos/R/actions/runs?event=workflow_dispatch&created=>=T` call per repo ([docs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository): `event` and `created` filters). A run not yet in `runs` is watched with no card (issue 0).
+- `watch-run` on a run that is already watched (not done) links it to the card instead of adding a second row.
+- Approved or finished, with a card: the item as before, plus a `[router]` comment on the card through the outbox (the same tick's relay posts it, so within one 2-min timer tick). `[router]` is one of our tags, so collect never reads it back as the user's.
+- With no card: an `alert` item (local, nothing posted) that says how to link it. The manager still learns at once.
+- The comment is queued only when the item is new (same `run:REPO:ID:STATUS` key), so two rows for one run never post twice.
+
+Not done here (follow-ups): waking the owner worker instead of the manager; a faster wake than the secretary's 2-min quiet rule (worst case about 6 min from finish to wake, the comment on the card comes first).
+
+Tests: `tests/test_secretary_runs.sh` R13-R19.
