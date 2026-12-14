@@ -13,7 +13,7 @@ Plan: [wiki/plans/social-secretary.md](../../wiki/plans/social-secretary.md). Th
    date: 06-01 Anniversary
 
    ## 2026-12-01
-   Talked about her garden.
+   Talked about their garden.
    ```
 2. In Python: `import friends as F; fr = F.load_friends("notes"); F.today_list(fr, datetime.date.today())`.
 3. Test: `python3 -I modules/social-secretary/tests/test_friends.py`
