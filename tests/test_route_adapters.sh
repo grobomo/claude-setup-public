@@ -92,6 +92,13 @@ t "S4 plan without [claude]: not a plan" \
   '[ $RC = 0 ] && grep -q "write your own" $T/out/5.prompt && ! grep -q "no mark" $T/out/5.prompt'
 t "S4b no plan: PR body starts with ## Plan" \
   'grep -q "PR body: \"## Plan\" first" $T/out/5.prompt'
+# #356: remote workers: the prompt goes to stdout, nothing starts
+issue OPEN worker-ok owner "$P"; ENVX="env ROUTE_OWNER=owner ROUTE_PROMPT_ONLY=1"; start claude5 5
+t "SA12 ROUTE_PROMPT_ONLY: prompt on stdout, no worker, no prompt file" \
+  '[ $RC = 0 ] && [[ $OUT == *"step one"* ]] && [ ! -e $T/a2.args ] && [ ! -e $T/out/5.prompt ]'
+issue OPEN other owner "$P"; start claude5 5
+t "SA13 ROUTE_PROMPT_ONLY still refuses an unlabelled card" '[ $RC = 2 ] && [[ $OUT == *"no worker-ok"* ]]'
+ENVX="env ROUTE_OWNER=owner"
 # #317: no XDG_RUNTIME_DIR -> route-start sets /run/user/UID
 # (when it exists), else systemd-run --user fails at once
 issue OPEN worker-ok owner "$P"

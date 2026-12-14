@@ -36,6 +36,9 @@ A change request (route-prs "changes", #344) is a reason too: its
 text (route-prs "ask": owner-authored, newest) goes in fenced as
 DATA with an unguessable tag, after the fixed rules.
 
+ROUTE_PROMPT_ONLY=1 (remote workers, #356): all the checks, then the
+prompt goes to stdout and nothing starts; no PID line.
+
 Env: BOARD_CONFIG (REPO=, PUBLIC_REPO=), GH, ROUTE_PRS_CMD, AS_WORKER, ROUTE_OWNER (default:
 gh api user), ROUTE_OUT (STATE/routes), ROUTE_PROC (/proc),
 ROUTE_SCOPE (scope command prefix; empty: none, for tests).
@@ -258,6 +261,9 @@ def main(a):
         print(f"route-start: #{n} hint: sensitive ({word}), grade first", file=sys.stderr)
     elif os.path.exists(hf):
         os.remove(hf)
+    if os.environ.get("ROUTE_PROMPT_ONLY") == "1":  # remote worker (#356): the
+        sys.stdout.write(text)  # router pipes this to worker-ctl start
+        return 0
     pf = os.path.join(out, f"{n}.prompt")
     fd = os.open(pf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
