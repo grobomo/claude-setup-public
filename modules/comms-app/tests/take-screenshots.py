@@ -7,6 +7,10 @@ page JavaScript error (listed in OUT_DIR/errors.txt).
 """
 import json, os, re, time, sys
 from playwright.sync_api import sync_playwright
+# -I drops the script's folder from sys.path; add our lib/ explicitly
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(
+    __file__)), "lib"))
+from issue_route import route_issue, watch_issue_requests  # noqa: E402
 
 base, out = sys.argv[1], sys.argv[2]
 errors = []
@@ -686,9 +690,9 @@ def shots(page, mode):
         sent = held[0].request.post_data_json
         if sent.get("n") != 2 or sent.get("on") is not True:
             fail("#253 issue page pin sent %r" % sent)
-        def pinned(r):
-            d = r.fetch().json(); d["pin"] = True; r.fulfill(json=d)
-        page.route("**/api/issue/2*", pinned)
+        # #378: data fetched once, before the route (no route.fetch)
+        pinned = route_issue(page, base, 2,
+                             lambda d: d.__setitem__("pin", True))
         held[0].fulfill(json={"ok": True})
         try:
             page.wait_for_selector(M + ".on:not(.busy)", timeout=7000)
@@ -1086,19 +1090,17 @@ def shots(page, mode):
         fail("reply box did not shrink when cleared")
     # #248: a send stays pending until the issue data lists it; fake
     # gh never does, so this route plays GitHub listing new comments.
+    # #378: route_issue fetches the data once, before the route.
     def lists(body, ask=None):
-        def f(route):
-            d = route.fetch().json()
+        def edit(d):
             d["comments"].append({"who": "user", "author": "user1",
                 "at": "2026-01-03T00:00:00Z", "body": body, "id": 999,
                 "re": {}, "url": ""})
             d["total"] += 1
             if ask is not None:
                 d["ask"] = ask
-            route.fulfill(json=d)
-        return f
+        return route_issue(page, base, 2, edit)
     shown = lists("a test reply")
-    page.route("**/api/issue/2*", shown)
     page.fill("#text", "a test reply"); page.click("#send")
     page.wait_for_timeout(1500); snap("10-conv-sent")
     page.unroute("**/api/issue/2*", shown)
@@ -1164,7 +1166,6 @@ def shots(page, mode):
     snap("10b-ask-pending")
     # now the issue data holds the answer: bubble -> real comment
     landed = lists(ans, [])
-    page.route("**/api/issue/2*", landed)
     try:
         page.locator("#comments .pend").wait_for(state="detached",
                                                  timeout=9000)
@@ -2122,6 +2123,7 @@ with sync_playwright() as p:
         ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
         page = ctx.new_page()
         page.on("pageerror", lambda e, m=mode: errors.append(f"{m}: {e}"))
+        watch_issue_requests(page)  # #378: route_issue reuses the query
         try:
             shots(page, mode)
         except Exception as e:  # a stuck step ends this mode only
