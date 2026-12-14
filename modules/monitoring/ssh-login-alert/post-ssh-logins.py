@@ -48,6 +48,7 @@ Exit: 0 ok, 1 post failed (retried next run) or no journal access,
 2 config error.
 """
 import datetime, json, os, re, subprocess, sys, time
+TAG = "[L4 ssh-login-alert]"  # #434: own speaker tag (board tag L4 ssh-login-alert)
 
 ACCEPTED = re.compile(r"^Accepted (\S+) for (\S+) from (\S+) port (\d+)(?: \S+)?(?:: (.*))?$")
 NO_ACCESS_HINT = "not seeing messages from other users"
@@ -106,8 +107,9 @@ def wtmp_logins(last, after):
 
 
 def post(gh, repo, issue, body):
+    """Every comment gets TAG here, so no path can miss it (#434)."""
     r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",
-                        "-f", "body=" + body], capture_output=True, text=True, timeout=60)
+                        "-f", f"body={TAG} {body}"], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         print(f"post-ssh-logins: post failed, will retry: {r.stderr.strip()[:200]}",
               file=sys.stderr)
@@ -153,7 +155,7 @@ def from_copy_file(gh, last, repo, issue, state, cursor):
     logins = [d for d in (describe(e) for e in entries) if d]
     if logins:
         n = len(logins)
-        body = (f"[claude] @{repo.split('/')[0]} {n} SSH login{'s' if n > 1 else ''} "
+        body = (f"@{repo.split('/')[0]} {n} SSH login{'s' if n > 1 else ''} "
                 "on the server. Not you? Treat it as a break-in.\n\n" + "\n".join(logins))
         if not post(gh, repo, issue, body):
             return 1
@@ -174,7 +176,7 @@ def no_access(gh, last, repo, issue, state, cursor, why):
     today = time.strftime("%Y-%m-%d")
     warned = state + ".warned"
     if not (os.path.exists(warned) and open(warned).read().strip() == today):
-        body = (f"[claude] @{owner} WARNING: the SSH-login alert cannot read sshd's "
+        body = (f"@{owner} WARNING: the SSH-login alert cannot read sshd's "
                 f"journal ({why}). Logins are posted from wtmp for now (no key info). "
                 "Fix: put the alert's account in group systemd-journal (README, Needs).")
         if post(gh, repo, issue, body):
@@ -189,7 +191,7 @@ def no_access(gh, last, repo, issue, state, cursor, why):
         n = len(logins)
         lines = [f"- {time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(t))}: "
                  f"**{u}** from {ip} (from wtmp, key unknown)" for t, u, ip in logins]
-        body = (f"[claude] @{owner} {n} SSH login{'s' if n > 1 else ''} on the server "
+        body = (f"@{owner} {n} SSH login{'s' if n > 1 else ''} on the server "
                 "(from wtmp, key unknown). Not you? Treat it as a break-in.\n\n"
                 + "\n".join(lines))
         if post(gh, repo, issue, body):
@@ -256,7 +258,7 @@ def main():
     logins = [d for d in (describe(e) for e in entries) if d]
     if logins:
         n = len(logins)
-        body = (f"[claude] @{repo.split('/')[0]} {n} SSH login{'s' if n > 1 else ''} "
+        body = (f"@{repo.split('/')[0]} {n} SSH login{'s' if n > 1 else ''} "
                 "on the server. Not you? Treat it as a break-in.\n\n" + "\n".join(logins))
         if not post(gh, repo, issue, body):
             return 1

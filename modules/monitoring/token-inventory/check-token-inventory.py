@@ -31,6 +31,7 @@ import shutil
 import stat
 import subprocess
 import sys
+TAG = "[L4 token-inventory]"  # #434: own speaker tag (board tag L4 token-inventory)
 
 HOME = os.path.expanduser("~")
 INV = os.environ.get("TOKEN_INVENTORY",
@@ -159,11 +160,11 @@ def post(target, problems):
     if key == old:
         return 0
     if problems:
-        body = "[claude] Token check: problems\n\n" + "\n".join(f"- {p}" for p in problems)
+        body = TAG + " Token check: problems\n\n" + "\n".join(f"- {p}" for p in problems)
     elif old is None:
-        body = "[claude] Token check: started, no problems"
+        body = TAG + " Token check: started, no problems"
     else:
-        body = "[claude] Token check: all clear again"
+        body = TAG + " Token check: all clear again"
     rc, _ = run([GH, "api", f"repos/{m.group(1)}/issues/{m.group(2)}/comments",
                  "-f", "body=" + body])
     if rc != 0:

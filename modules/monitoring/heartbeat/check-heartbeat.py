@@ -29,6 +29,7 @@ LOGIN_WARN = int(os.environ.get("LOGIN_WARN_DAYS", "3")) * 86400
 NOW = int(os.environ.get("NOW") or time.time())
 WHO = os.environ.get("NOTIFY_LOGIN", "").strip()
 MANAGER_MARK = "<!-- manager-session-alarm -->"  # check-manager-session.py
+TAG = "[L4 heartbeat]"  # #434: own speaker tag (board tag L4 heartbeat)
 
 
 def api(path, *args):
@@ -55,7 +56,7 @@ def alert(label, bad, title, text, mins, lim, unit="min"):
         # claude-stuck label; only check-manager-session may close it.
         for al in [x for x in open_ if MANAGER_MARK not in (x.get("body") or "")]:
             api(f"repos/{REPO}/issues/{al['number']}/comments", "-X", "POST",
-                "-f", "body=Recovered. Closing." if unit != "min" else f"body=Recovered ({mins} min old). Closing.")
+                "-f", f"body={TAG} Recovered. Closing." if unit != "min" else f"body={TAG} Recovered ({mins} min old). Closing.")
             api(f"repos/{REPO}/issues/{al['number']}", "-X", "PATCH", "-f", "state=closed")
             print(f"{label}: closed alert #{al['number']}")
 
@@ -114,7 +115,7 @@ def main():
         return
     for al in alerts:
         api(f"repos/{REPO}/issues/{al['number']}/comments", "-X", "POST",
-            "-f", f"body=Heartbeat is back ({mins} min old). Closing.")
+            "-f", f"body={TAG} Heartbeat is back ({mins} min old). Closing.")
         api(f"repos/{REPO}/issues/{al['number']}", "-X", "PATCH", "-f", "state=closed")
         print(f"fresh: closed alert #{al['number']}")
     print(f"ok: heartbeat {mins} min old")

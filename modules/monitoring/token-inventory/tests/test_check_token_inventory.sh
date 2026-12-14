@@ -57,6 +57,7 @@ check "10 missing file flagged" 'grep -q "gh: ~/.config/gh/hosts.yml is missing"
 : > "$H/.config/gh/hosts.yml"; chmod 600 "$H/.config/gh/hosts.yml"
 NOW=2026-12-20 $P --post o/r#5 >/dev/null
 check "11 --post: problem posted once" '[ "$(grep -c "body=" "$BODY")" -eq 1 ] && grep -q "EXPIRED 2026-12-15" "$BODY"'
+check "11b post starts with [L4 token-inventory] (#434)" 'grep -q "^body=\\[L4 token-inventory\\] Token check" "$BODY"'
 NOW=2026-12-20 $P --post o/r#5 >/dev/null
 check "12 same problems again: no second post" '[ "$(grep -c "body=" "$BODY")" -eq 1 ]'
 WARN_DAYS=3 $P --post o/r#5 >/dev/null

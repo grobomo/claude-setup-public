@@ -69,6 +69,8 @@ out=$(NOW=$((E0+9000)) chk); rc=$?
 check "6 still stale: no second alert" '[ $rc -eq 0 ] && [ "$(nalerts)" = 1 ] && [[ "$out" == *"already open"* ]]'
 out=$(NOW=$((E0+60)) chk); rc=$?
 check "7 fresh again: alert commented and closed" '[ $rc -eq 0 ] && [ "$(nalerts)" = 0 ] && grep -q "comments -X POST" "$CALLS" && [[ "$out" == *"closed alert"* ]]'
+lastcom() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["comments"][-1][1])' "$DB"; }
+check "7b recovery comment carries [L4 heartbeat] (#434)" '[[ "$(lastcom)" == "[L4 heartbeat] Heartbeat is back ("* ]]'
 out=$(NOW=$((E0+3700)) MAX_AGE_MIN=120 chk)
 check "8 MAX_AGE_MIN respected (61 min < 120: ok)" '[ "$(nalerts)" = 0 ] && [[ "$out" == *"ok:"* ]]'
 echo '{"issues":[],"comments":[]}' > "$DB"; out=$(chk); rc=$?
@@ -181,6 +183,7 @@ out=$(NOW=$((E4+60)) chk)
 check "38 GitHub check, queue fine: leaves the manager alarm open" '[ "$(mstuck)" = 1 ] && [[ "$out" != *"claude-stuck: closed"* ]]'
 hold; out=$(NOW=$((T0+2400)) mgr)
 check "39 session back (lock held): alert closed, state cleared" '[ "$(mstuck)" = 0 ] && [[ "$out" == *"closed alert #2"* ]] && [ ! -e $MS/manager-down-alert ] && [ ! -e $MS/manager-down-since ]'
+check "39b manager-session close comment carries [L4 heartbeat] (#434)" '[[ "$(lastcom)" == "[L4 heartbeat] "*" Closing." ]]'
 nc=$(wc -l < "$CALLS"); out=$(NOW=$((T0+2700)) mgr); kill $HP 2>/dev/null; wait $HP 2>/dev/null
 check "40 still live: no gh call at all" '[[ "$out" == "ok: manager session live" ]] && [ "$(wc -l < "$CALLS")" = "$nc" ]'
 reset; rm -rf "$MS"; mkdir -p "$MS"; touch "$MS/STOP-ALL"

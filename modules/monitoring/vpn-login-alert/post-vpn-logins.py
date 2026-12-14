@@ -22,6 +22,7 @@ Config (env, from ~/.config/claude-setup/vpn-login-alert.env):
 Exit: 0 ok, 1 post failed, 2 config error, 3 snapshot missing/stale.
 """
 import json, os, re, subprocess, sys, time
+TAG = "[L4 vpn-login-alert]"  # #434: own speaker tag (board tag L4 vpn-login-alert)
 
 
 def read_snapshot(path):
@@ -94,11 +95,11 @@ def main():
             logins.append(f"- {when(t)}: **{name}** connected (back after {h:.1f} h)")
     if logins:
         n = len(logins)
-        body = (f"[claude] @{repo.split('/')[0]} {n} VPN login{'s' if n > 1 else ''}. "
+        body = (f"{TAG} @{repo.split('/')[0]} {n} VPN login{'s' if n > 1 else ''}. "
                 "Not you or yours? Remove that key now.\n\n" + "\n".join(logins))
         say = os.environ.get("SAY", "")
         if say:  # outbox -> Updates bell (#169)
-            r = subprocess.run([say, "say", f"{repo}#{issue}", body],
+            r = subprocess.run([say, "say", "--as", TAG[1:-1], f"{repo}#{issue}", body],
                                capture_output=True, text=True, timeout=60)
         else:
             r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",

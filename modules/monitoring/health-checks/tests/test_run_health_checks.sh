@@ -29,7 +29,7 @@ script("hang.sh", "sleep 30 & wait")
 open(t + "/res", "w").write("ok")
 cards = os.path.join(t, "cards")
 open(t + "/card", "w").write('#!/bin/sh\n[ ! -e %s/cardfail ] || exit 1\n'
-    'printf "%%s|" "$@" >> %s; echo >> %s\n' % (t, cards, cards))
+    'printf "%%s|" "$@" >> %s; echo "as=$BOARD_AS" >> %s\n' % (t, cards, cards))
 os.chmod(t + "/card", 0o755)
 STATE = os.path.join(t, "h.json")
 
@@ -80,7 +80,9 @@ rc, out = run(base + s)
 body = open(cards).read() if os.path.exists(cards) else ""
 check("4a fail: one card, title P1, label P1, reason in body",
       ncards() == 1 and "P1 health: flaky failing|" in body
-      and "flaky says bad" in body and body.rstrip().endswith("--label|P1|"), body)
+      and "flaky says bad" in body and "--label|P1|as=" in body, body)
+check("4a2 card speaks as [L4 health-checks] via BOARD_AS, body has no tag (#434)",
+      "as=L4 health-checks" in body and "|[" not in body, body)
 run(base + s + 15)
 check("4b still failing: no second card", ncards() == 1, ncards())
 open(t + "/res", "w").write("ok")

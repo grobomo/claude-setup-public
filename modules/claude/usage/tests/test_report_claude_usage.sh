@@ -29,6 +29,7 @@ check "6 40%: below 50, no alert" '[ $rc -eq 0 ] && [ ! -e "$BODY" ]'
 echo "1796700000,5,86.0,1796778000" >> "$T/u.csv"
 out=$(python3 -I "$S" "$T/out" --alert o/r#72 2>&1); rc=$?
 check "7 86%: ONE alert naming 75 (not 50 + 75)" '[ $rc -eq 0 ] && [ "$(grep -c "^body=" "$BODY")" -eq 1 ] && grep -q "passed 75%" "$BODY"'
+check "7b alert starts with [L4 usage] (#434)" 'grep -q "^body=\\[L4 usage\\] Usage alert" "$BODY"'
 out=$(python3 -I "$S" "$T/out" --alert o/r#72 2>&1)
 check "8 run again: no second alert" '[ "$(grep -c "^body=" "$BODY")" -eq 1 ]'
 echo "1796710000,5,91.0,1796778000" >> "$T/u.csv"; out=$(python3 -I "$S" "$T/out" --alert o/r#72 2>&1)
