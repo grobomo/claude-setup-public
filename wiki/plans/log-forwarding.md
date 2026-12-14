@@ -69,12 +69,12 @@ Sender with no ssh to it from CI: this server cannot be a
 deploy target, so its key and CA signing are split.
 1. DONE (this change): `make-log-request.sh NAME KEY` on the
    host makes the key (0600, stays) and prints a one-line
-   request. Workflow `sign-log-cert` (needs the "fleet"
+   request. Workflow `sign-log-cert` (draft file `sign-log-cert.workflow.yml.draft`, to install by hand; needs the "fleet"
    approval) runs `sign-log-cert.sh`: checks the request,
    signs with the CA key (never leaves the job), prints the
    cert (public) and keeps it 7 days as an artifact. Same
    cert fields as role vps_log_cert. Tests:
-   `tests/test_sign_log_cert.sh` (CI job modules).
+   `tests/test_sign_log_cert.sh` (CI wiring: see the .draft file).
 2. Next (sudo window, plan first): run the request script,
    start the signing run, download the cert.
 3. Next: add this server to the fleet inventory secret;
