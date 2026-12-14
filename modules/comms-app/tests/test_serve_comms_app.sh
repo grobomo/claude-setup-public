@@ -546,7 +546,7 @@ check "NP8 paste never silent; no separate paste box (#203, #212)" 'J=$(curl -s 
 check "FB2 page checkbox on one line with its text (#212)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#newbox #npagel{display:flex;align-items:center;"* && "$C" == *"#newbox #npagel[hidden]{display:none}"* && "$C" == *"#newbox #npagel input{margin:0;width:1.3em;"* ]]'
 check "CB4 no x; _ minimizes; the Settings box shows/hides the chat button, kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); P=$(curl -s $U/); [[ "$J" != *"cpx"* && "$J" == *"pm.onclick=function(){pan.hidden=true}"* && "$J" == *"cbx.onchange=function(){tab.hidden=!this.checked;if(this.checked)localStorage.removeItem(\"chattab\");else localStorage.setItem(\"chattab\",\"off\")}"* && "$J" == *"tab.hidden=localStorage.getItem(\"chattab\")==\"off\""* && "$P" == *"<input type=\"checkbox\" id=\"chatbtn\"> Chat button in the title bar"* && "$C" == *"#chattab[hidden]{display:none}"* ]]' 
 check "UI1 sub-pages: title icons sit beside ?, list stays centered (#217, #162)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.hashelp:not(.list) #hicons{justify-content:flex-end}"* && "$C" == *"body.hashelp #chathdr h1{margin-right:2.9em}"* && "$C" == *"#hicons{flex:1;display:flex;justify-content:center;gap:.9em}"* ]]'
-check "UI2 settings: each link its own 44 px row; reset button is an outline button (#217)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#actlink,#livelink{display:flex;align-items:center;min-height:44px}"* && "$C" == *".uclr,.ubtns button,#tsreset{min-height:44px;"*"font:inherit"* ]]'
+check "UI2 settings: each link its own 44 px row; reset button is an outline button (#217)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#actlink,#livelink{display:flex;align-items:center;min-height:44px}"* && "$C" == *".uclr,.ubtns button,#tsreset,.focb{min-height:44px;"*"font:inherit"* ]]'
 check "CB5 ? centered on the title icons, room kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"q.style.top=Math.max(2,r.top+r.height/2-q.offsetHeight/2)"* && "$C" == *"body.hashelp h1{margin-right:2.9em}"* && "$C" == *"body.hashelp.list h1{margin-right:-.5em;padding-right:3.4em}"* ]]'
 check "CB6 ? re-centers when a sheet opens (hidden/class change, #215)" 'J=$(curl -s $U/help.js); [[ "$J" == *'"'"'.observe(B,{attributes:true,subtree:true,attributeFilter:["hidden","class"]})'"'"'* && "$J" == *"alq=requestAnimationFrame"* ]]'
 # #143: upload on attach; Create sends names; x deletes; 24 h purge
@@ -1246,6 +1246,28 @@ chp 1 5000 "$TOK" "purge" >/dev/null
 check "CP10 file older than 7 days purged, fresh ones kept" '[ ! -e "$CP/$OLD" ] && [ "$(ls $CP | wc -l)" -ge 5 ]'
 H=$(curl -s $U/api/chat/history/11111111-2222-3333-4444-555555555555)
 check "CP11 history says how many pictures; chat.js shows them" '[[ "$H" == *"\"pics\": 5"* ]] && curl -s $U/chat.js | grep -q "picture\"+(x.t.pics>1" && curl -s $U/chat | grep -q "id=\"cpic\""'
+# #282: Focus = P0 + a secretary item at P0, no stop or restart
+fo() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/focus; }
+rm -f "$POSTED" "$SEC_ARGS" "$STOP_LOG"; touch "$BOARD_LOG"; bl=$(wc -l < "$BOARD_LOG")
+out=$(fo '{"n":7,"token":"wrong"}')
+check "FO1 focus, wrong token: 403, nothing posted or queued" '[ "$out" = 403 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ]'
+out=$(fo "{\"n\":\"7\",\"token\":\"$TOK\"}")$(fo "{\"n\":true,\"token\":\"$TOK\"}")$(fo "{\"n\":0,\"token\":\"$TOK\"}")
+check "FO2 focus, bad n: 400, nothing posted or queued" '[ "$out" = 400400400 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ]'
+out=$(fo "{\"n\":7,\"token\":\"$TOK\"}")
+check "FO3 focus: Priority field P0 on #7 (#134 field, not a label)" '[ "$out" = 200 ] && grep "repos/o/r/issues/7/issue-field-values" "$POSTED" | grep -q "value\]=P0\"" && ! grep -q "labels" "$POSTED"'
+A=$(cat "$SEC_ARGS" 2>/dev/null)
+check "FO4 focus: secretary item kind focus names #7 (the hand-off)" '[[ "$A" == "add-local"$'"'"'\n'"'"'"focus"$'"'"'\n'"'"'"Focus #7 now"$'"'"'\n'"'"'*"#7 is now P0"* ]]'
+check "FO5 focus: no Stop all, no restart, no board move (workers keep cards)" '[ ! -e "$STOP_LOG" ] && [ "$(wc -l < "$BOARD_LOG")" = "$bl" ]'
+check "FO6 focus logged in the activity log (#177)" 'grep -q "\"action\": \"focus\", \"n\": 7" "$T/st/app-audit.jsonl"'
+rm -f "$SEC_ARGS"; touch "$GH_NEW"_fieldfail; out=$(fo "{\"n\":7,\"token\":\"$TOK\"}"); rm -f "$GH_NEW"_fieldfail
+check "FO7 priority write fails: 502, nothing queued" '[ "$out" = 502 ] && [ ! -e "$SEC_ARGS" ]'
+cp "$T/sec" "$T/sec.ok"; printf '#!/bin/sh\necho "db locked" >&2; exit 1\n' > "$T/sec"
+out=$(curl -s -H 'Content-Type: application/json' -d "{\"n\":7,\"token\":\"$TOK\"}" $U/api/focus); mv "$T/sec.ok" "$T/sec"
+check "FO8 queue fails: error says P0 set but not queued" '[[ "$out" == *"P0 set but not queued: db locked"* ]]'
+J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); P=$(curl -s $U/)
+check "FO9 issue page: Focus button beside the pin, Focused while P0; toast after the modal" '[[ "$J" == *"P.appendChild(focb(d))"* && "$J" == *"on=d.p===0||Date.now()-(FOC[d.n]||0)<60000"* && "$J" == *"ftoast(\"#\"+d.n+\" is P0; the manager takes it next\")"* && "$P" == *"</div></div></div><div id=\"ftoast\" role=\"status\" hidden></div>"* ]]'
+check "FO10 Focus: 44 px outline button, no pulse with reduced motion" '[[ "$C" == *".uclr,.ubtns button,#tsreset,.focb{min-height:44px"* && "$C" == *"@media (prefers-reduced-motion:reduce){.focb.busy{animation:none}}"* ]]'
+
 NL=$'\n'
 check "LK7 injected code starts a new statement (CI: \"})var\" broke app.js)" '[[ "$J" == *";${NL}var LK=0"* && "$CJ" == *";${NL}var LK=0"* && "$J" != *"})var LK"* ]]'
 
