@@ -44,6 +44,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path
         if p == "/ok": self.send(200, {"Content-Type": "text/html; charset=utf-8"}, "hi é".encode())
+        elif p == "/md": self.send(200, {"Content-Type": "text/markdown; charset=utf-8"}, b"# Hi")
         elif p == "/png": self.send(200, {"Content-Type": "image/png"}, b"PNG")
         elif p == "/big": self.send(200, {"Content-Type": "text/plain"}, BIG)
         elif p == "/gz": self.send(200, {"Content-Type": "text/plain", "Content-Encoding": "gzip"}, b"z")
@@ -135,6 +136,12 @@ except f.Refused as e:
     got = str(e)
 check("F1 text/html fetched and decoded", isinstance(got, tuple) and got[1] == "hi é"
       and got[0]["hops"] == [{"url": "http://pub.test/ok", "ip": PUB}], got)
+try:
+    m, t = f.fetch("http://pub.test/md", own=set()); got = (m["type"], t)
+except f.Refused as e:
+    got = str(e)
+check("F1b text/markdown accepted", got == ("text/markdown", "# Hi"), got)
+check("F1c Accept asks for markdown first", f.ACCEPT.startswith("text/markdown"), f.ACCEPT)
 for path, w, name in [("/png", "content type", "F2 image refused"),
                       ("/big", "over 1000000", "F3 size cap"),
                       ("/gz", "encoded", "F4 compressed body refused"),

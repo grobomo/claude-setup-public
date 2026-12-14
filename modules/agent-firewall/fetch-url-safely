@@ -12,7 +12,7 @@ server or the private network):
   lookup cannot swap in a private address (DNS rebinding).
 - No proxies (http.client ignores *_PROXY env).
 - Redirects: each hop gets the full check, at most 3.
-- Content-Type text/html or text/plain, checked before the body;
+- Content-Type text/markdown, text/html or text/plain, checked before the body;
   identity encoding; 1 MB cap; 20 s total deadline.
 
 Usage: fetch-url-safely URL
@@ -33,7 +33,9 @@ import urllib.parse
 MAX_BYTES = 1_000_000
 DEADLINE = 20.0
 MAX_REDIRECTS = 3
-TYPES = ("text/html", "text/plain")
+TYPES = ("text/markdown", "text/html", "text/plain")
+# Ask for Markdown first (#351); HTML and plain text still accepted.
+ACCEPT = "text/markdown, text/html;q=0.9, text/plain;q=0.8"
 UA = "fetch-url-safely/1"
 # Fixed paths: sbin is often not on a user or service PATH.
 IP_BINS = ["/usr/sbin/ip", "/sbin/ip", "/usr/bin/ip", "/bin/ip"]
@@ -152,7 +154,7 @@ def fetch(url, own=None, now=time.monotonic):
         conn = connect(scheme, host, port, ip, left)
         try:
             conn.request("GET", path, headers={
-                "User-Agent": UA, "Accept": ", ".join(TYPES),
+                "User-Agent": UA, "Accept": ACCEPT,
                 "Accept-Encoding": "identity"})
             r = conn.getresponse()
             if r.status in (301, 302, 303, 307, 308):

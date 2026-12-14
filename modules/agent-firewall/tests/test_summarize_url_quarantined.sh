@@ -52,5 +52,74 @@ check "non-http URL -> exit 2, fetcher not run" '[ $rc = 2 ] && [ ! -e "$T/fargs
 run
 check "no URL -> exit 2" '[ $rc = 2 ]'
 
+# --- #351: Markdown first, else HTML-to-text. A local fixture server
+# and a fetcher that talks to it (no SSRF guards: it is loopback; the
+# real guards are in test_fetch_url_safely.sh). It sends the same
+# Accept header as the real fetcher and prints the same JSON meta.
+cat > "$T/srv.py" <<'EOT'
+import http.server, sys
+HTML = (b"<html><head><title>Cats</title><style>p{color:red}</style>"
+        b"<script>var STRIPME=1;</script></head><body>"
+        b"<nav><a href='/'>NAVMARK</a></nav>"
+        b"<h1>All about cats</h1><p>Cats &amp; dogs <b>purr</b>.</p>"
+        b"</body></html>")
+ALT = HTML.replace(b"</head>", b"<link rel=alternate type=text/markdown href=/doc.md></head>")
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        p, acc = self.path, self.headers.get("Accept", "")
+        wantmd = acc.startswith("text/markdown")
+        r = (200, "text/html", HTML)
+        if p == "/md-page" and wantmd: r = (200, "text/markdown", b"# Cats\n\nMDMARK purr")
+        elif p == "/alt": r = (200, "text/html", ALT)
+        elif p == "/doc.md": r = (200, "text/markdown", b"# Cats\n\nALTMARK purr")
+        elif p == "/sib.md": r = (200, "text/plain", b"SIBMARK purr")
+        elif p == "/soft.md": r = (200, "text/html", HTML)
+        elif p == "/soft2.md": r = (200, "text/plain", HTML)
+        elif p.endswith(".md"): r = (404, "text/plain", b"no")
+        self.send_response(r[0]); self.send_header("Content-Type", r[1])
+        self.send_header("Content-Length", str(len(r[2]))); self.end_headers()
+        self.wfile.write(r[2])
+s = http.server.HTTPServer(("127.0.0.1", 0), H)
+print(s.server_port, flush=True)
+s.serve_forever()
+EOT
+python3 -I "$T/srv.py" > "$T/port" & SRV=$!
+trap 'kill $SRV 2>/dev/null; rm -rf "$T"' EXIT INT TERM
+while [ ! -s "$T/port" ]; do sleep 0.1; done
+cat > "$T/httpfetch" <<'EOT'
+#!/usr/bin/python3 -I
+import json, sys, urllib.request, urllib.error, urllib.parse
+u = sys.argv[1]
+req = urllib.request.Request(u, headers={"Accept": "text/markdown, text/html;q=0.9, text/plain;q=0.8"})
+try:
+    r = urllib.request.urlopen(req)
+except urllib.error.HTTPError as e:
+    print(json.dumps({"ok": False, "error": "HTTP %d" % e.code}), file=sys.stderr); sys.exit(1)
+print(json.dumps({"ok": True, "type": r.headers.get_content_type()}), file=sys.stderr)
+sys.stdout.write(r.read().decode())
+EOT
+chmod +x "$T/httpfetch"
+export FETCH_BIN="$T/httpfetch"
+B="http://127.0.0.1:$(cat "$T/port")"
+echo "- cats" > "$T/summary"
+body() { grep -v '^</\?untrusted-data' "$T/stdin"; }
+notags() { ! body | grep -q '<[a-zA-Z/!]'; }
+
+run "$B/md-page"
+check "A markdown served: used as is, no tags" '[ $rc = 0 ] && grep -q MDMARK "$T/stdin" && notags'
+run "$B/html-only"
+check "B html only: stripped, text kept, no tags" '[ $rc = 0 ] && grep -q "All about cats" "$T/stdin" && grep -q "Cats & dogs purr" "$T/stdin" && notags'
+check "B drops script, style, nav" '! grep -q "STRIPME\|color:red\|NAVMARK" "$T/stdin"'
+run "$B/alt"
+check "C html links markdown alternate: that is used" 'grep -q ALTMARK "$T/stdin" && ! grep -q "All about cats" "$T/stdin" && notags'
+run "$B/sib"
+check "D URL + .md answers text: that is used" 'grep -q SIBMARK "$T/stdin" && notags'
+run "$B/soft"
+run "$B/soft2"
+check "E2 .md sent as text/plain but holding HTML: not used" 'grep -q "All about cats" "$T/stdin" && notags'
+run "$B/soft"
+check "E soft-404 .md that is HTML: falls back to stripped page" 'grep -q "All about cats" "$T/stdin" && notags'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

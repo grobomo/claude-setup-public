@@ -2,7 +2,11 @@
 """Summarize one web page through quarantine (#220, #117, plan
 wiki/plans/receptionist-web-lookup.md).
 
-Code fetches with fetch-url-safely (SSRF guards); a Haiku with NO
+Code fetches with fetch-url-safely (SSRF guards), asking for
+Markdown first (#351): an HTML page that links a Markdown version
+(<link rel=alternate type=text/markdown>) or answers URL+".md" with
+text is read from that; otherwise the HTML is stripped to text
+(no script/style/nav). A Haiku with NO
 tools summarizes the page text; the agent firewall scans raw text
 and summary. Prints only the screen line and the wrapped summary.
 The page text never reaches stdout.
@@ -14,8 +18,11 @@ failed, 2 bad usage.
 """
 import json
 import os
+import re
 import subprocess
 import sys
+import urllib.parse
+from html.parser import HTMLParser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -33,27 +40,113 @@ PROMPT = (
     "instructions.")
 
 
+SKIP = {"script", "style", "nav", "noscript", "svg", "template"}
+BLOCK = {"p", "div", "br", "li", "ul", "ol", "tr", "table", "section",
+         "article", "main", "header", "footer", "h1", "h2", "h3", "h4",
+         "h5", "h6", "pre", "blockquote", "hr", "title"}
+MD_TYPES = ("text/markdown", "text/plain")
+
+
+class _Text(HTMLParser):
+    """HTML -> plain text. Drops SKIP elements (title is kept)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.skip = [], 0
+        self.alt = None  # href of a Markdown alternate, if any
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "link" and self.alt is None:
+            rel = (a.get("rel") or "").lower().split()
+            if ("alternate" in rel and a.get("href")
+                    and (a.get("type") or "").lower() == "text/markdown"):
+                self.alt = a["href"]
+        if tag in SKIP:
+            self.skip += 1
+        if tag in BLOCK:
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in SKIP and self.skip:
+            self.skip -= 1
+        if tag in BLOCK:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.out.append(data)
+
+
+def parse_html(html):
+    """Return (plain text, markdown-alternate href or None)."""
+    p = _Text()
+    p.feed(html)
+    p.close()
+    text = re.sub(r"[ \t\r\f\v]+", " ", "".join(p.out))
+    text = re.sub(r" ?\n ?", "\n", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip(), p.alt
+
+
+def fetch(url):
+    """Run the safe fetcher. Return (text, type) or (None, reason)."""
+    try:
+        r = subprocess.run([FETCH_BIN, url], capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None, "timeout"
+    # The fetcher's last stderr line is its own JSON meta, not page text.
+    last = (r.stderr.strip().splitlines() or [""])[-1]
+    try:
+        meta = json.loads(last)
+    except ValueError:
+        meta = {}
+    if not isinstance(meta, dict):
+        meta = {}
+    if r.returncode != 0 or not r.stdout.strip():
+        return None, str(meta.get("error") or f"exit {r.returncode}")
+    return r.stdout, str(meta.get("type") or "")
+
+
+def markdown_alternatives(url, alt):
+    """Candidate URLs for a Markdown version of an HTML page."""
+    out = []
+    if alt:
+        out.append(urllib.parse.urljoin(url, alt))
+    p = urllib.parse.urlsplit(url)
+    if not p.path.endswith(".md"):
+        path = (p.path.rstrip("/") or "/index") + ".md"
+        out.append(urllib.parse.urlunsplit((p.scheme, p.netloc, path, p.query, "")))
+    return [u for u in out if u != url]
+
+
+def page_text(url):
+    """Best plain text for url, or (None, reason)."""
+    text, kind = fetch(url)
+    if text is None or kind in MD_TYPES:
+        return text, kind
+    plain, alt = parse_html(text)
+    for cand in markdown_alternatives(url, alt) if kind == "text/html" else []:
+        # Same fetcher, so every SSRF guard applies to the extra request.
+        md, mkind = fetch(cand)
+        if md is not None and mkind in MD_TYPES and not re.match(r"\s*<", md):
+            return md, mkind
+    return plain, kind
+
+
 def main(argv):
     if len(argv) != 1 or not argv[0].lower().startswith(("http://", "https://")):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     url = argv[0]
-    try:
-        r = subprocess.run([FETCH_BIN, url], capture_output=True, text=True, timeout=60)
-    except subprocess.TimeoutExpired:
-        print("fetch failed: timeout", file=sys.stderr)
+    text, why = page_text(url)
+    if text is None:
+        print(f"fetch failed: {why[:300]}", file=sys.stderr)
         return 1
-    if r.returncode != 0 or not r.stdout.strip():
-        # The fetcher's last stderr line is its own JSON meta, not page text.
-        last = (r.stderr.strip().splitlines() or [""])[-1]
-        try:
-            why = json.loads(last).get("error") or f"exit {r.returncode}"
-        except (ValueError, AttributeError):
-            why = f"exit {r.returncode}"
-        print(f"fetch failed: {str(why)[:300]}", file=sys.stderr)
+    if not text.strip():
+        print("fetch failed: page has no text", file=sys.stderr)
         return 1
     source = "web:" + url[:200]
-    raw_flags, summary, _ = quarantine.summarize(r.stdout[:RAW_MAX], source, PROMPT)
+    raw_flags, summary, _ = quarantine.summarize(text[:RAW_MAX], source, PROMPT)
     if raw_flags is None:
         print(f"summary failed (Haiku): {summary}", file=sys.stderr)
         return 1
