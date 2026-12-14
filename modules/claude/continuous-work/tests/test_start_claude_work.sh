@@ -129,7 +129,14 @@ check "16 first start since boot: line tagged boot" '[[ "$out" == *STARTED* ]] &
 reset_tm; : > "$STATE_DIR/STOP-ALL"
 out=$(sh "$S"); rc=$?
 check "SA6 STOP-ALL set: no start, logged, exit 0" '[ $rc -eq 0 ] && [[ "$out" == *"STOP-ALL set"* && "$out" != *STARTED* ]] && ! tm has-session -t work 2>/dev/null'
-rm -f "$STATE_DIR/STOP-ALL"; n=$(date +%s)
+rm -f "$STATE_DIR/STOP-ALL"
+# #330: Stop on my own row
+reset_tm; mkdir -p "$STATE_DIR/STOP-ONE"; : > "$STATE_DIR/STOP-ONE/mgr"
+out=$(CLAUDE_STATUS_NAME=mgr sh "$S"); rc=$?
+check "SO1 STOP-ONE/me: no start, logged, exit 0" '[ $rc -eq 0 ] && [[ "$out" == *"STOP-ONE/mgr"* && "$out" != *STARTED* ]] && ! tm has-session -t work 2>/dev/null'
+out=$(CLAUDE_STATUS_NAME=other sh "$S")
+check "SO2 STOP-ONE for another name: starts" '[[ "$out" == *STARTED* ]]'
+rm -rf "$STATE_DIR/STOP-ONE"; reset_tm; n=$(date +%s)
 printf '%s\n' $((n-1000)) $((n-900)) > "$STATE_DIR/claude-work.starts"
 for i in 1 2 3 4 5; do printf '%s resume\n' $((n-800+i)) >> "$STATE_DIR/claude-work.starts"; done
 : > "$STATE_DIR/RESUME"; out=$(sh "$S")

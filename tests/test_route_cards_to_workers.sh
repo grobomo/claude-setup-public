@@ -257,6 +257,25 @@ echo '[{"number":12,"state":"OPEN","url":"u12"}]' >"$T/prs/5"
 cards "$(card 5 Verify 3 "$W")"; r
 chk "F4 old routes.db (no st/miss) still works" '[ $RC = 0 ] && [ "$(rows)" = "5:claude2:review" ]'
 
+# SO: #330 STOP-ONE (Stop on one Claude's row)
+reset; cards "$(card 21 Queued 3 "$W")" "$(card 22 Queued 3 "$W")"
+mkdir -p "$T/state/STOP-ONE"; : >"$T/state/STOP-ONE/claude2"
+ROUTE_WORKERS="claude2 claude3" r
+chk "SO1 stopped worker gets no card, the other does" '[[ $LOG != *"start claude2"* && $LOG == *"start claude3 21"* ]] && [ "$(rows)" = "21:claude3:running" ]'
+chk "SO1b stopped worker: state stopped in the log" '[[ $OUT == *"claude2: stopped (STOP-ONE)"* ]]'
+rm -rf "$T/state/STOP-ONE"
+reset; cards "$(card 21 Queued 3 "$W")" "$(card 22 Queued 3 "$W")"
+ROUTE_WORKERS="claude2 claude3" r
+: >"$T/log"; ROUTE_WORKERS="claude2 claude3" r --stop-one claude3
+chk "SO2 --stop-one stops that worker only, row freed" '[[ $LOG == *"stop claude3 22"* && $LOG != *"stop claude2"* ]] && [ "$(rows)" = "21:claude2:running" ]'
+r --stop-one 'a;b'
+chk "SO3 bad worker name -> usage, exit 2" '[ $RC = 2 ]'
+reset; cards "$(card 21 Queued 3 "$W")"; ROUTE_WORKERS="claude2 claude3" r
+mkdir -p "$T/state/STOP-ONE"; : >"$T/state/STOP-ONE/claude2"; : >"$T/log"
+ROUTE_WORKERS="claude2 claude3" r --stop-one claude3
+chk "SO4 --stop-one runs while another worker is stopped; keeps its run" '[ $RC = 0 ] && [[ $LOG != *stop* ]] && [ "$(rows)" = "21:claude2:running" ]'
+rm -rf "$T/state/STOP-ONE"
+
 # SA: #250 STOP-ALL
 reset; cards "$(card 5 Queued 3 "$W")"; : >"$T/state/STOP-ALL"; r
 chk "SA12 STOP-ALL: no routing, no start" '[ $RC = 0 ] && [[ $OUT == *"STOP-ALL set; not routing"* ]] && [[ $LOG != *start* ]]'

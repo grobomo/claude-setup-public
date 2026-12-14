@@ -75,6 +75,11 @@ issue OPEN worker-ok owner "$P"; : >"$STATE_DIR/STOP-ALL"; start claude2 5
 t "SA11 STOP-ALL: exit 3 before gh, no worker (#250)" \
   '[ $RC = 3 ] && [[ $OUT == *"STOP-ALL set"* ]] && [ ! -e $T/a2.args ]'
 rm -f "$STATE_DIR/STOP-ALL"
+mkdir -p "$STATE_DIR/STOP-ONE"; : >"$STATE_DIR/STOP-ONE/claude2"
+issue OPEN worker-ok owner "$P"; start claude2 5
+t "SO1 STOP-ONE/claude2: exit 3, no worker (#330)" \
+  '[ $RC = 3 ] && [[ $OUT == *"claude2 is stopped"* ]] && [ ! -e $T/a2.args ]'
+rm -rf "$STATE_DIR/STOP-ONE"
 
 issue CLOSED worker-ok owner "$P"; start claude2 5
 t "S1 closed card refused" \

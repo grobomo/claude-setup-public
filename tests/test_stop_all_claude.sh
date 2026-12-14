@@ -79,5 +79,31 @@ chk "R4 start fails -> failed, exit 1" '[ $RC = 1 ] && [ "$(st)" = "failed cli" 
 # args
 reset; run --by 'a;b'; R1=$RC; run --by; R2=$RC; run --bogus; R3=$RC
 chk "B1 bad --by / unknown arg -> exit 2, nothing done" '[ $R1$R2$R3 = 222 ] && [ -z "$LOG" ] && [ ! -e "$STATE_DIR/STOP-ALL" ] && alive'
+# --only NAME (#330)
+sto() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["state"],d.get("by",""))' "$STATE_DIR/STOP-ONE/$1.status"; }
+export MANAGER_NAME=boss
+reset; proc 90 bash /x/as-worker claude2 route-5; run --only claude3 --by phone
+chk "O1 worker: switch, router --stop-one, session kept, STOP-ALL untouched" '[ $RC = 0 ] && [[ $LOG == "route --stop-one claude3"* ]] && [ -e "$STATE_DIR/STOP-ONE/claude3" ] && [ ! -e "$STATE_DIR/STOP-ALL" ] && alive && [ "$(sto claude3)" = "stopped phone" ]'
+reset; proc 91 bash /x/as-worker claude3 route-9; run --only claude3
+chk "O2 leftover leader of that worker -> exit 1" '[ $RC = 1 ] && [[ $OUT == *"leader(s) left: [91]"* ]]'
+reset; proc 92 bash /x/as-worker claude2 route-9; run --only claude3
+chk "O3 another worker's leader is not mine" '[ $RC = 0 ]'
+reset; proc 79 /usr/bin/python3 -I /x/tools/ship; run --only claude3
+chk "O4 worker stop does not wait for a ship" '[ $RC = 0 ] && [[ $OUT != *"ship"* ]]'
+reset; run --only boss --by phone
+chk "O5 manager: no router, session killed, lock free" '[ $RC = 0 ] && ! alive && [[ $LOG != *route* && $LOG == *"scope"* ]] && [ "$(sto boss)" = "stopped phone" ]'
+reset; proc 79 /usr/bin/python3 -I /x/tools/ship; run --only boss
+chk "O6 manager: ship over SHIP_WAIT -> exit 1, session kept" '[ $RC = 1 ] && alive && [[ $OUT == *"ship still running"* ]]'
+reset; proc 79 /usr/bin/python3 -I /x/tools/ship; (sleep 0.5; rm -rf "$T/proc/79") & SHIP_WAIT=5 run --only boss; wait
+chk "O7 manager: waits for the ship, then stops" '[ $RC = 0 ] && ! alive && [[ $OUT == *"ship finishing"* ]]'
+reset; echo 1 >"$T/route.rc"; run --only claude3
+chk "O8 router fails -> exit 1" '[ $RC = 1 ] && [ "$(sto claude3)" = "failed cli" ]'
+reset; mkdir -p "$STATE_DIR/STOP-ONE"; : >"$STATE_DIR/STOP-ONE/claude3"; run --only claude3 --resume --by phone
+chk "O9 worker resume: switch gone, nothing started" '[ $RC = 0 ] && [ ! -e "$STATE_DIR/STOP-ONE/claude3" ] && [ -z "$LOG" ] && [ "$(sto claude3)" = "resumed phone" ]'
+reset; mkdir -p "$STATE_DIR/STOP-ONE"; : >"$STATE_DIR/STOP-ONE/boss"; : >"$STATE_DIR/STOP-ALL"; run --only boss --resume
+chk "O10 manager resume: starts claude-work once, STOP-ALL kept" '[ $RC = 0 ] && [ ! -e "$STATE_DIR/STOP-ONE/boss" ] && [ -e "$STATE_DIR/STOP-ALL" ] && [ "$LOG" = "sysctl start --no-block claude-work.service" ]'
+reset; run --only 'a;b'; R1=$RC; run --only; R2=$RC
+chk "O11 bad --only -> exit 2, nothing done" '[ $R1$R2 = 22 ] && [ -z "$LOG" ] && alive'
+unset MANAGER_NAME
 echo "---"; echo "passed $P, failed $F"
 [ $F = 0 ]

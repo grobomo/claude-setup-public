@@ -2,7 +2,7 @@
 """route-cards-to-workers: give each idle worker Claude its next card
 (#239, plan: wiki/plans/route-cards-to-workers.md).
 
-  route-cards-to-workers [--dry-run | --stop-all]
+  route-cards-to-workers [--dry-run | --stop-all | --stop-one NAME]
 
 One run (the wake timer calls it; a second run at the same time
 exits quietly, flock):
@@ -47,6 +47,9 @@ exits quietly, flock):
    Then a sweep stops leftover as-worker USER route-N leaders with no
    row (a crash between start and the row update).
 --dry-run: print what would happen, change nothing.
+--stop-one NAME (#330): the same for one worker. While STATE/STOP-ONE/NAME
+exists, that worker gets no start, fix run or review.
+
 --stop-all: stop every worker, remove status lines, free all rows
    (undo: unset ROUTE_ENABLED first, then run this).
 A route is pid + start time (/proc/PID/stat field 22), so a reused
@@ -167,6 +170,11 @@ def beat(workers, state=None, verdict=None, review=None):
 def stop_file():
     """#250: while this exists, start no worker."""
     return os.path.join(env("STATE_DIR", STATE), "STOP-ALL")
+
+
+def worker_stopped(w):
+    """#330: STOP-ONE/W exists: start nothing for worker W."""
+    return os.path.exists(os.path.join(env("STATE_DIR", STATE), "STOP-ONE", w))
 
 
 def db_path():
@@ -672,8 +680,8 @@ class Router:
             print(f"#{card} {worker}: PR needs a fix; {self.where(worker)} down or full, next run")
             return
         why = limits_high(now)
-        if why or os.path.exists(stop_file()):
-            print(f"#{card} {worker}: PR needs a fix; not now ({why or 'STOP-ALL set'})")
+        if why or os.path.exists(stop_file()) or worker_stopped(worker):
+            print(f"#{card} {worker}: PR needs a fix; not now ({why or 'stopped'})")
             return
         print(f"#{card} {worker}: PR needs a fix -> fix run {n + 1} of {MAX_FIXES}")
         if self.dry:
@@ -786,11 +794,14 @@ class Router:
             except HostDown:
                 pass
 
-    def stop_all(self):
-        """True if every run was stopped (a down host: row kept, False)."""
+    def stop_all(self, only=None):
+        """True if every run was stopped (a down host: row kept, False).
+        only: just that worker's runs (#330)."""
         ok = True
         for card, worker, pid, st in self.c.execute(
                 "SELECT card, worker, pid, st FROM routes").fetchall():
+            if only and worker != only:
+                continue
             h = self.where(worker)
             if h and self.rstatus(h) is None:
                 print(f"#{card} {worker}: {h}: unreachable, NOT stopped, row kept")
@@ -798,7 +809,7 @@ class Router:
                 continue
             if h and not pid and (self.rs[h].get(worker) or {}).get(card):  # unanswered start
                 pid, st = self.rs[h][worker][card]["pid"], self.rs[h][worker][card]["start"]
-            print(f"#{card} {worker}: stop-all -> stop, free")
+            print(f"#{card} {worker}: {'stop-one' if only else 'stop-all'} -> stop, free")
             try:
                 self.stop(worker, card, pid, st)
             except HostDown as e:
@@ -826,6 +837,10 @@ class Router:
             v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
                 continue
+            if worker_stopped(w):  # #330: Stop on its row
+                print(f"{w}: stopped (STOP-ONE), no new card")
+                v["state"] = "stopped"
+                continue
             if not self.room(w):
                 print(f"{w}: {self.where(w)} unreachable or at its limit; no new card")
                 v["state"] = "host-down" if self.rs.get(self.where(w), 1) is None else "cap"
@@ -842,9 +857,10 @@ class Router:
             # block the queue: try the next one for this worker (#239)
             v["state"] = "start-fails"
             while pool:
-                if os.path.exists(stop_file()):  # checked before each start
-                    print(f"{w}: STOP-ALL set, not starting")
-                    v["state"] = "stop-all"
+                if os.path.exists(stop_file()) or worker_stopped(w):  # checked before each start
+                    all_ = os.path.exists(stop_file())
+                    print(f"{w}: {'STOP-ALL set' if all_ else 'stopped'}, not starting")
+                    v["state"] = "stop-all" if all_ else "stopped"
                     return
                 x = pool.pop(0)
                 if self.start(w, x, now):
@@ -912,7 +928,8 @@ class Router:
 
 def main(a):
     dry = a == ["--dry-run"]
-    stop_all = a == ["--stop-all"]
+    one = a[1] if len(a) == 2 and a[0] == "--stop-one" and re.fullmatch(r"[a-z0-9_-]{1,20}", a[1]) else None
+    stop_all = a == ["--stop-all"] or bool(one)
     if a and not (dry or stop_all):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
@@ -937,7 +954,7 @@ def main(a):
         return 0
     r = Router(dry)
     if stop_all:
-        return 0 if r.stop_all() else 1
+        return 0 if r.stop_all(one) else 1
     cards = json.loads(run(env("ROUTE_CARDS_CMD", os.path.join(HERE, "board") + " cards-json")))
     r.check(cards, int(time.time()))
     r.prune_waits()

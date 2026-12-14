@@ -1196,6 +1196,23 @@ check "SA6 Stop all slot sits above the search bar, bar is filled into it, not i
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
 check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
 
+# #330 Stop on a Claude's row: token, name check, tool args, state, UI
+rm -f "$T/stop.log"; mkdir -p "$T/st/status"; now=$(date +%s)
+printf '{"name":"claude","time":%s,"text":"Busy"}' "$now" > "$T/st/status/claude.json"
+printf '{"name":"claude9","time":%s,"text":"Busy"}' "$now" > "$T/st/status/claude9.json"
+o1=$(apost stop-one '{"name":"claude9"}'); sleep 0.3
+check "SO1 api/stop-one without token: 403, nothing run" '[ "$o1" = 403 ] && [ ! -e "$T/stop.log" ]'
+o2=$(apost stop-one "{\"token\":\"$TOK\",\"name\":\"ghost;x\"}"); o3=$(apost resume-one "{\"token\":\"$TOK\"}"); sleep 0.3
+check "SO2 unknown or missing name: 404, nothing run" '[ "$o2" = 404 ] && [ "$o3" = 404 ] && [ ! -e "$T/stop.log" ]'
+o4=$(apost stop-one "{\"token\":\"$TOK\",\"name\":\"claude9\"}"); o5=$(apost resume-one "{\"token\":\"$TOK\",\"name\":\"claude9\"}"); sleep 0.5
+check "SO3 with token: 202, tool run --only NAME, then --only NAME --resume, audited" '[ "$o4" = 202 ] && [ "$o5" = 202 ] && [ "$(cat "$T/stop.log")" = "$(printf -- "--only claude9 --by phone\n--only claude9 --resume --by phone")" ] && tail -n 2 "$A" | grep -q "stop-one claude9"'
+mkdir -p "$T/st/STOP-ONE"; : > "$T/st/STOP-ONE/claude9"; echo '{"state":"stopped","detail":"x"}' > "$T/st/STOP-ONE/claude9.status"
+out=$(curl -s $U/api/status); w8=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude9\"}")
+check "SO4 STOP-ONE file: status stop.one has the name and its state; STOP-ALL stays off; wake 503" 'echo "$out" | python3 -c "import json,sys;s=json.load(sys.stdin)[\"stop\"];assert not s[\"on\"] and list(s[\"one\"])==[\"claude9\"] and s[\"one\"][\"claude9\"][\"state\"]==\"stopped\"" && [ "$w8" = 503 ]'
+rm -rf "$T/st/STOP-ONE" "$T/st/status/claude9.json"
+J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
+check "SO5 UI: X asks first, busy at once, stopped row shows Resume, hidden under Stop all, 44 px, red from var" '[[ "$J" == *"if(!on&&!confirm(\"Stop \"+(n==\"claude\"?\"Manager\":n)+\" now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"fetch(on?\"api/resume-one\":\"api/stop-one\""* && "$J" == *": stopped since \"+one.since"* && "$J" == *"if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop"* && "$C" == *"#cstat .rsb{float:right;margin-left:.5em;min-width:44px;min-height:44px;"*"background:var(--stop);color:var(--on-accent)"* ]]'
+
 # #313 Wake button: idle only, 1 per min per Claude, audited, manager request file
 mkdir -p "$T/st/status" "$T/st2"; now=$(date +%s); WR=$T/st/wake-request
 printf '{"name":"claude","time":%s,"text":"Busy"}' "$now" > "$T/st/status/claude.json"
@@ -1216,7 +1233,7 @@ w7=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude3\"}"); rm -f "$T/st/STOP-
 check "WK6 Stop all on: 503, nothing run" '[ "$w7" = 503 ] && [ "$(wc -l < "$T/wake.log")" = 2 ]'
 printf '{"name":"claude","time":%s,"text":"Busy"}' "$now" > "$T/st/status/claude.json"
 at=$(date -d @"$now" +%H:%M); out=$(curl -s $U/api/status); J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
-check "WK7 header: last activity time on every block; Wake on idle rows only, busy at once, 44 px, no raw color" 'echo "$out" | python3 -c "import json,sys;b={x[\"name\"]:x for x in json.load(sys.stdin)[\"blocks\"]};assert b[\"claude\"][\"at\"]==\"$at\" and b[\"claude2\"][\"at\"]==b[\"claude2\"][\"idle\"]" && [[ "$J" == *"if(b.idle){r(nm+\": idle since \"+b.idle);if(T)c.lastChild.appendChild(wakeb(b.name))}else{if(b.at)nm+=\" (\"+b.at+\")\""* && "$J" == *"set(\"Waking...\",true);k.classList.add(\"busy\")"* && "$J" == *"fetch(\"api/wake\""* && "$C" == *"#cstat .wkb{float:right;margin-left:.5em;min-height:44px"* ]]'
+check "WK7 header: last activity time on every block; Wake on idle rows only, busy at once, 44 px, no raw color" 'echo "$out" | python3 -c "import json,sys;b={x[\"name\"]:x for x in json.load(sys.stdin)[\"blocks\"]};assert b[\"claude\"][\"at\"]==\"$at\" and b[\"claude2\"][\"at\"]==b[\"claude2\"][\"idle\"]" && [[ "$J" == *"else if(b.idle){r(nm+\": idle since \"+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name))"* && "$J" == *"else{if(b.at)nm+=\" (\"+b.at+\")\""* && "$J" == *"set(\"Waking...\",true);k.classList.add(\"busy\")"* && "$J" == *"fetch(\"api/wake\""* && "$C" == *"#cstat .wkb{float:right;margin-left:.5em;min-height:44px"* ]]'
 rm -r "$T/st/status" "$T/st2" "$WR"
 # #220 link summaries: token, http(s) only, label, log, cap, UI
 lk() { curl -s -w ' %{http_code}' -H 'Content-Type: application/json' -d "$1" "$U/api/lookup"; }
