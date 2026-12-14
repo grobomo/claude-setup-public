@@ -1638,6 +1638,31 @@ def snap_page(page, name):
     page.wait_for_timeout(400)
     page.screenshot(path=os.path.join(out, f"{name}.png"))
 
+def claude_card(browser):
+    # #387: an issue Claude opened (label by-claude, untagged body)
+    # shows its body as Claude's left bubble, with the body's ask
+    # marker as suggestion buttons (conversation view, phone size).
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              device_scale_factor=2)
+    ctx.add_init_script("localStorage.setItem('seen2','1');"
+                        "localStorage.setItem('conv','1')")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"#387: {e}"))
+    page.goto(base + "/?open=13")
+    page.wait_for_selector("#comments .c >> text=Proposal")
+    page.wait_for_selector("#ask button")
+    r = page.evaluate("()=>{const c=document.querySelector('#comments .c'),"
+                      "b=document.getElementById('comments').getBoundingClientRect(),"
+                      "x=c.getBoundingClientRect();return [c.classList.contains('claude'),"
+                      "Math.round(x.left-b.left),Math.round(b.right-x.right),"
+                      "[...document.querySelectorAll('#ask button:not(.skip)')]"
+                      ".map(e=>e.textContent)]}")
+    # "no" is not a button (A1: the user types it in the box)
+    if not (r[0] and r[1] < r[2] and r[3] == ["yes"]):
+        fail(f"#387 by-claude body not a left Claude bubble with yes: {r}")
+    snap_page(page, "light-13-claude-card")
+    ctx.close()
+
 def live_input(browser):
     """#187 login view: tap the frame -> a tap request with the
     fractions of where the finger was; typed text: hidden box,
@@ -2123,6 +2148,10 @@ with sync_playwright() as p:
         focus_handoff(browser)
     except Exception as e:
         fail(f"#282: stopped: {str(e)[:400]}")
+    try:
+        claude_card(browser)
+    except Exception as e:
+        fail(f"#387: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:

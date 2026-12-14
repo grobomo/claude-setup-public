@@ -109,6 +109,10 @@ elif p == "repos/o/r/issues/40":  # #213: closed, not on the board
     print(json.dumps({"title": "old done", "state": "closed", "html_url": "https://github.com/o/r/issues/40", "created_at": "2026-01-01T00:00:00Z", "body": "x"}))
 elif p.startswith("repos/o/r/issues/40/comments"):
     print("[]")
+elif p == "repos/o/r/issues/13":  # #387: Claude's card, label only, no tag
+    print(json.dumps({"title": "proposal", "html_url": "https://github.com/o/r/issues/13", "created_at": "2026-01-01T00:00:00Z", "labels": [{"name": "by-claude"}], "body": "Proposal: do X.\n<!-- ask: yes | no -->"}))
+elif p.startswith("repos/o/r/issues/13/comments"):
+    print("[]")
 elif p == "repos/o/r/issues/11":  # #140: Claude's issue, marker first
     print(json.dumps({"title": "mine", "html_url": "https://github.com/o/r/issues/11", "created_at": "2026-01-01T00:00:00Z", "body": "<!-- ask: run | later -->\n[claude] go?"}))
 elif p.startswith("repos/o/r/issues/11/comments"):
