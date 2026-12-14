@@ -773,6 +773,30 @@ PY
 out=$(STATE_DIR=$T/r5/st SECRETARY_DB=$T/r5/st/secretary.db COMMS_REPO=o/r python3 -I "$T/r5/t.py" "$S" "$T/r5/st" 2>&1)
 check "RC5 #N named in chat (question, last 3 turns) -> its comments in recent.md (#135)" '[ "$out" = ok ]'
 check "RC6 prompt: search the files first, never say not checked (#135)" 'grep -q "Grep all files here" "$S" && grep -q "Never say you have not checked" "$S" && grep -q "refresh_reception(text, sid)" "$S"'
+# RC7: each Claude's status line goes into recent.md (#270)
+mkdir -p "$T/r7/st/status"; cat > "$T/r7/t.py" <<'PY'
+import importlib.util as u, json, os, sys, time
+st = sys.argv[2]; d = os.path.join(st, "status"); now = time.time()
+def put(n, t, step, task=""):
+    json.dump({"name": n, "time": t, "text": step}, open(os.path.join(d, n + ".json"), "w"))
+    if task:
+        json.dump({"time": t, "task": task}, open(os.path.join(d, n + ".task"), "w"))
+put("alpha", now, "Running tests", "#5 fix thing")
+put("beta", now, "Editing x")
+put("gamma", now - 3600, "old")
+s = u.spec_from_file_location("m", sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)
+m.RECEPTION = os.path.join(st, "rec"); os.makedirs(m.RECEPTION)
+m.WIKI_MD = os.path.join(st, "w"); os.makedirs(m.WIKI_MD)
+m.refresh_reception("", "")
+r = open(os.path.join(m.RECEPTION, "recent.md")).read()
+sec = r.split("Who is doing what")[1].split("Latest comments")[0]
+assert "alpha: #5 fix thing - Running tests" in sec, sec
+assert "beta: Editing x" in sec and "gamma: idle since " in sec, sec
+assert "old" not in sec, sec
+print("ok")
+PY
+out=$(STATE_DIR=$T/r7/st SECRETARY_DB=$T/r7/st/s.db COMMS_REPO=o/r python3 -I "$T/r7/t.py" "$S" "$T/r7/st" 2>&1)
+check "RC7 recent.md: who is doing what, idle ones by time; prompt says so (#270)" '[ "$out" = ok ] && grep -q "what each Claude is doing now" "$S"'
 # RC3: a long chat hand-over keeps the NEWEST turns (#80: relay cut
 # the user's last message; secretary next shows 6000 chars only)
 mkdir -p "$T/rc3"; cat > "$T/rc3/sec" <<'SH'

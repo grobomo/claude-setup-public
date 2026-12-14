@@ -166,7 +166,8 @@ RECEPTION_PROMPT = (
     "reads on a phone: answer in a few short lines, plain ASCII, no tables. "
     "Facts only from the files here: wiki/ (the project wiki) and issues.md "
     "(board: each issue and its column; Done = closed), and recent.md (your last "
-    "chats with the user and the latest comments on active cards). Name the file you used. If the "
+    "chats with the user, what each Claude is doing now, and the latest "
+    "comments on active cards; for how is X going, read it). Name the file you used. If the "
     "files do not say, say you do not know. If the user wants work done or "
     "starts discussing a specific issue, answer: Sure, I will pass it to the "
     "secretary. Then write the request yourself from the chat, do not ask the "
@@ -498,11 +499,26 @@ def refresh_reception(text="", sid=""):
     with open(os.path.join(RECEPTION, "recent.md"), "w", encoding="utf-8") as f:
         f.write("# Recent (#80)\n\nLast chats with the user (all sessions, oldest first):\n"
                 + ("\n".join(recent_chats()) or "(none)")
+                + "\n\nWho is doing what now (each Claude's status line, #270):\n"
+                + ("\n".join(status_md()) or "(none)")
                 + "\n\nLatest comments on active cards (Now, Waiting on user):\n"
                 + ("\n".join(recent_comments(lines)) or "(none)")
                 + "\n\nComments on issues named in this chat (#135):\n"
                 + ("\n".join(recent_comments([], nums=named_issues(text, sid)))
                    or "(none)") + "\n")
+
+
+def status_md():
+    """#270: one line per Claude for recent.md, from status_blocks()
+    (copied in; the receptionist cannot read the status folder)."""
+    out = []
+    for b in status_blocks():
+        if b["idle"]:
+            out.append(f"{b['name']}: idle since {b['idle']}")
+        else:
+            what = " - ".join(x for x in (b["task"], b["step"]) if x)
+            out.append(trim(f"{b['name']}: {what}"))
+    return out
 
 
 RECENT_TURNS = 10                       # chat turns in recent.md (#80)
