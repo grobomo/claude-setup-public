@@ -11,6 +11,8 @@ Numbered by model size, smallest first (the user on #239, 2026-12-13).
 - L3 = workers (claude2 and up, default model, Opus per #239): do one card each.
 - L4 = manager (claude, default model, Opus per #239): plans, reviews, merges.
 
+Issue tag (#412): `tools/board add` starts the issue body with the opener, `[L3 claude4]` for a worker or `[L4]` for the manager, so case stats can count by level. It reads `CLAUDE_AGENT` or the login name; `BOARD_AS=L1` or `L2` overrides it.
+
 Old -> new (before 2026-12-13):
 
 - L1 (support agent) -> L2. History (plans, decisions, lessons, rca, old GitHub comments) keeps "L1"; read it as L2.

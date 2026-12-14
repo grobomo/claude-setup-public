@@ -55,6 +55,7 @@ Statuses (#141, decision 0041): Now, Queued, "Waiting on user", Verify
 Queued is one list for all waiting work, ordered by priority. The old
 names Inbox, Next, Backlog and a card with no Status all read as Queued.
 Env (tests): BOARD_CONFIG, GH (gh command), BOARD_SEEN (state file),
+BOARD_AS (#412: speaker tag on new issues, L1..L4),
 BOARD_NOW (command printing "N NAME" lines, #219; default
 record-claude-status.py --now), CLAUDE_STATUS_DIRS (else the same key
 in the config), BOARD_QA (QA watch rows: issue TAB due-epoch TAB note; BOARD_QA.notes:
@@ -77,6 +78,20 @@ MARK = "[claude]"
 # a comment starting with one is ours, not the user's.
 # #299: plus the workers, [L3 claude2] .. [L3 claude9].
 TAGS = ("[claude]", "[L2]", "[router]") + tuple(f"[L3 claude{n}]" for n in range(2, 10))
+LEVELS = ("L1", "L2", "L3", "L4")
+
+
+def issue_tag():
+    """#412: who opened an issue, as a body prefix for case stats.
+    BOARD_AS (L1..L4, or "L3 claudeN") wins; else the Agent name
+    (CLAUDE_AGENT or login): claude2..9 -> [L3 claudeN], else [L4]."""
+    who = os.environ.get("BOARD_AS", "").strip()
+    if who.split(" ")[0] in LEVELS:
+        return f"[{who}]"
+    me = os.environ.get("CLAUDE_AGENT") or getpass.getuser()
+    return f"[L3 {me}]" if re.fullmatch(r"claude[2-9]", me) else "[L4]"
+
+
 QA = os.environ.get("BOARD_QA", os.path.expanduser("~/.local/state/claude-setup/qa-watch.tsv"))
 
 
@@ -343,7 +358,7 @@ class Board:
            "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
         url = gh("issue", "create", "-R", self.c["REPO"], "--title", title,
                  "--label", "by-claude", *[x for l in labels for x in ("--label", l)],
-                 "--body", body or "(added by Claude)")
+                 "--body", f"{issue_tag()} {body or '(added by Claude)'}")
         item = gh("project", "item-add", self.c["PROJECT"], *self.p, "--url", url,
                   "--format", "json", parse=True)["id"]
         self.set_status(item, name)
