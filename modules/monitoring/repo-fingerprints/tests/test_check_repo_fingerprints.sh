@@ -24,6 +24,9 @@ R["a"]=["refs/heads/main 9"]
 t("changed->1",c.main(["O","b.md","--exclude","p.md"],L,F)==1)
 R["a"]=["refs/heads/main 1"];R["n"]=["y 3"];del R["b"]
 t("new+gone->1",c.main(["O","b.md","--exclude","p.md"],L,F)==1)
+open("p2.md","w").write("| b |\n| n |\n| mine |\n")
+t("excluded after init->0",c.main(["O","b.md","--exclude","p2.md"],L,F)==0)
+t("compare skip",c.compare({"b":"1"},{},{"b"})==[])
 t("no base->2",c.main(["O","zz.md"],L,F)==2)
 t("order-free",c.fingerprint(["b","a"])==c.fingerprint(["a","b"]))
 calls=[]
