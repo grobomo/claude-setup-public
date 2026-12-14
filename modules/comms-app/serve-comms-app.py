@@ -247,6 +247,10 @@ def gh(*args, data=None, status=False):
 
 IMG_NAME = re.compile(r"images/[A-Za-z0-9_-]+\.(png|jpg)")
 IMG_CACHE = {}                          # name -> bytes; names never change
+# #336: bound by bytes, not count: 30 pictures of up to 1 MB were
+# up to 30 MB, as much as the whole app, inside the unit's MemoryMax.
+IMG_CACHE_BYTES = 8 * 1024 * 1024
+IMG_CACHE_LOCK = threading.Lock()
 
 
 def picture(name):
@@ -254,12 +258,15 @@ def picture(name):
     from the contents API (up to 1 MB; uploads are capped at 1 MB)."""
     if not SKETCH_REPO or not IMG_NAME.fullmatch(name):
         return None
-    if name not in IMG_CACHE:
+    b = IMG_CACHE.get(name)  # one read: another thread may evict it
+    if b is None:
         b = base64.b64decode(gh(f"repos/{SKETCH_REPO}/contents/{name}")["content"])
-        if len(IMG_CACHE) >= 30:
-            IMG_CACHE.pop(next(iter(IMG_CACHE)))
-        IMG_CACHE[name] = b
-    return IMG_CACHE[name]
+        with IMG_CACHE_LOCK:  # threads: evict one at a time, oldest first
+            while IMG_CACHE and sum(map(len, IMG_CACHE.values())) + len(b) > IMG_CACHE_BYTES:
+                IMG_CACHE.pop(next(iter(IMG_CACHE)), None)  # delete_image may race
+            if len(b) <= IMG_CACHE_BYTES:
+                IMG_CACHE[name] = b
+    return b
 
 
 # #252: md reader. A GitHub link to a .md file opens in a popup; the
