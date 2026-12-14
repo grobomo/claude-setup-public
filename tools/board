@@ -432,10 +432,11 @@ class Board:
         rows.sort(key=lambda i: (order.get(i.get("status"), 99), i.get("prio", 3),
                                  not i.get("pin"), i.get("content", {}).get("number", 0)))
         for i in rows:
-            # #297: owner first ({claude2}), then {worker-ok}: the Stop hook
-            # tests endswith(worker-ok), so that tag stays last.
+            # #297: owner first ({claude2}), then {worker-ok}, then {blocked}
+            # (#358); the Stop hook reads the trailing {tags}.
             tag = " {%s}" % i["agent"] if i.get("agent") else ""
             tag += " " + WORKER_TAG if WORKER_LABEL in i.get("labels", []) else ""  # #307
+            tag += " " + BLOCKED_TAG if BLOCKED_LABEL in i.get("labels", []) else ""  # #358
             print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{tag}")
 
     def cards_json(self):
@@ -455,6 +456,10 @@ RANK_Q = (" labels(first:20){nodes{name}} issueFieldValues(first:10){nodes{"
 # snapshot) can skip cards meant for workers, not the manager.
 WORKER_LABEL = "worker-ok"
 WORKER_TAG = "{worker-ok}"
+# #358: `blocked` = a manager card that truly waits (PR, other card); the
+# Stop hook lets a WAITING stop pass. gh label create blocked
+BLOCKED_LABEL = "blocked"
+BLOCKED_TAG = "{blocked}"
 
 
 def labels_of(c):
@@ -631,7 +636,9 @@ def snapshot_set(number, status, title=None, worker=None):
         # #347: a move keeps the card's labels, so keep its worker-ok tag;
         # dropping it made the Stop hook claim worker cards for 15 min
         # (until the wake timer's full `list`) after every router move
-        worker = bool(old) and old[0].endswith(" " + WORKER_TAG)
+        worker = bool(old) and (" " + WORKER_TAG) in old[0].split("] ", 1)[-1]
+    # #358: a move DROPS {blocked}: a stale tag would hide a manager card
+    # (silent); the next full `list` re-adds it if the label is still set.
     lines = [l for l in lines if l.split(" ", 1)[0] != f"#{number}"]
     if status in SNAP_STATUSES and title is not None:
         lines.append(f"#{number} [{status}] {title}" + (" " + WORKER_TAG if worker else ""))
