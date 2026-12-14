@@ -26,7 +26,9 @@ The user reads on a phone. Tap targets at least 44 px ([Apple HIG](https://devel
 
 ## Text boxes grow with the text (#179)
 
-A fixed two-line box hides most of a long reply, so editing means scrolling inside a tiny window. Let the box grow with its content up to a cap (40% of the screen), then scroll inside it; shrink it again when it is emptied. Measure only when visible: a hidden box reports height 0.
+A fixed two-line box hides most of a long reply, so editing means scrolling inside a tiny window. Let the box grow with its content up to a cap (30% of the screen), then scroll inside it; shrink it again when it is emptied. Measure only when visible: a hidden box reports height 0.
+
+Sticky bars must not eat the reading area (#280). On the issue page the header and the reply bar stay on screen, so together they must leave room for the comments: cap the header (20% of the screen) and the reply bar (45%), each scrolling inside itself. Test: open an issue, fill a tall reply, check the comment area is still at least 20% of the screen.
 
 Test: type 30 lines, check the height grew and stayed under the cap; clear, check it shrank.
 
