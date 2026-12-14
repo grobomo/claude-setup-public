@@ -6,4 +6,4 @@ Gotcha: `git checkout -- .` to undo a test mutation also threw away the real unc
 
 Check: the SO5 test pins the CSS; the browser test checks the button box is >= 44 px while the ::before has a background.
 
-Source: the 44 px tap-target rule in [ux-principles.md](../ux-principles.md) (Phone first), and cards #330 and #377.
+Source: the 44 px tap-target rule in [ux-principles.md](../ux-principles.md) (Phone first), which cites [Apple HIG](https://developer.apple.com/design/tips); cards #330 and #377.
