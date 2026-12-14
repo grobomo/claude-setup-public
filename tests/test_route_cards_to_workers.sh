@@ -363,6 +363,12 @@ review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 3 "$W")"
 sql "update routes set state='running' where card=5"; rm -rf "$T/proc/45"
 pr5 OPEN h1 ""; r; pr5 OPEN h1 "ci: build"; : >"$T/log"; r
 chk "G21 worker busy -> fix waits, no 2nd process" '[[ $OUT == *"worker busy"* ]] && [[ $LOG != *"--fix"* ]] && [[ $(rows) == *"9:claude2:running"* ]]'
+# the busy card ends in the same tick and a new card waits: the
+# deferred fix goes first, else new cards starve it (846 skips)
+cards "$(card 5 Now 3 "$W")" "$(card 9 Now 3 "$W")" "$(card 7 Queued 3 "$W")"
+printf '[{"number":19,"state":"OPEN","url":"u19","head":"g","fix":""}]' >"$T/prs/9"
+rm -rf "$T/proc/49"; : >"$T/log"; r
+chk "G22 worker frees in same tick -> fix before new card" '[[ $LOG == *"start claude2 5 --fix u12"* && $LOG != *"start claude2 7"* ]]'
 
 # V: shadow auto-review of a green worker PR (plan step 3b-0)
 # called only inside chk strings (eval): SC2317, SC2329 (newer shellcheck)
