@@ -202,6 +202,19 @@ done
 reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"
 cards "$(card 5 Now 3 "$W")"; r
 chk "D1 running route: status line refreshed" '[[ $LOG == *"act status 5 claude2"* ]] && [ "$(rows)" = "5:claude2:running" ]'
+# #357: the Agent field names the worker of a running card
+reset; cards "$(card 5 Queued 3 "$W")"; r
+chk "D1c route one card -> act now 5 claude2 (Agent) (#357)" '[[ $LOG == *"act now 5 claude2"* ]]'
+cards "$(card 5 Now 3 "$W")"; : >"$T/log"; r
+chk "D1d running card, empty Agent -> act agent (#357)" '[[ $LOG == *"act agent 5 claude2"* ]] && [ "$(rows)" = "5:claude2:running" ]'
+agent5() { cards "$(card 5 Now 3 "$W" | sed "s/}\$/,\"agent\":\"$1\"}/")"; }
+agent5 Claude2; : >"$T/log"; r
+chk "D1e Agent already the worker -> no call (#357)" '[[ $LOG == *"act status 5"* && $LOG != *"act agent"* ]]'
+agent5 claude3; : >"$T/log"; r
+chk "D1f Agent another Claude -> set to the worker (#357)" '[[ $LOG == *"act agent 5 claude2"* ]]'
+cards "$(card 5 Now 3 "$W")"; touch "$T/actfail-agent"; : >"$T/log"; r
+chk "D1g Agent call fails -> warning, tick goes on (#357)" '[ $RC = 0 ] && [[ $OUT == *"WARNING: #5 Agent not set"* ]] && [ "$(rows)" = "5:claude2:running" ]'
+rm -f "$T/actfail-agent"
 cards "$(card 5 Queued 3 "$W")"; : >"$T/log"; r; r; r
 chk "D2 young route (<10 min) never stopped for Now" '[[ $LOG != *stop* ]] && [ "$(rows)" = "5:claude2:running" ]'
 reset; cards "$(card 5 Queued 3 "$W")"; r; age; : >"$T/log"; r
