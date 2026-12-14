@@ -70,6 +70,11 @@ if now - h.get("time", 0) > 1800:
 r = h.get("review") or []
 cap = sorted(w for w, v in (h.get("workers") or {}).items()
              if (v or {}).get("state") == "cap")
+sv = h.get("starved")  # #403: workers idle, no worker-ok card
+sv = sorted(x["worker"] for x in sv if isinstance(x, dict) and x.get("worker")) if isinstance(sv, list) else []
+if sv:
+    print(" ".join(sv) + " starved: queue worker-ok cards or split one")
+    sys.exit()
 old = int(now - min([x.get("since", now) for x in r] or [now]))
 if cap or (r and old >= int(sys.argv[2]) * 60):
     m = f"{len(r)} worker PR(s) wait for review, oldest {old // 60} min"

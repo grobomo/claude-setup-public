@@ -72,6 +72,10 @@ exits quietly, flock):
    - no update on card N and its p0-of-N cards for P0_STALE_S (2 h)
      -> one FLAG for the manager (kind "p0-stale"), once per P0.
    A P0 file that is not JSON with a card number is ignored (warning).
+6. #403: a worker whose state stays "no-cards" (idle, no worker-ok
+   card for it) for STARVE_MIN (5) minutes goes into the heartbeat key
+   "starved" ({worker, since}); the manager's Stop hook blocks and the
+   wake timer wakes the manager. First-seen: STATE/starved-seen.json.
 --dry-run: print what would happen, change nothing.
 --stop-one NAME (#330): the same for one worker. While STATE/STOP-ONE/NAME
 exists, that worker gets no start, fix run or review.
@@ -184,14 +188,15 @@ def run(cmd, *args, extra_env=None):
 
 
 def beat(workers, state=None, verdict=None, review=None, untriaged=None,
-         errors=None):
+         errors=None, starved=None):
     """#275: heartbeat for tools/worker-alarm: when the router last
     ran and why each worker is (not) working. One small file,
     replaced atomically; the alarm reads it, the router never does.
     #312: "review" lists worker PRs that wait for the manager (green,
     CI done, card not Waiting on user), read by the Stop hook and
     wake-idle-claude.sh. #343: "untriaged" lists P0-P2 Queued cards
-    with no worker-ok and no owner for 10+ min (Stop hook)."""
+    with no worker-ok and no owner for 10+ min (Stop hook). #403:
+    "starved" lists workers in state no-cards for STARVE_MIN+ min."""
     p = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
                                             "router-heartbeat.json"))
     v = verdict or {w: {"state": state} for w in workers}
@@ -199,6 +204,7 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
         with open(p + ".tmp", "w") as f:
             json.dump({"time": int(time.time()), "workers": v,
                        "review": review or [], "untriaged": untriaged or [],
+                       "starved": starved or [],
                        "errors": errors or []}, f)
         os.replace(p + ".tmp", p)
     except OSError as e:
@@ -234,6 +240,35 @@ def untriaged(cards, now, dry):
             os.replace(sp + ".tmp", sp)
         except OSError as e:
             print(f"untriaged-seen not written: {e}")
+    return out
+
+
+def starved(verdict, now, dry):
+    """#403: workers whose state stayed "no-cards" (idle, nothing
+    worker-ok queued) for STARVE_MIN minutes: [{worker, since}]. First-
+    seen times live in starved-seen.json (not written on dry); any other
+    state drops the worker from it, so the clock restarts."""
+    sp = os.path.join(env("STATE_DIR", STATE), "starved-seen.json")
+    try:
+        with open(sp, encoding="utf-8") as f:
+            seen = {str(k): int(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError, AttributeError):
+        seen = {}
+    gap = 60 * int(env("STARVE_MIN", "5"))
+    cur, out = {}, []
+    for w in sorted(verdict):
+        if (verdict[w] or {}).get("state") != "no-cards":
+            continue
+        cur[w] = seen.get(w, now)
+        if now - cur[w] >= gap:
+            out.append({"worker": w, "since": cur[w]})
+    if not dry and cur != seen:
+        try:
+            with open(sp + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(cur, f)
+            os.replace(sp + ".tmp", sp)
+        except OSError as e:
+            print(f"starved-seen not written: {e}")
     return out
 
 
@@ -1271,6 +1306,10 @@ def main(a):
     assigned = False
     if not why and ok:
         assigned, _ = step("assign", r.assign, cards, int(time.time()), p0)
+    star = []
+    if assigned:  # verdicts are fresh only after a full assign
+        ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
+        star = sv if ok_s else []
     rc = 1 if errors else 0
     for e in errors:
         print(f"step failed: {e}")
@@ -1283,7 +1322,7 @@ def main(a):
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"}
                                                  if assigned else {"state": "error"})
                                for w in workers},
-             review=r.waiting, untriaged=untri, errors=errors)
+             review=r.waiting, untriaged=untri, errors=errors, starved=star)
     return rc
 
 

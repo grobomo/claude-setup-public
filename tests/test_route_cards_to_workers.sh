@@ -736,6 +736,21 @@ echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; cards "$(agent 7)"; r
 chk "Y5 owner tag (Agent field): named in output, not in the heartbeat" '[[ $OUT == *"#7 P1 skipped"* ]] && [ "$(ut)" = "[]" ]'
 echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; cards "$(card 7 Queued 1 "")" "$(card 6 Waiting 1 "")" "$(card 5 Queued 1 "" CLOSED)"; r --dry-run
 chk "Y6 dry-run: line printed, seen file and heartbeat untouched; other statuses ignored" '[[ $OUT == *"#7 P1 skipped"* && $OUT != *"#6 P"* && $OUT != *"#5 P"* ]] && grep -q "\"7\": " "$SEEN" && [ "$(ut)" = "[]" ]'
+# S: #403 a worker in no-cards for STARVE_MIN min goes into "starved"
+SS=$T/state/starved-seen.json
+sv() { python3 -I -c 'import json,sys
+print(" ".join(x["worker"] for x in json.load(open(sys.argv[1]))["starved"]))' "$HB"; }
+age() { echo "{\"claude2\": $(( $(date +%s) - $1 ))}" >"$SS"; }
+reset; rm -f "$SS"; cards "$(card 5 Now 3 "$W")"; r
+chk "S1 first no-cards tick: clock starts, not starved" '[ -z "$(sv)" ] && [ -e "$SS" ]'
+age 240; r
+chk "S2 no-cards 4 min: not starved" '[ -z "$(sv)" ]'
+age 360; r
+chk "S3 no-cards 6 min: claude2 starved" '[ "$(sv)" = claude2 ]'
+age 360; r --dry-run; cp "$SS" "$T/ss.dry"
+chk "S4 dry-run: seen file untouched" 'grep -q "claude2" "$T/ss.dry" && [ "$(sv)" = claude2 ]'
+age 360; cards "$(card 5 Queued 3 "$W")"; r
+chk "S5 worker busy again: cleared, clock gone" '[ -z "$(sv)" ] && [ "$(cat "$SS")" = "{}" ]'
 # Z: #365 a raising step must not stop the later ones. The driver
 # imports the script, makes one step raise and logs which ran.
 cat >"$T/drive.py" <<'EOF2'
