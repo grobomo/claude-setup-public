@@ -902,6 +902,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import agent_firewall  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ask_rules  # noqa: E402  #284: one rule table for the buttons
+import login_gate  # noqa: E402  #261: opt-in TOTP login
+LOGIN = login_gate.LoginGate(
+    os.environ.get("LOGIN_SECRET_FILE", ""), os.path.join(STATE, "login-sessions.json"),
+    os.environ.get("TOTP_VERIFY") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "security", "totp", "totp-verify.py"),
+    int(os.environ.get("LOGIN_IDLE_SECS", 30 * 86400)), int(os.environ.get("LOGIN_MAX_SECS", 90 * 86400)))
+LOGIN_SECURE = os.environ.get("LOGIN_COOKIE_SECURE", "1") != "0"  # http needs 0
 
 
 def screen_text(text):
@@ -3352,8 +3359,57 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def redirect(self, loc, cookie=None):
+        self.send_response(303)
+        self.send_header("Location", loc)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def login_page(self, code=200, msg=""):
+        err = '<p class="e" role="alert">%s</p>' % html.escape(msg) if msg else ""
+        self.out(code, login_gate.LOGIN_PAGE.replace("@ERR@", err), "text/html", csp=login_gate.LOGIN_CSP)
+
+    def gate(self, path):
+        """#261: default deny. True = let through, else the reply is sent."""
+        if LOGIN.valid(self.headers.get("Cookie")):
+            return True
+        if "text/html" in self.headers.get("Accept", "") and self.command == "GET":
+            self.redirect("/login")
+        else:
+            self.out(401, '{"error":"login"}')
+        return False
+
+    def login_post(self):
+        origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
+        if origin and origin.split("://")[-1] != host:
+            return self.out(403, '{"error":"origin"}')
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if not 0 <= n <= 200:
+                raise ValueError
+            form = urllib.parse.parse_qs(self.rfile.read(n).decode("ascii"))
+        except (ValueError, UnicodeDecodeError):
+            return self.login_page(400, "Bad request.")
+        res, tok = LOGIN.login("".join(form.get("code", [""])[0].split()))
+        self.audit("login ok" if res == "ok" else f"login {res}")
+        if res == "ok":
+            return self.redirect("/", LOGIN.cookie(tok, LOGIN_SECURE))
+        if res == "locked":
+            return self.login_page(429, "Too many wrong codes. Try again in 15 minutes.")
+        if res == "error":
+            return self.login_page(503, "Login is not available. Ask the admin.")
+        self.login_page(401, "Wrong code.")
+
     def do_GET(self):
         p = self.path.split("?")[0]
+        if LOGIN.enabled:
+            if p == "/login":
+                return self.login_page()
+            if not self.gate(p):
+                return
         try:
             if p == "/":
                 return self.out(200, PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), sum=SUM), "text/html", csp=PAGE_CSP)
@@ -3452,6 +3508,11 @@ class H(http.server.BaseHTTPRequestHandler):
         self.out(404, '{"error":"not found"}')
 
     def do_POST(self):
+        if LOGIN.enabled:
+            if self.path == "/api/login":
+                return self.login_post()
+            if not self.gate(self.path):
+                return
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/focus",
