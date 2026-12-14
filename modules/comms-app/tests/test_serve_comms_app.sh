@@ -223,6 +223,7 @@ check "LE4 show clamps: 0 -> 5 (#124)" '[ "$out" = "151 5 m145 m149" ]'
 # #257: open at the oldest unread Claude message (browser test:
 # take-screenshots.py oldest_unread). Marker read before seen(n).
 check "OU1 open: unread marker read before marking seen; paging to 500; pin under header (#257)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);"* && "$J" == *"var u=unreadAt(d.comments,UNR,SHOW<500?MORE:0);if(u==-2){SHOW=Math.min(500,SHOW+50);"* && "$J" == *"PIN.getBoundingClientRect().top-\$(\"head\").getBoundingClientRect().bottom"* && "$J" == *"r=m||\"\""* ]]'
+check "OU2 nothing unread holds the bottom; re-pin when the box resizes (#368)" 'J=$(curl -s $U/app.js); [[ "$J" == *"else if(st!=null)B.scrollTop=st;else{PIN=\"end\";pin()}"* && "$J" == *"new ResizeObserver(pin).observe(\$(\"box\"))"* ]]'
 check "LE5 app: scroll to top loads more, keeps place (#124)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(this.scrollTop<=0)earlier()"* && "$J" == *"B.scrollTop=B.scrollHeight-KEEPB"* && "$J" == *"Load earlier (\"+MORE+\" more)"* ]]'
 q5=$(curl -s $U/api/issue/5); q6=$(curl -s $U/api/issue/6); q7=$(curl -s $U/api/issue/7)
 aq() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d[\"ask\"], d[\"q\"])" "$1"; }

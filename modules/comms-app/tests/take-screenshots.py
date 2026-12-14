@@ -1871,6 +1871,15 @@ def oldest_unread(browser):
             fail(f"#257 seen={seen!r}: {want} not at the top: {r}")
         if not want and (r[0] is None or r[1] >= 2):
             fail(f"#257 nothing unread: not at the bottom: {r}")
+        if not want:
+            # #368: top.js sets --hh (box top) after app.js; when the
+            # issue was drawn first, the box shrank and lost the
+            # bottom (CI red, 3 px). Force that late resize every run.
+            page.evaluate("document.body.style.setProperty('--hh','90px')")
+            page.wait_for_timeout(300)
+            r2 = page.evaluate(J, "m149")
+            if r2[1] >= 2:
+                fail(f"#368 nothing unread: header grew, bottom lost: {r2}")
         if r[2] != "8146":
             fail(f"#257 seen={seen!r}: not marked read: {r[2]}")
         snap_page(page, f"22-oldest-unread-{seen or 'none'}-257")
