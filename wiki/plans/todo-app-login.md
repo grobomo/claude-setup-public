@@ -1,6 +1,6 @@
 # Plan: second login step for the todo app, even on the VPN (#261)
 
-Status: draft, plan only. Nothing is built: it adds a secret and changes who may open the app (a security boundary), so it needs the user's yes first. Card text (#238, user1): add a second auth step before allowing access to the todo app, even on the VPN.
+Status: build step 1 done (#261 PR): gate, session store, tests; OFF unless LOGIN_SECRET_FILE is set, so merging changes nothing until the user makes a secret and sets it. Steps 2 and 3 below are open, and the decisions below still need the user. Card text (#238, user1): add a second auth step before allowing access to the todo app, even on the VPN.
 
 ## Why
 Today anyone who can reach the app's VPN address is in. One stolen or shared VPN key (or a phone left unlocked) opens everything, including posting comments as the user. A code from the Authenticator app is something only that phone can make.
