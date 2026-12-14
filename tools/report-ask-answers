@@ -76,7 +76,7 @@ def when(s):
 
 
 def mine(c):
-    return (c.get("body") or "").startswith("[claude]")
+    return (c.get("body") or "").startswith(("[claude]", "[L4 claude]"))
 
 
 def classify(opts, answer):
