@@ -40,6 +40,8 @@ check "6 rule file: root-owned, 0440, valid" '[ "$(stat -c %U:%a /etc/sudoers.d/
 out=$(as sudo -n true 2>&1); rc1=$?; out=$(as sudo -n id -u 2>&1); rc2=$?
 check "7 window open: planned commands work without password" '[ $rc1 -eq 0 ] && [ "$out" = 0 ]'
 as sudo -n touch /etc/cswtest-unplanned
+id claude2 >/dev/null 2>&1 || useradd -M claude2   # #316: a worker user
+as sudo -n -u claude2 /bin/echo cswworker >/dev/null
 check "8 marker readable by the user; status shows open" 'as cat /run/claude-sudo-window >/dev/null && [[ "$($B status)" == *OPEN* ]]'
 echo "    waiting for the 1-minute expiry and the audit..."; sleep 60
 for _ in $(seq 360); do [ -s "$S/sudo-audit-latest.md" ] && break; sleep 1; done
@@ -51,6 +53,7 @@ out=$(cat "$A" 2>&1)   # shown if 11 fails
 # Whole section, not -A3: sudo lines from the same second before the grant
 # (installer, step 0) can come first (CI run 47972027399, 2026-12-08).
 check "11 unplanned command flagged + ALERT file" 'sed -n "/NOT IN THE PLAN/,/^## Files/p" "$A" | grep -q "touch /etc/cswtest-unplanned" && [ -s "$S/ALERT-sudo-window" ]'
+check "11w worker run counted, not listed (#316)" '! grep -q cswworker "$A" && grep -Eq "not listed: [1-9][0-9]* worker runs" "$A"'
 check "12 audit lists the changed /etc file" 'grep -q "/etc/cswtest-unplanned" "$A"'
 check "12b audit ends with the plan as granted" 'sed -n "/^## Plan as granted/,\$p" "$A" | grep -q "sudo id -u"'
 W=$(find "$S/sudo-audits" -name "*.md" 2>/dev/null | head -1)
