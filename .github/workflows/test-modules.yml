@@ -295,6 +295,8 @@ jobs:
       fail-fast: false
       matrix:
         sudo: [default, classic]   # default = sudo-rs on new Ubuntu
+        # #346: the long test runs as 3 parallel parts (CSW_PART)
+        part: [window, steps, more]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: pick sudo implementation
@@ -306,14 +308,21 @@ jobs:
             sudo update-alternatives --set visudo /usr/sbin/visudo.ws || true
           fi
           sudo -V | head -n 1
-      - run: bash modules/claude/sudo-window/tests/test_post_sudo_audits.sh
-      - run: bash modules/claude/sudo-window/tests/test_gsu_commands.sh
-      - run: bash modules/claude/sudo-window/tests/test_watch_gsu_runs.sh
-      - run: bash modules/claude/sudo-window/tests/test_retire_ran_sudo_plans.sh
-      - run: bash modules/claude/sudo-window/tests/test_audit_explain.sh
-      - run: bash modules/claude/sudo-window/tests/test_gsu_wording.sh
-      - run: bash modules/claude/sudo-window/tests/test_audit_gsu_file.sh
-      - run: sudo CI=true bash modules/claude/sudo-window/tests/test_claude_sudo_window.sh
+      - if: matrix.part == 'window'   # short tests: once
+        run: bash modules/claude/sudo-window/tests/test_post_sudo_audits.sh
+      - if: matrix.part == 'window'   # short tests: once
+        run: bash modules/claude/sudo-window/tests/test_gsu_commands.sh
+      - if: matrix.part == 'window'   # short tests: once
+        run: bash modules/claude/sudo-window/tests/test_watch_gsu_runs.sh
+      - if: matrix.part == 'window'   # short tests: once
+        run: bash modules/claude/sudo-window/tests/test_retire_ran_sudo_plans.sh
+      - if: matrix.part == 'window'   # short tests: once
+        run: bash modules/claude/sudo-window/tests/test_audit_explain.sh
+      - if: matrix.part == 'window'   # short tests: once
+        run: bash modules/claude/sudo-window/tests/test_gsu_wording.sh
+      - if: matrix.part == 'window'   # short tests: once
+        run: bash modules/claude/sudo-window/tests/test_audit_gsu_file.sh
+      - run: sudo CI=true CSW_PART=${{ matrix.part }} bash modules/claude/sudo-window/tests/test_claude_sudo_window.sh
 
   heartbeat:
     runs-on: ubuntu-latest
