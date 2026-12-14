@@ -252,6 +252,11 @@ printf '91 claude2\n' > "$T/now.txt"; out=$($B sync-now 2>&1)
 check "34j sync-now: lost memory + QA row -> back to Verify (#310)" '[[ "$out" == *"#90 -> Verify (not active)"* ]]'
 : > "$T/now.txt"; out=$($B sync-now 2>&1)
 check "34j sync-now, no task lines: Now emptied" '[[ "$out" == *"#91 -> Queued (not active)"* && "$out" == *"Now: (empty)"* ]] && [ -z "$($B list Now | grep "^#")" ]'
+# #380: a stale task line must not pull a card out of Verify
+printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 >/dev/null
+out=$($B sync-now 2>&1)
+check "34m sync-now: card in Verify stays in Verify (#380)" '[[ "$out" != *"#90 -> Now"* ]] && [[ "$($B list Verify)" == *"#90 "* ]] && [ -z "$($B list Now | grep "^#")" ]'
+$B move 90 Queued >/dev/null; : > "$T/now.txt"; $B sync-now >/dev/null
 out=$(BOARD_NOW=false $B sync-now 2>&1); rc=$?
 check "34k sync-now, rule fails: error, board unchanged" '[ $rc -ne 0 ] && [[ "$out" == *"board unchanged"* ]]'
 unset BOARD_NOW
