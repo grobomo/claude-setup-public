@@ -345,8 +345,13 @@ class Board:
         want = now_numbers(self.c)
         if want is None:
             die("sync-now: could not read the task lines; board unchanged")
-        self.focus(list(want), quiet=True, agents=want)
-        print("Now: " + (" ".join(f"#{n}" for n in want) or "(empty)"))
+        # #380: a stale task line must not pull a card out of Verify
+        # (queue-check put it there); Done is skipped by focus itself.
+        in_verify = {str(i.get("content", {}).get("number"))
+                     for i in self.items() if i.get("status") == "Verify"}
+        go = [n for n in want if str(n) not in in_verify]
+        self.focus(go, quiet=True, agents=want)
+        print("Now: " + (" ".join(f"#{n}" for n in go) or "(empty)"))
 
     def focus(self, numbers, quiet=False, agents=None):
         """#87: the secretary hands over #N: #N -> Now, every other Now card
