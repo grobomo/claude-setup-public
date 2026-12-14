@@ -435,11 +435,11 @@ sed -i "/^#$sn /d" "$T/snap"
 out=$(BOARD_NOW="echo $sn claude2" $B sync-now 2>&1)
 check "T5 sync-now: new card's line gets {owner} {worker-ok} (#423)" '[ -n "$sn" ] && grep -qx "#$sn \[Now\] sync job {claude2} {worker-ok}" "$T/snap"'
 # #418: card bodies get the same path links as secretary comments
-out=$(LINK_REPO=O/P $B add Queued "L1" "see wiki/lessons.md and \`tools/board\` now" 2>&1)
+out=$(LINK_REPO=O/P $B add Queued "t56" "see wiki/lessons.md and \`tools/board\` now" 2>&1)
 check "56 add: wiki/ and tools/ paths in the body become links" 'calls | grep "^issue create" | tail -1 | grep -qF -- "[wiki/lessons.md](https://github.com/O/P/blob/main/wiki/lessons.md) and [\`tools/board\`](https://github.com/O/P/blob/main/tools/board) now"'
-out=$(LINK_REPO=O/P $B add Queued "L2" "no such wiki/nope.md here" 2>&1)
+out=$(LINK_REPO=O/P $B add Queued "t57" "no such wiki/nope.md here" 2>&1)
 check "57 add: a path that is not in the checkout stays plain" 'calls | grep "^issue create" | tail -1 | grep -qF -- "--body [L4] no such wiki/nope.md here"'
-out=$($B add Queued "L3" "see wiki/lessons.md" 2>&1)
+out=$($B add Queued "t58" "see wiki/lessons.md" 2>&1)
 check "58 add: LINK_REPO empty -> body unchanged" 'calls | grep "^issue create" | tail -1 | grep -qF -- "--body [L4] see wiki/lessons.md"'
 out=$(echo "see wiki/lessons.md" | LINK_REPO=O/P python3 -I "$ROOT/tools/link_paths.py")
 check "59 link_paths filter (deploy-main uses it)" '[ "$out" = "see [wiki/lessons.md](https://github.com/O/P/blob/main/wiki/lessons.md)" ]'
