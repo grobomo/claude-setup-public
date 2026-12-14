@@ -32,6 +32,9 @@ a() {  # issue, time, body
   q 5 2026-12-01T10:00:00Z 'go ahead|wait' 1; echo ","
   q 6 2026-12-01T10:00:00Z 'go ahead|wait'; echo ","
   q 7 2026-11-01T10:00:00Z 'old|question'; echo ","
+  q 9 2026-12-01T10:00:00Z 'go ahead|wait'; echo ","
+  a 9 2026-12-01T10:10:00Z '[claude] Status update'; echo ","
+  a 9 2026-12-01T12:00:00Z 'Something else entirely'; echo ","
   a 8 2026-12-01T10:00:00Z 'no marker <!-- ask: x|y -->'
   echo "]"
 } > "$T/c.json"
@@ -40,19 +43,22 @@ RA=$(python3 -c 'import json,sys;json.load(open(sys.argv[1]))' "$T/c.json" 2>&1)
 check "R0 fixture is valid JSON" '[ -z "$RA" ]'
 RA=$($R --file "$T/c.json" --days 0)
 check "R1 counts every question (user marker ignored)" \
-  '[[ "$RA" == *"Questions (all time): 7"* ]]'
+  '[[ "$RA" == *"Questions (all time): 8"* ]]'
 check "R2 exact first option" '[[ "$RA" == *"my 1st pick: 1 "* ]]'
 check "R3 other option, Qn/m prefix stripped" \
   '[[ "$RA" == *"other option: 1 "* ]]'
 check "R4 typed but starts like an option" \
   '[[ "$RA" == *"typed, like option: 1 "* ]]'
-check "R5 typed, different" '[[ "$RA" == *"typed, different: 1 "* ]]'
+check "R5 typed, had buttons (#4)" \
+  '[[ "$RA" == *"typed, had buttons: 1 "* ]]'
+check "R5b typed, no buttons (#9: Claude between)" \
+  '[[ "$RA" == *"typed, no buttons: 1 "* ]]'
 check "R6 +1 with no text = thumbs-up" \
   '[[ "$RA" == *"thumbs-up (1st): 1 "* ]]'
 check "R7 no answer, no +1 = open (2 incl. old)" \
   '[[ "$RA" == *"no answer yet: 2 "* ]]'
-check "R8 median answer time (1, 3, 0.5, 2 h)" \
-  '[[ "$RA" == *"Median answer: 1.5 h"* ]]'
+check "R8 median answer time (1, 3, 0.5, 2, 2 h)" \
+  '[[ "$RA" == *"Median answer: 2.0 h"* ]]'
 check "R9 typed answers listed with issue number" \
   '[[ "$RA" == *"- #4 Why do you ask"* ]]'
 check "R10 fits 38 columns" '[ -z "$(awk "length>38" <<<"$RA")" ]'
@@ -61,7 +67,7 @@ check "R11 --days: empty window says 0" \
   '[[ "$RA" == "Questions (last 7 days): 0" ]]'
 RA=$($R --file "$T/c.json" --days 100000 | head -1)
 check "R12 --days includes questions in the window" \
-  '[[ "$RA" == *": 7" ]]'
+  '[[ "$RA" == *": 8" ]]'
 RA=$($R --file "$T/c.json" --days 1 | head -1)
 check "R14 --days leaves out older questions" \
   '[[ "$RA" == *": 0" ]]'
