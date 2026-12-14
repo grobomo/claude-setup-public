@@ -4,6 +4,7 @@
 # safe to repeat: the router re-runs it on the next tick if a
 # step failed half way.
 #   note N TEXT       [router] comment on card N (secretary outbox)
+#   prnote N PR TEXT [router] comment on PR (of card N), no ask
 #   ask N TEXT        question (ask marker) + Waiting on user
 #   move N COLUMN     board move (Queued or Waiting on user),
 #                     then clear its Agent (no worker has it, #357)
@@ -22,7 +23,7 @@ BOARD=${BOARD:-$H/board}
 SEC=${SECRETARY:-$H/secretary}
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 S=${STATE_DIR:-$HOME/.local/state/claude-setup}/status
-usage() { sed -n 2,13p "$0" >&2; exit 2; }
+usage() { sed -n 2,14p "$0" >&2; exit 2; }
 [ $# -ge 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
 act=$1 n=$2
 repo() {
@@ -95,6 +96,9 @@ case $act in
   note)
     [ $# -ge 3 ] || usage; repo
     "$SEC" say --as router "$R#$n" "${*:3}" ;;
+  prnote)
+    [ $# -ge 4 ] && [[ $3 =~ ^[0-9]+$ ]] || usage; repo
+    "$SEC" say --no-ask --as router "$R#$3" "${*:4}" ;;
   ask)
     [ $# -ge 3 ] || usage; repo
     "$SEC" say --as router "$R#$n" "${*:3}
