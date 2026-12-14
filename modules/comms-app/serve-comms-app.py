@@ -2423,7 +2423,7 @@ def feed_group(body):
 def feed_first_line(body):
     for l in (body or "").splitlines():
         l = re.sub(r"<!--.*?-->", "", l)
-        l = re.sub(r"^(?:(?:%s|\[L[12]\])\s*)+" % CLAUDE_RX.pattern, "", l.lstrip()).strip()  # #421 (+ old bare [L1] [L2], #267)
+        l = re.sub(r"^(?:(?:%s|\[L[12]\])\s*)+" % CLAUDE_RX.pattern, "", l.lstrip()).strip()  # #421 (+ old bare level tags, #267)
         if l:
             return l[:200]
     return ""
