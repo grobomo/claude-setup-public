@@ -1,0 +1,11 @@
+# Every 5 minutes (#545): the task line follows the work.
+[Unit]
+Description=Task line writer every 5 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

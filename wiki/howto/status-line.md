@@ -73,6 +73,21 @@ would mislabel: new items arrive while a
 task runs. The step line is automatic,
 so the line never goes stale for long.
 
+## Timer keeps it current (#545)
+The hand-set line went stale (it said
+#450 for 2 h of other work). Now
+`task-line-writer.timer` checks every
+5 min: Haiku reads the manager's last
+40 steps (descriptions only) and names
+the card. It writes only when the card
+NUMBER changed, so the manager's own
+words stay for the same card, and never
+over a secretary hand-off. Its result
+is the unit's log line, e.g.
+`task line: #545 Writing tests`.
+Cost: at most 288 calls a day (see
+the module README).
+
 ## Other instances (claude2)
 claude2 is another account. It needs a
 shared group-readable status dir and the
