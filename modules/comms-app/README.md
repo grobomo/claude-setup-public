@@ -51,7 +51,7 @@ Phone (WireGuard on): http://claude.internal:8080/
 Buttons: Claude ends a question comment with a hidden marker, e.g.
 `<!-- ask: yes|no -->` or `<!-- ask: a) keep|b) hide -->`.
 
-Which buttons show (#284): one rule table in `ask_rules.py`, used by the app and checked by `secretary say`. Open question -> its options; Claude spoke last saying it shipped / try it (or the card is in Verify) -> "ok tested it, it works" | "test failed"; a newer user comment or nothing to answer -> none. Tests: `tests/test_ask_rules.sh`.
+Which buttons show (#284): one rule table in `ask_rules.py`, used by the app and checked by `secretary say`. Open question -> its options; Claude spoke last saying it shipped / try it (or the card is in Verify) -> "ok tested it, it works" | "test failed"; a newer user comment or nothing to answer -> none. Tests: `tests/test_ask_rules.sh`. Commands (#440): the user runs none except `gsu`. `bad_commands` finds command lines (a ``` fence with no or a shell info string, in any text; "  cmd" lines in How to test steps); `secretary say`, `done` and `remind` refuse them, report-ask-answers counts them. Output or a diagram to read goes in a ```text fence.
 The FIRST option is Claude's pick and is always the green button
 (#69: "I expect the green button to match your recommendation").
 Other options: "no"-like ones are hidden (comment box instead).
