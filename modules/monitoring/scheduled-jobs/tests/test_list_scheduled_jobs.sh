@@ -242,28 +242,35 @@ jd = os.path.join(t, "jr")
 os.makedirs(jd)
 ID = {"start": "7d4958e842da4a758f6c1cdc7b36dcc5",
       "ok": "7ad2d189f7e94e70a38c781354912448",
-      "fail": "d9b373ed55a64feb8242e02dbe79a49c"}
+      "fail": "d9b373ed55a64feb8242e02dbe79a49c",
+      "done": "39f53479d3a045ac8e11786248231fbf"}
 
-def rec(at, ev, unit, field="USER_UNIT", res=None):
+def rec(at, ev, unit, field="USER_UNIT", res=None, job=None):
     r = {"__REALTIME_TIMESTAMP": str(at * 10**6),
          "MESSAGE_ID": ID[ev], field: unit}
     if res:
         r["UNIT_RESULT"] = res
+    if job:
+        r["JOB_RESULT"] = job
     return json.dumps(r)
 
-def run_ok(at, unit, **k):
-    return [rec(at, "start", unit, **k), rec(at + 5, "ok", unit, **k)]
+def run_ok(at, unit, **k):  # a oneshot's real records: Finished
+    return [rec(at, "start", unit, **k),
+            rec(at + 5, "done", unit, job="done", **k)]
 
 U = []
 for h, s in ((-5, 2), (-4, 3), (-2, 1), (0, 1)):  # -3 missed
     U += run_ok(N0 + h * H + s, "hr.service")
 U += [rec(N0 - H + 1, "start", "hr.service"),
-      rec(N0 - H + 9, "fail", "hr.service", res="exit-code")]
+      rec(N0 - H + 9, "fail", "hr.service", res="exit-code"),
+      rec(N0 - H + 9, "done", "hr.service", job="failed")]
+U += [rec(N0 - 3 * H, "start", "mono.service"),  # simple service
+      rec(N0 - 3 * H, "done", "mono.service", job="done"),
+      rec(N0 - 3 * H + 60, "ok", "mono.service")]
 # persistent: down from -4 h to -2 h, one catch-up at -2 h + 25 min,
 # then it stops: -1 h and 0 h are real gaps
 U += run_ok(N0 - 5 * H + 1, "hp.service")
 U += run_ok(N0 - 2 * H + 1500, "hp.service")
-U += run_ok(N0 - 3 * H, "mono.service")
 U.append("not json")
 Sy = [rec(NOW - 10 - i, "start", "spam.service", field="UNIT")
       for i in range(25000)]  # newest first, like -r
@@ -329,6 +336,9 @@ check("Persistent: catch-up after downtime is not a gap",
       N0 - 4 * H not in hp["gaps"] and N0 - 3 * H not in hp["gaps"])
 check("Persistent: due after its last run is a gap",
       hp["gaps"] == [N0 - H, N0])
+check("Started + Deactivated successfully: one ok run",
+      by[("user", "mono")]["history"] == [
+          {"at": N0 - 3 * H, "ok": True, "result": "success"}])
 check("monotonic job: history, never gaps",
       len(by[("user", "mono")]["history"]) == 1
       and by[("user", "mono")]["gaps"] == [])

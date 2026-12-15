@@ -36,6 +36,7 @@ JBUDGET = 8            # seconds for journal reads + due times
 SLACK = 90             # s a run may start after its due time
 # systemd's journal catalog IDs (systemd.catalog) -> run event
 MSG = {"7d4958e842da4a758f6c1cdc7b36dcc5": "start",   # Starting
+       "39f53479d3a045ac8e11786248231fbf": "done",    # Finished
        "7ad2d189f7e94e70a38c781354912448": "ok",      # succeeded
        "d9b373ed55a64feb8242e02dbe79a49c": "failed",  # unit failed
        "be02cf6855d2428ba40df7e9d022f03d": "failed"}  # job failed
@@ -244,6 +245,8 @@ def journal(scope, units, since, deadline):
             except (ValueError, KeyError, TypeError):
                 continue
             res = r.get("UNIT_RESULT") or r.get("JOB_RESULT") or ""
+            if ev == "done":  # oneshot ends; simple: has started
+                ev = "ok" if res == "done" else "failed"
             out.setdefault(r.get(field), []).append((t, ev, res))
     finally:
         timer.cancel()
@@ -256,7 +259,8 @@ def journal(scope, units, since, deadline):
 def runs_of(events):
     """[(t, event, result)] oldest first -> [{at, ok, result}]: one
     run per start; ok None while no end record is seen (running,
-    or the record is past the cut). Ends before any start skip."""
+    or the record is past the cut). Ends before any start skip.
+    A later failure beats ok (a simple service's "Started")."""
     runs = []
     for t, ev, res in events:
         if ev == "start":
