@@ -63,6 +63,7 @@ Reviewed by a fresh subagent on 2026-12-12. All 9 findings are folded in below.
 ### RCA after every fix (#224, user: "require an RCA to be written after each fix")
 - Each auto-fix (fixed or not) queues a secretary item, "write RCA for auto-fix X". I write `wiki/rca/NNNN-*.md` using the template in wiki/rca/README.md, and the Health post links to it.
 - Enforcement: a check `rca-missing` (every 1h) fails when an auto-fix older than 24 h has no RCA page naming it. Each fix gets an id in health.tsv, and the RCA page carries a line `Auto-fix: ID`.
+- Clean module tree guard (step 2): built in #533 (`tree_dirty()` in the runner, called in `repair()` before both restart-unit and restart-app).
 - Phase 1 (with restart-unit). Built in #523: id `CHECK-YYYYMMDD-HHMM` per auto-fix run in health.json (`fix_ids`, not health.tsv), item via `tools/secretary add-local alert`, check `checks/check-rca-missing.py`.
 
 ### Periodic RCA review (#224, user: "a timer to periodically review RCAs")

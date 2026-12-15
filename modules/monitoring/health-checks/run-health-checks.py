@@ -42,7 +42,9 @@ runner). It acts only when the unit is failed or inactive (never
 while systemd itself is starting it), when no tools/ship runs, and
 at most FIX_MAX (3) times per check per hour. Steps: systemctl
 --user reset-failed UNIT, restart UNIT, wait HEALTH_RECHECK (30 s),
-run the check again; a second try if still failing. Fixed -> one
+run the check again; a second try if still failing. Clean tree guard
+(#533): git status --porcelain -- modules/MODULE must be empty (HEALTH_GIT
+in tests); dirty or a git error = no fix, the P1 card says why. Fixed -> one
 closed card "health: NAME fixed by restart" (HEALTH_NOTE_CMD,
 default tools/board add Done), so GitHub has a record and nobody is
 paged. Still failing -> the normal P1 card, which says what was
@@ -89,6 +91,35 @@ def module_units():
     """Unit file names shipped in modules/ (the restart allow-list)."""
     top = os.environ.get("HEALTH_UNITS_DIR") or os.path.join(ROOT, "modules")
     return {f for _, _, fs in os.walk(top) for f in fs if f.endswith(".service")}
+
+
+def unit_modules(unit):
+    """Top-level module dirs under modules/ that ship UNIT (usually one)."""
+    top = os.environ.get("HEALTH_UNITS_DIR") or os.path.join(ROOT, "modules")
+    return sorted({os.path.relpath(d, top).split(os.sep)[0]
+                   for d, _, fs in os.walk(top) if unit in fs})
+
+
+def tree_dirty(unit):
+    """'' if modules/MODULE of UNIT has no local changes, else why not.
+    Claude may be mid-edit in a dirty tree (#533, plan step 2). Fails
+    closed: a git error, or a unit found in no module, is a refusal."""
+    git = shlex.split(os.environ.get("HEALTH_GIT") or "git")
+    mods = unit_modules(unit)
+    if not mods:
+        return f"not fixing {unit}: no module found for it"
+    for mod in mods:
+        try:
+            r = subprocess.run(git + ["-C", ROOT, "status", "--porcelain",
+                                      "--", f"modules/{mod}"], capture_output=True,
+                               text=True, timeout=30, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired):
+            return f"not fixing {unit}: cannot run git status for modules/{mod}"
+        if r.returncode != 0:
+            return f"not fixing {unit}: git status failed for modules/{mod}"
+        if r.stdout.strip():
+            return f"not fixing {unit}: modules/{mod} has local changes"
+    return ""
 
 
 def fix_error(fix, units):
@@ -287,6 +318,9 @@ def repair(c, st, now):
             return False, f"auto-fix paused: {FIX_MAX} tries in the last {span}"
         if ship_running():
             return False, "auto-fix waits: a ship is running"
+        why = tree_dirty(unit)
+        if why:
+            return False, why
         try:
             state = subprocess.run(sysctl + ["--user", "show", "-p", "ActiveState",
                                              "--value", unit], capture_output=True,
