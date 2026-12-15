@@ -67,6 +67,13 @@ check "one bad of two" 2 "[$D1,{\"kind\":\"x\"}]"
 # 5. The committed queue file is valid.
 python3 -I "$V" "$ROOT/wiki/queue/deploy-requests.json" > /dev/null 2>&1 &&
     ok || bad "wiki/queue/deploy-requests.json invalid"
+# #651: the tar deploy (#624) is queued: remote_workers tag, real
+# apply, card 651, no limit (the role skips hosts with no workers).
+python3 -I "$V" "$ROOT/wiki/queue/deploy-requests.json" 2>/dev/null |
+    grep -qx 'deploy=\[{"tags":"remote_workers","limit":"","apply":true}\]' &&
+    ok || bad "queue file lacks the #651 remote_workers deploy"
+grep -q '"card": 651' "$ROOT/wiki/queue/deploy-requests.json" &&
+    ok || bad "queue file lacks card 651"
 
 # 6. The loop (one gated job, spike 2): runs the REAL scripts with
 # a fake ansible-playbook and a throwaway CA. Needs ssh-keygen,
