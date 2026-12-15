@@ -83,6 +83,10 @@ exits quietly, flock):
    card for it) for STARVE_MIN (5) minutes goes into the heartbeat key
    "starved" ({worker, since}); the manager's Stop hook blocks and the
    wake timer wakes the manager. First-seen: STATE/starved-seen.json.
+7. #445: a card with the label `blocked` is not started (and the idle
+   line says "#N blocked"). Each tick, before cards are picked,
+   tools/unblock-cards lifts the label where every #N / PR N named
+   in the newest "Blocked:" comment is closed or merged.
 --dry-run: print what would happen, change nothing.
 --stop-one NAME (#330): the same for one worker. While STATE/STOP-ONE/NAME
 exists, that worker gets no start, fix run or review.
@@ -134,6 +138,8 @@ Env (tests and config):
                   agent, status, release, unlabel,
                   reviewpost PR FILE
   ROUTE_OUT       worker output dir (state dir/routes): CARD.out
+  ROUTE_UNBLOCK_CMD [--dry-run] -> prints "#N: unblocked ..." lines
+                  (tools/unblock-cards); ROUTE_UNBLOCK=off skips it
   ROUTE_REVIEW_CMD PR_NUMBER -> review file (tools/review-worker-pr)
   ROUTE_REVIEW    "off" = no automatic reviews and no posting
   REVIEW_DIR      where review-worker-pr writes (default state dir/auto-reviews)
@@ -168,6 +174,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "claude-setup")
 LABEL = "worker-ok"
+BLOCKED = "blocked"  # #445: a blocked card is not started
 MAX_FAILS = 2
 MAX_FIXES = 2  # fix runs per PR (step 3a)
 FIX_GAP = 600  # same head: wait this long before another fix run
@@ -1282,6 +1289,21 @@ class Router:
                 print(f"#{n}: hinted ({self.hints[n]}): waits for a worker with an exam pass")
         return not self.hints[n]
 
+    def unblock(self, cards):
+        """#445: lift `blocked` from cards whose blockers are all closed
+        or merged (tools/unblock-cards). The labels in `cards` are
+        updated here, so the card can start in this same tick."""
+        if env("ROUTE_UNBLOCK", "on") == "off":
+            return
+        flag = ["--dry-run"] if self.dry else []
+        out = run(env("ROUTE_UNBLOCK_CMD", os.path.join(HERE, "unblock-cards")), *flag)
+        for line in out.splitlines():
+            print(line)
+            m = re.match(r"#(\d+): unblocked", line)
+            for x in cards:
+                if m and x["number"] == int(m.group(1)) and BLOCKED in x.get("labels", []):
+                    x["labels"] = [lb for lb in x["labels"] if lb != BLOCKED]
+
     def idle_why(self, w, cards, pool, taken, p0):
         """#445: why an idle worker sees "no card" while cards wait in
         Queued: ' (Queued: #5 no worker-ok; #6 held back, ...)'. Only
@@ -1291,8 +1313,13 @@ class Router:
                 and x.get("state") == "OPEN" and LABEL not in x.get("labels", [])
                 and x["number"] not in taken]
         held = [x["number"] for x in pool if not self.may(w, x, p0)]
+        blocked = [x["number"] for x in cards if x.get("status") == "Queued"
+                   and x.get("state") == "OPEN" and BLOCKED in x.get("labels", [])
+                   and LABEL in x.get("labels", []) and x["number"] not in taken]
         if miss:
             bits.append("%s no worker-ok" % " ".join("#%d" % n for n in miss[:8]))
+        if blocked:
+            bits.append("%s blocked" % " ".join("#%d" % n for n in blocked[:8]))
         if held:
             bits.append("%s held back (P0 or exam gate)" % " ".join("#%d" % n for n in held[:8]))
         return " (Queued: " + "; ".join(bits) + ")" if bits else ""
@@ -1307,7 +1334,8 @@ class Router:
             "SELECT worker, count(*) FROM routes WHERE state='review' GROUP BY worker"))
         taken = {n for (n,) in self.c.execute("SELECT card FROM routes")}
         pool = [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
-                and LABEL in x.get("labels", []) and x["number"] not in taken | self.freed]
+                and LABEL in x.get("labels", []) and BLOCKED not in x.get("labels", [])
+                and x["number"] not in taken | self.freed]
         pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
         for w in self.workers:
             v = self.verdict[w] = {"state": "busy", "cards": []}
@@ -1478,6 +1506,7 @@ def main(a):
     untri = []
     p0 = None
     if ok:
+        step("unblock", r.unblock, cards)  # #445: before the pool is built
         step("check", r.check, cards, int(time.time()))
         p0 = read_p0()  # #382: once per tick; before the limits check
         if p0:

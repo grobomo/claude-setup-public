@@ -71,6 +71,13 @@ cat "$RT/held" 2>/dev/null; exit 0
 XEOF
 chmod +x "$T"/bin/*
 export ROUTE_SECRETARY_CMD=$T/bin/secretary
+# #445: no real unblock tool (it would call gh); a stub per test
+cat >"$T/bin/unblock" <<'XEOF'
+#!/bin/bash
+echo "unblock $*" >>"$RT/unblock.log"
+cat "$RT/unblock-out" 2>/dev/null; exit 0
+XEOF
+chmod +x "$T/bin/unblock"; export ROUTE_UNBLOCK_CMD=$T/bin/unblock
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
@@ -98,7 +105,7 @@ host() { printf 'MemTotal: 2000000 kB\nMemAvailable: %s kB\n' "$1" >"$T/meminfo"
   echo "$2 1.00 1.00 1/200 999" >"$T/loadavg"; }
 host 1000000 0.50
 
-reset() { rm -f "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-*
+reset() { rm -f "$T/unblock.log" "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-*
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -696,6 +703,17 @@ ROUTE_WORKERS="claude5" r
 chk "W2 hinted card: 'held back', unlabelled one 'no worker-ok'" '[[ $OUT == *"(Queued: #7 no worker-ok; #5 held back"* ]]'
 reset; cards "$(card 5 Now 1 "$W")"; r
 chk "W3 nothing queued: no suffix" '[[ $OUT == *"no worker-ok card in Queued"* && $OUT != *"(Queued:"* ]]'
+# #445: blocked cards do not start; unblock-cards output lifts the label
+BL='"worker-ok","blocked"'
+reset; cards "$(card 5 Queued 1 "$BL")"; r
+chk "W4 blocked card is not started; line names it" '[[ $LOG != *"start claude2 5"* && $OUT == *"(Queued: #5 blocked)"* ]]'
+reset; echo "#5: unblocked (#3 done)" >"$T/unblock-out"; cards "$(card 5 Queued 1 "$BL")"; r
+chk "W5 unblock step ran and the card starts in the same tick" '[ -s "$T/unblock.log" ] && [[ $LOG == *"start claude2 5"* ]]'
+rm -f "$T/unblock-out"
+reset; cards "$(card 5 Queued 1 "$BL")"; r --dry-run
+chk "W6 dry-run passes --dry-run to unblock" 'grep -q -- "unblock --dry-run" "$T/unblock.log"'
+reset; ROUTE_UNBLOCK=off r
+chk "W7 ROUTE_UNBLOCK=off skips the step" '[ ! -s "$T/unblock.log" ]'
 # #312: heartbeat "review" = PRs waiting for the manager
 rv() { python3 -I -c 'import json,sys
 d=json.load(open(sys.argv[1]))

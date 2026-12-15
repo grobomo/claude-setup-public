@@ -1,0 +1,59 @@
+#!/bin/bash
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+# Tests for tools/unblock-cards (#445): fake gh (issue/PR state and
+# comments from files), fake board JSON and secretary.
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+t() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
+mkdir -p "$T/bin" "$T/s"
+# gh issue|pr view N -R REPO --json state|comments ; gh issue edit ...
+cat >"$T/bin/gh" <<XEOF
+#!/bin/bash
+echo "\$*" >>"$T/gh.log"
+if [ "\$1 \$2" = "issue edit" ]; then exit 0; fi
+kind=\$1 n=\$3
+f="$T/s/\$kind-\$n"; [ "\$7" = comments ] && f="$T/s/comments-\$n"
+[ -f "\$f" ] || exit 1
+cat "\$f"
+XEOF
+printf '#!/bin/sh\ncat "%s/cards.json"\n' "$T" >"$T/bin/cards"
+printf '#!/bin/sh\necho "$*" >>"%s/say.log"\n' "$T" >"$T/bin/secretary"
+chmod +x "$T/bin/"*
+export GH=$T/bin/gh SECRETARY=$T/bin/secretary CARDS_CMD=$T/bin/cards
+export REPO=o/board PUBLIC_REPO=o/code BOARD_CONFIG=$T/none
+st() { echo "{\"state\":\"$3\"}" >"$T/s/$1-$2"; }   # kind N STATE
+cm() { printf '{"comments":[%s]}' "$2" >"$T/s/comments-$1"; }  # N JSON
+c() { printf '{"body":"%s"}' "$1"; }
+reset() { rm -f "$T"/s/* "$T"/*.log; echo '[{"number":9,"state":"OPEN","labels":["blocked"]}]' >"$T/cards.json"; }
+go() { OUT=$("$D/tools/unblock-cards" "$@" 2>&1); RC=$?; }
+edits() { grep -c "issue edit 9 -R o/board --remove-label blocked" "$T/gh.log" 2>/dev/null || true; }
+
+reset; cm 9 "$(c 'Blocked: waits on #3 and PR 7')"; st issue 3 CLOSED; st pr 7 MERGED; go
+t "U1 all closed or merged -> label removed, one note" '[ $RC = 0 ] && [ "$(edits)" = 1 ] && [ "$(wc -l <"$T/say.log")" = 1 ] && grep -q "Unblocked: #3, PR 7" "$T/say.log"'
+reset; cm 9 "$(c 'Blocked: waits on #3 and PR 7')"; st issue 3 CLOSED; st pr 7 OPEN; go
+t "U2 one PR still open -> stays blocked, no note" '[ "$(edits)" = 0 ] && [ ! -e "$T/say.log" ]'
+reset; cm 9 "$(c 'Blocked: waits on #3')"; st issue 3 OPEN; go
+t "U3 open card blocker -> stays" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c 'just a comment, see #3')"; st issue 3 CLOSED; go
+t "U4 no Blocked: comment -> untouched" '[ "$(edits)" = 0 ] && [ ! -e "$T/say.log" ]'
+reset; cm 9 "$(c 'Blocked: waits on someone')"; go
+t "U5 Blocked: with no reference -> untouched" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c 'Blocked: waits on #3'),$(c 'Blocked: now waits on #4')"; st issue 3 CLOSED; st issue 4 OPEN; go
+t "U6 only the NEWEST Blocked: comment counts" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c 'Blocked: waits on #3'),$(c 'Blocked: now waits on #4')"; st issue 3 OPEN; st issue 4 CLOSED; go
+t "U7 older (stale) blocker open is ignored" '[ "$(edits)" = 1 ]'
+reset; cm 9 "$(c 'Blocked: waits on PR #7')"; st pr 7 MERGED; go
+t "U8 'PR #N' is looked up as a PR, not a card" '[ "$(edits)" = 1 ] && grep -q "^pr view 7 -R o/code" "$T/gh.log" && ! grep -q "^issue view 7" "$T/gh.log"'
+reset; cm 9 "$(c 'Blocked: waits on #3')"; go
+t "U9 lookup fails -> fail closed, stays blocked" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c '[L4 claude] Blocked: waits on #3')"; st issue 3 CLOSED; go
+t "U10 secretary speaker prefix before Blocked: is accepted" '[ "$(edits)" = 1 ]'
+reset; cm 9 "$(c 'Blocked: waits on #3')"; st issue 3 CLOSED; go --dry-run
+t "U11 --dry-run: says it would, changes nothing" '[[ $OUT == *"would unblock"* ]] && [ "$(edits)" = 0 ] && [ ! -e "$T/say.log" ]'
+reset; echo '[{"number":9,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"; cm 9 "$(c 'Blocked: waits on #3')"; st issue 3 CLOSED; go
+t "U12 card without the blocked label -> untouched" '[ ! -e "$T/gh.log" ]'
+echo "passed $pass, failed $fail"
+[ "$fail" = 0 ]
