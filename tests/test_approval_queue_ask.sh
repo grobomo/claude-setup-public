@@ -36,6 +36,8 @@ cat > "$T/secretary" <<'G'
 # fake secretary say OWNER/NAME#N -F FILE: tags [L4 claude], keeps comments
 import json, os, sys
 a = sys.argv[1:]; S = os.environ["GHSTATE"]
+if a[1] == "--no-ask":  # card note (#652): keep it, no comment
+    open(f"{S}/notes", "a").write(" ".join(a[2:]).replace("\n", " ") + "\n"); sys.exit(0)
 assert a[0] == "say" and a[2] == "-F", a
 n = a[1].split("#")[1]
 try: com = json.load(open(f"{S}/comments"))
@@ -64,6 +66,11 @@ elif a[0] == "add":
     except OSError: v = []
     v.append({"number": 900 + len(v), "title": a[2]})
     json.dump(v, open(f"{S}/issues", "w")); print(f"Queued: #{900+len(v)-1} {a[2]}")
+elif a[0] == "move":  # #652: log it, card leaves the Pending list
+    open(f"{S}/moves", "a").write(f"{a[1]} {a[2]}\n")
+    if os.environ.get("MOVE_FAILS"): sys.exit(1)
+    keep = [l for l in open(L) if not l.startswith(f"#{a[1]} ")]
+    open(L, "w").writelines(keep)
 else: sys.exit(1)
 B
 chmod +x "$T/board"
@@ -150,5 +157,38 @@ t "19 plan cannot be built: exit 1, no post" '[ $rc -eq 1 ] && [[ $out == *"not 
 # queue withdrawn: stale staged plan removed
 printf '' > "$T/list"; out=$($Q queue-ask 2>&1)
 t "20 queue empty: staged plan removed" '[ ! -e "$PF" ]'
+
+# --- #652: a card that already passed is moved, never asked for ---
+# state: `after` failed once (gh down) but the run is marked seen
+export SUDO_LOG_DIR=$T/sudolog; RD=$SUDO_LOG_DIR/20261215-050636
+mkdir -p "$RD"; rm -rf "$T/plans" "$T/st"; mkdir "$T/st"
+printf '# TOTP\n/bin/true x\n' > "$R/wiki/queue/10.steps"
+printf '# Second\n/bin/true y\n' > "$R/wiki/queue/11.steps"
+g add -A && g commit -qm e && g push -q origin HEAD:main && g fetch -q
+$Q plan 10 > "$RD/plan.md"
+{ echo "== step 1 (gsu-check): /bin/true x"; echo "== step 1 exit 0"
+  echo "== step 2 (gsu-if-ok): echo QUEUE-RESULT 10 ok"; echo "== step 2 exit 0"; } > "$RD/run.log"
+$Q audit 20261215-050636 > "$T/aud" 2>&1
+t "21 setup: the fake run reads as 10 ok" 'grep -q "^#10 ok" "$T/aud"'
+printf '%s\n' '#10 [Pending approval] TOTP install' '#11 [Pending approval] Second' > "$T/list"
+n=$(n_comments); out=$($Q queue-ask 2>&1); body=$(last); : "$body"
+t "22 passed card 10 moved to Queued with the note" 'grep -qx "10 Queued" "$T/st/moves" && grep -q "#10 gsu batch: your steps passed. Back to you." "$T/st/notes"'
+t "23 ask lists only 11, plan holds only 11" '[ "$(n_comments)" = $((n+1)) ] && [[ $body == *"#11 gsu"* ]] && [[ $body != *"#10 "* ]] && grep -q "^## #11 " "$PF" && ! grep -q "^## #10 " "$PF"'
+# every card passed: nothing left, ask withdrawn, no plan-less ask
+printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; rm -f "$T/st/moves"
+n=$(n_comments); out=$($Q queue-ask 2>&1); body=$(last); : "$body"
+t "24 all passed: moved, ask withdrawn, no plan staged" 'grep -qx "10 Queued" "$T/st/moves" && [ "$(n_comments)" = $((n+1)) ] && [[ $body == *withdrawn* ]] && [[ $body != *"<!-- ask:"* ]] && [ ! -e "$PF" ]'
+# steps changed since the pass: planned again, not moved
+printf '# TOTP\n/bin/true changed\n' > "$R/wiki/queue/10.steps"
+g add -A && g commit -qm f && g push -q origin HEAD:main && g fetch -q
+printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; rm -f "$T/st/moves"
+out=$($Q queue-ask 2>&1); body=$(last); : "$body"
+t "25 changed steps: not moved, planned and asked" '[ ! -e "$T/st/moves" ] && grep -q "^## #10 " "$PF" && [[ $body == *"#10 gsu"* ]]'
+# board move fails: still no plan-less ask, retried next run
+printf '# TOTP\n/bin/true x\n' > "$R/wiki/queue/10.steps"
+g add -A && g commit -qm g && g push -q origin HEAD:main && g fetch -q
+printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; rm -f "$T/st/notes"
+out=$(MOVE_FAILS=1 $Q queue-ask 2>&1)
+t "26 move fails: stderr says so, no note, card stays listed" '[[ $out == *"#10 move to Queued failed"* ]] && [ ! -e "$T/st/notes" ] && grep -q "^#10 " "$T/list"'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

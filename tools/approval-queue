@@ -329,7 +329,9 @@ def passed_before(n, section):
     return None
 
 
-def build_plan(cards, explicit=True, own=None, empty_ok=False):
+def build_plan(cards, explicit=True, own=None, empty_ok=False, passed=None):
+    """passed: a list that gets (card, RUNID) for each card skipped
+    because an earlier run passed it (#652: queue-ask moves those)."""
     if not cards:
         die("no cards: no plan")
     check_no_stacked_plans(own)
@@ -359,6 +361,8 @@ def build_plan(cards, explicit=True, own=None, empty_ok=False):
         if prev:  # no double run (#645): `after` moves it to Queued
             print(f"#{n} skipped: already passed in run {prev} "
                   "(same steps)", file=sys.stderr)
+            if passed is not None:
+                passed.append((n, prev))
             continue
         sections.append(text)
     if not sections:
@@ -562,7 +566,7 @@ def queue_text(cards, run, plan=None):
     return "\n".join(body) + "\n", h
 
 
-def queue_ask(run):
+def queue_ask(run_url):
     repo = os.environ.get("REPO") or die("set REPO=OWNER/NAME", 2)
     cards = queue_cards()
     # Stage first, post later: no plan -> no post (#576). The plan is
@@ -572,8 +576,20 @@ def queue_ask(run):
         check_no_stacked_plans(QUEUE_PLAN)
         gsu = gsu_only([n for n, _ in cards], quiet=True)
         if gsu:
+            passed = []
             plan = build_plan(gsu, explicit=False, own=QUEUE_PLAN,
-                              empty_ok=True)
+                              empty_ok=True, passed=passed)
+            # #652: `after` never ran for these (gh was down, run already
+            # marked seen): move them now, and keep them out of the ask,
+            # which would otherwise list a card the plan does not hold.
+            for n, _ in passed:
+                if run(BOARD, "move", str(n), "Queued") == 0:
+                    note(n, "gsu batch: your steps passed. Back to you.")
+                else:
+                    print(f"#{n} move to Queued failed: retry next run",
+                          file=sys.stderr)
+            gone = {n for n, _ in passed}
+            cards = [c for c in cards if c[0] not in gone]
     issues = gh_api("--paginate", f"repos/{repo}/issues?state=open&per_page=100")
     issue = next((i["number"] for i in issues
                   if i.get("title") == QUEUE_TITLE
@@ -598,7 +614,7 @@ def queue_ask(run):
         if m:
             last = m.group(1)
     if cards:
-        text, h = queue_text(cards, run, plan)
+        text, h = queue_text(cards, run_url, plan)
     else:
         h = "empty"
         text = ("Approval queue is empty: the ask is withdrawn.\n"

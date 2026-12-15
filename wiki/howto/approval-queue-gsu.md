@@ -17,7 +17,8 @@ Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` t
 ## After the run is automatic (#645)
 `watch-gsu-runs.py` (the gsu run watcher) calls `approval-queue after RUNID` once per run when the run's plan title starts with "Approval queue:" (ok or failed run alike; state file `gsu-after-seen` next to `gsu-watch-seen`, output in the watcher's log). Ok cards go to Queued by themselves; FAILED and stopped cards stay in Pending approval with a note.
 - `secretary say` refuses even `--no-ask` while a card has an open ask marker (it would hide the buttons). `after` moves the card first and then tries the note; a refused note is one stderr line ("#N note not posted (open ask?)"), never a stop.
-- `plan` skips a card whose same section (title, steps, pinned file hashes) already passed in an earlier run under `$SUDO_LOG_DIR` ("#N skipped: already passed in run ID"). Change the steps file to force a rerun. If every card passed, `plan` exits 1 ("no plan"); `queue-ask` just posts without a plan.
+- `plan` skips a card whose same section (title, steps, pinned file hashes) already passed in an earlier run under `$SUDO_LOG_DIR` ("#N skipped: already passed in run ID"). Change the steps file to force a rerun. If every card passed, `plan` exits 1 ("no plan"). `plan` only prints; it moves nothing.
+- `queue-ask` (#652) moves such a card to Queued itself, with the same note as `after` ("your steps passed"), and leaves it out of the ask. This covers an `after` that failed once (gh down) while the run was marked seen. If no card is left the ask is withdrawn: an ask never lists a card the staged plan does not hold. A failed move is one stderr line and is retried on the next run.
 - Manual fallback: `tools/approval-queue after RUNID`.
 
 ## queue-ask stages the plan (#576)
