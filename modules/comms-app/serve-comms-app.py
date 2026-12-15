@@ -3461,26 +3461,28 @@ function tm(s){var d=new Date(s);if(isNaN(d))return s;return d.toLocaleString([]
 // the user found the ticker "way too distracting")
 // v3: Settings "Expand status rows" (on by default; no saved
 // value = on) opens them on load; a tap still folds/unfolds.
+// #641: the 3 s polls below force a redraw (CSK="") only while the
+// button is busy; a forced redraw every tick wiped other buttons.
 // #250: Stop all / Resume bar; #322: in #stopslot above the search bar. Asks
 // first (it stops every Claude), shows "working..." at once (no
 // optimistic state for a destructive action, ux #145), then polls.
 function stopbar(S,st,ac){var b=el("div","",""),on=st&&st.on,t=on?"Paused since "+st.since+(st.state&&st.state!="stopped"?" -- "+st.state+(st.detail?": "+st.detail:""):""):"";b.id="stopbar";if(on)b.className="on";if(ac)b.appendChild(ac);var sp=el("span","",t);
  if(on)(st.hosts||[]).forEach(function(h){sp.appendChild(el("span",/: stopped [0-9]+$/.test(h)?"hl":"hl bad",h))});b.appendChild(sp);
  var k=el("button",on?"res":"",on?"Resume":"Stop all");k.onclick=function(e){e.stopPropagation();if(k.disabled)return;if(!on&&!confirm("Stop every Claude now?"))return;k.disabled=true;k.classList.add("busy");k.textContent=on?"Resuming...":"Stopping...";
- fetch(on?"api/resume":"api/stop-all",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).then(function(r){if(!r.ok)throw r.status;var n=0,i=setInterval(function(){CSK="";cstat();if(++n>=40)clearInterval(i)},3000)}).catch(function(x){k.disabled=false;k.classList.remove("busy");k.textContent="Failed ("+x+"), tap to retry"})};
+ fetch(on?"api/resume":"api/stop-all",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).then(function(r){if(!r.ok)throw r.status;var n=0,i=setInterval(function(){if(document.querySelector("#stopbar button.busy"))CSK="";cstat();if(++n>=40)clearInterval(i)},3000)}).catch(function(x){k.disabled=false;k.classList.remove("busy");k.textContent="Failed ("+x+"), tap to retry"})};
  b.appendChild(k);b.appendChild(p0btn());S.appendChild(b);p0ui()}
 // #313: Wake on an idle Claude's row. Busy at once (ux #145), then
 // "Wake sent" for 60 s (the server allows 1 per min per Claude).
-var WK={};function wakeb(n){var k=el("button","wkb","Wake");function set(t,b){k.textContent=t;k.disabled=b}if(WK[n]>Date.now())set("Wake sent",true);
+var WKT={};function wakeb(n){var k=el("button","wkb","Wake");function set(t,b){k.textContent=t;k.disabled=b}if(WKT[n]>Date.now())set("Wake sent",true);
  k.onclick=function(e){e.stopPropagation();if(k.disabled)return;set("Waking...",true);k.classList.add("busy");
- fetch("api/wake",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){k.classList.remove("busy");if(!r.ok)throw r.status;WK[n]=Date.now()+60000;set("Wake sent",true)}).catch(function(x){k.classList.remove("busy");set("Failed ("+x+"), retry",false)})};return k}
+ fetch("api/wake",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){k.classList.remove("busy");if(!r.ok)throw r.status;WKT[n]=Date.now()+60000;set("Wake sent",true)}).catch(function(x){k.classList.remove("busy");set("Failed ("+x+"), retry",false)})};return k}
 // #330: Stop on a Claude's row (red square, white pause bars, #377; Material proportions, bars inset on all sides, #644). Asks first, busy at
 // once (ux #145), then polls like Stop all. The bars are CSS (::before) so the
 // row's text stays clean. A stopped row shows
 // "stopped" and a Resume instead. Hidden while Stop all is on.
 function rowstop(n,one){var on=!!one,k=el("button",on?"rsb res":"rsb",on?"Resume":"");k.title=on?"Resume "+n:"Stop "+n;k.setAttribute("aria-label",k.title);
  k.onclick=function(e){e.stopPropagation();if(k.disabled)return;if(!on&&!confirm("Stop "+(n=="claude"?"Manager":n)+" now?"))return;k.disabled=true;k.classList.add("busy");if(on)k.textContent="Resuming...";
- fetch(on?"api/resume-one":"api/stop-one",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){if(!r.ok)throw r.status;var c=0,i=setInterval(function(){CSK="";cstat();if(++c>=40)clearInterval(i)},3000)}).catch(function(x){k.disabled=false;k.classList.remove("busy");k.textContent="Failed ("+x+")"})};return k}
+ fetch(on?"api/resume-one":"api/stop-one",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){if(!r.ok)throw r.status;var c=0,i=setInterval(function(){if(document.querySelector(".rsb.busy"))CSK="";cstat();if(++c>=40)clearInterval(i)},3000)}).catch(function(x){k.disabled=false;k.classList.remove("busy");k.textContent="Failed ("+x+")"})};return k}
 // #400: a working Claude's block sits on top of its Now card; idle or
 // stopped ones stay in #cstat above the Now group. show() rebuilds the Now
 // list, so it first hands the blocks back (attach() puts them on again).
