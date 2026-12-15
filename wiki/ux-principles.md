@@ -142,6 +142,12 @@ When several things wait on the same person for the same kind of yes, give one a
 
 Test: with 3 cards in Pending approval the user sees exactly one ask, listing 3 cards and their steps; with 0 cards there is none; adding a card after the ask does not change what the yes runs.
 
+### Do not re-ask, but compare the question, not only the buttons (#472)
+
+The secretary refuses the same ask on a second issue within 24 h (#420). Generic buttons ("merge|problem", "ok|problem") are on many different questions, so buttons alone over-refuse. It now refuses only when the buttons match AND the question text matches (marker, sender tag, links and numbers removed, lowercased; difflib ratio >= 0.8). The same-issue "already answered" refusal is unchanged.
+
+Test: two issues with "merge|problem" and different questions: both post. Same question with other PR numbers: the second is refused.
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

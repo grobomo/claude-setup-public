@@ -267,6 +267,12 @@ check "R6 test-step buttons on a 2nd card in 24h are fine" '[ $rc -eq 0 ] && [ "
 item k64 64 problem 2099-01-01T00:00:00Z
 out=$($S say '#64' 'How to test, after the fix. <!-- ask: ok|problem -->' 2>&1); rc=$?
 check "R7 test steps again after a problem answer are fine" '[ $rc -eq 0 ] && [ "$(rows 64 o/r)" = 2 ]'
+# #472: same buttons, different question text -> allowed
+$S say '#80' 'Merge PR 274 for card #465 now? <!-- ask: merge|problem -->' >/dev/null 2>&1
+out=$($S say '#81' 'Should the bot publish the wiki export to the public repo? <!-- ask: merge|problem -->' 2>&1); rc=$?
+check "T1 same buttons, different text, 2nd issue: allowed (#472)" '[ $rc -eq 0 ] && [ "$(rows 81 o/r)" = 1 ]'
+out=$($S say '#82' 'Merge PR 301 for card #467 now? <!-- ask: merge|problem -->' 2>&1); rc=$?
+check "T2 same text, other numbers and links, <24h: refused (#472)" '[ $rc -eq 2 ] && [ "$(rows 82 o/r)" = 0 ] && echo "$out" | grep -q "#80"'
 printf 'How to test #70:\n  rn board list\n  curl http://x\n' > "$T/t1.txt"
 out=$($S say '#70' -F "$T/t1.txt" 2>&1); rc=$?
 check "L1 test steps with rn or curl refused (#420, #440)" '[ $rc -eq 2 ] && [ "$(rows 70 o/r)" = 0 ] && echo "$out" | grep -q "rn board list; curl http://x"'
