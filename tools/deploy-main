@@ -19,6 +19,9 @@
 #  7 restart running user services whose ExecStart file or
 #    WorkingDirectory/script dir holds a changed file (not oneshot,
 #    not this tool); then is-active of each; then HEALTH_CMD
+#  3b the diff base is the last commit this tool deployed (state file
+#    deploy-last-commit.txt), so a manual `git pull` (HEAD == new)
+#    still gets its checks and restarts, minus the merge (#466)
 #  8 any failure: git reset --hard to the old commit, put the old
 #    units back, restart those services again, alarm
 # Alarm = a line in ALARM_FILE (read by the manager's tools) plus
@@ -37,6 +40,7 @@ CARD_REPO=${CARD_REPO:-}
 ALARM_FILE=$STATE_DIR/deploy-alarm.txt
 LOG=$STATE_DIR/deploy-main.log
 REJECTED=$STATE_DIR/deploy-rejected.txt
+LAST=$STATE_DIR/deploy-last-commit.txt
 CARDED=$STATE_DIR/deploy-carded-sets.txt
 # Paths that root installs or runs: never applied by this tool.
 ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|modules/network/|modules/claude/claude-user/|modules/vps-builder/|.*sudoers)'
@@ -61,15 +65,23 @@ br=$(git symbolic-ref --short -q HEAD) || br="(detached HEAD)"
 
 git fetch -q "$REMOTE" main || { alarm "fetch failed"; exit 1; }
 old=$(git rev-parse HEAD); new=$(git rev-parse FETCH_HEAD)
-[ "$old" = "$new" ] && exit 0
+# #466: diff from the last commit THIS tool deployed, not from HEAD:
+# a manual `git pull` moves HEAD without restarting anything. No state
+# file yet (or an unknown commit): fall back to HEAD.
+last=$(cat "$LAST" 2>/dev/null)
+git cat-file -e "${last:-x}^{commit}" 2>/dev/null || last=$old
+if [ "$old" = "$new" ]; then
+  [ -e "$LAST" ] || { echo "$new" >"$LAST"; exit 0; }  # first run: seed
+  [ "$last" = "$new" ] && exit 0
+fi
 # a commit that failed its checks is not retried (no alarm every 5 min)
 grep -qx "$new" "$REJECTED" 2>/dev/null && exit 0
-git merge-base --is-ancestor "$old" "$new" \
+[ "$old" = "$new" ] || git merge-base --is-ancestor "$old" "$new" \
   || { alarm "cannot fast-forward $old to $new (local commits?)"; exit 1; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] \
   || { alarm "live tree has local edits; not deploying $new"; exit 1; }
 
-files=$(git diff --name-only "$old" "$new")
+files=$(git diff --name-only "$last" "$new")
 root=$(echo "$files" | grep -E "$ROOT_RE")
 # ---- 3 root-installed changes: a card, not an install ----
 setid=$(echo "$root" | sort | sha256sum | cut -d' ' -f1)
@@ -141,7 +153,7 @@ rollback() {
   alarm "$1; rolled back to $old (rejected $new)"; exit 1
 }
 
-git merge -q --ff-only "$new" || { alarm "merge failed for $new"; exit 1; }
+[ "$old" = "$new" ] || git merge -q --ff-only "$new" || { alarm "merge failed for $new"; exit 1; }
 sync_units "$new" "$files" || rollback "unit install failed"
 # ---- 6 health ----
 # checker by extension, else by shebang (most of tools/ has no ext)
@@ -170,5 +182,6 @@ for n in $svcs; do
 done
 [ -z "$HEALTH_CMD" ] || bash -c "$HEALTH_CMD" >>"$LOG" 2>&1 \
   || rollback "health check failed"
-log "deployed $old -> $new"
-echo "deploy-main: $old -> $new"
+echo "$new" >"$LAST"
+log "deployed $last -> $new"
+echo "deploy-main: $last -> $new"
