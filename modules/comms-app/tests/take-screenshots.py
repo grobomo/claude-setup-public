@@ -1682,6 +1682,104 @@ def snap_page(page, name):
     page.wait_for_timeout(400)
     page.screenshot(path=os.path.join(out, f"{name}.png"))
 
+def until(page, js, tries=100):
+    """Poll a JS expression until true (wait_for_function is banned:
+    the page CSP blocks its eval, CSP0)."""
+    for _ in range(tries):
+        if page.evaluate(js):
+            return
+        page.wait_for_timeout(100)
+    raise Exception("timeout waiting for: " + js[:80])
+
+def chat_pictures(browser):
+    """#509 (step 3 of #243): pictures on /chat. /api/chat is held
+    (page.route keeps the request open), so the busy state can be
+    seen; then it is answered with 413, 400, 500 and 200. On every
+    error the text and the pictures stay. History shows the count."""
+    import json as J
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"chatpics: {e}"))
+    held, posts = [], []
+    def hold(r):
+        posts.append(J.loads(r.request.post_data))
+        held.append(r)
+    page.route("**/api/chat", hold)
+    page.route("**/api/chat/updates/*", lambda r: r.fulfill(json={"events": []}))
+    page.goto(base + "/chat")
+    pics = [solid_png(300, (200, 30 * i, 40), "p%d.png" % i) for i in range(6)]
+    page.set_input_files("#cpicf", pics[:2])
+    until(page, "document.querySelectorAll('#cpics img').length==2")
+    page.fill("#q", "what is this?")
+    bs = [page.locator("#cpics button >> nth=%d" % i).bounding_box() for i in (0, 1)]
+    if any(b["width"] < 44 or b["height"] < 44 for b in bs):
+        fail("#509 x button under 44 px: %r" % bs)
+    # #cfoot still resizes: --fh follows its height (taller with pictures)
+    page.wait_for_timeout(300)
+    fh = page.evaluate("[document.getElementById('cfoot').offsetHeight,"
+                       "parseFloat(document.body.style.getPropertyValue('--fh'))]")
+    if abs(fh[0] - fh[1]) > 1:
+        fail("#509 --fh does not follow #cfoot: %r" % fh)
+    snap_page(page, "6c-chat-pictures")
+    page.click("#qsend")
+    until(page, "document.getElementById('msg').textContent")
+    busy = page.evaluate("[document.getElementById('msg').textContent,"
+                         "document.getElementById('qsend').disabled]")
+    if busy != ["sending 2 pictures...", True] or not held:
+        fail("#509 busy state: %r held=%d" % (busy, len(held)))
+    if posts and (len(posts[0]["pngs"]) != 2 or posts[0]["text"] != "what is this?"):
+        fail("#509 request body: %d pngs, text %r" % (len(posts[0]["pngs"]), posts[0]["text"]))
+    snap_page(page, "6d-chat-sending")
+    def answer(status, body):
+        held.pop().fulfill(status=status, json=body)
+        until(page, "!document.getElementById('qsend').disabled")
+        return page.evaluate("[document.getElementById('msg').textContent,"
+                             "document.getElementById('q').value,"
+                             "document.querySelectorAll('#cpics img').length]")
+    for status, body, want in (
+            (413, {"error": "too big"}, "picture too big"),
+            (400, {"error": "max 5 pictures"}, "max 5"),
+            (500, {"error": "boom"}, "failed: boom")):
+        got = answer(status, body)
+        if want not in got[0] or got[1] != "what is this?" or got[2] != 2:
+            fail("#509 error %d: %r" % (status, got))
+        if status == 413:
+            snap_page(page, "6e-chat-too-big")
+        page.click("#qsend")
+        until(page, "document.getElementById('qsend').disabled")
+    sid = "50950950-9509-4509-8509-509509509509"
+    got = answer(200, {"answer": "A picture of red.", "sid": sid, "routed": ""})
+    if got[1] != "" or got[2] != 0:
+        fail("#509 after success text/pictures not cleared: %r" % got)
+    # more than 5: the page says so and keeps 5
+    page.set_input_files("#cpicf", pics[:5])
+    until(page, "document.querySelectorAll('#cpics img').length==5")
+    page.set_input_files("#cpicf", pics[5:])
+    until(page, "document.getElementById('msg').textContent=='max 5 pictures'")
+    n = page.locator("#cpics img").count()
+    if n != 5:
+        fail("#509 %d thumbnails after 6 files, want 5" % n)
+    ctx.close()
+    # history shows the count (pics: N) after a reload
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"chatpics: {e}"))
+    hist = {"turns": [{"q": "look", "a": "A1", "ts": 1, "pics": 2},
+                      {"q": "again", "a": "A2", "ts": 2, "pics": 1},
+                      {"q": "plain", "a": "A3", "ts": 3}], "total": 3}
+    page.route("**/api/chat/history/" + sid, lambda r: r.fulfill(json=hist))
+    page.route("**/api/chat/updates/" + sid, lambda r: r.fulfill(json={"events": []}))
+    page.add_init_script("localStorage.setItem('sid','%s')" % sid)
+    page.goto(base + "/chat")
+    until(page, "document.querySelectorAll('#chatlog .c').length>=6")
+    users = page.evaluate("[...document.querySelectorAll('#chatlog .c.user')].map(d=>d.textContent)")
+    if ["[2 pictures]" in users[0], "[1 picture]" in users[1], "[" in users[2]] != [True, True, False]:
+        fail("#509 history picture count: %r" % users)
+    snap_page(page, "6f-chat-history-pictures")
+    ctx.close()
+
 def claude_card(browser):
     # #387: an issue Claude opened (label by-claude, untagged body)
     # shows its body as Claude's left bubble, with the body's ask
@@ -2261,6 +2359,10 @@ with sync_playwright() as p:
         p0_mode(browser)
     except Exception as e:
         fail(f"#384: stopped: {str(e)[:400]}")
+    try:
+        chat_pictures(browser)
+    except Exception as e:
+        fail(f"#509: stopped: {str(e)[:400]}")
     try:
         claude_card(browser)
     except Exception as e:
