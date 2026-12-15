@@ -546,7 +546,7 @@ chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
 export ROUTE_PRS_BACKOFF=0.01
 p() { rm -f "$T/gh-args"; OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
 p claude2 18
-chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"merged\": \"2026-12-14T09:00:00Z\"}]" ]'
+chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"ask_at\": 0, \"merged\": \"2026-12-14T09:00:00Z\"}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 # #353: checks of all 100 PRs in one query -> GitHub 504
 chk "P2b all-PR list: no checks, no mergeable" '[[ $(head -1 "$T/gh-args") == *headRefOid*mergedAt* && $(head -1 "$T/gh-args") != *statusCheckRollup* && $(head -1 "$T/gh-args") != *mergeable* ]]'
@@ -619,6 +619,10 @@ MK='<!-- manager: changes -->'
 CM="[$(cm 2026-12-14T05:33:24Z "$MK
 Rename X to Y.")]" gv 2026-12-14T05:32:19Z
 chk "P20 marker line, newer than head -> changes" '[ "$OUT" = True ]'
+# #547: ask_at = epoch of that review (the router compares it to the last fix run)
+CM="[$(cm 2026-12-14T05:33:24Z "$MK
+Rename X to Y.")]" gv 2026-12-14T05:32:19Z OPEN ask_at
+chk "P20b ask_at is the review time as epoch (#547)" '[ "$OUT" = 1797226404 ]'
 chk "P21 view asks PR 9 on the public repo" '[ "$(cat "$T/view-args")" = "pr view 9 -R OWNER/PUB --json comments,reviews,commits" ]'
 CM="[$(cm 2026-12-14T05:33:24Z "$MK
 Rename X to Y.")]" gv 2026-12-14T05:40:00Z

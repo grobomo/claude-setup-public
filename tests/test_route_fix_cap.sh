@@ -1,0 +1,103 @@
+#!/bin/bash
+# Offline tests for #547: the router's fix-run cap (MAX_FIXES=2)
+# must not strand a PR: a newer "changes" review starts one more
+# run, a P0 conflict is a (bounded) rebase, a cap hit queues one
+# secretary item, and merge-sweep tells the truth about it.
+# S=path overrides the router, W=path the sweep (mutation checks).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/route-cards-to-workers"}
+SW=${SW:-"$D/tools/route-merge-green-prs"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state"
+sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
+sh_ cards 'cat "$RT/cards.json"'
+sh_ prs 'cat "$RT/prs/$2" 2>/dev/null || echo "[]"'
+sh_ start 'echo "start $*" >>"$RT/log"; d=$RT/proc/4$2; mkdir -p "$d"
+printf "4$2 (a) b) S 1 4$2 4$2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+printf "%s\0" bash /x/as-claude2 route-$2 >"$d/cmdline"; echo "4$2 777"'
+sh_ stop 'rm -rf "$RT/proc/$3"'
+sh_ act 'echo "act $*" >>"$RT/log"'
+sh_ review 'echo "verdict: changes"'
+sh_ save 'echo saved'
+sh_ secretary 'if [ "$1" = add-local ]; then echo "$*" >>"$RT/sec.log"; exit 0; fi; exit 0'
+sh_ unblock 'exit 0'
+chmod +x "$T"/bin/*
+export ROUTE_UNBLOCK_CMD=$T/bin/unblock
+export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
+export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
+export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
+export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
+export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
+export ROUTE_OUT=$T/out PATH=$T/bin:$PATH
+export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
+printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
+echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
+
+W='"worker-ok"'
+card() { printf '[{"number":5,"status":"%s","prio":3,"pin":false,"state":"OPEN","labels":[%s]}]' "$1" "$2" >"$T/cards.json"; }
+r() { OUT=$(python3 -I "$S" 2>&1); RC=$?; LOG=$(cat "$T/log"); SEC=$(cat "$T/sec.log" 2>/dev/null); }
+sql() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$T/routes.db" "$1"; }
+fx() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+print(" ".join("%s:%s" % r for r in c.execute("select n,noted from fixes")), "rb=" + ",".join(str(r[0]) for r in c.execute("select n from rebases")))' "$T/routes.db"; }
+# pr FIX ASK_AT: open PR 12, head h1, a "changes" review at ASK_AT
+pr() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"%s","changes":%s,"ask":"rebase","ask_at":%s}]' \
+  "$1" "$([ "${2:-0}" = 0 ] && echo false || echo true)" "${2:-0}" >"$T/prs/5"; }
+# setup LABELS FIXN: route 5 in review, fix runs used
+setup() {
+  rm -rf "$T/routes.db" "$T/log" "$T/sec.log" "$T/proc"/* "$STATE_DIR/P0"; : >"$T/log"
+  card Queued "$1"; pr ""; r; card Now "$1"; r
+  rm -rf "$T/proc"/*; r; : >"$T/log"; rm -f "$T/sec.log"
+  sql "insert or replace into fixes(pr,card,n,noted,last,head) values('u/pull/12',5,$2,0,$(( $(date +%s) - 3000 )),'h1')"
+}
+NOW=$(date +%s)
+
+# 1: newer changes review, same head, cap used -> one extra run
+setup "$W" 2; pr "" "$NOW"; r
+chk "C1 cap used + newer review, same head -> run" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* ]] && [[ $(fx) == "3:0 rb=" ]]'
+chk "C2 extra run says so" '[[ $OUT == *"extra: new manager ask"* ]]'
+rm -rf "$T/proc"/*; r; : >"$T/log"; pr "" "$NOW"; sql "update fixes set last=$((NOW + 5))"; r
+chk "C3 same review again: no 2nd run (never a loop)" '[[ $LOG != *start* ]]'
+chk "C4 ...cap hit: one secretary item" '[ "$(grep -c "fix cap hit, needs a hand" <<<"$SEC")" = 1 ] && [[ $SEC == *"#5 PR 12: fix cap hit"* ]]'
+: >"$T/log"; rm -f "$T/sec.log"; r
+chk "C5 cap hit again: no 2nd item" '[ -z "$SEC" ]'
+
+# 2: review OLDER than the last run is not a new ask
+setup "$W" 2; pr "" "$((NOW - 9000))"; r
+chk "C6 old review: no run, item queued" '[[ $LOG != *start* && $SEC == *"fix cap hit"* ]]'
+
+# 3: conflict at cap on a P0 card: rebase runs, not counted
+P0=$STATE_DIR/P0
+setup "$W,\"p0-of-9\"" 2; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict; r
+chk "C7 P0 conflict at cap -> run, n stays 2" '[[ $LOG == *"start claude2 5 --fix"* ]] && [[ $(fx) == "2:0 rb=1" ]]'
+for i in 2 3 4; do rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r; done
+chk "C8 3 rebases used -> 4th blocked, item queued" '[[ $LOG != *start* && $(fx) == "2:1 rb=3" && $SEC == *"fix cap hit"* ]]'
+
+# 4: conflict at cap on a non-P0 card: still capped
+setup "$W" 2; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict; r
+chk "C9 non-P0 conflict at cap -> no run, item" '[[ $LOG != *start* && $SEC == *"fix cap hit"* ]]'
+# P0 file for another card, red checks (not conflict) on a p0-of card: capped
+setup "$W,\"p0-of-9\"" 2; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr "ci: tests"; r
+chk "C10 P0 red CI at cap -> no run (only conflicts bypass)" '[[ $LOG != *start* ]]'
+rm -f "$P0"
+
+# 5: merge-sweep wording
+mkdir -p "$T/sweep"
+sh_ gh 'echo "[{\"number\":12,\"headRefName\":\"claude2/5-x\",\"headRefOid\":\"abc\",\"isDraft\":false,\"mergeable\":\"CONFLICTING\",\"mergeStateStatus\":\"DIRTY\",\"statusCheckRollup\":[]}]"'
+chmod +x "$T/bin/gh"
+sweep() { OUT=$(REPO=o/p GH=$T/bin/gh GH_CMD=$T/bin/gh STATE_DIR=$T/sweep ROUTE_DB=$T/routes.db python3 -I "$SW" --dry-run 2>&1); }
+setup "$W" 2; sql "update fixes set noted=0"; sweep
+chk "S1 conflict, not capped: worker rebases it" '[[ $OUT == *"its worker rebases it"* ]]'
+sql "update fixes set noted=1"; sweep
+chk "S2 conflict, cap hit: does NOT say worker rebases" '[[ $OUT == *"fix cap hit"* && $OUT != *"worker rebases it"* ]]'
+rm -f "$T/routes.db"; sweep
+chk "S3 no router db: old wording" '[[ $OUT == *"its worker rebases it"* ]]'
+
+echo "passed $P failed $F"; [ "$F" = 0 ]
