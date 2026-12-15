@@ -295,9 +295,18 @@ $B move 90 "waiting on user" >/dev/null; out=$($B sync-now 2>&1)
 check "34t P0 card in Waiting on user stays there (#573)" '[ "$out" = "Now: #91" ] && $B list "Waiting on user" | grep -q "^#90 "'
 $B move 90 Queued >/dev/null; out=$($B sync-now 2>&1)
 check "34u P0 card in Queued still goes to Now (#573)" '[[ "$out" == *"#90 -> Now (focus)"* ]]'
+# #589: the active P0 card is tagged {p0-active} (list + snapshot)
+out=$($B list Now 2>&1)
+check "34v list: P0 card tagged, others not (#589)" '[[ "$out" == *"#90 [Now] "*"{p0-active}"* ]] && ! printf "%s\n" "$out" | grep -v "^#90 " | grep -q p0-active'
+check "34w snapshot line of the P0 card tagged once (#589)" '[ "$(grep "^#90 " "$T/snap" | grep -o "{p0-active}" | wc -l)" = 1 ] && ! grep -v "^#90 " "$T/snap" | grep -q p0-active'
+echo 'not json' > "$STATE_DIR/P0"; out=$($B list Now 2>&1)
+check "34x bad P0 file: list has no WARNING, no tag (#589)" '[[ "$out" != *WARNING* && "$out" != *p0-active* ]]'
+echo '{"card": 90}' > "$STATE_DIR/P0"
 $B move 90 Queued >/dev/null
 rm "$STATE_DIR/P0"; out=$($B sync-now 2>&1)
 check "34s no P0 file: today's behaviour, no warning (#553)" '[ "$out" = "Now: #91" ]'
+$B move 90 Queued >/dev/null
+check "34y P0 cleared: next move drops the stale tag (#589)" 'grep -q "^#90 " "$T/snap" && ! grep -q p0-active "$T/snap" && ! $B list Queued | grep -q p0-active'
 unset BOARD_NOW
 # #219: real rule; extra status dir from board.env, not the env
 mkdir -p "$T/sd1" "$T/sd2"; cp "$T/board.env" "$T/board.env.bak"
@@ -497,6 +506,10 @@ sed -i "s/^#91 .*/#91 [Waiting on user] t {claude2} {blocked}/" "$T/snap"
 snapshot_set_bare() { python3 -I -c 'import importlib.machinery as m,sys; b=m.SourceFileLoader("b",sys.argv[1]).load_module(); b.snapshot_set(91, "Queued")' "$ROOT/tools/board"; }
 snapshot_set_bare
 check "T4 no fresh labels (answered/news path): old tags kept (#423)" 'grep -qx "#91 \[Queued\] t {claude2} {blocked}" "$T/snap"'
+sed -i "s/^#91 .*/#91 [Now] t {claude2} {p0-active}/" "$T/snap"; snapshot_set_bare
+check "P1 no fresh labels, no P0 file: stale {p0-active} dropped (#589)" 'grep -qx "#91 \[Queued\] t {claude2}" "$T/snap"'
+echo '{"card": 91}' > "$STATE_DIR/P0"; snapshot_set_bare; snapshot_set_bare; rm -f "$STATE_DIR/P0"
+check "P2 no fresh labels, P0 is #91: tagged once (#589)" 'grep -qx "#91 \[Queued\] t {claude2} {p0-active}" "$T/snap"'
 out=$($B add Queued "sync job" --label worker-ok 2>&1)
 sn=$(echo "$out" | sed -n 's/^Queued: #\([0-9]*\) .*/\1/p')
 sed -i "/^#$sn /d" "$T/snap"

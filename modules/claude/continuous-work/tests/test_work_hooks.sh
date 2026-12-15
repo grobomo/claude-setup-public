@@ -98,6 +98,7 @@ printf '#20 [Queued] w1 {claude2} {worker-ok}\n#22 [Queued] mine {claude3}\n' > 
 check "5w4 owner tag before worker-ok: still a worker card (#297)" '[[ "$out" == *"\"block\""* && "$out" == *"#22"* && "$out" != *"#20"* && "$out" == *"1 card(s) wait for workers"* ]]'
 R=$(cd "$(dirname "$0")/../stop-rules" && pwd)
 check "5w5 rules 02+06 read the {NAME} owner tag, not the reply (#297)" 'grep -q "owner tag {NAME}" "$R/02-unblocked-work-left.yaml" && grep -q "owner tag {NAME}" "$R/06-board-matches-work.yaml" && ! grep -q "reply says another Claude" "$R"/0[26]-*.yaml'
+check "5w6 rule 06 exempts the {p0-active} card, the tag tools/board writes (#589)" 'grep -q "four cases" "$R/06-board-matches-work.yaml" && grep -q "(4) the card.s snapshot line has the tag {p0-active}" "$R/06-board-matches-work.yaml" && grep -q "^P0_TAG = \"{p0-active}\"" "$R/../../../../tools/board"'
 # #358: blocked cards truly wait: they do not block WAITING
 printf '#30 [Queued] waits PR {blocked}\n#31 [Queued] waits card {blocked}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5b1 only blocked queued: allowed, logged (#358)" '[[ "$out" != *"block"* ]] && grep -qs "allow: blocked: 2" "$T/.cache/claude-setup/work-hooks.log"'
