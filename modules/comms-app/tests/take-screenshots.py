@@ -2081,6 +2081,46 @@ def idle_worker(browser):
         for n in ("claude2.json", "claude2.task"):
             os.remove(os.path.join(st, n))
 
+def now_count(browser):
+    """#643: 5 workers, each with a fresh status block attached above
+    its Now card: the header reads "Now (5)", not 10. The reload
+    "drop" leaves class "drop" on the blocks ("cb drop"), so a later
+    filter() (here: a search typed and cleared) must still skip them."""
+    ws = ["claude", "claude2", "claude3", "claude4", "claude5"]
+    def lst(r):
+        d = r.fetch().json()[:5]
+        r.fulfill(json=[dict(i, status="Now", pin=False, w=w)
+                        for i, w in zip(d, ws)])
+    def sts(r):
+        r.fulfill(json={"lines": [], "pending": [], "stop": {
+            "on": False, "since": "", "state": "", "detail": "",
+            "one": {}}, "blocks": [{"name": w, "task": "#%d x" % k,
+            "step": "Writing tests", "idle": ""}
+            for k, w in enumerate(ws)]})
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              device_scale_factor=2)
+    ctx.add_init_script("localStorage.setItem('seen2','1')")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"#643: {e}"))
+    try:
+        page.route("**/api/list*", lst); page.route("**/api/status*", sts)
+        page.goto(base + "/")
+        page.wait_for_selector("#nowl .cb[data-w=claude5]")  # attach()
+        page.wait_for_timeout(1500)  # drop animation ends
+        page.fill("#sq", "x"); page.fill("#sq", "")  # re-run filter()
+        h = page.evaluate("""[document.querySelector('#nowl .grp')
+          .textContent, document.querySelectorAll('#nowl>li:not(.grp)'
+          +':not([hidden])').length, document.querySelectorAll(
+          '#nowl .cb.drop').length, document.querySelectorAll(
+          '#nowl .cb:not([hidden])').length]""")
+        if "(5)" not in h[0] or h[1] != 5 or h[3] != 5:
+            fail(f"#643 Now header/rows/blocks, want (5)/5/5: {h!r}")
+        if not h[2]:
+            fail("#643 fixture missed the drop path (no .cb.drop)")
+        page.screenshot(path=os.path.join(out, "light-16-now-count.png"))
+    finally:
+        ctx.close()
+
 def live_input(browser):
     """#187 login view: tap the frame -> a tap request with the
     fractions of where the finger was; typed text: hidden box,
@@ -2619,6 +2659,10 @@ with sync_playwright() as p:
         idle_worker(browser)
     except Exception as e:
         fail(f"#463: stopped: {str(e)[:400]}")
+    try:
+        now_count(browser)
+    except Exception as e:
+        fail(f"#643: stopped: {str(e)[:400]}")
     try:
         calendar_rows(browser)
     except Exception as e:
