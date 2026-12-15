@@ -46,9 +46,10 @@ exits quietly, flock):
      set. After 2: one note on the card and one secretary item
      "#N PR P: fix cap hit, needs a hand" (#547). Past the cap, a
      "changes" review newer than the last fix run (route-prs
-     ask_at) starts one more run per review; a merge conflict on
-     the P0 card or a p0-of-N card is a rebase run: not counted,
-     at most MAX_REBASES (3) per PR (table rebases).
+     ask_at) starts one more run per review, also on a conflicting
+     PR; a merge conflict past the cap, on any card, is a rebase
+     run (#667): not counted, at most MAX_REBASES (3) per PR
+     (table rebases).
      #567: any review row whose PR body has "Reddit-query: TEXT" lines
      (max 3, route-prs "reddit"): each unanswered one runs through
      ROUTE_REDDIT_CMD (summarize-reddit-quarantined) and one PR comment per query (#609, total time capped by ROUTE_REDDIT_BUDGET)
@@ -241,7 +242,7 @@ LABEL = "worker-ok"
 BLOCKED = "blocked"  # #445: a blocked card is not started
 MAX_FAILS = 2
 MAX_FIXES = 2  # fix runs per PR (step 3a)
-MAX_REBASES = 3  # #547: extra conflict runs per PR on a P0 card (not in MAX_FIXES)
+MAX_REBASES = 3  # #547, #667: extra conflict runs per PR, any card (not in MAX_FIXES)
 FIX_GAP = 600  # same head: wait this long before another fix run
 WAKE_GAP = 600  # #437: a wake run for the same card: at most one per this long
 REVIEW_GAP = 3600  # automatic review tries per card (step 3b)
@@ -1470,19 +1471,20 @@ class Router:
         # #374: a manager ask on a head newer than the last fix run's
         # head is a new ask: ONE extra run past MAX_FIXES (n becomes
         # MAX_FIXES + 1, so it can never repeat)
-        extra = (n == MAX_FIXES and p.get("changes") and not p.get("fix")
+        extra = (n == MAX_FIXES and p.get("changes") and p.get("fix") in ("", None, "conflict")
                  and head != fhead)
         # #547: a "changes" review newer than the last fix run is a new
         # ask even on the same head. One run per review: the run's start
         # time (last) is then newer than the review, so it cannot repeat.
-        if (n >= MAX_FIXES and p.get("changes") and not p.get("fix")
+        if (n >= MAX_FIXES and p.get("changes") and p.get("fix") in ("", None, "conflict")
                 and (p.get("ask_at") or 0) > last):
             extra = True
-        # #547: a merge conflict on a P0 card (or its p0-of-N card) is a
+        # #547, #667: a merge conflict past the cap, on any card, is a
         # rebase: it does not use up MAX_FIXES; MAX_REBASES bounds it.
+        # A new manager ask (extra) on a conflicting PR counts too (#667).
         rb = (self.c.execute("SELECT n FROM rebases WHERE pr=?", (url,)).fetchone() or [0])[0]
         rebase = (n >= MAX_FIXES and not extra and p.get("fix") == "conflict"
-                  and rb < MAX_REBASES and self.is_p0(x))
+                  and rb < MAX_REBASES)
         if n >= MAX_FIXES and not extra and not rebase:
             print(f"#{card} {worker}: PR still needs a fix after {n} fix runs")
             if not noted:
@@ -1516,7 +1518,7 @@ class Router:
             print(f"#{card} {worker}: PR needs a fix; not now ({why or 'stopped'})")
             return
         if rebase:
-            print(f"#{card} {worker}: PR conflicts on a P0 card -> rebase run"
+            print(f"#{card} {worker}: PR conflicts past the cap -> rebase run"
                   f" {rb + 1} of {MAX_REBASES} (not counted in {MAX_FIXES}, #547)")
         else:
             print(f"#{card} {worker}: PR needs a fix -> fix run {n + 1} of {MAX_FIXES}"
@@ -1555,7 +1557,8 @@ class Router:
         try:
             run(sec, "add-local", "alert", f"#{card} PR {n}: fix cap hit, needs a hand",
                 f"The router used all {MAX_FIXES} fix runs on PR {n} (card #{card}) and"
-                " will not start another by itself. Review it, fix it, or post a new"
+                " will not start another by itself (a conflict gets up to"
+                f" {MAX_REBASES} rebase runs first). Review it, fix it, or post a new"
                 " changes review (that starts one more run).")
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"#{card}: cap secretary item not queued ({e})")

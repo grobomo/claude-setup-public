@@ -194,7 +194,7 @@ class Sweep:
             return
         if pr.get("mergeStateStatus") == "DIRTY" or pr.get("mergeable") == "CONFLICTING":
             if self.capped(n):
-                log(f"{who}: has a conflict, not merged; fix cap hit, the router starts no run;"
+                log(f"{who}: has a conflict, not merged; fix cap hit and rebases used, no more runs unless a new changes review;"
                     " the manager has a secretary item (#547)")
             else:
                 log(f"{who}: has a conflict, not merged; its worker rebases it (router fix run)")
