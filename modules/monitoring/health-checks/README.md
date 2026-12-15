@@ -4,9 +4,14 @@ One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki
 
 
 ## Auto-repair (#245)
-The `FIX` column (`-` or `restart-unit:UNIT`) lets a failed check repair itself before anyone is told. The runner runs `systemctl --user reset-failed UNIT` and `restart UNIT`, waits 30 s and runs the check again (a second try if needed). Fixed -> one closed card "health: NAME fixed by restart" (a record on GitHub, nobody paged). Still failing -> the normal P1 card, which says what was tried.
+The `FIX` column (`-`, `restart-unit:UNIT` or `restart-app:UNIT`) lets a failed check repair itself before anyone is told. The runner runs `systemctl --user reset-failed UNIT` and `restart UNIT`, waits 30 s and runs the check again (a second try if needed). Fixed -> one closed card "health: NAME fixed by restart" (a record on GitHub, nobody paged). Still failing -> the normal P1 card, which says what was tried.
 
-Guards (each has a test): UNIT is a `.service` file in `modules/` and not on the deny list (sudo, firewall, hardening, locks, Claude's own session units, this runner); it is `failed` or `inactive` (never while systemd itself restarts it); no `tools/ship` runs (unreadable /proc counts as running); at most 3 tries per check per hour. No check uses a FIX yet: add one per line in `checks.conf` when a check for a unit exists.
+Guards (each has a test): UNIT is a `.service` file in `modules/` and not on the deny list (sudo, firewall, hardening, locks, Claude's own session units, this runner); it is `failed` or `inactive` (never while systemd itself restarts it); no `tools/ship` runs (unreadable /proc counts as running); at most 3 tries per check per hour. `app-port` is the first check with a FIX.
+
+## Auto-repair of a hung app: restart-app (#530)
+`FIX` `restart-app:UNIT` is for a unit systemd calls `active` while its port is dead. It acts only when the unit is `active` and the check failed (a `failed` or `inactive` unit is `restart-unit`'s job), restarts once (no `reset-failed`), waits 30 s and re-runs the check. Same guards as `restart-unit` (allow-list from `modules/`, deny list, no `tools/ship` running, RCA id and item via `record_fix`), but the cap is 3 restarts per check per 24 h, because a restart drops the app's in-memory state. Cap reached or still failing -> the normal P1 card says so.
+
+The check `app-port` (every 5m, `checks/check-app-port.sh`) asks the todo app for `/` and passes on any HTTP status within 5 s. Host and port come from the app's env file (`~/.config/claude-setup/comms-app.env`, keys `BIND` and `PORT`, same defaults as the app), read with grep and never sourced. Tests: 24-28 in `tests/test_run_health_checks.sh`.
 
 ## RCA after every fix (#523)
 Each auto-fix run (fixed or not) gets an id `CHECK-YYYYMMDD-HHMM` (UTC), saved in `health.json` under the check (`fix_ids`), and queues a secretary item "write RCA for auto-fix ID" (`tools/secretary add-local alert`; tests use `HEALTH_QUEUE_CMD`). Claude writes `wiki/rca/NNNN-*.md` with the line `Auto-fix: ID` (template: [wiki/rca/README.md](../../../wiki/rca/README.md)). The check `rca-missing` (every 1h, `checks/check-rca-missing.py`) fails, and opens a card, when an id is over 24 h old and no page has that line. Ids are kept 30 days.
@@ -23,6 +28,7 @@ Each auto-fix run (fixed or not) gets an id `CHECK-YYYYMMDD-HHMM` (UTC), saved i
 - `cpu-load`, every 15m: 15-minute load at most 2 per CPU.
 - `vpn-snapshot`, every 1h: the WireGuard handshake snapshot (read by the VPN login alert) is under 10 min old.
 - `rca-missing`, every 1h (#523): see above.
+- `app-port`, every 5m (#530): see restart-app above.
 - `timers-overdue`, every 15m (#520): each user timer from `modules/` last ran at most 2x its period ago (period from the unit file's `OnUnitActiveSec` or `OnCalendar`; 300 s floor). Never-run, disabled and not-judgeable timers are skipped and named in the output. Test: `sh tests/test_check_timers_overdue.sh`.
 
 - `status-now`, every 3h (#522): the board's Now column matches the Claudes' fresh task lines (same rule as `board sync-now`, #219). Fails naming each mismatch: a task line's `#N` not in Now (Verify and Done are fine, #380), or a Now card with no fresh task line for 1800 s (grace for the up-to-15-min sync lag). Board unreadable: skipped, not failed. Test: `sh tests/test_check_status_now.sh`.

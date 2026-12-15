@@ -315,6 +315,70 @@ rc, o = subprocess.run([sys.executable, "-I", C], capture_output=True, text=True
     env=dict(os.environ, HEALTH_STATE=STATE, RCA_DIR=rd)).returncode, ""
 check("23f no state file: ok", rc == 0)
 
+# 24-27 restart-app (#530): unit active + port dead -> one restart.
+conf("flaky 1m card restart-app:demo.service flaky.sh\n")
+reset(state="active")
+rc, out = rrun(100)
+log = open(sc_log).read(); nb = open(notes).read() if os.path.exists(notes) else ""
+q = open(queued).read() if os.path.exists(queued) else ""
+check("24 active+fail: ONE restart (no reset-failed), Done note, RCA item",
+      restarts() == 1 and "reset-failed" not in log and ncards() == 0
+      and nb.startswith("Done|health: flaky fixed") and "write RCA" in q, out + log)
+reset(state="active", works=False)
+rc, out = rrun(100)
+check("25 restart does not help: one try only, then P1 card",
+      restarts() == 1 and ncards() == 1 and "auto-fix tried" in open(cards).read(), out)
+for st in ("failed", "inactive", "activating"):
+    reset(state=st)
+    rc, out = rrun(100)
+    check("26 unit %s: restart-app does nothing (restart-unit's job)" % st,
+          restarts() == 0 and ncards() == 1 and "is " + st in open(cards).read(), out)
+reset(state="active", works=False)
+for mn in (100, 101, 102, 103):
+    rc, out = rrun(mn)
+check("27a cap: 3 restarts, 4th refused, P1 card says paused",
+      restarts() == 3 and "paused: 3 tries in the last 24 hours" in out, (restarts(), out))
+rc, out = rrun(100 + 60 * 5)
+check("27b cap is 24 h, not 1 h: still paused after 5 h", restarts() == 3, restarts())
+rc, out = rrun(100 + 60 * 25)
+check("27c after 24 h: restarts again", restarts() == 4, restarts())
+reset(state="active")
+shp = os.path.join(proc, "4242"); os.makedirs(shp)
+open(shp + "/cmdline", "wb").write(b"python3\0/x/tools/ship\0msg\0")
+open(shp + "/status", "w").write("Uid:\t%d\t0\t0\t0\n" % os.getuid())
+open(shp + "/stat", "w").write("4242 (ship) S" + " 0" * 18 + " 99000 0\n")
+rc, out = rrun(100)
+check("27d ship running: no restart-app", restarts() == 0, out)
+shutil.rmtree(shp)
+conf("a 1m log restart-app:claude-work.service okay.sh\nb 1m log restart-app:nope.service okay.sh\n")
+rc, out = rrun(400)
+check("27e restart-app: deny list and allow-list apply",
+      "deny list" in out and "not a .service file" in out, out)
+
+# 28 check-app-port.sh: env file read, any HTTP status ok, dead -> fail.
+C = os.path.join(d, "checks", "check-app-port.sh")
+import http.server, threading
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self): self.send_response(401); self.end_headers()
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+envf = os.path.join(t, "app.env")
+def port_check():
+    return subprocess.run(["sh", C, envf], capture_output=True, text=True, timeout=30)
+open(envf, "w").write("COMMS_REPO=x/y\nBIND=127.0.0.1\nPORT=%d\n" % srv.server_port)
+r = port_check()
+check("28a app answers (HTTP 401 counts), port from env file",
+      r.returncode == 0 and "HTTP 401" in r.stdout, r.stdout + r.stderr)
+srv.shutdown(); srv.server_close()
+r = port_check()
+check("28b port dead: fails with the port in the reason",
+      r.returncode == 1 and str(srv.server_port) in r.stdout, r.stdout)
+open(envf, "w").write("BIND=127.0.0.1\nPORT=1;touch %s/pwn\n" % t)
+r = port_check()
+check("28c bad PORT value: fails, nothing executed",
+      r.returncode == 1 and not os.path.exists(t + "/pwn"), r.stdout)
+
 # 21 heartbeat stamp (#521): every run writes the run time next to the state
 stamp = os.path.join(t, "health-last-run")
 if os.path.exists(stamp): os.remove(stamp)
@@ -346,11 +410,11 @@ rc, out = run(600)
 check("23 non-executable script: 'not executable: noexec.sh'",
       "not executable: noexec.sh" in out, out)
 
-# 24 unit PATH (#531): tools/board runs gh by bare name from ~/.local/bin
+# 29 unit PATH (#531): tools/board runs gh by bare name from ~/.local/bin
 svc = open(os.path.join(d, "run-health-checks.service")).read()
 sec = svc.split("[Service]", 1)[-1].split("\n[", 1)[0].splitlines()
 want = "Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
-check("24 unit [Service] has the PATH line with ~/.local/bin, once",
+check("29 unit [Service] has the PATH line with ~/.local/bin, once",
       "[Service]" in svc and sec.count(want) == 1, sec)
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)

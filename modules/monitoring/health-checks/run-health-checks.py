@@ -8,7 +8,7 @@ wiki/plans/health-checks.md.
 Manifest line:  NAME  EVERY  ON-FAIL  FIX  SCRIPT [ARG ...]
   EVERY    Nm or Nh (e.g. 15m, 1h, 3h, 6h)
   ON-FAIL  card (open one P1 card per failure) or log (journal only)
-  FIX      - (none) or restart-unit:UNIT (#245, see Auto-repair)
+  FIX      - (none), restart-unit:UNIT (#245) or restart-app:UNIT (#530)
   SCRIPT   a file in checks/ (no "/", no shell); exit 0 = ok, else
            fail; its first output line is the short reason.
 
@@ -45,6 +45,12 @@ default tools/board add Done), so GitHub has a record and nobody is
 paged. Still failing -> the normal P1 card, which says what was
 tried; the secretary routes it to a Claude.
 
+restart-app:UNIT (#530) is the twin for a unit that systemd calls
+active while its port is dead (a hung app): it acts only when the unit
+is active and the check failed, restarts once (no reset-failed), at
+most FIX_MAX times per 24 h. Same guards otherwise (allow-list, deny
+list, no ship). Cap reached -> no restart, the P1 card says so.
+
 RCA after every fix (#523): each auto-fix run gets an id
 CHECK-YYYYMMDD-HHMM (UTC), saved in health.json under the check
 ("fix_ids"), and queues a secretary item "write RCA for auto-fix ID"
@@ -69,7 +75,8 @@ EVERY = re.compile(r"([1-9][0-9]*)([mh])")
 UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9@._-]*\.service")
 DENY = re.compile(r"sudo|firewall|hardening|lock|claude-work|claude-wake|"
                   r"check-manager-session|run-health-checks")
-FIX_MAX = 3  # repair tries per check per rolling hour (#245)
+FIX_MAX = 3  # repair tries per check per rolling window (#245, #530)
+FIX_WINDOW = {"restart-unit": 3600, "restart-app": 86400}
 RCA_KEEP = 30 * 86400  # keep auto-fix ids this long in health.json (#523)
 
 
@@ -84,8 +91,8 @@ def fix_error(fix, units):
     if fix == "-":
         return ""
     action, _, unit = fix.partition(":")
-    if action != "restart-unit":
-        return "bad FIX (- or restart-unit:UNIT)"
+    if action not in ("restart-unit", "restart-app"):
+        return "bad FIX (- or restart-unit:UNIT or restart-app:UNIT)"
     if not UNIT.fullmatch(unit) or unit not in units:
         return "FIX unit is not a .service file in modules/"
     if DENY.search(unit):
@@ -242,14 +249,17 @@ def queue_rca(c, fid, fixed, note):
 def repair(c, st, now):
     """Try the check's FIX (at most 2 tries). Returns (fixed, note):
     note says what was done or why nothing was, for the card."""
-    unit = c["fix"].partition(":")[2]
-    tries = [t for t in st.get("fixes", []) if t > now - 3600]
+    action, _, unit = c["fix"].partition(":")
+    app = action == "restart-app"  # #530: unit active, port dead
+    window = FIX_WINDOW[action]
+    span = "24 hours" if app else "hour"
+    tries = [t for t in st.get("fixes", []) if t > now - window]
     st["fixes"] = tries
     sysctl = shlex.split(os.environ.get("HEALTH_SYSTEMCTL") or "systemctl")
     wait = float(os.environ.get("HEALTH_RECHECK") or 30)
-    for _ in range(2):
+    for _ in range(1 if app else 2):
         if len(tries) >= FIX_MAX:
-            return False, f"auto-fix paused: {FIX_MAX} tries in the last hour"
+            return False, f"auto-fix paused: {FIX_MAX} tries in the last {span}"
         if ship_running():
             return False, "auto-fix waits: a ship is running"
         try:
@@ -258,13 +268,13 @@ def repair(c, st, now):
                                    text=True, timeout=30).stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
             return False, f"auto-fix skipped: cannot read {unit} state"
-        if state not in ("failed", "inactive"):
+        if state not in (("active",) if app else ("failed", "inactive")):
             return False, f"auto-fix skipped: {unit} is {state or 'unknown'}"
         tries.append(now)
         if "new_fix" not in st:
             record_fix(c, st, now)
         print(f"{c['name']}: auto-fix: restart {unit}")
-        for verb in ("reset-failed", "restart"):
+        for verb in (("restart",) if app else ("reset-failed", "restart")):
             try:
                 subprocess.run(sysctl + ["--user", verb, unit], capture_output=True,
                                timeout=60, stdin=subprocess.DEVNULL)
@@ -275,7 +285,7 @@ def repair(c, st, now):
         if ok:
             return True, f"fixed by restarting {unit}"
         st["text"] = text
-    return False, f"auto-fix tried: restarted {unit} {len(tries)}x this hour, still failing"
+    return False, f"auto-fix tried: restarted {unit} {len(tries)}x in the last {span}, still failing"
 
 
 def open_card(c, text, note="", fixed=False):
