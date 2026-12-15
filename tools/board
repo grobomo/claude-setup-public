@@ -585,6 +585,7 @@ class Board:
         if say:
             print(f"#{number} -> {name}")
         snapshot_set(number, name, it.get("title"), it)
+        clear_own_task(number)  # #626: verify goes through here too
         if name != "Verify":
             qa_set(number, None)  # watch over (Done) or a problem (Next)
         elif not any(r[0] == str(number) for r in qa_rows()):
@@ -844,6 +845,23 @@ def now_numbers(c):
         if len(f) == 2 and f[0].isdigit():
             out.setdefault(f[0], f[1])
     return out
+
+
+def clear_own_task(number):
+    """#626 R4: a move (or verify) of the card my own task line names
+    clears that line: the card left Now, so the manager's PreToolUse
+    gate (require-task-line.py) asks for a new tools/doing instead of
+    working on with a line that names a Verify card. Never fails."""
+    helper = [sys.executable, "-I", NOW_HELPER]
+    try:
+        cur = subprocess.run(helper + ["--current"], capture_output=True,
+                             text=True, timeout=20).stdout.strip()
+        if re.match(r"#(\d+)", cur) and \
+                re.match(r"#(\d+)", cur).group(1) == str(number):
+            subprocess.run(helper + ["--task", ""], timeout=20)
+            print(f"#{number}: task line cleared; next: tools/doing \"#N phrase\"")
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def read_p0(warn=True):

@@ -17,12 +17,20 @@ This runs from a timer (task-line-writer.timer, every 5 min):
    card NUMBER differs from the current line: same card keeps
    the manager's own words. A secretary hand-off line ("...
    reading your comment") is never replaced.
+5. #626: a new card must be in Now or Queued in the board
+   snapshot (require-task-line.py card_column; an unknown board
+   passes), then it goes through tools/doing (open-issue check +
+   board sync-now). Refused: old line kept, reason printed.
+   The model once named "#394", a PR in Verify.
+6. #626 resume: the current line's card in Queued (a 15 min idle
+   moved it out of Now) -> board sync-now, before any model call.
 
 Read-only on the session: never blocks or touches it. Always
 exits 0 (a model failure keeps the old line); prints one line.
 Env: PROJECT_DIR (~/claude-setup, as start-claude-work.sh),
 CLAUDE_PROJECTS (~/.claude/projects), CLAUDE_CMD (claude),
-STATE_DIR, CLAUDE_STATUS_NAME (as record-claude-status.py).
+STATE_DIR, CLAUDE_STATUS_NAME (as record-claude-status.py),
+BOARD_CMD (tools/doing's; "" = no board), BOARD_SNAPSHOT.
 """
 import glob
 import importlib.util
@@ -57,6 +65,48 @@ def _load(name, file):
 
 status = _load("record_claude_status", "record-claude-status.py")
 session = _load("write_session_state", "write-session-state.py")
+gate = _load("require_task_line", "require-task-line.py")
+TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "tools"))
+
+
+def board_cmd():
+    """tools/doing's rule: BOARD_CMD unset = tools/board, "" = none."""
+    b = os.environ.get("BOARD_CMD")
+    return os.path.join(TOOLS, "board") if b is None else b
+
+
+def resync(cur, runner=subprocess.run):
+    """#626 R3: line's card in Queued -> board sync-now. Note or ""."""
+    n = number(cur)
+    b = board_cmd()
+    if not n or not b or gate.card_column(n) != "Queued":
+        return ""
+    try:
+        r = runner([b, "sync-now"], capture_output=True, text=True,
+                   timeout=60, stdin=subprocess.DEVNULL)
+        return "; resynced Now" if r.returncode == 0 else \
+            "; sync-now failed"
+    except (OSError, subprocess.SubprocessError):
+        return "; sync-now failed"
+
+
+def write(line, runner=subprocess.run):
+    """#626 R1: set the line only if its card may be Now, through
+    tools/doing. Returns the result text."""
+    n = number(line)
+    col = gate.card_column(n)
+    if col is not None and col not in gate.PULLABLE:
+        return f"#{n} is not Now or Queued ({col or 'not listed'}); kept"
+    try:
+        r = runner([os.path.join(TOOLS, "doing"), line],
+                   capture_output=True, text=True, timeout=120,
+                   stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"tools/doing failed ({str(e)[:60]}); kept"
+    if r.returncode:
+        why = " ".join((r.stderr or r.stdout).split())[:80]
+        return f"tools/doing refused #{n} ({why}); kept"
+    return "task line: " + line
 
 
 def transcript():
@@ -150,6 +200,7 @@ def run(runner=subprocess.run, now=None):
     mtime = os.path.getmtime(path)
     if now - mtime > IDLE_S:
         return "manager idle; kept"
+    note = resync(status.load_task())
     _, seen_p = status.status_path(".task-writer")
     try:
         with open(seen_p, encoding="utf-8") as f:
@@ -157,25 +208,24 @@ def run(runner=subprocess.run, now=None):
     except (OSError, ValueError):
         seen = {}
     if seen == {"file": path, "mtime": mtime}:
-        return "transcript unchanged; no call"
+        return "transcript unchanged; no call" + note
     cur = status.load_task()
     if cur.endswith(status.HAND_TAIL):
-        return "secretary hand-off shown; kept"
+        return "secretary hand-off shown; kept" + note
     todo = steps(session.tail_lines(path, 400))
     if not todo:
-        return "no steps yet; kept"
+        return "no steps yet; kept" + note
     try:
         line = parse(ask("\n".join(todo), runner))
     except (RuntimeError, ValueError, TypeError, OSError,
             subprocess.SubprocessError) as e:
-        return f"model failed ({str(e)[:60]}); kept"
+        return f"model failed ({str(e)[:60]}); kept" + note
     status.save(seen_p, {"file": path, "mtime": mtime})
     if not line:
-        return "card unclear; kept"
+        return "card unclear; kept" + note
     if number(line) == number(cur):
-        return f"same card #{number(cur)}; kept"
-    status.set_task(line)
-    return "task line: " + line
+        return f"same card #{number(cur)}; kept" + note
+    return write(line) + note
 
 
 def main():

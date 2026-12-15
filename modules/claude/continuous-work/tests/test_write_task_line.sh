@@ -6,6 +6,7 @@ H=$(cd "$(dirname "$0")/.." && pwd)/write-task-line-from-transcript.py
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export STATE_DIR="$T/st" CLAUDE_STATUS_NAME=mgr
 export CLAUDE_PROJECTS="$T/proj" PROJECT_DIR=/x/claude-setup
+export BOARD_CMD='' BOARD_SNAPSHOT="$T/none"  # #626: no real board
 D=$T/proj/-x-claude-setup; mkdir -p "$D"
 TR=$D/s1.jsonl
 # fake claude: logs its args, prints $T/answer, exits $T/rc
