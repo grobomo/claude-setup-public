@@ -1,0 +1,98 @@
+#!/bin/bash
+# Mutation check in a temp COPY of the working tree (#519).
+# The real tree is never touched, so uncommitted work is safe
+# (lesson 515: `git checkout -- FILE` deleted a feature).
+#
+# Usage:
+#   run-mutation FILE OLD NEW -- TEST_CMD...
+#   run-mutation --file MUTANTS -- TEST_CMD...
+# FILE is relative to the repo root. OLD must occur exactly once.
+# MUTANTS: one per line, FILE<TAB>OLD<TAB>NEW.
+# Prints CAUGHT (tests failed) or NOT CAUGHT (tests passed),
+# then the last lines of test output.
+# Exit: 0 caught (all caught), 1 not caught, 2 usage/OLD problem.
+set -u
+me=$(readlink -f "$0")
+die() { echo "run-mutation: $*" >&2; exit 2; }
+
+mutants=
+if [ "${1:-}" = --file ]; then
+  [ $# -ge 2 ] || die "--file needs a MUTANTS path"
+  mutants=$2; shift 2
+  [ -f "$mutants" ] || die "no such file: $mutants"
+elif [ $# -ge 3 ]; then
+  file=$1; old=$2; new=$3; shift 3
+else
+  die "usage: run-mutation FILE OLD NEW -- TEST_CMD..."
+fi
+[ "${1:-}" = -- ] || die "missing -- before TEST_CMD"
+shift
+[ $# -ge 1 ] || die "missing TEST_CMD"
+
+root=$(git rev-parse --show-toplevel 2>/dev/null) \
+  || die "not inside a git repo"
+
+if [ -n "$mutants" ]; then
+  mutants=$(readlink -f "$mutants")
+  caught=0; missed=0; bad=0; rows=
+  while IFS=$'\t' read -r f o n || [ -n "$f" ]; do
+    [ -n "$f" ] || continue
+    case $f in '#'*) continue;; esac
+    out=$("$me" "$f" "$o" "$n" -- "$@"); rc=$?
+    case $rc in
+      0) r=CAUGHT; caught=$((caught+1));;
+      1) r="NOT CAUGHT"; missed=$((missed+1));;
+      *) r=ERROR; bad=$((bad+1));;
+    esac
+    [ $rc -le 1 ] || out=
+    rows+=$(printf '%-10s %.26s' "$r" "$f")$'\n'
+  done < "$mutants"
+  printf '%s' "$rows"
+  echo "caught $caught, missed $missed, error $bad"
+  [ $bad -eq 0 ] || exit 2
+  [ $missed -eq 0 ] && exit 0 || exit 1
+fi
+
+cd "$root" || die "cannot cd to $root"
+[ -f "$file" ] || die "no such file in tree: $file"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/run-mutation.XXXXXX") \
+  || die "mktemp failed"
+pid=
+cleanup() {
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 143' INT TERM HUP
+
+# Copy: tracked + untracked (not ignored) files, current content.
+git ls-files -z -c -o --exclude-standard \
+  | tar --null -T - --ignore-failed-read -cf - 2>/dev/null \
+  | tar -xf - -C "$tmp" || die "copy failed"
+# Own git repo so tests that call git ls-files still work.
+git -C "$tmp" init -q && git -C "$tmp" add -A >/dev/null 2>&1
+
+# Replace exactly one occurrence (python: no regex, no escaping).
+RM_FILE="$tmp/$file" RM_OLD=$old RM_NEW=$new python3 -I -c '
+import os, sys
+p = os.environ["RM_FILE"]
+s = open(p, encoding="utf-8", newline="").read()
+o = os.environ["RM_OLD"]
+c = s.count(o) if o else 0
+if c != 1:
+    sys.stderr.write("run-mutation: OLD found %d times (need 1)\n" % c)
+    sys.exit(2)
+open(p, "w", encoding="utf-8", newline="").write(
+    s.replace(o, os.environ["RM_NEW"], 1))
+' || exit 2
+
+log="$tmp.log"
+trap 'cleanup; rm -f "$log"' EXIT
+(cd "$tmp" && exec "$@") > "$log" 2>&1 &
+pid=$!
+wait "$pid"; rc=$?
+pid=
+if [ $rc -eq 0 ]; then echo "NOT CAUGHT"; res=1
+else echo "CAUGHT"; res=0; fi
+tail -n 5 "$log" | cut -c1-38 | sed 's/^/  /'
+exit $res
