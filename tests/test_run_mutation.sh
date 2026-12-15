@@ -1,0 +1,72 @@
+#!/bin/bash
+# Tests for tools/run-mutation (#519). Uses a throwaway git repo.
+# Env: RM=path of the tool (default: this repo's), for mutants.
+D=$(cd "$(dirname "$0")/.." && pwd)
+RM=${RM:-$D/tools/run-mutation}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export TMPDIR="$T/tmp"; mkdir -p "$TMPDIR"
+fail=0
+ok() { echo "ok   $1"; }
+no() { echo "FAIL $1"; fail=1; }
+R=$T/repo; mkdir -p "$R"; cd "$R" || exit 2
+git init -q
+printf 'a=1\nb=2\nb=2\n' > f.txt
+printf 'u=1\n' > g.txt
+git add . && git -c user.name=t -c user.email=t@t commit -qm i
+# uncommitted: modified tracked, untracked, deleted
+echo 'e=5' >> f.txt
+echo new > untracked.txt
+git rm -q --cached g.txt; rm g.txt
+sum() { find . -path ./.git -prune -o -type f -print0 \
+  | sort -z | xargs -0 sha256sum | sha256sum; }
+left() { find "$TMPDIR" -mindepth 1 | wc -l; }
+chk='grep -q "^a=1$" f.txt'
+before=$(sum)
+
+out=$("$RM" f.txt 'a=1' 'a=9' -- sh -c "$chk"); rc=$?
+[ $rc = 0 ] && [ "$(echo "$out" | head -1)" = CAUGHT ] \
+  && ok "caught -> rc 0" || no "caught ($rc: $out)"
+out=$("$RM" f.txt 'e=5' 'e=6' -- sh -c "$chk"); rc=$?
+[ $rc = 1 ] && [ "$(echo "$out" | head -1)" = "NOT CAUGHT" ] \
+  && ok "not caught -> rc 1" || no "not caught ($rc: $out)"
+# copy holds uncommitted state: untracked file visible, deleted gone
+out=$("$RM" f.txt 'e=5' 'x' -- sh -c \
+  'test -f untracked.txt && ! test -e g.txt'); rc=$?
+[ $rc = 1 ] && ok "copy has uncommitted state" \
+  || no "copy state ($rc: $out)"
+out=$("$RM" f.txt 'zzz' 'y' -- echo ran); rc=$?
+[ $rc = 2 ] && ! echo "$out" | grep -q ran \
+  && ok "OLD 0 times -> rc 2, nothing run" || no "old 0 ($rc)"
+out=$("$RM" f.txt 'b=2' 'y' -- echo ran 2>&1); rc=$?
+[ $rc = 2 ] && ! echo "$out" | grep -q '^ran' \
+  && ok "OLD 2 times -> rc 2, nothing run" || no "old 2 ($rc)"
+[ "$(sum)" = "$before" ] && ok "real tree unchanged" \
+  || no "real tree CHANGED"
+[ "$(left)" = 0 ] && ok "temp removed (all above)" \
+  || no "temp left: $(ls "$TMPDIR")"
+
+# temp removed when test command fails or is killed
+"$RM" f.txt 'e=5' 'x' -- false >/dev/null
+[ "$(left)" = 0 ] && ok "temp removed: test fails" || no "left after fail"
+"$RM" f.txt 'e=5' 'x' -- sleep "3$$" >/dev/null 2>&1 &
+p=$!; sleep 1
+[ "$(left)" -gt 0 ] && ok "temp exists while running" || no "no temp"
+kill -TERM $p; wait $p 2>/dev/null; sleep 0.5
+[ "$(left)" = 0 ] && ok "temp removed: tool killed" || no "left after kill"
+{ sleep 0.5; pgrep -fx "sleep 3$$"; } >/dev/null && no "sleep survived" \
+  || ok "test cmd killed too"
+
+# --file: several mutants, fresh copy each, summary
+printf 'f.txt\ta=1\ta=9\nf.txt\te=5\te=6\n' > "$T/m.txt"
+out=$("$RM" --file "$T/m.txt" -- sh -c "$chk"); rc=$?
+echo "$out" | grep -q '^CAUGHT' && echo "$out" | grep -q '^NOT CAUGHT' \
+  && echo "$out" | grep -q 'caught 1, missed 1, error 0' && [ $rc = 1 ] \
+  && ok "--file summary" || no "--file ($rc: $out)"
+echo "$out" | awk 'length>38{b=1} END{exit b}' \
+  && ok "summary fits 38 cols" || no "summary too wide"
+printf 'f.txt\tzzz\ty\n' > "$T/m2.txt"
+"$RM" --file "$T/m2.txt" -- true >/dev/null 2>&1; rc=$?
+[ $rc = 2 ] && ok "--file bad mutant -> rc 2" || no "--file bad ($rc)"
+[ "$(sum)" = "$before" ] && ok "real tree unchanged (end)" \
+  || no "real tree CHANGED (end)"
+exit $fail
