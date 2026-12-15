@@ -150,6 +150,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0070: Accept reflection proposals #579, #580](decisions/0070-accept-reflection-579-580.md)
 - [0071: Reddit for workers goes through a broker in the router (#567)](decisions/0071-reddit-broker-for-workers.md) -- accepted
 - [0072: router has no usage cap (use 100% of quota, #612)](decisions/0072-router-no-usage-cap.md) -- accepted
+- [0073: auto-scale workers by RAM (#636)](decisions/0073-auto-scale-workers.md) -- draft
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md) -- proposed
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
@@ -168,6 +169,7 @@ Plans
 - [CI triggers on tools/local-tests.d/**](plans/492-ci-trigger-local-tests-d.md) -- applied, #492
 - [Zero "Waiting on user", one gsu](plans/450-zero-waiting-one-gsu.md) -- active, #450
 - [Needs decision vs Needs approval](plans/450-needs-decision-approval.md) -- active, #450, #559
+- [Auto-scale workers to RAM: research and plan](plans/auto-scale-workers.md) -- draft, #636
 - [Watch gsu runs, offer a fix](plans/gsu-watch-and-fix.md) -- built, #97
 - [Swipe review of gsu steps](plans/563-swipe-review.md) -- first part built, #563
 - [Menu on each message (edit, delete)](plans/comms-message-menu.md) -- built, #102
