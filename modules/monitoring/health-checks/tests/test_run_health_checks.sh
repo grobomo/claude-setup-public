@@ -321,6 +321,30 @@ if os.path.exists(stamp): os.remove(stamp)
 rc, out = rrun(500)
 check("21 run writes health-last-run (epoch of the run)",
       os.path.exists(stamp) and open(stamp).read().strip().isdigit(), out)
+# 22 real manifest (#526): every SCRIPT in checks.conf is in git as
+# 100755. A 100644 script deploys as "cannot start: Permission denied".
+modes = {}
+ls = subprocess.run(["git", "-C", d, "ls-files", "-s", "checks"],
+                    capture_output=True, text=True)
+for ln in ls.stdout.splitlines():
+    meta, path = ln.split("\t", 1)
+    modes[os.path.basename(path)] = meta.split()[0]
+bad = []
+for ln in open(os.path.join(d, "checks.conf")):
+    f = ln.split()
+    if f and not f[0].startswith("#") and len(f) >= 5:
+        if modes.get(f[4]) != "100755":
+            bad.append("%s=%s" % (f[4], modes.get(f[4], "missing")))
+check("22 checks.conf scripts are in git and executable (100755)",
+      ls.returncode == 0 and modes and not bad, bad or ls.stderr)
+
+# 23 a script without +x: clear reason, not the raw OSError (#526).
+open(m + "/checks/noexec.sh", "w").write("#!/bin/sh\necho hi\n")
+os.chmod(m + "/checks/noexec.sh", 0o644)
+conf("noexec 1m log - noexec.sh\n")
+rc, out = run(600)
+check("23 non-executable script: 'not executable: noexec.sh'",
+      "not executable: noexec.sh" in out, out)
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY
