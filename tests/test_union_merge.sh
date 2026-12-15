@@ -11,7 +11,7 @@ ok() { echo "ok   $1"; }
 no() { echo "FAIL $1"; fail=1; }
 # Expected list, kept here on purpose: reading it from
 # .gitattributes would let a dropped line go unnoticed.
-UNION="wiki/lessons.md wiki/worker-notes.md tools/local-tests.conf"
+UNION="wiki/lessons.md wiki/worker-notes.md"
 for f in $UNION; do
   [ -f "$D/$f" ] && ok "$f exists" || no "$f missing (renamed?)"
   # A temp repo with the real .gitattributes: $D may be a plain

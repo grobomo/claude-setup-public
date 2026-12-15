@@ -1,6 +1,6 @@
 # 0064 Union merge for tools/local-tests.conf (#485)
 
-Status: accepted 2026-12-14
+Status: superseded by 0065 (2026-12-14)
 
 ## Context
 PRs 279, 282, 285, 286 each appended a test-map line at the end of `tools/local-tests.conf` and conflicted on rebase.

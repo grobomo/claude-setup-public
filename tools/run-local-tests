@@ -7,9 +7,11 @@
 
 Replaces the test step of tools/ship (retired, #287). Run it before
 opening a PR: many of these tests are not in CI (they need a user
-systemd session or the real tools). Map: tools/local-tests.conf, one
+systemd session or the real tools). Map: every tools/local-tests.d/*.conf
+(sorted; plus the old tools/local-tests.conf if present), one
 "PATH-PREFIX<TAB>COMMAND" per line; each command runs once from the
-repo root. Env: LOCAL_TESTS_CONF (tests), BASE (default origin/main).
+repo root. Env: LOCAL_TESTS_CONF (a file or a directory of *.conf, for
+tests), BASE (default origin/main).
 Output: "ok|FAIL COMMAND". Exit: 0 all passed or none to run, 1 a
 test failed, 2 usage or git/conf error.
 """
@@ -38,13 +40,31 @@ def changed():
     return sorted(set(out))
 
 
+def conf_files():
+    env = os.environ.get("LOCAL_TESTS_CONF")
+    d = os.path.join(ROOT, "tools", "local-tests.d")
+    if env and os.path.isdir(env):
+        d, files = env, []
+    elif env:
+        return [env]
+    else:
+        files = [os.path.join(ROOT, "tools", "local-tests.conf")]
+    found = sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith(".conf")) \
+        if os.path.isdir(d) else []
+    return found + [f for f in files if os.path.exists(f)]
+
+
 def commands(paths):
-    conf = os.environ.get("LOCAL_TESTS_CONF") or os.path.join(ROOT, "tools", "local-tests.conf")
     cmds = []
-    try:
-        lines = open(conf, encoding="utf-8").read().splitlines()
-    except OSError as e:
-        die(f"cannot read {conf}: {e}")
+    lines = []
+    files = conf_files()
+    if not files:
+        die("no tools/local-tests.d/*.conf found")
+    for conf in files:
+        try:
+            lines += open(conf, encoding="utf-8").read().splitlines()
+        except OSError as e:
+            die(f"cannot read {conf}: {e}")
     for line in lines:
         if not line.strip() or line.startswith("#") or "\t" not in line:
             continue
