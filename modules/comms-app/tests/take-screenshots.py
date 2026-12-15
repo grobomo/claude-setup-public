@@ -1055,10 +1055,14 @@ def shots(page, mode):
       var q=getComputedStyle(b,'::before');
       return [q.content,r.width,r.height,c.right-r.right,
       q.backgroundColor,document.querySelectorAll('#cstat .rsb').length,
-      b.disabled]})()"""
+      b.disabled,q.backgroundSize]})()"""
     g = page.evaluate(rs); snap("7h-row-stop-button")
     if g[0] != '""' or g[1] < 44 or g[2] < 44 or g[3] > 12 or g[4] == "rgba(0, 0, 0, 0)" or g[5] != 2:
         fail("#330 row stop button: %r" % g)
+    # #644: the white bars stop short of the top and bottom edges
+    # (Material pause: 14 of 24 units tall = 58.3%).
+    if g[7] != "100% 58.3%":
+        fail("#644 pause bars must not reach the square's edges: %r" % g[7])
     seen2 = []
     page.once("dialog", lambda d: (seen2.append(d.message), d.dismiss()))
     page.click("#cstat .cb[data-w=claude3] .rsb"); page.wait_for_timeout(300)
