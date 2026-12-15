@@ -9,6 +9,8 @@
 #      `systemd-analyze --user verify`: it breaks systemctl --user)
 #    PreToolUse (Bash) -> guard-protected-merge.py (hand `gh pr
 #      merge` of a protected-path PR needs "Manager: OK" on head, #578)
+#    PreToolUse (Bash) -> deny-raw-gh-comment.py (no gh issue/pr
+#      comment: use tools/secretary say, #605)
 #    PreToolUse (Bash, Edit, Write, NotebookEdit, Agent) ->
 #      require-task-line.py (no work before tools/doing, #571)
 #    PreToolUse (main tools) -> record-claude-status.py (status line
@@ -72,6 +74,8 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"')],
                        c(f'python3 -I "{rel}/block-user-systemd-verify.py"'),
                        # hand gh pr merge of protected PRs needs Manager: OK (#578)
                        c(f'python3 -I "{rel}/guard-protected-merge.py"'),
+                       # manager: no raw gh comment, use secretary say (#605)
+                       c(f'python3 -I "{rel}/deny-raw-gh-comment.py"'),
                        # no work with no task line (tools/doing) (#571)
                        dict(c(f'python3 -I "{rel}/require-task-line.py"'),
                             _matcher="Bash|Edit|Write|NotebookEdit|Agent"),
