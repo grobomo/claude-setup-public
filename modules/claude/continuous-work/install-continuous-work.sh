@@ -115,7 +115,7 @@ if [ "$CMD" = install ]; then
   ROOT=$(cd "$HERE/../../.." && pwd)
   # office-watchdog (#476): its units live in its own module
   OW=$ROOT/modules/claude/office-watchdog
-  for n in claude-work claude-wake secretary github-review office-watchdog; do
+  for n in claude-work claude-wake secretary github-review office-watchdog weekly-process-note; do
     D=$HERE; [ "$n" = office-watchdog ] && D=$OW
     sed -e "s|%h/claude-setup/modules/claude/continuous-work|$HERE|" \
         -e "s|%h/claude-setup/modules/claude/office-watchdog|$OW|" \
@@ -124,13 +124,13 @@ if [ "$CMD" = install ]; then
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
-  for n in claude-work claude-wake secretary github-review office-watchdog; do
+  for n in claude-work claude-wake secretary github-review office-watchdog weekly-process-note; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
   done
 else
-  systemctl --user disable --now claude-work.timer claude-wake.timer secretary.timer github-review.timer office-watchdog.timer >/dev/null 2>&1 || true
-  rm -f "$U/claude-work.service" "$U/claude-work.timer" "$U/claude-wake.service" "$U/claude-wake.timer" "$U/secretary.service" "$U/secretary.timer" "$U/github-review.service" "$U/github-review.timer" "$U/office-watchdog.service" "$U/office-watchdog.timer"
+  systemctl --user disable --now claude-work.timer claude-wake.timer secretary.timer github-review.timer office-watchdog.timer weekly-process-note.timer >/dev/null 2>&1 || true
+  rm -f "$U/claude-work.service" "$U/claude-work.timer" "$U/claude-wake.service" "$U/claude-wake.timer" "$U/secretary.service" "$U/secretary.timer" "$U/github-review.service" "$U/github-review.timer" "$U/office-watchdog.service" "$U/office-watchdog.timer" "$U/weekly-process-note.service" "$U/weekly-process-note.timer"
   systemctl --user daemon-reload
   # only our own link (a file of the user's with that name stays)
   [ "$(readlink "$HOME/.local/bin/start-work" 2>/dev/null)" = "$HERE/start-work" ] && rm -f "$HOME/.local/bin/start-work"
