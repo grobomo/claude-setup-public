@@ -3,6 +3,9 @@ Description=Run the health checks from checks.conf (claude-setup #224)
 
 [Service]
 Type=oneshot
+# tools/board runs gh by bare name; gh is in ~/.local/bin,
+# which systemd's default user PATH lacks (#531).
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Low priority: a check must never slow the real work down.
 Nice=10
 IOSchedulingClass=idle

@@ -63,7 +63,7 @@ Reviewed by a fresh subagent on 2026-12-12. All 9 findings are folded in below.
 ### RCA after every fix (#224, user: "require an RCA to be written after each fix")
 - Each auto-fix (fixed or not) queues a secretary item, "write RCA for auto-fix X". I write `wiki/rca/NNNN-*.md` using the template in wiki/rca/README.md, and the Health post links to it.
 - Enforcement: a check `rca-missing` (every 1h) fails when an auto-fix older than 24 h has no RCA page naming it. Each fix gets an id in health.tsv, and the RCA page carries a line `Auto-fix: ID`.
-- Phase 1 (with restart-unit).
+- Phase 1 (with restart-unit). Built in #523: id `CHECK-YYYYMMDD-HHMM` per auto-fix run in health.json (`fix_ids`, not health.tsv), item via `tools/secretary add-local alert`, check `checks/check-rca-missing.py`.
 
 ### Periodic RCA review (#224, user: "a timer to periodically review RCAs")
 - A separate weekly timer, `review-rcas.timer` (Sun 09:00 CST). It is not part of the daily reflection, because the user asked for a separate timer, and weekly gives repeats time to show up.
@@ -73,7 +73,7 @@ Reviewed by a fresh subagent on 2026-12-12. All 9 findings are folded in below.
 - Built (#524): [modules/monitoring/review-rcas](../../modules/monitoring/review-rcas/README.md). Not enabled by the PR. Cards go to Queued, the summary to `REVIEW_ISSUE` if set. A class is not proposed again when all its pages were proposed before (the model names classes differently each week, so an open-title check alone repeats cards).
 
 ### Phase 2 (later)
-- `restart-app` (only when the unit is `active` but its port does not answer).
+- `restart-app` (only when the unit is `active` but its port does not answer). Built (#530): check `app-port`, 3 restarts per 24 h.
 - `run-timer-job` (careful: some jobs post or back up).
 - Unit file drift vs `git show HEAD:` -> alert only (install scripts may need root; a local change may be on purpose).
 - Plan steps 8 (Haiku check) and 9 (`--list`).
