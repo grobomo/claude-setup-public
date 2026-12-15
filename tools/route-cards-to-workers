@@ -75,17 +75,26 @@ exits quietly, flock):
    of this applies), everything below happens, in this order:
    - the P0 stop pass runs right after step 1 and BEFORE the limits
      check (stopping is cheap): each running worker on a card that is
-     not N, not labelled p0-of-N, and whose worker has no file
-     STATE/P0-release/NAME, is saved, stopped, freed, and its card
-     moved back to Queued. A worker on N or a p0-of-N card is never
-     stopped. Review and fix runs are not touched.
-   - step 3 gives such a worker only card N and p0-of-N cards; a
-     released worker gets normal cards.
+     not N and not labelled p0-of-N gets the P0 notice (#554) and
+     P0_GRACE_S (60 s; env ROUTE_P0_GRACE_S) to save its work: file
+     STATE/P0-grace/NAME {card, started, until}. On the first tick
+     after `until` it is saved, stopped, freed, and its card moved
+     back to Queued. A run that ends by itself while its grace file
+     matches (card + start time) is a P0 stop too (step 1): Queued,
+     no failure, no flag. Remote workers: no grace, stopped at once.
+     A worker on N or a p0-of-N card is never stopped. Review rows
+     are not touched.
+   - #555 (plan "P0 v2" step 4): no release. STATE/P0-release/*
+     files are ignored (one warning per tick). Step 3 gives every
+     worker only card N and p0-of-N cards; fix and wake runs start
+     only on those cards; the open-PR cap counts only their PRs. A
+     worker with nothing to start has verdict "p0-standby" (not
+     "no-cards": not starved, step 6; the app shows it).
    - no update on card N and its p0-of-N cards for P0_STALE_S (2 h)
      -> one FLAG for the manager (kind "p0-stale"), once per P0.
    A P0 file that is not JSON with a card number is ignored (warning).
    #556 auto-split (plan "P0 v2" step 5): a worker with no P0 card to
-   start (verdict no-cards) gets a split run, route-start WORKER --split
+   start (verdict p0-standby) gets a split run, route-start WORKER --split
    N K: read-only, its last message holds a JSON block of up to K
    sub-tasks. Own table (splits), no branch, PR or failure count. When
    it ends, this router creates the cards with tools/board add Queued
@@ -103,7 +112,7 @@ exits quietly, flock):
    + worker-ok" is queued per P0. The tick worker-ok appears, P0
    mode starts as above.
 6. #403: a worker whose state stays "no-cards" (idle, no worker-ok
-   card for it) for STARVE_MIN (5) minutes goes into the heartbeat key
+   card for it; #555: "p0-standby" never counts) for STARVE_MIN (5) minutes goes into the heartbeat key
    "starved" ({worker, since}); the manager's Stop hook blocks and the
    wake timer wakes the manager. First-seen: STATE/starved-seen.json.
 7. #445: a card with the label `blocked` is not started (and the idle
@@ -218,7 +227,7 @@ HOST_RX = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
 P0_STALE_S = 7200  # #382
 SPLIT_MAX = 3  # #556: split runs per P0 key
 SPLIT_BODY_MAX = 3000
-P0_GRACE_S = 60  # #554: time a worker gets to save its work after the P0 notice
+P0_GRACE_S = 60  # #554, #555: time a worker gets to save its work after the P0 notice
 GRACE_S = 600  # a younger route is never "moved out of Now" (sync-now lag)
 
 
@@ -383,9 +392,42 @@ NOTICE_CLEAR_SH = ('d=$HOME/.local/state/claude-setup; '
                    'rm -f "$d/p0-notice" "$d/p0-notice.shown" "$d/.p0-notice.tmp"')
 
 
-def p0_released(w):
-    """#382: STATE/P0-release/W exists: W gets normal cards during P0."""
-    return os.path.exists(os.path.join(p0_dir(), "P0-release", w))
+def releases_warn():
+    """#555: P0 v2 has no release; old STATE/P0-release/* files are
+    ignored with one warning per tick (the app removes them at P0 end)."""
+    d = os.path.join(p0_dir(), "P0-release")
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return
+    if names:
+        print(f"WARNING: {d}/ ({' '.join(names[:5])}) ignored: P0 has no"
+              " release (#555); every worker stays on the P0")
+
+
+def grace_path(w):
+    return os.path.join(p0_dir(), "P0-grace", w)
+
+
+def grace_read(w):
+    """#555: W's grace record {card, started, until} or None."""
+    try:
+        with open(grace_path(w)) as f:
+            g = json.load(f)
+        return {k: int(g[k]) for k in ("card", "started", "until")}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def grace_drop(w, card=None):
+    """#555: remove W's grace file (only if it is for `card`, if given)."""
+    g = grace_read(w)
+    if card is not None and g and g["card"] != card:
+        return
+    try:
+        os.unlink(grace_path(w))
+    except FileNotFoundError:
+        pass
 
 
 def p0_card(x, p0):
@@ -748,6 +790,7 @@ class Router:
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
         self.waiting = []  # #312: worker PRs waiting for my review
         self.heldc = {}  # #437: worker -> cards with a held run item
+        self.p0 = None  # #555: the active (not pending) P0, set by main()
         self.split_ended = False  # #556: a split run ended this tick (cards list is stale)
 
     def act(self, *a):
@@ -966,6 +1009,8 @@ class Router:
 
     def free(self, card, worker):
         self.notice_clear(worker)  # #554
+        if not self.dry:
+            grace_drop(worker, card)  # #555
         self.freed.add(card)
         self.act("release", card, worker)
         if not self.dry:
@@ -1033,6 +1078,17 @@ class Router:
                     continue
                 if h and pid and not self.dry:
                     self.fetch_result(worker, card)  # CARD.out for flag(), the exit code
+                g = grace_read(worker)
+                if g and g["card"] == card and g["started"] == started:
+                    # #555 (plan P0 v2 step 2): it obeyed the P0 notice
+                    print(f"#{card} {worker}: ended in its P0 grace -> Queued, no failure")
+                    if not self.dry:
+                        journal(f"p0: #{card} {worker} ended in its grace (work saved by it)")
+                    self.act("note", card, f"{worker} saved its work and stopped for the P0;"
+                                           " card back to Queued, not a failure")
+                    self.act("move", card, "Queued")
+                    self.free(card, worker)
+                    continue
                 q = flag(card)
                 if q:  # checked before the PR: a flag wins
                     kind, text, full = q
@@ -1118,6 +1174,26 @@ class Router:
                 else:
                     print(f"#{card} {worker}: PR closed -> worker free")
                     self.free(card, worker)
+        self.grace_sweep()
+
+    def grace_sweep(self):
+        """#555: a grace file whose run (card + start time) is no longer
+        running (it opened a PR, a fix run started, the row is gone) is
+        stale: removed."""
+        try:
+            names = os.listdir(os.path.join(p0_dir(), "P0-grace"))
+        except OSError:
+            return
+        live = set(self.c.execute("SELECT worker, card, started FROM routes WHERE state='running'"))
+        for w in names:
+            g = grace_read(w)
+            if not self.dry and (not g or (w, g["card"], g["started"]) not in live):
+                grace_drop(w)
+
+    def p0_held(self, x):
+        """#555: P0 is active (not pending) and card x is not part of it:
+        no fix or wake run for x until the P0 ends."""
+        return bool(self.p0) and not (x and p0_card(x, self.p0))
 
     def wait(self, card, worker, p, x, now):
         """#312: note a PR the manager must review: CI done (not
@@ -1175,6 +1251,9 @@ class Router:
             return
         if head == fhead and now - last < FIX_GAP:
             print(f"#{card} {worker}: fix run {n} ended < {FIX_GAP // 60} min ago, same head; waiting")
+            return
+        if self.p0_held(x):
+            print(f"#{card} {worker}: PR needs a fix; held until P0 #{self.p0['card']} ends (#555)")
             return
         if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                           (worker,)).fetchone():  # #275: one process per worker
@@ -1255,6 +1334,9 @@ class Router:
         gates as a fix run. True if started."""
         last = (self.c.execute("SELECT last FROM wakes WHERE card=?", (card,)).fetchone() or [0])[0]
         if now - last < WAKE_GAP:
+            return False
+        if self.p0_held(x):
+            print(f"#{card} {worker}: step finished; wake held until P0 #{self.p0['card']} ends (#555)")
             return False
         if self.c.execute("SELECT 1 FROM routes WHERE worker=? AND state='running'",
                           (worker,)).fetchone():
@@ -1419,8 +1501,8 @@ class Router:
         goes back to Queued (#382, the P0 stop pass). Rows of state
         "review" have no process and are never stopped by it."""
         ok = True
-        for card, worker, pid, st, state in self.c.execute(
-                "SELECT card, worker, pid, st, state FROM routes").fetchall():
+        for card, worker, pid, st, state, started in self.c.execute(
+                "SELECT card, worker, pid, st, state, started FROM routes").fetchall():
             if only and worker != only:
                 continue
             if pick and (state != "running" or not pick(card, worker)):
@@ -1432,10 +1514,10 @@ class Router:
                 continue
             if h and not pid and (self.rs[h].get(worker) or {}).get(card):  # unanswered start
                 pid, st = self.rs[h][worker][card]["pid"], self.rs[h][worker][card]["start"]
+            if pick and not h and self.in_grace(worker, card, started, pick.p0):
+                continue  # #555: it saves its own work first
             kind = "p0" if pick else "stop-one" if only else "stop-all"
             print(f"#{card} {worker}: {kind} -> save, stop, free" + (", Queued" if pick else ""))
-            if pick:  # #554: step 2 (PR B) waits P0_GRACE_S after this
-                self.notice_write(worker, pick.p0, "P0 stop")
             res = "remote: not saved" if h else self.save_wip(worker, card, pid, st)  # #326
             try:
                 self.stop(worker, card, pid, st)
@@ -1455,6 +1537,27 @@ class Router:
         self.sweep()
         self.sweep_remote()
         return ok
+
+    def in_grace(self, worker, card, started, p0):
+        """#555 (plan P0 v2 steps 1-2): the first time the P0 stop pass
+        picks this run, write the P0 notice and STATE/P0-grace/W with
+        until = now + P0_GRACE_S. True while `until` is in the future
+        (do not stop yet). A grace file for another run starts anew."""
+        now = int(time.time())
+        g = grace_read(worker)
+        if not g or (g["card"], g["started"]) != (card, started):
+            g = {"card": card, "started": started,
+                 "until": now + int(env("ROUTE_P0_GRACE_S", str(P0_GRACE_S)))}
+            self.notice_write(worker, p0, "P0 stop")
+            if not self.dry:
+                os.makedirs(os.path.dirname(grace_path(worker)), exist_ok=True)
+                with open(grace_path(worker) + ".tmp", "w") as f:
+                    json.dump(g, f)
+                os.replace(grace_path(worker) + ".tmp", grace_path(worker))
+        if now < g["until"]:
+            print(f"#{card} {worker}: P0 grace, {g['until'] - now} s left to save its work")
+            return True
+        return False
 
     def stop_splits(self, only=None, keep=None):
         """#556: stop running split runs (of worker `only`, or all, except
@@ -1565,7 +1668,7 @@ class Router:
             return
         open_ = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", []) and x.get("state") == "OPEN")
         room = len(self.workers) - open_
-        idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "no-cards"]
+        idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "p0-standby"]
         k = min(len(idle), room)
         if k < 1:
             return
@@ -1591,13 +1694,14 @@ class Router:
             self.c.execute("UPDATE splits SET state='failed' WHERE id=?", (cur.lastrowid,))
 
     def p0_pass(self, cards, p0, now):
-        """#382: stop every running worker that is not on the P0 card, a
-        p0-of-N card or released; then the stale check."""
+        """#382: stop every running worker that is not on the P0 card or a
+        p0-of-N card (#555: after its grace; no release); then the stale check."""
         by = {x["number"]: x for x in cards}
+        releases_warn()
 
         def pick(card, worker):
             x = by.get(card)
-            return not (p0_released(worker) or (x and p0_card(x, p0)))
+            return not (x and p0_card(x, p0))
         pick.p0 = p0  # #554: the notice text names the P0
         self.stop_all(pick=pick)
         self.p0_stale(cards, p0, now)
@@ -1627,9 +1731,9 @@ class Router:
             f.write(key + "\n")
 
     def may(self, w, x, p0):
-        """#382: may worker w start card x (during P0 only P0 cards)?
-        #408: a hinted card only goes to a worker with an exam pass."""
-        return (not p0 or p0_released(w) or p0_card(x, p0)) and self.fits(w, x)
+        """#382: may worker w start card x (during P0 only P0 cards; #555:
+        no release)? #408: a hinted card only goes to a worker with an exam pass."""
+        return (not p0 or p0_card(x, p0)) and self.fits(w, x)
 
     def fits(self, w, x):
         """#408 (plan workers-do-all-work 6b, decision 0052): False when
@@ -1693,8 +1797,11 @@ class Router:
         busy |= {w for (w,) in self.c.execute(  # #556: a split run keeps its worker
             "SELECT worker FROM splits WHERE state='running'")}
         cap = int(env("ROUTE_MAX_OPEN_PRS", "3"))
-        waiting = dict(self.c.execute(
-            "SELECT worker, count(*) FROM routes WHERE state='review' GROUP BY worker"))
+        by = {x["number"]: x for x in cards}
+        waiting = {}
+        for w, card in self.c.execute("SELECT worker, card FROM routes WHERE state='review'"):
+            if not p0 or (card in by and p0_card(by[card], p0)):  # #555: P0 PRs only
+                waiting[w] = waiting.get(w, 0) + 1
         taken = {n for (n,) in self.c.execute("SELECT card FROM routes")}
         pool = [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
                 and LABEL in x.get("labels", []) and BLOCKED not in x.get("labels", [])
@@ -1722,10 +1829,10 @@ class Router:
                 v["state"] = "cap"
                 continue
             if not any(self.may(w, x, p0) for x in pool):
-                print(f"{w}: idle, " + ("no P0 card to start (P0 #%d)" % p0["card"] if p0 else
-                                        "no worker-ok card in Queued")
+                print(f"{w}: idle, " + ("no P0 card to start (P0 #%d): p0-standby" % p0["card"]
+                                        if p0 else "no worker-ok card in Queued")
                       + self.idle_why(w, cards, pool, taken, p0))
-                v["state"] = "no-cards"
+                v["state"] = "p0-standby" if p0 else "no-cards"  # #555
                 continue
             # a card that will not start (e.g. no Plan comment) must not
             # block the queue: try the next one for this worker (#239)
@@ -1745,7 +1852,7 @@ class Router:
                     v["cards"].append(x["number"])
             else:
                 if not v["cards"]:  # only adopted PRs: nothing failed
-                    v["state"] = "no-cards"
+                    v["state"] = "p0-standby" if p0 else "no-cards"
 
     def start(self, w, x, now):
         """True if worker w started on card x."""
@@ -1870,9 +1977,10 @@ def main(a):
     p0 = None
     if ok:
         step("unblock", r.unblock, cards)  # #445: before the pool is built
-        step("check", r.check, cards, int(time.time()))
         p0 = read_p0()  # #382: once per tick; before the limits check
         wait = bool(p0) and p0_pending(cards, p0)
+        r.p0 = None if wait else p0  # #555: check() gates fix/wake runs on it
+        step("check", r.check, cards, int(time.time()))
         if wait:  # #467: no stops, normal routing until worker-ok
             print(f"P0 #{p0['card']} waits for worker-ok")
             step("p0_stale", r.p0_stale, cards, p0, int(time.time()))

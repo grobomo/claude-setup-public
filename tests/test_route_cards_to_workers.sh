@@ -104,6 +104,7 @@ export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export REVIEW_DIR=$T/rev ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_P0_SPLIT=off  # #556: the split tests turn it on
+export ROUTE_P0_GRACE_S=0  # #555: no wait; the G tests set it
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
 # #408 exam passes: claude2-4 pass, claude5 has no row. The fake hint
@@ -943,14 +944,14 @@ chk "Z5 workers on the P0 card and on a p0-of-9 card keep going" '[[ $LOG != *"s
 reset; cards "$(card 5 Queued 3 "$(lab 4)")"; r
 cards "$(card 5 Now 3 "$(lab 4)")"; : >"$T/log"; p0 9; r
 chk "Z6 stale p0-of-4 label while P0 is 9: stopped" '[[ $LOG == *"stop claude2 5"* ]]'
-# release file: the worker keeps its card and gets normal cards
+# #555: a release file is ignored (warning); the worker is stopped too
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"; two
 cards "$(card 5 Now 3 "$W")" "$(card 6 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 "$W")"
 mkdir -p "$STATE_DIR/P0-release"; : >"$STATE_DIR/P0-release/claude3"; : >"$T/log"; p0 9; two
-chk "Z7 released worker keeps its card" '[[ $LOG != *"stop claude3"* && $LOG == *"stop claude2 5"* ]]'
-cards "$(card 5 Queued 3 "$W")" "$(card 6 Done 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Now 0 "$W")"
-rm -rf "$T/proc/46"; : >"$T/log"; two
-chk "Z8 released worker gets a normal card, not just P0" '[[ $LOG == *"start claude3 7"* || $LOG == *"start claude3 5"* ]]'
+chk "Z7 release file ignored: both stopped, warning" '[[ $LOG == *"stop claude3 6"* && $LOG == *"stop claude2 5"* && $OUT == *"P0-release/ (claude3) ignored"* ]]'
+cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Now 0 "$W")"
+: >"$T/log"; two
+chk "Z8 release file ignored: no normal card, standby" '[[ $LOG != *"start claude3"* && $OUT == *"claude3: idle, no P0 card to start (P0 #9): p0-standby"* ]]'
 rm -rf "$STATE_DIR/P0-release"
 # review rows have no process: not touched
 reset; cards "$(card 5 Queued 3 "$W")"; r
@@ -1241,6 +1242,69 @@ chk "N9 --stop-all clears notices" '[ ! -e "$NB/claude3" ] && [ ! -e "$(NF claud
 nclean; reset; cards "$(card 5 Queued 3 "$W")"; notice claude3 "9 100"; : >"$T/log"; r --dry-run
 chk "N10 dry-run: notice stays, no as-worker call" '[ -f "$NB/claude3" ] && [[ $LOG != *"aw "* ]]'
 nclean
+
+# PG: #555 P0 grace stop and standby (plan p0-all-hands.md P0 v2 steps 2, 4)
+GF=$STATE_DIR/P0-grace/claude2
+gracej() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["card"],d["until"]-d["started"]>0)' "$GF"; }
+gpast() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d["until"]=1;json.dump(d,open(sys.argv[1],"w"))' "$GF"; }
+nfail() { python3 -I -c 'import sqlite3,sys
+print(sqlite3.connect(sys.argv[1]).execute("select count(*) from fails").fetchone()[0])' "$T/routes.db"; }
+g60() { ROUTE_P0_GRACE_S=60 r "$@"; }
+# claude2 runs 5; P0 9 starts: notice + grace file, no stop yet
+nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; : >"$T/log"; p0 9 100; g60
+chk "PG1 P0 stop pass: notice + grace file, not stopped yet" '[[ $LOG == *"aw claude2 p0-notice-write"* && $LOG != *"stop claude2"* && $LOG != *"save "* && $OUT == *"P0 grace, 6"*" s left"* ]] && [ "$(gracej)" = "5 True" ] && [ "$(rows)" = "5:claude2:running" ]'
+: >"$T/log"; g60
+chk "PG2 still in grace: no 2nd notice, no stop" '[[ $LOG != *"p0-notice-write"* && $LOG != *"stop claude2"* ]] && [ -f "$GF" ]'
+# the worker obeys: its run ends in the grace -> Queued, no failure, no flag
+rm -rf "$T/proc/45"; : >"$T/log"; g60
+chk "PG3 run ended in grace: Queued, no failure, grace file gone" '[[ $OUT == *"ended in its P0 grace -> Queued, no failure"* && $LOG == *"act move 5 Queued"* && $OUT != *"ended with no PR"* ]] && [ "$(nfail)" = 0 ] && [ ! -e "$GF" ]'
+chk "PG3b same tick: the freed worker gets the P0 card" '[[ $LOG == *"start claude2 9"* ]]'
+# deadline passed and still running -> saved, stopped, Queued
+nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; p0 9 100; g60; gpast; : >"$T/log"; g60
+chk "PG4 after the grace: saved, stopped, Queued, file gone" '[[ $LOG == *"save claude2 5"* && $LOG == *"stop claude2 5"* && $LOG == *"act move 5 Queued"* ]] && [ ! -e "$GF" ]'
+# a grace file of an older run (other start time) does not excuse an end
+nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")"; mkdir -p "$STATE_DIR/P0-grace"; echo '{"card":5,"started":1,"until":9999999999}' >"$GF"
+rm -rf "$T/proc/45"; : >"$T/log"; r
+chk "PG5 grace file of another run: normal failure, stale file swept" '[[ $OUT == *"ended with no PR (failure 1)"* ]] && [ "$(nfail)" = 1 ] && [ ! -e "$GF" ]'
+# dry-run writes no grace file
+nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; p0 9 100; : >"$T/log"; g60 --dry-run
+chk "PG6 dry-run: grace said, nothing written" '[[ $OUT == *"P0 grace"* && -z $LOG ]] && [ ! -e "$GF" ]'
+# P0 ends during the grace: not stopped; a later end still counts as P0 stop
+nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; p0 9 100; g60; rm -f "$P0F"; : >"$T/log"; g60
+chk "PG7 P0 ended in grace: not stopped, grace kept" '[[ $LOG != *"stop claude2"* ]] && [ -f "$GF" ]'
+rm -rf "$T/proc/45"; : >"$T/log"; g60
+chk "PG7b its run then ends: no failure" '[[ $OUT == *"ended in its P0 grace"* ]] && [ "$(nfail)" = 0 ]'
+nclean; rm -rf "$STATE_DIR/P0-grace"
+# standby: heartbeat p0-standby, never starved
+reset; rm -f "$HB" "$STATE_DIR/starved-seen.json"; cards "$(card 9 Now 0 "$W")"; p0 9; STARVE_MIN=0 r
+starvedv() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["starved"])' "$HB"; }
+chk "PG8 P0, no P0 card free: heartbeat p0-standby, not starved" '[ "$(hb)" = "p0-standby " ] && [ "$(starvedv)" = "[]" ]'
+rm -f "$P0F"; STARVE_MIN=0 r
+chk "PG8b same worker, no P0: no-cards and starved (control)" '[ "$(hb)" = "no-cards " ] && [[ $(starvedv) == *claude2* ]]'
+# fix runs: only on P0 cards while P0 is active
+review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W")"; p0 9; r
+chk "PG9 P0 active: fix run on a non-P0 PR held" '[[ $OUT == *"held until P0 #9 ends"* && $LOG != *"--fix"* ]]'
+cards "$(card 5 Now 3 "$(lab 9)")" "$(card 9 Now 0 "$W")"; : >"$T/log"; r
+chk "PG10 P0 active: fix run on a p0-of-9 PR starts" '[[ $LOG == *"start claude2 5 --fix u12"* ]]'
+# P0 pending (9 has no worker-ok): fix runs as usual
+review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0"')"; p0 9; r
+chk "PG11 P0 pending: fix run not held" '[[ $LOG == *"start claude2 5 --fix u12"* ]]'
+rm -f "$STATE_DIR/P0-pending"
+# wake runs: held too
+review ""; echo 5 >"$T/held"; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W")"; p0 9; r
+chk "PG12 P0 active: wake run on a non-P0 card held" '[[ $OUT == *"wake held until P0 #9 ends"* && $LOG != *"--wake"* ]]'
+rm -f "$T/held"
+# open-PR cap counts only P0 PRs
+review ""; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; p0 9; ROUTE_MAX_OPEN_PRS=1 r
+chk "PG13 cap 1, one non-P0 PR in review: still gets the P0 card" '[[ $LOG == *"start claude2 9"* ]]'
+review ""; cards "$(card 5 Now 3 "$(lab 9)")" "$(card 9 Queued 0 "$W")"; p0 9; ROUTE_MAX_OPEN_PRS=1 r
+chk "PG14 cap 1, its PR is a P0 PR: cap holds" '[[ $LOG != *"start claude2 9"* && $OUT == *"cap 1"* ]]'
+rm -f "$P0F" "$STATE_DIR/P0-pending"
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
