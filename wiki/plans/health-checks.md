@@ -108,3 +108,5 @@ Next PRs, each small:
 2. `app-pages` (6h): Haiku looks at screenshots of the app pages. Needs a read-only `claude -p` sandbox like daily-reflection, and its cost in the usage report.
 3. Heartbeat `health-last-run` (Phase 1 step 5 above), so a dead runner is noticed.
 4. Auto-fix Phase 1 and RCA steps above.
+
+Done: `timers-overdue` (15m), user timers from `modules/` that missed 2x their period (#520).
