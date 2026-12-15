@@ -1,6 +1,6 @@
 # Plan: pictures in the receptionist chat (#243)
 
-Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below). PR 1 (2026-12-13) built step 1 (server) and a small chat page (paste, Picture button, thumbnails, errors, history count) with its own code, not the shared kit. Step 2 (shared JS kit) built (#503). Step 4 (hand-over links via commit_raw, #505) built 2026-12-14: `route_chat` commits the kept turns' pictures and lists them under the PICTURES marker inside the wrap. Still open: step 3 screenshots.
+Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below). PR 1 (2026-12-13) built step 1 (server) and a small chat page (paste, Picture button, thumbnails, errors, history count) with its own code. Step 2 (shared JS kit) done (#503, 2026-12-14): one `window.picShrink` resize loop in `help.js`; the reply box, the new-issue form and the chat all call it (test NP9). Step 4 (hand-over links via commit_raw, #505) built 2026-12-14: `route_chat` commits the kept turns' pictures and lists them under the PICTURES marker inside the wrap. Still open: step 3 screenshots.
 
 The user, #243 (from the receptionist chat): "paste images into the receptionist chat, like in the todo app's issue details (#203)". P3.
 
