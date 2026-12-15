@@ -761,7 +761,7 @@ for tz_t in map(int, sys.argv[2:]):
     if m.sched_floor(v,s)!=s or e[0]!=s: bad.append((v,'floor'))
     if nx[0]!=e[-1] or m.sched_slots(v,pv[0])[-1]!=s or pv[-1]!=s: bad.append((v,'tile'))
     if m.sched_slots(v,pv[0],1)[0]!=s: bad.append((v,'prevnext'))
-    if unit in ('day','month') and any(time.localtime(x).tm_hour for x in e): bad.append((v,'midnight'))
+    if unit in ('day','month','year') and any(time.localtime(x).tm_hour for x in e): bad.append((v,'midnight'))
     if unit=='hour' and any(time.localtime(x).tm_hour%step or time.localtime(x).tm_min for x in e): bad.append((v,'grid'))
 print(bad or 'ok')" "$S" "${@:2}" 2>&1; }
 check "CA12 spring-forward 2027-03-14 (US): every view tiles, prev/next round-trip (#508)" '[ "$(sd America/Chicago 1805000000 1805004000 1805040000 1805090000)" = ok ]'
@@ -771,6 +771,67 @@ check "CA15 24h view across spring-forward: 24 real hours, local labels skip 02:
 import importlib.util as u, sys, time; sp=u.spec_from_file_location(\"m\", sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m); time.tzset()
 e=m.sched_slots(\"24h\",1805000000); h=[time.strftime(\"%H\",time.localtime(x)) for x in e[:-1]]
 print(e[-1]-e[0], \"02\" in h, h.count(\"03\"))" "$S" | grep -q "^86400 False 1$"'
+# #515: grid views. Cells must tile the window, every cell link must open
+# a rows window that STARTS at the cell, and earlier/later must round-trip,
+# on the US DST dates and in UTC.
+gd() { TZ=$1 STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys, time, re; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+time.tzset(); bad=[]
+d={'jobs':[dict(job='w',scope='user',secs=604800,next=1805000000*10**6,failed=False)]}
+want={'week':168,'month':None,'year':12}
+for t in map(int, sys.argv[2:]):
+  for v in ('week','month','year'):
+    h=m.sched_grid(d,v,t,0)
+    e=m.sched_slots(v,t)
+    links=re.findall(r'href=\"schedule\?view=(\w+)&amp;from=(\d+)\"',h)
+    cells=[(w,int(f)) for w,f in links if w not in (v,)]
+    lo,hi=e[0],e[-1]
+    # tile: cell starts rise, all inside the window, each is a window start of its target view
+    if len(cells)!=len(set(cells)): bad.append((v,'dup'))
+    if any(not lo<=f<hi for _,f in cells): bad.append((v,'outside'))
+    if any(m.sched_floor(w,f)!=f for w,f in cells): bad.append((v,'notstart'))
+    exp={'week':'1h','month':'24h','year':'month'}[v]
+    if {w for w,_ in cells}!={exp}: bad.append((v,'target'))
+    n=len(cells)
+    if v=='week' and n not in (167,168): bad.append((v,'n',n))
+    if v=='year' and n!=12: bad.append((v,'n',n))
+    if v=='month':
+      days=round((hi-lo)/86400)
+      if n!=days: bad.append((v,'n',n,days))
+    # day cells are real local days; hour cells tile each day
+    if v=='week':
+      for a,b in zip(e,e[1:]):
+        c=m.sched_hour_cells(a,b); ks=sorted(c.values())
+        if ks[0][0]!=a or ks[-1][1]!=b or any(x[1]!=y[0] for x,y in zip(ks,ks[1:])): bad.append((v,'daytile',a))
+    # round trip through the page's own links
+    nxt=int(re.search(r'from=(\d+)\">later',h).group(1)); prv=int(re.search(r'from=(\d+)\">&lt; earlier',h).group(1))
+    if nxt!=hi or m.sched_slots(v,nxt)[0]!=hi or m.sched_slots(v,prv)[-1]!=lo: bad.append((v,'nav'))
+    if re.search(r'from=(\d+)\">later',m.sched_grid(d,v,nxt,0)) is None: bad.append((v,'nonext'))
+    back=re.search(r'from=(\d+)\">&lt; earlier',m.sched_grid(d,v,nxt,0))
+    if int(back.group(1))!=lo: bad.append((v,'roundtrip'))
+print(bad or 'ok')" "$S" "${@:2}" 2>&1; }
+check "CA20 grids tile + cell links open the right rows window + prev/next round-trip, spring-forward 2027-03-14 (#515)" '[ "$(gd America/Chicago 1805000000 1805040000 1805090000 1800000000)" = ok ]'
+check "CA21 same, fall-back 2027-11-07 (#515)" '[ "$(gd America/Chicago 1825500000 1825560000 1825590000 1827000000)" = ok ]'
+check "CA22 same in UTC and a half-hour zone (#515)" '[ "$(gd UTC 1000000000 1805000000)" = ok ] && [ "$(gd Asia/Kolkata 1805000000 1825540000)" = ok ]'
+dstc() { TZ=America/Chicago STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys, time; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m); time.tzset()
+for ds in ((2027,3,14),(2027,11,7)):
+  a=int(time.mktime(ds+(0,0,0,0,0,-1))); b=int(time.mktime((ds[0],ds[1],ds[2]+1,0,0,0,0,0,-1))); c=m.sched_hour_cells(a,b)
+  print(len(c), (b-a)//3600, sorted(c)[:4], c.get(1), 2 in c)" "$S" 2>&1; }
+check "CA23 DST day hour cells: spring has no 02, fall has a 2 h cell for 01 (#515)" 'o=$(dstc); [[ "$o" == *"23 23 [0, 1, 3, 4] "*"False"*"24 25 [0, 1, 2, 3] "*"True"* ]] && [[ "$o" == *"False"*"(1"* ]] || { echo "$o"; false; }'
+gj() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+j=lambda n,s,f=False: dict(job=n,scope='user',secs=s,next=1000020*10**6,failed=f)
+d={'jobs':[j('wk',604800),j('bad',604800,True),j('hourly',3600),j('off',604800)]}
+d['jobs'][3].pop('next')
+print(m.sched_grid(d, sys.argv[2], 1767225600, 0))" "$S" "$@" 2>&1; }
+out=$(gj week)
+check "CA24 week grid: strip holds hourly, cell counts wk+bad, '!' on failed, no unscheduled, 44px css (#515)" '[[ "$out" == *"every 1 h: <b>hourly</b>"* && "$out" == *"<td class=\"bad\"><a href=\"schedule?view=1h&amp;from=1767618000\" aria-label=\"Mon 05 Jan 13:00: 2 runs, a job FAILED\">2!</a></td>"* && "$out" == *"class=\"z\"><a href=\"schedule?view=1h&amp;from=1767621600\" aria-label=\"Mon 05 Jan 14:00: 0 runs\">-</a>"* && "$out" != *"<b>off"* ]] && grep -q "\.grid td a{display:block;min-height:44px" "$S"'
+out=$(gj month)
+check "CA25 month grid: Monday-first, blank pad cells, day cell links to that day in the 24h view (#515)" '[[ "$out" == *"<th>Mon</th><th>Tue</th>"* && "$out" == *"<tr><td></td><td></td><td></td><td class=\"z\"><a href=\"schedule?view=24h&amp;from=1767225600\""* && "$out" == *"<td class=\"bad\"><a href=\"schedule?view=24h&amp;from=1767571200\" aria-label=\"Mon 05 Jan: 2 runs, a job FAILED\">05<br>2!"* && "$out" == *"January 2026"* ]]'
+out=$(gj year)
+check "CA26 year grid: 12 month cells, 3 per row, each links to its month view (#515)" '[ "$(grep -o "<td" <<<"$out" | wc -l)" = 12 ] && [ "$(grep -o "<tr>" <<<"$out" | wc -l)" = 4 ] && [[ "$out" == *"<a href=\"schedule?view=month&amp;from=1767225600\" aria-label=\"January 2026"* ]]'
+check "CA27 page serves each grid view, view bar marks it, zoom link works (#515)" '(for v in week month year; do P=$(curl -s "$U/schedule?view=$v"); [[ "$P" == *"aria-current=\"page\">$v<"* && "$P" == *"<table class=\"grid"* && "$P" == *"later &gt;"* ]] || { echo "bad $v"; exit 1; }; done)'
 hot() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
 import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
 j=lambda n,f=False,s='user': dict(job=n,scope=s,secs=3600,next=1000020*10**6,failed=f)
