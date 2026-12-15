@@ -69,6 +69,12 @@ chk "root path: card opened, names the file" 'grep -q "^CARD Needs gsu plan" $W/
 run
 run; run
 chk "rejected commit: one card, one alarm, no retry" '[ $(grep -c "^CARD" $W/log) = 1 ] && [ $(grep -c "^ALARM" $W/log) = 1 ]'
+# #469: no CARD_CMD/CARD_REPO -> REPO from BOARD_ENV, via gh
+mk; printf 'REPO=o/board\n' >"$W/benv"; mkdir -p "$W/bin"
+printf '#!/bin/bash\necho "GH $*" >>"$W/log"\n' >"$W/bin/gh"; chmod +x "$W/bin/gh"
+mkdir -p "$W/dev/modules/claude/sudo-window"; echo z >"$W/dev/modules/claude/sudo-window/h.sh"; push root2
+OUT=$(env -u CARD_CMD BOARD_ENV="$W/benv" BOARD_CONFIG="$W/benv" PATH="$W/bin:$PATH" "$S" 2>&1)
+chk "no card env: gh card on the board.env repo" 'grep -q "^GH issue create -R o/board --title Needs gsu plan" $W/log && ! grep -q "could not open gsu card" $W/log'
 echo 'echo fixed' >"$W/dev/a.sh"; push fix; run
 chk "a newer fixed commit is deployed" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ]'
 mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo 'if then' >"$W/dev/modules/claude/sudo-window/g.sh"; push rootbad; run
