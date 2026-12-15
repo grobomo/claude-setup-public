@@ -1,0 +1,3 @@
+# Lesson: a link to a private file is not "the reader saw it"; download it and require proof (#627)
+
+Screenshots were posted as markdown links to a private repo. Every reader (secretary, L2 with no tools, workers) got only the link, and 56 of 58 were never opened, while replies went out as if they had been handled. Fix the pipe, not the habit: code downloads the file where the reader can open it, and the close step refuses without proof (one "Saw: ..." line per image, with an explicit escape that needs a reason). Same trap for any attachment, log or file passed by reference. Check: `tests/test_card_images.sh` closes an item with 2 images using 0, 1 and 2 "Saw:" lines.

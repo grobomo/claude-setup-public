@@ -51,4 +51,5 @@ health check opens a card. Decision: [0038](../decisions/0038-rca-for-bug-fixes.
 - [0022: manager task line named a card not in Now](0022-manager-off-now-card.md)
 - [0023: auto-review blind to a body-only fix](0023-auto-review-body-only-fix.md)
 - [0024: status blocks vanish or float away from Now cards](0024-status-blocks-vanish.md)
+- [0025: user screenshots were never opened by anyone](0025-screenshots-never-read.md)
 - [0026: daily reflection refused (bare code fence)](0026-reflection-refused-bare-fence.md)
