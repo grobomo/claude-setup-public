@@ -450,10 +450,22 @@ chk "V1 green PR -> one review, row kept" '[[ $LOG == "review 12"* ]] && [ "$(rv
 chk "V2 same head: no second review" '[[ $LOG != *review* ]]'
 rvage; r
 chk "V2 same head after 1 h: still none" '[[ $LOG != *review* ]]'
+rvage5() { sql "update reviews set at=at-600"; }
 rvnow; pr5 OPEN h2 ""; r
-chk "V3 new head within 1 h: waits" '[[ $LOG != *review* ]] && [[ $OUT == *"1 per card per hour"* ]]'
+chk "V3 head after a changes verdict: waits 5 min" '[[ $LOG != *review* ]] && [[ $OUT == *"5 min after a fix push"* ]]'
+rvage5; r
+chk "V3 ... after a changes verdict, 10 min: reviewed (#506)" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:changes"* ]]'
+# a plain re-push (earlier verdict not "changes", no fix run) keeps the 1 h gap
+review ""; echo no-blocking-findings >"$T/review.verdict"; r; : >"$T/log"
+rvnow; pr5 OPEN h2 ""; rvage5; r
+chk "V3b plain re-push after 10 min: still waits 1 h" '[[ $LOG != *review* ]] && [[ $OUT == *"1 per card per hour"* ]]'
 rvage; r
-chk "V3 new head after 1 h: reviewed" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:changes"* ]]'
+chk "V3b plain re-push after 1 h: reviewed" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:"* ]]'
+# a fix run on the old head, then a new head: short gap, even if the verdict was not "changes"
+review ""; echo no-blocking-findings >"$T/review.verdict"; r; : >"$T/log"
+sql "insert into fixes values('u12',5,1,0,0,'h1')"
+rvnow; pr5 OPEN h2 ""; rvage5; r
+chk "V3c fix run then new head, 10 min: reviewed" '[[ $LOG == *"review 12"* ]]'
 review ""; echo 2 >"$T/review.rc"; r; : >"$T/log"
 chk "V4 rc 2: kept as a retry" '[ "$(rv)" = "u12:h1:2:" ]'
 rm -f "$T/review.rc"; rvage; r
