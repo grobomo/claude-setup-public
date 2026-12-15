@@ -618,6 +618,8 @@ out=$($B add Queued "T596 file" -F "$T/body596.txt" 2>&1); rc=$?
 check "AF1 add -F: body is the file content (#596)" '[ $rc -eq 0 ] && python3 -c "import json,sys; b=[i[\"body\"] for i in json.load(open(sys.argv[1]))[\"issues\"].values() if i[\"title\"]==\"T596 file\"][0]; sys.exit(0 if \"Body from a file\" in b and \"/body596\" not in b else 1)" "$STATE"'
 out=$($B add Queued "T596 path" "/tmp/x/card-nit.md" 2>&1); rc=$?
 check "AF2 add: lone path BODY refused, no card (#596)" '[ $rc -ne 0 ] && [[ "$out" == *"use -F FILE"* ]] && ! grep -q "T596 path" "$STATE"'
+# literal ~ on purpose: the board must refuse it unexpanded
+# shellcheck disable=SC2088
 out=$($B add Queued "T596 home" "~/notes.md" 2>&1); rc=$?
 check "AF3 add: ~ path BODY refused (#596)" '[ $rc -ne 0 ] && [[ "$out" == *"use -F FILE"* ]]'
 out=$($B add Queued "T596 sentence" "See /etc/hosts for the fix" 2>&1); rc=$?
