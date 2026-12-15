@@ -76,6 +76,10 @@ touch $S/PAUSE
 
 `task-line-writer.timer` (every 5 min) runs `write-task-line-from-transcript.py`: it reads the last 40 steps of the manager's newest transcript (Bash descriptions, file base names, Claude's short text; never commands, paths or tool output), asks Haiku once for "#N short phrase", and sets the task line only when the card number changed. Transcript unchanged or idle over 15 min: no model call. Model failure: the old line stays. Cost (estimate, not measured): about 6k input + 0.5k output tokens a call; Haiku 5.5 is $0.10 / $0.50 per million (https://platform.claude.com/docs/en/about-claude/pricing), so about $0.001 a call, at most 288 calls ($0.30) a day, less when the manager is idle. How it fits the status line: `wiki/howto/status-line.md`.
 
+## Needs-you sweep (#575)
+
+`sweep-needs-you.timer` (hourly) runs `sweep-needs-you.py`. It lists the cards in the app's "Needs approval" and "Needs decision" groups (it imports `modules/comms-app/serve-comms-app.py` and uses its `open_asks` and `card_group`, so the rule is never copied) and writes one row (kind `needs-you`) to `worker-flags.jsonl`, which the manager's stop hook shows, when: more than 3 cards wait, a card waits more than 24 h, or 2+ approval cards ask for gsu (fold them into one approval-queue run, #559). The row lists each card with its ask (question line and options), oldest first, so the manager decides what decision 0069 allows and merges the rest. A flag is written only if it holds a card not flagged in the last 24 h (state: `needs-you-sweep.json`). The wait clock starts when the sweep first sees a card. Try it without writing: `python3 -I sweep-needs-you.py --dry-run`. Test: `tests/test_sweep_needs_you.py` (fake GitHub and board, real app rule).
+
 ## Safety
 
 - **Esc always wins:** Stop hooks do not run when you interrupt.

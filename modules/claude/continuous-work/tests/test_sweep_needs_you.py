@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""test_sweep_needs_you.py: the hourly needs-you sweep (#575).
+
+Loads the real comms app (its open_asks / card_group rule runs) with a
+fake GitHub (app.gh) and a fake board (app.board), then checks: which
+cards count, the ask text, the three thresholds, the once-a-day dedupe,
+the gsu merge hint, and the files main() writes.
+Run: python3 -I test_sweep_needs_you.py ; exit 1 on any FAIL.
+"""
+import importlib.util, json, os, sys, tempfile
+H = os.path.dirname(os.path.abspath(__file__))
+T = tempfile.mkdtemp()
+os.environ["STATE_DIR"] = T  # before the app loads: its token file goes here
+os.environ["ROUTE_FLAGS"] = os.path.join(T, "worker-flags.jsonl")
+sp = importlib.util.spec_from_file_location("sweep", os.path.join(H, "..", "sweep-needs-you.py"))
+sw = importlib.util.module_from_spec(sp)
+sp.loader.exec_module(sw)
+app = sw.load_app()
+fails = 0
+
+
+def check(name, ok):
+    global fails
+    print(("PASS  " if ok else "FAIL  ") + name)
+    fails += 0 if ok else 1
+
+
+def iss(n, title="t", comments=1, body="", labels=()):
+    return {"number": n, "title": title, "comments": comments, "body": body,
+            "labels": [{"name": x} for x in labels], "id": 9000 + n}
+
+
+def com(n, cid, body):
+    return {"id": cid, "issue_url": f"https://api.github.com/repos/o/r/issues/{n}", "body": body}
+
+
+ISSUES = [iss(1, "Merge docs?"), iss(2, "Wait col"), iss(3, "Run gsu for X"),
+          iss(4, "Queued plain"), iss(5, "Answered"), {**iss(6), "pull_request": {}}]
+COMMENTS = [  # newest first, as the API call asks
+    com(5, 15, "[user1] yes"),
+    com(5, 14, "[claude] Ship it?\n<!-- ask: yes | no -->"),
+    com(1, 11, "[claude] Merge the two docs pages?\nmore\n<!-- ask: yes | no -->"),
+    com(2, 12, "[claude] status note"), com(3, 13, "[claude] note"), com(4, 16, "[claude] x")]
+gh_fail = []
+
+
+def fake_gh(path, *a, **k):
+    if gh_fail:
+        raise RuntimeError("HTTP 502")
+    return COMMENTS if "/issues/comments" in path else ISSUES
+
+
+app.REPO = "o/r"
+app.gh = fake_gh
+app.board = lambda full=False, raw=False: {1: "Queued", 2: "Waiting on user",
+                                           3: "Pending approval", 4: "Queued", 5: "Queued"}
+
+cards = {c["n"]: c for c in sw.needs_you(app)}
+check("1 counts open ask, Waiting column, Pending approval", sorted(cards) == [1, 2, 3])
+check("2 answered ask, plain Queued and PRs are left out", not {4, 5, 6} & set(cards))
+check("3 groups from the app rule", cards[1]["grp"] == app.NEEDS_DECISION
+      and cards[3]["grp"] == app.NEEDS_APPROVAL)
+check("4 ask text = question line + options", cards[1]["ask"] == "Merge the two docs pages? [yes | no]")
+check("5 no marker: says the column", "Waiting on user" in cards[2]["ask"])
+
+H1 = 3600
+
+
+def c(n, grp="Needs decision", ask="q?", title="t"):
+    return {"n": n, "grp": grp, "ask": ask, "title": title}
+
+
+row, st = sw.sweep([c(1), c(2), c(3)], {}, 1000)
+check("6 three fresh cards: no flag", row is None and st["cards"]["1"]["first"] == 1000)
+row, _ = sw.sweep([c(1), c(2), c(3), c(4)], {}, 1000)
+check("7 four cards: flag, kind needs-you", row and row["kind"] == "needs-you"
+      and "4 cards need the user" in row["text"])
+check("8 flag lists every card with its ask", row and all(f"#{n} Needs decision, 0 h: q?" in row["full"]
+                                                          for n in (1, 2, 3, 4)))
+old = {"cards": {"1": {"first": 0, "flagged": None}}}
+row, _ = sw.sweep([c(1)], old, 23 * H1)
+check("9 one card at 23 h: no flag", row is None)
+row, _ = sw.sweep([c(1)], old, 25 * H1)
+check("10 one card at 25 h: flag, wait shown", row and "waiting over 24 h" in row["text"]
+      and "#1 Needs decision, 25 h" in row["full"])
+A = "Needs approval"
+row, _ = sw.sweep([c(1, A, "Run gsu? [ok]"), c(2, A, "x", "gsu plan for Y")], {}, 1000)
+check("11 two gsu asks: merge hint #559", row and "2 cards ask for gsu (#1 #2)" in row["text"]
+      and "#559" in row["text"])
+row, _ = sw.sweep([c(1, A, "Run gsu?"), c(2, "Needs decision", "gsu or not?")], {}, 1000)
+check("12 gsu in a decision card is no gsu ask", row is None)
+row, _ = sw.sweep([c(1, A, "deploy tap"), c(2, A, "deploy tap")], {}, 1000)
+check("13 two approvals without gsu: no flag", row is None)
+
+four = [c(1), c(2), c(3), c(4)]
+row, st = sw.sweep(four, {}, 1000)
+row2, st = sw.sweep(four, st, 1000 + H1)
+check("14 same cards an hour later: no repeat", row is not None and row2 is None)
+row3, st = sw.sweep(four + [c(5)], st, 1000 + 2 * H1)
+check("15 a new card joins: flag again", row3 is not None and "#5" in row3["full"])
+row4, st = sw.sweep(four + [c(5)], st, 1000 + 3 * H1)
+check("16 then quiet again", row4 is None)
+row5, st = sw.sweep(four + [c(5)], st, 1000 + 2 * H1 + 86400)
+check("17 a day later: flag again (once per card per day)", row5 is not None)
+_, st = sw.sweep([c(1)], st, 1000 + 2 * 86400)
+_, st = sw.sweep([c(1), c(2)], st, 1000 + 2 * 86400 + 60)
+check("18 a card that left restarts its clock", st["cards"]["2"]["first"] == 1000 + 2 * 86400 + 60
+      and st["cards"]["1"]["first"] == 1000)
+
+# main(): files. Five cards on the fake board -> one flag row.
+ISSUES += [iss(7, "a"), iss(8, "b")]
+b = app.board
+app.board = lambda full=False, raw=False: {**b(), 7: "Waiting on user", 8: "Waiting on user"}
+F, S = os.environ["ROUTE_FLAGS"], os.path.join(T, "needs-you-sweep.json")
+rc = sw.main(["--dry-run"], app, 5000)
+check("19 dry run writes nothing", rc == 0 and not os.path.exists(F) and not os.path.exists(S))
+rc = sw.main([], app, 5000)
+rows = [json.loads(l) for l in open(F)]
+check("20 run writes one needs-you row and the state", rc == 0 and len(rows) == 1
+      and rows[0]["kind"] == "needs-you" and rows[0]["worker"] == "needs-you-sweep"
+      and os.path.exists(S))
+sw.main([], app, 5000 + H1)
+check("21 next hour: still one row", len(open(F).read().splitlines()) == 1)
+gh_fail.append(1)
+check("22 GitHub down: exit 1, no row", sw.main([], app, 5000 + 90000) == 1
+      and len(open(F).read().splitlines()) == 1)
+print("failed", fails)
+sys.exit(1 if fails else 0)
