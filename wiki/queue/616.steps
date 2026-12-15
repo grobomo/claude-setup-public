@@ -1,0 +1,2 @@
+# gsu pager (#558, PR 388): reinstall claude-sudo-window
+gsu-file modules/claude/sudo-window/claude-sudo-window.sh /usr/local/sbin/claude-sudo-window e6216d9d8e4fba479d0d4585f21cdcb4c0624e897beb1c71774d3158a45c8ab6
