@@ -4121,7 +4121,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 pending_drop(names)
             n = (r or {}).get("number")
             self.audit("new", n)
-            try:  # #500: Auto = no field; L1 fills an empty one
+            try:  # #500: Auto = no field; L2 fills an empty one
                 if pval != "Auto":
                     set_priority(n, pval)
             except RuntimeError as e:

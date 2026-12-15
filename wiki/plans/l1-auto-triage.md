@@ -1,6 +1,6 @@
 # Plan: L1 does the repeated triage steps (#240)
 
-Status: draft 2026-12-13. Step 1 core built (#240 PR: tools/set-issue-priority, L2 sets an empty Priority, `L1_SET_PRIO=0` turns it off). App "Auto" form choice built in #500 (first and default; Auto writes no Priority, L1 fills it). Still open: steps 2 (brief: dispatch already does it, decision 0048) and 3 (step 3 built in #480: `l1_question.py`, plain triage of a user question now runs the ask path, log field `auto_ask`; scorecard line "L2 answers" added (#501); off switch `L1_ASK=0`). The user chose "all 3" on #240; order: priority, worker briefs, wiki-first answers.
+Status: draft 2026-12-13. Step 1 core built (#240 PR: tools/set-issue-priority, L2 sets an empty Priority, `L1_SET_PRIO=0` turns it off). App "Auto" form choice built in #500 (first and default; Auto writes no Priority, L2 fills it). Still open: steps 2 (brief: dispatch already does it, decision 0048) and 3 (step 3 built in #480: `l1_question.py`, plain triage of a user question now runs the ask path, log field `auto_ask`; scorecard line "L2 answers" added (#501); off switch `L1_ASK=0`). The user chose "all 3" on #240; order: priority, worker briefs, wiki-first answers.
 
 ## Today (checked 2026-12-13)
 - `modules/l1-support/triage-issue-with-l1` (quarantined Sonnet) posts "[L1] Suggested priority Px" plus related issues; run-secretary.sh calls it for each new user issue.

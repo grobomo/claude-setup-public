@@ -544,7 +544,7 @@ out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"
 check "N6 good: issue with title, body, project label; Priority field P1, no P label (#134)" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && ! grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED" && grep "repos/o/r/issues/99/issue-field-values" "$POSTED" | grep -q "field_id\]=51030419\".*value\]=P1\""'
 rm -f "$POSTED"
 out=$(np "{\"title\":\"auto\",\"prio\":\"Auto\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
-check "N6a Auto: issue made, no Priority field written; L1 fills it (#500)" '[ "$out" = 200 ] && grep -q "title=auto" "$POSTED" && ! grep -q "issue-field-values" "$POSTED"'
+check "N6a Auto: issue made, no Priority field written; L2 fills it (#500)" '[ "$out" = 200 ] && grep -q "title=auto" "$POSTED" && ! grep -q "issue-field-values" "$POSTED"'
 rm -f "$POSTED"
 out=$(np "{\"title\":\"two\",\"prio\":\"P2\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
 check "N6d P2 still writes Priority P2 (#500)" '[ "$out" = 200 ] && grep "repos/o/r/issues/99/issue-field-values" "$POSTED" | grep -q "value\]=P2\""'

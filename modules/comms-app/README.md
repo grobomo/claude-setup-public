@@ -5,7 +5,7 @@ wiki/plans/comms-web-app.md). Open issues; red dots (waiting
 for you) on top by priority (#108), then the rest. Tap = newest 5 comments, answer buttons, text
 box; answers go straight to GitHub (via `gh`) as you.
 
-The + button opens the new-issue form. Its priority starts at Auto (#500): the issue is made with no Priority, and L1 (`tools/set-issue-priority`, plan wiki/plans/l1-auto-triage.md) fills it after triage. Pick P0-P4 to set it yourself.
+The + button opens the new-issue form. Its priority starts at Auto (#500): the issue is made with no Priority, and L2 (`tools/set-issue-priority`, plan wiki/plans/l1-auto-triage.md) fills it after triage. Pick P0-P4 to set it yourself.
 
 The search bar above the list matches #n, title and issue text. The
 list is cached 20 s on the server (any write or the refresh button
