@@ -506,6 +506,7 @@ np=$($B ensure "Install TOTP helper" 2>&1)
 icomment "$np" "[claude] Needs: gsu (no question here)"
 out=$($B move "$np" "Pending approval" 2>&1); rc=$?
 check "PA1 move to Pending approval without a question: accepted" '[ $rc -eq 0 ] && [ "$out" = "#$np -> Pending approval" ] && $B list "Pending approval" | grep -q "^#$np \[Pending approval\]"'
+check "PA1s #460 move to Pending approval: snapshot line shows it" 'grep -qx "#$np \[Pending approval\] .*" "$T/snap"'
 out=$(LINT_DAYS=0 $B lint 2>&1)
 check "PA2 lint: Pending approval card neither 'asks nothing' nor stale" '[[ "$out" != *"#$np "* ]]'
 comment "$np" "When does this run?"
