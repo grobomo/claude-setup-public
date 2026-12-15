@@ -4,4 +4,4 @@
 
 Check: add a tracked `x/tests/test_x.sh`; the guard must fail and name it.
 
-Source: card #473 and PR #279 "Plan": the 14 files were found with the card's grep one-liner (`git ls-files 'tests/test_*.sh'` checked with `grep -F` against local-tests.conf and test-modules.yml). Each was then run alone: 13 passed (rc=0), 1 failed (`test_enable_ssh_key_only_login.sh`: "FATAL: run as root").
+Source: command output cited in card #473 and PR #279 "Plan": the 14 files were found with the card's grep one-liner (`git ls-files 'tests/test_*.sh'` checked with `grep -F` against local-tests.conf and test-modules.yml). Each was then run alone: 13 passed (rc=0), 1 failed (`test_enable_ssh_key_only_login.sh`: "FATAL: run as root").
