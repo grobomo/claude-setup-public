@@ -1571,6 +1571,7 @@ check "PU2 red bar lives in the sticky title row, hidden, a status region" '[[ "
 check "PU3 title height re-measured when the bar shows (sticky offsets)" '[[ "$TJ" == *"new ResizeObserver(hh);ro.observe(h);"* ]]'
 check "PU4 a card tap in pick mode picks it (no open); each poll reads GET api/p0" '[[ "$J" == *"li.onclick=function(){if(PICK)return p0pick(i.n,li);"* && "$J" == *"function usage(){cstat();p0get();"* ]]'
 check "PU5 texts: pick prompt, All hands, P0: #N, end asks first" '[[ "$J" == *"Tap the card to make P0"* && "$J" == *"\"All hands: #\"+n"* && "$J" == *"\"P0: #\"+n"* && "$J" == *"confirm(\"End P0 #\"+n"* ]]'
+check "PU7 #467 bar adds (waiting for plan) while P0.pending is true for that card" '[[ "$J" == *"\"All hands: #\"+n+(P0&&P0.pending&&P0.card==n?\" (waiting for plan)\":\"\")"* ]]'
 check "PU6 css: red bar and on-button from tokens, darkened pick, 44 px Cancel, busy still under reduced motion" '[[ "$C" == *"#p0bar{flex:1 0 100%"*"background:var(--stop);color:var(--on-accent)"* && "$C" == *"#stopbar #p0b.on{background:var(--stop)"* && "$C" == *"li.p0dark{filter:brightness(.55)"* && "$C" == *"#p0bar button{min-height:44px"* && "$C" == *"reduce){.pin.busy,#stopbar button.busy,"* ]]'
 # #383: P0 all-hands (plan p0-all-hands.md step 2)
 NL=$'\n'
@@ -1587,6 +1588,14 @@ check "AH3 pick #8: 200, Priority field P0, STATE/P0 = card 8, old P1 (its label
 A=$(cat "$SEC_ARGS" 2>/dev/null)
 check "AH4 pick: secretary item kind p0 names #8 and the p0-of-8 label" '[[ "$A" == "add-local"$NL"p0"$NL"P0 o/r#8: all hands"$NL*"p0-of-8"* ]] && [[ "$A" != *"replaces"* ]]'
 check "AH5 GET /api/p0 returns the record (the app reads it on load)" '[ "$(curl -s $U/api/p0 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"card\"])")" = 8 ]'
+# #467: STATE/P0-pending (router) -> "pending" in the record
+pend() { curl -s $U/api/p0 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"pending\"])"; }
+check "AH5b no P0-pending file: pending false" '[ "$(pend)" = False ]'
+echo '{"card":8,"key":"8 1","queued":true}' >"$T/st/P0-pending"
+check "AH5c P0-pending for #8: pending true" '[ "$(pend)" = True ]'
+echo '{"card":5}' >"$T/st/P0-pending"
+check "AH5d P0-pending for another card: pending false" '[ "$(pend)" = False ]'
+rm -f "$T/st/P0-pending"
 rm -f "$POSTED" "$SEC_ARGS"; out=$(p0 "{\"n\":8,\"token\":\"$TOK\"}")
 check "AH6 pick #8 again: 200, no write, no item, old stays P1 (not P0)" '[ "${out##*"$NL"}" = 200 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ] && [ "$(p0j)" = "8 P1 user1 int" ]'
 mkdir -p "$REL"; touch "$REL/claude3"; out=$(p0 "{\"n\":7,\"token\":\"$TOK\"}"); A=$(cat "$SEC_ARGS" 2>/dev/null)

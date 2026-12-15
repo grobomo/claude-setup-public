@@ -65,8 +65,12 @@ echo "act $*" >>"$RT/log"
 exit 0
 EOF
 # #437: `secretary held WORKER`: card numbers from $RT/held (none: no file)
+# #467: add-local calls go to $RT/sec.log ($RT/sec-fails: exit 1)
 cat >"$T/bin/secretary" <<'XEOF'
 #!/bin/bash
+if [ "$1" = add-local ]; then
+  [ -e "$RT/sec-fails" ] && exit 1
+  echo "$*" >>"$RT/sec.log"; exit 0; fi
 cat "$RT/held" 2>/dev/null; exit 0
 XEOF
 chmod +x "$T"/bin/*
@@ -955,6 +959,36 @@ rm -f "$STATE_DIR/P0-stale" "$SF"
 cards "{\"number\":9,\"status\":\"Now\",\"prio\":0,\"pin\":false,\"state\":\"OPEN\",\"labels\":[$W],\"updated\":\"$upd\"}"; r
 chk "Z18 a recent update on the card counts: no flag" '[ ! -s "$SF" ]'
 rm -f "$P0F" "$STATE_DIR/P0-stale"
+# #467: P0 card without worker-ok = pending: no stops, normal routing
+PP=$STATE_DIR/P0-pending; SL=$T/sec.log
+# claude2 busy on 5, claude3 idle
+reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0"')"
+: >"$T/log"; p0 9; two
+chk "Z19 P0 without worker-ok: nobody stopped or moved" '[[ $LOG != *"stop "* && $LOG != *"move "* ]]'
+chk "Z20 pending: other cards still routed" '[[ $LOG == *"start claude3 7"* ]]'
+chk "Z21 pending: one line per tick" '[ "$(grep -c "P0 #9 waits for worker-ok" <<<"$OUT")" = 1 ]'
+chk "Z22 pending: marker + one secretary item" '[ -f "$PP" ] && [ "$(grep -c "add-local p0 P0 #9 needs a plan + worker-ok" "$SL")" = 1 ]'
+two
+chk "Z23 second pending tick: no 2nd item" '[ "$(wc -l <"$SL")" = 1 ]'
+# worker-ok added on 9 -> P0 mode on the next tick
+cards "$(card 5 Now 3 "$W")" "$(card 7 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; : >"$T/log"; two
+chk "Z24 worker-ok added: P0 mode (stop + hand out)" '[[ $LOG == *"stop claude2 5"* && $LOG == *"stop claude3 7"* && $LOG == *"start claude2 9"* ]]'
+chk "Z25 P0 active: marker gone, no waits line" '[ ! -e "$PP" ] && [[ $OUT != *"waits for worker-ok"* ]]'
+# a p0-of-9 card with worker-ok also starts P0 mode
+reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0"')" "$(card 8 Queued 0 "$(lab 9)")"; : >"$T/log"; p0 9; r
+chk "Z26 p0-of-9 with worker-ok: P0 mode, not pending" '[[ $LOG == *"stop claude2 5"* && $OUT != *"waits"* ]] && [ ! -e "$SL" ]'
+# secretary down: retried next tick, marker still there for the app
+reset; rm -f "$PP" "$SL"; cards "$(card 9 Queued 0 '"P0"')"; p0 9; : >"$T/sec-fails"; r
+chk "Z27 secretary fails: marker kept, not queued" '[ -f "$PP" ] && [ ! -e "$SL" ] && [[ $OUT == *"retry next tick"* ]]'
+rm -f "$T/sec-fails"; r
+chk "Z28 next tick: queued" '[ "$(wc -l <"$SL")" = 1 ]'
+r --dry-run; rm -f "$P0F"; r --dry-run
+chk "Z29 dry-run leaves the marker alone" '[ -f "$PP" ]'
+r
+chk "Z30 P0 ended: marker gone" '[ ! -e "$PP" ]'
+rm -f "$P0F" "$PP" "$SL" "$STATE_DIR/P0-stale"
 
 # P (#399): the worker's last message is posted on its PR
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"

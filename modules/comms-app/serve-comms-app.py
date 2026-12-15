@@ -2347,6 +2347,22 @@ def p0_read():
     return d if ok else None
 
 
+def p0_view():
+    """#467: the STATE/P0 record for the app, plus "pending": true while
+    the router's STATE/P0-pending names the same card (P0 waits for
+    worker-ok; workers are not stopped yet). None if no P0."""
+    d = p0_read()
+    if d is None:
+        return None
+    try:
+        with open(os.path.join(STATE, "P0-pending"), encoding="utf-8") as f:
+            w = json.load(f)
+        d["pending"] = isinstance(w, dict) and w.get("card") == d["card"]
+    except (OSError, ValueError):
+        d["pending"] = False
+    return d
+
+
 def p0_clear_releases():
     """Remove every STATE/P0-release/* file (they belong to one P0)."""
     rel = os.path.join(STATE, "P0-release")
@@ -3268,10 +3284,11 @@ function pinb(i,done){var b=el("button","pin"+(i.pin?" on":""));b.appendChild(pi
 // the button asks, then ends P0. Optimistic (ux #145): P0W holds the
 // change in flight and wins over polls until the server shows it or 60 s
 // pass (#248). P0 = the server's STATE/P0 record (GET api/p0, each poll).
+// #467: P0.pending (router: no worker-ok yet) adds "(waiting for plan)".
 var P0=null,P0W=null,PICK=false;function ftoast(t){var f=$("ftoast");f.textContent=t;f.hidden=false;clearTimeout(f.t);f.t=setTimeout(function(){f.hidden=true},4000)}
 function p0n(){var s=P0&&P0.card||0;if(P0W&&(P0W.n==s||Date.now()-P0W.t>60000))P0W=null;return P0W?P0W.n:s}
 function p0ui(){var n=p0n(),R=$("p0bar"),k=$("p0b");document.body.classList.toggle("p0pick",PICK);R.textContent="";R.hidden=!(n||PICK);
- if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n));
+ if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")));
  if(k){k.textContent=PICK?"Pick a card":n?"P0: #"+n:"P0";k.classList.toggle("on",!!n);k.setAttribute("aria-pressed",!!(n||PICK));k.classList.toggle("busy",!!P0W)}}
 function p0get(){fetch("api/p0").then(function(r){return r.json()}).then(function(d){P0=d;p0ui()}).catch(function(){})}
 function p0post(b,n){P0W={n:n,t:Date.now()};p0ui();b.token=T;
@@ -4218,7 +4235,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 k = re.search(r"[?&]page=(\d{1,2})(&|$)", self.path)
                 return self.out(200, json.dumps(recent_page(int(k.group(1)) if k else 0)))
             if p == "/api/p0":  # #383: the app reads STATE/P0 on load
-                return self.out(200, json.dumps(p0_read()))
+                return self.out(200, json.dumps(p0_view()))
             if p == "/api/feed":  # #233: Updates feed
                 return self.out(200, json.dumps(feed_items()))
         except RuntimeError as e:
@@ -4419,8 +4436,8 @@ class H(http.server.BaseHTTPRequestHandler):
             else:
                 return self.out(400, '{"error":"bad p0"}')
             if errs:
-                return self.out(502, json.dumps({"error": "; ".join(errs), "p0": p0_read()}))
-            return self.out(200, json.dumps({"ok": True, "p0": p0_read()}))
+                return self.out(502, json.dumps({"error": "; ".join(errs), "p0": p0_view()}))
+            return self.out(200, json.dumps({"ok": True, "p0": p0_view()}))
         if self.path == "/api/pin":  # #145
             num, on = d.get("n"), d.get("on")
             if not isinstance(num, int) or isinstance(num, bool) or not isinstance(on, bool):

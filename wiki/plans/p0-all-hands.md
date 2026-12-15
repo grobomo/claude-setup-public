@@ -70,3 +70,14 @@ The user wants "all hands on deck": tap once, everyone drops their card and work
 - `tools/board` writes the label `p0-of-N` as a snapshot tag `{p0-of-N}` (the Stop hook reads only the snapshot).
 - Stop hook: while STATE/P0 is JSON with an int `card`, the manager's Queued list keeps only card N and `{p0-of-N}` cards. A bad file means no filter. Sub-issues with worker-ok are still worker cards (they never block the manager).
 - Done (#458): `tools/set-issue-priority REF P1 --force` overwrites an existing Priority (not when other field values exist: the mutation would wipe them). The guide step 5 names it.
+
+### P0 pending (#467)
+
+Found on 2026-12-14 (claude-work.log): #463 went P0 before it had worker-ok. Step 1 stopped every worker at once, but step 3 skips a card without worker-ok ("#463 P0 skipped: no worker-ok"), so all 3 workers sat idle about 6 min until the manager added the label.
+
+As built:
+- Router: "P0 pending" = card N is on the board and neither N nor an open `p0-of-N` card has worker-ok. Then no stop pass and no P0 filter: normal routing, one line "P0 #N waits for worker-ok" per tick. The stale check still runs. The tick worker-ok appears, P0 mode starts as before. A P0 card that is not on the board is not pending (unchanged).
+- Why sub-issues count too (the card plan said only N): the guide's split path labels the `p0-of-N` cards, not N. Counting only N would keep a split P0 pending forever.
+- Router writes STATE/P0-pending (`{card, key, queued}`) while pending and removes it otherwise. The first pending tick per P0 (card + when) queues one secretary `p0` item "P0 #N needs a plan + worker-ok" (prio 0, top of `next`, guide below it); a failed queue is retried next tick. Dry-run touches neither.
+- Comms app: `GET api/p0` adds `pending` (true when STATE/P0-pending names the same card); the red bar then reads "All hands: #N (waiting for plan)".
+- P0_GUIDE: new step 0 (stops start only with worker-ok) and the small-card path (worker-ok on N itself).

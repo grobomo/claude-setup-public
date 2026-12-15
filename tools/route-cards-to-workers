@@ -79,6 +79,13 @@ exits quietly, flock):
    - no update on card N and its p0-of-N cards for P0_STALE_S (2 h)
      -> one FLAG for the manager (kind "p0-stale"), once per P0.
    A P0 file that is not JSON with a card number is ignored (warning).
+   #467 "P0 pending": card N is on the board, but neither it nor an
+   open p0-of-N card has worker-ok -> none of the above (no stops,
+   normal routing), one line "P0 #N waits for worker-ok" per tick,
+   the stale check still runs, the file STATE/P0-pending exists (the
+   comms app reads it) and one secretary p0 item "P0 #N needs a plan
+   + worker-ok" is queued per P0. The tick worker-ok appears, P0
+   mode starts as above.
 6. #403: a worker whose state stays "no-cards" (idle, no worker-ok
    card for it) for STARVE_MIN (5) minutes goes into the heartbeat key
    "starved" ({worker, since}); the manager's Stop hook blocks and the
@@ -353,6 +360,54 @@ def p0_released(w):
 def p0_card(x, p0):
     """#382: x is the P0 card or one of its p0-of-N sub-issues."""
     return x["number"] == p0["card"] or f"p0-of-{p0['card']}" in x.get("labels", [])
+
+
+def p0_pending(cards, p0):
+    """#467: the P0 card is on the board but nothing of it may start yet:
+    no worker-ok on card N and no open p0-of-N card with worker-ok. Then
+    P0 mode waits (no stops, normal routing) so workers do not sit idle
+    until the manager plans it. A P0 card not on the board: not pending
+    (as before #467)."""
+    if not any(x["number"] == p0["card"] for x in cards):
+        return False
+    return not any(p0_card(x, p0) and LABEL in x.get("labels", [])
+                   and x.get("state", "OPEN") == "OPEN" for x in cards)
+
+
+def p0_mark(p0, pending, dry):
+    """#467: STATE/P0-pending exists while the P0 waits for worker-ok
+    (the comms app shows "waiting for plan"). The first pending tick of
+    each P0 (card + when) queues one secretary p0 item for the manager;
+    a failed queue is retried next tick. Gone when not pending."""
+    p = os.path.join(p0_dir(), "P0-pending")
+    if dry:
+        return
+    if not pending:
+        if os.path.lexists(p):
+            os.remove(p)
+        return
+    key = f"{p0['card']} {p0.get('when', '')}"
+    try:
+        with open(p) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        old = {}
+    queued = isinstance(old, dict) and old.get("key") == key and old.get("queued") is True
+    if not queued:
+        n = p0["card"]
+        sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
+        try:
+            run(sec, "add-local", "p0", f"P0 #{n} needs a plan + worker-ok",
+                f"#{n} is P0 but has no worker-ok, and no open p0-of-{n} card has "
+                f"one. Until one does, the router does not stop workers and "
+                f"routes normally (#467). Plan #{n} now: give it worker-ok, or "
+                f"split it into p0-of-{n} cards with worker-ok (guide below).")
+            queued = True
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"P0 #{n}: secretary item not queued ({e}); retry next tick")
+    with open(p + ".tmp", "w") as f:
+        json.dump({"card": p0["card"], "key": key, "queued": queued}, f)
+    os.replace(p + ".tmp", p)
 
 
 def db_path():
@@ -1526,6 +1581,13 @@ def main(a):
         step("unblock", r.unblock, cards)  # #445: before the pool is built
         step("check", r.check, cards, int(time.time()))
         p0 = read_p0()  # #382: once per tick; before the limits check
+        wait = bool(p0) and p0_pending(cards, p0)
+        if wait:  # #467: no stops, normal routing until worker-ok
+            print(f"P0 #{p0['card']} waits for worker-ok")
+            step("p0_stale", r.p0_stale, cards, p0, int(time.time()))
+        step("p0_mark", p0_mark, p0, wait, dry)
+        if wait:
+            p0 = None
         if p0:
             step("p0_pass", r.p0_pass, cards, p0, int(time.time()))
         ok_u, u = step("untriaged", untriaged, cards, int(time.time()), dry)
