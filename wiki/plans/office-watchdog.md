@@ -50,6 +50,7 @@ Status: draft 2026-12-13 CST, revised after a fresh-subagent review (11 findings
 - 2026-12-14: #481 built design 7: `wake-idle-claude.sh` logs `ALERT watchdog stopped` and adds one secretary `add-local alert` item when `office-watchdog.timer` is enabled and `watchdog.json` is missing or older than 15 min (`WATCHDOG_MAX_MIN`), at most once per 6 h (stamp `watchdog-stale.alerted`); timer off or STOP-ALL = silent. Session facts show "Office watchdog: last run N min ago" (or "not installed"), with a WARNING over 15 min while the timer is enabled. It replaces #476's log-only check (one alarm, not two). Test: `continuous-work/tests/test_watchdog_age.sh`.
 
 - 2026-12-14: design 4 done (#484): `tools/worker-alarm` takes its workers from the router's `roster()` (imported, not copied), local rows only; remote rows are check-office's job. `ROUTE_WORKERS` is the fallback (roster None, or import fails: one log line). The router's `roster()` is the shared parser, so no `tools/lib/roster.py`.
+- 2026-12-14: step 2 dry day started 21:58 CST (timer installed, escalation off). Read `watchdog.log` after 2026-12-15 22:00 CST, then decide on `WATCHDOG_ESCALATE=1`.
 
 ## Risks
 - Noise: dry day first, keyed caps, one comment per key per 6 h.
