@@ -69,4 +69,21 @@ printf 'f.txt\tzzz\ty\n' > "$T/m2.txt"
 [ $rc = 2 ] && ok "--file bad mutant -> rc 2" || no "--file bad ($rc)"
 [ "$(sum)" = "$before" ] && ok "real tree unchanged (end)" \
   || no "real tree CHANGED (end)"
+# #640: copy errors name the real cause (stderr not hidden)
+B=$T/bin; mkdir -p "$B"
+for c in git python3 bash sh cat tr head cut mktemp rm kill; do
+  ln -s "$(command -v $c)" "$B/$c"; done
+out=$(PATH=$B "$RM" f.txt 'e=5' 'x' -- true 2>&1); rc=$?
+[ $rc = 2 ] && echo "$out" | grep -q 'needs tar' \
+  && echo "$out" | grep -q "PATH=$B" \
+  && ok "no tar -> names tar and PATH" || no "no tar ($rc: $out)"
+# first tar fails (second succeeds): pipefail must catch it
+printf '#!/bin/sh\ncat >/dev/null\ncase "$*" in *-T*) echo "tar: stub boom" >&2; exit 2;; esac\n' > "$B/tar"
+chmod +x "$B/tar"
+out=$(PATH=$B "$RM" f.txt 'e=5' 'x' -- true 2>&1); rc=$?
+[ $rc = 2 ] && echo "$out" | grep -q 'stub boom' \
+  && echo "$out" | grep -q 'copy failed' \
+  && ok "tar error shown" || no "tar err ($rc: $out)"
+[ "$(left)" = 0 ] && ok "temp removed after copy fail" \
+  || no "temp left after copy fail"
 exit $fail
