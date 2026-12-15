@@ -516,10 +516,10 @@ class Board:
         # (queue-check put it there); Done is skipped by focus itself.
         # #657: same for Pending approval / Waiting on user (the line may
         # still name a card whose ask is out; queue-ask needs it there).
-        in_verify = {str(i.get("content", {}).get("number"))
+        keep_out = {str(i.get("content", {}).get("number"))
                      for i in self.items()
                      if i.get("status") in SYNC_KEEP_OUT}
-        go = [n for n in want if str(n) not in in_verify]
+        go = [n for n in want if str(n) not in keep_out]
         self.focus(go, quiet=True, agents=want)
         print("Now: " + (" ".join(f"#{n}" for n in go) or "(empty)"))
 
