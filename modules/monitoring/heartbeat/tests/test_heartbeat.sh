@@ -194,7 +194,7 @@ out=$(BOOT_TIME=$T0 NOW=$((T0+300)) mgr)
 check "42 down-since before the last boot: counts from boot, no alert" '[ "$(mstuck)" = 0 ] && [ "$(cat $MS/manager-down-since)" = $((T0+300)) ]'
 # health-down (#521): runner's last run older than 10 min while alive
 hdown() { python3 -c 'import json,sys; print(sum(1 for x in json.load(open(sys.argv[1]))["issues"] if "health-down" in x["labels"] and x["state"]=="open"))' "$DB"; }
-hbeat() { echo "{\"issues\":[{\"number\":1,\"state\":\"open\",\"labels\":[\"heartbeat\"],\"author_association\":\"OWNER\",\"body\":\"last-seen-epoch: 10000\\n$1\"}],\"comments\":[]}" > "$DB"; }
+hbeat() { printf "%s\n" "{\"issues\":[{\"number\":1,\"state\":\"open\",\"labels\":[\"heartbeat\"],\"author_association\":\"OWNER\",\"body\":\"last-seen-epoch: 10000\\n$1\"}],\"comments\":[]}" > "$DB"; }
 SD=$T/hstate; mkdir -p "$SD"; echo 9500 > "$SD/health-last-run"
 reset; STATE_DIR=$SD sh "$D/send-heartbeat.sh" >/dev/null
 b6=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][0]["body"])' "$DB")
