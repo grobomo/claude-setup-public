@@ -597,7 +597,12 @@ class Board:
     def post_test_steps(self, number, steps):
         """#396: post the How-to-test block through the secretary (it queues
         the comment; the ask marker gives the user ok|problem buttons)."""
-        text = steps.strip()
+        # #637: steps cut from a PR body carry its attribution footer and the
+        # worker's own "Tap ok" line; drop both, we add the one ask below.
+        drop = ("generated with", "co-authored-by", "tap ok if it works")
+        lines = [ln for ln in steps.splitlines()
+                 if not ln.strip().lstrip("\U0001F916 ").lower().startswith(drop)]
+        text = "\n".join(lines).strip().rstrip("-").strip()
         if not text.lower().startswith("how to test"):
             text = f"How to test #{number}:\n{text}"
         if ASK not in text:

@@ -489,6 +489,10 @@ out=$($B verify 91 --test /nonexistent/x 2>&1); rc=$?
 check "V5 unreadable --test file: exit 2" '[ $rc -eq 2 ]'
 out=$($B verify 91 --test-text "   " 2>&1); rc=$?
 check "V6 blank steps count as none: exit 2" '[ $rc -eq 2 ] && [[ "$out" == *"no test steps"* ]]'
+# #637: PR-body steps carry the attribution footer and the worker's own Tap ok.
+printf 'Open the app.\nYou see X.\n\nTap ok if it works, problem if not.\n\n---\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\nCo-Authored-By: Someone <a@b.c>\n' > "$T/pr.txt"
+out=$($B verify 91 --test "$T/pr.txt" 2>&1); rc=$?
+check "V7 PR footer and worker Tap-ok dropped, one ask line kept (#637)" '[ $rc -eq 0 ] && grep -q "You see X" "$T/say.body" && ! grep -qi "generated with\|co-authored" "$T/say.body" && [ "$(grep -c "Tap ok if it works" "$T/say.body")" = 1 ] && ! grep -q -- "^---" "$T/say.body"'
 out=$($B verify 91 --bogus 2>&1); rc=$?
 check "V7 unknown flag: usage, exit 2" '[ $rc -eq 2 ]'
 # #410: block = label + reason + {blocked} in the snapshot at once,
