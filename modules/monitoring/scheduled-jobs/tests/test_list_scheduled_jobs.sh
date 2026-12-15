@@ -9,6 +9,10 @@ import json, os, re, subprocess, sys
 d, t = sys.argv[1], sys.argv[2]
 S = os.path.join(d, "list-scheduled-jobs.py")
 fails = 0
+# no real journal in tests: an empty fake (#237 step 3)
+open(os.path.join(t, "nojournal"), "w").write("#!/bin/sh\n")
+os.chmod(os.path.join(t, "nojournal"), 0o755)
+os.environ["JOURNALCTL"] = os.path.join(t, "nojournal")
 
 def check(name, cond):
     global fails
@@ -230,6 +234,125 @@ for bad in ("-1", "abc", "99999999999", ""):
     check(f"bad --from {bad!r} -> 2",
           jobs_from(f, "--from", bad)[0] == 2)
 check("--from needs --json", run("--from", "5")[0] == 2)
+# #237 step 3: journal history, failed runs, gaps, the cap.
+H = 3600
+N0 = calendar.timegm((2027, 1, 15, 12, 0, 0))  # a whole hour
+NOW = N0 + 1800
+jd = os.path.join(t, "jr")
+os.makedirs(jd)
+ID = {"start": "7d4958e842da4a758f6c1cdc7b36dcc5",
+      "ok": "7ad2d189f7e94e70a38c781354912448",
+      "fail": "d9b373ed55a64feb8242e02dbe79a49c"}
+
+def rec(at, ev, unit, field="USER_UNIT", res=None):
+    r = {"__REALTIME_TIMESTAMP": str(at * 10**6),
+         "MESSAGE_ID": ID[ev], field: unit}
+    if res:
+        r["UNIT_RESULT"] = res
+    return json.dumps(r)
+
+def run_ok(at, unit, **k):
+    return [rec(at, "start", unit, **k), rec(at + 5, "ok", unit, **k)]
+
+U = []
+for h, s in ((-5, 2), (-4, 3), (-2, 1), (0, 1)):  # -3 missed
+    U += run_ok(N0 + h * H + s, "hr.service")
+U += [rec(N0 - H + 1, "start", "hr.service"),
+      rec(N0 - H + 9, "fail", "hr.service", res="exit-code")]
+# persistent: down from -4 h to -2 h, one catch-up at -2 h + 25 min,
+# then it stops: -1 h and 0 h are real gaps
+U += run_ok(N0 - 5 * H + 1, "hp.service")
+U += run_ok(N0 - 2 * H + 1500, "hp.service")
+U += run_ok(N0 - 3 * H, "mono.service")
+U.append("not json")
+Sy = [rec(NOW - 10 - i, "start", "spam.service", field="UNIT")
+      for i in range(25000)]  # newest first, like -r
+newest = lambda l: -int(json.loads(l)["__REALTIME_TIMESTAMP"]
+                        if l[0] == "{" else 0)
+for n, v in (("user", sorted(U, key=newest)), ("system", Sy)):
+    open(os.path.join(jd, n), "w").write("\n".join(v) + "\n")
+fj = os.path.join(jd, "journalctl")
+open(fj, "w").write(f"""#!/bin/sh
+s=system; [ "$1" = --user ] && s=user
+echo "$@" >> {jd}/args.$s
+[ -e {jd}/hang ] && {{ head -1 {jd}/$s; exec sleep 60; }}
+cat {jd}/$s
+""")
+fa = os.path.join(jd, "systemd-analyze")  # hourly, in UTC
+open(fa, "w").write("""#!/usr/bin/python3 -I
+import sys, time
+b = int(sys.argv[2].split("@")[1]); n = int(sys.argv[3].split("=")[1])
+t = (b // 3600 + 1) * 3600
+for i in range(min(n, 500)):
+    print("  Next elapse: " + time.strftime(
+        "%a %Y-%m-%d %H:%M:%S UTC", time.gmtime(t + i * 3600)))
+""")
+for x in (fj, fa):
+    os.chmod(x, 0o755)
+show = "\n".join([
+    tm("hr", ["*-*-* *:00:00"]),
+    tm("hp", ["*-*-* *:00:00"], extra="Persistent=yes\n"),
+    tm("mono", [], [("OnUnitActive", "1h")]),
+]) + "\n"
+f = fake_dir("f3", [tj(u, NOW + 600) for u in ("hr", "hp", "mono")],
+             [tj("spam", NOW + 60)],
+             show.replace("\n\n", "\n").replace("Id=", "\nId="),
+             tm("spam", [], [("OnUnitActive", "1s")]))
+
+def hist_run():
+    e = dict(os.environ, SYSTEMCTL=f, JOURNALCTL=fj,
+             SYSTEMD_ANALYZE=fa, TZ="UTC")
+    t0 = time.time()
+    r = subprocess.run([sys.executable, "-I", S, "--json", "--from",
+                        str(NOW)], env=e, capture_output=True,
+                       text=True)
+    j = json.loads(r.stdout)
+    return r.returncode, j, {(x["scope"], x["job"]): x
+                             for x in j["jobs"]}, time.time() - t0
+
+import time
+rc, j, by, _ = hist_run()
+hr, hp = by[("user", "hr")], by[("user", "hp")]
+check("history: rc 0, since = from - 3 days",
+      rc == 0 and j["history"]["since"] == NOW - 3 * 86400)
+check("history: runs oldest first, start time + ok",
+      [r["at"] for r in hr["history"]] == [N0 + h * H + s for h, s in
+      ((-5, 2), (-4, 3), (-2, 1), (-1, 1), (0, 1))]
+      and hr["history"][0] == {"at": N0 - 5 * H + 2, "ok": True,
+                               "result": "success"})
+check("history: failed run has its result",
+      hr["history"][3]["ok"] is False
+      and hr["history"][3]["result"] == "exit-code")
+check("gap: a due run with no start in the journal",
+      hr["gaps"] == [N0 - 3 * H])
+check("Persistent: catch-up after downtime is not a gap",
+      N0 - 4 * H not in hp["gaps"] and N0 - 3 * H not in hp["gaps"])
+check("Persistent: due after its last run is a gap",
+      hp["gaps"] == [N0 - H, N0])
+check("monotonic job: history, never gaps",
+      len(by[("user", "mono")]["history"]) == 1
+      and by[("user", "mono")]["gaps"] == [])
+sp = by[("system", "spam")]["history"]
+check("cap: 20000 records per scope, newest kept, cut flagged",
+      len(sp) == 20000 and sp[-1]["at"] == NOW - 10
+      and j["history"]["cut"] == ["system"])
+ua = open(os.path.join(jd, "args.user")).read()
+sa = open(os.path.join(jd, "args.system")).read()
+check("one read per scope, filtered by unit; system only PID 1",
+      ua.count("\n") == 1 and sa.count("\n") == 1
+      and f"--since=@{NOW - 3 * 86400}" in ua
+      and "USER_UNIT=hr.service" in ua and "_PID=1" not in ua
+      and "UNIT=spam.service _PID=1" in sa)
+open(os.path.join(jd, "hang"), "w").write("")
+rc, j, by, secs = hist_run()
+check(f"time cap: a hanging journalctl is cut ({secs:.0f} s)",
+      rc == 0 and secs < 15 and "user" in j["history"]["cut"]
+      and len(by[("user", "hr")]["history"]) <= 1)
+os.remove(os.path.join(jd, "hang"))
+os.remove(fj)
+rc, j, by, _ = hist_run()
+check("no journalctl: rc 0, no history keys",
+      rc == 0 and "history" not in by[("user", "hr")])
 # #225: the schedule page shows Description= as the why line,
 # so every unit the repo writes needs a real one.
 top = os.path.join(d, "..", "..")
