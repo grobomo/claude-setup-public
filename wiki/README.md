@@ -145,6 +145,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0066 One gated job for the deploy batch (#453)](decisions/0066-one-gated-job-for-the-deploy-batch.md) -- proposed
 - [0068 Manager merges protected-path PRs; gate is gsu (#450)](decisions/0068-manager-merges-protected-prs.md) -- accepted
 - [0069 "Needs decision" is the manager's; "Needs approval" the user's (#559)](decisions/0069-needs-decision-vs-needs-approval.md) -- accepted
+- [0070: Accept reflection proposals #579, #580](decisions/0070-accept-reflection-579-580.md)
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md) -- proposed
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
