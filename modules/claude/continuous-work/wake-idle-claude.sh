@@ -26,7 +26,8 @@
 # set. Up to 600 s per tick (2 model calls); timer ticks skip meanwhile.
 # MERGE_SWEEP_ENABLED (1: run MERGE_CMD, default tools/route-merge-green-prs,
 # after the router: merges green worker PRs while I am down, #324). Off
-# unless set.
+# unless set. Before it, RETARGET_CMD (default tools/retarget-stacked-prs,
+# #516): stacked PRs whose base PR merged -> base main, rebased.
 # QUEUE_CHECK_ENABLED (1: run QUEUE_CMD, default tools/check-queued-cards,
 # after the merge sweep: alerts on Queued cards no worker can take, moves
 # merged ones to Verify, #338). Off unless set.
@@ -186,6 +187,9 @@ fi
 # Merge sweep (#324): after the router, so a review it wrote this tick
 # counts. Same gates as a worker's self-merge (tools/self-merge-pr).
 if [ "${MERGE_SWEEP_ENABLED:-}" = 1 ]; then
+  # #516: first point stacked PRs whose base merged at main.
+  RC=${RETARGET_CMD-$P/tools/retarget-stacked-prs}
+  timeout -k 10 300 "$RC" >> "$LOG" 2>&1 || log "retarget failed (rc $?)"
   MC=${MERGE_CMD-$P/tools/route-merge-green-prs}
   timeout -k 10 300 "$MC" >> "$LOG" 2>&1 || log "merge sweep failed (rc $?)"
 fi
