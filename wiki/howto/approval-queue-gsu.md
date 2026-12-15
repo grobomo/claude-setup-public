@@ -13,9 +13,12 @@ Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` t
 - After the run: `audit PLAN RUN.LOG` lists ok / FAILED / unknown / not run per card. `after PLAN RUN.LOG` moves ok cards to Queued (board refuses Now, use tools/doing) and posts the failing output on failed ones.
 
 ## Why it is safe
+- The gate is YOU reading the plan on the gsu screen. Root enforces none of the queue rules (audit G2, [review](../reviews/2026-12-15-gsu-batch-audit.md)): the tool runs as Claude's user, and so does everything it checks. Read every line before you type yes.
+- What the tool does to make the plan trustworthy: steps only from `wiki/queue/N.steps` on origin/main, after `git fetch` and a check that origin/main equals `git ls-remote origin main`; `REF`/`REPO_DIR` from the environment are ignored (tests only); `plan` refuses while `sudo-plans/` holds other plans.
 - One gsu-check gate per card: a failing card does not stop the others (gsu counts a failed check as a result, not a failed run). Inside a card, `&&` stops at the first bad step.
 - Only allowlisted root-owned scripts, plain arguments, never gsu-run-private.
-- The plan is the file the user sees in gsu; the ask names its hash.
+- A long step (a dnf update) can say `# limit N` (minutes, 1-120) on the line after the title in its steps file: the plan puts `$ gsu-limit N` before that card's check. Default is 10 minutes.
+- The ask names the plan hash; gsu does not show it yet.
 
 ## Not done here (needs the manager)
 - Secrets do not fit: a step whose output must stay off run.log (a new root secret, e.g. the #249 TOTP install, which uses gsu-run-private) cannot be a queue step. It needs its own gsu plan (#494).
