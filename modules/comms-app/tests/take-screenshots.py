@@ -642,8 +642,10 @@ def shots(page, mode):
     # is purple and titled "Manager". Token values per mode.
     def w2(r):
         d = r.fetch().json()
-        r.fulfill(json=[dict(i, status="Now" if i["n"] == 4 else i["status"],
-                             w="claude2" if i["n"] == 4 else "")
+        # #621: the manager block needs a Now card too, else it is red
+        # ("no Now card"); card 2 is the manager's here
+        r.fulfill(json=[dict(i, status="Now" if i["n"] in (4, 2) else i["status"],
+                             w={4: "claude2", 2: "claude"}.get(i["n"], ""))
                         for i in d])
     def st2(r):
         r.fulfill(json={"lines": [], "stop": {"on": False, "since": "",

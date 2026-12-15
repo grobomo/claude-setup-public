@@ -3486,8 +3486,8 @@ function rowstop(n,one){var on=!!one,k=el("button",on?"rsb res":"rsb",on?"Resume
 // list, so it first hands the blocks back (attach() puts them on again).
 function attach(){var S=$("cstat"),N=$("nowl");[].slice.call(N.querySelectorAll(".cb")).forEach(function(c){S.appendChild(c)});
  [].slice.call(S.querySelectorAll(".cb")).forEach(function(c){if(!c.dataset.on)return;var li=N.querySelector('li[data-w="'+c.dataset.w+'"]');
-  // #621: a busy block with no Now card (list not loaded yet: wait) goes red on top, never floats unmarked
-  if(li){c.classList.remove("nocard");var q=c.querySelector(".nc");if(q)q.remove();N.insertBefore(c,li)}else if(NOWD){c.classList.add("nocard");if(!c.querySelector(".nc"))c.appendChild(el("div","cr nc","no Now card"));S.insertBefore(c,S.firstChild)}})}
+  // #621: a busy block with no Now card (list not loaded yet: wait) goes red on top (under the alarm), marked in its first row (no extra row: #255), never floats unmarked
+  if(li){c.classList.remove("nocard");var q=c.querySelector(".nc");if(q)q.remove();N.insertBefore(c,li)}else if(NOWD){c.classList.add("nocard");if(!c.querySelector(".nc"))c.querySelector(".cr").appendChild(el("span","nc"," - no Now card"));var al=S.querySelector(".cb.alarm");S.insertBefore(c,al?al.nextSibling:S.firstChild)}})}
 var NOWD=false,CRT=0;
 // #621: every block of the last status is in the page (the list render or an early return must not lose one)
 function cmiss(){return LASTB.some(function(n){return !document.querySelector('.cb[data-w="'+n+'"]')})}
