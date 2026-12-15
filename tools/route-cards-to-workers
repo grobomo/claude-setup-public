@@ -187,6 +187,14 @@ Env (tests and config):
   REVIEW_DIR      where review-worker-pr writes (default state dir/auto-reviews)
   ROUTE_LIMITS    csv epoch,five_hour_pct,seven_day_pct (statusline)
   ROUTE_MAX_5H (101=off) ROUTE_MAX_7D (101=off) ROUTE_PROC (/proc)
+  ROUTE_MAX_RUNNING  #660 SHADOW MODE: unset = "auto", a number is
+                  pinned (ROUTE_MAX_RUNNING=2 is the kill switch). The
+                  router still uses the static count; each tick it logs
+                  what tools/route_admission.py would decide (kind
+                  "admission-shadow" in ROUTE_HISTORY, default
+                  STATE_DIR/router-history.jsonl; state in
+                  ROUTE_ADMISSION_STATE). ROUTE_MAX_RUNNING_CAP: ceiling
+                  of auto (3), never above the queued worker-ok cards.
   ROUTE_MIN_MEM_MB (350) ROUTE_MAX_LOAD (4 x CPUs) ROUTE_MEMINFO ROUTE_LOADAVG:
                   below / above these no new run, fix or review starts (#373)
   ROUTE_REMOTE    "1" = read the roster and drive remote workers
@@ -214,6 +222,13 @@ import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
+sys.path.insert(0, HERE)
+try:  # #660: RAM admission control, shadow mode; never stops the router
+    import route_admission  # noqa: E402
+except Exception as _e:  # noqa: BLE001
+    route_admission = None
+    print("router: route_admission unavailable (%s: %s)" % (type(_e).__name__, _e),
+          file=sys.stderr)
 try:  # #542: a UI feature must never stop the router
     import queue_order  # noqa: E402  saved queue order
 except Exception as _e:  # noqa: BLE001
@@ -921,6 +936,21 @@ class Router:
         self.heldc = {}  # #437: worker -> cards with a held run item
         self.p0 = None  # #555: the active (not pending) P0, set by main()
         self.split_ended = False  # #556: a split run ended this tick (cards list is stale)
+
+    def admission_shadow(self, cards, now):
+        """#660: log what admission control WOULD decide; no effect on
+        starts (the static count still rules). Row: kind
+        "admission-shadow" in router-history.jsonl."""
+        if route_admission is None:
+            return
+        running = self.c.execute(
+            "SELECT worker, started FROM routes WHERE state='running'").fetchall()
+        st = env("STATE_DIR", STATE)
+        route_admission.shadow_tick(now, running, len(queued_ok_cards(cards)), {
+            "ROUTE_MAX_RUNNING": os.environ.get("ROUTE_MAX_RUNNING"),
+            "ROUTE_MAX_RUNNING_CAP": os.environ.get("ROUTE_MAX_RUNNING_CAP"),
+            "state_path": env("ROUTE_ADMISSION_STATE", os.path.join(st, "admission-state.json")),
+            "history_path": env("ROUTE_HISTORY", os.path.join(st, "router-history.jsonl"))})
 
     def route_rows(self):
         """#650: the routes table for the heartbeat; no GitHub call."""
@@ -2260,6 +2290,8 @@ def main(a):
         step("split_check", r.split_check, cards, p0, int(time.time()))
     step("sweep", r.sweep)
     step("sweep_remote", r.sweep_remote)
+    if not dry:
+        step("admission_shadow", r.admission_shadow, cards if ok else [], int(time.time()))
     # Fail closed: an error in the limits check counts as "high".
     ok_l, why = step("limits_high", limits_high, int(time.time()))
     if not ok_l:

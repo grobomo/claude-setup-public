@@ -1410,5 +1410,14 @@ chk "SP4 exact match: a sub-card of #636 does not hold #63" '[[ $LOG == *"start 
 reset; cards "$(tcard 6 Queued 0 "$W" OPEN "Parent")" "$(tcard 9 Now 2 "" OPEN "x (part of #66)")" "$(tcard 8 Queued 3 "$W" OPEN "no title marker #6")"; r
 chk "SP5 a longer number or a bare #6 in a title does not hold #6" '[[ $LOG == *"start claude2 6"* ]]'
 
+# #660: admission control, shadow mode: a row per tick, no change to starts
+reset; rm -f "$STATE_DIR/router-history.jsonl"; cards "$(card 61 Queued 3 "$W")"; r
+chk "AD1 a tick logs one admission-shadow row" '[[ $(grep -c "\"kind\": \"admission-shadow\"" "$STATE_DIR/router-history.jsonl") == 1 ]]'
+chk "AD2 shadow mode: the card still starts" '[[ $LOG == *"start claude2 61"* ]]'
+reset; rm -f "$STATE_DIR/router-history.jsonl"; ROUTE_MAX_RUNNING=2 r
+chk "AD3 pinned ROUTE_MAX_RUNNING=2 is logged as mode 2" 'grep -q "\"mode\": 2" "$STATE_DIR/router-history.jsonl"'
+reset; rm -f "$STATE_DIR/router-history.jsonl"; ROUTE_ADMISSION_STATE=/proc/nope/x ROUTE_HISTORY=/proc/nope/h r
+chk "AD4 unwritable history: tick still ends normally" '[[ $OUT != *Traceback* ]]'
+
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
