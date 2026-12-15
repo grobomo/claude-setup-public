@@ -57,8 +57,10 @@ TOKEN = load_token()
 # work (old names Inbox, Next, Backlog and no status read as Queued);
 # #226: Done (an open issue) next; unknown statuses after all, by name,
 # so every status is ONE block (the page heads a group per change).
-ORDER = {"Now": 0, "Waiting on user": 1, "Queued": 2, "Verify": 3,
-         "Parked": 4, "Done": 5}
+# #455: Pending approval (cards waiting for a gsu run or deploy tap,
+# plan 450) is its own group, after Waiting on user.
+ORDER = {"Now": 0, "Waiting on user": 1, "Pending approval": 2,
+         "Queued": 3, "Verify": 4, "Parked": 5, "Done": 6}
 
 
 def group_key(s):
@@ -663,8 +665,8 @@ def drop_active(rows, active):
 
 
 def other_columns():
-    """Verify, Parked and the last 20 Done cards (#96: a closed
-    issue looked unknown). Cached BOARD_MAX_AGE s, one board call; on
+    """Verify, Pending approval (#455), Parked and the last 20 Done
+    cards (#96: a closed issue looked unknown). Cached BOARD_MAX_AGE s, one board call; on
     failure the old cache is used. Never raises."""
     cache = os.path.join(STATE, "reception-board.txt")
     try:
@@ -673,7 +675,7 @@ def other_columns():
         fresh = False
     if not fresh:
         try:
-            r = subprocess.run([BOARD, "list", "Verify", "Parked", "Done"],
+            r = subprocess.run([BOARD, "list", "Verify", "Pending approval", "Parked", "Done"],
                                capture_output=True, text=True, timeout=20)
             if r.returncode == 0:
                 with open(cache + ".tmp", "w", encoding="utf-8") as f:
@@ -2851,7 +2853,7 @@ document.addEventListener("animationend",function(e){if(/^drop/.test(e.animation
 function seen(n){(JSON.parse(localStorage.getItem("list")||"[]")).forEach(function(i){if(i.n==n)localStorage.setItem("seen"+n,String(i.lc))})}
 // #218: a card answered here leaves "Needs you" at once; the board
 // catches up in 2-4 s (mark_answered). Held 15 s, then server wins.
-var ANS={},ORD={Now:0,"Waiting on user":1,Queued:2,Verify:3,Parked:4,Done:5};
+var ANS={},ORD={Now:0,"Waiting on user":1,"Pending approval":2,Queued:3,Verify:4,Parked:5,Done:6};
 function ansfix(d){var t=Date.now(),r=d.slice();d.forEach(function(i){if(!i.dot||!ANS[i.n]||t-ANS[i.n]>15000)return;var c=Object.assign({},i,{dot:false,status:i.status=="Waiting on user"?"Queued":i.status}),o=c.status in ORD?ORD[c.status]:9;r.splice(r.indexOf(i),1);var k=r.findIndex(function(j){return !j.dot&&(j.status in ORD?ORD[j.status]:9)>=o});r.splice(k<0?r.length:k,0,c)});return r}
 function answered(n){ANS[n]=Date.now();var c=localStorage.getItem("list");if(c)show(JSON.parse(c))}
 // #228: tap a group header to fold its cards; folded names are kept

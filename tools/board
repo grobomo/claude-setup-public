@@ -59,7 +59,9 @@ those.
 
 Config (untracked, KEY=VALUE): ~/.config/claude-setup/board.env
   REPO=OWNER/REPO   PROJECT_OWNER=@me   PROJECT=1   DOING=1
-Statuses (#141, decision 0041): Now, Queued, "Waiting on user", Verify
+Statuses (#141, decision 0041): Now, Queued, "Waiting on user",
+"Pending approval" (#455, plan 450: waits for a gsu run or deploy tap;
+needs no open question, not stale, news does not move it), Verify
 (QA watch, #83), Parked (paused until a date or decision), Done.
 Queued is one list for all waiting work, ordered by priority. The old
 names Inbox, Next, Backlog and a card with no Status all read as Queued.
@@ -570,7 +572,15 @@ class Board:
             qa_set(n, None)
 
     def list(self, statuses):
-        want = [self.option(s)[0] for s in statuses] if statuses else None
+        # #455: skip a status this board lacks (e.g. "Pending approval"
+        # before it is added), so callers can name new columns safely.
+        # Only if none is known: the usual "unknown status" error.
+        opts = {k.lower() for k in self.status_field()[2]}
+        known = [s for s in statuses if s.lower() in opts or s.lower() in OLD_QUEUED]
+        for s in statuses:
+            if s not in known:
+                print(f"board: no status {s!r} on this board, skipped", file=sys.stderr)
+        want = [self.option(s)[0] for s in (known or statuses)] if statuses else None
         rows = [i for i in self.items(rank=True) if want is None or i["status"] in want]
         names = list(dict.fromkeys(norm_status(k) for k in self.status_field()[2]))
         order = {k: n for n, k in enumerate(want or names + [QUEUED])}
