@@ -1396,5 +1396,19 @@ STARVE_MIN=1 two
 chk "R13 not repeated" '[ "$(wc -l <"$SL")" = 1 ]'
 pclean; rm -f "$P0F"
 
+# #655: a parent card with open "(part of #N)" sub-cards is not routed
+tcard() { # N STATUS PRIO LABELS STATE TITLE
+  printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s],"title":"%s"}' \
+    "$1" "$2" "$3" "$5" "$4" "$6"; }
+reset; cards "$(tcard 636 Queued 0 "$W" OPEN "Research parent")" "$(tcard 638 Queued 2 "$W" OPEN "Phase C (part of #636)")"; r
+chk "SP1 parent with an open sub-card is skipped and logged (#655)" '[[ $OUT == *"#636 skipped: parent of open sub-cards (#638)"* ]] && [[ $LOG != *"start claude2 636"* ]]'
+chk "SP2 the sub-card itself still routes" '[[ $LOG == *"start claude2 638"* ]]'
+reset; cards "$(tcard 636 Queued 0 "$W" OPEN "Research parent")" "$(tcard 638 Done 2 "$W" CLOSED "Phase C (part of #636)")"; r
+chk "SP3 all sub-cards closed: parent routes again" '[[ $LOG == *"start claude2 636"* ]] && [[ $OUT != *"parent of open"* ]]'
+reset; cards "$(tcard 63 Queued 0 "$W" OPEN "Other parent")" "$(tcard 638 Queued 2 "$W" OPEN "Phase C (part of #636)")"; r
+chk "SP4 exact match: a sub-card of #636 does not hold #63" '[[ $LOG == *"start claude2 63"* ]] && [[ $OUT != *"#63 skipped"* ]]'
+reset; cards "$(tcard 6 Queued 0 "$W" OPEN "Parent")" "$(tcard 9 Now 2 "" OPEN "x (part of #66)")" "$(tcard 8 Queued 3 "$W" OPEN "no title marker #6")"; r
+chk "SP5 a longer number or a bare #6 in a title does not hold #6" '[[ $LOG == *"start claude2 6"* ]]'
+
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

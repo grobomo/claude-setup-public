@@ -307,6 +307,23 @@ def queued_ok_cards(cards):
                   and x.get("state") == "OPEN" and LABEL in x.get("labels", []))
 
 
+PART_OF = re.compile(r"\(part of #(\d+)\)")
+
+
+def open_parents(cards):
+    """#655: {parent: [open sub-card numbers]}. A sub-card is an OPEN
+    card whose title has "(part of #N)"; the match is the whole number
+    (#63 never matches #636). The router skips such a parent: its Plan
+    lists every phase, so a worker would build what the sub-cards build."""
+    out = {}
+    for x in cards:
+        if x.get("state") != "OPEN":
+            continue
+        for m in PART_OF.finditer(str(x.get("title") or "")):
+            out.setdefault(int(m.group(1)), []).append(x["number"])
+    return out
+
+
 def untriaged(cards, now, dry):
     """#343: Queued P0-P2 cards the router skips for want of worker-ok.
     Prints one line each. Returns those with no owner (Agent field) that
@@ -2030,6 +2047,11 @@ class Router:
                 and x["number"] not in taken | self.freed]
         # old sort; #542: sort key (prio, saved rank, not pin, number),
         # priority first, a drag only reorders inside one priority
+        parents = open_parents(cards)
+        for x in [x for x in pool if x["number"] in parents]:
+            print("#%d skipped: parent of open sub-cards (%s)" % (
+                x["number"], " ".join("#%d" % n for n in sorted(parents[x["number"]])[:8])))
+        pool = [x for x in pool if x["number"] not in parents]
         pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
         try:
             pool = queue_order.sort_cards(

@@ -452,7 +452,28 @@ class Board:
         if not quiet:
             print(f"{name}: #{n} {title}")
         snapshot_set(n, name, title, item={"labels": list(labels)})
+        self.unready_parents(n, title)
         return n
+
+    def unready_parents(self, n, title):
+        """#655: a card titled "(part of #P)" splits work off #P. The
+        router must not also give #P to a worker (its Plan lists every
+        phase), so take worker-ok off #P and say so there, once. The new
+        card is already made: a failure only warns."""
+        for p in dict.fromkeys(PART_OF_RE.findall(title)):
+            try:
+                have = gh("issue", "view", p, "-R", self.c["REPO"], "--json",
+                          "labels", "-q", ".labels[].name").split()
+                if WORKER_LABEL not in have:
+                    continue
+                gh("issue", "edit", p, "-R", self.c["REPO"], "--remove-label", WORKER_LABEL)
+                secretary_say(p, f"worker-ok removed: #{n} was split off this card "
+                                 f"(part of #{p}). The router skips a card while "
+                                 f"its sub-cards are open; put worker-ok back "
+                                 f"when they are done.", "the split note")
+                print(f"#{p}: worker-ok removed (parent of #{n})")
+            except SystemExit:
+                print(f"board: could not take worker-ok off #{p}; do it by hand", file=sys.stderr)
 
     def ensure(self, title):
         """#417: the open card titled exactly TITLE, else a new one
@@ -702,6 +723,7 @@ WORKER_TAG = "{worker-ok}"
 # Stop hook lets a WAITING stop pass. gh label create blocked
 BLOCKED_LABEL = "blocked"
 BLOCKED_TAG = "{blocked}"
+PART_OF_RE = re.compile(r"\(part of #(\d+)\)")  # #655
 P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
 
 
