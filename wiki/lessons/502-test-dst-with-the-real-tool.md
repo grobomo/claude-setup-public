@@ -5,3 +5,5 @@ Projecting `next + k*period` drifts one hour across a daylight-saving change. Le
 Gotcha: I reverted a mutation with `git checkout -- FILE` before committing, and lost the uncommitted work. Commit first, then mutate.
 
 Check: `sh modules/monitoring/scheduled-jobs/tests/test_list_scheduled_jobs.sh` prints the two DST lines.
+
+Source for the property names `RandomizedDelaySec` and `AccuracySec` (and the `RandomizedDelayUSec` / `AccuracyUSec` forms `systemctl show` prints): man page systemd.timer(5), https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html (sections "AccuracySec=" and "RandomizedDelaySec="). Calendar syntax: systemd.time(7); `systemd-analyze calendar`: systemd-analyze(1).
