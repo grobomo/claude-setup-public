@@ -11,7 +11,7 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     3 if gh failed (tools/doing gate)
   board ensure "TITLE"              #417: print the number of the open card
                                     titled exactly TITLE; none: add it to
-                                    Queued first (tools/doing: a task line
+                                    Queued first; #598: never a Verify, Parked, Waiting card (tools/doing: a task line
                                     with no #N gets a card)
   board move N STATUS [--user-asked]
                                     move card #N (Done closes, others reopen;
@@ -256,6 +256,7 @@ def user_spoke_last(repo, number):
     return bool(lines) and not ours(json.loads(lines[-1]))
 
 
+ENSURE_SKIP = ("Verify", "Parked", "Waiting on user", "Pending approval")  # #598
 STUB_BODY = "Task line with no issue (#417)."  # board ensure's card body
 
 
@@ -454,10 +455,14 @@ class Board:
         """#417: the open card titled exactly TITLE, else a new one
         (Queued; tools/doing then names it, so sync-now makes it Now).
         Reuse: a scheduled job's phrase ("Deep GitHub review") lands on
-        one card per open run, not a new issue every time."""
+        one card per open run, not a new issue every time.
+        #598: never a card in a column sync-now keeps out of Now (Verify,
+        Parked, Waiting on user, Pending approval): the task line would
+        name a card Now never shows (#583). Then a new Queued card."""
         title = " ".join(title.split())
         for i in self.items():
             if i.get("title") == title and i.get("state") == "OPEN" \
+                    and i.get("status") not in ENSURE_SKIP \
                     and i.get("content", {}).get("number"):
                 print(i["content"]["number"])
                 return
@@ -1073,6 +1078,16 @@ def lint(b, days=None, now=None):
         done, st = i.get("status") == "Done", i.get("state")
         if st in ("OPEN", "CLOSED") and (st == "CLOSED") != done:
             out.append(f"#{i['content']['number']} {st.lower()} but in [{i.get('status')}]: {i['title']}")
+    # #598: a fresh task line names a card that is not in Now (Verify and
+    # Parked are kept out by sync-now, #380) and it has sat untouched for
+    # 2 minutes: the status line says one card, Now shows another (#583).
+    want = now_numbers(b.c) or {}
+    for i in cards:
+        n = i["content"]["number"]
+        if str(n) in want and i.get("status") != "Now" and i.get("updated"):
+            secs = (now - datetime.datetime.fromisoformat(i["updated"].replace("Z", "+00:00"))).total_seconds()
+            if secs > 120:
+                out.append(f"#{n} named by a task line but in [{i.get('status')}], not Now: {i['title']}")
     for i in cards:
         n = i["content"]["number"]
         if i.get("status") == "Waiting on user" and not open_question(b.c["REPO"], n):
