@@ -44,4 +44,37 @@ python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["shapes"]
 out=$($S "$T/x" line 1 1 2 2 2>&1); rc=$?
 check "B5 shape cap: 501st shape refused" '[ $rc = 2 ]'
 out=$($S "$T/y" new 10 10 >/dev/null; $S "$T/y" text 1 1 'a<b&"c' >/dev/null; cat "$T/y/sketch.svg"); check "X1 svg text is escaped" '[[ "$out" == *"A&lt;B&amp;&quot;C"* ]]'
+# --- send (#618): fake gh (upload) + fake secretary (post) ---
+cat > "$T/gh" <<'G'
+#!/bin/bash
+echo "$*" >> "$LOG/gh.log"; cat > "$LOG/gh.in"
+[ -n "$GH_FAIL" ] && { echo "boom" >&2; exit 1; }
+echo '{"content":{"html_url":"https://github.com/o/priv/blob/main/'"${4#repos/o/priv/contents/}"'"}}'
+G
+cat > "$T/sec" <<'G'
+#!/bin/bash
+[ -n "$SEC_FAIL" ] && { echo "nope" >&2; exit 1; }
+printf '%s\n' "$*" >> "$LOG/sec.log"
+G
+chmod +x "$T/gh" "$T/sec"
+export LOG=$T/log GH=$T/gh SECRETARY=$T/sec SKETCH_REPO=o/priv; mkdir -p "$LOG"
+$S "$T/s2" new 20 20 >/dev/null; $S "$T/s2" rect 2 2 10 10 red fill >/dev/null
+out=$($S "$T/s2" send '#42' 2>&1); rc=$?
+check "S1 send exits 0 and says where" '[ $rc = 0 ] && [[ "$out" == "sent images/sketch-"*".png to #42" ]]'
+check "S2 exactly one comment posted on #42 holding the image URL" '[ "$(grep -c "^say " $LOG/sec.log)" = 1 ] && [[ "$(cat $LOG/sec.log)" == "say #42 "*"https://github.com/o/priv/blob/main/images/sketch-"*".png?raw=true"* ]]'
+check "S3 upload is a PUT to SKETCH_REPO images/ and carries the PNG bytes" '[[ "$(cat $LOG/gh.log)" == "api -X PUT repos/o/priv/contents/images/sketch-"*".png --input -" ]] && [ "$(python3 -I -c "import json,base64,sys; sys.stdout.buffer.write(base64.b64decode(json.load(open(sys.argv[1]))[\"content\"]))" $LOG/gh.in | md5sum)" = "$(md5sum < $T/s2/sketch.png)" ]'
+rm -f "$LOG"/*.log
+out=$($S "$T/s2" send 7 2>&1); rc=$?; check "S4 plain number works too" '[ $rc = 0 ] && [[ "$(cat $LOG/sec.log)" == "say #7 "* ]]'
+rm -f "$LOG"/*.log; rm -f "$T/s2/sketch.png"
+out=$($S "$T/s2" send '#42' 2>&1); rc=$?; check "S5 missing PNG: exit 2, nothing uploaded or posted" '[ $rc = 2 ] && [ ! -e $LOG/gh.log ] && [ ! -e $LOG/sec.log ]'
+echo "not a png" > "$T/s2/sketch.png"
+out=$($S "$T/s2" send '#42' 2>&1); rc=$?; check "S6 non-PNG file: exit 2, nothing sent" '[ $rc = 2 ] && [ ! -e $LOG/gh.log ] && [ ! -e $LOG/sec.log ]'
+$S "$T/s2" show >/dev/null
+for bad in "" "#0" "#x" "1 2" "#4;ls"; do
+  # shellcheck disable=SC2086
+  out=$($S "$T/s2" send $bad 2>&1); rc=$?; check "S7 bad issue arg '$bad': exit 2, nothing sent" '[ $rc = 2 ] && [ ! -e $LOG/gh.log ] && [ ! -e $LOG/sec.log ]'
+done
+out=$(SKETCH_REPO= HOME=$T/nohome $S "$T/s2" send '#42' 2>&1); rc=$?; check "S8 no SKETCH_REPO: exit 2, nothing sent" '[ $rc = 2 ] && [ ! -e $LOG/gh.log ]'
+out=$(GH_FAIL=1 $S "$T/s2" send '#42' 2>&1); rc=$?; check "S9 upload fails: exit 1, nothing posted" '[ $rc = 1 ] && [ ! -e $LOG/sec.log ]'
+out=$(SEC_FAIL=1 $S "$T/s2" send '#42' 2>&1); rc=$?; check "S10 post fails: exit 1 and says so" '[ $rc = 1 ] && [[ "$out" == *"post failed"* ]]'
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

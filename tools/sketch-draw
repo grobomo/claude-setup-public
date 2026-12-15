@@ -9,6 +9,7 @@
   tools/sketch-draw DIR text X Y "WORDS" [COLOR] [SCALE]
   tools/sketch-draw DIR undo                 # drop the last shape
   tools/sketch-draw DIR show                 # redraw, print the PNG path
+  tools/sketch-draw DIR send #N              # post DIR/sketch.png on issue #N (#618)
 
 Every call changes ONE thing, then redraws the WHOLE sketch from the
 shape list (DIR/sketch.json) into DIR/sketch.png and DIR/sketch.svg,
@@ -17,9 +18,21 @@ the next shape. Pure stdlib (no image library on the server).
 COLOR: black red blue green yellow orange purple gray, or #rrggbb.
 Text uses a 5x7 pixel font, upper case only (lower case is shown as
 upper). Limits: canvas 1200x1200, 500 shapes, text 80 chars.
-Exit: 0 ok, 2 usage or bad input (nothing is changed then).
+
+send #N: commits DIR/sketch.png to the private SKETCH_REPO under
+images/ (the same place and way as the comms-app sketch pad and
+pictures, #80 #120; no new storage or token), then posts ONE comment
+on issue #N with the image link through `secretary say`. SKETCH_REPO
+comes from the env or ~/.config/claude-setup/board.env (OWNER/REPO).
+Env for tests: GH (gh), SECRETARY (the secretary tool). The PNG is
+checked first: a missing or non-PNG file, a bad issue number or no
+SKETCH_REPO exits 2 with nothing uploaded and nothing posted. If the
+upload works but the post fails, exit 1 (the upload stays; run send
+again).
+Exit: 0 ok, 2 usage or bad input (nothing is changed then), 1 upload
+or post failed.
 """
-import json, math, os, struct, sys, zlib
+import base64, json, math, os, re, secrets, struct, subprocess, sys, time, zlib
 
 COLORS = {"black": "#111111", "red": "#d22b2b", "blue": "#1f5fd1",
           "green": "#2e8b3a", "yellow": "#e0a800", "orange": "#e07a00",
@@ -188,11 +201,65 @@ def svg(st):
     return "\n".join(o + ["</svg>"]) + "\n"
 
 
+def sketch_repo():
+    r = os.environ.get("SKETCH_REPO", "")
+    if not r:
+        try:
+            for line in open(os.path.expanduser("~/.config/claude-setup/board.env"), encoding="utf-8"):
+                if line.startswith("SKETCH_REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", r):
+        die("SKETCH_REPO not set (env or board.env, OWNER/REPO)")
+    return r
+
+
+def send(d, args):
+    """#618: upload DIR/sketch.png to SKETCH_REPO, say the link on #N."""
+    if len(args) != 1 or not re.fullmatch(r"#?[0-9]+", args[0]) or int(args[0].lstrip("#")) < 1:
+        die("send takes an issue number: send #N")
+    n = args[0].lstrip("#")
+    try:
+        raw = open(os.path.join(d, "sketch.png"), "rb").read()
+    except OSError:
+        die("no sketch.png in " + d + " (draw something first)")
+    if raw[:8] != b"\x89PNG\r\n\x1a\n":
+        die("sketch.png is not a PNG")
+    repo = sketch_repo()
+    gh = os.environ.get("GH", "gh")
+    sec = os.environ.get("SECRETARY") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "secretary")
+    name = "images/sketch-%s-%s.png" % (time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2))
+    body = json.dumps({"message": "sketch from sketch-draw (#618)",
+                       "content": base64.b64encode(raw).decode()})
+    r = subprocess.run([gh, "api", "-X", "PUT", f"repos/{repo}/contents/{name}", "--input", "-"],
+                       input=body, capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        print("sketch-draw: upload failed: " + r.stderr.strip()[:200], file=sys.stderr)
+        sys.exit(1)
+    try:
+        url = json.loads(r.stdout)["content"]["html_url"]
+    except (ValueError, KeyError, TypeError):
+        url = ""
+    if not url.startswith("https://"):
+        print("sketch-draw: upload gave no link", file=sys.stderr)
+        sys.exit(1)
+    r = subprocess.run([sec, "say", "#" + n, f"Sketch:\n\n![sketch]({url}?raw=true)"],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        print("sketch-draw: post failed (image uploaded as %s): %s" % (name, (r.stderr or r.stdout).strip()[:200]),
+              file=sys.stderr)
+        sys.exit(1)
+    print(f"sent {name} to #{n}")
+
+
 def main(argv):
     if len(argv) < 2:
         die("usage: sketch-draw DIR new|line|arrow|rect|circle|text|undo|show ...")
     d, cmd, args = argv[0], argv[1], argv[2:]
     path = os.path.join(d, "sketch.json")
+    if cmd == "send":
+        return send(d, args)
     if cmd == "new":
         if len(args) not in (0, 2):
             die("new takes W H or nothing")
