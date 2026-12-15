@@ -2137,7 +2137,7 @@ def heartbeat_routes(now=None):
 def now_why(n, worker, blocks, routes):
     """#650: why Now card n has no running worker block, or "".
     "WORKER: PR 414 waiting for review" (route state review; "the
-    user's review" when the PR needs the main review), "WORKER: waiting
+    manager's OK" when the PR needs the main review), "WORKER: waiting
     to start" (route running, the worker has no task line on n yet),
     "WORKER: idle since HH:MM" (idle block, no route). A worker busy
     on n: "" (the normal block shows)."""
@@ -2149,7 +2149,7 @@ def now_why(n, worker, blocks, routes):
     if r.get("state") == "review":
         m = re.search(r"(\d+)/?$", str(r.get("pr") or ""))
         return (f"{w}: PR {m.group(1)} " if m else f"{w}: PR ") + (
-            "waiting for the user's review" if r.get("user") else "waiting for review")
+            "waiting for the manager's OK" if r.get("user") else "waiting for review")
     if b and not b["idle"] and re.match(rf"#{n}\b", b["task"]):
         return ""
     if r.get("state") == "running":

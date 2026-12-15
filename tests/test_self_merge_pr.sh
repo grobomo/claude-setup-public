@@ -124,7 +124,7 @@ t "unreadable CI: exit 2" '[ $rc = 2 ] && ! merged'
 reset; echo '[[{"filename":"wiki/x.md"}],[{"filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go 12
 t "protected (page 2): exit 1" '[ $rc = 1 ] && ! merged'
 t "protected: names the path" 'grep -q "protected path: tools/review-worker-pr" <<<"$out"'
-t "protected: PR body hint" 'grep -q "Protected path: needs the user" <<<"$out"'
+t "protected: PR body hint" 'grep -q "Protected path: needs the manager" <<<"$out"'
 t "protected: no review spent" '! reviewed'
 reset; echo '[[{"filename":"tools/x","previous_filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go 12
 t "guard renamed away: exit 1" '[ $rc = 1 ] && ! merged'

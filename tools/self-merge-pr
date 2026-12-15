@@ -48,7 +48,7 @@ OK_BUCKETS = ("pass", "skipping")
 OWNER_RX = r"claude[0-9]+"  # worker accounts (claudeN)
 SAVED_RX = r"\[auto-review\] ([a-z-]+) \(PR ([0-9]+), head ([0-9a-f]{7})\)"
 PROTECTED_HINT = ("Start the PR body with \"Protected path: needs the"
-                  " user's review\" (wiki/howto/self-merge-worker-prs.md).")
+                  " manager's OK\" (decision 0068; wiki/howto/self-merge-worker-prs.md).")
 
 
 class Stop(Exception):
