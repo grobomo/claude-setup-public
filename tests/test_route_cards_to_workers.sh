@@ -147,6 +147,17 @@ chk "A9 stale limit row ignored" '[[ $LOG == *"start claude2 5"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"; n=$(date +%s)
 printf '%s,85,10,0\n%s,,50,0\n' "$n" "$n" >"$T/limits.csv"; r
 chk "A9b empty percent at reset: last good row used (no crash)" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'
+# #542: the user's order (queue-order.json) beats priority
+reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")"
+echo '[5,6]' >"$STATE_DIR/queue-order.json"; r
+chk "Q1 saved order [5,6]: #5 first although #6 has higher priority" '[[ $LOG == *"start claude2 5"* && $LOG != *"start claude2 6"* ]]'
+reset; echo '[7,8]' >"$STATE_DIR/queue-order.json"
+cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")" "$(card 7 Queued 4 "$W")"; r
+chk "Q2 unordered #5 #6 come after ordered #7 (new cards at the bottom)" '[[ $LOG == *"start claude2 7"* ]]'
+reset; echo 'not json' >"$STATE_DIR/queue-order.json"
+cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")"; r
+chk "Q3 unreadable order file: priority order as before" '[[ $LOG == *"start claude2 6"* ]]'
+rm -f "$STATE_DIR/queue-order.json"
 host 200000 0.5; reset; cards "$(card 5 Queued 3 "$W")"; r
 chk "A9c low memory -> no start" '[[ $OUT == *"low on memory (195 MB"* ]] && [ -z "$LOG" ]'
 host 1000000 50; r

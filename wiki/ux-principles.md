@@ -154,6 +154,12 @@ The secretary refuses the same ask on a second issue within 24 h (#420). Generic
 
 Test: two issues with "merge|problem" and different questions: both post. Same question with other PR numbers: the second is refused.
 
+## Reordering by drag: a handle, only where it is allowed (#542)
+
+Make an order the user cares about changeable by hand, with a visible handle (three bars) on each row that may move, not a long-press on the whole row (a row tap already opens the card, and a long press on a phone selects text or scrolls). The handle is at least 44 px and stops page scroll only on itself. Rows that must stay put (Now, Verify, Done, red-dot) have no handle, and the drag cannot leave the group, so the "impossible" drop does not exist. The order is saved on release and the same order drives the work, so what the user sees top to bottom is what happens first (heuristic 2, match between system and the real world; 5, error prevention). A background poll must not redraw the list under the finger.
+
+Test: QO8, QO9 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh): the handle is on Queued rows only, drag stays among Queued rows, a poll is skipped mid-drag.
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

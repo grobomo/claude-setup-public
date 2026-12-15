@@ -934,6 +934,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+import queue_order  # noqa: E402  #542: manual order of Queued cards
 LOGIN = login_gate.LoginGate(
     os.environ.get("LOGIN_SECRET_FILE", ""), os.path.join(STATE, "login-sessions.json"),
     os.environ.get("TOTP_VERIFY") or os.path.join(
@@ -2662,6 +2664,7 @@ def issue_list(fresh=False, done=False):
     st = board(full=True)
     who = now_workers()
     asks, issues = github_lists(fresh)
+    ranks = queue_order.rank(queue_order.load(STATE))  # #542
     rows = []
     for i in issues:
         if "pull_request" in i:
@@ -2678,11 +2681,13 @@ def issue_list(fresh=False, done=False):
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
                      "w": who.get(i["number"], "") if s == "Now" else "",  # #265
                      "k": (group_key(s),  # #244: priority, then new
+                           # #542: the user's order first, only in Queued
+                           queue_order.sort_key(ranks, i["number"]) if s == "Queued" else 0,
                            prio(i.get("labels", []), i), not new),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
-    rows.sort(key=lambda r: (0, r["k"][1]) if r["dot"] else (1,) + r["k"])
+    rows.sort(key=lambda r: (0, r["k"][2]) if r["dot"] else (1,) + r["k"])
     if done:  # #161: closed issues last, newest first, never red
         rows += [{"n": i["number"], "title": i["title"], "status": "Done",
                   "dot": False, "lc": 0, "p": prio(i.get("labels", []), i),
@@ -3103,7 +3108,7 @@ body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-ind
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
-.pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
+.pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}.qh{flex:none;align-self:center;width:44px;min-height:44px;margin:-11px 0 -11px -.4em;padding:0;border:0;background:linear-gradient(var(--muted) 0 2px,transparent 2px 7px,var(--muted) 7px 9px,transparent 9px 14px,var(--muted) 14px 16px) no-repeat center/1.2em 16px;touch-action:none;cursor:grab}li.qdrag{background:var(--tap);box-shadow:0 0 0 2px var(--line)}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}
 .dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
 li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
@@ -3248,7 +3253,7 @@ function grp(h){var li=el("li","grp"),b=el("button","gb");li.dataset.g=h;b.type=
 function folds(){try{var F=JSON.parse(localStorage.getItem("fold")||"[]");return Array.isArray(F)?F:[]}catch(e){return []}}
 // sets header g: hidden when nothing matches, count, fold marker
 function ghd(g,n,f){g.hidden=!n;g.querySelector(".gc").textContent="("+n+")";g.firstChild.setAttribute("aria-expanded",f?"false":"true");if(f)g.dataset.f="1";else delete g.dataset.f}
-function show(d){d=ansfix(d);
+function show(d){if(QDRAG)return;d=ansfix(d);
  // #127 (2026-12-10): red = any unread Claude comment, any column.
  // First load of this rule: cards outside "Needs you" count as read.
  if(!localStorage.getItem("seen2")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem("seen"+i.n,String(i.lc))});localStorage.setItem("seen2","1")}
@@ -3263,10 +3268,32 @@ function show(d){d=ansfix(d);
  // #186: Now cards sit above the pinned block; list copy hidden until a search
  var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));row(i,Nw,0)}row(i,L,pin||nw)});attach();filter()}
 function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(i.w)li.dataset.w=i.w;if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
+ if(T_.id=="list"&&i.status=="Queued"&&!i.dot)li.dataset.q=i.n;// #542: ordered by the user
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  if(i.status=="Verify")li.appendChild(okb(i));else localStorage.removeItem("ok"+i.n);// #160, #164: sent mark ends when it leaves Verify
  if(i.status!="Done")li.appendChild(pinb(i));
+ if(li.dataset.q&&!pc)li.appendChild(qhandle(i,li));
  li.onclick=function(){if(PICK)return p0pick(i.n,li);li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);BACK=[];open_(i.n,i.title)};T_.appendChild(li)}
+// #542: drag to reorder Queued cards. Only a Queued row (not a red-dot
+// one) gets the handle; it moves inside the Queued rows only, so a card
+// can never land among Now, Verify or Done. On drop the whole Queued
+// order (top to bottom) is saved (POST api/queue-order); the router
+// takes cards in that order. Pointer events: mouse and touch alike
+// (touch-action:none on the handle, so the page does not scroll).
+var QDRAG=false;
+function qrows(){return [].slice.call($("list").querySelectorAll("li[data-q]"))}
+function qorder(){return qrows().map(function(r){return +r.dataset.q})}
+function qmove(arr,n,to){var a=arr.filter(function(x){return x!=n});a.splice(Math.max(0,Math.min(to,a.length)),0,n);return a}
+function qhandle(i,li){var b=el("button","qh");b.type="button";b.title="Drag to reorder";b.setAttribute("aria-label","Drag #"+i.n+" to reorder");
+ var before;
+ b.onclick=function(e){e.stopPropagation()};
+ b.onpointerdown=function(e){e.preventDefault();e.stopPropagation();QDRAG=true;before=qorder().join();li.classList.add("qdrag");b.setPointerCapture(e.pointerId)};
+ b.onpointermove=function(e){if(!QDRAG)return;var o=qrows().filter(function(r){return r!=li&&!r.dataset.pc&&!r.hidden}),k=o.find(function(r){var q=r.getBoundingClientRect();return e.clientY<q.top+q.height/2});
+  if(k)k.parentNode.insertBefore(li,k);else if(o.length){var l=o[o.length-1];l.parentNode.insertBefore(li,l.nextSibling)}};
+ function end(save){if(!QDRAG)return;QDRAG=false;li.classList.remove("qdrag");var a=qorder();
+  if(!save||a.join()==before){load(true);return}
+  fetch("api/queue-order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({order:a,token:T})}).then(function(r){if(!r.ok)throw r.status;load(true)}).catch(function(s){ftoast("order not saved ("+s+")");load(true)})}
+ b.onpointerup=function(){end(true)};b.onpointercancel=function(){end(false)};return b}
 // #145: pin button (right side). Saved as a GitHub label by the server.
 function pinsvg(){var N="http://www.w3.org/2000/svg",s=document.createElementNS(N,"svg"),q=document.createElementNS(N,"path");s.setAttribute("viewBox","0 0 16 16");s.setAttribute("aria-hidden","true");q.setAttribute("fill","currentColor");q.setAttribute("d","M10 1l5 5-2 1-3 3 .5 4L9 15l-3-3-4 4-1-1 4-4-3-3 1-1.5 4 .5 3-3z");s.appendChild(q);return s}
 // #160: Verify cards: one tap posts "Good, this can be closed".
@@ -4250,7 +4277,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
-                             "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
+                             "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0", "/api/queue-order",
                              "/api/stop-all", "/api/resume", "/api/stop-one", "/api/resume-one", "/api/browser-tap",
                              "/api/browser-keys", "/api/lookup", "/api/wake", "/api/client-error"):
             return self.out(404, '{"error":"not found"}')
@@ -4438,6 +4465,18 @@ class H(http.server.BaseHTTPRequestHandler):
             if errs:
                 return self.out(502, json.dumps({"error": "; ".join(errs), "p0": p0_view()}))
             return self.out(200, json.dumps({"ok": True, "p0": p0_view()}))
+        if self.path == "/api/queue-order":  # #542: {"order": [N, ...]}
+            # the cards the page shows as Queued (no board entry = Queued too)
+            queued = [r["n"] for r in issue_list() if r["status"] == "Queued" and not r["dot"]]
+            why = queue_order.check(d.get("order"), queued)
+            if why:
+                return self.out(409 if why.startswith("not in") else 400, json.dumps({"error": why}))
+            try:
+                queue_order.save(STATE, d["order"])
+            except OSError as e:
+                return self.out(502, json.dumps({"error": "not saved: %s" % e}))
+            self.audit("queue-order", d["order"][0])
+            return self.out(200, '{"ok":true}')
         if self.path == "/api/pin":  # #145
             num, on = d.get("n"), d.get("on")
             if not isinstance(num, int) or isinstance(num, bool) or not isinstance(on, bool):

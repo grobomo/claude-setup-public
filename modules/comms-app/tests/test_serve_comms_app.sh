@@ -173,7 +173,7 @@ check "PV1 comment picture opens the big view, not GitHub (#201)" 'J=$(curl -s $
 check "PV2 big view: JS owns touch (touch-action none), pinch 0.4x..6x about the fingers (#201)" 'C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$C" == *"justify-content:center;touch-action:none;overflow:hidden}"* && "$J" == *"z.s=Math.min(6,Math.max(.4,g.s*m.d/g.m.d));z.x=m.x-g.cx-z.s*g.px"* ]]'
 check "PV3 big view: one finger pans only when zoomed; tap zoomed = reset, tap 1x = close (#201)" 'J=$(curl -s $U/app.js); [[ "$J" == *"else if(z.s>1){z.x+=dx;z.y+=dy;ap()}"* && "$J" == *"if(mv)return;if(z.s>1){z={s:1,x:0,y:0};ap();return}v.remove()"* ]]'
 check "PV4 big view closes on swipe down at 1x (>120px) or pinch below 0.7x; fades while dragging (#201)" 'J=$(curl -s $U/app.js); [[ "$J" == *"else if(!g){z.y=Math.max(0,z.y+dy);ap()}"* && "$J" == *"if(!g&&(z.s<.7||(z.s<=1&&z.y>120&&!pts().length))){v.remove();return}"* && "$J" == *"v.style.opacity=z.s>1?\"\":String(Math.min(z.s,1-Math.min(.6,Math.max(0,z.y)/400)))"* ]]'
-check "AN1 answered card leaves Needs you at once, held 15 s (#218)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function show(d){d=ansfix(d);"* && "$J" == *"if(!i.dot||!ANS[i.n]||t-ANS[i.n]>15000)return;"* && "$J" == *"dot:false,status:i.status==\"Waiting on user\"?\"Queued\":i.status"* && "$J" == *"if(r.ok){answered(n);"* && "$J" == *"localStorage.setItem(k,\"1\");answered(i.n);load(true)"* ]]'
+check "AN1 answered card leaves Needs you at once, held 15 s (#218)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function show(d){if(QDRAG)return;d=ansfix(d);"* && "$J" == *"if(!i.dot||!ANS[i.n]||t-ANS[i.n]>15000)return;"* && "$J" == *"dot:false,status:i.status==\"Waiting on user\"?\"Queued\":i.status"* && "$J" == *"if(r.ok){answered(n);"* && "$J" == *"localStorage.setItem(k,\"1\");answered(i.n);load(true)"* ]]'
 check "CV3 reply box, Back and Send pinned to the bottom of the issue page (#100)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); [[ "$P" == *"<div id=\"foot\"><div id=\"picprev\" hidden>"*"</div><textarea id=\"text\""* && "$C" == *"#foot{position:sticky;bottom:0"* && "$C" == *"#frow{display:flex"* ]]'
 check "HL1 wiki/sketch/chat links in own row, not in h1 (one line)" 'P=$(curl -s $U/); [[ "$P" == *"</h1><nav id=\"links\"><a id=\"wikilink\" href=\"wiki/\">wiki</a> <a id=\"sketchlink\" href=\"sketch\">sketch</a> <a id=\"chatlink\" href=\"chat\">chat</a></nav>"* && "$P" != *"<h1>Claude todo <a"* ]] && curl -s $U/app.css | grep -q "#links a{"'
 check "TT1 top.js: button shows after scroll, taps to top (#95)" 'J=$(curl -s $U/top.js); [[ "$J" == *"b.id=\"totop\""* && "$J" == *"b.hidden=y<300"* && "$J" == *"scrollTo({top:0,behavior:\"smooth\"})"* && "$J" == *"aria-label"* ]]'
@@ -1639,6 +1639,31 @@ check "CE5 client_errors unit tests pass (#110, tests/test_client_errors.py)" '[
 
 out=$(python3 -I "$(dirname "$0")/test_issue_route.py" 2>&1)
 check "IR1 issue route fetched once, before page.route (#378, tests/test_issue_route.py)" '[ "${out##*failed }" = 0 ]'
+
+# #542: drag to reorder Queued cards. GH_NEW adds #5 (P4) and #6 (no
+# priority), so Queued = #1 (P3), #5, #6; #2 waits on the user.
+QOF=$T/st/queue-order.json; rm -f "$QOF"; touch "$GH_NEW"
+qo() { curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/queue-order; }
+qlist() { curl -s "$U/api/list?fresh=1" | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"]) for i in json.load(sys.stdin) if i[\"status\"]==\"Queued\" and not i[\"dot\"]))"; }
+printf '#1 [Next] a\n#2 [Waiting on user] b\n#5 [Next] c\n#6 [Next] d\n' > "$T/st/board-snapshot.txt"; rm -f "$T/st/status"/*.task
+QB=$(qlist)
+out=$(qo '{"order":[1,5],"token":"wrong"}')
+check "QO1 queue-order, wrong token: 403, nothing stored" '[ "${out##*"$NL"}" = 403 ] && [ ! -e "$QOF" ]'
+out=""; for b in '"order":"1",' '"order":[],' '"order":[1,1],' '"order":[1,"2"],' '"order":[true],' '"order":[0],' ''; do r=$(qo "{$b\"token\":\"$TOK\"}"); out="$out${r##*"$NL"} "; done
+check "QO2 bad order (not a list, empty, twice, text, bool, zero, missing): 400 each, nothing stored" '[ "$out" = "400 400 400 400 400 400 400 " ] && [ ! -e "$QOF" ]'
+r=$(qo "{\"order\":[5,2],\"token\":\"$TOK\"}")
+check "QO3 a card that is not Queued (#2 waits on the user) is refused: 409, nothing stored" '[ "${r##*"$NL"}" = 409 ] && [ ! -e "$QOF" ]'
+r=$(qo "{\"order\":[5,6,1],\"token\":\"$TOK\"}")
+check "QO4 good order [5,6,1]: 200, stored as a JSON list" '[ "${r##*"$NL"}" = 200 ] && [ "$(cat "$QOF")" = "[5, 6, 1]" ]'
+check "QO5 list shows Queued in saved order 5,6,1 (priority order was 6,1,5)" '[ "$(qlist)" = "5,6,1" ] && [ "$QB" = "6,1,5" ]'
+echo "[1]" > "$QOF"
+check "QO6 a card not in the file goes after the ordered ones (new at the bottom): [1] -> 1,6,5" '[ "$(qlist)" = "1,6,5" ]'
+echo 'garbage' > "$QOF"
+check "QO7 unreadable order file: list still works, priority order" '[ "$(qlist)" = "6,1,5" ]'
+rm -f "$QOF" "$GH_NEW"
+J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
+check "QO8 only Queued rows in the list get a drag handle, saved on drop (api/queue-order), no scroll on the handle" '[[ "$J" == *"if(T_.id==\"list\"&&i.status==\"Queued\"&&!i.dot)li.dataset.q=i.n"* && "$J" == *"if(li.dataset.q&&!pc)li.appendChild(qhandle(i,li))"* && "$J" == *"api/queue-order"* && "$C" == *".qh{"*"touch-action:none"* ]]'
+check "QO9 a poll does not redraw the list mid-drag; drag moves only among Queued rows" '[[ "$J" == *"function show(d){if(QDRAG)return;"* && "$J" == *"qrows().filter(function(r){return r!=li&&!r.dataset.pc&&!r.hidden})"* ]]'
 
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

@@ -53,7 +53,8 @@ exits quietly, flock):
 2. If the 5-hour or weekly limit is high, stop here (retry later).
 3. Each worker with no running row and fewer than
    ROUTE_MAX_OPEN_PRS (3) PRs in review gets the top Queued card (board
-   order: priority, pinned, number) that has the label worker-ok
+   order: the user's order from the app (#542), then priority, pinned,
+   number) that has the label worker-ok
    and no route yet. The row (UNIQUE card) is written before the
    worker starts. A card with a merged PR not seen before is not
    started (#333): flag, note, unlabel; re-labelled, it starts.
@@ -178,6 +179,8 @@ import time
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import queue_order  # noqa: E402  #542: the user's order of Queued cards
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "claude-setup")
 LABEL = "worker-ok"
@@ -1408,7 +1411,11 @@ class Router:
         pool = [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
                 and LABEL in x.get("labels", []) and BLOCKED not in x.get("labels", [])
                 and x["number"] not in taken | self.freed]
-        pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
+        # #542: the user's order in the app (top to bottom) comes first;
+        # cards not in it (new ones) follow by priority, as before
+        rk = queue_order.rank(queue_order.load(env("STATE_DIR", STATE)))
+        pool.sort(key=lambda x: (queue_order.sort_key(rk, x["number"]),
+                                 x.get("prio", 3), not x.get("pin"), x["number"]))
         for w in self.workers:
             v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
