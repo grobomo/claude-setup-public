@@ -55,3 +55,32 @@ Sources: [kernel PSI doc](https://docs.kernel.org/accounting/psi.html)
 man page installed). The RHEL 10 grubby chapter (docs.redhat.com,
 "Configuring kernel command-line parameters") was not fetched by
 the worker: check it when reviewing.
+
+## setup-earlyoom.sh (#661, phase D of #636)
+Installs earlyoom, an early user-space OOM killer (decision
+[0073](../../../wiki/decisions/0073-auto-scale-workers.md), review
+[0074](../../../wiki/decisions/0074-review-earlyoom.md)).
+
+- `sh setup-earlyoom.sh status`: `package=yes|no service=... config=ours|package-default|absent`.
+- `install MANAGER_USER [--dry-run]`: installs the pinned package
+  `earlyoom-1.9.0`, saves the package config once, writes
+  `/etc/default/earlyoom` (kill when both memory and swap are low;
+  avoid sshd/systemd; prefer test tools), adds two drop-ins for the
+  manager account (`OOMScoreAdjust=-500` on `user@UID.service`,
+  `MemoryLow=400M` on `user-UID.slice`) and starts the service.
+- `rollback [--dry-run]`: disables the service, removes the package,
+  restores the saved config, removes only drop-ins it wrote.
+- Idempotent, never reboots. The drop-ins reach running manager
+  services after the next reboot.
+- Approval queue: `wiki/queue/661.steps` (pinned sha256 of the
+  script, runs `install`). Editing the script means a new sha256.
+- Test: `sh tests/test_setup_earlyoom.sh` (fake dnf, systemctl, rpm
+  and a fake root dir; no root). Not tested live: needs sudo.
+
+Sources: `man earlyoom` and the unit file from the EPEL rpm (read
+from a downloaded, not installed, package);
+[systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
+(OOMScoreAdjust);
+[systemd.resource-control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html)
+(MemoryLow).
+
