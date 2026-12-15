@@ -5,7 +5,8 @@ Lists, per watched repo, what needs Claude's attention:
   UNANSWERED  open issue whose newest comment is the user's (any age:
               this catches comments the secretary never saw)
   NO-REPLY    open issue by the user with no comment at all
-  STALE       open issue with no activity for STALE_DAYS (3) days
+  STALE       open issue with no activity for STALE_DAYS (3) days,
+              unless its board card is in Parked (parked on purpose, #593)
   AFTER-CLOSE closed issue with a user comment after closing, not yet answered
   OUTSIDER    issues/comments by anyone but the repo OWNER (public repos):
               counted with issue numbers only; their text is never shown,
@@ -15,7 +16,9 @@ Plan: wiki/plans/secretary-multi-repo-and-review.md (part B).
 Usage: github-review-report [REPO ...]   (default: watched repos)
 Watched repos: ~/.config/claude-setup/repos.conf (first word of each
 line), else REPO from ~/.config/claude-setup/board.env.
-Env: GH (gh), STALE_DAYS (3), REVIEW_NOW (ISO time, tests).
+Env: GH (gh), STALE_DAYS (3), REVIEW_NOW (ISO time, tests),
+BOARD_CARDS_CMD (prints `board cards-json`; default: tools/board next to
+this script; a failure just means no card is treated as Parked).
 Exit: 0 report printed (even if empty), 1 a gh call failed.
 Uses the REST API only (GraphQL ran out of quota before).
 """
@@ -31,6 +34,33 @@ OWN_RE = re.compile(r"^(\[(router|L[1-4]\b[^\]]*|[^\]]*claude[^\]]*)\]|Manager:)
 SKIP_LABELS = {"sudo-window", "heartbeat", "server-down"}
 OWN_LABEL = "by-claude"
 CONF = os.path.expanduser("~/.config/claude-setup")
+
+
+def board_repo():
+    r = os.environ.get("REPO")
+    if not r:
+        try:
+            for line in open(os.environ.get("BOARD_CONFIG") or os.path.join(CONF, "board.env"),
+                             encoding="utf-8"):
+                if line.startswith("REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    return r
+
+
+def parked(repo):
+    """#593: numbers of cards in the board column Parked. Only the board's
+    own repo has a board. Best effort: any failure -> empty set."""
+    if repo != board_repo():
+        return set()
+    cmd = os.environ.get("BOARD_CARDS_CMD") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "board") + " cards-json"
+    try:
+        r = subprocess.run(cmd.split(), capture_output=True, text=True, timeout=120)
+        return {int(c["number"]) for c in json.loads(r.stdout) if c.get("status") == "Parked"}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return set()
 
 
 def watched():
@@ -82,7 +112,7 @@ def is_user(x):
 
 
 def report(repo, now, stale_days):
-    lines = []
+    lines, on_hold = [], parked(repo)
     issues = [i for i in api(f"repos/{repo}/issues?state=all&per_page=100")
               if "pull_request" not in i]
     comments, out_n, outsiders = {}, set(), 0
@@ -111,7 +141,7 @@ def report(repo, now, stale_days):
             elif not cs and is_user(i) and OWN_LABEL not in labels:
                 lines.append(f"NO-REPLY    {tag} (opened {i['created_at'][:16]}Z)")
             age = (now - ts(i["updated_at"])).days
-            if age >= stale_days:
+            if age >= stale_days and n not in on_hold:
                 lines.append(f"STALE       {tag} (no activity for {age} days)")
         elif i.get("closed_at"):
             closed = ts(i["closed_at"])

@@ -56,7 +56,8 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     [{number,status,prio,pin,state,labels,agent,updated}]
   board news                        user's new comments + cards new on the board
   board lint                        stale cards (LINT_DAYS, 3), likely duplicates,
-                                    issue state vs column (closed but not Done)
+                                    issue state vs column (closed but not Done),
+                                    Verify cards with no QA watch (#593)
                                     since the last call (then marks them seen)
 
 Claude's own comments start with "[claude]", "[router]" or
@@ -579,6 +580,11 @@ class Board:
         snapshot_set(number, name, it.get("title"), it)
         if name != "Verify":
             qa_set(number, None)  # watch over (Done) or a problem (Next)
+        elif not any(r[0] == str(number) for r in qa_rows()):
+            # #593: a plain `board move N Verify` left no watch row, so
+            # qa-close never saw the card (15 sat for days). Same default
+            # as `verify`; `verify` then replaces the row with its note.
+            qa_set(number, (int(time.time() + qa_hours() * 3600), ""))
 
     def post_test_steps(self, number, steps):
         """#396: post the How-to-test block through the secretary (it queues
@@ -1061,7 +1067,8 @@ def lint(b, days=None, now=None):
     """Board hygiene (plan step 5): open cards in Now/Waiting untouched
     for LINT_DAYS (3) days, pairs of open cards with near-equal titles, and
     cards whose issue state does not match the column (closed outside Done,
-    open in Done: e.g. closed or reopened in the GitHub app)."""
+    open in Done: e.g. closed or reopened in the GitHub app), and open cards
+    in Verify with no QA watch row (#593: qa-close never closes them)."""
     import datetime
     import difflib
     days = days if days is not None else int(os.environ.get("LINT_DAYS", "3"))
@@ -1077,6 +1084,9 @@ def lint(b, days=None, now=None):
         n = i["content"]["number"]
         if i.get("status") == "Waiting on user" and not open_question(b.c["REPO"], n):
             out.append(f"#{n} in [Waiting on user] but asks nothing open: {i['title']}")
+        if i.get("status") == "Verify" and i.get("state") == "OPEN" \
+                and not any(r[0] == str(n) for r in qa_rows()):
+            out.append(f"#{n} in [Verify] with no QA watch: {i['title']}")
         # #141: Queued cards wait by design (ordered by priority): not stale.
         if i.get("status") not in ("Now", "Waiting on user") or not i.get("updated"):
             continue

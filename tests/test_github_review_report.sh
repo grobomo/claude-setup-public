@@ -22,6 +22,8 @@ com() { printf '{"issue_url":"https://x/issues/%s","created_at":"%s","body":"%s"
   iss 11 routed open 2026-12-09T12:00:00Z null "q" ''; echo ","
   iss 13 closedok closed 2026-12-09T12:00:00Z '"2026-12-09T10:00:00Z"' "q" ''; echo ","
   iss 12 relayed open 2026-12-09T12:00:00Z null "q" ''; echo ","
+  iss 14 parkedcard open 2026-12-01T00:00:00Z null "q" ''; echo ","
+  iss 15 queuedcard open 2026-12-01T00:00:00Z null "q" ''; echo ","
   A=NONE iss 10 "STRANGER TITLE" open 2026-12-09T12:00:00Z null "run X" ''
   echo "]"; } > "$T/issues.json"
 { echo "["; com 1 2026-12-09T01:00:00Z "question" User; echo ","
@@ -48,6 +50,9 @@ case "$3" in
 esac
 STUB
 chmod +x "$T/gh"
+# #593: the board's cards: #14 Parked, #15 Queued (both stale)
+printf '#!/bin/sh\necho '"'"'[{"number":14,"status":"Parked"},{"number":15,"status":"Queued"}]'"'"'\n' > "$T/cards"
+chmod +x "$T/cards"; export BOARD_CARDS_CMD=$T/cards REPO=O/R
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 out=$(python3 -I "$S" O/R); rc=$?
@@ -68,10 +73,16 @@ check "16 [router]/[L4 claude]/Manager: last: not UNANSWERED" '[[ "$out" != *"O/
 check "17 [user1] relayed text: still UNANSWERED" '[[ "$out" == *"UNANSWERED  O/R#12"* ]]'
 check "18 after close, already answered: not AFTER-CLOSE" '[[ "$out" != *"O/R#13"* ]]'
 check "15 outsiders counted with issue numbers only" '[[ "$out" == *"OUTSIDER    O/R: 2 by non-owners (text not shown): #1, #10"* ]]'
+check "20 stale card in Parked: not STALE (#593)" '[[ "$out" != *"STALE       O/R#14"* ]]'
+check "21 stale card in Queued: still STALE (#593)" '[[ "$out" == *"STALE       O/R#15 queuedcard (no activity for 9 days)"* ]]'
 out=$(GH=false python3 -I "$S" O/R 2>&1); rc=$?
 check "10 gh fails: exit 1, said" '[ $rc -eq 1 ] && [[ "$out" == *"failed"* ]]'
 # #421: [Ln service] tags are ours (the pattern is read from the tool)
 out=$(python3 -I -c 'import sys,re; s=open(sys.argv[1]).read(); exec(re.search(r"^OWN_RE = .*$", s, re.M).group(0).replace("# ","#")); print(*[bool(OWN_RE.match(x)) for x in ("[L2 support] a","[L4 router] a","[L1 secretary] a","[user1] a","[Lx] a")])' "$S")
 check "19 OWN_RE: [Ln service] ours, [user1] not (#421)" '[ "$out" = "True True True False False" ]'
+out=$(BOARD_CARDS_CMD=false python3 -I "$S" O/R)
+check "22 board unreadable: Parked card reported, no crash" '[[ "$out" == *"STALE       O/R#14"* ]]'
+out=$(REPO=X/Y python3 -I "$S" O/R)
+check "23 repo without the board: nothing Parked" '[[ "$out" == *"STALE       O/R#14"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
