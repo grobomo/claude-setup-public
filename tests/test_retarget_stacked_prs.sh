@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # checks are eval strings
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
 # Tests for tools/retarget-stacked-prs (#516): fake gh and secretary,
 # a REAL local bare repo as origin and a clone as the manager's tree.
 # PR 20 (claude3/520-top) is stacked on PR 10 (claude2/510-base).
