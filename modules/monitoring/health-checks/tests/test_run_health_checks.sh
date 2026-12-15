@@ -26,6 +26,9 @@ def script(name, body):
 script("flaky.sh", 'echo "flaky says $(cat %s/res)"; [ "$(cat %s/res)" = ok ]' % (t, t))
 script("okay.sh", "echo fine")
 script("hang.sh", "sleep 30 & wait")
+# #532: a background child, its pid saved, so a test can see it die
+script("slow.sh", "sleep 5 & echo $! > %s/slowpid; wait" % t)
+script("args.sh", 'echo "args: $*"')
 open(t + "/res", "w").write("ok")
 cards = os.path.join(t, "cards")
 open(t + "/card", "w").write('#!/bin/sh\n[ ! -e %s/cardfail ] || exit 1\n'
@@ -113,7 +116,7 @@ check("6 on-fail log: FAIL in the journal, no card",
 os.remove(STATE); conf("hang 1m log - hang.sh\n")
 t0 = time.time(); rc, out = run(5, timeout="2"); took = time.time() - t0
 check("7 hung check: killed at the timeout, marked failed",
-      took < 10 and "hang: FAIL: timeout after 2.0 s" in out, (round(took, 1), out))
+      took < 10 and "hang: FAIL: timed out after 2 s" in out, (round(took, 1), out))
 
 # 8 lock: a run still going -> this minute is skipped.
 conf("okay 1m log - okay.sh\n")
@@ -416,6 +419,48 @@ sec = svc.split("[Service]", 1)[-1].split("\n[", 1)[0].splitlines()
 want = "Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
 check("29 unit [Service] has the PATH line with ~/.local/bin, once",
       "[Service]" in svc and sec.count(want) == 1, sec)
+
+# 24-26 per-check timeout (#532): TIMEOUT=N in ARGS.
+def listing(env_timeout=None):
+    env = dict(os.environ, HEALTH_CONF=m + "/checks.conf")
+    env.pop("HEALTH_TIMEOUT", None)
+    if env_timeout:
+        env["HEALTH_TIMEOUT"] = env_timeout
+    p = subprocess.run([sys.executable, "-I", R, "--list"], env=env,
+                       capture_output=True, text=True, timeout=60)
+    return p.returncode, p.stdout + p.stderr
+if os.path.exists(STATE): os.remove(STATE)
+conf("slow 1m log - slow.sh TIMEOUT=2\n")
+t0 = time.time(); rc, out = run(5, timeout="20"); took = time.time() - t0
+pid = int(open(t + "/slowpid").read())
+def alive(pid):  # a zombie waiting to be reaped counts as dead
+    try:
+        return open(f"/proc/{pid}/stat").read().split(") ")[1][0] != "Z"
+    except OSError:
+        return False
+for _ in range(20):  # the reaper may need a moment
+    if not alive(pid): break
+    time.sleep(0.1)
+check("24a TIMEOUT=2, sleeps 5 (env default 20): 'timed out after 2 s'",
+      took < 4.5 and "slow: FAIL: timed out after 2 s" in out, (round(took, 1), out))
+check("24b the whole group is killed: the background sleep is gone",
+      not alive(pid), pid)
+conf("plain 1m log - okay.sh\nlong 1m log - args.sh a TIMEOUT=300 b\n")
+rc, out = listing()
+check("25a no TIMEOUT, no HEALTH_TIMEOUT: default 20 s; TIMEOUT=300 kept",
+      rc == 0 and re.search(r"plain .* timeout 20 s", out)
+      and re.search(r"long .* timeout 300 s", out), out)
+rc, out = run(9)
+check("25b TIMEOUT= is not passed to the script, other args are",
+      "long: ok: args: a b" in out, out)
+conf("t0 1m log - okay.sh TIMEOUT=0\nt1 1m log - okay.sh TIMEOUT=901\n"
+     "t2 1m log - okay.sh TIMEOUT=abc\nt3 1m log - okay.sh TIMEOUT=2.5\n"
+     "t4 1m log - okay.sh TIMEOUT=\nt5 1m log - okay.sh TIMEOUT=5 TIMEOUT=6\n"
+     "t6 1m log - okay.sh TIMEOUT=007\nok 1m log - okay.sh TIMEOUT=900\n")
+rc, out = listing()
+check("26 bad TIMEOUT values: 7 refused with reasons in --list, exit 2, 900 ok",
+      rc == 2 and out.count("bad TIMEOUT") == 6 and "TIMEOUT given twice" in out
+      and out.count("(skipped)") == 7 and re.search(r"ok .* timeout 900 s", out), out)
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY

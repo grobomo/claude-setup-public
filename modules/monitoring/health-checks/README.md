@@ -3,6 +3,9 @@
 One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki/plans/health-checks.md)). `checks.conf` lists each check, how often it runs and what a failure does. `run-health-checks.timer` fires every minute and runs only the checks that are due. A check that starts failing opens one P1 card on the board (`tools/board add Queued ... --label P1`); it opens no more cards until it has passed once.
 
 
+## Timeout per check (#532)
+Each check may run 20 s; then the runner kills its whole process group (so a background child cannot keep it alive) and the check fails with "timed out after N s". A slower check sets its own limit with a `TIMEOUT=SECONDS` token among its ARGS, e.g. `app-pages 6h card - SCRIPT TIMEOUT=300`. The runner takes the token out; the script never sees it. Whole seconds, 1 to 900; any other value (0, 901, 2.5, twice) makes the line a manifest error: `--list` names it and the line is skipped. `--list` shows each check's timeout. Checks run one after another, and a run that is still going makes the next minute skip, so a long timeout delays the other checks; the unit's outer stop (`TimeoutStartSec=30min`) sits above the 900 s maximum.
+
 ## Auto-repair (#245)
 The `FIX` column (`-`, `restart-unit:UNIT` or `restart-app:UNIT`) lets a failed check repair itself before anyone is told. The runner runs `systemctl --user reset-failed UNIT` and `restart UNIT`, waits 30 s and runs the check again (a second try if needed). Fixed -> one closed card "health: NAME fixed by restart" (a record on GitHub, nobody paged). Still failing -> the normal P1 card, which says what was tried.
 
@@ -35,7 +38,7 @@ Each auto-fix run (fixed or not) gets an id `CHECK-YYYYMMDD-HHMM` (UTC), saved i
 - `status-now`, every 3h (#522): the board's Now column matches the Claudes' fresh task lines (same rule as `board sync-now`, #219). Fails naming each mismatch: a task line's `#N` not in Now (Verify and Done are fine, #380), or a Now card with no fresh task line for 1800 s (grace for the up-to-15-min sync lag). Board unreadable: skipped, not failed. Test: `sh tests/test_check_status_now.sh`.
 
 - `app-pages`, every 6h (#528), built but OFF (commented out in `checks.conf`): `take-app-page-shots.py` saves a 390x844 PNG of each todo app page (Playwright + Chrome, as the #513 CI screenshots), then `claude -p` with Haiku and read-only tools (the `stage()` sandbox of daily-reflection) answers one line: `OK` or `BROKEN: PAGE: REASON`. BROKEN, no reply, an unclear reply or no screenshots fail with that line; STOP-ALL skips it. Cost: the session log in `~/.claude/projects` (read by the usage report) plus a line in `~/.local/state/claude-setup/health-checks/costs.log`. URL: `APP_PAGES_URL` in the runner's environment. Test (fake claude, no model call): `sh tests/test_check_app_pages.sh`.
-  Before turning it on: (1) the runner needs a per-check timeout (one Haiku call with images takes longer than the 20 s `HEALTH_TIMEOUT`); (2) Playwright and Chrome on the server (not installed; a rule 6 review first, CI pins `playwright==1.65.3` by hash); (3) a way past the app's TOTP login (`login_gate.py`), or point it at a throwaway copy of the app with sample data.
+  Before turning it on: (1) done (#532): one Haiku call with images takes longer than the default 20 s, so the line carries `TIMEOUT=300`; (2) Playwright and Chrome on the server (not installed; a rule 6 review first, CI pins `playwright==1.65.3` by hash); (3) a way past the app's TOTP login (`login_gate.py`), or point it at a throwaway copy of the app with sample data.
 
 Later PRs (see the plan): checks that use the FIX column.
 
