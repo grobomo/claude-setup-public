@@ -19,6 +19,7 @@ Guards (each has a test): UNIT is a `.service` file in `modules/` and not on the
 - `disk-memory`, every 15m: / and home at most 90% full, RAM at most 90% used.
 - `cpu-load`, every 15m: 15-minute load at most 2 per CPU.
 - `vpn-snapshot`, every 1h: the WireGuard handshake snapshot (read by the VPN login alert) is under 10 min old.
+- `timers-overdue`, every 15m (#520): each user timer from `modules/` last ran at most 2x its period ago (period from the unit file's `OnUnitActiveSec` or `OnCalendar`; 300 s floor). Never-run, disabled and not-judgeable timers are skipped and named in the output. Test: `sh tests/test_check_timers_overdue.sh`.
 
 Later PRs (see the plan): status line vs Now (3h), app pages via Haiku (6h), checks that use the FIX column.
 
