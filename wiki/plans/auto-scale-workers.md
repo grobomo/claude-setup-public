@@ -125,3 +125,23 @@ E. App: show "waiting for RAM" on the board.
 1. Is 2.4 GB the permanent size, or will the server grow?
 2. Accept earlyoom (EPEL) as a new third-party part?
 3. Reconcile with the #636 "Plan:" comment (not readable here).
+
+## CPU signal for the admission gate (#622, doc only)
+Memory is not the only limit: on 2 CPUs, three busy workers
+plus a test suite kept the 15-min load near 2x the CPUs
+(card #622). Add a second test to Part 1:
+
+Do not start a worker while `loadavg / ncpu > MAX_LOAD_PER_CPU`
+(default 1.5; setting in the router config).
+- Read the 5-min value (field 2 of /proc/loadavg, man 5 proc).
+  The 1-min value flaps on every build; the 15-min value
+  reacts too late and is what the health check uses.
+- ncpu from `nproc`. Log the numbers with the decision
+  ("waiting for CPU: 3.4 > 3.0").
+- Same hysteresis as memory: a running worker is never
+  stopped by this gate.
+- The limit 1.5 is below the health check's 2.0, so the gate
+  acts before `cpu-load` fails.
+- Workers' own tests are reduced by `run-local-tests`
+  (nice 10 and one runner at a time).
+- The gate itself is a separate card (phase C).

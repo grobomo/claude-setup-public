@@ -57,4 +57,21 @@ printf 'a/\tcat >/dev/null\n' > "$T/conf4"
 r_open() { timeout 10 "$RT" "$@" >"$T/o" 2>&1 < <(sleep 30); rc=$?; }  # stdin held open
 LOCAL_TESTS_CONF=$T/conf4 r_open a/f
 check "T15 suite reading stdin finishes (stdin is /dev/null)" '[ $rc = 0 ] && grep -q "^ok   cat" "$T/o"'
+# T16-T18 (#622): runs niced; one runner at a time; a stuck lock times out
+export RUN_LOCAL_TESTS_LOCK=$T/lock
+printf 'a/\tps -o ni= -p $$ > %s/ni\n' "$T" > "$T/conf5"
+LOCAL_TESTS_CONF=$T/conf5 RUN_LOCAL_TESTS_NICE=7 r a/f
+check "T16 suite runs at the set nice value" '[ "$(tr -d " " < "$T/ni")" = 7 ]'
+LOCAL_TESTS_CONF=$T/conf5 r a/f
+check "T16b default adds nice 10" '[ "$(tr -d " " < "$T/ni")" = $(( $(nice) + 10 )) ]'
+printf 'a/\tsleep 3; echo first >> %s/order\n' "$T" > "$T/conf6"
+printf 'b/\techo second >> %s/order\n' "$T" > "$T/conf7"
+rm -f "$T/order"
+LOCAL_TESTS_CONF=$T/conf6 "$RT" a/f >/dev/null 2>&1 & sleep 0.5
+LOCAL_TESTS_CONF=$T/conf7 "$RT" b/f >/dev/null 2>&1; wait
+check "T17 second runner waits for the first" '[ "$(paste -sd, "$T/order")" = first,second ]'
+exec 9>"$T/lock"; flock -n 9
+S=$(date +%s); LOCAL_TESTS_CONF=$T/conf7 RUN_LOCAL_TESTS_WAIT=2 r b/f; E=$(date +%s)
+check "T18 stuck lock: waits the limit, then runs anyway" '[ $rc = 0 ] && [ $((E-S)) -ge 2 ] && [ $((E-S)) -lt 10 ]'
+exec 9>&-
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
