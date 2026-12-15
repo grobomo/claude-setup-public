@@ -1,0 +1,5 @@
+# run-timer-job allow-list (#537). One timer name per line, e.g.
+# some-job.timer. Shipped EMPTY: the manager adds a job here once
+# starting it late is known to be safe. Jobs that post to GitHub, back
+# up, or touch gsu run are refused even when listed (JOB_DENY
+# in run-health-checks.py).

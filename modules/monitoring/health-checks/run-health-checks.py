@@ -8,7 +8,8 @@ wiki/plans/health-checks.md.
 Manifest line:  NAME  EVERY  ON-FAIL  FIX  SCRIPT [ARG ...]
   EVERY    Nm or Nh (e.g. 15m, 1h, 3h, 6h)
   ON-FAIL  card (open one P1 card per failure) or log (journal only)
-  FIX      - (none), restart-unit:UNIT (#245) or restart-app:UNIT (#530)
+  FIX      - (none), restart-unit:UNIT (#245), restart-app:UNIT (#530)
+           or run-timer-job (#537)
   SCRIPT   a file in checks/ (no "/", no shell); exit 0 = ok, else
            fail; its first output line is the short reason.
   ARG      passed to SCRIPT, except TIMEOUT=SECONDS (#532): the
@@ -54,6 +55,15 @@ is active and the check failed, restarts once (no reset-failed), at
 most FIX_MAX times per 24 h. Same guards otherwise (allow-list, deny
 list, no ship). Cap reached -> no restart, the P1 card says so.
 
+run-timer-job (#537, no UNIT): FIX for check timers-overdue. Starts
+(systemctl --user start --no-block) the service of each overdue timer
+in the check's output, once, only if the timer is listed in
+timer-jobs.allow (shipped EMPTY), is in modules/, is not on DENY or
+JOB_DENY (jobs that post to GitHub, back up, or touch gsu run),
+its service is not active/activating, no ship runs, and under 3 starts
+per check per 24 h. It never counts as fixed: the P1 card still opens
+and says what was started; the next check run closes the loop.
+
 RCA after every fix (#523): each auto-fix run gets an id
 CHECK-YYYYMMDD-HHMM (UTC), saved in health.json under the check
 ("fix_ids"), and queues a secretary item "write RCA for auto-fix ID"
@@ -81,23 +91,30 @@ DENY = re.compile(r"sudo|firewall|hardening|lock|claude-work|claude-wake|"
 TIMEOUT = re.compile(r"TIMEOUT=(.*)")
 TIMEOUT_MAX = 900  # s; above that a check belongs in its own unit (#532)
 FIX_MAX = 3  # repair tries per check per rolling window (#245, #530)
-FIX_WINDOW = {"restart-unit": 3600, "restart-app": 86400}
+FIX_WINDOW = {"restart-unit": 3600, "restart-app": 86400, "run-timer-job": 86400}
+# run-timer-job (#537): never start a job that posts to GitHub, backs up
+# or touches gsu run, even if someone lists it in timer-jobs.allow.
+JOB_DENY = re.compile(r"post-|review|secretary|github|backup|snapshot|"
+                      r"save-personal|leak-scan|fingerprints|token-inventory|"
+                      r"usage-report|reflection|process-note|deploy|"
+                      r"claude-work|claude-wake|office-watchdog|check-manager")
+OVERDUE = re.compile(r"([A-Za-z0-9][A-Za-z0-9@._-]*\.timer) last ran")
 RCA_KEEP = 30 * 86400  # keep auto-fix ids this long in health.json (#523)
 
 
-def module_units():
+def module_units(ext=".service"):
     """Unit file names shipped in modules/ (the restart allow-list)."""
     top = os.environ.get("HEALTH_UNITS_DIR") or os.path.join(ROOT, "modules")
-    return {f for _, _, fs in os.walk(top) for f in fs if f.endswith(".service")}
+    return {f for _, _, fs in os.walk(top) for f in fs if f.endswith(ext)}
 
 
 def fix_error(fix, units):
     """'' if FIX is allowed, else why not (checked at load)."""
-    if fix == "-":
+    if fix in ("-", "run-timer-job"):
         return ""
     action, _, unit = fix.partition(":")
     if action not in ("restart-unit", "restart-app"):
-        return "bad FIX (- or restart-unit:UNIT or restart-app:UNIT)"
+        return "bad FIX (- or restart-unit:UNIT, restart-app:UNIT, run-timer-job)"
     if not UNIT.fullmatch(unit) or unit not in units:
         return "FIX unit is not a .service file in modules/"
     if DENY.search(unit):
@@ -271,10 +288,75 @@ def queue_rca(c, fid, fixed, note):
     return False
 
 
+def job_allowed():
+    """#537: timer names listed in timer-jobs.allow (HEALTH_JOBS_ALLOW),
+    one per line, # comments. Missing file = empty = nothing allowed."""
+    path = os.environ.get("HEALTH_JOBS_ALLOW") or os.path.join(HERE, "timer-jobs.allow")
+    try:
+        lines = open(path).read().splitlines()
+    except OSError:
+        return set()
+    return {l.split("#")[0].strip() for l in lines if l.split("#")[0].strip()}
+
+
+def run_timer_jobs(c, st, now):
+    """#537: start the service of each overdue timer named in the failed
+    check's text, once, if: listed in timer-jobs.allow, shipped in
+    modules/, not on a deny list, service not active or activating,
+    no ship running, under the cap (3 per check per 24 h). Returns a
+    note for the card. Never "fixed": the next check run decides."""
+    tries = [t for t in st.get("fixes", []) if t > now - FIX_WINDOW["run-timer-job"]]
+    st["fixes"] = tries
+    jobs = sorted(set(OVERDUE.findall(st.get("text", ""))))
+    if not jobs:
+        return "auto-fix: no overdue timer named in the check output"
+    allow, timers, services = job_allowed(), module_units(".timer"), module_units()
+    sysctl = shlex.split(os.environ.get("HEALTH_SYSTEMCTL") or "systemctl")
+    started, skipped = [], []
+    for timer in jobs:
+        service = timer[:-len(".timer")] + ".service"
+        if timer not in allow:
+            skipped.append(f"{timer} not in allow-list")
+        elif timer not in timers or service not in services:
+            skipped.append(f"{timer} not a module timer")
+        elif DENY.search(timer) or JOB_DENY.search(timer):
+            skipped.append(f"{timer} on the deny list")
+        elif len(tries) >= FIX_MAX:
+            skipped.append(f"{timer} paused: {FIX_MAX} tries in the last 24 hours")
+        elif ship_running():
+            skipped.append(f"{timer} waits: a ship is running")
+        else:
+            try:
+                state = subprocess.run(sysctl + ["--user", "show", "-p", "ActiveState",
+                                                 "--value", service], capture_output=True,
+                                       text=True, timeout=30).stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                skipped.append(f"{timer} cannot read state")
+                continue
+            if state in ("active", "activating", "reloading", ""):
+                skipped.append(f"{service} is {state or 'unknown'}")
+                continue
+            tries.append(now)
+            if "new_fix" not in st:
+                record_fix(c, st, now)
+            print(f"{c['name']}: auto-fix: start {service}")
+            try:
+                # --no-block: a long job must not hold the runner
+                subprocess.run(sysctl + ["--user", "start", "--no-block", service],
+                               capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+                started.append(service)
+            except (OSError, subprocess.TimeoutExpired):
+                skipped.append(f"{service} start failed")
+    note = "auto-fix: started " + (", ".join(started) or "nothing")
+    return note + (" (skipped: " + "; ".join(skipped) + ")" if skipped else "")
+
+
 def repair(c, st, now):
     """Try the check's FIX (at most 2 tries). Returns (fixed, note):
     note says what was done or why nothing was, for the card."""
     action, _, unit = c["fix"].partition(":")
+    if action == "run-timer-job":
+        return False, run_timer_jobs(c, st, now)
     app = action == "restart-app"  # #530: unit active, port dead
     window = FIX_WINDOW[action]
     span = "24 hours" if app else "hour"
