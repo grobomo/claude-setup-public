@@ -1,4 +1,4 @@
-# 517: a run-once-per-period guard needs its own mutant
+# Lesson: a run-once-per-period guard needs its own mutant (#517)
 
 Lesson: for a timer wrapper that must act once per ISO week, the
 state file is written only after success. A failed draft does not
