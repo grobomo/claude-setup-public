@@ -1,7 +1,9 @@
 # THROWAWAY spike (#453, plan #450 phase 4). Delete after reading
 # the result. Question: does ONE approval of the "fleet" environment
 # cover two jobs of the same run that both use it? GitHub's docs do
-# not say. Jobs only print text: no secrets are used, nothing is
+# not say. Spike 1 (parallel jobs): one tap. Spike 2 (this file):
+# job-b waits for job-a, like the batch's max-parallel: 1 matrix.
+# Does job-b ask again? Jobs only print text: no secrets are used, nothing is
 # deployed. Start it, count the approval prompts, report the number.
 name: spike-fleet-approval
 on:
@@ -17,6 +19,7 @@ jobs:
     steps:
       - run: echo "job-a ran (no-op)"
   job-b:
+    needs: job-a
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 2

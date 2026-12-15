@@ -10,9 +10,11 @@ Part of the approval queue (plan #450, PR 245, phase 4).
 5. Empty the file in a follow-up PR.
 
 ## Spike: does one tap cover all jobs?
-Throwaway workflow `spike-fleet-approval.yml` (2 no-op jobs on `fleet`). GitHub's docs do not say. Result: pending (the manager routes the run, the user counts the prompts). If it takes one tap per job, the fallback is one job that loops over the requests. After the result, delete the spike workflow.
+Throwaway workflow `spike-fleet-approval.yml` (2 no-op jobs on `fleet`). GitHub's docs do not say. Spike 1 (2026-12-14, 2 jobs waiting at the same time): one tap covered both (approvals API: 1 record for fleet,fleet; both started 02:04:16 UTC).
+
+Spike 2 (pending): the batch runs its jobs one after another (`max-parallel: 1`, and `sign` needs `deploy`), so a later job reaches the gate after the tap. Spike 2 makes job-b wait for job-a. If job-b asks again, the batch costs one tap per request; the fix is then to start all jobs together or one job that loops over the requests. After the result, delete the spike workflow.
 
 Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments
 
 ## Status of the workflow files
-Worker tokens cannot push `.github/workflows` (worker-notes). The YAML (batch, spike, and the `workflow_call` edits to deploy-fleet and sign-log-cert) is in the PR body for the manager to apply.
+On main since PR 253 (the manager applied them; worker tokens cannot push `.github/workflows`).
