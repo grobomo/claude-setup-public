@@ -6,6 +6,8 @@ Type=oneshot
 # TOKEN_ALERT_TARGET=OWNER/REPO#N (user-specific, not in the repo)
 EnvironmentFile=%h/.config/claude-setup/token-inventory.env
 Environment=GH=%h/.local/bin/gh
+# The script finds claude with shutil.which; it lives in ~/.local/bin (#535).
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Exit 1 means "problems found" (already posted), not a failed unit.
 SuccessExitStatus=1
 ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/token-inventory/check-token-inventory.py --post ${TOKEN_ALERT_TARGET}
