@@ -11,6 +11,9 @@
 # #417: no #N ("Self-review")? board ensure finds or
 # opens the card with that title, and the line becomes
 # "#N Self-review": no work without a Now card.
+# #568: no leading #N but exactly one #N later ("P0 #450:
+# x")? That is the card: the line becomes "#450 P0 #450:
+# x", no ensure (a new card per rewording made twins).
 # #487: -h/--help prints this header; any other
 # argument starting with "-" is an error (exit 2).
 # Neither writes the status or calls the board.
@@ -27,7 +30,9 @@ T=$*
 T=${T#"${T%%[! ]*}"}  # leading blanks: "  #5 x" has a number
 case $T in
   ""|"#"*) ;;
-  *) N=$([ -n "$B" ] && "$B" ensure "$T") &&
+  *) N=$(printf '%s\n' "$T" | grep -o '#[0-9][0-9]*' | sort -u)
+     [ "$(printf '%s\n' "$N" | wc -l)" = 1 ] && N=${N#"#"} || N=
+     [ -n "$N" ] || N=$([ -n "$B" ] && "$B" ensure "$T")
      case $N in *[!0-9]*|"") ;; *) T="#$N $T" ;; esac ;;
 esac
 python3 -I "$D/$M/record-claude-status.py" --task "$T" || exit

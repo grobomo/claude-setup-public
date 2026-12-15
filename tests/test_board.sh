@@ -68,7 +68,7 @@ elif a[:2] == ["label", "create"] and a[2] != "by-claude":  # #456
 elif a[:2] == ["issue", "create"]:
     miss = [x for k, x in enumerate(a) if k and a[k-1] == "--label" and x.startswith("p0-of-") and x[6:].isdigit() and x not in st.get("labels", [])]
     if miss: print("could not add label: '%s' not found" % miss[0], file=sys.stderr); sys.exit(1)
-    n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN",
+    n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN", "body": arg("--body"),
         "labels": [a[k + 1] for k, x in enumerate(a) if x == "--label"]}  # #423
     out = "https://github.com/OWNER/REPO/issues/" + n
 elif a[:2] == ["issue", "edit"] and "--add-label" in a:  # #410
@@ -517,6 +517,24 @@ n3=$($B ensure "Deep GitHub review" 2>&1)
 check "E4 closed card: ensure opens a new one" '[ "$n3" = $((n1 + 1)) ]'
 out=$($B ensure "" 2>&1); rc=$?
 check "E5 ensure empty title: usage, exit 2" '[ $rc -eq 2 ]'
+# #568: a twin card board ensure made from a reworded task line
+# (stub body, by-claude, only Claude's comments) may close; a card
+# the user commented on, or with a real body, still may not.
+ns=$($B ensure "Twin of a reworded line" 2>&1)
+icomment "$ns" "[claude] Status: working."
+out=$($B move "$ns" Done 2>&1); rc=$?
+check "S1 #568 unused ensure stub: Done closes it" '[ $rc -eq 0 ] && [ "$out" = "#$ns -> Done" ] && [ "$(state "$ns")" = CLOSED ]'
+ns=$($B ensure "Twin the user answered" 2>&1)
+icomment "$ns" "Keep this one please"
+out=$($B move "$ns" Done 2>&1); rc=$?
+check "S2 #568 stub with a user comment: refused, open" '[ $rc -ne 0 ] && [ "$(state "$ns")" = OPEN ] && [[ "$out" == *"is open: use"* ]]'
+nr=$($B add Queued "Real card" "Build the thing" 2>&1); nr=${nr#*#}; nr=${nr%% *}
+out=$($B move "$nr" Done 2>&1); rc=$?
+check "S3 #568 by-claude card with a real body: refused" '[ $rc -ne 0 ] && [ "$(state "$nr")" = OPEN ]'
+ns=$($B ensure "Stub the user took over" 2>&1)
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"][sys.argv[2]]["labels"]=[]; json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$ns"
+out=$($B move "$ns" Done 2>&1); rc=$?
+check "S4 #568 stub body without by-claude: refused" '[ $rc -ne 0 ] && [ "$(state "$ns")" = OPEN ]'
 # #455: Pending approval (plan 450): no open question needed, lint
 # never flags it (not "asks nothing", not stale), news does not move it.
 np=$($B ensure "Install TOTP helper" 2>&1)

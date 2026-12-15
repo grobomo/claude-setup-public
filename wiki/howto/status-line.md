@@ -30,6 +30,15 @@ claude: #132 building status line
    card; scheduled manager jobs (deep
    GitHub review, board lint, stuck-ship
    self-review) start this way.
+   One `#N` later in the line (#568),
+   e.g. `"P0 #450: gsu ask waits"`: that
+   is the card, the line becomes
+   `#450 P0 #450: gsu ask waits`, no
+   ensure. Two different numbers: ensure.
+   `board move N Done` closes an open
+   card only if it is an unused ensure
+   stub (by-claude, #417 body, no user
+   comment); others go through Verify.
    A card that is not in Now (#441), e.g.
    waiting on the user or in Verify, shows
    its column in the app:
