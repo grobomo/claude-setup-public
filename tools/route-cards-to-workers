@@ -272,7 +272,7 @@ def run(cmd, *args, extra_env=None):
 
 
 def beat(workers, state=None, verdict=None, review=None, untriaged=None,
-         errors=None, starved=None, queued_ok=None):
+         errors=None, starved=None, queued_ok=None, routes=None):
     """#275: heartbeat for tools/worker-alarm: when the router last
     ran and why each worker is (not) working. One small file,
     replaced atomically; the alarm reads it, the router never does.
@@ -282,7 +282,10 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
     with no worker-ok and no owner for 10+ min (Stop hook). #403:
     "starved" lists workers in state no-cards for STARVE_MIN+ min.
     #614: "queued_ok" = numbers of open Queued worker-ok cards (the
-    alarm's ALL IDLE check; also written when limits stop the starts)."""
+    alarm's ALL IDLE check; also written when limits stop the starts).
+    #650: "routes" = every row of the routes table, [{card, worker,
+    state, pr, user}]; the comms app says why a Now card has no running
+    worker (user: the last auto-review said needs-main-review)."""
     p = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
                                             "router-heartbeat.json"))
     v = verdict or {w: {"state": state} for w in workers}
@@ -291,6 +294,7 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
             json.dump({"time": int(time.time()), "workers": v,
                        "review": review or [], "untriaged": untriaged or [],
                        "starved": starved or [], "queued_ok": queued_ok or [],
+                       "routes": routes or [],
                        "errors": errors or []}, f)
         os.replace(p + ".tmp", p)
     except OSError as e:
@@ -900,6 +904,20 @@ class Router:
         self.heldc = {}  # #437: worker -> cards with a held run item
         self.p0 = None  # #555: the active (not pending) P0, set by main()
         self.split_ended = False  # #556: a split run ended this tick (cards list is stale)
+
+    def route_rows(self):
+        """#650: the routes table for the heartbeat; no GitHub call."""
+        try:
+            out = []
+            for card, worker, state, pr in self.c.execute(
+                    "SELECT card, worker, state, pr FROM routes ORDER BY card").fetchall():
+                v = self.c.execute("SELECT verdict FROM reviews WHERE pr=? AND verdict!=''"
+                                   " ORDER BY at DESC LIMIT 1", (pr or "",)).fetchone()
+                out.append({"card": card, "worker": worker, "state": state, "pr": pr or "",
+                            "user": bool(v and v[0] == "needs-main-review")})
+            return out
+        except sqlite3.Error:
+            return []
 
     def act(self, *a):
         print("  " + ("would " if self.dry else "") + " ".join(map(str, a)))
@@ -2243,14 +2261,14 @@ def main(a):
         print(f"no new cards: {why}")
         if not dry:
             beat(workers, "limits", review=r.waiting, untriaged=untri, errors=errors,
-                 queued_ok=qok)
+                 queued_ok=qok, routes=r.route_rows())
         return rc
     if not dry:
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"}
                                                  if assigned else {"state": "error"})
                                for w in workers},
              review=r.waiting, untriaged=untri, errors=errors, starved=star,
-             queued_ok=qok)
+             queued_ok=qok, routes=r.route_rows())
     return rc
 
 

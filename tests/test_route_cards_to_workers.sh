@@ -809,6 +809,13 @@ reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":""}]' >"$T/prs/31"; r; r
 echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
 chk "H13 limits high -> still listed" '[ "$(rv)" = "31:u/pull/9:True" ]'
+# #650: heartbeat "routes" = the routes table; user = last auto-review needs-main-review
+rt() { python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+print(" ".join("%s:%s:%s:%s" % (x["card"], x["worker"], x["state"], x["user"]) for x in d["routes"]))' "$HB"; }
+chk "H13b review row listed in routes, user false" '[ "$(rt)" = "31:claude2:review:False" ]'
+sql "insert into reviews(pr,head,card,at,rc,verdict) values('u/pull/9','h1',31,1,0,'needs-main-review')"; r
+chk "H13c needs-main-review verdict -> user true (#650)" '[ "$(rt)" = "31:claude2:review:True" ]'
 # #312: red PR whose fix runs are used up still needs the manager
 reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","head":"h1","fix":"ci: lint"}]' >"$T/prs/31"; r
