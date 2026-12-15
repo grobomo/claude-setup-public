@@ -547,6 +547,21 @@ n3=$($B ensure "Deep GitHub review" 2>&1)
 check "E4 closed card: ensure opens a new one" '[ "$n3" = $((n1 + 1)) ]'
 out=$($B ensure "" 2>&1); rc=$?
 check "E5 ensure empty title: usage, exit 2" '[ $rc -eq 2 ]'
+# #598: ensure never reuses a card in Verify/Parked/Waiting on user
+nv=$($B ensure "Verify twin line" 2>&1)
+$B move "$nv" Verify >/dev/null 2>&1 || $B verify "$nv" --no-test t >/dev/null 2>&1
+nv2=$($B ensure "Verify twin line" 2>&1)
+check "E6 ensure: only match in Verify -> new Queued card (#598)" '[ "$(raw "$nv")" = Verify ] && [ "$nv2" = $((nv + 1)) ] && [ "$(raw "$nv2")" = Queued ]'
+nv3=$($B ensure "Verify twin line" 2>&1)
+check "E7 ensure: the Queued match is reused (#598)" '[ "$nv3" = "$nv2" ]'
+$B move "$nv2" "Pending approval" >/dev/null 2>&1
+nv4=$($B ensure "Verify twin line" 2>&1)
+check "E8 ensure: Pending approval match skipped too (#598)" '[ "$(raw "$nv2")" = "Pending approval" ] && [ "$nv4" != "$nv" ] && [ "$nv4" != "$nv2" ]'
+# lint: a task line naming a card that is not in Now (old "updated")
+out=$(LINT_DAYS=100000 BOARD_NOW="echo $nv claude" $B lint 2>&1)
+check "E9 lint: task line names a Verify card -> warned (#598)" '[[ "$out" == *"#$nv named by a task line but in [Verify], not Now"* ]]'
+out=$(LINT_DAYS=100000 BOARD_NOW="echo $nv4 claude" $B focus "$nv4" >/dev/null 2>&1; LINT_DAYS=100000 BOARD_NOW="echo $nv4 claude" $B lint 2>&1)
+check "E10 lint: a line naming a Now card is not warned (#598)" '[[ "$out" != *"named by a task line"* ]]'
 # #568: a twin card board ensure made from a reworded task line
 # (stub body, by-claude, only Claude's comments) may close; a card
 # the user commented on, or with a real body, still may not.
