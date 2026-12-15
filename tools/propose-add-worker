@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""propose-add-worker: size the worker account pool from RAM and, when
+the pool is the only thing holding work back, ask for one more account
+(#662, phase E of #636, design item 4).
+
+  propose-add-worker size [MEMINFO]   accounts the RAM supports, then
+                                      their names (claude2, claude3, ...)
+  propose-add-worker check            decide now; on yes: ONE secretary
+                                      alert + ONE card, at most once per
+                                      7 days. Prints one line either way.
+
+Pool size (size): (MemTotal - OWN_MB) // PER_WORKER_MB, between 1 and 8
+accounts. OWN_MB (1100) = the manager session 700 + OS and services 400;
+PER_WORKER_MB (450) = the worker estimate of route_admission.py. Both
+come from wiki/plans/more-workers.md (memory budget). Server with 2462 MB
+-> 3 accounts (claude2..claude4).
+
+Check: reads the "admission-shadow" rows of router-history.jsonl from
+the last 24 h (route_admission.held_by writes "held": "no-account").
+Propose only if ALL hold:
+  - the rows cover >= 23 h (a fresh log proves nothing);
+  - >= 80% of the rows are "held: no-account" (RAM said yes and a card
+    waited, but every account was busy; a few ticks of noise are fine);
+  - <= 10% of the rows are "held: gate": the RAM, PSI and settle gates
+    rarely blocked a start while a card waited and an account was free
+    (otherwise a new account would not help);
+  - the current pool is smaller than size() (RAM supports one more);
+  - the last proposal is older than 7 days (state file);
+  - no STOP-ALL file.
+This tool NEVER creates a user: it only writes the alert and a card in
+"Waiting on user" that says "needs gsu". A person runs the account plan.
+
+Env (tests): ROUTE_HISTORY, STATE_DIR, ROUTE_WORKERS (default claude2),
+MEMINFO, NOW, SECRETARY, BOARD.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+OWN_MB = 1100
+PER_WORKER_MB = 450
+MAX_ACCOUNTS = 8          # claude2 .. claude9
+WINDOW_S = 24 * 3600
+MIN_SPAN_S = 23 * 3600
+MIN_SHARE = 0.8
+MAX_GATE_SHARE = 0.1
+EVERY_S = 7 * 24 * 3600
+TITLE = "Add worker %s? Workers are held back only by the account pool"
+
+
+def pool_size(total_mb):
+    return max(1, min(MAX_ACCOUNTS, (total_mb - OWN_MB) // PER_WORKER_MB))
+
+
+def names(n):
+    return ["claude%d" % i for i in range(2, 2 + n)]
+
+
+def mem_total_mb(path="/proc/meminfo"):
+    with open(path, encoding="ascii") as f:
+        for line in f:
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) // 1024
+    raise ValueError("no MemTotal in " + path)
+
+
+def held_back(rows, now):
+    """(yes, why) from the shadow rows. yes only if the last 24 h show
+    the pool, and only the pool, holding work back."""
+    rows = [r for r in rows if r.get("kind") == "admission-shadow"
+            and now - WINDOW_S <= r.get("time", 0) <= now and "held" in r]
+    if not rows:
+        return False, "no rows with a held field in 24 h"
+    span = max(r["time"] for r in rows) - min(r["time"] for r in rows)
+    if span < MIN_SPAN_S:
+        return False, "rows cover %d h, need 23" % (span // 3600)
+    g = sum(1 for r in rows if r["held"] == "gate")
+    if g > MAX_GATE_SHARE * len(rows):
+        return False, "a RAM/PSI gate held work back in %d of %d rows" % (g, len(rows))
+    n = sum(1 for r in rows if r["held"] == "no-account")
+    if n < MIN_SHARE * len(rows):
+        return False, "no-account in %d of %d rows, need 80%%" % (n, len(rows))
+    return True, "no-account in %d of %d rows over %d h" % (n, len(rows), span // 3600)
+
+
+def read_rows(path):
+    out = []
+    try:
+        with open(path, encoding="ascii", errors="replace") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict):
+                    out.append(r)
+    except OSError:
+        pass
+    return out
+
+
+def check(env, now):
+    st = env["STATE_DIR"]
+    if os.path.exists(os.path.join(st, "STOP-ALL")):
+        return "skipped: STOP-ALL"
+    sp = os.path.join(st, "add-worker-proposed")
+    try:
+        with open(sp, encoding="ascii") as f:
+            last = int(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        last = None
+    if last is not None and now - last < EVERY_S:
+        return "skipped: proposed %d days ago" % ((now - last) // 86400)
+    workers = (env.get("ROUTE_WORKERS") or "claude2").split()
+    size = pool_size(mem_total_mb(env.get("MEMINFO") or "/proc/meminfo"))
+    if len(workers) >= size:
+        return "skipped: pool %d already at the RAM size %d" % (len(workers), size)
+    yes, why = held_back(read_rows(env["ROUTE_HISTORY"]), now)
+    if not yes:
+        return "no: " + why
+    nxt = next((n for n in names(MAX_ACCOUNTS) if n not in workers), None)
+    if nxt is None:
+        return "skipped: all accounts exist"
+    title = TITLE % nxt
+    body = ("%s. RAM supports %d accounts, there are %d. Proposal: add %s. "
+            "Needs gsu (a person approves; nothing was created). Next: write "
+            "the account plan as in wiki/plans/more-workers.md step 2." %
+            (why, size, len(workers), nxt))
+    sec = env.get("SECRETARY") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "secretary")
+    r = subprocess.run([sys.executable, "-I", sec, "add-local", "alert", title, body],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        return "FAILED: secretary alert exit %d (will retry)" % r.returncode
+    os.makedirs(st, exist_ok=True)
+    with open(sp, "w", encoding="ascii") as f:
+        f.write("%d %s\n" % (now, nxt))
+    brd = env.get("BOARD") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "board")
+    b = subprocess.run([brd, "add", "Waiting on user", "Add worker %s (needs gsu)" % nxt, body],
+                       capture_output=True, text=True, timeout=60)
+    return "proposed %s (%s)%s" % (nxt, why, "" if b.returncode == 0 else "; card FAILED")
+
+
+def main(argv, env):
+    if argv[:1] == ["size"] and len(argv) <= 2:
+        n = pool_size(mem_total_mb(argv[1] if len(argv) == 2 else "/proc/meminfo"))
+        print(n)
+        print(" ".join(names(n)))
+        return 0
+    if argv == ["check"]:
+        home = os.path.expanduser("~")
+        env.setdefault("STATE_DIR", os.path.join(home, ".local/state/claude-setup"))
+        env.setdefault("ROUTE_HISTORY", os.path.join(env["STATE_DIR"], "router-history.jsonl"))
+        print(check(env, int(env.get("NOW") or time.time())))
+        return 0
+    print(__doc__.split("\n\n")[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:], dict(os.environ)))

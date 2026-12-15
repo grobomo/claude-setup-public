@@ -949,8 +949,29 @@ class Router:
         route_admission.shadow_tick(now, running, len(queued_ok_cards(cards)), {
             "ROUTE_MAX_RUNNING": os.environ.get("ROUTE_MAX_RUNNING"),
             "ROUTE_MAX_RUNNING_CAP": os.environ.get("ROUTE_MAX_RUNNING_CAP"),
+            "accounts": len(self.workers),
             "state_path": env("ROUTE_ADMISSION_STATE", os.path.join(st, "admission-state.json")),
             "history_path": env("ROUTE_HISTORY", os.path.join(st, "router-history.jsonl"))})
+        self.propose_add_worker(now, st, env("ROUTE_HISTORY", os.path.join(st, "router-history.jsonl")))
+
+    def propose_add_worker(self, now, st, hist):
+        """#662: at most once an hour ask tools/propose-add-worker whether
+        the account pool is what holds work back (it alerts at most once
+        per 7 days and never creates a user). Never stops the router."""
+        if now - getattr(self, "proposed_at", 0) < 3600:
+            return
+        self.proposed_at = now
+        try:
+            tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "propose-add-worker")
+            out = subprocess.run([sys.executable, "-I", tool, "check"], capture_output=True,
+                                 text=True, timeout=120,
+                                 env=dict(os.environ, ROUTE_WORKERS=" ".join(self.workers),
+                                          STATE_DIR=st, ROUTE_HISTORY=hist))
+            line = (out.stdout.strip() or out.stderr.strip())[-200:]
+            if line and not line.startswith(("no:", "skipped:")):
+                print("router: propose-add-worker: " + line)
+        except Exception as e:  # noqa: BLE001 - a proposal never stops routing
+            print(f"router: propose-add-worker failed: {type(e).__name__}")
 
     def route_rows(self):
         """#650: the routes table for the heartbeat; no GitHub call."""
