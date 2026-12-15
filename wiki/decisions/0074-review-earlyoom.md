@@ -1,6 +1,6 @@
 # 0074: Rule 6 review of earlyoom (#661, phase D of #636)
 
-Status: proposed (the manager accepts). Follows decision 0073
+Status: accepted (manager, 2026-12-15). Follows decision 0073
 (earlyoom, not systemd-oomd). Plan:
 [auto-scale-workers](../plans/auto-scale-workers.md).
 
@@ -26,9 +26,10 @@ by this change: it adds the script, tests and a sudo plan.
   `ProtectSystem=strict`, `ProtectHome=true`, `MemoryMax=50M`. It
   has no network and no file write access.
 - Dependencies (`rpm -qpR`): libc, systemd, /bin/sh. The package is 40 kB.
-- Advisories: not checked against a database in this change.
-  Do the OSV/GHSA check before the gsu run and record it in the
-  server changelog (open item).
+- Advisories (manager, 2026-12-15): none found. GitHub
+  security advisories for rfjakob/earlyoom: 0; OSV query
+  (ecosystems AlmaLinux, Debian): empty; NVD keyword
+  "earlyoom": 0 CVEs.
 - Pin: the setup script installs `earlyoom-1.9.0` exactly.
 
 ## Choice
