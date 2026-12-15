@@ -1,4 +1,4 @@
-# 503: sharing JS between pages that are Python strings
+# Lesson: sharing JS between pages that are Python strings
 
 **Lesson:** pages here are JS inside Python strings, so a "shared kit" is one function on `window` in `help.js`, called at event time. `chat.js` and `app.js` load before `help.js`, so never call the kit at load, only from a click or paste handler.
 
