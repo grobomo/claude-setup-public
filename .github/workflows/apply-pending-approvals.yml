@@ -1,0 +1,65 @@
+# Apply every queued fleet request in one run (#453, plan #450
+# phase 4). Manual start only. The requests are the list in
+# wiki/queue/deploy-requests.json on main (put there by a reviewed
+# PR, never typed into the dispatch form). Step 1 validates them in
+# a job with NO environment, so a bad request fails before any
+# approval is asked. Steps 2 and 3 call the real workflows, whose
+# jobs use the "fleet" environment (required reviewer: the user).
+# How many taps that takes: see wiki/plans/450-pending-approval-queue.md
+# (spike result). "apply" in a request only counts if the dispatch
+# input below is also on; default is a dry run.
+name: apply-pending-approvals
+on:
+  workflow_dispatch:
+    inputs:
+      allow_apply:
+        description: "Let requests with apply=true really apply"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: apply-pending-approvals
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      deploy: ${{ steps.v.outputs.deploy }}
+      sign: ${{ steps.v.outputs.sign }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: v
+        run: python3 -I modules/vps-builder/validate-approval-requests.py wiki/queue/deploy-requests.json | tee -a "$GITHUB_OUTPUT"
+  deploy:
+    needs: validate
+    if: needs.validate.outputs.deploy != '[]'
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        req: ${{ fromJSON(needs.validate.outputs.deploy) }}
+    uses: ./.github/workflows/deploy-fleet.yml
+    secrets: inherit
+    with:
+      tags: ${{ matrix.req.tags }}
+      limit: ${{ matrix.req.limit }}
+      apply: ${{ matrix.req.apply && inputs.allow_apply }}
+  sign:
+    needs: [validate, deploy]
+    # Signing runs even if a deploy failed: they are independent.
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.sign != '[]' }}
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        req: ${{ fromJSON(needs.validate.outputs.sign) }}
+    uses: ./.github/workflows/sign-log-cert.yml
+    secrets: inherit
+    with:
+      name: ${{ matrix.req.name }}
+      csr_b64: ${{ matrix.req.csr_b64 }}
