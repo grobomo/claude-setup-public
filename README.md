@@ -61,6 +61,7 @@ Full plan: [wiki/plans/modules.md](wiki/plans/modules.md).
 - `claude/research`: **built**, still in `tools/`. Reddit reader wrapper.
 - `remote-workers`: **built, not installed** (#337). Forced-command control script for workers on a second server (plan: wiki/plans/vps2-workers.md).
 - `claude/p0-all-hands`: **built** (#381). One P0 button in the todo app: every worker drops its card and works on the P0 card until it ends. Replaces Focus (#282). How to: [wiki/howto/use-p0-all-hands.md](wiki/howto/use-p0-all-hands.md). Open: #456 (P0 labels missing).
+- `claude/hide-pr-attribution`: **built** (#538). Hides the PR "Generated with Claude Code" line for one Claude user; first-time steps in its README.
 - Everything else: planned, see the project board (`tools/board list`).
 
 ## How we work
