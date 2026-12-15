@@ -22,12 +22,18 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 CHECKER = os.path.join(ROOT, "tools", "check-protected-paths")
 OK_PREFIX = "Manager: OK"
-TIMEOUT = 20  # seconds per gh call; the hook default limit is 60
+# Total time budget for all gh calls of one hook run. The hook entry
+# has "timeout": 60 (install-continuous-work.sh). A PreToolUse hook
+# that times out does NOT block the tool call, so we must deny
+# ourselves before that: budget < hook limit (#602).
+BUDGET = 45
+_deadline = [None]
 
 # `gh pr merge` where a command can start (path to gh allowed).
 MERGE = re.compile(r"(?<![\w.-])(?:\S*/)?gh\s+pr\s+merge(?![\w-])"
@@ -40,6 +46,14 @@ URL_REPO = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+")
 
 class Deny(Exception):
     pass
+
+
+def remaining():
+    """Seconds left in the budget; Deny when it is used up."""
+    left = _deadline[0] - time.monotonic()
+    if left <= 0:
+        raise Deny(f"time budget ({BUDGET} s) ran out")
+    return left
 
 
 def shell_text(command):
@@ -77,8 +91,9 @@ def merges(command):
 
 def gh(args, cwd):
     try:
+        t = remaining()
         r = subprocess.run(["gh", *args], capture_output=True, text=True,
-                           cwd=cwd, timeout=TIMEOUT)
+                           cwd=cwd, timeout=t)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Deny(f"cannot run gh: {e}")
     if r.returncode:
@@ -114,7 +129,8 @@ def check(sel, repo, cwd):
         raise Deny("tools/check-protected-paths is missing")
     try:
         r = subprocess.run([CHECKER], input="\n".join(files) + "\n",
-                           capture_output=True, text=True, timeout=TIMEOUT)
+                           capture_output=True, text=True,
+                           timeout=remaining())
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Deny(f"cannot run check-protected-paths: {e}")
     if r.returncode == 0:
@@ -143,6 +159,7 @@ def main():
         return 0
     if not isinstance(cmd, str) or "merge" not in cmd:
         return 0
+    _deadline[0] = time.monotonic() + BUDGET
     try:
         for sel, repo in merges(cmd):
             check(sel, repo, cwd if cwd and os.path.isdir(cwd) else None)

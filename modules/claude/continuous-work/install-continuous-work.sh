@@ -73,7 +73,8 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"')],
                        # blocks plain `systemd-analyze --user verify` (lessons 10, 41)
                        c(f'python3 -I "{rel}/block-user-systemd-verify.py"'),
                        # hand gh pr merge of protected PRs needs Manager: OK (#578)
-                       c(f'python3 -I "{rel}/guard-protected-merge.py"'),
+                       # explicit limit; the hook keeps its own 45 s budget under it (#602)
+                       dict(c(f'python3 -I "{rel}/guard-protected-merge.py"'), timeout=60),
                        # manager: no raw gh comment, use secretary say (#605)
                        c(f'python3 -I "{rel}/deny-raw-gh-comment.py"'),
                        # no work with no task line (tools/doing) (#571)
