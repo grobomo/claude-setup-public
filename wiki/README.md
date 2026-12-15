@@ -143,6 +143,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0062 Install remote workers with a vps-builder role (#319)](decisions/0062-remote-workers-role.md) -- accepted
 - [0063 Pending approval status, one approval for many (#459)](decisions/0063-pending-approval-status.md) -- accepted
 - [0066 One gated job for the deploy batch (#453)](decisions/0066-one-gated-job-for-the-deploy-batch.md) -- proposed
+- [0068 Manager merges protected-path PRs; gate is gsu (#450)](decisions/0068-manager-merges-protected-prs.md) -- accepted
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
 - [0061 Run only the test-modules jobs a change needs (#256)](decisions/0061-per-job-ci-path-filters.md) -- accepted
@@ -158,6 +159,7 @@ Plans
 - [gsu v6: watch, decision gates, cancel](plans/gsu-v6.md) -- draft, #70
 - [Pending approval queue: manager decides, one gsu or deploy for all](plans/450-pending-approval-queue.md) -- accepted, #450
 - [CI triggers on tools/local-tests.d/**](plans/492-ci-trigger-local-tests-d.md) -- applied, #492
+- [Zero "Waiting on user", one gsu](plans/450-zero-waiting-one-gsu.md) -- active, #450
 - [Watch gsu runs, offer a fix](plans/gsu-watch-and-fix.md) -- built, #97
 - [Menu on each message (edit, delete)](plans/comms-message-menu.md) -- built, #102
 - [Claude usage: see it, reduce it](plans/claude-usage.md) -- #72
