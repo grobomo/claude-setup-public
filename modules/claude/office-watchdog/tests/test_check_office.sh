@@ -155,9 +155,69 @@ OUT=$(cat "$T/out")
 chk "ROUTE_REMOTE unset: no ssh call, no problem" '[ ! -s "$T/ssh.log" ] && has "0 problem(s)"'
 unset ROUTE_REMOTE ROUTE_ROSTER ROUTE_DB ROUTE_SSH
 
-# STOP-ALL
-reset; : >"$STATE_DIR/ALERT-claude-work"; : >"$STATE_DIR/STOP-ALL"; run
-chk "STOP-ALL: silent" 'has "0 problem(s)"'
+# M4 relay (#474): fake secretary.db; created times are UTC text
+sdb() {  # sdb "MINUTES_AGO TRIES SENT(0/1)" ...
+  python3 - "$STATE_DIR/secretary.db" "$NOW" "$@" <<'PY'
+import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1]); now = int(sys.argv[2])
+c.execute("CREATE TABLE outbox(id INTEGER PRIMARY KEY, item INTEGER, issue INTEGER,"
+          " body TEXT, created TEXT, tries INTEGER DEFAULT 0, last_error TEXT,"
+          " sent_at TEXT, repo TEXT)")
+for r in sys.argv[3:]:
+    m, tries, sent = map(int, r.split())
+    t = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - m * 60))
+    c.execute("INSERT INTO outbox(issue, body, created, tries, sent_at)"
+              " VALUES(1, 'x', ?, ?, ?)", (t, tries, t if sent else None))
+c.commit()
+PY
+}
+reset; run
+chk "relay: no secretary.db -> silent" 'has "0 problem(s)"'
+reset; sdb "14 0 0"; run
+chk "relay: unsent 14 min -> fine" 'has "0 problem(s)"'
+reset; sdb "15 0 0"; run
+chk "relay: unsent 15 min -> relay:unsent" 'has "relay:unsent"'
+chk "relay: never tried is not failing" '! has "relay:failing"'
+reset; sdb "60 3 1" "120 0 1"; run
+chk "relay: old rows already sent -> fine" 'has "0 problem(s)"'
+reset; sdb "11 2 0"; run
+chk "relay: tried, unsent 11 min -> failing" 'has "relay:failing" && ! has "relay:unsent"'
+reset; sdb "10 2 0"; run
+chk "relay: tried, 10 min -> not failing yet" '! has "relay:failing"'
+reset; sdb "20 1 0"; run; run
+chk "relay: streak grows like other keys" 'grep -q "\"key\": \"relay:unsent\", \"level\": 2" "$STATE_DIR/watchdog.log"'
+reset; echo "not a database" >"$STATE_DIR/secretary.db"; run
+chk "relay: malformed db -> watchdog:relay, no crash" 'has "watchdog:relay" && [ $RC = 0 ]'
+reset; python3 -c 'import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute("create table t(x)")' "$STATE_DIR/secretary.db"; run
+chk "relay: db without outbox -> watchdog:relay" 'has "watchdog:relay"'
+reset; sdb "20 0 0"; S0=$(md5sum <"$STATE_DIR/secretary.db"); run
+chk "relay: db left unchanged (read-only)" '[ "$(md5sum <"$STATE_DIR/secretary.db")" = "$S0" ]'
+
+# STOP-ALL: silent, except stopall:unfinished (#474). Fake /proc;
+# rm uses ${T:?} so an empty T can never mean the real /proc.
+export PROC=$T/proc
+leader() { mkdir -p "${T:?}/proc/$1"; printf '%s\0' "${@:2}" >"$T/proc/$1/cmdline"; }
+sreset() { reset; rm -rf "${T:?}/proc"; mkdir -p "$T/proc"; : >"$STATE_DIR/STOP-ALL"; }
+sstat() { printf '{"state":"%s","at":"x","detail":"x"}' "$1" >"$STATE_DIR/stop-all.status"; }
+sreset; : >"$STATE_DIR/ALERT-claude-work"; sdb "60 3 0"; run
+chk "STOP-ALL: silent (no status yet)" 'has "0 problem(s)"'
+sstat stopping; leader 101 as-worker claude3 route-77; run
+chk "STOP-ALL stopping, leader + lock: not done yet, silent" 'has "0 problem(s)"'
+sstat stopped; run
+chk "STOP-ALL done, leader left -> stopall:unfinished" 'has "stop did not finish: 1 worker leader(s)"'
+chk "  and lock held is named too" 'has "manager lock still held"'
+rm -rf "${T:?}/proc/101"; run
+chk "STOP-ALL done, no leader, lock held -> unfinished" 'has "stopall:unfinished" && ! has "leader"'
+unhold; run
+chk "STOP-ALL done, all stopped -> silent" 'has "0 problem(s)"'
+chk "  the cleared key logs fixed" 'grep -q "\"event\": \"fixed\", \"key\": \"stopall:unfinished\"" "$STATE_DIR/watchdog.log"'
+leader 102 grep as-worker route-77; leader 103 /usr/bin/bash; run
+chk "STOP-ALL done: grep for a leader is not a leader" 'has "0 problem(s)"'
+sstat failed; leader 104 /x/as-worker claude2 route-5; run
+chk "STOP-ALL failed (it said so itself) -> silent" 'has "0 problem(s)"'
+echo "{bad" >"$STATE_DIR/stop-all.status"; run
+chk "STOP-ALL malformed status -> silent, no crash" 'has "0 problem(s)" && [ $RC = 0 ]'
+unset PROC
 
 # overlap
 reset
