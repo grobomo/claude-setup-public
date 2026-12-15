@@ -17,7 +17,8 @@ claude/continuous-work/task-line-writer claude/continuous-work/sweep-needs-you
 claude/daily-reflection/daily-reflection claude/office-watchdog/office-watchdog
 monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
 monitoring/heartbeat/send-heartbeat
-monitoring/token-inventory/check-token-inventory"
+monitoring/token-inventory/check-token-inventory
+comms-app/snap-live-app"
 OK="backup/config-snapshot/save-personal-configs
 claude/install/claude-code-verify claude/usage/claude-usage-report
 comms-app/comms-app comms-app/render-private-wiki

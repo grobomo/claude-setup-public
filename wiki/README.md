@@ -46,6 +46,7 @@ How the setup works today, in five points:
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
 - [Router asks for another worker account (#662)](howto/propose-add-worker.md)
+- [UX check inventory (checks run on the live app by tools/snap-live-app, #647)](ux-check-inventory.md)
 - [Glossary: names and levels L1-L4](glossary.md)
 - [TODO: moved to the project board](todo.md)
 - [Ideas and future projects](ideas.md)
@@ -157,6 +158,8 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0072: router has no usage cap (use 100% of quota, #612)](decisions/0072-router-no-usage-cap.md) -- accepted
 - [0073: auto-scale workers by RAM (#636)](decisions/0073-auto-scale-workers.md) -- admission gate + earlyoom
 - [0074: rule 6 review of earlyoom (#661)](decisions/0074-review-earlyoom.md) -- proposed
+- [0073: auto-scale workers by RAM (#636)](decisions/0073-auto-scale-workers.md) -- draft
+- [0075: live-app screenshots and a UX check inventory (#647)](decisions/0075-live-app-ux-snapshots.md)
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md) -- proposed
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
