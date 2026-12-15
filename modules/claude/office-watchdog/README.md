@@ -11,9 +11,10 @@ is built but OFF by default (below). It never types into tmux or
 starts anything.
 
 If the watchdog dies, `wake-idle-claude.sh` logs
-`ALERT office watchdog` in `claude-work.log` when `watchdog.json` is
-over 15 min old or missing (once per 30 min), and session facts show
-its age.
+`ALERT watchdog stopped` in `claude-work.log` and adds one secretary
+alert item when `office-watchdog.timer` is enabled and `watchdog.json`
+is over 15 min old or missing (once per 6 h; #481). Session facts
+show its age.
 
 ## First run
 

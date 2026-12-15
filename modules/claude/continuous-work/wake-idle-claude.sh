@@ -55,21 +55,6 @@ log() { echo "$(date '+%F %T') wake: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
 if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipping"; exit 0; fi
 REQ=""
 line=""
-# Office watchdog died? (#476, plan design 7). This script does not
-# depend on the manager, so it checks watchdog.json: older than
-# WATCHDOG_MAX_MIN (15), or missing, gets one log line per 30 min.
-# Log only; escalation is plan step 4.
-WJ=$ST/watchdog.json
-WM=${WATCHDOG_MAX_MIN:-15}
-if [ -f "$WJ" ]; then
-  [ -z "$(find "$WJ" -mmin "-$WM" 2>/dev/null)" ] && wd="older than $WM min"
-else
-  wd="missing"
-fi
-if [ -n "${wd:-}" ] && [ -z "$(find "$ST/watchdog-alert.stamp" -mmin -30 2>/dev/null)" ]; then
-  log "ALERT office watchdog: watchdog.json $wd (is office-watchdog.timer running?)" >/dev/null
-  touch "$ST/watchdog-alert.stamp" 2>/dev/null
-fi
 # #312: prints a wake line when the router heartbeat (ROUTE_HEARTBEAT,
 # default STATE_DIR/router-heartbeat.json, under 30 min old) lists
 # worker PRs waiting ARG1 min or more, or a worker at its review cap.
@@ -101,6 +86,29 @@ PY2
 if [ -e "$ST/wake-request" ]; then
   [ -n "$(find "$ST/wake-request" -mmin -10 2>/dev/null)" ] && REQ=1
   rm -f "$ST/wake-request"
+fi
+
+# #481 (office-watchdog design 7; replaces #476's log-only check):
+# the watchdog's own death. Here
+# because this timer does not depend on the manager or the watchdog.
+# Timer enabled and STATE_DIR/watchdog.json missing or older than
+# WATCHDOG_MAX_MIN (15) = one log line + one secretary alert item,
+# at most once per 6 h (stamp file). Timer not enabled = silent.
+# Env (tests): SYSTEMCTL_CMD (default systemctl).
+if timeout -k 5 10 "${SYSTEMCTL_CMD:-systemctl}" --user is-enabled -q office-watchdog.timer >/dev/null 2>&1; then
+  WJ=$ST/watchdog.json WS=$ST/watchdog-stale.alerted
+  WM=${WATCHDOG_MAX_MIN:-15}
+  if [ -z "$(find "$WJ" -mmin "-$WM" 2>/dev/null)" ] &&
+     [ -z "$(find "$WS" -mmin -360 2>/dev/null)" ]; then
+    if [ -f "$WJ" ]; then wa="last run $(( ($(date +%s) - $(date -r "$WJ" +%s)) / 60 )) min ago"
+    else wa="no watchdog.json"; fi
+    mkdir -p "$ST"; touch "$WS"
+    log "ALERT watchdog stopped ($wa, limit $WM min); check office-watchdog.timer" >/dev/null
+    WSEC=${SECRETARY_CMD-$P/tools/secretary}
+    [ -z "$WSEC" ] || timeout -k 10 20 "$WSEC" add-local alert "watchdog stopped ($wa)" \
+      "office-watchdog.timer is enabled but watchdog.json is stale ($wa, limit $WM min). Check: systemctl --user status office-watchdog.timer office-watchdog.service" >/dev/null 2>&1 \
+      || log "watchdog alert: secretary add-local failed" >/dev/null
+  fi
 fi
 
 [ -n "$B" ] && [ -x "$B" ] || exit 0
