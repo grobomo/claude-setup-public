@@ -346,6 +346,15 @@ out=$(QA_HOURS=0 $B verify 90 "search bar" --no-test t 2>&1); rc=$?
 check "35 verify: card -> Verify, due row written (#83)" '[ $rc -eq 0 ] && [[ "$out" == "#90 -> Verify (QA due "* ]] && $B list Verify | grep -q "^#90 " && grep -q "^90	.*	search bar$" "$BOARD_QA"'
 out=$($B verify 91 --no-test t 2>&1)
 check "36 verify again later: one row per card, default 48 h (#167)" '[ $(grep -c "" "$BOARD_QA") = 2 ] && [ $(( $(awk -F"\t" "\$1==91{print \$2}" "$BOARD_QA") - $(date +%s) )) -gt 172000 ]'
+# #593: lint flags an open Verify card with no QA watch row
+out=$($B lint 2>&1)
+check "36b lint: watched Verify cards not flagged (#593)" '[[ "$out" != *"in [Verify] with no QA watch"* ]]'
+cp "$BOARD_QA" "$T/qa.keep"; grep -v "^91	" "$T/qa.keep" > "$BOARD_QA"
+out=$($B lint 2>&1)
+check "36c lint: unwatched Verify card flagged, watched one not (#593)" '[[ "$out" == *"#91 in [Verify] with no QA watch"* && "$out" != *"#90 in [Verify]"* ]]'
+cp "$T/qa.keep" "$BOARD_QA"
+$B move 91 Queued >/dev/null; $B move 91 Verify >/dev/null
+check "36d plain move to Verify writes a default watch row (#593)" '[ "$(grep -c "^91	" "$BOARD_QA")" = 1 ] && [ $(( $(awk -F"\t" "\$1==91{print \$2}" "$BOARD_QA") - $(date +%s) )) -gt 172000 ]'
 n=$(grep -c "" "$T/state.json"); calls_before=$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))[\"calls\"]))" "$STATE")
 out=$($B qa-due 2>&1); rc=$?
 check "37 qa-due: only due cards, no gh calls" '[ $rc -eq 0 ] && [[ "$out" == "#90 QA due"*"search bar" ]] && [[ "$out" != *"#91"* ]] && [ "$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))[\"calls\"]))" "$STATE")" = "$calls_before" ]'

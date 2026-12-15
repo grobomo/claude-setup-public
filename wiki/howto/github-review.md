@@ -5,7 +5,7 @@ secretary item. Plan: [plans/secretary-multi-repo-and-review.md](../plans/secret
 
 1. `tools/github-review-report` lists, per watched repo:
    UNANSWERED (user spoke last), NO-REPLY (user issue, no comment),
-   STALE (3+ days quiet), AFTER-CLOSE (user comment on a closed issue).
+   STALE (3+ days quiet; not for cards in Parked), AFTER-CLOSE (user comment on a closed issue).
 2. Reply to every UNANSWERED / NO-REPLY. A question needs an answer or
    a date; never leave the user's words last.
 3. STALE: close with a reason if done or obsolete (check the machine,
@@ -14,7 +14,8 @@ secretary item. Plan: [plans/secretary-multi-repo-and-review.md](../plans/secret
 4. Cards Claude created itself get the `by-claude` label (no NO-REPLY
    noise), but user comments on them are still reported.
 5. Board matches reality: `tools/board lint` flags closed issues outside
-   Done and open ones in Done (move or reopen), stale cards, duplicates.
+   Done and open ones in Done (move or reopen), Verify cards with no
+   QA watch (#593), stale cards, duplicates.
 6. Rerun the report: 0 findings (or each remaining one explained).
 7. Every review: `tools/report-ask-answers --days 7 --summary`;
    post the 5 lines on #123. Mondays, first review of the day,
