@@ -54,6 +54,14 @@ printf '#!/bin/sh\nexit 1\n' > "$T/sec-bad"; chmod +x "$T/sec-bad"
 reset; SECRETARY_CMD=$T/sec-bad sh "$W" >/dev/null 2>&1; SECRETARY_CMD=$T/sec-bad sh "$W" >/dev/null 2>&1
 check "8 secretary fails: logged once, still capped" '[ "$(alerts)" = 1 ] && [ "$(grep -c "add-local failed" "$LOG")" = 1 ]'
 
+# boundary and override (cover #476's W2, W3, W6)
+reset; echo '{}' > "$WJ"; touch -d '14 minutes ago' "$WJ"; wake
+check "8b 14 min old: quiet (under 15)" '[ "$(alerts)" = 0 ] && [ "$(added)" = 0 ]'
+reset; echo '{}' > "$WJ"; touch -d '16 minutes ago' "$WJ"; wake
+check "8c 16 min old: alerts (over 15)" '[ "$(alerts)" = 1 ] && [ "$(added)" = 1 ]'
+reset; echo '{}' > "$WJ"; touch -d '3 minutes ago' "$WJ"; WATCHDOG_MAX_MIN=1 wake
+check "8d WATCHDOG_MAX_MIN=1: 3 min file alerts" '[ "$(alerts)" = 1 ] && grep -q "limit 1 min" "$LOG"'
+
 # show-session-facts.sh: one "Office watchdog" line
 facts() { SECRETARY_CMD='' sh "$F" < /dev/null 2>&1 | sed -n '/Office watchdog/{p;n;/^  WARNING/p;}'; }
 reset; echo '{}' > "$WJ"; out=$(facts)
@@ -66,6 +74,12 @@ rm -f "$WJ"; out=$(facts)
 check "12 facts: no file, timer off -> not installed" '[[ "$out" == "- Office watchdog: not installed" ]]'
 touch "$T/timer-on"; out=$(facts)
 check "13 facts: no file, timer on -> never ran, flagged" '[[ "$out" == *"never ran"*"WARNING"* ]]'
+echo '{}' > "$WJ"; touch -d '14 minutes ago' "$WJ"; out=$(facts)
+check "14 facts: 14 min, timer on -> no warning" '[[ "$out" == "- Office watchdog: last run 14 min ago" ]]'
+touch -d '16 minutes ago' "$WJ"; out=$(facts)
+check "15 facts: 16 min, timer on -> flagged" '[[ "$out" == *"16 min ago"*"WARNING: over 15 min"* ]]'
+touch -d '3 minutes ago' "$WJ"; out=$(WATCHDOG_MAX_MIN=1 facts)
+check "16 facts: WATCHDOG_MAX_MIN=1, 3 min -> flagged" '[[ "$out" == *"3 min ago"*"WARNING: over 1 min"* ]]'
 
 echo "watchdog-age: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
