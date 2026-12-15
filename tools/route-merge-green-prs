@@ -14,7 +14,10 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
 - else tools/self-merge-pr --owner claudeN --saved-review N: the same
   4 gates as a worker's self-merge. Gate 4 reads the review the
   router already wrote for the head commit (no model call here).
-  exit 0 -> merged, then `board verify CARD`
+  exit 0 -> merged, then `board verify CARD --test FILE` with the
+           "How to test" section of the PR body (#451). No such
+           section: still `board verify CARD --no-test ...`, plus one
+           secretary alert item ("#N merged, needs test steps")
   exit 1 -> a gate said no: one comment on the PR per head commit
            (via the secretary; state file remembers the head)
   exit 2 -> could not decide yet (no review yet, gh failed): wait
@@ -32,6 +35,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -93,6 +97,22 @@ def reason(out):
     return text[:600].rstrip("?") or "a gate said no"
 
 
+def test_section(body):
+    """#451: the text under a 'How to test' heading of a PR body, up to
+    the next heading of the same or higher level; '' if none or empty."""
+    got, level = [], None
+    for line in (body or "").splitlines():
+        h = re.match(r"\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$", line)
+        if level is None:
+            if h and re.match(r"how to test\b", h.group(2), re.I):
+                level = len(h.group(1))
+        elif h and len(h.group(1)) <= level:
+            break
+        else:
+            got.append(line)
+    return "\n".join(got).strip()
+
+
 class Sweep:
     def __init__(self, repo, dry):
         self.repo, self.dry = repo, dry
@@ -117,6 +137,34 @@ class Sweep:
             json.dump(self.seen, f)
         os.replace(self.seen_path + ".tmp", self.seen_path)
 
+    def verify(self, who, n, card):
+        """Move the merged card to Verify with the PR's test steps (#451)."""
+        rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json", "body")
+        try:
+            steps = test_section(json.loads(out).get("body")) if rc == 0 else ""
+        except (ValueError, AttributeError):
+            steps = ""
+        if steps:
+            fd, path = tempfile.mkstemp(prefix="merge-sweep-steps-")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(steps + "\n")
+                vrc, _ = call(self.board, "verify", card, "--test", path)
+            finally:
+                os.unlink(path)
+        else:
+            vrc, _ = call(self.board, "verify", card, "--no-test",
+                          "router: merged PR, no How to test section (alert queued)")
+            title = f"#{card} merged, needs test steps"
+            body = (f"PR {n} for card #{card} was merged by the router but its body"
+                    f" has no 'How to test' section, so the card is in Verify"
+                    f" without test steps. Post them: board verify {card} --test FILE.")
+            arc, _ = call(self.sec, "add-local", "alert", title, body)
+            if arc:
+                log(f"{who}: could not queue the test-steps alert (rc {arc})")
+        if vrc:
+            log(f"{who}: merged, but board verify #{card} failed (rc {vrc})")
+
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
         m = re.fullmatch(BRANCH_RX, pr.get("headRefName") or "")
@@ -140,9 +188,7 @@ class Sweep:
                 log(f"{who}: all gates pass, would merge")
                 return
             log(f"{who}: all gates passed, merged")
-            vrc, _ = call(self.board, "verify", card, "--no-test", "router: merged PR")
-            if vrc:
-                log(f"{who}: merged, but board verify #{card} failed (rc {vrc})")
+            self.verify(who, n, card)
             self.seen.pop(n, None)
         elif rc == 1:
             why = reason(out)
