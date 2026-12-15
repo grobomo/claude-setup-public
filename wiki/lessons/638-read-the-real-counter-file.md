@@ -14,5 +14,6 @@ Check:
 cat /proc/pressure/memory
 S=/sys/fs/cgroup/user.slice
 grep oom_kill $S/user-*/memory.events
-grep CONFIG_PSI /boot/config-$(uname -r)
+K=/boot/config-$(uname -r)
+grep CONFIG_PSI $K
 ```
