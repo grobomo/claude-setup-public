@@ -511,6 +511,63 @@ def shots(page, mode):
     page.click("#close"); page.click("#upd")
     if not page.is_visible("#list") or page.is_visible("#updv"):
         fail("#233 second tap did not bring the list back")
+    # #563: gsu review deck. api/gsu-* is mocked (no server state).
+    # Gestures: up approve, down back, left deny + text box, right
+    # question + text box; last card approves only with no blocker.
+    steps = [{"id": "7:%d:0000000%d" % (k, k), "n": 7, "k": k, "title": "Fix thing",
+              "cmd": "/usr/bin/step %d" % k, "line": "Does thing %d" % k} for k in (1, 2)]
+    gans, gcalls = {}, []
+    def gplan(r):
+        r.fulfill(json={"steps": steps, "answers": gans, "plan": None, "blockers": []})
+    def gdec(r):
+        d = json.loads(r.request.post_data); gcalls.append(d)
+        r.fulfill(json={"ok": True, "n": 7})
+    def gok(r):
+        gcalls.append({"plan": True}); r.fulfill(json={"ok": True, "plan": {}, "errors": []})
+    page.route("**/api/gsu-plan", gplan); page.route("**/api/gsu-decide", gdec)
+    page.route("**/api/gsu-plan-ok", gok)
+    page.click("#upd"); page.wait_for_selector("#gsubtn:not([hidden])")
+    if page.inner_text("#gsubtn") != "Review gsu plan (2 steps)":
+        fail(f"#563 bell entry {page.inner_text('#gsubtn')!r}")
+    page.click("#gsubtn"); page.wait_for_selector("#deckv .decksum")
+    GS = ('([dx,dy])=>{const c=document.querySelector("#deckv .deckc"),x=195,y=400;'
+          'const f=(t,X,Y)=>{const e=new Event(t,{bubbles:true});'
+          'Object.defineProperty(e,"touches",{value:X==null?[]:[{clientX:X,clientY:Y}]});'
+          'c.dispatchEvent(e)};f("touchstart",x,y);f("touchmove",x+dx,y+dy);f("touchend",null)}')
+    for b in page.locator("#deckv button").all():
+        bb = b.bounding_box()
+        if bb["height"] < 44 or bb["x"] < 0 or bb["x"] + bb["width"] > 390:
+            fail(f"#563 deck button {b.inner_text()!r} not 44 px / on screen: {bb}")
+    snap("20e-gsu-deck-card")
+    page.evaluate(GS, [0, -120])  # up = approve, next card
+    page.wait_for_selector("text=Step 2 of 2")
+    page.evaluate(GS, [0, 120])  # down = back, no request
+    page.wait_for_selector("text=Step 1 of 2")
+    if "Approved" not in page.inner_text("#deckv .decka") or len(gcalls) != 1:
+        fail(f"#563 back lost the answer or sent a request: {gcalls}")
+    page.evaluate(GS, [0, -120]); page.wait_for_selector("text=Step 2 of 2")
+    page.evaluate(GS, [-120, 0])  # left = deny: text box first, nothing sent
+    page.wait_for_selector("text=Why did you deny?")
+    if len(gcalls) != 2: fail("#563 deny sent before the reason")
+    snap("20f-gsu-deck-deny")
+    page.fill("#deckv textarea", "too broad"); page.click("#deckv .deckyes")
+    page.wait_for_selector("text=Approve all steps in the gsu plan?")
+    if gcalls[2].get("d") != "deny" or gcalls[2].get("text") != "too broad":
+        fail(f"#563 deny not sent: {gcalls}")
+    page.evaluate(GS, [0, -120])  # last card, step 2 denied: must not approve
+    page.wait_for_selector("text=not approved")
+    if {"plan": True} in gcalls: fail("#563 plan approved with a denied step")
+    snap("20g-gsu-deck-last")
+    page.evaluate(GS, [0, 120]); page.wait_for_selector("text=Step 2 of 2")
+    page.evaluate(GS, [120, 0])  # right = question
+    page.wait_for_selector("text=What is your question?")
+    page.fill("#deckv textarea", "why"); page.click("#deckv .deckyes")
+    page.wait_for_selector("text=Approve all steps in the gsu plan?")
+    if gcalls[-1].get("d") != "question": fail(f"#563 question not sent: {gcalls}")
+    page.click("#deckv .deckx"); page.wait_for_selector("#deckv", state="detached")
+    page.unroute("**/api/gsu-plan"); page.unroute("**/api/gsu-decide")
+    page.unroute("**/api/gsu-plan-ok")
+    page.click("#upd")
     # put #1 back (a lower id is Undo) so the next mode sees all
     page.evaluate('fetch("api/feedread",{method:"POST",headers:{"Content-Type":'
                   '"application/json"},body:JSON.stringify({token:'
