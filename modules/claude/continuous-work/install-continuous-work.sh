@@ -15,7 +15,8 @@
 # 2. Installs claude-work.service + .timer (systemd user units) and
 #    enables the timer: autostart after boot + watchdog every 5 min;
 #    and claude-wake.service + .timer: every 2 min, wake an idle Claude
-#    when the user wrote on the board (wake-idle-claude.sh).
+#    when the user wrote on the board (wake-idle-claude.sh); and
+#    office-watchdog.service + .timer (every 5 min, log only, #476).
 #    Needs linger (loginctl enable-linger) to run without a login.
 # 3. Links ~/.local/bin/start-work: the user's hand start (#305).
 # Usage:  sh install-continuous-work.sh [install|undo]
@@ -112,20 +113,24 @@ if [ "$CMD" = install ]; then
   mkdir -p "$U"
   # the unit runs the script from wherever this module lives
   ROOT=$(cd "$HERE/../../.." && pwd)
-  for n in claude-work claude-wake secretary github-review; do
+  # office-watchdog (#476): its units live in its own module
+  OW=$ROOT/modules/claude/office-watchdog
+  for n in claude-work claude-wake secretary github-review office-watchdog; do
+    D=$HERE; [ "$n" = office-watchdog ] && D=$OW
     sed -e "s|%h/claude-setup/modules/claude/continuous-work|$HERE|" \
-        -e "s|%h/claude-setup/tools|$ROOT/tools|" "$HERE/$n.service" > "$U/$n.service"
-    cp "$HERE/$n.timer" "$U/"
+        -e "s|%h/claude-setup/modules/claude/office-watchdog|$OW|" \
+        -e "s|%h/claude-setup/tools|$ROOT/tools|" "$D/$n.service" > "$U/$n.service"
+    cp "$D/$n.timer" "$U/"
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
-  for n in claude-work claude-wake secretary github-review; do
+  for n in claude-work claude-wake secretary github-review office-watchdog; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
   done
 else
-  systemctl --user disable --now claude-work.timer claude-wake.timer secretary.timer github-review.timer >/dev/null 2>&1 || true
-  rm -f "$U/claude-work.service" "$U/claude-work.timer" "$U/claude-wake.service" "$U/claude-wake.timer" "$U/secretary.service" "$U/secretary.timer" "$U/github-review.service" "$U/github-review.timer"
+  systemctl --user disable --now claude-work.timer claude-wake.timer secretary.timer github-review.timer office-watchdog.timer >/dev/null 2>&1 || true
+  rm -f "$U/claude-work.service" "$U/claude-work.timer" "$U/claude-wake.service" "$U/claude-wake.timer" "$U/secretary.service" "$U/secretary.timer" "$U/github-review.service" "$U/github-review.timer" "$U/office-watchdog.service" "$U/office-watchdog.timer"
   systemctl --user daemon-reload
   # only our own link (a file of the user's with that name stays)
   [ "$(readlink "$HOME/.local/bin/start-work" 2>/dev/null)" = "$HERE/start-work" ] && rm -f "$HOME/.local/bin/start-work"

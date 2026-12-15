@@ -1,0 +1,11 @@
+# Check every Claude and log what is wrong (log only, #476).
+# Triggered by office-watchdog.timer. Plan: wiki/plans/office-watchdog.md
+# Installed by install-continuous-work.sh into ~/.config/systemd/user/.
+[Unit]
+Description=Office watchdog: check every Claude, log only
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# flock -n: a run that is still going makes the next one exit at once
+ExecStart=/usr/bin/flock -n %h/.cache/office-watchdog-run.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/office-watchdog/check-office.py

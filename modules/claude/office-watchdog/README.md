@@ -3,10 +3,17 @@
 Checks every Claude (manager and workers) and logs what is
 wrong. Plan: [wiki/plans/office-watchdog.md](../../../wiki/plans/office-watchdog.md).
 
-**State: steps 1 and 4.** It checks and logs; escalation is
-built but OFF by default (below). It never types into tmux or
-starts anything. No timer yet: run it by
-hand.
+**State: steps 1, 3 and 4.** It checks and logs. A user timer
+runs it every 5 minutes (`office-watchdog.timer`, installed by
+`modules/claude/continuous-work/install-continuous-work.sh`; the
+service runs under `flock -n`, so runs never overlap). Escalation
+is built but OFF by default (below). It never types into tmux or
+starts anything.
+
+If the watchdog dies, `wake-idle-claude.sh` logs
+`ALERT office watchdog` in `claude-work.log` when `watchdog.json` is
+over 15 min old or missing (once per 30 min), and session facts show
+its age.
 
 ## First run
 
@@ -67,5 +74,5 @@ Caps: one comment per key per 6 h, 3 per day. A clear logs
 
 ## Not built yet (plan steps 2, 3 and 5)
 
-The dry day, timer and install, the wake-script age check, the
-daily score.
+The dry day, the daily score, the CI job line (see the PR for
+#476).
