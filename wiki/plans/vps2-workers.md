@@ -32,7 +32,7 @@ Status: draft 2026-12-13 CST, revised after a fresh-subagent review (13 findings
 3. (Done differently, decision 0062: role `vps_remote_workers`, run by deploy-fleet with one approval.) Was: sudo plan on #319 (user's yes): packages gh git tmux; `ctl` + worker users; slices; sudoers; worker-ctl install; key line. Run, log in the server changelog, verify each line. Then ask to remove the `deploy` key from here.
 4. User: tokens + Claude logins. Tooling done (#468): role installs the login scripts; `tools/login-remote-worker HOST USER`; gsu plan `wiki/howto/gsu-login-vps2-claude5.plan.md`. Waits for the user to run it.
 5. Setup as each worker (clone, git identity, rules, board.env) = `setup-worker-account` run remotely, then `--check`. Done inside `login-remote-worker` (#468); rules sync and board.env are not needed remotely (see wiki/howto/login-remote-worker.md).
-6. Stop-all and watchdog (#332) read the roster; stop-all shows per-host results ("VPS2: unreachable" in red). Test stop-all against a live remote worker before any pilot.
+6. Stop-all and watchdog (#332) read the roster; stop-all shows per-host results ("VPS2: unreachable" in red). Test stop-all against a live remote worker before any pilot. Stop-all part done (#470: `tools/stop-all-claude` shares the router's `roster()` and `ssh()`; a down host is reported and no longer blocks the local stop; remote WIP is not saved yet). Open: watchdog (#332), the live test.
 7. Exam (`tools/run-worker-exam`) and one pilot card each with `ROUTE_REMOTE=1`, then they join the roster for real.
 
 ## Risks
