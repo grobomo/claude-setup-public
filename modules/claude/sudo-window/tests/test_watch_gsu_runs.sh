@@ -147,6 +147,10 @@ rm -f "$T/st/gsu-watch-seen"
 run; check "W21 seen state lost: still only once (after-state file)" '[ "$(wc -l < "$Q.after")" = 1 ]'
 mk 20261215-110000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
 run; check "W22 other plan (not Approval queue): after not called" '[ "$(wc -l < "$Q.after")" = 1 ]'
+mk 20261215-120000 '== step 1 (gsu-run): x\n== step 1 exit 3\n' done-marker
+echo "# Approval queue: 1 card(s) (#451)" > "$T/log/20261215-120000/plan.md"
+run; check "W23 queue plan FAILED run: after RUNID called once, run seen" 'grep -qx "after 20261215-120000" "$Q.after" && [ "$(grep -c 20261215-120000 "$Q.after")" = 1 ] && grep -qx 20261215-120000 "$T/st/gsu-watch-seen"'
+run; check "W23b failed run seen again: no second after" '[ "$(grep -c 20261215-120000 "$Q.after")" = 1 ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
