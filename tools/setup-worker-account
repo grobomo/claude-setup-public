@@ -15,11 +15,12 @@
 #   4. status dir; ACLs so claude can read status files only
 #   5. clone claude-setup-public; git name/email = USER
 #   6. CLAUDE.md = mine (tools/sync-worker-rules --fix USER)
+#   7. attribution.pr = "" (hide-pr-attribution installer, #538)
 # Not here: GitHub token and Claude login (the user does those).
 # Env (tests): RUN (prefix that runs a command as USER; default
 # tools/as-worker USER setup), GH_BIN, REPO_URL (default from
 # PUBLIC_REPO= in board.env), ME (claude), PREP,
-# SKIP_RULES=1 (skip step 6).
+# SKIP_RULES=1 (skip step 6), HIDE=path of the step 7 installer.
 # Exit: 0 all verify lines OK, 1 a check failed, 2 usage.
 set -u
 check_only=0
@@ -44,6 +45,7 @@ declare -A SRC=(
   [record-claude-status.py]=$R/modules/claude/continuous-work/record-claude-status.py
   [worker-p0-notice.py]=$R/modules/claude/continuous-work/worker-p0-notice.py
 )
+HIDE=${HIDE:-$R/modules/claude/hide-pr-attribution/install-hide-pr-attribution.sh}
 as() { "${RUN[@]}" "$@"; }
 HOOK='python3 -I "$HOME/.local/bin/record-claude-status.py"'
 NOTICE_HOOK='python3 -I "$HOME/.local/bin/worker-p0-notice.py"'
@@ -88,6 +90,8 @@ os.replace(t, p)' "$HOOK" "$NOTICE_HOOK" || echo "step 3 failed" >&2
     echo "step 5 failed" >&2
   [ "${SKIP_RULES:-0}" = 1 ] || "$R/tools/sync-worker-rules" --fix "$U" >/dev/null ||
     echo "step 6 failed" >&2
+  # no root needed: the installer only edits the worker's own settings
+  as sh -s <"$HIDE" >/dev/null || echo "step 7 failed" >&2
 fi
 
 # verify: one line per check
@@ -102,6 +106,7 @@ js=$(as sh -c 'cat "$HOME/.claude/settings.json"' 2>/dev/null)
 ok "bypass mode" 'grep -q "\"bypassPermissions\"" <<<"$js"'
 ok "status hook" 'grep -qF "record-claude-status.py" <<<"$js"'
 ok "P0 notice hook" 'grep -qF "worker-p0-notice.py" <<<"$js"'
+ok "PR attribution hidden" 'as python3 -I -c "import json,os,sys;sys.exit(json.load(open(os.path.expanduser(\"~/.claude/settings.json\"))).get(\"attribution\",{}).get(\"pr\")!=\"\")" 2>/dev/null'
 ok "status dir ACL" 'as sh -c "getfacl -p \$HOME/.local/state/claude-setup/status 2>/dev/null" | grep -q "^default:user:$ME:r--"'
 ok "repo clone" 'as sh -c "git -C \$HOME/claude-setup-public remote get-url origin" 2>/dev/null | grep -qF "$REPO_URL"'
 ok "git name" '[ "$(as git config --global user.name 2>/dev/null)" = "$U" ]'
