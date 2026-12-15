@@ -612,5 +612,21 @@ check "QN3 qa-note on a card not in watch: error, nothing said" '[ $rc -ne 0 ] &
 printf '#!/bin/sh\ncase "$3" in 5) echo OPEN;; 6) echo CLOSED;;\n 7) echo "Could not resolve to an issue" >&2; exit 1;;\n *) echo "HTTP 502" >&2; exit 1;; esac\n' > "$T/gh613"; chmod +x "$T/gh613"
 r=""; for n in 5 6 7 8; do GH=$T/gh613 $B is-open $n 2>/dev/null; r="$r$?"; done; out=$r
 check "IO1 is-open: open 0, closed 1, missing 1, gh error 3 (#613)" '[ "$r" = 0113 ]'
+# #596: add -F FILE reads the body; a lone path is refused
+printf 'Body from a file\nline two\n' > "$T/body596.txt"
+out=$($B add Queued "T596 file" -F "$T/body596.txt" 2>&1); rc=$?
+check "AF1 add -F: body is the file content (#596)" '[ $rc -eq 0 ] && python3 -c "import json,sys; b=[i[\"body\"] for i in json.load(open(sys.argv[1]))[\"issues\"].values() if i[\"title\"]==\"T596 file\"][0]; sys.exit(0 if \"Body from a file\" in b and \"/body596\" not in b else 1)" "$STATE"'
+out=$($B add Queued "T596 path" "/tmp/x/card-nit.md" 2>&1); rc=$?
+check "AF2 add: lone path BODY refused, no card (#596)" '[ $rc -ne 0 ] && [[ "$out" == *"use -F FILE"* ]] && ! grep -q "T596 path" "$STATE"'
+# literal ~ on purpose: the board must refuse it unexpanded
+# shellcheck disable=SC2088
+out=$($B add Queued "T596 home" "~/notes.md" 2>&1); rc=$?
+check "AF3 add: ~ path BODY refused (#596)" '[ $rc -ne 0 ] && [[ "$out" == *"use -F FILE"* ]]'
+out=$($B add Queued "T596 sentence" "See /etc/hosts for the fix" 2>&1); rc=$?
+check "AF4 add: sentence containing a path accepted (#596)" '[ $rc -eq 0 ] && grep -q "T596 sentence" "$STATE"'
+out=$($B add Queued "T596 both" "text" -F "$T/body596.txt" 2>&1); rc=$?
+check "AF5 add: BODY and -F together = usage error (#596)" '[ $rc -ne 0 ] && ! grep -q "T596 both" "$STATE"'
+out=$($B add Queued "T596 missing" -F "$T/nope.txt" 2>&1); rc=$?
+check "AF6 add -F missing file: error, no card (#596)" '[ $rc -ne 0 ] && [[ "$out" == *"cannot read"* ]] && ! grep -q "T596 missing" "$STATE"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
