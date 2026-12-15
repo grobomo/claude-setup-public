@@ -24,8 +24,10 @@ t() { # name want_rc want_text
 }
 echo '[{"number":5,"state":"OPEN","status":"Queued","agent":"claude2","labels":["worker-ok"]}]' > "$CARDS"
 t "1 clean board -> 0" 0 "ok: 1 cards checked"
-echo '[{"number":7,"state":"OPEN","status":"Queued","agent":"","labels":["worker-ok"]}]' > "$CARDS"
-t "2 ownerless Queued -> 1 names it" 1 "FAIL #7: Queued card has no owner"
+echo '[{"number":7,"state":"OPEN","status":"Queued","agent":"","labels":[]}]' > "$CARDS"
+t "2 untriaged Queued -> 1 names it" 1 "FAIL #7: Queued card has no worker-ok"
+echo '[{"number":9,"state":"OPEN","status":"Queued","agent":"","labels":["worker-ok"]}]' > "$CARDS"
+t "2b waiting worker-ok, no agent -> 0" 0 "ok:"
 echo 'not json' > "$CARDS"
 t "3 unreadable JSON -> 1" 1 "^board unreadable\$"
 BOARD=/nonexistent/board t "4 failing BOARD -> 1" 1 "^board unreadable\$"
