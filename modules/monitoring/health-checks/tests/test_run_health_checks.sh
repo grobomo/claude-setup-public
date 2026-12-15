@@ -321,6 +321,12 @@ if os.path.exists(stamp): os.remove(stamp)
 rc, out = rrun(500)
 check("21 run writes health-last-run (epoch of the run)",
       os.path.exists(stamp) and open(stamp).read().strip().isdigit(), out)
+# 24 unit PATH (#531): tools/board runs gh by bare name from ~/.local/bin
+svc = open(os.path.join(d, "run-health-checks.service")).read()
+sec = svc.split("[Service]", 1)[-1].split("\n[", 1)[0].splitlines()
+want = "Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+check("24 unit [Service] has the PATH line with ~/.local/bin, once",
+      "[Service]" in svc and sec.count(want) == 1, sec)
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY
