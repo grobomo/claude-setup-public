@@ -442,10 +442,14 @@ class Board:
         print(f"#{number} -> {QUEUED} (user answered)")
 
     def sync_now(self):
-        """#219: Now = exactly the cards named by fresh task lines."""
+        """#219: Now = exactly the cards named by fresh task lines.
+        #553: plus the active P0 card, whoever has a fresh line."""
         want = now_numbers(self.c)
         if want is None:
             die("sync-now: could not read the task lines; board unchanged")
+        p0 = read_p0()
+        if p0 is not None:
+            want.setdefault(str(p0), "")  # no line = no agent to name
         # #380: a stale task line must not pull a card out of Verify
         # (queue-check put it there); Done is skipped by focus itself.
         in_verify = {str(i.get("content", {}).get("number"))
@@ -483,7 +487,11 @@ class Board:
                 else:
                     prior.pop(n, None)
                 self.set_status(it["id"], "Now")
-                it["agent"] = self.set_agent(it["id"], n, (agents or {}).get(n)) or it.get("agent")
+                who = (agents or {}).get(n)
+                if who == "":  # #553: P0 without a line: keep the Agent as is
+                    it["agent"] = it.get("agent")
+                else:
+                    it["agent"] = self.set_agent(it["id"], n, who) or it.get("agent")
                 snapshot_set(n, "Now", it.get("title"), it)
                 print(f"#{n} -> Now (focus)")
                 moved += 1
@@ -765,6 +773,27 @@ def now_numbers(c):
         if len(f) == 2 and f[0].isdigit():
             out.setdefault(f[0], f[1])
     return out
+
+
+def read_p0():
+    """#553: the card number in STATE/P0 (JSON with an int "card", same
+    reader rule as the router's read_p0), or None: no file = no change;
+    anything else = a warning, no change."""
+    d = os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+    p = os.path.join(d, "P0")
+    try:
+        with open(p) as f:
+            card = json.load(f)["card"]
+        if isinstance(card, bool) or not isinstance(card, int):
+            raise ValueError(card)
+        return card
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError, KeyError):
+        print(f"WARNING: {p} is not JSON with a card number; ignored")
+        return None
 
 
 def prior_path():
