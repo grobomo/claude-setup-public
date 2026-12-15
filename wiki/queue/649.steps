@@ -1,4 +1,4 @@
 # Enable kernel PSI (psi=1), then reboot
-# Installs a fixed root-owned script (pinned sha256), then adds psi=1 to all kernels. No reboot here: reboot after (claude-reboot). Undo: same script with "disable".
+# Installs a fixed root-owned script (pinned sha256), then adds psi=1 to all kernels. No reboot here: reboot after with a gsu sudo plan that ends in `gsu-run shutdown -r +1`. Undo: same script with "disable".
 gsu-file modules/system/maintenance/enable-kernel-psi.sh /usr/local/sbin/claude-enable-kernel-psi a87931dc679f443c61a12072696c5299bb4eb2707b5059f8f9405cf80d36d0f2
 /usr/local/sbin/claude-enable-kernel-psi enable
