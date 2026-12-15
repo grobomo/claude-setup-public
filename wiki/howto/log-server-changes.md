@@ -21,7 +21,7 @@ The server changelog lives in its own small private repo (one file per row), not
 
 ## Check it worked
 
-`sh tests/test_log_server_change.sh` (local bare repo, no network). The real token path cannot be tested without a token: after setup, run one row and look for it on GitHub.
+`bash tests/test_log_server_change.sh` (local bare repo, no network). The real token path cannot be tested without a token: after setup, run one row and look for it on GitHub.
 
 ## Limits
 

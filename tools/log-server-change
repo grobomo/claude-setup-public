@@ -74,7 +74,7 @@ def main(argv):
     if not os.path.isdir(os.path.join(repo, ".git")):
         die("not a git clone: " + repo)
     tok = None if o["no-push"] else read_token(o["token-file"])
-    now = time.gmtime()
+    now = time.gmtime(float(os.environ.get("LSC_NOW") or time.time()))  # LSC_NOW: tests
     slug = re.sub(r"[^a-z0-9]+", "-", o["what"].lower()).strip("-")[:40]
     name = "%s-%s-%s.md" % (time.strftime("%Y%m%dT%H%M%SZ", now), o["who"],
                             slug or "change")

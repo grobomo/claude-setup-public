@@ -31,10 +31,14 @@ n=$(git -C "$T/remote.git" ls-tree -r --name-only main | wc -l)
 [ $rc = 0 ] && [ "$n" = 3 ] && ok "stale clone rebases, 3 rows" \
   || no "stale clone ($rc, $n rows)"
 
-# same second, same text: never overwrites
-row a claude3 "Same" >/dev/null; row a claude3 "Same" >/dev/null 2>&1
-n=$(ls "$T/a/rows" | wc -l)
-[ "$n" -ge 4 ] && ok "no overwrite" || no "no overwrite ($n)"
+# same second, same text: second fails, first row kept
+LSC_NOW=1800000000 row a claude3 "Same" >/dev/null
+f=$(ls "$T"/a/rows/*same.md)
+LSC_NOW=1800000000 $L --repo "$T/a" --who claude3 --what Same \
+  --evidence other --in-script yes --token-file "$T/tok" \
+  >/dev/null 2>&1; rc=$?
+grep -q "^- Evidence: e$" "$f" && [ $rc = 1 ] && ok "no overwrite" \
+  || no "no overwrite (rc $rc)"
 
 chmod 644 "$T/tok"; row a claude3 "Wide token" >/dev/null 2>"$T/err"; rc=$?
 [ $rc = 1 ] && grep -q "mode 600" "$T/err" \
