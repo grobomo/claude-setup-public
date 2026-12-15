@@ -60,7 +60,13 @@ elif a[:2] == ["project", "item-edit"]:
         if arg("--field-id") == "FA" and "--clear" in a: i.pop("agent", None)
         elif arg("--field-id") == "FA": i["agent"] = {"a1": "claude", "a2": "claude2"}[arg("--single-select-option-id")]
         else: i["status"] = None if "--clear" in a else names[arg("--single-select-option-id")]
+elif a[:2] == ["label", "create"] and a[2] != "by-claude":  # #456
+    if a[2] in st.setdefault("labels", []): print("label already exists", file=sys.stderr); json.dump(st, open(S, "w")); sys.exit(1)
+    if os.environ.get("FAKE_LABEL_FAIL"): print("boom", file=sys.stderr); sys.exit(1)
+    st["labels"].append(a[2])
 elif a[:2] == ["issue", "create"]:
+    miss = [x for k, x in enumerate(a) if k and a[k-1] == "--label" and x.startswith("p0-of-") and x[6:].isdigit() and x not in st.get("labels", [])]
+    if miss: print("could not add label: '%s' not found" % miss[0], file=sys.stderr); sys.exit(1)
     n = str(len(st["issues"]) + 1); st["issues"][n] = {"title": arg("--title"), "state": "OPEN",
         "labels": [a[k + 1] for k, x in enumerate(a) if x == "--label"]}  # #423
     out = "https://github.com/OWNER/REPO/issues/" + n
@@ -398,6 +404,12 @@ check "55d monitoring scripts post as [L4 MODULE] (#434)" '[ -z "$bad" ]'
 out=$($B add Queued "t" --label 2>&1); rc=$?
 check "49 add --label without a value: usage, no issue" '[ $rc -ne 0 ] && ! calls | grep "^issue create" | tail -1 | grep -q -- "--title t "'
 # #347: snapshot keeps the worker-ok tag through add and moves
+# #456: p0-of-N label missing -> created once, then the issue
+out=$($B add Queued "sub 1" --label worker-ok --label p0-of-9 2>&1); rc=$?
+out2=$($B add Queued "sub 2" --label p0-of-9 2>&1); rc2=$?
+check "51L missing p0-of-9: created, 2nd add sees it exists, both issues made (#456)" '[ $rc -eq 0 ] && [ $rc2 -eq 0 ] && python3 -c "import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))[\"labels\"]==[\"p0-of-9\"] else 1)" "$STATE"'
+out=$(FAKE_LABEL_FAIL=1 $B add Queued "sub 3" --label p0-of-8 2>&1); rc=$?
+check "51M other label-create error: stops, no issue (#456)" '[ $rc -ne 0 ] && [[ "$out" == *"label create p0-of-8 failed"* ]] && ! calls | grep "^issue create" | tail -1 | grep -q "sub 3"'
 out=$($B add Queued "worker job" --label worker-ok 2>&1)
 wn=$(echo "$out" | sed -n 's/^Queued: #\([0-9]*\) .*/\1/p')
 check "50s add --label worker-ok: snapshot tagged" '[ -n "$wn" ] && grep -qx "#$wn \[Queued\] worker job {worker-ok}" "$T/snap"'
