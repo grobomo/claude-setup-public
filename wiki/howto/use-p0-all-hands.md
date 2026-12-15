@@ -12,6 +12,8 @@ Check it worked: the card shows Priority P0, `STATE/P0` exists, and within a rou
 
 ## What happens
 
+First check (#467): if neither the card nor an open `p0-of-N` card has `worker-ok`, P0 is "pending". Nobody is stopped, the router keeps routing normal cards, the red bar says "All hands: #N (waiting for plan)", and the manager gets one urgent item "P0 #N needs a plan + worker-ok". The tick `worker-ok` appears, everything below starts.
+
 - The router stops workers on other cards and hands out only the P0 card and `p0-of-N` cards. Review, fix and green-PR merges keep going.
 - A stopped card resumes later from its saved `WORKER/CARD-*` branch.
 - The manager gets a `p0` item: it splits the card into sub-issues (labels `worker-ok`, `p0-of-N`, priority P0) and coordinates.
