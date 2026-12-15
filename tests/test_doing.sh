@@ -28,6 +28,14 @@ run "#5 work"
 check "5 numbered line works, syncs board" '[ $rc -eq 0 ] && [ "$(cat "$CALLS")" = "sync-now" ] && grep -rq "#5 work" "$STATE_DIR"'
 run "Self-review"
 check "6 no number still goes to ensure (#417)" '[ $rc -eq 0 ] && grep -q "^ensure Self-review" "$CALLS"'
+run "P0 #450: gsu ask waits"
+check "8 #568 one #N mid-line: that card, no ensure" '[ $rc -eq 0 ] && [ "$(cat "$CALLS")" = "sync-now" ] && grep -rq "#450 P0 #450: gsu ask waits" "$STATE_DIR"'
+run "Fix #12 again (#12)"
+check "9 #568 same #N twice counts as one" '[ "$(cat "$CALLS")" = "sync-now" ] && grep -rq "#12 Fix #12" "$STATE_DIR"'
+run "Compare #3 and #4"
+check "10 #568 two different numbers: ensure as before" '[ $rc -eq 0 ] && grep -q "^ensure Compare #3 and #4" "$CALLS" && grep -rq "#77 Compare" "$STATE_DIR"'
+BOARD_CMD='' run "P0 #450: no board"
+check "11 #568 no board: number still used" '[ $rc -eq 0 ] && grep -rq "#450 P0 #450: no board" "$STATE_DIR"'
 run ""
 check "7 empty clears" '[ $rc -eq 0 ]'
 echo "$pass passed, $fail failed"

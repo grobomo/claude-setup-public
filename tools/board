@@ -14,7 +14,8 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     move card #N (Done closes, others reopen;
                                     Now is refused: use tools/doing, #219);
                                     #167: Done refuses an open issue unless the
-                                    user said to close it (--user-asked)
+                                    user said to close it (--user-asked);
+                                    #568: or it is an unused ensure stub
   board answered N                  user commented on #N: -> Queued (unless Now/Queued/Done)
   board sync-now                    #219: Now = the issues of every fresh task line
                                     (record-claude-status.py --now, all Claudes);
@@ -228,6 +229,24 @@ def user_spoke_last(repo, number):
     return bool(lines) and not ours(json.loads(lines[-1]))
 
 
+STUB_BODY = "Task line with no issue (#417)."  # board ensure's card body
+
+
+def ensure_stub(repo, number, labels):
+    """#568: True for a card only `board ensure` made and nobody used:
+    by-claude, body still the #417 stub, no comment that is not
+    Claude's. A twin from a reworded task line; Done may close it."""
+    if "by-claude" not in (labels or []):
+        return False
+    body = gh("api", f"repos/{repo}/issues/{number}", "--jq", ".body")
+    # body = issue_tag() + " " + STUB_BODY: "[L4]", "[L3 claude2]"
+    if re.sub(r"^\[L[1-4][^\]]*\]", "", body.strip()).strip() != STUB_BODY:
+        return False
+    lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
+               "--jq", ".[] | .body | @json").splitlines()
+    return all(ours(json.loads(l)) for l in lines)
+
+
 QUEUED = "Queued"  # #141: one column for Inbox + Next + Backlog
 OLD_QUEUED = ("inbox", "next", "backlog", "queued")  # names that mean Queued
 
@@ -415,7 +434,7 @@ class Board:
                     and i.get("content", {}).get("number"):
                 print(i["content"]["number"])
                 return
-        print(self.add(QUEUED, title, "Task line with no issue (#417).",
+        print(self.add(QUEUED, title, STUB_BODY,
                        quiet=True))
 
     def adopt(self, number):
@@ -509,7 +528,8 @@ class Board:
         it = next((i for i in self.items(rank=True) if str(i.get("content", {}).get("number")) == str(number)), None)
         if it is None:
             die(f"#{number} is not on the board")
-        if name == "Done" and it.get("state") == "OPEN" and not user_asked:
+        if name == "Done" and it.get("state") == "OPEN" and not user_asked \
+                and not ensure_stub(self.c["REPO"], number, it.get("labels")):
             # #167: done work waits in Verify; qa-close closes it after
             # QA_HOURS with no reply. Only the user's word closes early.
             die(f"#{number} is open: use 'board verify {number}' (auto-closes "
