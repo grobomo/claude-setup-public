@@ -152,6 +152,8 @@ jobs:
       - run: sh modules/claude/continuous-work/tests/test_block_sudo_probes.sh
       - run: sh modules/claude/continuous-work/tests/test_block_user_systemd_verify.sh
       - run: sh modules/claude/continuous-work/tests/test_record_claude_status.sh
+      - run: sh modules/claude/continuous-work/tests/test_write_task_line.sh
+      - run: sh modules/claude/continuous-work/tests/test_install_units.sh
       - run: bash modules/claude/continuous-work/tests/test_run_secretary.sh
       - run: bash tests/test_stop_all_claude.sh
       - run: bash tests/test_route_adapters.sh
