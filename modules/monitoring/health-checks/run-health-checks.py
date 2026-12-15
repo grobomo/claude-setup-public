@@ -31,7 +31,8 @@ is skipped and says so). State (HEALTH_STATE, default
 
 Alerts only on change: ok -> fail opens one card (title "P1 health:
 NAME failing"); if opening fails, it is retried next run. fail -> ok
-is logged. A card is opened with HEALTH_CARD_CMD (default:
+is logged, and its open card (number read from the add output) is moved
+to Verify with `board verify N` (HEALTH_VERIFY_CMD in tests, #599). A card is opened with HEALTH_CARD_CMD (default:
 tools/board add Queued TITLE BODY --label P1).
 
 Auto-repair (#245, plan: wiki/plans/issue-process-alignment.md): a
@@ -456,7 +457,55 @@ def open_card(c, text, note="", fixed=False):
     if r.returncode != 0:
         print(f"{c['name']}: card not opened ({r.stderr.strip()[:200]}); retry next run",
               file=sys.stderr)
+    if r.returncode == 0 and not fixed:
+        # `board add` prints "Queued: #N TITLE" (#599): keep N so the
+        # card can be moved to Verify when the check passes.
+        m = re.search(r"#(\d+)", r.stdout)
+        if m:
+            c["card_n"] = m.group(1)
     return r.returncode == 0
+
+
+def open_p1(c, st, text, note):
+    ok = open_card(c, text, note)
+    if ok:
+        st["card_n"] = c.pop("card_n", None)  # None: card number unknown
+        st["verify_tries"] = 0
+    return ok
+
+
+def verify_card(c, st):
+    """#599: the check passes again and its P1 card is open: one
+    `board verify N` (HEALTH_VERIFY_CMD in tests) posts "passed again" and
+    the test steps, and moves it to Verify. A failure is retried on the
+    next runs, 3 tries at most (the card may be closed by hand)."""
+    n = st.get("card_n")
+    if not n:
+        return
+    cmd = os.environ.get("HEALTH_VERIFY_CMD")
+    base = shlex.split(cmd) if cmd else [os.path.join(ROOT, "tools", "board"), "verify"]
+    steps = (f"Health check {c['name']} passed again. Open the card and "
+             "look at the Health page in the app: it shows this check ok. "
+             "Tap ok if it works, problem if not.")
+    try:
+        r = subprocess.run(base + [n, f"health: {c['name']} passed again",
+                                   "--test-text", steps],
+                           capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, BOARD_AS=BOARD_AS))
+        err = r.stderr.strip()[:200] if r.returncode else ""
+        done = r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as e:
+        err, done = str(e), False
+    tries = st.get("verify_tries", 0) + 1
+    if done or tries >= 3:
+        st.pop("card_n", None)
+        st.pop("verify_tries", None)
+    else:
+        st["verify_tries"] = tries
+    if not done:
+        print(f"{c['name']}: card #{n} not moved to Verify ({err}); try {tries} of 3",
+              file=sys.stderr)
 
 
 def main(argv):
@@ -494,7 +543,9 @@ def main(argv):
         if not due(c, now_min, st.get("last_min")):
             # A card that failed to open is retried every run.
             if st.get("status") == "fail" and c["on_fail"] == "card" and not st.get("carded"):
-                st["carded"] = open_card(c, st.get("text", ""), st.get("note", ""))
+                st["carded"] = open_p1(c, st, st.get("text", ""), st.get("note", ""))
+            elif st.get("status") == "ok":
+                verify_card(c, st)  # a failed move is retried
             continue
         ok, text = run(c["argv"], check_timeout(c))
         was = st.get("status")
@@ -522,8 +573,9 @@ def main(argv):
             if was == "fail":
                 print(f"{c['name']}: recovered")
             st["carded"] = False
+            verify_card(c, st)
         elif c["on_fail"] == "card" and not st.get("carded"):
-            st["carded"] = open_card(c, text, note)
+            st["carded"] = open_p1(c, st, text, note)
     # Drop state of checks removed from the manifest.
     for name in set(state) - {c["name"] for c in checks}:
         del state[name]
