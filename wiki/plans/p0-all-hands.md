@@ -4,6 +4,8 @@ Status: reviewed 2026-12-14 (fresh Plan subagent, 8 changes folded in). Ready to
 
 ## Problem
 
+**Focus (#282) is superseded by this plan.** The P0 button replaces the per-issue Focus button and `/api/focus` (see step 3). How to use P0: [howto](../howto/use-p0-all-hands.md).
+
 Focus (#282) set a card to P0 and told the manager, but it never interrupted anyone (by design). On 2026-12-14 the user focused #370 while all 3 workers were on hour-long runs. Nothing visibly changed for about an hour (#379).
 
 The user wants "all hands on deck": tap once, everyone drops their card and works on this one until it is done.
@@ -40,7 +42,7 @@ The user wants "all hands on deck": tap once, everyone drops their card and work
 2. Server + secretary: `/api/p0`, STATE/P0 JSON with old priority, old-P0 swap, `p0` in `LOCAL_KINDS` and the prio-0 tuple of tools/secretary. Keep `/api/focus` for now. Tests.
 3. App UI: P0 header button, pick mode, darken, label, red bar; remove the Focus button, then the `/api/focus` route and the `focus` kind in the same PR. Read wiki/ux-principles.md first. Screenshots at phone width.
 4. (built, #385) Manager prompt + Stop hook: the p0 item tells the manager how to split, label, release and end. Stop hook: while P0 is set, only the P0 card and `p0-of-N` cards count as next work (needs the label from step 1).
-5. Docs: README and howto; mark Focus (#282) superseded in its plan.
+5. (built, #386) Docs: README and howto; mark Focus (#282) superseded in its plan.
 
 ### Step 1 as built (#382)
 

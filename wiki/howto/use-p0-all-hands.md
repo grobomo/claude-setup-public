@@ -1,0 +1,35 @@
+# Use P0 all-hands mode (#381)
+
+P0 makes every worker drop its card and work on one card until it is done. Plan: [p0-all-hands.md](../plans/p0-all-hands.md). It replaces Focus (#282).
+
+## Start P0 (in the todo app)
+
+1. Tap **P0** in the header (right of Stop all).
+2. The red bar says "Tap the card to make P0". Tap the card (it darkens for about 1 s and does not open). Tap Cancel to back out.
+3. The button now reads "P0: #N" and the red bar says "All hands: #N".
+
+Check it worked: the card shows Priority P0, `STATE/P0` exists, and within a router tick the workers on other cards are stopped (their WIP is saved, the cards go back to Queued).
+
+## What happens
+
+- The router stops workers on other cards and hands out only the P0 card and `p0-of-N` cards. Review, fix and green-PR merges keep going.
+- A stopped card resumes later from its saved `WORKER/CARD-*` branch.
+- The manager gets a `p0` item: it splits the card into sub-issues (labels `worker-ok`, `p0-of-N`, priority P0) and coordinates.
+- Small P0: the manager releases workers it cannot use (`STATE/P0-release/NAME`); they get normal cards again.
+- No update for 2 h on the card or its sub-issues: the router raises one FLAG on the P0 card.
+
+## End P0
+
+Tap "P0: #N", then confirm **End P0**. The card goes to Verify with Priority P1, and `STATE/P0` and the release files are removed. Normal routing resumes on the next tick. To move P0 to another card: End, then pick again.
+
+## Safety
+
+- STOP-ALL wins over P0. P0 never starts a run when limits are high.
+- A missing `STATE/P0` means exactly the old behaviour. A file that is not JSON with a `card` number is ignored with a warning.
+- Only the user sets P0, not a worker.
+
+## Known gaps
+
+- #456: the P0 labels are missing (open).
+- No tool sets a Priority that already has a value, so a manager "Done" cannot set P1; the app's End P0 does.
+- Remote workers are stopped but their WIP is not saved.
