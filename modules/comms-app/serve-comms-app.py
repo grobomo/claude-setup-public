@@ -3158,14 +3158,10 @@ function showpics(){var b=$("picprev");b.textContent="";b.hidden=!PICS.length;
  PICS.forEach(function(d,i){var w=el("div","pv"),im=el("img");im.alt="picture "+(i+1);im.src=d;
  var x=el("button","","x");x.title="Remove picture";x.onclick=function(){PICS.splice(i,1);showpics()};
  w.appendChild(im);w.appendChild(x);b.appendChild(w)})}
-function setpic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObjectURL(f),im=new Image();
- im.onerror=function(){$("msg").textContent="could not read that picture"};
- im.onload=function(){URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
- for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
- c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
- if(d.length*.75<=950000)break;s*=.75}
+function setpic(f){if(!f||!/^image\//.test(f.type))return;// #503: the shared kit (help.js) shrinks
+ window.picShrink(URL.createObjectURL(f),1,function(d){
  if(PICS.length>=PMAX){$("msg").textContent="max "+PMAX+" pictures";return}
- PICS.push(d);showpics();$("msg").textContent=""};im.src=u}
+ PICS.push(d);showpics();$("msg").textContent=""},function(){$("msg").textContent="could not read that picture"})}
 $("pic").onclick=function(){$("picf").click()};
 $("picf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.files[i]);this.value=""};
 $("text").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[];
@@ -3349,6 +3345,16 @@ addEventListener("scroll",s,{passive:true});addEventListener("resize",hh);if(win
 # feedback (the shared new-issue form). wiki/plans/help-button.md
 HELP_JS = r"""(function(){
 var B=document.body,T=B.dataset.token||"",Y=0,mode="stay",fr=null;
+// #503: the one picture resize loop for every page (reply box, new
+// issue, chat): scale to 2000 px, PNG, then JPEG shrinking until
+// under 950000 bytes (the server's limit); also drops EXIF.
+// u = object URL, rev = revoke it once loaded; ok(dataUrl) or bad().
+window.picShrink=function(u,rev,ok,bad){var im=new Image();im.onerror=bad;
+ im.onload=function(){if(rev)URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
+ for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
+ c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
+ if(d.length*.75<=950000)break;s*=.75}
+ ok(d)};im.src=u};
 // #110: report page JS errors (max 10 a page load; no user input)
 (function(){var n=0;function rep(m,s,l,c,k){if(n>=10||!T)return;n++;try{fetch("api/client-error",{method:"POST",headers:{"Content-Type":"application/json"},keepalive:true,
 body:JSON.stringify({token:T,msg:String(m||"").slice(0,300),src:String(s||"").slice(0,300),line:l|0,col:c|0,stack:String(k||"").slice(0,2048),page:location.pathname,ua:navigator.userAgent,time:Date.now()})}).catch(function(){})}catch(e){}}
@@ -3421,13 +3427,9 @@ function npost(u,o){o.token=T;return fetch(u,{method:"POST",headers:{"Content-Ty
 function nunup(n){npost("api/unupload",{name:n}).catch(function(){})}
 function nup(d){var e={d:d,name:"",err:0};e.p=npost("api/upload",{png:d}).then(function(r){e.name=r.name},function(){e.err=1}).then(nshow);return e}
 function npic(f){if(f&&/^image\//.test(f.type))nimg(URL.createObjectURL(f),1)}
-function nimg(u,rev){var im=new Image();
- im.onerror=function(){g("nmsg").textContent="could not read that picture"};
- im.onload=function(){if(rev)URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
- for(var i=0;i<8;i++){var c=mk("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
- c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
- if(d.length*.75<=950000)break;s*=.75}
- if(NP.length>=5){g("nmsg").textContent="max 5 pictures";return}NP.push(nup(d));nshow();g("nmsg").textContent=""};im.src=u}
+function nimg(u,rev){// #503: the shared kit shrinks
+ window.picShrink(u,rev,function(d){
+ if(NP.length>=5){g("nmsg").textContent="max 5 pictures";return}NP.push(nup(d));nshow();g("nmsg").textContent=""},function(){g("nmsg").textContent="could not read that picture"})}
 g("npic").onclick=function(){g("npicf").click()};
 g("npicf").onchange=function(){for(var i=0;i<this.files.length;i++)npic(this.files[i]);this.value=""};
 // #203: a paste is never silent: say what it held. #212: the
@@ -3683,14 +3685,10 @@ $("chatlog").appendChild(d);d.scrollIntoView()}
 var PICS=[],PMAX=5;
 function showpics(){var b=$("cpics");b.textContent="";b.hidden=!PICS.length;PICS.forEach(function(d,i){var w=document.createElement("span"),im=new Image(),x=document.createElement("button");
  im.src=d;im.alt="picture "+(i+1);x.textContent="x";x.title="Remove picture";x.setAttribute("aria-label","Remove picture "+(i+1));x.onclick=function(){PICS.splice(i,1);showpics()};w.appendChild(im);w.appendChild(x);b.appendChild(w)});fh()}
-function setpic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObjectURL(f),im=new Image();
- im.onerror=function(){$("msg").textContent="could not read that picture"};
- im.onload=function(){URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
-  for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
-   c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
-   if(d.length*.75<=950000)break;s*=.75}
+function setpic(f){if(!f||!/^image\//.test(f.type))return;// #503: the shared kit (help.js) shrinks
+ window.picShrink(URL.createObjectURL(f),1,function(d){
   if(PICS.length>=PMAX){$("msg").textContent="max "+PMAX+" pictures";return}
-  PICS.push(d);showpics();$("msg").textContent=""};im.src=u}
+  PICS.push(d);showpics();$("msg").textContent=""},function(){$("msg").textContent="could not read that picture"})}
 $("cpic").onclick=function(){$("cpicf").click()};
 $("cpicf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.files[i]);this.value=""};
 $("q").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[],got=0;
