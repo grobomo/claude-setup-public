@@ -1,0 +1,108 @@
+#!/bin/bash
+# login-remote-worker: set up and log in one worker account on a
+# shellcheck disable=SC2016  # remote commands are single-quoted on purpose
+# remote worker host (#468, plan wiki/plans/vps2-workers.md steps
+# 4-5). Run as `claude` (it holds the ssh key), from a gsu plan,
+# because it asks for two secrets at a terminal:
+#   tools/login-remote-worker HOST USER        e.g. vps2 claude5
+#   tools/login-remote-worker --relogin HOST USER   (redo both logins)
+# HOST is an ssh alias in ~/.ssh/config (the deploy key, pinned
+# host key). USER is claude2..claude9 and must already exist there
+# (role vps_remote_workers). Every remote command is
+#   ssh HOST sudo -n runuser -l USER -c '...'
+# so the deploy account needs passwordless sudo (it has it, #319).
+# Steps:
+#  1 check: the two root-owned login scripts exist on HOST, claude
+#    is on the worker's PATH
+#  2 tools/setup-worker-account USER, remotely (gh binary, clone,
+#    git identity, status hook, ACL). Rules sync (step 6 there) is
+#    skipped: it runs through this server's sudo, not the remote.
+#  3 GitHub login (hidden token prompt, ssh -t); skipped if
+#    `gh auth status` already passes, unless --relogin
+#  4 Claude login (setup-token link, paste the code); same skip
+#  5 setup-worker-account --check USER; its exit code is ours
+# Secrets: both tokens are typed or pasted at the remote terminal
+# and handled by the login scripts (never in argv, env or a file
+# here). This tool only moves bytes between your terminal and ssh;
+# it does not tee or log them.
+# Env (tests): SSH_BIN (default ssh), LIBX (script dir), SETUP (default
+# tools/setup-worker-account).
+# Exit: 0 all OK, 1 a step failed, 2 usage.
+# Internal: `login-remote-worker --run HOST USER CMD...` runs CMD
+# as USER on HOST (stdin passes through); setup-worker-account
+# uses it as its RUN prefix.
+set -u
+R=$(cd "$(dirname "$0")/.." && pwd)
+SSH_BIN=${SSH_BIN:-ssh}
+SETUP=${SETUP:-$R/tools/setup-worker-account}
+LIBX=${LIBX:-/usr/local/libexec/claude-setup}
+HOST_RX='^[a-z][a-z0-9.-]{0,40}$'
+USER_RX='^claude[2-9]$'
+# -- never prompt, fail fast, never forward anything
+SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10
+  -o ServerAliveInterval=15 -o ForwardAgent=no -o ForwardX11=no)
+
+# sq STRING: STRING as one POSIX single-quoted word
+sq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+
+# validate HOST USER (else exit 2)
+validate() {
+  [[ $1 =~ $HOST_RX && $1 != *..* ]] || { echo "bad HOST '$1'" >&2; exit 2; }
+  [[ $2 =~ $USER_RX ]] || { echo "bad USER '$2'" >&2; exit 2; }
+}
+
+# run_as TTYFLAG HOST USER CMD...: CMD (argv) as USER on HOST.
+# Two quote layers: runuser -c takes one string, and the remote
+# login shell of the ssh account parses the whole command line.
+run_as() {
+  local tty=$1 host=$2 user=$3 inner="" a; shift 3
+  for a in "$@"; do inner+="$(sq "$a") "; done
+  local opts=("${SSH_OPTS[@]}"); [ "$tty" = 1 ] && opts+=(-t)
+  "$SSH_BIN" "${opts[@]}" -- "$host" \
+    "sudo -n runuser -l $user -c $(sq "$inner")"
+}
+
+if [ "${1:-}" = --run ]; then
+  [ $# -ge 4 ] || { echo "usage: --run HOST USER CMD..." >&2; exit 2; }
+  shift; validate "$1" "$2"
+  h=$1 u=$2; shift 2
+  run_as 0 "$h" "$u" "$@"; exit $?
+fi
+
+relogin=0
+[ "${1:-}" = --relogin ] && { relogin=1; shift; }
+[ $# -eq 2 ] || { echo "usage: login-remote-worker [--relogin] HOST USER" >&2; exit 2; }
+HOST=$1 U=$2
+validate "$HOST" "$U"
+[ -x "$SETUP" ] || { echo "missing $SETUP" >&2; exit 2; }
+
+say() { echo "== $*"; }
+die() { echo "FAILED: $*" >&2; exit 1; }
+as() { run_as 0 "$HOST" "$U" "$@"; }
+as_tty() { run_as 1 "$HOST" "$U" "$@"; }
+
+say "1 check host $HOST, account $U"
+as sh -c 'test -x "$1" && test -x "$2" && command -v claude >/dev/null' _ \
+  "$LIBX/login-github-with-token.sh" "$LIBX/login-claude-with-setup-token.sh" ||
+  die "host unreachable, user missing, login scripts not installed (run deploy-fleet), or claude not on $U's PATH"
+
+say "2 setup-worker-account $U"
+RUN="$0 --run $HOST $U" SKIP_RULES=1 "$SETUP" "$U" || die "setup-worker-account"
+
+say "3 GitHub login"
+if [ $relogin = 0 ] && as sh -c '"$HOME/.local/bin/gh" auth status' >/dev/null 2>&1; then
+  echo "already logged in (use --relogin to redo)"
+else
+  as_tty sh -c 'GH=$HOME/.local/bin/gh exec "$1"' _ "$LIBX/login-github-with-token.sh" ||
+    die "GitHub login"
+fi
+
+say "4 Claude login"
+if [ $relogin = 0 ] && as sh -c 'test -s "$HOME/.config/claude-setup/claude-oauth-token"'; then
+  echo "already logged in (use --relogin to redo)"
+else
+  as_tty "$LIBX/login-claude-with-setup-token.sh" || die "Claude login"
+fi
+
+say "5 check"
+RUN="$0 --run $HOST $U" SKIP_RULES=1 "$SETUP" --check "$U"
