@@ -735,14 +735,56 @@ sc() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
 import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
 j=lambda n,s,nx: dict(job=n,scope='user',secs=s,next=nx*10**6,failed=False)
 d={'jobs':[j('min',60,1000020),j('hr',3600,1000800),j('once',10**9,1001000),j('never',60,0),j('odd',120,1000050)]}
-print(m.sched_calendar(d, sys.argv[2], int(sys.argv[3]), 1000000))" "$S" "$@" 2>&1; }
+print(m.sched_calendar(d, sys.argv[2], int(sys.argv[3]) or None, 1000000))" "$S" "$@" 2>&1; }
 out=$(sc 1h 0)
-check "CA1 1h view: 12 five-min slots from the slot holding now (#237)" '[ "$(grep -o "<h2>" <<<"$out" | wc -l)" = 12 ] && [[ "$out" == "<p>Mon 12 Jan 13:45 - Mon 12 Jan 14:45."* ]]'
-check "CA2 counts per slot, off-grid runs too; once job at its time; no next = absent (#237)" '[[ "$out" == *"<h2>13:45</h2><ul class=\"sj\"><li><b>min</b> x3</li><li><b>odd</b> x2</li></ul><h2>13:50</h2><ul class=\"sj\"><li><b>min</b> x5</li><li><b>odd</b> x2</li></ul>"* && "$out" == *"<h2>14:00</h2><ul class=\"sj\"><li><b>min</b> x5</li><li><b>hr</b> 14:00</li><li><b>once</b> 14:03</li><li><b>odd</b> x2</li></ul>"* && "$out" != *never* ]]'
-check "CA3 slots without runs say nothing; page 0 has no earlier link (#237)" 'out=$(sc 5m 0); [[ "$out" == *"<h2>13:46</h2><p class=\"none\">nothing</p>"* && "$out" == *"<a href=\"schedule?v=5m&amp;p=1\">later &gt;</a>"* && "$out" != *earlier* ]]'
-check "CA4 later page shifts one window; earlier + now links (#237)" 'out=$(sc 24h 1); [[ "$out" == "<p>Tue 13 Jan 13:00 - Wed 14 Jan 13:00."* && "$out" == *"<h2>Tue 14:00</h2><ul class=\"sj\"><li><b>min</b> x60</li><li><b>hr</b> 14:00</li><li><b>odd</b> x30</li></ul>"* && "$out" == *"p=0\">now</a>"* ]]'
-check "CA5 year view: 12 month slots, 1-min job counted per month (#237)" 'out=$(sc year 0); [ "$(grep -o "<h2>" <<<"$out" | wc -l)" = 12 ] && [[ "$out" == *"<h2>Feb 1970</h2><ul class=\"sj\"><li><b>min</b> x40320</li><li><b>hr</b> x672</li><li><b>odd</b> x20160</li></ul>"* ]]'
-check "CA6 page: default 1h, tabs, bad v/p fall back (#237)" 'grep -q "<a href=\"schedule?v=1h\" aria-current=\"page\">1h</a>" "$T/sched_cal" && P=$(curl -s "$U/schedule?v=%3Cx&p=-1"); [[ "$P" == *"aria-current=\"page\">1h<"* && "$P" != *"<x"* ]] && grep -q "aria-current=\"page\">list<" "$T/sched"'
+check "CA1 1h view: 12 five-min slots from the slot holding now; repeats strip, no unscheduled job (#508)" '[ "$(grep -o "<h2>" <<<"$out" | wc -l)" = 1 ] && [[ "$out" == "<p>Mon 12 Jan 13:45 - Mon 12 Jan 14:45."*"<ul class=\"sj rep\"><li>every 1 min: <b>min</b></li><li>every 2 min: <b>odd</b></li></ul>"* && "$out" != *never* ]]'
+check "CA2 quiet slots merge into one row; a job fires once in its slot at its time (#508)" '[[ "$out" == *"<p class=\"none\">quiet 13:45 - 14:00</p><h2>14:00</h2><ul class=\"sj\"><li><b>hr</b> 14:00</li><li><b>once</b> 14:03</li></ul><p class=\"none\">quiet 14:05 - 14:45</p>"* ]]'
+out5=$(sc 5m 0)
+check "CA3 5m view: 1 min slots, 1-min job expanded in rows, odd job every 2nd row (#508)" '[[ "$out5" == *"quiet 13:46 - 13:47</p><h2>13:47</h2><ul class=\"sj\"><li><b>min</b> 13:47</li><li><b>odd</b> 13:47</li></ul><h2>13:48</h2><ul class=\"sj\"><li><b>min</b> 13:48</li></ul>"* && "$out5" != *"sj rep"* ]]'
+check "CA4 prev/now/next links carry the window start as from= (#508)" '[[ "$out5" == *"<a href=\"schedule?view=5m&amp;from=999660\">&lt; earlier</a> <a href=\"schedule?view=5m\">now</a> <a href=\"schedule?view=5m&amp;from=1000260\">later &gt;</a>"* ]]'
+check "CA5 from= opens the window there, rounded down to the slot (#508)" 'out=$(sc 24h 1086400); [[ "$out" == "<p>Tue 13 Jan 13:00 - Wed 14 Jan 13:00."* ]]'
+check "CA6 page: default 1h, view bar links, bad view falls back (#508)" 'grep -q "<a href=\"schedule?view=1h\" aria-current=\"page\">1h</a>" "$T/sched_cal" && P=$(curl -s "$U/schedule?view=%3Cx&from=1"); [[ "$P" == *"aria-current=\"page\">1h<"* && "$P" != *"<x"* ]] && grep -q "aria-current=\"page\">list<" "$T/sched"'
+check "CA9 bad from= (abc, -1, empty, 1e30, tag) never fails, never echoed (#508)" '(for f in abc -1 "" 1e30 %3Cscript%3E 99999999999999999999999; do c=$(curl -s -o "$T/bf" -w "%{http_code}" "$U/schedule?view=6h&from=$f"); [ "$c" = 200 ] && grep -q "<h2>\|class=\"none\"" "$T/bf" && ! grep -q "<script>" "$T/bf" || { echo "bad: $f $c"; exit 1; }; done)'
+check "CA10 huge from= is clamped to year 2100, no later link (#508)" 'P=$(curl -s "$U/schedule?view=1h&from=99999999999999"); [[ "$P" != *"later"* && ( "$P" == *"<p>Fri 01 Jan "* || "$P" == *"<p>Thu 31 Dec "* ) ]]'
+check "CA10b from=100: earlier link never goes below 0 (#508)" 'P=$(curl -s "$U/schedule?view=1h&from=100"); [[ "$P" == *"&lt; earlier"* && "$P" != *"from=-"* ]]'
+check "CA11 old ?v=6h&p=1 link still works: 6h view, an earlier link (#508)" 'P=$(curl -s "$U/schedule?v=6h&p=1"); [[ "$P" == *"aria-current=\"page\">6h<"* && "$P" == *"&lt; earlier"* ]] && P0=$(curl -s "$U/schedule?v=6h&p=0") && [[ "$P0" == *"aria-current=\"page\">6h<"* ]]'
+# #508: slot math with real zones. Each view's window must tile: the next
+# window starts where this one ends, prev(next(x)) = x, edges rise, across DST.
+sd() { TZ=$1 STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys, time; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+time.tzset(); bad=[]
+for tz_t in map(int, sys.argv[2:]):
+  for v,(unit,step,n) in m.SCHED_VIEWS.items():
+    s=m.sched_floor(v,tz_t); e=m.sched_slots(v,tz_t)
+    nx=m.sched_slots(v,e[-1]); pv=m.sched_slots(v,s,-1)
+    if len(e)!=n+1 or any(b<=a for a,b in zip(e,e[1:])): bad.append((v,'edges'))
+    if m.sched_floor(v,s)!=s or e[0]!=s: bad.append((v,'floor'))
+    if nx[0]!=e[-1] or m.sched_slots(v,pv[0])[-1]!=s or pv[-1]!=s: bad.append((v,'tile'))
+    if m.sched_slots(v,pv[0],1)[0]!=s: bad.append((v,'prevnext'))
+    if unit in ('day','month') and any(time.localtime(x).tm_hour for x in e): bad.append((v,'midnight'))
+    if unit=='hour' and any(time.localtime(x).tm_hour%step or time.localtime(x).tm_min for x in e): bad.append((v,'grid'))
+print(bad or 'ok')" "$S" "${@:2}" 2>&1; }
+check "CA12 spring-forward 2027-03-14 (US): every view tiles, prev/next round-trip (#508)" '[ "$(sd America/Chicago 1805000000 1805004000 1805040000 1805090000)" = ok ]'
+check "CA13 fall-back 2027-11-07 (US): every view tiles, prev/next round-trip (#508)" '[ "$(sd America/Chicago 1825500000 1825540000 1825560000 1825590000)" = ok ]'
+check "CA14 half-hour zone and UTC tile too (#508)" '[ "$(sd Asia/Kolkata 1805000000 1825540000)" = ok ] && [ "$(sd UTC 0 1000000)" = ok ]'
+check "CA15 24h view across spring-forward: 24 real hours, local labels skip 02:00 (#508)" 'TZ=America/Chicago STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys, time; sp=u.spec_from_file_location(\"m\", sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m); time.tzset()
+e=m.sched_slots(\"24h\",1805000000); h=[time.strftime(\"%H\",time.localtime(x)) for x in e[:-1]]
+print(e[-1]-e[0], \"02\" in h, h.count(\"03\"))" "$S" | grep -q "^86400 False 1$"'
+hot() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+j=lambda n,f=False,s='user': dict(job=n,scope=s,secs=3600,next=1000020*10**6,failed=f)
+d={'jobs':[j('a'),j('b'),j('c'),j('d'),j('e'),j('f',True,'system')]}
+print(m.sched_calendar(d, sys.argv[2], None, 1000000))" "$S" "$@" 2>&1; }
+out=$(hot 6h)
+check "CA16 +N more: 3 chips, then a tap target to the finer view at that slot (#508)" '[[ "$out" == *"<li><b>c</b> 13:47</li><li class=\"more\"><a href=\"schedule?view=1h&amp;from=999900\">+3 more</a></li>"* && "$out" != *"<b>d</b>"* ]]'
+out=$(hot 5m)
+check "CA17 +N more in the finest view is plain text (#508)" '[[ "$out" == *"<li class=\"more\">+3 more</li>"* && "$out" != *"+3 more</a>"* ]]'
+out=$(TZ=UTC STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+j=lambda n,s,f: dict(job=n,scope='user',secs=s,next=1000020*10**6,failed=f)
+print(m.sched_calendar({'jobs':[j('slow',900,True),j('fast',60,True)]}, '1h', None, 1000000))" "$S" 2>&1)
+check "CA18 failed run: red class AND the word FAILED, in rows and in the repeats strip (#508)" '[[ "$out" == *"<li class=bad><b>slow</b> FAILED 13:47</li>"* && "$out" == *"<li class=bad>every 1 min: <b>fast</b> FAILED</li>"* ]]'
 # #237 step 1: expanded runs. Runs 1000080..1000800 skip minutes: the list
 # is exact, the old next+period projection is not. Past 1004000 it projects.
 sr() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
@@ -750,9 +792,9 @@ import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]);
 r=[1000020,1000080,1000800,1003600,1004500]
 j=dict(job='exact',scope='user',secs=60,next=1000020*10**6,failed=False,runs=r,complete_until=1004000,approx=False,jitter=0)
 print(m.sched_hits(j,1000000,1000200), m.sched_hits(j,1000000,1005000), m.sched_hits(j,1000100,1000200))
-print(m.sched_calendar({'jobs':[dict(j,approx=True)]}, '5m', 0, 1000000))" "$S" 2>&1; }
+print(m.sched_calendar({'jobs':[dict(j,approx=True)]}, '5m', None, 1000000))" "$S" 2>&1; }
 check "CA7 expanded runs: counted from the list, tail projected past complete_until (#237)" 'out=$(sr); [[ "$out" == "(2, 1000020) (20, 1000020) (0, 0)"* ]] || { echo "$out"; false; }'
-check "CA8 drifting jobs get a ~ text cue; runs from the list (#237)" 'out=$(sr); [[ "$out" == *"<li><b>exact</b> 13:47 ~</li>"* && "$out" == *"<h2>13:49</h2><p class=\"none\">nothing</p>"* ]]'
+check "CA8 drifting jobs get a ~ text cue; runs from the list (#237)" 'out=$(sr); [[ "$out" == *"<li><b>exact</b> 13:47 ~</li>"* && "$out" == *"<p class=\"none\">quiet 13:49 - 13:51</p>"* ]]'
 check "SC6 ? menu has Schedule, not on its own page (#193)" 'curl -s $U/help.js | grep -q "sc=mk(\"button\",\"hsched\");.*<span>Schedule</span>" && curl -s $U/help.js | grep -q "if(!B.classList.contains(\"sched\"))menu.appendChild(sc)"'
 check "SC7 ? menu has Activity log + live view, not on own page (#241)" 'curl -s $U/help.js | grep -q "ac=mk(\"button\",\"hact\"),lv=mk(\"button\",\"hlive\")" && curl -s $U/help.js | grep -q "if(!/\\\\/activity\$/.test(LP))menu.appendChild(ac);if(!/\\\\/live\$/.test(LP))menu.appendChild(lv)" && curl -s $U/help.js | grep -q "ac.onclick=function(){location.href=\"activity\"};lv.onclick=function(){location.href=\"live\"}"'
 # #132: what each Claude is doing, under the search bar
