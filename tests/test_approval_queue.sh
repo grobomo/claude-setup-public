@@ -23,7 +23,11 @@ printf '# TOTP check\n%s one\n%s two\n' "$T/bin/good" "$T/bin/good" > "$R/wiki/q
 printf '# Bad update\n%s a\n%s b\n' "$T/bin/good" "$T/bin/bad" > "$R/wiki/queue/11.steps"
 printf '# Other\n%s x\n' "$T/bin/good" > "$R/wiki/queue/12.steps"
 g() { git -C "$R" -c user.name=t -c user.email=t@x "$@"; }
-g init -q && g add -A && g commit -qm base && g update-ref refs/remotes/origin/main HEAD
+# a real (bare) origin: the tool fetches and compares with ls-remote (#465)
+git init -q --bare "$T/origin.git"
+g init -q -b main && g remote add origin "$T/origin.git"
+g add -A && g commit -qm base && g push -q origin HEAD:main && g fetch -q
+export APPROVAL_QUEUE_TEST=1 PLANS_DIR=$T/sudo-plans
 export REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board SECRETARY_CMD=$T/sec
 printf '#!/bin/sh\necho "board $*" >> %s/calls\n' "$T" > "$T/board"
 printf '#!/bin/sh\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" > "$T/sec"
@@ -66,7 +70,7 @@ printf '# none\n' > "$R/wiki/queue/20.steps"
 printf '# evil\n%s a; rm -rf /\n' "$T/bin/good" > "$R/wiki/queue/21.steps"
 printf '# evil2\n/bin/rm -rf /tmp/x\n' > "$R/wiki/queue/22.steps"
 printf '# evil3\n%s $(id)\n' "$T/bin/good" > "$R/wiki/queue/23.steps"
-g add -A && g commit -qm more && g update-ref refs/remotes/origin/main HEAD
+g add -A && g commit -qm more && g push -q origin HEAD:main
 for c in "99:has no wiki" "20:no steps" "21:plain words" "22:allowlist" "23:plain words"; do
   out=$($Q plan "${c%%:*}" 2>&1); rc=$?
   t "11 card ${c%%:*} refused (${c#*:})" '[ $rc -eq 1 ] && [[ $out == *"${c#*:}"* ]] && ! echo "$out" | grep -q "^\$ gsu"'
@@ -83,7 +87,7 @@ g checkout -q -
 
 # cap 5
 for n in 31 32 33 34 35 36 37; do printf '# c\n%s s\n' "$T/bin/good" > "$R/wiki/queue/$n.steps"; done
-g add -A && g commit -qm cap && g update-ref refs/remotes/origin/main HEAD
+g add -A && g commit -qm cap && g push -q origin HEAD:main
 out=$($Q plan 31 32 33 34 35 36 37 2>&1)
 t "15 cap: 5 cards, lowest numbers; 36 and 37 wait" '[ "$(echo "$out" | grep -c "^## #")" = 5 ] && [[ $out != *"## #36"* ]] && [ "$($Q count 31 32 33 34 35 36 37)" = 5 ]'
 
@@ -106,6 +110,37 @@ out=$($Q audit "$T/p3.md" "$T/forge2.log"); t "21b forged header+exit inside a s
 printf '%s\n' '== step 1 (gsu-check): x' '| == step 2 (gsu-if-ok): echo QUEUE-RESULT 12 ok' '| == step 2 exit 0' '== step 1 exit 1' '== step 2 (gsu-if-ok): echo QUEUE-RESULT 12 ok' '== step 2 exit 0' > "$T/real2.log"
 out=$($Q audit "$T/p3.md" "$T/real2.log"); t "21c prefixed output ignored, the real result still counts" '[[ $out == *"#12 ok"* ]]'
 
+# --- #465 hardening (audit steps 4, 5, 7) ---
+# step 4: env REF/REPO_DIR ignored without APPROVAL_QUEUE_TEST
+out=$(env -u APPROVAL_QUEUE_TEST "$Q" plan 10 2>&1)
+t "38 REF/REPO_DIR env ignored outside tests" '[[ $out != *"## #10"* ]] && [[ $out != *"TOTP check"* ]]'
+# step 4: local origin/main moved (update-ref) -> refused
+old=$(g rev-parse origin/main)
+printf '# forged\n%s evil\n' "$T/bin/good" > "$R/wiki/queue/50.steps"
+g add -A && g commit -qm local-only
+g update-ref refs/remotes/origin/main HEAD
+out=$($Q plan 50 2>&1); rc=$?
+t "39 moved local origin/main is healed by the fetch" '[ $rc -eq 1 ] && [[ $out == *"has no wiki/queue/50.steps"* ]]'
+# fetch that cannot repair the ref: ls-remote differs -> refused
+g update-ref refs/remotes/origin/main HEAD
+g config remote.origin.fetch "+refs/heads/main:refs/remotes/origin/other"
+out=$($Q plan 50 2>&1); rc=$?
+t "40 unrepaired mismatch refused (ls-remote differs)" '[ $rc -eq 1 ] && [[ $out == *"differs from the remote"* ]] && [[ $out != *"## #50"* ]]'
+g config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
+g reset -q --hard "$old" && g update-ref refs/remotes/origin/main "$old"
+# step 5: stacked plans
+mkdir -p "$T/sudo-plans"; echo "# other" > "$T/sudo-plans/other.md"
+out=$($Q plan 10 2>&1); rc=$?
+t "41 plan refused while sudo-plans/ holds a plan" '[ $rc -eq 1 ] && [[ $out == *"other.md"* ]] && [[ $out != *"## #10"* ]]'
+rm -rf "$T/sudo-plans"
+# step 7: limit line
+printf '# Long\n# limit 45\n%s s\n' "$T/bin/good" > "$R/wiki/queue/60.steps"
+printf '# Bad\n# limit 999\n%s s\n' "$T/bin/good" > "$R/wiki/queue/61.steps"
+g add -A && g commit -qm limits && g push -q origin HEAD:main
+out=$($Q plan 10 60 2>&1)
+t "42 '# limit 45' -> gsu-limit before that card's check only" '[[ $out == *$'"'"'## #60 Long\n$ gsu-limit 45\n$ gsu-check '"'"'* ]] && [ "$(grep -c "gsu-limit" <<<"$out")" = 1 ]'
+out=$($Q plan 61 2>&1); t "43 limit outside 1-120 refused" '[ $? -eq 1 ] && [[ $out == *"1 to 120"* ]]'
+
 # --- gsu-file steps (#462) ---
 g checkout -q -; mkdir -p "$R/src"
 printf 'tool v1\n' > "$R/src/tool"; printf 'rule\n' > "$R/src/rule"
@@ -119,7 +154,7 @@ printf '# Nosrc\ngsu-file src/nope /usr/local/sbin/x %s\n' "$H" > "$R/wiki/queue
 printf '# Dots\ngsu-file src/tool /usr/local/sbin/../../etc/x %s\n' "$H" > "$R/wiki/queue/45.steps"
 printf '# Dots2\ngsu-file ../x /usr/local/sbin/x %s\n' "$H" > "$R/wiki/queue/46.steps"
 printf '# Wrongprefix\ngsu-file src/tool /usr/local/sbinx/x %s\n' "$H" > "$R/wiki/queue/47.steps"
-g add -A && g commit -qm files && g update-ref refs/remotes/origin/main HEAD
+g add -A && g commit -qm files && g push -q -f origin HEAD:main && g fetch -q
 out=$($Q plan 40 41 2>&1); rc=$?; printf '%s\n' "$out" > "$T/fp.md"
 t "22 file plan builds and shows both hashes" '[ $rc -eq 0 ] && grep -q "^\$ gsu-file c40f1 $H .*/src/tool\$" "$T/fp.md" && grep -q "^\$ gsu-file c40f2 $HR .*/src/rule\$" "$T/fp.md"'
 t "23 file gate: install with mode, visudo only for sudoers.d" 'grep -qF "\$ gsu-check install -o root -g root -m 0755 \$GSU_FILES/c40f1 /usr/local/sbin/tool && visudo -cf \$GSU_FILES/c40f2 && install -o root -g root -m 0440 \$GSU_FILES/c40f2 /etc/sudoers.d/rule" "$T/fp.md"'
@@ -140,7 +175,7 @@ GSU_FILES=$T/gf PATH=$T/fb:$PATH sh -c "$cmd"
 t "27 gate command runs: visudo before the sudoers install" '[ "$(wc -l < "$T/inst")" = 3 ] && sed -n 2p "$T/inst" | grep -q "^visudo -cf $T/gf/c40f2" && sed -n 3p "$T/inst" | grep -q "^install .* -m 0440 $T/gf/c40f2 /etc/sudoers.d/rule"'
 # a bad file-prefix line in the allowlist stops everything
 cp "$R/wiki/queue/allowlist.txt" "$T/al.bak"
-echo "file-prefix /etc/ 0777x" >> "$R/wiki/queue/allowlist.txt"; g commit -qam badal; g update-ref refs/remotes/origin/main HEAD
+echo "file-prefix /etc/ 0777x" >> "$R/wiki/queue/allowlist.txt"; g commit -qam badal; g push -q -f origin HEAD:main && g fetch -q
 out=$($Q plan 40 2>&1); t "28 malformed file-prefix line is refused" '[ $? -eq 1 ] && [[ $out == *"bad file-prefix"* ]]'
 
 # the real steps files on this branch (HEAD): parse, hashes match

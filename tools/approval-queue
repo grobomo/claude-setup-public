@@ -59,8 +59,22 @@ marker, so the app's buttons go away). A card is "gsu" if it has a
 wiki/queue/N.steps in REF, else "deploy" (deploy requests carry no
 card number). Per-card asks are untouched (follow-up).
 
-Env: REF (origin/main), REPO_DIR (this tool's repo), BOARD_CMD
-(tools/board), SECRETARY_CMD (tools/secretary), GH (gh), REPO (OWNER/NAME).
+
+Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
+- REF and REPO_DIR from the environment are ignored unless
+  APPROVAL_QUEUE_TEST=1 (tests only). Before reading any step the tool
+  runs `git fetch` and refuses if origin/main differs from
+  `git ls-remote origin main`: a moved local ref cannot pass as main.
+- `plan` refuses while the sudo-plans/ directory holds other plans (gsu
+  would join them into the batch run).
+- A steps file may hold a line "# limit N" (minutes, 1-120): the plan
+  puts "$ gsu-limit N" before that card's check (default 10 min).
+- None of this is enforced by root. The gate is the user reading the
+  plan on the gsu screen.
+
+Env: BOARD_CMD (tools/board), SECRETARY_CMD (tools/secretary), GH (gh),
+REPO (OWNER/NAME). Tests only (with APPROVAL_QUEUE_TEST=1): REF,
+REPO_DIR, PLANS_DIR.
 """
 import hashlib
 import json
@@ -71,8 +85,11 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-REPO_DIR = os.environ.get("REPO_DIR") or os.path.join(HERE, "..")
-REF = os.environ.get("REF", "origin/main")
+TESTING = os.environ.get("APPROVAL_QUEUE_TEST") == "1"
+REPO_DIR = (TESTING and os.environ.get("REPO_DIR")) or os.path.join(HERE, "..")
+REF = (TESTING and os.environ.get("REF")) or "origin/main"
+PLANS_DIR = (TESTING and os.environ.get("PLANS_DIR")) or os.path.expanduser(
+    "~/.local/state/claude-setup/sudo-plans")
 BOARD = os.environ.get("BOARD_CMD", os.path.join(HERE, "board"))
 SECRETARY = os.environ.get("SECRETARY_CMD", os.path.join(HERE, "secretary"))
 MAX_CARDS = 5
@@ -93,6 +110,35 @@ def from_ref(path):
     p = subprocess.run(["git", "-C", REPO_DIR, "show", f"{REF}:{path}"],
                        capture_output=True, text=True)
     return p.stdout if p.returncode == 0 else None
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", REPO_DIR, *args],
+                          capture_output=True, text=True)
+
+
+def check_main_is_remote_main():
+    """Fetch, then refuse unless local origin/main is the remote's main
+    (a local ref can be moved with `git update-ref`)."""
+    f = git("fetch", "-q", "origin")
+    if f.returncode:
+        die(f"git fetch failed: {f.stderr.strip()}: refused")
+    r = git("ls-remote", "origin", "main")
+    remote = r.stdout.split()[0] if r.returncode == 0 and r.stdout else ""
+    local = git("rev-parse", "refs/remotes/origin/main").stdout.strip()
+    if not remote or remote != local:
+        die("origin/main differs from the remote's main "
+            f"({local[:8] or '?'} vs {remote[:8] or '?'}): refused")
+
+
+def check_no_stacked_plans():
+    try:
+        others = sorted(x for x in os.listdir(PLANS_DIR) if x.endswith(".md"))
+    except OSError:
+        others = []
+    if others:
+        die(f"{PLANS_DIR} holds other plans ({', '.join(others)}): gsu "
+            "would run them in this batch. Remove or run them first")
 
 
 def allowlist():
@@ -156,7 +202,7 @@ def file_step(n, k, s, prefixes):
 
 
 def read_steps(n, allowed, prefixes):
-    """(title, [pin line, ...], [check command, ...]) for card n, or die."""
+    """(title, [pin lines], [check cmds], limit minutes or None) for card n."""
     t = from_ref(f"wiki/queue/{n}.steps")
     if t is None:
         die(f"card #{n} has no wiki/queue/{n}.steps on {REF}: refused")
@@ -167,6 +213,14 @@ def read_steps(n, allowed, prefixes):
     if lines and lines[0].startswith("# "):
         title = lines.pop(0)[2:].strip()
     steps = [x for x in lines if x.strip() and not x.startswith("#")]
+    limit = None
+    for x in lines:
+        m = re.match(r"# limit (\S+)$", x)
+        if m:
+            v = m.group(1)
+            if not (v.isdigit() and 1 <= int(v) <= 120):
+                die(f"#{n}: '# limit N' needs N from 1 to 120: {x}")
+            limit = int(v)
     if not steps:
         die(f"card #{n} has no steps: refused")
     pins, cmds = [], []
@@ -183,7 +237,7 @@ def read_steps(n, allowed, prefixes):
         else:
             die(f"#{n}: step not on the allowlist: {s}")
     return (re.sub(r"[^A-Za-z0-9 ._,:-]", "", title) or "(no title)",
-            pins, cmds)
+            pins, cmds, limit)
 
 
 def card_numbers(args):
@@ -198,6 +252,8 @@ def card_numbers(args):
 def build_plan(cards):
     if not cards:
         die("no cards: no plan")
+    check_no_stacked_plans()
+    check_main_is_remote_main()
     allowed, prefixes = allowlist()
     cards = cards[:MAX_CARDS]
     out = [f"# Approval queue: {len(cards)} card(s) (#450)",
@@ -205,8 +261,11 @@ def build_plan(cards):
            "Steps come only from wiki/queue/N.steps on main. Each card",
            "is one gate: a failing card does not stop the others.", ""]
     for n in cards:
-        title, pins, steps = read_steps(n, allowed, prefixes)
-        out += [f"## #{n} {title}", *pins,
+        title, pins, steps, limit = read_steps(n, allowed, prefixes)
+        out += [f"## #{n} {title}"]
+        if limit:
+            out.append(f"$ gsu-limit {limit}")
+        out += [*pins,
                 "$ gsu-check " + " && ".join(steps),
                 f"$ gsu-if-ok echo {RESULT} {n} ok",
                 f"$ gsu-if-fail echo {RESULT} {n} FAILED", ""]
