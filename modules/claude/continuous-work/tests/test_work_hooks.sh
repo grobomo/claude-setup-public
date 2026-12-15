@@ -247,6 +247,10 @@ check "9b facts: board Queued shown" '[[ "$out2" == *"Board (Queued"* && "$out2"
 printf '#!/bin/sh\n[ "$1" = list ] && printf "%%s|" "$@" > "$BL_ARGS"\nexit 0\n' > "$T/board-args"; chmod +x "$T/board-args"
 BL_ARGS=$T/bl-args PROJECT_DIR=$T/p BOARD_CMD=$T/board-args sh "$F" >/dev/null
 check "9g facts: board list asks Now, Waiting, Pending approval, Queued (#455)" '[ "$(cat "$T/bl-args")" = "list|Now|Waiting on user|Pending approval|Queued|" ]'
+# #495: the facts line shows how many cards wait in the approval queue
+printf '#!/bin/sh\n[ "$1" = list ] && printf "%%s\\n" "#5 [Queued] a" "#6 [Pending approval] b" "#7 [Pending approval] c"\nexit 0\n' > "$T/board-pa"; chmod +x "$T/board-pa"
+out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-pa sh "$F")
+check "9h facts: approval queue count shown (#495)" '[[ "$out2" == *"Approval queue: 2 card(s)"* ]]'
 printf '#!/bin/sh\n[ "$1" = qa-due ] && { echo "#9 QA due 2026-12-10 03:00 CST: search"; exit 0; }\necho "#5 [Queued] user card"\n' > "$T/board-qa"; chmod +x "$T/board-qa"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-qa sh "$F")
 check "9d facts: due QA watches listed (#83)" '[[ "$out2" == *"QA watch (due"*"qa-note N"*"#9 QA due"*"search"* ]]'
