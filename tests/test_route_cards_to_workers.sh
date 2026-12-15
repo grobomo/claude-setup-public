@@ -1200,7 +1200,7 @@ NB=$STATE_DIR/P0-notice; NF() { echo "$T/home/$1/.local/state/claude-setup/p0-no
 notice() { # WORKER KEY: a notice as the router leaves it
   mkdir -p "$NB" "$(dirname "$(NF "$1")")"; echo "$2" >"$NB/$1"; echo '{"text":"x"}' >"$(NF "$1")"; }
 nj() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["card"],d["p0"],d["text"][:12])' "$(NF "$1")"; }
-nclean() { rm -rf "$NB" "$T/home" "$P0F" "$T/aw-fail-clear"; }
+nclean() { rm -rf "$NB" "${T:?}/home" "$P0F" "${T:?}/aw-fail-clear"; }
 # no notice anywhere: routing makes no as-worker call (inert)
 nclean; reset; cards "$(card 5 Queued 3 "$W")"; r; r
 chk "N1 no notices: no as-worker call" '[[ $LOG != *"aw "* ]]'
