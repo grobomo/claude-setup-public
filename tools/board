@@ -3,7 +3,9 @@
 
 Cards are issues in REPO; the column is the Project's Status field.
   board now "TEXT"                  set the Doing-now card's title
-  board add STATUS "TITLE" [BODY] [--label L]...
+  board add STATUS "TITLE" [BODY|-F FILE] [--label L]...
+                                    #596: -F reads the body from FILE; a
+                                    BODY that is only a path is refused
                                     new card (Done also closes it);
                                     #224: extra labels (must exist), e.g. P1
   board is-open N                   #613: exit 0 if #N is an open issue
@@ -1122,14 +1124,33 @@ def lint(b, days=None, now=None):
 def add_args(a):
     """#224: STATUS TITLE [BODY] [--label L]... -> (positional, labels),
     or None when the shape is wrong (then main prints usage)."""
-    pos, labels, i = [], [], 0
+    pos, labels, i, fpath = [], [], 0, None
     while i < len(a):
         if a[i] == "--label":
             if i + 1 >= len(a) or not a[i + 1]:
                 return None
             labels.append(a[i + 1]); i += 2
+        elif a[i] == "-F":  # #596: body from a file
+            if i + 1 >= len(a) or not a[i + 1] or fpath is not None:
+                return None
+            fpath = a[i + 1]; i += 2
         else:
             pos.append(a[i]); i += 1
+    if len(pos) == 3 and re.fullmatch(r"[/~][^\s]*", pos[2]):
+        # #596: a path in BODY was a scratchpad file the worker
+        # (another user) could not read; the card body was the path.
+        die(f"BODY {pos[2]!r} looks like a file path; use -F FILE", 2)
+    if fpath is not None:
+        if len(pos) != 2:
+            return None  # -F and BODY together: usage
+        try:
+            with open(os.path.expanduser(fpath), encoding="utf-8") as fh:
+                body = fh.read().strip()
+        except (OSError, UnicodeDecodeError) as e:
+            die(f"cannot read -F {fpath}: {e}", 2)
+        if not body:
+            die(f"-F {fpath} is empty", 2)
+        pos.append(body)
     return (pos, labels) if len(pos) in (2, 3) else None
 
 
