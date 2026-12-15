@@ -44,7 +44,7 @@ def sketch_picture():
     removes it; a photo too big as PNG is sent as JPEG under 1 MB.
     Own context at 3x pixels like a phone (at 1x the photo fits as
     PNG, so the JPEG path never ran); /api/sketch is caught, so no
-    item lands in the #282 focus queue (SECRETARY)."""
+    item lands in the test secretary queue (SECRETARY)."""
     ctx = browser.new_context(viewport={"width": 390, "height": 844},
                               device_scale_factor=3, locale="en-US")
     page = ctx.new_page()
@@ -2080,59 +2080,99 @@ def newform_close_matrix(browser):
                     fail(f"#281 X did not close the form ({tag})")
                 ctx.close()
 
-def focus_handoff(browser):
-    """#282: Focus on the issue page. A held tap shows "Focused" at
-    once (#145) and is undone on a server error; a real tap sets the
-    Priority field to P0 (fake gh log) and queues a secretary item
-    that the REAL tools/secretary (throwaway DB, FOCUS_SEC) hands out
-    before an older item; "Focused" survives a redraw (#248)."""
+def p0_mode(browser):
+    """#384: P0 button after Stop all. Tap: pick mode (red bar with
+    the prompt and Cancel). A tapped card darkens at once, does not
+    open, and the button reads "P0: #2" while the request is held
+    (#145); a server error undoes it. A real pick writes STATE/P0 and
+    queues a p0 item that the REAL tools/secretary (P0_SEC) hands out
+    first; the red bar shows, the sticky title height includes it,
+    and a reload keeps it. End asks first, then clears it. The issue
+    page has no Focus button any more."""
     import subprocess
     ctx = browser.new_context(viewport={"width": 390, "height": 844},
                               locale="en-US", timezone_id="America/Chicago")
     page = ctx.new_page()
-    page.on("pageerror", lambda e: errors.append(f"282: {e}"))
+    page.on("pageerror", lambda e: errors.append(f"384: {e}"))
     page.goto(base + "/")
-    page.click("#list li:not(.grp):has-text('needs you')")  # #2: the fake has its detail
-    page.wait_for_selector("#mp:has-text('P3')")
-    B = "#mfoc .focb"
-    if page.inner_text(B) != "Focus" or page.inner_text("#mp") != "P3":
-        fail("#282 before tap: %r %r" % (page.inner_text(B), page.inner_text("#mp")))
-    if page.locator("#head .focb").count():  # a header button broke #257's scroll check
-        fail("#282 Focus is in the issue header (keep it in the reply row)")
-    snap_page(page, "24a-focus-before-282")
+    K, R = "#stopbar #p0b", "#p0bar"
+    C = "#list li:not(.grp):has-text('needs you')"  # #2
+    page.wait_for_selector(K)
+    if page.inner_text(K) != "P0" or page.is_visible(R):
+        fail("#384 start: %r, bar shown %r" % (page.inner_text(K), page.is_visible(R)))
+    if page.locator("#stopbar button").first.get_attribute("id") == "p0b":
+        fail("#384 Stop all is no longer the first stop-bar button")
+    if page.eval_on_selector(K, "e=>e.getBoundingClientRect().height") < 44:
+        fail("#384 P0 button under 44 px")
+    page.click(K)
+    page.wait_for_selector(R + ":has-text('Tap the card to make P0')")
+    snap_page(page, "25a-p0-pick-384")
+    page.click(R + " button")  # Cancel
+    page.wait_for_selector(R, state="hidden")
+    if page.inner_text(K) != "P0":
+        fail("#384 Cancel left the button as %r" % page.inner_text(K))
     held = []
-    page.route("**/api/focus", lambda r: held.append(r))
-    page.click(B)
-    page.wait_for_selector(B + ".busy")
-    b = page.eval_on_selector(B, "e=>[e.textContent,e.disabled,"
-                              "e.getAttribute('aria-pressed')]")
-    if b != ["Focused", True, "true"] or page.inner_text("#mp") != "P0":
-        fail("#282 tap not shown at once: %r" % (b,))
+    page.route("**/api/p0", lambda r: held.append(r)
+               if r.request.method == "POST" else r.continue_())
+    page.click(K)
+    page.click(C)
+    dk = page.eval_on_selector(C, "e=>[e.classList.contains('p0dark'),"
+                               "getComputedStyle(e).filter]")
+    if not dk[0] or "brightness" not in dk[1]:
+        fail("#384 picked card not darkened: %r" % (dk,))
+    if page.is_visible("#modal"):
+        fail("#384 a pick opened the card")
+    if page.inner_text(K) != "P0: #2" or "All hands: #2" not in page.inner_text(R):
+        fail("#384 pick not shown at once: %r" % page.inner_text(K))
     for _ in range(50):
         if held:
             break
         page.wait_for_timeout(100)
     if not held:
-        fail("#282 focus request not sent")
+        fail("#384 p0 request not sent")
         ctx.close(); return
     held[0].fulfill(status=502, json={"error": "boom"})
-    page.wait_for_selector("#ftoast:has-text('Focus failed (502)')")
-    if page.inner_text(B) != "Focus" or page.inner_text("#mp") != "P3":
-        fail("#282 failed focus not undone")
-    page.unroute("**/api/focus")
-    page.click(B)  # now the real server, fake gh, real secretary
-    page.wait_for_selector("#ftoast:has-text('#2 is P0; the manager takes it next')")
-    snap_page(page, "24b-focus-done-282")
-    posted = open(os.environ["POSTED"]).read() if os.path.exists(os.environ["POSTED"]) else ""
-    if not re.search(r'issues/2/issue-field-values".*value\]=P0"', posted):
-        fail("#282 Priority P0 not written for #2")
-    nx = subprocess.run([os.environ["FOCUS_SEC"], "next"], capture_output=True,
+    page.wait_for_selector("#ftoast:has-text('P0 failed (boom)')")
+    if page.inner_text(K) != "P0" or page.is_visible(R):
+        fail("#384 failed pick not undone")
+    page.unroute("**/api/p0")
+    page.click(K)
+    page.click(C)  # now the real server, fake gh, real secretary
+    page.wait_for_selector("#ftoast:has-text('#2 is P0: all hands on it')")
+    snap_page(page, "25b-p0-on-384")
+    try:
+        rec = json.load(open(os.path.join(os.environ["STATE_DIR"], "P0")))
+    except (OSError, ValueError) as e:
+        rec = {"error": str(e)}
+    if rec.get("card") != 2:
+        fail("#384 STATE/P0 not card 2: %r" % rec)
+    nx = subprocess.run([os.environ["P0_SEC"], "next"], capture_output=True,
                         text=True, timeout=30).stdout
-    if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ focus -- Focus \S*#2 now", nx):
-        fail("#282 focus item not first in the secretary queue: %r" % nx[:200])
-    page.wait_for_timeout(6000)  # one 5 s issue poll: fake gh still says P3
-    if page.inner_text(B) != "Focused" or not page.is_disabled(B):
-        fail("#282 Focused lost on redraw (#248)")
+    if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ p0 -- P0 #2: all hands", nx):
+        fail("#384 p0 item not first in the secretary queue: %r" % nx[:200])
+    hh = page.evaluate("[document.querySelector('body.list h1').offsetHeight,"
+                       "getComputedStyle(document.body).getPropertyValue('--hh').trim()]")
+    if hh[1] != "%dpx" % hh[0]:
+        fail("#384 --hh %r is not the title height with the bar %r" % (hh[1], hh[0]))
+    if page.evaluate("document.documentElement.scrollWidth") > 390:
+        fail("#384 page wider than the phone with the red bar")
+    page.reload()
+    page.wait_for_selector(R + ":has-text('All hands: #2')")
+    page.wait_for_selector(K + ":has-text('P0: #2')")
+    seen = []
+    page.once("dialog", lambda d: (seen.append(d.message), d.accept()))
+    page.click(K)
+    page.wait_for_selector("#ftoast:has-text('P0 ended')")
+    if not seen or "End P0 #2" not in seen[0]:
+        fail("#384 end did not ask first: %r" % seen)
+    if os.path.exists(os.path.join(os.environ["STATE_DIR"], "P0")):
+        fail("#384 STATE/P0 left after End")
+    if page.inner_text(K) != "P0" or page.is_visible(R):
+        fail("#384 end not shown: %r" % page.inner_text(K))
+    page.click(C)
+    page.wait_for_selector("#mp:has-text('P')")
+    if page.locator(".focb, #mfoc").count():
+        fail("#384 Focus button still on the issue page")
     ctx.close()
 
 with sync_playwright() as p:
@@ -2175,9 +2215,9 @@ with sync_playwright() as p:
     except Exception as e:
         fail(f"#281: stopped: {str(e)[:400]}")
     try:
-        focus_handoff(browser)
+        p0_mode(browser)
     except Exception as e:
-        fail(f"#282: stopped: {str(e)[:400]}")
+        fail(f"#384: stopped: {str(e)[:400]}")
     try:
         claude_card(browser)
     except Exception as e:

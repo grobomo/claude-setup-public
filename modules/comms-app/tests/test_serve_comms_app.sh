@@ -186,7 +186,7 @@ check "SW2 only when scrolled to top; past 138px (90 + 0.5 in, #124) it closes, 
 check "TF1 tapped issue darkens for half a second (#93)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"li.classList.add(\"tap\");setTimeout(function(){li.classList.remove(\"tap\")},500)"* && "$C" == *"#list li.tap,#pins li.tap{background:"* ]]'
 check "Z1 sheets paint above list labels (opacity layers) (#92)" 'curl -s $U/app.css | grep -q "#modal,#newmodal,#setmodal{position:fixed;inset:0;z-index:10;"'
 check "HB1 header buttons: same square box, centered icon (#90)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);"*"width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center"* ]]'
-check "HB2 header icons in one group, centered in the free space, no right pile (#162)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); [[ "$P" == *"Claude todo</a><span id=\"hicons\"><button id=\"refresh\""*"</svg></button></span></h1>"* && "$C" == *"h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display:flex;justify-content:center;gap:.9em}"* && "$C" != *"padding-right:12.5em"* && "$C" != *"#new{right:"* ]]'
+check "HB2 header icons in one group, centered in the free space, no right pile (#162)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); [[ "$P" == *"Claude todo</a><span id=\"hicons\"><button id=\"refresh\""*"</svg></button></span><div id=\"p0bar\" role=\"status\" hidden></div></h1>"* && "$C" == *"h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display:flex;justify-content:center;gap:.9em}"* && "$C" != *"padding-right:12.5em"* && "$C" != *"#new{right:"* ]]'
 check "ER1 reactions: one line, shrink by content (#94,#121)" 'C=$(curl -s $U/app.css); [[ "$C" == *".re{display:flex;flex-wrap:nowrap;gap:.2em}"* && "$C" == *".re button{flex:1 1 auto;min-width:0;"*"font-size:var(--fs-s)"* ]]'
 check "TP1 tap opens the sheet at once, loading text (#93)" 'J=$(curl -s $U/app.js); O=${J#*function open_(n,t,st)\{}; [[ "$J" == *"open_(i.n,i.title)"* && "${O%%fetch(*}" == *"loading..."*"\$(\"modal\").hidden=false"* ]]'
 check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS keyboard)" 'curl -s $U/help.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"function open(\"); h=s[i:s.index(\"window.openNewIssue\",i)]; f=h.find(\"ntitle\\\").focus()\"); sys.exit(not(0<=f<h.find(\"fetch(\")))"'
@@ -556,7 +556,7 @@ check "NP8 paste never silent; no separate paste box (#203, #212)" 'J=$(curl -s 
 check "FB2 page checkbox on one line with its text (#212)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#newbox #npagel{display:flex;align-items:center;"* && "$C" == *"#newbox #npagel[hidden]{display:none}"* && "$C" == *"#newbox #npagel input{margin:0;width:1.3em;"* ]]'
 check "CB4 no x; _ minimizes; the Settings box shows/hides the chat button, kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); P=$(curl -s $U/); [[ "$J" != *"cpx"* && "$J" == *"pm.onclick=function(){pan.hidden=true}"* && "$J" == *"cbx.onchange=function(){tab.hidden=!this.checked;if(this.checked)localStorage.removeItem(\"chattab\");else localStorage.setItem(\"chattab\",\"off\")}"* && "$J" == *"tab.hidden=localStorage.getItem(\"chattab\")==\"off\""* && "$P" == *"<input type=\"checkbox\" id=\"chatbtn\"> Chat button in the title bar"* && "$C" == *"#chattab[hidden]{display:none}"* ]]' 
 check "UI1 sub-pages: title icons sit beside ?, list stays centered (#217, #162)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.hashelp:not(.list) #hicons{justify-content:flex-end}"* && "$C" == *"body.hashelp #chathdr h1{margin-right:2.9em}"* && "$C" == *"#hicons{flex:1;display:flex;justify-content:center;gap:.9em}"* ]]'
-check "UI2 settings: each link its own 44 px row; reset button is an outline button (#217)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#actlink,#livelink,#alertlink{display:flex;align-items:center;min-height:44px}"* && "$C" == *".uclr,.ubtns button,#tsreset,.focb{min-height:44px;"*"font:inherit"* ]]'
+check "UI2 settings: each link its own 44 px row; reset button is an outline button (#217)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#actlink,#livelink,#alertlink{display:flex;align-items:center;min-height:44px}"* && "$C" == *".uclr,.ubtns button,#tsreset{min-height:44px;"*"font:inherit"* ]]'
 check "CB5 ? centered on the title icons, room kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"q.style.top=Math.max(2,r.top+r.height/2-q.offsetHeight/2)"* && "$C" == *"body.hashelp h1{margin-right:2.9em}"* && "$C" == *"body.hashelp.list h1{margin-right:-.5em;padding-right:3.4em}"* ]]'
 check "CB6 ? re-centers when a sheet opens (hidden/class change, #215)" 'J=$(curl -s $U/help.js); [[ "$J" == *'"'"'.observe(B,{attributes:true,subtree:true,attributeFilter:["hidden","class"]})'"'"'* && "$J" == *"alq=requestAnimationFrame"* ]]'
 # #143: upload on attach; Create sends names; x deletes; 24 h purge
@@ -1010,7 +1010,7 @@ check "OK5 #284 app no longer hardcodes 'Good, close it' on Verify; buttons come
 check "OK6 #284 issue JSON carries the table state" 'curl -s $U/api/issue/5 | grep -q "\"state\": \"question\""'
 check "OK7 check mark is centered in its row like the pin (#164)" 'C=$(curl -s $U/app.css); [[ "$C" == *".okb{flex:none;align-self:center;"* ]]'
 check "PN7 pin tap: instant on/busy + aria-pressed, undo on error (#145)" 'J=$(curl -s $U/app.js); [[ "$J" == *'"'"'b.disabled=true;b.classList.toggle("on",!i.pin);b.classList.add("busy");b.setAttribute("aria-pressed",!i.pin)'"'"'* && "$J" == *'"'"'b.classList.remove("busy");b.classList.toggle("on",!!i.pin)'"'"'* ]]'
-check "PN8 pin busy pulse; none with reduced motion (#145)" 'C=$(curl -s $U/app.css); [[ "$C" == *".pin.busy{animation:pinb"* && "$C" == *"@media (prefers-reduced-motion:reduce){.pin.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}"* ]]'
+check "PN8 pin busy pulse; none with reduced motion (#145)" 'C=$(curl -s $U/app.css); [[ "$C" == *".pin.busy{animation:pinb"* && "$C" == *"@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}"* ]]'
 check "BK1 #168: link in an issue pushes it; back pops it" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(n==cur){open_(n);return}if(!\$(\"modal\").hidden)BACK.push([cur,"* && "$J" == *"]);open_(n,\"\")}"* && "$J" == *"var p=BACK.pop();open_(p[0],p[1]);return}closeSheet()"* && "$J" == *"replace(/^#\d+ /,\"\")"* ]]'
 check "BK2 #168: hold back 1 s = list; both buttons" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"HELD=true;BACK=[];"* && "$J" == *"},1000)"* && "$J" == *"hold(\"close\");hold(\"back\")"* && "$C" == *"#close.held,#back.held{opacity:.5}"* ]]'
 check "BK3 #168: opening from the list clears the stack" '[[ "$(curl -s $U/app.js)" == *"BACK=[];open_(i.n,i.title)}"* ]]'
@@ -1330,27 +1330,19 @@ chp 1 5000 "$TOK" "purge" >/dev/null
 check "CP10 file older than 7 days purged, fresh ones kept" '[ ! -e "$CP/$OLD" ] && [ "$(ls $CP | wc -l)" -ge 5 ]'
 H=$(curl -s $U/api/chat/history/11111111-2222-3333-4444-555555555555)
 check "CP11 history says how many pictures; chat.js shows them" '[[ "$H" == *"\"pics\": 5"* ]] && curl -s $U/chat.js | grep -q "picture\"+(x.t.pics>1" && curl -s $U/chat | grep -q "id=\"cpic\""'
-# #282: Focus = P0 + a secretary item at P0, no stop or restart
-fo() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/focus; }
-rm -f "$POSTED" "$SEC_ARGS" "$STOP_LOG"; touch "$BOARD_LOG"; bl=$(wc -l < "$BOARD_LOG")
-out=$(fo '{"n":7,"token":"wrong"}')
-check "FO1 focus, wrong token: 403, nothing posted or queued" '[ "$out" = 403 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ]'
-out=$(fo "{\"n\":\"7\",\"token\":\"$TOK\"}")$(fo "{\"n\":true,\"token\":\"$TOK\"}")$(fo "{\"n\":0,\"token\":\"$TOK\"}")
-check "FO2 focus, bad n: 400, nothing posted or queued" '[ "$out" = 400400400 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ]'
-out=$(fo "{\"n\":7,\"token\":\"$TOK\"}")
-check "FO3 focus: Priority field P0 on #7 (#134 field, not a label)" '[ "$out" = 200 ] && grep "repos/o/r/issues/7/issue-field-values" "$POSTED" | grep -q "value\]=P0\"" && ! grep -q "labels" "$POSTED"'
-A=$(cat "$SEC_ARGS" 2>/dev/null)
-check "FO4 focus: secretary item kind focus names #7 (the hand-off)" '[[ "$A" == "add-local"$'"'"'\n'"'"'"focus"$'"'"'\n'"'"'"Focus o/r#7 now"$'"'"'\n'"'"'*"#7 is now P0"* ]]'
-check "FO5 focus: no Stop all, no restart, no board move (workers keep cards)" '[ ! -e "$STOP_LOG" ] && [ "$(wc -l < "$BOARD_LOG")" = "$bl" ]'
-check "FO6 focus logged in the activity log (#177)" 'grep -q "\"action\": \"focus\", \"n\": 7" "$T/st/app-audit.jsonl"'
-rm -f "$SEC_ARGS"; touch "$GH_NEW"_fieldfail; out=$(fo "{\"n\":7,\"token\":\"$TOK\"}"); rm -f "$GH_NEW"_fieldfail
-check "FO7 priority write fails: 502, nothing queued" '[ "$out" = 502 ] && [ ! -e "$SEC_ARGS" ]'
-cp "$T/sec" "$T/sec.ok"; printf '#!/bin/sh\necho "db locked" >&2; exit 1\n' > "$T/sec"
-out=$(curl -s -H 'Content-Type: application/json' -d "{\"n\":7,\"token\":\"$TOK\"}" $U/api/focus); mv "$T/sec.ok" "$T/sec"
-check "FO8 queue fails: error says P0 set but not queued" '[[ "$out" == *"P0 set but not queued: db locked"* ]]'
-J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); P=$(curl -s $U/)
-check "FO9 issue page: Focus button in the footer beside Send, Focused while P0; toast after the modal" '[[ "$J" == *"Fo.textContent=\"\";if(d.n)Fo.appendChild(focb(d))"* && "$P" == *"hidden><span id=\"mfoc\"></span><button id=\"send\">"* && "$J" == *"on=d.p===0||Date.now()-(FOC[d.n]||0)<60000"* && "$J" == *"ftoast(\"#\"+d.n+\" is P0; the manager takes it next\")"* && "$P" == *"</div></div></div><div id=\"ftoast\" role=\"status\" hidden></div>"* ]]'
-check "FO10 Focus: 44 px outline button, no pulse with reduced motion" '[[ "$C" == *".uclr,.ubtns button,#tsreset,.focb{min-height:44px"* && "$C" == *"@media (prefers-reduced-motion:reduce){.focb.busy{animation:none}}"* ]]'
+# #384: Focus is gone (the P0 button replaces it): /api/focus is 404
+rm -f "$POSTED" "$SEC_ARGS"
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":7,\"token\":\"$TOK\"}" $U/api/focus)
+check "FO1 /api/focus removed (#384): 404, nothing posted or queued" '[ "$out" = 404 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ]'
+J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); P=$(curl -s $U/); TJ=$(curl -s $U/top.js)
+check "FO2 no Focus button left (#384): no mfoc, focb or api/focus in page, js, css" '[[ "$P$J$C" != *mfoc* && "$P$J$C" != *focb* && "$J" != *api/focus* ]]'
+# #384: P0 button, pick mode, red bar (plan p0-all-hands.md step 3)
+check "PU1 P0 button sits after Stop all in the stop bar (first button stays Stop all), redrawn with it" '[[ "$J" == *"b.appendChild(k);b.appendChild(p0btn());S.appendChild(b);p0ui()}"* && "$J" == *"k.id=\"p0b\""* ]]'
+check "PU2 red bar lives in the sticky title row, hidden, a status region" '[[ "$P" == *"</span><div id=\"p0bar\" role=\"status\" hidden></div></h1>"* ]]'
+check "PU3 title height re-measured when the bar shows (sticky offsets)" '[[ "$TJ" == *"new ResizeObserver(hh).observe(h)"* ]]'
+check "PU4 a card tap in pick mode picks it (no open); each poll reads GET api/p0" '[[ "$J" == *"li.onclick=function(){if(PICK)return p0pick(i.n,li);"* && "$J" == *"function usage(){cstat();p0get();"* ]]'
+check "PU5 texts: pick prompt, All hands, P0: #N, end asks first" '[[ "$J" == *"Tap the card to make P0"* && "$J" == *"\"All hands: #\"+n"* && "$J" == *"\"P0: #\"+n"* && "$J" == *"confirm(\"End P0 #\"+n"* ]]'
+check "PU6 css: red bar and on-button from tokens, darkened pick, 44 px Cancel, busy still under reduced motion" '[[ "$C" == *"#p0bar{flex:1 0 100%"*"background:var(--stop);color:var(--on-accent)"* && "$C" == *"#stopbar #p0b.on{background:var(--stop)"* && "$C" == *"li.p0dark{filter:brightness(.55)"* && "$C" == *"#p0bar button{min-height:44px"* && "$C" == *"reduce){.pin.busy,#stopbar button.busy,"* ]]'
 # #383: P0 all-hands (plan p0-all-hands.md step 2)
 NL=$'\n'
 p0() { curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/p0; }

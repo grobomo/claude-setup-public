@@ -130,6 +130,12 @@ One control per row unless the user asked for a packed row (the reaction row und
 
 Test: UI2 (CSS rules) and the browser test: in Settings the reset button has the body font size and is at least 44 px high, both links are at least 44 px high and the second starts below the first.
 
+## A mode says so and has a way out (#384)
+
+When a tap stops doing what it usually does (the P0 pick mode: a card tap picks the card instead of opening it), a bar that stays on screen names the mode ("Tap the card to make P0") and holds a Cancel button; tapping the mode's own button again also cancels. The picked item reacts at once (it darkens for about 1 s) so the user sees which card took the tap. A mode the user cannot see is how a tap "opens nothing" and looks broken. Nielsen's heuristics 1 (visibility of system status) and 3 (user control and freedom: a clearly marked exit), see Further reading.
+
+Test: PU2, PU4, PU5 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test enters pick mode, checks the prompt shows, Cancel hides it, a picked card is darkened and the issue does not open ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py), `p0_mode`).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
