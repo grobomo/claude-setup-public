@@ -1531,6 +1531,10 @@ class Router:
         url, head, num = p["url"], p.get("head") or "", p.get("number")
         if env("ROUTE_REVIEW") == "off" or not head or not str(num).isdigit():
             return
+        # #635: the review is of head + body: a body-only edit (a waiver
+        # sentence) gets a fresh review. key = head, or head-BODYTAG.
+        realhead = head
+        head = head + ("-" + p["bodytag"] if p.get("bodytag") else "")
         done = self.c.execute("SELECT rc, verdict, posted_at, at, tries FROM reviews"
                               " WHERE pr=? AND head=?", (url, head)).fetchone()
         tries = 0
@@ -1549,7 +1553,7 @@ class Router:
                       " (rc 3); review by hand")  # #588
             return
         last = self.c.execute("SELECT max(at) FROM reviews WHERE card=?", (card,)).fetchone()[0]
-        gap = REVIEW_GAP_FIX if self.answers_ask(url, head) else REVIEW_GAP
+        gap = REVIEW_GAP_FIX if self.answers_ask(url, realhead, head) else REVIEW_GAP
         if retry3:
             last = None
         if last and now - last < gap:
@@ -1584,11 +1588,12 @@ class Router:
         if rc == 0 and verdict == "changes":
             self.post_review(card, url, head, num, now)
 
-    def answers_ask(self, url, head):
+    def answers_ask(self, url, head, key=None):
         """#506: True if head is a push after a "changes" verdict on an
-        older head of this PR, or after a fix run started on an older head."""
+        older head of this PR, or after a fix run started on an older head.
+        #635: key (head-BODYTAG) also counts a body-only edit as the answer."""
         r = self.c.execute("SELECT 1 FROM reviews WHERE pr=? AND head!=? AND rc=0"
-                           " AND verdict='changes'", (url, head)).fetchone()
+                           " AND verdict='changes'", (url, key or head)).fetchone()
         f = self.c.execute("SELECT head FROM fixes WHERE pr=?", (url,)).fetchone()
         return bool(r or (f and f[0] and f[0] != head))
 
@@ -1596,11 +1601,11 @@ class Router:
         """#432: post the "changes" review of (pr, head) once. Only this
         verdict goes out; no-blocking-findings and needs-main-review stay
         local for the manager. The file is rebuilt from the same rule as
-        review-worker-pr (REVIEW_DIR, pr-N-HEAD12.md); route-act checks it."""
+        review-worker-pr (REVIEW_DIR, pr-N-HEAD12-BODY8.md); route-act checks it."""
         if self.dry:
             return
         d = env("REVIEW_DIR") or os.path.join(STATE, "auto-reviews")
-        path = os.path.join(d, f"pr-{num}-{head[:12]}.md")
+        path = os.path.join(d, f"pr-{num}-{head[:12]}{head[40:]}.md")  # #635: head[40:] = -BODYTAG
         try:
             run(env("ROUTE_ACT_CMD", os.path.join(HERE, "route-act")), "reviewpost", num, path)
         except (RuntimeError, ValueError, subprocess.SubprocessError, OSError) as e:

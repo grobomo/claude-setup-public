@@ -42,6 +42,12 @@ def public_repo():
 
 REPO = os.environ.get("REPO") or public_repo()
 MAX_LINES, MAX_FILES = 400, 15
+# #635: an explicit waiver line in the PR body ("Lesson/source: none
+# because REASON") passes the lesson and/or source check, so the machine
+# check and the reviewer agree. A reason is required.
+WAIVER = r"(?mi)^[ \t>*_-]*(?:%s)[ \t*_]*:[ \t*_]*none because\s+\S"
+LESSON_WAIVER = re.compile(WAIVER % r"lesson(?:s)?(?:\s*/\s*source)?|source\s*/\s*lesson")
+SOURCE_WAIVER = re.compile(WAIVER % r"sources?(?:\s*/\s*lesson)?|lesson\s*/\s*source")
 
 
 def gh(*a):
@@ -86,10 +92,11 @@ def grade(diff, body, files):
         ("width", not wide, f"{len(wide)} code line(s) over 38: " + "; ".join(wide[:3])),
         ("lesson", any(f == "wiki/lessons.md" or f.startswith("wiki/decisions/")
              or (f.startswith("wiki/lessons/") and f.endswith(".md") and f != "wiki/lessons/README.md")
-             for f in files),
-         "no lesson or decision record"),
-        ("source", bool(re.search(r"https?://|\bman \w|command output", body + diff, re.I)),
-         "no source cited"),
+             for f in files) or bool(LESSON_WAIVER.search(body)),
+         "no lesson or decision record (or a 'Lesson: none because ...' line)"),
+        ("source", bool(re.search(r"https?://|\bman \w|command output", body + diff, re.I))
+         or bool(SOURCE_WAIVER.search(body)),
+         "no source cited (or a 'Source: none because ...' line)"),
         ("size", added + removed <= MAX_LINES and len(files) <= MAX_FILES,
          f"large diff: {added}+/{removed}- in {len(files)} files"),
     ]

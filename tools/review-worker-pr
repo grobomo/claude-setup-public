@@ -26,6 +26,7 @@ Env: REPO (PR repo; default PUBLIC_REPO= in board.env), REVIEW_DIR
 (default ~/.local/state/claude-setup/auto-reviews), REVIEW_MODEL
 (sonnet), CLAUDE_BIN, GRADE_CMD (tests).
 """
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -130,6 +131,13 @@ def check(out, repo):
     return None
 
 
+def body_tag(body):
+    """#635: 8 hex of the PR body, so a body-only fix is reviewed again
+    (same rule in route-prs and self-merge-pr)."""
+    t = (body or "").replace("\r\n", "\n").strip()
+    return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
+
+
 def render(n, head, verdict, grade_lines, fixes):
     out = [f"[auto-review] {verdict} (PR {n}, head {head[:7]})", "",
            "Machine checks (grade-worker-pr):"]
@@ -187,7 +195,7 @@ def main(a):
     guard = [f for f in files if GUARD.search(f)]
     out_dir = os.environ.get("REVIEW_DIR") or os.path.join(RS.STATE, "auto-reviews")
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f"pr-{n}-{head[:12]}.md")
+    path = os.path.join(out_dir, f"pr-{n}-{head[:12]}-{body_tag(pr.get('body'))}.md")  # #635
     if os.path.exists(path[:-3] + ".refused"):
         os.remove(path[:-3] + ".refused")  # a new try starts clean
     if guard:

@@ -84,7 +84,7 @@ reset() {
 }
 run() { "$RV" "$@" >"$T/o" 2>"$T/e"; echo $? >"$T/rc"; }
 rc() { [ "$(cat "$T/rc")" = "$1" ]; }
-F=$T/out/pr-12-${H:0:12}.md
+F=$T/out/pr-12-${H:0:12}-e03ed313.md
 nofile() {
   local f
   for f in "$T/out"/*; do
@@ -94,7 +94,7 @@ nofile() {
   return 0
 }
 ncalls() { wc -l <"$T/claude.calls" | tr -d " "; }
-RF=$T/out/pr-12-${H:0:12}.refused
+RF=$T/out/pr-12-${H:0:12}-e03ed313.refused
 arg_after() { grep -A1 -x -- "$1" "$T/claude.args" | sed -n 2p; }
 
 # ---- happy path ----
@@ -103,6 +103,10 @@ t "R1 rc 0" 'rc 0'
 t "R1 verdict line" 'grep -qx "verdict: changes" "$T/o"'
 t "R1 file line" 'grep -qx "file: $F" "$T/o"'
 t "R1 header" 'head -1 "$F" | grep -q "^\[auto-review\] changes (PR 12, head 0123456)"'
+# #635: same head, edited body -> another file name (a fresh review)
+sed -i 's/T1 failed/T1 failed; Lesson: none because x/' "$T/pr.json"; run 12
+t "#635 body edited: new file, old one kept" '[ -e "$F" ] && [ "$(ls "$T"/out/pr-12-${H:0:12}-*.md | wc -l)" = 2 ]'
+reset; run 12
 t "R1 fix numbered" 'grep -qx "1. Add a test for tools/a in tests/test_a.sh." "$F"'
 t "R1 grade line kept" 'grep -q "grade 7/7: tests ok" "$F"'
 t "R2 shadow: only gh reads" '! cut -d" " -f1,2 "$T/gh.log" | grep -vxE "pr view|pr diff|issue view|api user" | grep -q .'

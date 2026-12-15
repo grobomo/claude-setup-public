@@ -521,6 +521,14 @@ chk "V12 router killed mid-review: rc 2 row" '[ "$(rv)" = "u12:h1:2:" ]'
 : >"$T/log"; r
 chk "V12 next tick: no new review" '[[ $LOG != *review* ]]'
 
+# V21 (#635): same head, PR body edited -> a new review of head+body
+prb() { printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":"","bodytag":"%s"}]' "$1" >"$T/prs/5"; }
+review ""; prb aaaaaaaa; r; : >"$T/log"; rvage; r
+chk "V21 same head, same body: no new review" '[[ $LOG != *review* ]] && [ "$(rv)" = "u12:h1-aaaaaaaa:0:changes" ]'
+prb bbbbbbbb; rvage5; r
+chk "V21 same head, body edited: new review, own row (5 min gap)" '[[ $LOG == *"review 12"* ]] && [ "$(rv)" = "u12:h1-aaaaaaaa:0:changes u12:h1-bbbbbbbb:0:changes" ]'
+chk "V21 ... its post names the head+body file" '[[ $LOG == *"reviewpost 12 $T/rev/pr-12-h1-bbbbbbbb.md"* ]]'
+
 # V13-V19 (#432, step 3b-1): "changes" is posted once per (pr, head)
 pa() { python3 -I -c 'import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
@@ -575,7 +583,7 @@ chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
 export ROUTE_PRS_BACKOFF=0.01
 p() { rm -f "$T/gh-args"; OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
 p claude2 18
-chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"ask_at\": 0, \"merged\": \"2026-12-14T09:00:00Z\", \"reddit\": []}]" ]'
+chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"ask_at\": 0, \"merged\": \"2026-12-14T09:00:00Z\", \"reddit\": [], \"bodytag\": \"e3b0c442\"}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 # #353: checks of all 100 PRs in one query -> GitHub 504
 chk "P2b all-PR list: no checks, no mergeable" '[[ $(head -1 "$T/gh-args") == *headRefOid*mergedAt* && $(head -1 "$T/gh-args") != *statusCheckRollup* && $(head -1 "$T/gh-args") != *mergeable* ]]'

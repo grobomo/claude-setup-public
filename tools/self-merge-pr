@@ -21,7 +21,7 @@ first one that fails stops it (fail closed):
 --owner USER (claudeN): gate 1 expects USER's branch instead of the
    account that runs this (the manager merges for a worker).
 --saved-review: gate 4 reads the review the router already wrote
-   for this head commit (REVIEW_DIR/pr-N-HEAD12.md) and never starts
+   for this head commit (REVIEW_DIR/pr-N-HEAD12-BODY8.md; BODY8 = hash of the PR body, #635) and never starts
    a new one (no model call per timer tick). None yet = exit 2.
 Then `gh pr merge --squash --match-head-commit HEAD`: a push after
 the gates were checked makes GitHub refuse the merge.
@@ -33,6 +33,7 @@ said no, 2 could not decide (retry later), 4 usage.
 Env: REPO (default PUBLIC_REPO= in board.env), REVIEW_DIR (default
 ~/.local/state/claude-setup/auto-reviews, as review-worker-pr).
 """
+import hashlib
 import pwd
 import json
 import os
@@ -86,7 +87,7 @@ def gh(*a):
 
 def gate_pr(n, repo, me):
     pr = json.loads(gh("pr", "view", n, "-R", repo, "--json",
-                       "state,isDraft,headRefName,headRefOid"))
+                       "state,isDraft,headRefName,headRefOid,body"))
     if pr.get("state") != "OPEN":
         raise Stop(1, f"PR {n} is not open")
     if pr.get("isDraft"):
@@ -97,7 +98,14 @@ def gate_pr(n, repo, me):
     head = pr.get("headRefOid") or ""
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise Stop(2, f"PR {n} has no head commit")
-    return head
+    return head, body_tag(pr.get("body"))
+
+
+def body_tag(body):
+    """#635: same rule as review-worker-pr: the saved review is of the
+    head commit AND the PR body."""
+    t = (body or "").replace("\r\n", "\n").strip()
+    return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
 
 
 def gate_ci(n, repo):
@@ -144,9 +152,10 @@ def review_dir():
         "claude-setup", "auto-reviews")
 
 
-def gate_saved_review(n, head):
-    """--saved-review: the router's review file of this head commit."""
-    p = os.path.join(review_dir(), f"pr-{n}-{head[:12]}.md")
+def gate_saved_review(n, head, tag):
+    """--saved-review: the router's review file of this head commit and
+    this PR body (#635: a body-only edit needs a new review)."""
+    p = os.path.join(review_dir(), f"pr-{n}-{head[:12]}-{tag}.md")
     try:
         with open(p, encoding="utf-8") as f:
             first = f.readline().strip()
@@ -157,7 +166,7 @@ def gate_saved_review(n, head):
                 why = re.sub(r"[^ -~]", "?", f.readline().strip())[:200]
         except OSError:
             pass
-        raise Stop(2, "no saved review of the head commit yet"
+        raise Stop(2, "no saved review of the head commit and PR body yet"
                    + (f" (auto-review refused: {why})" if why else ""))
     m = re.fullmatch(SAVED_RX, first)
     if not m or m.group(2) != n or m.group(3) != head[:7]:
@@ -207,14 +216,14 @@ def main(a):
         print("not merged: no repo (REPO or PUBLIC_REPO in board.env)")
         return 2
     try:
-        head = gate_pr(n, repo, owner or pwd.getpwuid(os.getuid()).pw_name)
+        head, tag = gate_pr(n, repo, owner or pwd.getpwuid(os.getuid()).pw_name)
         print("gate pr: ok")
         gate_ci(n, repo)
         print("gate ci: ok")
         gate_paths(n, repo)
         print("gate protected-paths: ok")
         if saved:
-            gate_saved_review(n, head)
+            gate_saved_review(n, head, tag)
         else:
             gate_review(n, repo, head)
         print("gate self-review: ok")

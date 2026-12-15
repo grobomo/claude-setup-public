@@ -50,7 +50,7 @@ pr() {
   echo '[{"number":12,"headRefName":"claude3/324-x","headRefOid":"'"$HD"'","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]'"${1:-}"'}]' >"$T/list.json"
   echo '{"state":"OPEN","isDraft":false,"headRefName":"claude3/324-x","headRefOid":"'"$HD"'"}' >"$T/view.json"
 }
-review() { printf '[auto-review] %s (PR 12, head %s)\n' "$1" "${HD:0:7}" >"$T/rv/pr-12-${HD:0:12}.md"; }
+review() { printf '[auto-review] %s (PR 12, head %s)\n' "$1" "${HD:0:7}" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.md"; }
 reset() {
   rm -f "$T"/*.log "$T/review.ran" "$T/body.json" "$T/steps.txt" "$T/rv/"* "$T/st/"*
   HD=$H; pr
