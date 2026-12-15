@@ -719,7 +719,7 @@ def qa_due():
             print(f"#{n} QA note due ({h} h in): {note}".rstrip(": "))
 
 
-SNAP_STATUSES = ("Now", QUEUED, "Waiting on user")  # what the wake timer snapshots
+SNAP_STATUSES = ("Now", QUEUED, "Waiting on user", "Pending approval")  # #460  # what the wake timer snapshots
 
 
 RESTORE_AFTER_FOCUS = ("Verify", "Parked")  # #132

@@ -108,7 +108,7 @@ if [ -s "$ST/board-snapshot.txt" ] &&
    [ -n "$(find "$SF" -mmin "-$M" 2>/dev/null)" ]; then
   :   # fresh enough
 elif timeout -k 10 20 "$B" sync-now >/dev/null 2>&1   # #219: Now = task lines
-     timeout -k 10 20 "$B" list Now Next "Waiting on user" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
+     timeout -k 10 20 "$B" list Now Next "Waiting on user" "Pending approval" > "$ST/board-snapshot.txt.tmp" 2>/dev/null; then
   # #390: a list with no {tags} at all, over a tagged snapshot, means the
   # list lost its label data (2026-12-14: the Stop hook then claimed
   # worker-ok and blocked cards). Keep the old file, no stamp (retry next
