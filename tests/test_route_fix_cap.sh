@@ -80,9 +80,16 @@ chk "C7 P0 conflict at cap -> run, n stays 2" '[[ $LOG == *"start claude2 5 --fi
 for i in 2 3 4; do rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r; done
 chk "C8 3 rebases used -> 4th blocked, item queued" '[[ $LOG != *start* && $(fx) == "2:1 rb=3" && $SEC == *"fix cap hit"* ]]'
 
-# 4: conflict at cap on a non-P0 card: still capped
-setup "$W" 2; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr conflict; r
-chk "C9 non-P0 conflict at cap -> no run, item" '[[ $LOG != *start* && $SEC == *"fix cap hit"* ]]'
+# 4 (#667): conflict at cap on a non-P0 card: rebase runs too
+setup "$W" 2; pr conflict; r
+chk "C9 non-P0 conflict at cap -> rebase run, n stays 2" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "2:0 rb=1" && $OUT == *"rebase run 1 of 3"* ]]'
+for i in 2 3 4; do rm -rf "$T/proc"/*; r; : >"$T/log"; sql "update fixes set last=last-900"; r; done
+chk "C9c non-P0: 4th rebase blocked, item queued" '[[ $LOG != *start* && $(fx) == "2:1 rb=3" && $SEC == *"fix cap hit"* ]]'
+# a changes ask on a conflicting PR past the cap: ONE run
+rm -rf "$T/proc"/*; : >"$T/log"; pr conflict "$((NOW + 60))"; r
+chk "C9d changes ask on conflicting capped PR -> one run" '[[ $LOG == *"start claude2 5 --fix"* && $OUT == *"extra: new manager ask"* ]]'
+rm -rf "$T/proc"/*; : >"$T/log"; r
+chk "C9e same ask again: no second run" '[[ $LOG != *start* ]]'
 # P0 file for another card, red checks (not conflict) on a p0-of card: capped
 setup "$W,\"p0-of-9\"" 2; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr "ci: tests"; r
 chk "C10 P0 red CI at cap -> no run (only conflicts bypass)" '[[ $LOG != *start* ]]'
