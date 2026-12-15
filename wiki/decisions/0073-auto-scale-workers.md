@@ -1,6 +1,6 @@
-# 0073: auto-scale workers by RAM (draft, #636/#639)
+# 0073: auto-scale workers by RAM (#636/#639)
 
-Status: draft (proposed; the manager accepts or changes it).
+Status: accepted 2026-12-15 by the manager (#639).
 Plan and sources: [auto-scale-workers](../plans/auto-scale-workers.md).
 
 ## Context
@@ -21,7 +21,7 @@ off (`psi=1` missing), so pressure-based tools cannot work yet.
    parallel --memfree): no fit found for 3 workers on one box;
    heavy or unverified.
 
-## Choice (proposed)
+## Choice
 Option 2, in phases: measure, then gate, then earlyoom.
 
 ## Why
@@ -30,8 +30,11 @@ Option 2, in phases: measure, then gate, then earlyoom.
 - earlyoom is small (MIT, EPEL), works on MemAvailable and
   swap, and community opinion favors it on swap-poor small
   servers. oomd is the distro default for desktops, with PSI.
-- Community opinion is labeled as such in the plan; Reddit was
-  not checked yet (asked via broker).
+- Community opinion (Reddit, via the quarantined reader,
+  2026-12-15; thin): r/linux threads on earlyoom are positive
+  (incl. a Fedora 32 proposal to enable it by default); OOM
+  freezes are a common complaint. r/linuxadmin and r/sysadmin
+  had nothing on point. Not official docs.
 
 ## Consequences
 - earlyoom is a new third-party part: rule 6 review, an entry
