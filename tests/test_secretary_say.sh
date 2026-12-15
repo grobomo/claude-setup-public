@@ -319,5 +319,29 @@ check "W3 worker done reply -> [L3 claude4] (#431)" 'grep -qx "repos/o/r/issues/
 check "W4 CLAUDE_AGENT=claude5 -> [L3 claude5] (#431)" 'grep -qx "repos/o/r/issues/70/comments \[L3 claude5\] Agent name wins." "$POSTS"'
 check "W5 manager login -> [L4 claude] (#431)" 'grep -qx "repos/o/r/issues/70/comments \[L4 claude\] Manager here." "$POSTS"'
 check "W6 no worker post claims [L4 claude] (#431)" '[ "$(grep -c "\[L4 claude\]" "$POSTS")" = 1 ]'
+
+# #452: the manager decides an open ask (#450): say --decided posts
+# "Decision (manager's call): ...", the app hides the buttons, and
+# the closing is logged. CLAUDE_AGENT=claude = the manager.
+: > "$POSTS"
+$S say '#90' 'Keep the cache? <!-- ask: keep cache|drop cache -->' >/dev/null 2>&1
+out=$($S say '#90' 'Plain note.' 2>&1); rc=$?
+check "D1 plain say over the open ask: still refused (#177)" '[ $rc -eq 2 ] && [ "$(rows 90 o/r)" = 1 ] && [ "$(pickq 90)" = "question keep cache|drop cache|Explain first" ]'
+out=$($S say --decided '#90' 'keep it, it saves a fetch.' 2>&1); rc=$?
+check "D2 --decided closes the ask: queued, app pending_ask gone" '[ $rc -eq 0 ] && [ "$(rows 90 o/r)" = 2 ] && [ "$(pickq 90)" = "none " ]'
+check "D3 the closing is logged (question options named)" '[[ "$out" == *"decided: closed the open question on o/r#90 (keep cache / drop cache)"* ]]'
+$S relay >/dev/null 2>&1
+check "D4 posted as the manager with the decision prefix" 'grep -qF "repos/o/r/issues/90/comments [L4 claude] Decision (manager'"'"'s call): keep it, it saves a fetch.||(Closes the open question: keep cache / drop cache.)" "$POSTS"'
+out=$($S say --decided '#90' 'again' 2>&1); rc=$?
+check "D5 no open ask left: --decided refused" '[ $rc -eq 2 ] && [ "$(rows 90 o/r)" = 2 ] && [[ "$out" == *"no open question on #90"* ]]'
+$S say '#91' 'Tabs or spaces? <!-- ask: tabs here|spaces here -->' >/dev/null 2>&1
+item k91 91 tabs 2099-01-01T00:00:00Z
+out=$($S say --decided '#91' 'spaces' 2>&1); rc=$?
+check "D6 the user already answered: --decided refused" '[ $rc -eq 2 ] && [ "$(rows 91 o/r)" = 1 ]'
+$S say '#92' 'Ship today? <!-- ask: ship today|ship monday -->' >/dev/null 2>&1
+out=$($S say --decided '#92' 'Next: <!-- ask: x1|x2 -->' 2>&1); rc=$?
+check "D7 --decided with a new ask marker: refused" '[ $rc -eq 2 ] && [ "$(rows 92 o/r)" = 1 ]'
+out=$(CLAUDE_AGENT=claude3 $S say --decided '#92' 'ship today' 2>&1); rc=$?
+check "D8 a worker cannot use --decided" '[ $rc -eq 2 ] && [ "$(rows 92 o/r)" = 1 ] && [[ "$out" == *"manager"* ]]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
