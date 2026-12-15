@@ -131,11 +131,12 @@ for d in "$GL"/[0-9]*-[0-9]*; do
 done
 
 # The user's board (tools/board, decisions 0017, 0041): Now, Waiting,
-# then Queued (all waiting work, by priority). Max 10 s; never fails.
+# Pending approval (#455: waits for a gsu run or deploy tap), then
+# Queued (all waiting work, by priority). Max 10 s; never fails.
 if [ "${BOARD_CMD+set}" = set ]; then B=$BOARD_CMD
 else B=$P/tools/board; [ -f "$HOME/.config/claude-setup/board.env" ] || B=""; fi
 if [ -n "$B" ]; then
-  if out=$(timeout 10 "$B" list Now "Waiting on user" Queued 2>&1); then
+  if out=$(timeout 10 "$B" list Now "Waiting on user" "Pending approval" Queued 2>&1); then
     echo "- Board (Queued: take the top card by priority):"
     printf '%s\n' "$out" | head -n 25 | cut -c1-100 | sed 's/^/    /'
   else

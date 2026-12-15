@@ -239,6 +239,10 @@ check "9 facts: exit 0; todo.md not read (board is the only list)" '[ $rc -eq 0 
 printf '#!/bin/sh\n[ "$1" = list ] && echo "#5 [Queued] user card"\nexit 0\n' > "$T/board-list"; chmod +x "$T/board-list"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-list sh "$F")
 check "9b facts: board Queued shown" '[[ "$out2" == *"Board (Queued"* && "$out2" == *"#5 [Queued] user card"* ]]'
+# #455: the facts ask the board for Pending approval too, in order
+printf '#!/bin/sh\n[ "$1" = list ] && printf "%%s|" "$@" > "$BL_ARGS"\nexit 0\n' > "$T/board-args"; chmod +x "$T/board-args"
+BL_ARGS=$T/bl-args PROJECT_DIR=$T/p BOARD_CMD=$T/board-args sh "$F" >/dev/null
+check "9g facts: board list asks Now, Waiting, Pending approval, Queued (#455)" '[ "$(cat "$T/bl-args")" = "list|Now|Waiting on user|Pending approval|Queued|" ]'
 printf '#!/bin/sh\n[ "$1" = qa-due ] && { echo "#9 QA due 2026-12-10 03:00 CST: search"; exit 0; }\necho "#5 [Queued] user card"\n' > "$T/board-qa"; chmod +x "$T/board-qa"
 out2=$(PROJECT_DIR=$T/p BOARD_CMD=$T/board-qa sh "$F")
 check "9d facts: due QA watches listed (#83)" '[[ "$out2" == *"QA watch (due"*"qa-noted N"*"#9 QA due"*"search"* ]]'

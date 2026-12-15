@@ -908,8 +908,8 @@ printf '#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snap
 rm -f "$T/st/reception-board.txt"
 out=$(curl -s "$U/api/list?fresh=1")
 check "BG1 Parked card shows as Parked, not Queued; snapshot wins; Next reads as Queued (#141)" '[ "$(echo "$out" | python3 -c "import json,sys; print({i[\"n\"]:i[\"status\"] for i in json.load(sys.stdin)})")" = "{4: '"'"'Queued'"'"', 2: '"'"'Waiting on user'"'"', 1: '"'"'Parked'"'"'}" ]'
-check "BG2 group order: Now, Waiting, Queued, Verify, Parked (#141)" 'grep -q "ORDER = {\"Now\": 0, \"Waiting on user\": 1, \"Queued\": 2, \"Verify\": 3," "$(dirname "$0")/../serve-comms-app.py"'
-check "BG3 other columns: no Inbox (Queued is in the snapshot) (#141)" 'grep -q "^list Verify Parked Done$" "$T/board.log" && ! grep -q "Inbox" "$T/board.log"'
+check "BG2 group order: Now, Waiting, Pending approval, Queued, Verify, Parked (#141, #455)" 'grep -q "ORDER = {\"Now\": 0, \"Waiting on user\": 1, \"Pending approval\": 2," "$(dirname "$0")/../serve-comms-app.py" && grep -q "^         \"Queued\": 3, \"Verify\": 4, \"Parked\": 5, \"Done\": 6}" "$(dirname "$0")/../serve-comms-app.py"'
+check "BG3 other columns: Pending approval, no Inbox (Queued is in the snapshot) (#141, #455)" 'grep -q "^list Verify Pending approval Parked Done$" "$T/board.log" && ! grep -q "Inbox" "$T/board.log"'
 # #149: a new issue (Queued, no comments) is marked new; a Verify
 # card with no comments is not. #244: priority comes first, so a
 # new P4 (#5) sorts after an older P3 (#1).
@@ -924,6 +924,13 @@ printf '#1 [Done] old\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$
 cp "$T/board" "$T/board.226"; printf '#!/bin/sh\necho "#6 [Review] x"\n' > "$T/board"
 rm -f "$T/st/reception-board.txt"; out=$(curl -s "$U/api/list?fresh=1"); cp "$T/board.226" "$T/board"
 check "BG4 one block per status; Done, then unknown last (#226)" '[ "$(echo "$out" | python3 -c "import json,sys; h=[\"Needs you\" if i[\"dot\"] else i[\"status\"] for i in json.load(sys.stdin)]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x])")" = "['"'"'Needs you'"'"', '"'"'Queued'"'"', '"'"'Done'"'"', '"'"'Review'"'"']" ]'
+# #455: a Pending approval card (other columns) is its own group,
+# after Needs you, before Queued; it is not "Needs you" by itself.
+cp "$T/board" "$T/board.455"; printf '#!/bin/sh\necho "#6 [Pending approval] x"\n' > "$T/board"
+rm -f "$T/st/reception-board.txt"; out=$(curl -s "$U/api/list?fresh=1"); cp "$T/board.455" "$T/board"
+check "BG6 Pending approval: own block after Needs you, before Queued, no dot (#455)" '[ "$(echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); h=[\"Needs you\" if i[\"dot\"] else i[\"status\"] for i in d]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x], [i[\"dot\"] for i in d if i[\"n\"]==6])")" = "['"'"'Needs you'"'"', '"'"'Pending approval'"'"', '"'"'Queued'"'"', '"'"'Done'"'"'] [False]" ]'
+check "BG7 page ORD matches the server ORDER (answered re-slot, #455)" 'J=$(curl -s $U/app.js); [[ "$J" == *"ORD={Now:0,\"Waiting on user\":1,\"Pending approval\":2,Queued:3,Verify:4,Parked:5,Done:6}"* ]]'
+rm -f "$T/st/reception-board.txt"
 check "BG5 answered card re-slot: Now (0) is not read as Queued (#226)" 'J=$(curl -s $U/app.js); [[ "$J" == *"(j.status in ORD?ORD[j.status]:9)>=o"* && "$J" != *"||2"* ]]'
 check "NW3 list draws a new tag after the priority (#149)" '[[ "$(curl -s $U/app.js)" == *"P\"+i.p));if(i.new)li.appendChild(el(\"span\",\"new\",\"new\"));"* ]] && curl -s $U/app.css | grep -q "\.new{"'
 rm -f "$T/gh_new"

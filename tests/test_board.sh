@@ -24,11 +24,11 @@ S = os.environ["STATE"]
 st = json.load(open(S)) if os.path.exists(S) else {"issues": {}, "items": [], "calls": []}
 a = sys.argv[1:]
 st["calls"].append(a)
-def opt(name): return {"Inbox": "o1", "Now": "o2", "Next": "o3", "Waiting on user": "o4", "Done": "o5", "Verify": "o6", "Queued": "o7"}[name]
-names = {"o1": "Inbox", "o2": "Now", "o3": "Next", "o4": "Waiting on user", "o5": "Done", "o6": "Verify", "o7": "Queued"}
+def opt(name): return {"Inbox": "o1", "Now": "o2", "Next": "o3", "Waiting on user": "o4", "Done": "o5", "Verify": "o6", "Queued": "o7", "Pending approval": "o8"}[name]
+names = {"o1": "Inbox", "o2": "Now", "o3": "Next", "o4": "Waiting on user", "o5": "Done", "o6": "Verify", "o7": "Queued", "o8": "Pending approval"}
 # #141: after the migration; FAKE_OLD_OPTS=1 = before (no Queued option yet).
 OPTS = (["Inbox", "Now", "Next", "Waiting on user", "Verify", "Done"] if os.environ.get("FAKE_OLD_OPTS")
-        else ["Now", "Queued", "Waiting on user", "Verify", "Done"])
+        else ["Now", "Queued", "Waiting on user", "Pending approval", "Verify", "Done"])
 def arg(k): return a[a.index(k) + 1]
 out = ""
 if os.environ.get("FAKE_GH_FAIL"): print("fake gh: down", file=sys.stderr); sys.exit(1)
@@ -488,5 +488,23 @@ n3=$($B ensure "Deep GitHub review" 2>&1)
 check "E4 closed card: ensure opens a new one" '[ "$n3" = $((n1 + 1)) ]'
 out=$($B ensure "" 2>&1); rc=$?
 check "E5 ensure empty title: usage, exit 2" '[ $rc -eq 2 ]'
+# #455: Pending approval (plan 450): no open question needed, lint
+# never flags it (not "asks nothing", not stale), news does not move it.
+np=$($B ensure "Install TOTP helper" 2>&1)
+icomment "$np" "[claude] Needs: gsu (no question here)"
+out=$($B move "$np" "Pending approval" 2>&1); rc=$?
+check "PA1 move to Pending approval without a question: accepted" '[ $rc -eq 0 ] && [ "$out" = "#$np -> Pending approval" ] && $B list "Pending approval" | grep -q "^#$np \[Pending approval\]"'
+out=$(LINT_DAYS=0 $B lint 2>&1)
+check "PA2 lint: Pending approval card neither 'asks nothing' nor stale" '[[ "$out" != *"#$np "* ]]'
+comment "$np" "When does this run?"
+out=$($B news 2>&1)
+check "PA3 news: user comment on a Pending card leaves it there" '[[ "$out" == *"#$np comment: When does this run?"* && "$out" != *"#$np comment:"*"moved"* ]] && $B list "Pending approval" | grep -q "^#$np "'
+out=$($B list Now "Pending approval" 2>&1); rc=$?
+check "PA4 list Now + Pending approval: card listed once" '[ $rc -eq 0 ] && [ "$(echo "$out" | grep -c "^#$np ")" = 1 ]'
+out=$(FAKE_OLD_OPTS=1 $B list Verify "Pending approval" 2>/dev/null); rc=$?
+err=$(FAKE_OLD_OPTS=1 $B list Verify "Pending approval" 2>&1 >/dev/null)
+check "PA5 board without the option: list skips it, warns, exit 0" '[ $rc -eq 0 ] && [[ "$err" == *"no status '"'"'Pending approval'"'"' on this board, skipped"* ]] && [[ "$out" != *"Pending approval"* ]]'
+out=$($B list Nope Nada 2>&1); rc=$?
+check "PA6 list: only unknown names -> the usual error, exit 2" '[ $rc -eq 2 ] && [[ "$out" == *"unknown status '"'"'Nope'"'"'"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
