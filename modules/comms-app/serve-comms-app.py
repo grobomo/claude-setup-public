@@ -3517,6 +3517,8 @@ function show(d){d=ansfix(d);NOWR=d;p0ui();
 // or "not on P0" (a worker sits on it) after its P.
 function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
 // #542: drag handle on Queued rows; drop = POST api/queue-order
+// #615: a drag message in #cstat clears after 4 s (only if still that text)
+function dnote(m){var S=$("cstat");S.textContent=m;setTimeout(function(){if(S.textContent==m)S.textContent=""},4000)}
 function dragb(i){var b=el("span","drg","==");b.title="Drag to reorder";b.setAttribute("aria-label","Drag to reorder #"+i.n);
  var li=null,tg=null,bf=0;function clr(){[].slice.call($("list").querySelectorAll(".dro")).forEach(function(x){x.classList.remove("dro","drb")})}
  b.onclick=function(e){e.stopPropagation()};
@@ -3524,8 +3526,8 @@ function dragb(i){var b=el("span","drg","==");b.title="Drag to reorder";b.setAtt
  b.onpointermove=function(e){if(!li)return;clr();var x=document.elementFromPoint(e.clientX,e.clientY),r=x&&x.closest&&x.closest("#list li[data-q]");tg=null;if(!r||r==li)return;
   var bx=r.getBoundingClientRect(),low=e.clientY>bx.top+bx.height/2;tg=r;bf=low?(r.nextElementSibling&&r.nextElementSibling.dataset.q&&r.nextElementSibling.dataset.p==r.dataset.p?+r.nextElementSibling.dataset.q:0):+r.dataset.q;r.classList.add("dro");if(low)r.classList.add("drb")};
  b.onpointerup=b.onpointercancel=function(e){if(!li)return;var d=li,t=tg,w=bf;li.classList.remove("drag");li=null;tg=null;clr();if(!t||e.type=="pointercancel"||w==i.n)return;
-  if(t.dataset.p!=i.p){$("cstat").textContent="Different priority: drop inside P"+i.p;return}
-  fetch("api/queue-order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:i.n,before:w,token:T})}).then(function(r){if(r.ok){load(true);return}return r.json().then(function(j){throw j.error||r.status},function(){throw r.status})}).catch(function(s){$("cstat").textContent=typeof s=="string"?s:"reorder failed ("+s+")"})};
+  if(t.dataset.p!=i.p){dnote("Different priority: drop inside P"+i.p);return}
+  fetch("api/queue-order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:i.n,before:w,token:T})}).then(function(r){if(r.ok){load(true);return}return r.json().then(function(j){throw j.error||r.status},function(){throw r.status})}).catch(function(s){dnote(typeof s=="string"?s:"reorder failed ("+s+")")})};
  return b}
 function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(i.w)li.dataset.w=i.w;if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?(i.grp=="Needs approval"?"dot ap":"dot"):"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));p0chip(li,i);
