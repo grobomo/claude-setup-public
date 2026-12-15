@@ -1454,6 +1454,8 @@ chp 1 5000 "$TOK" "purge" >/dev/null
 check "CP10 file older than 7 days purged, fresh ones kept" '[ ! -e "$CP/$OLD" ] && [ "$(ls $CP | wc -l)" -ge 5 ]'
 H=$(curl -s $U/api/chat/history/11111111-2222-3333-4444-555555555555)
 check "CP11 history says how many pictures; chat.js shows them" '[[ "$H" == *"\"pics\": 5"* ]] && curl -s $U/chat.js | grep -q "picture\"+(x.t.pics>1" && curl -s $U/chat | grep -q "id=\"cpic\""'
+C=$(curl -s $U/app.css)
+check "CP12 chat polish (#512): Picture is an outline button, x sits on the corner, header links do not cover the subtitle" '[[ "$C" == *"#cpic,.uclr,.ubtns button,#tsreset{min-height:44px;"* && "$C" == *"#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;"* && "$C" == *"#chathdr #links{position:static;margin:0;"* ]]'
 # #384: Focus is gone (the P0 button replaces it): /api/focus is 404
 rm -f "$POSTED" "$SEC_ARGS"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":7,\"token\":\"$TOK\"}" $U/api/focus)
