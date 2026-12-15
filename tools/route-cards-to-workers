@@ -180,6 +180,11 @@ MAX_FIXES = 2  # fix runs per PR (step 3a)
 FIX_GAP = 600  # same head: wait this long before another fix run
 WAKE_GAP = 600  # #437: a wake run for the same card: at most one per this long
 REVIEW_GAP = 3600  # automatic review tries per card (step 3b)
+# #506: a new head that follows a "changes" verdict or a fix run is the
+# worker's answer: the merge router waits for its review, so the gap is
+# short. 5 min lets CI start; the cost stays capped: one review per push,
+# and such pushes follow a "changes" verdict or a (capped) fix run.
+REVIEW_GAP_FIX = 300
 LIMIT_FRESH = 3600  # older limit rows are ignored
 PENDING_S = 120  # a remote start with no answer: wait this long for it to show
 SSH_DEFAULT = ("ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15"
@@ -1091,8 +1096,12 @@ class Router:
                 self.post_review(card, url, head, num, now)  # an earlier post failed
             return
         last = self.c.execute("SELECT max(at) FROM reviews WHERE card=?", (card,)).fetchone()[0]
-        if last and now - last < REVIEW_GAP:
-            print(f"#{card}: auto-review waits (1 per card per hour)")
+        gap = REVIEW_GAP_FIX if self.answers_ask(url, head) else REVIEW_GAP
+        if last and now - last < gap:
+            if gap == REVIEW_GAP_FIX:
+                print(f"#{card}: auto-review waits ({REVIEW_GAP_FIX // 60} min after a fix push)")
+            else:
+                print(f"#{card}: auto-review waits (1 per card per hour)")
             return
         why = limits_high(now)
         if why or os.path.exists(stop_file()):
@@ -1119,6 +1128,14 @@ class Router:
         print(f"#{card}: auto-review PR {num} rc={rc} {verdict or '(none)'}")
         if rc == 0 and verdict == "changes":
             self.post_review(card, url, head, num, now)
+
+    def answers_ask(self, url, head):
+        """#506: True if head is a push after a "changes" verdict on an
+        older head of this PR, or after a fix run started on an older head."""
+        r = self.c.execute("SELECT 1 FROM reviews WHERE pr=? AND head!=? AND rc=0"
+                           " AND verdict='changes'", (url, head)).fetchone()
+        f = self.c.execute("SELECT head FROM fixes WHERE pr=?", (url,)).fetchone()
+        return bool(r or (f and f[0] and f[0] != head))
 
     def post_review(self, card, url, head, num, now):
         """#432: post the "changes" review of (pr, head) once. Only this
