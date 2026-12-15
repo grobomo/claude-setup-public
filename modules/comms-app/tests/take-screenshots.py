@@ -1791,6 +1791,11 @@ def chat_pictures(browser):
     users = page.evaluate("[...document.querySelectorAll('#chatlog .c.user')].map(d=>d.textContent)")
     if ["[2 pictures]" in users[0], "[1 picture]" in users[1], "[" in users[2]] != [True, True, False]:
         fail("#509 history picture count: %r" % users)
+    # #514: reply buttons in bubbles are 44 px, body font
+    rb = page.evaluate("""[...document.querySelectorAll('#chatlog button.quote')].map(b=>[b.getBoundingClientRect().height,
+      getComputedStyle(b).fontSize==getComputedStyle(document.body).fontSize])""")
+    if not rb or any(r[0] < 44 or not r[1] for r in rb):
+        fail("#514 reply buttons [height, body font]: %r" % rb)
     snap_page(page, "6f-chat-history-pictures")
     ctx.close()
 
