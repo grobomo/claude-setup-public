@@ -12,8 +12,21 @@ Checks (key -> message):
   manager:restart      a start got no transcript write in 5 min
   watchdog:alarm       tools/worker-alarm failed to run
   worker:...           one per line of `worker-alarm show`
+  relay:failing        a reply failed to post for RELAY_BLOCK_MIN (10)
+                       min: the secretary's own "failing yes" rule
+  relay:unsent         an outbox row unsent for RELAY_UNSENT_MIN (15)
+                       min (also when the relay never tried)
+  watchdog:relay       secretary db exists but could not be read
+M4 (#474) opens SECRETARY_DB (default STATE_DIR/secretary.db)
+read-only (sqlite mode=ro); a missing db = no secretary = silent.
+It never runs `secretary` (its db() writes) and sends nothing.
 
-Silent while STOP-ALL is set (the stop is on purpose).
+While STOP-ALL is set (the stop is on purpose) only one check runs:
+  stopall:unfinished   stop-all.status says "stopped" but an
+                       "as-worker ... route-N" leader is still
+                       running or the manager lock is still held
+  watchdog:stopall     tools/stop-all-claude could not be loaded
+Leaders come from stop-all-claude's own leaders() (env PROC).
 
 Each key has a streak (consecutive runs seen); level 1 = first
 sighting, 2 = second in a row, 3 = third or more. Levels are only
@@ -206,10 +219,10 @@ def worker_checks():
     return p
 
 
-def router_module():
-    """tools/route-cards-to-workers as a module (it has no .py name)."""
-    p = os.path.join(HERE, "..", "..", "..", "tools", "route-cards-to-workers")
-    ld = importlib.machinery.SourceFileLoader("route_cards_to_workers", p)
+def tool_module(name):
+    """tools/NAME as a module (it has no .py name)."""
+    p = os.path.join(HERE, "..", "..", "..", "tools", name)
+    ld = importlib.machinery.SourceFileLoader(name.replace("-", "_"), p)
     spec = importlib.util.spec_from_loader(ld.name, ld)
     m = importlib.util.module_from_spec(spec)
     ld.exec_module(m)
@@ -253,7 +266,7 @@ def remote_checks():
     if env("ROUTE_REMOTE", "") != "1":
         return {}, []
     try:
-        rt = router_module()
+        rt = tool_module("route-cards-to-workers")
         ro = rt.roster()
     except Exception as e:  # a broken router file must not stop the watchdog
         return {"watchdog:remote": f"roster not read ({type(e).__name__})"}, []
@@ -280,6 +293,61 @@ def remote_checks():
     return p, down
 
 
+def iso(t):
+    """epoch -> the secretary's UTC time text (sorts like the time)."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def mins_env(k, d):
+    try:
+        return int(env(k, str(d))) * 60
+    except ValueError:
+        return d * 60
+
+
+def relay_checks(now):
+    """M4: the GitHub relay (secretary outbox), read-only."""
+    p = env("SECRETARY_DB", os.path.join(state_dir(), "secretary.db"))
+    if not os.path.exists(p):
+        return {}
+    try:
+        c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        try:
+            # same rule as tools/secretary blocked() -> "failing yes"
+            fail = c.execute("SELECT count(*) FROM outbox WHERE sent_at IS NULL AND tries > 0"
+                             " AND created < ?", (iso(now - mins_env("RELAY_BLOCK_MIN", 10)),)).fetchone()[0]
+            old = c.execute("SELECT count(*) FROM outbox WHERE sent_at IS NULL"
+                            " AND created <= ?", (iso(now - mins_env("RELAY_UNSENT_MIN", 15)),)).fetchone()[0]
+        finally:
+            c.close()
+    except sqlite3.Error as e:
+        return {"watchdog:relay": f"secretary db not read ({type(e).__name__})"}
+    out = {}
+    if fail:
+        out["relay:failing"] = f"relay failing: {fail} reply(s) fail to post"
+    if old:
+        out["relay:unsent"] = (f"{old} outbox reply(s) unsent for "
+                               f"{mins_env('RELAY_UNSENT_MIN', 15) // 60}+ min")
+    return out
+
+
+def stop_checks():
+    """While STOP-ALL is set: did a finished stop really stop?"""
+    st = load(os.path.join(state_dir(), "stop-all.status"))
+    if st.get("state") != "stopped":
+        return {}  # still stopping, failed (it said so), or unreadable
+    try:
+        left = tool_module("stop-all-claude").leaders()
+    except Exception as e:  # a broken tool file must not stop the watchdog
+        return {"watchdog:stopall": f"stop-all-claude not loaded ({type(e).__name__})"}
+    why = []
+    if left:
+        why.append(f"{len(left)} worker leader(s) still running")
+    if lock_free(env("CLAUDE_LOCK", os.path.expanduser("~/.cache/claude/claude.lock"))) is False:
+        why.append("manager lock still held")
+    return {"stopall:unfinished": "stop did not finish: " + ", ".join(why)} if why else {}
+
+
 def event(now, **kw):
     try:
         with open(os.path.join(state_dir(), "watchdog.log"), "a") as f:
@@ -291,10 +359,10 @@ def event(now, **kw):
 def run(now):
     sd = state_dir()
     if os.path.exists(os.path.join(sd, "STOP-ALL")):
-        problems, down = {}, []
+        problems, down = stop_checks(), []
     else:
         rp, down = remote_checks()
-        problems = {**manager_checks(now), **worker_checks(), **rp}
+        problems = {**manager_checks(now), **worker_checks(), **rp, **relay_checks(now)}
     sp = os.path.join(sd, "watchdog-state.json")
     st0 = load(sp)
     old = st0.get("streaks", {})
