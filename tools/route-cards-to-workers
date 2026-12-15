@@ -258,7 +258,7 @@ def run(cmd, *args, extra_env=None):
 
 
 def beat(workers, state=None, verdict=None, review=None, untriaged=None,
-         errors=None, starved=None):
+         errors=None, starved=None, queued_ok=None):
     """#275: heartbeat for tools/worker-alarm: when the router last
     ran and why each worker is (not) working. One small file,
     replaced atomically; the alarm reads it, the router never does.
@@ -266,7 +266,9 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
     CI done, card not Waiting on user), read by the Stop hook and
     wake-idle-claude.sh. #343: "untriaged" lists P0-P2 Queued cards
     with no worker-ok and no owner for 10+ min (Stop hook). #403:
-    "starved" lists workers in state no-cards for STARVE_MIN+ min."""
+    "starved" lists workers in state no-cards for STARVE_MIN+ min.
+    #614: "queued_ok" = numbers of open Queued worker-ok cards (the
+    alarm's ALL IDLE check; also written when limits stop the starts)."""
     p = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
                                             "router-heartbeat.json"))
     v = verdict or {w: {"state": state} for w in workers}
@@ -274,11 +276,17 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
         with open(p + ".tmp", "w") as f:
             json.dump({"time": int(time.time()), "workers": v,
                        "review": review or [], "untriaged": untriaged or [],
-                       "starved": starved or [],
+                       "starved": starved or [], "queued_ok": queued_ok or [],
                        "errors": errors or []}, f)
         os.replace(p + ".tmp", p)
     except OSError as e:
         print(f"heartbeat not written: {e}")
+
+
+def queued_ok_cards(cards):
+    """#614: numbers of open Queued cards with the worker-ok label."""
+    return sorted(x["number"] for x in cards if x.get("status") == "Queued"
+                  and x.get("state") == "OPEN" and LABEL in x.get("labels", []))
 
 
 def untriaged(cards, now, dry):
@@ -2107,18 +2115,21 @@ def main(a):
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []
     rc = 1 if errors else 0
+    qok = queued_ok_cards(cards) if ok else []
     for e in errors:
         print(f"step failed: {e}")
     if why:
         print(f"no new cards: {why}")
         if not dry:
-            beat(workers, "limits", review=r.waiting, untriaged=untri, errors=errors)
+            beat(workers, "limits", review=r.waiting, untriaged=untri, errors=errors,
+                 queued_ok=qok)
         return rc
     if not dry:
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"}
                                                  if assigned else {"state": "error"})
                                for w in workers},
-             review=r.waiting, untriaged=untri, errors=errors, starved=star)
+             review=r.waiting, untriaged=untri, errors=errors, starved=star,
+             queued_ok=qok)
     return rc
 
 

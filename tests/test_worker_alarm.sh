@@ -76,6 +76,26 @@ sql "INSERT INTO routes VALUES(9,'claude2',$T0,0,'review','17',0,0)" \
 run; NOW=$((T0+3600)); hb limits; run
 chk "A7 limits: quiet, even a stuck PR" '[ -z "$OUT" ]'
 
+echo "== all idle with worker-ok cards queued (#614)"
+# hbq STATE CARDS: heartbeat with queued_ok list
+hbq() { printf '{"time": %s, "workers": {"claude2": {"state": "%s"}}, "queued_ok": [%s]}' \
+  "$NOW" "$1" "$2" >"$STATE_DIR/router-heartbeat.json"; }
+reset; hbq limits "5,6"; run; NOW=$((T0+540)); hbq limits "5,6"; run
+chk "I1 limits + queued, 9 min: quiet" '[ -z "$OUT" ]'
+NOW=$((T0+600)); hbq limits "5,6"; run
+chk "I2 limits + queued, 10 min: ALL IDLE" 'has "ALL IDLE: 2 worker-ok cards Queued"'
+reset; hbq limits ""; run; NOW=$((T0+900)); hbq limits ""; run
+chk "I3 limits, nothing queued: quiet" '[ -z "$OUT" ]'
+reset; hbq busy "5"; run; NOW=$((T0+900)); hbq busy "5"; run
+chk "I4 worker busy: quiet" '[ -z "$OUT" ]'
+reset; hbq limits "5"; sql "INSERT INTO routes VALUES(9,'claude2',$T0,0,'running','',0,0)"
+run; NOW=$((T0+900)); hbq limits "5"; run
+chk "I5 a run is still going (limits since): no ALL IDLE" '! has "ALL IDLE"'
+reset; hbq error "5"; run; NOW=$((T0+600)); hbq error "5"; run
+chk "I6 any other reason (error): ALL IDLE" 'has "ALL IDLE"'
+reset; hbq p0-standby "5"; run; NOW=$((T0+900)); hbq p0-standby "5"; run
+chk "I7 p0-standby is on purpose: quiet" '[ -z "$OUT" ]'
+
 echo "== no cards: threshold, repeat, episode"
 reset; hb no-cards; run show; NOW=$((T0+300)); hb no-cards; run
 chk "N0 show saves nothing: first check is first sight" '[ -z "$OUT" ]'

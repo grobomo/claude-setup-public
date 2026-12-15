@@ -933,6 +933,13 @@ out=$(hbw "$now" no-cards)
 check "CS15q other verdict: plain idle line (#555)" '[[ $out == "claude3: idle since "*" False" ]]'
 out=$(hbw "$((now - 900))" p0-standby)
 check "CS15r stale heartbeat (15 min): plain idle line (#555)" '[[ $out == "claude3: idle since "*" False" ]]'
+# #614: a worker in the heartbeat with no status file still gets a row
+printf '{"time":%s,"workers":{"claude3":{"state":"limits"},"claude9":{"state":"limits"}}}' "$now" >"$T/st/router-heartbeat.json"
+out=$(curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print(*[x for x in d['lines'] if x.startswith('claude9')])")
+check "CS15s heartbeat worker without a status file: idle row, not vanished (#614)" '[ "$out" = "claude9: idle since ?" ]'
+printf 'garbage' >"$T/st/router-heartbeat.json"
+out=$(curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['blocks']))")
+check "CS15t unreadable heartbeat: page still works, no extra rows (#614)" '[ "$out" -ge 1 ]'
 rm -f "$T/st/router-heartbeat.json"
 sed -i '/^#4 \[Next\]/d' "$T/st/board-snapshot.txt"
 out=$(w3 "#4 off the board")

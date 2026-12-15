@@ -7,6 +7,8 @@ what already exists and prints one actionable line per problem:
 
   ROUTER DEAD  router heartbeat missing or older than DEAD_MIN
   ROUTER ERRORS  heartbeat lists failed steps for 3 ticks (#365)
+  ALL IDLE     no worker running, worker-ok cards Queued (any
+               reason, also usage limits; #614)
   NO CARDS     worker free, no worker-ok card in Queued
   START FAILS  worker free, every card failed to start
   PR CAP       worker has ROUTE_MAX_OPEN_PRS PRs in review
@@ -39,7 +41,7 @@ Data (env, same defaults as tools/route-cards-to-workers):
   ALARM_STATE (STATE_DIR/worker-alarm.json),
   ALARM_LOG (STATE_DIR/worker-alarm.log)
 Thresholds in minutes (env): ALARM_DEAD_MIN 6, ALARM_NOCARDS_MIN
-  5, ALARM_ERRORS_MIN 4 (3 ticks of 2 min), ALARM_MIN 15 (the
+  5, ALARM_ALLIDLE_MIN 10, ALARM_ERRORS_MIN 4 (3 ticks of 2 min), ALARM_MIN 15 (the
   others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
   70 (route-start kills a run at 60), ALARM_REPEAT_MIN 30.
 """
@@ -209,8 +211,22 @@ def active(now):
                               f"router ROUTER ERRORS: steps failing: {names}; "
                               "see the wake log for the traceback")
     vs = hb.get("workers") if isinstance(hb.get("workers"), dict) else {}
+    rs, fx = rows()
+    # #614: every worker without a run while worker-ok cards wait is a
+    # problem whatever the reason, usage limits included (#612: "Alarm:
+    # OK" for 3 idle workers and 27 Queued cards). busy/p0-standby = on
+    # purpose or working; no-cards has its own alarm.
+    qok = [n for n in hb.get("queued_ok", []) if isinstance(n, int)] \
+        if isinstance(hb.get("queued_ok"), list) else []
+    running = {r[1] for r in rs if r[0] != "db" and r[5] == "running"}
+    if qok and workers and age is not None and age <= dead and all(
+            w not in running and (vs.get(w) or {}).get("state")
+            not in ("busy", "p0-standby", "no-cards") for w in workers):
+        a["router:allidle"] = (mins("ALARM_ALLIDLE_MIN", 10),
+                               f"ALL IDLE: {len(qok)} worker-ok cards Queued, "
+                               "no worker running; check the router verdicts")
     if any(isinstance(v, dict) and v.get("state") == "limits" for v in vs.values()):
-        return a  # limits high: no starts on purpose
+        return a  # limits high: no starts on purpose (ALL IDLE still shown)
     other = mins("ALARM_MIN", 15)
     for w in workers:
         v = vs.get(w) if isinstance(vs.get(w), dict) else {}
@@ -224,7 +240,6 @@ def active(now):
                                            "did not start; see the wake log")
         elif s == "cap":
             a[f"{w}:cap"] = (other, f"{w} PR CAP: its PRs wait for my review")
-    rs, fx = rows()
     for r in rs:
         if r[0] == "db":
             a["router:db"] = (0, f"router ROUTER DEAD: routes.db unreadable ({r[1][:80]})")
