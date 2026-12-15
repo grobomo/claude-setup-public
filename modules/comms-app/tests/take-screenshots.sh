@@ -16,6 +16,10 @@ cp "$H/fake-gh.py" "$T/gh"; chmod +x "$T/gh"; mkdir -p "$T/st" "$OUT"
 printf '#1 [Next] old next\n#2 [Waiting on user] needs you\n#4 [Now] P0 next\n' > "$T/st/board-snapshot.txt"
 printf "%s,31.0,41.0,0\n" "$(date +%s)" > "$T/st/usage-limits.csv"  # #114
 # #255: one Claude with a long step (cut with ...) and a short task
+# #463: that Claude is the manager ("claude", as the checks below
+# assume), not the login name (e.g. "runner" on CI): a worker whose
+# card (#255) is not an open issue now shows as idle.
+export CLAUDE_STATUS_NAME=claude
 mkdir -p "$T/st/status"
 printf '{"name":"claude","time":%s,"text":"Running the full test suite for the comms app, then the browser screenshots, then shipping the change to the server"}' "$(date +%s)" > "$T/st/status/claude.json"
 printf '{"time":%s,"task":"#255 static"}' "$(date +%s)" > "$T/st/status/claude.task"
