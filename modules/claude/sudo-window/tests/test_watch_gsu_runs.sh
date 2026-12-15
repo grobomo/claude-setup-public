@@ -74,6 +74,7 @@ U=$T/units; N=claude-watch-gsu-runs
 out=$(UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$I" 2>&1)
 check "I1 installer writes service + timer" '[ -f "$U/$N.service" ] && [ -f "$U/$N.timer" ]'
 check "I2 service runs the watcher isolated (-I)" 'grep -q "^ExecStart=.* -I .*/watch-gsu-runs.py$" "$U/$N.service"'
+check "I2b service PATH has %h/.local/bin (#525)" 'grep -qx "Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin" "$U/$N.service"'
 check "I3 timer every minute" 'grep -q "^OnCalendar=minutely$" "$U/$N.timer"'
 if command -v systemd-analyze >/dev/null; then
   out=$(XDG_RUNTIME_DIR=$(mktemp -d) systemd-analyze --user verify "$U/$N.service" "$U/$N.timer" 2>&1)

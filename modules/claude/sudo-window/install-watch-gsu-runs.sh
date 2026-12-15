@@ -27,6 +27,7 @@ Description=Queue failed gsu runs for Claude (#97)
 
 [Service]
 Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=$PY -I $HERE/watch-gsu-runs.py
 EOF
 cat > "$UD/$N.timer" <<EOF
