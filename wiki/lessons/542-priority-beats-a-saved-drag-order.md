@@ -1,4 +1,4 @@
-# 542: priority beats a saved drag order
+# Lesson: priority beats a saved drag order (#542)
 
 A saved order that ranks first lets one drag bury new urgent cards: after a drag, a new P0 sat below every dragged P3.
 
