@@ -95,8 +95,21 @@ check "R15 author tag (#190) stripped" \
 } > "$T/n.json"
 RA=$($R --file "$T/n.json" --days 0 --summary)
 check "N1 summary is 5 lines" '[ "$(wc -l <<<"$RA")" = 5 ]'
-check "N2 repeats: 4 same-marker asks in 24h" \
-  '[[ "$RA" == *"repeats (24h): 4"* ]]'
+check "N2 repeats: same marker on 4 different issues = 0 (#594)" \
+  '[[ "$RA" == *"repeats (24h): 0"* ]]'
+{
+  echo "["
+  q 31 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 32 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 33 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 33 2026-12-02T20:00:00Z 'ok|problem'; echo ","
+  q 34 2026-12-02T10:00:00Z 'ok|problem'; echo ","
+  q 34 2026-12-04T10:00:00Z 'ok|problem'
+  echo "]"
+} > "$T/r.json"
+RB=$($R --file "$T/r.json" --days 0 --summary)
+check "N2b same issue within 24h = 1 repeat; other issue / >24h = 0" \
+  '[[ "$RB" == *"Asks: 6; repeats (24h): 1"* ]]'
 check "N3 typed with buttons 3, other button 1" \
   '[[ "$RA" == *"other 1"* && "$RA" == *"typed+btn 3"* ]]'
 check "N4 why/can you counted" '[[ "$RA" == *"why/can you: 3"* ]]'

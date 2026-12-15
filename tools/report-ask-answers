@@ -95,7 +95,7 @@ CLASSES = ("button", "other button", "typed with buttons",
            "no buttons", "no answer")
 WHY = re.compile(r"\b(explain|why|can you|already)\b", re.I)
 RULE_MIN = 3        # a class this often -> propose a rule change
-REPEAT_H = 24       # same marker text within this many hours = repeat
+REPEAT_H = 24       # same card + same marker within this many hours = repeat
 
 
 def analyse(comments, days, now=None):
@@ -139,11 +139,13 @@ def analyse(comments, days, now=None):
                 else:
                     a["cls"] = "typed with buttons"
             asks.append(a)
-    for a in asks:   # repeats: same marker text, any issue, 24 h
+    for i, a in enumerate(asks):   # repeat (#594): same issue, same
+        # marker, within REPEAT_H of an EARLIER ask (counted once)
         a["repeat"] = any(
-            b is not a and b["marker"] == a["marker"]
-            and abs((b["at"] - a["at"]).total_seconds()) <= REPEAT_H * 3600
-            for b in asks)
+            b["num"] == a["num"] and b["marker"] == a["marker"]
+            and 0 <= (a["at"] - b["at"]).total_seconds() <= REPEAT_H * 3600
+            and (b["at"] < a["at"] or j < i)
+            for j, b in enumerate(asks) if j != i)
     return asks, bad
 
 
