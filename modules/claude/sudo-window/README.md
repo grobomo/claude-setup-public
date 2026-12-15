@@ -71,6 +71,15 @@ How a window works:
    markers (a printed fake header can no longer make an
    /etc/passwd change look planned). Test:
    test_gsu_output_prefix.sh
+   v15 (#558): on a terminal the plan opens in less, at the
+   top, so you page down instead of scrolling up. The tip
+   shows before it and as the less prompt:
+       G=end space=page q=done then type yes
+   After q, "Type yes:" is asked as before. Pipes and dumb
+   terminals get plain text. less runs locked down (env -i,
+   LESSSECURE=1, no history; man less, SECURITY:
+   https://man7.org/linux/man-pages/man1/less.1.html).
+   Test: test_gsu_pager.sh
    v9 (#106): a step never runs a file Claude can still edit. Pin it:
        $ gsu-file NAME SHA256 /abs/path
        $ gsu-run sh $GSU_FILES/NAME

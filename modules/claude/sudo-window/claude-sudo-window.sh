@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v14
+# claude-sudo-window.sh v15
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -67,7 +67,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v14
+VER=v15
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -98,6 +98,38 @@ notes_before() { notes "$1" gsu-important "IMPORTANT (read before yes)"
   notes "$1" gsu-user-action "AFTER THE RUN, YOU WILL DO:"; }
 notes_after() { notes "$1" gsu-important "IMPORTANT"
   notes "$1" gsu-user-action "YOUR TURN (do this now)"; }
+
+# --- pager (v15, #558) begin
+# The plan opens in less, so the user starts at the top and pages
+# down (no scrolling up on a phone). Only on a real terminal; pipes
+# and tests get plain cat. Runs as root, so less is locked down:
+# env -i drops LESS, LESSOPEN, LESSCLOSE, LESSKEY* and LESSSECURE_ALLOW
+# from the caller; LESSSECURE=1 turns off shell, pipe, editor, :e,
+# log file, lesskey and LESSOPEN; LESSHISTFILE=- writes no history
+# (man less, SECURITY). -F quits at once if it fits one screen; -X
+# leaves what was shown on screen. The prompt (-P) is the tip; no
+# % ? : . \ in it (special in less prompts).
+TIP="G=end space=page q=done then type yes"
+can_page() {
+  [ -t 0 ] && [ -t 1 ] || return 1
+  # TERM comes from the caller: a plain name only (no paths)
+  case ${TERM:-dumb} in dumb|unknown|*[!A-Za-z0-9._+-]*) return 1;; esac
+  command -v less >/dev/null 2>&1
+}
+# $1 = a function that prints the text. Checked before the pipe:
+# inside "X | less" stdin is the pipe, not the terminal.
+page() {
+  if can_page; then
+    lp=$(command -v less)
+    say "" "Tip: the plan opens in less." "$TIP"
+    # less failing (e.g. no terminfo) must not stop grant (set -e)
+    "$1" | env -i TERM="$TERM" LESSSECURE=1 LESSHISTFILE=- "$lp" -X -F -P"$TIP" ||
+      { echo "(less failed; the plan as text:)"; "$1"; }
+  else
+    "$1"
+  fi
+}
+# --- pager end
 
 [ "$(id -u)" = 0 ] || fail "Run with sudo."
 CMD=${1:-status}
@@ -525,9 +557,13 @@ UNITEOF
       fl="$fl
  file $2: sha256 OK, $(wc -c < "$W/files/$2") bytes"
     done < "$W/filelines"
-    box "CLAUDE'S SUDO PLAN" "account: $U" "(read it all; only these" "commands should run)"
-    cat "$P"
-    [ -z "$fl" ] || { echo; echo "Pinned files (steps use \$GSU_FILES/NAME):$fl"; }
+    # v15 (#558): box, plan and pinned files open in less (page)
+    plan_text() {
+      box "CLAUDE'S SUDO PLAN" "account: $U" "(read it all; only these" "commands should run)"
+      cat "$P"
+      [ -z "$fl" ] || { echo; echo "Pinned files (steps use \$GSU_FILES/NAME):$fl"; }
+    }
+    page plan_text
     q="Open a $MIN-minute window for $U?"
     [ "$nrun" -gt 0 ] && q="Run the $nrun gsu-run step(s) as root"
     [ "$nrun" -gt 0 ] && [ "$nsudo" -gt 0 ] && q="$q, then open a $MIN-minute window for $U?"
