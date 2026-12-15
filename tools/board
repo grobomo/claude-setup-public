@@ -603,6 +603,7 @@ WORKER_TAG = "{worker-ok}"
 # Stop hook lets a WAITING stop pass. gh label create blocked
 BLOCKED_LABEL = "blocked"
 BLOCKED_TAG = "{blocked}"
+P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
 
 
 def labels_of(c):
@@ -805,6 +806,9 @@ def snap_tags(item):
     tag = " {%s}" % item["agent"] if item.get("agent") else ""
     tag += " " + WORKER_TAG if WORKER_LABEL in labels else ""
     tag += " " + BLOCKED_TAG if BLOCKED_LABEL in labels else ""
+    # #385: p0-of-N sub-issues carry {p0-of-N}, so the Stop hook can
+    # tell them from other cards while STATE/P0 is set.
+    tag += "".join(" {%s}" % l for l in labels if P0_OF_RE.fullmatch(l))
     return tag
 
 

@@ -102,6 +102,17 @@ printf '#33 [Queued] mine {claude3} {blocked}\n#34 [Queued] w {claude2} {worker-
 check "5b3 owner tag before blocked, plus worker card: allowed (#358)" '[[ "$out" != *"block"* ]]'
 printf '#35 [Queued] says {blocked} in title\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
 check "5b4 {blocked} mid-title is not a tag: blocks (#358)" '[[ "$out" == *"\"block\""* && "$out" == *"#35"* ]]'
+# #385: while STATE/P0 is set, only card N and {p0-of-N} cards block
+printf '#40 [Queued] other work\n#41 [Queued] the P0 card\n#42 [Queued] sub {p0-of-41}\n#43 [Queued] old sub {p0-of-9}\n' > "$STATE_DIR/board-snapshot.txt"
+printf '{"card": 41, "old": "P2", "who": "u", "when": 1}' > "$STATE_DIR/P0"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5p1 P0 set: blocks, names card N and its sub-issue only (#385)" '[[ "$out" == *"\"block\""* && "$out" == *"#41"* && "$out" == *"#42"* && "$out" != *"#40"* && "$out" != *"#43"* ]]'
+check "5p2 P0 set: logs the waiting cards (#385)" 'grep -qs "P0 #41: 2 other Queued" "$T/.cache/claude-setup/work-hooks.log"'
+printf '#40 [Queued] other work\n#43 [Queued] old sub {p0-of-9}\n' > "$STATE_DIR/board-snapshot.txt"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5p3 P0 set, only other cards queued: allowed (#385)" '[[ "$out" != *"block"* ]]'
+printf 'not json' > "$STATE_DIR/P0"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5p4 garbage P0 file: as before, blocks on every card (#385)" '[[ "$out" == *"\"block\""* && "$out" == *"#40"* ]]'
+rm -f "$STATE_DIR/P0"; out=$(stop "$(js $'x\nWAITING: CI run')")
+check "5p5 no P0 file: as before (#385)" '[[ "$out" == *"\"block\""* && "$out" == *"#40"* ]]'
 printf '#9 [Now] other\n' > "$STATE_DIR/board-snapshot.txt"
 # #312: worker PRs waiting for review (router heartbeat "review")
 HB=$STATE_DIR/router-heartbeat.json

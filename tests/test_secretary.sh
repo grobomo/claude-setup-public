@@ -227,6 +227,7 @@ $S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" >/dev/null
 $S add-local p0 "P0 #9: all hands" "the user picked P0" >/dev/null
 out=$($S next)
 check "22h2 p0 (#383) is a local kind and jumps the queue as P0, before the older chat" '[[ "$out" == "ITEM "*"P0"*" p0 -- P0 #9: all hands"* ]]'
+check "22h3 p0 item carries the manager guide (#385)" '[[ "$out" == *"P0 ALL HANDS"* && "$out" == *"--label p0-of-N"* && "$out" == *"P0-release"* ]]'
 $S add-local alert "Queued card #5 has no worker-ok" "body" | grep -q "alert queued"
 check "22i add-local accepts kind alert (#338)" '[ $? = 0 ] && ! $S add-local nosuch t b >/dev/null 2>&1'
 
