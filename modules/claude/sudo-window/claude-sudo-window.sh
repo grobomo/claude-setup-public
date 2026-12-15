@@ -1,5 +1,5 @@
 #!/bin/sh
-# claude-sudo-window.sh v13
+# claude-sudo-window.sh v14
 # Time-limited passwordless sudo for Claude, with a plan, an expiry and
 # an audit. Decision 0013 (options B + D); user approved 2026-12-06.
 #
@@ -67,7 +67,7 @@
 # Logs: /var/log/claude-sudo-window/<time>/ (plan, sudo lines, audit).
 set -eu
 
-VER=v13
+VER=v14
 NAME=claude-sudo-window
 SUDOERS=/etc/sudoers.d/90-claude-sudo-window
 MARK=/run/claude-sudo-window
@@ -172,15 +172,28 @@ run_one() {
   # output and appends it to the log (-O; never -I/--log-in: typed
   # passwords would be saved). Input: the terminal copy on fd 4 (a
   # background job's stdin is /dev/null otherwise, POSIX).
-  if [ "$PRIV" = ask ]; then set -- "$@" script -q -e -f -a -O "$log" -c "$3"
+  # v14 (#464, audit G1): step output reaches run.log only through
+  # sed, which puts "| " in front of every line. No output line can
+  # then start with "== ", so only gsu writes markers. Path: a fifo
+  # (POSIX sh has no process substitution); fd 8 = its write end.
+  fifo=$1/out.fifo; sp=""
+  if [ "$PRIV" != yes ]; then
+    rm -f "$fifo"; mkfifo "$fifo"
+    sed -u 's/^/| /' < "$fifo" >> "$log" 9>&- & sp=$!
+    exec 8> "$fifo"
+  fi
+  if [ "$PRIV" = ask ]; then set -- "$@" script -q -e -f -a -O /dev/fd/8 -c "$3"
   else set -- "$@" sh -c "$3"; fi
   shift 3
   # v13: 9>&- = a step (or a process it leaves behind) must not
   # inherit the run lock (fd 9), or it would block the next gsu run.
   if [ "$PRIV" = yes ]; then setsid "$@" < /dev/null 9>&- & pid=$!
   elif [ "$PRIV" = ask ]; then setsid "$@" <&4 9>&- & pid=$!
-  else setsid "$@" < /dev/null >> "$log" 2>&1 9>&- & pid=$!
-    tail -c +"$off" -f --pid="$pid" "$log" 9>&- & tp=$!; fi
+  else setsid "$@" < /dev/null >&8 2>&1 9>&- & pid=$!; fi
+  if [ -n "$sp" ]; then
+    exec 8>&-   # the step holds the only write end: EOF when it ends
+    [ "$PRIV" = ask ] || { tail -c +"$off" -f --pid="$sp" "$log" 9>&- & tp=$!; }
+  fi
   t=0
   while kill -0 "$pid" 2>/dev/null; do
     if stop_asked; then why=stopped; elif [ "$t" -ge "$lim" ]; then why="time limit"; fi
@@ -192,7 +205,11 @@ run_one() {
     fi
     sleep 1; t=$((t + 1))
   done
-  set +e; wait "$pid"; rc=$?; [ -n "$tp" ] && wait "$tp"; set -e
+  set +e; wait "$pid"; rc=$?
+  [ -z "$sp" ] || wait "$sp"   # all output is in the log (and prefixed)
+  [ -n "$tp" ] && wait "$tp"; set -e
+  # output without a final newline must not swallow the next marker
+  [ -z "$(tail -c1 "$log")" ] || echo >> "$log"
   [ -z "$why" ] || { [ "$rc" -ne 0 ] || rc=1; }
 }
 

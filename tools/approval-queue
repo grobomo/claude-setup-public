@@ -149,21 +149,48 @@ def titles(text):
                 re.findall(r"^## #(\d+) (.*)$", text, re.M))
 
 
+def steps_of(log):
+    """[(n, kind, cmd, output, exit)] from run.log, read as gsu writes it
+    (#464, audit G1): a header opens a step, the next "== step N exit"
+    with the same N closes it. Every line in between is output, even one
+    that looks like a marker, so a printing step cannot forge a header.
+    (gsu v14 also prefixes output with "| ", so on new logs no output
+    line starts with "==" at all.) exit is None if the step never closed."""
+    out, cur = [], None
+    hdr = re.compile(r"== step (\d+) \(([^)]*)\): (.*)$")
+    for line in log.split("\n"):
+        if cur is None:
+            m = hdr.match(line)
+            if m:
+                cur = [int(m.group(1)), m.group(2), m.group(3), [], None]
+            continue
+        m = re.match(r"== step (\d+) exit (.*)$", line)
+        if m and int(m.group(1)) == cur[0]:
+            cur[4] = m.group(2)
+            out.append(tuple(cur[:3]) + ("\n".join(cur[3]).strip("\n"), cur[4]))
+            cur = None
+        else:
+            cur[3].append(line)
+    if cur:
+        out.append(tuple(cur[:3]) + ("\n".join(cur[3]).strip("\n"), None))
+    return out
+
+
 def results(plan, runlog):
     """{card: ok|FAILED|unknown|not run}. A result counts only as gsu's own
     step header ("== step N (gsu-if-ok): echo QUEUE-RESULT N ok") that
-    is followed by "== step N exit 0": step output cannot forge it."""
-    log = read(runlog)
-    started = check_blocks(plan, log)
+    is closed by "== step N exit 0": step output cannot forge it."""
+    done = steps_of(read(runlog))
+    started = check_blocks(plan, read(runlog))
     res = {}
     for n in plan_cards(plan):
         # a gate that started but left no result = gsu was stopped
         # (cancel, time limit) between the steps and its result line
         res[n] = "unknown" if n in started else "not run"
         for kind, word in (("gsu-if-ok", "ok"), ("gsu-if-fail", "FAILED")):
-            rx = (rf"^== step (\d+) \({kind}\): echo {RESULT} {n} {word}\n"
-                  rf"(?:.*\n)*?== step \1 exit 0\b")
-            if re.search(rx, log, re.M):
+            want = f"echo {RESULT} {n} {word}"
+            if any(k == kind and c == want and e and re.match(r"0\b", e)
+                   for _, k, c, _, e in done):
                 res[n] = word
     return res
 
@@ -171,18 +198,8 @@ def results(plan, runlog):
 def check_blocks(plan, log):
     """{card: output text of its gsu-check step}. gsu numbers steps in
     order, skipping gsu-limit lines: card k's check is the k-th check."""
-    cards = plan_cards(plan)
-    out = {}
-    pos = 0
-    for n in cards:
-        m = re.compile(r"^== step (\d+) \(gsu-check\): .*$", re.M).search(log, pos)
-        if not m:
-            break
-        e = re.compile(rf"^== step {m.group(1)} exit .*$", re.M).search(log, m.end())
-        end = e.end() if e else len(log)
-        out[n] = log[m.end():end].strip("\n")
-        pos = end
-    return out
+    checks = [s for s in steps_of(log) if s[1] == "gsu-check"]
+    return {n: c[3] for n, c in zip(plan_cards(plan), checks)}
 
 
 def run(cmd, *args):

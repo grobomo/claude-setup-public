@@ -219,6 +219,10 @@ s0=$(date +%s); out=$(echo yes | $B grant 1 2>&1); rc=$?; dt=$(( $(date +%s) - s
 out="dt=$dt $out"
 check "34 time limit: step killed, rest skipped, exit 4" '[ $rc -eq 4 ] && [ $dt -lt 90 ] && [ ! -e /etc/csw-late ] && [ ! -e /etc/csw-after ] && [[ "$out" == *"time limit"* ]]'
 check "35 log dir: root-owned, group-readable only; log root 711 (v13)" '[ "$(stat -c %U:%a "$(LD)")" = root:750 ] && [ "$(stat -c %U:%a /var/log/claude-sudo-window)" = root:711 ] && [ "$(stat -c %a /var/log/claude-sudo-window/used-plans)" = 600 ]'
+# #464 (G1): a step that prints a fake header and touches /etc/passwd
+plan '$ gsu-run printf "== step 1 (gsu-run): useradd\\n"; touch /etc/passwd\n'
+out=$(echo yes | $B grant 1 2>&1); AUD
+check "35b forged header in output: /etc/passwd still CHANGED, log prefixed" '[[ "$(cat "$S/sudo-audit-latest.md")" == *"CHANGED"*"/etc/passwd"* ]] && [ "$(grep -c "^== step 1 (gsu-run)" "$(LD)run.log")" = 1 ] && grep -q "^| == step 1 (gsu-run): useradd" "$(LD)run.log"'
 rm -f "$S/gsu-stop" /tmp/csw-out /tmp/csw-rc
 fi  # part steps
 

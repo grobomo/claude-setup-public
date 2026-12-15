@@ -66,6 +66,11 @@ How a window works:
    "changed (planned: gsu-file, sha OK)", no alert; any other
    change still alerts. The setuid scan lists files only.
    Test: test_audit_gsu_file.sh
+   v14 (#464, audit G1): every line a step prints is saved to
+   run.log with a "| " in front, so only gsu writes "== "
+   markers (a printed fake header can no longer make an
+   /etc/passwd change look planned). Test:
+   test_gsu_output_prefix.sh
    v9 (#106): a step never runs a file Claude can still edit. Pin it:
        $ gsu-file NAME SHA256 /abs/path
        $ gsu-run sh $GSU_FILES/NAME

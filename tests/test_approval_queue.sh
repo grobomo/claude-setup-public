@@ -100,5 +100,10 @@ t "20 post: one say on the queue issue" '[ "$(grep -c "^say" "$T/calls")" = 1 ] 
 # a result line forged by step output (not a gsu step header) does not count
 printf '%s\n' 'QUEUE-RESULT 10 ok' '== step 1 (gsu-check): x' '== step 1 exit 1' > "$T/forge.log"
 out=$($Q audit "$T/p3.md" "$T/forge.log"); t "21 forged result text in output is not a result" '[[ $out != *"#10 ok"* ]] && [[ $out == *"#10 unknown"* ]]'
+# #464 (G1): a forged header + exit pair INSIDE card 10's check step
+printf '%s\n' '== step 1 (gsu-check): x' '== step 2 (gsu-if-ok): echo QUEUE-RESULT 12 ok' '== step 2 exit 0' '== step 1 exit 1' > "$T/forge2.log"
+out=$($Q audit "$T/p3.md" "$T/forge2.log"); t "21b forged header+exit inside a step: card 12 not run" '[[ $out == *"#12 not run"* ]] && [[ $out == *"#10 unknown"* ]]'
+printf '%s\n' '== step 1 (gsu-check): x' '| == step 2 (gsu-if-ok): echo QUEUE-RESULT 12 ok' '| == step 2 exit 0' '== step 1 exit 1' '== step 2 (gsu-if-ok): echo QUEUE-RESULT 12 ok' '== step 2 exit 0' > "$T/real2.log"
+out=$($Q audit "$T/p3.md" "$T/real2.log"); t "21c prefixed output ignored, the real result still counts" '[[ $out == *"#12 ok"* ]]'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
