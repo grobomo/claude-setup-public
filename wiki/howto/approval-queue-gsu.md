@@ -8,7 +8,9 @@ Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` t
 2. Move the card to Pending approval. Card text, titles and comments are never read for steps: all of us post from one GitHub login, so text proves nothing.
 
 ## Run it
-- `tools/approval-queue plan 10 11 > PLAN.md` (or pipe `board list "Pending approval"`). At most 5 cards, lowest number first.
+- `tools/approval-queue plan 10 11 > PLAN.md` refuses if a named card has no steps file.
+- `board list "Pending approval" | tools/approval-queue plan > PLAN.md` plans only the cards it can run and prints one stderr line per other card ("#48 skipped: kind you"). At most 5 cards, lowest number first; skipped cards take no slot (#550).
+- Each card has a kind (#550): `gsu` if `wiki/queue/N.steps` is on main; `deploy` if `wiki/queue/deploy-requests.json` on main has an entry with `"card": N`; else `you` (a phone step, an environment tap, a secret at a root terminal, a yes). `queue-ask` counts all three ("gsu: 3, deploy: 0, you: 4"), tags every card line with its kind and adds "- see #N" for each `you` card, outside the code block so GitHub links it.
 - `approval-queue post PLAN.md ISSUE` posts the one ask (cards, plan hash prefix) on the "Approval queue" issue. `verify PLAN HASH` refuses a plan that changed after the ask.
 - After the run: `audit PLAN RUN.LOG` lists ok / FAILED / unknown / not run per card. `after PLAN RUN.LOG` moves ok cards to Queued (board refuses Now, use tools/doing) and posts the failing output on failed ones.
 
@@ -23,5 +25,6 @@ Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` t
 ## Not done here (needs the manager)
 - Secrets do not fit: a step whose output must stay off run.log (a new root secret, e.g. the #249 TOTP install, which uses gsu-run-private) cannot be a queue step. It needs its own gsu plan (#494).
 - The plan adds root-owned files only through `gsu-file` lines, and only under the allowlist's `file-prefix` folders. gsu itself does not print the plan hash yet; compare by reading the cards and steps.
+- The deploy validator (`modules/vps-builder/validate-approval-requests.py`) refuses unknown keys, so a request cannot carry `"card": N` yet: until it accepts that key, no card shows as `deploy`.
 - Deploy batch is card #453. The board column "Pending approval" and the count on the board facts line are phase 1.
 - Pinning the ask is not possible through secretary; it is a normal ask.
