@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""guard-protected-merge.py - Claude Code PreToolUse hook (Bash), manager.
+
+Denies a hand `gh pr merge N` of a PR that touches a protected path
+(tools/check-protected-paths, i.e. .github/CODEOWNERS of this tree)
+unless the PR's HEAD commit has a review whose body starts with
+"Manager: OK". PR 360 was merged by hand and skipped the gate (#578).
+Decision 0068: the manager may merge protected PRs, after review; the
+user's gate is the gsu run.
+
+Fail closed: when a `gh pr merge` is found and anything needed for the
+check fails (no PR named, gh error, checker missing or rc 2), deny.
+Commands without `gh pr merge` in command text are not touched (text
+inside quotes or quoted heredocs is data, as in block-sudo-probes.py).
+
+Input: hook JSON on stdin. Exit 2 = deny; stderr is shown to Claude.
+Exit 0 = allow. Unreadable hook input allows (never break normal work).
+"""
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+CHECKER = os.path.join(ROOT, "tools", "check-protected-paths")
+OK_PREFIX = "Manager: OK"
+TIMEOUT = 20  # seconds per gh call; the hook default limit is 60
+
+# `gh pr merge` where a command can start (path to gh allowed).
+MERGE = re.compile(r"(?<![\w.-])(?:\S*/)?gh\s+pr\s+merge(?![\w-])"
+                   r"([^;&|)`\n]*)")
+# options of gh pr merge that take a value (gh pr merge --help)
+VALUED = {"-b", "--body", "-F", "--body-file", "-t", "--subject",
+          "-A", "--author-email", "--match-head-commit", "-R", "--repo"}
+URL_REPO = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+")
+
+
+class Deny(Exception):
+    pass
+
+
+def shell_text(command):
+    """Command text with quoted data blanked (block-sudo-probes.py)."""
+    p = os.path.join(HERE, "block-sudo-probes.py")
+    spec = importlib.util.spec_from_file_location("bsp", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.shell_text(command)
+
+
+def merges(command):
+    """[(selector or None, repo or None)] for each gh pr merge."""
+    out = []
+    for m in MERGE.finditer(shell_text(command)):
+        sel = repo = None
+        toks = m.group(1).split()
+        i = 0
+        while i < len(toks):
+            t = toks[i]
+            name = t.split("=", 1)[0]
+            if name in VALUED:
+                val = t.split("=", 1)[1] if "=" in t else (
+                    toks[i + 1] if i + 1 < len(toks) else "")
+                if name in ("-R", "--repo"):
+                    repo = val
+                i += 1 if "=" in t else 2
+                continue
+            if not t.startswith("-") and sel is None:
+                sel = t
+            i += 1
+        out.append((sel, repo))
+    return out
+
+
+def gh(args, cwd):
+    try:
+        r = subprocess.run(["gh", *args], capture_output=True, text=True,
+                           cwd=cwd, timeout=TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Deny(f"cannot run gh: {e}")
+    if r.returncode:
+        raise Deny(f"gh {' '.join(args[:2])} failed: "
+                   + r.stderr.strip()[:160])
+    try:
+        return json.loads(r.stdout or "null")
+    except ValueError:
+        raise Deny(f"gh {' '.join(args[:2])}: output is not JSON")
+
+
+def check(sel, repo, cwd):
+    """None = allow; else raise Deny(reason)."""
+    if not sel or not re.fullmatch(r"[\w./:#-]+", sel):
+        raise Deny("name the PR: gh pr merge NUMBER (a literal number)")
+    view = ["pr", "view", sel, "--json", "number,url,headRefOid"]
+    if repo:
+        view += ["-R", repo]
+    pr = gh(view, cwd) or {}
+    n, head = pr.get("number"), pr.get("headRefOid") or ""
+    m = URL_REPO.match(pr.get("url") or "")
+    if not isinstance(n, int) or not m \
+            or not re.fullmatch(r"[0-9a-f]{40}", head):
+        raise Deny(f"cannot read PR {sel} (number, url, head)")
+    api = f"repos/{m.group(1)}/pulls/{n}"
+    # A rename lists both names, else moving a guard away hides it.
+    pages = gh(["api", "--paginate", "--slurp", f"{api}/files"], cwd)
+    files = [f.get(k) for p in pages or [] for f in p
+             for k in ("filename", "previous_filename") if f.get(k)]
+    if not files:
+        raise Deny(f"PR {n} lists no files")
+    if not os.access(CHECKER, os.X_OK):
+        raise Deny("tools/check-protected-paths is missing")
+    try:
+        r = subprocess.run([CHECKER], input="\n".join(files) + "\n",
+                           capture_output=True, text=True, timeout=TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Deny(f"cannot run check-protected-paths: {e}")
+    if r.returncode == 0:
+        return None
+    if r.returncode != 1:
+        raise Deny(f"check-protected-paths failed (rc {r.returncode})")
+    hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
+    reviews = gh(["api", "--paginate", "--slurp", f"{api}/reviews"], cwd)
+    for p in reviews or []:
+        for rv in p:
+            if rv.get("commit_id") == head and \
+                    (rv.get("body") or "").lstrip().startswith(OK_PREFIX):
+                return None
+    raise Deny(f"PR {n} touches protected paths ({', '.join(hits[:3])}). "
+               f"Review it, then post a PR review starting "
+               f"\"{OK_PREFIX}\" on head {head[:7]}, then merge "
+               f"(decision 0068, #578). A new push needs a new OK.")
+
+
+def main():
+    try:
+        data = json.load(sys.stdin)
+        cmd = data.get("tool_input", {}).get("command", "")
+        cwd = data.get("cwd") or None
+    except Exception:
+        return 0
+    if not isinstance(cmd, str) or "merge" not in cmd:
+        return 0
+    try:
+        for sel, repo in merges(cmd):
+            check(sel, repo, cwd if cwd and os.path.isdir(cwd) else None)
+    except Deny as e:
+        print(f"BLOCKED: hand merge: {e}", file=sys.stderr)
+        return 2
+    except Exception as e:  # fail closed on any bug once a merge is seen
+        print(f"BLOCKED: hand merge: check failed ({e})", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -43,6 +43,22 @@ Each PR gets one plain line in `claude-work.log`, e.g. `merge-sweep: PR 12 (#324
 
 Check: `bash tests/test_route_merge_green_prs.sh` ends with `fail=0`.
 
+## Hand merge guard (#578)
+
+PR 360 was merged with a hand `gh pr merge` and skipped gate 3. The manager may merge protected-path PRs after review (decision [0068](../decisions/0068-manager-merges-protected-prs.md)); a hook now makes that review visible on the PR.
+
+`modules/claude/continuous-work/guard-protected-merge.py` is a PreToolUse (Bash) hook in the manager's settings (installed by `install-continuous-work.sh`; worker accounts do not get it). On a command with `gh pr merge PR` it:
+
+1. reads the PR's head commit and file list (both names of a rename),
+2. runs `tools/check-protected-paths` on the list; no hit -> allow,
+3. a hit -> allow only if a PR review on that head commit has a body starting `Manager: OK`. A push after the OK needs a new OK.
+
+Fail closed: no PR named (`gh pr merge` alone or `$N`), a gh error, or a missing or failing checker -> deny. Text inside quotes or quoted heredocs (a commit message about `gh pr merge`) is not a command and is left alone. `tools/self-merge-pr` and the merge sweep run `gh` from a script, not the Bash tool, so the hook does not see them; their gate 3 already says no.
+
+Limit: the manager and workers share one GitHub login, so the hook cannot tell who wrote the OK. It stops a merge by habit, not a determined bypass (same as "Limits" below).
+
+Check: `bash modules/claude/continuous-work/tests/test_guard_protected_merge.sh` ends with `fail=0`.
+
 ## Exit codes
 
 - 0: merged (or the dry run passed).

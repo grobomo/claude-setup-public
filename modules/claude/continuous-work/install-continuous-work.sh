@@ -7,6 +7,8 @@
 #    PreToolUse (Bash) -> block-sudo-probes.py (no `sudo -n true`)
 #    PreToolUse (Bash) -> block-user-systemd-verify.py (no plain
 #      `systemd-analyze --user verify`: it breaks systemctl --user)
+#    PreToolUse (Bash) -> guard-protected-merge.py (hand `gh pr
+#      merge` of a protected-path PR needs "Manager: OK" on head, #578)
 #    PreToolUse (main tools) -> record-claude-status.py (status line
 #      in the todo app, #132; no model call)
 #    Stop (agent, Haiku) -> judges the reply against stop-rules/*.yaml
@@ -64,6 +66,8 @@ want = {"SessionStart": [c(f'sh "{rel}/show-session-facts.sh"')],
         "PreToolUse": [c(f'python3 -I "{rel}/block-sudo-probes.py"'),
                        # blocks plain `systemd-analyze --user verify` (lessons 10, 41)
                        c(f'python3 -I "{rel}/block-user-systemd-verify.py"'),
+                       # hand gh pr merge of protected PRs needs Manager: OK (#578)
+                       c(f'python3 -I "{rel}/guard-protected-merge.py"'),
                        # status line for the todo app (#132), all main tools
                        dict(c(f'python3 -I "{rel}/record-claude-status.py"'),
                             _matcher=STATUS_TOOLS)]}
