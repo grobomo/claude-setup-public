@@ -1138,6 +1138,19 @@ printf '#1 [Next] old\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$
 out=$(curl -s "$U/api/list?fresh=1")
 check "NW1 priority first, then new: new P4 after old P3 (#244)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1, 5, 6]" ]'
 check "NW2 only the Queued 0-comment card is new (#149)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin) if i[\"new\"]])")" = "[5]" ]'
+# #551: ok|problem (a test prompt) gives no red dot; yes|no does. Card
+# 6 sits in Verify and stays in its Verify group either way.
+dv() { curl -s "$U/api/list?fresh=1" | python3 -c "import json,sys; print([(i[\"dot\"], i[\"status\"]) for i in json.load(sys.stdin) if i[\"n\"]==6])"; }
+echo "OK | Problem" > "$T/gh_new_okprob"; out=$(dv)
+check "OP1 Verify card whose ask is ok|problem: no dot, stays in Verify (#551)" '[ "$out" = "[(False, '"'"'Verify'"'"')]" ]'
+echo "yes | no" > "$T/gh_new_okprob"; out=$(dv)
+check "OP2 same card with a yes|no ask: dot (#551)" '[ "$out" = "[(True, '"'"'Verify'"'"')]" ]'
+rm -f "$T/gh_new_okprob"
+out=$(python3 -I -c "
+import sys; sys.path.insert(0, '$(dirname "$0")/..'); import ask_rules as a
+t = a.is_test_prompt
+print(t(['ok','problem','Explain first']), t(['Problem','OK']), t(['ok']), t(['ok','later']), t(['yes','no']))")
+check "OP3 is_test_prompt: exactly ok|problem, any case or order (#551)" '[ "$out" = "True True False False False" ]'
 # #226: an open Done card and an unknown column must not cut
 # Queued in two; each status is one block, unknown ones last.
 printf '#1 [Done] old\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"

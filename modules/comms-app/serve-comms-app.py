@@ -2499,6 +2499,8 @@ def pending_ask(bodies):
     (#101). Only the question rule of ask_rules (the list's "Needs you"
     dot counts questions, not test prompts)."""
     p = ask_rules.rule_question(bodies, False)
+    if p and ask_rules.is_test_prompt(p.buttons):
+        return [], 0, 0  # #551: ok|problem is a test prompt, not a question
     return (p.buttons, p.k, p.total) if p else ([], 0, 0)
 
 

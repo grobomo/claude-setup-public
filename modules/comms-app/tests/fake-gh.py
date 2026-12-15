@@ -93,6 +93,8 @@ elif p.startswith("repos/o/r/issues/comments?"):  # newest first
       {"id": 503, "issue_url": "https://api.github.com/repos/o/r/issues/2", "body": "[claude] noted, no question"},
       {"id": 502, "issue_url": "https://api.github.com/repos/o/r/issues/1", "body": "[claude] ok?\n<!-- ask: yes|no -->"},
       {"id": 501, "issue_url": "https://api.github.com/repos/o/r/issues/4", "body": "[claude] older"}]
+      + ([{"id": 510, "issue_url": "https://api.github.com/repos/o/r/issues/6", "body": "[claude] Verify: tap it\n<!-- ask: %s -->" % open(os.environ["GH_NEW"] + "_okprob").read().strip()}]
+         if os.path.exists(os.environ.get("GH_NEW", "") + "_okprob") else [])
       + ([{"id": 500, "issue_url": "https://api.github.com/repos/o/r/issues/15", "body": "yes"}]
          if os.path.exists(os.environ.get("GH_NEW", "") + "_bodyask") else [])))
 elif p.startswith("repos/o/r/issues/comments/"):  # #102: one comment
