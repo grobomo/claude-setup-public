@@ -2,7 +2,7 @@
 
 What P0 does, what the manager does, and how to end it (#570, part of #544 and #450). The user's side (tap P0 in the todo app) is in [use-p0-all-hands.md](use-p0-all-hands.md). Design and reasons: [plans/p0-all-hands.md](../plans/p0-all-hands.md), section "P0 v2".
 
-Status (2026-12-15): this page describes P0 v2. Auto-split is live (#556). Grace notice and standby arrive with #554 and #555; until they merge, the router stops workers at once. The release step is gone from the guide already (this card); the router drops it with #554.
+Status (2026-12-15): this page describes P0 v2. Auto-split (#556) and the grace notice (#554) are live. Stop-after-grace and standby arrive with #555; until it merges, a worker past grace is stopped by hand. The release step is gone from the guide and the router.
 
 ## What P0 does
 
