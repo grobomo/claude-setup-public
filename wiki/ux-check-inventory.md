@@ -1,8 +1,8 @@
 # UX check inventory
 
-One line per check on the live comms-app. `tools/snap-live-app` opens the live app at 390x844 (a phone), saves a PNG and runs the **DOM** checks below; a failed check opens one P2 card titled "UX check failed: NAME (live app)" (no second card while the first is open). **Eyeball** checks are for the manager to look at in the PNG (Saw: line). Grow this list: when a screenshot shows an inconsistency, add a line here and, if a rule can say it, a check in the tool. The test `modules/comms-app/tests/test_snap_live_app.py` keeps this list and the tool's checks equal (decision 0075).
+One line per check on the live comms-app. `tools/snap-live-app` opens the live app at 390x844 (a phone), saves a PNG and runs the **DOM** checks below; a failed check opens one card (label `ux`) titled "UX check failed: NAME (live app)" (no second card while the first is open). **Eyeball** checks are for the manager to look at in the PNG (Saw: line). Grow this list: when a screenshot shows an inconsistency, add a line here and, if a rule can say it, a check in the tool. The test `modules/comms-app/tests/test_snap_live_app.py` keeps this list and the tool's checks equal (decision 0075).
 
-How often: every 6 h, and every 30 min while a card with the label `comms-app` sits in Verify. The newest 20 PNGs stay in `~/.local/share/claude-setup/ux-snaps/` (state dir, not the repo).
+How often: every 6 h, and every 30 min while a card with the label `ux` sits in Verify. The newest 20 PNGs stay in `~/.local/share/claude-setup/ux-snaps/` (state dir, not the repo).
 
 | Check name | Rule | Tested by |
 |---|---|---|

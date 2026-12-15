@@ -11,7 +11,7 @@ The user spotted by eye (#626) that the Manager block in Now had no card under i
 3. A vision model reads every screenshot. Costs tokens each run and gives vague results; kept for the manager's occasional Saw: line.
 
 ## Choice
-Option 2: `tools/snap-live-app` (Playwright, as in take-screenshots.py; no new dependency) as a read-only viewer (only GET leaves the browser). One timer fires every 30 min; the tool itself runs when 6 h passed, or 30 min while a Verify card has the label `comms-app` (one place for the rule, testable). A failed check opens one P2 card named after the check; no second card while that one is open. Newest 20 PNGs kept in the state dir.
+Option 2: `tools/snap-live-app` (Playwright, as in take-screenshots.py; no new dependency) as a read-only viewer (only GET leaves the browser). One timer fires every 30 min; the tool itself runs when 6 h passed, or 30 min while a Verify card has the label `ux` (one place for the rule, testable). A failed check opens one card (label `ux`; `P2` and `comms-app` are not board labels) named after the check; no second card while that one is open. Newest 20 PNGs kept in the state dir.
 
 ## Why
 DOM rules are cheap, exact and give the same answer every run. Dedup by check name stops a standing problem from filling the board. The PNG is not uploaded to GitHub (gh cannot); the card names its path on the server, where the manager reads it.

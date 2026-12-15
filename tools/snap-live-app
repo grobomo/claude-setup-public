@@ -4,7 +4,7 @@
 Opens the app at 390x844 (a phone) as a read-only viewer: only GET
 requests leave the browser, every other request is aborted. Saves a PNG,
 runs the DOM checks listed in wiki/ux-check-inventory.md, and opens one
-P2 card per failed check (dedup by check name: no second card while the
+card per failed check (dedup by check name: no second card while the
 first is open). Keeps the newest 20 PNGs.
 
   snap-live-app             timer entry: runs only when due (below)
@@ -12,7 +12,7 @@ first is open). Keeps the newest 20 PNGs.
   snap-live-app --url URL   another page (tests); --no-cards: no cards
 
 Due (the timer fires every 30 min): the last run is 6 h old, or 30 min
-old while a card in Verify has the label comms-app (#647).
+old while a card in Verify has the label ux (#647).
 
 Env: SNAP_URL (default http://BIND:PORT/ from comms-app.env),
 STATE_DIR (default ~/.local/share/claude-setup/ux-snaps), BOARD_CMD
@@ -34,7 +34,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 KEEP = 20            # newest PNGs kept
 SLOW_SECS = 6 * 3600  # no card in Verify
 FAST_SECS = 30 * 60   # a comms-app card in Verify
-LABEL = "comms-app"
+# Labels on the board repo. P2 and comms-app do not exist there (#647 review).
+LABEL = "ux"   # the Verify-card label that speeds the snapshots up
+CARD_LABELS = ("ux",)   # every label the tool passes to `board add`
 
 # One entry per line of wiki/ux-check-inventory.md (the test compares
 # the two lists). Each JS function returns an array of problem strings.
@@ -156,7 +158,7 @@ def prune(d, keep=KEEP):
 
 
 def has_verify_card(cards):
-    """cards: board cards-json list. A Verify card with label comms-app."""
+    """cards: board cards-json list. A Verify card with label ux."""
     return any(c.get("status") == "Verify" and LABEL in (c.get("labels") or [])
                for c in cards)
 
@@ -177,7 +179,7 @@ def read_json(path, default):
 
 
 def file_cards(bad, png, d, board=None):
-    """One P2 card per failed check, unless its card is still open.
+    """One card per failed check, unless its card is still open.
     cards.json in d remembers {check: card number}. Returns the checks
     that got a new card. Board down (is-open exit 3): no card, try later."""
     board = board or board_cmd()
@@ -195,7 +197,7 @@ def file_cards(bad, png, d, board=None):
                 % (name, "\n".join("- " + x for x in problems[:10]), png))
         r = subprocess.run([board, "add", "Queued",
                             "UX check failed: %s (live app)" % name, body,
-                            "--label", "P2"], capture_output=True, text=True)
+                            *[x for l in CARD_LABELS for x in ("--label", l)]], capture_output=True, text=True)
         m = re.match(r"[^#]*#(\d+)", r.stdout)  # "Queued: #N title"
         if r.returncode == 0 and m:
             known[name] = int(m.group(1))
