@@ -3,6 +3,7 @@
 (#454, phases 3+5 of wiki/plans/450-pending-approval-queue.md).
 
   approval-queue plan [N ...]          print ONE gsu plan for the cards
+                                       (no N: the gsu cards of stdin, #550)
   approval-queue hash PLAN             sha256 of the plan file
   approval-queue verify PLAN HASH      exit 1 if the plan changed since the ask
   approval-queue ask PLAN              the text of the single ask (stdout)
@@ -35,8 +36,11 @@ Trust rules (review findings of the plan):
   under /etc/sudoers.d/ visudo -cf runs first. See
   wiki/howto/approval-queue.md.
 - At most MAX_CARDS (5) cards per plan, lowest number first; the rest
-  wait for the next batch. A card with no steps file is refused (exit 1)
-  and nothing is written.
+  wait for the next batch. A card named on the command line with no
+  steps file is refused (exit 1) and nothing is written.
+- Cards read from stdin (the board list, #550) are sorted by kind
+  first: only "gsu" cards are planned, every other card gets one stderr
+  line "#N skipped: kind KIND". Skipped cards take no MAX_CARDS slot.
 - The ask carries the sha256 of the plan file; `verify` refuses a plan
   that changed, and the ask lists the cards of THAT plan only, so a card
   added later is not run.
@@ -55,9 +59,15 @@ and keeps ONE ask there (created with `board add`, posted with
 `secretary say`; reads page with --paginate). State is the issue itself: the newest comment
 carries <!-- queue-ask:HASH -->; same cards -> no new comment; cards
 changed -> a new ask; queue empty -> one "withdrawn" comment (no ask
-marker, so the app's buttons go away). A card is "gsu" if it has a
-wiki/queue/N.steps in REF, else "deploy" (deploy requests carry no
-card number). Per-card asks are untouched (follow-up).
+marker, so the app's buttons go away). Each card has a kind (below).
+Per-card asks are untouched (follow-up).
+
+Kinds (#550): "gsu" if wiki/queue/N.steps is in REF; "deploy" if
+wiki/queue/deploy-requests.json in REF has an entry with "card": N;
+else "you" (the card needs the user another way: a phone step, an
+environment tap, a secret at a root terminal, a yes). The ask counts
+all three, tags each card line with its kind, and sends the user to
+each "you" card ("see #N") for its step.
 
 
 Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
@@ -241,19 +251,58 @@ def read_steps(n, allowed, prefixes):
 
 
 def card_numbers(args):
+    """(sorted card numbers, explicit): explicit = named on the command
+    line (refuse a card without steps); else read from stdin (plan only
+    the gsu cards, #550)."""
     nums = [a.lstrip("#") for a in args]
     if not args and not sys.stdin.isatty():
         nums = re.findall(r"^\s*#?(\d+)\b", sys.stdin.read(), re.M)
     if not all(x.isdigit() for x in nums):
         die("cards are numbers: N or #N", 2)
-    return sorted({int(x) for x in nums})
+    return sorted({int(x) for x in nums}), bool(args)
 
 
-def build_plan(cards):
+def deploy_cards():
+    """Card numbers named by "card": N in deploy-requests.json on REF.
+    A missing or bad file names none (CI validates it on main)."""
+    t = from_ref("wiki/queue/deploy-requests.json")
+    try:
+        reqs = json.loads(t) if t else []
+    except ValueError:
+        print("approval-queue: deploy-requests.json is not JSON: "
+              "no deploy cards", file=sys.stderr)
+        reqs = []
+    if not isinstance(reqs, list):
+        return set()
+    return {r["card"] for r in reqs if isinstance(r, dict)
+            and type(r.get("card")) is int}
+
+
+def kinds(cards):
+    """{n: "gsu" | "deploy" | "you"} (#550)."""
+    dep = deploy_cards()
+    return {n: "gsu" if from_ref(f"wiki/queue/{n}.steps") is not None
+            else "deploy" if n in dep else "you" for n in cards}
+
+
+def gsu_only(cards, quiet=False):
+    """The gsu cards; one stderr line per skipped card."""
+    k = kinds(cards)
+    for n in cards:
+        if k[n] != "gsu" and not quiet:
+            print(f"#{n} skipped: kind {k[n]}", file=sys.stderr)
+    return [n for n in cards if k[n] == "gsu"]
+
+
+def build_plan(cards, explicit=True):
     if not cards:
         die("no cards: no plan")
     check_no_stacked_plans()
     check_main_is_remote_main()
+    if not explicit:
+        cards = gsu_only(cards)
+        if not cards:
+            die("no gsu cards: no plan")
     allowed, prefixes = allowlist()
     cards = cards[:MAX_CARDS]
     out = [f"# Approval queue: {len(cards)} card(s) (#450)",
@@ -382,16 +431,25 @@ def queue_cards():
 
 
 def queue_text(cards, run):
-    """(body, hash): the ask for the whole queue."""
-    gsu = [n for n, _ in cards if from_ref(f"wiki/queue/{n}.steps") is not None]
-    dep = len(cards) - len(gsu)
-    body = [f"Approval queue: {len(cards)} card(s) wait for you.",
-            f"gsu: {len(gsu)} cards, deploy: {dep} cards", "", "```text"]
-    body += [f"#{n} {t}"[:38] for n, t in cards]
+    """(body, hash): the ask for the whole queue. Every line fits 38
+    columns (phone) except the run URL and the HTML markers."""
+    k = kinds([n for n, _ in cards])
+    c = {x: sum(1 for n, _ in cards if k[n] == x)
+         for x in ("gsu", "deploy", "you")}
+    body = [f"Approval queue: {len(cards)} card(s).",
+            f"gsu: {c['gsu']}, deploy: {c['deploy']}, you: {c['you']}",
+            "", "```text"]
+    body += [f"#{n} {k[n]}: {t}"[:38] for n, t in cards]
     body += ["```", ""]
     if run:
-        body += [f"Run: {run}", ""]
-    body += ["One gsu run and one deploy tap do all of them."]
+        body += ["Run:", run, ""]
+    if c["gsu"]:
+        body += ["One gsu run does the gsu cards."]
+    if c["deploy"]:
+        body += ["One deploy tap does the deploy ones."]
+    if c["you"]:  # outside the code block, so GitHub links #N
+        body += ["Each you card has its own step:"]
+        body += [f"- see #{n}" for n, _ in cards if k[n] == "you"]
     h = sha("\n".join(body))[:16]
     body += [f"<!-- {QMARK}{h} -->", "<!-- ask: gsu done|hold -->"]
     return "\n".join(body) + "\n", h
@@ -452,9 +510,12 @@ def main(a):
         return 0 if a else 2
     cmd, rest = a[0], a[1:]
     if cmd == "plan":
-        sys.stdout.write(build_plan(card_numbers(rest)))
+        sys.stdout.write(build_plan(*card_numbers(rest)))
     elif cmd == "count":
-        print(min(len(card_numbers(rest)), MAX_CARDS))
+        cards, explicit = card_numbers(rest)
+        if not explicit:
+            cards = gsu_only(cards, quiet=True)
+        print(min(len(cards), MAX_CARDS))
     elif cmd == "queue-ask" and (not rest or (
             len(rest) == 2 and rest[0] == "--run")):
         return queue_ask(rest[1] if rest else "")

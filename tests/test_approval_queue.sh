@@ -91,6 +91,18 @@ g add -A && g commit -qm cap && g push -q origin HEAD:main
 out=$($Q plan 31 32 33 34 35 36 37 2>&1)
 t "15 cap: 5 cards, lowest numbers; 36 and 37 wait" '[ "$(echo "$out" | grep -c "^## #")" = 5 ] && [[ $out != *"## #36"* ]] && [ "$($Q count 31 32 33 34 35 36 37)" = 5 ]'
 
+# --- #550 kinds: stdin plans the gsu cards, skips the rest ---
+printf '[{"kind":"deploy-fleet","tags":"claude_ro","card":98}]\n' > "$R/wiki/queue/deploy-requests.json"
+g add -A && g commit -qm deploy && g push -q origin HEAD:main
+out=$(printf '%s\n' '#99 [Pending approval] x' '#10 [Pending approval] y' '#98 [Pending approval] z' '#12 [Pending approval] w' | $Q plan 2>"$T/skip"); rc=$?
+t "44 stdin mix: plan holds only gsu cards 10 and 12" '[ $rc -eq 0 ] && [ "$(grep "^## #" <<<"$out" | cut -d" " -f2 | tr "\n" " ")" = "#10 #12 " ]'
+t "45 one stderr line per skipped card, with its kind" 'grep -qx "#99 skipped: kind you" "$T/skip" && grep -qx "#98 skipped: kind deploy" "$T/skip" && [ "$(wc -l < "$T/skip")" = 2 ]'
+out=$($Q plan 10 98 2>&1); t "46 explicit number without steps still refuses" '[ $? -eq 1 ] && [[ $out == *"#98 has no wiki/queue/98.steps"* ]] && [[ $out != *"## #10"* ]]'
+in=$(printf '#%s\n' 1 2 31 32 33 34 35 36 37)
+out=$($Q plan <<<"$in" 2>/dev/null)
+t "47 skipped cards take no cap slot: 31-35 planned" '[ "$(grep "^## #" <<<"$out" | cut -d" " -f2 | tr "\n" " ")" = "#31 #32 #33 #34 #35 " ] && [ "$($Q count <<<"$in")" = 5 ] && [ "$($Q count <<<"#1")" = 0 ]'
+out=$(printf '#99\n#98\n' | $Q plan 2>&1); t "48 stdin with no gsu card: no plan" '[ $? -eq 1 ] && [[ $out == *"no gsu cards"* ]] && [[ $out != *"## #"* ]]'
+
 # hash, stale plan, ask
 $Q plan 10 12 > "$T/p2.md"; h=$($Q hash "$T/p2.md")
 t "16 verify accepts the plan the ask named" '$Q verify "$T/p2.md" "$h" >/dev/null'
