@@ -113,33 +113,33 @@ out=$($Q audit "$T/p3.md" "$T/real2.log"); t "21c prefixed output ignored, the r
 # --- #465 hardening (audit steps 4, 5, 7) ---
 # step 4: env REF/REPO_DIR ignored without APPROVAL_QUEUE_TEST
 out=$(env -u APPROVAL_QUEUE_TEST "$Q" plan 10 2>&1)
-t "22 REF/REPO_DIR env ignored outside tests" '[[ $out != *"## #10"* ]] && [[ $out != *"TOTP check"* ]]'
+t "38 REF/REPO_DIR env ignored outside tests" '[[ $out != *"## #10"* ]] && [[ $out != *"TOTP check"* ]]'
 # step 4: local origin/main moved (update-ref) -> refused
 old=$(g rev-parse origin/main)
 printf '# forged\n%s evil\n' "$T/bin/good" > "$R/wiki/queue/50.steps"
 g add -A && g commit -qm local-only
 g update-ref refs/remotes/origin/main HEAD
 out=$($Q plan 50 2>&1); rc=$?
-t "23 moved local origin/main is healed by the fetch" '[ $rc -eq 1 ] && [[ $out == *"has no wiki/queue/50.steps"* ]]'
+t "39 moved local origin/main is healed by the fetch" '[ $rc -eq 1 ] && [[ $out == *"has no wiki/queue/50.steps"* ]]'
 # fetch that cannot repair the ref: ls-remote differs -> refused
 g update-ref refs/remotes/origin/main HEAD
 g config remote.origin.fetch "+refs/heads/main:refs/remotes/origin/other"
 out=$($Q plan 50 2>&1); rc=$?
-t "24 unrepaired mismatch refused (ls-remote differs)" '[ $rc -eq 1 ] && [[ $out == *"differs from the remote"* ]] && [[ $out != *"## #50"* ]]'
+t "40 unrepaired mismatch refused (ls-remote differs)" '[ $rc -eq 1 ] && [[ $out == *"differs from the remote"* ]] && [[ $out != *"## #50"* ]]'
 g config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
 g reset -q --hard "$old" && g update-ref refs/remotes/origin/main "$old"
 # step 5: stacked plans
 mkdir -p "$T/sudo-plans"; echo "# other" > "$T/sudo-plans/other.md"
 out=$($Q plan 10 2>&1); rc=$?
-t "25 plan refused while sudo-plans/ holds a plan" '[ $rc -eq 1 ] && [[ $out == *"other.md"* ]] && [[ $out != *"## #10"* ]]'
+t "41 plan refused while sudo-plans/ holds a plan" '[ $rc -eq 1 ] && [[ $out == *"other.md"* ]] && [[ $out != *"## #10"* ]]'
 rm -rf "$T/sudo-plans"
 # step 7: limit line
 printf '# Long\n# limit 45\n%s s\n' "$T/bin/good" > "$R/wiki/queue/60.steps"
 printf '# Bad\n# limit 999\n%s s\n' "$T/bin/good" > "$R/wiki/queue/61.steps"
 g add -A && g commit -qm limits && g push -q origin HEAD:main
 out=$($Q plan 10 60 2>&1)
-t "26 '# limit 45' -> gsu-limit before that card's check only" '[[ $out == *$'"'"'## #60 Long\n$ gsu-limit 45\n$ gsu-check '"'"'* ]] && [ "$(grep -c "gsu-limit" <<<"$out")" = 1 ]'
-out=$($Q plan 61 2>&1); t "27 limit outside 1-120 refused" '[ $? -eq 1 ] && [[ $out == *"1 to 120"* ]]'
+t "42 '# limit 45' -> gsu-limit before that card's check only" '[[ $out == *$'"'"'## #60 Long\n$ gsu-limit 45\n$ gsu-check '"'"'* ]] && [ "$(grep -c "gsu-limit" <<<"$out")" = 1 ]'
+out=$($Q plan 61 2>&1); t "43 limit outside 1-120 refused" '[ $? -eq 1 ] && [[ $out == *"1 to 120"* ]]'
 
 # --- gsu-file steps (#462) ---
 g checkout -q -; mkdir -p "$R/src"
@@ -156,27 +156,27 @@ printf '# Dots2\ngsu-file ../x /usr/local/sbin/x %s\n' "$H" > "$R/wiki/queue/46.
 printf '# Wrongprefix\ngsu-file src/tool /usr/local/sbinx/x %s\n' "$H" > "$R/wiki/queue/47.steps"
 g add -A && g commit -qm files && g push -q -f origin HEAD:main && g fetch -q
 out=$($Q plan 40 41 2>&1); rc=$?; printf '%s\n' "$out" > "$T/fp.md"
-t "29 file plan builds and shows both hashes" '[ $rc -eq 0 ] && grep -q "^\$ gsu-file c40f1 $H .*/src/tool\$" "$T/fp.md" && grep -q "^\$ gsu-file c40f2 $HR .*/src/rule\$" "$T/fp.md"'
-t "30 file gate: install with mode, visudo only for sudoers.d" 'grep -qF "\$ gsu-check install -o root -g root -m 0755 \$GSU_FILES/c40f1 /usr/local/sbin/tool && visudo -cf \$GSU_FILES/c40f2 && install -o root -g root -m 0440 \$GSU_FILES/c40f2 /etc/sudoers.d/rule" "$T/fp.md"'
-t "31 pin names are unique per card" '[ "$(grep "^\$ gsu-file " "$T/fp.md" | awk "{print \$3}" | sort | uniq -d | wc -l)" = 0 ]'
+t "22 file plan builds and shows both hashes" '[ $rc -eq 0 ] && grep -q "^\$ gsu-file c40f1 $H .*/src/tool\$" "$T/fp.md" && grep -q "^\$ gsu-file c40f2 $HR .*/src/rule\$" "$T/fp.md"'
+t "23 file gate: install with mode, visudo only for sudoers.d" 'grep -qF "\$ gsu-check install -o root -g root -m 0755 \$GSU_FILES/c40f1 /usr/local/sbin/tool && visudo -cf \$GSU_FILES/c40f2 && install -o root -g root -m 0440 \$GSU_FILES/c40f2 /etc/sudoers.d/rule" "$T/fp.md"'
+t "24 pin names are unique per card" '[ "$(grep "^\$ gsu-file " "$T/fp.md" | awk "{print \$3}" | sort | uniq -d | wc -l)" = 0 ]'
 for c in "42:sha256 differs" "43:not under a file-prefix" "44:not on origin/main" "45:plain absolute path" "46:plain path in the repo" "47:not under a file-prefix"; do
   out=$($Q plan "${c%%:*}" 2>&1); rc=$?
-  t "32 card ${c%%:*} refused (${c#*:})" '[ $rc -eq 1 ] && [[ $out == *"${c#*:}"* ]] && ! echo "$out" | grep -q "^\$ gsu"'
+  t "25 card ${c%%:*} refused (${c#*:})" '[ $rc -eq 1 ] && [[ $out == *"${c#*:}"* ]] && ! echo "$out" | grep -q "^\$ gsu"'
 done
 # SRC only from REF: a working-tree edit does not change what is pinned
 echo 'tool v2' > "$R/src/tool"
-out=$($Q plan 41 2>&1); t "33 SRC is read from REF, not the working tree" '[ $? -eq 0 ] && [[ $out == *"$H"* ]]'
+out=$($Q plan 41 2>&1); t "26 SRC is read from REF, not the working tree" '[ $? -eq 0 ] && [[ $out == *"$H"* ]]'
 g checkout -q -- src/tool
 # the gate command really runs under sh with GSU_FILES (fake install)
 mkdir -p "$T/fb" "$T/gf"; printf '#!/bin/sh\necho "install $*" >> %s/inst\n' "$T" > "$T/fb/install"
 printf '#!/bin/sh\necho "visudo $*" >> %s/inst\n' "$T" > "$T/fb/visudo"; chmod +x "$T/fb/install" "$T/fb/visudo"
 : > "$T/inst"; cmd=$(sed -n 's/^\$ gsu-check //p' "$T/fp.md" | head -1)
 GSU_FILES=$T/gf PATH=$T/fb:$PATH sh -c "$cmd"
-t "34 gate command runs: visudo before the sudoers install" '[ "$(wc -l < "$T/inst")" = 3 ] && sed -n 2p "$T/inst" | grep -q "^visudo -cf $T/gf/c40f2" && sed -n 3p "$T/inst" | grep -q "^install .* -m 0440 $T/gf/c40f2 /etc/sudoers.d/rule"'
+t "27 gate command runs: visudo before the sudoers install" '[ "$(wc -l < "$T/inst")" = 3 ] && sed -n 2p "$T/inst" | grep -q "^visudo -cf $T/gf/c40f2" && sed -n 3p "$T/inst" | grep -q "^install .* -m 0440 $T/gf/c40f2 /etc/sudoers.d/rule"'
 # a bad file-prefix line in the allowlist stops everything
 cp "$R/wiki/queue/allowlist.txt" "$T/al.bak"
 echo "file-prefix /etc/ 0777x" >> "$R/wiki/queue/allowlist.txt"; g commit -qam badal; g push -q -f origin HEAD:main && g fetch -q
-out=$($Q plan 40 2>&1); t "35 malformed file-prefix line is refused" '[ $? -eq 1 ] && [[ $out == *"bad file-prefix"* ]]'
+out=$($Q plan 40 2>&1); t "28 malformed file-prefix line is refused" '[ $? -eq 1 ] && [[ $out == *"bad file-prefix"* ]]'
 
 # the real steps files on this branch (HEAD): parse, hashes match
 out=$(REPO_DIR=$D REF=HEAD "$Q" plan 6 2>&1); rc=$?
