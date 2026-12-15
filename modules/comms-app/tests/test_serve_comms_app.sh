@@ -48,6 +48,7 @@ export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
 export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_REPO=o/alerts APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
+export WORKER_ALARM_ENV=$T/claude-wake.env WORKER_ALARM_TTL=0  # #504
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
 export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
@@ -809,7 +810,24 @@ check "PN2 gsu + deploy steps listed, done one not (#436)" '[ "$(curl -s $U/api/
 check "PN3 pending also in the text lines (#436)" 'curl -s $U/api/status | grep -q "Pending:"'
 sq "update runs set done=1 where run_id=20261214123456"; sq "update runs set done=1 where run_id=777"
 check "PN4 finished steps disappear (#436)" '[ "$(pj)" = "[] []" ]'
-check "PN5 app.js draws a Pending block, redraws on change (#436)" 'J=$(curl -s $U/app.js); [[ "$J" == *"P=d.pending||[],k=JSON.stringify([B,d.stop,P])"* && "$J" == *"el(\"div\",\"cb pend\")"* ]]'
+check "PN5 app.js draws a Pending block, redraws on change (#436)" 'J=$(curl -s $U/app.js); [[ "$J" == *"P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A])"* && "$J" == *"el(\"div\",\"cb pend\")"* ]]'
+# #504: worker alarm row, from the REAL tools/worker-alarm show on a
+# fixture heartbeat; settings come from the router's env file (WAE)
+# shellcheck disable=SC2317  # called inside check strings
+al() { curl -s $U/api/status | python3 -c "import json,sys; a=json.load(sys.stdin)['alarm']; print(a['state'], '|', ' / '.join(a['lines'])[:40])"; }
+WAE=$T/claude-wake.env; HB=$T/st/router-heartbeat.json; rm -f "$T/st/STOP-ALL"
+check "WA1 no router env file: off, not a false OK (#504)" '[ "$(al)" = "off | router off (ROUTE_ENABLED)" ]'
+printf '# router settings\nROUTE_ENABLED="1"\nROUTE_WORKERS=claude2\n' > "$WAE"
+printf '{"time": %s, "workers": {}}' "$(date +%s)" > "$HB"
+check "WA2 fresh heartbeat: OK (#504)" '[ "$(al)" = "ok | " ]'
+printf '{"time": 1, "workers": {}}' > "$HB"
+check "WA3 stale heartbeat: alarm row names it (#504)" '[[ "$(al)" == "alarm | router ROUTER DEAD: last run "* ]]'
+echo "ALARM_DEAD_MIN=999999999" >> "$WAE"
+check "WA4 threshold read from the router env, no new number (#504)" '[ "$(al)" = "ok | " ]'
+echo "WORKER_ALARM_CMD=false" >> "$WAE"
+check "WA5 tool fails: error row, not OK (#504)" '[ "$(al)" = "error | check failed (exit 1)" ]'
+rm -f "$WAE" "$HB"
+check "WA6 app.js draws the alarm block first, bold when on (#504)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"if(T)stopbar(SS,d.stop);"*" if(A){var ac=el(\"div\",\"cb alarm\""*"\"Alarm: \"+x"*"B.forEach"* && "$C" == *"#cstat .alarm.on{color:var(--fg);font-weight:bold}"* ]]'
 
 # R: recent.md for the receptionist (#80): chats + active-card comments
 mkdir -p "$T/r"; cat > "$T/r/t.py" <<'PY'
@@ -1329,7 +1347,7 @@ rm -f "$T/st/STOP-ALL" "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
 check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert not d[\"stop\"][\"on\"] and not any(\"PAUSED\" in l for l in d[\"lines\"])"'
 check "SA6 Stop all slot sits above the search bar, bar is filled into it, not into #cstat (#322)" 'curl -s $U/ | grep -q "<div id=\"stopslot\"></div><div id=\"sbar\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"var SS=\$(\"stopslot\");SS.textContent=\"\";if(T)stopbar(SS,d.stop);"* ]]'
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
-check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop,P])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
+check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop,P,A])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
 
 # #330 Stop on a Claude's row: token, name check, tool args, state, UI
 rm -f "$T/stop.log"; mkdir -p "$T/st/status"; now=$(date +%s)
