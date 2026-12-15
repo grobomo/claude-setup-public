@@ -66,9 +66,21 @@ trap cleanup EXIT
 trap 'exit 143' INT TERM HUP
 
 # Copy: tracked + untracked (not ignored) files, current content.
-git ls-files -z -c -o --exclude-standard \
-  | tar --null -T - --ignore-failed-read -cf - 2>/dev/null \
-  | tar -xf - -C "$tmp" || die "copy failed"
+# Keep stderr of every stage: a bare "copy failed" hid the real
+# cause (#640). pipefail so a failing first stage is not missed.
+for t in git tar python3; do
+  command -v "$t" >/dev/null 2>&1 \
+    || die "needs $t, not found in PATH=$PATH"
+done
+err="$tmp.err"
+trap 'cleanup; rm -f "${log:-}" "$err"' EXIT
+set -o pipefail
+{ git ls-files -z -c -o --exclude-standard \
+    | tar --null -T - --ignore-failed-read -cf - \
+    | tar -xf - -C "$tmp"; } 2> "$err" \
+  || { cut -c1-200 "$err" | head -n 5 >&2
+       die "copy failed (tar/git error above)"; }
+set +o pipefail
 # Own git repo so tests that call git ls-files still work.
 git -C "$tmp" init -q && git -C "$tmp" add -A >/dev/null 2>&1
 
@@ -87,7 +99,7 @@ open(p, "w", encoding="utf-8", newline="").write(
 ' || exit 2
 
 log="$tmp.log"
-trap 'cleanup; rm -f "$log"' EXIT
+trap 'cleanup; rm -f "$log" "$err"' EXIT
 (cd "$tmp" && exec "$@") > "$log" 2>&1 &
 pid=$!
 wait "$pid"; rc=$?
