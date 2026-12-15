@@ -643,7 +643,8 @@ def shots(page, mode):
     def w2(r):
         d = r.fetch().json()
         # #621: the manager block needs a Now card too, else it is red
-        # ("no Now card"); card 2 is the manager's here
+        # ("no Now card"); card 2 is the manager's here, so its block
+        # sits in #nowl above the card, not in #cstat
         r.fulfill(json=[dict(i, status="Now" if i["n"] in (4, 2) else i["status"],
                              w={4: "claude2", 2: "claude"}.get(i["n"], ""))
                         for i in d])
@@ -659,7 +660,7 @@ def shots(page, mode):
     page.wait_for_selector(".cb[data-w=claude2]")
     page.wait_for_timeout(1500)  # reload "drop" ends, all rows in place
     g = page.evaluate("""['#nowl li[data-w=claude2]',
-      '.cb[data-w=claude2]','#cstat .cb[data-w=claude]',
+      '.cb[data-w=claude2]','.cb[data-w=claude]',
       '#list li:not([data-w])'].map(q=>{var e=document.querySelector(q),
       c=getComputedStyle(e);return [c.backgroundColor,c.boxShadow,
       e.textContent.slice(0,12)]})""")
