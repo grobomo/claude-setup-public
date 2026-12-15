@@ -41,4 +41,13 @@ check "T10 old conf still read, after the dir" '[ "$(cat "$T/o")" = "$(printf "e
 rm -rf "$G/tools/local-tests.d" "$G/tools/local-tests.conf"
 r --list a/f
 check "T11 no conf at all: exit 2" '[ $rc = 2 ]'
+# T12-T14 (#565): a failure always names the suite and why
+printf 'a/\tprintf "\\377\\376bad\\n"; exit 3\nb/\tkill -9 $$\n' > "$T/conf2"
+LOCAL_TESTS_CONF=$T/conf2 r a/f
+check "T12 non-UTF-8 output: FAIL line, exit 1, no traceback" '[ $rc = 1 ] && grep -q "^FAIL printf" "$T/o" && grep -q "^       exit 3" "$T/o" && ! grep -q Traceback "$T/o"'
+LOCAL_TESTS_CONF=$T/conf2 r b/f
+check "T13 killed suite: FAIL line names it" '[ $rc = 1 ] && grep -q "^FAIL kill" "$T/o" && grep -q "^       exit -9" "$T/o"'
+printf 'a/\techo boom >&2; exit 4\n' > "$T/conf3"
+LOCAL_TESTS_CONF=$T/conf3 r a/f
+check "T14 no marker line: output tail shown" '[ $rc = 1 ] && grep -q "^FAIL echo boom" "$T/o" && grep -q "  boom" "$T/o"'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
