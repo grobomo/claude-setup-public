@@ -50,6 +50,14 @@ LAST=$STATE_DIR/deploy-last-commit.txt
 CARDED=$STATE_DIR/deploy-carded-sets.txt
 # Paths that root installs or runs: never applied by this tool.
 ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|modules/network/|modules/claude/claude-user/|modules/vps-builder/|.*sudoers)'
+# #499: never a gsu card for files root does not install here:
+#  - any tests/ dir: run by CI or by hand, never installed.
+#  - vps-builder files that run only in GitHub Actions (validate- and
+#    apply-approval-requests.py, run-fleet-deploy.sh, sign-log-cert.sh)
+#    or on a remote host (make-log-request.sh, run on the VPS that
+#    asks for a log cert). The rest of vps-builder (roles, site.yml)
+#    is applied by Ansible with root rights, so it still gets a card.
+NOROOT_RE='(^|/)tests/|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$'
 mkdir -p "$STATE_DIR" || exit 1
 log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
 alarm() {
@@ -88,13 +96,14 @@ grep -qx "$new" "$REJECTED" 2>/dev/null && exit 0
   || { alarm "live tree has local edits; not deploying $new"; exit 1; }
 
 files=$(git diff --name-only "$last" "$new")
-root=$(echo "$files" | grep -E "$ROOT_RE")
+root=$(echo "$files" | grep -E "$ROOT_RE" | grep -vE "$NOROOT_RE")
 # ---- 3 root-installed changes: a card, not an install ----
 setid=$(echo "$root" | sort | sha256sum | cut -d' ' -f1)
 if [ -n "$root" ] && ! grep -qx "$setid" "$CARDED" 2>/dev/null; then
+  # shellcheck disable=SC2001  # prefix every line, not just the first
   body="Merged to main ($new) but not applied: root installs these.
 Write a gsu plan for:
-$(printf -- '- %s\n' "$root")"
+$(echo "$root" | sed 's/^/- /')"
   title="Needs gsu plan: ${new:0:8}"
   if [ -n "${CARD_CMD:-}" ]; then "$CARD_CMD" "$title" "$body"
   elif [ -n "$CARD_REPO" ]; then
