@@ -48,8 +48,12 @@ R=$T/repo; mkdir -p "$R/wiki/queue"
 printf '# TOTP\n/bin/true x\n' > "$R/wiki/queue/10.steps"
 # #550: card 20 has a deploy request; 21 and 30 have neither -> "you"
 printf '[{"kind":"deploy-fleet","tags":"claude_ro","card":20}]\n' > "$R/wiki/queue/deploy-requests.json"
+printf '%s\n' /bin/true > "$R/wiki/queue/allowlist.txt"
 g() { git -C "$R" -c user.name=t -c user.email=t@x "$@"; }
-g init -q && g add -A && g commit -qm b && g update-ref refs/remotes/origin/main HEAD
+# a real bare origin: queue-ask now builds the plan (fetch + ls-remote)
+git init -q --bare "$T/origin.git"
+g init -q -b main && g remote add origin "$T/origin.git"
+g add -A && g commit -qm b && g push -q origin HEAD:main && g fetch -q
 cat > "$T/board" <<'B'
 #!/usr/bin/env python3
 import json, os, sys
@@ -63,7 +67,7 @@ elif a[0] == "add":
 else: sys.exit(1)
 B
 chmod +x "$T/board"
-export APPROVAL_QUEUE_TEST=1 REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board GH=$T/gh SECRETARY_CMD=$T/secretary LISTFILE=$T/list GHSTATE=$T/st REPO=o/r
+export APPROVAL_QUEUE_TEST=1 REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board GH=$T/gh SECRETARY_CMD=$T/secretary LISTFILE=$T/list GHSTATE=$T/st REPO=o/r PLANS_DIR=$T/plans
 printf '%s\n' '#10 [Pending approval] TOTP install {x}' '#20 [Pending approval] Deploy fleet tags' > "$T/list"
 n_comments() { python3 -I -c 'import json,sys; print(sum(len(v) for v in json.load(open(sys.argv[1])).values()))' "$T/st/comments" 2>/dev/null || echo 0; }
 last() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["900"][-1]["body"])' "$T/st/comments"; }
@@ -112,5 +116,38 @@ t "12 exact title only: a new issue is made" '[ "$(grep -o "\"title\"" "$T/st/is
 python3 -I -c 'import json,sys; f=sys.argv[1]; v=json.load(open(f)); k=sorted(v)[-1]; v[k]=[{"body":"chatter"}]*150+v[k]+[{"body":"chatter"}]*120; json.dump(v,open(f,"w"))' "$T/st/comments"
 before=$(n_comments); out=$($Q queue-ask 2>&1)
 t "13 over 100 comments: mark found, no re-post" '[ "$(n_comments)" = "$before" ] && [[ $out == *"no change"* ]]'
+
+
+# --- #576: the plan is staged before the ask, its hash is in the ask
+PF=$T/plans/450-approval-queue.md
+printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"
+rm -rf "$T/plans" "$T/st"; mkdir "$T/st"
+out=$($Q queue-ask 2>&1); body=$(last); : "$body"
+ph=$(sha256sum "$PF" | cut -c1-16)
+t "14 ask posted: staged plan exists, hash in the ask" '[ -s "$PF" ] && grep -q "^## #10 " "$PF" && [[ $body == *"Plan sha256: $ph"* ]]'
+t "15 no tmp files left in plans dir" '[ "$(ls "$T/plans")" = 450-approval-queue.md ]'
+t "16 same cards again: no change, plan untouched" 'cp "$PF" "$T/before"; out=$($Q queue-ask 2>&1); [[ $out == *"no change"* ]] && cmp -s "$PF" "$T/before"'
+# cards changed: staged plan replaced together with the new ask
+printf '%s\n' '#10 [Pending approval] TOTP install' '#11 [Pending approval] Second' > "$T/list"
+printf '# Second\n/bin/true y\n' > "$R/wiki/queue/11.steps"
+g add -A && g commit -qm c && g push -q origin HEAD:main && g fetch -q
+n=$(n_comments); out=$($Q queue-ask 2>&1); body=$(last); : "$body"
+ph=$(sha256sum "$PF" | cut -c1-16)
+t "17 cards changed: plan replaced, new ask has new hash" '[ "$(n_comments)" = $((n+1)) ] && grep -q "^## #11 " "$PF" && [[ $body == *"Plan sha256: $ph"* ]]'
+# another plan in sudo-plans: post nothing, exit 1
+printf '# other\n' > "$T/plans/other.md"
+printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"
+n=$(n_comments); out=$($Q queue-ask 2>&1); rc=$?
+t "18 other plan present: exit 1, no post, staged plan kept" '[ $rc -eq 1 ] && [[ $out == *"holds other plans"* ]] && [ "$(n_comments)" = "$n" ] && grep -q "^## #11 " "$PF"'
+rm "$T/plans/other.md"
+# plan cannot be built (bad step): post nothing
+printf '# Bad\n/bin/false z\n' > "$R/wiki/queue/10.steps"
+g add -A && g commit -qm d && g push -q origin HEAD:main && g fetch -q
+printf '%s\n' '#10 [Pending approval] TOTP install' '#11 [Pending approval] Second' '#12 [Pending approval] x' > "$T/list"
+n=$(n_comments); out=$($Q queue-ask 2>&1); rc=$?
+t "19 plan cannot be built: exit 1, no post" '[ $rc -eq 1 ] && [[ $out == *"not on the allowlist"* ]] && [ "$(n_comments)" = "$n" ]'
+# queue withdrawn: stale staged plan removed
+printf '' > "$T/list"; out=$($Q queue-ask 2>&1)
+t "20 queue empty: staged plan removed" '[ ! -e "$PF" ]'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

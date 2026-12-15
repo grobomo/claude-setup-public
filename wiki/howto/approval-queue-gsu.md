@@ -14,6 +14,12 @@ Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` t
 - `approval-queue post PLAN.md ISSUE` posts the one ask (cards, plan hash prefix) on the "Approval queue" issue. `verify PLAN HASH` refuses a plan that changed after the ask.
 - After the run: `audit PLAN RUN.LOG` lists ok / FAILED / unknown / not run per card. `after PLAN RUN.LOG` moves ok cards to Queued (board refuses Now, use tools/doing) and posts the failing output on failed ones.
 
+## queue-ask stages the plan (#576)
+`queue-ask` builds the plan itself (same code as `plan` on the board list: gsu cards only, max 5) and writes it to `~/.local/state/claude-setup/sudo-plans/450-approval-queue.md` (tmp + rename) before it posts. The ask carries "Plan sha256: HEAD16", the first 16 characters of that file's sha256 (`approval-queue hash FILE`). So gsu always finds the plan the ask names.
+- Cards changed (or a steps file changed): the staged plan is replaced in the same step as the new ask. Nothing changed: no new ask, the file is left alone.
+- Another plan in `sudo-plans/`, or a plan that cannot be built (bad step, no allowlist): nothing is posted, exit 1, one stderr line. Fix it, run again.
+- Queue empty (ask withdrawn) or no gsu card in it: a stale staged plan is removed.
+
 ## Why it is safe
 - The gate is YOU reading the plan on the gsu screen. Root enforces none of the queue rules (audit G2, [review](../reviews/2026-12-15-gsu-batch-audit.md)): the tool runs as Claude's user, and so does everything it checks. Read every line before you type yes.
 - What the tool does to make the plan trustworthy: steps only from `wiki/queue/N.steps` on origin/main, after `git fetch` and a check that origin/main equals `git ls-remote origin main`; `REF`/`REPO_DIR` from the environment are ignored (tests only); `plan` refuses while `sudo-plans/` holds other plans.
