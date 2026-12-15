@@ -82,6 +82,9 @@ if judge != "0":
     want["Stop"].append({"type": "agent", "model": "haiku", "timeout": 60, "prompt": JUDGE_PROMPT})
     want["PostToolUse"] = [{"type": "agent", "model": "haiku", "timeout": 120,
                             "if": "Bash(tools/ship --plan*)", "prompt": REVIEW_PROMPT}]
+# secretary items older than 30 min, told mid-turn (#580): every tool
+want.setdefault("PostToolUse", []).append(
+    dict(c(f'python3 -I "{rel}/remind-secretary-midturn.py"'), _matcher=""))
 MATCHER = {"PostToolUse": "Bash", "PreToolUse": "Bash"}
 def ours(h):
     t = h.get("command", "") + h.get("prompt", "")
