@@ -11,6 +11,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 export BOARD_SNAPSHOT=$T/snap; echo '#7 [Queued] old card' > "$T/snap"
 export BOARD_QA=$T/qa.tsv BOARD_PRIOR=$T/prior.json
+export STATE_DIR=$T/sd0; mkdir -p "$STATE_DIR"  # #553: never the real P0 file
 export LINK_REPO=  # #418: no links unless a test asks
 export CLAUDE_AGENT=claude  # #107: not the login name of the test runner
 export SECRETARY_DB=$T/none.db BOARD_CONFIG=$T/board.env GH=$T/gh STATE=$T/state.json BOARD_SEEN=$T/seen.json
@@ -273,6 +274,22 @@ check "34m sync-now: card in Verify stays in Verify (#380)" '[[ "$out" != *"#90 
 $B move 90 Queued >/dev/null; : > "$T/now.txt"; $B sync-now >/dev/null
 out=$(BOARD_NOW=false $B sync-now 2>&1); rc=$?
 check "34k sync-now, rule fails: error, board unchanged" '[ $rc -ne 0 ] && [[ "$out" == *"board unchanged"* ]]'
+# #553: the active P0 card stays Now with no task line
+printf '91 claude2\n' > "$T/now.txt"; $B sync-now >/dev/null
+echo '{"card": 90}' > "$STATE_DIR/P0"
+out=$($B sync-now 2>&1)
+check "34n P0 set, no line for it: card in Now with the line's card (#553)" '[[ "$out" == *"#90 -> Now (focus)"* && "$out" == *"Now: #91 #90"* ]]'
+out=$($B sync-now 2>&1)
+check "34o P0 sync again: idempotent (#553)" '[ "$out" = "Now: #91 #90" ]'
+$B verify 90 --no-test t >/dev/null; out=$($B sync-now 2>&1)
+check "34p P0 card in Verify stays in Verify (#553)" '[[ "$out" == "Now: #91" ]] && [[ "$($B list Verify)" == *"#90 "* ]]'
+$B move 90 Queued >/dev/null
+echo '{"card": "x"}' > "$STATE_DIR/P0"; out=$($B sync-now 2>&1)
+check "34q P0 bad card: warning, today's behaviour (#553)" '[[ "$out" == *"WARNING"* && "$out" == *"Now: #91"* && "$out" != *"#90"* ]]'
+echo 'not json' > "$STATE_DIR/P0"; out=$($B sync-now 2>&1)
+check "34r P0 not JSON: warning, today's behaviour (#553)" '[[ "$out" == *"WARNING"* && "$out" == *"Now: #91"* ]]'
+rm "$STATE_DIR/P0"; out=$($B sync-now 2>&1)
+check "34s no P0 file: today's behaviour, no warning (#553)" '[ "$out" = "Now: #91" ]'
 unset BOARD_NOW
 # #219: real rule; extra status dir from board.env, not the env
 mkdir -p "$T/sd1" "$T/sd2"; cp "$T/board.env" "$T/board.env.bak"
