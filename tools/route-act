@@ -101,7 +101,10 @@ case $act in
     [ $# -ge 3 ] || usage; repo
     "$SEC" say --as "L4 router" "$R#$n" "${*:3}" ;;
   prnote)
-    [ $# -ge 4 ] && [[ $3 =~ ^[0-9]+$ ]] || usage; repo
+    [ $# -ge 4 ] && [[ $3 =~ ^[0-9]+$ ]] || usage
+    # The PR lives in PUBLIC_REPO, not the board repo (#449)
+    R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
+    [ -n "$R" ] || { echo "route-act: no PUBLIC_REPO in $C" >&2; exit 2; }
     "$SEC" say --no-ask --as "L4 router" "$R#$3" "${*:4}" ;;
   ask)
     [ $# -ge 3 ] || usage; repo
