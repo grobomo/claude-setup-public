@@ -4,3 +4,9 @@
 # claude-reboot is left out on purpose: it would end the batch.
 /usr/local/sbin/claude-apply-updates
 /usr/local/sbin/claude-scan-cis
+# Folders a "gsu-file SRC DEST SHA256" step may install into (#462),
+# with the file mode. Anything outside is refused. The sha256 pins the
+# bytes, so this list limits WHERE, the steps file limits WHAT.
+file-prefix /usr/local/sbin/ 0755
+file-prefix /usr/local/share/claude-sudo-window/ 0644
+file-prefix /etc/sudoers.d/ 0440

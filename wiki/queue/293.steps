@@ -1,0 +1,4 @@
+# gsu v13 install (the three gsu files)
+gsu-file modules/claude/sudo-window/claude-sudo-window.sh /usr/local/sbin/claude-sudo-window a9f01364b43a709616d657a356ff238503d35d7e295c58b6cf664cf215628ea1
+gsu-file modules/claude/sudo-window/shell/claude-sudo-window-commands.sh /usr/local/share/claude-sudo-window/commands.sh 9a1ffbb154dad5eb1b2c292d9fd34d1907bcaf6c00a5b04b9862516337597c3e
+gsu-file modules/claude/sudo-window/shell/user-shortcuts.sh /usr/local/share/claude-sudo-window/user-shortcuts.sh e928d0269bb26dac88ccc358a9ae3b03cb1b22a9abc80f5a94641d8d6c6bf382
