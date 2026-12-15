@@ -22,6 +22,7 @@ Each auto-fix run (fixed or not) gets an id `CHECK-YYYYMMDD-HHMM` (UTC), saved i
 - `run-health-checks.py`: the runner (stagger, timeout, lock, state).
 - `run-health-checks.{service,timer}`: the user timer.
 - `tests/test_run_health_checks.sh`: fake clock, checks and card.
+- `checks/take-app-page-shots.py`: screenshots for `app-pages` (not a check itself).
 
 ## First checks
 - `disk-memory`, every 15m: / and home at most 90% full, RAM at most 90% used.
@@ -33,7 +34,10 @@ Each auto-fix run (fixed or not) gets an id `CHECK-YYYYMMDD-HHMM` (UTC), saved i
 
 - `status-now`, every 3h (#522): the board's Now column matches the Claudes' fresh task lines (same rule as `board sync-now`, #219). Fails naming each mismatch: a task line's `#N` not in Now (Verify and Done are fine, #380), or a Now card with no fresh task line for 1800 s (grace for the up-to-15-min sync lag). Board unreadable: skipped, not failed. Test: `sh tests/test_check_status_now.sh`.
 
-Later PRs (see the plan): app pages via Haiku (6h), checks that use the FIX column.
+- `app-pages`, every 6h (#528), built but OFF (commented out in `checks.conf`): `take-app-page-shots.py` saves a 390x844 PNG of each todo app page (Playwright + Chrome, as the #513 CI screenshots), then `claude -p` with Haiku and read-only tools (the `stage()` sandbox of daily-reflection) answers one line: `OK` or `BROKEN: PAGE: REASON`. BROKEN, no reply, an unclear reply or no screenshots fail with that line; STOP-ALL skips it. Cost: the session log in `~/.claude/projects` (read by the usage report) plus a line in `~/.local/state/claude-setup/health-checks/costs.log`. URL: `APP_PAGES_URL` in the runner's environment. Test (fake claude, no model call): `sh tests/test_check_app_pages.sh`.
+  Before turning it on: (1) the runner needs a per-check timeout (one Haiku call with images takes longer than the 20 s `HEALTH_TIMEOUT`); (2) Playwright and Chrome on the server (not installed; a rule 6 review first, CI pins `playwright==1.65.3` by hash); (3) a way past the app's TOTP login (`login_gate.py`), or point it at a throwaway copy of the app with sample data.
+
+Later PRs (see the plan): checks that use the FIX column.
 
 ## Install (user timer, no root)
 ```
