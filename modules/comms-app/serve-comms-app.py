@@ -3436,7 +3436,7 @@ if(h1&&!hi){hi=mk("span","hicons");h1.appendChild(hi)}
 var pm=mk("button","cpmin","_");pan.hidden=true;
 pm.title="Minimize";ph.appendChild(mk("b","","Receptionist"));ph.appendChild(pm);pan.appendChild(ph);
 var nm=mk("div","newmodal"),sent=mk("div","sent","Sent");nm.hidden=true;sent.hidden=true;
-nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="3" placeholder="Details (optional)"></textarea><label id="npagel" hidden><input type="checkbox" id="npage" checked><span>Attach this page (<span id="npagen"></span>)</span></label><label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture</span></button><input id="npicf" type="file" accept="image/*" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
+nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="3" placeholder="Details (optional)"></textarea><label id="npagel" hidden><input type="checkbox" id="npage" checked><span>Attach this page (<span id="npagen"></span>)</span></label><label>Priority <select id="nprio"><option selected>Auto</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture</span></button><input id="npicf" type="file" accept="image/*" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
 [nm,q,menu,pan,sent].forEach(function(e){B.appendChild(e)})/* #269: nm first: ? and chat stay above it */;B.classList.add("hashelp");
 if(hi&&!B.classList.contains("chat"))hi.appendChild(tab);
 // #215 v2: "?" stays fixed (above sheets, #142/#211) but its center
@@ -3503,7 +3503,7 @@ g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textCont
  fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
  body:g("nbody").value+pgmd(),prio:g("nprio").value,project:g("nproj").value,pics:L.length?L.map(function(e){return e.name}):undefined,token:T})}).then(function(r){return r.json().then(function(d){
  if(!r.ok){g("nmsg").textContent="failed: "+(d.error||r.status);return}
- g("ntitle").value="";g("nbody").value="";g("nprio").value="P3";NP=[];nshow();dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
+ g("ntitle").value="";g("nbody").value="";g("nprio").value="Auto";NP=[];nshow();dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
  if(mode=="close"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}
  else g("nmsg").textContent="created #"+d.n})}).catch(function(){g("nmsg").textContent="failed: no connection"})})}})();"""
 
@@ -4147,7 +4147,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 ok_proj = proj in project_labels()
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
-            if not title or pval not in ("P0", "P1", "P2", "P3", "P4") or not ok_proj:
+            if not title or pval not in ("Auto", "P0", "P1", "P2", "P3", "P4") or not ok_proj:
                 return self.out(400, '{"error":"title, priority and project needed"}')
             names = d.get("pics") or []
             if names:  # #143: already uploaded; names only
@@ -4173,8 +4173,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 pending_drop(names)
             n = (r or {}).get("number")
             self.audit("new", n)
-            try:
-                set_priority(n, pval)
+            try:  # #500: Auto = no field; L2 fills an empty one
+                if pval != "Auto":
+                    set_priority(n, pval)
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": f"#{n} made, priority not set: {e}"}))
             return self.out(200, json.dumps({"ok": True, "n": n}))
