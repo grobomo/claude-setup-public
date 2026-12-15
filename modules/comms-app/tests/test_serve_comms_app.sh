@@ -1694,6 +1694,27 @@ check "CE4 help.js reports window errors to api/client-error" '[[ "$out" == *"ap
 out=$(python3 -I "$(dirname "$0")/test_client_errors.py" 2>&1)
 check "CE5 client_errors unit tests pass (#110, tests/test_client_errors.py)" '[ "${out##*failed }" = 0 ]'
 
+# #542: drag order of Queued cards (unit tests in test_queue_order.py)
+qo() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/queue-order; }
+qlist() { curl -s "$U/api/list?fresh=1" | python3 -I -c "
+import json,sys
+d=json.load(sys.stdin); r=d if isinstance(d,list) else d['items']
+print(' '.join(str(i['n']) for i in r if i['q'])[:15])"; }
+rm -f "$T/st/queue-order.json"; touch "$GH_MANY"; before=$(qlist)
+out=$(qo "{\"n\":101,\"before\":100,\"token\":\"wrong\"}")
+check "QO1 queue-order, wrong token: 403, nothing saved" '[ "$out" = 403 ] && [ ! -e "$T/st/queue-order.json" ]'
+out=$(qo "{\"n\":\"4\",\"before\":1,\"token\":\"$TOK\"}")
+check "QO2 queue-order, bad n: 400" '[ "$out" = 400 ]'
+out=$(qo "{\"n\":4,\"before\":100,\"token\":\"$TOK\"}")
+check "QO3 queue-order: a card not Queued (Needs you) is refused, 409" '[ "$out" = 409 ] && [ ! -e "$T/st/queue-order.json" ]'
+out=$(qo "{\"n\":101,\"before\":100,\"token\":\"$TOK\"}"); after=$(qlist);
+check "QO4 queue-order: drop 101 above 100 saves it; list shows 101 first" '[ "$out" = 200 ] && [ "$before" = "100 101 102 10" ] && [ "$after" = "101 100 102 10" ] && [[ "$(cat "$T/st/queue-order.json")" == "[101, 100, 102,"* ]]'
+out=$(qo "{\"n\":101,\"before\":0,\"token\":\"$TOK\"}")
+check "QO5 queue-order: drop 101 at the end of the 40 -> 100 first again" '[ "$out" = 200 ] && [ "$(qlist)" = "100 101 102 10" ]'
+rm -f "$T/st/queue-order.json" "$GH_MANY"
+out=$(python3 -I "$(dirname "$0")/test_queue_order.py" 2>&1)
+check "QO6 queue_order unit tests pass (#542, tests/test_queue_order.py)" '[ "${out##*failed }" = 0 ]'
+
 out=$(python3 -I "$(dirname "$0")/test_issue_route.py" 2>&1)
 check "IR1 issue route fetched once, before page.route (#378, tests/test_issue_route.py)" '[ "${out##*failed }" = 0 ]'
 

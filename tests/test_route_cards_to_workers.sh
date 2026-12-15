@@ -1312,5 +1312,15 @@ review ""; cards "$(card 5 Now 3 "$(lab 9)")" "$(card 9 Queued 0 "$W")"; p0 9; R
 chk "PG14 cap 1, its PR is a P0 PR: cap holds" '[[ $LOG != *"start claude2 9"* && $OUT == *"cap 1"* ]]'
 rm -f "$P0F" "$STATE_DIR/P0-pending"
 
+# #542: the order the user dragged (STATE_DIR/queue-order.json) beats
+# priority; cards not in the file come after, in the normal order
+reset; cards "$(card 41 Queued 1 "$W")" "$(card 42 Queued 3 "$W")" "$(card 43 Queued 2 "$W")"
+echo '[42, 43]' >"$STATE_DIR/queue-order.json"
+ROUTE_WORKERS="claude2 claude3 claude4" r
+chk "QO1 saved order first (42, 43), new card 41 last" '[[ $LOG == *"start claude2 42"* && $LOG == *"start claude3 43"* && $LOG == *"start claude4 41"* ]]'
+reset; echo 'not json' >"$STATE_DIR/queue-order.json"; cards "$(card 41 Queued 1 "$W")" "$(card 42 Queued 3 "$W")"; r
+chk "QO2 damaged order file: normal priority order" '[[ $LOG == *"start claude2 41"* ]]'
+rm -f "$STATE_DIR/queue-order.json"
+
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

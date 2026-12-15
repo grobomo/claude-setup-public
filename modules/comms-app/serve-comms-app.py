@@ -949,6 +949,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
+import queue_order  # noqa: E402  #542: saved order of Queued cards
 LOGIN = login_gate.LoginGate(
     os.environ.get("LOGIN_SECRET_FILE", ""), os.path.join(STATE, "login-sessions.json"),
     os.environ.get("TOTP_VERIFY") or os.path.join(
@@ -2735,6 +2736,11 @@ def p0_chip(i, card, status, worker):
     return "off" if worker else ""
 
 
+def is_queued_row(r):
+    """#542: a card the user can drag: Queued and not in Needs you."""
+    return r["q"]
+
+
 def issue_list(fresh=False, done=False):
     st = board(full=True)
     p0 = p0_read()
@@ -2754,6 +2760,7 @@ def issue_list(fresh=False, done=False):
                      "grp": card_group(s, ask), "lc": lc,
                      "p": prio(i.get("labels", []), i),  # #134: shown left of the title
                      "new": new,  # #149: first in Queued, tagged
+                     "q": s == "Queued" and not card_group(s, ask),  # #542: draggable
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
                      "w": who.get(i["number"], "") if s == "Now" else "",  # #265
                      "z": p0_chip(i, p0c, s, who.get(i["number"], "")),  # #544
@@ -2763,12 +2770,17 @@ def issue_list(fresh=False, done=False):
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
     rows.sort(key=lambda r: (GROUP_RANK[r["grp"]], r["k"][1]) if r["grp"] else (2,) + r["k"])
+    # #542: Queued cards in the order the user dragged them; new ones last
+    qi = [k for k, r in enumerate(rows) if is_queued_row(r)]
+    for k, r in zip(qi, queue_order.sort_cards(
+            [rows[k] for k in qi], queue_order.load(STATE), lambda r: r["n"])):
+        rows[k] = r
     if done:  # #161: closed issues last, newest first, never red
         rows += [{"n": i["number"], "title": i["title"], "status": "Done",
                   "grp": "", "lc": 0, "p": prio(i.get("labels", []), i),
-                  "new": False, "pin": False, "w": "", "z": "", "b": (i.get("body") or "")[:2000]}
+                  "new": False, "pin": False, "w": "", "z": "", "q": False, "b": (i.get("body") or "")[:2000]}
                  for i in closed_issues(fresh) if "pull_request" not in i]
-    return [{k: r[k] for k in ("n", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "b")} for r in rows]
+    return [{k: r[k] for k in ("n", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "b", "q")} for r in rows]
 
 
 # #126: the app polls the open issue every 5 s. Tabs share this cache;
@@ -3188,7 +3200,7 @@ body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-ind
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
-#list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}
+#list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}.drg{flex:none;align-self:center;min-width:44px;min-height:44px;margin:-11px 0 -11px -.4em;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);touch-action:none;cursor:grab;letter-spacing:-.1em;font-weight:bold}#list li.drag{opacity:.5}#list li.dro{box-shadow:inset 0 3px 0 var(--ok)}#list li.dro.drb{box-shadow:inset 0 -3px 0 var(--ok)}
 .dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.dot.ap{width:1em;height:1em;margin-top:.2em;box-shadow:0 0 0 .15em var(--bg),0 0 0 .3em var(--danger)}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.p0c{flex:none;font-size:var(--fs-xs);font-weight:bold;padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);align-self:center}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
 li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
 /* #228: a group header is a button that folds its cards */
@@ -3350,10 +3362,21 @@ function show(d){d=ansfix(d);NOWR=d;p0ui();
 // #544: while P0 is set a Now card says "P0 #N" in red instead of its P,
 // or "not on P0" (a worker sits on it) after its P.
 function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
+// #542: drag handle on Queued rows; drop = POST api/queue-order
+function dragb(i){var b=el("span","drg","==");b.title="Drag to reorder";b.setAttribute("aria-label","Drag to reorder #"+i.n);
+ var li=null,tg=null,bf=0;function clr(){[].slice.call($("list").querySelectorAll(".dro")).forEach(function(x){x.classList.remove("dro","drb")})}
+ b.onclick=function(e){e.stopPropagation()};
+ b.onpointerdown=function(e){e.preventDefault();e.stopPropagation();li=b.parentNode;li.classList.add("drag");try{b.setPointerCapture(e.pointerId)}catch(_){}};
+ b.onpointermove=function(e){if(!li)return;clr();var x=document.elementFromPoint(e.clientX,e.clientY),r=x&&x.closest&&x.closest("#list li[data-q]");tg=null;if(!r||r==li)return;
+  var bx=r.getBoundingClientRect(),low=e.clientY>bx.top+bx.height/2;tg=r;bf=low?(r.nextElementSibling&&r.nextElementSibling.dataset.q?+r.nextElementSibling.dataset.q:0):+r.dataset.q;r.classList.add("dro");if(low)r.classList.add("drb")};
+ b.onpointerup=b.onpointercancel=function(e){if(!li)return;var d=li,t=tg,w=bf;li.classList.remove("drag");li=null;tg=null;clr();if(!t||e.type=="pointercancel"||w==i.n)return;
+  fetch("api/queue-order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:i.n,before:w,token:T})}).then(function(r){if(!r.ok)throw r.status;load(true)}).catch(function(s){$("cstat").textContent="reorder failed ("+s+")"})};
+ return b}
 function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(i.w)li.dataset.w=i.w;if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?(i.grp=="Needs approval"?"dot ap":"dot"):"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));p0chip(li,i);
  if(i.status=="Verify")li.appendChild(okb(i));else localStorage.removeItem("ok"+i.n);// #160, #164: sent mark ends when it leaves Verify
  if(i.status!="Done")li.appendChild(pinb(i));
+ if(i.q&&T_.id=="list"&&!pc){li.dataset.q=i.n;li.insertBefore(dragb(i),li.firstChild)}// #542
  li.onclick=function(){if(PICK)return p0pick(i.n,li);li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);BACK=[];open_(i.n,i.title)};T_.appendChild(li)}
 // #145: pin button (right side). Saved as a GitHub label by the server.
 function pinsvg(){var N="http://www.w3.org/2000/svg",s=document.createElementNS(N,"svg"),q=document.createElementNS(N,"path");s.setAttribute("viewBox","0 0 16 16");s.setAttribute("aria-hidden","true");q.setAttribute("fill","currentColor");q.setAttribute("d","M10 1l5 5-2 1-3 3 .5 4L9 15l-3-3-4 4-1-1 4-4-3-3 1-1.5 4 .5 3-3z");s.appendChild(q);return s}
@@ -4340,7 +4363,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if not self.gate(self.path):
                 return
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
-                             "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
+                             "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/stop-all", "/api/resume", "/api/stop-one", "/api/resume-one", "/api/browser-tap",
                              "/api/browser-keys", "/api/lookup", "/api/wake", "/api/client-error"):
@@ -4539,6 +4562,20 @@ class H(http.server.BaseHTTPRequestHandler):
                 if on or "404" not in str(e):  # unpin of an unpinned issue: fine
                     return self.out(502, json.dumps({"error": str(e)}))
             self.audit("pin" if on else "unpin", num)
+            return self.out(200, '{"ok":true}')
+        if self.path == "/api/queue-order":  # #542: drop card n above card "before" (0 = end)
+            num, before = d.get("n"), d.get("before", 0)
+            if any(not isinstance(v, int) or isinstance(v, bool) for v in (num, before)):
+                return self.out(400, '{"error":"bad order"}')
+            try:
+                shown = [r["n"] for r in issue_list() if is_queued_row(r)]
+            except RuntimeError as e:
+                return self.out(502, json.dumps({"error": str(e)}))
+            new = queue_order.move(shown, num, before)
+            if new is None:  # not queued, or the same spot: nothing to save
+                return self.out(200 if num in shown else 409, json.dumps({"ok": num in shown}))
+            queue_order.save(STATE, new)
+            self.audit("queue-order", num)
             return self.out(200, '{"ok":true}')
         if self.path == "/api/react":  # #69: emoji reaction on a comment
             num, cid, what = d.get("n"), d.get("id"), d.get("content")
