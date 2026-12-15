@@ -73,7 +73,14 @@ if [ "$1" = add-local ]; then
   echo "$*" >>"$RT/sec.log"; exit 0; fi
 cat "$RT/held" 2>/dev/null; exit 0
 XEOF
+cat >"$T/bin/board" <<'XEOF'
+#!/bin/bash
+{ printf 'board'; printf ' [%s]' "$@"; echo; } >>"$RT/log"
+[ -e "$RT/board-fails" ] && exit 1
+N=$(( $(grep -c '^board' "$RT/log") + 100 )); echo "Queued: #$N $3"
+XEOF
 chmod +x "$T"/bin/*
+export ROUTE_BOARD_CMD=$T/bin/board
 export ROUTE_SECRETARY_CMD=$T/bin/secretary
 # #445: no real unblock tool (it would call gh); a stub per test
 cat >"$T/bin/unblock" <<'XEOF'
@@ -87,6 +94,7 @@ export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export REVIEW_DIR=$T/rev ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
+export ROUTE_P0_SPLIT=off  # #556: the split tests turn it on
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export STATE_DIR=$T/state; mkdir -p "$T/state"
 # #408 exam passes: claude2-4 pass, claude5 has no row. The fake hint
@@ -179,6 +187,9 @@ cat >"$T/bin/start" <<'EOF'
 #!/bin/bash
 echo "start $*" >>"$RT/log"
 [ -e "$RT/start-fails" ] && exit 1
+if [ "$2" = --split ]; then  # #556: split run, own key
+  [ -e "$RT/split-start-fails" ] && exit 1
+  mkproc "7$3" 888 "7$3" bash /x/as-worker "$1" "route-split-$3"; echo "7$3 888"; exit 0; fi
 [ -e "$RT/fail-$2" ] && exit 2
 mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
 EOF
@@ -1078,6 +1089,92 @@ chk "W11 red PR: the fix run wins, not a wake" '[[ $LOG == *"--fix u12"* && $LOG
 review ""; echo 5 >"$T/held"; sql "insert into routes(card,worker,state,started,pid,pr) values(9,'claude2','running',1,0,'')"; r
 chk "W12 worker busy on another card -> no 2nd process" '[[ $OUT == *"worker busy"* && $LOG != *"--wake"* ]]'
 rm -f "$T/held"
+
+# S: #556 P0 auto-split (plan p0-all-hands.md "P0 v2" step 5)
+three() { ROUTE_P0_SPLIT=${SPLIT:-on} ROUTE_WORKERS="claude2 claude3 claude4" r "$@"; }
+splitout() { python3 -I -c 'import json,sys
+json.dump({"result": sys.argv[1]}, open(sys.argv[2], "w"))' "$1" "$T/out/split-9.out"; }
+nsplit() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+print(" ".join("%s:%s"%r for r in c.execute("select worker,state from splits order by id")))' "$T/routes.db"; }
+J='```json'
+P9() { cards "$(card 9 Queued 0 "$W")" "$@"; }
+reset; rm -f "$P0F" "$T"/out/split-9.out; P9; : >"$T/log"; p0 9; three
+chk "SP1 P0 active, 2 workers idle: split run for the first idle one, k=2" '[[ $LOG == *"start claude3 --split 9 2"* && $LOG == *"start claude2 9"* ]] && [ "$(nsplit)" = "claude3:running" ]'
+chk "SP2 own key: no routes row, no branch/PR/fail row for it" '[ "$(rows)" = "9:claude2:running" ]'
+: >"$T/log"; three
+chk "SP3 next tick: one at a time, claude3 stays busy" '[[ $LOG != *"--split"* && $OUT == *"split #9 claude3: running"* ]] && [[ $OUT != *"claude3: idle"* ]]'
+splitout "Two parts.
+$J
+{\"cards\": [{\"title\": \"Part A\", \"body\": \"Plan: do A. see https://x.example/y @bob\"}, {\"title\": \"part a\", \"body\": \"dup\"}, {\"title\": \"Part B (part of #9)\", \"body\": \"no prefix\"}, {\"title\": \"Part C\", \"body\": \"Plan: third\"}]}
+\`\`\`"
+rm -rf "$T/proc/79"; : >"$T/log"; three
+chk "SP4 run ended: cards from the JSON block, claude identity, both labels" '[[ $LOG == *"board [add] [Queued] [Part A (part of #9)] [Plan: do A. see [link removed] bob] [--label] [worker-ok] [--label] [p0-of-9]"* ]]'
+chk "SP5 duplicate title dropped, missing Plan: prefixed, capped at k=2" '[[ $LOG == *"[Part B (part of #9)] [Plan: no prefix]"* && $LOG != *"Part C"* && $LOG != *"[dup]"* ]] && [ "$(grep -c "^board" "$T/log")" = 2 ]'
+chk "SP6 note on the P0 card, row done, no second run in the same tick" '[[ $LOG == *"act note 9 claude3 split this P0 into"* ]] && [ "$(nsplit)" = "claude3:done" ] && [[ $LOG != *"--split"* ]]'
+rm -f "$T/out/split-9.out"
+# same P0 key: 3 per key
+reset; rm -f "$P0F" "$T"/out/split-9.out; P9; p0 9; three
+sql "insert into splits(key,card,worker,started,pid,st,k,state) select key,card,worker,1,0,0,1,'done' from splits"
+sql "insert into splits(key,card,worker,started,pid,st,k,state) select key,card,worker,1,0,0,1,'done' from splits limit 1"
+sql "update splits set state='done'"; : >"$T/log"; three
+chk "SP7 3 runs used for this P0: no 4th" '[[ $LOG != *"--split"* && $OUT == *"3 runs for this P0 already"* ]]'
+# new P0 key (other 'when') starts again
+sql "delete from splits"; sql "delete from routes"; : >"$T/log"; p0 9 "$(( $(date +%s) - 60 ))"; three
+chk "SP8 a new P0 key: split allowed again" '[[ $LOG == *"--split 9"* ]]'
+# off switch
+reset; rm -f "$P0F"; P9; p0 9; : >"$T/log"; SPLIT=off three
+chk "SP9 ROUTE_P0_SPLIT=off: no split run" '[[ $LOG != *"--split"* && $LOG == *"start claude2 9"* ]]'
+# never while pending
+reset; cards "$(card 9 Queued 0 '"P0"')" "$(card 5 Queued 3 "$W")"; p0 9; : >"$T/log"; three
+chk "SP10 P0 pending (no worker-ok): no split" '[[ $LOG != *"--split"* ]]'
+rm -f "$STATE_DIR/P0-pending"
+# no P0 at all
+reset; rm -f "$P0F"; P9; : >"$T/log"; three
+chk "SP11 no P0: no split" '[[ $LOG != *"--split"* ]]'
+# open p0-of-9 cards fill the workers: no split
+reset; P9 "$(card 20 Now 1 "$(lab 9)")" "$(card 21 Now 1 "$(lab 9)")" "$(card 22 Now 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
+chk "SP12 open p0-of-9 cards >= workers (all idle): no split" '[[ $LOG != *"--split"* && $OUT == *"claude4: idle"* ]]'
+# k limited by room: 1 open sub-card, 3 workers -> room 2; idle workers 2 -> k=2; 2 open -> k=1
+reset; P9 "$(card 20 Queued 1 "$(lab 9)")" "$(card 21 Now 1 "$(lab 9)")"; p0 9; : >"$T/log"; three
+chk "SP13 room 1 left: k=1" '[[ $LOG == *"--split 9 1"* ]]'
+# limits high / STOP-ONE / dry-run
+reset; P9; p0 9; echo "$(date +%s),85,10,0" >"$T/limits.csv"; : >"$T/log"; three
+chk "SP14 limits high: no split" '[[ $LOG != *"--split"* ]]'
+reset; P9; p0 9; : >"$T/log"; three --dry-run
+chk "SP15 dry-run: says it, starts nothing, no row" '[[ $OUT == *"split #9: claude3 standby"* && $LOG != *"start"* ]] && [ -z "$(nsplit)" ]'
+reset; P9; p0 9; touch "$T/split-start-fails"; : >"$T/log"; three; rm -f "$T/split-start-fails"
+chk "SP16 split start fails: row failed, no failure count on card 9" '[ "$(nsplit)" = "claude3:failed" ] && [ "$(rows)" = "9:claude2:running" ]'
+# bad answers
+reset; P9; p0 9; three; rm -rf "$T/proc/79"; splitout "no block here"; : >"$T/log"; three
+chk "SP17 no JSON block: no cards, no flag, row done" '[[ $LOG != *"board"* && $OUT == *"no usable JSON block"* ]] && [ "$(nsplit)" = "claude3:done" ]'
+reset; P9; p0 9; three; rm -rf "$T/proc/79"; splitout "x
+$J
+{\"cards\": \"nope\"}
+\`\`\`"; : >"$T/log"; three
+chk "SP18 cards not a list: no cards" '[[ $LOG != *"board"* ]]'
+reset; P9; p0 9; three; rm -rf "$T/proc/79"; splitout "FLAG: cannot read the card"; : >"$T/log"; three
+chk "SP19 worker FLAG: saved as a flag, no cards" '[[ $LOG != *"board"* ]] && grep -q "cannot read the card" "$SF"'
+reset; P9; p0 9; three; rm -rf "$T/proc/79"
+splitout "x
+$J
+{\"cards\": [{\"title\": \"Same\", \"body\": \"Plan: a\"}]}
+\`\`\`"; P9 "$(printf '{"number":30,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":[%s],"title":"same (part of #9)"}' "$(lab 9)")"; : >"$T/log"; three
+chk "SP20 same title as an open card: dropped" '[[ $LOG != *"board"* ]]'
+reset; P9; p0 9; three; rm -rf "$T/proc/79"
+splitout "x
+$J
+{\"cards\": [{\"title\": \"A\", \"body\": \"Plan: a\"}]}
+\`\`\`"; touch "$T/board-fails"; : >"$T/log"; three; rm -f "$T/board-fails"
+chk "SP21 board add fails: warning, routing goes on, not retried" '[[ $OUT == *"card not created"* ]] && [ $RC = 0 ] && [ "$(nsplit)" = "claude3:done" ]'
+# P0 ends while a split runs: stopped; stop-all stops it too
+reset; P9; p0 9; three; rm -f "$P0F"; : >"$T/log"; three
+chk "SP22 P0 ended: running split stopped" '[[ $LOG == *"stop claude3 split-9 79 888"* ]] && [ "$(nsplit)" = "claude3:stopped" ]'
+reset; P9; p0 9; three; : >"$T/log"; three --stop-all
+chk "SP23 --stop-all stops the split run" '[[ $LOG == *"stop claude3 split-9 79 888"* ]]'
+reset; P9; p0 9; three; : >"$T/log"; r --stop-one claude4
+chk "SP24 --stop-one other worker: split run kept" '[[ $LOG != *"split-9"* ]]'
+rm -f "$P0F" "$SF"
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

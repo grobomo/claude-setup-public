@@ -84,6 +84,17 @@ exits quietly, flock):
    - no update on card N and its p0-of-N cards for P0_STALE_S (2 h)
      -> one FLAG for the manager (kind "p0-stale"), once per P0.
    A P0 file that is not JSON with a card number is ignored (warning).
+   #556 auto-split (plan "P0 v2" step 5): a worker with no P0 card to
+   start (verdict no-cards) gets a split run, route-start WORKER --split
+   N K: read-only, its last message holds a JSON block of up to K
+   sub-tasks. Own table (splits), no branch, PR or failure count. When
+   it ends, this router creates the cards with tools/board add Queued
+   (labels worker-ok + p0-of-N, title "... (part of #N)", body
+   "Plan: ..."). Limits: never while P0 is pending, one run at a time,
+   3 per P0 key, open p0-of-N cards fewer than the workers, duplicate
+   titles dropped, STOP-ALL/limits/room as for a start, local workers
+   only, ROUTE_P0_SPLIT=off turns it off. A run of an ended P0 is
+   stopped; --stop-all stops split runs too.
    #467 "P0 pending": card N is on the board, but neither it nor an
    open p0-of-N card has worker-ok -> none of the above (no stops,
    normal routing), one line "P0 #N waits for worker-ok" per tick,
@@ -205,6 +216,8 @@ SSH_DEFAULT = ("ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval
 NAME_RX = r"[a-z_][a-z0-9_-]{0,31}"
 HOST_RX = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
 P0_STALE_S = 7200  # #382
+SPLIT_MAX = 3  # #556: split runs per P0 key
+SPLIT_BODY_MAX = 3000
 GRACE_S = 600  # a younger route is never "moved out of Now" (sync-now lag)
 
 
@@ -442,6 +455,10 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS wakes(card INTEGER PRIMARY KEY, last INTEGER)")
     # #333: merged PRs a start was already skipped for (flagged once)
     c.execute("CREATE TABLE IF NOT EXISTS done(card INTEGER, pr TEXT, PRIMARY KEY(card, pr))")
+    # #556: P0 split runs. Own table: a split has no branch, PR or failure count
+    c.execute("CREATE TABLE IF NOT EXISTS splits(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+              " key TEXT, card INTEGER, worker TEXT, started INTEGER, pid INTEGER,"
+              " st INTEGER, k INTEGER, state TEXT)")
     cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
     for col in ("st", "miss"):  # step 3 columns
         if col not in cols:
@@ -719,6 +736,7 @@ class Router:
         self.verdict = {}  # worker -> {"state", "cards"} for beat()
         self.waiting = []  # #312: worker PRs waiting for my review
         self.heldc = {}  # #437: worker -> cards with a held run item
+        self.split_ended = False  # #556: a split run ended this tick (cards list is stale)
 
     def act(self, *a):
         print("  " + ("would " if self.dry else "") + " ".join(map(str, a)))
@@ -1347,9 +1365,145 @@ class Router:
             self.free(card, worker)
             if pick:  # free() does not move the card (#382)
                 self.act("move", card, "Queued")
+        if not pick:
+            ok = self.stop_splits(only) and ok
         self.sweep()
         self.sweep_remote()
         return ok
+
+    def stop_splits(self, only=None, keep=None):
+        """#556: stop running split runs (of worker `only`, or all, except
+        those whose P0 key is `keep`); rows end as 'stopped'. False if a
+        stop failed (row kept). A split run has no work to save."""
+        ok = True
+        for id_, key, card, worker, pid, st in self.c.execute(
+                "SELECT id, key, card, worker, pid, st FROM splits WHERE state='running'").fetchall():
+            if (only and worker != only) or key == keep:
+                continue
+            print(f"split #{card} {worker}: stop")
+            try:
+                self.stop(worker, f"split-{card}", pid, st)
+            except HostDown as e:
+                print(f"  NOT stopped: {e}; row kept")
+                ok = False
+                continue
+            if not self.dry:
+                self.c.execute("UPDATE splits SET state='stopped' WHERE id=?", (id_,))
+        return ok
+
+    def split_check(self, cards, p0, now):
+        """#556: a running split run of an ended or moved P0 (or a P0 now
+        pending) is stopped; one that ended is read and its cards made."""
+        key = f"{p0['card']} {p0.get('when', '')}" if p0 else None
+        self.stop_splits(keep=key)
+        for id_, card, worker, pid, st, k in self.c.execute(
+                "SELECT id, card, worker, pid, st, k FROM splits WHERE state='running'").fetchall():
+            if alive(pid, st):
+                print(f"split #{card} {worker}: running (pid {pid})")
+                continue
+            if not self.dry:
+                self.c.execute("UPDATE splits SET state='done' WHERE id=?", (id_,))
+            self.split_ended = True
+            self.split_make(cards, card, worker, k)
+
+    def split_make(self, cards, n, worker, k):
+        """Read the run's last message and create its cards (claude
+        identity: tools/board add, labels worker-ok + p0-of-N)."""
+        q = flag(f"split-{n}")
+        if q:
+            print(f"split #{n} {worker}: {q[0]} ended it, no cards")
+            if not self.dry:
+                save_flag({"t": int(time.time()), "card": n, "worker": worker, "pr": "",
+                           "kind": "flag" if q[0] != "done" else "done", "text": q[1], "full": q[2]})
+            return
+        res = last_message(f"split-{n}") or ""
+        blocks = re.findall(r"```json\s*(.*?)```", res, re.S)
+        try:
+            items = json.loads(blocks[-1])["cards"]
+            if not isinstance(items, list):
+                raise TypeError("cards is not a list")
+        except (IndexError, ValueError, KeyError, TypeError) as e:
+            print(f"split #{n} {worker}: no usable JSON block ({type(e).__name__}); no cards")
+            return
+        label = f"p0-of-{n}"
+        have = {" ".join(str(x.get("title") or "").lower().split()) for x in cards}
+        open_ = sum(1 for x in cards if label in x.get("labels", []) and x.get("state") == "OPEN")
+        room = max(0, min(k, len(self.workers) - open_))
+        made = []
+        for it in items:
+            if len(made) >= room:
+                break
+            if not isinstance(it, dict) or not isinstance(it.get("title"), str) \
+                    or not isinstance(it.get("body"), str):
+                continue
+            title = " ".join(clean(it["title"], 200).replace(f"(part of #{n})", "").split())[:90]
+            if not title:
+                continue
+            title += f" (part of #{n})"
+            if title.lower() in have:  # duplicate: an open card or an earlier item
+                print(f"split #{n}: duplicate title dropped: {title}")
+                continue
+            have.add(title.lower())
+            body = clean(it["body"], SPLIT_BODY_MAX).strip()
+            if not body.startswith("Plan:"):
+                body = "Plan: " + body
+            print(f"split #{n}: " + ("would add " if self.dry else "add ") + title)
+            if self.dry:
+                made.append("?")
+                continue
+            try:
+                out = run(env("ROUTE_BOARD_CMD", os.path.join(HERE, "board")), "add", "Queued",
+                          title, body, "--label", LABEL, "--label", label)
+                m = re.search(r"#(\d+)", out)
+                made.append("#" + m.group(1) if m else "?")
+            except RuntimeError as e:
+                print(f"  WARNING: card not created: {e}")
+        if made and not self.dry:
+            self.act("note", n, f"{worker} split this P0 into: {' '.join(made)}")
+            journal(f"split: #{n} by {worker}: {' '.join(made)}")
+
+    def split_start(self, cards, p0, now):
+        """#556: a standby worker (assign found no P0 card for it) gets a
+        split run of the P0. Never while P0 is pending (p0 is None then).
+        One at a time, SPLIT_MAX per P0 key, open p0-of-N cards fewer than
+        the workers, same STOP-ALL, limits and room checks as a start."""
+        if not p0 or env("ROUTE_P0_SPLIT") == "off" or self.split_ended:
+            return  # (after an ended run `cards` lacks its new cards: wait a tick)
+        n, key = p0["card"], f"{p0['card']} {p0.get('when', '')}"
+        if not any(x["number"] == n and x.get("state") == "OPEN" for x in cards):
+            return
+        if self.c.execute("SELECT 1 FROM splits WHERE state='running'").fetchone():
+            return
+        used = self.c.execute("SELECT count(*) FROM splits WHERE key=?", (key,)).fetchone()[0]
+        if used >= SPLIT_MAX:
+            print(f"split #{n}: {used} runs for this P0 already; no more")
+            return
+        open_ = sum(1 for x in cards if f"p0-of-{n}" in x.get("labels", []) and x.get("state") == "OPEN")
+        room = len(self.workers) - open_
+        idle = [w for w in self.workers if self.verdict.get(w, {}).get("state") == "no-cards"]
+        k = min(len(idle), room)
+        if k < 1:
+            return
+        why = limits_high(now)
+        if why or os.path.exists(stop_file()):
+            print(f"split #{n}: not now ({why or 'STOP-ALL set'})")
+            return
+        w = next((w for w in idle if not self.where(w) and not worker_stopped(w)), None)
+        if not w:  # remote workers have no split verb (worker-ctl keys runs by card)
+            return
+        print(f"split #{n}: {w} standby -> split run, up to {k} cards")
+        if self.dry:
+            return
+        cur = self.c.execute("INSERT INTO splits(key, card, worker, started, pid, st, k, state)"
+                             " VALUES(?,?,?,?,0,0,?,'running')", (key, n, w, now, k))
+        try:
+            pid, st = map(int, run(env("ROUTE_START_CMD", os.path.join(HERE, "route-start")),
+                                   w, "--split", n, k).split()[-2:])
+            self.c.execute("UPDATE splits SET pid=?, st=? WHERE id=?", (pid, st, cur.lastrowid))
+            self.verdict[w] = {"state": "busy", "cards": []}
+        except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            print(f"split #{n}: start failed: {e}")
+            self.c.execute("UPDATE splits SET state='failed' WHERE id=?", (cur.lastrowid,))
 
     def p0_pass(self, cards, p0, now):
         """#382: stop every running worker that is not on the P0 card, a
@@ -1450,6 +1604,8 @@ class Router:
         # waits for my review does not, up to ROUTE_MAX_OPEN_PRS each
         busy = {w for (w,) in self.c.execute(
             "SELECT worker FROM routes WHERE state='running'")}
+        busy |= {w for (w,) in self.c.execute(  # #556: a split run keeps its worker
+            "SELECT worker FROM splits WHERE state='running'")}
         cap = int(env("ROUTE_MAX_OPEN_PRS", "3"))
         waiting = dict(self.c.execute(
             "SELECT worker, count(*) FROM routes WHERE state='review' GROUP BY worker"))
@@ -1642,6 +1798,8 @@ def main(a):
         ok_u, u = step("untriaged", untriaged, cards, int(time.time()), dry)
         untri = u if ok_u else []
     step("prune_waits", r.prune_waits)
+    if ok:  # #556: before assign: a worker on a split run is busy
+        step("split_check", r.split_check, cards, p0, int(time.time()))
     step("sweep", r.sweep)
     step("sweep_remote", r.sweep_remote)
     # Fail closed: an error in the limits check counts as "high".
@@ -1651,6 +1809,8 @@ def main(a):
     assigned = False
     if not why and ok:
         assigned, _ = step("assign", r.assign, cards, int(time.time()), p0)
+        if assigned:
+            step("split_start", r.split_start, cards, p0, int(time.time()))
     star = []
     if assigned:  # verdicts are fresh only after a full assign
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
