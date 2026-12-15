@@ -67,6 +67,25 @@ run 0 'git merge origin/main'
 run 0 'git commit -m "hand gh pr merge of PR 1"'
 run 0 'grep -n "gh pr merge" wiki/howto/self-merge-worker-prs.md'
 run 0 'tools/self-merge-pr 1'
+# slow gh (#602): a hook timeout fails open, so the hook must deny
+# itself inside its budget. The temp copy gets BUDGET = 2 s (the real
+# one is 45 s, under the hook entry's "timeout": 60).
+sed -i 's/^BUDGET = .*/BUDGET = 2/' "$M/guard-protected-merge.py"
+mkdir "$T/slow"
+printf '#!/bin/bash\nsleep 30\n' >"$T/slow/gh"
+chmod +x "$T/slow/gh"
+t0=$SECONDS
+out=$(printf '{"tool_input":{"command":"gh pr merge 4"}}' |
+  PATH="$T/slow:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
+rc=$?; el=$((SECONDS - t0))
+if [ "$rc" = 2 ] && [ "$el" -lt 10 ]; then
+  echo "ok   slow gh denied in ${el}s"
+else echo "FAIL slow gh: rc $rc in ${el}s :: $out"; fail=1; fi
+# the installer gives the hook an explicit timeout under 60+
+if grep -q 'guard-protected-merge.py.*timeout=60' \
+  "$D/modules/claude/continuous-work/install-continuous-work.sh"; then
+  echo "ok   hook entry has timeout"
+else echo "FAIL hook entry has no timeout"; fail=1; fi
 # message names the head and the OK text
 m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 1"}}' \
   | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
