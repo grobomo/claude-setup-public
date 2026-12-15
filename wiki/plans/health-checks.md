@@ -113,3 +113,5 @@ Next PRs, each small:
 Done: `timers-overdue` (15m), user timers from `modules/` that missed 2x their period (#520).
 
 Done: `status-now` (3h, #522), next PR 1: plain script, no Haiku needed. It reuses `now_numbers()` from record-claude-status.py (the one Now rule) and `board list Now Verify Done`; a Now card gets 1800 s of grace because sync-now runs at most every 15 min.
+
+Built, off (#528): `app-pages` (6h), next PR 2. `check-app-pages.sh` + `take-app-page-shots.py`, tests with a fake claude. Not in the manifest yet; three things block turning it on (module README): a per-check timeout in the runner, Playwright + Chrome on the server (rule 6 review), and a way past the app's login. Suggested split: PR A runner timeout column or `timeout=N` field; PR B the install decision record; PR C login (a checker session or a sample-data copy of the app), then enable the line.
