@@ -101,6 +101,9 @@ chmod +x "$T/p0-sec"; export P0_SEC=$T/p0-sec
 export BIND=127.0.0.1 PORT=$TP CLAUDE_BIN=/bin/false SECRETARY=$P0_SEC
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!
 for _ in $(seq 20); do curl -s -o /dev/null "http://127.0.0.1:$TP/" && break; sleep 0.3; done
-python3 -I "$H/take-screenshots.py" "http://127.0.0.1:$TP" "$OUT"; rc=$?
+# SHOTS_CMD (#549): another shot command, e.g. the CDP one
+# of the app-pages check inside the #187 browser image.
+# shellcheck disable=SC2086  # a command line on purpose
+${SHOTS_CMD:-python3 -I "$H/take-screenshots.py"} "http://127.0.0.1:$TP" "$OUT"; rc=$?
 [ $rc = 0 ] || { echo "server log:"; cat "$T/log"; }
 exit $rc

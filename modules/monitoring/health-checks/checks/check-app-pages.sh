@@ -1,9 +1,13 @@
 #!/bin/sh
 # check-app-pages.sh [URL] (#528, part of #224): do the todo app's
 # pages look broken? Two steps:
-#  1. Screenshots: APP_PAGES_SHOT (default take-app-page-shots.py,
-#     Playwright + Chrome as in the #513 CI screenshots) is run as
-#     `SHOT URL DIR` and must leave PNGs in DIR.
+#  1. Screenshots: APP_PAGES_SHOT (default
+#     take-app-page-shots-offline.sh: a sample-data copy of the app
+#     in an offline #187 browser container, #549, decision 0067) is
+#     run as `SHOT URL DIR` and must leave PNGs in DIR. Its last
+#     output line goes into the OK line (peak RAM, seconds). Exit 3
+#     = skipped (no image, low RAM): the check prints that line and
+#     exits 0, no Claude is started.
 #  2. Judge: claude -p with Haiku and read-only tools, through the
 #     sandbox wrapper stage() of daily-reflection (also used by
 #     review-rcas). Reply: one line, OK or BROKEN: page + reason.
@@ -14,27 +18,30 @@
 # HEALTH_STATE/costs.log as "DATE TIME app-pages haiku USD".
 # Stop all (#250): STATE_DIR/STOP-ALL exists -> skipped (exit 0),
 # no Claude is started.
-# URL: $1, else APP_PAGES_URL. Test hooks: APP_PAGES_SHOT,
+# URL: $1, else APP_PAGES_URL, else "sample". Test hooks: APP_PAGES_SHOT,
 # CLAUDE_BIN or PATH (fake claude), SCOPE_CMD, HEALTH_STATE,
 # STATE_DIR.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-url=${1:-${APP_PAGES_URL:-}}
-[ -n "$url" ] || { echo "app-pages: no URL (arg 1 or APP_PAGES_URL)"; exit 1; }
+url=${1:-${APP_PAGES_URL:-sample}}
 st=${STATE_DIR:-$HOME/.local/state/claude-setup}
 if [ -e "$st/STOP-ALL" ]; then
   echo "skipped: STOP-ALL is on (#250)"; exit 0
 fi
 d=$(mktemp -d) || exit 1
 trap 'rm -rf "$d"' EXIT INT TERM
-shot=${APP_PAGES_SHOT:-python3 -I $here/take-app-page-shots.py}
+shot=${APP_PAGES_SHOT:-$here/take-app-page-shots-offline.sh}
 # shellcheck disable=SC2086  # SHOT is a command line on purpose
-err=$($shot "$url" "$d" 2>&1 | tail -n 1)
+err=$($shot "$url" "$d" 2>&1); rc=$?
+err=$(printf '%s\n' "$err" | tail -n 1)
+if [ "$rc" = 3 ]; then
+  echo "${err:-skipped: no reason given}"; exit 0
+fi
 n=$(find "$d" -maxdepth 1 -name '*.png' | wc -l)
 if [ "$n" -eq 0 ]; then
   echo "app-pages: no screenshots (${err:-no output})"; exit 1
 fi
-export ROOT="$here/../../../.." OUT="$d"
+export ROOT="$here/../../../.." OUT="$d" SHOT_LINE="$err"
 python3 -I -B -c '
 import datetime, importlib.util, os, sys
 root, out = os.environ["ROOT"], os.environ["OUT"]
@@ -67,7 +74,9 @@ except OSError:
     pass  # a cost line is not worth failing the check
 line = next((x.strip() for x in (text or "").splitlines() if x.strip()), "")
 if line == "OK":
-    print("app pages look ok (%d pages, haiku $%.3f)" % (len(pages), cost))
+    shot = os.environ.get("SHOT_LINE", "")[:80]
+    print("app pages look ok (%d pages, haiku $%.3f%s)" % (
+        len(pages), cost, "; shots: " + shot if shot else ""))
     sys.exit(0)
 if line.startswith("BROKEN"):
     print("app-pages: " + line[:200]); sys.exit(1)

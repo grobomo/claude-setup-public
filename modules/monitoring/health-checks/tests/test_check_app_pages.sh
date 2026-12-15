@@ -12,6 +12,8 @@ mkdir -p "$T/bin"
 cat > "$T/shot" <<SH
 #!/bin/sh
 [ -f "$T/noshot" ] && { echo "no playwright"; exit 2; }
+[ -f "$T/skip" ] && { echo "starting"; echo "skipped: no image x"; exit 3; }
+[ -f "$T/shotline" ] && echo "7 pages, peak RAM 300 MB, 9 s"
 echo "\$1" > "$T/shot.url"; : > "\$2/list.png"; : > "\$2/chat.png"
 SH
 # fake claude: logs its args, prints the JSON that $T/reply holds
@@ -60,8 +62,16 @@ t "6 claude error -> rc 1" 1 "no reply from claude (haiku: error_max_budget"
 reply "OK"; : > "$T/noshot"
 t "7 no screenshots -> rc 1, says why" 1 "no screenshots (no playwright)"
 rm "$T/noshot"; unset APP_PAGES_URL || true
-t "8 no URL -> rc 1" 1 "no URL" ""
+t "8 no URL -> the sample copy" 0 "look ok" ""
+ok "8b shot got 'sample'" "$(grep -x sample "$T/shot.url")"
 APP_PAGES_URL=$U t "9 URL from APP_PAGES_URL" 0 "look ok" ""
+ok "9b shot got it" "$(grep -x "$U" "$T/shot.url")"
+: > "$T/shotline"
+t "11 shot's last line in the OK line" 0 "haiku \$0.012; shots: 7 pages, peak RAM 300 MB, 9 s)"
+rm "$T/shotline"; : > "$T/skip"; rm -f "$T/claude.args"
+t "12 shot exit 3 -> its line, rc 0" 0 "^skipped: no image x$"
+ok "12b no claude started" "$([ -e "$T/claude.args" ] || echo y)"
+rm "$T/skip"
 : > "$STATE_DIR/STOP-ALL"; rm -f "$T/claude.args"
 t "10 STOP-ALL -> skipped, rc 0" 0 "skipped: STOP-ALL"
 ok "10b no claude started" "$([ -e "$T/claude.args" ] || echo y)"
