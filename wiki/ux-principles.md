@@ -136,6 +136,12 @@ When a tap stops doing what it usually does (the P0 pick mode: a card tap picks 
 
 Test: PU2, PU4, PU5 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh); the browser test enters pick mode, checks the prompt shows, Cancel hides it, a picked card is darkened and the issue does not open ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py), `p0_mode`).
 
+## One approval for many (#450, #459)
+
+When several things wait on the same person for the same kind of yes, give one ask that lists them all, not one ask each. The ask names every item and what it will do, so the single yes is still an informed one. Many small asks tire the user into tapping without reading; one honest list does not. An empty queue shows no ask. Nielsen's heuristic 7, flexibility and efficiency of use ([Nielsen Norman Group](https://www.nngroup.com/articles/ten-usability-heuristics/)). Decision: [0063](decisions/0063-pending-approval-status.md); how-to: [approval-queue.md](howto/approval-queue.md).
+
+Test: with 3 cards in Pending approval the user sees exactly one ask, listing 3 cards and their steps; with 0 cards there is none; adding a card after the ask does not change what the yes runs.
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
