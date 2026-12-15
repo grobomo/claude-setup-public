@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Tests for tools/read-card (#648): reactions are printed.
+# Usage: bash tests/test_read_card.sh
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT INT TERM
+printf 'REPO=owner1/repo1\n' > "$T/board.env"
+# fake gh api: a card, one comment (id 7) with a +1 from the owner and
+# a heart from a worker; the card itself has a rocket from a worker.
+cat > "$T/gh" <<'EOS'
+#!/bin/sh
+for a; do p=$a; done
+case $p in
+  repos/owner1/repo1/issues/5) echo '[{"title":"T","body":"B","user":{"login":"owner1"}}]' ;;
+  repos/owner1/repo1/issues/5/reactions) echo '[[{"content":"rocket","user":{"login":"claude5"}}]]' ;;
+  repos/owner1/repo1/issues/5/comments) echo '[[{"id":7,"body":"[L2 support] summary","user":{"login":"owner1"}}]]' ;;
+  repos/owner1/repo1/issues/comments/7/reactions) echo '[[{"content":"+1","user":{"login":"owner1"}},{"content":"heart","user":{"login":"claude3"}}]]' ;;
+  *) echo "bad path $p" >&2; exit 1 ;;
+esac
+EOS
+chmod +x "$T/gh"
+export BOARD_CONFIG=$T/board.env GH=$T/gh
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+out=$("$ROOT/tools/read-card" 5 2>&1); rc=$?
+check "1 owner +1 on a comment prints '+1 by you'" '[ $rc -eq 0 ] && [[ "$out" == *"reaction: +1 by you"* ]]'
+check "2 worker reaction prints its login" '[[ "$out" == *"reaction: heart by claude3"* ]]'
+check "3 card reaction and body and comment shown" '[[ "$out" == *"rocket by claude5"* && "$out" == *"B"* && "$out" == *"[L2 support] summary"* ]]'
+check "4 +1 line sits under the comment, not the body" '[[ "$out" == *"summary"*"+1 by you"* ]]'
+out=$("$ROOT/tools/read-card" 2>&1); rc=$?
+check "5 no argument exits 2" '[ $rc -eq 2 ]'
+out=$("$ROOT/tools/read-card" x 2>&1); rc=$?
+check "6 non-number exits 2" '[ $rc -eq 2 ]'
+echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
