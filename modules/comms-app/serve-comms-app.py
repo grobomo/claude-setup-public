@@ -2055,6 +2055,7 @@ def status_blocks():
                 task[name] = (ktime, kt)
     now, out, cols, mgr = time.time(), [], None, manager_name()
     sb = standby_names(now)
+    routes = heartbeat_routes(now)  # #650
     gone = [w for w in known_workers() if w not in step]  # #614
     for name in order:
         t, text = step[name]
@@ -2073,14 +2074,16 @@ def status_blocks():
             elif name != mgr and not has_now_card(int(m.group(1))):
                 idle = True  # #463: no Now card to sit on (closed, PR)
         if idle:
+            rv = sorted(c for c, r in routes.items()
+                        if r.get("worker") == name and r.get("state") == "review")
             out.append({"name": name, "task": "", "step": "", "idle": at, "at": at,
-                        "standby": name in sb})
+                        "standby": name in sb, "waits": rv[0] if rv else 0})
         else:
             out.append({"name": name, "task": tk,
-                        "step": text, "idle": "", "at": at, "standby": False})
+                        "step": text, "idle": "", "at": at, "standby": False, "waits": 0})
     for w in gone:  # #614: no readable status file: still show the row
         out.append({"name": w, "task": "", "step": "", "idle": "?", "at": "",
-                    "standby": w in sb})
+                    "standby": w in sb, "waits": 0})
     return out
 
 
@@ -2111,8 +2114,49 @@ def standby_names(now):
 
 
 def idle_text(b):
-    """#555: the idle line of block b."""
-    return f"{b['name']}: " + ("P0 standby, " if b.get("standby") else "") + f"idle since {b['idle']}"
+    """#555: the idle line of block b. #650: "; #N waits for review"."""
+    t = f"{b['name']}: " + ("P0 standby, " if b.get("standby") else "") + f"idle since {b['idle']}"
+    return t + (f"; #{b['waits']} waits for review" if b.get("waits") else "")
+
+
+def heartbeat_routes(now=None):
+    """#650: {card: route} from the router heartbeat "routes" (the
+    routes table: worker, state running|review, pr URL, user = the
+    last auto-review said needs-main-review). No GitHub call. Stale
+    (15 min) or unreadable heartbeat -> {}."""
+    try:
+        with open(os.path.join(STATE, "router-heartbeat.json"), encoding="utf-8") as f:
+            hb = json.load(f)
+        if (now or time.time()) - float(hb["time"]) > 900:
+            return {}
+        return {int(r["card"]): r for r in hb["routes"] if isinstance(r, dict)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def now_why(n, worker, blocks, routes):
+    """#650: why Now card n has no running worker block, or "".
+    "WORKER: PR 414 waiting for review" (route state review; "the
+    user's review" when the PR needs the main review), "WORKER: waiting
+    to start" (route running, the worker has no task line on n yet),
+    "WORKER: idle since HH:MM" (idle block, no route). A worker busy
+    on n: "" (the normal block shows)."""
+    r = routes.get(n) or {}
+    w = worker or r.get("worker") or ""
+    if not w:
+        return ""
+    b = next((x for x in blocks if x["name"] == w), None)
+    if r.get("state") == "review":
+        m = re.search(r"(\d+)/?$", str(r.get("pr") or ""))
+        return (f"{w}: PR {m.group(1)} " if m else f"{w}: PR ") + (
+            "waiting for the user's review" if r.get("user") else "waiting for review")
+    if b and not b["idle"] and re.match(rf"#{n}\b", b["task"]):
+        return ""
+    if r.get("state") == "running":
+        return f"{w}: waiting to start"
+    if b and b["idle"]:
+        return f"{w}: idle since {b['idle']}"
+    return ""
 
 
 WAKE_GAP = 60     # #313: one Wake per Claude per minute
@@ -2765,6 +2809,8 @@ def issue_list(fresh=False, done=False):
     p0 = p0_read()
     p0c = p0["card"] if p0 else None
     who = now_workers()
+    routes = heartbeat_routes()  # #650
+    blocks = status_blocks() if routes or who else []
     asks, issues = github_lists(fresh)
     rows = []
     for i in issues:
@@ -2781,8 +2827,9 @@ def issue_list(fresh=False, done=False):
                      "new": new,  # #149: first in Queued, tagged
                      "q": s == "Queued" and not card_group(s, ask),  # #542: draggable
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
-                     "w": who.get(i["number"], "") if s == "Now" else "",  # #265
+                     "w": (who.get(i["number"], "") or (routes.get(i["number"]) or {}).get("worker", "")) if s == "Now" else "",  # #265, #650
                      "z": p0_chip(i, p0c, s, who.get(i["number"], "")),  # #544
+                     "y": now_why(i["number"], who.get(i["number"], ""), blocks, routes) if s == "Now" else "",  # #650
                      "k": (group_key(s),  # #244: priority, then new
                            prio(i.get("labels", []), i), not new),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
@@ -2799,9 +2846,9 @@ def issue_list(fresh=False, done=False):
     if done:  # #161: closed issues last, newest first, never red
         rows += [{"n": i["number"], "title": i["title"], "status": "Done",
                   "grp": "", "lc": 0, "p": prio(i.get("labels", []), i),
-                  "new": False, "pin": False, "w": "", "z": "", "q": False, "b": (i.get("body") or "")[:2000]}
+                  "new": False, "pin": False, "w": "", "z": "", "y": "", "q": False, "b": (i.get("body") or "")[:2000]}
                  for i in closed_issues(fresh) if "pull_request" not in i]
-    return [{k: r[k] for k in ("n", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "b", "q")} for r in rows]
+    return [{k: r[k] for k in ("n", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "y", "b", "q")} for r in rows]
 
 
 # #126: the app polls the open issue every 5 s. Tabs share this cache;
@@ -3350,7 +3397,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:.2em .5em .3em;opacity:1;color:var(--muted)}body.list #usage:empty{padding:0}
 #cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .alarm.on{color:var(--fg);font-weight:bold}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar .hl{display:block;width:fit-content;font-weight:normal}#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-weight:bold}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:linear-gradient(90deg,transparent 25%,var(--on-accent) 25% 41.7%,transparent 41.7% 58.3%,var(--on-accent) 58.3% 75%,transparent 75%) center/100% 58.3% no-repeat var(--stop)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
-[data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}
+[data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wy[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);border-bottom:0;box-shadow:3px 0 0 var(--wsh,transparent);padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin:0 4px 0 0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .wy[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wl{color:var(--link)}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
@@ -3444,7 +3491,7 @@ var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
  if(one){r(nm+": stopped since "+one.since+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
- else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
+ else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
  if(P.length){var pc=el("div","cb pend");pc.appendChild(el("div","cr","Pending ("+P.length+"):"));P.forEach(function(x){pc.appendChild(el("div","cr","- "+x))});S.appendChild(pc)}attach();
  if(S.querySelector(".cb")){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){})}
 function cfold(){var S=$("cstat");if(!document.querySelector(".cb"))return;$("nowl").classList.toggle("open",S.classList.toggle("open"));S.setAttribute("aria-expanded",S.classList.contains("open"))}
@@ -3512,7 +3559,7 @@ function show(d){d=ansfix(d);NOWR=d;p0ui();
  d.forEach(function(i){var pin=i.pin&&i.status!="Done";
  var h=i.grp||i.status||"Queued";if(h!=g){g=h;L.appendChild(grp(h))}if(pin)row(i,Pn,0);
  // #186: Now cards sit above the pinned block; list copy hidden until a search
- var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));row(i,Nw,0)}row(i,L,pin||nw)});attach();filter()}
+ var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));if(i.y&&i.w){var wy=el("div","wy",i.y);wy.dataset.w=i.w;Nw.appendChild(wy)}row(i,Nw,0)}row(i,L,pin||nw)});attach();filter()}
 // #544: while P0 is set a Now card says "P0 #N" in red instead of its P,
 // or "not on P0" (a worker sits on it) after its P.
 function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
@@ -3529,7 +3576,7 @@ function dragb(i){var b=el("span","drg","==");b.title="Drag to reorder";b.setAtt
   if(t.dataset.p!=i.p){dnote("Different priority: drop inside P"+i.p);return}
   fetch("api/queue-order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:i.n,before:w,token:T})}).then(function(r){if(r.ok){load(true);return}return r.json().then(function(j){throw j.error||r.status},function(){throw r.status})}).catch(function(s){dnote(typeof s=="string"?s:"reorder failed ("+s+")")})};
  return b}
-function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(i.w)li.dataset.w=i.w;if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
+function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";li.dataset.n=i.n;if(i.w)li.dataset.w=i.w;if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?(i.grp=="Needs approval"?"dot ap":"dot"):"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));p0chip(li,i);
  if(i.status=="Verify")li.appendChild(okb(i));else localStorage.removeItem("ok"+i.n);// #160, #164: sent mark ends when it leaves Verify
  if(i.status!="Done")li.appendChild(pinb(i));
