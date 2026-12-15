@@ -1,4 +1,4 @@
 # Log in claude5 on VPS2 (#319, #468)
-Why: step 4-5 of wiki/plans/vps2-workers.md. Runs as claude, not root. It asks for a GitHub token (hidden), then a Claude link and code. Undo: userdel is in the plan's Undo section; tokens: revoke at github.com/settings/personal-access-tokens.
+Why: step 4-5 of wiki/plans/vps2-workers.md. Runs as claude, not root. First: deploy-fleet has run (the vps_remote_workers role installs the login scripts on VPS2); if not, the tool stops with "run deploy-fleet". It asks for a GitHub token (hidden), then a Claude link and code. Undo: userdel is in the plan's Undo section; tokens: revoke at github.com/settings/personal-access-tokens.
 
-$ gsu-ask runuser -l claude -c 'cd ~/claude-setup-public && tools/login-remote-worker vps2 claude5'
+$ gsu-ask runuser -l claude -c 'cd ~/claude-setup && tools/login-remote-worker vps2 claude5'
