@@ -246,6 +246,14 @@ out=$($B focus 91 2>&1)
 check "34c from Queued: back to Queued (no memory)" '[[ "$out" == *"#90 -> Queued (not active)"* ]]'
 $B move 91 Verify >/dev/null; $B focus 91 >/dev/null; $B move 91 Queued >/dev/null
 check "34d explicit move clears the memory" '[ "$(cat "$BOARD_PRIOR")" = "{}" ]'
+# #607: Pending approval / Waiting on user also go back
+icomment 91 "[claude] Which? <!-- ask: a|b -->"
+for col in "Pending approval" "Waiting on user" Verify Queued; do
+  $B move 91 "$col" >/dev/null; $B focus 91 >/dev/null
+  $B focus 90 >/dev/null
+  check "34x $col -> Now -> away: back in $col (#607)" '$B list "$col" | grep -q "^#91 "'
+done
+$B move 90 Queued >/dev/null  # back to the state 34e expects
 echo garbage > "$BOARD_PRIOR"; out=$($B focus 90 2>&1); rc=$?
 check "34e unreadable memory file: focus still works" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* ]]'
 echo '{"91": "Verify"}' > "$BOARD_PRIOR"; $B focus 91 >/dev/null; out=$($B focus 90 2>&1)
