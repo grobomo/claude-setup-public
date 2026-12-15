@@ -72,6 +72,7 @@ How the setup works today, in five points:
 - [RCA 0021: workers idle for hours at 91% weekly usage](rca/0021-workers-idle-usage-cap.md)
 - [RCA 0022: manager task line named a card not in Now](rca/0022-manager-off-now-card.md)
 - [RCA 0023: auto-review blind to a body-only fix (#635)](rca/0023-auto-review-body-only-fix.md)
+- [RCA 0024: status blocks vanish or float away from Now cards](rca/0024-status-blocks-vanish.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
