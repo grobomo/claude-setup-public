@@ -34,11 +34,22 @@ done
 # Stop judge reads one bundled rules file (it cannot list folders).
 STATE_DIR="$ST" sh "$(dirname "$0")/write-stop-rules-bundle.sh" >/dev/null 2>&1 \
   || echo "- WARNING: could not bundle stop rules; the Stop judge sees none."
-# Office watchdog (#476): show its age when it looks dead.
-if [ ! -f "$ST/watchdog.json" ]; then
-  echo "- Office watchdog: no watchdog.json yet (timer not installed or never ran)."
-elif [ -z "$(find "$ST/watchdog.json" -mmin -15)" ]; then
-  echo "- Office watchdog: watchdog.json is $(( ( $(date +%s) - $(stat -c %Y "$ST/watchdog.json") ) / 60 )) min old (timer office-watchdog.timer dead?)."
+# Office watchdog age (#481, design 7): flagged only when its timer is
+# enabled (same rule as wake-idle-claude.sh). Env (tests): SYSTEMCTL_CMD.
+WJ=$ST/watchdog.json WM=${WATCHDOG_MAX_MIN:-15}
+if timeout -k 5 5 "${SYSTEMCTL_CMD:-systemctl}" --user is-enabled -q office-watchdog.timer >/dev/null 2>&1; then wt=1; else wt=""; fi
+if [ -f "$WJ" ]; then
+  wa=$(( ($(date +%s) - $(date -r "$WJ" +%s)) / 60 ))
+  if [ -z "$wt" ]; then echo "- Office watchdog: last run $wa min ago (timer not installed)"
+  elif [ "$wa" -gt "$WM" ]; then
+    echo "- Office watchdog: last run $wa min ago"
+    echo "  WARNING: over $WM min; the watchdog stopped. Check office-watchdog.timer."
+  else echo "- Office watchdog: last run $wa min ago"; fi
+elif [ -n "$wt" ]; then
+  echo "- Office watchdog: never ran (no watchdog.json)"
+  echo "  WARNING: timer enabled but no run; check office-watchdog.timer."
+else
+  echo "- Office watchdog: not installed"
 fi
 [ -e "$ST/PAUSE" ] && echo "- Watchdog paused (file $ST/PAUSE; expires 60 min after it was made)."
 

@@ -23,6 +23,8 @@ typed() { tm capture-pane -p -t work 2>/dev/null; }
 # fake secretary: `status` prints $T/secst (or an empty queue)
 printf '#!/bin/sh\ncat "%s/secst" 2>/dev/null || echo "waiting 0, given 0, outbox 0, failing no, oldest 0 min"\n' "$T" > "$T/sec"; chmod +x "$T/sec"
 export SECRETARY_CMD=$T/sec
+# never ask the real systemctl (#481 watchdog check: timer "off")
+export SYSTEMCTL_CMD=false
 q() { echo "waiting $1, given $2, outbox 0, failing $3, oldest $4 min" > "$T/secst"; }
 IDLE=$STATE_DIR/claude-idle
 
@@ -228,34 +230,8 @@ check "R5 heartbeat 1 h old (router stopped): no wake" '[ -f "$IDLE" ] && [ "$(r
 q 1 0 no 9; hb 10 busy "$(pr 600)"; out=$(sh "$S" 2>&1); sleep 1
 check "R6 user items and PRs both: secretary line wins" 'typed | grep -qF "1 item(s) from the user, oldest 9 min" && [ "$(rc_n)" = "$n" ]'
 rm -f "$HB" "$T/secst"
-# #476: office watchdog age (watchdog.json): fresh / 15 min / missing
-WJ=$STATE_DIR/watchdog.json; WS=$STATE_DIR/watchdog-alert.stamp
-wl() { grep -c "ALERT office watchdog" "$STATE_DIR/claude-work.log" 2>/dev/null || true; }
-rm -f "$IDLE"; echo '{}' > "$WJ"; rm -f "$WS"; n=$(wl)
-sh "$S" >/dev/null 2>&1
-check "W1 watchdog.json fresh: no alert" '[ "$(wl)" = "$n" ] && [ ! -e "$WS" ]'
-touch -d '14 minutes ago' "$WJ"; sh "$S" >/dev/null 2>&1
-check "W2 14 min old: still no alert" '[ "$(wl)" = "$n" ]'
-touch -d '16 minutes ago' "$WJ"; sh "$S" >/dev/null 2>&1
-check "W3 16 min old: one alert in the log, says older" '[ "$(wl)" = "$((n+1))" ] && grep -q "watchdog.json older than 15 min" "$STATE_DIR/claude-work.log"'
-sh "$S" >/dev/null 2>&1
-check "W4 next tick: alert not repeated (30 min stamp)" '[ "$(wl)" = "$((n+1))" ]'
-touch -d '31 minutes ago' "$WS"; rm -f "$WJ"; sh "$S" >/dev/null 2>&1
-check "W5 missing, stamp 31 min old: alert again, says missing" '[ "$(wl)" = "$((n+2))" ] && grep -q "watchdog.json missing" "$STATE_DIR/claude-work.log"'
-touch -d '3 minutes ago' "$WJ" 2>/dev/null || echo '{}' > "$WJ"
-WATCHDOG_MAX_MIN=1 sh "$S" >/dev/null 2>&1
-rm -f "$WS"; touch -d '3 minutes ago' "$WJ"; WATCHDOG_MAX_MIN=1 sh "$S" >/dev/null 2>&1
-check "W6 WATCHDOG_MAX_MIN=1: a 3-min file alerts" '[ "$(wl)" = "$((n+3))" ]'
-rm -f "$WJ" "$WS"
-# session facts show the age (or no file)
-F=$HERE/show-session-facts.sh
-echo '{}' > "$WJ"; touch -d '40 minutes ago' "$WJ"
-out=$(STATE_DIR=$STATE_DIR sh "$F" </dev/null 2>&1)
-check "W7 session facts: stale file shows its age" 'echo "$out" | grep -q "Office watchdog: watchdog.json is 4[0-9] min old"'
-touch "$WJ"; out=$(STATE_DIR=$STATE_DIR sh "$F" </dev/null 2>&1)
-check "W8 session facts: fresh file, no watchdog line" '! echo "$out" | grep -q "Office watchdog"'
-rm -f "$WJ"; out=$(STATE_DIR=$STATE_DIR sh "$F" </dev/null 2>&1)
-check "W9 session facts: missing file says so" 'echo "$out" | grep -q "Office watchdog: no watchdog.json"'
+# Office watchdog age: #481 replaced #476's check; tests are in
+# test_watchdog_age.sh.
 # #338/#373: a plain timeout can hang on a child; always -k
 check "K1 every timeout has -k (kill after TERM)" '! grep -nE "\btimeout [0-9]" "$S"'
 tm kill-server 2>/dev/null; rm -rf "$T"
