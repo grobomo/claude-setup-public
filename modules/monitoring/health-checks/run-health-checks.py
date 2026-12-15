@@ -45,10 +45,17 @@ default tools/board add Done), so GitHub has a record and nobody is
 paged. Still failing -> the normal P1 card, which says what was
 tried; the secretary routes it to a Claude.
 
+RCA after every fix (#523): each auto-fix run gets an id
+CHECK-YYYYMMDD-HHMM (UTC), saved in health.json under the check
+("fix_ids"), and queues a secretary item "write RCA for auto-fix ID"
+(HEALTH_QUEUE_CMD, default tools/secretary add-local alert). The check
+rca-missing fails when an id is over 24 h old with no wiki/rca page
+carrying the line "Auto-fix: ID".
+
 Usage: run-health-checks.py          run what is due now
        run-health-checks.py --list   each check, period and slot
 Env for tests: HEALTH_NOW (epoch seconds), HEALTH_CONF,
-HEALTH_SYSTEMCTL, HEALTH_UNITS_DIR, HEALTH_RECHECK, SHIP_PROC_ROOT.
+HEALTH_SYSTEMCTL, HEALTH_QUEUE_CMD, HEALTH_UNITS_DIR, HEALTH_RECHECK, SHIP_PROC_ROOT.
 Exit: 0 ok, 2 manifest errors (the valid lines still ran).
 """
 import fcntl, json, os, re, shlex, signal, subprocess, sys, time, zlib
@@ -63,6 +70,7 @@ UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9@._-]*\.service")
 DENY = re.compile(r"sudo|firewall|hardening|lock|claude-work|claude-wake|"
                   r"check-manager-session|run-health-checks")
 FIX_MAX = 3  # repair tries per check per rolling hour (#245)
+RCA_KEEP = 30 * 86400  # keep auto-fix ids this long in health.json (#523)
 
 
 def module_units():
@@ -191,6 +199,43 @@ def ship_running():
         return True
 
 
+def record_fix(c, st, now):
+    """#523: one id per auto-fix run, CHECK-YYYYMMDD-HHMM (UTC), kept in
+    health.json (st["fix_ids"]) so check-rca-missing.py can find it.
+    main() queues the "write RCA" item once the outcome is known."""
+    fid = f"{c['name']}-{time.strftime('%Y%m%d-%H%M', time.gmtime(now))}"
+    ids = [x for x in st.get("fix_ids", []) if x["t"] > now - RCA_KEEP]
+    if fid not in [x["id"] for x in ids]:
+        ids.append(dict(id=fid, t=now))
+    st["fix_ids"] = ids
+    st["new_fix"] = fid
+
+
+def queue_rca(c, fid, fixed, note):
+    """Queue a secretary item "write RCA for auto-fix ID" (the local
+    queue, tools/secretary add-local). A failure only logs: the
+    rca-missing check is the backstop."""
+    cmd = os.environ.get("HEALTH_QUEUE_CMD")
+    base = shlex.split(cmd) if cmd else [os.path.join(ROOT, "tools", "secretary"),
+                                         "add-local", "alert"]
+    body = (f"Auto-fix {fid}: check `{c['name']}` was auto-fixed "
+            f"({'fixed' if fixed else 'NOT fixed'}: {note}). Write "
+            f"wiki/rca/NNNN-short-name.md from the template in "
+            f"wiki/rca/README.md, with the line `Auto-fix: {fid}`. "
+            f"The rca-missing check fails 24 h after the fix without it.")
+    try:
+        r = subprocess.run(base + [f"write RCA for auto-fix {fid}", body],
+                           capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
+        if r.returncode == 0:
+            return True
+        err = r.stderr.strip()[:200]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        err = str(e)
+    print(f"{c['name']}: RCA item not queued ({err})", file=sys.stderr)
+    return False
+
+
 def repair(c, st, now):
     """Try the check's FIX (at most 2 tries). Returns (fixed, note):
     note says what was done or why nothing was, for the card."""
@@ -213,6 +258,8 @@ def repair(c, st, now):
         if state not in ("failed", "inactive"):
             return False, f"auto-fix skipped: {unit} is {state or 'unknown'}"
         tries.append(now)
+        if "new_fix" not in st:
+            record_fix(c, st, now)
         print(f"{c['name']}: auto-fix: restart {unit}")
         for verb in ("reset-failed", "restart"):
             try:
@@ -306,7 +353,10 @@ def main(argv):
             save(path, state)
             fixed, note = repair(c, st, now)
             print(f"{c['name']}: {note}")
+            fid = st.pop("new_fix", None)
             save(path, state)
+            if fid:
+                queue_rca(c, fid, fixed, note)
             if fixed:
                 open_card(c, text, note, fixed=True)
                 ok = True
