@@ -273,6 +273,20 @@ set -- $ids; $S "done" "$1" "a" >/dev/null
 check "28c one of 3 done: hand-off stays (#132)" '[[ "$(tk)" == *"reading your comment" ]]'
 $S "done" "$2" "b" >/dev/null; $S "done" "$3" "c" >/dev/null
 check "28d all done: task back (#132)" '[[ "$(tk)" == "#50 main work" ]]'
+# #586: no task line: the handed-over item becomes the task, and stays
+STATE_DIR=$T python3 -I "$ROOT"/modules/claude/continuous-work/record-claude-status.py --task ""
+iss 63 "Fix the login page" "it fails"; $S collect >/dev/null
+out=$($S next); id=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
+check "28e #586 empty task line: next sets #N + issue title" '[ "$(tk)" = "#63 Fix the login page" ] && [ "$(tail -1 $T/board.log)" = "sync-now 63 t1 " ]'
+$S "done" "$id" "on it" >/dev/null
+check "28f #586 done: the item task stays (no resume to empty)" '[ "$(tk)" = "#63 Fix the login page" ]'
+STATE_DIR=$T python3 -I "$ROOT"/modules/claude/continuous-work/record-claude-status.py --task "#63 my own words"
+com 905 63 "one more thing"; $S collect >/dev/null
+out=$($S next); id=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
+check "28g #586 doing already names #63: kept as is" '[ "$(tk)" = "#63 my own words" ]'
+$S "done" "$id" "ok" >/dev/null
+check "28h #586 done: still my own words" '[ "$(tk)" = "#63 my own words" ]'
+STATE_DIR=$T python3 -I "$ROOT"/modules/claude/continuous-work/record-claude-status.py --task "#50 main work"
 # #80: local items from the web app (sketch, receptionist chat)
 export SECRETARY_DB=$T/local.db
 out=$($S add-local sketch "sketch from phone" "PNG: images/sketch-1.png"); rc=$?

@@ -36,6 +36,10 @@ worker, first 300 chars; the whole text is in the file ("full").
 
 #334: at a big context (> 150k tokens) or after 2 compactions, any stop
 is blocked once with a firm restart ask, and once more 30 min later.
+
+#586: any stop is blocked once (per session and task line) when this
+turn ran a git commit or tools/board move/add/ensure and the task line
+(tools/doing) is empty or older than 60 min.
 Fails open: on any error it lets Claude stop and logs the error.
 Log: ~/.cache/claude-setup/work-hooks.log
 """
@@ -518,6 +522,79 @@ def self_review_once():
     return text
 
 
+# #586: work that should show on the board as a card. A commit or a
+# board move this turn with no fresh task line left the board with no
+# manager card for hours (#583).
+BOARD_WORK = re.compile(r"\bgit\b[^\n;&|]*\bcommit\b|\btools/board\s+(move|add|ensure)\b")
+DOING_MAX_S = 3600  # card: "empty or older than 60 min"
+DOING_REASON = ("DOING LINE {} but this turn you {} (#586). Set it for the card you "
+                "work on, so the board shows it: tools/doing \"#N phrase\". Asked once.")
+
+
+def turn_commands(path):
+    """#586: Bash commands of this turn: tool calls after the last
+    user text (the user's prompt or a Stop hook's feedback; a
+    tool_result is not one). Last 2 MB only, like context_tokens."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 2_000_000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError):
+        return []
+    cmds = []
+    for line in reversed(lines):
+        try:
+            d = json.loads(line)
+            c = d.get("message", {}).get("content")
+        except (ValueError, AttributeError):
+            continue
+        if d.get("type") == "user" and (isinstance(c, str) or any(
+                isinstance(b, dict) and b.get("type") == "text" for b in c or [])):
+            break
+        if d.get("type") == "assistant" and isinstance(c, list):
+            cmds += [str((b.get("input") or {}).get("command", "")) for b in c
+                     if isinstance(b, dict) and b.get("type") == "tool_use"
+                     and b.get("name") == "Bash"]
+    return cmds
+
+
+def doing_reason(data, sid):
+    """#586: once per session per task line, when this turn made commits
+    or board moves and the task line (record-claude-status.py NAME.task)
+    is empty or older than DOING_MAX_S."""
+    hits = {m.group(0).split()[-1] for c in turn_commands(data.get("transcript_path"))
+            for m in BOARD_WORK.finditer(c)}
+    if not hits:
+        return ""
+    import getpass
+    st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+    name = os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
+    try:
+        with open(os.path.join(st, "status", name + ".task"), encoding="utf-8") as f:
+            t = json.load(f)
+        task, when = str(t.get("task") or "").strip(), float(t.get("time") or 0)
+    except (OSError, ValueError, AttributeError, TypeError):
+        task, when = "", 0.0
+    age = time.time() - when
+    if task and age <= DOING_MAX_S:
+        return ""
+    key = f"{sid} {when:.0f}" if task else f"{sid} empty"
+    mark = os.path.join(st, "doing-asked")
+    try:
+        if open(mark, encoding="utf-8").read().strip() == key:
+            return ""
+    except OSError:
+        pass
+    os.makedirs(st, exist_ok=True)
+    with open(mark, "w", encoding="utf-8") as f:
+        f.write(key + "\n")
+    did = (["committed"] if "commit" in hits else []) + (
+        ["moved cards"] if hits - {"commit"} else [])
+    return DOING_REASON.format(f"is {int(age // 60)} min old" if task else "is empty",
+                               " and ".join(did))
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -565,6 +642,11 @@ def main():
         if firm:  # #334
             log(f"{sid} block: firm restart ask")
             print(json.dumps({"decision": "block", "reason": firm}))
+            return 0
+        why = doing_reason(data, sid)
+        if why:  # #586: the board shows no manager card for this work
+            log(f"{sid} block: doing line empty or stale")
+            print(json.dumps({"decision": "block", "reason": why}))
             return 0
         lines = [l for l in msg.strip().splitlines() if l.strip()]
         last = lines[-1] if lines else ""

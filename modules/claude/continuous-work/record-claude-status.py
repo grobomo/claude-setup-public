@@ -17,7 +17,7 @@ once per task. The app shows it above the hook's step line.
 Hand-off (#132, tools/secretary): `--hand "#N reading your comment"`
 saves the current task in NAME.resume and shows the hand-off;
 `--resume` restores it and prints it. A manual `--task` drops the
-saved one (my own choice wins).
+saved one (my own choice wins). `--current` prints the task line.
 
 Now (#219): `--now` prints "N NAME" for every issue number that
 starts a fresh task line, in STATE_DIR/status and each dir in
@@ -217,6 +217,9 @@ if __name__ == "__main__":
         sys.exit(0)
     if sys.argv[1:] == ["--resume"]:
         sys.exit(resume())
+    if sys.argv[1:] == ["--current"]:  # #586: secretary next reads it
+        print(load_task())
+        sys.exit(0)
     try:
         main()
     except OSError:

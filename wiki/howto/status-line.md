@@ -97,6 +97,22 @@ is the unit's log line, e.g.
 Cost: at most 288 calls a day (see
 the module README).
 
+## Never empty while working (#586)
+Hours of work from secretary items left
+the line empty: `done` restored "no
+task". Two guards:
+- `secretary next` with an empty line
+  (or a stuck hand-off) sets "#N issue
+  title" as the real task; it stays
+  after `done`. A line that starts with
+  #N is kept; a line for another card
+  gets the old hand-off (the "too
+  eager" worry above still holds there).
+- The Stop hook blocks once when the
+  turn ran `git commit` or `tools/board
+  move/add/ensure` and the line is
+  empty or over 60 min old.
+
 ## Other instances (claude2)
 claude2 is another account. It needs a
 shared group-readable status dir and the

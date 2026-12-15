@@ -430,6 +430,36 @@ out=$(stop "$(js 'working')")
 check "22b old flags + a new one: only new blocks" '[[ "$out" == *"#302"* && "$out" != *"#300"* && "$out" != *"#301"* ]]'
 unset ROUTE_FLAGS
 
+# #586: commits or board moves this turn need a fresh doing line.
+# tr FILE CMD...: a transcript; the user prompt, then one Bash call each.
+mktr() { f=$1; shift; python3 -c 'import json,sys
+rows=[{"type":"user","message":{"role":"user","content":"old prompt"}},
+ {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"git commit -m old"}}]}},
+ {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Stop hook feedback: go on"}]}}]
+for c in sys.argv[2:]:
+    rows.append({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":c}}]}})
+    rows.append({"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"ok"}]}})
+open(sys.argv[1],"w").write("\n".join(json.dumps(r) for r in rows)+"\n")' "$f" "$@"; }
+dg() { mkdir -p "$STATE_DIR/status"; printf '{"time":%s,"task":"%s"}' "$(( $(date +%s) - $2 ))" "$1" > "$STATE_DIR/status/$(id -un).task"; }
+rm -f "$STATE_DIR/status/$(id -un).task" "$STATE_DIR/doing-asked"
+mktr "$T/t586" "ls" "git -C x commit -m y"
+out=$(stop "$(jt 'working' "$T/t586" s586a)")
+check "23a #586 commit this turn, no doing line: blocks, says set it" '[[ "$out" == *"DOING LINE is empty"* && "$out" == *"committed"* && "$out" == *"tools/doing"* ]]'
+out=$(stop "$(jt 'working' "$T/t586" s586a)")
+check "23b #586 asked once: next stop not blocked by it" '[[ "$out" != *"DOING LINE"* ]]'
+mktr "$T/t586" "tools/board move 12 Done"; dg "#12 x" 4000
+out=$(stop "$(jt 'working' "$T/t586" s586a)")
+check "23c #586 board move, doing 66 min old: blocks once" '[[ "$out" == *"DOING LINE is 66 min old"* && "$out" == *"moved cards"* && "$out" != *"committed"* ]]'
+dg "#12 x" 60
+out=$(stop "$(jt 'working' "$T/t586" s586b)")
+check "23d #586 fresh doing line: no block" '[[ "$out" != *"DOING LINE"* ]]'
+rm -f "$STATE_DIR/status/$(id -un).task"
+mktr "$T/t586" "git status" "tools/board list"
+out=$(stop "$(jt 'working' "$T/t586" s586c)")
+check "23e #586 no commit/move this turn (old turn had one): no block" '[[ "$out" != *"DOING LINE"* ]]'
+out=$(stop "$(js 'working')")
+check "23f #586 no transcript: no block (fail open)" '[[ "$out" != *"DOING LINE"* ]]'
+
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"
 [ $fail -eq 0 ]
