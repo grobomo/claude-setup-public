@@ -33,8 +33,8 @@ daily 00:00
     RandomizedDelaySec, AccuracySec.
   - `runs`: exact run times (epoch s,
     next 400 days) from
-    `systemd-analyze calendar`. A 1-min
-    job is cut at 3000 runs
+    `systemd-analyze calendar`. A
+    1-min job is cut at 3000 runs
     (`complete_until`). Absent if
     systemd-analyze fails: the app
     then projects next + period.
