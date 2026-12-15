@@ -194,3 +194,9 @@ The status lines under the search bar end with a "Pending" block: the
 steps `secretary pending` lists (deploy and gsu runs not done), read
 read-only from the secretary DB by `/api/status` (`pending`). A step
 leaves the block when it is marked done.
+
+## JS error log (#110)
+
+`help.js` (on every page) sends `window.onerror` and unhandled promise rejections to `POST api/client-error`: `{msg, src, line, col, stack, page, ua, time}`, at most 10 per page load, no user input. The server (`client_errors.py`) checks the types, cuts the fields (msg 300 chars, stack 2 KB), and appends one JSON line to `STATE_DIR/client-errors.jsonl` (mode 600; at 1 MB it moves to `client-errors.jsonl.1`, one rotation, so at most about 2 MB). Each client address may send 10 a minute (the 11th gets 429 and is not logged). A new error signature (msg + src + line) queues one secretary `alert` item a day (at most 5 a day in all; the dedupe state is `STATE_DIR/client-error-alerts.json`). Usage analytics are not part of this.
+
+How to read it (on the server): `tail -n 20 $STATE_DIR/client-errors.jsonl | python3 -m json.tool --json-lines`, or `grep '"page": "/chat"' ...`. Each line has `time` (epoch seconds), `client` (VPN address), and the fields above. A phone browser that blocks scripts or has no JS sends nothing. Tests: `tests/test_client_errors.py` (unit) and `CE1-CE5` in `tests/test_serve_comms_app.sh`.
