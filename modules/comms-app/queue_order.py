@@ -37,23 +37,34 @@ def save(state_dir, order):
     os.replace(tmp, path(state_dir))
 
 
-def sort_cards(cards, order, number=lambda c: c, fallback=None):
-    """Saved cards first, in saved order; the others after them in
-    their existing order (stable), or by fallback(card) if given."""
+def sort_cards(cards, order, number=lambda c: c, fallback=None, group=None):
+    """Sort key (group, saved rank, fallback order). Priority (group)
+    always wins: a drag only reorders inside one group. Saved cards
+    come first inside their group, in saved order; the others after
+    them in their existing order (stable), or by fallback(card)."""
     rank = {n: i for i, n in enumerate(order)}
     base = list(cards)
     if fallback:
         base.sort(key=fallback)
-    return sorted(base, key=lambda c: rank.get(number(c), len(rank)))
+    return sorted(base, key=lambda c: ((group(c) if group else 0),
+                                       rank.get(number(c), len(rank))))
 
 
-def move(shown, n, before):
+def move(shown, n, before, group=None):
     """New order after card n is dropped just above card `before`
-    (0 = at the end) in `shown` (queued card numbers, top to bottom,
-    as on screen). Unknown card, or a drop on the same spot -> None
-    (nothing to save)."""
+    in `shown` (queued card numbers, top to bottom, as on screen);
+    before = 0 means the end (of n's group, if group(number) is given).
+    Unknown card, a drop on the same spot, or a drop above a card of
+    another group -> None (nothing to save)."""
     if n not in shown or n == before or (before and before not in shown):
         return None
+    if group and before and group(before) != group(n):
+        return None
     rest = [x for x in shown if x != n]
-    out = rest[:rest.index(before)] + [n] + rest[rest.index(before):] if before else rest + [n]
+    if before:
+        at = rest.index(before)
+    else:
+        same = [k for k, x in enumerate(rest) if not group or group(x) == group(n)]
+        at = same[-1] + 1 if same else len(rest)
+    out = rest[:at] + [n] + rest[at:]
     return None if out == shown else out

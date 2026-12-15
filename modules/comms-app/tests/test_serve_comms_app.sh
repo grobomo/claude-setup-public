@@ -1711,7 +1711,11 @@ out=$(qo "{\"n\":101,\"before\":100,\"token\":\"$TOK\"}"); after=$(qlist);
 check "QO4 queue-order: drop 101 above 100 saves it; list shows 101 first" '[ "$out" = 200 ] && [ "$before" = "100 101 102 103" ] && [ "$after" = "101 100 102 103" ] && [[ "$(cat "$T/st/queue-order.json")" == "[101, 100, 102,"* ]]'
 out=$(qo "{\"n\":101,\"before\":0,\"token\":\"$TOK\"}")
 check "QO5 queue-order: drop 101 at the end: 100 102 103 104 first" '[ "$out" = 200 ] && [ "$(qlist)" = "100 102 103 104" ]'
-rm -f "$T/st/queue-order.json" "$GH_MANY"
+out=$(qo "{\"n\":102,\"before\":0,\"token\":\"$TOK\"}"); touch "${GH_MANY}_p0"
+check "QO7 queue-order: a new P0 card (not saved) lists above saved P3 cards" '[ "$out" = 200 ] && [ "$(qlist)" = "140 100 103 104" ]'
+out=$(qo "{\"n\":103,\"before\":140,\"token\":\"$TOK\"}"); before=$(cat "$T/st/queue-order.json")
+check "QO8 queue-order: a P3 card dropped above the P0 card: 409, nothing saved" '[ "$out" = 409 ] && [ "$(cat "$T/st/queue-order.json")" = "$before" ] && [ "$(qlist)" = "140 100 103 104" ]'
+rm -f "$T/st/queue-order.json" "$GH_MANY" "${GH_MANY}_p0"
 out=$(python3 -I "$(dirname "$0")/test_queue_order.py" 2>&1)
 check "QO6 queue_order unit tests pass (#542, tests/test_queue_order.py)" '[ "${out##*failed }" = 0 ]'
 

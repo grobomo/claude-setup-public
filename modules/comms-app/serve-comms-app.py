@@ -2771,9 +2771,11 @@ def issue_list(fresh=False, done=False):
     # ... within: red dots first, by P (#108); the rest by column, then P
     rows.sort(key=lambda r: (GROUP_RANK[r["grp"]], r["k"][1]) if r["grp"] else (2,) + r["k"])
     # #542: Queued cards in the order the user dragged them; new ones last
+    # sort key (prio, saved rank, then the order above): priority wins over a drag
     qi = [k for k, r in enumerate(rows) if is_queued_row(r)]
     for k, r in zip(qi, queue_order.sort_cards(
-            [rows[k] for k in qi], queue_order.load(STATE), lambda r: r["n"])):
+            [rows[k] for k in qi], queue_order.load(STATE), lambda r: r["n"],
+            group=lambda r: r["p"])):
         rows[k] = r
     if done:  # #161: closed issues last, newest first, never red
         rows += [{"n": i["number"], "title": i["title"], "status": "Done",
@@ -3368,15 +3370,16 @@ function dragb(i){var b=el("span","drg","==");b.title="Drag to reorder";b.setAtt
  b.onclick=function(e){e.stopPropagation()};
  b.onpointerdown=function(e){e.preventDefault();e.stopPropagation();li=b.parentNode;li.classList.add("drag");try{b.setPointerCapture(e.pointerId)}catch(_){}};
  b.onpointermove=function(e){if(!li)return;clr();var x=document.elementFromPoint(e.clientX,e.clientY),r=x&&x.closest&&x.closest("#list li[data-q]");tg=null;if(!r||r==li)return;
-  var bx=r.getBoundingClientRect(),low=e.clientY>bx.top+bx.height/2;tg=r;bf=low?(r.nextElementSibling&&r.nextElementSibling.dataset.q?+r.nextElementSibling.dataset.q:0):+r.dataset.q;r.classList.add("dro");if(low)r.classList.add("drb")};
+  var bx=r.getBoundingClientRect(),low=e.clientY>bx.top+bx.height/2;tg=r;bf=low?(r.nextElementSibling&&r.nextElementSibling.dataset.q&&r.nextElementSibling.dataset.p==r.dataset.p?+r.nextElementSibling.dataset.q:0):+r.dataset.q;r.classList.add("dro");if(low)r.classList.add("drb")};
  b.onpointerup=b.onpointercancel=function(e){if(!li)return;var d=li,t=tg,w=bf;li.classList.remove("drag");li=null;tg=null;clr();if(!t||e.type=="pointercancel"||w==i.n)return;
-  fetch("api/queue-order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:i.n,before:w,token:T})}).then(function(r){if(!r.ok)throw r.status;load(true)}).catch(function(s){$("cstat").textContent="reorder failed ("+s+")"})};
+  if(t.dataset.p!=i.p){$("cstat").textContent="Different priority: drop inside P"+i.p;return}
+  fetch("api/queue-order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:i.n,before:w,token:T})}).then(function(r){if(r.ok){load(true);return}return r.json().then(function(j){throw j.error||r.status},function(){throw r.status})}).catch(function(s){$("cstat").textContent=typeof s=="string"?s:"reorder failed ("+s+")"})};
  return b}
 function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(i.w)li.dataset.w=i.w;if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
  li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?(i.grp=="Needs approval"?"dot ap":"dot"):"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));p0chip(li,i);
  if(i.status=="Verify")li.appendChild(okb(i));else localStorage.removeItem("ok"+i.n);// #160, #164: sent mark ends when it leaves Verify
  if(i.status!="Done")li.appendChild(pinb(i));
- if(i.q&&T_.id=="list"&&!pc){li.dataset.q=i.n;li.insertBefore(dragb(i),li.firstChild)}// #542
+ if(i.q&&T_.id=="list"&&!pc){li.dataset.q=i.n;li.dataset.p=i.p;li.insertBefore(dragb(i),li.firstChild)}// #542
  li.onclick=function(){if(PICK)return p0pick(i.n,li);li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);BACK=[];open_(i.n,i.title)};T_.appendChild(li)}
 // #145: pin button (right side). Saved as a GitHub label by the server.
 function pinsvg(){var N="http://www.w3.org/2000/svg",s=document.createElementNS(N,"svg"),q=document.createElementNS(N,"path");s.setAttribute("viewBox","0 0 16 16");s.setAttribute("aria-hidden","true");q.setAttribute("fill","currentColor");q.setAttribute("d","M10 1l5 5-2 1-3 3 .5 4L9 15l-3-3-4 4-1-1 4-4-3-3 1-1.5 4 .5 3-3z");s.appendChild(q);return s}
@@ -4568,10 +4571,14 @@ class H(http.server.BaseHTTPRequestHandler):
             if any(not isinstance(v, int) or isinstance(v, bool) for v in (num, before)):
                 return self.out(400, '{"error":"bad order"}')
             try:
-                shown = [r["n"] for r in issue_list() if is_queued_row(r)]
+                rows = issue_list()
+                shown = [r["n"] for r in rows if is_queued_row(r)]
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
-            new = queue_order.move(shown, num, before)
+            gp = {r["n"]: r["p"] for r in rows if is_queued_row(r)}
+            if num in gp and before in gp and gp[num] != gp[before]:  # a drag stays inside its priority
+                return self.out(409, json.dumps({"error": "Different priority: drop inside P%s" % gp[num]}))
+            new = queue_order.move(shown, num, before, lambda n: gp.get(n))
             if new is None:  # not queued, or the same spot: nothing to save
                 return self.out(200 if num in shown else 409, json.dumps({"ok": num in shown}))
             queue_order.save(STATE, new)

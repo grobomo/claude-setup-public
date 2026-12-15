@@ -50,5 +50,20 @@ check("saved number not in list is ignored", got == [8, 5, 6, 7])
 got = [c["n"] for c in q.sort_cards(cards, [8], num, lambda c: -c["n"])]
 check("fallback orders the unsaved ones", got == [8, 7, 6, 5])
 
+# #542: priority (group) wins over the saved order
+g = {5: 3, 6: 3, 7: 0, 8: 3}
+gcards = [{"n": 5}, {"n": 6}, {"n": 7}, {"n": 8}]
+grp = lambda c: g[c["n"]]
+got = [c["n"] for c in q.sort_cards(gcards, [8, 6, 5], num, group=grp)]
+check("P0 not in the saved list sorts above saved P3 cards", got == [7, 8, 6, 5])
+got = [c["n"] for c in q.sort_cards(gcards, [8, 6, 5, 7], num, group=grp)]
+check("a saved P0 is still above the P3 cards", got == [7, 8, 6, 5])
+gs = [7, 8, 6, 5]
+gf = lambda n: g[n]
+check("cross-group drop (P3 above P0) -> None", q.move(gs, 5, 7, gf) is None)
+check("cross-group drop (P0 above P3) -> None", q.move(gs, 7, 8, gf) is None)
+check("same-group drop still works", q.move(gs, 5, 8, gf) == [7, 5, 8, 6])
+check("drop at the end stays in the group (P0 -> after P0)", q.move([7, 9, 8], 7, 0, lambda n: {7: 0, 9: 0, 8: 3}[n]) == [9, 7, 8])
+
 print("failed", fails)
 sys.exit(1 if fails else 0)
