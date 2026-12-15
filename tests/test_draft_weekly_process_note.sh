@@ -17,20 +17,22 @@ run() { env -i PATH="$PATH" HOME="$T" STATE_DIR="$T/st" NOW=$NOW \
 
 mkdir -p "$T/st"
 python3 -I - "$T" "$NOW" <<'PY'
-import sqlite3, sys, json, time
+import sys, json, time
 t, now = sys.argv[1], int(sys.argv[2])
-c = sqlite3.connect(t + "/st/routes.db")
-c.execute("CREATE TABLE routes(card INTEGER UNIQUE, worker TEXT,"
-          " started INTEGER, pid INTEGER, state TEXT, pr TEXT)")
-c.executemany("INSERT INTO routes VALUES(?,?,?,?,?,?)", [
-    (1, "claude3", now - 7200, 0, "review", ""),
-    (2, "claude3", now - 7200, 0, "review", ""),
-    (3, "claude4", now - 7200, 0, "review", "")])
-c.commit()
-iso = lambda s: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(s))
+import os
+rd = t + "/st/routes"
+os.makedirs(rd)
 b = now - 7200
+# card 1, 3: prompt mtime = run start; card 2: only .out (active time)
+for n in (1, 3):
+    f = rd + "/%d.prompt" % n
+    open(f, "w").write("x")
+    os.utime(f, (b, b))
+open(rd + "/2.out", "w").write(
+    '{"type":"system"}\n{"type":"result","duration_ms":1800000}\n\n')
+iso = lambda s: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(s))
 prs = [
- {"headRefName": "claude3/1-a", "createdAt": iso(b+600),
+ {"number": 201, "headRefName": "claude3/1-a", "createdAt": iso(b+600),
   "mergedAt": iso(b+600+3600)},
  {"headRefName": "claude3/2-b", "createdAt": iso(b+1800),
   "mergedAt": iso(b+1800+600)},
@@ -41,23 +43,33 @@ prs = [
  {"headRefName": "claude1/8-bad", "createdAt": "bad", "mergedAt": "x"},
  {"headRefName": 5}]
 open(t + "/prs.json", "w").write(json.dumps(prs))
+R1 = now - 4 * 86400
+R2 = now + 3 * 86400
 open(t + "/st/usage-limits.csv", "w").write(
-  f"{now-9*86400},1,5,x\n{now-6*86400},1,12.5,x\nbad line\n"
-  f"{now-86400},1,40,x\n{now-3600},1,,x\n")
+  f"{now-9*86400},1,5,{R1}\n{now-6*86400},1,86,{R1}\nbad line\n"
+  f"{now-5*86400},1,76,{R1}\n{now-86400},1,10,{R2}\n"
+  f"{now-7200},1,20,{R2}\n{now-3600},1,,{R2}\n")
 PY
 printf '#!/bin/sh\ncat %s/prs.json\n' "$T" >"$T/gh"; chmod +x "$T/gh"
 
 O=$(run)
-check "claude3: 2 cards, median 20, max 30" \
-  "$(has "$O" "- claude3: 2 cards done, median 20 min, max 30 min")"
+check "claude3: median 20, max 30, sources named" \
+  "$(has "$O" "- claude3: 2 cards done, median 20 min, max 30 min (active time, run start)")"
 check "claude4: 1 card" \
-  "$(has "$O" "- claude4: 1 cards done, median 20 min, max 20 min")"
+  "$(has "$O" "- claude4: 1 cards done, median 20 min, max 20 min (run start)")"
 check "old PR not counted" "$([ "$(grep -c 'cards done' <<<"$O")" = 2 ] && echo ok || echo no)"
 check "review: 3 PRs, median 20, max 60" \
   "$(has "$O" "- review: 3 PRs, median 20 min open to merge, max 60 min")"
-check "slowest PR line" "$(has "$O" "  - #1 claude3 60 min")"
-check "usage start and end in window" \
-  "$(has "$O" "- weekly usage: 12.5% -> 40%")"
+check "slowest line: card and PR labelled" \
+  "$(has "$O" "  - card #1 (PR 201) claude3 60 min")"
+D1=$(date -u -d @$((NOW-4*86400)) +%F)
+check "usage period 1 ends at its reset" \
+  "$(has "$O" "- weekly usage: 86% -> 76% (period reset on $D1)")"
+D2=$(date -u -d @$((NOW+3*86400)) +%F)
+check "usage period 2 is separate" \
+  "$(has "$O" "- weekly usage: 10% -> 20% (period reset on $D2)")"
+check "no usage line crosses a reset" \
+  "$(has "$O" "86% -> 20%" | sed 's/ok/no/;t;s/no/ok/')"
 check "last line is the TODO" \
   "$([ "$(tail -n1 <<<"$O")" = "One change to try: TODO" ] && echo ok || echo no)"
 check "no table (phone: '- ' lines)" "$(has "$O" "|" | sed 's/ok/no/;t;s/no/ok/')"
@@ -66,11 +78,11 @@ O=$(run NOTE_PRS_CMD=false)
 check "gh fails -> no data line" "$(has "$O" "- no data: merged PRs")"
 O=$(run NOTE_PRS_CMD=true)
 check "gh bad json -> no data line" "$(has "$O" "- no data: merged PRs")"
-echo garbage >"$T/st/routes.db"
+rm -rf "$T/st/routes"
 O=$(run); rc=$?
-check "bad routes.db -> no minutes data" \
-  "$(has "$O" "no data: card minutes")"
-check "bad routes.db -> exit 0" "$([ $rc = 0 ] && echo ok || echo no)"
+check "no routes files -> no minutes data" \
+  "$(has "$O" "cards done, no minutes data")"
+check "no routes files -> exit 0" "$([ $rc = 0 ] && echo ok || echo no)"
 rm -rf "$T/st"
 O=$(run); rc=$?
 check "no state dir -> no data, exit 0" \
