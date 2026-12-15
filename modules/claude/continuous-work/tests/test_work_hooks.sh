@@ -461,6 +461,30 @@ check "23e #586 no commit/move this turn (old turn had one): no block" '[[ "$out
 out=$(stop "$(js 'working')")
 check "23f #586 no transcript: no block (fail open)" '[[ "$out" != *"DOING LINE"* ]]'
 
+# --- #579: repeat blocks get a prefix that forces a decision
+jsid() { python3 -c 'import json,sys; print(json.dumps({"session_id":sys.argv[1],"stop_hook_active":False,"last_assistant_message":sys.argv[2]}))' "$1" "$2"; }
+W=$'done\nWAITING: CI run'
+rm -f "$STATE_DIR/usage-pause-until" "$STATE_DIR/P0" "$STATE_DIR"/stop-repeat-*
+printf '#13 [Queued] Logging window\n' > "$STATE_DIR/board-snapshot.txt"
+o1=$(stop "$(jsid rep00001 "$W")"); o2=$(stop "$(jsid rep00001 "$W")"); o3=$(stop "$(jsid rep00001 "$W")")
+check "24a #579 stops 1-2: no REPEAT prefix" '[[ "$o1" != *REPEAT* && "$o2" != *REPEAT* && "$o1" == *"\"block\""* ]]'
+check "24b #579 3rd identical stop: prefix, still a block" '[[ "$o3" == *"REPEAT 3 in 10 min, same cards."* && "$o3" == *"\"decision\": \"block\""* && "$o3" == *"#13"* ]]'
+check "24c #579 log has block: repeat 3" 'grep -q "rep00001 block: repeat 3 WAITING with" $(find "$T" -name "*.log" | head -20)'
+o4=$(stop "$(jsid rep00001 "$W")")
+check "24d #579 4th stop: REPEAT 4" '[[ "$o4" == *"REPEAT 4 in 10 min"* ]]'
+printf '#13 [Queued] Logging window\n#14 [Queued] New card\n' > "$STATE_DIR/board-snapshot.txt"
+o5=$(stop "$(jsid rep00001 "$W")")
+check "24e #579 changed card list resets the count" '[[ "$o5" != *REPEAT* && "$o5" == *"#14"* ]]'
+o6=$(stop "$(jsid rep00002 "$W")")
+check "24f #579 other session: own count" '[[ "$o6" != *REPEAT* ]]'
+printf '#14 [Queued] New card\n' > "$STATE_DIR/board-snapshot.txt"
+printf '{"kind":"WAITING with","hash":"x","times":[1,2,3]}' > "$STATE_DIR/stop-repeat-rep00003.json"
+o7=$(stop "$(jsid rep00003 "$W")")
+check "24g #579 old/other-hash state: count restarts" '[[ "$o7" != *REPEAT* ]]'
+printf 'not json' > "$STATE_DIR/stop-repeat-rep00004.json"
+o8=$(stop "$(jsid rep00004 "$W")")
+check "24h #579 corrupt state file: still a block, no crash" '[[ "$o8" == *"\"block\""* && "$o8" != *REPEAT* ]]'
+
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"
 [ $fail -eq 0 ]

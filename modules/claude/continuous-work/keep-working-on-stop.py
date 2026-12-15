@@ -37,12 +37,16 @@ worker, first 300 chars; the whole text is in the file ("full").
 #334: at a big context (> 150k tokens) or after 2 compactions, any stop
 is blocked once with a firm restart ask, and once more 30 min later.
 
+#579: the 3rd identical "WAITING with" block in 10 min (same kind, same
+card list; STATE_DIR/stop-repeat-<sid>.json) gets a REPEAT prefix that
+forces a decision. Still a block.
 #586: any stop is blocked once (per session and task line) when this
 turn ran a git commit or tools/board move/add/ensure and the task line
 (tools/doing) is empty or older than 60 min.
 Fails open: on any error it lets Claude stop and logs the error.
 Log: ~/.cache/claude-setup/work-hooks.log
 """
+import hashlib
 import json
 import os
 import re
@@ -595,6 +599,57 @@ def doing_reason(data, sid):
                                " and ".join(did))
 
 
+REPEAT_WINDOW = 600  # #579: seconds a block counts toward a repeat
+REPEAT_AT = 3
+REPEAT_PREFIX = (
+    "REPEAT {n} in 10 min, same cards.\n"
+    "Restating WAITING will not pass.\n"
+    "Do ONE of these now:\n"
+    "- start the top card (move to Now)\n"
+    "- move each card you cannot do\n"
+    "  to Parked with a one-line why\n"
+    "- tools/secretary say on the card\n"
+    "  with what blocks it (2+ options)\n\n")
+
+
+def repeat_count(sid, kind, cards):
+    """#579: blocks of this kind for this card list in the last 10 min,
+    this one included. State: STATE_DIR/stop-repeat-<sid>.json
+    {kind, hash, times}. A new kind or card list restarts at 1. Any
+    error -> 1 (fail open: the reason is just not prefixed)."""
+    try:
+        st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+        os.makedirs(st, exist_ok=True)
+        path = os.path.join(st, "stop-repeat-" + re.sub(r"[^A-Za-z0-9_-]", "_", sid) + ".json")
+        h = hashlib.sha256(cards.encode("utf-8")).hexdigest()[:16]
+        now = time.time()
+        times = []
+        try:
+            with open(path, encoding="utf-8") as f:
+                old = json.load(f)
+            if old.get("kind") == kind and old.get("hash") == h:
+                times = [t for t in old.get("times", []) if now - t < REPEAT_WINDOW]
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
+        times.append(now)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"kind": kind, "hash": h, "times": times}, f)
+        return len(times)
+    except Exception:
+        return 1
+
+
+def block(sid, kind, cards, reason):
+    """#579: print a block. From the 3rd identical block in 10 min the
+    reason gets a prefix that forces a decision. Still a block, never an
+    allow, so no gate gets weaker."""
+    n = repeat_count(sid, kind, cards)
+    if n >= REPEAT_AT:
+        log(f"{sid} block: repeat {n} {kind}")
+        reason = REPEAT_PREFIX.format(n=n) + reason
+    print(json.dumps({"decision": "block", "reason": reason}))
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -674,20 +729,19 @@ def main():
                     why += "\n" + BLOCKED_NOTE.format(len(blk))
                 if OLD_SHIP:  # #185 gap: the cap ends the wait, not the ship
                     why = OLD_SHIP_NOTE.format(", ".join(OLD_SHIP)) + why
-                print(json.dumps({"decision": "block", "reason": why}))
+                block(sid, "WAITING with", "\n".join(nxt), why)
                 return 0
             ut = untriaged_waiting()
             if ut:
                 log(f"{sid} block: WAITING with {len(ut)} untriaged P1/P2 card(s)")
                 lst = "\n".join(f"#{x['card']} P{x.get('prio', 1)}" for x in ut[:10])
-                print(json.dumps({"decision": "block",
-                                  "reason": UNTRIAGED_REASON.format(len(ut), lst)}))
+                block(sid, "WAITING with", lst, UNTRIAGED_REASON.format(len(ut), lst))
                 return 0
             sv = untriaged_waiting("starved")
             if sv:
                 log(f"{sid} block: WAITING with {len(sv)} starved worker(s)")
-                print(json.dumps({"decision": "block", "reason": STARVED_REASON.format(
-                    " ".join(x["worker"] for x in sv[:10]))}))
+                wl = " ".join(x["worker"] for x in sv[:10])
+                block(sid, "WAITING with", wl, STARVED_REASON.format(wl))
                 return 0
             rv = reviews_waiting(sid)
             if rv:
@@ -695,8 +749,8 @@ def main():
                 now = time.time()
                 lst = "\n".join(f"#{x.get('card')} {x.get('worker')}: {x['pr']}"
                                 f" ({int((now - x.get('since', now)) // 60)} min)" for x in rv[:10])
-                print(json.dumps({"decision": "block",
-                                  "reason": REVIEW_REASON.format(len(rv), lst)}))
+                ids = "\n".join(f"{x.get('card')} {x['pr']}" for x in rv[:10])  # no minutes: they change
+                block(sid, "WAITING with", ids, REVIEW_REASON.format(len(rv), lst))
                 return 0
             why = idle_restart_reason(data, sid)
             if why:
