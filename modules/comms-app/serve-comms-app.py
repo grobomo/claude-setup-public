@@ -592,7 +592,7 @@ def status_md():
     out = []
     for b in status_blocks():
         if b["idle"]:
-            out.append(f"{b['name']}: idle since {b['idle']}")
+            out.append(idle_text(b))
         else:
             what = " - ".join(x for x in (b["task"], b["step"]) if x)
             out.append(trim(f"{b['name']}: {what}"))
@@ -1996,6 +1996,8 @@ def status_blocks():
     So is a worker whose card cannot be a Now card on the page (not an
     open issue in the list: closed, a PR; #463 part 2), so every busy
     worker block has a Now card in its color. Text up to 300 chars (the page expands on tap).
+    #555: an idle block whose worker the router calls "p0-standby" (P0
+    active, no P0 part free for it) has "standby": true.
     Unreadable files skipped."""
     dirs = [os.path.join(STATE, "status")] + [
         d for d in os.environ.get("CLAUDE_STATUS_DIRS", "").split(":") if d]
@@ -2028,6 +2030,7 @@ def status_blocks():
             if kt and (name not in task or ktime > task[name][0]):
                 task[name] = (ktime, kt)
     now, out, cols, mgr = time.time(), [], None, manager_name()
+    sb = standby_names(now)
     for name in order:
         t, text = step[name]
         at = time.strftime("%H:%M", time.localtime(t))  # #313: last activity
@@ -2045,11 +2048,31 @@ def status_blocks():
             elif name != mgr and not has_now_card(int(m.group(1))):
                 idle = True  # #463: no Now card to sit on (closed, PR)
         if idle:
-            out.append({"name": name, "task": "", "step": "", "idle": at, "at": at})
+            out.append({"name": name, "task": "", "step": "", "idle": at, "at": at,
+                        "standby": name in sb})
         else:
             out.append({"name": name, "task": tk,
-                        "step": text, "idle": "", "at": at})
+                        "step": text, "idle": "", "at": at, "standby": False})
     return out
+
+
+def standby_names(now):
+    """#555: workers whose router verdict is "p0-standby" in a fresh
+    (10 min) router heartbeat; empty on any error."""
+    try:
+        with open(os.path.join(STATE, "router-heartbeat.json"), encoding="utf-8") as f:
+            hb = json.load(f)
+        if now - float(hb["time"]) > 600:
+            return set()
+        return {str(w) for w, v in hb["workers"].items()
+                if isinstance(v, dict) and v.get("state") == "p0-standby"}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set()
+
+
+def idle_text(b):
+    """#555: the idle line of block b."""
+    return f"{b['name']}: " + ("P0 standby, " if b.get("standby") else "") + f"idle since {b['idle']}"
 
 
 WAKE_GAP = 60     # #313: one Wake per Claude per minute
@@ -2235,7 +2258,7 @@ def status_lines(blocks=None):
     out = []
     for b in status_blocks() if blocks is None else blocks:
         if b["idle"]:
-            out.append(f"{b['name']}: idle since {b['idle']}")
+            out.append(idle_text(b))
         elif b["task"]:
             out += [f"{b['name']}: {b['task']}", f"  - {b['step']}"]
         else:
@@ -2330,7 +2353,8 @@ def set_priority(num, pval):
 
 # #383 (plan wiki/plans/p0-all-hands.md step 2): P0 all-hands mode.
 # STATE/P0 holds {"card", "old", "who", "when"}; the router (step 1)
-# reads it each tick. STATE/P0-release/NAME frees one worker.
+# reads it each tick. #555: no release; old STATE/P0-release/* files
+# are still removed at pick and end (the router ignores them).
 P0_LOCK = threading.Lock()  # one pick or end at a time
 PRIO_RE = re.compile(r"P[0-4]")
 
@@ -2423,9 +2447,10 @@ def p0_pick(num, who):
                      "STATE/P0 is set: the router stops workers on other cards "
                      f"and hands out only #{num} and p0-of-{num} cards. Read "
                      f"#{num}; split it into sub-issues (labels worker-ok and "
-                     f"p0-of-{num}, Priority P0); release workers it cannot "
-                     "use (STATE/P0-release/NAME). Done: card to Verify, "
-                     "Priority P1, remove STATE/P0 and STATE/P0-release/*. "
+                     f"p0-of-{num}, Priority P0; the router also splits it). "
+                     "A worker with no P0 part waits on p0-standby (no "
+                     "release, #555). Done: card to Verify, "
+                     "Priority P1, remove STATE/P0. "
                      "Plan: wiki/plans/p0-all-hands.md.")
         except RuntimeError as e:
             errs.append(f"P0 set but {e}")
@@ -3199,7 +3224,7 @@ var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
  if(one){r(nm+": stopped since "+one.since+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
- else if(b.idle){r(nm+": idle since "+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
+ else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
  if(P.length){var pc=el("div","cb pend");pc.appendChild(el("div","cr","Pending ("+P.length+"):"));P.forEach(function(x){pc.appendChild(el("div","cr","- "+x))});S.appendChild(pc)}attach();
  if(S.querySelector(".cb")){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){})}
 function cfold(){var S=$("cstat");if(!document.querySelector(".cb"))return;$("nowl").classList.toggle("open",S.classList.toggle("open"));S.setAttribute("aria-expanded",S.classList.contains("open"))}

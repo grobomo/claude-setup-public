@@ -20,7 +20,7 @@ The user wants "all hands on deck": tap once, everyone drops their card and work
    - The stop pass runs **before** the limits check, so it also runs when limits are high (stopping is cheap).
    - The P0 card itself: if worker-ok it is routed like any card (it sorts first by priority). A worker already on it is never stopped.
    - Each worker on any other card (not P0, not `p0-of-N`) and not released is stopped the #326 way: save-worker-wip, stop, free, and the card is moved back to Queued (`act("move", card, "Queued")`, which `free` does not do today).
-   - It hands out no new card except the P0 card and `p0-of-N` cards. A worker with STATE/P0-release/NAME gets normal cards.
+   - It hands out no new card except the P0 card and `p0-of-N` cards. A worker with STATE/P0-release/NAME gets normal cards. (Superseded by P0 v2 step 4 below: no release, #555.)
    - Review/fix runs and the green-PR merge for P0 and `p0-of-N` PRs keep going.
    - Remote workers: not saved today ("remote: not saved"); accepted for now, they are stopped like the rest and their card goes back to Queued.
    - A worker mid-push: save-worker-wip does a plain push afterwards, so it is safe.
@@ -98,5 +98,7 @@ Reviewed 2026-12-15 (fresh Plan subagent): two blockers fixed below (workers can
 6. **Manager guide.** P0_GUIDE: no release step; "drop all other work: reply to the user, review/merge P0 PRs, improve the P0 automation".
 
 Built (#556, PR C): step 5 as written, with these choices: split runs live in their own `splits` table (not `routes`), local workers only (worker-ctl keys runs by card), idle = verdict `no-cards` (steps 2/4 not needed), and after a run ends no new split starts in the same tick (the card list is stale).
+
+Built (#555, PR B): steps 2 and 4. The stop pass writes the notice and STATE/P0-grace/NAME `{card, started, until}` (until = now + P0_GRACE_S, env `ROUTE_P0_GRACE_S`); it stops the run on the first tick after `until`. `check()` treats a run that ends while its grace file matches (card + start time) as a P0 stop: Queued, no failure, no flag (also when the P0 ended meanwhile: the worker was told to stop). Stale grace files (run gone, PR opened) are swept each tick. Release files are ignored with a warning; fix/wake runs and the open-PR cap are P0-only while P0 is active (not pending); verdict `p0-standby` replaces `no-cards` during P0 (starved() ignores it; split runs pick standby workers); the app's idle line says "P0 standby" (fresh router heartbeat). The app still deletes old P0-release files at pick and end.
 
 PRs (in order; A done in #554: `worker-p0-notice.py`, setup-worker-account installs and checks it, the router writes it on a P0 stop and clears it in `free()`, before a launch, on P0 end/move/pending, when the worker's card is on the P0, and on --stop-all; markers in STATE/P0-notice/WORKER; the write is inert until PR B adds the 60 s wait): A = worker hook + setup-worker-account install/check + router writes/clears notices (inert until notices exist; workers re-set up before B, may need a gsu step). B = steps 2 and 4. C = step 5. D = step 6 + howto.
