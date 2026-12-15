@@ -23,6 +23,7 @@ Config (env, from ~/.config/claude-setup/security-digest.env):
 Exit: 0 posted, 1 post failed, 2 config error.
 """
 import collections, json, os, re, subprocess, sys, tempfile, time
+TAG = "[L4 security-digest]"  # #434: own speaker tag (board tag L4 security-digest)
 
 ACCEPTED = re.compile(r"^Accepted (\S+) for (\S+) from (\S+) port \d+")
 INVALID = re.compile(r"^Invalid user \S* ?from (\S+) port \d+")
@@ -166,7 +167,7 @@ def main():
     jctl, gh = os.environ.get("JOURNALCTL", "journalctl"), os.environ.get("GH", "gh")
     aus = os.environ.get("AUSEARCH", "/usr/sbin/ausearch")
     now = time.strftime("%Y-%m-%d %H:%M %Z")
-    body = (f"[claude] Security digest, 24 h to {now}\n\n"
+    body = (f"{TAG} Security digest, 24 h to {now}\n\n"
             + "\n".join(digest(entries(jctl), audit_hits(aus, "rootcmd"),
                              audit_hits(aus, "tokenread"))))
     r = subprocess.run([gh, "api", f"repos/{repo}/issues/{issue}/comments",

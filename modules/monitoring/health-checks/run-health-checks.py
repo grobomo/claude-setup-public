@@ -52,6 +52,8 @@ HEALTH_SYSTEMCTL, HEALTH_UNITS_DIR, HEALTH_RECHECK, SHIP_PROC_ROOT.
 Exit: 0 ok, 2 manifest errors (the valid lines still ran).
 """
 import fcntl, json, os, re, shlex, signal, subprocess, sys, time, zlib
+# #434: own speaker tag; board add writes it as the body prefix
+BOARD_AS = "L4 health-checks"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -233,19 +235,20 @@ def open_card(c, text, note="", fixed=False):
     base = shlex.split(cmd) if cmd else [os.path.join(ROOT, "tools", "board"), "add", status]
     if fixed:
         title = f"health: {c['name']} fixed by restart"
-        body = (f"[claude] Health check `{c['name']}` failed ({text}) and was "
+        body = (f"Health check `{c['name']}` failed ({text}) and was "
                 f"{note} (#245). No action needed.")
         labels = []
     else:
         title = f"P1 health: {c['name']} failing"
-        body = (f"[claude] Health check `{c['name']}` (every {c['every']}) failed:\n\n"
+        body = (f"Health check `{c['name']}` (every {c['every']}) failed:\n\n"
                 f"    {text}\n\n" + (note + ".\n\n" if note else "") +
                 "Opened by run-health-checks (#224). It is not "
                 "opened again until the check has passed once.")
         labels = ["--label", "P1"]
     try:
         r = subprocess.run(base + [title, body] + labels, capture_output=True,
-                           text=True, timeout=60, stdin=subprocess.DEVNULL)
+                           text=True, timeout=60, stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, BOARD_AS=BOARD_AS))
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"{c['name']}: card not opened ({e}); retry next run", file=sys.stderr)
         return False

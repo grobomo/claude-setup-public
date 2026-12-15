@@ -48,7 +48,7 @@ j sudo "pam_unix(sudo:auth): authentication failure; logname=alice uid=1000"
 j sshd-session "Server listening on 0.0.0.0 port 22."
 out=$($P); rc=$?
 check "1 exit 0, one comment to the digest issue" '[ $rc -eq 0 ] && [ -s "$BODY" ]'
-check "2 [claude] mark (the secretary ignores it)" 'head -c 16 "$BODY" | grep -q "body=\[claude\]"'
+check "2 [L4 security-digest] tag (#434; the secretary ignores it)" 'head -c 26 "$BODY" | grep -q "body=\[L4 security-digest\] "'
 check "3 logins: count 2, grouped by user+IP+method" 'grep -q "SSH logins: 2" "$BODY" && grep -q "alice from 198.51.100.7 (publickey) x2" "$BODY"'
 check "4 failed attempts: 5 from 2 IPs, top IP first" 'grep -q "Failed SSH attempts: 5 from 2 IPs" "$BODY" && grep -q "203.0.113.9: 4" "$BODY"'
 check "5 sudo commands listed, sudo auth failures counted" 'grep -q "/usr/bin/grubby --info ALL" "$BODY" && grep -q "sudo password failures: 1" "$BODY"'

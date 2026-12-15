@@ -26,6 +26,7 @@ NOW (tests), BOOT_TIME (tests; default btime from /proc/stat).
 import fcntl, json, os, subprocess, sys, time
 
 MARKER = "<!-- manager-session-alarm -->"
+TAG = "[L4 heartbeat]"  # #434: own speaker tag (board tag L4 heartbeat)
 GH = os.environ.get("GH", "gh")
 REPO = os.environ.get("HEARTBEAT_REPO", "")
 HOME = os.path.expanduser("~")
@@ -110,7 +111,7 @@ def close_alert(why):
         issue = api(f"repos/{REPO}/issues/{n}")
         if issue and issue.get("state") == "open":
             api(f"repos/{REPO}/issues/{n}/comments", "-X", "POST",
-                "-f", f"body={why} Closing.")
+                "-f", f"body={TAG} {why} Closing.")
             api(f"repos/{REPO}/issues/{n}", "-X", "PATCH", "-f", "state=closed")
             print(f"closed alert #{n}")
     drop(ALERT)  # only after the close worked: a gh error retries next tick

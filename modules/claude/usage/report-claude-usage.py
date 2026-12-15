@@ -19,6 +19,7 @@ Env: CLAUDE_PROJECTS, CLAUDE_USAGE_CSV, SECRETARY_DB, USAGE_ALERT_STATE, GH, TZ.
 Exit: 0 ok, 1 alert post failed, 2 usage.
 """
 import calendar, collections, glob, json, os, sqlite3, statistics, subprocess, sys, time
+TAG = "[L4 usage]"  # #434: own speaker tag (board tag L4 usage)
 
 PROJ = os.environ.get("CLAUDE_PROJECTS", os.path.expanduser("~/.claude/projects"))
 CSV = os.environ.get("CLAUDE_USAGE_CSV",
@@ -203,7 +204,7 @@ def alert(target, last):
         return 0
     repo, _, num = target.partition("#")
     when = time.strftime("%a %H:%M %Z", time.localtime(int(resets))) if resets.isdigit() else "?"
-    body = (f"[claude] Usage alert: weekly limit at {wk:.0f}% (passed {hit[-1]}%).\n"
+    body = (f"{TAG} Usage alert: weekly limit at {wk:.0f}% (passed {hit[-1]}%).\n"
             f"Resets {when}. I slow down: routine work waits.")
     r = subprocess.run([os.environ.get("GH", "gh"), "api", f"repos/{repo}/issues/{num}/comments",
                         "-f", "body=" + body], capture_output=True, text=True, timeout=60)

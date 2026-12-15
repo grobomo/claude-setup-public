@@ -51,7 +51,7 @@ add "Invalid user bob from 203.0.113.9 port 4000"
 add "Failed password for invalid user bob from 203.0.113.9 port 4000 ssh2"
 add "Accepted publickey for alice from 198.51.100.7 port 5000 ssh2: ED25519 SHA256:abcdefghijk"
 out=$($P); rc=$?
-check "2 one accepted key login: one comment, details, @owner, [claude] mark" '[ $rc -eq 0 ] && [ "$(wc -l < "$POSTS")" = 1 ] && grep -q "repos/o/priv/issues/3/comments" "$POSTS" && grep -q "alice" "$POSTS" && grep -q "198.51.100.7" "$POSTS" && grep -q "publickey" "$POSTS" && grep -q "@o" "$POSTS" && grep -q "body=\[claude\]" "$POSTS"'
+check "2 one accepted key login: one comment, details, @owner, [L4 ssh-login-alert] tag (#434)" '[ $rc -eq 0 ] && [ "$(wc -l < "$POSTS")" = 1 ] && grep -q "repos/o/priv/issues/3/comments" "$POSTS" && grep -q "alice" "$POSTS" && grep -q "198.51.100.7" "$POSTS" && grep -q "publickey" "$POSTS" && grep -q "@o" "$POSTS" && grep -q "body=\[L4 ssh-login-alert\] " "$POSTS"'
 check "3 failed and invalid attempts are not posted" '! grep -q "bob" "$POSTS"'
 check "4 cursor moved to the last line read" '[ "$(cat "$STATE")" = c4 ]'
 out=$($P); rc=$?

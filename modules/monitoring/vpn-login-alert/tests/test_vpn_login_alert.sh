@@ -29,7 +29,7 @@ out=$($P); rc=$?
 check "2 nothing new: no post" '[ $rc -eq 0 ] && [ "$(posts)" = 0 ]'
 snap $((now-60)) 0
 out=$($P); rc=$?
-check "3 back after 2 h: one post, name, @owner, mark" '[ $rc -eq 0 ] && [ "$(posts)" = 1 ] && grep -q "phone1" "$POSTS" && grep -q "back after 2.0 h" "$POSTS" && grep -q "@o " "$POSTS" && grep -q "body=\[claude\]" "$POSTS" && grep -q "issues/3/comments" "$POSTS"'
+check "3 back after 2 h: one post, name, @owner, [L4 vpn-login-alert] tag (#434)" '[ $rc -eq 0 ] && [ "$(posts)" = 1 ] && grep -q "phone1" "$POSTS" && grep -q "back after 2.0 h" "$POSTS" && grep -q "@o " "$POSTS" && grep -q "body=\[L4 vpn-login-alert\] " "$POSTS" && grep -q "issues/3/comments" "$POSTS"'
 snap $((now-10)) 0
 out=$($P)
 check "4 next handshake 50 s later: no post" '[ "$(posts)" = 1 ]'
@@ -61,7 +61,7 @@ chmod +x "$T/say"
 export SAID=$T/said FSAYFAIL=$T/sayfail
 snap $((now+40000)) $((now+9000))
 out=$(SAY=$T/say $P); rc=$?
-check "15 SAY set: outbox gets it, gh not used" '[ $rc -eq 0 ] && [ "$(posts)" = 4 ] && grep -q "^say o/priv#3 \[claude\] @o 1 VPN login" "$SAID" && grep -q "$((now+40000))" "$STATE"'
+check "15 SAY set: outbox gets it as [L4 vpn-login-alert], gh not used (#434)" '[ $rc -eq 0 ] && [ "$(posts)" = 4 ] && grep -q "^say --as L4 vpn-login-alert o/priv#3 \[L4 vpn-login-alert\] @o 1 VPN login" "$SAID" && grep -q "$((now+40000))" "$STATE"'
 snap $((now+60000)) $((now+9000))
 touch "$FSAYFAIL"; out=$(SAY=$T/say $P 2>&1); rc=$?
 check "16 outbox fails: exit 1, state not moved" '[ $rc -eq 1 ] && ! grep -q "$((now+60000))" "$STATE"'

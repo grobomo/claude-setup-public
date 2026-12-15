@@ -383,6 +383,18 @@ check "55b tag L4 router: [L4 router]" '[ "$out" = "[L4 router]" ]'
 bad=0; for w in "L5 x" "L2 Up" "L2 a;b" "l2 x" "L2 "; do read -ra a <<<"$w"; $B tag "${a[@]}" >/dev/null 2>&1; [ $? -eq 2 ] || bad=1; done
 $B tag L2 "a b" >/dev/null 2>&1; [ $? -eq 2 ] || bad=1
 check "55c tag with a bad level or service: rc 2" '[ $bad = 0 ]'
+# #434: monitoring scripts post as [L4 MODULE], never [claude]; each
+# TAG must be what `board tag L4 MODULE` prints (readers accept it)
+M=$(cd "$(dirname "$0")/.." && pwd)/modules
+bad=""
+for f in monitoring/ssh-login-alert/post-ssh-logins.py monitoring/vpn-login-alert/post-vpn-logins.py monitoring/security-digest/post-security-digest.py monitoring/token-inventory/check-token-inventory.py monitoring/heartbeat/check-heartbeat.py monitoring/heartbeat/check-manager-session.py claude/usage/report-claude-usage.py; do
+  m=$(basename "$(dirname "$f")")
+  [ "$(sed -n 's/^TAG = "\(.*\)".*/\1/p' "$M/$f")" = "$($B tag L4 "$m")" ] || bad="$bad $f"
+  ! grep -q '\[claude\]' "$M/$f" || bad="$bad $f:[claude]"
+done
+h=$M/monitoring/health-checks/run-health-checks.py
+grep -qx 'BOARD_AS = "L4 health-checks"' "$h" && ! grep -q '\[claude\]' "$h" || bad="$bad $h"
+check "55d monitoring scripts post as [L4 MODULE] (#434)" '[ -z "$bad" ]'
 out=$($B add Queued "t" --label 2>&1); rc=$?
 check "49 add --label without a value: usage, no issue" '[ $rc -ne 0 ] && ! calls | grep "^issue create" | tail -1 | grep -q -- "--title t "'
 # #347: snapshot keeps the worker-ok tag through add and moves

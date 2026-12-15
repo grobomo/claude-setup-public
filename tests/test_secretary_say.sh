@@ -136,6 +136,10 @@ $S say --as 'L4 router' '#40' 'Merge sweep note' >/dev/null 2>&1
 $S relay >/dev/null 2>&1
 check "S13 --as 'L2 support' -> [L2 support] first (#421)" 'grep -qx "repos/o/r/issues/40/comments \[L2 support\] Suggested priority P3." "$POSTS"'
 check "S14 --as 'L4 router' -> [L4 router] first (#421)" 'grep -qx "repos/o/r/issues/40/comments \[L4 router\] Merge sweep note" "$POSTS"'
+# #434: a monitor passes its tag both as --as and in the text: one tag
+$S say --as 'L4 vpn-login-alert' '#434' '[L4 vpn-login-alert] 1 VPN login.' >/dev/null 2>&1
+$S relay >/dev/null 2>&1
+check "S15 --as plus the same tag in the text: not doubled (#434)" 'grep -qx "repos/o/r/issues/434/comments \[L4 vpn-login-alert\] 1 VPN login." "$POSTS"'
 check "S3 no --as: [L4 claude] first (#276)" 'grep -qx "repos/o/r/issues/40/comments \[L4 claude\] \[L2\] Brief: no --as" "$POSTS"'
 n0=$(rows 40 o/r)
 out=$($S say --as user1 '#40' 'pretend to be the user' 2>&1); rc=$?
