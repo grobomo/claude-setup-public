@@ -65,15 +65,15 @@ printf '%s\n' '#!/bin/sh' "echo 'raw screen: clean'" \
 chmod +x "$T/lookup"; export LOOKUP_BIN=$T/lookup
 # #238: names fail closed; the browser is a named device
 export COMMS_PEOPLE=127.0.0.1=user1 WG_PEOPLE_FILE=$T/no-wg
-# #282: Focus uses the REAL tools/secretary on a throwaway queue (not
+# #384: P0 uses the REAL tools/secretary on a throwaway queue (not
 # the app's feed DB above), with an older item already waiting.
-cat > "$T/focus-sec" <<X
+cat > "$T/p0-sec" <<X
 #!/bin/sh
 SECRETARY_DB=$T/queue.db REPO=o/r BOARD_CMD=/bin/true GH=/bin/false exec "$H/../../../tools/secretary" "\$@"
 X
-chmod +x "$T/focus-sec"; export FOCUS_SEC=$T/focus-sec
-"$FOCUS_SEC" add-local chat "older chat" "queued before the tap" >/dev/null
-export BIND=127.0.0.1 PORT=$TP CLAUDE_BIN=/bin/false SECRETARY=$FOCUS_SEC
+chmod +x "$T/p0-sec"; export P0_SEC=$T/p0-sec
+"$P0_SEC" add-local chat "older chat" "queued before the tap" >/dev/null
+export BIND=127.0.0.1 PORT=$TP CLAUDE_BIN=/bin/false SECRETARY=$P0_SEC
 python3 -I "$H/../serve-comms-app.py" > "$T/log" 2>&1 & PID=$!
 for _ in $(seq 20); do curl -s -o /dev/null "http://127.0.0.1:$TP/" && break; sleep 0.3; done
 python3 -I "$H/take-screenshots.py" "http://127.0.0.1:$TP" "$OUT"; rc=$?

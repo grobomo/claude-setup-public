@@ -49,6 +49,13 @@ The user wants "all hands on deck": tap once, everyone drops their card and work
 - Stale check needs an update time: `tools/board cards-json` now also emits `updated` (the project item's `updatedAt`). The check uses the newest of that over the P0 card and its sub-issues, and the `when` field of STATE/P0 (epoch or ISO). Limit: project item `updatedAt` may not move on a plain comment. One flag (kind `p0-stale`), once per P0 (marker file STATE/P0-stale).
 - Resume looks up the branch with `gh api .../matching-refs/heads/WORKER/CARD-` (same worker only, first by name, plain names only); a failed lookup means a fresh start.
 
+### Step 3 as built (#384)
+
+- The P0 button sits after Stop all, not before: browser tests click the first `#stopbar button` as Stop all, and the right edge is the easier thumb reach for the non-destructive button.
+- The red bar is inside the sticky title row (`h1`), so it stays on screen while scrolling; the title height is re-measured by a ResizeObserver so the links and search bar stick under it. The same bar shows the pick prompt and Cancel.
+- To move P0 to another card: End, then pick again (the button only offers End while P0 is set). The server still replaces an old P0 if one is picked some other way.
+- Split: the `focus` kind stays in tools/secretary for now (its #427 ack and tests, and any focus item still queued). Removing it is a small follow-up PR.
+
 ## Decided open points
 
 - Workers drop their card at once; the WIP is saved and the next run resumes it (step 1).
