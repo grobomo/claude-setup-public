@@ -218,6 +218,7 @@ REVIEW_GAP = 3600  # automatic review tries per card (step 3b)
 # short. 5 min lets CI start; the cost stays capped: one review per push,
 # and such pushes follow a "changes" verdict or a (capped) fix run.
 REVIEW_GAP_FIX = 300
+REVIEW_TRIES = 2  # runs per head while rc is 3 (#588)
 LIMIT_FRESH = 3600  # older limit rows are ignored
 PENDING_S = 120  # a remote start with no answer: wait this long for it to show
 SSH_DEFAULT = ("ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15"
@@ -503,6 +504,8 @@ def db():
               " at INTEGER, rc INTEGER, verdict TEXT, PRIMARY KEY(pr, head))")
     if "posted_at" not in [r[1] for r in c.execute("PRAGMA table_info(reviews)")]:
         c.execute("ALTER TABLE reviews ADD COLUMN posted_at INTEGER")  # #432
+    if "tries" not in [r[1] for r in c.execute("PRAGMA table_info(reviews)")]:
+        c.execute("ALTER TABLE reviews ADD COLUMN tries INTEGER DEFAULT 0")  # #588
     # #312: since when a worker PR waits for the manager's review
     c.execute("CREATE TABLE IF NOT EXISTS waits(pr TEXT PRIMARY KEY, since INTEGER)")
     # #437: last wake run per card (a finished step handed to its worker)
@@ -1374,14 +1377,27 @@ class Router:
         url, head, num = p["url"], p.get("head") or "", p.get("number")
         if env("ROUTE_REVIEW") == "off" or not head or not str(num).isdigit():
             return
-        done = self.c.execute("SELECT rc, verdict, posted_at FROM reviews WHERE pr=? AND head=?",
-                              (url, head)).fetchone()
-        if done and done[0] in (0, 3):
+        done = self.c.execute("SELECT rc, verdict, posted_at, at, tries FROM reviews"
+                              " WHERE pr=? AND head=?", (url, head)).fetchone()
+        tries = 0
+        retry3 = False
+        if done and done[0] == 3 and (done[4] or 1) < REVIEW_TRIES:
+            # #588: rc 3 (model output failed validation) is often a
+            # one-off; retry after a short gap, up to REVIEW_TRIES runs.
+            tries, retry3 = done[4] or 1, True
+            if now - done[3] < REVIEW_GAP_FIX:
+                return
+        elif done and done[0] in (0, 3):
             if done[0] == 0 and done[1] == "changes" and done[2] is None:
                 self.post_review(card, url, head, num, now)  # an earlier post failed
+            if done[0] == 3:
+                print(f"#{card}: auto-review PR {num} gave up after {done[4] or 1} runs"
+                      " (rc 3); review by hand")  # #588
             return
         last = self.c.execute("SELECT max(at) FROM reviews WHERE card=?", (card,)).fetchone()[0]
         gap = REVIEW_GAP_FIX if self.answers_ask(url, head) else REVIEW_GAP
+        if retry3:
+            last = None
         if last and now - last < gap:
             if gap == REVIEW_GAP_FIX:
                 print(f"#{card}: auto-review waits ({REVIEW_GAP_FIX // 60} min after a fix push)")
@@ -1398,8 +1414,8 @@ class Router:
         cmd = env("ROUTE_REVIEW_CMD", os.path.join(HERE, "review-worker-pr"))
         # Row first (rc 2 = retry): if the wake timeout kills me mid-
         # review, the next tick waits an hour instead of starting again.
-        self.c.execute("INSERT OR REPLACE INTO reviews(pr, head, card, at, rc, verdict)"
-                       " VALUES(?,?,?,?,?,?)", (url, head, card, now, 2, ""))
+        self.c.execute("INSERT OR REPLACE INTO reviews(pr, head, card, at, rc, verdict, tries)"
+                       " VALUES(?,?,?,?,?,?,?)", (url, head, card, now, 2, "", tries))
         try:
             r = subprocess.run(shlex.split(cmd) + [str(num)], capture_output=True,
                                text=True, timeout=900)
@@ -1408,8 +1424,8 @@ class Router:
             rc, out = 2, ""
         m = re.search(r"^verdict: ([a-z-]+)$", out, re.M)
         verdict = m.group(1) if m and rc == 0 else ""
-        self.c.execute("INSERT OR REPLACE INTO reviews(pr, head, card, at, rc, verdict)"
-                       " VALUES(?,?,?,?,?,?)", (url, head, card, now, rc, verdict))
+        self.c.execute("INSERT OR REPLACE INTO reviews(pr, head, card, at, rc, verdict, tries)"
+                       " VALUES(?,?,?,?,?,?,?)", (url, head, card, now, rc, verdict, tries + 1))
         print(f"#{card}: auto-review PR {num} rc={rc} {verdict or '(none)'}")
         if rc == 0 and verdict == "changes":
             self.post_review(card, url, head, num, now)

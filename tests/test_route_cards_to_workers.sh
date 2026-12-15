@@ -495,8 +495,14 @@ review ""; echo 2 >"$T/review.rc"; r; : >"$T/log"
 chk "V4 rc 2: kept as a retry" '[ "$(rv)" = "u12:h1:2:" ]'
 rm -f "$T/review.rc"; rvage; r
 chk "V4 rc 2 retried after 1 h" '[[ $LOG == *"review 12"* ]] && [ "$(rv)" = "u12:h1:0:changes" ]'
-review ""; echo 3 >"$T/review.rc"; r; : >"$T/log"; rvage; r
-chk "V5 rc 3 (refused): not retried" '[[ $LOG != *review* ]] && [ "$(rv)" = "u12:h1:3:" ]'
+review ""; echo 3 >"$T/review.rc"; r; : >"$T/log"; rvage5; r
+chk "V5 rc 3 (bad output): retried once after 5 min (#588)" '[[ $LOG == *"review 12"* ]] && [ "$(rv)" = "u12:h1:3:" ]'
+: >"$T/log"; rvage; r
+chk "V5 rc 3 twice: final, not retried, says so" '[[ $LOG != *review* ]] && [[ $OUT == *"gave up after 2 runs"* ]] && [ "$(rv)" = "u12:h1:3:" ]'
+review ""; echo 3 >"$T/review.rc"; r; : >"$T/log"; r
+chk "V5 rc 3 retry waits 5 min" '[[ $LOG != *review* ]]'
+rm -f "$T/review.rc"; rvage5; r
+chk "V5 rc 3 then ok: verdict kept (#588 PR 369 case)" '[ "$(rv)" = "u12:h1:0:changes" ]'
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; pr5 OPEN h1 ""; echo "$(date +%s),95,10" >"$T/limits.csv"; : >"$T/log"; r
 chk "V6 limits high: no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
