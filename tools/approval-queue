@@ -8,9 +8,12 @@
   approval-queue verify PLAN HASH      exit 1 if the plan changed since the ask
   approval-queue ask PLAN              the text of the single ask (stdout)
   approval-queue post PLAN ISSUE       post that ask on the "Approval queue" issue
+  approval-queue audit RUNID           same, from the gsu run's own dir
+                                       $SUDO_LOG_DIR/RUNID/{plan.md,run.log}
   approval-queue audit PLAN RUNLOG     one result per card: ok | FAILED |
                                        unknown (stopped inside) | not run
-  approval-queue after PLAN RUNLOG     ok cards back to Queued; failed cards
+  approval-queue after RUNID | PLAN RUNLOG
+                                       ok cards back to Queued; failed cards
                                        get the failing output (board, secretary)
   approval-queue count [N ...]         how many cards the next plan would hold
   approval-queue queue-ask [--run URL] ONE ask on the "Approval queue" issue for
@@ -108,6 +111,9 @@ QUEUE_TITLE = "Approval queue"
 QMARK = "queue-ask:"
 PLAIN = re.compile(r"[A-Za-z0-9._/=:@,+-]+")
 RESULT = "QUEUE-RESULT"
+SUDO_LOG_DIR = (TESTING and os.environ.get("SUDO_LOG_DIR")) or \
+    "/var/log/claude-sudo-window"
+RUNID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def die(msg, code=1):
@@ -374,12 +380,39 @@ def steps_of(log):
     return out
 
 
-def results(plan, runlog):
+def undent(log):
+    """An indented copy of run.log (a markdown code block) has every line
+    indented, so no step header matches (#587: all cards "not run").
+    If no header starts at column 0 but one is indented, strip that indent
+    from every line. A raw log is returned unchanged, so a step's own
+    output can never trigger this."""
+    hdr = r"== step \d+ \("
+    if re.search(r"^" + hdr, log, re.M):
+        return log
+    m = re.search(r"^([ \t]+)" + hdr, log, re.M)
+    if not m:
+        return log
+    ind = m.group(1)
+    return "\n".join(l[len(ind):] if l.startswith(ind) else l
+                     for l in log.split("\n"))
+
+
+def inputs(args):
+    """(plan path, run.log text) from RUNID alone or from PLAN RUNLOG."""
+    if len(args) == 1:
+        if not RUNID.match(args[0]):
+            die("RUNID: letters, digits, . _ - only", 2)
+        d = os.path.join(SUDO_LOG_DIR, args[0])
+        args = [os.path.join(d, "plan.md"), os.path.join(d, "run.log")]
+    return args[0], undent(read(args[1]))
+
+
+def results(plan, log):
     """{card: ok|FAILED|unknown|not run}. A result counts only as gsu's own
     step header ("== step N (gsu-if-ok): echo QUEUE-RESULT N ok") that
     is closed by "== step N exit 0": step output cannot forge it."""
-    done = steps_of(read(runlog))
-    started = check_blocks(plan, read(runlog))
+    done = steps_of(log)
+    started = check_blocks(plan, log)
     res = {}
     for n in plan_cards(plan):
         # a gate that started but left no result = gsu was stopped
@@ -590,15 +623,17 @@ def main(a):
             rc = run(SECRETARY, "say", "--as", "claude", f"#{rest[1].lstrip('#')}", "-F", tmp)
             os.unlink(tmp)
             return rc
-    elif cmd == "audit" and len(rest) == 2:
-        plan = read(rest[0])
+    elif cmd == "audit" and len(rest) in (1, 2):
+        pp, log = inputs(rest)
+        plan = read(pp)
         t = titles(plan)
-        for n, r in results(plan, rest[1]).items():
+        for n, r in results(plan, log).items():
             print(f"#{n} {r}  {t[n]}")
-    elif cmd == "after" and len(rest) == 2:
-        plan, log = read(rest[0]), read(rest[1])
+    elif cmd == "after" and len(rest) in (1, 2):
+        pp, log = inputs(rest)
+        plan = read(pp)
         blocks = check_blocks(plan, log)
-        for n, r in results(plan, rest[1]).items():
+        for n, r in results(plan, log).items():
             if r == "ok":
                 run(BOARD, "move", str(n), "Queued")
                 run(SECRETARY, "say", "--no-ask", f"#{n}",

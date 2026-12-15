@@ -222,4 +222,18 @@ rm -rf "$ER/var/log/claude-selinux"; mkdir -p "$ER/var/log" "$T/elsewhere"; ln -
 out=$(ex 2026-12-01 "$gr" 2>&1); t "36 export refuses a symlinked output dir" '[ $? -eq 1 ] && [[ $out == *symlink* ]] && [ -z "$(ls -A "$T/elsewhere")" ]'
 out=$(AUSEARCH=$T/bin/ausearch sh "$E" 2026-12-01 "$gr" 2>&1); t "37 export: not root and no ROOT = refused" '[ $? -eq 1 ] && [[ $out == *"run as root"* ]]'
 
+# --- #587 audit finds the raw run.log (RUNID form, indented copy) ---
+export SUDO_LOG_DIR=$T/sudolog
+mkdir -p "$SUDO_LOG_DIR/20261215-050636"
+cp "$T/plan.md" "$SUDO_LOG_DIR/20261215-050636/plan.md"
+cp "$T/run/run.log" "$SUDO_LOG_DIR/20261215-050636/run.log"
+raw=$($Q audit "$T/plan.md" "$T/run/run.log")
+out=$($Q audit 20261215-050636 2>&1); t "38 audit RUNID = audit PLAN RUNLOG" '[ "$out" = "$raw" ] && [[ $out == *"#11 FAILED"* ]]'
+sed "s/^/    /" "$T/run/run.log" > "$T/indented.log"
+out=$($Q audit "$T/plan.md" "$T/indented.log" 2>&1); t "39 indented copy gives the same result as the raw log" '[ "$out" = "$raw" ]'
+out=$($Q audit ../x 2>&1); t "40 RUNID with a slash is refused (exit 2)" '[ $? -eq 2 ]'
+out=$($Q audit 20990101-000000 2>&1); t "41 unknown RUNID fails, no result" '[ $? -ne 0 ] && [[ $out != *"not run"* ]]'
+: > "$T/calls"; $Q after 20261215-050636 >/dev/null
+t "42 after RUNID moves ok cards to Queued" 'grep -q "^board move 10 Queued" "$T/calls" && grep -q "^board move 12 Queued" "$T/calls" && ! grep -q "move 11" "$T/calls"'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
