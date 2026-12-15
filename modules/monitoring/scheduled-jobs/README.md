@@ -21,6 +21,13 @@ every 2min
   claude-wake                  ok
     last Sat 05:22  next Sat 05:24
 
+every 1min
+  run-health-checks            ok
+    last Sat 05:22  next Sat 05:23
+    checks (9):
+     disk-memory           15m :10
+     vpn-snapshot           1h :59
+
 daily 00:00
   logrotate (sys)              ok
     last Sat 00:54  next Sun 00:58
@@ -58,6 +65,17 @@ daily 00:00
     whose read hit the cap: 20000
     records or 8 s; the oldest
     are dropped).
+  - `checks`, `checks_error` (#536),
+    on the run-health-checks job
+    only: each health check
+    `{name, every, slot, at}` from
+    `run-health-checks.py --list`;
+    `at` is the local minute (":10")
+    or "slot N". The text view lists
+    them under that row. If --list
+    fails, `checks` is empty and
+    `checks_error` says why; the
+    rest of the view is unchanged.
 - `--from EPOCH` (with `--json`):
   expand from that time.
 - `--check-repo DIR`: also lists repo `*.timer` files that
@@ -82,6 +100,13 @@ system jobs, never-run jobs, 38 columns, the repo check, and
 errors. Mutants caught: no failed-first sort, repeated
 `TimersMonotonic=` lines not joined, system timers skipped,
 installed timers reported missing, installer not preferred.
+
+Health checks row (#536) uses a fake runner (`HEALTH_RUNNER`):
+checks listed under the row in 38 columns, JSON keys on that
+job only, --list failing / crashing midway / missing / rc 2,
+local minute at +05:30, no runner call without the timer.
+Mutants caught: wrong scope, rc 1 taken as ok, offset ignored,
+no name cut, rc 2 warning dropped, add_checks not called.
 
 Journal history (#237 step 3) uses a fake `journalctl` and
 `systemd-analyze`: past runs, failed result, gap found,

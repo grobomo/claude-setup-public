@@ -66,7 +66,8 @@ esac
 exit 0
 """)
 os.chmod(fake, 0o755)
-env = dict(os.environ, SYSTEMCTL=fake)
+env = dict(os.environ, SYSTEMCTL=fake,
+           HEALTH_RUNNER=os.path.join(t, "hc", "runner.py"))
 
 def run(*a):
     r = subprocess.run([sys.executable, "-I", S, *a], env=env,
@@ -363,6 +364,93 @@ os.remove(fj)
 rc, j, by, _ = hist_run()
 check("no journalctl: rc 0, no history keys",
       rc == 0 and "history" not in by[("user", "hr")])
+# #536: run-health-checks row lists its checks from --list (fixture).
+hc = os.path.join(t, "hc")
+os.makedirs(hc)
+runner = os.path.join(hc, "runner.py")
+open(runner, "w").write(f"""import os, sys
+open({hc!r} + "/called", "a").write(" ".join(sys.argv[1:]) + "\\n")
+m = open({hc!r} + "/mode").read().strip()
+if m == "ok" or m == "bad-line":
+    print("disk-memory      every 15m  slot  10  card  fix -")
+    print("a-very-long-check-name-here every 3h slot 2 log fix -")
+    print("odd              every 7m   slot   4  card  fix -")
+if m == "bad-line":
+    print("checks.conf line 9: bad EVERY (skipped)", file=sys.stderr)
+    sys.exit(2)
+if m == "partial":  # crashes after one line
+    print("disk-memory      every 15m  slot  10  card  fix -")
+    sys.exit(1)
+if m == "fail":
+    print("Traceback ...", file=sys.stderr)
+    print("NameError: boom", file=sys.stderr)
+    sys.exit(1)
+""")
+hjson = [dict(unit="run-health-checks.timer",
+              activates="run-health-checks.service",
+              last=US, next=US + 60e6),
+         dict(unit="wake.timer", activates="wake.service",
+              last=US, next=US)]
+hshow = ("Id=run-health-checks.timer\nTimersCalendar={ OnCalendar="
+         "*-*-* *:*:00 ; next_elapse=x }\n\nId=wake.timer\n"
+         "TimersMonotonic={ OnUnitActiveUSec=2min ; next_elapse=1 }\n")
+hdir = os.path.join(t, "hsys")
+os.makedirs(hdir)
+for n, v in (("user.json", json.dumps(hjson)),
+             ("system.json", "[]"), ("show", hshow)):
+    open(os.path.join(hdir, n), "w").write(v)
+hfake = os.path.join(hdir, "systemctl")
+open(hfake, "w").write(open(fake).read().replace(t + "/", hdir + "/"))
+os.chmod(hfake, 0o755)
+
+def hrun(mode, *a, runner=runner, tz="UTC"):
+    open(os.path.join(hc, "mode"), "w").write(mode)
+    e = dict(env, SYSTEMCTL=hfake, HEALTH_RUNNER=runner, TZ=tz)
+    r = subprocess.run([sys.executable, "-I", S, *a], env=e,
+                       capture_output=True, text=True)
+    return r.returncode, r.stdout
+
+rc, out = hrun("ok")
+check("HC1 health row: checks listed under it, 38 cols",
+      rc == 0 and "  run-health-checks            ok\n" in out
+      and "    checks (3):\n     disk-memory           15m :10\n"
+      in out and "     a-very-long-check-na   3h :02\n" in out
+      and "     odd                    7m slot 4\n" in out
+      and max(map(len, out.splitlines())) <= 38)
+check("HC2 health row: other jobs still listed",
+      "every 2min\n  wake " in out)
+rc, out = hrun("ok", "--json")
+hj = {x["job"]: x for x in json.loads(out)["jobs"]}
+check("HC3 json: checks on the health job only",
+      hj["run-health-checks"]["checks"][0] == {
+          "name": "disk-memory", "every": "15m", "slot": 10,
+          "at": ":10"}
+      and hj["run-health-checks"]["checks_error"] == ""
+      and "checks" not in hj["wake"])
+rc, out = hrun("fail")
+check("HC4 --list fails: row says so, rest renders, rc 0",
+      rc == 0 and "    ! --list failed (rc 1) NameError:" in out
+      and "checks (" not in out and "  wake " in out
+      and max(map(len, out.splitlines())) <= 38)
+rc, out = hrun("partial")
+check("HC9 --list crashes after some lines: error, no list",
+      "    ! --list failed (rc 1)" in out and "checks (" not in out)
+rc, out = hrun("bad-line")
+check("HC5 --list rc 2: valid checks shown plus a warning",
+      rc == 0 and "checks (3):" in out
+      and "    ! checks.conf has bad lines (see" in out)
+rc, out = hrun("ok", runner=os.path.join(hc, "gone.py"))
+check("HC6 runner missing: row says so, rest renders",
+      rc == 0 and "    ! --list failed (rc 2)" in out
+      and "  wake " in out)
+rc, out = hrun("ok", tz="Asia/Kolkata")  # UTC+05:30, no DST
+check("HC8 minute is local: slot 2 of 3h -> :32 at +05:30",
+      "   3h :32\n" in out and "  15m :10\n" in out)
+os.remove(os.path.join(hc, "called"))
+open(os.path.join(hc, "mode"), "w").write("ok")
+run()
+check("HC7 no health timer: --list not run",
+      not os.path.exists(os.path.join(hc, "called")))
 # #225: the schedule page shows Description= as the why line,
 # so every unit the repo writes needs a real one.
 top = os.path.join(d, "..", "..")

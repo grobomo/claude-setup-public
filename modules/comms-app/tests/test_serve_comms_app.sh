@@ -40,7 +40,7 @@ cat > "$T/sched.py" <<'C'
 import json, os
 open(os.environ["SCHED_CALLS"], "a").write("x\n")
 j = lambda n, p, s, f, r="success": dict(job=n, scope="user", period=p, secs=s, last=0, next=1797074880000000, result=r, failed=f, module="modules/m")
-print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), dict(j("<b>x", "daily 07:00", 86400, False), why="Back up <cfg>")], "missing": ["ghost.timer"]}))
+print(json.dumps({"jobs": [j("broke", "every 1min", 60, True, "exit-code"), dict(j("<b>x", "daily 07:00", 86400, False), why="Back up <cfg>"), dict(j("run-health-checks", "every 1min", 60, False), checks=[dict(name="<d>", every="15m", slot=10, at=":10")], checks_error="bad <x>")], "missing": ["ghost.timer"]}))
 C
 export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 # shellcheck source=/dev/null  # CI runs shellcheck without -x
@@ -755,6 +755,7 @@ check "SC3 schedule: repo timers not installed listed" 'grep -q "<h2>In repo, no
 check "SC4 schedule: strict CSP, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sch" && ! grep -qi "<script>\|style=" "$T/sched"'
 check "SC6 schedule: why line, escaped; none when empty (#225)" 'grep -q "<span class=\"why\">Back up &lt;cfg&gt;</span>" "$T/sched" && [ "$(grep -o "class=\"why\"" "$T/sched" | wc -l)" = 1 ]'
 check "SC7 help.js applies the saved text size on every page (#225)" 'curl -s $U/help.js | grep -q "getItem(\"textsize\");if(Z)B.style.fontSize=Z+\"px\""'
+check "SC8 schedule: health checks under their row, escaped (#536)" 'grep -q "<b>run-health-checks</b> success <small>modules/m</small><br>last -, next [^<]*<br><small>- &lt;d&gt; every 15m at :10</small><br><span class=\"serr\">checks: bad &lt;x&gt;</span></li>" "$T/sched"'
 check "SC5 schedule: 2 loads, 1 script run (30 s cache)" '[ "$(wc -l < "$T/sched_calls")" = 1 ]'
 # #237: calendar views. Fixed clock, TZ pinned, so slots are known.
 sc() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
