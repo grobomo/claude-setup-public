@@ -4,4 +4,10 @@ The first design cut 3-hour rows by adding 3 real hours to the start. Fine in a 
 
 Rule: a window start must survive being rounded down again (floor(floor(x)) == floor(x)), because the page rounds every `from=` it receives. Test it per view, in a DST zone, on the DST dates, and also assert the edges are on the grid; a test that only checks "windows tile" passes for a wrong grid (the mutation check showed that).
 
-Check: `bash modules/comms-app/tests/test_serve_comms_app.sh | grep CA1[2-4]`.
+Check:
+
+```
+T=modules/comms-app/tests
+bash $T/test_serve_comms_app.sh >o
+grep 'CA1[2-4]' o
+```
