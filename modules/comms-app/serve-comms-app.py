@@ -2018,6 +2018,8 @@ def status_blocks():
     So is a worker whose card cannot be a Now card on the page (not an
     open issue in the list: closed, a PR; #463 part 2), so every busy
     worker block has a Now card in its color. Text up to 300 chars (the page expands on tap).
+    #614: a worker named in the router heartbeat but without a readable
+    status file gets an idle block ("idle since ?"), never no row.
     #555: an idle block whose worker the router calls "p0-standby" (P0
     active, no P0 part free for it) has "standby": true.
     Unreadable files skipped."""
@@ -2053,6 +2055,7 @@ def status_blocks():
                 task[name] = (ktime, kt)
     now, out, cols, mgr = time.time(), [], None, manager_name()
     sb = standby_names(now)
+    gone = [w for w in known_workers() if w not in step]  # #614
     for name in order:
         t, text = step[name]
         at = time.strftime("%H:%M", time.localtime(t))  # #313: last activity
@@ -2075,7 +2078,22 @@ def status_blocks():
         else:
             out.append({"name": name, "task": tk,
                         "step": text, "idle": "", "at": at, "standby": False})
+    for w in gone:  # #614: no readable status file: still show the row
+        out.append({"name": w, "task": "", "step": "", "idle": "?", "at": "",
+                    "standby": w in sb})
     return out
+
+
+def known_workers():
+    """#614: worker names in the router heartbeat (any age: names only).
+    A worker whose status file is missing or unreadable (home dir
+    mode, wiped state) had no row at all (#612: only Manager shown).
+    Empty on any error."""
+    try:
+        with open(os.path.join(STATE, "router-heartbeat.json"), encoding="utf-8") as f:
+            return [str(w)[:20] for w in json.load(f)["workers"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
 
 
 def standby_names(now):

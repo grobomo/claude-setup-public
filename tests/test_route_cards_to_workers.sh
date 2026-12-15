@@ -161,6 +161,7 @@ chk "A7 only Queued+open cards" '[[ $OUT == *"no worker-ok card"* ]] && [ -z "$L
 
 reset; cards "$(card 5 Queued 3 "$W")"; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r
 chk "A8 limits high -> no start" '[[ $OUT == *"limits high"* ]] && [ -z "$LOG" ]'
+chk "A8b limits beat lists the Queued worker-ok card (#614)" 'grep -q "\"queued_ok\": \[5\]" "$T/state/router-heartbeat.json"'
 echo "$(( $(date +%s) - 7200 )),85,10,0" >"$T/limits.csv"; r
 chk "A9 stale limit row ignored" '[[ $LOG == *"start claude2 5"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"; n=$(date +%s)
