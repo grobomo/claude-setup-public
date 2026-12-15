@@ -1405,6 +1405,19 @@ check "MEM1 memory and restart guards pass (#336, tests/test_comms_app_memory.sh
 out=$(bash "$(dirname "$0")/test_comms_app_login.sh" 2>&1)
 check "LG1 login gate tests pass (#261, tests/test_comms_app_login.sh)" '[ "${out##*failed }" = 0 ]'
 
+# #110: JS error log (unit tests in test_client_errors.py)
+ce() { curl -s -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/client-error; }
+out=$(ce "{\"token\":\"$TOK\",\"msg\":\"boom\",\"src\":\"app.js\",\"line\":3}")
+check "CE1 client-error: good report 200, one JSON line in STATE" '[ "${out: -3}" = 200 ] && [ "$(wc -l < "$T/st/client-errors.jsonl")" = 1 ] && grep -q boom "$T/st/client-errors.jsonl"'
+out=$(ce "{\"token\":\"$TOK\",\"msg\":5}")
+check "CE2 client-error: bad body 400" '[ "${out: -3}" = 400 ]'
+out=$(ce '{"token":"x","msg":"boom"}')
+check "CE3 client-error: wrong token 403, not logged" '[ "${out: -3}" = 403 ] && [ "$(wc -l < "$T/st/client-errors.jsonl")" = 1 ]'
+out=$(curl -s $U/help.js)
+check "CE4 help.js reports window errors to api/client-error" '[[ "$out" == *"api/client-error"* && "$out" == *"unhandledrejection"* && "$out" == *"n>=10"* ]]'
+out=$(python3 -I "$(dirname "$0")/test_client_errors.py" 2>&1)
+check "CE5 client_errors unit tests pass (#110, tests/test_client_errors.py)" '[ "${out##*failed }" = 0 ]'
+
 out=$(python3 -I "$(dirname "$0")/test_issue_route.py" 2>&1)
 check "IR1 issue route fetched once, before page.route (#378, tests/test_issue_route.py)" '[ "${out##*failed }" = 0 ]'
 

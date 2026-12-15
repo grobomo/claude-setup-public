@@ -922,6 +922,7 @@ import agent_firewall  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
+import client_errors  # noqa: E402  #110: JS error log
 LOGIN = login_gate.LoginGate(
     os.environ.get("LOGIN_SECRET_FILE", ""), os.path.join(STATE, "login-sessions.json"),
     os.environ.get("TOTP_VERIFY") or os.path.join(
@@ -2028,6 +2029,16 @@ def p0_clear_releases():
     rel = os.path.join(STATE, "P0-release")
     for n in os.listdir(rel) if os.path.isdir(rel) else []:
         os.remove(os.path.join(rel, n))
+
+
+def client_error_queue(title, body):
+    q = subprocess.run([SECRETARY, "add-local", "alert", title, body],
+                       capture_output=True, text=True, timeout=30)
+    if q.returncode != 0:
+        raise RuntimeError("not queued: " + q.stderr.strip()[:150])
+
+
+CLIENT_ERRORS = client_errors.ClientErrors(STATE, client_error_queue)
 
 
 def p0_queue(title, body):
@@ -3253,6 +3264,11 @@ addEventListener("scroll",s,{passive:true});addEventListener("resize",hh);if(win
 # feedback (the shared new-issue form). wiki/plans/help-button.md
 HELP_JS = r"""(function(){
 var B=document.body,T=B.dataset.token||"",Y=0,mode="stay",fr=null;
+// #110: report page JS errors (max 10 a page load; no user input)
+(function(){var n=0;function rep(m,s,l,c,k){if(n>=10||!T)return;n++;try{fetch("api/client-error",{method:"POST",headers:{"Content-Type":"application/json"},keepalive:true,
+body:JSON.stringify({token:T,msg:String(m||"").slice(0,300),src:String(s||"").slice(0,300),line:l|0,col:c|0,stack:String(k||"").slice(0,2048),page:location.pathname,ua:navigator.userAgent,time:Date.now()})}).catch(function(){})}catch(e){}}
+addEventListener("error",function(e){rep(e.message,e.filename,e.lineno,e.colno,e.error&&e.error.stack)});
+addEventListener("unhandledrejection",function(e){var r=e.reason;rep(r&&r.message||r,"unhandledrejection",0,0,r&&r.stack)})})();
 var Z=localStorage.getItem("textsize");if(Z)B.style.fontSize=Z+"px";
 if(B.classList.contains("embed"))return;
 function mk(t,id,x){var e=document.createElement(t);if(id)e.id=id;if(x)e.textContent=x;return e}
@@ -3880,7 +3896,7 @@ class H(http.server.BaseHTTPRequestHandler):
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/stop-all", "/api/resume", "/api/stop-one", "/api/resume-one", "/api/browser-tap",
-                             "/api/browser-keys", "/api/lookup", "/api/wake"):
+                             "/api/browser-keys", "/api/lookup", "/api/wake", "/api/client-error"):
             return self.out(404, '{"error":"not found"}')
         origin, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
         if origin and origin.split("://")[-1] != host:
@@ -3893,6 +3909,8 @@ class H(http.server.BaseHTTPRequestHandler):
         # #207: UTF-8 is up to 4 bytes a char; never read a request
         # only in part (that cut a long reply into "bad json").
         limit = SKETCH_BODY_MAX * (1 if one else PICS_MAX) if big else REPLY_MAX * 4 + 4096
+        if self.path == "/api/client-error":  # #110: small report
+            limit = 16384
         if self.path == "/api/chat":  # #243: text plus up to PICS_MAX pictures
             limit = 8192 + SKETCH_BODY_MAX * PICS_MAX
         try:
@@ -3910,6 +3928,9 @@ class H(http.server.BaseHTTPRequestHandler):
             code, msg = browser_input(kind, d, self.client_address[0])
             self.audit("browser " + kind + ("" if code == 200 else f" {code}"))
             return self.out(code, json.dumps({"ok": True} if code == 200 else {"error": msg}))
+        if self.path == "/api/client-error":  # #110: page JS error log
+            code, res = CLIENT_ERRORS.record(self.client_address[0], d)
+            return self.out(code, json.dumps(res))
         if self.path == "/api/active":  # #139: a minute in the app
             record_active()
             return self.out(200, '{"ok":true}')
