@@ -67,3 +67,7 @@ Check: `bash tests/test_route_merge_green_prs.sh` ends with `fail=0`.
 - A Queued card without the `worker-ok` label for over 2 hours (`QUEUE_ALERT_HOURS`) gets one `secretary add-local alert` item naming it, so the manager sees a card no worker can take. The clock starts when the tool first sees the card (state: `queue-check.json`); getting the label or leaving Queued resets it. Cards labeled `blocked` are skipped.
 
 Tests: `tests/test_check_queued_cards.sh` (fake board JSON, gh, board, secretary).
+
+## Stacked PRs (#516)
+
+Stacked worker PRs are fine: a PR may use another worker PR's branch as its base. After the base PR is squash-merged, `tools/retarget-stacked-prs` (same tick, just before the merge sweep, same `MERGE_SWEEP_ENABLED`) sets the PR's base to `main` and replays only its own commits onto `main` (`git rebase --onto origin/main OLD_BASE_HEAD PR_HEAD` in a temp worktree, then `push --force-with-lease`). Base still open: it waits. Base closed unmerged: one secretary alert, no change. Its worker is running a route for that card: next tick. Rebase conflict: the retarget stays, the branch is unchanged, and the router's conflict fix run hands it to the worker.

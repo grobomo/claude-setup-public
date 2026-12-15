@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""retarget-stacked-prs: point stacked worker PRs at main once their
+base PR is squash-merged, and drop the base's old commits (#516).
+
+  retarget-stacked-prs [--dry-run]
+
+Why: a worker PR stacked on another worker's branch keeps that branch
+as its base after the base PR is squash-merged (the branch is kept),
+so GitHub shows the base's old commits again in its diff.
+
+Run by wake-idle-claude.sh just before the merge sweep when
+MERGE_SWEEP_ENABLED=1. For each open PR on a claudeN/CARD-name
+branch whose base is not main, it looks up the PR whose head is that
+base branch:
+- base PR open           -> wait (log only)
+- base PR closed, not merged -> one secretary alert per PR, no change
+- no PR for the base     -> log only
+- base PR merged:
+  - the PR's worker runs a route for this card (routes.db) -> log only
+  - gh pr edit N --base main
+  - rebase only the PR's own commits, in a temp worktree:
+    git rebase --onto origin/main OLD_BASE_HEAD PR_HEAD
+    (OLD_BASE_HEAD = the base PR's last head commit), then
+    git push --force-with-lease=refs/heads/BRANCH:PR_HEAD
+  - rebase conflict: abort, keep the retarget, log; the router's
+    conflict fix run takes it from there
+  - base head not in the PR's history (base got commits later): the
+    retarget only, log
+One plain line per PR on stdout. STOP-ALL set -> does nothing.
+Exit: 0 done, 1 could not list PRs, 2 usage or no repo.
+Env: REPO (default PUBLIC_REPO= in board.env), GH (gh), SECRETARY,
+CLONE (git clone to work in, default the repo of this tool; only a
+temp worktree is checked out, never its tree), STATE_DIR, ROUTE_DB.
+"""
+import json
+import os
+import re
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
+SAFE_REF = r"[A-Za-z0-9._/-]+"
+MAIN = "main"
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def state_dir():
+    return env("STATE_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "claude-setup"))
+
+
+def public_repo():
+    p = env("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def log(msg):
+    print(f"{time.strftime('%F %T')} retarget: {msg}", flush=True)
+
+
+def call(cmd, *args):
+    """(rc, stdout) of a configured command; rc 127 if it cannot run."""
+    try:
+        r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                           capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+    return r.returncode, r.stdout
+
+
+def git(cwd, *args):
+    """(rc, stdout stripped). '#' subjects survive (worker-notes)."""
+    e = dict(os.environ, GIT_EDITOR="true", GIT_TERMINAL_PROMPT="0")
+    try:
+        r = subprocess.run(["git", "-C", cwd, "-c", "core.commentChar=;", *args],
+                           capture_output=True, text=True, timeout=300, env=e)
+    except (OSError, subprocess.SubprocessError) as x:
+        return 127, str(x)
+    return r.returncode, r.stdout.strip()
+
+
+def worker_running(worker, card):
+    """The router's routes.db says WORKER runs a route for CARD now."""
+    p = env("ROUTE_DB", os.path.join(state_dir(), "routes.db"))
+    if not os.path.exists(p):
+        return False
+    try:
+        c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        try:
+            return c.execute("SELECT 1 FROM routes WHERE card=? AND worker=?"
+                             " AND state='running'", (int(card), worker)).fetchone() is not None
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return True  # cannot tell: do not touch a branch someone may use
+
+
+def base_pr(prs):
+    """The PR that decides: open beats merged beats closed."""
+    for want in ("OPEN", "MERGED", "CLOSED"):
+        for p in prs:
+            if p.get("state") == want:
+                return p
+    return None
+
+
+class Retarget:
+    def __init__(self, repo, dry):
+        self.repo, self.dry = repo, dry
+        self.gh = env("GH", "gh")
+        self.sec = env("SECRETARY", os.path.join(HERE, "secretary"))
+        self.clone = env("CLONE", os.path.dirname(HERE))
+        self.seen_path = os.path.join(state_dir(), "retarget-alerts.json")
+        try:
+            with open(self.seen_path, encoding="utf-8") as f:
+                self.seen = json.load(f)
+            if not isinstance(self.seen, dict):
+                self.seen = {}
+        except (OSError, ValueError):
+            self.seen = {}
+
+    def save(self):
+        if self.dry:
+            return
+        os.makedirs(os.path.dirname(self.seen_path), mode=0o700, exist_ok=True)
+        with open(self.seen_path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(self.seen, f)
+        os.replace(self.seen_path + ".tmp", self.seen_path)
+
+    def rebase(self, who, branch, head, old):
+        """Replay only head's own commits (old..head) onto origin/main."""
+        c = self.clone
+        rc, _ = git(c, "fetch", "-q", "origin", f"+refs/heads/{MAIN}:refs/remotes/origin/{MAIN}",
+                    f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+        if rc:
+            return f"retargeted; git fetch failed (rc {rc}), not rebased"
+        rc, tip = git(c, "rev-parse", f"refs/remotes/origin/{branch}")
+        if tip != head:
+            return "retargeted; branch moved since the PR list, not rebased (next tick)"
+        if git(c, "cat-file", "-e", f"{old}^{{commit}}")[0] or \
+                git(c, "merge-base", "--is-ancestor", old, head)[0]:
+            return "retargeted; base head is not in its history, not rebased"
+        tmp = tempfile.mkdtemp(prefix="retarget-")
+        wt = os.path.join(tmp, "wt")
+        try:
+            rc, _ = git(c, "worktree", "add", "-q", "--detach", wt, head)
+            if rc:
+                return f"retargeted; worktree failed (rc {rc}), not rebased"
+            rc, _ = git(wt, "rebase", "-q", "--onto", f"origin/{MAIN}", old, head)
+            if rc:
+                git(wt, "rebase", "--abort")
+                return "retargeted; rebase conflict, branch unchanged (router fix run)"
+            _, new = git(wt, "rev-parse", "HEAD")
+            if new == head:
+                return "retargeted; already on main"
+            rc, _ = git(wt, "push", "-q", f"--force-with-lease=refs/heads/{branch}:{head}",
+                        "origin", f"{new}:refs/heads/{branch}")
+            if rc:
+                return f"retargeted; push failed (rc {rc}), branch unchanged"
+            return f"retargeted and rebased onto {MAIN} ({head[:7]} -> {new[:7]})"
+        finally:
+            git(c, "worktree", "remove", "--force", wt)
+            shutil.rmtree(tmp, ignore_errors=True)
+            git(c, "worktree", "prune")
+
+    def one(self, pr):
+        n, head = str(pr["number"]), pr.get("headRefOid") or ""
+        branch, base = pr.get("headRefName") or "", pr.get("baseRefName") or ""
+        m = re.fullmatch(BRANCH_RX, branch)
+        if not m or base == MAIN:
+            return
+        worker, card = m.groups()
+        who = f"PR {n} (#{card}, {worker})"
+        if not re.fullmatch(SAFE_REF, base) or not re.fullmatch(r"[0-9a-f]{40}", head):
+            log(f"{who}: odd base or head, skipped")
+            return
+        rc, out = call(self.gh, "pr", "list", "-R", self.repo, "--state", "all",
+                       "--head", base, "--json", "number,state,headRefOid")
+        try:
+            b = base_pr(json.loads(out)) if rc == 0 else None
+        except (ValueError, AttributeError):
+            rc, b = rc or 1, None
+        if rc:
+            log(f"{who}: cannot look up the base PR (gh rc {rc}); next tick")
+            return
+        if b is None:
+            log(f"{who}: base {base} has no PR, left alone")
+            return
+        bn = b.get("number")
+        if b["state"] == "OPEN":
+            log(f"{who}: base PR {bn} still open, waiting")
+            return
+        if b["state"] != "MERGED":
+            if self.seen.get(n) == bn:
+                log(f"{who}: base PR {bn} closed unmerged; already alerted")
+                return
+            log(f"{who}: base PR {bn} closed unmerged; alerting, no change")
+            if self.dry:
+                return
+            arc, _ = call(self.sec, "add-local", "alert",
+                          f"PR {n} stacked on a closed PR",
+                          f"PR {n} (card #{card}) has base {base}, whose PR {bn} was"
+                          f" closed without merging. Retarget or close PR {n} by hand.")
+            if arc:
+                log(f"{who}: alert failed (rc {arc}); will retry next tick")
+            else:
+                self.seen[n] = bn
+            return
+        old = b.get("headRefOid") or ""
+        if not re.fullmatch(r"[0-9a-f]{40}", old):
+            log(f"{who}: base PR {bn} has no head commit, skipped")
+            return
+        if worker_running(worker, card):
+            log(f"{who}: base PR {bn} merged, but {worker} is working on it now; next tick")
+            return
+        if self.dry:
+            log(f"{who}: base PR {bn} merged, would retarget to {MAIN} and rebase")
+            return
+        rc, _ = call(self.gh, "pr", "edit", n, "-R", self.repo, "--base", MAIN)
+        if rc:
+            log(f"{who}: gh pr edit failed (rc {rc}); next tick")
+            return
+        log(f"{who}: base PR {bn} merged; {self.rebase(who, branch, head, old)}")
+
+    def run(self):
+        rc, out = call(self.gh, "pr", "list", "-R", self.repo, "--state", "open", "-L", "100",
+                       "--json", "number,headRefName,baseRefName,headRefOid")
+        try:
+            prs = json.loads(out) if rc == 0 else None
+        except ValueError:
+            prs = None
+        if not isinstance(prs, list):
+            log(f"cannot list PRs (gh rc {rc})")
+            return 1
+        for pr in sorted(prs, key=lambda x: x.get("number", 0)):
+            self.one(pr)
+        open_now = {str(p.get("number")) for p in prs}
+        self.seen = {k: v for k, v in self.seen.items() if k in open_now}
+        self.save()
+        return 0
+
+
+def main(a):
+    if a not in ([], ["--dry-run"]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    if os.path.exists(os.path.join(state_dir(), "STOP-ALL")):
+        log("STOP-ALL set; doing nothing")
+        return 0
+    repo = env("REPO", public_repo())
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        log("no repo (REPO or PUBLIC_REPO in board.env)")
+        return 2
+    return Retarget(repo, bool(a)).run()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

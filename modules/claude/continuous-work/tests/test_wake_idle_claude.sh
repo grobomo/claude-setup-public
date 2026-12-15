@@ -162,12 +162,17 @@ rm -f "$T/wo"
 # #324: merge sweep only with MERGE_SWEEP_ENABLED=1, after the
 # router; a failing sweep is logged and the wake run goes on.
 printf '#!/bin/sh\necho merge >> "%s/wo"\nexit "${MX:-0}"\n' "$T" > "$T/merge"; chmod +x "$T/merge"
+# #516: the retarget step runs first, under the same flag
+printf '#!/bin/sh\necho retarget >> "%s/wo"\nexit "${RX:-0}"\n' "$T" > "$T/retarget"; chmod +x "$T/retarget"
+export RETARGET_CMD=$T/retarget
 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1
 check "21 MERGE_SWEEP_ENABLED unset: sweep not run" '[ "$(cat "$T/wo")" = route ]'
 rm -f "$T/wo"; MERGE_SWEEP_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1
-check "22 MERGE_SWEEP_ENABLED=1: router, then sweep" '[ "$(tr "\n" " " < "$T/wo")" = "route merge " ]'
+check "22 MERGE_SWEEP_ENABLED=1: router, retarget, then sweep" '[ "$(tr "\n" " " < "$T/wo")" = "route retarget merge " ]'
 rm -f "$T/wo"; MX=5 MERGE_SWEEP_ENABLED=1 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1; rc=$?
 check "23 sweep fails: logged, exit 0" '[ $rc -eq 0 ] && grep -q "merge sweep failed (rc 5)" "$STATE_DIR/claude-work.log"'
+rm -f "$T/wo"; RX=6 MERGE_SWEEP_ENABLED=1 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1; rc=$?
+check "23b retarget fails: logged, sweep still runs" '[ $rc -eq 0 ] && grep -q "retarget failed (rc 6)" "$STATE_DIR/claude-work.log" && grep -q merge "$T/wo"'
 rm -f "$T/wo"
 # #325: each router heartbeat is appended to router-history.jsonl
 HIS=$STATE_DIR/router-history.jsonl; rm -f "$HIS"
