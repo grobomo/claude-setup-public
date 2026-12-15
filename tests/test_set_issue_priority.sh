@@ -48,4 +48,17 @@ run bad P2
 check "bad ref: exit 2" '[ $rc = 2 ]'
 run o/r#9 P7
 check "bad priority: exit 2" '[ $rc = 2 ]'
+P0V='[{"__typename":"IssueFieldSingleSelectValue","name":"P0","field":{"name":"Priority"}}]'
+mk "$P0V"; run o/r#9 P1
+check "P0 set, no --force: kept, no mutation" '[ $rc = 3 ] && [ "$out" = "kept P0" ] && [ ! -e $T/mut ]'
+mk "$P0V"; run o/r#9 P1 --force
+check "P0 set, --force: set P1, one mutation" '[ $rc = 0 ] && [ "$out" = "set P1" ] && [ "$(wc -l < $T/mut)" = 1 ] && grep -q "o=O1" $T/mut'
+mk "$P0V"; run --force o/r#9 P1
+check "--force before the ref works too" '[ $rc = 0 ] && [ "$out" = "set P1" ]'
+mk "$P0V"; run o/r#9 P0 --force
+check "--force, same value: kept, no mutation" '[ $rc = 3 ] && [ "$out" = "kept P0" ] && [ ! -e $T/mut ]'
+mk '[{"__typename":"IssueFieldSingleSelectValue","name":"P0","field":{"name":"Priority"}},{"__typename":"IssueFieldDateValue"}]'; run o/r#9 P1 --force
+check "--force with other field values: still kept (would wipe them)" '[ $rc = 3 ] && [ ! -e $T/mut ]'
+run o/r#9 --force
+check "--force alone: exit 2" '[ $rc = 2 ]'
 echo "$pass passed, $fail failed"; [ $fail = 0 ]

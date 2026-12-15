@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """set-issue-priority: set the Priority field of one issue, only if empty.
 
-  set-issue-priority OWNER/NAME#N P0|P1|P2|P3|P4
+  set-issue-priority OWNER/NAME#N P0|P1|P2|P3|P4 [--force]
 
 Used by L2 triage (#240, wiki/plans/l1-auto-triage.md step 1). The
 "still empty" check runs right before the mutation, so a priority the
 user chose is never overwritten. Setting values may replace all other
 issue-field values (REST docs), so an issue that has other values is
 skipped.
+--force (#458) also replaces an existing Priority (the manager ends
+a P0 with "... P1 --force"). Other field values still skip, and the
+same value is "kept" (no mutation).
 Prints one line: "set Px", "kept Px" or "skip: why".
 Exit: 0 set, 3 kept or skipped (nothing changed), 1 error, 2 usage.
 Env (tests): GH.
@@ -47,13 +50,14 @@ def gql(query, **var):
     return d["data"]
 
 
-def decide(repo, iss, value):
+def decide(repo, iss, value, force=False):
     """(exit code, line) from the repo fields and the issue values."""
     vals = iss["issueFieldValues"]["nodes"]
     mine = [v for v in vals if (v.get("field") or {}).get("name") == FIELD]
-    if mine:
+    if mine and not (force and mine[0]["name"] != value
+                     and len(vals) == len(mine)):
         return 3, "kept " + mine[0]["name"]
-    if vals:
+    if vals and not mine:
         return 3, "skip: has other field values"
     f = [x for x in repo["issueFields"]["nodes"] if x.get("name") == FIELD]
     opt = {o["name"]: o["id"] for o in f[0]["options"]} if f else {}
@@ -63,6 +67,8 @@ def decide(repo, iss, value):
 
 
 def main(argv):
+    force = "--force" in argv
+    argv = [a for a in argv if a != "--force"]
     m = re.fullmatch(r"([\w.-]+)/([\w.-]+)#(\d+)", argv[0]) \
         if len(argv) == 2 else None
     if not m or not re.fullmatch(r"P[0-4]", argv[1]):
@@ -70,7 +76,7 @@ def main(argv):
         return 2
     try:
         repo = gql(QUERY, o=m[1], r=m[2], n=int(m[3]))["repository"]
-        rc, res = decide(repo, repo["issue"], argv[1])
+        rc, res = decide(repo, repo["issue"], argv[1], force)
         if rc:
             print(res)
             return rc
