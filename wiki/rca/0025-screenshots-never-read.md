@@ -37,13 +37,15 @@ that ignored it.
 - L2 triage and dispatch: images go into the model's empty
   cwd, tools are exactly `Read`; a failed download is named
   ("image download failed: NAME").
-- `route-start`: lists each image (path plus a fetch
-  command) after the card text.
+- `route-start`: lists each image (name plus a fetch
+  command) after the card text. Nothing is copied to a
+  shared folder (a /tmp copy would let other accounts read
+  the user's pictures); each worker fetches into its own
+  `mktemp -d` folder.
 - Tests: tests/test_card_images.sh and the L2 test file.
 
 ## Not covered (known)
 - Live check that Sonnet in `--restricted` mode really opens
   a file with `--tools Read --allowedTools Read`: the tests
   use a fake claude. Watch the first L2 log line with an image.
-- Workers on a remote host (ROUTE_PROMPT_ONLY) cannot read
-  the router's /tmp copy; they use the fetch command.
+- Every worker, local or remote, uses the fetch command.

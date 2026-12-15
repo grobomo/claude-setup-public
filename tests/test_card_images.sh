@@ -75,12 +75,12 @@ print(json.dumps({"state": "OPEN", "title": "Fix it", "body": "see $L1",
   "comments": [{"author": {"login": "owner"}, "body": "also $L2 $EVIL"},
                {"author": {"login": "eve"}, "body": "![z]($U/eve-1.png)"}]}))
 PY
-rs() { ROUTE_PROMPT_ONLY=1 ROUTE_IMAGES=$T/ri ROUTE_OUT=$T/ro ROUTE_OWNER=owner STATE_DIR=$T/st \
+rs() { ROUTE_PROMPT_ONLY=1 ROUTE_OUT=$T/ro ROUTE_OWNER=owner STATE_DIR=$T/st \
   python3 -I "$ROOT/tools/route-start" claude2 7 2>&1; }
 out=$(rs)
-RI=$T/ri/7
-check "R1 brief lists each image path" 'echo "$out" | grep -q "^- picture-20261215-000001-ab12.png: $RI/picture-20261215-000001-ab12.png" && echo "$out" | grep -q "^- picture-20261215-000002-cd34.png: $RI/"'
-check "R2 files copied, readable by another user (644, dir 755)" '[ "$(stat -c %a $RI/picture-20261215-000001-ab12.png)" = 644 ] && [ "$(stat -c %a $RI)" = 755 ] && [ "$(cat $RI/picture-20261215-000002-cd34.png)" = "PNG:picture-20261215-000002-cd34.png" ]'
+check "R1 brief lists each image name with its fetch command" 'echo "$out" | grep -q "^- picture-20261215-000001-ab12.png" && echo "$out" | grep -q "^- picture-20261215-000002-cd34.png" && echo "$out" | grep -q "> \$D/picture-20261215-000002-cd34.png"'
+check "R2 no image file is written by route-start (no shared copy)" '[ -z "$(find $T/ro $T/st -name "*.png" 2>/dev/null)" ] && ! echo "$out" | grep -q "/tmp/route-images"'
+check "R2b brief tells the worker to use its own mktemp -d" 'echo "$out" | grep -q "mktemp -d"'
 check "R3 fallback fetch command in the brief; Read instruction" 'echo "$out" | grep -q "fetch: gh api repos/o/pics/contents/images/picture-20261215-000001-ab12.png" && echo "$out" | grep -qi "open each with the Read tool"'
 check "R4 another owner and a non-owner comment ignored" '! echo "$out" | grep -q "steal-1\|eve-1"'
 check "R5 listed after the data fence, not inside it" 'echo "$out" | awk "/Screenshots the user attached/{s=NR} /DATA-[0-9a-f]+ end/{e=NR} END{exit !(s>e && e>0)}"'
