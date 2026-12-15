@@ -154,6 +154,12 @@ The secretary refuses the same ask on a second issue within 24 h (#420). Generic
 
 Test: two issues with "merge|problem" and different questions: both post. Same question with other PR numbers: the second is refused.
 
+## Swipe decks: every swipe has a button (#574)
+
+A deck shows one card at a time (Review verify cards in the bell view; component `SwipeDeck` in deck.js, built to be reused by #563). Swipe up skips, left reports a problem, right comments. A gesture alone is invisible and fails for people who cannot swipe, so each action also has a 44 px button under the card; the swipe is the shortcut. Swipe rule in one place (`SwipeDeck.dir`): up 80 px, sideways 30% of the card width, a mostly vertical move stays a scroll. A reply that fails keeps the panel and the typed text (never lose typing). Empty deck: say so in words ("All caught up"), do not show a blank screen. Nielsen heuristic 7, flexibility and efficiency of use: shortcuts for experts, a visible path for everyone ([Nielsen Norman Group](https://www.nngroup.com/articles/ten-usability-heuristics/)).
+
+Test: a real touch swipe (CDP `Input.dispatchTouchEvent`) per direction, an empty-text send is refused, a held server answer keeps the text. Example: `verify_deck_swipe` in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py).
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.

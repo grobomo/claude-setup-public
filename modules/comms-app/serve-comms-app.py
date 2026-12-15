@@ -3269,6 +3269,32 @@ def feed_read(marks):
         feed_save(st)
 
 
+HOWTO_HEAD = re.compile(r"^(#{1,6})[ \t]*how to test\b.*$", re.I | re.M)
+
+
+def howto_of(bodies):
+    """#574: the "How to test" section of the newest body that has one
+    (bodies newest first): from its heading to the next heading of the
+    same or a higher level, heading line dropped, at most 3000 chars.
+    "" when none."""
+    for b in bodies:
+        m = HOWTO_HEAD.search(b or "")
+        if not m:
+            continue
+        rest = b[m.end():]
+        nxt = re.search(r"^#{1,%d}[ \t]+\S" % len(m.group(1)), rest, re.M)
+        return (rest[:nxt.start()] if nxt else rest).strip()[:3000]
+    return ""
+
+
+def verify_deck(rows):
+    """#574: the cards of the "Review verify cards" deck from issue_list
+    rows: status Verify only, oldest card (lowest number) first, so the
+    order is stable while the user works through them."""
+    return [{"n": r["n"], "title": r["title"]}
+            for r in sorted(rows, key=lambda r: r["n"]) if r["status"] == "Verify"]
+
+
 def issue_cached(n, show=5):
     k = (n, show)
     c = ISSUE_CACHE.get(k)
@@ -3324,6 +3350,8 @@ def issue(n, show=5):
                       shown_status(norm_status(board(full=True).get(n, "")), ask_kind(bodies)), "p": prio(i.get("labels", []), i),
             # #164: Verify card -> "Good, close it" suggestion
             "verify": vf, "state": pk.state,
+            # #574: the How-to-test section, for the Verify review deck
+            "howto": howto_of([c["body"] for c in reversed(items)]) if vf else "",
             # #253: Pin button on the issue page too
             "pin": PIN in [lb.get("name") for lb in i.get("labels", [])]}
 
@@ -3364,12 +3392,12 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Claude todo</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" data-sum="{sum}" class="dark list"><h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span><div id="p0bar" role="status" hidden></div></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
-<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="stopslot"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
+<div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="stopslot"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><button id="vrev" type="button"></button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
 <div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div><div id="ftoast" role="status" hidden></div>
-<script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
+<script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="verify-deck.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}#chatlog button.quote,#cpic,.uclr,.ubtns button,#tsreset{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#utoast,#ftoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden],#ftoast[hidden]{display:none}#ftoast{padding:.7em 1em;width:max-content;max-width:90vw;box-sizing:border-box}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
 body{--on-accent:#fff;--paper:#fff;--accent:#2f4f7f;--bubble:#2f7cf6;--link:#6a9fe0;--gray:#6b6b6b;--danger:#d33;--danger-fg:#e55;--ok:#4c4;--ok-bg:#1d4d23;--ok-fg:#9d9;--chosen:#9bb;--shadow:#0005;--shadow-lg:#0008;--scrim:#0008;--scrim-full:#000d;--on-photo:#000a;--tap:#0004;--fs-2xs:.7em;--fs-xs:.75em;--fs-s:.85em;--fs-m:.9em;--fs-l:1.1em;--fs-xl:1.2em;--fs-2xl:1.6em;--fs-title:1.8em;--fs-up2pt:calc(1em + 2pt);--fs-input:max(16px,1em);--r-s:.4em;--r-m:.6em;--r-l:.8em;--r-pill:1.2em;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff;--yes:#2e5e34;--mid:#7a5535;--no:#5c4033;--stop:#a32020;--w-red:#fde4e4;--w-red-sh:#b71c1c;--w-blue:#e1ebfc;--w-blue-sh:#1a56b0;--w-green:#dff3e2;--w-green-sh:#22702b;--w-purple:#eee4fb;--w-purple-sh:#6a3aaf}
@@ -3449,6 +3477,19 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
 
+# #574: the swipe deck (Review verify cards); tokens only, 44 px targets
+CSS += ("#vrev{display:block;width:100%;min-height:44px;margin:.4em 0;background:var(--accent);color:var(--on-accent);border:0;border-radius:var(--r-s);font:inherit}"
+        ".dk{position:fixed;inset:0;z-index:20;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;padding:.5em;box-sizing:border-box}"
+        ".dkhead{display:flex;align-items:center;gap:.6em}.dkhead b{flex:1}.dkpos{color:var(--muted)}"
+        ".dkx,.dkb{min-height:44px;min-width:44px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s);font:inherit}"
+        ".dkbody{flex:1;overflow:auto;padding:.4em 0}.dkcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);padding:.7em;touch-action:pan-y;transition:transform .2s}"
+        ".dkcard h3{margin:0 0 .4em;font-size:var(--fs-l)}.dkcard pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:.4em 0}"
+        ".dkbar{display:flex;gap:.4em}.dkbar .dkb{flex:1}.dkl{background:var(--danger);color:var(--on-accent)}.dkr{background:var(--yes);color:var(--on-accent)}"
+        ".dkpanel{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);padding:.7em;margin:.5em 0}"
+        ".dkpanel .dkb{display:block;width:100%;margin:.4em 0}.dkpanel .dkok{background:var(--yes);color:var(--on-accent)}.dkpanel .dksend{background:var(--accent);color:var(--on-accent)}"
+        ".dkbox{display:block;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s)}"
+        ".dkempty{text-align:center;color:var(--muted);margin:2em 0}.dkmsg{color:var(--muted);margin:.3em 0}"
+        "@media (prefers-reduced-motion:reduce){.dkcard{transition:none}}")
 JS = r"""(function(){
 var T=document.body.dataset.token,cur=0;
 function $(i){return document.getElementById(i)}
@@ -3555,7 +3596,7 @@ function grp(h){var li=el("li","grp"),b=el("button","gb");li.dataset.g=h;b.type=
 function folds(){try{var F=JSON.parse(localStorage.getItem("fold")||"[]");return Array.isArray(F)?F:[]}catch(e){return []}}
 // sets header g: hidden when nothing matches, count, fold marker
 function ghd(g,n,f){g.hidden=!n;g.querySelector(".gc").textContent="("+n+")";g.firstChild.setAttribute("aria-expanded",f?"false":"true");if(f)g.dataset.f="1";else delete g.dataset.f}
-function show(d){d=ansfix(d);NOWR=d;p0ui();
+function show(d){d=ansfix(d);NOWR=d;p0ui();if(updon())vbtn();
  // #127 (2026-12-10): red = any unread Claude comment, any column.
  // First load of this rule: cards outside the Needs groups count as read.
  if(!localStorage.getItem("seen2")){d.forEach(function(i){if(!i.grp&&i.lc)localStorage.setItem("seen"+i.n,String(i.lc))});localStorage.setItem("seen2","1")}
@@ -3832,7 +3873,7 @@ $("recent").onclick=function(){recset(!recon())};
 var UG={"needs-approval":"Needs approval","needs-decision":"Needs decision","ready-to-test":"Ready to test","shipped":"Shipped","fyi":"FYI"},UP=null;
 function updon(){return document.body.classList.contains("upd")}
 function updset(on){if(on&&recon())recset(false);document.body.classList.toggle("upd",on);var b=$("upd");b.classList.toggle("on",on);b.setAttribute("aria-pressed",on?"true":"false");$("updv").hidden=!on;
- if(on){updflush();$("updl").textContent="";$("uend").textContent="loading...";updload();gsuload()}}
+ if(on){vbtn();updflush();$("updl").textContent="";$("uend").textContent="loading...";updload();gsuload()}}
 function updappr(its){return its.filter(function(i){return i.group=="needs-approval"}).length}
 function updcount(k){$("updn").textContent=k?String(k):"";$("upd").setAttribute("aria-label","Updates"+(k?", "+k+" new":""))}
 function updload(){fetch("api/feed").then(function(r){return r.json()}).then(function(d){updcount(updappr(d.items));if(updon()){updraw(d);updsum(d.items)}})
@@ -3888,6 +3929,19 @@ function hswipe(c,r,l){var x0=null,y0=0,dx=0,h=false;
   if(!h){if(Math.abs(V)>8&&Math.abs(V)>Math.abs(X)){x0=null;return}if(Math.abs(X)>8)h=true}
   if(h){dx=X;c.style.transform="translateX("+dx+"px)"}},{passive:true});
  c.addEventListener("touchend",function(){if(x0==null)return;x0=null;c.style.transform="";var w=c.offsetWidth*.35;if(h&&dx>w)r();else if(h&&dx<-w)l()})}
+// #574: Review verify cards. One Verify card at a time (verify-deck.js): swipe up =
+// skip, left = report a problem, right = comment ("Good, close it" = the ok reply).
+var VREV="Review verify cards",HELPT="I need help testing";
+function vcount(){var n=0;try{JSON.parse(localStorage.getItem("list")||"[]").forEach(function(i){if(i.status=="Verify")n++})}catch(e){}return n}
+function vbtn(){var k=vcount(),b=$("vrev");b.textContent=VREV+(k?" ("+k+")":"");b.setAttribute("aria-label",VREV+", "+k+" cards")}
+function vrender(c,box){box.appendChild(el("h3","","#"+c.n+(c.title?" "+c.title:"")));var p=el("pre","","loading how to test...");box.appendChild(p);
+ fetch("api/issue/"+c.n+"?show=1").then(function(r){return r.json()}).then(function(d){p.textContent=d.howto||"No How to test found on this card. Skip it, or comment."}).catch(function(){p.textContent="Could not load this card. Skip it."})}
+function vpost(c,text){return fetch("api/reply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:c.n,text:text,token:T})}).then(function(r){if(!r.ok)throw new Error(r.status);if(text==OKT)localStorage.setItem("ok"+c.n,"1");answered(c.n)})}
+$("vrev").onclick=function(){fetch("api/verify-deck").then(function(r){return r.json()}).then(function(cards){
+ SwipeDeck.open({title:"Verify",cards:cards,empty:"No Verify cards. All caught up.",render:vrender,post:vpost,up:{label:"Skip"},
+  left:{label:"Problem",title:"Report a problem",box:true,hint:"What went wrong?",make:function(t){return"Problem: "+t}},
+  right:{label:"Comment",title:"Comment",box:true,hint:"Or write your own comment",make:function(t){return t},buttons:[{label:"Good, this can be closed",text:OKT,cls:"dkok"},{label:HELPT,text:HELPT}]},
+  done:function(){load(true);vbtn()}})}).catch(function(){$("uend").textContent="Could not load the Verify cards"})};
 $("upd").onclick=function(){updset(!updon())};updload();
 $("unread").onclick=function(){localStorage.setItem("unread",localStorage.getItem("unread")=="1"?"0":"1");filter()};
 var CONV=localStorage.getItem("conv")!="0";$("convview").checked=CONV;
@@ -3939,6 +3993,48 @@ addEventListener("message",function(e){var n=e.origin===location.origin&&e.data&
 
 
 # #95: floating "back to top" button, shared by every page.
+VDECK_JS = r"""(function(){
+// #574: a deck of cards, one at a time, answered by swipe. Shared (#563
+// can reuse it). SwipeDeck.open({title, cards, render(card,box), post(card,text)->Promise,
+// up:{label}, left:{label,title,box,hint,make(text)}, right:{label,title,box,hint,buttons:[{label,text,cls}],make(text)},
+// empty, done()}). up = skip. left/right open a panel; a post that works
+// removes the card, a failed one keeps the panel and the text.
+// SwipeDeck.dir(dx,dy,w) is the one swipe rule: up 80 px, sideways 30% of the width.
+function dir(dx,dy,w){var ax=Math.abs(dx),ay=Math.abs(dy);
+ if(ay>ax&&dy<-80)return"up";if(ax>=ay&&ax>w*.3)return dx>0?"right":"left";return""}
+function mk(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function open(o){var cards=o.cards.slice(),n0=cards.length,ov=mk("div","dk"),hd=mk("div","dkhead"),ttl=mk("b","",o.title||""),pos=mk("span","dkpos"),
+ x=mk("button","dkx","x"),body=mk("div","dkbody"),bar=mk("div","dkbar"),sheet=null,busy=false;
+ ov.id="deck";x.type="button";x.setAttribute("aria-label","Close");hd.appendChild(ttl);hd.appendChild(pos);hd.appendChild(x);ov.appendChild(hd);ov.appendChild(body);ov.appendChild(bar);
+ document.body.appendChild(ov);document.body.classList.add("lock");
+ function close(){ov.remove();document.body.classList.remove("lock");if(o.done)o.done()}
+ x.onclick=close;
+ function btn(txt,cls,fn){var b=mk("button",cls,txt);b.type="button";b.onclick=fn;return b}
+ function cur(){return cards[0]}
+ function draw(){body.textContent="";bar.textContent="";sheet=null;
+  if(!cards.length){pos.textContent="";var e=mk("p","dkempty",o.empty||"No cards left.");body.appendChild(e);bar.appendChild(btn("Close","dkb",close));return}
+  pos.textContent=(n0-cards.length+1)+" of "+n0;
+  var c=mk("div","dkcard");o.render(cur(),c);body.appendChild(c);attach(c);
+  bar.appendChild(btn(o.left.label,"dkb dkl",function(){panel("left")}));bar.appendChild(btn(o.up.label,"dkb dku",skip));bar.appendChild(btn(o.right.label,"dkb dkr",function(){panel("right")}))}
+ function skip(){if(busy||sheet)return;cards.push(cards.shift());draw()}
+ function attach(c){var x0=null,y0=0,dx=0,dy=0;
+  c.addEventListener("touchstart",function(e){if(sheet)return;x0=e.touches[0].clientX;y0=e.touches[0].clientY;dx=dy=0},{passive:true});
+  c.addEventListener("touchmove",function(e){if(x0==null)return;dx=e.touches[0].clientX-x0;dy=e.touches[0].clientY-y0;
+   if(Math.abs(dx)>8||dy<-8)c.style.transform="translate("+dx+"px,"+Math.min(dy,0)+"px)"},{passive:true});
+  c.addEventListener("touchend",function(){if(x0==null)return;x0=null;c.style.transform="";var d=dir(dx,dy,c.offsetWidth);if(d=="up")skip();else if(d)panel(d)})}
+ function panel(side){if(busy||!cards.length||sheet)return;var s=o[side],p=mk("div","dkpanel"),msg=mk("p","dkmsg"),t=null;sheet=p;
+  p.appendChild(mk("b","",s.title));
+  function go(text){if(busy)return;busy=true;msg.textContent="sending...";var c=cur();
+   o.post(c,text).then(function(){busy=false;cards.shift();draw()}).catch(function(e){busy=false;msg.textContent="not sent ("+(e&&e.message||e||"error")+"): text kept, send again"})}
+  (s.buttons||[]).forEach(function(b){p.appendChild(btn(b.label,"dkb "+(b.cls||""),function(){go(b.text)}))});
+  if(s.box){t=mk("textarea","dkbox");t.rows=4;t.placeholder=s.hint||"";p.appendChild(t);
+   p.appendChild(btn("Send","dkb dksend",function(){var v=t.value.trim();if(!v){msg.textContent="write something first";return}go(s.make(v))}))}
+  p.appendChild(btn("Cancel","dkb dkcancel",function(){if(busy)return;p.remove();sheet=null}));p.appendChild(msg);body.appendChild(p);if(t)t.focus()}
+ draw();return{close:close,el:ov}}
+window.SwipeDeck={open:open,dir:dir};
+})();
+"""
+
 TOP_JS = r"""(function(){var b=document.createElement("button");b.id="totop";
 b.title="Back to top";b.setAttribute("aria-label","Back to top");
 b.innerHTML='<svg width="1.2em" height="1.2em" viewBox="0 0 16 16"><path d="M3 10.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
@@ -4526,6 +4622,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, HELP_JS, "text/javascript")
             if p == "/top.js":
                 return self.out(200, TOP_JS, "text/javascript")
+            if p == "/verify-deck.js":  # #574
+                return self.out(200, VDECK_JS, "text/javascript")
             if p == "/chat.js":
                 return self.out(200, CHAT_JS, "text/javascript")
             if p == "/sketch.js":
@@ -4561,6 +4659,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, DECK_JS, "text/javascript")
             if p == "/api/labels":
                 return self.out(200, json.dumps(project_labels()))
+            if p == "/api/verify-deck":  # #574
+                return self.out(200, json.dumps(verify_deck(issue_list())))
             if p == "/api/list":
                 q = self.path.partition("?")[2].split("&")
                 return self.out(200, json.dumps(issue_list("fresh=1" in q, "done=1" in q)))

@@ -2520,6 +2520,75 @@ def newform_close_matrix(browser):
                     fail(f"#281 X did not close the form ({tag})")
                 ctx.close()
 
+def verify_deck_swipe(browser):
+    """#574: bell (Updates) view -> "Review verify cards (2)" opens the
+    deck. Server data is stubbed (page.route). Swipe up skips, swipe left
+    asks for a problem text and posts "Problem: ...", swipe right shows
+    "Good, this can be closed" first and posts it; an empty deck says so.
+    Swipes are real touches (CDP Input.dispatchTouchEvent) at 390 px."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True,
+                              locale="en-US", timezone_id="America/Chicago")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"574: {e}"))
+    posted = []
+    cards = [{"n": 901, "title": "first verify"}, {"n": 902, "title": "second verify"}, {"n": 903, "title": "third verify"}]
+    page.route("**/api/verify-deck", lambda r: r.fulfill(json=list(cards)))
+    page.route("**/api/issue/90*", lambda r: r.fulfill(json={"howto": "1. Do the thing.\n2. See it.\nTap ok if it works, problem if not."}))
+    def reply(r):
+        posted.append(r.request.post_data_json)
+        r.fulfill(json={"ok": True})
+    page.route("**/api/reply", reply)
+    page.goto(base + "/")
+    page.evaluate("localStorage.setItem('list', JSON.stringify([{n:901,status:'Verify'},{n:902,status:'Verify'},{n:903,status:'Verify'}]))")
+    page.click("#upd")
+    page.wait_for_selector("#vrev")
+    if "Review verify cards (3)" not in page.inner_text("#vrev"):
+        fail("#574 bell entry text: %r" % page.inner_text("#vrev"))
+    page.click("#vrev")
+    page.wait_for_selector("#deck .dkcard")
+    until(page, "document.querySelector('#deck pre').textContent.indexOf('Do the thing')>=0")
+    if "#901" not in page.inner_text("#deck .dkcard"):
+        fail("#574 first card is not the lowest number")
+    snap_page(page, "26a-verify-deck-574")
+    cdp = ctx.new_cdp_session(page)
+    def swipe(x0, y0, x1, y1):
+        pt = lambda x, y: [{"x": x, "y": y}]
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": pt(x0, y0)})
+        for k in range(1, 6):
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": pt(x0 + (x1 - x0) * k / 5, y0 + (y1 - y0) * k / 5)})
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    box = page.locator("#deck .dkcard").bounding_box()
+    cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    swipe(cx, cy + 100, cx, cy - 100)  # up = skip
+    until(page, "document.querySelector('#deck .dkcard h3').textContent.indexOf('#902')>=0")
+    if posted:
+        fail("#574 skip posted something: %r" % posted)
+    swipe(cx + 120, cy, cx - 120, cy)  # left = problem
+    page.wait_for_selector("#deck .dkpanel textarea")
+    page.click("#deck .dkpanel .dksend")  # empty text is refused
+    if posted:
+        fail("#574 empty problem was posted")
+    page.fill("#deck .dkpanel textarea", "it crashes")
+    snap_page(page, "26b-verify-problem-574")
+    page.click("#deck .dkpanel .dksend")
+    until(page, "document.querySelector('#deck .dkcard h3').textContent.indexOf('#903')>=0")
+    if posted != [dict(n=902, text="Problem: it crashes", token=posted[0].get("token"))]:
+        fail("#574 problem post: %r" % posted)
+    swipe(cx - 120, cy, cx + 120, cy)  # right = comment
+    page.wait_for_selector("#deck .dkpanel .dkok")
+    if page.locator("#deck .dkpanel button").first.inner_text() != "Good, this can be closed":
+        fail("#574 ok button is not first")
+    snap_page(page, "26c-verify-comment-574")
+    page.click("#deck .dkpanel .dkok")
+    page.wait_for_selector("#deck .dkempty")
+    if posted[-1].get("n") != 903 or posted[-1].get("text") != "Good, this can be closed":
+        fail("#574 ok post: %r" % posted[-1])
+    if "All caught up" not in page.inner_text("#deck .dkempty"):
+        fail("#574 empty deck text")
+    snap_page(page, "26d-verify-empty-574")
+    ctx.close()
+
+
 def p0_mode(browser):
     """#384: P0 button after Stop all. Tap: pick mode (red bar with
     the prompt and Cancel). A tapped card darkens at once, does not
@@ -2686,6 +2755,10 @@ with sync_playwright() as p:
         needs_groups(browser)
     except Exception as e:
         fail(f"#582: stopped: {str(e)[:400]}")
+    try:
+        verify_deck_swipe(browser)
+    except Exception as e:
+        fail(f"#574: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:
