@@ -49,7 +49,7 @@ R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 # Python runs gh itself: the JSON never goes through argv
 # (MAX_ARG_STRLEN 128 KiB, man 2 execve; rca 0018).
 python3 -I -c '
-import json, os, re, subprocess, sys, time
+import hashlib, json, os, re, subprocess, sys, time
 from datetime import datetime
 RED_RUN = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
            "STARTUP_FAILURE"}
@@ -167,6 +167,13 @@ def reddit(body):
         r"(?mi)^[ \t]*Reddit-query:[ \t]*(\S.*)$", body or "")]
 
 
+def body_tag(body):
+    """#635: 8 hex of the PR body; the auto-review file name carries it
+    (same rule in review-worker-pr and self-merge-pr)."""
+    t = (body or "").replace("\r\n", "\n").strip()
+    return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
+
+
 out = []
 for x in mine:
     a = ask(x)
@@ -176,6 +183,7 @@ for x in mine:
                 "changes": a is not None, "ask": a[0] if a else "",
                 "ask_at": a[1] if a else 0,
                 "merged": x.get("mergedAt") or "",
-                "reddit": reddit(x.get("body"))})
+                "reddit": reddit(x.get("body")),
+                "bodytag": body_tag(x.get("body"))})
 print(json.dumps(out))
 ' "$1" "$2" "$R"

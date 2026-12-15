@@ -35,7 +35,7 @@ For each open PR on a `claudeN/CARD-name` branch:
 - draft: skipped.
 - conflict (DIRTY): not merged; the router hands it back to its worker (fix run, route-prs `fix: conflict`).
 - a check still running: wait for the next tick.
-- else `tools/self-merge-pr --owner claudeN --saved-review N`: the same 4 gates. `--owner` sets the branch owner gate 1 expects (only `claudeN` names). `--saved-review` makes gate 4 read the review the router already wrote for this head commit (`pr-N-HEAD12.md` in the auto-reviews folder) instead of starting a model call; no review yet means "wait".
+- else `tools/self-merge-pr --owner claudeN --saved-review N`: the same 4 gates. `--owner` sets the branch owner gate 1 expects (only `claudeN` names). `--saved-review` makes gate 4 read the review the router already wrote for this head commit (`pr-N-HEAD12-BODY8.md` in the auto-reviews folder; BODY8 is a hash of the PR body, so editing the body asks for a new review, #635) instead of starting a model call; no review yet means "wait".
 - merged: `board verify CARD --no-test "router: merged PR"` (#396: a human-run verify needs `--test FILE`, the How-to-test steps).
 - a gate said no: one `[router]` comment on the PR per head commit (state in `merge-sweep.json` in the state folder), with local paths removed.
 

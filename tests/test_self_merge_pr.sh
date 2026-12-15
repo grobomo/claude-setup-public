@@ -65,7 +65,7 @@ reset() {
   echo '[{"name":"scan","bucket":"pass"},{"name":"wiki","bucket":"skipping"}]' >"$T/checks.json"
   echo 0 >"$T/checks.rc"
   echo '[[{"filename":"tools/new-tool"},{"filename":"wiki/x.md"}]]' >"$T/files.json"
-  printf 'verdict: no-blocking-findings\nfile: /r/pr-12-%s.md\n' "${H:0:12}" >"$T/review.out"
+  printf 'verdict: no-blocking-findings\nfile: /r/pr-12-%s-e3b0c442.md\n' "${H:0:12}" >"$T/review.out"
   echo 0 >"$T/review.rc"; rm -f "$T/review.err"
   echo 0 >"$T/merge.rc"
 }
@@ -142,9 +142,9 @@ t "checker error: exit 2" '[ $rc = 2 ] && ! merged'
 cp "$T/ck" "$T/tools/check-protected-paths"
 
 # gate 4: self-review
-reset; printf 'verdict: changes\nfile: /r/pr-12-%s.md\n' "${H:0:12}" >"$T/review.out"; go 12
+reset; printf 'verdict: changes\nfile: /r/pr-12-%s-e3b0c442.md\n' "${H:0:12}" >"$T/review.out"; go 12
 t "review changes: exit 1" '[ $rc = 1 ] && ! merged'
-reset; printf 'verdict: needs-main-review\nfile: /r/pr-12-%s.md\n' "${H:0:12}" >"$T/review.out"; go 12
+reset; printf 'verdict: needs-main-review\nfile: /r/pr-12-%s-e3b0c442.md\n' "${H:0:12}" >"$T/review.out"; go 12
 t "needs-main-review: exit 1" '[ $rc = 1 ] && ! merged'
 reset; echo 2 >"$T/review.rc"; go 12
 t "review failed: exit 2" '[ $rc = 2 ] && ! merged'
@@ -164,7 +164,7 @@ mv "$T/rv" "$T/tools/review-worker-pr"
 
 # #324: --owner (manager merges for a worker) and --saved-review
 RD=$T/reviews; export REVIEW_DIR=$RD; mkdir -p "$RD"
-saved() { printf '[auto-review] %s (PR %s, head %s)\n' "$1" "${2:-12}" "${3:-${H:0:7}}" >"$RD/pr-12-${H:0:12}.md"; }
+saved() { printf '[auto-review] %s (PR %s, head %s)\n' "$1" "${2:-12}" "${3:-${H:0:7}}" >"$RD/pr-12-${H:0:12}-e3b0c442.md"; }
 w2() { sed -i "s#$ME/286-x#claude7/286-x#" "$T/pr.json"; }
 reset; w2; go --owner claude7 12
 t "owner: other account's PR merged" '[ $rc = 0 ] && merged'
@@ -179,6 +179,10 @@ t "owner: main refused" '[ $rc = 1 ] && ! merged'
 reset; go --owner main 12; t "owner main: usage" '[ $rc = 4 ] && ! merged'
 reset; go --owner 'claude7/x' 12; t "owner odd: usage" '[ $rc = 4 ]'
 reset; go --owner 12; t "owner no value: usage" '[ $rc = 4 ]'
+# #635: the saved review is of head AND body: body edited since -> wait
+reset; w2; saved no-blocking-findings
+sed -i 's#"headRefOid"#"body":"edited","headRefOid"#' "$T/pr.json"; go --owner claude7 --saved-review 12
+t "#635 body edited after the review: exit 2, not merged" '[ $rc = 2 ] && ! merged && grep -q "no saved review of the head commit and PR body" <<<"$out"'
 reset; w2; saved no-blocking-findings; go --owner claude7 --saved-review 12
 t "saved green: merged, no new review" '[ $rc = 0 ] && merged && ! reviewed'
 reset; w2; saved no-blocking-findings; go --saved-review --owner claude7 --dry-run 12
@@ -193,7 +197,7 @@ reset; w2; saved no-blocking-findings 13; go --owner claude7 --saved-review 12
 t "saved of other PR: exit 2" '[ $rc = 2 ] && ! merged'
 reset; w2; saved no-blocking-findings 12 aaaaaaa; go --owner claude7 --saved-review 12
 t "saved of other head: exit 2" '[ $rc = 2 ] && ! merged'
-reset; w2; echo junk >"$RD/pr-12-${H:0:12}.md"; go --owner claude7 --saved-review 12
+reset; w2; echo junk >"$RD/pr-12-${H:0:12}-e3b0c442.md"; go --owner claude7 --saved-review 12
 t "saved junk: exit 2" '[ $rc = 2 ] && ! merged'
 reset; w2; saved no-blocking-findings; echo '[{"name":"a","bucket":"pending"}]' >"$T/checks.json"; go --owner claude7 --saved-review 12
 t "saved green, CI pending: exit 1" '[ $rc = 1 ] && ! merged'
@@ -202,7 +206,7 @@ rm -f "$RD"/*
 # the merge itself
 reset; echo 1 >"$T/merge.rc"; go 12
 t "merge refused (new push): exit 2" '[ $rc = 2 ] && grep -q "^not merged" <<<"$out"'
-reset; w2; rm -f "$RD"/*; printf 'secret @ in a fix\n' >"$RD/pr-12-${H:0:12}.refused"; go --owner claude7 --saved-review 12
+reset; w2; rm -f "$RD"/*; printf 'secret @ in a fix\n' >"$RD/pr-12-${H:0:12}-e3b0c442.refused"; go --owner claude7 --saved-review 12
 t "#569 saved missing + .refused: reason named" '[ $rc = 2 ] && ! merged && grep -q "auto-review refused: secret @ in a fix" <<<"$out"'
 
 echo "pass=$pass fail=$fail"

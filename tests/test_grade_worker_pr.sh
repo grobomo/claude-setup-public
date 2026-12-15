@@ -56,6 +56,15 @@ good; printf 'wiki/lessons/README.md\ntests/t.sh\n' > "$T/files"; run
 echo "$out" | grep -q 'lesson FAIL' && ok "lessons README alone -> lesson FAIL" || no "lessons README ($out)"
 good; printf 'tools/x.py\ntests/t.sh\n' > "$T/files"; run
 echo "$out" | grep -q 'lesson FAIL' && ok "code only -> lesson FAIL" || no "code only ($out)"
+# #635: an explicit waiver line passes lesson and source
+good; printf 'tests/t.sh\n' > "$T/files"; printf 'Mutation: broke it.\nLesson/source: none because wording-only fix.\n' > "$T/body"; run
+echo "$out" | grep -q 'lesson ok' && echo "$out" | grep -q 'source ok' && ok "Lesson/source: none because -> both ok" || no "waiver ($out)"
+good; printf 'tests/t.sh\n' > "$T/files"; printf 'Mutation: broke it.\nLesson: none because x\n' > "$T/body"; run
+echo "$out" | grep -q 'lesson ok' && echo "$out" | grep -q 'source FAIL' && ok "Lesson waiver alone leaves source FAIL" || no "lesson-only waiver ($out)"
+good; printf 'tests/t.sh\n' > "$T/files"; printf 'Mutation: broke it.\nLesson/source: none\n' > "$T/body"; run
+echo "$out" | grep -q 'lesson FAIL' && echo "$out" | grep -q 'source FAIL' && ok "waiver without a reason -> FAIL" || no "no-reason waiver ($out)"
+good; printf 'tests/t.sh\n' > "$T/files"; printf 'Mutation: broke it.\nI wrote Lesson: none because x in prose\n' > "$T/body"; run
+echo "$out" | grep -q 'lesson FAIL' && ok "waiver must start the line" || no "mid-line waiver ($out)"
 python3 "$G" --bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad arg -> 2" || no "bad arg ($rc)"
 REPO='' HOME=$T python3 "$G" 7 >/dev/null 2>&1; rc=$?
