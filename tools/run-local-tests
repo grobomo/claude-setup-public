@@ -87,10 +87,13 @@ def main(argv):
             print(c)
             continue
         try:
+            # stdin=DEVNULL: a test that reads stdin (a stub running
+            # `cat`) must see EOF, not hang on the caller's stdin (#610).
             # errors=replace: a suite printing non-UTF-8 bytes used to
             # crash the runner with a traceback and rc=1, no FAIL line (#565).
             r = subprocess.run(c, shell=True, cwd=ROOT, capture_output=True,
-                               text=True, errors="replace")
+                               text=True, errors="replace",
+                               stdin=subprocess.DEVNULL)
             rc, text = r.returncode, r.stdout + r.stderr
         except Exception as e:
             rc, text = 1, f"runner error: {type(e).__name__}: {e}"

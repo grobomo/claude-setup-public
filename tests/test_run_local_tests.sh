@@ -50,4 +50,8 @@ check "T13 killed suite: FAIL line names it" '[ $rc = 1 ] && grep -q "^FAIL kill
 printf 'a/\techo boom >&2; exit 4\n' > "$T/conf3"
 LOCAL_TESTS_CONF=$T/conf3 r a/f
 check "T14 no marker line: output tail shown" '[ $rc = 1 ] && grep -q "^FAIL echo boom" "$T/o" && grep -q "  boom" "$T/o"'
+# T15 (#610): a test that reads stdin gets EOF, never hangs
+printf 'a/\tcat >/dev/null\n' > "$T/conf4"
+LOCAL_TESTS_CONF=$T/conf4 timeout 10 "$RT" a/f >"$T/o" 2>&1 < <(sleep 30); rc=$?
+check "T15 suite reading stdin finishes (stdin is /dev/null)" '[ $rc = 0 ] && grep -q "^ok   cat" "$T/o"'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
