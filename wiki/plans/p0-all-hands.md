@@ -99,4 +99,4 @@ Reviewed 2026-12-15 (fresh Plan subagent): two blockers fixed below (workers can
 
 Built (#556, PR C): step 5 as written, with these choices: split runs live in their own `splits` table (not `routes`), local workers only (worker-ctl keys runs by card), idle = verdict `no-cards` (steps 2/4 not needed), and after a run ends no new split starts in the same tick (the card list is stale).
 
-PRs (in order): A = worker hook + setup-worker-account install/check + router writes/clears notices (inert until notices exist; workers re-set up before B, may need a gsu step). B = steps 2 and 4. C = step 5. D = step 6 + howto.
+PRs (in order; A done in #554: `worker-p0-notice.py`, setup-worker-account installs and checks it, the router writes it on a P0 stop and clears it in `free()`, before a launch, on P0 end/move/pending, when the worker's card is on the P0, and on --stop-all; markers in STATE/P0-notice/WORKER; the write is inert until PR B adds the 60 s wait): A = worker hook + setup-worker-account install/check + router writes/clears notices (inert until notices exist; workers re-set up before B, may need a gsu step). B = steps 2 and 4. C = step 5. D = step 6 + howto.

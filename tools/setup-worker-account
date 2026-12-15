@@ -8,9 +8,10 @@
 #   tools/setup-worker-account --check USER  # verify only
 # Steps (each idempotent, each run as USER via tools/as-worker):
 #   1. ~/.local/bin: gh, login-github-with-token.sh,
-#      record-claude-status.py (sha256 must equal the source)
+#      record-claude-status.py, worker-p0-notice.py (sha256 must equal the source)
 #   2. first-run answers + bypass mode (prepare-claude-first-run.sh)
-#   3. status hook in ~/.claude/settings.json (merged)
+#   3. status hook and P0 notice hook (#554) in
+#      ~/.claude/settings.json (merged)
 #   4. status dir; ACLs so claude can read status files only
 #   5. clone claude-setup-public; git name/email = USER
 #   6. CLAUDE.md = mine (tools/sync-worker-rules --fix USER)
@@ -41,9 +42,11 @@ declare -A SRC=(
   [gh]=$GH_BIN
   [login-github-with-token.sh]=$R/modules/claude/second-claude-user/login-github-with-token.sh
   [record-claude-status.py]=$R/modules/claude/continuous-work/record-claude-status.py
+  [worker-p0-notice.py]=$R/modules/claude/continuous-work/worker-p0-notice.py
 )
 as() { "${RUN[@]}" "$@"; }
 HOOK='python3 -I "$HOME/.local/bin/record-claude-status.py"'
+NOTICE_HOOK='python3 -I "$HOME/.local/bin/worker-p0-notice.py"'
 
 if [ $check_only = 0 ]; then
   for n in "${!SRC[@]}"; do
@@ -64,15 +67,15 @@ try:
 except FileNotFoundError:
     s = {}
 pre = s.setdefault("hooks", {}).setdefault("PreToolUse", [])
-cmd = sys.argv[1]
-if not any(h.get("command") == cmd for e in pre for h in e.get("hooks", [])):
-    pre.append({"matcher": "Bash|Edit|Write|Read|NotebookEdit|Agent|WebSearch|WebFetch",
-                "hooks": [{"type": "command", "command": cmd}]})
+for cmd in sys.argv[1:]:
+    if not any(h.get("command") == cmd for e in pre for h in e.get("hooks", [])):
+        pre.append({"matcher": "Bash|Edit|Write|Read|NotebookEdit|Agent|WebSearch|WebFetch",
+                    "hooks": [{"type": "command", "command": cmd}]})
 os.makedirs(os.path.dirname(p), exist_ok=True)
 t = p + ".tmp"
 with open(os.open(t, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
     json.dump(s, f, indent=2)
-os.replace(t, p)' "$HOOK" || echo "step 3 failed" >&2
+os.replace(t, p)' "$HOOK" "$NOTICE_HOOK" || echo "step 3 failed" >&2
   as sh -c 'S=$HOME/.local/state/claude-setup; mkdir -p "$S/status" &&
     setfacl -m "u:$1:--x" "$HOME" "$HOME/.local" "$HOME/.local/state" "$S" &&
     setfacl -m "u:$1:r-x" "$S/status" &&
@@ -98,6 +101,7 @@ done
 js=$(as sh -c 'cat "$HOME/.claude/settings.json"' 2>/dev/null)
 ok "bypass mode" 'grep -q "\"bypassPermissions\"" <<<"$js"'
 ok "status hook" 'grep -qF "record-claude-status.py" <<<"$js"'
+ok "P0 notice hook" 'grep -qF "worker-p0-notice.py" <<<"$js"'
 ok "status dir ACL" 'as sh -c "getfacl -p \$HOME/.local/state/claude-setup/status 2>/dev/null" | grep -q "^default:user:$ME:r--"'
 ok "repo clone" 'as sh -c "git -C \$HOME/claude-setup-public remote get-url origin" 2>/dev/null | grep -qF "$REPO_URL"'
 ok "git name" '[ "$(as git config --global user.name 2>/dev/null)" = "$U" ]'
