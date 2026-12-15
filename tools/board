@@ -514,8 +514,11 @@ class Board:
                     want[str(p0)] = ""  # no line = no agent to name
         # #380: a stale task line must not pull a card out of Verify
         # (queue-check put it there); Done is skipped by focus itself.
+        # #657: same for Pending approval / Waiting on user (the line may
+        # still name a card whose ask is out; queue-ask needs it there).
         in_verify = {str(i.get("content", {}).get("number"))
-                     for i in self.items() if i.get("status") == "Verify"}
+                     for i in self.items()
+                     if i.get("status") in SYNC_KEEP_OUT}
         go = [n for n in want if str(n) not in in_verify]
         self.focus(go, quiet=True, agents=want)
         print("Now: " + (" ".join(f"#{n}" for n in go) or "(empty)"))
@@ -824,6 +827,7 @@ def qa_due():
 SNAP_STATUSES = ("Now", QUEUED, "Waiting on user", "Pending approval")  # #460  # what the wake timer snapshots
 
 
+SYNC_KEEP_OUT = ("Verify", "Pending approval", "Waiting on user")  # #380, #657
 RESTORE_AFTER_FOCUS = ("Verify", "Parked", "Pending approval",
                        "Waiting on user")  # #132, #607
 NOW_HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
