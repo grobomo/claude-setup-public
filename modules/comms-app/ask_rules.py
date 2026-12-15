@@ -14,6 +14,8 @@ Rules, first match wins (the table is RULES at the bottom):
             the user has not answered yet -> those options. Each later
             user comment answers one marker, in order. A newer Claude
             comment without a marker ends the question (#101).
+            The list's red dot skips a marker that is exactly ok|problem:
+            that is a test prompt, not a decision (#551, is_test_prompt).
   test      Claude's newest comment is the newest of all, has no open
             question, and says it shipped / is ready to test (or the
             card is in Verify) -> "ok tested it, it works" | "test failed".
@@ -55,6 +57,13 @@ def options(marker):
     if 2 <= len(opts) <= 5 and not any(EXPLAIN_RX.search(o) for o in opts):
         opts.append(EXPLAIN)
     return opts
+
+
+def is_test_prompt(buttons):
+    """#551: True for the buttons of an ask marker whose options are
+    exactly ok|problem (any case or order): a test prompt (the How-to-test
+    post), not a decision. The marker is one syntax with two meanings."""
+    return sorted(b.lower() for b in buttons if b != EXPLAIN) == ["ok", "problem"]
 
 
 def rule_question(bodies, in_verify):
