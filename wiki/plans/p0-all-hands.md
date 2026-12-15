@@ -31,7 +31,7 @@ The user wants "all hands on deck": tap once, everyone drops their card and work
    - Read the card. Split it into sub-issues (`tools/board add ...`, labels worker-ok + `p0-of-N`, priority P0).
    - The router gives them to the freed workers.
    - Coordinate: review and merge the sub-PRs; add more sub-issues as needed.
-   - **Release** workers the card cannot use: write STATE/P0-release/NAME. The router then gives that worker normal cards. Small P0s (like #370) need one worker, not three.
+   - **Release** workers the card cannot use: write STATE/P0-release/NAME. The router then gives that worker normal cards. Small P0s (like #370) need one worker, not three. (Superseded by P0 v2 step 4 below: no release.)
    - Done: the card goes to Verify with Priority P1 (user, comms#379; not its stored old priority); STATE/P0 and all STATE/P0-release/* files are removed; normal routing resumes.
 8. The status lines show "P0 #N" for everyone involved. The app shows a thin red bar "All hands: #N" while P0 mode is active.
 9. Safety: STOP-ALL wins over P0. P0 never starts a run when limits are high (the existing check). A missing STATE/P0 means exactly today's behaviour.

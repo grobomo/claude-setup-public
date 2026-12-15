@@ -232,7 +232,8 @@ check "22h1b leftover focus done: closes, posts nothing (#457)" '[ $rc = 0 ] && 
 $S add-local p0 "P0 #9: all hands" "the user picked P0" >/dev/null
 out=$($S next)
 check "22h2 p0 (#383) is a local kind and jumps the queue as P0, before the older chat" '[[ "$out" == "ITEM "*"P0"*" p0 -- P0 #9: all hands"* ]]'
-check "22h3 p0 item carries the manager guide (#385)" '[[ "$out" == *"P0 ALL HANDS"* && "$out" == *"--label p0-of-N"* && "$out" != *"--label P0"* && "$out" == *"set Priority P0 in"* && "$out" == *"P0-release"* && "$out" == *"tools/set-issue-priority OWNER/NAME#N P1 --force"* ]]'
+check "22h3 p0 item carries the manager guide (#385)" '[[ "$out" == *"P0 ALL HANDS"* && "$out" == *"--label p0-of-N"* && "$out" != *"--label P0"* && "$out" == *"set Priority P0 in"* && "$out" == *"tools/set-issue-priority OWNER/NAME#N P1 --force"* ]]'
+check "22h4 P0 guide: no release step, drop all other work (#570)" '[[ "$out" != *"P0-release"* && "$out" != *"release it"* && "$out" == *"Drop all other work: reply to the user, review/merge P0"* && "$out" == *"p0-standby"* && "$out" == *"auto-splits"* ]]'
 $S add-local alert "Queued card #5 has no worker-ok" "body" | grep -q "alert queued"
 check "22i add-local accepts kind alert (#338)" '[ $? = 0 ] && ! $S add-local nosuch t b >/dev/null 2>&1'
 
