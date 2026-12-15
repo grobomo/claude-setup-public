@@ -69,21 +69,38 @@ printf 'f.txt\tzzz\ty\n' > "$T/m2.txt"
 [ $rc = 2 ] && ok "--file bad mutant -> rc 2" || no "--file bad ($rc)"
 [ "$(sum)" = "$before" ] && ok "real tree unchanged (end)" \
   || no "real tree CHANGED (end)"
+# deleted tracked file listed LAST: must be skipped (pipefail)
+R2=$T/repo2; mkdir -p "$R2"
+( cd "$R2" && git init -q && echo 'a=1' > a.txt && echo z > zz.txt \
+  && git add . && git -c user.name=t -c user.email=t@t commit -qm i \
+  && rm zz.txt ) >/dev/null
+out=$(cd "$R2" && git ls-files -z | tr '\0' '\n' | tail -1)
+[ "$out" = zz.txt ] || no "setup: zz.txt not last ($out)"
+out=$(cd "$R2" && "$RM" a.txt 'a=1' 'a=9' -- grep -q a=1 a.txt 2>&1); rc=$?
+[ $rc = 0 ] && echo "$out" | grep -q '^CAUGHT' \
+  && ok "deleted last file skipped" || no "deleted last ($rc: $out)"
 # #640: copy errors name the real cause (stderr not hidden)
 B=$T/bin; mkdir -p "$B"
-for c in git python3 bash sh cat tr head cut mktemp rm kill; do
+for c in git python3 bash sh cat tr head cut mktemp rm kill cp xargs readlink tail sed grep; do
   ln -s "$(command -v $c)" "$B/$c"; done
+# #659: no tar on the host must still work
+out=$(PATH=$B "$RM" f.txt 'e=5' 'x' -- sh -c 'grep -q e=5 f.txt' 2>&1); rc=$?
+[ $rc = 0 ] && echo "$out" | grep -q '^CAUGHT' \
+  && ok "no tar -> still works" || no "no tar ($rc: $out)"
+rm -f "$B/xargs"
 out=$(PATH=$B "$RM" f.txt 'e=5' 'x' -- true 2>&1); rc=$?
-[ $rc = 2 ] && echo "$out" | grep -q 'needs tar' \
+[ $rc = 2 ] && echo "$out" | grep -q 'needs xargs' \
   && echo "$out" | grep -q "PATH=$B" \
-  && ok "no tar -> names tar and PATH" || no "no tar ($rc: $out)"
-# first tar fails (second succeeds): pipefail must catch it
-printf '#!/bin/sh\ncat >/dev/null\ncase "$*" in *-T*) echo "tar: stub boom" >&2; exit 2;; esac\n' > "$B/tar"
-chmod +x "$B/tar"
+  && ok "missing tool -> names it and PATH" || no "no xargs ($rc: $out)"
+# copy error shown (cp stub fails)
+rm -f "$B/cp"
+printf '#!/bin/sh\necho "cp: stub boom" >&2\nexit 2\n' > "$B/cp"
+chmod +x "$B/cp"
+ln -s "$(command -v xargs)" "$B/xargs"
 out=$(PATH=$B "$RM" f.txt 'e=5' 'x' -- true 2>&1); rc=$?
 [ $rc = 2 ] && echo "$out" | grep -q 'stub boom' \
   && echo "$out" | grep -q 'copy failed' \
-  && ok "tar error shown" || no "tar err ($rc: $out)"
+  && ok "cp error shown" || no "cp err ($rc: $out)"
 [ "$(left)" = 0 ] && ok "temp removed after copy fail" \
   || no "temp left after copy fail"
 exit $fail
