@@ -59,11 +59,12 @@ LOCAL_TESTS_CONF=$T/conf4 r_open a/f
 check "T15 suite reading stdin finishes (stdin is /dev/null)" '[ $rc = 0 ] && grep -q "^ok   cat" "$T/o"'
 # T16-T18 (#622): runs niced; one runner at a time; a stuck lock times out
 export RUN_LOCAL_TESTS_LOCK=$T/lock
+unset RUN_LOCAL_TESTS_HELD
 printf 'a/\tps -o ni= -p $$ > %s/ni\n' "$T" > "$T/conf5"
 LOCAL_TESTS_CONF=$T/conf5 RUN_LOCAL_TESTS_NICE=7 r a/f
-check "T16 suite runs at the set nice value" '[ "$(tr -d " " < "$T/ni")" = 7 ]'
+check "T16 suite runs at the set nice value (added to ours, max 19)" '[ "$(tr -d " " < "$T/ni")" = $(( $(nice) + 7 > 19 ? 19 : $(nice) + 7 )) ]'
 LOCAL_TESTS_CONF=$T/conf5 r a/f
-check "T16b default adds nice 10" '[ "$(tr -d " " < "$T/ni")" = $(( $(nice) + 10 )) ]'
+check "T16b default adds nice 10" '[ "$(tr -d " " < "$T/ni")" = $(( $(nice) + 10 > 19 ? 19 : $(nice) + 10 )) ]'
 printf 'a/\tsleep 3; echo first >> %s/order\n' "$T" > "$T/conf6"
 printf 'b/\techo second >> %s/order\n' "$T" > "$T/conf7"
 rm -f "$T/order"
@@ -73,5 +74,10 @@ check "T17 second runner waits for the first" '[ "$(paste -sd, "$T/order")" = fi
 exec 9>"$T/lock"; flock -n 9
 S=$(date +%s); LOCAL_TESTS_CONF=$T/conf7 RUN_LOCAL_TESTS_WAIT=2 r b/f; E=$(date +%s)
 check "T18 stuck lock: waits the limit, then runs anyway" '[ $rc = 0 ] && [ $((E-S)) -ge 2 ] && [ $((E-S)) -lt 10 ]'
+exec 9>&-
+# T19: nested under a runner that holds the lock: no wait
+exec 9>"$T/lock"; flock -n 9
+S=$(date +%s); RUN_LOCAL_TESTS_HELD=1 LOCAL_TESTS_CONF=$T/conf7 RUN_LOCAL_TESTS_WAIT=20 r b/f; E=$(date +%s)
+check "T19 nested runner (HELD set) does not wait for the lock" '[ $rc = 0 ] && [ $((E-S)) -lt 5 ]'
 exec 9>&-
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
