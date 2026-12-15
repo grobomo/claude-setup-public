@@ -1,0 +1,76 @@
+#!/bin/bash
+# Tests guard-protected-merge.py (#578) with a fake gh on PATH and
+# the real checker + CODEOWNERS (copied into a temp tree).
+# PR 1: protected, no OK. PR 2: protected, OK on head -> allow.
+# PR 3: protected, OK on an older commit. PR 4: clean.
+# PR 5: gh fails -> deny (fail closed). PR 6: rename away from a
+# protected path. Test commands are literal strings.
+# shellcheck disable=SC2016
+set -u
+D=$(cd "$(dirname "$0")/../../../.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+M=$T/modules/claude/continuous-work
+mkdir -p "$M" "$T/tools" "$T/.github" "$T/bin"
+cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
+   "$D/modules/claude/continuous-work/block-sudo-probes.py" "$M/"
+cp "$D/tools/check-protected-paths" "$T/tools/"
+cp "$D/.github/CODEOWNERS" "$T/.github/"
+cat >"$T/bin/gh" <<'GH'
+#!/bin/bash
+H=1111111111111111111111111111111111111111
+OLD=2222222222222222222222222222222222222222
+P=tools/check-protected-paths
+if [ "$1 $2" = "pr view" ]; then
+  n=${3##*/}
+  [ "$n" = 5 ] && { echo "boom" >&2; exit 1; }
+  echo "{\"number\":$n,\"headRefOid\":\"$H\","\
+"\"url\":\"https://github.com/o/r/pull/$n\"}"
+  exit 0
+fi
+case "$4" in
+  repos/o/r/pulls/4/files) echo '[[{"filename":"wiki/x.md"}]]' ;;
+  repos/o/r/pulls/6/files)
+    echo "[[{\"filename\":\"t/x\",\"previous_filename\":\"$P\"}]]" ;;
+  */files) echo "[[{\"filename\":\"$P\"}]]" ;;
+  repos/o/r/pulls/2/reviews) echo "[[{\"commit_id\":\"$OLD\","\
+"\"body\":\"no\"},{\"commit_id\":\"$H\",\"body\":\"Manager: OK x\"}]]" ;;
+  repos/o/r/pulls/3/reviews)
+    echo "[[{\"commit_id\":\"$OLD\",\"body\":\"Manager: OK\"}]]" ;;
+  */reviews) echo '[[]]' ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$T/bin/gh"
+fail=0
+run() { # $1 = expected exit, $2 = command
+  j=$(python3 -I -c 'import json,sys;print(json.dumps({"tool_input":{"command":sys.argv[1]}}))' "$2")
+  out=$(printf '%s' "$j" | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
+  rc=$?
+  if [ "$rc" = "$1" ]; then echo "ok   $1 <- $2"
+  else echo "FAIL want $1 got $rc <- $2 :: $out"; fail=1; fi
+}
+run 2 'gh pr merge 1 --squash'
+run 0 'gh pr merge 2 --squash'
+run 2 'gh pr merge 3 --squash'
+run 0 'gh pr merge 4 --squash'
+run 2 'gh pr merge 5 --squash'
+run 2 'gh pr merge 6 --squash'
+run 2 'gh pr merge --squash -R o/r 1'
+run 0 'gh pr merge -R o/r --squash https://github.com/o/r/pull/4'
+run 2 'git pull && gh pr merge 1 -s --body "ok"'
+run 2 'gh pr merge 4 && gh pr merge 1'
+run 2 'gh pr merge --squash'
+run 2 'gh pr merge $N --squash'
+# not a merge, or only text about one -> untouched
+run 0 'git merge origin/main'
+run 0 'git commit -m "hand gh pr merge of PR 1"'
+run 0 'grep -n "gh pr merge" wiki/howto/self-merge-worker-prs.md'
+run 0 'tools/self-merge-pr 1'
+# message names the head and the OK text
+m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 1"}}' \
+  | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
+case "$m" in *"Manager: OK"*1111111*) echo "ok   message";;
+  *) echo "FAIL message: $m"; fail=1;; esac
+echo "fail=$fail"
+[ "$fail" = 0 ]

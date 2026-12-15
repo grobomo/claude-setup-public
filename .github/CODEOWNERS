@@ -33,6 +33,7 @@
 
 # Session guards: sudo-probe block and the stop rules
 /modules/claude/continuous-work/block-sudo-probes.py  @REPO-OWNER
+/modules/claude/continuous-work/guard-protected-merge.py @REPO-OWNER
 /modules/claude/continuous-work/keep-working-on-stop.py @REPO-OWNER
 /modules/claude/continuous-work/stop-rules/           @REPO-OWNER
 /modules/claude/continuous-work/write-stop-rules-bundle.sh @REPO-OWNER
