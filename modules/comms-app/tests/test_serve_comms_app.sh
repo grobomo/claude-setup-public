@@ -1466,6 +1466,10 @@ check "SA2 with token: 202, tool run as --by phone, then --resume --by phone" '[
 echo '{"state":"ship finishing","detail":"waiting"}' > "$T/st/stop-all.status"; : > "$T/st/STOP-ALL"
 out=$(curl -s $U/api/status); b4=$(apost chat "{\"token\":\"$TOK\",\"text\":\"hi\"}")
 check "SA3 switch on: status says PAUSED first, stop.on + state; chat 503" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);s=d[\"stop\"];assert d[\"lines\"][0].startswith(\"PAUSED since \") and s[\"on\"] and s[\"state\"]==\"ship finishing\" and len(s[\"since\"])==5" && [ "$b4" = 503 ]'
+echo '{"state":"stopped","detail":"x","hosts":["vps2.example: stopped 2","vps3.example: unreachable",7]}' > "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
+check "SA7 remote host lines passed through, as strings (#470)" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert d[\"stop\"][\"hosts\"]==[\"vps2.example: stopped 2\",\"vps3.example: unreachable\",\"7\"]"'
+J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
+check "SA8 UI: one line per host while paused, problems white on the red token (#470)" '[[ "$J" == *"if(on)(st.hosts||[]).forEach(function(h){sp.appendChild(el(\"span\",/: stopped [0-9]+\$/.test(h)?\"hl\":\"hl bad\",h))})"* && "$C" == *"#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent)"* ]]'
 rm -f "$T/st/STOP-ALL" "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
 check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert not d[\"stop\"][\"on\"] and not any(\"PAUSED\" in l for l in d[\"lines\"])"'
 check "SA6 Stop all slot sits above the search bar, bar is filled into it, not into #cstat (#322)" 'curl -s $U/ | grep -q "<div id=\"stopslot\"></div><div id=\"sbar\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"var SS=\$(\"stopslot\");SS.textContent=\"\";if(T)stopbar(SS,d.stop);"* ]]'

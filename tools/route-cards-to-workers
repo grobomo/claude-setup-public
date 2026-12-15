@@ -606,6 +606,22 @@ class HostDown(Exception):
     """ssh to a remote host failed or timed out: its state is unknown."""
 
 
+def ssh(host, cmd, data=None, tmo=None):
+    """Run one worker-ctl verb on host: CompletedProcess. HostDown if
+    ssh timed out or failed (exit 255: ssh's own error, man ssh).
+    Shared with tools/stop-all-claude (#470)."""
+    argv = (shlex.split(env("ROUTE_SSH", SSH_DEFAULT))
+            + [f"{env('ROUTE_CTL_USER', 'ctl')}@{host}", cmd])
+    try:
+        r = subprocess.run(argv, input=data, capture_output=True, text=True,
+                           timeout=tmo or int(env("ROUTE_SSH_TIMEOUT", "60")))
+    except subprocess.TimeoutExpired:
+        raise HostDown(f"{host}: ssh timed out") from None
+    if r.returncode == 255:
+        raise HostDown(f"{host}: ssh failed: {r.stderr.strip()[:100]}")
+    return r
+
+
 def exam_passed(w):
     """#408: did worker w pass the exam? Its LAST row in results.tsv
     (stamp, item, worker, pass=yes|no, ...; tools/run-worker-exam)
@@ -729,18 +745,7 @@ class Router:
         return None if h == "local" else h
 
     def ssh(self, host, cmd, data=None, tmo=None):
-        """Run one worker-ctl verb on host: CompletedProcess. HostDown if
-        ssh timed out or failed (exit 255: ssh's own error, man ssh)."""
-        argv = (shlex.split(env("ROUTE_SSH", SSH_DEFAULT))
-                + [f"{env('ROUTE_CTL_USER', 'ctl')}@{host}", cmd])
-        try:
-            r = subprocess.run(argv, input=data, capture_output=True, text=True,
-                               timeout=tmo or int(env("ROUTE_SSH_TIMEOUT", "60")))
-        except subprocess.TimeoutExpired:
-            raise HostDown(f"{host}: ssh timed out") from None
-        if r.returncode == 255:
-            raise HostDown(f"{host}: ssh failed: {r.stderr.strip()[:100]}")
-        return r
+        return ssh(host, cmd, data, tmo)
 
     def rstatus(self, host):
         """{worker: {card: route}} from worker-ctl status, or None if the
