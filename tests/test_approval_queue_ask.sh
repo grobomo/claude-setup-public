@@ -61,7 +61,7 @@ elif a[0] == "add":
 else: sys.exit(1)
 B
 chmod +x "$T/board"
-export REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board GH=$T/gh SECRETARY_CMD=$T/secretary LISTFILE=$T/list GHSTATE=$T/st REPO=o/r
+export APPROVAL_QUEUE_TEST=1 REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board GH=$T/gh SECRETARY_CMD=$T/secretary LISTFILE=$T/list GHSTATE=$T/st REPO=o/r
 printf '%s\n' '#10 [Pending approval] TOTP install {x}' '#20 [Pending approval] Deploy fleet tags' > "$T/list"
 n_comments() { python3 -I -c 'import json,sys; print(sum(len(v) for v in json.load(open(sys.argv[1])).values()))' "$T/st/comments" 2>/dev/null || echo 0; }
 last() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["900"][-1]["body"])' "$T/st/comments"; }
