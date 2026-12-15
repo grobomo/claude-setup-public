@@ -13,6 +13,8 @@ QUEUE_CHECK_ENABLED=1 (claude-wake.env). Two checks per tick:
   this tool first sees the card Queued without the label; leaving
   Queued or getting the label resets it (a re-queue alerts again).
 One plain-language line per action on stdout. STOP-ALL set -> nothing.
+A CLOSED card (cards-json `state`) outside Done is moved to Done and
+never alerted or verified (#592).
 Cards with the label `blocked` or `parked` are not alerted.
 Exit: 0 done, 1 could not read board or PRs, 2 usage or no repo.
 Env: REPO (default PUBLIC_REPO= in board.env), GH (gh), BOARD,
@@ -132,6 +134,10 @@ class Check:
         keep = {}
         for c in cards:
             n = c.get("number")
+            if isinstance(n, int) and c.get("state") == "CLOSED" \
+                    and c.get("status") != "Done":
+                self.tidy(n, c.get("status"))  # #592: closed = finished
+                continue
             if c.get("status") != "Queued" or not isinstance(n, int):
                 continue
             labels = c.get("labels") or []
@@ -152,6 +158,15 @@ class Check:
         self.waiting = keep
         self.save()
         return 0
+
+    def tidy(self, n, status):
+        """#592: a CLOSED issue outside Done goes to Done, never alerted."""
+        if self.dry:
+            log(f"#{n}: closed but in {status}, would move to Done")
+            return
+        rc, _ = call(self.board, "move", n, "Done")
+        log(f"#{n}: closed but in {status}, moved to Done" if rc == 0
+            else f"#{n}: closed but board move failed (rc {rc}); next tick")
 
     def verify(self, n, url):
         if self.dry:
