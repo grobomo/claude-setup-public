@@ -38,7 +38,10 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     due a status note (every QA_NOTE_HOURS, 24)
   board qa-close                    #167: due watches still in Verify (no reply):
                                     close with the no-response note, -> Done
-  board qa-noted N                  status note posted on #N: restart its interval
+  board qa-note N -F FILE           #491: post FILE on #N (secretary say),
+                                    then restart its note interval; if the
+                                    post fails: error, nothing marked
+  board qa-noted N                  old: only mark; use qa-note instead
   board block N "WHY"               #410: #N truly waits (PR, other card):
                                     posts WHY (secretary say), adds the
                                     blocked label, tags its snapshot line
@@ -688,6 +691,21 @@ def qa_noted(number, when=None):
     write_rows(QA + ".notes", rows)
 
 
+def qa_note(number, path):
+    """#491: post the status note, mark it noted only if the post worked."""
+    if not any(r[0] == str(number) for r in qa_rows()):
+        die(f"#{number} is not in QA watch")
+    sec = os.environ.get("SECRETARY") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "secretary")
+    r = subprocess.run([sec, "say", f"#{number}", "-F", path],
+                       capture_output=True, text=True)
+    if r.returncode:
+        die(f"#{number}: secretary say refused the note: "
+            f"{(r.stderr or r.stdout).strip()}", 2)
+    qa_noted(number, time.time())
+    print(f"#{number}: status note posted and recorded")
+
+
 def qa_set(number, row):
     """Replace #N's QA watch row (row = (due, note)), or drop it (None)."""
     qa_noted(number, None)
@@ -1002,6 +1020,10 @@ def main(a):
     if cmd == "qa-due" and len(a) == 1:
         qa_due()
         return 0
+    if cmd == "qa-note" and len(a) == 4 and a[2] == "-F" \
+            and a[1].lstrip("#").isdigit():
+        qa_note(a[1].lstrip("#"), a[3])
+        return 0
     if cmd == "qa-noted" and len(a) == 2 and a[1].lstrip("#").isdigit():
         qa_noted(a[1].lstrip("#"), time.time())
         print(f"#{a[1].lstrip('#')}: status note recorded")
@@ -1051,7 +1073,7 @@ def main(a):
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-noted|list|cards-json|news|lint (board --help)", 2)
+        die("usage: board now|add|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-note|qa-noted|list|cards-json|news|lint (board --help)", 2)
     return 0
 
 
