@@ -157,6 +157,7 @@ Plans
 - [Essence transfer tests: does a second Claude work like me?](plans/essence-transfer-tests.md) -- draft, #68
 - [gsu v6: watch, decision gates, cancel](plans/gsu-v6.md) -- draft, #70
 - [Pending approval queue: manager decides, one gsu or deploy for all](plans/450-pending-approval-queue.md) -- accepted, #450
+- [CI triggers on tools/local-tests.d/**](plans/492-ci-trigger-local-tests-d.md) -- applied, #492
 - [Watch gsu runs, offer a fix](plans/gsu-watch-and-fix.md) -- built, #97
 - [Menu on each message (edit, delete)](plans/comms-message-menu.md) -- built, #102
 - [Claude usage: see it, reduce it](plans/claude-usage.md) -- #72
