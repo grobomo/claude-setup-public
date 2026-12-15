@@ -110,3 +110,5 @@ Next PRs, each small:
 4. Auto-fix Phase 1 and RCA steps above.
 
 Done: `timers-overdue` (15m), user timers from `modules/` that missed 2x their period (#520).
+
+Done: `status-now` (3h, #522), next PR 1: plain script, no Haiku needed. It reuses `now_numbers()` from record-claude-status.py (the one Now rule) and `board list Now Verify Done`; a Now card gets 1800 s of grace because sync-now runs at most every 15 min.
