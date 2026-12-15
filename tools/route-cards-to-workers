@@ -218,6 +218,7 @@ HOST_RX = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
 P0_STALE_S = 7200  # #382
 SPLIT_MAX = 3  # #556: split runs per P0 key
 SPLIT_BODY_MAX = 3000
+P0_GRACE_S = 60  # #554: time a worker gets to save its work after the P0 notice
 GRACE_S = 600  # a younger route is never "moved out of Now" (sync-now lag)
 
 
@@ -369,6 +370,17 @@ def to_epoch(v):
         return datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
     except (ValueError, TypeError):
         return 0.0
+
+
+def p0_key(p0):
+    """#554: one P0 = its card + when; a notice for another key is stale."""
+    return f"{p0['card']} {p0.get('when', '')}"
+
+
+NOTICE_WRITE_SH = ('d=$HOME/.local/state/claude-setup; mkdir -p "$d" && '
+                   'cat >"$d/.p0-notice.tmp" && mv -f "$d/.p0-notice.tmp" "$d/p0-notice"')
+NOTICE_CLEAR_SH = ('d=$HOME/.local/state/claude-setup; '
+                   'rm -f "$d/p0-notice" "$d/p0-notice.shown" "$d/.p0-notice.tmp"')
 
 
 def p0_released(w):
@@ -836,6 +848,7 @@ class Router:
         """Start the worker on card n: (pid, start time). Remote: the
         prompt is built here (route-start, ROUTE_PROMPT_ONLY=1: checks and
         hint as ever, no process) and piped to worker-ctl start."""
+        self.notice_clear(w)  # #554: a new run never sees an old notice
         extra = [mode, fix] if fix else []
         cmd = env("ROUTE_START_CMD", os.path.join(HERE, "route-start"))
         h = self.where(w)
@@ -884,7 +897,75 @@ class Router:
         except RuntimeError as e:
             print(f"  WARNING: #{card} Agent not set: {e}")
 
+    def notice_write(self, worker, p0, why):
+        """#554 (plan p0-all-hands.md P0 v2 step 1): put the P0 notice into
+        a local worker's home; its PreToolUse hook (worker-p0-notice.py)
+        shows it once. Best effort: never raises. The marker file
+        STATE/P0-notice/W (the P0 key) is written first, so a half-failed
+        write is still cleared later, and a tick with no notices makes no
+        sudo call at all. Remote workers: no notice (worker-ctl has no verb)."""
+        if self.dry or self.where(worker):
+            return
+        key = p0_key(p0)
+        text = (f"P0 #{p0['card']}: commit and push your WIP (include new files), "
+                "do NOT open a PR, then end your turn.")
+        try:
+            d = os.path.join(p0_dir(), "P0-notice")
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, worker), "w") as f:
+                f.write(key + "\n")
+            self.as_worker(worker, "p0-notice-write",
+                           "sh", "-c", NOTICE_WRITE_SH, "_",
+                           data=json.dumps({"card": p0["card"], "p0": key, "text": text}))
+            print(f"  P0 notice written for {worker} ({why})")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"  WARNING: P0 notice for {worker} not written: {e}")
+
+    def notice_clear(self, worker):
+        """#554: remove the notice (and its shown copy) from the worker's
+        home. A no-op unless a marker says one was written. A failed clear
+        keeps the marker, so the next tick tries again. Never raises."""
+        m = os.path.join(p0_dir(), "P0-notice", worker)
+        if self.dry or not os.path.exists(m):
+            return
+        try:
+            self.as_worker(worker, "p0-notice-clear", "sh", "-c", NOTICE_CLEAR_SH, "_")
+            os.unlink(m)
+            print(f"  P0 notice cleared for {worker}")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"  WARNING: P0 notice for {worker} not cleared (retry next tick): {e}")
+
+    def as_worker(self, worker, step, *cmd, data=None):
+        r = subprocess.run([env("AS_WORKER", os.path.join(HERE, "as-worker")), worker, step, *cmd],
+                           input=data, capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            raise RuntimeError(f"as-worker {worker} {step}: rc={r.returncode} {r.stderr.strip()[:150]}")
+
+    def notice_sweep(self, cards, p0):
+        """#554: clear every notice that no longer applies: no P0 (ended,
+        pending or moved: another key), or the worker's run is now on the
+        P0 card or a p0-of-N card (the P0 needs it, nothing to save)."""
+        d = os.path.join(p0_dir(), "P0-notice")
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            return
+        by = {x["number"]: x for x in cards}
+        for w in names:
+            try:
+                with open(os.path.join(d, w)) as f:
+                    key = f.read().strip()
+            except OSError:
+                continue
+            on_p0 = False
+            if p0:
+                for (card,) in self.c.execute("SELECT card FROM routes WHERE worker=?", (w,)):
+                    on_p0 = on_p0 or (card in by and p0_card(by[card], p0))
+            if not p0 or key != p0_key(p0) or on_p0:
+                self.notice_clear(w)
+
     def free(self, card, worker):
+        self.notice_clear(worker)  # #554
         self.freed.add(card)
         self.act("release", card, worker)
         if not self.dry:
@@ -1353,6 +1434,8 @@ class Router:
                 pid, st = self.rs[h][worker][card]["pid"], self.rs[h][worker][card]["start"]
             kind = "p0" if pick else "stop-one" if only else "stop-all"
             print(f"#{card} {worker}: {kind} -> save, stop, free" + (", Queued" if pick else ""))
+            if pick:  # #554: step 2 (PR B) waits P0_GRACE_S after this
+                self.notice_write(worker, pick.p0, "P0 stop")
             res = "remote: not saved" if h else self.save_wip(worker, card, pid, st)  # #326
             try:
                 self.stop(worker, card, pid, st)
@@ -1367,6 +1450,8 @@ class Router:
                 self.act("move", card, "Queued")
         if not pick:
             ok = self.stop_splits(only) and ok
+        if not pick:  # --stop-all, --stop-one: no notice outlives it (#554)
+            self.notice_sweep([], None)
         self.sweep()
         self.sweep_remote()
         return ok
@@ -1513,6 +1598,7 @@ class Router:
         def pick(card, worker):
             x = by.get(card)
             return not (p0_released(worker) or (x and p0_card(x, p0)))
+        pick.p0 = p0  # #554: the notice text names the P0
         self.stop_all(pick=pick)
         self.p0_stale(cards, p0, now)
 
@@ -1793,6 +1879,7 @@ def main(a):
         step("p0_mark", p0_mark, p0, wait, dry)
         if wait:
             p0 = None
+        step("notice_sweep", r.notice_sweep, cards, p0)  # #554
         if p0:
             step("p0_pass", r.p0_pass, cards, p0, int(time.time()))
         ok_u, u = step("untriaged", untriaged, cards, int(time.time()), dry)

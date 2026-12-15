@@ -79,8 +79,17 @@ cat >"$T/bin/board" <<'XEOF'
 [ -e "$RT/board-fails" ] && exit 1
 N=$(( $(grep -c '^board' "$RT/log") + 100 )); echo "Queued: #$N $3"
 XEOF
-chmod +x "$T"/bin/*
 export ROUTE_BOARD_CMD=$T/bin/board
+# #554: fake tools/as-worker: logs "aw USER STEP", runs the command with
+# HOME=$RT/home/USER (stdin passes through); $RT/aw-fail-clear: clear fails.
+cat >"$T/bin/as-worker" <<'XEOF'
+#!/bin/bash
+echo "aw $1 $2" >>"$RT/log"
+[ "$2" = p0-notice-clear ] && [ -e "$RT/aw-fail-clear" ] && exit 1
+u=$1; shift 2; mkdir -p "$RT/home/$u"; HOME=$RT/home/$u exec "$@"
+XEOF
+chmod +x "$T"/bin/*
+export AS_WORKER=$T/bin/as-worker
 export ROUTE_SECRETARY_CMD=$T/bin/secretary
 # #445: no real unblock tool (it would call gh); a stub per test
 cat >"$T/bin/unblock" <<'XEOF'
@@ -1185,6 +1194,53 @@ chk "SP23 --stop-all stops the split run" '[[ $LOG == *"stop claude3 split-9 79 
 reset; P9; p0 9; three; : >"$T/log"; r --stop-one claude4
 chk "SP24 --stop-one other worker: split run kept" '[[ $LOG != *"split-9"* ]]'
 rm -f "$P0F" "$SF"
+
+# N: #554 P0 notice files (plan p0-all-hands.md P0 v2 step 1)
+NB=$STATE_DIR/P0-notice; NF() { echo "$T/home/$1/.local/state/claude-setup/p0-notice"; }
+notice() { # WORKER KEY: a notice as the router leaves it
+  mkdir -p "$NB" "$(dirname "$(NF "$1")")"; echo "$2" >"$NB/$1"; echo '{"text":"x"}' >"$(NF "$1")"; }
+nj() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["card"],d["p0"],d["text"][:12])' "$(NF "$1")"; }
+nclean() { rm -rf "$NB" "${T:?}/home" "$P0F" "${T:?}/aw-fail-clear"; }
+# no notice anywhere: routing makes no as-worker call (inert)
+nclean; reset; cards "$(card 5 Queued 3 "$W")"; r; r
+chk "N1 no notices: no as-worker call" '[[ $LOG != *"aw "* ]]'
+# P0 stop: notice is written (clear made to fail so the file stays)
+nclean; reset; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")"; : >"$T/log"; touch "$T/aw-fail-clear"; p0 9 100; r
+chk "N2 P0 stop writes notice: card, key, text" '[[ "$(nj claude2)" == "9 9 100 P0 #9: commi" ]] && [ -f "$NB/claude2" ] && [[ $LOG == *"aw claude2 p0-notice-write"* ]]'
+chk "N2b the stop itself is not blocked by it" '[[ $LOG == *"stop claude2 5"* ]]'
+chk "N2c failed clear: marker kept, warning" '[ -f "$NB/claude2" ] && [[ $OUT == *"not cleared"* ]]'
+# next tick, same P0: worker now starts the P0 card; the notice goes
+rm -f "$T/aw-fail-clear"; : >"$T/log"; cards "$(card 9 Queued 0 "$W")"; r
+chk "N3 same P0, worker now on the P0 card: cleared" '[ ! -e "$NB/claude2" ] && [ ! -e "$(NF claude2)" ]'
+# P0 ended (no P0 file): cleared; the .shown copy goes too
+nclean; reset; cards "$(card 5 Queued 3 "$W")"; notice claude2 "9 100"; touch "$(NF claude2).shown"; : >"$T/log"; r
+chk "N4 P0 ended: notice and shown copy removed" '[ ! -e "$NB/claude2" ] && [ ! -e "$(NF claude2)" ] && [ ! -e "$(NF claude2).shown" ]'
+# P0 moved to another card/time: stale key cleared
+nclean; reset; cards "$(card 9 Queued 0 "$W")" "$(card 8 Queued 0 "$W")"; notice claude3 "9 100"; p0 8 200; : >"$T/log"; two
+chk "N5 another P0 key: stale notice cleared" '[ ! -e "$NB/claude3" ] && [ ! -e "$(NF claude3)" ]'
+# P0 pending (no worker-ok): no P0 mode, notice cleared
+nclean; reset; cards "$(card 9 Queued 0 '"P0"')"; notice claude2 "9 100"; p0 9 100; : >"$T/log"; r
+chk "N6 P0 pending: notice cleared" '[ ! -e "$NB/claude2" ] && [ ! -e "$(NF claude2)" ]'
+# same P0; a worker whose card is p0-of-9 loses its notice, one on another card keeps it
+nclean; reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"; two
+cards "$(card 5 Now 3 "$(lab 9)")" "$(card 6 Now 3 "$W")" "$(card 9 Queued 0 '"P0"')"
+notice claude2 "9 100"; notice claude3 "9 100"; p0 9 100; : >"$T/log"
+ROUTE_WORKERS="claude2 claude3" python3 -I "$S" --dry-run >/dev/null 2>&1
+chk "N7a dry-run sweep touches nothing" '[ -f "$NB/claude2" ] && [ -f "$NB/claude3" ]'
+cards "$(card 5 Now 3 "$(lab 9)")" "$(card 6 Now 3 "$W")" "$(card 9 Now 0 "$W")"
+two
+chk "N7 card has p0-of-9: its worker's notice cleared" '[ ! -e "$NB/claude2" ]'
+# launch clears: idle worker with a same-key notice gets the P0 card
+nclean; reset; cards "$(card 9 Queued 0 "$W")"; notice claude2 "9 100"; p0 9 100; : >"$T/log"; r
+chk "N8 launch clears the notice first" '[[ $LOG == *"aw claude2 p0-notice-clear"*"start claude2 9"* ]]'
+# --stop-all clears every notice
+nclean; reset; cards "$(card 5 Queued 3 "$W")"; notice claude3 "9 100"; : >"$T/log"; r --stop-all
+chk "N9 --stop-all clears notices" '[ ! -e "$NB/claude3" ] && [ ! -e "$(NF claude3)" ]'
+# dry-run touches nothing
+nclean; reset; cards "$(card 5 Queued 3 "$W")"; notice claude3 "9 100"; : >"$T/log"; r --dry-run
+chk "N10 dry-run: notice stays, no as-worker call" '[ -f "$NB/claude3" ] && [[ $LOG != *"aw "* ]]'
+nclean
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

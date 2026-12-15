@@ -85,7 +85,10 @@ elif t[0] == "stop":
 elif t[0] == "sweep":
     pass
 EOF
+# #554: a fake as-worker that only logs (a remote worker must get no notice)
+printf '#!/bin/bash\necho "aw $*" >>"$RT/aw.log"\n' >"$T/bin/as-worker"
 chmod +x "$T"/bin/*
+export AS_WORKER=$T/bin/as-worker
 export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc
 export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
 export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
@@ -222,6 +225,12 @@ chk "I3 stop-all, host up: stop sent, row freed, exit 0" '[ $RC = 0 ] && [[ $SSH
 # J: dry run touches nothing remote that changes state
 reset; cards "$(card 5 Queued)"; r --dry-run
 chk "J1 dry-run: no ssh start, no row" '[ "$(starts)" = 0 ] && [ -z "$(rows)" ]'
+
+# K: #554 a P0 stop writes no notice to a remote worker (no verb for it)
+reset; rm -f "$T/aw.log"; cards "$(card 5 Queued)"; r
+cards "$(card 5 Now)" "$(card 9 Queued)"; printf '{"card":9,"when":1}' >"$T/state/P0"; r
+chk "K1 remote worker stopped for P0, no notice, no as-worker call" '[[ $OUT == *"p0 -> save, stop"* ]] && [[ $SSH == *"vps2 stop claude5 5"* ]] && [ ! -e "$T/aw.log" ]'
+rm -f "$T/state/P0"
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

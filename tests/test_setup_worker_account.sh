@@ -29,6 +29,8 @@ t "setup exit 0" '[ $rc = 0 ]'
 t "no FAIL lines" '! grep -q FAIL <<<"$out"'
 t "gh installed, 755" '[ -x "$T/home/.local/bin/gh" ]'
 t "hook added once" '[ "$(grep -c record-claude-status "$T/home/.claude/settings.json")" = 1 ]'
+t "notice hook added once" '[ "$(grep -c worker-p0-notice "$T/home/.claude/settings.json")" = 1 ]'
+t "notice hook installed" '[ -x "$T/home/.local/bin/worker-p0-notice.py" ]'
 t "bypass kept" 'grep -q bypassPermissions "$T/home/.claude/settings.json"'
 t "default ACL" 'getfacl -p "$T/home/.local/state/claude-setup/status" | grep -q "^default:user:$ME:r--"'
 t "git name" '[ "$(HOME=$T/home git config --global user.name)" = claude3 ]'
@@ -47,5 +49,10 @@ t "M3 lost ACL -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
 "$S" claude3 >/dev/null 2>&1
 HOME=$T/home git config --global user.name wrong
 t "M4 git name -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
+rm "$T/home/.local/bin/worker-p0-notice.py"
+t "M5 lost notice hook file -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
+"$S" claude3 >/dev/null 2>&1
+python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["hooks"]["PreToolUse"]=[e for e in d["hooks"]["PreToolUse"] if "worker-p0" not in str(e)];json.dump(d,open(p,"w"))' "$T/home/.claude/settings.json"
+t "M6 lost notice hook entry -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
 echo "setup_worker_account: $pass passed, $failn failed"
 [ $failn = 0 ]
