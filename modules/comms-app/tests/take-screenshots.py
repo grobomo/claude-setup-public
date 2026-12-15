@@ -2088,9 +2088,13 @@ def now_count(browser):
     filter() (here: a search typed and cleared) must still skip them."""
     ws = ["claude", "claude2", "claude3", "claude4", "claude5"]
     def lst(r):
-        d = r.fetch().json()[:5]
-        r.fulfill(json=[dict(i, status="Now", pin=False, w=w)
-                        for i, w in zip(d, ws)])
+        # the base fake board has only 3 open cards (#1 #2 #4), so
+        # build 5 from the first row; zip() over d[:5] left claude4/5
+        # without a card and their blocks never reached #nowl (CI)
+        d = r.fetch().json()[0]
+        r.fulfill(json=[dict(d, n=900 + k, title="now card %d" % k,
+                             status="Now", grp="", pin=False, w=w)
+                        for k, w in enumerate(ws)])
     def sts(r):
         r.fulfill(json={"lines": [], "pending": [], "stop": {
             "on": False, "since": "", "state": "", "detail": "",
