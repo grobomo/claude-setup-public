@@ -28,7 +28,8 @@ Usage:
                         the Stop hook
 
 Data (env, same defaults as tools/route-cards-to-workers):
-  STATE_DIR, ROUTE_DB, ROUTE_WORKERS, ROUTE_PROC,
+  STATE_DIR, ROUTE_DB, ROUTE_WORKERS (fallback), ROUTE_PROC,
+  ROUTE_REMOTE + ROUTE_ROSTER (local roster rows, #484),
   ROUTE_HEARTBEAT (STATE_DIR/router-heartbeat.json),
   WORKER_STATUS_DIR (/home/WORKER/.local/state/claude-setup/status)
   ALARM_STATE (STATE_DIR/worker-alarm.json),
@@ -38,6 +39,8 @@ Thresholds in minutes (env): ALARM_DEAD_MIN 6, ALARM_NOCARDS_MIN
   others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
   70 (route-start kills a run at 60), ALARM_REPEAT_MIN 30.
 """
+import importlib.machinery
+import importlib.util
 import json
 import os
 import sqlite3
@@ -89,6 +92,35 @@ def log(text):
         pass
 
 
+def router_module():
+    """tools/route-cards-to-workers as a module (imported, not copied)."""
+    p = env("ROUTER_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        "route-cards-to-workers"))
+    ld = importlib.machinery.SourceFileLoader("route_cards_to_workers", p)
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+    ld.exec_module(m)
+    return m
+
+
+def local_workers():
+    """Workers to alarm on: the router's roster() rows on this server
+    (same parser as check-office.py), else ROUTE_WORKERS. Remote rows
+    (ROUTE_REMOTE=1) are skipped here: check-office.py covers them
+    through worker-ctl status over ssh. roster() is None (ROUTE_REMOTE
+    off or no file): ROUTE_WORKERS as before. A router that cannot be
+    imported: ROUTE_WORKERS and one log line (#484)."""
+    old = env("ROUTE_WORKERS", "claude2").split()
+    try:
+        ro = router_module().roster()
+    except Exception as e:  # SyntaxError etc: the alarm must keep running
+        log(f"roster not read ({type(e).__name__}); using ROUTE_WORKERS")
+        return old
+    if not ro:
+        return old
+    workers, host, _ = ro
+    return [w for w in workers if host.get(w, "local") == "local"]
+
+
 def start_time(pid):
     """Process start time from /proc/PID/stat, or None."""
     try:
@@ -132,7 +164,7 @@ def active(now):
     if os.path.exists(os.path.join(st_dir(), "STOP-ALL")):
         return {}
     a = {}
-    workers = env("ROUTE_WORKERS", "claude2").split()
+    workers = local_workers()
     hb = load(env("ROUTE_HEARTBEAT", os.path.join(st_dir(), "router-heartbeat.json")))
     try:
         age = now - int(hb["time"])
