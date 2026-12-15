@@ -95,6 +95,10 @@ com 93 56 "[L3 claude3] PR opened"
 com 94 56 "[L2 support] Suggested priority P2."
 com 95 56 "[L4 router] Merge sweep note"
 com 96 56 "[L4 claude] manager note (#428)"
+com 97 56 "How to test #536:
+1. Open the app.
+
+Tap ok if it works, problem if not."
 com 13 61 "Heartbeat is back" Bot
 com 14 59 "second question"
 out=$($S collect); rc=$?
