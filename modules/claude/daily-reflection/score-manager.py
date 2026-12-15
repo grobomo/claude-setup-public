@@ -22,7 +22,7 @@ Data (env, tests stub these):
   SECRETARY_DB    secretary queue (STATE_DIR/secretary.db)
   WATCHDOG_LOG    office watchdog JSON lines
                   (STATE_DIR/watchdog.log)
-  L1_LOG          L1 support log, JSON lines (STATE_DIR/l1.log)
+  L1_LOG          L2 support log, JSON lines (STATE_DIR/l1.log)
   SCORE_NOW       epoch seconds (default: now)
 Limits (env): SCORE_IDLE_MIN 30, SCORE_PR_HOURS 4,
   SCORE_ITEM_MIN 60, SCORE_ALARM_MIN 30.
