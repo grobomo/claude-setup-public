@@ -16,6 +16,8 @@ export WATCHDOG_STATUS=$T/state/status/claude.json
 NOW=$(date +%s)
 alarm() { printf '#!/bin/sh\n%s\n' "$1" >"$T/alarm"; chmod +x "$T/alarm"; }
 export WORKER_ALARM_CMD=$T/alarm
+# never the real secretary, even if a test turns escalation on
+export SECRETARY_CMD=$T/fakesec
 reset() {
   rm -rf "$STATE_DIR" "$TR" "$T/tr"; mkdir -p "$STATE_DIR/status" "$T/tr"
   alarm 'exit 0'
@@ -218,6 +220,64 @@ chk "STOP-ALL failed (it said so itself) -> silent" 'has "0 problem(s)"'
 echo "{bad" >"$STATE_DIR/stop-all.status"; run
 chk "STOP-ALL malformed status -> silent, no crash" 'has "0 problem(s)" && [ $RC = 0 ]'
 unset PROC
+
+# escalation ladder + caps (#478): fake secretary logs its args
+fakesec() { printf '#!/bin/sh\nfor a; do printf "%%s|" "$a"; done >>%s\necho >>%s\n%s\n' "$T/sec.log" "$T/sec.log" "$1" >"$T/fakesec"; chmod +x "$T/fakesec"; }
+esetup() { reset; fakesec 'exit 0'; : >"$T/sec.log"; }
+says() { grep -c '^say|' "$T/sec.log"; }
+items() { grep -c '^add-local|' "$T/sec.log"; }
+NC="claude2 NO CARDS: none (7 min)"
+esetup; alarm "echo '$NC'"; run; run; run
+chk "OFF: secretary never called" '[ ! -s "$T/sec.log" ]'
+chk "OFF: would_escalate item at level 2" 'grep -q "\"action\": \"item\".*\"event\": \"would_escalate\"" "$STATE_DIR/watchdog.log"'
+chk "OFF: would_escalate comment at level 3, card 262" 'grep -q "\"action\": \"comment\", \"card\": 262.*would_escalate" "$STATE_DIR/watchdog.log"'
+export WATCHDOG_ESCALATE=1
+esetup; alarm "echo '$NC'"; run
+chk "ON level 1: log only" '[ ! -s "$T/sec.log" ]'
+run
+chk "ON level 2: one secretary item (add-local alert)" '[ "$(items)" = 1 ] && grep -q "^add-local|alert|watchdog: worker:claude2 NO CARDS: none|" "$T/sec.log"'
+chk "ON level 2: no comment yet" '[ "$(says)" = 0 ]'
+run
+chk "ON level 3: comment on #262 as L4 watchdog" 'grep -q "^say|--no-ask|--as|L4 watchdog|#262|Office watchdog: " "$T/sec.log"'
+chk "ON level 3: logged escalated" 'grep -q "\"event\": \"escalated\"" "$STATE_DIR/watchdog.log"'
+run; run
+chk "same key within 6 h: capped, still 1 comment, 1 item" '[ "$(says)" = 1 ] && [ "$(items)" = 1 ] && grep -q "\"why\": \"key 6h\"" "$STATE_DIR/watchdog.log"'
+OLDNOW=$NOW; NOW=$((NOW+6*3600)); run
+chk "same key after 6 h: second comment" '[ "$(says)" = 2 ]'
+alarm 'exit 0'; run
+chk "clear: fixed logged, nothing sent" '[ "$(says)" = 2 ] && grep -q "\"event\": \"fixed\"" "$STATE_DIR/watchdog.log"'
+NOW=$OLDNOW
+esetup; alarm 'echo "w9 CRASHED: #77 process gone"'; run; run; run
+chk "worker key with #77: comment on the worker card" 'grep -q "^say|--no-ask|--as|L4 watchdog|#77|" "$T/sec.log"'
+# manager down: level 2 skips the item and comments at once
+esetup; unhold; run
+chk "manager down level 1: log only" '[ ! -s "$T/sec.log" ]'
+run
+chk "manager down level 2: comment, no item" '[ "$(says)" = 1 ] && [ "$(items)" = 0 ] && grep -q "#262|Office watchdog: no Claude holds" "$T/sec.log"'
+# relay down: ALERT-watchdog, never the outbox
+esetup; sdb "20 0 0"; alarm "echo '$NC'"; run; run
+chk "relay key level 2 -> ALERT-watchdog" 'grep -q "relay:unsent" "$STATE_DIR/ALERT-watchdog"'
+chk "relay down: other key level 2 is still an item" '[ "$(items)" = 1 ] && [ "$(says)" = 0 ]'
+run
+chk "relay down: level 3 comment goes to ALERT, not say" '[ "$(says)" = 0 ] && grep -q "key worker:claude2 NO CARDS" "$STATE_DIR/ALERT-watchdog"'
+(unset WATCHDOG_ESCALATE; esetup; sdb "20 0 0"; run; run; run; [ ! -e "$STATE_DIR/ALERT-watchdog" ] && echo none; unhold) >"$T/out" 2>&1
+chk "OFF: no ALERT file written" 'grep -q none "$T/out"'
+# day cap: 4 keys at level 3 -> 3 comments
+esetup; alarm 'printf "a1 X\na2 X\na3 X\na4 X\n"'; run; run; run
+chk "day cap: 3 comments, 4th capped" '[ "$(says)" = 3 ] && grep -q "\"key\": \"worker:a4 X\", \"time\": [0-9]*, \"why\": \"day\"" "$STATE_DIR/watchdog.log"'
+# day rollover: yesterday's count does not block today
+TODAY=$(date -d "@$NOW" +%F)
+dstate() { printf '{"streaks":{"worker:claude2 NO CARDS: none":{"n":2,"first":0}},"caps":{"day":{"date":"%s","n":3}}}' "$1" >"$STATE_DIR/watchdog-state.json"; }
+esetup; alarm "echo '$NC'"; dstate "$TODAY"; run
+chk "3 sent today: capped" '[ "$(says)" = 0 ]'
+dstate 2000-01-01; run
+chk "3 sent on an older day: rolls over, sends" '[ "$(says)" = 1 ] && grep -q "\"date\": \"$TODAY\", \"n\": 1" "$STATE_DIR/watchdog-state.json"'
+# a failed send is logged and not counted: next run tries again
+esetup; fakesec 'echo boom >&2; exit 1'; alarm "echo '$NC'"; run; run; run
+chk "send fails -> escalate_failed with rc" 'grep -q "\"event\": \"escalate_failed\".*\"rc\": 1" "$STATE_DIR/watchdog.log"'
+fakesec 'exit 0'; : >"$T/sec.log"; run
+chk "  not counted: next run sends" '[ "$(says)" = 1 ]'
+unset WATCHDOG_ESCALATE
 
 # overlap
 reset
