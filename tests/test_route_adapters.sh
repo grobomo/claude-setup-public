@@ -546,8 +546,8 @@ act note 5 hello there
 t "R1 note -> secretary say --as L4 router o/r#5 (#421)" \
   '[ "$LOG" = "secretary say --as L4 router o/r#5 hello there" ]'
 act prnote 5 12 hello there
-t "R1b prnote -> say --no-ask --as L4 router o/r#12 (#399 #421)" \
-  '[ "$LOG" = "secretary say --no-ask --as L4 router o/r#12 hello there" ]'
+t "R1b prnote -> say --no-ask --as L4 router o/p#12, PUBLIC_REPO (#449)" \
+  '[ "$LOG" = "secretary say --no-ask --as L4 router o/p#12 hello there" ]'
 act prnote 5 x hi
 t "R1c prnote needs a PR number" '[ $RC = 2 ]'
 act ask 5 "Which one?"
