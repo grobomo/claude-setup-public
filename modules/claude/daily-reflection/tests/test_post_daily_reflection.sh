@@ -56,6 +56,10 @@ calls.clear()
 check("say fails -> 2", p.main([day, T], fake(fail_say=True)) == 2)
 adds = [c for c in calls if c[1] == "add"]
 check("2 cards made", len(adds) == 2)
+al = [c for c in calls if c[1] == "add-local"]
+check("#629 refused say -> alert item",
+      len(al) == 1 and al[0][2] == "alert" and "refused" in al[0][3]
+      and "say failed" in al[0][4])
 check("#584 card: Queued, manager line last, no ask",
       adds[0][2] == "Queued"
       and adds[0][3] == "Reflection: Alpha"
