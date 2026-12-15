@@ -1,4 +1,4 @@
-# 443: close a queue item after the work starts, not before
+# Lesson: 443 - close a queue item after the work starts, not before
 
 When a step both reads and closes items (`secretary answers`), a failure later in the same flow loses them. Split it: peek (read only, print the ids), start the run, then close those exact ids. If the close fails, the items stay and the next wake gives them again: twice beats lost.
 
