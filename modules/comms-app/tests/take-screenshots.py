@@ -829,10 +829,16 @@ def shots(page, mode):
     # saved value), so all text shows on load; a tap still folds to
     # 2 rows and back. OFF: 2 rows on load (and after reload), tap
     # still opens. ON again: open at once.
-    page.evaluate("scrollTo(0,0)"); page.wait_for_selector("#cstat .cb")
+    # #504: the alarm block (.cb.alarm) comes first in #cstat; the
+    # checks below count Claude blocks only, so skip it there.
+    page.evaluate("scrollTo(0,0)"); page.wait_for_selector("#cstat .cb:not(.alarm)")
     page.wait_for_timeout(1500)
-    ck = """(() => {var S=document.querySelector('#cstat'),R=[...S.querySelectorAll('.cr')];
-      return [S.querySelectorAll('.cb').length, R.length,
+    a = page.evaluate("""(() => {var f=document.querySelector('#cstat').firstElementChild;
+      return [!!f && f.matches('.cb.alarm'), f ? f.textContent.slice(0, 7) : null]})()""")
+    if a != [True, "Alarm: "]:
+        fail("#504 alarm block not first in status: %r" % a)
+    ck = """(() => {var S=document.querySelector('#cstat'),R=[...S.querySelectorAll('.cb:not(.alarm) .cr')];
+      return [S.querySelectorAll('.cb:not(.alarm)').length, R.length,
         R.map(r=>r.scrollWidth>r.clientWidth),
         R.map(r=>getComputedStyle(r).textOverflow),
         R.map(r=>r.getBoundingClientRect().height),
@@ -862,7 +868,7 @@ def shots(page, mode):
     cexp(False); g = page.evaluate(ck)
     if g[5] != "false" or not g[2][1] or g[8] != "0":
         fail("#255 v3 setting off did not fold: %r" % g)
-    page.reload(); page.wait_for_selector("#cstat .cb"); page.wait_for_timeout(300)
+    page.reload(); page.wait_for_selector("#cstat .cb:not(.alarm)"); page.wait_for_timeout(300)
     # the reload drops the tall body from #95; the scroll tests below need it
     page.evaluate("document.body.style.minHeight='3000px'")
     g = page.evaluate(ck)

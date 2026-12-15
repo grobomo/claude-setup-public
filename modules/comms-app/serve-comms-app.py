@@ -15,6 +15,8 @@ SKETCH_REPO=OWNER/REPO (private; unset = sketch Send refused), SECRETARY,
 CLAUDE_USAGE_CSV (#114; default STATE_DIR/usage-limits.csv),
 CLAUDE_STATUS_DIRS (#132; extra status dirs, ":"-separated),
 PROC_DIR, DISK_PATH (#323; cpu/ram/disk line source; /proc and /).
+WORKER_ALARM_CMD (#504; default tools/worker-alarm show), WORKER_ALARM_ENV
+(default ~/.config/claude-setup/claude-wake.env), WORKER_ALARM_TTL (30 s).
 
 /chat (#80 step 2): "receptionist", Claude Code with Haiku, read-only
 (Read/Grep/Glob only, --restricted: no user settings or hooks), run in
@@ -1949,6 +1951,56 @@ def start_stop_all(resume, only=""):
                      env={**os.environ, "MANAGER_NAME": manager_name()})
 
 
+ALARM_CACHE = {}  # #504: {"t": time, "v": result}; one run per ALARM_TTL
+
+
+def alarm_env():
+    """#504: this env plus the router's settings file (systemd
+    EnvironmentFile: KEY=VALUE, # comments), so worker-alarm sees the
+    same ROUTE_ENABLED and ALARM_* thresholds as the router. The app
+    has its own env file and never set them."""
+    e = dict(os.environ)
+    p = os.environ.get("WORKER_ALARM_ENV") or os.path.expanduser(
+        "~/.config/claude-setup/claude-wake.env")
+    try:
+        with open(p, encoding="utf-8") as f:
+            for ln in f:
+                k, eq, v = ln.strip().partition("=")
+                if eq and k and not k.startswith("#"):
+                    e[k.strip()] = v.strip().strip("'\"")
+    except OSError:
+        pass
+    return e
+
+
+def worker_alarm():
+    """#504: the worker alarm row, from `tools/worker-alarm show` (its
+    thresholds; no new numbers, plans/worker-idle-alarm.md). Returns
+    {"state": ok|alarm|off|error, "lines": [...]}. off = router not
+    enabled (the tool is silent then, so empty output is not OK)."""
+    now = time.time()
+    if ALARM_CACHE and now - ALARM_CACHE["t"] < float(os.environ.get("WORKER_ALARM_TTL", "30")):
+        return ALARM_CACHE["v"]
+    e = alarm_env()
+    cmd = e.get("WORKER_ALARM_CMD", "")
+    argv = shlex.split(cmd) if cmd else [os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "worker-alarm"), "show"]
+    if e.get("ROUTE_ENABLED") != "1":
+        v = {"state": "off", "lines": ["router off (ROUTE_ENABLED)"]}
+    else:
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=20, env=e)
+            out = [" ".join(x.split())[:300] for x in r.stdout.splitlines() if x.strip()]
+            if r.returncode:
+                v = {"state": "error", "lines": [f"check failed (exit {r.returncode})"]}
+            else:
+                v = {"state": "alarm" if out else "ok", "lines": out[:10]}
+        except (OSError, subprocess.TimeoutExpired) as x:
+            v = {"state": "error", "lines": [f"check failed ({type(x).__name__})"]}
+    ALARM_CACHE.update(t=now, v=v)
+    return v
+
+
 def pending_steps():
     """#436: the steps that wait (secretary pending, #430): runs not
     done, from the secretary DB read-only. Same wording as the CLI.
@@ -2829,7 +2881,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 /* #446: usage + resource line floats under title and links; opaque bar, text dimmed by color so rows do not show through */
 body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:.2em .5em .3em;opacity:1;color:var(--muted)}body.list #usage:empty{padding:0}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:0}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
-#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:var(--stop) linear-gradient(90deg,transparent 31%,var(--on-accent) 31% 44%,transparent 44% 56%,var(--on-accent) 56% 69%,transparent 69%)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
+#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .alarm.on{color:var(--fg);font-weight:bold}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:var(--stop) linear-gradient(90deg,transparent 31%,var(--on-accent) 31% 44%,transparent 44% 56%,var(--on-accent) 56% 69%,transparent 69%)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
@@ -2918,7 +2970,8 @@ function rowstop(n,one){var on=!!one,k=el("button",on?"rsb res":"rsb",on?"Resume
 // list, so it first hands the blocks back (attach() puts them on again).
 function attach(){var S=$("cstat"),N=$("nowl");[].slice.call(N.querySelectorAll(".cb")).forEach(function(c){S.appendChild(c)});
  [].slice.call(S.querySelectorAll(".cb")).forEach(function(c){var li=c.dataset.on&&N.querySelector('li[data-w="'+c.dataset.w+'"]');if(li)N.insertBefore(c,li)})}
-var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],k=JSON.stringify([B,d.stop,P]),S=$("cstat");if(k==CSK&&(!B.length||document.querySelector(".cb")))return;CSK=k;[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";if(T)stopbar(SS,d.stop);
+var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A]),S=$("cstat");if(k==CSK&&(!B.length||document.querySelector(".cb")))return;CSK=k;[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";if(T)stopbar(SS,d.stop);
+ if(A){var ac=el("div","cb alarm"+(A.state=="ok"||A.state=="off"?"":" on"));(A.state=="ok"?["OK"]:A.lines).forEach(function(x){ac.appendChild(el("div","cr","Alarm: "+x))});S.appendChild(ac)}
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
  if(one){r(nm+": stopped since "+one.since+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
@@ -3925,7 +3978,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 pend = pending_steps()
                 if pend:  # #436
                     lines = lines + ["Pending:"] + [f"  - {x}" for x in pend]
-                return self.out(200, json.dumps({"lines": lines, "blocks": b, "stop": st, "pending": pend}))
+                return self.out(200, json.dumps({"lines": lines, "blocks": b, "stop": st, "pending": pend,
+                                                "alarm": worker_alarm()}))
             if p == "/api/usage":
                 return self.out(200, json.dumps({"text": usage_line()}))
             if p == "/api/sysstats":  # #323

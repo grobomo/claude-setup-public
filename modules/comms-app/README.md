@@ -195,6 +195,10 @@ steps `secretary pending` lists (deploy and gsu runs not done), read
 read-only from the secretary DB by `/api/status` (`pending`). A step
 leaves the block when it is marked done.
 
+## Worker alarm row (#504)
+
+The status area starts with one "Alarm:" row from `tools/worker-alarm show` ([plan](../../wiki/plans/worker-idle-alarm.md)): "Alarm: OK", or one bold row per alarm ("Alarm: claude2 NO CARDS: ... (12 min)"). The app adds no thresholds of its own: it runs the tool with the router's settings file (`~/.config/claude-setup/claude-wake.env`, override `WORKER_ALARM_ENV`), so ROUTE_ENABLED and the ALARM_* numbers are the router's. "router off" means ROUTE_ENABLED is not 1 there (the tool is silent then, so the app does not call that OK); "check failed" means the tool exited non-zero or timed out (20 s). One run per 30 s at most (`WORKER_ALARM_TTL`). `/api/status` returns it as `alarm` ({state: ok, alarm, off or error; lines}). Tests: WA1-WA6 in `tests/test_serve_comms_app.sh` (the real tool on a fixture heartbeat).
+
 ## JS error log (#110)
 
 `help.js` (on every page) sends `window.onerror` and unhandled promise rejections to `POST api/client-error`: `{msg, src, line, col, stack, page, ua, time}`, at most 10 per page load, no user input. The server (`client_errors.py`) checks the types, cuts the fields (msg 300 chars, stack 2 KB), and appends one JSON line to `STATE_DIR/client-errors.jsonl` (mode 600; at 1 MB it moves to `client-errors.jsonl.1`, one rotation, so at most about 2 MB). Each client address may send 10 a minute (the 11th gets 429 and is not logged). A new error signature (msg + src + line) queues one secretary `alert` item a day (at most 5 a day in all; the dedupe state is `STATE_DIR/client-error-alerts.json`). Usage analytics are not part of this.
