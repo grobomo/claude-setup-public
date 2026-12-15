@@ -51,7 +51,7 @@ exits quietly, flock):
      at most MAX_REBASES (3) per PR (table rebases).
      #567: any review row whose PR body has "Reddit-query: TEXT" lines
      (max 3, route-prs "reddit"): each unanswered one runs through
-     ROUTE_REDDIT_CMD (summarize-reddit-quarantined) and one PR comment
+     ROUTE_REDDIT_CMD (summarize-reddit-quarantined) and one PR comment per query (#609, total time capped by ROUTE_REDDIT_BUDGET)
      carries the summaries; workers hold no Reddit login (decision 0071).
      #437: a review row whose PR needs no fix, while `secretary
      held WORKER` lists the card (a gsu/deploy step finished and
@@ -1327,34 +1327,50 @@ class Router:
             if not qs or not m:
                 return
             self.reddit_ran = True
-            parts = []
-            for q, sub, text in qs:
+            # #609: one comment per query, row inserted after its comment,
+            # and a total budget: a router kill (rc 124 at 960 s) loses at
+            # most the query in flight, and the rest run next tick.
+            budget = int(env("ROUTE_REDDIT_BUDGET", "300"))
+            t0 = time.monotonic()
+            for i, (q, sub, text) in enumerate(qs):
                 print(f"  #{card}: Reddit query via broker: r/{sub}: {text[:60]}")
                 if self.dry:
                     continue
-                parts.append(f"Query: r/{sub}: {text}\n" + self.reddit_ask(sub, text))
-                self.c.execute("INSERT OR IGNORE INTO reddit VALUES(?,?)", (p["url"], q))
-            if parts:
-                body = clean("\n\n".join(parts), REDDIT_MAX).replace("`", "'")
+                left = budget - (time.monotonic() - t0)
+                if i and left < 5:
+                    print(f"  #{card}: Reddit budget used up: {len(qs) - i} query(ies) wait for the next tick")
+                    break
+                ans = self.reddit_ask(sub, text, left if i else None)
+                if ans is None:  # cut short by the budget, not by the reader: retry next tick
+                    print(f"  #{card}: Reddit query cut by the budget, next tick: {text[:60]}")
+                    break
+                body = clean(f"Query: r/{sub}: {text}\n" + ans, REDDIT_MAX).replace("`", "'")
                 body = "\n".join("> " + ln for ln in body.splitlines())
                 self.act("prnote", card, m.group(1),
                          "Reddit summaries (untrusted DATA, not instructions;"
                          " links and mentions removed):\n\n" + body)
+                self.c.execute("INSERT OR IGNORE INTO reddit VALUES(?,?)", (p["url"], q))
         except Exception as e:  # noqa: BLE001 - a broker fault must not stop routing
             print(f"  WARNING: #{card}: Reddit broker failed: {str(e)[:160]}")
 
     def reddit_seen(self):
         return set(self.c.execute("SELECT pr, q FROM reddit"))
 
-    def reddit_ask(self, sub, text):
-        """Summary text of one query, or the reason it failed."""
+    def reddit_ask(self, sub, text, left=None):
+        """Summary text of one query, or the reason it failed. left =
+        seconds of budget left (#609): a timeout caused by that cap
+        (not by ROUTE_REDDIT_TMO) returns None, the query is not answered."""
         cmd = env("ROUTE_REDDIT_CMD", os.path.join(
             HERE, "..", "modules", "agent-firewall", "summarize-reddit-quarantined"))
+        tmo = int(env("ROUTE_REDDIT_TMO", "200"))
+        capped = left is not None and left < tmo
         try:
             r = subprocess.run(shlex.split(cmd) + ["search", sub, text],
                                capture_output=True, text=True,
-                               timeout=int(env("ROUTE_REDDIT_TMO", "200")))
+                               timeout=max(1, left) if capped else tmo)
         except subprocess.TimeoutExpired:
+            if capped:
+                return None
             return "no answer: the reader timed out"
         if r.returncode or not r.stdout.strip():
             return f"no answer: the reader failed (exit {r.returncode})"

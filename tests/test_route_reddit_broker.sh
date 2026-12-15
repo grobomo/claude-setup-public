@@ -34,7 +34,7 @@ export ROUTE_OUT=$T/out PATH=$T/bin:$PATH
 export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
 printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
 export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
-sh_ reddit 'echo "reddit $*" >>"$RT/log"; [ -f "$RT/redfail" ] && exit 1; echo "SUMMARY of $3"'
+sh_ reddit 'echo "reddit $*" >>"$RT/log"; [[ $3 == hang* && -f "$RT/hang" ]] && sleep 30; [ -f "$RT/redfail" ] && exit 1; echo "SUMMARY of $3"'
 chmod +x "$T"/bin/*
 export ROUTE_REDDIT_CMD=$T/bin/reddit
 export ROUTE_UNBLOCK_CMD=$T/bin/unblock
@@ -64,7 +64,7 @@ setup() {
 
 setup; pr '["first q","r/python: second q"]'; r
 chk "B1 2 queries -> 2 reader calls" '[ "$NR" = 2 ]'
-chk "B2 ...one comment with both summaries" '[ "$NC" = 1 ] && [[ $LOG == *"SUMMARY of first q"* && $LOG == *"SUMMARY of second q"* ]]'
+chk "B2 ...one comment per query (#609), each with its summary" '[ "$NC" = 2 ] && [[ $LOG == *"SUMMARY of first q"* && $LOG == *"SUMMARY of second q"* ]]'
 chk "B3 comment is marked untrusted DATA" '[[ $LOG == *"untrusted DATA"* ]]'
 : >"$T/log"; r
 chk "B4 answered PR: no new call, no comment" '[ "$NR" = 0 ] && [ "$NC" = 0 ]'
@@ -100,6 +100,26 @@ chk "B12 two PRs: one runs this tick, the other the next" '[ "$NR" = 1 ] && [ "$
 chk "B13 next tick: the other PR is answered" '[ "$NR" = 1 ] && [[ $FIRST$LOG == *"search all a"* && $FIRST$LOG == *"search all other q"* ]]'
 
 chk "B14 worker prompt tells workers the Reddit-query lines" 'grep -qF "Reddit-query: TEXT" "$D/tools/route-start" && grep -qF "Reddit: asked via broker" "$D/tools/route-start"'
+
+# #609: budget. Query 2 hangs; budget 8 s; query 1 is answered at once.
+setup; touch "$T/hang"; pr '["first q","hang q"]'
+export ROUTE_REDDIT_BUDGET=8
+S0=$(date +%s); r; EL=$(( $(date +%s) - S0 ))
+chk "B15 hung query 2 cut by budget: query 1 comment posted" '[ "$NC" = 1 ] && [[ $LOG == *"SUMMARY of first q"* ]] && [ "$RC" = 0 ] && [ "$EL" -lt 20 ]'
+chk "B16 ...query 2 not answered, no comment for it" '[ "$NR" = 2 ] && [[ $LOG != *"SUMMARY of hang"* ]]'
+rm -f "$T/hang"; : >"$T/log"; r
+chk "B17 next tick: only query 2 runs and is answered" '[ "$NR" = 1 ] && [ "$NC" = 1 ] && [[ $LOG == *"SUMMARY of hang q"* ]]'
+# kill after query 1 (router timeout): query 1 stays answered, query 2 still open
+setup; pr '["first q","second q"]'; rm -f "$T/hang"
+export ROUTE_REDDIT_BUDGET=0
+r
+chk "B18 budget 0: first query still runs, rest wait" '[ "$NR" = 1 ] && [ "$NC" = 1 ]'
+unset ROUTE_REDDIT_BUDGET; : >"$T/log"; r
+chk "B19 next tick: the waiting query runs" '[ "$NR" = 1 ] && [[ $LOG == *"SUMMARY of second q"* ]]'
+# the row is written only after the comment: a failing act must not lose it
+setup; pr '["first q"]'; sh_ act 'echo "act $*" >>"$RT/log"; exit 1'; chmod +x "$T/bin/act"
+r
+chk "B20 note refused: row still stored once (no loop, rc 0)" '[ "$RC" = 0 ] && [ "$NR" = 1 ]'
 
 echo "passed $P, failed $F"
 [ "$F" -eq 0 ]
