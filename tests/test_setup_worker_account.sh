@@ -54,5 +54,11 @@ t "M5 lost notice hook file -> check fails" '! "$S" --check claude3 >/dev/null 2
 "$S" claude3 >/dev/null 2>&1
 python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["hooks"]["PreToolUse"]=[e for e in d["hooks"]["PreToolUse"] if "worker-p0" not in str(e)];json.dump(d,open(p,"w"))' "$T/home/.claude/settings.json"
 t "M6 lost notice hook entry -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
+t "attribution hidden after setup" 'grep -q "\"pr\": \"\"" "$T/home/.claude/settings.json"'
+t "bypass kept with attribution" 'grep -q bypassPermissions "$T/home/.claude/settings.json"'
+python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));del d["attribution"];json.dump(d,open(p,"w"))' "$T/home/.claude/settings.json"
+t "M7 no attribution.pr -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
+"$S" claude3 >/dev/null 2>&1
+t "re-run restores attribution.pr" '"$S" --check claude3 >/dev/null 2>&1'
 echo "setup_worker_account: $pass passed, $failn failed"
 [ $failn = 0 ]
