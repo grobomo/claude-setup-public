@@ -22,7 +22,10 @@ saved one (my own choice wins).
 Now (#219): `--now` prints "N NAME" for every issue number that
 starts a fresh task line, in STATE_DIR/status and each dir in
 $CLAUDE_STATUS_DIRS (":"-separated). Fresh = NAME.json (the step
-line) at most FRESH_S (900) s old, the status line's own rule. The
+line) at most FRESH_S (900) s old, the status line's own rule. A name
+in several dirs is ONE Claude (#448): newest step, newest task, as in
+the app's status line, else a task and a step in different dirs
+never met and the card missed Now. The
 one rule for the board's Now column and the app's Now group.
 
 Input: hook JSON on stdin. Always exits 0 and prints nothing
@@ -148,6 +151,7 @@ def now_numbers(now=None):
     dirs = [base] + [d for d in os.environ.get(
         "CLAUDE_STATUS_DIRS", "").split(":") if d]
     now, out = now or time.time(), []
+    step, task, order = {}, {}, []  # same merge as the app's status_blocks
     for d in dirs:
         try:
             names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
@@ -158,16 +162,25 @@ def now_numbers(now=None):
                 with open(os.path.join(d, n), encoding="utf-8") as f:
                     j = json.load(f)
                 name, t = str(j["name"])[:20], float(j["time"])
-                if now - t > FRESH_S:
-                    continue
-                with open(os.path.join(d, n[:-5] + ".task"),
-                          encoding="utf-8") as f:
-                    task = str(json.load(f)["task"])
             except (OSError, ValueError, KeyError, TypeError):
                 continue
-            m = LEAD_NUM.match(task.strip())
-            if m and (int(m.group(1)), name) not in out:
-                out.append((int(m.group(1)), name))
+            if name not in step:
+                order.append(name)
+            step[name] = max(t, step.get(name, t))
+            try:
+                with open(os.path.join(d, n[:-5] + ".task"),
+                          encoding="utf-8") as f:
+                    k = json.load(f)
+                kt, ktime = str(k["task"]).strip(), float(k.get("time", 0))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+            if kt and (name not in task or ktime > task[name][0]):
+                task[name] = (ktime, kt)
+    for name in order:
+        m = LEAD_NUM.match(task.get(name, (0, ""))[1])
+        if m and now - step[name] <= FRESH_S and (
+                int(m.group(1)), name) not in out:
+            out.append((int(m.group(1)), name))
     return out
 
 

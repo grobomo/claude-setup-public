@@ -126,5 +126,14 @@ rm "$T/status/c1.task"
 [ "$(nw | tr '\n' ,)" = "219 c2," ] && ok || bad "now no task: $(nw)"
 [ -z "$(CLAUDE_STATUS_DIRS="" python3 -I "$H" --now)" ] && ok || bad "now one dir"
 
+# #448: task in one dir, fresh step in another = ONE Claude
+Y=$T/y; rm -rf "$X/c9.task"; mkdir -p "$Y"
+js c9 "$((now - 2000))" > "$X/c9.json"; printf '{"time":%s,"task":"#294 Fix"}' "$now" > "$X/c9.task"
+js c9 "$now" > "$Y/c9.json"
+nw2() { CLAUDE_STATUS_DIRS="$X:$Y" python3 -I "$H" --now | tr '\n' ,; }
+[ "$(nw2)" = "219 c2,294 c9," ] && ok || bad "now split dirs: $(nw2)"
+js c9 "$((now - 2000))" > "$Y/c9.json"
+[ "$(nw2)" = "219 c2," ] && ok || bad "now split stale: $(nw2)"
+
 echo "test_record_claude_status: passed $pass, failed $fail"
 [ "$fail" = 0 ]
