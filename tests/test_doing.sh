@@ -17,7 +17,7 @@ run() { : > "$CALLS"; rm -rf "$STATE_DIR"; out=$("$ROOT/tools/doing" "$@" 2>&1);
 nocall() { [ ! -s "$CALLS" ] && [ ! -e "$STATE_DIR" ]; }
 
 run --help
-check "1 --help exits 0 with usage, no side effects" '[ $rc -eq 0 ] && [[ "$out" == *"tools/doing \"#138"* ]] && nocall'
+check "1 --help exits 0 with usage, no side effects" '[ $rc -eq 0 ] && [[ "$out" == *"tools/doing \"#138"* ]] && [[ "$out" != *case* ]] && nocall'
 run -h
 check "2 -h same" '[ $rc -eq 0 ] && [[ "$out" == *"Set my task line"* ]] && nocall'
 run -x

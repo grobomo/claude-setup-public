@@ -15,7 +15,7 @@
 # argument starting with "-" is an error (exit 2).
 # Neither writes the status or calls the board.
 case ${1-} in
-  -h|--help) sed -n '2,/^D=/p' "$0" | sed '$d;s/^# \{0,1\}//'
+  -h|--help) sed -n '2,/^[^#]/p' "$0" | sed '$d;s/^# \{0,1\}//'
              exit 0 ;;
   -*) echo "doing: unknown option: $1" >&2; exit 2 ;;
 esac
