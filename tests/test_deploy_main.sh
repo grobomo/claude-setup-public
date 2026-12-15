@@ -126,4 +126,14 @@ mk; git -C "$W/live" checkout -q --detach; echo n >"$W/dev/c.sh"; push two; run
 chk "detached HEAD: not deployed, alarm" '[ $RC = 1 ] && grep -q "ALARM.*detached HEAD" $W/log'
 mk; git -C "$W/live" checkout -q -b feat; run
 chk "feature branch, nothing new: still alarms" '[ $RC = 1 ] && grep -q ALARM $W/log'
+# ---- #466: a manual git pull must not skip restarts ----
+mk; svc; run
+chk "first run seeds the state file, restarts nothing" '[ $RC = 0 ] && ! grep -q "^restart" $W/log && [ "$(cat $W/state/deploy-last-commit.txt)" = "$(head_of)" ]'
+echo 'x=2' >"$W/dev/app/helper.py"; push helper; git -C "$W/live" pull -q --ff-only; run
+chk "manual pull: service restarted anyway" '[ $RC = 0 ] && grep -qx "restart app.service" $W/log'
+chk "manual pull: state file moves to the new commit" '[ "$(cat $W/state/deploy-last-commit.txt)" = "$(head_of)" ]'
+: >"$W/log"; run
+chk "after catch-up: nothing more to do" '[ $RC = 0 ] && ! grep -q "^restart" $W/log'
+mk; svc; run; printf '#!/bin/bash\nif then\n' >"$W/dev/app/helper.py"; push bad; git -C "$W/live" pull -q --ff-only; before=$(head_of); run
+chk "manual pull of a bad file: checks run, alarm, state kept" '[ $RC = 1 ] && grep -q "ALARM.*syntax error" $W/log && [ "$(cat $W/state/deploy-last-commit.txt)" != "$before" ]'
 echo "passed $P, failed $F"; [ $F = 0 ]
