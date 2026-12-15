@@ -7,9 +7,11 @@ Prints one FAIL line per problem, or "ok: N cards checked". Exit 1 on
 any FAIL, 2 when the board cannot be read.
 
 Rules (wiki/plans/more-workers.md step 7):
-  1. a Queued card has an owner (Agent field), else it is ownerless
-  2. a Queued card has worker-ok, blocked, or owner claude (a gate)
-  3. a card with worker-ok whose last router result was a flag or
+  1. a Queued card has worker-ok, blocked, or owner claude (a gate).
+     Ownerless means untriaged, not "no Agent field": the router sets
+     Agent only when it routes a card, so a waiting worker-ok card has
+     none (#608)
+  2. a card with worker-ok whose last router result was a flag or
      failure (FLAGS, worker-flags.jsonl) is back in triage: the router
      removes worker-ok, so one still there that was not touched since
      the flag was never triaged
@@ -63,8 +65,6 @@ def audit(cards, flags):
         n, labels = c["number"], c.get("labels") or []
         owner = str(c.get("agent") or "").lower()
         if c.get("state") == "OPEN" and c.get("status") == "Queued":
-            if not owner:
-                fails.append(f"FAIL #{n}: Queued card has no owner")
             if not (WORKER in labels or BLOCKED in labels or owner == MANAGER):
                 fails.append(f"FAIL #{n}: Queued card has no worker-ok,"
                              " blocked or owner claude (gate)")
