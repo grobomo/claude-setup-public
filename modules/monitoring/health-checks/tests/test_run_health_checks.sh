@@ -300,6 +300,15 @@ rc, out = gitcase("clean")
 check("20e git not runnable: no restart (fail closed)",
       restarts() == 0 and ncards() == 1, out)
 os.rename(t + "/git.off", t + "/git")
+# 20f same guard for restart-app (#530): dirty tree -> no restart.
+conf("flaky 1m card restart-app:demo.service flaky.sh\n")
+reset(state="active"); open(t + "/gitmode", "w").write("dirty")
+rc, out = rrun(100)
+body = open(cards).read() if os.path.exists(cards) else ""
+check("20f restart-app, dirty tree: no restart, P1 card says why",
+      restarts() == 0 and ncards() == 1
+      and "not fixing demo.service: modules/mod has local changes" in body, out + body)
+conf("flaky 1m card restart-unit:demo.service flaky.sh\n")
 open(t + "/gitmode", "w").write("clean")
 
 # 21-22 RCA after every fix (#523): id saved + item queued, fixed or not.
