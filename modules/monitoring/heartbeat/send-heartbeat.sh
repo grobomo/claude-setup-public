@@ -48,6 +48,7 @@ disk-root-used: $(pct /)
 disk-home-used: $(pct "$HOME")
 queue-last-ok-epoch: $(cat "${STATE_DIR:-$HOME/.local/state/claude-setup}/secretary-last-ok" 2>/dev/null || echo none)
 queue-oldest-min: $(qoldest)
+health-last-run: $(cat "${STATE_DIR:-$HOME/.local/state/claude-setup}/health-last-run" 2>/dev/null || echo none)
 claude-login: ${lg% *}
 claude-login-expires-epoch: ${lg#* }"
 "$GH" api -X PATCH "repos/$HEARTBEAT_REPO/issues/$HEARTBEAT_ISSUE" \
