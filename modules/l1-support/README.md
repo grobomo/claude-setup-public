@@ -6,6 +6,7 @@ priority, links related issues, and answers easy questions. The
 main Claude checks every answer; the user reviews on GitHub.
 
 - `triage-issue-with-l1 [OWNER/NAME]#N`: triage one issue.
+- A new user issue that is a question (`l1_question.py`: question word first, or the title or first body line ends with `?`) runs as `ask` by itself (#480; `L1_ASK=0` off). The log line has `"auto_ask": true`: count those for "L2 answers".
 - `triage-issue-with-l1 ask [OWNER/NAME]#N`: delegated ticket;
   says "back to Claude" when it has no confident answer.
 
