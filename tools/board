@@ -462,13 +462,21 @@ class Board:
 
     def sync_now(self):
         """#219: Now = exactly the cards named by fresh task lines.
-        #553: plus the active P0 card, whoever has a fresh line."""
+        #553: plus the active P0 card, whoever has a fresh line.
+        #573: but not while the P0 card is in Waiting on user (its ask
+        is out; pulling it to Now leaves a Now card nobody runs). Only
+        the P0 card read from the P0 file; a task line still wins."""
         want = now_numbers(self.c)
         if want is None:
             die("sync-now: could not read the task lines; board unchanged")
         p0 = read_p0()
         if p0 is not None:
-            want.setdefault(str(p0), "")  # no line = no agent to name
+            if str(p0) not in want:
+                waiting = any(str(i.get("content", {}).get("number")) == str(p0)
+                              and i.get("status") == "Waiting on user"
+                              for i in self.items())
+                if not waiting:  # #573
+                    want[str(p0)] = ""  # no line = no agent to name
         # #380: a stale task line must not pull a card out of Verify
         # (queue-check put it there); Done is skipped by focus itself.
         in_verify = {str(i.get("content", {}).get("number"))
