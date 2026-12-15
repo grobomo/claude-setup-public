@@ -49,3 +49,4 @@ health check opens a card. Decision: [0038](../decisions/0038-rca-for-bug-fixes.
 - [0020: router crashed on an empty usage percent](0020-router-crash-empty-limit.md)
 - [0021: workers idle for hours at 91% weekly usage](0021-workers-idle-usage-cap.md)
 - [0022: manager task line named a card not in Now](0022-manager-off-now-card.md)
+- [0023: auto-review blind to a body-only fix](0023-auto-review-body-only-fix.md)
