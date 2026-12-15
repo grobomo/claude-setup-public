@@ -16,7 +16,9 @@ cat > "$T/board" <<STUB
 [ "\$1" = cards-json ] && cat "$T/cards.json"
 STUB
 chmod +x "$T/board"
-export BOARD=$T/board FLAGS=$T/flags.jsonl
+# fake open-issue list (#617): prints $T/issues.json; none open by default
+echo '[]' > "$T/issues.json"
+export BOARD=$T/board FLAGS=$T/flags.jsonl ISSUES="cat $T/issues.json"
 run() { echo "$1" > "$T/cards.json"; out=$(python3 -I "$A" 2>&1); rc=$?; }
 : > "$FLAGS"
 card() { # N STATUS LABELS-JSON AGENT-JSON UPDATED
@@ -57,6 +59,24 @@ check "unreadable board: exit 2, message" '[ $rc = 2 ] && echo "$out" | grep -q 
 export BOARD=$T/board
 : > "$FLAGS"
 
+# rule 3 (#617): open issues must be on the board
+echo '[{"number":1},{"number":44}]' > "$T/issues.json"
+run "[$(card 1 Now '[]' null $OLD)]"
+check "open issue off the board: FAIL names it" '[ $rc = 1 ] && [ "$out" = "FAIL #44: open issue not on the board (board adopt 44)" ]'
+echo '[{"number":1},{"number":2}]' > "$T/issues.json"
+run "[$(card 1 Now '[]' null $OLD),$(card 2 Done '[]' null $OLD)]"
+check "all open issues on the board: ok" '[ $rc = 0 ] && [ "$out" = "ok: 2 cards checked" ]'
+export ISSUES=false
+run "[]"
+check "unreadable issue list: exit 2, message" '[ $rc = 2 ] && echo "$out" | grep -q "cannot read open issues"'
+mkdir "$T/cfg"; printf 'X=1\nREPO=o/r\n' > "$T/cfg/board.env"
+printf '#!/bin/sh\necho "$*" > %s/ghargs; echo "[]"\n' "$T" > "$T/gh"; chmod +x "$T/gh"
+unset ISSUES
+BOARD_CONFIG=$T/cfg/board.env GH=$T/gh run "[]"
+check "default: gh issue list on the config REPO" '[ $rc = 0 ] && grep -q -- "issue list -R o/r --state open" "$T/ghargs"'
+export ISSUES="cat $T/issues.json"
+echo '[]' > "$T/issues.json"
+
 # mutations: each rule off must fail a test
 if [ -z "${MUTANT:-}" ]; then
   mut() { # NAME SED-EXPR
@@ -67,6 +87,7 @@ if [ -z "${MUTANT:-}" ]; then
   mut "gate rule" 's/if not (WORKER in labels/if False and not (WORKER in labels/'
   mut "rule 1 back" 's/^\( *\)if not (WORKER in labels/\1if not owner: fails.append(f"FAIL #{n}: no owner")\n&/'
   mut "flag rule" 's/and epoch(c.get("updated")) <= fl.get("t", 0)/and False/'
+  mut "off-board rule" 's/for n in sorted(set(issues) - on_board)/for n in []/'
   mut "done rows count" 's/fl.get("kind") != "done"/True/'
 fi
 echo "$pass passed, $fail failed"
