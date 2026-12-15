@@ -116,27 +116,41 @@ USER_COMMANDS = ("gsu",)
 # A fence whose info string is one of these (or empty) holds commands;
 # ```text / ```diff / ```json ... hold output or diagrams to read
 # (CommonMark info string: https://spec.commonmark.org/0.31.2/#info-string).
-SHELL_INFO = ("", "sh", "bash", "shell", "console", "zsh")
+SHELL_INFO = ("sh", "bash", "shell", "console", "zsh")
+BUILTINS = ("cd", "export", "source", "sudo", ".")
+
+
+def _is_command(word):
+    """True when word runs as a command: a builtin or on PATH."""
+    import shutil
+    return word in BUILTINS or bool(re.fullmatch(r"[\w./~-]+", word)
+                                    and shutil.which(word))
 TEST_STEPS_RX = re.compile(r"(\[[^\]]*\]\s*)?how to test", re.I)
 
 
 def bad_commands(text):
     """Command lines the user would have to run, other than gsu (#440,
     one rule for `secretary say`/done/remind and report-ask-answers).
-    Command lines: inside ``` fences with no or a shell info string,
-    in any text; and lines indented 2+ spaces in "How to test" texts
+    Command lines: inside ``` fences with a shell info string, in any
+    text; inside bare ``` fences, lines whose first word is a command
+    (builtin or on PATH), so reports, tables and diagrams pass; and lines indented 2+ spaces in "How to test" texts
     (steps written as "  cmd", #420). -> list of offending lines."""
-    out, fence, cmd = [], False, False
+    out, fence, cmd, bare = [], False, False, False
     steps = bool(TEST_STEPS_RX.match(text.strip()))
     for line in text.splitlines():
         s = line.strip()
         if s.startswith("```"):
             fence = not fence
-            cmd = fence and s[3:].strip().lower() in SHELL_INFO
-            continue
-        if not (cmd or (not fence and steps and re.match(r"^ {2,}\S", line))):
+            info = s[3:].strip().lower()
+            bare = fence and not info
+            cmd = fence and info in SHELL_INFO
             continue
         w = line.split()[0] if line.split() else ""
+        if bare and _is_command(w):
+            pass
+        elif not (cmd or (not fence and steps
+                          and re.match(r"^ {2,}\S", line))):
+            continue
         if w and w not in USER_COMMANDS:
             out.append(" ".join(line.split()))
     return out

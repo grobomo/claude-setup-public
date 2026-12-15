@@ -88,4 +88,8 @@ out=$(bc $'Diagram:\n```text\na -> b\n```\n```diff\n-x\n```')
 check "L3 a text/diff fence is output, not commands (#440)" '[ -z "$out" ]'
 out=$(bc $'Note:\n  - nested item\n  curl x')
 check "L4 indented lines only count in How to test (#440)" '[ -z "$out" ]'
+out=$(bc $'Report:\n```\nAsks: 415; repeats: 207\nclaude2  busy\na -> b\n```')
+check "L5 bare fence: report/table/diagram pass (#440)" '[ -z "$out" ]'
+out=$(bc $'Run:\n```\ncd ~/x\ngit pull\n```')
+check "L6 bare fence: real commands refused (#440)" '[ "$out" = "cd ~/x|git pull" ]'
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
