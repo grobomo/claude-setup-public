@@ -85,6 +85,12 @@ t "merged PR title #N: card moved to Verify" 'grep -q "^verify 282 merged: https
 t "only leading #N matches" '[ "$(wc -l <"$T/board.log")" = 1 ]'
 t "gh asked for merged PRs" 'grep -q -- "--state merged" "$T/gh.log"'
 t "verified card never alerted" 'NOW=$((1000000+9000)) go; says 0'
+reset; echo '[{"number":10,"title":"#301 x","url":"u"},
+  {"number":11,"title":"#282 y","url":"u2"}]' >"$T/prs.json"
+echo '[{"number":301,"status":"Queued","labels":["worker-ok"]},
+      {"number":282,"status":"Queued","labels":[]}]' >"$T/cards.json"; go
+t "#488 worker-ok + merged PR: stays Queued" '! grep -q "^verify 301" "$T/board.log"'
+t "#488 no worker-ok + merged PR: Verify" 'grep -q "^verify 282 " "$T/board.log"'
 reset; echo '[{"number":10,"title":"#282 x","url":"u"}]' >"$T/prs.json"; go --dry-run
 t "dry run: no verify" '[ ! -e "$T/board.log" ] && grep -q "would move" <<<"$out"'
 reset; echo '[{"number":10,"title":"#301 x","url":"u"}]' >"$T/prs.json"; go
