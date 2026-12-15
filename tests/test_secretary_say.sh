@@ -228,6 +228,10 @@ check "Q7 only claude/outsider/old comments: refused (#389)" '[ $rc -eq 2 ] && [
 echo '[{"body":"Later","author_association":"OWNER","created_at":"2099-01-01T00:00:00Z"}]' > "$COMMENTS"
 out=$($S say --no-ask '#60' 'Note, no question.' 2>&1); rc=$?
 check "Q8 owner replied on GitHub, not polled: posts (#389)" '[ $rc -eq 0 ] && [ "$(rows 60 o/r)" = 2 ]'
+# #525: gh missing must not crash say: warn, treat as not answered
+$S say "#625" "Ship it or wait? <!-- ask: ship|wait -->" >/dev/null 2>&1
+out=$(GH=/nonexistent/gh $S say --no-ask '#625' 'Note, no question.' 2>&1); rc=$?
+check "Q9 gh missing: refused cleanly, warning, no traceback (#525)" '[ $rc -eq 2 ] && [[ "$out" == *"warning: cannot run gh"* ]] && [[ "$out" != *Traceback* ]] && [ "$(rows 625 o/r)" = 1 ]'
 # #427, #457: done on a p0 item (local, issue 0) posts the ack on
 # the P0 card named in its title, not nowhere
 unset COMMENTS
