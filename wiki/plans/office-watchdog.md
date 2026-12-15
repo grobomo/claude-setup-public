@@ -44,6 +44,7 @@ Status: draft 2026-12-13 CST, revised after a fresh-subagent review (11 findings
 ## Progress
 - 2026-12-14: step 1 built (PR for #332): `modules/claude/office-watchdog/check-office.py` with M1, M2, M3, worker-alarm reuse, streaks and log. Left out on purpose: `roster.py` (worker-alarm already reads `ROUTE_WORKERS`; a shared parser touches the router, so its own PR), M4, the STOP-ALL half-done check. Steps 2-5 open.
 - 2026-12-14: #474 added the two left-out checks to step 1: M4 relay (`relay:failing` = secretary `failing yes` rule, `relay:unsent` = outbox row unsent 15+ min; secretary.db opened read-only) and Design 5 STOP-ALL half-done (`stopall:unfinished`; leaders from stop-all-claude's `leaders()`). Same streaks and log; no new alarm system. Steps 2-5 still open.
+- 2026-12-14: design 8 built (PR for #477): `score-manager.py` adds a watchdog line (alarms by check, longest streak, OVER at 30+ min) read from `watchdog.log`; log format unchanged.
 
 ## Risks
 - Noise: dry day first, keyed caps, one comment per key per 6 h.

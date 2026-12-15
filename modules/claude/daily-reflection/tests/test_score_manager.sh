@@ -70,6 +70,70 @@ c.commit(); c.close()
 check("item: longest wait in window, reminder from due",
       s.longest_item(db, NOW - 24 * H, NOW) == (90, 2, 11))
 
+def ev(ago, event, key, streak=1):
+    return json.dumps({"time": NOW - ago, "event": event, "key": key,
+                       "streak": streak})
+M = 60
+W = [ev(25 * H, "seen", "manager:down"),            # before window
+     ev(10 * M, "seen", "manager:down", 1),
+     ev(9 * M, "seen", "manager:down", 2),
+     ev(8 * M, "fixed", "manager:down"),            # 2 min
+     ev(7 * M, "seen", "manager:down", 1),          # 2nd alarm
+     ev(6 * M, "fixed", "manager:down"),            # 1 min
+     ev(5 * M, "seen", "worker:w2 CRASHED: #3 x", 1),
+     ev(4 * M, "seen", "worker:w3 idle", 1),
+     ev(3 * M, "seen", "remote:h1:down", 1),
+     ev(2 * M, "seen", "manager:restart", 1),
+     ev(1 * M, "seen", "manager:abandoned", 1),
+     "{bad", '{"time": 1}', "[]", "", ev(0, "mystery", "x")]
+n, by, mx, bad = s.watchdog_alarms(W, NOW - 24 * H, NOW)
+check("watchdog: count, by check, longest, bad lines",
+      (n, mx, bad) == (7, 2, 3) and by == {
+          "manager:down": 2, "worker": 2, "remote:down": 1,
+          "manager:restart": 1, "manager:abandoned": 1})
+check("watchdog: window edges inclusive",
+      s.watchdog_alarms([ev(H, "seen", "a:b")], NOW - H, NOW)[0] == 1
+      and s.watchdog_alarms([ev(0, "seen", "a:b")], NOW - H, NOW)[0] == 1
+      and s.watchdog_alarms([ev(H + 1, "seen", "a:b")], NOW - H, NOW)[0] == 0
+      and s.watchdog_alarms([ev(-1, "seen", "a:b")], NOW - H, NOW)[0] == 0)
+def run_of(mins, fixed=False):
+    r = [ev((mins + 1) * M, "seen", "a:b", 1)]
+    r += [ev((mins + 1) * M - i * M, "seen", "a:b", i + 1)
+          for i in range(1, mins + 1)]
+    if fixed:
+        r.append(ev(0, "fixed", "a:b"))
+    return r
+check("watchdog: open streak 29 vs 30 min",
+      s.watchdog_alarms(run_of(29), NOW - H, NOW)[2] == 29 and
+      s.watchdog_alarms(run_of(30), NOW - H, NOW)[2] == 30)
+check("watchdog: fixed ends the streak",
+      s.watchdog_alarms(run_of(5, True), NOW - H, NOW)[2] == 6)
+
+wl = os.path.join(t, "w.log")
+def sc():
+    return s.score("o/r", 24, NOW, lambda c, **k: types.SimpleNamespace(
+        returncode=0, stdout="[]"))
+os.environ["WATCHDOG_LOG"] = os.path.join(t, "nolog")
+check("score: no watchdog log -> one no-data line",
+      "- no data: watchdog: no log\n" in sc())
+open(wl, "w").close()
+os.environ["WATCHDOG_LOG"] = wl
+check("score: empty log -> no log", "- no data: watchdog: no log" in sc())
+open(wl, "w").write("garbage\n{}\n")
+check("score: only malformed -> ok, counted",
+      "- ok: watchdog: 0 alarms, longest 0 min; limit 30; 2 bad "
+      "lines skipped" in sc())
+open(wl, "w").write("\n".join(run_of(29)) + "\n")
+check("score: 29 min streak is ok",
+      "- ok: watchdog: 1 alarms (a:b 1), longest 29 min" in sc())
+open(wl, "w").write("\n".join(run_of(30)) + "\n")
+check("score: 30 min streak is OVER",
+      "- OVER: watchdog: 1 alarms (a:b 1), longest 30 min" in sc())
+open(wl, "w").write("\n".join(W) + "\n")
+check("score: top 3 only",
+      "(manager:down 2, worker 2, manager:abandoned 1)" in sc())
+os.environ["WATCHDOG_LOG"] = os.path.join(t, "nolog")
+
 hist = os.path.join(t, "h.jsonl")
 open(hist, "w").write("\n".join(L) + "\n")
 calls = []
@@ -82,9 +146,10 @@ os.environ.update(ROUTER_HISTORY=hist, SECRETARY_DB=db,
                   SCORE_NOW=str(NOW))
 txt = s.score("o/r", 24, NOW, gh(json.dumps(PRS)))
 lines = txt.splitlines()
-check("score: 3 lines; PR 6 h and item 90 min over defaults",
+check("score: 4 lines; PR 6 h and item 90 min over defaults",
       lines[0] == "## Manager scorecard (24 h)" and
-      [x.split(":")[0] for x in lines[2:]] == ["- ok", "- OVER", "- OVER"]
+      [x.split(":")[0] for x in lines[2:]] ==
+      ["- ok", "- OVER", "- OVER", "- no data"]
       and "item 2 (#11); limit 60" in lines[4])
 check("score: gh gets the repo", calls[-1][-2:] == ["-R", "o/r"])
 os.environ.update(SCORE_IDLE_MIN="5", SCORE_PR_HOURS="5",
@@ -98,8 +163,8 @@ check("score: limits from env; equal is not over",
 os.environ.update(ROUTER_HISTORY=os.path.join(t, "none"),
                   SECRETARY_DB=os.path.join(t, "none.db"))
 txt = s.score("o/r", 24, NOW, gh("", 1))
-check("score: missing sources -> 3 no-data lines, no OVER",
-      txt.count("- no data:") == 3 and "OVER" not in txt)
+check("score: missing sources -> 4 no-data lines, no OVER",
+      txt.count("- no data:") == 4 and "OVER" not in txt)
 txt = s.score("o/r", 24, NOW, gh('[{"number": 1, "headRefName": "claude2/1-x"}]'))
 check("score: bad PR JSON -> no data",
       "- no data: worker PRs (bad JSON)" in txt)

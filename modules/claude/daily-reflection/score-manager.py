@@ -7,7 +7,9 @@ Scores the manager on outcomes over the last N hours (24):
   queued (router states "cap" and "start-fails");
 - pr: the oldest open worker PR (branch claudeN/...), wait in h;
 - item: the longest wait of any secretary item (created or due
-  -> closed, or now if still open).
+  -> closed, or now if still open);
+- watchdog: office watchdog alarms in the window (#477), by check
+  (top 3), and the longest alarm streak; OVER at 30+ min.
 Prints markdown: one "- ok:", "- OVER:" or "- no data:" line per
 score. The post step turns each "- OVER:" line into a card.
 Exit 0 (missing data is a "no data" line), 2 usage.
@@ -18,9 +20,11 @@ Data (env, tests stub these):
   SCORE_PRS_CMD   prints JSON [{number,createdAt,headRefName}]
                   (default: gh pr list -R REPO --state open)
   SECRETARY_DB    secretary queue (STATE_DIR/secretary.db)
+  WATCHDOG_LOG    office watchdog JSON lines
+                  (STATE_DIR/watchdog.log)
   SCORE_NOW       epoch seconds (default: now)
 Limits (env): SCORE_IDLE_MIN 30, SCORE_PR_HOURS 4,
-  SCORE_ITEM_MIN 60.
+  SCORE_ITEM_MIN 60, SCORE_ALARM_MIN 30.
 """
 import datetime, json, os, re, shlex, sqlite3, subprocess, sys, time
 
@@ -103,6 +107,54 @@ def longest_item(db, since, now):
     return best
 
 
+def check_name(key):
+    """Group a watchdog key: 'manager:down' -> itself, worker
+    keys (long messages) -> 'worker', 'remote:HOST:down' ->
+    'remote:down'."""
+    p = str(key).split(":")
+    if p[0] == "worker" or len(p) < 2:
+        return p[0]
+    return p[0] + ":" + p[-1] if p[0] == "remote" else ":".join(p[:2])
+
+
+def watchdog_alarms(lines, since, now):
+    """(alarms, {check: n}, longest minutes, bad) from watchdog.log
+    lines (events "seen" and "fixed" of check-office.py). An alarm
+    is one streak of a key: it starts at its first "seen" in
+    [since, now] and ends at "fixed", else at its last "seen".
+    SINCE and NOW are inclusive. bad = lines skipped."""
+    open_, n, by, longest, bad = {}, 0, {}, 0, 0
+    for ln in lines:
+        if not ln.strip():
+            continue
+        try:
+            e = json.loads(ln)
+            t, ev, k = int(e["time"]), e["event"], e["key"]
+            if not isinstance(k, str):
+                raise TypeError
+        except (ValueError, KeyError, TypeError):
+            bad += 1
+            continue
+        if not since <= t <= now or ev not in ("seen", "fixed"):
+            continue
+        if ev == "seen":
+            if k not in open_ or e.get("streak") == 1:
+                if k in open_:
+                    longest = max(longest, open_[k][1] - open_[k][0])
+                open_[k] = [t, t]
+                n += 1
+                c = check_name(k)
+                by[c] = by.get(c, 0) + 1
+            else:
+                open_[k][1] = t
+        elif k in open_:
+            a, _ = open_.pop(k)
+            longest = max(longest, t - a)
+    for a, b in open_.values():
+        longest = max(longest, b - a)
+    return n, by, longest // 60, bad
+
+
 def line(over, text):
     return f"- {'OVER' if over else 'ok'}: {text}"
 
@@ -169,6 +221,26 @@ def score(repo, hours, now, runner=subprocess.run):
         where = f" (#{issue})" if issue else ""
         out.append(line(m > lim, f"longest secretary item wait "
                         f"{m} min, item {iid}{where}; limit {lim}"))
+    lim = env_int("SCORE_ALARM_MIN", 30)
+    p = os.environ.get("WATCHDOG_LOG") or os.path.join(
+        STATE, "watchdog.log")
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            w = watchdog_alarms(f, since, now)
+    except OSError:
+        w = None
+    if w is None or (w[0] == 0 and w[3] == 0 and not os.path.getsize(p)):
+        out.append("- no data: watchdog: no log")
+    else:
+        n, by, mx, bad = w
+        top = sorted(by.items(), key=lambda x: (-x[1], x[0]))[:3]
+        txt = f"watchdog: {n} alarms"
+        if top:
+            txt += " (" + ", ".join(f"{c} {m}" for c, m in top) + ")"
+        txt += f", longest {mx} min; limit {lim}"
+        if bad:
+            txt += f"; {bad} bad lines skipped"
+        out.append(line(mx >= lim, txt))
     return "\n".join(out) + "\n"
 
 
