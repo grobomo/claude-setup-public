@@ -623,6 +623,7 @@ class Board:
                 print(f"board: no status {s!r} on this board, skipped", file=sys.stderr)
         want = [self.option(s)[0] for s in (known or statuses)] if statuses else None
         rows = [i for i in self.items(rank=True) if want is None or i["status"] in want]
+        p0 = read_p0(warn=False)  # #589: mark the active P0 card
         names = list(dict.fromkeys(norm_status(k) for k in self.status_field()[2]))
         order = {k: n for n, k in enumerate(want or names + [QUEUED])}
         # #145: in each column: priority, then pinned, then number
@@ -630,7 +631,7 @@ class Board:
                                  not i.get("pin"), i.get("content", {}).get("number", 0)))
         for i in rows:
             # the Stop hook reads the trailing {tags} (snap_tags, #423)
-            print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{snap_tags(i)}")
+            print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{snap_tags(i, p0)}")
 
     def cards_json(self):
         """#239: issue cards (drafts skipped) as one JSON list."""
@@ -804,10 +805,11 @@ def now_numbers(c):
     return out
 
 
-def read_p0():
+def read_p0(warn=True):
     """#553: the card number in STATE/P0 (JSON with an int "card", same
     reader rule as the router's read_p0), or None: no file = no change;
-    anything else = a warning, no change."""
+    anything else = a warning (warn=False: silent, #589: `list` output
+    is the snapshot file), no change."""
     d = os.environ.get("STATE_DIR") or os.path.join(
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
         "claude-setup")
@@ -821,7 +823,8 @@ def read_p0():
     except FileNotFoundError:
         return None
     except (OSError, ValueError, TypeError, KeyError):
-        print(f"WARNING: {p} is not JSON with a card number; ignored")
+        if warn:
+            print(f"WARNING: {p} is not JSON with a card number; ignored")
         return None
 
 
@@ -895,7 +898,7 @@ def snapshot_tag(number, tag):
         pass
 
 
-def snap_tags(item):
+def snap_tags(item, p0=None):
     """#423: the trailing {tags} of a card line, from GitHub's truth:
     #297 owner first ({claude2}), then #307 {worker-ok}, then #358
     {blocked}. `list` and snapshot_set share it, so a move writes the
@@ -907,9 +910,14 @@ def snap_tags(item):
     # #385: p0-of-N sub-issues carry {p0-of-N}, so the Stop hook can
     # tell them from other cards while STATE/P0 is set.
     tag += "".join(" {%s}" % l for l in labels if P0_OF_RE.fullmatch(l))
+    # #589: the active P0 card (STATE/P0, passed in as p0) is marked, so
+    # the Stop judge exempts it: sync-now keeps it in Now (#553).
+    n = (item.get("content") or {}).get("number")
+    tag += " " + P0_TAG if p0 is not None and n == p0 else ""
     return tag
 
 
+P0_TAG = "{p0-active}"  # #589: last tag of the active P0 card's line
 TAGS_RE = re.compile(r"( \{[^{}\s]+\})+$")  # trailing {tags} of a line
 
 
@@ -936,6 +944,9 @@ def snapshot_set(number, status, title=None, item=None):
         tags = snap_tags(item)
     else:
         tags = m.group(0) if m else ""
+    # #589: the P0 tag comes from STATE/P0 now, never a stale old line
+    tags = tags.replace(" " + P0_TAG, "")
+    tags += " " + P0_TAG if str(read_p0(warn=False)) == str(number) else ""
     lines = [l for l in lines if l.split(" ", 1)[0] != f"#{number}"]
     if status in SNAP_STATUSES and title is not None:
         lines.append(f"#{number} [{status}] {title}{tags}")
