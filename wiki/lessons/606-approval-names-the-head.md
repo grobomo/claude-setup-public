@@ -10,6 +10,6 @@ Two smaller points:
 
 Limit: workers and the manager share one GitHub login, so the login check only keeps outsiders out; the tag (`[L4 claude]` vs `[L3 claudeN]`) is what tells them apart by habit.
 
-Source: PR 385 comments (https://github.com/grobomo/claude-setup-public/pull/385): "[L4 claude] Manager: OK (head d91168b)", then "[L4 router] Merge sweep: not merged at commit d91168b: self-review: needs-main-review", then merged by hand on 2026-12-15 (`gh pr view 385 --comments`, command output). Head check idea: [578-guard-checks-the-head.md](578-guard-checks-the-head.md). Gate code: `tools/self-merge-pr` (gate 4) and [self-merge-worker-prs.md](../howto/self-merge-worker-prs.md).
+Source: PR 385 comments in this repo: "[L4 claude] Manager: OK (head d91168b)", then "[L4 router] Merge sweep: not merged at commit d91168b: self-review: needs-main-review", then merged by hand on 2026-12-15 (`gh pr view 385 --comments`, command output). Head check idea: [578-guard-checks-the-head.md](578-guard-checks-the-head.md). Gate code: `tools/self-merge-pr` (gate 4) and [self-merge-worker-prs.md](../howto/self-merge-worker-prs.md).
 
 Check: `bash tests/test_self_merge_pr.sh` ends with `fail=0` (cases tagged #606).
