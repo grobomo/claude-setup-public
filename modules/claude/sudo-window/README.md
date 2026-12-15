@@ -112,6 +112,16 @@ an ACL on the run dir. Not yet (5b part 2): `pending` list, the gsu
 shell wrapper taking an account, watcher/retire per account. Tests:
 tests/test_gsu_per_worker.sh (no root, user namespace).
 
+Listing the workers (#293 stage 2, #603): the real account names must
+not be in the public repo, so the queue step runs the fixed script
+add-gsu-workers.sh (installed as /usr/local/sbin/claude-add-gsu-workers).
+It reads root-owned /etc/claude-gsu-workers.conf (lines `PLANUSER=NAME`
+and `WORKER=NAME`; comments with #; not group/other writable), checks
+every account exists and is not root, and calls `claude-sudo-window
+install PLANUSER WORKER...` with the human account kept from the
+current gsu conf. It takes no arguments. Create the config once (root),
+then queue card 293. Test: tests/test_add_gsu_workers.sh.
+
 Asking for gsu on GitHub (claude-comms#8, 2026-12-08): the ask
 marker's first button means "done", so the user runs gsu, then taps
 once: `<!-- ask: gsu done|wait|problem -->`. Not "ok, gsu now": that
