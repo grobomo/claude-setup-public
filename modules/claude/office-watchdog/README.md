@@ -28,6 +28,17 @@ that does not answer gives `remote:HOST:down` and one `alarm` event
 per host per hour in `watchdog.log`. It never starts, stops or
 wakes anything. Details: the docstring of `check-office.py`.
 
+## Relay and STOP-ALL (#474)
+
+M4: `relay:failing` (the secretary's own "failing yes" rule) and
+`relay:unsent` (an outbox row unsent 15+ min). It opens
+`secretary.db` read-only (sqlite `mode=ro`); it never runs
+`tools/secretary`, whose `db()` writes. While `STOP-ALL` is set
+everything else is silent; only `stopall:unfinished` runs:
+`stop-all.status` says `stopped` but an `as-worker ... route-N`
+leader (found by stop-all-claude's own `leaders()`) or the
+manager lock is still there. Both use the same streaks and log.
+
 ## Test
 
     cd modules/claude/office-watchdog
@@ -36,5 +47,4 @@ wakes anything. Details: the docstring of `check-office.py`.
 ## Not built yet (plan steps 3 to 5)
 
 Timer and install, the wake-script age check, escalation (secretary
-item, card comment, caps), the relay check (M4),
-the STOP-ALL "stop did not finish" check, the daily score.
+item, card comment, caps), the daily score.
