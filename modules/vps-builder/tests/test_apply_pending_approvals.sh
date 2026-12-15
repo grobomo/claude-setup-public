@@ -67,20 +67,25 @@ python3 -I "$V" "$ROOT/wiki/queue/deploy-requests.json" > /dev/null 2>&1 &&
 # a fake ansible-playbook and a throwaway CA. Needs ssh-keygen,
 # ssh-agent, openssl (as test_run_fleet_deploy / test_sign_log_cert).
 A="$HERE/apply-approval-requests.py"
+# OUT is baked in: the scoped env (#497) drops unlisted vars.
 cat > "$T/fake" <<'EOF'
 #!/bin/sh
+OUT=@T@
 echo "call $*" >> "$OUT/calls"
+env | cut -d= -f1 | sed 's/^/deploy-env /' >> "$OUT/envs"
 for a in "$@"; do [ "$a" = fail_tag ] && exit 3; done
 exit 0
 EOF
+sed -i "s|@T@|$T|" "$T/fake"
 chmod +x "$T/fake"
 ssh-keygen -q -t ed25519 -N '' -C test -f "$T/key"
 (cd "$T" && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca.key -out ca.crt -days 2 -subj /CN=testca 2>/dev/null &&
     openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout h.key -subj /CN=x 2>/dev/null > h.csr)
 CSR=$(base64 -w0 < "$T/h.csr")
 loop() { # loop JSON [ALLOW_APPLY] -> rc in $rc, stdout in $T/lo, calls in $T/calls
-    printf '%s' "$1" > "$T/q.json"; rm -f "$T/calls"; rm -rf "$T/certs"
-    ALLOW_APPLY="${2:-}" OUT="$T" ANSIBLE_PLAYBOOK="$T/fake" \
+    printf '%s' "$1" > "$T/q.json"; rm -f "$T/calls" "$T/envs"; rm -rf "$T/certs"
+    ALLOW_APPLY="${2:-}" ANSIBLE_PLAYBOOK="$T/fake" \
+    PATH="${3:-$PATH}" FLEET_STRAY_SECRET=decoy \
     FLEET_INVENTORY="all: {hosts: {h1: {}}}" \
     FLEET_KNOWN_HOSTS="h1 ssh-ed25519 AAAAtest" \
     FLEET_SSH_KEY="$(cat "$T/key")" \
@@ -113,7 +118,31 @@ grep -qx 'results: ok=2 failed=1' "$T/lo" && ok || bad "results: $(tail -1 "$T/l
 # 6d. A failed sign leaves no cert file behind.
 loop "[$S1]"
 [ "$rc" = 1 ] && [ ! -e "$T/certs/01-host-a.crt" ] && ok || bad "bad sign rc=$rc or file left"
-# 6e. A bad queue runs nothing (exit 2).
+# 6e. Secrets scoped per sub-run (#497). A probe openssl (first on
+# PATH, then the real one) logs the env names a sign run sees; the
+# fake ansible logs the deploy run's. Listed in KEEP or not passed.
+mkdir -p "$T/probe"
+cat > "$T/probe/openssl" <<EOF
+#!/bin/sh
+env | cut -d= -f1 | sed 's/^/sign-env /' >> "$T/envs"
+exec $(command -v openssl) "\$@"
+EOF
+chmod +x "$T/probe/openssl"
+loop "[$D2,$SG]" "" "$T/probe:$PATH"
+[ "$rc" = 0 ] && ok || bad "probe loop rc=$rc $(cat "$T/le")"
+has() { grep -qx "$1-env $2" "$T/envs"; }
+has sign FLEET_LOG_CA_KEY && ok || bad "sign run lacks the CA key"
+has sign LOG_CSR_B64 && ok || bad "sign run lacks LOG_CSR_B64"
+for v in FLEET_SSH_KEY FLEET_INVENTORY FLEET_KNOWN_HOSTS FLEET_STRAY_SECRET ALLOW_APPLY; do
+    has sign "$v" && bad "sign run sees $v" || ok
+done
+has deploy FLEET_SSH_KEY && ok || bad "deploy run lacks FLEET_SSH_KEY"
+has deploy FLEET_TAGS && ok || bad "deploy run lacks FLEET_TAGS"
+for v in FLEET_STRAY_SECRET ALLOW_APPLY LOG_CSR_B64; do
+    has deploy "$v" && bad "deploy run sees $v" || ok
+done
+
+# 6f. A bad queue runs nothing (exit 2).
 loop "[$D1,{\"kind\":\"x\"}]"
 [ "$rc" = 2 ] && [ "$(calls)" = 0 ] && ok || bad "bad queue rc=$rc calls=$(calls)"
 
