@@ -29,7 +29,8 @@ python3 -c 'import json,sys; json.dump([{"n": n, "kind": "discussed", "at": 1, "
 python3 -c 'import json,sys,time; t=int(time.time())-5000; print("".join(json.dumps({"t": t+i, "who": "user1", "ip": "127.0.0.1", "action": "comment", "n": 1000+i})+"\n" for i in range(130)), end="")' > "$T/st/app-audit.jsonl"
 chmod 600 "$T/st/app-audit.jsonl"
 # #233: sent replies for the Updates feed: #2 and #6 ask (needs
-# you), #8 two replies (ready to test), #1 shipped, #5 fyi.
+# you), #8 two replies (ready to test), #1 shipped, #5 fyi, #7 an
+# approval ask (#582: the only item the bell counts).
 python3 - "$T/st" <<'PY'
 import json, sqlite3, sys
 d = sys.argv[1]
@@ -41,7 +42,8 @@ c.execute("CREATE TABLE outbox (id INTEGER PRIMARY KEY, issue, body,"
 for n, b in ((1, "Shipped in abc123."), (5, "Noted, no action."),
              (8, "Built the first part."), (8, "Please try it: tap X."),
              (2, "Which one? <!-- ask: a|b -->"),
-             (6, "Pick one <!-- ask: yes|no -->")):
+             (6, "Pick one <!-- ask: yes|no -->"),
+             (7, "Run it? <!-- ask-kind: approval --> <!-- ask: run|later -->")):
     c.execute("INSERT INTO outbox (issue, body, sent_at, repo) VALUES"
               " (?, ?, '2026-12-12T20:00:00Z', 'o/r')", (n, b))
 c.commit()

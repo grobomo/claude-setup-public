@@ -453,12 +453,14 @@ def shots(page, mode):
         fail(f"#233 bell under 44 px: {ub}")
     if abs(ub["y"] + ub["height"] / 2 - rb["y"] - rb["height"] / 2) > 1:
         fail("#233 bell not in line with the clock")
-    if page.inner_text("#updn") != "5":
-        fail(f"#233 bell count {page.inner_text('#updn')!r}, want 5")
+    # #582: the bell counts approval asks only (#7), not all 6 items
+    if page.inner_text("#updn") != "1":
+        fail(f"#582 bell count {page.inner_text('#updn')!r}, want 1")
     page.click("#upd")
     page.wait_for_selector(".ucard")
     G = page.eval_on_selector_all(".ugrp", "e=>e.map(s=>s.dataset.g)")
-    if G != ["needs-decision", "ready-to-test", "shipped", "fyi"]:
+    if G != ["needs-approval", "needs-decision", "ready-to-test",
+             "shipped", "fyi"]:
         fail(f"#233 group order {G}")
     if page.is_visible("#list"):
         fail("#233 list still shown under updates")
@@ -494,7 +496,7 @@ def shots(page, mode):
     if len(posts) != 1 or '"n":1,' not in posts[0]:
         fail(f"#233 not saved once after 5 s: {posts}")
     page.reload(); page.wait_for_selector("#upd")
-    page.wait_for_selector("#updn:text-is('4')")
+    page.wait_for_selector("#updn:text-is('1')")
     page.click("#upd"); page.wait_for_selector(".ucard")
     if page.locator(C % 1).count():
         fail("#233 cleared card came back after reload")
@@ -509,7 +511,7 @@ def shots(page, mode):
     page.click("#close"); page.click("#upd")
     if not page.is_visible("#list") or page.is_visible("#updv"):
         fail("#233 second tap did not bring the list back")
-    # put #1 back (a lower id is Undo) so the next mode sees 5
+    # put #1 back (a lower id is Undo) so the next mode sees all
     page.evaluate('fetch("api/feedread",{method:"POST",headers:{"Content-Type":'
                   '"application/json"},body:JSON.stringify({token:'
                   'document.body.dataset.token,marks:[{n:1,id:0}]})})'
@@ -1936,6 +1938,35 @@ def calendar_grids(browser):
         ctx.close()
 
 
+def needs_groups(browser):
+    """#582 (0069): the list shows both group headers, "Needs approval"
+    (card #1 in Pending approval) above "Needs decision" (#2 waits on
+    the user). The fake board file is changed for this shot and put
+    back after. A stronger dot marks an unread approval row."""
+    f = os.path.join(os.environ["STATE_DIR"], "board-snapshot.txt")
+    old = open(f).read()
+    open(f, "w").write(old.replace("#1 [Next]", "#1 [Pending approval]"))
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              device_scale_factor=2)
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"#582: {e}"))
+    try:
+        page.goto(base + "/")
+        page.wait_for_selector("#list li.grp[data-g='Needs approval']")
+        G = page.eval_on_selector_all(
+            "#list li.grp", "e=>e.map(s=>s.dataset.g)")
+        if "Needs decision" not in G or G.index("Needs approval") > G.index("Needs decision"):
+            fail(f"#582 list groups {G}, want Needs approval first")
+        if page.locator("#list li:not(.grp):has-text('needs you')").count() != 1:
+            fail("#582 the Waiting card is not listed")
+        if "Needs you" in page.inner_text("#list"):
+            fail("#582 old name Needs you still shown")
+        page.screenshot(path=os.path.join(out, "light-15-needs-groups.png"))
+    finally:
+        ctx.close()
+        open(f, "w").write(old)
+
+
 def idle_worker(browser):
     """#463: a worker whose card left Now (claude2 on #2, Waiting on
     user in the fake board) shows as idle at the top, with no task or
@@ -2510,6 +2541,10 @@ with sync_playwright() as p:
         calendar_grids(browser)
     except Exception as e:
         fail(f"#518: stopped: {str(e)[:400]}")
+    try:
+        needs_groups(browser)
+    except Exception as e:
+        fail(f"#582: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:

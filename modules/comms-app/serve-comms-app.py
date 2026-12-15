@@ -3168,7 +3168,7 @@ body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-ind
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}
-.dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
+.dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.dot.ap{width:1em;height:1em;margin-top:.2em;box-shadow:0 0 0 .15em var(--bg),0 0 0 .3em var(--danger)}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
 li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
 /* #228: a group header is a button that folds its cards */
 .gb{display:flex;align-items:center;gap:.5em;width:100%;min-height:44px;padding:0 .4em;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}.gm{width:.4em;height:.4em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 .15em .2em}li.grp[data-f] .gm{transform:rotate(-45deg);margin:0 .2em 0 .05em}.gc{font-weight:normal}
@@ -3327,7 +3327,7 @@ function show(d){d=ansfix(d);
  // #186: Now cards sit above the pinned block; list copy hidden until a search
  var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));row(i,Nw,0)}row(i,L,pin||nw)});attach();filter()}
 function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(i.w)li.dataset.w=i.w;if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
- li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?"dot":"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));
+ li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?(i.grp=="Needs approval"?"dot ap":"dot"):"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));
  if(i.status=="Verify")li.appendChild(okb(i));else localStorage.removeItem("ok"+i.n);// #160, #164: sent mark ends when it leaves Verify
  if(i.status!="Done")li.appendChild(pinb(i));
  li.onclick=function(){if(PICK)return p0pick(i.n,li);li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);BACK=[];open_(i.n,i.title)};T_.appendChild(li)}
@@ -3562,15 +3562,16 @@ var UG={"needs-approval":"Needs approval","needs-decision":"Needs decision","rea
 function updon(){return document.body.classList.contains("upd")}
 function updset(on){if(on&&recon())recset(false);document.body.classList.toggle("upd",on);var b=$("upd");b.classList.toggle("on",on);b.setAttribute("aria-pressed",on?"true":"false");$("updv").hidden=!on;
  if(on){updflush();$("updl").textContent="";$("uend").textContent="loading...";updload()}}
+function updappr(its){return its.filter(function(i){return i.group=="needs-approval"}).length}
 function updcount(k){$("updn").textContent=k?String(k):"";$("upd").setAttribute("aria-label","Updates"+(k?", "+k+" new":""))}
-function updload(){fetch("api/feed").then(function(r){return r.json()}).then(function(d){updcount(d.items.length);if(updon()){updraw(d);updsum(d.items)}})
+function updload(){fetch("api/feed").then(function(r){return r.json()}).then(function(d){updcount(updappr(d.items));if(updon()){updraw(d);updsum(d.items)}})
  .catch(function(){if(updon())$("uend").textContent="Could not load updates"})}
 function updraw(d){var L=$("updl");L.textContent="";
  d.groups.forEach(function(g){var its=d.items.filter(function(i){return i.group==g});if(!its.length)return;
   var s=el("section","ugrp"),h=el("div","uhead"),c=el("button","uclr","Clear all");s.dataset.g=g;h.appendChild(el("h3","",UG[g]||g));
   c.type="button";c.onclick=function(){updmark(its)};h.appendChild(c);s.appendChild(h);its.forEach(function(i){s.appendChild(updcard(i))});L.appendChild(s)});
  updleft()}
-function updleft(){var L=$("updl"),k=L.querySelectorAll(".ucard:not([hidden])").length;updcount(k);
+function updleft(){var L=$("updl"),k=L.querySelectorAll(".ucard:not([hidden])").length;updcount(L.querySelectorAll('.ugrp[data-g="needs-approval"] .ucard:not([hidden])').length);
  L.querySelectorAll(".ugrp").forEach(function(s){s.hidden=!s.querySelector(".ucard:not([hidden])")});
  $("uend").textContent=k?"":"All caught up. My new replies show here."}
 function updcard(i){var c=el("div","ucard"),b=el("div","ubtns"),o=el("button","uopen","Open"),x=el("button","udone","Done");c.dataset.n=i.n;
