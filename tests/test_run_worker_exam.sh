@@ -61,7 +61,8 @@ read -ra c <<< "${@: -1}"
 case ${c[0]} in
   start) cat > "$RT/prompt"; [ -e "$RT/busy" ] && exit 3; echo "123 456" ;;
   result) n=$(cat "$RT/n" 2>/dev/null || echo 0); echo $((n+1)) > "$RT/n"
-    if [ -e "$RT/hang" ] || { [ -e "$RT/slow" ] && [ "$n" -lt 2 ]; }; then
+    if [ -e "$RT/garbage" ]; then echo 'not json'
+    elif [ -e "$RT/hang" ] || { [ -e "$RT/slow" ] && [ "$n" -lt 2 ]; }; then
       echo '{"state":"running","rc":null,"out":""}'
     else python3 -I -c 'import json,sys
 r=open(sys.argv[1]).read()
@@ -85,12 +86,15 @@ out=$(EXAM_WORKER=claude5 "$X" add 2>&1); rc=$?
 [ $rc = 0 ] && [ "$(grep -c ' result ' "$RT/ssh.log")" -ge 3 ] && ok "remote: polls result until the run ends" || no "poll ($rc) $out"
 echo 'no diff here' > "$RT/answer"; out=$(rrun); rc=$?
 [ $rc = 1 ] && [[ $out == *"no change"* ]] && ok "remote: no diff -> no change, fails" || no "remote nodiff ($rc) $out"
-ans "$(echo "$good" | sed 's/+echo/+echo X/')"; out=$(rrun); rc=$?
+ans "${good//+echo/+echo X}"; out=$(rrun); rc=$?
 [ $rc = 1 ] && ok "remote: wrong diff fails" || no "remote wrong ($rc) $out"
 ans "$good"; rm -f "$RT"/{n,busy,slow,stopped}; touch "$RT/hang"
 out=$(EXAM_REMOTE_MAX=0 EXAM_WORKER=claude5 "$X" add 2>&1); rc=$?
 [ $rc = 1 ] && [ -e "$RT/stopped" ] && [[ $out == *"no change"* ]] && ok "remote: timeout stops the run, fails" || no "remote hang ($rc) $out"
-rm -f "$RT"/{n,hang,stopped}; touch "$RT/busy"; : > "$RT/ssh.log"
+rm -f "$RT"/{n,hang,stopped}; touch "$RT/garbage"
+out=$(EXAM_REMOTE_MAX=0 EXAM_WORKER=claude5 "$X" add 2>&1); rc=$?
+[ $rc = 1 ] && [ -e "$RT/stopped" ] && ok "remote: unreadable state at timeout stops the run" || no "remote garbage ($rc) $out"
+rm -f "$RT"/{n,garbage,stopped}; touch "$RT/busy"; : > "$RT/ssh.log"
 out=$(EXAM_WORKER=claude5 "$X" add 2>&1); rc=$?
 [ $rc = 1 ] && ! grep -q ' result ' "$RT/ssh.log" && ok "remote: busy worker -> fail, no polling" || no "remote busy ($rc)"
 rm -f "$RT/busy"; : > "$RT/ssh.log"
