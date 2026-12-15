@@ -15,6 +15,8 @@ cat "$CARDS"
 B
 chmod +x "$T/board"
 export BOARD="$T/board" CARDS="$T/cards.json"
+# #617: fake open-issue list (no gh); empty = rule 3 quiet
+export ISSUES="echo []"
 fails=0
 t() { # name want_rc want_text
   set +e; out=$("$S" 2>&1); rc=$?; set -e

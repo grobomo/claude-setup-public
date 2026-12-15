@@ -15,9 +15,15 @@ Rules (wiki/plans/more-workers.md step 7):
      failure (FLAGS, worker-flags.jsonl) is back in triage: the router
      removes worker-ok, so one still there that was not touched since
      the flag was never triaged
+  3. every open issue in the board REPO has a board card (#617): an
+     issue made with raw `gh issue create` is off the board, so board
+     verify/move fail on it until `board adopt N`
 
 Env: BOARD (command, default tools/board next to this file),
-FLAGS (flag log, default ~/.local/state/claude-setup/worker-flags.jsonl).
+FLAGS (flag log, default ~/.local/state/claude-setup/worker-flags.jsonl),
+ISSUES (command printing open issues as JSON [{"number": N}], default
+`gh issue list -R REPO --state open`, REPO from the board config
+BOARD_CONFIG, default ~/.config/claude-setup/board.env).
 """
 import datetime
 import json
@@ -58,9 +64,38 @@ def last_flags(path):
     return out
 
 
-def audit(cards, flags):
-    """FAIL lines for the cards (cards-json list) and flag rows."""
+def board_repo():
+    """REPO=OWNER/REPO from the board config (same file as tools/board)."""
+    path = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    with open(path) as f:
+        for ln in f:
+            k, _, v = ln.strip().partition("=")
+            if k.strip() == "REPO" and "/" in v:
+                return v.strip()
+    raise ValueError(f"no REPO=OWNER/REPO in {path}")
+
+
+def open_issues():
+    """Open issue numbers in the board repo (ISSUES env overrides)."""
+    cmd = os.environ.get("ISSUES")
+    cmd = shlex.split(cmd) if cmd else [
+        os.environ.get("GH", "gh"), "issue", "list", "-R", board_repo(),
+        "--state", "open", "--limit", "5000", "--json", "number"]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        raise ValueError(r.stderr.strip()[:200])
+    return [int(i["number"]) for i in json.loads(r.stdout)]
+
+
+def audit(cards, flags, issues=()):
+    """FAIL lines for the cards (cards-json list), flag rows and open
+    issue numbers."""
     fails = []
+    on_board = {c["number"] for c in cards}
+    for n in sorted(set(issues) - on_board):
+        fails.append(f"FAIL #{n}: open issue not on the board"
+                     f" (board adopt {n})")
     for c in cards:
         n, labels = c["number"], c.get("labels") or []
         owner = str(c.get("agent") or "").lower()
@@ -87,9 +122,15 @@ def main():
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         print(f"audit-manager-role: cannot read the board: {e}")
         return 2
+    try:
+        issues = open_issues()
+    except (OSError, ValueError, KeyError, TypeError,
+            subprocess.TimeoutExpired) as e:
+        print(f"audit-manager-role: cannot read open issues: {e}")
+        return 2
     flags = last_flags(os.environ.get("FLAGS")
                        or os.path.join(STATE, "worker-flags.jsonl"))
-    fails = audit(cards, flags)
+    fails = audit(cards, flags, issues)
     print("\n".join(fails) if fails else f"ok: {len(cards)} cards checked")
     return 1 if fails else 0
 
