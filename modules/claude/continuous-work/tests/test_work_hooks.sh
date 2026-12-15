@@ -20,7 +20,12 @@ export SHIP_PROC_ROOT="$T/proc"; mkdir -p "$T/proc"
 export STATE_DIR=$T/state; IDLE=$T/state/claude-idle
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
-stop() { printf '%s' "$1" | python3 -I "$S"; }
+# The hook walks up the parent processes to the first "claude" and skips
+# a -p run (#84). Workers run the test under their own "claude -p", so a
+# direct call was skipped (52 failures, #483). Always put a fake
+# interactive "claude" between: the first one found is ours.
+printf '#!/bin/bash\npython3 -I "%s"\n' "$S" > "$T/claude"; chmod +x "$T/claude"
+stop() { printf '%s' "$1" | "$T/claude" "Fresh session"; }
 js() { python3 -c 'import json,sys; print(json.dumps({"session_id":"abc12345","stop_hook_active":False,"last_assistant_message":sys.argv[1]}))' "$1"; }
 
 out=$(stop "$(js 'Done with step 1. Next I will test it.')"); rc=$?
@@ -184,7 +189,6 @@ out=$(stop "$(js $'All done.\nWAITING: user')")
 check "5k one GitHub item: stop blocked, the item in the reason" '[[ "$out" == *block* && "$out" == *"ITEM(S) FROM THE USER"* && "$out" == *"Yes after hardening works"* && "$out" == *"secretary done"* ]]'
 # #84: a headless run (claude -p, e.g. a haiku summary) must get
 # nothing: the item stays for the work session. Fake "claude" parent.
-printf '#!/bin/bash\npython3 -I "%s"\n' "$S" > "$T/claude"; chmod +x "$T/claude"
 out=$(js $'All done.' | "$T/claude" -p "summarize")
 check "5hl headless claude -p parent: no item, no block (#84)" '[ -z "$out" ]'
 out=$(js $'All done.' | "$T/claude" --print "x")
