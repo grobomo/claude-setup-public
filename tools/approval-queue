@@ -44,7 +44,8 @@ inside a card the && stops at its first failing step.
 
 queue-ask (#495, phase 5): reads `BOARD_CMD list "Pending approval"` once,
 finds the issue titled exactly "Approval queue" (creates it if missing),
-and keeps ONE ask there. State is the issue itself: the newest comment
+and keeps ONE ask there (created with `board add`, posted with
+`secretary say`; reads page with --paginate). State is the issue itself: the newest comment
 carries <!-- queue-ask:HASH -->; same cards -> no new comment; cards
 changed -> a new ask; queue empty -> one "withdrawn" comment (no ask
 marker, so the app's buttons go away). A card is "gsu" if it has a
@@ -60,6 +61,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO_DIR = os.environ.get("REPO_DIR") or os.path.join(HERE, "..")
@@ -224,10 +226,23 @@ def run(cmd, *args):
 
 
 def gh_api(*args):
+    """JSON from `gh api ARGS`. A --paginate read prints one JSON array
+    per page, back to back: join them (#495 review: past 100 comments)."""
     p = subprocess.run([GH, "api", *args], capture_output=True, text=True)
     if p.returncode != 0:
         die(f"gh api {args[0]} failed: {(p.stderr or p.stdout).strip()[:200]}")
-    return json.loads(p.stdout or "null")
+    dec, out, i, text = json.JSONDecoder(), [], 0, p.stdout
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            break
+        try:
+            v, i = dec.raw_decode(text, i)
+        except ValueError:
+            die(f"gh api {args[0]}: bad JSON")
+        out.extend(v) if isinstance(v, list) else out.append(v)
+    return out
 
 
 def queue_cards():
@@ -244,7 +259,7 @@ def queue_text(cards, run):
     """(body, hash): the ask for the whole queue."""
     gsu = [n for n, _ in cards if from_ref(f"wiki/queue/{n}.steps") is not None]
     dep = len(cards) - len(gsu)
-    body = [f"[L4 claude] Approval queue: {len(cards)} card(s) wait for you.",
+    body = [f"Approval queue: {len(cards)} card(s) wait for you.",
             f"gsu: {len(gsu)} cards, deploy: {dep} cards", "", "```text"]
     body += [f"#{n} {t}"[:38] for n, t in cards]
     body += ["```", ""]
@@ -259,19 +274,24 @@ def queue_text(cards, run):
 def queue_ask(run):
     repo = os.environ.get("REPO") or die("set REPO=OWNER/NAME", 2)
     cards = queue_cards()
-    issues = gh_api(f"repos/{repo}/issues?state=open&per_page=100")
-    issue = next((i["number"] for i in issues or []
+    issues = gh_api("--paginate", f"repos/{repo}/issues?state=open&per_page=100")
+    issue = next((i["number"] for i in issues
                   if i.get("title") == QUEUE_TITLE
                   and "pull_request" not in i), None)
     if issue is None and not cards:
         print("queue empty, no issue: nothing to do")
         return 0
-    if issue is None:
-        issue = gh_api(f"repos/{repo}/issues", "-X", "POST", "-f",
-                       f"title={QUEUE_TITLE}", "-f",
-                       "body=One ask for every card waiting on a gsu run "
-                       "or a deploy tap (#450).")["number"]
-    comments = gh_api(f"repos/{repo}/issues/{issue}/comments?per_page=100") or []
+    if issue is None:  # board add: label, board column, issue tag (#495)
+        p = subprocess.run([BOARD, "add", "Queued", QUEUE_TITLE,
+                            "One ask for every card waiting on a gsu run "
+                            "or a deploy tap (#450)."],
+                           capture_output=True, text=True)
+        m = re.search(r"#(\d+)", p.stdout)
+        if p.returncode != 0 or not m:
+            die(f"board add failed: {(p.stderr or p.stdout).strip()[:200]}")
+        issue = int(m.group(1))
+    comments = gh_api("--paginate",
+                      f"repos/{repo}/issues/{issue}/comments?per_page=100")
     last = ""
     for c in comments:  # newest comment that carries our state mark
         m = re.search(rf"<!-- {QMARK}(\w+) -->", c.get("body") or "")
@@ -286,8 +306,16 @@ def queue_ask(run):
     if h == last or (h == "empty" and not last):
         print(f"no change ({h}): no new comment")
         return 0
-    gh_api(f"repos/{repo}/issues/{issue}/comments", "-X", "POST",
-           "-f", f"body={text}")
+    fd, path = tempfile.mkstemp(suffix=".md")  # say -F: text from a file
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        p = subprocess.run([SECRETARY, "say", f"{repo}#{issue}", "-F", path],
+                           capture_output=True, text=True)
+    finally:
+        os.unlink(path)
+    if p.returncode != 0:  # outbox, [L4] tag, re-ask check: secretary's job
+        die(f"secretary say refused: {(p.stderr or p.stdout).strip()[:200]}")
     print(f"posted on #{issue}: {h}")
     return 0
 
