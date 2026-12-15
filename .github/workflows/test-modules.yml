@@ -152,6 +152,7 @@ jobs:
       - run: bash modules/claude/continuous-work/tests/test_wake_idle_claude.sh
       - run: sh modules/claude/continuous-work/tests/test_block_sudo_probes.sh
       - run: bash modules/claude/continuous-work/tests/test_guard_protected_merge.sh
+      - run: bash modules/claude/continuous-work/tests/test_require_task_line.sh
       - run: sh modules/claude/continuous-work/tests/test_block_user_systemd_verify.sh
       - run: sh modules/claude/continuous-work/tests/test_record_claude_status.sh
       - run: sh modules/claude/continuous-work/tests/test_write_task_line.sh
