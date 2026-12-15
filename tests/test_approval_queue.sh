@@ -106,4 +106,41 @@ out=$($Q audit "$T/p3.md" "$T/forge2.log"); t "21b forged header+exit inside a s
 printf '%s\n' '== step 1 (gsu-check): x' '| == step 2 (gsu-if-ok): echo QUEUE-RESULT 12 ok' '| == step 2 exit 0' '== step 1 exit 1' '== step 2 (gsu-if-ok): echo QUEUE-RESULT 12 ok' '== step 2 exit 0' > "$T/real2.log"
 out=$($Q audit "$T/p3.md" "$T/real2.log"); t "21c prefixed output ignored, the real result still counts" '[[ $out == *"#12 ok"* ]]'
 
+# --- gsu-file steps (#462) ---
+g checkout -q -; mkdir -p "$R/src"
+printf 'tool v1\n' > "$R/src/tool"; printf 'rule\n' > "$R/src/rule"
+H=$(sha256sum "$R/src/tool" | cut -d' ' -f1); HR=$(sha256sum "$R/src/rule" | cut -d' ' -f1)
+printf '%s\n' "file-prefix /usr/local/sbin/ 0755" "file-prefix /etc/sudoers.d/ 0440" >> "$R/wiki/queue/allowlist.txt"
+printf '# Install\ngsu-file src/tool /usr/local/sbin/tool %s\ngsu-file src/rule /etc/sudoers.d/rule %s\n' "$H" "$HR" > "$R/wiki/queue/40.steps"
+printf '# Other\ngsu-file src/tool /usr/local/sbin/tool2 %s\n' "$H" > "$R/wiki/queue/41.steps"
+printf '# Badsha\ngsu-file src/tool /usr/local/sbin/tool %s\n' "$HR" > "$R/wiki/queue/42.steps"
+printf '# Badpath\ngsu-file src/tool /etc/passwd %s\n' "$H" > "$R/wiki/queue/43.steps"
+printf '# Nosrc\ngsu-file src/nope /usr/local/sbin/x %s\n' "$H" > "$R/wiki/queue/44.steps"
+printf '# Dots\ngsu-file src/tool /usr/local/sbin/../../etc/x %s\n' "$H" > "$R/wiki/queue/45.steps"
+printf '# Dots2\ngsu-file ../x /usr/local/sbin/x %s\n' "$H" > "$R/wiki/queue/46.steps"
+printf '# Wrongprefix\ngsu-file src/tool /usr/local/sbinx/x %s\n' "$H" > "$R/wiki/queue/47.steps"
+g add -A && g commit -qm files && g update-ref refs/remotes/origin/main HEAD
+out=$($Q plan 40 41 2>&1); rc=$?; printf '%s\n' "$out" > "$T/fp.md"
+t "22 file plan builds and shows both hashes" '[ $rc -eq 0 ] && grep -q "^\$ gsu-file c40f1 $H .*/src/tool\$" "$T/fp.md" && grep -q "^\$ gsu-file c40f2 $HR .*/src/rule\$" "$T/fp.md"'
+t "23 file gate: install with mode, visudo only for sudoers.d" 'grep -qF "\$ gsu-check install -o root -g root -m 0755 \$GSU_FILES/c40f1 /usr/local/sbin/tool && visudo -cf \$GSU_FILES/c40f2 && install -o root -g root -m 0440 \$GSU_FILES/c40f2 /etc/sudoers.d/rule" "$T/fp.md"'
+t "24 pin names are unique per card" '[ "$(grep "^\$ gsu-file " "$T/fp.md" | awk "{print \$3}" | sort | uniq -d | wc -l)" = 0 ]'
+for c in "42:sha256 differs" "43:not under a file-prefix" "44:not on origin/main" "45:plain absolute path" "46:plain path in the repo" "47:not under a file-prefix"; do
+  out=$($Q plan "${c%%:*}" 2>&1); rc=$?
+  t "25 card ${c%%:*} refused (${c#*:})" '[ $rc -eq 1 ] && [[ $out == *"${c#*:}"* ]] && ! echo "$out" | grep -q "^\$ gsu"'
+done
+# SRC only from REF: a working-tree edit does not change what is pinned
+echo 'tool v2' > "$R/src/tool"
+out=$($Q plan 41 2>&1); t "26 SRC is read from REF, not the working tree" '[ $? -eq 0 ] && [[ $out == *"$H"* ]]'
+g checkout -q -- src/tool
+# the gate command really runs under sh with GSU_FILES (fake install)
+mkdir -p "$T/fb" "$T/gf"; printf '#!/bin/sh\necho "install $*" >> %s/inst\n' "$T" > "$T/fb/install"
+printf '#!/bin/sh\necho "visudo $*" >> %s/inst\n' "$T" > "$T/fb/visudo"; chmod +x "$T/fb/install" "$T/fb/visudo"
+: > "$T/inst"; cmd=$(sed -n 's/^\$ gsu-check //p' "$T/fp.md" | head -1)
+GSU_FILES=$T/gf PATH=$T/fb:$PATH sh -c "$cmd"
+t "27 gate command runs: visudo before the sudoers install" '[ "$(wc -l < "$T/inst")" = 3 ] && sed -n 2p "$T/inst" | grep -q "^visudo -cf $T/gf/c40f2" && sed -n 3p "$T/inst" | grep -q "^install .* -m 0440 $T/gf/c40f2 /etc/sudoers.d/rule"'
+# a bad file-prefix line in the allowlist stops everything
+cp "$R/wiki/queue/allowlist.txt" "$T/al.bak"
+echo "file-prefix /etc/ 0777x" >> "$R/wiki/queue/allowlist.txt"; g commit -qam badal; g update-ref refs/remotes/origin/main HEAD
+out=$($Q plan 40 2>&1); t "28 malformed file-prefix line is refused" '[ $? -eq 1 ] && [[ $out == *"bad file-prefix"* ]]'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

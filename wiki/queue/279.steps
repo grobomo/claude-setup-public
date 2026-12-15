@@ -1,0 +1,2 @@
+# Sudo audit fix: install the fixed gsu tool
+gsu-file modules/claude/sudo-window/claude-sudo-window.sh /usr/local/sbin/claude-sudo-window 8a10fe92d31bcffb9d3cc86cd962395ae62c3e9c7d1deda0db979c39740b539b
