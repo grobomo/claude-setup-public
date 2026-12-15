@@ -18,6 +18,8 @@
 /modules/claude/claude-user/create-claude-user.sh     @REPO-OWNER
 /modules/vps-builder/roles/vps_claude_ro_user/        @REPO-OWNER
 /modules/vps-builder/roles/vps_deploy_user/           @REPO-OWNER
+/tools/approval-queue                               @REPO-OWNER
+/wiki/queue/                                    @REPO-OWNER
 /tools/setup-worker-account                           @REPO-OWNER
 /tools/as-worker                                      @REPO-OWNER
 /tools/sync-worker-rules                              @REPO-OWNER
