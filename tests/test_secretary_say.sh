@@ -271,6 +271,18 @@ check "R6 test-step buttons on a 2nd card in 24h are fine" '[ $rc -eq 0 ] && [ "
 item k64 64 problem 2099-01-01T00:00:00Z
 out=$($S say '#64' 'How to test, after the fix. <!-- ask: ok|problem -->' 2>&1); rc=$?
 check "R7 test steps again after a problem answer are fine" '[ $rc -eq 0 ] && [ "$(rows 64 o/r)" = 2 ]'
+# #619: the reused "Approval queue" issue: one ask per card set (hash)
+$S say '#619' 'Approve: gsu 616. <!-- queue-ask:aaa111 --> <!-- ask: gsu done|hold -->' >/dev/null 2>&1
+item k619 619 'gsu done' 2099-01-01T00:00:00Z
+out=$($S say '#619' 'Approve: gsu 620. <!-- queue-ask:bbb222 --> <!-- ask: gsu done|hold -->' 2>&1); rc=$?
+check "RQ1 answered batch, new queue-ask hash: allowed (#619)" '[ $rc -eq 0 ] && [ "$(rows 619 o/r)" = 2 ]'
+item k619b 619 'gsu done' 2099-01-02T00:00:00Z
+out=$($S say '#619' 'Approve: gsu 620. <!-- queue-ask:bbb222 --> <!-- ask: gsu done|hold -->' 2>&1); rc=$?
+check "RQ2 answered batch, same hash: refused (#619)" '[ $rc -eq 2 ] && [ "$(rows 619 o/r)" = 2 ] && echo "$out" | grep -q "already asked and answered"'
+$S say '#620' 'Hold or go? <!-- ask: gsu done|hold -->' >/dev/null 2>&1
+item k620 620 hold 2099-01-01T00:00:00Z
+out=$($S say '#620' 'Hold or go now? <!-- ask: gsu done|hold -->' 2>&1); rc=$?
+check "RQ3 plain ask, no queue-ask marker: still refused (#619)" '[ $rc -eq 2 ] && [ "$(rows 620 o/r)" = 1 ]'
 # #472: same buttons, different question text -> allowed
 $S say '#80' 'Merge PR 274 for card #465 now? <!-- ask: merge|problem -->' >/dev/null 2>&1
 out=$($S say '#81' 'Should the bot publish the wiki export to the public repo? <!-- ask: merge|problem -->' 2>&1); rc=$?
