@@ -630,6 +630,12 @@ printf '%s,2.0,86.0,9\n%s,31.0,41.0,9\n' $((now-9000)) "$now" > "$UC"
 check "US1 usage: last row, rounded (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 41% week\"}" ]'
 printf '%s,31.4,,9\n' $((now-7300)) > "$UC"
 check "US2 usage: empty value ?, age shown when old (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / ? week (2h ago)\"}" ]'
+# #447: weekday of the weekly reset (4th column) after the week %
+r=$((now+200000)); rd=$(LC_ALL=C date -d @$r +%a)
+printf '%s,31.0,68.0,%s\n' "$now" "$r" > "$UC"
+check "US5 usage: reset weekday after week % (#447)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 68% $rd week\"}" ]'
+printf '%s,31.0,68.0,%s\n' "$now" "$r" | cut -d, -f1-3 > "$UC"
+check "US6 usage: no reset column -> no day (#447)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 68% week\"}" ]'
 rm -f "$UC"
 check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
 check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<a id=\"usage\" href=\"stats\"></a><div id=\"stopslot\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'

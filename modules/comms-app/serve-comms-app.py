@@ -1370,10 +1370,22 @@ def active_minutes(day=None):
         return 0
 
 
+def reset_day(epoch, rest):
+    """#447: " Thu", the server-local weekday the weekly limit resets
+    (resets_at, epoch seconds, the 4th CSV column). "" when missing,
+    unreadable or not after the row's own time (old rows hold 0)."""
+    try:
+        r = float(rest[0])
+    except (IndexError, ValueError):
+        return ""
+    return time.strftime(" %a", time.localtime(r)) if r > float(epoch) else ""
+
+
 def usage_line():
-    """#114: "31% 5hr / 41% week" from the last row of the usage CSV
-    (epoch,five_hour_pct,seven_day_pct,resets_at; written by
-    show-claude-statusline.py). Adds the age when older than 30 min.
+    """#114: "31% 5hr / 41% Thu week" from the last row of the usage
+    CSV (epoch,five_hour_pct,seven_day_pct,resets_at; written by
+    show-claude-statusline.py). #447: Thu = weekly reset weekday.
+    Adds the age when older than 30 min.
     "" when missing or unreadable."""
     path = os.environ.get("CLAUDE_USAGE_CSV", os.path.join(STATE, "usage-limits.csv"))
     try:
@@ -1381,9 +1393,9 @@ def usage_line():
             f.seek(0, 2)
             f.seek(max(0, f.tell() - 4096))
             rows = [l for l in f.read().decode("utf-8", "replace").splitlines() if l.strip()]
-        epoch, h5, wk = rows[-1].split(",")[:3]
+        epoch, h5, wk, *rest = rows[-1].split(",")
         pct = lambda v: f"{float(v):.0f}%" if v.strip() else "?"
-        text = f"{pct(h5)} 5hr / {pct(wk)} week"
+        text = f"{pct(h5)} 5hr / {pct(wk)}{reset_day(epoch, rest)} week"
         age = int(time.time() - float(epoch))
     except (OSError, ValueError, IndexError):
         return ""
