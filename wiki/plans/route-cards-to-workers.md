@@ -120,7 +120,7 @@ Tests (fake gh, fake claude, fake grade):
 Mutants: allow --approve or verdict "approve", drop the once-per-commit key, drop the 3-round stop, read the rubric from the PR branch, drop the secret scan, drop review -> running.
 
 ### Step 3b-0 as built (2026-12-13) -- deviations
-- `tools/review-worker-pr N` does points 3-6 in one tool and writes the review to `~/.local/state/claude-setup/auto-reviews/pr-N-HEAD.md` (shadow mode, no GitHub write). Exit 0 written, 2 retry, 3 refused by the validator, 4 usage.
+- `tools/review-worker-pr N` does points 3-6 in one tool and writes the review to `~/.local/state/claude-setup/auto-reviews/pr-N-HEAD.md` (shadow mode, no GitHub write). Exit 0 written, 2 retry, 3 refused by the validator, 4 usage. Update 2026-12-15 (#588): the router retries rc 3 once, 5 min later; a second rc 3 is final and logged "gave up".
 - Isolation: `claude -p --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence`, JSON schema output, run from an empty temp folder (no CLAUDE.md found). `--bare` would be tighter but needs an API key; this server signs in with OAuth.
 - Fence: a random `DATA-<16 hex>` tag per call, named only in the system prompt; the tag is removed from the data first, so the PR cannot close the fence.
 - The `reviews` table is `(pr, head, card, at, rc, verdict)`, keyed `(pr, head)`. `round` and `posted_at` wait for 3b-1 (no posts, no feedback loop yet).
