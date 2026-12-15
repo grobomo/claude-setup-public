@@ -396,6 +396,23 @@ check "H5 another worker: nothing held" '[ -z "$($S held claude4)" ]'
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE items SET created=? WHERE gh_key=?",("2000-01-01T00:00:00Z","h2")); c.commit()' "$SECRETARY_DB"
 check "H6 older than ROUTED_WAIT_MIN: no longer held (falls back to me)" '[ -z "$($S held claude3)" ]'
 check "H7 bad worker name refused" '! $S held root >/dev/null 2>&1'
+# #443: answers by card, peek, close by id
+python3 -c 'import sqlite3,sys,datetime; c=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); d.execute("INSERT INTO routes(card,worker,state) VALUES(296,?,?)",("claude3","review")); d.commit(); t=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"); r=c.execute("SELECT repo FROM items WHERE issue=295 LIMIT 1").fetchone()[0]; [c.execute("INSERT INTO items(gh_key,kind,issue,title,body,created,repo) VALUES(?,?,?,?,?,?,?)",("c"+str(i),"run",i,"run","run for "+str(i),t,r)) for i in (295,296)]; c.commit()' "$SECRETARY_DB" "$ROUTE_DB"
+out=$($S answers claude3 --card 296 --peek)
+check "C1 --peek --card: only that card, ends with ITEMS line" '[[ "$out" == *"run for 296"* && "$out" != *"run for 295"* && "$out" == *"ITEMS "[0-9]* ]]'
+check "C2 --peek closed nothing: both cards still held" '[ "$($S held claude3)" = "295
+296" ]'
+ids=$(echo "$out" | sed -n "s/^ITEMS //p")
+out=$($S answers claude3 --card 295 --close "$ids")
+check "C3 --close with another card's id: closes nothing, prints nothing" '[ -z "$out" ] && [ "$($S held claude3)" = "295
+296" ]'
+$S answers claude3 --card 296 --close "$ids" >/dev/null
+check "C4 --close ids: card 296 closed, card 295 still held" '[ "$($S held claude3)" = 295 ]'
+out=$($S answers claude3 --card 296)
+check "C5 --card with nothing for it: no answers" '[ "$out" = "no answers" ]'
+out=$($S answers claude3 --card 295)
+check "C6 --card closes just that card (as before)" '[[ "$out" == *"run for 295"* ]] && [ -z "$($S held claude3)" ]'
+check "C7 bad flags refused" '! $S answers claude3 --card x >/dev/null 2>&1 && ! $S answers claude3 --peek --close 1 >/dev/null 2>&1'
 unset ROUTE_DB
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
