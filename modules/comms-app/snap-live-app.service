@@ -1,0 +1,10 @@
+[Unit]
+Description=Screenshot the live comms-app and run the UX checks (#647)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/claude-setup/tools/snap-live-app
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Nice=10
+# Chrome is big: stay under the box's memory (#336)
+MemoryMax=600M

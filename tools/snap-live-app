@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""snap-live-app: screenshot the live comms-app and run the UX checks (#647).
+
+Opens the app at 390x844 (a phone) as a read-only viewer: only GET
+requests leave the browser, every other request is aborted. Saves a PNG,
+runs the DOM checks listed in wiki/ux-check-inventory.md, and opens one
+P2 card per failed check (dedup by check name: no second card while the
+first is open). Keeps the newest 20 PNGs.
+
+  snap-live-app             timer entry: runs only when due (below)
+  snap-live-app --force     run now
+  snap-live-app --url URL   another page (tests); --no-cards: no cards
+
+Due (the timer fires every 30 min): the last run is 6 h old, or 30 min
+old while a card in Verify has the label comms-app (#647).
+
+Env: SNAP_URL (default http://BIND:PORT/ from comms-app.env),
+STATE_DIR (default ~/.local/share/claude-setup/ux-snaps), BOARD_CMD
+(default: tools/board next to this file), SNAP_COOKIE_FILE (one line
+NAME=VALUE, mode 600, when the login step is on). Needs python playwright
+and Chrome, like modules/comms-app/tests/take-screenshots.py. A card
+names the PNG path in the state dir (GitHub issues take no upload from
+gh); the manager opens it and writes a Saw: line.
+"""
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KEEP = 20            # newest PNGs kept
+SLOW_SECS = 6 * 3600  # no card in Verify
+FAST_SECS = 30 * 60   # a comms-app card in Verify
+LABEL = "comms-app"
+
+# One entry per line of wiki/ux-check-inventory.md (the test compares
+# the two lists). Each JS function returns an array of problem strings.
+JS_HELPERS = """
+const vis = e => !!e.offsetParent && !e.hidden;
+const rows = sel => [...document.querySelectorAll(sel)].filter(vis);
+"""
+CHECKS = {
+    "block-has-card": """() => {
+        const p = [];
+        for (const c of rows('.cb[data-w][data-on]')) {
+          const n = c.nextElementSibling;
+          if (c.parentElement.id !== 'nowl' || !n || n.tagName !== 'LI'
+              || n.dataset.w !== c.dataset.w)
+            p.push(c.dataset.w + ': block has no card under it');
+        }
+        return p;
+    }""",
+    "same-style": """() => {
+        const p = [], sig = {};
+        for (const e of rows('li[data-w], .cb[data-w]')) {
+          const s = getComputedStyle(e), k = e.tagName + e.className;
+          const clear = 'rgba(0, 0, 0, 0)';
+          if (s.backgroundColor === clear || s.borderTopColor === clear)
+            p.push(e.dataset.w + ': no worker color (unstyled)');
+          (sig[k] = sig[k] || new Set()).add([s.fontSize, s.paddingTop,
+            s.paddingLeft, s.borderTopWidth, s.borderTopLeftRadius].join('/'));
+        }
+        for (const k in sig) if (sig[k].size > 1)
+          p.push(k + ': workers differ in size/padding/border');
+        return [...new Set(p)];
+    }""",
+    "counts-match": """() => {
+        const p = [];
+        for (const g of rows('li.grp:not([data-f])')) {
+          const gc = g.querySelector('.gc');
+          const m = gc && /\\d+/.exec(gc.textContent);
+          if (!m) continue;
+          let n = 0;
+          for (let e = g.nextElementSibling; e && !e.classList.contains('grp');
+               e = e.nextElementSibling) if (vis(e)) n++;
+          if (n !== +m[0]) p.push(g.dataset.g + ': says ' + m[0] + ', shows ' + n);
+        }
+        return p;
+    }""",
+    "sticky-bars": """() => {
+        const p = [], h = document.querySelector('h1');
+        if (!h || getComputedStyle(h).position !== 'sticky') return p;
+        const y = scrollY;
+        scrollTo(0, 100000);
+        const t = h.getBoundingClientRect().top;
+        if (Math.abs(t) > 1) p.push('title bar left the top: ' + t);
+        const s = document.getElementById('sbar');
+        if (s && vis(s) && getComputedStyle(s).position === 'sticky'
+            && s.getBoundingClientRect().top < h.getBoundingClientRect().bottom - 1)
+          p.push('search bar under the title bar');
+        scrollTo(0, y);
+        return p;
+    }""",
+    "no-text-overlap": """() => {
+        const p = [], L = rows('#nowl > *, #pins > *, #list > *');
+        for (let i = 1; i < L.length; i++) {
+          const a = L[i - 1].getBoundingClientRect(), b = L[i].getBoundingClientRect();
+          if (b.top < a.bottom - 2 && b.bottom > a.top + 2 && b.left < a.right && b.right > a.left)
+            p.push('rows overlap at y=' + Math.round(b.top));
+        }
+        return p;
+    }""",
+    "fits-390": """() => {
+        const p = [], W = document.documentElement.clientWidth;
+        if (document.documentElement.scrollWidth > W + 1)
+          p.push('page scrolls sideways: ' + document.documentElement.scrollWidth + ' > ' + W);
+        for (const e of rows('#nowl *, #cstat *, #list *'))
+          if (e.getBoundingClientRect().right > W + 1) {
+            p.push('sticks out right: ' + (e.className || e.tagName));
+            break;
+          }
+        return p;
+    }""",
+    "no-empty-gaps": """() => {
+        const p = [], L = rows('#nowl > *');
+        for (let i = 1; i < L.length; i++) {
+          const gap = L[i].getBoundingClientRect().top - L[i - 1].getBoundingClientRect().bottom;
+          if (gap > 24) p.push('gap of ' + Math.round(gap) + ' px in Now at row ' + i);
+        }
+        return p;
+    }""",
+}
+
+
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.expanduser(
+        "~/.local/share/claude-setup/ux-snaps")
+
+
+def board_cmd():
+    return os.environ.get("BOARD_CMD") or os.path.join(HERE, "board")
+
+
+def run_checks(page):
+    """{check name: [problems]} for the page; only failing checks."""
+    bad = {}
+    for name, fn in CHECKS.items():
+        try:
+            out = page.evaluate("(()=>{" + JS_HELPERS + "return (" + fn + ")()})()")
+        except Exception as e:  # a check that cannot run is a failure
+            out = ["check crashed: " + str(e)[:200]]
+        if out:
+            bad[name] = out
+    return bad
+
+
+def prune(d, keep=KEEP):
+    """Delete all but the newest `keep` snap-*.png in d."""
+    old = sorted(glob.glob(os.path.join(d, "snap-*.png")))[:-keep]
+    for f in old:
+        os.remove(f)
+    return old
+
+
+def has_verify_card(cards):
+    """cards: board cards-json list. A Verify card with label comms-app."""
+    return any(c.get("status") == "Verify" and LABEL in (c.get("labels") or [])
+               for c in cards)
+
+
+def is_due(now, last, verify):
+    """Run when never run, or last run older than FAST/SLOW_SECS."""
+    if last is None:
+        return True
+    return now - last >= (FAST_SECS if verify else SLOW_SECS) - 60
+
+
+def read_json(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def file_cards(bad, png, d, board=None):
+    """One P2 card per failed check, unless its card is still open.
+    cards.json in d remembers {check: card number}. Returns the checks
+    that got a new card. Board down (is-open exit 3): no card, try later."""
+    board = board or board_cmd()
+    path = os.path.join(d, "cards.json")
+    known = read_json(path, {})
+    made = []
+    for name, problems in sorted(bad.items()):
+        n = known.get(name)
+        if n:
+            rc = subprocess.run([board, "is-open", str(n)]).returncode
+            if rc != 1:
+                continue  # still open (0) or unknown (3): no twin
+        body = ("The live-app UX check `%s` failed (wiki/ux-check-inventory.md).\n\n"
+                "%s\n\nScreenshot: %s (on the server; open it and write a Saw: line)."
+                % (name, "\n".join("- " + x for x in problems[:10]), png))
+        r = subprocess.run([board, "add", "Queued",
+                            "UX check failed: %s (live app)" % name, body,
+                            "--label", "P2"], capture_output=True, text=True)
+        m = re.match(r"[^#]*#(\d+)", r.stdout)  # "Queued: #N title"
+        if r.returncode == 0 and m:
+            known[name] = int(m.group(1))
+            made.append(name)
+        else:
+            print("snap-live-app: card for %s failed: %s" % (name, r.stderr.strip()[:200]),
+                  file=sys.stderr)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(known, f)
+    os.replace(tmp, path)
+    return made
+
+
+def default_url():
+    host, port = "127.0.0.1", "8080"
+    try:
+        for line in open(os.path.expanduser("~/.config/claude-setup/comms-app.env")):
+            k, _, v = line.strip().partition("=")
+            if k == "BIND" and v:
+                host = v
+            if k == "PORT" and v:
+                port = v
+    except OSError:
+        pass
+    return "http://%s:%s/" % (host, port)
+
+
+def snap(url, png):
+    """Open url read-only at 390x844, save png, return the failed checks."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(channel="chrome")
+        ctx = b.new_context(viewport={"width": 390, "height": 844}, locale="en-US")
+        cf = os.environ.get("SNAP_COOKIE_FILE")
+        if cf:
+            k, _, v = open(cf).read().strip().partition("=")
+            ctx.add_cookies([{"name": k, "value": v, "url": url}])
+        page = ctx.new_page()
+        page.route("**/*", lambda r: r.continue_() if r.request.method == "GET"
+                   else r.abort())
+        page.goto(url)
+        page.wait_for_timeout(2500)  # status blocks and rows load by fetch
+        bad = run_checks(page)
+        page.screenshot(path=png)
+        b.close()
+    return bad
+
+
+def main(argv):
+    force = "--force" in argv
+    url = argv[argv.index("--url") + 1] if "--url" in argv else (
+        os.environ.get("SNAP_URL") or default_url())
+    d = state_dir()
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    stamp = os.path.join(d, "last-run")
+    now = time.time()
+    if not force and "--url" not in argv:
+        try:
+            r = subprocess.run([board_cmd(), "cards-json"], capture_output=True,
+                               text=True, timeout=120)
+            verify = has_verify_card(json.loads(r.stdout)) if r.returncode == 0 else False
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            verify = False
+        try:
+            last = os.path.getmtime(stamp)
+        except OSError:
+            last = None
+        if not is_due(now, last, verify):
+            return 0
+    png = os.path.join(d, time.strftime("snap-%Y%m%d-%H%M%S.png", time.gmtime(now)))
+    bad = snap(url, png)
+    open(stamp, "w").close()
+    prune(d)
+    for name, problems in sorted(bad.items()):
+        print("FAIL %s: %s" % (name, "; ".join(problems[:3])))
+    if bad and "--no-cards" not in argv:
+        file_cards(bad, png, d)
+    print("%s: %d check(s) failed" % (png, len(bad)))
+    return 1 if bad and "--no-cards" in argv else 0  # cards are the alert
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
