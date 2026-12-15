@@ -1,11 +1,11 @@
 #!/bin/bash
 # #473: every tests/test_*.sh must run somewhere: named in
-# tools/local-tests.conf, the CI workflow, or
+# a tools/local-tests.d/*.conf, the CI workflow, or
 # tools/ci-only-tests.txt. Else nobody runs it.
 # Env: D=repo root (default: this repo), for the tests below.
 D=${D:-$(cd "$(dirname "$0")/.." && pwd)}
 cd "$D" || exit 2
-lists="tools/local-tests.conf .github/workflows/test-modules.yml tools/ci-only-tests.txt"
+lists="$(ls tools/local-tests.d/*.conf 2>/dev/null) .github/workflows/test-modules.yml tools/ci-only-tests.txt"
 n=0; bad=0
 for f in $lists; do
   [ -f "$f" ] || { echo "FAIL missing list $f"; bad=1; }

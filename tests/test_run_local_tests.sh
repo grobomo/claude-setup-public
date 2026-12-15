@@ -26,4 +26,19 @@ git -C "$G" init -q -b main; git -C "$G" -c user.name=t -c user.email=t@e commit
 git -C "$G" checkout -q -b w; echo x > "$G/a/f"; git -C "$G" add a/f
 RT=$G/tools/run-local-tests BASE=main r
 check "T8 no args: staged change in a/ runs its test" '[ $rc = 0 ] && grep -q "^ok   true" "$T/o"'
+# T9-T11: the default is the directory tools/local-tests.d/*.conf
+# (sorted), plus the old tools/local-tests.conf if it still exists (#489).
+mkdir -p "$G/tools/local-tests.d"
+printf 'a/\techo B\n' > "$G/tools/local-tests.d/b.conf"
+printf 'a/\techo A\n' > "$G/tools/local-tests.d/a.conf"
+printf 'a/\techo X\n' > "$G/tools/local-tests.d/notes.txt"
+export -n LOCAL_TESTS_CONF; unset LOCAL_TESTS_CONF
+RT=$G/tools/run-local-tests; r --list a/f
+check "T9 dir: every *.conf, sorted, other files ignored" '[ "$(cat "$T/o")" = "$(printf "echo A\necho B")" ]'
+printf 'a/\techo OLD\n' > "$G/tools/local-tests.conf"
+r --list a/f
+check "T10 old conf still read, after the dir" '[ "$(cat "$T/o")" = "$(printf "echo A\necho B\necho OLD")" ]'
+rm -rf "$G/tools/local-tests.d" "$G/tools/local-tests.conf"
+r --list a/f
+check "T11 no conf at all: exit 2" '[ $rc = 2 ]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
