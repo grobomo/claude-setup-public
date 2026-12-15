@@ -50,6 +50,23 @@ printf '%s\n' '#!/bin/sh' 'cat > /dev/null; exit 1' > "$T/bin/less"
 out=$(PATH="$T/bin:$PATH" TERM=xterm $DRV -- bash "$T/h.sh" 2>&1)
 check "6 less fails: plan shown as text, script goes on" '[[ "$out" == *"less failed"* && "$out" == *line-100* && "$out" == *after-less* ]]'
 
+# Real less, escape keys (#388 review): ! and | run a shell, v an
+# editor. send-keys-pty.py types them, then q until less exits.
+# h.sh must refuse all three; u.sh (LESSSECURE=1 removed) is the
+# control: there ! and | must create the file, so the keys really
+# reach less and check 8 cannot pass by accident.
+KEYS="timeout 60 python3 $HERE/tests/send-keys-pty.py"
+sed 's/ LESSSECURE=1 / /' "$T/h.sh" > "$T/u.sh"
+esc() { # $1 = script, $2 = file tag; sets out, rc
+  out=$(TERM=xterm $KEYS "q=done" "!touch $T/pw-$2-bang" $'\r' $'\r' -- bash "$T/$1" 2>&1); rc=$?
+  out2=$(TERM=xterm $KEYS "q=done" "|.touch $T/pw-$2-pipe" $'\r' $'\r' -- bash "$T/$1" 2>&1); rc=$((rc+$?))
+  out3=$(TERM=xterm EDITOR="touch $T/pw-$2-edit" VISUAL="touch $T/pw-$2-edit" $KEYS "q=done" v $'\r' -- bash "$T/$1" 2>&1); rc=$((rc+$?))
+  out="$out$out2$out3"; }
+esc h.sh s
+check "8 real less: ! | v refused, no file made" '[ $rc -eq 0 ] && [ ! -e "$T/pw-s-bang" ] && [ ! -e "$T/pw-s-pipe" ] && [ ! -e "$T/pw-s-edit" ] && [ "$(printf "%s" "$out" | grep -o "not available" | wc -l)" -eq 3 ] && [ "$(printf "%s" "$out" | grep -c after-less)" -eq 3 ]'
+esc u.sh u
+check "8b control: no LESSSECURE, ! and | make files" '! cmp -s "$T/h.sh" "$T/u.sh" && [ -e "$T/pw-u-bang" ] && [ -e "$T/pw-u-pipe" ]'
+
 tip=$(sed -n 's/^TIP="\(.*\)"$/\1/p' "$SRC")
 check "7 tip fits 38 cols, no less prompt specials" '[ -n "$tip" ] && [ ${#tip} -le 38 ] && ! printf "%s" "$tip" | grep -q "[%?:.\\\\]"'
 echo "less used: $LESSBIN"
