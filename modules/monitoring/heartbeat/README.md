@@ -22,6 +22,11 @@ on GitHub.
   org are never sent). Logged out, or login ends within 3 days
   (`LOGIN_WARN_DAYS`): one `claude-login` issue. Local state only: a
   login revoked on Anthropic's side may still read "yes".
+- Fifth watchdog (#521): `health-last-run` (run-health-checks.py
+  writes `health-last-run` in the state dir on every run). Older than
+  10 min (`HEALTH_MAX_AGE_MIN`): one `health-down` issue, closed when
+  the runner is back. Missing or `none` (old sender, runner not
+  installed): no alarm.
 - On the server (#304, decision 0054): `check-manager-session.py`
   (timer, every 5 min) tests the Claude lock, like the watchdog. No
   manager session for more than 15 min (`DOWN_MAX_MIN`): one

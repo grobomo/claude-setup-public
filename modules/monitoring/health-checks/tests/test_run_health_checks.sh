@@ -261,6 +261,12 @@ check("20 bad FIX lines: 3 rejected with reasons, good one kept",
       rc == 2 and "bad FIX" in out and "not a .service file" in out
       and "deny list" in out and out.count("(skipped)") == 3, out)
 
+# 21 heartbeat stamp (#521): every run writes the run time next to the state
+stamp = os.path.join(t, "health-last-run")
+if os.path.exists(stamp): os.remove(stamp)
+rc, out = rrun(500)
+check("21 run writes health-last-run (epoch of the run)",
+      os.path.exists(stamp) and open(stamp).read().strip().isdigit(), out)
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY

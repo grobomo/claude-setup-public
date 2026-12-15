@@ -192,5 +192,29 @@ check "41 STOP-ALL (on purpose): no clock, no alert" '[ "$(mstuck)" = 0 ] && [ !
 rm -f "$MS/STOP-ALL"; echo $((T0-100)) > "$MS/manager-down-since"
 out=$(BOOT_TIME=$T0 NOW=$((T0+300)) mgr)
 check "42 down-since before the last boot: counts from boot, no alert" '[ "$(mstuck)" = 0 ] && [ "$(cat $MS/manager-down-since)" = $((T0+300)) ]'
+# health-down (#521): runner's last run older than 10 min while alive
+hdown() { python3 -c 'import json,sys; print(sum(1 for x in json.load(open(sys.argv[1]))["issues"] if "health-down" in x["labels"] and x["state"]=="open"))' "$DB"; }
+hbeat() { echo "{\"issues\":[{\"number\":1,\"state\":\"open\",\"labels\":[\"heartbeat\"],\"author_association\":\"OWNER\",\"body\":\"last-seen-epoch: 10000\\n$1\"}],\"comments\":[]}" > "$DB"; }
+SD=$T/hstate; mkdir -p "$SD"; echo 9500 > "$SD/health-last-run"
+reset; STATE_DIR=$SD sh "$D/send-heartbeat.sh" >/dev/null
+b6=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][0]["body"])' "$DB")
+check "43 send: body has health-last-run from the state dir" 'grep -qx "health-last-run: 9500" <<<"$b6"'
+hbeat "health-last-run: 9700"; out=$(NOW=10060 chk)
+check "44 health 6 min old: ok, no alert" '[ "$(hdown)" = 0 ] && [[ "$out" == *"ok:"* ]]'
+hbeat "health-last-run: 9340"; out=$(NOW=10000 chk)
+check "45 health 11 min old: one health-down alert" '[ "$(hdown)" = 1 ] && [[ "$out" == *"health-down: opened"* ]]'
+out=$(NOW=10060 chk)
+check "46 second run: no duplicate alert" '[ "$(hdown)" = 1 ] && [[ "$out" != *"health-down: opened"* ]]'
+python3 - "$DB" <<'PY'
+import json, sys
+st = json.load(open(sys.argv[1])); st["issues"][0]["body"] = st["issues"][0]["body"].replace("9340", "10050")
+json.dump(st, open(sys.argv[1], "w"))
+PY
+out=$(NOW=10060 chk)
+check "47 runner back: alert closed" '[ "$(hdown)" = 0 ] && [[ "$out" == *"health-down: closed"* ]]'
+hbeat "queue-oldest-min: 1"; out=$(NOW=10060 chk)
+check "48 field missing (old sender): no alert" '[ "$(hdown)" = 0 ]'
+hbeat "health-last-run: none"; out=$(NOW=10060 chk)
+check "49 field none (runner not installed): no alert" '[ "$(hdown)" = 0 ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
