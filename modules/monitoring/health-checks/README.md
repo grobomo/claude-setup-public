@@ -8,6 +8,9 @@ The `FIX` column (`-` or `restart-unit:UNIT`) lets a failed check repair itself 
 
 Guards (each has a test): UNIT is a `.service` file in `modules/` and not on the deny list (sudo, firewall, hardening, locks, Claude's own session units, this runner); it is `failed` or `inactive` (never while systemd itself restarts it); no `tools/ship` runs (unreadable /proc counts as running); at most 3 tries per check per hour. No check uses a FIX yet: add one per line in `checks.conf` when a check for a unit exists.
 
+## RCA after every fix (#523)
+Each auto-fix run (fixed or not) gets an id `CHECK-YYYYMMDD-HHMM` (UTC), saved in `health.json` under the check (`fix_ids`), and queues a secretary item "write RCA for auto-fix ID" (`tools/secretary add-local alert`; tests use `HEALTH_QUEUE_CMD`). Claude writes `wiki/rca/NNNN-*.md` with the line `Auto-fix: ID` (template: [wiki/rca/README.md](../../../wiki/rca/README.md)). The check `rca-missing` (every 1h, `checks/check-rca-missing.py`) fails, and opens a card, when an id is over 24 h old and no page has that line. Ids are kept 30 days.
+
 ## Files
 - `checks.conf`: the manifest (format in its header and in the runner's docstring).
 - `checks/`: the check scripts. Exit 0 = ok; the first output line is the reason shown in the card.
@@ -19,6 +22,7 @@ Guards (each has a test): UNIT is a `.service` file in `modules/` and not on the
 - `disk-memory`, every 15m: / and home at most 90% full, RAM at most 90% used.
 - `cpu-load`, every 15m: 15-minute load at most 2 per CPU.
 - `vpn-snapshot`, every 1h: the WireGuard handshake snapshot (read by the VPN login alert) is under 10 min old.
+- `rca-missing`, every 1h (#523): see above.
 - `timers-overdue`, every 15m (#520): each user timer from `modules/` last ran at most 2x its period ago (period from the unit file's `OnUnitActiveSec` or `OnCalendar`; 300 s floor). Never-run, disabled and not-judgeable timers are skipped and named in the output. Test: `sh tests/test_check_timers_overdue.sh`.
 
 - `status-now`, every 3h (#522): the board's Now column matches the Claudes' fresh task lines (same rule as `board sync-now`, #219). Fails naming each mismatch: a task line's `#N` not in Now (Verify and Done are fine, #380), or a Now card with no fresh task line for 1800 s (grace for the up-to-15-min sync lag). Board unreadable: skipped, not failed. Test: `sh tests/test_check_status_now.sh`.

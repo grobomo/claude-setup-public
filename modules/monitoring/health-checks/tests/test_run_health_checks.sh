@@ -7,7 +7,7 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 exec python3 -I - "$D" "$T" <<'PY'
-import fcntl, json, os, subprocess, sys, time, zlib
+import fcntl, json, os, re, subprocess, sys, time, zlib
 d, t = sys.argv[1], sys.argv[2]
 R = os.path.join(d, "run-health-checks.py")
 fails = 0
@@ -180,6 +180,10 @@ open(t + "/sc", "w").write('#!/bin/sh\necho "$*" >> %s\n'
     'case "$*" in *show*) cat %s/unitstate;; *" restart "*)\n'
     '  [ -e %s/fixworks ] && echo ok > %s/res;; esac\nexit 0\n' % (sc_log, t, t, t))
 os.chmod(t + "/sc", 0o755)
+queued = os.path.join(t, "queued")
+open(t + "/queue", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s; echo >> %s\n'
+                              % (queued, queued))
+os.chmod(t + "/queue", 0o755)
 notes = os.path.join(t, "notes")
 open(t + "/note", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s; echo >> %s\n'
                              % (notes, notes))
@@ -190,6 +194,7 @@ def rrun(now_min, proc_root=proc):
                HEALTH_NOW=str(now_min * 60 + 7), HEALTH_CARD_CMD=t + "/card Queued",
                HEALTH_NOTE_CMD=t + "/note Done", HEALTH_SYSTEMCTL=t + "/sc",
                HEALTH_UNITS_DIR=os.path.join(t, "units"), HEALTH_RECHECK="0",
+               HEALTH_QUEUE_CMD=t + "/queue",
                SHIP_PROC_ROOT=proc_root)
     p = subprocess.run([sys.executable, "-I", R], env=env,
                        capture_output=True, text=True, timeout=60)
@@ -199,7 +204,7 @@ def restarts():
     return open(sc_log).read().count(" restart ") if os.path.exists(sc_log) else 0
 
 def reset(state="failed", works=True):
-    for f in (STATE, cards, notes, sc_log, t + "/fixworks"):
+    for f in (STATE, cards, notes, queued, sc_log, t + "/fixworks"):
         if os.path.exists(f):
             os.remove(f)
     open(t + "/res", "w").write("bad")
@@ -260,6 +265,55 @@ rc, out = rrun(400)
 check("20 bad FIX lines: 3 rejected with reasons, good one kept",
       rc == 2 and "bad FIX" in out and "not a .service file" in out
       and "deny list" in out and out.count("(skipped)") == 3, out)
+
+# 21-22 RCA after every fix (#523): id saved + item queued, fixed or not.
+conf("flaky 1m card restart-unit:demo.service flaky.sh\n")
+reset()
+rc, out = rrun(100)
+q = open(queued).read() if os.path.exists(queued) else ""
+ids = json.load(open(STATE))["flaky"].get("fix_ids", [])
+fid = ids[0]["id"] if ids else "?"
+check("21 fixed: id saved in health.json, one RCA item queued",
+      len(ids) == 1 and re.fullmatch(r"flaky-\d{8}-\d{4}", fid)
+      and q.count("write RCA for auto-fix " + fid) == 1
+      and "new_fix" not in json.load(open(STATE))["flaky"], (ids, q))
+reset(works=False)
+rc, out = rrun(100)
+q = open(queued).read() if os.path.exists(queued) else ""
+ids = json.load(open(STATE))["flaky"].get("fix_ids", [])
+check("22 not fixed (2 tries): still ONE id and one item, says NOT fixed",
+      len(ids) == 1 and q.count("write RCA") == 1 and "NOT fixed" in q, (ids, q))
+reset(state="activating")
+rc, out = rrun(100)
+check("22b no attempt made: no id, no item",
+      not os.path.exists(queued) and "fix_ids" not in json.load(open(STATE))["flaky"], out)
+
+# 23 rca-missing check: fake state + rca dir, fake clock.
+C = os.path.join(d, "checks", "check-rca-missing.py")
+rd = os.path.join(t, "rca"); os.makedirs(rd)
+NOW = 1_800_000_000
+def rca(age_h, page=None):
+    json.dump({"flaky": {"fix_ids": [dict(id="flaky-X1", t=NOW - age_h * 3600)]}},
+              open(STATE, "w"))
+    for f in os.listdir(rd): os.remove(os.path.join(rd, f))
+    if page is not None: open(os.path.join(rd, "0001-x.md"), "w").write(page)
+    p = subprocess.run([sys.executable, "-I", C], capture_output=True, text=True,
+                       env=dict(os.environ, HEALTH_STATE=STATE, RCA_DIR=rd, HEALTH_NOW=str(NOW)))
+    return p.returncode, p.stdout
+rc, o = rca(25)
+check("23a 25 h old, no page: fail naming the id", rc == 1 and "flaky-X1" in o, o)
+rc, o = rca(25, "# 1: x\nAuto-fix: flaky-X1\n")
+check("23b page with the Auto-fix line: ok", rc == 0, o)
+rc, o = rca(25, "# 1: x\nAuto-fix: flaky-X10\n")
+check("23c page names another id: still fail", rc == 1, o)
+rc, o = rca(2)
+check("23d 2 h old, no page: ok (inside the 24 h grace)", rc == 0, o)
+rc, o = rca(23.9)
+check("23e just inside 24 h: ok", rc == 0, o)
+os.remove(STATE)
+rc, o = subprocess.run([sys.executable, "-I", C], capture_output=True, text=True,
+    env=dict(os.environ, HEALTH_STATE=STATE, RCA_DIR=rd)).returncode, ""
+check("23f no state file: ok", rc == 0)
 
 # 21 heartbeat stamp (#521): every run writes the run time next to the state
 stamp = os.path.join(t, "health-last-run")
