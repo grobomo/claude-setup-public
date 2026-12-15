@@ -1029,7 +1029,7 @@ def shots(page, mode):
         fail("#214 float on scroll down wrong: %r" % g)
     # #446: the usage + resource line is pinned too: right under the
     # links row (not over it), search bar right under it, on screen.
-    if (g[9] < 10 or abs(g[7] - g[3]) > 2 or abs(g[4] - g[8]) > 2
+    if (g[10] < 10 or abs(g[8] - g[3]) > 2 or abs(g[4] - g[9]) > 2
             or g[8] > 844):
         fail("#446 usage line not pinned under links: %r" % g)
     # #400 (was #251): status lines no longer float; working ones sit
@@ -1055,9 +1055,11 @@ def shots(page, mode):
     page.evaluate("scrollTo(0,1400)"); page.wait_for_timeout(300)
     g = page.evaluate("""[document.querySelector('#links').getBoundingClientRect().bottom,
       document.querySelector('#sbar').getBoundingClientRect().top,
-      document.querySelector('#totop').getBoundingClientRect().width]""")
+      document.querySelector('#totop').getBoundingClientRect().width,
+      document.querySelector('#usage').getBoundingClientRect().bottom]""")
     snap("7b-scroll-up")
-    if abs(g[1] - g[0]) > 2 or g[2] < 80:
+    # #446: search sits under the usage line (which sits under links)
+    if abs(g[1] - g[3]) > 2 or g[2] < 80:
         fail("#175 scroll up wrong: %r" % g)
     page.evaluate("localStorage.removeItem('shide')")
     page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
