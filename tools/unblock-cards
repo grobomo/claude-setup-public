@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""unblock-cards: lift `blocked` from cards whose blockers are done (#445).
+
+  unblock-cards [--dry-run]
+
+Run by tools/route-cards-to-workers each tick. For every OPEN card
+with the label `blocked`: take its NEWEST comment that has a line
+starting "Blocked:" (as `board block` posts), collect every "#N" (a
+card, in REPO) and "PR N" / "PR #N" (a PR, in PUBLIC_REPO) named in
+the text after it. If there is at least one and ALL are closed or
+merged: remove the label and post one note naming them. Otherwise
+the card is left alone (no Blocked: comment, no reference, one still
+open, or any lookup failing: fail closed).
+One line per action on stdout. Exit: 0 done, 1 board unreadable, 2 usage.
+Env: GH (gh), SECRETARY, CARDS_CMD (prints board cards-json),
+BOARD_CONFIG (board.env with REPO= and PUBLIC_REPO=), REPO, PUBLIC_REPO.
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GH = shlex.split(os.environ.get("GH") or "gh")
+SEC = shlex.split(os.environ.get("SECRETARY") or os.path.join(HERE, "secretary"))
+CARDS = shlex.split(os.environ.get("CARDS_CMD") or os.path.join(HERE, "board") + " cards-json")
+LABEL = "blocked"
+HEAD = re.compile(r"^(?:\[[^\]\n]*\]\s*)?Blocked:", re.M)
+REF = re.compile(r"\bPR\s*#?(\d+)|#(\d+)")
+
+
+def conf(key):
+    if os.environ.get(key):
+        return os.environ[key]
+    path = os.environ.get("BOARD_CONFIG") or os.path.expanduser("~/.config/claude-setup/board.env")
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith(key + "="):
+                    return line.split("=", 1)[1].strip().strip("'\"")
+    except OSError:
+        pass
+    return ""
+
+
+def sh(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip()[:200])
+    return r.stdout
+
+
+def blockers(comments):
+    """([issue numbers], [PR numbers]) named by the newest Blocked: comment."""
+    for c in reversed(comments):
+        m = HEAD.search(c.get("body") or "")
+        if m:
+            text = c["body"][m.end():]
+            pr = {int(a) for a, _ in REF.findall(text) if a}
+            iss = {int(b) for _, b in REF.findall(text) if b}
+            # a number named as a PR is a PR, not a card
+            return sorted(iss - pr), sorted(pr)
+    return [], []
+
+
+def done(kind, n, repo, public):
+    if kind == "pr":
+        out = sh(GH + ["pr", "view", str(n), "-R", public, "--json", "state"])
+    else:
+        out = sh(GH + ["issue", "view", str(n), "-R", repo, "--json", "state"])
+    return json.loads(out)["state"] in ("CLOSED", "MERGED")
+
+
+def main(argv):
+    if argv not in ([], ["--dry-run"]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    dry = bool(argv)
+    repo, public = conf("REPO"), conf("PUBLIC_REPO")
+    if not repo or not public:
+        print("unblock-cards: no REPO / PUBLIC_REPO", file=sys.stderr)
+        return 2
+    try:
+        cards = json.loads(sh(CARDS))
+    except (RuntimeError, ValueError, OSError) as e:
+        print(f"unblock-cards: board unreadable: {e}", file=sys.stderr)
+        return 1
+    for x in cards:
+        if x.get("state") != "OPEN" or LABEL not in x.get("labels", []):
+            continue
+        n = x["number"]
+        try:
+            out = sh(GH + ["issue", "view", str(n), "-R", repo, "--json", "comments"])
+            iss, prs = blockers(json.loads(out).get("comments", []))
+            if not iss and not prs:
+                continue
+            if not all(done("issue", i, repo, public) for i in iss) \
+                    or not all(done("pr", p, repo, public) for p in prs):
+                continue
+            names = ["#%d" % i for i in iss] + ["PR %d" % p for p in prs]
+            if dry:
+                print(f"#{n}: would unblock ({', '.join(names)} done)")
+                continue
+            sh(GH + ["issue", "edit", str(n), "-R", repo, "--remove-label", LABEL])
+            sh(SEC + ["say", "--as", "L4 router", f"{repo}#{n}",
+                      f"Unblocked: {', '.join(names)} closed or merged."])
+            print(f"#{n}: unblocked ({', '.join(names)} done)")
+        except (RuntimeError, ValueError, OSError, KeyError, subprocess.SubprocessError) as e:
+            print(f"#{n}: left blocked ({e})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
