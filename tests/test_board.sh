@@ -288,6 +288,14 @@ echo '{"card": "x"}' > "$STATE_DIR/P0"; out=$($B sync-now 2>&1)
 check "34q P0 bad card: warning, today's behaviour (#553)" '[[ "$out" == *"WARNING"* && "$out" == *"Now: #91"* && "$out" != *"#90"* ]]'
 echo 'not json' > "$STATE_DIR/P0"; out=$($B sync-now 2>&1)
 check "34r P0 not JSON: warning, today's behaviour (#553)" '[[ "$out" == *"WARNING"* && "$out" == *"Now: #91"* ]]'
+# #573: a P0 card in Waiting on user is left alone
+echo '{"card": 90}' > "$STATE_DIR/P0"
+icomment 90 "[claude] Which? <!-- ask: a|b -->"
+$B move 90 "waiting on user" >/dev/null; out=$($B sync-now 2>&1)
+check "34t P0 card in Waiting on user stays there (#573)" '[ "$out" = "Now: #91" ] && $B list "Waiting on user" | grep -q "^#90 "'
+$B move 90 Queued >/dev/null; out=$($B sync-now 2>&1)
+check "34u P0 card in Queued still goes to Now (#573)" '[[ "$out" == *"#90 -> Now (focus)"* ]]'
+$B move 90 Queued >/dev/null
 rm "$STATE_DIR/P0"; out=$($B sync-now 2>&1)
 check "34s no P0 file: today's behaviour, no warning (#553)" '[ "$out" = "Now: #91" ]'
 unset BOARD_NOW
