@@ -32,7 +32,9 @@ Activity log (#283): newest 50 lines, older pages load as the end scrolls into v
 
 ? menu (#241): besides Schedule it has "Activity log" and "Browser live view"; each is left out on its own page (checked by path, since both pages share one body class).
 
-Group headers (Now, Needs you, Queued, Pinned, ...): tap one to fold its cards away, tap again to show them. The header keeps the card count and a chevron (right = folded). Works with Enter or Space too; saved per device (#228).
+Needs groups (#582, decision 0069): "Needs approval" (card in Pending approval, or an open ask with `<!-- ask-kind: approval -->`, which tools/approval-queue writes) first, then "Needs decision" (any other open ask, or the Waiting on user column; the manager decides, the user may override). Each card is in one group; a comment with an approval ask counts as approval. Updates (bell) use the same two groups, but the bell number counts approval items only. An unread approval row has a bigger dot with a ring.
+
+Group headers (Now, Needs approval, Needs decision, Queued, Pinned, ...): tap one to fold its cards away, tap again to show them. The header keeps the card count and a chevron (right = folded). Works with Enter or Space too; saved per device (#228).
 
 Done issues (#161): Settings has two boxes. "Search finds done issues" (on by default) lets the search show closed issues; "Show done issues at the end of the list" (off by default) shows them in a Done section at the bottom. Closed issues are fetched when either box is on.
 

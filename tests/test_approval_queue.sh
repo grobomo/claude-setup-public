@@ -110,6 +110,7 @@ echo "# added" >> "$T/p2.md"
 out=$($Q verify "$T/p2.md" "$h" 2>&1); t "17 changed plan is refused (stale)" '[ $? -eq 1 ] && [[ $out == *stale* ]]'
 $Q plan 10 12 > "$T/p3.md"; out=$($Q ask "$T/p3.md")
 t "18 ask: 2 cards of THAT plan, hash prefix, marker, 38 cols" '[[ $out == *"#10 TOTP check"* ]] && [[ $out == *"#12 Other"* ]] && [[ $out != *"#11"* ]] && [[ $out == *"$(sed "s/ .*//" <<<"$($Q hash "$T/p3.md")" | cut -c1-16)"* ]] && [[ $out == *"<!-- ask: gsu done|hold -->"* ]] && ! sed -n "/^\`\`\`text/,/^\`\`\`$/p" <<<"$out" | awk "length>38" | grep -q .'
+t "18b ask carries the approval kind marker (#582)" '[[ $out == *"<!-- ask-kind: approval -->"* ]]'
 : > "$T/empty.md"; out=$($Q ask "$T/empty.md" 2>&1); t "19 empty queue: no ask" '[ $? -eq 1 ] && [[ $out == *"empty"* ]]'
 : > "$T/calls"; $Q post "$T/p3.md" 77 >/dev/null
 t "20 post: one say on the queue issue" '[ "$(grep -c "^say" "$T/calls")" = 1 ] && grep -q "#77" "$T/calls"'

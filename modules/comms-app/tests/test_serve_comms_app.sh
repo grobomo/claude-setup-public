@@ -25,7 +25,7 @@ q = sys.argv[sys.argv.index("-p") + 1]
 if "SLOW" in q: time.sleep(2)
 if "FAIL" in q: print("API Error: 401 fake auth", file=sys.stderr); sys.exit(1)
 res = "port 8080 (wiki/a.md)"
-if "UPDATE-CARD" in q: res = "sorry" if "BADSUM" in q else 'Here: {"line": "Asks you: a or b \u2713", "group": "needs-you"}'
+if "UPDATE-CARD" in q: res = "sorry" if "BADSUM" in q else 'Here: {"line": "Asks you: a or b \u2713", "group": "needs-decision"}'
 if "ROUTEBAD" in q: res = "noted\nROUTE: soon"
 elif "ROUTENEW" in q: res = "I will pass this on.\nROUTE: new wants dark mode"
 elif "ROUTE" in q: res = "I will pass this on.\nROUTE: #80 wants zoom"
@@ -73,7 +73,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:$TP/ && 
 U=http://127.0.0.1:$TP
 out=$(curl -s $U/api/list)
 check "1 list: red dots first by P (#108: P0 Next before plain Waiting), then the rest, no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1]" ]'
-check "2 red dot: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"dot\"] for i in json.load(sys.stdin)])")" = "[True, True, False]" ]'
+check "2 group: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"grp\"] for i in json.load(sys.stdin)])")" = "['"'"'Needs decision'"'"', '"'"'Needs decision'"'"', '"'"''"'"']" ]'
 check "2b #127: lc = id of Claude's newest comment per issue" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"lc\"] for i in json.load(sys.stdin)])")" = "[504, 503, 502]" ]'
 check "PL1 rows carry the priority; drawn after the dot, before the title (#134)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"p\"] for i in json.load(sys.stdin)])")" = "[0, 3, 3]" ] && [[ "$(curl -s $U/app.js)" == *"\"nodot\"));li.appendChild(el(\"span\",\"pr\",\"P\"+i.p));if(i.new)"* ]]'
 page=$(curl -s $U/)
@@ -109,6 +109,32 @@ out=$(NOW_RULE=$T/none.py STATE_DIR=$T/st python3 -I -c "
 import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
 print(m.now_override({1: 'Now', 2: 'Queued'}))" "$S" 2>&1)
 check "NO4 rule unreadable -> board as is (#219)" '[ "$out" = "{1: '"'"'Now'"'"', 2: '"'"'Queued'"'"'}" ]'
+# #582 (0069): card group + ask kind + feed group, unit level
+out=$(python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+A='[claude] Run gsu?\n<!-- ask-kind: approval -->\n<!-- ask: gsu done|hold -->'
+D='[claude] Which?\n<!-- ask: a|b -->'
+G=m.card_group
+assert G('Pending approval','')==m.NEEDS_APPROVAL
+assert G('Queued','approval')==m.NEEDS_APPROVAL
+assert G('Queued','decision')==G('Queued',True)==G('Waiting on user','')==m.NEEDS_DECISION
+assert G('Queued','')=='' and G('Now','')==''
+assert G('Waiting on user','approval')==m.NEEDS_APPROVAL
+assert m.shown_status('Pending approval','')=='Needs approval' and m.shown_status('Queued','')=='Queued'
+K=m.ask_kind
+assert K([A])=='approval' and K([D])=='decision' and K(['[claude] fyi'])==''
+assert K(['yes',A])=='' , 'answered ask is closed'
+# two asks in one comment, one approval marker: approval
+assert K(['[claude] x\n<!-- ask-kind: approval -->\n<!-- ask: a|b -->\n<!-- ask: c|d -->'])=='approval'
+# the newest open ask decides: a plain ask after an old approval one
+assert K([D,'yes',A])=='decision'
+# an approval word in options is not a marker
+assert K(['[claude] Deploy now?\n<!-- ask: run|later -->'])=='decision'
+F=m.feed_group
+assert F(A)=='needs-approval' and F(D)=='needs-decision' and F('[claude] Verify it')=='ready-to-test'
+assert list(m.FEED_GROUPS[:2])==['needs-approval','needs-decision']
+print('unit ok')" "$S" 2>&1)
+check "NG1 group, ask kind and feed group rules (#582)" '[ "$out" = "unit ok" ]'
 out=$o0
 check "F1 refresh button left of + reloads the list (#90)" 'P=$(curl -s $U/); [[ "$P" == *"<button id=\"refresh\" title=\"Refresh\"><svg width=\".75em\" height=\".75em\" viewBox=\"0 0 16 16\""* ]] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}" && curl -s $U/app.css | grep -q "#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl)"'
 check "RF4 refresh: every on-screen row falls, no 5-row cap (#196), plus rows below until 10 cards (#133 v6)" 'J=$(curl -s $U/app.js); [[ "$J" == *"r.bottom>0&&(r.top<h||c<10)){L.push(e);if(e.tagName==\"LI\"&&e.className!=\"grp\")c++"* && "$J" != *"c++<5"* ]]'
@@ -126,7 +152,7 @@ check "SR6 list cached: a 2nd load within 20 s asks GitHub nothing (#86)" '[ "$n
 curl -s -o /dev/null $U/api/list?fresh=1; n2=$(grep -c . "$T/calls")
 check "DM1 day/night switch only in settings, not the header (#163)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" != *"id=\"mode\""* && "$P" == *"<div id=\"setmodal\" hidden>"*"<input type=\"checkbox\" id=\"darkmode\"> Dark mode</label>"* && "$J" == *"\$(\"darkmode\").checked=M!=\"light\";\$(\"darkmode\").onchange=function(){document.body.classList.toggle(\"dark\",this.checked);localStorage.setItem(\"mode\",this.checked?\"dark\":\"light\")}"* ]]'
 d0=$(curl -s $U/api/list?done=1); n5=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list?done=1; n6=$(grep -c . "$T/calls")
-check "SD1 done=1: closed issues last as Done, no PRs, not red; plain list has none (#161)" '[ "$(echo "$d0" | python3 -c "import json,sys; d=json.load(sys.stdin); print([i[\"n\"] for i in d], d[-1][\"status\"], d[-1][\"dot\"], d[-1][\"b\"])")" = "[4, 2, 1, 9] Done False Walrus done" ] && [ "$(curl -s $U/api/list | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1]" ]'
+check "SD1 done=1: closed issues last as Done, no PRs, not red; plain list has none (#161)" '[ "$(echo "$d0" | python3 -c "import json,sys; d=json.load(sys.stdin); print([i[\"n\"] for i in d], d[-1][\"status\"], bool(d[-1][\"grp\"]), d[-1][\"b\"])")" = "[4, 2, 1, 9] Done False Walrus done" ] && [ "$(curl -s $U/api/list | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1]" ]'
 check "SD2 closed list cached too: 2nd done=1 load reads GitHub 0 times" '[ "$n6" = "$n5" ]'
 check "SD3 settings: show done switch, off by default, saved; list URL asks done=1 (#161)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<input type=\"checkbox\" id=\"showdone\"> Show done issues at the end"* && "$J" == *"var SHOWD=localStorage.getItem(\"done\")==\"1\",SDONE=localStorage.getItem(\"sdone\")!=\"0\",DONE=SHOWD||SDONE;"* && "$J" == *"if(DONE&&!w)load();else filter()"* && "$J" == *"if(DONE)a.push(\"done=1\")"* && "$J" == *"fetch(lq(fresh))"* && "$J" == *"fetch(lq()).then"* ]]'
 check "SD4 search-done box, on by default; filter hides done rows unless searching (#161)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<input type=\"checkbox\" id=\"searchdone\"> Search finds done issues"* && "$J" == *"if(i.status==\"Done\")li.dataset.d=\"1\""* && "$J" == *"var v=q?(!li.dataset.d||SDONE)&&"*":!li.dataset.pc&&(!li.dataset.d||SHOWD)"* ]]'
@@ -134,8 +160,8 @@ check "PN8 pinned card also in the list, shown only by search; pin block hides w
 check "SR7 refresh (?fresh=1) skips the cache: 2 GitHub reads" '[ $((n2-n1)) = 2 ] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}"'
 # #398: a by-claude card asking in its body (no comment yet) needs you
 touch "$GH_NEW"_bodyask; out=$(curl -s "$U/api/list?fresh=1"); rm -f "$GH_NEW"_bodyask; curl -s -o /dev/null "$U/api/list?fresh=1"
-bd() { echo "$out" | python3 -c "import json,sys; print(sorted({i[\"n\"]: (i[\"dot\"], i[\"lc\"]) for i in json.load(sys.stdin) if i[\"n\"] > 13}.items()))"; }
-check "BA1 by-claude body ask: dot + issue id as lc; answered, older-than-window or no ask: none (#398)" '[ "$(bd)" = "[(14, (True, 9014)), (15, (False, 0)), (16, (False, 0)), (17, (False, 0))]" ]'
+bd() { echo "$out" | python3 -c "import json,sys; print(sorted({i[\"n\"]: (i[\"grp\"], i[\"lc\"]) for i in json.load(sys.stdin) if i[\"n\"] > 13}.items()))"; }
+check "BA1 by-claude body ask: dot + issue id as lc; answered, older-than-window or no ask: none (#398)" '[ "$(bd)" = "[(14, ('"'"'Needs decision'"'"', 9014)), (15, ('"'"''"'"', 0)), (16, ('"'"''"'"', 0)), (17, ('"'"''"'"', 0))]" ]'
 check "SR8 phone shows the last list at once, then updates (#86)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var c=localStorage.getItem(\"list\"),t=performance.now();if(c&&(!fresh||"*"show(JSON.parse(c));"* && "$J" == *"var j=JSON.stringify(d);"*"localStorage.setItem(\"list\",j);"* ]]'
 check "SR5 x in gray circle clears search, shown only with text (#86)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<button id=\"sclr\" title=\"Clear search\" aria-label=\"Clear search\" hidden>"* && "$C" == *"#sclr{position:absolute;right:"*"border-radius:50%;background:var(--gray)"* && "$C" == *"#sq::-webkit-search-cancel-button{-webkit-appearance:none"* && "$J" == *"\$(\"sclr\").onclick=function(){\$(\"sq\").value=\"\";filter();\$(\"sq\").focus()}"* && "$J" == *"\$(\"sclr\").hidden=!\$(\"sq\").value"* ]]'
 check "GS1 gear kept after + but hidden; the ? menu opens it (#88, #192)" 'P=$(curl -s $U/); [[ "$P" == *"+</button><button id=\"gear\" title=\"Settings\" hidden><svg"* ]] && curl -s $U/app.css | grep -q "#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl)"'
@@ -173,7 +199,7 @@ check "PV1 comment picture opens the big view, not GitHub (#201)" 'J=$(curl -s $
 check "PV2 big view: JS owns touch (touch-action none), pinch 0.4x..6x about the fingers (#201)" 'C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$C" == *"justify-content:center;touch-action:none;overflow:hidden}"* && "$J" == *"z.s=Math.min(6,Math.max(.4,g.s*m.d/g.m.d));z.x=m.x-g.cx-z.s*g.px"* ]]'
 check "PV3 big view: one finger pans only when zoomed; tap zoomed = reset, tap 1x = close (#201)" 'J=$(curl -s $U/app.js); [[ "$J" == *"else if(z.s>1){z.x+=dx;z.y+=dy;ap()}"* && "$J" == *"if(mv)return;if(z.s>1){z={s:1,x:0,y:0};ap();return}v.remove()"* ]]'
 check "PV4 big view closes on swipe down at 1x (>120px) or pinch below 0.7x; fades while dragging (#201)" 'J=$(curl -s $U/app.js); [[ "$J" == *"else if(!g){z.y=Math.max(0,z.y+dy);ap()}"* && "$J" == *"if(!g&&(z.s<.7||(z.s<=1&&z.y>120&&!pts().length))){v.remove();return}"* && "$J" == *"v.style.opacity=z.s>1?\"\":String(Math.min(z.s,1-Math.min(.6,Math.max(0,z.y)/400)))"* ]]'
-check "AN1 answered card leaves Needs you at once, held 15 s (#218)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function show(d){d=ansfix(d);"* && "$J" == *"if(!i.dot||!ANS[i.n]||t-ANS[i.n]>15000)return;"* && "$J" == *"dot:false,status:i.status==\"Waiting on user\"?\"Queued\":i.status"* && "$J" == *"if(r.ok){answered(n);"* && "$J" == *"localStorage.setItem(k,\"1\");answered(i.n);load(true)"* ]]'
+check "AN1 answered card leaves its Needs group at once, held 15 s (#218)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function show(d){d=ansfix(d);"* && "$J" == *"if(!i.grp||!ANS[i.n]||t-ANS[i.n]>15000)return;"* && "$J" == *"grp:\"\",status:i.status==\"Waiting on user\"?\"Queued\":i.status"* && "$J" == *"if(r.ok){answered(n);"* && "$J" == *"localStorage.setItem(k,\"1\");answered(i.n);load(true)"* ]]'
 check "CV3 reply box, Back and Send pinned to the bottom of the issue page (#100)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); [[ "$P" == *"<div id=\"foot\"><div id=\"picprev\" hidden>"*"</div><textarea id=\"text\""* && "$C" == *"#foot{position:sticky;bottom:0"* && "$C" == *"#frow{display:flex"* ]]'
 check "HL1 wiki/sketch/chat links in own row, not in h1 (one line)" 'P=$(curl -s $U/); [[ "$P" == *"</h1><nav id=\"links\"><a id=\"wikilink\" href=\"wiki/\">wiki</a> <a id=\"sketchlink\" href=\"sketch\">sketch</a> <a id=\"chatlink\" href=\"chat\">chat</a></nav>"* && "$P" != *"<h1>Claude todo <a"* ]] && curl -s $U/app.css | grep -q "#links a{"'
 check "TT1 top.js: button shows after scroll, taps to top (#95)" 'J=$(curl -s $U/top.js); [[ "$J" == *"b.id=\"totop\""* && "$J" == *"b.hidden=y<300"* && "$J" == *"scrollTo({top:0,behavior:\"smooth\"})"* && "$J" == *"aria-label"* ]]'
@@ -202,10 +228,10 @@ check "HB2 header icons in one group, centered in the free space, no right pile 
 check "ER1 reactions: one line, shrink by content (#94,#121)" 'C=$(curl -s $U/app.css); [[ "$C" == *".re{display:flex;flex-wrap:nowrap;gap:.2em}"* && "$C" == *".re button{flex:1 1 auto;min-width:0;"*"font-size:var(--fs-s)"* ]]'
 check "TP1 tap opens the sheet at once, loading text (#93)" 'J=$(curl -s $U/app.js); O=${J#*function open_(n,t,st)\{}; [[ "$J" == *"open_(i.n,i.title)"* && "${O%%fetch(*}" == *"loading..."*"\$(\"modal\").hidden=false"* ]]'
 check "AF1 + focuses title in the tap itself, before the labels fetch (#92, iOS keyboard)" 'curl -s $U/help.js | python3 -c "import sys; s=sys.stdin.read(); i=s.index(\"function open(\"); h=s[i:s.index(\"window.openNewIssue\",i)]; f=h.find(\"ntitle\\\").focus()\"); sys.exit(not(0<=f<h.find(\"fetch(\")))"'
-check "G3 #127: dot if Claude's newest unseen (any column); open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.lc&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?\"dot\":\"nodot\""* && "$J" == *"function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);"* && "$J" == *"function closeSheet(){seen(cur);"* ]]'
-check "G3b #127: first load marks cards outside Needs you read" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(!localStorage.getItem(\"seen2\")){d.forEach(function(i){if(!i.dot&&i.lc)localStorage.setItem(\"seen\"+i.n,String(i.lc))});localStorage.setItem(\"seen2\",\"1\")}"* ]]'
+check "G3 #127: dot if Claude's newest unseen (any column); open and close mark seen" 'J=$(curl -s $U/app.js); [[ "$J" == *"i.lc&&localStorage.getItem(\"seen\"+i.n)!=String(i.lc)?(i.grp==\"Needs approval\"?\"dot ap\":\"dot\"):\"nodot\""* && "$J" == *"function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);"* && "$J" == *"function closeSheet(){seen(cur);"* ]]'
+check "G3b #127: first load marks cards outside the Needs groups read" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(!localStorage.getItem(\"seen2\")){d.forEach(function(i){if(!i.grp&&i.lc)localStorage.setItem(\"seen\"+i.n,String(i.lc))});localStorage.setItem(\"seen2\",\"1\")}"* ]]'
 check "G3c #131: good edit and reply clear box and draft" 'J=$(curl -s $U/app.js); [[ "$J" == *"function cleared(n){\$(\"text\").value=\"\";localStorage.removeItem(\"draft\"+n);"* && "$J" == *"Send\";cleared(n);post(\"api/edit\""* && "$J" == *"\"sent\";cleared(n);"* ]]'
-check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var h=i.dot?\"Needs you\":(i.status||\"Queued\");if(h!=g)"* && "$J" != *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
+check "G2 list shows a header when the status changes (#87)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var h=i.grp||i.status||\"Queued\";if(h!=g)"* && "$J" != *"i.status!=g"* && "$J" == *"el(\"li\",\"grp\""* ]] && curl -s $U/app.css | grep -q "li.grp{"'
 # #228: tapping a group header folds its cards
 check "FD1 #228 group header is a real button (type, aria-expanded), used for list, Now and Pinned" 'J=$(curl -s $U/app.js); [[ "$J" == *"function grp(h){var li=el(\"li\",\"grp\"),b=el(\"button\",\"gb\");li.dataset.g=h;b.type=\"button\";b.setAttribute(\"aria-expanded\",\"true\")"* && "$J" == *"L.appendChild(grp(h))"* && "$J" == *"Nw.appendChild(grp(\"Now\"))"* && "$J" == *"Pn.appendChild(grp(\"Pinned\"))"* && "$J" != *"el(\"li\",\"grp\","* ]]'
 check "FD2 #228 fold kept in localStorage; filter() (runs after every render) hides folded cards in all three lists" 'J=$(curl -s $U/app.js); [[ "$J" == *"localStorage.setItem(\"fold\",JSON.stringify(F));filter()"* && "$J" == *"F=folds(),f=false;"* && "$J" == *"li.hidden=!v||f;"* && "$J" == *"c[k].hidden=!w||f;"* && "$J" == *"if(g)ghd(g,n,f);"* && "$J" == *"if(c[0])ghd(c[0],m,f);"* ]]'
@@ -214,13 +240,13 @@ check "2b modal header: close + title + link in one sticky block" 'echo "$page" 
 out=$(curl -s $U/api/issue/2)
 check "3 issue: last 5 comments, newest last, marker parsed to buttons and hidden" 'echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; assert len(c)==5 and c[-1][\"body\"]==\"[claude] ok?\" and d[\"ask\"]==[\"yes\",\"later\",\"no\",\"Explain first\"]"'
 out=$(curl -s $U/api/issue/2 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
-check "MR1 issue API: priority + status; Waiting reads Needs you like the list (#189)" '[ "$out" = "3 Needs you" ]'
+check "MR1 issue API: priority + status; Waiting reads Needs decision like the list (#189)" '[ "$out" = "3 Needs decision" ]'
 out=$(curl -s $U/api/issue/8 | python3 -c "import json,sys; d=json.load(sys.stdin); print(d[\"p\"], d[\"status\"])")
 check "MR2 label P1, not on board -> Queued (#189)" '[ "$out" = "1 Queued" ]'
 out=$(curl -s $U/api/issue/40 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"status\"])")
 check "MR6 closed issue not in the Done cache reads Done (#213)" '[ "$out" = Done ]'
 out=$(curl -s $U/api/issue/11 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"status\"])")
-check "MR5 open question (not Waiting) also reads Needs you (#189)" '[ "$out" = "Needs you" ]'
+check "MR5 open question (not Waiting) also reads Needs decision (#189)" '[ "$out" = "Needs decision" ]'
 out=$(curl -s $U/api/issue/12 | python3 -c "import json,sys; print(\" | \".join(c[\"author\"]+\":\"+c[\"body\"] for c in json.load(sys.stdin)[\"comments\"]))")
 check "AU1 author per message, first tag wins and is cut (#190)" '[ "$out" = "user2:[user1] hi | claude:[claude] [user1] q | user1:old | guest:x" ]'
 check "AU2 details label shows the author (#190)" 'curl -s $U/app.js | grep -qF "el(\"small\",\"\",(c.author||c.who)+\" \"+tm(c.at))"'
@@ -1149,11 +1175,11 @@ check "NW1 priority first, then new: new P4 after old P3 (#244)" '[ "$(echo "$ou
 check "NW2 only the Queued 0-comment card is new (#149)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin) if i[\"new\"]])")" = "[5]" ]'
 # #551: ok|problem (a test prompt) gives no red dot; yes|no does. Card
 # 6 sits in Verify and stays in its Verify group either way.
-dv() { curl -s "$U/api/list?fresh=1" | python3 -c "import json,sys; print([(i[\"dot\"], i[\"status\"]) for i in json.load(sys.stdin) if i[\"n\"]==6])"; }
+dv() { curl -s "$U/api/list?fresh=1" | python3 -c "import json,sys; print([(i[\"grp\"], i[\"status\"]) for i in json.load(sys.stdin) if i[\"n\"]==6])"; }
 echo "OK | Problem" > "$T/gh_new_okprob"; out=$(dv)
-check "OP1 Verify card whose ask is ok|problem: no dot, stays in Verify (#551)" '[ "$out" = "[(False, '"'"'Verify'"'"')]" ]'
+check "OP1 Verify card whose ask is ok|problem: no dot, stays in Verify (#551)" '[ "$out" = "[('"'"''"'"', '"'"'Verify'"'"')]" ]'
 echo "yes | no" > "$T/gh_new_okprob"; out=$(dv)
-check "OP2 same card with a yes|no ask: dot (#551)" '[ "$out" = "[(True, '"'"'Verify'"'"')]" ]'
+check "OP2 same card with a yes|no ask: dot (#551)" '[ "$out" = "[('"'"'Needs decision'"'"', '"'"'Verify'"'"')]" ]'
 rm -f "$T/gh_new_okprob"
 out=$(python3 -I -c "
 import sys; sys.path.insert(0, '$(dirname "$0")/..'); import ask_rules as a
@@ -1165,13 +1191,15 @@ check "OP3 is_test_prompt: exactly ok|problem, any case or order (#551)" '[ "$ou
 printf '#1 [Done] old\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"
 cp "$T/board" "$T/board.226"; printf '#!/bin/sh\necho "#6 [Review] x"\n' > "$T/board"
 rm -f "$T/st/reception-board.txt"; out=$(curl -s "$U/api/list?fresh=1"); cp "$T/board.226" "$T/board"
-check "BG4 one block per status; Done, then unknown last (#226)" '[ "$(echo "$out" | python3 -c "import json,sys; h=[\"Needs you\" if i[\"dot\"] else i[\"status\"] for i in json.load(sys.stdin)]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x])")" = "['"'"'Needs you'"'"', '"'"'Queued'"'"', '"'"'Done'"'"', '"'"'Review'"'"']" ]'
+check "BG4 one block per status; Done, then unknown last (#226)" '[ "$(echo "$out" | python3 -c "import json,sys; h=[i[\"grp\"] or i[\"status\"] for i in json.load(sys.stdin)]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x])")" = "['"'"'Needs decision'"'"', '"'"'Queued'"'"', '"'"'Done'"'"', '"'"'Review'"'"']" ]'
 # #455: a Pending approval card (other columns) is its own group,
-# after Needs you, before Queued; it is not "Needs you" by itself.
+# #582: it shows as Needs approval, ahead of Needs decision.
 cp "$T/board" "$T/board.455"; printf '#!/bin/sh\necho "#6 [Pending approval] x"\n' > "$T/board"
 rm -f "$T/st/reception-board.txt"; out=$(curl -s "$U/api/list?fresh=1"); cp "$T/board.455" "$T/board"
-check "BG6 Pending approval: own block after Needs you, before Queued, no dot (#455)" '[ "$(echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); h=[\"Needs you\" if i[\"dot\"] else i[\"status\"] for i in d]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x], [i[\"dot\"] for i in d if i[\"n\"]==6])")" = "['"'"'Needs you'"'"', '"'"'Pending approval'"'"', '"'"'Queued'"'"', '"'"'Done'"'"'] [False]" ]'
+check "BG6 Pending approval reads Needs approval, first, before Needs decision (#455, #582)" '[ "$(echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); h=[i[\"grp\"] or i[\"status\"] for i in d]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x], [i[\"grp\"] for i in d if i[\"n\"]==6])")" = "['"'"'Needs approval'"'"', '"'"'Needs decision'"'"', '"'"'Queued'"'"', '"'"'Done'"'"'] ['"'"'Needs approval'"'"']" ]'
 check "BG7 page ORD matches the server ORDER (answered re-slot, #455)" 'J=$(curl -s $U/app.js); [[ "$J" == *"ORD={Now:0,\"Waiting on user\":1,\"Pending approval\":2,Queued:3,Verify:4,Parked:5,Done:6}"* ]]'
+# #582: approval rows get a stronger dot; the bell counts approval items only
+check "NG2 stronger dot for Needs approval rows; bell counts approval items only (#582)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"i.grp==\"Needs approval\"?\"dot ap\":\"dot\""* && "$J" == *"updcount(updappr(d.items))"* && "$J" == *"data-g=\"needs-approval\"] .ucard:not([hidden])"* && "$C" == *".dot.ap{"* ]]'
 rm -f "$T/st/reception-board.txt"
 check "BG5 answered card re-slot: Now (0) is not read as Queued (#226)" 'J=$(curl -s $U/app.js); [[ "$J" == *"(j.status in ORD?ORD[j.status]:9)>=o"* && "$J" != *"||2"* ]]'
 check "NW3 list draws a new tag after the priority (#149)" '[[ "$(curl -s $U/app.js)" == *"P\"+i.p));if(i.new)li.appendChild(el(\"span\",\"new\",\"new\"));"* ]] && curl -s $U/app.css | grep -q "\.new{"'
@@ -1430,7 +1458,7 @@ q(2,7,'[claude] Shipped x','o/r','t2'); q(3,8,'[claude] Which?\n<!-- ask: a|b --
 q(4,7,'[claude] Verify: tap it','o/r','t4'); q(5,9,'[claude] fyi','o/r',None); q(6,9,'[claude] other','x/y','t6')
 m.LIST_CACHE['issues']=[{'number':7,'title':'seven'}]
 it=m.feed_items()['items']
-assert [(c['n'],c['group'],c['count'],c['id']) for c in it]==[(8,'needs-you',1,3),(7,'ready-to-test',2,4)], it
+assert [(c['n'],c['group'],c['count'],c['id']) for c in it]==[(8,'needs-decision',1,3),(7,'ready-to-test',2,4)], it
 assert it[1]['title']=='seven' and it[1]['line']=='Verify: tap it' and it[0]['line']=='Which?', it
 m.feed_read([{'n':7,'id':4}]); assert [c['n'] for c in m.feed_items()['items']]==[8]
 m.feed_read([{'n':7,'id':2}]); assert [(c['n'],c['count']) for c in m.feed_items()['items']]==[(8,1),(7,1)]  # Undo
@@ -1448,7 +1476,7 @@ PY
 out=$(STATE_DIR=$T/fd/st SECRETARY_DB=$T/fd/st/s.db COMMS_REPO=o/r python3 -I "$T/fd/t.py" "$S" 2>&1)
 check "UF1 feed: baseline on first open, private file, groups + order, sent only, this repo, title, clear, Undo, bad file (#233)" '[ "$out" = ok ]'
 fj=$(curl -s $U/api/feed)
-check "UF2 GET api/feed: JSON with items and the 4 groups (#233)" '[[ "$fj" == *"\"groups\": [\"needs-you\", \"ready-to-test\", \"shipped\", \"fyi\"]"* ]]'
+check "UF2 GET api/feed: JSON with items and the 4 groups (#233)" '[[ "$fj" == *"\"groups\": [\"needs-approval\", \"needs-decision\", \"ready-to-test\", \"shipped\", \"fyi\"]"* ]]'
 b1=$(apost feedread "{\"marks\":[{\"n\":7,\"id\":4}]}"); b2=$(apost feedread "{\"marks\":[{\"n\":true,\"id\":4}],\"token\":\"$TOK\"}"); b3=$(apost feedread "{\"marks\":[],\"token\":\"$TOK\"}")
 check "UF3 feedread: token needed; bool or empty marks -> 400 (#233)" '[ "$b1" = 403 ] && [ "$b2" = 400 ] && [ "$b3" = 400 ]'
 b4=$(apost feedread "{\"marks\":[{\"n\":7,\"id\":4}],\"token\":\"$TOK\"}")
@@ -1463,12 +1491,12 @@ db=sqlite3.connect(m.SEC_DB); db.execute("create table outbox(id integer primary
 q=lambda *r: (db.execute("insert into outbox values(?,?,?,?,?)",r),db.commit())
 q(1,7,'old','o/r','t'); m.feed_items()  # baseline 1
 q(2,7,'[claude] Built it','o/r','t'); q(3,7,'[claude] Pick a or b','o/r','t'); q(4,9,'[claude] BADSUM x','o/r','t')
-c,r=m.feed_summarize(7,3); assert (c,r)==(200,{'line':'Asks you: a or b','group':'needs-you'}),(c,r)  # ASCII only
+c,r=m.feed_summarize(7,3); assert (c,r)==(200,{'line':'Asks you: a or b','group':'needs-decision'}),(c,r)  # ASCII only
 a=json.load(open(os.environ["CL_ARGS"]))['argv']; p=a[a.index('-p')+1]
 assert a[a.index('--tools')+1]=='' and a[a.index('--model')+1]=='haiku' and '--restricted' in a, a
 assert 'Built it' in p and 'Pick a or b' in p and 'old' not in p.split('<replies>')[1], p  # only new replies, as data
 assert m.feed_summarize(7,3)==(200,r) and runs()==1  # cached: no second run
-it={c['n']:c for c in m.feed_items()['items']}; assert it[7]['sum'] and it[7]['line']=='Asks you: a or b' and it[7]['group']=='needs-you' and not it[9]['sum'], it
+it={c['n']:c for c in m.feed_items()['items']}; assert it[7]['sum'] and it[7]['line']=='Asks you: a or b' and it[7]['group']=='needs-decision' and not it[9]['sum'], it
 assert m.feed_summarize(7,2)[0]==404 and m.feed_summarize(8,3)[0]==404 and runs()==1  # not the card's last reply
 assert m.feed_summarize(9,4)[0]==502 and runs()==2 and '9:4' not in m.sum_state()['sum']  # bad output: not cached, still counted
 os.environ['FEED_SUMMARY_BUDGET']='2'; assert m.feed_summarize(9,4)[0]==429 and runs()==2  # budget used: no run

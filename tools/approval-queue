@@ -109,6 +109,7 @@ MAX_CARDS = 5
 GH = os.environ.get("GH", "gh")
 QUEUE_TITLE = "Approval queue"
 QMARK = "queue-ask:"
+ASK_KIND = "<!-- ask-kind: approval -->"  # #582: the app groups it as Needs approval
 PLAIN = re.compile(r"[A-Za-z0-9._/=:@,+-]+")
 RESULT = "QUEUE-RESULT"
 SUDO_LOG_DIR = (TESTING and os.environ.get("SUDO_LOG_DIR")) or \
@@ -514,7 +515,7 @@ def queue_text(cards, run, plan=None):
         body += ["Each you card has its own step:"]
         body += [f"- see #{n}" for n, _ in cards if k[n] == "you"]
     h = sha("\n".join(body))[:16]
-    body += [f"<!-- {QMARK}{h} -->", "<!-- ask: gsu done|hold -->"]
+    body += [f"<!-- {QMARK}{h} -->", ASK_KIND, "<!-- ask: gsu done|hold -->"]
     return "\n".join(body) + "\n", h
 
 
@@ -611,7 +612,7 @@ def main(a):
         body += [f"#{n} {t[n]}"[:38] for n in cards]
         body += ["```", "", f"Plan sha256 (check it matches): {sha(plan)[:16]}",
                  "Then type gsu on the server and read the steps.",
-                 "<!-- ask: gsu done|hold -->"]
+                 ASK_KIND, "<!-- ask: gsu done|hold -->"]
         text = "\n".join(body) + "\n"
         if cmd == "ask":
             sys.stdout.write(text)
