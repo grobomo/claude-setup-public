@@ -3319,7 +3319,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <body data-token="{token}" data-sum="{sum}" class="dark list"><h1><a id="home" href="./" title="Back to the todo list">Claude todo</a><span id="hicons"><button id="refresh" title="Refresh"><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1" fill="none" stroke="currentColor" stroke-width="1.5"/><polyline points="8.4,4.1 11.9,4.1 11.9,0.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="new" title="New issue">+</button><button id="gear" title="Settings" hidden><svg width=".75em" height=".75em" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13.0" y1="8.0" x2="15.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="11.5" x2="12.9" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="13.0" x2="8.0" y2="15.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="11.5" x2="3.1" y2="12.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3.0" y1="8.0" x2="1.0" y2="8.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4.5" y1="4.5" x2="3.1" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="8.0" y1="3.0" x2="8.0" y2="1.0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="11.5" y1="4.5" x2="12.9" y2="3.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span><div id="p0bar" role="status" hidden></div></h1><nav id="links"><a id="wikilink" href="wiki/">wiki</a> <a id="sketchlink" href="sketch">sketch</a> <a id="chatlink" href="chat">chat</a></nav>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="convview"> Conversation view (issues open like a chat, from the right)</label><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label><input type="checkbox" id="shide"> Hide search bar while scrolling down</label><label><input type="checkbox" id="cexp"> Expand status rows</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button><label><input type="checkbox" id="searchdone"> Search finds done issues</label><label><input type="checkbox" id="showdone"> Show done issues at the end of the list</label><a id="actlink" href="activity">Activity log (who did what)</a><a id="alertlink" href="alerts">Alerts (SSH logins etc.)</a><a id="livelink" href="live">Browser live view</a></div></div><div id="approve"></div><a id="usage" href="stats"></a><div id="stopslot"></div><div id="sbar"><input id="sq" type="search" placeholder="Search #n, title or text" autocomplete="off"><button id="sclr" title="Clear search" aria-label="Clear search" hidden>x</button></div><div id="cstat"></div><div id="ubar"><button id="recent" type="button" aria-pressed="false" aria-label="Recent issues" title="Recent issues"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.2V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><button id="upd" type="button" aria-pressed="false" aria-label="Updates" title="Updates"><svg width="1.4em" height="1.4em" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.3 1.3H2.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 14.3a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span id="updn"></span></button><button id="unread" role="switch" aria-checked="false">Unread only</button></div><p id="unone" hidden>Nothing unread</p><div id="recv" hidden><ul id="recl"></ul><p id="rend"></p></div><div id="updv" hidden><button id="gsubtn" type="button" hidden>Review gsu plan</button><div id="updl"></div><p id="uend"></p></div><div id="utoast" role="status" hidden><span id="utxt"></span><button id="uundo" type="button">Undo</button></div><ul id="nowl" hidden></ul><ul id="pins" hidden></ul><ul id="list"></ul>
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
-<h2 id="title"></h2><div id="mrow"><div id="meta"><span id="mp"></span><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
+<h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
 <div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div><div id="ftoast" role="status" hidden></div>
 <script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
@@ -3363,7 +3363,7 @@ li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
 #box,#newbox,#setbox{background:var(--card);position:absolute;inset:4% 3%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
 padding:0 .8em .8em;border-radius:var(--r-m)}
 #head,#nhead,#shead{position:sticky;top:0;background:var(--card);padding:.6em 0;border-bottom:1px solid var(--line);z-index:1}
-#head h2,#nhead h2,#shead h2{font-size:var(--fs-l);margin:.2em 0}#mrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.3em 1em;margin:0 0 .2em}#meta{display:flex;gap:.6em;font-size:var(--fs-l)}#meta span{font-weight:normal;color:var(--muted);border:1px solid var(--line);border-radius:var(--r-l);padding:0 .55em}#gh{white-space:nowrap;margin-left:auto}#mpin{align-self:center}#mpin .pin{margin:-11px 0;padding:0;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;opacity:.7}#mpin .pin.on{opacity:1}#mpin .pin svg{width:1.4em;height:1.4em}#close,#newclose,#setclose{float:right;font-size:var(--fs-xl);padding:.2em .7em}
+#head h2,#nhead h2,#shead h2{font-size:var(--fs-l);margin:.2em 0}#mrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.3em 1em;margin:0 0 .2em}#meta{display:flex;gap:.6em;font-size:var(--fs-l)}#meta span{font-weight:normal;color:var(--muted);border:1px solid var(--line);border-radius:var(--r-l);padding:0 .55em}#gh{white-space:nowrap;margin-left:auto}#mpin{align-self:center}#mp{font:inherit;color:var(--muted);background:none;border:1px solid var(--line);border-radius:var(--r-l);padding:0 .3em;min-height:44px;margin:-11px 0}#mp:disabled{opacity:1}#mpin .pin{margin:-11px 0;padding:0;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;opacity:.7}#mpin .pin.on{opacity:1}#mpin .pin svg{width:1.4em;height:1.4em}#close,#newclose,#setclose{float:right;font-size:var(--fs-xl);padding:.2em .7em}
 input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s)}
 #newbox input,#newbox textarea,#newbox select{width:100%;font-size:1em;margin:.3em 0;padding:.5em;box-sizing:border-box}
 #newbox label{display:block;margin:.4em 0}#newbox label[hidden]{display:none}textarea{width:100%;font-size:1em;box-sizing:border-box}
@@ -3542,6 +3542,14 @@ var OKT="Good, this can be closed";
 function pinb(i,done){var b=el("button","pin"+(i.pin?" on":""));b.appendChild(pinsvg());b.title=i.pin?"Unpin":"Pin to top";b.setAttribute("aria-pressed",!!i.pin);b.setAttribute("aria-label",b.title);
  b.onclick=function(e){e.stopPropagation();b.disabled=true;b.classList.toggle("on",!i.pin);b.classList.add("busy");b.setAttribute("aria-pressed",!i.pin);fetch("api/pin",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({n:i.n,on:!i.pin,token:T})}).then(function(r){if(!r.ok)throw r.status;load(true);if(done)done()}).catch(function(s){b.disabled=false;b.classList.remove("busy");b.classList.toggle("on",!!i.pin);b.setAttribute("aria-pressed",!!i.pin);$("cstat").textContent="pin failed ("+s+")"})};return b}
+// #577: the priority chip is a menu (native select: the phone's own
+// picker, 44 px). Pick P1-P4 -> POST api/prio; same value: no call.
+// A P0 card shows P0, locked (the P0 button ends it, #383). OK: the
+// list reloads (sorted by priority); fail: the old value comes back.
+function prset(p){var s=$("mp");s.hidden=false;s.disabled=p==0;if(s.value!=p)s.value=p;s.dataset.p=p}
+$("mp").onchange=function(){var s=$("mp"),old=s.dataset.p,v=s.value,n=cur;if(v==old)return;s.disabled=true;
+ fetch("api/prio",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({n:n,p:"P"+v,token:T})}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw d.error||r.status})})
+ .then(function(){s.dataset.p=v;s.disabled=false;LASTJ="";load(true);liveIssue()}).catch(function(x){s.value=old;s.disabled=old==0;$("msg").textContent="Priority not changed ("+x+")"})};
 // #384 (plan p0-all-hands.md step 3): P0 all-hands. The P0 button sits
 // beside Stop all (it replaces the issue page's Focus, #282, too close to
 // Send). Tap it: pick mode ("Tap the card to make P0" + Cancel in the red
@@ -3609,11 +3617,11 @@ if(window.ResizeObserver)new ResizeObserver(pin).observe($("box"));
 $("comments").addEventListener("load",pin,true);
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
 function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
- if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").textContent="";$("ms").textContent="";$("ask").textContent=""}
+ if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").hidden=true;$("ms").textContent="";$("ask").textContent=""}
  if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
- $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;$("mp").textContent="P"+d.p;$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
+ $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;prset(d.p);$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
  PIN=null;var X=[];MORE=(d.total||0)-d.comments.length;if(MORE>0){var L=el("button","earlier","Load earlier ("+MORE+" more)");L.onclick=earlier;C.appendChild(L)}
  d.comments.forEach(function(c){var x=el("div","c "+c.who);x.appendChild(el("small","",(c.author||c.who)+" "+tm(c.at)));
  x.appendChild(links(c.body));
@@ -4538,7 +4546,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if not self.gate(self.path):
                 return
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
-                             "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/queue-order",
+                             "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/prio", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
                              "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok",
                              "/api/stop-all", "/api/resume", "/api/stop-one", "/api/resume-one", "/api/browser-tap",
@@ -4757,6 +4765,22 @@ class H(http.server.BaseHTTPRequestHandler):
                 if on or "404" not in str(e):  # unpin of an unpinned issue: fine
                     return self.out(502, json.dumps({"error": str(e)}))
             self.audit("pin" if on else "unpin", num)
+            return self.out(200, '{"ok":true}')
+        if self.path == "/api/prio":  # #577: priority menu on the issue page
+            num, pval = d.get("n"), d.get("p")
+            if type(num) is not int or not 0 < num < 10**9 or pval not in ("P1", "P2", "P3", "P4"):
+                return self.out(400, '{"error":"bad priority"}')  # P0 has its own button (#383)
+            try:
+                i = gh(f"repos/{REPO}/issues/{num}") or {}
+                now = prio(i.get("labels") or [], i)
+                if now == 0 or (p0_read() or {}).get("card") == num:
+                    return self.out(409, '{"error":"P0 card: end P0 first"}')
+                if "P%d" % now == pval:  # same value: no write
+                    return self.out(200, '{"ok":true,"same":true}')
+                set_priority(num, pval)  # gh write clears the list cache: next list re-sorts
+            except RuntimeError as e:
+                return self.out(502, json.dumps({"error": str(e)}))
+            self.audit("prio " + pval, num)
             return self.out(200, '{"ok":true}')
         if self.path == "/api/queue-order":  # #542: drop card n above card "before" (0 = end)
             num, before = d.get("n"), d.get("before", 0)
