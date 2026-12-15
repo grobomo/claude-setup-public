@@ -47,7 +47,7 @@ export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 . "$(dirname "$0")/lib/free_port.sh"
 TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
-export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_REPO=o/alerts APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
+export GH_NEW=$T/gh_new GH_MANY=$T/gh_many COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_REPO=o/alerts APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
 export WORKER_ALARM_ENV=$T/claude-wake.env WORKER_ALARM_TTL=0  # #504
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
@@ -1693,6 +1693,31 @@ out=$(curl -s $U/help.js)
 check "CE4 help.js reports window errors to api/client-error" '[[ "$out" == *"api/client-error"* && "$out" == *"unhandledrejection"* && "$out" == *"n>=10"* ]]'
 out=$(python3 -I "$(dirname "$0")/test_client_errors.py" 2>&1)
 check "CE5 client_errors unit tests pass (#110, tests/test_client_errors.py)" '[ "${out##*failed }" = 0 ]'
+
+# #542: drag order of Queued cards (unit tests in test_queue_order.py)
+qo() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/queue-order; }
+qlist() { curl -s "$U/api/list?fresh=1" | python3 -I -c "
+import json,sys
+d=json.load(sys.stdin); r=d if isinstance(d,list) else d['items']
+print(' '.join(str(i['n']) for i in r if i['q'])[:15])"; }
+rm -f "$T/st/queue-order.json"; touch "$GH_MANY"; before=$(qlist)
+out=$(qo "{\"n\":101,\"before\":100,\"token\":\"wrong\"}")
+check "QO1 queue-order, wrong token: 403, nothing saved" '[ "$out" = 403 ] && [ ! -e "$T/st/queue-order.json" ]'
+out=$(qo "{\"n\":\"4\",\"before\":1,\"token\":\"$TOK\"}")
+check "QO2 queue-order, bad n: 400" '[ "$out" = 400 ]'
+out=$(qo "{\"n\":4,\"before\":100,\"token\":\"$TOK\"}")
+check "QO3 queue-order: a card not Queued (Needs you) is refused, 409" '[ "$out" = 409 ] && [ ! -e "$T/st/queue-order.json" ]'
+out=$(qo "{\"n\":101,\"before\":100,\"token\":\"$TOK\"}"); after=$(qlist);
+check "QO4 queue-order: drop 101 above 100 saves it; list shows 101 first" '[ "$out" = 200 ] && [ "$before" = "100 101 102 103" ] && [ "$after" = "101 100 102 103" ] && [[ "$(cat "$T/st/queue-order.json")" == "[101, 100, 102,"* ]]'
+out=$(qo "{\"n\":101,\"before\":0,\"token\":\"$TOK\"}")
+check "QO5 queue-order: drop 101 at the end: 100 102 103 104 first" '[ "$out" = 200 ] && [ "$(qlist)" = "100 102 103 104" ]'
+out=$(qo "{\"n\":102,\"before\":0,\"token\":\"$TOK\"}"); touch "${GH_MANY}_p0"
+check "QO7 queue-order: a new P0 card (not saved) lists above saved P3 cards" '[ "$out" = 200 ] && [ "$(qlist)" = "140 100 103 104" ]'
+out=$(qo "{\"n\":103,\"before\":140,\"token\":\"$TOK\"}"); before=$(cat "$T/st/queue-order.json")
+check "QO8 queue-order: a P3 card dropped above the P0 card: 409, nothing saved" '[ "$out" = 409 ] && [ "$(cat "$T/st/queue-order.json")" = "$before" ] && [ "$(qlist)" = "140 100 103 104" ]'
+rm -f "$T/st/queue-order.json" "$GH_MANY" "${GH_MANY}_p0"
+out=$(python3 -I "$(dirname "$0")/test_queue_order.py" 2>&1)
+check "QO6 queue_order unit tests pass (#542, tests/test_queue_order.py)" '[ "${out##*failed }" = 0 ]'
 
 out=$(python3 -I "$(dirname "$0")/test_issue_route.py" 2>&1)
 check "IR1 issue route fetched once, before page.route (#378, tests/test_issue_route.py)" '[ "${out##*failed }" = 0 ]'

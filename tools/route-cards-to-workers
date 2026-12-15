@@ -203,6 +203,13 @@ import time
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
+try:  # #542: a UI feature must never stop the router
+    import queue_order  # noqa: E402  saved queue order
+except Exception as _e:  # noqa: BLE001
+    queue_order = None
+    print("router: queue_order unavailable (%s: %s); using the priority order" % (
+        type(_e).__name__, _e), file=sys.stderr)
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "claude-setup")
 LABEL = "worker-ok"
@@ -1822,7 +1829,15 @@ class Router:
         pool = [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
                 and LABEL in x.get("labels", []) and BLOCKED not in x.get("labels", [])
                 and x["number"] not in taken | self.freed]
+        # old sort; #542: sort key (prio, saved rank, not pin, number),
+        # priority first, a drag only reorders inside one priority
         pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
+        try:
+            pool = queue_order.sort_cards(
+                pool, queue_order.load(env("STATE_DIR", STATE)), lambda x: x["number"],
+                group=lambda x: x.get("prio", 3))
+        except Exception as e:  # noqa: BLE001  keep the old order
+            print("router: saved queue order skipped (%s: %s)" % (type(e).__name__, e), file=sys.stderr)
         for w in self.workers:
             v = self.verdict[w] = {"state": "busy", "cards": []}
             if w in busy:
