@@ -28,7 +28,8 @@ Cards are issues in REPO; the column is the Project's Status field.
   board verify N [NOTE] --test FILE shipped: #N -> Verify, QA due in QA_HOURS (48).
                                     #396: FILE (or --test-text TEXT) = the
                                     "How to test" steps for the user (phone,
-                                    expected result); posted on the card via
+                                    expected result; no commands, I run checks
+                                    myself, #440); posted on the card via
                                     secretary say with <!-- ask: ok|problem -->.
                                     No steps: exit 2, nothing changes.
                                     --no-test REASON: only for the routers that
@@ -540,7 +541,8 @@ class Board:
         elif not no_test.strip():
             die(f"#{number}: no test steps. Give the user phone steps: "
                 f"board verify {number} --test FILE (what to open, what to "
-                "expect, reply ok|problem)", 2)
+                "expect, reply ok|problem; no commands: I run checks "
+                "myself, #440)", 2)
         self.move(number, "Verify", say=False)
         due = int(time.time() + qa_hours() * 3600)
         qa_set(number, (due, " ".join(note.split())))

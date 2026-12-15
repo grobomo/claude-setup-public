@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
                                 "..", "modules", "comms-app"))
-from ask_rules import bad_commands  # #420: shared with secretary say
+from ask_rules import bad_commands  # #420, #440: shared with secretary say
 
 ASK = re.compile(r"<!--\s*ask:\s*(.*?)\s*-->", re.S)
 QPRE = re.compile(r"^(\[[a-z][a-z0-9-]{0,20}\] )?(q\d+/\d+:\s*)?")  # #190 author tag
@@ -100,7 +100,7 @@ REPEAT_H = 24       # same marker text within this many hours = repeat
 
 def analyse(comments, days, now=None):
     """-> list of asks (dicts: num, cls, opts, marker, answer, at)
-    and the test-step lines whose command is not rn or gsu."""
+    and the command lines the user is asked to run, not gsu (#440)."""
     now = now or datetime.now(timezone.utc)
     since = now - timedelta(days=days) if days else None
     by = {}
@@ -114,8 +114,8 @@ def analyse(comments, days, now=None):
             if not mine(c) or (since and when(c["created_at"]) < since):
                 continue
             m = ASK.search(body)
-            if re.match(r"\[claude\]\s*how to test", body, re.I):
-                bad += [f"#{num} {l}" for l in bad_commands(body)]
+            # #440: any of my comments, not only How to test
+            bad += [f"#{num} {l}" for l in bad_commands(body)]
             if not m:
                 continue
             opts = [o.strip().lower() for o in m.group(1).split("|")]
@@ -160,7 +160,7 @@ def summary(asks, bad):
         f"typed+btn {cnt['typed with buttons']}, "
         f"no btn {cnt['no buttons']}",
         f"no answer {cnt['no answer']}; why/can you: {why}",
-        f"test steps w/ other cmds: {len(bad)}"])
+        f"asks w/ non-gsu cmds: {len(bad)}"])
 
 
 def proposals(asks):

@@ -75,9 +75,9 @@ out=$($S say '#9' 'see wiki/lessons.md and `tools/board`.' 2>&1); $S relay >/dev
 check "L1 bare repo path -> GitHub link (#159)" 'grep -qF "[wiki/lessons.md](https://github.com/O/P/blob/main/wiki/lessons.md)" "$POSTS"'
 check "L2 \`path\` keeps its backticks (#159)" 'grep -qF "[\`tools/board\`](https://github.com/O/P/blob/main/tools/board)." "$POSTS"'
 : > "$POSTS"
-printf '```\nwiki/lessons.md\n```\nwiki/nope.md [x](wiki/lessons.md) tools/board:12 x/../../etc/passwd\n' > "$f"
+printf '```text\nwiki/lessons.md\n```\nwiki/nope.md [x](wiki/lessons.md) tools/board:12 x/../../etc/passwd\n' > "$f"
 out=$($S say '#9' -F "$f" 2>&1); $S relay >/dev/null 2>&1
-check "L3 fence, missing file, link, .. untouched; :N -> #LN (#159)" 'grep -qF "\`\`\`|wiki/lessons.md|\`\`\`|wiki/nope.md [x](wiki/lessons.md) [tools/board:12](https://github.com/O/P/blob/main/tools/board#L12) x/../../etc/passwd" "$POSTS"'
+check "L3 fence, missing file, link, .. untouched; :N -> #LN (#159)" 'grep -qF "\`\`\`text|wiki/lessons.md|\`\`\`|wiki/nope.md [x](wiki/lessons.md) [tools/board:12](https://github.com/O/P/blob/main/tools/board#L12) x/../../etc/passwd" "$POSTS"'
 export LINK_REPO=''; : > "$POSTS"
 out=$($S say '#9' 'see wiki/lessons.md' 2>&1); $S relay >/dev/null 2>&1
 check "L4 LINK_REPO empty: no links (#159)" 'grep -qF "[L4 claude] see wiki/lessons.md" "$POSTS"'
@@ -262,13 +262,27 @@ out=$($S say '#64' 'How to test, after the fix. <!-- ask: ok|problem -->' 2>&1);
 check "R7 test steps again after a problem answer are fine" '[ $rc -eq 0 ] && [ "$(rows 64 o/r)" = 2 ]'
 printf 'How to test #70:\n  rn board list\n  curl http://x\n' > "$T/t1.txt"
 out=$($S say '#70' -F "$T/t1.txt" 2>&1); rc=$?
-check "L1 test steps with a non rn/gsu command refused (#420)" '[ $rc -eq 2 ] && [ "$(rows 70 o/r)" = 0 ] && echo "$out" | grep -q "curl http://x"'
-printf 'How to test #70:\n  rn board list\n  gsu x\n' > "$T/t2.txt"
+check "L1 test steps with rn or curl refused (#420, #440)" '[ $rc -eq 2 ] && [ "$(rows 70 o/r)" = 0 ] && echo "$out" | grep -q "rn board list; curl http://x"'
+printf 'How to test #70:\n  gsu 440\n' > "$T/t2.txt"
 out=$($S say '#70' -F "$T/t2.txt" 2>&1); rc=$?
-check "L2 test steps with only rn/gsu pass" '[ $rc -eq 0 ] && [ "$(rows 70 o/r)" = 1 ]'
+check "L2 test steps with only gsu pass" '[ $rc -eq 0 ] && [ "$(rows 70 o/r)" = 1 ]'
+printf 'Please run:\n```\ncd ~/claude-setup\ngit pull\n```\n' > "$T/t3.txt"
+out=$($S say '#72' -F "$T/t3.txt" 2>&1); rc=$?
+check "L4 say with a cd/git block refused (#440)" '[ $rc -eq 2 ] && [ "$(rows 72 o/r)" = 0 ] && echo "$out" | grep -q "run it yourself\|Run it yourself"'
+printf 'Approve on the phone:\n```\ngsu 440\n```\n' > "$T/t4.txt"
+out=$($S say '#72' -F "$T/t4.txt" 2>&1); rc=$?
+check "L5 say with a gsu block allowed (#440)" '[ $rc -eq 0 ] && [ "$(rows 72 o/r)" = 1 ]'
+printf 'Can you check this?\n```sh\nls -l /tmp\n```\n<!-- ask: done|skip -->\n' > "$T/t5.txt"
+out=$($S say '#73' -F "$T/t5.txt" 2>&1); rc=$?
+check "L6 non-How-to-test ask with code refused (#440)" '[ $rc -eq 2 ] && [ "$(rows 73 o/r)" = 0 ]'
+printf 'Flow:\n```text\ncd -> git\n```\n' > "$T/t6.txt"
+out=$($S say '#73' -F "$T/t6.txt" 2>&1); rc=$?
+check "L7 a text fence (diagram) is allowed (#440)" '[ $rc -eq 0 ] && [ "$(rows 73 o/r)" = 1 ]'
+out=$($S remind '#74' 2099-01-01 $'Run:\n```\ngit pull\n```' 2>&1); rc=$?
+check "L8 remind is checked too (#440)" '[ $rc -eq 2 ] && [ "$(rows 74 o/r)" = 0 ] && echo "$out" | grep -q "git pull"'
 out=$($S say '#71' 'Shipped. Example:
   curl http://x' 2>&1); rc=$?
-check "L3 a non How-to-test comment is not linted" '[ $rc -eq 0 ]'
+check "L3 indented lines outside How to test are not linted" '[ $rc -eq 0 ]'
 
 # #439: test steps (ok|problem) move the card to Verify, not Waiting on user
 printf '#!/bin/bash\necho "$*" >> "%s"\n' "$T/board.log" > "$T/board"; chmod +x "$T/board"
