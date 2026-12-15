@@ -403,6 +403,10 @@ wn=$(echo "$out" | sed -n 's/^Queued: #\([0-9]*\) .*/\1/p')
 check "50s add --label worker-ok: snapshot tagged" '[ -n "$wn" ] && grep -qx "#$wn \[Queued\] worker job {worker-ok}" "$T/snap"'
 out=$($B focus "$wn" 2>&1)
 check "51s move (focus) keeps worker-ok, adds owner (#423)" 'grep -qx "#$wn \[Now\] worker job {claude} {worker-ok}" "$T/snap"'
+# #385: a p0-of-N label becomes a {p0-of-N} snapshot tag
+out=$($B add Queued "p0 sub" --label worker-ok --label p0-of-7 --label p0-of-x 2>&1)
+pn=$(printf '%s' "$out" | grep -o '#[0-9]*' | head -1 | tr -d '#')
+check "51p add --label p0-of-7: snapshot tagged {p0-of-7}, bad label not (#385)" '[ -n "$pn" ] && grep -qx "#$pn \[Queued\] p0 sub {worker-ok} {p0-of-7}" "$T/snap"'
 # #396: verify needs How-to-test steps; they go out via secretary say.
 printf '#!/bin/sh\necho "$*" > "%s/say.args"\ncat "$4" > "%s/say.body"\n[ -z "$FAKE_SAY_FAIL" ]\n' "$T" "$T" > "$T/secretary"; chmod +x "$T/secretary"
 export SECRETARY=$T/secretary

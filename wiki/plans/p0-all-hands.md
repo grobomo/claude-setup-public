@@ -39,7 +39,7 @@ The user wants "all hands on deck": tap once, everyone drops their card and work
 1. (built, #382) Router + route-start: STATE/P0 gate (behind a missing file = no change), the stop pass before the limits check, move-to-Queued on stop, `p0-of-N` filter, release files, stale FLAG, WIP-branch resume in route-start. Tests in `test_route_cards_to_workers.sh` with fake workers.
 2. Server + secretary: `/api/p0`, STATE/P0 JSON with old priority, old-P0 swap, `p0` in `LOCAL_KINDS` and the prio-0 tuple of tools/secretary. Keep `/api/focus` for now. Tests.
 3. App UI: P0 header button, pick mode, darken, label, red bar; remove the Focus button, then the `/api/focus` route and the `focus` kind in the same PR. Read wiki/ux-principles.md first. Screenshots at phone width.
-4. Manager prompt + Stop hook: the p0 item tells the manager how to split, label, release and end. Stop hook: while P0 is set, only the P0 card and `p0-of-N` cards count as next work (needs the label from step 1).
+4. (built, #385) Manager prompt + Stop hook: the p0 item tells the manager how to split, label, release and end. Stop hook: while P0 is set, only the P0 card and `p0-of-N` cards count as next work (needs the label from step 1).
 5. Docs: README and howto; mark Focus (#282) superseded in its plan.
 
 ### Step 1 as built (#382)
@@ -53,3 +53,10 @@ The user wants "all hands on deck": tap once, everyone drops their card and work
 
 - Workers drop their card at once; the WIP is saved and the next run resumes it (step 1).
 - Only the user sets P0 (not a worker FLAG).
+
+### Step 4 as built (#385)
+
+- Manager prompt: `tools/secretary` prints `P0_GUIDE` under a `p0` item (not under "P0 #N ended"): split with `tools/board add ... --label worker-ok --label p0-of-N --label P0`, coordinate, release, finish.
+- `tools/board` writes the label `p0-of-N` as a snapshot tag `{p0-of-N}` (the Stop hook reads only the snapshot).
+- Stop hook: while STATE/P0 is JSON with an int `card`, the manager's Queued list keeps only card N and `{p0-of-N}` cards. A bad file means no filter. Sub-issues with worker-ok are still worker cards (they never block the manager).
+- Open: no tool sets a Priority that already has a value, so a manager "Done" cannot set P1 (#379). The app's End P0 does. The guide tells the manager to comment. Follow-up: a `tools/end-p0` or an overwrite option in set-issue-priority.

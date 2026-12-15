@@ -119,6 +119,28 @@ def split_worker(lines):
     return mine, wrk, blk
 
 
+def p0_card():
+    """#385 (plan wiki/plans/p0-all-hands.md step 4): the card number in
+    STATE_DIR/P0 (JSON with an int "card"), or None. Missing or bad
+    file: None, so the hook acts as before (never narrows on garbage)."""
+    st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+    try:
+        with open(os.path.join(st, "P0"), encoding="utf-8") as f:
+            n = json.load(f)["card"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return n if type(n) is int else None
+
+
+def only_p0(lines, card):
+    """#385: while P0 is set, only card N and {p0-of-N} cards count as
+    next work. Returns (kept, number dropped). The line starts "#N ",
+    the tag is among the trailing {tags}."""
+    keep = [l for l in lines
+            if l.split(" ", 1)[0] == f"#{card}" or f"{{p0-of-{card}}}" in _tags(l)]
+    return keep, len(lines) - len(keep)
+
+
 def board_next():
     """Cards in Queued, from the board snapshot ([] if none, missing or off: fail open).
     #141: the old names [Next] and [Inbox] count too (snapshot written
@@ -553,6 +575,11 @@ def main():
                 print(json.dumps({"decision": "block", "reason": CLAIM_REASON.format(m.group(0))}))
                 return 0
             nxt, wrk, blk = split_worker([] if usage_paused() else board_next())
+            p0 = p0_card()
+            if p0 is not None:  # #385: all hands on P0, other cards wait
+                nxt, held = only_p0(nxt, p0)
+                if held:
+                    log(f"{sid} P0 #{p0}: {held} other Queued card(s) wait")
             if nxt and ship_running():
                 log(f"{sid} allow: {len(nxt)} Queued card(s), but a ship is running")
                 nxt = []
