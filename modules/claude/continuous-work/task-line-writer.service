@@ -1,0 +1,14 @@
+# Set the task line from the manager's transcript (#545).
+# Triggered by task-line-writer.timer. Read-only on the
+# session; one Haiku call at most, only when it changed.
+# Installed by install-continuous-work.sh.
+[Unit]
+Description=Task line from the manager transcript (Haiku)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/claude/continuous-work/write-task-line-from-transcript.py
+Nice=10
+MemoryMax=300M
+TimeoutStartSec=3min

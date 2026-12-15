@@ -72,6 +72,10 @@ S=~/.local/state/claude-setup
 touch $S/PAUSE
 ```
 
+## Task line timer (#545)
+
+`task-line-writer.timer` (every 5 min) runs `write-task-line-from-transcript.py`: it reads the last 40 steps of the manager's newest transcript (Bash descriptions, file base names, Claude's short text; never commands, paths or tool output), asks Haiku once for "#N short phrase", and sets the task line only when the card number changed. Transcript unchanged or idle over 15 min: no model call. Model failure: the old line stays. Cost (estimate, not measured): about 6k input + 0.5k output tokens a call; Haiku 5.5 is $0.10 / $0.50 per million (https://platform.claude.com/docs/en/about-claude/pricing), so about $0.001 a call, at most 288 calls ($0.30) a day, less when the manager is idle. How it fits the status line: `wiki/howto/status-line.md`.
+
 ## Safety
 
 - **Esc always wins:** Stop hooks do not run when you interrupt.

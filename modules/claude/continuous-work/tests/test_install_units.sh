@@ -23,10 +23,12 @@ check "5 service runs under flock -n" 'grep -q "^ExecStart=/usr/bin/flock -n " "
 check "6 timer every 5 min" 'grep -q "^OnUnitActiveSec=5min" "$U/office-watchdog.timer"'
 check "7 timer enabled with --now" 'grep -q "enable --now office-watchdog.timer" "$T/sysctl.log"'
 check "2b weekly note units copied, wrapper path real, timer enabled" '[ -s "$U/weekly-process-note.service" ] && [ -s "$U/weekly-process-note.timer" ] && ! grep -q "%h/claude-setup" "$U/weekly-process-note.service" && [ -f "$(sed -n "s/^ExecStart=\/bin\/sh //p" "$U/weekly-process-note.service")" ] && grep -q "enable --now weekly-process-note.timer" "$T/sysctl.log"'
+check "2c task-line units copied, script path real, every 5 min, enabled (#545)" '[ -s "$U/task-line-writer.timer" ] && ! grep -q "%h/claude-setup" "$U/task-line-writer.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I //p" "$U/task-line-writer.service")" ] && grep -q "^OnUnitActiveSec=5min" "$U/task-line-writer.timer" && grep -q "enable --now task-line-writer.timer" "$T/sysctl.log"'
 out=$(sh "$I" undo 2>&1); rc=$?
 check "8 undo exits 0" '[ $rc -eq 0 ]'
 check "9 undo removes watchdog units and disables the timer" '[ ! -e "$U/office-watchdog.service" ] && [ ! -e "$U/office-watchdog.timer" ] && grep "disable --now" "$T/sysctl.log" | grep -q office-watchdog.timer'
 check "9b undo disables the weekly note timer" 'grep "disable --now" "$T/sysctl.log" | grep -q weekly-process-note.timer'
+check "9c undo disables the task-line timer" 'grep "disable --now" "$T/sysctl.log" | grep -q task-line-writer.timer'
 check "10 undo removes the others too" '[ -z "$(ls "$U")" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
