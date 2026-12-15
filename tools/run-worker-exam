@@ -53,7 +53,7 @@ ctl() {
 }
 # remote_exam PROMPT: print the worker's diff; rc 1 = no answer
 remote_exam() {
-  local card out st=? tries=0 end=$((SECONDS + ${EXAM_REMOTE_MAX:-3900}))
+  local card out st='?' tries=0 end=$((SECONDS + ${EXAM_REMOTE_MAX:-3900}))
   card=9$(printf '%08d' $(( $(date +%s) % 100000000 )))
   printf '%s\n' "$1" | ctl start "$wk" "$card" >&2 || return 1
   while [ $SECONDS -le $end ]; do
