@@ -285,6 +285,13 @@ printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 >/dev/
 out=$($B sync-now 2>&1)
 check "34m sync-now: card in Verify stays in Verify (#380)" '[[ "$out" != *"#90 -> Now"* ]] && [[ "$($B list Verify)" == *"#90 "* ]] && [ -z "$($B list Now | grep "^#")" ]'
 $B move 90 Queued >/dev/null; : > "$T/now.txt"; $B sync-now >/dev/null
+# #657: a task line must not pull a card out of Pending approval / Waiting on user
+for col in "Pending approval" "Waiting on user"; do
+  $B move 90 "$col" >/dev/null; printf '90 claude\n' > "$T/now.txt"
+  out=$($B sync-now 2>&1)
+  check "34n sync-now: card in $col stays there (#657)" '[[ "$out" != *"#90 -> Now"* ]] && $B list "$col" | grep -q "^#90 " && [ -z "$($B list Now | grep "^#")" ]'
+done
+$B move 90 Queued >/dev/null; : > "$T/now.txt"; $B sync-now >/dev/null
 out=$(BOARD_NOW=false $B sync-now 2>&1); rc=$?
 check "34k sync-now, rule fails: error, board unchanged" '[ $rc -ne 0 ] && [[ "$out" == *"board unchanged"* ]]'
 # #553: the active P0 card stays Now with no task line
