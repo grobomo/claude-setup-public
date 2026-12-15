@@ -6,4 +6,6 @@ Type=oneshot
 # HEARTBEAT_REPO and HEARTBEAT_ISSUE (user-specific, not in the repo):
 EnvironmentFile=%h/.config/claude-setup/heartbeat.env
 Environment=GH=%h/.local/bin/gh
+# send-heartbeat.sh finds claude with command -v; it lives in ~/.local/bin (#535).
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/bin/sh %h/claude-setup/modules/monitoring/heartbeat/send-heartbeat.sh
