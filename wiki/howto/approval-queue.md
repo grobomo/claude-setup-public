@@ -21,7 +21,7 @@ Full steps: [approval-queue-gsu.md](approval-queue-gsu.md).
 
 ## Deploys
 Full steps: [apply-pending-approvals.md](apply-pending-approvals.md).
-- One workflow run of `apply-pending-approvals.yml` (Actions tab, Run workflow), one `fleet` approval in the run page. In a spike, one tap covered 2 jobs waiting together; the chained case is still being checked.
+- One workflow run of `apply-pending-approvals.yml` (Actions tab, Run workflow), one `fleet` approval in the run page. One tap covers the whole batch because it is ONE gated job that loops over the requests (spike 2: a job that starts after the tap asks again, so a job per request would cost a tap each; [decision 0066](../decisions/0066-one-gated-job-for-the-deploy-batch.md)).
 - Dry run by default; apply needs an explicit input.
 
 ## Limits (on purpose)
