@@ -1695,5 +1695,8 @@ check "CE5 client_errors unit tests pass (#110, tests/test_client_errors.py)" '[
 out=$(python3 -I "$(dirname "$0")/test_issue_route.py" 2>&1)
 check "IR1 issue route fetched once, before page.route (#378, tests/test_issue_route.py)" '[ "${out##*failed }" = 0 ]'
 
+out=$(python3 -I "$(dirname "$0")/test_p0_chips.py" 2>&1)
+check "P0C1 P0 chips on Now cards (#544, tests/test_p0_chips.py)" '[ "${out##*failed }" = 0 ]'
+
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
