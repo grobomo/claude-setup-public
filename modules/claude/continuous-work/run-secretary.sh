@@ -33,19 +33,28 @@ L1=${L1-$HERE/../../l1-support/triage-issue-with-l1}
 if [ -e "${STATE_DIR:-$HOME/.local/state/claude-setup}/STOP-ALL" ] && [ -n "$L1" ]; then
   log "STOP-ALL set; L2 skipped"; L1=
 fi
+# #461: daily cap or usage pause: check once, log one line a day
+# (marker holds the date), skip both loops. Was ~1 line per issue
+# per tick. Exit 3 (skipped, e.g. cap hit mid-loop) is not logged.
+ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
+if [ -n "$L1" ] && [ "$cok" = 1 ] && why=$(timeout 60 python3 -I "$L1" capped 2>/dev/null); then
+  [ "$(cat "$ST/l2-capped-day" 2>/dev/null)" = "$(date +%F)" ] || { log "L2 skipped today: $why"; date +%F > "$ST/l2-capped-day"; }
+  L1=
+fi
+l2() { t=$(timeout 330 python3 -I "$L1" "$1" 2>&1) || { [ $? -eq 3 ] || log "L2 $1: $(echo "$t" | tail -n 1 | cut -c1-200)"; }; }
 if [ -n "$L1" ] && [ "$cok" = 1 ]; then
   for ref in $(printf '%s\n' "$c" | tr ';' '\n' | awk '
     { p = ""; if ($1 ~ /^[^ ]+\/[^ ]+:$/) p = substr($1, 1, length($1) - 1)
       n = split($0, a, "#")
       for (i = 2; i <= n; i++) if (a[i] ~ /^[0-9]+ new issue/) { split(a[i], b, " "); print p "#" b[1] } }'); do
-    t=$(timeout 330 python3 -I "$L1" "$ref" 2>&1) || log "L2 $ref: $(echo "$t" | tail -n 1 | cut -c1-200)"
+    l2 "$ref"
   done
 fi
 # #421: issues Claude itself opened (collect skips them) get the same
 # triage. "pending" lists only untriaged ones; the daily cap still holds.
 if [ -n "$L1" ] && [ "$cok" = 1 ]; then
   for ref in $(timeout 120 python3 -I "$L1" pending 2>/dev/null); do
-    t=$(timeout 330 python3 -I "$L1" "$ref" 2>&1) || log "L2 $ref: $(echo "$t" | tail -n 1 | cut -c1-200)"
+    l2 "$ref"
   done
 fi
 [ $rc -eq 0 ] && date +%s > "${STATE_DIR:-$HOME/.local/state/claude-setup}/secretary-last-ok"

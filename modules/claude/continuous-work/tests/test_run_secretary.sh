@@ -23,10 +23,14 @@ if os.environ.get("F_QA"): print(os.environ["F_QA"])
 F
 cat > "$T/l1" <<'F'
 import os, sys
+if sys.argv[1] == "capped":  # #461: exit 0 = capped
+    if os.environ.get("F_CAPPED"): print("daily cap 30 reached"); sys.exit(0)
+    sys.exit(1)
 if sys.argv[1] == "pending":  # #421: refs of untriaged Claude issues
     print(os.environ.get("F_PENDING", "")); sys.exit(0)
 open(os.environ["T"] + "/l1.ran", "a").write(sys.argv[1] + "\n")
 if sys.argv[1] == "#66": print("L2 failed: model failed: exit 1", file=sys.stderr); sys.exit(1)
+if sys.argv[1] == "#67": print("skipped: daily cap 30 reached", file=sys.stderr); sys.exit(3)
 F
 export T BOARD=$T/board L1=$T/l1
 export SECRETARY=$T/sec STATE_DIR=$T/st LOG=$T/st/work.log
@@ -75,5 +79,18 @@ rm -f "$T/l1.ran"; F_PENDING="#31" F_COLLECT_FAIL=1 sh "$D/run-secretary.sh"
 check "17 collect failed: no pending triage (#421)" '[ ! -e "$T/l1.ran" ]'
 rm -f "$T/l1.ran"; L1='' F_PENDING="#31" sh "$D/run-secretary.sh"
 check "18 L1= off: pending not run (#421)" '[ ! -e "$T/l1.ran" ]'
+# #461: daily cap: one check per tick, one log line per day.
+rm -f "$T/l1.ran" "$T/st/l2-capped-day"; n0=$(grep -c . "$LOG")
+F_CAPPED=1 F_PENDING="#31" F_COLLECT="queued 1: #5 new issue" sh "$D/run-secretary.sh"; rc=$?
+check "C1 capped: no L2 runs, one daily line (#461)" '[ $rc -eq 0 ] && [ ! -e "$T/l1.ran" ] && [ "$(tail -n +$((n0+1)) "$LOG" | grep -c "L2 skipped today: daily cap 30 reached")" = 1 ] && ! tail -n +$((n0+1)) "$LOG" | grep -q "L2 #"'
+n0=$(grep -c . "$LOG")
+F_CAPPED=1 F_PENDING="#31" F_COLLECT="queued 1: #5 new issue" sh "$D/run-secretary.sh"
+check "C2 capped again same day: no new L2 line (#461)" '[ ! -e "$T/l1.ran" ] && ! tail -n +$((n0+1)) "$LOG" | grep -q "L2"'
+echo 2000-01-01 > "$T/st/l2-capped-day"; n0=$(grep -c . "$LOG")
+F_CAPPED=1 sh "$D/run-secretary.sh"
+check "C3 capped, marker from another day: one line (#461)" '[ "$(tail -n +$((n0+1)) "$LOG" | grep -c "L2 skipped today")" = 1 ] && [ "$(cat "$T/st/l2-capped-day")" = "$(date +%F)" ]'
+rm -f "$T/l1.ran"; n0=$(grep -c . "$LOG")
+F_PENDING="$(printf '#67\n#66\n#31')" sh "$D/run-secretary.sh"
+check "C4 not capped: loops run; exit 3 not logged, exit 1 is (#461)" '[ "$(cat "$T/l1.ran")" = "$(printf "#67\n#66\n#31")" ] && ! tail -n +$((n0+1)) "$LOG" | grep -q "#67" && tail -n +$((n0+1)) "$LOG" | grep -q "L2 #66: L2 failed"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
