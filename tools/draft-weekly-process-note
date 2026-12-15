@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Draft the weekly process note (more-workers plan, step 8, #479).
+
+Read-only: prints a short markdown draft to stdout. It posts nothing;
+the manager fills in the last line and posts it via secretary.
+
+Last WEEK_DAYS (7) days, per worker: cards done (merged PRs), median
+and max minutes per card; per PR the review minutes (PR opened ->
+merged, from gh); weekly usage % start -> end per reset period
+(usage-limits.csv, col 4 = reset epoch).
+
+Card minutes (routes.db keeps only current rows, so it is not used):
+STATE_DIR/routes/N.prompt mtime (run start) to the PR's createdAt;
+if that file is gone, "duration_ms" of the last result line of
+routes/N.out (worker active time). The output line says which. Missing or bad data
+gives a "- no data: X" line, never a crash.
+
+Env: STATE_DIR (default ~/.local/state/claude-setup), ROUTES_DIR,
+USAGE_CSV, REPO (default PUBLIC_REPO= in board.env), WEEK_DAYS,
+NOTE_PRS_CMD (default: gh pr list ... -R), NOW (epoch, for tests).
+"""
+import datetime
+import json
+import os
+import re
+import shlex
+import statistics
+import subprocess
+import sys
+import time
+
+
+def env(k, d=""):
+    return os.environ.get(k) or d
+
+
+def state_dir():
+    return env("STATE_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup"))
+
+
+def public_repo():
+    p = env("BOARD_CONFIG",
+            os.path.expanduser("~/.config/claude-setup/board.env"))
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def epoch(s):
+    return datetime.datetime.fromisoformat(
+        s.replace("Z", "+00:00")).timestamp()
+
+
+def merged_prs(repo, since, runner=subprocess.run):
+    """[(worker, card, opened, merged, pr)] for PRs merged since; None if gh
+    fails. Rows with an odd branch or bad times are skipped."""
+    cmd = shlex.split(env("NOTE_PRS_CMD") or
+                      "gh pr list --state merged --limit 200 --json "
+                      "number,createdAt,mergedAt,headRefName -R")
+    try:
+        r = runner(cmd + [repo], capture_output=True, text=True,
+                   timeout=60, stdin=subprocess.DEVNULL)
+        rows = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not isinstance(rows, list):
+        return None
+    out = []
+    for x in rows:
+        try:
+            m = re.match(r"(claude\d+)/(\d+)", x["headRefName"])
+            a, b = epoch(x["createdAt"]), epoch(x["mergedAt"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if m and b >= since:
+            out.append((m.group(1), int(m.group(2)), a, b,
+                        x.get("number")))
+    return out
+
+
+def card_minutes(rdir, card, opened):
+    """(minutes, source) for a card, or None. Source "run start" =
+    N.prompt mtime to PR opened; "active time" = duration_ms in the
+    last result line of N.out."""
+    try:
+        t = os.path.getmtime(os.path.join(rdir, f"{card}.prompt"))
+        if t <= opened:
+            return mins(opened - t), "run start"
+    except OSError:
+        pass
+    try:
+        lines = open(os.path.join(rdir, f"{card}.out"),
+                     encoding="utf-8", errors="replace").read().splitlines()
+        last = [x for x in lines if x.strip()][-1]
+        return mins(float(json.loads(last)["duration_ms"]) / 1000), \
+            "active time"
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        pass
+    return None
+
+
+def usage_periods(path, since, now):
+    """[(first %, last %, reset epoch or 0)] per reset period, oldest
+    first; None if no usable rows. CSV rows: epoch,5h %,weekly %,
+    resets_at."""
+    try:
+        rows = open(path, encoding="utf-8").read().split()
+    except OSError:
+        return None
+    per = {}
+    for r in rows:
+        p = r.split(",")
+        try:
+            t, wk = int(p[0]), float(p[2])
+        except (ValueError, IndexError):
+            continue
+        if t < since or t > now:
+            continue
+        try:
+            rs = int(float(p[3]))
+        except (ValueError, IndexError):
+            rs = 0
+        a = per.setdefault(rs, [t, wk, wk])
+        a[2] = wk
+    out = sorted(per.items(), key=lambda kv: kv[1][0])
+    return [(v[1], v[2], k) for k, v in out] or None
+
+
+def mins(sec):
+    return max(0, round(sec / 60))
+
+
+def draft(now):
+    days = int(env("WEEK_DAYS", "7") or 7)
+    since = now - days * 86400
+    st = state_dir()
+    out = [f"## Weekly process note ({days} days)", ""]
+    repo = env("REPO", public_repo())
+    prs = merged_prs(repo, since, subprocess.run) if repo else None
+    rdir = env("ROUTES_DIR", os.path.join(st, "routes"))
+    if prs is None:
+        out.append("- no data: merged PRs (no repo or gh failed)")
+    if prs is not None:
+        by = {}
+        for w, card, a, b, _n in prs:
+            by.setdefault(w, []).append((card, a, b))
+        for w in sorted(by):
+            got = [card_minutes(rdir, c, a) for c, a, b in by[w]]
+            got = [g for g in got if g]
+            ms = [g[0] for g in got]
+            src = sorted({g[1] for g in got})
+            txt = f"- {w}: {len(by[w])} cards done"
+            if ms:
+                txt += (f", median {round(statistics.median(ms))} min,"
+                        f" max {max(ms)} min"
+                        f" ({', '.join(src)})")
+            else:
+                txt += ", no minutes data"
+            out.append(txt)
+        if not by:
+            out.append("- no data: no merged worker PRs")
+        rv = sorted(mins(b - a) for _, _, a, b, _n in prs)
+        if rv:
+            out.append(f"- review: {len(rv)} PRs, median "
+                       f"{round(statistics.median(rv))} min open to "
+                       f"merge, max {rv[-1]} min")
+            slow = sorted(prs, key=lambda x: x[2] - x[3])[:3]
+            for w, card, a, b, n in slow:  # the 3 slowest
+                pr = f"PR {n}" if n else "PR ?"
+                out.append(f"  - card #{card} ({pr}) {w} "
+                           f"{mins(b - a)} min")
+    u = usage_periods(env("USAGE_CSV",
+                          os.path.join(st, "usage-limits.csv")),
+                      since, now)
+    if u is None:
+        out.append("- no data: weekly usage (no usable csv rows)")
+    else:
+        for a, z, rs in u:
+            if len(u) > 1 and rs:
+                d = datetime.datetime.fromtimestamp(
+                    rs, datetime.timezone.utc).strftime("%Y-%m-%d")
+                tag = f" (period reset on {d})"
+            else:
+                tag = ""
+            out.append(f"- weekly usage: {a:g}% -> {z:g}%{tag}")
+    out += ["", "One change to try: TODO"]
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    print(draft(int(env("NOW") or time.time())))
