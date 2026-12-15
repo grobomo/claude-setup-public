@@ -630,6 +630,18 @@ printf '%s,2.0,86.0,9\n%s,31.0,41.0,9\n' $((now-9000)) "$now" > "$UC"
 check "US1 usage: last row, rounded (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 41% week\"}" ]'
 printf '%s,31.4,,9\n' $((now-7300)) > "$UC"
 check "US2 usage: empty value ?, age shown when old (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / ? week (2h ago)\"}" ]'
+# #447: weekday of the weekly reset (4th column) after "week"
+r=$((now+200000)); rd=$(TZ=America/Chicago LC_ALL=C date -d @$r +%a)
+printf '%s,31.0,68.0,%s\n' "$now" "$r" > "$UC"
+check "US5 usage: week -> reset weekday (#447)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 68% week -> $rd\"}" ]'
+printf '%s,31.0,68.0,%s\n' "$now" "$r" | cut -d, -f1-3 > "$UC"
+check "US6 usage: no reset column -> no day (#447)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"31% 5hr / 68% week\"}" ]'
+# 1765756800 = Mon 00:00 UTC = Sun 18:00 Chicago. TZ=UTC makes
+# a server-local-zone bug show Mon.
+out=$(TZ=UTC python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+print(m.reset_day('0', ['1765756800']))" "$S" 2>&1)
+check "US7 reset day is Chicago, not server zone (#447)" '[ "$out" = " -> Sun" ]'
 rm -f "$UC"
 check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
 check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<a id=\"usage\" href=\"stats\"></a><div id=\"stopslot\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
