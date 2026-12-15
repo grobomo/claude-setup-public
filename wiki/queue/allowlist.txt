@@ -1,0 +1,6 @@
+# Steps tools/approval-queue may put in a gsu batch (#454).
+# One exact path per line: fixed, root-owned scripts only (decision
+# 0013). Changing this file is a protected, manager-reviewed change.
+# claude-reboot is left out on purpose: it would end the batch.
+/usr/local/sbin/claude-apply-updates
+/usr/local/sbin/claude-scan-cis

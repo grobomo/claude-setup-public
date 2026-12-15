@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""approval-queue: one gsu run for every card waiting on a sudo step
+(#454, phases 3+5 of wiki/plans/450-pending-approval-queue.md).
+
+  approval-queue plan [N ...]          print ONE gsu plan for the cards
+  approval-queue hash PLAN             sha256 of the plan file
+  approval-queue verify PLAN HASH      exit 1 if the plan changed since the ask
+  approval-queue ask PLAN              the text of the single ask (stdout)
+  approval-queue post PLAN ISSUE       post that ask on the "Approval queue" issue
+  approval-queue audit PLAN RUNLOG     one result per card: ok | FAILED |
+                                       unknown (stopped inside) | not run
+  approval-queue after PLAN RUNLOG     ok cards back to Queued; failed cards
+                                       get the failing output (board, secretary)
+  approval-queue count [N ...]         how many cards the next plan would hold
+
+Cards: numbers on the command line, or "#N ..." lines on stdin (the
+output of `tools/board list "Pending approval"`).
+
+Trust rules (review findings of the plan):
+- The steps of card N come ONLY from wiki/queue/N.steps in git ref REF
+  (default origin/main), put there by a manager-reviewed PR. A comment,
+  title or body on the card is never read for steps: workers and the
+  manager share one GitHub login, so text on a card proves nothing.
+- A step is "PATH ARG..." where PATH is a line of wiki/queue/allowlist.txt
+  (same ref) and every ARG is plain (letters, digits, . _ / = : @ , + -).
+  No quotes, $, ;, |, &, <, >, backticks. gsu-run-private is not a
+  step kind here: a batch never hides output.
+- At most MAX_CARDS (5) cards per plan, lowest number first; the rest
+  wait for the next batch. A card with no steps file is refused (exit 1)
+  and nothing is written.
+- The ask carries the sha256 of the plan file; `verify` refuses a plan
+  that changed, and the ask lists the cards of THAT plan only, so a card
+  added later is not run.
+
+Plan shape (gsu v6 gates, one per card):
+  ## #249 TITLE
+  $ gsu-check STEP1 && STEP2
+  $ gsu-if-ok echo QUEUE-RESULT 249 ok
+  $ gsu-if-fail echo QUEUE-RESULT 249 FAILED
+A failing check is not a failing run in gsu, so the next card still runs;
+inside a card the && stops at its first failing step.
+
+Env: REF (origin/main), REPO_DIR (this tool's repo), BOARD_CMD
+(tools/board), SECRETARY_CMD (tools/secretary).
+"""
+import hashlib
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO_DIR = os.environ.get("REPO_DIR") or os.path.join(HERE, "..")
+REF = os.environ.get("REF", "origin/main")
+BOARD = os.environ.get("BOARD_CMD", os.path.join(HERE, "board"))
+SECRETARY = os.environ.get("SECRETARY_CMD", os.path.join(HERE, "secretary"))
+MAX_CARDS = 5
+PLAIN = re.compile(r"[A-Za-z0-9._/=:@,+-]+")
+RESULT = "QUEUE-RESULT"
+
+
+def die(msg, code=1):
+    print(f"approval-queue: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def from_ref(path):
+    """Text of PATH in git ref REF, or None."""
+    p = subprocess.run(["git", "-C", REPO_DIR, "show", f"{REF}:{path}"],
+                       capture_output=True, text=True)
+    return p.stdout if p.returncode == 0 else None
+
+
+def allowlist():
+    t = from_ref("wiki/queue/allowlist.txt")
+    if t is None:
+        die(f"no wiki/queue/allowlist.txt in {REF}: nothing is allowed")
+    return {x.strip() for x in t.splitlines()
+            if x.strip() and not x.startswith("#")}
+
+
+def read_steps(n, allowed):
+    """(title, [step, ...]) for card n, or die with the reason."""
+    t = from_ref(f"wiki/queue/{n}.steps")
+    if t is None:
+        die(f"card #{n} has no wiki/queue/{n}.steps on {REF}: refused")
+    if not t.isascii():
+        die(f"#{n}.steps: ASCII only")
+    lines = [x.rstrip() for x in t.splitlines()]
+    title = ""
+    if lines and lines[0].startswith("# "):
+        title = lines.pop(0)[2:].strip()
+    steps = [x for x in lines if x.strip() and not x.startswith("#")]
+    if not steps:
+        die(f"card #{n} has no steps: refused")
+    for s in steps:
+        words = s.split(" ")
+        if words[0] not in allowed:
+            die(f"#{n}: step not on the allowlist: {s}")
+        if any(not PLAIN.fullmatch(w) for w in words):
+            die(f"#{n}: only plain words in a step: {s}")
+    return re.sub(r"[^A-Za-z0-9 ._,:-]", "", title) or "(no title)", steps
+
+
+def card_numbers(args):
+    nums = [a.lstrip("#") for a in args]
+    if not args and not sys.stdin.isatty():
+        nums = re.findall(r"^\s*#?(\d+)\b", sys.stdin.read(), re.M)
+    if not all(x.isdigit() for x in nums):
+        die("cards are numbers: N or #N", 2)
+    return sorted({int(x) for x in nums})
+
+
+def build_plan(cards):
+    if not cards:
+        die("no cards: no plan")
+    allowed = allowlist()
+    cards = cards[:MAX_CARDS]
+    out = [f"# Approval queue: {len(cards)} card(s) (#450)",
+           "Why: one gsu run for every card waiting on a root step.",
+           "Steps come only from wiki/queue/N.steps on main. Each card",
+           "is one gate: a failing card does not stop the others.", ""]
+    for n in cards:
+        title, steps = read_steps(n, allowed)
+        out += [f"## #{n} {title}",
+                "$ gsu-check " + " && ".join(steps),
+                f"$ gsu-if-ok echo {RESULT} {n} ok",
+                f"$ gsu-if-fail echo {RESULT} {n} FAILED", ""]
+    return "\n".join(out)
+
+
+def read(path):
+    try:
+        return open(path, encoding="ascii").read()
+    except (OSError, UnicodeDecodeError) as e:
+        die(f"cannot read {path}: {e}")
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+def plan_cards(text):
+    return [int(x) for x in re.findall(r"^## #(\d+) ", text, re.M)]
+
+
+def titles(text):
+    return dict((int(n), t) for n, t in
+                re.findall(r"^## #(\d+) (.*)$", text, re.M))
+
+
+def results(plan, runlog):
+    """{card: ok|FAILED|unknown|not run}. A result counts only as gsu's own
+    step header ("== step N (gsu-if-ok): echo QUEUE-RESULT N ok") that
+    is followed by "== step N exit 0": step output cannot forge it."""
+    log = read(runlog)
+    started = check_blocks(plan, log)
+    res = {}
+    for n in plan_cards(plan):
+        # a gate that started but left no result = gsu was stopped
+        # (cancel, time limit) between the steps and its result line
+        res[n] = "unknown" if n in started else "not run"
+        for kind, word in (("gsu-if-ok", "ok"), ("gsu-if-fail", "FAILED")):
+            rx = (rf"^== step (\d+) \({kind}\): echo {RESULT} {n} {word}\n"
+                  rf"(?:.*\n)*?== step \1 exit 0\b")
+            if re.search(rx, log, re.M):
+                res[n] = word
+    return res
+
+
+def check_blocks(plan, log):
+    """{card: output text of its gsu-check step}. gsu numbers steps in
+    order, skipping gsu-limit lines: card k's check is the k-th check."""
+    cards = plan_cards(plan)
+    out = {}
+    pos = 0
+    for n in cards:
+        m = re.compile(r"^== step (\d+) \(gsu-check\): .*$", re.M).search(log, pos)
+        if not m:
+            break
+        e = re.compile(rf"^== step {m.group(1)} exit .*$", re.M).search(log, m.end())
+        end = e.end() if e else len(log)
+        out[n] = log[m.end():end].strip("\n")
+        pos = end
+    return out
+
+
+def run(cmd, *args):
+    if not cmd:
+        return 0
+    return subprocess.run([cmd, *args], capture_output=True, text=True).returncode
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if a else 2
+    cmd, rest = a[0], a[1:]
+    if cmd == "plan":
+        sys.stdout.write(build_plan(card_numbers(rest)))
+    elif cmd == "count":
+        print(min(len(card_numbers(rest)), MAX_CARDS))
+    elif cmd == "hash" and len(rest) == 1:
+        print(sha(read(rest[0])))
+    elif cmd == "verify" and len(rest) == 2:
+        if sha(read(rest[0])) != rest[1]:
+            die("the plan changed since the ask: refused (stale hash)")
+        print("plan matches the ask")
+    elif cmd in ("ask", "post"):
+        plan = read(rest[0]) if rest else die("usage: ask PLAN", 2)
+        cards = plan_cards(plan)
+        if not cards:
+            die("empty queue: no ask")
+        t = titles(plan)
+        body = [f"[L4 claude] Approval queue: gsu, {len(cards)} card(s). "
+                "One gsu run does all of them. Each card is one gate; "
+                "a failing card does not stop the others.", "",
+                "```text"]
+        body += [f"#{n} {t[n]}"[:38] for n in cards]
+        body += ["```", "", f"Plan sha256 (check it matches): {sha(plan)[:16]}",
+                 "Then type gsu on the server and read the steps.",
+                 "<!-- ask: gsu done|hold -->"]
+        text = "\n".join(body) + "\n"
+        if cmd == "ask":
+            sys.stdout.write(text)
+        else:
+            if len(rest) != 2 or not rest[1].lstrip("#").isdigit():
+                die("usage: post PLAN ISSUE", 2)
+            tmp = rest[0] + ".ask"
+            open(tmp, "w").write(text)
+            rc = run(SECRETARY, "say", "--as", "claude", f"#{rest[1].lstrip('#')}", "-F", tmp)
+            os.unlink(tmp)
+            return rc
+    elif cmd == "audit" and len(rest) == 2:
+        plan = read(rest[0])
+        t = titles(plan)
+        for n, r in results(plan, rest[1]).items():
+            print(f"#{n} {r}  {t[n]}")
+    elif cmd == "after" and len(rest) == 2:
+        plan, log = read(rest[0]), read(rest[1])
+        blocks = check_blocks(plan, log)
+        for n, r in results(plan, rest[1]).items():
+            if r == "ok":
+                run(BOARD, "move", str(n), "Queued")
+                run(SECRETARY, "say", "--no-ask", f"#{n}",
+                    "gsu batch: your steps passed. Back to you.")
+            elif r == "FAILED":
+                tail = "\n".join(blocks.get(n, "").splitlines()[-15:])
+                run(SECRETARY, "say", "--no-ask", f"#{n}",
+                    "gsu batch: a step failed. Still in Pending approval.\n\n"
+                    f"```text\n{tail}\n```")
+            else:
+                run(SECRETARY, "say", "--no-ask", f"#{n}",
+                    f"gsu batch: {r} (the run was stopped). Check the "
+                    "audit before trying again. Still in Pending approval.")
+            print(f"#{n} {r}")
+    else:
+        die("usage: approval-queue plan|hash|verify|ask|post|audit|after|count", 2)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

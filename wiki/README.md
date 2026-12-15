@@ -72,6 +72,7 @@ How the setup works today, in five points:
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
 - [Log a server change (changelog repo, one file per row)](howto/log-server-changes.md) (#294)
 - [Apply queued fleet requests with one run](howto/apply-pending-approvals.md) (#453)
+- [gsu approval queue: one plan for all cards](howto/approval-queue-gsu.md) (#454)
 
 Decisions
 
