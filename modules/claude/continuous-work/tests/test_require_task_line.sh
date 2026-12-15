@@ -32,6 +32,7 @@ bash_ 0 'git status && git log --oneline -3'
 bash_ 0 'git -C /r log -1'
 bash_ 2 'tools/doing "#5 x"; rm -rf /tmp/y'
 bash_ 2 'tools/board cards-json | python3 -c "x"'
+bash_ 0 'tools/secretary next 2>&1 | head -30'
 bash_ 2 'echo "tools/doing x"'
 # empty task line (tools/doing "")
 echo '{"time":1,"task":""}' >"$T/status/mgr.task"

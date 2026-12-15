@@ -6,7 +6,7 @@ NotebookEdit or Agent, the task line (tools/doing, written to
 STATE_DIR/status/NAME.task by record-claude-status.py) must be set.
 With no task line, only the commands that pick or read a card run:
 tools/doing, tools/board, tools/secretary, gh issue view/list,
-git status/log.
+git status/log (and head, tail, grep as pipe filters).
 
 Skipped: headless `claude -p` runs (keep-working-on-stop.py
 headless()). Workers do not run install-continuous-work.sh, so they
@@ -31,7 +31,8 @@ MSG = ('#571: no task line. Set a card first: tools/doing "#N phrase" '
 ALLOWED = re.compile(
     r"^(?:\S*/)?(?:tools/(?:doing|board|secretary)(?:\s|$)"
     r"|gh\s+issue\s+(?:view|list)(?:\s|$)"
-    r"|git\s+(?:-C\s+\S+\s+)?(?:status|log)(?:\s|$))")
+    r"|git\s+(?:-C\s+\S+\s+)?(?:status|log)(?:\s|$)"
+    r"|(?:head|tail|grep)(?:\s|$))")  # read-only pipe filters
 SEGMENT = re.compile(r"&&|\|\||[;|\n]")
 CD = re.compile(r"^cd(?:\s|$)")
 
