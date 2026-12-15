@@ -56,7 +56,18 @@ chk "A3 5 min old: quiet" '[ -z "$OUT" ]'
 reset; echo '{bad' >"$STATE_DIR/router-heartbeat.json"; run
 chk "A4 corrupt heartbeat: ROUTER DEAD" 'has "ROUTER DEAD"'
 reset; ROUTE_ENABLED=0 run
-chk "A5 router off: quiet" '[ -z "$OUT" ]'
+chk "A5 router off: check quiet" '[ -z "$OUT" ]'
+reset; ROUTE_ENABLED=0 run show
+chk "A5b router off: show says ROUTER OFF" 'has "ROUTER OFF"'
+EF=$T/wake.env
+reset; echo "ROUTE_ENABLED=1" >"$EF"; hb busy "" 0
+OUT=$(env -u ROUTE_ENABLED ALARM_ENV_FILE=$EF ALARM_NOW=$NOW python3 "$S" show 2>&1)
+chk "A5c env file ROUTE_ENABLED=1, none in env: on, quiet" '[ -z "$OUT" ]'
+echo "ROUTE_ENABLED=0" >"$EF"
+OUT=$(env -u ROUTE_ENABLED ALARM_ENV_FILE=$EF ALARM_NOW=$NOW python3 "$S" show 2>&1)
+chk "A5d env file ROUTE_ENABLED=0: ROUTER OFF" 'has "ROUTER OFF"'
+OUT=$(env -u ROUTE_ENABLED ALARM_ENV_FILE=$T/none ALARM_NOW=$NOW python3 "$S" show 2>&1)
+chk "A5e no env file, none in env: ROUTER OFF" 'has "ROUTER OFF"'
 reset; : >"$STATE_DIR/STOP-ALL"; run
 chk "A6 STOP-ALL: quiet" '[ -z "$OUT" ]'
 reset; hb limits

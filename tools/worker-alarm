@@ -15,8 +15,12 @@ what already exists and prints one actionable line per problem:
   CRASHED      running row, process gone
   LONG         running longer than LONG_MIN
 
-Silent while the router is off (ROUTE_ENABLED != 1), STOP-ALL
-is set, or usage limits are high: those are on purpose.
+ROUTE_ENABLED is read from the environment, else from
+~/.config/claude-setup/claude-wake.env (ALARM_ENV_FILE), as the
+wake service does (#507). Router off: `check` stays quiet (on
+purpose, must not loop the Stop hook), but `show` prints one
+"ROUTER OFF" line, so the office watchdog never reads silence as
+OK. Silent also while STOP-ALL is set or usage limits are high.
 
 Usage:
   worker-alarm          check: print lines that are due (past
@@ -55,6 +59,28 @@ ACK_MAX = 60
 
 def env(k, d):
     return os.environ.get(k) or d
+
+
+def route_enabled():
+    """ROUTE_ENABLED from the environment, else the wake env file
+    (KEY=VALUE lines; the unit sets it only there). #507"""
+    v = os.environ.get("ROUTE_ENABLED")
+    if v is not None:
+        return v == "1"
+    p = env("ALARM_ENV_FILE", os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+        "claude-setup", "claude-wake.env"))
+    try:
+        with open(p, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return False
+    on = False
+    for ln in lines:  # last assignment wins, as systemd does
+        k, _, val = ln.strip().partition("=")
+        if k.strip() == "ROUTE_ENABLED":
+            on = val.strip().strip("\"'") == "1"
+    return on
 
 
 def st_dir():
@@ -159,8 +185,9 @@ def rows():
 
 def active(now):
     """{key: (threshold_s, line)} for every problem seen now."""
-    if env("ROUTE_ENABLED", "") != "1":
-        return {}
+    if not route_enabled():
+        return {"router:off": (0, "router ROUTER OFF: ROUTE_ENABLED is not 1; "
+                                  "no worker is being fed")}
     if os.path.exists(os.path.join(st_dir(), "STOP-ALL")):
         return {}
     a = {}
@@ -272,6 +299,8 @@ def main(a):
     st["ack"] = {k: v for k, v in st["ack"].items() if v > now}
     repeat = mins("ALARM_REPEAT_MIN", 30)
     for k, e, line in due(now, cur, st, repeat):
+        if k == "router:off" and a == []:
+            continue  # off on purpose: only `show` says so
         if a == ["show"]:
             print(line)
         elif now - e["shown"] >= repeat:
