@@ -92,4 +92,25 @@ out=$(bc $'Report:\n```\nAsks: 415; repeats: 207\nclaude2  busy\na -> b\n```')
 check "L5 bare fence: report/table/diagram pass (#440)" '[ -z "$out" ]'
 out=$(bc $'Run:\n```\ncd ~/x\ngit pull\n```')
 check "L6 bare fence: real commands refused (#440)" '[ "$out" = "cd ~/x|git pull" ]'
+# #428: readers know the manager tag "[L4 claude]"
+rx() { python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import ask_rules as r; print(r.is_claude(sys.argv[2]))' "$ROOT/modules/comms-app" "$1"; }
+out=$(rx "[L4 claude] manager note")
+check "R1 ask_rules is_claude accepts [L4 claude] (#428)" '[ "$out" = True ]'
+out=$(rx "[L5 claude] not a level")
+check "R2 ask_rules is_claude rejects [L5 claude] (#428)" '[ "$out" = False ]'
+out=$(pk '["[L4 claude] shipped, please try it"]')
+check "R3 [L4 claude] as last comment -> test buttons (#428)" '[ "$out" = "test ok tested it, it works|test failed 0/0" ]'
+# comms-app is_claude uses CLAUDE_RX of serve-comms-app.py; read it
+# from the source (the file starts a server, so no import)
+cx() { python3 -I -c '
+import ast, re, sys
+t = ast.parse(open(sys.argv[1]).read())
+for n in t.body:
+    if isinstance(n, ast.Assign) and n.targets[0].id == "CLAUDE_RX" if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) else False:
+        print(bool(eval(compile(ast.Expression(n.value), "x", "eval"), {"re": re}).match(sys.argv[2])))
+' "$ROOT/modules/comms-app/serve-comms-app.py" "$1"; }
+out=$(cx "[L4 claude] manager note")
+check "R4 comms-app CLAUDE_RX accepts [L4 claude] (#428)" '[ "$out" = True ]'
+out=$(cx "[user1] hi")
+check "R5 comms-app CLAUDE_RX rejects a user tag (#428)" '[ "$out" = False ]'
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
