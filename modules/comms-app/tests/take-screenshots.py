@@ -458,7 +458,7 @@ def shots(page, mode):
     page.click("#upd")
     page.wait_for_selector(".ucard")
     G = page.eval_on_selector_all(".ugrp", "e=>e.map(s=>s.dataset.g)")
-    if G != ["needs-you", "ready-to-test", "shipped", "fyi"]:
+    if G != ["needs-decision", "ready-to-test", "shipped", "fyi"]:
         fail(f"#233 group order {G}")
     if page.is_visible("#list"):
         fail("#233 list still shown under updates")
@@ -498,7 +498,7 @@ def shots(page, mode):
     page.click("#upd"); page.wait_for_selector(".ucard")
     if page.locator(C % 1).count():
         fail("#233 cleared card came back after reload")
-    page.click('.ugrp[data-g="needs-you"] .uclr')
+    page.click('.ugrp[data-g="needs-decision"] .uclr')
     if page.inner_text("#utxt") != "2 cleared" or page.is_visible(C % 2):
         fail("#233 Clear all did not hide its group")
     page.click("#uundo")

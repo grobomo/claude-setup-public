@@ -82,6 +82,7 @@ t "2 2 cards -> issue created, ONE comment" '[ "$(n_comments)" = 1 ] && [ "$(gre
 body=$(last); : "$body"
 t "3 counts gsu: 1, deploy: 1, you: 0" '[[ $body == *"gsu: 1, deploy: 1, you: 0"* ]]'
 t "4 lists both cards tagged, run link, ask marker" '[[ $body == *"#10 gsu: TOTP install"* ]] && [[ $body == *"#20 deploy: Deploy"* ]] && [[ $body == *$'"'"'Run:\nhttps://example.invalid/run/1'"'"'* ]] && [[ $body == *"<!-- ask: gsu done|hold -->"* ]]'
+t "4b ask carries the approval kind marker, before the ask (#582)" '[[ $body == *"<!-- ask-kind: approval -->"*"<!-- ask: gsu done|hold -->"* ]]'
 t "5 card list lines at most 38 cols" '! sed -n "/^\`\`\`text/,/^\`\`\`$/p" <<<"$body" | awk "length>38" | grep -q .'
 
 out=$($Q queue-ask --run https://example.invalid/run/1 2>&1)
