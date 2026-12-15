@@ -8,7 +8,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 export STATE_DIR=$T/state CLAUDE_STATUS_NAME=tester
 export CALLS=$T/calls
-printf '#!/bin/sh\necho "$*" >> "$CALLS"\n[ "$1" = ensure ] && echo 77\nexit 0\n' > "$T/board"
+printf '#!/bin/sh\necho "$*" >> "$CALLS"\n[ "$1" = ensure ] && echo 77\n[ "$1" = is-open ] && [ "$2" = 404 ] && exit 1\n[ "$1" = is-open ] && [ "$2" = 503 ] && exit 3\nexit 0\n' > "$T/board"
 chmod +x "$T/board"
 export BOARD_CMD=$T/board
 pass=0; fail=0
@@ -25,17 +25,25 @@ check "3 -x exits 2, no side effects" '[ $rc -eq 2 ] && [[ "$out" == *"unknown o
 run "--help me"
 check "4 option-like first arg with text is refused" '[ $rc -eq 2 ] && nocall'
 run "#5 work"
-check "5 numbered line works, syncs board" '[ $rc -eq 0 ] && [ "$(cat "$CALLS")" = "sync-now" ] && grep -rq "#5 work" "$STATE_DIR"'
+check "5 numbered line works, syncs board" '[ $rc -eq 0 ] && [ "$(printf "%s," $(cat "$CALLS"))" = "is-open,5,sync-now," ] && grep -rq "#5 work" "$STATE_DIR"'
 run "Self-review"
 check "6 no number still goes to ensure (#417)" '[ $rc -eq 0 ] && grep -q "^ensure Self-review" "$CALLS"'
 run "P0 #450: gsu ask waits"
-check "8 #568 one #N mid-line: that card, no ensure" '[ $rc -eq 0 ] && [ "$(cat "$CALLS")" = "sync-now" ] && grep -rq "#450 P0 #450: gsu ask waits" "$STATE_DIR"'
+check "8 #568 one #N mid-line: that card, no ensure" '[ $rc -eq 0 ] && [ "$(tail -1 "$CALLS")" = "sync-now" ] && ! grep -q ensure "$CALLS" && grep -rq "#450 P0 #450: gsu ask waits" "$STATE_DIR"'
 run "Fix #12 again (#12)"
-check "9 #568 same #N twice counts as one" '[ "$(cat "$CALLS")" = "sync-now" ] && grep -rq "#12 Fix #12" "$STATE_DIR"'
+check "9 #568 same #N twice counts as one" '[ "$(tail -1 "$CALLS")" = "sync-now" ] && ! grep -q ensure "$CALLS" && grep -rq "#12 Fix #12" "$STATE_DIR"'
 run "Compare #3 and #4"
 check "10 #568 two different numbers: ensure as before" '[ $rc -eq 0 ] && grep -q "^ensure Compare #3 and #4" "$CALLS" && grep -rq "#77 Compare" "$STATE_DIR"'
 BOARD_CMD='' run "P0 #450: no board"
 check "11 #568 no board: number still used" '[ $rc -eq 0 ] && grep -rq "#450 P0 #450: no board" "$STATE_DIR"'
+run "#404 made-up card"
+check "12 #613 number not an open issue: refused, no status" '[ $rc -eq 1 ] && [[ "$out" == *"not an open card"* ]] && [ ! -e "$STATE_DIR" ] && ! grep -q sync-now "$CALLS"'
+run "P0 #404: mid-line too"
+check "13 #613 mid-line number checked too" '[ $rc -eq 1 ] && [ ! -e "$STATE_DIR" ]'
+run "#503 gh down"
+check "14 #613 gh failed: warn, line still set" '[ $rc -eq 0 ] && [[ "$out" == *"could not check"* ]] && grep -rq "#503 gh down" "$STATE_DIR"'
+run "Self-review"
+check "15 #613 ensure card is checked too" '[ $rc -eq 0 ] && grep -q "^is-open 77" "$CALLS"'
 run ""
 check "7 empty clears" '[ $rc -eq 0 ]'
 echo "$pass passed, $fail failed"

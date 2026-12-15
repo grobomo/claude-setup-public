@@ -14,6 +14,9 @@
 # #568: no leading #N but exactly one #N later ("P0 #450:
 # x")? That is the card: the line becomes "#450 P0 #450:
 # x", no ensure (a new card per rewording made twins).
+# #613: the #N must be an open issue in REPO (board
+# is-open): a made-up or closed number is refused
+# (exit 1, task line unchanged). gh down: warn, go on.
 # #487: -h/--help prints this header; any other
 # argument starting with "-" is an error (exit 2).
 # Neither writes the status or calls the board.
@@ -34,6 +37,18 @@ case $T in
      [ "$(printf '%s\n' "$N" | wc -l)" = 1 ] && N=${N#"#"} || N=
      [ -n "$N" ] || N=$([ -n "$B" ] && "$B" ensure "$T")
      case $N in *[!0-9]*|"") ;; *) T="#$N $T" ;; esac ;;
+esac
+case $T in "#"[0-9]*)
+  N=${T#"#"}; N=${N%%[!0-9]*}
+  if [ -n "$B" ]; then
+    "$B" is-open "$N"; r=$?
+    case $r in
+      0) ;;
+      3) echo "doing: could not check #$N; going on" >&2 ;;
+      *) echo "doing: #$N is not an open card; open one first (board add Now \"TITLE\" BODY) or omit #N" >&2
+         exit 1 ;;
+    esac
+  fi ;;
 esac
 python3 -I "$D/$M/record-claude-status.py" --task "$T" || exit
 [ -n "$B" ] || exit 0
