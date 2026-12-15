@@ -51,7 +51,7 @@ Status: reviewed 2026-12-12 (fresh subagent, 12 findings folded in). 2026-12-13:
    - My status shows only these kinds: `review` (worker PRs), `process` (process fixes, weekly note), `gate` (sudo, secrets, publishing, user decisions, ship, incidents), `triage` (labelling cards).
    - Every Queued card is triaged: `worker-ok`, or gate (mine), or Waiting on user. No ownerless cards.
    - A worker's DECISION or failed card goes back to triage.
-   - Run weekly: `tools/audit-manager-role` (report only; prints FAIL lines or "ok: N cards checked", exit 1 on FAIL; env BOARD, FLAGS). Progress 2026-12-14: script and test done (#482); a timer is a later step.
+   - Run weekly: `tools/audit-manager-role` (report only; prints FAIL lines or "ok: N cards checked", exit 1 on FAIL; env BOARD, FLAGS). Progress 2026-12-14: script and test done (#482); the weekly timer is the health check `manager-role` (every 168h, alert only, #539).
 8. Weekly process note on #239: tokens and minutes per card per worker, my review minutes per PR, and one change to cut them. Usage guard: routing stops at 80% of the weekly limit, so my review budget stays.
 
 ## Undo
