@@ -38,8 +38,9 @@ Scores the manager, not the workers, on the last 24 h. One line each, "- ok:", "
 - idle: worker minutes in router state `cap` or `start-fails` (free worker, cards it could take). Source: `router-history.jsonl`, one heartbeat line per router run, appended by `wake-idle-claude.sh`. A gap over 5 min between runs counts 5 min.
 - PR wait: hours since the oldest open worker PR (branch `claudeN/...`, N 2-9) was opened (`gh pr list`).
 - item wait: the longest secretary item wait (created, or due for a reminder, until closed or now) that ran into the window.
+- watchdog (#477): office watchdog alarms in the window from `watchdog.log` (written by `office-watchdog/check-office.py`, read only): count, top 3 by check, longest alarm streak. An alarm is one streak of a key, from its first `seen` to `fixed` (or its last `seen`). OVER at 30+ min. A missing or empty log is "- no data: watchdog: no log"; malformed lines are skipped and counted.
 
-Limits (env): `SCORE_IDLE_MIN` 30, `SCORE_PR_HOURS` 4, `SCORE_ITEM_MIN` 60. Starting values; tune them after a week. The reflection run writes it to DATE/scorecard.md (stage 2 reads it too); the post step adds it to the comment and turns each "- OVER:" line into a "Reflection: scorecard: ..." card in Queued (for the manager, no ask).
+Limits (env): `SCORE_IDLE_MIN` 30, `SCORE_PR_HOURS` 4, `SCORE_ITEM_MIN` 60, `SCORE_ALARM_MIN` 30. Starting values; tune them after a week. The reflection run writes it to DATE/scorecard.md (stage 2 reads it too); the post step adds it to the comment and turns each "- OVER:" line into a "Reflection: scorecard: ..." card in Queued (for the manager, no ask).
 
 Known gap: `cap` is counted as idle even when no worker-ok card is queued (the heartbeat does not carry the queue length). The router is a protected path; adding a `queued` count there is a separate change.
 
