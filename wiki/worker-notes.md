@@ -14,3 +14,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-14 mutation checks: fixed /tmp backup name
 - Wrong: `cp file /tmp/x.bak` for a mutation check; the name belonged to another worker, the cp failed and the restore copied their file over mine (lessons 249, 312, 363, 402, 409, 412, 428).
 - Rule: `d=$(mktemp -d)`; back up into `$d`; or restore with `git checkout -- FILE`.
+
+## 2026-12-14 #438, #453: push refused for .github/workflows
+- Wrong: a commit that adds or edits a file under `.github/workflows/` cannot be pushed; worker tokens lack the `workflow` scope, so the card ended in a FLAG with no PR.
+- Rule: keep workflow files out of the commit; put their full YAML in the PR body for the manager to apply (lesson 337).
