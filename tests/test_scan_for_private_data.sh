@@ -75,5 +75,15 @@ reset; echo "host is mybox-77" > "$T/r/docs/a.md"
 out=$(PII_DENYLIST='mybox-77' $S "$T/r/docs/a.md" 2>&1); rc=$?
 check "14 a file path is refused, not a silent pass" '[ $rc -eq 2 ] && [[ "$out" == *"not a directory"* ]]'
 
+reset
+printf 'ok a%svps2.example.com a%sx.test a%sh.example a%sx.invalid a%sh.localhost\n' "$at" "$at" "$at" "$at" "$at" > "$T/r/docs/e.md"
+out=$($S "$T/r" 2>&1); rc=$?
+check "15 email: reserved domains (RFC 2606) and subdomains pass" '[ $rc -eq 0 ]'
+for bad in example.com.evil.io notexample.com gmail.com example.test.io; do
+  reset; echo "x a${at}$bad" > "$T/r/docs/e.md"
+  out=$($S "$T/r" 2>&1); rc=$?
+  check "16 email: $bad still found" '[ $rc -eq 1 ] && [[ "$out" == *": email:"* ]]'
+done
+
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
