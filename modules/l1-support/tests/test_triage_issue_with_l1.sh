@@ -330,7 +330,7 @@ run '#9'
 check "C5 injected commit subject: scan flag shown" '[ $rc = 0 ] && grep -q "Input screen: instructions" "$T/sec.log"'
 echo 'not json' > "$T/commits.json"; run '#9'
 check "C6 garbage reply: triage still posts" '[ $rc = 0 ] && grep -q "^say|" "$T/sec.log"'
-L1_COMMITS_REPO= run '#9'
+L1_COMMITS_REPO='' run '#9'
 check "C7 no repo known: triage still posts" '[ $rc = 0 ] && grep -q "^say|" "$T/sec.log"'
 
 echo "passed $pass, failed $fail"
