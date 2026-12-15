@@ -107,5 +107,36 @@ chk "O10 manager resume: starts claude-work once, STOP-ALL kept" '[ $RC = 0 ] &&
 reset; run --only 'a;b'; R1=$RC; run --only; R2=$RC
 chk "O11 bad --only -> exit 2, nothing done" '[ $R1$R2 = 22 ] && [ -z "$LOG" ] && alive'
 unset MANAGER_NAME
+# #470: remote workers from the roster, fake ssh (no network)
+cat >"$T/ssh" <<'X'
+#!/bin/bash
+h=${1#*@}; echo "ssh $1 $2" >>"$RT/log"
+[ -e "$RT/down.$h" ] && exit 255
+u=${2#stop }; cat "$RT/ssh.$u" 2>/dev/null
+exit "$(cat "$RT/ssh.$u.rc" 2>/dev/null || echo 0)"
+X
+chmod +x "$T/ssh"
+unset ROUTE_REMOTE; export ROUTE_SSH=$T/ssh ROUTE_ROSTER=$T/roster
+printf 'local claude2 3\nexample.com claude5 1\nexample.com claude6 1\nexample.org claude7 1\n' >"$T/roster"
+hosts() { python3 -I -c 'import json,sys;print("|".join(json.load(open(sys.argv[1])).get("hosts",[])))' "$STATE_DIR/stop-all.status"; }
+rclean() { rm -f "$T"/ssh.* "$T"/down.*; }
+reset; rclean; run
+chk "H1 ROUTE_REMOTE unset: no ssh call, no host lines" '[ $RC = 0 ] && [[ $LOG != *ssh* ]] && [ -z "$(hosts)" ] && ! alive'
+reset; rclean; echo 'local claude2 3' >"$T/roster.l"; ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster.l run
+chk "H2 local-only roster: no ssh call, stopped" '[ $RC = 0 ] && [[ $LOG != *ssh* ]] && [ "$(st)" = "stopped cli" ] && ! alive'
+reset; rclean; printf '41 stopped\n' >"$T/ssh.claude5"; printf '42 killed\n43 gone\n' >"$T/ssh.claude6"; ROUTE_REMOTE=1 run --by phone
+chk "H3 remote ok: stop per worker, before the router" '[[ $LOG == "ssh ctl@example.com stop claude5"$'"'\n'"'"ssh ctl@example.com stop claude6"$'"'\n'"'"ssh ctl@example.org stop claude7"$'"'\n'"'"route --stop-all"* ]]'
+chk "H3b one line per host, N counts stopped+killed" '[ "$(hosts)" = "example.com: stopped 2|example.org: stopped 0" ] && [[ $OUT == *"example.com: stopped 2"* ]]'
+chk "H3c all stopped, exit 0, lines in claude-work.log" '[ $RC = 0 ] && [ "$(st)" = "stopped phone" ] && ! alive && grep -q "stop-all: example.org: stopped 0" "$STATE_DIR/claude-work.log"'
+reset; rclean; : >"$T/down.example.com"; printf '9 stopped\n' >"$T/ssh.claude7"; echo 1 >"$T/route.rc"; proc leader bash /x/as-worker claude2 route-5; ROUTE_REMOTE=1 run
+chk "H4 host down: unreachable, other host still stopped" '[ "$(hosts)" = "example.com: unreachable|example.org: stopped 1" ]'
+chk "H4b host down: local workers and session still stopped, exit 1" '[ $RC = 1 ] && [[ $LOG == *"route --stop-all"* ]] && [ ! -e "$T/proc/leader" ] && ! alive && [ "$(st)" = "stopped cli" ]'
+chk "H4c down host: one ssh try per host, not per worker" '[ "$(grep -c "ssh ctl@example.com" "$T/log")" = 1 ]'
+reset; rclean; echo 1 >"$T/route.rc"; ROUTE_REMOTE=1 run
+chk "H5 router fails with every host up: still a failure" '[ $RC = 1 ] && alive && [ "$(st)" = "failed cli" ]'
+reset; rclean; echo 2 >"$T/ssh.claude6.rc"; ROUTE_REMOTE=1 run
+chk "H6 worker-ctl refusal: shown, exit 1, local stopped" '[ $RC = 1 ] && [[ "$(hosts)" == "example.com: stopped 0; claude6 refused (rc 2)|"* ]] && ! alive'
+reset; rclean; MANAGER_NAME=boss ROUTE_REMOTE=1 run --only claude3
+chk "H7 --only: no remote pass" '[ $RC = 0 ] && [[ $LOG == "route --stop-one claude3"* ]] && [[ $LOG != *ssh* ]] && ! grep -q hosts "$STATE_DIR/STOP-ONE/claude3.status"'
 echo "---"; echo "passed $P, failed $F"
 [ $F = 0 ]
