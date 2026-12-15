@@ -1,6 +1,6 @@
 # Protect the guard paths (#285)
 
-Some files hold the guards that keep worker Claudes safe: gsu, scripts that write sudoers, routing and review tools, stop rules, CI. A PR that touches one of them is never self-merged. The user reviews it. Decision: [0053](../decisions/0053-protected-paths-local-check.md).
+Some files hold the guards that keep worker Claudes safe: gsu, scripts that write sudoers, routing and review tools, stop rules, CI. A PR that touches one of them is never self-merged. The manager reviews it (decision 0068). Decision: [0053](../decisions/0053-protected-paths-local-check.md).
 
 ## The list
 
@@ -21,7 +21,7 @@ tools/check-protected-paths <$F
 `--no-renames` lists a moved file as deleted plus added, so moving a guard away is caught too.
 
 - exit 0: no protected path.
-- exit 1: prints `protected: PATH`. Do not self-merge. Start the PR body with "Protected path: needs the user's review".
+- exit 1: prints `protected: PATH`. Do not self-merge. Start the PR body with "Protected path: needs the manager's OK (decision [0068](../decisions/0068-manager-merges-protected-prs.md))".
 - exit 2: bad input or an unreadable list. Do not self-merge.
 
 Check it works: `bash tests/test_check_protected_paths.sh` ends with `fail=0`.

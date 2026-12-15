@@ -28,8 +28,8 @@ R = lambda **k: {602: dict(card=602, worker="claude4", **k)}
 why = app.now_why
 check("review row", why(602, "claude4", [blk("claude4", idle="13:12")],
       R(state="review", pr="https://x/o/r/pull/414", user=False)) == "claude4: PR 414 waiting for review")
-check("review row, protected PR: the user's review", why(602, "claude4", [], R(
-      state="review", pr="https://x/o/r/pull/414", user=True)) == "claude4: PR 414 waiting for the user's review")
+check("review row, protected PR: the manager's OK", why(602, "claude4", [], R(
+      state="review", pr="https://x/o/r/pull/414", user=True)) == "claude4: PR 414 waiting for the manager's OK")
 check("review row beats a busy block", why(602, "claude4", [blk("claude4", "#602 fixing")], R(
       state="review", pr="u/pull/5", user=False)) == "claude4: PR 5 waiting for review")
 check("new route, no task line on the card yet", why(602, "claude4", [blk("claude4", "#9 other")],
@@ -69,7 +69,7 @@ status("claude3", "#603 coding")
 beat([{"card": 602, "worker": "claude4", "state": "review", "pr": "u/pull/414", "user": True}])
 rows = {r["n"]: r for r in app.issue_list()}
 check("issue_list: review card has the reason, colored by its worker",
-      rows[602]["y"] == "claude4: PR 414 waiting for the user's review" and rows[602]["w"] == "claude4")
+      rows[602]["y"] == "claude4: PR 414 waiting for the manager's OK" and rows[602]["w"] == "claude4")
 check("issue_list: running card has no reason", rows[603]["y"] == "" and rows[603]["w"] == "claude3")
 beat([{"card": 602, "worker": "claude4", "state": "review", "pr": "u/pull/414", "user": True}], now - 1000)
 check("stale heartbeat: no reason rows", all(r["y"] == "" for r in app.issue_list()))

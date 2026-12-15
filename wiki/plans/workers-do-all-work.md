@@ -24,7 +24,7 @@ So each worker works the way the manager worked last week: it takes a card, plan
 
 ## Protected paths (review finding 3, 4)
 
-A worker that can self-merge and auto-deploy could change its own guards. So these paths are protected. A PR that touches them is never self-merged: it needs the user's review (CODEOWNERS plus branch protection), and its PR body says so in its first line.
+A worker that can self-merge and auto-deploy could change its own guards. So these paths are protected. A PR that touches them is never self-merged: it needs the manager's OK (decision 0068; CODEOWNERS plus branch protection), and its PR body says so in its first line.
 
 - modules/claude/sudo-window/** (gsu itself), any sudoers or install path that root runs
 - tools/worker_card.py, tools/review-worker-pr, tools/route-*, tools/grade-worker-pr
@@ -69,7 +69,7 @@ No worker equivalent yet, so these keep running as claude and L4 owns them: the 
 ## Risks and guards
 
 - A bad merge breaks the live tree: step 4c has health checks plus rollback of the git tree, and every merge needs green CI.
-- A worker changes its own guards: protected paths (step 2) need the user's review.
+- A worker changes its own guards: protected paths (step 2) need the manager's OK (decision 0068).
 - Two workers edit the same files: rebase before merge; conflicts on append-only files go away with #278 (one file per lesson).
 - A worker gsu plan does harm: the user reads and approves every plan (unchanged), the audit compares what ran with the plan, and L4 reads every audit.
 - Secrets: each worker gets its own scoped tokens in its own ~/.config (mode 600); nothing is shared with L4's. The private wiki stays L4-only.
