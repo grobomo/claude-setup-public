@@ -11,6 +11,14 @@
 # #417: no #N ("Self-review")? board ensure finds or
 # opens the card with that title, and the line becomes
 # "#N Self-review": no work without a Now card.
+# #487: -h/--help prints this header; any other
+# argument starting with "-" is an error (exit 2).
+# Neither writes the status or calls the board.
+case ${1-} in
+  -h|--help) sed -n '2,/^D=/p' "$0" | sed '$d;s/^# \{0,1\}//'
+             exit 0 ;;
+  -*) echo "doing: unknown option: $1" >&2; exit 2 ;;
+esac
 D=$(cd "$(dirname "$0")/.." && pwd)
 M=modules/claude/continuous-work
 [ $# -gt 0 ] || { echo "usage: doing \"#N phrase\"" >&2; exit 2; }
