@@ -6,6 +6,9 @@ Cards are issues in REPO; the column is the Project's Status field.
   board add STATUS "TITLE" [BODY] [--label L]...
                                     new card (Done also closes it);
                                     #224: extra labels (must exist), e.g. P1
+  board is-open N                   #613: exit 0 if #N is an open issue
+                                    in REPO, 1 if closed or missing,
+                                    3 if gh failed (tools/doing gate)
   board ensure "TITLE"              #417: print the number of the open card
                                     titled exactly TITLE; none: add it to
                                     Queued first (tools/doing: a task line
@@ -180,6 +183,30 @@ def gh(*args, parse=False):
     if r.returncode != 0:
         die(f"gh {' '.join(args[:3])} failed: {(r.stderr or r.stdout).strip()[:200]}")
     return json.loads(r.stdout) if parse else r.stdout.strip()
+
+
+def is_open(repo, n):
+    """#613: 0 open issue, 1 closed or no such issue, 3 gh failed.
+    A task line must name a real open card: no work without one."""
+    try:
+        r = subprocess.run([GH, "issue", "view", n, "-R", repo, "--json",
+                            "state", "-q", ".state"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"board: gh failed: {e}", file=sys.stderr)
+        return 3
+    if r.returncode == 0:
+        st = r.stdout.strip()
+        if st == "OPEN":
+            return 0
+        print(f"board: #{n} is {st.lower() or 'unknown'}", file=sys.stderr)
+        return 1
+    err = (r.stderr or r.stdout).strip()
+    if "Could not resolve" in err or "not found" in err.lower():
+        print(f"board: #{n} is not an issue in {repo}", file=sys.stderr)
+        return 1
+    print(f"board: gh failed: {err[:200]}", file=sys.stderr)
+    return 3
 
 
 TEST_ASK = "<!-- ask: ok|problem -->"  # #396: buttons under How to test
@@ -1106,6 +1133,8 @@ def main(a):
         except ValueError as e:
             die(str(e), 2)
         return 0
+    if cmd == "is-open" and len(a) == 2 and a[1].lstrip("#").isdigit():
+        return is_open(conf()["REPO"], a[1].lstrip("#"))
     b = Board()
     if cmd == "now" and len(a) == 2:
         b.now(a[1])

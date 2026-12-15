@@ -6,9 +6,9 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export STATE_DIR="$T" CLAUDE_STATUS_NAME=c1
 # fake board: never touch the live board (#132 RCA)
 BL=$T/board.log
-# #417: ensure answers card 42 (FB_DOWN=1: board down)
+# #417: ensure answers card 42 (FB_DOWN=1: board down) (#613: is-open = 0, unlogged)
 # shellcheck disable=SC2016  # the fake expands its own args
-printf '#!/bin/sh\n[ -z "$FB_DOWN" ] || exit 1\necho "$*" >> "%s"\n[ "$1" != ensure ] || echo 42\n' "$BL" > "$T/fb"
+printf '#!/bin/sh\n[ "$1" != is-open ] || exit 0\n[ -z "$FB_DOWN" ] || exit 1\necho "$*" >> "%s"\n[ "$1" != ensure ] || echo 42\n' "$BL" > "$T/fb"
 chmod 700 "$T/fb"; export BOARD_CMD="$T/fb"
 F=$T/status/c1.json
 pass=0 fail=0
@@ -75,7 +75,8 @@ FB_DOWN=1 "$D" "no issue" 2>/dev/null && bad "board down: no #N accepted" || ok
 "$D" "" && : > "$BL"
 BOARD_CMD="" "$D" "#139 x" && ok || bad "empty board"
 [ ! -s "$BL" ] && ok || bad "empty board called"
-printf '#!/bin/sh\nexit 1\n' > "$T/fb2"; chmod 700 "$T/fb2"
+# shellcheck disable=SC2016  # the fake expands its own args
+printf '#!/bin/sh\n[ "$1" != is-open ] || exit 0\nexit 1\n' > "$T/fb2"; chmod 700 "$T/fb2"
 e=$(BOARD_CMD="$T/fb2" "$D" "#140 y" 2>&1) && ok || bad "focus fail exit"
 case $e in *"sync-now failed"*) ok;; *) bad "no warn: $e";; esac
 

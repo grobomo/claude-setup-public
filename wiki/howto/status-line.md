@@ -35,6 +35,11 @@ claude: #132 building status line
    is the card, the line becomes
    `#450 P0 #450: gsu ask waits`, no
    ensure. Two different numbers: ensure.
+   The `#N` must be an open issue
+   (#613, `board is-open N`): a made-up
+   or closed number is refused (exit 1,
+   line unchanged), so open the card
+   first. gh down: a warning, line set.
    `board move N Done` closes an open
    card only if it is an unused ensure
    stub (by-claude, #417 body, no user
