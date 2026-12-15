@@ -1018,13 +1018,20 @@ def shots(page, mode):
       document.querySelector('#sbar').getBoundingClientRect().top,
       document.querySelector('#totop').className,
       document.querySelector('#sbar').getBoundingClientRect().bottom,
-      document.querySelector('#cstat').getBoundingClientRect().top]"""
+      document.querySelector('#cstat').getBoundingClientRect().top,
+      document.querySelector('#usage').getBoundingClientRect().top,
+      document.querySelector('#usage').getBoundingClientRect().bottom,
+      document.querySelector('#usage').textContent.length]"""
     page.evaluate("scrollTo(0,1200)"); page.wait_for_timeout(300)
     page.evaluate("scrollTo(0,1600)"); page.wait_for_timeout(300)
     g = page.evaluate(hdr); snap("7a-float-down")
-    if (abs(g[0]) > 1 or abs(g[2] - g[1]) > 2 or abs(g[4] - g[3]) > 2
-            or g[5] == "wide"):
+    if (abs(g[0]) > 1 or abs(g[2] - g[1]) > 2 or g[5] == "wide"):
         fail("#214 float on scroll down wrong: %r" % g)
+    # #446: the usage + resource line is pinned too: right under the
+    # links row (not over it), search bar right under it, on screen.
+    if (g[9] < 10 or abs(g[7] - g[3]) > 2 or abs(g[4] - g[8]) > 2
+            or g[8] > 844):
+        fail("#446 usage line not pinned under links: %r" % g)
     # #400 (was #251): status lines no longer float; working ones sit
     # on their Now card, idle ones in plain flow in #cstat.
     ps = page.evaluate("getComputedStyle(document.querySelector('#cstat')).position")
