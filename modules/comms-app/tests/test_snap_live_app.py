@@ -67,11 +67,16 @@ now = 1_000_000
 check("T2a never run: due", snap.is_due(now, None, False))
 check("T2b 1 h ago, nothing in Verify: not due", not snap.is_due(now, now - 3600, False))
 check("T2c 6 h ago: due", snap.is_due(now, now - 6 * 3600, False))
-check("T2d 40 min ago, comms-app card in Verify: due", snap.is_due(now, now - 2400, True))
-check("T2e 10 min ago, comms-app card in Verify: not due", not snap.is_due(now, now - 600, True))
-cards = [{"status": "Verify", "labels": ["comms-app"]}, {"status": "Queued", "labels": ["comms-app"]},
+check("T2d 40 min ago, ux card in Verify: due", snap.is_due(now, now - 2400, True))
+check("T2e 10 min ago, ux card in Verify: not due", not snap.is_due(now, now - 600, True))
+cards = [{"status": "Verify", "labels": ["ux"]}, {"status": "Queued", "labels": ["ux"]},
          {"status": "Verify", "labels": ["other"]}]
-check("T2f Verify + label comms-app found", snap.has_verify_card(cards))
+# labels must exist on the board repo (review of #442: P2, comms-app did not).
+# Fixed list of labels known to exist there; widen it only after `gh label list`.
+BOARD_LABELS = {"ux", "bug", "by-claude", "pinned", "blocked", "worker-ok"}
+check("T2h every label the tool uses exists on the board",
+      snap.LABEL in BOARD_LABELS and set(snap.CARD_LABELS) <= BOARD_LABELS)
+check("T2f Verify + label ux found", snap.has_verify_card(cards))
 check("T2g Queued with label, or Verify without it: no", not snap.has_verify_card(cards[1:]))
 
 # 3. retention: newest 20 stay
@@ -92,8 +97,8 @@ with tempfile.TemporaryDirectory() as d:
     bad = {"block-has-card": ["claude: block has no card under it"], "fits-390": ["x"]}
     made = snap.file_cards(bad, "/s/snap.png", d, b)
     check("T4a two failed checks -> two cards", made == ["block-has-card", "fits-390"] and len(calls(d)) == 2)
-    check("T4b card is P2 in Queued, names check and PNG",
-          "--label P2" in calls(d)[0] and "UX check failed: block-has-card" in calls(d)[0]
+    check("T4b card has the ux label in Queued, names check and PNG",
+          "--label ux" in calls(d)[0] and "UX check failed: block-has-card" in calls(d)[0]
           and "/s/snap.png" in calls(d)[0])
     made = snap.file_cards(bad, "/s/snap2.png", d, b)
     check("T4c same failure while card open: no second card", made == [] and len(calls(d)) == 2)

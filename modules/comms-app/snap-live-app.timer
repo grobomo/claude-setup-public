@@ -3,7 +3,7 @@ Description=Live-app UX snapshot, due check every 30 min (#647)
 
 [Timer]
 # The tool runs the snapshot only when due: 6 h, or 30 min while a
-# comms-app card sits in Verify.
+# ux card sits in Verify.
 OnCalendar=*:0/30
 Persistent=true
 
