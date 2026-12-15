@@ -18,7 +18,8 @@ Usage: apply-approval-requests.py QUEUE.json OUTDIR
   OUTDIR      signed certs go here as NN-NAME.crt (public)
   ALLOW_APPLY env: "true" lets requests with apply=true apply;
               anything else = every deploy is a dry run.
-One failing request does not stop the others. Last line:
+Each sub-run gets only the env vars its own workflow passes (#497):
+see KEEP below. One failing request does not stop the others. Last line:
   results: ok=N failed=M
 Exit: 0 all ok, 1 a request failed, 2 bad queue or usage.
 """
@@ -28,6 +29,30 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Env allowlist per kind (#497): a sign run must not see the SSH
+# key, inventory or known_hosts, as sign-log-cert.yml never had
+# them. Secrets = the step env of that kind's own workflow; BASE =
+# what the scripts and their tools need to run. GITHUB_ACTIONS turns
+# on host masking in run-fleet-deploy.sh. Anything else (ALLOW_APPLY,
+# a future FLEET_* secret) stays out until it is listed here.
+BASE = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "GITHUB_ACTIONS")
+KEEP = {
+    # = deploy-fleet.yml step env; ANSIBLE_PLAYBOOK: test override
+    "deploy": BASE + ("FLEET_INVENTORY", "FLEET_KNOWN_HOSTS",
+                      "FLEET_SSH_KEY", "FLEET_CLAUDE_RO_PUB",
+                      "FLEET_WORKER_CTL_PUB", "FLEET_LOG_CA_CERT",
+                      "FLEET_LOG_CA_KEY", "ANSIBLE_PLAYBOOK"),
+    # = sign-log-cert.yml step env (LOG_* come from the request)
+    "sign": BASE + ("FLEET_LOG_CA_CERT", "FLEET_LOG_CA_KEY"),
+}
+
+
+def scoped_env(kind, **request):
+    """Only the KEEP[kind] vars from our env, plus the request's."""
+    env = {k: os.environ[k] for k in KEEP[kind] if k in os.environ}
+    env.update(request)
+    return env
 
 
 def die(msg):
@@ -68,9 +93,9 @@ def main(argv):
     for r in deploys:
         n += 1
         apply = r["apply"] and allow
-        env = dict(os.environ, FLEET_TAGS=r["tags"],
-                   FLEET_LIMIT=r["limit"],
-                   FLEET_CHECK="false" if apply else "true")
+        env = scoped_env("deploy", FLEET_TAGS=r["tags"],
+                         FLEET_LIMIT=r["limit"],
+                         FLEET_CHECK="false" if apply else "true")
         label = "%d/%d deploy-fleet tags=%s limit=%s %s" % (
             n, total, r["tags"], r["limit"] or "(all)",
             "APPLY" if apply else "dry-run")
@@ -78,7 +103,8 @@ def main(argv):
                   env)
     for r in signs:
         n += 1
-        env = dict(os.environ, LOG_NAME=r["name"], LOG_CSR_B64=r["csr_b64"])
+        env = scoped_env("sign", LOG_NAME=r["name"],
+                         LOG_CSR_B64=r["csr_b64"])
         path = os.path.join(outdir, "%02d-%s.crt" % (n, r["name"]))
         with open(path, "w") as f:
             good = run("%d/%d sign-log-cert name=%s" % (n, total, r["name"]),
