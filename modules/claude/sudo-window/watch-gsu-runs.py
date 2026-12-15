@@ -37,6 +37,9 @@ DONE = re.compile(r'^Script done .*COMMAND_EXIT_CODE="(\d+)"')
 STALE = int(os.environ.get("GSU_STALE_SECS", "300"))
 PROC = os.environ.get("GSU_PROC", "claude-sudo-window grant")
 TAIL = 30
+AFTER = os.environ.get("APPROVAL_QUEUE_CMD",
+                       os.path.join(HERE, "../../../tools/approval-queue"))
+AFTER_STATE = os.path.join(os.path.dirname(STATE), "gsu-after-seen")
 
 
 def failure(lines):
@@ -146,6 +149,34 @@ def post_ok(run, d, lines, seen):
     return ok
 
 
+def is_queue_plan(title):
+    """#645: an approval-queue plan: title "Approval queue: ..." (the
+    plan file name is not in the log folder, only plan.md)."""
+    return title.startswith("Approval queue:")
+
+
+def run_after(run, title):
+    """#645: `approval-queue after RUN` once per run (state file): ok
+    cards leave Pending approval without the manager. Output goes to
+    stderr (the timer's log). Marked even on failure: the run is "seen"
+    right after, so no retry would come; the manager can rerun by hand."""
+    if not is_queue_plan(title):
+        return
+    done = set(open(AFTER_STATE).read().split()) if os.path.exists(AFTER_STATE) else set()
+    if run in done:
+        return
+    try:
+        p = subprocess.run([AFTER, "after", run], capture_output=True, text=True,
+                           timeout=300, env={**os.environ, "SUDO_LOG_DIR": ROOT})
+        out, rc = (p.stdout + p.stderr).strip(), p.returncode
+    except (OSError, subprocess.TimeoutExpired) as e:
+        out, rc = str(e), 1
+    print(f"watch-gsu-runs: after {run} exit {rc}: {out}", file=sys.stderr)
+    os.makedirs(os.path.dirname(AFTER_STATE), exist_ok=True)
+    with open(AFTER_STATE, "a") as f:
+        f.write(run + "\n")
+
+
 def main():
     try:
         runs = sorted(d for d in os.listdir(ROOT) if re.fullmatch(r"\d{8}-\d{6}", d))
@@ -180,6 +211,7 @@ def main():
                 rc = 1
                 continue
             sec("gsu-done", run, "ok", *issues.split())
+            run_after(run, title)
             seen.add(run)
             continue
         body = (f"A gsu run FAILED: {bad}.\nRun: {d}\nPlan: {title}\n"
@@ -194,6 +226,7 @@ def main():
             continue
         print(r.stdout.strip())
         sec("gsu-done", run, "failed", *issues.split())
+        run_after(run, title)
         seen.add(run)
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE + ".tmp", "w") as f:

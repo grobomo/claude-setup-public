@@ -14,6 +14,12 @@ Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` t
 - `approval-queue post PLAN.md ISSUE` posts the one ask (cards, plan hash prefix) on the "Approval queue" issue. `verify PLAN HASH` refuses a plan that changed after the ask.
 - After the run: `audit PLAN RUN.LOG` lists ok / FAILED / unknown / not run per card. `after PLAN RUN.LOG` moves ok cards to Queued (board refuses Now, use tools/doing) and posts the failing output on failed ones.
 
+## After the run is automatic (#645)
+`watch-gsu-runs.py` (the gsu run watcher) calls `approval-queue after RUNID` once per run when the run's plan title starts with "Approval queue:" (ok or failed run alike; state file `gsu-after-seen` next to `gsu-watch-seen`, output in the watcher's log). Ok cards go to Queued by themselves; FAILED and stopped cards stay in Pending approval with a note.
+- `secretary say` refuses even `--no-ask` while a card has an open ask marker (it would hide the buttons). `after` moves the card first and then tries the note; a refused note is one stderr line ("#N note not posted (open ask?)"), never a stop.
+- `plan` skips a card whose same section (title, steps, pinned file hashes) already passed in an earlier run under `$SUDO_LOG_DIR` ("#N skipped: already passed in run ID"). Change the steps file to force a rerun. If every card passed, `plan` exits 1 ("no plan"); `queue-ask` just posts without a plan.
+- Manual fallback: `tools/approval-queue after RUNID`.
+
 ## queue-ask stages the plan (#576)
 `queue-ask` builds the plan itself (same code as `plan` on the board list: gsu cards only, max 5) and writes it to `~/.local/state/claude-setup/sudo-plans/450-approval-queue.md` (tmp + rename) before it posts. The ask carries "Plan sha256: HEAD16", the first 16 characters of that file's sha256 (`approval-queue hash FILE`). So gsu always finds the plan the ask names.
 - Cards changed (or a steps file changed): the staged plan is replaced in the same step as the new ask. Nothing changed: no new ask, the file is left alone.
