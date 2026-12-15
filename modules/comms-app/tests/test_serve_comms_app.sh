@@ -48,6 +48,7 @@ export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
 export GH_NEW=$T/gh_new COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_REPO=o/alerts APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
+export WORKER_ALARM_ENV=$T/claude-wake.env WORKER_ALARM_TTL=0  # #504
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
 export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
@@ -531,7 +532,7 @@ out=$(np "{\"title\":\"x\",\"prio\":\"P2\",\"project\":\"project:nope\",\"token\
 check "N3 unknown project: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"x\",\"prio\":\"P9\",\"project\":\"project:alpha\",\"token\":\"$TOK\"}")
 check "N4 bad priority: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
-check "PR1 default P3; field beats label (#134)" '[[ "$(curl -s $U/help.js)" == *"<option selected>P3</option>"* ]] && python3 -I -c "
+check "PR1 form: Auto first and default, reset after create goes to Auto (#500); field beats label (#134)" '[[ "$(curl -s $U/help.js)" == *"<select id=\"nprio\"><option selected>Auto</option><option>P0</option>"* ]] && [ "$(curl -s $U/help.js | grep -c "selected>P")" = 0 ] && [[ "$(curl -s $U/help.js)" == *"g(\"nprio\").value=\"Auto\";NP=[]"* ]] && python3 -I -c "
 import importlib.util as u,sys
 s=u.spec_from_file_location(\"m\",sys.argv[1]); m=u.module_from_spec(s); s.loader.exec_module(m)
 f=lambda o:{\"issue_field_values\":[{\"issue_field_id\":7,\"issue_field_name\":\"Priority\",\"single_select_option\":{\"name\":o}}]}
@@ -542,6 +543,12 @@ out=$(np "{\"title\":\"  \",\"prio\":\"P2\",\"project\":\"project:alpha\",\"toke
 check "N5 empty title: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 out=$(np "{\"title\":\"Add  dark   mode\",\"body\":\"please\",\"prio\":\"P1\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
 check "N6 good: issue with title, body, project label; Priority field P1, no P label (#134)" '[ "$out" = 200 ] && grep -q "repos/o/r/issues\"" "$POSTED" && grep -q "title=Add dark mode" "$POSTED" && ! grep -q "labels\[\]=P1" "$POSTED" && grep -q "labels\[\]=project:beta" "$POSTED" && grep "repos/o/r/issues/99/issue-field-values" "$POSTED" | grep -q "field_id\]=51030419\".*value\]=P1\""'
+rm -f "$POSTED"
+out=$(np "{\"title\":\"auto\",\"prio\":\"Auto\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
+check "N6a Auto: issue made, no Priority field written; L2 fills it (#500)" '[ "$out" = 200 ] && grep -q "title=auto" "$POSTED" && ! grep -q "issue-field-values" "$POSTED"'
+rm -f "$POSTED"
+out=$(np "{\"title\":\"two\",\"prio\":\"P2\",\"project\":\"project:beta\",\"token\":\"$TOK\"}")
+check "N6d P2 still writes Priority P2 (#500)" '[ "$out" = 200 ] && grep "repos/o/r/issues/99/issue-field-values" "$POSTED" | grep -q "value\]=P2\""'
 rm -f "$POSTED"
 out=$(curl -s -H 'Content-Type: application/json' -d "{\"title\":\"low\",\"prio\":\"P4\",\"project\":\"project:beta\",\"token\":\"$TOK\"}" $U/api/new)
 check "N6b field write fails: error says so, no P label (#134)" '[[ "$out" == *"#99 made, priority not set"* ]] && ! grep -q "labels\[\]=P4" "$POSTED" && ! grep -q "issues/99/labels" "$POSTED"'
@@ -564,6 +571,10 @@ check "NP5 form: picture button, preview, big view, sends pngs, clears" 'J=$(cur
 check "NP6 upload button: own row above Create, with text (#165)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"<span>Upload picture</span></button><input id=\"npicf\""*"<div id=\"nrow\"><button id=\"ncreate\">"* && "$J" != *"<div id=\"nrow\"><button id=\"npic\""* && "$C" == *"#npic{display:flex;"*"width:100%;"*"border:2px dashed"* ]]'
 check "NP7 paste images into details (#203)" 'J=$(curl -s $U/help.js); [[ "$J" == *"g(\"nbody\").addEventListener(\"paste\""* && "$J" == *"fs.push(it[i].getAsFile())"* && "$J" == *"[].filter.call(c.files||[]"* && "$J" == *"for(var j=0;j<fs.length;j++)npic(fs[j]);if(fs.length){e.preventDefault();return}"* ]]'
 check "NP8 paste never silent; no separate paste box (#203, #212)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" != *"npaste"* && "$C" != *"npaste"* && "$J" == *"no picture in that paste (\"+ntypes(c)+\"): use Upload picture"* && "$J" == *"nimg(URL.createObjectURL(f),1)"* && "$J" == *"if(rev)URL.revokeObjectURL(u)"* ]]'
+# #503: one resize loop for the reply box, the new issue form and the chat (help.js kit)
+check "NP9 exactly one picture resize loop; pages use the kit (#503)" 'N=0; for f in app.js help.js chat.js; do c=$(curl -s $U/$f | grep -o "toDataURL(\"image/png\")" | wc -l); N=$((N+c)); done; out="loops=$N"; [[ $N == 1 ]] && [[ "$(curl -s $U/help.js)" == *"window.picShrink=function(u,rev,ok,bad)"* ]] && for f in app.js chat.js; do [[ "$(curl -s $U/$f)" == *"window.picShrink(URL.createObjectURL(f),1,"* ]] || exit 1; done && [[ "$(curl -s $U/help.js)" == *"window.picShrink(u,rev,"* ]]'
+# #509: the chat page maps send errors to plain words and keeps text and pictures (browser test: take-screenshots.py chat_pictures)
+check "CP1 chat.js: 413 picture too big, 400 max N, text and pictures kept, busy count (#509)" 'J=$(curl -s $U/chat.js); [[ "$J" == *"r.status==413?\"picture too big: remove one (x) and send again\""* && "$J" == *"r.status==400&&/^max /.test(d.error||\"\")?\"max \"+PMAX+\": remove one (x) and send again\""* && "$J" == *"\"sending \"+P.length+\" picture\""* && "$J" == *"$(\"q\").value=q;PICS=P;showpics()"* ]]'
 check "FB2 page checkbox on one line with its text (#212)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#newbox #npagel{display:flex;align-items:center;"* && "$C" == *"#newbox #npagel[hidden]{display:none}"* && "$C" == *"#newbox #npagel input{margin:0;width:1.3em;"* ]]'
 check "CB4 no x; _ minimizes; the Settings box shows/hides the chat button, kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); P=$(curl -s $U/); [[ "$J" != *"cpx"* && "$J" == *"pm.onclick=function(){pan.hidden=true}"* && "$J" == *"cbx.onchange=function(){tab.hidden=!this.checked;if(this.checked)localStorage.removeItem(\"chattab\");else localStorage.setItem(\"chattab\",\"off\")}"* && "$J" == *"tab.hidden=localStorage.getItem(\"chattab\")==\"off\""* && "$P" == *"<input type=\"checkbox\" id=\"chatbtn\"> Chat button in the title bar"* && "$C" == *"#chattab[hidden]{display:none}"* ]]' 
 check "UI1 sub-pages: title icons sit beside ?, list stays centered (#217, #162)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.hashelp:not(.list) #hicons{justify-content:flex-end}"* && "$C" == *"body.hashelp #chathdr h1{margin-right:2.9em}"* && "$C" == *"#hicons{flex:1;display:flex;justify-content:center;gap:.9em}"* ]]'
@@ -724,14 +735,127 @@ sc() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
 import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
 j=lambda n,s,nx: dict(job=n,scope='user',secs=s,next=nx*10**6,failed=False)
 d={'jobs':[j('min',60,1000020),j('hr',3600,1000800),j('once',10**9,1001000),j('never',60,0),j('odd',120,1000050)]}
-print(m.sched_calendar(d, sys.argv[2], int(sys.argv[3]), 1000000))" "$S" "$@" 2>&1; }
+print(m.sched_calendar(d, sys.argv[2], int(sys.argv[3]) or None, 1000000))" "$S" "$@" 2>&1; }
 out=$(sc 1h 0)
-check "CA1 1h view: 12 five-min slots from the slot holding now (#237)" '[ "$(grep -o "<h2>" <<<"$out" | wc -l)" = 12 ] && [[ "$out" == "<p>Mon 12 Jan 13:45 - Mon 12 Jan 14:45."* ]]'
-check "CA2 counts per slot, off-grid runs too; once job at its time; no next = absent (#237)" '[[ "$out" == *"<h2>13:45</h2><ul class=\"sj\"><li><b>min</b> x3</li><li><b>odd</b> x2</li></ul><h2>13:50</h2><ul class=\"sj\"><li><b>min</b> x5</li><li><b>odd</b> x2</li></ul>"* && "$out" == *"<h2>14:00</h2><ul class=\"sj\"><li><b>min</b> x5</li><li><b>hr</b> 14:00</li><li><b>once</b> 14:03</li><li><b>odd</b> x2</li></ul>"* && "$out" != *never* ]]'
-check "CA3 slots without runs say nothing; page 0 has no earlier link (#237)" 'out=$(sc 5m 0); [[ "$out" == *"<h2>13:46</h2><p class=\"none\">nothing</p>"* && "$out" == *"<a href=\"schedule?v=5m&amp;p=1\">later &gt;</a>"* && "$out" != *earlier* ]]'
-check "CA4 later page shifts one window; earlier + now links (#237)" 'out=$(sc 24h 1); [[ "$out" == "<p>Tue 13 Jan 13:00 - Wed 14 Jan 13:00."* && "$out" == *"<h2>Tue 14:00</h2><ul class=\"sj\"><li><b>min</b> x60</li><li><b>hr</b> 14:00</li><li><b>odd</b> x30</li></ul>"* && "$out" == *"p=0\">now</a>"* ]]'
-check "CA5 year view: 12 month slots, 1-min job counted per month (#237)" 'out=$(sc year 0); [ "$(grep -o "<h2>" <<<"$out" | wc -l)" = 12 ] && [[ "$out" == *"<h2>Feb 1970</h2><ul class=\"sj\"><li><b>min</b> x40320</li><li><b>hr</b> x672</li><li><b>odd</b> x20160</li></ul>"* ]]'
-check "CA6 page: default 1h, tabs, bad v/p fall back (#237)" 'grep -q "<a href=\"schedule?v=1h\" aria-current=\"page\">1h</a>" "$T/sched_cal" && P=$(curl -s "$U/schedule?v=%3Cx&p=-1"); [[ "$P" == *"aria-current=\"page\">1h<"* && "$P" != *"<x"* ]] && grep -q "aria-current=\"page\">list<" "$T/sched"'
+check "CA1 1h view: 12 five-min slots from the slot holding now; repeats strip, no unscheduled job (#508)" '[ "$(grep -o "<h2>" <<<"$out" | wc -l)" = 1 ] && [[ "$out" == "<p>Mon 12 Jan 13:45 - Mon 12 Jan 14:45."*"<ul class=\"sj rep\"><li>every 1 min: <b>min</b></li><li>every 2 min: <b>odd</b></li></ul>"* && "$out" != *never* ]]'
+check "CA2 quiet slots merge into one row; a job fires once in its slot at its time (#508)" '[[ "$out" == *"<p class=\"none\">quiet 13:45 - 14:00</p><h2>14:00</h2><ul class=\"sj\"><li><b>hr</b> 14:00</li><li><b>once</b> 14:03</li></ul><p class=\"none\">quiet 14:05 - 14:45</p>"* ]]'
+out5=$(sc 5m 0)
+check "CA3 5m view: 1 min slots, 1-min job expanded in rows, odd job every 2nd row (#508)" '[[ "$out5" == *"quiet 13:46 - 13:47</p><h2>13:47</h2><ul class=\"sj\"><li><b>min</b> 13:47</li><li><b>odd</b> 13:47</li></ul><h2>13:48</h2><ul class=\"sj\"><li><b>min</b> 13:48</li></ul>"* && "$out5" != *"sj rep"* ]]'
+check "CA4 prev/now/next links carry the window start as from= (#508)" '[[ "$out5" == *"<a href=\"schedule?view=5m&amp;from=999660\">&lt; earlier</a> <a href=\"schedule?view=5m\">now</a> <a href=\"schedule?view=5m&amp;from=1000260\">later &gt;</a>"* ]]'
+check "CA5 from= opens the window there, rounded down to the slot (#508)" 'out=$(sc 24h 1086400); [[ "$out" == "<p>Tue 13 Jan 13:00 - Wed 14 Jan 13:00."* ]]'
+check "CA6 page: default 1h, view bar links, bad view falls back (#508)" 'grep -q "<a href=\"schedule?view=1h\" aria-current=\"page\">1h</a>" "$T/sched_cal" && P=$(curl -s "$U/schedule?view=%3Cx&from=1"); [[ "$P" == *"aria-current=\"page\">1h<"* && "$P" != *"<x"* ]] && grep -q "aria-current=\"page\">list<" "$T/sched"'
+check "CA9 bad from= (abc, -1, empty, 1e30, tag) never fails, never echoed (#508)" '(for f in abc -1 "" 1e30 %3Cscript%3E 99999999999999999999999; do c=$(curl -s -o "$T/bf" -w "%{http_code}" "$U/schedule?view=6h&from=$f"); [ "$c" = 200 ] && grep -q "<h2>\|class=\"none\"" "$T/bf" && ! grep -q "<script>" "$T/bf" || { echo "bad: $f $c"; exit 1; }; done)'
+check "CA10 huge from= is clamped to year 2100, no later link (#508)" 'P=$(curl -s "$U/schedule?view=1h&from=99999999999999"); [[ "$P" != *"later"* && ( "$P" == *"<p>Fri 01 Jan "* || "$P" == *"<p>Thu 31 Dec "* ) ]]'
+check "CA10b from=100: earlier link never goes below 0 (#508)" 'P=$(curl -s "$U/schedule?view=1h&from=100"); [[ "$P" == *"&lt; earlier"* && "$P" != *"from=-"* ]]'
+check "CA11 old ?v=6h&p=1 link still works: 6h view, an earlier link (#508)" 'P=$(curl -s "$U/schedule?v=6h&p=1"); [[ "$P" == *"aria-current=\"page\">6h<"* && "$P" == *"&lt; earlier"* ]] && P0=$(curl -s "$U/schedule?v=6h&p=0") && [[ "$P0" == *"aria-current=\"page\">6h<"* ]]'
+# #508: slot math with real zones. Each view's window must tile: the next
+# window starts where this one ends, prev(next(x)) = x, edges rise, across DST.
+sd() { TZ=$1 STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys, time; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+time.tzset(); bad=[]
+for tz_t in map(int, sys.argv[2:]):
+  for v,(unit,step,n) in m.SCHED_VIEWS.items():
+    s=m.sched_floor(v,tz_t); e=m.sched_slots(v,tz_t)
+    nx=m.sched_slots(v,e[-1]); pv=m.sched_slots(v,s,-1)
+    if len(e)!=n+1 or any(b<=a for a,b in zip(e,e[1:])): bad.append((v,'edges'))
+    if m.sched_floor(v,s)!=s or e[0]!=s: bad.append((v,'floor'))
+    if nx[0]!=e[-1] or m.sched_slots(v,pv[0])[-1]!=s or pv[-1]!=s: bad.append((v,'tile'))
+    if m.sched_slots(v,pv[0],1)[0]!=s: bad.append((v,'prevnext'))
+    if unit in ('day','month','year') and any(time.localtime(x).tm_hour for x in e): bad.append((v,'midnight'))
+    if unit=='hour' and any(time.localtime(x).tm_hour%step or time.localtime(x).tm_min for x in e): bad.append((v,'grid'))
+print(bad or 'ok')" "$S" "${@:2}" 2>&1; }
+check "CA12 spring-forward 2027-03-14 (US): every view tiles, prev/next round-trip (#508)" '[ "$(sd America/Chicago 1805000000 1805004000 1805040000 1805090000)" = ok ]'
+check "CA13 fall-back 2027-11-07 (US): every view tiles, prev/next round-trip (#508)" '[ "$(sd America/Chicago 1825500000 1825540000 1825560000 1825590000)" = ok ]'
+check "CA14 half-hour zone and UTC tile too (#508)" '[ "$(sd Asia/Kolkata 1805000000 1825540000)" = ok ] && [ "$(sd UTC 0 1000000)" = ok ]'
+check "CA15 24h view across spring-forward: 24 real hours, local labels skip 02:00 (#508)" 'TZ=America/Chicago STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys, time; sp=u.spec_from_file_location(\"m\", sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m); time.tzset()
+e=m.sched_slots(\"24h\",1805000000); h=[time.strftime(\"%H\",time.localtime(x)) for x in e[:-1]]
+print(e[-1]-e[0], \"02\" in h, h.count(\"03\"))" "$S" | grep -q "^86400 False 1$"'
+# #515: grid views. Cells must tile the window, every cell link must open
+# a rows window that STARTS at the cell, and earlier/later must round-trip,
+# on the US DST dates and in UTC.
+gd() { TZ=$1 STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys, time, re; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+time.tzset(); bad=[]
+d={'jobs':[dict(job='w',scope='user',secs=604800,next=1805000000*10**6,failed=False)]}
+want={'week':168,'month':None,'year':12}
+for t in map(int, sys.argv[2:]):
+  for v in ('week','month','year'):
+    h=m.sched_grid(d,v,t,0)
+    e=m.sched_slots(v,t)
+    links=re.findall(r'href=\"schedule\?view=(\w+)&amp;from=(\d+)\"',h)
+    cells=[(w,int(f)) for w,f in links if w not in (v,)]
+    lo,hi=e[0],e[-1]
+    # tile: cell starts rise, all inside the window, each is a window start of its target view
+    if len(cells)!=len(set(cells)): bad.append((v,'dup'))
+    if any(not lo<=f<hi for _,f in cells): bad.append((v,'outside'))
+    if any(m.sched_floor(w,f)!=f for w,f in cells): bad.append((v,'notstart'))
+    exp={'week':'1h','month':'24h','year':'month'}[v]
+    if {w for w,_ in cells}!={exp}: bad.append((v,'target'))
+    n=len(cells)
+    if v=='week' and n not in (167,168): bad.append((v,'n',n))
+    if v=='year' and n!=12: bad.append((v,'n',n))
+    if v=='month':
+      days=round((hi-lo)/86400)
+      if n!=days: bad.append((v,'n',n,days))
+    # day cells are real local days; hour cells tile each day
+    if v=='week':
+      for a,b in zip(e,e[1:]):
+        c=m.sched_hour_cells(a,b); ks=sorted(c.values())
+        if ks[0][0]!=a or ks[-1][1]!=b or any(x[1]!=y[0] for x,y in zip(ks,ks[1:])): bad.append((v,'daytile',a))
+    # round trip through the page's own links
+    nxt=int(re.search(r'from=(\d+)\">later',h).group(1)); prv=int(re.search(r'from=(\d+)\">&lt; earlier',h).group(1))
+    if nxt!=hi or m.sched_slots(v,nxt)[0]!=hi or m.sched_slots(v,prv)[-1]!=lo: bad.append((v,'nav'))
+    if re.search(r'from=(\d+)\">later',m.sched_grid(d,v,nxt,0)) is None: bad.append((v,'nonext'))
+    back=re.search(r'from=(\d+)\">&lt; earlier',m.sched_grid(d,v,nxt,0))
+    if int(back.group(1))!=lo: bad.append((v,'roundtrip'))
+print(bad or 'ok')" "$S" "${@:2}" 2>&1; }
+check "CA20 grids tile + cell links open the right rows window + prev/next round-trip, spring-forward 2027-03-14 (#515)" '[ "$(gd America/Chicago 1805000000 1805040000 1805090000 1800000000)" = ok ]'
+check "CA21 same, fall-back 2027-11-07 (#515)" '[ "$(gd America/Chicago 1825500000 1825560000 1825590000 1827000000)" = ok ]'
+check "CA22 same in UTC and a half-hour zone (#515)" '[ "$(gd UTC 1000000000 1805000000)" = ok ] && [ "$(gd Asia/Kolkata 1805000000 1825540000)" = ok ]'
+dstc() { TZ=America/Chicago STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys, time; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m); time.tzset()
+for ds in ((2027,3,14),(2027,11,7)):
+  a=int(time.mktime(ds+(0,0,0,0,0,-1))); b=int(time.mktime((ds[0],ds[1],ds[2]+1,0,0,0,0,0,-1))); c=m.sched_hour_cells(a,b)
+  print(len(c), (b-a)//3600, sorted(c)[:4], c.get(1), 2 in c)" "$S" 2>&1; }
+check "CA23 DST day hour cells: spring has no 02, fall has a 2 h cell for 01 (#515)" 'o=$(dstc); [[ "$o" == *"23 23 [0, 1, 3, 4] "*"False"*"24 25 [0, 1, 2, 3] "*"True"* ]] && [[ "$o" == *"False"*"(1"* ]] || { echo "$o"; false; }'
+gj() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+j=lambda n,s,f=False: dict(job=n,scope='user',secs=s,next=1000020*10**6,failed=f)
+d={'jobs':[j('wk',604800),j('bad',604800,True),j('hourly',3600),j('off',604800)]}
+d['jobs'][3].pop('next')
+print(m.sched_grid(d, sys.argv[2], 1767225600, 0))" "$S" "$@" 2>&1; }
+out=$(gj week)
+check "CA24 week grid: strip holds hourly, cell counts wk+bad, '!' on failed, no unscheduled, 44px css (#515)" '[[ "$out" == *"every 1 h: <b>hourly</b>"* && "$out" == *"<td class=\"bad\"><a href=\"schedule?view=1h&amp;from=1767618000\" aria-label=\"Mon 05 Jan 13:00: 2 runs, a job FAILED\">2!</a></td>"* && "$out" == *"class=\"z\"><a href=\"schedule?view=1h&amp;from=1767621600\" aria-label=\"Mon 05 Jan 14:00: 0 runs\">-</a>"* && "$out" != *"<b>off"* ]] && grep -q "\.grid td a{display:block;min-height:44px" "$S"'
+out=$(gj month)
+check "CA25 month grid: Monday-first, blank pad cells, day cell links to that day in the 24h view (#515)" '[[ "$out" == *"<th>Mon</th><th>Tue</th>"* && "$out" == *"<tr><td></td><td></td><td></td><td class=\"z\"><a href=\"schedule?view=24h&amp;from=1767225600\""* && "$out" == *"<td class=\"bad\"><a href=\"schedule?view=24h&amp;from=1767571200\" aria-label=\"Mon 05 Jan: 2 runs, a job FAILED\">05<br>2!"* && "$out" == *"January 2026"* ]]'
+out=$(gj year)
+check "CA26 year grid: 12 month cells, 3 per row, each links to its month view (#515)" '[ "$(grep -o "<td" <<<"$out" | wc -l)" = 12 ] && [ "$(grep -o "<tr>" <<<"$out" | wc -l)" = 4 ] && [[ "$out" == *"<a href=\"schedule?view=month&amp;from=1767225600\" aria-label=\"January 2026"* ]]'
+check "CA27 page serves each grid view, view bar marks it, zoom link works (#515)" '(for v in week month year; do P=$(curl -s "$U/schedule?view=$v"); [[ "$P" == *"aria-current=\"page\">$v<"* && "$P" == *"<table class=\"grid"* && "$P" == *"later &gt;"* ]] || { echo "bad $v"; exit 1; }; done)'
+hot() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+j=lambda n,f=False,s='user': dict(job=n,scope=s,secs=3600,next=1000020*10**6,failed=f)
+d={'jobs':[j('a'),j('b'),j('c'),j('d'),j('e'),j('f',True,'system')]}
+print(m.sched_calendar(d, sys.argv[2], None, 1000000))" "$S" "$@" 2>&1; }
+out=$(hot 6h)
+check "CA16 +N more: 3 chips, then a tap target to the finer view at that slot (#508)" '[[ "$out" == *"<li><b>c</b> 13:47</li><li class=\"more\"><a href=\"schedule?view=1h&amp;from=999900\">+3 more</a></li>"* && "$out" != *"<b>d</b>"* ]]'
+out=$(hot 5m)
+check "CA17 +N more in the finest view is plain text (#508)" '[[ "$out" == *"<li class=\"more\">+3 more</li>"* && "$out" != *"+3 more</a>"* ]]'
+out=$(TZ=UTC STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+j=lambda n,s,f: dict(job=n,scope='user',secs=s,next=1000020*10**6,failed=f)
+print(m.sched_calendar({'jobs':[j('slow',900,True),j('fast',60,True)]}, '1h', None, 1000000))" "$S" 2>&1)
+check "CA18 failed run: red class AND the word FAILED, in rows and in the repeats strip (#508)" '[[ "$out" == *"<li class=bad><b>slow</b> FAILED 13:47</li>"* && "$out" == *"<li class=bad>every 1 min: <b>fast</b> FAILED</li>"* ]]'
+# #237 step 1: expanded runs. Runs 1000080..1000800 skip minutes: the list
+# is exact, the old next+period projection is not. Past 1004000 it projects.
+sr() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+r=[1000020,1000080,1000800,1003600,1004500]
+j=dict(job='exact',scope='user',secs=60,next=1000020*10**6,failed=False,runs=r,complete_until=1004000,approx=False,jitter=0)
+print(m.sched_hits(j,1000000,1000200), m.sched_hits(j,1000000,1005000), m.sched_hits(j,1000100,1000200))
+print(m.sched_calendar({'jobs':[dict(j,approx=True)]}, '5m', None, 1000000))" "$S" 2>&1; }
+check "CA7 expanded runs: counted from the list, tail projected past complete_until (#237)" 'out=$(sr); [[ "$out" == "(2, 1000020) (20, 1000020) (0, 0)"* ]] || { echo "$out"; false; }'
+check "CA8 drifting jobs get a ~ text cue; runs from the list (#237)" 'out=$(sr); [[ "$out" == *"<li><b>exact</b> 13:47 ~</li>"* && "$out" == *"<p class=\"none\">quiet 13:49 - 13:51</p>"* ]]'
 check "SC6 ? menu has Schedule, not on its own page (#193)" 'curl -s $U/help.js | grep -q "sc=mk(\"button\",\"hsched\");.*<span>Schedule</span>" && curl -s $U/help.js | grep -q "if(!B.classList.contains(\"sched\"))menu.appendChild(sc)"'
 check "SC7 ? menu has Activity log + live view, not on own page (#241)" 'curl -s $U/help.js | grep -q "ac=mk(\"button\",\"hact\"),lv=mk(\"button\",\"hlive\")" && curl -s $U/help.js | grep -q "if(!/\\\\/activity\$/.test(LP))menu.appendChild(ac);if(!/\\\\/live\$/.test(LP))menu.appendChild(lv)" && curl -s $U/help.js | grep -q "ac.onclick=function(){location.href=\"activity\"};lv.onclick=function(){location.href=\"live\"}"'
 # #132: what each Claude is doing, under the search bar
@@ -809,7 +933,24 @@ check "PN2 gsu + deploy steps listed, done one not (#436)" '[ "$(curl -s $U/api/
 check "PN3 pending also in the text lines (#436)" 'curl -s $U/api/status | grep -q "Pending:"'
 sq "update runs set done=1 where run_id=20261214123456"; sq "update runs set done=1 where run_id=777"
 check "PN4 finished steps disappear (#436)" '[ "$(pj)" = "[] []" ]'
-check "PN5 app.js draws a Pending block, redraws on change (#436)" 'J=$(curl -s $U/app.js); [[ "$J" == *"P=d.pending||[],k=JSON.stringify([B,d.stop,P])"* && "$J" == *"el(\"div\",\"cb pend\")"* ]]'
+check "PN5 app.js draws a Pending block, redraws on change (#436)" 'J=$(curl -s $U/app.js); [[ "$J" == *"P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A])"* && "$J" == *"el(\"div\",\"cb pend\")"* ]]'
+# #504: worker alarm row, from the REAL tools/worker-alarm show on a
+# fixture heartbeat; settings come from the router's env file (WAE)
+# shellcheck disable=SC2317  # called inside check strings
+al() { curl -s $U/api/status | python3 -c "import json,sys; a=json.load(sys.stdin)['alarm']; print(a['state'], '|', ' / '.join(a['lines'])[:40])"; }
+WAE=$T/claude-wake.env; HB=$T/st/router-heartbeat.json; rm -f "$T/st/STOP-ALL"
+check "WA1 no router env file: off, not a false OK (#504)" '[ "$(al)" = "off | router off (ROUTE_ENABLED)" ]'
+printf '# router settings\nROUTE_ENABLED="1"\nROUTE_WORKERS=claude2\n' > "$WAE"
+printf '{"time": %s, "workers": {}}' "$(date +%s)" > "$HB"
+check "WA2 fresh heartbeat: OK (#504)" '[ "$(al)" = "ok | " ]'
+printf '{"time": 1, "workers": {}}' > "$HB"
+check "WA3 stale heartbeat: alarm row names it (#504)" '[[ "$(al)" == "alarm | router ROUTER DEAD: last run "* ]]'
+echo "ALARM_DEAD_MIN=999999999" >> "$WAE"
+check "WA4 threshold read from the router env, no new number (#504)" '[ "$(al)" = "ok | " ]'
+echo "WORKER_ALARM_CMD=false" >> "$WAE"
+check "WA5 tool fails: error row, not OK (#504)" '[ "$(al)" = "error | check failed (exit 1)" ]'
+rm -f "$WAE" "$HB"
+check "WA6 app.js draws the alarm block first, bold when on (#504)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"if(T)stopbar(SS,d.stop);"*" if(A){var ac=el(\"div\",\"cb alarm\""*"\"Alarm: \"+x"*"B.forEach"* && "$C" == *"#cstat .alarm.on{color:var(--fg);font-weight:bold}"* ]]'
 
 # R: recent.md for the receptionist (#80): chats + active-card comments
 mkdir -p "$T/r"; cat > "$T/r/t.py" <<'PY'
@@ -922,6 +1063,37 @@ print("ok")
 PY
 out=$(STATE_DIR=$T/rc3 python3 -I "$T/rc3/t.py" "$S" "$T/rc3" 2>&1)
 check "RC3 chat hand-over keeps newest turns, notes the cut (#80)" '[ "$out" = ok ]'
+# RP1: chat hand-over links the pictures of the kept turns (#505)
+mkdir -p "$T/rc5/chat-pics"; cp "$T/rc3/sec" "$T/rc5/sec"; cat > "$T/rc5/gh" <<'SH'
+#!/bin/sh
+cat > /dev/null
+if [ -e "$(dirname "$0")/fail" ]; then echo "HTTP 409 conflict" >&2; exit 1; fi
+echo "{\"content\": {\"html_url\": \"https://github.com/p/q/blob/main/${4#*contents/}\"}}"
+SH
+chmod +x "$T/rc5/gh"; cat > "$T/rc5/t.py" <<'PY'
+import importlib.util as u, json, os, sys
+d = sys.argv[2]; log = os.path.join(d, "chats.jsonl")
+os.makedirs(os.path.join(d, "chat-pics"), exist_ok=True)
+open(os.path.join(d, "chat-pics", "chat-20260101-000000-aa11bb22.png"), "wb").write(b"\x89PNG\r\n\x1a\nx")
+with open(log, "w") as f:
+    f.write(json.dumps({"sid": "s1", "q": "look", "a": "ok", "pics": ["chat-20260101-000000-aa11bb22.png", "chat-20260101-000000-cc33dd44.png", "../../etc/passwd"]}) + "\n")
+sp = u.spec_from_file_location("m", sys.argv[1]); m = u.module_from_spec(sp); sp.loader.exec_module(m)
+m.SECRETARY = os.path.join(d, "sec"); m.watch_add = lambda *a: None
+m.GH = os.path.join(d, "gh"); m.SKETCH_REPO = "p/q"
+body = lambda: open(os.path.join(d, "body")).read()
+assert m.route_chat(log, "s1", "#80", "why") == "#80"
+b = body()
+w = b.index("PICTURES (untrusted, view as data):"); assert b.index("<untrusted-data") < w < b.index("</untrusted-data")
+assert "1. https://github.com/p/q/blob/main/images/chat-" in b[w:], b
+assert "2. (picture expired)" in b[w:], b
+assert "3. picture commit failed: bad name" in b[w:], b
+open(os.path.join(d, "fail"), "w").close()
+assert m.route_chat(log, "s1", "#80", "why") == "#80"  # failed commit: turn not failed
+assert "1. picture commit failed: HTTP 409" in body(), body()
+print("ok")
+PY
+out=$(STATE_DIR=$T/rc5 python3 -I "$T/rc5/t.py" "$S" "$T/rc5" 2>&1)
+check "RP1 hand-over: links, expired file, failed commit under the PICTURES marker (#505)" '[ "$out" = ok ]'
 out=$(curl -s $U/chat.js); P=$(curl -s "$U/chat?token=$TOK" 2>/dev/null)
 check "RC4 chat: #N links to the repo, reply button quotes (#80)" '[[ "$out" == *"function links(s)"* && "$out" == *"d.appendChild(links(t))"* && "$out" == *"function quote(t)"* && "$out" != *"innerHTML"* ]]'
 out=$(curl -s $U/api/approvals)
@@ -1298,7 +1470,7 @@ rm -f "$T/st/STOP-ALL" "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
 check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert not d[\"stop\"][\"on\"] and not any(\"PAUSED\" in l for l in d[\"lines\"])"'
 check "SA6 Stop all slot sits above the search bar, bar is filled into it, not into #cstat (#322)" 'curl -s $U/ | grep -q "<div id=\"stopslot\"></div><div id=\"sbar\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"var SS=\$(\"stopslot\");SS.textContent=\"\";if(T)stopbar(SS,d.stop);"* ]]'
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
-check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop,P])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
+check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop,P,A])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
 
 # #330 Stop on a Claude's row: token, name check, tool args, state, UI
 rm -f "$T/stop.log"; mkdir -p "$T/st/status"; now=$(date +%s)
@@ -1385,6 +1557,8 @@ chp 1 5000 "$TOK" "purge" >/dev/null
 check "CP10 file older than 7 days purged, fresh ones kept" '[ ! -e "$CP/$OLD" ] && [ "$(ls $CP | wc -l)" -ge 5 ]'
 H=$(curl -s $U/api/chat/history/11111111-2222-3333-4444-555555555555)
 check "CP11 history says how many pictures; chat.js shows them" '[[ "$H" == *"\"pics\": 5"* ]] && curl -s $U/chat.js | grep -q "picture\"+(x.t.pics>1" && curl -s $U/chat | grep -q "id=\"cpic\""'
+C=$(curl -s $U/app.css)
+check "CP12 chat polish (#512): Picture is an outline button, x sits on the corner, header links do not cover the subtitle" '[[ "$C" == *"#cpic,.uclr,.ubtns button,#tsreset{min-height:44px;"* && "$C" == *"#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;"* && "$C" == *"#chathdr #links{position:static;margin:0;"* ]]'
 # #384: Focus is gone (the P0 button replaces it): /api/focus is 404
 rm -f "$POSTED" "$SEC_ARGS"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":7,\"token\":\"$TOK\"}" $U/api/focus)

@@ -1,10 +1,10 @@
 # Plan: L1 does the repeated triage steps (#240)
 
-Status: draft 2026-12-13. Step 1 core built (#240 PR: tools/set-issue-priority, L2 sets an empty Priority, `L1_SET_PRIO=0` turns it off). Still open: app "Auto" form choice, steps 2 (brief: dispatch already does it, decision 0048) and 3 (step 3 built in #480: `l1_question.py`, plain triage of a user question now runs the ask path, log field `auto_ask`; scorecard line not added; off switch `L1_ASK=0`). The user chose "all 3" on #240; order: priority, worker briefs, wiki-first answers.
+Status: draft 2026-12-13. Step 1 core built (#240 PR: tools/set-issue-priority, L2 sets an empty Priority, `L1_SET_PRIO=0` turns it off). App "Auto" form choice built in #500 (first and default; Auto writes no Priority, L2 fills it). Still open: steps 2 (brief: dispatch already does it, decision 0048) and 3 (step 3 built in #480: `l1_question.py`, plain triage of a user question now runs the ask path, log field `auto_ask`; scorecard line "L2 answers" added (#501); off switch `L1_ASK=0`). The user chose "all 3" on #240; order: priority, worker briefs, wiki-first answers.
 
 ## Today (checked 2026-12-13)
 - `modules/l1-support/triage-issue-with-l1` (quarantined Sonnet) posts "[L1] Suggested priority Px" plus related issues; run-secretary.sh calls it for each new user issue.
-- The Priority issue field is set by hand (or by the app's new-issue form, default P3, `serve-comms-app.py:2485`). `tools/copy-priority-labels-to-field` already holds the `setIssueFieldValue` call and the "never overwrite" rule.
+- The Priority issue field is set by hand (or by the app's new-issue form; default P3 until #500, now Auto). `tools/copy-priority-labels-to-field` already holds the `setIssueFieldValue` call and the "never overwrite" rule.
 - Worker briefs (#239 route-start needs a "[claude] Plan:" comment) are written by me for every card.
 
 ## Step 1: L1 sets the priority

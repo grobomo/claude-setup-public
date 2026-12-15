@@ -69,6 +69,20 @@ chk "root path: card opened, names the file" 'grep -q "^CARD Needs gsu plan" $W/
 run
 run; run
 chk "rejected commit: one card, one alarm, no retry" '[ $(grep -c "^CARD" $W/log) = 1 ] && [ $(grep -c "^ALARM" $W/log) = 1 ]'
+# #499: tests and Actions-only files make no gsu card
+mk; mkdir -p "$W/dev/modules/hardening/tests" "$W/dev/modules/vps-builder/tests"
+echo x >"$W/dev/modules/hardening/tests/t.sh"
+echo x >"$W/dev/modules/vps-builder/tests/t.sh"
+echo x >"$W/dev/modules/vps-builder/apply-approval-requests.py"
+echo x >"$W/dev/modules/vps-builder/sign-log-cert.sh"
+push noroot; run
+chk "tests and Actions-only files: no card" '! grep -q "^CARD" $W/log'
+mk; mkdir -p "$W/dev/modules/hardening" "$W/dev/modules/vps-builder/tests"
+echo x >"$W/dev/modules/hardening/x.sh"
+echo x >"$W/dev/modules/vps-builder/tests/t.sh"
+echo x >"$W/dev/modules/vps-builder/site.yml"
+push mixed; run
+chk "hardening + vps-builder/site.yml: card, no test files" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/hardening/x.sh" $W/log && grep -q -- "- modules/vps-builder/site.yml" $W/log && ! grep -q -- "tests/t.sh" $W/log'
 # #469: no CARD_CMD/CARD_REPO -> REPO from BOARD_ENV, via gh
 mk; printf 'REPO=o/board\n' >"$W/benv"; mkdir -p "$W/bin"
 printf '#!/bin/bash\necho "GH $*" >>"$W/log"\n' >"$W/bin/gh"; chmod +x "$W/bin/gh"

@@ -1,0 +1,13 @@
+# Mondays 08:00 Chicago time. Persistent: a run missed while the server
+# was off happens once at the next boot (the wrapper allows one item
+# per ISO week, so a catch-up never duplicates).
+[Unit]
+Description=Weekly process note draft (Monday 08:00 Chicago)
+
+[Timer]
+OnCalendar=Mon *-*-* 08:00:00 America/Chicago
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

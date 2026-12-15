@@ -1,6 +1,6 @@
 # Plan: pictures in the receptionist chat (#243)
 
-Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below). PR 1 (2026-12-13) built step 1 (server) and a small chat page (paste, Picture button, thumbnails, errors, history count) with its own code, not the shared kit. Still open: step 2 (shared JS kit), step 4 (hand-over links via commit_raw), step 3 screenshots.
+Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below). PR 1 (2026-12-13) built step 1 (server) and a small chat page (paste, Picture button, thumbnails, errors, history count) with its own code. Step 2 (shared JS kit) done (#503, 2026-12-14): one `window.picShrink` resize loop in `help.js`; the reply box, the new-issue form and the chat all call it (test NP9). Step 4 (hand-over links via commit_raw, #505) built 2026-12-14: `route_chat` commits the kept turns' pictures and lists them under the PICTURES marker inside the wrap. Step 3 (chat page, #509, 2026-12-15): the page was already built in PR 1; #509 added the 400 -> "max 5" text and the held `page.route` browser test `chat_pictures` (take-screenshots.py, runs in CI) with 390 px screenshots 6c-6f. Still open: step 5 (ship, screenshots on #243, ask the user to try).
 
 The user, #243 (from the receptionist chat): "paste images into the receptionist chat, like in the todo app's issue details (#203)". P3.
 

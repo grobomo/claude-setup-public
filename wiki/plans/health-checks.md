@@ -63,16 +63,17 @@ Reviewed by a fresh subagent on 2026-12-12. All 9 findings are folded in below.
 ### RCA after every fix (#224, user: "require an RCA to be written after each fix")
 - Each auto-fix (fixed or not) queues a secretary item, "write RCA for auto-fix X". I write `wiki/rca/NNNN-*.md` using the template in wiki/rca/README.md, and the Health post links to it.
 - Enforcement: a check `rca-missing` (every 1h) fails when an auto-fix older than 24 h has no RCA page naming it. Each fix gets an id in health.tsv, and the RCA page carries a line `Auto-fix: ID`.
-- Phase 1 (with restart-unit).
+- Phase 1 (with restart-unit). Built in #523: id `CHECK-YYYYMMDD-HHMM` per auto-fix run in health.json (`fix_ids`, not health.tsv), item via `tools/secretary add-local alert`, check `checks/check-rca-missing.py`.
 
 ### Periodic RCA review (#224, user: "a timer to periodically review RCAs")
 - A separate weekly timer, `review-rcas.timer` (Sun 09:00 CST). It is not part of the daily reflection, because the user asked for a separate timer, and weekly gives repeats time to show up.
 - A `claude -p` run with read-only tools, the same sandbox as daily-reflection. It reads all of wiki/rca/ and groups pages by cause class (for example "missing test", "no alarm", "race").
 - Output: any class seen 2+ times becomes one board card, "process change: ...", with links to the RCAs. A weekly summary comment goes to the Health issue. It never edits files itself.
 - Phase 2 (right after phase 1). Test: fixture RCAs with one repeated class -> exactly one card proposed; no repeats -> none.
+- Built (#524): [modules/monitoring/review-rcas](../../modules/monitoring/review-rcas/README.md). Not enabled by the PR. Cards go to Queued, the summary to `REVIEW_ISSUE` if set. A class is not proposed again when all its pages were proposed before (the model names classes differently each week, so an open-title check alone repeats cards).
 
 ### Phase 2 (later)
-- `restart-app` (only when the unit is `active` but its port does not answer).
+- `restart-app` (only when the unit is `active` but its port does not answer). Built (#530): check `app-port`, 3 restarts per 24 h.
 - `run-timer-job` (careful: some jobs post or back up).
 - Unit file drift vs `git show HEAD:` -> alert only (install scripts may need root; a local change may be on purpose).
 - Plan steps 8 (Haiku check) and 9 (`--list`).
@@ -108,3 +109,9 @@ Next PRs, each small:
 2. `app-pages` (6h): Haiku looks at screenshots of the app pages. Needs a read-only `claude -p` sandbox like daily-reflection, and its cost in the usage report.
 3. Heartbeat `health-last-run` (Phase 1 step 5 above), so a dead runner is noticed.
 4. Auto-fix Phase 1 and RCA steps above.
+
+Done: `timers-overdue` (15m), user timers from `modules/` that missed 2x their period (#520).
+
+Done: `status-now` (3h, #522), next PR 1: plain script, no Haiku needed. It reuses `now_numbers()` from record-claude-status.py (the one Now rule) and `board list Now Verify Done`; a Now card gets 1800 s of grace because sync-now runs at most every 15 min.
+
+Built, off (#528): `app-pages` (6h), next PR 2. `check-app-pages.sh` + `take-app-page-shots.py`, tests with a fake claude. Not in the manifest yet; two things block turning it on (module README; the per-check timeout is done, `TIMEOUT=N`, #532): Playwright + Chrome on the server (rule 6 review), and a way past the app's login. Suggested split: PR A runner timeout column or `timeout=N` field; PR B the install decision record; PR C login (a checker session or a sample-data copy of the app), then enable the line.

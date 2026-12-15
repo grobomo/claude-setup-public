@@ -175,6 +175,7 @@ Plans
 - [Board keeps itself current](plans/board-automation.md)
 - [maintenance module](../modules/system/maintenance/README.md)
 - [leak-scan module](../modules/monitoring/leak-scan/README.md)
+- [review-rcas module: weekly RCA review timer (#524)](../modules/monitoring/review-rcas/README.md)
 - [Todo board sync (Trello)](plans/todo-board-sync.md)
 - Triage of the first CIS scan (private wiki: plans/cis-scan-triage.md)
 - [PII and secret scan before publishing](plans/pii-scan-ci.md)
@@ -303,6 +304,7 @@ How-to
 - [The 6-hourly GitHub review](howto/github-review.md)
 - [Self-merge a worker PR](howto/self-merge-worker-prs.md) -- the four gates, exit codes, limits (#286)
 - [Swap the live tree for a git clone](howto/swap-live-tree-to-git-clone.md) -- tools/swap-live-tree: clone, test, pause timers, swap, rollback (#288)
+- [Run a mutation check safely](howto/run-mutation-checks.md) -- tools/run-mutation: mutate a temp copy, never the real tree (#519)
 - [Deploy main to the live tree](howto/deploy-main-timer.md) -- tools/deploy-main: pull, health check, roll back (#289)
 - [Draw a sketch, one shape at a time](howto/draw-a-sketch.md) -- tools/sketch-draw: add a shape, redraw all, look, repeat (#350)
 - [The three repos: where things live](howto/three-repos.md) -- read first: setup public, setup private, comms

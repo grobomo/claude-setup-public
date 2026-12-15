@@ -5,6 +5,8 @@ wiki/plans/comms-web-app.md). Open issues; red dots (waiting
 for you) on top by priority (#108), then the rest. Tap = newest 5 comments, answer buttons, text
 box; answers go straight to GitHub (via `gh`) as you.
 
+The + button opens the new-issue form. Its priority starts at Auto (#500): the issue is made with no Priority, and L2 (`tools/set-issue-priority`, plan wiki/plans/l1-auto-triage.md) fills it after triage. Pick P0-P4 to set it yourself.
+
 The search bar above the list matches #n, title and issue text. The
 list is cached 20 s on the server (any write or the refresh button
 skips it), and the phone shows its last copy at once (#86).
@@ -194,6 +196,10 @@ The status lines under the search bar end with a "Pending" block: the
 steps `secretary pending` lists (deploy and gsu runs not done), read
 read-only from the secretary DB by `/api/status` (`pending`). A step
 leaves the block when it is marked done.
+
+## Worker alarm row (#504)
+
+The status area starts with one "Alarm:" row from `tools/worker-alarm show` ([plan](../../wiki/plans/worker-idle-alarm.md)): "Alarm: OK", or one bold row per alarm ("Alarm: claude2 NO CARDS: ... (12 min)"). The app adds no thresholds of its own: it runs the tool with the router's settings file (`~/.config/claude-setup/claude-wake.env`, override `WORKER_ALARM_ENV`), so ROUTE_ENABLED and the ALARM_* numbers are the router's. "router off" means ROUTE_ENABLED is not 1 there (the tool is silent then, so the app does not call that OK); "check failed" means the tool exited non-zero or timed out (20 s). One run per 30 s at most (`WORKER_ALARM_TTL`). `/api/status` returns it as `alarm` ({state: ok, alarm, off or error; lines}). Tests: WA1-WA6 in `tests/test_serve_comms_app.sh` (the real tool on a fixture heartbeat).
 
 ## JS error log (#110)
 

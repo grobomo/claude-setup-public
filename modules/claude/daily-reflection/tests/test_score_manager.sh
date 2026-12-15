@@ -134,6 +134,35 @@ check("score: top 3 only",
       "(manager:down 2, worker 2, manager:abandoned 1)" in sc())
 os.environ["WATCHDOG_LOG"] = os.path.join(t, "nolog")
 
+# L2 answers (#501): 2 auto_ask in window, 1 outside, 1 triage
+import time
+def l1(ago, **k):
+    at = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(NOW - ago))
+    return json.dumps({"at": at, "issue": "#1", "posted": True, **k})
+ll = os.path.join(t, "l1.log")
+os.environ["L1_LOG"] = os.path.join(t, "nol1")
+check("L2: no log -> no data, no crash",
+      "- no data: L2 answers: no log\n" in sc())
+open(ll, "w").write("\n".join([
+    l1(H, auto_ask=True), l1(23 * H, auto_ask=True),
+    l1(25 * H, auto_ask=True), l1(H, mode="triage")]) + "\n")
+os.environ["L1_LOG"] = ll
+check("L2: 2 in window, 1 old, 1 triage -> 2",
+      "- ok: L2 answers: 2 in 24 h\n" in sc())
+check("L2: window edges",
+      s.l2_answers([l1(24 * H, auto_ask=True)], NOW - 24 * H, NOW)[0] == 1
+      and s.l2_answers([l1(24 * H + 1, auto_ask=True)],
+                       NOW - 24 * H, NOW)[0] == 0)
+check("L2: auto_ask must be true, not truthy",
+      s.l2_answers([l1(H, auto_ask="yes"), l1(H, auto_ask=False)],
+                   NOW - 24 * H, NOW) == (0, 0))
+open(ll, "w").write("garbage\n{}\n" + l1(H, auto_ask=True) + "\n")
+check("L2: bad lines skipped and counted",
+      "- ok: L2 answers: 1 in 24 h; 2 bad lines skipped" in sc())
+open(ll, "w").write("")
+check("L2: empty log -> 0", "- ok: L2 answers: 0 in 24 h" in sc())
+os.environ["L1_LOG"] = os.path.join(t, "nol1")
+
 hist = os.path.join(t, "h.jsonl")
 open(hist, "w").write("\n".join(L) + "\n")
 calls = []
@@ -146,10 +175,10 @@ os.environ.update(ROUTER_HISTORY=hist, SECRETARY_DB=db,
                   SCORE_NOW=str(NOW))
 txt = s.score("o/r", 24, NOW, gh(json.dumps(PRS)))
 lines = txt.splitlines()
-check("score: 4 lines; PR 6 h and item 90 min over defaults",
+check("score: 5 lines; PR 6 h and item 90 min over defaults",
       lines[0] == "## Manager scorecard (24 h)" and
       [x.split(":")[0] for x in lines[2:]] ==
-      ["- ok", "- OVER", "- OVER", "- no data"]
+      ["- ok", "- OVER", "- OVER", "- no data", "- no data"]
       and "item 2 (#11); limit 60" in lines[4])
 check("score: gh gets the repo", calls[-1][-2:] == ["-R", "o/r"])
 os.environ.update(SCORE_IDLE_MIN="5", SCORE_PR_HOURS="5",
@@ -163,8 +192,8 @@ check("score: limits from env; equal is not over",
 os.environ.update(ROUTER_HISTORY=os.path.join(t, "none"),
                   SECRETARY_DB=os.path.join(t, "none.db"))
 txt = s.score("o/r", 24, NOW, gh("", 1))
-check("score: missing sources -> 4 no-data lines, no OVER",
-      txt.count("- no data:") == 4 and "OVER" not in txt)
+check("score: missing sources -> 5 no-data lines, no OVER",
+      txt.count("- no data:") == 5 and "OVER" not in txt)
 txt = s.score("o/r", 24, NOW, gh('[{"number": 1, "headRefName": "claude2/1-x"}]'))
 check("score: bad PR JSON -> no data",
       "- no data: worker PRs (bad JSON)" in txt)

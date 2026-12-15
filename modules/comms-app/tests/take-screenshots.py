@@ -2,7 +2,7 @@
 """take-screenshots.py BASE_URL OUT_DIR: phone-size PNGs of comms-app.
 
 Light and dark, 390x844: list, new issue, thread, settings, search (text),
-chat. Uses the installed Chrome (channel="chrome"). Exit 1 on any
+chat, schedule calendar rows (#513) and grid (#518) views. Uses the installed Chrome (channel="chrome"). Exit 1 on any
 page JavaScript error (listed in OUT_DIR/errors.txt).
 """
 import json, os, re, time, sys
@@ -829,10 +829,16 @@ def shots(page, mode):
     # saved value), so all text shows on load; a tap still folds to
     # 2 rows and back. OFF: 2 rows on load (and after reload), tap
     # still opens. ON again: open at once.
-    page.evaluate("scrollTo(0,0)"); page.wait_for_selector("#cstat .cb")
+    # #504: the alarm block (.cb.alarm) comes first in #cstat; the
+    # checks below count Claude blocks only, so skip it there.
+    page.evaluate("scrollTo(0,0)"); page.wait_for_selector("#cstat .cb:not(.alarm)")
     page.wait_for_timeout(1500)
-    ck = """(() => {var S=document.querySelector('#cstat'),R=[...S.querySelectorAll('.cr')];
-      return [S.querySelectorAll('.cb').length, R.length,
+    a = page.evaluate("""(() => {var f=document.querySelector('#cstat').firstElementChild;
+      return [!!f && f.matches('.cb.alarm'), f ? f.textContent.slice(0, 7) : null]})()""")
+    if a != [True, "Alarm: "]:
+        fail("#504 alarm block not first in status: %r" % a)
+    ck = """(() => {var S=document.querySelector('#cstat'),R=[...S.querySelectorAll('.cb:not(.alarm) .cr')];
+      return [S.querySelectorAll('.cb:not(.alarm)').length, R.length,
         R.map(r=>r.scrollWidth>r.clientWidth),
         R.map(r=>getComputedStyle(r).textOverflow),
         R.map(r=>r.getBoundingClientRect().height),
@@ -862,7 +868,7 @@ def shots(page, mode):
     cexp(False); g = page.evaluate(ck)
     if g[5] != "false" or not g[2][1] or g[8] != "0":
         fail("#255 v3 setting off did not fold: %r" % g)
-    page.reload(); page.wait_for_selector("#cstat .cb"); page.wait_for_timeout(300)
+    page.reload(); page.wait_for_selector("#cstat .cb:not(.alarm)"); page.wait_for_timeout(300)
     # the reload drops the tall body from #95; the scroll tests below need it
     page.evaluate("document.body.style.minHeight='3000px'")
     g = page.evaluate(ck)
@@ -1516,7 +1522,7 @@ def shots(page, mode):
     page.wait_for_selector("#sent", state="hidden", timeout=2500)
     api_new(False)
     page.click("#help"); page.click("#hfeed")
-    if page.input_value("#nprio") != "P3":
+    if page.input_value("#nprio") != "Auto":  # #500: reset goes to Auto
         fail("#150 priority kept after create")
     # #212: no paste box; page checkbox left of its text, one line.
     if page.locator("#npaste").count():
@@ -1676,6 +1682,118 @@ def snap_page(page, name):
     page.wait_for_timeout(400)
     page.screenshot(path=os.path.join(out, f"{name}.png"))
 
+def until(page, js, tries=100):
+    """Poll a JS expression until true (wait_for_function is banned:
+    the page CSP blocks its eval, CSP0)."""
+    for _ in range(tries):
+        if page.evaluate(js):
+            return
+        page.wait_for_timeout(100)
+    raise Exception("timeout waiting for: " + js[:80])
+
+def chat_pictures(browser):
+    """#509 (step 3 of #243): pictures on /chat. /api/chat is held
+    (page.route keeps the request open), so the busy state can be
+    seen; then it is answered with 413, 400, 500 and 200. On every
+    error the text and the pictures stay. History shows the count."""
+    import json as J
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"chatpics: {e}"))
+    held, posts = [], []
+    def hold(r):
+        posts.append(J.loads(r.request.post_data))
+        held.append(r)
+    page.route("**/api/chat", hold)
+    page.route("**/api/chat/updates/*", lambda r: r.fulfill(json={"events": []}))
+    page.goto(base + "/chat")
+    pics = [solid_png(300, (200, 30 * i, 40), "p%d.png" % i) for i in range(6)]
+    page.set_input_files("#cpicf", pics[:2])
+    until(page, "document.querySelectorAll('#cpics img').length==2")
+    page.fill("#q", "what is this?")
+    bs = [page.locator("#cpics button >> nth=%d" % i).bounding_box() for i in (0, 1)]
+    if any(b["width"] < 44 or b["height"] < 44 for b in bs):
+        fail("#509 x button under 44 px: %r" % bs)
+    # #512: Picture is a 44 px button in the body font; the subtitle
+    # is not covered by the links; a tap on a thumbnail's center hits
+    # the picture, not its x
+    pol = page.evaluate("""(() => {const g=i=>document.querySelector(i),
+      p=g('#cpic'),s=g('#chathdr small').getBoundingClientRect(),
+      im=g('#cpics img').getBoundingClientRect(),
+      c=document.elementFromPoint(im.left+im.width/2,im.top+im.height/2);
+      return [p.getBoundingClientRect().height,getComputedStyle(p).fontSize
+        ==getComputedStyle(document.body).fontSize,
+        s.bottom<=g('#links').getBoundingClientRect().top+0.5,
+        c&&c.tagName]})()""")
+    if pol[0] < 44 or pol[1:] != [True, True, "IMG"]:
+        fail("#512 chat polish [Picture h, body font, subtitle shown, "
+             "center hit]: %r" % pol)
+    # #cfoot still resizes: --fh follows its height (taller with pictures)
+    page.wait_for_timeout(300)
+    fh = page.evaluate("[document.getElementById('cfoot').offsetHeight,"
+                       "parseFloat(document.body.style.getPropertyValue('--fh'))]")
+    if abs(fh[0] - fh[1]) > 1:
+        fail("#509 --fh does not follow #cfoot: %r" % fh)
+    snap_page(page, "6c-chat-pictures")
+    page.click("#qsend")
+    until(page, "document.getElementById('msg').textContent")
+    busy = page.evaluate("[document.getElementById('msg').textContent,"
+                         "document.getElementById('qsend').disabled]")
+    if busy != ["sending 2 pictures...", True] or not held:
+        fail("#509 busy state: %r held=%d" % (busy, len(held)))
+    if posts and (len(posts[0]["pngs"]) != 2 or posts[0]["text"] != "what is this?"):
+        fail("#509 request body: %d pngs, text %r" % (len(posts[0]["pngs"]), posts[0]["text"]))
+    snap_page(page, "6d-chat-sending")
+    def answer(status, body):
+        held.pop().fulfill(status=status, json=body)
+        until(page, "!document.getElementById('qsend').disabled")
+        return page.evaluate("[document.getElementById('msg').textContent,"
+                             "document.getElementById('q').value,"
+                             "document.querySelectorAll('#cpics img').length]")
+    for status, body, want in (
+            (413, {"error": "too big"}, "picture too big"),
+            (400, {"error": "max 5 pictures"}, "max 5"),
+            (500, {"error": "boom"}, "failed: boom")):
+        got = answer(status, body)
+        if want not in got[0] or got[1] != "what is this?" or got[2] != 2:
+            fail("#509 error %d: %r" % (status, got))
+        if status == 413:
+            snap_page(page, "6e-chat-too-big")
+        page.click("#qsend")
+        until(page, "document.getElementById('qsend').disabled")
+    sid = "50950950-9509-4509-8509-509509509509"
+    got = answer(200, {"answer": "A picture of red.", "sid": sid, "routed": ""})
+    if got[1] != "" or got[2] != 0:
+        fail("#509 after success text/pictures not cleared: %r" % got)
+    # more than 5: the page says so and keeps 5
+    page.set_input_files("#cpicf", pics[:5])
+    until(page, "document.querySelectorAll('#cpics img').length==5")
+    page.set_input_files("#cpicf", pics[5:])
+    until(page, "document.getElementById('msg').textContent=='max 5 pictures'")
+    n = page.locator("#cpics img").count()
+    if n != 5:
+        fail("#509 %d thumbnails after 6 files, want 5" % n)
+    ctx.close()
+    # history shows the count (pics: N) after a reload
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"chatpics: {e}"))
+    hist = {"turns": [{"q": "look", "a": "A1", "ts": 1, "pics": 2},
+                      {"q": "again", "a": "A2", "ts": 2, "pics": 1},
+                      {"q": "plain", "a": "A3", "ts": 3}], "total": 3}
+    page.route("**/api/chat/history/" + sid, lambda r: r.fulfill(json=hist))
+    page.route("**/api/chat/updates/" + sid, lambda r: r.fulfill(json={"events": []}))
+    page.add_init_script("localStorage.setItem('sid','%s')" % sid)
+    page.goto(base + "/chat")
+    until(page, "document.querySelectorAll('#chatlog .c').length>=6")
+    users = page.evaluate("[...document.querySelectorAll('#chatlog .c.user')].map(d=>d.textContent)")
+    if ["[2 pictures]" in users[0], "[1 picture]" in users[1], "[" in users[2]] != [True, True, False]:
+        fail("#509 history picture count: %r" % users)
+    snap_page(page, "6f-chat-history-pictures")
+    ctx.close()
+
 def claude_card(browser):
     # #387: an issue Claude opened (label by-claude, untagged body)
     # shows its body as Claude's left bubble, with the body's ask
@@ -1700,6 +1818,118 @@ def claude_card(browser):
         fail(f"#387 by-claude body not a left Claude bubble with yes: {r}")
     snap_page(page, "light-13-claude-card")
     ctx.close()
+
+SCHED_FROM = 1768226400  # Mon 12 Jan 2026 14:00 UTC: F in take-screenshots.sh
+GRID_VIEWS = ("week", "month", "year")  # #518
+CAL_VIEWS = ("5m", "30m", "1h", "6h", "12h", "24h", "72h")  # step 2 rows views
+
+
+def calendar_rows(browser):
+    """#513 (part of #237): each rows view of the schedule calendar on
+    fixed sample jobs (take-screenshots.sh sched.py), light and dark.
+    Per view: the view bar marks it, at least one time row lists a
+    job, the page fits the phone, "later" moves the window and
+    "< earlier" then shows the very same page text again."""
+    for mode in ("light", "dark"):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                                  color_scheme=mode, locale="en-US")
+        ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e, m=mode: errors.append(f"513 {m}: {e}"))
+        for i, v in enumerate(CAL_VIEWS):
+            page.goto(f"{base}/schedule?view={v}&from={SCHED_FROM}")
+            cur = page.inner_text("nav.sv a[aria-current]")
+            if cur != v:
+                fail(f"#513 {v}: view bar marks {cur!r}")
+            n = page.locator("body.sched h2 + ul.sj > li").count()
+            if n < 1:
+                fail(f"#513 {v} ({mode}): no rows with jobs")
+            if page.evaluate("document.documentElement.scrollWidth") > 390:
+                fail(f"#513 {v} ({mode}): wider than the phone")
+            snap_page(page, f"{mode}-26{'abcdefg'[i]}-calendar-{v}")
+            before = page.inner_text("body")
+            with page.expect_navigation():
+                page.click("p.snav a:has-text('later')")
+            if page.inner_text("body") == before:
+                fail(f"#513 {v}: later shows the same window")
+            with page.expect_navigation():
+                page.click("p.snav a:has-text('earlier')")
+            back = page.inner_text("body")
+            if back != before:
+                d = [(a, b) for a, b in zip(before.split("\n"), back.split("\n")) if a != b]
+                fail(f"#513 {v}: later then earlier is not the same window: {d[:1]}")
+        ctx.close()
+
+
+GRID_ZOOM = {"week": "1h", "month": "24h", "year": "month"}  # finer view of a cell
+
+
+def calendar_grids(browser):
+    """#518 (part of #237): the week, month and year grid views on the
+    same sample jobs as calendar_rows, light and dark. Per view: the
+    view bar marks it, the grid fits the phone, a failed job shows red
+    plus the word FAILED, tapping a cell opens the finer view at that
+    cell's start, and "later" then "earlier" shows the same page."""
+    for mode in ("light", "dark"):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                                  color_scheme=mode, locale="en-US")
+        ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e, m=mode: errors.append(f"518 {m}: {e}"))
+        for i, v in enumerate(GRID_VIEWS):
+            tag = f"#518 {v} ({mode})"
+            url = f"{base}/schedule?view={v}&from={SCHED_FROM}"
+            page.goto(url)
+            cur = page.inner_text("nav.sv a[aria-current]")
+            if cur != v:
+                fail(f"{tag}: view bar marks {cur!r}")
+            if page.locator("table.grid td").count() < 12:
+                fail(f"{tag}: no grid cells")
+            # nothing wider than the phone: page and grid
+            if page.evaluate("document.documentElement.scrollWidth") > 390:
+                fail(f"{tag}: wider than the phone")
+            if page.evaluate("document.querySelector('table.grid').getBoundingClientRect().right") > 390:
+                fail(f"{tag}: grid wider than the phone")
+            # failed run: the word FAILED and a colour unlike the text
+            bad = page.locator("ul.rep li.bad, table.grid td.bad a")
+            if bad.count() < 1:
+                fail(f"{tag}: no failed run shown")
+            else:
+                txt = " ".join(bad.all_inner_texts()) + " " + " ".join(
+                    x.get_attribute("aria-label") or "" for x in bad.all())
+                if "FAILED" not in txt:
+                    fail(f"{tag}: failed run lacks the word FAILED: {txt[:80]!r}")
+                col = bad.first.evaluate("e => getComputedStyle(e.querySelector('b') || e).color")
+                fg = page.evaluate("getComputedStyle(document.body).color")
+                if col == fg:
+                    fail(f"{tag}: failed run is not red (color {col})")
+            snap_page(page, f"{mode}-27{'abc'[i]}-calendar-{v}")
+            # later then earlier: the same window again
+            before = page.inner_text("body")
+            with page.expect_navigation():
+                page.click("p.snav a:has-text('later')")
+            if page.inner_text("body") == before:
+                fail(f"{tag}: later shows the same window")
+            with page.expect_navigation():
+                page.click("p.snav a:has-text('earlier')")
+            if page.inner_text("body") != before:
+                fail(f"{tag}: later then earlier is not the same window")
+            # tap a cell with runs: the finer view at that cell's time
+            page.goto(url)
+            cell = page.locator("table.grid td:not(.z) a").first
+            m = re.search(r"view=(\w+)&from=(\d+)", cell.get_attribute("href") or "")
+            if not m or m.group(1) != GRID_ZOOM[v]:
+                fail(f"{tag}: cell link is {cell.get_attribute('href')!r}, want view {GRID_ZOOM[v]}")
+                continue
+            with page.expect_navigation():
+                cell.click()
+            cur = page.inner_text("nav.sv a[aria-current]")
+            if cur != GRID_ZOOM[v]:
+                fail(f"{tag}: cell tap opened {cur!r}, want {GRID_ZOOM[v]}")
+            if f"from={m.group(2)}" not in page.url:
+                fail(f"{tag}: cell tap lost the cell's time: {page.url}")
+        ctx.close()
+
 
 def idle_worker(browser):
     """#463: a worker whose card left Now (claude2 on #2, Waiting on
@@ -2256,6 +2486,10 @@ with sync_playwright() as p:
     except Exception as e:
         fail(f"#384: stopped: {str(e)[:400]}")
     try:
+        chat_pictures(browser)
+    except Exception as e:
+        fail(f"#509: stopped: {str(e)[:400]}")
+    try:
         claude_card(browser)
     except Exception as e:
         fail(f"#387: stopped: {str(e)[:400]}")
@@ -2263,6 +2497,14 @@ with sync_playwright() as p:
         idle_worker(browser)
     except Exception as e:
         fail(f"#463: stopped: {str(e)[:400]}")
+    try:
+        calendar_rows(browser)
+    except Exception as e:
+        fail(f"#513: stopped: {str(e)[:400]}")
+    try:
+        calendar_grids(browser)
+    except Exception as e:
+        fail(f"#518: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:

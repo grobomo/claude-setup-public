@@ -7,12 +7,16 @@ says fix/fixes/fixed/bug/bugfix unless it has a line
     RCA: wiki/rca/NNNN-short-name.md
 
 (the file must exist) or `RCA: none WHY` (3+ words, for trivial
-fixes such as a typo). Decision: [0038](../decisions/0038-rca-for-bug-fixes.md).
+fixes such as a typo). An auto-fix by run-health-checks (#523) needs
+a page with the line `Auto-fix: ID` within 24 h, or the `rca-missing`
+health check opens a card. Decision: [0038](../decisions/0038-rca-for-bug-fixes.md).
 
 ## Template (copy to NNNN-short-name.md)
 
     # NNNN: short name
     Found: DATE CST, by WHO, issue #N. Fix: commit/ship.
+    Auto-fix: ID      (only for an auto-fix; ID from the
+                      queued item, e.g. cpu-load-20261215-0930)
     ## Symptom      what someone saw
     ## Timeline     when it started, when noticed, when fixed
     ## Cause chain  5 whys, down to the code line or design gap

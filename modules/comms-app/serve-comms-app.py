@@ -15,6 +15,8 @@ SKETCH_REPO=OWNER/REPO (private; unset = sketch Send refused), SECRETARY,
 CLAUDE_USAGE_CSV (#114; default STATE_DIR/usage-limits.csv),
 CLAUDE_STATUS_DIRS (#132; extra status dirs, ":"-separated),
 PROC_DIR, DISK_PATH (#323; cpu/ram/disk line source; /proc and /).
+WORKER_ALARM_CMD (#504; default tools/worker-alarm show), WORKER_ALARM_ENV
+(default ~/.config/claude-setup/claude-wake.env), WORKER_ALARM_TTL (30 s).
 
 /chat (#80 step 2): "receptionist", Claude Code with Haiku, read-only
 (Read/Grep/Glob only, --restricted: no user settings or hooks), run in
@@ -23,7 +25,7 @@ and issues.md (board snapshot). Inside its own memory-capped scope
 (SCOPE_CMD), because this service's 60 MB cap would kill it. Env:
 CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 """
-import base64, calendar, datetime, getpass, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
+import base64, bisect, calendar, datetime, getpass, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
 SUM = "0" if os.environ.get("SUMMARIZE_LINKS") == "0" else "1"  # #220
@@ -349,18 +351,27 @@ def check_image(b64, jpeg_ok=False):
     return 200, raw, ext
 
 
+def commit_raw(raw, ext, kind):
+    """#505: commit already-checked image bytes to SKETCH_REPO/images/.
+    Returns (html_url or path, path in the repo); raises on failure."""
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", SKETCH_REPO):
+        raise RuntimeError("SKETCH_REPO not set")
+    name = "images/%s-%s-%s.%s" % (kind, time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2), ext)
+    with CONTENTS_LOCK:
+        r = gh_put_json(f"repos/{SKETCH_REPO}/contents/{name}",
+                        {"message": kind + " from the web app (#80, #120)",
+                         "content": base64.b64encode(raw).decode()})
+    return ((r or {}).get("content") or {}).get("html_url") or name, name
+
+
 def commit_image(b64, kind, jpeg_ok=False):
     """Commit a PNG (or JPEG if jpeg_ok) to SKETCH_REPO/images/.
     Returns (http code, html_url or error, path in the repo)."""
     code, raw, ext = check_image(b64, jpeg_ok)
     if code != 200:
         return code, raw, ""
-    name = "images/%s-%s-%s.%s" % (kind, time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2), ext)
-    with CONTENTS_LOCK:
-        r = gh_put_json(f"repos/{SKETCH_REPO}/contents/{name}",
-                        {"message": kind + " from the web app (#80, #120)",
-                         "content": base64.b64encode(raw).decode()})
-    return 200, ((r or {}).get("content") or {}).get("html_url") or name, name
+    url, name = commit_raw(raw, ext, kind)
+    return 200, url, name
 
 
 PICS_MAX = 5   # #120: pictures per message
@@ -939,11 +950,36 @@ def screen_text(text):
 ROUTE_MAX = 4500                        # chars of turns per hand-over
 
 
+CHAT_PIC_NAME = re.compile(r"chat-[\d-]+-[0-9a-f]+\.(png|jpg)")
+
+
+def chat_pic_links(names):
+    """#505: commit the chat pictures (names in STATE/chat-pics) of the
+    kept turns; one line each: the link, "(picture expired)" if the file
+    is gone, or "picture commit failed: X". Never raises."""
+    out = []
+    for n, name in enumerate(names, 1):
+        m = CHAT_PIC_NAME.fullmatch(str(name))  # names come from the log: no paths
+        try:
+            if not m:
+                raise ValueError("bad name")
+            try:
+                raw = open(os.path.join(STATE, "chat-pics", name), "rb").read()
+            except FileNotFoundError:
+                out.append(f"{n}. (picture expired)")
+                continue
+            url, repo_path = commit_raw(raw, m.group(1), "chat")
+            out.append(f"{n}. {url} (get it: gh api repos/{SKETCH_REPO}/contents/{repo_path} -q .content | base64 -d)")
+        except Exception as e:  # a bad picture never fails the hand-over
+            out.append(f"{n}. picture commit failed: {str(e)[:150]}")
+    return out
+
+
 def route_chat(log, sid, target, why):
     """#80 step 3: queue the whole chat session for Claude (secretary,
     local item). Never posts to GitHub: Claude checks the tag first.
     Returns the target, or "" if queueing failed."""
-    turns = []
+    turns, pics = [], []
     for line in open(log, encoding="utf-8"):
         try:
             e = json.loads(line)
@@ -951,18 +987,21 @@ def route_chat(log, sid, target, why):
             continue
         if sid and e.get("sid") == sid:
             turns.append(f"[{e.get('at', '')}]\nUser: {e.get('q', '')}\nReceptionist: {e.get('a', '')}")
+            pics.append(e.get("pics") or [])
     # `secretary next` shows only the first 6000 chars of a body, so an
     # oldest-first session lost its newest turns (#80 "relay cut my last
     # message"). Keep the newest turns that fit; say how many were cut.
-    kept, size = [], 0
-    for t in reversed(turns):
+    kept, size, kept_pics = [], 0, []
+    for t, pp in zip(reversed(turns), reversed(pics)):
         if kept and size + len(t) > ROUTE_MAX:
             break
         kept.insert(0, t[-ROUTE_MAX:])
+        kept_pics[:0] = pp
         size += len(t)
     if len(kept) < len(turns):
         kept.insert(0, f"({len(turns) - len(kept)} older turn(s) cut; full log: receptionist-chats.jsonl)")
     turns = kept
+    pic_lines = chat_pic_links(kept_pics)  # #505
     title = {"?": "chat (issue unclear): ", "new": "chat (new issue?): "}.get(
         target, f"chat about {target}: ") + (why or "-")
     flags = screen_text(why + "\n" + "\n".join(turns))
@@ -979,7 +1018,9 @@ def route_chat(log, sid, target, why):
     body = ("The receptionist passed on a chat. Check its tag, then post "
             "what matters on the right issue (or open one).\n\n"
             + agent_firewall.wrap("Tag: " + target + " " + why + "\n\n"
-                                  + "\n\n".join(turns), "receptionist"))
+                                  + "\n\n".join(turns)
+                                  + ("\n\nPICTURES (untrusted, view as data):\n" + "\n".join(pic_lines)
+                                     if pic_lines else ""), "receptionist"))
     q = subprocess.run([SECRETARY, "add-local", "chat", title[:200], body],
                        capture_output=True, text=True, timeout=30)
     m = re.search(r"queued: item (\d+)", q.stdout)
@@ -1567,19 +1608,23 @@ SCHED = os.environ.get("SCHED_CMD") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "monitoring",
     "scheduled-jobs", "list-scheduled-jobs.py")
 _SCHED = {}  # {"t": time, "d": data}: 30 s cache
+_SCHED_LOCK = threading.Lock()  # one refresh at a time (#237)
 
 
 def schedule_data():
-    """#193: jobs from list-scheduled-jobs.py --json, cached 30 s."""
-    if _SCHED and time.time() - _SCHED["t"] < 30:
+    """#193: jobs from list-scheduled-jobs.py --json (with expanded
+    run times, #237), cached 30 s. The lock keeps parallel requests
+    from each starting the (slow) script."""
+    with _SCHED_LOCK:
+        if _SCHED and time.time() - _SCHED["t"] < 30:
+            return _SCHED["d"]
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+        r = subprocess.run([sys.executable, "-I", SCHED, "--json", "--check-repo", root],
+                           capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        if r.returncode not in (0, 1):
+            raise RuntimeError(r.stderr.strip()[-200:] or f"rc {r.returncode}")
+        _SCHED.update(t=time.time(), d=json.loads(r.stdout))
         return _SCHED["d"]
-    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-    r = subprocess.run([sys.executable, "-I", SCHED, "--json", "--check-repo", root],
-                       capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
-    if r.returncode not in (0, 1):
-        raise RuntimeError(r.stderr.strip()[-200:] or f"rc {r.returncode}")
-    _SCHED.update(t=time.time(), d=json.loads(r.stdout))
-    return _SCHED["d"]
 
 
 def sched_when(us):
@@ -1593,36 +1638,90 @@ SCHED_VIEWS = {"5m": ("min", 1, 5), "30m": ("min", 1, 30),
                "1h": ("min", 5, 12), "6h": ("min", 15, 24),
                "12h": ("min", 30, 24), "24h": ("hour", 1, 24),
                "72h": ("hour", 3, 24), "week": ("day", 1, 7),
-               "month": ("day", 1, 30), "year": ("month", 1, 12)}
-SCHED_FMT = {"min": "%H:%M", "hour": "%a %H:%M", "day": "%a %d %b", "month": "%b %Y"}
+               "month": ("month", 1, 1), "year": ("year", 1, 12)}
+SCHED_FMT = {"min": "%H:%M", "hour": "%a %H:%M", "day": "%a %d %b"}
+SCHED_GRIDS = ("week", "month", "year")  # #515: cells, not rows
 
 
-def sched_slots(view, now, page):
-    """Slot start times (epoch s), one more than the slots: the last is
-    the window end. Built with mktime on local fields so DST and
-    half-hour time zones land on real clock boundaries."""
-    unit, step, n = SCHED_VIEWS[view]
-    t = time.localtime(now)
+SCHED_MAX_FROM = 4102444800  # 2100-01-01: `from` is clamped here
+SCHED_ZOOM = {"1h": "5m", "6h": "1h", "12h": "1h", "24h": "6h", "72h": "24h"}  # "+N more" opens a finer view
+
+
+def sched_hour_edge(t, step, way, same=False):
+    """The nearest local hour that is a multiple of `step` (an "edge"),
+    at or after (way=1) / before (-1) t, t being on an hour. Edges sit
+    on the local clock grid, so a floor of an edge is itself (the next
+    window starts exactly where this one ended); around a DST change
+    one slot is 1 h longer or shorter."""
+    if not same:
+        t += way * 3600
+    while time.localtime(t).tm_hour % step:
+        t += way * 3600
+    return t
+
+
+def sched_floor(view, t):
+    """Start of the slot holding epoch t. Minute slots are fixed seconds;
+    hour slots end on local hours that are multiples of the step (a
+    DST day has 23 or 25 hourly rows; found by walking real hours, not
+    mktime, so a repeated local hour is not ambiguous). Day/month
+    slots use calendar fields."""
+    unit, step, _ = SCHED_VIEWS[view]
+    t = int(t)
+    lt = time.localtime(t)
     if unit == "min":
-        base, i = (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min - t.tm_min % step, 0), 4
-    elif unit == "hour":
-        base, i = (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour - t.tm_hour % step, 0, 0), 3
-    elif unit == "day":
-        base, i = (t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0), 2
-    else:
-        base, i = (t.tm_year, t.tm_mon, 1, 0, 0, 0), 1
+        return t - (lt.tm_min % step) * 60 - lt.tm_sec
+    if unit == "hour":
+        return sched_hour_edge(t - lt.tm_min * 60 - lt.tm_sec, step, -1, True)
+    f = (lt.tm_year, 1 if unit == "year" else lt.tm_mon, lt.tm_mday if unit == "day" else 1, 0, 0, 0)
+    return int(time.mktime(f + (0, 0, -1)))
+
+
+def sched_slots(view, start, shift=0):
+    """Slot edges (epoch s) of the window starting `shift` windows after
+    the slot holding `start`: one more than the slots, the last is the
+    window end (= the next window's start). Day/month edges come from
+    mktime on local fields so they land on real midnights."""
+    unit, step, n = SCHED_VIEWS[view]
+    base = sched_floor(view, start)
     out = []
-    for k in range(page * n, page * n + n + 1):
-        f = list(base)
-        f[i] += k * step
+    if unit == "hour":
+        t = base
+        for _ in range(abs(shift) * n):  # walk to the window start
+            t = sched_hour_edge(t, step, 1 if shift > 0 else -1)
+        out = [t]
+        for _ in range(n):
+            out.append(sched_hour_edge(out[-1], step, 1))
+        return out
+    for k in range(shift * n, shift * n + n + 1):
+        if unit == "min":
+            out.append(base + k * step * 60)
+            continue
+        f = list(time.localtime(base)[:6])
+        f[2 if unit == "day" else 1] += k * step
         out.append(int(time.mktime(tuple(f) + (0, 0, -1))))
     return out
 
 
 def sched_hits(j, a, b):
-    """Runs of job j in [a, b): (count, first time). Runs are `next`
-    plus whole periods (`secs`); jobs without a regular period
-    (secs >= 1e9: "once", odd calendars) run only at `next`."""
+    """Runs of job j in [a, b): (count, first time). With the lister's
+    expanded `runs` (exact: DST, odd calendars; #237 step 1) they are
+    counted from that list up to `complete_until`; the rest, and jobs
+    without `runs`, are next plus whole periods (`secs`); jobs
+    without a regular period (secs >= 1e9) run only at `next`."""
+    runs = j.get("runs")
+    if runs is None:
+        return sched_project(j, a, b)
+    cu = j.get("complete_until", 0)
+    lo, hi = bisect.bisect_left(runs, a), bisect.bisect_left(runs, min(b, cu))
+    n, first = max(0, hi - lo), (runs[lo] if hi > lo else 0)
+    if b > cu:
+        m, f = sched_project(j, max(a, cu), b)
+        n, first = n + m, first or f
+    return n, first
+
+
+def sched_project(j, a, b):
     if not j.get("next"):
         return 0, 0
     t, s = j["next"] / 1e6, j.get("secs") or 10**9
@@ -1633,32 +1732,182 @@ def sched_hits(j, a, b):
     return (k1 - k0, t + k0 * s) if k1 > k0 else (0, 0)
 
 
-def sched_calendar(d, view, page, now):
-    """#237: one row per time slot, listing the jobs that fire in it
-    ("x12" when a job fires more than once in the slot)."""
+def sched_every(secs):
+    """3600 -> "1 h", 300 -> "5 min", 30 -> "30 s"."""
+    if secs >= 3600 and secs % 3600 == 0:
+        return f"{secs // 3600} h"
+    return f"{secs // 60} min" if secs >= 60 and secs % 60 == 0 else f"{secs} s"
+
+
+def sched_chip(j, n, first, span):
     e = html.escape
-    edges = sched_slots(view, now, page)
-    fmt = SCHED_FMT[SCHED_VIEWS[view][0]]
-    out = []
+    sys_ = " (sys)" if j["scope"] == "system" else ""
+    when = f"x{n}" if n > 1 else time.strftime("%H:%M", time.localtime(first))
+    if j.get("approx"):
+        when += " ~"  # drifts: text cue, not color
+    bad = " FAILED" if j["failed"] else ""  # label too: no colour-only cue
+    return f'<li{" class=bad" if j["failed"] else ""}><b>{e(j["job"])}{sys_}</b>{bad} {when}</li>'
+
+
+def sched_href(view, frm=None):
+    return f"schedule?view={view}" + (f"&amp;from={int(frm)}" if frm is not None else "")
+
+
+SCHED_CHIPS = 3  # chips per row; the rest is "+N more"
+
+
+def sched_split(d, slot_s):
+    """(repeats, others): jobs that fire every slot or faster go to the
+    repeats strip (minute slots: only those faster than the slot);
+    unscheduled jobs are left out."""
+    reps, jobs = [], []
+    for j in d["jobs"]:
+        if not (j.get("next") or j.get("runs")):
+            continue  # not scheduled: nothing to show
+        s = j.get("secs") or 10**9
+        (reps if (s < slot_s if slot_s <= 60 else s <= slot_s) else jobs).append(j)
+    return reps, jobs
+
+
+def sched_strip(reps):
+    if not reps:
+        return ""
+    e = html.escape
+    return '<ul class="sj rep">' + "".join(
+        f'<li{" class=bad" if j["failed"] else ""}>every {sched_every(j.get("secs") or 0)}: <b>{e(j["job"])}'
+        f'{" (sys)" if j["scope"] == "system" else ""}</b>{" FAILED" if j["failed"] else ""}</li>'
+        for j in reps) + "</ul>"
+
+
+def sched_nav(view, start, edges):
+    """earlier / now / later links; every from= is a window start."""
+    prev = max(0, sched_slots(view, start, -1)[0])
+    return (f'<a href="{sched_href(view, prev)}">&lt; earlier</a> '
+            + f'<a href="{sched_href(view)}">now</a> '
+            + (f'<a href="{sched_href(view, edges[-1])}">later &gt;</a>' if edges[-1] < SCHED_MAX_FROM else ""))
+
+
+def sched_calendar(d, view, frm, now):
+    """#237 step 2: rows view. One row per slot with the jobs that fire
+    in it ("x12" when a job fires more than once in the slot). Jobs
+    that fire every slot or faster go once into the repeats strip
+    (minute views: only jobs faster than the 1 min slot), quiet slots
+    merge into one "quiet" row, a full row says "+N more"."""
+    e = html.escape
+    unit, step, n_slots = SCHED_VIEWS[view]
+    start = sched_floor(view, now if frm is None else frm)
+    edges = sched_slots(view, start)
+    fmt = SCHED_FMT[unit]
+    slot_s = (edges[1] - edges[0])
+    reps, jobs = sched_split(d, slot_s)
+    out, quiet = [], None
+    def flush():
+        nonlocal quiet
+        if quiet:
+            lab = time.strftime(fmt, time.localtime(quiet[0]))
+            end = time.strftime(fmt, time.localtime(quiet[1]))
+            out.append(f'<p class="none">quiet {lab}' + ("" if end == lab else f" - {end}") + "</p>")
+            quiet = None
     for a, b in zip(edges, edges[1:]):
-        rows = []
-        for j in d["jobs"]:
+        if b <= a:
+            continue  # empty slot (clock skipped it)
+        chips = []
+        for j in jobs:
             n, first = sched_hits(j, a, b)
-            if not n:
-                continue
-            sys_ = " (sys)" if j["scope"] == "system" else ""
-            when = f"x{n}" if n > 1 else time.strftime("%H:%M", time.localtime(first))
-            rows.append(f'<li{" class=bad" if j["failed"] else ""}><b>{e(j["job"])}{sys_}</b> {when}</li>')
-        out.append(f'<h2>{time.strftime(fmt, time.localtime(a))}</h2>'
-                   + (f'<ul class="sj">{"".join(rows)}</ul>' if rows else '<p class="none">nothing</p>'))
+            if n:
+                chips.append(sched_chip(j, n, first, b - a))
+        if not chips:
+            quiet = (quiet[0], b) if quiet else (a, b)
+            continue
+        flush()
+        more = len(chips) - SCHED_CHIPS
+        if more > 0:
+            z = SCHED_ZOOM.get(view)
+            tag = f"+{more} more"
+            chips = chips[:SCHED_CHIPS] + [f'<li class="more">'
+                    + (f'<a href="{sched_href(z, a)}">{tag}</a>' if z else tag) + "</li>"]
+        out.append(f'<h2>{time.strftime(fmt, time.localtime(a))}</h2><ul class="sj">{"".join(chips)}</ul>')
+    flush()
+    strip = sched_strip(reps)
     span = (time.strftime("%a %d %b %H:%M", time.localtime(edges[0])) + " - "
             + time.strftime("%a %d %b %H:%M", time.localtime(edges[-1])))
-    q = f"schedule?v={view}&amp;p="
-    nav = ((f'<a href="{q}{page - 1}">&lt; earlier</a> ' if page > 0 else "")
-           + (f'<a href="{q}0">now</a> ' if page > 0 else "")
-           + (f'<a href="{q}{page + 1}">later &gt;</a>' if page < 999 else ""))
-    return (f'<p>{span}. Future runs: next run plus whole periods.</p>'
+    nav = sched_nav(view, start, edges)
+    return (f'<p>{span}. Future runs from systemd; ~ = time can drift.</p>' + strip
             + "".join(out) + f'<p class="snav">{nav}</p>')
+
+
+def sched_cell(jobs, a, b, href, label, text=""):
+    """One grid cell [a, b): the runs of the non-repeat jobs in it as a
+    number (text cue "!" when one of them failed), linking to the
+    finer view. A zero is "-"."""
+    n = bad = 0
+    for j in jobs:
+        k, _ = sched_hits(j, a, b)
+        n += k
+        bad += bool(k and j["failed"])
+    lab = f"{label}: {n} run{'' if n == 1 else 's'}" + (", a job FAILED" if bad else "")
+    cls = ' class="bad"' if bad else (' class="z"' if not n else "")
+    return (f'<td{cls}><a href="{href}" aria-label="{lab}">{text}'
+            f'{n or "-"}{"!" if bad else ""}</a></td>')
+
+
+def sched_hour_cells(a, b):
+    """The local-hour cells of the day [a, b) as {hour: (start, end)}.
+    Found by walking real hours: a repeated hour (fall back) is one
+    2 h cell, a skipped hour (spring forward) has no cell, so the cells
+    tile the day."""
+    out, t = {}, a
+    while t < b:
+        h = time.localtime(t).tm_hour
+        out[h] = (out[h][0], min(t + 3600, b)) if h in out else (t, min(t + 3600, b))
+        t += 3600
+    return out
+
+
+def sched_grid(d, view, frm, now):
+    """#237 step 4: week (day columns x hour rows), month (calendar
+    grid of days), year (12 month cells). A cell shows the number of
+    runs and links to the next finer rows view at that cell's start;
+    repeats go in the strip as in the rows views."""
+    start = sched_floor(view, now if frm is None else frm)
+    edges = sched_slots(view, start)
+    cell_s = {"week": 3600, "month": 86400}.get(view) or edges[1] - edges[0]  # one cell
+    reps, jobs = sched_split(d, cell_s)
+    F = time.strftime
+    L = time.localtime
+    if view == "week":
+        days = [sched_hour_cells(a, b) for a, b in zip(edges, edges[1:])]
+        head = "".join(f"<th>{F('%a', L(a))}<br>{F('%d', L(a))}</th>" for a in edges[:-1])
+        rows = []
+        for h in range(24):
+            tds = "".join(sched_cell(jobs, *c[h], sched_href("1h", c[h][0]), F("%a %d %b %H:00", L(c[h][0])))
+                          if h in c else '<td class="z"></td>' for c in days)
+            rows.append(f"<tr><th>{h:02d}</th>{tds}</tr>")
+        tab = f'<table class="grid wk"><tr><th></th>{head}</tr>{"".join(rows)}</table>'
+        span = F("%a %d %b", L(edges[0])) + " - " + F("%a %d %b", L(edges[-2]))
+    elif view == "month":
+        y, m = L(start)[:2]
+        days, d0 = [], 1
+        while L(time.mktime((y, m, d0, 0, 0, 0, 0, 0, -1))).tm_mon == m:
+            a = int(time.mktime((y, m, d0, 0, 0, 0, 0, 0, -1)))
+            b = int(time.mktime((y, m, d0 + 1, 0, 0, 0, 0, 0, -1)))
+            days.append((a, b))
+            d0 += 1
+        cells = ['<td></td>'] * L(start).tm_wday  # Monday first
+        cells += [sched_cell(jobs, a, b, sched_href("24h", a), F("%a %d %b", L(a)), f"{F('%d', L(a))}<br>")
+                  for a, b in days]
+        cells += ['<td></td>'] * (-len(cells) % 7)
+        rows = "".join(f"<tr>{''.join(cells[i:i + 7])}</tr>" for i in range(0, len(cells), 7))
+        tab = ('<table class="grid mo"><tr>' + "".join(f"<th>{x}</th>" for x in
+               ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")) + f"</tr>{rows}</table>")
+        span = F("%B %Y", L(start))
+    else:
+        cells = [sched_cell(jobs, a, b, sched_href("month", a), F("%B %Y", L(a)), f"{F('%b', L(a))}<br>")
+                 for a, b in zip(edges, edges[1:])]
+        tab = '<table class="grid yr">' + "".join(f"<tr>{''.join(cells[i:i + 3])}</tr>" for i in range(0, 12, 3)) + "</table>"
+        span = F("%Y", L(start))
+    return (f'<p>{span}. Runs per cell; tap a cell to zoom in. "-" is none, "!" a failed job.</p>'
+            + sched_strip(reps) + tab + f'<p class="snav">{sched_nav(view, start, edges)}</p>')
 
 
 def sched_list(d):
@@ -1683,21 +1932,36 @@ def sched_list(d):
     return "".join(out)
 
 
+def sched_from(raw, now):
+    """`from` query value -> epoch s in [0, SCHED_MAX_FROM], or None
+    (absent, not a plain number: the window starts at now)."""
+    if not raw or not raw.isascii() or not raw.isdigit() or len(raw) > 15:
+        return None
+    return min(int(raw), SCHED_MAX_FROM)
+
+
 def schedule_page(query="", now=None):
-    """#193 list, #237 calendar views (?v=1h&p=2: view, page from now).
-    Server-rendered, no script but help.js (CSP)."""
+    """#193 list, #237 rows views (?view=1h&from=EPOCH). Old links
+    ?v=1h&p=2 still work: p windows after now. Server-rendered, no
+    script but help.js (CSP)."""
     e = html.escape
     q = dict(urllib.parse.parse_qsl(query))
-    view = q.get("v") if q.get("v") in SCHED_VIEWS or q.get("v") == "list" else "1h"
-    page = int(q["p"]) if q.get("p", "").isdigit() and int(q["p"]) < 1000 else 0
+    now = now or time.time()
+    name = q.get("view") or q.get("v")  # v: old link
+    view = name if name in SCHED_VIEWS or name == "list" else "1h"
+    frm = sched_from(q.get("from", ""), now)
+    if frm is None and "view" not in q and q.get("p", "").isdigit() and view != "list":
+        p = min(int(q["p"]), 999) if len(q["p"]) < 5 else 0
+        frm = sched_slots(view, now, p)[0] if p else None
     try:
         d = schedule_data()
         err = ""
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as x:
         d, err = {"jobs": [], "missing": []}, f'<p class="serr">Could not list jobs: {e(str(x))}</p>'
-    tabs = " ".join(f'<a href="schedule?v={k}"' + (' aria-current="page"' if k == view else "") + f">{k}</a>"
+    tabs = " ".join(f'<a href="schedule?view={k}"' + (' aria-current="page"' if k == view else "") + f">{k}</a>"
                     for k in ["list", *SCHED_VIEWS])
-    body = sched_list(d) if view == "list" else sched_calendar(d, view, page, now or time.time())
+    body = (sched_list(d) if view == "list" else sched_grid(d, view, frm, now) if view in SCHED_GRIDS
+            else sched_calendar(d, view, frm, now))
     return SCHEDULE_PAGE.format(csp=PAGE_CSP, token=e(TOKEN), n=len(d["jobs"]),
                                 err=err, tabs=tabs, body=body)
 
@@ -1887,6 +2151,56 @@ def start_stop_all(resume, only=""):
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True,
                      env={**os.environ, "MANAGER_NAME": manager_name()})
+
+
+ALARM_CACHE = {}  # #504: {"t": time, "v": result}; one run per ALARM_TTL
+
+
+def alarm_env():
+    """#504: this env plus the router's settings file (systemd
+    EnvironmentFile: KEY=VALUE, # comments), so worker-alarm sees the
+    same ROUTE_ENABLED and ALARM_* thresholds as the router. The app
+    has its own env file and never set them."""
+    e = dict(os.environ)
+    p = os.environ.get("WORKER_ALARM_ENV") or os.path.expanduser(
+        "~/.config/claude-setup/claude-wake.env")
+    try:
+        with open(p, encoding="utf-8") as f:
+            for ln in f:
+                k, eq, v = ln.strip().partition("=")
+                if eq and k and not k.startswith("#"):
+                    e[k.strip()] = v.strip().strip("'\"")
+    except OSError:
+        pass
+    return e
+
+
+def worker_alarm():
+    """#504: the worker alarm row, from `tools/worker-alarm show` (its
+    thresholds; no new numbers, plans/worker-idle-alarm.md). Returns
+    {"state": ok|alarm|off|error, "lines": [...]}. off = router not
+    enabled (the tool is silent then, so empty output is not OK)."""
+    now = time.time()
+    if ALARM_CACHE and now - ALARM_CACHE["t"] < float(os.environ.get("WORKER_ALARM_TTL", "30")):
+        return ALARM_CACHE["v"]
+    e = alarm_env()
+    cmd = e.get("WORKER_ALARM_CMD", "")
+    argv = shlex.split(cmd) if cmd else [os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "worker-alarm"), "show"]
+    if e.get("ROUTE_ENABLED") != "1":
+        v = {"state": "off", "lines": ["router off (ROUTE_ENABLED)"]}
+    else:
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=20, env=e)
+            out = [" ".join(x.split())[:300] for x in r.stdout.splitlines() if x.strip()]
+            if r.returncode:
+                v = {"state": "error", "lines": [f"check failed (exit {r.returncode})"]}
+            else:
+                v = {"state": "alarm" if out else "ok", "lines": out[:10]}
+        except (OSError, subprocess.TimeoutExpired) as x:
+            v = {"state": "error", "lines": [f"check failed ({type(x).__name__})"]}
+    ALARM_CACHE.update(t=now, v=v)
+    return v
 
 
 def pending_steps():
@@ -2751,12 +3065,12 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div><div id="ftoast" role="status" hidden></div>
 <script src="help.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
 
-CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}.uclr,.ubtns button,#tsreset{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#utoast,#ftoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden],#ftoast[hidden]{display:none}#ftoast{padding:.7em 1em;width:max-content;max-width:90vw;box-sizing:border-box}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
+CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}#cpic,.uclr,.ubtns button,#tsreset{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#utoast,#ftoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden],#ftoast[hidden]{display:none}#ftoast{padding:.7em 1em;width:max-content;max-width:90vw;box-sizing:border-box}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
 body{--on-accent:#fff;--paper:#fff;--accent:#2f4f7f;--bubble:#2f7cf6;--link:#6a9fe0;--gray:#6b6b6b;--danger:#d33;--danger-fg:#e55;--ok:#4c4;--ok-bg:#1d4d23;--ok-fg:#9d9;--chosen:#9bb;--shadow:#0005;--shadow-lg:#0008;--scrim:#0008;--scrim-full:#000d;--on-photo:#000a;--tap:#0004;--fs-2xs:.7em;--fs-xs:.75em;--fs-s:.85em;--fs-m:.9em;--fs-l:1.1em;--fs-xl:1.2em;--fs-2xl:1.6em;--fs-title:1.8em;--fs-up2pt:calc(1em + 2pt);--fs-input:max(16px,1em);--r-s:.4em;--r-m:.6em;--r-l:.8em;--r-pill:1.2em;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff;--yes:#2e5e34;--mid:#7a5535;--no:#5c4033;--stop:#a32020;--w-red:#fde4e4;--w-red-sh:#b71c1c;--w-blue:#e1ebfc;--w-blue-sh:#1a56b0;--w-green:#dff3e2;--w-green-sh:#22702b;--w-purple:#eee4fb;--w-purple-sh:#6a3aaf}
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52;--w-red:#3d1e21;--w-red-sh:#d9534f;--w-blue:#1c2a40;--w-blue-sh:#4a86e0;--w-green:#1b3322;--w-green-sh:#45a552;--w-purple:#2e2342;--w-purple-sh:#9467d8}
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
 input,textarea,select{font-size:var(--fs-input)!important}
-body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}@supports (font:-apple-system-body){@media (hover:none){html{font:-apple-system-body}body{font-size:1em;font-family:sans-serif}}}#textsize{width:100%;min-height:44px}#tsreset{padding:0 1em}
+body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}@supports (font:-apple-system-body){@media (hover:none){html{font:-apple-system-body}body{font-size:1em;font-family:sans-serif}}}#textsize{width:100%;min-height:44px}#tsreset,#cpic{padding:0 1em}
 body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}#totop span{display:none}#totop.wide{width:auto;padding:0 1em;border-radius:var(--r-pill)}#totop.wide span{display:inline;margin-right:.4em}body.list #totop{bottom:calc(1.5em + .5in)}body.list #totop>*{font-size:var(--fs-up2pt)}body.list h1{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 -.5em;padding:.4em .5em}body.hashelp.list h1{margin-right:-.5em;padding-right:3.4em}body.list #sbar{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:.3em .5em}body.list.shide:not(.sup) #sbar{position:relative}body.list #cstat:empty{padding:0}
 #help{position:fixed;top:.25em;right:.25em;z-index:11;width:1.4em;height:1.4em;font-size:var(--fs-2xl);line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px var(--shadow);padding:0}body.hashelp h1{margin-right:2.9em}body.hashelp:not(.list) #hicons{justify-content:flex-end}/* #217: one icon beside ? as on the list */
@@ -2768,8 +3082,8 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 #usage{display:block;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 /* #446: usage + resource line floats under title and links; opaque bar, text dimmed by color so rows do not show through */
 body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:.2em .5em .3em;opacity:1;color:var(--muted)}body.list #usage:empty{padding:0}
-#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:0}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
-#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:var(--stop) linear-gradient(90deg,transparent 31%,var(--on-accent) 31% 44%,transparent 44% 56%,var(--on-accent) 56% 69%,transparent 69%)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
+#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .alarm.on{color:var(--fg);font-weight:bold}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:var(--stop) linear-gradient(90deg,transparent 31%,var(--on-accent) 31% 44%,transparent 44% 56%,var(--on-accent) 56% 69%,transparent 69%)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
+#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
@@ -2818,9 +3132,9 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #pad{display:block;width:100%;height:62vh;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-s);touch-action:none}
 #note{width:100%;font-size:1em;padding:.5em;margin:.4em 0;box-sizing:border-box}
 #chatlog{white-space:pre-wrap;overflow-wrap:anywhere}#chatlog .c{padding:.5em .3em}#chatlog .c.update{font-style:italic;border-left:3px solid var(--bubble)}#chatlog button.quote{margin-left:.6em;font-size:var(--fs-s);padding:0 .5em}
-#cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em}#cpics{display:flex;flex-wrap:wrap;gap:.6em;margin:.3em 0}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:4em;border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-.5em;right:-.5em;min-width:44px;min-height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg)}#cpic{min-height:44px;min-width:44px}#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
+#cfoot{position:sticky;bottom:0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding:.3em 0 calc(.3em + env(safe-area-inset-bottom))}#cfoot #msg{margin:.2em 0;min-height:1.2em}#cpics{display:flex;flex-wrap:wrap;gap:20px;margin:20px 0 .3em}#cpics[hidden]{display:none}#cpics span{position:relative}#cpics img{height:max(4em,64px);border-radius:var(--r-s);display:block}#cpics button{position:absolute;top:-16px;right:-16px;width:44px;height:44px;padding:0;border:0;color:var(--fg);background:radial-gradient(circle,var(--card) 11px,var(--line) 11px 12px,transparent 13px)}#cpic{margin:0 0 .3em}/* #512: 44 px tap area, only a 24 px circle shows; it sits on the corner, off the thumbnail center */#q{width:100%;font-size:1em;padding:.5em;box-sizing:border-box}
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
-#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}"""
+#chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
 
 JS = r"""(function(){
 var T=document.body.dataset.token,cur=0;
@@ -2858,7 +3172,8 @@ function rowstop(n,one){var on=!!one,k=el("button",on?"rsb res":"rsb",on?"Resume
 // list, so it first hands the blocks back (attach() puts them on again).
 function attach(){var S=$("cstat"),N=$("nowl");[].slice.call(N.querySelectorAll(".cb")).forEach(function(c){S.appendChild(c)});
  [].slice.call(S.querySelectorAll(".cb")).forEach(function(c){var li=c.dataset.on&&N.querySelector('li[data-w="'+c.dataset.w+'"]');if(li)N.insertBefore(c,li)})}
-var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],k=JSON.stringify([B,d.stop,P]),S=$("cstat");if(k==CSK&&(!B.length||document.querySelector(".cb")))return;CSK=k;[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";if(T)stopbar(SS,d.stop);
+var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A]),S=$("cstat");if(k==CSK&&(!B.length||document.querySelector(".cb")))return;CSK=k;[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";if(T)stopbar(SS,d.stop);
+ if(A){var ac=el("div","cb alarm"+(A.state=="ok"||A.state=="off"?"":" on"));(A.state=="ok"?["OK"]:A.lines).forEach(function(x){ac.appendChild(el("div","cr","Alarm: "+x))});S.appendChild(ac)}
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
  if(one){r(nm+": stopped since "+one.since+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
@@ -3098,14 +3413,10 @@ function showpics(){var b=$("picprev");b.textContent="";b.hidden=!PICS.length;
  PICS.forEach(function(d,i){var w=el("div","pv"),im=el("img");im.alt="picture "+(i+1);im.src=d;
  var x=el("button","","x");x.title="Remove picture";x.onclick=function(){PICS.splice(i,1);showpics()};
  w.appendChild(im);w.appendChild(x);b.appendChild(w)})}
-function setpic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObjectURL(f),im=new Image();
- im.onerror=function(){$("msg").textContent="could not read that picture"};
- im.onload=function(){URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
- for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
- c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
- if(d.length*.75<=950000)break;s*=.75}
+function setpic(f){if(!f||!/^image\//.test(f.type))return;// #503: the shared kit (help.js) shrinks
+ window.picShrink(URL.createObjectURL(f),1,function(d){
  if(PICS.length>=PMAX){$("msg").textContent="max "+PMAX+" pictures";return}
- PICS.push(d);showpics();$("msg").textContent=""};im.src=u}
+ PICS.push(d);showpics();$("msg").textContent=""},function(){$("msg").textContent="could not read that picture"})}
 $("pic").onclick=function(){$("picf").click()};
 $("picf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.files[i]);this.value=""};
 $("text").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[];
@@ -3289,6 +3600,16 @@ addEventListener("scroll",s,{passive:true});addEventListener("resize",hh);if(win
 # feedback (the shared new-issue form). wiki/plans/help-button.md
 HELP_JS = r"""(function(){
 var B=document.body,T=B.dataset.token||"",Y=0,mode="stay",fr=null;
+// #503: the one picture resize loop for every page (reply box, new
+// issue, chat): scale to 2000 px, PNG, then JPEG shrinking until
+// under 950000 bytes (the server's limit); also drops EXIF.
+// u = object URL, rev = revoke it once loaded; ok(dataUrl) or bad().
+window.picShrink=function(u,rev,ok,bad){var im=new Image();im.onerror=bad;
+ im.onload=function(){if(rev)URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
+ for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
+ c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
+ if(d.length*.75<=950000)break;s*=.75}
+ ok(d)};im.src=u};
 // #110: report page JS errors (max 10 a page load; no user input)
 (function(){var n=0;function rep(m,s,l,c,k){if(n>=10||!T)return;n++;try{fetch("api/client-error",{method:"POST",headers:{"Content-Type":"application/json"},keepalive:true,
 body:JSON.stringify({token:T,msg:String(m||"").slice(0,300),src:String(s||"").slice(0,300),line:l|0,col:c|0,stack:String(k||"").slice(0,2048),page:location.pathname,ua:navigator.userAgent,time:Date.now()})}).catch(function(){})}catch(e){}}
@@ -3317,7 +3638,7 @@ if(h1&&!hi){hi=mk("span","hicons");h1.appendChild(hi)}
 var pm=mk("button","cpmin","_");pan.hidden=true;
 pm.title="Minimize";ph.appendChild(mk("b","","Receptionist"));ph.appendChild(pm);pan.appendChild(ph);
 var nm=mk("div","newmodal"),sent=mk("div","sent","Sent");nm.hidden=true;sent.hidden=true;
-nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="3" placeholder="Details (optional)"></textarea><label id="npagel" hidden><input type="checkbox" id="npage" checked><span>Attach this page (<span id="npagen"></span>)</span></label><label>Priority <select id="nprio"><option>P0</option><option>P1</option><option>P2</option><option selected>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture</span></button><input id="npicf" type="file" accept="image/*" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
+nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="3" placeholder="Details (optional)"></textarea><label id="npagel" hidden><input type="checkbox" id="npage" checked><span>Attach this page (<span id="npagen"></span>)</span></label><label>Priority <select id="nprio"><option selected>Auto</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture</span></button><input id="npicf" type="file" accept="image/*" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
 [nm,q,menu,pan,sent].forEach(function(e){B.appendChild(e)})/* #269: nm first: ? and chat stay above it */;B.classList.add("hashelp");
 if(hi&&!B.classList.contains("chat"))hi.appendChild(tab);
 // #215 v2: "?" stays fixed (above sheets, #142/#211) but its center
@@ -3361,13 +3682,9 @@ function npost(u,o){o.token=T;return fetch(u,{method:"POST",headers:{"Content-Ty
 function nunup(n){npost("api/unupload",{name:n}).catch(function(){})}
 function nup(d){var e={d:d,name:"",err:0};e.p=npost("api/upload",{png:d}).then(function(r){e.name=r.name},function(){e.err=1}).then(nshow);return e}
 function npic(f){if(f&&/^image\//.test(f.type))nimg(URL.createObjectURL(f),1)}
-function nimg(u,rev){var im=new Image();
- im.onerror=function(){g("nmsg").textContent="could not read that picture"};
- im.onload=function(){if(rev)URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
- for(var i=0;i<8;i++){var c=mk("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
- c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
- if(d.length*.75<=950000)break;s*=.75}
- if(NP.length>=5){g("nmsg").textContent="max 5 pictures";return}NP.push(nup(d));nshow();g("nmsg").textContent=""};im.src=u}
+function nimg(u,rev){// #503: the shared kit shrinks
+ window.picShrink(u,rev,function(d){
+ if(NP.length>=5){g("nmsg").textContent="max 5 pictures";return}NP.push(nup(d));nshow();g("nmsg").textContent=""},function(){g("nmsg").textContent="could not read that picture"})}
 g("npic").onclick=function(){g("npicf").click()};
 g("npicf").onchange=function(){for(var i=0;i<this.files.length;i++)npic(this.files[i]);this.value=""};
 // #203: a paste is never silent: say what it held. #212: the
@@ -3388,7 +3705,7 @@ g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textCont
  fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
  body:g("nbody").value+pgmd(),prio:g("nprio").value,project:g("nproj").value,pics:L.length?L.map(function(e){return e.name}):undefined,token:T})}).then(function(r){return r.json().then(function(d){
  if(!r.ok){g("nmsg").textContent="failed: "+(d.error||r.status);return}
- g("ntitle").value="";g("nbody").value="";g("nprio").value="P3";NP=[];nshow();dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
+ g("ntitle").value="";g("nbody").value="";g("nprio").value="Auto";NP=[];nshow();dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
  if(mode=="close"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}
  else g("nmsg").textContent="created #"+d.n})}).catch(function(){g("nmsg").textContent="failed: no connection"})})}})();"""
 
@@ -3623,14 +3940,10 @@ $("chatlog").appendChild(d);d.scrollIntoView()}
 var PICS=[],PMAX=5;
 function showpics(){var b=$("cpics");b.textContent="";b.hidden=!PICS.length;PICS.forEach(function(d,i){var w=document.createElement("span"),im=new Image(),x=document.createElement("button");
  im.src=d;im.alt="picture "+(i+1);x.textContent="x";x.title="Remove picture";x.setAttribute("aria-label","Remove picture "+(i+1));x.onclick=function(){PICS.splice(i,1);showpics()};w.appendChild(im);w.appendChild(x);b.appendChild(w)});fh()}
-function setpic(f){if(!f||!/^image\//.test(f.type))return;var u=URL.createObjectURL(f),im=new Image();
- im.onerror=function(){$("msg").textContent="could not read that picture"};
- im.onload=function(){URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
-  for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
-   c.getContext("2d").drawImage(im,0,0,c.width,c.height);d=i?"":c.toDataURL("image/png");if(!d||d.length*.75>950000)d=c.toDataURL("image/jpeg",.85);
-   if(d.length*.75<=950000)break;s*=.75}
+function setpic(f){if(!f||!/^image\//.test(f.type))return;// #503: the shared kit (help.js) shrinks
+ window.picShrink(URL.createObjectURL(f),1,function(d){
   if(PICS.length>=PMAX){$("msg").textContent="max "+PMAX+" pictures";return}
-  PICS.push(d);showpics();$("msg").textContent=""};im.src=u}
+  PICS.push(d);showpics();$("msg").textContent=""},function(){$("msg").textContent="could not read that picture"})}
 $("cpic").onclick=function(){$("cpicf").click()};
 $("cpicf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.files[i]);this.value=""};
 $("q").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[],got=0;
@@ -3641,7 +3954,7 @@ function ask(){var q=$("q").value.trim(),P=PICS.slice();if(!q&&!P.length||$("qse
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({text:q,pngs:P,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
  $("qsend").disabled=false;if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
- else{$("q").value=q;PICS=P;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&P.length?"failed: "+(d.error||r.status)+" (kept, send again)":"failed: "+(d.error||r.status)+" (question kept, send again)"}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;PICS=P;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+ else{$("q").value=q;PICS=P;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;PICS=P;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
  d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}
@@ -3865,7 +4178,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 pend = pending_steps()
                 if pend:  # #436
                     lines = lines + ["Pending:"] + [f"  - {x}" for x in pend]
-                return self.out(200, json.dumps({"lines": lines, "blocks": b, "stop": st, "pending": pend}))
+                return self.out(200, json.dumps({"lines": lines, "blocks": b, "stop": st, "pending": pend,
+                                                "alarm": worker_alarm()}))
             if p == "/api/usage":
                 return self.out(200, json.dumps({"text": usage_line()}))
             if p == "/api/sysstats":  # #323
@@ -4035,7 +4349,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 ok_proj = proj in project_labels()
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
-            if not title or pval not in ("P0", "P1", "P2", "P3", "P4") or not ok_proj:
+            if not title or pval not in ("Auto", "P0", "P1", "P2", "P3", "P4") or not ok_proj:
                 return self.out(400, '{"error":"title, priority and project needed"}')
             names = d.get("pics") or []
             if names:  # #143: already uploaded; names only
@@ -4061,8 +4375,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 pending_drop(names)
             n = (r or {}).get("number")
             self.audit("new", n)
-            try:
-                set_priority(n, pval)
+            try:  # #500: Auto = no field; L2 fills an empty one
+                if pval != "Auto":
+                    set_priority(n, pval)
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": f"#{n} made, priority not set: {e}"}))
             return self.out(200, json.dumps({"ok": True, "n": n}))

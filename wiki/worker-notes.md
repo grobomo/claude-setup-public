@@ -13,7 +13,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 - Rule: in append-only files keep both sides and the blank line between entries.
 ## 2026-12-14 mutation checks: fixed /tmp backup name
 - Wrong: `cp file /tmp/x.bak` for a mutation check; the name belonged to another worker, the cp failed and the restore copied their file over mine (lessons 249, 312, 363, 402, 409, 412, 428).
-- Rule: `d=$(mktemp -d)`; back up into `$d`; or restore with `git checkout -- FILE`.
+- Rule: use `tools/run-mutation FILE OLD NEW -- TEST_CMD...` (mutates a temp copy, never the real tree; `--file MUTANTS` for several). Never edit in place and restore by hand: `git checkout -- FILE` deleted a worker's uncommitted feature (#515, #519).
 
 ## 2026-12-14 #438, #453: push refused for .github/workflows
 - Wrong: a commit that adds or edits a file under `.github/workflows/` cannot be pushed; worker tokens lack the `workflow` scope, so the card ended in a FLAG with no PR.

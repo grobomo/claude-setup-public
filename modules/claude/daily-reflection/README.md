@@ -39,6 +39,7 @@ Scores the manager, not the workers, on the last 24 h. One line each, "- ok:", "
 - PR wait: hours since the oldest open worker PR (branch `claudeN/...`, N 2-9) was opened (`gh pr list`).
 - item wait: the longest secretary item wait (created, or due for a reminder, until closed or now) that ran into the window.
 - watchdog (#477): office watchdog alarms in the window from `watchdog.log` (written by `office-watchdog/check-office.py`, read only): count, top 3 by check, longest alarm streak. An alarm is one streak of a key, from its first `seen` to `fixed` (or its last `seen`). OVER at 30+ min. A missing or empty log is "- no data: watchdog: no log"; malformed lines are skipped and counted.
+- L2 answers (#501): count of `l1.log` entries (written by `l1-support/triage-issue-with-l1`) with `"auto_ask": true` in the window; info only, never OVER. Env `L1_LOG`. A missing log is "- no data: L2 answers: no log"; malformed lines are skipped and counted.
 
 Limits (env): `SCORE_IDLE_MIN` 30, `SCORE_PR_HOURS` 4, `SCORE_ITEM_MIN` 60, `SCORE_ALARM_MIN` 30. Starting values; tune them after a week. The reflection run writes it to DATE/scorecard.md (stage 2 reads it too); the post step adds it to the comment and turns each "- OVER:" line into a "Reflection: scorecard: ..." card in Queued (for the manager, no ask).
 

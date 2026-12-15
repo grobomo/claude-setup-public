@@ -13,6 +13,10 @@ Third: `queue-oldest-min` (oldest item Claude has not closed) above
 STUCK_MAX_MIN (120) -> one `claude-stuck` alert (hung session).
 Fourth (#99): `claude-login: no`, or `claude-login-expires-epoch`
 within LOGIN_WARN_DAYS (3) -> one `claude-login` alert.
+Fifth (#521): `health-last-run` (run-health-checks.py's last run) older
+than HEALTH_MAX_AGE_MIN (10) while the server is alive -> one
+`health-down` alert; a missing field or `none` (old sender, runner not
+installed) is no alarm.
 Env: REPO or GITHUB_REPOSITORY, MAX_AGE_MIN, GH (default gh), NOW (tests),
 NOTIFY_LOGIN (optional: @mentioned and assigned, so the phone gets a
 push; the workflow passes github.repository_owner, never stored here).
@@ -25,6 +29,7 @@ REPO = os.environ.get("REPO") or os.environ.get("GITHUB_REPOSITORY", "")
 MAX_AGE = int(os.environ.get("MAX_AGE_MIN", "60")) * 60
 QUEUE_MAX = int(os.environ.get("QUEUE_MAX_AGE_MIN", "30")) * 60
 STUCK_MIN = int(os.environ.get("STUCK_MAX_MIN", "120")) * 60
+HEALTH_MAX = int(os.environ.get("HEALTH_MAX_AGE_MIN", "10")) * 60
 LOGIN_WARN = int(os.environ.get("LOGIN_WARN_DAYS", "3")) * 86400
 NOW = int(os.environ.get("NOW") or time.time())
 WHO = os.environ.get("NOTIFY_LOGIN", "").strip()
@@ -87,6 +92,13 @@ def main():
               "comment has waited {m} minutes for Claude (limit {lim}). Claude may be "
               "hung or busy for too long: look at the session (`w`) or restart it.",
               int(o.group(1)), STUCK_MIN // 60)
+    h = re.search(r"^health-last-run: (\d+)\s*$", beats[0].get("body") or "", re.M)
+    if h and age <= MAX_AGE:
+        alert("health-down", NOW - int(h.group(1)) > HEALTH_MAX,
+              "Health runner stalled", "The server is alive, but the health runner "
+              "has not run for {m} minutes (limit {lim}): no health check is "
+              "running. Check run-health-checks.timer (systemctl --user).",
+              (NOW - int(h.group(1))) // 60, HEALTH_MAX // 60)
     li = re.search(r"^claude-login: (yes|no)\s*$", beats[0].get("body") or "", re.M)
     le = re.search(r"^claude-login-expires-epoch: (\d+)\s*$", beats[0].get("body") or "", re.M)
     if li and age <= MAX_AGE:

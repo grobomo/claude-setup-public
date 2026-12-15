@@ -7,7 +7,7 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 exec python3 -I - "$D" "$T" <<'PY'
-import fcntl, json, os, subprocess, sys, time, zlib
+import fcntl, json, os, re, subprocess, sys, time, zlib
 d, t = sys.argv[1], sys.argv[2]
 R = os.path.join(d, "run-health-checks.py")
 fails = 0
@@ -26,6 +26,9 @@ def script(name, body):
 script("flaky.sh", 'echo "flaky says $(cat %s/res)"; [ "$(cat %s/res)" = ok ]' % (t, t))
 script("okay.sh", "echo fine")
 script("hang.sh", "sleep 30 & wait")
+# #532: a background child, its pid saved, so a test can see it die
+script("slow.sh", "sleep 5 & echo $! > %s/slowpid; wait" % t)
+script("args.sh", 'echo "args: $*"')
 open(t + "/res", "w").write("ok")
 cards = os.path.join(t, "cards")
 open(t + "/card", "w").write('#!/bin/sh\n[ ! -e %s/cardfail ] || exit 1\n'
@@ -113,7 +116,7 @@ check("6 on-fail log: FAIL in the journal, no card",
 os.remove(STATE); conf("hang 1m log - hang.sh\n")
 t0 = time.time(); rc, out = run(5, timeout="2"); took = time.time() - t0
 check("7 hung check: killed at the timeout, marked failed",
-      took < 10 and "hang: FAIL: timeout after 2.0 s" in out, (round(took, 1), out))
+      took < 10 and "hang: FAIL: timed out after 2 s" in out, (round(took, 1), out))
 
 # 8 lock: a run still going -> this minute is skipped.
 conf("okay 1m log - okay.sh\n")
@@ -180,6 +183,10 @@ open(t + "/sc", "w").write('#!/bin/sh\necho "$*" >> %s\n'
     'case "$*" in *show*) cat %s/unitstate;; *" restart "*)\n'
     '  [ -e %s/fixworks ] && echo ok > %s/res;; esac\nexit 0\n' % (sc_log, t, t, t))
 os.chmod(t + "/sc", 0o755)
+queued = os.path.join(t, "queued")
+open(t + "/queue", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s; echo >> %s\n'
+                              % (queued, queued))
+os.chmod(t + "/queue", 0o755)
 notes = os.path.join(t, "notes")
 open(t + "/note", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s; echo >> %s\n'
                              % (notes, notes))
@@ -190,6 +197,7 @@ def rrun(now_min, proc_root=proc):
                HEALTH_NOW=str(now_min * 60 + 7), HEALTH_CARD_CMD=t + "/card Queued",
                HEALTH_NOTE_CMD=t + "/note Done", HEALTH_SYSTEMCTL=t + "/sc",
                HEALTH_UNITS_DIR=os.path.join(t, "units"), HEALTH_RECHECK="0",
+               HEALTH_QUEUE_CMD=t + "/queue",
                SHIP_PROC_ROOT=proc_root)
     p = subprocess.run([sys.executable, "-I", R], env=env,
                        capture_output=True, text=True, timeout=60)
@@ -199,7 +207,7 @@ def restarts():
     return open(sc_log).read().count(" restart ") if os.path.exists(sc_log) else 0
 
 def reset(state="failed", works=True):
-    for f in (STATE, cards, notes, sc_log, t + "/fixworks"):
+    for f in (STATE, cards, notes, queued, sc_log, t + "/fixworks"):
         if os.path.exists(f):
             os.remove(f)
     open(t + "/res", "w").write("bad")
@@ -261,6 +269,198 @@ check("20 bad FIX lines: 3 rejected with reasons, good one kept",
       rc == 2 and "bad FIX" in out and "not a .service file" in out
       and "deny list" in out and out.count("(skipped)") == 3, out)
 
+# 21-22 RCA after every fix (#523): id saved + item queued, fixed or not.
+conf("flaky 1m card restart-unit:demo.service flaky.sh\n")
+reset()
+rc, out = rrun(100)
+q = open(queued).read() if os.path.exists(queued) else ""
+ids = json.load(open(STATE))["flaky"].get("fix_ids", [])
+fid = ids[0]["id"] if ids else "?"
+check("21 fixed: id saved in health.json, one RCA item queued",
+      len(ids) == 1 and re.fullmatch(r"flaky-\d{8}-\d{4}", fid)
+      and q.count("write RCA for auto-fix " + fid) == 1
+      and "new_fix" not in json.load(open(STATE))["flaky"], (ids, q))
+reset(works=False)
+rc, out = rrun(100)
+q = open(queued).read() if os.path.exists(queued) else ""
+ids = json.load(open(STATE))["flaky"].get("fix_ids", [])
+check("22 not fixed (2 tries): still ONE id and one item, says NOT fixed",
+      len(ids) == 1 and q.count("write RCA") == 1 and "NOT fixed" in q, (ids, q))
+reset(state="activating")
+rc, out = rrun(100)
+check("22b no attempt made: no id, no item",
+      not os.path.exists(queued) and "fix_ids" not in json.load(open(STATE))["flaky"], out)
+
+# 23 rca-missing check: fake state + rca dir, fake clock.
+C = os.path.join(d, "checks", "check-rca-missing.py")
+rd = os.path.join(t, "rca"); os.makedirs(rd)
+NOW = 1_800_000_000
+def rca(age_h, page=None):
+    json.dump({"flaky": {"fix_ids": [dict(id="flaky-X1", t=NOW - age_h * 3600)]}},
+              open(STATE, "w"))
+    for f in os.listdir(rd): os.remove(os.path.join(rd, f))
+    if page is not None: open(os.path.join(rd, "0001-x.md"), "w").write(page)
+    p = subprocess.run([sys.executable, "-I", C], capture_output=True, text=True,
+                       env=dict(os.environ, HEALTH_STATE=STATE, RCA_DIR=rd, HEALTH_NOW=str(NOW)))
+    return p.returncode, p.stdout
+rc, o = rca(25)
+check("23a 25 h old, no page: fail naming the id", rc == 1 and "flaky-X1" in o, o)
+rc, o = rca(25, "# 1: x\nAuto-fix: flaky-X1\n")
+check("23b page with the Auto-fix line: ok", rc == 0, o)
+rc, o = rca(25, "# 1: x\nAuto-fix: flaky-X10\n")
+check("23c page names another id: still fail", rc == 1, o)
+rc, o = rca(2)
+check("23d 2 h old, no page: ok (inside the 24 h grace)", rc == 0, o)
+rc, o = rca(23.9)
+check("23e just inside 24 h: ok", rc == 0, o)
+os.remove(STATE)
+rc, o = subprocess.run([sys.executable, "-I", C], capture_output=True, text=True,
+    env=dict(os.environ, HEALTH_STATE=STATE, RCA_DIR=rd)).returncode, ""
+check("23f no state file: ok", rc == 0)
+
+# 24-27 restart-app (#530): unit active + port dead -> one restart.
+conf("flaky 1m card restart-app:demo.service flaky.sh\n")
+reset(state="active")
+rc, out = rrun(100)
+log = open(sc_log).read(); nb = open(notes).read() if os.path.exists(notes) else ""
+q = open(queued).read() if os.path.exists(queued) else ""
+check("24 active+fail: ONE restart (no reset-failed), Done note, RCA item",
+      restarts() == 1 and "reset-failed" not in log and ncards() == 0
+      and nb.startswith("Done|health: flaky fixed") and "write RCA" in q, out + log)
+reset(state="active", works=False)
+rc, out = rrun(100)
+check("25 restart does not help: one try only, then P1 card",
+      restarts() == 1 and ncards() == 1 and "auto-fix tried" in open(cards).read(), out)
+for st in ("failed", "inactive", "activating"):
+    reset(state=st)
+    rc, out = rrun(100)
+    check("26 unit %s: restart-app does nothing (restart-unit's job)" % st,
+          restarts() == 0 and ncards() == 1 and "is " + st in open(cards).read(), out)
+reset(state="active", works=False)
+for mn in (100, 101, 102, 103):
+    rc, out = rrun(mn)
+check("27a cap: 3 restarts, 4th refused, P1 card says paused",
+      restarts() == 3 and "paused: 3 tries in the last 24 hours" in out, (restarts(), out))
+rc, out = rrun(100 + 60 * 5)
+check("27b cap is 24 h, not 1 h: still paused after 5 h", restarts() == 3, restarts())
+rc, out = rrun(100 + 60 * 25)
+check("27c after 24 h: restarts again", restarts() == 4, restarts())
+reset(state="active")
+shp = os.path.join(proc, "4242"); os.makedirs(shp)
+open(shp + "/cmdline", "wb").write(b"python3\0/x/tools/ship\0msg\0")
+open(shp + "/status", "w").write("Uid:\t%d\t0\t0\t0\n" % os.getuid())
+open(shp + "/stat", "w").write("4242 (ship) S" + " 0" * 18 + " 99000 0\n")
+rc, out = rrun(100)
+check("27d ship running: no restart-app", restarts() == 0, out)
+shutil.rmtree(shp)
+conf("a 1m log restart-app:claude-work.service okay.sh\nb 1m log restart-app:nope.service okay.sh\n")
+rc, out = rrun(400)
+check("27e restart-app: deny list and allow-list apply",
+      "deny list" in out and "not a .service file" in out, out)
+
+# 28 check-app-port.sh: env file read, any HTTP status ok, dead -> fail.
+C = os.path.join(d, "checks", "check-app-port.sh")
+import http.server, threading
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self): self.send_response(401); self.end_headers()
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+envf = os.path.join(t, "app.env")
+def port_check():
+    return subprocess.run(["sh", C, envf], capture_output=True, text=True, timeout=30)
+open(envf, "w").write("COMMS_REPO=x/y\nBIND=127.0.0.1\nPORT=%d\n" % srv.server_port)
+r = port_check()
+check("28a app answers (HTTP 401 counts), port from env file",
+      r.returncode == 0 and "HTTP 401" in r.stdout, r.stdout + r.stderr)
+srv.shutdown(); srv.server_close()
+r = port_check()
+check("28b port dead: fails with the port in the reason",
+      r.returncode == 1 and str(srv.server_port) in r.stdout, r.stdout)
+open(envf, "w").write("BIND=127.0.0.1\nPORT=1;touch %s/pwn\n" % t)
+r = port_check()
+check("28c bad PORT value: fails, nothing executed",
+      r.returncode == 1 and not os.path.exists(t + "/pwn"), r.stdout)
+
+# 21 heartbeat stamp (#521): every run writes the run time next to the state
+stamp = os.path.join(t, "health-last-run")
+if os.path.exists(stamp): os.remove(stamp)
+rc, out = rrun(500)
+check("21 run writes health-last-run (epoch of the run)",
+      os.path.exists(stamp) and open(stamp).read().strip().isdigit(), out)
+# 22 real manifest (#526): every SCRIPT in checks.conf is in git as
+# 100755. A 100644 script deploys as "cannot start: Permission denied".
+modes = {}
+ls = subprocess.run(["git", "-C", d, "ls-files", "-s", "checks"],
+                    capture_output=True, text=True)
+for ln in ls.stdout.splitlines():
+    meta, path = ln.split("\t", 1)
+    modes[os.path.basename(path)] = meta.split()[0]
+bad = []
+for ln in open(os.path.join(d, "checks.conf")):
+    f = ln.split()
+    if f and not f[0].startswith("#") and len(f) >= 5:
+        if modes.get(f[4]) != "100755":
+            bad.append("%s=%s" % (f[4], modes.get(f[4], "missing")))
+check("22 checks.conf scripts are in git and executable (100755)",
+      ls.returncode == 0 and modes and not bad, bad or ls.stderr)
+
+# 23 a script without +x: clear reason, not the raw OSError (#526).
+open(m + "/checks/noexec.sh", "w").write("#!/bin/sh\necho hi\n")
+os.chmod(m + "/checks/noexec.sh", 0o644)
+conf("noexec 1m log - noexec.sh\n")
+rc, out = run(600)
+check("23 non-executable script: 'not executable: noexec.sh'",
+      "not executable: noexec.sh" in out, out)
+
+# 29 unit PATH (#531): tools/board runs gh by bare name from ~/.local/bin
+svc = open(os.path.join(d, "run-health-checks.service")).read()
+sec = svc.split("[Service]", 1)[-1].split("\n[", 1)[0].splitlines()
+want = "Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+check("29 unit [Service] has the PATH line with ~/.local/bin, once",
+      "[Service]" in svc and sec.count(want) == 1, sec)
+
+# 24-26 per-check timeout (#532): TIMEOUT=N in ARGS.
+def listing(env_timeout=None):
+    env = dict(os.environ, HEALTH_CONF=m + "/checks.conf")
+    env.pop("HEALTH_TIMEOUT", None)
+    if env_timeout:
+        env["HEALTH_TIMEOUT"] = env_timeout
+    p = subprocess.run([sys.executable, "-I", R, "--list"], env=env,
+                       capture_output=True, text=True, timeout=60)
+    return p.returncode, p.stdout + p.stderr
+if os.path.exists(STATE): os.remove(STATE)
+conf("slow 1m log - slow.sh TIMEOUT=2\n")
+t0 = time.time(); rc, out = run(5, timeout="20"); took = time.time() - t0
+pid = int(open(t + "/slowpid").read())
+def alive(pid):  # a zombie waiting to be reaped counts as dead
+    try:
+        return open(f"/proc/{pid}/stat").read().split(") ")[1][0] != "Z"
+    except OSError:
+        return False
+for _ in range(20):  # the reaper may need a moment
+    if not alive(pid): break
+    time.sleep(0.1)
+check("24a TIMEOUT=2, sleeps 5 (env default 20): 'timed out after 2 s'",
+      took < 4.5 and "slow: FAIL: timed out after 2 s" in out, (round(took, 1), out))
+check("24b the whole group is killed: the background sleep is gone",
+      not alive(pid), pid)
+conf("plain 1m log - okay.sh\nlong 1m log - args.sh a TIMEOUT=300 b\n")
+rc, out = listing()
+check("25a no TIMEOUT, no HEALTH_TIMEOUT: default 20 s; TIMEOUT=300 kept",
+      rc == 0 and re.search(r"plain .* timeout 20 s", out)
+      and re.search(r"long .* timeout 300 s", out), out)
+rc, out = run(9)
+check("25b TIMEOUT= is not passed to the script, other args are",
+      "long: ok: args: a b" in out, out)
+conf("t0 1m log - okay.sh TIMEOUT=0\nt1 1m log - okay.sh TIMEOUT=901\n"
+     "t2 1m log - okay.sh TIMEOUT=abc\nt3 1m log - okay.sh TIMEOUT=2.5\n"
+     "t4 1m log - okay.sh TIMEOUT=\nt5 1m log - okay.sh TIMEOUT=5 TIMEOUT=6\n"
+     "t6 1m log - okay.sh TIMEOUT=007\nok 1m log - okay.sh TIMEOUT=900\n")
+rc, out = listing()
+check("26 bad TIMEOUT values: 7 refused with reasons in --list, exit 2, 900 ok",
+      rc == 2 and out.count("bad TIMEOUT") == 6 and "TIMEOUT given twice" in out
+      and out.count("(skipped)") == 7 and re.search(r"ok .* timeout 900 s", out), out)
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY

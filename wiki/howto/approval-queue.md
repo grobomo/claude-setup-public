@@ -5,6 +5,9 @@ For the user and the manager. Plan: [450-pending-approval-queue.md](../plans/450
 ## The idea
 A card that needs only a root step or a deploy approval does not wait alone. It moves to the board status **Pending approval** and names what it needs. You then approve once for the whole queue.
 
+## Where to see it
+The board has a column **Pending approval** (also in the comms app and the session facts count). `board move N "Pending approval"` puts a card there.
+
 ## Who does what
 - Workers: write "needs gsu: why" or "needs deploy: why". They never write the steps.
 - Manager: reviews the steps in a PR (`wiki/queue/N.steps`), moves the card to Pending approval, builds the plan.
@@ -18,7 +21,7 @@ Full steps: [approval-queue-gsu.md](approval-queue-gsu.md).
 
 ## Deploys
 Full steps: [apply-pending-approvals.md](apply-pending-approvals.md).
-- One workflow run, one `fleet` approval in the run page.
+- One workflow run of `apply-pending-approvals.yml` (Actions tab, Run workflow), one `fleet` approval in the run page. One tap covers the whole batch because it is ONE gated job that loops over the requests (spike 2: a job that starts after the tap asks again, so a job per request would cost a tap each; [decision 0066](../decisions/0066-one-gated-job-for-the-deploy-batch.md)).
 - Dry run by default; apply needs an explicit input.
 
 ## Limits (on purpose)

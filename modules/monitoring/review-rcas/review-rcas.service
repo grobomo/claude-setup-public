@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly RCA review: repeated causes become cards (claude-setup #524)
+
+[Service]
+Type=oneshot
+# Optional: REVIEW_ISSUE=OWNER/NAME#N (where the summary is posted).
+EnvironmentFile=-%h/.config/claude-setup/review-rcas.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/review-rcas/review-rcas.py
+Nice=10
+TimeoutStartSec=30min

@@ -3,10 +3,21 @@
 One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki/plans/health-checks.md)). `checks.conf` lists each check, how often it runs and what a failure does. `run-health-checks.timer` fires every minute and runs only the checks that are due. A check that starts failing opens one P1 card on the board (`tools/board add Queued ... --label P1`); it opens no more cards until it has passed once.
 
 
-## Auto-repair (#245)
-The `FIX` column (`-` or `restart-unit:UNIT`) lets a failed check repair itself before anyone is told. The runner runs `systemctl --user reset-failed UNIT` and `restart UNIT`, waits 30 s and runs the check again (a second try if needed). Fixed -> one closed card "health: NAME fixed by restart" (a record on GitHub, nobody paged). Still failing -> the normal P1 card, which says what was tried.
+## Timeout per check (#532)
+Each check may run 20 s; then the runner kills its whole process group (so a background child cannot keep it alive) and the check fails with "timed out after N s". A slower check sets its own limit with a `TIMEOUT=SECONDS` token among its ARGS, e.g. `app-pages 6h card - SCRIPT TIMEOUT=300`. The runner takes the token out; the script never sees it. Whole seconds, 1 to 900; any other value (0, 901, 2.5, twice) makes the line a manifest error: `--list` names it and the line is skipped. `--list` shows each check's timeout. Checks run one after another, and a run that is still going makes the next minute skip, so a long timeout delays the other checks; the unit's outer stop (`TimeoutStartSec=30min`) sits above the 900 s maximum.
 
-Guards (each has a test): UNIT is a `.service` file in `modules/` and not on the deny list (sudo, firewall, hardening, locks, Claude's own session units, this runner); it is `failed` or `inactive` (never while systemd itself restarts it); no `tools/ship` runs (unreadable /proc counts as running); at most 3 tries per check per hour. No check uses a FIX yet: add one per line in `checks.conf` when a check for a unit exists.
+## Auto-repair (#245)
+The `FIX` column (`-`, `restart-unit:UNIT` or `restart-app:UNIT`) lets a failed check repair itself before anyone is told. The runner runs `systemctl --user reset-failed UNIT` and `restart UNIT`, waits 30 s and runs the check again (a second try if needed). Fixed -> one closed card "health: NAME fixed by restart" (a record on GitHub, nobody paged). Still failing -> the normal P1 card, which says what was tried.
+
+Guards (each has a test): UNIT is a `.service` file in `modules/` and not on the deny list (sudo, firewall, hardening, locks, Claude's own session units, this runner); it is `failed` or `inactive` (never while systemd itself restarts it); no `tools/ship` runs (unreadable /proc counts as running); at most 3 tries per check per hour. `app-port` is the first check with a FIX.
+
+## Auto-repair of a hung app: restart-app (#530)
+`FIX` `restart-app:UNIT` is for a unit systemd calls `active` while its port is dead. It acts only when the unit is `active` and the check failed (a `failed` or `inactive` unit is `restart-unit`'s job), restarts once (no `reset-failed`), waits 30 s and re-runs the check. Same guards as `restart-unit` (allow-list from `modules/`, deny list, no `tools/ship` running, RCA id and item via `record_fix`), but the cap is 3 restarts per check per 24 h, because a restart drops the app's in-memory state. Cap reached or still failing -> the normal P1 card says so.
+
+The check `app-port` (every 5m, `checks/check-app-port.sh`) asks the todo app for `/` and passes on any HTTP status within 5 s. Host and port come from the app's env file (`~/.config/claude-setup/comms-app.env`, keys `BIND` and `PORT`, same defaults as the app), read with grep and never sourced. Tests: 24-28 in `tests/test_run_health_checks.sh`.
+
+## RCA after every fix (#523)
+Each auto-fix run (fixed or not) gets an id `CHECK-YYYYMMDD-HHMM` (UTC), saved in `health.json` under the check (`fix_ids`), and queues a secretary item "write RCA for auto-fix ID" (`tools/secretary add-local alert`; tests use `HEALTH_QUEUE_CMD`). Claude writes `wiki/rca/NNNN-*.md` with the line `Auto-fix: ID` (template: [wiki/rca/README.md](../../../wiki/rca/README.md)). The check `rca-missing` (every 1h, `checks/check-rca-missing.py`) fails, and opens a card, when an id is over 24 h old and no page has that line. Ids are kept 30 days.
 
 ## Files
 - `checks.conf`: the manifest (format in its header and in the runner's docstring).
@@ -14,13 +25,23 @@ Guards (each has a test): UNIT is a `.service` file in `modules/` and not on the
 - `run-health-checks.py`: the runner (stagger, timeout, lock, state).
 - `run-health-checks.{service,timer}`: the user timer.
 - `tests/test_run_health_checks.sh`: fake clock, checks and card.
+- `checks/take-app-page-shots.py`: screenshots for `app-pages` (not a check itself).
 
 ## First checks
 - `disk-memory`, every 15m: / and home at most 90% full, RAM at most 90% used.
 - `cpu-load`, every 15m: 15-minute load at most 2 per CPU.
 - `vpn-snapshot`, every 1h: the WireGuard handshake snapshot (read by the VPN login alert) is under 10 min old.
+- `rca-missing`, every 1h (#523): see above.
+- `app-port`, every 5m (#530): see restart-app above.
+- `timers-overdue`, every 15m (#520): each user timer from `modules/` last ran at most 2x its period ago (period from the unit file's `OnUnitActiveSec` or `OnCalendar`; 300 s floor). Never-run, disabled and not-judgeable timers are skipped and named in the output. Test: `sh tests/test_check_timers_overdue.sh`.
 
-Later PRs (see the plan): status line vs Now (3h), app pages via Haiku (6h), checks that use the FIX column.
+- `status-now`, every 3h (#522): the board's Now column matches the Claudes' fresh task lines (same rule as `board sync-now`, #219). Fails naming each mismatch: a task line's `#N` not in Now (Verify and Done are fine, #380), or a Now card with no fresh task line for 1800 s (grace for the up-to-15-min sync lag). Board unreadable: skipped, not failed. Test: `sh tests/test_check_status_now.sh`.
+- `unit-drift`, every 1h (#529): each unit file from `modules/` that is installed in `~/.config/systemd/user` must equal a module copy, and no `UNIT.d` drop-in dir may hold files. One line per problem (`UNIT differs` or `UNIT drop-in: FILE`). Alert only, never fixes. Not-installed units are not drift. Test: `sh tests/test_check_unit_drift.sh`.
+
+- `app-pages`, every 6h (#528), built but OFF (commented out in `checks.conf`): `take-app-page-shots.py` saves a 390x844 PNG of each todo app page (Playwright + Chrome, as the #513 CI screenshots), then `claude -p` with Haiku and read-only tools (the `stage()` sandbox of daily-reflection) answers one line: `OK` or `BROKEN: PAGE: REASON`. BROKEN, no reply, an unclear reply or no screenshots fail with that line; STOP-ALL skips it. Cost: the session log in `~/.claude/projects` (read by the usage report) plus a line in `~/.local/state/claude-setup/health-checks/costs.log`. URL: `APP_PAGES_URL` in the runner's environment. Test (fake claude, no model call): `sh tests/test_check_app_pages.sh`.
+  Before turning it on: (1) done (#532): one Haiku call with images takes longer than the default 20 s, so the line carries `TIMEOUT=300`; (2) Playwright and Chrome on the server (not installed; a rule 6 review first, CI pins `playwright==1.65.3` by hash); (3) a way past the app's TOTP login (`login_gate.py`), or point it at a throwaway copy of the app with sample data.
+
+Later PRs (see the plan): checks that use the FIX column.
 
 ## Install (user timer, no root)
 ```
@@ -35,6 +56,8 @@ systemctl --user enable --now $T
 Check: `python3 $M/run-health-checks.py --list` shows each check and its minute; `journalctl --user -u run-health-checks` shows results.
 
 The P1 label must exist in the board repo (`gh label list`).
+
+PATH (#531): the unit sets `Environment=PATH=%h/.local/bin:...`. The runner opens cards with `tools/board`, which runs `gh` by bare name, and `gh` lives in `~/.local/bin`; systemd's default user PATH lacks it, so without the line every card fails with "gh: not found". Check: `systemctl --user show run-health-checks -p Environment` lists the PATH.
 
 ## Undo
 ```

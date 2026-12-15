@@ -22,6 +22,7 @@ Data (env, tests stub these):
   SECRETARY_DB    secretary queue (STATE_DIR/secretary.db)
   WATCHDOG_LOG    office watchdog JSON lines
                   (STATE_DIR/watchdog.log)
+  L1_LOG          L2 support log, JSON lines (STATE_DIR/l1.log)
   SCORE_NOW       epoch seconds (default: now)
 Limits (env): SCORE_IDLE_MIN 30, SCORE_PR_HOURS 4,
   SCORE_ITEM_MIN 60, SCORE_ALARM_MIN 30.
@@ -155,6 +156,27 @@ def watchdog_alarms(lines, since, now):
     return n, by, longest // 60, bad
 
 
+def l2_answers(lines, since, now):
+    """(count, bad) of l1.log entries with auto_ask true whose "at"
+    ("YYYY-MM-DD HH:MM:SS TZ", local time) is in [since, now]."""
+    n = bad = 0
+    for ln in lines:
+        if not ln.strip():
+            continue
+        try:
+            e = json.loads(ln)
+            t = time.mktime(time.strptime(e["at"][:19],
+                                          "%Y-%m-%d %H:%M:%S"))
+            a = e.get("auto_ask")
+        except (ValueError, KeyError, TypeError, AttributeError,
+                OverflowError):
+            bad += 1
+            continue
+        if a is True and since <= t <= now:
+            n += 1
+    return n, bad
+
+
 def line(over, text):
     return f"- {'OVER' if over else 'ok'}: {text}"
 
@@ -243,6 +265,17 @@ def score(repo, hours, now, runner=subprocess.run):
         if bad:
             txt += f"; {bad} bad lines skipped"
         out.append(line(mx >= lim, txt))
+    p = os.environ.get("L1_LOG") or os.path.join(STATE, "l1.log")
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            n, bad = l2_answers(f, since, now)
+    except OSError:
+        out.append("- no data: L2 answers: no log")
+    else:
+        txt = f"L2 answers: {n} in {hours} h"
+        if bad:
+            txt += f"; {bad} bad lines skipped"
+        out.append(line(False, txt))
     return "\n".join(out) + "\n"
 
 
