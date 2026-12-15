@@ -68,4 +68,4 @@ The user wants "all hands on deck": tap once, everyone drops their card and work
 - Manager prompt: `tools/secretary` prints `P0_GUIDE` under a `p0` item (not under "P0 #N ended"): split with `tools/board add ... --label worker-ok --label p0-of-N --label P0`, coordinate, release, finish.
 - `tools/board` writes the label `p0-of-N` as a snapshot tag `{p0-of-N}` (the Stop hook reads only the snapshot).
 - Stop hook: while STATE/P0 is JSON with an int `card`, the manager's Queued list keeps only card N and `{p0-of-N}` cards. A bad file means no filter. Sub-issues with worker-ok are still worker cards (they never block the manager).
-- Open: no tool sets a Priority that already has a value, so a manager "Done" cannot set P1 (#379). The app's End P0 does. The guide tells the manager to comment. Follow-up: a `tools/end-p0` or an overwrite option in set-issue-priority.
+- Done (#458): `tools/set-issue-priority REF P1 --force` overwrites an existing Priority (not when other field values exist: the mutation would wipe them). The guide step 5 names it.
