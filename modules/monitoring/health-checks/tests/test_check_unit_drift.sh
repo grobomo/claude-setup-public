@@ -35,4 +35,10 @@ t "5 drop-in of non-module unit ignored" 0 "match"
 reset; echo "# e" >> "$U/x.service"; mkdir "$U/x.timer.d"; echo x > "$U/x.timer.d/o.conf"
 t "6 two problems, two lines" 1 "differs"
 [ "$(printf %s "$out" | wc -l)" = 1 ] && echo "ok   6b two lines" || { echo "FAIL 6b: $out"; fails=$((fails+1)); }
+reset
+printf '[Service]\nExecStart=%%h/claude-setup/x\n' > "$T/mods/a/x.service"
+printf '[Service]\nExecStart=%s/x\n' "$T" > "$U/x.service"
+t "7 installer path rewrite -> no drift" 0 "match"
+printf '[Service]\nExecStart=%s/y\n' "$T" > "$U/x.service"
+t "8 rewrite plus real change -> drift" 1 "^x.service differs\$"
 [ "$fails" = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }

@@ -4,12 +4,17 @@
 # .socket .target) that is also installed in ~/.config/systemd/user:
 # fail if the installed copy differs from every module copy, and
 # fail for every file in a UNIT.d drop-in dir. A unit that is not
-# installed is not drift. One output line per problem.
+# installed is not drift. The installer's %h/claude-setup -> repo
+# root rewrite is not drift. One output line per problem.
 # Test hooks: HOME (user dir root), DRIFT_MODULES (dir of units).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 mods=${DRIFT_MODULES:-$here/../../..}
 udir=${HOME:?}/.config/systemd/user
+# The installer rewrites %h/claude-setup to the absolute repo root
+# (the dir above modules/) on purpose; undo that before comparing.
+root=$(cd "$mods/.." && pwd)
+rootre=$(printf %s "$root" | sed 's/[][\.*^$|]/\\&/g')
 bad=0 n=0
 names=$(find "$mods" -type f \( -name '*.service' -o -name '*.timer' \
   -o -name '*.path' -o -name '*.socket' -o -name '*.target' \) \
@@ -19,7 +24,7 @@ for u in $names; do
     n=$((n+1))
     same=0
     for m in $(find "$mods" -type f -name "$u"); do
-      cmp -s "$m" "$udir/$u" && { same=1; break; }
+      sed "s|$rootre|%h/claude-setup|g" "$udir/$u" | cmp -s "$m" - && { same=1; break; }
     done
     [ $same = 1 ] || { echo "$u differs"; bad=1; }
   fi
