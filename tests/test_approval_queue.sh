@@ -143,4 +143,36 @@ cp "$R/wiki/queue/allowlist.txt" "$T/al.bak"
 echo "file-prefix /etc/ 0777x" >> "$R/wiki/queue/allowlist.txt"; g commit -qam badal; g update-ref refs/remotes/origin/main HEAD
 out=$($Q plan 40 2>&1); t "28 malformed file-prefix line is refused" '[ $? -eq 1 ] && [[ $out == *"bad file-prefix"* ]]'
 
+# the real steps files on this branch (HEAD): parse, hashes match
+out=$(REPO_DIR=$D REF=HEAD "$Q" plan 6 2>&1); rc=$?
+t "29 real 6.steps parses: pin + install + export run" '[ $rc -eq 0 ] && [[ $out == *"## #6 SELinux"* ]] && echo "$out" | grep -q "^\$ gsu-file c6f1 [0-9a-f]\{64\} .*/export-selinux-denials.sh$" && [[ $out == *"-m 0755 \$GSU_FILES/c6f1 /usr/local/sbin/claude-export-selinux-denials && "* ]] && [[ $out == *"&& /usr/local/sbin/claude-export-selinux-denials 2026-12-01 claude"* ]]'
+h6=$(awk '$1=="gsu-file"{print $4}' "$D/wiki/queue/6.steps")
+t "30 6.steps sha256 = the export script in the working tree" '[ -n "$h6" ] && [ "$h6" = "$(sha256sum < "$D/modules/hardening/selinux/export-selinux-denials.sh" | cut -d" " -f1)" ]'
+t "31 every real steps file calls only allowlisted paths" 'ok=1; for f in "$D"/wiki/queue/*.steps; do while read -r w _; do case $w in ""|"#"*|gsu-file) ;; *) grep -qxF "$w" "$D/wiki/queue/allowlist.txt" || ok=0;; esac; done < "$f"; done; [ $ok = 1 ]'
+
+# the export script itself (fake ausearch, ROOT dir; root ignores both)
+E=$D/modules/hardening/selinux/export-selinux-denials.sh
+{ echo '#!/bin/sh'
+  echo 'echo "$*" > "$ROOT/args"'
+  echo 'case " $* " in *" 12/31/26 "*) echo "<no matches>" >&2; exit 1;; *" 01/01/27 "*) echo boom >&2; exit 2;; esac'
+  echo 'echo "type=AVC msg=audit(1796200000.000:1): avc:  denied  { read }"'
+  echo 'echo "type=USER_AVC msg=audit(1796200001.000:2): avc:  denied"'
+} > "$T/bin/ausearch"
+chmod +x "$T/bin/ausearch"; ER=$T/er; mkdir -p "$ER"; gr=$(id -gn)
+ex() { ROOT=$ER AUSEARCH=$T/bin/ausearch sh "$E" "$@"; }
+out=$(ex 2026-12-01 "$gr" 2>&1); rc=$?
+t "32 export: C-locale date MM/DD/YY, both AVC types, file 640" '[ $rc -eq 0 ] && grep -q -- "-m avc,user_avc -ts 12/01/26" "$ER/args" && [[ $out == "2 denial record(s)"* ]] && [ "$(stat -c %a "$ER/var/log/claude-selinux/denials.txt")" = 640 ]'
+out=$(ex 2026-12-31 "$gr" 2>&1); rc=$?
+t "33 export: no matches = empty file, exit 0" '[ $rc -eq 0 ] && [ ! -s "$ER/var/log/claude-selinux/denials.txt" ] && [[ $out == "0 denial"* ]]'
+out=$(ex 2027-01-01 "$gr" 2>&1); rc=$?
+t "34 export: a real ausearch error fails and says so" '[ $rc -eq 1 ] && [[ $out == *boom* ]] && [[ $out == *"exit 2"* ]]'
+for a in "12/01/2026 $gr:YYYY-MM-DD" "2026-12-01 Bad;x:bad group" "2026-12-01 nosuchgroup494:no such group"; do
+  set -f; read -r -a args <<< "${a%%:*}"; set +f
+  out=$(ex "${args[@]}" 2>&1); rc=$?
+  t "35 export refuses: ${a#*:}" '[ $rc -eq 1 ] && [[ $out == *"${a#*:}"* ]]'
+done
+rm -rf "$ER/var/log/claude-selinux"; mkdir -p "$ER/var/log" "$T/elsewhere"; ln -s "$T/elsewhere" "$ER/var/log/claude-selinux"
+out=$(ex 2026-12-01 "$gr" 2>&1); t "36 export refuses a symlinked output dir" '[ $? -eq 1 ] && [[ $out == *symlink* ]] && [ -z "$(ls -A "$T/elsewhere")" ]'
+out=$(AUSEARCH=$T/bin/ausearch sh "$E" 2026-12-01 "$gr" 2>&1); t "37 export: not root and no ROOT = refused" '[ $? -eq 1 ] && [[ $out == *"run as root"* ]]'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

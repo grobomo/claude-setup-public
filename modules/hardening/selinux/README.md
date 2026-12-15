@@ -24,6 +24,12 @@ Have your provider's web console ready (the way back in).
 
        sudo sh $F denials
 
+   To let Claude review them without root, the approval queue
+   installs `export-selinux-denials.sh` as a fixed root-owned
+   script and runs it (wiki/queue/6.steps). It copies the AVC
+   and USER_AVC records since a date into
+   /var/log/claude-selinux/denials.txt (root:GROUP, 640).
+
 3. Enforcing as a TRIAL: live, not saved, back to permissive by
    itself after 3 minutes (or `enforcing 10` for 10). Log in again
    in a NEW ssh session and test your tools, then keep it:
