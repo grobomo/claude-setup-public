@@ -1,7 +1,7 @@
 # claude/continuous-work
 
 Directives and tools so Claude keeps working on its own until you interrupt it
-(plan: `wiki/plans/continuous-work.md`). Parts built so far: hooks (incl. `block-sudo-probes.py`, PreToolUse: refuses `sudo -n true` style window checks; `guard-protected-merge.py`, PreToolUse: a hand `gh pr merge` of a protected-path PR needs a "Manager: OK" review on its head commit, #578), the handoff, autostart + watchdog.
+(plan: `wiki/plans/continuous-work.md`). Parts built so far: hooks (incl. `block-sudo-probes.py`, PreToolUse: refuses `sudo -n true` style window checks; `guard-protected-merge.py`, PreToolUse: a hand `gh pr merge` of a protected-path PR needs a "Manager: OK" review on its head commit, #578; `require-task-line.py`, PreToolUse on Bash/Edit/Write/NotebookEdit/Agent: no work before `tools/doing` sets a task line, only card commands run, #571), the handoff, autostart + watchdog.
 
 - **Stop** (`keep-working-on-stop.py`): when Claude finishes a reply, it is told to keep
   going with the next task (`stop-message.txt`, edit freely). Claude may stop only when its
