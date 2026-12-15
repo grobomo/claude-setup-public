@@ -2,6 +2,7 @@
 """route-stop: stop a worker started by route-start (#239 step 3).
 
 usage: route-stop WORKER CARD PID STARTTIME
+CARD is a number, or split-N for a P0 split run (#556).
 
 PID is the setsid leader that route-start printed (tools/as-worker,
 running as me); its process group holds sudo and the worker's
@@ -60,7 +61,7 @@ def route_of(cl):
             w, r = b"claude2", rest[0]
         else:
             continue
-        m = re.fullmatch(rb"route-([0-9]+)", r)
+        m = re.fullmatch(rb"route-((?:split-)?[0-9]+)", r)
         if re.fullmatch(rb"claude[2-9]", w) and m:
             return w.decode(), m.group(1).decode()
     return None
@@ -85,7 +86,8 @@ def signal_group(worker, card, pgid, sig):
 
 
 def main(a):
-    if len(a) != 4 or not re.fullmatch(r"claude[2-9]", a[0]) or not all(x.isdigit() for x in a[1:]):
+    if len(a) != 4 or not re.fullmatch(r"claude[2-9]", a[0]) or not re.fullmatch(r"(split-)?[0-9]+", a[1]) \
+            or not all(x.isdigit() for x in a[2:]):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     worker, card, pid, st = a[0], a[1], int(a[2]), int(a[3])

@@ -423,6 +423,43 @@ prj OPEN main false claude3/5-thing; start claude2 5 --wake $U
 t "WK5 PR of another worker -> refused" '[ $RC = 2 ] && [ ! -e $T/a2.args ]'
 ENVX="env ROUTE_OWNER=owner"
 
+# ---- route-start --split (#556) ----
+cat >"$T/bin/gh4" <<EOF
+#!/bin/bash
+echo "\$*" >>"$T/gh.log"
+case "\$1 \$2" in
+  "issue view") cat "$T/issue.json" ;;
+  "issue list") cat "$T/subs.json" ;;
+  "pr list") cat "$T/splitprs.json" ;;
+  "api user") echo owner ;;
+esac
+EOF
+chmod +x "$T/bin/gh4"
+echo '[{"number":8,"title":"Part one (part of #5)"}]' >"$T/subs.json"
+echo '[{"number":9,"title":"#5 x","headRefName":"claude3/5-x"},{"number":10,"title":"#6 y","headRefName":"claude3/6-y"}]' >"$T/splitprs.json"
+issue OPEN other owner "$P" "The P0"   # no worker-ok needed
+sp() { rm -rf "$T/out" "$T/a2."* "$T/scope.args"
+  OUT=$(PATH=$T/bin:$PATH GH=$T/bin/gh4 AS_WORKER=$T/bin/as2 ROUTE_OUT=$T/out \
+    ROUTE_OWNER=owner "$RS" "$@" 2>&1); RC=$?; }
+sp claude2 --split 5 3; waitdone
+t "SPL1 split run: own key route-split-5, own files, no worker-ok needed" \
+  '[ $RC = 0 ] && [ "$(head -2 $T/a2.args | tr "\n" " ")" = "claude2 route-split-5 " ] && [ -e $T/out/split-5.prompt ] && [ ! -e $T/out/5.prompt ] && [ ! -e $T/out/5.hint ]'
+t "SPL2 prompt: read-only, k, JSON block asked, card + sub-cards + PR of 5 only" \
+  'grep -q "at most 3 sub-tasks" $T/a2.stdin && grep -q "Write nothing: no branch, no commit, no PR" $T/a2.stdin && grep -q "^...json$" $T/a2.stdin && grep -q "^- #8 Part one" $T/a2.stdin && grep -q "^- PR 9 " $T/a2.stdin && ! grep -q "PR 10" $T/a2.stdin && grep -q "^Card #5 title: The P0" $T/a2.stdin'
+t "SPL3 split prompt is fenced data, no branch rule" \
+  '[ "$(grep -cE "^DATA-[0-9a-f]{16} (begin|end)$" $T/a2.stdin)" = 2 ] && ! grep -q "SHORT-NAME" $T/a2.stdin'
+sp claude2 --split 5 0
+t "SPL4 MAX 0 refused" '[ $RC = 2 ]'
+sp claude2 --split x 3
+t "SPL5 bad card refused" '[ $RC = 2 ]'
+sp claude1 --split 5 3
+t "SPL6 bad worker refused" '[ $RC = 2 ]'
+issue CLOSED other owner "$P"; sp claude2 --split 5 3
+t "SPL7 closed card refused" '[ $RC = 2 ] && [[ $OUT == *"not open"* ]]'
+issue OPEN other owner "$P" "The P0"; : >"$STATE_DIR/STOP-ALL"; sp claude2 --split 5 3
+t "SPL8 STOP-ALL: exit 3, no worker" '[ $RC = 3 ] && [ ! -e $T/a2.args ]'
+rm -f "$STATE_DIR/STOP-ALL"
+
 # ---- route-stop ----
 mkdir -p "$T/proc"
 mkproc() { # PID START PGID [CMDLINE...]
@@ -463,6 +500,11 @@ t "T4 other card's route refused" \
 mkproc $L 777 $L bash /x/not-as route-5; stop claude2 5 $L 777
 t "T5 not as-claude2 refused" \
   '[ $RC = 2 ] && [ ! -e $T/kill.log ]'
+mkproc $L 777 $L bash /x/tools/as-worker claude2 route-split-5; stop claude2 split-5 $L 777
+t "T6a split key: stopped, signalled as route-stop-split-5 (#556)" \
+  '[ "$OUT" = killed ] || [ "$OUT" = stopped ] && head -1 $T/kill.log | grep -q "^claude2 route-stop-split-5 kill -TERM"'
+mkproc $L 777 $L bash /x/tools/as-worker claude2 route-split-5; stop claude2 5 $L 777
+t "T6b split run is not card 5: refused" '[ $RC = 2 ] && [ ! -e $T/kill.log ]'
 mkproc $L 777 $L bash $A2 route-5
 DIES_ON=TERM; export DIES_ON; stop claude2 5 $L 777
 t "T6 TERM to the group as worker" \

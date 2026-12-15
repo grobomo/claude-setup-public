@@ -609,7 +609,8 @@ class Board:
         print(json.dumps([{"number": i["content"]["number"], "status": i["status"],
                            "prio": i["prio"], "pin": i["pin"], "state": i["state"],
                            "labels": i["labels"], "agent": i.get("agent"),
-                           "updated": i.get("updated")}  # #382: P0 stale check
+                           "updated": i.get("updated"),  # #382: P0 stale check
+                           "title": i.get("title")}  # #556: split dedupe
                           for i in self.items(rank=True) if i["content"]]))
 
 

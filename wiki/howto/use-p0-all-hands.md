@@ -17,6 +17,7 @@ First check (#467): if neither the card nor an open `p0-of-N` card has `worker-o
 - The router stops workers on other cards and hands out only the P0 card and `p0-of-N` cards. Review, fix and green-PR merges keep going.
 - A stopped card resumes later from its saved `WORKER/CARD-*` branch.
 - The manager gets a `p0` item: it splits the card into sub-issues (labels `worker-ok`, `p0-of-N`, priority P0) and coordinates.
+- Auto-split (#556): a worker with nothing to do on the P0 reads it and proposes sub-tasks; the router creates them as `p0-of-N` cards (worker-ok, title ends "(part of #N)"). At most 3 split runs per P0, one at a time. Turn off: `ROUTE_P0_SPLIT=off` in the router's environment.
 - Small P0: the manager releases workers it cannot use (`STATE/P0-release/NAME`); they get normal cards again.
 - No update for 2 h on the card or its sub-issues: the router raises one FLAG on the P0 card.
 
