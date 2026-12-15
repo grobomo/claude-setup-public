@@ -965,7 +965,7 @@ check "CS6 one block per name: newest step, newest task, 300 chars (#255)" '[ "$
 sed -i '/^#1 \[Now\]/d' "$T/st/board-snapshot.txt"
 mv "$T/c2.task" "$T/st2/claude2.task"; rm "$T/st/status/claude2."*; printf '{"name":"claude2","time":%s,"text":"x"}' $((now-3600)) > "$T/st2/claude2.json"
 check "CS7 static 2 rows, ... when long, tap opens, button (#255 v2)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"r(nm+\": \"+b.task);r(b.step)"* && "$J" == *"function r(t){c.appendChild(el(\"div\",\"cr\",t))}"* && "$J" == *"S.setAttribute(\"role\",\"button\")"* && "$J" == *"e.key==\"Enter\"||e.key==\" \""* && "$C" == *"#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}"* && "$C" == *"max-height:30vh"* && "$J" != *cstick* && "$C" != *cstk* ]]'
-check "CS8 Settings: Expand status rows, on unless saved 0; sets open + aria; tap still folds (#255 v3)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<label><input type=\"checkbox\" id=\"shide\"> Hide search bar while scrolling down</label><label><input type=\"checkbox\" id=\"cexp\"> Expand status rows</label>"* && "$J" == *"var CEXP=localStorage.getItem(\"cexp\")!=\"0\";function cexp(){var S=\$(\"cstat\");S.classList.toggle(\"open\",CEXP);\$(\"nowl\").classList.toggle(\"open\",CEXP);if(S.querySelector(\".cb\"))S.setAttribute(\"aria-expanded\",CEXP)}cexp();"* && "$J" == *"localStorage.setItem(\"cexp\",CEXP?\"1\":\"0\");cexp()"* && "$J" == *"\$(\"cstat\").onclick=cfold;"* ]]' 
+check "CS8 Settings: Expand status rows, on unless saved 0; sets open + aria; tap still folds (#255 v3)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<label><input type=\"checkbox\" id=\"shide\"> Hide search bar while scrolling down</label><label><input type=\"checkbox\" id=\"cexp\"> Expand status rows</label>"* && "$J" == *"var CEXP=localStorage.getItem(\"cexp\")!=\"0\";function cexp(){var S=\$(\"cstat\");S.classList.toggle(\"open\",CEXP);\$(\"nowl\").classList.toggle(\"open\",CEXP);if(S.querySelector(\".cb\"))S.setAttribute(\"aria-expanded\",CEXP);ALO=CEXP;"* && "$J" == *"localStorage.setItem(\"cexp\",CEXP?\"1\":\"0\");cexp()"* && "$J" == *"\$(\"cstat\").onclick=cfold;"* ]]' 
 echo 'bad' > "$T/st/status/claude.task"
 check "CS5 bad task file: step line only (#132)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)[\"lines\"]))")" = "[\"claude: Running tests\", \"claude2: idle since $idle\"]" ]'
 rm -r "$T/st/status" "$T/st2"
@@ -999,7 +999,7 @@ check "WA4 threshold read from the router env, no new number (#504)" '[ "$(al)" 
 echo "WORKER_ALARM_CMD=false" >> "$WAE"
 check "WA5 tool fails: error row, not OK (#504)" '[ "$(al)" = "error | check failed (exit 1)" ]'
 rm -f "$WAE" "$HB"
-check "WA6 app.js draws the alarm block first, bold when on (#504)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"if(T)stopbar(SS,d.stop);"*" if(A){var ac=el(\"div\",\"cb alarm\""*"\"Alarm: \"+x"*"B.forEach"* && "$C" == *"#cstat .alarm.on{color:var(--fg);font-weight:bold}"* ]]'
+check "WA6 app.js draws the alarm chip left on the Stop all row, bold when on (#504, #641)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);"* && "$J" == *"if(ac)b.appendChild(ac);var sp="* && "$J" == *"\"Alarm: \"+x"* && "$C" == *"#stopbar .alarm.on{color:var(--fg);font-weight:bold}"* ]]'
 
 # R: recent.md for the receptionist (#80): chats + active-card comments
 mkdir -p "$T/r"; cat > "$T/r/t.py" <<'PY'
@@ -1536,7 +1536,7 @@ J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
 check "SA8 UI: one line per host while paused, problems white on the red token (#470)" '[[ "$J" == *"if(on)(st.hosts||[]).forEach(function(h){sp.appendChild(el(\"span\",/: stopped [0-9]+\$/.test(h)?\"hl\":\"hl bad\",h))})"* && "$C" == *"#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent)"* ]]'
 rm -f "$T/st/STOP-ALL" "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
 check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert not d[\"stop\"][\"on\"] and not any(\"PAUSED\" in l for l in d[\"lines\"])"'
-check "SA6 Stop all slot sits above the search bar, bar is filled into it, not into #cstat (#322)" 'curl -s $U/ | grep -q "<div id=\"stopslot\"></div><div id=\"sbar\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"var SS=\$(\"stopslot\");SS.textContent=\"\";if(T)stopbar(SS,d.stop);"* ]]'
+check "SA6 Stop all slot sits above the search bar, bar is filled into it, not into #cstat (#322)" 'curl -s $U/ | grep -q "<div id=\"stopslot\"></div><div id=\"sbar\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"var SS=\$(\"stopslot\");SS.textContent=\"\";var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);"* ]]'
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
 check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop,P,A])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
 
@@ -1759,6 +1759,8 @@ check "NW1 Now card with no running worker shows why (#650, tests/test_now_why.p
 
 out=$(python3 -I "$(dirname "$0")/test_drag_hint.py" 2>&1)
 check "DH1 drag hint clears, drag only from handle (#615, tests/test_drag_hint.py)" '[ "${out##*failed }" = 0 ]'
+out=$(python3 -I "$(dirname "$0")/test_sticky_ubar.py" 2>&1)
+check "SU1 icon row sticky, alarm on Stop all row (#641, tests/test_sticky_ubar.py)" '[ "${out##*failed }" = 0 ]'
 
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
