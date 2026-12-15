@@ -73,7 +73,7 @@ Reviewed by a fresh subagent on 2026-12-12. All 9 findings are folded in below.
 - Built (#524): [modules/monitoring/review-rcas](../../modules/monitoring/review-rcas/README.md). Not enabled by the PR. Cards go to Queued, the summary to `REVIEW_ISSUE` if set. A class is not proposed again when all its pages were proposed before (the model names classes differently each week, so an open-title check alone repeats cards).
 
 ### Phase 2 (later)
-- `restart-app` (only when the unit is `active` but its port does not answer).
+- `restart-app` (only when the unit is `active` but its port does not answer). Built (#530): check `app-port`, 3 restarts per 24 h.
 - `run-timer-job` (careful: some jobs post or back up).
 - Unit file drift vs `git show HEAD:` -> alert only (install scripts may need root; a local change may be on purpose).
 - Plan steps 8 (Haiku check) and 9 (`--list`).
