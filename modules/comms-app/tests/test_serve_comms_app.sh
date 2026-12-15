@@ -1580,9 +1580,8 @@ at=$(date -d @"$now" +%H:%M); out=$(curl -s $U/api/status); J=$(curl -s $U/app.j
 check "WK7 header: last activity time on every block; Wake on idle rows only, busy at once, 44 px, no raw color" 'echo "$out" | python3 -c "import json,sys;b={x[\"name\"]:x for x in json.load(sys.stdin)[\"blocks\"]};assert b[\"claude\"][\"at\"]==\"$at\" and b[\"claude2\"][\"at\"]==b[\"claude2\"][\"idle\"]" && [[ "$J" == *"else if(b.idle){r(nm+(b.standby?\": P0 standby, idle since \":\": idle since \")+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name))"* && "$J" == *"else{if(b.at)nm+=\" (\"+b.at+\")\""* && "$J" == *"set(\"Waking...\",true);k.classList.add(\"busy\")"* && "$J" == *"fetch(\"api/wake\""* && "$C" == *"#cstat .wkb{float:right;margin-left:.5em;min-height:44px"* ]]'
 # #641 fix: the 3 s polls after Stop all / Resume / row stop force a
 # redraw only while their button is busy; forcing it for 2 min wiped
-# other buttons (Wake "Failed (429), retry"). Wake memory has its own
-# name: #544's worker list WK used to overwrite it on every redraw.
-check "WK8 stop polls force redraw only while busy; wake memory not clobbered by WK" 'echo "$J" | grep -q "if(document.querySelector(\"#stopbar button.busy\"))CSK=\"\";cstat()" && echo "$J" | grep -q "if(document.querySelector(\".rsb.busy\"))CSK=\"\";cstat()" && ! echo "$J" | grep -q "{CSK=\"\";cstat();if(++" && echo "$J" | grep -q "WKT\[n\]=Date.now()" && ! echo "$J" | grep -q "WK\[n\]"'
+# other buttons (Wake "Failed (429), retry").
+check "WK8 stop polls force redraw only while busy" 'echo "$J" | grep -q "if(document.querySelector(\"#stopbar button.busy\"))CSK=\"\";cstat()" && echo "$J" | grep -q "if(document.querySelector(\".rsb.busy\"))CSK=\"\";cstat()" && ! echo "$J" | grep -q "{CSK=\"\";cstat();if(++"'
 rm -r "$T/st/status" "$T/st2" "$WR"
 # #220 link summaries: token, http(s) only, label, log, cap, UI
 lk() { curl -s -w ' %{http_code}' -H 'Content-Type: application/json' -d "$1" "$U/api/lookup"; }

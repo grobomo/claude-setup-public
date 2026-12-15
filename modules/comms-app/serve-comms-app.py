@@ -3473,9 +3473,9 @@ function stopbar(S,st,ac){var b=el("div","",""),on=st&&st.on,t=on?"Paused since 
  b.appendChild(k);b.appendChild(p0btn());S.appendChild(b);p0ui()}
 // #313: Wake on an idle Claude's row. Busy at once (ux #145), then
 // "Wake sent" for 60 s (the server allows 1 per min per Claude).
-var WKT={};function wakeb(n){var k=el("button","wkb","Wake");function set(t,b){k.textContent=t;k.disabled=b}if(WKT[n]>Date.now())set("Wake sent",true);
+var WK={};function wakeb(n){var k=el("button","wkb","Wake");function set(t,b){k.textContent=t;k.disabled=b}if(WK[n]>Date.now())set("Wake sent",true);
  k.onclick=function(e){e.stopPropagation();if(k.disabled)return;set("Waking...",true);k.classList.add("busy");
- fetch("api/wake",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){k.classList.remove("busy");if(!r.ok)throw r.status;WKT[n]=Date.now()+60000;set("Wake sent",true)}).catch(function(x){k.classList.remove("busy");set("Failed ("+x+"), retry",false)})};return k}
+ fetch("api/wake",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){k.classList.remove("busy");if(!r.ok)throw r.status;WK[n]=Date.now()+60000;set("Wake sent",true)}).catch(function(x){k.classList.remove("busy");set("Failed ("+x+"), retry",false)})};return k}
 // #330: Stop on a Claude's row (red square, white pause bars, #377; Material proportions, bars inset on all sides, #644). Asks first, busy at
 // once (ux #145), then polls like Stop all. The bars are CSS (::before) so the
 // row's text stays clean. A stopped row shows

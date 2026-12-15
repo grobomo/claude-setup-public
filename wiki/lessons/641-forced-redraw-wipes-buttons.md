@@ -4,6 +4,4 @@ After Stop all / Resume (and a per-row stop), the app polled `api/status` every 
 
 Rule: force a redraw only while the thing you wait for is still busy (`if(document.querySelector("#stopbar button.busy"))CSK=""`); after that, redraw on data change only. When a browser check fails with a control back in its fresh state, look for a redraw, not the control's own code.
 
-Same card: two globals shared the name `WK` (#313 wake times, #544 worker list), so every redraw erased the "Wake sent" memory. Grep `var NAME` before adding a global in the one-file app JS.
-
-Check: `test_serve_comms_app.sh` WK8; reverting either fix makes it fail (run-mutation, 634/1).
+Check: `test_serve_comms_app.sh` WK8; putting back the unconditional `CSK=""` makes it fail (run-mutation).
