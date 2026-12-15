@@ -134,11 +134,15 @@ class Check:
             n = c.get("number")
             if c.get("status") != "Queued" or not isinstance(n, int):
                 continue
+            labels = c.get("labels") or []
+            if WORKER_LABEL in labels:
+                # worker-ok = a worker run is wanted (maybe a follow-up
+                # spec): the router decides (#488). Never Verify here.
+                continue
             if n in merged:
                 self.verify(n, merged[n])
                 continue
-            labels = c.get("labels") or []
-            if WORKER_LABEL in labels or any(x in labels for x in SKIP_LABELS):
+            if any(x in labels for x in SKIP_LABELS):
                 continue
             w = self.waiting.get(str(n)) or {"since": self.now, "alerted": False}
             if not w["alerted"] and self.now - w["since"] >= self.hours * 3600:
