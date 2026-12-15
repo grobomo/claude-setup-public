@@ -1,6 +1,6 @@
 # Plan: schedule as a calendar view (#237)
 
-Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below). Steps 0-1 built 2026-12-14 (#502): `--json` has raw specs and expanded `runs`, and the v1 rows use them. Next: step 2 (rows views, repeats strip). Step 3 data built 2026-12-15 (#510): `--json` has per-job `history` and `gaps` from one journal read per scope; display comes with steps 2/4.
+Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below). Steps 0-1 built 2026-12-14 (#502): `--json` has raw specs and expanded `runs`, and the v1 rows use them. Step 2 built 2026-12-15 (#508): rows views 5 min to 72 h at `/schedule?view=&from=`, view bar, prev/now/next, repeats strip, quiet rows, "+N more", FAILED label; old `?v=&p=` links still work. Step 3 data built 2026-12-15 (#510): `--json` has per-job `history` and `gaps` from one journal read per scope; display comes with step 4.
 
 Update 2026-12-13: a simple v1 is built (`/schedule?v=VIEW&p=PAGE`). It covers all ten views as rows, but projects runs as next + k*period from the existing job list, with no step 0 (raw specs) and no systemd-analyze. Not built yet: the repeats strip, quiet-row collapsing, "approx" marks, past runs, and grid layouts. Known error: the projection drifts one hour across a DST change and shows odd-calendar jobs (`at ...`) only once. Steps 0-4 below still apply and replace the v1 internals.
 
