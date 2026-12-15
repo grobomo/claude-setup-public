@@ -646,7 +646,6 @@ check "AF5 add: BODY and -F together = usage error (#596)" '[ $rc -ne 0 ] && ! g
 out=$($B add Queued "T596 missing" -F "$T/nope.txt" 2>&1); rc=$?
 check "AF6 add -F missing file: error, no card (#596)" '[ $rc -ne 0 ] && [[ "$out" == *"cannot read"* ]] && ! grep -q "T596 missing" "$STATE"'
 # #655: adding "(part of #P)" takes worker-ok off #P and posts one note there
-labels() { python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["issues"][sys.argv[2]].get("labels", [])))' "$STATE" "$1"; }
 out=$($B add Queued "T655 parent" --label worker-ok 2>&1); par=$(printf '%s' "$out" | grep -o '#[0-9]*' | head -1 | tr -d '#')
 out=$($B add Queued "T655 other" --label worker-ok 2>&1); oth=$(printf '%s' "$out" | grep -o '#[0-9]*' | head -1 | tr -d '#')
 rm -f "$T/say.args"
