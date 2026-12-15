@@ -82,10 +82,10 @@ if [ "$rc" = 2 ] && [ "$el" -lt 10 ]; then
   echo "ok   slow gh denied in ${el}s"
 else echo "FAIL slow gh: rc $rc in ${el}s :: $out"; fail=1; fi
 # the installer gives the hook an explicit timeout under 60+
-grep -q 'guard-protected-merge.py.*timeout=60' \
-  "$D/modules/claude/continuous-work/install-continuous-work.sh" \
-  && echo "ok   hook entry has timeout" \
-  || { echo "FAIL hook entry has no timeout"; fail=1; }
+if grep -q 'guard-protected-merge.py.*timeout=60' \
+  "$D/modules/claude/continuous-work/install-continuous-work.sh"; then
+  echo "ok   hook entry has timeout"
+else echo "FAIL hook entry has no timeout"; fail=1; fi
 # message names the head and the OK text
 m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 1"}}' \
   | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
