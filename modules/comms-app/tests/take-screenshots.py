@@ -680,9 +680,11 @@ def shots(page, mode):
     snap("4f-worker-colors")
     # #376: status lines hide while the search has text (spaces
     # only = empty, like the filter) and come back when cleared.
+    # #621: every block sits on its Now card in #nowl here, so #cstat is
+    # empty (not visible); check the manager block wherever it sits.
     c = []
     for q in ("   ", "zebra", ""):
-        page.fill("#sq", q); c.append(page.is_visible("#cstat"))
+        page.fill("#sq", q); c.append(page.is_visible(".cb[data-w=claude]"))
     if c != [True, False, True]:
         fail("#376 status lines on search spaces/text/clear: %r" % c)
     page.unroute("**/api/list*", w2); page.unroute("**/api/status*", st2)
