@@ -156,6 +156,8 @@ if [ -n "$B" ]; then
   if out=$(timeout 10 "$B" list Now "Waiting on user" "Pending approval" Queued 2>&1); then
     echo "- Board (Queued: take the top card by priority):"
     printf '%s\n' "$out" | head -n 25 | cut -c1-100 | sed 's/^/    /'
+    # #495: the approval queue count (cards waiting on a gsu run / deploy tap)
+    echo "- Approval queue: $(printf '%s\n' "$out" | grep -c '^#[0-9]* \[Pending approval\]') card(s) wait for gsu/deploy"
   else
     echo "- Board: could not read it ($(printf '%s' "$out" | head -n 1 | cut -c1-80))"
   fi

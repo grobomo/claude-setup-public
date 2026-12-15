@@ -1,0 +1,108 @@
+#!/bin/bash
+# shellcheck disable=SC2016  # eval strings
+# Tests for `approval-queue queue-ask` (#495): ONE ask for the whole
+# queue. Fake gh keeps issues and comments in files (stateful), fake
+# board prints the Pending-approval list from a file. No network.
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+Q=$D/tools/approval-queue
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+t() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; echo "     out: ${out:-}"; fail=$((fail+1)); fi; }
+cat > "$T/gh" <<'G'
+#!/usr/bin/env python3
+# fake gh api: read-only; --paginate prints one JSON array per page of 100
+import json, os, sys
+a = sys.argv[2:]; S = os.environ["GHSTATE"]
+def load(f, d):
+    try: return json.load(open(f"{S}/{f}"))
+    except OSError: return d
+path = [x for x in a if x != "--paginate"][0]; pg = "--paginate" in a
+if "POST" in a: sys.exit("fake gh: raw POST not allowed (use secretary/board)")
+def out(v):
+    if not pg: print(json.dumps(v)); return
+    for i in range(0, max(len(v), 1), 100): print(json.dumps(v[i:i+100]))
+if path.startswith("repos/o/r/issues?"):
+    out(load("issues", []))
+elif path.endswith("/comments?per_page=100"):
+    if not pg: sys.exit("fake gh: comments read must --paginate")
+    out(load("comments", {}).get(path.split("/")[4], []))
+else:
+    sys.exit("fake gh: " + path)
+G
+chmod +x "$T/gh"; mkdir "$T/st"
+cat > "$T/secretary" <<'G'
+#!/usr/bin/env python3
+# fake secretary say OWNER/NAME#N -F FILE: tags [L4 claude], keeps comments
+import json, os, sys
+a = sys.argv[1:]; S = os.environ["GHSTATE"]
+assert a[0] == "say" and a[2] == "-F", a
+n = a[1].split("#")[1]
+try: com = json.load(open(f"{S}/comments"))
+except OSError: com = {}
+com.setdefault(n, []).append({"body": "[L4 claude] " + open(a[3]).read()})
+json.dump(com, open(f"{S}/comments", "w")); print("queued")
+G
+chmod +x "$T/secretary"
+R=$T/repo; mkdir -p "$R/wiki/queue"
+printf '# TOTP\n/bin/true x\n' > "$R/wiki/queue/10.steps"
+g() { git -C "$R" -c user.name=t -c user.email=t@x "$@"; }
+g init -q && g add -A && g commit -qm b && g update-ref refs/remotes/origin/main HEAD
+cat > "$T/board" <<'B'
+#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]; S = os.environ["GHSTATE"]; L = os.environ["LISTFILE"]
+if a[0] == "list": sys.stdout.write(open(L).read())
+elif a[0] == "add":
+    try: v = json.load(open(f"{S}/issues"))
+    except OSError: v = []
+    v.append({"number": 900 + len(v), "title": a[2]})
+    json.dump(v, open(f"{S}/issues", "w")); print(f"Queued: #{900+len(v)-1} {a[2]}")
+else: sys.exit(1)
+B
+chmod +x "$T/board"
+export REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board GH=$T/gh SECRETARY_CMD=$T/secretary LISTFILE=$T/list GHSTATE=$T/st REPO=o/r
+printf '%s\n' '#10 [Pending approval] TOTP install {x}' '#20 [Pending approval] Deploy fleet tags' > "$T/list"
+n_comments() { python3 -I -c 'import json,sys; print(sum(len(v) for v in json.load(open(sys.argv[1])).values()))' "$T/st/comments" 2>/dev/null || echo 0; }
+last() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["900"][-1]["body"])' "$T/st/comments"; }
+
+# empty queue and no issue: nothing created
+printf '' > "$T/list"; out=$($Q queue-ask 2>&1)
+t "1 empty queue, no issue: nothing created" '[ ! -e "$T/st/issues" ] && [ "$(n_comments)" = 0 ]'
+
+printf '%s\n' '#10 [Pending approval] TOTP install {x}' '#20 [Pending approval] Deploy fleet tags' > "$T/list"
+out=$($Q queue-ask --run https://example.invalid/run/1 2>&1)
+t "2 2 cards -> issue created, ONE comment" '[ "$(n_comments)" = 1 ] && [ "$(grep -o "\"title\"" "$T/st/issues" | wc -l)" = 1 ]'
+body=$(last); : "$body"
+t "3 counts gsu: 1, deploy: 1" '[[ $body == *"gsu: 1 cards, deploy: 1 cards"* ]]'
+t "4 lists both cards, run link, ask marker" '[[ $body == *"#10 TOTP install"* ]] && [[ $body == *"#20 Deploy"* ]] && [[ $body == *"Run: https://example.invalid/run/1"* ]] && [[ $body == *"<!-- ask: gsu done|hold -->"* ]]'
+t "5 card list lines at most 38 cols" '! sed -n "/^\`\`\`text/,/^\`\`\`$/p" <<<"$body" | awk "length>38" | grep -q .'
+
+out=$($Q queue-ask --run https://example.invalid/run/1 2>&1)
+t "6 re-run, no change: no new comment" '[ "$(n_comments)" = 1 ] && [[ $out == *"no change"* ]]'
+out=$($Q queue-ask --run https://example.invalid/run/1 2>&1)
+t "7 third run: still one comment, one issue" '[ "$(n_comments)" = 1 ] && [ "$(grep -o "\"title\"" "$T/st/issues" | wc -l)" = 1 ]'
+
+printf '%s\n' '#10 [Pending approval] TOTP install' '#20 [Pending approval] Deploy fleet tags' '#21 [Pending approval] Another deploy' > "$T/list"
+out=$($Q queue-ask --run https://example.invalid/run/1 2>&1)
+t "8 a card added: one NEW ask (2 comments), deploy: 2" '[ "$(n_comments)" = 2 ] && [[ $(last) == *"deploy: 2 cards"* ]]'
+
+printf '' > "$T/list"; out=$($Q queue-ask 2>&1)
+t "9 queue empty: ask withdrawn (no ask marker)" '[ "$(n_comments)" = 3 ] && [[ $(last) == *withdrawn* ]] && [[ $(last) != *"<!-- ask:"* ]]'
+out=$($Q queue-ask 2>&1)
+t "10 still empty: no new comment" '[ "$(n_comments)" = 3 ]'
+
+printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; out=$($Q queue-ask 2>&1)
+t "11 queue refills after withdraw: new ask" '[ "$(n_comments)" = 4 ] && [[ $(last) == *"<!-- ask:"* ]]'
+
+# other issue with a similar title is not used (exact title)
+python3 -I -c 'import json,sys; f=sys.argv[1]; v=json.load(open(f)); v[0]["title"]="Approval queue 2"; json.dump(v,open(f,"w"))' "$T/st/issues"
+out=$($Q queue-ask 2>&1)
+t "12 exact title only: a new issue is made" '[ "$(grep -o "\"title\"" "$T/st/issues" | wc -l)" = 2 ]'
+
+# >100 comments: the newest mark is still found (paging), no re-post
+python3 -I -c 'import json,sys; f=sys.argv[1]; v=json.load(open(f)); k=sorted(v)[-1]; v[k]=[{"body":"chatter"}]*150+v[k]+[{"body":"chatter"}]*120; json.dump(v,open(f,"w"))' "$T/st/comments"
+before=$(n_comments); out=$($Q queue-ask 2>&1)
+t "13 over 100 comments: mark found, no re-post" '[ "$(n_comments)" = "$before" ] && [[ $out == *"no change"* ]]'
+
+echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

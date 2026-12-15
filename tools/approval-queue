@@ -12,6 +12,8 @@
   approval-queue after PLAN RUNLOG     ok cards back to Queued; failed cards
                                        get the failing output (board, secretary)
   approval-queue count [N ...]         how many cards the next plan would hold
+  approval-queue queue-ask [--run URL] ONE ask on the "Approval queue" issue for
+                                       every Pending-approval card (#495)
 
 Cards: numbers on the command line, or "#N ..." lines on stdin (the
 output of `tools/board list "Pending approval"`).
@@ -47,14 +49,26 @@ Plan shape (gsu v6 gates, one per card):
 A failing check is not a failing run in gsu, so the next card still runs;
 inside a card the && stops at its first failing step.
 
+queue-ask (#495, phase 5): reads `BOARD_CMD list "Pending approval"` once,
+finds the issue titled exactly "Approval queue" (creates it if missing),
+and keeps ONE ask there (created with `board add`, posted with
+`secretary say`; reads page with --paginate). State is the issue itself: the newest comment
+carries <!-- queue-ask:HASH -->; same cards -> no new comment; cards
+changed -> a new ask; queue empty -> one "withdrawn" comment (no ask
+marker, so the app's buttons go away). A card is "gsu" if it has a
+wiki/queue/N.steps in REF, else "deploy" (deploy requests carry no
+card number). Per-card asks are untouched (follow-up).
+
 Env: REF (origin/main), REPO_DIR (this tool's repo), BOARD_CMD
-(tools/board), SECRETARY_CMD (tools/secretary).
+(tools/board), SECRETARY_CMD (tools/secretary), GH (gh), REPO (OWNER/NAME).
 """
 import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO_DIR = os.environ.get("REPO_DIR") or os.path.join(HERE, "..")
@@ -62,6 +76,9 @@ REF = os.environ.get("REF", "origin/main")
 BOARD = os.environ.get("BOARD_CMD", os.path.join(HERE, "board"))
 SECRETARY = os.environ.get("SECRETARY_CMD", os.path.join(HERE, "secretary"))
 MAX_CARDS = 5
+GH = os.environ.get("GH", "gh")
+QUEUE_TITLE = "Approval queue"
+QMARK = "queue-ask:"
 PLAIN = re.compile(r"[A-Za-z0-9._/=:@,+-]+")
 RESULT = "QUEUE-RESULT"
 
@@ -275,6 +292,101 @@ def run(cmd, *args):
     return subprocess.run([cmd, *args], capture_output=True, text=True).returncode
 
 
+def gh_api(*args):
+    """JSON from `gh api ARGS`. A --paginate read prints one JSON array
+    per page, back to back: join them (#495 review: past 100 comments)."""
+    p = subprocess.run([GH, "api", *args], capture_output=True, text=True)
+    if p.returncode != 0:
+        die(f"gh api {args[0]} failed: {(p.stderr or p.stdout).strip()[:200]}")
+    dec, out, i, text = json.JSONDecoder(), [], 0, p.stdout
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            break
+        try:
+            v, i = dec.raw_decode(text, i)
+        except ValueError:
+            die(f"gh api {args[0]}: bad JSON")
+        out.extend(v) if isinstance(v, list) else out.append(v)
+    return out
+
+
+def queue_cards():
+    """[(n, title)] of the Pending approval cards: one board read."""
+    p = subprocess.run([BOARD, "list", "Pending approval"],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        die(f"board list failed: {p.stderr.strip()[:200]}")
+    return [(int(n), re.sub(r"\s*\{[^}]*\}\s*$", "", t).strip())
+            for n, t in re.findall(r"^#(\d+) \[[^\]]*\] (.*)$", p.stdout, re.M)]
+
+
+def queue_text(cards, run):
+    """(body, hash): the ask for the whole queue."""
+    gsu = [n for n, _ in cards if from_ref(f"wiki/queue/{n}.steps") is not None]
+    dep = len(cards) - len(gsu)
+    body = [f"Approval queue: {len(cards)} card(s) wait for you.",
+            f"gsu: {len(gsu)} cards, deploy: {dep} cards", "", "```text"]
+    body += [f"#{n} {t}"[:38] for n, t in cards]
+    body += ["```", ""]
+    if run:
+        body += [f"Run: {run}", ""]
+    body += ["One gsu run and one deploy tap do all of them."]
+    h = sha("\n".join(body))[:16]
+    body += [f"<!-- {QMARK}{h} -->", "<!-- ask: gsu done|hold -->"]
+    return "\n".join(body) + "\n", h
+
+
+def queue_ask(run):
+    repo = os.environ.get("REPO") or die("set REPO=OWNER/NAME", 2)
+    cards = queue_cards()
+    issues = gh_api("--paginate", f"repos/{repo}/issues?state=open&per_page=100")
+    issue = next((i["number"] for i in issues
+                  if i.get("title") == QUEUE_TITLE
+                  and "pull_request" not in i), None)
+    if issue is None and not cards:
+        print("queue empty, no issue: nothing to do")
+        return 0
+    if issue is None:  # board add: label, board column, issue tag (#495)
+        p = subprocess.run([BOARD, "add", "Queued", QUEUE_TITLE,
+                            "One ask for every card waiting on a gsu run "
+                            "or a deploy tap (#450)."],
+                           capture_output=True, text=True)
+        m = re.search(r"#(\d+)", p.stdout)
+        if p.returncode != 0 or not m:
+            die(f"board add failed: {(p.stderr or p.stdout).strip()[:200]}")
+        issue = int(m.group(1))
+    comments = gh_api("--paginate",
+                      f"repos/{repo}/issues/{issue}/comments?per_page=100")
+    last = ""
+    for c in comments:  # newest comment that carries our state mark
+        m = re.search(rf"<!-- {QMARK}(\w+) -->", c.get("body") or "")
+        if m:
+            last = m.group(1)
+    if cards:
+        text, h = queue_text(cards, run)
+    else:
+        h = "empty"
+        text = ("Approval queue is empty: the ask is withdrawn.\n"
+                f"<!-- {QMARK}empty -->\n")
+    if h == last or (h == "empty" and not last):
+        print(f"no change ({h}): no new comment")
+        return 0
+    fd, path = tempfile.mkstemp(suffix=".md")  # say -F: text from a file
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        p = subprocess.run([SECRETARY, "say", f"{repo}#{issue}", "-F", path],
+                           capture_output=True, text=True)
+    finally:
+        os.unlink(path)
+    if p.returncode != 0:  # outbox, [L4] tag, re-ask check: secretary's job
+        die(f"secretary say refused: {(p.stderr or p.stdout).strip()[:200]}")
+    print(f"posted on #{issue}: {h}")
+    return 0
+
+
 def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
@@ -284,6 +396,9 @@ def main(a):
         sys.stdout.write(build_plan(card_numbers(rest)))
     elif cmd == "count":
         print(min(len(card_numbers(rest)), MAX_CARDS))
+    elif cmd == "queue-ask" and (not rest or (
+            len(rest) == 2 and rest[0] == "--run")):
+        return queue_ask(rest[1] if rest else "")
     elif cmd == "hash" and len(rest) == 1:
         print(sha(read(rest[0])))
     elif cmd == "verify" and len(rest) == 2:
@@ -339,7 +454,7 @@ def main(a):
                     "audit before trying again. Still in Pending approval.")
             print(f"#{n} {r}")
     else:
-        die("usage: approval-queue plan|hash|verify|ask|post|audit|after|count", 2)
+        die("usage: approval-queue plan|hash|verify|ask|post|audit|after|count|queue-ask", 2)
     return 0
 
 
