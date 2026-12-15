@@ -16,9 +16,10 @@
 # changes (#340, #344): true when the manager asked for a change
 #   after the head commit: a comment or review newer than the head
 #   commit's committedDate, by the owner login, that has a line
-#   "<!-- manager: changes -->" or starts with "Manager review" or
-#   "[claude] Review: changes". A body starting "Fixed" never counts
-#   (a worker reply). The manager and workers share one GitHub
+#   "<!-- manager: changes -->" or starts with "[claude] Review:
+#   changes" or "[L4 claude] Review: changes". A bare "Manager
+#   review" prefix does not count (#566: approvals start with it
+#   too). A body starting "Fixed" never counts (a worker reply). The manager and workers share one GitHub
 #   account, so GitHub refuses a real request-changes review, and
 #   the author check only keeps outsiders out (public repo).
 #   Open PRs only; one gh pr view each. gh error -> false.
@@ -87,9 +88,7 @@ def fix(x):
 def when(t):
     return datetime.fromisoformat((t or "").replace("Z", "+00:00"))
 MARKER = "<!-- manager: changes -->"
-PREFIXES = ("manager review", "[claude] manager review",
-            "[claude] review: changes", "[l4 claude] manager review",
-            "[l4 claude] review: changes")
+PREFIXES = ("[claude] review: changes", "[l4 claude] review: changes")
 def asks(body):
     b = (body or "").strip()
     if b.lower().startswith("fixed"):

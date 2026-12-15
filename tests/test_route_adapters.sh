@@ -529,8 +529,8 @@ printf '[auto-review] changes (PR 12, head abc1234)\n\nFixes:\n1. Add a test.\n'
 act reviewpost 12 "$T/rev.md"
 t "R10 reviewpost: gh pr comment on PUBLIC_REPO, marker first" \
   '[ $RC = 0 ] && [ "$LOG" = "gh pr comment 12 -R o/p -F -" ] && [ "$(head -1 "$T/act.in")" = "[claude] Manager review (auto)" ] && grep -q "^1. Add a test" "$T/act.in"'
-t "R10 the posted comment is one route-prs counts as an ask" \
-  'python3 -I -c "import sys; sys.exit(0 if open(sys.argv[1]).read().lower().startswith(\"[claude] manager review\") else 1)" "$T/act.in"'
+t "R10 the posted comment has the marker line route-prs counts (#566)" \
+  'grep -qx "<!-- manager: changes -->" "$T/act.in"'
 printf '[auto-review] no-blocking-findings (PR 12, head abc1234)\n' >"$T/rev.md"
 act reviewpost 12 "$T/rev.md"
 t "R11 reviewpost: other verdict refused, no gh" '[ $RC = 2 ] && [ -z "$LOG" ]'

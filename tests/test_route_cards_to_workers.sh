@@ -637,19 +637,29 @@ chk "P23c plain 'change' word -> no changes" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "Reviewed by the manager: approved")]" gv 2026-12-14T05:40:00Z
 chk "P24 newer approval comment -> no changes" '[ "$OUT" = False ]'
 RV='[{"submittedAt":"2026-12-14T06:00:00Z","body":"Manager review: rename it","author":{"login":"me"}}]' gv 2026-12-14T05:40:00Z
-chk "P25 fallback 'Manager review' (review) -> changes" '[ "$OUT" = True ]'
+chk "P25 bare 'Manager review' (review) -> no changes (#566)" '[ "$OUT" = False ]'
+CM="[$(cm 2026-12-14T06:00:00Z "Manager review: good, merge it")]" gv 2026-12-14T05:40:00Z
+chk "P25j approval 'Manager review: good' -> no changes (#566)" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "[claude] Review: changes - add a test")]" gv 2026-12-14T05:40:00Z
 chk "P25b fallback '[claude] Review: changes' -> changes" '[ "$OUT" = True ]'
-# #348: my comments get a "[claude] " prefix
-CM="[$(cm 2026-12-14T06:00:00Z "[claude] Manager review: add X")]" gv 2026-12-14T05:40:00Z
-chk "P25h fallback '[claude] Manager review' -> changes" '[ "$OUT" = True ]'
-CM="[$(cm 2026-12-14T06:00:00Z "[L4 claude] Manager review: add X")]" gv 2026-12-14T05:40:00Z
-chk "P25i [L4 claude] Manager review -> changes (#428)" '[ "$OUT" = True ]'
+CM="[$(cm 2026-12-14T06:00:00Z "[L4 claude] Review: changes - add X")]" gv 2026-12-14T05:40:00Z
+chk "P25k '[L4 claude] Review: changes' -> changes (#566)" '[ "$OUT" = True ]'
+# #348: my comments get a "[claude] " prefix; #566: the bare
+# "Manager review" prefix no longer counts with or without it
+CM="[$(cm 2026-12-14T06:00:00Z "[claude] Manager review: good")]" gv 2026-12-14T05:40:00Z
+chk "P25h '[claude] Manager review' -> no changes (#566)" '[ "$OUT" = False ]'
+CM="[$(cm 2026-12-14T06:00:00Z "[L4 claude] Manager review: good")]" gv 2026-12-14T05:40:00Z
+chk "P25i '[L4 claude] Manager review' -> no changes (#566)" '[ "$OUT" = False ]'
+CM="[$(cm 2026-12-14T06:00:00Z "[claude] Manager review (auto)
+$MK
+
+[auto-review] changes (PR 9, head h9)")]" gv 2026-12-14T05:40:00Z
+chk "P25l route-act auto review (marker line) -> changes (#566)" '[ "$OUT" = True ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK" stranger)]" gv 2026-12-14T05:40:00Z
 chk "P25c marker from another login -> no changes" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK
-old ask"),$(cm 2026-12-14T07:00:00Z "Manager review: new ask"),$(cm 2026-12-14T08:00:00Z "Fixed: done")]" gv 2026-12-14T05:40:00Z OPEN ask
-chk "P25d ask = newest request, not the Fixed reply" '[ "$OUT" = "Manager review: new ask" ]'
+old ask"),$(cm 2026-12-14T07:00:00Z "[claude] Review: changes - new ask"),$(cm 2026-12-14T08:00:00Z "Fixed: done")]" gv 2026-12-14T05:40:00Z OPEN ask
+chk "P25d ask = newest request, not the Fixed reply" '[ "$OUT" = "[claude] Review: changes - new ask" ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK")]" gv 2026-12-14T05:40:00Z OPEN ask
 chk "P25e marker-only request -> ask is the body" '[ "$OUT" = "$MK" ]'
 CM="[$(cm 2026-12-14T06:00:00Z "Fixed: x")]" gv 2026-12-14T05:40:00Z OPEN ask
