@@ -129,6 +129,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash modules/claude/continuous-work/tests/test_work_hooks.sh
       - run: bash modules/claude/continuous-work/tests/test_write_session_state.sh
+      - run: bash modules/claude/continuous-work/tests/test_worker_p0_notice.sh  # #554
       - run: bash tests/test_board.sh
       - run: bash tests/test_board_rank.sh
       - run: bash tests/test_route_cards_to_workers.sh
