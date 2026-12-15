@@ -1,0 +1,229 @@
+"""route_admission: RAM admission control for the router (#660, phase B
+of #636). SHADOW MODE: the router only logs what admit() would decide
+(kind "admission-shadow" in router-history.jsonl); starts still follow
+the static count.
+
+admit(meminfo, psi, oom_deltas, workers, now, cfg) -> (allow, reason)
+is pure: no file, clock or environment access, so tests feed it
+numbers. It allows ONE more start only if all hold:
+  1. count: running < min(cap, queued worker-ok cards), floor 1
+  2. learned ceiling: after an OOM, running-1 for 30 min, then +1 per
+     quiet hour (learn() keeps the state)
+  3. settle: SETTLE_S since the last start
+  4. PSI memory "full" avg60 < psi_max and pswpin delta < swapin_max
+  5. MemAvailable - reserve - ramp-up charge >= estimate; each worker
+     younger than YOUNG_S is charged (estimate - its RSS), because it
+     has not grown to its peak yet
+  6. the user-slice limit (memory.max - memory.current), same charge
+Fail-safe: no PSI, no cgroup v2 or an unreadable file -> the static
+count (2), reason starts with "failsafe". A pinned number
+(ROUTE_MAX_RUNNING=2, the kill switch) always wins: static count.
+
+Reading: gather() reuses measure() of the #638 health check (PSI,
+pswpin delta, oom_kill deltas per user slice from memory.events), with
+its OWN state file, so the health check's deltas are not consumed.
+Man pages / docs: proc_meminfo(5), kernel accounting/psi.rst,
+admin-guide/cgroup-v2.rst.
+"""
+import importlib.util
+import json
+import os
+
+STATIC = 2          # workers at once without admission control
+RESERVE_MB = 300    # kept free for the OS and the manager
+ESTIMATE_MB = 450   # per worker: slice MemoryHigh (more-workers.md)
+PSI_MAX = 10.0      # full avg60, percent; the health check alerts at 25
+SWAPIN_MAX = 200    # pswpin pages since the last tick
+SETTLE_S = 180      # between two starts
+YOUNG_S = 180       # a worker this young is still growing
+OOM_HOLD_S = 1800   # running-1 for this long after an OOM
+QUIET_S = 3600      # then +1 per quiet hour
+
+
+def parse_max(value):
+    """ROUTE_MAX_RUNNING -> "auto" (only when unset) or an int. A
+    number stays pinned; text that is no number pins the static count
+    (the safe side)."""
+    if value is None:
+        return "auto"
+    v = value.strip()
+    return int(v) if v.isdigit() and int(v) > 0 else STATIC
+
+
+def ceiling(learned, running_now, now):
+    """Most workers the learned state allows, or None (no limit).
+    learned = {"oom_at": epoch, "running": workers at that time}."""
+    if not learned or not learned.get("oom_at"):
+        return None
+    base = max(1, int(learned.get("running", running_now)) - 1)
+    quiet = now - learned["oom_at"] - OOM_HOLD_S
+    return base if quiet < 0 else base + int(quiet // QUIET_S) + 1
+
+
+def learn(learned, oom_deltas, running, now):
+    """New learned state: an OOM (any slice delta > 0) now resets it."""
+    if sum(max(0, d) for d in (oom_deltas or {}).values()) > 0:
+        return {"oom_at": now, "running": running}
+    return dict(learned or {})
+
+
+def admit(meminfo, psi, oom_deltas, workers, now, cfg):
+    """(allow, reason). workers: [{"rss_mb", "started"}]. cfg keys: mode
+    ("auto" or int), cap, queued, static, reserve_mb, estimate_mb,
+    p95_mb, psi_max, swapin_max, settle_s, young_s, last_start, learned,
+    slice_headroom_mb (None = no user-slice limit)."""
+    g = cfg.get
+    running = len(workers)
+    static = g("static", STATIC)
+    mode = g("mode", "auto")
+    if mode != "auto":
+        return running < mode, f"pinned {mode}: running {running}"
+    if meminfo is None or psi is None:
+        why = "meminfo" if meminfo is None else "psi"
+        return running < static, f"failsafe: no {why}, static {static}, running {running}"
+    limit = max(1, min(g("cap", static), g("queued", 0)))
+    if running >= limit:
+        return False, f"count: running {running} >= {limit}"
+    learned = learn(g("learned"), oom_deltas, running, now)
+    ceil = ceiling(learned, running, now)
+    if ceil is not None and running >= ceil:
+        return False, f"learned ceiling {ceil}: running {running}"
+    last = g("last_start")
+    if last is not None and now - last < g("settle_s", SETTLE_S):
+        return False, f"settle: {int(now - last)}s since last start"
+    if psi["full_avg60"] >= g("psi_max", PSI_MAX):
+        return False, f"psi full avg60 {psi['full_avg60']:g} >= {g('psi_max', PSI_MAX):g}"
+    if psi["pswpin_delta"] >= g("swapin_max", SWAPIN_MAX):
+        return False, f"swap-in {psi['pswpin_delta']} pages >= {g('swapin_max', SWAPIN_MAX)}"
+    est = max(g("estimate_mb", ESTIMATE_MB), g("p95_mb") or 0)
+    young = g("young_s", YOUNG_S)
+    charge = sum(max(0, est - w["rss_mb"]) for w in workers if now - w["started"] < young)
+    free = meminfo["avail_mb"] - g("reserve_mb", RESERVE_MB) - charge
+    if free < est:
+        return False, f"ram: {free} MB free after reserve and ramp-up < {est}"
+    head = g("slice_headroom_mb")
+    if head is not None and head - charge < est:
+        return False, f"user slice: {head - charge} MB headroom < {est}"
+    return True, f"ok: ram {free} MB >= {est}, running {running} < {limit}"
+
+
+def p95(samples):
+    s = sorted(samples)
+    return s[min(len(s) - 1, int(len(s) * 0.95))] if s else None
+
+
+def _health_check():
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "modules",
+                     "monitoring", "health-checks", "checks", "check-memory-pressure.py")
+    spec = importlib.util.spec_from_file_location("check_memory_pressure", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _read_int(path):
+    try:
+        with open(path, encoding="ascii") as f:
+            v = f.read().split()[0]
+        return int(v) // 1048576 if v.isdigit() else None
+    except (OSError, IndexError):
+        return None
+
+
+def gather(state, warn, root=None):
+    """(meminfo, psi, oom_deltas, new_state, extra) from the real files
+    through the #638 reader. None for a part that could not be read
+    (the caller then fails safe). extra: {"peaks": [MB], "headroom": MB}."""
+    hc = _health_check()
+    rec, _alerts, new = hc.measure(25.0, state.get("hc", {}), warn)
+    mi = {"avail_mb": rec["avail_mb"]} if "avail_mb" in rec else None
+    root = root or os.environ.get("CGROUP_ROOT") or "/sys/fs/cgroup"
+    v2 = os.path.exists(os.path.join(root, "cgroup.controllers"))
+    ps = None
+    if "psi" in rec and "pswpin_delta" in rec and v2:
+        ps = {"full_avg60": rec["psi"]["full"]["avg60"], "pswpin_delta": rec["pswpin_delta"]}
+    deltas = {n: s.get("oom_kill", 0) + s.get("oom_group_kill", 0)
+              for n, s in rec.get("slices", {}).items()}
+    peaks = [s["peak_mb"] for s in rec.get("slices", {}).values() if "peak_mb" in s]
+    head = None
+    mx = _read_int(os.path.join(root, "user.slice", "memory.max"))
+    cur = _read_int(os.path.join(root, "user.slice", "memory.current"))
+    if mx is not None and cur is not None:
+        head = mx - cur
+    state = dict(state, hc=new)
+    return mi, ps, deltas, state, {"peaks": peaks, "headroom": head}
+
+
+def slice_rss_mb(root, uid):
+    """memory.current of a worker's user slice, MB, or 0 (then the
+    worker is charged in full: the safe side)."""
+    return _read_int(os.path.join(root or "/sys/fs/cgroup", "user.slice",
+                                  f"user-{uid}.slice", "memory.current")) or 0
+
+
+def _load(path):
+    try:
+        with open(path, encoding="ascii") as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def shadow_tick(now, running, queued, env, root=None):
+    """One shadow decision. running: [(worker, started_epoch)] of the
+    running routes; queued: count of Queued worker-ok cards; env: dict
+    (ROUTE_MAX_RUNNING, ROUTE_MAX_RUNNING_CAP, ROUTE_ADMISSION_STATE,
+    ROUTE_HISTORY). Appends one "admission-shadow" row to the history
+    and returns it. Never raises: a read error is the fail-safe."""
+    sp, hp = env["state_path"], env["history_path"]
+    state, warn = _load(sp), []
+    mode = parse_max(env.get("ROUTE_MAX_RUNNING"))
+    cap = int(env.get("ROUTE_MAX_RUNNING_CAP") or 3)
+    try:
+        mi, ps, deltas, state, extra = gather(state, warn, root)
+    except Exception as e:  # noqa: BLE001 - any file shape: fail safe
+        mi = ps = extra = None
+        deltas = {}
+        warn.append(f"{type(e).__name__}: {e}"[:100])
+    root = root or os.environ.get("CGROUP_ROOT") or "/sys/fs/cgroup"
+    peaks = (state.get("peaks", []) + ((extra or {}).get("peaks") or []))[-200:]
+    state["peaks"] = peaks
+    workers = []
+    for w, started in running:
+        try:
+            import pwd
+            rss = slice_rss_mb(root, pwd.getpwnam(w).pw_uid)
+        except (KeyError, ImportError):
+            rss = 0
+        workers.append({"rss_mb": rss, "started": started})
+    last = max([state.get("last_start") or 0] + [s for _, s in running]) or None
+    state["last_start"] = last
+    learned = learn(state.get("learned"), deltas, len(running), now)
+    state["learned"] = learned
+    cfg = {"mode": mode, "cap": max(1, cap), "queued": queued, "last_start": last,
+           "learned": state.get("learned"), "p95_mb": p95(peaks) if len(peaks) >= 20 else None,
+           "slice_headroom_mb": (extra or {}).get("headroom")}
+    # learned already holds this tick's OOM: admit must not count it twice
+    allow, reason = admit(mi, ps, {}, workers, now, cfg)
+    row = {"kind": "admission-shadow", "time": now, "allow": allow, "reason": reason,
+           "running": len(running), "queued": queued, "static_allow": len(running) < STATIC,
+           "mode": mode, "warn": warn}
+    if reason.startswith("failsafe") and not state.get("warned"):
+        print(f"router: admission control fail-safe, static {STATIC} ({reason})")
+        state["warned"] = True
+    elif not reason.startswith("failsafe"):
+        state["warned"] = False
+    for path, text in ((sp, json.dumps(state)), (hp, None)):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if text is None:
+                with open(path, "a", encoding="ascii") as f:
+                    f.write(json.dumps(row, sort_keys=True) + "\n")
+            else:
+                with open(path + ".tmp", "w", encoding="ascii") as f:
+                    f.write(text)
+                os.replace(path + ".tmp", path)
+        except OSError as e:
+            print(f"router: admission shadow not written: {e}")
+    return row

@@ -1,0 +1,156 @@
+#!/bin/bash
+# Tests for tools/route_admission.py (#660): admit() with numbers,
+# gather()/shadow_tick() with fake /proc and cgroup v2 files.
+# Usage: bash tests/test_route_admission.sh   (M=path: mutated copy)
+D=$(cd "$(dirname "$0")/.." && pwd)
+M=${M:-$D/tools/route_admission.py}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+cp "$M" "$T/route_admission.py"
+mkdir -p "$T/modules/monitoring/health-checks"
+cp -r "$D/modules/monitoring/health-checks/checks" "$T/modules/monitoring/health-checks/"
+mkdir -p "$T/tools"; cp "$T/route_admission.py" "$T/tools/"
+PYTHONDONTWRITEBYTECODE=1 python3 -I - "$T" <<'PY'
+import json, os, sys
+T = sys.argv[1]
+sys.path.insert(0, T + "/tools")
+import route_admission as ra
+P = F = 0
+def chk(name, cond, info=""):
+    global P, F
+    if cond: P += 1; print("PASS ", name)
+    else: F += 1; print("FAIL ", name, info)
+
+MI = {"avail_mb": 1200}
+PSI = {"full_avg60": 1.0, "pswpin_delta": 0}
+def cfg(**k):
+    c = {"mode": "auto", "cap": 3, "queued": 5, "last_start": None}
+    c.update(k); return c
+old = lambda rss=450: {"rss_mb": rss, "started": 0}
+NOW = 10000
+
+# scale up
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg())
+chk("A1 scale up: room, quiet PSI, settled", a, why)
+# hold
+a, why = ra.admit({"avail_mb": 700}, PSI, {}, [old()], NOW, cfg())
+chk("A2 hold: 700-300 < 450 MB", not a and why.startswith("ram"), why)
+a, why = ra.admit({"avail_mb": 750}, PSI, {}, [old()], NOW, cfg())
+chk("A3 edge: exactly 450 free allows", a, why)
+# count
+a, why = ra.admit(MI, PSI, {}, [old(), old(), old()], NOW, cfg())
+chk("A4 cap 3 reached", not a and why.startswith("count"), why)
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(queued=1))
+chk("A5 never more than queued cards", not a, why)
+a, why = ra.admit(MI, PSI, {}, [], NOW, cfg(queued=0))
+chk("A6 floor 1: nothing queued still allows the first", a, why)
+# settle
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(last_start=NOW - 179))
+chk("A7 settle: 179 s since last start holds", not a and why.startswith("settle"), why)
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(last_start=NOW - 180))
+chk("A8 settle: 180 s allows", a, why)
+# PSI and swap
+a, why = ra.admit(MI, {"full_avg60": 10.0, "pswpin_delta": 0}, {}, [old()], NOW, cfg())
+chk("A9 PSI at the threshold holds (must be below)", not a and "psi" in why, why)
+a, why = ra.admit(MI, {"full_avg60": 9.9, "pswpin_delta": 0}, {}, [old()], NOW, cfg())
+chk("A10 PSI just below allows", a, why)
+a, why = ra.admit(MI, {"full_avg60": 0, "pswpin_delta": 200}, {}, [old()], NOW, cfg())
+chk("A11 swap-in at the limit holds", not a and "swap" in why, why)
+# flapping PSI trace: each tick decides alone, no start while high
+trace = [1, 12, 2, 15, 3, 11, 0.5]
+res = [ra.admit(MI, {"full_avg60": v, "pswpin_delta": 0}, {}, [old()], NOW + i, cfg())[0]
+       for i, v in enumerate(trace)]
+chk("A12 flapping PSI: allow only on the low ticks", res == [v < 10 for v in trace], res)
+# ramp-up charge
+young = {"rss_mb": 100, "started": NOW - 60}
+a, why = ra.admit({"avail_mb": 1000}, PSI, {}, [young], NOW, cfg())
+chk("A13 ramp-up: young worker charged 350 MB -> hold", not a and why.startswith("ram"), why)
+a, why = ra.admit({"avail_mb": 1000}, PSI, {}, [{"rss_mb": 100, "started": NOW - 181}], NOW, cfg())
+chk("A14 same worker older than 3 min is not charged", a, why)
+a, why = ra.admit({"avail_mb": 1000}, PSI, {}, [{"rss_mb": 600, "started": NOW - 60}], NOW, cfg())
+chk("A15 charge never negative (RSS above estimate)", a, why)
+# estimate: p95 larger than MemoryHigh wins
+a, why = ra.admit({"avail_mb": 800}, PSI, {}, [old()], NOW, cfg(p95_mb=600))
+chk("A16 p95 peak above the slice limit is the estimate", not a, why)
+# user slice
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(slice_headroom_mb=400))
+chk("A17 user-slice headroom too small holds", not a and "slice" in why, why)
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(slice_headroom_mb=450))
+chk("A18 user-slice headroom enough allows", a, why)
+# learned ceiling
+L = {"oom_at": NOW - 60, "running": 3}
+a, why = ra.admit(MI, PSI, {}, [old(), old()], NOW, cfg(learned=L))
+chk("A19 after OOM at 3 running: ceiling 2, so 2 running holds", not a and "ceiling" in why, why)
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(learned=L))
+chk("A20 ... but 1 running may grow to 2", a, why)
+chk("A21 ceiling at +29 min is still running-1", ra.ceiling(L, 2, L["oom_at"] + 1799) == 2)
+chk("A22 ceiling at +30 min: +1", ra.ceiling(L, 2, L["oom_at"] + 1800) == 3)
+chk("A23 ceiling +1 more per quiet hour", ra.ceiling(L, 2, L["oom_at"] + 1800 + 3600) == 4)
+chk("A24 ceiling floor 1 (OOM with 1 running)", ra.ceiling({"oom_at": 5, "running": 1}, 1, 6) == 1)
+chk("A25 no OOM seen: no ceiling", ra.ceiling(None, 2, NOW) is None)
+a, why = ra.admit(MI, PSI, {"user-1002.slice": 1}, [old()], NOW, cfg())
+chk("A26 an OOM in this tick holds at once (running 1, ceiling 1)", not a, why)
+# non-OOM 137: no counter delta -> no learning
+chk("A27 exit 137 without oom_kill delta learns nothing",
+    ra.learn({}, {"user-1002.slice": 0}, 2, NOW) == {})
+chk("A28 oom delta learns running count", ra.learn({}, {"u": 2}, 3, NOW) == {"oom_at": NOW, "running": 3})
+# missing PSI / meminfo -> static
+a, why = ra.admit(MI, None, {}, [old()], NOW, cfg())
+chk("A29 missing PSI: static 2 allows the 2nd", a and why.startswith("failsafe"), why)
+a, why = ra.admit(MI, None, {}, [old(), old()], NOW, cfg())
+chk("A30 missing PSI: static 2 holds the 3rd", not a and why.startswith("failsafe"), why)
+a, why = ra.admit(None, PSI, {}, [old(), old()], NOW, cfg())
+chk("A31 missing meminfo: static", not a and why.startswith("failsafe"), why)
+# pinned
+chk("A32 unset = auto", ra.parse_max(None) == "auto")
+chk("A33 number pinned", ra.parse_max("2") == 2 and ra.parse_max(" 4 ") == 4)
+chk("A34 junk and 0 pin the static count", ra.parse_max("x") == 2 and ra.parse_max("0") == 2 and ra.parse_max("") == 2)
+a, why = ra.admit(MI, PSI, {}, [old(), old()], NOW, cfg(mode=2))
+chk("A35 kill switch 2: ignores RAM, holds the 3rd", not a and why.startswith("pinned"), why)
+
+# files: fake /proc and cgroup v2
+def w(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "w").write(text)
+cg, pr = T + "/cg", T + "/proc"
+W = cg + "/user.slice/user-1002.slice"
+def fake(avail_kb=2000000, full=1.0, swin=100, oom=0, psi=True):
+    w(pr + "/meminfo", f"MemAvailable: {avail_kb} kB\n")
+    w(pr + "/vmstat", f"pswpin {swin}\n")
+    if psi:
+        w(pr + "/psi", f"some avg10=1 avg60=2 avg300=0 total=1\nfull avg10=0 avg60={full} avg300=0 total=1\n")
+    elif os.path.exists(pr + "/psi"): os.remove(pr + "/psi")
+    w(cg + "/cgroup.controllers", "memory\n")
+    w(W + "/memory.events", f"oom_kill {oom}\noom_group_kill 0\n")
+    w(W + "/memory.peak", str(300 * 1048576) + "\n")
+    w(cg + "/user.slice/memory.max", str(2000 * 1048576) + "\n")
+    w(cg + "/user.slice/memory.current", str(800 * 1048576) + "\n")
+os.environ.update(MEMINFO=pr + "/meminfo", VMSTAT=pr + "/vmstat", PSI_MEMORY=pr + "/psi",
+                  CGROUP_ROOT=cg)
+H = T + "/h.jsonl"
+env = {"state_path": T + "/s.json", "history_path": H, "ROUTE_MAX_RUNNING": None}
+def rows(): return [json.loads(l) for l in open(H)]
+fake()
+r1 = ra.shadow_tick(NOW, [("nobody-x", NOW - 999)], 3, env, cg)
+chk("B1 healthy fake files: allow, row logged", r1["allow"] and rows()[-1]["kind"] == "admission-shadow", r1)
+chk("B2 row says what the static count would do", r1["static_allow"] is True)
+fake(oom=1); r2 = ra.shadow_tick(NOW + 60, [("nobody-x", NOW - 999)], 3, env, cg)
+chk("B3 oom_kill counter went up: hold", not r2["allow"] and "ceiling" in r2["reason"], r2)
+fake(oom=0); r3 = ra.shadow_tick(NOW + 120, [("nobody-x", NOW - 999)], 3, env, cg)
+chk("B4 counter reset (restart): no phantom OOM, ceiling from B3 stays", "ceiling" in r3["reason"], r3)
+fake(oom=0, psi=False)
+r4 = ra.shadow_tick(NOW + 7200, [("nobody-x", NOW - 999)], 3, env, cg)
+chk("B5 no /proc/pressure: fail-safe static", r4["reason"].startswith("failsafe"), r4)
+os.remove(cg + "/cgroup.controllers"); fake(); os.remove(cg + "/cgroup.controllers")
+r5 = ra.shadow_tick(NOW + 7300, [], 3, env, cg)
+chk("B6 cgroup v1 (no cgroup.controllers): fail-safe", r5["reason"].startswith("failsafe"), r5)
+fake(); w(pr + "/meminfo", "garbage\n")
+r6 = ra.shadow_tick(NOW + 7400, [], 3, env, cg)
+chk("B7 unreadable meminfo: fail-safe, no crash", r6["reason"].startswith("failsafe"), r6)
+env2 = dict(env, history_path="/proc/nope/h")
+ra.shadow_tick(NOW, [], 1, env2, cg)
+chk("B8 history not writable: no exception", True)
+fake(); env3 = dict(env, ROUTE_MAX_RUNNING="2")
+r7 = ra.shadow_tick(NOW + 8000, [], 3, env3, cg)
+chk("B9 pinned mode logged", r7["mode"] == 2, r7)
+print(f"passed {P}, failed {F}"); sys.exit(1 if F else 0)
+PY
