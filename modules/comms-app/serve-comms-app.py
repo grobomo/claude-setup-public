@@ -23,7 +23,7 @@ and issues.md (board snapshot). Inside its own memory-capped scope
 (SCOPE_CMD), because this service's 60 MB cap would kill it. Env:
 CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 """
-import base64, calendar, getpass, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
+import base64, calendar, datetime, getpass, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
 SUM = "0" if os.environ.get("SUMMARIZE_LINKS") == "0" else "1"  # #220
@@ -1371,20 +1371,25 @@ def active_minutes(day=None):
 
 
 def reset_day(epoch, rest):
-    """#447: " Thu", the server-local weekday the weekly limit resets
-    (resets_at, epoch seconds, the 4th CSV column). "" when missing,
-    unreadable or not after the row's own time (old rows hold 0)."""
+    """#447: " -> Thu", the weekday (America/Chicago, the user's zone,
+    not the server's) the weekly limit resets: resets_at, epoch
+    seconds, the 4th CSV column. "" when missing, unreadable or not
+    after the row's own time (old rows hold 0)."""
     try:
         r = float(rest[0])
-    except (IndexError, ValueError):
+        if r <= float(epoch):
+            return ""
+        from zoneinfo import ZoneInfo
+        z = ZoneInfo("America/Chicago")
+        return " -> " + datetime.datetime.fromtimestamp(r, z).strftime("%a")
+    except (IndexError, ValueError, OSError, KeyError):
         return ""
-    return time.strftime(" %a", time.localtime(r)) if r > float(epoch) else ""
 
 
 def usage_line():
-    """#114: "31% 5hr / 41% Thu week" from the last row of the usage
-    CSV (epoch,five_hour_pct,seven_day_pct,resets_at; written by
-    show-claude-statusline.py). #447: Thu = weekly reset weekday.
+    """#114: "31% 5hr / 41% week -> Thu" from the last row of the
+    usage CSV (epoch,five_hour_pct,seven_day_pct,resets_at; written
+    by show-claude-statusline.py). #447: Thu = weekly reset weekday.
     Adds the age when older than 30 min.
     "" when missing or unreadable."""
     path = os.environ.get("CLAUDE_USAGE_CSV", os.path.join(STATE, "usage-limits.csv"))
@@ -1395,7 +1400,7 @@ def usage_line():
             rows = [l for l in f.read().decode("utf-8", "replace").splitlines() if l.strip()]
         epoch, h5, wk, *rest = rows[-1].split(",")
         pct = lambda v: f"{float(v):.0f}%" if v.strip() else "?"
-        text = f"{pct(h5)} 5hr / {pct(wk)}{reset_day(epoch, rest)} week"
+        text = f"{pct(h5)} 5hr / {pct(wk)} week{reset_day(epoch, rest)}"
         age = int(time.time() - float(epoch))
     except (OSError, ValueError, IndexError):
         return ""
