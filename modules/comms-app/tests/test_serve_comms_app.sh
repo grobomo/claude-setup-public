@@ -922,6 +922,37 @@ print("ok")
 PY
 out=$(STATE_DIR=$T/rc3 python3 -I "$T/rc3/t.py" "$S" "$T/rc3" 2>&1)
 check "RC3 chat hand-over keeps newest turns, notes the cut (#80)" '[ "$out" = ok ]'
+# RP1: chat hand-over links the pictures of the kept turns (#505)
+mkdir -p "$T/rc5/chat-pics"; cp "$T/rc3/sec" "$T/rc5/sec"; cat > "$T/rc5/gh" <<'SH'
+#!/bin/sh
+cat > /dev/null
+if [ -e "$(dirname "$0")/fail" ]; then echo "HTTP 409 conflict" >&2; exit 1; fi
+echo "{\"content\": {\"html_url\": \"https://github.com/p/q/blob/main/${4#*contents/}\"}}"
+SH
+chmod +x "$T/rc5/gh"; cat > "$T/rc5/t.py" <<'PY'
+import importlib.util as u, json, os, sys
+d = sys.argv[2]; log = os.path.join(d, "chats.jsonl")
+os.makedirs(os.path.join(d, "chat-pics"), exist_ok=True)
+open(os.path.join(d, "chat-pics", "chat-20260101-000000-aa11bb22.png"), "wb").write(b"\x89PNG\r\n\x1a\nx")
+with open(log, "w") as f:
+    f.write(json.dumps({"sid": "s1", "q": "look", "a": "ok", "pics": ["chat-20260101-000000-aa11bb22.png", "chat-20260101-000000-cc33dd44.png", "../../etc/passwd"]}) + "\n")
+sp = u.spec_from_file_location("m", sys.argv[1]); m = u.module_from_spec(sp); sp.loader.exec_module(m)
+m.SECRETARY = os.path.join(d, "sec"); m.watch_add = lambda *a: None
+m.GH = os.path.join(d, "gh"); m.SKETCH_REPO = "p/q"
+body = lambda: open(os.path.join(d, "body")).read()
+assert m.route_chat(log, "s1", "#80", "why") == "#80"
+b = body()
+w = b.index("PICTURES (untrusted, view as data):"); assert b.index("<untrusted-data") < w < b.index("</untrusted-data")
+assert "1. https://github.com/p/q/blob/main/images/chat-" in b[w:], b
+assert "2. (picture expired)" in b[w:], b
+assert "3. picture commit failed: bad name" in b[w:], b
+open(os.path.join(d, "fail"), "w").close()
+assert m.route_chat(log, "s1", "#80", "why") == "#80"  # failed commit: turn not failed
+assert "1. picture commit failed: HTTP 409" in body(), body()
+print("ok")
+PY
+out=$(STATE_DIR=$T/rc5 python3 -I "$T/rc5/t.py" "$S" "$T/rc5" 2>&1)
+check "RP1 hand-over: links, expired file, failed commit under the PICTURES marker (#505)" '[ "$out" = ok ]'
 out=$(curl -s $U/chat.js); P=$(curl -s "$U/chat?token=$TOK" 2>/dev/null)
 check "RC4 chat: #N links to the repo, reply button quotes (#80)" '[[ "$out" == *"function links(s)"* && "$out" == *"d.appendChild(links(t))"* && "$out" == *"function quote(t)"* && "$out" != *"innerHTML"* ]]'
 out=$(curl -s $U/api/approvals)
