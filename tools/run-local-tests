@@ -12,12 +12,21 @@ systemd session or the real tools). Map: every tools/local-tests.d/*.conf
 "PATH-PREFIX<TAB>COMMAND" per line; each command runs once from the
 repo root. Env: LOCAL_TESTS_CONF (a file or a directory of *.conf, for
 tests), BASE (default origin/main).
+CPU (#622): the suites start thousands of short processes. Two or
+three at once pushed the 15-min load to 2x the CPUs. So the runner
+(a) runs at nice RUN_LOCAL_TESTS_NICE (default 10; 0 = off), so
+workers and claude keep the CPU, and (b) takes one machine-wide lock,
+RUN_LOCAL_TESTS_LOCK (default /tmp/run-local-tests.lock), so only one
+runner works at a time. It waits up to RUN_LOCAL_TESTS_WAIT seconds
+(default 1800), then runs anyway (a stuck lock must not block a card).
 Output: "ok|FAIL COMMAND", then for a FAIL the exit code and why. Exit: 0 all passed or none to run, 1 a
 test failed, 2 usage or git/conf error.
 """
+import fcntl
 import os
 import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
@@ -74,6 +83,29 @@ def commands(paths):
     return cmds
 
 
+def take_lock():
+    """Wait for the machine-wide lock; return the open fd (or None)."""
+    path = os.environ.get("RUN_LOCAL_TESTS_LOCK", "/tmp/run-local-tests.lock")
+    wait = float(os.environ.get("RUN_LOCAL_TESTS_WAIT", "1800"))
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o666)
+        try:
+            os.fchmod(fd, 0o666)  # other worker users must open it too
+        except PermissionError:
+            pass
+    except OSError:
+        return None
+    end = time.time() + wait
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError:
+            if time.time() >= end:
+                return None
+            time.sleep(1)
+
+
 def main(argv):
     only_list = "--list" in argv
     paths = [a for a in argv if a != "--list"]
@@ -82,6 +114,16 @@ def main(argv):
         return 2
     cmds = commands(paths or changed())
     bad = 0
+    if cmds and not only_list:
+        try:
+            os.nice(int(os.environ.get("RUN_LOCAL_TESTS_NICE", "10")))
+        except (OSError, ValueError):
+            pass
+        # A suite that runs this tool again (its own test) must not wait
+        # for the lock its parent holds: children see RUN_LOCAL_TESTS_HELD.
+        if not os.environ.get("RUN_LOCAL_TESTS_HELD"):
+            take_lock()  # held until this process exits
+            os.environ["RUN_LOCAL_TESTS_HELD"] = "1"
     for c in cmds:
         if only_list:
             print(c)
