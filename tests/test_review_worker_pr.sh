@@ -85,7 +85,14 @@ reset() {
 run() { "$RV" "$@" >"$T/o" 2>"$T/e"; echo $? >"$T/rc"; }
 rc() { [ "$(cat "$T/rc")" = "$1" ]; }
 F=$T/out/pr-12-${H:0:12}.md
-nofile() { [ ! -e "$T/out" ] || [ -z "$(ls "$T/out" | grep -v "\.refused$")" ]; }
+nofile() {
+  local f
+  for f in "$T/out"/*; do
+    [ -e "$f" ] || continue
+    case $f in *.refused) ;; *) return 1 ;; esac
+  done
+  return 0
+}
 ncalls() { wc -l <"$T/claude.calls" | tr -d " "; }
 RF=$T/out/pr-12-${H:0:12}.refused
 arg_after() { grep -A1 -x -- "$1" "$T/claude.args" | sed -n 2p; }
