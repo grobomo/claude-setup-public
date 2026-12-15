@@ -56,10 +56,16 @@ calls.clear()
 check("say fails -> 2", p.main([day, T], fake(fail_say=True)) == 2)
 adds = [c for c in calls if c[1] == "add"]
 check("2 cards made", len(adds) == 2)
-check("card: waiting + ask last",
-      adds[0][2] == "Waiting on user"
+check("#584 card: Queued, manager line last, no ask",
+      adds[0][2] == "Queued"
       and adds[0][3] == "Reflection: Alpha"
-      and adds[0][4].rstrip().endswith("<!-- ask: yes|no -->"))
+      and adds[0][4].rstrip().endswith("or reject (close with a "
+                                       "decision record).")
+      and "Manager decides: accept (spec it, worker-ok)" in adds[0][4]
+      and "ask:" not in adds[0][4] and "yes|no" not in adds[0][4]
+      and "Approve" not in adds[0][4])
+check("#584 no card in Waiting on user",
+      all(c[2] == "Queued" for c in adds))
 check("card: no repo name", "o/r" not in adds[0][4])
 check("not marked posted",
       not os.path.exists(os.path.join(day, "posted")))
@@ -103,9 +109,9 @@ open(os.path.join(d4, "scorecard.md"), "w").write(
 calls.clear()
 check("#325 scorecard: rc 0", p.main([d4, T], fake()) == 0)
 adds = [c for c in calls if c[1] == "add"]
-check("#325 one Queued card per OVER line, proposal still asks",
+check("#325 one Queued card per OVER line, proposal first",
       [(c[2], c[3]) for c in adds] == [
-          ("Waiting on user", "Reflection: Gamma"),
+          ("Queued", "Reflection: Gamma"),
           ("Queued", "Reflection: scorecard: workers idle 42 min;"
            " limit 30"),
           ("Queued", "Reflection: scorecard: longest secretary item"

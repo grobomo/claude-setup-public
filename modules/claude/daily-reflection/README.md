@@ -53,7 +53,7 @@ Known gap: `cap` is counted as idle even when no worker-ok card is queued (the h
     T=OWNER/NAME#N
     python3 -I $S $R/DATE $T
 
-One card per proposal (`## N. TITLE` in proposals.md) in "Waiting on user", each ending in a `yes|no` ask: nothing changes without a yes. Then one comment on the pinned issue: facts, patterns, card links, cost. Cards made are listed in DATE/cards.txt, so a retry after a failed comment makes no duplicates; DATE/posted stops a second post. Exit 0 ok, 2 error.
+One card per proposal (`## N. TITLE` in proposals.md) in "Queued", for the manager (decision 0069, #584): no user ask. Each ends "Manager decides: accept (spec it, worker-ok) or reject (close with a decision record)." Then one comment on the pinned issue: facts, patterns, card links, cost. Cards made are listed in DATE/cards.txt, so a retry after a failed comment makes no duplicates; DATE/posted stops a second post. Exit 0 ok, 2 error.
 
 ## Install (daily, 05:00 America/Chicago)
 
