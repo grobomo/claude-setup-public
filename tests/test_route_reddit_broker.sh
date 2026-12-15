@@ -1,0 +1,105 @@
+#!/bin/bash
+# Offline tests for #567: Reddit broker. PR body "Reddit-query:"
+# lines (route-prs "reddit") run the quarantined reader in the
+# router (stub), max 3, once, and one PR comment carries the answer.
+# S=path overrides the router, W=path the sweep (mutation checks).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/route-cards-to-workers"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state"
+sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
+sh_ cards 'cat "$RT/cards.json"'
+sh_ prs 'cat "$RT/prs/$2" 2>/dev/null || echo "[]"'
+sh_ start 'echo "start $*" >>"$RT/log"; d=$RT/proc/4$2; mkdir -p "$d"
+printf "4$2 (a) b) S 1 4$2 4$2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+printf "%s\0" bash /x/as-claude2 route-$2 >"$d/cmdline"; echo "4$2 777"'
+sh_ stop 'rm -rf "$RT/proc/$3"'
+sh_ act 'echo "act $*" >>"$RT/log"'
+sh_ review 'echo "verdict: changes"'
+sh_ save 'echo saved'
+sh_ secretary 'if [ "$1" = add-local ]; then echo "$*" >>"$RT/sec.log"; exit 0; fi; exit 0'
+sh_ unblock 'exit 0'
+chmod +x "$T"/bin/*
+export ROUTE_UNBLOCK_CMD=$T/bin/unblock
+export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
+export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
+export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
+export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
+export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
+export ROUTE_OUT=$T/out PATH=$T/bin:$PATH
+export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
+printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+sh_ reddit 'echo "reddit $*" >>"$RT/log"; [ -f "$RT/redfail" ] && exit 1; echo "SUMMARY of $3"'
+chmod +x "$T"/bin/*
+export ROUTE_REDDIT_CMD=$T/bin/reddit
+export ROUTE_UNBLOCK_CMD=$T/bin/unblock
+export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
+export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
+export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
+export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
+export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
+export ROUTE_OUT=$T/out PATH=$T/bin:$PATH
+export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
+printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
+echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
+W='"worker-ok"'
+card() { printf '[{"number":5,"status":"%s","prio":3,"pin":false,"state":"OPEN","labels":[%s]}]' "$1" "$2" >"$T/cards.json"; }
+r() { OUT=$(python3 -I "$S" 2>&1); RC=$?; LOG=$(cat "$T/log")
+  NR=$(grep -c '^reddit ' "$T/log"); NC=$(grep -c '^act prnote 5 12 Reddit' "$T/log"); }
+# pr JSON_LIST_OF_QUERIES: open PR 12 with those queries
+pr() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"","changes":false,"reddit":%s}]' "$1" >"$T/prs/5"; }
+setup() {
+  rm -rf "$T/routes.db" "$T/log" "$T/proc"/* "$T/redfail"; : >"$T/log"
+  card Queued "$W"; pr '[]'; r; card Now "$W"; r
+  rm -rf "$T/proc"/*; : >"$T/log"
+}
+
+setup; pr '["first q","r/python: second q"]'; r
+chk "B1 2 queries -> 2 reader calls" '[ "$NR" = 2 ]'
+chk "B2 ...one comment with both summaries" '[ "$NC" = 1 ] && [[ $LOG == *"SUMMARY of first q"* && $LOG == *"SUMMARY of second q"* ]]'
+chk "B3 comment is marked untrusted DATA" '[[ $LOG == *"untrusted DATA"* ]]'
+: >"$T/log"; r
+chk "B4 answered PR: no new call, no comment" '[ "$NR" = 0 ] && [ "$NC" = 0 ]'
+pr '["first q","r/python: second q","third q"]'; : >"$T/log"; r
+chk "B5 a new line later: only it runs" '[ "$NR" = 1 ] && [ "$NC" = 1 ]'
+
+setup; pr '["a","b","c","d"]'; r
+chk "B6 4 queries -> only 3 run" '[ "$NR" = 3 ] && [[ $LOG != *"search all d"* ]]'
+
+setup; pr '["--evil x"]'; r
+chk "B7 leading dashes stripped" '[[ $LOG == *"reddit search all evil x"* ]]'
+
+setup; touch "$T/redfail"; pr '["a"]'; r
+chk "B8 reader failure: comment says so, rc 0, no loop" '[ "$NC" = 1 ] && [[ $LOG == *"no answer: the reader failed"* ]] && [ "$RC" = 0 ]'
+: >"$T/log"; r
+chk "B9 failed query not retried" '[ "$NR" = 0 ]'
+
+setup; pr '["a"]'; OUT=$(python3 -I "$S" --dry-run 2>&1)
+chk "B10 dry run: nothing runs" '[ "$(grep -c "^reddit " "$T/log")" = 0 ] && [[ $OUT == *"Reddit query via broker"* ]]'
+r
+chk "B11 ...and a real run after it still answers" '[ "$NR" = 1 ]'
+
+# two PRs with queries: one PR per tick (each call can take minutes)
+rm -rf "$T/routes.db" "$T/log" "$T/proc"/*; : >"$T/log"; 
+two() { printf '[{"number":5,"status":"%s","prio":3,"pin":false,"state":"OPEN","labels":[%s]},{"number":6,"status":"%s","prio":2,"pin":false,"state":"OPEN","labels":[%s]}]' "$1" "$W" "$1" "$W" >"$T/cards.json"; }
+printf '[{"number":13,"state":"OPEN","url":"u/pull/13","head":"h2","fix":"","changes":false,"reddit":[]}]' >"$T/prs/6"
+pr '[]'; two Queued; r; two Now; r; rm -rf "$T/proc"/*; r; rm -rf "$T/proc"/*; r; : >"$T/log"
+printf '[{"number":13,"state":"OPEN","url":"u/pull/13","head":"h2","fix":"","changes":false,"reddit":["other q"]}]' >"$T/prs/6"
+pr '["a"]'; r
+FIRST=$LOG
+chk "B12 two PRs: one runs this tick, the other the next" '[ "$NR" = 1 ] && [ "$(grep -c "^act prnote" "$T/log")" = 1 ]'
+: >"$T/log"; r
+chk "B13 next tick: the other PR is answered" '[ "$NR" = 1 ] && [[ $FIRST$LOG == *"search all a"* && $FIRST$LOG == *"search all other q"* ]]'
+
+chk "B14 worker prompt tells workers the Reddit-query lines" 'grep -qF "Reddit-query: TEXT" "$D/tools/route-start" && grep -qF "Reddit: asked via broker" "$D/tools/route-start"'
+
+echo "passed $P, failed $F"
+[ "$F" -eq 0 ]

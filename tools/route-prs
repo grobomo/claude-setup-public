@@ -49,7 +49,7 @@ R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 # Python runs gh itself: the JSON never goes through argv
 # (MAX_ARG_STRLEN 128 KiB, man 2 execve; rca 0018).
 python3 -I -c '
-import json, os, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 from datetime import datetime
 RED_RUN = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
            "STARTUP_FAILURE"}
@@ -152,7 +152,7 @@ R = sys.argv[3]
 p = sys.argv[1] + "/" + sys.argv[2] + "-"
 mine = [x for x in gh_json("pr", "list", "-R", R, "--state", "all",
                            "-L", "100", "--json", "number,state,url,"
-                           "headRefName,headRefOid,mergedAt")
+                           "headRefName,headRefOid,mergedAt,body")
         if x["headRefName"].startswith(p)]
 if any(x["state"] == "OPEN" for x in mine):
     more = {y["number"]: y for y in gh_json(
@@ -160,6 +160,13 @@ if any(x["state"] == "OPEN" for x in mine):
         "number,mergeable,statusCheckRollup")}
     for x in mine:
         x.update(more.get(x["number"]) or {})
+def reddit(body):
+    """#567: the "Reddit-query: TEXT" lines of a PR body (worker text:
+    DATA). The router decides how many to run."""
+    return [m.strip() for m in re.findall(
+        r"(?mi)^[ \t]*Reddit-query:[ \t]*(\S.*)$", body or "")]
+
+
 out = []
 for x in mine:
     a = ask(x)
@@ -168,6 +175,7 @@ for x in mine:
                 "fix": fix(x), "pending": pending(x),
                 "changes": a is not None, "ask": a[0] if a else "",
                 "ask_at": a[1] if a else 0,
-                "merged": x.get("mergedAt") or ""})
+                "merged": x.get("mergedAt") or "",
+                "reddit": reddit(x.get("body"))})
 print(json.dumps(out))
 ' "$1" "$2" "$R"
