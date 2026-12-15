@@ -45,8 +45,9 @@ after the other, read-only tools.
 
 - One comment per day on a pinned "Daily reflection" issue:
   counts, top patterns, proposals (phone width).
-- Each proposal becomes a card (Waiting on user) with a
-  `yes|no` ask. Nothing changes without a yes.
+- Each proposal becomes a card in Queued for the manager
+  (decision 0069, #584), with no user ask. The manager
+  accepts (spec it, worker-ok) or rejects (decision record).
 - Cost per run (`total_cost_usd` from the JSON output) is
   appended to a log the usage report reads.
 

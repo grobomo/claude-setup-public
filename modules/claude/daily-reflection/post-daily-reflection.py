@@ -4,9 +4,10 @@
 Usage: post-daily-reflection.py DIR OWNER/NAME#N
 DIR holds facts.md, patterns.md, proposals.md (from
 run-daily-reflection.py). For each "## N. TITLE" section of
-proposals.md: one card in "Waiting on user" with a yes|no ask.
+proposals.md: one card in "Queued", for the manager to decide
+(#584, decision 0069): no yes|no ask, no user question.
 #325: each "- OVER:" line of DIR/scorecard.md (optional) becomes
-a card in Queued, for the manager (no ask: not a user decision).
+a card in Queued too, for the manager.
 Then one comment on the pinned issue OWNER/NAME#N: facts,
 scorecard, patterns, links to the new cards, cost. Writes DIR/posted so a
 second run posts nothing. Exit 0 ok (or already posted), 2 error.
@@ -18,7 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
 BOARD = os.path.join(ROOT, "tools", "board")
 SECRETARY = os.path.join(ROOT, "tools", "secretary")
-ASK = "<!-- ask: yes|no -->"
+DECIDE = ("Manager decides: accept (spec it, worker-ok) or reject "
+          "(close with a decision record).")
 MAX_CARDS = 3  # the Opus prompt asks for 1-3
 
 
@@ -82,8 +84,8 @@ def main(argv, runner=run):
     made = os.path.join(d, "cards.txt")  # survives a failed say
     cards = open(made).read().splitlines() \
         if os.path.exists(made) else []
-    todo = [(t, "Waiting on user", f"From the daily reflection {day}."
-             f"\n\n{b}\n\nApprove this change?\n\n{ASK}\n")
+    todo = [(t, "Queued", f"From the daily reflection {day}."
+             f"\n\n{b}\n\n{DECIDE}\n")
             for t, b in split_proposals(pro)]
     todo += [("scorecard: " + x, "Queued", f"From the daily reflection "
               f"{day}, manager scorecard (#325):\n\n{x}\n\nFind why "
@@ -105,7 +107,7 @@ def main(argv, runner=run):
     c = cost(d)
     comment = (f"# Daily reflection {day}\n\n{facts}\n\n"
                + (f"{score}\n\n" if score else "") + f"{pat}\n\n"
-               "## Cards (yes|no on proposals)\n\n"
+               "## Cards (for the manager)\n\n"
                + ("\n".join(cards) or "None today.")
                + (f"\n\nCost: {c}" if c else "") + "\n")
     path = os.path.join(d, "comment.md")
