@@ -1516,7 +1516,7 @@ def shots(page, mode):
     page.wait_for_selector("#sent", state="hidden", timeout=2500)
     api_new(False)
     page.click("#help"); page.click("#hfeed")
-    if page.input_value("#nprio") != "P3":
+    if page.input_value("#nprio") != "Auto":  # #500: reset goes to Auto
         fail("#150 priority kept after create")
     # #212: no paste box; page checkbox left of its text, one line.
     if page.locator("#npaste").count():
