@@ -747,6 +747,19 @@ out=$(tl "#9 now card")
 check "CS11 Now card unchanged (#441)" '[ "$out" = "claude: #9 now card" ]'
 out=$(tl "#555 not on board")
 check "CS12 unknown card unchanged (#441)" '[ "$out" = "claude: #555 not on board" ]'
+# #463: a worker (not the manager, CLAUDE_STATUS_NAME=claude) whose card left Now is idle
+printf '{"name":"claude3","time":%s,"text":"Opening the PR"}' "$now" > "$T/st/status/claude3.json"
+# shellcheck disable=SC2317  # called inside check strings
+w3() { printf '{"time":%s,"task":"%s"}' "$now" "$1" > "$T/st/status/claude3.task"; curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); b=[x for x in d['blocks'] if x['name']=='claude3'][0]; print(b['task'], '|', b['step'], '|', bool(b['idle']), '|', [x for x in d['lines'] if x.startswith('claude3')][0][:19])"; }
+out=$(w3 "#77 Opening the PR")
+check "CS13 worker card in Verify -> idle, no task (#463)" '[ "$out" = " |  | True | claude3: idle since" ]'
+out=$(w3 "#9 Writing tests")
+check "CS14 worker card in Now -> shown (#463)" '[ "$out" = "#9 Writing tests | Opening the PR | False | claude3: #9 Writing" ]'
+out=$(w3 "#555 not on board")
+check "CS15 worker card not on board -> shown (#463)" '[ "$out" = "#555 not on board | Opening the PR | False | claude3: #555 not o" ]'
+out=$(tl "#77 check dry run")
+check "CS16 manager card in Verify still shown with (Verify) (#463, #441)" '[ "$out" = "claude: #77 (Verify): check dry run" ]'
+rm -f "$T/st/status/claude3."*
 sed -i '/^#9 \[Now\]/d' "$T/st/board-snapshot.txt"; rm -f "$T/st/reception-board.txt"
 printf '{"time":%s,"task":"#138  Investigating SSH"}' "$now" > "$T/st/status/claude.task"
 # #255: claude2 in two dirs (route-act in mine, its hook in its own) = one block

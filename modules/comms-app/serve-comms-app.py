@@ -1727,7 +1727,8 @@ def status_blocks():
     One name in several dirs (route-act writes claude2's card into mine,
     claude2's hook writes its real step into its own) is ONE block:
     newest step, newest task (#255). Older than 15 min -> idle = "HH:MM"
-    and no task. Text up to 300 chars (the page expands on tap).
+    and no task. A worker (not the manager) whose task card is on the
+    board outside Now is idle too (#463): it is done with that card. Text up to 300 chars (the page expands on tap).
     Unreadable files skipped."""
     dirs = [os.path.join(STATE, "status")] + [
         d for d in os.environ.get("CLAUDE_STATUS_DIRS", "").split(":") if d]
@@ -1759,21 +1760,24 @@ def status_blocks():
                 continue
             if kt and (name not in task or ktime > task[name][0]):
                 task[name] = (ktime, kt)
-    now, out, cols = time.time(), [], None
+    now, out, cols, mgr = time.time(), [], None, manager_name()
     for name in order:
         t, text = step[name]
         at = time.strftime("%H:%M", time.localtime(t))  # #313: last activity
-        if now - t > 900:
+        idle = now - t > 900
+        tk = "" if idle else task.get(name, (0, ""))[1]
+        m = re.match(r"#(\d+)\b", tk)
+        if m:  # #441: card not in Now -> show its column
+            if cols is None:
+                cols = board(full=True, raw=True)
+            c = cols.get(int(m.group(1)))
+            if c and c != "Now":
+                if name != mgr:  # #463: a worker is done with it -> idle
+                    idle = True
+                tk = f"#{m.group(1)} ({c}):" + tk[m.end():]
+        if idle:
             out.append({"name": name, "task": "", "step": "", "idle": at, "at": at})
         else:
-            tk = task.get(name, (0, ""))[1]
-            m = re.match(r"#(\d+)\b", tk)
-            if m:  # #441: card not in Now -> show its column
-                if cols is None:
-                    cols = board(full=True, raw=True)
-                c = cols.get(int(m.group(1)))
-                if c and c != "Now":
-                    tk = f"#{m.group(1)} ({c}):" + tk[m.end():]
             out.append({"name": name, "task": tk,
                         "step": text, "idle": "", "at": at})
     return out

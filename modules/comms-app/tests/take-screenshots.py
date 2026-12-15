@@ -1701,6 +1701,34 @@ def claude_card(browser):
     snap_page(page, "light-13-claude-card")
     ctx.close()
 
+def idle_worker(browser):
+    """#463: a worker whose card left Now (claude2 on #2, Waiting on
+    user in the fake board) shows as idle at the top, with no task or
+    step. Real server path (status_blocks), so the files go into the
+    server's STATE_DIR; removed again after the shot."""
+    st = os.path.join(os.environ["STATE_DIR"], "status")
+    now = time.time()
+    with open(os.path.join(st, "claude2.json"), "w") as f:
+        json.dump({"name": "claude2", "time": now, "text": "Opening the PR"}, f)
+    with open(os.path.join(st, "claude2.task"), "w") as f:
+        json.dump({"time": now, "task": "#2 Opening the PR"}, f)
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              device_scale_factor=2)
+    ctx.add_init_script("localStorage.setItem('seen2','1')")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"#463: {e}"))
+    try:
+        page.goto(base + "/")
+        page.wait_for_selector("#cstat >> text=claude2: idle since")
+        t = page.evaluate("document.getElementById('cstat').innerText")
+        if "Opening the PR" in t:
+            fail(f"#463 idle worker still shows its step: {t!r}")
+        page.screenshot(path=os.path.join(out, "light-14-idle-worker.png"))
+    finally:
+        ctx.close()
+        for n in ("claude2.json", "claude2.task"):
+            os.remove(os.path.join(st, n))
+
 def live_input(browser):
     """#187 login view: tap the frame -> a tap request with the
     fractions of where the finger was; typed text: hidden box,
@@ -2231,6 +2259,10 @@ with sync_playwright() as p:
         claude_card(browser)
     except Exception as e:
         fail(f"#387: stopped: {str(e)[:400]}")
+    try:
+        idle_worker(browser)
+    except Exception as e:
+        fail(f"#463: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:
