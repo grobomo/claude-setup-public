@@ -43,6 +43,7 @@ How the setup works today, in five points:
 - [New lessons: one file each (#318)](lessons/README.md) -- list: `tools/list-lessons`
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
+- [Read a card with its reactions (#648)](howto/read-card.md)
 - [Glossary: names and levels L1-L4](glossary.md)
 - [TODO: moved to the project board](todo.md)
 - [Ideas and future projects](ideas.md)
