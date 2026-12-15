@@ -46,6 +46,8 @@ G
 chmod +x "$T/secretary"
 R=$T/repo; mkdir -p "$R/wiki/queue"
 printf '# TOTP\n/bin/true x\n' > "$R/wiki/queue/10.steps"
+# #550: card 20 has a deploy request; 21 and 30 have neither -> "you"
+printf '[{"kind":"deploy-fleet","tags":"claude_ro","card":20}]\n' > "$R/wiki/queue/deploy-requests.json"
 g() { git -C "$R" -c user.name=t -c user.email=t@x "$@"; }
 g init -q && g add -A && g commit -qm b && g update-ref refs/remotes/origin/main HEAD
 cat > "$T/board" <<'B'
@@ -74,8 +76,8 @@ printf '%s\n' '#10 [Pending approval] TOTP install {x}' '#20 [Pending approval] 
 out=$($Q queue-ask --run https://example.invalid/run/1 2>&1)
 t "2 2 cards -> issue created, ONE comment" '[ "$(n_comments)" = 1 ] && [ "$(grep -o "\"title\"" "$T/st/issues" | wc -l)" = 1 ]'
 body=$(last); : "$body"
-t "3 counts gsu: 1, deploy: 1" '[[ $body == *"gsu: 1 cards, deploy: 1 cards"* ]]'
-t "4 lists both cards, run link, ask marker" '[[ $body == *"#10 TOTP install"* ]] && [[ $body == *"#20 Deploy"* ]] && [[ $body == *"Run: https://example.invalid/run/1"* ]] && [[ $body == *"<!-- ask: gsu done|hold -->"* ]]'
+t "3 counts gsu: 1, deploy: 1, you: 0" '[[ $body == *"gsu: 1, deploy: 1, you: 0"* ]]'
+t "4 lists both cards tagged, run link, ask marker" '[[ $body == *"#10 gsu: TOTP install"* ]] && [[ $body == *"#20 deploy: Deploy"* ]] && [[ $body == *$'"'"'Run:\nhttps://example.invalid/run/1'"'"'* ]] && [[ $body == *"<!-- ask: gsu done|hold -->"* ]]'
 t "5 card list lines at most 38 cols" '! sed -n "/^\`\`\`text/,/^\`\`\`$/p" <<<"$body" | awk "length>38" | grep -q .'
 
 out=$($Q queue-ask --run https://example.invalid/run/1 2>&1)
@@ -85,15 +87,21 @@ t "7 third run: still one comment, one issue" '[ "$(n_comments)" = 1 ] && [ "$(g
 
 printf '%s\n' '#10 [Pending approval] TOTP install' '#20 [Pending approval] Deploy fleet tags' '#21 [Pending approval] Another deploy' > "$T/list"
 out=$($Q queue-ask --run https://example.invalid/run/1 2>&1)
-t "8 a card added: one NEW ask (2 comments), deploy: 2" '[ "$(n_comments)" = 2 ] && [[ $(last) == *"deploy: 2 cards"* ]]'
+t "8 a card added: one NEW ask (2 comments), you: 1" '[ "$(n_comments)" = 2 ] && [[ $(last) == *"gsu: 1, deploy: 1, you: 1"* ]]'
+body=$(last); : "$body"
+t "8b you card: tagged, and 'see #21' outside the code block" '[[ $body == *"#21 you: Another deploy"* ]] && sed "/^\`\`\`text/,/^\`\`\`$/d" <<<"$body" | grep -qx -- "- see #21" && ! grep -q -- "- see #20" <<<"$body"'
+# every line 38 cols, except the run URL and HTML markers (#550)
+printf '%s\n' '#30 [Pending approval] A very long card title that goes on and on' >> "$T/list"
+out=$($Q queue-ask --run https://example.invalid/run/1 2>&1); body=$(last); : "$body"
+t "8c whole ask text: every line at most 38 cols" '[[ $body == *"you: 2"* ]] && ! grep -v "^https://\|^<!--" <<<"${body#\[L4 claude\] }" | awk "length>38" | grep -q .'
 
 printf '' > "$T/list"; out=$($Q queue-ask 2>&1)
-t "9 queue empty: ask withdrawn (no ask marker)" '[ "$(n_comments)" = 3 ] && [[ $(last) == *withdrawn* ]] && [[ $(last) != *"<!-- ask:"* ]]'
+t "9 queue empty: ask withdrawn (no ask marker)" '[ "$(n_comments)" = 4 ] && [[ $(last) == *withdrawn* ]] && [[ $(last) != *"<!-- ask:"* ]]'
 out=$($Q queue-ask 2>&1)
-t "10 still empty: no new comment" '[ "$(n_comments)" = 3 ]'
+t "10 still empty: no new comment" '[ "$(n_comments)" = 4 ]'
 
 printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; out=$($Q queue-ask 2>&1)
-t "11 queue refills after withdraw: new ask" '[ "$(n_comments)" = 4 ] && [[ $(last) == *"<!-- ask:"* ]]'
+t "11 queue refills after withdraw: new ask" '[ "$(n_comments)" = 5 ] && [[ $(last) == *"<!-- ask:"* ]]'
 
 # other issue with a similar title is not used (exact title)
 python3 -I -c 'import json,sys; f=sys.argv[1]; v=json.load(open(f)); v[0]["title"]="Approval queue 2"; json.dump(v,open(f,"w"))' "$T/st/issues"
