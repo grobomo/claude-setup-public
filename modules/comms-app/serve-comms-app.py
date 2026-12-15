@@ -23,7 +23,7 @@ and issues.md (board snapshot). Inside its own memory-capped scope
 (SCOPE_CMD), because this service's 60 MB cap would kill it. Env:
 CLAUDE_BIN, RECEPTION_DIR, WIKI_MD, SCOPE_CMD.
 """
-import base64, calendar, datetime, getpass, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
+import base64, bisect, calendar, datetime, getpass, html, http.server, urllib.parse, shlex, shutil, threading, time, json, os, re, secrets, sqlite3, subprocess, sys
 
 REPO = os.environ.get("COMMS_REPO", "")
 SUM = "0" if os.environ.get("SUMMARIZE_LINKS") == "0" else "1"  # #220
@@ -1567,19 +1567,23 @@ SCHED = os.environ.get("SCHED_CMD") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "monitoring",
     "scheduled-jobs", "list-scheduled-jobs.py")
 _SCHED = {}  # {"t": time, "d": data}: 30 s cache
+_SCHED_LOCK = threading.Lock()  # one refresh at a time (#237)
 
 
 def schedule_data():
-    """#193: jobs from list-scheduled-jobs.py --json, cached 30 s."""
-    if _SCHED and time.time() - _SCHED["t"] < 30:
+    """#193: jobs from list-scheduled-jobs.py --json (with expanded
+    run times, #237), cached 30 s. The lock keeps parallel requests
+    from each starting the (slow) script."""
+    with _SCHED_LOCK:
+        if _SCHED and time.time() - _SCHED["t"] < 30:
+            return _SCHED["d"]
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+        r = subprocess.run([sys.executable, "-I", SCHED, "--json", "--check-repo", root],
+                           capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        if r.returncode not in (0, 1):
+            raise RuntimeError(r.stderr.strip()[-200:] or f"rc {r.returncode}")
+        _SCHED.update(t=time.time(), d=json.loads(r.stdout))
         return _SCHED["d"]
-    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-    r = subprocess.run([sys.executable, "-I", SCHED, "--json", "--check-repo", root],
-                       capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
-    if r.returncode not in (0, 1):
-        raise RuntimeError(r.stderr.strip()[-200:] or f"rc {r.returncode}")
-    _SCHED.update(t=time.time(), d=json.loads(r.stdout))
-    return _SCHED["d"]
 
 
 def sched_when(us):
@@ -1620,9 +1624,24 @@ def sched_slots(view, now, page):
 
 
 def sched_hits(j, a, b):
-    """Runs of job j in [a, b): (count, first time). Runs are `next`
-    plus whole periods (`secs`); jobs without a regular period
-    (secs >= 1e9: "once", odd calendars) run only at `next`."""
+    """Runs of job j in [a, b): (count, first time). With the lister's
+    expanded `runs` (exact: DST, odd calendars; #237 step 1) they are
+    counted from that list up to `complete_until`; the rest, and jobs
+    without `runs`, are next plus whole periods (`secs`); jobs
+    without a regular period (secs >= 1e9) run only at `next`."""
+    runs = j.get("runs")
+    if runs is None:
+        return sched_project(j, a, b)
+    cu = j.get("complete_until", 0)
+    lo, hi = bisect.bisect_left(runs, a), bisect.bisect_left(runs, min(b, cu))
+    n, first = max(0, hi - lo), (runs[lo] if hi > lo else 0)
+    if b > cu:
+        m, f = sched_project(j, max(a, cu), b)
+        n, first = n + m, first or f
+    return n, first
+
+
+def sched_project(j, a, b):
     if not j.get("next"):
         return 0, 0
     t, s = j["next"] / 1e6, j.get("secs") or 10**9
@@ -1648,6 +1667,8 @@ def sched_calendar(d, view, page, now):
                 continue
             sys_ = " (sys)" if j["scope"] == "system" else ""
             when = f"x{n}" if n > 1 else time.strftime("%H:%M", time.localtime(first))
+            if j.get("approx") or j.get("jitter", 0) > b - a:
+                when += " ~"  # drifts: text cue, not color
             rows.append(f'<li{" class=bad" if j["failed"] else ""}><b>{e(j["job"])}{sys_}</b> {when}</li>')
         out.append(f'<h2>{time.strftime(fmt, time.localtime(a))}</h2>'
                    + (f'<ul class="sj">{"".join(rows)}</ul>' if rows else '<p class="none">nothing</p>'))
@@ -1657,7 +1678,7 @@ def sched_calendar(d, view, page, now):
     nav = ((f'<a href="{q}{page - 1}">&lt; earlier</a> ' if page > 0 else "")
            + (f'<a href="{q}0">now</a> ' if page > 0 else "")
            + (f'<a href="{q}{page + 1}">later &gt;</a>' if page < 999 else ""))
-    return (f'<p>{span}. Future runs: next run plus whole periods.</p>'
+    return (f'<p>{span}. Future runs from systemd; ~ = time can drift.</p>'
             + "".join(out) + f'<p class="snav">{nav}</p>')
 
 

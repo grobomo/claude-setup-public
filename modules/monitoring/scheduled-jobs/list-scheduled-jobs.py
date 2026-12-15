@@ -6,17 +6,27 @@ Reads `systemctl [--user] list-timers --all -o json` and one
 come first. Output fits 38 columns (phone).
 
 Usage: list-scheduled-jobs.py [--json] [--check-repo DIR]
-  --json        machine output (for the app's Schedule page)
+  --json        machine output (for the app's Schedule page):
+                jobs + raw timer specs + expanded run times
+  --from EPOCH  with --json: expand runs from this time (tests)
   --check-repo  also list repo *.timer files not installed
-Env: SYSTEMCTL (default systemctl).
+Env: SYSTEMCTL (default systemctl),
+     SYSTEMD_ANALYZE (default systemd-analyze).
 Exit 0 ok, 1 a repo timer is missing, 2 error.
-Plan: wiki/plans/schedule-view.md (#193)
+Plan: wiki/plans/schedule-view.md (#193),
+  wiki/plans/schedule-calendar-view.md (#237 steps 0-1)
 """
-import datetime, glob, json, os, re, subprocess, sys
+import calendar, datetime, glob, json, math, os, re, subprocess
+import sys, time
 
 SYSTEMCTL = os.environ.get("SYSTEMCTL", "systemctl")
-UNITS = {"s": 1, "sec": 1, "min": 60, "h": 3600, "d": 86400,
-         "w": 604800}
+ANALYZE = os.environ.get("SYSTEMD_ANALYZE", "systemd-analyze")
+UNITS = {"us": 1e-6, "ms": 1e-3, "s": 1, "sec": 1, "min": 60,
+         "h": 3600, "d": 86400, "w": 604800, "month": 2629800,
+         "y": 31557600}
+HORIZON = 400 * 86400  # how far ahead runs are expanded
+MAX_RUNS = 3000        # per timer spec: caps cost of 1-min jobs
+BUDGET = 12            # seconds for all systemd-analyze calls
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
@@ -47,10 +57,11 @@ def blocks(text):
 
 def seconds(span):
     """'1d 2h', '2min' -> seconds (None if not parsable)."""
-    parts = re.findall(r"(\d+)\s*([a-z]+)", span)
+    parts = re.findall(r"(\d+(?:\.\d+)?)\s*([a-z]+)", span)
     if not parts or any(u not in UNITS for _, u in parts):
         return None
-    return sum(int(n) * UNITS[u] for n, u in parts)
+    t = round(sum(float(n) * UNITS[u] for n, u in parts), 6)
+    return int(t) if t == int(t) else t
 
 
 def period(timer):
@@ -93,6 +104,99 @@ def period(timer):
     return "unknown", 10**9 + 2
 
 
+def span0(v):
+    """A systemd time span that may be a bare 0 -> seconds, or 0."""
+    v = (v or "").strip()
+    return 0 if v in ("", "0") else (seconds(v) or 0)
+
+
+def specs(timer):
+    """#237 step 0: the raw timer settings, as systemd shows them."""
+    mono = re.findall(r"(On\w+)USec=([^;]+?) ;",
+                      timer.get("TimersMonotonic", ""))
+    return {"calendar": [c.strip() for c in re.findall(
+                r"OnCalendar=(.*?) ; next_elapse",
+                timer.get("TimersCalendar", ""))],
+            "monotonic": [{"kind": k + "Sec", "text": v.strip(),
+                           "secs": seconds(v)} for k, v in mono],
+            "persistent": timer.get("Persistent") == "yes",
+            "random_sec": span0(timer.get("RandomizedDelayUSec")),
+            "accuracy_sec": span0(timer.get("AccuracyUSec"))}
+
+
+def analyze_runs(spec, base, n):
+    """Run times (epoch s) of one OnCalendar spec after `base`, from
+    `systemd-analyze calendar` (exact: DST, odd calendars). Raises
+    ValueError when it fails or the zone is not readable."""
+    r = subprocess.run([ANALYZE, "calendar", f"--base-time=@{base}",
+                        f"--iterations={n}", "--", spec],
+                       capture_output=True, text=True, timeout=10,
+                       stdin=subprocess.DEVNULL)
+    if r.returncode:
+        raise ValueError("systemd-analyze: " + r.stderr.strip()[:100])
+    out, lines = [], r.stdout.splitlines()
+    for i, l in enumerate(lines):
+        if not re.match(r"\s*(Next elapse|Iteration #\d+): ", l):
+            continue
+        if i + 1 < len(lines) and "(in UTC):" in lines[i + 1]:
+            l = lines[i + 1]
+        m = re.search(r"(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)"
+                      r"\S* (\w+)\s*$", l)
+        if not m:
+            continue  # "never"
+        if m.group(7) not in ("UTC", "GMT"):
+            raise ValueError("unreadable zone " + m.group(7))
+        out.append(calendar.timegm(tuple(map(int, m.groups()[:6]))))
+    return out
+
+
+def expand(job, base, deadline):
+    """#237 step 1: run times of one job from `base` over HORIZON.
+    -> {runs, complete_until, approx, jitter}. `runs` (sorted epoch
+    s) holds every run before `complete_until` (a frequent job is
+    cut at MAX_RUNS). approx: runs drift (monotonic, random delay).
+    Raises ValueError/OSError/SubprocessError: caller falls back."""
+    sp, end = job["specs"], base + HORIZON
+    runs, cu = set(), end
+    nxt = (job.get("next") or 0) // 10**6
+    for c in sp["calendar"]:
+        if time.time() > deadline:
+            raise ValueError("time budget used up")
+        got = analyze_runs(c, base, MAX_RUNS)
+        if len(got) == MAX_RUNS:
+            cu = min(cu, got[-1])
+        runs.update(got)
+    reps = [m["secs"] for m in sp["monotonic"]
+            if m["kind"] in ("OnUnitActiveSec", "OnUnitInactiveSec")
+            and m["secs"]]
+    if reps and nxt:  # next + k*secs, drifts with run length
+        s = min(reps)
+        t = nxt + max(0, math.ceil((base - nxt) / s)) * s
+        for k in range(MAX_RUNS):
+            runs.add(t)
+            t += s
+        cu = min(cu, t)
+    elif not sp["calendar"] and nxt:  # once per boot / unknown
+        runs.add(nxt)
+    return {"runs": sorted(t for t in runs if base <= t < cu),
+            "complete_until": cu,
+            "approx": bool(reps) or sp["random_sec"] > 0,
+            "jitter": sp["random_sec"] + sp["accuracy_sec"]}
+
+
+def expand_all(jobs, base):
+    """Adds runs to each job (keyed by the job dict itself, so the
+    same name in two scopes stays apart). Failures leave a job
+    without `runs`; the app then projects from next + period."""
+    deadline = time.time() + BUDGET
+    for j in jobs:
+        try:
+            j.update(expand(j, base, deadline))
+        except (ValueError, OSError, subprocess.SubprocessError) as e:
+            print(f"runs for {j['scope']}/{j['job']}: {e}",
+                  file=sys.stderr)
+
+
 def when(us):
     if not us:
         return "-"
@@ -115,7 +219,8 @@ def collect():
         if not timers:
             continue
         props = ["-p", "Id,TimersCalendar,TimersMonotonic,"
-                 "Result,ActiveState,Description"]
+                 "Result,ActiveState,Description,Persistent,"
+                 "RandomizedDelayUSec,AccuracyUSec"]
         names = [t["unit"] for t in timers] + \
                 [t["activates"] for t in timers]
         info = blocks(sctl(scope, "show", *props, *names))
@@ -130,6 +235,7 @@ def collect():
                          "next": t.get("next") or 0,
                          "result": svc.get("Result", "?"),
                          "failed": failed,
+                         "specs": specs(info.get(t["unit"], {})),
                          "why": why(svc, t["activates"])})
     jobs.sort(key=lambda j: (not j["failed"], j["secs"],
                              j["period"], j["job"]))
@@ -186,11 +292,29 @@ def render(jobs, miss):
     return "\n".join(lines)
 
 
+def from_arg(a):
+    """['1805000000'] -> int, None if bad (not a number, negative,
+    more than 10 years ahead)."""
+    if len(a) != 1 or not re.fullmatch(r"\d{1,12}", a[0]):
+        return None
+    t = int(a[0])
+    return t if t <= time.time() + 10 * 365 * 86400 else None
+
+
 def main(argv):
     args = list(argv)
     as_json = "--json" in args
     if as_json:
         args.remove("--json")
+    base = int(time.time())
+    if as_json and "--from" in args:
+        i = args.index("--from")
+        base = from_arg(args[i + 1:i + 2])
+        del args[i:i + 2]
+        if base is None:
+            print("error: --from needs seconds since epoch, "
+                  "0 to 10 years ahead", file=sys.stderr)
+            return 2
     root = None
     if args[:1] == ["--check-repo"] and len(args) == 2:
         root, args = args[1], []
@@ -206,6 +330,7 @@ def main(argv):
         return 2
     miss = missing(jobs, root) if root else []
     if as_json:
+        expand_all(jobs, base)
         print(json.dumps({"jobs": jobs, "missing": miss}))
     else:
         print(render(jobs, miss))
