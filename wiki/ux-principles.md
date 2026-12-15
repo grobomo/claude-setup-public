@@ -130,6 +130,12 @@ One control per row unless the user asked for a packed row (the reaction row und
 
 Test: UI2 (CSS rules) and the browser test: in Settings the reset button has the body font size and is at least 44 px high, both links are at least 44 px high and the second starts below the first.
 
+## A remove button on a thumbnail stays off its center (#512)
+
+A small remove "x" on a picture thumbnail keeps its 44 px tap area (see Phone first) but shows only a small circle, and the tap area hangs over the thumbnail's corner, so it covers a corner and not most of the picture, and a tap on the picture's center never removes it. Found in the #243 screenshots: two 44 px circles covered most of each 68 px thumbnail. The thumbnail has a minimum size (64 px) so this holds at the smallest text size, and the gap between thumbnails is at least the overhang, so an x never lies over its neighbor.
+
+Test: CP12 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) (CSS rules) and the browser test in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py) (`chat_pictures`): the x is at least 44 px and `elementFromPoint` at the thumbnail center is the picture.
+
 ## A mode says so and has a way out (#384)
 
 When a tap stops doing what it usually does (the P0 pick mode: a card tap picks the card instead of opening it), a bar that stays on screen names the mode ("Tap the card to make P0") and holds a Cancel button; tapping the mode's own button again also cancels. The picked item reacts at once (it darkens for about 1 s) so the user sees which card took the tap. A mode the user cannot see is how a tap "opens nothing" and looks broken. Nielsen's heuristics 1 (visibility of system status) and 3 (user control and freedom: a clearly marked exit), see Further reading.

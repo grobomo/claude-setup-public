@@ -1715,6 +1715,20 @@ def chat_pictures(browser):
     bs = [page.locator("#cpics button >> nth=%d" % i).bounding_box() for i in (0, 1)]
     if any(b["width"] < 44 or b["height"] < 44 for b in bs):
         fail("#509 x button under 44 px: %r" % bs)
+    # #512: Picture is a 44 px button in the body font; the subtitle
+    # is not covered by the links; a tap on a thumbnail's center hits
+    # the picture, not its x
+    pol = page.evaluate("""(() => {const g=i=>document.querySelector(i),
+      p=g('#cpic'),s=g('#chathdr small').getBoundingClientRect(),
+      im=g('#cpics img').getBoundingClientRect(),
+      c=document.elementFromPoint(im.left+im.width/2,im.top+im.height/2);
+      return [p.getBoundingClientRect().height,getComputedStyle(p).fontSize
+        ==getComputedStyle(document.body).fontSize,
+        s.bottom<=g('#links').getBoundingClientRect().top+0.5,
+        c&&c.tagName]})()""")
+    if pol[0] < 44 or pol[1:] != [True, True, "IMG"]:
+        fail("#512 chat polish [Picture h, body font, subtitle shown, "
+             "center hit]: %r" % pol)
     # #cfoot still resizes: --fh follows its height (taller with pictures)
     page.wait_for_timeout(300)
     fh = page.evaluate("[document.getElementById('cfoot').offsetHeight,"
