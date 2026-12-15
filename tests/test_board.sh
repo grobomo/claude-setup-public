@@ -73,6 +73,11 @@ elif a[:2] == ["issue", "create"]:
     out = "https://github.com/OWNER/REPO/issues/" + n
 elif a[:2] == ["issue", "edit"] and "--add-label" in a:  # #410
     st["issues"].setdefault(a[2], {"state": "OPEN"}).setdefault("labels", []).append(arg("--add-label"))
+elif a[:2] == ["issue", "edit"] and "--remove-label" in a:  # #655
+    l = st["issues"].setdefault(a[2], {"state": "OPEN"}).setdefault("labels", [])
+    if arg("--remove-label") in l: l.remove(arg("--remove-label"))
+elif a[:2] == ["issue", "view"] and "labels" in a:  # #655: --jq .labels[].name
+    out = "\n".join(st["issues"].get(a[2], {}).get("labels", []))
 elif a[:2] == ["issue", "edit"]: st["issues"].setdefault(a[2], {"state": "OPEN"})["title"] = arg("--title")
 elif a[:2] == ["issue", "close"]:
     n = a[4].rsplit("/", 1)[-1]; st["issues"][n]["state"] = "CLOSED"
@@ -640,5 +645,19 @@ out=$($B add Queued "T596 both" "text" -F "$T/body596.txt" 2>&1); rc=$?
 check "AF5 add: BODY and -F together = usage error (#596)" '[ $rc -ne 0 ] && ! grep -q "T596 both" "$STATE"'
 out=$($B add Queued "T596 missing" -F "$T/nope.txt" 2>&1); rc=$?
 check "AF6 add -F missing file: error, no card (#596)" '[ $rc -ne 0 ] && [[ "$out" == *"cannot read"* ]] && ! grep -q "T596 missing" "$STATE"'
+# #655: adding "(part of #P)" takes worker-ok off #P and posts one note there
+out=$($B add Queued "T655 parent" --label worker-ok 2>&1); par=$(printf '%s' "$out" | grep -o '#[0-9]*' | head -1 | tr -d '#')
+out=$($B add Queued "T655 other" --label worker-ok 2>&1); oth=$(printf '%s' "$out" | grep -o '#[0-9]*' | head -1 | tr -d '#')
+rm -f "$T/say.args"
+out=$($B add Queued "T655 phase A (part of #$par)" --label worker-ok 2>&1); rc=$?
+check "PO1 add (part of #P): worker-ok off #P, one note on #P (#655)" '[ $rc -eq 0 ] && [[ "$(labels $par)" != *worker-ok* ]] && grep -q "^say #$par -F " "$T/say.args" && grep -q "worker-ok removed" "$T/say.body"'
+check "PO2 the new sub-card keeps its own worker-ok; an unrelated card too" '[[ "$(labels $((oth+1)))" == *worker-ok* ]] && [[ "$(labels $oth)" == *worker-ok* ]]'
+rm -f "$T/say.args"
+out=$($B add Queued "T655 phase B (part of #$par)" 2>&1); rc=$?
+check "PO3 second sub-card: no second note (worker-ok already gone) (#655)" '[ $rc -eq 0 ] && [ ! -e "$T/say.args" ]'
+out=$($B add Queued "T655 no marker" --label worker-ok 2>&1)
+check "PO4 a title without the marker touches nobody" '[[ "$(labels $oth)" == *worker-ok* ]]'
+out=$(FAKE_SAY_FAIL=1 $B add Queued "T655 phase C (part of #$oth)" 2>&1); rc=$?
+check "PO5 note refused: card still made (exit 0), warns (#655)" '[ $rc -eq 0 ] && [[ "$out" == *"do it by hand"* ]] && grep -q "T655 phase C" "$STATE"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
