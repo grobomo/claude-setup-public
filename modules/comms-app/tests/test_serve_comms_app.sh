@@ -736,7 +736,7 @@ check "CA6 page: default 1h, tabs, bad v/p fall back (#237)" 'grep -q "<a href=\
 # is exact, the old next+period projection is not. Past 1004000 it projects.
 sr() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
 import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
-r=[1000020,1000080,1000800,1003600]
+r=[1000020,1000080,1000800,1003600,1004500]
 j=dict(job='exact',scope='user',secs=60,next=1000020*10**6,failed=False,runs=r,complete_until=1004000,approx=False,jitter=0)
 print(m.sched_hits(j,1000000,1000200), m.sched_hits(j,1000000,1005000), m.sched_hits(j,1000100,1000200))
 print(m.sched_calendar({'jobs':[dict(j,approx=True)]}, '5m', 0, 1000000))" "$S" 2>&1; }
