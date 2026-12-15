@@ -1,0 +1,11 @@
+# Every 5 minutes: run the office watchdog (log only).
+[Unit]
+Description=Office watchdog every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

@@ -34,6 +34,12 @@ done
 # Stop judge reads one bundled rules file (it cannot list folders).
 STATE_DIR="$ST" sh "$(dirname "$0")/write-stop-rules-bundle.sh" >/dev/null 2>&1 \
   || echo "- WARNING: could not bundle stop rules; the Stop judge sees none."
+# Office watchdog (#476): show its age when it looks dead.
+if [ ! -f "$ST/watchdog.json" ]; then
+  echo "- Office watchdog: no watchdog.json yet (timer not installed or never ran)."
+elif [ -z "$(find "$ST/watchdog.json" -mmin -15)" ]; then
+  echo "- Office watchdog: watchdog.json is $(( ( $(date +%s) - $(stat -c %Y "$ST/watchdog.json") ) / 60 )) min old (timer office-watchdog.timer dead?)."
+fi
 [ -e "$ST/PAUSE" ] && echo "- Watchdog paused (file $ST/PAUSE; expires 60 min after it was made)."
 
 # Result of root maintenance run while Claude was stopped

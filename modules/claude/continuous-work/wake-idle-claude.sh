@@ -11,7 +11,7 @@
 # Skips a round while an attached client pressed a key in the last
 # IDLE_QUIET_SECS (user typing: never mix into their text).
 # The typed text is only counts from the local queue (no GitHub text).
-# Env (tests): STATE_DIR, TMUX_SOCKET, WORK_SESSION, BOARD_CMD, SECRETARY_CMD,
+# Env (tests): WATCHDOG_MAX_MIN, STATE_DIR, TMUX_SOCKET, WORK_SESSION, BOARD_CMD, SECRETARY_CMD,
 # Wake button (#313): the todo app writes STATE_DIR/wake-request and
 # starts this unit. Read (and removed) once per run; if under 10 min
 # old and Claude is idle, a wake line is typed even with an empty
@@ -55,6 +55,21 @@ log() { echo "$(date '+%F %T') wake: $*" >> "$LOG" 2>/dev/null; echo "$*"; }
 if [ -e "$ST/STOP-ALL" ]; then log "STOP-ALL set; skipping"; exit 0; fi
 REQ=""
 line=""
+# Office watchdog died? (#476, plan design 7). This script does not
+# depend on the manager, so it checks watchdog.json: older than
+# WATCHDOG_MAX_MIN (15), or missing, gets one log line per 30 min.
+# Log only; escalation is plan step 4.
+WJ=$ST/watchdog.json
+WM=${WATCHDOG_MAX_MIN:-15}
+if [ -f "$WJ" ]; then
+  [ -z "$(find "$WJ" -mmin "-$WM" 2>/dev/null)" ] && wd="older than $WM min"
+else
+  wd="missing"
+fi
+if [ -n "${wd:-}" ] && [ -z "$(find "$ST/watchdog-alert.stamp" -mmin -30 2>/dev/null)" ]; then
+  log "ALERT office watchdog: watchdog.json $wd (is office-watchdog.timer running?)" >/dev/null
+  touch "$ST/watchdog-alert.stamp" 2>/dev/null
+fi
 # #312: prints a wake line when the router heartbeat (ROUTE_HEARTBEAT,
 # default STATE_DIR/router-heartbeat.json, under 30 min old) lists
 # worker PRs waiting ARG1 min or more, or a worker at its review cap.

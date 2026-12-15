@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Tests the unit part of install-continuous-work.sh (install + undo)
+# in a fake HOME with a fake systemctl (no real user session needed).
+# Checks are strings run later by eval (shellcheck cannot see inside).
+# shellcheck disable=SC2016,SC2034
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+I=$HERE/install-continuous-work.sh
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+export HOME=$T RUN_USER_DIR=$T/none STATE_DIR=$T/state CLAUDE_SETTINGS=$T/settings.json JUDGE=0
+mkdir -p "$T/bin"; export PATH=$T/bin:$PATH
+printf '#!/bin/sh\necho "$*" >> "%s/sysctl.log"\ncase "$*" in *is-enabled*) echo enabled;; *is-active*) echo active;; esac\nexit 0\n' "$T" > "$T/bin/systemctl"
+chmod +x "$T/bin/systemctl"
+U=$T/.config/systemd/user
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+out=$(sh "$I" install 2>&1); rc=$?
+check "1 install exits 0" '[ $rc -eq 0 ]'
+check "2 watchdog service + timer copied" '[ -s "$U/office-watchdog.service" ] && [ -s "$U/office-watchdog.timer" ]'
+check "3 old units still installed" 'for n in claude-work claude-wake secretary github-review; do [ -s "$U/$n.service" ] && [ -s "$U/$n.timer" ] || exit 1; done'
+check "4 service path points at the real script, no %h/claude-setup left" 'grep -q "^ExecStart=.*/modules/claude/office-watchdog/check-office.py" "$U/office-watchdog.service" && [ -f "$(sed -n "s/.* \(\/[^ ]*check-office.py\)$/\1/p" "$U/office-watchdog.service")" ] && ! grep -q "%h/claude-setup" "$U/office-watchdog.service"'
+check "5 service runs under flock -n" 'grep -q "^ExecStart=/usr/bin/flock -n " "$U/office-watchdog.service"'
+check "6 timer every 5 min" 'grep -q "^OnUnitActiveSec=5min" "$U/office-watchdog.timer"'
+check "7 timer enabled with --now" 'grep -q "enable --now office-watchdog.timer" "$T/sysctl.log"'
+out=$(sh "$I" undo 2>&1); rc=$?
+check "8 undo exits 0" '[ $rc -eq 0 ]'
+check "9 undo removes watchdog units and disables the timer" '[ ! -e "$U/office-watchdog.service" ] && [ ! -e "$U/office-watchdog.timer" ] && grep "disable --now" "$T/sysctl.log" | grep -q office-watchdog.timer'
+check "10 undo removes the others too" '[ -z "$(ls "$U")" ]'
+echo "---"; echo "passed $pass, failed $fail"
+[ $fail -eq 0 ]
