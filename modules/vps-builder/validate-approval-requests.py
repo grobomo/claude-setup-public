@@ -6,7 +6,7 @@ has NO environment, so a bad request fails before any approval is
 asked. Reads a JSON file (arg 1): a list of up to 5 requests.
 
   {"kind": "deploy-fleet", "tags": "claude_ro", "limit": "h1,h2",
-   "apply": false}
+   "apply": false, "card": 123}
   {"kind": "sign-log-cert", "name": "host-a", "csr_b64": "..."}
 
 Same allow-lists as run-fleet-deploy.sh and sign-log-cert.sh (the
@@ -48,14 +48,19 @@ def check(req, i):
         die("request %d: must be an object" % i)
     kind = req.get("kind")
     if kind == "deploy-fleet":
-        allowed = {"kind", "tags", "limit", "apply"}
+        allowed = {"kind", "tags", "limit", "apply", "card"}
     elif kind == "sign-log-cert":
-        allowed = {"kind", "name", "csr_b64"}
+        allowed = {"kind", "name", "csr_b64", "card"}
     else:
         die("request %d: kind must be deploy-fleet or sign-log-cert" % i)
     extra = set(req) - allowed
     if extra:
         die("request %d: unknown key(s): %s" % (i, ", ".join(sorted(extra))))
+    # "card": N names the board card the request belongs to; read by
+    # tools/approval-queue, never passed on to the gated job.
+    card = req.get("card", 1)
+    if type(card) is not int or card < 1:
+        die("request %d: card must be a positive whole number" % i)
     if kind == "deploy-fleet":
         apply = req.get("apply", False)
         if not isinstance(apply, bool):

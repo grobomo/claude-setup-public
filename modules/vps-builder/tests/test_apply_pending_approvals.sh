@@ -44,6 +44,11 @@ check "not json" 2 "{nope"
 check "not a list" 2 "$D1"
 check "unknown kind" 2 '[{"kind":"rm-rf"}]'
 check "unknown key" 2 '[{"kind":"deploy-fleet","tags":"a","extra":1}]'
+check "card key" 0 '[{"kind":"deploy-fleet","tags":"a","card":554}]'
+check "card on cert" 0 '[{"kind":"sign-log-cert","name":"h","csr_b64":"QUJD","card":7}]'
+check "card string" 2 '[{"kind":"deploy-fleet","tags":"a","card":"5"}]'
+check "card zero" 2 '[{"kind":"deploy-fleet","tags":"a","card":0}]'
+check "card bool" 2 '[{"kind":"deploy-fleet","tags":"a","card":true}]'
 check "missing tags" 2 '[{"kind":"deploy-fleet"}]'
 check "tags injection" 2 '[{"kind":"deploy-fleet","tags":"a;id"}]'
 check "limit injection" 2 '[{"kind":"deploy-fleet","tags":"a","limit":"h1 -e x"}]'
