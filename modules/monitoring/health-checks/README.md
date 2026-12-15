@@ -49,6 +49,8 @@ Check: `python3 $M/run-health-checks.py --list` shows each check and its minute;
 
 The P1 label must exist in the board repo (`gh label list`).
 
+PATH (#531): the unit sets `Environment=PATH=%h/.local/bin:...`. The runner opens cards with `tools/board`, which runs `gh` by bare name, and `gh` lives in `~/.local/bin`; systemd's default user PATH lacks it, so without the line every card fails with "gh: not found". Check: `systemctl --user show run-health-checks -p Environment` lists the PATH.
+
 ## Undo
 ```
 T=run-health-checks.timer

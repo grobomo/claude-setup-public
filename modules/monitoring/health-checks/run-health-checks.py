@@ -166,6 +166,9 @@ def run(argv, timeout):
     try:
         p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, start_new_session=True, text=True)
+    except PermissionError:
+        # Usually a 100644 script in git (#526): say what to fix.
+        return False, f"not executable: {os.path.basename(argv[0])} (needs chmod +x)"
     except OSError as e:
         return False, f"cannot start: {e.strerror}"
     try:
