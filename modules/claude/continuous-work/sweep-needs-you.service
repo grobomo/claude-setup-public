@@ -1,0 +1,16 @@
+# Flag the manager when "Needs you" asks pile up (#575).
+# Triggered by sweep-needs-you.timer. Reads GitHub and the
+# board; writes only worker-flags.jsonl and its own state.
+# Installed by install-continuous-work.sh.
+[Unit]
+Description=Needs-you sweep: flag piled-up asks
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/claude-setup/comms-app.env
+Environment=GH=%h/.local/bin/gh
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/claude/continuous-work/sweep-needs-you.py
+Nice=10
+MemoryMax=300M
+TimeoutStartSec=3min

@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""sweep-needs-you.py: flag the manager when "Needs you" asks pile up (#575).
+
+"Needs you" = the app's two red groups, Needs approval and Needs
+decision (serve-comms-app.py card_group, #127, #582). This script
+imports the app and uses its own functions (open_asks, board,
+card_group), so the rule is never copied.
+
+Flags the manager (one row in worker-flags.jsonl, kind "needs-you",
+shown by the manager's stop hook) when any of:
+  - more than MAX_CARDS (3) cards need the user,
+  - a card has been there more than MAX_WAIT_H (24) hours,
+  - two or more cards ask for a gsu run (fold them into one
+    approval-queue run, #559).
+The flag lists every such card with its ask, so the manager answers
+what decision 0069 lets it decide, or merges asks.
+Dedupe: a flag is written only if it holds a card not flagged in the
+last 24 h. The wait clock starts when the sweep first sees a card
+(the board keeps no "since" time); a card that leaves restarts it.
+
+Usage: sweep-needs-you.py [--dry-run]  (dry run: print, write nothing)
+Env: STATE_DIR, ROUTE_FLAGS (flag file, as tools/route-cards-to-
+workers), COMMS_REPO and GH (as the app). Exit 0, or 1 when GitHub
+or the board cannot be read (no flag then).
+"""
+import importlib.util
+import json
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP_SRC = os.path.join(HERE, "..", "..", "comms-app", "serve-comms-app.py")
+MAX_CARDS = 3
+MAX_WAIT_H = 24
+DAY = 86400
+ASK_MAX = 100  # chars of each ask in the flag
+GSU = re.compile(r"\bgsu\b", re.I)
+
+
+def load_app():
+    sp = importlib.util.spec_from_file_location("comms_app", APP_SRC)
+    app = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(app)
+    return app
+
+
+def ask_text(app, bodies):
+    """The open ask in one line: the first text line of Claude's newest
+    message (bodies newest first; the one ask_rules reads) and the
+    marker's options, e.g. "Merge the two? [yes | no]". "" if none."""
+    b = next((b for b in bodies if app.is_claude(b or "")), "")
+    m = app.ASK.search(b)
+    if not m:
+        return ""
+    rest = app.ASK.sub("", b).strip()
+    rest = re.sub(r"^\[[^\]]*\]\s*", "", rest)  # the speaker tag
+    line = next((l.strip() for l in rest.splitlines() if l.strip()), "")
+    opts = " ".join(m.group(1).split())
+    return (line[:ASK_MAX] + f" [{opts[:40]}]").strip()
+
+
+def needs_you(app):
+    """[{n, title, grp, ask}] of open cards in Needs approval or Needs
+    decision, by the app's own rule (as issue_list builds "grp")."""
+    recent = app.newest_comments()
+    issues = app.gh(f"repos/{app.REPO}/issues?state=open&per_page=100")
+    asks = app.open_asks(recent, issues)
+    st = app.board(full=True)
+    out = []
+    for i in issues:
+        if "pull_request" in i:
+            continue
+        n = i["number"]
+        s = app.norm_status(st.get(n, ""))
+        grp = app.card_group(s, asks.get(n, (False, 0))[0])
+        if not grp:
+            continue
+        text = ask_text(app, recent[0].get(n, []) + [i.get("body") or ""])
+        out.append({"n": n, "title": i.get("title", ""), "grp": grp,
+                    "ask": text or f"{i.get('title', '')[:60]} (column {s}, no ask marker)"})
+    return out
+
+
+def sweep(cards, state, now, approval="Needs approval"):
+    """(flag row or None, new state). state: {"cards": {"N": {"first":
+    t, "flagged": t or None}}}. Pure: the tests call it with a fake board."""
+    old = state.get("cards", {})
+    seen = {}
+    for c in cards:
+        k = str(c["n"])
+        seen[k] = {"first": old.get(k, {}).get("first", now),
+                   "flagged": old.get(k, {}).get("flagged")}
+    why = []
+    if len(cards) > MAX_CARDS:
+        why.append(f"{len(cards)} cards need the user (max {MAX_CARDS}): fold asks")
+    late = [c for c in cards if now - seen[str(c["n"])]["first"] > MAX_WAIT_H * 3600]
+    if late:
+        why.append(f"{len(late)} waiting over {MAX_WAIT_H} h: answer or chase")
+    gsu = [c for c in cards if c["grp"] == approval
+           and (GSU.search(c["ask"]) or GSU.search(c["title"]))]
+    if len(gsu) >= 2:
+        why.append(f"{len(gsu)} cards ask for gsu ("
+                   + " ".join(f"#{c['n']}" for c in gsu)
+                   + "): make it one approval-queue run (#559)")
+    fresh = [c for c in cards if seen[str(c["n"])]["flagged"] is None
+             or now - seen[str(c["n"])]["flagged"] >= DAY]
+    if not why or not fresh:
+        return None, {"cards": seen}
+    cards = sorted(cards, key=lambda c: seen[str(c["n"])]["first"])
+    lines = [f"#{c['n']} {c['grp']}, {int((now - seen[str(c['n'])]['first']) // 3600)} h: "
+             f"{c['ask']}" for c in cards]
+    for c in cards:
+        seen[str(c["n"])]["flagged"] = now
+    text = "Needs-you sweep: " + "; ".join(why)
+    row = {"t": int(now), "card": cards[0]["n"], "worker": "needs-you-sweep",
+           "pr": "", "kind": "needs-you", "text": text[:500],
+           "full": text + "\nDecide what rule 0069 lets you, merge the rest:\n"
+           + "\n".join(lines)}
+    return row, {"cards": seen}
+
+
+def state_dir():
+    return os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+
+
+def write_atomic(path, text):
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def save_flag(row):
+    """Append one row to worker-flags.jsonl, keep the last 200 (the
+    same file and cap as tools/route-cards-to-workers save_flag)."""
+    p = os.environ.get("ROUTE_FLAGS", os.path.join(state_dir(), "worker-flags.jsonl"))
+    try:
+        with open(p, encoding="utf-8") as f:
+            rows = f.read().splitlines()
+    except OSError:
+        rows = []
+    write_atomic(p, "\n".join((rows + [json.dumps(row)])[-200:]) + "\n")
+
+
+def main(argv, app=None, now=None):
+    dry = "--dry-run" in argv
+    now = time.time() if now is None else now
+    app = app or load_app()
+    try:
+        cards = needs_you(app)
+    except (RuntimeError, OSError, ValueError) as e:
+        print(f"sweep-needs-you: cannot read the board: {e}", file=sys.stderr)
+        return 1
+    sp = os.path.join(state_dir(), "needs-you-sweep.json")
+    try:
+        with open(sp, encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    row, state = sweep(cards, state, now, app.NEEDS_APPROVAL)
+    print(f"sweep-needs-you: {len(cards)} card(s), "
+          + ("flag: " + row["text"] if row else "no flag"))
+    if dry:
+        if row:
+            print(row["full"])
+        return 0
+    if row:
+        save_flag(row)
+    os.makedirs(state_dir(), exist_ok=True)
+    write_atomic(sp, json.dumps(state) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,11 @@
+# Hourly: the needs-you sweep (#575).
+[Unit]
+Description=Needs-you sweep every hour
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
