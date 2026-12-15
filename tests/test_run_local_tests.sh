@@ -72,12 +72,12 @@ LOCAL_TESTS_CONF=$T/conf6 "$RT" a/f >/dev/null 2>&1 & sleep 0.5
 LOCAL_TESTS_CONF=$T/conf7 "$RT" b/f >/dev/null 2>&1; wait
 check "T17 second runner waits for the first" '[ "$(paste -sd, "$T/order")" = first,second ]'
 exec 9>"$T/lock"; flock -n 9
-S=$(date +%s); LOCAL_TESTS_CONF=$T/conf7 RUN_LOCAL_TESTS_WAIT=2 r b/f; E=$(date +%s)
-check "T18 stuck lock: waits the limit, then runs anyway" '[ $rc = 0 ] && [ $((E-S)) -ge 2 ] && [ $((E-S)) -lt 10 ]'
+S=$(date +%s); LOCAL_TESTS_CONF=$T/conf7 RUN_LOCAL_TESTS_WAIT=2 r b/f; D=$(( $(date +%s) - S ))
+check "T18 stuck lock: waits the limit, then runs anyway" '[ $rc = 0 ] && [ $D -ge 2 ] && [ $D -lt 10 ]'
 exec 9>&-
 # T19: nested under a runner that holds the lock: no wait
 exec 9>"$T/lock"; flock -n 9
-S=$(date +%s); RUN_LOCAL_TESTS_HELD=1 LOCAL_TESTS_CONF=$T/conf7 RUN_LOCAL_TESTS_WAIT=20 r b/f; E=$(date +%s)
-check "T19 nested runner (HELD set) does not wait for the lock" '[ $rc = 0 ] && [ $((E-S)) -lt 5 ]'
+S=$(date +%s); RUN_LOCAL_TESTS_HELD=1 LOCAL_TESTS_CONF=$T/conf7 RUN_LOCAL_TESTS_WAIT=20 r b/f; D=$(( $(date +%s) - S ))
+check "T19 nested runner (HELD set) does not wait for the lock" '[ $rc = 0 ] && [ $D -lt 5 ]'
 exec 9>&-
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
