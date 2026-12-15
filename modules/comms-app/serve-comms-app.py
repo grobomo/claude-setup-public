@@ -1638,8 +1638,9 @@ SCHED_VIEWS = {"5m": ("min", 1, 5), "30m": ("min", 1, 30),
                "1h": ("min", 5, 12), "6h": ("min", 15, 24),
                "12h": ("min", 30, 24), "24h": ("hour", 1, 24),
                "72h": ("hour", 3, 24), "week": ("day", 1, 7),
-               "month": ("day", 1, 30), "year": ("month", 1, 12)}
-SCHED_FMT = {"min": "%H:%M", "hour": "%a %H:%M", "day": "%a %d %b", "month": "%b %Y"}
+               "month": ("month", 1, 1), "year": ("year", 1, 12)}
+SCHED_FMT = {"min": "%H:%M", "hour": "%a %H:%M", "day": "%a %d %b"}
+SCHED_GRIDS = ("week", "month", "year")  # #515: cells, not rows
 
 
 SCHED_MAX_FROM = 4102444800  # 2100-01-01: `from` is clamped here
@@ -1672,7 +1673,7 @@ def sched_floor(view, t):
         return t - (lt.tm_min % step) * 60 - lt.tm_sec
     if unit == "hour":
         return sched_hour_edge(t - lt.tm_min * 60 - lt.tm_sec, step, -1, True)
-    f = (lt.tm_year, lt.tm_mon, lt.tm_mday if unit == "day" else 1, 0, 0, 0)
+    f = (lt.tm_year, 1 if unit == "year" else lt.tm_mon, lt.tm_mday if unit == "day" else 1, 0, 0, 0)
     return int(time.mktime(f + (0, 0, -1)))
 
 
@@ -1755,6 +1756,37 @@ def sched_href(view, frm=None):
 SCHED_CHIPS = 3  # chips per row; the rest is "+N more"
 
 
+def sched_split(d, slot_s):
+    """(repeats, others): jobs that fire every slot or faster go to the
+    repeats strip (minute slots: only those faster than the slot);
+    unscheduled jobs are left out."""
+    reps, jobs = [], []
+    for j in d["jobs"]:
+        if not (j.get("next") or j.get("runs")):
+            continue  # not scheduled: nothing to show
+        s = j.get("secs") or 10**9
+        (reps if (s < slot_s if slot_s <= 60 else s <= slot_s) else jobs).append(j)
+    return reps, jobs
+
+
+def sched_strip(reps):
+    if not reps:
+        return ""
+    e = html.escape
+    return '<ul class="sj rep">' + "".join(
+        f'<li{" class=bad" if j["failed"] else ""}>every {sched_every(j.get("secs") or 0)}: <b>{e(j["job"])}'
+        f'{" (sys)" if j["scope"] == "system" else ""}</b>{" FAILED" if j["failed"] else ""}</li>'
+        for j in reps) + "</ul>"
+
+
+def sched_nav(view, start, edges):
+    """earlier / now / later links; every from= is a window start."""
+    prev = max(0, sched_slots(view, start, -1)[0])
+    return (f'<a href="{sched_href(view, prev)}">&lt; earlier</a> '
+            + f'<a href="{sched_href(view)}">now</a> '
+            + (f'<a href="{sched_href(view, edges[-1])}">later &gt;</a>' if edges[-1] < SCHED_MAX_FROM else ""))
+
+
 def sched_calendar(d, view, frm, now):
     """#237 step 2: rows view. One row per slot with the jobs that fire
     in it ("x12" when a job fires more than once in the slot). Jobs
@@ -1767,12 +1799,7 @@ def sched_calendar(d, view, frm, now):
     edges = sched_slots(view, start)
     fmt = SCHED_FMT[unit]
     slot_s = (edges[1] - edges[0])
-    reps, jobs = [], []
-    for j in d["jobs"]:
-        if not (j.get("next") or j.get("runs")):
-            continue  # not scheduled: nothing to show
-        s = j.get("secs") or 10**9
-        (reps if (s < slot_s if slot_s <= 60 else s <= slot_s) else jobs).append(j)
+    reps, jobs = sched_split(d, slot_s)
     out, quiet = [], None
     def flush():
         nonlocal quiet
@@ -1801,20 +1828,86 @@ def sched_calendar(d, view, frm, now):
                     + (f'<a href="{sched_href(z, a)}">{tag}</a>' if z else tag) + "</li>"]
         out.append(f'<h2>{time.strftime(fmt, time.localtime(a))}</h2><ul class="sj">{"".join(chips)}</ul>')
     flush()
-    strip = ""
-    if reps:
-        strip = '<ul class="sj rep">' + "".join(
-            f'<li{" class=bad" if j["failed"] else ""}>every {sched_every(j.get("secs") or 0)}: <b>{e(j["job"])}'
-            f'{" (sys)" if j["scope"] == "system" else ""}</b>{" FAILED" if j["failed"] else ""}</li>'
-            for j in reps) + "</ul>"
+    strip = sched_strip(reps)
     span = (time.strftime("%a %d %b %H:%M", time.localtime(edges[0])) + " - "
             + time.strftime("%a %d %b %H:%M", time.localtime(edges[-1])))
-    prev = max(0, sched_slots(view, start, -1)[0])
-    nav = ((f'<a href="{sched_href(view, prev)}">&lt; earlier</a> ')
-           + f'<a href="{sched_href(view)}">now</a> '
-           + (f'<a href="{sched_href(view, edges[-1])}">later &gt;</a>' if edges[-1] < SCHED_MAX_FROM else ""))
+    nav = sched_nav(view, start, edges)
     return (f'<p>{span}. Future runs from systemd; ~ = time can drift.</p>' + strip
             + "".join(out) + f'<p class="snav">{nav}</p>')
+
+
+def sched_cell(jobs, a, b, href, label, text=""):
+    """One grid cell [a, b): the runs of the non-repeat jobs in it as a
+    number (text cue "!" when one of them failed), linking to the
+    finer view. A zero is "-"."""
+    n = bad = 0
+    for j in jobs:
+        k, _ = sched_hits(j, a, b)
+        n += k
+        bad += bool(k and j["failed"])
+    lab = f"{label}: {n} run{'' if n == 1 else 's'}" + (", a job FAILED" if bad else "")
+    cls = ' class="bad"' if bad else (' class="z"' if not n else "")
+    return (f'<td{cls}><a href="{href}" aria-label="{lab}">{text}'
+            f'{n or "-"}{"!" if bad else ""}</a></td>')
+
+
+def sched_hour_cells(a, b):
+    """The local-hour cells of the day [a, b) as {hour: (start, end)}.
+    Found by walking real hours: a repeated hour (fall back) is one
+    2 h cell, a skipped hour (spring forward) has no cell, so the cells
+    tile the day."""
+    out, t = {}, a
+    while t < b:
+        h = time.localtime(t).tm_hour
+        out[h] = (out[h][0], min(t + 3600, b)) if h in out else (t, min(t + 3600, b))
+        t += 3600
+    return out
+
+
+def sched_grid(d, view, frm, now):
+    """#237 step 4: week (day columns x hour rows), month (calendar
+    grid of days), year (12 month cells). A cell shows the number of
+    runs and links to the next finer rows view at that cell's start;
+    repeats go in the strip as in the rows views."""
+    start = sched_floor(view, now if frm is None else frm)
+    edges = sched_slots(view, start)
+    cell_s = {"week": 3600, "month": 86400}.get(view) or edges[1] - edges[0]  # one cell
+    reps, jobs = sched_split(d, cell_s)
+    F = time.strftime
+    L = time.localtime
+    if view == "week":
+        days = [sched_hour_cells(a, b) for a, b in zip(edges, edges[1:])]
+        head = "".join(f"<th>{F('%a', L(a))}<br>{F('%d', L(a))}</th>" for a in edges[:-1])
+        rows = []
+        for h in range(24):
+            tds = "".join(sched_cell(jobs, *c[h], sched_href("1h", c[h][0]), F("%a %d %b %H:00", L(c[h][0])))
+                          if h in c else '<td class="z"></td>' for c in days)
+            rows.append(f"<tr><th>{h:02d}</th>{tds}</tr>")
+        tab = f'<table class="grid wk"><tr><th></th>{head}</tr>{"".join(rows)}</table>'
+        span = F("%a %d %b", L(edges[0])) + " - " + F("%a %d %b", L(edges[-2]))
+    elif view == "month":
+        y, m = L(start)[:2]
+        days, d0 = [], 1
+        while L(time.mktime((y, m, d0, 0, 0, 0, 0, 0, -1))).tm_mon == m:
+            a = int(time.mktime((y, m, d0, 0, 0, 0, 0, 0, -1)))
+            b = int(time.mktime((y, m, d0 + 1, 0, 0, 0, 0, 0, -1)))
+            days.append((a, b))
+            d0 += 1
+        cells = ['<td></td>'] * L(start).tm_wday  # Monday first
+        cells += [sched_cell(jobs, a, b, sched_href("24h", a), F("%a %d %b", L(a)), f"{F('%d', L(a))}<br>")
+                  for a, b in days]
+        cells += ['<td></td>'] * (-len(cells) % 7)
+        rows = "".join(f"<tr>{''.join(cells[i:i + 7])}</tr>" for i in range(0, len(cells), 7))
+        tab = ('<table class="grid mo"><tr>' + "".join(f"<th>{x}</th>" for x in
+               ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")) + f"</tr>{rows}</table>")
+        span = F("%B %Y", L(start))
+    else:
+        cells = [sched_cell(jobs, a, b, sched_href("month", a), F("%B %Y", L(a)), f"{F('%b', L(a))}<br>")
+                 for a, b in zip(edges, edges[1:])]
+        tab = '<table class="grid yr">' + "".join(f"<tr>{''.join(cells[i:i + 3])}</tr>" for i in range(0, 12, 3)) + "</table>"
+        span = F("%Y", L(start))
+    return (f'<p>{span}. Runs per cell; tap a cell to zoom in. "-" is none, "!" a failed job.</p>'
+            + sched_strip(reps) + tab + f'<p class="snav">{sched_nav(view, start, edges)}</p>')
 
 
 def sched_list(d):
@@ -1867,7 +1960,8 @@ def schedule_page(query="", now=None):
         d, err = {"jobs": [], "missing": []}, f'<p class="serr">Could not list jobs: {e(str(x))}</p>'
     tabs = " ".join(f'<a href="schedule?view={k}"' + (' aria-current="page"' if k == view else "") + f">{k}</a>"
                     for k in ["list", *SCHED_VIEWS])
-    body = sched_list(d) if view == "list" else sched_calendar(d, view, frm, now)
+    body = (sched_list(d) if view == "list" else sched_grid(d, view, frm, now) if view in SCHED_GRIDS
+            else sched_calendar(d, view, frm, now))
     return SCHEDULE_PAGE.format(csp=PAGE_CSP, token=e(TOKEN), n=len(d["jobs"]),
                                 err=err, tabs=tabs, body=body)
 
@@ -2989,7 +3083,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 /* #446: usage + resource line floats under title and links; opaque bar, text dimmed by color so rows do not show through */
 body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:.2em .5em .3em;opacity:1;color:var(--muted)}body.list #usage:empty{padding:0}
 #cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#cstat .alarm.on{color:var(--fg);font-weight:bold}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:var(--stop) linear-gradient(90deg,transparent 31%,var(--on-accent) 31% 44%,transparent 44% 56%,var(--on-accent) 56% 69%,transparent 69%)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
-#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.sj.rep{position:sticky;top:0;background:var(--bg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
+#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
