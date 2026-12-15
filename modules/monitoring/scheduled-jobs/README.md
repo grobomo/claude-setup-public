@@ -26,7 +26,15 @@ daily 00:00
     last Sat 00:54  next Sun 00:58
 ```
 
-- `--json`: the same data for the app's Schedule page.
+- `--json`: the same data for the app's Schedule page, plus
+  per job (#237): `specs` (every OnCalendar line, monotonic
+  specs, Persistent, RandomizedDelaySec, AccuracySec) and
+  `runs` (exact run times, epoch s, next 400 days, from
+  `systemd-analyze calendar`; a 1-min job is cut at 3000
+  runs: `complete_until`). `approx` = time drifts (monotonic
+  or random delay). `runs` is absent when systemd-analyze
+  fails: the app then projects next + period.
+- `--from EPOCH` (with `--json`): expand from that time.
 - `--check-repo DIR`: also lists repo `*.timer` files that
   are not installed (exit 1), and adds each user job's
   module folder to the JSON (its `.timer` file, else the
