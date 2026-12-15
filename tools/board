@@ -385,6 +385,8 @@ class Board:
         # label by-claude: the secretary skips Claude's own issues
         gh("label", "create", "by-claude", "-R", self.c["REPO"], "--force",
            "-c", "C5DEF5", "-d", "Created by Claude (tools/board)")
+        for l in labels:
+            if P0_OF_RE.fullmatch(l): ensure_label(self.c["REPO"], l)  # #456
         url = gh("issue", "create", "-R", self.c["REPO"], "--title", title,
                  "--label", "by-claude", *[x for l in labels for x in ("--label", l)],
                  "--body", f"{issue_tag()} " + linkify(body or "(added by Claude)"))
@@ -614,6 +616,16 @@ WORKER_TAG = "{worker-ok}"
 BLOCKED_LABEL = "blocked"
 BLOCKED_TAG = "{blocked}"
 P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
+
+
+def ensure_label(repo, name):
+    """#456: gh issue create fails on a missing label. Create it; an
+    existing one ("already exists") is fine, any other error stops."""
+    r = subprocess.run([GH, "label", "create", name, "-R", repo, "-c", "D93F0B",
+                        "-d", "P0 sub-issue (tools/board)"],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0 and "already exists" not in r.stderr + r.stdout:
+        die(f"gh label create {name} failed: {(r.stderr or r.stdout).strip()[:200]}")
 
 
 def labels_of(c):
