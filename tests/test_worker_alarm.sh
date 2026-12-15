@@ -187,13 +187,13 @@ hb3() {
 # rr ENV...: first sight at T0, then show 6 min later (episode > 5 min)
 rr() { NOW=$T0; hb3; env "$@" ALARM_NOW=$NOW python3 "$S" >/dev/null 2>&1
   NOW=$((T0+400)); hb3; OUT=$(env "$@" ALARM_NOW=$NOW python3 "$S" show 2>&1); }
-reset; rr ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster
+reset; rr ROUTE_REMOTE=1 ROUTE_ROSTER="$T/roster"
 chk "R1 roster 2 local + 1 remote: local two alarmed" 'has "claude2 NO CARDS" && has "claude3 NO CARDS"'
 chk "R2 remote row skipped (check-office covers it)" '! has "claude5"'
-reset; rr ROUTE_ROSTER=$T/roster
+reset; rr ROUTE_ROSTER="$T/roster"
 chk "R3 ROUTE_REMOTE off: ROUTE_WORKERS only" 'has "claude2 NO CARDS" && ! has "claude3" && ! has "claude5"'
 printf 'def roster(:\n' >"$T/bad-router"
-reset; rr ROUTER_FILE=$T/bad-router ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster
+reset; rr ROUTER_FILE="$T/bad-router" ROUTE_REMOTE=1 ROUTE_ROSTER="$T/roster"
 chk "R4 import fails: fallback to ROUTE_WORKERS" 'has "claude2 NO CARDS" && ! has "claude3"'
 chk "R5 import fails: log line" 'grep -q "roster not read (SyntaxError)" "$STATE_DIR/worker-alarm.log"'
 
