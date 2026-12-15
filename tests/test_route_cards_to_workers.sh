@@ -1338,5 +1338,48 @@ S=$S0
 chk "QO4 queue_order missing: router runs, old order (45, 42, 43), stderr note" '[[ $LOG == *"start claude2 45"* && $LOG == *"start claude3 42"* && $LOG == *"start claude4 43"* && $OUT == *"queue_order unavailable"* ]]'
 rm -f "$STATE_DIR/queue-order.json"
 
+# #597: P0 auto-release: all sub-cards Verify/Done -> normal routing + one alert
+PA=$STATE_DIR/P0-alert; SL=$T/sec.log
+pclean() { rm -f "$P0F" "$PA" "$SL" "$STATE_DIR/p0-standby-seen.json" "$STATE_DIR/P0-pending"; }
+pclean; reset; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Now 0 '"P0"')" "$(card 8 Verify 0 "$(lab 9)")" "$(card 6 Done 0 "$(lab 9)" CLOSED)"
+: >"$T/log"; p0 9; two
+chk "R1 all sub-cards Verify/Done: no stop, normal card starts" '[[ $LOG != *"stop "* && $LOG == *"start claude3 7"* ]]'
+chk "R2 one P0 alert queued" '[ "$(grep -c "add-local p0 P0 #9: all sub-cards done" "$SL")" = 1 ] && [ -f "$PA" ]'
+two
+chk "R3 next tick: alert not repeated" '[ "$(wc -l <"$SL")" = 1 ]'
+# one sub-card still Queued: P0 mode, no alert
+pclean; reset; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 '"P0"')" "$(card 8 Verify 0 "$(lab 9)")" "$(card 10 Queued 0 "$(lab 9)")"
+: >"$T/log"; p0 9; two
+chk "R4 a sub-card Queued: P0 mode (stop), no alert" '[[ $LOG == *"stop claude2 5"* ]] && [ ! -e "$SL" ] && [ ! -e "$PA" ]'
+# a sub-card Now: still P0
+pclean; reset; cards "$(card 9 Now 0 '"P0"')" "$(card 8 Now 0 "$(lab 9)")" "$(card 7 Queued 3 "$W")"; p0 9; : >"$T/log"; two
+chk "R5 a sub-card Now: p0-standby for the idle one, no alert" '[[ $OUT == *"p0-standby"* ]] && [ ! -e "$SL" ]'
+# no sub-cards at all: not over
+pclean; reset; cards "$(card 9 Now 0 "$W")" "$(card 7 Queued 3 "$W")"; p0 9; : >"$T/log"; two
+chk "R6 no sub-cards: not released" '[[ $LOG != *"start claude2 7"* ]] && [ ! -e "$SL" ]'
+# a P0 PR still in review: not over
+pclean; reset; cards "$(card 8 Queued 0 "$(lab 9)")" "$(card 9 Now 0 '"P0"')"; p0 9; r
+cards "$(card 8 Verify 0 "$(lab 9)")" "$(card 9 Now 0 '"P0"')" "$(card 7 Queued 3 "$W")"
+echo '[{"state":"OPEN","url":"u/pull/7","fix":""}]' >"$T/prs/8"; : >"$T/log"; two
+chk "R7 P0 PR open (route row review): not released" '[ ! -e "$SL" ] && [[ $LOG != *"start claude3 7"* ]]'
+# dry-run: said, nothing written
+pclean; reset; cards "$(card 9 Now 0 '"P0"')" "$(card 8 Verify 0 "$(lab 9)")" "$(card 7 Queued 3 "$W")"; p0 9; : >"$T/log"; ROUTE_WORKERS="claude2 claude3" r --dry-run
+chk "R8 dry-run: alert said, not queued, no marker" '[[ $OUT == *"all sub-cards done -> alert"* ]] && [ ! -e "$SL" ] && [ ! -e "$PA" ]'
+# secretary down: retried
+pclean; reset; cards "$(card 9 Now 0 '"P0"')" "$(card 8 Verify 0 "$(lab 9)")"; p0 9; : >"$T/sec-fails"; two
+chk "R9 secretary fails: no marker" '[ ! -e "$PA" ] && [[ $OUT == *"alert not queued"* ]]'
+rm -f "$T/sec-fails"; two
+chk "R10 next tick: alert queued" '[ "$(wc -l <"$SL")" = 1 ]'
+# p0-standby for STARVE_MIN raises the alert (once)
+pclean; reset; cards "$(card 9 Now 0 "$W")" "$(card 7 Queued 3 "$W")"; p0 9; STARVE_MIN=1 two
+chk "R11 standby, clock just started: no alert" '[ ! -e "$SL" ]'
+echo "{\"claude3\": $(( $(date +%s) - 120 ))}" >"$STATE_DIR/p0-standby-seen.json"; STARVE_MIN=1 two
+chk "R12 standby for STARVE_MIN: one alert" '[ "$(grep -c "workers idle in p0-standby" "$SL")" = 1 ]'
+STARVE_MIN=1 two
+chk "R13 not repeated" '[ "$(wc -l <"$SL")" = 1 ]'
+pclean; rm -f "$P0F"
+
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

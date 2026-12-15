@@ -109,7 +109,12 @@ exits quietly, flock):
    titles dropped, STOP-ALL/limits/room as for a start, local workers
    only, ROUTE_P0_SPLIT=off turns it off. A run of an ended P0 is
    stopped; --stop-all stops split runs too.
-   #467 "P0 pending": card N is on the board, but neither it nor an
+   #597: P0 over: every p0-of-N card is in Verify/Done (none Queued or
+   Now), at least one exists, no route row of a P0 card is running or in
+   review -> no stops, normal routing, one secretary p0 alert per P0
+   (STATE/P0-alert). A worker in p0-standby for STARVE_MIN minutes raises
+   the same alert (once per P0).
+  #467 "P0 pending": card N is on the board, but neither it nor an
    open p0-of-N card has worker-ok -> none of the above (no stops,
    normal routing), one line "P0 #N waits for worker-ok" per tick,
    the stale check still runs, the file STATE/P0-pending exists (the
@@ -466,6 +471,74 @@ def p0_pending(cards, p0):
         return False
     return not any(p0_card(x, p0) and LABEL in x.get("labels", [])
                    and x.get("state", "OPEN") == "OPEN" for x in cards)
+
+
+def p0_over(cards, p0, busy):
+    """#597: every p0-of-N sub-card is out of Queued/Now (Verify/Done), at
+    least one exists, and no route row of a P0 card is running or in
+    review (busy = set of card numbers). Then P0 is over for routing; the
+    close-out is the manager's. Sub-cards on the board only: a P0 with
+    none is not over (the plan has not been split yet)."""
+    subs = [x for x in cards if x["number"] != p0["card"] and p0_card(x, p0)
+            and x.get("state", "OPEN") == "OPEN"]
+    if not subs or any(x.get("status") in ("Queued", "Now") for x in subs):
+        return False
+    return not any(x["number"] in busy for x in cards if p0_card(x, p0))
+
+
+def p0_alert(p0, why, text, dry):
+    """#597: one secretary p0 alert per P0 (card + when), whatever the
+    reason; STATE/P0-alert holds the key once the item is queued, so a
+    failed queue is retried next tick. Not written on dry."""
+    n = p0["card"]
+    key = f"{n} {p0.get('when', '')}"
+    mark = os.path.join(p0_dir(), "P0-alert")
+    try:
+        with open(mark) as f:
+            if f.read().strip() == key:
+                return
+    except OSError:
+        pass
+    print(f"P0 #{n}: {why} -> alert")
+    if dry:
+        return
+    sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
+    try:
+        run(sec, "add-local", "p0", f"P0 #{n}: {why}; close-out due", text)
+    except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+        print(f"P0 #{n}: alert not queued ({e}); retry next tick")
+        return
+    with open(mark + ".tmp", "w") as f:
+        f.write(key + "\n")
+    os.replace(mark + ".tmp", mark)
+
+
+def p0_standby_check(verdict, p0, now, dry):
+    """#597: a worker in p0-standby for STARVE_MIN minutes with no P0 card
+    to start raises the P0 alert (the no-cards clock of starved() skips
+    p0-standby, #555). First-seen times: STATE/p0-standby-seen.json."""
+    sp = os.path.join(env("STATE_DIR", STATE), "p0-standby-seen.json")
+    try:
+        with open(sp, encoding="utf-8") as f:
+            seen = {str(k): int(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError, AttributeError):
+        seen = {}
+    gap = 60 * int(env("STARVE_MIN", "5"))
+    cur = {w: seen.get(w, now) for w in sorted(verdict)
+           if p0 and (verdict[w] or {}).get("state") == "p0-standby"}
+    if not dry and cur != seen:
+        try:
+            with open(sp + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(cur, f)
+            os.replace(sp + ".tmp", sp)
+        except OSError as e:
+            print(f"p0-standby-seen not written: {e}")
+    late = [w for w, t in cur.items() if now - t >= gap]
+    if late:
+        p0_alert(p0, f"workers idle in p0-standby for {gap // 60}+ min",
+                 f"{', '.join(late)} wait in p0-standby with no P0 card to start "
+                 f"(P0 #{p0['card']}). Close the P0 (remove STATE/P0) or add "
+                 f"startable p0-of-{p0['card']} cards (#597).", dry)
 
 
 def p0_mark(p0, pending, dry):
@@ -2092,6 +2165,17 @@ def main(a):
         step("p0_mark", p0_mark, p0, wait, dry)
         if wait:
             p0 = None
+        elif p0:  # #597: all sub-cards done -> P0 over for routing, one alert
+            ok_b, busy = step("p0_busy", lambda: {c for (c,) in r.c.execute(
+                "SELECT card FROM routes WHERE state IN ('running','review')")})
+            if ok_b and p0_over(cards, p0, busy):
+                print(f"P0 #{p0['card']}: all sub-cards done; routing normally")
+                step("p0_alert", p0_alert, p0, "all sub-cards done",
+                     f"Every p0-of-{p0['card']} card is in Verify or Done and no P0 "
+                     f"PR is open. Workers take normal cards now (#597). Close out "
+                     f"P0 #{p0['card']}: verify, then remove STATE/P0.", dry)
+                p0 = None
+                r.p0 = None
         step("notice_sweep", r.notice_sweep, cards, p0)  # #554
         if p0:
             step("p0_pass", r.p0_pass, cards, p0, int(time.time()))
@@ -2112,6 +2196,8 @@ def main(a):
         if assigned:
             step("split_start", r.split_start, cards, p0, int(time.time()))
     star = []
+    if assigned and p0:  # #597
+        step("p0_standby", p0_standby_check, r.verdict, p0, int(time.time()), dry)
     if assigned:  # verdicts are fresh only after a full assign
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []
