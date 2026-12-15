@@ -36,7 +36,12 @@ SECRETS = [
     ("Slack token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
 ]
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
-EMAIL_OK = re.compile(r"(@example\.(com|org|net)$|noreply|^user@[A-Za-z0-9]+\.service$)", re.I)  # last: systemd unit
+# Reserved names that never reach a real mailbox: RFC 2606 sec. 2 (TLDs .test, .example,
+# .invalid, .localhost) and sec. 3 (example.com/.net/.org), plus subdomains of them
+# (RFC 6761 sec. 6.5 for example.*). https://www.rfc-editor.org/rfc/rfc2606
+# Anchored at the end, so example.com.evil.io and notexample.com still fail.
+RESERVED = r"@(?:[A-Za-z0-9-]+\.)*(?:example\.(?:com|org|net)|[A-Za-z0-9-]+\.(?:test|example|invalid|localhost))$"
+EMAIL_OK = re.compile(rf"({RESERVED}|noreply|^user@[A-Za-z0-9]+\.service$)", re.I)  # last: systemd unit
 IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 IP_OK = [ipaddress.ip_network(n) for n in (
     "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24",  # documentation (RFC 5737)
