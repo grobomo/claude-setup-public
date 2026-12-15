@@ -202,6 +202,8 @@ rm -f "$RD"/*
 # the merge itself
 reset; echo 1 >"$T/merge.rc"; go 12
 t "merge refused (new push): exit 2" '[ $rc = 2 ] && grep -q "^not merged" <<<"$out"'
+reset; w2; rm -f "$RD"/*; printf 'secret @ in a fix\n' >"$RD/pr-12-${H:0:12}.refused"; go --owner claude7 --saved-review 12
+t "#569 saved missing + .refused: reason named" '[ $rc = 2 ] && ! merged && grep -q "auto-review refused: secret @ in a fix" <<<"$out"'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

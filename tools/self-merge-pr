@@ -151,7 +151,14 @@ def gate_saved_review(n, head):
         with open(p, encoding="utf-8") as f:
             first = f.readline().strip()
     except OSError:
-        raise Stop(2, "no saved review of the head commit yet")
+        why = ""
+        try:  # #569: review-worker-pr keeps why it refused
+            with open(p[:-3] + ".refused", encoding="utf-8") as f:
+                why = re.sub(r"[^ -~]", "?", f.readline().strip())[:200]
+        except OSError:
+            pass
+        raise Stop(2, "no saved review of the head commit yet"
+                   + (f" (auto-review refused: {why})" if why else ""))
     m = re.fullmatch(SAVED_RX, first)
     if not m or m.group(2) != n or m.group(3) != head[:7]:
         raise Stop(2, "saved review is unreadable or of another PR or head")
