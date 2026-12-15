@@ -45,6 +45,7 @@ How the setup works today, in five points:
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
+- [Router asks for another worker account (#662)](howto/propose-add-worker.md)
 - [Glossary: names and levels L1-L4](glossary.md)
 - [TODO: moved to the project board](todo.md)
 - [Ideas and future projects](ideas.md)

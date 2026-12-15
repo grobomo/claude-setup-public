@@ -107,6 +107,18 @@ def admit(meminfo, psi, oom_deltas, workers, now, cfg):
     return True, f"ok: ram {free} MB >= {est}, running {running} < {limit}"
 
 
+def held_by(allow, running, queued, accounts):
+    """#662: why a waiting card did not start, for propose-add-worker.
+    "no-account": RAM would admit one more but every worker account
+    already runs one (only a new account helps). "gate": a card waits,
+    an account is free, and admission said no. "": nothing waits."""
+    if queued <= running:
+        return ""
+    if running >= accounts:
+        return "no-account" if allow else "gate"
+    return "" if allow else "gate"
+
+
 def p95(samples):
     s = sorted(samples)
     return s[min(len(s) - 1, int(len(s) * 0.95))] if s else None
@@ -209,6 +221,10 @@ def shadow_tick(now, running, queued, env, root=None):
     row = {"kind": "admission-shadow", "time": now, "allow": allow, "reason": reason,
            "running": len(running), "queued": queued, "static_allow": len(running) < STATIC,
            "mode": mode, "warn": warn}
+    accounts = env.get("accounts")
+    if accounts is not None:  # #662: RAM says yes, work waits, but every account is busy
+        row["accounts"] = accounts
+        row["held"] = held_by(allow, len(running), queued, accounts)
     if reason.startswith("failsafe") and not state.get("warned"):
         print(f"router: admission control fail-safe, static {STATIC} ({reason})")
         state["warned"] = True

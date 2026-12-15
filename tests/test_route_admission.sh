@@ -152,5 +152,13 @@ chk("B8 history not writable: no exception", True)
 fake(); env3 = dict(env, ROUTE_MAX_RUNNING="2")
 r7 = ra.shadow_tick(NOW + 8000, [], 3, env3, cg)
 chk("B9 pinned mode logged", r7["mode"] == 2, r7)
+fake(); env4 = dict(env, accounts=1)
+r8 = ra.shadow_tick(NOW + 9000, [("nobody-x", NOW - 999)], 3, env4, cg)
+chk("B10 all accounts busy, RAM ok, card waits: held no-account (#662)",
+    r8["allow"] and r8["held"] == "no-account" and r8["accounts"] == 1, r8)
+r9 = ra.shadow_tick(NOW + 9100, [("nobody-x", NOW - 999)], 3, dict(env, accounts=2), cg)
+chk("B11 a free account: not held (#662)", r9["held"] == "", r9)
+r10 = ra.shadow_tick(NOW + 9200, [], 3, env, cg)
+chk("B12 caller gave no accounts: no held field (#662)", "held" not in r10, r10)
 print(f"passed {P}, failed {F}"); sys.exit(1 if F else 0)
 PY
