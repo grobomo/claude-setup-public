@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """check-office: watch every Claude, log what is wrong (#332).
 
-Plan: wiki/plans/office-watchdog.md (step 1: dry mode). It only
-CHECKS and LOGS. It never types into tmux, starts anything, or
-posts; escalation is a later step. Run it from its own timer.
+Plan: wiki/plans/office-watchdog.md (steps 1 and 4). It CHECKS
+and LOGS; escalation (below) sends only with WATCHDOG_ESCALATE=1.
+It never types into tmux or starts anything. Run it from its own
+timer.
 
 Checks (key -> message):
   manager:abandoned    ALERT-claude-work exists (restarts given up)
@@ -29,8 +30,25 @@ While STOP-ALL is set (the stop is on purpose) only one check runs:
 Leaders come from stop-all-claude's own leaders() (env PROC).
 
 Each key has a streak (consecutive runs seen); level 1 = first
-sighting, 2 = second in a row, 3 = third or more. Levels are only
-logged now. A key that clears logs "fixed".
+sighting, 2 = second in a row, 3 = third or more. A key that
+clears logs "fixed" only (no message).
+
+Escalation (#478, plan Design 6), OFF unless WATCHDOG_ESCALATE=1;
+off = one "would_escalate" log line per action, nothing sent:
+  level 1             log only
+  level 2             "item": secretary add-local alert (to the
+                      manager); skipped while the manager is down
+                      (manager:down/abandoned/noresponse), which
+                      goes straight to "comment"
+  level 3, manager down, or a relay:* key
+                      "comment": secretary say on the worker's
+                      card (#N in the key), else #262
+  relay down (any relay:* key): "alert" instead of "comment":
+                      STATE_DIR/ALERT-watchdog (session facts)
+Caps (watchdog-state.json): comment/alert once per key per 6 h;
+3 comments per day (local date) overall. A failed send is logged
+"escalate_failed" and not counted. SECRETARY_CMD (default
+tools/secretary) is the only way out; never raw gh.
 
 Files (STATE_DIR, default ~/.local/state/claude-setup):
   watchdog.log         JSON lines: seen / fixed events
@@ -356,6 +374,84 @@ def event(now, **kw):
         pass
 
 
+MGR_DOWN = ("manager:down", "manager:abandoned", "manager:noresponse")
+HOME_CARD = 262  # cards with no worker card (#262: the watchdog card)
+KEY_GAP = 6 * 3600
+DAY_MAX = 3
+SPEAKER = "L4 watchdog"
+
+
+def action(k, n, problems):
+    """None, "item", "comment" or "alert" for key k at streak n."""
+    if n < 2:
+        return None
+    relay = any(x.startswith("relay:") for x in problems)
+    down = any(x in problems for x in MGR_DOWN)
+    if n == 2 and not down and not k.startswith("relay:"):
+        return "item"
+    return "alert" if relay else "comment"
+
+
+def card_of(k):
+    m = re.search(r"#(\d+)", k) if k.startswith("worker:") else None
+    return int(m.group(1)) if m else HOME_CARD
+
+
+def send(args):
+    """(rc, short output) of SECRETARY_CMD ARGS; rc 127 if it cannot run."""
+    cmd = env("SECRETARY_CMD", shlex.quote(os.path.join(HERE, "..", "..", "..", "tools", "secretary")))
+    try:
+        r = subprocess.run(shlex.split(cmd) + args, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, type(e).__name__
+    return r.returncode, (r.stderr or r.stdout).strip()[-200:]
+
+
+def escalate(now, problems, streaks, caps):
+    """Run the ladder; return the new caps {"sent": {key: t}, "day": {...}}."""
+    on = env("WATCHDOG_ESCALATE", "") == "1"
+    sent = {k: t for k, t in caps.get("sent", {}).items()
+            if isinstance(t, int) and 0 <= now - t < KEY_GAP}  # future t = clock jump: drop
+    today = time.strftime("%Y-%m-%d", time.localtime(now))
+    day = caps.get("day", {})
+    day = day if isinstance(day, dict) and day.get("date") == today else {"date": today, "n": 0}
+    for k in sorted(problems):
+        n = streaks[k]["n"]
+        a = action(k, n, problems)
+        if a is None:
+            continue
+        card = card_of(k) if a == "comment" else None
+        if a != "item" and k in sent:
+            event(now, event="capped", key=k, action=a, why="key 6h")
+            continue
+        if a == "comment" and int(day.get("n", 0)) >= DAY_MAX:
+            event(now, event="capped", key=k, action=a, why="day")
+            continue
+        text = f"Office watchdog: {problems[k]} (key {k}, seen {n} runs in a row)."
+        if not on:
+            event(now, event="would_escalate", key=k, action=a, card=card)
+            rc = 0
+        elif a == "item":
+            rc, out = send(["add-local", "alert", f"watchdog: {k}"[:200], text])
+        elif a == "comment":
+            rc, out = send(["say", "--no-ask", "--as", SPEAKER, f"#{card}", text])
+        else:
+            try:
+                with open(os.path.join(state_dir(), "ALERT-watchdog"), "a") as f:
+                    f.write(text + "\n")
+                rc, out = 0, ""
+            except OSError as e:
+                rc, out = 1, type(e).__name__
+        if on:
+            event(now, event="escalated" if rc == 0 else "escalate_failed",
+                  key=k, action=a, card=card, **({} if rc == 0 else {"rc": rc, "out": out}))
+        if rc == 0 and a != "item":
+            sent[k] = now
+            if a == "comment":
+                day["n"] = int(day.get("n", 0)) + 1
+    return {"sent": sent, "day": day}
+
+
 def run(now):
     sd = state_dir()
     if os.path.exists(os.path.join(sd, "STOP-ALL")):
@@ -381,7 +477,8 @@ def run(now):
     for k in old:
         if k not in problems:
             event(now, event="fixed", key=k)
-    save(sp, {"streaks": streaks, "remote_alarm": alarms})
+    caps = escalate(now, problems, streaks, st0.get("caps", {}) if isinstance(st0.get("caps"), dict) else {})
+    save(sp, {"streaks": streaks, "remote_alarm": alarms, "caps": caps})
     save(os.path.join(sd, "watchdog.json"),
          {"time": now, "problems": {k: {"msg": m, "level": min(streaks[k]["n"], 3)}
                                     for k, m in problems.items()}})

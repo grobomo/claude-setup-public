@@ -3,8 +3,9 @@
 Checks every Claude (manager and workers) and logs what is
 wrong. Plan: [wiki/plans/office-watchdog.md](../../../wiki/plans/office-watchdog.md).
 
-**State: step 1, dry mode.** It only checks and logs. It does not
-type into tmux, start anything or post. No timer yet: run it by
+**State: steps 1 and 4.** It checks and logs; escalation is
+built but OFF by default (below). It never types into tmux or
+starts anything. No timer yet: run it by
 hand.
 
 ## First run
@@ -39,12 +40,32 @@ everything else is silent; only `stopall:unfinished` runs:
 leader (found by stop-all-claude's own `leaders()`) or the
 manager lock is still there. Both use the same streaks and log.
 
+## Escalation (#478, OFF by default)
+
+Plan Design 6. Unless `WATCHDOG_ESCALATE=1`, it only logs a
+`would_escalate` line per action and sends nothing; turn it on
+after the plan's dry day (step 2) has been read.
+
+- level 1 (first run seen): log only
+- level 2: a secretary item to the manager
+  (`add-local alert`); when the manager is down it comments
+  instead
+- level 3, manager down, or a `relay:*` key: one comment on the
+  worker's card (`#N` in the key), else #262, through the
+  secretary outbox (`say --as "L4 watchdog"`)
+- relay down: `ALERT-watchdog` in the state dir instead (session
+  facts shows it)
+
+Caps: one comment per key per 6 h, 3 per day. A clear logs
+`fixed` only. Sends go through `SECRETARY_CMD` (default
+`tools/secretary`), never raw `gh`.
+
 ## Test
 
     cd modules/claude/office-watchdog
     bash tests/test_check_office.sh
 
-## Not built yet (plan steps 3 to 5)
+## Not built yet (plan steps 2, 3 and 5)
 
-Timer and install, the wake-script age check, escalation (secretary
-item, card comment, caps), the daily score.
+The dry day, timer and install, the wake-script age check, the
+daily score.
