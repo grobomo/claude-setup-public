@@ -73,6 +73,7 @@ How the setup works today, in five points:
 - [Log a server change (changelog repo, one file per row)](howto/log-server-changes.md) (#294)
 - [Apply queued fleet requests with one run](howto/apply-pending-approvals.md) (#453)
 - [gsu approval queue: one plan for all cards](howto/approval-queue-gsu.md) (#454)
+- [Log in a remote worker (VPS2)](howto/login-remote-worker.md) (#468), [gsu plan for claude5](howto/gsu-login-vps2-claude5.plan.md)
 - [Approval queue: one yes for many cards](howto/approval-queue.md) (#459)
 
 Decisions
@@ -270,7 +271,7 @@ Plans
 - [Workers do all the work (#275)](plans/workers-do-all-work.md) -- reviewed, building
 - [gsu per worker: design (#291)](plans/gsu-per-worker.md) -- design (step 5a), install steps (5c, #293)
 - [Second-family plan reviewer (#259)](plans/second-family-reviewer.md) -- research done, waits on user
-- [Two workers on VPS2 (#319)](plans/vps2-workers.md) -- reviewed, building step 1
+- [Two workers on VPS2 (#319)](plans/vps2-workers.md) -- reviewed, steps 1-3 done, steps 4-5 tooling done (#468)
 - [Office watchdog (#332)](plans/office-watchdog.md) -- reviewed; step 1 (dry-mode checker) built, [module](../modules/claude/office-watchdog/README.md)
 - [Sudo plan: install fixed audit (#279)](plans/279-sudo-audit-install-plan.md) -- written, not run
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)

@@ -88,6 +88,19 @@
     mode: "0755"
   loop: [worker-ctl, worker-launch]
 
+# Login helpers for the worker accounts (#468). Same bytes as
+# modules/claude/second-claude-user; root-owned so a worker cannot
+# edit the script that handles its own token. tools/login-remote-worker
+# runs them as the worker, over ssh -t, with a hidden prompt.
+- name: Worker login scripts, root-owned
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../../claude/second-claude-user/{{ item }}"
+    dest: "{{ vps_worker_libexec }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [login-claude-with-setup-token.sh, login-github-with-token.sh]
+
 - name: Allow-list dir
   ansible.builtin.file:
     path: "{{ vps_worker_allow_file | dirname }}"

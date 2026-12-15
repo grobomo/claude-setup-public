@@ -3,14 +3,16 @@
 # container (CI: almalinux:10, debian:12): it adds users, a
 # sudoers file and packages. Needs ansible-core and sudo (visudo).
 # No systemd in the container: loginctl/systemctl are fakes.
-# Deploys modules/remote-workers/worker-ctl and worker-launch, so
-# CI job selection (tools/select-ci-jobs) reruns this on changes there.
+# Deploys modules/remote-workers/worker-ctl and worker-launch and the
+# two login scripts of modules/claude/second-claude-user, so CI job
+# selection (tools/select-ci-jobs) reruns this on changes there.
 # shellcheck disable=SC2016,SC2034
 if [ "$(id -u)" != 0 ] || { [ ! -f /.dockerenv ] && [ ! -f /run/.containerenv ]; }; then
   echo "run as root in a container"; exit 2
 fi
 HERE=$(cd "$(dirname "$0")/.." && pwd); ROLES=$HERE/roles
 RW=$(cd "$HERE/../remote-workers" && pwd)
+SC=$(cd "$HERE/../claude/second-claude-user" && pwd)
 T=$(mktemp -d); cd "$T" || exit 2
 pass=0; fail=0
 # same FILE1 FILE2: identical bytes (no cmp in slim images)
@@ -59,6 +61,7 @@ check "4 ctl: own group only, locked" '[ "$(id -nG ctl)" = ctl ] && passwd -S ct
 check "5 linger on" '[ -e /var/lib/systemd/linger/wk1 ]'
 check "6 packages" 'command -v git >/dev/null && command -v tmux >/dev/null && command -v setfacl >/dev/null'
 check "7 scripts: root 755, repo bytes" '[ "$(stat -c %a:%U $LX/worker-ctl)" = 755:root ] && same $LX/worker-ctl $RW/worker-ctl && same $LX/worker-launch $RW/worker-launch'
+check "7b login scripts: root 755, repo bytes" '[ "$(stat -c %a:%U $LX/login-github-with-token.sh)" = 755:root ] && same $LX/login-github-with-token.sh $SC/login-github-with-token.sh && same $LX/login-claude-with-setup-token.sh $SC/login-claude-with-setup-token.sh'
 check "8 allow-list = workers" '[ "$(cat /etc/claude-setup/workers.allow)" = wk1 ] && [ "$(stat -c %a:%U /etc/claude-setup/workers.allow)" = 644:root ]'
 check "9 sudoers: one rule, 440, valid" '[ "$(cat /etc/sudoers.d/worker-ctl)" = "ctl ALL=(wk1) NOPASSWD: $LX/worker-launch" ] && [ "$(stat -c %a /etc/sudoers.d/worker-ctl)" = 440 ] && visudo -cf /etc/sudoers.d/worker-ctl >/dev/null'
 S=/etc/systemd/system/user-$(id -u wk1).slice.d/50-claude-worker.conf
@@ -69,9 +72,9 @@ run -e "$W" -e vps_worker_ctl_pubkey_file="$T/key.pub"
 check "12 second run: nothing changed" '[ $rc -eq 0 ] && echo "$out" | grep -qE "changed=0 .*failed=0"'
 
 usermod -aG wheel wk1; echo "ssh-rsa AAAAextra intruder" >> $AK
-echo root >> /etc/claude-setup/workers.allow; echo x >> $LX/worker-ctl
+echo root >> /etc/claude-setup/workers.allow; echo x >> $LX/worker-ctl; echo x >> $LX/login-github-with-token.sh
 run -e "$W" -e vps_worker_ctl_pubkey_file="$T/key.pub"
-check "13 drift fixed: wheel, key, allow, script" '[ $rc -eq 0 ] && ! id -nG wk1 | grep -qw wheel && ! grep -q intruder $AK && [ "$(cat /etc/claude-setup/workers.allow)" = wk1 ] && same $LX/worker-ctl $RW/worker-ctl'
+check "13 drift fixed: wheel, key, allow, script" '[ $rc -eq 0 ] && ! id -nG wk1 | grep -qw wheel && ! grep -q intruder $AK && [ "$(cat /etc/claude-setup/workers.allow)" = wk1 ] && same $LX/worker-ctl $RW/worker-ctl && same $LX/login-github-with-token.sh $SC/login-github-with-token.sh'
 
 run -e '{"vps_remote_workers":["wk1","wk2"]}' -e vps_worker_ctl_pubkey_file="$T/key.pub"
 check "14 two workers: one sudoers rule" '[ $rc -eq 0 ] && grep -q "^ctl ALL=(wk1,wk2) NOPASSWD:" /etc/sudoers.d/worker-ctl'
