@@ -52,7 +52,7 @@ Reddit could not be checked: no access from workers. Queries
 are in the PR body (broker); add its summary here when posted.
 - Fedora devel thread (2020): PSI killing is weak without swap;
   earlyoom can be tuned for both cases.
-  [thread](https://lists.fedorahosted.org/archives/list/devel@lists.fedoraproject.org/message/VYGWLF7XSVUMQOZAVJKPLZCEYNZNBBIQ/)
+  [thread](https://lists.fedorahosted.org/archives/list/devel%40lists.fedoraproject.org/message/VYGWLF7XSVUMQOZAVJKPLZCEYNZNBBIQ/)
 - A desktop write-up: earlyoom reacts sooner than oomd under
   swap thrash (one anecdote, swap-heavy desktop).
   [gist](https://gist.github.com/davidar/243ca325716c4cca0baf14a7b3069857)
