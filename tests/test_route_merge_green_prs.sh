@@ -26,7 +26,7 @@ cat >"$T/bin/gh" <<EOF
 echo "\$*" >>"$T/gh.log"
 case "\$1 \$2" in
   "pr list") cat "$T/list.json" ;;
-  "pr view") cat "$T/view.json" ;;
+  "pr view") case "\$*" in *"json body") cat "$T/body.json" ;; *) cat "$T/view.json" ;; esac ;;
   "pr checks") cat "$T/checks.json" ;;
   "api --paginate") cat "$T/files.json" ;;
   "pr merge") exit 0 ;;
@@ -34,7 +34,12 @@ case "\$1 \$2" in
 esac
 EOF
 printf '#!/bin/sh\necho "$*" >>"%s/say.log"\nexit "${SAY_RC:-0}"\n' "$T" >"$T/bin/secretary"
-printf '#!/bin/sh\necho "$*" >>"%s/board.log"\n' "$T" >"$T/bin/board"
+cat >"$T/bin/board" <<EOF
+#!/bin/sh
+echo "\$*" >>"$T/board.log"
+[ "\$3" = --test ] && cp "\$4" "$T/steps.txt"
+exit 0
+EOF
 chmod +x "$T/bin/"* "$T/tools/"*
 export PATH=$T/bin:$PATH REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
 export SECRETARY=$T/bin/secretary BOARD=$T/bin/board
@@ -47,7 +52,7 @@ pr() {
 }
 review() { printf '[auto-review] %s (PR 12, head %s)\n' "$1" "${HD:0:7}" >"$T/rv/pr-12-${HD:0:12}.md"; }
 reset() {
-  rm -f "$T"/*.log "$T/review.ran" "$T/rv/"* "$T/st/"*
+  rm -f "$T"/*.log "$T/review.ran" "$T/body.json" "$T/steps.txt" "$T/rv/"* "$T/st/"*
   HD=$H; pr
   echo '[{"name":"tests","bucket":"pass"}]' >"$T/checks.json"
   echo '[[{"filename":"tools/new-tool"}]]' >"$T/files.json"
@@ -60,9 +65,20 @@ says() { [ "$( { wc -l <"$T/say.log"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
 reset; go
 t "green: exit 0, merged" '[ $rc = 0 ] && merged'
 t "green: squash, head pinned" 'grep -qx "pr merge 12 -R o/p --squash --match-head-commit $H" "$T/gh.log"'
-t "green: board verify card" 'grep -qx "verify 324 --no-test router: merged PR" "$T/board.log"'
+t "green, no body: still verify, --no-test" 'grep -q "^verify 324 --no-test " "$T/board.log"'
+t "green, no body: secretary alert queued" 'grep -q "^add-local alert #324 merged, needs test steps " "$T/say.log"'
 t "green: plain log line" 'grep -q "merge-sweep: PR 12 (#324, claude3): all gates passed, merged" <<<"$out"'
-t "green: no review run, no comment" '[ ! -e "$T/review.ran" ] && says 0'
+t "green: no review run, no comment" '[ ! -e "$T/review.ran" ] && ! grep -q "^say " "$T/say.log"'
+
+# #451: PR body with a How to test section -> board verify --test
+reset
+echo '{"body":"## Plan\nx\n\n## How to test\n\nRun:\n  tools/foo\n\n### Detail\nsee out\n\n## Diff\nstat"}' >"$T/body.json"
+go
+t "body section: verify --test, no --no-test" 'grep -q "^verify 324 --test " "$T/board.log" && ! grep -q -- --no-test "$T/board.log"'
+t "body section: steps are the section only" 'grep -q "tools/foo" "$T/steps.txt" && grep -q "### Detail" "$T/steps.txt" && ! grep -q "stat" "$T/steps.txt" && ! grep -q "Plan" "$T/steps.txt"'
+t "body section: no alert" '! grep -q add-local "$T/say.log" 2>/dev/null'
+reset; echo '{"body":"## How to test\n\n"}' >"$T/body.json"; go
+t "empty section counts as missing" 'grep -q "^verify 324 --no-test " "$T/board.log" && grep -q add-local "$T/say.log"'
 
 reset; go --dry-run
 t "dry run: no merge, no verify" '[ $rc = 0 ] && ! merged && [ ! -e "$T/board.log" ] && grep -q "would merge" <<<"$out"'
