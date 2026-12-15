@@ -732,6 +732,16 @@ check "CA3 slots without runs say nothing; page 0 has no earlier link (#237)" 'o
 check "CA4 later page shifts one window; earlier + now links (#237)" 'out=$(sc 24h 1); [[ "$out" == "<p>Tue 13 Jan 13:00 - Wed 14 Jan 13:00."* && "$out" == *"<h2>Tue 14:00</h2><ul class=\"sj\"><li><b>min</b> x60</li><li><b>hr</b> 14:00</li><li><b>odd</b> x30</li></ul>"* && "$out" == *"p=0\">now</a>"* ]]'
 check "CA5 year view: 12 month slots, 1-min job counted per month (#237)" 'out=$(sc year 0); [ "$(grep -o "<h2>" <<<"$out" | wc -l)" = 12 ] && [[ "$out" == *"<h2>Feb 1970</h2><ul class=\"sj\"><li><b>min</b> x40320</li><li><b>hr</b> x672</li><li><b>odd</b> x20160</li></ul>"* ]]'
 check "CA6 page: default 1h, tabs, bad v/p fall back (#237)" 'grep -q "<a href=\"schedule?v=1h\" aria-current=\"page\">1h</a>" "$T/sched_cal" && P=$(curl -s "$U/schedule?v=%3Cx&p=-1"); [[ "$P" == *"aria-current=\"page\">1h<"* && "$P" != *"<x"* ]] && grep -q "aria-current=\"page\">list<" "$T/sched"'
+# #237 step 1: expanded runs. Runs 1000080..1000800 skip minutes: the list
+# is exact, the old next+period projection is not. Past 1004000 it projects.
+sr() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
+import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
+r=[1000020,1000080,1000800,1003600,1004500]
+j=dict(job='exact',scope='user',secs=60,next=1000020*10**6,failed=False,runs=r,complete_until=1004000,approx=False,jitter=0)
+print(m.sched_hits(j,1000000,1000200), m.sched_hits(j,1000000,1005000), m.sched_hits(j,1000100,1000200))
+print(m.sched_calendar({'jobs':[dict(j,approx=True)]}, '5m', 0, 1000000))" "$S" 2>&1; }
+check "CA7 expanded runs: counted from the list, tail projected past complete_until (#237)" 'out=$(sr); [[ "$out" == "(2, 1000020) (20, 1000020) (0, 0)"* ]] || { echo "$out"; false; }'
+check "CA8 drifting jobs get a ~ text cue; runs from the list (#237)" 'out=$(sr); [[ "$out" == *"<li><b>exact</b> 13:47 ~</li>"* && "$out" == *"<h2>13:49</h2><p class=\"none\">nothing</p>"* ]]'
 check "SC6 ? menu has Schedule, not on its own page (#193)" 'curl -s $U/help.js | grep -q "sc=mk(\"button\",\"hsched\");.*<span>Schedule</span>" && curl -s $U/help.js | grep -q "if(!B.classList.contains(\"sched\"))menu.appendChild(sc)"'
 check "SC7 ? menu has Activity log + live view, not on own page (#241)" 'curl -s $U/help.js | grep -q "ac=mk(\"button\",\"hact\"),lv=mk(\"button\",\"hlive\")" && curl -s $U/help.js | grep -q "if(!/\\\\/activity\$/.test(LP))menu.appendChild(ac);if(!/\\\\/live\$/.test(LP))menu.appendChild(lv)" && curl -s $U/help.js | grep -q "ac.onclick=function(){location.href=\"activity\"};lv.onclick=function(){location.href=\"live\"}"'
 # #132: what each Claude is doing, under the search bar

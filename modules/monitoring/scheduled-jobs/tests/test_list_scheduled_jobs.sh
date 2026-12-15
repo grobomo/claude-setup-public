@@ -114,6 +114,122 @@ check("bad args -> 2", run("--x")[0] == 2
 open(os.path.join(t, "fail"), "w").write("")
 rc, _, err = run()
 check("systemctl error -> 2", rc == 2 and "nope" in err)
+# #237 steps 0-1: raw specs and expanded run times.
+import calendar, datetime, shutil, zoneinfo
+HAVE = shutil.which("systemd-analyze") is not None
+B = calendar.timegm((2027, 3, 13, 12, 0, 0))  # day before spring DST
+B2 = calendar.timegm((2027, 11, 6, 12, 0, 0))  # before fall DST
+NEXT = B + 5000
+
+def tm(unit, cal=(), mono=(), extra=""):
+    l = [f"TimersCalendar={{ OnCalendar={c} ; next_elapse=x }}"
+         for c in cal]
+    l += [f"TimersMonotonic={{ {k}USec={v} ; next_elapse=1 }}"
+          for k, v in mono]
+    return f"Id={unit}.timer\n" + "\n".join(l) + "\n" + extra
+
+def fake_dir(name, user, system, show_user, show_sys=""):
+    d = os.path.join(t, name)
+    os.makedirs(d)
+    for n, v in (("user.json", json.dumps(user)),
+                 ("system.json", json.dumps(system)),
+                 ("show.user", show_user), ("show.system", show_sys)):
+        open(os.path.join(d, n), "w").write(v)
+    f = os.path.join(d, "systemctl")
+    open(f, "w").write(f"""#!/bin/sh
+s=system; [ "$1" = --user ] && {{ s=user; shift; }}
+case $1 in
+list-timers) cat {d}/$s.json ;;
+show) cat {d}/show.$s ;;
+esac
+""")
+    os.chmod(f, 0o755)
+    return f
+
+def tj(unit, nxt=NEXT):
+    return dict(unit=unit + ".timer", activates=unit + ".service",
+                last=0, next=nxt * 10**6 if nxt else 0)
+
+def jobs_from(f, *a, tz="America/Chicago"):
+    e = dict(os.environ, SYSTEMCTL=f, TZ=tz)
+    r = subprocess.run([sys.executable, "-I", S, "--json", *a],
+                       env=e, capture_output=True, text=True)
+    return r.returncode, (json.loads(r.stdout) if r.stdout else {}), r.stderr
+
+show = "\n".join([
+    tm("multi", ["Mon *-*-* 09:00:00", "*-*-* 18:30:00"],
+       extra="Persistent=yes\nAccuracyUSec=1min\nRandomizedDelayUSec=5min\n"),
+    tm("rep", [], [("OnUnitActive", "15min"), ("OnBoot", "2min")]),
+    tm("boot", [], [("OnBoot", "2min")]),
+    tm("idle", [], [("OnUnitActive", "1h")]),
+    tm("minute", ["*-*-* *:*:00"]),
+    tm("bad", ["not a date"]),
+    tm("x", ["*-*-* 00:00:00"]),
+]) + "\n"
+ux = [tj(u) for u in ("multi", "rep", "boot", "minute", "bad", "x")] + [tj("idle", 0)]
+f = fake_dir("f1", ux, [tj("x")],
+             show.replace("\n\n", "\n").replace("Id=", "\nId="),
+             tm("x", ["Sun *-*-* 00:00:00"]))
+rc, j, err = jobs_from(f, "--from", str(B))
+check("specs: rc 0", rc == 0)
+by = {(x["scope"], x["job"]): x for x in j["jobs"]}
+m = by[("user", "multi")]["specs"]
+check("specs: all OnCalendar lines, flags, jitter",
+      m["calendar"] == ["Mon *-*-* 09:00:00", "*-*-* 18:30:00"]
+      and m["persistent"] and m["random_sec"] == 300
+      and m["accuracy_sec"] == 60)
+r = by[("user", "rep")]["specs"]
+check("specs: monotonic kept raw", [(k["kind"], k["secs"]) for k in
+      r["monotonic"]] == [("OnUnitActiveSec", 900), ("OnBootSec", 120)])
+check("duplicate names: keyed by scope, own specs and runs",
+      by[("system", "x")]["specs"]["calendar"] == ["Sun *-*-* 00:00:00"]
+      and by[("user", "x")]["specs"]["calendar"] == ["*-*-* 00:00:00"]
+      and by[("system", "x")]["runs"] != by[("user", "x")]["runs"])
+if not HAVE:
+    print("skip real systemd-analyze tests (not installed)")
+else:
+    Z = zoneinfo.ZoneInfo("America/Chicago")
+    loc = lambda ts: datetime.datetime.fromtimestamp(ts, Z)
+    for base, day in ((B, "03-14"), (B2, "11-07")):
+        _, jj, _ = jobs_from(f, "--from", str(base))
+        u = [x for x in jj["jobs"] if x["scope"] == "user"
+             and x["job"] == "x"][0]
+        mid = all((loc(r).hour, loc(r).minute) == (0, 0)
+                  for r in u["runs"])
+        gap = [b - a for a, b in zip(u["runs"], u["runs"][1:])
+               if loc(a).strftime("%m-%d") == day]
+        check(f"DST {day}: every run at local 00:00, day is "
+              f"{gap[0] // 3600} h", mid and gap[0] in (82800, 90000)
+              and len(u["runs"]) > 390)
+    mu = by[("user", "multi")]
+    check("several OnCalendar lines: union, sorted, in order",
+          mu["runs"] == sorted(set(mu["runs"]))
+          and {(loc(r).hour, loc(r).minute) for r in mu["runs"]}
+          == {(9, 0), (18, 30)} and mu["runs"][0] > B)
+    check("Persistent: no extra catch-up run, flag kept",
+          mu["specs"]["persistent"] and mu["runs"][0] < B + 86400)
+    check("jitter: approx + jitter secs", mu["approx"] is True
+          and mu["jitter"] == 360)
+    check("exact calendar job is not approx",
+          by[("user", "x")]["approx"] is False)
+    mi = by[("user", "minute")]
+    check("1-min job capped, complete_until marks the cut",
+          len(mi["runs"]) == 2999 and
+          mi["runs"][-1] + 60 == mi["complete_until"])
+    check("bad calendar spec: no runs key, rc 0, logged",
+          "runs" not in by[("user", "bad")] and "bad" in err)
+check("monotonic: next + k*secs, approx",
+      by[("user", "rep")]["runs"][:3] == [NEXT, NEXT + 900, NEXT + 1800]
+      and by[("user", "rep")]["approx"] is True)
+check("once per boot: its next only, not approx",
+      by[("user", "boot")]["runs"] == [NEXT]
+      and by[("user", "boot")]["approx"] is False)
+check("no next run: empty runs",
+      by[("user", "idle")]["runs"] == [])
+for bad in ("-1", "abc", "99999999999", ""):
+    check(f"bad --from {bad!r} -> 2",
+          jobs_from(f, "--from", bad)[0] == 2)
+check("--from needs --json", run("--from", "5")[0] == 2)
 # #225: the schedule page shows Description= as the why line,
 # so every unit the repo writes needs a real one.
 top = os.path.join(d, "..", "..")
