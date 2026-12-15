@@ -28,7 +28,9 @@ Env: REPO, PENDING_HOURS (24), GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIK
      dispatch: L1_DISPATCH (0 = off), L1_DISPATCH_DAILY_MAX (30),
      ROUTE_OWNER (default: gh api user),
      L1_SET_PRIO (0 = only suggest a priority), SET_PRIO_BIN,
-     L1_ASK (0 = a user question gets plain triage, not the ask path).
+     L1_ASK (0 = a user question gets plain triage, not the ask path),
+     L1_COMMITS (0 = no recent commits in the input, #174),
+     L1_COMMITS_REPO (default PUBLIC_REPO in board.env; BOARD_CONFIG).
 Exit: 0 posted, 1 failed or refused (logged), 2 bad usage,
       3 skipped (daily cap, usage pause; dispatch: off, STOP-ALL),
       dispatch only: 4 already labelled or briefed, 5 gh error
@@ -83,7 +85,8 @@ PROMPT = (
     '"urgent": true|false, "answer": "text" or null}. '
     "urgent = something is broken or insecure right now. Give an answer "
     "only if the question is easy and the context fully supports it; "
-    "otherwise null. Answers: plain ASCII, at most 6 short lines, no "
+    "otherwise null. If a recent commit already fixed the issue, put its "
+    "short sha in the answer. Answers: plain ASCII, at most 6 short lines, no "
     "commands that change the system.")
 
 DISPATCH_PROMPT = (
@@ -171,6 +174,44 @@ def wiki_pages(words):
     return sorted(out)[:3]
 
 
+def commits_repo():
+    r = os.environ.get("L1_COMMITS_REPO")
+    if r:
+        return r
+    p = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def recent_commits():
+    """#174: last 40 commit subjects (short sha + first line) of the code
+    repo, from the API (the live tree is not a git checkout). Never stops
+    triage: any failure is logged and gives "". No model run is counted."""
+    if os.environ.get("L1_COMMITS", "1") == "0":
+        return ""
+    try:
+        cr = commits_repo()
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", cr or ""):
+            raise RuntimeError("no commits repo (L1_COMMITS_REPO or PUBLIC_REPO)")
+        out = gh_json(["api", f"repos/{cr}/commits?per_page=40"])
+        lines = []
+        for c in out[:40]:
+            subj = ((c.get("commit") or {}).get("message") or "").split("\n", 1)[0]
+            lines.append(f"{str(c.get('sha') or '')[:7]} {subj[:120]}")
+        return "\n".join(lines)
+    except (RuntimeError, ValueError, TypeError, AttributeError, OSError,
+            subprocess.SubprocessError) as e:
+        log({"mode": "commits", "model": False, "error": str(e)[:200]})
+        print(f"L2: no recent commits: {e}", file=sys.stderr)
+        return ""
+
+
 def build_input(rp, num):
     iss = gh_json(["issue", "view", str(num), "-R", rp, "--json", "title,body,comments,labels"])
     text = f"#{num} {iss.get('title', '')}\n\n{iss.get('body', '')}"
@@ -184,10 +225,13 @@ def build_input(rp, num):
     for p in wiki_pages(words):
         with open(p, encoding="utf-8") as f:
             pages += f"\n=== {os.path.relpath(p, WIKI)} ===\n" + f.read()[:6000]
-    flags = sorted(set(fw.scan(text) + fw.scan(titles) + fw.scan(pages)))
+    commits = recent_commits()
+    flags = sorted(set(fw.scan(text) + fw.scan(titles) + fw.scan(pages)
+                       + fw.scan(commits)))
     return flags, iss, (fw.wrap(text[:20000], f"issue #{num}") + "\n"
             + fw.wrap(titles, "open issue titles") + "\n"
-            + fw.wrap(pages or "(none)", "matching wiki pages"))
+            + fw.wrap(pages or "(none)", "matching wiki pages") + "\n"
+            + fw.wrap(commits or "(none)", "recent commits"))
 
 
 def user_question(iss):
