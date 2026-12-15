@@ -61,7 +61,7 @@ own() { git -C "$T/o.git" diff --name-only main claude3/520-top | tr '\n' ' '; }
 setup; go
 t "merged: exit 0, retargeted" '[ $rc = 0 ] && edited'
 t "merged: branch rebased (new tip)" '[ "$(tip)" != "$TH" ]'
-t "merged: diff vs main is only t.txt" '[ "$(own)" = "t.txt " ]'
+t "merged: diff is only t.txt" '[ "$(own)" = "t.txt " ]'
 t "merged: one own commit on main" '[ "$(git -C "$T/o.git" rev-list --count main..claude3/520-top)" = 1 ] && [ "$(git -C "$T/o.git" rev-parse claude3/520-top~1)" = "$(git -C "$T/o.git" rev-parse main)" ]'
 t "merged: # subject kept" '[ "$(git -C "$T/o.git" log -1 --format=%s claude3/520-top)" = "#520 top commit" ]'
 t "merged: plain line" 'grep -q "retarget: PR 20 (#520, claude3): base PR 10 merged; retargeted and rebased onto main" <<<"$out"'
@@ -77,8 +77,8 @@ go
 t "closed base: no second alert" '[ "$(wc -l <"$T/say.log")" = 1 ] && grep -q "already alerted" <<<"$out"'
 
 setup conflict; go
-t "conflict: retargeted, branch unchanged" 'edited && [ "$(tip)" = "$TH" ] && grep -q "rebase conflict, branch unchanged" <<<"$out"'
-t "conflict: worktree gone, no rebase left" '[ "$(git -C "$T/clone" worktree list | wc -l)" = 1 ]'
+t "conflict: retarget, branch same" 'edited && [ "$(tip)" = "$TH" ] && grep -q "rebase conflict, branch unchanged" <<<"$out"'
+t "conflict: worktree gone" '[ "$(git -C "$T/clone" worktree list | wc -l)" = 1 ]'
 
 setup
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE routes(card INTEGER UNIQUE, worker TEXT, started INTEGER, pid INTEGER, state TEXT, pr TEXT)"); c.execute("INSERT INTO routes VALUES(520,\"claude3\",0,1,\"running\",\"\")"); c.commit()' "$ROUTE_DB"
