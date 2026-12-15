@@ -90,6 +90,16 @@ out=$(curl -s $U/api/issue/8?show=7 | python3 -c "import json,sys; print(json.lo
 check "NO2 issue detail: same rule, second #8 is not Now, board Queued (#395)" '[ "$out" = "Queued" ]'
 out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i[\"w\"] for i in json.load(sys.stdin)))")
 check "WC1 Now card carries its worker (task line owner), others none (#265)" '[ "$out" = "4:cx,2:,1:" ]'
+# #463: the manager's task line names the worker's card too; the
+# manager's file is read first, the card must still be the worker's
+printf '{"name":"claude","time":%s,"text":"x"}' "$now" > "$SD/claude.json"
+printf '{"time":%s,"task":"#4 reading your comment"}' "$now" > "$SD/claude.task"
+out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i[\"w\"] for i in json.load(sys.stdin)))")
+check "WC1b manager and worker on one card -> worker color (#463)" '[ "$out" = "4:cx,2:,1:" ]'
+printf '{"time":%s,"task":"#2 reading"}' "$now" > "$SD/claude.task"
+out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i[\"w\"] for i in json.load(sys.stdin)))")
+check "WC1c manager alone on a card -> manager color (#463)" '[ "$out" = "4:cx,2:claude,1:" ]'
+rm -f "$SD/claude.json" "$SD/claude.task"
 printf '{"name":"cx","time":%s,"text":"x"}' $((now-901)) > "$SD/cx.json"
 out=$(sts)
 check "NO3 stale task line (901 s) -> no Now (#219)" '[ "$out" = "4Queued,2Waiting on user,1Queued" ]'
@@ -750,13 +760,23 @@ check "CS12 unknown card unchanged (#441)" '[ "$out" = "claude: #555 not on boar
 # #463: a worker (not the manager, CLAUDE_STATUS_NAME=claude) whose card left Now is idle
 printf '{"name":"claude3","time":%s,"text":"Opening the PR"}' "$now" > "$T/st/status/claude3.json"
 # shellcheck disable=SC2317  # called inside check strings
-w3() { printf '{"time":%s,"task":"%s"}' "$now" "$1" > "$T/st/status/claude3.task"; curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); b=[x for x in d['blocks'] if x['name']=='claude3'][0]; print(b['task'], '|', b['step'], '|', bool(b['idle']), '|', [x for x in d['lines'] if x.startswith('claude3')][0][:19])"; }
+w3() { printf '{"time":%s,"task":"%s"}' "$now" "$1" > "$T/st/status/claude3.task"; curl -s -o /dev/null $U/api/list; curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); b=[x for x in d['blocks'] if x['name']=='claude3'][0]; print(b['task'], '|', b['step'], '|', bool(b['idle']), '|', [x for x in d['lines'] if x.startswith('claude3')][0][:19])"; }
 out=$(w3 "#77 Opening the PR")
 check "CS13 worker card in Verify -> idle, no task (#463)" '[ "$out" = " |  | True | claude3: idle since" ]'
+echo "#1 [Now] old next" >> "$T/st/board-snapshot.txt"
+out=$(w3 "#1 Writing tests")
+check "CS14 worker card in Now, open issue -> shown (#463)" '[ "$out" = "#1 Writing tests | Opening the PR | False | claude3: #1 Writing" ]'
+sed -i '/^#1 \[Now\]/d' "$T/st/board-snapshot.txt"
 out=$(w3 "#9 Writing tests")
-check "CS14 worker card in Now -> shown (#463)" '[ "$out" = "#9 Writing tests | Opening the PR | False | claude3: #9 Writing" ]'
+check "CS14b worker card in Now but not an open issue (no Now card on the page) -> idle (#463)" '[ "$out" = " |  | True | claude3: idle since" ]'
 out=$(w3 "#555 not on board")
-check "CS15 worker card not on board -> shown (#463)" '[ "$out" = "#555 not on board | Opening the PR | False | claude3: #555 not o" ]'
+check "CS15 worker card not on board, not an open issue -> idle (#463)" '[ "$out" = " |  | True | claude3: idle since" ]'
+out=$(w3 "#3 fixing")
+check "CS15b worker task names a PR (no Now card) -> idle (#463)" '[ "$out" = " |  | True | claude3: idle since" ]'
+sed -i '/^#4 \[Next\]/d' "$T/st/board-snapshot.txt"
+out=$(w3 "#4 off the board")
+check "CS15c worker card off the board but an open issue -> shown (#463)" '[ "$out" = "#4 off the board | Opening the PR | False | claude3: #4 off the" ]'
+echo "#4 [Next] P0 next" >> "$T/st/board-snapshot.txt"
 out=$(tl "#77 check dry run")
 check "CS16 manager card in Verify still shown with (Verify) (#463, #441)" '[ "$out" = "claude: #77 (Verify): check dry run" ]'
 rm -f "$T/st/status/claude3."*
@@ -765,9 +785,11 @@ printf '{"time":%s,"task":"#138  Investigating SSH"}' "$now" > "$T/st/status/cla
 # #255: claude2 in two dirs (route-act in mine, its hook in its own) = one block
 mv "$T/st2/claude2.task" "$T/c2.task"
 printf '{"name":"claude2","time":%s,"text":"Working on the card"}' $((now-60)) > "$T/st/status/claude2.json"
-printf '{"time":%s,"task":"#227 claude2: working on the card"}' $((now-60)) > "$T/st/status/claude2.task"
+printf '{"time":%s,"task":"#1 claude2: working on the card"}' $((now-60)) > "$T/st/status/claude2.task"
+echo "#1 [Now] old next" >> "$T/st/board-snapshot.txt"  # #463: a worker card must be an open issue in Now
 printf '{"name":"claude2","time":%s,"text":"Editing %s"}' "$now" "$(printf 'x%.0s' $(seq 400))" > "$T/st2/claude2.json"
-check "CS6 one block per name: newest step, newest task, 300 chars (#255)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys; b=json.load(sys.stdin)[\"blocks\"]; print(len(b), [x[\"name\"] for x in b], b[1][\"task\"], len(b[1][\"step\"]), b[1][\"step\"][:7], b[0][\"step\"])")" = "2 ['"'"'claude'"'"', '"'"'claude2'"'"'] #227 claude2: working on the card 300 Editing Running tests" ]'
+check "CS6 one block per name: newest step, newest task, 300 chars (#255)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys; b=json.load(sys.stdin)[\"blocks\"]; print(len(b), [x[\"name\"] for x in b], b[1][\"task\"], len(b[1][\"step\"]), b[1][\"step\"][:7], b[0][\"step\"])")" = "2 ['"'"'claude'"'"', '"'"'claude2'"'"'] #1 claude2: working on the card 300 Editing Running tests" ]'
+sed -i '/^#1 \[Now\]/d' "$T/st/board-snapshot.txt"
 mv "$T/c2.task" "$T/st2/claude2.task"; rm "$T/st/status/claude2."*; printf '{"name":"claude2","time":%s,"text":"x"}' $((now-3600)) > "$T/st2/claude2.json"
 check "CS7 static 2 rows, ... when long, tap opens, button (#255 v2)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"r(nm+\": \"+b.task);r(b.step)"* && "$J" == *"function r(t){c.appendChild(el(\"div\",\"cr\",t))}"* && "$J" == *"S.setAttribute(\"role\",\"button\")"* && "$J" == *"e.key==\"Enter\"||e.key==\" \""* && "$C" == *"#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}"* && "$C" == *"max-height:30vh"* && "$J" != *cstick* && "$C" != *cstk* ]]'
 check "CS8 Settings: Expand status rows, on unless saved 0; sets open + aria; tap still folds (#255 v3)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<label><input type=\"checkbox\" id=\"shide\"> Hide search bar while scrolling down</label><label><input type=\"checkbox\" id=\"cexp\"> Expand status rows</label>"* && "$J" == *"var CEXP=localStorage.getItem(\"cexp\")!=\"0\";function cexp(){var S=\$(\"cstat\");S.classList.toggle(\"open\",CEXP);\$(\"nowl\").classList.toggle(\"open\",CEXP);if(S.querySelector(\".cb\"))S.setAttribute(\"aria-expanded\",CEXP)}cexp();"* && "$J" == *"localStorage.setItem(\"cexp\",CEXP?\"1\":\"0\");cexp()"* && "$J" == *"\$(\"cstat\").onclick=cfold;"* ]]' 

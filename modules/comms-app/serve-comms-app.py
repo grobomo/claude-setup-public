@@ -1728,7 +1728,10 @@ def status_blocks():
     claude2's hook writes its real step into its own) is ONE block:
     newest step, newest task (#255). Older than 15 min -> idle = "HH:MM"
     and no task. A worker (not the manager) whose task card is on the
-    board outside Now is idle too (#463): it is done with that card. Text up to 300 chars (the page expands on tap).
+    board outside Now is idle too (#463): it is done with that card.
+    So is a worker whose card cannot be a Now card on the page (not an
+    open issue in the list: closed, a PR; #463 part 2), so every busy
+    worker block has a Now card in its color. Text up to 300 chars (the page expands on tap).
     Unreadable files skipped."""
     dirs = [os.path.join(STATE, "status")] + [
         d for d in os.environ.get("CLAUDE_STATUS_DIRS", "").split(":") if d]
@@ -1775,6 +1778,8 @@ def status_blocks():
                 if name != mgr:  # #463: a worker is done with it -> idle
                     idle = True
                 tk = f"#{m.group(1)} ({c}):" + tk[m.end():]
+            elif name != mgr and not has_now_card(int(m.group(1))):
+                idle = True  # #463: no Now card to sit on (closed, PR)
         if idle:
             out.append({"name": name, "task": "", "step": "", "idle": at, "at": at})
         else:
@@ -2296,14 +2301,28 @@ def set_pin(num, on):
         gh("-X", "DELETE", f"repos/{REPO}/issues/{num}/labels/{PIN}")
 
 
+def has_now_card(n):
+    """#463: can card n get a row in the page's Now list, i.e. is it an
+    open issue (not a PR) in the last issue list (LIST_CACHE, no GitHub
+    call)? List not read yet -> True (unknown: keep the block)."""
+    issues = LIST_CACHE.get("issues")
+    if not isinstance(issues, list):
+        return True
+    return any(isinstance(i, dict) and i.get("number") == n
+               and "pull_request" not in i for i in issues)
+
+
 def now_workers():
     """#265: {card: worker} from the Now rule (fresh task lines), so
-    the page can color a Now card by who works on it. First name wins.
-    Rule unreadable -> {} (cards stay plain)."""
-    out = {}
+    the page can color a Now card by who works on it. First worker
+    wins; the manager only when no worker holds the card (#463: the
+    manager's dir is read first, and a task line like "#N reading your
+    comment" took the worker's card). Rule unreadable -> {}."""
+    out, mgr = {}, manager_name()
     try:
         for n, name in now_rule().now_numbers():
-            out.setdefault(n, name)
+            if out.get(n, mgr) == mgr:
+                out[n] = name
     except Exception:  # noqa: BLE001 - page must still load
         return {}
     return out
