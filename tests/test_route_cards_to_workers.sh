@@ -573,7 +573,7 @@ chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
 export ROUTE_PRS_BACKOFF=0.01
 p() { rm -f "$T/gh-args"; OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
 p claude2 18
-chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"ask_at\": 0, \"merged\": \"2026-12-14T09:00:00Z\"}]" ]'
+chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"ask_at\": 0, \"merged\": \"2026-12-14T09:00:00Z\", \"reddit\": []}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 # #353: checks of all 100 PRs in one query -> GitHub 504
 chk "P2b all-PR list: no checks, no mergeable" '[[ $(head -1 "$T/gh-args") == *headRefOid*mergedAt* && $(head -1 "$T/gh-args") != *statusCheckRollup* && $(head -1 "$T/gh-args") != *mergeable* ]]'
@@ -583,6 +583,11 @@ chk "P3 bad worker name -> exit 2" '[ $RC = 2 ]'
 : >"$T/board.env"; p claude2 18
 chk "P4 no PUBLIC_REPO -> exit 2" '[ $RC = 2 ] && [[ $OUT == *"no PUBLIC_REPO"* ]]'
 echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
+# #567: Reddit-query lines of the PR body -> "reddit" (worker text, as is)
+printf '[{"number":4,"state":"OPEN","url":"u4","headRefName":"claude2/18-q","headRefOid":"h4","mergeable":"MERGEABLE","statusCheckRollup":[],"body":"x\\nReddit-query: a b\\n  reddit-query: r/sub: c\\nReddit-query:\\nno Reddit-query: mid"}]' >"$T/gh.json"
+p claude2 18; OUT=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["reddit"])' <<<"$OUT")
+chk "P9r body lines -> reddit list (own line only)" '[ "$OUT" = "['"'a b', 'r/sub: c'"']" ]'
+rm -f "$T/gh.json"
 gj() { # MERGEABLE ROLLUP-JSON [STATE]: one PR, print its fix
   printf '[{"number":9,"state":"%s","url":"u9","headRefName":"claude2/18-a","headRefOid":"h9","mergeable":"%s","statusCheckRollup":%s}]' \
     "${3:-OPEN}" "$1" "$2" >"$T/gh.json"
