@@ -116,6 +116,17 @@ CHECKS = {
           }
         return p;
     }""",
+    "now-has-why": """() => {
+        const p = [];
+        for (const li of rows('#nowl > li:not(.grp)')) {
+          let a = li.previousElementSibling;
+          while (a && !vis(a)) a = a.previousElementSibling;
+          const ok = a && li.dataset.w && a.dataset.w === li.dataset.w
+            && (a.matches('.cb[data-on]') || (a.matches('.wy') && a.textContent.trim()));
+          if (!ok) p.push('#' + (li.dataset.n || '?') + ': no worker block and no why row above it');
+        }
+        return p;
+    }""",
     "no-empty-gaps": """() => {
         const p = [], L = rows('#nowl > *');
         for (let i = 1; i < L.length; i++) {

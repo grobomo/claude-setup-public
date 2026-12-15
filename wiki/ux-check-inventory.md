@@ -12,6 +12,7 @@ How often: every 6 h, and every 30 min while a card with the label `ux` sits in 
 | `sticky-bars` | scrolled to the bottom, the title bar is still at the top and the search bar is not under it (#641) | DOM |
 | `no-text-overlap` | neighbouring rows in Now, pinned and the list do not overlap | DOM |
 | `fits-390` | no sideways scroll at 390 px, nothing sticks out on the right (38 columns of text fit) | DOM |
+| `now-has-why` | every Now card has, directly above it, its worker's block (working on it) or a why row in the same worker color: "PR 414 waiting for review", "waiting to start" or "idle since HH:MM" (#650, #658). A Now card with neither fails: the user cannot tell why it is in Now | DOM |
 | `no-empty-gaps` | no gap over 24 px between blocks and rows in Now | DOM |
 | (not a check yet) | colors readable in dark mode; icons the same size; wording the same for the same thing | eyeball |
 

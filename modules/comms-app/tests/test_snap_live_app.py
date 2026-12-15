@@ -61,6 +61,7 @@ inv = open(os.path.join(ROOT, "wiki", "ux-check-inventory.md")).read()
 names = set(re.findall(r"^\| `([a-z0-9-]+)` \|", inv, re.M))
 check("T1 inventory page lists exactly the tool's checks", names == set(snap.CHECKS))
 check("T1b inventory has 'every Claude block' card rule", "every Claude block" in inv)
+check("T1c inventory has the Now why-row rule (#658)", "every Now card has" in inv and "`now-has-why`" in inv)
 
 # 2. due rule
 now = 1_000_000
@@ -135,6 +136,18 @@ if sync_playwright:
         check("T5c worker with no color: same-style fails", "same-style" in bad)
         pg.set_content(page('<div class="cb" data-w="claude2" data-on="1" style="width:900px">w</div>'))
         check("T5d too wide: fits-390 fails", "fits-390" in snap.run_checks(pg))
+        # #658: a Now card needs its worker's block or a why row above it
+        WHY = '<div class="wy" data-w="claude2">claude2: PR 414 waiting for review</div>'
+        pg.set_content(page(WHY + '<li data-w="claude2" data-n="7">#7 card</li>'))
+        check("T5e why row in the worker's color: no check fails", snap.run_checks(pg) == {})
+        pg.set_content(page('<li data-n="8">#8 nobody holds it</li>'))
+        bad = snap.run_checks(pg)
+        check("T5f Now card with no block, no why row: now-has-why fails",
+              bad.get("now-has-why") == ["#8: no worker block and no why row above it"])
+        pg.set_content(page(WHY.replace("claude2", "claude3", 1) + '<li data-w="claude2" data-n="9">#9</li>'))
+        check("T5g why row of another worker: now-has-why fails", "now-has-why" in snap.run_checks(pg))
+        pg.set_content(page('<div class="wy" data-w="claude2"> </div><li data-w="claude2" data-n="10">#10</li>'))
+        check("T5h empty why row: now-has-why fails", "now-has-why" in snap.run_checks(pg))
         b.close()
 
 print("%d failed" % len(fails))
