@@ -1880,7 +1880,7 @@ def sched_grid(d, view, frm, now):
         head = "".join(f"<th>{F('%a', L(a))}<br>{F('%d', L(a))}</th>" for a in edges[:-1])
         rows = []
         for h in range(24):
-            tds = "".join(sched_cell(jobs, *c[h], sched_href("1h", c[h][0]), F("%a %d %b %H:00", L(c[h][0])))
+            tds = "".join(sched_cell(jobs, *c[h], sched_href("24h", c[h][0]), F("%a %d %b %H:00", L(c[h][0])))
                           if h in c else '<td class="z"></td>' for c in days)
             rows.append(f"<tr><th>{h:02d}</th>{tds}</tr>")
         tab = f'<table class="grid wk"><tr><th></th>{head}</tr>{"".join(rows)}</table>'
