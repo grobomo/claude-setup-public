@@ -237,6 +237,7 @@ REVIEW_GAP = 3600  # automatic review tries per card (step 3b)
 REVIEW_GAP_FIX = 300
 REVIEW_TRIES = 2  # runs per head while rc is 3 (#588)
 LIMIT_FRESH = 3600  # older limit rows are ignored
+EXAM_CARD_MIN = 900000000  # #623: card ids from here are exam runs, not cards
 PENDING_S = 120  # a remote start with no answer: wait this long for it to show
 SSH_DEFAULT = ("ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15"
                " -o ServerAliveCountMax=2 -o StrictHostKeyChecking=yes")
@@ -1662,6 +1663,8 @@ class Router:
                 continue
             for w, routes in rs.items():
                 for card, r in routes.items():
+                    if int(card) >= EXAM_CARD_MIN:  # #623: tools/run-worker-exam's run
+                        continue
                     if w in self.host and r.get("state") == "running" and (w, card) not in known:
                         print(f"#{card}: leftover {w} run on {h} with no row -> stop")
                         try:

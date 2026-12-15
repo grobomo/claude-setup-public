@@ -47,3 +47,7 @@ Status: draft 2026-12-13 CST, revised after a fresh-subagent review (13 findings
 3. On VPS2 (sudo plan): remove the `ctl` key line and account, worker-ctl, sudoers file, slices; `loginctl disable-linger`, `userdel -r` the workers; remove packages if unused; leave the existing 1 GB swap.
 4. Here: delete the control key pair and its known_hosts pin.
 5. User revokes the worker tokens: https://github.com/settings/personal-access-tokens
+
+## Exam for remote workers (#623)
+
+`tools/run-worker-exam` sits a remote worker (roster HOST other than `local`) with worker-ctl's existing verbs, no new verb: `start USER CARD` with the brief as prompt, `result USER CARD` until it ends, `stop` on timeout. CARD is a reserved id from 900000000 up; the router's remote sweep skips it (it is not a card, so it would otherwise count as a crash orphan). The worker prints its diff between `BEGIN-EXAM-DIFF` and `END-EXAM-DIFF`; the hidden tests run on the exam host as for local workers. Limits: the worker must be idle (a busy worker fails the exam run), and the diff travels as model text, so a mangled diff fails closed ("diff did not apply").

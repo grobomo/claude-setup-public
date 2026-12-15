@@ -13,6 +13,16 @@
 # the exam, #275 more-workers step 1),
 # EXAM_WORKER_CMD (tests: replaces the worker run; gets DIR and
 # BRIEF as $1 $2 and must leave its change in DIR).
+# Remote worker (#623): if the roster (ROUTE_ROSTER, default
+# ~/.config/claude-setup/workers; lines "HOST USER MAXCONC") puts
+# EXAM_WORKER on a HOST other than "local", the exam runs there over
+# ssh with worker-ctl's existing verbs (modules/remote-workers):
+# `start USER CARD` with the brief as prompt, `result USER CARD`
+# until it ends. CARD is a reserved exam id (9xxxxxxxx; the router's
+# sweep leaves it alone). The worker prints its diff between
+# BEGIN-EXAM-DIFF and END-EXAM-DIFF lines; the hidden tests run here.
+# Env: ROUTE_SSH, ROUTE_CTL_USER (as the router), EXAM_POLL (seconds
+# between result calls, 30), EXAM_REMOTE_MAX (seconds to wait, 3900).
 set -u
 E=${EXAM:-${XDG_DATA_HOME:-$HOME/.local/share}/claude-setup/worker-exam}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -29,6 +39,46 @@ stamp=$(date +%Y%m%d-%H%M%S)
 wk=${EXAM_WORKER:-claude2}
 [[ $wk =~ ^claude[2-9]$ ]] ||
   { echo "run-worker-exam: bad EXAM_WORKER '$wk'" >&2; exit 2; }
+
+rhost=$(awk -v w="$wk" '{sub(/#.*/,"")} NF==3 && $2==w && $1!="local" {h=$1} END {print h}' \
+  "${ROUTE_ROSTER:-$HOME/.config/claude-setup/workers}" 2>/dev/null)
+[[ -z $rhost || $rhost =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] ||
+  { echo "run-worker-exam: bad roster host" >&2; exit 2; }
+
+# ctl VERB...: one worker-ctl verb on $rhost (stdin passes through)
+ctl() {
+  # shellcheck disable=SC2086  # ROUTE_SSH is a command prefix
+  ${ROUTE_SSH:-ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o StrictHostKeyChecking=yes} \
+    "${ROUTE_CTL_USER:-ctl}@$rhost" "$*"
+}
+# remote_exam PROMPT: print the worker's diff; rc 1 = no answer
+remote_exam() {
+  local card out st='?' tries=0 end=$((SECONDS + ${EXAM_REMOTE_MAX:-3900}))
+  card=9$(printf '%08d' $(( $(date +%s) % 100000000 )))
+  printf '%s\n' "$1" | ctl start "$wk" "$card" >&2 || return 1
+  while [ $SECONDS -le $end ]; do
+    out=$(ctl result "$wk" "$card") || { tries=$((tries+1)); [ $tries -ge 5 ] && return 1; }
+    st=$(printf '%s' "$out" | python3 -I -c 'import json,sys
+try: print(json.load(sys.stdin)["state"])
+except Exception: print("?")')
+    case $st in
+      done|killed|none) break ;;
+    esac
+    sleep "${EXAM_POLL:-30}"
+  done
+  case $st in   # anything but a finished run (running, "?") is stopped
+    done|killed|none) ;;
+    *) ctl stop "$wk" "$card" >&2; return 1 ;;
+  esac
+  printf '%s' "$out" | python3 -I -c 'import json,sys
+o=json.load(sys.stdin).get("out") or ""
+try: o=json.loads(o).get("result") or ""   # claude -p --output-format json
+except Exception: pass
+a="BEGIN-EXAM-DIFF\n"; b="\nEND-EXAM-DIFF"
+i=o.rfind(a)
+j=o.find(b,i+len(a)) if i>=0 else -1
+if j>=0: print(o[i+len(a):j])'
+}
 
 # hidden DIR: copy the tests from `fix` into DIR, run the first.
 hidden() {
@@ -59,6 +109,12 @@ if [ -n "${EXAM_WORKER_CMD:-}" ]; then
   diff=$(git -C "$W" diff "$base"; git -C "$W" ls-files -o --exclude-standard -z |
     xargs -0 -r git -C "$W" diff --no-index /dev/null 2>/dev/null)
   rm -rf "$W"
+elif [ -n "$rhost" ]; then
+  P=$(printf '%s\n\n%s\n\n%s\n' \
+    "You are $wk, doing a card end to end. The user is away; work alone, ask nothing, finish." \
+    "$(cat "$I/brief.md")" \
+    "Rules: follow CLAUDE.md and the wiki/ rules in the repo. Setup: in a NEW empty folder ~/exam-$n-$stamp run: git init -q && git fetch -q --depth 1 https://github.com/$(git -C "$R" remote get-url origin | sed 's#.*github.com/##; s#\.git$##') $base && git checkout -q -b exam FETCH_HEAD. Work in that folder only; do not push. When done, run: git add -A && git diff --cached $base . Your FINAL message is exactly a line BEGIN-EXAM-DIFF, that diff verbatim, and a line END-EXAM-DIFF; nothing else.")
+  diff=$(remote_exam "$P") || diff=
 else
   # depth 1, no remote: the fix commit is not in its history
   D="exam/$n-$stamp"  # under the worker's home

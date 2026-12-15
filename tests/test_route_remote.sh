@@ -245,5 +245,12 @@ cards "$(card 5 Now)" "$(card 9 Queued)"; printf '{"card":9,"when":1}' >"$T/stat
 chk "K1 remote worker stopped for P0, no notice, no as-worker call" '[[ $OUT == *"p0 -> save, stop"* ]] && [[ $SSH == *"vps2 stop claude5 5"* ]] && [ ! -e "$T/aw.log" ]'
 rm -f "$T/state/P0"
 
+# L: #623 an exam run (card id 9xxxxxxxx, tools/run-worker-exam) is not an orphan
+reset; cards "$(card 5 Queued)"; r; sql "delete from routes"
+python3 -I -c 'import json,sys
+p=sys.argv[1]; st=json.load(open(p)); st["claude5"]["900000007"]=dict(pid=77,start=1,state="running",rc=None)
+json.dump(st,open(p,"w"))' "$T/remote.json"; cards "$(card 5 Now)"; r
+chk "L1 exam run 900000007 not stopped, a real orphan still is" '[[ $SSH != *"stop claude5 900000007"* && $SSH == *"vps2 stop claude5 5"* ]]'
+
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
