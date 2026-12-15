@@ -67,6 +67,7 @@ How the setup works today, in five points:
 - [RCA 0018: router stopped, PR list too big for one argument](rca/0018-route-prs-argv-too-long.md)
 - [RCA 0019: main CI red after merging PR 43 (push-only workflow)](rca/0019-push-only-workflow-broke-main.md)
 - [RCA 0020: router crashed on an empty usage percent](rca/0020-router-crash-empty-limit.md)
+- [RCA 0021: workers idle for hours at 91% weekly usage](rca/0021-workers-idle-usage-cap.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
@@ -147,6 +148,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0069 "Needs decision" is the manager's; "Needs approval" the user's (#559)](decisions/0069-needs-decision-vs-needs-approval.md) -- accepted
 - [0070: Accept reflection proposals #579, #580](decisions/0070-accept-reflection-579-580.md)
 - [0071: Reddit for workers goes through a broker in the router (#567)](decisions/0071-reddit-broker-for-workers.md) -- accepted
+- [0072: router has no usage cap (use 100% of quota, #612)](decisions/0072-router-no-usage-cap.md) -- accepted
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md) -- proposed
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065

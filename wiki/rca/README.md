@@ -47,3 +47,4 @@ health check opens a card. Decision: [0038](../decisions/0038-rca-for-bug-fixes.
 - [0018: router stopped, PR list too big for one argument](0018-route-prs-argv-too-long.md)
 - [0019: main CI red after merging PR 43 (push-only workflow)](0019-push-only-workflow-broke-main.md)
 - [0020: router crashed on an empty usage percent](0020-router-crash-empty-limit.md)
+- [0021: workers idle for hours at 91% weekly usage](0021-workers-idle-usage-cap.md)

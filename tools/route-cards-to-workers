@@ -59,7 +59,8 @@ exits quietly, flock):
      route-start WORKER CARD --wake PR_URL, at most one per 10 min
      per card, same gates as a fix run. A fix run that ends with
      the PR closed or merged frees the row (not a failure).
-2. If the 5-hour or weekly limit is high, stop here (retry later).
+2. If the 5-hour or weekly limit is at a cap, stop here (retry later).
+   Caps are off by default (101, #612, decision 0072): use all quota.
 3. Each worker with no running row and fewer than
    ROUTE_MAX_OPEN_PRS (3) PRs in review gets the top Queued card (board
    order: priority, pinned, number) that has the label worker-ok
@@ -180,7 +181,7 @@ Env (tests and config):
   ROUTE_REVIEW    "off" = no automatic reviews and no posting
   REVIEW_DIR      where review-worker-pr writes (default state dir/auto-reviews)
   ROUTE_LIMITS    csv epoch,five_hour_pct,seven_day_pct (statusline)
-  ROUTE_MAX_5H (80) ROUTE_MAX_7D (90) ROUTE_PROC (/proc)
+  ROUTE_MAX_5H (101=off) ROUTE_MAX_7D (101=off) ROUTE_PROC (/proc)
   ROUTE_MIN_MEM_MB (350) ROUTE_MAX_LOAD (4 x CPUs) ROUTE_MEMINFO ROUTE_LOADAVG:
                   below / above these no new run, fix or review starts (#373)
   ROUTE_REMOTE    "1" = read the roster and drive remote workers
@@ -693,7 +694,7 @@ def usage_high(now):
     if not rows or now - int(rows[-1][0]) > LIMIT_FRESH:
         return None
     h5, wk = float(rows[-1][1]), float(rows[-1][2])
-    if h5 >= float(env("ROUTE_MAX_5H", "80")) or wk >= float(env("ROUTE_MAX_7D", "90")):
+    if h5 >= float(env("ROUTE_MAX_5H", "101")) or wk >= float(env("ROUTE_MAX_7D", "101")):
         return f"limits high (5h {h5:.0f}%, week {wk:.0f}%)"
     return None
 
