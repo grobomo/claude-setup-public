@@ -11,6 +11,9 @@ The `FIX` column (`-`, `restart-unit:UNIT` or `restart-app:UNIT`) lets a failed 
 
 Guards (each has a test): UNIT is a `.service` file in `modules/` and not on the deny list (sudo, firewall, hardening, locks, Claude's own session units, this runner); it is `failed` or `inactive` (never while systemd itself restarts it); no `tools/ship` runs (unreadable /proc counts as running); at most 3 tries per check per hour. `app-port` is the first check with a FIX.
 
+## Late timer job: run-timer-job (#537)
+`FIX` `run-timer-job` (no UNIT) is for `timers-overdue`. It starts, once and without waiting, the service of each overdue timer named in the check output, but only if the timer is listed in `timer-jobs.allow` (shipped EMPTY, so the line stays alert-only until the manager adds a job). Refused always: names matching DENY or JOB_DENY in `run-health-checks.py` (jobs that post to GitHub, back up configs, touch the sudo window, start Claude sessions, deploy). Not started if the service is active or activating, a ship runs, or 3 starts in 24 h are used. It is never "fixed": the P1 card still opens and says what was started; the next run closes the loop. Limit: the check prints one line cut at 200 chars, so a long list of late timers may hide some. #533 (clean module tree guard) is not on main yet; add it here when it lands.
+
 ## Auto-repair of a hung app: restart-app (#530)
 `FIX` `restart-app:UNIT` is for a unit systemd calls `active` while its port is dead. It acts only when the unit is `active` and the check failed (a `failed` or `inactive` unit is `restart-unit`'s job), restarts once (no `reset-failed`), waits 30 s and re-runs the check. Same guards as `restart-unit` (allow-list from `modules/`, deny list, no `tools/ship` running, RCA id and item via `record_fix`), but the cap is 3 restarts per check per 24 h, because a restart drops the app's in-memory state. Cap reached or still failing -> the normal P1 card says so.
 

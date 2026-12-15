@@ -358,6 +358,54 @@ rc, out = rrun(400)
 check("27e restart-app: deny list and allow-list apply",
       "deny list" in out and "not a .service file" in out, out)
 
+# 30 run-timer-job (#537): allow-list, deny list, state, cap.
+for f in ("jobx.timer", "jobx.service", "post-x.timer", "post-x.service",
+          "other.timer", "other.service"):
+    open(os.path.join(u, f), "w").close()
+script("late.sh", 'echo "timers overdue: $(cat %s/late)"; exit 1' % t)
+allow = os.path.join(t, "allow")
+def jrun(now_min, allowed, late, state="inactive", works=True):
+    reset(state=state)
+    open(t + "/late", "w").write(late)
+    open(allow, "w").write("# c\n" + allowed)
+    os.environ["HEALTH_JOBS_ALLOW"] = allow
+    return rrun(now_min)
+def starts():
+    return open(sc_log).read().count(" start ") if os.path.exists(sc_log) else 0
+conf("late 1m card run-timer-job late.sh\n")
+rc, out = jrun(100, "jobx.timer\n", "jobx.timer last ran 9000s ago (limit 1800s)")
+check("30a allowed + overdue: started once, --no-block, card still opens",
+      starts() == 1 and "start --no-block jobx.service" in open(sc_log).read()
+      and ncards() == 1 and "started jobx.service" in open(cards).read(), out)
+rc, out = jrun(100, "jobx.timer\n", "other.timer last ran 9000s ago")
+check("30b not listed: alert only", starts() == 0 and ncards() == 1
+      and "not in allow-list" in open(cards).read(), out)
+rc, out = jrun(100, "post-x.timer\n", "post-x.timer last ran 9000s ago")
+check("30c listed but denied (posts to GitHub): alert only",
+      starts() == 0 and ncards() == 1 and "deny list" in open(cards).read(), out)
+rc, out = jrun(100, "", "jobx.timer last ran 9000s ago")
+check("30d empty allow-list (as shipped): alert only", starts() == 0 and ncards() == 1, out)
+for st in ("active", "activating"):
+    rc, out = jrun(100, "jobx.timer\n", "jobx.timer last ran 9000s ago", state=st)
+    check("30e service %s: never started again" % st, starts() == 0 and ncards() == 1, out)
+reset(state="inactive")
+for mn in (100, 101, 102, 103):
+    open(allow, "w").write("jobx.timer\n"); open(t + "/late", "w").write("jobx.timer last ran 9000s ago")
+    rc, out = rrun(mn)
+check("30f cap: 3 starts in 24 h, 4th refused", starts() == 3 and "paused: 3 tries" in out, (starts(), out))
+rc, out = jrun(100, "jobx.timer\n", "jobx.timer last ran 9000s ago")
+shp = os.path.join(proc, "4242"); os.makedirs(shp)
+open(shp + "/cmdline", "wb").write(b"python3\0/x/tools/ship\0msg\0")
+open(shp + "/status", "w").write("Uid:\t%d\t0\t0\t0\n" % os.getuid())
+open(shp + "/stat", "w").write("4242 (ship) S" + " 0" * 18 + " 99000 0\n")
+rc, out = jrun(100, "jobx.timer\n", "jobx.timer last ran 9000s ago")
+check("30g ship running: no start", starts() == 0, out)
+shutil.rmtree(shp)
+del os.environ["HEALTH_JOBS_ALLOW"]
+check("30h shipped allow-list has no entries",
+      not [l for l in open(os.path.join(d, "timer-jobs.allow")).read().splitlines()
+           if l.strip() and not l.startswith("#")])
+
 # 28 check-app-port.sh: env file read, any HTTP status ok, dead -> fail.
 C = os.path.join(d, "checks", "check-app-port.sh")
 import http.server, threading

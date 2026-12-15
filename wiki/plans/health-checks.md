@@ -74,6 +74,7 @@ Reviewed by a fresh subagent on 2026-12-12. All 9 findings are folded in below.
 
 ### Phase 2 (later)
 - `restart-app` (only when the unit is `active` but its port does not answer). Built (#530): check `app-port`, 3 restarts per 24 h.
+- `run-timer-job` (#537): `timers-overdue` starts an overdue job's service once, only for timers in `timer-jobs.allow` (empty), never GitHub posters, backups or sudo-window jobs, 3 per 24 h. Built.
 - `run-timer-job` (careful: some jobs post or back up).
 - Unit file drift vs `git show HEAD:` -> alert only (install scripts may need root; a local change may be on purpose).
 - Plan steps 8 (Haiku check) and 9 (`--list`).
