@@ -519,5 +519,14 @@ err=$(FAKE_OLD_OPTS=1 $B list Verify "Pending approval" 2>&1 >/dev/null)
 check "PA5 board without the option: list skips it, warns, exit 0" '[ $rc -eq 0 ] && [[ "$err" == *"no status '"'"'Pending approval'"'"' on this board, skipped"* ]] && [[ "$out" != *"Pending approval"* ]]'
 out=$($B list Nope Nada 2>&1); rc=$?
 check "PA6 list: only unknown names -> the usual error, exit 2" '[ $rc -eq 2 ] && [[ "$out" == *"unknown status '"'"'Nope'"'"'"* ]]'
+# #491: qa-note = say, then mark; a refused say marks nothing.
+printf '92\t%s\tnote card\n' $((now + 47*3600)) >> "$BOARD_QA"; printf 'status\n' > "$T/note.txt"
+out=$($B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
+check "QN1 qa-note: say called with the file, card marked noted" '[ $rc -eq 0 ] && grep -q "^say #92 -F $T/note.txt" "$T/say.args" && grep -q "^92	" "$BOARD_QA.notes"'
+$B qa-noted 92 >/dev/null; sed -i '/^92\t/d' "$BOARD_QA.notes"
+out=$(FAKE_SAY_FAIL=1 $B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
+check "QN2 qa-note: say fails -> rc != 0, not marked (#491)" '[ $rc -ne 0 ] && [[ "$out" == *"refused"* ]] && ! grep -q "^92	" "$BOARD_QA.notes"'
+out=$($B qa-note 999 -F "$T/note.txt" 2>&1); rc=$?
+check "QN3 qa-note on a card not in watch: error, nothing said" '[ $rc -ne 0 ] && [[ "$out" == *"not in QA watch"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

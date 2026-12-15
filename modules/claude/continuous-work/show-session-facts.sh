@@ -163,7 +163,7 @@ if [ -n "$B" ]; then
   qa=$(timeout 5 "$B" qa-due 2>/dev/null)
   if [ -n "$qa" ]; then
     echo "- QA watch (due: auto-closes via board qa-close; never close it yourself, #167;"
-    echo "  note due: post a short status on #N, then board qa-noted N):"
+    echo "  note due: write a short status to FILE, then board qa-note N -F FILE):"
     printf '%s\n' "$qa" | head -n 10 | cut -c1-100 | sed 's/^/    /'
   fi
 fi

@@ -42,8 +42,9 @@ so often during verify period".
 - `board qa-due` also lists cards due a note: every `QA_NOTE_HOURS`
   (12) since the watch began or the last note. With 24 h that is
   one note halfway, then the final proof note.
-- I post it with `tools/secretary say '#N'` (what I checked,
-  anything odd), then `board qa-noted N` restarts the interval.
+- I write it to a file (what I checked, anything odd) and run
+  `board qa-note N -F FILE`: it posts the note, and only if that
+  worked restarts the interval (#491).
 - Note times: `qa-watch.tsv.notes`; removed when the card leaves
   Verify. Tests: test_board 39c-39g (break-tested).
 - Why 12 h, not more often: 8 cards x 3 notes a day would bury
