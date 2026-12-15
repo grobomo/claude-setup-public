@@ -136,5 +136,17 @@ mk 20261212-110000 '== step 1 (gsu-run): x\n== step 1 exit 3\n'
 s0=$SECONDS; out=$(SEC_TIMEOUT=1 python3 -I "$W" 2>&1); rc=$?
 check "T2 hung queue: exit 1, run not marked seen, no stall" '[ $((SECONDS-s0)) -lt 15 ] && [ $rc -eq 1 ] && ! grep -q 20261212-110000 "$T/st/gsu-watch-seen" && [[ "$out" == *"timed out"* ]]'
 
+# --- #645: approval-queue after, once per run ---
+printf '#!/bin/sh\necho "$*" >> "$Q.after"\n' > "$T/aq"; chmod +x "$T/aq"
+export APPROVAL_QUEUE_CMD=$T/aq
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\nexit 0\n' > "$T/sec"
+mk 20261215-100000 '== step 1 (gsu-check): x\n== step 1 exit 0\n' done-marker
+echo "# Approval queue: 2 card(s) (#450)" > "$T/log/20261215-100000/plan.md"
+run; check "W20 queue plan finished: after RUNID called once" '[ "$(cat "$Q.after")" = "after 20261215-100000" ]'
+rm -f "$T/st/gsu-watch-seen"
+run; check "W21 seen state lost: still only once (after-state file)" '[ "$(wc -l < "$Q.after")" = 1 ]'
+mk 20261215-110000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+run; check "W22 other plan (not Approval queue): after not called" '[ "$(wc -l < "$Q.after")" = 1 ]'
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

@@ -307,7 +307,29 @@ def gsu_only(cards, quiet=False):
     return [n for n in cards if k[n] == "gsu"]
 
 
-def build_plan(cards, explicit=True, own=None):
+def passed_before(n, section):
+    """#645: did an earlier gsu run (SUDO_LOG_DIR/RUNID/{plan.md,run.log})
+    run exactly this card section and pass it? -> RUNID or None.
+    Same section = same title, same steps, same pinned file hashes.
+    An unreadable run folder counts as no."""
+    try:
+        runs = sorted(d for d in os.listdir(SUDO_LOG_DIR) if RUNID.match(d))
+    except OSError:
+        return None
+    for d in reversed(runs):
+        try:
+            plan = open(os.path.join(SUDO_LOG_DIR, d, "plan.md"),
+                        encoding="ascii").read()
+            log = undent(open(os.path.join(SUDO_LOG_DIR, d, "run.log"),
+                              encoding="ascii").read())
+        except (OSError, UnicodeDecodeError):
+            continue
+        if section in plan and results(plan, log).get(n) == "ok":
+            return d
+    return None
+
+
+def build_plan(cards, explicit=True, own=None, empty_ok=False):
     if not cards:
         die("no cards: no plan")
     check_no_stacked_plans(own)
@@ -322,16 +344,29 @@ def build_plan(cards, explicit=True, own=None):
            "Why: one gsu run for every card waiting on a root step.",
            "Steps come only from wiki/queue/N.steps on main. Each card",
            "is one gate: a failing card does not stop the others.", ""]
+    sections = []
     for n in cards:
         title, pins, steps, limit = read_steps(n, allowed, prefixes)
-        out += [f"## #{n} {title}"]
+        sec = [f"## #{n} {title}"]
         if limit:
-            out.append(f"$ gsu-limit {limit}")
-        out += [*pins,
+            sec.append(f"$ gsu-limit {limit}")
+        sec += [*pins,
                 "$ gsu-check " + " && ".join(steps),
                 f"$ gsu-if-ok echo {RESULT} {n} ok",
                 f"$ gsu-if-fail echo {RESULT} {n} FAILED", ""]
-    return "\n".join(out)
+        text = "\n".join(sec)
+        prev = passed_before(n, text)
+        if prev:  # no double run (#645): `after` moves it to Queued
+            print(f"#{n} skipped: already passed in run {prev} "
+                  "(same steps)", file=sys.stderr)
+            continue
+        sections.append(text)
+    if not sections:
+        if empty_ok:
+            return None
+        die("every card already passed: no plan")
+    out[0] = f"# Approval queue: {len(sections)} card(s) (#450)"
+    return "\n".join(out + sections)
 
 
 def read(path):
@@ -440,6 +475,14 @@ def run(cmd, *args):
     return subprocess.run([cmd, *args], capture_output=True, text=True).returncode
 
 
+def note(n, text):
+    """A card note that must never block the move (#645): secretary
+    refuses even --no-ask while the card has an open ask marker (it
+    would hide the buttons). Say so on stderr and go on."""
+    if run(SECRETARY, "say", "--no-ask", f"#{n}", text):
+        print(f"#{n} note not posted (open ask?)", file=sys.stderr)
+
+
 def gh_api(*args):
     """JSON from `gh api ARGS`. A --paginate read prints one JSON array
     per page, back to back: join them (#495 review: past 100 comments)."""
@@ -529,7 +572,8 @@ def queue_ask(run):
         check_no_stacked_plans(QUEUE_PLAN)
         gsu = gsu_only([n for n, _ in cards], quiet=True)
         if gsu:
-            plan = build_plan(gsu, explicit=False, own=QUEUE_PLAN)
+            plan = build_plan(gsu, explicit=False, own=QUEUE_PLAN,
+                              empty_ok=True)
     issues = gh_api("--paginate", f"repos/{repo}/issues?state=open&per_page=100")
     issue = next((i["number"] for i in issues
                   if i.get("title") == QUEUE_TITLE
@@ -637,15 +681,14 @@ def main(a):
         for n, r in results(plan, log).items():
             if r == "ok":
                 run(BOARD, "move", str(n), "Queued")
-                run(SECRETARY, "say", "--no-ask", f"#{n}",
-                    "gsu batch: your steps passed. Back to you.")
+                note(n, "gsu batch: your steps passed. Back to you.")
             elif r == "FAILED":
                 tail = "\n".join(blocks.get(n, "").splitlines()[-15:])
-                run(SECRETARY, "say", "--no-ask", f"#{n}",
+                note(n,
                     "gsu batch: a step failed. Still in Pending approval.\n\n"
                     f"```text\n{tail}\n```")
             else:
-                run(SECRETARY, "say", "--no-ask", f"#{n}",
+                note(n,
                     f"gsu batch: {r} (the run was stopped). Check the "
                     "audit before trying again. Still in Pending approval.")
             print(f"#{n} {r}")

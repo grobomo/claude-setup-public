@@ -242,4 +242,25 @@ out=$($Q audit 20990101-000000 2>&1); t "41 unknown RUNID fails, no result" '[ $
 : > "$T/calls"; $Q after 20261215-050636 >/dev/null
 t "42 after RUNID moves ok cards to Queued" 'grep -q "^board move 10 Queued" "$T/calls" && grep -q "^board move 12 Queued" "$T/calls" && ! grep -q "move 11" "$T/calls"'
 
+# --- #645 plan skips a card that already passed with the same steps ---
+printf '%s\n' "# list" "$T/bin/good" "$T/bin/bad" > "$R/wiki/queue/allowlist.txt"
+# earlier tests rewrote some steps files: restore the ones plan.md was built from
+printf '# TOTP check\n%s one\n%s two\n' "$T/bin/good" "$T/bin/good" > "$R/wiki/queue/10.steps"
+printf '# Bad update\n%s a\n%s b\n' "$T/bin/good" "$T/bin/bad" > "$R/wiki/queue/11.steps"
+printf '# Other\n%s x\n' "$T/bin/good" > "$R/wiki/queue/12.steps"
+g add -A && g commit -qm allow645 && g push -q origin HEAD:main
+out=$($Q plan 10 11 12 2>"$T/err"); rc=$?
+t "43 plan: passed cards 10,12 skipped with a note, 11 planned" '[ $rc -eq 0 ] && [ "$(grep -c "^## #" <<<"$out")" = 1 ] && [[ $out == *"## #11 "* ]] && [[ $out == "# Approval queue: 1 card(s)"* ]] && grep -q "^#10 skipped: already passed in run 20261215-050636" "$T/err" && grep -q "^#12 skipped" "$T/err"'
+out=$($Q plan 10 2>&1); t "44 plan: every card passed -> no plan, exit 1" '[ $? -eq 1 ] && [[ $out == *"already passed"* ]]'
+# changed steps = a different section = runs again
+printf '# TOTP check\n%s three\n' "$T/bin/good" > "$R/wiki/queue/10.steps"
+g add -A && g commit -qm changed && g push -q origin HEAD:main
+out=$($Q plan 10 2>&1); t "45 plan: steps changed since the pass -> planned again" '[ $? -eq 0 ] && [[ $out == *"## #10 "* ]]'
+# the run FAILED for 11: not skipped
+out=$($Q plan 11 2>&1); t "46 plan: a card that FAILED is planned again" '[ $? -eq 0 ] && [[ $out == *"## #11 "* ]]'
+# after: an open ask makes secretary refuse the note; the move still happens
+printf '#!/bin/sh\necho "say $*" >> %s/calls\nexit 2\n' "$T" > "$T/sec"
+: > "$T/calls"; out=$($Q after 20261215-050636 2>&1)
+t "47 after: note refused -> cards still moved, stderr says so" 'grep -q "^board move 10 Queued" "$T/calls" && grep -q "^board move 12 Queued" "$T/calls" && [[ $out == *"#10 note not posted"* ]]'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
