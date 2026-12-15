@@ -785,6 +785,26 @@ def shots(page, mode):
         snap("4g-issue-pin")
         page.unroute("**/api/issue/2*", pinned)
     page.unroute("**/api/pin")
+    # #577: the priority chip is a menu. #2 has no field (P3). Same
+    # value sends nothing; P1 sends {n:2, p:"P1"}; a 44 px target.
+    sel = page.locator("#mp")
+    sel.wait_for(state="visible")
+    r = page.eval_on_selector("#mp", "e=>{const r=e.getBoundingClientRect();"
+                              "return [r.width,r.height,e.value,e.disabled]}")
+    if min(r[:2]) < 44 or r[2] != "3" or r[3]:
+        fail("#577 priority menu: %r" % (r,))
+    sent = []
+    page.route("**/api/prio", lambda rt: (sent.append(rt.request.post_data_json),
+                                          rt.fulfill(json={"ok": True})))
+    sel.select_option("3"); sel.select_option("1")
+    for _ in range(50):
+        if sent:
+            break
+        page.wait_for_timeout(100)
+    if len(sent) != 1 or sent[0].get("n") != 2 or sent[0].get("p") != "P1":
+        fail("#577 priority menu sent %r" % (sent,))
+    snap("4h-issue-priority")
+    page.unroute("**/api/prio")
     page.click("#back"); page.wait_for_selector("#list li")
     # #86: search bar always there; "zebra" is only in #4's text (body).
     page.fill("#sq", "zebra"); snap("5-search")

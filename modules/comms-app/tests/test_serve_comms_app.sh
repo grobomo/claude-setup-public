@@ -255,7 +255,7 @@ out=$(COMMS_PEOPLE="10.0.0.2=user1 10.0.0.3=user2 10.0.0.4=claude" STATE_DIR=$T/
 import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
 print(m.tagged('10.0.0.3','[user1] hi'), '|', m.who_posts('10.0.0.9'), '|', m.who_posts('10.0.0.4'), '|', m.author_of(m.tagged('10.0.0.3','[user1] hi')))" "$S" 2>&1)
 check "AU3 map: address -> name; unknown -> guest; claude not allowed (#190)" '[ "$out" = "[user2] [user1] hi | guest | guest | user2" ]'
-check "MR3 one row: P, status, link on the right (#189)" 'echo "$page" | grep -q "<div id=\"mrow\"><div id=\"meta\"><span id=\"mp\"></span><span id=\"ms\"></span></div><span id=\"mpin\"></span><a id=\"gh\" target=\"_blank\" rel=\"noopener\">view in GitHub</a>" && curl -s $U/app.js | grep -qF "\$(\"mp\").textContent=\"P\"+d.p;\$(\"ms\").textContent=d.status;"'
+check "MR3 one row: P (menu, #577), status, link on the right (#189)" 'echo "$page" | grep -q "<div id=\"mrow\"><div id=\"meta\"><select id=\"mp\" aria-label=\"Priority\" hidden>.*</select><span id=\"ms\"></span></div><span id=\"mpin\"></span><a id=\"gh\" target=\"_blank\" rel=\"noopener\">view in GitHub</a>" && curl -s $U/app.js | grep -qF "prset(d.p);\$(\"ms\").textContent=d.status;"'
 check "MR4 row spread, bigger text (#189)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#mrow{display:flex;flex-wrap:wrap;justify-content:space-between"* && "$C" == *"#meta{display:flex;gap:.6em;font-size:var(--fs-l)}"* && "$C" == *"#meta span{font-weight:normal;color:var(--muted)"* && "$C" == *"#gh{white-space:nowrap;margin-left:auto}"* ]]'
 lm() { python3 -c "import json,sys; d=json.load(sys.stdin); c=d[\"comments\"]; print(d[\"total\"], len(c), c[0][\"body\"], c[-1][\"body\"])"; }
 out=$(curl -s "$U/api/issue/8" | lm)
@@ -1718,6 +1718,24 @@ check "QO8 queue-order: a P3 card dropped above the P0 card: 409, nothing saved"
 rm -f "$T/st/queue-order.json" "$GH_MANY" "${GH_MANY}_p0"
 out=$(python3 -I "$(dirname "$0")/test_queue_order.py" 2>&1)
 check "QO6 queue_order unit tests pass (#542, tests/test_queue_order.py)" '[ "${out##*failed }" = 0 ]'
+
+# #577: priority menu on the issue page (#8 has label P1 in fake gh)
+pr() { curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/prio; }
+rm -f "$POSTED" "$P0F"; out=$(pr '{"n":8,"p":"P2","token":"wrong"}')
+check "PM1 prio, wrong token: 403, nothing written" '[ "${out##*"$NL"}" = 403 ] && [ ! -e "$POSTED" ]'
+out=""; for b in '"n":8,"p":"P9"' '"n":8,"p":"P0"' '"n":8,"p":2' '"n":"8","p":"P2"' '"n":true,"p":"P2"' '"p":"P2"'; do r=$(pr "{$b,\"token\":\"$TOK\"}"); out="$out${r##*"$NL"}"; done
+check "PM2 prio, bad bodies (P9, P0, number, n string/bool/missing): 400 each, nothing written" '[ "$out" = 400400400400400400 ] && [ ! -e "$POSTED" ]'
+out=$(pr "{\"n\":8,\"p\":\"P1\",\"token\":\"$TOK\"}")
+check "PM3 prio, same value (P1 -> P1): 200 same, no write" '[ "${out##*"$NL"}" = 200 ] && [[ "$out" == *"\"same\":true"* ]] && [ ! -e "$POSTED" ]'
+out=$(pr "{\"n\":8,\"p\":\"P3\",\"token\":\"$TOK\"}")
+check "PM4 prio, P1 -> P3: 200, Priority field P3 written for #8, logged" '[ "${out##*"$NL"}" = 200 ] && [ "$(fld 8 P3)" = 1 ] && grep -q "\"action\": \"prio P3\", \"n\": 8" "$T/st/app-audit.jsonl"'
+rm -f "$POSTED"; echo '{"card":8,"old":"P1","who":"user1","when":1}' >"$P0F"; out=$(pr "{\"n\":8,\"p\":\"P2\",\"token\":\"$TOK\"}"); rm -f "$P0F"
+check "PM5 prio of the P0 card: 409, nothing written" '[ "${out##*"$NL"}" = 409 ] && [ ! -e "$POSTED" ]'
+out=$(pr "{\"n\":8,\"p\":\"P4\",\"token\":\"$TOK\"}")
+check "PM6 prio, field write fails: 502 with the error" '[ "${out##*"$NL"}" = 502 ] && [[ "$out" == *"error"* ]]'
+P=$(curl -s $U/); J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
+check "PM7 page: chip is a Priority select P0 (locked) P1-P4; JS posts api/prio, skips same value, reloads list" '[[ "$P" == *"<select id=\"mp\" aria-label=\"Priority\" hidden><option value=\"0\" disabled>P0</option><option value=\"1\">P1</option>"*"<option value=\"4\">P4</option></select>"* && "$J" == *"if(v==old)return;"* && "$J" == *"fetch(\"api/prio\""* && "$J" == *"LASTJ=\"\";load(true);liveIssue()"* && "$J" == *"s.disabled=p==0"* ]]'
+check "PM8 css: priority select is a 44 px tap target from tokens" '[[ "$C" == *"#mp{font:inherit;color:var(--muted)"*"min-height:44px"* ]]'
 
 out=$(python3 -I "$(dirname "$0")/test_issue_route.py" 2>&1)
 check "IR1 issue route fetched once, before page.route (#378, tests/test_issue_route.py)" '[ "${out##*failed }" = 0 ]'
