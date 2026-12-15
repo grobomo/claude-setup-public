@@ -18,6 +18,9 @@ Usage:
       print refs (#N) of open issues Claude opened (tag or by-claude
       label) in the last 24 h that L2 has not triaged yet; no model
       call (#421). run-secretary triages each; the daily cap applies.
+  triage-issue-with-l1 capped
+      exit 0 and print why if triage is off for now (daily cap or
+      usage pause), else exit 1; cheap, no gh, no model (#461).
   (no OWNER/NAME: REPO from env or board.env)
 Env: REPO, PENDING_HOURS (24), GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIKI_DIR,
      STATE_DIR, L1_DAILY_MAX (default 30), FIREWALL_LOG,
@@ -137,6 +140,15 @@ def usage_paused():
             return float(f.read().strip() or 0) > time.time()
     except (OSError, ValueError):
         return False
+
+
+def cap_reason():
+    """Why triage would skip right now, or "" (#461: one check per tick)."""
+    if usage_paused():
+        return "weekly usage pause"
+    if runs_today() >= DAILY_MAX:
+        return f"daily cap {DAILY_MAX} reached"
+    return ""
 
 
 def gh_json(args):
@@ -380,6 +392,11 @@ def dispatch(rp, num, ref):
 
 def main(argv):
     mode = "triage"
+    if argv == ["capped"]:
+        why = cap_reason()
+        if why:
+            print(why)
+        return 0 if why else 1
     if argv[:1] == ["pending"] and len(argv) <= 2:
         rp = argv[1] if len(argv) == 2 else repo()
         if not rp:
@@ -405,11 +422,9 @@ def main(argv):
         return 2
     if mode == "dispatch":
         return dispatch(rp, num, ref)
-    if usage_paused():
-        print("skipped: weekly usage pause", file=sys.stderr)
-        return 3
-    if runs_today() >= DAILY_MAX:
-        print(f"skipped: daily cap {DAILY_MAX} reached", file=sys.stderr)
+    why = cap_reason()
+    if why:
+        print(f"skipped: {why}", file=sys.stderr)
         return 3
     try:
         in_flags, data = build_input(rp, num)

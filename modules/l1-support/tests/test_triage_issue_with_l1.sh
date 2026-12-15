@@ -115,9 +115,16 @@ check "injected issue: input flag shown" '[ $rc = 0 ] && grep -q "Input screen: 
 
 L1_DAILY_MAX=$(wc -l < "$T/st/l1.log") run '#9'
 check "daily cap: exit 3, model not called" '[ $rc = 3 ] && [ ! -e "$T/args" ]'
+n=$(wc -l < "$T/st/l1.log"); g=$(wc -l < "$T/gh.log")
+L1_DAILY_MAX=$n run capped
+check "capped mode: exit 0, says why, no gh, no model (#461)" '[ $rc = 0 ] && [ "$out" = "daily cap $n reached" ] && [ ! -e "$T/args" ] && [ "$(wc -l < "$T/gh.log")" = "$g" ] && [ "$(wc -l < "$T/st/l1.log")" = "$n" ]'
+L1_DAILY_MAX=$((n+1)) run capped
+check "capped mode under the cap: exit 1, silent (#461)" '[ $rc = 1 ] && [ -z "$out" ]'
 echo $(( $(date +%s) + 600 )) > "$T/st/usage-pause-until"
 run '#9'
 check "usage pause: exit 3, model not called" '[ $rc = 3 ] && [ ! -e "$T/args" ]'
+L1_DAILY_MAX=999 run capped
+check "capped mode: usage pause -> exit 0 (#461)" '[ $rc = 0 ] && [ "$out" = "weekly usage pause" ]'
 rm "$T/st/usage-pause-until"
 
 run 'o2/r2#7'

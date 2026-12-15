@@ -22,7 +22,7 @@ Issues opened by Claude (tag or `by-claude` label, last 24 h, no `[L2` comment y
 Every agent comment starts `[Ln service]`: `[L2 support]`, `[L2 dispatch]`, `[L4 router]`, `[L1 secretary]`. `tools/board tag L2 support` prints one.
 
 Limits: 30 runs a day (`L1_DAILY_MAX`); skips while the weekly
-usage pause is on. Log: `~/.local/state/claude-setup/l1.log`
+usage pause is on. `triage-issue-with-l1 capped` exits 0 (and prints why) while either limit holds; `run-secretary.sh` asks it once per tick, skips L2, and logs "L2 skipped today" at most once a day (marker `l2-capped-day` in the state dir). Exit 3 skips are not logged per issue (#461). Log: `~/.local/state/claude-setup/l1.log`
 (JSON lines, mode 600).
 
 Exit: 0 posted, 1 failed or refused (logged), 2 bad usage,
