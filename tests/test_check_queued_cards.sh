@@ -98,6 +98,20 @@ t "merged PR but card not Queued: untouched" '[ ! -e "$T/board.log" ]'
 reset; echo '[{"number":10,"title":"#282 x","url":"u"}]' >"$T/prs.json"; BOARD_RC=1 go
 t "verify fails: reported, exit 0" '[ $rc = 0 ] && grep -q "verify failed" <<<"$out"'
 
+# #592: closed cards are tidied, never alerted
+reset; echo '[{"number":560,"status":"Queued","state":"CLOSED","labels":[]},
+  {"number":561,"status":"Done","state":"CLOSED","labels":[]},
+  {"number":562,"status":"Queued","state":"OPEN","labels":[]}]' >"$T/cards.json"
+go; NOW=$((1000000+8000)) go
+t "#592 closed Queued card: moved to Done" 'grep -q "^move 560 Done" "$T/board.log"'
+t "#592 closed Done card: untouched" '! grep -q "561" "$T/board.log"'
+t "#592 closed card: no alert; open one still alerts" 'says 1 && grep -q "#562" "$T/say.log" && ! grep -q "#560" "$T/say.log"'
+reset; echo '[{"number":560,"status":"Queued","state":"CLOSED","labels":[]}]' >"$T/cards.json"
+go --dry-run
+t "#592 dry run: would move, no call" '[ ! -e "$T/board.log" ] && grep -q "would move to Done" <<<"$out"'
+BOARD_RC=1 go
+t "#592 move fails: reported, exit 0" '[ $rc = 0 ] && grep -q "move failed" <<<"$out"'
+
 reset; touch "$T/st/STOP-ALL"; go
 t "STOP-ALL: nothing" '[ $rc = 0 ] && [ ! -e "$T/gh.log" ]'
 reset; echo oops >"$T/cards.json"; go
