@@ -48,6 +48,8 @@ Status: draft 2026-12-13 CST, revised after a fresh-subagent review (11 findings
 - 2026-12-14: #478 built step 4 in `check-office.py`, OFF by default (`WATCHDOG_ESCALATE=1` turns it on; off = one `would_escalate` log line per action, nothing sent): level 2 = secretary `add-local alert` item (skipped while the manager is down, noresponse or abandoned); level 3, manager down, or a `relay:*` key = one `say` comment on the worker's card, else #262; any `relay:*` key = `ALERT-watchdog` instead of the outbox. Caps in `watchdog-state.json`: one comment per key per 6 h, 3 per local day; a failed send is not counted. Level 1 stays log-only for every key (including manager down and relay), so one odd run never sends. Turn it on only after step 2's dry day is read. Steps 2, 3 and 5 still open.
 - 2026-12-14: step 3 built (#476): `office-watchdog.service` + `.timer` in the module (5 min, `flock -n`), added to all three lists and the removal list in `install-continuous-work.sh`, age check in `wake-idle-claude.sh` plus a line in session facts, tests. Escalation stays off, so the timer is the one-day dry run of step 2. Still open in step 3: the CI job line (`.github/workflows/` is protected; the PR names it).
 
+- 2026-12-14: design 4 done (#484): `tools/worker-alarm` takes its workers from the router's `roster()` (imported, not copied), local rows only; remote rows are check-office's job. `ROUTE_WORKERS` is the fallback (roster None, or import fails: one log line). The router's `roster()` is the shared parser, so no `tools/lib/roster.py`.
+
 ## Risks
 - Noise: dry day first, keyed caps, one comment per key per 6 h.
 - Two alarm systems disagreeing: avoided by reading worker-alarm, not copying it.
