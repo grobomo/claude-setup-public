@@ -311,6 +311,12 @@ out=$($B qa-due 2>&1); rc=$?
 check "37 qa-due: only due cards, no gh calls" '[ $rc -eq 0 ] && [[ "$out" == "#90 QA due"*"search bar" ]] && [[ "$out" != *"#91"* ]] && [ "$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))[\"calls\"]))" "$STATE")" = "$calls_before" ]'
 QA_HOURS=0 $B verify 90 "again" --no-test t >/dev/null
 check "38 verify same card twice: row replaced" '[ $(grep -c "^90	" "$BOARD_QA") = 1 ] && grep -q "^90	.*	again$" "$BOARD_QA"'
+# #439: say(ok|problem) calls `board verify --no-test`; that call must not
+# call say again (no loop). Real board, logging secretary stub.
+printf '#!/bin/bash\necho "$*" >> "%s"\n' "$T/sec439.log" > "$T/sec439"; chmod +x "$T/sec439"
+: > "$T/sec439.log"
+SECRETARY=$T/sec439 $B verify 90 "x" --no-test "ok|problem steps posted by say" >/dev/null 2>&1; rc=$?
+check "38b verify --no-test never calls secretary say (no loop, #439)" '[ $rc -eq 0 ] && [ ! -s "$T/sec439.log" ]'
 $B move 90 Done --user-asked >/dev/null
 check "39 move off Verify: row removed" '! grep -q "^90	" "$BOARD_QA" && grep -q "^91	" "$BOARD_QA"'
 out=$(BOARD_QA=$T/missing/qa.tsv $B qa-due 2>&1); rc=$?
