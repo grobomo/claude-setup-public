@@ -1,6 +1,6 @@
 #!/bin/sh
-# Tests the batch approval queue (#453): the request validator and
-# the shape of the workflows (no network). Run:
+# Tests the batch approval queue (#453): the request validator, the
+# one-job loop, and the shape of the workflows (no network). Run:
 #   sh modules/vps-builder/tests/test_apply_pending_approvals.sh
 # shellcheck disable=SC2015  # ok/bad always return 0
 set -u
@@ -63,13 +63,68 @@ check "one bad of two" 2 "[$D1,{\"kind\":\"x\"}]"
 python3 -I "$V" "$ROOT/wiki/queue/deploy-requests.json" > /dev/null 2>&1 &&
     ok || bad "wiki/queue/deploy-requests.json invalid"
 
-# 6. Workflow shape (needs PyYAML; skipped if missing, or if the
-# workflow file is not on this branch yet: worker tokens cannot push
-# .github/workflows, so the manager applies it from the PR body).
-if [ ! -f "$ROOT/.github/workflows/apply-pending-approvals.yml" ]; then
-    echo "skip: apply-pending-approvals.yml not applied yet"
+# 6. The loop (one gated job, spike 2): runs the REAL scripts with
+# a fake ansible-playbook and a throwaway CA. Needs ssh-keygen,
+# ssh-agent, openssl (as test_run_fleet_deploy / test_sign_log_cert).
+A="$HERE/apply-approval-requests.py"
+cat > "$T/fake" <<'EOF'
+#!/bin/sh
+echo "call $*" >> "$OUT/calls"
+for a in "$@"; do [ "$a" = fail_tag ] && exit 3; done
+exit 0
+EOF
+chmod +x "$T/fake"
+ssh-keygen -q -t ed25519 -N '' -C test -f "$T/key"
+(cd "$T" && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca.key -out ca.crt -days 2 -subj /CN=testca 2>/dev/null &&
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout h.key -subj /CN=x 2>/dev/null > h.csr)
+CSR=$(base64 -w0 < "$T/h.csr")
+loop() { # loop JSON [ALLOW_APPLY] -> rc in $rc, stdout in $T/lo, calls in $T/calls
+    printf '%s' "$1" > "$T/q.json"; rm -f "$T/calls"; rm -rf "$T/certs"
+    ALLOW_APPLY="${2:-}" OUT="$T" ANSIBLE_PLAYBOOK="$T/fake" \
+    FLEET_INVENTORY="all: {hosts: {h1: {}}}" \
+    FLEET_KNOWN_HOSTS="h1 ssh-ed25519 AAAAtest" \
+    FLEET_SSH_KEY="$(cat "$T/key")" \
+    FLEET_LOG_CA_CERT="$(cat "$T/ca.crt")" FLEET_LOG_CA_KEY="$(cat "$T/ca.key")" \
+    python3 -I "$A" "$T/q.json" "$T/certs" > "$T/lo" 2> "$T/le"
+    rc=$?
+}
+calls() { [ -f "$T/calls" ] && wc -l < "$T/calls" | tr -d ' ' || echo 0; }
+DA='{"kind":"deploy-fleet","tags":"claude_ro","apply":true}'
+SG="{\"kind\":\"sign-log-cert\",\"name\":\"host-a\",\"csr_b64\":\"$CSR\"}"
+# 6a. 2 deploys + 1 sign in one job: all run, cert signed by the CA.
+loop "[$D1,$D2,$SG]"
+[ "$rc" = 0 ] && ok || bad "loop rc=$rc $(cat "$T/le")"
+[ "$(calls)" = 2 ] && ok || bad "want 2 deploy calls, got $(calls)"
+grep -qx 'results: ok=3 failed=0' "$T/lo" && ok || bad "results line: $(tail -1 "$T/lo")"
+openssl verify -CAfile "$T/ca.crt" "$T/certs/03-host-a.crt" > /dev/null 2>&1 &&
+    ok || bad "cert not signed by the CA"
+# 6b. apply=true is a dry run unless ALLOW_APPLY=true.
+loop "[$DA]"
+grep -q -- '--check' "$T/calls" && ok || bad "apply without ALLOW_APPLY not dry"
+loop "[$DA]" true
+grep -q -- '--check' "$T/calls" && bad "ALLOW_APPLY did not apply" || ok
+loop "[$D1]" true
+grep -q -- '--check' "$T/calls" && ok || bad "apply=false applied"
+# 6c. One failing request does not stop the others; exit 1.
+loop "[{\"kind\":\"deploy-fleet\",\"tags\":\"fail_tag\"},$D2,$SG]"
+[ "$rc" = 1 ] && ok || bad "failing batch rc=$rc"
+[ "$(calls)" = 2 ] && ok || bad "second deploy skipped after a failure"
+grep -qx 'results: ok=2 failed=1' "$T/lo" && ok || bad "results: $(tail -1 "$T/lo")"
+# 6d. A failed sign leaves no cert file behind.
+loop "[$S1]"
+[ "$rc" = 1 ] && [ ! -e "$T/certs/01-host-a.crt" ] && ok || bad "bad sign rc=$rc or file left"
+# 6e. A bad queue runs nothing (exit 2).
+loop "[$D1,{\"kind\":\"x\"}]"
+[ "$rc" = 2 ] && [ "$(calls)" = 0 ] && ok || bad "bad queue rc=$rc calls=$(calls)"
+
+# 7. Workflow shape (needs PyYAML; skipped if missing). Worker tokens
+# cannot push .github/workflows: the manager applies the file from
+# the PR body, so the old matrix shape is skipped until then.
+W="$ROOT/.github/workflows/apply-pending-approvals.yml"
+if [ ! -f "$W" ] || ! grep -q '^  apply:$' "$W"; then
+    echo "skip: one-job apply-pending-approvals.yml not applied yet"
 elif python3 -I -c 'import yaml' 2> /dev/null; then
-    if python3 -I - "$ROOT/.github/workflows" > "$T/shape" 2>&1 <<'PY'
+    if python3 -I - "$ROOT/.github/workflows" > "$T/shape" 2>&1 <<'PY2'
 import sys, yaml
 d = sys.argv[1]
 def load(n):
@@ -79,27 +134,26 @@ def load(n):
 errs = []
 b = load("apply-pending-approvals")
 if "workflow_dispatch" not in b["on"]: errs.append("batch needs workflow_dispatch")
-v = b["jobs"]["validate"]
-if "environment" in v: errs.append("validate must have no environment")
-for j in ("deploy", "sign"):
-    job = b["jobs"][j]
-    if "validate" not in (job["needs"] if isinstance(job["needs"], list) else [job["needs"]]):
-        errs.append(j + " must need validate")
-    if job.get("secrets") != "inherit": errs.append(j + " needs secrets: inherit")
-    if not job["uses"].startswith("./.github/workflows/"): errs.append(j + " must use a local workflow")
-    if job["strategy"].get("max-parallel") != 1: errs.append(j + " max-parallel 1")
+if "environment" in b["jobs"]["validate"]: errs.append("validate must have no environment")
+gated = [n for n, j in b["jobs"].items() if j.get("environment")]
+# Spike 2: a gated job that starts after the tap asks again.
+if gated != ["apply"]: errs.append("exactly one gated job (apply), got %s" % gated)
+a = b["jobs"]["apply"]
+if a.get("needs") != "validate": errs.append("apply must need validate")
+if a.get("environment") != "fleet": errs.append("apply must use fleet")
+if "refs/heads/main" not in a.get("if", ""): errs.append("apply must pin main")
+if "strategy" in a or "uses" in a: errs.append("apply must be one plain job")
+if a.get("concurrency", {}).get("group") != "deploy-fleet":
+    errs.append("apply must share the deploy-fleet concurrency group")
+if not any("apply-approval-requests.py" in s.get("run", "") for s in a["steps"]):
+    errs.append("apply must run apply-approval-requests.py")
 for n in ("deploy-fleet", "sign-log-cert"):
-    w = load(n)
-    if "workflow_dispatch" not in w["on"] or "workflow_call" not in w["on"]:
-        errs.append(n + " needs both dispatch and call")
-    if w["on"]["workflow_dispatch"]["inputs"].keys() != w["on"]["workflow_call"]["inputs"].keys():
-        errs.append(n + ": dispatch and call inputs differ")
-    job = next(iter(w["jobs"].values()))
+    job = next(iter(load(n)["jobs"].values()))
     if job.get("environment") != "fleet": errs.append(n + " must use fleet")
     if "refs/heads/main" not in job.get("if", ""): errs.append(n + " must pin main")
 print("\n".join(errs))
 sys.exit(1 if errs else 0)
-PY
+PY2
     then ok; else bad "workflow shape: $(cat "$T/shape")"; fi
 else
     echo "skip: PyYAML missing, workflow shape not checked"

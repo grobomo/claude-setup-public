@@ -143,6 +143,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0062 Install remote workers with a vps-builder role (#319)](decisions/0062-remote-workers-role.md) -- accepted
 - [0063 Pending approval status, one approval for many (#459)](decisions/0063-pending-approval-status.md) -- accepted
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- accepted
+- [0066 One gated job for the deploy batch (#453)](decisions/0066-one-gated-job-for-the-deploy-batch.md) -- proposed
 - [0061 Run only the test-modules jobs a change needs (#256)](decisions/0061-per-job-ci-path-filters.md) -- accepted
 - [0058 one shellcheck version: CI pinned to the server's EPEL release (#329)](decisions/0058-one-shellcheck-version.md)
 - [0056 Retire tools/ship; PRs only (#287)](decisions/0056-retire-tools-ship.md) -- accepted
