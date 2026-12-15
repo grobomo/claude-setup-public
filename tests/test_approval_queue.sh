@@ -103,6 +103,11 @@ out=$($Q plan <<<"$in" 2>/dev/null)
 t "47 skipped cards take no cap slot: 31-35 planned" '[ "$(grep "^## #" <<<"$out" | cut -d" " -f2 | tr "\n" " ")" = "#31 #32 #33 #34 #35 " ] && [ "$($Q count <<<"$in")" = 5 ] && [ "$($Q count <<<"#1")" = 0 ]'
 out=$(printf '#99\n#98\n' | $Q plan 2>&1); t "48 stdin with no gsu card: no plan" '[ $? -eq 1 ] && [[ $out == *"no gsu cards"* ]] && [[ $out != *"## #"* ]]'
 
+# #604 a card asking for a NEW SECRET has no steps file: kind you, never gsu
+out=$(printf '%s\n' '#60 [Pending approval] Needs: new API token (secret)' '#10 [Pending approval] y' | $Q plan 2>"$T/skip"); rc=$?
+t "48b secret card: skipped as kind you, not in the plan" '[ $rc -eq 0 ] && grep -qx "#60 skipped: kind you" "$T/skip" && [ "$(grep "^## #" <<<"$out" | cut -d" " -f2 | tr "\n" " ")" = "#10 " ] && [[ $out != *"#60"* ]]'
+t "48c secret card takes no gsu slot, plan has no gsu step for it" '[ "$($Q count <<<"#60")" = 0 ] && [ "$(printf "#60\n#10\n" | $Q count)" = 1 ]'
+
 # hash, stale plan, ask
 $Q plan 10 12 > "$T/p2.md"; h=$($Q hash "$T/p2.md")
 t "16 verify accepts the plan the ask named" '$Q verify "$T/p2.md" "$h" >/dev/null'
