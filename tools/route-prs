@@ -23,6 +23,9 @@
 #   the author check only keeps outsiders out (public repo).
 #   Open PRs only; one gh pr view each. gh error -> false.
 # merged (#331): mergedAt (ISO 8601, UTC "Z"), "" if not merged.
+# ask_at (#547): epoch seconds of that comment, 0 if none. A "changes"
+#   review newer than the last fix run is a new ask even on the same
+#   head (the router starts one extra run per review).
 # ask (#344): body of the newest such comment (max 4000 chars), ""
 #   if none. route-start puts it in the fix prompt, fenced as data.
 # Owner: ROUTE_OWNER, else gh api user (asked once, only when an
@@ -105,7 +108,7 @@ def owner():
         OWNER.append(o)
     return OWNER[0]
 def ask(x):
-    """Body of the newest change request after the head commit, or None."""
+    """(body, epoch) of the newest change request after the head commit, or None."""
     if x.get("state") != "OPEN":
         return None
     try:
@@ -121,7 +124,10 @@ def ask(x):
                 if me and (m.get("author") or {}).get("login") == me
                 and asks(m.get("body"))]
         hits = [h for h in hits if h[0] > head]
-        return max(hits, key=lambda h: h[0])[1].strip()[:4000] if hits else None
+        if not hits:
+            return None
+        t, body = max(hits, key=lambda h: h[0])
+        return body.strip()[:4000], int(t.timestamp())
     except (OSError, ValueError, KeyError, IndexError, TypeError,
             subprocess.SubprocessError):
         return None
@@ -161,7 +167,8 @@ for x in mine:
     out.append({"number": x["number"], "state": x["state"],
                 "url": x["url"], "head": x.get("headRefOid", ""),
                 "fix": fix(x), "pending": pending(x),
-                "changes": a is not None, "ask": a or "",
+                "changes": a is not None, "ask": a[0] if a else "",
+                "ask_at": a[1] if a else 0,
                 "merged": x.get("mergedAt") or ""})
 print(json.dumps(out))
 ' "$1" "$2" "$R"

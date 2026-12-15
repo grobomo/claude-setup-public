@@ -33,6 +33,7 @@ import json
 import os
 import re
 import shlex
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -165,6 +166,22 @@ class Sweep:
         if vrc:
             log(f"{who}: merged, but board verify #{card} failed (rc {vrc})")
 
+    def capped(self, n):
+        """#547: the router used all fix runs on this PR and told the
+        manager (fixes.noted=1, cleared by the next run). Read-only."""
+        path = env("ROUTE_DB", os.path.join(state_dir(), "routes.db"))
+        if not os.path.exists(path):
+            return False
+        try:
+            c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+            try:
+                return bool(c.execute("SELECT 1 FROM fixes WHERE pr LIKE ? AND noted=1",
+                                      (f"%/pull/{n}",)).fetchone())
+            finally:
+                c.close()
+        except sqlite3.Error:
+            return False
+
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
         m = re.fullmatch(BRANCH_RX, pr.get("headRefName") or "")
@@ -176,7 +193,11 @@ class Sweep:
             log(f"{who}: draft, skipped")
             return
         if pr.get("mergeStateStatus") == "DIRTY" or pr.get("mergeable") == "CONFLICTING":
-            log(f"{who}: has a conflict, not merged; its worker rebases it (router fix run)")
+            if self.capped(n):
+                log(f"{who}: has a conflict, not merged; fix cap hit, the router starts no run;"
+                    " the manager has a secretary item (#547)")
+            else:
+                log(f"{who}: has a conflict, not merged; its worker rebases it (router fix run)")
             return
         if pending(pr):
             log(f"{who}: CI still running, will try again next tick")

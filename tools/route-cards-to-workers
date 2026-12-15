@@ -43,7 +43,12 @@ exits quietly, flock):
      --fix PR_URL, row back to running. At most 2 per PR; a new
      one only when the PR head changed since the last fix start
      or 10 min passed; never when limits are high or STOP-ALL is
-     set. After 2: one note on the card.
+     set. After 2: one note on the card and one secretary item
+     "#N PR P: fix cap hit, needs a hand" (#547). Past the cap, a
+     "changes" review newer than the last fix run (route-prs
+     ask_at) starts one more run per review; a merge conflict on
+     the P0 card or a p0-of-N card is a rebase run: not counted,
+     at most MAX_REBASES (3) per PR (table rebases).
      #437: a review row whose PR needs no fix, while `secretary
      held WORKER` lists the card (a gsu/deploy step finished and
      its run item is held for the worker) -> a wake run:
@@ -184,6 +189,7 @@ LABEL = "worker-ok"
 BLOCKED = "blocked"  # #445: a blocked card is not started
 MAX_FAILS = 2
 MAX_FIXES = 2  # fix runs per PR (step 3a)
+MAX_REBASES = 3  # #547: extra conflict runs per PR on a P0 card (not in MAX_FIXES)
 FIX_GAP = 600  # same head: wait this long before another fix run
 WAKE_GAP = 600  # #437: a wake run for the same card: at most one per this long
 REVIEW_GAP = 3600  # automatic review tries per card (step 3b)
@@ -425,6 +431,7 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS fails(card INTEGER PRIMARY KEY, n INTEGER)")
     c.execute("CREATE TABLE IF NOT EXISTS fixes(pr TEXT PRIMARY KEY, card INTEGER,"
               " n INTEGER, noted INTEGER, last INTEGER, head TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS rebases(pr TEXT PRIMARY KEY, n INTEGER)")
     c.execute("CREATE TABLE IF NOT EXISTS reviews(pr TEXT, head TEXT, card INTEGER,"
               " at INTEGER, rc INTEGER, verdict TEXT, PRIMARY KEY(pr, head))")
     if "posted_at" not in [r[1] for r in c.execute("PRAGMA table_info(reviews)")]:
@@ -1044,11 +1051,24 @@ class Router:
         # MAX_FIXES + 1, so it can never repeat)
         extra = (n == MAX_FIXES and p.get("changes") and not p.get("fix")
                  and head != fhead)
-        if n >= MAX_FIXES and not extra:
+        # #547: a "changes" review newer than the last fix run is a new
+        # ask even on the same head. One run per review: the run's start
+        # time (last) is then newer than the review, so it cannot repeat.
+        if (n >= MAX_FIXES and p.get("changes") and not p.get("fix")
+                and (p.get("ask_at") or 0) > last):
+            extra = True
+        # #547: a merge conflict on a P0 card (or its p0-of-N card) is a
+        # rebase: it does not use up MAX_FIXES; MAX_REBASES bounds it.
+        rb = (self.c.execute("SELECT n FROM rebases WHERE pr=?", (url,)).fetchone() or [0])[0]
+        rebase = (n >= MAX_FIXES and not extra and p.get("fix") == "conflict"
+                  and rb < MAX_REBASES and self.is_p0(x))
+        if n >= MAX_FIXES and not extra and not rebase:
             print(f"#{card} {worker}: PR still needs a fix after {n} fix runs")
             if not noted:
                 self.act("note", card, f"{worker}'s PR {url} still needs help after"
                                        f" {n} fix runs: {clean(p.get('fix') or 'change asked')}")
+                if not self.dry:
+                    self.cap_item(card, url)
                 if not self.dry:
                     self.c.execute("UPDATE fixes SET noted=1 WHERE pr=?", (url,))
             # #312: fix runs are used up: the PR needs a manager decision
@@ -1071,14 +1091,20 @@ class Router:
         if why or os.path.exists(stop_file()) or worker_stopped(worker):
             print(f"#{card} {worker}: PR needs a fix; not now ({why or 'stopped'})")
             return
-        print(f"#{card} {worker}: PR needs a fix -> fix run {n + 1} of {MAX_FIXES}"
-              + (" (extra: new manager ask, #374)" if extra else ""))
+        if rebase:
+            print(f"#{card} {worker}: PR conflicts on a P0 card -> rebase run"
+                  f" {rb + 1} of {MAX_REBASES} (not counted in {MAX_FIXES}, #547)")
+        else:
+            print(f"#{card} {worker}: PR needs a fix -> fix run {n + 1} of {MAX_FIXES}"
+                  + (" (extra: new manager ask, #374)" if extra else ""))
         if self.dry:
             print("  would start a fix run")
             return
         # counted before the start: a start that fails still burns a round
         self.c.execute("INSERT OR REPLACE INTO fixes(pr, card, n, noted, last, head)"
-                       " VALUES(?,?,?,0,?,?)", (url, card, n + 1, now, head))
+                       " VALUES(?,?,?,0,?,?)", (url, card, n if rebase else n + 1, now, head))
+        if rebase:
+            self.c.execute("INSERT OR REPLACE INTO rebases(pr, n) VALUES(?,?)", (url, rb + 1))
         try:
             pid, st = self.launch(worker, card, url)
         except HostDown as e:  # may have started: pid 0, adopted from status
@@ -1091,6 +1117,24 @@ class Router:
                        " WHERE card=?", (now, pid, st, card))
         self.act("now", card, worker)
         self.act("status", card, worker)
+
+    def is_p0(self, x):
+        """#547: card x is the P0 card or one of its p0-of-N cards."""
+        p0 = read_p0()
+        return bool(p0 and x and p0_card(x, p0))
+
+    def cap_item(self, card, url):
+        """#547: fix runs used up: one secretary item for the manager
+        (the caller runs this once, when it sets noted=1)."""
+        n = url.rstrip("/").rsplit("/", 1)[-1]
+        sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
+        try:
+            run(sec, "add-local", "alert", f"#{card} PR {n}: fix cap hit, needs a hand",
+                f"The router used all {MAX_FIXES} fix runs on PR {n} (card #{card}) and"
+                " will not start another by itself. Review it, fix it, or post a new"
+                " changes review (that starts one more run).")
+        except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+            print(f"#{card}: cap secretary item not queued ({e})")
 
     def held(self, worker):
         """#437: cards with a run item held for worker (secretary held).
