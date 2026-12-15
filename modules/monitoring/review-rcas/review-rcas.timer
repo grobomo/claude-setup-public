@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly RCA review, Sunday 09:00 (claude-setup #524)
+
+[Timer]
+OnCalendar=Sun *-*-* 09:00:00 America/Chicago
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
