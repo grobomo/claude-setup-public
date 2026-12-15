@@ -103,7 +103,7 @@ chk "after fixed, streak state is empty" 'grep -q "\"streaks\": {}" "$STATE_DIR/
 # remote workers (#471): fake ssh, fake roster, fake routes.db
 rsetup() {
   reset
-  printf 'vps2.example w9 2\n' >"$T/roster"
+  printf 'example.com w9 2\n' >"$T/roster"
   python3 - "$T/routes.db" <<'PY'
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
@@ -122,7 +122,7 @@ DEAD='echo "{\"user\":\"w9\",\"routes\":[{\"card\":77,\"pid\":4242,\"start\":555
 export ROUTE_REMOTE=1
 rsetup; fakessh "$ALIVE"; run
 chk "remote ok: no problem" 'has "0 problem(s)"'
-chk "remote ok: ssh asked status as ctl@HOST" 'grep -q "ctl@vps2.example status" "$T/ssh.log"'
+chk "remote ok: ssh asked status as ctl@HOST" 'grep -q "ctl@example.com status" "$T/ssh.log"'
 # the default ssh prefix is the router's: BatchMode, ConnectTimeout=10
 chk "default ssh prefix is BatchMode + ConnectTimeout=10" 'python3 -I -c "
 import importlib.machinery as m, importlib.util as u, sys
@@ -138,7 +138,7 @@ chk "remote pid differs (recycled) -> CRASHED" 'has "w9 CRASHED: #77"'
 # host down: exit 255, twice within the hour = one alarm event, no wake
 rsetup; fakessh 'echo "ssh: connect timed out" >&2; exit 255'
 run; run
-chk "host down -> remote:HOST:down" 'has "remote:vps2.example:down"'
+chk "host down -> remote:HOST:down" 'has "remote:example.com:down"'
 chk "host down: one alarm in the hour" '[ "$(grep -c "\"event\": \"alarm\"" "$STATE_DIR/watchdog.log")" = 1 ]'
 chk "host down: ssh only ever asked status (no wake)" '! grep -v " status$" "$T/ssh.log" | grep -q .'
 chk "host down: no CRASHED for its routes" '! has "CRASHED"'
@@ -146,9 +146,9 @@ OLDNOW=$NOW; NOW=$((NOW+3700)); run
 chk "an hour later: second alarm" '[ "$(grep -c "\"event\": \"alarm\"" "$STATE_DIR/watchdog.log")" = 2 ]'
 NOW=$OLDNOW
 rsetup; fakessh 'sleep 5'; ROUTE_SSH_TIMEOUT=1 run
-chk "ssh hangs -> down, run still ends" 'has "remote:vps2.example:down"'
+chk "ssh hangs -> down, run still ends" 'has "remote:example.com:down"'
 rsetup; fakessh 'echo not-json'; run
-chk "bad answer -> down" 'has "remote:vps2.example:down"'
+chk "bad answer -> down" 'has "remote:example.com:down"'
 # ROUTE_REMOTE unset: no ssh call at all
 rsetup; fakessh "$DEAD"; (unset ROUTE_REMOTE; OUT=$(WATCHDOG_NOW=$NOW python3 "$S" 2>&1); echo "$OUT" >"$T/out")
 OUT=$(cat "$T/out")
