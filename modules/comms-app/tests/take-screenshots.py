@@ -2,7 +2,7 @@
 """take-screenshots.py BASE_URL OUT_DIR: phone-size PNGs of comms-app.
 
 Light and dark, 390x844: list, new issue, thread, settings, search (text),
-chat, schedule calendar rows views (#513). Uses the installed Chrome (channel="chrome"). Exit 1 on any
+chat, schedule calendar rows (#513) and grid (#518) views. Uses the installed Chrome (channel="chrome"). Exit 1 on any
 page JavaScript error (listed in OUT_DIR/errors.txt).
 """
 import json, os, re, time, sys
@@ -1820,6 +1820,7 @@ def claude_card(browser):
     ctx.close()
 
 SCHED_FROM = 1768226400  # Mon 12 Jan 2026 14:00 UTC: F in take-screenshots.sh
+GRID_VIEWS = ("week", "month", "year")  # #518
 CAL_VIEWS = ("5m", "30m", "1h", "6h", "12h", "24h", "72h")  # step 2 rows views
 
 
@@ -1857,6 +1858,76 @@ def calendar_rows(browser):
             if back != before:
                 d = [(a, b) for a, b in zip(before.split("\n"), back.split("\n")) if a != b]
                 fail(f"#513 {v}: later then earlier is not the same window: {d[:1]}")
+        ctx.close()
+
+
+GRID_ZOOM = {"week": "1h", "month": "24h", "year": "month"}  # finer view of a cell
+
+
+def calendar_grids(browser):
+    """#518 (part of #237): the week, month and year grid views on the
+    same sample jobs as calendar_rows, light and dark. Per view: the
+    view bar marks it, the grid fits the phone, a failed job shows red
+    plus the word FAILED, tapping a cell opens the finer view at that
+    cell's start, and "later" then "earlier" shows the same page."""
+    for mode in ("light", "dark"):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                                  color_scheme=mode, locale="en-US")
+        ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e, m=mode: errors.append(f"518 {m}: {e}"))
+        for i, v in enumerate(GRID_VIEWS):
+            tag = f"#518 {v} ({mode})"
+            url = f"{base}/schedule?view={v}&from={SCHED_FROM}"
+            page.goto(url)
+            cur = page.inner_text("nav.sv a[aria-current]")
+            if cur != v:
+                fail(f"{tag}: view bar marks {cur!r}")
+            if page.locator("table.grid td").count() < 12:
+                fail(f"{tag}: no grid cells")
+            # nothing wider than the phone: page and grid
+            if page.evaluate("document.documentElement.scrollWidth") > 390:
+                fail(f"{tag}: wider than the phone")
+            if page.evaluate("document.querySelector('table.grid').getBoundingClientRect().right") > 390:
+                fail(f"{tag}: grid wider than the phone")
+            # failed run: the word FAILED and a colour unlike the text
+            bad = page.locator("ul.rep li.bad, table.grid td.bad a")
+            if bad.count() < 1:
+                fail(f"{tag}: no failed run shown")
+            else:
+                txt = " ".join(bad.all_inner_texts()) + " " + " ".join(
+                    x.get_attribute("aria-label") or "" for x in bad.all())
+                if "FAILED" not in txt:
+                    fail(f"{tag}: failed run lacks the word FAILED: {txt[:80]!r}")
+                col = bad.first.evaluate("e => getComputedStyle(e.querySelector('b') || e).color")
+                fg = page.evaluate("getComputedStyle(document.body).color")
+                if col == fg:
+                    fail(f"{tag}: failed run is not red (color {col})")
+            snap_page(page, f"{mode}-27{'abc'[i]}-calendar-{v}")
+            # later then earlier: the same window again
+            before = page.inner_text("body")
+            with page.expect_navigation():
+                page.click("p.snav a:has-text('later')")
+            if page.inner_text("body") == before:
+                fail(f"{tag}: later shows the same window")
+            with page.expect_navigation():
+                page.click("p.snav a:has-text('earlier')")
+            if page.inner_text("body") != before:
+                fail(f"{tag}: later then earlier is not the same window")
+            # tap a cell with runs: the finer view at that cell's time
+            page.goto(url)
+            cell = page.locator("table.grid td:not(.z) a").first
+            m = re.search(r"view=(\w+)&from=(\d+)", cell.get_attribute("href") or "")
+            if not m or m.group(1) != GRID_ZOOM[v]:
+                fail(f"{tag}: cell link is {cell.get_attribute('href')!r}, want view {GRID_ZOOM[v]}")
+                continue
+            with page.expect_navigation():
+                cell.click()
+            cur = page.inner_text("nav.sv a[aria-current]")
+            if cur != GRID_ZOOM[v]:
+                fail(f"{tag}: cell tap opened {cur!r}, want {GRID_ZOOM[v]}")
+            if f"from={m.group(2)}" not in page.url:
+                fail(f"{tag}: cell tap lost the cell's time: {page.url}")
         ctx.close()
 
 
@@ -2430,6 +2501,10 @@ with sync_playwright() as p:
         calendar_rows(browser)
     except Exception as e:
         fail(f"#513: stopped: {str(e)[:400]}")
+    try:
+        calendar_grids(browser)
+    except Exception as e:
+        fail(f"#518: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:
