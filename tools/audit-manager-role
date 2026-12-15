@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""audit-manager-role: weekly self-audit of the manager role (#482).
+
+Report only: reads the board (`$BOARD cards-json`, default tools/board)
+and the router's flag log; never writes to GitHub or the board.
+Prints one FAIL line per problem, or "ok: N cards checked". Exit 1 on
+any FAIL, 2 when the board cannot be read.
+
+Rules (wiki/plans/more-workers.md step 7):
+  1. a Queued card has an owner (Agent field), else it is ownerless
+  2. a Queued card has worker-ok, blocked, or owner claude (a gate)
+  3. a card with worker-ok whose last router result was a flag or
+     failure (FLAGS, worker-flags.jsonl) is back in triage: the router
+     removes worker-ok, so one still there that was not touched since
+     the flag was never triaged
+
+Env: BOARD (command, default tools/board next to this file),
+FLAGS (flag log, default ~/.local/state/claude-setup/worker-flags.jsonl).
+"""
+import datetime
+import json
+import os
+import shlex
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME")
+                     or os.path.expanduser("~/.local/state"), "claude-setup")
+WORKER, BLOCKED, MANAGER = "worker-ok", "blocked", "claude"
+
+
+def epoch(s):
+    """ISO time (board 'updated') -> epoch seconds, or 0."""
+    try:
+        return datetime.datetime.fromisoformat(
+            str(s).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0
+
+
+def last_flags(path):
+    """{card: row}: the newest flag-log row per card. No file: {}."""
+    out = {}
+    try:
+        with open(path) as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                    out[int(r["card"])] = max(
+                        out.get(int(r["card"]), r), r, key=lambda x: x.get("t", 0))
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+def audit(cards, flags):
+    """FAIL lines for the cards (cards-json list) and flag rows."""
+    fails = []
+    for c in cards:
+        n, labels = c["number"], c.get("labels") or []
+        owner = str(c.get("agent") or "").lower()
+        if c.get("state") == "OPEN" and c.get("status") == "Queued":
+            if not owner:
+                fails.append(f"FAIL #{n}: Queued card has no owner")
+            if not (WORKER in labels or BLOCKED in labels or owner == MANAGER):
+                fails.append(f"FAIL #{n}: Queued card has no worker-ok,"
+                             " blocked or owner claude (gate)")
+        fl = flags.get(n)
+        if (WORKER in labels and fl and fl.get("kind") != "done"
+                and epoch(c.get("updated")) <= fl.get("t", 0)):
+            fails.append(f"FAIL #{n}: worker label kept after router result"
+                         f" {fl.get('kind')}; not back in triage")
+    return fails
+
+
+def main():
+    cmd = shlex.split(os.environ.get("BOARD") or os.path.join(HERE, "board"))
+    try:
+        r = subprocess.run(cmd + ["cards-json"], capture_output=True,
+                           text=True, timeout=120)
+        if r.returncode:
+            raise ValueError(r.stderr.strip()[:200])
+        cards = json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        print(f"audit-manager-role: cannot read the board: {e}")
+        return 2
+    flags = last_flags(os.environ.get("FLAGS")
+                       or os.path.join(STATE, "worker-flags.jsonl"))
+    fails = audit(cards, flags)
+    print("\n".join(fails) if fails else f"ok: {len(cards)} cards checked")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
