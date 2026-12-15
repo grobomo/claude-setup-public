@@ -83,6 +83,17 @@ echo x >"$W/dev/modules/vps-builder/tests/t.sh"
 echo x >"$W/dev/modules/vps-builder/site.yml"
 push mixed; run
 chk "hardening + vps-builder/site.yml: card, no test files" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/hardening/x.sh" $W/log && grep -q -- "- modules/vps-builder/site.yml" $W/log && ! grep -q -- "tests/t.sh" $W/log'
+# #541: gsu watcher files make no card; install.sh still does
+mk; mkdir -p "$W/dev/modules/claude/sudo-window"
+echo x >"$W/dev/modules/claude/sudo-window/install-watch-gsu-runs.sh"
+echo x >"$W/dev/modules/claude/sudo-window/watch-gsu-runs.py"
+push gsuw; run
+chk "gsu watcher files only: no card" '! grep -q "^CARD" $W/log'
+mk; mkdir -p "$W/dev/modules/claude/sudo-window"
+echo x >"$W/dev/modules/claude/sudo-window/watch-gsu-runs.py"
+echo x >"$W/dev/modules/claude/sudo-window/install.sh"
+push gsuw2; run
+chk "watcher + sudo-window/install.sh: card names install.sh only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/sudo-window/install.sh" $W/log && ! grep -q -- "- modules/claude/sudo-window/watch-gsu" $W/log'
 # #469: no CARD_CMD/CARD_REPO -> REPO from BOARD_ENV, via gh
 mk; printf 'REPO=o/board\n' >"$W/benv"; mkdir -p "$W/bin"
 printf '#!/bin/bash\necho "GH $*" >>"$W/log"\n' >"$W/bin/gh"; chmod +x "$W/bin/gh"

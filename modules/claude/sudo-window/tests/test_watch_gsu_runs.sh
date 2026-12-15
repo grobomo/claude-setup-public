@@ -110,6 +110,22 @@ run; check "P2 finished ok: gsu-done ok" 'grep -qx "gsu-done 20261211-110000 ok 
 mk 20261211-120000 '== step 1 (gsu-run): x\n== step 1 exit 3\n'
 run; check "P3 failed: gsu-done failed" 'grep -qx "gsu-done 20261211-120000 failed #8" "$Q.g"'
 
+# #541: a permanent refusal (open question) is final, not retried
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\necho "refused: would hide the open question" >&2\nexit 2\n' > "$T/sec"
+rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen"; : > "$Q.g"
+mk 20261215-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+out=$(python3 -I "$W" 2>&1); rc=$?
+check "Q1 open-question refusal: rc 0, warning, seen, gsu-done sent" '[ $rc -eq 0 ] && [[ "$out" == *"note skipped: #8 has an open question"* ]] && grep -qx 20261215-100000#8 "$T/st/gsu-watch-seen" && grep -qx "gsu-done 20261215-100000 ok #8" "$Q.g"'
+: > "$Q.g"; out=$(python3 -I "$W" 2>&1); rc=$?
+check "Q2 second pass: quiet, no retry" '[ $rc -eq 0 ] && [ -z "$out" ] && [ ! -s "$Q.g" ]'
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "refused: would hide the open question" >&2\nexit 1\n' > "$T/sec"
+mk 20261215-110000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+out=$(python3 -I "$W" 2>&1); rc=$?
+check "Q3 same text but exit 1: still a failure, rc 1, not seen" '[ $rc -eq 1 ] && ! grep -q 20261215-110000 "$T/st/gsu-watch-seen"'
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "boom" >&2\nexit 2\n' > "$T/sec"
+out=$(python3 -I "$W" 2>&1); rc=$?
+check "Q4 exit 2 with other text: still a failure" '[ $rc -eq 1 ] && ! grep -q 20261215-110000 "$T/st/gsu-watch-seen"'
+
 # #430: a hung secretary must not stall the watcher
 printf '#!/bin/sh\nsleep 30\n' > "$T/sec"
 : > "$Q.g"; rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen"

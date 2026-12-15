@@ -57,7 +57,7 @@ ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|module
 #    or on a remote host (make-log-request.sh, run on the VPS that
 #    asks for a log cert). The rest of vps-builder (roles, site.yml)
 #    is applied by Ansible with root rights, so it still gets a card.
-NOROOT_RE='(^|/)tests/|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$'
+NOROOT_RE='(^|/)tests/|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/sudo-window/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py)$'
 mkdir -p "$STATE_DIR" || exit 1
 log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
 alarm() {
