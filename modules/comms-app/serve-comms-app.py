@@ -2722,8 +2722,23 @@ def now_workers():
 GROUP_RANK = {NEEDS_APPROVAL: 0, NEEDS_DECISION: 1}  # approval first
 
 
+def p0_chip(i, card, status, worker):
+    """#544: the P0 chip of a Now card while STATE/P0 names card:
+    "N" = the card is N or labelled p0-of-N (red "P0 #N"); "off" = a
+    worker sits on a card that is not part of the P0 (red "not on
+    P0"); "" = no chip. No P0, or not a Now card: ""."""
+    if card is None or status != "Now":
+        return ""
+    names = [lb.get("name") for lb in i.get("labels", [])]
+    if i["number"] == card or f"p0-of-{card}" in names:
+        return str(card)
+    return "off" if worker else ""
+
+
 def issue_list(fresh=False, done=False):
     st = board(full=True)
+    p0 = p0_read()
+    p0c = p0["card"] if p0 else None
     who = now_workers()
     asks, issues = github_lists(fresh)
     rows = []
@@ -2741,6 +2756,7 @@ def issue_list(fresh=False, done=False):
                      "new": new,  # #149: first in Queued, tagged
                      "pin": PIN in [l.get("name") for l in i.get("labels", [])],  # #145
                      "w": who.get(i["number"], "") if s == "Now" else "",  # #265
+                     "z": p0_chip(i, p0c, s, who.get(i["number"], "")),  # #544
                      "k": (group_key(s),  # #244: priority, then new
                            prio(i.get("labels", []), i), not new),
                      "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
@@ -2750,9 +2766,9 @@ def issue_list(fresh=False, done=False):
     if done:  # #161: closed issues last, newest first, never red
         rows += [{"n": i["number"], "title": i["title"], "status": "Done",
                   "grp": "", "lc": 0, "p": prio(i.get("labels", []), i),
-                  "new": False, "pin": False, "w": "", "b": (i.get("body") or "")[:2000]}
+                  "new": False, "pin": False, "w": "", "z": "", "b": (i.get("body") or "")[:2000]}
                  for i in closed_issues(fresh) if "pull_request" not in i]
-    return [{k: r[k] for k in ("n", "title", "status", "grp", "lc", "p", "new", "pin", "w", "b")} for r in rows]
+    return [{k: r[k] for k in ("n", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "b")} for r in rows]
 
 
 # #126: the app polls the open issue every 5 s. Tabs share this cache;
@@ -3173,7 +3189,7 @@ body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-ind
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}
-.dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.dot.ap{width:1em;height:1em;margin-top:.2em;box-shadow:0 0 0 .15em var(--bg),0 0 0 .3em var(--danger)}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
+.dot{width:.7em;height:.7em;border-radius:50%;background:var(--danger);flex:none;margin-top:.35em}.dot.ap{width:1em;height:1em;margin-top:.2em;box-shadow:0 0 0 .15em var(--bg),0 0 0 .3em var(--danger)}.nodot{width:.7em;flex:none}.pr{flex:none;color:var(--muted)}.p0c{flex:none;font-size:var(--fs-xs);font-weight:bold;padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);align-self:center}.new{flex:none;font-size:var(--fs-xs);padding:0 .3em;border:1px solid var(--muted);border-radius:var(--r-s);align-self:center}
 li.grp{padding:.3em 0 0;font-weight:bold;font-size:var(--fs-s);opacity:.7}
 /* #228: a group header is a button that folds its cards */
 .gb{display:flex;align-items:center;gap:.5em;width:100%;min-height:44px;padding:0 .4em;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}.gm{width:.4em;height:.4em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 .15em .2em}li.grp[data-f] .gm{transform:rotate(-45deg);margin:0 .2em 0 .05em}.gc{font-weight:normal}
@@ -3257,7 +3273,7 @@ function rowstop(n,one){var on=!!one,k=el("button",on?"rsb res":"rsb",on?"Resume
 // list, so it first hands the blocks back (attach() puts them on again).
 function attach(){var S=$("cstat"),N=$("nowl");[].slice.call(N.querySelectorAll(".cb")).forEach(function(c){S.appendChild(c)});
  [].slice.call(S.querySelectorAll(".cb")).forEach(function(c){var li=c.dataset.on&&N.querySelector('li[data-w="'+c.dataset.w+'"]');if(li)N.insertBefore(c,li)})}
-var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A]),S=$("cstat");if(k==CSK&&(!B.length||document.querySelector(".cb")))return;CSK=k;[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";if(T)stopbar(SS,d.stop);
+var CSK="";function cstat(){fetch("api/status").then(function(r){return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A]),S=$("cstat");if(k==CSK&&(!B.length||document.querySelector(".cb")))return;CSK=k;WK=B.map(function(b){return b.name}).filter(function(x){return x!="claude"});p0ui();[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";if(T)stopbar(SS,d.stop);
  if(A){var ac=el("div","cb alarm"+(A.state=="ok"||A.state=="off"?"":" on"));(A.state=="ok"?["OK"]:A.lines).forEach(function(x){ac.appendChild(el("div","cr","Alarm: "+x))});S.appendChild(ac)}
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
@@ -3317,7 +3333,7 @@ function grp(h){var li=el("li","grp"),b=el("button","gb");li.dataset.g=h;b.type=
 function folds(){try{var F=JSON.parse(localStorage.getItem("fold")||"[]");return Array.isArray(F)?F:[]}catch(e){return []}}
 // sets header g: hidden when nothing matches, count, fold marker
 function ghd(g,n,f){g.hidden=!n;g.querySelector(".gc").textContent="("+n+")";g.firstChild.setAttribute("aria-expanded",f?"false":"true");if(f)g.dataset.f="1";else delete g.dataset.f}
-function show(d){d=ansfix(d);
+function show(d){d=ansfix(d);NOWR=d;p0ui();
  // #127 (2026-12-10): red = any unread Claude comment, any column.
  // First load of this rule: cards outside the Needs groups count as read.
  if(!localStorage.getItem("seen2")){d.forEach(function(i){if(!i.grp&&i.lc)localStorage.setItem("seen"+i.n,String(i.lc))});localStorage.setItem("seen2","1")}
@@ -3331,8 +3347,11 @@ function show(d){d=ansfix(d);
  var h=i.grp||i.status||"Queued";if(h!=g){g=h;L.appendChild(grp(h))}if(pin)row(i,Pn,0);
  // #186: Now cards sit above the pinned block; list copy hidden until a search
  var nw=i.status=="Now";if(nw){if(!Nw.children.length)Nw.appendChild(grp("Now"));row(i,Nw,0)}row(i,L,pin||nw)});attach();filter()}
+// #544: while P0 is set a Now card says "P0 #N" in red instead of its P,
+// or "not on P0" (a worker sits on it) after its P.
+function p0chip(li,i){var z=i.z||"",p=li.querySelector(".pr");if(!z||!p)return;if(z=="off")p.after(el("span","p0c","not on P0"));else p.replaceWith(el("span","p0c","P0 #"+z))}
 function row(i,T_,pc){var li=el("li");li.dataset.b=i.b||"";if(i.w)li.dataset.w=i.w;if(pc)li.dataset.pc="1";if(i.status=="Done")li.dataset.d="1";
- li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?(i.grp=="Needs approval"?"dot ap":"dot"):"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));
+ li.appendChild(el("span",i.lc&&localStorage.getItem("seen"+i.n)!=String(i.lc)?(i.grp=="Needs approval"?"dot ap":"dot"):"nodot"));li.appendChild(el("span","pr","P"+i.p));if(i.new)li.appendChild(el("span","new","new"));li.appendChild(el("span","","#"+i.n+" "+i.title));p0chip(li,i);
  if(i.status=="Verify")li.appendChild(okb(i));else localStorage.removeItem("ok"+i.n);// #160, #164: sent mark ends when it leaves Verify
  if(i.status!="Done")li.appendChild(pinb(i));
  li.onclick=function(){if(PICK)return p0pick(i.n,li);li.classList.add("tap");setTimeout(function(){li.classList.remove("tap")},500);BACK=[];open_(i.n,i.title)};T_.appendChild(li)}
@@ -3354,10 +3373,12 @@ function pinb(i,done){var b=el("button","pin"+(i.pin?" on":""));b.appendChild(pi
 // change in flight and wins over polls until the server shows it or 60 s
 // pass (#248). P0 = the server's STATE/P0 record (GET api/p0, each poll).
 // #467: P0.pending (router: no worker-ok yet) adds "(waiting for plan)".
-var P0=null,P0W=null,PICK=false;function ftoast(t){var f=$("ftoast");f.textContent=t;f.hidden=false;clearTimeout(f.t);f.t=setTimeout(function(){f.hidden=true},4000)}
+var P0=null,P0W=null,PICK=false,NOWR=[],WK=[];// #544: list rows and worker names, for "N of M workers on P0"
+function p0cnt(){var on={};NOWR.forEach(function(i){if(i.w&&/^\d+$/.test(i.z||"")&&WK.indexOf(i.w)>=0)on[i.w]=1});return Object.keys(on).length}
+function ftoast(t){var f=$("ftoast");f.textContent=t;f.hidden=false;clearTimeout(f.t);f.t=setTimeout(function(){f.hidden=true},4000)}
 function p0n(){var s=P0&&P0.card||0;if(P0W&&(P0W.n==s||Date.now()-P0W.t>60000))P0W=null;return P0W?P0W.n:s}
 function p0ui(){var n=p0n(),R=$("p0bar"),k=$("p0b");document.body.classList.toggle("p0pick",PICK);R.textContent="";R.hidden=!(n||PICK);
- if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")));
+ if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")+(WK.length?" - "+p0cnt()+" of "+WK.length+" workers on P0":"")));
  if(k){k.textContent=PICK?"Pick a card":n?"P0: #"+n:"P0";k.classList.toggle("on",!!n);k.setAttribute("aria-pressed",!!(n||PICK));k.classList.toggle("busy",!!P0W)}}
 function p0get(){fetch("api/p0").then(function(r){return r.json()}).then(function(d){P0=d;p0ui()}).catch(function(){})}
 function p0post(b,n){P0W={n:n,t:Date.now()};p0ui();b.token=T;
