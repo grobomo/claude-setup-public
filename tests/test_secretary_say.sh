@@ -228,21 +228,24 @@ check "Q7 only claude/outsider/old comments: refused (#389)" '[ $rc -eq 2 ] && [
 echo '[{"body":"Later","author_association":"OWNER","created_at":"2099-01-01T00:00:00Z"}]' > "$COMMENTS"
 out=$($S say --no-ask '#60' 'Note, no question.' 2>&1); rc=$?
 check "Q8 owner replied on GitHub, not polled: posts (#389)" '[ $rc -eq 0 ] && [ "$(rows 60 o/r)" = 2 ]'
-# #427: done on a focus item (local, issue 0) posts the ack on the
-# focused issue named in its title, not nowhere
+# #427, #457: done on a p0 item (local, issue 0) posts the ack on
+# the P0 card named in its title, not nowhere
 unset COMMENTS
-id=$($S add-local focus "Focus #71 now" "tapped" | grep -o '[0-9]*$')
-out=$($S "done" "$id" "On it, taking #71 next." 2>&1); rc=$?
-check "FA1 focus done: reply queued for #71 (#427)" '[ $rc -eq 0 ] && [ "$(rows 71 o/r)" = 1 ] && [[ "$out" == *"reply queued"* ]]'
-id=$($S add-local focus "Focus x/y#72 now" "tapped" | grep -o '[0-9]*$')
+id=$($S add-local p0 "P0 #71: all hands" "picked" | grep -o '[0-9]*$')
+out=$($S "done" "$id" "On it, all hands on #71." 2>&1); rc=$?
+check "FA1 p0 done: reply queued for #71 (#427)" '[ $rc -eq 0 ] && [ "$(rows 71 o/r)" = 1 ] && [[ "$out" == *"reply queued"* ]]'
+id=$($S add-local p0 "P0 x/y#72: all hands" "picked" | grep -o '[0-9]*$')
 out=$($S "done" "$id" "On it." 2>&1)
-check "FA2 focus title OWNER/NAME#N: reply goes to that repo (#427)" '[ "$(rows 72 x/y)" = 1 ] && [ "$(rows 72 o/r)" = 0 ]'
-id=$($S add-local focus "Focus #73 now" "tapped" | grep -o '[0-9]*$')
+check "FA2 p0 title OWNER/NAME#N: reply goes to that repo (#427)" '[ "$(rows 72 x/y)" = 1 ] && [ "$(rows 72 o/r)" = 0 ]'
+id=$($S add-local p0 "P0 #73 ended" "ended" | grep -o '[0-9]*$')
 out=$($S "done" "$id" 2>&1)
-check "FA3 focus done without text: nothing queued (#427)" '[ "$(rows 73 o/r)" = 0 ]'
-id=$($S add-local chat "Focus #74 now" "not a focus" | grep -o '[0-9]*$')
+check "FA3 p0 done without text: nothing queued (#427)" '[ "$(rows 73 o/r)" = 0 ]'
+id=$($S add-local chat "P0 #74: all hands" "not a p0" | grep -o '[0-9]*$')
 out=$($S "done" "$id" "x" 2>&1)
 check "FA4 other local kinds still post nowhere (#427)" '[ "$(rows 74 o/r)" = 0 ]'
+id=$($S add-local p0 "P0 #75 ended" "ended" | grep -o '[0-9]*$')
+out=$($S "done" "$id" "Noted, P0 over." 2>&1)
+check "FA5 p0 ended item: ack on that card too (#457)" '[ "$(rows 75 o/r)" = 1 ]'
 
 # #420: no re-asks, test-step lint
 $S say '#61' 'Pick. <!-- ask: alpha|beta -->' >/dev/null 2>&1

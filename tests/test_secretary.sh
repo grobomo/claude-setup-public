@@ -220,10 +220,15 @@ $S add-local gsu-fail "gsu run x failed" "step 1 exit 1" >/dev/null
 out=$($S next)
 check "22g gsu-fail jumps the queue as P0 (#231)" '[[ "$out" == "ITEM "*"P0"*"gsu run x failed"* ]]'
 $S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" >/dev/null
-$S add-local focus "Focus #9 now" "the user tapped Focus" >/dev/null
-out=$($S next)
-check "22h focus (#282) jumps the queue as P0, before the older chat" '[[ "$out" == "ITEM "*"P0"*"Focus #9 now"* ]]'
-$S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" >/dev/null
+# #457: focus is no longer a kind; an old focus item left in the
+# queue still shows (one warning line) and closes, no crash
+$S add-local focus "Focus #9 now" "t" >/dev/null 2>&1
+check "22h add-local focus refused (#457)" '[ $? = 2 ]'
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO items(gh_key,kind,issue,title,body,created,prio) VALUES(?,?,?,?,?,?,?)", ("focus:old","focus",0,"Focus #9 now","tapped","2000-01-01T00:00:00Z",0)); c.commit()' "$SECRETARY_DB"
+out=$($S next 2>&1); rc=$?
+check "22h1 leftover focus item: shown with one warning (#457)" '[ $rc = 0 ] && [[ "$out" == "ITEM "*" focus -- Focus #9 now"* ]] && [ "$(echo "$out" | grep -c "^WARNING: unknown local kind")" = 1 ]'
+out=$($S "done" "$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')" "x" 2>&1); rc=$?
+check "22h1b leftover focus done: closes, posts nothing (#457)" '[ $rc = 0 ] && [[ "$out" == *" done" ]]'
 $S add-local p0 "P0 #9: all hands" "the user picked P0" >/dev/null
 out=$($S next)
 check "22h2 p0 (#383) is a local kind and jumps the queue as P0, before the older chat" '[[ "$out" == "ITEM "*"P0"*" p0 -- P0 #9: all hands"* ]]'

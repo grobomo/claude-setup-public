@@ -1363,7 +1363,7 @@ check "AH2 p0, bad bodies (n string or 0, end not true, both, neither): 400 each
 out=$(p0 "{\"n\":8,\"token\":\"$TOK\"}")
 check "AH3 pick #8: 200, Priority field P0, STATE/P0 = card 8, old P1 (its label), who, when" '[ "${out##*"$NL"}" = 200 ] && [ "$(fld 8 P0)" = 1 ] && [ "$(p0j)" = "8 P1 user1 int" ] && [ ! -e "$P0F.tmp" ]'
 A=$(cat "$SEC_ARGS" 2>/dev/null)
-check "AH4 pick: secretary item kind p0 names #8 and the p0-of-8 label" '[[ "$A" == "add-local"$NL"p0"$NL"P0 #8: all hands"$NL*"p0-of-8"* ]] && [[ "$A" != *"replaces"* ]]'
+check "AH4 pick: secretary item kind p0 names #8 and the p0-of-8 label" '[[ "$A" == "add-local"$NL"p0"$NL"P0 o/r#8: all hands"$NL*"p0-of-8"* ]] && [[ "$A" != *"replaces"* ]]'
 check "AH5 GET /api/p0 returns the record (the app reads it on load)" '[ "$(curl -s $U/api/p0 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"card\"])")" = 8 ]'
 rm -f "$POSTED" "$SEC_ARGS"; out=$(p0 "{\"n\":8,\"token\":\"$TOK\"}")
 check "AH6 pick #8 again: 200, no write, no item, old stays P1 (not P0)" '[ "${out##*"$NL"}" = 200 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ] && [ "$(p0j)" = "8 P1 user1 int" ]'
@@ -1372,7 +1372,7 @@ check "AH7 pick #7 replaces #8: #8 gets its stored P1 back, STATE/P0 = 7 old P3,
 rm -f "$POSTED" "$SEC_ARGS"; touch "$REL/claude3" "$GH_NEW"_p1fail; out=$(p0 "{\"end\":true,\"token\":\"$TOK\"}"); rm -f "$GH_NEW"_p1fail
 check "AH8 End P0, priority write fails: 502, STATE/P0 and releases kept (retry works), nothing queued" '[ "${out##*"$NL"}" = 502 ] && [ "$(p0j)" = "7 P3 user1 int" ] && [ -e "$REL/claude3" ] && [ ! -e "$SEC_ARGS" ]'
 rm -f "$POSTED"; out=$(p0 "{\"end\":true,\"token\":\"$TOK\"}"); A=$(cat "$SEC_ARGS" 2>/dev/null)
-check "AH9 End P0: #7 gets P1 (#379: not its old P3), STATE/P0 and releases gone, p0 item says ended" '[ "${out##*"$NL"}" = 200 ] && [ "$(fld 7 P1)" = 1 ] && [ "$(fld 7 P3)" = 0 ] && [ ! -e "$P0F" ] && [ -z "$(ls -A "$REL")" ] && [[ "$A" == "add-local"$NL"p0"$NL"P0 #7 ended"$NL* ]] && [ "$(curl -s $U/api/p0)" = null ]'
+check "AH9 End P0: #7 gets P1 (#379: not its old P3), STATE/P0 and releases gone, p0 item says ended" '[ "${out##*"$NL"}" = 200 ] && [ "$(fld 7 P1)" = 1 ] && [ "$(fld 7 P3)" = 0 ] && [ ! -e "$P0F" ] && [ -z "$(ls -A "$REL")" ] && [[ "$A" == "add-local"$NL"p0"$NL"P0 o/r#7 ended"$NL* ]] && [ "$(curl -s $U/api/p0)" = null ]'
 check "AH10 picks and the end are in the activity log (#177)" 'grep -q "\"action\": \"p0\", \"n\": 8" "$T/st/app-audit.jsonl" && grep -q "\"action\": \"p0 end\", \"n\": 7" "$T/st/app-audit.jsonl"'
 rm -f "$POSTED" "$SEC_ARGS"; out=$(p0 "{\"end\":true,\"token\":\"$TOK\"}")
 check "AH11 End with no P0: 200, nothing written or queued" '[ "${out##*"$NL"}" = 200 ] && [ ! -e "$POSTED" ] && [ ! -e "$SEC_ARGS" ]'
