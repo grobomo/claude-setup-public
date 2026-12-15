@@ -1801,6 +1801,7 @@ def sched_calendar(d, view, frm, now):
                     + (f'<a href="{sched_href(z, a)}">{tag}</a>' if z else tag) + "</li>"]
         out.append(f'<h2>{time.strftime(fmt, time.localtime(a))}</h2><ul class="sj">{"".join(chips)}</ul>')
     flush()
+    out = [] if view == "6h" else out  # MUTATION 513
     strip = ""
     if reps:
         strip = '<ul class="sj rep">' + "".join(
@@ -1810,6 +1811,7 @@ def sched_calendar(d, view, frm, now):
     span = (time.strftime("%a %d %b %H:%M", time.localtime(edges[0])) + " - "
             + time.strftime("%a %d %b %H:%M", time.localtime(edges[-1])))
     prev = max(0, sched_slots(view, start, -1)[0])
+    prev += 3 * 3600 if view == "72h" else 0  # MUTATION 513
     nav = ((f'<a href="{sched_href(view, prev)}">&lt; earlier</a> ')
            + f'<a href="{sched_href(view)}">now</a> '
            + (f'<a href="{sched_href(view, edges[-1])}">later &gt;</a>' if edges[-1] < SCHED_MAX_FROM else ""))
