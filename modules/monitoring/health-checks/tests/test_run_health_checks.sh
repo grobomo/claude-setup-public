@@ -187,6 +187,13 @@ queued = os.path.join(t, "queued")
 open(t + "/queue", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s; echo >> %s\n'
                               % (queued, queued))
 os.chmod(t + "/queue", 0o755)
+# fake git: $T/gitmode = clean (no output) | dirty | error; args logged
+git_log = os.path.join(t, "git.log")
+open(t + "/git", "w").write('#!/bin/sh\necho "$*" >> %s\nm=$(cat %s/gitmode)\n'
+    '[ "$m" = error ] && exit 128\n[ "$m" = dirty ] && echo " M modules/mod/x"\n'
+    'exit 0\n' % (git_log, t))
+os.chmod(t + "/git", 0o755)
+open(t + "/gitmode", "w").write("clean")
 notes = os.path.join(t, "notes")
 open(t + "/note", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s; echo >> %s\n'
                              % (notes, notes))
@@ -197,7 +204,7 @@ def rrun(now_min, proc_root=proc):
                HEALTH_NOW=str(now_min * 60 + 7), HEALTH_CARD_CMD=t + "/card Queued",
                HEALTH_NOTE_CMD=t + "/note Done", HEALTH_SYSTEMCTL=t + "/sc",
                HEALTH_UNITS_DIR=os.path.join(t, "units"), HEALTH_RECHECK="0",
-               HEALTH_QUEUE_CMD=t + "/queue",
+               HEALTH_QUEUE_CMD=t + "/queue", HEALTH_GIT=t + "/git",
                SHIP_PROC_ROOT=proc_root)
     p = subprocess.run([sys.executable, "-I", R], env=env,
                        capture_output=True, text=True, timeout=60)
@@ -268,6 +275,41 @@ rc, out = rrun(400)
 check("20 bad FIX lines: 3 rejected with reasons, good one kept",
       rc == 2 and "bad FIX" in out and "not a .service file" in out
       and "deny list" in out and out.count("(skipped)") == 3, out)
+
+# 20b clean module tree guard (#533): git status --porcelain must be empty.
+conf("flaky 1m card restart-unit:demo.service flaky.sh\n")
+def gitcase(mode):
+    reset(); open(t + "/gitmode", "w").write(mode)
+    if os.path.exists(git_log): os.remove(git_log)
+    return rrun(100)
+rc, out = gitcase("clean")
+check("20b clean tree: fix runs, git asked about modules/mod only",
+      restarts() == 1 and "-C" in open(git_log).read()
+      and "status --porcelain -- modules/mod" in open(git_log).read(), out)
+rc, out = gitcase("dirty")
+body = open(cards).read() if os.path.exists(cards) else ""
+check("20c dirty tree: no restart, P1 card says why",
+      restarts() == 0 and ncards() == 1
+      and "not fixing demo.service: modules/mod has local changes" in body, out + body)
+rc, out = gitcase("error")
+body = open(cards).read() if os.path.exists(cards) else ""
+check("20d git error: no restart (fail closed), P1 card says why",
+      restarts() == 0 and ncards() == 1 and "git status failed" in body, out + body)
+os.rename(t + "/git", t + "/git.off")
+rc, out = gitcase("clean")
+check("20e git not runnable: no restart (fail closed)",
+      restarts() == 0 and ncards() == 1, out)
+os.rename(t + "/git.off", t + "/git")
+# 20f same guard for restart-app (#530): dirty tree -> no restart.
+conf("flaky 1m card restart-app:demo.service flaky.sh\n")
+reset(state="active"); open(t + "/gitmode", "w").write("dirty")
+rc, out = rrun(100)
+body = open(cards).read() if os.path.exists(cards) else ""
+check("20f restart-app, dirty tree: no restart, P1 card says why",
+      restarts() == 0 and ncards() == 1
+      and "not fixing demo.service: modules/mod has local changes" in body, out + body)
+conf("flaky 1m card restart-unit:demo.service flaky.sh\n")
+open(t + "/gitmode", "w").write("clean")
 
 # 21-22 RCA after every fix (#523): id saved + item queued, fixed or not.
 conf("flaky 1m card restart-unit:demo.service flaky.sh\n")
