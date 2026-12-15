@@ -9,7 +9,8 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Low priority: a check must never slow the real work down.
 Nice=10
 IOSchedulingClass=idle
-# Each check has its own 20 s timeout; this is the outer stop.
-TimeoutStartSec=10min
+# Each check has its own timeout (default 20 s,
+# max 900 s, #532); this is the outer stop.
+TimeoutStartSec=30min
 # Exit 2 = a bad line in checks.conf (the good lines still ran).
 ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/health-checks/run-health-checks.py

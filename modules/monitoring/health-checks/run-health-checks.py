@@ -11,6 +11,9 @@ Manifest line:  NAME  EVERY  ON-FAIL  FIX  SCRIPT [ARG ...]
   FIX      - (none), restart-unit:UNIT (#245) or restart-app:UNIT (#530)
   SCRIPT   a file in checks/ (no "/", no shell); exit 0 = ok, else
            fail; its first output line is the short reason.
+  ARG      passed to SCRIPT, except TIMEOUT=SECONDS (#532): the
+           runner takes it as this check's timeout, a whole number
+           1..900 (default 20); a bad value is a manifest error.
 
 Due rule (stagger): each check owns one slot minute per period,
 crc32(NAME) mod period (the next free minute if an earlier check of
@@ -20,8 +23,8 @@ at the first slot after its last run, so 15m checks spread over the
 next call instead of waiting a whole period. Never run before: wait
 for the slot (no burst on install).
 
-Each check: timeout (HEALTH_TIMEOUT, default 20 s; the whole process
-group is killed), one run at a time (lock file; an overlapping run
+Each check: timeout (its TIMEOUT= token, else HEALTH_TIMEOUT, else
+20 s; the whole process group is killed), one run at a time (lock file; an overlapping run
 is skipped and says so). State (HEALTH_STATE, default
 ~/.local/state/claude-setup/health.json) is written atomically.
 
@@ -75,6 +78,8 @@ EVERY = re.compile(r"([1-9][0-9]*)([mh])")
 UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9@._-]*\.service")
 DENY = re.compile(r"sudo|firewall|hardening|lock|claude-work|claude-wake|"
                   r"check-manager-session|run-health-checks")
+TIMEOUT = re.compile(r"TIMEOUT=(.*)")
+TIMEOUT_MAX = 900  # s; above that a check belongs in its own unit (#532)
 FIX_MAX = 3  # repair tries per check per rolling window (#245, #530)
 FIX_WINDOW = {"restart-unit": 3600, "restart-app": 86400}
 RCA_KEEP = 30 * 86400  # keep auto-fix ids this long in health.json (#523)
@@ -100,6 +105,21 @@ def fix_error(fix, units):
     return ""
 
 
+def timeout_error(tos):
+    """'' if the TIMEOUT= tokens (0 or 1) are valid, else why not."""
+    if len(tos) > 1:
+        return "TIMEOUT given twice"
+    if tos and not (re.fullmatch(r"[1-9][0-9]{0,2}", tos[0])
+                    and int(tos[0]) <= TIMEOUT_MAX):
+        return f"bad TIMEOUT (whole seconds 1..{TIMEOUT_MAX})"
+    return ""
+
+
+def check_timeout(c):
+    """Seconds this check may run: its TIMEOUT=, else HEALTH_TIMEOUT, else 20."""
+    return c["timeout"] or float(os.environ.get("HEALTH_TIMEOUT") or 20)
+
+
 def parse(path):
     """Return (checks, errors). A bad line is skipped, never fatal."""
     checks, errors, seen = [], [], set()
@@ -118,6 +138,10 @@ def parse(path):
             continue
         name, every, on_fail, fix, script = parts[:5]
         m = EVERY.fullmatch(every)
+        # #532: TIMEOUT=N in ARGS is for the runner, not the script.
+        tos = [TIMEOUT.fullmatch(a).group(1) for a in parts[5:]
+               if TIMEOUT.fullmatch(a)]
+        args = [a for a in parts[5:] if not TIMEOUT.fullmatch(a)]
         if units is None and fix != "-":
             units = module_units()
         bad = ("bad name" if not NAME.fullmatch(name) else
@@ -126,7 +150,7 @@ def parse(path):
                "bad ON-FAIL (card or log)" if on_fail not in ("card", "log") else
                "SCRIPT must be a file in checks/" if "/" in script or
                not os.path.isfile(os.path.join(os.path.dirname(path), "checks", script))
-               else fix_error(fix, units))
+               else fix_error(fix, units) or timeout_error(tos))
         if bad:
             errors.append(f"line {no}: {bad}")
             continue
@@ -134,8 +158,9 @@ def parse(path):
         period = int(m.group(1)) * (60 if m.group(2) == "h" else 1)
         checks.append(dict(name=name, every=every, period=period,
                            slot=None, on_fail=on_fail, fix=fix,
+                           timeout=int(tos[0]) if tos else None,
                            argv=[os.path.join(os.path.dirname(path), "checks", script)]
-                           + parts[5:]))
+                           + args))
     # Stagger: start at the name's hash, then take the next minute no
     # earlier check of the same period has (two names can hash alike).
     taken = {}
@@ -176,7 +201,7 @@ def run(argv, timeout):
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL)
         p.communicate()
-        return False, f"timeout after {timeout} s"
+        return False, f"timed out after {timeout:g} s"
     text = (out.strip().splitlines() or [""])[0][:200]
     return p.returncode == 0, text or f"exit {p.returncode}"
 
@@ -281,7 +306,7 @@ def repair(c, st, now):
             except (OSError, subprocess.TimeoutExpired):
                 pass
         time.sleep(wait)
-        ok, text = run(c["argv"], float(os.environ.get("HEALTH_TIMEOUT") or 20))
+        ok, text = run(c["argv"], check_timeout(c))
         if ok:
             return True, f"fixed by restarting {unit}"
         st["text"] = text
@@ -327,7 +352,8 @@ def main(argv):
     if argv[1:] == ["--list"]:
         for c in checks:
             print(f"{c['name']:<16} every {c['every']:<4} slot {c['slot']:>3}"
-                  f"  {c['on_fail']}  fix {c['fix']}")
+                  f"  {c['on_fail']}  fix {c['fix']}"
+                  f"  timeout {check_timeout(c):g} s")
         return 2 if errors else 0
     if argv[1:]:
         print(__doc__.split("\n\n")[-2], file=sys.stderr)
@@ -347,7 +373,6 @@ def main(argv):
         state = {}
     now = float(env("HEALTH_NOW") or time.time())
     now_min = int(now // 60)
-    timeout = float(env("HEALTH_TIMEOUT") or 20)
     for c in checks:
         st = state.setdefault(c["name"], {})
         if not due(c, now_min, st.get("last_min")):
@@ -355,7 +380,7 @@ def main(argv):
             if st.get("status") == "fail" and c["on_fail"] == "card" and not st.get("carded"):
                 st["carded"] = open_card(c, st.get("text", ""), st.get("note", ""))
             continue
-        ok, text = run(c["argv"], timeout)
+        ok, text = run(c["argv"], check_timeout(c))
         was = st.get("status")
         st.update(last_min=now_min, status="ok" if ok else "fail", text=text)
         print(f"{c['name']}: {'ok' if ok else 'FAIL'}: {text}")
