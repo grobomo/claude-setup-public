@@ -1282,6 +1282,21 @@ class Router:
                 print(f"#{n}: hinted ({self.hints[n]}): waits for a worker with an exam pass")
         return not self.hints[n]
 
+    def idle_why(self, w, cards, pool, taken, p0):
+        """#445: why an idle worker sees "no card" while cards wait in
+        Queued: ' (Queued: #5 no worker-ok; #6 held back, ...)'. Only
+        for the log line; the heartbeat state is unchanged."""
+        bits = []
+        miss = [x["number"] for x in cards if x.get("status") == "Queued"
+                and x.get("state") == "OPEN" and LABEL not in x.get("labels", [])
+                and x["number"] not in taken]
+        held = [x["number"] for x in pool if not self.may(w, x, p0)]
+        if miss:
+            bits.append("%s no worker-ok" % " ".join("#%d" % n for n in miss[:8]))
+        if held:
+            bits.append("%s held back (P0 or exam gate)" % " ".join("#%d" % n for n in held[:8]))
+        return " (Queued: " + "; ".join(bits) + ")" if bits else ""
+
     def assign(self, cards, now, p0=None):
         # #275: only a running process makes a worker busy; a PR that
         # waits for my review does not, up to ROUTE_MAX_OPEN_PRS each
@@ -1317,7 +1332,8 @@ class Router:
                 continue
             if not any(self.may(w, x, p0) for x in pool):
                 print(f"{w}: idle, " + ("no P0 card to start (P0 #%d)" % p0["card"] if p0 else
-                                        "no worker-ok card in Queued"))
+                                        "no worker-ok card in Queued")
+                      + self.idle_why(w, cards, pool, taken, p0))
                 v["state"] = "no-cards"
                 continue
             # a card that will not start (e.g. no Plan comment) must not

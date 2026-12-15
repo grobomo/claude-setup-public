@@ -688,6 +688,14 @@ chk "H6 dry-run writes no heartbeat" '[ ! -e "$HB" ]'
 reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/31"; r
 chk "H7 only an adopted PR -> no-cards, not start-fails" '[ "$(hb)" = "no-cards " ]'
+# #445: the idle line says why queued cards do not start
+reset; cards "$(card 5 Queued 1 "")" "$(card 6 Queued 2 "")"; r
+chk "W1 queued but no worker-ok: line names them" '[[ $OUT == *"claude2: idle, no worker-ok card in Queued (Queued: #5 #6 no worker-ok)"* ]]'
+reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")" "$(card 7 Queued 2 "")"
+ROUTE_WORKERS="claude5" r
+chk "W2 hinted card: 'held back', unlabelled one 'no worker-ok'" '[[ $OUT == *"(Queued: #7 no worker-ok; #5 held back"* ]]'
+reset; cards "$(card 5 Now 1 "$W")"; r
+chk "W3 nothing queued: no suffix" '[[ $OUT == *"no worker-ok card in Queued"* && $OUT != *"(Queued:"* ]]'
 # #312: heartbeat "review" = PRs waiting for the manager
 rv() { python3 -I -c 'import json,sys
 d=json.load(open(sys.argv[1]))
