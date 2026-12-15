@@ -59,7 +59,7 @@ run-timer-job (#537, no UNIT): FIX for check timers-overdue. Starts
 (systemctl --user start --no-block) the service of each overdue timer
 in the check's output, once, only if the timer is listed in
 timer-jobs.allow (shipped EMPTY), is in modules/, is not on DENY or
-JOB_DENY (jobs that post to GitHub, back up, or touch the sudo window),
+JOB_DENY (jobs that post to GitHub, back up, or touch gsu run),
 its service is not active/activating, no ship runs, and under 3 starts
 per check per 24 h. It never counts as fixed: the P1 card still opens
 and says what was started; the next check run closes the loop.
@@ -93,7 +93,7 @@ TIMEOUT_MAX = 900  # s; above that a check belongs in its own unit (#532)
 FIX_MAX = 3  # repair tries per check per rolling window (#245, #530)
 FIX_WINDOW = {"restart-unit": 3600, "restart-app": 86400, "run-timer-job": 86400}
 # run-timer-job (#537): never start a job that posts to GitHub, backs up
-# or touches the sudo window, even if someone lists it in timer-jobs.allow.
+# or touches gsu run, even if someone lists it in timer-jobs.allow.
 JOB_DENY = re.compile(r"post-|review|secretary|github|backup|snapshot|"
                       r"save-personal|leak-scan|fingerprints|token-inventory|"
                       r"usage-report|reflection|process-note|deploy|"
