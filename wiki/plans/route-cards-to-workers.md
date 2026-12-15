@@ -135,7 +135,7 @@ Mutants: allow --approve or verdict "approve", drop the once-per-commit key, dro
 - Tally: 6 of 6 agree on verdict (gate: 4 of 5). 3b-1 is open.
 
 ### Step 3b-1 as built (#432, 2026-12-14): DONE
-- The router posts a `changes` review once per (pr, head): `tools/route-act reviewpost PR FILE` runs `gh pr comment` on PUBLIC_REPO with the body "[claude] Manager review (auto)" + the review file. route-prs already counts that prefix as a manager ask, so the fix run starts on the next tick.
+- The router posts a `changes` review once per (pr, head): `tools/route-act reviewpost PR FILE` runs `gh pr comment` on PUBLIC_REPO with the body "[claude] Manager review (auto)", the line `<!-- manager: changes -->`, then the review file. route-prs counts that marker line as a manager ask, so the fix run starts on the next tick (#566: the prefix alone no longer counts).
 - `reviews.posted_at` is set after a successful post (old DBs get the column on start). A failed post leaves it empty and is retried each tick; the review is not run again.
 - `no-blocking-findings` and `needs-main-review` are never posted; route-act refuses any file that is not a `changes` review of that PR, or has `@` or non-ASCII.
 - Kill switch: `ROUTE_REVIEW=off` stops reviews and posts (also the retry) at once.
@@ -173,7 +173,7 @@ Undo: remove the fix branch in check(); the table is harmless.
 
 ### Step 3a: change requests start a fix run (#344, 2026-12-14)
 The manager and workers share one GitHub account, so a manager change request is a plain comment. #340 hid a PR from review when any newer comment contained "change"; that also matched worker replies ("Fixed: changed X"), and nothing started the worker.
-- How the manager asks for a change: a PR comment with the line `<!-- manager: changes -->` (GitHub hides it), or one that starts with "Manager review" or "[claude] Review: changes". It counts only if it is newer than the head commit and written by the owner login. A comment that starts with "Fixed" never counts (worker replies).
+- How the manager asks for a change: a PR comment with the line `<!-- manager: changes -->` (GitHub hides it), or one that starts with "[claude] Review: changes" or "[L4 claude] Review: changes". A bare "Manager review" prefix does not count (#566): approvals start with it too, and each one started an empty fix run. It counts only if it is newer than the head commit and written by the owner login. A comment that starts with "Fixed" never counts (worker replies).
 - `tools/route-prs` reports `changes` and `ask` (the newest such comment, max 4000 chars).
 - The router treats `changes` like `fix`: `route-start WORKER CARD --fix PR_URL`, same `fixes` budget (2 per PR, 10 min gap on the same head), then one note and the PR goes back on the review list.
 - `route-start --fix` accepts `changes` as a reason ("the manager asked for changes") and appends the request text fenced as DATA (random tag). The worker pushes a new commit (which ends the request) and replies starting "Fixed:".
