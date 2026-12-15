@@ -18,6 +18,16 @@ lines), `watchdog.json` (latest) and `watchdog-state.json`
 Worker problems come from `tools/worker-alarm show`: one alarm
 system, no second set of thresholds.
 
+## Remote workers (#471)
+
+With `ROUTE_REMOTE=1` it also asks every host in the router's
+roster for `worker-ctl status` over ssh (BatchMode, 10 s connect
+timeout). A running route row whose remote status is not the same
+running pid gives the same `CRASHED` line as a local worker. A host
+that does not answer gives `remote:HOST:down` and one `alarm` event
+per host per hour in `watchdog.log`. It never starts, stops or
+wakes anything. Details: the docstring of `check-office.py`.
+
 ## Test
 
     cd modules/claude/office-watchdog
@@ -26,5 +36,5 @@ system, no second set of thresholds.
 ## Not built yet (plan steps 3 to 5)
 
 Timer and install, the wake-script age check, escalation (secretary
-item, card comment, caps), remote workers, the relay check (M4),
+item, card comment, caps), the relay check (M4),
 the STOP-ALL "stop did not finish" check, the daily score.
