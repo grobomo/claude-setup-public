@@ -37,7 +37,10 @@ Every option uses the same target: the sample-data copy of the app started by th
 - Against: code to adapt (the shot helper speaks DevTools, not Playwright); the image must exist in the Podman store of the account that runs the health timer.
 
 ## Community advice (rule 7)
-Reddit could not be checked (blocked for my tools). Other practitioner sources, community opinion, not official docs:
+Community opinion, not official docs.
+- Reddit, via summarize-reddit-quarantined (run by the manager; the reader is not installed for workers), 2026-12-15. r/selfhosted "headless chromium screenshot monitoring playwright container": no relevant threads. r/webscraping "playwright vs chromium headless screenshot docker" (past year): no thread recommends adding Playwright for own-app screenshots; the best-scored relevant post (score 29) moved off Playwright/Chromium to plain HTTP clients for a 256 MB footprint; the other threads are about bot detection, which does not apply to our own sample-data app. Weak evidence (titles and snippets only), and it agrees with the choice: reuse the #187 image, no new software.
+
+Other practitioner sources:
 - Chromium on a 2 GB VPS is "tight": one team hit segfaults on tall pages and advises swap, closing the browser after each job, and a small page count: https://dev.to/allscreenshots/debugging-chromium-crashes-when-taking-full-page-screenshots-with-playwright-43k1 , https://cloudzy.com/blog/how-to-fix-playwright-puppeteer-out-of-memory/
 - Baseline about 150 MB before a page loads, memory grows unevenly; restart browsers instead of keeping them: https://dev.to/rendershot/headless-chromium-at-scale-four-fixes-for-a-fleet-that-kept-eating-ram-1mdp
 - Container `/dev/shm` defaults to 64 MB, too small for Chromium (the #187 image already uses `--shm-size=256m`): same cloudzy post.
