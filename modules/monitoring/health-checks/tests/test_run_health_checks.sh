@@ -551,6 +551,44 @@ rc, out = listing()
 check("26 bad TIMEOUT values: 7 refused with reasons in --list, exit 2, 900 ok",
       rc == 2 and out.count("bad TIMEOUT") == 6 and "TIMEOUT given twice" in out
       and out.count("(skipped)") == 7 and re.search(r"ok .* timeout 900 s", out), out)
+# 27 (#599) fail -> pass: the open P1 card goes to Verify once.
+vlog = os.path.join(t, "vlog")
+open(t + "/card2", "w").write('#!/bin/sh\n[ ! -e %s/cardfail ] || exit 1\n'
+    'printf "%%s|" "$@" >> %s; echo; echo "Queued: #77 $2"\n' % (t, cards))
+open(t + "/vfy", "w").write('#!/bin/sh\n[ ! -e %s/vfail ] || { echo no >&2; exit 1; }\n'
+    'printf "%%s|" "$@" >> %s; echo >> %s\n' % (t, vlog, vlog))
+for f in ("card2", "vfy"): os.chmod(t + "/" + f, 0o755)
+def vrun(mn):
+    env = dict(os.environ, HEALTH_CONF=m + "/checks.conf", HEALTH_STATE=STATE,
+               HEALTH_NOW=str(mn * 60 + 7), HEALTH_CARD_CMD=t + "/card2 Queued",
+               HEALTH_VERIFY_CMD=t + "/vfy verify")
+    p = subprocess.run([sys.executable, "-I", R], env=env,
+                       capture_output=True, text=True, timeout=60)
+    return p.stdout + p.stderr
+def nv(): return open(vlog).read().count("verify|77|") if os.path.exists(vlog) else 0
+for f in (STATE, cards):
+    if os.path.exists(f): os.remove(f)
+conf("vf 1m card - flaky.sh\n")
+open(t + "/res", "w").write("bad")
+vrun(100); vrun(101)
+check("27a still failing: verify not called", nv() == 0, nv())
+open(t + "/res", "w").write("ok")
+out = vrun(102)
+check("27b fail -> pass: verify called once for #77 with 'passed again'",
+      nv() == 1 and "passed again" in open(vlog).read(), (nv(), out))
+vrun(103); vrun(104)
+check("27c stays ok: verify not called again", nv() == 1, nv())
+# a failing verify is retried, 3 tries at most
+open(t + "/res", "w").write("bad"); vrun(110)
+open(t + "/res", "w").write("ok"); open(t + "/vfail", "w").close()
+outs = [vrun(111 + i) for i in range(5)]
+check("27d verify failing: 3 tries then stop (no loop)",
+      sum("try" in o and "of 3" in o for o in outs) == 3, outs)
+os.remove(t + "/vfail")
+open(t + "/res", "w").write("bad"); vrun(120); vrun(121)
+open(t + "/res", "w").write("ok"); vrun(122)
+check("27e a later failure/pass cycle verifies again", nv() == 2, nv())
+
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY
