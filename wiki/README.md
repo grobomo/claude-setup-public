@@ -70,6 +70,7 @@ How the setup works today, in five points:
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
+- [Log a server change (changelog repo, one file per row)](howto/log-server-changes.md) (#294)
 
 Decisions
 
