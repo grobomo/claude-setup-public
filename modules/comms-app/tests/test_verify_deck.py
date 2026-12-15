@@ -58,7 +58,7 @@ check("bell menu entry shows the Verify count",
       'id="vrev"' in src and 'VREV+(k?" ("+k+")":"")' in app_js
       and 'i.status=="Verify")n++' in app_js)
 check("entry sits inside the Updates (bell) view",
-      re.search(r'<div id="updv" hidden><button id="vrev"', src) is not None)
+      re.search(r'<div id="updv" hidden>(<button id="gsubtn"[^>]*>[^<]*</button>)?<button id="vrev"', src) is not None)
 check("swipe up = skip (Skip label, rotate the deck)",
       'up:{label:"Skip"}' in app_js and "cards.push(cards.shift())" in deck)
 check("swipe left = 'Problem: ' + text, box required",

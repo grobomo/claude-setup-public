@@ -2531,15 +2531,21 @@ def verify_deck_swipe(browser):
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"574: {e}"))
     posted = []
-    cards = [{"n": 901, "title": "first verify"}, {"n": 902, "title": "second verify"}, {"n": 903, "title": "third verify"}]
+    watch_issue_requests(page)  # #378: route_issue reuses the query
+    cards = [{"n": 2, "title": "first verify"}, {"n": 4, "title": "second verify"}, {"n": 8, "title": "third verify"}]
     page.route("**/api/verify-deck", lambda r: r.fulfill(json=list(cards)))
-    page.route("**/api/issue/90*", lambda r: r.fulfill(json={"howto": "1. Do the thing.\n2. See it.\nTap ok if it works, problem if not."}))
     def reply(r):
         posted.append(r.request.post_data_json)
         r.fulfill(json={"ok": True})
     page.route("**/api/reply", reply)
     page.goto(base + "/")
-    page.evaluate("localStorage.setItem('list', JSON.stringify([{n:901,status:'Verify'},{n:902,status:'Verify'},{n:903,status:'Verify'}]))")
+    # #378: the cards are real fixture issues; route_issue fetches each once
+    # (after the app's own ?show=1 request) and adds the How to test text.
+    howto = lambda d: d.__setitem__("howto", "1. Do the thing.\n2. See it.\nTap ok if it works, problem if not.")
+    for k in (2, 4, 8):
+        page.evaluate("n=>fetch('api/issue/'+n+'?show=1').then(r=>r.text())", k)
+        route_issue(page, base, k, howto)
+    page.evaluate("localStorage.setItem('list', JSON.stringify([{n:2,status:'Verify'},{n:4,status:'Verify'},{n:8,status:'Verify'}]))")
     page.click("#upd")
     page.wait_for_selector("#vrev")
     if "Review verify cards (3)" not in page.inner_text("#vrev"):
@@ -2547,7 +2553,7 @@ def verify_deck_swipe(browser):
     page.click("#vrev")
     page.wait_for_selector("#deck .dkcard")
     until(page, "document.querySelector('#deck pre').textContent.indexOf('Do the thing')>=0")
-    if "#901" not in page.inner_text("#deck .dkcard"):
+    if "#2 " not in page.inner_text("#deck .dkcard"):
         fail("#574 first card is not the lowest number")
     snap_page(page, "26a-verify-deck-574")
     cdp = ctx.new_cdp_session(page)
@@ -2560,7 +2566,7 @@ def verify_deck_swipe(browser):
     box = page.locator("#deck .dkcard").bounding_box()
     cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     swipe(cx, cy + 100, cx, cy - 100)  # up = skip
-    until(page, "document.querySelector('#deck .dkcard h3').textContent.indexOf('#902')>=0")
+    until(page, "document.querySelector('#deck .dkcard h3').textContent.indexOf('#4 ')>=0")
     if posted:
         fail("#574 skip posted something: %r" % posted)
     swipe(cx + 120, cy, cx - 120, cy)  # left = problem
@@ -2571,8 +2577,8 @@ def verify_deck_swipe(browser):
     page.fill("#deck .dkpanel textarea", "it crashes")
     snap_page(page, "26b-verify-problem-574")
     page.click("#deck .dkpanel .dksend")
-    until(page, "document.querySelector('#deck .dkcard h3').textContent.indexOf('#903')>=0")
-    if posted != [dict(n=902, text="Problem: it crashes", token=posted[0].get("token"))]:
+    until(page, "document.querySelector('#deck .dkcard h3').textContent.indexOf('#8 ')>=0")
+    if posted != [dict(n=4, text="Problem: it crashes", token=posted[0].get("token"))]:
         fail("#574 problem post: %r" % posted)
     swipe(cx - 120, cy, cx + 120, cy)  # right = comment
     page.wait_for_selector("#deck .dkpanel .dkok")
@@ -2581,7 +2587,7 @@ def verify_deck_swipe(browser):
     snap_page(page, "26c-verify-comment-574")
     page.click("#deck .dkpanel .dkok")
     page.wait_for_selector("#deck .dkempty")
-    if posted[-1].get("n") != 903 or posted[-1].get("text") != "Good, this can be closed":
+    if posted[-1].get("n") != 8 or posted[-1].get("text") != "Good, this can be closed":
         fail("#574 ok post: %r" % posted[-1])
     if "All caught up" not in page.inner_text("#deck .dkempty"):
         fail("#574 empty deck text")
