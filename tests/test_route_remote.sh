@@ -83,7 +83,8 @@ elif t[0] == "stop":
             r["state"] = "killed"
     save(); print(t[2], "stopped")
 elif t[0] == "sweep":
-    pass
+    if os.path.exists(rt + "/sweep.txt"):
+        sys.stdout.write(open(rt + "/sweep.txt").read())
 EOF
 # #554: a fake as-worker that only logs (a remote worker must get no notice)
 printf '#!/bin/bash\necho "aw $*" >>"$RT/aw.log"\n' >"$T/bin/as-worker"
@@ -221,6 +222,18 @@ reset; cards "$(card 5 Queued)"; r; touch "$T/ssh-down"; r --stop-all
 chk "I2 stop-all, host down: exit 1, row kept, says so" '[ $RC = 1 ] && [[ $OUT == *"vps2: unreachable, NOT stopped"* ]] && [ "$(rows)" = "5:claude5:running:5005:111" ]'
 rm -f "$T/ssh-down"; r --stop-all
 chk "I3 stop-all, host up: stop sent, row freed, exit 0" '[ $RC = 0 ] && [[ $SSH == *"vps2 stop claude5 5"* ]] && [ -z "$(rows)" ]'
+
+# #625: stop-one keeps review rows; the user manager is no stray
+reset; cards "$(card 5 Queued)"; r
+sql "INSERT INTO routes(card,worker,started,pid,state,pr,st,miss) VALUES(6,'claude5',1,0,'review','u',0,0)"
+printf 'claude5 11 5 systemd\nclaude5 12 5 (sd-pam)\nclaude5 13 5 dbus-broker-lau\nclaude5 14 5 dbus-broker\nclaude5 15 5 sleep\n' >"$T/sweep.txt"
+r --stop-one claude5
+chk "L1 stop-one stops the running row only" '[[ $SSH == *"vps2 stop claude5 5"* && $SSH != *"stop claude5 6"* ]]'
+chk "L2 review row kept, agent kept" '[ "$(rows)" = "6:claude5:review:0:0" ]'
+chk "L3 no act release for the review card" '[[ $LOG != *"release 6"* ]]'
+chk "L4 user manager not reported" '[[ $OUT != *" 11 5 systemd"* && $OUT != *"sd-pam"* && $OUT != *"dbus-broker"* ]]'
+chk "L5 real stray still reported" '[[ $OUT == *"stray process (not in a route): claude5 15 5 sleep"* ]]'
+rm -f "$T/sweep.txt"
 
 # J: dry run touches nothing remote that changes state
 reset; cards "$(card 5 Queued)"; r --dry-run

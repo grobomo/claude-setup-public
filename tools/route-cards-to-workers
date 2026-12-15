@@ -245,6 +245,13 @@ HOST_RX = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
 P0_STALE_S = 7200  # #382
 SPLIT_MAX = 3  # #556: split runs per P0 key
 SPLIT_BODY_MAX = 3000
+def quiet_stray(line):
+    """#625: a worker's own user manager is not a stray: comm (last field of
+    "USER PID START COMM") systemd, (sd-pam), dbus-broker*."""
+    c = line.split()[-1:] or [""]
+    return c[0] in ("systemd", "(sd-pam)") or c[0].startswith("dbus-broker")
+
+
 P0_GRACE_S = 60  # #554, #555: time a worker gets to save its work after the P0 notice
 GRACE_S = 600  # a younger route is never "moved out of Now" (sync-now lag)
 
@@ -1659,22 +1666,25 @@ class Router:
             if self.dry:
                 continue
             try:
-                for line in self.ssh(h, "sweep").stdout.splitlines()[:10]:
+                lines = [l for l in self.ssh(h, "sweep").stdout.splitlines()
+                         if not quiet_stray(l)]
+                for line in lines[:10]:
                     print(f"{h}: stray process (not in a route): {line[:100]}")
             except HostDown:
                 pass
 
     def stop_all(self, only=None, pick=None):
         """True if every run was stopped (a down host: row kept, False).
-        only: just that worker's runs (#330).
+        only: just that worker's running runs (#330); its review rows
+        (open PR, no process) keep their state and agent (#625).
         pick: (card, worker) -> bool, stop only those runs; then each card
         goes back to Queued (#382, the P0 stop pass). Rows of state
         "review" have no process and are never stopped by it."""
         ok = True
         for card, worker, pid, st, state, started in self.c.execute(
                 "SELECT card, worker, pid, st, state, started FROM routes").fetchall():
-            if only and worker != only:
-                continue
+            if only and (worker != only or state != "running"):
+                continue  # #625: review rows keep state and agent
             if pick and (state != "running" or not pick(card, worker)):
                 continue
             h = self.where(worker)
