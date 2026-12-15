@@ -12,7 +12,7 @@ systemd session or the real tools). Map: every tools/local-tests.d/*.conf
 "PATH-PREFIX<TAB>COMMAND" per line; each command runs once from the
 repo root. Env: LOCAL_TESTS_CONF (a file or a directory of *.conf, for
 tests), BASE (default origin/main).
-Output: "ok|FAIL COMMAND". Exit: 0 all passed or none to run, 1 a
+Output: "ok|FAIL COMMAND", then for a FAIL the exit code and why. Exit: 0 all passed or none to run, 1 a
 test failed, 2 usage or git/conf error.
 """
 import os
@@ -86,15 +86,29 @@ def main(argv):
         if only_list:
             print(c)
             continue
-        r = subprocess.run(c, shell=True, cwd=ROOT, capture_output=True, text=True)
-        print(("ok   " if r.returncode == 0 else "FAIL ") + c)
-        if r.returncode != 0:
+        try:
+            # errors=replace: a suite printing non-UTF-8 bytes used to
+            # crash the runner with a traceback and rc=1, no FAIL line (#565).
+            r = subprocess.run(c, shell=True, cwd=ROOT, capture_output=True,
+                               text=True, errors="replace")
+            rc, text = r.returncode, r.stdout + r.stderr
+        except Exception as e:
+            rc, text = 1, f"runner error: {type(e).__name__}: {e}"
+        print(("ok   " if rc == 0 else "FAIL ") + c, flush=True)
+        if rc != 0:
             bad += 1
-            for l in (r.stdout + r.stderr).splitlines():
-                if l.startswith("FAIL") or "out:" in l:
-                    print("       " + l[:200])
+            lines = text.splitlines()
+            keep = [l for l in lines if l.startswith("FAIL") or "out:" in l]
+            # always say why: exit code, and the output tail if no marker line
+            print(f"       exit {rc}")
+            for l in (keep or lines[-5:]):
+                print("       " + l[:200])
     return 1 if bad else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as e:  # never exit 1 without a FAIL line (#565)
+        print(f"FAIL run-local-tests crashed: {type(e).__name__}: {e}", flush=True)
+        sys.exit(1)
