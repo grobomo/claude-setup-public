@@ -84,7 +84,8 @@ echo '{"related":[],"priority":"P9","urgent":false,"answer":null}' > "$T/answer"
 run '#9'
 check "bad priority: refused" '[ $rc = 1 ] && [ ! -e "$T/sec.log" ]'
 
-# --- priority is set when empty (#240) ---
+# --- priority is set when empty (#240); a statement, not a question (#480) ---
+iss "Add a dark theme" "Please add it."
 echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
 echo "set P2" > "$T/prio.out"; echo 0 > "$T/prio.rc"
 run '#9'
@@ -258,6 +259,57 @@ GH_BIN="$T/ghp" run pending
 check "P5 two failed tries: given up" '[ -z "$out" ]'
 echo 'x' > "$T/ghp.bad"; GH_BIN=/bin/false run pending
 check "P6 gh error: exit 5, no traceback" '[ $rc = 5 ] && ! echo "$out" | grep -q Traceback'
+
+# --- #480: a user question goes to the ask path ---
+echo '{"related":[],"priority":"P2","urgent":false,"answer":"See the wiki."}' > "$T/answer"
+rm -f "$T/st/l1.log"
+iss "Why is the app slow?" "It takes ages."
+run '#9'
+check "Q1 user question: ask path (no priority set), logged" '[ $rc = 0 ] && [ ! -e "$T/prio.log" ] && grep -q "\"mode\": \"ask\"" "$T/st/l1.log" && grep -q "\"auto_ask\": true" "$T/st/l1.log" && grep -q "Claude will check it" "$T/sec.log"'
+iss "Add a dark theme" "Please add it."
+run '#9'
+check "Q2 non-question: triage mode, no auto_ask" '[ $rc = 0 ] && tail -1 "$T/st/l1.log" | grep -q "\"mode\": \"triage\"" && ! tail -1 "$T/st/l1.log" | grep -q auto_ask'
+iss "Why is the app slow?" "[claude] I noticed it."
+run '#9'
+check "Q3 Claude-written issue: stays triage" '[ $rc = 0 ] && tail -1 "$T/st/l1.log" | grep -q "\"mode\": \"triage\""'
+iss "Why is the app slow?" "It takes ages."
+L1_ASK=0 run '#9'
+check "Q4 L1_ASK=0: plain triage" '[ $rc = 0 ] && tail -1 "$T/st/l1.log" | grep -q "\"mode\": \"triage\""'
+echo 99999999999 > "$T/st/usage-pause-until"
+run '#9'
+check "Q5 usage pause still holds for questions" '[ $rc = 3 ] && [ ! -e "$T/args" ]'
+rm -f "$T/st/usage-pause-until"
+echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
+run '#9'
+check "Q6 ask with no answer: says back to Claude" 'grep -q "back to Claude" "$T/sec.log"'
+
+# --- #480: question detection on 10 titles (expected yes/no) ---
+# title|first body line|expected
+cat > "$T/q.tsv" <<'TSV'
+Can you emulate a phone screen instead?||yes
+Is a Claude running?||yes
+Why did the card go back to Next||yes
+How do I stop every Claude?||yes
+What does the Auto choice do||yes
+Phone screen test|Does it fit?|yes
+Add a dark theme|Please add it.|no
+Stop every Claude now||no
+Fix the heartbeat alert|It fires twice.|no
+Do not post without the label||no
+TSV
+python3 -I - "$D" "$T/q.tsv" > "$T/q.out" 2>&1 <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from l1_question import is_question
+bad = 0
+for ln in open(sys.argv[2]):
+    t, b, want = ln.rstrip("\n").split("|")
+    if is_question(t, b) != (want == "yes"):
+        print("WRONG:", t); bad += 1
+print("bad", bad)
+PY
+out=$(cat "$T/q.out")
+check "Q7 detection matches the 10-title list" '[ "$out" = "bad 0" ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
