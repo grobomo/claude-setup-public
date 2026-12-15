@@ -227,9 +227,11 @@ def score(repo, hours, now, runner=subprocess.run):
     try:
         with open(p, encoding="utf-8", errors="replace") as f:
             w = watchdog_alarms(f, since, now)
-    except OSError:
+        empty = w[0] == 0 and w[3] == 0 and not os.path.getsize(p)
+    except OSError:  # also if the log vanishes after open
         w = None
-    if w is None or (w[0] == 0 and w[3] == 0 and not os.path.getsize(p)):
+        empty = False
+    if w is None or empty:
         out.append("- no data: watchdog: no log")
     else:
         n, by, mx, bad = w
