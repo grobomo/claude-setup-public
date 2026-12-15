@@ -7,6 +7,12 @@ STATE_DIR/status/NAME.task by record-claude-status.py) must be set.
 With no task line, only the commands that pick or read a card run:
 tools/doing, tools/board, tools/secretary, gh issue view/list,
 git status/log (and head, tail, grep as pipe filters).
+#626: the task line's card must also be in Now (or Queued, which
+the next sync-now pulls in), read from the local board snapshot
+(board-snapshot.txt, `#N [Status] title`). Else (Verify, Parked,
+Done, a PR: not in the snapshot) the same commands only. A
+secretary hand-off line is exempt. Fails open when the snapshot is
+missing or older than SNAP_MAX_S (a stale board must not block).
 
 Skipped: headless `claude -p` runs (keep-working-on-stop.py
 headless()). Workers do not run install-continuous-work.sh, so they
@@ -15,7 +21,7 @@ never get this hook.
 Fails open: unreadable hook input or any error -> allow (exit 0), so
 a bug here never stops the manager. Exit 2 = deny, stderr to Claude.
 Env (tests): STATE_DIR, CLAUDE_STATUS_NAME, TASK_LINE_HEADLESS
-(1 = act as headless, 0 = act as interactive).
+(1 = act as headless, 0 = act as interactive), BOARD_SNAPSHOT.
 """
 import getpass
 import importlib.util
@@ -23,10 +29,18 @@ import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 MSG = ('#571: no task line. Set a card first: tools/doing "#N phrase" '
        '(a phrase with no #N opens or reuses its card).')
+OFF_NOW = ('#626: your task card #{n} is not in Now (board: {col}). '
+           'Run tools/doing "#N phrase" on a Now card.')
+# #626: the wake timer rewrites the snapshot every 15 min (full list)
+# and tools/board on every move; 20 min = one missed refresh allowed.
+SNAP_MAX_S = 1200
+PULLABLE = ("Now", "Queued")  # Queued: the next sync-now makes it Now
+HAND_TAIL = "reading your comment"  # record-claude-status.py hand-off
 # Commands that may run with no task line (each segment must match).
 ALLOWED = re.compile(
     r"^(?:\S*/)?(?:tools/(?:doing|board|secretary)(?:\s|$)"
@@ -53,16 +67,51 @@ def headless():
     return load("keep-working-on-stop.py").headless()
 
 
-def task_set():
-    name = os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
-    st = os.environ.get("STATE_DIR") or os.path.expanduser(
+def state_dir():
+    return os.environ.get("STATE_DIR") or os.path.expanduser(
         "~/.local/state/claude-setup")
+
+
+def task_line():
+    """The task line text, "" if none or unreadable."""
+    name = os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
     try:
-        with open(os.path.join(st, "status", name + ".task"),
+        with open(os.path.join(state_dir(), "status", name + ".task"),
                   encoding="utf-8") as f:
-            return bool(str(json.load(f).get("task") or "").strip())
+            return str(json.load(f).get("task") or "").strip()
     except (OSError, ValueError, AttributeError):
-        return False
+        return ""
+
+
+def card_column(n, now=None):
+    """#626: #N's column in the board snapshot: "Now", "Queued", ...;
+    "" = not listed (Verify, Parked, Done, a PR, not on the board);
+    None = unknown (no snapshot, or older than SNAP_MAX_S)."""
+    p = os.environ.get("BOARD_SNAPSHOT") or os.path.join(
+        state_dir(), "board-snapshot.txt")
+    try:
+        if (now or time.time()) - os.path.getmtime(p) > SNAP_MAX_S:
+            return None
+        with open(p, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    m = next((re.match(r"#(\d+) \[([^\]]*)\]", x) for x in lines
+              if x.split(" ", 1)[0] == f"#{n}"), None)
+    return m.group(2) if m else ""
+
+
+def off_now(task):
+    """#626: deny text when the task card is known not to be in Now
+    or Queued, else None (no #N, hand-off, unknown board: allow)."""
+    m = re.match(r"#(\d+)", task)
+    if not m or task.endswith(HAND_TAIL):
+        return None
+    col = card_column(m.group(1))
+    if col is None or col in PULLABLE:
+        return None
+    return OFF_NOW.format(n=m.group(1),
+                          col=col or "Verify, Parked, Done or a PR")
 
 
 def allowed_command(command):
@@ -81,13 +130,15 @@ def main():
     except (ValueError, OSError):
         return 0
     try:
-        if task_set() or headless():
+        task = task_line()
+        why = off_now(task) if task else MSG
+        if why is None or headless():
             return 0
         tool = data.get("tool_name", "")
         if tool == "Bash" and allowed_command(
                 (data.get("tool_input") or {}).get("command", "")):
             return 0
-        print(MSG, file=sys.stderr)
+        print(why, file=sys.stderr)
         return 2
     except Exception:  # fail open: never stop the manager by a bug
         return 0
