@@ -29,6 +29,7 @@ How the setup works today, in five points:
 - `decisions/` -- Decision records. One file per decision: context, options, choice, why.
   Never edit an old decision to change it; write a new one that supersedes it.
 - `plans/` -- Plans for scripts and features, written before building them.
+- `plans/492-ci-trigger-local-tests-d.md` -- #492: add tools/local-tests.d/** to the CI paths (manager applies).
 - `howto/` -- Short, task-focused guides.
 - `rca/` -- Root cause analysis per bug fix (tools/ship, which checked it, is retired: 0056).
 - `lessons.md` -- Training manual: reusable patterns and gotchas.
