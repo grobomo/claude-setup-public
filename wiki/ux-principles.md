@@ -158,3 +158,9 @@ Test: two issues with "merge|problem" and different questions: both post. Same q
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
 - [UX Project Checklist](https://github.com/orepras/uxchecklist.github.io) (community, open source).
+
+## A swipe deck picks; it never runs (#563)
+
+The gsu review shows one step per card. Up approves and moves on, down goes back, left denies (asks why), right asks a question. Same rule as #233: every gesture has a 44 px button, because gestures are hidden. Two more rules: a swipe on a card that needs words (deny, question) opens a text box first and sends nothing until Send, so a slip costs nothing; the last card approves the plan only when every step is approved, and says so when it refuses. The exact command sits in a fold on each card: the summary is a Haiku line and may be wrong, the command is the truth. The deck only picks steps; the root run still needs gsu and a typed yes in the terminal.
+
+Test: GS1-GS14 in [test_gsu_review.sh](../modules/comms-app/tests/test_gsu_review.sh); the browser test swipes each way on a 390 px phone, checks the buttons are 44 px and on screen, that back sends nothing and that a denied step blocks the last card ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).

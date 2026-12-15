@@ -166,6 +166,7 @@ Plans
 - [Zero "Waiting on user", one gsu](plans/450-zero-waiting-one-gsu.md) -- active, #450
 - [Needs decision vs Needs approval](plans/450-needs-decision-approval.md) -- active, #450, #559
 - [Watch gsu runs, offer a fix](plans/gsu-watch-and-fix.md) -- built, #97
+- [Swipe review of gsu steps](plans/563-swipe-review.md) -- first part built, #563
 - [Menu on each message (edit, delete)](plans/comms-message-menu.md) -- built, #102
 - [Claude usage: see it, reduce it](plans/claude-usage.md) -- #72
 - [Comms web app (phone todo list for issues)](plans/comms-web-app.md) -- #74

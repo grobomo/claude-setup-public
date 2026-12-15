@@ -1,0 +1,3 @@
+# Lesson: adding one element to a page can break tests that pin the markup (#563)
+
+I added a button inside `#updv` and two tests (SR2, CS2) failed, because they match the exact HTML around that element. They were right to: the markup order is the contract. Check: after any change to the page HTML, run the whole comms-app suite, not only the new test, and update the pinned string in the same commit. Also: with no browser on the machine, keep gesture logic in one small function (`Deck.dir`) and a text-level test on the gesture map, and put the real swipes in the browser test that CI runs; say in the PR what could not be run locally.
