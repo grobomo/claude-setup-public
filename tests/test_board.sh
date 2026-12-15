@@ -625,6 +625,13 @@ out=$(FAKE_SAY_FAIL=1 $B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
 check "QN2 qa-note: say fails -> rc != 0, not marked (#491)" '[ $rc -ne 0 ] && [[ "$out" == *"refused"* ]] && ! grep -q "^92	" "$BOARD_QA.notes"'
 out=$($B qa-note 999 -F "$T/note.txt" 2>&1); rc=$?
 check "QN3 qa-note on a card not in watch: error, nothing said" '[ $rc -ne 0 ] && [[ "$out" == *"not in QA watch"* ]]'
+# #666: refusal "would hide the open question" counts as noted
+printf '#!/bin/sh\necho "$FAKE_MSG" >&2; exit 2\n' > "$T/sec666"; chmod +x "$T/sec666"
+out=$(SECRETARY=$T/sec666 FAKE_MSG="refused: would hide the open question on #92 (its buttons);" $B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
+check "QN4 qa-note: open-ask refusal -> marked noted, rc 0 (#666)" '[ $rc -eq 0 ] && [[ "$out" == "#92: open ask still shown; marked noted" ]] && grep -q "^92	" "$BOARD_QA.notes"'
+sed -i '/^92\t/d' "$BOARD_QA.notes"
+out=$(SECRETARY=$T/sec666 FAKE_MSG="refused: something else" $B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
+check "QN5 qa-note: other refusal -> rc 1+, not marked (#666)" '[ $rc -ne 0 ] && ! grep -q "^92	" "$BOARD_QA.notes"'
 # #613: is-open (tools/doing gate) with its own fake gh
 printf '#!/bin/sh\ncase "$3" in 5) echo OPEN;; 6) echo CLOSED;;\n 7) echo "Could not resolve to an issue" >&2; exit 1;;\n *) echo "HTTP 502" >&2; exit 1;; esac\n' > "$T/gh613"; chmod +x "$T/gh613"
 r=""; for n in 5 6 7 8; do GH=$T/gh613 $B is-open $n 2>/dev/null; r="$r$?"; done; out=$r
