@@ -2,7 +2,7 @@
 """take-screenshots.py BASE_URL OUT_DIR: phone-size PNGs of comms-app.
 
 Light and dark, 390x844: list, new issue, thread, settings, search (text),
-chat. Uses the installed Chrome (channel="chrome"). Exit 1 on any
+chat, schedule calendar rows views (#513). Uses the installed Chrome (channel="chrome"). Exit 1 on any
 page JavaScript error (listed in OUT_DIR/errors.txt).
 """
 import json, os, re, time, sys
@@ -1819,6 +1819,47 @@ def claude_card(browser):
     snap_page(page, "light-13-claude-card")
     ctx.close()
 
+SCHED_FROM = 1768226400  # Mon 12 Jan 2026 14:00 UTC: F in take-screenshots.sh
+CAL_VIEWS = ("5m", "30m", "1h", "6h", "12h", "24h", "72h")  # step 2 rows views
+
+
+def calendar_rows(browser):
+    """#513 (part of #237): each rows view of the schedule calendar on
+    fixed sample jobs (take-screenshots.sh sched.py), light and dark.
+    Per view: the view bar marks it, at least one time row lists a
+    job, the page fits the phone, "later" moves the window and
+    "< earlier" then shows the very same page text again."""
+    for mode in ("light", "dark"):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                                  color_scheme=mode, locale="en-US")
+        ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e, m=mode: errors.append(f"513 {m}: {e}"))
+        for i, v in enumerate(CAL_VIEWS):
+            page.goto(f"{base}/schedule?view={v}&from={SCHED_FROM}")
+            cur = page.inner_text("nav.sv a[aria-current]")
+            if cur != v:
+                fail(f"#513 {v}: view bar marks {cur!r}")
+            n = page.locator("body.sched h2 + ul.sj > li").count()
+            if n < 1:
+                fail(f"#513 {v} ({mode}): no rows with jobs")
+            if page.evaluate("document.documentElement.scrollWidth") > 390:
+                fail(f"#513 {v} ({mode}): wider than the phone")
+            snap_page(page, f"{mode}-26{'abcdefg'[i]}-calendar-{v}")
+            before = page.inner_text("body")
+            with page.expect_navigation():
+                page.click("p.snav a:has-text('later')")
+            if page.inner_text("body") == before:
+                fail(f"#513 {v}: later shows the same window")
+            with page.expect_navigation():
+                page.click("p.snav a:has-text('earlier')")
+            back = page.inner_text("body")
+            if back != before:
+                d = [(a, b) for a, b in zip(before.split("\n"), back.split("\n")) if a != b]
+                fail(f"#513 {v}: later then earlier is not the same window: {d[:1]}")
+        ctx.close()
+
+
 def idle_worker(browser):
     """#463: a worker whose card left Now (claude2 on #2, Waiting on
     user in the fake board) shows as idle at the top, with no task or
@@ -2385,6 +2426,10 @@ with sync_playwright() as p:
         idle_worker(browser)
     except Exception as e:
         fail(f"#463: stopped: {str(e)[:400]}")
+    try:
+        calendar_rows(browser)
+    except Exception as e:
+        fail(f"#513: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:

@@ -70,6 +70,7 @@ Reviewed by a fresh subagent on 2026-12-12. All 9 findings are folded in below.
 - A `claude -p` run with read-only tools, the same sandbox as daily-reflection. It reads all of wiki/rca/ and groups pages by cause class (for example "missing test", "no alarm", "race").
 - Output: any class seen 2+ times becomes one board card, "process change: ...", with links to the RCAs. A weekly summary comment goes to the Health issue. It never edits files itself.
 - Phase 2 (right after phase 1). Test: fixture RCAs with one repeated class -> exactly one card proposed; no repeats -> none.
+- Built (#524): [modules/monitoring/review-rcas](../../modules/monitoring/review-rcas/README.md). Not enabled by the PR. Cards go to Queued, the summary to `REVIEW_ISSUE` if set. A class is not proposed again when all its pages were proposed before (the model names classes differently each week, so an open-title check alone repeats cards).
 
 ### Phase 2 (later)
 - `restart-app` (only when the unit is `active` but its port does not answer).
@@ -110,3 +111,5 @@ Next PRs, each small:
 4. Auto-fix Phase 1 and RCA steps above.
 
 Done: `timers-overdue` (15m), user timers from `modules/` that missed 2x their period (#520).
+
+Done: `status-now` (3h, #522), next PR 1: plain script, no Haiku needed. It reuses `now_numbers()` from record-claude-status.py (the one Now rule) and `board list Now Verify Done`; a Now card gets 1800 s of grace because sync-now runs at most every 15 min.

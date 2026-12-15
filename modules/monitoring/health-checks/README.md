@@ -25,7 +25,9 @@ Each auto-fix run (fixed or not) gets an id `CHECK-YYYYMMDD-HHMM` (UTC), saved i
 - `rca-missing`, every 1h (#523): see above.
 - `timers-overdue`, every 15m (#520): each user timer from `modules/` last ran at most 2x its period ago (period from the unit file's `OnUnitActiveSec` or `OnCalendar`; 300 s floor). Never-run, disabled and not-judgeable timers are skipped and named in the output. Test: `sh tests/test_check_timers_overdue.sh`.
 
-Later PRs (see the plan): status line vs Now (3h), app pages via Haiku (6h), checks that use the FIX column.
+- `status-now`, every 3h (#522): the board's Now column matches the Claudes' fresh task lines (same rule as `board sync-now`, #219). Fails naming each mismatch: a task line's `#N` not in Now (Verify and Done are fine, #380), or a Now card with no fresh task line for 1800 s (grace for the up-to-15-min sync lag). Board unreadable: skipped, not failed. Test: `sh tests/test_check_status_now.sh`.
+
+Later PRs (see the plan): app pages via Haiku (6h), checks that use the FIX column.
 
 ## Install (user timer, no root)
 ```

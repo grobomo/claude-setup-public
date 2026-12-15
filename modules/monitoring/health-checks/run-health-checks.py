@@ -374,6 +374,13 @@ def main(argv):
     for name in set(state) - {c["name"] for c in checks}:
         del state[name]
     save(path, state)
+    # Heartbeat input (#521): send-heartbeat.sh sends this time as
+    # `health-last-run`; check-heartbeat.py alarms when it gets old.
+    # Written last, so a run that dies early leaves the old time.
+    stamp = os.path.join(os.path.dirname(path), "health-last-run")
+    with open(stamp + ".tmp", "w") as f:
+        f.write(f"{int(now)}\n")
+    os.replace(stamp + ".tmp", stamp)
     return 2 if errors else 0
 
 

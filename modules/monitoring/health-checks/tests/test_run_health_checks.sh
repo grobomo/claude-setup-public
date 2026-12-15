@@ -315,6 +315,12 @@ rc, o = subprocess.run([sys.executable, "-I", C], capture_output=True, text=True
     env=dict(os.environ, HEALTH_STATE=STATE, RCA_DIR=rd)).returncode, ""
 check("23f no state file: ok", rc == 0)
 
+# 21 heartbeat stamp (#521): every run writes the run time next to the state
+stamp = os.path.join(t, "health-last-run")
+if os.path.exists(stamp): os.remove(stamp)
+rc, out = rrun(500)
+check("21 run writes health-last-run (epoch of the run)",
+      os.path.exists(stamp) and open(stamp).read().strip().isdigit(), out)
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY

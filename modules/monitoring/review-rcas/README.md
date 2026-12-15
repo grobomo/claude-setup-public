@@ -1,0 +1,29 @@
+# review-rcas
+
+Weekly RCA review (#524, part of #224; plan: [wiki/plans/health-checks.md](../../../wiki/plans/health-checks.md), "Periodic RCA review").
+
+`review-rcas.py` gives all `wiki/rca/*.md` pages to `claude -p` (Sonnet, read-only tools Read/Grep/Glob, memory-capped scope: the `stage` wrapper of `modules/claude/daily-reflection/run-daily-reflection.py`) and asks for JSON: pages grouped by cause class. Plain code then decides, not the model:
+- a class with 2+ distinct, existing RCA pages becomes one Queued card "process change: CLASS" that links the pages;
+- no card if an open card with that title exists, or if every page of the class was proposed in an earlier run (`proposed.json`; the model names classes differently from week to week);
+- a weekly summary (`summary.md`, posted with `tools/secretary say` if `REVIEW_ISSUE=OWNER/NAME#N` is set);
+- cost appended to `costs.log` (same format as daily-reflection).
+It never edits files in the repo. While `STOP-ALL` exists it starts no Claude.
+
+State: `~/.local/state/claude-setup/review-rcas/` (one folder per day, `costs.log`, `proposed.json`).
+
+## Files
+- `review-rcas.py`, `review-rcas.service`, `review-rcas.timer` (Sun 09:00 America/Chicago)
+- `tests/test_review_rcas.sh`: fixture RCAs, fake claude and board.
+
+## Turn it on (the PR does not)
+```
+M=modules/monitoring/review-rcas
+U=~/.config/systemd/user
+cp $M/review-rcas.* $U/
+systemctl --user daemon-reload
+T=review-rcas.timer
+systemctl --user enable --now $T
+```
+Optional summary target: write `REVIEW_ISSUE=OWNER/NAME#N` to `~/.config/claude-setup/review-rcas.env`.
+Dry run: `python3 -I $M/review-rcas.py --out /tmp/rr` (makes cards for real).
+Undo: `systemctl --user disable --now review-rcas.timer`.

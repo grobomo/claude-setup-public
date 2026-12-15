@@ -1,0 +1,10 @@
+# Hand the weekly process-note draft to the manager as a secretary
+# alert item (#517). Triggered by weekly-process-note.timer.
+# Installed by install-continuous-work.sh.
+[Unit]
+Description=Draft the weekly process note for the manager
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/sh %h/claude-setup/modules/claude/continuous-work/run-weekly-process-note.sh
