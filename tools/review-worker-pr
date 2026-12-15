@@ -19,7 +19,9 @@
 Output: "verdict: V" then "file: PATH" (V: changes,
 no-blocking-findings, needs-main-review).
 Exit: 0 written, 2 could not review (retry later), 3 the output
-failed validation (alert), 4 usage.
+failed validation (alert), 4 usage. #569: a too-long fix is asked
+again once with the cap stated; on exit 3 the reason is kept in
+REVIEW_DIR/pr-N-HEAD12.refused and shown by self-merge-pr --saved-review.
 Env: REPO (PR repo; default PUBLIC_REPO= in board.env), REVIEW_DIR
 (default ~/.local/state/claude-setup/auto-reviews), REVIEW_MODEL
 (sonnet), CLAUDE_BIN, GRADE_CMD (tests).
@@ -67,6 +69,17 @@ def die(msg, code=2):
     sys.exit(code)
 
 
+TOO_LONG = "empty or too long fix"
+
+
+def refuse(path, why):
+    """#569: keep the reason (one line, ASCII) next to where the review
+    would be, so the merge sweep can name it; then exit 3."""
+    with open(path[:-3] + ".refused", "w", encoding="utf-8") as f:
+        f.write(clean(why)[:200] + "\n")
+    die(f"review refused: {why}", 3)
+
+
 def route_start():
     """tools/route-start as a module: config() and plan_of() are shared."""
     p = os.path.join(HERE, "route-start")
@@ -104,7 +117,7 @@ def check(out, repo):
         return "changes with no fix"
     for f in fixes:
         if not isinstance(f, str) or not f.strip() or len(f) > MAX_FIX:
-            return "empty or too long fix"
+            return TOO_LONG
         if any(ord(c) < 32 or ord(c) > 126 for c in f):
             return "non-ASCII or control character"
         if "@" in f:
@@ -175,6 +188,8 @@ def main(a):
     out_dir = os.environ.get("REVIEW_DIR") or os.path.join(RS.STATE, "auto-reviews")
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"pr-{n}-{head[:12]}.md")
+    if os.path.exists(path[:-3] + ".refused"):
+        os.remove(path[:-3] + ".refused")  # a new try starts clean
     if guard:
         verdict = "needs-main-review"
         body = render(n, head, verdict, grade_lines,
@@ -194,15 +209,23 @@ def main(a):
                 f"PR body:\n{pr.get('body', '')}\n\nMachine checks:\n{g.stdout}\n"
                 f"Diff:\n{diff}").replace(tag, "")
         system = SYSTEM.format(tag=tag, rubric=open(RUBRIC, encoding="utf-8").read())
-        out = ask_claude(system, f"{tag} begin\n{data}\n{tag} end\n")
+        prompt = f"{tag} begin\n{data}\n{tag} end\n"
+        out = ask_claude(system, prompt)
         why = check(out, repo)
+        if why == TOO_LONG:
+            # #569: one more ask with the cap stated, before giving up.
+            out = ask_claude(system + f"\nEvery fix must be one non-empty line of at most {MAX_FIX} characters.\n",
+                             prompt)
+            why = check(out, repo)
         if why:
-            die(f"review refused: {why}", 3)
+            refuse(path, why)
         verdict = out["verdict"]
         body = render(n, head, verdict, grade_lines, out["fixes"])
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         f.write(body)
     os.replace(path + ".tmp", path)
+    if os.path.exists(path[:-3] + ".refused"):
+        os.remove(path[:-3] + ".refused")
     print(f"verdict: {verdict}\nfile: {path}")
     return 0
 

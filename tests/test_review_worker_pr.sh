@@ -40,6 +40,8 @@ cat >"$T/bin/claude" <<EOF
 #!/bin/bash
 printf '%s\n' "\$@" >"$T/claude.args"
 cat >"$T/claude.stdin"
+echo x >>"$T/claude.calls"
+if [ -e "$T/claude.out2" ] && [ "\$(wc -l <"$T/claude.calls")" -ge 2 ]; then cat "$T/claude.out2"; exit 0; fi
 { pwd; ls -A | wc -l; } >"$T/claude.cwd"
 cat "$T/claude.out"
 exit \$(cat "$T/claude.rc")
@@ -72,7 +74,7 @@ raw() {
   printf '{"is_error":false,"structured_output":%s}\n' "$1" >"$T/claude.out"
 }
 reset() {
-  rm -rf "$T/out" "$T/gh.log" "$T/claude.args" "$T/claude.stdin"
+  rm -rf "$T/out" "$T/claude.calls" "$T/claude.out2" "$T/gh.log" "$T/claude.args" "$T/claude.stdin"
   prj OPEN claude2/133-refresh tools/a tests/test_a.sh
   printf 'diff --git a/x b/x\n+line\n' >"$T/diff"
   echo '{"title":"Card title","body":"Card body","comments":[]}' >"$T/issue.json"
@@ -83,7 +85,9 @@ reset() {
 run() { "$RV" "$@" >"$T/o" 2>"$T/e"; echo $? >"$T/rc"; }
 rc() { [ "$(cat "$T/rc")" = "$1" ]; }
 F=$T/out/pr-12-${H:0:12}.md
-nofile() { [ ! -e "$T/out" ] || [ -z "$(ls -A "$T/out")" ]; }
+nofile() { [ ! -e "$T/out" ] || [ -z "$(ls "$T/out" | grep -v "\.refused$")" ]; }
+ncalls() { wc -l <"$T/claude.calls" | tr -d " "; }
+RF=$T/out/pr-12-${H:0:12}.refused
 arg_after() { grep -A1 -x -- "$1" "$T/claude.args" | sed -n 2p; }
 
 # ---- happy path ----
@@ -176,6 +180,22 @@ t "C ASCII and no @" '! grep -qP "[^\x00-\x7f]" "$F" && ! grep -q "@" "$F" && gr
 # ---- big diff is cut ----
 reset; python3 -c 'print("+" + "x" * 100000)' >"$T/diff"; run 12
 t "B diff truncated" 'rc 0 && grep -q "diff truncated by the review tool" "$T/claude.stdin" && [ $(wc -c <"$T/claude.stdin") -lt 90000 ]'
+
+
+# ---- #569: refusal reason kept; too long = one more ask ----
+reset; raw '{"verdict":"changes","fixes":["ping @someone"]}'; run 12
+t "W1 refusal reason kept" 'rc 3 && [ "$(cat "$RF")" = "(at) in a fix" ] && [ "$(ncalls)" = 1 ]'
+L=$(printf 'a%.0s' $(seq 401))
+reset; raw "{\"verdict\":\"changes\",\"fixes\":[\"$L\"]}"
+printf '{"is_error":false,"structured_output":{"verdict":"changes","fixes":["short fix"]}}\n' >"$T/claude.out2"; run 12
+t "W2 too long: asked again, short fix kept" 'rc 0 && [ "$(ncalls)" = 2 ] && grep -qx "1. short fix" "$F" && [ ! -e "$RF" ]'
+t "W2 second ask states the cap" 'grep -q "at most 400 characters" "$T/claude.args"'
+reset; raw "{\"verdict\":\"changes\",\"fixes\":[\"$L\"]}"; run 12
+t "W3 still too long: rc 3, reason kept" 'rc 3 && [ "$(ncalls)" = 2 ] && [ "$(cat "$RF")" = "empty or too long fix" ]'
+reset; mkdir -p "$T/out"; echo old >"$RF"; run 12
+t "W4 ok run clears an old .refused" 'rc 0 && [ ! -e "$RF" ]'
+reset; mkdir -p "$T/out"; echo old >"$RF"; echo 1 >"$T/claude.rc"; run 12
+t "W5 a later could-not-review (rc 2) drops a stale .refused" 'rc 2 && [ ! -e "$RF" ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
