@@ -110,6 +110,10 @@ def sec(*args):
         return False
 
 
+# #541: what `secretary say` prints when it will not bury a question.
+REFUSED = "would hide the open question"
+
+
 def post_ok(run, d, lines, seen):
     """#231: a finished run with no failure -> one short note on each
     issue its plan names. A per-issue mark ("RUN#N") in the seen file
@@ -126,6 +130,14 @@ def post_ok(run, d, lines, seen):
         r = run_sec("say", n,
                     f"gsu run {when} finished ({title}): {res}. "
                     "The audit record follows.")
+        if r.returncode == 2 and REFUSED in r.stderr:
+            # #541: a permanent refusal, not a glitch: retrying every
+            # minute never helps. Count it as posted; gsu-done and the
+            # audit record still reach the user.
+            print(f"watch-gsu-runs: note skipped: {n} has an open question",
+                  file=sys.stderr)
+            seen.add(run + n)
+            continue
         if r.returncode != 0:
             print("watch-gsu-runs: post failed:", n, r.stderr.strip(), file=sys.stderr)
             ok = False
