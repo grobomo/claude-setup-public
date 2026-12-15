@@ -1937,8 +1937,13 @@ def sched_list(d):
         sys_ = " (sys)" if j["scope"] == "system" else ""
         mod = f' <small>{e(j["module"])}</small>' if j.get("module") else ""
         why = f'<br><span class="why">{e(j["why"])}</span>' if j.get("why") else ""
+        # #536: the health runner's checks (name, period, minute) under its row
+        hc = "".join(f'<br><small>- {e(c["name"])} every {e(c["every"])} at {e(c["at"])}</small>'
+                     for c in j.get("checks") or [])
+        if j.get("checks_error"):
+            hc += f'<br><span class="serr">checks: {e(j["checks_error"])}</span>'
         out.append(f'<li{" class=bad" if j["failed"] else ""}><b>{e(j["job"])}{sys_}</b>'
-                   f' {e(j["result"])}{mod}{why}<br>last {sched_when(j["last"])}, next {sched_when(j["next"])}</li>')
+                   f' {e(j["result"])}{mod}{why}<br>last {sched_when(j["last"])}, next {sched_when(j["next"])}{hc}</li>')
     if head:
         out.append("</ul>")
     if d["missing"]:

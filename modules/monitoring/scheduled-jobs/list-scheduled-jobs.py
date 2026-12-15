@@ -13,17 +13,24 @@ Usage: list-scheduled-jobs.py [--json] [--check-repo DIR]
   --check-repo  also list repo *.timer files not installed
 Env: SYSTEMCTL (default systemctl),
      SYSTEMD_ANALYZE (default systemd-analyze),
-     JOURNALCTL (default journalctl).
+     JOURNALCTL (default journalctl),
+     HEALTH_RUNNER (default ../health-checks/
+       run-health-checks.py; its --list fills
+       the run-health-checks row, #536).
 Exit 0 ok, 1 a repo timer is missing, 2 error.
 Plan: wiki/plans/schedule-view.md (#193),
   wiki/plans/schedule-calendar-view.md (#237 steps 0-1, 3)
 """
 import bisect, calendar, datetime, glob, json, math, os, re
-import subprocess, sys, threading, time
+import subprocess, sys, textwrap, threading, time
 
 SYSTEMCTL = os.environ.get("SYSTEMCTL", "systemctl")
 ANALYZE = os.environ.get("SYSTEMD_ANALYZE", "systemd-analyze")
 JOURNALCTL = os.environ.get("JOURNALCTL", "journalctl")
+HEALTH_JOB = "run-health-checks"  # its checks go under its row
+HEALTH_RUNNER = os.environ.get("HEALTH_RUNNER") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..",
+    "health-checks", HEALTH_JOB + ".py")
 UNITS = {"us": 1e-6, "ms": 1e-3, "s": 1, "sec": 1, "min": 60,
          "h": 3600, "d": 86400, "w": 604800, "month": 2629800,
          "y": 31557600}
@@ -331,6 +338,58 @@ def history(jobs, now):
     return info
 
 
+def at_minute(every, slot, off=None):
+    """('15m', 10) -> ':10': the first local minute of the hour the
+    check runs at (for periods that divide an hour or are whole
+    hours). The runner counts slots in minutes since the epoch
+    (UTC), so `off` (local UTC offset in minutes) shifts it; it
+    matters only in zones like +05:30. Other periods -> 'slot N'."""
+    m = re.fullmatch(r"(\d+)([mh])", every)
+    p = int(m.group(1)) * (60 if m.group(2) == "h" else 1) if m else 0
+    if p and (60 % p == 0 or p % 60 == 0):
+        if off is None:
+            off = time.localtime().tm_gmtoff // 60
+        return f":{(slot + off) % min(p, 60):02d}"
+    return f"slot {slot}"
+
+
+def health_checks():
+    """#536 (health plan step 9): `run-health-checks.py --list` ->
+    ([{name, every, slot, at}], error or ""). rc 2 = manifest errors
+    (the valid lines still listed). Any other failure: no checks,
+    the error says why; the rest of the view is unaffected."""
+    try:
+        r = subprocess.run([sys.executable, "-I", HEALTH_RUNNER,
+                            "--list"], capture_output=True, text=True,
+                           timeout=20, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        return [], f"--list failed: {e}"[:120]
+    checks = []
+    for l in r.stdout.splitlines():
+        m = re.match(r"(\S+)\s+every\s+(\S+)\s+slot\s+(\d+)", l)
+        if m:
+            checks.append({"name": m.group(1), "every": m.group(2),
+                           "slot": int(m.group(3)),
+                           "at": at_minute(m.group(2),
+                                           int(m.group(3)))})
+    if r.returncode not in (0, 2) or (r.returncode and not checks):
+        why = (r.stderr.strip().splitlines() or [""])[-1]
+        return [], f"--list failed (rc {r.returncode}) {why}"[:120]
+    if r.returncode == 2:
+        return checks, "checks.conf has bad lines (see --list)"
+    if not checks:
+        return [], "--list printed no checks"
+    return checks, ""
+
+
+def add_checks(jobs):
+    """Puts `checks` and `checks_error` on the run-health-checks
+    job (user scope). No such job: --list is not run."""
+    for j in jobs:
+        if j["job"] == HEALTH_JOB and j["scope"] == "user":
+            j["checks"], j["checks_error"] = health_checks()
+
+
 def when(us):
     if not us:
         return "-"
@@ -421,6 +480,13 @@ def render(jobs, miss):
         lines.append(f"  {name[:28]:28} {res[:7]}")
         lines.append(f"    last {when(j['last']):9}  "
                      f"next {when(j['next'])}")
+        if j.get("checks"):
+            lines.append(f"    checks ({len(j['checks'])}):")
+            lines += [f"     {c['name'][:20]:20} {c['every'][:4]:>4}"
+                      f" {c['at'][:8]}" for c in j["checks"]]
+        if j.get("checks_error"):  # 2 lines of 32, then cut
+            lines += ["    ! " + x for x in
+                      textwrap.wrap(j["checks_error"], 32)[:2]]
     if miss:
         lines.append("\nIN REPO, NOT INSTALLED")
         lines += [f"  {m[:34]}" for m in miss]
@@ -464,6 +530,7 @@ def main(argv):
         print(f"error: {e}", file=sys.stderr)
         return 2
     miss = missing(jobs, root) if root else []
+    add_checks(jobs)
     if as_json:
         expand_all(jobs, base)
         hist = history(jobs, base)
