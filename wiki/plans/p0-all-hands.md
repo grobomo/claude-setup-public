@@ -57,6 +57,7 @@ The user wants "all hands on deck": tap once, everyone drops their card and work
 - The red bar is inside the sticky title row (`h1`), so it stays on screen while scrolling; the title height is re-measured by a ResizeObserver so the links and search bar stick under it. The same bar shows the pick prompt and Cancel.
 - To move P0 to another card: End, then pick again (the button only offers End while P0 is set). The server still replaces an old P0 if one is picked some other way.
 - Split: the `focus` kind stays in tools/secretary for now (its #427 ack and tests, and any focus item still queued). Removing it is a small follow-up PR.
+- Follow-up done (#457): `focus` removed from tools/secretary. The #427 ack now works on `p0` items (title `P0 OWNER/NAME#N: ...`; the app now writes the repo). A leftover focus item prints one WARNING line in `next`.
 
 ## Decided open points
 

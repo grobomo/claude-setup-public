@@ -2065,7 +2065,7 @@ def p0_pick(num, who):
             except RuntimeError as e:
                 errs.append(f"#{cur['card']} not set back to {back}: {e}")
         try:
-            p0_queue(f"P0 #{num}: all hands",
+            p0_queue(f"P0 {REPO}#{num}: all hands",  # repo: #427 ack target
                      f"The user made #{num} P0 in the todo app (#381).{was} "
                      "STATE/P0 is set: the router stops workers on other cards "
                      f"and hands out only #{num} and p0-of-{num} cards. Read "
@@ -2095,7 +2095,7 @@ def p0_end():
             return None, []
         n = cur["card"]
         try:
-            p0_queue(f"P0 #{n} ended",
+            p0_queue(f"P0 {REPO}#{n} ended",
                      f"The user ended P0 #{n} in the todo app (#381). #{n} "
                      "is now P1; STATE/P0 and the release files are gone, so "
                      "the router routes normally again. Open p0-of-"

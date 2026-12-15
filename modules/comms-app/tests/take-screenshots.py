@@ -2148,7 +2148,7 @@ def p0_mode(browser):
         fail("#384 STATE/P0 not card 2: %r" % rec)
     nx = subprocess.run([os.environ["P0_SEC"], "next"], capture_output=True,
                         text=True, timeout=30).stdout
-    if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ p0 -- P0 #2: all hands", nx):
+    if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ p0 -- P0 \S*#2: all hands", nx):
         fail("#384 p0 item not first in the secretary queue: %r" % nx[:200])
     hh = page.evaluate("[document.querySelector('body.list h1').offsetHeight,"
                        "getComputedStyle(document.body).getPropertyValue('--hh').trim()]")
