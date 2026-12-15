@@ -1,0 +1,4 @@
+# Test files that run in CI only, never locally (#473).
+# Format: PATH <TAB> one-line reason. The guard
+# tests/test_no_orphan_tests.sh reads this list.
+modules/hardening/ssh/tests/test_enable_ssh_key_only_login.sh	needs root in a throwaway container (changes sshd)
