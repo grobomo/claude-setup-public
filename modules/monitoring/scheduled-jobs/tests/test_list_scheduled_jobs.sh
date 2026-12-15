@@ -286,7 +286,7 @@ echo "$@" >> {jd}/args.$s
 cat {jd}/$s
 """)
 fa = os.path.join(jd, "systemd-analyze")  # hourly, in UTC
-open(fa, "w").write("""#!/usr/bin/python3 -I
+open(fa, "w").write(f"#!{sys.executable} -I\n" + """
 import sys, time
 b = int(sys.argv[2].split("@")[1]); n = int(sys.argv[3].split("=")[1])
 t = (b // 3600 + 1) * 3600
