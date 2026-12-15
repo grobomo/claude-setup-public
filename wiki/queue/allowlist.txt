@@ -4,3 +4,9 @@
 # claude-reboot is left out on purpose: it would end the batch.
 /usr/local/sbin/claude-apply-updates
 /usr/local/sbin/claude-scan-cis
+# File installs (#462): "file-prefix /DIR/ MODE". A steps-file line
+# "gsu-file SRC DEST SHA256" may install a REF blob as DEST = DIR/NAME
+# (one plain name, no sub-folders), root:root, MODE. sudoers.d files
+# are checked with visudo -cqf first.
+file-prefix /usr/local/sbin/ 0755
+file-prefix /etc/sudoers.d/ 0440

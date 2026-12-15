@@ -1,0 +1,5 @@
+# sudo-audit fix install
+# #279: the fixed audit (planned_by_gsu_file) is in gsu v13, so this
+# is the step of wiki/plans/279-sudo-audit-install-plan.md with the
+# SHA of main. Same file as #293; running both is harmless.
+gsu-file modules/claude/sudo-window/claude-sudo-window.sh /usr/local/sbin/claude-sudo-window a9f01364b43a709616d657a356ff238503d35d7e295c58b6cf664cf215628ea1

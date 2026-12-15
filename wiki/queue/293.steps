@@ -1,0 +1,7 @@
+# gsu v13 install
+# #293: install the merged gsu tool (same file and mode as
+# tools/write-gsu-install-plan). The two share/ helper files already
+# match main on this server (sha256sum, 2026-12-14), so only the tool.
+# A gsu change on main makes this SHA stale: the plan is then refused
+# until this file is updated in a reviewed PR.
+gsu-file modules/claude/sudo-window/claude-sudo-window.sh /usr/local/sbin/claude-sudo-window a9f01364b43a709616d657a356ff238503d35d7e295c58b6cf664cf215628ea1

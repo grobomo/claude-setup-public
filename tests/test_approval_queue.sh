@@ -101,4 +101,41 @@ t "20 post: one say on the queue issue" '[ "$(grep -c "^say" "$T/calls")" = 1 ] 
 printf '%s\n' 'QUEUE-RESULT 10 ok' '== step 1 (gsu-check): x' '== step 1 exit 1' > "$T/forge.log"
 out=$($Q audit "$T/p3.md" "$T/forge.log"); t "21 forged result text in output is not a result" '[[ $out != *"#10 ok"* ]] && [[ $out == *"#10 unknown"* ]]'
 
+# gsu-file steps (#462): SRC from REF only, sha must match, DEST
+# directly under a file-prefix of the allowlist
+export QUEUE_FILES=$T/qf
+mkdir -p "$R/src"; printf '#!/bin/sh\necho v2\n' > "$R/src/tool.sh"
+GOOD=$(sha256sum < "$R/src/tool.sh" | cut -d' ' -f1)
+BAD=$(printf '%064d' 0)
+printf 'file-prefix %s/sbin/ 0755\nfile-prefix /etc/sudoers.d/ 0440\n' "$T" >> "$R/wiki/queue/allowlist.txt"
+fs() { printf '# %s\ngsu-file %s %s %s\n' "$2" "$3" "$4" "$5" > "$R/wiki/queue/$1.steps"; }
+fs 40 "File ok" src/tool.sh "$T/sbin/tool" "$GOOD"
+fs 41 "Bad sha" src/tool.sh "$T/sbin/tool" "$BAD"
+fs 42 "Outside" src/tool.sh /usr/bin/tool "$GOOD"
+fs 43 "Sub dir" src/tool.sh "$T/sbin/x/tool" "$GOOD"
+fs 44 "Dotdot" src/tool.sh "$T/sbin/../tool" "$GOOD"
+fs 45 "Not on REF" src/new.sh "$T/sbin/new" "$GOOD"
+fs 46 "Sudoers" src/tool.sh /etc/sudoers.d/90-x "$GOOD"
+fs 47 "Abs SRC" /etc/shadow "$T/sbin/tool" "$GOOD"
+g add -A && g commit -qm files && g update-ref refs/remotes/origin/main HEAD
+# new.sh exists in the work tree with the right bytes, but not on REF
+cp "$R/src/tool.sh" "$R/src/new.sh"
+out=$($Q plan 40 2>&1); rc=$?; printf '%s\n' "$out" > "$T/pf.md"
+pin=$(grep '^\$ gsu-file ' "$T/pf.md")
+t "22 gsu-file: pin line in gsu's own form, file = REF blob" '[ $rc -eq 0 ] && [ "$pin" = "\$ gsu-file q40-1 $GOOD $T/qf/$GOOD" ] && [ "$(sha256sum < "$T/qf/$GOOD" | cut -d" " -f1)" = "$GOOD" ]'
+t "23 gsu-file: install step with the prefix mode, in the gate" 'grep -qxF "\$ gsu-check install -o root -g root -m 0755 \$GSU_FILES/q40-1 $T/sbin/tool" "$T/pf.md"'
+for c in "41:sha256 of src/tool.sh" "42:not under a file-prefix" "43:not under a file-prefix" "44:not under a file-prefix" "45:not on origin/main" "47:repo path"; do
+  out=$($Q plan "${c%%:*}" 2>&1); rc=$?
+  t "24 card ${c%%:*} refused (${c#*:})" '[ $rc -eq 1 ] && [[ $out == *"${c#*:}"* ]] && ! echo "$out" | grep -q "^\$ gsu"'
+done
+out=$($Q plan 46 2>&1)
+t "25 sudoers.d: visudo check first, mode 0440" '[[ $out == *"gsu-check visudo -cqf \$GSU_FILES/q46-1 && install -o root -g root -m 0440 \$GSU_FILES/q46-1 /etc/sudoers.d/90-x"* ]]'
+
+# the real steps files on this repo's HEAD (the done-test): a gsu
+# change on main without a matching steps file update fails here
+unset REPO_DIR; export REF=HEAD
+S=$(git -C "$D" cat-file blob HEAD:modules/claude/sudo-window/claude-sudo-window.sh | sha256sum | cut -d' ' -f1)
+out=$(printf '#293 gsu v13\n#279 audit fix\n' | $Q plan 2>&1); rc=$?
+t "26 real 279+293: one plan, both cards, both pins = main's sha" '[ $rc -eq 0 ] && [[ $out == *"## #279 "* ]] && [[ $out == *"## #293 "* ]] && [ "$(grep -c "^\$ gsu-file q[0-9]*-1 $S " <<<"$out")" = 2 ]' || echo "     (update wiki/queue/279.steps and 293.steps to sha $S)"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

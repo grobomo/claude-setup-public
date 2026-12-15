@@ -25,6 +25,15 @@ Trust rules (review findings of the plan):
   (same ref) and every ARG is plain (letters, digits, . _ / = : @ , + -).
   No quotes, $, ;, |, &, <, >, backticks. gsu-run-private is not a
   step kind here: a batch never hides output.
+- A step "gsu-file SRC DEST SHA256" (#462) installs one file. SRC is a
+  repo path read from REF only (never the work tree); its blob there
+  must have SHA256. DEST must be one plain name directly under a
+  "file-prefix PREFIX MODE" line of the allowlist. The tool writes the
+  blob to QUEUE_FILES/SHA256 and emits gsu's own pin line
+  "$ gsu-file qN-I SHA256 PATH": gsu re-checks the hash at grant, so a
+  later change to that file is refused. The step becomes
+  "install -o root -g root -m MODE $GSU_FILES/qN-I DEST"; a DEST under
+  /etc/sudoers.d/ is first checked with "visudo -cqf".
 - At most MAX_CARDS (5) cards per plan, lowest number first; the rest
   wait for the next batch. A card with no steps file is refused (exit 1)
   and nothing is written.
@@ -34,6 +43,7 @@ Trust rules (review findings of the plan):
 
 Plan shape (gsu v6 gates, one per card):
   ## #249 TITLE
+  $ gsu-file q249-1 SHA256 PATH          (only for gsu-file steps)
   $ gsu-check STEP1 && STEP2
   $ gsu-if-ok echo QUEUE-RESULT 249 ok
   $ gsu-if-fail echo QUEUE-RESULT 249 FAILED
@@ -41,7 +51,8 @@ A failing check is not a failing run in gsu, so the next card still runs;
 inside a card the && stops at its first failing step.
 
 Env: REF (origin/main), REPO_DIR (this tool's repo), BOARD_CMD
-(tools/board), SECRETARY_CMD (tools/secretary).
+(tools/board), SECRETARY_CMD (tools/secretary), QUEUE_FILES
+(~/.local/state/claude-setup/queue-files).
 """
 import hashlib
 import os
@@ -54,8 +65,12 @@ REPO_DIR = os.environ.get("REPO_DIR") or os.path.join(HERE, "..")
 REF = os.environ.get("REF", "origin/main")
 BOARD = os.environ.get("BOARD_CMD", os.path.join(HERE, "board"))
 SECRETARY = os.environ.get("SECRETARY_CMD", os.path.join(HERE, "secretary"))
+QUEUE_FILES = os.environ.get("QUEUE_FILES") or os.path.expanduser(
+    "~/.local/state/claude-setup/queue-files")
 MAX_CARDS = 5
 PLAIN = re.compile(r"[A-Za-z0-9._/=:@,+-]+")
+HEX64 = re.compile(r"[0-9a-f]{64}")
+NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 RESULT = "QUEUE-RESULT"
 
 
@@ -71,16 +86,75 @@ def from_ref(path):
     return p.stdout if p.returncode == 0 else None
 
 
+def blob_from_ref(path):
+    """Bytes of PATH in git ref REF, or None (not on REF)."""
+    p = subprocess.run(["git", "-C", REPO_DIR, "cat-file", "blob",
+                        f"{REF}:{path}"], capture_output=True)
+    return p.stdout if p.returncode == 0 else None
+
+
 def allowlist():
+    """({exact script path}, {file prefix: mode})."""
     t = from_ref("wiki/queue/allowlist.txt")
     if t is None:
         die(f"no wiki/queue/allowlist.txt in {REF}: nothing is allowed")
-    return {x.strip() for x in t.splitlines()
-            if x.strip() and not x.startswith("#")}
+    paths, prefixes = set(), {}
+    for x in t.splitlines():
+        w = x.split()
+        if not w or x.startswith("#"):
+            continue
+        if w[0] == "file-prefix":
+            if (len(w) != 3 or not re.fullmatch(r"/[A-Za-z0-9._/-]*/", w[1])
+                    or "/../" in w[1] or not re.fullmatch(r"0[0-7]{3}", w[2])):
+                die(f"bad allowlist line (file-prefix /DIR/ MODE): {x}")
+            prefixes[w[1]] = w[2]
+        else:
+            paths.add(x.strip())
+    return paths, prefixes
+
+
+def file_step(n, i, words, prefixes):
+    """gsu-file SRC DEST SHA256 -> (pin line, install step), or die."""
+    s = " ".join(words)
+    if len(words) != 4:
+        die(f"#{n}: gsu-file SRC DEST SHA256: {s}")
+    _, src, dest, want = words
+    if not HEX64.fullmatch(want):
+        die(f"#{n}: gsu-file: SHA256 is 64 lowercase hex: {s}")
+    if src.startswith("/") or ".." in src.split("/"):
+        die(f"#{n}: gsu-file: SRC is a repo path: {s}")
+    mode = None
+    for p, m in prefixes.items():
+        if dest.startswith(p) and NAME.fullmatch(dest[len(p):]):
+            mode = m
+    if mode is None:
+        die(f"#{n}: gsu-file: DEST not under a file-prefix "
+            f"of the allowlist: {s}")
+    blob = blob_from_ref(src)
+    if blob is None:
+        die(f"#{n}: gsu-file: SRC not on {REF}: {src}")
+    got = hashlib.sha256(blob).hexdigest()
+    if got != want:
+        die(f"#{n}: gsu-file: sha256 of {src} on {REF} is {got}, "
+            f"the steps file says {want}: refused")
+    if not PLAIN.fullmatch(QUEUE_FILES):
+        die(f"QUEUE_FILES must be a plain path: {QUEUE_FILES}")
+    os.makedirs(QUEUE_FILES, exist_ok=True)
+    path = os.path.join(QUEUE_FILES, got)
+    tmp = f"{path}.{os.getpid()}"
+    with open(tmp, "wb") as f:
+        f.write(blob)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    name = f"q{n}-{i}"
+    step = f"install -o root -g root -m {mode} $GSU_FILES/{name} {dest}"
+    if dest.startswith("/etc/sudoers.d/"):
+        step = f"visudo -cqf $GSU_FILES/{name} && {step}"
+    return f"$ gsu-file {name} {got} {path}", step
 
 
 def read_steps(n, allowed):
-    """(title, [step, ...]) for card n, or die with the reason."""
+    """(title, [pin line, ...], [step, ...]) for card n, or die."""
     t = from_ref(f"wiki/queue/{n}.steps")
     if t is None:
         die(f"card #{n} has no wiki/queue/{n}.steps on {REF}: refused")
@@ -93,13 +167,22 @@ def read_steps(n, allowed):
     steps = [x for x in lines if x.strip() and not x.startswith("#")]
     if not steps:
         die(f"card #{n} has no steps: refused")
+    paths, prefixes = allowed
+    pins, out = [], []
     for s in steps:
         words = s.split(" ")
-        if words[0] not in allowed:
-            die(f"#{n}: step not on the allowlist: {s}")
         if any(not PLAIN.fullmatch(w) for w in words):
             die(f"#{n}: only plain words in a step: {s}")
-    return re.sub(r"[^A-Za-z0-9 ._,:-]", "", title) or "(no title)", steps
+        if words[0] == "gsu-file":
+            pin, step = file_step(n, len(pins) + 1, words, prefixes)
+            pins.append(pin)
+            out.append(step)
+        elif words[0] in paths:
+            out.append(s)
+        else:
+            die(f"#{n}: step not on the allowlist: {s}")
+    title = re.sub(r"[^A-Za-z0-9 ._,:-]", "", title) or "(no title)"
+    return title, pins, out
 
 
 def card_numbers(args):
@@ -121,8 +204,8 @@ def build_plan(cards):
            "Steps come only from wiki/queue/N.steps on main. Each card",
            "is one gate: a failing card does not stop the others.", ""]
     for n in cards:
-        title, steps = read_steps(n, allowed)
-        out += [f"## #{n} {title}",
+        title, pins, steps = read_steps(n, allowed)
+        out += [f"## #{n} {title}", *pins,
                 "$ gsu-check " + " && ".join(steps),
                 f"$ gsu-if-ok echo {RESULT} {n} ok",
                 f"$ gsu-if-fail echo {RESULT} {n} FAILED", ""]
