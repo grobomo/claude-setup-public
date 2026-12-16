@@ -141,5 +141,19 @@ CARDS_CMD=$T/cards2 run --dry-run
 check "A10 cards read sets BOARD_CARDS_TTL 120 (#842)" '[ "$(cat "$T/ttl")" = 120 ]'
 TICK_CARDS_TTL=45 CARDS_CMD=$T/cards2 run --dry-run
 check "A11 TICK_CARDS_TTL overrides (#842)" '[ "$(cat "$T/ttl")" = 45 ]'
+# #842: the board copy may be 120 s old and another host may have
+# labelled the card since: the live issue list wins (nothing sent)
+cp "$T/issues.json" "$T/issues.keep"
+cat > "$T/issues.json" <<'EOF'
+[{"number":5,"title":"A","body":"a","labels":[{"name":"worker-ok"}]},
+ {"number":6,"title":"B","body":"b","labels":[{"name":"blocked"}]},
+ {"number":10,"title":"E","body":"e","labels":[]}]
+EOF
+echo 0 >"$T/rc.10"
+cp "$T/cards.json" "$T/cards.keep"
+sed -i 's/"labels":\["worker-ok"\]},\(\s*\)$/"labels":[]},/;s/"number":5,\([^}]*\)\["worker-ok"\]/"number":5,\1[]/' "$T/cards.json"
+run
+check "A12 live worker-ok/blocked beat stale copy (#842)" '[ "$(sent)" = "dispatch #10 " ]'
+cp "$T/issues.keep" "$T/issues.json"; cp "$T/cards.keep" "$T/cards.json"
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

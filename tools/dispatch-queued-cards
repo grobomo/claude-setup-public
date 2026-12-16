@@ -170,7 +170,11 @@ def main(argv):
     # 0050: a labelled card needs no Brief (the worker plans it)
     pool = [c for c in cards if c.get("status") == "Queued"
             and c.get("state") == "OPEN" and c["number"] in text
-            and LABEL not in c.get("labels", [])]
+            and LABEL not in c.get("labels", [])
+            # #842: the board copy may be 120 s old and other hosts write
+            # the board: the live issue list (read just now) decides too
+            and LABEL not in labels_of(text[c["number"]])
+            and BLOCKED not in labels_of(text[c["number"]])]
     pool.sort(key=lambda x: (x.get("prio", 3), not x.get("pin"), x["number"]))
     todo = []
     for c in pool:
