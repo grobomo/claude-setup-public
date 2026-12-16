@@ -1,0 +1,98 @@
+#!/bin/bash
+# Tests tools/report-admission-shadow (#815) with a fixture history.
+# shellcheck disable=SC2015
+set -u
+here=$(cd "$(dirname "$0")/.." && pwd)
+T=${TOOL:-$here/tools/report-admission-shadow}
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+ok() { echo "ok   $1"; pass=$((pass+1)); }
+no() { echo "FAIL $1"; fail=$((fail+1)); }
+has() { [[ $2 == *"$3"* ]] && ok "$1" || no "$1: [$2] lacks [$3]"; }
+NOW=2000000
+H=$tmp/h.jsonl
+export ROUTE_HISTORY=$H
+# row TIME ALLOW RUNNING REASON
+row() { printf '{"kind":"admission-shadow","time":%s,"allow":%s,"running":%s,"queued":2,"reason":"%s"}\n' "$@" >> "$H"; }
+oom() { printf '{"kind":"oom-kill","time":%s,"card":%s,"worker":"w"}\n' "$@" >> "$H"; }
+mem() { printf '{"kind":"memory-pressure","time":%s,"avail_mb":%s}\n' "$@" >> "$H"; }
+run() { "$T" --now $NOW "$@"; }
+
+out=$(ROUTE_HISTORY=$tmp/none run); has S0 "$out" "no history file"
+echo '{"kind":"other","time":1999000}' > "$H"; echo 'junk' >> "$H"
+out=$(run); has S1 "$out" "rows 0"; has S1b "$out" "NOT ready: no rows"
+
+# 10 rows; start after row at 1999100 (held: ram), one at 1999300 (allowed)
+: > "$H"
+row 1999000 true 0 "ok: ram 900 MB"
+row 1999100 false 1 "ram: 120 MB free after reserve"
+row 1999200 false 2 "ram: 90 MB free after reserve"
+row 1999300 true 1 "ok: ram 800 MB"
+row 1999400 false 2 "count: running 2 >= 2"
+row 1999500 false 2 "count: running 2 >= 2"
+row 1999600 false 2 "no work: none"
+row 1000 false 0 "old: outside window"
+mem 1999050 700   # older than the 1999100 hold, within 360 s
+mem 1999090 333   # newest at or before it
+mem 1999150 111   # after it: must not be used
+out=$(run)
+has S2 "$out" "rows 7: allow 2, hold 5"
+has S3 "$out" "    2 count"
+has S4 "$out" "Real starts 3, gate held 1"
+has S5 "$out" "free 333 MB"
+has S5a "$out" "rows 7: allow 2, hold 5"
+has S5b "$out" "OOM kills (exit 137): 0"
+has S5c "$out" "NOT ready: held 1/3 starts"
+[[ -z $(printf '%s\n' "$out" | awk 'length>38') ]] && ok W38 || no "W38: line too wide"
+# memory row too old (> 360 s) or missing: print ?
+: > "$H"
+mem 1999000 500
+row 1999300 true 0 "ok"
+row 1999400 false 1 "ram: 50 MB free"
+row 1999450 true 2 "ok"
+out=$(run); has M1 "$out" "free ? MB"
+mem 1999390 250
+out=$(run); has M2 "$out" "free 250 MB"
+: > "$H"
+row 1999000 true 0 "ok: ram 900 MB"
+row 1999100 false 0 "ram: 120 MB free after reserve"
+row 1999150 true 1 "ok"
+out=$(run); has M3 "$out" "free ? MB"
+# rebuild the main fixture for the next sections
+: > "$H"
+row 1999000 true 0 "ok: ram 900 MB"
+row 1999100 false 1 "ram: 120 MB free after reserve"
+row 1999200 false 2 "ram: 90 MB free after reserve"
+row 1999300 true 1 "ok: ram 800 MB"
+row 1999400 false 2 "count: running 2 >= 2"
+row 1999500 false 2 "count: running 2 >= 2"
+row 1999600 false 2 "no work: none"
+out=$(run --hours 0.01); has S6 "$out" "rows 0"
+
+# OOM sections
+oom 1999650 77
+out=$(run); has O1 "$out" "OOM kills (exit 137): 1"
+has O2 "$out" "#77 gate held"
+oom 1999320 78   # row before it: allowed
+out=$(run); has O3 "$out" "#78 gate ALLOWED"
+has O4 "$out" "NOT ready: 1 OOM the gate allows"
+oom 1990000 79   # no shadow row within 10 min
+out=$(run); has O5 "$out" "#79 no shadow row"
+
+# Verdict: ready needs few holds on starts and no bad OOM
+: > "$H"
+for i in 1 2 3 4 5 6; do
+  row $((1999000+i*100)) true $((i%2)) "ok: ram 900 MB"
+done
+out=$(run); has V1 "$out" "READY to enforce: held 0/2 starts"
+row 1999700 false 0 "ram: 10 MB free"
+row 1999800 false 1 "ram: 10 MB free"
+out=$(run); has V2 "$out" "NOT ready: held 1/"
+: > "$H"
+for i in 1 2 3 4 5 6; do row $((1999000+i*100)) true $((i%2)) "failsafe: no psi"; done
+out=$(run); has V3 "$out" "NOT ready: 6 failsafe rows"
+: > "$H"; row 1999000 true 0 "ok"; row 1999100 true 0 "ok"
+out=$(run); has V4 "$out" "NOT ready: no real starts seen"
+
+echo "pass=$pass fail=$fail"
+[ "$fail" = 0 ]

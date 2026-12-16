@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Read-only report of the RAM admission gate's shadow decisions (#815,
+part of #636): is it safe to switch the gate from shadow to enforce?
+
+  tools/report-admission-shadow [--hours N]   (default 24)
+
+Env: ROUTE_HISTORY (default STATE_DIR/router-history.jsonl).
+Reads rows kind "admission-shadow" (tools/route_admission.py) and
+"oom-kill" (router, exit 137). Free RAM of a held start: avail_mb of
+the newest "memory-pressure" row at or before it (MEM_LOOKBACK_S). Output is at most 38 columns wide.
+Details and the threshold: wiki/howto/router-admission-shadow.md.
+"""
+import argparse
+import collections
+import json
+import os
+import re
+import sys
+import time
+
+MAX_HELD_PCT = 20   # verdict: hold fewer than this % of real starts
+MAX_FAILSAFE_PCT = 5  # more failsafe rows: the gate had no real data
+MEM_LOOKBACK_S = 360  # health check writes a row every 5 min
+OOM_LOOKBACK_S = 600  # newest shadow row before an OOM must be this fresh
+
+
+def load(path, since, until):
+    """(shadow, oom, memory-pressure rows) in [since - lookback, until],
+    sorted by time; memory rows reach back MEM_LOOKBACK_S earlier."""
+    shadow, oom, mem = [], [], []
+    try:
+        f = open(path, encoding="ascii", errors="replace")
+    except OSError:
+        return shadow, oom, mem
+    with f:
+        for line in f:
+            try:
+                r = json.loads(line)
+                t = float(r["time"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if not isinstance(r, dict) or t > until:
+                continue
+            if r.get("kind") == "memory-pressure" and t >= since - MEM_LOOKBACK_S:
+                if isinstance(r.get("avail_mb"), (int, float)):
+                    mem.append(r)
+                continue
+            if t < since:
+                continue
+            if r.get("kind") == "admission-shadow":
+                shadow.append(r)
+            elif r.get("kind") == "oom-kill":
+                oom.append(r)
+    key = lambda r: r["time"]  # noqa: E731
+    return sorted(shadow, key=key), sorted(oom, key=key), sorted(mem, key=key)
+
+
+def short(reason):
+    """Reason without numbers: 'ram: 120 MB free ...' -> 'ram'."""
+    return re.split(r"[:\d]", reason or "?", 1)[0].strip() or "?"
+
+
+def avail_before(mem, t):
+    """avail_mb (str) of the newest memory row at or before t, within
+    MEM_LOOKBACK_S; else '?'."""
+    before = [r for r in mem if r["time"] <= t]
+    if before and t - before[-1]["time"] <= MEM_LOOKBACK_S:
+        return str(int(before[-1]["avail_mb"]))
+    return "?"
+
+
+def analyse(shadow, oom, mem=()):
+    """Pure: the numbers of the report."""
+    holds = [r for r in shadow if not r.get("allow")]
+    starts = []  # (row that decided, True if the gate held)
+    for prev, cur in zip(shadow, shadow[1:]):
+        if cur.get("running", 0) > prev.get("running", 0):
+            starts.append(prev)
+    blocked = [r for r in starts if not r.get("allow")]
+    ooms = []
+    for o in oom:
+        before = [r for r in shadow if r["time"] <= o["time"]]
+        r = before[-1] if before and o["time"] - before[-1]["time"] <= OOM_LOOKBACK_S else None
+        ooms.append((o, r))
+    return {
+        "rows": len(shadow), "allow": len(shadow) - len(holds), "hold": len(holds),
+        "reasons": collections.Counter(short(r.get("reason")) for r in holds),
+        "failsafe": sum(1 for r in shadow if str(r.get("reason", "")).startswith("failsafe")),
+        "starts": len(starts), "blocked": blocked,
+        "blocked_free": [avail_before(mem, r["time"]) for r in blocked], "ooms": ooms,
+    }
+
+
+def verdict(a):
+    """(ready, why). Ready only with data, no OOM the gate would have
+    allowed (or could not judge), few failsafe rows, and holds on fewer
+    than MAX_HELD_PCT percent of real starts."""
+    if not a["rows"]:
+        return False, "no rows"
+    if a["failsafe"] * 100 > MAX_FAILSAFE_PCT * a["rows"]:
+        return False, f"{a['failsafe']} failsafe rows"
+    bad = [o for o, r in a["ooms"] if r is None or r.get("allow")]
+    if bad:
+        return False, f"{len(bad)} OOM the gate allows"
+    if not a["starts"]:
+        return False, "no real starts seen"
+    if len(a["blocked"]) * 100 >= MAX_HELD_PCT * a["starts"]:
+        return False, f"held {len(a['blocked'])}/{a['starts']} starts"
+    return True, f"held {len(a['blocked'])}/{a['starts']} starts"
+
+
+def fmt_time(t):
+    return time.strftime("%m-%d %H:%M", time.localtime(t))
+
+
+def render(a, hours):
+    out = [f"Admission shadow, last {hours} h", "=" * 34]
+    out.append(f"rows {a['rows']}: allow {a['allow']}, hold {a['hold']}")
+    if a["failsafe"]:
+        out.append(f"failsafe rows: {a['failsafe']}")
+    out += ["", "Top hold reasons"]
+    out += [f"  {n:4d} {w[:28]}" for w, n in a["reasons"].most_common(5)] or ["  none"]
+    out += ["", f"Real starts {a['starts']}, gate held {len(a['blocked'])}"]
+    for r, free in list(zip(a["blocked"], a["blocked_free"]))[-10:]:
+        out.append(f"  {fmt_time(r['time'])} free {free} MB")
+        out.append(f"    {short(r.get('reason'))[:30]}")
+    out += ["", f"OOM kills (exit 137): {len(a['ooms'])}"]
+    for o, r in a["ooms"][-10:]:
+        what = "no shadow row" if r is None else ("gate ALLOWED" if r.get("allow") else "gate held")
+        out.append(f"  {fmt_time(o['time'])} #{o.get('card', '?')} {what}")
+    ready, why = verdict(a)
+    out += ["", ("READY to enforce: " if ready else "NOT ready: ") + why,
+            f"(rule: held < {MAX_HELD_PCT}% of starts)"]
+    return "\n".join(out)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Report the admission gate's shadow decisions.")
+    ap.add_argument("--hours", type=float, default=24)
+    ap.add_argument("--now", type=float, default=None, help=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+    if args.hours <= 0:
+        ap.error("--hours must be > 0")
+    now = args.now if args.now is not None else time.time()
+    st = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                      "claude-setup")
+    path = os.environ.get("ROUTE_HISTORY") or os.path.join(os.environ.get("STATE_DIR") or st,
+                                                           "router-history.jsonl")
+    if not os.path.exists(path):
+        print("no history file")
+        return 0
+    shadow, oom, mem = load(path, now - args.hours * 3600, now)
+    print(render(analyse(shadow, oom, mem), f"{args.hours:g}"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

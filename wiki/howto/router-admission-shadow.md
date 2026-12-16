@@ -10,7 +10,7 @@ Phase B of #636. The router still starts workers by the static count. Each tick 
  "time": 1765800000, "warn": []}
 ```
 
-Compare `allow` with `static_allow` over 24 h before enabling it (a later card). Enabling is not part of this change.
+Compare `allow` with `static_allow` over 24 h before enabling it: run `tools/report-admission-shadow` (see below). Enabling is not part of this change.
 
 ## Settings (env of the router)
 - `ROUTE_MAX_RUNNING`: unset = `auto`. A number is pinned. `ROUTE_MAX_RUNNING=2` is the kill switch: admission always answers with the static count.
@@ -27,3 +27,11 @@ Compare `allow` with `static_allow` over 24 h before enabling it (a later card).
 No `/proc/pressure/memory` (kernel without `psi=1`, see lesson 638), cgroup v1 or a read error: the static count 2 and one warning line. The reference server has no PSI yet, so until `enable-kernel-psi.sh` (#649) runs, every row says `failsafe`.
 
 OOM counts come from `measure()` of the #638 health check (`memory.events`, not `.local`), with its own state, so its deltas are not consumed.
+
+## Report before enforce (#815)
+`tools/report-admission-shadow [--hours N]` (default 24) reads the history (`ROUTE_HISTORY`, else the state dir) and prints, 38 columns wide: rows with allow/hold counts and top hold reasons; real starts the gate would have held (time, free MB: avail_mb of the newest memory-pressure row within 360 s before it (the check runs every 5 min), else ?); OOM kills (exit 137) and whether the newest shadow row before each said allow; and a verdict. Read-only.
+
+- A real start = `running` rose between two consecutive shadow rows; the earlier row is the decision for it.
+- OOM rows: the router writes kind `oom-kill` when a run ends with exit 137 (before #815 no row existed, so older windows show 0 OOMs).
+- Verdict "READY to enforce" needs all of: rows exist; failsafe rows at most 5% (else the gate had no PSI or cgroup data); no OOM whose newest shadow row (within 10 min) said allow, or that has no such row; at least one real start; and holds on fewer than 20% of real starts.
+- Why 20%: a hold only delays a card (it stays Queued), so some holds are the gate working. But more than one start in five delayed means the gate costs real throughput, and then the thresholds should be tuned first. 20% is a judgement call, not measured; change `MAX_HELD_PCT` in the tool when the data says otherwise.
