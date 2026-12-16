@@ -61,7 +61,12 @@ prompt goes to stdout and nothing starts; no PID line.
 
 Env: BOARD_CONFIG (REPO=, PUBLIC_REPO=), GH, ROUTE_PRS_CMD, AS_WORKER, ROUTE_OWNER (default:
 gh api user), ROUTE_OUT (STATE/routes), ROUTE_PROC (/proc),
-ROUTE_SCOPE (scope command prefix; empty: none, for tests).
+ROUTE_SCOPE (scope command prefix; empty: none, for tests),
+ROUTE_OOM_ADJ (#811: oom_score_adj of the worker's claude, default 600,
+0 or empty = off; started via `choom -n N --`, util-linux; no choom: one
+line in CARD.err, starts as before). Check on a live worker:
+cat /proc/PID/oom_score_adj (the claude PID, from pgrep -u claudeN claude).
+Remote workers (worker-launch, root-installed) are not wrapped yet.
 """
 import json
 import os
@@ -190,6 +195,36 @@ Last message: one line on what you decided, then ONE json block (nothing after i
 An empty list means nothing to split. When stuck: start your last message with "FLAG:" and one short line on what is wrong.
 """
 FIX_WHY = {"conflict": "merge conflict with main", "ci": "checks failing"}
+
+
+def oom_adj():
+    """#811: ROUTE_OOM_ADJ (default 600) = the oom_score_adj the worker's
+    claude starts with, so the kernel kills a worker before the manager
+    (a process may raise its own value, lowering needs CAP_SYS_RESOURCE:
+    man 5 proc_pid_oom_score_adj). "" or 0 = off. Returns "" (off) or a
+    digit string 1..1000; anything else is off, with a log line."""
+    v = os.environ.get("ROUTE_OOM_ADJ", "600").strip()
+    if v in ("", "0"):
+        return ""
+    if v.isdigit() and 0 < int(v) <= 1000:
+        return str(int(v))
+    print(f"route-start: ROUTE_OOM_ADJ={v!r} is not 0..1000: no choom wrap",
+          file=sys.stderr)
+    return ""
+
+
+def run_script(adj):
+    """The bash -lc script that starts claude. With adj it is run through
+    `choom -n ADJ --` (util-linux). No choom on the worker's PATH: start
+    as before and write one line to the run's .err file (no failure)."""
+    run = f"timeout -k 10 {LIMIT_S} claude -p --output-format json"
+    head = "cd ~/claude-setup-public && "
+    if not adj:
+        return f"{head}exec {run}"
+    return (f"{head}if command -v choom >/dev/null 2>&1; "
+            f"then exec choom -n {adj} -- {run}; "
+            f"else echo 'route-start: choom missing, no OOM adjust' >&2; "
+            f"exec {run}; fi")
 
 
 def die(msg, rc=2):
@@ -494,8 +529,7 @@ def launch(worker, key, text, held_ids=""):
                  f" --unit=route-{n}-{int(time.time())}")
     aw = os.environ.get("AS_WORKER") or os.path.join(HERE, "as-worker")
     cmd = shlex.split(scope) + [aw, worker, f"route-{n}",
-           "bash", "-lc",
-           f"cd ~/claude-setup-public && exec timeout -k 10 {LIMIT_S} claude -p --output-format json"]
+           "bash", "-lc", run_script(oom_adj())]
     env = dict(os.environ)
     # #317: a router run from a shell without XDG_RUNTIME_DIR made
     # systemd-run --user fail at once ("user scope bus"), and the
