@@ -1,6 +1,6 @@
 # Plan: claude2 does real work (#107)
 
-Status: accepted 2026-12-11, step 1 next (user, #107: "Plan to test the ability of claude2 to do real work", "track who is doing what", "use whatever system you think is best but document decision").
+Status: building: steps 3, 4 left (pilot and grade; steps 1-2 built). Accepted 2026-12-11 (#107, decision 0042).
 
 ## Goal
 A second Claude (Linux user claude2) takes real cards from the same board, and the user can see at a glance who does what.

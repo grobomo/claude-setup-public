@@ -1,6 +1,6 @@
 # Live updates in the todo app
 
-Status: building. Issue: #126 (private comms repo).
+Status: done 2026-12-10 (#126, polling every 20 s).
 
 ## Problem
 

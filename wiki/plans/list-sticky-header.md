@@ -1,5 +1,7 @@
 # Plan: sticky list header, search on scroll-up (#175)
 
+Status: done 2026-12-11 (#175).
+
 Ask (user, #175, final version): only the title bar (with its icons) floats. Usage, search, Claude status and pinned issues scroll away. Scrolling up brings the search bar back. The existing back-to-top button grows to "back to top ^" while scrolling up and shrinks back to "^" while scrolling down.
 
 ## Research (rule 7)

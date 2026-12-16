@@ -1,5 +1,7 @@
 # Plan: "?" help button (#142)
 
+Status: done 2026-12-12 (help.js live; later fixes 2026-12-11/12, #215). Wiki-page "?" parked.
+
 The user wants a floating "?" at the
 top right of every app page with two
 choices: open chat, submit feedback.

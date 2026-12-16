@@ -2,6 +2,8 @@
 
 Ask (user, #107): gsu should run scripts that prompt for input, "however you need to make it work"; copying lines to run is tedious and error prone.
 
+Status: done 2026-12-11 (built in v11, tests 42-45; installed, gsu is at v15 now).
+
 ## Today
 Every gsu step runs with input from `/dev/null` in the background (claude-sudo-window.sh `run_one`), so a step that asks a question gets no answer and fails. Anything interactive becomes a `gsu-user-action` line the user must copy.
 

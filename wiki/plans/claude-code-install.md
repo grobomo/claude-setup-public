@@ -1,6 +1,6 @@
 # Plan: verified, pinned Claude Code install (card #40)
 
-Status: step 1 done; install method waits on the user.
+Status: SUPERSEDED by claude-code-package-install.md (option A chosen; step 1, verify script, built 2026-12-07). Card #40.
 
 ## Facts (https://code.claude.com/docs/en/setup , read 2026-12-07)
 - Native installer: `install.sh` checks SHA256 from manifest.json,

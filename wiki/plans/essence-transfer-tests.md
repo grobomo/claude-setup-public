@@ -1,6 +1,6 @@
 # Plan: essence transfer tests (does a second Claude work like me?)
 
-Status: draft 2026-12-08 22:45 CST; step 1 built earlier that evening
+Status: building: steps 4 (BARE/ESSENCE runs on the second Claude; runner built), 5 (report, lessons) left. Draft 2026-12-08 22:45 CST; step 1 built earlier that evening
 (`modules/essence-tests`, now 24/24, break tests caught). Step 2 done
 2026-12-08 23:19 CST: ME baseline 8/8, 8/9, 8/8, 7/7 (results private).
 Step 3 done 2026-12-09 03:20 CST: `make-essence-bundle.sh`, 17/17,

@@ -1,5 +1,6 @@
 # Plan: list refreshes on any change (#171)
 
+Status: done 2026-12-11 (#171; choice B: 5 s poll, 10 s cache).
 User: refresh on any event, not only by tapping.
 
 Today: the page asks every 20 s; the server caches the GitHub list 20 s. So a change shows in 20-40 s, and only on the next poll.

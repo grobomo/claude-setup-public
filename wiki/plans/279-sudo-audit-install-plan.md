@@ -1,6 +1,6 @@
 # Sudo plan #279: install the fixed audit script (NOT RUN)
 
-Status: written, not run. A gsu run needs the user's yes. Do this
+Status: building: the sudo run itself left (not run; code fix merged 2026-12-14; step also first line of 293.steps). A gsu run needs the user's yes. Do this
 after the PR is merged, from an up-to-date main checkout.
 
 Why: claude-sudo-window.sh is root-owned at

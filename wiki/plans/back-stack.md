@@ -1,5 +1,7 @@
 # Plan: back goes to the previous issue (#168)
 
+Status: done 2026-12-11 (see Built section; phone Back extended in #726).
+
 Ask (user, #168): "Both the side and bottom back buttons when tapped should take you to previous page you were on. But if either button held for more than one second then take me back to home page."
 
 Today: an issue link inside an issue calls `open_(n)` in place; close (side `<`/`x`, bottom Back, pull-down) always returns to the list.

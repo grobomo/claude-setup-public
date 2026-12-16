@@ -1,7 +1,6 @@
 # Plan: keep the root disk under 70% (#719)
 
-Status: reviewed 2026-12-15; steps 8-9 to a worker, steps
-1-7 need gsu (user approval).
+Status: building: step 11 left (cold storage, waits on the backup server). Steps 1-10 built 2026-12-15..16 (#719).
 
 ## Why
 

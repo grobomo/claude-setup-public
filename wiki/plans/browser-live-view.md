@@ -1,6 +1,6 @@
 # Plan: live view of the browser (#187)
 
-Status: accepted 2026-12-12; built the same day. The user chose option a on #187 (item 802): a CDP screencast page, not noVNC.
+Status: building: step 4 left (move the live folder after the browser gets its own Unix user). Steps 1-3 built 2026-12-12; the user chose option a on #187 (item 802): a CDP screencast page, not noVNC.
 
 ## Goal
 The user watches what the #187 browser shows, live, from the todo app on the phone. It is view-only: watching cannot click or type anything.

@@ -1,6 +1,6 @@
 # Plan: keeping tabs on worker Claudes long term (#107)
 
-Status: draft 2026-12-12, for the user's review on #107. Follows [claude2-real-work.md](claude2-real-work.md) (pilots 1 and 2 done).
+Status: done 2026-12-13 (steps 1-6 built; the 20-card span check is an ongoing measurement). Follows [claude2-real-work.md](claude2-real-work.md) (pilots 1 and 2 done).
 
 ## Goal
 claude2 (and later more workers) take real cards. I can show, with numbers, that each worker meets the rules we built together, without redoing every card. The same checks tell us when one manager is not enough.

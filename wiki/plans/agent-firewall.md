@@ -1,6 +1,6 @@
 # Plan: agent firewall (#80)
 
-Status: accepted 2026-12-08 (user, #80); built 2026-12-08 22:55 CST. Community check (r/ClaudeAI, titles only): isolate untrusted text, scope credentials, disable unused MCP -- matches this design. Decision:
+Status: done 2026-12-08 (accepted by user #80). Community check (r/ClaudeAI, titles only): isolate untrusted text, scope credentials, disable unused MCP -- matches this design. Decision:
 [0033](../decisions/0033-agent-firewall.md).
 
 ## Ask (user, #80)

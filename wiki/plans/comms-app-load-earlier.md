@@ -1,6 +1,6 @@
 # Plan: load earlier messages (#124)
 
-Status: shipped. Issue: #124 (private comms repo).
+Status: done 2026-12-10 (#124).
 
 ## Now
 A thread shows only its last 5 messages

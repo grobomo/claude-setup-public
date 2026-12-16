@@ -1,6 +1,6 @@
 # Plan: backup and disaster recovery
 
-Status: draft. Date: 2026-12-05. Why: [decision 0006](../decisions/0006-backup-and-disaster-recovery.md).
+Status: building: draft, not built (restic hourly backup, keys, retention, restore runbook, tests all left; user choices pending). Date: 2026-12-05. Why: [decision 0006](../decisions/0006-backup-and-disaster-recovery.md).
 
 ## Targets
 

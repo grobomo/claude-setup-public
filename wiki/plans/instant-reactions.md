@@ -1,5 +1,7 @@
 # Plan: reaction count shows at once (#184)
 
+Status: done 2026-12-11 (#184).
+
 Ask (user, #184): "make emoji count appear immediately after I tap it, and then if it fails to post then undo it."
 
 Today: a tap posts, waits for GitHub (1-2 s), then reloads the thread to show the new count.

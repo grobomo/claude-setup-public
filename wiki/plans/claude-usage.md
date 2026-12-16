@@ -1,6 +1,6 @@
 # Plan: see and reduce Claude usage (#72)
 
-Status: accepted 2026-12-08 (user, #72: "1 yes 2 looks good").
+Status: building: step 2 (idle = asleep) and step 3 (lower effort for routine work) left; step 1 done 2026-12-08, 120k compact window done (decision 0036). Accepted by the user on #72.
 
 ## Goal (user, #72)
 "Is there any way to monitor claude usage and try to reduce it? Maybe

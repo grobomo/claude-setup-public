@@ -1,6 +1,6 @@
 # Plan: rename the levels to match model sizes (#267)
 
-Status: phase 1 built 2026-12-13 (#267). Phase 2 not started.
+Status: building: phase 1 built 2026-12-13 (#267); phase 2 (identifier rename) not started, optional.
 
 Asked by the user on #239 (2026-12-13): number the levels by model size, smallest first. Today "L1" means the Sonnet support agent, so every old "L1" becomes "L2". Same method as the #227 rename ([gsu-run-rename.md](gsu-run-rename.md)).
 

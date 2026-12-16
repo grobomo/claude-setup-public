@@ -1,6 +1,6 @@
 # Plan: watch gsu runs, offer a fix (#97)
 
-Status: built 2026-12-09 (Claude); QA: next real gsu run. Card: #97.
+Status: done 2026-12-09 (steps 1-4 built; watch-gsu-runs.py live). Card: #97.
 
 ## Goal
 Claude follows a gsu run live and offers a fix for a failed step

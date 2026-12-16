@@ -1,9 +1,6 @@
 # Plan: root maintenance that runs while Claude is stopped
 
-Status: draft (Claude, 2026-12-07). User on card #5: "Why do you need
-me to do this?" Updates (#4), dev tools (#33) and the OpenSCAP scan
-(#5) need root AND the ~300 MB Claude uses (451 MB RAM). The user
-should only have to open a sudo window (gsu).
+Status: done 2026-12-12 (#5). Built as modules/system/maintenance/run-maintenance-while-claude-stopped.sh (with tests).
 
 ## Flow
 1. Claude writes the handoff and a sudo plan with one command:

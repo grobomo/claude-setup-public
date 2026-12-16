@@ -1,6 +1,6 @@
 # Plan: gsu v6: watch, decision gates, cancel (#70)
 
-Status: accepted 2026-12-08 (user, #70: "Yes"). Builds on
+Status: done 2026-12-08 (accepted by the user, #70: "Yes"; built and installed, gates and stop file live). Builds on
 [0030](../decisions/0030-gsu-run-only.md) (gsu-run only).
 
 Built 2026-12-08: v6 code + tests 27-35; CI pending,

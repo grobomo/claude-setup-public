@@ -1,6 +1,6 @@
 # Plan: manager decides "needs you" cards; one approval queue (#450)
 
-Status: accepted 2026-12-14 (user vision, #450; build rule #239).
+Status: done 2026-12-15 (accepted 2026-12-14, user vision #450; board status, approval-queue gsu batch, apply-pending-approvals workflow, howto, decision 0063).
 
 ## Ask (user, #450)
 "I'd like manager to start deciding the cards that are asking me to make a decision in the 'needs you' status. If gsu or deploy approval is needed, put them in a new status group called 'pending approval' and make a single gsu run or deployment take care of all issues in the pending approval group, like an approval queue."

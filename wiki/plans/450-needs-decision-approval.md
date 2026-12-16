@@ -1,5 +1,7 @@
 # Plan: "Needs decision" and "Needs approval" (#450, #559)
 
+Status: done 2026-12-15 (phase A built in #582; B and C are manager practice; decision 0069).
+
 User (#559, 2026-12-15): "I want all 'needs you' status to be renamed 'needs decision' and have manager make all decisions with issue cards and decision records required. Then all issues with gsu plans requiring to be ran and deployments needing approval should be moved to new status 'needs approval' so I know there is something pending me to approve, not decide. Manager is in charge of decisions now unless I interrupt and override."
 
 Decision: wiki/decisions/0069-needs-decision-vs-needs-approval.md.

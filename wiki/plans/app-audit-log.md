@@ -1,6 +1,6 @@
 # Plan: app audit log -- who did what (#177)
 
-Status: agreed on #177 ("go", 2026-12-12). Built and tested; ships after #183.
+Status: done 2026-12-12 (agreed on #177; built and tested).
 
 ## Goal
 Each person on the VPN can be told apart in the todo app, so we can see who commented, reacted, pinned or created what (from #169).

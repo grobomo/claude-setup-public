@@ -1,6 +1,6 @@
 # Plan: board columns move by themselves (#87)
 
-Status: built 2026-12-09 CST (tests 44+45 pass, break-tested). Card: claude-comms#87.
+Status: done 2026-12-09 (steps 1-3 built; tests 44+45 pass, break-tested). Card #87.
 
 ## Ask (user, #87 comment, 2026-12-09)
 "I saw like 5 issues in now category but I don't think you are
