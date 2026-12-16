@@ -72,6 +72,9 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     archive-done-cards.timer
   board list [STATUS ...]           list cards, e.g. board list Queued Now
                                     #751: reads the cards-json shared copy
+                                    #813: a cold read asks only for issues changed since the
+                                    copy; --full (or a copy whose last full
+                                    fetch is over BOARD_FULL_AGE, 24 h) fetches all
   board cards-json                  #669: shared copy, reused CARDS_TTL (30 s,
                                     env BOARD_CARDS_TTL, 0 = off); board
                                     commands that change cards drop it
@@ -133,6 +136,11 @@ CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED e
 # the last copy of any age, labelled "(copy N min old)".
 STALE_OK = os.environ.get("BOARD_STALE_OK") == "1"
 STALE_WAIT = float(os.environ.get("BOARD_STALE_WAIT", "4"))
+# #813: a cold read fetches only the cards changed since the copy (delta);
+# a full fetch when the last full one is older than FULL_AGE s, or on --full.
+FULL_AGE = float(os.environ.get("BOARD_FULL_AGE", str(24 * 3600)))
+FULL = False
+DELTA_SLACK = 120  # s: look back this much more than the copy's time (clock skew, lag)
 READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "--help", "-h")
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
@@ -950,10 +958,15 @@ class Board:
             got = self.read_copy(None)
         if got is not None:
             return got
-        items = self.items(rank=True)
-        self.status_field()
+        full_t = int(time.time())
+        items = self.delta_items() if CARDS_TTL > 0 and not FULL else None
+        if items is None:
+            items = self.items(rank=True)
+            self.status_field()
+        else:
+            full_t = self._full_t
         if CARDS_TTL > 0:
-            d = {"v": CACHE_V, "status": self._status, "t": int(time.time()),
+            d = {"v": CACHE_V, "status": self._status, "t": int(time.time()), "full": full_t,
                  "items": [dict(card_row(i), number=(i["content"] or {}).get("number"))
                            for i in items]}
             try:
@@ -965,6 +978,58 @@ class Board:
             except OSError:
                 pass  # no cache is only slower
         return items
+
+    def delta_items(self):
+        """#813: the saved copy (any age) brought up to date with only the
+        issues changed since it was saved, or None (then: full fetch) when
+        there is no usable copy, its last full fetch is older than FULL_AGE,
+        or the delta query fails. One query (100 issues a page) instead of
+        631 cards in 7 pages. A card that moved column, got new labels or
+        closed is an updated issue, so it is in the delta; one that left
+        the project or was archived is dropped here when its issue shows
+        no live item of this project. A draft is not an issue: drafts are
+        kept as copied until the next full fetch."""
+        try:
+            with open(CARDS_CACHE) as f:
+                d = json.load(f)
+            if d.get("v") != CACHE_V or time.time() - d["full"] >= FULL_AGE:
+                return None
+            since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(d["t"] - DELTA_SLACK))
+            status = tuple(d["status"])
+            rows = {c["number"]: c for c in d["items"] if c.get("number")}
+            drafts = [c for c in d["items"] if not c.get("number")]
+            owner, name = self.c["REPO"].split("/", 1)
+            proj, after = int(self.c["PROJECT"]), None
+            while True:
+                q = ("query($o:String!,$r:String!,$s:DateTime!" + (",$a:String" if after else "")
+                     + "){repository(owner:$o,name:$r){issues(first:100,orderBy:{field:UPDATED_AT,direction:DESC},"
+                     "filterBy:{since:$s}" + (",after:$a" if after else "")
+                     + "){pageInfo{hasNextPage endCursor} nodes{number title state" + RANK_Q
+                     + " projectItems(first:10,includeArchived:true){nodes{id updatedAt isArchived project{number}"
+                     ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
+                     ' agent:fieldValueByName(name:"Agent"){...on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}}')
+                args = ["api", "graphql", "-f", "query=" + q, "-f", "o=" + owner, "-f", "r=" + name,
+                        "-f", "s=" + since] + (["-f", "a=" + after] if after else [])
+                page = gh(*args, parse=True)["data"]["repository"]["issues"]
+                for c in page["nodes"]:
+                    it = next((x for x in (c.get("projectItems") or {}).get("nodes") or []
+                               if (x.get("project") or {}).get("number") == proj and not x.get("isArchived")), None)
+                    if not it:  # not on this board (any more): drop
+                        rows.pop(c["number"], None)
+                        continue
+                    st = (it.get("fieldValueByName") or {}).get("name")
+                    rows[c["number"]] = dict(card_row({
+                        "content": {"number": c["number"]}, "status": norm_status(st), "state": c.get("state"),
+                        "updated": it.get("updatedAt"), "title": c.get("title"), "labels": labels_of(c),
+                        "agent": (it.get("agent") or {}).get("name"), **rank_of(c)}), number=c["number"])
+                if not page["pageInfo"]["hasNextPage"]:
+                    break
+                after = page["pageInfo"]["endCursor"]
+            self._status, self._full_t = status, d["full"]
+            return [dict(c, content={"number": c["number"]} if c["number"] else {})
+                    for c in drafts + list(rows.values())]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, SystemExit):
+            return None  # any trouble: the full fetch is the safe path
 
     def cards_json(self):
         """#239: issue cards (drafts skipped) as one JSON list.
@@ -1545,6 +1610,10 @@ def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
         return 0 if a else 2
+    global FULL
+    if "--full" in a:  # #813: skip the delta, fetch every card
+        FULL = True
+        a = [x for x in a if x != "--full"]
     cmd = a[0]
     if cmd not in READ_ONLY and gh_limit.ENABLED:  # #669: a change makes the shared copy stale
         try:
