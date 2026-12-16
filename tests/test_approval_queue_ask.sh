@@ -36,6 +36,9 @@ cat > "$T/secretary" <<'G'
 # fake secretary say OWNER/NAME#N -F FILE: tags [L4 claude], keeps comments
 import json, os, sys
 a = sys.argv[1:]; S = os.environ["GHSTATE"]
+if a[0] == "add-local":  # #683: run-queue-ask.sh alert -> one line
+    if os.environ.get("ALERT_FAILS"): sys.exit(1)
+    open(f"{S}/alerts", "a").write(a[1] + " " + a[2] + "\n"); sys.exit(0)
 if a[1] == "--no-ask":  # card note (#652): keep it, no comment
     open(f"{S}/notes", "a").write(" ".join(a[2:]).replace("\n", " ") + "\n"); sys.exit(0)
 assert a[0] == "say" and a[2] == "-F", a
@@ -190,5 +193,37 @@ g add -A && g commit -qm g && g push -q origin HEAD:main && g fetch -q
 printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; rm -f "$T/st/notes"
 out=$(MOVE_FAILS=1 $Q queue-ask 2>&1)
 t "26 move fails: stderr says so, no note, card stays listed" '[[ $out == *"#10 move to Queued failed"* ]] && [ ! -e "$T/st/notes" ] && grep -q "^#10 " "$T/list"'
+
+# --- #683: run-queue-ask.sh, the timer's wrapper (REPO from board.env)
+W=$D/modules/claude/continuous-work/run-queue-ask.sh
+export SUDO_LOG_DIR=$T/nolog SECRETARY=$T/secretary APPROVAL_QUEUE_CMD=$Q
+export STATE_DIR=$T/wst BOARD_CONFIG=$T/board.env
+printf 'PROJECT=1\nREPO=o/r\n' > "$BOARD_CONFIG"
+rm -rf "$T/plans" "$T/st"; mkdir "$T/st"
+printf '# Steps on main\n/bin/true w\n' > "$R/wiki/queue/40.steps"
+g add -A && g commit -qm w && g push -q origin HEAD:main && g fetch -q
+printf '%s\n' '#40 [Pending approval] Steps on main' > "$T/list"
+WL=$STATE_DIR/queue-ask.log
+out=$(env -u REPO sh "$W" 2>&1); rc=$?; body=$(last); : "$body"
+t "W1 new gsu card: exit 0, plan staged, ONE ask" '[ $rc -eq 0 ] && grep -q "^## #40 " "$PF" && [ "$(n_comments)" = 1 ] && [[ $body == *"#40 gsu: Steps on main"* ]]'
+t "W2 one log line: ok + what queue-ask said" '[ "$(wc -l < "$WL")" = 1 ] && grep -q "queue-ask: ok: posted on #900" "$WL"'
+out=$(env -u REPO sh "$W" 2>&1); rc=$?
+t "W3 same set again: no new comment, one more log line" '[ $rc -eq 0 ] && [ "$(n_comments)" = 1 ] && [ "$(wc -l < "$WL")" = 2 ] && tail -n 1 "$WL" | grep -q "ok: no change"'
+printf '# other\n' > "$T/plans/other.md"
+out=$(env -u REPO sh "$W" 2>&1); rc=$?
+t "W4 failure: exit 1, FAILED log line, ONE alert" '[ $rc -eq 1 ] && tail -n 1 "$WL" | grep -q "FAILED (exit 1): approval-queue: .*holds other plans" && [ "$(wc -l < "$T/st/alerts")" = 1 ] && grep -q "^alert queue-ask failed: " "$T/st/alerts"'
+out=$(env -u REPO sh "$W" 2>&1); rc=$?
+t "W5 same failure again: no second alert" '[ $rc -eq 1 ] && [ "$(wc -l < "$T/st/alerts")" = 1 ] && [ "$(wc -l < "$WL")" = 4 ]'
+rm "$T/plans/other.md"; out=$(env -u REPO sh "$W" 2>&1); rc=$?
+t "W6 fixed: exit 0, failing state cleared" '[ $rc -eq 0 ] && [ ! -e "$STATE_DIR/queue-ask-failing" ]'
+printf '# other\n' > "$T/plans/other.md"; out=$(env -u REPO sh "$W" 2>&1)
+t "W7 fails again after a good run: a new alert" '[ "$(wc -l < "$T/st/alerts")" = 2 ]'
+rm "$T/plans/other.md"
+printf 'PROJECT=1\n' > "$BOARD_CONFIG"; rm -f "$STATE_DIR/queue-ask-failing"
+out=$(env -u REPO sh "$W" 2>&1); rc=$?
+t "W8 no REPO in board.env: exit 1, alert says so" '[ $rc -eq 1 ] && tail -n 1 "$T/st/alerts" | grep -q "no REPO= in"'
+rm -f "$STATE_DIR/queue-ask-failing"; printf 'garbage\n' > "$BOARD_CONFIG"
+out=$(env -u REPO ALERT_FAILS=1 sh "$W" 2>&1); rc=$?
+t "W9 alert refused: logged, state not set (retried next run)" '[ $rc -eq 1 ] && tail -n 1 "$WL" | grep -q "alert not queued" && [ ! -e "$STATE_DIR/queue-ask-failing" ]'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

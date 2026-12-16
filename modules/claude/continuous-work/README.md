@@ -80,6 +80,10 @@ touch $S/PAUSE
 
 `sweep-needs-you.timer` (hourly) runs `sweep-needs-you.py`. It lists the cards in the app's "Needs approval" and "Needs decision" groups (it imports `modules/comms-app/serve-comms-app.py` and uses its `open_asks` and `card_group`, so the rule is never copied) and writes one row (kind `needs-you`) to `worker-flags.jsonl`, which the manager's stop hook shows, when: more than 3 cards wait, a card waits more than 24 h, or 2+ approval cards ask for gsu (fold them into one approval-queue run, #559). The row lists each card with its ask (question line and options), oldest first, so the manager decides what decision 0069 allows and merges the rest. A flag is written only if it holds a card not flagged in the last 24 h (state: `needs-you-sweep.json`). The wait clock starts when the sweep first sees a card. Try it without writing: `python3 -I sweep-needs-you.py --dry-run`. Test: `tests/test_sweep_needs_you.py` (fake GitHub and board, real app rule).
 
+## Approval queue timer (#683)
+
+`queue-ask.timer` (every 10 min) runs `run-queue-ask.sh`: `tools/approval-queue queue-ask` with REPO from `board.env`. It stages the gsu plan and keeps ONE ask on the "Approval queue" issue for the Pending approval cards. queue-ask compares the card-set hash with the newest ask on that issue: same set -> no new comment. One log line per run in `~/.local/state/claude-setup/queue-ask.log`. A failure queues one secretary `alert` (local item); the next alert comes only when the error text changes or after a good run (state: `queue-ask-failing`). Run it now by hand: `sh run-queue-ask.sh`. Test: `tests/test_approval_queue_ask.sh` (W1-W9).
+
 ## Safety
 
 - **Esc always wins:** Stop hooks do not run when you interrupt.

@@ -649,6 +649,8 @@ class Board:
             # qa-close never saw the card (15 sat for days). Same default
             # as `verify`; `verify` then replaces the row with its note.
             qa_set(number, (int(time.time() + qa_hours() * 3600), ""))
+        if name == "Pending approval" and say:
+            print(queue_hint(number))
 
     def post_test_steps(self, number, steps):
         """#396: post the How-to-test block through the secretary (it queues
@@ -944,6 +946,28 @@ def qa_due():
         if now - since >= step:
             h = max(0, round((now - start) / 3600))
             print(f"#{n} QA note due ({h} h in): {note}".rstrip(": "))
+
+
+def queue_hint(number):
+    """#683: say what happens to a card moved to Pending approval. A
+    steps file on origin/main -> queue-ask.timer stages it (every 10
+    min); only in the work tree -> not yet (#671: "plan queued", but
+    nothing staged it). Read-only: no fetch, no queue-ask run."""
+    repo = os.environ.get("BOARD_QUEUE_REPO") or os.path.join(  # tests
+        os.path.dirname(os.path.realpath(__file__)), "..")
+    path = f"wiki/queue/{number}.steps"
+    on_main = subprocess.run(["git", "-C", repo, "cat-file", "-e",
+                              f"origin/main:{path}"],
+                             capture_output=True).returncode == 0
+    if on_main:
+        return (f"#{number}: {path} is on main: queue-ask will stage it "
+                "(queue-ask.timer, every 10 min; now: "
+                "modules/claude/continuous-work/run-queue-ask.sh)")
+    if os.path.exists(os.path.join(repo, path)):
+        return (f"#{number}: {path} is not on origin/main yet: merge its "
+                "PR, then queue-ask will stage it")
+    return (f"#{number}: no {path}: not a gsu card (deploy or you); "
+            "queue-ask lists it in the ask")
 
 
 SNAP_STATUSES = ("Now", QUEUED, "Waiting on user", "Pending approval")  # #460  # what the wake timer snapshots
