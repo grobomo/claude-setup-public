@@ -81,17 +81,22 @@ S=$(date +%s); RUN_LOCAL_TESTS_HELD=1 LOCAL_TESTS_CONF=$T/conf7 RUN_LOCAL_TESTS_
 check "T19 nested runner (HELD set) does not wait for the lock" '[ $rc = 0 ] && [ $D -lt 5 ]'
 exec 9>&-
 # T20-T26 (#772): changed shell files go through shellcheck (a fake
-# one here: it reports SC1007 for every line holding "REPO= ").
+# one here: it reports SC1007 for every line holding "REPO= ", and
+# an info note SC2016 for "NOTE" lines unless given -S warning).
 unset RUN_LOCAL_TESTS_SHELLCHECK
 mkdir -p "$T/bin" "$T/nosc" "$G/a"
 cat > "$T/bin/shellcheck" <<'SC'
 #!/bin/bash
 echo "$*" >> "${SC_LOG:?}"
-rc=0
+rc=0 warn=n
+case " $* " in *" -S warning "*) warn=y ;; esac
 for f in "$@"; do
-  case $f in -*) continue ;; esac
+  case $f in -*|warning) continue ;; esac
   n=$(grep -n 'REPO= ' "$f" | cut -d: -f1)
   for l in $n; do echo "$f:$l:6: warning: Remove space after = [SC1007]"; rc=1; done
+  [ $warn = y ] && continue
+  n=$(grep -n 'NOTE' "$f" | cut -d: -f1)
+  for l in $n; do echo "$f:$l:6: note: Expressions don't expand in single quotes [SC2016]"; rc=1; done
 done
 exit $rc
 SC
@@ -103,6 +108,7 @@ printf '#!/bin/sh\ntrue\n' > "$G/a/good.sh"
 printf '#!/usr/bin/env bash\nREPO= true\n' > "$G/a/tool"
 printf '# REPO= x\n' > "$G/a/x.py"
 printf 'REPO= x\n' > "$G/a/notes"
+printf '#!/bin/sh\necho NOTE\n' > "$G/a/note.sh"
 RT=$G/tools/run-local-tests
 sc() { : > "$SC_LOG"; PATH=$T/bin:$PATH LOCAL_TESTS_CONF=$T/conf r "$@"; }
 sc a/bad.sh
@@ -118,5 +124,16 @@ check "T24 .py, no-shebang file, deleted .sh: not checked" '[ $rc = 0 ] && [ ! -
 : > "$SC_LOG"; RUN_LOCAL_TESTS_SHELLCHECK=0 PATH=$T/bin:$PATH LOCAL_TESTS_CONF=$T/conf r a/bad.sh
 check "T25 RUN_LOCAL_TESTS_SHELLCHECK=0: off" '[ $rc = 0 ] && [ ! -s "$SC_LOG" ]'
 sc a/bad.sh a/good.sh a/tool
-check "T26 one call, flags -f gcc, 2 findings" '[ $rc = 1 ] && [ "$(cat "$SC_LOG")" = "-f gcc -- a/bad.sh a/good.sh a/tool" ] && [ "$(grep -c "^FAIL shellcheck" "$T/o")" = 2 ]'
+check "T26 one call, flags -f gcc -S warning, 2 findings" '[ $rc = 1 ] && [ "$(cat "$SC_LOG")" = "-f gcc -S warning -- a/bad.sh a/good.sh a/tool" ] && [ "$(grep -c "^FAIL shellcheck" "$T/o")" = 2 ]'
+sc a/note.sh
+check "T27 note-level finding only: ok, exit 0 (#773)" '[ $rc = 0 ] && grep -q "^ok   shellcheck 1 file" "$T/o"'
+# T28: the same with the real shellcheck, if installed (SC2016 is
+# a note; the full lint tools/shellcheck-all-shell-files passes it).
+if command -v shellcheck >/dev/null; then
+  printf '#!/bin/sh\necho '"'"'$HOME'"'"'\n' > "$G/a/real.sh"
+  : > "$SC_LOG"; LOCAL_TESTS_CONF=$T/conf r a/real.sh
+  check "T28 real shellcheck: SC2016 note passes (#773)" '[ $rc = 0 ] && grep -q "^ok   shellcheck 1 file" "$T/o"'
+else
+  echo "skip T28: shellcheck not installed"
+fi
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
