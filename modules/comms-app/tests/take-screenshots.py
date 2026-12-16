@@ -774,7 +774,7 @@ def shots(page, mode):
     page.fill("#sq", "P0 next")
     page.wait_for_selector("#list li:not([hidden]):has-text('P0 next')")
     m = len(page.query_selector_all(
-        "li:not([hidden]):not(.grp):has-text('P0 next')"))
+        "#list li:not([hidden]):not(.grp):has-text('P0 next')"))
     if m != 1:
         fail("#646 search 'P0 next': %d matches, want 1" % m)
     page.fill("#sq", "")
@@ -783,7 +783,7 @@ def shots(page, mode):
     page.wait_for_selector("#pins li:has-text('old next')")
     page.fill("#sq", "old next"); page.wait_for_selector(O)
     if len(page.query_selector_all(
-            "li:not([hidden]):not(.grp):has-text('old next')")) != 1:
+            "#list li:not([hidden]):not(.grp):has-text('old next')")) != 1:
         fail("#646 search 'old next': not exactly one match")
     if not page.is_hidden("#pins"):
         fail("#145 pin block shown while searching")
