@@ -1008,6 +1008,7 @@ class Router:
             "ROUTE_MAX_RUNNING": os.environ.get("ROUTE_MAX_RUNNING"),
             "ROUTE_MAX_RUNNING_CAP": os.environ.get("ROUTE_MAX_RUNNING_CAP"),
             "accounts": len(self.workers),
+            "workers": list(self.workers),  # #702: only their slices feed the estimate
             "state_path": env("ROUTE_ADMISSION_STATE", os.path.join(st, "admission-state.json")),
             "history_path": env("ROUTE_HISTORY", os.path.join(st, "router-history.jsonl"))})
         self.propose_add_worker(now, st, env("ROUTE_HISTORY", os.path.join(st, "router-history.jsonl")))

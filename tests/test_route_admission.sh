@@ -160,5 +160,42 @@ r9 = ra.shadow_tick(NOW + 9100, [("nobody-x", NOW - 999)], 3, dict(env, accounts
 chk("B11 a free account: not held (#662)", r9["held"] == "", r9)
 r10 = ra.shadow_tick(NOW + 9200, [], 3, env, cg)
 chk("B12 caller gave no accounts: no held field (#662)", "held" not in r10, r10)
+
+# #702: only worker slices feed the estimate; one sample per peak value
+import pwd
+me = pwd.getpwuid(os.getuid())
+WS = cg + f"/user.slice/user-{me.pw_uid}.slice"   # this user = the worker
+MG = cg + "/user.slice/user-99999.slice"            # not a worker (manager)
+MB = 1048576
+def fake702(wpeak=452, mpeak=1934, wmax=str(600 * MB)):
+    fake()
+    for d, pk in ((WS, wpeak), (MG, mpeak)):
+        w(d + "/memory.events", "oom_kill 0\noom_group_kill 0\n")
+        w(d + "/memory.peak", f"{pk * MB}\n")
+    w(WS + "/memory.max", wmax + "\n"); w(MG + "/memory.max", "max\n")
+env7 = dict(env, state_path=T + "/s702.json", workers=[me.pw_name, "no-such-user-x"])
+st = lambda: json.load(open(env7["state_path"]))
+fake702()
+ra.shadow_tick(NOW, [], 3, env7, cg)
+chk("C1 manager slice peak 1934 ignored, worker 452 kept", st()["peaks"] == [452], st()["peaks"])
+for i in range(5):
+    ra.shadow_tick(NOW + 60 * (i + 1), [], 3, env7, cg)
+chk("C2 repeated ticks, same memory.peak: one sample", st()["peaks"] == [452], st()["peaks"])
+fake702(wpeak=500); ra.shadow_tick(NOW + 600, [], 3, env7, cg)
+chk("C3 a new peak value is a new sample", st()["peaks"] == [452, 500], st()["peaks"])
+ra.shadow_tick(NOW + 660, [], 3, dict(env7, workers=None), cg)
+chk("C4 no worker list: nothing recorded", st()["peaks"] == [452, 500], st()["peaks"])
+# cap at MemoryMax
+a, why = ra.admit({"avail_mb": 1000}, PSI, {}, [], NOW, cfg(p95_mb=1934, worker_max_mb=600))
+chk("C5 estimate capped at worker MemoryMax 600", a and "600" in why, why)
+a, why = ra.admit({"avail_mb": 1000}, PSI, {}, [], NOW, cfg(p95_mb=1934))
+chk("C6 no MemoryMax known: p95 rules (old behaviour)", not a, why)
+chk("C7 worker_max_mb reads 600, skips 'max' and unknown",
+    ra.worker_max_mb(cg, ra.worker_slices(env7["workers"]) | {"user-99999.slice"}) == 600)
+# poisoned pre-#702 state: 200 x 1934 -> reset; the gate allows with 0 running
+json.dump({"peaks": [1934] * 200}, open(env7["state_path"], "w"))
+fake702(); r = ra.shadow_tick(NOW + 9999, [], 3, env7, cg)
+chk("C8 old poisoned state dropped, worker peak kept", st()["peaks"] == [452], st()["peaks"])
+chk("C9 0 running, 1650 MB free: allow (old code: 1650 < 1934, hold)", r["allow"], r)
 print(f"passed {P}, failed {F}"); sys.exit(1 if F else 0)
 PY
