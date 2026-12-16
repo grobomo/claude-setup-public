@@ -1048,15 +1048,20 @@ class Board:
             got = self.read_copy(None)
         if got is not None:
             return got
-        full_t = int(time.time())
+        full_t, full_n = int(time.time()), None
         items = self.delta_items() if CARDS_TTL > 0 and not FULL else None
+        if items is not None and len(items) < self._full_n * SHORT_RATIO:
+            print(f"board: delta read has {len(items)} cards, last full read {self._full_n}: "
+                  "full re-read", file=sys.stderr)  # #824
+            items = None
         if items is None:
             items = self.items(rank=True)
             self.status_field()
         else:
-            full_t = self._full_t
+            full_t, full_n = self._full_t, self._full_n
         if CARDS_TTL > 0:
             d = {"v": CACHE_V, "status": self._status, "t": int(time.time()), "full": full_t,
+                 "n_full": len(items) if full_n is None else full_n,
                  "items": [dict(card_row(i), number=(i["content"] or {}).get("number"), iu=i.get("iu"))
                            for i in items]}
             try:
@@ -1139,6 +1144,7 @@ class Board:
                     i.update({k: o.get(k) for k in ("prio", "pin", "labels", "title")})
                 out.append(i)
             self._status, self._full_t = status, d["full"]
+            self._full_n = d.get("n_full") or len(d["items"])  # #824
             self.delta_stats = (len(light), len(stale))
             return out
         except (OSError, ValueError, KeyError, TypeError, AttributeError, SystemExit):
@@ -1164,6 +1170,7 @@ class Board:
         print(json.dumps([card_row(i) for i in self.cached_items() if i["content"]]))
 
 
+SHORT_RATIO = 0.8  # #824: a delta read under this share of the last full read is re-read in full
 CACHE_V = 2  # #751: {"v", "status", "items"}; #669's plain list is refetched
 
 

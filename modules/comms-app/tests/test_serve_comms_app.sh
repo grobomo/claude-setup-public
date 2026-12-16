@@ -1127,7 +1127,7 @@ tail = r.split("named in this chat")[1]
 assert "#118:" in tail and "done118" in tail and "done8" in tail and "done7" not in tail, r
 print("ok")
 PY
-out=$(STATE_DIR=$T/r5/st SECRETARY_DB=$T/r5/st/secretary.db COMMS_REPO=o/r python3 -I "$T/r5/t.py" "$S" "$T/r5/st" 2>&1)
+out=$(STATE_DIR=$T/r5/st SECRETARY_DB=$T/r5/st/secretary.db COMMS_REPO=o/r python3 -I "$T/r5/t.py" "$S" "$T/r5/st" 2>&1 | grep -v "^comms-app: board list built")
 check "RC5 #N named in chat (question, last 3 turns) -> its comments in recent.md (#135)" '[ "$out" = ok ]'
 check "RC6 prompt: search the files first, never say not checked (#135)" 'grep -q "Grep all files here" "$S" && grep -q "Never say you have not checked" "$S" && grep -q "refresh_reception(text, sid)" "$S"'
 # RC7: each Claude's status line goes into recent.md (#270)
@@ -1152,7 +1152,7 @@ assert "beta: Editing x" in sec and "gamma: idle since " in sec, sec
 assert "old" not in sec, sec
 print("ok")
 PY
-out=$(STATE_DIR=$T/r7/st SECRETARY_DB=$T/r7/st/s.db COMMS_REPO=o/r python3 -I "$T/r7/t.py" "$S" "$T/r7/st" 2>&1)
+out=$(STATE_DIR=$T/r7/st SECRETARY_DB=$T/r7/st/s.db COMMS_REPO=o/r python3 -I "$T/r7/t.py" "$S" "$T/r7/st" 2>&1 | grep -v "^comms-app: board list built")
 check "RC7 recent.md: who is doing what, idle ones by time; prompt says so (#270)" '[ "$out" = ok ] && grep -q "what each Claude is doing now" "$S"'
 # RC3: a long chat hand-over keeps the NEWEST turns (#80: relay cut
 # the user's last message; secretary next shows 6000 chars only)

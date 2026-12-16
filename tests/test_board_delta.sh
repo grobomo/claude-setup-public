@@ -118,7 +118,7 @@ out=$($B list 2>/dev/null); c=$(calls)
 check "D7 delta query fails: full fetch, correct list" 'echo "$c" | grep -q full && echo "$out" | grep -q "^#6 "'
 
 # D8: the delta keeps the full-fetch time, so the age limit still counts
-world '{"cards": {"1": ["Verify","one","z","a"]}}'
+world '{"cards": {"1": ["Verify","one","z","a"], "6": ["Now","six","a","a"]}}'
 setcopy full 1000; stale; reset; $B list >/dev/null
 f=$(python3 -c "import json,time; print(int(time.time()-json.load(open('$T/state/cards-v2.json'))['full']))")
 check "D8 delta does not reset the full-fetch time" '[ "$f" -ge 1000 ] && [ "$f" -lt 1100 ]'
@@ -135,4 +135,21 @@ check "D10 list --time prints the three timings and saves nothing" 'echo "$out" 
 # D11: `board --full` alone prints usage (status 2), no IndexError
 reset; out=$($B --full 2>&1); rc=$?
 check "D11 board --full alone: usage, exit 2, no traceback" '[ "$rc" = 2 ] && ! echo "$out" | grep -q Traceback'
+# D12 (#824): a delta pass far shorter than the last full read (a
+# partial page) is not saved: a full re-read follows, and n_full resets
+world '{"cards": {"1": ["Now","one","a","a"], "2": ["Verify","two","a","a"], "3": ["Verify","three","a","a"]}}'
+$B list --full >/dev/null
+python3 - "$T/state/cards-v2.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["n_full"] = 20
+json.dump(d, open(sys.argv[1], "w"))
+PY
+stale; reset
+out=$($B list 2>/dev/null); c=$(calls)
+n=$(python3 -c "import json; print(json.load(open('$T/state/cards-v2.json'))['n_full'])")
+check "D12 delta far shorter than the last full read: full re-read" 'echo "$c" | grep -q full && echo "$out" | grep -c "^#" | grep -qx 4 && [ "$n" = 4 ]'
+# D13: a delta of normal size keeps n_full (here 4 cards, copy says 4)
+stale; reset
+out=$($B list 2>/dev/null); c=$(calls)
+check "D13 delta of normal size: no full read" 'echo "$c" | grep -q light && ! echo "$c" | grep -q full'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
