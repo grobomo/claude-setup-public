@@ -50,6 +50,7 @@ def n(rows, tag):
 
 board_prints(12, 40)
 rows, log = build()
+first_log = log
 check("C1 first build: all Verify, last 20 Done", n(rows, "Verify") == 12 and n(rows, "Done") == 20)
 check("C2 the build logs its column counts", "board list built" in log and "'Verify': 12" in log and "'Done': 40" in log)
 
@@ -57,6 +58,8 @@ board_prints(7, 11)  # the partial read of #824
 rows, log = build()
 check("C3 far shorter list: old cache kept (12 Verify, 20 Done)", n(rows, "Verify") == 12 and n(rows, "Done") == 20)
 check("C4 the log says the old one was kept", "kept the old one" in log)
+check("C4b the guard logs at warning level (<4>), a normal build does not",
+      log.startswith("<4>comms-app: WARNING") and "<4>" not in first_log)
 
 rows, log = build()  # the same short list again: it is real
 check("C5 a second short list in a row is accepted", n(rows, "Verify") == 7 and n(rows, "Done") == 11)

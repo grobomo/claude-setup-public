@@ -813,9 +813,12 @@ def other_columns():
                 except OSError:
                     old = ""
                 keep = keep_old_list(old, r.stdout)
-                print(f"comms-app: board list built: {column_counts(r.stdout.splitlines())}"
-                      f"{' (far shorter than the cache: kept the old one)' if keep else ''}",
-                      file=sys.stderr)
+                cc = column_counts(r.stdout.splitlines())
+                if keep:  # <4> = journald warning level
+                    print(f"<4>comms-app: WARNING board list built: {cc} "
+                          "(far shorter than the cache: kept the old one)", file=sys.stderr)
+                else:
+                    print(f"comms-app: board list built: {cc}", file=sys.stderr)
                 if not keep:
                     with open(cache + ".tmp", "w", encoding="utf-8") as f:
                         f.write(r.stdout)
@@ -4179,6 +4182,9 @@ $("showdone").onchange=dbox;$("searchdone").onchange=dbox;
 $("refresh").onclick=function(){load(1)};
 $("sclr").onclick=function(){$("sq").value="";filter();$("sq").focus()};
 $("sq").oninput=filter;// #209: the switch flips and saves
+// #824/#821: the browser restores old text in #sq (form restore, back/forward cache) and filter() then hid most cards: clear it on load and on pageshow.
+function clearsq(){if($("sq").value){$("sq").value="";filter()}}
+clearsq();window.addEventListener("pageshow",function(e){if(e.persisted)clearsq()});
 // #234: recents, kept on the server (same on every device). The
 // clock button swaps the list for issues opened here or named in
 // chat, newest first: 10 a page, the next 10 when the end comes
