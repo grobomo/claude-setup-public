@@ -1,4 +1,6 @@
 #!/bin/bash
+# Test bodies are single-quoted on purpose and run via eval in t(), so $rc, $sum and $T expand there; shellcheck cannot see that use.
+# shellcheck disable=SC2016,SC2034
 # Tests ../pin-browser-tar.sh (#874) with fake paths (PIN_TEST=1); runs as
 # any user: the tar is owned by the current user, "wrong owner" = another name.
 S=$(cd "$(dirname "$0")/.." && pwd)/pin-browser-tar.sh
