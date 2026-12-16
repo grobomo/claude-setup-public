@@ -1078,7 +1078,11 @@ reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
 cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0"')"
 : >"$T/log"; p0 9; two
 chk "Z19 P0 without worker-ok: nobody stopped or moved" '[[ $LOG != *"stop "* && $LOG != *"move "* ]]'
-chk "Z20 pending: other cards still routed" '[[ $LOG == *"start claude3 7"* ]]'
+chk "Z20 pending: the P0 card without worker-ok is routed too (#860)" '[[ $LOG == *"start claude3 9"* ]]'
+# a P0 card with the manager label is still held (#860)
+reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
+cards "$(card 5 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 '"P0","manager"')"; : >"$T/log"; p0 9; two
+chk "Z20b P0 card with manager label: held, others routed" '[[ $LOG != *"start claude3 9"* && $LOG == *"start claude3 7"* ]]'
 chk "Z21 pending: one line per tick" '[ "$(grep -c "P0 #9 waits for worker-ok" <<<"$OUT")" = 1 ]'
 chk "Z22 pending: marker + one secretary item" '[ -f "$PP" ] && [ "$(grep -c "add-local p0 P0 #9 needs a plan + worker-ok" "$SL")" = 1 ]'
 two
