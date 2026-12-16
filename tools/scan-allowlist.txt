@@ -37,3 +37,6 @@ weblog.west-wind.com
 224.0.1.1
 # URL with user:pass@ the guard must refuse (fake host)
 p@pub.test
+# third-party issue citations (public projects, cited as sources):
+github.com/orgs/community/discussions/9288
+github.com/JuliusBrussee/caveman/issues/418

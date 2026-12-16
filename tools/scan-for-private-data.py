@@ -12,6 +12,11 @@ Finds (plan: wiki/plans/pii-scan-ci.md):
   real IPs ...), one per line, case-insensitive, whole words. From env PII_DENYLIST
   (CI secret) or ~/.config/claude-setup/pii-denylist.txt. Never in the repo.
 
+- full GitHub issue / PR URLs in docs (*.md, wiki/, docs/) whose owner is
+  not a placeholder (USER, OWNER, example ...): write #N instead. Needs no
+  deny-list, so it fails locally too, not only in CI (#691). A reviewed
+  third-party citation goes in the allow-list as the full URL.
+
 Output never contains a found value: file, line, kind and a masked hint,
 so CI logs do not leak what they catch.
 Allow-list: ROOT/tools/scan-allowlist.txt, one literal per line, for
@@ -76,7 +81,16 @@ def mask(s):
 USES_OWNER = re.compile(r"(\buses:\s*[\"']?)[A-Za-z0-9-]+/")
 
 
-def scan_line(line, deny, allow):
+# github.com/OWNER/REPO/issues/N (or pull, discussions). Placeholders are fine.
+ISSUE_URL = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/[A-Za-z0-9_.-]+/(?:issues|pull|discussions)/\d+")
+URL_OWNER_OK = re.compile(r"^(?:USER|OWNER|YOU|YOUR[-_A-Z]*|example[A-Za-z0-9_.-]*)$", re.I)
+
+
+def is_doc(rel):
+    return rel.endswith(".md") or rel.split(os.sep)[0] in ("wiki", "docs")
+
+
+def scan_line(line, deny, allow, doc=False):
     found = []
     dline = USES_OWNER.sub(r"\1OWNER/", line)
     for n, rx in enumerate(deny, 1):
@@ -85,6 +99,10 @@ def scan_line(line, deny, allow):
     for kind, rx in SECRETS:
         for m in rx.finditer(line):
             found.append((kind, mask(m.group(0))))
+    if doc:
+        for m in ISSUE_URL.finditer(line):
+            if not URL_OWNER_OK.match(m.group(1)) and m.group(0) not in allow:
+                found.append(("full issue URL", "use #N, not a full issue URL"))
     for m in EMAIL.finditer(line):
         e = m.group(0)
         if not EMAIL_OK.search(e) and e not in allow:
@@ -143,8 +161,9 @@ def main(argv):
         for kind, hint in scan_line(rel, deny, allow):  # names leak too
             print(f"{rel}: path: {kind}: {hint}")
             hits += 1
+        doc = is_doc(rel)
         for i, line in enumerate(lines, 1):
-            for kind, hint in scan_line(line, deny, allow):
+            for kind, hint in scan_line(line, deny, allow, doc):
                 print(f"{rel}:{i}: {kind}: {hint}")
                 hits += 1
     print(f"scan: {hits} finding(s), deny-list entries: {len(deny)}")
