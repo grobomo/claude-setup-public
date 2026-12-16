@@ -69,9 +69,9 @@ python3 -I "$V" "$ROOT/wiki/queue/deploy-requests.json" > /dev/null 2>&1 &&
     ok || bad "wiki/queue/deploy-requests.json invalid"
 # #651: the tar deploy (#624) is queued: remote_workers tag, real
 # apply, card 651, no limit (the role skips hosts with no workers).
-# #827 and #814 add entries: three in total.
+# #827, #814 and #880 add entries: four in total.
 python3 -I "$V" "$ROOT/wiki/queue/deploy-requests.json" 2>/dev/null |
-    grep -qx 'deploy=\[{"tags":"remote_workers","limit":"","apply":true},{"tags":"remote_workers","limit":"","apply":true},{"tags":"remote_workers","limit":"","apply":true}\]' &&
+    grep -qxF 'deploy=[{"tags":"remote_workers","limit":"","apply":true},{"tags":"remote_workers","limit":"","apply":true},{"tags":"remote_workers","limit":"","apply":true},{"tags":"remote_workers","limit":"","apply":true}]' &&
     ok || bad "queue file lacks the #651 remote_workers deploy"
 grep -q '"card": 651' "$ROOT/wiki/queue/deploy-requests.json" &&
     ok || bad "queue file lacks card 651"
