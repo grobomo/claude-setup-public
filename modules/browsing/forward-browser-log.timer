@@ -1,0 +1,9 @@
+[Unit]
+Description=Copy the browser action log to the host, every minute (#892)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target

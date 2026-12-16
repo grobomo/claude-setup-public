@@ -7,7 +7,7 @@ Ask (user, #187): a separate board for online browsing, where Claude can use sit
 - Chromium 158 is in EPEL (`dnf list --available chromium chromium-headless`). Playwright is not packaged for EL10.
 - Candidates seen on GitHub (not vetted yet): browserless, OpenBrowser, auto-browser.
 
-Status: building: "Browsing" board and log forwarding to the host left (modules/browsing/README.md lists both as open). Container, control script, login view and kill switch built 2026-12-12/13 (decisions 0044, 0045).
+Status: building: "Browsing" board left (modules/browsing/README.md lists it as open). Log forwarding to the host built (#892). Container, control script, login view and kill switch built 2026-12-12/13 (decisions 0044, 0045).
 
 ## Design
 1. One rootless Podman container, its own user, no host mounts except one profile volume.

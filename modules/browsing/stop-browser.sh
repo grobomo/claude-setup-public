@@ -7,6 +7,10 @@ N=${BROWSER_NAME:-claude-browser}
 S=${BROWSER_STATE:-$HOME/.local/state/claude-setup/browser}
 mkdir -p "$S" && chmod 700 "$S"
 date -u +%FT%TZ > "$S/locked"
+# Copy the action log to the host first (#892), while the container
+# still exists. Never blocks the kill switch.
+D=$(cd "$(dirname "$0")" && pwd)
+timeout 10 sh "$D/forward-browser-log.sh" >&2 || :
 podman stop -t 5 "$N" >/dev/null 2>&1 || :
 # A stopped container still pins its image (#750): remove it.
 podman rm -f "$N" >/dev/null 2>&1 || :
