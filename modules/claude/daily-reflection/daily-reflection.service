@@ -5,6 +5,8 @@ Description=Daily reflection: facts, patterns, proposals, post (claude-setup #20
 Type=oneshot
 # REFLECTION_REPO=OWNER/NAME, REFLECTION_ISSUE=OWNER/NAME#N
 # (user-specific, not in the repo; written by the installer):
+# PUBLIC_REPO (worker PRs, #730) comes from board.env; "-": optional.
+EnvironmentFile=-%h/.config/claude-setup/board.env
 EnvironmentFile=%h/.config/claude-setup/daily-reflection.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=M=%h/claude-setup/modules/claude/daily-reflection
