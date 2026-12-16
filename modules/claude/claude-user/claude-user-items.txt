@@ -1,0 +1,17 @@
+# Claude's working files, relative to a home folder (#807).
+# ONE list for two scripts:
+#   copy-claude-files-to-user.sh   copies them admin -> Claude
+#   remove-admin-claude-copies.sh  removes the admin's copies later
+# One path per line: letters, digits, . _ - and /; no "..".
+claude-setup
+claude-setup-private
+.local/state/claude-setup
+.claude
+.config/claude-setup
+.config/gh
+.config/systemd/user
+.local/bin/gh
+.local/bin/claude-native
+.local/share/claude
+.ssh/id_ed25519_vps2
+.ssh/id_ed25519_vps2.pub
