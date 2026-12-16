@@ -156,7 +156,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0060 Copy only sshd Accepted lines for the login alert (#370)](decisions/0060-sshd-accepted-copy.md) -- proposed
 - [0062 Install remote workers with a vps-builder role (#319)](decisions/0062-remote-workers-role.md) -- accepted
 - [0063 Pending approval status, one approval for many (#459)](decisions/0063-pending-approval-status.md) -- accepted
-- [0066 One gated job for the deploy batch (#453)](decisions/0066-one-gated-job-for-the-deploy-batch.md) -- proposed
+- [0066 One gated job for the deploy batch (#453)](decisions/0066-one-gated-job-for-the-deploy-batch.md)
 - [0068 Manager merges protected-path PRs; gate is gsu (#450)](decisions/0068-manager-merges-protected-prs.md) -- accepted
 - [0069 "Needs decision" is the manager's; "Needs approval" the user's (#559)](decisions/0069-needs-decision-vs-needs-approval.md) -- accepted
 - [0070: Accept reflection proposals #579, #580](decisions/0070-accept-reflection-579-580.md)
@@ -171,7 +171,8 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0078: Playwright WebKit repro deferred (#741)](decisions/0078-webkit-repro-deferred.md)
 - [0079: stop sudo's syslog copy for workers (#753)](decisions/0079-sudo-no-syslog-for-workers.md)
 - [0080: sudo I/O logs kept 90 days, then deleted (#754)](decisions/0080-sudo-io-log-retention.md) -- proposed
-- [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md) -- proposed
+- [0081: the merge step flips "manager accepts on merge" records (#765)](decisions/0081-flip-decisions-on-merge.md)
+- [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
 - [0061 Run only the test-modules jobs a change needs (#256)](decisions/0061-per-job-ci-path-filters.md) -- accepted

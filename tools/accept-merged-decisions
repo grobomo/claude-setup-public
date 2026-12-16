@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""accept-merged-decisions: flip "manager accepts on merge" decision
+records to accepted once their PR is merged (#765).
+
+  accept-merged-decisions PR [-R OWNER/REPO]
+  accept-merged-decisions --local FILE...
+  accept-merged-decisions --check [DIR]
+
+A record is ELIGIBLE when its Status paragraph (the "Status:" line and
+the lines after it up to a blank line) starts "Status: proposed" and
+says "manager accepts on merge" (spaces and line breaks ignored).
+The flip changes only the start of that paragraph:
+  Status: proposed 2026-12-14 (claude2, ...; manager accepts on merge)
+  Status: accepted DATE (manager, on merge of PR N); was proposed
+  2026-12-14 (claude2, ...; manager accepts on merge)
+Records waiting on the user never say "manager accepts on merge", so
+they are never touched.
+
+PR mode (run by route-merge-green-prs and hand-merge-pr right after a
+merge): every wiki/decisions/*.md the PR ADDED that is eligible on main
+gets one commit on main through the GitHub contents API (gh api PUT
+with the file's sha, so a newer change makes it fail, never overwrite).
+DATE = today. -R default: the repo of the current directory.
+--local: flip FILEs in the working tree (backfill). N and DATE come from
+the commit on HEAD that added the file (squash subject "... (#N)").
+--check: list eligible records in DIR (default wiki/decisions of this
+tree). On main every record is merged, so any hit is a missed flip.
+Exit: 0 ok (nothing to do counts), 1 check found records or a flip
+failed, 2 usage.
+Env: GH (gh), ACCEPT_DATE (YYYY-MM-DD, tests).
+"""
+import base64
+import glob
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(HERE)
+PHRASE = "manager accepts on merge"
+
+
+def status_span(text):
+    """(start, end) offsets of the Status paragraph, or None."""
+    m = re.search(r"^Status:.*?(?=\n[ \t]*\n|\Z)", text, re.M | re.S)
+    return (m.start(), m.end()) if m else None
+
+
+def eligible(text):
+    span = status_span(text)
+    if not span:
+        return False
+    para = " ".join(text[span[0]:span[1]].split())
+    return para.startswith("Status: proposed") and PHRASE in para
+
+
+def flip(text, pr, date):
+    """text with the Status line flipped, or None if not eligible."""
+    if not eligible(text):
+        return None
+    start = status_span(text)[0]
+    old = "Status: proposed"
+    new = f"Status: accepted {date} (manager, on merge of PR {pr}); was proposed"
+    return text[:start] + new + text[start + len(old):]
+
+
+def today():
+    return os.environ.get("ACCEPT_DATE") or time.strftime("%Y-%m-%d")
+
+
+def run(cmd, *args, stdin=None):
+    try:
+        r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                           input=stdin, capture_output=True, text=True,
+                           timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+    return r.returncode, r.stdout if r.returncode == 0 else r.stdout + r.stderr
+
+
+def pr_mode(pr, repo):
+    gh = os.environ.get("GH") or "gh"
+    rc, out = run(gh, "api", "--paginate", f"repos/{repo}/pulls/{pr}/files",
+                  "--jq", '.[] | select(.status == "added") | .filename')
+    if rc:
+        print(f"accept: cannot list files of PR {pr}: {out.strip()[:200]}")
+        return 1
+    paths = [p for p in out.split() if re.fullmatch(r"wiki/decisions/\d{4}-[^/]*\.md", p)]
+    bad = 0
+    for path in paths:
+        rc, out = run(gh, "api", f"repos/{repo}/contents/{path}?ref=main")
+        try:
+            meta = json.loads(out) if rc == 0 else {}
+            text = base64.b64decode(meta.get("content", "")).decode("utf-8")
+        except (ValueError, TypeError):
+            meta, text = {}, ""
+        if not meta.get("sha"):
+            print(f"accept: cannot read {path} on main (rc {rc})")
+            bad = 1
+            continue
+        new = flip(text, pr, today())
+        if new is None:
+            print(f"accept: {path}: not 'proposed ... {PHRASE}', left alone")
+            continue
+        num = os.path.basename(path)[:4]
+        body = json.dumps({
+            "message": f"Decision {num}: accepted on merge of PR {pr} (#765)",
+            "content": base64.b64encode(new.encode("utf-8")).decode("ascii"),
+            "sha": meta["sha"], "branch": "main"})
+        rc, out = run(gh, "api", "-X", "PUT", f"repos/{repo}/contents/{path}",
+                      "--input", "-", stdin=body)
+        if rc:
+            print(f"accept: {path}: commit failed (rc {rc}): {out.strip()[:200]}")
+            bad = 1
+        else:
+            print(f"accept: {path}: accepted on merge of PR {pr}")
+    if not paths:
+        print(f"accept: PR {pr} added no decision record")
+    return bad
+
+
+def added_by(path):
+    """(pr, date) of the commit on HEAD that added path, or None."""
+    r = subprocess.run(["git", "log", "--diff-filter=A", "--format=%cs %s",
+                        "--", os.path.abspath(path)], capture_output=True,
+                       text=True, cwd=os.path.dirname(os.path.abspath(path)))
+    line = r.stdout.strip().splitlines()[-1:] if r.returncode == 0 else []
+    m = re.match(r"(\d{4}-\d\d-\d\d) .*\(#(\d+)\)\s*$", line[0]) if line else None
+    return (m.group(2), m.group(1)) if m else None
+
+
+def local_mode(files):
+    bad = 0
+    for path in files:
+        try:
+            text = open(path, encoding="utf-8").read()
+        except OSError as e:
+            print(f"accept: {path}: {e}")
+            bad = 1
+            continue
+        if not eligible(text):
+            print(f"accept: {path}: not eligible, left alone")
+            continue
+        found = added_by(path)
+        if not found:
+            print(f"accept: {path}: no merged '(#N)' commit adds it, left alone")
+            bad = 1
+            continue
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(flip(text, *found))
+        print(f"accept: {path}: accepted {found[1]}, PR {found[0]}")
+    return bad
+
+
+def check_mode(folder):
+    hits = []
+    for path in sorted(glob.glob(os.path.join(folder, "[0-9]*.md"))):
+        try:
+            if eligible(open(path, encoding="utf-8").read()):
+                hits.append(os.path.basename(path)[:4])
+        except OSError:
+            pass
+    if hits:
+        print(f"merged decision(s) still proposed: {', '.join(hits)}; run"
+              f" tools/accept-merged-decisions --local on them (#765)")
+        return 1
+    print("no merged 'manager accepts on merge' record left proposed")
+    return 0
+
+
+def main(a):
+    if a[:1] == ["--check"] and len(a) <= 2:
+        return check_mode(a[1] if len(a) == 2 else os.path.join(ROOT, "wiki", "decisions"))
+    if a[:1] == ["--local"] and len(a) > 1:
+        return local_mode(a[1:])
+    if len(a) in (1, 3) and a[0].isdigit() and (len(a) == 1 or a[1] == "-R"):
+        return pr_mode(a[0], a[2] if len(a) == 3 else "{owner}/{repo}")
+    print(__doc__.split("\n\n")[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

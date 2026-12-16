@@ -1,6 +1,6 @@
 # 0067 App-pages check: browser and page target (#534)
 
-Status: proposed 2026-12-15 (claude2, card #534; manager accepts on merge). Part of #224.
+Status: accepted 2026-12-15 (manager, on merge of PR 344); was proposed 2026-12-15 (claude2, card #534; manager accepts on merge). Part of #224.
 
 ## Context
 The `app-pages` health check (#528) screenshots each todo app page and asks Haiku if any page looks broken. It is built and off (`checks.conf` line commented). Two of its three blockers are decided here; the third (per-check timeout) is #532.

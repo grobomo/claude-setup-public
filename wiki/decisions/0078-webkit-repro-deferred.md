@@ -1,6 +1,6 @@
 # 0078 Playwright WebKit for iPhone repro: deferred (#741)
 
-Status: proposed 2026-12-16 (claude3, card #741; manager accepts on merge).
+Status: accepted 2026-12-16 (manager, on merge of PR 520); was proposed 2026-12-16 (claude3, card #741; manager accepts on merge).
 
 ## Context
 Card #741 (chat popup empty on iPhone) asks to reproduce in WebKit at iPhone size with before/after screenshots. Playwright (Python) is already vetted (0034), but its WebKit build is a separate browser download from Microsoft's CDN, not covered by 0034's pinned wheel hashes.

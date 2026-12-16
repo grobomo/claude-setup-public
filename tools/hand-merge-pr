@@ -9,14 +9,16 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
 1. the guard's checks (same code): "Manager: OK" review on the head
    commit, no newer send-back comment; fail closed. Not protected: ok too.
 2. gh pr merge --squash --delete-branch --match-head-commit HEAD.
-3. card = the leading #N of the PR title, then
+3. tools/accept-merged-decisions N (#765): decision records the PR
+   added with "manager accepts on merge" become accepted on main.
+4. card = the leading #N of the PR title, then
    board verify N --test FILE (the PR body's "How to test" section;
    none: --no-test and a secretary note).
    Title with "(part of #N)": no verify; only a note on card N, which
    stays open.
 Exit: 0 merged (and verified), 1 refused (check said no), 2 merge or
 board step failed, 4 usage.
-Env: GH (gh), BOARD, SECRETARY (tools beside this file).
+Env: GH (gh), BOARD, SECRETARY, ACCEPT_CMD (tools beside this file).
 """
 import importlib.machinery
 import importlib.util
@@ -108,6 +110,14 @@ def main(argv):
         print(f"merge failed (rc {rc}): {out.strip()[:200]}", file=sys.stderr)
         return 2
     print(f"merged PR {n}")
+    acc = env("ACCEPT_CMD", os.path.join(HERE, "accept-merged-decisions"))
+    arc, aout = run(acc, n)
+    for line in aout.splitlines():
+        if "accepted on merge" in line or "failed" in line or "cannot" in line:
+            print(line)
+    if arc:
+        print(f"decision accept step failed (rc {arc}); fix by hand:"
+              f" tools/accept-merged-decisions --local FILE", file=sys.stderr)
     if part:
         run(sec, "say", "--no-ask", board_ref(part),
             f"PR {n} (#{card}) merged by hand: part of this card, which "

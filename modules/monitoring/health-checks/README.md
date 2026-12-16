@@ -22,6 +22,9 @@ The check `app-port` (every 5m, `checks/check-app-port.sh`) asks the todo app fo
 ## RCA after every fix (#523)
 Each auto-fix run (fixed or not) gets an id `CHECK-YYYYMMDD-HHMM` (UTC), saved in `health.json` under the check (`fix_ids`), and queues a secretary item "write RCA for auto-fix ID" (`tools/secretary add-local alert`; tests use `HEALTH_QUEUE_CMD`). Claude writes `wiki/rca/NNNN-*.md` with the line `Auto-fix: ID` (template: [wiki/rca/README.md](../../../wiki/rca/README.md)). The check `rca-missing` (every 1h, `checks/check-rca-missing.py`) fails, and opens a card, when an id is over 24 h old and no page has that line. Ids are kept 30 days.
 
+## Decisions left proposed (#765)
+The check `decisions-accepted` (every 24h, `checks/check-decisions-accepted.sh`) fails when a record in `wiki/decisions` still says "Status: proposed" and "manager accepts on merge". The live tree is main, so such a record is merged and the post-merge flip (`tools/accept-merged-decisions`, decision 0081) missed it. Fix: `tools/accept-merged-decisions --local FILE` in a PR. Test: `tests/test_accept_merged_decisions.sh`.
+
 ## Files
 - `checks.conf`: the manifest (format in its header and in the runner's docstring).
 - `checks/`: the check scripts. Exit 0 = ok; the first output line is the reason shown in the card.

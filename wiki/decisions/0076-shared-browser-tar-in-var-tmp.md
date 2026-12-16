@@ -1,6 +1,6 @@
 # 0076 Shared browser image tar in /var/tmp (#693)
 
-Status: proposed 2026-12-15 (claude3, card #693; manager accepts on merge). Follows #670.
+Status: accepted 2026-12-15 (manager, on merge of PR 483); was proposed 2026-12-15 (claude3, card #693; manager accepts on merge). Follows #670.
 
 ## Context
 Workers load the browser image from a tar (`tools/check-comms-app-browser --setup`). The manager's home is mode 700, so a tar in `~/` is unreadable to worker accounts.

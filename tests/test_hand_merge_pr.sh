@@ -55,11 +55,13 @@ esac
 GH
 printf '#!/bin/sh\necho "$*" >>"%s/board.log"\ncat "$4" >>"%s/steps.log" 2>/dev/null\nexit 0\n' "$T" "$T" >"$T/bin/board"
 printf '#!/bin/sh\necho "$*" >>"%s/sec.log"\n' "$T" >"$T/bin/secretary"
+printf '#!/bin/sh\necho "accept $*" >>"%s/acc.log"\n' "$T" >"$T/bin/accept"
 chmod +x "$T/bin/"*
 fail=0
 t() { # name, expected rc, PR, [checks...]
-  rm -f "$T/gh.log" "$T/board.log" "$T/sec.log" "$T/steps.log"
+  rm -f "$T/gh.log" "$T/board.log" "$T/sec.log" "$T/steps.log" "$T/acc.log"
   out=$(REPO=o/board PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
+    ACCEPT_CMD="$T/bin/accept" \
     python3 -I "$T/tools/hand-merge-pr" "$3" 2>&1); rc=$?
   if [ "$rc" = "$2" ]; then echo "ok   $1 (rc $rc)"
   else echo "FAIL $1: want rc $2 got $rc :: $out"; fail=1; fi
@@ -76,7 +78,9 @@ t "protected+OK merges" 0 1
 has "squash, delete branch, match head" gh.log "pr merge 1 --squash --delete-branch --match-head-commit 1111"
 has "verify card 10 with steps" board.log "verify 10 --test"
 has "steps are the How to test text" steps.log "1. Look."
+has "#765 merged: decisions accepted" acc.log "^accept 1$"
 t "no OK review" 1 2
+lacks "#765 not merged: no accept" acc.log "accept"
 lacks "no merge without OK" gh.log "pr merge"
 lacks "no verify without OK" board.log "verify"
 t "part of" 0 3
@@ -88,6 +92,7 @@ has "no steps -> --no-test" board.log "verify 10 --no-test"
 has "no steps -> alert" sec.log "add-local alert"
 t "merge fails" 2 5
 lacks "merge failed: no verify" board.log "verify"
+lacks "#765 merge failed: no accept" acc.log "accept"
 t "sent back after OK" 1 6
 lacks "send-back: no merge" gh.log "pr merge"
 t "closed PR" 1 7
