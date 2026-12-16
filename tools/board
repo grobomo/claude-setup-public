@@ -61,6 +61,15 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     posts WHY (secretary say), adds the
                                     blocked label, tags its snapshot line
                                     {blocked} so the Stop hook skips it now
+  board archive-done [--days N] [--dry-run]
+                                    #802: archive Done cards whose issue is
+                                    closed, last updated > N days ago (2);
+                                    prints the count. Never deletes. The
+                                    default card read skips archived cards
+                                    (cold read 12-19 s -> short); `move`,
+                                    `answered`, `adopt` look in the archive
+                                    too (restore it). Daily timer:
+                                    archive-done-cards.timer
   board list [STATUS ...]           list cards, e.g. board list Queued Now
                                     #751: reads the cards-json shared copy
   board cards-json                  #669: shared copy, reused CARDS_TTL (30 s,
@@ -475,15 +484,18 @@ class Board:
             die(f"project {self.c['PROJECT']} not found for {owner}")
         return proj
 
-    def items(self, rank=False):
+    def items(self, rank=False, archived=False):
         """All cards as {id, status, title, content: {number}}, 100 per query.
         rank (#145): also "prio" (Priority field, then P label, else 3)
-        and "pin" (label "pinned"), for list order."""
+        and "pin" (label "pinned"), for list order.
+        archived (#802): also the archived cards (the default skips them,
+        so the read stays short); each has "archived" True/False."""
         out, after = [], None
         while True:
             page = self.project_query(
-                "items(first:100" + (",after:$a" if after else "") + "){pageInfo{hasNextPage endCursor}"
-                " nodes{id updatedAt content{...on Issue{number title state" + (RANK_Q if rank else "") + "}"
+                "items(first:100" + (",after:$a" if after else "")
+                + (",archivedStates:[ARCHIVED,NOT_ARCHIVED]" if archived else "") + "){pageInfo{hasNextPage endCursor}"
+                " nodes{id updatedAt" + (" isArchived" if archived else "") + " content{...on Issue{number title state" + (RANK_Q if rank else "") + "}"
                 " ...on DraftIssue{title}}"
                 ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
                 + (' agent:fieldValueByName(name:"Agent"){...on ProjectV2ItemFieldSingleSelectValue{name}}' if rank else "") + '}}',
@@ -494,6 +506,7 @@ class Board:
                             "raw": (i.get("fieldValueByName") or {}).get("name"),
                             "status": norm_status((i.get("fieldValueByName") or {}).get("name")),
                             "state": c.get("state"),  # OPEN / CLOSED (issues only)
+                            "archived": bool(i.get("isArchived")),
                             "content": {"number": c.get("number")} if c.get("number") else {}})
                 if rank:
                     out[-1].update(rank_of(c), labels=labels_of(c),
@@ -501,6 +514,57 @@ class Board:
             if not page["pageInfo"]["hasNextPage"]:
                 return out
             after = page["pageInfo"]["endCursor"]
+
+    def find(self, number, rank=False, unarchive=True):
+        """#802: the card of issue #N. Archived cards are not in items(),
+        so look there only when it is missing; unarchive it (it is wanted
+        again) unless unarchive is False. None: not on the board."""
+        want = str(number)
+        for arch in (False, True):
+            it = next((i for i in self.items(rank=rank, archived=arch)
+                       if str(i.get("content", {}).get("number")) == want), None)
+            if it is None:
+                continue
+            if it["archived"] and unarchive:
+                self.archive_mutation("unarchive", it["id"])
+                print(f"board: #{number} was archived: restored", file=sys.stderr)
+            return it
+        return None
+
+    def archive_mutation(self, verb, item_id):
+        """archiveProjectV2Item / unarchiveProjectV2Item. Returns True if ok."""
+        q = ("mutation($p:ID!,$i:ID!){%sProjectV2Item(input:{projectId:$p,itemId:$i})"
+             "{item{id}}}" % verb)
+        try:
+            gh("api", "graphql", "-f", "query=" + q, "-f", "p=" + self.status_field()[0],
+               "-f", "i=" + item_id)
+            return True
+        except SystemExit:
+            return False
+
+    def archive_done(self, days=2, dry=False, now=None):
+        """#802: archive the Done cards whose issue is CLOSED and whose card
+        was last updated more than DAYS days ago. Archived cards keep their
+        fields and are not deleted (restore: board move N STATUS, or
+        unarchiveProjectV2Item); the default read skips them, which
+        keeps `cards-json` short. dry: list only. Returns the exit code."""
+        import datetime
+        now = now or datetime.datetime.now(datetime.timezone.utc)
+        cut = (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        old = [i for i in self.items() if i.get("status") == "Done"
+               and i.get("state") == "CLOSED" and i.get("updated") and i["updated"] < cut]
+        old.sort(key=lambda i: i["content"].get("number") or 0)
+        bad = 0
+        for i in old:
+            n = i["content"].get("number")
+            if dry:
+                print(f"#{n} would archive: {i.get('title')}")
+            elif not self.archive_mutation("archive", i["id"]):
+                bad += 1
+                print(f"#{n}: archive failed", file=sys.stderr)
+        print(f"{'would archive' if dry else 'archived'} {len(old) - bad} Done cards"
+              f" older than {days} days" + (f" ({bad} failed)" if bad else ""))
+        return 1 if bad else 0
 
     def set_status(self, item_id, name):
         pid, fid, _ = self.status_field()
@@ -578,7 +642,7 @@ class Board:
 
     def adopt(self, number):
         """Put an existing issue on the board (Queued) unless it is there."""
-        if any(str(i.get("content", {}).get("number")) == str(number) for i in self.items()):
+        if self.find(number, unarchive=False):  # #802: archived counts
             print(f"#{number} already on the board")
             return
         url = f"https://github.com/{self.c['REPO']}/issues/{number}"
@@ -591,7 +655,7 @@ class Board:
         """The user commented on #N: the card goes to Queued (Claude's turn;
         #87: Now only holds the card being worked on), from any column except
         Now, Queued and Done."""
-        it = next((i for i in self.items() if str(i.get("content", {}).get("number")) == str(number)), None)
+        it = self.find(number)  # #802: an archived card comes back
         if it is None or it.get("status") in ("Now", QUEUED, "Done"):
             print(f"#{number} unchanged")
             return
@@ -681,7 +745,7 @@ class Board:
                 f'tools/doing "#{number} phrase" (runs board sync-now)')
         prior_drop(number)  # #132: an explicit move wins
         # #423: rank=True fetches labels + Agent: the snapshot keeps the tags
-        it = next((i for i in self.items(rank=True) if str(i.get("content", {}).get("number")) == str(number)), None)
+        it = self.find(number, rank=True)  # #802: an archived card comes back
         if it is None:
             die(f"#{number} is not on the board")
         if name == "Done" and it.get("state") == "OPEN" and not user_asked \
@@ -1547,6 +1611,13 @@ def main(a):
         b.verify(a[1].lstrip("#"), note, steps, no_test)
     elif cmd == "block" and len(a) == 3 and a[1].lstrip("#").isdigit():
         b.block(a[1].lstrip("#"), a[2])
+    elif cmd == "archive-done":
+        rest, days = a[1:], 2
+        if rest[:1] == ["--days"] and len(rest) > 1 and rest[1].isdigit():
+            days, rest = int(rest[1]), rest[2:]
+        if rest not in ([], ["--dry-run"]):
+            die("usage: board archive-done [--days N] [--dry-run]", 2)
+        return b.archive_done(days, dry=bool(rest))
     elif cmd == "list":
         b.list(a[1:])
     elif cmd == "cards-json" and len(a) == 1:
@@ -1556,7 +1627,7 @@ def main(a):
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-backfill|qa-note|qa-noted|list|cards-json|news|lint (board --help)", 2)
+        die("usage: board now|add|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-backfill|qa-note|qa-noted|archive-done|list|cards-json|news|lint (board --help)", 2)
     return 0
 
 

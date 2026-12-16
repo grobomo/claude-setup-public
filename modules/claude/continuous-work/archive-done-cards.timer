@@ -1,0 +1,11 @@
+# Daily: board archive-done (#802, decision 0085).
+[Unit]
+Description=Archive Done cards older than 2 days, daily
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1d
+AccuracySec=10min
+
+[Install]
+WantedBy=timers.target

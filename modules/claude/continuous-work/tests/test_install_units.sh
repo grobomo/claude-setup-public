@@ -25,12 +25,14 @@ check "7 timer enabled with --now" 'grep -q "enable --now office-watchdog.timer"
 check "2b weekly note units copied, wrapper path real, timer enabled" '[ -s "$U/weekly-process-note.service" ] && [ -s "$U/weekly-process-note.timer" ] && ! grep -q "%h/claude-setup" "$U/weekly-process-note.service" && [ -f "$(sed -n "s/^ExecStart=\/bin\/sh //p" "$U/weekly-process-note.service")" ] && grep -q "enable --now weekly-process-note.timer" "$T/sysctl.log"'
 check "2c task-line units copied, script path real, every 5 min, enabled (#545)" '[ -s "$U/task-line-writer.timer" ] && ! grep -q "%h/claude-setup" "$U/task-line-writer.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I //p" "$U/task-line-writer.service")" ] && grep -q "^OnUnitActiveSec=5min" "$U/task-line-writer.timer" && grep -q "enable --now task-line-writer.timer" "$T/sysctl.log"'
 check "2d needs-you sweep units copied, script path real, hourly, enabled (#575)" '[ -s "$U/sweep-needs-you.timer" ] && ! grep -q "%h/claude-setup" "$U/sweep-needs-you.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I //p" "$U/sweep-needs-you.service")" ] && grep -q "^OnUnitActiveSec=1h" "$U/sweep-needs-you.timer" && grep -q "enable --now sweep-needs-you.timer" "$T/sysctl.log"'
+check "2e archive-done units: tools/board path real, daily, enabled (#802)" '[ -s "$U/archive-done-cards.timer" ] && ! grep -q "%h/claude-setup" "$U/archive-done-cards.service" && grep -q "^ExecStart=/usr/bin/python3 -I .*/tools/board archive-done$" "$U/archive-done-cards.service" && [ -f "$(sed -n "s/^ExecStart=\/usr\/bin\/python3 -I \(.*\) archive-done$/\1/p" "$U/archive-done-cards.service")" ] && grep -q "^OnUnitActiveSec=1d" "$U/archive-done-cards.timer" && grep -q "enable --now archive-done-cards.timer" "$T/sysctl.log"'
 out=$(sh "$I" undo 2>&1); rc=$?
 check "8 undo exits 0" '[ $rc -eq 0 ]'
 check "9 undo removes watchdog units and disables the timer" '[ ! -e "$U/office-watchdog.service" ] && [ ! -e "$U/office-watchdog.timer" ] && grep "disable --now" "$T/sysctl.log" | grep -q office-watchdog.timer'
 check "9b undo disables the weekly note timer" 'grep "disable --now" "$T/sysctl.log" | grep -q weekly-process-note.timer'
 check "9c undo disables the task-line timer" 'grep "disable --now" "$T/sysctl.log" | grep -q task-line-writer.timer'
 check "9d undo disables the needs-you sweep timer" 'grep "disable --now" "$T/sysctl.log" | grep -q sweep-needs-you.timer'
+check "9e undo disables the archive-done timer" 'grep "disable --now" "$T/sysctl.log" | grep -q archive-done-cards.timer'
 check "10 undo removes the others too" '[ -z "$(ls "$U")" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

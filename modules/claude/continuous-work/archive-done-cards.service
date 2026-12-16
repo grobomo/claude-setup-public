@@ -1,0 +1,15 @@
+# Archive Done cards (issue closed, older than 2 days) so the
+# board read stays short (#802). Triggered by
+# archive-done-cards.timer. Changes only the project, never
+# deletes. Installed by install-continuous-work.sh.
+[Unit]
+Description=Board: archive old Done cards
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=GH=%h/.local/bin/gh
+ExecStart=/usr/bin/python3 -I %h/claude-setup/tools/board archive-done
+Nice=10
+MemoryMax=300M
+TimeoutStartSec=5min
