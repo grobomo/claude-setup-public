@@ -34,6 +34,8 @@ elif a[:2] == ["api", "graphql"]:
          "fieldValueByName": {"name": "Queued"}}]}}
     print(json.dumps({"data": {"viewer": {"projectV2": items}}}))
 elif a[:2] == ["issue", "view"]:
+    if os.environ.get("FAKE_STDOUT_LIMIT"):
+        print("card text: secondary rate limit"); sys.exit(1)
     print("OPEN")
 STUB
 chmod +x "$T/gh"
@@ -81,4 +83,13 @@ reset; FAKE_LIMIT=1 $B cards-json >/dev/null 2>&1; rc=$?
 check "GL14 board cards-json rides out one secondary-limit 403" '[ $rc = 0 ] && [ -s $T/sleeps ]'
 unset GH_LIMIT_DIR; out=$(GH=$T/gh python3 -I -c "import sys; sys.path.insert(0, '$ROOT/tools'); import gh_limit as g; print(g.ENABLED)")
 check "GL15 fake GH without GH_LIMIT_DIR: state off (tests never touch the real dir)" '[ "$out" = False ]'
+reset; out=$(FAKE_STDOUT_LIMIT=1 py)
+check "GL16 rc 1, stdout says secondary rate limit, stderr does not: no retry" '[ "$(cat $T/count)" = 1 ] && [ ! -e $T/sleeps ] && [ "${out%% *}" = 1 ]'
+reset; mkdir -p "$T/state"; export GH_LIMIT_DIR=$T/state
+for i in $(seq 1 400); do echo "$i	old	issue view" >> "$T/state/calls.tsv"; done
+sz=$(wc -c < "$T/state/calls.tsv"); first=$(tail -n1 "$T/state/calls.tsv")
+out=$(GH_LIMIT_MAX_LOG_BYTES=$((sz-10)) py); sz2=$(wc -c < "$T/state/calls.tsv")
+check "GL17 log over the cap: newest half kept, whole lines, newest line still there" '[ "$sz2" -lt $((sz*6/10)) ] && [ "$sz2" -gt $((sz*4/10)) ] && grep -qF "$first" $T/state/calls.tsv && ! grep -q "^1	old" $T/state/calls.tsv && ! ls $T/state/*.tmp >/dev/null 2>&1 && awk -F"\t" "NF!=3{exit 1}" $T/state/calls.tsv'
+reset; out=$(py); out=$(py)
+check "GL18 log under the cap is not trimmed" '[ "$(n $T/state/calls.tsv)" = 2 ]'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
