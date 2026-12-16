@@ -1108,13 +1108,15 @@ def shots(page, mode):
     page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)")
     page.wait_for_selector("#totop:not([hidden])"); snap("7-totop")
     # #266: on the list, 0.5in (48 CSS px) higher than the old
-    # 1.5em spot, label + arrow 2pt (8/3 px) bigger than before.
+    # 1.5em spot (#844: plus the floating Approve bar height --ah,
+    # when a deploy waits: #totop sits above the bar), label + arrow 2pt (8/3 px) bigger than before.
     # Baseline is the button's own font, not the body's: a button
     # gets the browser's default font size (13.33px in Chromium),
     # it does not inherit the 17px body font.
     g = page.evaluate("""(()=>{var b=document.querySelector('#totop'),
       f=parseFloat(getComputedStyle(b).fontSize);
-      return [innerHeight-b.getBoundingClientRect().bottom-1.5*f,
+      var ah=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ah'))||0;
+      return [innerHeight-b.getBoundingClientRect().bottom-1.5*f-ah,
       b.querySelector('svg').getBoundingClientRect().width/1.2-f,
       parseFloat(getComputedStyle(b.querySelector('span')).fontSize)-f]})()""")
     if abs(g[0] - 48) > 1 or abs(g[1] - 8 / 3) > .2 or abs(g[2] - 8 / 3) > .2:
@@ -1226,7 +1228,8 @@ def shots(page, mode):
         runs = [{"name": "deploy %d" % i, "url": "https://example.test/run/%d" % i}
                 for i in range(n)]
         page.route("**/api/approvals", lambda r, runs=runs: r.fulfill(json=runs))
-        page.evaluate("approve()"); page.wait_for_timeout(400)
+        # approve() is private to the app's IIFE: load() calls it
+        page.goto(base + "/"); page.wait_for_selector("#list li"); page.wait_for_timeout(400)
         page.evaluate("scrollTo(0,document.body.scrollHeight)"); page.wait_for_timeout(300)
         a = page.evaluate("""(() => {var A=document.querySelector('#approve').getBoundingClientRect(),
           bs=[...document.querySelectorAll('#approve button')].map(b=>b.getBoundingClientRect().height),
@@ -1243,7 +1246,7 @@ def shots(page, mode):
             fail("#844 approve bar with %d run(s): %r" % (n, a))
         page.unroute("**/api/approvals")
     page.route("**/api/approvals", lambda r: r.fulfill(json=[]))
-    page.evaluate("approve()"); page.wait_for_timeout(300)
+    page.goto(base + "/"); page.wait_for_selector("#list li"); page.wait_for_timeout(400)
     if page.evaluate("document.querySelector('#approve').offsetHeight") != 0 or \
        page.evaluate("document.body.classList.contains('hasap')"):
         fail("#844 empty approve bar must take no space")
