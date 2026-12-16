@@ -65,6 +65,13 @@ good; printf 'tests/t.sh\n' > "$T/files"; printf 'Mutation: broke it.\nLesson/so
 echo "$out" | grep -q 'lesson FAIL' && echo "$out" | grep -q 'source FAIL' && ok "waiver without a reason -> FAIL" || no "no-reason waiver ($out)"
 good; printf 'tests/t.sh\n' > "$T/files"; printf 'Mutation: broke it.\nI wrote Lesson: none because x in prose\n' > "$T/body"; run
 echo "$out" | grep -q 'lesson FAIL' && ok "waiver must start the line" || no "mid-line waiver ($out)"
+# #692: bare #N is a source; "#" alone and headings are not
+good; printf 'tests/t.sh\n' > "$T/files"; printf 'Mutation: broke it.\nSee card #123 for why.\n' > "$T/body"; run
+echo "$out" | grep -q 'source ok' && ok "bare #123 -> source ok" || no "bare ref ($out)"
+good; printf 'Mutation: broke it.\n# Title\nSee # and #x and a#1 here.\n' > "$T/body"; run
+echo "$out" | grep -q 'source FAIL' && ok "# alone / heading -> source FAIL" || no "heading ($out)"
+good; printf 'Mutation: broke it.\n' > "$T/body"; echo '+# see #45' >> "$T/diff"; run
+echo "$out" | grep -q 'source ok' && ok "#45 in the diff -> source ok" || no "diff ref ($out)"
 python3 "$G" --bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad arg -> 2" || no "bad arg ($rc)"
 REPO='' HOME=$T python3 "$G" 7 >/dev/null 2>&1; rc=$?

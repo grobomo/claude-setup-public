@@ -46,6 +46,10 @@ MAX_LINES, MAX_FILES = 400, 15
 # because REASON") passes the lesson and/or source check, so the machine
 # check and the reviewer agree. A reason is required.
 WAIVER = r"(?mi)^[ \t>*_-]*(?:%s)[ \t*_]*:[ \t*_]*none because\s+\S"
+# #692: a bare card ref ("#123") is a source too: the CI leak scan
+# rejects full github.com issue URLs (they carry the account name).
+# Needs a digit right after "#", so "#" alone and "# Title" do not count.
+BARE_CARD_REF = re.compile(r"(?<![\w#&/])#[1-9]\d*\b")
 LESSON_WAIVER = re.compile(WAIVER % r"lesson(?:s)?(?:\s*/\s*source)?|source\s*/\s*lesson")
 SOURCE_WAIVER = re.compile(WAIVER % r"sources?(?:\s*/\s*lesson)?|lesson\s*/\s*source")
 
@@ -95,6 +99,7 @@ def grade(diff, body, files):
              for f in files) or bool(LESSON_WAIVER.search(body)),
          "no lesson or decision record (or a 'Lesson: none because ...' line)"),
         ("source", bool(re.search(r"https?://|\bman \w|command output", body + diff, re.I))
+         or bool(BARE_CARD_REF.search(body + diff))
          or bool(SOURCE_WAIVER.search(body)),
          "no source cited (or a 'Source: none because ...' line)"),
         ("size", added + removed <= MAX_LINES and len(files) <= MAX_FILES,
