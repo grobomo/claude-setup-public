@@ -72,8 +72,10 @@ if t[0] == "start":
 elif t[0] == "status":
     for u in users:
         sj = rt + "/ssh-status-" + u
+        hj = rt + "/ssh-host-" + u  # #827
         print(json.dumps({"user": u, "status": open(sj).read() if os.path.exists(sj) else None, "routes": [
-            dict(card=int(c), **{k: v for k, v in r.items() if k != "out"}) for c, r in st.get(u, {}).items()]}))
+            dict(card=int(c), **{k: v for k, v in r.items() if k != "out"}) for c, r in st.get(u, {}).items()],
+            **({"host": json.load(open(hj))} if os.path.exists(hj) else {})}))
 elif t[0] == "result":
     r = st.get(t[1], {}).get(t[2], {})
     print(json.dumps({"card": int(t[2]), "state": r.get("state", "none"), "rc": r.get("rc"),
@@ -298,6 +300,18 @@ chk "M3 bad name or garbage ignored" '[ -z "$(ls -A "$T/rs" 2>/dev/null)" ]'
 printf 'garbage' >"$T/ssh-status-claude5"; r
 chk "M3b garbage ignored" '[ -z "$(ls -A "$T/rs" 2>/dev/null)" ]'
 rm -f "$T"/ssh-status-*
+
+# O: #827 remote host cpu/ram/disk saved for the app
+export ROUTE_HOST_STATS_DIR=$T/hs
+hsj() { python3 -I -c "import json,sys;d=json.load(open(sys.argv[1]));d.pop('time');print(json.dumps(d,sort_keys=True))" "$T/hs/VPS2.json"; }
+reset; rm -rf "$T/hs"; printf 'local claude2 1\nvps2 claude5 1\n' >"$T/roster"; cards "$(card 5 Queued)"
+printf '{"cpu":12,"ram":40.4,"disk":55,"x":9,"mem_avail_mb":5}' >"$T/ssh-host-claude5"; r
+chk "O1 host stats saved as VPS2 (local not counted), 3 fields + time" '[ "$(hsj)" = "{\"cpu\": 12, \"disk\": 55, \"label\": \"VPS2\", \"ram\": 40}" ] && [ "$(stat -c %a "$T/hs")" = 700 ]'
+reset; rm -rf "$T/hs"; printf '{"cpu":"x","ram":101,"disk":true}' >"$T/ssh-host-claude5"; r
+chk "O2 junk values dropped" '[ "$(hsj)" = "{\"label\": \"VPS2\"}" ]'
+reset; rm -rf "$T/hs"; rm -f "$T"/ssh-host-*; r
+chk "O3 no host in the answer: nothing written" '[ ! -e "$T/hs" ]'
+rm -f "$T"/ssh-host-*
 
 # N: #797 this server's load stops local workers only
 host() { printf 'MemTotal: 2000000 kB\nMemAvailable: %s kB\n' "$1" >"$T/meminfo"; echo "$2 0.1 0.1 1/100 1" >"$T/loadavg"; }

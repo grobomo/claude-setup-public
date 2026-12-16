@@ -20,4 +20,14 @@ printf '{"name":"w","time":1,"text":"old"}' >"$T/status/a.json"; touch -d '2 hou
 printf '{"name":"w","time":2,"text":"new"}' >"$T/status/b.json"
 o=$(status)
 ck "S2 newest status file returned" '[[ $o == *new* && $o != *old* ]]'
+# #827: host cpu/ram/disk percents (0-100), small JSON
+ck "S3 host has cpu, ram, disk as 0-100 ints" 'python3 -I -c "import json,sys;h=json.loads(sys.argv[1])[\"host\"];assert sorted(h)==[\"cpu\",\"disk\",\"ram\"] and all(type(v) is int and 0<=v<=100 for v in h.values())" "$o"'
+mkdir -p "$T/p"; printf 'MemTotal: 1000 kB\nMemAvailable: 250 kB\n' >"$T/p/meminfo"
+printf 'cpu 100 0 100 800 0 0 0 0\n' >"$T/p/stat"
+h=$(python3 -I -c '
+import importlib.machinery as m, importlib.util as u, sys
+l = m.SourceFileLoader("wl", sys.argv[1]); s = u.spec_from_loader("wl", l)
+wl = u.module_from_spec(s); l.exec_module(wl)
+wl.PROC = sys.argv[2]; print(wl.host_stats())' "$L" "$T/p")
+ck "S4 fake /proc: ram 75, no cpu (no delta), disk present" '[[ $h == *"ram\": 75"* || $h == *"'"'"'ram'"'"': 75"* ]] && [[ $h != *cpu* ]] && [[ $h == *disk* ]]'
 exit $F
