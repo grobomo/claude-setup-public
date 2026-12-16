@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""check-remote-worker-status: is every remote worker's status set? (#833)
+
+  check-remote-worker-status
+
+A --check tool for `watch-verify add N --when COND --check ...` (#717).
+For each HOST in the roster (~/.config/claude-setup/workers) it runs
+`ssh ctl@HOST status`, the same path the router uses (SSH prefix and
+roster parsing come from tools/route-cards-to-workers, not copied),
+and reads the JSON line of each roster user.
+Exit 0: every roster user has a non-null "status".
+Exit 1: some user has a null or missing status; prints the user and the
+        raw reply line.
+Exit 2: ssh failed or the reply is not JSON (or no remote workers).
+        A failure wins over exit 1: a host we cannot read proves nothing.
+Output: at most 20 lines, each at most 200 characters.
+
+Env (tests): ROUTE_ROSTER, ROUTE_SSH, ROUTE_CTL_USER, ROUTE_SSH_TIMEOUT
+(the router's own names).
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shlex
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MAX_LINES = 20
+
+
+def load_router():
+    p = os.path.join(HERE, "route-cards-to-workers")
+    ld = importlib.machinery.SourceFileLoader("route_cards_to_workers", p)
+    spec = importlib.util.spec_from_loader(ld.name, ld)
+    m = importlib.util.module_from_spec(spec)
+    ld.exec_module(m)
+    return m
+
+
+def ask(rt, host):
+    """(reply lines, error text) of `status` on host."""
+    argv = (shlex.split(os.environ.get("ROUTE_SSH") or rt.SSH_DEFAULT)
+            + [f"{os.environ.get('ROUTE_CTL_USER', 'ctl')}@{host}", "status"])
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True,
+                           timeout=int(os.environ.get("ROUTE_SSH_TIMEOUT", "30")))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [], type(e).__name__
+    if r.returncode != 0:
+        return [], "ssh exit %d" % r.returncode
+    return r.stdout.splitlines(), None
+
+
+def main():
+    os.environ["ROUTE_REMOTE"] = "1"  # roster() reads the file only then
+    rt = load_router()
+    ro = rt.roster()
+    if not ro or not ro[0]:
+        return 2, ["no remote workers in the roster"]
+    workers, host, _ = ro
+    # "local" = this server, not an ssh host (the router skips it too)
+    workers = [w for w in workers if host[w] != "local"]
+    if not workers:
+        return 2, ["no remote workers in the roster"]
+    out, bad, down = [], [], []
+    for h in sorted({host[w] for w in workers}):
+        lines, err = ask(rt, h)
+        if err:
+            down.append("%s: %s" % (h, err))
+            continue
+        seen = {}
+        for ln in lines:
+            try:
+                j = json.loads(ln)
+                seen[j["user"]] = (j.get("status"), ln)
+            except (ValueError, KeyError, TypeError):
+                down.append("%s: not JSON: %s" % (h, ln[:80]))
+        for w in workers:
+            if host[w] != h or w in seen and seen[w][0] is not None:
+                continue
+            bad.append("%s@%s status null/missing: %s"
+                       % (w, h, seen[w][1] if w in seen else "(no reply line)"))
+    if down:
+        out = down + bad
+        code = 2
+    elif bad:
+        out, code = bad, 1
+    else:
+        out, code = ["ok: %d remote worker(s) have a status" % len(workers)], 0
+    out = [x[:200] for x in out]
+    if len(out) > MAX_LINES:
+        out = out[:MAX_LINES - 1] + ["... %d more" % (len(out) - MAX_LINES + 1)]
+    return code, out
+
+
+if __name__ == "__main__":
+    code, lines = main()
+    print("\n".join(lines))
+    sys.exit(code)
