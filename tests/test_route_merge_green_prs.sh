@@ -17,7 +17,7 @@ H=0123456789abcdef0123456789abcdef01234567
 H2=fedcba9876543210fedcba9876543210fedcba98
 mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st"
 cp "$D/tools/route-merge-green-prs" "$D/tools/self-merge-pr" \
-  "$D/tools/check-protected-paths" "$T/tools/"
+  "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 # review-worker-pr must never run: the sweep reads saved reviews
 printf '#!/bin/sh\necho ran >>"%s/review.ran"\nexit 2\n' "$T" >"$T/tools/review-worker-pr"
@@ -26,7 +26,8 @@ cat >"$T/bin/gh" <<EOF
 echo "\$*" >>"$T/gh.log"
 case "\$1 \$2" in
   "pr list") cat "$T/list.json" ;;
-  "pr view") case "\$*" in *"json body") cat "$T/body.json" ;; *comments*) cat "$T/comments.json" ;; *) cat "$T/view.json" ;; esac ;;
+  "pr view") case "\$*" in *"json comments"*) cat "$T/ok.json" ;; *"json body") cat "$T/body.json" ;; *comments*) cat "$T/comments.json" ;; *) cat "$T/view.json" ;; esac ;;
+  "issue list") cat "$T/issues.json" ;;
   "pr checks") cat "$T/checks.json" ;;
   "api --paginate") cat "$T/files.json" ;;
   "pr merge") exit 0 ;;
@@ -38,10 +39,14 @@ cat >"$T/bin/board" <<EOF
 #!/bin/sh
 echo "\$*" >>"$T/board.log"
 [ "\$3" = --test ] && cp "\$4" "$T/steps.txt"
+[ "\$1" = cards-json ] && cat "$T/cards.json"
 exit 0
 EOF
 chmod +x "$T/bin/"* "$T/tools/"*
 export PATH=$T/bin:$PATH REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
+export GH_LIMIT_DIR=$T/gl
+# the card repo (board.env REPO) differs from the PR repo (REPO above)
+printf 'REPO=o/cards\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env
 export SECRETARY=$T/bin/secretary BOARD=$T/bin/board
 SW=$T/tools/route-merge-green-prs
 
@@ -59,6 +64,8 @@ reset() {
   review no-blocking-findings
   echo '{"comments":[],"reviews":[]}' >"$T/comments.json"
 }
+# no per-PR key in the state (blockers_at is the throttle stamp, #690)
+nopr() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d.pop("blockers_at",0);sys.exit(1 if d else 0)' "$T/st/merge-sweep.json"; }
 go() { out=$("$SW" "$@" 2>&1); rc=$?; }
 merged() { grep -q '^pr merge' "$T/gh.log" 2>/dev/null; }
 says() { [ "$( { wc -l <"$T/say.log"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
@@ -114,7 +121,7 @@ t "conflict, no route, alert fails: retried" 'says 1 && ! grep -q noroute "$T/st
 go; t "alert retry: tried again" 'says 2'
 reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[]'; go
 echo '[]' >"$T/list.json"; go
-t "closed PR: no-route key forgotten" '[ "$(cat "$T/st/merge-sweep.json")" = "{}" ]'
+t "closed PR: no-route key forgotten" '! grep -q noroute "$T/st/merge-sweep.json"'
 
 reset; sed -i 's/"isDraft":false/"isDraft":true/' "$T/list.json"; go
 t "draft: skipped" '! merged && grep -q "draft, skipped" <<<"$out" && says 0'
@@ -149,12 +156,12 @@ reset; echo '[{"name":"tests","bucket":"fail"}]' >"$T/checks.json"; go
 t "red CI: no merge, one comment" '! merged && says 1'
 
 reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; SAY_RC=1 go
-t "comment fails: retried next tick" 'says 1 && [ "$(cat "$T/st/merge-sweep.json")" = "{}" ]'
+t "comment fails: retried next tick" 'says 1 && nopr'
 go; t "comment retry: posted" 'says 2'
 
 reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
 echo '[]' >"$T/list.json"; go
-t "closed PR: forgotten from state" '[ "$(cat "$T/st/merge-sweep.json")" = "{}" ]'
+t "closed PR: forgotten from state" 'nopr'
 
 reset; sed -i 's#claude3/324-x#feature/324-x#' "$T/list.json"; go
 t "non-worker branch: ignored" '[ $rc = 0 ] && ! grep -q "pr view" "$T/gh.log" && [ -z "$out" ]'
@@ -168,6 +175,51 @@ t "gh list broken: exit 1" '[ $rc = 1 ] && ! merged'
 reset; go extra; t "usage: exit 2" '[ $rc = 2 ] && ! merged'
 reset; REPO='bad repo' BOARD_CONFIG=/nonexistent go
 t "bad repo: exit 2" '[ $rc = 2 ] && ! merged'
+
+# #690: manager OK as a comment on a PR the router will not merge
+okj() { # $1 comment body, $2 review body (or empty)
+  rv='[]'; [ -n "${2:-}" ] && rv='[{"commit":{"oid":"'"$HD"'"},"body":"'"$2"'"}]'
+  echo '{"commits":[{"oid":"'"$HD"'","committedDate":"2026-12-15T01:00:00Z"}],"comments":[{"createdAt":"2026-12-15T00:50:00Z","body":"Manager: OK"},{"createdAt":"2026-12-15T01:29:00Z","body":"'"$1"'"}],"reviews":'"$rv"'}' >"$T/ok.json"
+}
+reset; review needs-main-review; okj "Manager: OK, merge it"; go
+t "OK comment, needs-main-review: one alert" '[ "$(grep -c "OK is a comment" "$T/say.log")" = 1 ] && grep -q "Run tools/approve-pr 12; the sweep then merges it" "$T/say.log"'
+go; t "same head twice: still one alert" '[ "$(grep -c "OK is a comment" "$T/say.log")" = 1 ]'
+HD=$H2; pr; review needs-main-review; okj "Manager: OK"; go
+t "new head: alerts again" '[ "$(grep -c "OK is a comment" "$T/say.log")" = 2 ]'
+reset; review needs-main-review; okj "Manager: OK" "Manager: OK, reviewed"; go
+t "formal review OK: no alert" '! grep -q "OK is a comment" "$T/say.log"'
+reset; review needs-main-review; okj "Manager: OK"; printf 'manager-ok #12 %s\n' "$HD" >"$T/rv/pr-12-${HD:0:12}.ok"; go
+t "approve-pr file exists for head: no alert" '! grep -q "OK is a comment" "$T/say.log"'
+reset; review needs-main-review; okj "looks fine, but not yet"; go
+t "newest comment is not OK: no alert" '! grep -q "OK is a comment" "$T/say.log"'
+reset; review needs-main-review; okj "Manager: OK"; sed -i 's/2026-12-15T01:29:00Z/2026-12-15T00:40:00Z/' "$T/ok.json"; go
+t "OK older than head: no alert" '! grep -q "OK is a comment" "$T/say.log"'
+reset; review changes; okj "Manager: OK"; go
+t "plain blocking review: no alert" '! grep -q "OK is a comment" "$T/say.log"'
+reset; rm -f "$T/rv/"*; echo "too big" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.refused"; okj "Manager: OK"; go
+t "auto-review refused: alert" '[ "$(grep -c "OK is a comment" "$T/say.log")" = 1 ]'
+reset; rm -f "$T/rv/"*; okj "Manager: OK"; go
+t "no review, not refused: no alert" '! grep -q "OK is a comment" "$T/say.log"'
+reset; review needs-main-review; okj "Manager: OK"; go --dry-run
+t "dry run: no alert" '! grep -q "OK is a comment" "$T/say.log" 2>/dev/null'
+
+reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; okj "Manager: OK"; go
+t "protected + OK comment: one alert" '[ "$(grep -c "OK is a comment" "$T/say.log")" = 1 ] && ! merged'
+go; t "protected + OK, same head: still one alert" '[ "$(grep -c "OK is a comment" "$T/say.log")" = 1 ]'
+
+# #690: Queued cards that wait for an open PR
+reset; echo '[{"number":653,"status":"Queued"},{"number":700,"status":"Now"}]' >"$T/cards.json"
+echo '[{"number":653,"body":"do it after #650 (PR 12)"},{"number":700,"body":"after #1 (PR 12)"},{"number":654,"body":"after #2 (PR 99)"}]' >"$T/issues.json"
+sed -i 's/"MERGEABLE"/"CONFLICTING"/' "$T/list.json"; go
+t "blockers: one alert naming PR and card" '[ "$(grep -c "PRs blocking Queued cards" "$T/say.log")" = 1 ] && grep -q "PR 12 (waits: #653)" "$T/say.log" && ! grep -q "#700" "$T/say.log"'
+t "blockers: cards read from the card repo, not the PR repo" 'grep -q "^issue list -R o/cards" "$T/gh.log" && ! grep -q "^issue list -R o/p" "$T/gh.log"'
+go; t "blockers: 2nd run within 30 min: one issue list call" '[ "$(grep -c "^issue list" "$T/gh.log")" = 1 ]'
+python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d.pop("blockers_at");json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"
+go; t "blockers unchanged after throttle: read again, no 2nd alert" '[ "$(grep -c "^issue list" "$T/gh.log")" = 2 ] && [ "$(grep -c "PRs blocking" "$T/say.log")" = 1 ]'
+mkdir -p "$T/gl"; echo $(( $(date +%s) + 600 )) >"$T/gl/blocked-until"
+python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d.pop("blockers_at");json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"
+go; t "gh backoff active: no issue list call" '[ "$(grep -c "^issue list" "$T/gh.log")" = 2 ]'
+rm -f "$T/gl/blocked-until"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

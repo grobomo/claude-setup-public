@@ -26,6 +26,12 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
   exit 1 -> a gate said no: one comment on the PR per head commit
            (via the secretary; state file remembers the head)
   exit 2 -> could not decide yet (no review yet, gh failed): wait
+#690: when the gate said needs-main-review or the auto-review was
+refused, and the newest comment newer than the head commit starts
+"Manager: OK" (no formal review with it), the router never merges the
+PR: one secretary alert per head says to run tools/approve-pr N. Also one alert
+per change of the set "open PR that a Queued card waits for"
+("after #N (PR M)" in the card body).
 One plain-language line per PR on stdout (the wake script appends
 it to claude-work.log). STOP-ALL set -> does nothing.
 Exit: 0 done (also when nothing merged), 1 could not list PRs,
@@ -45,6 +51,13 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+try:
+    import gh_limit  # #669: secondary-rate-limit backoff
+except ImportError:
+    gh_limit = None
+BLOCKERS_EVERY = 30 * 60  # #690: seconds between issue-list reads
+OK_PREFIX = "Manager: OK"
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
 
 
@@ -57,15 +70,27 @@ def state_dir():
         env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "claude-setup"))
 
 
-def public_repo():
+def board_conf(key):
+    """KEY from the board's config file (untracked board.env), or ""."""
     p = env("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
     try:
         for line in open(p, encoding="utf-8"):
-            if line.startswith("PUBLIC_REPO="):
+            if line.startswith(key + "="):
                 return line.split("=", 1)[1].strip().strip('"')
     except OSError:
         pass
     return ""
+
+
+def public_repo():
+    return board_conf("PUBLIC_REPO")
+
+
+def review_dir():
+    """Same place self-merge-pr and tools/approve-pr use (#606)."""
+    return env("REVIEW_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup", "auto-reviews"))
 
 
 def log(msg):
@@ -213,6 +238,95 @@ class Sweep:
         else:
             self.seen[key] = head
 
+    def ok_is_comment(self, n, head):
+        """#690: True when a comment newer than the head commit starts
+        'Manager: OK' and no review of the head does. Read-only."""
+        rc, out = call(self.gh, "pr", "view", n, "-R", self.repo, "--json",
+                       "comments,commits,reviews")
+        try:
+            v = json.loads(out) if rc == 0 else {}
+            commits = v.get("commits") or []
+            at = next((c for c in commits if c.get("oid") == head), None)
+            at = (at or (commits[-1] if commits else {})).get("committedDate") or ""
+            if not at:
+                return False
+            for r in v.get("reviews") or []:
+                if (r.get("commit") or {}).get("oid") == head and \
+                        (r.get("body") or "").lstrip().startswith(OK_PREFIX):
+                    return False
+            newest = [c for c in v.get("comments") or [] if (c.get("createdAt") or "") > at]
+            newest.sort(key=lambda c: c["createdAt"])
+            return bool(newest) and (newest[-1].get("body") or "").lstrip().startswith(OK_PREFIX)
+        except (ValueError, AttributeError, TypeError, KeyError):
+            return False
+
+    def alert_ok_comment(self, who, n, head):
+        key = f"ok:{n}"
+        if self.seen.get(key) == head:
+            return
+        if os.path.exists(os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
+            return  # already approved with tools/approve-pr (#606)
+        if not self.ok_is_comment(n, head):
+            return
+        log(f"{who}: manager OK is only a comment; alerting once")
+        if self.dry:
+            return
+        arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: OK is a comment",
+                      f"PR {n}: OK is a comment, which the router ignores. Run"
+                      f" tools/approve-pr {n}; the sweep then merges it"
+                      f" (head {head[:7]}).")
+        if arc:
+            log(f"{who}: could not queue the OK-comment alert (rc {arc})")
+        else:
+            self.seen[key] = head
+
+    def alert_blockers(self, open_prs):
+        """#690: open PRs named by a Queued card as 'after #N (PR M)'."""
+        now = time.time()
+        if now - self.seen.get("blockers_at", 0) < BLOCKERS_EVERY:
+            return
+        if gh_limit and gh_limit.blocked_for() > 0:
+            return
+        self.seen["blockers_at"] = now
+        rc, out = call(self.board, "cards-json")
+        try:
+            queued = {c["number"] for c in json.loads(out)
+                      if rc == 0 and c.get("status") == "Queued"}
+            card_repo = board_conf("REPO")  # cards live in the board's repo
+            if not card_repo:
+                return
+            rc, out = call(self.gh, "issue", "list", "-R", card_repo, "--state", "open",
+                           "-L", "300", "--json", "number,body")
+            if rc:
+                return
+            issues = json.loads(out)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return
+        found = self.blockers(issues, queued, open_prs)
+        text = ", ".join(f"PR {m} (waits: #{c})" for m, c in found)
+        if text == self.seen.get("blockers", ""):
+            return
+        if text:
+            log(f"open PRs that Queued cards wait for: {text}")
+        if self.dry:
+            return
+        if text:
+            arc, _ = call(self.sec, "add-local", "alert", "PRs blocking Queued cards",
+                          "Queued cards wait for these open PRs: " + text + ".")
+            if arc:
+                return
+        self.seen["blockers"] = text
+
+    @staticmethod
+    def blockers(issues, queued, open_prs):
+        out = set()
+        for c in issues:
+            if c.get("number") in queued:
+                for m in re.finditer(r"after #\d+ \(PR (\d+)\)", c.get("body") or ""):
+                    if int(m.group(1)) in open_prs:
+                        out.add((int(m.group(1)), c["number"]))
+        return sorted(out)
+
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
         m = re.fullmatch(BRANCH_RX, pr.get("headRefName") or "")
@@ -246,6 +360,8 @@ class Sweep:
             self.seen.pop(n, None)
         elif rc == 1:
             why = reason(out)
+            if "needs-main-review" in why or why.startswith("protected path"):
+                self.alert_ok_comment(who, n, head)
             if self.seen.get(n) == head:
                 log(f"{who}: not merged ({why}); already commented on this commit")
                 return
@@ -262,6 +378,8 @@ class Sweep:
             else:
                 self.seen[n] = head
         else:
+            if "auto-review refused" in out:
+                self.alert_ok_comment(who, n, head)
             log(f"{who}: cannot decide yet ({reason(out)}), rc {rc}; next tick")
 
     def run(self):
@@ -278,8 +396,12 @@ class Sweep:
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             self.one(pr)
         open_now = {str(p.get("number")) for p in prs}
-        self.seen = {k: v for k, v in self.seen.items() if k in open_now
-                     or (k.startswith("noroute:") and k[8:] in open_now)}
+        if not self.dry:
+            self.alert_blockers({p.get("number") for p in prs})
+        self.seen = {k: v for k, v in self.seen.items()
+                     if k in open_now or k in ("blockers", "blockers_at")
+                     or (k.startswith("noroute:") and k[8:] in open_now)
+                     or (k.startswith("ok:") and k[3:] in open_now)}
         self.save()
         return 0
 
