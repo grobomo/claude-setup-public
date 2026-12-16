@@ -27,6 +27,11 @@ cat > "$T/card" <<'EOF'
 [ -e "$CARD_FAIL" ] && { echo "boom" >&2; exit 1; }
 printf '%s|' "$@" | tr '\n' ' ' >> "$CARD_LOG"; echo >> "$CARD_LOG"
 EOF
+mkdir "$T/log"; echo x > "$T/log/not-xz.log"
+truncate -s 1536M "$T/log/a.log-1.xz"   # sparse: no real disk
+truncate -s 1536M "$T/log/b.log-1.xz"
+mkdir "$T/log/sub.xz"
+export DISK_LOGDIR="$T/log"
 chmod +x "$T/df" "$T/du" "$T/card"
 export PCT_FILE="$T/pct" CARD_LOG="$T/cards" CARD_FAIL="$T/fail"
 export DISK_DF="$T/df" DISK_DU="$T/du" DISK_CARD_CMD="$T/card"
@@ -39,6 +44,8 @@ run() {
 cards() { wc -l < "$CARD_LOG" | tr -d ' '; }
 
 out=$(run 20)
+check "card body gives xz total and budget" \
+  'grep -q "Log archives (\*.xz): 3.0G (90-day budget about 2.9G)" "$CARD_LOG"'
 check "10%: first run posts one card" '[ "$(cards)" = 1 ]'
 check "journal line names the card" \
   'echo "$out" | grep -q "disk / 20% level 0->1 (card posted)"'
@@ -72,6 +79,8 @@ check "failed post: level stays 0" \
   'echo "$out" | grep -q "level 0->0 (card failed (boom))"'
 rm "$CARD_FAIL"; run 20 >/dev/null
 check "next run retries the post" '[ "$(cards)" = 5 ]'
+out=$(DISK_LOGDIR="$T/nope" run 20)
+check "unreadable log dir: xz n/a" 'echo "$out" | grep -q "xz n/a$"'
 python3 -I "$D/check-disk-usage.py" --warn 80 --urgent 70 \
   --state "$T/x.json" >/dev/null 2>&1
 check "bad thresholds: exit 2" '[ $? = 2 ]'

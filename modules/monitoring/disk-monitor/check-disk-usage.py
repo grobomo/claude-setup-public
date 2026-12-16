@@ -19,7 +19,13 @@ The card body lists the 5 biggest dirs (`du -xk -d 2 PATH`, readable
 ones only; this account cannot read every dir, so sizes are a floor).
 Usernames are masked: own home -> ~, other homes -> /home/USER.
 
-Env (tests): DISK_DF (df command, default "df -P"), DISK_DU (default
+The card body and the journal line also give the total size of the
+log archives (LOGDIR/*.xz, default /var/log, top level only), so the
+90-day budget (about 2.9G, plan "Retention") is visible:
+  disk / 81% level 1->1 (no card) xz 1.2G
+"xz n/a" when the dir cannot be read.
+
+Env (tests): DISK_LOGDIR (default /var/log), DISK_DF (df command, default "df -P"), DISK_DU (default
 "du -xk -d 2"), DISK_CARD_CMD (default "ROOT/tools/board add Queued").
 Exit: 0 ok (also when a card could not be posted: the line says so),
 2 usage or df error.
@@ -81,12 +87,31 @@ def top_dirs(path, n=5):
     return [f"{k / 1048576:.1f}G {mask(p)}" for k, p in rows[:n]]
 
 
+def log_archive_size(logdir=None):
+    """Total size of LOGDIR/*.xz as "1.2G" ("n/a" if unreadable)."""
+    logdir = logdir or os.environ.get("DISK_LOGDIR", "/var/log")
+    total = 0
+    try:
+        with os.scandir(logdir) as it:
+            for e in it:
+                try:
+                    if e.name.endswith(".xz") and e.is_file():
+                        total += e.stat().st_size
+                except OSError:
+                    pass  # vanished or unreadable: skip it
+    except OSError:
+        return "n/a"
+    return f"{total / 1073741824:.1f}G"
+
+
 def post_card(level, pct, args):
     title = f"{NAMES[level]}Disk at {pct}%"
     body = (f"`{args.path}` is {pct}% full (card at {args.warn}%, urgent "
             f"at {args.urgent}%, critical at {args.critical}%).\n\n"
             "Biggest readable dirs:\n\n" +
             "".join(f"    {r}\n" for r in top_dirs(args.path)) +
+            f"\nLog archives (*.xz): {log_archive_size()} "
+            "(90-day budget about 2.9G).\n"
             "\nPlan: wiki/plans/disk-under-70.md. Opened by "
             "check-disk-usage.py (#720); no new card until it is above "
             f"the next level, or after it drops below {args.rearm}%.")
@@ -140,7 +165,8 @@ def main():
         with open(tmp, "w") as f:
             json.dump({"level": new, "pct": pct}, f)
         os.replace(tmp, a.state)
-    print(f"disk {a.path} {pct}% level {old}->{new} ({note})")
+    print(f"disk {a.path} {pct}% level {old}->{new} ({note}) "
+          f"xz {log_archive_size()}")
 
 
 if __name__ == "__main__":
