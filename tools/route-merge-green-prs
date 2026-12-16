@@ -38,7 +38,8 @@ One plain-language line per PR on stdout (the wake script appends
 it to claude-work.log). STOP-ALL set -> does nothing.
 Exit: 0 done (also when nothing merged), 1 could not list PRs,
 2 usage or no repo.
-Env: REPO (default PUBLIC_REPO= in board.env), GH (gh),
+Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
+REPO, which is the board's card repo (#714), GH (gh),
 SELF_MERGE_CMD, SECRETARY, BOARD (tools beside this file),
 STATE_DIR (~/.local/state/claude-setup).
 """
@@ -415,7 +416,7 @@ class Sweep:
         except ValueError:
             prs = None
         if not isinstance(prs, list):
-            log(f"cannot list PRs (gh rc {rc})")
+            log(f"cannot list PRs in {self.repo} (gh rc {rc})")
             return 1
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             self.one(pr)
@@ -438,10 +439,11 @@ def main(a):
     if os.path.exists(os.path.join(state_dir(), "STOP-ALL")):
         log("STOP-ALL set; not merging")
         return 0
-    repo = env("REPO", public_repo())
+    repo = env("PR_REPO", env("PUBLIC_REPO", public_repo()))  # #714
     if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
-        log("no repo (REPO or PUBLIC_REPO in board.env)")
+        log("no repo (PR_REPO or PUBLIC_REPO)")
         return 2
+    os.environ["PR_REPO"] = repo  # self-merge-pr checks the same repo
     return Sweep(repo, bool(a)).run()
 
 

@@ -127,7 +127,7 @@ rm -rf "$T/out/5.out" "$STATE_DIR/LIMIT-ONE"
 mkdir -p "$T/sweep"
 sh_ gh 'echo "[{\"number\":12,\"headRefName\":\"claude2/5-x\",\"headRefOid\":\"abc\",\"isDraft\":false,\"mergeable\":\"CONFLICTING\",\"mergeStateStatus\":\"DIRTY\",\"statusCheckRollup\":[]}]"'
 chmod +x "$T/bin/gh"
-sweep() { OUT=$(REPO=o/p GH=$T/bin/gh GH_CMD=$T/bin/gh STATE_DIR=$T/sweep ROUTE_DB=$T/routes.db python3 -I "$SW" --dry-run 2>&1); }
+sweep() { OUT=$(PR_REPO=o/p GH=$T/bin/gh GH_CMD=$T/bin/gh STATE_DIR=$T/sweep ROUTE_DB=$T/routes.db python3 -I "$SW" --dry-run 2>&1); }
 setup "$W" 2; sql "update fixes set noted=0"; sweep
 chk "S1 conflict, not capped: worker rebases it" '[[ $OUT == *"its worker rebases it"* ]]'
 sql "update fixes set noted=1"; sweep
