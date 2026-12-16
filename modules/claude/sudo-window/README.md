@@ -207,6 +207,31 @@ Check: `systemctl --user list-timers claude-watch-gsu-runs.timer`.
 The item names every plan title and #N in a stacked plan.md.
 Test: tests/test_watch_gsu_runs.sh (fake logs + fake secretary).
 
+## Covers: cards a gsu plan applies (#703)
+A plan names the cards it applies on a line of its own:
+
+    Covers: #41 #42
+
+After the run, `watch-gsu-runs.py` handles each covered card:
+- every step passed: the card moves to Queued (back to its
+  worker) with one note;
+- a step failed, or the run stopped at a check: one comment,
+  the card stays in Pending approval;
+- no Covers line: nothing happens.
+
+It never withdraws an open ask; a note refused for one is
+skipped (#541) and the card still moves. A "Needs gsu plan:
+SHA" card is covered the same way: put its number in Covers.
+`BOARD_CMD` (default tools/board; empty = no moves) is the
+board command.
+
+`tools/deploy-main` feeds this: if a commit subject of the
+root-installed files names #N, it comments on card N (with the
+file list and the Covers hint) instead of opening a "Needs gsu
+plan" twin card. No #N in any subject: the old card.
+Tests: tests/test_watch_gsu_runs.sh (V1-V6) and
+tests/test_deploy_main.sh.
+
 A run still in progress (no audit.md, log changed in the last 6 h)
 shows at session start in show-session-facts.sh, so a new session
 follows it: `tail -f <run>/run.log`.

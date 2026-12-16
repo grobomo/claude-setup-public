@@ -11,12 +11,16 @@ GSU_STALE_SECS (300, user's choice on #231), and no gsu process is
 running (GSU_PROC, matched with pgrep -f). While gsu runs, a quiet
 log is normal (a gsu-ask waits for typing); its step limit kills a
 hung step.
+A plan with a "Covers: #N #M" line (#703) names the cards the run
+applies: after an ok run each moves to Queued with a note; after a
+failed or stopped run each gets a comment and stays. No line: none.
 Each run folder is reported at most once (state file). A run that
 finished with no failure gets one "finished" note on each issue
 its plan titles name (#231).
 
 Env: GSU_LOGROOT (default /var/log/claude-sudo-window), SECRETARY
-(default: tools/secretary next to this repo), STATE_DIR.
+(default: tools/secretary next to this repo), STATE_DIR, BOARD_CMD
+(tools/board; empty: no card moves).
 Exit: 0 ok (queued or nothing to do), 1 queueing failed.
 """
 import os
@@ -40,6 +44,9 @@ TAIL = 30
 AFTER = os.environ.get("APPROVAL_QUEUE_CMD",
                        os.path.join(HERE, "../../../tools/approval-queue"))
 AFTER_STATE = os.path.join(os.path.dirname(STATE), "gsu-after-seen")
+BOARD = os.environ.get("BOARD_CMD",
+                       os.path.join(HERE, "../../../tools/board"))
+COVERS = re.compile(r"^Covers:[ \t]*(.*)$", re.M)
 
 
 def failure(lines):
@@ -130,16 +137,9 @@ def post_ok(run, d, lines, seen):
     for n in issues.split():
         if run + n in seen:
             continue
-        text = (f"gsu run {when} finished ({title}): {res}. "
-                "The audit record follows.")
-        r = run_sec("say", n, text)
-        if r.returncode == 2 and REFUSED in r.stderr and not sk:
-            # #703: every step passed and the card still holds the ask
-            # that sent the user to gsu: the run is its answer. Close
-            # it with the note (say --withdraw) so the card stops
-            # showing "Needs approval".
-            r = run_sec("say", "--withdraw", n, text +
-                        " This closes the open ask.")
+        r = run_sec("say", n,
+                    f"gsu run {when} finished ({title}): {res}. "
+                    "The audit record follows.")
         if r.returncode == 2 and REFUSED in r.stderr:
             # #541: a permanent refusal, not a glitch: retrying every
             # minute never helps. Count it as posted; gsu-done and the
@@ -153,6 +153,69 @@ def post_ok(run, d, lines, seen):
             ok = False
             continue
         seen.add(run + n)
+    return ok
+
+
+def covers(path):
+    """#703: card numbers named on "Covers: #N #M" lines of plan.md ->
+    ["#N", ...]. No such line: none (the run touches no other card)."""
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return []
+    out = []
+    for line in COVERS.findall(text):
+        for n in re.findall(r"#(\d+)", line):
+            if "#" + n not in out:
+                out.append("#" + n)
+    return out
+
+
+def close_covered(run, d, lines, bad, seen, issues):
+    """#703: after the run, tell every card the plan Covers. An ok run
+    (every step passed) moves the card to Queued, back to its worker,
+    with one note. A failed run or one stopped at a check only comments:
+    the card stays in Pending approval. Never withdraws an open ask: a
+    note refused for one (#541) is skipped, the card still moves.
+    Marks (RUN+covers#N, RUN+moved#N) stop repeats. -> all done?"""
+    when = f"{run[:4]}-{run[4:6]}-{run[6:8]} {run[9:11]}:{run[11:13]}"
+    sk = sum(1 for l in lines if SKIP.match(l))
+    good = not bad and sk == 0
+    ok = True
+    for n in covers(os.path.join(d, "plan.md")):
+        if run + "covers" + n in seen:
+            continue
+        if good and run + "moved" + n not in seen and BOARD:
+            r = subprocess.run([BOARD, "move", n.lstrip("#"), "Queued"],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                print("watch-gsu-runs: move failed:", n, r.stderr.strip(),
+                      file=sys.stderr)
+                ok = False
+                continue
+            seen.add(run + "moved" + n)
+        if good:
+            text = (f"gsu run {when} finished: every step passed. "
+                    "Back to you.")
+        elif bad:
+            text = (f"gsu run {when} FAILED: {bad}. Still in Pending "
+                    "approval; the fix plan follows.")
+        else:
+            text = (f"gsu run {when} stopped at a check: {sk} step(s) "
+                    "skipped, nothing failed. Still in Pending approval.")
+        if good and n in issues.split():
+            seen.add(run + "covers" + n)  # post_ok already noted it
+            continue
+        r = run_sec("say", "--no-ask", n, text)
+        if r.returncode == 2 and REFUSED in r.stderr:
+            print(f"watch-gsu-runs: note skipped: {n} has an open question",
+                  file=sys.stderr)
+        elif r.returncode != 0:
+            print("watch-gsu-runs: note failed:", n, r.stderr.strip(),
+                  file=sys.stderr)
+            ok = False
+            continue
+        seen.add(run + "covers" + n)
     return ok
 
 
@@ -217,6 +280,9 @@ def main():
             if not post_ok(run, d, lines, seen):
                 rc = 1
                 continue
+            if not close_covered(run, d, lines, None, seen, issues):
+                rc = 1
+                continue
             sec("gsu-done", run, "ok", *issues.split())
             run_after(run, title)
             seen.add(run)
@@ -232,6 +298,7 @@ def main():
             rc = 1
             continue
         print(r.stdout.strip())
+        close_covered(run, d, lines, bad, seen, issues)  # comment only
         sec("gsu-done", run, "failed", *issues.split())
         run_after(run, title)
         seen.add(run)
