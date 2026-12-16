@@ -47,6 +47,9 @@ refused, and the newest comment newer than the head commit starts
 PR: one secretary alert per head says to run tools/approve-pr N. Also one alert
 per change of the set "open PR that a Queued card waits for"
 ("after #N (PR M)" in the card body).
+#879: route-prs clears a "changes" ask when a newer owner comment says
+"Manager: OK on HEAD-SHA" (or approve-pr's reply) for the current head,
+so a send-back that crossed a worker push no longer holds the merge.
 #633: a refused auto-review (no OK comment needed) also gets one secretary
 alert per head; tools/approve-pr N then passes it (self-merge-pr).
 #732: an open PR on a branch that is not a worker branch (the manager's)
