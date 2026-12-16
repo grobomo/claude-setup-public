@@ -304,8 +304,9 @@ def snap(url, png):
     image (like tools/check-comms-app-browser); nothing is installed on
     the host. Network: pasta gives the container its own network
     namespace; --map-host-loopback lets it reach the app on the host's
-    loopback at HOST_LOOP (the app may listen on loopback only), and
-    nothing else of the host is exposed. Returns the failed checks;
+    loopback (all ports) at HOST_LOOP (the app may listen on loopback
+    only). Outbound internet stays on: no pasta flag cuts it and keeps
+    the loopback map (wiki/lessons/653-pasta-map-host-loopback.md). Returns the failed checks;
     raises Skipped without image or venv."""
     pm = os.environ.get("PODMAN", "podman")
     img = os.environ.get("SNAP_IMAGE", "localhost/claude-browser")
