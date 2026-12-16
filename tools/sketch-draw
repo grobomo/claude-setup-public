@@ -201,6 +201,22 @@ def svg(st):
     return "\n".join(o + ["</svg>"]) + "\n"
 
 
+def board_ref(n):
+    """OWNER/NAME#N of the board repo (#766): a bare #N is refused by
+    `secretary say` when another watched repo has the same number.
+    Repo: env REPO, else REPO= in board.env; none found: bare #N."""
+    r = os.environ.get("REPO", "")
+    if not r:
+        try:
+            for line in open(os.path.expanduser(
+                    "~/.config/claude-setup/board.env"), encoding="utf-8"):
+                if line.startswith("REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    return f"{r}#{n}" if re.fullmatch(r"[\w.-]+/[\w.-]+", r) else f"#{n}"
+
+
 def sketch_repo():
     r = os.environ.get("SKETCH_REPO", "")
     if not r:
@@ -244,7 +260,7 @@ def send(d, args):
     if not url.startswith("https://"):
         print("sketch-draw: upload gave no link", file=sys.stderr)
         sys.exit(1)
-    r = subprocess.run([sec, "say", "#" + n, f"Sketch:\n\n![sketch]({url}?raw=true)"],
+    r = subprocess.run([sec, "say", board_ref(n), f"Sketch:\n\n![sketch]({url}?raw=true)"],
                        capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         print("sketch-draw: post failed (image uploaded as %s): %s" % (name, (r.stderr or r.stdout).strip()[:200]),

@@ -53,6 +53,22 @@ def run(cmd, *args):
     return r.returncode, r.stdout + r.stderr
 
 
+def board_ref(n):
+    """OWNER/NAME#N of the board repo (#766): a bare #N is refused by
+    `secretary say` when another watched repo has the same number.
+    Repo: env REPO, else REPO= in board.env; none found: bare #N."""
+    r = os.environ.get("REPO", "")
+    if not r:
+        try:
+            for line in open(os.path.expanduser(
+                    "~/.config/claude-setup/board.env"), encoding="utf-8"):
+                if line.startswith("REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    return f"{r}#{n}" if re.fullmatch(r"[\w.-]+/[\w.-]+", r) else f"#{n}"
+
+
 def card_of(title):
     """(card, part) from a PR title: card is the leading #N; part is
     the N of '(part of #N)' (the card that stays open), or None."""
@@ -93,7 +109,7 @@ def main(argv):
         return 2
     print(f"merged PR {n}")
     if part:
-        run(sec, "say", "--no-ask", f"#{part}",
+        run(sec, "say", "--no-ask", board_ref(part),
             f"PR {n} (#{card}) merged by hand: part of this card, which "
             f"stays open.")
         print(f"note added on #{part}")

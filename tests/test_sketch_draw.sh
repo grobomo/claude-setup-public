@@ -57,14 +57,14 @@ cat > "$T/sec" <<'G'
 printf '%s\n' "$*" >> "$LOG/sec.log"
 G
 chmod +x "$T/gh" "$T/sec"
-export LOG=$T/log GH=$T/gh SECRETARY=$T/sec SKETCH_REPO=o/priv; mkdir -p "$LOG"
+export LOG=$T/log GH=$T/gh SECRETARY=$T/sec SKETCH_REPO=o/priv REPO=o/board; mkdir -p "$LOG"
 $S "$T/s2" new 20 20 >/dev/null; $S "$T/s2" rect 2 2 10 10 red fill >/dev/null
 out=$($S "$T/s2" send '#42' 2>&1); rc=$?
 check "S1 send exits 0 and says where" '[ $rc = 0 ] && [[ "$out" == "sent images/sketch-"*".png to #42" ]]'
-check "S2 exactly one comment posted on #42 holding the image URL" '[ "$(grep -c "^say " $LOG/sec.log)" = 1 ] && [[ "$(cat $LOG/sec.log)" == "say #42 "*"https://github.com/o/priv/blob/main/images/sketch-"*".png?raw=true"* ]]'
+check "S2 exactly one comment posted on #42 holding the image URL" '[ "$(grep -c "^say " $LOG/sec.log)" = 1 ] && [[ "$(cat $LOG/sec.log)" == "say o/board#42 "*"https://github.com/o/priv/blob/main/images/sketch-"*".png?raw=true"* ]]'
 check "S3 upload is a PUT to SKETCH_REPO images/ and carries the PNG bytes" '[[ "$(cat $LOG/gh.log)" == "api -X PUT repos/o/priv/contents/images/sketch-"*".png --input -" ]] && [ "$(python3 -I -c "import json,base64,sys; sys.stdout.buffer.write(base64.b64decode(json.load(open(sys.argv[1]))[\"content\"]))" $LOG/gh.in | md5sum)" = "$(md5sum < $T/s2/sketch.png)" ]'
 rm -f "$LOG"/*.log
-out=$($S "$T/s2" send 7 2>&1); rc=$?; check "S4 plain number works too" '[ $rc = 0 ] && [[ "$(cat $LOG/sec.log)" == "say #7 "* ]]'
+out=$($S "$T/s2" send 7 2>&1); rc=$?; check "S4 plain number works too" '[ $rc = 0 ] && [[ "$(cat $LOG/sec.log)" == "say o/board#7 "* ]]'
 rm -f "$LOG"/*.log; rm -f "$T/s2/sketch.png"
 out=$($S "$T/s2" send '#42' 2>&1); rc=$?; check "S5 missing PNG: exit 2, nothing uploaded or posted" '[ $rc = 2 ] && [ ! -e $LOG/gh.log ] && [ ! -e $LOG/sec.log ]'
 echo "not a png" > "$T/s2/sketch.png"
