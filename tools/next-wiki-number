@@ -1,0 +1,17 @@
+#!/bin/bash
+# #674: print the next free NNNN for a numbered wiki dir, looking at
+# origin/main AND the files of open PRs, so parallel workers do not
+# pick the same number.
+# Usage: tools/next-wiki-number wiki/rca|wiki/decisions
+# Run `git fetch` first. If gh fails, warns and uses main only (the
+# CI check tools/check-wiki-numbers still catches a clash).
+dir=${1%/}
+case "$dir" in wiki/rca|wiki/decisions) ;; *) echo "usage: $0 wiki/rca|wiki/decisions" >&2; exit 2;; esac
+if prs=$(gh pr list --state open --limit 200 --json files --jq '.[].files[].path' 2>/dev/null)
+then :; else prs=""; echo "warning: gh failed; open PRs not checked" >&2; fi
+names=$( { git ls-tree --name-only "origin/main:$dir/" 2>/dev/null
+           ls "$dir" 2>/dev/null
+           printf '%s\n' "$prs" | grep "^$dir/" | sed 's|.*/||'
+         } )
+max=$(printf '%s\n' "$names" | grep -oE '^[0-9]{4}-' | cut -c1-4 | sort -n | tail -1)
+printf '%04d\n' $((10#${max:-0} + 1))

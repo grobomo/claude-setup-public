@@ -11,6 +11,14 @@ fixes such as a typo). An auto-fix by run-health-checks (#523) needs
 a page with the line `Auto-fix: ID` within 24 h, or the `rca-missing`
 health check opens a card. Decision: [0038](../decisions/0038-rca-for-bug-fixes.md).
 
+## Picking the number (#674)
+
+Run `git fetch; tools/next-wiki-number wiki/rca` (same for `wiki/decisions`).
+It prints the next free NNNN, counting origin/main and the files of open
+PRs. Never count by hand: three times two PRs took the same number. CI
+(`tools/check-wiki-numbers`) fails when two files share a number. If two
+PRs still clash, the one merged second renames its file and fixes links.
+
 ## Template (copy to NNNN-short-name.md)
 
     # NNNN: short name

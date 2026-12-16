@@ -12,5 +12,8 @@ else no "prompt lacks How to test"; fi
 if grep -qF 'Tap ok if it works, problem if not.' "$P"
 then ok "prompt gives the ok|problem line"
 else no "prompt lacks the ok|problem line"; fi
+if grep -qF 'tools/next-wiki-number wiki/rca' "$P"
+then ok "prompt names next-wiki-number"
+else no "prompt lacks next-wiki-number"; fi
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
