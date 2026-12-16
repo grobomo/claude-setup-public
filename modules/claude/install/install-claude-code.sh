@@ -16,6 +16,10 @@
 #    download https://claude.ai/install.sh to a file (never piped), log
 #    its sha256, run it (as $SUDO_USER when run with sudo), then check
 #    the binary with verify-claude-code-install.sh.
+# 4. After a package install: a native copy at ~/.local/bin/claude (of
+#    $SUDO_USER, else $HOME) is renamed claude-native so it cannot win in
+#    PATH, and DISABLE_AUTOUPDATER=1 is added to its settings.json env
+#    (only if absent; a bad settings.json is left alone). Idempotent.
 # Exit: 0 installed, 1 failed, 2 usage, 4 key fingerprint mismatch.
 # Env (tests): OS_RELEASE, ROOT (prefix for /etc), CLAUDE_DL_BASE,
 #   INSTALLER_URL, CLAUDE_KEY_FPR, VERIFY_CMD, ASSUME_ROOT=1|0.
@@ -32,7 +36,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --channel) CH=${2:-}; shift 2 || { echo "usage: --channel stable|latest" >&2; exit 2; } ;;
     --native) NATIVE=1; shift ;;
-    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -126,6 +130,49 @@ native() {
   esac
 }
 
+# After a package install, retire a leftover native copy (#878).
+retire_native() {
+  uh=$HOME
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    uh=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+  fi
+  [ -n "$uh" ] && [ -d "$uh" ] || { say "no home directory found: native copy not checked"; return 0; }
+  nb=$uh/.local/bin
+  if [ -e "$nb/claude" ] || [ -L "$nb/claude" ]; then
+    if [ -e "$nb/claude-native" ] || [ -L "$nb/claude-native" ]; then
+      say "WARNING: $nb/claude and claude-native both exist; left as is (the native claude may win in PATH)"
+    else
+      mv "$nb/claude" "$nb/claude-native" && say "native copy renamed to $nb/claude-native"
+    fi
+  fi
+  [ -e "$nb/claude-native" ] || [ -L "$nb/claude-native" ] || return 0
+  command -v python3 >/dev/null 2>&1 || { say "WARNING: python3 missing; set DISABLE_AUTOUPDATER=1 in $uh/.claude/settings.json by hand"; return 0; }
+  mkdir -p "$uh/.claude"
+  python3 -I -c '
+import json, os, sys
+p = sys.argv[1]
+try:
+    d = json.load(open(p)) if os.path.exists(p) else {}
+    env = d.setdefault("env", {})
+    if not isinstance(d, dict) or not isinstance(env, dict):
+        raise ValueError("unexpected layout")
+except (ValueError, OSError, AttributeError):
+    print("install-claude-code: WARNING: %s is not usable JSON; set DISABLE_AUTOUPDATER=1 by hand" % p)
+    sys.exit(0)
+if "DISABLE_AUTOUPDATER" in env:
+    sys.exit(0)
+env["DISABLE_AUTOUPDATER"] = "1"
+tmp = p + ".tmp"
+json.dump(d, open(tmp, "w"), indent=2); open(tmp, "a").write("\n")
+os.replace(tmp, p)
+print("install-claude-code: DISABLE_AUTOUPDATER=1 set in " + p)
+' "$uh/.claude/settings.json"
+  if is_root; then
+    o=$(stat -c %u:%g "$uh"); chown "$o" "$uh/.claude" "$uh/.claude/settings.json" 2>/dev/null
+  fi
+  return 0
+}
+
 FAM=$(family); WAY=""
 if [ -n "$NATIVE" ]; then
   say "--native: skipping the package repository"
@@ -135,6 +182,7 @@ elif ! is_root; then
   say "package path ($FAM) needs root; rerun with sudo to use it"
 elif "pkg_$FAM"; then
   WAY="$FAM package ($CH channel)"
+  retire_native
 else
   say "package install via $FAM failed"
 fi
