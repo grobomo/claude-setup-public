@@ -1753,6 +1753,7 @@ check "PM6 prio, field write fails: 502 with the error" '[ "${out##*"$NL"}" = 50
 P=$(curl -s $U/); J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
 check "PM7 page: chip is a Priority select P0 (locked) P1-P4; JS posts api/prio, skips same value, reloads list" '[[ "$P" == *"<select id=\"mp\" aria-label=\"Priority\" hidden><option value=\"0\" disabled>P0</option><option value=\"1\">P1</option>"*"<option value=\"4\">P4</option></select>"* && "$J" == *"if(v==old)return;"* && "$J" == *"fetch(\"api/prio\""* && "$J" == *"LASTJ=\"\";load(true);liveIssue()"* && "$J" == *"s.disabled=p==0"* ]]'
 check "PM8 css: priority select is a 44 px tap target from tokens" '[[ "$C" == *"#mp{font:inherit;color:var(--muted)"*"min-height:44px"* ]]'
+check "VF1 Verify deck, no browser: lowest card first, problem: prefix, OK quick button first (#574)" '[[ "$J" == *"function vfcards(d){"*".sort(function(a,b){return a.n-b.n}).map(function(i){return{id:i.n,n:i.n"* && "$J" == *"d==\"problem\"?\"problem: \"+t:t"* && "$J" == *"quick:[[OKT,\"deckyes\"],[VFT,\"decknot\"]]"* ]]'
 
 out=$(python3 -I "$(dirname "$0")/test_issue_route.py" 2>&1)
 check "IR1 issue route fetched once, before page.route (#378, tests/test_issue_route.py)" '[ "${out##*failed }" = 0 ]'
