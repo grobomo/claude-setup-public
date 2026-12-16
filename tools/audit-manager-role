@@ -7,14 +7,16 @@ Prints one FAIL line per problem, or "ok: N cards checked". Exit 1 on
 any FAIL, 2 when the board cannot be read.
 
 Rules (wiki/plans/more-workers.md step 7):
-  1. a Queued card has worker-ok, blocked, or owner claude (a gate).
-     Ownerless means untriaged, not "no Agent field": the router sets
-     Agent only when it routes a card, so a waiting worker-ok card has
-     none (#608)
-  2. a card with worker-ok whose last router result was a flag or
-     failure (FLAGS, worker-flags.jsonl) is back in triage: the router
-     removes worker-ok, so one still there that was not touched since
-     the flag was never triaged
+  #838 (opt-out routing, #830 decision 0087): every Queued card goes
+  to a worker unless it has the label manager (or blocked). So a card
+  is the manager's only with the manager label; all others are
+  worker cards.
+  1. a Queued card the manager owns (Agent claude) has the manager
+     label (or blocked): without it the router hands it to a worker.
+  2. an open card whose last router result was a flag or failure
+     (FLAGS, worker-flags.jsonl) is back in triage: the router adds
+     manager (route-act unlabel), so one still routable (no manager,
+     no blocked) and not touched since the flag was never triaged
   3. every open issue in the board REPO has a board card (#617): an
      issue made with raw `gh issue create` is off the board, so board
      verify/move fail on it until `board adopt N`
@@ -35,7 +37,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME")
                      or os.path.expanduser("~/.local/state"), "claude-setup")
-WORKER, BLOCKED, MANAGER = "worker-ok", "blocked", "claude"
+HELD, BLOCKED, MANAGER = "manager", "blocked", "claude"
 
 
 def epoch(s):
@@ -99,15 +101,17 @@ def audit(cards, flags, issues=()):
     for c in cards:
         n, labels = c["number"], c.get("labels") or []
         owner = str(c.get("agent") or "").lower()
-        if c.get("state") == "OPEN" and c.get("status") == "Queued":
-            if not (WORKER in labels or BLOCKED in labels or owner == MANAGER):
-                fails.append(f"FAIL #{n}: Queued card has no worker-ok,"
-                             " blocked or owner claude (gate)")
+        held = HELD in labels or BLOCKED in labels
+        if c.get("state") != "OPEN" or held:
+            continue
+        if c.get("status") == "Queued" and owner == MANAGER:
+            fails.append(f"FAIL #{n}: manager's Queued card has no manager"
+                         " label; the router gives it to a worker")
         fl = flags.get(n)
-        if (WORKER in labels and fl and fl.get("kind") != "done"
+        if (fl and fl.get("kind") != "done"
                 and epoch(c.get("updated")) <= fl.get("t", 0)):
-            fails.append(f"FAIL #{n}: worker label kept after router result"
-                         f" {fl.get('kind')}; not back in triage")
+            fails.append(f"FAIL #{n}: still routable after router result"
+                         f" {fl.get('kind')}; not back in triage (add manager)")
     return fails
 
 

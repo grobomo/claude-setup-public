@@ -25,24 +25,30 @@ card() { # N STATUS LABELS-JSON AGENT-JSON UPDATED
   echo "{\"number\":$1,\"status\":\"$2\",\"state\":\"OPEN\",\"labels\":$3,\"agent\":$4,\"updated\":\"$5\"}"; }
 OLD=2026-01-01T00:00:00Z
 
-run "[$(card 1 Queued '["worker-ok"]' '"claude3"' $OLD),$(card 2 Queued '["blocked"]' '"claude"' $OLD),$(card 3 Queued '[]' '"claude"' $OLD),$(card 4 Now '[]' null $OLD)]"
+run "[$(card 1 Queued '["worker-ok"]' '"claude3"' $OLD),$(card 2 Queued '["blocked"]' '"claude"' $OLD),$(card 3 Queued '["manager"]' '"claude"' $OLD),$(card 4 Now '[]' null $OLD)]"
 check "clean board: ok, exit 0" '[ $rc = 0 ] && [ "$out" = "ok: 4 cards checked" ]'
 
-run "[$(card 5 Queued '["worker-ok"]' null $OLD)]"
-check "waiting worker-ok card, no agent: no FAIL" '[ $rc = 0 ]'
+run "[$(card 5 Queued '[]' null $OLD),$(card 6 Queued '["P1"]' '"claude3"' $OLD)]"
+check "#838 unlabelled Queued cards are worker cards: no FAIL" '[ $rc = 0 ]'
 
-run "[$(card 10 Queued '[]' null $OLD)]"
-check "untriaged card: one FAIL line" '[ $rc = 1 ] && [ "$(echo "$out" | grep -c "^FAIL #10:")" = 1 ] && echo "$out" | grep -q "(gate)"'
+run "[$(card 10 Queued '[]' '"claude"' $OLD)]"
+check "#838 manager's Queued card without manager label: one FAIL" '[ $rc = 1 ] && [ "$(echo "$out" | grep -c "^FAIL #10:")" = 1 ] && echo "$out" | grep -q "no manager label"'
 
-run "[$(card 6 Queued '["P1"]' '"claude3"' $OLD)]"
-check "Queued card without worker-ok/blocked/claude" '[ $rc = 1 ] && echo "$out" | grep -q "^FAIL #6: .*(gate)"'
+run "[$(card 11 Now '[]' '"claude"' $OLD)]"
+check "#838 manager's card in Now: no FAIL (router reads Queued only)" '[ $rc = 0 ]'
 
 echo '{"t":1800000000,"card":7,"kind":"flag"}' > "$FLAGS"
 run "[$(card 7 Queued '["worker-ok"]' '"claude3"' 2026-01-01T00:00:00Z)]"
-check "flagged card keeps worker-ok" '[ $rc = 1 ] && echo "$out" | grep -q "^FAIL #7: worker label kept.*flag"'
+check "flagged card still routable (no manager label)" '[ $rc = 1 ] && echo "$out" | grep -q "^FAIL #7: still routable.*flag"'
 
-run "[$(card 7 Queued '["worker-ok"]' '"claude3"' 2030-01-01T00:00:00Z)]"
-check "worker-ok re-added after the flag: ok" '[ $rc = 0 ]'
+run "[$(card 7 Queued '["manager"]' '"claude3"' $OLD)]"
+check "#838 flagged card given back (manager label): ok" '[ $rc = 0 ]'
+
+run "[$(card 7 Queued '[]' '"claude3"' 2030-01-01T00:00:00Z)]"
+check "touched after the flag (re-queued for workers): ok" '[ $rc = 0 ]'
+
+c7=$(card 7 Queued '[]' null $OLD); run "[${c7/OPEN/CLOSED}]"
+check "#838 closed flagged card: ok" '[ $rc = 0 ]'
 
 echo '{"t":1800000000,"card":8,"kind":"done"}' > "$FLAGS"
 run "[$(card 8 Queued '["worker-ok"]' '"claude3"' $OLD)]"
@@ -84,8 +90,9 @@ if [ -z "${MUTANT:-}" ]; then
     if AUDIT=$T/mut.py MUTANT=1 bash "$0" >/dev/null 2>&1; then
       out="$1 survived"; check "mutation caught: $1" false
     else check "mutation caught: $1" true; fi; }
-  mut "gate rule" 's/if not (WORKER in labels/if False and not (WORKER in labels/'
-  mut "rule 1 back" 's/^\( *\)if not (WORKER in labels/\1if not owner: fails.append(f"FAIL #{n}: no owner")\n&/'
+  mut "owner rule" 's/and owner == MANAGER:/and False:/'
+  mut "held skip" 's/held = HELD in labels or BLOCKED in labels/held = BLOCKED in labels/'
+  mut "open only" 's/if c.get("state") != "OPEN" or held:/if held:/'
   mut "flag rule" 's/and epoch(c.get("updated")) <= fl.get("t", 0)/and False/'
   mut "off-board rule" 's/for n in sorted(set(issues) - on_board)/for n in []/'
   mut "done rows count" 's/fl.get("kind") != "done"/True/'

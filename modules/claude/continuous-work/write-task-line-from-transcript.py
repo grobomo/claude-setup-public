@@ -22,7 +22,8 @@ This runs from a timer (task-line-writer.timer, every 5 min):
    passes), then it goes through tools/doing (open-issue check +
    board sync-now). Refused: old line kept, reason printed.
    The model once named "#394", a PR in Verify. #818: also a
-   worker's card (worker-ok label or claudeN Agent): the
+   worker's card (worker-ok label, claudeN Agent, or #838 a
+   Queued card without the manager label or {claude}): the
    manager's last work is often a worker spec, so the model
    names that card; tools/doing refuses it (no --take here).
 6. #626 resume: the current line's card in Queued (a 15 min idle
