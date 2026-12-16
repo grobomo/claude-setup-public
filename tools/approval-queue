@@ -98,6 +98,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 TESTING = os.environ.get("APPROVAL_QUEUE_TEST") == "1"
@@ -498,7 +499,7 @@ def retire_steps(cards):
     if not cards:
         return
     tmp = tempfile.mkdtemp(prefix="retire-steps-")
-    wt, br = os.path.join(tmp, "wt"), "retire-steps-" + "-".join(map(str, cards))
+    wt, br = os.path.join(tmp, "wt"), "retire-steps-" + "-".join(map(str, cards)) + time.strftime("-%Y%m%d%H%M%S")
     try:
         steps = [["worktree", "add", "-q", "--detach", wt, REF],
                  ["-C", wt, "rm", "-q", *[f"wiki/queue/{n}.steps" for n in cards]],
