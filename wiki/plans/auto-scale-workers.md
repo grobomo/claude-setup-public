@@ -132,6 +132,7 @@ C. Admission gate in route-cards-to-workers, with tests
    run `tools/report-admission-shadow` (#815, how-to:
    wiki/howto/router-admission-shadow.md).
 D. earlyoom: rule 6 review, gsu plan, install, config in repo.
+   Done: #661 (PR 460), installed by gsu 2026-12-15.
 E. App: show "waiting for RAM" on the board.
 
 ## Open questions (for the manager)
