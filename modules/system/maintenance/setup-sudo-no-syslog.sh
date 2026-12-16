@@ -12,11 +12,18 @@
 #   claude-setup-sudo-no-syslog check            print live state
 #   claude-setup-sudo-no-syslog undo             remove the file
 #
-# Default USERs: claude claude2 claude3 claude4. The rule is
-# "Defaults:USER,... !syslog": ":" matches the account that RUNS
-# sudo (man sudoers, Default_Type), so every sudo line of a worker
-# goes to sudo.log only, whoever it runs as. Other accounts (the
-# human admin) keep syslog.
+# Default USERs: claude2 claude3 claude4 claude5. The rule is
+# "Defaults>USER,... !syslog": ">" matches the account a command runs
+# AS (man sudoers, Default_Type). The bulk lines are runs as a
+# worker ("claude : ... USER=claude2"); runs as root keep going to
+# syslog and the journal. Reason: the gsu audit
+# (modules/claude/sudo-window/claude-sudo-window.sh, journalctl
+# SYSLOG_IDENTIFIER=sudo, lines of the window account) reads the
+# journal, so the window account ("claude", or USER= in
+# /etc/claude-sudo-window.conf) must NEVER be listed with ":" and no
+# listed name may be it; apply refuses root, claude and that account.
+# The audit only counts worker runs (#316), so its count drops to 0
+# (sudo.log still has them).
 # apply refuses unless sudo already has a logfile (else the worker
 # sudo lines would be logged nowhere), checks the new file with
 # "visudo -cf" BEFORE moving it into place, and ends with a check of
@@ -39,11 +46,14 @@ MARK='# managed by setup-sudo-no-syslog.sh (#753)'
 D=$R/etc/sudoers.d
 F=$D/claude-setup-no-syslog
 [ $# = 0 ] || [ "$MODE" = apply ] || fail "only apply takes USERs"
-[ $# -gt 0 ] || set -- claude claude2 claude3 claude4
+[ $# -gt 0 ] || set -- claude2 claude3 claude4 claude5
+WU=$(sed -n 's/^USER=//p' "$R/etc/claude-sudo-window.conf" 2>/dev/null | head -n 1 || true)
 for u in "$@"; do
   case $u in
   ''|*[!a-z0-9_-]*|-*) fail "bad user name: $u" ;;
+  root|claude) fail "$u opens gsu windows or is root: its sudo lines must stay in the journal (audit)" ;;
   esac
+  [ -z "$WU" ] || [ "$u" != "$WU" ] || fail "$u opens gsu windows (conf USER=): refused"
 done
 
 state() {
@@ -69,8 +79,8 @@ apply)
   t=$(mktemp "$D/.claude-setup-no-syslog.XXXXXX")
   trap 'rm -f "$t"' EXIT INT TERM
   { echo "$MARK"
-    echo "# keep sudo.log, drop the syslog/journal copy"
-    echo "Defaults:$list !syslog"; } > "$t"
+    echo "# runs AS a worker: keep sudo.log, drop the syslog/journal copy"
+    echo "Defaults>$list !syslog"; } > "$t"
   chmod 0440 "$t"
   # sudo ignores names with "." or "~", so the temp name is inert.
   "$VS" -cf "$t" > /dev/null || fail "visudo rejected the new file"

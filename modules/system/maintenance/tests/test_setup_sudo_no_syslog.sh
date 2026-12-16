@@ -28,7 +28,7 @@ out=$(run check); check "check on empty root: OFF, no change" '[ $? -eq 0 ] && e
 out=$(sh "$S" check 2>&1); check "no ROOT and not root: refused" '[ $? -ne 0 ]'
 out=$(run apply); rc=$?
 check "apply: file mode 440" '[ $rc -eq 0 ] && [ "$(stat -c %a "$F")" = 440 ]'
-check "apply: default workers, one rule line" '[ "$(grep -v "^#" "$F")" = "Defaults:claude,claude2,claude3,claude4 !syslog" ]'
+check "apply: default workers, one rule line" '[ "$(grep -v "^#" "$F")" = "Defaults>claude2,claude3,claude4,claude5 !syslog" ]'
 check "apply: no temp files left" '[ "$(ls -A "$T/etc/sudoers.d")" = claude-setup-no-syslog ]'
 out=$(run check); check "check: shows ON and the rule" 'echo "$out" | grep -q "state: ON" && echo "$out" | grep -q "!syslog"'
 out=$(run apply); check "apply twice: ok" '[ $? -eq 0 ]'
@@ -36,8 +36,15 @@ out=$(run undo); check "undo: file gone" '[ $? -eq 0 ] && [ ! -e "$F" ]'
 out=$(run undo); check "undo twice: ok" '[ $? -eq 0 ]'
 out=$(run apply 'a;b'); check "bad user name refused" '[ $? -ne 0 ] && [ ! -e "$F" ]'
 out=$(run apply 'x y'); check "space in user refused" '[ $? -ne 0 ] && [ ! -e "$F" ]'
-out=$(run apply bad); check "custom user list" '[ $? -eq 0 ] && grep -qx "Defaults:bad !syslog" "$F"'
+out=$(run apply bad); check "custom user list" '[ $? -eq 0 ] && grep -qx "Defaults>bad !syslog" "$F"'
 run undo > /dev/null
+out=$(run apply claude2 claude); check "claude (gsu window account) refused" '[ $? -ne 0 ] && [ ! -e "$F" ]'
+out=$(run apply root); check "root refused" '[ $? -ne 0 ] && [ ! -e "$F" ]'
+printf 'USER=winacct\n' > "$T/etc/claude-sudo-window.conf"
+out=$(run apply winacct); check "account in window conf refused" '[ $? -ne 0 ] && [ ! -e "$F" ]'
+out=$(run apply claude2); check "worker still ok with conf" '[ $? -eq 0 ]'
+check "no ':' rule ever written" '! grep -q "^Defaults:" "$F"'
+run undo > /dev/null; rm -f "$T/etc/claude-sudo-window.conf"
 out=$(run apply BAD); check "uppercase user refused" '[ $? -ne 0 ]'
 # visudo rejects: nothing moves into place
 printf '#!/bin/sh\n[ "$1" = -cf ] && exit 1\nexit 0\n' > "$T/visudo-fail"; chmod +x "$T/visudo-fail"

@@ -12,36 +12,40 @@ sudo.log +1.7 MB/min, secure +1.0 MB/min. #721 caps file sizes
 (size 200M, rotate 7); this removes a duplicate.
 
 ## Options
-1. `Defaults>claudeN !syslog` (runas match, as the card first
-   said). Only covers sudo run AS that account. Most worker sudo
-   lines run as root or other accounts, so most would stay.
-2. `Defaults:claudeN !syslog` (invoking-user match). Covers every
-   sudo line a worker writes, whoever it runs as. Chosen.
-3. Global `Defaults !syslog`: also silences the human admin's
-   sudo lines in secure. Rejected: loses the normal admin trail.
-4. Narrow `log_subcmds` to chosen commands: keeps both copies,
-   saves less, and weakens the 0040 audit. Rejected.
-5. Leave it, rely on rotation (#721): the duplicate still costs
-   writes and rotation churn. Rejected.
+1. `Defaults>claude2,...  !syslog` (runas match, as the card said).
+   Covers sudo run AS a worker: the bulk lines. Chosen (manager
+   review of PR 529).
+2. `Defaults:claude,... !syslog` (invoking-user match). First draft.
+   Rejected: the gsu audit (modules/claude/sudo-window/
+   claude-sudo-window.sh, `journalctl SYSLOG_IDENTIFIER=sudo`, lines
+   of the account `claude`) would see nothing, so every audit would
+   say "no unplanned commands".
+3. Global `Defaults !syslog`: also silences the human admin's lines
+   and the audit. Rejected.
+4. Narrow `log_subcmds`: saves less, weakens 0040. Rejected.
+5. Leave it, rely on rotation (#721). Rejected.
 
 ## Choice
-Option 2: `/etc/sudoers.d/claude-setup-no-syslog` with
-`Defaults:claude,claude2,claude3,claude4 !syslog`.
+Option 1: `/etc/sudoers.d/claude-setup-no-syslog` with
+`Defaults>claude2,claude3,claude4,claude5 !syslog`.
+- Reason for `>`: the gsu audit reads the journal for lines of the
+  window account. Runs AS root keep going to syslog and the journal.
+- Never list `claude` or any account that opens gsu windows (the
+  script refuses them, and root; a test covers it).
+- The audit counts worker runs (#316); that count drops to 0 after
+  this. sudo.log still has them.
 - Kept: sudo.log (audit copy), the I/O logs (0040), auditd.
-- Dropped: the syslog line, so also its secure and journal copies.
-- Safety: the script refuses to apply unless sudo already has a
-  logfile (else worker sudo lines would be logged nowhere); checks
-  the file with `visudo -cf` before moving it in; mode 0440;
-  `check` prints the live state; `undo` removes only its own file.
-- Saves about 1.0 MB/min in secure = 1.44 GB/day (plus the journal
-  copy, not measured). sudo.log is unchanged.
+- Safety: refuses unless sudo already has a logfile; `visudo -cf`
+  before moving in; mode 0440; `check` prints state; `undo` removes
+  only its own file.
+- Saving: at most the runas-worker share of 1.0 MB/min in secure (the all-lines figure). Not measurable by a worker (no journal access); an admin runs the grep -c from the PR.
 
 ## Limits
 - Assumes the worker accounts are the main writers (they are the
   automated ones). Re-measure with claude-measure-disk after.
 - `tools/audit-as-claude2` reads auditd, not syslog: unaffected.
-  Any tool that greps secure or the journal for worker sudo lines
-  must read sudo.log instead.
+  Any tool that greps secure or the journal for worker-run sudo
+  lines must read sudo.log instead.
 
 ## Sources
 - man sudoers (sudo 1.9.17p2, this machine): Default_Type

@@ -116,7 +116,8 @@ queue (`wiki/queue/721.steps`, pinned sha256):
 `setup-sudo-no-syslog.sh` -> `claude-setup-sudo-no-syslog apply [USER...]|check|undo`
 (`wiki/queue/753.steps`, decision 0079). `apply` writes
 `/etc/sudoers.d/claude-setup-no-syslog`
-(`Defaults:claude,claude2,claude3,claude4 !syslog`, mode 0440) after
+(`Defaults>claude2,claude3,claude4,claude5 !syslog`, mode 0440;
+runs AS a worker only; refuses `claude`, root and the gsu window account) after
 `visudo -cf` accepts it, and refuses if sudo has no logfile.
 `sudo.log` and the I/O logs stay; the syslog copy (secure, journal)
 stops. `check` changes nothing. `undo` removes only its own file.
