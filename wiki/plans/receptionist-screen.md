@@ -1,7 +1,6 @@
 # Plan: screen receptionist hand-overs (#80)
 
-Status: step 1 live 2026-12-08; user: "flag only for now and review
-what would have been blocked" -> review step 6 (tools/secretary).
+Status: done 2026-12-08 (#80): step 1 built (screen_text() flags only, via agent_firewall.scan; item still queued). Step 2 (Prompt Guard on a bigger host) is parked: only if the user wants it.
 
 ## Goal (user, #80)
 The receptionist passes chats to the secretary "after a security

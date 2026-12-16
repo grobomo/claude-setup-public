@@ -1,8 +1,6 @@
 # Plan: a public copy of this project (three-repo workflow)
 
-Date: 2026-12-07. Status: approved by the user on #64 ("yes let's make a
-new public repo and build it so others will also create a private
-personal repo"), building.
+Date: 2026-12-07. Status: done 2026-12-07 (this public repo exists; approved on #64; decisions 0025, 0026, howto three-repos.md).
 
 ## Why a NEW repo instead of publishing this one
 GitHub's docs: after a history rewrite and force-push, old commits "may

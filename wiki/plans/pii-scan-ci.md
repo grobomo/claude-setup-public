@@ -1,6 +1,6 @@
 # Plan: PII and secret scan before publishing (card #51)
 
-Status: done 2026-12-07 (all 3 parts; part 3 runs locally as a Haiku
+Status: done 2026-12-12 (all 3 parts built 2026-12-07; #222 trimmed the review; part 3 runs locally as a Haiku
 hook, see the last progress entry). Approved by user 2026-12-06
 (card #51: "all 3 are good with me").
 

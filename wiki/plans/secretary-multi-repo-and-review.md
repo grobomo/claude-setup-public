@@ -1,8 +1,8 @@
 # Plan: secretary for several repos + 6-hourly GitHub review
 
-Date: 2026-12-07. Status: built and live 2026-12-07 (part B 16:12, part A 16:22 CST);
-user asked for both. Cards: #66 (watchdog question showed the need for status
-checks), user message 2026-12-07 15:4x CST.
+Status: done 2026-12-07 (parts A, B, C built: repos.conf, review-due + github-review-report, remind). Cards: #66.
+
+Date: 2026-12-07. Card: #66; the user asked for both parts.
 
 ## Why
 

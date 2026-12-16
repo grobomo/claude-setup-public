@@ -1,7 +1,6 @@
 # Plan: sketch pad + receptionist chat in the web app (#80)
 
-Status: accepted 2026-12-08 (user, #80; routing decided below). Build
-after the weekly usage reset, one step at a time.
+Status: done 2026-12-08 (user, #80). Steps 1 (sketch), 2 (/chat) and 3 (routing) built and tested; the open security screen is built, see receptionist-screen.md.
 
 ## Ask (user, #80)
 "draw like Microsoft paint in a special page of the web app, and

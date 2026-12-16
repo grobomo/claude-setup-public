@@ -1,6 +1,6 @@
 # Plan: Updates feed with an "account manager" (#233)
 
-Status: built (steps 1-3 on main; checked 2026-12-14: comms-app suite 502 pass, UF1-UF7 cover the feed). Open: step 4 only, the user trying it. The user approved building it ("Sounds good build it"). The user wants Slack-style update cards: one per issue that changed, short summary, similar ones grouped and cleared in bulk; swipe right opens the issue, swipe left dismisses and marks it read.
+Status: waiting on user: step 4, the user trying the feed (#233). Steps 1-3 built 2026-12-12 (UF1-UF7; checked 2026-12-14). The user approved building it ("Sounds good build it"). The user wants Slack-style update cards: one per issue that changed, short summary, similar ones grouped and cleared in bulk; swipe right opens the issue, swipe left dismisses and marks it read.
 
 ## Facts (checked 2026-12-12)
 - L1 runs once per new issue and keeps no memory (#233 thread). Its budget is 20 runs/day, so the feed gets its own job and budget.

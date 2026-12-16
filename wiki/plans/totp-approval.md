@@ -1,6 +1,6 @@
 # Plan: 2FA (TOTP) approval for security-boundary changes (#249)
 
-Status: draft. Parts 1, 3 and 4 (verifier, approve tool + record, optional push hook) are built and inert; the part 2 installer is written, not run. Module README: `modules/security/totp/README.md`. Running part 2 and wiring need the user's yes (they add a root-owned secret and a service). Card text: Authenticator code to confirm boundary changes, push to the phone, secret and verifier root-owned.
+Status: waiting on user: yes to run the part 2 sudo plan, pick the push channel (Open 1) and the code-entry place (Open 2). Built and inert: verifier, approve tool and record, push hook (parts 1, 3, 4); installer script written, not run (part 2). Left after the yes: wire sudo-window to `approve check --consume` (protected path). Module README: `modules/security/totp/README.md`.
 
 ## Why
 Today every comment on the comms issues is posted by one GitHub account through Claude's own token, so nothing can tell the user's "yes" from Claude's (security-guard.md, item 3). A TOTP code is something only the user's phone can make, so a root-owned check of it is real proof of approval.

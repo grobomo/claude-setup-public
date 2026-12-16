@@ -1,5 +1,7 @@
 # Plan: schedule view for all timers (#193)
 
+Status: done 2026-12-15 (#193): list-scheduled-jobs.py and the /schedule page built; check covered by --check-repo; health-check rows (#536).
+
 Ask (user, #169 -> #193): one place that shows every scheduled job, and if possible one master timer per period (1 min, 5 min, hourly, daily) that runs all jobs of that period.
 
 ## Facts (checked 2026-12-11)

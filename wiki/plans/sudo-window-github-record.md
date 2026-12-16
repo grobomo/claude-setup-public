@@ -1,7 +1,6 @@
 # Plan: one GitHub issue per sudo window
 
-Status: built 2026-12-07 00:40, CI green; record service live. Waits on
-user re-running the root installer (v2 audit writes sudo-audits/). User request 2026-12-06:
+Status: done 2026-12-14 (post-sudo-audits-to-github.sh and install script in modules/claude/sudo-window; audits post as issues). Audited 2026-12-16. Was: built 2026-12-07; waited on the user re-running the root installer. User request 2026-12-06:
 "keep a record of all sudo commands ... each sudo window can be its
 own github issue ... attach the audit report as a issue comment".
 

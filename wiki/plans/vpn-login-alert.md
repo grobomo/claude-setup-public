@@ -1,5 +1,7 @@
 # Plan: VPN login alert, 1 min (#169)
 
+Status: done 2026-12-12 (#169): `modules/monitoring/vpn-login-alert/` has the snapshot script, poster, both timers and tests; the root snapshot timer is live. Posting now goes via the secretary outbox.
+
 Ask (user, #169): "Yes build the 1 min alert". Same pattern as the SSH alert (modules/monitoring/ssh-login-alert).
 
 ## Facts

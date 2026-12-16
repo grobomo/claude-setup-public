@@ -1,6 +1,6 @@
 # Plan: workers do all the work (#275)
 
-Status: reviewed 2026-12-13 (fresh subagent: 5 must, 4 should, all folded in); building. Decision: [0052](../decisions/0052-workers-have-full-control.md). Builds on [worker-autonomy.md](worker-autonomy.md) (0050) and [more-workers.md](more-workers.md).
+Status: building: steps 8 and 9 left (5c install unchecked). Built: 1 identity (#276), 2 CODEOWNERS, 3 self-merge-pr, 4 retire ship and deploy-main timer, 5 gsu per worker code (v13, #292), 6a/6b deny list as hint, 7 changelog repo (#294). Reviewed 2026-12-13 (fresh subagent: 5 must, 4 should, all folded in). Decision: [0052](../decisions/0052-workers-have-full-control.md). Builds on [worker-autonomy.md](worker-autonomy.md) (0050) and [more-workers.md](more-workers.md).
 
 ## Goal
 

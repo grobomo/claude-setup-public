@@ -1,6 +1,6 @@
 # Plan: workers on VPS2 (#319) -- two workers (claude5, claude6) as a crash-recovery test, decision 0088 (#831)
 
-Status: live (claude5) after #620 (2026-12-15). Open follow-ups: #623 (exam for remote workers, `tools/run-worker-exam`), #624 (tar on VPS2, role queued), #626 (status JSON for remote workers), #630 (save work on stop, remote WIP). Draft 2026-12-13 CST, revised after a fresh-subagent review (13 findings, all folded in below). User ask (#319): "Can we try two workers" (VPS2), plus "stop all" must stop them too, and the office watchdog (#332) must check them.
+Status: building: steps 6 and 7 left. Live (claude5) after #620 (2026-12-15). Left: office watchdog for remote hosts and remote WIP save on stop (#630), a live stop-all test, exam and pilot (#623 exam tool built). Other follow-ups: #624 (tar on VPS2), #626 (status JSON). Draft 2026-12-13 CST, revised after a fresh-subagent review. User ask (#319): "Can we try two workers" (VPS2), plus "stop all" must stop them too, and the office watchdog (#332) must check them.
 
 ## Facts (checked 2026-12-13 23:20 CST over ssh as `claude` on VPS2)
 - AlmaLinux 10.3, 1 CPU, 955 MB RAM (637 MB available idle), 1024 MB swap (exists already), 17 GB free disk.

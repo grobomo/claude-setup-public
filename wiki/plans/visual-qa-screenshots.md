@@ -1,6 +1,6 @@
 # Plan: visual QA with phone screenshots (#92)
 
-Status: building 2026-12-09 00:48 CST. Card: claude-comms#92.
+Status: done 2026-12-09 (#92): `tests/fake-gh.py`, `take-screenshots.sh/.py` and `take-screenshots.yml` are on main; lesson recorded in wiki/lessons.md.
 Decision: [0034](../decisions/0034-playwright-screenshots-in-ci.md).
 
 ## Why

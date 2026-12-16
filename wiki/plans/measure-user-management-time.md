@@ -1,5 +1,7 @@
 # Plan: measure the user's time on managing work (#139)
 
+Status: done 2026-12-10 (all 4 steps built).
+
 Goal: minutes per day the user spends managing Claude's work, trending
 down = success. Later a selling point (time saved per day).
 

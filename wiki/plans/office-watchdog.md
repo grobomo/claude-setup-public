@@ -1,6 +1,6 @@
 # Plan: office watchdog (#332)
 
-Status: draft 2026-12-13 CST, revised after a fresh-subagent review (11 findings, folded in). From #262: a separate service (own timer, own log) that checks every Claude, manager and workers. Idle with work waiting -> wake it. No response after N wakes -> tell the router/secretary and post on the card. The user asked (#262) how it tracks everyone: one shared roster (see wiki/plans/vps2-workers.md).
+Status: building: step 2 (read the dry-day log, then turn on WATCHDOG_ESCALATE=1) and the CI job line (.github/workflows is protected) left. Steps 1, 3, 4, 5 built (#474, #476, #478, #471). Draft 2026-12-13 CST, revised after a fresh-subagent review (11 findings, folded in). From #262: a separate service (own timer, own log) that checks every Claude, manager and workers. Idle with work waiting -> wake it. No response after N wakes -> tell the router/secretary and post on the card. The user asked (#262) how it tracks everyone: one shared roster (see wiki/plans/vps2-workers.md).
 
 ## What exists today (do not duplicate)
 - `tools/worker-alarm` (#275, wiki/plans/worker-idle-alarm.md): ROUTER DEAD, NO CARDS, START FAILS, PR CAP, STUCK PR, HUNG, CRASHED, LONG; own state/log, repeat interval, `ack`; silent when the router is off, STOP-ALL is set or limits are high. It runs from the Stop hook only, so it is silent when the manager is down.

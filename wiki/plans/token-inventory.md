@@ -1,5 +1,7 @@
 # Plan: token inventory and expiry alerts (#99)
 
+Status: done 2026-12-09. Inventory, 6 h checker and alerts built; the auditd watch from "Next" is built in token-read-audit.md.
+
 Problem: the Claude login expired and nobody noticed.
 Research: [token management](../research/2026-12-09-token-management.md).
 

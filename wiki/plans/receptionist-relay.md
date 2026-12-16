@@ -1,7 +1,6 @@
 # Plan: receptionist relays secretary updates (#80)
 
-Status: built 2026-12-09 01:10 CST. Card: claude-comms#80.
-Related: [agent-firewall](agent-firewall.md).
+Status: done 2026-12-09 (card #80). Built: add-local prints the id, chat-watch.json, api/chat/updates, poll + bubbles (serve-comms-app.py).
 
 ## Ask (user, #80, 2026-12-09)
 "if the secretary accepts the issue I'd like receptionist to relay

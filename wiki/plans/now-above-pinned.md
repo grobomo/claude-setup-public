@@ -1,5 +1,7 @@
 # Plan: Now group above pinned (#186)
 
+Status: done 2026-12-11 (#186; `nowl` list in the comms app).
+
 Ask (user, #186): "move now group to the top of item list, above pinned items ... easily verify which item is being worked on".
 
 ## Choice

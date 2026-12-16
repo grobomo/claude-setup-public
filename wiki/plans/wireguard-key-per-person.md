@@ -1,6 +1,6 @@
 # Plan: a WireGuard key for user2 (#169)
 
-Status: accepted 2026-12-11 (user, #169: option B, "one key per person with all failure conditions planned for").
+Status: done 2026-12-12 (#169): `manage-wireguard-peers.sh` and the setup re-run fix are on main with tests. The sudo plan run on #169 is the user's and is not checked here.
 Built 2026-12-11: manage-wireguard-peers.sh + setup keeps peers; tests 26/26, 12/12 mutants caught. Next: user runs the sudo plan on #169.
 
 ## Goal

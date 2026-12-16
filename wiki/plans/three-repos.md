@@ -1,6 +1,6 @@
 # Plan: three repos (decision 0026, #64)
 
-Status: DONE 2026-12-07 22:15 CST (all 6 steps verified). Replaces
+Status: done 2026-12-07 (all 6 steps verified, 22:15 CST). Replaces
 [comms-repo.md](comms-repo.md) (two repos), whose steps 1-5 were done.
 
 | Repo | Holds |

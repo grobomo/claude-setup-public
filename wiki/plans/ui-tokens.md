@@ -1,6 +1,6 @@
 # Plan: one style for every app page (#217)
 
-Status: draft 2026-12-12. The user (receptionist chat 2026-12-11): consistent UI choices and styling on every page; align related icons; do not overcrowd buttons unless asked.
+Status: done 2026-12-13 (#217): tokens, lint, screenshot pass, icon alignment and the UX principles are on main (steps 2 and 3 below).
 
 ## What is true today (checked 2026-12-12)
 - All 7 pages (todo, sketch, your time, browser live, activity, schedule, receptionist) are served by `modules/comms-app/serve-comms-app.py` and already share one stylesheet (`CSS`, served as `/app.css`, 226 rule blocks). JS also sets a few styles as strings.
