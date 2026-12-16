@@ -49,8 +49,12 @@ check("split", p.split_proposals(open(os.path.join(
     day, "proposals.md")).read()) ==
     [("Alpha", "A body"), ("Beta", "B body")])
 check("bad target -> 2", p.main([day, "o/r"], fake()) == 2)
+os.makedirs(os.path.join(t, "empty"))
 check("missing file -> 2",
-      p.main([os.path.join(t, "nope"), T], fake()) == 2)
+      p.main([os.path.join(t, "empty"), T], fake()) == 2)
+calls.clear()
+check("no folder (run skipped, #783) -> 0, nothing posted",
+      p.main([os.path.join(t, "nope"), T], fake()) == 0 and not calls)
 
 calls.clear()
 check("say fails -> 2", p.main([day, T], fake(fail_say=True)) == 2)

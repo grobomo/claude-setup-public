@@ -16,6 +16,9 @@ export BOARD_CMD=$T/board
 # fake secretary: prints $T/sec-out (if any), exits with $T/sec-rc (default 0)
 printf '#!/bin/sh\n[ -f "%s/sec-out" ] && cat "%s/sec-out"\nexit $(cat "%s/sec-rc" 2>/dev/null || echo 0)\n' "$T" "$T" "$T" > "$T/sec"; chmod +x "$T/sec"
 export SECRETARY_CMD=$T/sec
+# fake usage pace (#783): prints $T/pace-out, default "ok weekly=1% elapsed=50%"
+printf '#!/bin/sh\ncat "%s/pace-out" 2>/dev/null || echo "ok weekly=1%% elapsed=50%%"\n' "$T" > "$T/pace"; chmod +x "$T/pace"
+export PACE_CMD=$T/pace
 export SHIP_PROC_ROOT="$T/proc"; mkdir -p "$T/proc"
 export STATE_DIR=$T/state; IDLE=$T/state/claude-idle
 pass=0; fail=0
@@ -484,6 +487,40 @@ check "24g #579 old/other-hash state: count restarts" '[[ "$o7" != *REPEAT* ]]'
 printf 'not json' > "$STATE_DIR/stop-repeat-rep00004.json"
 o8=$(stop "$(jsid rep00004 "$W")")
 check "24h #579 corrupt state file: still a block, no crash" '[[ "$o8" == *"\"block\""* && "$o8" != *REPEAT* ]]'
+
+# #783: usage pace "triage" (weekly cap near): stop allowed once the
+# secretary, FLAG and review queues are empty; no "keep working" push.
+rm -f "$HB" "$STATE_DIR/board-snapshot.txt" "$STATE_DIR"/stop-repeat-* "$IDLE"
+printf '#14 [Queued] New card\n' > "$STATE_DIR/board-snapshot.txt"
+echo "triage weekly=96% elapsed=97%" > "$T/pace-out"
+out=$(stop "$(jsid tri00001 'Done with step 1. Next I will test it.')")
+check "25a #783 triage: plain reply allowed (no keep-working push)" '[ -z "$out" ] && [ -s "$IDLE" ]'
+out=$(stop "$(jsid tri00002 $'x\nWAITING: CI run')")
+check "25b #783 triage: Queued card does not block WAITING" '[ -z "$out" ]'
+echo "ITEM 7: #10 hi" > "$T/sec-out"; out=$(stop "$(jsid tri00003 x)"); rm -f "$T/sec-out"
+check "25c #783 triage: secretary item still blocks" '[[ "$out" == *"ITEM(S) FROM THE USER"* ]]'
+hbw 30 t1; out=$(stop "$(jsid tri00004 x)")
+check "25d #783 triage: worker PR waiting still blocks" '[[ "$out" == *"wait for review"* ]]'
+out=$(stop "$(jsid tri00004 x)")
+check "25e #783 triage: same PRs asked once, then allowed" '[ -z "$out" ]'
+echo "lean weekly=60% elapsed=40%" > "$T/pace-out"; rm -f "$HB"
+out=$(stop "$(jsid tri00005 'Done with step 1. Next I will test it.')")
+check "25f #783 lean: stop hook as before (keep working)" '[[ "$out" == *"KEEP WORKING"* ]]'
+printf '#!/bin/sh\nexit 3\n' > "$T/pace-bad"; chmod +x "$T/pace-bad"
+out=$(PACE_CMD=$T/pace-bad stop "$(jsid tri00006 'Done with step 1. Next I will test it.')")
+check "25g #783 pace tool fails: fail open to normal (blocked)" '[[ "$out" == *"KEEP WORKING"* ]]'
+rm -f "$T/pace-out" "$STATE_DIR/board-snapshot.txt"
+printf '#!/bin/sh\necho "triage weekly=96%% elapsed=97%%"\n' > "$T/pace-tri"; chmod +x "$T/pace-tri"
+o=$(PROJECT_DIR=$T/p PACE_CMD=$T/pace-tri sh "$HERE/show-session-facts.sh")
+check "25h #783 facts: triage line and its rule" '[[ "$o" == *"Usage pace: triage (weekly 96%, week 97% gone)"* && "$o" == *"Rule: secretary items, merges"* ]]'
+printf '#!/bin/sh\necho "ok weekly=? elapsed=? missing"\n' > "$T/pace-mis"; chmod +x "$T/pace-mis"
+o=$(PROJECT_DIR=$T/p PACE_CMD=$T/pace-mis sh "$HERE/show-session-facts.sh")
+check "25i #783 facts: no data -> ok, said so" '[[ "$o" == *"Usage pace: ok (weekly ?, week ? gone, no data)"* && "$o" == *"Rule: normal work."* ]]'
+printf '#!/bin/sh\necho "lean weekly=86%% elapsed=80%%"\n' > "$T/pace-lean"; chmod +x "$T/pace-lean"
+o=$(PROJECT_DIR=$T/p PACE_CMD=$T/pace-lean sh "$HERE/show-session-facts.sh")
+check "25k #783 facts: lean rule (no subagents/research; reviews stay)" '[[ "$o" == *"Usage pace: lean (weekly 86%, week 80% gone)"* && "$o" == *"no subagents, no research"* && "$o" == *"reviews stay"* ]]'
+o=$(PROJECT_DIR=$T/p PACE_CMD='' sh "$HERE/show-session-facts.sh")
+check "25j #783 facts: PACE_CMD empty -> no pace line" '[[ "$o" != *"Usage pace"* ]]'
 
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"

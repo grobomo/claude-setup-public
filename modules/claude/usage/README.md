@@ -17,6 +17,10 @@ See and limit Claude Code usage (#72). Plan: wiki/plans/claude-usage.md.
   that cut tokens per reply: compact window 120k (decision
   wiki/decisions/0036-compact-window-120k.md). FORCE=1 replaces a
   different value.
+- `tools/usage-pace` (repo root, #783): reads the newest CSV row and
+  prints `ok|lean|triage weekly=N% elapsed=M%`; the start and Stop
+  hooks and the daily reflection follow it (decision
+  wiki/decisions/0083-weekly-usage-pacing.md). Nothing to install.
 
 ## First-time steps
 

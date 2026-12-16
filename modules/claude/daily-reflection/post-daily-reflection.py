@@ -87,6 +87,9 @@ def main(argv, runner=run):
         print(__doc__.splitlines()[2], file=sys.stderr)
         return 2
     d, target = argv
+    if not os.path.isdir(d):  # run skipped (STOP-ALL, usage pace #783)
+        print(f"{d}: no reflection today (run skipped); nothing to post")
+        return 0
     mark = os.path.join(d, "posted")
     if os.path.exists(mark):
         print(f"{d}: already posted")
