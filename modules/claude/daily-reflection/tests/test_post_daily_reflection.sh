@@ -147,11 +147,17 @@ check("board fails -> 2",
 d5 = os.path.join(t, "2026-12-16"); os.makedirs(d5)
 for n in ("facts.md", "patterns.md", "proposals.md"):
     open(os.path.join(d5, n), "w").write("No changes.")
-def hide(other=False, marker=True):
+def hide(other=False, marker=True, outbox=False):
     seen = []
     def runner(cmd, **kw):
         calls.append(cmd)
+        if len(cmd) > 2 and cmd[1] == "open-ask":
+            return types.SimpleNamespace(returncode=0, stderr="",
+                stdout="<!-- ask: ok|problem -->\n" if outbox else "")
         if cmd[0] == "gh":
+            if outbox:  # gh finds nothing (the ask is not relayed yet)
+                return types.SimpleNamespace(returncode=0, stderr="",
+                    stdout='{"comments":[{"body":"old"}]}')
             body = "How to test\n<!-- ask: ok|problem -->" if marker else "x"
             return types.SimpleNamespace(returncode=0, stderr="",
                 stdout='{"comments":[{"body":"old"},{"body":%s}]}'
@@ -182,5 +188,16 @@ check("#786 other refusal: no retry, alert, exit 2",
 calls.clear(); rn = hide(marker=False)
 check("#786 refused but no marker found: alert, exit 2",
       p.main([d6, T], rn) == 2 and len(rn.seen) == 1)
+# #850: gh has no marker, the outbox has one: retry with it, exit 0
+d7 = os.path.join(t, "2026-12-18"); os.makedirs(d7)
+for n in ("facts.md", "patterns.md", "proposals.md"):
+    open(os.path.join(d7, n), "w").write("No changes.")
+calls.clear(); rn = hide(outbox=True)
+check("#850 marker only in the outbox -> retry with it, exit 0",
+      p.main([d7, T], rn) == 0 and len(rn.seen) == 2
+      and rn.seen[1].rstrip().splitlines()[-1] == "<!-- ask: ok|problem -->"
+      and os.path.exists(os.path.join(d7, "posted")))
+check("#850 asked the secretary outbox first",
+      [c for c in calls if len(c) > 2 and c[1] == "open-ask"])
 sys.exit(1 if fails else 0)
 EOF

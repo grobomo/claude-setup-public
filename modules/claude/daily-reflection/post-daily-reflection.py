@@ -65,7 +65,13 @@ MARK = re.compile(r"<!--\s*ask:[^>]*-->")
 
 
 def open_marker(target, runner):
-    """#786: the newest ask marker in a comment on TARGET, or ''."""
+    """#786, #850: the ask marker of the open question on TARGET, or ''.
+    First the secretary outbox (what `say` checks: an ask not yet
+    relayed to GitHub is not in the comments); GitHub as fallback."""
+    r = runner([SECRETARY, "open-ask", target])
+    found = MARK.findall(r.stdout or "") if r.returncode == 0 else []
+    if found:
+        return found[-1]
     repo, n = target.split("#")
     r = runner(["gh", "issue", "view", n, "-R", repo, "--json",
                 "comments"])
@@ -146,6 +152,9 @@ def main(argv, runner=run):
             with open(path, "a", encoding="utf-8") as f:
                 f.write(f"\n{m}\n")
             r = runner([SECRETARY, "say", target, "-F", path])
+        else:  # #850: was silent
+            print(f"no open ask marker found on {target} (outbox, "
+                  "GitHub); not retrying", file=sys.stderr)
     if r.returncode != 0:
         print(f"error: say: {r.stderr.strip()[-200:]}",
               file=sys.stderr)
