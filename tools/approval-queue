@@ -88,7 +88,8 @@ Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
 
 Env: BOARD_CMD (tools/board), SECRETARY_CMD (tools/secretary), GH (gh),
 REPO (OWNER/NAME). Tests only (with APPROVAL_QUEUE_TEST=1): REF,
-REPO_DIR, PLANS_DIR.
+REPO_DIR, PLANS_DIR. Also STATE_DIR and FETCH_LOCK_WAIT (seconds, 60):
+the fetch lock shared with deploy-main (#775).
 """
 import hashlib
 import json
@@ -154,10 +155,45 @@ def git(*args):
                           capture_output=True, text=True)
 
 
+def fetch_origin():
+    """`git fetch origin` under deploy-main's lock file, retried once.
+    Two fetches at once can fail with "incorrect old value provided"
+    (#775). Waits up to FETCH_LOCK_WAIT seconds for the lock (deploy-main
+    itself still uses `flock -n`); on a timeout it fetches anyway, since
+    the retry covers the race."""
+    import fcntl
+    state = os.environ.get("STATE_DIR") or os.path.expanduser(
+        "~/.local/state/claude-setup")
+    try:
+        os.makedirs(state, exist_ok=True)
+        lock = open(os.path.join(state, "deploy-main.lock"), "a")
+    except OSError:
+        lock = None
+    if lock:
+        end = time.time() + float(os.environ.get("FETCH_LOCK_WAIT", "60"))
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() >= end:
+                    break
+                time.sleep(0.2)
+    try:
+        f = git("fetch", "-q", "origin")
+        if f.returncode:
+            time.sleep(1)
+            f = git("fetch", "-q", "origin")
+        return f
+    finally:
+        if lock:
+            lock.close()  # closing drops the flock
+
+
 def check_main_is_remote_main():
     """Fetch, then refuse unless local origin/main is the remote's main
     (a local ref can be moved with `git update-ref`)."""
-    f = git("fetch", "-q", "origin")
+    f = fetch_origin()
     if f.returncode:
         die(f"git fetch failed: {f.stderr.strip()}: refused")
     r = git("ls-remote", "origin", "main")

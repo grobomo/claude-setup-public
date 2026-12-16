@@ -35,6 +35,7 @@ printf '#!/bin/sh\necho "board $*" >> %s/calls\n' "$T" > "$T/board"
 printf '#!/bin/sh\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" > "$T/sec"
 printf '#!/bin/sh\necho "gh $*" >> %s/calls\n' "$T" > "$T/gh"
 chmod +x "$T/board" "$T/sec" "$T/gh"; export GH=$T/gh
+export REPO=OWNER/NAME  # CI has no board.env (#775)
 
 out=$($Q plan 10 11 12 2>&1); rc=$?; printf '%s\n' "$out" > "$T/plan.md"
 t "1 plan for 3 cards: one header and one gate each" '[ $rc -eq 0 ] && [ "$(grep -c "^## #" "$T/plan.md")" = 3 ] && [ "$(grep -c "^\$ gsu-check " "$T/plan.md")" = 3 ]'
@@ -265,5 +266,32 @@ out=$($Q plan 11 2>&1); t "46 plan: a card that FAILED is planned again" '[ $? -
 printf '#!/bin/sh\necho "say $*" >> %s/calls\nexit 2\n' "$T" > "$T/sec"
 : > "$T/calls"; out=$($Q after 20261215-050636 2>&1)
 t "47 after: note refused -> cards still moved, stderr says so" 'grep -q "^board move 10 Queued" "$T/calls" && grep -q "^board move 12 Queued" "$T/calls" && [[ $out == *"#10 note not posted"* ]]'
+
+# #775: the fetch takes deploy-main's lock and retries once
+export STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
+now() { date +%s%N; }
+flock "$STATE_DIR/deploy-main.lock" sleep 2 & sleep 0.3
+t0=$(now); out=$(FETCH_LOCK_WAIT=10 $Q plan 11 2>&1); rc=$?; t1=$(now)
+t "48 fetch waits while deploy-main holds the lock, then works" '[ $rc -eq 0 ] && [ $(( (t1-t0)/1000000 )) -ge 1000 ]'
+wait
+flock "$STATE_DIR/deploy-main.lock" sleep 3 & sleep 0.3
+t0=$(now); out=$(FETCH_LOCK_WAIT=1 $Q plan 11 2>&1); rc=$?; t1=$(now)
+t "49 lock wait times out: still fetches, no hang" '[ $rc -eq 0 ] && [ $(( (t1-t0)/1000000 )) -lt 2500 ]'
+wait
+# a git that fails the first fetch ("incorrect old value"), then works
+mkdir "$T/shim"; REALGIT=$(command -v git)
+cat > "$T/shim/git" <<S
+#!/bin/bash
+if [[ "\$*" == *" fetch "* && ! -e "$T/failed" ]]; then
+  touch "$T/failed"; echo "error: incorrect old value provided" >&2; exit 1
+fi
+exec $REALGIT "\$@"
+S
+chmod +x "$T/shim/git"
+out=$(PATH=$T/shim:$PATH $Q plan 11 2>&1); rc=$?
+t "50 first fetch fails (race), the retry succeeds" '[ -e "$T/failed" ] && [ $rc -eq 0 ]'
+rm -f "$T/failed"; printf '#!/bin/sh\necho nope >&2; exit 1\n' > "$T/shim/git"
+out=$(PATH=$T/shim:$PATH $Q plan 11 2>&1); rc=$?
+t "51 both fetches fail -> refused with the git error" '[ $rc -ne 0 ] && [[ $out == *"git fetch failed: nope"* ]]'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
