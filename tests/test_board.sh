@@ -684,5 +684,32 @@ out=$($B add Queued "T655 no marker" --label worker-ok 2>&1)
 check "PO4 a title without the marker touches nobody" '[[ "$(labels $oth)" == *worker-ok* ]]'
 out=$(FAKE_SAY_FAIL=1 $B add Queued "T655 phase C (part of #$oth)" 2>&1); rc=$?
 check "PO5 note refused: card still made (exit 0), warns (#655)" '[ $rc -eq 0 ] && [[ "$out" == *"do it by hand"* ]] && grep -q "T655 phase C" "$STATE"'
+# #678: qa-backfill gives unwatched Verify cards a watch row
+nof() { printf '%s' "$1" | grep -o '#[0-9]*' | head -1 | tr -d '#'; }
+w=$(nof "$($B add Queued "T678 watched" 2>&1)"); $B move "$w" Verify >/dev/null 2>&1
+s=$(nof "$($B add Verify "T678 has steps" 2>&1)")
+icomment "$s" "[L4] How to test #$s:
+1. Open it."
+x=$(nof "$($B add Verify "T678 no steps" 2>&1)")
+icomment "$x" "[claude] shipped in PR 9"
+row_w=$(grep "^$w	" "$BOARD_QA"); cp "$BOARD_QA" "$T/qa.678"
+rm -f "$T/say.args"
+out=$($B qa-backfill --dry-run 2>&1); rc=$?
+check "QB1 dry-run: lists both, writes nothing, posts nothing (#678)" '[ $rc -eq 0 ] && [[ "$out" == *"#$s would get a QA watch"*"has test steps"* && "$out" == *"#$x would get a QA watch"*"would post test steps"* && "$out" != *"#$w "* ]] && cmp -s "$BOARD_QA" "$T/qa.678" && [ ! -e "$T/say.args" ]'
+# appending fake secretary: every post is one line (the shared one overwrites)
+printf '#!/bin/sh\necho "$*" >> "%s/say678.log"\ncat "$4" > "%s/say.body"\n' "$T" "$T" > "$T/sec678"; chmod +x "$T/sec678"
+out=$(SECRETARY=$T/sec678 $B qa-backfill 2>&1); rc=$?
+check "QB2 card with a watch: row untouched (#678)" '[ $rc -eq 0 ] && [ "$(grep "^$w	" "$BOARD_QA")" = "$row_w" ] && [[ "$out" != *"#$w "* ]]'
+check "QB3 cards without a watch get one row, due in 48 h (#678)" '[ "$(grep -c "^$s	" "$BOARD_QA")" = 1 ] && [ "$(grep -c "^$x	" "$BOARD_QA")" = 1 ] && [ $(( $(awk -F"\t" -v n=$x "\$1==n{print \$2}" "$BOARD_QA") - $(date +%s) )) -gt 172000 ]'
+check "QB4 steps posted only where none existed, with ok|problem (#678)" '[ "$(grep -c "" "$T/say678.log")" = 1 ] && grep -q "^say #$x -F " "$T/say678.log" && grep -q "^How to test #$x:" "$T/say.body" && grep -q "<!-- ask: ok|problem -->" "$T/say.body"'
+rm -f "$T/say.args"; out=$($B qa-backfill 2>&1)
+check "QB5 second run: nothing to do, nothing posted (#678)" '[[ "$out" == "qa-backfill: 0 card(s)" ]] && [ ! -e "$T/say.args" ]'
+y=$(nof "$($B add Verify "T678 refused" 2>&1)")
+out=$(FAKE_SAY_FAIL=1 $B qa-backfill 2>&1); rc=$?
+check "QB6 post refused: exit 2, no row written (#678)" '[ $rc -eq 2 ] && ! grep -q "^$y	" "$BOARD_QA"'
+out=$($B move "$w" Queued 2>&1; $B move "$w" Verify 2>&1)
+check "QB7 move N Verify warns: use board verify (#678)" '[[ "$out" == *"warning: use '\''board verify $w --test FILE'\''"* ]]'
+out=$($B move "$w" Queued 2>&1)
+check "QB8 move to another column: no warning" '[[ "$out" != *warning* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
