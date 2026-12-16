@@ -23,14 +23,15 @@ if command -v systemd-analyze >/dev/null 2>&1; then
   O=$(systemd-analyze verify "$T/label-issue-types.timer" \
     "$T/label-issue-types.service" 2>&1) || RC=$?
   rm -rf "$T"
-  # Ignore only the known missing-path warnings (the unit
-  # points at the installed copy, absent in a test dir).
-  R=$(echo "$O" | grep -v -i \
+  # Judge only lines about our units: a real unit error
+  # names the file; host noise (CI's systemd) does not.
+  # Drop the known missing-path warnings (the unit points
+  # at the installed copy, absent in a test dir).
+  R=$(echo "$O" | grep 'label-issue-types' | grep -v -i \
     -e 'is not executable: No such file' \
-    -e 'Failed to .*No such file' \
-    -e '^$' || true)
+    -e 'Failed to .*No such file' || true)
   if [ -n "$R" ] || { [ "$RC" -ne 0 ] && [ -z "$O" ]; }; then
-    echo "$O"; bad "systemd-analyze verify (rc=$RC)"
+    echo "$O"; bad "systemd-analyze verify (rc=$RC): $(echo "${R:-$O}" | head -n 1)"
   else ok "systemd-analyze verify"; fi
 else echo "skip systemd-analyze not found"; fi
 exit $F
