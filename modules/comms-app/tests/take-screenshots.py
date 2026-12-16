@@ -1989,6 +1989,80 @@ def until(page, js, tries=100):
         page.wait_for_timeout(100)
     raise Exception("timeout waiting for: " + js[:80])
 
+def file_attach(browser):
+    """#774: PDF and text files next to pictures, at phone width.
+    Chat: chips with name, size and a 44 px x; a refused type says why;
+    the request carries the file inline. New issue (the ? form): the
+    file uploads on attach (faked: CI has no GitHub login), the chip
+    shows, x asks the server to delete it, Create sends the name."""
+    import json as J
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              locale="en-US")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"fileattach: {e}"))
+    posts = []
+    page.route("**/api/chat", lambda r: (posts.append(J.loads(r.request.post_data)),
+                                        r.fulfill(json={"answer": "ok", "sid": "77477477-7477-4477-8477-774774774774", "routed": ""})))
+    page.route("**/api/chat/updates/*", lambda r: r.fulfill(json={"events": []}))
+    page.goto(base + "/chat")
+    pdf = {"name": "a-very-long-report-name-for-the-phone.pdf", "mimeType": "application/pdf",
+           "buffer": b"%PDF-1.4\n" + b"x" * 2048}
+    txt = {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello\n"}
+    page.set_input_files("#cpicf", [pdf, txt])
+    until(page, "document.querySelectorAll('#cpics .fchip').length==2")
+    chips = page.evaluate("[...document.querySelectorAll('#cpics .fchip')].map(c=>[c.textContent,"
+                          "c.getBoundingClientRect().right<=innerWidth,c.querySelector('.fx').getBoundingClientRect().width,"
+                          "c.querySelector('.fx').getBoundingClientRect().height])")
+    if "2 KB" not in chips[0][0] or "6 B" not in chips[1][0] or not all(c[1] for c in chips) \
+            or any(c[2] < 44 or c[3] < 44 for c in chips):
+        fail("#774 chat chips (text, inside screen, x >= 44 px): %r" % chips)
+    page.set_input_files("#cpicf", {"name": "page.html", "mimeType": "text/html", "buffer": b"<b>x</b>"})
+    until(page, "document.getElementById('msg').textContent.indexOf('PDF or text files only')>0")
+    if page.locator("#cpics .fchip").count() != 2:
+        fail("#774 a refused file made a chip")
+    snap_page(page, "774-chat-file-chips")
+    page.click("#cpics .fchip:nth-child(2) .fx")
+    if page.locator("#cpics .fchip").count() != 1:
+        fail("#774 x did not remove the chip")
+    page.fill("#q", "read this")
+    page.click("#qsend")
+    until(page, "!document.getElementById('qsend').disabled")
+    if not posts or [d["name"] for d in posts[0].get("docs", [])] != [pdf["name"]] or posts[0].get("pngs"):
+        fail("#774 chat request: %r" % [list(x) for x in posts])
+    if page.locator("#cpics .fchip").count():
+        fail("#774 chip kept after send")
+    ctx.close()
+    # new issue form
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="en-US")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"fileattach2: {e}"))
+    ups, dels, news = [], [], []
+    page.route("**/api/upload", lambda r: (ups.append(J.loads(r.request.post_data)),
+                                          r.fulfill(json={"name": "files/file-1-aaaaaa.pdf"})))
+    page.route("**/api/unupload", lambda r: (dels.append(J.loads(r.request.post_data)), r.fulfill(json={"ok": True})))
+    page.route("**/api/new", lambda r: (news.append(J.loads(r.request.post_data)), r.fulfill(json={"n": 99})))
+    page.goto(base + "/")
+    page.click("#help"); page.click("#hfeed")
+    page.set_input_files("#npicf", pdf)
+    page.locator("#npics .fchip").first.wait_for(timeout=10000)
+    until(page, "!document.querySelector('#npics .fchip').classList.contains('up')")
+    if not ups or ups[0].get("fname") != pdf["name"] or "png" in ups[0]:
+        fail("#774 upload request: %r" % [list(x) for x in ups])
+    snap_page(page, "774-newissue-file-chip")
+    page.click("#npics .fchip .fx")
+    until(page, "document.querySelectorAll('#npics .fchip').length==0")
+    page.wait_for_timeout(300)
+    if [d.get("name") for d in dels] != ["files/file-1-aaaaaa.pdf"]:
+        fail("#774 x did not ask the server to delete: %r" % dels)
+    page.set_input_files("#npicf", pdf)
+    until(page, "document.querySelectorAll('#npics .fchip:not(.up)').length==1")
+    page.fill("#ntitle", "with file"); page.click("#ncreate")
+    until(page, "document.getElementById('npics').hidden")
+    if not news or news[0].get("pics") != ["files/file-1-aaaaaa.pdf"]:
+        fail("#774 api/new: %r" % news)
+    ctx.close()
+
+
 def chat_pictures(browser):
     """#509 (step 3 of #243): pictures on /chat. /api/chat is held
     (page.route keeps the request open), so the busy state can be
@@ -2038,7 +2112,7 @@ def chat_pictures(browser):
     until(page, "document.getElementById('msg').textContent")
     busy = page.evaluate("[document.getElementById('msg').textContent,"
                          "document.getElementById('qsend').disabled]")
-    if busy != ["sending 2 pictures...", True] or not held:
+    if busy != ["sending 2 attachments...", True] or not held:
         fail("#509 busy state: %r held=%d" % (busy, len(held)))
     if posts and (len(posts[0]["pngs"]) != 2 or posts[0]["text"] != "what is this?"):
         fail("#509 request body: %d pngs, text %r" % (len(posts[0]["pngs"]), posts[0]["text"]))
@@ -2945,6 +3019,10 @@ with sync_playwright() as p:
         chat_pictures(browser)
     except Exception as e:
         fail(f"#509: stopped: {str(e)[:400]}")
+    try:
+        file_attach(browser)
+    except Exception as e:
+        fail(f"#774: stopped: {str(e)[:400]}")
     try:
         claude_card(browser)
     except Exception as e:

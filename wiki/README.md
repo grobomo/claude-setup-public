@@ -172,6 +172,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0079: stop sudo's syslog copy for workers (#753)](decisions/0079-sudo-no-syslog-for-workers.md)
 - [0080: sudo I/O logs kept 90 days, then deleted (#754)](decisions/0080-sudo-io-log-retention.md) -- proposed
 - [0081: the merge step flips "manager accepts on merge" records (#765)](decisions/0081-flip-decisions-on-merge.md)
+- [0082: the app attaches PDF and text files, not only pictures (#774)](decisions/0082-attach-pdf-and-text-files.md) -- proposed
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065

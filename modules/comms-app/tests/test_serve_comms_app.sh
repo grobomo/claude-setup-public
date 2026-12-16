@@ -419,7 +419,7 @@ check "PC11 one bad of 2: 400, NOTHING stored (checked first)" '[ "$out" = 400 ]
 out=$(pc "{\"n\":7,\"pngs\":[],\"token\":\"$TOK\"}")
 check "PC12 empty list: 400" '[ "$out" = 400 ] && [ ! -e "$POSTED" ]'
 check "PC8 CSP allows local images on every help.js page, header+meta (#120, #143)" '(for pg in / /sketch /stats /chat /schedule; do H=$(curl -sD- -o/dev/null $U$pg | grep -i "^content-security"); P=$(curl -s $U$pg); [[ "$H" == *"img-src '"'"'self'"'"' blob: data:"* && "$P" == *"img-src '"'"'self'"'"' blob: data:"* ]] || { echo "  no img-src: $pg"; exit 1; }; done)'
-check "PC7 page: picture icon button, multi file input, paste, preview, max 5" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\" title=\"Add picture\" aria-label=\"Add picture\"><svg"* && "$P" != *">Picture</button>"* && "$P" == *"accept=\"image/*\" multiple"* && "$J" == *"PMAX=5"* && "$J" == *"PICS.push(d)"* && "$J" == *"pngs:pic"* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur)nopic();"* ]]'
+check "PC7 page: picture icon button, multi file input, paste, preview, max 5" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"id=\"pic\" title=\"Add picture or file\" aria-label=\"Add picture or file\"><svg"* && "$P" != *">Picture</button>"* && "$P" == *"accept=\"image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf\" multiple"* && "$J" == *"PMAX=5"* && "$J" == *"PICS.push(d)"* && "$J" == *"pngs:pic"* && "$P" == *"id=\"picprev\""* && "$J" == *"addEventListener(\"paste\""* && "$J" == *"api/picture"* && "$J" == *"if(n!=cur)nopic();"* ]]'
 # #80 step 2: receptionist chat
 check "C1 /chat page + script; linked from the main page" 'P=$(curl -s $U/chat); [[ "$P" == *"id=\"chatlog\""* && "$P" == *"chat.js"* && "$P" == *"data-token="* ]] && curl -s $U/chat.js | grep -q "api/chat" && curl -s $U/ | grep -q "href=\"chat\""'
 check "C1b /chat: floating back to todos, bottom right under the top button, page padded (#98)" 'curl -s $U/chat | grep -q "id=\"chatback\" href=\"./\"" && curl -s $U/app.css | grep -q "#chatback{position:fixed;right:1em;bottom:1.5em" && curl -s $U/app.css | grep -q "body.chat #chatback{bottom:calc(var(--fh"'
@@ -599,14 +599,14 @@ rm -f "$POSTED"
 python3 -c 'import sys; open(sys.argv[1],"w").write("{\"title\":\"t\",\"pngs\":[\"" + "A"*2000000 + "\"],\"token\":\"x\"}")' "$T/bignew"
 out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @"$T/bignew" $U/api/new)
 check "NP4 /api/new takes a 2 MB body (picture size; was 20 KB)" '[ "$out" = 403 ] && [ ! -e "$POSTED" ]'
-check "NP5 form: picture button, preview, big view, sends pngs, clears" 'J=$(curl -s $U/help.js); [[ "$J" == *"id=\"npic\" title=\"Add picture\""* && "$J" == *"id=\"npicf\" type=\"file\" accept=\"image/*\" multiple"* && "$J" == *"NP.push(nup(d));nshow()"* && "$J" == *"mk(\"div\",\"bigpic\")"* && "$J" == *"pics:L.length?L.map(function(e){return e.name}):undefined"* && "$J" == *"NP=[];nshow();"* ]]'
-check "NP6 upload button: own row above Create, with text (#165)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"<span>Upload picture</span></button><input id=\"npicf\""*"<div id=\"nrow\"><button id=\"ncreate\">"* && "$J" != *"<div id=\"nrow\"><button id=\"npic\""* && "$C" == *"#npic{display:flex;"*"width:100%;"*"border:2px dashed"* ]]'
+check "NP5 form: picture button, preview, big view, sends pngs, clears" 'J=$(curl -s $U/help.js); [[ "$J" == *"id=\"npic\" title=\"Add picture or file\""* && "$J" == *"id=\"npicf\" type=\"file\" accept=\"image/*,.pdf,"* && "$J" == *"NP.push(nup(d));nshow()"* && "$J" == *"mk(\"div\",\"bigpic\")"* && "$J" == *"pics:L.length?L.map(function(e){return e.name}):undefined"* && "$J" == *"NP=[];nshow();"* ]]'
+check "NP6 upload button: own row above Create, with text (#165)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"<span>Upload picture or file</span></button><input id=\"npicf\""*"<div id=\"nrow\"><button id=\"ncreate\">"* && "$J" != *"<div id=\"nrow\"><button id=\"npic\""* && "$C" == *"#npic{display:flex;"*"width:100%;"*"border:2px dashed"* ]]'
 check "NP7 paste images into details (#203)" 'J=$(curl -s $U/help.js); [[ "$J" == *"g(\"nbody\").addEventListener(\"paste\""* && "$J" == *"fs.push(it[i].getAsFile())"* && "$J" == *"[].filter.call(c.files||[]"* && "$J" == *"for(var j=0;j<fs.length;j++)npic(fs[j]);if(fs.length){e.preventDefault();return}"* ]]'
 check "NP8 paste never silent; no separate paste box (#203, #212)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" != *"npaste"* && "$C" != *"npaste"* && "$J" == *"no picture in that paste (\"+ntypes(c)+\"): use Upload picture"* && "$J" == *"nimg(URL.createObjectURL(f),1)"* && "$J" == *"if(rev)URL.revokeObjectURL(u)"* ]]'
 # #503: one resize loop for the reply box, the new issue form and the chat (help.js kit)
 check "NP9 exactly one picture resize loop; pages use the kit (#503)" 'N=0; for f in app.js help.js chat.js; do c=$(curl -s $U/$f | grep -o "toDataURL(\"image/png\")" | wc -l); N=$((N+c)); done; out="loops=$N"; [[ $N == 1 ]] && [[ "$(curl -s $U/help.js)" == *"window.picShrink=function(u,rev,ok,bad)"* ]] && for f in app.js chat.js; do [[ "$(curl -s $U/$f)" == *"window.picShrink(URL.createObjectURL(f),1,"* ]] || exit 1; done && [[ "$(curl -s $U/help.js)" == *"window.picShrink(u,rev,"* ]]'
 # #509: the chat page maps send errors to plain words and keeps text and pictures (browser test: take-screenshots.py chat_pictures)
-check "CP1 chat.js: 413 picture too big, 400 max N, text and pictures kept, busy count (#509)" 'J=$(curl -s $U/chat.js); [[ "$J" == *"r.status==413?\"picture too big: remove one (x) and send again\""* && "$J" == *"r.status==400&&/^max /.test(d.error||\"\")?\"max \"+PMAX+\": remove one (x) and send again\""* && "$J" == *"\"sending \"+P.length+\" picture\""* && "$J" == *"$(\"q\").value=q;PICS=P;showpics()"* ]]'
+check "CP1 chat.js: 413 picture too big, 400 max N, text and pictures kept, busy count (#509)" 'J=$(curl -s $U/chat.js); [[ "$J" == *"r.status==413?\"picture too big: remove one (x) and send again\""* && "$J" == *"r.status==400&&/^max /.test(d.error||\"\")?\"max \"+PMAX+\": remove one (x) and send again\""* && "$J" == *"\"sending \"+(P.length+D.length)+\" attachment\""* && "$J" == *"$(\"q\").value=q;PICS=P;DOCS=D;showpics()"* ]]'
 check "FB2 page checkbox on one line with its text (#212)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#newbox #npagel{display:flex;align-items:center;"* && "$C" == *"#newbox #npagel[hidden]{display:none}"* && "$C" == *"#newbox #npagel input{margin:0;width:1.3em;"* ]]'
 check "CB4 no x; _ minimizes; the Settings box shows/hides the chat button, kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); P=$(curl -s $U/); [[ "$J" != *"cpx"* && "$J" == *"pm.onclick=function(){pan.hidden=true}"* && "$J" == *"cbx.onchange=function(){tab.hidden=!this.checked;if(this.checked)localStorage.removeItem(\"chattab\");else localStorage.setItem(\"chattab\",\"off\")}"* && "$J" == *"tab.hidden=localStorage.getItem(\"chattab\")==\"off\""* && "$P" == *"<input type=\"checkbox\" id=\"chatbtn\"> Chat button in the title bar"* && "$C" == *"#chattab[hidden]{display:none}"* ]]' 
 check "UI1 sub-pages: title icons sit beside ?, list stays centered (#217, #162)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.hashelp:not(.list) #hicons{justify-content:flex-end}"* && "$C" == *"body.hashelp #chathdr h1{margin-right:2.9em}"* && "$C" == *"#hicons{flex:1;display:flex;justify-content:center;gap:.9em}"* ]]'
@@ -634,10 +634,70 @@ check "U7 x on a pending picture: DELETE with its sha, dropped" '[[ "$out" == *"
 python3 -c 'import json,sys,time; json.dump({"images/picture-old-0000.png":[time.time()-90000,"u"],"images/picture-new-0000.png":[time.time()-60,"v"]},open(sys.argv[1],"w"))' "$PF"; rm -f "$POSTED"
 out=$(up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload)
 check "U8 upload purges pending older than a day, keeps newer" '[[ "$out" == *" 200" ]] && grep "\"DELETE\"" "$POSTED" | grep -q "picture-old-0000" && ! grep "\"DELETE\"" "$POSTED" | grep -q "picture-new-0000" && grep -q "picture-new" "$PF" && ! grep -q "picture-old" "$PF"'
-check "U9 client: upload on attach, faded until done, x unuploads, Create waits" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"e.p=npost(\"api/upload\",{png:d})"* && "$J" == *"e.p.then(function(){if(e.name)nunup(e.name)})"* && "$J" == *"Promise.all(L.map(function(e){return e.p}))"* && "$J" == *"a picture did not upload"* && "$C" == *"#npics .up img{opacity:.4}"* ]]'
+check "U9 client: upload on attach, faded until done, x unuploads, Create waits" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"e.p=npost(\"api/upload\",{png:d})"* && "$J" == *"e.p.then(function(){if(e.name)nunup(e.name)})"* && "$J" == *"Promise.all(L.map(function(e){return e.p}))"* && "$J" == *"an attachment did not upload"* && "$C" == *"#npics .up img{opacity:.4}"* ]]'
 touch "$GH_NEW"_slowput; rm -f "$POSTED"; up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload >"$T/u11a" & up "{\"png\":\"$PNG\",\"token\":\"$TOK\"}" upload >"$T/u11b"; wait $!; rm -f "$GH_NEW"_slowput
 check "UC1 two pictures at once: both upload, writes one at a time (#342)" '[[ $(cat "$T/u11a") == *" 200" && $(cat "$T/u11b") == *" 200" ]] && [ "$(grep -c /contents/ "$POSTED")" = 2 ]'
 check "U10 big view: X in a circle, top right, 44 px (#143)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"bx=mk(\"button\",\"\",\"x\");bx.className=\"bx\""* && "$J" == *"v.appendChild(bx)"* && "$C" == *"#bigpic .bx{position:absolute;top:calc(.6em + env(safe-area-inset-top));right:.6em;width:44px;height:44px;"*"border-radius:50%"* ]]'
+
+# #774: PDF and text files next to pictures (decision 0082 proposed)
+fj() { python3 -c 'import base64,json,sys
+n,r,t=sys.argv[1:4]; raw=b"a"*1000001 if r=="@BIG" else r.encode().decode("unicode_escape").encode("latin-1")
+print(json.dumps({"file":base64.b64encode(raw).decode(),"fname":n,"token":t}))' "$@"; }
+fup() { fj "$@" | curl -s -w ' %{http_code}' -H 'Content-Type: application/json' -d @- "$U/api/upload"; }
+fname() { python3 -c "import json,sys; print(json.loads(sys.argv[1].rsplit(' ',1)[0])['name'])" "$1"; }
+rm -f "$POSTED" "$PF"
+FOK=1; FN=""
+for e in pdf txt md log csv json yaml yml conf; do
+  raw='hello\n'; [ $e = pdf ] && raw='%PDF-1.4\n%x'
+  out=$(fup "doc.$e" "$raw" "$TOK"); n=$(fname "$out" 2>/dev/null)
+  if ! { [[ "$out" == *" 200" && "$n" =~ ^files/file-[0-9-]+-[0-9a-f]{6}\.$e$ ]] && grep -q "contents/$n" "$POSTED" && grep -qF "$n" "$PF"; }; then FOK=0; echo "      type $e: $out"; fi
+  [ $e = pdf ] && FN=$n
+done
+check "F1 each allowed type (pdf txt md log csv json yaml yml conf) uploads: committed under files/, pending (#774)" '[ $FOK = 1 ]'
+rm -f "$POSTED"; out=$(fup "fake.pdf" '<html><script>alert(1)</script>' "$TOK")
+check "F2 wrong magic: a .pdf holding HTML is refused, nothing committed" '[[ "$out" == *"not a PDF"*" 400" ]] && [ ! -e "$POSTED" ]'
+out=$(fup "n.txt" 'ab\x00cd' "$TOK")
+check "F3 a NUL byte in a .txt is refused" '[[ "$out" == *" 400" ]] && [ ! -e "$POSTED" ]'
+out=$(fup "n.txt" 'ab\xffcd' "$TOK")
+check "F3b a .txt that is not UTF-8 is refused" '[[ "$out" == *" 400" ]] && [ ! -e "$POSTED" ]'
+BAD=0; for n in a.html a.htm a.svg a.zip a.exe a.pdf.html noext "a.PDF.svg" "../../a.sh"; do out=$(fup "$n" '%PDF-1' "$TOK"); [[ "$out" == *" 400" ]] || { BAD=1; echo "      $n: $out"; }; done
+check "F4 .html .svg .zip (and exe, no extension, double extension) are refused" '[ $BAD = 0 ] && [ ! -e "$POSTED" ]'
+out=$(fup "big.txt" "@BIG" "$TOK")
+check "F5 over 1 MB is refused (413), nothing committed" '[[ "$out" == *" 413" ]] && [ ! -e "$POSTED" ]'
+out=$(fup "ok.txt" 'hi' bad)
+check "F5b upload of a file needs the token" '[[ "$out" == *" 403" ]] && [ ! -e "$POSTED" ]'
+# x on a pending file deletes it from the repo and from pending
+out=$(fup "x.txt" 'bye' "$TOK"); XN=$(fname "$out"); rm -f "$POSTED"
+out=$(up "{\"name\":\"$XN\",\"token\":\"$TOK\"}" unupload)
+check "F6 x on a pending file: DELETE with its sha, dropped from pending" '[[ "$out" == *" 200" ]] && grep "\"DELETE\"" "$POSTED" | grep -F "contents/$XN" | grep -q "sha=abc123" && ! grep -qF "$XN" "$PF"'
+# served as a download, never inline
+hdr=$(curl -s -D - -o "$T/dl.body" "$U/api/file/$FN")
+check "F7 GET file: attachment + nosniff + fixed type, never inline" '[[ "$hdr" == *"HTTP/1.0 200"* || "$hdr" == *"HTTP/1.1 200"* ]] && [[ "$hdr" == *"Content-Disposition: attachment; filename=\"${FN#files/}\""* && "$hdr" == *"X-Content-Type-Options: nosniff"* && "$hdr" == *"Content-Type: application/pdf"* ]] && [ "$(cat "$T/dl.body")" = "%PDF-1.4 fake" ]'
+out=$(fup "t.txt" 'hi' "$TOK"); TN=$(fname "$out")
+hdr=$(curl -s -D - -o /dev/null "$U/api/file/$TN")
+check "F7b a .txt is sent as text/plain, still attachment" '[[ "$hdr" == *"Content-Type: text/plain; charset=utf-8"* && "$hdr" == *"Content-Disposition: attachment"* && "$hdr" == *"nosniff"* ]]'
+BAD=0; for u in "files/x.html" "files/../images/a.png" "files/a-b.exe" "images/picture-1.png" "files/a/b.txt"; do c=$(curl -s -o /dev/null -w '%{http_code}' "$U/api/file/$u"); [ "$c" = 404 ] || { BAD=1; echo "      $u: $c"; }; done
+c=$(curl -s -o /dev/null -w '%{http_code}' "$U/api/img/$FN")
+check "F8 other names are 404; a file is never served by the picture route" '[ $BAD = 0 ] && [ "$c" = 404 ]'
+# new issue and comment carry a link
+out=$(fup 'we]ird(n).txt' 'hi' "$TOK"); WN=$(fname "$out"); rm -f "$POSTED"
+out=$(np "{\"title\":\"f\",\"body\":\"see\",\"prio\":\"P3\",\"project\":\"project:alpha\",\"pics\":[\"$WN\",\"$FN\"],\"token\":\"$TOK\"}")
+check "F9 new issue with files: link with a safe name in the body, no longer pending" '[ "$out" = 200 ] && grep "repos/o/r/issues\"" "$POSTED" | grep -qF "body=[user1] see\n\n[we_ird_n_.txt](https://github.com/p/q/blob/main/$WN)\n[doc.pdf](https://github.com/p/q/blob/main/$FN)" && ! grep -qF "$WN" "$PF"'
+out=$(fup "c.csv" 'a,b' "$TOK"); CN=$(fname "$out"); rm -f "$POSTED"
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":7,\"text\":\"data\",\"files\":[\"$CN\"],\"token\":\"$TOK\"}" $U/api/picture)
+check "F10 comment with a file only: ONE comment with the link, no image commit" '[ "$out" = 200 ] && grep "issues/7/comments" "$POSTED" | grep -qF "body=[user1] data\n\n[c.csv](https://github.com/p/q/blob/main/$CN)" && ! grep -q "/contents/" "$POSTED" && ! grep -qF "$CN" "$PF"'
+out=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"n\":7,\"text\":\"data\",\"files\":[\"files/file-1-aaaaaa.txt\"],\"token\":\"$TOK\"}" $U/api/picture)
+check "F11 comment naming a file that was not uploaded here: 400" '[ "$out" = 400 ]'
+# chat: inline docs, checked the same way
+dj() { python3 -c 'import base64,json,sys
+n,r,t=sys.argv[1:4]; print(json.dumps({"text":"look","docs":[{"name":n,"data":base64.b64encode(r.encode()).decode()}],"token":t}))' "$@"; }
+rm -f "$CL_ARGS"; out=$(dj "n.pdf" "<html>" "$TOK" | curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d @- $U/api/chat)
+check "F12 chat: a .pdf holding HTML is refused, Claude not run" '[ "$out" = 400 ] && [ ! -e "$CL_ARGS" ]'
+out=$(dj "n.txt" "hello" "$TOK" | curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d @- $U/api/chat)
+check "F13 chat: a text file is passed to the receptionist as a path (.txt, 0600)" '[ "$out" = 200 ] && python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"argv\"]; p=a[a.index(\"-p\")+1]; assert \"/pics/chat-\" in p and \".txt\" in p" "$CL_ARGS" && ls $T/st/chat-pics/*.txt >/dev/null'
+rm -rf "$T/st/chat-pics" "$CL_ARGS" "$T/st/receptionist-chats.jsonl"  # leave the chat tests a clean state
+check "F14 client: one picker (image/* plus the types), chips with name, size and x in all three pages" 'A=$(curl -s $U/app.js); H=$(curl -s $U/help.js); C=$(curl -s $U/chat.js); [[ "$H" == *"window.fileKit={accept:\"image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf\""* && "$H" == *"x.className=\"fx\";x.textContent=\"x\""* && "$A" == *"window.fileKit.chip(e.fname,e.size"* && "$H" == *"window.fileKit.chip(e.fname,e.size"* && "$C" == *"window.fileKit.chip(e.name,e.size"* && "$A" == *"files:fl.length?fl:undefined"* && "$C" == *"docs:D.length?"* ]]'
+check "F15 a file link in an issue downloads through the app (api/file/)" 'A=$(curl -s $U/app.js); [[ "$A" == *"fa.href=\"api/file/\"+m[4]"* ]]'
 rm -f "$POSTED"
 
 check "D1 dark by default, minimal + (no circle)" 'curl -s $U/ | grep -q "class=\"dark list\"" && curl -s $U/app.css | grep -q "#new,#refresh,#gear,#chattab{[^}]*background:none" && curl -s $U/app.css | grep -q "body.dark{--bg"'
@@ -916,7 +976,7 @@ out=$(tl "#555 not on board")
 check "CS12 unknown card unchanged (#441)" '[ "$out" = "claude: #555 not on board" ]'
 # #463: a worker (not the manager, CLAUDE_STATUS_NAME=claude) whose card left Now is idle
 printf '{"name":"claude3","time":%s,"text":"Opening the PR"}' "$now" > "$T/st/status/claude3.json"
-# shellcheck disable=SC2317  # called inside check strings
+# shellcheck disable=SC2317,SC2329  # called inside check strings
 w3() { printf '{"time":%s,"task":"%s"}' "$now" "$1" > "$T/st/status/claude3.task"; curl -s -o /dev/null $U/api/list; curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); b=[x for x in d['blocks'] if x['name']=='claude3'][0]; print(b['task'], '|', b['step'], '|', bool(b['idle']), '|', [x for x in d['lines'] if x.startswith('claude3')][0][:19])"; }
 out=$(w3 "#77 Opening the PR")
 check "CS13 worker card in Verify -> idle, no task (#463)" '[ "$out" = " |  | True | claude3: idle since" ]'
@@ -977,7 +1037,7 @@ check "CS5 bad task file: step line only (#132)" '[ "$(curl -s $U/api/status | p
 rm -r "$T/st/status" "$T/st2"
 check "CS3 status: no dirs -> empty list (#132); stop off (#250)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys;d=json.load(sys.stdin);print(d[\"lines\"],d[\"blocks\"],d[\"stop\"][\"on\"])")" = "[] [] False" ]' 
 # #436: pending steps (secretary pending) in the status
-# shellcheck disable=SC2317  # called inside check strings
+# shellcheck disable=SC2317,SC2329  # called inside check strings
 pj() { curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps(d[\"pending\"]), [x for x in d[\"lines\"] if \"gsu\" in x or \"deploy\" in x])"; }
 check "PN1 no runs table: pending empty, status still loads (#436)" '[ "$(pj)" = "[] []" ]'
 sq "create table runs(id integer primary key, run_repo text, run_id integer, repo text, issue integer, last text, created text, done integer default 0)"
@@ -991,7 +1051,7 @@ check "PN4 finished steps disappear (#436)" '[ "$(pj)" = "[] []" ]'
 check "PN5 app.js draws a Pending block, redraws on change (#436)" 'J=$(curl -s $U/app.js); [[ "$J" == *"P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A])"* && "$J" == *"el(\"div\",\"cb pend\")"* ]]'
 # #504: worker alarm row, from the REAL tools/worker-alarm show on a
 # fixture heartbeat; settings come from the router's env file (WAE)
-# shellcheck disable=SC2317  # called inside check strings
+# shellcheck disable=SC2317,SC2329  # called inside check strings
 al() { curl -s $U/api/status | python3 -c "import json,sys; a=json.load(sys.stdin)['alarm']; print(a['state'], '|', ' / '.join(a['lines'])[:40])"; }
 WAE=$T/claude-wake.env; HB=$T/st/router-heartbeat.json; rm -f "$T/st/STOP-ALL"
 check "WA1 no router env file: off, not a false OK (#504)" '[ "$(al)" = "off | router off (ROUTE_ENABLED)" ]'
@@ -1154,7 +1214,7 @@ check "RC4 chat: #N links to the repo, reply button quotes (#80)" '[[ "$out" == 
 out=$(curl -s $U/api/approvals)
 check "AP1 waiting runs listed; bad name, unreadable repo, non-GitHub URL left out (#68)" '[ "$out" = "[{\"name\": \"deploy-fleet\", \"url\": \"https://github.com/o/d/actions/runs/9\"}]" ]'
 check "AP2 list shows a button per waiting run, opens GitHub (#68)" 'J=$(curl -s $U/app.js); [[ "$(curl -s $U/)" == *"<div id=\"approve\"></div><a id=\"usage\" href=\"stats\">"* && "$J" == *"function load(fresh){usage();approve();"* && "$J" == *"el(\"button\",\"yes\",\"Approve: \"+w.name)"* && "$J" == *"window.open(w.url,\"_blank\",\"noopener\")"* ]]'
-check "AB1 answer shows at once, buttons hidden before the post (#101)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"ask\").textContent=\"\";e.P=pend(sh)"*"fetch(pic?\"api/picture\":\"api/reply\""* && "$J" == *"function gone(){e.P.remove();"*"keep(n,text);"* && "$J" == *"function pend(t){var P=el(\"div\",\"c user pend\")"* && "$J" == *"else{gone();"* && "$J" == *".catch(function(){gone();"* ]]'
+check "AB1 answer shows at once, buttons hidden before the post (#101)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"ask\").textContent=\"\";e.P=pend(sh)"*"fetch(pic||fl.length?\"api/picture\":\"api/reply\""* && "$J" == *"function gone(){e.P.remove();"*"keep(n,text);"* && "$J" == *"function pend(t){var P=el(\"div\",\"c user pend\")"* && "$J" == *"else{gone();"* && "$J" == *".catch(function(){gone();"* ]]'
 out=$(curl -s -D- -o "$T/img" "$U/api/img/images/a-1.png" | grep -i "^content-type" | tr -d "\r")
 check "TH1 picture route returns bytes as image/png (#125)" '[ "$out" = "Content-Type: image/png" ] && [ "$(head -c 4 $T/img | tail -c 3)" = PNG ]'
 out=""; for b in "images/..%2F..%2Fx.png" "images/a.gif" "other/a.png" "images/a/b.png" "images/a.png.txt"; do out="$out$(curl -s -o /dev/null -w "%{http_code}" "$U/api/img/$b") "; done
