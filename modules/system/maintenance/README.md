@@ -84,3 +84,29 @@ from a downloaded, not installed, package);
 [systemd.resource-control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html)
 (MemoryLow).
 
+
+## Disk: measure and cap logs (#721, part of #719)
+On 2026-12-15 `/` was 83% full, mostly `sudo.log` (no rotation rule)
+and `/var/log/secure`. Two fixed root scripts, run by the approval
+queue (`wiki/queue/721.steps`, pinned sha256):
+
+- `measure-disk.sh` -> `/usr/local/sbin/claude-measure-disk GROUP`.
+  Read-only: `df /` and `du -sxh` of /var/log/*, /home/*, coredump,
+  dnf cache, /tmp, /var/tmp into `/var/log/claude-disk/measure.txt`
+  (root:GROUP 640). Claude reads it without root.
+- `setup-log-rotation.sh` -> `claude-setup-log-rotation apply|check|rollback`.
+  `apply` writes `/etc/logrotate.d/claude-setup-sudo` and
+  `claude-setup-secure` (size 200M, rotate 7, compress, create 0600),
+  removes the `/var/log/secure` line from `/etc/logrotate.d/rsyslog`
+  (original saved in `/var/lib/claude-disk/rsyslog.orig`; a second
+  stanza for one file makes logrotate fail), adds a
+  `logrotate.timer` drop-in (hourly) and `/etc/tmpfiles.d/tmp.conf`
+  (10 days for /tmp and /var/tmp). Then it runs `logrotate -d` on the
+  whole config and rolls itself back on "duplicate log entry". It
+  never runs a bare `logrotate -f`. Safe to repeat.
+- Undo: `claude-setup-log-rotation rollback` (rotated .gz stay).
+- Check by hand afterwards: `ls -la /var/log/sudo.log*`,
+  `systemctl list-timers logrotate.timer`, `rpm -V rsyslog` (the
+  edited stanza shows as changed: expected).
+- Test, real root in a container (CI job `maintenance`):
+  `podman run --rm -v "$PWD:/w:Z,ro" -w /w almalinux:10 sh modules/system/maintenance/tests/test_setup_log_rotation.sh`

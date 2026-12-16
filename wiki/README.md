@@ -206,6 +206,7 @@ Plans
 - [Board keeps itself current](plans/board-automation.md)
 - [maintenance module](../modules/system/maintenance/README.md)
 - [enable-kernel-psi (PSI boot arg, #649)](../modules/system/maintenance/README.md)
+- [disk: measure and cap logs (queue scripts, #721)](../modules/system/maintenance/README.md)
 - [setup-earlyoom (OOM killer, #661)](../modules/system/maintenance/README.md)
 - [leak-scan module](../modules/monitoring/leak-scan/README.md)
 - [review-rcas module: weekly RCA review timer (#524)](../modules/monitoring/review-rcas/README.md)

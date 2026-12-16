@@ -202,7 +202,7 @@ t "29 real 6.steps parses: pin + install + export run" '[ $rc -eq 0 ] && [[ $out
 h6=$(awk '$1=="gsu-file"{print $4}' "$D/wiki/queue/6.steps")
 t "30 6.steps sha256 = the export script in the working tree" '[ -n "$h6" ] && [ "$h6" = "$(sha256sum < "$D/modules/hardening/selinux/export-selinux-denials.sh" | cut -d" " -f1)" ]'
 t "31 every real steps file calls only allowlisted paths" 'ok=1; for f in "$D"/wiki/queue/*.steps; do while read -r w _; do case $w in ""|"#"*|gsu-file) ;; *) grep -qxF "$w" "$D/wiki/queue/allowlist.txt" || ok=0;; esac; done < "$f"; done; [ $ok = 1 ]'
-t "31b 721.steps gsu-file pins = the scripts in the tree (#721)" 'ok=1; n=0; for f in "$D"/wiki/queue/721.steps; do while read -r w src _ h; do [ "$w" = gsu-file ] || continue; n=$((n+1)); [ "$h" = "$(sha256sum < "$D/$src" | cut -d" " -f1)" ] || { ok=0; echo "bad pin: $f $src"; }; done < "$f"; done; [ $ok = 1 ] && [ $n -ge 3 ]'
+t "31b 721.steps gsu-file pins = the scripts in the tree (#721)" 'ok=1; n=0; for f in "$D"/wiki/queue/721.steps; do while read -r w src _ h; do [ "$w" = gsu-file ] || continue; n=$((n+1)); [ "$h" = "$(sha256sum < "$D/$src" | cut -d" " -f1)" ] || { ok=0; echo "bad pin: $f $src"; }; done < "$f"; done; [ $ok = 1 ] && [ $n -ge 2 ]'
 
 # the export script itself (fake ausearch, ROOT dir; root ignores both)
 E=$D/modules/hardening/selinux/export-selinux-denials.sh

@@ -61,7 +61,7 @@ rm -f /var/log/claude-disk
 out=$(sh "$S" apply 2>&1); rc=$?
 check "apply: exit 0" '[ $rc -eq 0 ]'
 check "apply: secure left the rsyslog stanza" '! grep -qx /var/log/secure /etc/logrotate.d/rsyslog && grep -qx /var/log/cron /etc/logrotate.d/rsyslog'
-check "apply: own stanzas" 'grep -q "size 200M" /etc/logrotate.d/claude-setup-sudo && grep -q "rotate 7" /etc/logrotate.d/claude-setup-secure && grep -q "create 0600 root root" /etc/logrotate.d/claude-setup-secure && grep -q "reload rsyslog" /etc/logrotate.d/claude-setup-secure'
+check "apply: own stanzas" 'grep -qx "    size 200M" /etc/logrotate.d/claude-setup-sudo && grep -qx "    rotate 7" /etc/logrotate.d/claude-setup-secure && grep -qx "    rotate 7" /etc/logrotate.d/claude-setup-sudo && grep -q "create 0600 root root" /etc/logrotate.d/claude-setup-secure && grep -q "reload rsyslog" /etc/logrotate.d/claude-setup-secure'
 check "apply: hourly timer drop-in" 'grep -qx OnCalendar=hourly /etc/systemd/system/logrotate.timer.d/50-claude-hourly.conf'
 check "apply: tmpfiles 10d both" 'grep -q "^q /tmp .* 10d$" /etc/tmpfiles.d/tmp.conf && grep -q "^q /var/tmp .* 10d$" /etc/tmpfiles.d/tmp.conf'
 check "apply: reloaded and restarted the timer" 'grep -qx "daemon-reload" $T/sc && grep -qx "restart logrotate.timer" $T/sc'
