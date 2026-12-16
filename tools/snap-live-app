@@ -69,6 +69,19 @@ CHECKS = {
           p.push(k + ': workers differ in size/padding/border');
         return [...new Set(p)];
     }""",
+    "now-why-line": """() => {
+        const p = [], clear = 'rgba(0, 0, 0, 0)';
+        for (const y of rows('#nowl .wy')) {
+          const w = y.dataset.w, n = y.nextElementSibling, t = y.textContent.trim();
+          if (!n || n.tagName !== 'LI' || n.dataset.w !== w)
+            p.push(w + ': why-line has no card under it');
+          if (!t.startsWith(w + ': ') || !/^[^:]+: (PR (\\d+ )?waiting for (review|the manager.s OK)|waiting to start|idle since \\d\\d:\\d\\d)$/.test(t))
+            p.push(w + ': why-line is not review / waiting to start / idle: ' + t.slice(0, 60));
+          if (getComputedStyle(y).backgroundColor === clear)
+            p.push(w + ': why-line has no worker color');
+        }
+        return p;
+    }""",
     "counts-match": """() => {
         const p = [];
         for (const g of rows('li.grp:not([data-f])')) {

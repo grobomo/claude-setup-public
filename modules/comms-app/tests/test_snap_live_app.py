@@ -108,6 +108,23 @@ with tempfile.TemporaryDirectory() as d:
     made = snap.file_cards({"fits-390": ["x"]}, "/s/snap3.png", d, b)
     check("T4e card closed, still failing: a new card", made == ["fits-390"] and len(calls(d)) == 3)
 
+# 4b. no browser needed: the check's wording regex accepts every text
+# the app's now_why() makes and rejects other text (#658)
+m = re.search(r"/(\^\[\^:\]\+: .*?\$)/\.test", snap.CHECKS["now-why-line"])
+app_spec = importlib.util.spec_from_file_location("app", os.path.join(ROOT, "modules", "comms-app", "serve-comms-app.py"))
+app = importlib.util.module_from_spec(app_spec)
+app_spec.loader.exec_module(app)
+bk = {"name": "claude4", "task": "", "step": "x", "idle": "13:12", "standby": False, "waits": 0}
+rt = lambda **k: {7: dict(card=7, worker="claude4", **k)}
+made = [app.now_why(7, "claude4", [bk], rt(state="review", pr="u/pull/414", user=False)),
+        app.now_why(7, "claude4", [bk], rt(state="review", pr="u/pull/414", user=True)),
+        app.now_why(7, "claude4", [bk], rt(state="running", pr="", user=False)),
+        app.now_why(7, "claude4", [bk], {})]
+check("T4b1 regex found in the check", m is not None)
+rx = re.compile(m.group(1)) if m else re.compile("$^")
+check("T4b2 all four now_why texts pass the check's regex", all(made) and all(rx.match(t) for t in made))
+check("T4b3 other text fails the regex", not rx.match("claude4: thinking") and not rx.match("claude4: PR x waiting for review"))
+
 # 5. browser: fake page with one unboxed worker block
 CSS = """<style>
 [data-w=claude]{background:#eee;border:1px solid #66a}[data-w=claude2]{background:#fee;border:1px solid #a66}
@@ -118,6 +135,8 @@ def page(extra_block):
             '<div class="cb" data-w="claude" data-on="1">Manager: x</div><li data-w="claude">#1 card</li>'
             '<div class="cb" data-w="claude2" data-on="1">claude2: y</div><li data-w="claude2">#2 card</li>'
             + extra_block + '</ul>')
+def why(text, w="claude2", card=True):
+    return ('<div class="wy" data-w="%s">%s</div>' % (w, text)) + ('<li data-w="%s">#3 card</li>' % w if card else "")
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
@@ -135,6 +154,18 @@ if sync_playwright:
         check("T5c worker with no color: same-style fails", "same-style" in bad)
         pg.set_content(page('<div class="cb" data-w="claude2" data-on="1" style="width:900px">w</div>'))
         check("T5d too wide: fits-390 fails", "fits-390" in snap.run_checks(pg))
+        for t in ("claude2: PR 414 waiting for review", "claude2: PR 5 waiting for the manager's OK",
+                  "claude2: waiting to start", "claude2: idle since 13:12"):
+            pg.set_content(page(why(t)))
+            check("T5e good why-line passes: " + t, "now-why-line" not in snap.run_checks(pg))
+        pg.set_content(page(why("claude2: thinking hard")))
+        check("T5f odd why wording: now-why-line fails", "now-why-line" in snap.run_checks(pg))
+        pg.set_content(page(why("claude2: waiting to start", card=False)))
+        check("T5g why-line with no card under it: fails", "now-why-line" in snap.run_checks(pg))
+        pg.set_content(page(why("claude9: waiting to start", w="claude9")))
+        check("T5h why-line with no worker color: fails", "now-why-line" in snap.run_checks(pg))
+        pg.set_content(page(why("claude: waiting to start", w="claude2")))
+        check("T5i why-line naming another worker: fails", "now-why-line" in snap.run_checks(pg))
         b.close()
 
 print("%d failed" % len(fails))
