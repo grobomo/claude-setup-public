@@ -80,4 +80,43 @@ exec 9>"$T/lock"; flock -n 9
 S=$(date +%s); RUN_LOCAL_TESTS_HELD=1 LOCAL_TESTS_CONF=$T/conf7 RUN_LOCAL_TESTS_WAIT=20 r b/f; D=$(( $(date +%s) - S ))
 check "T19 nested runner (HELD set) does not wait for the lock" '[ $rc = 0 ] && [ $D -lt 5 ]'
 exec 9>&-
+# T20-T26 (#772): changed shell files go through shellcheck (a fake
+# one here: it reports SC1007 for every line holding "REPO= ").
+unset RUN_LOCAL_TESTS_SHELLCHECK
+mkdir -p "$T/bin" "$T/nosc" "$G/a"
+cat > "$T/bin/shellcheck" <<'SC'
+#!/bin/bash
+echo "$*" >> "${SC_LOG:?}"
+rc=0
+for f in "$@"; do
+  case $f in -*) continue ;; esac
+  n=$(grep -n 'REPO= ' "$f" | cut -d: -f1)
+  for l in $n; do echo "$f:$l:6: warning: Remove space after = [SC1007]"; rc=1; done
+done
+exit $rc
+SC
+chmod +x "$T/bin/shellcheck"
+ln -s "$(command -v python3)" "$T/nosc/python3"
+export SC_LOG=$T/sc.log
+printf '#!/bin/sh\nREPO= true\n' > "$G/a/bad.sh"
+printf '#!/bin/sh\ntrue\n' > "$G/a/good.sh"
+printf '#!/usr/bin/env bash\nREPO= true\n' > "$G/a/tool"
+printf '# REPO= x\n' > "$G/a/x.py"
+printf 'REPO= x\n' > "$G/a/notes"
+RT=$G/tools/run-local-tests
+sc() { : > "$SC_LOG"; PATH=$T/bin:$PATH LOCAL_TESTS_CONF=$T/conf r "$@"; }
+sc a/bad.sh
+check "T20 .sh with a finding: FAIL line, exit 1" '[ $rc = 1 ] && grep -q "^FAIL shellcheck: a/bad.sh:2:6: .*SC1007" "$T/o"'
+sc a/good.sh
+check "T21 clean .sh: ok line, exit 0" '[ $rc = 0 ] && grep -q "^ok   shellcheck 1 file" "$T/o"'
+: > "$SC_LOG"; PATH=$T/nosc LOCAL_TESTS_CONF=$T/conf r a/bad.sh
+check "T22 shellcheck missing: skip line, exit 0" '[ $rc = 0 ] && [ "$(grep -c "^skip shellcheck: not installed" "$T/o")" = 1 ]'
+sc a/tool
+check "T23 shebang file, no extension: checked" '[ $rc = 1 ] && grep -q "^FAIL shellcheck: a/tool:2" "$T/o"'
+sc a/x.py a/notes a/gone.sh
+check "T24 .py, no-shebang file, deleted .sh: not checked" '[ $rc = 0 ] && [ ! -s "$SC_LOG" ] && ! grep -q shellcheck "$T/o"'
+: > "$SC_LOG"; RUN_LOCAL_TESTS_SHELLCHECK=0 PATH=$T/bin:$PATH LOCAL_TESTS_CONF=$T/conf r a/bad.sh
+check "T25 RUN_LOCAL_TESTS_SHELLCHECK=0: off" '[ $rc = 0 ] && [ ! -s "$SC_LOG" ]'
+sc a/bad.sh a/good.sh a/tool
+check "T26 one call, flags -f gcc, 2 findings" '[ $rc = 1 ] && [ "$(cat "$SC_LOG")" = "-f gcc -- a/bad.sh a/good.sh a/tool" ] && [ "$(grep -c "^FAIL shellcheck" "$T/o")" = 2 ]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
