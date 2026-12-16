@@ -107,6 +107,9 @@ export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out STATE_DIR=$T/state
 export ROUTE_FLAGS=$T/state/flags.jsonl ROUTE_SSH=$T/bin/fakessh
 export ROUTE_HEARTBEAT=$T/hb.json ROUTE_ROSTER=$T/roster ROUTE_REMOTE=1
 export ROUTE_SSH_TIMEOUT=2 ROUTE_CTL_USER=ctl
+# #779: fake secretary, one line per item; sec-fail makes it fail
+printf '#!/bin/bash\n[ -e "$RT/sec-fail" ] && exit 3\necho "$*" >>"$RT/sec.log"\n' >"$T/bin/sec"
+chmod +x "$T/bin/sec"; export ROUTE_SECRETARY_CMD=$T/bin/sec
 # #433 hermetic: nothing may read the account running the test.
 # Home and XDG dirs point into $T; the exam, hint and host-load
 # lookups are fakes (claude5, claude6 have an exam pass, no hints).
@@ -122,7 +125,8 @@ export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1500000 kB\n' >"$T/meminfo"; echo "0.1 0.1 0.1 1/100 1" >"$T/loadavg"
 
 reset() { rm -rf "$T/routes.db" "$T/log" "$T/ssh.log" "$T/remote.json" "$T"/ssh-* "$T"/refuse-* \
-  "$T"/prompt-* "$T/proc"/* "$T/prs"/* "$T/out"/* "$T/state/flags.jsonl"; : >"$T/log"; : >"$T/ssh.log"
+  "$T"/prompt-* "$T/proc"/* "$T/prs"/* "$T/out"/* "$T/state/flags.jsonl" \
+  "$T/sec-fail" "$T/state/not-saved-seen.json"; : >"$T/log"; : >"$T/ssh.log"; : >"$T/sec.log"
   : >"$T/limits.csv"; printf 'vps2 claude5 1\n' >"$T/roster"; }
 card() { printf '{"number":%s,"status":"%s","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]}' "$1" "$2"; }
 cards() { local IFS=,; echo "[$*]" >"$T/cards.json"; }
@@ -235,15 +239,23 @@ chk "I3 stop-all, host up: stop sent, row freed, exit 0" '[ $RC = 0 ] && [[ $SSH
 
 # #630: stop-all saves the remote worker's work before the stop
 J=$T/state/claude-work.log
+# #779: NOT SAVED alerts queued (secretary lines)
+alerts() { grep -c "^add-local alert #5: worker claude5 stopped, work NOT SAVED" "$T/sec.log"; }
 reset; rm -f "$J"; cards "$(card 5 Queued)"; r; r --stop-all
-chk "M1 save sent before stop, journal has the result" '[ $RC = 0 ] && [[ $SSH == *"save claude5 5"*"stop claude5 5"* ]] && grep -q "stopped; work: saved: committed" "$J"'
+chk "M1 save sent before stop, journal has the result" '[ $RC = 0 ] && [[ $SSH == *"save claude5 5"*"stop claude5 5"* ]] && grep -q "stopped; work: saved: committed" "$J" && [ "$(alerts)" = 0 ]'
 chk "M2 journal never says remote: not saved" '! grep -q "remote: not saved" "$J"'
 reset; rm -f "$J"; cards "$(card 5 Queued)"; r; touch "$T/ssh-save-fail"; r --stop-all
-chk "M3 save fails: journalled, still stopped and freed" '[ $RC = 0 ] && [[ $SSH == *"stop claude5 5"* ]] && grep -q "work: NOT SAVED (failed: push)" "$J" && [ -z "$(rows)" ]'
+chk "M3 save fails: journalled, still stopped and freed" '[ $RC = 0 ] && [[ $SSH == *"stop claude5 5"* ]] && grep -q "work: NOT SAVED (failed: push)" "$J" && [ -z "$(rows)" ] && [ "$(alerts)" = 1 ] && grep -q "failed: push. Uncommitted work may be lost. See RCA 0028." "$T/sec.log"'
+cards "$(card 5 Queued)"; r; r --stop-all
+chk "M3b same card, worker, reason again: no second alert" '[ $RC = 0 ] && [ "$(grep -c "NOT SAVED (failed: push)" "$J")" = 2 ] && [ "$(alerts)" = 1 ]'
 reset; rm -f "$J"; cards "$(card 5 Queued)"; r; touch "$T/ssh-save-old"; r --stop-all
-chk "M4 old worker-ctl refuses save: journalled, still stopped" '[ $RC = 0 ] && grep -q "NOT SAVED (worker-ctl: bad command)" "$J" && [[ $SSH == *"stop claude5 5"* ]]'
+chk "M4 old worker-ctl refuses save: journalled, still stopped" '[ $RC = 0 ] && grep -q "NOT SAVED (worker-ctl: bad command)" "$J" && [[ $SSH == *"stop claude5 5"* ]] && [ "$(alerts)" = 1 ]'
 reset; rm -f "$J"; cards "$(card 5 Queued)"; r; touch "$T/ssh-save-down"; r --stop-all
-chk "M5 host drops at save: journalled, stop still tried" '[[ $SSH == *"stop claude5 5"* ]] && grep -q "NOT SAVED" "$J"'
+chk "M5 host drops at save: journalled, stop still tried" '[[ $SSH == *"stop claude5 5"* ]] && grep -q "NOT SAVED" "$J" && [ "$(alerts)" = 1 ]'
+reset; rm -f "$J"; cards "$(card 5 Queued)"; r; touch "$T/ssh-save-fail" "$T/sec-fail"; r --stop-all
+chk "M6 secretary fails: printed, still stopped and freed" '[ $RC = 0 ] && [[ $OUT == *"NOT SAVED alert not queued"* ]] && [[ $SSH == *"stop claude5 5"* ]] && [ -z "$(rows)" ] && [ "$(alerts)" = 0 ]'
+rm -f "$T/sec-fail"; cards "$(card 5 Queued)"; r; r --stop-all
+chk "M7 failed alert is retried at the next such stop" '[ "$(alerts)" = 1 ]'
 
 # #625: stop-one keeps review rows; the user manager is no stray
 reset; cards "$(card 5 Queued)"; r
