@@ -7,8 +7,9 @@
 # protected path. PR 7: OK, then a send-back comment -> deny (#709).
 # PR 2: send-back, then OK -> allow. PR 8: OK, no comments -> allow.
 # PR 9: comments read fails -> deny. PR 10: OK, send-back, new OK
-# -> deny too: an OK'd protected PR goes through tools/hand-merge-pr
-# (#716), only a clean PR (4) is allowed raw. (the newest OK counts). Test commands are literal strings.
+# -> deny too (#716): an OK'd protected PR goes through
+# tools/hand-merge-pr; only a clean PR (4) is allowed raw.
+# Test commands are literal strings.
 # shellcheck disable=SC2016
 set -u
 D=$(cd "$(dirname "$0")/../../../.." && pwd)
