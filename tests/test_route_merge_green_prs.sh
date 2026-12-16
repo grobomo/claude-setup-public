@@ -163,10 +163,10 @@ reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
 echo '[]' >"$T/list.json"; go
 t "closed PR: forgotten from state" 'nopr'
 
-reset; sed -i 's#claude3/324-x#feature/324-x#' "$T/list.json"; go
-t "non-worker branch: ignored" '[ $rc = 0 ] && ! grep -q "pr view" "$T/gh.log" && [ -z "$out" ]'
-reset; sed -i 's#claude3/324-x#claude3-324-x#' "$T/list.json"; go
-t "no claudeN/ prefix: ignored" '! merged && [ -z "$out" ]'
+reset; sed -i "s#claude3/324-x#feature/324-x#" "$T/list.json" "$T/view.json"; go
+t "non-worker branch, no .ok: silent, not merged (#732)" '[ $rc = 0 ] && ! merged && [ -z "$out" ]'
+reset; sed -i "s#claude3/324-x#claude3-324-x#" "$T/list.json" "$T/view.json"; go
+t "no claudeN/ prefix: ignored (no OK)" '! merged && [ -z "$out" ]'
 
 reset; touch "$T/st/STOP-ALL"; go
 t "STOP-ALL: nothing" '[ $rc = 0 ] && [ ! -e "$T/gh.log" ]'
@@ -235,6 +235,39 @@ mkdir -p "$T/gl"; echo $(( $(date +%s) + 600 )) >"$T/gl/blocked-until"
 python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d.pop("blockers_at");json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"
 go; t "gh backoff active: no issue list call" '[ "$(grep -c "^issue list" "$T/gh.log")" = 2 ]'
 rm -f "$T/gl/blocked-until"
+
+# #732: manager branch PRs merge only with a valid .ok for the head
+mgr() {  # mgr TITLE: PR 12 on branch fix-x, title TITLE, head $HD
+  reset; rm -f "$T/rv/"*
+  sed -i 's|claude3/324-x|fix-x|; s|"number":12,|"number":12,"title":"'"$1"'",|' "$T/list.json"
+  sed -i 's#claude3/324-x#fix-x#' "$T/view.json"
+}
+mok() { echo "manager-ok #12 $HD" >"$T/rv/pr-12-${HD:0:12}.ok"; chmod 600 "$T/rv/pr-12-${HD:0:12}.ok"; }
+mgr "#507 Fix thing"; mok; go
+t "manager PR + .ok: merged, head pinned" '[ $rc = 0 ] && grep -qx "pr merge 12 -R o/p --squash --match-head-commit $H" "$T/gh.log"'
+t "manager PR: no review run, no comment" '[ ! -e "$T/review.ran" ] && ! grep -q "^say " "$T/say.log" 2>/dev/null'
+t "manager PR: card 507 verified" 'grep -q "^verify 507 --no-test " "$T/board.log"'
+t "manager PR: plain log line" 'grep -q "PR 12 (manager): manager OK, all gates passed, merged" <<<"$out"'
+mgr "#507 Fix thing"; go
+t "manager PR, no .ok: skipped silently" '! merged && ! grep -q "PR 12 (manager)" <<<"$out" && ! grep -q "^say " "$T/say.log" 2>/dev/null'
+mgr "#507 Fix thing"; mok; HD=$H2; sed -i "s#$H#$H2#" "$T/list.json" "$T/view.json"; go
+t "manager PR, head moved after .ok: skipped silently" '! merged && ! grep -q "PR 12 (manager)" <<<"$out"'
+mgr "#507 Fix thing"; mok; chmod 660 "$T/rv/pr-12-${HD:0:12}.ok"; go
+t "manager PR, .ok group-writable: skipped" '! merged'
+mgr "#507 Fix thing"; mok; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "manager PR + .ok, protected: not merged, one log line, no comment" '! merged && [ "$(grep -c "PR 12 (manager)" <<<"$out")" = 1 ] && grep -q "protected path" <<<"$out" && ! grep -q "^say " "$T/say.log" 2>/dev/null'
+mgr "#507 Fix thing"; mok; echo '[{"name":"tests","bucket":"fail"}]' >"$T/checks.json"; go
+t "manager PR + .ok, CI red: not merged, no comment" '! merged && ! grep -q "^say " "$T/say.log" 2>/dev/null'
+mgr "#507 Fix thing"; mok; sed -i 's/"MERGEABLE"/"CONFLICTING"/' "$T/list.json"; go
+t "manager PR + .ok, conflict: not merged" '! merged'
+mgr "#507 Fix thing"; mok; sed -i 's/"isDraft":false,"mergeable"/"isDraft":true,"mergeable"/' "$T/list.json"; go
+t "manager PR + .ok, draft: not merged" '! merged'
+mgr "#600 Part two (part of #601)"; mok; go
+t "manager PR (part of #N): merged, no verify, note" 'merged && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "part of #601" <<<"$out"'
+mgr "#507 Fix thing"; mok; go --dry-run
+t "manager PR dry run: no merge, no verify" '! merged && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "would merge" <<<"$out"'
+mgr "x"; mok; sed -i 's#fix-x#claude3/oddname#' "$T/list.json" "$T/view.json"; go
+t "odd claudeN branch is not a manager branch" '! merged'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

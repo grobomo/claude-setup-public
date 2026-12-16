@@ -40,6 +40,15 @@ For each open PR on a `claudeN/CARD-name` branch:
 - merged: `board verify CARD --no-test "router: merged PR"` (#396: a human-run verify needs `--test FILE`, the How-to-test steps).
 - a gate said no: one `[router]` comment on the PR per head commit (state in `merge-sweep.json` in the state folder), with local paths removed.
 
+### Manager PRs with an OK file (#732)
+
+The sweep also takes an open PR on a branch that is not a worker branch (the manager's own), but only when the manager approved its current head with `tools/approve-pr N` (the `pr-N-HEAD12.ok` file, same checks as gate 4: regular file, own uid, not group/world-writable, first line `manager-ok #N HEAD40`). It calls `tools/self-merge-pr --manager-pr N`, which checks the `.ok` file first:
+
+- no valid `.ok` (a draft, or the head moved after the OK): skipped, nothing logged, nothing posted.
+- draft, conflict or a check still running: skipped silently too.
+- else gates 1 (not a worker branch), 2 (CI green) and 3 (protected paths) run as for a worker PR; gate 4 is the `.ok` file alone, no review is read or started. A protected path or red CI gives one log line and no PR comment.
+- merged: a title starting `#N` gets `board verify N` with the How-to-test section, like a worker PR. A title with `(part of #N)` only gets a log note.
+
 Each PR gets one plain line in `claude-work.log`, e.g. `merge-sweep: PR 12 (#324, claude3): CI still running, will try again next tick`.
 
 Check: `bash tests/test_route_merge_green_prs.sh` ends with `fail=0`.
