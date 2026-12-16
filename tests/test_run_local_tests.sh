@@ -166,4 +166,9 @@ fl env RUN_LOCAL_TESTS_FULL_LINT=1; check "T38 FULL_LINT=1: lint runs" '[ $rc = 
 printf 'a/\techo "skip demo reason"\n' > "$T/confs"
 LOCAL_TESTS_CONF=$T/confs r a/f
 check "T39 a passing suite's skip line is shown" '[ $rc = 0 ] && grep -q "^       skip demo reason" "$T/o"'
+# T40: a runner error (NUL byte in the command: Popen raises) prints a
+# FAIL line, not an UnboundLocalError crash
+printf 'b/\techo a\0b\n' > "$T/confn"
+LOCAL_TESTS_CONF=$T/confn r b/f
+check "T40 runner error: FAIL line, exit 1, no crash" '[ $rc = 1 ] && grep -q "^FAIL echo" "$T/o" && grep -q "runner error: ValueError" "$T/o" && ! grep -q "crashed\|Unbound" "$T/o"'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]

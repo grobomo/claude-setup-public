@@ -245,6 +245,7 @@ def main(argv):
         if only_list:
             print(c)
             continue
+        timed_out = False  # set before the try: a runner error skips run_suite
         try:
             # stdin=DEVNULL: a test that reads stdin (a stub running
             # `cat`) must see EOF, not hang on the caller's stdin (#610).
