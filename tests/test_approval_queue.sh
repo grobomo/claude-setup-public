@@ -6,6 +6,8 @@
 # so gates and the "failing check is not a failing run" rule are the
 # real ones). Fake board/secretary record their calls.
 set -u
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 D=$(cd "$(dirname "$0")/.." && pwd)
 Q=$D/tools/approval-queue
 G=$D/modules/claude/sudo-window/claude-sudo-window.sh
