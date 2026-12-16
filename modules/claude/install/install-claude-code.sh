@@ -136,7 +136,10 @@ retire_native() {
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
     uh=$(getent passwd "$SUDO_USER" | cut -d: -f6)
   fi
-  [ -n "$uh" ] && [ -d "$uh" ] || { say "no home directory found: native copy not checked"; return 0; }
+  if [ -z "$uh" ] || [ ! -d "$uh" ]; then
+    say "no home directory found: native copy not checked"
+    return 0
+  fi
   nb=$uh/.local/bin
   if [ -e "$nb/claude" ] || [ -L "$nb/claude" ]; then
     if [ -e "$nb/claude-native" ] || [ -L "$nb/claude-native" ]; then
