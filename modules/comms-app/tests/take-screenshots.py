@@ -2485,6 +2485,52 @@ def network_drop(browser):
     finally:
         ctx.close()
 
+def list_error_reply(browser):
+    """#796: an error reply (401 JSON) is never cached or shown as the
+    list. A poisoned cache ({"error":..}) is dropped on load. No JS
+    error, no client-error POST, the rows stay."""
+    posts = []
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              reduced_motion="reduce")
+    ctx.add_init_script("localStorage.setItem('seen2','1');")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"#796: {e}"))
+    page.on("request", lambda r: posts.append(r.url)
+            if r.method == "POST" and "api/client-error" in r.url else None)
+    try:
+        page.goto(base + "/"); page.wait_for_selector("#list li")
+        n = page.locator("#list li").count()
+        good = page.evaluate("localStorage.getItem('list')")
+        hit = []
+        def err_once(r):
+            hit.append(1)
+            r.fulfill(status=401, content_type="application/json",
+                      body='{"error":"login"}')
+        page.route("**/api/list*", err_once, times=1)
+        page.evaluate("document.getElementById('refresh').click()")
+        for _ in range(30):
+            if hit:
+                break
+            page.wait_for_timeout(100)
+        if not hit:
+            fail("#796 the list request was never answered with 401")
+        page.wait_for_timeout(500)
+        if page.evaluate("localStorage.getItem('list')") != good:
+            fail("#796 error reply replaced the cached list")
+        if page.locator("#list li").count() != n:
+            fail("#796 rows lost after a 401 list reply")
+        # poisoned cache from an older build: dropped, page still loads
+        page.evaluate("localStorage.setItem('list','{\"error\":\"login\"}')")
+        page.reload(); page.wait_for_selector("#list li")
+        if page.locator("#list li").count() != n:
+            fail("#796 list missing after a poisoned cache")
+        if page.evaluate("localStorage.getItem('list')") .startswith("{"):
+            fail("#796 poisoned cache still stored")
+        if posts:
+            fail("#796 client-error POST: %r" % posts)
+    finally:
+        ctx.close()
+
 def live_input(browser):
     """#187 login view: tap the frame -> a tap request with the
     fractions of where the finger was; typed text: hidden box,
@@ -3049,6 +3095,7 @@ with sync_playwright() as p:
         fail(f"#582: stopped: {str(e)[:400]}")
     try:
         network_drop(browser)
+        list_error_reply(browser)
     except Exception as e:
         fail(f"#679: stopped: {str(e)[:400]}")
     browser.close()
