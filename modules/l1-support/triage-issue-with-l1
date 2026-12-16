@@ -19,11 +19,13 @@ Usage:
       print refs (#N) of open issues Claude opened (tag or by-claude
       label) in the last 24 h that L2 has not triaged yet; no model
       call (#421). run-secretary triages each; the daily cap applies.
+      At most L1_PENDING_PER_RUN (2) refs, so a backlog spreads over
+      many 2-minute ticks instead of one burst (#704).
   triage-issue-with-l1 capped
       exit 0 and print why if triage is off for now (daily cap or
       usage pause), else exit 1; cheap, no gh, no model (#461).
   (no OWNER/NAME: REPO from env or board.env)
-Env: REPO, PENDING_HOURS (24), GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIKI_DIR,
+Env: REPO, PENDING_HOURS (24), L1_PENDING_PER_RUN (2), GH_BIN, CLAUDE_BIN, SECRETARY_BIN, SCOPE_CMD, WIKI_DIR,
      STATE_DIR, L1_DAILY_MAX (default 30), FIREWALL_LOG,
      dispatch: L1_DISPATCH (0 = off), L1_DISPATCH_DAILY_MAX (30),
      ROUTE_OWNER (default: gh api user),
@@ -67,6 +69,7 @@ LOG = os.path.join(STATE, "l1.log")
 DAILY_MAX = int(os.environ.get("L1_DAILY_MAX", "30"))  # #421: +~10 Claude issues/day
 DISPATCH_MAX = int(os.environ.get("L1_DISPATCH_DAILY_MAX", "30"))
 BRIEF_MAX = 1200
+STDERR_MAX = 300  # #704: secretary refusal text kept in the log
 LABEL = "worker-ok"
 MARK = "[claude]"
 # #421: every comment starts with [Ln service]; secretary say --as adds it
@@ -157,6 +160,35 @@ def cap_reason():
     if runs_today() >= DAILY_MAX:
         return f"daily cap {DAILY_MAX} reached"
     return ""
+
+
+def pending_per_run():
+    """#704: refs one "pending" call prints (one secretary tick)."""
+    try:
+        return max(0, int(os.environ.get("L1_PENDING_PER_RUN", "2")))
+    except ValueError:
+        return 2
+
+
+def sec_run(args):
+    """Run the secretary; stderr is captured (and passed on), so a
+    refusal's text reaches the log, not only "exit status 2" (#704)."""
+    r = subprocess.run([SECRETARY, *args], stderr=subprocess.PIPE,
+                       text=True, timeout=60)
+    if r.stderr:
+        sys.stderr.write(r.stderr)
+    if r.returncode != 0:
+        raise subprocess.CalledProcessError(r.returncode, r.args, stderr=r.stderr)
+
+
+def err_text(e):
+    """"exit N: STDERR" (first STDERR_MAX chars) for a failed command.
+    str(e) would name the whole command, comment text included, and the
+    200-char log field cut off the rest (#704)."""
+    if not isinstance(e, subprocess.CalledProcessError):
+        return str(e)
+    err = " ".join((e.stderr or "").split())[:STDERR_MAX]
+    return f"exit {e.returncode}" + (f": {err}" if err else "")
 
 
 def gh_json(args):
@@ -365,7 +397,10 @@ def pending(rp):
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(
         time.time() - 3600 * float(os.environ.get("PENDING_HOURS", "24"))))
     done = triaged_refs()
+    left = pending_per_run()
     for i in gh_json(["api", f"repos/{rp}/issues?state=open&since={since}&per_page=100"]):
+        if left <= 0:
+            return
         if "pull_request" in i or (i.get("created_at") or "") < since:
             continue
         labels = {lb.get("name") for lb in i.get("labels") or []}
@@ -379,6 +414,7 @@ def pending(rp):
             if any(L2_NOTE.match((c.get("body") or "").lstrip()) for c in cs):
                 continue
         print(f"#{i['number']}")
+        left -= 1
 
 
 def dispatch(rp, num, ref):
@@ -398,7 +434,7 @@ def dispatch(rp, num, ref):
 
     def no(why, **kw):
         log({"issue": ref, "mode": "dispatch", "labelled": False,
-             "why": why[:200], **kw})
+             "why": why[:200 + STDERR_MAX], **kw})
         print(f"L2 dispatch: no: {why}", file=sys.stderr)
         return 1
     try:
@@ -461,11 +497,10 @@ def dispatch(rp, num, ref):
     # a Brief without the label (report-l1-dispatch lists those).
     errs = (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError)
     try:
-        subprocess.run([SECRETARY, "say", "--as", TAG_DISPATCH, ref, "Brief: " + brief
-                        + "\n\n(L2 summary, not agreed by the user.)"],
-                       check=True, timeout=60)
+        sec_run(["say", "--as", TAG_DISPATCH, ref, "Brief: " + brief
+                 + "\n\n(L2 summary, not agreed by the user.)"])
     except errs as e:
-        no(f"say: {e}")
+        no(f"say: {err_text(e)}")
         return 5
     try:
         subprocess.run([GH, "issue", "edit", str(num), "-R", rp,
@@ -548,15 +583,15 @@ def main(argv):
     if in_flags:
         lines.append("Input screen: " + ", ".join(in_flags))
     try:
-        subprocess.run([SECRETARY, "say", "--as", TAG_SUPPORT, ref, "\n".join(lines)], check=True, timeout=60)
+        sec_run(["say", "--as", TAG_SUPPORT, ref, "\n".join(lines)])
         if v["urgent"]:
             # remind refuses past times; "now" cut to the minute is past
             when = (datetime.datetime.now() + datetime.timedelta(minutes=1)
                     ).strftime("%Y-%m-%dT%H:%M")
-            subprocess.run([SECRETARY, "remind", ref, when, "L2: urgent, look now"],
-                           check=True, timeout=60)
+            sec_run(["remind", ref, when, "L2: urgent, look now"])
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
-        log({"issue": ref, "mode": mode, "posted": False, "error": f"secretary: {e}"[:200]})
+        log({"issue": ref, "mode": mode, "posted": False,
+             "error": f"secretary: {err_text(e)}"[:200 + STDERR_MAX]})
         print(f"L2 failed: secretary: {e}", file=sys.stderr)
         return 1
     log({"issue": ref, "mode": mode, "posted": True, "priority": v["priority"],
