@@ -80,7 +80,9 @@ Hardening (#465, audit 2026-12-15 steps 4, 5, 7):
   runs `git fetch` and refuses if origin/main differs from
   `git ls-remote origin main`: a moved local ref cannot pass as main.
 - `plan` refuses while the sudo-plans/ directory holds other plans (gsu
-  would join them into the batch run).
+  would join them into the batch run). `queue-ask` instead prints
+  "waiting: manual plan NAME staged" and exits 0 (#861): no ask, no
+  alert; it proceeds after the next gsu has run the manual plan.
 - A steps file may hold a line "# limit N" (minutes, 1-120): the plan
   puts "$ gsu-limit N" before that card's check (default 10 min).
 - None of this is enforced by root. The gate is the user reading the
@@ -207,14 +209,19 @@ def check_main_is_remote_main():
 QUEUE_PLAN = "450-approval-queue.md"  # the plan queue-ask stages (#576)
 
 
-def check_no_stacked_plans(own=None):
-    """Refuse while sudo-plans/ holds other plans. OWN is the one file
-    name queue-ask may replace (its own staged plan)."""
+def other_plans(own=None):
+    """Sorted names of the plans in sudo-plans/ except OWN (the one file
+    name queue-ask may replace: its own staged plan)."""
     try:
-        others = sorted(x for x in os.listdir(PLANS_DIR)
-                        if x.endswith(".md") and x != own)
+        return sorted(x for x in os.listdir(PLANS_DIR)
+                      if x.endswith(".md") and x != own)
     except OSError:
-        others = []
+        return []
+
+
+def check_no_stacked_plans(own=None):
+    """Refuse while sudo-plans/ holds other plans."""
+    others = other_plans(own)
     if others:
         die(f"{PLANS_DIR} holds other plans ({', '.join(others)}): gsu "
             "would run them in this batch. Remove or run them first")
@@ -667,7 +674,13 @@ def queue_ask(run_url):
     # the same one `plan` builds from the board list.
     plan = None
     if cards:
-        check_no_stacked_plans(QUEUE_PLAN)
+        # #861: a manual plan (e.g. an interactive login, no .steps batch)
+        # is staged on purpose: wait for the next gsu, no failure, no alert.
+        # `plan` by hand still refuses (check_no_stacked_plans, #454).
+        manual = other_plans(QUEUE_PLAN)
+        if manual:
+            print(f"waiting: manual plan {', '.join(manual)} staged")
+            return 0
         gsu = gsu_only([n for n, _ in cards], quiet=True)
         if gsu:
             passed = []
