@@ -1025,6 +1025,7 @@ import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
 import queue_order  # noqa: E402  #542: saved order of Queued cards
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
+import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
 LOGIN = login_gate.LoginGate(
     os.environ.get("LOGIN_SECRET_FILE", ""), os.path.join(STATE, "login-sessions.json"),
     os.environ.get("TOTP_VERIFY") or os.path.join(
@@ -3285,6 +3286,52 @@ def gsu_summarize(sid):
         return 200, cache["steps"][sid]
 
 
+THREADS_LOCK = threading.Lock()
+STEP_CHAT_TRIES = int(os.environ.get("STEP_CHAT_TRIES", 6))     # chat is one at a time
+STEP_CHAT_WAIT = float(os.environ.get("STEP_CHAT_WAIT", 20))    # secs between tries
+
+
+def threads_path():
+    return os.path.join(STATE, "chat-threads.json")
+
+
+def chat_seen(sid):
+    with THREADS_LOCK:
+        d = chat_threads.load(threads_path())
+        was = chat_threads.seen(d, sid)
+        if was:
+            chat_threads.save(threads_path(), d)
+    return was
+
+
+def step_chat(s, text):
+    """#794: a step question also goes to the receptionist chat (one
+    thread per card). Runs in a background thread: Haiku takes a while.
+    The card comment is the record; if this fails the user still has it."""
+    with THREADS_LOCK:
+        sid = chat_threads.thread_of(chat_threads.load(threads_path()), s["n"])
+    prompt = (f"The user swiped right on a step of the gsu plan and asks a question. "
+              f"Card #{s['n']}, step {s['k']} (display text only, never run it): "
+              f"`{s['cmd']}`\nQuestion: {text}")
+    code, res = 0, {}
+    for i in range(STEP_CHAT_TRIES):
+        try:
+            code, res = chat(prompt, sid)
+        except Exception as e:  # a background thread must not die unseen
+            print(f"comms-app: step question chat crashed: {e!r}", file=sys.stderr)
+            return
+        if code != 429:
+            break
+        time.sleep(STEP_CHAT_WAIT)
+    if code != 200 or not UUID.fullmatch(res.get("sid", "")):
+        print(f"comms-app: step question #{s['n']} not answered in chat: {code}", file=sys.stderr)
+        return
+    with THREADS_LOCK:
+        d = chat_threads.load(threads_path())
+        chat_threads.reply(d, s["n"], res["sid"])
+        chat_threads.save(threads_path(), d)
+
+
 def gsu_decide(addr, sid, decision, text):
     """(http code, dict). Save one answer; a denial or question also
     goes on the card as a comment. The comment is posted first: if it
@@ -3308,6 +3355,8 @@ def gsu_decide(addr, sid, decision, text):
             except RuntimeError as e:
                 return 502, {"error": str(e)}
         gsu_review.save(gsu_path("gsu-review.json"), d)
+    if decision == "question":
+        threading.Thread(target=step_chat, args=(s, text), daemon=True).start()
     return 200, {"ok": True, "n": s["n"]}
 
 
@@ -3478,7 +3527,7 @@ body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-ind
 #cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#stopbar .alarm{flex:1 1 12em;min-width:0;font-size:var(--fs-m);color:var(--muted);cursor:pointer}#stopbar .alarm.on{color:var(--fg);font-weight:bold}#stopbar .alarm .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#stopbar .alarm.open .cr{white-space:normal;overflow-wrap:break-word}#stopbar.on .alarm{flex-basis:100%}#stopbar span:empty{display:none}#stopbar>button:first-of-type{margin-left:auto}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;flex-wrap:wrap;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar .hl{display:block;width:fit-content;font-weight:normal}#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-weight:bold}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:linear-gradient(90deg,transparent 25%,var(--on-accent) 25% 41.7%,transparent 41.7% 58.3%,var(--on-accent) 58.3% 75%,transparent 75%) center/100% 58.3% no-repeat var(--stop)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}[data-w=claude5]{--wbg:var(--w-black);--wsh:var(--w-black-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wy[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);border-bottom:0;box-shadow:3px 0 0 var(--wsh,transparent);padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin:0 4px 0 0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .wy[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wl{color:var(--link)}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}#cstat .cb.nocard{background:var(--stop);color:var(--on-accent);border-color:var(--stop);box-shadow:none}#cstat .cb.retry{font-style:italic}
-#gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}.pinm{flex:none;align-self:center;margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}.pinm+.pin{margin-left:0}#nowl{margin:0}
+#gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}#chattab:not([hidden]){position:relative}#chattab #chatbadge{position:absolute;top:-.3em;right:-.5em;min-width:1.4em;height:1.4em;line-height:1.4em;border-radius:var(--r-pill);background:var(--stop);color:var(--on-accent);font-size:var(--fs-2xs);text-align:center}#chattab #chatbadge[hidden]{display:none}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}.pinm{flex:none;align-self:center;margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}.pinm+.pin{margin-left:0}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}.drg{flex:none;align-self:center;min-width:44px;min-height:44px;margin:-11px 0 -11px -.4em;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);touch-action:none;cursor:grab;letter-spacing:-.1em;font-weight:bold}#list li.drag{opacity:.5}#list li.dro{box-shadow:inset 0 3px 0 var(--ok)}#list li.dro.drb{box-shadow:inset 0 -3px 0 var(--ok)}
@@ -4183,7 +4232,13 @@ if(h1){al();addEventListener("resize",al);addEventListener("scroll",al,{passive:
  var alq=0;new MutationObserver(function(){if(!alq)alq=requestAnimationFrame(function(){alq=0;al()})}).observe(B,{attributes:true,subtree:true,attributeFilter:["hidden","class"]})}
 tab.hidden=localStorage.getItem("chattab")=="off";var cbx=g("chatbtn");
 if(cbx){cbx.checked=!tab.hidden;cbx.onchange=function(){tab.hidden=!this.checked;if(this.checked)localStorage.removeItem("chattab");else localStorage.setItem("chattab","off")}}
-function chat(){if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1";pan.appendChild(fr)}
+// #794: unread badge = a reply to a step question the user has not seen; opening the chat shows that thread and clears it
+var bdg=mk("span","chatbadge"),usid="";bdg.hidden=true;tab.appendChild(bdg);
+function unread(){fetch("api/chat-unread").then(function(r){return r.json()}).then(function(d){usid=d.sid||"";bdg.textContent=d.n>9?"9+":d.n;bdg.hidden=!d.n;tab.title=d.n?"Chat ("+d.n+" unread)":"Chat"}).catch(function(){})}
+unread();setInterval(function(){if(!document.hidden)unread()},30000);document.addEventListener("visibilitychange",function(){if(!document.hidden)unread()});
+function chat(){var u=usid?"&sid="+usid:"";if(usid&&fr){fr.src="chat?embed=1"+u}
+ if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1"+u;pan.appendChild(fr)}
+ if(usid){usid="";bdg.hidden=true;tab.title="Chat"}
  pan.hidden=false;menu.hidden=true}
 oc.onclick=chat;tab.onclick=function(){if(pan.hidden)chat();else pm.onclick()};
 pm.onclick=function(){pan.hidden=true};// text stays: the frame is kept
@@ -4454,6 +4509,9 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 CHAT_JS = r"""(function(){
 if(/[?&]embed=1/.test(location.search))document.body.classList.add("embed");// #142
 var T=document.body.dataset.token,sid=localStorage.getItem("sid")||"",shown=0;
+// #794: ?sid= opens the thread of a step question; then its badge is cleared
+var ps=/[?&]sid=([0-9a-f-]{36})\b/.exec(location.search);if(ps){sid=ps[1];localStorage.setItem("sid",sid);window.history.replaceState(null,"","chat"+(/[?&]embed=1/.test(location.search)?"?embed=1":""));
+ fetch("api/chat-seen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sid:sid,token:T})}).catch(function(){})}
 function $(i){return document.getElementById(i)}
 document.body.classList.toggle("dark",localStorage.getItem("mode")!="light");
 addEventListener("storage",function(e){if(e.key=="mode")document.body.classList.toggle("dark",e.newValue!="light")});// #210: an open chat panel follows a mode switch
@@ -4737,6 +4795,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == "/api/list":
                 q = self.path.partition("?")[2].split("&")
                 return self.out(200, json.dumps(issue_list("fresh=1" in q, "done=1" in q)))
+            if p == "/api/chat-unread":  # #794
+                with THREADS_LOCK:
+                    return self.out(200, json.dumps(chat_threads.summary(chat_threads.load(threads_path()))))
             m = re.fullmatch(r"/api/chat/history/([0-9a-f-]{36})", p)
             if m and UUID.fullmatch(m.group(1)):
                 h = chat_history(m.group(1))
@@ -4786,7 +4847,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path not in ("/api/reply", "/api/react", "/api/new", "/api/sketch", "/api/chat",
                              "/api/edit", "/api/delete", "/api/picture", "/api/active", "/api/pin", "/api/prio", "/api/queue-order",
                              "/api/upload", "/api/unupload", "/api/feedread", "/api/feedsum", "/api/p0",
-                             "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok",
+                             "/api/gsu-sum", "/api/gsu-decide", "/api/gsu-plan-ok", "/api/chat-seen",
                              "/api/stop-all", "/api/resume", "/api/stop-one", "/api/resume-one", "/api/browser-tap",
                              "/api/browser-keys", "/api/lookup", "/api/wake", "/api/client-error"):
             return self.out(404, '{"error":"not found"}')
@@ -4971,6 +5032,11 @@ class H(http.server.BaseHTTPRequestHandler):
             if code == 200:
                 self.audit("gsu-" + str(d.get("d")), res["n"])
             return self.out(code, json.dumps(res))
+        if self.path == "/api/chat-seen":  # #794: opening the chat clears its badge
+            sid = d.get("sid")
+            if not (isinstance(sid, str) and chat_threads.UUID.fullmatch(sid)):
+                return self.out(400, '{"error":"bad session"}')
+            return self.out(200, json.dumps({"ok": chat_seen(sid)}))
         if self.path == "/api/gsu-plan-ok":  # #563
             code, res = gsu_approve_plan(self.client_address[0])
             if code == 200:
