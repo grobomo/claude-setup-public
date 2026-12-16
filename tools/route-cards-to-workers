@@ -964,6 +964,29 @@ def save_remote_status(text):
         pass
 
 
+def save_host_stats(label, h):
+    """#827: a remote host's {"cpu","ram","disk"} percents (worker-ctl
+    status "host") -> STATE/host-stats/LABEL.json = {"label","time",
+    "cpu","ram","disk"}; the app shows one row per stat. A separate dir,
+    so the app's worker-status reader never sees it. Bad input ignored."""
+    try:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,20}", label):
+            return
+        rec = {"label": label, "time": time.time()}
+        for k in ("cpu", "ram", "disk"):
+            v = h.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100:
+                rec[k] = round(v)
+        d = env("ROUTE_HOST_STATS_DIR", os.path.join(STATE, "host-stats"))
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        tmp = os.path.join(d, f".{label}.tmp")
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(rec, f)
+        os.replace(tmp, os.path.join(d, label + ".json"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+
+
 class HostDown(Exception):
     """ssh to a remote host failed or timed out: its state is unknown."""
 
@@ -1295,6 +1318,10 @@ class Router:
                         j = json.loads(line)
                         out[j["user"]] = {x["card"]: x for x in j["routes"]}
                         save_remote_status(j.get("status"))  # #717
+                        if j.get("host"):  # #827: label VPS2, VPS3.. by roster order
+                            hs = [x for x in dict.fromkeys(self.host.values()) if x != "local"]
+                            if host in hs:
+                                save_host_stats(f"VPS{hs.index(host) + 2}", j["host"])
             except (HostDown, ValueError, KeyError, TypeError) as e:
                 print(f"{host}: unreachable or bad answer ({e})")
                 out = None
