@@ -34,6 +34,13 @@ per change of the set "open PR that a Queued card waits for"
 ("after #N (PR M)" in the card body).
 #633: a refused auto-review (no OK comment needed) also gets one secretary
 alert per head; tools/approve-pr N then passes it (self-merge-pr).
+#732: an open PR on a branch that is not a worker branch (the manager's)
+is also merged, but only with a valid pr-N-HEAD12.ok for its head (the
+file checks of gate 4), green CI and no conflict: self-merge-pr
+--manager-pr. No .ok, draft, conflict or CI pending: silent skip.
+Protected path or red CI: one log line, no PR comment. After the merge:
+a leading "#N" title gets board verify N like a worker PR; a title with
+"(part of #N)" gets a log note only.
 One plain-language line per PR on stdout (the wake script appends
 it to claude-work.log). STOP-ALL set -> does nothing.
 Exit: 0 done (also when nothing merged), 1 could not list PRs,
@@ -353,8 +360,11 @@ class Sweep:
 
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
-        m = re.fullmatch(BRANCH_RX, pr.get("headRefName") or "")
+        branch = pr.get("headRefName") or ""
+        m = re.fullmatch(BRANCH_RX, branch)
         if not m:
+            if not re.match(r"claude[0-9]+/", branch):
+                self.manager_pr(pr, n, head)
             return
         worker, card = m.groups()
         who = f"PR {n} (#{card}, {worker})"
@@ -407,8 +417,35 @@ class Sweep:
                 self.alert_refused(who, n, head, reason(out))
             log(f"{who}: cannot decide yet ({reason(out)}), rc {rc}; next tick")
 
+    def manager_pr(self, pr, n, head):
+        """#732: a manager branch. Silent unless a valid .ok exists."""
+        who = f"PR {n} (manager)"
+        if (pr.get("isDraft") or pr.get("mergeStateStatus") == "DIRTY"
+                or pr.get("mergeable") == "CONFLICTING" or pending(pr)):
+            return
+        rc, out = call(self.merge, *(["--dry-run"] if self.dry else []),
+                       "--manager-pr", n)
+        if rc == 3:
+            return
+        if rc == 0:
+            if self.dry:
+                log(f"{who}: manager OK and all gates pass, would merge")
+                return
+            log(f"{who}: manager OK, all gates passed, merged")
+            title = pr.get("title") or ""
+            part = re.search(r"\(part of #([0-9]+)\)", title)
+            lead = re.match(r"#([0-9]+)\b", title)
+            if part or not lead:
+                log(f"{who}: merged; no card verified"
+                    + (f" (part of #{part.group(1)}: the card stays open)" if part
+                       else " (no leading #N in the title)"))
+            else:
+                self.verify(who, n, lead.group(1))
+        else:
+            log(f"{who}: manager OK but not merged ({reason(out)}), rc {rc}; no comment")
+
     def run(self):
-        f = "number,headRefName,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup"
+        f = "number,title,headRefName,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup"
         rc, out = call(self.gh, "pr", "list", "-R", self.repo, "--state", "open",
                        "-L", "100", "--json", f)
         try:

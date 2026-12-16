@@ -6,6 +6,8 @@
   tools/self-merge-pr --dry-run N  # check the gates only
   tools/self-merge-pr --owner claude2 --saved-review N
       # the manager's merge sweep (#324, tools/route-merge-green-prs)
+  tools/self-merge-pr --manager-pr N
+      # the sweep, for a manager branch (#732)
 
 Run it from an up-to-date main checkout. Gates, cheapest first; the
 first one that fails stops it (fail closed):
@@ -28,13 +30,19 @@ first one that fails stops it (fail closed):
 --saved-review: gate 4 reads the review the router already wrote
    for this head commit (REVIEW_DIR/pr-N-HEAD12-BODY8.md; BODY8 = hash of the PR body, #635) and never starts
    a new one (no model call per timer tick). None yet = exit 2.
+--manager-pr (#732): the PR is on a branch that is not a worker branch
+   (not claudeN/...); gate 1 accepts it, and gate 4 is only the
+   manager's .ok file of this head (no review is read or started). Checked
+   first: no valid .ok -> "skipped: no manager OK", exit 3, nothing else
+   runs. Gates 2 and 3 are unchanged (a protected path still stops it).
 Then `gh pr merge --squash --match-head-commit HEAD`: a push after
 the gates were checked makes GitHub refuse the merge.
 The manager grades every merged PR afterwards (tools/grade-worker-pr).
 
 Output: "gate NAME: ok" per gate passed, then "merged: PR N" or
 "not merged: REASON". Exit: 0 merged (or dry run passed), 1 a gate
-said no, 2 could not decide (retry later), 4 usage.
+said no, 2 could not decide (retry later), 3 skipped (--manager-pr
+without a valid .ok), 4 usage.
 Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), REVIEW_DIR (default
 ~/.local/state/claude-setup/auto-reviews, as review-worker-pr).
@@ -95,14 +103,18 @@ def gh(*a):
 
 
 def gate_pr(n, repo, me):
+    """me=None (--manager-pr): any branch that is not claudeN/..."""
     pr = json.loads(gh("pr", "view", n, "-R", repo, "--json",
                        "state,isDraft,headRefName,headRefOid,body"))
     if pr.get("state") != "OPEN":
         raise Stop(1, f"PR {n} is not open")
     if pr.get("isDraft"):
         raise Stop(1, f"PR {n} is a draft")
-    if not re.fullmatch(re.escape(me) + r"/[0-9]+-[A-Za-z0-9._-]+",
-                        pr.get("headRefName") or ""):
+    branch = pr.get("headRefName") or ""
+    if me is None:
+        if re.match(OWNER_RX + "/", branch):
+            raise Stop(1, f"PR {n} is on a worker branch, not a manager branch")
+    elif not re.fullmatch(re.escape(me) + r"/[0-9]+-[A-Za-z0-9._-]+", branch):
         raise Stop(1, f"PR {n} is not a branch of {me} ({me}/CARD-name)")
     head = pr.get("headRefOid") or ""
     if not re.fullmatch(r"[0-9a-f]{40}", head):
@@ -233,12 +245,14 @@ def gate_review(n, repo, head):
 
 
 def main(a):
-    dry, saved, owner = False, False, None
+    dry, saved, owner, mgr = False, False, None, False
     while len(a) > 1 and a[0].startswith("--"):
         if a[0] == "--dry-run":
             dry, a = True, a[1:]
         elif a[0] == "--saved-review":
             saved, a = True, a[1:]
+        elif a[0] == "--manager-pr":
+            mgr, a = True, a[1:]
         elif a[0] == "--owner" and re.fullmatch(OWNER_RX, a[1]):
             owner, a = a[1], a[2:]
         else:
@@ -253,13 +267,19 @@ def main(a):
         print("not merged: no repo (PR_REPO or PUBLIC_REPO)")
         return 2
     try:
-        head, tag = gate_pr(n, repo, owner or pwd.getpwuid(os.getuid()).pw_name)
+        head, tag = gate_pr(n, repo, None if mgr else
+                            owner or pwd.getpwuid(os.getuid()).pw_name)
         print("gate pr: ok")
+        if mgr and not manager_ok(n, head):
+            print("skipped: no manager OK for this head")
+            return 3
         gate_ci(n, repo)
         print("gate ci: ok")
         gate_paths(n, repo)
         print("gate protected-paths: ok")
-        if saved:
+        if mgr:
+            pass  # the .ok file was checked first
+        elif saved:
             gate_saved_review(n, head, tag)
         else:
             gate_review(n, repo, head)
