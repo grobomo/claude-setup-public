@@ -140,6 +140,13 @@ exits quietly, flock):
    line says "#N blocked"). Each tick, before cards are picked,
    tools/unblock-cards lifts the label where every #N / PR N named
    in the newest "Blocked:" comment is closed or merged.
+8. #756: an idle worker with no exam pass sits tools/run-worker-exam
+   (item ROUTE_EXAM_ITEM, default 231-aborted-run) on its own, in the
+   background, under flock (one exam at a time, STATE/exam-auto/lock).
+   While it runs the worker gets no card (state "exam"; heartbeat key
+   "exam_running" names it). Due: no pass, and no row or start mark in
+   the last ROUTE_EXAM_RETRY_S (6 h). A failed row queues ONE alert.
+   ROUTE_EXAM_AUTO=off turns it off; ROUTE_EXAM_CMD replaces the tool.
 --dry-run: print what would happen, change nothing.
 --stop-one NAME (#330): the same for one worker. While STATE/STOP-ONE/NAME
 exists, that worker gets no start, fix run or review.
@@ -299,7 +306,8 @@ def run(cmd, *args, extra_env=None):
 
 
 def beat(workers, state=None, verdict=None, review=None, untriaged=None,
-         errors=None, starved=None, queued_ok=None, routes=None):
+         errors=None, starved=None, queued_ok=None, routes=None,
+         exam_running=""):
     """#275: heartbeat for tools/worker-alarm: when the router last
     ran and why each worker is (not) working. One small file,
     replaced atomically; the alarm reads it, the router never does.
@@ -312,7 +320,8 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
     alarm's ALL IDLE check; also written when limits stop the starts).
     #650: "routes" = every row of the routes table, [{card, worker,
     state, pr, user}]; the comms app says why a Now card has no running
-    worker (user: the last auto-review said needs-main-review)."""
+    worker (user: the last auto-review said needs-main-review).
+    #756: "exam_running" = the worker whose automatic exam runs now, or ""."""
     p = env("ROUTE_HEARTBEAT", os.path.join(env("STATE_DIR", STATE),
                                             "router-heartbeat.json"))
     v = verdict or {w: {"state": state} for w in workers}
@@ -321,7 +330,7 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
             json.dump({"time": int(time.time()), "workers": v,
                        "review": review or [], "untriaged": untriaged or [],
                        "starved": starved or [], "queued_ok": queued_ok or [],
-                       "routes": routes or [],
+                       "routes": routes or [], "exam_running": exam_running,
                        "errors": errors or []}, f)
         os.replace(p + ".tmp", p)
     except OSError as e:
@@ -928,8 +937,7 @@ def exam_passed(w):
     """#408: did worker w pass the exam? Its LAST row in results.tsv
     (stamp, item, worker, pass=yes|no, ...; tools/run-worker-exam)
     says pass=yes. No file or no row: no pass (fail closed)."""
-    d = env("EXAM", os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
-                                 "claude-setup", "worker-exam"))
+    d = exam_dir()
     last = ""
     try:
         with open(os.path.join(d, "results", "results.tsv")) as f:
@@ -940,6 +948,121 @@ def exam_passed(w):
     except OSError:
         return False
     return last == "pass=yes"
+
+
+def exam_dir():
+    return env("EXAM", os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
+                                    "claude-setup", "worker-exam"))
+
+
+def exam_last(w):
+    """#756: (stamp, pass=..) of w's last row in results.tsv, or None."""
+    last = None
+    try:
+        with open(os.path.join(exam_dir(), "results", "results.tsv")) as f:
+            for line in f:
+                c = line.rstrip("\n").split("\t")
+                if len(c) > 3 and c[2] == w:
+                    last = (c[0], c[3])
+    except OSError:
+        pass
+    return last
+
+
+def exam_auto_dir():
+    d = os.path.join(env("STATE_DIR", STATE), "exam-auto")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def exam_running():
+    """#756: worker whose automatic exam runs now, "" if none. The exam
+    child holds flock on exam-auto/lock; the router only tries it."""
+    d = exam_auto_dir()
+    with open(os.path.join(d, "lock"), "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            try:
+                with open(os.path.join(d, "who")) as g:
+                    return g.read().strip() or "?"
+            except OSError:
+                return "?"
+    return ""
+
+
+def exam_due(w, now):
+    """#756: True when w has no pass and no try (row or start mark) in
+    the last EXAM_RETRY_S (6 h). A new worker has neither: due now."""
+    last = exam_last(w)
+    if last and last[1] == "pass=yes":
+        return False
+    t = 0.0
+    try:
+        t = os.path.getmtime(os.path.join(exam_auto_dir(), "tried-" + w))
+    except OSError:
+        pass
+    if last:
+        try:
+            t = max(t, time.mktime(time.strptime(last[0], "%Y%m%d-%H%M%S")))
+        except ValueError:
+            pass
+    return now - t >= int(env("ROUTE_EXAM_RETRY_S", str(6 * 3600)))
+
+
+def exam_start(w, dry):
+    """#756: run tools/run-worker-exam for w in the background, detached,
+    under flock. Returns True when started (or would, on dry)."""
+    item = env("ROUTE_EXAM_ITEM", "231-aborted-run")
+    cmd = env("ROUTE_EXAM_CMD", os.path.join(HERE, "run-worker-exam"))
+    print(f"{w}: no exam pass; exam {item} {'would start' if dry else 'starts'} in the background")
+    if dry:
+        return True
+    d = exam_auto_dir()
+    with open(os.path.join(d, "who"), "w") as f:
+        f.write(w + "\n")
+    open(os.path.join(d, "tried-" + w), "w").close()
+    os.utime(os.path.join(d, "tried-" + w))
+    log = open(os.path.join(d, "last.log"), "w")
+    try:
+        subprocess.Popen(["flock", "-n", os.path.join(d, "lock")] + shlex.split(cmd) + [item],
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                         start_new_session=True, env={**os.environ, "EXAM_WORKER": w})
+    except OSError as e:
+        print(f"{w}: exam not started: {e}")
+        return False
+    finally:
+        log.close()
+    return True
+
+
+def exam_fail_card(w, dry):
+    """#756: a failed exam posts ONE alert per result row (marker holds
+    the stamp), so the manager looks; no repeat on the 6 h retry unless
+    it fails again with a new row."""
+    last = exam_last(w)
+    if not last or last[1] == "pass=yes":
+        return
+    mark = os.path.join(exam_auto_dir(), "reported-" + w)
+    try:
+        with open(mark) as f:
+            if f.read().strip() == last[0]:
+                return
+    except OSError:
+        pass
+    print(f"{w}: exam failed ({last[0]}) -> alert")
+    if dry:
+        return
+    try:
+        run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "alert",
+            f"Worker {w} failed the exam",
+            f"{w} has no exam pass ({last[1]}, {last[0]}). It gets no card with a hint word "
+            f"until it passes. The router retries after 6 h. Look at results.tsv and the diff (#756).")
+    except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+        print(f"{w}: exam alert not queued ({e}); retry next tick")
+        return
+    with open(mark, "w") as f:
+        f.write(last[0] + "\n")
 
 
 def hint_file(n):
@@ -998,6 +1121,7 @@ def route_of(cl):
 class Router:
     def __init__(self, dry):
         self.dry = dry
+        self.exam_now = ""  # #756: worker whose exam started in this tick
         self.hints = {}  # #408: card -> sensitive word ("" none), per run
         self.c, _ = db()
         ro = roster(warn=True)
@@ -2319,6 +2443,16 @@ class Router:
                 print(f"{w}: {waiting[w]} PRs wait for my review (cap {cap}); no new card")
                 v["state"] = "cap"
                 continue
+            if env("ROUTE_EXAM_AUTO") != "off" and not exam_passed(w):  # #756: an unexamined worker sits the exam
+                step_who = self.exam_now or exam_running()
+                if step_who == w:
+                    print(f"{w}: exam running")
+                    v["state"] = "exam"
+                    continue
+                if not step_who and exam_due(w, now) and exam_start(w, self.dry):
+                    self.exam_now = w
+                    v["state"] = "exam"
+                    continue
             if not any(self.may(w, x, p0) for x in pool):
                 print(f"{w}: idle, " + ("no P0 card to start (P0 #%d): p0-standby" % p0["card"]
                                         if p0 else "no worker-ok card in Queued")
@@ -2499,6 +2633,8 @@ def main(a):
     if ok:  # #556: before assign: a worker on a split run is busy
         step("split_check", r.split_check, cards, p0, int(time.time()))
     step("sweep", r.sweep)
+    for w in workers:  # #756: one alert per failed exam row
+        step("exam_alert", exam_fail_card, w, dry)
     step("sweep_remote", r.sweep_remote)
     if not dry:
         step("admission_shadow", r.admission_shadow, cards if ok else [], int(time.time()))
@@ -2525,14 +2661,14 @@ def main(a):
         print(f"no new cards: {why}")
         if not dry:
             beat(workers, "limits", review=r.waiting, untriaged=untri, errors=errors,
-                 queued_ok=qok, routes=r.route_rows())
+                 queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running())
         return rc
     if not dry:
         beat(workers, verdict={w: r.verdict.get(w, {"state": "stop-all"}
                                                  if assigned else {"state": "error"})
                                for w in workers},
              review=r.waiting, untriaged=untri, errors=errors, starved=star,
-             queued_ok=qok, routes=r.route_rows())
+             queued_ok=qok, routes=r.route_rows(), exam_running=r.exam_now or exam_running())
     return rc
 
 

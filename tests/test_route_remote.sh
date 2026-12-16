@@ -112,6 +112,7 @@ export ROUTE_SSH_TIMEOUT=2 ROUTE_CTL_USER=ctl
 # lookups are fakes (claude5, claude6 have an exam pass, no hints).
 export HOME=$T/home XDG_STATE_HOME=$T/home/state XDG_DATA_HOME=$T/home/data XDG_CONFIG_HOME=$T/home/config
 mkdir -p "$HOME"
+export ROUTE_EXAM_AUTO=off  # #756: these tests do not sit exams
 export EXAM=$T/exam; mkdir -p "$EXAM/results"
 for w in claude2 claude5 claude6; do
   printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
