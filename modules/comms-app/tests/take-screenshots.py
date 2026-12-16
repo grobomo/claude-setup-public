@@ -2524,7 +2524,7 @@ def list_error_reply(browser):
         page.reload(); page.wait_for_selector("#list li")
         if page.locator("#list li").count() != n:
             fail("#796 list missing after a poisoned cache")
-        if page.evaluate("localStorage.getItem('list')") .startswith("{"):
+        if (page.evaluate("localStorage.getItem('list')") or "").startswith("{"):
             fail("#796 poisoned cache still stored")
         if posts:
             fail("#796 client-error POST: %r" % posts)
