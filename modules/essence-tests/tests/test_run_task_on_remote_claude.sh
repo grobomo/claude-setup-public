@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # Tests for run-task-on-remote-claude.sh (written first). The "remote"
 # is a local folder: a fake ssh runs the command there, a fake claude
 # records what it saw. No network, no real Claude.

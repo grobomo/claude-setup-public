@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # Tests install-hide-pr-attribution.sh (fake CLAUDE_DIR only).
 D=$(cd "$(dirname "$0")/.." && pwd)
 I=$D/install-hide-pr-attribution.sh

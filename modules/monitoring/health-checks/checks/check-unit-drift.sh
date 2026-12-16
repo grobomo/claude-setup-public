@@ -23,6 +23,7 @@ for u in $names; do
   if [ -f "$udir/$u" ]; then
     n=$((n+1))
     same=0
+    # shellcheck disable=SC2044  # unit file paths have no spaces
     for m in $(find "$mods" -type f -name "$u"); do
       sed "s|$rootre|%h/claude-setup|g" "$udir/$u" | cmp -s "$m" - && { same=1; break; }
     done
