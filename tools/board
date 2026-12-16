@@ -754,25 +754,36 @@ class Board:
         want = now_numbers(self.c)
         if want is None:
             die("sync-now: could not read the task lines; board unchanged")
-        # #819: one read of the project for the whole run (it was 2-3,
-        # plus focus's own): every column check and focus use it
-        items = self.items(rank=True)
         p0 = read_p0()
-        if p0 is not None:
-            if str(p0) not in want:
+
+        def plan(items):
+            w = dict(want)
+            if p0 is not None and str(p0) not in w:
                 waiting = any(str(i.get("content", {}).get("number")) == str(p0)
                               and i.get("status") == "Waiting on user"
                               for i in items)
                 if not waiting:  # #573
-                    want[str(p0)] = ""  # no line = no agent to name
-        # #380: a stale task line must not pull a card out of Verify
-        # (queue-check put it there); Done is skipped by focus itself.
-        # #657: same for Pending approval / Waiting on user (the line may
-        # still name a card whose ask is out; queue-ask needs it there).
-        keep_out = {str(i.get("content", {}).get("number"))
-                     for i in items
-                     if i.get("status") in SYNC_KEEP_OUT}
-        go = [n for n in want if str(n) not in keep_out]
+                    w[str(p0)] = ""  # no line = no agent to name
+            # #380: a stale task line must not pull a card out of Verify
+            # (queue-check put it there); Done is skipped by focus itself.
+            # #657: same for Pending approval / Waiting on user (the line
+            # may still name a card whose ask is out; queue-ask needs it).
+            keep_out = {str(i.get("content", {}).get("number"))
+                        for i in items if i.get("status") in SYNC_KEEP_OUT}
+            return w, [n for n in w if str(n) not in keep_out]
+
+        # #839: decide on the shared cards copy (no gh call while fresh;
+        # every board write drops it). Nothing to move: done. Else one
+        # live read for the writes (item ids; never act on a stale copy).
+        copy = self.cached_items()
+        want, go = plan(copy)
+        if not self.needs_focus(go, copy):
+            print("Now: " + (" ".join(f"#{n}" for n in go) or "(empty)"))
+            return
+        # #819: one read of the project for the whole run (it was 2-3,
+        # plus focus's own): every column check and focus use it
+        items = self.items(rank=True)
+        want, go = plan(items)
         try:
             self.focus(go, quiet=True, agents=want, items=items)
         finally:
@@ -782,6 +793,18 @@ class Board:
             if WROTE:
                 stale_copy()
         print("Now: " + (" ".join(f"#{n}" for n in go) or "(empty)"))
+
+    @staticmethod
+    def needs_focus(go, items):
+        """#839: would focus(go) write? A Now card not in go, or a card in
+        go that is neither Now nor Done."""
+        g = {str(n) for n in go}
+        for it in items:
+            n = str(it.get("content", {}).get("number"))
+            st = it.get("status")
+            if (n not in g and st == "Now") or (n in g and st not in ("Now", "Done")):
+                return True
+        return False
 
     def focus(self, numbers, quiet=False, agents=None, items=None):
         """#87: the secretary hands over #N: #N -> Now, every other Now card

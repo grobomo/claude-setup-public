@@ -117,6 +117,15 @@ printf '5 claude\n' > "$T/now.txt"; rm -f "$T/edits"
 out=$(FAKE_FAIL_EDIT=2 BOARD_NOW="cat $T/now.txt" $B sync-now 2>&1); rc=$?
 m4=$(stat -c %Y "$T/state/cards-v2.json")
 check "LC12 sync-now dies after a write: copy stale anyway (#819)" '[ $rc != 0 ] && [ "$m3" != 0 ] && [ "$m4" = 0 ] && [ "$(cat $T/edits)" = 2 ]'
+# #839: unchanged task lines + fresh copy: no gh call at all; a needed
+# move reads live once (the copy is only a pre-check, never the writer)
+export FAKE_NO_DRAFT=1
+printf '1 claude2\n' > "$T/now.txt"; $B list Now >/dev/null; c0=$(cnt)
+out=$(BOARD_NOW="cat $T/now.txt" $B sync-now 2>&1); c1=$(cnt)
+check "LC14 sync-now, lines unchanged, copy fresh: 0 gh calls (#839)" '[ "$c1" = "$c0" ] && [ "$out" = "Now: #1 #4" ]'
+printf '5 claude\n' > "$T/now.txt"; $B list Now >/dev/null; c0=$(cnt)
+out=$(BOARD_NOW="cat $T/now.txt" $B sync-now 2>&1); c1=$(cnt)
+check "LC15 sync-now with a move: live read, writes (#839)" '[ "$c1" -gt "$c0" ] && echo "$out" | grep -q "#5 -> Now (focus)"'
 unset FAKE_NO_DRAFT
 # LC13: is_write, the choke point sync-now relies on (#819)
 out=$(python3 -I - "$ROOT/tools" <<'PY'
