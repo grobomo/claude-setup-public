@@ -120,9 +120,18 @@ fpid=$(pgrep -x "fc$$" | head -n 1)
 out="$out | pid=$fpid tty=$( [ -n "$fpid" ] && ps -o tty= -p "$fpid") panes=$(tm list-panes -a -F '#{pane_dead},#{pane_tty},#{session_name}' | tr '\n' ' ')"
 check "10 no WORK_SESSION: wakes the session where Claude runs" 'tm capture-pane -p -t other | grep -qF "4 item(s) from the user" && ! typed | grep -qF "4 item(s)"'
 
-rm -f "$STATE_DIR/board-lint.day" "$STATE_DIR/board-lint.txt" "$T/lintcalls"
+rm -f "$STATE_DIR/board-lint.day" "$STATE_DIR/board-lint.txt" "$STATE_DIR/board-lint.try" "$T/lintcalls"
 sh "$S" >/dev/null 2>&1; sh "$S" >/dev/null 2>&1
 check "13 daily lint: written once per day, not every run" '[ "$(wc -l < "$T/lintcalls")" = 1 ] && grep -q "untouched 5 days" "$STATE_DIR/board-lint.txt" && [ "$(cat "$STATE_DIR/board-lint.day")" = "$(date +%F)" ]'
+# 13b (#841): a failing lint is retried at most once per
+# LINT_RETRY_MIN, not every tick.
+cp "$T/board" "$T/board.ok"
+sed 's|echo x >> "\([^"]*\)/lintcalls" \&\& echo "#9 \[Now\] untouched 5 days: x"|echo x >> "\1/lintcalls"; exit 1|' "$T/board.ok" > "$T/board"
+rm -f "$STATE_DIR/board-lint.day" "$STATE_DIR/board-lint.txt" "$STATE_DIR/board-lint.try" "$T/lintcalls"
+sh "$S" >/dev/null 2>&1; sh "$S" >/dev/null 2>&1; sh "$S" >/dev/null 2>&1
+check "13b failing lint: one gh read for 3 ticks" '[ "$(wc -l < "$T/lintcalls")" = 1 ] && [ ! -e "$STATE_DIR/board-lint.day" ]'
+cp "$T/board.ok" "$T/board"
+rm -f "$STATE_DIR/board-lint.day" "$STATE_DIR/board-lint.txt" "$STATE_DIR/board-lint.try"
 # 14: the first Enter is swallowed (seen 2026-12-07 00:05). Fake TUI:
 # the first line it gets stays "in the box" between rule lines; the
 # next Enter sends it. The wake must notice and press Enter again.
