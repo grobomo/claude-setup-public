@@ -126,14 +126,29 @@ install)
   need_days
   # the queue installs the script first (gsu-file); refuse otherwise
   [ -n "$R" ] || [ -x "$BIN" ] || fail "$BIN missing (gsu-file first)"
-  printf '%s\n' "$MARK" '[Unit]' \
-    'Description=Delete sudo I/O logs older than the retention (#754)' \
-    '[Service]' 'Type=oneshot' "ExecStart=$BIN run --days $DAYS" \
-    'Nice=10' 'IOSchedulingClass=idle' | put "$UNIT.service"
-  printf '%s\n' "$MARK" '[Unit]' \
-    'Description=Daily sudo I/O log retention (#754)' '[Timer]' \
-    'OnCalendar=daily' 'RandomizedDelaySec=1h' 'Persistent=true' \
-    '[Install]' 'WantedBy=timers.target' | put "$UNIT.timer"
+  # heredocs, not printf: the #225 lint wants Description= on
+  # the line after the Unit header (repo convention)
+  put "$UNIT.service" <<EOF
+$MARK
+[Unit]
+Description=Delete sudo I/O logs older than the retention (#754)
+[Service]
+Type=oneshot
+ExecStart=$BIN run --days $DAYS
+Nice=10
+IOSchedulingClass=idle
+EOF
+  put "$UNIT.timer" <<EOF
+$MARK
+[Unit]
+Description=Daily sudo I/O log retention (#754)
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
   "$SC" daemon-reload
   "$SC" enable --now "$NAME.timer"
   echo "installed: daily, keeps $DAYS days (undo: rollback)"
