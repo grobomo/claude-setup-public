@@ -18,6 +18,11 @@ disk / 81% level 2->2 (no card)
 disk / 63% level 2->0 (re-armed)
 ```
 
+Growth (#755): each run also saves a sample (time, used KB) in the state file (last 24 h, at most 200). Rate = growth over the last 6 h of samples (needs at least 1 h of data), in MB/h; time to full = free space / rate. The journal line and card body say "growing 120 MB/h, full in about 8 h", "not growing" (steady or shrinking, no estimate) or "growth n/a" (under 1 h of data). If the estimate is under 24 h and use is at least the re-arm level (65%), the card is urgent (P1) even below 80%; levels and re-arm work as before, so no repeat cards. Old state files (`{level,pct}`) load with no samples.
+```
+disk / 67% level 1->2 (card posted) growing 2930 MB/h, full in about 17 h, xz 1.2G
+```
+
 Options (for tests or another disk): `--path`, `--warn`, `--urgent`, `--critical`, `--rearm`, `--state`.
 
 Note: on first install at 81% it posts one urgent card right away. That is intended.

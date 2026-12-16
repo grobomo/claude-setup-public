@@ -25,7 +25,18 @@ log archives (LOGDIR/*.xz, default /var/log, top level only), so the
   disk / 81% level 1->1 (no card) xz 1.2G
 "xz n/a" when the dir cannot be read.
 
-Env (tests): DISK_LOGDIR (default /var/log), DISK_DF (df command, default "df -P"), DISK_DU (default
+Growth (#755): the state file also keeps the last 24 h of
+(time, used KB) samples (one per run, at most 200). The rate is
+(newest - oldest sample within the last 6 h) / hours, only when those
+samples span at least 1 h; the journal line and card body then say
+"growing 120 MB/h, full in about 8 h" (free space / rate). A rate
+of zero or less gives "not growing" (no estimate), too little data
+"growth n/a". If the estimate is under 24 h and use is at least
+--rearm, the level counts as urgent even below --urgent, with the
+same no-repeat rules as any other level. Old state files
+({level,pct} only) load as "no samples".
+
+Env (tests): DISK_NOW (epoch seconds), DISK_LOGDIR (default /var/log), DISK_DF (df command, default "df -P"), DISK_DU (default
 "du -xk -d 2"), DISK_CARD_CMD (default "ROOT/tools/board add Queued").
 Exit: 0 ok (also when a card could not be posted: the line says so),
 2 usage or df error.
@@ -37,9 +48,11 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.realpath(__file__)))))
+MAX_SAMPLES = 200
 BOARD_AS = "L4 disk-monitor"
 NAMES = {1: "", 2: "Urgent: ", 3: "Critical: "}
 
@@ -49,15 +62,46 @@ def die(msg):
     sys.exit(2)
 
 
-def used_pct(path):
+def read_df(path):
+    """(pct, used KB, free KB) from `df -P PATH`."""
     cmd = shlex.split(os.environ.get("DISK_DF", "df -P")) + [path]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True,
                              timeout=30, check=True).stdout
-        return int(out.splitlines()[1].split()[4].rstrip("%"))
+        f = out.splitlines()[1].split()
+        return int(f[4].rstrip("%")), int(f[2]), int(f[3])
     except (OSError, subprocess.SubprocessError, IndexError,
             ValueError) as e:
         die(f"cannot read df for {path}: {e}")
+
+
+def clean_samples(raw, now):
+    """Valid [t, used_kb] pairs from the last 24 h, oldest first."""
+    out = []
+    if isinstance(raw, list):
+        for s in raw:
+            try:
+                t, u = float(s[0]), int(s[1])
+            except (TypeError, ValueError, IndexError, KeyError):
+                continue
+            if now - 86400 <= t <= now:
+                out.append([t, u])
+    out.sort()
+    return out[-MAX_SAMPLES:]
+
+
+def growth(samples, free_kb):
+    """(text, hours to full or None) from samples incl. the newest."""
+    t1, u1 = samples[-1]
+    old = [s for s in samples if t1 - s[0] <= 6 * 3600]
+    hours = (t1 - old[0][0]) / 3600
+    if hours < 1:
+        return "growth n/a", None
+    mb_h = (u1 - old[0][1]) / 1024 / hours
+    if mb_h <= 0:
+        return "not growing", None
+    eta = free_kb / 1024 / mb_h
+    return f"growing {mb_h:.0f} MB/h, full in about {eta:.0f} h", eta
 
 
 def mask(p):
@@ -104,10 +148,11 @@ def log_archive_size(logdir=None):
     return f"{total / 1073741824:.1f}G"
 
 
-def post_card(level, pct, args):
+def post_card(level, pct, args, trend):
     title = f"{NAMES[level]}Disk at {pct}%"
     body = (f"`{args.path}` is {pct}% full (card at {args.warn}%, urgent "
-            f"at {args.urgent}%, critical at {args.critical}%).\n\n"
+            f"at {args.urgent}%, critical at {args.critical}%).\n"
+            f"Trend: {trend}.\n\n"
             "Biggest readable dirs:\n\n" +
             "".join(f"    {r}\n" for r in top_dirs(args.path)) +
             f"\nLog archives (*.xz): {log_archive_size()} "
@@ -143,30 +188,36 @@ def main():
     a = ap.parse_args()
     if not a.rearm <= a.warn <= a.urgent <= a.critical:
         die("need --rearm <= --warn <= --urgent <= --critical")
-    pct = used_pct(a.path)
+    pct, used, free = read_df(a.path)
+    t = float(os.environ.get("DISK_NOW") or time.time())
+    old, raw = 0, None  # first run or a bad file: armed, no samples
     try:
         with open(a.state) as f:
-            old = int(json.load(f).get("level", 0))
-    except (OSError, ValueError, AttributeError):
-        old = 0  # first run or a bad file: armed
+            st = json.load(f)
+        old, raw = int(st.get("level", 0)), st.get("samples")
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    samples = clean_samples(raw, t) + [[t, used]]
+    trend, eta = growth(samples, free)
     now = 3 if pct >= a.critical else 2 if pct >= a.urgent \
         else 1 if pct >= a.warn else 0
+    if eta is not None and eta < 24 and pct >= a.rearm:
+        now = max(now, 2)
     new, note = old, "no card"
     if pct < a.rearm:
         new = 0
         note = "re-armed" if old else "ok"
     elif now > old:
-        note = post_card(now, pct, a)
+        note = post_card(now, pct, a, trend)
         if note == "card posted":
             new = now
-    if new != old:
-        os.makedirs(os.path.dirname(a.state) or ".", exist_ok=True)
-        tmp = a.state + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump({"level": new, "pct": pct}, f)
-        os.replace(tmp, a.state)
+    os.makedirs(os.path.dirname(a.state) or ".", exist_ok=True)
+    tmp = a.state + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"level": new, "pct": pct, "samples": samples}, f)
+    os.replace(tmp, a.state)
     print(f"disk {a.path} {pct}% level {old}->{new} ({note}) "
-          f"xz {log_archive_size()}")
+          f"{trend}, xz {log_archive_size()}")
 
 
 if __name__ == "__main__":
