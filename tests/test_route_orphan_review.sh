@@ -20,7 +20,7 @@ printf "4$2 (a) b) S 1 4$2 4$2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
 printf "%s\0" bash /x/as-claude2 route-$2 >"$d/cmdline"; echo "4$2 777"'
 sh_ stop 'rm -rf "$RT/proc/$3"'
 sh_ act 'echo "act $*" >>"$RT/log"'
-sh_ review 'echo "review $*" >>"$RT/log"; echo "verdict: no-blocking-findings"'
+sh_ review 'echo "review $*" >>"$RT/log"; echo "verdict: $(cat "$RT/verdict" 2>/dev/null || echo no-blocking-findings)"'
 sh_ save 'echo saved'
 sh_ secretary 'exit 0'
 sh_ unblock 'exit 0'
@@ -97,6 +97,16 @@ setup; sql "update reviews set head='h0-t1'"; pr t2 $((NOW-1200)); r
 chk "B5 changes was on an older commit -> fix run" '[[ $LOG == *"start claude2 5 --fix"* ]]'
 setup; pr t2 $((NOW-1200)); r --dry-run
 chk "B6 dry-run: would review, writes nothing" '[[ $OUT == *"would auto-review PR 12"* && -z $LOG ]] && [ "$(q "select count(*) from reviews")" = 1 ]'
+
+# P (#747): posted_at is the real post time, not the tick start.
+# A slow post (fake act sleeps 2 s) must show up in posted_at.
+sh_ act 'echo "act $*" >>"$RT/log"; [ "$1" = reviewpost ] && sleep 2; exit 0'
+echo changes >"$T/verdict"
+setup; sql "delete from reviews"; T0=$(date +%s); r
+PA=$(q "select posted_at from reviews where head='h1-t1'")
+chk "P1 posted_at is the post time (>= start + 2 s)" '[ -n "$PA" ] && [ "$PA" -ge $((T0+2)) ]'
+rm -f "$T/verdict"
+sh_ act 'echo "act $*" >>"$RT/log"'
 
 # R: route-prs --open (fake gh)
 cat >"$T/bin/gh" <<'EOF2'
