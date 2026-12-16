@@ -885,7 +885,9 @@ def host_busy():
     The 2 GB server stalled for 1h45 (load 30, OOM kills) when runs
     piled up. MemAvailable (proc_meminfo(5)) and the 1-minute load
     (proc_loadavg(5)) are read; a missing or unreadable file is "fine"
-    (fail open, the same as limits_high)."""
+    (fail open, the same as limits_high). #797: this is THIS server's
+    load, so it gates local workers only (Router.limits), never a
+    remote worker, which has its own room() check."""
     try:
         with open(env("ROUTE_MEMINFO", "/proc/meminfo")) as f:
             m = re.search(r"^MemAvailable:\s+(\d+) kB", f.read(), re.M)
@@ -895,13 +897,21 @@ def host_busy():
         return None
     mb = int(m.group(1)) // 1024 if m else None
     if mb is not None and mb < int(env("ROUTE_MIN_MEM_MB", "350")):
-        return f"host low on memory ({mb} MB available)"
+        return f"local busy: low on memory ({mb} MB available)"
     if load > float(env("ROUTE_MAX_LOAD", str(4 * (os.cpu_count() or 1)))):
-        return f"host load high ({load:.1f})"
+        return f"local busy: load high ({load:.1f})"
     return None
 
 
 def limits_high(now):
+    """The tick-level gate: account limits only (#797). This server's
+    load is checked per worker (Router.limits, assign)."""
+    return usage_high(now)
+
+
+def limits_or_local_busy(now):
+    """Account limits or local load: for work that always runs on this
+    server (auto-reviews, split runs)."""
     return usage_high(now) or host_busy()
 
 
@@ -1250,6 +1260,11 @@ class Router:
         except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
             print(f"  WARNING: #{card} {worker}: PR lookup failed, card skipped this tick: {str(e)[:160]}")
             return None
+
+    def limits(self, worker, now):
+        """#797: why worker may not start a run now, or None. Account
+        limits hit every worker; this server's load only local ones."""
+        return usage_high(now) or (None if self.where(worker) else host_busy())
 
     def where(self, worker):
         h = self.host.get(worker, "local")
@@ -1804,7 +1819,7 @@ class Router:
         if not self.room(worker):
             print(f"#{card} {worker}: PR needs a fix; {self.where(worker)} down or full, next run")
             return
-        why = limits_high(now)
+        why = self.limits(worker, now)
         if why or os.path.exists(stop_file()) or worker_stopped(worker):
             print(f"#{card} {worker}: PR needs a fix; not now ({why or 'stopped'})")
             return
@@ -1913,7 +1928,7 @@ class Router:
         if not self.room(worker):
             print(f"#{card} {worker}: step finished; {self.where(worker)} down or full, next run")
             return False
-        why = limits_high(now)
+        why = self.limits(worker, now)
         if why or os.path.exists(stop_file()) or worker_stopped(worker):
             print(f"#{card} {worker}: step finished; not waking now ({why or 'stopped'})")
             return False
@@ -1973,7 +1988,7 @@ class Router:
             else:
                 print(f"#{card}: auto-review waits (1 per card per hour)")
             return
-        why = limits_high(now)
+        why = limits_or_local_busy(now)
         if why or os.path.exists(stop_file()):
             print(f"#{card}: auto-review not now ({why or 'STOP-ALL set'})")
             return
@@ -2024,7 +2039,7 @@ class Router:
         merge sweep needs a saved review of head + body; without a
         route row review() never ran for them (#636, #693). Same
         review() as routed PRs: one per head + body, hourly gap per
-        card, limits_high and STOP-ALL guards."""
+        card, limits_or_local_busy and STOP-ALL guards."""
         if env("ROUTE_REVIEW") == "off" or os.path.exists(stop_file()):
             return
         out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), "--open")
@@ -2307,7 +2322,7 @@ class Router:
         k = min(len(idle), room)
         if k < 1:
             return
-        why = limits_high(now)
+        why = limits_or_local_busy(now)
         if why or os.path.exists(stop_file()):
             print(f"split #{n}: not now ({why or 'STOP-ALL set'})")
             return
@@ -2467,6 +2482,11 @@ class Router:
             if worker_stopped(w):  # #330: Stop on its row
                 print(f"{w}: stopped (STOP-ONE), no new card")
                 v["state"] = "stopped"
+                continue
+            busy_why = None if self.where(w) else host_busy()
+            if busy_why:  # #797: local load stops local workers only
+                print(f"{w}: {busy_why}; no new card")
+                v["state"] = "host-busy"
                 continue
             if not self.room(w):
                 print(f"{w}: {self.where(w)} unreachable or at its limit; no new card")
@@ -2672,7 +2692,7 @@ def main(a):
     if not dry:
         step("admission_shadow", r.admission_shadow, cards if ok else [], int(time.time()))
     # Fail closed: an error in the limits check counts as "high".
-    ok_l, why = step("limits_high", limits_high, int(time.time()))
+    ok_l, why = step("limits_high", limits_high, int(time.time()))  # #797: local load is per worker
     if not ok_l:
         why = "limits check failed"
     assigned = False
