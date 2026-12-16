@@ -441,9 +441,33 @@ def shots(page, mode):
     page.wait_for_selector("#modal:not([hidden])")
     if not page.inner_text("#title").startswith("#8"):
         fail("#234 recent row did not open its issue")
-    page.click("#close"); page.click("#recent")
+    page.click("#close")
+    if page.is_visible("#modal") or not page.is_visible("#recv"):
+        fail("#726 Back on a History issue did not return to History")
+    page.click("#recent")
     if not page.is_visible("#list") or page.is_visible("#recv"):
         fail("#234 second tap did not bring the list back")
+    # #726: the phone's Back (side swipe = browser Back) walks the same
+    # steps: issue -> History -> list, and never leaves the app.
+    app = page.url
+    page.click("#recent"); page.wait_for_selector("#recl li button")
+    page.click(f"{RL} button >> nth=0")
+    page.wait_for_selector("#modal:not([hidden])")
+    page.go_back(); page.wait_for_timeout(300)
+    if page.url != app or page.is_visible("#modal") or not page.is_visible("#recv"):
+        fail(f"#726 browser Back on a History issue: not History ({page.url})")
+    snap("4e-recents-back")
+    page.go_back(); page.wait_for_timeout(300)
+    if page.url != app or page.is_visible("#recv") or not page.is_visible("#list"):
+        fail(f"#726 second browser Back did not show the list ({page.url})")
+    # #726: the title tap closes History and the sheet in one tick;
+    # both history trims must not overshoot and leave the app.
+    page.click("#recent"); page.wait_for_selector("#recl li button")
+    page.click(f"{RL} button >> nth=0")
+    page.wait_for_selector("#modal:not([hidden])")
+    page.click("#home", force=True); page.wait_for_timeout(500)
+    if page.url != app or not page.is_visible("#list"):
+        fail(f"#726 title tap from a History issue left the app ({page.url})")
     # #233: bell -> Updates (seeded in take-screenshots.sh). Groups
     # in order; Done and swipe left hide at once and save after the
     # 5 s Undo window, so Undo sends nothing; swipe right opens.
