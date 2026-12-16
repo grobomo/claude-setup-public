@@ -76,11 +76,11 @@ def today():
     return os.environ.get("ACCEPT_DATE") or time.strftime("%Y-%m-%d")
 
 
-def run(cmd, *args, stdin=None):
+def run(cmd, *args, stdin=None, cwd=None):
     try:
         r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
                            input=stdin, capture_output=True, text=True,
-                           timeout=120)
+                           timeout=120, cwd=cwd)
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
     return r.returncode, r.stdout if r.returncode == 0 else r.stdout + r.stderr
@@ -160,10 +160,11 @@ def local_mode(files):
     return bad
 
 
-def remote_state(gh, repo, name):
+def remote_state(gh, repo, name, cwd=None):
     """'proposed', 'done' (not eligible on the remote's main), or
     ('error', reason)."""
-    rc, out = run(gh, "api", f"repos/{repo}/contents/wiki/decisions/{name}?ref=main")
+    rc, out = run(gh, "api", f"repos/{repo}/contents/wiki/decisions/{name}?ref=main",
+                  cwd=cwd)
     try:
         if rc:
             raise ValueError(out.strip()[:120] or f"rc {rc}")
@@ -183,7 +184,9 @@ def check_mode(folder, repo="{owner}/{repo}"):
         except OSError:
             continue
         name = os.path.basename(path)
-        state = remote_state(gh, repo, name)
+        # gh expands {owner}/{repo} from the cwd's git repo; the health
+        # check's cwd is $HOME (no repo), so run inside the folder.
+        state = remote_state(gh, repo, name, cwd=folder)
         if state == "done":
             print(f"{name[:4]}: accepted on {repo} main; this tree is not pulled yet")
             continue

@@ -28,6 +28,7 @@ mkdir -p "$T/cbin" "$T/remote"
 cat >"$T/cbin/gh" <<GH
 #!/bin/bash
 echo "\$*" >>"$T/cgh.log"
+pwd >>"$T/cpwd.log"
 f="$T/remote/\$(basename "\${2%%?ref=*}")"
 [ -f "\$f" ] || { echo "HTTP 502 bad gateway" >&2; exit 1; }
 echo "{\"sha\":\"s\",\"content\":\"\$(base64 -w0 <"\$f")\"}"
@@ -42,6 +43,10 @@ t "check: rc 1 with open records" '[ $rc = 1 ]'
 t "check: names exactly 0091 and 0092" 'grep -q "still proposed: 0091, 0092;" <<<"$out"'
 t "check: proposed on both -> --local advice" 'grep -q "run tools/accept-merged-decisions --local" <<<"$out"'
 t "check: asked the remote for each hit" 'grep -q "repos/{owner}/{repo}/contents/wiki/decisions/0091-a.md?ref=main" "$T/cgh.log"'
+# gh needs a git cwd to fill {owner}/{repo}: --check run from / must
+# still call gh inside the decisions folder
+(cd / && "$A" --check "$T/dec" >/dev/null)
+t "check: gh ran inside the folder, not the caller cwd" '[ -s "$T/cpwd.log" ] && ! grep -qvx "$(cd "$T/dec" && pwd -P)" "$T/cpwd.log"'
 # (a) accepted on the remote, tree not pulled
 printf '# 0091: a\n\nStatus: accepted 2026-12-16 (manager, on merge of PR 9); was proposed\n' >"$T/remote/0091-a.md"
 printf '# 0092: b\n\nStatus: accepted 2026-12-16 (manager, on merge of PR 9); was proposed\n' >"$T/remote/0092-b.md"
