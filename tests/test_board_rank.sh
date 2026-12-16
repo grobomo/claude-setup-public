@@ -6,7 +6,9 @@
 # Usage: bash tests/test_board_rank.sh
 set -u
 SRC=$(cd "$(dirname "$0")/.." && pwd)
-python3 -I - "${BOARD:-$SRC/tools/board}" <<'PY'
+# #751: list and cards-json share a cache file; off here, so this test
+# never writes the real state dir and each call sees NODES as changed.
+BOARD_CARDS_TTL=0 python3 -I - "${BOARD:-$SRC/tools/board}" <<'PY'
 import importlib.machinery, importlib.util, io, sys
 from contextlib import redirect_stdout
 ld = importlib.machinery.SourceFileLoader("board", sys.argv[1])

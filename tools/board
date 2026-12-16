@@ -62,6 +62,7 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     blocked label, tags its snapshot line
                                     {blocked} so the Stop hook skips it now
   board list [STATUS ...]           list cards, e.g. board list Queued Now
+                                    #751: reads the cards-json shared copy
   board cards-json                  #669: shared copy, reused CARDS_TTL (30 s,
                                     env BOARD_CARDS_TTL, 0 = off); board
                                     commands that change cards drop it
@@ -113,7 +114,10 @@ GH = os.environ.get("GH", "gh")
 SEEN = os.environ.get("BOARD_SEEN", os.path.expanduser("~/.local/state/claude-setup/board-seen.json"))
 MARK = "[claude]"
 # #669: shared cards-json copy (seconds; 0 = off) and the commands that only read
-CARDS_CACHE = os.environ.get("BOARD_CARDS_CACHE", os.path.join(gh_limit.DIR, "cards.json"))
+# #751: own name for the {"v": 2} shape: an older board that prints
+# cards.json verbatim never sees it
+CARDS_CACHE = os.environ.get("BOARD_CARDS_CACHE", os.path.join(gh_limit.DIR, "cards-v2.json"))
+OLD_CARDS_CACHE = os.path.join(gh_limit.DIR, "cards.json")  # #669 shape, dropped too
 CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED else 0.0
 READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "--help", "-h")
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
@@ -788,13 +792,16 @@ class Board:
         # #455: skip a status this board lacks (e.g. "Pending approval"
         # before it is added), so callers can name new columns safely.
         # Only if none is known: the usual "unknown status" error.
+        # #751: first, so a fresh shared copy also fills status_field
+        # (zero gh calls; a full fetch took ~13 s and callers time out).
+        items = self.cached_items()
         opts = {k.lower() for k in self.status_field()[2]}
         known = [s for s in statuses if s.lower() in opts or s.lower() in OLD_QUEUED]
         for s in statuses:
             if s not in known:
                 print(f"board: no status {s!r} on this board, skipped", file=sys.stderr)
         want = [self.option(s)[0] for s in (known or statuses)] if statuses else None
-        rows = [i for i in self.items(rank=True) if want is None or i["status"] in want]
+        rows = [i for i in items if want is None or i["status"] in want]
         p0 = read_p0(warn=False)  # #589: mark the active P0 card
         names = list(dict.fromkeys(norm_status(k) for k in self.status_field()[2]))
         order = {k: n for n, k in enumerate(want or names + [QUEUED])}
@@ -805,34 +812,57 @@ class Board:
             # the Stop hook reads the trailing {tags} (snap_tags, #423)
             print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{snap_tags(i, p0)}")
 
-    def cards_json(self):
-        """#239: issue cards (drafts skipped) as one JSON list.
-        #669: one shared copy for the router, check-queued-cards, unblock-
-        cards and dispatch-queued-cards (each used to fetch the whole
-        project): reused for CARDS_TTL seconds; any board command that
-        changes a card drops it (main)."""
+    def cached_items(self):
+        """#751: all cards (drafts too) as items(rank=True) gives them,
+        from the shared copy (#669) while it is younger than CARDS_TTL,
+        else fetched and saved. The copy also keeps status_field (1 more
+        small query on a fetch), so a fresh `list` needs no gh call.
+        Any board command that changes a card drops the copy (main)."""
         try:
             if time.time() - os.path.getmtime(CARDS_CACHE) < CARDS_TTL:
-                print(open(CARDS_CACHE).read(), end="")
-                return
-        except OSError:
-            pass
-        text = json.dumps([{"number": i["content"]["number"], "status": i["status"],
-                            "prio": i["prio"], "pin": i["pin"], "state": i["state"],
-                            "labels": i["labels"], "agent": i.get("agent"),
-                            "updated": i.get("updated"),  # #382: P0 stale check
-                            "title": i.get("title")}  # #556: split dedupe
-                           for i in self.items(rank=True) if i["content"]]) + "\n"
+                with open(CARDS_CACHE) as f:
+                    d = json.load(f)
+                if isinstance(d, dict) and d.get("v") == CACHE_V:  # older shape: refetch
+                    if self._status is None:
+                        self._status = tuple(d["status"])
+                    return [dict(c, content={"number": c["number"]} if c["number"] else {})
+                            for c in d["items"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # missing or bad copy: fetch
+        items = self.items(rank=True)
+        self.status_field()
         if CARDS_TTL > 0:
+            d = {"v": CACHE_V, "status": self._status,
+                 "items": [dict(card_row(i), number=(i["content"] or {}).get("number"))
+                           for i in items]}
             try:
                 os.makedirs(os.path.dirname(CARDS_CACHE), exist_ok=True)
                 tmp = f"{CARDS_CACHE}.{os.getpid()}"
                 with open(tmp, "w") as f:
-                    f.write(text)
+                    json.dump(d, f)
                 os.replace(tmp, CARDS_CACHE)
             except OSError:
                 pass  # no cache is only slower
-        print(text, end="")
+        return items
+
+    def cards_json(self):
+        """#239: issue cards (drafts skipped) as one JSON list.
+        #669: one shared copy for the router, check-queued-cards, unblock-
+        cards and dispatch-queued-cards (each used to fetch the whole
+        project); #751 `list` shares it too (cached_items)."""
+        print(json.dumps([card_row(i) for i in self.cached_items() if i["content"]]))
+
+
+CACHE_V = 2  # #751: {"v", "status", "items"}; #669's plain list is refetched
+
+
+def card_row(i):
+    """One cards-json row (#239). Key order is the output order."""
+    return {"number": (i["content"] or {}).get("number"), "status": i["status"],
+            "prio": i.get("prio", 3), "pin": i.get("pin", False), "state": i.get("state"),
+            "labels": i.get("labels", []), "agent": i.get("agent"),
+            "updated": i.get("updated"),  # #382: P0 stale check
+            "title": i.get("title")}  # #556: split dedupe
 
 
 # #145: labels + Priority issue field, only for `list` (GraphQL cost)
@@ -1376,10 +1406,11 @@ def main(a):
         return 0 if a else 2
     cmd = a[0]
     if cmd not in READ_ONLY and gh_limit.ENABLED:  # #669: a change makes the shared copy stale
-        try:
-            os.remove(CARDS_CACHE)
-        except OSError:
-            pass
+        for f in (CARDS_CACHE, OLD_CARDS_CACHE):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
     if cmd == "qa-due" and len(a) == 1:
         qa_due()
         return 0
