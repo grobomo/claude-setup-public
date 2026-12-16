@@ -1,0 +1,27 @@
+#!/bin/bash
+# Tests for tools/plan_files.py (#877). Usage: bash tests/test_plan_files.sh
+# P=path: mutated copy.
+D=$(cd "$(dirname "$0")/.." && pwd)
+P=${P:-$D/tools/plan_files.py}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+cp "$P" "$T/plan_files.py"
+PYTHONDONTWRITEBYTECODE=1 python3 -I - "$T" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import plan_files as p
+bad = 0
+def chk(name, got, want):
+    global bad
+    ok = got == want
+    bad += not ok
+    print("PASS " if ok else "FAIL ", name, "" if ok else got)
+chk("F1 paths found", p.plan_files("Edit tools/route-start and tests/t.sh, wiki/plans/a.md."),
+    ["tests/t.sh", "tools/route-start", "wiki/plans/a.md"])
+chk("F2 url ignored", p.plan_files("see https://x.org/tools/y.py"), [])
+chk("F3 bare name and dir ignored", p.plan_files("README.md and wiki/lessons/"), [])
+chk("F4 parent path ignored", p.plan_files("../tools/z"), [])
+chk("F5 empty", p.plan_files(""), [])
+chk("F6 overlap", p.overlap(["tools/a", "tools/b"], ["tools/b"]), ["tools/b"])
+chk("F7 no overlap", p.overlap(["tools/a"], ["tools/b"]), [])
+sys.exit(1 if bad else 0)
+PY
