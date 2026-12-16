@@ -98,7 +98,7 @@ chk "I7 p0-standby is on purpose: quiet" '[ -z "$OUT" ]'
 
 echo "== no cards: threshold, repeat, episode"
 reset; hb no-cards; run show; NOW=$((T0+300)); hb no-cards; run
-chk "N0 show saves nothing: first check is first sight" '[ -z "$OUT" ]'
+chk "N0 show records first sight (#707): check 5 min on fires" 'has "NO CARDS"'
 reset; hb no-cards; run
 chk "N1 first sight: quiet (5 min)" '[ -z "$OUT" ]'
 NOW=$((T0+240)); hb no-cards; run
@@ -111,7 +111,7 @@ chk "N4 shown 5 min ago: quiet" '[ -z "$OUT" ]'
 run show
 chk "N5 show: still listed" 'has "NO CARDS"'
 run
-chk "N5b show changed no state" '[ -z "$OUT" ]'
+chk "N5b show did not set the repeat stamp" '[ -z "$OUT" ]'
 NOW=$((T0+2100)); hb no-cards; run
 chk "N6 30 min later: repeats" 'has "Queued (35 min)"'
 NOW=$((T0+3800)); hb busy; run
@@ -230,6 +230,31 @@ printf 'def roster(:\n' >"$T/bad-router"
 reset; rr ROUTER_FILE="$T/bad-router" ROUTE_REMOTE=1 ROUTE_ROSTER="$T/roster"
 chk "R4 import fails: fallback to ROUTE_WORKERS" 'has "claude2 NO CARDS" && ! has "claude3"'
 chk "R5 import fails: log line" 'grep -q "roster not read (SyntaxError)" "$STATE_DIR/worker-alarm.log"'
+
+echo "== show alone keeps first-seen times (#707)"
+reset; rm -f "$ROUTE_OUT"/*; hb busy
+sql "INSERT INTO routes VALUES(4,'claude2',$T0,0,'review','14',0,0)" \
+    "INSERT INTO fixes VALUES('14',4,2,1,0,'')"
+run show
+chk "K1 show at 0: STUCK PR not yet due" '[ -z "$OUT" ]'
+NOW=$((T0+901)); hb busy; run show
+chk "K2 show at thr+1: STUCK PR listed" 'has "claude2 STUCK PR: #4 14 still needs a fix after 2 fix runs (15 min)"'
+chk "K3 show wrote no log" '[ ! -e "$STATE_DIR/worker-alarm.log" ]'
+run
+chk "K4 check after show: still prints once" 'has "STUCK PR"'
+sql "DELETE FROM routes"; NOW=$((T0+1000)); hb busy; run show
+chk "K5 cleared: episode dropped" '! grep -q stuck "$STATE_DIR/worker-alarm.json"'
+# a caller holding the lock makes show wait (no stale write-back)
+python3 -c 'import fcntl,sys,time
+f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX)
+open(sys.argv[2],"w").close(); time.sleep(2)' \
+  "$STATE_DIR/worker-alarm.json.lock" "$T/held" &
+LP=$!
+for _ in $(seq 50); do [ -e "$T/held" ] && break; sleep 0.1; done
+S0=$(date +%s%N); run show; S1=$(date +%s%N); wait "$LP"
+chk "K6 lock held by another caller: show waits" '[ $(( (S1-S0)/1000000 )) -ge 1000 ]'
+for i in 1 2 3 4 5 6; do ALARM_NOW=$NOW python3 "$S" show >/dev/null 2>&1 & done; wait
+chk "K7 6 shows at once: state is valid JSON" 'python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$STATE_DIR/worker-alarm.json"'
 
 run bogus
 chk "X1 unknown mode: usage, rc 2" '[ $RC = 2 ] && has "Usage"'

@@ -28,7 +28,9 @@ OK. Silent also while STOP-ALL is set or usage limits are high.
 Usage:
   worker-alarm          check: print lines that are due (past
                         their threshold; again every REPEAT_MIN)
-  worker-alarm show     every active alarm, no state change
+  worker-alarm show     every active alarm; saves first-seen
+                        times only (no repeat stamp, no log), so
+                        thresholds pass when only `show` runs (#707)
   worker-alarm ack WORKER MIN
                         snooze WORKER's alarms (1-60 min, logged)
                         so an alarm I cannot fix yet cannot loop
@@ -46,6 +48,7 @@ Thresholds in minutes (env): ALARM_DEAD_MIN 6, ALARM_NOCARDS_MIN
   others), ALARM_HUNG_MIN 15, ALARM_LONG_MIN
   70 (route-start kills a run at 60), ALARM_REPEAT_MIN 30.
 """
+import fcntl
 import importlib.machinery
 import importlib.util
 import json
@@ -296,8 +299,24 @@ def due(now, a, st, repeat):
 
 
 def main(a):
-    now = int(env("ALARM_NOW", "0")) or int(time.time())  # tests
     sp = env("ALARM_STATE", os.path.join(st_dir(), "worker-alarm.json"))
+    # #707: watchdog and comms app run `show` at the same time as each
+    # other and as `check`; one lock around load..save so no caller
+    # writes back a stale copy. No lock (read-only dir): run anyway.
+    try:
+        lk = open(sp + ".lock", "a")
+        fcntl.flock(lk, fcntl.LOCK_EX)
+    except OSError:
+        lk = None
+    try:
+        return run(a, sp)
+    finally:
+        if lk:
+            lk.close()
+
+
+def run(a, sp):
+    now = int(env("ALARM_NOW", "0")) or int(time.time())  # tests
     st = load(sp)
     st.setdefault("seen", {})
     st.setdefault("ack", {})
@@ -327,8 +346,13 @@ def main(a):
             e["shown"] = now
             print(line)
             log(line)
-    if a == []:
+    # #707: `show` saves too (it is the only caller now); else every
+    # call is first sight and no alarm with a threshold ever shows.
+    # It never sets `shown` or logs, so it cannot eat a `check` repeat.
+    try:
         save(sp, st)
+    except OSError as e:
+        print(f"worker-alarm: state not saved ({type(e).__name__})", file=sys.stderr)
     return 0
 
 
