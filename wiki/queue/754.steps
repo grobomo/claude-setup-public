@@ -1,6 +1,0 @@
-# Disk: sudo I/O log retention, 90 days (#754, part of #719)
-# Installs a fixed root-owned script (pinned sha256). First a dry run: it lists the session dirs older than 90 days and their total size, deleting nothing. Then a daily root timer deletes them (decision 0080, the user asked for 90 days on #719). Last, check that this timer and systemd-tmpfiles-clean.timer are active (the /tmp 10-day rule is from #721). Your tap is the yes for deleting sudo I/O logs older than 90 days. Undo: claude-prune-sudo-io-logs rollback (deleted logs stay deleted). Plan: wiki/plans/disk-under-70.md step 6
-gsu-file modules/system/maintenance/prune-sudo-io-logs.sh /usr/local/sbin/claude-prune-sudo-io-logs e2567e4e9989e9d2e73565c872afe84a4b7729290e2c4abb2cb76f2721c08098
-/usr/local/sbin/claude-prune-sudo-io-logs run --days 90 --dry-run
-/usr/local/sbin/claude-prune-sudo-io-logs install --days 90
-/usr/local/sbin/claude-prune-sudo-io-logs check
