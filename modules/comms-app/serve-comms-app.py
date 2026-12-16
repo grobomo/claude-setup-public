@@ -3697,7 +3697,7 @@ $("comments").addEventListener("load",pin,true);
 function earlier(){if(LOADING||MORE<=0||$("modal").hidden)return;LOADING=true;var B=$("box");KEEPB=B.scrollHeight-B.scrollTop;SHOW+=10;open_(cur)}
 function open_(n,t,st){if(n!=cur||t!==undefined)UNR=unr(n);seen(n);if(n!=cur||$("modal").hidden){$("msg").textContent="";$("text").value=localStorage.getItem("draft"+n)||"";grow()}if(n!=cur)nopic();if(n!=cur||t!==undefined){SHOW=5;MORE=0;LOADING=false;KEEPB=null}if(n!=cur&&EDIT!==null){EDIT=null;$("send").textContent="Send"}if(n!=cur)LT=1e9;cur=n;
  if(t!==undefined){$("title").textContent="#"+n+" "+t;$("comments").textContent="loading...";$("mp").hidden=true;$("ms").textContent="";$("ask").textContent=""}
- if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");
+ if($("modal").hidden){Y=window.scrollY;document.body.style.top=-Y+"px"}$("modal").hidden=false;document.body.classList.add("lock");hsync();
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
  LOADING=false;if($("modal").hidden||cur!=n)return;LASTJ=JSON.stringify(d);
  $("gh").href=d.url;var C=$("comments");C.textContent="";$("title").textContent="#"+d.n+" "+d.title;prset(d.p);$("ms").textContent=d.status;var P=$("mpin");P.textContent="";P.appendChild(pinb({n:d.n,pin:d.pin},function(){LASTJ="";liveIssue()}));
@@ -3843,7 +3843,7 @@ function recents(){if(RBUSY||!recon())return;RBUSY=true;var p=RP;
 function recmore(){if(RMORE&&recon()&&$("rend").getBoundingClientRect().top<innerHeight+200)recents()}
 addEventListener("scroll",recmore,{passive:true});
 function recset(on){if(on&&updon())updset(false);document.body.classList.toggle("rec",on);var b=$("recent");b.classList.toggle("on",on);b.setAttribute("aria-pressed",on?"true":"false");$("recv").hidden=!on;
- if(on){RP=0;RMORE=false;RBUSY=false;$("recl").textContent="";$("rend").textContent="loading...";recents()}}
+ if(on){RP=0;RMORE=false;RBUSY=false;$("recl").textContent="";$("rend").textContent="loading...";recents()}hsync()}
 $("recent").onclick=function(){recset(!recon())};
 // #233: Updates. My sent replies since you last cleared them, one
 // card per issue, in groups (needs approval, then needs decision, first). Swipe right or Open
@@ -3922,7 +3922,20 @@ addEventListener("issuecreated",function(){load()});addEventListener("newclosed"
 // #168: an issue link inside an issue pushes the one you were on,
 // back (side or bottom) returns to it. Hold back 1 s = the list.
 var BACK=[],HELD=false;
-function closeSheet(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load()}
+// #726: the phone's Back (side swipe = browser Back) walks the same
+// steps: issue -> the issue before it -> History -> list, and stays
+// in the app. One history entry per open step (state.cd = steps).
+// on-screen closes stay instant and trim the extra entries after.
+// HPEND: our own trim is in flight; its popstate only re-syncs.
+var HD=0,HPEND=false,POP=false;if(history.state&&history.state.cd)history.replaceState(null,"");
+function steps(){return(recon()?1:0)+($("modal").hidden?0:1+BACK.length)}
+function hsync(){if(POP||HPEND)return;var s=steps();
+ if(HD>s){var k=HD-s;HD=s;HPEND=true;history.go(-k);return}
+ while(HD<s){HD++;history.pushState({cd:HD},"")}}
+addEventListener("popstate",function(e){var d=(e.state&&e.state.cd)||0;HD=d;if(HPEND){HPEND=false;hsync();return}
+ POP=true;try{if(!$("modal").hidden){var p=null;while(BACK.length&&steps()>d)p=BACK.pop();if(steps()>d){HELD=false;closeSheet()}else if(p)open_(p[0],p[1])}
+ if(steps()>d&&recon())recset(false)}finally{POP=false}});
+function closeSheet(){seen(cur);if(document.activeElement)document.activeElement.blur();$("modal").hidden=true;document.body.classList.remove("lock");document.body.style.top="";window.scrollTo(0,Y);load();hsync()}
 $("close").onclick=function(){if(HELD){HELD=false;return}if(BACK.length){var p=BACK.pop();open_(p[0],p[1]);return}closeSheet()};
 function hold(id){var b=$(id),t=null;function up(){if(t){clearTimeout(t);t=null}b.classList.remove("held")}
  b.addEventListener("pointerdown",function(){HELD=false;b.classList.add("held");t=setTimeout(function(){t=null;HELD=true;BACK=[];b.classList.remove("held");closeSheet()},1000)});
