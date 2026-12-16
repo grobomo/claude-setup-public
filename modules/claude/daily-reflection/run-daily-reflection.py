@@ -147,8 +147,11 @@ def gather(repo, days, out, now, runner=run):
           else "report-l1-dispatch failed: " + r.stderr[:200])
     # #325: the manager's own outcomes (idle workers, PR and item
     # waits); a failure is a line, never a stop.
+    # #730: worker PRs live in PUBLIC_REPO, not the board repo.
+    pub = os.environ.get("PUBLIC_REPO") or ""
     r = runner([sys.executable, "-I", SCORE, repo, "--hours",
-                str(days * 24)], timeout=120)
+                str(days * 24)] + (["--pr-repo", pub] if "/" in pub
+                                   else []), timeout=120)
     write(out, "scorecard.md", r.stdout if r.returncode == 0
           else "score-manager failed: " + r.stderr[:200])
     since = now - datetime.timedelta(days=days)

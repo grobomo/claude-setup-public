@@ -1,8 +1,10 @@
 #!/usr/bin/python3 -I
 """Manager scorecard for the daily reflection (#325).
 
-Usage: score-manager.py OWNER/REPO [--hours N]
-Scores the manager on outcomes over the last N hours (24):
+Usage: score-manager.py OWNER/REPO [--hours N] [--pr-repo R]
+Scores the manager on outcomes over the last N hours (24).
+Worker PRs live in the public repo: look there for --pr-repo R,
+else env PUBLIC_REPO, else OWNER/REPO (#730).
 - idle: minutes workers sat idle while worker-ok cards were
   queued (router states "cap" and "start-fails");
 - pr: the oldest open worker PR (branch claudeN/...), wait in h;
@@ -18,7 +20,7 @@ Data (env, tests stub these):
   ROUTER_HISTORY  heartbeat lines the wake script appends
                   (STATE_DIR/router-history.jsonl)
   SCORE_PRS_CMD   prints JSON [{number,createdAt,headRefName}]
-                  (default: gh pr list -R REPO --state open)
+                  (default: gh pr list -R PR_REPO --state open)
   SECRETARY_DB    secretary queue (STATE_DIR/secretary.db)
   WATCHDOG_LOG    office watchdog JSON lines
                   (STATE_DIR/watchdog.log)
@@ -181,7 +183,8 @@ def line(over, text):
     return f"- {'OVER' if over else 'ok'}: {text}"
 
 
-def score(repo, hours, now, runner=subprocess.run):
+def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
+    pr_repo = pr_repo or os.environ.get("PUBLIC_REPO") or repo
     since = now - hours * 3600
     out = [f"## Manager scorecard ({hours} h)", ""]
     lim = env_int("SCORE_IDLE_MIN", 30)
@@ -205,7 +208,7 @@ def score(repo, hours, now, runner=subprocess.run):
     lim = env_int("SCORE_PR_HOURS", 4)
     cmd = shlex.split(os.environ.get("SCORE_PRS_CMD") or
                       "gh pr list --state open --limit 100 --json "
-                      "number,createdAt,headRefName -R") + [repo]
+                      "number,createdAt,headRefName -R") + [pr_repo]
     try:
         r = runner(cmd, capture_output=True, text=True, timeout=60,
                    stdin=subprocess.DEVNULL)
@@ -290,12 +293,20 @@ def main(argv, runner=subprocess.run):
         else:
             hours = int(v)
             del args[i:i + 2]
+    pr_repo = None
+    if "--pr-repo" in args:
+        i = args.index("--pr-repo")
+        pr_repo = args[i + 1] if i + 1 < len(args) else ""
+        if "/" not in pr_repo:
+            args = []
+        else:
+            del args[i:i + 2]
     if len(args) != 1 or "/" not in args[0]:
         print(next(x for x in __doc__.splitlines()
                    if x.startswith("Usage")), file=sys.stderr)
         return 2
     now = env_int("SCORE_NOW", 0) or int(time.time())
-    print(score(args[0], hours, now, runner), end="")
+    print(score(args[0], hours, now, runner, pr_repo), end="")
     return 0
 
 
