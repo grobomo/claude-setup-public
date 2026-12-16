@@ -6,7 +6,7 @@
 # Plan workers-do-all-work.md step 4c, decision 0052. Runs as the
 # claude user, never root. Needs the live tree to be a git clone
 # (tools/swap-live-tree, step 4b).
-#  1 lock; fetch; nothing new -> exit 0, silent
+#  1 lock; fetch into a private ref (#849); nothing new -> exit 0, silent
 #  2 stop (alarm) if the tree is not on branch main (#442), has
 #    local edits or cannot fast-forward
 #  3 list changed files; root-installed ones are NOT applied: open
@@ -81,8 +81,16 @@ br=$(git symbolic-ref --short -q HEAD) || br="(detached HEAD)"
 [ "$br" = main ] \
   || { alarm "live tree is on $br, not main; not deploying"; exit 1; }
 
-git fetch -q "$REMOTE" main || { alarm "fetch failed"; exit 1; }
-old=$(git rev-parse HEAD); new=$(git rev-parse FETCH_HEAD)
+# #849: fetch into private refs, never read FETCH_HEAD: any other
+# fetch in this repo rewrites FETCH_HEAD between our two commands
+# (a PR branch once went live that way, #845).
+TARGET=refs/deploy-main/target
+git fetch -q "$REMOTE" "+main:$TARGET" "+main:refs/remotes/$REMOTE/main" \
+  || { alarm "fetch failed"; exit 1; }
+old=$(git rev-parse HEAD); new=$(git rev-parse "$TARGET")
+# guard: only a commit that is on REMOTE main may go live
+git merge-base --is-ancestor "$new" "refs/remotes/$REMOTE/main" \
+  || { alarm "$new is not on $REMOTE/main; not deploying"; exit 1; }
 # #466: diff from the last commit THIS tool deployed, not from HEAD:
 # a manual `git pull` moves HEAD without restarting anything. No state
 # file yet (or an unknown commit): fall back to HEAD.
@@ -92,10 +100,24 @@ if [ "$old" = "$new" ]; then
   [ -e "$LAST" ] || { echo "$new" >"$LAST"; exit 0; }  # first run: seed
   [ "$last" = "$new" ] && exit 0
 fi
+# #849: HEAD not on main: if its tree equals a main commit it is the
+# squash of the same work: say so and name the safe repair
+cannot_ff() {
+  local c t sq=
+  t=$(git rev-parse "$old^{tree}")
+  for c in $(git rev-list -n 300 "$new"); do
+    [ "$(git rev-parse "$c^{tree}")" = "$t" ] && { sq=$c; break; }
+  done
+  if [ -n "$sq" ]; then
+    alarm "cannot fast-forward $old to $new: $old has the same files as main commit $sq (a squash of the same work). Safe repair: git -C $LIVE reset --keep $sq"
+  else
+    alarm "cannot fast-forward $old to $new (local commits?)"
+  fi
+}
 # a commit that failed its checks is not retried (no alarm every 5 min)
 grep -qx "$new" "$REJECTED" 2>/dev/null && exit 0
 [ "$old" = "$new" ] || git merge-base --is-ancestor "$old" "$new" \
-  || { alarm "cannot fast-forward $old to $new (local commits?)"; exit 1; }
+  || { cannot_ff; exit 1; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] \
   || { alarm "live tree has local edits; not deploying $new"; exit 1; }
 
