@@ -1,5 +1,5 @@
 #!/bin/bash
-# #473: every tests/test_*.sh must run somewhere: named in
+# #473: every tests/test_*.sh and test_*.py must run somewhere: named in
 # a tools/local-tests.d/*.conf, the CI workflow, or
 # tools/ci-only-tests.txt. Else nobody runs it.
 # Untracked new tests count too (#762): the local run is before commit.
@@ -15,7 +15,7 @@ while IFS= read -r t; do
   n=$((n+1))
   # shellcheck disable=SC2086
   grep -qF "$t" $lists 2>/dev/null || { echo "FAIL orphan test: $t"; bad=1; }
-done < <(git ls-files -co --exclude-standard | grep -E '(^|/)tests/test_[^/]*\.sh$')
+done < <(git ls-files -co --exclude-standard | grep -E '(^|/)tests/test_[^/]*\.(sh|py)$')
 [ "$n" -gt 0 ] || { echo "FAIL no test files found"; bad=1; }
 [ $bad -eq 0 ] && echo "ok: $n test files, none orphaned"
 exit $bad

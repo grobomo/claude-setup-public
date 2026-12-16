@@ -20,4 +20,7 @@ mkdir -p "$T/tests" "$T/tools/local-tests.d" "$T/.github/workflows"
 git -C "$T" init -q; touch "$T/tools/ci-only-tests.txt" "$T/.github/workflows/test-modules.yml" "$T/tools/local-tests.d/a.conf"
 git -C "$T" add -A; echo > "$T/tests/test_new.sh"
 if env D="$T" bash "$D/tests/test_no_orphan_tests.sh" 2>&1 | grep -q "orphan test: tests/test_new.sh"; then echo "ok   untracked orphan caught"; else echo "FAIL untracked orphan missed"; fail=1; fi
+# a Python test file is checked too (#801)
+mkdir -p "$T/modules/m/tests"; echo > "$T/modules/m/tests/test_py.py"
+if env D="$T" bash "$D/tests/test_no_orphan_tests.sh" 2>&1 | grep -q "orphan test: modules/m/tests/test_py.py"; then echo "ok   python orphan caught"; else echo "FAIL python orphan missed"; fail=1; fi
 exit $fail

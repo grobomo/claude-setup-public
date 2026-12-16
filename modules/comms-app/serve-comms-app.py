@@ -4056,7 +4056,7 @@ var VFK={unit:"Card",swipe:{up:"skip",left:"problem",right:"comment"},cmd:false,
 $("vfbtn").onclick=function(){vfload();
  Deck.open({cards:VFC,kind:VFK,
   ask:function(c,d,t){return vfreply(c.n,d=="problem"?"problem: "+t:t).then(function(){if(t.indexOf(OKT)==0)localStorage.setItem("ok"+c.n,"1");answered(c.n)})},
-  show:function(c,set){fetch("api/issue/"+c.n+"?show=50").then(function(r){return r.json()}).then(function(d){set(howto(d.comments||[])||"(no How to test posted yet: open the card)")},function(){set("(could not load the card)")})},
+  show:function(c,set){fetch("api/issue/"+c.n+"?show=50").then(function(r){return r.json()}).then(function(d){set(howto(d.comments||[])||"(no How to test posted yet: open the card)")}).catch(function(){set("(could not load the card)")})},
   onClose:vfload})};
 function updopen(i){BACK=[];open_(i.n,i.title||"")}
 function updmark(its){updflush();var nodes=[];
