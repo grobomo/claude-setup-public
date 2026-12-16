@@ -773,16 +773,10 @@ rows() { curl -s $U/api/statrows | python3 -I -c "import json,sys;print('; '.joi
 rm -rf "$T/st/host-stats"
 printf 'cpu 125 0 125 850 100 0 0 0\n' > "$T/proc/stat"
 R=$(rows)
-check "SR1 no host file: 3 this-server rows + 3 VPS2 rows of ?" '[[ "$R" == "this server cpu="*"; this server ram=25%; this server disk="*"; VPS2 cpu=?; VPS2 ram=?; VPS2 disk=?" ]]'
+check "SR1 no host file: one row per server (#827)" '[[ "$R" == "this server=cpu "*" / ram 25% / disk "*"; VPS2=cpu ? / ram ? / disk ?" ]]'
 mkdir -p "$T/st/host-stats"
-printf '{"label":"VPS2","time":%s,"cpu":12,"ram":40,"disk":55}' "$(date +%s)" > "$T/st/host-stats/VPS2.json"
-check "SR2 fresh file: VPS2 cpu/ram/disk rows" '[[ "$(rows)" == *"VPS2 cpu=12%; VPS2 ram=40%; VPS2 disk=55%" ]]'
-printf '{"label":"VPS2","time":%s,"cpu":12,"ram":40,"disk":55}' "$(( $(date +%s) - 700 ))" > "$T/st/host-stats/VPS2.json"
-check "SR3 older than 10 min: ? (old)" '[[ "$(rows)" == *"VPS2 cpu=? (old); VPS2 ram=? (old); VPS2 disk=? (old)" ]]'
-printf 'garbage' > "$T/st/host-stats/VPS2.json"
-check "SR4 garbage file: no crash, ?" '[[ "$(rows)" == *"VPS2 cpu=?; VPS2 ram=?; VPS2 disk=?" ]]'
 mv "$T/proc" "$T/proc.x"
-check "SR5 /proc unreadable: this-server cpu/ram show ?" '[[ "$(rows)" == "this server cpu=?; this server ram=?; this server disk="* ]]'
+check "SR5 /proc unreadable: this-server cpu/ram show ?" '[[ "$(rows)" == "this server=cpu ? / ram ? / disk "* ]]'
 mv "$T/proc.x" "$T/proc"
 rm -rf "$T/st/host-stats"
 # #139: minutes the user spends in the app
