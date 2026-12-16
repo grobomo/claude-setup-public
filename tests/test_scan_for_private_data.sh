@@ -85,5 +85,25 @@ for bad in example.com.evil.io notexample.com gmail.com example.test.io; do
   check "16 email: $bad still found" '[ $rc -eq 1 ] && [[ "$out" == *": email:"* ]]'
 done
 
+reset
+g="github"".com"
+echo "see $g/someowner/somerepo/issues/167 here" > "$T/r/docs/u.md"
+out=$($S "$T/r" 2>&1); rc=$?
+check "17 full issue URL fails, says use #N, no deny-list needed" '[ $rc -eq 1 ] && [[ "$out" == *"docs/u.md:1: full issue URL: use #N, not a full issue URL"* ]] && [[ "$out" != *"someowner"* ]]'
+echo "see $g/someowner/somerepo/pull/9 here" > "$T/r/docs/u.md"
+out=$($S "$T/r" 2>&1); rc=$?
+check "18 full PR URL fails too" '[ $rc -eq 1 ]'
+printf 'see #167 and %s/USER/repo/issues/5 and %s/OWNER/r/pull/1\nrepo page %s/someowner/somerepo\n' "$g" "$g" "$g" > "$T/r/docs/u.md"
+out=$($S "$T/r" 2>&1); rc=$?
+check "19 #N, placeholder owners and repo links pass" '[ $rc -eq 0 ]'
+echo "see $g/someowner/somerepo/issues/167" > "$T/r/docs/u.md"
+echo "$g/someowner/somerepo/issues/167" > "$T/r/tools/scan-allowlist.txt"
+out=$($S "$T/r" 2>&1); rc=$?
+check "20 allow-listed third-party URL passes" '[ $rc -eq 0 ]'
+rm -f "$T/r/tools/scan-allowlist.txt"
+reset; echo "$g/someowner/somerepo/issues/167" > "$T/r/tools/x.sh"
+out=$($S "$T/r" 2>&1); rc=$?
+check "21 code files are not checked" '[ $rc -eq 0 ]'
+
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
