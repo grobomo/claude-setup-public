@@ -15,5 +15,8 @@ else no "prompt lacks the ok|problem line"; fi
 if grep -qF 'tools/next-wiki-number wiki/rca' "$P"
 then ok "prompt names next-wiki-number"
 else no "prompt lacks next-wiki-number"; fi
+if grep -qF "FLAG: can't do: WHY" "$P"
+then ok "no-plan prompt tells the worker how to hand back (#830)"
+else no "prompt lacks the can't-do flag"; fi
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

@@ -137,7 +137,7 @@ RESUME_BRANCH = ("git fetch; this card was stopped before and its work is saved 
                  " Push to the same branch.")
 
 PLAN_GIVEN = "The {label} is below the card. Use it as the starting point; if you find a better way, do that and say why in the PR."
-NO_PLAN = "There is no plan yet: write your own. Put it at the top of the PR body under \"## Plan\": how you read the card, the design, and why."
+NO_PLAN = "There is no plan yet: write your own. Put it at the top of the PR body under \"## Plan\": how you read the card, the design, and why. If it is not a worker job (needs the user, sudo, secrets, a deploy or a decision), stop and make your last message start with \"FLAG: can't do: WHY\"; the router gives the card back to the manager."
 NO_PLAN_BODY = "\"## Plan\" first, then "
 
 FIX_RULES = """You are {worker}, a developer on this project. Your PR #{pr} for card #{n} (branch {branch}) needs a fix: {why}. The user and the manager are away: use your own judgement, work alone, finish.
