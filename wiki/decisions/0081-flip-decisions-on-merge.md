@@ -1,6 +1,6 @@
 # 0081: the merge step flips "manager accepts on merge" records (#765)
 
-Status: proposed 2026-12-16 (claude2, card #765; manager accepts on merge). This record flips itself when its PR merges.
+Status: accepted 2026-12-16 (manager, on merge of PR 545); was proposed 2026-12-16 (claude2, card #765; manager accepts on merge). This record flips itself when its PR merges.
 
 ## Context
 Worker records say "Status: proposed ... manager accepts on merge", but nothing flipped them after the merge, so the wiki showed merged decisions as open (0066, 0067, 0076, 0078, 0079 on 2026-12-16).
