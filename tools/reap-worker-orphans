@@ -50,10 +50,15 @@ CLK = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
 NAME_RX = r"[a-z_][a-z0-9_-]{0,31}"  # same as tools/route-cards-to-workers
 # Never orphans (comm): the user manager itself, and podman's pause
-# process and container monitor. Podman double-forks those on purpose,
-# so they sit under the manager account's systemd --user too (seen
-# 2026-12-16: every worker's `catatonit -P` had parent claude's manager).
-KEEP = ("systemd", "(sd-pam)", "catatonit", "conmon")
+# process, container monitor and rootless network helpers. Podman
+# double-forks those on purpose, so they sit under the manager account's
+# systemd --user too (seen 2026-12-16: every worker's `catatonit -P` had
+# parent claude's manager). comm is cut at 15 chars (proc_pid_stat(5),
+# TASK_COMM_LEN 16): rootlessport-child shows as "rootlessport-ch".
+# A new podman helper needs an entry here.
+KEEP = ("systemd", "(sd-pam)", "catatonit", "conmon",
+        "pasta", "pasta.avx2", "slirp4netns", "rootlessport",
+        "rootlessport-ch", "aardvark-dns")
 
 
 def read(path, mode="r"):

@@ -48,6 +48,10 @@ build() {
   mkproc 610 catatonit 2003 500 609 50000 catatonit -P
   mkproc 620 conmon 2003 500 620 5000 /usr/bin/conmon --api-version 1
   mkproc 621 sleep 2003 620 621 5000 sleep inf
+  # rootless network helpers, same layout (#810 review): kept; 631 is
+  # rootlessport-child as /proc shows it (comm cut at 15 chars)
+  mkproc 630 pasta.avx2 2003 500 630 5000 /usr/bin/pasta.avx2 --config-net
+  mkproc 631 rootlessport-ch 2003 500 631 5000 rootlessport-child
   # other accounts: not a listed worker, and root: kept
   mkproc 970 sleep 2004 500 970 5000 sleep 1
   mkproc 980 sshd 0 1 980 5000 sshd
@@ -65,7 +69,7 @@ chmod +x "$T/as-worker"
 export ROUTE_PROC=$T/proc ROUTE_WORKERS="claude3 claude9" REAP_WORKER_UIDS="claude3=2003" \
   AS_WORKER=$T/as-worker REAP_WAIT=1 ROUTE_HISTORY=$T/hist.jsonl
 unset ORPHAN_MIN_AGE ROUTE_REMOTE
-kept="1 500 600 601 602 603 610 620 621 700 701 702 703 900 960 970 980"
+kept="1 500 600 601 602 603 610 620 621 630 631 700 701 702 703 900 960 970 980"
 all_kept() { for p in $kept; do [ -d "$T/proc/$p" ] || return 1; done; }
 never_signalled() { for p in $kept; do grep -qw -- "$p" "$T/aw.log" 2>/dev/null && return 1; done; return 0; }
 
@@ -88,6 +92,8 @@ chk "5 history: one orphan-reap row per orphan" \
 build; rm -f "$T/aw.log"
 out=$(ORPHAN_MIN_AGE=50 python3 "$TOOL" --dry-run 2>&1)
 chk "6 ORPHAN_MIN_AGE=50: the young orphan counts too" 'grep -q "pid 900 age 100s" <<<"$out"'
+chk "6b ORPHAN_MIN_AGE=50: pasta and rootlessport-child still kept" \
+  '! grep -qE "pid (630|631) " <<<"$out"'
 
 build; rm -f "$T/aw.log"
 out=$(ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster python3 "$TOOL" --dry-run 2>&1)
