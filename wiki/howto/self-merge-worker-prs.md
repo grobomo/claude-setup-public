@@ -54,11 +54,16 @@ PR 360 was merged with a hand `gh pr merge` and skipped gate 3. The manager may 
 2. runs `tools/check-protected-paths` on the list; no hit -> allow,
 3. a hit -> allow only if a PR review on that head commit has a body starting `Manager: OK`. A push after the OK needs a new OK.
 
+#716: even with the OK, a raw `gh pr merge` of a protected PR is denied with a hint. A raw merge skipped `board verify`: PRs 499 (#709) and 491 (#705) were merged by hand, their cards stayed Queued with worker-ok, and the router dry-run would have given them to a worker again. The hand-merge steps are now:
+
+1. Review the PR, post a PR review starting `Manager: OK` on the head commit.
+2. `tools/hand-merge-pr N`. It runs the guard's own checks (it imports them, so the rules cannot drift), merges with `--squash --delete-branch --match-head-commit HEAD`, then runs `board verify CARD --test FILE` with the PR body's "How to test" section. CARD is the leading `#N` of the title. No such section: `--no-test` plus a secretary alert. A title with `(part of #N)`: no verify, only a note on card N (it stays open). Exit 0 merged, 1 refused, 2 merge or board step failed (re-run `board verify` by hand if the merge went through), 4 usage.
+
 Fail closed: no PR named (`gh pr merge` alone or `$N`), a gh error, or a missing or failing checker -> deny. Text inside quotes or quoted heredocs (a commit message about `gh pr merge`) is not a command and is left alone. `tools/self-merge-pr` and the merge sweep run `gh` from a script, not the Bash tool, so the hook does not see them; their gate 3 already says no.
 
 Limit: the manager and workers share one GitHub login, so the hook cannot tell who wrote the OK. It stops a merge by habit, not a determined bypass (same as "Limits" below).
 
-Check: `bash modules/claude/continuous-work/tests/test_guard_protected_merge.sh` ends with `fail=0`.
+Check: `bash modules/claude/continuous-work/tests/test_guard_protected_merge.sh` and `bash tests/test_hand_merge_pr.sh` end with `fail=0`.
 
 ## Exit codes
 

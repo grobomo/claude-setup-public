@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""hand-merge-pr: the manager's merge of a protected-path PR (#716).
+
+  hand-merge-pr PR_NUMBER
+
+A raw `gh pr merge` of a protected PR is denied by the manager's hook
+(guard-protected-merge.py), because it left the card in Queued with
+worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
+1. the guard's checks (same code): "Manager: OK" review on the head
+   commit, no newer send-back comment; fail closed. Not protected: ok too.
+2. gh pr merge --squash --delete-branch --match-head-commit HEAD.
+3. card = the leading #N of the PR title, then
+   board verify N --test FILE (the PR body's "How to test" section;
+   none: --no-test and a secretary note).
+   Title with "(part of #N)": no verify; only a note on card N, which
+   stays open.
+Exit: 0 merged (and verified), 1 refused (check said no), 2 merge or
+board step failed, 4 usage.
+Env: GH (gh), BOARD, SECRETARY (tools beside this file).
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(HERE)
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def load(path, name):
+    loader = importlib.machinery.SourceFileLoader(name, path)
+    spec = importlib.util.spec_from_loader(name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def run(cmd, *args):
+    try:
+        r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                           capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+    return r.returncode, r.stdout + r.stderr
+
+
+def card_of(title):
+    """(card, part) from a PR title: card is the leading #N; part is
+    the N of '(part of #N)' (the card that stays open), or None."""
+    m = re.match(r"\s*#(\d+)\b", title or "")
+    part = re.search(r"\(part of #(\d+)\)", title or "", re.I)
+    return (m.group(1) if m else None), (part.group(1) if part else None)
+
+
+def main(argv):
+    if len(argv) != 1 or not argv[0].isdigit():
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 4
+    n = argv[0]
+    guard = load(os.path.join(ROOT, "modules", "claude", "continuous-work",
+                              "guard-protected-merge.py"), "guard")
+    sweep = load(os.path.join(HERE, "route-merge-green-prs"), "sweep")
+    gh, board = env("GH", "gh"), env("BOARD", os.path.join(HERE, "board"))
+    sec = env("SECRETARY", os.path.join(HERE, "secretary"))
+    guard._deadline[0] = guard.time.monotonic() + guard.BUDGET
+    try:
+        guard.check(n, None, None)
+        pr = guard.gh(["pr", "view", n, "--json",
+                       "title,body,headRefOid,state"], None) or {}
+    except guard.Deny as e:
+        print(f"not merged: {e}", file=sys.stderr)
+        return 1
+    if pr.get("state") != "OPEN":
+        print(f"not merged: PR {n} is {pr.get('state')}", file=sys.stderr)
+        return 1
+    card, part = card_of(pr.get("title"))
+    if not card:
+        print(f"not merged: PR {n} title has no leading #CARD", file=sys.stderr)
+        return 1
+    rc, out = run(gh, "pr", "merge", n, "--squash", "--delete-branch",
+                  "--match-head-commit", pr["headRefOid"])
+    if rc:
+        print(f"merge failed (rc {rc}): {out.strip()[:200]}", file=sys.stderr)
+        return 2
+    print(f"merged PR {n}")
+    if part:
+        run(sec, "say", "--no-ask", f"#{part}",
+            f"PR {n} (#{card}) merged by hand: part of this card, which "
+            f"stays open.")
+        print(f"note added on #{part}")
+        return 0
+    steps = sweep.test_section(pr.get("body"))
+    if steps:
+        fd, path = tempfile.mkstemp(prefix="hand-merge-steps-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(steps + "\n")
+            vrc, vout = run(board, "verify", card, "--test", path)
+        finally:
+            os.unlink(path)
+    else:
+        vrc, vout = run(board, "verify", card, "--no-test",
+                        "hand merge: PR has no How to test section")
+        run(sec, "add-local", "alert", f"#{card} merged, needs test steps",
+            f"PR {n} was merged by hand without a 'How to test' section. "
+            f"Post them: board verify {card} --test FILE.")
+    if vrc:
+        print(f"merged, but board verify #{card} failed (rc {vrc}): "
+              f"{vout.strip()[:200]}", file=sys.stderr)
+        return 2
+    print(f"card #{card} moved to Verify")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

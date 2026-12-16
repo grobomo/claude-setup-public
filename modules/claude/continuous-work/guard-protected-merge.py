@@ -7,6 +7,9 @@ unless the PR's HEAD commit has a review whose body starts with
 "Manager: OK". PR 360 was merged by hand and skipped the gate (#578).
 Decision 0068: the manager may merge protected PRs, after review; the
 user's gate is the gsu run.
+#716: even with the OK, a raw `gh pr merge` of a protected PR is
+denied: tools/hand-merge-pr N does the same checks (it imports check()
+from here), merges, and runs `board verify`, which a raw merge skipped.
 A PR comment with "<!-- manager: changes -->" newer than the newest
 such OK cancels it (#709: PR 489 was merged after a send-back).
 
@@ -119,7 +122,9 @@ def when(ts):
 
 
 def check(sel, repo, cwd):
-    """None = allow; else raise Deny(reason)."""
+    """Raise Deny(reason) if a merge of this PR is not allowed.
+    Returns (number, protected): protected is True when the PR touches
+    a protected path (and so has a valid OK review on its head)."""
     if not sel or not re.fullmatch(r"[\w./:#-]+", sel):
         raise Deny("name the PR: gh pr merge NUMBER (a literal number)")
     view = ["pr", "view", sel, "--json", "number,url,headRefOid"]
@@ -147,7 +152,7 @@ def check(sel, repo, cwd):
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Deny(f"cannot run check-protected-paths: {e}")
     if r.returncode == 0:
-        return None
+        return n, False
     if r.returncode != 1:
         raise Deny(f"check-protected-paths failed (rc {r.returncode})")
     hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
@@ -167,7 +172,7 @@ def check(sel, repo, cwd):
                     raise Deny(f"PR {n} was sent back after the OK "
                                f"({c.get('html_url') or 'comment'}). "
                                f"Fix, or post a new OK review.")
-        return None
+        return n, True
     raise Deny(f"PR {n} touches protected paths ({', '.join(hits[:3])}). "
                f"Review it, then post a PR review starting "
                f"\"{OK_PREFIX}\" on head {head[:7]}, then merge "
@@ -186,7 +191,13 @@ def main():
     _deadline[0] = time.monotonic() + BUDGET
     try:
         for sel, repo in merges(cmd):
-            check(sel, repo, cwd if cwd and os.path.isdir(cwd) else None)
+            n, protected = check(sel, repo,
+                                 cwd if cwd and os.path.isdir(cwd) else None)
+            if protected:
+                # #716: a raw merge skips `board verify`.
+                raise Deny(f"PR {n} touches protected paths and is OK'd; "
+                           f"merge it with tools/hand-merge-pr {n} "
+                           f"(it merges, then moves the card to Verify)")
     except Deny as e:
         print(f"BLOCKED: hand merge: {e}", file=sys.stderr)
         return 2
