@@ -17,7 +17,9 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cp -r --no-preserve=ownership /etc "$T/etc"; mount --bind "$T/etc" /etc
 mount -t tmpfs t /var/log
 mkdir -p "$T/bin" "$T/sbin"; mount --bind "$T/sbin" /usr/local/sbin
-for u in thuman:1000 tman:1001 tw2:1002 tw3:1003 Odd:1004; do
+# own account list: the host may have claude<N> accounts too
+: > /etc/passwd; echo "root:x:0:0::/root:/bin/sh" >> /etc/passwd
+for u in thuman:1000 tman:1001 tw2:1002 tw3:1003 Odd:1004 claude2:1005 claude3:1006 claude7:500 claudeX:1007 claude4:1008; do
   echo "${u%%:*}:x:${u##*:}:0::/nonexistent:/bin/sh" >> /etc/passwd
 done
 for c in setfacl chgrp chown systemctl journalctl; do
@@ -50,8 +52,21 @@ check "3g duplicate worker refused" 'bad PLANUSER=tman WORKER=tw2 WORKER=tw2'
 check "3h unknown key refused" 'bad PLANUSER=tman WORKER=tw2 EVIL=tw3'
 conf PLANUSER=tman WORKER=tw2; chmod 666 $CFG; rm -f $T/gsu.args; out=$(run); rc=$?
 check "4 world-writable config refused" '[ $rc -ne 0 ] && [[ "$out" == *writable* ]] && [ ! -e $T/gsu.args ]'
-rm -f $CFG; out=$(run); rc=$?
-check "5 missing config refused" '[ $rc -ne 0 ] && [[ "$out" == *missing* ]]'
+# no config: derive from gsu's conf (PLANUSER) + claude<N> accounts
+rm -f $CFG; stub
+echo "USER=thuman" > /etc/claude-sudo-window.conf
+rm -f $T/gsu.args; out=$(run); rc=$?
+check "5 no config, no PLANUSER in gsu conf: refused" '[ $rc -ne 0 ] && [[ "$out" == *PLANUSER* ]] && [ ! -e $T/gsu.args ]'
+printf 'USER=thuman\nPLANUSER=claude4\n' > /etc/claude-sudo-window.conf
+rm -f $T/gsu.args; out=$(run); rc=$?
+check "5b no config: derives claude<N> workers, skips PLANUSER, uid<1000, odd names" '[ $rc -eq 0 ] && [ "$(cat $T/gsu.args)" = "SU=thuman ARGS=install claude4 claude2 claude3" ]'
+printf 'USER=thuman\nPLANUSER=tman\n' > /etc/claude-sudo-window.conf
+out=$(run); rc=$?
+check "5c PLANUSER tman: workers are the claude<N> accounts only" '[ $rc -eq 0 ] && [ "$(cat $T/gsu.args)" = "SU=thuman ARGS=install tman claude2 claude3 claude4" ]'
+printf 'USER=thuman\nPLANUSER=nobodyhere\n' > /etc/claude-sudo-window.conf
+rm -f $T/gsu.args; out=$(run); rc=$?
+check "5d no config, PLANUSER account missing: refused" '[ $rc -ne 0 ] && [ ! -e $T/gsu.args ]'
+echo "USER=thuman" > /etc/claude-sudo-window.conf
 conf PLANUSER=tman WORKER=tw2; rm -f $GSU; out=$(run); rc=$?
 check "6 gsu not installed refused" '[ $rc -ne 0 ]'
 

@@ -1,4 +1,5 @@
 # gsu: list the worker accounts (#293 stage 2, #603)
-# Needs /etc/claude-gsu-workers.conf (root-owned, not in git).
-gsu-file modules/claude/sudo-window/add-gsu-workers.sh /usr/local/sbin/claude-add-gsu-workers 1deaaa02e9e5fe141b3d8dd754da45eee8712e1154b4156ee8136ed7f6d7b960
+# One run does it all: no config file needed. The script derives
+# PLANUSER (from gsu conf) and the claude<N> worker accounts.
+gsu-file modules/claude/sudo-window/add-gsu-workers.sh /usr/local/sbin/claude-add-gsu-workers e3d9322d9ae330c936bf38cd20a74f7a2998ab0a460e3ecbb70e3b15a9665d6e
 /usr/local/sbin/claude-add-gsu-workers
