@@ -693,8 +693,8 @@ t "R20 quiet worker: minutes, not a fake step" \
   'grep -q "No new step for 21 min" $S/claude2.json'
 rm -rf "$T/w"
 act unlabel 5
-t "R14 unlabel removes worker-ok" \
-  '[ "$LOG" = "gh issue edit 5 -R o/r --remove-label worker-ok" ]'
+t "R14 unlabel removes worker-ok, adds manager (#830)" \
+  'echo "$LOG" | grep -qx "gh issue edit 5 -R o/r --remove-label worker-ok --add-label manager"'
 echo >"$T/board.env"; act note 5 hi
 t "R15 no REPO -> refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
 

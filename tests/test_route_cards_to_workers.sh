@@ -137,6 +137,7 @@ card() { # N STATUS PRIO LABELS(comma) [STATE]
     "$1" "$2" "$3" "${5:-OPEN}" "$4"; }
 cards() { local IFS=,; echo "[$*]" >"$T/cards.json"; }
 W='"worker-ok"'
+MGR='"manager"'  # #830: held for the manager
 r() { OUT=$(python3 -I "$S" "$@" 2>&1); RC=$?; LOG=$(cat "$T/log"); }
 rows() { python3 -I -c 'import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
@@ -146,10 +147,10 @@ c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$T/routes.d
 age() { sql "update routes set started=started-700"; }
 
 # A: assignment
-reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")" "$(card 7 Queued 0 '"P0"')"
+reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 1 "$W")" "$(card 7 Queued 0 "$MGR")"
 r
-chk "A1 idle worker gets top worker-ok card (prio)" '[[ $OUT == *"claude2: gets #6"* ]] && [[ $LOG == *"start claude2 6"* ]]'
-chk "A2 unlabelled card never routed" '[[ $LOG != *" 7"* ]]'
+chk "A1 idle worker gets top card (prio); manager card skipped (#830)" '[[ $OUT == *"claude2: gets #6"* ]] && [[ $LOG == *"start claude2 6"* ]]'
+chk "A2 manager-labelled card never routed" '[[ $LOG != *" 7"* ]]'
 chk "A3 card to Now (status line), no routine note (#267)" '[[ $LOG == *"act now 6 claude2"* && $LOG != *"act note 6"* && $LOG != *"move 6 Now"* ]]'
 chk "A4 row written running" '[ "$(rows)" = "6:claude2:running" ]'
 cards "$(card 5 Queued 3 "$W")" "$(card 6 Now 1 "$W")"; r
@@ -260,7 +261,7 @@ chk "C3c dry-run on a crash: no action, row kept" '[[ $OUT == *"would note 5"* ]
 r
 chk "C4 2nd failure -> label removed" '[[ $LOG == *"act unlabel 5"* ]]'
 
-for c in "5 Now 3 \"P1\"" "5 Now 3 $W CLOSED"; do
+for c in "5 Now 3 $MGR" "5 Now 3 $W CLOSED"; do
   reset; cards "$(card 5 Queued 3 "$W")"; r
   read -r n s p l st <<<"$c"; cards "$(card "$n" "$s" "$p" "$l" "$st")"; : >"$T/log"; r
   chk "C5 card '$c' -> worker stopped, row freed" '[[ $LOG == *"stop claude2 5 45 777"* && $LOG == *"act release 5 claude2"* ]] && [ -z "$(rows)" ]'
@@ -313,8 +314,8 @@ reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf 
 echo '{"result":"FLAG: tests need root"}' >"$T/out/5.out"
 echo '[{"state":"OPEN","url":"u/pull/7","fix":""}]' >"$T/prs/5"; : >"$T/log"; r
 chk "E7 FLAG with an open PR -> flag wins, no review row" '[[ $OUT == *"FLAG for the manager"* && $LOG == *"act unlabel 5"* ]] && [ -z "$(rows)" ] && grep -q "tests need root" "$T/state/flags.jsonl"'
-cards "$(card 5 Queued 3 "")"; rm -f "$T/prs/5"; : >"$T/log"; r
-chk "E8 flagged (unlabelled) card not re-dispatched" '[[ $LOG != *"start"* ]]'
+cards "$(card 5 Queued 3 "$MGR")"; rm -f "$T/prs/5"; : >"$T/log"; r
+chk "E8 flagged (manager-labelled) card not re-dispatched" '[[ $LOG != *"start"* ]]'
 python3 -I -c 'import json
 for i in range(205): print(json.dumps({"card": i}))' >"$T/state/flags.jsonl"
 cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"; rm -rf "$T/proc/45"
@@ -597,6 +598,15 @@ EOF2
 chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
 export ROUTE_PRS_BACKOFF=0.01
 p() { rm -f "$T/gh-args"; OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
+# #830: route-act unlabel hands the card back: manager label added
+cat >"$T/bin/gh-act" <<'XEOF'
+#!/usr/bin/env bash
+echo "$*" >>"$T_GHACT"
+XEOF
+chmod +x "$T/bin/gh-act"; : >"$T/gh-act.log"
+echo "REPO=OWNER/BOARD" >"$T/act.env"
+OUT=$(T_GHACT=$T/gh-act.log GH=$T/bin/gh-act BOARD_CONFIG=$T/act.env tools/route-act unlabel 5 2>&1); RC=$?
+chk "P0a unlabel: removes worker-ok and adds manager (#830)" '[ $RC = 0 ] && grep -q "issue edit 5 .*--remove-label worker-ok --add-label manager" "$T/gh-act.log"'
 p claude2 18
 chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"number\": 2, \"state\": \"MERGED\", \"url\": \"u2\", \"head\": \"h2\", \"fix\": \"\", \"pending\": false, \"changes\": false, \"ask\": \"\", \"ask_at\": 0, \"merged\": \"2026-12-14T09:00:00Z\", \"reddit\": [], \"bodytag\": \"e3b0c442\"}]" ]'
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
@@ -791,11 +801,11 @@ reset; cards "$(card 31 Queued 1 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/31"; r
 chk "H7 only an adopted PR -> no-cards, not start-fails" '[ "$(hb)" = "no-cards " ]'
 # #445: the idle line says why queued cards do not start
-reset; cards "$(card 5 Queued 1 "")" "$(card 6 Queued 2 "")"; r
-chk "W1 queued but no worker-ok: line names them" '[[ $OUT == *"claude2: idle, no worker-ok card in Queued (Queued: #5 #6 no worker-ok)"* ]]'
-reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")" "$(card 7 Queued 2 "")"
+reset; cards "$(card 5 Queued 1 "$MGR")" "$(card 6 Queued 2 "$MGR")"; r
+chk "W1 queued but manager-held: line names them" '[[ $OUT == *"claude2: idle, no worker-ok card in Queued (Queued: #5 #6 manager)"* ]]'
+reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")" "$(card 7 Queued 2 "$MGR")"
 ROUTE_WORKERS="claude5" r
-chk "W2 hinted card: 'held back', unlabelled one 'no worker-ok'" '[[ $OUT == *"(Queued: #7 no worker-ok; #5 held back"* ]]'
+chk "W2 hinted card: 'held back', manager one 'manager'" '[[ $OUT == *"(Queued: #7 manager; #5 held back"* ]]'
 reset; cards "$(card 5 Now 1 "$W")"; r
 chk "W3 nothing queued: no suffix" '[[ $OUT == *"no worker-ok card in Queued"* && $OUT != *"(Queued:"* ]]'
 # #445: blocked cards do not start; unblock-cards output lifts the label
@@ -903,19 +913,19 @@ chk "X8 dry-run: skip printed, nothing written" '[[ $OUT == *"already merged"* &
 SEEN=$T/state/untriaged-seen.json
 ut() { python3 -I -c 'import json,sys
 print(sorted(x["card"] for x in json.load(open(sys.argv[1]))["untriaged"]))' "$HB"; }
-agent() { printf '{"number":%s,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":[],"agent":"claude"}' "$1"; }
-reset; rm -f "$SEEN"; cards "$(card 7 Queued 1 "")" "$(card 8 Queued 2 "$W")" "$(card 9 Queued 3 "")"
+agent() { printf '{"number":%s,"status":"Queued","prio":1,"pin":false,"state":"OPEN","labels":["manager"],"agent":"claude"}' "$1"; }
+reset; rm -f "$SEEN"; cards "$(card 7 Queued 1 "$MGR")" "$(card 8 Queued 2 "")" "$(card 9 Queued 3 "$MGR")"
 r
-chk "Y1 P1 without worker-ok: skip line; labelled P2 and P3 not named" '[[ $OUT == *"#7 P1 skipped: no worker-ok"* && $OUT != *"#8 P"* && $OUT != *"#9 P"* ]]'
+chk "Y1 P1 manager card: held line; unlabelled P2 and P3 manager not named" '[[ $OUT == *"#7 P1 held: manager label"* && $OUT != *"#8 P"* && $OUT != *"#9 P"* ]]'
 chk "Y2 first seen now: not yet in the heartbeat" '[ "$(ut)" = "[]" ] && [ -e "$SEEN" ]'
 echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; r
 chk "Y3 seen 11+ min: in the heartbeat" '[ "$(ut)" = "[7]" ]'
-cards "$(card 7 Queued 1 "$W")"; r
-chk "Y4 worker-ok added: gone from the heartbeat and the seen file" '[ "$(ut)" = "[]" ] && [[ $OUT != *"#7 P1"* ]] && [ "$(cat "$SEEN")" = "{}" ]'
+cards "$(card 7 Queued 1 "")"; r
+chk "Y4 manager label removed: gone from the heartbeat and the seen file" '[ "$(ut)" = "[]" ] && [[ $OUT != *"#7 P1"* ]] && [ "$(cat "$SEEN")" = "{}" ]'
 echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; cards "$(agent 7)"; r
-chk "Y5 owner tag (Agent field): named in output, not in the heartbeat" '[[ $OUT == *"#7 P1 skipped"* ]] && [ "$(ut)" = "[]" ]'
-echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; cards "$(card 7 Queued 1 "")" "$(card 6 Waiting 1 "")" "$(card 5 Queued 1 "" CLOSED)"; r --dry-run
-chk "Y6 dry-run: line printed, seen file and heartbeat untouched; other statuses ignored" '[[ $OUT == *"#7 P1 skipped"* && $OUT != *"#6 P"* && $OUT != *"#5 P"* ]] && grep -q "\"7\": " "$SEEN" && [ "$(ut)" = "[]" ]'
+chk "Y5 owner tag (Agent field): named in output, not in the heartbeat" '[[ $OUT == *"#7 P1 held"* ]] && [ "$(ut)" = "[]" ]'
+echo "{\"7\": $(( $(date +%s) - 700 ))}" >"$SEEN"; cards "$(card 7 Queued 1 "$MGR")" "$(card 6 Waiting 1 "$MGR")" "$(card 5 Queued 1 "$MGR" CLOSED)"; r --dry-run
+chk "Y6 dry-run: line printed, seen file and heartbeat untouched; other statuses ignored" '[[ $OUT == *"#7 P1 held"* && $OUT != *"#6 P"* && $OUT != *"#5 P"* ]] && grep -q "\"7\": " "$SEEN" && [ "$(ut)" = "[]" ]'
 # S: #403 a worker in no-cards for STARVE_MIN min goes into "starved"
 SS=$T/state/starved-seen.json
 sv() { python3 -I -c 'import json,sys

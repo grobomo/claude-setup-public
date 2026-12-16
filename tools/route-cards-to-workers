@@ -74,17 +74,17 @@ exits quietly, flock):
    Caps are off by default (101, #612, decision 0072): use all quota.
 3. Each worker with no running row and fewer than
    ROUTE_MAX_OPEN_PRS (3) PRs in review gets the top Queued card (board
-   order: priority, pinned, number) that has the label worker-ok
-   and no route yet. The row (UNIQUE card) is written before the
+   order: priority, pinned, number) that has no manager label (#830;
+   worker-ok is accepted and ignored) and no route yet. The row (UNIQUE card) is written before the
    worker starts. A card with a merged PR not seen before is not
    started (#333): flag, note, unlabel; re-labelled, it starts.
    Then a sweep stops leftover as-worker USER route-N leaders with no
    row (a crash between start and the row update).
-4. #343: a Queued P0-P2 card without worker-ok is skipped by step 3.
-   One line per card ("#N P1 skipped: no worker-ok"). One that has
-   no owner (Agent field) and was seen so for UNTRIAGED_MIN (10)
-   minutes goes into the heartbeat key "untriaged"; the manager's
-   Stop hook then blocks until it is triaged (worker-ok, or an
+4. #343, #830: a Queued P0-P2 card with the manager label is skipped
+   by step 3. One line per card ("#N P1 held: manager label"). One
+   that has no owner (Agent field) and was seen so for UNTRIAGED_MIN
+   (10) minutes goes into the heartbeat key "untriaged"; the manager's
+   Stop hook then blocks until it is handled (label removed, or an
    owner such as claude). First-seen times: STATE/untriaged-seen.json.
 5. #382 (plan: wiki/plans/p0-all-hands.md): while the file STATE/P0
    exists (JSON {"card": N, ...}; read once per tick; missing = none
@@ -258,6 +258,14 @@ except Exception as _e:  # noqa: BLE001
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "claude-setup")
 LABEL = "worker-ok"
+# #830: every Queued card routes to workers unless it has this label.
+# worker-ok stays accepted (no-op) on old cards.
+MANAGER = "manager"
+
+
+def for_workers(x):
+    """#830: the card is not held for the manager."""
+    return MANAGER not in x.get("labels", [])
 BLOCKED = "blocked"  # #445: a blocked card is not started
 MAX_FAILS = 2
 MAX_FIXES = 2  # fix runs per PR (step 3a)
@@ -341,7 +349,7 @@ def beat(workers, state=None, verdict=None, review=None, untriaged=None,
 def queued_ok_cards(cards):
     """#614: numbers of open Queued cards with the worker-ok label."""
     return sorted(x["number"] for x in cards if x.get("status") == "Queued"
-                  and x.get("state") == "OPEN" and LABEL in x.get("labels", []))
+                  and x.get("state") == "OPEN" and for_workers(x))
 
 
 PART_OF = re.compile(r"\(part of #(\d+)\)")
@@ -376,10 +384,10 @@ def untriaged(cards, now, dry):
     cur, out = {}, []
     for x in sorted(cards, key=lambda x: (x.get("prio", 3), x["number"])):
         if (x.get("status") != "Queued" or x.get("state") != "OPEN" or x.get("prio", 3) > 2
-                or LABEL in x.get("labels", [])):
+                or for_workers(x)):
             continue
         n = x["number"]
-        print(f"#{n} P{x.get('prio', 3)} skipped: no worker-ok")
+        print(f"#{n} P{x.get('prio', 3)} held: manager label")
         cur[n] = seen.get(n, now)
         if not x.get("agent") and now - cur[n] >= gap:
             out.append({"card": n, "prio": x.get("prio", 3), "since": cur[n]})
@@ -1529,7 +1537,7 @@ class Router:
                     self.c.execute("UPDATE routes SET miss=miss+1 WHERE card=?", (card,))
             elif state == "running" and miss and not self.dry:
                 self.c.execute("UPDATE routes SET miss=0 WHERE card=?", (card,))
-            gone = x is None or x.get("state") != "OPEN" or LABEL not in x.get("labels", [])
+            gone = x is None or x.get("state") != "OPEN" or not for_workers(x)
             if gone or moved:
                 print(f"#{card} {worker}: card closed, moved or unlabelled -> stop, free")
                 try:
@@ -2445,14 +2453,14 @@ class Router:
         for the log line; the heartbeat state is unchanged."""
         bits = []
         miss = [x["number"] for x in cards if x.get("status") == "Queued"
-                and x.get("state") == "OPEN" and LABEL not in x.get("labels", [])
+                and x.get("state") == "OPEN" and not for_workers(x)
                 and x["number"] not in taken]
         held = [x["number"] for x in pool if not self.may(w, x, p0)]
         blocked = [x["number"] for x in cards if x.get("status") == "Queued"
                    and x.get("state") == "OPEN" and BLOCKED in x.get("labels", [])
-                   and LABEL in x.get("labels", []) and x["number"] not in taken]
+                   and for_workers(x) and x["number"] not in taken]
         if miss:
-            bits.append("%s no worker-ok" % " ".join("#%d" % n for n in miss[:8]))
+            bits.append("%s manager" % " ".join("#%d" % n for n in miss[:8]))
         if blocked:
             bits.append("%s blocked" % " ".join("#%d" % n for n in blocked[:8]))
         if held:
@@ -2473,8 +2481,11 @@ class Router:
             if not p0 or (card in by and p0_card(by[card], p0)):  # #555: P0 PRs only
                 waiting[w] = waiting.get(w, 0) + 1
         taken = {n for (n,) in self.c.execute("SELECT card FROM routes")}
+        hold = p0 or getattr(self, "p0_hold", None)
         pool = [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
-                and LABEL in x.get("labels", []) and BLOCKED not in x.get("labels", [])
+                and for_workers(x) and BLOCKED not in x.get("labels", [])
+                # #830: the P0 card itself still needs worker-ok (= planned, #467)
+                and not (hold and p0_card(x, hold) and LABEL not in x.get("labels", []))
                 and x["number"] not in taken | self.freed]
         # old sort; #542: sort key (prio, saved rank, not pin, number),
         # priority first, a drag only reorders inside one priority
@@ -2684,6 +2695,7 @@ def main(a):
             step("p0_stale", r.p0_stale, cards, p0, int(time.time()))
         step("p0_mark", p0_mark, p0, wait, dry)
         if wait:
+            r.p0_hold = p0  # #830: assign keeps the unplanned P0 card back
             p0 = None
         elif p0:  # #597: all sub-cards done -> P0 over for routing, one alert
             ok_b, busy = step("p0_busy", lambda: {c for (c,) in r.c.execute(
