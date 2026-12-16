@@ -162,6 +162,7 @@ check("L2: bad lines skipped and counted",
 open(ll, "w").write("")
 check("L2: empty log -> 0", "- ok: L2 answers: 0 in 24 h" in sc())
 os.environ["L1_LOG"] = os.path.join(t, "nol1")
+os.environ["USAGE_CSV"] = os.path.join(t, "nousage")
 
 hist = os.path.join(t, "h.jsonl")
 open(hist, "w").write("\n".join(L) + "\n")
@@ -178,7 +179,8 @@ lines = txt.splitlines()
 check("score: 5 lines; PR 6 h and item 90 min over defaults",
       lines[0] == "## Manager scorecard (24 h)" and
       [x.split(":")[0] for x in lines[2:]] ==
-      ["- ok", "- OVER", "- OVER", "- no data", "- no data"]
+      ["- ok", "- OVER", "- OVER", "- no data", "- no data",
+       "- no data"]
       and "item 2 (#11); limit 60" in lines[4])
 check("score: gh gets the repo", calls[-1][-2:] == ["-R", "o/r"])
 os.environ.pop("PUBLIC_REPO", None)
@@ -207,13 +209,70 @@ check("score: limits from env; equal is not over",
 os.environ.update(ROUTER_HISTORY=os.path.join(t, "none"),
                   SECRETARY_DB=os.path.join(t, "none.db"))
 txt = s.score("o/r", 24, NOW, gh("", 1))
-check("score: missing sources -> 5 no-data lines, no OVER",
-      txt.count("- no data:") == 5 and "OVER" not in txt)
+check("score: missing sources -> 6 no-data lines, no OVER",
+      txt.count("- no data:") == 6 and "OVER" not in txt)
 txt = s.score("o/r", 24, NOW, gh('[{"number": 1, "headRefName": "claude2/1-x"}]'))
 check("score: bad PR JSON -> no data",
       "- no data: worker PRs (bad JSON)" in txt)
 check("main: bad args -> 2", s.main([]) == 2
       and s.main(["o/r", "--hours"]) == 2
       and s.main(["o/r", "--hours", "0"]) == 2)
+
+# #781: usage-limited time is not the manager's fault
+def csvrow(ago, h5, wk, reset=0):
+    return [str(NOW - ago), str(h5), str(wk), str(NOW - reset)]
+R = [csvrow(5 * H, 10, 50),
+     csvrow(4 * H, 20, 100, -H),      # limited from -4 h
+     csvrow(3 * H, 20, 100, -H),
+     csvrow(2 * H, 20, 60),           # ends -2 h
+     csvrow(90 * M, 100, 60),         # 5h limit -90 min ...
+     ["x", "1", "2"], [str(NOW - 80 * M), "", "50"],  # bad rows
+     csvrow(60 * M, 30, 60)]          # ... to -60 min
+wins, mg = s.limit_windows(R, NOW)
+check("limits: weekly and 5h windows, bad rows skipped",
+      [(k, (b - a) // 60) for a, b, k in wins] ==
+      [("weekly", 120), ("5h", 30)] and len(mg) == 2)
+check("limits: open window ends at NOW or its reset",
+      s.limit_windows([csvrow(H, 5, 100)], NOW)[0][0][1] == NOW and
+      s.limit_windows([csvrow(H, 5, 100, 30 * M)], NOW)[0][0][1]
+      == NOW - 30 * M)
+check("limits: no rows -> no windows",
+      s.limit_windows([], NOW) == ([], []))
+check("outside: inside, partial, none",
+      s.outside(NOW - 3 * H, NOW - 2 * H, mg) == 0 and
+      s.outside(NOW - 5 * H, NOW - 3 * H, mg) == 3600 and
+      s.outside(NOW - H, NOW, mg) == 3600)
+# item 7 waited 178 min
+c = sqlite3.connect(db)
+c.execute("INSERT INTO items VALUES(7, 14, ?, NULL, ?, 'done')",
+          ("2026-12-13T05:02:00Z", "2026-12-13T08:00:00Z"))
+c.commit(); c.close()
+mg2 = [[NOW - 5 * H, NOW - 2 * H]]
+check("item: wait fully in window -> not counted",
+      s.longest_item(db, NOW - 24 * H, NOW, mg2)[:2] == (60, 3))
+check("item: no windows -> unchanged",
+      s.longest_item(db, NOW - 24 * H, NOW)[:2] == (178, 7))
+mg3 = [[NOW - 6 * H, NOW - 4 * H]]
+check("item: partial overlap -> only outside minutes",
+      s.longest_item(db, NOW - 24 * H, NOW, mg3)[:2] == (120, 7))
+WL = [ev(100 * M, "seen", "k:down", 1), ev(10 * M, "seen", "k:down", 9)]
+check("watchdog: streak cut by window",
+      s.watchdog_alarms(WL, NOW - 24 * H, NOW,
+                        [[NOW - 100 * M, NOW - 40 * M]])[2] == 30
+      and s.watchdog_alarms(WL, NOW - 24 * H, NOW)[2] == 90)
+u = os.path.join(t, "usage.csv")
+open(u, "w").write("\n".join(",".join(r) for r in R) + "\n")
+os.environ.update(USAGE_CSV=u, SCORE_ITEM_MIN="60", SECRETARY_DB=db)
+txt = s.score("o/r", 24, NOW, gh("[]"))
+check("score: info lines, minutes by kind",
+      "- info: manager usage-limited 120 min (weekly)" in txt
+      and "- info: manager usage-limited 30 min (5h)" in txt)
+check("score: limited item wait is ok",
+      "- ok: longest secretary item wait 60 min, item 3;" in txt)
+os.environ["USAGE_CSV"] = os.path.join(t, "nousage")
+txt = s.score("o/r", 24, NOW, gh("[]"))
+check("score: no CSV -> old wait + no data line",
+      "wait 178 min, item 7 (#14); limit 60" in txt
+      and "- no data: usage limits" in txt)
 sys.exit(1 if fails else 0)
 EOF
