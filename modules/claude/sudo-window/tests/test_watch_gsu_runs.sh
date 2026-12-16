@@ -126,6 +126,16 @@ printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "boom" >&2\nexit 2\n' >
 out=$(python3 -I "$W" 2>&1); rc=$?
 check "Q4 exit 2 with other text: still a failure" '[ $rc -eq 1 ] && ! grep -q 20261215-110000 "$T/st/gsu-watch-seen"'
 
+# #703: an all-pass run closes the open ask (say --withdraw)
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q.w"\n[ "$2" = "--withdraw" ] && exit 0\necho "refused: would hide the open question" >&2\nexit 2\n' > "$T/sec"
+rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen"; : > "$Q.w"
+mk 20261216-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+out=$(python3 -I "$W" 2>&1); rc=$?
+check "A1 open ask + all steps passed: withdraw note, seen" '[ $rc -eq 0 ] && grep -q "^--withdraw|#8$" "$Q.w" && grep -qx 20261216-100000#8 "$T/st/gsu-watch-seen" && [[ "$out" != *skipped* ]]'
+: > "$Q.w"; mk 20261216-110000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
+out=$(python3 -I "$W" 2>&1)
+check "A2 open ask + skipped steps: no withdraw, note skipped" '! grep -q withdraw "$Q.w" && [[ "$out" == *"note skipped"* ]]'
+
 # #430: a hung secretary must not stall the watcher
 printf '#!/bin/sh\nsleep 30\n' > "$T/sec"
 : > "$Q.g"; rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen"

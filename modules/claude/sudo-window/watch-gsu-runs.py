@@ -130,9 +130,16 @@ def post_ok(run, d, lines, seen):
     for n in issues.split():
         if run + n in seen:
             continue
-        r = run_sec("say", n,
-                    f"gsu run {when} finished ({title}): {res}. "
-                    "The audit record follows.")
+        text = (f"gsu run {when} finished ({title}): {res}. "
+                "The audit record follows.")
+        r = run_sec("say", n, text)
+        if r.returncode == 2 and REFUSED in r.stderr and not sk:
+            # #703: every step passed and the card still holds the ask
+            # that sent the user to gsu: the run is its answer. Close
+            # it with the note (say --withdraw) so the card stops
+            # showing "Needs approval".
+            r = run_sec("say", "--withdraw", n, text +
+                        " This closes the open ask.")
         if r.returncode == 2 and REFUSED in r.stderr:
             # #541: a permanent refusal, not a glitch: retrying every
             # minute never helps. Count it as posted; gsu-done and the
