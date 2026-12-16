@@ -18,10 +18,11 @@ exit 0
 X
 cat > "$T/probe" <<'X'
 #!/bin/sh
+echo "$1" >> "$PCALLS"
 [ "$1" != down ]
 X
 chmod +x "$T/chk" "$T/probe"
-export CHECK_CMD="$T/chk" PROBE_CMD="$T/probe" CALLS="$T/calls"
+export CHECK_CMD="$T/chk" PROBE_CMD="$T/probe" CALLS="$T/calls" PCALLS="$T/pcalls"
 export ROUTE_ROSTER="$T/none"
 fails=0
 t() { # name want_rc want_exact_output
@@ -54,4 +55,12 @@ claude5@vps2: FAIL board repo"
 unset WORKER_LIST
 printf '# c\nvps2 claude5 2\nlocal claude2 1\nbad line\n' > "$T/roster"
 ROUTE_ROSTER="$T/roster" t "9 roster line read" 1 "claude5@vps2: FAIL board repo"
+# -ctl alias: probe and check get the login alias (strip -ctl)
+: > "$T/pcalls"; : > "$T/calls"
+printf 'vps2-ctl claude5 2\nvps3-ctl claude4 1 # login=vps3x\n' > "$T/roster"
+ROUTE_ROSTER="$T/roster" t "10 -ctl roster host" 1 "claude5@vps2-ctl: FAIL board repo"
+[ "$(sort "$T/pcalls" | tr '\n' ' ')" = "vps2 vps3x " ] &&
+  [ "$(grep -v ^local "$T/calls" | sort | tr '\n' ' ')" = "vps2 claude5 vps3x claude4 " ] &&
+  echo "ok   11 probe+check use login alias, override works" ||
+  { echo "FAIL 11 aliases: $(cat "$T/pcalls" "$T/calls" | tr '\n' ' ')"; fails=$((fails+1)); }
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
