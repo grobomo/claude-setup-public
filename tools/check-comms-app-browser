@@ -23,7 +23,7 @@
 # network, no sudo) and, if the image is missing, `podman load`s it
 # from BROWSER_TAR (saved by the manager: podman save localhost/claude-browser).
 # Env/test hooks: PODMAN, CHECK_IMAGE, CHECK_MIN_MB (800), CHECK_MEM
-# (container cap, 700m), MEMINFO, PW_VENV (~/.cache/claude-setup/pw-venv),
+# (container cap, 700m), CHECK_TIMEOUT (container life, 300 s), MEMINFO, PW_VENV (~/.cache/claude-setup/pw-venv),
 # BROWSER_TAR (/var/tmp/claude-browser-image/claude-browser.tar), PIP_PYTHON (python3).
 # Loading the tar needs BROWSER_TAR_OWNER (user name or uid that owns
 # the dir and tar; neither may be group/world-writable) and
@@ -133,21 +133,36 @@ if ! $pm run --rm --network=none -v "$site":/pw:ro,Z "$img" \
   exit 3
 fi
 w=$(mktemp -d) || exit 2
-trap 'rm -rf "$w"' EXIT INT TERM
+# The container must not outlive us (#863): a killed caller (timeout)
+# only kills the podman client, so name the container, bound its life
+# with --timeout, and remove it on exit. TERM/INT -> exit -> EXIT trap.
+cname=claude-browser-check-$$
+cleanup() { $pm rm -f "$cname" >/dev/null 2>&1; rm -rf "$w"; }
+trap cleanup EXIT
+trap 'exit 143' INT TERM
 mkdir "$w/src" "$w/out"
+# #864: run as YOU (--user): the image's USER "browser" (uid 1000)
+# beats keep-id here (measured on podman 6.1.4, though podman-run(1)
+# says keep-id overrides it), so in any account but uid 1000 the
+# run could not write /out: "[Errno 13] Permission denied".
 # cp, not tar: worker accounts have no tar. No .git.
 for f in $(cd "$root" && ls -A); do
   [ "$f" = .git ] && continue
   cp -a "$root/$f" "$w/src/" || { echo "worktree copy failed"; exit 2; }
 done
-$pm run --rm --network=none --memory="${CHECK_MEM:-700m}" --shm-size=256m \
+# Background + wait: bash runs a trap only between commands, so a
+# foreground podman would delay the TERM trap until it finished.
+$pm run --rm --name "$cname" --timeout "${CHECK_TIMEOUT:-300}" \
+  --network=none --memory="${CHECK_MEM:-700m}" --shm-size=256m \
   --cap-drop=all --cap-add=SYS_CHROOT \
   --security-opt=no-new-privileges --userns=keep-id \
+  --user "$(id -u):$(id -g)" \
   -v "$w/src":/src:ro,Z -v "$w/out":/out:Z -v "$site":/pw:ro,Z \
   -e HOME=/tmp -e PW_SITE=/pw \
   -e SHOTS_CMD="sh /src/modules/comms-app/tests/run-in-browser-image.sh" \
   "$img" bash /src/modules/comms-app/tests/take-screenshots.sh /out \
-  > "$w/log" 2>&1
+  > "$w/log" 2>&1 &
+wait $!
 rc=$?
 grep -E '^(FAIL|screenshot|[0-9]+ (screenshots|failed))' "$w/log"
 if [ "$rc" = 0 ]; then echo "comms-app browser check: passed"; exit 0; fi

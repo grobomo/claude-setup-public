@@ -335,6 +335,42 @@ def stop(card=None):
     return rc
 
 
+def host_stats():
+    """#827: {"cpu","ram","disk"} in percent (same math as sys_stats() in
+    serve-comms-app.py): cpu = busy share over a 0.2 s /proc/stat
+    sample, ram = 1 - MemAvailable/MemTotal, disk = used share of /.
+    A part that cannot be read is left out."""
+    h = {}
+    try:
+        def t():
+            with open(os.path.join(PROC, "stat")) as f:
+                v = [int(x) for x in f.readline().split()[1:]]
+            return sum(v) - v[3] - (v[4] if len(v) > 4 else 0), sum(v)
+        a = t()
+        time.sleep(0.2)
+        b = t()
+        if b[1] > a[1]:
+            h["cpu"] = round(100 * (b[0] - a[0]) / (b[1] - a[1]))
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        m = {}
+        with open(os.path.join(PROC, "meminfo")) as f:
+            for l in f:
+                k, _, r = l.partition(":")
+                m[k] = int(r.split()[0])
+        h["ram"] = round(100 * (1 - m["MemAvailable"] / m["MemTotal"]))
+    except (OSError, ValueError, IndexError, KeyError, ZeroDivisionError):
+        pass
+    try:
+        d = os.statvfs("/")
+        used = d.f_blocks - d.f_bfree
+        h["disk"] = round(100 * used / (used + d.f_bavail))
+    except (OSError, ZeroDivisionError):
+        pass
+    return h
+
+
 def status():
     routes = []
     for c in cards():
@@ -353,7 +389,8 @@ def status():
             text = f.read(STATUS_CAP).decode("utf-8", "replace")
     except (OSError, IndexError):
         pass
-    print(json.dumps({"user": PW.pw_name, "routes": routes, "status": text}))
+    print(json.dumps({"user": PW.pw_name, "routes": routes, "status": text,
+                      "host": host_stats()}))
     return 0
 
 

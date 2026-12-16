@@ -758,7 +758,7 @@ print(m.reset_day('0', ['1765756800']))" "$S" 2>&1)
 check "US7 reset day is Chicago, not server zone (#447)" '[ "$out" = " -> Sun" ]'
 rm -f "$UC"
 check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
-check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<a id=\"usage\" href=\"stats\"></a><div id=\"stopslot\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
+check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<a id=\"usage\" href=\"stats\"></a><div id=\"vstat\"></div><div id=\"stopslot\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
 # #323: cpu / ram / disk on the home page
 check "SY1 first call: no cpu yet (no delta), ram 25%, disk % (#323)" '[[ "$(curl -s $U/api/sysstats)" =~ ^\{\"text\":\ \"ram\ 25%\ /\ disk\ [0-9]+%\"\}$ ]]'
 printf 'cpu 125 0 125 850 100 0 0 0\n' > "$T/proc/stat"
@@ -766,7 +766,24 @@ check "SY2 cpu = busy share since last call: 50 of 200 = 25% (#323)" '[[ "$(curl
 mv "$T/proc" "$T/proc.x"
 check "SY3 /proc unreadable: only the disk part stays (#323)" '[[ "$(curl -s $U/api/sysstats)" =~ ^\{\"text\":\ \"disk\ [0-9]+%\"\}$ ]]'
 mv "$T/proc.x" "$T/proc"
-check "SY4 page fetches usage and sysstats into one line (#323)" 'J=$(curl -s $U/app.js); [[ "$J" == *"[\"api/usage\",\"api/sysstats\"]"* && "$J" == *"join(\" | \")"* ]]'
+check "SY4 page fetches usage line and stat rows separately (#827)" 'J=$(curl -s $U/app.js); [[ "$J" == *"fetch(\"api/usage\")"* && "$J" == *"fetch(\"api/statrows\")"* && "$J" != *"join(\" | \")"* ]]'
+# #827: one row per stat: this server, then VPS2
+rows() { curl -s $U/api/statrows | python3 -I -c "import json,sys;print('; '.join(x['k']+'='+x['v'] for x in json.load(sys.stdin)['rows']))"; }
+rm -rf "$T/st/host-stats"
+printf 'cpu 125 0 125 850 100 0 0 0\n' > "$T/proc/stat"
+R=$(rows)
+check "SR1 no host file: 3 this-server rows + 3 VPS2 rows of ?" '[[ "$R" == "this server cpu="*"; this server ram=25%; this server disk="*"; VPS2 cpu=?; VPS2 ram=?; VPS2 disk=?" ]]'
+mkdir -p "$T/st/host-stats"
+printf '{"label":"VPS2","time":%s,"cpu":12,"ram":40,"disk":55}' "$(date +%s)" > "$T/st/host-stats/VPS2.json"
+check "SR2 fresh file: VPS2 cpu/ram/disk rows" '[[ "$(rows)" == *"VPS2 cpu=12%; VPS2 ram=40%; VPS2 disk=55%" ]]'
+printf '{"label":"VPS2","time":%s,"cpu":12,"ram":40,"disk":55}' "$(( $(date +%s) - 700 ))" > "$T/st/host-stats/VPS2.json"
+check "SR3 older than 10 min: ? (old)" '[[ "$(rows)" == *"VPS2 cpu=? (old); VPS2 ram=? (old); VPS2 disk=? (old)" ]]'
+printf 'garbage' > "$T/st/host-stats/VPS2.json"
+check "SR4 garbage file: no crash, ?" '[[ "$(rows)" == *"VPS2 cpu=?; VPS2 ram=?; VPS2 disk=?" ]]'
+mv "$T/proc" "$T/proc.x"
+check "SR5 /proc unreadable: this-server cpu/ram show ?" '[[ "$(rows)" == "this server cpu=?; this server ram=?; this server disk="* ]]'
+mv "$T/proc.x" "$T/proc"
+rm -rf "$T/st/host-stats"
 # #139: minutes the user spends in the app
 AF=$T/st/app-active.json
 ap() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$1" $U/api/active; }

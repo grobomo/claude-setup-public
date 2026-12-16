@@ -26,6 +26,12 @@ for f in ("bstub", "sstub"): os.chmod(t + "/" + f, 0o755)
 os.environ["HEALTH_BOARD_CMD"] = t + "/bstub"
 os.environ["HEALTH_SAY_CMD"] = t + "/sstub"
 os.environ["REPO"] = "o/board"  # #768: never the real board.env
+# #865: open-card lookup stub: prints file "found" (JSON), else [];
+# exit code from file "findrc". Never the real gh.
+open(t + "/fstub", "w").write('#!/bin/sh\n[ ! -e %s/findrc ] || exit $(cat %s/findrc)\n'
+    'cat %s/found 2>/dev/null || echo "[]"\n' % (t, t, t))
+os.chmod(t + "/fstub", 0o755)
+os.environ["HEALTH_FIND_CMD"] = t + "/fstub"
 
 # A sandbox manifest dir with its own checks/.
 m = os.path.join(t, "m"); os.makedirs(m + "/checks")
@@ -697,6 +703,63 @@ open(t + "/res", "w").write("ok"); vrun(225)
 open(t + "/res", "w").write("bad"); out = vrun(226)
 check("28j next failure episode tries again, once",
       len(lines(t + "/slog")) == 2 and out.count("open question") == 1, (out, lines(t + "/slog")))
+
+# 29 (#865) board add times out but made the card: no twin.
+# addto: logs the add, "creates" the card (writes it to found), then
+# hangs past HEALTH_ADD_TIMEOUT, like the 60 s timeouts in the journal.
+open(t + "/addto", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s; echo >> %s\n'
+    'printf \'[{"number": 9, "title": "P1 health: other failing"},'
+    ' {"number": 856, "title": "%%s"}]\' "$2" > %s/found\nsleep 5\n' % (cards, cards, t))
+os.chmod(t + "/addto", 0o755)
+def trun(mn, card="/addto Queued"):
+    env = dict(os.environ, HEALTH_CONF=m + "/checks.conf", HEALTH_STATE=STATE,
+               HEALTH_NOW=str(mn * 60 + 7), HEALTH_CARD_CMD=t + card,
+               HEALTH_VERIFY_CMD=t + "/vfy verify", HEALTH_ADD_TIMEOUT="1")
+    p = subprocess.run([sys.executable, "-I", R], env=env,
+                       capture_output=True, text=True, timeout=60)
+    return p.stdout + p.stderr
+def reset2():
+    reset()
+    for f in (t + "/found", t + "/findrc"):
+        if os.path.exists(f): os.remove(f)
+reset2()
+conf("tw 1m card - flaky.sh\n")
+open(t + "/res", "w").write("bad")
+out = trun(300)
+st = json.load(open(STATE))["tw"]
+check("29a add timed out but made #856: one add, #856 kept, carded",
+      cardn() == 1 and st.get("card_n") == "856" and st.get("carded") is True
+      and "#856 already exists" in out and "retry next run" not in out,
+      (lines(cards), st, out))
+out = trun(301) + trun(302)
+check("29b next runs: no second add (no twin)", cardn() == 1, (lines(cards), out))
+check("29c the found card is adopted onto the board",
+      "adopt|856|" in lines(t + "/blog"), lines(t + "/blog"))
+open(t + "/res", "w").write("ok"); trun(303)
+check("29d check passes: #856 goes to Verify", "verify|856|" in open(vlog).read(),
+      open(vlog).read())
+# an open card from an earlier timeout exists before the add: no add
+reset2()
+open(t + "/found", "w").write('[{"number": 858, "title": "P1 health: tw failing"}]')
+open(t + "/res", "w").write("bad"); out = trun(310)
+check("29e open card with the exact title: reused, no add",
+      cardn() == 0 and json.load(open(STATE))["tw"].get("card_n") == "858", (lines(cards), out))
+# a longer title is not the same card
+reset2()
+open(t + "/found", "w").write('[{"number": 5, "title": "P1 health: tw failing again"}]')
+trun(320, card="/card2 Queued")
+check("29f only an exact title match counts: a card is added",
+      json.load(open(STATE))["tw"].get("card_n") == "77", json.load(open(STATE))["tw"])
+# lookup failing: no add (a twin is worse than a late alert), retried
+reset2()
+open(t + "/findrc", "w").write("1")
+out = trun(330, card="/card2 Queued")
+st = json.load(open(STATE))["tw"]
+check("29g lookup failing: no add, not carded, says retry",
+      cardn() == 0 and not st.get("carded") and "lookup failed" in out, (lines(cards), out))
+os.remove(t + "/findrc"); trun(331, card="/card2 Queued")
+check("29h lookup back: the retry adds one card",
+      cardn() == 1 and json.load(open(STATE))["tw"].get("card_n") == "77", lines(cards))
 
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)

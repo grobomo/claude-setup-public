@@ -149,7 +149,9 @@ t "17 cards changed: plan replaced, new ask has new hash" '[ "$(n_comments)" = $
 printf '# other\n' > "$T/plans/other.md"
 printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"
 n=$(n_comments); out=$($Q queue-ask 2>&1); rc=$?
-t "18 other plan present: exit 1, no post, staged plan kept" '[ $rc -eq 1 ] && [[ $out == *"holds other plans"* ]] && [ "$(n_comments)" = "$n" ] && grep -q "^## #11 " "$PF"'
+t "18 manual plan staged (#861): exit 0, waiting line, no post, staged plan kept" '[ $rc -eq 0 ] && [ "$out" = "waiting: manual plan other.md staged" ] && [ "$(n_comments)" = "$n" ] && grep -q "^## #11 " "$PF"'
+out=$($Q plan 10 2>&1); rc=$?
+t "18b plan by hand still refuses (#454 guard)" '[ $rc -eq 1 ] && [[ $out == *"holds other plans"* ]]'
 rm "$T/plans/other.md"
 # plan cannot be built (bad step): post nothing
 printf '# Bad\n/bin/false z\n' > "$R/wiki/queue/10.steps"
@@ -211,14 +213,19 @@ out=$(env -u REPO sh "$W" 2>&1); rc=$?
 t "W3 same set again: no new comment, one more log line" '[ $rc -eq 0 ] && [ "$(n_comments)" = 1 ] && [ "$(wc -l < "$WL")" = 2 ] && tail -n 1 "$WL" | grep -q "ok: no change"'
 printf '# other\n' > "$T/plans/other.md"
 out=$(env -u REPO sh "$W" 2>&1); rc=$?
-t "W4 failure: exit 1, FAILED log line, ONE alert" '[ $rc -eq 1 ] && tail -n 1 "$WL" | grep -q "FAILED (exit 1): approval-queue: .*holds other plans" && [ "$(wc -l < "$T/st/alerts")" = 1 ] && grep -q "^alert queue-ask failed: " "$T/st/alerts"'
-out=$(env -u REPO sh "$W" 2>&1); rc=$?
-t "W5 same failure again: no second alert" '[ $rc -eq 1 ] && [ "$(wc -l < "$T/st/alerts")" = 1 ] && [ "$(wc -l < "$WL")" = 4 ]'
-rm "$T/plans/other.md"; out=$(env -u REPO sh "$W" 2>&1); rc=$?
-t "W6 fixed: exit 0, failing state cleared" '[ $rc -eq 0 ] && [ ! -e "$STATE_DIR/queue-ask-failing" ]'
-printf '# other\n' > "$T/plans/other.md"; out=$(env -u REPO sh "$W" 2>&1)
-t "W7 fails again after a good run: a new alert" '[ "$(wc -l < "$T/st/alerts")" = 2 ]'
+t "W4 manual plan staged (#861): exit 0, ONE waiting log line, no alert" '[ $rc -eq 0 ] && tail -n 1 "$WL" | grep -q "ok: waiting: manual plan other.md staged" && [ ! -e "$T/st/alerts" ]'
 rm "$T/plans/other.md"
+# a real failure: a step not on the allowlist (cannot build the plan)
+bad() { printf '# Steps on main\n/bin/false %s\n' "$1" > "$R/wiki/queue/40.steps"; g add -A && g commit -qm "b$1" && g push -q origin HEAD:main && g fetch -q; }
+bad 1; out=$(env -u REPO sh "$W" 2>&1); rc=$?
+t "W4b failure: exit 1, FAILED log line, ONE alert" '[ $rc -eq 1 ] && tail -n 1 "$WL" | grep -q "FAILED (exit 1): approval-queue: .*not on the allowlist" && [ "$(wc -l < "$T/st/alerts")" = 1 ] && grep -q "^alert queue-ask failed: " "$T/st/alerts"'
+out=$(env -u REPO sh "$W" 2>&1); rc=$?
+t "W5 same failure again: no second alert" '[ $rc -eq 1 ] && [ "$(wc -l < "$T/st/alerts")" = 1 ]'
+printf '# Steps on main\n/bin/true w\n' > "$R/wiki/queue/40.steps"; g add -A && g commit -qm fix && g push -q origin HEAD:main && g fetch -q
+out=$(env -u REPO sh "$W" 2>&1); rc=$?
+t "W6 fixed: exit 0, failing state cleared" '[ $rc -eq 0 ] && [ ! -e "$STATE_DIR/queue-ask-failing" ]'
+bad 2; out=$(env -u REPO sh "$W" 2>&1)
+t "W7 fails again after a good run: a new alert" '[ "$(wc -l < "$T/st/alerts")" = 2 ]'
 printf 'PROJECT=1\n' > "$BOARD_CONFIG"; rm -f "$STATE_DIR/queue-ask-failing"
 out=$(env -u REPO sh "$W" 2>&1); rc=$?
 t "W8 no REPO in board.env: exit 1, alert says so" '[ $rc -eq 1 ] && tail -n 1 "$T/st/alerts" | grep -q "no REPO= in"'

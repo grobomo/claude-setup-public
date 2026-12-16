@@ -195,4 +195,47 @@ chk "manual pull: state file moves to the new commit" '[ "$(cat $W/state/deploy-
 chk "after catch-up: nothing more to do" '[ $RC = 0 ] && ! grep -q "^restart" $W/log'
 mk; svc; run; printf '#!/bin/bash\nif then\n' >"$W/dev/app/helper.py"; push bad; git -C "$W/live" pull -q --ff-only; before=$(head_of); run
 chk "manual pull of a bad file: checks run, alarm, state kept" '[ $RC = 1 ] && grep -q "ALARM.*syntax error" $W/log && [ "$(cat $W/state/deploy-last-commit.txt)" != "$before" ]'
+# ---- #849: private fetch ref; guard; squash hint ----
+# fake git in PATH: after deploy-main's own fetch, run $HOOK_CMD
+mkwrap() {
+  mkdir -p "$W/bin"; REALGIT=$(command -v git)
+  cat >"$W/bin/git" <<EOS
+#!/bin/bash
+$REALGIT "\$@"; rc=\$?
+case "\$*" in *refs/deploy-main/target*) [ -z "\${HOOK_CMD:-}" ] || eval "\$HOOK_CMD" ;; esac
+exit \$rc
+EOS
+  chmod +x "$W/bin/git"
+}
+mk; mkwrap; echo n >"$W/dev/a.sh"; push two
+G checkout -q -b pr; echo p >"$W/dev/pr.sh"; G add -A; G commit -qm prwork; G push -q origin pr; G checkout -q main
+want=$(G rev-parse main)
+OUT=$(PATH=$W/bin:$PATH HOOK_CMD='git fetch -q origin pr' "$S" 2>&1); RC=$?
+chk "second fetch between: live ends at main, not the PR" '[ $RC = 0 ] && [ "$(head_of)" = "$want" ] && [ ! -e $W/live/pr.sh ]'
+mk; mkwrap; echo n >"$W/dev/a.sh"; push two
+G checkout -q -b pr; echo p >"$W/dev/pr.sh"; G add -A; G commit -qm prwork; G push -q origin pr; G checkout -q main
+before=$(head_of); pr=$(G rev-parse pr); git -C "$W/live" fetch -q origin pr
+OUT=$(PATH=$W/bin:$PATH HOOK_CMD="$REALGIT update-ref refs/deploy-main/target $pr" "$S" 2>&1); RC=$?
+chk "guard: commit not on main -> alarm, not deployed" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "ALARM.*not on origin/main" $W/log'
+# live HEAD = a PR commit that main later squashed (same tree)
+mk; echo n >"$W/dev/a.sh"; G checkout -q -b pr; G add -A; G commit -qm prwork; G push -q origin pr
+git -C "$W/live" fetch -q origin pr; git -C "$W/live" reset -q --hard origin/pr
+G checkout -q main; echo n >"$W/dev/a.sh"; push "squash (#9)"; echo m >"$W/dev/m.sh"; push later
+sq=$(G rev-parse HEAD~1); run
+chk "squashed PR in live: alarm names the repair" '[ $RC = 1 ] && grep -q "ALARM.*same files as main commit $sq.*reset --keep $sq" $W/log'
+mk; echo n >"$W/dev/a.sh"; push two; echo l >"$W/live/l.sh"; git -C "$W/live" add -A; git -C "$W/live" commit -qm local; run
+chk "real local commit: plain alarm, no repair hint" '[ $RC = 1 ] && grep -q "ALARM.*local commits" $W/log && ! grep -q "reset --keep" $W/log'
+# #862: stale index.lock
+LK() { echo "$W/live/.git/index.lock"; }
+mk; echo 2 >"$W/dev/a.sh"; push two; : >"$(LK)"; touch -d '2 hours ago' "$(LK)"; run
+chk "stale lock: removed, logged, deployed" '[ ! -e "$(LK)" ] && grep -q "removed stale index.lock (age" $W/state/deploy-main.log && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && ! grep -q ALARM $W/log'
+mk; echo 2 >"$W/dev/a.sh"; push two; before=$(head_of); : >"$(LK)"; touch -d '2 hours ago' "$(LK)"
+sleep 30 8<"$(LK)" & hp=$!; run; kill $hp
+chk "held lock: kept, quiet skip, no deploy" '[ -e "$(LK)" ] && [ $RC = 0 ] && [ -z "$OUT" ] && ! grep -q ALARM $W/log && [ "$(head_of)" = "$before" ]'
+mk; echo 2 >"$W/dev/a.sh"; push two; before=$(head_of); : >"$(LK)"; run
+chk "young lock: kept, quiet skip, no deploy" '[ -e "$(LK)" ] && [ $RC = 0 ] && [ -z "$OUT" ] && ! grep -q ALARM $W/log && [ "$(head_of)" = "$before" ]'
+run; run
+chk "3rd skipped run: alarm" '[ $RC = 1 ] && [ $(grep -c "^ALARM.*index.lock" $W/log) = 1 ]'
+rm -f "$(LK)"; run
+chk "lock gone: deploys, skip counter reset" '[ "$(head_of)" = "$(G rev-parse HEAD)" ] && [ ! -e $W/state/deploy-lock-skips.txt ]'
 echo "passed $P, failed $F"; [ $F = 0 ]
