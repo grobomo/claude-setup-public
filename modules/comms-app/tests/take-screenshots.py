@@ -962,8 +962,15 @@ def shots(page, mode):
     page.click("#list li:not(.grp):has-text('needs you')")
     M = "#mpin button.pin"
     page.wait_for_selector(M + ":not(.on)")
-    r = page.eval_on_selector(M, "e=>{const r=e.getBoundingClientRect();"
-                              "return [r.width,r.height]}")
+    # The page may redraw the row right after it appears; a 0x0 box is
+    # that transient state, so measure again for up to 3 s (a pin that
+    # really is < 44 px stays small and still fails).
+    for _ in range(30):
+        r = page.eval_on_selector(M, "e=>{const r=e.getBoundingClientRect();"
+                                  "return [r.width,r.height]}")
+        if min(r) >= 44:
+            break
+        page.wait_for_timeout(100)
     if min(r) < 44:  # ux-principles: tap targets >= 44 px
         fail("#253 issue page pin smaller than 44 px: %r" % (r,))
     held = []
