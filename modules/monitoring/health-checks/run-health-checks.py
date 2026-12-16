@@ -34,6 +34,11 @@ NAME failing"); if opening fails, it is retried next run. fail -> ok
 is logged, and its open card (number read from the add output) is moved
 to Verify with `board verify N` (HEALTH_VERIFY_CMD in tests, #599). A card is opened with HEALTH_CARD_CMD (default:
 tools/board add Queued TITLE BODY --label P1).
+No twins (#737): the card number is kept after the move to Verify. The
+next ok -> fail checks `board is-open N` (HEALTH_BOARD_CMD in tests):
+open -> a comment on N (HEALTH_SAY_CMD, default tools/secretary say)
+and `board move N Queued`, no new card; closed -> a new card; gh
+failing -> nothing changes, retried next run.
 
 Auto-repair (#245, plan: wiki/plans/issue-process-alignment.md): a
 failed check with a FIX runs it before alerting. restart-unit:UNIT is
@@ -466,11 +471,55 @@ def open_card(c, text, note="", fixed=False):
     return r.returncode == 0
 
 
+def reuse_card(c, st, text):
+    """#737: the check failed again and its old card (st["card_n"], kept
+    after the move to Verify) is still open: comment on it and move it
+    back to Queued instead of adding a twin. Returns True (reused), False
+    (no open card known: add one) or None (gh failed: change nothing,
+    retry next run; a twin is worse than a late alert)."""
+    n = st.get("card_n")
+    if not n:
+        return False
+    env = os.environ.get
+    board = shlex.split(env("HEALTH_BOARD_CMD") or "") or [os.path.join(ROOT, "tools", "board")]
+    say = shlex.split(env("HEALTH_SAY_CMD") or "") or [
+        os.path.join(ROOT, "tools", "secretary"), "say", "--no-ask", "--as", BOARD_AS]
+    kw = dict(capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+              env=dict(os.environ, BOARD_AS=BOARD_AS))
+    when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+    msg = f"Health check {c['name']} failed again at {when}: {text}"
+    try:
+        r = subprocess.run(board + ["is-open", n], **kw)
+        if r.returncode == 1:  # closed or gone: the old card is no use
+            st.pop("card_n", None)
+            return False
+        if r.returncode != 0:
+            raise OSError(f"is-open exit {r.returncode}")
+        r = subprocess.run(say + [f"#{n}", msg], **kw)
+        if r.returncode != 0:
+            raise OSError(f"comment exit {r.returncode}: {r.stderr.strip()[:100]}")
+        r = subprocess.run(board + ["move", n, "Queued"], **kw)
+        if r.returncode != 0:
+            raise OSError(f"move exit {r.returncode}: {r.stderr.strip()[:100]}")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"{c['name']}: card #{n} not reused ({e}); retry next run", file=sys.stderr)
+        return None
+    return True
+
+
 def open_p1(c, st, text, note):
+    reused = reuse_card(c, st, text)
+    if reused is None:
+        return False
+    if reused:
+        st["verify_tries"] = 0
+        st.pop("verified", None)
+        return True
     ok = open_card(c, text, note)
     if ok:
         st["card_n"] = c.pop("card_n", None)  # None: card number unknown
         st["verify_tries"] = 0
+        st.pop("verified", None)
     return ok
 
 
@@ -480,7 +529,7 @@ def verify_card(c, st):
     the test steps, and moves it to Verify. A failure is retried on the
     next runs, 3 tries at most (the card may be closed by hand)."""
     n = st.get("card_n")
-    if not n:
+    if not n or st.get("verified"):
         return
     cmd = os.environ.get("HEALTH_VERIFY_CMD")
     base = shlex.split(cmd) if cmd else [os.path.join(ROOT, "tools", "board"), "verify"]
@@ -498,8 +547,12 @@ def verify_card(c, st):
     except (OSError, subprocess.TimeoutExpired) as e:
         err, done = str(e), False
     tries = st.get("verify_tries", 0) + 1
-    if done or tries >= 3:
-        st.pop("card_n", None)
+    if done:
+        # #737: keep card_n, so the next failure reuses this card.
+        st["verified"] = True
+        st.pop("verify_tries", None)
+    elif tries >= 3:
+        st.pop("card_n", None)  # probably closed by hand
         st.pop("verify_tries", None)
     else:
         st["verify_tries"] = tries

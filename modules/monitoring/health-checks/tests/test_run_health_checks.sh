@@ -17,6 +17,15 @@ def check(name, cond, info=""):
     print(("ok   " if cond else "FAIL ") + name + ("" if cond else "  " + str(info)))
     fails += not cond
 
+# #737: board and comment stubs for every run (never the real board).
+# bstub: logs its args; "is-open" exits with the number in file isopen.
+open(t + "/bstub", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s/blog; '
+    'echo >> %s/blog\n[ "$1" != is-open ] || exit $(cat %s/isopen 2>/dev/null || echo 0)\n' % (t, t, t))
+open(t + "/sstub", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s/slog; echo >> %s/slog\n' % (t, t))
+for f in ("bstub", "sstub"): os.chmod(t + "/" + f, 0o755)
+os.environ["HEALTH_BOARD_CMD"] = t + "/bstub"
+os.environ["HEALTH_SAY_CMD"] = t + "/sstub"
+
 # A sandbox manifest dir with its own checks/.
 m = os.path.join(t, "m"); os.makedirs(m + "/checks")
 def script(name, body):
@@ -588,6 +597,46 @@ os.remove(t + "/vfail")
 open(t + "/res", "w").write("bad"); vrun(120); vrun(121)
 open(t + "/res", "w").write("ok"); vrun(122)
 check("27e a later failure/pass cycle verifies again", nv() == 2, nv())
+
+# 28 (#737) fail, pass, fail: one card, one comment, one move back.
+def lines(f):
+    return open(f).read().splitlines() if os.path.exists(f) else []
+def cardn(): return open(cards).read().count("Queued|P1 health") if os.path.exists(cards) else 0
+def reset():
+    for f in (STATE, cards, vlog, t + "/blog", t + "/slog", t + "/isopen"):
+        if os.path.exists(f): os.remove(f)
+reset()
+conf("fl 1m card - flaky.sh\n")
+open(t + "/res", "w").write("bad"); vrun(200)
+open(t + "/res", "w").write("ok"); vrun(201)
+open(t + "/res", "w").write("bad"); out = vrun(202)
+check("28a fail, pass, fail: exactly one card", cardn() == 1, lines(cards))
+check("28b one comment on #77 naming the check",
+      len(lines(t + "/slog")) == 1 and lines(t + "/slog")[0].startswith("#77|")
+      and "fl failed again" in lines(t + "/slog")[0], lines(t + "/slog"))
+check("28c one move of #77 back to Queued",
+      [l for l in lines(t + "/blog") if l.startswith("move|")] == ["move|77|Queued|"],
+      lines(t + "/blog"))
+vrun(203)
+check("28d still failing: no more comments, cards or moves",
+      cardn() == 1 and len(lines(t + "/slog")) == 1, (cardn(), lines(t + "/slog")))
+open(t + "/res", "w").write("ok"); vrun(204); vrun(205)
+check("28e passes again: verified again, once", nv() == 2, nv())
+# the old card was closed meanwhile: a new card is opened
+open(t + "/isopen", "w").write("1")
+open(t + "/res", "w").write("bad"); vrun(206)
+check("28f card closed: a new card is added", cardn() == 2, lines(cards))
+# gh failing (exit 3): no card, no comment; retried next run
+reset()
+open(t + "/res", "w").write("bad"); vrun(210)
+open(t + "/res", "w").write("ok"); vrun(211)
+open(t + "/isopen", "w").write("3")
+open(t + "/res", "w").write("bad"); out = vrun(212)
+check("28g gh failing: no twin, no comment, says retry",
+      cardn() == 1 and not lines(t + "/slog") and "retry next run" in out, (lines(cards), out))
+os.remove(t + "/isopen"); vrun(213)
+check("28h next run reuses the card: one comment, still one card",
+      cardn() == 1 and len(lines(t + "/slog")) == 1, (lines(cards), lines(t + "/slog")))
 
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)

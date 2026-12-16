@@ -1,6 +1,6 @@
 # health-checks
 
-One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki/plans/health-checks.md)). `checks.conf` lists each check, how often it runs and what a failure does. `run-health-checks.timer` fires every minute and runs only the checks that are due. A check that starts failing opens one P1 card on the board (`tools/board add Queued ... --label P1`); it opens no more cards until it has passed once.
+One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki/plans/health-checks.md)). `checks.conf` lists each check, how often it runs and what a failure does. `run-health-checks.timer` fires every minute and runs only the checks that are due. A check that starts failing opens one P1 card on the board (`tools/board add Queued ... --label P1`); it opens no more cards until it has passed once. No twins (#737): the runner keeps the card number after it moves the card to Verify. When the check fails again and `board is-open N` says the card is still open, it posts a comment on N (time and check text) and moves it back to Queued instead of adding a card. Card closed: a new one is opened. `gh` failing: nothing changes and the next run retries (tests stub `HEALTH_BOARD_CMD` and `HEALTH_SAY_CMD`).
 
 
 ## Timeout per check (#532)
