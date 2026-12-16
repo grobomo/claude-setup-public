@@ -1,6 +1,0 @@
-# Install earlyoom (OOM killer), #661
-# Installs a fixed root-owned script (pinned sha256), then runs install for the manager account. Undo: same script with "rollback". Plan: wiki/decisions/0074-review-earlyoom.md
-gsu-file modules/system/maintenance/setup-earlyoom.sh /usr/local/sbin/claude-setup-earlyoom b9a11474c40ff1c4d129ce185747fb26fd4dc0850987f038d36b9f1c7f87bd15
-/usr/local/sbin/claude-setup-earlyoom install claude --dry-run
-/usr/local/sbin/claude-setup-earlyoom install claude
-/usr/local/sbin/claude-setup-earlyoom status

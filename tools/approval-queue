@@ -13,8 +13,9 @@
   approval-queue audit PLAN RUNLOG     one result per card: ok | FAILED |
                                        unknown (stopped inside) | not run
   approval-queue after RUNID | PLAN RUNLOG
-                                       ok cards back to Queued; failed cards
-                                       get the failing output (board, secretary)
+                                       ok cards back to Queued and a PR
+                                       retires their N.steps (#760); failed
+                                       cards get the failing output
   approval-queue count [N ...]         how many cards the next plan would hold
   approval-queue queue-ask [--run URL] ONE ask on the "Approval queue" issue for
                                        every Pending-approval card (#495)
@@ -93,6 +94,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -487,6 +489,44 @@ def note(n, text):
         print(f"#{n} note not posted (open ask?)", file=sys.stderr)
 
 
+def retire_steps(cards):
+    """#760: a card whose steps all passed no longer needs its
+    wiki/queue/N.steps. git rm them on a branch cut from REF (a
+    throwaway worktree, the clone is untouched), push it, open a PR
+    for review. Never fatal: the cards are already moved."""
+    cards = [n for n in cards if from_ref(f"wiki/queue/{n}.steps")]
+    if not cards:
+        return
+    tmp = tempfile.mkdtemp(prefix="retire-steps-")
+    wt, br = os.path.join(tmp, "wt"), "retire-steps-" + "-".join(map(str, cards))
+    try:
+        steps = [["worktree", "add", "-q", "--detach", wt, REF],
+                 ["-C", wt, "rm", "-q", *[f"wiki/queue/{n}.steps" for n in cards]],
+                 ["-C", wt, "commit", "-q", "-m",
+                  "Retire applied gsu steps: " + ", ".join(f"#{n}" for n in cards)],
+                 ["-C", wt, "push", "-q", "origin", f"HEAD:refs/heads/{br}"]]
+        for a in steps:
+            p = git(*a)
+            if p.returncode:
+                print(f"retire steps: git {a[0] if a[0] != '-C' else a[2]} "
+                      f"failed: {p.stderr.strip()[:200]}", file=sys.stderr)
+                return
+        body = ("Their gsu steps all passed, so the steps files are no "
+                "longer needed (#760).\n\n" +
+                "\n".join(f"- #{n}" for n in cards))
+        p = subprocess.run([GH, "pr", "create", "--head", br,
+                            "--title", "Retire applied gsu steps: " +
+                            ", ".join(f"#{n}" for n in cards),
+                            "--body", body],
+                           capture_output=True, text=True, cwd=REPO_DIR)
+        if p.returncode:
+            print(f"retire steps: gh pr create failed: "
+                  f"{(p.stderr or p.stdout).strip()[:200]}", file=sys.stderr)
+    finally:
+        git("worktree", "remove", "--force", wt)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def gh_api(*args):
     """JSON from `gh api ARGS`. A --paginate read prints one JSON array
     per page, back to back: join them (#495 review: past 100 comments)."""
@@ -694,7 +734,8 @@ def main(a):
         pp, log = inputs(rest)
         plan = read(pp)
         blocks = check_blocks(plan, log)
-        for n, r in results(plan, log).items():
+        res = results(plan, log)
+        for n, r in res.items():
             if r == "ok":
                 run(BOARD, "move", str(n), "Queued")
                 note(n, "gsu batch: your steps passed. Back to you.")
@@ -708,6 +749,7 @@ def main(a):
                     f"gsu batch: {r} (the run was stopped). Check the "
                     "audit before trying again. Still in Pending approval.")
             print(f"#{n} {r}")
+        retire_steps([n for n, r in res.items() if r == "ok"])
     else:
         die("usage: approval-queue plan|hash|verify|ask|post|audit|after|count|queue-ask", 2)
     return 0

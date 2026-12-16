@@ -18,6 +18,7 @@ Full steps: [approval-queue-gsu.md](approval-queue-gsu.md).
 - Ask: one issue, "Approval queue". It lists the cards and a plan hash.
 - You type gsu. It shows the same plan. Each card has its own gate, so one failure does not stop the rest.
 - After: cards that passed go back to Queued. Failed ones get the output.
+- Retire (#760): `after` also opens one PR that `git rm`s the `N.steps` of every card that passed. A failed or partial run keeps its file. Review and merge that PR; a card needing root again gets a new steps file.
 
 ## Step kinds (wiki/queue/N.steps)
 One step per line, plain words only. Two kinds:

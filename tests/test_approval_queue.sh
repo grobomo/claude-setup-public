@@ -31,7 +31,8 @@ export APPROVAL_QUEUE_TEST=1 PLANS_DIR=$T/sudo-plans
 export REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board SECRETARY_CMD=$T/sec
 printf '#!/bin/sh\necho "board $*" >> %s/calls\n' "$T" > "$T/board"
 printf '#!/bin/sh\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" > "$T/sec"
-chmod +x "$T/board" "$T/sec"
+printf '#!/bin/sh\necho "gh $*" >> %s/calls\n' "$T" > "$T/gh"
+chmod +x "$T/board" "$T/sec" "$T/gh"; export GH=$T/gh
 
 out=$($Q plan 10 11 12 2>&1); rc=$?; printf '%s\n' "$out" > "$T/plan.md"
 t "1 plan for 3 cards: one header and one gate each" '[ $rc -eq 0 ] && [ "$(grep -c "^## #" "$T/plan.md")" = 3 ] && [ "$(grep -c "^\$ gsu-check " "$T/plan.md")" = 3 ]'
@@ -56,6 +57,7 @@ t "7 card 11: second step ran?  first ran, chain stopped at bad" 'grep -q "good 
 # after: ok cards -> Queued, failed one gets its output
 : > "$T/calls"; $Q after "$T/plan.md" "$T/run/run.log" >/dev/null
 t "8 after: 10 and 12 moved to Queued, 11 not" 'grep -q "board move 10 Queued" "$T/calls" && grep -q "board move 12 Queued" "$T/calls" && ! grep -q "board move 11" "$T/calls"'
+t "8b after: ONE PR retires 10 and 12 only (#760)" '[ "$(grep -c "^gh pr create" "$T/calls")" = 1 ] && grep -q "^gh pr create --head retire-steps-10-12 " "$T/calls" && ! git -C "$T/origin.git" show retire-steps-10-12:wiki/queue/10.steps >/dev/null 2>&1 && ! git -C "$T/origin.git" show retire-steps-10-12:wiki/queue/12.steps >/dev/null 2>&1 && git -C "$T/origin.git" show retire-steps-10-12:wiki/queue/11.steps >/dev/null && [ -f "$R/wiki/queue/10.steps" ]'
 t "9 after: failing output posted on 11" 'grep -q "say --no-ask #11 .*broke b" "$T/calls" || grep -A3 "#11" "$T/calls" | grep -q "broke b"'
 
 # cancel mid batch: stop file before card 2 -> rest "not run"
@@ -243,6 +245,7 @@ out=$($Q audit 20990101-000000 2>&1); t "41 unknown RUNID fails, no result" '[ $
 : > "$T/calls"; $Q after 20261215-050636 >/dev/null
 t "42 after RUNID moves ok cards to Queued" 'grep -q "^board move 10 Queued" "$T/calls" && grep -q "^board move 12 Queued" "$T/calls" && ! grep -q "move 11" "$T/calls"'
 
+git -C "$T/origin.git" branch -q -D retire-steps-10-12
 # --- #645 plan skips a card that already passed with the same steps ---
 printf '%s\n' "# list" "$T/bin/good" "$T/bin/bad" > "$R/wiki/queue/allowlist.txt"
 # earlier tests rewrote some steps files: restore the ones plan.md was built from
