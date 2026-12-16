@@ -26,7 +26,7 @@ The worker's own rules are `RULES` in `tools/route-start`; every rule there is a
 ## Non-blocking (Nit:)
 
 - A reusable lesson that is not in `wiki/lessons.md`. Not a finding if the PR body has a line `Lesson/source: none because REASON` with a real reason (grade-worker-pr accepts it too, #635).
-- A factual claim with no source.
+- A factual claim with no source. A bare card ref like `#123` counts as a source (the leak scan rejects full github.com issue URLs; grade-worker-pr accepts `#N`, #692).
 - A name a stranger would not understand (verb first for scripts).
 - A simpler design that would do the same job.
 
