@@ -161,7 +161,7 @@ start claude2 '5;x'
 t "S6 bad card number refused" '[ $RC = 2 ]'
 
 start claude2 5; waitdone
-read -r SP SST <<<"$OUT"
+read -r SP SST <<<"$(tail -n1 <<<"$OUT")"  # stderr is merged: skip notes (#705)
 t "S7 prints PID STARTTIME of the leader" \
   '[[ $SP =~ ^[0-9]+$ ]] && [[ $SST =~ ^[0-9]+$ ]] && [ $RC = 0 ]'
 t "S8 runs as-worker claude2 route-5 with timeout" \
