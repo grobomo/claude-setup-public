@@ -44,7 +44,7 @@ chmod 644 "$T/tok"; row a claude3 "Wide token" >/dev/null 2>"$T/err"; rc=$?
 [ $rc = 1 ] && grep -q "mode 600" "$T/err" \
   && ok "token 644 refused" || no "token 644 ($rc)"
 chmod 600 "$T/tok"
-[ ! -e "$T/a/rows"/*wide-token* ] && ok "refused before writing" \
+! ls -d "$T/a/rows"/*wide-token* >/dev/null 2>&1 && ok "refused before writing" \
   || no "row written despite bad token"
 
 $L --repo "$T/a" --who "bad who" --what x --evidence e --in-script yes \

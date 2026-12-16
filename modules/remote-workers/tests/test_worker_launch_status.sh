@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # Non-root test of worker-launch status() (#717): the answer carries
 # the newest STATE/status/*.json text. Imports the module, points STATE
 # at a temp dir. L=path overrides the file (mutation checks).

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # Tests for tools/read-card (#648): reactions are printed.
 # Usage: bash tests/test_read_card.sh
 set -u

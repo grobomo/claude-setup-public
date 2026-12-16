@@ -38,13 +38,12 @@ if [ -n "$mutants" ]; then
   while IFS=$'\t' read -r f o n || [ -n "$f" ]; do
     [ -n "$f" ] || continue
     case $f in '#'*) continue;; esac
-    out=$("$me" "$f" "$o" "$n" -- "$@"); rc=$?
+    "$me" "$f" "$o" "$n" -- "$@" >/dev/null; rc=$?
     case $rc in
       0) r=CAUGHT; caught=$((caught+1));;
       1) r="NOT CAUGHT"; missed=$((missed+1));;
       *) r=ERROR; bad=$((bad+1));;
     esac
-    [ $rc -le 1 ] || out=
     rows+=$(printf '%-10s %.26s' "$r" "$f")$'\n'
   done < "$mutants"
   printf '%s' "$rows"

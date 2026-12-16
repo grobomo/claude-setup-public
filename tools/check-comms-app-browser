@@ -59,6 +59,7 @@ setup() {
     if [ -z "$own" ] || [ -z "$pin" ]; then  # #715: root-owned pin file
       pf=${BROWSER_TAR_ENV:-/etc/claude-setup/browser-tar.env}
       if [ -e "$pf" ]; then
+        # shellcheck disable=SC2046  # split the stat fields on purpose
         set -- "$1" $(stat -c '%u %a' "$pf" 2>/dev/null)
         { [ $# = 3 ] && [ "$2" = "${BROWSER_TAR_ENV_UID:-0}" ] && [ $(( 0$3 & 022 )) = 0 ]; } ||
           { echo "setup: $pf not root-owned or writable by others"; return 2; }
@@ -69,6 +70,7 @@ setup() {
     [ -n "$own" ] || { echo "setup: BROWSER_TAR_OWNER not set"; return 2; }
     [ -n "$pin" ] || { echo "setup: BROWSER_TAR_SHA256 not set"; return 2; }
     for f in "$(dirname "$tar_")" "$tar_"; do
+      # shellcheck disable=SC2046  # split the stat fields on purpose
       set -- "$1" $(stat -c '%U %u %a' "$f" 2>/dev/null)
       [ $# = 4 ] || { echo "setup: cannot stat $f"; return 2; }
       { [ "$2" = "$own" ] || [ "$3" = "$own" ]; } ||

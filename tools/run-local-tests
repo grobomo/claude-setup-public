@@ -21,8 +21,9 @@ runner works at a time. It waits up to RUN_LOCAL_TESTS_WAIT seconds
 (default 1800), then runs anyway (a stuck lock must not block a card).
 Shellcheck (#772): after the tests, the changed shell files (*.sh, or
 no extension and a sh/bash shebang; deleted files skipped) go through
-`shellcheck -f gcc`, so CI's shellcheck job fails here first. Flags:
-none, as in most CI steps. The CI steps that add `-s sh` / `-s bash`
+`shellcheck -f gcc -S warning`, the same severity as
+tools/shellcheck-all-shell-files (#773): one rule, so notes (info,
+style) never fail here while the full lint passes. The CI steps that add `-s sh` / `-s bash`
 lint files whose shebang or `# shellcheck shell=` line already says
 that shell, so plain shellcheck picks the same dialect. Each finding
 is a "FAIL shellcheck: FILE:LINE:COL: ..." line and makes the exit 1;
@@ -126,7 +127,7 @@ def run_shellcheck(files):
         print("skip shellcheck: not installed", flush=True)
         return 0
     try:
-        r = subprocess.run(["shellcheck", "-f", "gcc", "--"] + files, cwd=ROOT,
+        r = subprocess.run(["shellcheck", "-f", "gcc", "-S", "warning", "--"] + files, cwd=ROOT,
                            capture_output=True, text=True, errors="replace",
                            stdin=subprocess.DEVNULL)
         rc, text = r.returncode, r.stdout + r.stderr

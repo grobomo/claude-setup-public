@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # Tests for tools/report-ask-answers (#123). Fixed comments,
 # no network. Run from the repo root.
 cd "$(dirname "$0")/.." || exit 1

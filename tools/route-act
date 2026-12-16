@@ -52,6 +52,7 @@ set_agent() {
 # "start" says the card is starting; a refresh says honestly
 # how long the worker has been quiet.
 status() {
+  # shellcheck disable=SC2174  # only the leaf state dir needs 700
   mkdir -p -m 700 "$S" || exit 1
   W_DIR=${WORKER_STATUS_DIR:-/home/$2/.local/state/claude-setup/status}
   python3 -I - "$S" "$1" "$2" "$W_DIR" "${3:-}" <<'PY' || exit 1

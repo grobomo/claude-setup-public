@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # Tests for make-essence-bundle.sh on a fake HOME (written first).
 D=$(cd "$(dirname "$0")/.." && pwd)
 S="$D/make-essence-bundle.sh"

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests for tools/set-issue-priority (#240) with a fake gh.
 # check() evals its 2nd arg: single quotes are on purpose.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2034
 cd "$(dirname "$0")/.." || exit 1
 S=${S:-tools/set-issue-priority}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

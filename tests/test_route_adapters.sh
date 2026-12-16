@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # Tests for tools/route-start, route-stop, route-act (#239 step 3)
 # with fake gh, as-claude2, board, secretary and /proc.
 # Fake pids are above pid_max (4194304), so a real

@@ -32,8 +32,8 @@ printf '%s' "$FAKE_GH_PATHS"
 G
 chmod +x "$T/bin/gh"
 nxt() { PATH="$T/bin:$PATH" bash "$D/tools/next-wiki-number" "$1" 2>/dev/null; }
-[ "$(FAKE_GH_PATHS= nxt wiki/rca)" = 0004 ] && ok "main only: 0004" || no "main only: 0004"
-[ "$(FAKE_GH_PATHS= nxt wiki/decisions)" = 0008 ] && ok "decisions: 0008" || no "decisions: 0008"
+[ "$(FAKE_GH_PATHS='' nxt wiki/rca)" = 0004 ] && ok "main only: 0004" || no "main only: 0004"
+[ "$(FAKE_GH_PATHS='' nxt wiki/decisions)" = 0008 ] && ok "decisions: 0008" || no "decisions: 0008"
 p=$'wiki/rca/0005-pr.md\nwiki/rca/0006-pr2.md\nwiki/decisions/0009-q.md\ntools/x\n'
 [ "$(FAKE_GH_PATHS=$p nxt wiki/rca)" = 0007 ] && ok "open PR files counted: 0007" || no "open PR files counted: 0007"
 [ "$(FAKE_GH_PATHS=$p nxt wiki/decisions)" = 0010 ] && ok "PR decision counted: 0010" || no "PR decision counted: 0010"

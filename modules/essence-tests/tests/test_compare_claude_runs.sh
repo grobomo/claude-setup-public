@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # Tests for compare-claude-runs on fake transcripts (written first).
 D=$(cd "$(dirname "$0")/.." && pwd)
 S="$D/compare-claude-runs"

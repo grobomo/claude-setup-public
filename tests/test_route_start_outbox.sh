@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # #705: route-start waits while the secretary outbox holds an unsent
 # post on the card (the Plan: comment). Fake gh, temp DB, no network.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

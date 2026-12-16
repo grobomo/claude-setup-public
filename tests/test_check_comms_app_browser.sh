@@ -84,7 +84,7 @@ touch "$T/noimage"; rm -f "$T/args"
 t "5 no image, no tar -> skipped rc 3" 3 "setup: no image and no $T/img.tar"
 ok "5a no tar: podman run not called" "$([ ! -e "$T/args" ] && echo y)"
 echo data > "$T/img.tar"; chmod 644 "$T/img.tar"; chmod 755 "$T"
-export BROWSER_TAR_OWNER=$(id -un)
+BROWSER_TAR_OWNER=$(id -un); export BROWSER_TAR_OWNER
 GOOD=$(sha256sum "$T/img.tar" | cut -d' ' -f1)
 export BROWSER_TAR_SHA256=0000000000000000000000000000000000000000000000000000000000000000
 t "5b wrong pinned hash -> refused rc 2" 2 "setup: tar checksum mismatch" --setup
@@ -120,7 +120,8 @@ mv "$T/v2" "$T/venv"
 t "8 bad arg -> rc 2" 2 "usage" --nope
 # 8: pin file instead of env vars (#715)
 unset BROWSER_TAR_OWNER BROWSER_TAR_SHA256
-export BROWSER_TAR_ENV=$T/pin.env BROWSER_TAR_ENV_UID=$(id -u)
+BROWSER_TAR_ENV_UID=$(id -u)
+export BROWSER_TAR_ENV=$T/pin.env BROWSER_TAR_ENV_UID
 rm -f "$T/loaded"; touch "$T/noimage"
 printf 'BROWSER_TAR_OWNER=%s\nBROWSER_TAR_SHA256=%s\n' "$(id -un)" "$GOOD" > "$T/pin.env"; chmod 644 "$T/pin.env"
 t "8 pin file, no env vars -> loads image" 0 "^setup: loaded image$"

@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # vars are read in eval'd check strings
 # Tests for check-task-result (written first).
 D=$(cd "$(dirname "$0")/.." && pwd)
 S="$D/check-task-result"
@@ -75,7 +76,7 @@ check "wrote: Write path matches" '[ $rc = 0 ]'
 out=$(python3 -I "$S" "$T/w.md" "$T/w-read.jsonl" 2>&1); rc=$?
 check "wrote: a Read is not a write" '[ $rc = 1 ]'
 # wrote via the shell (claude2 #107 run: sed -i on README).
-wr() { tu Bash "$(python3 -c 'import json,sys; print(json.dumps({"command":sys.argv[1]}))' "$1")"; tx done; }
+wr() { tu Bash "$(python3 -c 'import json,sys; print(json.dumps({"command":sys.argv[1]}))' "$1")"; tx "done"; }
 X=wiki/decisions/0042-x.md
 for c in "sed -i 's#a#b#' $X" "sed -Ei.bak 's/a/b/' $X" \
   "cat >>$X <<'E'
