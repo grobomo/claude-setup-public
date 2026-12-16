@@ -62,14 +62,26 @@ finish() {
 # (weekly -> weekly; session, 5-hour or bare "limit" -> 5h; the scorer
 # treats both the same). Other limit messages (monthly spend, fast) do
 # not match. No tmux pane or no message: nothing happens.
+# The message stays on screen after the limit resets, so the "resets
+# <time>" part is parsed: a reset already in the past means a stale
+# message and no row; a live one fills the reset field (epoch). Time
+# only ("resets 7pm") is read as today, so a limit that resets after
+# midnight may be skipped by mistake. Unparseable: row without reset.
 note_limit_from_pane() {
   txt=$(tm capture-pane -p -t "$S" 2>/dev/null | grep . | tail -n 12) || return 0
   msg=$(printf '%s\n' "$txt" | grep -iE "hit your (weekly |5-hour |session )?limit" | tail -n 1) || return 0
   [ -n "$msg" ] || return 0
   csv=${CLAUDE_USAGE_CSV:-$STATE/usage-limits.csv}
+  now=$(date +%s); reset=
+  rt=$(printf '%s\n' "$msg" | sed -nE 's/.*[Rr]esets +([^.]*).*/\1/p' | tr -d ',')
+  if [ -n "$rt" ] && reset=$(date -d "$rt" +%s 2>/dev/null); then
+    [ "$reset" -gt "$now" ] || return 0
+  else
+    reset=
+  fi
   case "$msg" in
-    *[Ww]eekly*) kind=weekly; row="$(date +%s),,100," ;;
-    *) kind=5h; row="$(date +%s),100,," ;;
+    *[Ww]eekly*) kind=weekly; row="$now,,100,$reset" ;;
+    *) kind=5h; row="$now,100,,$reset" ;;
   esac
   echo "$row" >> "$csv" 2>/dev/null || return 0
   log "limited: $kind"

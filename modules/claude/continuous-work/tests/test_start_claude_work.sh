@@ -231,16 +231,16 @@ waitfor 'tm capture-pane -p -t work | grep -q Working'
 out=$(CL_CMD=$T/cl2 sh "$S")
 check "18a normal pane: no usage row" '[[ "$out" == *"nothing to do"* ]] && [ ! -e $CLAUDE_USAGE_CSV ]'
 reset_tm; rm -f "$STATE_DIR/claude-work.starts"
-mkcl "You've hit your session limit - resets 7pm"; CL_CMD=$T/cl2 sh "$S" >/dev/null
+mkcl "You've hit your session limit - resets Jan 1 2099 7pm"; CL_CMD=$T/cl2 sh "$S" >/dev/null
 waitfor 'tm capture-pane -p -t work | grep -q "hit your"'
 out=$(CL_CMD=$T/cl2 sh "$S")
-check "18b session limit: one row, 100 in the 5h field" '[[ "$out" == *"limited: 5h"* ]] && [ "$(wc -l < $CLAUDE_USAGE_CSV)" = 1 ] && grep -Eq "^[0-9]+,100,,$" $CLAUDE_USAGE_CSV'
+check "18b session limit: one row, 100 in the 5h field" '[[ "$out" == *"limited: 5h"* ]] && [ "$(wc -l < $CLAUDE_USAGE_CSV)" = 1 ] && grep -Eq "^[0-9]+,100,,[0-9]+$" $CLAUDE_USAGE_CSV'
 check "18c wake check still ok" '[[ "$out" == *"nothing to do"* ]]'
 reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$CLAUDE_USAGE_CSV"
-mkcl "You've hit your weekly limit - resets 7pm"; CL_CMD=$T/cl2 sh "$S" >/dev/null
+mkcl "You've hit your weekly limit - resets Jan 1 2099 7pm"; CL_CMD=$T/cl2 sh "$S" >/dev/null
 waitfor 'tm capture-pane -p -t work | grep -q "hit your"'
 out=$(CL_CMD=$T/cl2 sh "$S")
-check "18d weekly limit: 100 in the weekly field" '[[ "$out" == *"limited: weekly"* ]] && grep -Eq "^[0-9]+,,100,$" $CLAUDE_USAGE_CSV'
+check "18d weekly limit: 100 in the weekly field" '[[ "$out" == *"limited: weekly"* ]] && grep -Eq "^[0-9]+,,100,[0-9]+$" $CLAUDE_USAGE_CSV'
 reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$CLAUDE_USAGE_CSV"
 mkcl "You've hit your monthly spend limit"; CL_CMD=$T/cl2 sh "$S" >/dev/null
 waitfor 'tm capture-pane -p -t work | grep -q "monthly"'
@@ -249,8 +249,18 @@ check "18e spend limit is not a usage limit: no row" '[ ! -e $CLAUDE_USAGE_CSV ]
 reset_tm; rm -f "$STATE_DIR/claude-work.starts"
 # lock held, no tmux session at all: skipped, exit 0
 ( exec 8>"$CLAUDE_LOCK"; flock -n 8 || exit 9; out=$(sh "$S"; echo rc=$?); echo "$out" > "$T/o19" ) &
-waitfor '[ -s $T/o19 ]'; out=$(cat $T/o19)
+waitfor '[ -s "$T/o19" ]'; out=$(cat "$T/o19")
 check "18f no pane: wake check still ok, no row" '[[ "$out" == *"nothing to do"*rc=0* ]] && [ ! -e $CLAUDE_USAGE_CSV ]'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$CLAUDE_USAGE_CSV"
+mkcl "You've hit your session limit - resets Jan 1 2020 7pm"; CL_CMD=$T/cl2 sh "$S" >/dev/null
+waitfor 'tm capture-pane -p -t work | grep -q "hit your"'
+out=$(CL_CMD=$T/cl2 sh "$S")
+check "18g stale message, reset passed: no row" '[[ "$out" == *"nothing to do"* ]] && [ ! -e $CLAUDE_USAGE_CSV ]'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts"
+mkcl "You've hit your session limit - resets Jan 1 2099 7pm"; CL_CMD=$T/cl2 sh "$S" >/dev/null
+waitfor 'tm capture-pane -p -t work | grep -q "hit your"'
+out=$(CL_CMD=$T/cl2 sh "$S")
+check "18h live limit: row has the reset epoch" 'grep -Eq "^[0-9]+,100,,4[0-9]{9}$" $CLAUDE_USAGE_CSV'
 unset CLAUDE_USAGE_CSV
 
 # 17 (#107): the scope gets the soft memory cap, and systemd accepts it.
