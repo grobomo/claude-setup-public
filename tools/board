@@ -856,9 +856,14 @@ def qa_note(number, path):
     finally:
         if tmp:
             os.remove(tmp.name)
+    msg = (r.stderr or r.stdout).strip()
+    if r.returncode and "would hide the open question" in msg:
+        # #666: the open ask (ok|problem buttons) is still shown: valid status
+        qa_noted(number, time.time())
+        print(f"#{number}: open ask still shown; marked noted")
+        return
     if r.returncode:
-        die(f"#{number}: secretary say refused the note: "
-            f"{(r.stderr or r.stdout).strip()}", 2)
+        die(f"#{number}: secretary say refused the note: {msg}", 2)
     qa_noted(number, time.time())
     print(f"#{number}: status note posted and recorded")
 

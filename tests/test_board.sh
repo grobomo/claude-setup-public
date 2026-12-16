@@ -483,7 +483,7 @@ out=$($B add Queued "p0 sub" --label worker-ok --label p0-of-7 --label p0-of-x 2
 pn=$(printf '%s' "$out" | grep -o '#[0-9]*' | head -1 | tr -d '#')
 check "51p add --label p0-of-7: snapshot tagged {p0-of-7}, bad label not (#385)" '[ -n "$pn" ] && grep -qx "#$pn \[Queued\] p0 sub {worker-ok} {p0-of-7}" "$T/snap"'
 # #396: verify needs How-to-test steps; they go out via secretary say.
-printf '#!/bin/sh\necho "$*" > "%s/say.args"\ncat "$4" > "%s/say.body"\n[ -z "$FAKE_SAY_FAIL" ]\n' "$T" "$T" > "$T/secretary"; chmod +x "$T/secretary"
+printf '#!/bin/sh\necho "$*" > "%s/say.args"\ncat "$4" > "%s/say.body"\n[ -n "$FAKE_SAY_ERR" ] && echo "$FAKE_SAY_ERR" >&2\n[ -z "$FAKE_SAY_FAIL" ]\n' "$T" "$T" > "$T/secretary"; chmod +x "$T/secretary"
 export SECRETARY=$T/secretary
 $B move 91 Queued >/dev/null; : > "$BOARD_QA"
 out=$($B verify 91 2>&1); rc=$?
@@ -630,6 +630,11 @@ check "QN1 qa-note: say called with the file, card marked noted" '[ $rc -eq 0 ] 
 $B qa-noted 92 >/dev/null; sed -i '/^92\t/d' "$BOARD_QA.notes"
 out=$(FAKE_SAY_FAIL=1 $B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
 check "QN2 qa-note: say fails -> rc != 0, not marked (#491)" '[ $rc -ne 0 ] && [[ "$out" == *"refused"* ]] && ! grep -q "^92	" "$BOARD_QA.notes"'
+out=$(FAKE_SAY_FAIL=1 FAKE_SAY_ERR="refused: would hide the open question on #92 (its buttons); x" $B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
+check "QN4 qa-note: open ask refusal -> marked noted, rc 0 (#666)" '[ $rc -eq 0 ] && [[ "$out" == "#92: open ask still shown; marked noted" ]] && grep -q "^92	" "$BOARD_QA.notes"'
+sed -i '/^92\t/d' "$BOARD_QA.notes"
+out=$(FAKE_SAY_FAIL=1 FAKE_SAY_ERR="refused: something else" $B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
+check "QN5 qa-note: other refusal -> rc 1+, not marked (#666)" '[ $rc -ne 0 ] && ! grep -q "^92	" "$BOARD_QA.notes"'
 out=$($B qa-note 999 -F "$T/note.txt" 2>&1); rc=$?
 check "QN3 qa-note on a card not in watch: error, nothing said" '[ $rc -ne 0 ] && [[ "$out" == *"not in QA watch"* ]]'
 # #688: qa-note keeps an open ask marker (the secretary refuses to hide it)
