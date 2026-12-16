@@ -56,6 +56,25 @@ finish() {
   exit "$1"
 }
 
+# note_limit_from_pane (#795): if the work pane's last lines show Claude
+# Code's "You've hit your [weekly|session|5-hour] limit" message, append
+# "epoch,5h,weekly,reset" to the usage CSV with 100 in the named field
+# (weekly -> weekly; session, 5-hour or bare "limit" -> 5h; the scorer
+# treats both the same). Other limit messages (monthly spend, fast) do
+# not match. No tmux pane or no message: nothing happens.
+note_limit_from_pane() {
+  txt=$(tm capture-pane -p -t "$S" 2>/dev/null | grep . | tail -n 12) || return 0
+  msg=$(printf '%s\n' "$txt" | grep -iE "hit your (weekly |5-hour |session )?limit" | tail -n 1) || return 0
+  [ -n "$msg" ] || return 0
+  csv=${CLAUDE_USAGE_CSV:-$STATE/usage-limits.csv}
+  case "$msg" in
+    *[Ww]eekly*) kind=weekly; row="$(date +%s),,100," ;;
+    *) kind=5h; row="$(date +%s),100,," ;;
+  esac
+  echo "$row" >> "$csv" 2>/dev/null || return 0
+  log "limited: $kind"
+}
+
 command -v tmux >/dev/null 2>&1 || { log "ERROR tmux not installed"; exit 1; }
 command -v flock >/dev/null 2>&1 || { log "ERROR flock not installed"; exit 1; }
 
@@ -85,6 +104,10 @@ fi
 
 # Is a Claude running? Test the lock without keeping it.
 if ! flock -n "$LOCK" true; then
+  # A session blocked by the usage limit writes no statusline row, so the
+  # usage CSV has a gap (#795). The pane shows the limit message: log it.
+  # Never fails the wake check: any problem is skipped.
+  note_limit_from_pane || true
   log "ok: a Claude holds the lock; nothing to do"; finish 0
 fi
 

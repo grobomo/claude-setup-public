@@ -85,9 +85,18 @@ def limit_windows(rows, now):
     pts = []
     for r in rows:
         try:
-            t, h5, wk = int(r[0]), float(r[1]), float(r[2])
-        except (ValueError, IndexError):
+            t = int(r[0])
+            v = [float(x) if x.strip() else 0.0 for x in r[1:3]]
+        except ValueError:
             continue
+        if len(v) < 2:
+            continue
+        # One empty field is a skipped sample (#271), unless the other
+        # one shows a limit: the wake check logs "T,100,," while the
+        # session is blocked and writes no statusline rows (#795).
+        if any(not x.strip() for x in r[1:3]) and max(v) < 100:
+            continue
+        h5, wk = v
         try:
             rs = int(r[3])
         except (ValueError, IndexError):
