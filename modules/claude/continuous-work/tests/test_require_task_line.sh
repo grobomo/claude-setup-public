@@ -34,6 +34,16 @@ bash_ 2 'tools/doing "#5 x"; rm -rf /tmp/y'
 bash_ 2 'tools/board cards-json | python3 -c "x"'
 bash_ 0 'tools/secretary next 2>&1 | head -30'
 bash_ 2 'echo "tools/doing x"'
+# #718: quoted arg plus redirect
+bash_ 0 'cd ~/r; tools/doing "#700 x" 2>&1 | tail -1'
+bash_ 0 'tools/doing "#700 x" >/dev/null 2>&1'
+bash_ 0 'tools/doing "a; rm y"'
+bash_ 2 'cd x; rm -f y'
+bash_ 2 'tools/doing "x" 2>&1; rm -f y'
+bash_ 2 'tools/doing "x" > /etc/y'
+bash_ 2 'tools/doing "x" 2>&1 | rm y'
+bash_ 2 'tools/doing "$(rm y)" 2>&1'
+bash_ 2 'tools/doing "x" 2>&1 rm y'
 # empty task line (tools/doing "")
 echo '{"time":1,"task":""}' >"$T/status/mgr.task"
 run 2 Edit '{"file_path":"/x"}'
