@@ -1,6 +1,6 @@
 # 0083: pace the manager by the weekly usage limit: ok, lean, triage (#783)
 
-Status: proposed 2026-12-16 (claude2, card #783; manager accepts on merge). Built from the card's plan, agreed with the user. The card's decision comment could not be read from the worker account (read-card: not found), so the thresholds below are this record's proposal; the manager can change them on review.
+Status: proposed 2026-12-16 (claude2, card #783; manager accepts on merge). Built from the card's plan, agreed with the user. The thresholds come from the manager's decision on card #783 (comms repo), given in the PR #564 review.
 
 ## Context
 On 2026-12-15 the manager hit the weekly usage limit about 3 h before the weekly reset (RCA from #781). For 3 h no secretary items were handled, no PRs were reviewed, and a worker sat on a stuck PR. The usage alert at 90% (modules/claude/usage/report-claude-usage.py) told the user, but nothing changed the manager's behaviour: the Stop hook kept pushing "keep working through the board" and the daily reflection still ran two model stages.
@@ -16,18 +16,19 @@ Data already on the server: the status line appends `epoch,five_hour_pct,seven_d
 Option 3, read by one tool, `tools/usage-pace`, used by three places.
 - Modes:
   - triage: weekly >= 95%.
-  - lean: weekly > elapsed + 10 points (spending faster than the week passes). When the reset time is unknown: weekly >= 80%.
+  - lean: (weekly >= 80% and pace > 5) or weekly >= 90%, where pace = weekly% - elapsed% (points ahead of the week). When the reset time is unknown (no pace): weekly >= 90%.
   - ok: otherwise.
 - Fail open: missing file, no usable row, or newest row older than 2 h -> ok (with "missing" / "stale"). A broken data path must never slow the manager down; the alert still covers the user.
 - Effects:
   - Start hook (show-session-facts.sh): one line "Usage pace: MODE (weekly N%, week M% gone)" and the mode's rule in one sentence.
   - Stop hook (keep-working-on-stop.py), triage: still blocks for secretary items, new worker FLAGs and worker PRs to review (merges); then allows the stop. No board lint, self-review, Queued cards or "keep working" push. Lean: unchanged (the start-hook rule guides it).
+  - Lean, what the manager drops: no subagents, no research, no reflection model run. Reviews stay (merges and worker PRs are never paced out).
   - Daily reflection: lean or triage -> skip the whole run, print why. The post step treats a missing day folder as "nothing to post" (exit 0), which also fixes the STOP-ALL day.
-- Thresholds are env vars (`PACE_TRIAGE`, `PACE_AHEAD`, `PACE_LEAN`, `PACE_STALE_MIN`) so they can be tuned without a code change.
+- Thresholds are env vars (`PACE_TRIAGE` 95, `PACE_LEAN_MIN` 80, `PACE_LEAN_AHEAD` 5, `PACE_LEAN_MAX` 90, `PACE_STALE_MIN` 120) so they can be tuned without a code change.
 
 ## Why
 - Triage keeps exactly the work only the manager can do (user items, merges, flags) alive until the reset, instead of spending the last 5% on a deep review and then going dark for hours.
-- The pace rule warns early in a heavy week, when changing course is still cheap.
+- Lean needs both a high total (>= 80%) and spending ahead of the week (pace > 5), so a heavy Monday alone does not slow the manager; from 90% it is lean regardless, leaving a margin before the 95% triage.
 - One tool, one output line: the hooks stay small and the rule is tested in one place.
 
 ## Not done (later cards)

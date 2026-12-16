@@ -516,6 +516,9 @@ check "25h #783 facts: triage line and its rule" '[[ "$o" == *"Usage pace: triag
 printf '#!/bin/sh\necho "ok weekly=? elapsed=? missing"\n' > "$T/pace-mis"; chmod +x "$T/pace-mis"
 o=$(PROJECT_DIR=$T/p PACE_CMD=$T/pace-mis sh "$HERE/show-session-facts.sh")
 check "25i #783 facts: no data -> ok, said so" '[[ "$o" == *"Usage pace: ok (weekly ?, week ? gone, no data)"* && "$o" == *"Rule: normal work."* ]]'
+printf '#!/bin/sh\necho "lean weekly=86%% elapsed=80%%"\n' > "$T/pace-lean"; chmod +x "$T/pace-lean"
+o=$(PROJECT_DIR=$T/p PACE_CMD=$T/pace-lean sh "$HERE/show-session-facts.sh")
+check "25k #783 facts: lean rule (no subagents/research; reviews stay)" '[[ "$o" == *"Usage pace: lean (weekly 86%, week 80% gone)"* && "$o" == *"no subagents, no research"* && "$o" == *"reviews stay"* ]]'
 o=$(PROJECT_DIR=$T/p PACE_CMD='' sh "$HERE/show-session-facts.sh")
 check "25j #783 facts: PACE_CMD empty -> no pace line" '[[ "$o" != *"Usage pace"* ]]'
 

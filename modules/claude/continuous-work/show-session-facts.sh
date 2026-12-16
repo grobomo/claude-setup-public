@@ -22,7 +22,7 @@ if [ -n "$PC" ] && pl=$(timeout 5 "$PC" 2>/dev/null) && [ -n "$pl" ]; then
   echo "- Usage pace: ${pl%% *} (weekly $wk, week $el gone$ex)"
   case "${pl%% *}" in
     triage) echo "  Rule: secretary items, merges and FLAGs only; no deep reviews, reflections or own cards; stop when those are empty." ;;
-    lean) echo "  Rule: spending faster than the week passes: give heavy work to workers, keep reviews short, skip optional runs." ;;
+    lean) echo "  Rule: near the weekly limit: no subagents, no research, no optional model runs; reviews stay, give heavy work to workers." ;;
     *) echo "  Rule: normal work." ;;
   esac
 fi

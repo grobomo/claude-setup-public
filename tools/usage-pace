@@ -9,9 +9,10 @@ modules/claude/usage/show-claude-statusline.py):
 elapsed = share of the 7-day window gone (from the reset epoch).
 Modes (decision wiki/decisions/0083-weekly-usage-pacing.md):
   triage  weekly >= PACE_TRIAGE (95): secretary items and merges only.
-  lean    weekly > elapsed + PACE_AHEAD (10): spending faster than the
-          week passes; no optional model runs (reflections).
-          Reset time unknown: weekly >= PACE_LEAN (80) instead.
+  lean    (weekly >= PACE_LEAN_MIN (80) and pace > PACE_LEAN_AHEAD (5))
+          or weekly >= PACE_LEAN_MAX (90); pace = weekly% - elapsed%.
+          Reset time unknown: weekly >= PACE_LEAN_MAX only.
+          No subagents, research or reflection model run; reviews stay.
   ok      otherwise, and whenever the data is missing or stale
           (newest row older than PACE_STALE_MIN, 120): fail open, never
           slow the manager down on no evidence.
@@ -71,8 +72,9 @@ def pace(now):
         return f"ok {tail} stale"
     if wk >= num("PACE_TRIAGE", "95"):
         mode = "triage"
-    elif (wk > el + num("PACE_AHEAD", "10")) if el is not None \
-            else wk >= num("PACE_LEAN", "80"):
+    elif wk >= num("PACE_LEAN_MAX", "90") or (
+            el is not None and wk >= num("PACE_LEAN_MIN", "80")
+            and wk - el > num("PACE_LEAN_AHEAD", "5")):
         mode = "lean"
     else:
         mode = "ok"
