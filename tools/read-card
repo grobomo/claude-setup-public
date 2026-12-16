@@ -38,7 +38,13 @@ def gh_json(path):
     r = subprocess.run([GH, "api", "--paginate", "--slurp", path],
                        capture_output=True, text=True)
     if r.returncode:
-        sys.exit("read-card: gh failed: " + r.stderr.strip()[:200])
+        err = r.stderr.strip()[:200]
+        if "404" in err or "Not Found" in err:
+            # #713: a worker token cannot see the private board repo;
+            # REPO is set, the token is the limit (no secret is added).
+            err += (" (this account's token cannot read the board repo;"
+                    " the card text and plan in your prompt are all there is)")
+        sys.exit("read-card: gh failed: " + err)
     pages = json.loads(r.stdout or "[]")
     # --slurp wraps pages in a list; a single object stays one page
     out = []
