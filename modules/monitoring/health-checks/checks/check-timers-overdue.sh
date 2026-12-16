@@ -27,6 +27,20 @@ def cal(c):
     c = c.strip()
     fixed = {"minutely": 60, "hourly": 3600, "daily": 86400, "weekly": 604800}
     if c in fixed: return fixed[c]
+    w = r"(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*"
+    m = re.fullmatch(r"(%s(?:(?:,|\.\.)%s)*) +(?:\*-\*-\* )?(\d+:\d+(?::\d+)?(?: [A-Za-z_/]+)?)" % (w, w), c, re.I)
+    if m:                                 # weekday list + time (#748)
+        D = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+        sel = set()
+        for part in m.group(1).lower().split(","):
+            ends = [D.index(x[:3]) for x in part.split("..")]
+            i = ends[0]
+            sel.add(i)
+            while len(ends) > 1 and i != ends[1]:    # Sat..Mon wraps
+                i = (i + 1) % 7
+                sel.add(i)
+        s = sorted(sel)                       # largest circular gap
+        return max((b - a) % 7 or 7 for a, b in zip(s, s[1:] + s[:1])) * 86400
     c = re.sub(r"^\*-\*-\* ", "", c)
     if re.fullmatch(r"\*:\*(:\*|:00)?", c): return 60
     m = re.fullmatch(r"\*:0*(\d+)/(\d+)(:\d+)?", c)       # every N min
