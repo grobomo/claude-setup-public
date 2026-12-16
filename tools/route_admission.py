@@ -6,7 +6,8 @@ the static count.
 admit(meminfo, psi, oom_deltas, workers, now, cfg) -> (allow, reason)
 is pure: no file, clock or environment access, so tests feed it
 numbers. It allows ONE more start only if all hold:
-  1. count: running < min(cap, queued worker-ok cards), floor 1
+  1. count: a worker-ok card is queued (else "no work") and running < cap
+     (queued excludes running cards, so it is not compared to running, #808)
   2. learned ceiling: after an OOM, running-1 for 30 min, then +1 per
      quiet hour (learn() keeps the state)
   3. settle: SETTLE_S since the last start
@@ -88,7 +89,9 @@ def admit(meminfo, psi, oom_deltas, workers, now, cfg):
     if meminfo is None or psi is None:
         why = "meminfo" if meminfo is None else "psi"
         return running < static, f"failsafe: no {why}, static {static}, running {running}"
-    limit = max(1, min(g("cap", static), g("queued", 0)))
+    limit = g("cap", static)
+    if g("queued", 0) <= 0:
+        return False, "no work: no queued worker-ok card"
     if running >= limit:
         return False, f"count: running {running} >= {limit}"
     learned = learn(g("learned"), oom_deltas, running, now)

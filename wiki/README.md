@@ -46,6 +46,7 @@ How the setup works today, in five points:
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
+- [Lesson 808: do not compare a count to a count of a different population](lessons/808-count-vs-other-population.md)
 - [Router asks for another worker account (#662)](howto/propose-add-worker.md)
 - [UX check inventory (checks run on the live app by tools/snap-live-app, #647)](ux-check-inventory.md)
 - [Add a worker to the board Agent field (#665)](howto/add-agent-option.md)
