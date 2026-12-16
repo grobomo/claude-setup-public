@@ -72,7 +72,7 @@ reset; : >"$STATE_DIR/STOP-ALL"; run
 chk "A6 STOP-ALL: quiet" '[ -z "$OUT" ]'
 reset; hb limits
 sql "INSERT INTO routes VALUES(9,'claude2',$T0,0,'review','17',0,0)" \
-    "INSERT INTO fixes VALUES('17',9,2,0,0,'')"
+    "INSERT INTO fixes VALUES('17',9,2,1,0,'')"
 run; NOW=$((T0+3600)); hb limits; run
 chk "A7 limits: quiet, even a stuck PR" '[ -z "$OUT" ]'
 
@@ -133,7 +133,10 @@ sql "INSERT INTO routes VALUES(9,'claude2',$T0,0,'review','17',0,0)" \
 run; NOW=$((T0+900)); hb busy; run
 chk "P1 one fix run: quiet" '[ -z "$OUT" ]'
 sql "UPDATE fixes SET n=2"; run; NOW=$((T0+1800)); hb busy; run
-chk "P2 two fix runs, 15 min: STUCK PR" 'has "claude2 STUCK PR: #9 17"'
+chk "P2a two fix runs, PR fixed since (noted=0): quiet (#684)" '[ -z "$OUT" ]'
+sql "UPDATE fixes SET noted=1"; run; NOW=$((T0+2700)); hb busy; run
+chk "P2 two fix runs noted, 15 min: STUCK PR" 'has "claude2 STUCK PR: #9 17"'
+chk "P3 text says still needs a fix, not failing (#684)" 'has "still needs a fix after 2 fix runs" && ! has "failing"'
 
 echo "== running rows: crashed, hung, long"
 reset; hb busy; mkproc 42 777; step $T0
@@ -202,11 +205,11 @@ export ROUTE_OUT=$T/out; mkdir -p "$ROUTE_OUT"
 reset; rm -f "$ROUTE_OUT"/*; hb busy
 sql "INSERT INTO routes VALUES(3,'claude2',$T0,0,'review','13',0,0)" \
     "INSERT INTO routes VALUES(9,'claude2',$T0,0,'review','19',0,0)" \
-    "INSERT INTO fixes VALUES('13',3,2,0,0,'')" "INSERT INTO fixes VALUES('19',9,2,0,0,'')"
+    "INSERT INTO fixes VALUES('13',3,2,1,0,'')" "INSERT INTO fixes VALUES('19',9,2,1,0,'')"
 run; NOW=$((T0+900)); hb busy; run show
 chk "S1 no hint file: card order, no tag" '[ "$(head -1 <<<"$OUT" | grep -c "#3 ")" = 1 ] && ! has "grade first"'
 echo "sensitive: sudo" >"$ROUTE_OUT/9.hint"; run show
-chk "S2 hint file: #9 listed first and tagged" '[ "$(head -1 <<<"$OUT" | grep -c "#9 ")" = 1 ] && has "#9 19 still failing after 2 fix runs [sensitive: grade first]"'
+chk "S2 hint file: #9 listed first and tagged" '[ "$(head -1 <<<"$OUT" | grep -c "#9 ")" = 1 ] && has "#9 19 still needs a fix after 2 fix runs [sensitive: grade first]"'
 chk "S3 the other PR is not tagged" '[ "$(grep -c "grade first" <<<"$OUT")" = 1 ]'
 
 echo "== worker list from the router roster (#484)"
