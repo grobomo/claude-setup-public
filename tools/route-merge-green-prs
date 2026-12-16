@@ -29,7 +29,7 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
 #690: when the gate said needs-main-review or the auto-review was
 refused, and the newest comment newer than the head commit starts
 "Manager: OK" (no formal review with it), the router never merges the
-PR: one secretary alert per head says to hand-merge. Also one alert
+PR: one secretary alert per head says to run tools/approve-pr N. Also one alert
 per change of the set "open PR that a Queued card waits for"
 ("after #N (PR M)" in the card body).
 One plain-language line per PR on stdout (the wake script appends
