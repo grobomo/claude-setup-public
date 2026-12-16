@@ -3,7 +3,7 @@
 # secretary; the REAL guard check, checker and CODEOWNERS are copied
 # into a temp tree. PR 1: protected, OK, body has steps -> merge +
 # verify --test. PR 2: protected, no OK -> no merge. PR 3: protected,
-# OK, title "(part of #50)" -> merge, no verify. PR 4: clean PR, no
+# OK, title "(part of #50)" -> merge, verify 10 + note on 50. PR 4: clean PR, no
 # steps -> merge + verify --no-test. PR 5: OK, merge fails -> rc 2.
 # PR 6: OK, then a send-back -> no merge. PR 7: OK, closed -> no merge.
 # shellcheck disable=SC2016
@@ -81,7 +81,7 @@ lacks "no merge without OK" gh.log "pr merge"
 lacks "no verify without OK" board.log "verify"
 t "part of" 0 3
 has "part-of merged" gh.log "pr merge 3"
-lacks "part-of: no verify" board.log "verify"
+has "part-of: leading card verified" board.log "verify 10"
 has "part-of: note on parent card 50" sec.log "say --no-ask #50"
 t "clean PR, no steps" 0 4
 has "no steps -> --no-test" board.log "verify 10 --no-test"

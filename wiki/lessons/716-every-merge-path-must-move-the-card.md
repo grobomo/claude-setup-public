@@ -1,4 +1,4 @@
-# 716: every merge path must move the card
+# Lesson: 716: every merge path must move the card
 
 Two ways to merge existed: the router (merges, then `board verify`) and a hand `gh pr merge` (merges only). Cards of hand-merged PRs stayed Queued and a worker was about to redo them.
 
