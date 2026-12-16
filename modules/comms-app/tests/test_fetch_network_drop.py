@@ -30,7 +30,7 @@ check("netfail shows the retry hint", "cretry()" in body)
 i = src.index("function load(fresh)")
 ld = src[i:src.index("// #133", i)]
 check("load() list: .catch(netfail) directly after the fetch chain, before show()",
-      "return r.json()}).catch(netfail).then(function(d){if(!d)return;" in ld
+      "return r.json()}).catch(netfail).then(function(d){if(!Array.isArray(d))return;" in ld
       and ld.index(".catch(netfail)") < ld.index("show(d)")
       and ld.count(".catch(") == 1)
 check("load() show()/drop() errors are not caught after the then",
@@ -40,7 +40,8 @@ lb = lb[:lb.index("})}", lb.index("L.length<2")) + 3]
 check("api/labels: TypeError-only catch right after r.json(), before the then",
       'return r.json()}).catch(function(e){if(!(e instanceof TypeError))throw e}).then(function(L){' in lb
       and "if(!L)return;" in lb and lb.count(".catch(") == 1)
-check("load() checks r.ok (HTTP error is reported)", 'if(!r.ok)throw new Error("list HTTP "' in ld)
+check("load() answers a non-ok reply quietly (no throw; 5xx retries)",
+      'if(!r.ok){if(r.status>=500){LRF=1;cretry()}return null}' in ld and "list HTTP" not in ld)
 j = src.index("function cstat()")
 cs = src[j:src.index("function cfold", j)]
 check("cstat failure uses the same cretry hint", cs.count("cretry()})}") == 1)

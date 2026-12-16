@@ -3615,8 +3615,12 @@ function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "
 // fetch); fresh data that differs is drawn (same data: no redraw,
 // as live()), then drop(t) again: rows carry on mid-fall and lines
 // filled in since (usage, status) join the fall.
-function load(fresh){usage();approve();var c=localStorage.getItem("list"),t=performance.now();if(c&&(!fresh||!$("list").children.length))show(JSON.parse(c));if(fresh)drop(t);
- fetch(lq(fresh)).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);return r.json()}).catch(netfail).then(function(d){if(!d)return;if(LRF){LRF=0;var h=$("cstat").querySelector(".retry");if(h)h.remove()}var j=JSON.stringify(d);
+// #796: the cached list is only ever an array; anything else is dropped.
+// A non-ok list reply (401 login, 5xx) is a server state, not a page bug: keep rows and
+// cache, no throw (client-errors would POST it). 5xx retries like a network drop.
+function cl(){var c=localStorage.getItem("list");if(c===null)return null;try{if(Array.isArray(JSON.parse(c)))return c}catch(e){}localStorage.removeItem("list");return null}
+function load(fresh){usage();approve();var c=cl(),t=performance.now();if(c&&(!fresh||!$("list").children.length))show(JSON.parse(c));if(fresh)drop(t);
+ fetch(lq(fresh)).then(function(r){if(!r.ok){if(r.status>=500){LRF=1;cretry()}return null}return r.json()}).catch(netfail).then(function(d){if(!Array.isArray(d))return;if(LRF){LRF=0;var h=$("cstat").querySelector(".retry");if(h)h.remove()}var j=JSON.stringify(d);
  localStorage.setItem("list",j);if(!fresh||j!=c)show(d);if(fresh)drop(t)})}
 // #133: fresh list drops in from above, bottom card first.
 // Only what is on screen falls; rows off screen stay put. v2: the
@@ -3638,12 +3642,12 @@ function drop(t){var k=function(i){return [].slice.call($(i).children)},A=[$("us
 // when done: a row shown again by search would replay it.
 document.addEventListener("animationend",function(e){if(/^drop/.test(e.animationName))e.target.classList.remove("drop")});
 // #127: opening (or leaving) an issue marks Claude's newest comment seen
-function seen(n){(JSON.parse(localStorage.getItem("list")||"[]")).forEach(function(i){if(i.n==n)localStorage.setItem("seen"+n,String(i.lc))})}
+function seen(n){(JSON.parse(cl()||"[]")).forEach(function(i){if(i.n==n)localStorage.setItem("seen"+n,String(i.lc))})}
 // #218: a card answered here leaves "Needs decision/approval" at once; the board
 // catches up in 2-4 s (mark_answered). Held 15 s, then server wins.
 var ANS={},ORD={Now:0,"Waiting on user":1,"Pending approval":2,Queued:3,Verify:4,Parked:5,Done:6};
 function ansfix(d){var t=Date.now(),r=d.slice();d.forEach(function(i){if(!i.grp||!ANS[i.n]||t-ANS[i.n]>15000)return;var c=Object.assign({},i,{grp:"",status:i.status=="Waiting on user"?"Queued":i.status}),o=c.status in ORD?ORD[c.status]:9;r.splice(r.indexOf(i),1);var k=r.findIndex(function(j){return !j.grp&&(j.status in ORD?ORD[j.status]:9)>=o});r.splice(k<0?r.length:k,0,c)});return r}
-function answered(n){ANS[n]=Date.now();var c=localStorage.getItem("list");if(c)show(JSON.parse(c))}
+function answered(n){ANS[n]=Date.now();var c=cl();if(c)show(JSON.parse(c))}
 // #228: tap a group header to fold its cards; folded names are kept
 // in localStorage, and filter() (run after every render) applies them.
 function grp(h){var li=el("li","grp"),b=el("button","gb");li.dataset.g=h;b.type="button";b.setAttribute("aria-expanded","true");
@@ -3652,7 +3656,7 @@ function grp(h){var li=el("li","grp"),b=el("button","gb");li.dataset.g=h;b.type=
 function folds(){try{var F=JSON.parse(localStorage.getItem("fold")||"[]");return Array.isArray(F)?F:[]}catch(e){return []}}
 // sets header g: hidden when nothing matches, count, fold marker
 function ghd(g,n,f){g.hidden=!n;g.querySelector(".gc").textContent="("+n+")";g.firstChild.setAttribute("aria-expanded",f?"false":"true");if(f)g.dataset.f="1";else delete g.dataset.f}
-function show(d){d=ansfix(d);NOWR=d;p0ui();
+function show(d){if(!Array.isArray(d))return;d=ansfix(d);NOWR=d;p0ui();
  // #127 (2026-12-10): red = any unread Claude comment, any column.
  // First load of this rule: cards outside the Needs groups count as read.
  if(!localStorage.getItem("seen2")){d.forEach(function(i){if(!i.grp&&i.lc)localStorage.setItem("seen"+i.n,String(i.lc))});localStorage.setItem("seen2","1")}
@@ -3763,7 +3767,7 @@ var SHOW=5,MORE=0,LOADING=false,KEEPB=null;
 // old place (bottom). unreadAt: index in cs (oldest first), -1 none,
 // -2 marker not loaded yet (load earlier messages first).
 var UNR=null,PIN=null;
-function unr(n){var m=localStorage.getItem("seen"+n),r=null;(JSON.parse(localStorage.getItem("list")||"[]")).forEach(function(i){if(i.n==n&&i.lc&&m!=String(i.lc))r=m||""});return r}
+function unr(n){var m=localStorage.getItem("seen"+n),r=null;(JSON.parse(cl()||"[]")).forEach(function(i){if(i.n==n&&i.lc&&m!=String(i.lc))r=m||""});return r}
 function unreadAt(cs,mark,more){var k=-1,i;for(i=0;i<cs.length;i++)if(String(cs[i].id)===mark)k=i;
  if(k<0&&more>0)return -2;for(i=k+1;i<cs.length;i++)if(cs[i].who=="claude")return i;return -1}
 // Top of PIN just under the sticky header; again when a picture above
@@ -3813,8 +3817,8 @@ var LASTJ="";
 var ACT=Date.now();["pointerdown","keydown","scroll"].forEach(function(e){document.addEventListener(e,function(){ACT=Date.now()},{capture:true,passive:true})});
 function active(){if(document.hidden||Date.now()-ACT>300000)return;fetch("api/active",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})}
 function live(){if(document.hidden)return;active();usage();approve();
-fetch(lq()).then(function(r){return r.json()}).then(function(d){var j=JSON.stringify(d);
- if(j!=localStorage.getItem("list")){localStorage.setItem("list",j);show(d)}}).catch(function(){});liveIssue()}
+fetch(lq()).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);return r.json()}).then(function(d){if(!Array.isArray(d))return;var j=JSON.stringify(d);
+ if(j!=cl()){localStorage.setItem("list",j);show(d)}}).catch(function(){});liveIssue()}
 function liveIssue(){if(document.hidden)return;
  var n=cur,B=$("box");if($("modal").hidden||!n||LOADING||$("comments").querySelector(".menu"))return;
  fetch("api/issue/"+n+(SHOW>5?"?show="+SHOW:"")).then(function(r){return r.json()}).then(function(d){
