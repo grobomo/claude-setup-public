@@ -5,7 +5,8 @@ Safari rejects fetch() with TypeError "Load failed" on a network
 drop. The list load must swallow only that, show the retry hint,
 and rethrow anything else (HTTP error, bad JSON) so client-errors
 still logs it. No node/browser here, so the page JS is checked as
-text; the same drop-then-recover run belongs in the CI browser job.
+text here; the real drop-then-recover run is network_drop() in
+take-screenshots.py (CI Playwright job).
 Run: python3 -I test_fetch_network_drop.py
 Prints PASS/FAIL lines and "failed N"; exit 1 on any failure.
 """
@@ -28,7 +29,17 @@ check("netfail rethrows non-TypeError", "if(!(e instanceof TypeError))throw e" i
 check("netfail shows the retry hint", "cretry()" in body)
 i = src.index("function load(fresh)")
 ld = src[i:src.index("// #133", i)]
-check("load() list fetch ends in catch(netfail)", ld.rstrip().endswith(".catch(netfail)}"))
+check("load() list: .catch(netfail) directly after the fetch chain, before show()",
+      "return r.json()}).catch(netfail).then(function(d){if(!d)return;" in ld
+      and ld.index(".catch(netfail)") < ld.index("show(d)")
+      and ld.count(".catch(") == 1)
+check("load() show()/drop() errors are not caught after the then",
+      not ld.rstrip().endswith(".catch(netfail)}"))
+lb = src[src.index('fetch("api/labels")'):]
+lb = lb[:lb.index("})}", lb.index("L.length<2")) + 3]
+check("api/labels: TypeError-only catch right after r.json(), before the then",
+      'return r.json()}).catch(function(e){if(!(e instanceof TypeError))throw e}).then(function(L){' in lb
+      and "if(!L)return;" in lb and lb.count(".catch(") == 1)
 check("load() checks r.ok (HTTP error is reported)", 'if(!r.ok)throw new Error("list HTTP "' in ld)
 j = src.index("function cstat()")
 cs = src[j:src.index("function cfold", j)]

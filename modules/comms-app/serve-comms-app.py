@@ -3509,7 +3509,9 @@ function cretry(){var S=$("cstat");CSK="";if(!S.querySelector(".retry")){var rc=
 // #679: fetch() rejects with a TypeError only when the network fails
 // (Safari: "Load failed"). Swallow that, keep what is drawn, show the
 // retry hint; the 5 s live() refresh is the retry. Anything else (HTTP
-// error, bad JSON) is rethrown so client-errors still sees it.
+// error, bad JSON) is rethrown so client-errors still sees it. The
+// catch sits right after the fetch, so a TypeError thrown later by
+// show() or drop() (a code bug) is not swallowed.
 function netfail(e){if(!(e instanceof TypeError))throw e;cretry()}
 function cfold(){var S=$("cstat");if(!document.querySelector(".cb"))return;$("nowl").classList.toggle("open",S.classList.toggle("open"));S.setAttribute("aria-expanded",S.classList.contains("open"))}
 $("nowl").addEventListener("click",function(e){if(e.target.closest&&e.target.closest(".cb"))cfold()});
@@ -3531,8 +3533,8 @@ function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "
 // as live()), then drop(t) again: rows carry on mid-fall and lines
 // filled in since (usage, status) join the fall.
 function load(fresh){usage();approve();var c=localStorage.getItem("list"),t=performance.now();if(c&&(!fresh||!$("list").children.length))show(JSON.parse(c));if(fresh)drop(t);
- fetch(lq(fresh)).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);return r.json()}).then(function(d){var j=JSON.stringify(d);
- localStorage.setItem("list",j);if(!fresh||j!=c)show(d);if(fresh)drop(t)}).catch(netfail)}
+ fetch(lq(fresh)).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);return r.json()}).catch(netfail).then(function(d){if(!d)return;var j=JSON.stringify(d);
+ localStorage.setItem("list",j);if(!fresh||j!=c)show(d);if(fresh)drop(t)})}
 // #133: fresh list drops in from above, bottom card first.
 // Only what is on screen falls; rows off screen stay put. v2: the
 // user saw all 20-30 cards slide by "like scrolling". v5 (#196):
@@ -4047,9 +4049,9 @@ function open(m){mode=m;menu.hidden=true;g("nmsg").textContent="";
  PG=m=="close"?pgsnap():null;g("npagel").hidden=!PG;if(PG)g("npagen").textContent=PG.where;
  if(nm.hidden){Y=scrollY;B.style.top=-Y+"px";B.classList.add("lock");nm.hidden=false}
  g("ntitle").focus();// #92: in the tap itself, or iOS shows no keyboard
- fetch("api/labels").then(function(r){return r.json()}).then(function(L){
- var S=g("nproj");S.textContent="";L.forEach(function(l){S.appendChild(mk("option","",l))});
- g("nprojl").hidden=L.length<2}).catch(function(e){if(!(e instanceof TypeError))throw e})}// #679: network drop is not an error
+ fetch("api/labels").then(function(r){return r.json()}).catch(function(e){if(!(e instanceof TypeError))throw e}).then(function(L){
+ if(!L)return;var S=g("nproj");S.textContent="";L.forEach(function(l){S.appendChild(mk("option","",l))});
+ g("nprojl").hidden=L.length<2})}// #679: network drop (TypeError) is not an error
 // #143: pictures (up to 5) on the new issue, shrunk like #120
 // #143: each picture uploads when attached (d, name, err, p)
 var PG=null;function pgsnap(){var t=(B.innerText||"").replace(/\n\s*\n+/g,"\n").trim();// live: hidden parts left out
