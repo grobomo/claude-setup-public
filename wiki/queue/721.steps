@@ -1,7 +1,0 @@
-# Disk: measure, cap log growth (part of #719)
-# Installs two fixed root-owned scripts (pinned sha256). Measure is read-only: output /var/log/claude-disk/measure.txt, group claude may read. Log rotation: sudo.log and secure get size 200M, rotate 7, gzip; logrotate hourly; /tmp and /var/tmp age 10d. Undo: claude-setup-log-rotation rollback (rotated .gz stay). Plan: wiki/plans/disk-under-70.md
-gsu-file modules/system/maintenance/measure-disk.sh /usr/local/sbin/claude-measure-disk 231420bda940618e3478995f4356eee5712ec3bf73c7b470f672987c9a43162c
-gsu-file modules/system/maintenance/setup-log-rotation.sh /usr/local/sbin/claude-setup-log-rotation daf7764993504e48fc75869a90952958f719940572471ca424ba9fe515210f17
-/usr/local/sbin/claude-measure-disk claude
-/usr/local/sbin/claude-setup-log-rotation apply
-/usr/local/sbin/claude-setup-log-rotation check
