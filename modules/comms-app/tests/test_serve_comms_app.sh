@@ -171,6 +171,7 @@ check "TS4 default follows phone text size, touch Safari only (#182)" 'C=$(curl 
 TK="$(dirname "$0")/check-app-css-tokens.py"; TA="$(dirname "$0")/app-css-raw-values-allowed.txt"
 curl -s $U/app.css > "$T/app.css"
 check "TK1 app.css: no raw value outside tokens and allow-list (#217)" 'out=$(python3 -I "$TK" "$TA" < "$T/app.css")'
+check "AF1 approve bar floats on the list page, empty takes no space, max 30% tall (#844)" 'C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$C" == *"#approve:empty{display:none}body.list #approve{position:fixed;"*"bottom:calc(.5em + env(safe-area-inset-bottom));"*"max-height:30vh;"*"overflow-y:auto"* && "$C" == *"body.list.hasap{padding-bottom:calc(1em + env(safe-area-inset-bottom) + var(--ah,0px))}"* && "$C" == *"body.list.hasap #totop{bottom:calc(1.5em + .5in + var(--ah,0px))}"* && "$C" == *"body.hasap #utoast,body.hasap #ftoast{bottom:calc(1em + var(--ah,0px))}"* && "$J" == *"A.appendChild(b)});apbar()"* ]]'
 check "TK2 mutant: new raw hex color fails (#217)" '{ cat "$T/app.css"; echo "a{color:#123456}"; } | python3 -I "$TK" "$TA" | grep -q "raw value, use a token: hex:#123456"'
 check "TK3 mutant: font size outside the list fails (#217)" '{ cat "$T/app.css"; echo "a{font-size:.95em}"; } | python3 -I "$TK" "$TA" | grep -q "font-size:.95em"'
 check "TK4 mutant: radius outside the list fails (#217)" '{ cat "$T/app.css"; echo "a{border-radius:.45em}"; } | python3 -I "$TK" "$TA" | grep -q "border-radius:.45em"'

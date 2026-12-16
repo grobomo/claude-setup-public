@@ -1220,6 +1220,34 @@ def shots(page, mode):
     snap("4e-ubar-sticky"); page.evaluate("scrollTo(0,0)")
     if u != [True, True, True, "sticky"]:
         fail("#641 icon row not sticky under the search bar: %r" % u)
+    # #844: waiting deploys float at the bottom: reachable while
+    # scrolled, last row and #totop not covered, tall bar capped at 30%
+    for n in (1, 3):
+        runs = [{"name": "deploy %d" % i, "url": "https://example.test/run/%d" % i}
+                for i in range(n)]
+        page.route("**/api/approvals", lambda r, runs=runs: r.fulfill(json=runs))
+        page.evaluate("approve()"); page.wait_for_timeout(400)
+        page.evaluate("scrollTo(0,document.body.scrollHeight)"); page.wait_for_timeout(300)
+        a = page.evaluate("""(() => {var A=document.querySelector('#approve').getBoundingClientRect(),
+          bs=[...document.querySelectorAll('#approve button')].map(b=>b.getBoundingClientRect().height),
+          L=document.querySelector('#list').lastElementChild,
+          t=document.querySelector('#totop').getBoundingClientRect(),
+          tv=!document.querySelector('#totop').hidden;
+          return [getComputedStyle(document.querySelector('#approve')).position,
+            Math.abs(A.bottom - innerHeight) < 40 && A.top > 0,
+            Math.min(...bs) >= 44, A.height <= innerHeight * .3 + 1,
+            L ? L.getBoundingClientRect().bottom <= A.top + 1 : true,
+            !tv || t.bottom <= A.top + 1 || t.top >= A.bottom]})()""")
+        snap("4f-approve-float-%d" % n)
+        if a != ["fixed", True, True, True, True, True]:
+            fail("#844 approve bar with %d run(s): %r" % (n, a))
+        page.unroute("**/api/approvals")
+    page.route("**/api/approvals", lambda r: r.fulfill(json=[]))
+    page.evaluate("approve()"); page.wait_for_timeout(300)
+    if page.evaluate("document.querySelector('#approve').offsetHeight") != 0 or \
+       page.evaluate("document.body.classList.contains('hasap')"):
+        fail("#844 empty approve bar must take no space")
+    page.evaluate("scrollTo(0,0)")
     seen = []
     page.once("dialog", lambda d: (seen.append(d.message), d.dismiss()))
     page.click("#stopbar button"); page.wait_for_timeout(300)
