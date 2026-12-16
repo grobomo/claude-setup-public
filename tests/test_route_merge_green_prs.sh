@@ -48,6 +48,9 @@ export GH_LIMIT_DIR=$T/gl
 # the card repo (board.env REPO) differs from the PR repo (PR_REPO above)
 printf 'REPO=o/cards\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env
 export SECRETARY=$T/bin/secretary BOARD=$T/bin/board
+printf '#!/bin/sh\necho "$*" >>"%s/acc.log"\necho "accept: wiki/decisions/0099-x.md: accepted on merge of PR $1"\n' "$T" >"$T/bin/accept"
+chmod +x "$T/bin/accept"
+export ACCEPT_CMD=$T/bin/accept
 SW=$T/tools/route-merge-green-prs
 
 # pr LIST_EXTRA: one open PR 12 on claude3/324-x, head $HD
@@ -76,6 +79,7 @@ t "green: squash, head pinned" 'grep -qx "pr merge 12 -R o/p --squash --match-he
 t "green, no body: still verify, --no-test" 'grep -q "^verify 324 --no-test " "$T/board.log"'
 t "green, no body: secretary alert queued" 'grep -q "^add-local alert #324 merged, needs test steps " "$T/say.log"'
 t "green: plain log line" 'grep -q "merge-sweep: PR 12 (#324, claude3): all gates passed, merged" <<<"$out"'
+t "#765 green: decisions accept step ran for PR 12" 'grep -qx "12 -R o/p" "$T/acc.log" && grep -q "PR 12 (#324, claude3): accept: wiki/decisions/0099-x.md: accepted" <<<"$out"'
 t "green: no review run, no comment" '[ ! -e "$T/review.ran" ] && ! grep -q "^say " "$T/say.log"'
 
 # #451: PR body with a How to test section -> board verify --test
@@ -248,7 +252,9 @@ t "manager PR + .ok: merged, head pinned" '[ $rc = 0 ] && grep -qx "pr merge 12 
 t "manager PR: no review run, no comment" '[ ! -e "$T/review.ran" ] && ! grep -q "^say " "$T/say.log" 2>/dev/null'
 t "manager PR: card 507 verified" 'grep -q "^verify 507 --no-test " "$T/board.log"'
 t "manager PR: plain log line" 'grep -q "PR 12 (manager): manager OK, all gates passed, merged" <<<"$out"'
+t "#765 manager PR: decisions accept step ran" 'grep -qx "12 -R o/p" "$T/acc.log"'
 mgr "#507 Fix thing"; go
+t "#765 not merged: no accept step" '[ ! -e "$T/acc.log" ]'
 t "manager PR, no .ok: skipped silently" '! merged && ! grep -q "PR 12 (manager)" <<<"$out" && ! grep -q "^say " "$T/say.log" 2>/dev/null'
 mgr "#507 Fix thing"; mok; HD=$H2; sed -i "s#$H#$H2#" "$T/list.json" "$T/view.json"; go
 t "manager PR, head moved after .ok: skipped silently" '! merged && ! grep -q "PR 12 (manager)" <<<"$out"'

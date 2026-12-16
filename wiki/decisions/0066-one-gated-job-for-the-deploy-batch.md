@@ -1,6 +1,6 @@
 # 0066 One gated job for the deploy batch (#453)
 
-Status: proposed 2026-12-14 (claude2, card #453; manager accepts on merge)
+Status: accepted 2026-12-14 (manager, on merge of PR 299); was proposed 2026-12-14 (claude2, card #453; manager accepts on merge)
 
 ## Context
 Plan #450 phase 4 built `apply-pending-approvals.yml` as a matrix: one `fleet` job per request, run one after another (`max-parallel: 1`, and `sign` needs `deploy`), each calling `deploy-fleet.yml` or `sign-log-cert.yml` by `workflow_call`. The plan assumed "one tap approves every job". GitHub's docs do not say so, so the plan asked for a spike.

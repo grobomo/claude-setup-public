@@ -41,13 +41,16 @@ file checks of gate 4), green CI and no conflict: self-merge-pr
 Protected path or red CI: one log line, no PR comment. After the merge:
 a leading "#N" title gets board verify N like a worker PR; a title with
 "(part of #N)" gets a log note only.
+#765: after every merge, tools/accept-merged-decisions N -R REPO flips
+the decision records the PR added with "manager accepts on merge" to
+accepted (one commit on main each); a failure is a log line only.
 One plain-language line per PR on stdout (the wake script appends
 it to claude-work.log). STOP-ALL set -> does nothing.
 Exit: 0 done (also when nothing merged), 1 could not list PRs,
 2 usage or no repo.
 Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), GH (gh),
-SELF_MERGE_CMD, SECRETARY, BOARD (tools beside this file),
+SELF_MERGE_CMD, SECRETARY, BOARD, ACCEPT_CMD (tools beside this file),
 STATE_DIR (~/.local/state/claude-setup).
 """
 import json
@@ -161,6 +164,7 @@ class Sweep:
         self.merge = env("SELF_MERGE_CMD", os.path.join(HERE, "self-merge-pr"))
         self.sec = env("SECRETARY", os.path.join(HERE, "secretary"))
         self.board = env("BOARD", os.path.join(HERE, "board"))
+        self.accept_cmd = env("ACCEPT_CMD", os.path.join(HERE, "accept-merged-decisions"))
         self.seen_path = os.path.join(state_dir(), "merge-sweep.json")
         try:
             with open(self.seen_path, encoding="utf-8") as f:
@@ -205,6 +209,17 @@ class Sweep:
                 log(f"{who}: could not queue the test-steps alert (rc {arc})")
         if vrc:
             log(f"{who}: merged, but board verify #{card} failed (rc {vrc})")
+
+    def accept(self, who, n):
+        """#765: flip decision records the PR added with 'manager
+        accepts on merge' to accepted (one commit on main each)."""
+        rc, out = call(self.accept_cmd, n, "-R", self.repo)
+        for line in out.splitlines():
+            if "accepted on merge" in line or "failed" in line or "cannot" in line:
+                log(f"{who}: {line}")
+        if rc:
+            log(f"{who}: decision accept step failed (rc {rc});"
+                " the decisions-accepted health check flags a miss")
 
     def capped(self, n):
         """#547: the router used all fix runs on this PR and told the
@@ -390,6 +405,7 @@ class Sweep:
                 log(f"{who}: all gates pass, would merge")
                 return
             log(f"{who}: all gates passed, merged")
+            self.accept(who, n)
             self.verify(who, n, card)
             self.seen.pop(n, None)
         elif rc == 1:
@@ -432,6 +448,7 @@ class Sweep:
                 log(f"{who}: manager OK and all gates pass, would merge")
                 return
             log(f"{who}: manager OK, all gates passed, merged")
+            self.accept(who, n)
             title = pr.get("title") or ""
             part = re.search(r"\(part of #([0-9]+)\)", title)
             lead = re.match(r"#([0-9]+)\b", title)
