@@ -1,4 +1,4 @@
-# 717: a status path read as a file was a directory
+# Lesson: a status path read as a file was a directory (#717)
 
 - Symptom: remote worker showed "idle since ?" (#717).
 - Cause: worker-launch read STATE/status as a file, but the hook
