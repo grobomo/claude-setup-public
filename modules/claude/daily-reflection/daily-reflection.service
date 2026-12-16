@@ -6,6 +6,8 @@ Type=oneshot
 # REFLECTION_REPO=OWNER/NAME, REFLECTION_ISSUE=OWNER/NAME#N
 # (user-specific, not in the repo; written by the installer):
 EnvironmentFile=%h/.config/claude-setup/daily-reflection.env
+# PUBLIC_REPO for the scorecard PR wait (#745); optional:
+EnvironmentFile=-%h/.config/claude-setup/board.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=M=%h/claude-setup/modules/claude/daily-reflection
 Environment=S=%h/.local/state/claude-setup/reflection
