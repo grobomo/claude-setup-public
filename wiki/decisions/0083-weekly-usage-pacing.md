@@ -1,6 +1,6 @@
 # 0083: pace the manager by the weekly usage limit: ok, lean, triage (#783)
 
-Status: proposed 2026-12-16 (claude2, card #783; manager accepts on merge). Built from the card's plan, agreed with the user. The thresholds come from the manager's decision on card #783 (comms repo), given in the PR #564 review.
+Status: accepted 2026-12-16 (manager, on merge of PR 564); was proposed 2026-12-16 (claude2, card #783; manager accepts on merge). Built from the card's plan, agreed with the user. The thresholds come from the manager's decision on card #783 (comms repo), given in the PR #564 review.
 
 ## Context
 On 2026-12-15 the manager hit the weekly usage limit about 3 h before the weekly reset (RCA from #781). For 3 h no secretary items were handled, no PRs were reviewed, and a worker sat on a stuck PR. The usage alert at 90% (modules/claude/usage/report-claude-usage.py) told the user, but nothing changed the manager's behaviour: the Stop hook kept pushing "keep working through the board" and the daily reflection still ran two model stages.
