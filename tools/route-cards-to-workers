@@ -243,6 +243,7 @@ import zoneinfo
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
 sys.path.insert(0, HERE)
+import worker_card  # noqa: E402  #870: the shared held-back rule
 try:  # #660: RAM admission control, shadow mode; never stops the router
     import route_admission  # noqa: E402
 except Exception as _e:  # noqa: BLE001
@@ -265,7 +266,7 @@ MANAGER = "manager"
 
 def for_workers(x):
     """#830: the card is not held for the manager."""
-    return MANAGER not in x.get("labels", [])
+    return worker_card.held_back(x.get("labels", [])) != MANAGER  # #870: shared rule
 BLOCKED = "blocked"  # #445: a blocked card is not started
 MAX_FAILS = 2
 MAX_FIXES = 2  # fix runs per PR (step 3a)
