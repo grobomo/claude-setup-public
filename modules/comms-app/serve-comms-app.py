@@ -2132,6 +2132,7 @@ def status_blocks():
     now, out, cols, mgr = time.time(), [], None, manager_name()
     sb = standby_names(now)
     routes = heartbeat_routes(now)  # #650
+    why = idle_reasons(now)  # #812
     gone = [w for w in known_workers() if w not in step]  # #614
     for name in order:
         t, text = step[name]
@@ -2153,7 +2154,8 @@ def status_blocks():
             rv = sorted(c for c, r in routes.items()
                         if r.get("worker") == name and r.get("state") == "review")
             out.append({"name": name, "task": "", "step": "", "idle": at, "at": at,
-                        "standby": name in sb, "waits": rv[0] if rv else 0})
+                        "standby": name in sb, "waits": rv[0] if rv else 0,
+                        "why": why.get(name, "")})
         else:
             out.append({"name": name, "task": tk,
                         "step": text, "idle": "", "at": at, "standby": False, "waits": 0})
@@ -2189,9 +2191,48 @@ def standby_names(now):
         return set()
 
 
+HIST_TAIL = 65536  # #812: bytes read from the end of router-history.jsonl
+IDLE_WHY = {"no-cards": "no cards queued", "host-busy": "waiting for RAM"}
+
+
+def idle_reasons(now=None):
+    """#812: {worker: reason} for idle workers from the LAST row with a
+    "workers" dict in router-history.jsonl (tail read only; rows of
+    other kinds are skipped, and their time is not used). no-cards -> "no cards
+    queued", host-busy -> "waiting for RAM", other states -> none.
+    A row older than 10 min (router stopped): every worker gets
+    "router quiet since HH:MM". Missing or bad file -> {}."""
+    try:
+        with open(os.path.join(STATE, "router-history.jsonl"), "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - HIST_TAIL))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+        row = None
+        for ln in reversed(lines):  # the first line may be cut: skip bad ones
+            try:
+                row = json.loads(ln)
+            except ValueError:
+                continue
+            # other row kinds (admission-shadow, memory-pressure) have no "workers"
+            if isinstance(row, dict) and isinstance(row.get("workers"), dict):
+                break
+            row = None
+        if not row:
+            return {}
+        t, ws = float(row["time"]), row["workers"]
+        if (now or time.time()) - t > 600:
+            q = "router quiet since " + time.strftime("%H:%M", time.localtime(t))
+            return {str(w)[:20]: q for w in ws}
+        return {str(w)[:20]: IDLE_WHY[v["state"]] for w, v in ws.items()
+                if isinstance(v, dict) and v.get("state") in IDLE_WHY}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def idle_text(b):
-    """#555: the idle line of block b. #650: "; #N waits for review"."""
+    """#555: the idle line of block b. #812: " (reason)". #650: "; #N waits for review"."""
     t = f"{b['name']}: " + ("P0 standby, " if b.get("standby") else "") + f"idle since {b['idle']}"
+    t += f" ({b['why']})" if b.get("why") else ""
     return t + (f"; #{b['waits']} waits for review" if b.get("waits") else "")
 
 
@@ -2231,7 +2272,7 @@ def now_why(n, worker, blocks, routes):
     if r.get("state") == "running":
         return f"{w}: waiting to start"
     if b and b["idle"]:
-        return f"{w}: idle since {b['idle']}"
+        return idle_text({"name": w, "idle": b["idle"], "why": b.get("why", "")})
     return ""
 
 
@@ -3627,7 +3668,7 @@ var CSK="";function cstat(){fetch("api/status").then(function(r){if(!r.ok)throw 
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
  if(one){r(nm+": stopped since "+one.since+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
- else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
+ else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle+(b.why?" ("+b.why+")":""));if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
  if(P.length){var pc=el("div","cb pend");pc.appendChild(el("div","cr","Pending ("+P.length+"):"));P.forEach(function(x){pc.appendChild(el("div","cr","- "+x))});S.appendChild(pc)}attach();if(LRF)chint();
  if(S.querySelector(".cb")){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){
  cretry()})}

@@ -1659,7 +1659,7 @@ w7=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude3\"}"); rm -f "$T/st/STOP-
 check "WK6 Stop all on: 503, nothing run" '[ "$w7" = 503 ] && [ "$(wc -l < "$T/wake.log")" = 2 ]'
 printf '{"name":"claude","time":%s,"text":"Busy"}' "$now" > "$T/st/status/claude.json"
 at=$(date -d @"$now" +%H:%M); out=$(curl -s $U/api/status); J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
-check "WK7 header: last activity time on every block; Wake on idle rows only, busy at once, 44 px, no raw color" 'echo "$out" | python3 -c "import json,sys;b={x[\"name\"]:x for x in json.load(sys.stdin)[\"blocks\"]};assert b[\"claude\"][\"at\"]==\"$at\" and b[\"claude2\"][\"at\"]==b[\"claude2\"][\"idle\"]" && [[ "$J" == *"else if(b.idle){r(nm+(b.standby?\": P0 standby, idle since \":\": idle since \")+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name))"* && "$J" == *"else{if(b.at)nm+=\" (\"+b.at+\")\""* && "$J" == *"set(\"Waking...\",true);k.classList.add(\"busy\")"* && "$J" == *"fetch(\"api/wake\""* && "$C" == *"#cstat .wkb{float:right;margin-left:.5em;min-height:44px"* ]]'
+check "WK7 header: last activity time on every block; Wake on idle rows only, busy at once, 44 px, no raw color" 'echo "$out" | python3 -c "import json,sys;b={x[\"name\"]:x for x in json.load(sys.stdin)[\"blocks\"]};assert b[\"claude\"][\"at\"]==\"$at\" and b[\"claude2\"][\"at\"]==b[\"claude2\"][\"idle\"]" && [[ "$J" == *"else if(b.idle){r(nm+(b.standby?\": P0 standby, idle since \":\": idle since \")+b.idle+(b.why?\" (\"+b.why+\")\":\"\"));if(T){c.lastChild.appendChild(wakeb(b.name))"* && "$J" == *"else{if(b.at)nm+=\" (\"+b.at+\")\""* && "$J" == *"set(\"Waking...\",true);k.classList.add(\"busy\")"* && "$J" == *"fetch(\"api/wake\""* && "$C" == *"#cstat .wkb{float:right;margin-left:.5em;min-height:44px"* ]]'
 # #641 fix: the 3 s polls after Stop all / Resume / row stop force a
 # redraw only while their button is busy; forcing it for 2 min wiped
 # other buttons (Wake "Failed (429), retry").
@@ -1843,6 +1843,8 @@ out=$(python3 -I "$(dirname "$0")/test_p0_chips.py" 2>&1)
 check "P0C1 P0 chips on Now cards (#544, tests/test_p0_chips.py)" '[ "${out##*failed }" = 0 ]'
 out=$(python3 -I "$(dirname "$0")/test_now_why.py" 2>&1)
 check "NW1 Now card with no running worker shows why (#650, tests/test_now_why.py)" '[ "${out##*failed }" = 0 ]'
+out=$(python3 -I "$(dirname "$0")/test_idle_reason.py" 2>&1)
+check "IW1 idle worker says why: no cards / RAM (#812, tests/test_idle_reason.py)" '[ "${out##*failed }" = 0 ]'
 
 out=$(python3 -I "$(dirname "$0")/test_drag_hint.py" 2>&1)
 check "DH1 drag hint clears, drag only from handle (#615, tests/test_drag_hint.py)" '[ "${out##*failed }" = 0 ]'
