@@ -23,6 +23,9 @@
 #   too). A body starting "Fixed" never counts (a worker reply). The manager and workers share one GitHub
 #   account, so GitHub refuses a real request-changes review, and
 #   the author check only keeps outsiders out (public repo).
+#   #879: not when the file pr-N-HEAD12.ok exists in the auto-reviews dir
+#   (written by tools/approve-pr, see review_dir()): the send-back crossed
+#   a push. A comment never clears it: all actors post as one login.
 #   Open PRs only; one gh pr view each. gh error -> false.
 # merged (#331): mergedAt (ISO 8601, UTC "Z"), "" if not merged.
 # ask_at (#547): epoch seconds of that comment, 0 if none. A "changes"
@@ -107,6 +110,18 @@ def asks(body):
         return False
     return (b.lower().startswith(PREFIXES) or
             any(MARKER_LINE.match(l.strip()) for l in b.splitlines()))
+def review_dir():
+    """Same place self-merge-pr and tools/approve-pr write (#606)."""
+    return os.environ.get("REVIEW_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "auto-reviews")
+def approved(x):
+    """#879: True when tools/approve-pr wrote pr-N-HEAD12.ok for this head.
+    Only the manager unix user can write it; a comment is not an identity
+    (workers, router and manager all post as one login)."""
+    head = x.get("headRefOid") or ""
+    return bool(head) and os.path.exists(os.path.join(
+        review_dir(), "pr-%s-%s.ok" % (x["number"], head[:12])))
 OWNER = []
 def owner():
     if not OWNER:
@@ -138,6 +153,10 @@ def ask(x):
         if not hits:
             return None
         t, body = max(hits, key=lambda h: h[0])
+        # #879: the manager approved this head locally: the send-back
+        # crossed a worker push.
+        if approved(x):
+            return None
         return body.strip()[:4000], int(t.timestamp())
     except (OSError, ValueError, KeyError, IndexError, TypeError,
             subprocess.SubprocessError):

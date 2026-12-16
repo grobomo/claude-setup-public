@@ -751,6 +751,20 @@ CM="[$(cm 2026-12-14T06:00:00Z "$MK" apiuser)]" OWN="" gv 2026-12-14T05:40:00Z
 chk "P25g no ROUTE_OWNER -> owner from gh api user" '[ "$OUT" = True ] && [ -e "$T/api-args" ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK")]" gv 2026-12-14T05:40:00Z CLOSED
 chk "P26 closed PR -> no changes, no view call" '[ "$OUT" = False ] && [ ! -e "$T/view-args" ]'
+# #879: the approve-pr file pr-N-HEAD12.ok for the head clears the ask; a comment never does
+gh9() { printf '[{"number":9,"state":"OPEN","url":"u9","headRefName":"claude2/18-a","headRefOid":"abcdef1234567890"}]' >"$T/gh.json"; python3 -I -c 'import json,sys; print(json.dumps({"commits": [{"committedDate": sys.argv[1]}], "comments": json.loads(sys.argv[2]), "reviews": []}))' 2026-12-14T05:40:00Z "$CM" >"$T/view.json"
+  OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env ROUTE_OWNER=me REVIEW_DIR=$T/rev "$RP" claude2 18 | python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["changes"])'); }
+ASK=$(cm 2026-12-14T06:00:00Z "$MK
+fix")
+rm -rf "${T:?}/rev"; mkdir -p "$T/rev"; : >"$T/rev/pr-9-abcdef123456.ok"
+CM="[$ASK]" gh9
+chk "P28 .ok for the head -> no changes (#879)" '[ "$OUT" = False ]'
+rm -f "$T/rev/"*; : >"$T/rev/pr-9-1234567890ab.ok"
+CM="[$ASK]" gh9
+chk "P29 .ok for an older head -> still changes (#879)" '[ "$OUT" = True ]'
+rm -f "$T/rev/"*
+CM="[$ASK,$(cm 2026-12-14T06:10:00Z "Manager: OK on abcdef1"),$(cm 2026-12-14T06:11:00Z "[L4 claude] Manager: OK (head abcdef1)")]" gh9
+chk "P29b OK comments but no .ok -> still changes (#879)" '[ "$OUT" = True ]'
 gv 2026-12-14T05:40:00Z; echo "not json" >"$T/view.json"; GH=$T/bin/gh BOARD_CONFIG=$T/board.env ROUTE_OWNER=me "$RP" claude2 18 >"$T/o" 2>&1; rc=$?
 chk "P27 bad view output -> changes false, still exit 0" '[ $rc = 0 ] && [ -e "$T/view-args" ] && grep -q "changes.: false" "$T/o"'
 rm -f "$T/view.json"
