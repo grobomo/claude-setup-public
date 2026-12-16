@@ -163,7 +163,7 @@ out=$($S say --withdraw "#59" "Decided: yes" 2>&1); rc=$?
 check "13w say --withdraw: decision queued despite the open ask" '[ $rc -eq 0 ] && python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(0 if c.execute(\"SELECT 1 FROM outbox WHERE issue=59 AND body LIKE ? AND sent_at IS NULL\", (\"%Decided: yes%\",)).fetchone() else 1)" "$SECRETARY_DB"'
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM outbox WHERE body LIKE ?", ("%Decided: yes%",)); c.commit()' "$SECRETARY_DB"
 out=$(FAKE_POST_FAIL=1 $S relay); rc=$?
-check "13 post fails: kept for retry, exit 1" '[ $rc -eq 1 ] && [ "$out" = "relay: sent 0, failed 1" ]'
+check "13 post fails: kept for retry, exit 1, reason as last line (#835)" '[ $rc -eq 1 ] && [ "$(head -n 1 <<<"$out")" = "relay: sent 0, failed 1" ] && [[ "$(tail -n 1 <<<"$out")" == "relay: last error: "*502* ]]'
 out=$($S status)
 check "14 status shows the unsent reply and the oldest age" '[[ "$out" == *"outbox 1"* ]] && [[ "$out" == *"failing no"* ]] && [[ "$out" == *", oldest 0 min"* ]]'
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE outbox SET created=? WHERE sent_at IS NULL", ("2000-01-01T00:00:00Z",)); c.commit()' "$SECRETARY_DB"
