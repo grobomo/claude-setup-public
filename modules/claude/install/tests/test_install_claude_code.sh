@@ -53,6 +53,10 @@ check "11 nothing works: exit 1" '[ $rc -eq 1 ] && [[ "$out" == *"FAILED: no ins
 run --channel beta
 check "12 bad channel: usage, exit 2" '[ $rc -eq 2 ]'
 stub runuser 'shift 3; "$@"'
+# hermetic home: the runner user may have no ~/.local/bin, and
+# readlink -f then prints nothing (CI failure of test 13, #769)
+mkdir -p "$T/home/.local/bin"; : > "$T/home/.local/bin/claude"
+stub getent 'echo "u:x:1:1::'"$T"'/home:/bin/sh"'
 PKG_FAIL=1 SUDO_USER=$(id -un) run
 check "13 fallback under sudo: installs as that user, verifies that user's binary" '[ $rc -eq 0 ] && grep -q "^runuser -u $(id -un) -- bash" "$LOG" && grep -q "^verify .*/.local/" "$LOG"'
 echo "---"; echo "passed $pass, failed $fail"
