@@ -591,7 +591,94 @@ def shots(page, mode):
     page.click("#deckv .deckx"); page.wait_for_selector("#deckv", state="detached")
     page.unroute("**/api/gsu-plan"); page.unroute("**/api/gsu-decide")
     page.unroute("**/api/gsu-plan-ok")
-    page.click("#upd")
+    # #574: Verify review deck. List comes from localStorage "list";
+    # api/issue and api/reply are mocked. Order lowest number first,
+    # duplicates and cards already sent "Good" left out; up skips
+    # (no post), left = problem + text, right = Good / help / text.
+    vlist = [{"n": 9, "title": "Nine", "status": "Verify"},
+             {"n": 5, "title": "Five", "status": "Verify"},
+             {"n": 5, "title": "Five", "status": "Verify", "grp": "x"},
+             {"n": 7, "title": "Seven", "status": "Queued"},
+             {"n": 8, "title": "Eight", "status": "Verify"}]
+    vposts = []
+    def vissue(r):
+        n = int(re.search(r"/api/issue/(\d+)", r.request.url).group(1))
+        r.fulfill(json={"n": n, "comments": [
+            {"body": "## How to test\n1. old steps"},
+            {"body": "Merged.\n\n## How to test\n1. Open card %d\n2. Tap ok" % n},
+            {"body": "user note"}]})
+    def vreply(r):
+        vposts.append(json.loads(r.request.post_data)); r.fulfill(json={"ok": True})
+    VRX = re.compile(r".*/api/issue/\d+\?show=50$")
+    vold = page.evaluate('localStorage.getItem("list")')
+    page.route(VRX, vissue)
+    page.route("**/api/reply", vreply)
+    VSET = ('(L)=>{localStorage.setItem("list",JSON.stringify(L));localStorage.setItem("ok8","1");'
+            'localStorage.removeItem("ok9");const u=document.getElementById("upd");u.click();u.click();'
+            'const b=document.getElementById("vfbtn");const t=b.hidden?"hidden":b.textContent;b.click();return t}')
+    vt = page.evaluate(VSET, vlist)
+    if vt != "Review Verify cards (2)":
+        fail(f"#574 bell entry {vt!r}")
+    page.wait_for_selector("text=Card 1 of 2")
+    if not page.inner_text("#deckv .deckc b").startswith("#5 "):
+        fail("#574 first card not the lowest number")
+    page.wait_for_selector("text=Open card 5")
+    hs = page.inner_text("#deckv .decksum")
+    if not hs.startswith("How to test") or "old steps" in hs or "Exact command" in page.inner_text("#deckv"):
+        fail(f"#574 how to test text {hs!r}")
+    for b in page.locator("#deckv button").all():
+        bb = b.bounding_box()
+        if bb["height"] < 44 or bb["x"] < 0 or bb["x"] + bb["width"] > 390:
+            fail(f"#574 deck button {b.inner_text()!r} not 44 px / on screen: {bb}")
+    snap("20h-verify-deck-card")
+    page.evaluate(GS, [0, -120])  # up = skip, nothing sent
+    page.wait_for_selector("text=Card 2 of 2")
+    if not page.inner_text("#deckv .deckc b").startswith("#9 ") or vposts:
+        fail(f"#574 skip wrong card or posted: {vposts}")
+    page.evaluate(GS, [0, 120]); page.wait_for_selector("text=Card 1 of 2")
+    page.evaluate(GS, [-120, 0])  # left = problem: text box first
+    page.wait_for_selector("text=What went wrong?")
+    if vposts: fail("#574 problem sent before the text")
+    page.fill("#deckv textarea", "broken"); page.click("#deckv .deckb .deckyes")
+    page.wait_for_selector("text=Card 2 of 2")
+    if vposts != [{"n": 5, "text": "problem: broken", "token": vposts[0].get("token")}]:
+        fail(f"#574 problem post {vposts}")
+    page.evaluate(GS, [120, 0])  # right = comment form
+    page.wait_for_selector("text=Your comment")
+    q = page.locator("#deckv .deckquick")
+    if q.count() != 2 or q.nth(0).inner_text() != "Good, this can be closed" or "deckyes" not in q.nth(0).get_attribute("class"):
+        fail("#574 comment form: Good (green) must come first")
+    snap("20i-verify-deck-comment")
+    q.nth(0).click(); page.wait_for_selector("text=All Verify cards seen.")
+    if vposts[-1]["n"] != 9 or vposts[-1]["text"] != "Good, this can be closed":
+        fail(f"#574 ok post {vposts[-1]}")
+    if page.evaluate('localStorage.getItem("ok9")') != "1":
+        fail("#574 ok not remembered (card would come back)")
+    snap("20j-verify-deck-last")
+    page.evaluate(GS, [0, 120]); page.wait_for_selector("text=Card 2 of 2")
+    page.evaluate(GS, [120, 0]); page.wait_for_selector("text=Your comment")
+    page.fill("#deckv textarea", "where?"); page.locator("#deckv .deckquick").nth(1).click()
+    page.wait_for_selector("text=All Verify cards seen.")
+    if vposts[-1]["text"] != "I need help testing\nwhere?":
+        fail(f"#574 help post {vposts[-1]}")
+    page.evaluate(GS, [0, 120]); page.evaluate(GS, [120, 0])
+    page.fill("#deckv textarea", "nice"); page.click("#deckv .deckb .deckyes")
+    page.wait_for_selector("text=All Verify cards seen.")
+    if vposts[-1]["text"] != "nice" or len(vposts) != 4:
+        fail(f"#574 free text post {vposts}")
+    page.click("#deckv .deckx"); page.wait_for_selector("#deckv", state="detached")
+    # empty deck: no Verify cards -> entry hidden; opening says so
+    vt = page.evaluate(VSET, [{"n": 7, "title": "Seven", "status": "Queued"}])
+    if vt != "hidden": fail(f"#574 entry shown with no Verify cards: {vt!r}")
+    page.wait_for_selector("text=No Verify cards to review.")
+    page.click("#deckv .deckx"); page.wait_for_selector("#deckv", state="detached")
+    page.unroute(VRX); page.unroute("**/api/reply")
+    page.evaluate('(v)=>{["ok8","ok9"].forEach(k=>localStorage.removeItem(k));'
+                  'if(v==null)localStorage.removeItem("list");else localStorage.setItem("list",v)}', vold)
+    # A sent reply redrew #list from the fake list (answered()); a
+    # refresh does not redraw when the fetched list equals the cache,
+    # so reload: the page draws the restored list, bell view closed.
+    page.reload(); page.wait_for_selector("#list li")
     # put #1 back (a lower id is Undo) so the next mode sees all
     page.evaluate('fetch("api/feedread",{method:"POST",headers:{"Content-Type":'
                   '"application/json"},body:JSON.stringify({token:'
