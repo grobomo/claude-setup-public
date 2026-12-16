@@ -14,8 +14,9 @@ cat >"$T/bin/gh" <<XEOF
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 if [ "\$1 \$2" = "issue edit" ]; then exit 0; fi
+if [ "\$1 \$2" = "issue list" ]; then cat "$T/s/list" 2>/dev/null || exit 1; exit 0; fi
 kind=\$1 n=\$3
-f="$T/s/\$kind-\$n"; [ "\$7" = comments ] && f="$T/s/comments-\$n"
+f="$T/s/\$kind-\$n"
 [ -f "\$f" ] || exit 1
 cat "\$f"
 XEOF
@@ -25,7 +26,7 @@ chmod +x "$T/bin/"*
 export GH=$T/bin/gh SECRETARY=$T/bin/secretary CARDS_CMD=$T/bin/cards
 export REPO=o/board PUBLIC_REPO=o/code BOARD_CONFIG=$T/none
 st() { echo "{\"state\":\"$3\"}" >"$T/s/$1-$2"; }   # kind N STATE
-cm() { printf '{"comments":[%s]}' "$2" >"$T/s/comments-$1"; }  # N JSON
+cm() { printf '[{"number":%s,"comments":[%s]}]' "$1" "$2" >"$T/s/list"; }  # N JSON
 c() { printf '{"body":"%s"}' "$1"; }
 reset() { rm -f "$T"/s/* "$T"/*.log; echo '[{"number":9,"state":"OPEN","labels":["blocked"]}]' >"$T/cards.json"; }
 go() { OUT=$("$D/tools/unblock-cards" "$@" 2>&1); RC=$?; }
@@ -55,5 +56,13 @@ reset; cm 9 "$(c 'Blocked: waits on #3')"; st issue 3 CLOSED; go --dry-run
 t "U11 --dry-run: says it would, changes nothing" '[[ $OUT == *"would unblock"* ]] && [ "$(edits)" = 0 ] && [ ! -e "$T/say.log" ]'
 reset; echo '[{"number":9,"state":"OPEN","labels":["worker-ok"]}]' >"$T/cards.json"; cm 9 "$(c 'Blocked: waits on #3')"; st issue 3 CLOSED; go
 t "U12 card without the blocked label -> untouched" '[ ! -e "$T/gh.log" ]'
+reset; cm 9 "$(c 'Blocked: waits on #3')"; st issue 3 CLOSED
+printf '[{"number":9,"state":"OPEN","labels":["blocked"]},{"number":8,"state":"OPEN","labels":["blocked"]}]' >"$T/cards.json"
+printf '[{"number":9,"comments":[%s]},{"number":8,"comments":[%s]}]' "$(c 'Blocked: waits on #3')" "$(c 'Blocked: waits on #3')" >"$T/s/list"; go
+t "U13 two blocked cards: ONE issue list, no issue view of a card, blocker looked up once" '[ "$(grep -c "^issue list -R o/board --label blocked --state open" "$T/gh.log")" = 1 ] && ! grep -q "^issue view [89] " "$T/gh.log" && [ "$(grep -c "^issue view 3 " "$T/gh.log")" = 1 ] && [ "$(grep -c "remove-label blocked" "$T/gh.log")" = 2 ]'
+reset; rm -f "$T/s/list"; go
+t "U14 blocked list unreadable -> exit 1, nothing changed" '[ $RC = 1 ] && [ "$(edits)" = 0 ]'
+reset; printf '[{"number":5,"comments":[]}]' >"$T/s/list"; go
+t "U15 card missing from the list -> left blocked" '[ "$(edits)" = 0 ] && [[ $OUT == *"left blocked"* ]]'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

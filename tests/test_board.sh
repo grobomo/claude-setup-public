@@ -808,5 +808,20 @@ o2=$(nof "$($B add Verify "T786 other repo" 2>&1)")
 printf 'REFLECTION_ISSUE=OTHER/REPO#%s\n' "$o2" > "$T/refl2.env"
 out=$(REFLECT_ENV=$T/refl2.env $B qa-backfill --dry-run 2>&1)
 check "LG4 env names another repo: no skip (#786)" '[[ "$out" == *"#$o2 would"* ]]'
+# #837: move skips close/reopen when the issue already is in that state.
+n1=$($B add Queued "Skip reopen" 2>&1 | sed -n 's/.*#\([0-9]*\) .*/\1/p' | head -1)
+: > /dev/null
+before=$(calls | grep -c "^issue reopen")
+$B move "$n1" Verify >/dev/null 2>&1
+check "SR1 open issue moved to Verify: no issue reopen call (#837)" '[ "$(calls | grep -c "^issue reopen")" = "$before" ] && [ "$(state $n1)" = OPEN ]'
+before=$(calls | grep -c "^issue close")
+$B move "$n1" Done --user-asked >/dev/null 2>&1
+check "SR2 open -> Done: one issue close call" '[ "$(calls | grep -c "^issue close")" = $((before+1)) ] && [ "$(state $n1)" = CLOSED ]'
+before=$(calls | grep -c "^issue close")
+$B move "$n1" Done --user-asked >/dev/null 2>&1
+check "SR3 closed -> Done again: no second close call" '[ "$(calls | grep -c "^issue close")" = "$before" ]'
+before=$(calls | grep -c "^issue reopen")
+$B move "$n1" Queued >/dev/null 2>&1
+check "SR4 closed -> Queued: reopened (one call)" '[ "$(calls | grep -c "^issue reopen")" = $((before+1)) ] && [ "$(state $n1)" = OPEN ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
