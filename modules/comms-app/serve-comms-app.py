@@ -2155,13 +2155,16 @@ def status_blocks():
                         if r.get("worker") == name and r.get("state") == "review")
             out.append({"name": name, "task": "", "step": "", "idle": at, "at": at,
                         "standby": name in sb, "waits": rv[0] if rv else 0,
-                        "why": why.get(name, "")})
+                        "why": why.get(name, ""),
+                        "wake": wake_text(name, now)})  # #826
         else:
             out.append({"name": name, "task": tk,
                         "step": text, "idle": "", "at": at, "standby": False, "waits": 0})
+    sv = starved_since(now)  # #826: remote workers: the router knows
     for w in gone:  # #614: no readable status file: still show the row
-        out.append({"name": w, "task": "", "step": "", "idle": "?", "at": "",
-                    "standby": w in sb, "waits": 0})
+        out.append({"name": w, "task": "", "step": "", "idle": sv.get(w, "?"),
+                    "at": "", "standby": w in sb, "waits": 0,
+                    "wake": wake_text(w, now)})
     return out
 
 
@@ -2274,6 +2277,84 @@ def now_why(n, worker, blocks, routes):
     if b and b["idle"]:
         return idle_text({"name": w, "idle": b["idle"], "why": b.get("why", "")})
     return ""
+
+
+def starved_since(now=None):
+    """#826: {worker: "HH:MM"} from the router heartbeat "starved" list
+    (a worker idle with no worker-ok card for 5+ min; "since" = epoch).
+    Gives a remote worker with no status file its real idle time.
+    Stale (15 min) or unreadable heartbeat -> {}."""
+    try:
+        with open(os.path.join(STATE, "router-heartbeat.json"), encoding="utf-8") as f:
+            hb = json.load(f)
+        if (now or time.time()) - float(hb["time"]) > 900:
+            return {}
+        return {str(x["worker"])[:20]: time.strftime("%H:%M", time.localtime(float(x["since"])))
+                for x in hb["starved"] if isinstance(x, dict)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+WAKE_STATE_TEXT = {  # #826: router verdict -> words for the row
+    "no-cards": "no worker-ok card for {w}",
+    "host-busy": "held: memory gate",
+    "stopped": "paused", "stop-all": "paused",
+    "p0-standby": "P0 standby, no part free",
+    "cap": "held: PRs wait for review",
+    "host-down": "host unreachable",
+    "exam": "running its exam",
+    "start-fails": "no card would start",
+}
+
+
+def wake_result_text(name, since):
+    """#826: what the router did for worker name on its first tick at or
+    after since (epoch s), from router-heartbeat.json (the file whose
+    rows the wake script copies to router-history.jsonl; it is written
+    each tick, so it is the first row after the tap). "" = no such tick
+    yet or unreadable. busy + a running route -> "started #N"."""
+    try:
+        with open(os.path.join(STATE, "router-heartbeat.json"), encoding="utf-8") as f:
+            hb = json.load(f)
+        if float(hb["time"]) < int(since):
+            return ""
+        st = str(hb["workers"][name]["state"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    if st == "busy":
+        run = [r for r in hb.get("routes") or [] if isinstance(r, dict)
+               and r.get("worker") == name and r.get("state") == "running"]
+        try:
+            return f"started #{int(run[-1]['card'])}" if run else "busy"
+        except (KeyError, ValueError, TypeError):
+            return "busy"
+    return WAKE_STATE_TEXT.get(st, st[:30]).format(w=name)
+
+
+WAKE_SHOW = 30   # #826: seconds the result stays on the row
+WAKE_WAIT = 150  # #826: give up waiting for a router tick after this
+WAKE_RES = {}    # name -> (text, time first seen)
+
+
+def wake_text(name, now=None):
+    """#826: the Wake result for the row of name, or "" (show the button).
+    After a Wake: "Wake sent, waiting for the router" until the first
+    router tick since the tap, then its result for WAKE_SHOW s (kept in
+    WAKE_RES, so the next tick does not change it). The manager has no
+    router verdict: its row just says "Wake sent" for WAKE_GAP s."""
+    now = time.time() if now is None else now
+    t0 = WAKE_LAST.get(name)
+    if t0 is None or now < t0:
+        return ""
+    if name == manager_name():
+        return "Wake sent" if now - t0 < WAKE_GAP else ""
+    r = WAKE_RES.get(name)
+    if r is None or r[2] < t0:
+        txt = wake_result_text(name, t0)
+        if not txt:
+            return "Wake sent, waiting for the router" if now - t0 < WAKE_WAIT else ""
+        r = WAKE_RES[name] = (txt, now, t0)
+    return r[0] if now - r[1] < WAKE_SHOW else ""
 
 
 WAKE_GAP = 60     # #313: one Wake per Claude per minute
@@ -3565,7 +3646,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 #usage{display:block;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 /* #446: usage + resource line floats under title and links; opaque bar, text dimmed by color so rows do not show through */
 body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:.2em .5em .3em;opacity:1;color:var(--muted)}body.list #usage:empty{padding:0}
-#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#stopbar .alarm{flex:1 1 12em;min-width:0;font-size:var(--fs-m);color:var(--muted);cursor:pointer}#stopbar .alarm.on{color:var(--fg);font-weight:bold}#stopbar .alarm .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#stopbar .alarm.open .cr{white-space:normal;overflow-wrap:break-word}#stopbar.on .alarm{flex-basis:100%}#stopbar span:empty{display:none}#stopbar>button:first-of-type{margin-left:auto}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;flex-wrap:wrap;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar .hl{display:block;width:fit-content;font-weight:normal}#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-weight:bold}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:linear-gradient(90deg,transparent 25%,var(--on-accent) 25% 41.7%,transparent 41.7% 58.3%,var(--on-accent) 58.3% 75%,transparent 75%) center/100% 58.3% no-repeat var(--stop)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
+#cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#stopbar .alarm{flex:1 1 12em;min-width:0;font-size:var(--fs-m);color:var(--muted);cursor:pointer}#stopbar .alarm.on{color:var(--fg);font-weight:bold}#stopbar .alarm .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#stopbar .alarm.open .cr{white-space:normal;overflow-wrap:break-word}#stopbar.on .alarm{flex-basis:100%}#stopbar span:empty{display:none}#stopbar>button:first-of-type{margin-left:auto}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;flex-wrap:wrap;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar .hl{display:block;width:fit-content;font-weight:normal}#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-weight:bold}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:linear-gradient(90deg,transparent 25%,var(--on-accent) 25% 41.7%,transparent 41.7% 58.3%,var(--on-accent) 58.3% 75%,transparent 75%) center/100% 58.3% no-repeat var(--stop)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkr{float:right;margin-left:.5em;color:var(--fg)}#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}[data-w=claude5]{--wbg:var(--w-black);--wsh:var(--w-black-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wy[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);border-bottom:0;box-shadow:3px 0 0 var(--wsh,transparent);padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin:0 4px 0 0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .wy[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wl{color:var(--link)}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}#cstat .cb.nocard{background:var(--stop);color:var(--on-accent);border-color:var(--stop);box-shadow:none}#cstat .cb.retry{font-style:italic}
 #gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}#chattab:not([hidden]){position:relative}#chattab #chatbadge{position:absolute;top:-.3em;right:-.5em;min-width:1.4em;height:1.4em;line-height:1.4em;border-radius:var(--r-pill);background:var(--stop);color:var(--on-accent);font-size:var(--fs-2xs);text-align:center}#chattab #chatbadge[hidden]{display:none}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}.pinm{flex:none;align-self:center;margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}.pinm+.pin{margin-left:0}#nowl{margin:0}
@@ -3643,9 +3724,10 @@ function stopbar(S,st,ac){var b=el("div","",""),on=st&&st.on,t=on?"Paused since 
  b.appendChild(k);b.appendChild(p0btn());S.appendChild(b);p0ui()}
 // #313: Wake on an idle Claude's row. Busy at once (ux #145), then
 // "Wake sent" for 60 s (the server allows 1 per min per Claude).
+// #826: then the block carries b.wake (what the router did); it replaces the button for ~30 s.
 var WK={};function wakeb(n){var k=el("button","wkb","Wake");function set(t,b){k.textContent=t;k.disabled=b}if(WK[n]>Date.now())set("Wake sent",true);
  k.onclick=function(e){e.stopPropagation();if(k.disabled)return;set("Waking...",true);k.classList.add("busy");
- fetch("api/wake",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){k.classList.remove("busy");if(!r.ok)throw r.status;WK[n]=Date.now()+60000;set("Wake sent",true)}).catch(function(x){k.classList.remove("busy");set("Failed ("+x+"), retry",false)})};return k}
+ fetch("api/wake",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,token:T})}).then(function(r){k.classList.remove("busy");if(!r.ok)throw r.status;WK[n]=Date.now()+60000;set("Wake sent",true);CSK="";cstat()}).catch(function(x){k.classList.remove("busy");set("Failed ("+x+"), retry",false)})};return k}
 // #330: Stop on a Claude's row (red square, white pause bars, #377; Material proportions, bars inset on all sides, #644). Asks first, busy at
 // once (ux #145), then polls like Stop all. The bars are CSS (::before) so the
 // row's text stays clean. A stopped row shows
@@ -3668,7 +3750,7 @@ var CSK="";function cstat(){fetch("api/status").then(function(r){if(!r.ok)throw 
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
  if(one){r(nm+": stopped since "+one.since+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
- else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle+(b.why?" ("+b.why+")":""));if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
+ else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle+(b.why?" ("+b.why+")":""));if(T){c.lastChild.appendChild(b.wake?el("span","wkr",b.wake):wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
  if(P.length){var pc=el("div","cb pend");pc.appendChild(el("div","cr","Pending ("+P.length+"):"));P.forEach(function(x){pc.appendChild(el("div","cr","- "+x))});S.appendChild(pc)}attach();if(LRF)chint();
  if(S.querySelector(".cb")){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){
  cretry()})}
