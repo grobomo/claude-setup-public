@@ -68,7 +68,7 @@ ok "1i run has a --name" "$(grep -x -A1 -- --name "$T/args" | grep -x 'claude-br
 ok "1j finished run: rm -f also called" "$(grep -q '^rm -f claude-browser-check-' "$T/rm.log" && echo y)"
 echo hang > "$T/mode"; rm -f "$T/rm.log" "$T/hang.pid"
 CHECK_TIMEOUT=77 "$S" >/dev/null 2>&1 & sp=$!
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$T/hang.pid" ] && break; sleep 0.2; done
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$T/hang.pid" ] && break; sleep 0.2; done
 ok "1k CHECK_TIMEOUT passed" "$(grep -x 77 "$T/args")"
 kill -TERM "$sp"; wait "$sp" 2>/dev/null; rc=$?
 ok "1l killed caller exits 143" "$([ "$rc" = 143 ] && echo y)"
