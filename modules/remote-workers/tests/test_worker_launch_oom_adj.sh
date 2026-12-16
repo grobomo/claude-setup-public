@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2034,SC2317  # note is read in eval'd checks; py runs via bash -c
+# shellcheck disable=SC2016,SC2034,SC2317  # note is read in eval'd checks; py runs via bash -c
 # #814: worker-launch starts claude through `choom -n 600 --`
 # (ROUTE_OOM_ADJ). Non-root: imports the module and runs the
 # script it builds with fake choom/timeout/claude on PATH.
