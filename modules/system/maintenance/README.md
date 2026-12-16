@@ -122,3 +122,15 @@ runs AS a worker only; refuses `claude`, root and the gsu window account) after
 `sudo.log` and the I/O logs stay; the syslog copy (secure, journal)
 stops. `check` changes nothing. `undo` removes only its own file.
 Test (no root): `sh modules/system/maintenance/tests/test_setup_sudo_no_syslog.sh`.
+
+## prune-sudo-io-logs.sh (#754, part of #719)
+Decision 0040 turned on sudo I/O logs (`log_output`) for the worker accounts; nothing ever deleted them. This deletes sessions older than N days (decision 0080: 90). Installed by the approval queue as `/usr/local/sbin/claude-prune-sudo-io-logs` (`wiki/queue/754.steps`, pinned sha256; editing the script means a new sha256 there).
+
+- `run --days N [--dry-run]`: a session is old when its `timing` file was last written more than N days ago (`find -mtime +N`); its dir goes whole, then any parent left empty (`rmdir` only). Prints each dir and size (first 50), the total, and the log dir size after. `--dry-run` deletes nothing.
+- `install --days N`: `claude-prune-sudo-io-logs.service` + `.timer` (daily, `Persistent=true`), enabled, then `check`.
+- `check`: this timer and `systemd-tmpfiles-clean.timer` (it applies the /tmp 10-day rule from #721) must be active.
+- `rollback`: disables and removes the timer. Deleted logs stay deleted.
+- Safety: never follows symlinks (`find -P`, `rm -r` removes a link, not its target), stays on one filesystem, N must be 30..3650. The log dir is `iolog_dir` from sudoers (default `/var/log/sudo-io`); a value with `%` escapes, or set twice, is refused.
+- Test (no root, fake tree and systemctl): `sh tests/test_prune_sudo_io_logs.sh`
+
+Sources: sudoers(5) on this machine (sudo-1.9.17): `iolog_dir` (default /var/log/sudo-io), `iolog_file` (default `%{seq}`), no expiry option. find(1): `-P`, `-mtime`.

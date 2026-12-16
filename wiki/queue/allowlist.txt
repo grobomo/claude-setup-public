@@ -10,6 +10,7 @@
 /usr/local/sbin/claude-add-gsu-workers
 /usr/local/sbin/claude-measure-disk
 /usr/local/sbin/claude-setup-log-rotation
+/usr/local/sbin/claude-prune-sudo-io-logs
 # Folders a "gsu-file SRC DEST SHA256" step may install into (#462),
 # with the file mode. Anything outside is refused. The sha256 pins the
 # bytes, so this list limits WHERE, the steps file limits WHAT.

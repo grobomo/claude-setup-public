@@ -170,6 +170,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0077: keep admission in shadow until the estimate is fixed (#660)](decisions/0077-hold-admission-enable.md)
 - [0078: Playwright WebKit repro deferred (#741)](decisions/0078-webkit-repro-deferred.md)
 - [0079: stop sudo's syslog copy for workers (#753)](decisions/0079-sudo-no-syslog-for-workers.md)
+- [0080: sudo I/O logs kept 90 days, then deleted (#754)](decisions/0080-sudo-io-log-retention.md) -- proposed
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md) -- proposed
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
