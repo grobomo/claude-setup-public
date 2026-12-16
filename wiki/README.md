@@ -44,6 +44,7 @@ How the setup works today, in five points:
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
+- [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
 - [Lesson 808: do not compare a count to a count of a different population](lessons/808-count-vs-other-population.md)
@@ -178,6 +179,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0083: pace the manager by the weekly usage limit: ok, lean, triage (#783)](decisions/0083-weekly-usage-pacing.md) -- proposed
 - [0084: archive Done cards older than 2 days (#802)](decisions/0084-archive-done-cards.md) -- proposed
 - [0085: admission count cap follows the worker roster (#815, #816)](decisions/0085-admission-cap-follows-roster.md) -- accepted
+- [0086: evidence watch for conditions the user cannot catch by hand (#825)](decisions/0086-evidence-watch.md) -- proposed
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
