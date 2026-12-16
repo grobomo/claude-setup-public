@@ -104,6 +104,7 @@ export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
 export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export REVIEW_DIR=$T/rev ROUTE_ACT_CMD=$T/bin/act ROUTE_LIMITS=$T/limits.csv
 export ROUTE_MAX_5H=80  # default is off (#612); test the gate itself
+export ROUTE_EXAM_AUTO=off  # #756: only the EX tests sit exams
 export ROUTE_P0_SPLIT=off  # #556: the split tests turn it on
 export ROUTE_P0_GRACE_S=0  # #555: no wait; the G tests set it
 export ROUTE_WORKERS=claude2 ROUTE_OUT=$T/out PATH=$T/bin:$PATH
@@ -1426,6 +1427,46 @@ reset; rm -f "$STATE_DIR/router-history.jsonl"; ROUTE_MAX_RUNNING=2 r
 chk "AD3 pinned ROUTE_MAX_RUNNING=2 is logged as mode 2" 'grep -q "\"mode\": 2" "$STATE_DIR/router-history.jsonl"'
 reset; rm -f "$STATE_DIR/router-history.jsonl"; ROUTE_ADMISSION_STATE=/proc/nope/x ROUTE_HISTORY=/proc/nope/h r
 chk "AD4 unwritable history: tick still ends normally" '[[ $OUT != *Traceback* ]]'
+
+# #756: an idle worker with no exam pass sits the exam on its own
+cat >"$T/bin/exam" <<'XEOF'
+#!/bin/bash
+echo "exam $EXAM_WORKER $*" >>"$RT/log"
+sleep "${EXAM_FAKE_SLEEP:-0}"
+exit 0
+XEOF
+chmod +x "$T/bin/exam"
+export ROUTE_EXAM_CMD=$T/bin/exam
+ex() { rm -rf "$STATE_DIR/exam-auto"; rm -f "$T/exam/results/results.tsv"
+  for w in claude2 claude3 claude4; do
+    printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
+  printf '{"workers":["claude2","claude5"]}' >/dev/null
+  export ROUTE_WORKERS="claude2 claude5 claude6"; }
+exr() { ROUTE_EXAM_AUTO=on r "$@"; sleep 0.5; LOG=$(cat "$T/log"); }
+exrow() { printf '%s\t231\t%s\tpass=%s\t9s\tx\n' "$1" "$2" "$3" >>"$EXAM/results/results.tsv"; }
+hbexam() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["exam_running"])' "$STATE_DIR/router-heartbeat.json"; }
+export ROUTE_HEARTBEAT=$STATE_DIR/router-heartbeat.json
+now_stamp() { date -d "$1" +%Y%m%d-%H%M%S; }
+
+reset; ex; cards "$(card 5 Queued 3 "$W")"; EXAM_FAKE_SLEEP=3 exr
+chk "EX1 no row: exam starts for the first unexamined worker" '[[ $LOG == *"exam claude5 231-aborted-run"* ]] && [[ $OUT == *"claude5: no exam pass; exam 231-aborted-run starts"* ]]'
+chk "EX2 only one exam at a time (claude6 waits)" '[ "$(grep -c "^exam " "$T/log")" = 1 ]'
+chk "EX3 heartbeat names the running exam" '[ "$(hbexam)" = claude5 ]'
+reset; cards "$(card 5 Queued 3 "$W")"; EXAM_FAKE_SLEEP=3 exr
+chk "EX4 next tick: no second start while it runs" '[[ $OUT == *"claude5: exam running"* ]] && [[ $LOG != *"exam claude"* ]]'
+sleep 3.5
+reset; ex; for w in claude5 claude6; do exrow s "$w" yes; done; cards "$(card 5 Queued 3 "$W")"; exr
+chk "EX5 pass rows: no exam" '[[ $LOG != *"exam claude"* ]] && [ "$(hbexam)" = "" ]'
+reset; ex; exrow "$(now_stamp '1 hour ago')" claude5 no; exrow s claude6 yes; cards "$(card 5 Queued 3 "$W")"; exr
+chk "EX6 fail row 1 h old: no retry" '[[ $LOG != *"exam claude"* ]]'
+chk "EX7 fail row: one alert, card still routes" '[ "$(grep -c "alert Worker claude5 failed the exam" "$T/sec.log")" = 1 ]'
+exr
+chk "EX8 alert is not repeated next tick" '[ "$(grep -c "failed the exam" "$T/sec.log")" = 1 ]'
+reset; ex; exrow "$(now_stamp '7 hours ago')" claude5 no; exrow s claude6 yes; cards "$(card 5 Queued 3 "$W")"; exr
+chk "EX9 fail row 7 h old: exam retried" '[[ $LOG == *"exam claude5"* ]]'
+reset; ex; exrow s claude6 yes; cards "$(card 5 Queued 3 "$W")"; exr --dry-run
+chk "EX10 dry run shows the exam, starts nothing" '[[ $OUT == *"claude5: no exam pass; exam 231-aborted-run would start"* ]] && [[ $LOG != *"exam claude"* ]]'
+rm -f "$T/sec.log"; ROUTE_EXAM_AUTO=off
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

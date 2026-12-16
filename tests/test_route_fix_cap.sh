@@ -33,6 +33,7 @@ export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
 export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
 export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
 export ROUTE_OUT=$T/out PATH=$T/bin:$PATH
+export ROUTE_EXAM_AUTO=off  # #756: these tests do not sit exams
 export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
 printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
 export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg

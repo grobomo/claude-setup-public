@@ -28,3 +28,6 @@ Both tokens are typed or pasted at the remote terminal and handled by the two lo
 ## Not done here
 - CLAUDE.md sync for remote workers (`sync-worker-rules` goes through this server's sudo).
 - `board.env`: the router stays here (plan design 1), a remote worker has none.
+
+## The exam is automatic (#756)
+A new worker needs no manual exam. Once it is in the roster and idle with no row in the exam `results.tsv`, the router runs `tools/run-worker-exam` for it in the background (one exam at a time; the worker takes no card meanwhile). The heartbeat key `exam_running` names it. A fail queues one alert and is retried after 6 h. Until it passes, the worker gets no card with a hint word (#408). Turn off with `ROUTE_EXAM_AUTO=off`.
