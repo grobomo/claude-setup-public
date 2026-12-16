@@ -2540,12 +2540,35 @@ def wake(name, now=None):
     return 202, "wake sent"
 
 
+def stop_when(epoch):
+    """#851: "Dec 16 2:31 PM" in the user's zone (America/Chicago, as
+    reset_day), short; the server's zone if zoneinfo is missing."""
+    try:
+        from zoneinfo import ZoneInfo
+        t = datetime.datetime.fromtimestamp(epoch, ZoneInfo("America/Chicago"))
+    except (ImportError, KeyError, OSError):
+        t = datetime.datetime.fromtimestamp(epoch)
+    return f"{t:%b} {t.day} {t.hour % 12 or 12}:{t:%M} {'AM' if t.hour < 12 else 'PM'}"
+
+
+def stop_by(path):
+    """#851: who stopped, from the switch file the tool writes
+    ("DATE by NAME"). "" for an old record: no "by", or the old
+    literal "phone" (before the app passed the login)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            m = re.search(r" by ([a-z0-9_-]{1,20})\s*$", f.readline())
+    except OSError:
+        return ""
+    return "" if not m or m.group(1) == "phone" else m.group(1)
+
+
 def stop_state():
     """#250: {"on", "since" (HH:MM), "state", "detail"} from the
     STOP-ALL switch file and stop-all.status (tools/stop-all-claude)."""
     sw = os.path.join(STATE, "STOP-ALL")
     out = {"on": os.path.exists(sw), "since": "", "state": "", "detail": "",
-           "one": {},  # #330: {name: {"since", "state", "detail"}}
+           "one": {},  # #330: {name: {"since", "when", "by", "state", "detail"}}
            "hosts": []}  # #470: "HOST: stopped N" / "HOST: unreachable"
     d = os.path.join(STATE, "STOP-ONE")
     try:
@@ -2553,8 +2576,10 @@ def stop_state():
     except OSError:
         names = []
     for n in names:
-        o = out["one"][n] = {"since": "", "state": "", "detail": ""}
+        o = out["one"][n] = {"since": "", "when": "", "by": stop_by(os.path.join(d, n)),
+                             "state": "", "detail": ""}
         try:
+            o["when"] = stop_when(os.path.getmtime(os.path.join(d, n)))
             o["since"] = time.strftime("%H:%M", time.localtime(os.path.getmtime(os.path.join(d, n))))
             with open(os.path.join(d, n + ".status"), encoding="utf-8") as f:
                 j = json.load(f)
@@ -2583,13 +2608,13 @@ STOP_TOOL = os.path.abspath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "stop-all-claude"))
 
 
-def start_stop_all(resume, only=""):
+def start_stop_all(resume, only="", by="phone"):
     """#250: run tools/stop-all-claude detached, in its own systemd
     unit (outside this service's cgroup and MemoryMax). No waiting."""
     cmd = shlex.split(os.environ.get("STOP_ALL_CMD") or (
         "systemd-run --user --collect --quiet --unit=stop-all-claude-%d %s"
         % (int(time.time()), shlex.quote(STOP_TOOL))))
-    cmd += (["--only", only] if only else []) + (["--resume"] if resume else []) + ["--by", "phone"]
+    cmd += (["--only", only] if only else []) + (["--resume"] if resume else []) + ["--by", by if re.fullmatch(r"[a-z0-9_-]{1,20}", by) else "phone"]
     # the tool decides "manager or worker" with the app's own rule (#330)
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True,
@@ -3899,7 +3924,7 @@ var LASTB=[];
 var CSK="";function cstat(){fetch("api/status").then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){var B=d.blocks||[],P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A]),S=$("cstat");LASTB=B.map(function(b){return b.name});if(k==CSK&&!cmiss())return;CSK=k;WK=B.map(function(b){return b.name}).filter(function(x){return x!="claude"});p0ui();[].slice.call(document.querySelectorAll("#nowl .cb")).forEach(function(c){c.remove()});S.textContent="";var SS=$("stopslot");SS.textContent="";var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);else if(ac){var ab=el("div","","");ab.id="stopbar";ab.appendChild(ac);SS.appendChild(ab)}
  B.forEach(function(b){var c=el("div","cb"),nm=b.name=="claude"?"Manager":b.name;c.dataset.w=b.name;function r(t){c.appendChild(el("div","cr",t))}
  var one=(d.stop&&d.stop.one||{})[b.name];
- if(one){r(nm+": stopped since "+one.since+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
+ if(one){r(nm+": stopped "+(one.by?"by "+one.by+" ":"")+"at "+(one.when||one.since)+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
  else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle+(b.why?" ("+b.why+")":""));if(T){c.lastChild.appendChild(b.wake?el("span","wkr",b.wake):wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
  if(P.length){var pc=el("div","cb pend");pc.appendChild(el("div","cr","Pending ("+P.length+"):"));P.forEach(function(x){pc.appendChild(el("div","cr","- "+x))});S.appendChild(pc)}attach();if(LRF)chint();
  if(S.querySelector(".cb")){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){
@@ -5171,14 +5196,14 @@ class H(http.server.BaseHTTPRequestHandler):
             record_active()
             return self.out(200, '{"ok":true}')
         if self.path in ("/api/stop-all", "/api/resume"):  # #250
-            start_stop_all(self.path == "/api/resume")
+            start_stop_all(self.path == "/api/resume", by=who_posts(self.client_address[0]))
             return self.out(202, '{"ok":true}')
         if self.path in ("/api/stop-one", "/api/resume-one"):  # #330
             name = str(d.get("name", ""))[:20]
             if name not in {x["name"] for x in status_blocks()} or not re.fullmatch(r"[a-z0-9_-]{1,20}", name):
                 return self.out(404, '{"error":"unknown Claude"}')
             self.audit(f"{self.path[5:]} {name}")
-            start_stop_all(self.path == "/api/resume-one", name)
+            start_stop_all(self.path == "/api/resume-one", name, who_posts(self.client_address[0]))
             return self.out(202, '{"ok":true}')
         if self.path == "/api/wake":  # #313: one-tap Wake
             name = str(d.get("name", ""))[:20]

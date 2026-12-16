@@ -1625,7 +1625,7 @@ check "UF7 api/feedsum: token needed, bad card 400; page asks one card at a time
 b1=$(apost stop-all '{}'); sleep 0.3
 check "SA1 api/stop-all and api/resume: 403 without token, nothing run" '[ "$b1" = 403 ] && [ "$(apost resume "{}")" = 403 ] && [ ! -e "$T/stop.log" ]'
 b2=$(apost stop-all "{\"token\":\"$TOK\"}"); b3=$(apost resume "{\"token\":\"$TOK\"}"); sleep 0.5
-check "SA2 with token: 202, tool run as --by phone, then --resume --by phone" '[ "$b2" = 202 ] && [ "$b3" = 202 ] && [ "$(cat "$T/stop.log")" = "$(printf -- "--by phone\n--resume --by phone")" ]'
+check "SA2 with token: 202, tool run as --by LOGIN (#851), then --resume --by LOGIN" '[ "$b2" = 202 ] && [ "$b3" = 202 ] && [ "$(cat "$T/stop.log")" = "$(printf -- "--by user1\n--resume --by user1")" ]'
 echo '{"state":"ship finishing","detail":"waiting"}' > "$T/st/stop-all.status"; : > "$T/st/STOP-ALL"
 out=$(curl -s $U/api/status); b4=$(apost chat "{\"token\":\"$TOK\",\"text\":\"hi\"}")
 check "SA3 switch on: status says PAUSED first, stop.on + state; chat 503" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);s=d[\"stop\"];assert d[\"lines\"][0].startswith(\"PAUSED since \") and s[\"on\"] and s[\"state\"]==\"ship finishing\" and len(s[\"since\"])==5" && [ "$b4" = 503 ]'
@@ -1648,13 +1648,19 @@ check "SO1 api/stop-one without token: 403, nothing run" '[ "$o1" = 403 ] && [ !
 o2=$(apost stop-one "{\"token\":\"$TOK\",\"name\":\"ghost;x\"}"); o3=$(apost resume-one "{\"token\":\"$TOK\"}"); sleep 0.3
 check "SO2 unknown or missing name: 404, nothing run" '[ "$o2" = 404 ] && [ "$o3" = 404 ] && [ ! -e "$T/stop.log" ]'
 o4=$(apost stop-one "{\"token\":\"$TOK\",\"name\":\"claude9\"}"); o5=$(apost resume-one "{\"token\":\"$TOK\",\"name\":\"claude9\"}"); sleep 0.5
-check "SO3 with token: 202, tool run --only NAME, then --only NAME --resume, audited" '[ "$o4" = 202 ] && [ "$o5" = 202 ] && [ "$(cat "$T/stop.log")" = "$(printf -- "--only claude9 --by phone\n--only claude9 --resume --by phone")" ] && tail -n 2 "$A" | grep -q "stop-one claude9"'
+check "SO3 with token: 202, tool run --only NAME, then --only NAME --resume, audited" '[ "$o4" = 202 ] && [ "$o5" = 202 ] && [ "$(cat "$T/stop.log")" = "$(printf -- "--only claude9 --by user1\n--only claude9 --resume --by user1")" ] && tail -n 2 "$A" | grep -q "stop-one claude9"'
 mkdir -p "$T/st/STOP-ONE"; : > "$T/st/STOP-ONE/claude9"; echo '{"state":"stopped","detail":"x"}' > "$T/st/STOP-ONE/claude9.status"
 out=$(curl -s $U/api/status); w8=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude9\"}")
 check "SO4 STOP-ONE file: status stop.one has the name and its state; STOP-ALL stays off; wake 503" 'echo "$out" | python3 -c "import json,sys;s=json.load(sys.stdin)[\"stop\"];assert not s[\"on\"] and list(s[\"one\"])==[\"claude9\"] and s[\"one\"][\"claude9\"][\"state\"]==\"stopped\"" && [ "$w8" = 503 ]'
+# #851: who and when, from the switch file (by user, by tool, old record)
+printf '2026-12-16 14:31:00 CST by user1\n' > "$T/st/STOP-ONE/claude9"; printf '2026-12-16 14:31:00 CST by manager\n' > "$T/st/STOP-ONE/claude3"
+printf '2026-12-16 14:31:00 CST by phone\n' > "$T/st/STOP-ONE/claude4"; : > "$T/st/STOP-ONE/claude5"
+touch -d '2026-12-16 20:31:00 UTC' "$T/st/STOP-ONE"/claude[3459]
+out=$(curl -s $U/api/status)
+check "SO6 stop.one by/when (#851): login, tool name, old 'phone' and empty record -> by empty; Central short time" 'echo "$out" | python3 -c "import json,sys;o=json.load(sys.stdin)[\"stop\"][\"one\"];g=lambda n:(o[n][\"by\"],o[n][\"when\"]);assert g(\"claude9\")==(\"user1\",\"Dec 16 2:31 PM\"),o;assert g(\"claude3\")==(\"manager\",\"Dec 16 2:31 PM\"),o;assert g(\"claude4\")==(\"\",\"Dec 16 2:31 PM\"),o;assert g(\"claude5\")==(\"\",\"Dec 16 2:31 PM\"),o"'
 rm -rf "$T/st/STOP-ONE" "$T/st/status/claude9.json"
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
-check "SO5 UI: pause button asks first, busy at once, stopped row shows Resume, hidden under Stop all, 44 px, red from var, bars inset like Material pause (#644)" '[[ "$J" == *"if(!on&&!confirm(\"Stop \"+(n==\"claude\"?\"Manager\":n)+\" now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"fetch(on?\"api/resume-one\":\"api/stop-one\""* && "$J" == *": stopped since \"+one.since"* && "$J" == *"if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop"* && "$C" == *"#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;"*"width:1.7em;height:1.7em;"*"background:linear-gradient(90deg,transparent 25%,var(--on-accent) 25% 41.7%,transparent 41.7% 58.3%,var(--on-accent) 58.3% 75%,transparent 75%) center/100% 58.3% no-repeat var(--stop)}"* ]]'
+check "SO5 UI: pause button asks first, busy at once, stopped row shows Resume, hidden under Stop all, 44 px, red from var, bars inset like Material pause (#644)" '[[ "$J" == *"if(!on&&!confirm(\"Stop \"+(n==\"claude\"?\"Manager\":n)+\" now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"fetch(on?\"api/resume-one\":\"api/stop-one\""* && "$J" == *": stopped \"+(one.by?\"by \"+one.by+\" \":\"\")+\"at \"+(one.when||one.since)"* && "$J" == *"if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop"* && "$C" == *"#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;"*"width:1.7em;height:1.7em;"*"background:linear-gradient(90deg,transparent 25%,var(--on-accent) 25% 41.7%,transparent 41.7% 58.3%,var(--on-accent) 58.3% 75%,transparent 75%) center/100% 58.3% no-repeat var(--stop)}"* ]]'
 
 # #313 Wake button: idle only, 1 per min per Claude, audited, manager request file
 mkdir -p "$T/st/status" "$T/st2"; now=$(date +%s); WR=$T/st/wake-request
