@@ -54,6 +54,12 @@ exits quietly, flock):
      PR; a merge conflict past the cap, on any card, is a rebase
      run (#667): not counted, at most MAX_REBASES (3) per PR
      (table rebases).
+     #699: a body-only edit after a "changes" verdict (same commit,
+     new body tag, no newer manager ask) is the answer: a review,
+     not a fix run.
+   - orphan PRs (#699): an open PR on a worker branch whose card
+     has no route row in running or review (route-prs --open) gets
+     the same automatic review; log "orphan PR N -> review".
      #567: any review row whose PR body has "Reddit-query: TEXT" lines
      (max 3, route-prs "reddit"): each unanswered one runs through
      ROUTE_REDDIT_CMD (summarize-reddit-quarantined) and one PR comment per query (#609, total time capped by ROUTE_REDDIT_BUDGET)
@@ -1413,7 +1419,8 @@ class Router:
                         continue
                 if mine:
                     self.broker(card, mine)  # #567
-                if mine and (mine.get("fix") or mine.get("changes")):
+                if mine and (mine.get("fix") or (mine.get("changes")
+                                                 and not self.body_answers(mine))):
                     # #344: a change the manager asked for after the
                     # last commit is the worker's turn: a fix run,
                     # same budget as red checks, never a review
@@ -1792,6 +1799,44 @@ class Router:
         print(f"#{card}: auto-review PR {num} rc={rc} {verdict or '(none)'}")
         if rc == 0 and verdict == "changes":
             self.post_review(card, url, head, num, now)
+
+    def body_answers(self, p):
+        """#699: True when the newest "changes" verdict was on this same
+        commit but an older PR body, and no manager ask came after it:
+        the worker answered with a body-only edit (a waiver line, #635).
+        No commit means route-prs keeps "changes" true forever, so
+        without this the PR went to fix runs until the cap and stalled
+        (#658). It gets a review of the new body instead."""
+        head, tag = p.get("head") or "", p.get("bodytag") or ""
+        if not head or not tag:
+            return False
+        r = self.c.execute("SELECT head, at, posted_at FROM reviews WHERE pr=? AND rc=0"
+                           " AND verdict='changes' ORDER BY at DESC LIMIT 1",
+                           (p["url"],)).fetchone()
+        if not r or not r[0].startswith(head + "-") or r[0] == head + "-" + tag:
+            return False
+        # a manager comment newer than the posted review is a new ask
+        # (60 s: the posted comment itself can be stamped a bit later)
+        return (p.get("ask_at") or 0) <= (r[2] or r[1]) + 60
+
+    def orphans(self, now):
+        """#699: auto-review open worker PRs the router has no route
+        for (card closed or relabeled, PR opened outside a route). The
+        merge sweep needs a saved review of head + body; without a
+        route row review() never ran for them (#636, #693). Same
+        review() as routed PRs: one per head + body, hourly gap per
+        card, limits_high and STOP-ALL guards."""
+        if env("ROUTE_REVIEW") == "off" or os.path.exists(stop_file()):
+            return
+        out = run(env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs")), "--open")
+        busy = {c for (c,) in self.c.execute(
+            "SELECT card FROM routes WHERE state IN ('running','review')")}
+        for p in json.loads(out or "[]"):
+            card = p.get("card")
+            if not isinstance(card, int) or card in busy:
+                continue
+            print(f"orphan PR {p.get('number')} -> review (#{card}, no route)")
+            self.review(card, p, now)
 
     def answers_ask(self, url, head, key=None):
         """#506: True if head is a push after a "changes" verdict on an
@@ -2401,6 +2446,7 @@ def main(a):
             step("p0_pass", r.p0_pass, cards, p0, int(time.time()))
         ok_u, u = step("untriaged", untriaged, cards, int(time.time()), dry)
         untri = u if ok_u else []
+    step("orphans", r.orphans, int(time.time()))  # #699: after check()
     step("prune_waits", r.prune_waits)
     if ok:  # #556: before assign: a worker on a split run is busy
         step("split_check", r.split_check, cards, p0, int(time.time()))

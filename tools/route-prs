@@ -31,9 +31,14 @@
 #   if none. route-start puts it in the fix prompt, fenced as data.
 # Owner: ROUTE_OWNER, else gh api user (asked once, only when an
 #   open PR exists).
+# route-prs --open (#699): every OPEN PR on a worker branch
+#   (claudeN/CARD-*): [{number,url,head,branch,worker,card,bodytag}].
+#   One light gh call (no checks). The router auto-reviews the ones
+#   it has no route for (orphans).
 set -u
-if ! [[ $# -eq 2 && $1 =~ ^[a-z0-9]+$ && ${2:-} =~ ^[0-9]+$ ]]; then
-  echo "usage: route-prs WORKER CARD" >&2; exit 2
+if [[ $# -eq 1 && $1 == --open ]]; then set -- --open 0
+elif ! [[ $# -eq 2 && $1 =~ ^[a-z0-9]+$ && ${2:-} =~ ^[0-9]+$ ]]; then
+  echo "usage: route-prs WORKER CARD | route-prs --open" >&2; exit 2
 fi
 C=${BOARD_CONFIG:-$HOME/.config/claude-setup/board.env}
 R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
@@ -149,6 +154,25 @@ def gh_json(*args):
             time.sleep(wait * 2 ** n)
     sys.exit(1)
 R = sys.argv[3]
+def body_tag(body):
+    """#635: 8 hex of the PR body; the auto-review file name carries it
+    (same rule in review-worker-pr and self-merge-pr)."""
+    t = (body or "").replace("\r\n", "\n").strip()
+    return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
+if sys.argv[1] == "--open":  # #699
+    out = []
+    for x in gh_json("pr", "list", "-R", R, "--state", "open", "-L", "100",
+                     "--json", "number,url,headRefName,headRefOid,body"):
+        m = re.fullmatch(r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+",
+                         x.get("headRefName") or "")
+        if m:
+            out.append({"number": x["number"], "url": x["url"],
+                        "head": x.get("headRefOid") or "",
+                        "branch": x["headRefName"], "worker": m.group(1),
+                        "card": int(m.group(2)),
+                        "bodytag": body_tag(x.get("body"))})
+    print(json.dumps(out))
+    sys.exit(0)
 p = sys.argv[1] + "/" + sys.argv[2] + "-"
 mine = [x for x in gh_json("pr", "list", "-R", R, "--state", "all",
                            "-L", "100", "--json", "number,state,url,"
@@ -166,12 +190,6 @@ def reddit(body):
     return [m.strip() for m in re.findall(
         r"(?mi)^[ \t]*Reddit-query:[ \t]*(\S.*)$", body or "")]
 
-
-def body_tag(body):
-    """#635: 8 hex of the PR body; the auto-review file name carries it
-    (same rule in review-worker-pr and self-merge-pr)."""
-    t = (body or "").replace("\r\n", "\n").strip()
-    return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
 
 
 out = []

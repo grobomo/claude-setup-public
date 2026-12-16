@@ -1,0 +1,117 @@
+#!/bin/bash
+# Offline tests for #699: the router auto-reviews open worker PRs it
+# has no route for (orphans), and a body-only edit after a "changes"
+# verdict gets a review, not a fix run (#658, #635).
+# S=path overrides the router, RP=path route-prs (mutation checks).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/route-cards-to-workers"}
+RP=${RP:-"$D/tools/route-prs"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
+mkdir -p "$T/bin" "$T/proc" "$T/prs" "$T/state"
+sh_() { printf '#!/bin/bash\n%s\n' "$2" >"$T/bin/$1"; }
+sh_ cards 'cat "$RT/cards.json"'
+sh_ prs 'if [ "$1" = --open ]; then cat "$RT/open.json" 2>/dev/null || echo "[]"; exit; fi
+cat "$RT/prs/$2" 2>/dev/null || echo "[]"'
+sh_ start 'echo "start $*" >>"$RT/log"; d=$RT/proc/4$2; mkdir -p "$d"
+printf "4$2 (a) b) S 1 4$2 4$2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n" >"$d/stat"
+printf "%s\0" bash /x/as-claude2 route-$2 >"$d/cmdline"; echo "4$2 777"'
+sh_ stop 'rm -rf "$RT/proc/$3"'
+sh_ act 'echo "act $*" >>"$RT/log"'
+sh_ review 'echo "review $*" >>"$RT/log"; echo "verdict: no-blocking-findings"'
+sh_ save 'echo saved'
+sh_ secretary 'exit 0'
+sh_ unblock 'exit 0'
+chmod +x "$T"/bin/*
+export ROUTE_UNBLOCK_CMD=$T/bin/unblock
+export RT=$T ROUTE_DB=$T/routes.db ROUTE_PROC=$T/proc STATE_DIR=$T/state
+export ROUTE_CARDS_CMD=$T/bin/cards ROUTE_PRS_CMD=$T/bin/prs
+export ROUTE_START_CMD=$T/bin/start ROUTE_STOP_CMD=$T/bin/stop
+export ROUTE_REVIEW_CMD=$T/bin/review ROUTE_SAVE_CMD=$T/bin/save
+export ROUTE_ACT_CMD=$T/bin/act ROUTE_SECRETARY_CMD=$T/bin/secretary
+export REVIEW_DIR=$T/rev ROUTE_LIMITS=$T/limits.csv ROUTE_WORKERS=claude2
+export ROUTE_OUT=$T/out PATH=$T/bin:$PATH
+export EXAM=$T/exam; mkdir -p "$EXAM/results" "$T/out"
+printf 's\t1\tclaude2\tpass=yes\t5s\tpassed 3 failed 0\n' >"$EXAM/results/results.tsv"
+export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
+printf 'MemTotal: 2000000 kB\nMemAvailable: 1000000 kB\n' >"$T/meminfo"
+echo "0.5 1.00 1.00 1/200 999" >"$T/loadavg"; : >"$T/limits.csv"
+
+W='"worker-ok"'
+NOW=$(date +%s)
+card() { printf '[{"number":5,"status":"%s","prio":3,"pin":false,"state":"OPEN","labels":[%s]}]' "$1" "$2" >"$T/cards.json"; }
+r() { : >"$T/log"; OUT=$(python3 -I "$S" "$@" 2>&1); RC=$?; LOG=$(cat "$T/log"); }
+sql() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()' "$T/routes.db" "$1"; }
+q() { python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+print(" ".join("|".join(map(str, r)) for r in c.execute(sys.argv[2])))' "$T/routes.db" "$1"; }
+# orphan PR 70 on card 7 (no route), head h7, body tag t7
+open7() { printf '[{"number":70,"url":"u/pull/70","head":"h7","branch":"claude3/7-x","worker":"claude3","card":7,"bodytag":"%s"}]' "${1:-t7}" >"$T/open.json"; }
+
+# O: orphans
+rm -f "$T/routes.db"; card Done ""; open7; r --dry-run
+chk "O1 dry-run: says it would review, writes nothing" '[[ $OUT == *"orphan PR 70 -> review"* && $OUT == *"would auto-review PR 70"* && -z $LOG ]] && [ -z "$(q "select pr from reviews")" ]'
+r
+chk "O2 orphan PR -> review run + row (head-BODYTAG)" '[[ $LOG == *"review 70"* ]] && [ "$(q "select pr,head,card,rc from reviews")" = "u/pull/70|h7-t7|7|0" ]'
+chk "O3 log line names it" '[[ $OUT == *"orphan PR 70 -> review (#7, no route)"* ]]'
+r
+chk "O4 same head + body: no second review" '[[ $LOG != *review* ]]'
+sql "update reviews set at=at-4000"; open7 t8; r
+chk "O5 body edit: fresh review of the new key" '[[ $LOG == *"review 70"* ]] && [[ $(q "select head from reviews order by at") == *"h7-t8"* ]]'
+open7 t9; ROUTE_REVIEW=off r
+chk "O6 ROUTE_REVIEW=off: no review" '[[ $LOG != *review* && $OUT != *"orphan PR"* ]]'
+touch "$STATE_DIR/STOP-ALL"; sql "update reviews set at=at-4000"; r
+chk "O7 STOP-ALL: no review" '[[ $LOG != *review* ]]'
+rm -f "$STATE_DIR/STOP-ALL"
+# a card the router routes is not an orphan: check() owns it
+# (card 7 on the board, its PR open: the review route stays)
+printf '[{"number":7,"status":"In review","prio":3,"pin":false,"state":"OPEN","labels":[%s]}]' "$W" >"$T/cards.json"
+printf '[{"number":70,"state":"OPEN","url":"u/pull/70","head":"h7","fix":"","changes":false,"ask_at":0,"bodytag":"t9"}]' >"$T/prs/7"
+sql "insert or replace into routes(card, worker, started, pid, state, pr, st, miss) values(7,'claude2',0,0,'review','u/pull/70',0,0)"
+r
+chk "O8 card with a review route: not an orphan" '[[ $OUT == *"waiting for my review"* && $OUT != *"orphan PR 70"* ]]'
+rm -f "$T/open.json"
+
+# B: body-only edit after a "changes" verdict (route 5 in review)
+# pr TAG ASK_AT: open PR 12, head h1, a manager ask at ASK_AT
+pr() { printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"","changes":true,"ask":"x","ask_at":%s,"bodytag":"%s"}]' "$2" "$1" >"$T/prs/5"; }
+setup() {
+  rm -f "$T/routes.db"; rm -rf "$T/proc"/*
+  printf '[{"number":12,"state":"OPEN","url":"u/pull/12","head":"h1","fix":"","changes":false,"ask_at":0,"bodytag":"t1"}]' >"$T/prs/5"
+  card Queued "$W"; r; card Now "$W"; r
+  sql "delete from reviews"; sql "delete from fixes"
+  # the "changes" review of h1 + body t1, posted 20 min ago
+  sql "insert into reviews(pr,head,card,at,rc,verdict,tries,posted_at) values('u/pull/12','h1-t1',5,$((NOW-1300)),0,'changes',1,$((NOW-1200)))"
+}
+setup; pr t2 $((NOW-1200)); r
+chk "B1 body-only edit after changes -> review, not fix" '[[ $LOG == *"review 12"* && $LOG != *start* ]]'
+chk "B2 ...review row for the new body" '[[ $(q "select head||\":\"||verdict from reviews") == *"h1-t2:no-blocking-findings"* ]]'
+setup; pr t1 $((NOW-1200)); r
+chk "B3 same body as the changes review -> fix run" '[[ $LOG == *"start claude2 5 --fix u/pull/12"* && $LOG != *review* ]]'
+setup; pr t2 $((NOW-60)); r
+chk "B4 manager ask after the review -> fix run" '[[ $LOG == *"start claude2 5 --fix"* && $LOG != *review* ]]'
+setup; sql "update reviews set head='h0-t1'"; pr t2 $((NOW-1200)); r
+chk "B5 changes was on an older commit -> fix run" '[[ $LOG == *"start claude2 5 --fix"* ]]'
+setup; pr t2 $((NOW-1200)); r --dry-run
+chk "B6 dry-run: would review, writes nothing" '[[ $OUT == *"would auto-review PR 12"* && -z $LOG ]] && [ "$(q "select count(*) from reviews")" = 1 ]'
+
+# R: route-prs --open (fake gh)
+cat >"$T/bin/gh" <<'EOF2'
+#!/bin/bash
+echo "$*" >"$RT/gh-args"
+echo '[{"number":1,"url":"u1","headRefName":"claude2/185-x","headRefOid":"h1","body":"b"},
+{"number":2,"url":"u2","headRefName":"feature/x","headRefOid":"h2","body":""},
+{"number":3,"url":"u3","headRefName":"claude3/18-z","headRefOid":"h3"}]'
+EOF2
+chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
+OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" --open 2>&1); RC=$?
+TAGB=$(printf b | sha256sum | cut -c1-8)
+chk "R1 --open: worker branches only, card + body tag" '[ $RC = 0 ] && [ "$OUT" = "[{\"number\": 1, \"url\": \"u1\", \"head\": \"h1\", \"branch\": \"claude2/185-x\", \"worker\": \"claude2\", \"card\": 185, \"bodytag\": \"'"$TAGB"'\"}, {\"number\": 3, \"url\": \"u3\", \"head\": \"h3\", \"branch\": \"claude3/18-z\", \"worker\": \"claude3\", \"card\": 18, \"bodytag\": \"e3b0c442\"}]" ]'
+chk "R2 --open: one light call, open PRs, no checks" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state open"* && $(cat "$T/gh-args") != *statusCheckRollup* ]]'
+OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" --open x 2>&1); RC=$?
+chk "R3 --open with an extra arg -> usage, exit 2" '[ $RC = 2 ]'
+
+echo "passed $P failed $F"; [ "$F" = 0 ]
