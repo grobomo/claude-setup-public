@@ -169,11 +169,31 @@ rc, out = sh("check-disk-and-memory.sh", "90", "96", MEMINFO=t + "/mem", DF=t + 
 check("12b disk 97% > 90, memory under 96: fail on disk only",
       rc == 1 and "disk / 97%>90%" in out and "memory" not in out, out)
 open(t + "/load", "w").write("9.0 9.0 3.9 1/100 1\n")
-rc, out = sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2")
+rc, out = sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", LOAD_CSV=t + "/a.csv")
 check("13a 15-min load 3.9 on 2 CPUs, max 2 each: ok", rc == 0, out)
 open(t + "/load", "w").write("1.0 1.0 4.1 1/100 1\n")
-rc, out = sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2")
+rc, out = sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", LOAD_CSV=t + "/a.csv")
 check("13b 15-min load 4.1 > 4: fail", rc == 1 and "load 4.1" in out, out)
+# 13c-e cpu-load CSV (#735): row format, header once, no row on read failure.
+open(t + "/ps", "w").write("#!/bin/sh\ncat <<'X'\n"
+    "claude          claude -p --x\nclaude          /home/u/.local/bin/claude\n"
+    "claude          ugrep -G foo\npython3         python3 tools/run-local-tests a b\n"
+    "bash            /bin/bash -c source x run-local-tests y\nX\n")
+os.chmod(t + "/ps", 0o755)
+csv = t + "/load.csv"
+open(t + "/load", "w").write("1.5 2.5 3.5 1/100 1\n")
+sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=csv)
+sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=csv)
+rows = open(csv).read().splitlines()
+import re
+check("13c CSV: header once, row = time,l1,l5,l15,cpus,claude,tests",
+      len(rows) == 3 and rows[0] == "time,load1,load5,load15,cpus,claude,tests"
+      and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ,1\.5,2\.5,3\.5,2,2,1", rows[1]), str(rows))
+rc, out = sh("check-cpu-load.sh", "2", LOADAVG=t + "/nope", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=csv)
+check("13d unreadable loadavg: no new row", len(open(csv).read().splitlines()) == 3, out)
+open(t + "/ro", "w").close(); os.chmod(t + "/ro", 0o444)
+rc, out = sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=t + "/ro/x")
+check("13e unwritable CSV: check result unchanged (ok, rc 0)", rc == 0 and "load 3.5 ok" in out, out)
 open(t + "/snap", "w").close()
 os.utime(t + "/snap", (time.time() - 900, time.time() - 900))
 rc, out = sh("check-vpn-snapshot.sh", t + "/snap", "600")
