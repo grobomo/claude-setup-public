@@ -913,14 +913,22 @@ def shots(page, mode):
     # saved value), so all text shows on load; a tap still folds to
     # 2 rows and back. OFF: 2 rows on load (and after reload), tap
     # still opens. ON again: open at once.
-    # #504: the alarm block (.cb.alarm) comes first in #cstat; the
-    # checks below count Claude blocks only, so skip it there.
+    # #504, #641: the alarm chip is the first thing on the Stop all
+    # row (left), not in #cstat; the buttons stay on that row and
+    # on screen at phone width.
     page.evaluate("scrollTo(0,0)"); page.wait_for_selector("#cstat .cb:not(.alarm)")
     page.wait_for_timeout(1500)
-    a = page.evaluate("""(() => {var f=document.querySelector('#cstat').firstElementChild;
-      return [!!f && f.matches('.cb.alarm'), f ? f.textContent.slice(0, 7) : null]})()""")
-    if a != [True, "Alarm: "]:
-        fail("#504 alarm block not first in status: %r" % a)
+    a = page.evaluate("""(() => {var b=document.querySelector('#stopbar'),
+      f=b&&b.firstElementChild,k=b&&b.querySelector('button'),
+      fr=f.getBoundingClientRect(),kr=k.getBoundingClientRect();
+      return [f.matches('.alarm'), f.textContent.slice(0, 7),
+        !!document.querySelector('#cstat .alarm'),
+        fr.right <= kr.left,
+        [...b.querySelectorAll('button')].every(x =>
+          x.getBoundingClientRect().right <= innerWidth &&
+          Math.abs(x.getBoundingClientRect().top - kr.top) < 2)]})()""")
+    if a != [True, "Alarm: ", False, True, True]:
+        fail("#641 alarm chip not left on the Stop all row: %r" % a)
     ck = """(() => {var S=document.querySelector('#cstat'),R=[...S.querySelectorAll('.cb:not(.alarm) .cr')];
       return [S.querySelectorAll('.cb:not(.alarm)').length, R.length,
         R.map(r=>r.scrollWidth>r.clientWidth),
@@ -982,6 +990,16 @@ def shots(page, mode):
         !!b.closest('#cstat')]})()""")
     if pos != [True, False]:
         fail("#322 stop bar must be above the search bar: %r" % pos)
+    # #641: the icon row (#ubar) sticks right under the search bar
+    page.evaluate("scrollTo(0,1500)"); page.wait_for_timeout(300)
+    u = page.evaluate("""(() => {var u=document.querySelector('#ubar').getBoundingClientRect(),
+      s=document.querySelector('#sbar').getBoundingClientRect();
+      return [scrollY > 0, Math.abs(u.top - s.bottom) < 2,
+        u.bottom > 0 && u.top < innerHeight / 2,
+        getComputedStyle(document.querySelector('#ubar')).position]})()""")
+    snap("4e-ubar-sticky"); page.evaluate("scrollTo(0,0)")
+    if u != [True, True, True, "sticky"]:
+        fail("#641 icon row not sticky under the search bar: %r" % u)
     seen = []
     page.once("dialog", lambda d: (seen.append(d.message), d.dismiss()))
     page.click("#stopbar button"); page.wait_for_timeout(300)
