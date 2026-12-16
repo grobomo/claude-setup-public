@@ -2231,6 +2231,75 @@ def now_count(browser):
     finally:
         ctx.close()
 
+def network_drop(browser):
+    """#679: fetch() of the list is aborted once (Safari: TypeError
+    "Load failed"). No unhandledrejection, no client-error POST, the
+    cached rows stay, the retry hint shows, and the next refresh
+    loads the list again."""
+    posts, lists, stats = [], [], []
+    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                              reduced_motion="reduce")
+    ctx.add_init_script("localStorage.setItem('seen2','1');"
+                        "window.__ur=0;addEventListener("
+                        "'unhandledrejection',function(){window.__ur++})")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"#679: {e}"))
+    page.on("request", lambda r: posts.append(r.url)
+            if r.method == "POST" and "api/client-error" in r.url else None)
+    page.on("response", lambda r: lists.append(r.status)
+            if "api/list" in r.url else None)
+    page.on("response", lambda r: stats.append(r.status)
+            if "api/status" in r.url else None)
+    try:
+        page.goto(base + "/"); page.wait_for_selector("#list li")
+        n = page.locator("#list li").count()
+        hit = []
+        def drop_once(r):
+            hit.append(1); r.abort("internetdisconnected")
+        page.route("**/api/list*", drop_once, times=1)
+        page.evaluate("document.getElementById('refresh').click()")
+        for _ in range(30):  # no wait_for_function: CSP blocks it (#120)
+            if hit:
+                break
+            page.wait_for_timeout(100)
+        if not hit:
+            fail("#679 the list request was never aborted")
+        # load() also calls cstat(); a good api/status answer
+        # redraws #cstat. The hint must survive that: wait for a
+        # status answer that came after the drop, then look.
+        sb = len(stats)
+        for _ in range(50):
+            if len(stats) > sb:
+                break
+            page.wait_for_timeout(100)
+        if len(stats) <= sb:
+            fail("#679 no api/status answer after the drop")
+        page.wait_for_timeout(300)  # let the redraw run
+        try:
+            page.wait_for_selector("#cstat .retry", state="visible",
+                                   timeout=3000)
+        except Exception:
+            fail("#679 no retry hint after the dropped list fetch")
+        page.wait_for_timeout(500)  # let a client-error POST happen
+        if page.evaluate("window.__ur"):
+            fail("#679 unhandledrejection after a dropped list fetch")
+        if posts:
+            fail("#679 client-error POST after a network drop: %r" % posts)
+        if page.locator("#list li").count() != n:
+            fail("#679 rows lost after the drop")
+        before = len(lists)
+        page.evaluate("document.getElementById('refresh').click()")
+        for _ in range(30):
+            if len(lists) > before:
+                break
+            page.wait_for_timeout(100)
+        if len(lists) <= before or lists[-1] != 200:
+            fail("#679 no good list answer on the next refresh: %r" % lists)
+        if page.evaluate("window.__ur") or posts:
+            fail("#679 error reported after recovery")
+    finally:
+        ctx.close()
+
 def live_input(browser):
     """#187 login view: tap the frame -> a tap request with the
     fractions of where the finger was; typed text: hidden box,
@@ -2789,6 +2858,10 @@ with sync_playwright() as p:
         needs_groups(browser)
     except Exception as e:
         fail(f"#582: stopped: {str(e)[:400]}")
+    try:
+        network_drop(browser)
+    except Exception as e:
+        fail(f"#679: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:
