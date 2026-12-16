@@ -5,16 +5,11 @@
 The file is made by `tools/write-browser-tar-env` (owner read from the tar, hash computed; no names in the repo). Redo it whenever the tar is saved again.
 
 ## gsu plan (needs root; the manager asks the user)
-Run as the manager: `tools/write-browser-tar-env > $H/pin.env` (H = a private temp dir), look at the two lines, then:
+`wiki/queue/715.steps` (#874) does it: it installs `modules/comms-app/pin-browser-tar.sh` as `/usr/local/sbin/claude-pin-browser-tar` (sha256 pinned) and runs it. The script takes the tar owner from `PLANUSER=` in `/etc/claude-sudo-window.conf`, refuses (exit 2, nothing written) when the tar or its folder is not owned by that account or is group/world-writable, and writes the env file (root:root 0644, temp file + rename). queue-ask stages the plan; the user runs it with gsu.
 
-```
-$ gsu-file pin PIN_SHA256 PIN_PATH
-$ gsu-run install -d -o root -g root -m 0755 /etc/claude-setup
-$ gsu-run install -o root -g root -m 0644 $GSU_FILES/pin /etc/claude-setup/browser-tar.env
-$ gsu-run cmp $GSU_FILES/pin /etc/claude-setup/browser-tar.env
-```
+After the tar is saved again, the pin is stale: change the steps file number (new card) or ask the manager to re-stage. If the script file changes, update the sha256 in the steps file.
 
-PIN_SHA256 = `sha256sum` of pin.env, PIN_PATH = its path. Undo: `rm /etc/claude-setup/browser-tar.env` (the check then refuses to load, safe).
+`tools/write-browser-tar-env` stays for a manual look at what would be written. Undo: `rm /etc/claude-setup/browser-tar.env` (the check then refuses to load, safe).
 
 ## Check as a worker
 Remove the image (`podman rmi localhost/claude-browser`) and run `tools/check-comms-app-browser --setup`: expect `setup ok`, and the auto-setup line `setup: loaded image`.
