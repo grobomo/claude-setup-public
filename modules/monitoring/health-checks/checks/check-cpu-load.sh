@@ -3,7 +3,7 @@
 # average (/proc/loadavg, man 5 proc) is above MAX_PER_CPU per CPU.
 # 15 min, not 1 min: a short build spike is normal, not an alarm.
 # Also appends one CSV row per run (#735): time, load1/5/15, CPUs,
-# Claude sessions, test runs. Data for a decision on the limit; a log
+# Claude sessions, test runs. Rows over 30 days old are dropped (#793). Data for a decision on the limit; a log
 # failure never changes the check result. No row if loadavg is unread.
 # Test hooks: LOADAVG (file), NPROC (number), PS_CMD (prints
 # "comm args" lines like ps -eo comm=,args=), LOAD_CSV (file).
@@ -25,6 +25,12 @@ log_load() {
     $2 ~ /(^|\/)run-local-tests$/ || $3 ~ /(^|\/)run-local-tests$/ { t++ }
     END { print c + 0 "," t + 0 }')
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ),$l1,$l5,$l15,$n,$counts" >> "$f"
+  # Cap (#793): keep 30 days. UTC ISO times sort as text, so a string
+  # compare with the cutoff works. Temp file + rename = atomic.
+  cut=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
+  tmp=$(mktemp "$f.XXXXXX")
+  if awk -F, -v c="$cut" 'NR == 1 || $1 >= c' "$f" > "$tmp"
+  then mv "$tmp" "$f"; else rm -f "$tmp"; fi
 }
 case "$l1$l5$l15" in *[!0-9.]*|"") ;; *) log_load 2>/dev/null || true ;; esac
 if awk -v l="$l15" -v n="$n" -v m="$max" 'BEGIN{exit !(l > n*m)}'
