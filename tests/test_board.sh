@@ -13,6 +13,7 @@ trap 'rm -rf "$T"' EXIT INT TERM
 export BOARD_SNAPSHOT=$T/snap; echo '#7 [Queued] old card' > "$T/snap"
 export BOARD_QA=$T/qa.tsv BOARD_PRIOR=$T/prior.json
 export STATE_DIR=$T/sd0; mkdir -p "$STATE_DIR"  # #553: never the real P0 file
+export REFLECT_ENV=$T/none.env  # #786: never the real env file
 export LINK_REPO=  # #418: no links unless a test asks
 export CLAUDE_AGENT=claude  # #107: not the login name of the test runner
 export SECRETARY_DB=$T/none.db BOARD_CONFIG=$T/board.env GH=$T/gh STATE=$T/state.json BOARD_SEEN=$T/seen.json
@@ -772,5 +773,21 @@ out=$($B move "$w" Queued 2>&1; $B move "$w" Verify 2>&1)
 check "QB7 move N Verify warns: use board verify (#678)" '[[ "$out" == *"warning: use '\''board verify $w --test FILE'\''"* ]]'
 out=$($B move "$w" Queued 2>&1)
 check "QB8 move to another column: no warning" '[[ "$out" != *warning* ]]'
+# #786: log issues (REFLECTION_ISSUE, SIGNALS_ISSUE) are not cards
+lg=$(nof "$($B add Verify "T786 log issue" 2>&1)")
+lg2=$(nof "$($B add Verify "T786 signals log" 2>&1)")
+ok=$(nof "$($B add Verify "T786 real card" 2>&1)")
+printf 'REFLECTION_REPO=OWNER/REPO\nREFLECTION_ISSUE=OWNER/REPO#%s\nSIGNALS_ISSUE=OWNER/REPO#%s\n' "$lg" "$lg2" > "$T/refl.env"
+out=$(REFLECT_ENV=$T/refl.env $B qa-backfill --dry-run 2>&1)
+check "LG1 backfill skips both log issues, keeps real card (#786)" '[[ "$out" != *"#$lg "* && "$out" != *"#$lg2 "* && "$out" == *"#$ok would"* ]]'
+out=$(REFLECT_ENV=$T/refl.env $B qa-backfill 2>&1)
+check "LG2 backfill: no QA row for log issues (#786)" '! grep -q "^$lg	" "$BOARD_QA" && ! grep -q "^$lg2	" "$BOARD_QA" && grep -q "^$ok	" "$BOARD_QA"'
+printf '%s\t%s\tbackfill\n' "$lg" $(( $(date +%s) - 60 )) >> "$BOARD_QA"
+out=$(REFLECT_ENV=$T/refl.env $B qa-close 2>&1)
+check "LG3 qa-close: log issue stays open, row dropped (#786)" '[ "$(state $lg)" = OPEN ] && ! grep -q "^$lg	" "$BOARD_QA" && [[ "$out" != *"#$lg -> "* ]]'
+o2=$(nof "$($B add Verify "T786 other repo" 2>&1)")
+printf 'REFLECTION_ISSUE=OTHER/REPO#%s\n' "$o2" > "$T/refl2.env"
+out=$(REFLECT_ENV=$T/refl2.env $B qa-backfill --dry-run 2>&1)
+check "LG4 env names another repo: no skip (#786)" '[[ "$out" == *"#$o2 would"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

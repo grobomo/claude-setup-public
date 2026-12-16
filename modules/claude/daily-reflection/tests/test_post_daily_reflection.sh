@@ -138,5 +138,45 @@ for n in ("facts.md", "patterns.md", "proposals.md"):
     open(os.path.join(d3, n), "w").write("## 1. X\n\ny")
 check("board fails -> 2",
       p.main([d3, T], fake(fail_board=True)) == 2)
+
+# #786: say refused for an open ask: repost once with its marker
+d5 = os.path.join(t, "2026-12-16"); os.makedirs(d5)
+for n in ("facts.md", "patterns.md", "proposals.md"):
+    open(os.path.join(d5, n), "w").write("No changes.")
+def hide(other=False, marker=True):
+    seen = []
+    def runner(cmd, **kw):
+        calls.append(cmd)
+        if cmd[0] == "gh":
+            body = "How to test\n<!-- ask: ok|problem -->" if marker else "x"
+            return types.SimpleNamespace(returncode=0, stderr="",
+                stdout='{"comments":[{"body":"old"},{"body":%s}]}'
+                % __import__("json").dumps(body))
+        if cmd[1] == "say":
+            seen.append(open(cmd[4]).read())
+            if len(seen) == 1 or other:
+                return types.SimpleNamespace(returncode=2, stdout="",
+                    stderr="refused: would hide the open question on o/r#9"
+                    if not other else "refused: something else")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    runner.seen = seen
+    return runner
+calls.clear(); rn = hide()
+check("#786 refused once for open ask -> posted on 2nd try",
+      p.main([d5, T], rn) == 0 and len(rn.seen) == 2
+      and os.path.exists(os.path.join(d5, "posted")))
+check("#786 2nd try: marker repeated as last line, 1st had none",
+      rn.seen[1].rstrip().splitlines()[-1] == "<!-- ask: ok|problem -->"
+      and "<!-- ask:" not in rn.seen[0])
+d6 = os.path.join(t, "2026-12-17"); os.makedirs(d6)
+for n in ("facts.md", "patterns.md", "proposals.md"):
+    open(os.path.join(d6, n), "w").write("No changes.")
+calls.clear(); rn = hide(other=True)
+check("#786 other refusal: no retry, alert, exit 2",
+      p.main([d6, T], rn) == 2 and len(rn.seen) == 1
+      and [c for c in calls if c[1] == "add-local"])
+calls.clear(); rn = hide(marker=False)
+check("#786 refused but no marker found: alert, exit 2",
+      p.main([d6, T], rn) == 2 and len(rn.seen) == 1)
 sys.exit(1 if fails else 0)
 EOF
