@@ -572,12 +572,16 @@ def retire_steps(cards):
                 print(f"retire steps: git {a[0] if a[0] != '-C' else a[2]} "
                       f"failed: {p.stderr.strip()[:200]}", file=sys.stderr)
                 return
-        body = ("Their gsu steps all passed, so the steps files are no "
+        # #895: hand-merge-pr needs "(part of #N)" in the title and
+        # self-merge-pr the protected opener in the body, else it stalls.
+        body = ("Protected path: needs the manager's OK\n\n"
+                "Their gsu steps all passed, so the steps files are no "
                 "longer needed (#760).\n\n" +
                 "\n".join(f"- #{n}" for n in cards))
         p = subprocess.run([GH, "pr", "create", "--head", br,
                             "--title", "Retire applied gsu steps: " +
-                            ", ".join(f"#{n}" for n in cards),
+                            ", ".join(f"#{n}" for n in cards) +
+                            f" (part of #{cards[0]})",
                             "--body", body],
                            capture_output=True, text=True, cwd=REPO_DIR)
         if p.returncode:
