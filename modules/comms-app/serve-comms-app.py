@@ -4182,9 +4182,6 @@ $("showdone").onchange=dbox;$("searchdone").onchange=dbox;
 $("refresh").onclick=function(){load(1)};
 $("sclr").onclick=function(){$("sq").value="";filter();$("sq").focus()};
 $("sq").oninput=filter;// #209: the switch flips and saves
-// #824/#821: the browser restores old text in #sq (form restore, back/forward cache) and filter() then hid most cards: clear it on load and on pageshow.
-function clearsq(){if($("sq").value){$("sq").value="";filter()}}
-clearsq();window.addEventListener("pageshow",function(e){if(e.persisted)clearsq()});
 // #234: recents, kept on the server (same on every device). The
 // clock button swaps the list for issues opened here or named in
 // chat, newest first: 10 a page, the next 10 when the end comes
