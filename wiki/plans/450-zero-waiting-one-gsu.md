@@ -1,5 +1,7 @@
 # Plan: zero "Waiting on user" cards, one gsu (#450)
 
+Status: done 2026-12-15 (one-shot: merge chain and sort; PRs landed, see #489 #492 #462).
+
 User (#450, 2026-12-15): "I want the number of needs you tickets to go down to 0, and the remaining tickets that need me to go to needs approval status, then ... stack all the needs approval requests into a single stacked deployment and single gsu run".
 
 ## Inputs

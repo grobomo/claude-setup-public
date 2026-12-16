@@ -1,7 +1,5 @@
 # Plan: ... menu on each message (#102)
-Status: all built 2026-12-09 (Claude): menu, server, and
-edit-noticing in the secretary. Waiting: user tries Edit on the
-phone (#102). Menu items agreed on #102.
+Status: done 2026-12-09 (#102: menu, server, edit-noticing; menu items agreed on #102).
 
 ## What
 In the issue view (modules/comms-app/serve-comms-app.py), each

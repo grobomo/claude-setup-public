@@ -1,7 +1,6 @@
 # Plan: Claude runs as its own Unix user (#8)
 
-Status: draft (Claude, 2026-12-07). Order agreed with the user on #8:
-after SELinux permissive (#6). Decision: [0024](../decisions/0024-claude-own-unix-user.md).
+Status: building: step 6 left (changelog rows; sudo-window README Limits still says "todo"). Steps 1-5 done 2026-12-09 via claude-user-migration.md. Decision: [0024](../decisions/0024-claude-own-unix-user.md).
 
 ## Update 2026-12-08: depends on claude-comms#70
 The user said go ahead (#8). gsu v4 (installed 2026-12-08) can run plan

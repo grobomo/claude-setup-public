@@ -1,5 +1,7 @@
 # Plan: swipe review of gsu steps (#563)
 
+Status: building: (b) approval-queue reading the plan record and (c) step-level filtering left; parts 1-4 and (a) built (#794).
+
 User (#559, #563): in the app bell menu, one card per gsu step, one at a time; swipe to pick. Correction agreed on #563: swipe up approves the step and moves on, swipe down goes back.
 
 ## Boundary

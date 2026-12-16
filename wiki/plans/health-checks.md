@@ -1,5 +1,7 @@
 # Plan: health checks from one manifest (#166)
 
+Status: building: enable `app-pages` (one real run to set TIMEOUT=), unit-file drift alert left. Built: manifest runner, stagger, timeouts, auto-fix + RCA, restart-app, run-timer-job, status-now, timers-overdue, --list.
+
 Ask (user, #166): "plan it". Then: "Run it every minute, but schedule most tasks every 5 min. Stagger them to avoid overwhelming server".
 
 Related: [qa-watch.md](qa-watch.md) (Verify watch), [schedule-view.md](schedule-view.md) (#193, list of all timers), [heartbeat.md](heartbeat.md), [self-management.md](self-management.md). This plan adds the checks; schedule-view stays the place to see the timers.

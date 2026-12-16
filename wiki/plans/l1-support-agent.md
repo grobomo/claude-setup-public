@@ -1,5 +1,7 @@
 # Plan: L1 support agent (#172, #174)
 
+Status: done 2026-12-14 (#172, #174). Built as modules/l1-support/triage-issue-with-l1 (now called L2, see level-rename.md).
+
 Ask (user, #172): an agent that triages new issues, flags top-priority ones to me, and answers easy ones. Sonnet; works through the secretary like I do; every action logged on GitHub and checked by the agent firewall. Follow-ups: "a) post, I check" (L1 posts easy answers itself, the user reviews), and I may delegate tickets L1 can handle.
 
 ## Research (rule 7)

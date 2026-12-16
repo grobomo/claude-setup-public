@@ -1,5 +1,7 @@
 # Plan: daily reflection on issues (#206)
 
+Status: building: step 5 left (cost check and tuning, was due 2026-12-15; steps 1-4 built, #206). Approved on #206.
+
 Ask (user, #206): "track how many issues are related to UX and
 how many are related to other requests" and "schedule some daily
 reflection on issues and what lessons can be learned to improve

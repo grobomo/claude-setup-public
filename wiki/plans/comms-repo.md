@@ -1,6 +1,6 @@
 # Plan: private repo becomes claude-comms (#64)
 
-Status: SUPERSEDED 2026-12-07 by [three-repos.md](three-repos.md) (decision 0026). Steps 1-5, 8 were done; kept for history.
+Status: superseded 2026-12-07 by [three-repos.md](three-repos.md) (decision 0026). Steps 1-5, 8 were done; kept for history.
 
 ## Public chat + CI scrubber: rejected (checked 2026-12-07)
 - GitHub's public events feed carries the full comment text: measured,

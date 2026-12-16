@@ -1,6 +1,6 @@
 # Plan: fresh session before going idle (#78 step 4)
 
-Status: built 2026-12-08 21:08 CST; tests 67/67.
+Status: done 2026-12-08 (built 21:08 CST; tests 67/67; IDLE_RESTART_TOKENS in keep-working-on-stop.py).
 
 ## Problem
 Every wake-up types a line into the idle session, so

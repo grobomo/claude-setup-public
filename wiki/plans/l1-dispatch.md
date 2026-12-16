@@ -1,6 +1,6 @@
 # Plan: cards reach workers without me (#239, #264)
 
-Status: reviewed 2026-12-13 by a fresh subagent (findings folded in); build next. The user, #264: "I don't think you should be queueing cards for claude2 ... The secretary or router should be dispatching work to each claude instance, your job is monitoring processing and thinking of how to improve them". #239: "Claude2 has been idle since 00:35". Supersedes the "I add worker-ok at triage" gate of [route-cards-to-workers.md](route-cards-to-workers.md) (decision record [0048](../decisions/0048-l1-dispatches-worker-cards.md)).
+Status: done 2026-12-13 (#239, #264). Steps 1-4 built; sweep on (`DISPATCH_ENABLED=1`). Decision record [0048](../decisions/0048-l1-dispatches-worker-cards.md); supersedes the "I add worker-ok at triage" gate of [route-cards-to-workers.md](route-cards-to-workers.md).
 
 ## Problem (checked 2026-12-13)
 A card reaches a worker only after two manual steps by me: the `worker-ok` label and a "[claude] Plan:" comment (`tools/route-start:130`). #264, #265, #266 had the label but no Plan, so they never started; claude2 sat idle 40+ min.

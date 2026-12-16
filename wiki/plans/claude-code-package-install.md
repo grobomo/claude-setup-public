@@ -1,6 +1,6 @@
 # Plan: install Claude Code from the signed package repo, native as fallback
 
-Date: 2026-12-07. Status: LIVE on this server 2026-12-08 (package 2.1.332; native kept as claude-native, auto-update off). Card #40. User (2026-12-07):
+Date: 2026-12-07. Status: building: open item left (install-claude-code.sh must do the claude-native rename + DISABLE_AUTOUPDATER=1 itself). LIVE on this server 2026-12-08 (package 2.1.332; native kept as claude-native, auto-update off). Card #40. User (2026-12-07):
 "dnf repo is fine but keep claude.ai install as backup. same for ubuntu
 and other OSes, try default packages first then fall back to claude.ai
 install". Supersedes the install part of plans/claude-code-install.md.

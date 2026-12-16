@@ -1,6 +1,6 @@
 # Plan: issue process alignment (#245)
 
-Status: draft 2026-12-12. The user (#245): new issues go to an L1 agent (research, triage, easy answers, urgent interrupts), then the secretary routes cards to workers (claude, claude2); workers do the work; the secretary keeps issue, board and receptionist chat up to date. Then: "write the plan", and for item 6 "build auto-repair rules ... fix anything that breaks automatically without my involvement".
+Status: building: runner repair column and comms-app restart guard built (#245, 2026-12-13); RCA-per-fix, routing file-overlap rule and L1 limits 1-4 left. The user (#245): new issues go to an L1 agent (now L2), then the secretary routes cards to workers; the secretary keeps issue, board and receptionist chat up to date; item 6 auto-repair.
 
 Related: [l1-support-agent.md](l1-support-agent.md), [route-cards-to-workers.md](route-cards-to-workers.md) (#239), [subagent-model-rules.md](subagent-model-rules.md) (#246), [health-checks.md](health-checks.md) (#224), [github-secretary.md](github-secretary.md).
 

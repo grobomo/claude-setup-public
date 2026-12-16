@@ -1,7 +1,6 @@
 # Plan: continuous work module (`modules/claude/continuous-work`)
 
-Date: 2026-12-06. Status: draft; user put Claude in charge of the approach ("make sure to
-follow your methods"), except security-boundary changes (step 4).
+Status: done 2026-12-07 (parts 1-5 built: hooks, handoff, autostart and watchdog, narrow sudo per decision 0013, restart at large context). Plan dated 2026-12-06; step 4 was the user's call.
 
 Goal: Claude keeps working on agreed tasks on its own, survives SSH drops, reboots and
 crashes, and the user can always see what it is doing and interrupt it.

@@ -1,6 +1,6 @@
 # Plan: rename "sudo window" to "gsu run" (#227)
 
-Status: phase 1 shipped 2026-12-12 (16c50b2). Phase 2 approved by the user on #227 ("correct mistakes everywhere"); build steps below (2026-12-13).
+Status: building: phase 2 steps 1-5 left (readers helper, repo rename, root gsu run, check, symlink removal); phase 1 shipped 2026-12-12 (16c50b2). Phase 2 approved by the user on #227 ("correct mistakes everywhere"); build steps below (2026-12-13).
 
 ## What is true today (checked 2026-12-12)
 - 54 files mention "sudo-window" or "sudo window" (about 250 hits); 22 use the phrase "sudo window" in prose: 16 in modules/claude, 9 plans, 2 decisions, comms-app, tools/secretary, wiki pages.

@@ -1,5 +1,7 @@
 # Plan: bigger reply box (#179)
 
+Status: done 2026-12-11 (growing reply box shipped, #179).
+
 Ask (#179, from #175): long comments are hard to edit; make the box taller or resizable.
 
 ## Research (rule 7)

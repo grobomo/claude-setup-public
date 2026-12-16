@@ -1,6 +1,6 @@
 # Plan: install prerequisites script
 
-Status: ready to build (open questions resolved). Date: 2026-12-05.
+Status: building: the single `scripts/install-prereqs.sh` is not built (no scripts/ dir); only pieces exist, e.g. modules/system/packages (#38). Date: 2026-12-05. Open questions resolved.
 Why: see [decision 0002](../decisions/0002-prereqs-script.md).
 File (when built): `scripts/install-prereqs.sh`
 

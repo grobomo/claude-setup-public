@@ -1,6 +1,6 @@
 # Plan: heartbeat + dead man's switch (card #46)
 
-Status: done (live since 2026-12-07 01:20; issue #59). Since 05:00 the
+Status: done 2026-12-07 (live since 01:20; issue #59). Since 05:00 the
 heartbeat also carries the secretary's last collect (`secretary-down`
 alert). Approved by user 2026-12-07 (card #46).
 

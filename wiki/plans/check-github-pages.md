@@ -1,6 +1,6 @@
 # Plan: I check GitHub pages for the user (#121)
 
-Status: proposed 2026-12-10 CST. Card: claude-comms#121.
+Status: decided 2026-12-10, no build steps (not a step plan): option 1 (API first, plus pictures #120); option 3 only if the user asks. Card #121.
 
 ## Why
 #68: the user could not find "Review deployments" on a page I

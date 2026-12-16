@@ -1,6 +1,6 @@
 # gsu per worker: design (step 5a)
 
-Card #291. Status: design only, no code. Parent plan: [workers-do-all-work.md](workers-do-all-work.md) (#275), step 5. Decision: [0057](../decisions/0057-gsu-per-worker.md). Code and tests are card 5b; install is 5c.
+Card #291. Status: building: 5b part 2 (`pending` list, `gsu ACCOUNT`) and 5c install by the user left; design 5a and 5b part 1 (code, #292) and the install-plan writer (#293) built 2026-12-14. Parent plan: [workers-do-all-work.md](workers-do-all-work.md) (#275), step 5. Decision: [0057](../decisions/0057-gsu-per-worker.md). Code and tests are card 5b; install is 5c.
 
 ## Goal
 

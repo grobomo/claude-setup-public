@@ -1,5 +1,7 @@
 # Plan: author tags on issues and comments (#190)
 
+Status: done 2026-12-11 (tags built, #190; user2-approval security follow-up tracked on #169 and #177, not part of this plan).
+
 Ask (user, #190): show who wrote each issue and comment in the details view (not the list). Today all are user1; later user2 may post. Suggested: prepend `[user1]` / `[user2]`.
 
 ## Facts

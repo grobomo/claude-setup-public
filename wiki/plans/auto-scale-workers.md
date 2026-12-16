@@ -1,6 +1,6 @@
 # Auto-scale workers to RAM (#636, phase A research)
 
-Status: draft. Card #639 (research). Decision draft:
+Status: building: phase C enforcing (after shadow run) and phase E (app "waiting for RAM") left; A, B, D built (#639 #660 #661 #662). Decision draft:
 [0073](../decisions/0073-auto-scale-workers.md).
 
 Note: the "Plan:" comment on #636 was not readable from the

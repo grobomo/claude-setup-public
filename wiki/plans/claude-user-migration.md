@@ -1,7 +1,6 @@
 # Plan: move Claude to its own Unix user (#8, step 3-5)
 
-Status: draft (Claude, 2026-12-08). Runs AFTER the weekly usage reset
-(a half-done move must never be left by a usage cutoff). Parent plan:
+Status: building: admin-copy removal left (queue #807, remove-admin-claude-copies.sh). Steps 1-5 done, reboot test passed 2026-12-09. Parent plan:
 [claude-unix-user](claude-unix-user.md); decision 0024.
 
 ## Inventory (2026-12-08, admin user today)

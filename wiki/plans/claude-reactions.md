@@ -1,5 +1,7 @@
 # Plan: Claude reacts to the user's comments (#195)
 
+Status: done 2026-12-11 (tools/secretary react + tests/test_secretary_react.sh, #195).
+
 Ask (user, #195): "Feel free to give me a thumbs up or whatever reaction you feel is appropriate."
 
 ## Facts (checked 2026-12-11)

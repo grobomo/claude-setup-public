@@ -2,6 +2,8 @@
 
 Card: claude-comms#143. Phase 1 only.
 
+Status: done 2026-12-14 (phase 1 built, #143; phase 2 page capture parked, own card).
+
 ## Why
 The user wants to show what they saw
 when they file feedback from the "?"

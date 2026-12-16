@@ -1,6 +1,6 @@
 # Picture thumbnails in todo app threads (#125)
 
-Status: shipping. Issue: #125 (private comms repo).
+Status: done 2026-12-10 (#125).
 
 ## Goal
 

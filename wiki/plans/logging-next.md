@@ -1,8 +1,6 @@
 # Plan: logging next steps (#7)
 
-Status: approved by the user 2026-12-07 ("Yes to do all of them in one
-sudo window"). Builds on [decision 0015](../decisions/0015-security-logging.md)
-and modules/hardening/logging. Order: 3, 2 (no sudo), then 1 + 4 (one window).
+Status: done 2026-12-08 (#7). Items 3, 2, 4 built; item 1 (FSS sealing) dropped 2026-12-08 (not possible on AlmaLinux 10). Approved by the user 2026-12-07.
 
 ## Facts (checked 2026-12-07 on this server)
 - My user (wheel) reads the whole journal without sudo: man journalctl

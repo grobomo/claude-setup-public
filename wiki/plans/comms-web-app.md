@@ -1,8 +1,6 @@
 # Plan: comms web app (phone todo list for GitHub issues, #74)
 
-Status: accepted 2026-12-08. Blocked by #75 (WireGuard).
-Answers (user, #74): token on the server; question markers OK; comms
-repo only; start now, token-efficient.
+Status: done 2026-12-08 (#74; the WireGuard block #75 is lifted, app is live). Answers (user, #74): token on the server; question markers OK; comms repo only; start now, token-efficient.
 
 ## What it shows
 - List: open issues of the comms repo, most important first (board

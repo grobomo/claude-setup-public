@@ -1,5 +1,7 @@
 # Plan: one leak scan for all projects (#205)
 
+Status: building: reusable workflow `scan-for-leaks.yml` and `tools/check-file-modes` built (#205, 2026-12-12); `tools/scan-all-repos` (daily local run + Haiku review) not found; rollout to other repos and trufflehog (parked) unverified.
+
 Ask (user, #166 -> #205): "Build a CI scan (using agents for relevant tasks) for leaks that we can use in all projects and make sure this one doesn't leak any sensitive data to public GitHub repo or unintended users on filesystem."
 
 Builds on [pii-scan-ci.md](pii-scan-ci.md) (card #51, done) and decision [0021](../decisions/0021-gitleaks-in-ci.md). That plan left "all projects" open; this closes it.
