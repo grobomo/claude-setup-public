@@ -174,6 +174,18 @@ check "23 sweep fails: logged, exit 0" '[ $rc -eq 0 ] && grep -q "merge sweep fa
 rm -f "$T/wo"; RX=6 MERGE_SWEEP_ENABLED=1 MERGE_CMD=$T/merge sh "$S" >/dev/null 2>&1; rc=$?
 check "23b retarget fails: logged, sweep still runs" '[ $rc -eq 0 ] && grep -q "retarget failed (rc 6)" "$STATE_DIR/claude-work.log" && grep -q merge "$T/wo"'
 rm -f "$T/wo"
+# #810: orphan reap only with REAP_ORPHANS_ENABLED=1, after the
+# router; a failing reap is logged and the tick goes on.
+printf '#!/bin/sh\necho reap >> "%s/wo"\nexit "${PX:-0}"\n' "$T" > "$T/reap"; chmod +x "$T/reap"
+ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 REAP_CMD=$T/reap sh "$S" >/dev/null 2>&1
+check "O1 REAP_ORPHANS_ENABLED unset: reap not run" '[ "$(cat "$T/wo")" = route ]'
+rm -f "$T/wo"; REAP_ORPHANS_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 REAP_CMD=$T/reap sh "$S" >/dev/null 2>&1
+check "O2 REAP_ORPHANS_ENABLED=1: router, then reap" '[ "$(tr "\n" " " < "$T/wo")" = "route reap " ]'
+rm -f "$T/wo"; PX=7 REAP_ORPHANS_ENABLED=1 ROUTE_ENABLED=1 ROUTE_CMD=$T/route2 REAP_CMD=$T/reap sh "$S" >/dev/null 2>&1; rc=$?
+check "O3 reap fails: logged, exit 0" '[ $rc -eq 0 ] && grep -q "orphan reap failed (rc 7)" "$STATE_DIR/claude-work.log"'
+rm -f "$T/wo"; REAP_ORPHANS_ENABLED=1 REAP_CMD=$T/reap sh "$S" >/dev/null 2>&1
+check "O4 router off: no reap" '[ ! -e "$T/wo" ]'
+rm -f "$T/wo"
 # #325: each router heartbeat is appended to router-history.jsonl
 HIS=$STATE_DIR/router-history.jsonl; rm -f "$HIS"
 printf '#!/bin/sh\nprintf "{\\"time\\": $(date +%%s)}" > "%s/router-heartbeat.json"\n' "$STATE_DIR" > "$T/route3"; chmod +x "$T/route3"
