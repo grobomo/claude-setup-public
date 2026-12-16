@@ -31,6 +31,7 @@ mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
 EOF
 cat >"$T/bin/stop" <<'EOF'
 #!/bin/bash
+[ "$1" = --reap ] && { echo "reap $2 $3 $4" >>"$RT/log"; echo "reaped 2"; exit 0; }
 echo "stop $1 $2 $3 $4" >>"$RT/log"; rm -rf "$RT/proc/$3"
 EOF
 # mkproc PID START [PGID [CMDLINE...]]: fake /proc entry in the
@@ -230,6 +231,7 @@ chk "C2c cap 4 -> new card starts" '[[ $LOG == *"start claude2 4"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3 crash, no PR -> note + Queued, fail 1" '[[ $LOG == *"note 5 claude2 ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* && $LOG != *unlabel* ]]'
+chk "C3r ended route -> leftovers reaped, one log line (#809)" '[[ $LOG == *"reap claude2 5 45"* && $OUT == *"#5 claude2: route ended, leftovers: reaped 2"* ]]'
 # #331: a worker that self-merged (#286) before it ended succeeded
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 M=$(date -u -d '+1 min' +%FT%TZ)
@@ -528,7 +530,7 @@ chk "V8 ROUTE_REVIEW=off: no review" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 r --dry-run
 chk "V9 dry run: would, no call" '[[ $OUT == *"would auto-review PR 12"* ]] && [[ $LOG != *review* ]] && [ -z "$(rv)" ]'
 r
-chk "V10 post: only the post, no other act" '[[ $LOG == "review 12"$'"'"'\n'"'"'"act reviewpost 12 $T/rev/pr-12-h1.md" ]] && [ "$(rows)" = "5:claude2:review" ]'
+chk "V10 post: only the post, no other act" '[[ $LOG == "reap claude2 5 45"$'"'"'\n'"'"'"review 12"$'"'"'\n'"'"'"act reviewpost 12 $T/rev/pr-12-h1.md" ]] && [ "$(rows)" = "5:claude2:review" ]'
 review ""; : >"$T/review.kill"; r; rm -f "$T/review.kill"
 chk "V12 router killed mid-review: rc 2 row" '[ "$(rv)" = "u12:h1:2:" ]'
 : >"$T/log"; r

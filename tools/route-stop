@@ -2,6 +2,7 @@
 """route-stop: stop a worker started by route-start (#239 step 3).
 
 usage: route-stop WORKER CARD PID STARTTIME
+       route-stop --reap WORKER CARD PID
 CARD is a number, or split-N for a P0 split run (#556).
 
 PID is the setsid leader that route-start printed (tools/as-worker,
@@ -15,7 +16,20 @@ when WORKER is claude2).
 Stop: SIGTERM to the group, sent as WORKER (tools/as-worker: only
 the worker can signal its own processes) and as me (the leader);
 then SIGKILL the same way if the group is still there after 10 s.
-Env: AS_WORKER, ROUTE_PROC (/proc), ROUTE_STOP_WAIT (10).
+--reap (#809): the route has ended (timeout, crash or normal exit), so
+the leader PID is gone, but processes it started can outlive it (a
+timed-out run's run-local-tests and shellcheck held swap full). Claude
+Code starts every Bash tool command in its own session, so neither the
+group nor the session id finds them. A worker user runs one route at a
+time, so --reap kills every process owned by WORKER (as WORKER), except
+descendants of another live route of that worker, and an allow-list
+(ROUTE_REAP_KEEP: comm prefixes, default systemd, (sd-pam), dbus,
+catatonit, conmon, pasta, slirp4netns, rootlessport: podman double-forks
+these, they are a worker's container plumbing). It
+prints "reaped N" (N found). PID is only logged: nothing depends on it.
+
+Env: AS_WORKER, ROUTE_PROC (/proc), ROUTE_STOP_WAIT (10), ROUTE_REAP_UID,
+ROUTE_REAP_KEEP.
 """
 import os
 import re
@@ -85,7 +99,87 @@ def signal_group(worker, card, pgid, sig):
         pass
 
 
+def snapshot():
+    """{pid: (comm, state, ppid, uid, start ticks)} for every pid in PROC."""
+    out = {}
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return out
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            with open(os.path.join(PROC, n, "stat")) as f:
+                st = f.read()
+            comm = st[st.index("(") + 1:st.rindex(")")]
+            rest = st[st.rindex(")") + 2:].split()
+            uid = os.stat(os.path.join(PROC, n)).st_uid
+            out[int(n)] = (comm, rest[0], int(rest[1]), uid, int(rest[19]))
+        except (OSError, ValueError, IndexError):
+            continue
+    return out
+
+
+def worker_uid(worker):
+    u = os.environ.get("ROUTE_REAP_UID")
+    if u:
+        return int(u)
+    import pwd
+    return pwd.getpwnam(worker).pw_uid
+
+
+def victims(worker):
+    """pids of WORKER's live processes to reap (see the docstring)."""
+    uid = worker_uid(worker)
+    snap = snapshot()
+    keep = tuple((os.environ.get("ROUTE_REAP_KEEP") or "systemd,(sd-pam),dbus,catatonit,conmon,pasta,slirp4netns,rootlessport").split(","))
+    # descendants of another live route of this worker stay
+    safe = set()
+    for p in snap:
+        r = route_of(cmdline(p))
+        if r and r[0] == worker and snap[p][1] != "Z":
+            safe.add(p)
+    grew = True
+    while grew:
+        grew = False
+        for p, v in snap.items():
+            if p not in safe and v[2] in safe:
+                safe.add(p)
+                grew = True
+    out = []
+    for p, (comm, state, _ppid, u, _start) in snap.items():
+        if u != uid or state == "Z" or p in safe or p == os.getpid() or comm.startswith(keep):
+            continue
+        out.append(p)
+    return out
+
+
+def signal_pids(worker, card, pids, sig):
+    aw = os.environ.get("AS_WORKER") or os.path.join(HERE, "as-worker")
+    subprocess.run([aw, worker, f"route-reap-{card}", "kill", f"-{sig.name[3:]}", "--",
+                    *map(str, pids)], capture_output=True, timeout=30)
+
+
+def reap(worker, card):
+    """Kill the worker's leftover processes; return the count."""
+    left = victims(worker)
+    if left:
+        signal_pids(worker, card, left, signal.SIGTERM)
+        end = time.time() + float(os.environ.get("ROUTE_STOP_WAIT") or 10)
+        while time.time() < end and set(victims(worker)) & set(left):
+            time.sleep(0.5)
+        rest = sorted(set(victims(worker)) & set(left))
+        if rest:
+            signal_pids(worker, card, rest, signal.SIGKILL)
+    print(f"reaped {len(left)}")
+    return 0
+
+
 def main(a):
+    if len(a) == 4 and a[0] == "--reap" and re.fullmatch(r"claude[2-9]", a[1]) \
+            and re.fullmatch(r"(split-)?[0-9]+", a[2]) and a[3].isdigit():
+        return reap(a[1], a[2])
     if len(a) != 4 or not re.fullmatch(r"claude[2-9]", a[0]) or not re.fullmatch(r"(split-)?[0-9]+", a[1]) \
             or not all(x.isdigit() for x in a[2:]):
         print(__doc__.split("\n\n")[1], file=sys.stderr)

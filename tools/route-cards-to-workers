@@ -1545,6 +1545,8 @@ class Router:
                     continue
                 if h and pid and not self.dry:
                     self.fetch_result(worker, card)  # CARD.out for flag(), the exit code
+                if not h and pid:
+                    self.reap_left(worker, card, pid)  # #809
                 g = grace_read(worker)
                 if g and g["card"] == card and g["started"] == started:
                     # #555 (plan P0 v2 step 2): it obeyed the P0 notice
@@ -2084,6 +2086,17 @@ class Router:
         self.c.execute("UPDATE reviews SET posted_at=? WHERE pr=? AND head=?",
                        (int(time.time()), url, head))
         print(f"#{card}: auto-review posted on PR {num}")
+
+    def reap_left(self, worker, card, pid):
+        """#809: the route ended (timeout, crash, normal exit): kill the
+        worker's leftover processes. Never raises."""
+        if self.dry:
+            return
+        try:
+            out = run(env("ROUTE_STOP_CMD", os.path.join(HERE, "route-stop")), "--reap", worker, card, pid).strip()
+        except Exception as e:
+            out = f"failed ({str(e)[:100]})"
+        print(f"#{card} {worker}: route ended, leftovers: {out}")
 
     def leaders(self):
         """(card, worker, pid, st) of my route-N leaders in /proc:
