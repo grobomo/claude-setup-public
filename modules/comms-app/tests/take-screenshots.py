@@ -1222,37 +1222,6 @@ def shots(page, mode):
     snap("4e-ubar-sticky"); page.evaluate("scrollTo(0,0)")
     if u != [True, True, True, "sticky"]:
         fail("#641 icon row not sticky under the search bar: %r" % u)
-    # #844: waiting deploys float at the bottom: reachable while
-    # scrolled, last row and #totop not covered, tall bar capped at 30%
-    for n in (1, 3):
-        runs = [{"name": "deploy %d" % i, "url": "https://example.test/run/%d" % i}
-                for i in range(n)]
-        # bind runs here: a (route, request) handler would turn a
-        # second lambda parameter into the Request object
-        page.route("**/api/approvals", (lambda rs: lambda r: r.fulfill(json=rs))(runs))
-        # approve() is private to the app's IIFE: load() calls it
-        page.goto(base + "/"); page.wait_for_selector("#list li"); page.wait_for_timeout(400)
-        page.evaluate("scrollTo(0,document.body.scrollHeight)"); page.wait_for_timeout(300)
-        a = page.evaluate("""(() => {var A=document.querySelector('#approve').getBoundingClientRect(),
-          bs=[...document.querySelectorAll('#approve button')].map(b=>b.getBoundingClientRect().height),
-          L=document.querySelector('#list').lastElementChild,
-          t=document.querySelector('#totop').getBoundingClientRect(),
-          tv=!document.querySelector('#totop').hidden;
-          return [getComputedStyle(document.querySelector('#approve')).position,
-            Math.abs(A.bottom - innerHeight) < 40 && A.top > 0,
-            Math.min(...bs) >= 44, A.height <= innerHeight * .3 + 1,
-            L ? L.getBoundingClientRect().bottom <= A.top + 1 : true,
-            !tv || t.bottom <= A.top + 1 || t.top >= A.bottom]})()""")
-        snap("4f-approve-float-%d" % n)
-        if a != ["fixed", True, True, True, True, True]:
-            fail("#844 approve bar with %d run(s): %r" % (n, a))
-        page.unroute("**/api/approvals")
-    page.route("**/api/approvals", lambda r: r.fulfill(json=[]))
-    page.goto(base + "/"); page.wait_for_selector("#list li"); page.wait_for_timeout(400)
-    if page.evaluate("document.querySelector('#approve').offsetHeight") != 0 or \
-       page.evaluate("document.body.classList.contains('hasap')"):
-        fail("#844 empty approve bar must take no space")
-    page.unroute("**/api/approvals")  # later scenes: the real endpoint
     page.evaluate("scrollTo(0,0)")
     seen = []
     page.once("dialog", lambda d: (seen.append(d.message), d.dismiss()))
@@ -1445,6 +1414,39 @@ def shots(page, mode):
         fail("#175 scroll up wrong: %r" % g)
     page.evaluate("localStorage.removeItem('shide')")
     page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
+    # (after #214/#175: the reloads below reset the page height)
+    # #844: waiting deploys float at the bottom: reachable while
+    # scrolled, last row and #totop not covered, tall bar capped at 30%
+    for n in (1, 3):
+        runs = [{"name": "deploy %d" % i, "url": "https://example.test/run/%d" % i}
+                for i in range(n)]
+        # bind runs here: a (route, request) handler would turn a
+        # second lambda parameter into the Request object
+        page.route("**/api/approvals", (lambda rs: lambda r: r.fulfill(json=rs))(runs))
+        # approve() is private to the app's IIFE: load() calls it
+        page.goto(base + "/"); page.wait_for_selector("#list li"); page.wait_for_timeout(400)
+        page.evaluate("scrollTo(0,document.body.scrollHeight)"); page.wait_for_timeout(300)
+        a = page.evaluate("""(() => {var A=document.querySelector('#approve').getBoundingClientRect(),
+          bs=[...document.querySelectorAll('#approve button')].map(b=>b.getBoundingClientRect().height),
+          L=document.querySelector('#list').lastElementChild,
+          t=document.querySelector('#totop').getBoundingClientRect(),
+          tv=!document.querySelector('#totop').hidden;
+          return [getComputedStyle(document.querySelector('#approve')).position,
+            Math.abs(A.bottom - innerHeight) < 40 && A.top > 0,
+            Math.min(...bs) >= 44, A.height <= innerHeight * .3 + 1,
+            L ? L.getBoundingClientRect().bottom <= A.top + 1 : true,
+            !tv || t.bottom <= A.top + 1 || t.top >= A.bottom]})()""")
+        snap("4f-approve-float-%d" % n)
+        if a != ["fixed", True, True, True, True, True]:
+            fail("#844 approve bar with %d run(s): %r" % (n, a))
+        page.unroute("**/api/approvals")
+    page.route("**/api/approvals", lambda r: r.fulfill(json=[]))
+    page.goto(base + "/"); page.wait_for_selector("#list li"); page.wait_for_timeout(400)
+    if page.evaluate("document.querySelector('#approve').offsetHeight") != 0 or \
+       page.evaluate("document.body.classList.contains('hasap')"):
+        fail("#844 empty approve bar must take no space")
+    page.unroute("**/api/approvals")  # later scenes: the real endpoint
+    page.evaluate("scrollTo(0,0)")
     # #86: x in a gray circle clears the search box.
     page.fill("#sq", "zz")
     page.wait_for_selector("#sclr:not([hidden])"); snap("8-search-x")
