@@ -9,7 +9,12 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
 (claude-wake.env). For each open PR on a claudeN/CARD-name branch:
 - draft                 -> skipped (log only)
 - conflict (DIRTY or CONFLICTING) -> not merged; its worker rebases
-  it: the router starts a fix run on a conflict (route-prs "fix")
+  it: the router starts a fix run on a conflict (route-prs "fix").
+  #698: only if the router tracks the card (a row in "routes" of
+  router-heartbeat.json). If not, nobody rebases: the log says
+  "conflict, no route" and one secretary alert per PR head asks the
+  manager to label the card worker-ok or close the PR. Heartbeat
+  missing or unreadable -> assume routed (no false alarm).
 - a check still running -> wait (log only)
 - else tools/self-merge-pr --owner claudeN --saved-review N: the same
   4 gates as a worker's self-merge. Gate 4 reads the review the
@@ -182,6 +187,32 @@ class Sweep:
         except sqlite3.Error:
             return False
 
+    def routed(self, card):
+        """#698: True if the router tracks this card (heartbeat "routes").
+        Unknown (no heartbeat, bad JSON) counts as routed."""
+        path = env("ROUTE_HEARTBEAT", os.path.join(state_dir(), "router-heartbeat.json"))
+        try:
+            with open(path, encoding="utf-8") as f:
+                routes = json.load(f)["routes"]
+            return any(str(r.get("card")) == str(card) for r in routes)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return True
+
+    def alert_no_route(self, who, n, card, head):
+        key = f"noroute:{n}"
+        log(f"{who}: conflict, no route: manager must label worker-ok or close"
+            + ("; already alerted on this commit" if self.seen.get(key) == head else ""))
+        if self.dry or self.seen.get(key) == head:
+            return
+        arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: conflict, no route",
+                      f"PR {n} (card #{card}) has a conflict and the router does not"
+                      f" track card #{card}, so no worker will rebase it (head {head[:7]})."
+                      f" Label the card worker-ok, or close the PR.")
+        if arc:
+            log(f"{who}: could not queue the no-route alert (rc {arc})")
+        else:
+            self.seen[key] = head
+
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
         m = re.fullmatch(BRANCH_RX, pr.get("headRefName") or "")
@@ -196,6 +227,8 @@ class Sweep:
             if self.capped(n):
                 log(f"{who}: has a conflict, not merged; fix cap hit and rebases used, no more runs unless a new changes review;"
                     " the manager has a secretary item (#547)")
+            elif not self.routed(card):
+                self.alert_no_route(who, n, card, head)
             else:
                 log(f"{who}: has a conflict, not merged; its worker rebases it (router fix run)")
             return
@@ -245,7 +278,8 @@ class Sweep:
         for pr in sorted(prs, key=lambda x: x.get("number", 0)):
             self.one(pr)
         open_now = {str(p.get("number")) for p in prs}
-        self.seen = {k: v for k, v in self.seen.items() if k in open_now}
+        self.seen = {k: v for k, v in self.seen.items() if k in open_now
+                     or (k.startswith("noroute:") and k[8:] in open_now)}
         self.save()
         return 0
 
