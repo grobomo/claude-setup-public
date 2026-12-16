@@ -1244,7 +1244,7 @@ def shots(page, mode):
     if ch is not None and ch != [True, "break-word", True]:
         fail("#680 alarm chip layout at phone width: %r" % ch)
     t = page.inner_text("#stopbar span")
-    if g[0] != "Resume" or not t.startswith("Paused since "):
+    if g[0] != "Resume" or not t.startswith(("Paused since ", "Stopped ")):
         fail("#250 paused view: %r %r" % (g, t))
     page.click("#stopbar button")
     page.wait_for_selector("#stopbar:not(.on)", timeout=15000)
@@ -1343,7 +1343,7 @@ def shots(page, mode):
     held2.pop().fulfill(status=202, json={"ok": True})
     def st4(r):
         r.fulfill(json={"lines": [], "stop": {"on": False, "since": "", "state": "",
-                  "detail": "", "one": {"claude3": {"since": "12:41", "state": "stopped",
+                  "detail": "", "one": {"claude3": {"since": "12:41", "by": "user1", "when": "Dec 16 2:31 PM", "state": "stopped",
                   "detail": ""}}}, "blocks": [
             {"name": "claude", "task": "#313 review", "step": "Reading",
              "idle": "", "at": "14:05"},
@@ -1353,7 +1353,7 @@ def shots(page, mode):
     page.wait_for_selector("#cstat .cb[data-w=claude3] .rsb.res", timeout=15000)
     g = page.evaluate("""[document.querySelector('#cstat .cb[data-w=claude3]').textContent,
       document.querySelectorAll('#cstat .cb[data-w=claude3] .wkb').length]"""); snap("7i-row-stopped")
-    if "stopped since 12:41" not in g[0] or "Resume" not in g[0] or g[1] != 0:
+    if "claude3: stopped by user1 at Dec 16 2:31 PM" not in g[0] or "Resume" not in g[0] or g[1] != 0:
         fail("#330 stopped row: %r" % g)
     page.unroute("**/api/status*", st4); page.unroute("**/api/stop-one")
     page.unroute("**/api/status*", st3); page.unroute("**/api/wake")
