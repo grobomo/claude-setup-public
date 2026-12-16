@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tests for tools/run-local-tests (#287): path -> test mapping, exit codes.
-# shellcheck disable=SC2016  # check strings are single-quoted on purpose: check() evals them
+# Tests for tools/run-local-tests (#287): path -> test mapping, exit codes.; H1 C1 S1 are read in check evals
+# shellcheck disable=SC2016,SC2034  # check strings are single-quoted on purpose: check() evals them
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 RT=${RT:-$D/tools/run-local-tests}
@@ -136,4 +136,14 @@ if command -v shellcheck >/dev/null; then
 else
   echo "skip T28: shellcheck not installed"
 fi
+# T29-T31 (#776): each suite runs under a fresh temp HOME
+printf 'h/\tprintf "%%s %%s %%s\\n" "$HOME" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" > %s/h1; test -z "$(ls -A $HOME)"\n' "$T" > "$T/confh"
+printf 'h/\tprintf "%%s\\n" "$HOME" > %s/h2\n' "$T" >> "$T/confh"
+LOCAL_TESTS_CONF=$T/confh r h/f
+read -r H1 C1 S1 < "$T/h1"; H2=$(cat "$T/h2")
+check "T29 HOME and XDG dirs are in a temp dir, not the real HOME" '[ $rc = 0 ] && [ "$H1" != "$HOME" ] && [ "$C1" = "$H1/.config" ] && [ "$S1" = "$H1/.local/state" ]'
+check "T30 empty at start, and each suite gets its own HOME" '[ "$H1" != "$H2" ]'
+check "T31 temp HOME is deleted after the suite" '[ ! -e "$H1" ]'
+RUN_LOCAL_TESTS_REAL_HOME=1 LOCAL_TESTS_CONF=$T/confh r h/f
+check "T32 RUN_LOCAL_TESTS_REAL_HOME=1 keeps the real HOME" '[ "$(cut -d" " -f1 "$T/h1")" = "$HOME" ]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]

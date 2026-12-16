@@ -13,6 +13,7 @@ Q=$D/tools/approval-queue
 G=$D/modules/claude/sudo-window/claude-sudo-window.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
+export STATE_DIR=$T/state  # never the real deploy-main lock (#776)
 t() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; echo "     out: ${out:-}"; fail=$((fail+1)); fi; }
 
 R=$T/repo; mkdir -p "$R/wiki/queue" "$T/bin"
@@ -268,7 +269,7 @@ printf '#!/bin/sh\necho "say $*" >> %s/calls\nexit 2\n' "$T" > "$T/sec"
 t "47 after: note refused -> cards still moved, stderr says so" 'grep -q "^board move 10 Queued" "$T/calls" && grep -q "^board move 12 Queued" "$T/calls" && [[ $out == *"#10 note not posted"* ]]'
 
 # #775: the fetch takes deploy-main's lock and retries once
-export STATE_DIR=$T/state; mkdir -p "$STATE_DIR"
+mkdir -p "$STATE_DIR"
 now() { date +%s%N; }
 flock "$STATE_DIR/deploy-main.lock" sleep 2 & sleep 0.3
 t0=$(now); out=$(FETCH_LOCK_WAIT=10 $Q plan 11 2>&1); rc=$?; t1=$(now)
