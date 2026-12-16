@@ -8,10 +8,19 @@ check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL 
 cat > "$T/sec" <<'F'
 import os, sys
 cmd = sys.argv[1]
+def blips(name):  # #835: fail with a blip the first N calls
+    f = os.environ["T"] + "/" + name + ".calls"
+    k = int(open(f).read()) if os.path.exists(f) else 0
+    open(f, "w").write(str(k + 1))
+    return k < int(os.environ.get("F_BLIPS", "0"))
 if cmd == "collect":
-    if os.environ.get("F_COLLECT_FAIL"): print("secretary: gh api failed: HTTP 503", file=sys.stderr); sys.exit(1)
+    if os.environ.get("F_COLLECT_FAIL"): print("secretary: gh api failed: HTTP 404: Not Found", file=sys.stderr); sys.exit(1)
+    if os.environ.get("F_COLLECT_124"): sys.exit(124)
+    if blips("collect"): print("secretary: gh api repos/o/r/issues failed: HTTP 502: Bad Gateway", file=sys.stderr); sys.exit(1)
     print(os.environ.get("F_COLLECT", "queued 0"))
 elif cmd == "relay":
+    if os.environ.get("F_RELAY_BLIP"):
+        print("relay: sent 0, failed 1\nrelay: last error: read tcp: connection reset by peer"); sys.exit(1)
     print(os.environ.get("F_RELAY", "relay: sent 0, failed 0"))
     sys.exit(1 if "failed 1" in os.environ.get("F_RELAY", "") else 0)
 F
@@ -33,15 +42,16 @@ if sys.argv[1] == "#66": print("L2 failed: model failed: exit 1", file=sys.stder
 if sys.argv[1] == "#67": print("skipped: daily cap 30 reached", file=sys.stderr); sys.exit(3)
 F
 export T BOARD=$T/board L1=$T/l1
-export SECRETARY=$T/sec STATE_DIR=$T/st LOG=$T/st/work.log
+export SECRETARY=$T/sec STATE_DIR=$T/st LOG=$T/st/work.log RETRY_SLEEP=0
 mkdir -p "$T/st"
 sh "$D/run-secretary.sh"; rc=$?
 check "1 nothing new: exit 0, quiet log, last-ok written" '[ $rc -eq 0 ] && [ ! -s $LOG ] && [ -s $T/st/secretary-last-ok ]'
 F_COLLECT="queued 1: #57 comment" sh "$D/run-secretary.sh"
 check "2 news logged" 'grep -q "secretary: queued 1: #57 comment" $LOG'
 rm -f "$T/st/secretary-last-ok"
-F_COLLECT_FAIL=1 sh "$D/run-secretary.sh"; rc=$?
-check "3 collect fails: exit 1, error logged, no last-ok" '[ $rc -eq 1 ] && grep -q "collect FAILED: secretary: gh api failed: HTTP 503" $LOG && [ ! -e $T/st/secretary-last-ok ]'
+F_COLLECT_FAIL=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "3 collect fails: exit 1, error logged, no last-ok" '[ $rc -eq 1 ] && grep -q "collect FAILED: secretary: gh api failed: HTTP 404" $LOG && [ ! -e $T/st/secretary-last-ok ]'
+check "3j real error: one reason line on stderr (journal, #835)" '[ "$(cat "$T/err")" = "secretary: FAILED collect: secretary: gh api failed: HTTP 404: Not Found" ]'
 F_RELAY="relay: sent 0, failed 1" sh "$D/run-secretary.sh"; rc=$?
 check "4 relay fails: exit 1, logged" '[ $rc -eq 1 ] && grep -q "relay FAILED" "$LOG" && [ ! -e "$T/st/secretary-last-ok" ]'
 n0=$(grep -c . "$LOG")
@@ -92,5 +102,20 @@ check "C3 capped, marker from another day: one line (#461)" '[ "$(tail -n +$((n0
 rm -f "$T/l1.ran"; n0=$(grep -c . "$LOG")
 F_PENDING="$(printf '#67\n#66\n#31')" sh "$D/run-secretary.sh"
 check "C4 not capped: loops run; exit 3 not logged, exit 1 is (#461)" '[ "$(cat "$T/l1.ran")" = "$(printf "#67\n#66\n#31")" ] && ! tail -n +$((n0+1)) "$LOG" | grep -q "#67" && tail -n +$((n0+1)) "$LOG" | grep -q "L2 #66: L2 failed"'
+# #835: a GitHub/network blip is retried once, then skipped (exit 0).
+rm -f "$T"/*.calls "$T/st/secretary-last-ok"; n0=$(grep -c . "$LOG")
+F_BLIPS=1 F_COLLECT="queued 1: #58 comment" sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "B1 blip once: retried, run ok, quiet stderr (#835)" '[ $rc -eq 0 ] && [ "$(cat $T/collect.calls)" = 2 ] && [ ! -s "$T/err" ] && [ -s $T/st/secretary-last-ok ] && tail -n 1 $LOG | grep -q "queued 1: #58"'
+rm -f "$T"/*.calls "$T/st/secretary-last-ok" "$T/board.ran"; n0=$(grep -c . "$LOG")
+F_BLIPS=5 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "B2 blip twice: exit 0, skipped line in journal and log, no last-ok (#835)" '[ $rc -eq 0 ] && [ "$(cat $T/collect.calls)" = 2 ] && grep -qx "secretary: skipped: collect: secretary: gh api repos/o/r/issues failed: HTTP 502: Bad Gateway (retried once; transient)" "$T/err" && tail -n +$((n0+1)) "$LOG" | grep -q "collect skipped: .*HTTP 502.*(retried once)" && [ ! -e $T/st/secretary-last-ok ]'
+check "B3 collect skipped: qa-close not run (#835)" '[ ! -e "$T/board.ran" ]'
+rm -f "$T"/*.calls
+F_COLLECT_124=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "B4 timeout (exit 124): named, retried, skipped (#835)" '[ $rc -eq 0 ] && grep -q "skipped: collect: timed out after 60 s" "$T/err"'
+F_RELAY_BLIP=1 sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "B5 relay blip: skipped with its reason (#835)" '[ $rc -eq 0 ] && grep -q "skipped: relay: relay: last error: read tcp: connection reset by peer" "$T/err"'
+F_RELAY="relay: sent 0, failed 1" sh "$D/run-secretary.sh" 2>"$T/err"; rc=$?
+check "B6 relay real failure: exit 1, one FAILED line (#835)" '[ $rc -eq 1 ] && [ "$(grep -c . "$T/err")" = 1 ] && grep -q "^secretary: FAILED relay: relay: sent 0, failed 1$" "$T/err"'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

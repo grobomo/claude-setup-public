@@ -9,21 +9,49 @@ SEC=${SECRETARY:-$HERE/../../../tools/secretary}
 LOG=${LOG:-${STATE_DIR:-$HOME/.local/state/claude-setup}/claude-work.log}
 mkdir -p "$(dirname "$LOG")"
 log() { echo "$(date '+%F %T') secretary: $*" >> "$LOG"; }
-rc=0
-c=$(timeout 60 python3 -I "$SEC" collect 2>&1) || { rc=1; log "collect FAILED: $(echo "$c" | tail -n 1 | cut -c1-200)"; }
-[ $rc -eq 0 ] && cok=1
+rc=0; fail=; skipped=
+# #835: a failed step used to log only to $LOG, so the journal showed
+# "status=1/FAILURE" with no reason. Now each step retries once; a
+# GitHub/network/lock blip that still fails is "skipped: REASON"
+# (exit 0, no last-ok: the heartbeat still sees a long outage); any
+# other error exits 1 with one "secretary: FAILED ..." stderr line.
+RETRY_SLEEP=${RETRY_SLEEP:-5}
+# Error text of a blip: gh's "HTTP %d: %s" (5xx) and Go net errors
+# (strings in the gh binary), timeout(1) exit 124, sqlite busy.
+BLIP='HTTP 5[0-9][0-9]|i/o timeout|TLS handshake timeout|connection reset by peer|connection refused|unexpected EOF|no such host|network is unreachable|context deadline exceeded|database is locked|timed out after'
+# step NAME CMD...: run CMD (60 s cap), once more on failure. Sets
+# out (its output). Returns 0 ok, 1 real failure (logged, rc=1),
+# 2 skipped blip (logged). A real failure on either try is real.
+step() {
+  _n=$1; shift; _t=0
+  while :; do
+    out=$(timeout 60 "$@" 2>&1); _e=$?
+    [ $_e -eq 0 ] && return 0
+    _w=$(printf '%s\n' "$out" | grep . | tail -n 1 | cut -c1-200)
+    [ $_e -eq 124 ] && _w="timed out after 60 s"
+    [ -n "$_w" ] || _w="exit $_e, no output"
+    printf '%s\n%s\n' "$out" "$_w" | grep -qE "$BLIP" || break
+    _t=$((_t+1)); [ $_t -ge 2 ] && break
+    sleep "$RETRY_SLEEP"
+  done
+  if [ $_t -ge 2 ]; then
+    log "$_n skipped: $_w (retried once)"; skipped="$skipped${skipped:+; }$_n: $_w"; return 2
+  fi
+  rc=1; log "$_n FAILED: $_w"; fail="$fail${fail:+; }$_n: $_w"; return 1
+}
+step collect python3 -I "$SEC" collect; c=$out
+[ $rc -eq 0 ] && [ -z "$skipped" ] && cok=1
 # one line per repo now ("OWNER/NAME: queued N"); keep only news
 c=$(printf '%s\n' "$c" | grep -vE '(^|: )queued 0$|^repo discovery: 0 new$' | paste -sd ';' -)
-[ -n "$c" ] && [ $rc -eq 0 ] && log "$c"
+[ -n "$c" ] && [ "$cok" = 1 ] && log "$c"
 # #167: close Verify cards whose 48 h watch passed with no reply. Only
 # after a good collect, so a reply that just arrived is seen first.
 BOARD=${BOARD-$HERE/../../../tools/board}
-if [ -n "$BOARD" ] && [ $rc -eq 0 ]; then
-  q=$(timeout 60 python3 -I "$BOARD" qa-close 2>&1) || { rc=1; log "qa-close FAILED: $(echo "$q" | tail -n 1 | cut -c1-200)"; }
-  [ -n "$q" ] && [ $rc -eq 0 ] && log "qa-close: $(printf '%s\n' "$q" | paste -sd ';' -)"
+if [ -n "$BOARD" ] && [ "$cok" = 1 ]; then
+  step qa-close python3 -I "$BOARD" qa-close; q=$out
+  [ -n "$q" ] && [ $rc -eq 0 ] && [ -z "$skipped" ] && log "qa-close: $(printf '%s\n' "$q" | paste -sd ';' -)"
 fi
-r=$(timeout 60 python3 -I "$SEC" relay 2>&1) || { rc=1; log "relay FAILED: $(echo "$r" | tail -n 1 | cut -c1-200)"; }
-case "$r" in "relay: sent 0, failed 0") ;; *) [ $rc -eq 0 ] && log "$r" ;; esac
+step relay python3 -I "$SEC" relay && case "$out" in "relay: sent 0, failed 0") ;; *) [ $rc -eq 0 ] && log "$out" ;; esac
 # #172: L2 (quarantined Sonnet) triages each new user issue; its
 # reply goes out on the next relay. Runs after relay so a slow L2
 # never delays Claude's replies; needs only a good collect.
@@ -57,5 +85,12 @@ if [ -n "$L1" ] && [ "$cok" = 1 ]; then
     l2 "$ref"
   done
 fi
-[ $rc -eq 0 ] && date +%s > "${STATE_DIR:-$HOME/.local/state/claude-setup}/secretary-last-ok"
+# #835: one stderr line (the journal) for a failed or skipped run.
+if [ $rc -ne 0 ]; then
+  echo "secretary: FAILED $fail${skipped:+ (also skipped: $skipped)}" >&2
+elif [ -n "$skipped" ]; then
+  echo "secretary: skipped: $skipped (retried once; transient)" >&2
+else
+  date +%s > "${STATE_DIR:-$HOME/.local/state/claude-setup}/secretary-last-ok"
+fi
 exit $rc
