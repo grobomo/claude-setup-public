@@ -33,6 +33,9 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "$R" ]; then XDG_RUNTIME_DIR=$R; export
 # `sudo -iu claude start-work` can leave ~/.local/bin off PATH; then gh-based
 # tools in the new session fail (#306). Passed to tmux with -e below (#308).
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH=$HOME/.local/bin:$PATH; export PATH ;; esac
+# #820: gh shim first: the interactive Claude's gh calls are logged too.
+[ -x "${PROJECT_DIR:-$HOME/claude-setup}/tools/gh-shim/gh" ] &&
+  PATH=${PROJECT_DIR:-$HOME/claude-setup}/tools/gh-shim:$PATH && export PATH
 BYHAND=""; [ "${1:-}" = --by-hand ] && BYHAND=1
 LOCK=${CLAUDE_LOCK:-$HOME/.cache/claude/claude.lock}
 STATE=${STATE_DIR:-$HOME/.local/state/claude-setup}

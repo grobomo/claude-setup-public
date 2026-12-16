@@ -218,7 +218,9 @@ def run_script(adj):
     `choom -n ADJ --` (util-linux). No choom on the worker's PATH: start
     as before and write one line to the run's .err file (no failure)."""
     run = f"timeout -k 10 {LIMIT_S} claude -p --output-format json"
-    head = "cd ~/claude-setup-public && "
+    # #820: the gh shim logs the worker's gh calls (its own state dir)
+    head = ("cd ~/claude-setup-public && "
+            "PATH=$HOME/claude-setup-public/tools/gh-shim:$PATH && ")
     if not adj:
         return f"{head}exec {run}"
     return (f"{head}if command -v choom >/dev/null 2>&1; "

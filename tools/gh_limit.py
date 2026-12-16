@@ -105,6 +105,11 @@ def wait_for(attempt, hint):
     return base * (1 + random.random() * 0.5)
 
 
+def log_call(caller, args):
+    """One calls.tsv row; used by tools/gh-shim/gh (#820)."""
+    _append(CALLS_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}")
+
+
 def run(argv, timeout=60, caller=None):
     """argv = [gh, ...]. Returns subprocess.CompletedProcess (text)."""
     caller = caller or os.path.basename(sys.argv[0] or "?")
@@ -118,8 +123,10 @@ def run(argv, timeout=60, caller=None):
                 f"gh blocked by a GitHub secondary rate limit for {int(b)} more seconds")
         if b > 0:
             _sleep(b)
-        _append(CALLS_LOG, f"{int(time.time())}\t{caller}\t{' '.join(argv[1:3])}")
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        log_call(caller, argv[1:3])
+        # GH_SHIM_SKIP: this row is logged; tools/gh-shim/gh must not add another (#820)
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                           env=dict(os.environ, GH_SHIM_SKIP="1"))
         out = r.stderr or ""  # stderr only: a card body in stdout may quote the limit
         if r.returncode == 0 or not is_secondary(out):
             return r
