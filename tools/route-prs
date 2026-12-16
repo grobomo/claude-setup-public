@@ -57,6 +57,7 @@ R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 # #836: GH_CALLER names this tool in the gh call log (inline python
 # has no script name); pr list results are cached for a few seconds.
 export GH_CALLER=route-prs
+# shellcheck disable=SC2016
 python3 -I -c '
 import hashlib, json, os, re, subprocess, sys, time
 from datetime import datetime

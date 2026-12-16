@@ -761,7 +761,7 @@ touch -d "2 minutes ago" "$T"/prs-cache/*.json; p claude2 18
 chk "T3 older than the TTL -> asked again" '[ "$(wc -l <"$T/gh-args")" = 1 ]'
 rm -rf "$T/prs-cache"; gf 504 504 504; p claude2 18; rm -f "$T/gh-fails"; p claude2 18
 chk "T4 a failed lookup is not cached" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 1 ]'
-printf 'junk' >"$(ls "$T"/prs-cache/*.json | head -1)"; p claude2 18
+cf=("$T"/prs-cache/*.json); printf 'junk' >"${cf[0]}"; p claude2 18
 chk "T5 a damaged cache file -> asked again" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 1 ]'
 export ROUTE_PRS_CACHE_TTL=0
 rm -f "$T/gh.json" "$T/gh-fails"
