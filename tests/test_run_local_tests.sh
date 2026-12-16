@@ -3,6 +3,7 @@
 # shellcheck disable=SC2016,SC2034  # check strings are single-quoted on purpose: check() evals them
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
+D0=$D
 RT=${RT:-$D/tools/run-local-tests}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -146,4 +147,28 @@ check "T30 empty at start, and each suite gets its own HOME" '[ "$H1" != "$H2" ]
 check "T31 temp HOME is deleted after the suite" '[ ! -e "$H1" ]'
 RUN_LOCAL_TESTS_REAL_HOME=1 LOCAL_TESTS_CONF=$T/confh r h/f
 check "T32 RUN_LOCAL_TESTS_REAL_HOME=1 keeps the real HOME" '[ "$(cut -d" " -f1 "$T/h1")" = "$HOME" ]'
+# T33-T36 (#806): a hung suite ends at the limit, children too
+printf 'a/\tsleep 300 & echo $! > %s/kid; wait\n' "$T" > "$T/conft"
+S=$(date +%s); RUN_LOCAL_TESTS_SUITE_TIMEOUT=2 LOCAL_TESTS_CONF=$T/conft r a/f; D=$(( $(date +%s) - S ))
+check "T33 hung suite: FAIL timeout line, exit 1, ends at the limit" '[ $rc = 1 ] && grep -q "^FAIL timeout: sleep 300" "$T/o" && [ $D -ge 2 ] && [ $D -lt 20 ]'
+check "T34 the suite's child process was killed too" '! kill -0 "$(cat "$T/kid")" 2>/dev/null'
+RUN_LOCAL_TESTS_SUITE_TIMEOUT=5 LOCAL_TESTS_CONF=$T/conf7 r b/f
+check "T35 a quick suite is unaffected by the limit" '[ $rc = 0 ] && grep -q "^ok   echo second" "$T/o"'
+# T36-T38: the full lint skips itself outside CI (the real conf)
+F=$D0/tools/local-tests.d/shellcheck-all-773.conf
+mkdir -p "$T/fl/tools"; printf '#!/bin/sh\necho RAN-FULL-LINT\n' > "$T/fl/tools/shellcheck-all-shell-files"
+chmod +x "$T/fl/tools/shellcheck-all-shell-files"
+grep -P '^\t' "$F" | head -1 | cut -f2- > "$T/fl/cmd"
+fl() { (cd "$T/fl" && env -u CI "$@" sh -c "$(cat cmd)" >"$T/o" 2>&1); rc=$?; }
+fl env; check "T36 no CI: one skip line, lint not run" '[ $rc = 0 ] && grep -q "^skip full shellcheck" "$T/o" && ! grep -q RAN-FULL "$T/o"'
+fl env CI=1; check "T37 CI set: lint runs" '[ $rc = 0 ] && grep -q RAN-FULL "$T/o"'
+fl env RUN_LOCAL_TESTS_FULL_LINT=1; check "T38 FULL_LINT=1: lint runs" '[ $rc = 0 ] && grep -q RAN-FULL "$T/o"'
+printf 'a/\techo "skip demo reason"\n' > "$T/confs"
+LOCAL_TESTS_CONF=$T/confs r a/f
+check "T39 a passing suite's skip line is shown" '[ $rc = 0 ] && grep -q "^       skip demo reason" "$T/o"'
+# T40: a runner error (NUL byte in the command: Popen raises) prints a
+# FAIL line, not an UnboundLocalError crash
+printf 'b/\techo a\0b\n' > "$T/confn"
+LOCAL_TESTS_CONF=$T/confn r b/f
+check "T40 runner error: FAIL line, exit 1, no crash" '[ $rc = 1 ] && grep -q "^FAIL echo" "$T/o" && grep -q "runner error: ValueError" "$T/o" && ! grep -q "crashed\|Unbound" "$T/o"'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]

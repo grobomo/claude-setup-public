@@ -36,6 +36,12 @@ so no test reads ~/.config/claude-setup (CI has none) or writes the
 real ~/.local/state. RUN_LOCAL_TESTS_REAL_HOME=1 turns it off. A
 command that truly needs the real HOME (podman's image store) reads
 it from RUN_LOCAL_TESTS_REAL_HOME_DIR.
+Time limit (#806): each suite gets RUN_LOCAL_TESTS_SUITE_TIMEOUT seconds
+(default 900; 0 = no limit). At the limit the suite's whole process
+group is killed and the runner prints "FAIL timeout: SUITE" (a
+stalled suite on the small host used to hold the lock for 45 min).
+A passing suite's "skip ..." lines are shown (a suite that skips
+itself, e.g. the full lint outside CI, says so).
 Output: "ok|FAIL COMMAND", then for a FAIL the exit code and why. Exit: 0 all passed or none to run, 1 a
 test failed, 2 usage or git/conf error.
 """
@@ -43,6 +49,7 @@ import fcntl
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import sys
@@ -161,6 +168,36 @@ def suite_env(home):
     return env
 
 
+def suite_timeout():
+    try:
+        return float(os.environ.get("RUN_LOCAL_TESTS_SUITE_TIMEOUT", "900"))
+    except ValueError:
+        return 900.0
+
+
+def run_suite(cmd, env):
+    """Run one suite in its own process group; return (rc, text, timed_out).
+
+    stdin=DEVNULL: a test that reads stdin (a stub running `cat`) must
+    see EOF, not hang on the caller's stdin (#610). errors=replace: a
+    suite printing non-UTF-8 bytes used to crash the runner (#565).
+    On timeout (#806) the whole group is killed, children included."""
+    limit = suite_timeout()
+    p = subprocess.Popen(cmd, shell=True, cwd=ROOT, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, errors="replace",
+                         stdin=subprocess.DEVNULL, env=env, start_new_session=True)
+    try:
+        out, _ = p.communicate(timeout=limit if limit > 0 else None)
+        return p.returncode, out, False
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.communicate()
+        return -9, "", True
+
+
 def take_lock():
     """Wait for the machine-wide lock; return the open fd (or None)."""
     path = os.environ.get("RUN_LOCAL_TESTS_LOCK", "/tmp/run-local-tests.lock")
@@ -208,19 +245,26 @@ def main(argv):
         if only_list:
             print(c)
             continue
+        timed_out = False  # set before the try: a runner error skips run_suite
         try:
             # stdin=DEVNULL: a test that reads stdin (a stub running
             # `cat`) must see EOF, not hang on the caller's stdin (#610).
             # errors=replace: a suite printing non-UTF-8 bytes used to
             # crash the runner with a traceback and rc=1, no FAIL line (#565).
             with tempfile.TemporaryDirectory(prefix="rlt-home-") as home:
-                r = subprocess.run(c, shell=True, cwd=ROOT, capture_output=True,
-                                   text=True, errors="replace",
-                                   stdin=subprocess.DEVNULL, env=suite_env(home))
-            rc, text = r.returncode, r.stdout + r.stderr
+                rc, text, timed_out = run_suite(c, suite_env(home))
         except Exception as e:
             rc, text = 1, f"runner error: {type(e).__name__}: {e}"
+        if timed_out:
+            print(f"FAIL timeout: {c}", flush=True)
+            print(f"       no end after {suite_timeout():g}s, killed", flush=True)
+            bad += 1
+            continue
         print(("ok   " if rc == 0 else "FAIL ") + c, flush=True)
+        if rc == 0:
+            for l in text.splitlines():
+                if l.startswith("skip "):
+                    print("       " + l[:200], flush=True)
         if rc != 0:
             bad += 1
             lines = text.splitlines()
