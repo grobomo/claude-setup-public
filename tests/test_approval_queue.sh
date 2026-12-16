@@ -63,6 +63,7 @@ t "7 card 11: second step ran?  first ran, chain stopped at bad" 'grep -q "good 
 t "8 after: 10 and 12 moved to Queued, 11 not" 'grep -q "board move 10 Queued" "$T/calls" && grep -q "board move 12 Queued" "$T/calls" && ! grep -q "board move 11" "$T/calls"'
 RB=$(git -C "$T/origin.git" branch --list "retire-steps-10-12-*" | tr -d " *" | head -1)
 t "8b after: ONE PR retires 10 and 12 only (#760)" '[ "$(grep -c "^gh pr create" "$T/calls")" = 1 ] && grep -q "^gh pr create --head retire-steps-10-12-[0-9]* " "$T/calls" && ! git -C "$T/origin.git" show $RB:wiki/queue/10.steps >/dev/null 2>&1 && ! git -C "$T/origin.git" show $RB:wiki/queue/12.steps >/dev/null 2>&1 && git -C "$T/origin.git" show $RB:wiki/queue/11.steps >/dev/null && [ -f "$R/wiki/queue/10.steps" ]'
+t "8c retire PR: (part of #10) title, protected opener (PR 599)" 'grep -q "^gh pr create .*--title Retire applied gsu steps: #10, #12 (part of #10) --body Protected path: needs the manager.s OK" "$T/calls"'
 t "9 after: failing output posted on 11" 'grep -q "say --no-ask #11 .*broke b" "$T/calls" || grep -A3 "#11" "$T/calls" | grep -q "broke b"'
 
 # cancel mid batch: stop file before card 2 -> rest "not run"
