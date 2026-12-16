@@ -46,6 +46,14 @@ C=$(cat "$T/child")
 OUT=$("$R" --reap claude2 809 1 2>&1)
 chk "T4 a pid that is not this route's session leaves the child alone" 'alive_ $C'
 kill "$C" 2>/dev/null
+# T6: pid reused by a live non-route session leader with a member
+setsid bash -c 'sleep 303 & echo $! >'$T/m'; wait' >/dev/null 2>&1 &
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/m" ] && break; sleep 0.2; done
+M=$(cat "$T/m"); LP=$(awk '{sub(/^[^)]*\) /,""); print $4}' /proc/$M/stat)
+: >"$T/aw.log"
+OUT=$("$R" --reap claude2 809 "$LP" 2>&1); rc=$?
+chk "T6 live non-route process: refused, nothing signalled" '[ $rc -eq 2 ] && alive_ $M && alive_ $LP && [ ! -s $T/aw.log ]'
+kill "$M" "$LP" 2>/dev/null
 OUT=$("$R" --reap claude9x 809 5 2>&1); rc=$?
 chk "T5 bad worker refused" '[ $rc -ne 0 ]'
 echo "pass=$P fail=$F"; [ "$F" = 0 ]

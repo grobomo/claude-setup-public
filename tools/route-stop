@@ -130,8 +130,17 @@ def signal_pids(worker, card, pids, sig):
 
 def reap(worker, card, pid):
     """Kill what is left of a finished route's session; return the count."""
-    if route_of(cmdline(pid)):
-        print("route-stop: leader still running: use plain stop", file=sys.stderr)
+    # Any live process under PID: a route (use plain stop) or a reused
+    # number (its session is not ours). Leftovers in the session keep the
+    # number from being reused, so the real case still gets through.
+    try:
+        with open(os.path.join(PROC, str(pid), "stat")) as f:
+            s = f.read()
+        live = s[s.rindex(")") + 2:].split()[0] != "Z"
+    except (OSError, ValueError, IndexError):
+        live = False
+    if live:
+        print(f"route-stop: pid {pid} is still running: refused", file=sys.stderr)
         return 2
     left = session_members(pid)
     if left:
