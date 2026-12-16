@@ -21,7 +21,7 @@ Paste its FAIL lines (or "passed") in the PR body under "## Browser check". Exit
 
 ## One-time setup per account
 
-The manager saves the image once: `podman save -o ~/claude-browser-image.tar localhost/claude-browser` (same digest for every worker) and makes the tar readable. Then each worker account runs `tools/check-comms-app-browser --setup` (loads the image from `BROWSER_TAR`, pip-installs the pinned Playwright into `~/.cache/claude-setup/pw-venv`; needs network, no sudo).
+The manager saves the image once: `podman save` of `localhost/claude-browser` to `/var/tmp/claude-browser-image/claude-browser.tar` (644, next to `claude-browser.tar.sha256`; [0076](../decisions/0076-shared-browser-tar-in-var-tmp.md)). Then each worker account runs `tools/check-comms-app-browser --setup` (checks the sha256 file, refuses on mismatch with "setup: tar checksum mismatch", loads the image from `BROWSER_TAR`, pip-installs the pinned Playwright into `~/.cache/claude-setup/pw-venv`; needs network, no sudo).
 
 ## Known limits
 

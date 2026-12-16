@@ -66,7 +66,12 @@ rm -f "$T/args"; CHECK_MIN_MB=9999 "$S" >/dev/null 2>&1
 ok "4b skipped means podman run not called" "$([ ! -e "$T/args" ] && echo y)"
 touch "$T/noimage" "$T/img.tar"
 t "5 no image -> skipped rc 3" 3 "skipped: no image"
+echo data > "$T/img.tar"; echo "0000000000000000000000000000000000000000000000000000000000000000  img.tar" > "$T/img.tar.sha256"
+t "5b wrong checksum -> refused rc 2" 2 "setup: tar checksum mismatch" --setup
+ok "5c wrong checksum: podman load not called" "$([ ! -e "$T/loaded" ] && echo y)"
+(cd "$T" && sha256sum img.tar > img.tar.sha256)
 t "6 setup loads image from tar" 0 "setup ok" --setup
+ok "6b correct checksum: loaded" "$([ -e "$T/loaded" ] && echo y)"
 rm -f "$T/noimage"; mv "$T/venv" "$T/v2"
 t "7 no playwright -> skipped rc 3" 3 "skipped: no Playwright"
 t "8 bad arg -> rc 2" 2 "usage" --nope

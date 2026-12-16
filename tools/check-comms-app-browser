@@ -19,7 +19,7 @@
 # from BROWSER_TAR (saved by the manager: podman save localhost/claude-browser).
 # Env/test hooks: PODMAN, CHECK_IMAGE, CHECK_MIN_MB (800), CHECK_MEM
 # (container cap, 700m), MEMINFO, PW_VENV (~/.cache/claude-setup/pw-venv),
-# BROWSER_TAR (~/claude-browser-image.tar), PIP_PYTHON (python3).
+# BROWSER_TAR (/var/tmp/claude-browser-image/claude-browser.tar), PIP_PYTHON (python3).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
@@ -27,11 +27,15 @@ pm=${PODMAN:-podman}
 img=${CHECK_IMAGE:-localhost/claude-browser}
 min=${CHECK_MIN_MB:-800}
 venv=${PW_VENV:-$HOME/.cache/claude-setup/pw-venv}
-tar_=${BROWSER_TAR:-$HOME/claude-browser-image.tar}
+tar_=${BROWSER_TAR:-/var/tmp/claude-browser-image/claude-browser.tar}
 req=$root/modules/comms-app/tests/playwright-req.txt
 if [ "${1:-}" = --setup ]; then
   if ! $pm image exists "$img" 2>/dev/null; then
     [ -r "$tar_" ] || { echo "setup: no image and no $tar_"; exit 2; }
+    if [ -r "$tar_.sha256" ]; then  # names are relative to the tar's dir
+      (cd "$(dirname "$tar_")" && sha256sum -c --status "$(basename "$tar_").sha256") ||
+        { echo "setup: tar checksum mismatch"; exit 2; }
+    fi
     $pm load -i "$tar_" >/dev/null || { echo "setup: podman load failed"; exit 2; }
   fi
   ${PIP_PYTHON:-python3} -m venv "$venv" &&
