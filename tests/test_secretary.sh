@@ -290,6 +290,31 @@ out=$($S next); id=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
 check "28g #586 doing already names #63: kept as is" '[ "$(tk)" = "#63 my own words" ]'
 $S "done" "$id" "ok" >/dev/null
 check "28h #586 done: still my own words" '[ "$(tk)" = "#63 my own words" ]'
+# #763: a card not mine never becomes the task line: hand-off instead
+RCS="python3 -I $ROOT/modules/claude/continuous-work/record-claude-status.py"
+t763() {  # t763 N TITLE SNAPSHOT-LINE: empty task, hand over #N
+  STATE_DIR=$T $RCS --task ""
+  printf '%s\n' "$3" > "$T/board-snapshot.txt"
+  iss "$1" "$2" "x"; $S collect >/dev/null
+  out=$($S next); id=$(echo "$out" | sed -n 's/^ITEM \([0-9]*\).*/\1/p')
+}
+t763 64 "Approve gsu" "#64 [Pending approval] Approve gsu"
+check "28i #763 Pending approval card: hand-off, not the task" '[ "$(tk)" = "#64 reading your comment" ]'
+$S "done" "$id" "seen" >/dev/null
+check "28j #763 done: hand-off cleared, not kept" '[ "$(tk)" = "" ]'
+t763 65 "Worker card" "#65 [Now] Worker card {claude2}"
+check "28k #763 card with Agent claude2: hand-off" '[ "$(tk)" = "#65 reading your comment" ]'
+$S "done" "$id" "seen" >/dev/null
+t763 66 "Queued for workers" "#66 [Queued] Queued for workers {worker-ok}"
+check "28l #763 worker-ok card: hand-off" '[ "$(tk)" = "#66 reading your comment" ]'
+$S "done" "$id" "seen" >/dev/null
+printf '67\t9999999999\tqa\n' > "$T/qa-watch.tsv"
+t763 67 "In QA" ""
+check "28m #763 Verify card (QA watch row): hand-off" '[ "$(tk)" = "#67 reading your comment" ]'
+$S "done" "$id" "seen" >/dev/null; rm -f "$T/qa-watch.tsv"
+t763 69 "My card" "#69 [Queued] My card"
+check "28o #763 my Queued card: still the task (#586)" '[ "$(tk)" = "#69 My card" ]'
+$S "done" "$id" "ok" >/dev/null; rm -f "$T/board-snapshot.txt"
 STATE_DIR=$T python3 -I "$ROOT"/modules/claude/continuous-work/record-claude-status.py --task "#50 main work"
 # #80: local items from the web app (sketch, receptionist chat)
 export SECRETARY_DB=$T/local.db
