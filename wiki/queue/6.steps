@@ -1,5 +1,0 @@
-# SELinux denials since Dec 1 for review
-# Installs a fixed root-owned script (pinned sha256), then runs it.
-# Output: /var/log/claude-selinux/denials.txt, group claude may read.
-gsu-file modules/hardening/selinux/export-selinux-denials.sh /usr/local/sbin/claude-export-selinux-denials b29c251e49c3ff10427387f297557954e0272bc60d26dbc8a5f95bb782d9f20e
-/usr/local/sbin/claude-export-selinux-denials 2026-12-01 claude

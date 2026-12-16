@@ -6,6 +6,8 @@
 # so gates and the "failing check is not a failing run" rule are the
 # real ones). Fake board/secretary record their calls.
 set -u
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 D=$(cd "$(dirname "$0")/.." && pwd)
 Q=$D/tools/approval-queue
 G=$D/modules/claude/sudo-window/claude-sudo-window.sh
@@ -31,7 +33,8 @@ export APPROVAL_QUEUE_TEST=1 PLANS_DIR=$T/sudo-plans
 export REPO_DIR=$R REF=origin/main BOARD_CMD=$T/board SECRETARY_CMD=$T/sec
 printf '#!/bin/sh\necho "board $*" >> %s/calls\n' "$T" > "$T/board"
 printf '#!/bin/sh\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" > "$T/sec"
-chmod +x "$T/board" "$T/sec"
+printf '#!/bin/sh\necho "gh $*" >> %s/calls\n' "$T" > "$T/gh"
+chmod +x "$T/board" "$T/sec" "$T/gh"; export GH=$T/gh
 
 out=$($Q plan 10 11 12 2>&1); rc=$?; printf '%s\n' "$out" > "$T/plan.md"
 t "1 plan for 3 cards: one header and one gate each" '[ $rc -eq 0 ] && [ "$(grep -c "^## #" "$T/plan.md")" = 3 ] && [ "$(grep -c "^\$ gsu-check " "$T/plan.md")" = 3 ]'
@@ -56,6 +59,8 @@ t "7 card 11: second step ran?  first ran, chain stopped at bad" 'grep -q "good 
 # after: ok cards -> Queued, failed one gets its output
 : > "$T/calls"; $Q after "$T/plan.md" "$T/run/run.log" >/dev/null
 t "8 after: 10 and 12 moved to Queued, 11 not" 'grep -q "board move 10 Queued" "$T/calls" && grep -q "board move 12 Queued" "$T/calls" && ! grep -q "board move 11" "$T/calls"'
+RB=$(git -C "$T/origin.git" branch --list "retire-steps-10-12-*" | tr -d " *" | head -1)
+t "8b after: ONE PR retires 10 and 12 only (#760)" '[ "$(grep -c "^gh pr create" "$T/calls")" = 1 ] && grep -q "^gh pr create --head retire-steps-10-12-[0-9]* " "$T/calls" && ! git -C "$T/origin.git" show $RB:wiki/queue/10.steps >/dev/null 2>&1 && ! git -C "$T/origin.git" show $RB:wiki/queue/12.steps >/dev/null 2>&1 && git -C "$T/origin.git" show $RB:wiki/queue/11.steps >/dev/null && [ -f "$R/wiki/queue/10.steps" ]'
 t "9 after: failing output posted on 11" 'grep -q "say --no-ask #11 .*broke b" "$T/calls" || grep -A3 "#11" "$T/calls" | grep -q "broke b"'
 
 # cancel mid batch: stop file before card 2 -> rest "not run"
@@ -196,11 +201,7 @@ cp "$R/wiki/queue/allowlist.txt" "$T/al.bak"
 echo "file-prefix /etc/ 0777x" >> "$R/wiki/queue/allowlist.txt"; g commit -qam badal; g push -q -f origin HEAD:main && g fetch -q
 out=$($Q plan 40 2>&1); t "28 malformed file-prefix line is refused" '[ $? -eq 1 ] && [[ $out == *"bad file-prefix"* ]]'
 
-# the real steps files on this branch (HEAD): parse, hashes match
-out=$(REPO_DIR=$D REF=HEAD "$Q" plan 6 2>&1); rc=$?
-t "29 real 6.steps parses: pin + install + export run" '[ $rc -eq 0 ] && [[ $out == *"## #6 SELinux"* ]] && echo "$out" | grep -q "^\$ gsu-file c6f1 [0-9a-f]\{64\} .*/export-selinux-denials.sh$" && [[ $out == *"-m 0755 \$GSU_FILES/c6f1 /usr/local/sbin/claude-export-selinux-denials && "* ]] && [[ $out == *"&& /usr/local/sbin/claude-export-selinux-denials 2026-12-01 claude"* ]]'
-h6=$(awk '$1=="gsu-file"{print $4}' "$D/wiki/queue/6.steps")
-t "30 6.steps sha256 = the export script in the working tree" '[ -n "$h6" ] && [ "$h6" = "$(sha256sum < "$D/modules/hardening/selinux/export-selinux-denials.sh" | cut -d" " -f1)" ]'
+# the real steps files on this branch (HEAD): hashes match (6.steps was retired by #760)
 t "31 every real steps file calls only allowlisted paths" 'ok=1; for f in "$D"/wiki/queue/*.steps; do while read -r w _; do case $w in ""|"#"*|gsu-file) ;; *) grep -qxF "$w" "$D/wiki/queue/allowlist.txt" || ok=0;; esac; done < "$f"; done; [ $ok = 1 ]'
 t "31b 721.steps gsu-file pins = the scripts in the tree (#721)" 'ok=1; n=0; for f in "$D"/wiki/queue/721.steps; do while read -r w src _ h; do [ "$w" = gsu-file ] || continue; n=$((n+1)); [ "$h" = "$(sha256sum < "$D/$src" | cut -d" " -f1)" ] || { ok=0; echo "bad pin: $f $src"; }; done < "$f"; done; [ $ok = 1 ] && [ $n -ge 2 ]'
 
@@ -243,6 +244,7 @@ out=$($Q audit 20990101-000000 2>&1); t "41 unknown RUNID fails, no result" '[ $
 : > "$T/calls"; $Q after 20261215-050636 >/dev/null
 t "42 after RUNID moves ok cards to Queued" 'grep -q "^board move 10 Queued" "$T/calls" && grep -q "^board move 12 Queued" "$T/calls" && ! grep -q "move 11" "$T/calls"'
 
+git -C "$T/origin.git" branch -q -D "$RB"
 # --- #645 plan skips a card that already passed with the same steps ---
 printf '%s\n' "# list" "$T/bin/good" "$T/bin/bad" > "$R/wiki/queue/allowlist.txt"
 # earlier tests rewrote some steps files: restore the ones plan.md was built from
