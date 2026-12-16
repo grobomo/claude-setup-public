@@ -9,6 +9,7 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 R=$(cd "$D/../../.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export STATE_DIR=$T/st CLAUDE_STATUS_NAME=mgr TASK_LINE_HEADLESS=0
+export CLAUDE_AGENT=claude  # #818: the timer is the manager's
 export BOARD_SNAPSHOT=$T/snap BOARD_CMD=$T/fb
 export CLAUDE_PROJECTS=$T/proj PROJECT_DIR=/x/claude-setup
 P=$T/proj/-x-claude-setup; mkdir -p "$P" "$T/st/status"
@@ -20,6 +21,7 @@ cat > "$T/fb" <<FB
 #!/bin/sh
 echo "\$*" >> "$T/bcalls"
 [ "\$1 \$2" = "is-open 700" ] && exit 0
+[ "\$*" = "is-open 817 --manager" ] && exit 4
 [ "\$1" = is-open ] && exit "\$(cat "$T/open" 2>/dev/null || echo 0)"
 exit 0
 FB
@@ -48,7 +50,12 @@ writer "#89 Asking the user"
 echo 1 > "$T/open"; writer "#88 Closed one"
 [ "$(task)" = "#77 Old work" ] && case $out in *refused*) true ;; *) false ;; esac && ok "R1 closed refused: $out" || bad "R1c $(task) $out"
 echo 0 > "$T/open"; writer "#88 Picking the next card"
-[ "$(task)" = "#88 Picking the next card" ] && grep -qx "is-open 88" "$T/bcalls" && grep -qx "sync-now" "$T/bcalls" && ok "R1 Queued via tools/doing" || bad "R1d $(task) $out $(cat "$T/bcalls")"
+[ "$(task)" = "#88 Picking the next card" ] && grep -qx "is-open 88 --manager" "$T/bcalls" && grep -qx "sync-now" "$T/bcalls" && ok "R1 Queued via tools/doing" || bad "R1d $(task) $out $(cat "$T/bcalls")"
+# #818: a fresh worker-ok card (board is-open --manager: 4) stays
+# off the manager's line; the journal line says why
+setline "#77 Old work"; snap "#77 [Now] a" "#817 [Queued] spec {worker-ok}"
+writer "#817 Writing worker spec"
+[ "$(task)" = "#77 Old work" ] && ! grep -q sync-now "$T/bcalls" && case $out in *"#817 is queued for workers (worker-ok)"*kept) true ;; *) false ;; esac && ok "R1 worker-ok kept: $out" || bad "R1g $(task) $out"
 setline "#77 Old work"; touch -d '30 minutes ago' "$T/snap"; writer "#394 Stale board"
 [ "$(task)" = "#394 Stale board" ] && ok "R1 stale snapshot: tools/doing decides" || bad "R1e $(task) $out"
 

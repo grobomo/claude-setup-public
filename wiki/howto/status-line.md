@@ -40,6 +40,15 @@ claude: #132 building status line
    or closed number is refused (exit 1,
    line unchanged), so open the card
    first. gh down: a warning, line set.
+   The manager (not claude2..9) never
+   names a worker's card (#818): label
+   worker-ok (read live) or Agent
+   claudeN -> refused, exit 1, line
+   unchanged; `--take` overrides. Same
+   for a card labeled blocked whose
+   Agent is not {claude} ("#N is
+   blocked; use --take"); the manager's
+   own blocked card (#742) is allowed.
    `board move N Done` closes an open
    card only if it is an unused ensure
    stub (by-claude, #417 body, no user
@@ -99,6 +108,12 @@ words stay for the same card, and never
 over a secretary hand-off. Its result
 is the unit's log line, e.g.
 `task line: #545 Writing tests`.
+It goes through `tools/doing`, so the
+same guards apply: a fresh worker-ok
+card stays off the manager's line
+(#818), log line `tools/doing refused
+#817 (doing: #817 is queued for
+workers (worker-ok); use --take); kept`.
 Cost: at most 288 calls a day (see
 the module README).
 

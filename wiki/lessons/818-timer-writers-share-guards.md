@@ -1,0 +1,5 @@
+# Lesson: a timer that acts for a person needs the same guards as that person (#818)
+
+The #545 timer sets the manager's task line from the transcript. Right after the manager writes a worker spec, the last work in the transcript is that card, so the model named it, and `tools/doing` put a fresh worker-ok card into Now under the manager's name (#816, #817). The router then skipped it, because it only routes Queued cards. The manager by hand would never have taken it; the timer had no such sense. The fix sits in the one path both use (`tools/doing` refuses a worker's card unless `--take`), not in the timer only, so a human slip is caught too. The label is read live (one gh call that is-open already made), because a label added by a raw `gh issue edit` is not in the board snapshot until the next cold read.
+
+Check: for every automated writer, list the guards the human path has and confirm the writer goes through the same code; a test drives the writer into each refusal and reads the log line.

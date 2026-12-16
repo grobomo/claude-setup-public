@@ -8,9 +8,14 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     BODY that is only a path is refused
                                     new card (Done also closes it);
                                     #224: extra labels (must exist), e.g. P1
-  board is-open N                   #613: exit 0 if #N is an open issue
+  board is-open N [--manager]       #613: exit 0 if #N is an open issue
                                     in REPO, 1 if closed or missing,
                                     3 if gh failed (tools/doing gate)
+                                    #818 --manager: 4 if open but a
+                                    worker's (worker-ok label, live;
+                                    or {claudeN} Agent in the snapshot)
+                                    or blocked (live) and not {claude};
+                                    prints the reason (worker-ok|blocked)
   board ensure "TITLE"              #417: print the number of the open card
                                     titled exactly TITLE; none: add it to
                                     Queued first; #598: never a Verify, Parked, Waiting card (tools/doing: a task line
@@ -233,18 +238,61 @@ def gh(*args, parse=False):
     return json.loads(r.stdout) if parse else r.stdout.strip()
 
 
-def is_open(repo, n):
+def snapshot_tags(n):
+    """#818: the trailing {tags} of #n's snapshot line, e.g.
+    ["{claude}", "{blocked}"]. No snapshot or no line: []."""
+    path = os.environ.get("BOARD_SNAPSHOT") or os.path.expanduser(
+        "~/.local/state/claude-setup/board-snapshot.txt")
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    for l in lines:
+        if l.split(" ", 1)[0] == f"#{n}":
+            m = TAGS_RE.search(l.split("] ", 1)[-1])
+            return m.group(0).split() if m else []
+    return []
+
+
+def snapshot_agent(n):
+    """#818: the worker Agent ("claude2".."claude9") in #n's snapshot
+    line tags, else "". No snapshot: ""."""
+    for t in snapshot_tags(n):
+        if re.fullmatch(r"\{claude[2-9]\}", t):
+            return t[1:-1]
+    return ""
+
+
+def is_open(repo, n, manager=False):
     """#613: 0 open issue, 1 closed or no such issue, 3 gh failed.
-    A task line must name a real open card: no work without one."""
+    A task line must name a real open card: no work without one.
+    #818 manager: 4 when open but a worker's card: label worker-ok
+    (read live: a raw gh label edit is not in the snapshot yet) or a
+    worker Agent in the snapshot. The manager's line must not take it
+    (the #545 timer pulled #816 and #817 into Now; the router skipped
+    them). Also 4 when labeled blocked (live) and the snapshot Agent
+    is not {claude}: the router skips blocked cards, but the manager's
+    own blocked card (#742) stays its own. Prints the reason
+    ("worker-ok" or "blocked") on stdout for tools/doing."""
     try:
         r = gh_limit.run([GH, "issue", "view", n, "-R", repo, "--json",
-                          "state", "-q", ".state"], timeout=30)
+                          "state,labels", "-q",
+                          '[.state] + [.labels[].name] | join(" ")'],
+                         timeout=30)
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"board: gh failed: {e}", file=sys.stderr)
         return 3
     if r.returncode == 0:
-        st = r.stdout.strip()
+        st, *labels = r.stdout.split() or [""]
         if st == "OPEN":
+            if manager and (WORKER_LABEL in labels or snapshot_agent(n)):
+                print(WORKER_LABEL)
+                return 4
+            if manager and BLOCKED_LABEL in labels \
+                    and "{claude}" not in snapshot_tags(n):
+                print(BLOCKED_LABEL)
+                return 4
             return 0
         print(f"board: #{n} is {st.lower() or 'unknown'}", file=sys.stderr)
         return 1
@@ -1688,8 +1736,9 @@ def main(a):
         except ValueError as e:
             die(str(e), 2)
         return 0
-    if cmd == "is-open" and len(a) == 2 and a[1].lstrip("#").isdigit():
-        return is_open(conf()["REPO"], a[1].lstrip("#"))
+    if cmd == "is-open" and len(a) in (2, 3) and a[1].lstrip("#").isdigit() \
+            and a[2:] in ([], ["--manager"]):
+        return is_open(conf()["REPO"], a[1].lstrip("#"), bool(a[2:]))
     b = Board()
     if cmd == "now" and len(a) == 2:
         b.now(a[1])

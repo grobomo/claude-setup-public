@@ -7,8 +7,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 export STATE_DIR=$T/state CLAUDE_STATUS_NAME=tester
+export CLAUDE_AGENT=claude  # #818: the manager unless a test says
 export CALLS=$T/calls
-printf '#!/bin/sh\necho "$*" >> "$CALLS"\n[ "$1" = ensure ] && echo 77\n[ "$1" = is-open ] && [ "$2" = 404 ] && exit 1\n[ "$1" = is-open ] && [ "$2" = 503 ] && exit 3\nexit 0\n' > "$T/board"
+printf '#!/bin/sh\necho "$*" >> "$CALLS"\n[ "$1" = ensure ] && echo 77\n[ "$1" = is-open ] && [ "$2" = 404 ] && exit 1\n[ "$1" = is-open ] && [ "$2" = 503 ] && exit 3\n[ "$1 $2 $3" = "is-open 818 --manager" ] && echo worker-ok && exit 4\n[ "$1 $2 $3" = "is-open 703 --manager" ] && echo blocked && exit 4\nexit 0\n' > "$T/board"
 chmod +x "$T/board"
 export BOARD_CMD=$T/board
 pass=0; fail=0
@@ -25,7 +26,7 @@ check "3 -x exits 2, no side effects" '[ $rc -eq 2 ] && [[ "$out" == *"unknown o
 run "--help me"
 check "4 option-like first arg with text is refused" '[ $rc -eq 2 ] && nocall'
 run "#5 work"
-check "5 numbered line works, syncs board" '[ $rc -eq 0 ] && [ "$(printf "%s," $(cat "$CALLS"))" = "is-open,5,sync-now," ] && grep -rq "#5 work" "$STATE_DIR"'
+check "5 numbered line works, syncs board" '[ $rc -eq 0 ] && [ "$(printf "%s," $(cat "$CALLS"))" = "is-open,5,--manager,sync-now," ] && grep -rq "#5 work" "$STATE_DIR"'
 run "Self-review"
 check "6 no number still goes to ensure (#417)" '[ $rc -eq 0 ] && grep -q "^ensure Self-review" "$CALLS"'
 run "P0 #450: gsu ask waits"
@@ -44,6 +45,20 @@ run "#503 gh down"
 check "14 #613 gh failed: warn, line still set" '[ $rc -eq 0 ] && [[ "$out" == *"could not check"* ]] && grep -rq "#503 gh down" "$STATE_DIR"'
 run "Self-review"
 check "15 #613 ensure card is checked too" '[ $rc -eq 0 ] && grep -q "^is-open 77" "$CALLS"'
+# #818: a worker's card is never the manager's task line
+run "#818 Writing worker spec"
+check "16 #818 worker card (is-open 4): refused, no status, no sync" '[ $rc -eq 1 ] && [[ "$out" == *"#818 is queued for workers (worker-ok); use --take"* ]] && [ ! -e "$STATE_DIR" ] && ! grep -q sync-now "$CALLS"'
+run --take "#818 Taking it myself"
+check "17 #818 --take: no --manager check, line set" '[ $rc -eq 0 ] && grep -qx "is-open 818" "$CALLS" && grep -rq "#818 Taking it" "$STATE_DIR"'
+CLAUDE_AGENT=claude3 run "#818 Worker on its own card"
+check "18 #818 a worker (claude3) may name its card" '[ $rc -eq 0 ] && grep -qx "is-open 818" "$CALLS" && grep -rq "#818 Worker on" "$STATE_DIR"'
+run "#503 gh down"
+check "19 #818 gh failed: manager check also warns, goes on" '[ $rc -eq 0 ] && grep -qx "is-open 503 --manager" "$CALLS" && [[ "$out" == *"could not check"* ]]'
+# #818 addendum (#703): a blocked card that is not the manager's
+run "#703 Looking at it"
+check "20 #818 blocked card (is-open 4 blocked): refused with blocked text" '[ $rc -eq 1 ] && [[ "$out" == *"#703 is blocked; use --take"* ]] && [[ "$out" != *worker-ok* ]] && [ ! -e "$STATE_DIR" ] && ! grep -q sync-now "$CALLS"'
+run --take "#703 Unblocking it"
+check "21 #818 blocked card --take: line set" '[ $rc -eq 0 ] && grep -qx "is-open 703" "$CALLS" && grep -rq "#703 Unblocking" "$STATE_DIR"'
 run ""
 check "7 empty clears" '[ $rc -eq 0 ]'
 echo "$pass passed, $fail failed"
