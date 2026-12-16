@@ -72,6 +72,12 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     archive-done-cards.timer
   board list [STATUS ...]           list cards, e.g. board list Queued Now
                                     #751: reads the cards-json shared copy
+                                    #813: a cold read takes one cheap pass over all
+                                    cards (Status, Agent) and fetches title and
+                                    labels only for changed cards; --full (or a
+                                    copy whose last full fetch is over
+                                    BOARD_FULL_AGE, 24 h) fetches all;
+                                    --time: dry run, prints the timings
   board cards-json                  #669: shared copy, reused CARDS_TTL (30 s,
                                     env BOARD_CARDS_TTL, 0 = off); board
                                     commands that change cards drop it
@@ -133,6 +139,10 @@ CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED e
 # the last copy of any age, labelled "(copy N min old)".
 STALE_OK = os.environ.get("BOARD_STALE_OK") == "1"
 STALE_WAIT = float(os.environ.get("BOARD_STALE_WAIT", "4"))
+# #813: a cold read fetches title/labels only of the cards changed since the copy (delta);
+# a full fetch when the last full one is older than FULL_AGE s, or on --full.
+FULL_AGE = float(os.environ.get("BOARD_FULL_AGE", str(24 * 3600)))
+FULL = False
 READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "--help", "-h")
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
@@ -495,7 +505,7 @@ class Board:
             page = self.project_query(
                 "items(first:100" + (",after:$a" if after else "")
                 + (",archivedStates:[ARCHIVED,NOT_ARCHIVED]" if archived else "") + "){pageInfo{hasNextPage endCursor}"
-                " nodes{id updatedAt" + (" isArchived" if archived else "") + " content{...on Issue{number title state" + (RANK_Q if rank else "") + "}"
+                " nodes{id updatedAt" + (" isArchived" if archived else "") + " content{...on Issue{number title state" + (" updatedAt" if rank else "") + (RANK_Q if rank else "") + "}"
                 " ...on DraftIssue{title}}"
                 ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
                 + (' agent:fieldValueByName(name:"Agent"){...on ProjectV2ItemFieldSingleSelectValue{name}}' if rank else "") + '}}',
@@ -506,6 +516,7 @@ class Board:
                             "raw": (i.get("fieldValueByName") or {}).get("name"),
                             "status": norm_status((i.get("fieldValueByName") or {}).get("name")),
                             "state": c.get("state"),  # OPEN / CLOSED (issues only)
+                            "iu": c.get("updatedAt"),  # #813: issue updatedAt (rank reads)
                             "archived": bool(i.get("isArchived")),
                             "content": {"number": c.get("number")} if c.get("number") else {}})
                 if rank:
@@ -950,11 +961,16 @@ class Board:
             got = self.read_copy(None)
         if got is not None:
             return got
-        items = self.items(rank=True)
-        self.status_field()
+        full_t = int(time.time())
+        items = self.delta_items() if CARDS_TTL > 0 and not FULL else None
+        if items is None:
+            items = self.items(rank=True)
+            self.status_field()
+        else:
+            full_t = self._full_t
         if CARDS_TTL > 0:
-            d = {"v": CACHE_V, "status": self._status, "t": int(time.time()),
-                 "items": [dict(card_row(i), number=(i["content"] or {}).get("number"))
+            d = {"v": CACHE_V, "status": self._status, "t": int(time.time()), "full": full_t,
+                 "items": [dict(card_row(i), number=(i["content"] or {}).get("number"), iu=i.get("iu"))
                            for i in items]}
             try:
                 os.makedirs(os.path.dirname(CARDS_CACHE), exist_ok=True)
@@ -965,6 +981,93 @@ class Board:
             except OSError:
                 pass  # no cache is only slower
         return items
+
+    def items_light(self):
+        """#813: every live card with only the small fields: item id, item
+        updatedAt, Status, Agent, and for an issue its number, state and
+        updatedAt (a draft: its title). 100 per query, no labels or fields.
+        A Status move bumps the project item's updatedAt, not the issue's,
+        so this full pass is what sees moves, removals and archiving."""
+        out, after = [], None
+        while True:
+            page = self.project_query(
+                "items(first:100" + (",after:$a" if after else "") + "){pageInfo{hasNextPage endCursor}"
+                " nodes{id updatedAt content{...on Issue{number state updatedAt} ...on DraftIssue{title}}"
+                ' fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}'
+                ' agent:fieldValueByName(name:"Agent"){...on ProjectV2ItemFieldSingleSelectValue{name}}}}',
+                [("a", after)] if after else [])["items"]
+            for i in page["nodes"]:
+                c = i.get("content") or {}
+                out.append({"id": i["id"], "updated": i.get("updatedAt"), "iu": c.get("updatedAt"),
+                            "title": c.get("title"), "state": c.get("state"),
+                            "status": norm_status((i.get("fieldValueByName") or {}).get("name")),
+                            "agent": (i.get("agent") or {}).get("name"),
+                            "content": {"number": c.get("number")} if c.get("number") else {}})
+            if not page["pageInfo"]["hasNextPage"]:
+                return out
+            after = page["pageInfo"]["endCursor"]
+
+    def issues_heavy(self, numbers):
+        """#813: {number: Issue node with title, labels, Priority} for the
+        given issue numbers, 40 per query (aliased issue(number:N))."""
+        owner, name = self.c["REPO"].split("/", 1)
+        out, nums = {}, sorted(numbers)
+        for k in range(0, len(nums), 40):
+            part = nums[k:k + 40]
+            q = ("query($o:String!,$r:String!){repository(owner:$o,name:$r){"
+                 + " ".join(f"i{n}:issue(number:{int(n)}){{number title{RANK_Q}}}" for n in part) + "}}")
+            repo = gh("api", "graphql", "-f", "query=" + q, "-f", "o=" + owner, "-f", "r=" + name,
+                      parse=True)["data"]["repository"]
+            out.update({c["number"]: c for c in repo.values() if c})
+        return out
+
+    def delta_items(self):
+        """#813: the saved copy (any age) brought up to date: one cheap pass
+        over all cards (items_light), then title, labels and Priority only
+        for the cards whose project item or issue updatedAt differs from the
+        copy (or that are new). A Status move changes the item, not the
+        issue, so it is seen; a card that left or was archived is simply not
+        in the pass. None (then: full fetch) when there is no usable copy,
+        its last full fetch is older than FULL_AGE, or any query fails."""
+        try:
+            with open(CARDS_CACHE) as f:
+                d = json.load(f)
+            if d.get("v") != CACHE_V or time.time() - d["full"] >= FULL_AGE:
+                return None
+            status = tuple(d["status"])
+            old = {c["number"]: c for c in d["items"] if c.get("number")}
+            light = self.items_light()
+            stale = {i["content"]["number"] for i in light if i["content"] and not (
+                old.get(i["content"]["number"]) and old[i["content"]["number"]].get("updated") == i["updated"]
+                and old[i["content"]["number"]].get("iu") == i["iu"])}
+            heavy = self.issues_heavy(stale) if stale else {}
+            out = []
+            for i in light:
+                n = (i["content"] or {}).get("number")
+                if n and n in stale:
+                    h = heavy.get(n) or {}
+                    i.update(rank_of(h), labels=labels_of(h), title=h.get("title") or (old.get(n) or {}).get("title"))
+                elif n:
+                    o = old[n]
+                    i.update({k: o.get(k) for k in ("prio", "pin", "labels", "title")})
+                out.append(i)
+            self._status, self._full_t = status, d["full"]
+            self.delta_stats = (len(light), len(stale))
+            return out
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, SystemExit):
+            return None  # any trouble: the full fetch is the safe path
+
+    def time_read(self):
+        """#813 `list --time`: dry run for timings, saves nothing. Prints how
+        long the light pass, the heavy fetch of every card and today's full
+        read take."""
+        t = time.time(); light = self.items_light(); t1 = time.time() - t
+        nums = [i["content"]["number"] for i in light if i["content"]]
+        t = time.time(); self.issues_heavy(nums); t2 = time.time() - t
+        t = time.time(); full = self.items(rank=True); t3 = time.time() - t
+        print(f"light pass: {len(light)} cards, {t1:.1f} s\n"
+              f"heavy fields for all {len(nums)} issues: {t2:.1f} s\n"
+              f"full read (items rank): {len(full)} cards, {t3:.1f} s")
 
     def cards_json(self):
         """#239: issue cards (drafts skipped) as one JSON list.
@@ -1545,6 +1648,16 @@ def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
         return 0 if a else 2
+    global FULL
+    if "--full" in a:  # #813: skip the delta, fetch every card
+        FULL = True
+        a = [x for x in a if x != "--full"]
+        if not a:  # `board --full` alone: usage, not a[0] on an empty list
+            print(__doc__)
+            return 2
+    if "--time" in a and a[0] == "list":  # #813: dry run, saves nothing
+        Board().time_read()
+        return 0
     cmd = a[0]
     if cmd not in READ_ONLY and gh_limit.ENABLED:  # #669: a change makes the shared copy stale
         try:
