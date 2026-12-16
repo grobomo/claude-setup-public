@@ -51,6 +51,10 @@ ALLOWED = re.compile(
     r"|(?:head|tail|grep)(?:\s|$))")  # read-only pipe filters
 SEGMENT = re.compile(r"&&|\|\||[;|\n]")
 CD = re.compile(r"^cd(?:\s|$)")
+# #718: what follows a closing quote: only harmless redirects (fd
+# copies like 2>&1, or output to /dev/null), no file writes.
+REDIRECTS = re.compile(
+    r"(?:\d*>&\d+|\d*>>?\s*/dev/null)(?:\s+(?:\d*>&\d+|\d*>>?\s*/dev/null))*")
 
 
 def load(name):
@@ -127,11 +131,14 @@ def off_now(task):
 def allowed_command(command):
     """True when every run segment is cd or an allowed command."""
     text = load("block-sudo-probes.py").shell_text(command)
-    # shell_text puts a quoted string's ends on lines of their own
+    # shell_text puts a quoted string's ends on lines of their own,
+    # so `tools/doing "x" 2>&1` leaves a tail segment `" 2>&1` (#718)
     segs = [s.strip() for s in SEGMENT.split(text)
             if s.strip().strip("\"'")]
     return bool(segs) and all(
-        CD.match(s) or ALLOWED.match(s) for s in segs)
+        CD.match(s) or ALLOWED.match(s)
+        or REDIRECTS.fullmatch(s.lstrip("\"'").strip())
+        for s in segs)
 
 
 def main():
