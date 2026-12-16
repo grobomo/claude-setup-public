@@ -832,6 +832,7 @@ check "AC13 stats today first: 4 min, app 0, gsu 4, 2 runs, 2 acts" 'grep -q "<t
 check "AC14 stats: strict CSP header, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sh" && ! grep -qi "<script>\|style=" "$T/stats"'
 check "AC15 usage line links to /stats" 'curl -s $U/ | grep -q "<a id=\"usage\" href=\"stats\"></a>"'
 # #193 step 2: /schedule, every timer grouped, failed first
+SC0=$(wc -l < "$T/sched_calls" 2>/dev/null || echo 0)  # #881: earlier checks (PC8) may have run it already
 curl -s -D "$T/sch" "$U/schedule?v=list" > "$T/sched"; curl -s $U/schedule > "$T/sched_cal"
 check "SC1 schedule: FAILED group first, then the period" 'grep -q "<h2>FAILED</h2><ul class=\"sj\"><li class=bad><b>broke</b> exit-code.*<h2>daily 07:00</h2>" "$T/sched"'
 check "SC2 schedule: names escaped, never run shows -" 'grep -q "<b>&lt;b&gt;x</b>" "$T/sched" && grep -q "last -, next " "$T/sched"'
@@ -840,7 +841,7 @@ check "SC4 schedule: strict CSP, no inline script/style" 'grep -qi "^content-sec
 check "SC6 schedule: why line, escaped; none when empty (#225)" 'grep -q "<span class=\"why\">Back up &lt;cfg&gt;</span>" "$T/sched" && [ "$(grep -o "class=\"why\"" "$T/sched" | wc -l)" = 1 ]'
 check "SC7 help.js applies the saved text size on every page (#225)" 'curl -s $U/help.js | grep -q "getItem(\"textsize\");if(Z)B.style.fontSize=Z+\"px\""'
 check "SC8 schedule: health checks under their row, escaped (#536)" 'grep -q "<b>run-health-checks</b> success <small>modules/m</small><br>last -, next [^<]*<br><small>- &lt;d&gt; every 15m at :10</small><br><span class=\"serr\">checks: bad &lt;x&gt;</span></li>" "$T/sched"'
-check "SC5 schedule: 2 loads, 1 script run (30 s cache)" '[ "$(wc -l < "$T/sched_calls")" = 1 ]'
+check "SC5 schedule: 2 loads, at most 1 script run (30 s cache; #881: 0 if an earlier check just filled it)" '[ "$(( $(wc -l < "$T/sched_calls") - SC0 ))" -le 1 ] && [ "$(wc -l < "$T/sched_calls")" -ge 1 ]'
 # #237: calendar views. Fixed clock, TZ pinned, so slots are known.
 sc() { TZ=UTC STATE_DIR=$T/st python3 -I -c "
 import importlib.util as u, sys; sp=u.spec_from_file_location('m', sys.argv[1]); m=u.module_from_spec(sp); sp.loader.exec_module(m)
