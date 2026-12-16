@@ -4,6 +4,6 @@
 
 Two reusable points:
 - A rate counter keyed by tool name is not enough when one tool serves many callers. Log the subcommand and the parent program (walk /proc up past wrappers like `timeout` and `bash -c`), so the top caller is one command away.
-- "Invalidate the cache on every write command" is safe but costly for a command that usually writes nothing. Invalidate when something actually changed.
+- "Invalidate the cache on every write command" is safe but costly for a command that usually writes nothing. Invalidate when something actually changed, and detect "changed" at the one place every write passes (here `gh()`), not with a counter in the happy path: a run that dies after its first write never reaches the counter's check.
 
 Check: `tools/gh-limit-check --by-parent 30` names a subcommand and a parent script on each row, not only "board".

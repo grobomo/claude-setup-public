@@ -26,6 +26,12 @@ T = os.path.dirname(os.path.abspath(__file__))
 c = int(open(T + "/count").read()) if os.path.exists(T + "/count") else 0
 open(T + "/count", "w").write(str(c + 1))
 a = sys.argv[1:]
+if a[:2] == ["project", "item-edit"] and os.environ.get("FAKE_FAIL_EDIT"):
+    # #819: the Nth item-edit fails (gh error -> board dies mid-focus)
+    e = int(open(T + "/edits").read()) + 1 if os.path.exists(T + "/edits") else 1
+    open(T + "/edits", "w").write(str(e))
+    if e == int(os.environ["FAKE_FAIL_EDIT"]):
+        sys.exit("fake: item-edit failed")
 def card(n, st, labels=(), agent=None, state="OPEN"):
     return {"id": "I%d" % n, "updatedAt": "u", "fieldValueByName": {"name": st},
             "agent": {"name": agent} if agent else None,
@@ -104,7 +110,28 @@ check "LC10 sync-now, nothing to move: copy kept fresh (#819)" '[ "$m1" = "$m0" 
 printf '5 claude\n' > "$T/now.txt"
 out=$(BOARD_NOW="cat $T/now.txt" $B sync-now 2>&1); m2=$(stat -c %Y "$T/state/cards-v2.json")
 check "LC11 sync-now that moves a card: copy stale (#819)" '[ "$m2" = 0 ] && echo "$out" | grep -q "#5 -> Now (focus)"'
+# LC12: sync-now dies halfway (its 2nd write fails) after one write
+# went out: the copy must still go stale (focus never returned "moved")
+$B list Now >/dev/null; m3=$(stat -c %Y "$T/state/cards-v2.json")
+printf '5 claude\n' > "$T/now.txt"; rm -f "$T/edits"
+out=$(FAKE_FAIL_EDIT=2 BOARD_NOW="cat $T/now.txt" $B sync-now 2>&1); rc=$?
+m4=$(stat -c %Y "$T/state/cards-v2.json")
+check "LC12 sync-now dies after a write: copy stale anyway (#819)" '[ $rc != 0 ] && [ "$m3" != 0 ] && [ "$m4" = 0 ] && [ "$(cat $T/edits)" = 2 ]'
 unset FAKE_NO_DRAFT
+# LC13: is_write, the choke point sync-now relies on (#819)
+out=$(python3 -I - "$ROOT/tools" <<'PY'
+import sys, importlib.machinery as m, importlib.util as u
+sys.path.insert(0, sys.argv[1])
+l = m.SourceFileLoader("board", sys.argv[1] + "/board")
+b = u.module_from_spec(u.spec_from_loader("board", l)); l.exec_module(b)
+W = [["project", "item-edit", "--id", "x"], ["api", "graphql", "-f", "query=mutation{x}"],
+     ["issue", "close", "1"], ["api", "-X", "PATCH", "x"], ["label", "create", "y"]]
+R = [["api", "graphql", "-f", "query=query{x}"], ["project", "item-list", "1"],
+     ["issue", "view", "1"], ["api", "repos/x"], ["pr", "checks", "1"]]
+print(all(b.is_write(x) for x in W) and not any(b.is_write(x) for x in R))
+PY
+)
+check "LC13 is_write: mutations/edits/unknown yes, reads no" '[ "$out" = True ]'
 
 # #792: slow gh. A reader with BOARD_STALE_OK=1 shows the last copy, labelled,
 # within its timeout; the refresh goes on in the background.

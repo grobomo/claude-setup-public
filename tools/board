@@ -226,7 +226,30 @@ def conf():
     return c
 
 
+# #819: True once this process sent gh a call that may change GitHub;
+# sync-now marks the shared cards copy stale on it (even if it died
+# halfway), so no write is missed by its "moved a card" shortcut.
+WROTE = False
+GH_READS = {"project": {"list", "view", "item-list", "field-list"},
+            "issue": {"view", "list", "status"}, "pr": {"view", "list", "status", "checks", "diff"}}
+
+
+def is_write(args):
+    """#819: may this gh call change GitHub? Unknown calls count as writes."""
+    a = [str(x) for x in args]
+    if a[:1] == ["api"]:  # graphql mutation, or a REST method other than GET
+        if any(re.match(r"query=\s*mutation\b", x) for x in a):
+            return True
+        m = next((a[i + 1] for i, x in enumerate(a[:-1]) if x in ("-X", "--method")), "GET")
+        return m.upper() != "GET"
+    reads = GH_READS.get(a[0] if a else "")
+    return not (reads and len(a) > 1 and a[1] in reads)
+
+
 def gh(*args, parse=False):
+    global WROTE
+    if is_write(args):
+        WROTE = True  # before the call: a timed-out write may still land
     r = gh_limit.run([GH, *args], timeout=60)
     if r.returncode != 0:
         die(f"gh {' '.join(args[:3])} failed: {(r.stderr or r.stdout).strip()[:200]}")
@@ -702,8 +725,14 @@ class Board:
                      for i in items
                      if i.get("status") in SYNC_KEEP_OUT}
         go = [n for n in want if str(n) not in keep_out]
-        if self.focus(go, quiet=True, agents=want, items=items):
-            stale_copy()  # #819: only a real move makes the copy stale
+        try:
+            self.focus(go, quiet=True, agents=want, items=items)
+        finally:
+            # #819: stale only if a write went out (focus's set_status,
+            # set_agent, clear_agent; all via gh()), also when it died
+            # halfway; most runs write nothing and keep the copy fresh.
+            if WROTE:
+                stale_copy()
         print("Now: " + (" ".join(f"#{n}" for n in go) or "(empty)"))
 
     def focus(self, numbers, quiet=False, agents=None, items=None):
