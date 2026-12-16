@@ -80,6 +80,32 @@ Expected gain: about 2.3G from steps 2-4 (compression to
 check on first run), 0.7G already freed, the rest from step 1
 findings and 5-7. Reaching 70% needs about 3G more.
 
+## Retention (the user, #719, 2026-12-15)
+
+The user wants old logs compressed and kept 90 days on
+the server, then 6 months in cold storage off the server
+(a backup server comes later).
+
+- Steps 2-3 use `dateext`, `maxage 90`, a high `rotate`
+  count, and xz (`compresscmd /usr/bin/xz`, `compressext
+  .xz`; xz is installed, zstd is not). Step 6 keeps 90
+  days, not 30. The user's request is the yes for deleting
+  logs past 90 days.
+- Ratio measured on my own journal (3.6M sample, not
+  sudo.log): gzip 11x, xz 22x. Re-measure on sudo.log in
+  step 1.
+- Budget at 0.7G a day per file and 22x: two files keep
+  5.8G for 90 days, too much for 70%. One file (step 5)
+  keeps 2.9G. So 90 days needs step 5.
+- The step 8 monitor also reports the archive size, so a
+  wrong estimate shows up early.
+- 11. Cold storage (waits on the backup server): a daily
+  root timer copies new .xz archives to the backup host
+  over ssh, to an account that can only add files. The
+  backup host deletes after 180 days. The server deletes
+  only archives the backup has confirmed, or ones older
+  than 90 days.
+
 ## Tests
 
 - Steps 2-4: `logrotate -d` lists both files once, no
