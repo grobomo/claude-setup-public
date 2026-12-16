@@ -29,6 +29,8 @@ if a[:2] == ["api", "rate_limit"]:
     print(json.dumps({"resources": {"graphql": {"limit": 5000, "remaining": int(os.environ.get("FAKE_REMAIN", "4000"))}}}))
 elif a[:2] == ["api", "graphql"]:
     q = a[a.index("-f") + 1]
+    if 'field(name:"Status")' in q:  # #751: the shared copy keeps the options
+        print(json.dumps({"data": {"viewer": {"projectV2": {"id": "P", "field": {"id": "F", "options": [{"id": "o", "name": "Queued"}]}}}}})); sys.exit(0)
     items = {"items": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
         {"id": "I1", "updatedAt": "x", "content": {"number": 7, "title": "t", "state": "OPEN", "labels": {"nodes": []}},
          "fieldValueByName": {"name": "Queued"}}]}}
@@ -77,7 +79,7 @@ $B cards-json >/dev/null; c1=$(cat "$T/count"); out=$($B cards-json); c2=$(cat "
 check "GL11 second cards-json within TTL: no new gh call, same JSON" '[ "$c2" = "$c1" ] && echo "$out" | grep -q "\"number\": 7"'
 out=$(BOARD_CARDS_TTL=0 $B cards-json >/dev/null; BOARD_CARDS_TTL=0 $B cards-json >/dev/null); c3=$(cat "$T/count")
 check "GL12 TTL 0: no cache, fetches again" '[ "$c3" -gt "$c2" ]'
-$B cards-json >/dev/null; $B adopt 7 >/dev/null 2>&1; ls "$T/state/cards.json" >/dev/null 2>&1; rc=$?
+$B cards-json >/dev/null; $B adopt 7 >/dev/null 2>&1; ls "$T/state/cards-v2.json" >/dev/null 2>&1; rc=$?
 check "GL13 a changing board command drops the shared copy" '[ $rc != 0 ]'
 reset; FAKE_LIMIT=1 $B cards-json >/dev/null 2>&1; rc=$?
 check "GL14 board cards-json rides out one secondary-limit 403" '[ $rc = 0 ] && [ -s $T/sleeps ]'
