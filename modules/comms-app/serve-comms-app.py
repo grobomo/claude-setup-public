@@ -3727,7 +3727,8 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 .deckv .deckx{align-self:flex-end;min-width:44px;min-height:44px}.deckv .deckm{min-height:1.3em;margin:.2em 0}
 .deckv .deckb{display:flex;gap:.4em}.deckv .deckbtn{flex:1;min-height:44px;border-radius:var(--r-s);border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:1em}
 .deckv .decksum{white-space:pre-wrap;overflow-wrap:anywhere}.deckv .deckquick{display:block;width:100%;margin:.3em 0}.deckv .deckyes{background:var(--yes);color:var(--on-accent);border:0}.deckv .decktx{width:100%;box-sizing:border-box;font-size:1em}
-#approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
+/* #844: waiting deploys float at the bottom (one tap, no scroll up); max 30% of the screen, scrolls inside; above list and #totop (5), below modals (10+) and toasts (50) */#approve{position:fixed;left:.5em;right:.5em;bottom:calc(.5em + env(safe-area-inset-bottom));z-index:6;max-height:30vh;overflow-y:auto;box-sizing:border-box;padding:0 .4em;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:0 2px 10px var(--shadow-lg)}#approve:empty{display:none}body.ap{--ab:calc(var(--ah,0px) + .5em + env(safe-area-inset-bottom))}body.ap.list{padding-bottom:calc(var(--ab) + .5em)}body.ap.list #totop{bottom:calc(var(--ab) + .8em)}body.ap #utoast,body.ap #ftoast{bottom:calc(var(--ab) + .5em)}
+#approve button{display:block;width:100%;min-height:44px;margin:.3em 0;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
 #usage{display:block;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 /* #446: usage + resource line floats under title and links; opaque bar, text dimmed by color so rows do not show through */
 body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:.2em .5em .3em;opacity:1;color:var(--muted)}body.list #usage:empty{padding:0}
@@ -3866,7 +3867,9 @@ function usage(){cstat();p0get();schedget();Promise.all(["api/usage","api/syssta
 // #68: one button per Actions run waiting for approval; opens
 // GitHub's run page, where "Review deployments" approves it.
 function approve(){fetch("api/approvals").then(function(r){return r.json()}).then(function(d){var A=$("approve");A.textContent="";
- d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)})}).catch(function(){})}
+ d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)});aph()}).catch(function(){})}
+// #844: the bar floats; its height (--ah) pads the list and lifts #totop and toasts
+function aph(){var h=$("approve").offsetHeight;document.body.classList.toggle("ap",h>0);document.body.style.setProperty("--ah",h+"px")}if(window.ResizeObserver)new ResizeObserver(aph).observe($("approve"));
 function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "api/list"+(a.length?"?"+a.join("&"):"")}
 // #133 v7: a refresh drops at once (the saved list, not after the
 // fetch); fresh data that differs is drawn (same data: no redraw,

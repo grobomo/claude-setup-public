@@ -3058,6 +3058,59 @@ def p0_mode(browser):
         fail("#384 Focus button still on the issue page")
     ctx.close()
 
+def approve_float(browser):
+    """#844: waiting deploys float at the bottom of the list: with 1
+    and 3 runs (fake api/approvals) the bar stays on screen after
+    scrolling to the end, never covers the last row or the back-to-
+    top button, is at most 30% of the screen and scrolls inside,
+    and each button is a 44 px tap target. No runs: no bar."""
+    for mode, n in (("light", 1), ("light", 3), ("dark", 3), ("light", 0)):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                                  color_scheme=mode, locale="en-US")
+        ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(f"#844: {e}"))
+        runs = [{"name": f"deploy-{i}", "url": "about:blank"}
+                for i in range(1, n + 1)]
+        page.route("**/api/approvals", lambda r, d=runs: r.fulfill(json=d))
+        try:
+            page.goto(base + "/")
+            page.wait_for_selector("#list li")
+            if not n:
+                page.wait_for_timeout(500)
+                if page.is_visible("#approve") or page.evaluate(
+                        "document.body.classList.contains('ap')"):
+                    fail("#844 approve bar shows with no waiting run")
+                continue
+            page.wait_for_selector(f"#approve button:nth-child({n})")
+            page.evaluate("scrollTo(0,document.body.scrollHeight)")
+            page.wait_for_timeout(600)  # scroll handler + totop
+            g = page.evaluate("""(()=>{let r=e=>e&&e.offsetParent?
+              e.getBoundingClientRect():null,L=document.querySelectorAll(
+              '#list>li'),b=document.getElementById('approve');return {
+              bar:r(b),last:r(L[L.length-1]),top:r(document.getElementById(
+              'totop')),btn:[...b.children].map(x=>x.offsetHeight),
+              sh:b.scrollHeight,ch:b.clientHeight,vh:innerHeight}})()""")
+            bar = g["bar"]
+            tag = f"#844 {mode} {n} run(s)"
+            if not bar or bar["top"] < 0 or bar["bottom"] > g["vh"]:
+                fail(f"{tag}: bar not on screen at the end: {bar}")
+                continue
+            if g["last"] and g["last"]["bottom"] > bar["top"] + 1:
+                fail(f"{tag}: last row under the bar: {g['last']} {bar}")
+            if g["top"] and g["top"]["bottom"] > bar["top"] + 1:
+                fail(f"{tag}: back-to-top under the bar: {g['top']} {bar}")
+            if bar["height"] > .3 * g["vh"] + 1:
+                fail(f"{tag}: bar taller than 30%: {bar['height']}")
+            if min(g["btn"]) < 44:
+                fail(f"{tag}: tap target under 44 px: {g['btn']}")
+            if n == 3 and g["sh"] <= g["ch"]:
+                print(f"note {tag}: 3 buttons fit, no inner scroll")
+            page.screenshot(path=os.path.join(
+                out, f"{mode}-17-approve-float-{n}.png"))
+        finally:
+            ctx.close()
+
 with sync_playwright() as p:
     # #670: PW_CDP_URL = a Chromium already running (the #187 browser
     # image, tools/check-comms-app-browser); CI launches Chrome itself.
@@ -3142,6 +3195,10 @@ with sync_playwright() as p:
         list_error_reply(browser)
     except Exception as e:
         fail(f"#679: stopped: {str(e)[:400]}")
+    try:
+        approve_float(browser)
+    except Exception as e:
+        fail(f"#844: stopped: {str(e)[:400]}")
     browser.close()
 
 with open(os.path.join(out, "errors.txt"), "w") as f:

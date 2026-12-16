@@ -1866,6 +1866,9 @@ check "HG1 Back and priority apart, 48 px, 8 px gap (#724, tests/test_header_but
 out=$(python3 -I "$(dirname "$0")/test_sched_triggers.py" 2>&1)
 check "ST1 Scheduled tasks section above the list, newest first, capped, empty text (#832, tests/test_sched_triggers.py)" '[ "${out##*failed }" = 0 ]'
 
+check "FA1 approve bar floats at the bottom, hidden when empty, max 30% high (#844)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#approve{position:fixed;left:.5em;right:.5em;bottom:calc(.5em + env(safe-area-inset-bottom));z-index:6;max-height:30vh;overflow-y:auto"* && "$C" == *"#approve:empty{display:none}"* && "$C" == *"body.ap.list{padding-bottom:calc(var(--ab) + .5em)}body.ap.list #totop{bottom:calc(var(--ab) + .8em)}"* ]]'
+check "FA2 approve() measures the bar into --ah (#844)" 'curl -s $U/app.js | grep -q "A.appendChild(b)});aph()}" && curl -s $U/app.js | grep -q "function aph(){var h=\$(\"approve\").offsetHeight;document.body.classList.toggle(\"ap\",h>0)"'
+
 out=$(python3 -I "$(dirname "$0")/test_css_lint.py" 2>&1)
 check "CL1 CSS lint: no missing \";\" or colon (#731, tests/test_css_lint.py)" '[ "${out##*failed }" = 0 ]'
 
