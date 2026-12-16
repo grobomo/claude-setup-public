@@ -131,47 +131,69 @@ native() {
 }
 
 # After a package install, retire a leftover native copy (#878).
+# The files are the user's, so every step on them runs as that user,
+# never as root (a root script must not touch user-owned paths: a
+# symlink the user plants would make root chown or truncate any file).
+# With no SUDO_USER (plain root) only root's own home is checked.
+retire_script() {
+  cat > "$T/retire.sh" <<'EOS'
+say() { echo "install-claude-code: $*"; }
+uh=$1
+nb=$uh/.local/bin
+if [ -e "$nb/claude" ] || [ -L "$nb/claude" ]; then
+  if [ -e "$nb/claude-native" ] || [ -L "$nb/claude-native" ]; then
+    say "WARNING: $nb/claude and claude-native both exist; left as is (the native claude may win in PATH)"
+  else
+    mv "$nb/claude" "$nb/claude-native" && say "native copy renamed to $nb/claude-native"
+  fi
+fi
+[ -e "$nb/claude-native" ] || [ -L "$nb/claude-native" ] || exit 0
+command -v python3 >/dev/null 2>&1 || { say "WARNING: python3 missing; set DISABLE_AUTOUPDATER=1 in $uh/.claude/settings.json by hand"; exit 0; }
+mkdir -p "$uh/.claude"
+python3 -I -c '
+import json, os, sys, tempfile
+p = sys.argv[1]
+if os.path.islink(p):
+  print("install-claude-code: WARNING: %s is a symlink; left alone, set DISABLE_AUTOUPDATER=1 by hand" % p)
+  sys.exit(0)
+try:
+  d = json.load(open(p)) if os.path.exists(p) else {}
+  env = d.setdefault("env", {})
+  if not isinstance(d, dict) or not isinstance(env, dict):
+      raise ValueError("unexpected layout")
+except (ValueError, OSError, AttributeError):
+  print("install-claude-code: WARNING: %s is not usable JSON; set DISABLE_AUTOUPDATER=1 by hand" % p)
+  sys.exit(0)
+if "DISABLE_AUTOUPDATER" in env:
+  sys.exit(0)
+env["DISABLE_AUTOUPDATER"] = "1"
+# a fresh unique file (O_EXCL): a planted settings.json.tmp is never opened
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p), prefix=".settings-")
+with os.fdopen(fd, "w") as f:
+  json.dump(d, f, indent=2); f.write("\n")
+os.replace(tmp, p)
+print("install-claude-code: DISABLE_AUTOUPDATER=1 set in " + p)
+' "$uh/.claude/settings.json"
+exit 0
+EOS
+  chmod 755 "$T" "$T/retire.sh"
+}
+
 retire_native() {
-  uh=$HOME
+  uh=$HOME; su_=""
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
-    uh=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+    su_=$SUDO_USER
+    uh=$(getent passwd "$su_" | cut -d: -f6)
   fi
   if [ -z "$uh" ] || [ ! -d "$uh" ]; then
     say "no home directory found: native copy not checked"
     return 0
   fi
-  nb=$uh/.local/bin
-  if [ -e "$nb/claude" ] || [ -L "$nb/claude" ]; then
-    if [ -e "$nb/claude-native" ] || [ -L "$nb/claude-native" ]; then
-      say "WARNING: $nb/claude and claude-native both exist; left as is (the native claude may win in PATH)"
-    else
-      mv "$nb/claude" "$nb/claude-native" && say "native copy renamed to $nb/claude-native"
-    fi
-  fi
-  [ -e "$nb/claude-native" ] || [ -L "$nb/claude-native" ] || return 0
-  command -v python3 >/dev/null 2>&1 || { say "WARNING: python3 missing; set DISABLE_AUTOUPDATER=1 in $uh/.claude/settings.json by hand"; return 0; }
-  mkdir -p "$uh/.claude"
-  python3 -I -c '
-import json, os, sys
-p = sys.argv[1]
-try:
-    d = json.load(open(p)) if os.path.exists(p) else {}
-    env = d.setdefault("env", {})
-    if not isinstance(d, dict) or not isinstance(env, dict):
-        raise ValueError("unexpected layout")
-except (ValueError, OSError, AttributeError):
-    print("install-claude-code: WARNING: %s is not usable JSON; set DISABLE_AUTOUPDATER=1 by hand" % p)
-    sys.exit(0)
-if "DISABLE_AUTOUPDATER" in env:
-    sys.exit(0)
-env["DISABLE_AUTOUPDATER"] = "1"
-tmp = p + ".tmp"
-json.dump(d, open(tmp, "w"), indent=2); open(tmp, "a").write("\n")
-os.replace(tmp, p)
-print("install-claude-code: DISABLE_AUTOUPDATER=1 set in " + p)
-' "$uh/.claude/settings.json"
-  if is_root; then
-    o=$(stat -c %u:%g "$uh"); chown "$o" "$uh/.claude" "$uh/.claude/settings.json" 2>/dev/null
+  retire_script
+  if is_root && [ -n "$su_" ]; then
+    runuser -u "$su_" -- sh "$T/retire.sh" "$uh"
+  else
+    sh "$T/retire.sh" "$uh"
   fi
   return 0
 }

@@ -73,5 +73,15 @@ nh; HOME=$H run --native
 check "17 --native leaves the copy and settings alone" '[ -e "$H/.local/bin/claude" ] && [ ! -e "$H/.local/bin/claude-native" ] && [ ! -e "$H/.claude/settings.json" ]'
 nh; mkdir "$H/.claude"; echo 'not json' > "$H/.claude/settings.json"; HOME=$H run
 check "18 bad settings.json untouched, warned, exit 0" '[ $rc -eq 0 ] && [ "$(cat "$H/.claude/settings.json")" = "not json" ] && [[ "$out" == *"not usable JSON"* ]]'
+# 19-21: the user's files are touched as the user, never as root (#878 review)
+V=$T/victim
+nh; mkdir "$H/.claude"; echo '{"v":1}' > "$V"; chmod 640 "$V"; ln -s "$V" "$H/.claude/settings.json"
+v0=$(stat -c %u:%a "$V"); HOME=$H run
+check "19 settings.json symlink to a victim: victim and link untouched" '[ $rc -eq 0 ] && [ "$(cat "$V")" = "{\"v\":1}" ] && [ "$(stat -c %u:%a "$V")" = "$v0" ] && [ -L "$H/.claude/settings.json" ] && [[ "$out" == *"is a symlink"* ]]'
+nh; mkdir "$H/.claude"; echo '{}' > "$H/.claude/settings.json"; echo precious > "$V"; ln -s "$V" "$H/.claude/settings.json.tmp"
+HOME=$H run
+check "20 planted settings.json.tmp symlink: victim untouched, settings written" '[ $rc -eq 0 ] && [ "$(cat "$V")" = precious ] && [ "$(stat -c %u:%a "$V")" = "$v0" ] && grep -q "\"DISABLE_AUTOUPDATER\": \"1\"" "$H/.claude/settings.json"'
+rm -rf "$T/home"; mkdir -p "$T/home/.local/bin"; : > "$T/home/.local/bin/claude"; SUDO_USER=$(id -un) run
+check "21 under sudo the user step runs via runuser as that user, no chown" '[ $rc -eq 0 ] && grep -q "^runuser -u $(id -un) -- sh .*retire.sh" "$LOG" && ! grep -Eq "^[[:space:]]*chown " "$S" && [ -e "$T/home/.local/bin/claude-native" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
