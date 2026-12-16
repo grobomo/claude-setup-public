@@ -163,6 +163,12 @@ def test_section(body):
     return "\n".join(got).strip()
 
 
+def part_of(title):
+    """Card number N if the PR title says "(part of #N)": more work is left, so the card stays open."""
+    m = re.search(r"\(part of #([0-9]+)\)", title or "")
+    return m.group(1) if m else None
+
+
 class Sweep:
     def __init__(self, repo, dry):
         self.repo, self.dry = repo, dry
@@ -430,7 +436,11 @@ class Sweep:
                 return
             log(f"{who}: all gates passed, merged")
             self.accept(who, n)
-            self.verify(who, n, card)
+            part = part_of(pr.get("title"))
+            if part:
+                log(f"{who}: merged; no card verified (part of #{part}: the card stays open)")
+            else:
+                self.verify(who, n, card)
             self.seen.pop(n, None)
         elif rc == 1:
             why = reason(out)
@@ -474,11 +484,11 @@ class Sweep:
             log(f"{who}: manager OK, all gates passed, merged")
             self.accept(who, n)
             title = pr.get("title") or ""
-            part = re.search(r"\(part of #([0-9]+)\)", title)
+            part = part_of(title)
             lead = re.match(r"#([0-9]+)\b", title)
             if part or not lead:
                 log(f"{who}: merged; no card verified"
-                    + (f" (part of #{part.group(1)}: the card stays open)" if part
+                    + (f" (part of #{part}: the card stays open)" if part
                        else " (no leading #N in the title)"))
             else:
                 self.verify(who, n, lead.group(1))

@@ -98,6 +98,12 @@ t "body section: no alert" '! grep -q add-local "$T/say.log" 2>/dev/null'
 reset; echo '{"body":"## How to test\n\n"}' >"$T/body.json"; go
 t "empty section counts as missing" 'grep -q "^verify 324 --no-test " "$T/board.log" && grep -q add-local "$T/say.log"'
 
+# #803: worker PR titled "(part of #N)": merged, card not verified
+reset; sed -i 's|"number":12,|"number":12,"title":"#324 Part one (part of #324)",|' "$T/list.json"; go
+t "#803 worker (part of #N): merged, no verify, note" 'merged && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "PR 12 (#324, claude3): merged; no card verified (part of #324: the card stays open)" <<<"$out"'
+reset; sed -i 's|"number":12,|"number":12,"title":"#324 Whole card",|' "$T/list.json"; go
+t "#803 worker plain title: merged and verified" 'merged && grep -q "^verify 324 " "$T/board.log"'
+
 reset; go --dry-run
 t "dry run: no merge, no verify" '[ $rc = 0 ] && ! merged && [ ! -e "$T/board.log" ] && grep -q "would merge" <<<"$out"'
 
