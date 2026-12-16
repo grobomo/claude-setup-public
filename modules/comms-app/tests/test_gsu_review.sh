@@ -72,7 +72,7 @@ chmod +x "$T/claude"
 U=http://127.0.0.1:$TP
 export GH=$T/gh BOARD=$T/board GSU_QUEUE_DIR=$T/q STATE_DIR=$T/st COMMS_REPO=o/r BIND=127.0.0.1 PORT=$TP POSTED=$T/posted \
   COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/none CLAUDE_BIN=$T/claude SCOPE_CMD='' RECEPTION_DIR=$T/rec \
-  CL_ARGS=$T/cl_args CL_RUNS=$T/runs FEED_SUMMARY_BUDGET=3 COMMS_LIVE_DIR=$T/live APPROVE_REPOS= WIKI_MD=$T/wiki STEP_CHAT_WAIT=0.2 STEP_CHAT_TRIES=3
+  CL_ARGS=$T/cl_args CL_RUNS=$T/runs FEED_SUMMARY_BUDGET=3 COMMS_LIVE_DIR=$T/live APPROVE_REPOS='' WIKI_MD=$T/wiki STEP_CHAT_WAIT=0.2 STEP_CHAT_TRIES=3
 python3 -I "$S" >"$T/log" 2>&1 & PID=$!
 for _ in $(seq 50); do curl -s "$U/" >/dev/null && break; sleep .2; done
 TOK=$(curl -s "$U/" | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')

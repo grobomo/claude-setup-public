@@ -122,7 +122,7 @@ def shots(page, mode):
         cb, rb = page.locator("#chattab").bounding_box(), page.locator("#refresh").bounding_box()
         if abs((cb["y"] + cb["height"] / 2) - (rb["y"] + rb["height"] / 2)) > 1 or abs(cb["height"] - rb["height"]) > 1:
             fail(f"#215 chat button not aligned with refresh: {cb} {rb}")
-        sb, tb = page.locator("#chattab svg").bounding_box(), page.locator("#chattab span").bounding_box()
+        sb, tb = page.locator("#chattab svg").bounding_box(), page.locator("#chattab span:not(#chatbadge)").bounding_box()
         if not sb["x"] + sb["width"] <= tb["x"]:
             fail("#215 chat icon not left of the text")
         if page.evaluate("(h=>h.scrollWidth>h.clientWidth)(document.querySelector('h1'))"):
