@@ -6,6 +6,9 @@
 # linger, sudoers rule for as-worker) comes from a gsu plan first.
 #   tools/setup-worker-account USER          # set up, then verify
 #   tools/setup-worker-account --check USER  # verify only
+#   tools/setup-worker-account --list-sources  # repo files it copies
+#     to workers (one repo-relative path per line; deploy-main re-runs
+#     setup for every worker when a merge changes one, #888)
 # Steps (each idempotent, each run as USER via tools/as-worker):
 #   1. ~/.local/bin: gh, login-github-with-token.sh,
 #      record-claude-status.py, worker-p0-notice.py (sha256 must equal the source)
@@ -30,6 +33,8 @@
 # Exit: 0 all verify lines OK, 1 a check failed, 2 usage.
 set -u
 check_only=0
+list_src=0
+[ "${1:-}" = --list-sources ] && { list_src=1; set -- claude2; }
 [ "${1:-}" = --check ] && { check_only=1; shift; }
 [ $# -eq 1 ] || { echo "usage: setup-worker-account [--check] USER" >&2; exit 2; }
 U=$1
@@ -42,7 +47,7 @@ cfg() { sed -n "s/^$1=//p" "$BOARD_ENV" 2>/dev/null | tail -1 | tr -d "\"' "; }
 PR=$(cfg PUBLIC_REPO)
 # board repo: REPO= (or env REPO); a one-repo setup has only PUBLIC_REPO
 BR=$(cfg REPO); BR=${BR:-${REPO:-$PR}}
-if [ -z "${REPO_URL:-}" ]; then
+if [ -z "${REPO_URL:-}" ] && [ $list_src = 0 ]; then
   # repo name from config, never hardcoded (published script)
   [ -n "$PR" ] || { echo "no REPO_URL (set it or PUBLIC_REPO= in board.env)" >&2; exit 2; }
   REPO_URL=https://github.com/$PR
@@ -56,6 +61,12 @@ declare -A SRC=(
   [record-claude-status.py]=$R/modules/claude/continuous-work/record-claude-status.py
   [worker-p0-notice.py]=$R/modules/claude/continuous-work/worker-p0-notice.py
 )
+if [ $list_src = 1 ]; then
+  for n in "${!SRC[@]}"; do
+    case "${SRC[$n]}" in "$R"/*) echo "${SRC[$n]#"$R"/}" ;; esac
+  done | sort
+  exit 0
+fi
 HIDE=${HIDE:-$R/modules/claude/hide-pr-attribution/install-hide-pr-attribution.sh}
 as() { "${RUN[@]}" "$@"; }
 HOOK='python3 -I "$HOME/.local/bin/record-claude-status.py"'

@@ -12,6 +12,8 @@
 # CHECK_CMD HOST USER; prints setup-worker-account --check lines),
 # PROBE_CMD (run as PROBE_CMD HOST USER; non-zero = unreachable),
 # ROUTE_ROSTER (roster file).
+# --list: print "HOST USER LOGIN" for every worker and exit (the one
+# worker list; tools/deploy-main re-syncs workers from it, #888).
 # Login alias: the roster HOST is often the worker-ctl alias "HOST-ctl"
 # (ssh key with forced command worker-ctl); login-remote-worker --run
 # needs the login alias "HOST". So the probe and the check use HOST
@@ -38,6 +40,13 @@ default_check() {
 }
 
 bad=0
+if [ "${1:-}" = --list ]; then
+  while read -r host user login; do
+    [ -n "${host:-}" ] && [ -n "${user:-}" ] || continue
+    echo "$host $user ${login:-${host%-ctl}}"
+  done < <(list | sort -u)
+  exit 0
+fi
 while read -r host user login; do
   [ -n "${host:-}" ] && [ -n "${user:-}" ] || continue
   id="$user@$host"
