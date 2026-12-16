@@ -281,7 +281,7 @@ check "R3 one refusal: still pending (one retry)" '[ "$out" = "$(printf "#30\n#3
 run '#31'; rm "$T/sec.refuse"
 GH_BIN="$T/ghp" run pending
 check "R4 refused twice: dropped, 2 model calls in all" '[ "$out" = "#30" ] && [ "$(wc -l < "$T/claude.calls")" = 2 ]'
-{ echo "["; for n in $(seq 100 129); do iw $n "[L4] backlog $n" OWNER "" 0 "$NOW"; [ $n = 129 ] || echo ,; done; echo "]"; } > "$T/api.json"
+{ echo "["; for n in $(seq 100 129); do iw "$n" "[L4] backlog $n" OWNER "" 0 "$NOW"; [ "$n" = 129 ] || echo ,; done; echo "]"; } > "$T/api.json"
 rm -f "$T/st/l1.log" "$T/claude.calls"
 GH_BIN="$T/ghp" run pending
 refs=$out
