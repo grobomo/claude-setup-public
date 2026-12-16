@@ -16,6 +16,8 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     or {claudeN} Agent in the snapshot)
                                     or blocked (live) and not {claude};
                                     prints the reason (worker-ok|blocked)
+                                    #838: label manager or {claude}: 0;
+                                    a Queued card without them: 4
   board ensure "TITLE"              #417: print the number of the open card
                                     titled exactly TITLE; none: add it to
                                     Queued first; #598: never a Verify, Parked, Waiting card (tools/doing: a task line
@@ -278,6 +280,21 @@ def snapshot_tags(n):
     return []
 
 
+def snapshot_status(n):
+    """#838: #n's column in the snapshot ("#N [Queued] ..."), or ""."""
+    path = os.environ.get("BOARD_SNAPSHOT") or os.path.expanduser(
+        "~/.local/state/claude-setup/board-snapshot.txt")
+    try:
+        with open(path) as f:
+            for l in f:
+                m = re.match(r"#(\d+) \[([^\]]*)\]", l)
+                if m and m.group(1) == str(n):
+                    return m.group(2)
+    except OSError:
+        pass
+    return ""
+
+
 def snapshot_agent(n):
     """#818: the worker Agent ("claude2".."claude9") in #n's snapshot
     line tags, else "". No snapshot: ""."""
@@ -297,7 +314,11 @@ def is_open(repo, n, manager=False):
     them). Also 4 when labeled blocked (live) and the snapshot Agent
     is not {claude}: the router skips blocked cards, but the manager's
     own blocked card (#742) stays its own. Prints the reason
-    ("worker-ok" or "blocked") on stdout for tools/doing."""
+    ("worker-ok" or "blocked") on stdout for tools/doing.
+    #838 (opt-out routing, #830): the label manager (live) or the
+    {claude} tag (snapshot) makes it the manager's card: 0, even
+    when blocked. A Queued card without them is a worker card (the
+    router hands it to a worker): 4 "worker-ok"."""
     try:
         r = gh_limit.run([GH, "issue", "view", n, "-R", repo, "--json",
                           "state,labels", "-q",
@@ -309,7 +330,11 @@ def is_open(repo, n, manager=False):
     if r.returncode == 0:
         st, *labels = r.stdout.split() or [""]
         if st == "OPEN":
-            if manager and (WORKER_LABEL in labels or snapshot_agent(n)):
+            if manager and (MANAGER_LABEL in labels
+                            or "{claude}" in snapshot_tags(n)):
+                return 0
+            if manager and (WORKER_LABEL in labels or snapshot_agent(n)
+                            or snapshot_status(n) == QUEUED):
                 print(WORKER_LABEL)
                 return 4
             if manager and BLOCKED_LABEL in labels \
@@ -1184,6 +1209,7 @@ WORKER_TAG = "{worker-ok}"
 # #358: `blocked` = a manager card that truly waits (PR, other card); the
 # Stop hook lets a WAITING stop pass. gh label create blocked
 BLOCKED_LABEL = "blocked"
+MANAGER_LABEL = "manager"  # #830/#838: held for the manager, never routed
 BLOCKED_TAG = "{blocked}"
 PART_OF_RE = re.compile(r"\(part of #(\d+)\)")  # #655
 P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label

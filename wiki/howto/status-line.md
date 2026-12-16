@@ -49,6 +49,11 @@ claude: #132 building status line
    Agent is not {claude} ("#N is
    blocked; use --take"); the manager's
    own blocked card (#742) is allowed.
+   #838 (opt-out routing, #830): a card
+   labeled manager, or Agent {claude},
+   is always the manager's; a Queued
+   card without them is a worker card
+   (refused like worker-ok).
    `board move N Done` closes an open
    card only if it is an unused ensure
    stub (by-claude, #417 body, no user

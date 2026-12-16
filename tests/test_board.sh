@@ -735,6 +735,14 @@ o11=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 11 --manager 2>/dev/null)
 BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 13 >/dev/null 2>&1; r13p=$?
 out="13:$r13/$o13 14:$r14/$o14 9:$o9 11:$o11 13p:$r13p"
 check "IO3 #818 blocked, no Agent: 4 blocked; {claude}: 0; claudeN: worker-ok; no --manager: 0" '[ "$out" = "13:4/blocked 14:4/worker-ok 9:worker-ok 11: 13p:0" ]'
+# #838 (opt-out, #830): manager label or {claude} -> 0; Queued, no label -> 4
+printf '#!/bin/sh\ncase "$3" in 21|24) echo "OPEN manager";; 25) echo "OPEN manager blocked";; *) echo "OPEN P2";; esac\n' > "$T/gh838"; chmod +x "$T/gh838"
+printf '#20 [Queued] w\n#21 [Queued] m\n#22 [Now] mine\n#23 [Queued] c {claude}\n#24 [Queued] both {claude3}\n#25 [Queued] mb\n' > "$T/snap838"
+r=""; for n in 20 21 22 23 24 25 26; do BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open $n --manager >/dev/null 2>&1; r="$r$?"; done
+o20=$(BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 20 --manager 2>/dev/null)
+BOARD_SNAPSHOT=$T/snap838 GH=$T/gh838 $B is-open 20 >/dev/null 2>&1; r20p=$?
+out="$r $o20 $r20p"
+check "IO4 #838 --manager: Queued no label 4, manager label 0, Now 0, {claude} 0, label beats claudeN, blocked+label 0, unlisted 0" '[ "$out" = "4000000 worker-ok 0" ]'
 # #596: add -F FILE reads the body; a lone path is refused
 printf 'Body from a file\nline two\n' > "$T/body596.txt"
 out=$($B add Queued "T596 file" -F "$T/body596.txt" 2>&1); rc=$?

@@ -11,6 +11,9 @@ cat > "$T/gh" <<'G'
 import json, os, sys
 p = os.environ["FAKE"]; st = json.load(open(p))
 a = sys.argv[1:]
+if a[:1] in (["label"], ["issue"]):  # #838: label create / issue edit
+    open(p + ".gh", "a").write(" ".join(a) + "\n")
+    sys.exit(1 if a[:3] == ["issue", "edit", os.environ.get("FAKE_EDIT_FAIL")] else 0)
 if "-X" in a and "POST" in a:
     if os.environ.get("FAKE_POST_FAIL") == "1":
         print("HTTP 502: bad gateway", file=sys.stderr); sys.exit(1)
@@ -465,5 +468,23 @@ out=$($S answers claude3 --card 295)
 check "C6 --card closes just that card (as before)" '[[ "$out" == *"run for 295"* ]] && [ -z "$($S held claude3)" ]'
 check "C7 bad flags refused" '! $S answers claude3 --card x >/dev/null 2>&1 && ! $S answers claude3 --peek --close 1 >/dev/null 2>&1'
 unset ROUTE_DB
+# #838: new user card that is a question or needs gsu/sudo/secret/deploy
+# approval gets the manager label, before board adopt; others do not.
+export SECRETARY_DB=$T/m838.db FAKE=$T/f838.json
+echo '{"issues":[],"comments":[],"posted":[]}' > "$FAKE"
+printf '#!/bin/sh\necho "board $*" >> %s.gh\n' "$FAKE" > "$T/b838"; chmod +x "$T/b838"
+BOARD_CMD=$T/b838 $S collect >/dev/null
+iss 81 "Can the app show X?" "just asking"
+iss 82 "Fix the timer" "needs a gsu run to apply"
+iss 83 "Add a button" "then deploy it"
+iss 84 "Rotate the API secret" "x"
+iss 85 "Why is it slow?" "x" manager
+iss 86 "Plain card" "add a field to the form"
+out=$(BOARD_CMD=$T/b838 FAKE_EDIT_FAIL=84 $S collect)
+G=$(cat "$FAKE.gh")
+check "ML1 #838 questions and gsu/secret cards labelled, plain card not" '[[ "$out" == *"#81 new issue (manager)"* && "$out" == *"#82 new issue (manager)"* && "$out" == *"#86 new issue"* && "$out" != *"#86 new issue ("* ]] && grep -q "issue edit 81 -R o/r --add-label manager" <<<"$G" && grep -q "issue edit 82 " <<<"$G" && ! grep -q "issue edit 86 " <<<"$G"'
+check "ML2 #838 label added before board adopt" '[ "$(grep -n "issue edit 81 \|board adopt 81" <<<"$G" | cut -d: -f2 | cut -c1-5 | tr "\n" " ")" = "issue board " ]'
+check "ML3 #838 already labelled: no edit; gh edit failure is reported" '! grep -q "issue edit 85 " <<<"$G" && [[ "$out" == *"#84 new issue (manager label failed)"* ]] && grep -q "board adopt 84" <<<"$G"'
+check "ML4 #838 deploy word in the body counts" '[[ "$out" == *"#83 new issue (manager)"* ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
