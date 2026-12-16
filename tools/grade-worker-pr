@@ -65,7 +65,9 @@ def gh(*a):
 
 STAT_ROW = re.compile(r"^[ \t]*(\S+)[ \t]+\|[ \t]+\d+", re.M)
 STAT_SUM = re.compile(r"\b(\d+) files? changed")
-CLAIM = re.compile(r"(?:passed|pass|checks?)\D{0,3}(\d+)\b|\b(\d+)[ \t]+(?:passed|PASS|checks?)\b", re.I)
+# Only: "passed N", "N passed" (word-bounded: "bypass 2" is no claim), "N checks".
+# "check N" is not a claim ("check #886", "check 1 of the card").
+CLAIM = re.compile(r"\bpass(?:ed)?\b\D{0,3}(\d+)\b|\b(\d+)[ \t]+(?:pass(?:ed)?|checks?)\b", re.I)
 
 
 def stat_problem(body, files):

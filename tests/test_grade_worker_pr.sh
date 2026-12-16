@@ -87,6 +87,10 @@ cdiff; bodystat; echo "test_x.sh: 2 passed" >> "$T/body"; run
 echo "$out" | grep -q 'counts: test_x.sh: body claims 2, found 3' && ok "claim 2 < 3 checks -> counts FAIL" || no "counts ($out)"
 cdiff; bodystat; echo "4 checks pass" >> "$T/body"; run
 echo "$out" | grep -q 'counts ok' && ok "claim above found -> counts ok" || no "counts high ($out)"
+for t in "bypass 2" "check 1 of the card" "see check #12"; do
+cdiff; bodystat; echo "tests/test_x.sh: $t" >> "$T/body"; run
+echo "$out" | grep -q 'counts ok' && ok "'$t' is no claim -> counts ok" || no "loose ($t: $out)"
+done
 good; bodystat; echo "1 passed" >> "$T/body"; run
 echo "$out" | grep -q 'counts ok' && ok "no check helper -> counts skipped" || no "skip ($out)"
 # mutants: each check disabled must break its test
