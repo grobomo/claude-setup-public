@@ -5,3 +5,5 @@
 Fix pattern: put the caller (timer, hook, watcher) in the same PR as the tool, with a test that runs the caller, not only the tool. Make the move that depends on it say what happens next (`board move N "Pending approval"` prints "queue-ask will stage it"), so a wrong belief shows up at once.
 
 Check: for every new subcommand, grep for its name outside its own file and tests. No hit in a unit, hook or script = no caller.
+
+Source: https://github.com/grobomo/claude-setup-public/issues/671 (the "No sudo plan" report), https://github.com/grobomo/claude-setup-public/issues/645 (`after` without a caller), and command output: `git grep -n queue-ask a630bcb -- modules tools` (the commit before this PR, excluding the tool and tests) finds only a comment in tools/board and a marker regex in tools/secretary, no caller.
