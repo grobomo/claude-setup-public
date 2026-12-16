@@ -1,0 +1,24 @@
+# #764: run the local tests mapped to the files a PR changes
+# (tools/run-local-tests + tools/local-tests.d), so a test
+# never runs only on a worker's machine. One job, PRs only.
+name: local-tests
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: local-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  run-local-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Run the tests mapped to this PR's changed files
+        env:
+          BASE: origin/${{ github.base_ref }}
+          RUN_LOCAL_TESTS_WAIT: "0"
+        run: tools/run-local-tests
