@@ -135,16 +135,24 @@ def shots(page, mode):
         fail("approve button: %r" % page.inner_text("#approve"))
     # #133: refresh -> cards drop in, bottom first, all within 1 s;
     # none with "reduce motion".
-    page.click("#refresh")
-    page.wait_for_selector("#list>.drop")
-    page.wait_for_timeout(150)
+    # #867: tap and read in ONE tick (state, not time). Read 150 ms
+    # later, a busy server's list reply could land first and run
+    # drop(t) again, which skips rows already done (g > 400 ms):
+    # a false "refresh drop" FAIL that CI never saw.
+    r, sd = page.evaluate("(()=>{document.getElementById('refresh')"
+                          ".click();let L=[...document.getElementById("
+                          "'list').children].filter(e=>!e.hidden);"
+                          "return [[L.length,L.filter(e=>e.classList"
+                          ".contains('drop')).length,L.map(e=>{let v="
+                          "parseInt(e.style.animationDelay);return "
+                          "isNaN(v)?null:v}),getComputedStyle(L[0])"
+                          ".animationName],['usage','cstat'].map(i=>{"
+                          "var e=document.getElementById(i);if(!e"
+                          ".offsetHeight)return null;return e.classList"
+                          ".contains('drop')?parseInt(e.style"
+                          ".animationDelay):-1})]})()")
+    page.wait_for_timeout(150)  # picture only, mid-fall
     page.screenshot(path=os.path.join(out, f"{mode}-1b-refresh-drop.png"))
-    r = page.evaluate("(L=>[L.length,L.filter(e=>e.classList.contains("
-                      "'drop')).length,L.map(e=>{let v=parseInt(e."
-                      "style.animationDelay);return isNaN(v)"
-                      "?null:v}),getComputedStyle(L[0])"
-                      ".animationName])([...document.getElementById("
-                      "'list').children].filter(e=>!e.hidden))")
     n, nd, dl, an = r
     # v2: only on-screen rows fall, as a top prefix (v5: no cap)
     # (hidden list copies of Now/pinned rows skipped, #186);
@@ -156,17 +164,15 @@ def shots(page, mode):
             and (nd < 2 or dd[-2] - dd[-1] == 60) and an == "drop"):
         fail("refresh drop: %r" % r)
     page.emulate_media(reduced_motion="reduce")
-    an = page.evaluate("getComputedStyle(document.querySelector("
-                       "'#list>.drop')).animationName")
+    an = page.evaluate("(()=>{document.getElementById('refresh')"
+                       ".click();return getComputedStyle(document"
+                       ".querySelector('#list>.drop')).animationName})()")
     page.emulate_media(reduced_motion="no-preference")
     if an != "none":
         fail("reduce motion still animates: %r" % an)
     # #133: the status lines fall too, after the top card. An empty
     # one (no height, e.g. no Claude status in CI) is skipped (v2).
-    sd = page.evaluate("['usage','cstat'].map(i=>{var e=document"
-                       ".getElementById(i);if(!e.offsetHeight)return"
-                       " null;return e.classList.contains('drop')?"
-                       "parseInt(e.style.animationDelay):-1})")
+    # sd: read in the tap's tick above (#867).
     sd = [x for x in sd if x is not None]
     if not sd or not min(sd) > dl[0]:
         fail("status lines: %r vs %r" % (sd, dl[0]))
@@ -2772,15 +2778,25 @@ def scrolled_refresh_new_data(browser):
         # redraw replaces #list's children; a MutationObserver runs
         # as a microtask right after that callback (show + drop(t)),
         # so all animations pause the moment the re-drop starts.
-        page.evaluate("""(f=>{window.fetch=u=>/api\\/list/.test(u)?
-          f(u).then(r=>new Promise(s=>setTimeout(()=>s(r),250))):f(u);
+        # #867: the reply must land 250 ms after the TAP, not 250 ms
+        # after a busy server answers (then g > 400 ms and drop()
+        # rightly skips rows already done: a false FAIL). So fetch
+        # the fresh list first (lq(true) = api/list?fresh=1) and
+        # hand that reply over at tap + 250 ms. The 5 s live poll
+        # (plain api/list) is held meanwhile: it would redraw early.
+        page.evaluate("""(async f=>{window.fetch=u=>!/api\\/list/
+          .test(u)?f(u):/fresh=1/.test(u)?new Promise(s=>setTimeout(
+          ()=>s(__R),Math.max(0,__t+250-performance.now()))):
+          new Promise(()=>{});window.__R=await f('api/list?fresh=1');
+          return 1})(window.fetch)""")
+        page.evaluate("""(()=>{
           document.getElementById('refresh').addEventListener('click',
           ()=>window.__t=performance.now(),true);
           let m=new MutationObserver(()=>{m.disconnect();
           document.getAnimations().forEach(a=>a.pause());
           window.__g=Math.round(performance.now()-__t)});
           m.observe(document.getElementById('list'),{childList:true})
-          })(window.fetch)""")
+          })()""")
         page.click("#refresh")
         for _ in range(50):  # not wait_for_function: CSP (#120)
             if page.evaluate("window.__g!==undefined"):
