@@ -1,0 +1,97 @@
+#!/bin/bash
+# Tests for tools/hand-merge-pr (#716) with a fake gh, board and
+# secretary; the REAL guard check, checker and CODEOWNERS are copied
+# into a temp tree. PR 1: protected, OK, body has steps -> merge +
+# verify --test. PR 2: protected, no OK -> no merge. PR 3: protected,
+# OK, title "(part of #50)" -> merge, no verify. PR 4: clean PR, no
+# steps -> merge + verify --no-test. PR 5: OK, merge fails -> rc 2.
+# PR 6: OK, then a send-back -> no merge. PR 7: OK, closed -> no merge.
+# shellcheck disable=SC2016
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+M=$T/modules/claude/continuous-work
+mkdir -p "$M" "$T/tools" "$T/.github" "$T/bin"
+cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
+   "$D/modules/claude/continuous-work/block-sudo-probes.py" "$M/"
+cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
+   "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$T/tools/"
+cp "$D/.github/CODEOWNERS" "$T/.github/"
+cat >"$T/bin/gh" <<GH
+#!/bin/bash
+echo "\$*" >>"$T/gh.log"
+H=1111111111111111111111111111111111111111
+P=tools/check-protected-paths
+C='<!-- manager: changes -->'
+OK="[[{\"commit_id\":\"\$H\",\"body\":\"Manager: OK\",\"submitted_at\":\"2026-12-16T04:10:00Z\"}]]"
+if [ "\$1 \$2" = "pr view" ]; then
+  n=\$3
+  case "\$*" in
+    *title*)
+      t="#10 Do a thing"; b=\$'## Plan\nx\n## How to test\n1. Look.\n\nTap ok if it works.\n'
+      [ "\$n" = 3 ] && t="#10 Part one (part of #50)"
+      [ "\$n" = 4 ] && b="no steps"
+      s=OPEN; [ "\$n" = 7 ] && s=CLOSED
+      python3 -I -c 'import json,sys;print(json.dumps(dict(zip(["title","body","headRefOid","state"],sys.argv[1:]))))' "\$t" "\$b" "\$H" "\$s" ;;
+    *) echo "{\"number\":\$n,\"headRefOid\":\"\$H\",\"url\":\"https://github.com/o/r/pull/\$n\"}" ;;
+  esac
+  exit 0
+fi
+if [ "\$1 \$2" = "pr merge" ]; then
+  [ "\$3" = 5 ] && exit 1
+  exit 0
+fi
+case "\$4" in
+  repos/o/r/pulls/4/files) echo '[[{"filename":"wiki/x.md"}]]' ;;
+  */files) echo "[[{\"filename\":\"\$P\"}]]" ;;
+  repos/o/r/pulls/2/reviews) echo '[[]]' ;;
+  */reviews) echo "\$OK" ;;
+  repos/o/r/issues/6/comments)
+    echo "[[{\"body\":\"\$C\",\"created_at\":\"2026-12-16T05:00:00Z\"}]]" ;;
+  */comments) echo '[[]]' ;;
+  *) exit 1 ;;
+esac
+GH
+printf '#!/bin/sh\necho "$*" >>"%s/board.log"\ncat "$4" >>"%s/steps.log" 2>/dev/null\nexit 0\n' "$T" "$T" >"$T/bin/board"
+printf '#!/bin/sh\necho "$*" >>"%s/sec.log"\n' "$T" >"$T/bin/secretary"
+chmod +x "$T/bin/"*
+fail=0
+t() { # name, expected rc, PR, [checks...]
+  rm -f "$T/gh.log" "$T/board.log" "$T/sec.log" "$T/steps.log"
+  out=$(PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
+    python3 -I "$T/tools/hand-merge-pr" "$3" 2>&1); rc=$?
+  if [ "$rc" = "$2" ]; then echo "ok   $1 (rc $rc)"
+  else echo "FAIL $1: want rc $2 got $rc :: $out"; fail=1; fi
+}
+has() { # name file pattern
+  if grep -q -- "$3" "$T/$2" 2>/dev/null; then echo "ok   $1"
+  else echo "FAIL $1 ($2 lacks $3)"; fail=1; fi
+}
+lacks() {
+  if grep -q -- "$3" "$T/$2" 2>/dev/null; then echo "FAIL $1"; fail=1
+  else echo "ok   $1"; fi
+}
+t "protected+OK merges" 0 1
+has "squash, delete branch, match head" gh.log "pr merge 1 --squash --delete-branch --match-head-commit 1111"
+has "verify card 10 with steps" board.log "verify 10 --test"
+has "steps are the How to test text" steps.log "1. Look."
+t "no OK review" 1 2
+lacks "no merge without OK" gh.log "pr merge"
+lacks "no verify without OK" board.log "verify"
+t "part of" 0 3
+has "part-of merged" gh.log "pr merge 3"
+lacks "part-of: no verify" board.log "verify"
+has "part-of: note on parent card 50" sec.log "say --no-ask #50"
+t "clean PR, no steps" 0 4
+has "no steps -> --no-test" board.log "verify 10 --no-test"
+has "no steps -> alert" sec.log "add-local alert"
+t "merge fails" 2 5
+lacks "merge failed: no verify" board.log "verify"
+t "sent back after OK" 1 6
+lacks "send-back: no merge" gh.log "pr merge"
+t "closed PR" 1 7
+lacks "closed: no merge" gh.log "pr merge"
+t "usage" 4 x
+echo "fail=$fail"
+[ "$fail" = 0 ]

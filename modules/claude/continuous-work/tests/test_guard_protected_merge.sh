@@ -7,7 +7,8 @@
 # protected path. PR 7: OK, then a send-back comment -> deny (#709).
 # PR 2: send-back, then OK -> allow. PR 8: OK, no comments -> allow.
 # PR 9: comments read fails -> deny. PR 10: OK, send-back, new OK
-# -> allow (the newest OK counts). Test commands are literal strings.
+# -> deny too: an OK'd protected PR goes through tools/hand-merge-pr
+# (#716), only a clean PR (4) is allowed raw. (the newest OK counts). Test commands are literal strings.
 # shellcheck disable=SC2016
 set -u
 D=$(cd "$(dirname "$0")/../../../.." && pwd)
@@ -73,15 +74,15 @@ run() { # $1 = expected exit, $2 = command
   else echo "FAIL want $1 got $rc <- $2 :: $out"; fail=1; fi
 }
 run 2 'gh pr merge 1 --squash'
-run 0 'gh pr merge 2 --squash'
+run 2 'gh pr merge 2 --squash'
 run 2 'gh pr merge 3 --squash'
 run 0 'gh pr merge 4 --squash'
 run 2 'gh pr merge 5 --squash'
 run 2 'gh pr merge 6 --squash'
 run 2 'gh pr merge 7 --squash'
-run 0 'gh pr merge 8 --squash'
+run 2 'gh pr merge 8 --squash'
 run 2 'gh pr merge 9 --squash'
-run 0 'gh pr merge 10 --squash'
+run 2 'gh pr merge 10 --squash'
 run 2 'gh pr merge --squash -R o/r 1'
 run 0 'gh pr merge -R o/r --squash https://github.com/o/r/pull/4'
 run 2 'git pull && gh pr merge 1 -s --body "ok"'
@@ -122,5 +123,10 @@ m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 7"}}' \
   | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
 case "$m" in *"sent back after the OK (u7)"*) echo "ok   message 7";;
   *) echo "FAIL message 7: $m"; fail=1;; esac
+# OK'd protected PR: still denied, hint names the tool (#716)
+m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 2"}}' \
+  | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
+case "$m" in *"tools/hand-merge-pr 2"*) echo "ok   hint 2";;
+  *) echo "FAIL hint 2: $m"; fail=1;; esac
 echo "fail=$fail"
 [ "$fail" = 0 ]
