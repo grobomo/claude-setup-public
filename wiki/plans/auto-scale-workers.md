@@ -112,6 +112,17 @@ Install only after rule 6 review and a gsu plan (needs sudo).
 Tune nothing yet. Set `oom_score_adj` so the manager and router
 are killed last (a service setting, no sudo).
 
+Done for local workers (#811): every process started at 200, so the
+kernel picked by size and the manager's claude was often the biggest.
+A process may raise its own oom_score_adj but lowering needs
+CAP_SYS_RESOURCE (man 5 proc_pid_oom_score_adj), so tools/route-start
+starts a worker's claude with `choom -n 600 --` (util-linux). Env
+ROUTE_OOM_ADJ sets the value; 0 or empty turns it off. No choom: one
+line in the run's .err, start as before. Check: `cat
+/proc/PID/oom_score_adj` on a worker claude (600; manager stays 200).
+Not done: remote workers (modules/remote-workers/worker-launch is
+root-installed; wrap its RUN the same way in a follow-up card).
+
 ## Phases
 A. Research (this card).
 B. Measure: log MemAvailable and worker RSS per tick (no
