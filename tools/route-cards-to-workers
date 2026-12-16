@@ -212,7 +212,8 @@ Env (tests and config):
                   "admission-shadow" in ROUTE_HISTORY, default
                   STATE_DIR/router-history.jsonl; state in
                   ROUTE_ADMISSION_STATE). ROUTE_MAX_RUNNING_CAP: ceiling
-                  of auto (3), never above the queued worker-ok cards.
+                  of auto (unset = number of workers in the roster, #816),
+                  never above the queued worker-ok cards.
   ROUTE_MIN_MEM_MB (350) ROUTE_MAX_LOAD (4 x CPUs) ROUTE_MEMINFO ROUTE_LOADAVG:
                   below / above these no new run, fix or review starts (#373)
   ROUTE_REMOTE    "1" = read the roster and drive remote workers
