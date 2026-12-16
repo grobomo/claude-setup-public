@@ -6,6 +6,8 @@
 # OK, title "(part of #50)" -> merge, no verify, note on 50. PR 4: clean PR, no
 # steps -> merge + verify --no-test. PR 5: OK, merge fails -> rc 2.
 # PR 6: OK, then a send-back -> no merge. PR 7: OK, closed -> no merge.
+# PR 8: OK, "(part of #50)" with no leading #N -> merge + note (#834).
+# PR 9: OK, title with no #N at all -> refused, no merge (#834).
 # shellcheck disable=SC2016
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,6 +34,8 @@ if [ "\$1 \$2" = "pr view" ]; then
       t="#10 Do a thing"; b=\$'## Plan\nx\n## How to test\n1. Look.\n\nTap ok if it works.\n'
       [ "\$n" = 3 ] && t="#10 Part one (part of #50)"
       [ "\$n" = 4 ] && b="no steps"
+      [ "\$n" = 8 ] && t="Plan title: one worker (part of #50)"
+      [ "\$n" = 9 ] && t="Plan title: no card"
       s=OPEN; [ "\$n" = 7 ] && s=CLOSED
       python3 -I -c 'import json,sys;print(json.dumps(dict(zip(["title","body","headRefOid","state"],sys.argv[1:]))))' "\$t" "\$b" "\$H" "\$s" ;;
     *) echo "{\"number\":\$n,\"headRefOid\":\"\$H\",\"url\":\"https://github.com/o/r/pull/\$n\"}" ;;
@@ -97,6 +101,13 @@ t "sent back after OK" 1 6
 lacks "send-back: no merge" gh.log "pr merge"
 t "closed PR" 1 7
 lacks "closed: no merge" gh.log "pr merge"
+t "#834 part-of, no leading #N" 0 8
+has "#834 part-only merged" gh.log "pr merge 8"
+lacks "#834 part-only: no verify (card stays open)" board.log "verify"
+has "#834 part-only: note on card 50" sec.log "say --no-ask o/board#50 PR 8 merged by hand"
+t "#834 no card at all" 1 9
+lacks "#834 no card: no merge" gh.log "pr merge"
+lacks "#834 no card: no note" sec.log "say"
 t "usage" 4 x
 echo "fail=$fail"
 [ "$fail" = 0 ]

@@ -15,7 +15,8 @@ worker-ok and a worker redid shipped work (PRs 499 and 491). This does:
    board verify N --test FILE (the PR body's "How to test" section;
    none: --no-test and a secretary note).
    Title with "(part of #N)": no verify; only a note on card N, which
-   stays open.
+   stays open. A part title needs no leading #N (#834: the partial-PR
+   rule forbids one); a title with neither is refused.
 Exit: 0 merged (and verified), 1 refused (check said no), 2 merge or
 board step failed, 4 usage.
 Env: GH (gh), BOARD, SECRETARY, ACCEPT_CMD (tools beside this file).
@@ -72,11 +73,13 @@ def board_ref(n):
 
 
 def card_of(title):
-    """(card, part) from a PR title: card is the leading #N; part is
-    the N of '(part of #N)' (the card that stays open), or None."""
+    """(card, part) from a PR title: card is the leading #N, else the
+    part card (#834); part is the N of '(part of #N)' (the card that
+    stays open), or None. Neither: (None, None)."""
     m = re.match(r"\s*#(\d+)\b", title or "")
     part = re.search(r"\(part of #(\d+)\)", title or "", re.I)
-    return (m.group(1) if m else None), (part.group(1) if part else None)
+    part = part.group(1) if part else None
+    return (m.group(1) if m else part), part
 
 
 def main(argv):
@@ -102,7 +105,8 @@ def main(argv):
         return 1
     card, part = card_of(pr.get("title"))
     if not card:
-        print(f"not merged: PR {n} title has no leading #CARD", file=sys.stderr)
+        print(f"not merged: PR {n} title has no leading #CARD and no"
+              f" '(part of #CARD)'", file=sys.stderr)
         return 1
     rc, out = run(gh, "pr", "merge", n, "--squash", "--delete-branch",
                   "--match-head-commit", pr["headRefOid"])
@@ -120,7 +124,8 @@ def main(argv):
               f" tools/accept-merged-decisions --local FILE", file=sys.stderr)
     if part:
         run(sec, "say", "--no-ask", board_ref(part),
-            f"PR {n} (#{card}) merged by hand: part of this card, which "
+            f"PR {n}{'' if card == part else f' (#{card})'} merged by "
+            f"hand: part of this card, which "
             f"stays open.")
         print(f"note added on #{part}")
         return 0
