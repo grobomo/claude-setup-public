@@ -46,7 +46,11 @@ cat >"$T/bin/gh" <<EOF
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 case "\$1 \$2" in
-  "pr view") cat "$T/pr.json" ;;
+  "pr view") case "\$*" in
+    *comments*) cat "$T/comments.json" ;;
+    *) cat "$T/pr.json" ;;
+  esac ;;
+  "api user") cat "$T/login" ;;
   "pr checks") cat "$T/checks.json"; exit \$(cat "$T/checks.rc") ;;
   "api --paginate") cat "$T/files.json" ;;
   "pr merge") exit \$(cat "$T/merge.rc") ;;
@@ -68,6 +72,8 @@ reset() {
   printf 'verdict: no-blocking-findings\nfile: /r/pr-12-%s-e3b0c442.md\n' "${H:0:12}" >"$T/review.out"
   echo 0 >"$T/review.rc"; rm -f "$T/review.err"
   echo 0 >"$T/merge.rc"
+  echo '{"comments":[],"reviews":[]}' >"$T/comments.json"
+  echo boss >"$T/login"
 }
 # go ARGS: run, keep output in $out and exit code in $rc
 go() { out=$("$SM" "$@" 2>&1); rc=$?; }
@@ -201,6 +207,71 @@ reset; w2; echo junk >"$RD/pr-12-${H:0:12}-e3b0c442.md"; go --owner claude7 --sa
 t "saved junk: exit 2" '[ $rc = 2 ] && ! merged'
 reset; w2; saved no-blocking-findings; echo '[{"name":"a","bucket":"pending"}]' >"$T/checks.json"; go --owner claude7 --saved-review 12
 t "saved green, CI pending: exit 1" '[ $rc = 1 ] && ! merged'
+
+# #606: a saved needs-main-review passes only on the manager's local
+# approval file (tools/approve-pr), never on PR comment text.
+# okf [MODE] [N] [HEAD40] [NAMEHEAD]: write the .ok file
+okf() {
+  local f="$RD/pr-${2:-12}-${4:-${H:0:12}}.ok"
+  echo "manager-ok #${2:-12} ${3:-$H}" >"$f"; chmod "${1:-600}" "$f"
+}
+# cm KIND LOGIN BODY: one comment (or review) on the PR
+cm() { python3 -c 'import json,sys; k,l,b=sys.argv[1:]; d={"comments":[],"reviews":[]}; d[k]=[{"author":{"login":l},"body":b}]; print(json.dumps(d))' "$@" >"$T/comments.json"; }
+nmr() { reset; w2; rm -f "$RD"/*; saved needs-main-review; }
+nmr; okf; go --owner claude7 --saved-review 12
+t "#606 .ok for the head: merged" '[ $rc = 0 ] && merged && grep -q "gate self-review: ok" <<<"$out"'
+nmr; cm comments boss "[L4 claude] Manager: OK (head ${H:0:7})"; go --owner claude7 --saved-review 12
+t "#606 forged Manager OK comment, no .ok: not merged" '[ $rc = 1 ] && ! merged'
+t "#606 comments are never read" '! grep -q comments "$T/gh.log"'
+t "#606 refusal says how to approve" 'grep -q "the manager runs tools/approve-pr 12" <<<"$out"'
+nmr; okf 600 12 aaaaaaa"${H:7}"; go --owner claude7 --saved-review 12
+t "#606 .ok naming another head: not merged" '[ $rc = 1 ] && ! merged'
+nmr; okf 600 12 "$H" aaaaaaaaaaaa; go --owner claude7 --saved-review 12
+t "#606 .ok file of another head: not merged" '[ $rc = 1 ] && ! merged'
+nmr; okf; echo "manager-ok #13 $H" >"$RD/pr-12-${H:0:12}.ok"; go --owner claude7 --saved-review 12
+t "#606 .ok naming another PR: not merged" '[ $rc = 1 ] && ! merged'
+nmr; okf 620; go --owner claude7 --saved-review 12
+t "#606 .ok group-writable: not merged" '[ $rc = 1 ] && ! merged'
+nmr; okf 602; go --owner claude7 --saved-review 12
+t "#606 .ok world-writable: not merged" '[ $rc = 1 ] && ! merged'
+nmr; okf 644; go --owner claude7 --saved-review 12
+t "#606 .ok 0644 (read-only to others): merged" '[ $rc = 0 ] && merged'
+nmr; okf; mv "$RD/pr-12-${H:0:12}.ok" "$T/real.ok"; ln -s "$T/real.ok" "$RD/pr-12-${H:0:12}.ok"; go --owner claude7 --saved-review 12
+t "#606 .ok is a symlink: not merged" '[ $rc = 1 ] && ! merged'
+rm -f "$T/real.ok"
+# owner: chown needs root, so run the gate with getuid faked
+nmr; okf; out=$(python3 -c 'import os,runpy,sys; u=os.getuid()+1; os.getuid=lambda:u; sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$SM" --owner claude7 --saved-review 12 2>&1); rc=$?
+t "#606 .ok owned by another uid: not merged" '[ $rc = 1 ] && ! merged'
+nmr; echo "manager-ok #12 $H junk" >"$RD/pr-12-${H:0:12}.ok"; chmod 600 "$RD/pr-12-${H:0:12}.ok"; go --owner claude7 --saved-review 12
+t "#606 .ok with extra words: not merged" '[ $rc = 1 ] && ! merged'
+reset; w2; saved changes; okf; go --owner claude7 --saved-review 12
+t "#606 .ok does not lift changes" '[ $rc = 1 ] && ! merged'
+nmr; okf; echo '[[{"filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go --owner claude7 --saved-review 12
+t "#606 .ok does not lift protected" '[ $rc = 1 ] && ! merged && grep -q "protected path" <<<"$out"'
+rm -f "$RD"/*
+
+# #606: tools/approve-pr writes that file (0600), then a trail comment
+cp "$D/tools/approve-pr" "$T/tools/"
+printf '#!/bin/bash\necho "$*" >>"%s/say.log"\nexit $(cat "%s/say.rc")\n' "$T" "$T" >"$T/bin/fake-secretary"
+chmod +x "$T/bin/fake-secretary" "$T/tools/approve-pr"
+AP() { out=$(SECRETARY=$T/bin/fake-secretary "$T/tools/approve-pr" "$@" 2>&1); rc=$?; }
+OKF=$RD/pr-12-${H:0:12}.ok
+reset; rm -f "$RD"/* "$T/say.log"; echo 0 >"$T/say.rc"; AP 12
+t "approve-pr: exit 0, file written" '[ $rc = 0 ] && [ "$(head -1 "$OKF")" = "manager-ok #12 $H" ]'
+t "approve-pr: file mode 0600" '[ "$(stat -c %a "$OKF")" = 600 ]'
+t "approve-pr: trail comment as L4 claude" 'grep -qx "say o/p#12 --as L4 claude Manager: OK (head ${H:0:7})" "$T/say.log"'
+w2; saved needs-main-review; go --owner claude7 --saved-review 12
+t "approve-pr then sweep: merged" '[ $rc = 0 ] && merged'
+reset; rm -f "$RD"/*; (umask 000; AP 12)
+t "approve-pr under umask 000: still 0600" '[ "$(stat -c %a "$OKF")" = 600 ]'
+reset; rm -f "$RD"/*; echo 1 >"$T/say.rc"; AP 12
+t "approve-pr: trail fails -> exit 3, file stands" '[ $rc = 3 ] && [ -f "$OKF" ]'
+echo 0 >"$T/say.rc"
+reset; rm -f "$RD"/*; sed -i 's/"OPEN"/"MERGED"/' "$T/pr.json"; AP 12
+t "approve-pr: PR not open -> exit 1, no file" '[ $rc = 1 ] && [ ! -e "$OKF" ]'
+reset; rm -f "$RD"/*; echo junk >"$T/pr.json"; AP 12
+t "approve-pr: head unreadable -> exit 1" '[ $rc = 1 ] && [ -z "$(ls "$RD")" ]'
+AP; t "approve-pr: no N -> usage" '[ $rc = 4 ]'
 rm -f "$RD"/*
 
 # the merge itself

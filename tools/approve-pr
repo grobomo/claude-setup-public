@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""approve-pr: the manager approves PR N's current head for the merge
+sweep, when its saved auto-review says needs-main-review (#606).
+
+  tools/approve-pr N
+
+Reads PR N's head commit with gh, then writes REVIEW_DIR/pr-N-HEAD12.ok
+(mode 0600, first line "manager-ok #N HEAD40"). tools/self-merge-pr
+--saved-review lets a needs-main-review pass gate 4 only with this
+file, owned by the Linux user that runs the sweep and not
+group/world-writable. That is the trust boundary: workers and the
+manager post on GitHub as the same login, so comment text can be
+forged; a file in the manager's own folder cannot. A push after this
+changes the head, and the file no longer matches: approve again.
+
+Then it posts "[L4 claude] Manager: OK (head HEAD7)" on the PR through
+tools/secretary say, as a trail for humans only (never read back).
+
+Exit: 0 approved, 1 PR not open or head unreadable, 2 file not
+written, 3 approved but the trail comment failed, 4 usage.
+Env: REPO (default PUBLIC_REPO= in board.env), REVIEW_DIR (default
+~/.local/state/claude-setup/auto-reviews), SECRETARY (default
+tools/secretary next to this file).
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+
+def public_repo():
+    p = os.environ.get("BOARD_CONFIG") or os.path.expanduser(
+        "~/.config/claude-setup/board.env")
+    try:
+        for line in open(p, encoding="utf-8"):
+            if line.startswith("PUBLIC_REPO="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def review_dir():  # same as tools/self-merge-pr and review-worker-pr
+    return os.environ.get("REVIEW_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "auto-reviews")
+
+
+def write_ok(path, text):
+    """Write TEXT to PATH as a 0600 file: a new temp file (O_EXCL, no
+    symlink followed), then an atomic rename over any old one."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                 0o600)
+    try:
+        os.fchmod(fd, 0o600)  # umask cannot widen it, but be explicit
+        os.write(fd, text.encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+def main(a):
+    if len(a) != 1 or not a[0].isdigit():
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 4
+    n = a[0]
+    repo = os.environ.get("REPO") or public_repo()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        print("not approved: no repo (REPO or PUBLIC_REPO in board.env)")
+        return 1
+    r = subprocess.run(["gh", "pr", "view", n, "-R", repo, "--json",
+                        "state,headRefOid"], capture_output=True, text=True)
+    try:
+        pr = json.loads(r.stdout) if r.returncode == 0 else {}
+    except ValueError:
+        pr = {}
+    head = pr.get("headRefOid") if isinstance(pr, dict) else None
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
+        print(f"not approved: cannot read the head of PR {n}")
+        return 1
+    if pr.get("state") != "OPEN":
+        print(f"not approved: PR {n} is not open")
+        return 1
+    d = review_dir()
+    path = os.path.join(d, f"pr-{n}-{head[:12]}.ok")
+    try:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        write_ok(path, f"manager-ok #{n} {head}\n")
+    except OSError as e:
+        print(f"not approved: cannot write the approval file: {e.strerror}")
+        return 2
+    print(f"approved: PR {n} head {head[:7]} ({path})")
+    sec = os.environ.get("SECRETARY") or os.path.join(HERE, "secretary")
+    r = subprocess.run([sec, "say", f"{repo}#{n}", "--as", "L4 claude",
+                        f"Manager: OK (head {head[:7]})"])
+    if r.returncode:
+        print(f"trail comment failed (rc {r.returncode}); the approval"
+              " file stands")
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
