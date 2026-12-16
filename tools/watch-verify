@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""watch-verify: verify a card when its trigger condition happens (#825).
+
+Some Verify tests need a rare condition (server busy, RAM high, a worker
+paused). Asking the user to catch it by hand fails. Register a watch; a
+user timer tests it every minute with cheap local reads (no gh calls); on
+the first match it captures evidence ONCE and posts ONE comment on the
+card; the manager then judges pass or fail.
+
+  watch-verify add N --when COND [--for 24h] [--check CMD]
+                                               register (default 24h)
+  watch-verify list                            live and recent watches
+  watch-verify cancel N                        drop the live watches of N
+  watch-verify check                           timer entry: test all
+
+COND (a small fixed set):
+  load>X               1-minute load average above X (/proc/loadavg)
+  ram>X%               used memory above X percent (/proc/meminfo)
+  worker-paused NAME   a router log line "NAME hit its usage limit, paused"
+                       newer than the watch
+  router-reason TEXT   a router log line containing TEXT, newer than the watch
+  run-ok RUN_ID        GitHub Actions run RUN_ID (a deploy) ended with success;
+                       if it ends any other way the comment says "run failed".
+                       The only condition that calls gh: at most once per
+                       5 minutes while such a watch is live.
+
+--check CMD: optional. A tool path under tools/ (words are split, no shell;
+a path outside tools/ is refused). Runs once on a match (not on "run
+failed"); its output and exit code go into the evidence.
+
+Evidence on a match: time, condition, free -m, load, the last router log
+lines, the worker roster state (last row of router-history.jsonl), and a
+screenshot of the live app (tools/snap-live-app --force --no-cards; the
+PNG path is named in the comment, GitHub takes no upload from gh). A
+screenshot that cannot be taken is said so; the comment still goes out.
+A watch that runs out posts "condition never happened".
+
+Env (tests): WV_STATE (state dir, default ~/.local/state/claude-setup/
+watch-verify), WV_LOADAVG, WV_MEMINFO, WV_LOG
+(router log, default STATE/claude-work.log), WV_HISTORY (router-history
+.jsonl), WV_SNAP, WV_SAY (commands; defaults tools/snap-live-app and
+tools/secretary), WV_FREE (command printing free -m), WV_NOW (epoch), WV_GH (gh command, default gh), WV_CHECK_DIR (dir the
+--check tool must live in, default this tools/ dir).
+Docs: wiki/howto/watch-verify.md; decision 0086.
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KEEP_DAYS = 7  # posted watches stay in the list this long
+TAIL_BYTES = 200_000
+LOG_LINES = 8
+GH_EVERY = 300  # run-ok: seconds between gh calls
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def now():
+    return float(env("WV_NOW", time.time()))
+
+
+def csd():
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                        "claude-setup")
+
+
+def state_dir():
+    return env("WV_STATE", os.path.join(csd(), "watch-verify"))
+
+
+def wfile():
+    return os.path.join(state_dir(), "watches.json")
+
+
+def load_watches():
+    try:
+        with open(wfile()) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def save_watches(ws):
+    os.makedirs(state_dir(), mode=0o700, exist_ok=True)
+    tmp = wfile() + ".tmp%d" % os.getpid()
+    with open(tmp, "w") as f:
+        json.dump(ws, f, indent=1)
+    os.replace(tmp, wfile())
+
+
+def parse_for(s):
+    m = re.fullmatch(r"(\d+)([mhd])", s or "")
+    if not m or int(m.group(1)) < 1:
+        raise ValueError("--for must look like 30m, 24h or 2d")
+    return int(m.group(1)) * {"m": 60, "h": 3600, "d": 86400}[m.group(2)]
+
+
+def parse_cond(c):
+    """-> normalized condition string; ValueError when not in the set."""
+    c = (c or "").strip()
+    m = re.fullmatch(r"load\s*>\s*(\d+(?:\.\d+)?)", c)
+    if m:
+        return "load>" + m.group(1)
+    m = re.fullmatch(r"ram\s*>\s*(\d+(?:\.\d+)?)\s*%", c)
+    if m and float(m.group(1)) < 100:
+        return "ram>" + m.group(1) + "%"
+    m = re.fullmatch(r"worker-paused\s+([A-Za-z0-9_-]{1,20})", c)
+    if m:
+        return "worker-paused " + m.group(1)
+    m = re.fullmatch(r"router-reason\s+(\S.{0,119})", c)
+    if m:
+        return "router-reason " + m.group(1).strip()
+    m = re.fullmatch(r"run-ok\s+(\d{1,20})", c)
+    if m:
+        return "run-ok " + m.group(1)
+    raise ValueError("unknown condition %r: use load>X, ram>X%%, worker-paused NAME, "
+                     "router-reason TEXT or run-ok RUN_ID" % c)
+
+
+def parse_check(s):
+    """-> normalized check command (a string) or ValueError. The first word
+    must be an executable file inside the tools dir; no shell is used."""
+    try:
+        words = shlex.split(s or "")
+    except ValueError:
+        raise ValueError("--check: cannot parse %r" % s)
+    if not words:
+        raise ValueError("--check needs a tool path under tools/")
+    base = os.path.realpath(env("WV_CHECK_DIR", HERE))
+    exe = words[0] if os.path.isabs(words[0]) else os.path.join(os.path.dirname(base), words[0])
+    exe = os.path.realpath(exe)
+    if os.path.dirname(exe) != base or not os.access(exe, os.X_OK) or not os.path.isfile(exe):
+        raise ValueError("--check %r: not an executable tool in %s" % (words[0], base))
+    return shlex.join([exe] + words[1:])
+
+
+# ---- cheap local reads -------------------------------------------------
+
+def read_load():
+    with open(env("WV_LOADAVG", "/proc/loadavg")) as f:
+        return float(f.read().split()[0])
+
+
+def read_ram_pct():
+    """Used memory in percent: 100 * (1 - MemAvailable / MemTotal)."""
+    with open(env("WV_MEMINFO", "/proc/meminfo")) as f:
+        t = f.read()
+    tot = int(re.search(r"^MemTotal:\s+(\d+) kB", t, re.M).group(1))
+    av = int(re.search(r"^MemAvailable:\s+(\d+) kB", t, re.M).group(1))
+    return 100.0 * (1 - av / tot)
+
+
+def log_path():
+    return env("WV_LOG", os.path.join(csd(), "claude-work.log"))
+
+
+def tail_lines(path, n=None):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - TAIL_BYTES))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    return lines[-n:] if n else lines
+
+
+def log_hits(text, since):
+    """Router log lines with "YYYY-MM-DD HH:MM:SS" stamp >= since (epoch,
+    local time) that contain text. Lines without a stamp are skipped."""
+    out = []
+    for ln in tail_lines(log_path()):
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) ", ln)
+        if not m:
+            continue
+        try:
+            t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+        except ValueError:
+            continue
+        if t >= since and text in ln:
+            out.append(ln)
+    return out
+
+
+def matches(w):
+    """(True, fact) when the condition holds now, else (False, '').
+    A source that cannot be read is no match (fail quiet)."""
+    kind, _, arg = w["when"].partition(" ")
+    try:
+        if w["when"].startswith("load>"):
+            v, lim = read_load(), float(w["when"][5:])
+            return v > lim, "load %.2f > %s" % (v, w["when"][5:])
+        if w["when"].startswith("ram>"):
+            v, lim = read_ram_pct(), float(w["when"][4:-1])
+            return v > lim, "memory used %.1f%% > %s%%" % (v, w["when"][4:-1])
+        if kind == "run-ok":
+            if now() - w.get("last_gh", 0) < GH_EVERY:
+                return False, ""
+            w["last_gh"], w["gh_touched"] = now(), True
+            r = subprocess.run(env("WV_GH", "gh").split() + [
+                "run", "view", arg, "--json", "status,conclusion"],
+                capture_output=True, text=True, timeout=60)
+            d = json.loads(r.stdout) if r.returncode == 0 else {}
+            if d.get("status") != "completed":
+                return False, ""
+            if d.get("conclusion") == "success":
+                return True, "run %s ended with success" % arg
+            w["failed"] = True
+            return True, "run failed: run %s ended with %s" % (arg, d.get("conclusion") or "unknown")
+        if kind == "worker-paused":
+            h = log_hits(arg + " hit its usage limit, paused", w["created"])
+            return bool(h), (h[-1] if h else "")
+        if kind == "router-reason":
+            h = log_hits(arg, w["created"])
+            return bool(h), (h[-1] if h else "")
+    except (OSError, ValueError, AttributeError, ZeroDivisionError, subprocess.TimeoutExpired):
+        return False, ""
+    return False, ""
+
+
+# ---- evidence ------------------------------------------------------------
+
+def sh_out(cmd, timeout=20):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return "(unavailable: %s)" % type(e).__name__
+
+
+def roster():
+    """Last row with a "workers" dict in router-history.jsonl: one line
+    per worker. Tail read only."""
+    p = env("WV_HISTORY", os.path.join(csd(), "router-history.jsonl"))
+    for ln in reversed(tail_lines(p)):
+        try:
+            row = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and isinstance(row.get("workers"), dict):
+            return ["%s: %s" % (str(k)[:20], str(v)[:100])
+                    for k, v in sorted(row["workers"].items())]
+    return []
+
+
+def screenshot():
+    cmd = env("WV_SNAP", os.path.join(HERE, "snap-live-app")).split()
+    out = sh_out(cmd + ["--force", "--no-cards"], timeout=330)
+    m = re.findall(r"^(\S+\.png): \d+ check", out, re.M)
+    return m[-1] if m else "not taken (%s)" % (out.splitlines()[-1][:120] if out else "no output")
+
+
+def stamp(t):
+    return time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(t))
+
+
+def run_check(cmd):
+    """Run the --check tool once: (exit code, output). No shell."""
+    try:
+        r = subprocess.run(shlex.split(cmd), capture_output=True, text=True, timeout=120)
+        return r.returncode, (r.stdout + r.stderr).strip()[-2000:]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return -1, "(unavailable: %s)" % type(e).__name__
+
+
+def evidence(w, fact):
+    free_cmd = env("WV_FREE", "free -m").split()
+    chk = None
+    if w.get("check") and not w.get("failed"):
+        rc, out = run_check(w["check"])
+        chk = {"cmd": w["check"], "rc": rc, "out": out}
+    return {
+        "check": chk,
+        "time": stamp(now()), "fact": fact,
+        "free": sh_out(free_cmd),
+        "load": "%.2f" % read_load() if os.path.exists(env("WV_LOADAVG", "/proc/loadavg")) else "?",
+        "router": [x[:200] for x in tail_lines(log_path(), LOG_LINES)],
+        "roster": roster(), "screenshot": screenshot(),
+    }
+
+
+def fired_text(w):
+    e = w["evidence"]
+    chk = e.get("check")
+    extra = ["Check %s: exit code %d" % (os.path.basename(chk["cmd"].split()[0]), chk["rc"]),
+             "```", chk["out"] or "(no output)", "```", ""] if chk else []
+    head = ("Evidence watch (#825): run failed." if w.get("failed")
+            else "Evidence watch (#825): the condition for this card happened.")
+    return "\n".join([
+        head,
+        "",
+        "- Condition: %s (watch set %s)" % (w["when"], stamp(w["created"])),
+        "- Time: %s" % e["time"],
+        "- Fact: %s" % e["fact"],
+        "- Load: %s" % e["load"],
+        "- Screenshot: %s" % e["screenshot"],
+        "",
+        ] + extra + [
+        "free -m:", "```", e["free"], "```",
+        "Worker roster:", "```", "\n".join(e["roster"]) or "(no roster row)", "```",
+        "Router log, last lines:", "```", "\n".join(e["router"]) or "(empty)", "```",
+        "",
+        "Manager: judge pass or fail from this evidence.",
+    ])
+
+
+def expired_text(w):
+    return ("Evidence watch (#825): the condition never happened: %s, watched %s to %s. "
+            "Nothing was captured; the card needs another way to verify."
+            % (w["when"], stamp(w["created"]), stamp(w["expires"])))
+
+
+def say(card, text):
+    cmd = env("WV_SAY", os.path.join(HERE, "secretary")).split()
+    try:
+        r = subprocess.run(cmd + ["say", "--as", "router", "#%d" % card, text],
+                           capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
+# ---- commands --------------------------------------------------------------
+
+def check():
+    ws, t, dirty = load_watches(), now(), False
+    for w in ws:
+        if w["state"] == "live":
+            ok, fact = matches(w)
+            dirty = dirty or w.pop("gh_touched", False)
+            if ok:
+                w["evidence"], w["state"], dirty = evidence(w, fact), "fired", True
+            elif t >= w["expires"]:
+                w["state"], dirty = "expired", True
+            if dirty:
+                save_watches(ws)  # state first: a crash never captures twice
+        if w["state"] in ("fired", "expired") and not w.get("posted"):
+            if say(w["card"], fired_text(w) if w["state"] == "fired" else expired_text(w)):
+                w["posted"], w["posted_at"], dirty = True, t, True
+                save_watches(ws)
+    keep = [w for w in ws if not (w.get("posted") and t - w.get("posted_at", t) > KEEP_DAYS * 86400)]
+    if dirty or len(keep) != len(ws):
+        save_watches(keep)
+    return 0
+
+
+def usage():
+    print(__doc__.split("\n\n")[0] + "\n\n" + "\n".join(
+        l for l in __doc__.splitlines() if l.startswith("  watch-verify")))
+    return 2
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if a else 2
+    cmd = a[0]
+    if cmd == "check":
+        return check()
+    if cmd == "list":
+        for w in load_watches():
+            print("#%d %-7s %s until %s%s" % (w["card"], w["state"], w["when"], stamp(w["expires"]),
+                                             "" if w["state"] == "live" or w.get("posted") else " (comment not sent yet)"))
+        return 0
+    if cmd == "cancel" and len(a) == 2 and a[1].isdigit():
+        ws = load_watches()
+        keep = [w for w in ws if not (w["card"] == int(a[1]) and w["state"] == "live")]
+        save_watches(keep)
+        print("cancelled %d watch(es) for #%s" % (len(ws) - len(keep), a[1]))
+        return 0
+    if cmd == "add" and len(a) >= 2 and a[1].isdigit():
+        rest = a[2:]
+        try:
+            when = rest[rest.index("--when") + 1] if "--when" in rest else None
+            dur = parse_for(rest[rest.index("--for") + 1] if "--for" in rest else "24h")
+            when = parse_cond(when)
+            chk_cmd = parse_check(rest[rest.index("--check") + 1]) if "--check" in rest else None
+        except (ValueError, IndexError) as e:
+            print("watch-verify: %s" % e, file=sys.stderr)
+            return 2
+        t = now()
+        ws = load_watches()
+        if any(w["card"] == int(a[1]) and w["when"] == when and w["state"] == "live" for w in ws):
+            print("watch-verify: #%s already has a live watch for %s" % (a[1], when), file=sys.stderr)
+            return 1
+        nw = {"card": int(a[1]), "when": when, "created": t, "expires": t + dur, "state": "live"}
+        if chk_cmd:
+            nw["check"] = chk_cmd
+        ws.append(nw)
+        save_watches(ws)
+        print("watching #%s for %s until %s" % (a[1], when, stamp(t + dur)))
+        return 0
+    return usage()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

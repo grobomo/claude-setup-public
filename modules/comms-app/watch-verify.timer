@@ -1,0 +1,10 @@
+[Unit]
+Description=Evidence watches, every minute (#825)
+
+[Timer]
+# Cheap local reads only (/proc, one log tail): no gh calls.
+OnCalendar=*:*:00
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

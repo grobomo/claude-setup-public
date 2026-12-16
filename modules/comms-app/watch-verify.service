@@ -1,0 +1,10 @@
+[Unit]
+Description=Test the live evidence watches of cards in Verify (#825)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/claude-setup/tools/watch-verify check
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Nice=10
+# The screenshot runs the browser container: stay under the box's memory (#336)
+MemoryMax=700M
