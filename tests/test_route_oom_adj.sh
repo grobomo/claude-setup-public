@@ -7,7 +7,7 @@ SRC=${ROUTE_START:-$ROOT/tools/route-start}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
-mkdir -p "$T/bin" "$T/nochoom"
+mkdir -p "$T/bin" "$T/nochoom" "$T/home/claude-setup-public"
 cat > "$T/bin/gh" <<G
 #!/bin/bash
 case "\$1 \$2" in
@@ -38,12 +38,13 @@ for c in bash timeout cat echo; do ln -s "$(command -v $c)" "$T/nochoom/$c"; don
 ln -s "$T/bin/claude" "$T/nochoom/claude"
 printf 'REPO=o/r\nPUBLIC_REPO=o/p\n' > "$T/board.env"
 echo '{"state":"OPEN","title":"t","body":"b","labels":[{"name":"worker-ok"}],"comments":[]}' > "$T/issue.json"
-export GH=$T/bin/gh BOARD_CONFIG=$T/board.env BOARD_CMD="" \
+# the run script does `cd ~/claude-setup-public`: CI has no such dir
+export HOME=$T/home GH=$T/bin/gh BOARD_CONFIG=$T/board.env BOARD_CMD="" \
   ROUTE_OUT=$T/ro ROUTE_OWNER=owner STATE_DIR=$T/st \
   SECRETARY_DB=$T/none.db ROUTE_SCOPE="" AS_WORKER=$T/aw
 unset ROUTE_OOM_ADJ ROUTE_PROMPT_ONLY
 go() { rm -f "$T/choom.log" "$T/claude.log"
-  out=$(env "$@" "$PY" -I "$SRC" claude2 7 2>&1); rc=$?
+  out=$(env "$@" "$PY" -I "$SRC" claude2 7 2>&1)
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     [ -s "$T/claude.log" ] && break; sleep 0.2; done; }
 PY=$(command -v python3)
