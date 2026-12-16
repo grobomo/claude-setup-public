@@ -348,6 +348,7 @@ jobs:
       - run: if command -v apt-get >/dev/null; then apt-get -qq update && apt-get -qq install -y openssh-client python3 >/dev/null; fi
       - run: sh modules/claude/claude-user/tests/test_create_claude_user.sh
       - run: sh modules/claude/claude-user/tests/test_copy_claude_files_to_user.sh
+      - run: sh modules/claude/claude-user/tests/test_remove_admin_claude_copies.sh
       - run: sh modules/claude/claude-user/tests/test_switch_claude_user.sh
       - run: sh modules/claude/claude-user/tests/test_prepare_claude_first_run.sh
       - run: sh modules/claude/second-claude-user/tests/test_login_github_with_token.sh

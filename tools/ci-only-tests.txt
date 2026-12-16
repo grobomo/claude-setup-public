@@ -3,4 +3,4 @@
 # tests/test_no_orphan_tests.sh reads this list.
 modules/hardening/ssh/tests/test_enable_ssh_key_only_login.sh	needs root in a throwaway container (changes sshd)
 modules/system/maintenance/tests/test_setup_log_rotation.sh	needs real root + logrotate in a container (CI line is in the PR body)
-modules/claude/claude-user/tests/test_remove_admin_claude_copies.sh	needs root + accounts in a throwaway container (CI line is in the PR body, #807)
+modules/claude/claude-user/tests/test_remove_admin_claude_copies.sh	needs root + accounts in a throwaway container (#807)
