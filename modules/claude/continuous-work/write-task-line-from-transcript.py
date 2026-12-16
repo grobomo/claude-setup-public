@@ -94,6 +94,9 @@ def write(line, runner=subprocess.run):
     """#626 R1: set the line only if its card may be Now, through
     tools/doing. Returns the result text."""
     n = number(line)
+    who = gate.owner(n)
+    if who:
+        return f"#{n} is {who}'s card; kept"
     col = gate.card_column(n)
     if col is not None and col not in gate.PULLABLE:
         return f"#{n} is not Now or Queued ({col or 'not listed'}); kept"

@@ -20,11 +20,17 @@
 # #487: -h/--help prints this header; any other
 # argument starting with "-" is an error (exit 2).
 # Neither writes the status or calls the board.
+# #626: a card another agent's fresh task line leads with
+# is theirs: refused (exit 1, line unchanged); --take
+# (first argument) overrides.
 case ${1-} in
   -h|--help) sed -n '2,/^[^#]/p' "$0" | sed '$d;s/^# \{0,1\}//'
              exit 0 ;;
+  --take) ;;
   -*) echo "doing: unknown option: $1" >&2; exit 2 ;;
 esac
+TAKE=
+[ "${1-}" = --take ] && { TAKE=1; shift; }
 D=$(cd "$(dirname "$0")/.." && pwd)
 M=modules/claude/continuous-work
 [ $# -gt 0 ] || { echo "usage: doing \"#N phrase\"" >&2; exit 2; }
@@ -50,6 +56,10 @@ case $T in "#"[0-9]*)
     esac
   fi ;;
 esac
+case $T in "#"[0-9]*) if [ -z "$TAKE" ]; then
+  W=$(python3 -I "$D/$M/record-claude-status.py" --owner "$N" 2>/dev/null)
+  [ -z "$W" ] || { echo "doing: #$N is $W's card; use --take" >&2; exit 1; }
+fi ;; esac
 python3 -I "$D/$M/record-claude-status.py" --task "$T" || exit
 [ -n "$B" ] || exit 0
 "$B" sync-now >/dev/null 2>&1 ||

@@ -36,6 +36,8 @@ MSG = ('#571: no task line. Set a card first: tools/doing "#N phrase" '
        '(a phrase with no #N opens or reuses its card).')
 OFF_NOW = ('#626: your task card #{n} is not in Now (board: {col}). '
            'Run tools/doing "#N phrase" on a Now card.')
+TAKEN = ('#626: card #{n} is {who}\'s (their task line leads with '
+         'it). Run tools/doing on your own Now card.')
 # #626: the wake timer rewrites the snapshot every 15 min (full list)
 # and tools/board on every move; 20 min = one missed refresh allowed.
 SNAP_MAX_S = 1200
@@ -101,12 +103,20 @@ def card_column(n, now=None):
     return m.group(2) if m else ""
 
 
+def owner(n, now=None):
+    """#626: the other agent whose fresh task line leads with #n."""
+    return load("record-claude-status.py").owner(n, now)
+
+
 def off_now(task):
     """#626: deny text when the task card is known not to be in Now
     or Queued, else None (no #N, hand-off, unknown board: allow)."""
     m = re.match(r"#(\d+)", task)
     if not m or task.endswith(HAND_TAIL):
         return None
+    who = owner(m.group(1))
+    if who:
+        return TAKEN.format(n=m.group(1), who=who)
     col = card_column(m.group(1))
     if col is None or col in PULLABLE:
         return None

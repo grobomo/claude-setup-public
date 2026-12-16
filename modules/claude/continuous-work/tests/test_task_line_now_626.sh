@@ -95,5 +95,26 @@ setline "#7 Shipping"; out=$(bm move 8 Queued)
 setline "#7 Shipping"; out=$(bm move 7 Queued)
 [ -z "$(task)" ] && ok "R4 move own card: line cleared" || bad "R4c task=$(task) $out"
 
+echo "== R5 another agent's card is not mine"
+now=$(date +%s)
+printf '{"name":"w5","time":%s}' "$now" > "$T/st/status/w5.json"
+printf '{"time":%s,"task":"#665 Worker job"}' "$now" > "$T/st/status/w5.task"
+printf '{"name":"mgr","time":%s}' "$now" > "$T/st/status/mgr.json"
+snap "#665 [Now] a" "#77 [Now] b"
+setline "#665 Taken"; [ "$(gate Edit '{}')" = 2 ] && grep -q "w5" "$T/err" && ok "R5 gate denies a card w5 holds: $(cat "$T/err")" || bad "R5a"
+setline "#77 Mine"; [ "$(gate Edit '{}')" = 0 ] && ok "R5 own free card passes" || bad "R5b"
+setline "#77 Old work"; writer "#665 Grabbing"
+[ "$(task)" = "#77 Old work" ] && case $out in *"w5's card"*) true ;; *) false ;; esac && ok "R5 writer refuses: $out" || bad "R5c $(task) $out"
+out=$("$R/tools/doing" "#665 Grabbing" 2>&1); rc=$?
+[ "$rc" = 1 ] && [ "$(task)" = "#77 Old work" ] && ok "R5 doing refuses: $out" || bad "R5d rc=$rc $(task)"
+out=$("$R/tools/doing" --take "#665 Grabbing" 2>&1)
+[ "$(task)" = "#665 Grabbing" ] && ok "R5 doing --take works" || bad "R5e $(task) $out"
+# the worker's own line still passes (its view: me = w5)
+setline "#77 Mine"
+printf '{"time":%s,"task":"#665 Worker job"}' "$now" > "$T/st/status/w5.task"
+[ "$(CLAUDE_STATUS_NAME=w5 python3 -I "$D/record-claude-status.py" --owner 665)" = "" ] && ok "R5 own line is not foreign" || bad "R5f"
+printf '{"name":"w5","time":%s}' "$((now - 1800))" > "$T/st/status/w5.json"
+[ "$(python3 -I "$D/record-claude-status.py" --owner 665)" = "" ] && ok "R5 stale holder ignored" || bad "R5g"
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
