@@ -33,7 +33,11 @@
 #    default 600, held by no process: scan /proc/*/fd) is removed
 #    and logged. A young or held lock skips the run quietly; the
 #    3rd skip in a row alarms.
-# Env (tests override): LIVE STALE_LOCK_AGE REMOTE STATE_DIR UNIT_DIR SYSTEMCTL
+#  7b #888: a merge that changes a file setup-worker-account copies
+#    to workers (its --list-sources) re-runs it for every worker
+#    (the list: check-worker-setup-drift.sh --list). One log line per
+#    worker; a failure warns, never rolls back.
+# Env (tests override): SWA_CMD WORKERS_CMD LIVE STALE_LOCK_AGE REMOTE STATE_DIR UNIT_DIR SYSTEMCTL
 #   HEALTH_CMD ALARM_CMD CARD_CMD NOTE_CMD CARD_REPO BOARD_ENV
 # CARD_REPO defaults to REPO= in BOARD_ENV (the board's config), so
 # the timer opens gsu cards without extra unit settings (#469)
@@ -277,6 +281,30 @@ for n in $svcs; do
 done
 [ -z "$HEALTH_CMD" ] || bash -c "$HEALTH_CMD" >>"$LOG" 2>&1 \
   || rollback "health check failed"
+# ---- 7b worker bin copies follow their source (#888) ----
+sync_workers() {
+  local swa=${SWA_CMD:-$LIVE/tools/setup-worker-account}
+  local SYNC_T=${SYNC_TIMEOUT:-300}
+  local wl=${WORKERS_CMD:-$LIVE/modules/monitoring/health-checks/checks/check-worker-setup-drift.sh --list}
+  local srcs f host user login rc hit=
+  srcs=$("$swa" --list-sources 2>/dev/null) || { log "worker sync: no source list"; return 0; }
+  for f in $files; do echo "$srcs" | grep -qx "$f" && hit="$hit $f"; done
+  [ -n "$hit" ] || return 0
+  # shellcheck disable=SC2086  # WORKERS_CMD is a command plus args
+  $wl </dev/null 2>/dev/null | while read -r host user login; do
+    [ -n "${user:-}" ] || continue
+    if [ "$host" = local ]; then
+      timeout "$SYNC_T" "$swa" "$user" </dev/null >/dev/null 2>&1; rc=$?
+    else
+      RUN="$LIVE/tools/login-remote-worker --run ${login:-$host} $user" SKIP_RULES=1 \
+        timeout "$SYNC_T" "$swa" "$user" </dev/null >/dev/null 2>&1; rc=$?
+    fi
+    if [ $rc = 0 ]; then log "worker sync: $user@$host ok (changed:$hit)"
+    elif [ $rc = 124 ]; then log "WARN worker sync: $user@$host timed out after ${SYNC_T}s"
+    else log "WARN worker sync: $user@$host failed (exit $rc)"; fi
+  done
+}
+sync_workers || true
 echo "$new" >"$LAST"
 log "deployed $last -> $new"
 echo "deploy-main: $last -> $new"

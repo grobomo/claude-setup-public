@@ -97,5 +97,7 @@ python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));del d["attribu
 t "M7 no attribution.pr -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
 "$S" claude3 >/dev/null 2>&1
 t "re-run restores attribution.pr" '"$S" --check claude3 >/dev/null 2>&1'
+# #888: --list-sources prints the repo files it copies, no board.env needed
+t "list-sources: the 3 repo files" '[ "$(BOARD_ENV=/nonexistent "$S" --list-sources | wc -l)" = 3 ] && BOARD_ENV=/nonexistent "$S" --list-sources | grep -qx modules/claude/continuous-work/record-claude-status.py'
 echo "setup_worker_account: $pass passed, $failn failed"
 [ $failn = 0 ]

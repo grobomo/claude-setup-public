@@ -238,4 +238,32 @@ run; run
 chk "3rd skipped run: alarm" '[ $RC = 1 ] && [ $(grep -c "^ALARM.*index.lock" $W/log) = 1 ]'
 rm -f "$(LK)"; run
 chk "lock gone: deploys, skip counter reset" '[ "$(head_of)" = "$(G rev-parse HEAD)" ] && [ ! -e $W/state/deploy-lock-skips.txt ]'
+# ---- #888: worker bin copies re-sync when their source changes ----
+# fake setup-worker-account: --list-sources prints one file; a run
+# logs "SWA user RUN= SKIP_RULES=" (exit 1 for user "bad")
+wk() {
+  cat >"$W/swa" <<'EOS'
+#!/bin/bash
+[ "$1" = --list-sources ] && { echo src/rec.py; exit 0; }
+echo "SWA $1 RUN=${RUN:-} SKIP=${SKIP_RULES:-}" >>"$W/log"
+[ "$1" = slow ] && sleep 30
+[ "$1" != bad ]
+EOS
+  printf '#!/bin/bash\necho "local c2 local"\necho "bad2 bad vps-x"\necho "vps9-ctl c9 vps9"\n' >"$W/wl"
+  chmod +x "$W/swa" "$W/wl"
+  export SWA_CMD=$W/swa WORKERS_CMD=$W/wl
+  mkdir -p "$W/dev/src"; echo 1 >"$W/dev/src/rec.py"; push seed
+  git -C "$W/live" pull -q origin main
+}
+mk; wk; echo 2 >"$W/dev/src/rec.py"; push change; run
+chk "source changed: every worker re-synced" '[ $RC = 0 ] && [ $(grep -c "^SWA" $W/log) = 3 ] && grep -q "^SWA c2 RUN= SKIP=$" $W/log && grep -q "^SWA c9 RUN=.*login-remote-worker --run vps9 c9 SKIP=1" $W/log'
+chk "one log line per worker, failure only warns" '[ $(grep -c "worker sync:" $W/state/deploy-main.log) = 3 ] && grep -q "WARN worker sync: bad@bad2 failed (exit 1)" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+chk "failed sync does not block the deploy" '[ "$(head_of)" = "$(G rev-parse HEAD)" ]'
+mk; wk; echo 2 >"$W/dev/a.sh"; push other; run
+chk "unrelated change: no worker re-synced" '[ $RC = 0 ] && ! grep -q "^SWA" $W/log && ! grep -q "worker sync" $W/state/deploy-main.log'
+# a hung setup run is cut off by SYNC_TIMEOUT (#888)
+mk; wk; printf '#!/bin/bash\necho "local slow local"\n' >"$W/wl"; echo 3 >"$W/dev/src/rec.py"; push hang
+SYNC_TIMEOUT=1 run
+chk "hung sync: deploy finishes, timeout logged" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && grep -q "WARN worker sync: slow@local timed out after 1s" $W/state/deploy-main.log'
+unset SWA_CMD WORKERS_CMD
 echo "passed $P, failed $F"; [ $F = 0 ]
