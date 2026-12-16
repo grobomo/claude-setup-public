@@ -134,5 +134,12 @@ check "A8 adopt fails: logged, run goes on (rc 0)" '[ $rc = 0 ] && echo "$out" |
 arun
 check "A9 retried next tick after a failure" '[ "$(adopted)" = "20 " ]'
 cp "$T/issues.orig" "$T/issues.json"; cp "$T/cards.orig" "$T/cards.json"
+# #842: the board read accepts a copy up to TICK_CARDS_TTL old
+printf '#!/bin/sh\necho "$BOARD_CARDS_TTL" >"%s/ttl"\ncat "%s/cards.json"\n' "$T" "$T" >"$T/cards2"
+chmod +x "$T/cards2"
+CARDS_CMD=$T/cards2 run --dry-run
+check "A10 cards read sets BOARD_CARDS_TTL 120 (#842)" '[ "$(cat "$T/ttl")" = 120 ]'
+TICK_CARDS_TTL=45 CARDS_CMD=$T/cards2 run --dry-run
+check "A11 TICK_CARDS_TTL overrides (#842)" '[ "$(cat "$T/ttl")" = 45 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

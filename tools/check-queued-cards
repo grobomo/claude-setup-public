@@ -19,7 +19,7 @@ Cards with the label `blocked` or `parked` are not alerted. Neither is
 a parent card with an open sub-card (an OPEN card titled "(part of #N)";
 the router skips it too, #655): no worker takes it by design (#675).
 Exit: 0 done, 1 could not read board or PRs, 2 usage or no repo.
-Env: REPO (default PUBLIC_REPO= in board.env), GH (gh), BOARD,
+Env: TICK_CARDS_TTL (120 s: age of the shared board copy it accepts, #842), REPO (default PUBLIC_REPO= in board.env), GH (gh), BOARD,
 SECRETARY, CARDS_CMD (prints board cards-json), STATE_DIR,
 QUEUE_ALERT_HOURS, NOW (epoch, tests).
 """
@@ -128,6 +128,9 @@ class Check:
         os.replace(self.path + ".tmp", self.path)
 
     def run(self):
+        # #842: reuse the board copy dispatch-queued-cards saved this tick
+        # (a board write in between makes it stale, so it is re-read then)
+        os.environ.setdefault("BOARD_CARDS_TTL", os.environ.get("TICK_CARDS_TTL", "120"))
         rc, out = call(self.cards_cmd)
         try:
             cards = json.loads(out) if rc == 0 else None

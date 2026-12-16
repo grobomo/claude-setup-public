@@ -29,6 +29,7 @@ One run (the wake timer calls it before the router):
 Env (tests and config): STATE_DIR, PROJECT_DIR, CARDS_CMD (prints
 [{number,status,prio,pin,state,labels}]), GH_BIN, REPO,
 DISPATCH_CMD (default triage-issue-with-l1 dispatch),
+TICK_CARDS_TTL (120 s: age of the shared board copy it accepts, #842),
 DISPATCH_PER_RUN, DISPATCH_CALL_TIMEOUT (240 s), L1_DISPATCH,
 ADOPT_CMD (default tools/board adopt).
 """
@@ -148,6 +149,8 @@ def main(argv):
     if not rp:
         print("dispatch: set REPO=OWNER/REPO", file=sys.stderr)
         return 2
+    # #842: share the board copy with check-queued-cards, later this tick
+    os.environ.setdefault("BOARD_CARDS_TTL", os.environ.get("TICK_CARDS_TTL", "120"))
     cmd = os.environ.get("CARDS_CMD") or os.path.join(PROJ, "tools/board") + " cards-json"
     try:
         cards = json.loads(subprocess.run(

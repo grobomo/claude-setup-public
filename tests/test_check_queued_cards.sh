@@ -137,5 +137,13 @@ reset; go extra; t "usage: exit 2" '[ $rc = 2 ]'
 reset; REPO='bad repo' BOARD_CONFIG=/nonexistent go
 t "bad repo: exit 2" '[ $rc = 2 ]'
 
+# #842: the board read accepts a copy up to TICK_CARDS_TTL old
+printf '#!/bin/sh\necho "$BOARD_CARDS_TTL" >"%s/ttl"\ncat "%s/cards.json"\n' "$T" "$T" >"$T/bin/cards2"
+chmod +x "$T/bin/cards2"
+reset; CARDS_CMD=$T/bin/cards2 go
+t "#842 cards read sets BOARD_CARDS_TTL 120" '[ "$(cat "$T/ttl")" = 120 ]'
+reset; TICK_CARDS_TTL=45 CARDS_CMD=$T/bin/cards2 go
+t "#842 TICK_CARDS_TTL overrides" '[ "$(cat "$T/ttl")" = 45 ]'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
