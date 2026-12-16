@@ -92,6 +92,9 @@ out=$(bc $'Report:\n```\nAsks: 415; repeats: 207\nclaude2  busy\na -> b\n```')
 check "L5 bare fence: report/table/diagram pass (#440)" '[ -z "$out" ]'
 out=$(bc $'Run:\n```\ncd ~/x\ngit pull\n```')
 check "L6 bare fence: real commands refused (#440)" '[ "$out" = "cd ~/x|git pull" ]'
+# #785: builtins count without PATH (no /usr/bin/type on CI)
+out=$(python3 -I -c 'import sys, shutil; sys.path.insert(0,sys.argv[1]); shutil.which=lambda w: None; import ask_rules as r; print("|".join(r.bad_commands("x\n```\ntype foo\n```")))' "$ROOT/modules/comms-app")
+check "L7 bare fence: type refused, PATH or not (#785)" '[ "$out" = "type foo" ]'
 # #428: readers know the manager tag "[L4 claude]"
 rx() { python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import ask_rules as r; print(r.is_claude(sys.argv[2]))' "$ROOT/modules/comms-app" "$1"; }
 out=$(rx "[L4 claude] manager note")
