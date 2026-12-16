@@ -1,0 +1,10 @@
+[Unit]
+Description=Type labels for new issues, hourly (#780)
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

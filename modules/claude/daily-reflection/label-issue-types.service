@@ -1,0 +1,14 @@
+[Unit]
+Description=Type labels for new issues, hourly (claude-setup #780)
+
+[Service]
+Type=oneshot
+# REFLECTION_REPO=OWNER/NAME (written by the installer):
+EnvironmentFile=%h/.config/claude-setup/daily-reflection.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=M=%h/claude-setup/modules/claude/daily-reflection
+# The script applies the same default memory limit (SCOPE_CMD)
+# as the reflection run; add-only, never removes a label.
+ExecStart=/usr/bin/python3 -I ${M}/label-issue-types.py ${REFLECTION_REPO} --max 50
+Nice=10
+TimeoutStartSec=15min
