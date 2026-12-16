@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Fail if a CI workflow pulls an image from Docker Hub (#866).
+
+Anonymous Docker Hub pulls from GitHub runners failed on 2026-12-16
+("authentication required", 429), so every image must name a
+registry host (decision 0089): quay.io/almalinuxorg/..., or
+public.ecr.aws/docker/library/... for Docker official images.
+
+A reference is "Docker Hub" when its first path part has no "." or
+":" and is not "localhost" (docker.io is implied), or when it names
+docker.io / index.docker.io / registry-1.docker.io outright.
+
+Where images are looked for, per line (continuations joined):
+- `container: X`, `image: X`, `image: ["X", "Y"]`, `- X` items of
+  an `image:` list, `uses: docker://X`
+- `docker|podman run|pull|create ... X` (first non-option word)
+Values with `${{` are skipped: the matrix values are checked where
+they are defined.
+
+Usage: check-workflow-images [FILE|DIR ...]
+Default: .github/workflows of this repo.
+Prints `FILE:LINE: IMAGE` per finding.
+Exit 0 clean, 1 findings, 2 usage error.
+"""
+import os, re, shlex, sys
+
+HUB_HOSTS = {"docker.io", "index.docker.io", "registry-1.docker.io"}
+# docker/podman options that take a value (next word is not the image).
+VALUE_OPTS = {
+    "-v", "--volume", "-w", "--workdir", "-e", "--env", "--env-file",
+    "--name", "--entrypoint", "-u", "--user", "--network", "--net",
+    "--mount", "-p", "--publish", "-h", "--hostname", "--platform",
+    "-l", "--label", "--cap-add", "--cap-drop", "--security-opt",
+    "--tmpfs", "--device", "--memory", "-m", "--cpus", "--add-host",
+    "--pull", "--userns", "--ulimit", "--shm-size", "--log-driver",
+    "--cgroupns", "--pid", "--ipc", "--uts", "--restart", "--label-file",
+}
+KEY_RE = re.compile(r"^\s*(?:-\s+)?(container|image)\s*:\s*(.*)$")
+USES_RE = re.compile(r"^\s*(?:-\s+)?uses\s*:\s*['\"]?docker://([^\s'\"#]+)")
+RUN_RE = re.compile(r"\b(?:docker|podman)\s+(?:run|pull|create)\b(.*)")
+EXPR_RE = re.compile(r"\$\{\{.*?\}\}")
+ITEM_RE = re.compile(r"^\s*-\s+['\"]?([^\s'\"#\[\]{},]+)['\"]?\s*(?:#.*)?$")
+
+
+def is_hub(ref):
+    """True if ref (no ${{ }}) would be pulled from Docker Hub."""
+    ref = ref.strip().strip("'\"")
+    if not ref or "${" in ref or "$" in ref:
+        return False
+    first = ref.split("/", 1)[0]
+    if "/" in ref and first in HUB_HOSTS:
+        return True
+    if "/" in ref and ("." in first or ":" in first or first == "localhost"):
+        return False
+    return True
+
+
+def values(rest):
+    """Image values after `container:` / `image:`."""
+    rest = re.sub(r"\s+#.*$", "", rest).strip()
+    if not rest or rest.startswith("${{") or rest in ("|", ">"):
+        return []
+    if rest.startswith("["):
+        return [v.strip().strip("'\"") for v in rest.strip("[]").split(",")
+                if v.strip()]
+    return [rest.strip("'\"")]
+
+
+def run_image(args):
+    """First non-option word after docker run/pull/create."""
+    args = EXPR_RE.sub("$EXPR", args)  # one word, skipped by is_hub
+    try:
+        words = shlex.split(args, comments=True)
+    except ValueError:
+        words = args.split()
+    skip = False
+    for w in words:
+        if skip:
+            skip = False
+            continue
+        if w.startswith("-"):
+            if w in VALUE_OPTS:
+                skip = True
+            continue
+        if w in ("&&", "||", ";", "|"):
+            return None
+        return w
+    return None
+
+
+def logical_lines(text):
+    """(lineno, line) with trailing-backslash continuations joined."""
+    buf, start = "", None
+    for n, line in enumerate(text.splitlines(), 1):
+        if start is None:
+            start = n
+        if line.rstrip().endswith("\\"):
+            buf += line.rstrip()[:-1] + " "
+            continue
+        yield start, buf + line
+        buf, start = "", None
+    if buf:
+        yield start, buf
+
+
+def check_file(path):
+    found = []
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    in_list = None  # indent of an `image:` / `container:` key with a block list
+    for n, line in logical_lines(text):
+        refs = []
+        if in_list is not None:
+            m = ITEM_RE.match(line)
+            indent = len(line) - len(line.lstrip())
+            if m and indent >= in_list:
+                refs.append(m.group(1))
+            elif line.strip():
+                in_list = None
+        m = KEY_RE.match(line)
+        if m:
+            vals = values(m.group(2))
+            refs += vals
+            if not vals and not m.group(2).strip():
+                in_list = len(line) - len(line.lstrip())
+        m = USES_RE.match(line)
+        if m:
+            refs.append(m.group(1))
+        m = RUN_RE.search(line)
+        if m:
+            img = run_image(m.group(1))
+            if img:
+                refs.append(img)
+        for r in refs:
+            if is_hub(r):
+                found.append((path, n, r))
+    return found
+
+
+def targets(args):
+    if not args:
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        args = [os.path.join(os.path.normpath(root), ".github", "workflows")]
+    out = []
+    for a in args:
+        if os.path.isdir(a):
+            out += sorted(os.path.join(a, f) for f in os.listdir(a)
+                          if f.endswith((".yml", ".yaml")))
+        elif os.path.isfile(a):
+            out.append(a)
+        else:
+            print(f"check-workflow-images: no such file: {a}", file=sys.stderr)
+            sys.exit(2)
+    return out
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv):
+        print(__doc__)
+        return 0
+    found = []
+    for p in targets(argv):
+        found += check_file(p)
+    for p, n, r in found:
+        print(f"{p}:{n}: {r}")
+    if found:
+        print(f"FAIL: {len(found)} Docker Hub image(s); use a registry "
+              "host (wiki/decisions/0089)", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

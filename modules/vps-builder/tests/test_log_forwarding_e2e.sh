@@ -11,7 +11,7 @@
 command -v docker >/dev/null || { echo "needs docker"; exit 2; }
 [ -n "$CI" ] || { echo "CI only (starts privileged containers)"; exit 2; }
 SRC=$(cd "$(dirname "$0")/.." && pwd)
-IMG=almalinux/10-init@sha256:23e971919940bec58a6bd560691f1368ce103ecfb4776386acd5af0c3ad2a549
+IMG=quay.io/almalinuxorg/10-init@sha256:23e971919940bec58a6bd560691f1368ce103ecfb4776386acd5af0c3ad2a549
 D=example.org; NET=logtest
 T=$(mktemp -d)
 # MUT=anon: mutation check. The receiver accepts any client, so
