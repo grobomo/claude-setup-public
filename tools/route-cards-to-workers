@@ -23,6 +23,10 @@ exits quietly, flock):
      #333: "FLAG USER: ..." (only the user can answer) -> the
      same, but card to Waiting on user; "DONE ALREADY: ..."
      -> the same, but a note and the card is not moved.
+   - worker gone + last message "You've hit your ... limit" (#676)
+     -> not counted: a fix run is given back (fix count -1), a card
+     run is no failure (Queued). The worker gets no start until the
+     reset time in the message (STATE_DIR/LIMIT-ONE/NAME, epoch).
    - worker process gone + a PR for the card -> state "review"
    - worker process gone + its PR merged since the route started
      (self-merge, #286) -> note, row freed, not a failure (#331)
@@ -220,6 +224,7 @@ import subprocess
 import sys
 import time
 import traceback
+import zoneinfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules", "comms-app"))
@@ -417,9 +422,55 @@ def stop_file():
     return os.path.join(env("STATE_DIR", STATE), "STOP-ALL")
 
 
+LIMIT_RX = re.compile(r"hit your (?:weekly |5-hour |usage |session )?limit", re.I)
+LIMIT_RESET_RX = re.compile(r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d\d))?\s*([ap]m)"
+                            r"(?:\s*\(([A-Za-z_/]+)\))?", re.I)
+LIMIT_DEFAULT_S = 3600  # reset time not readable: pause this long
+LIMIT_MAX_S = 8 * 86400
+
+
+def limit_reset(msg, now):
+    """#676: epoch when the usage limit named in msg ends, or None if msg
+    is not a limit message. "...hit your weekly limit - resets 7pm
+    (America/Chicago)": the next 7pm in that zone (zone missing or
+    unknown: local time). No readable time: now + LIMIT_DEFAULT_S."""
+    if not msg or not LIMIT_RX.search(msg):
+        return None
+    m = LIMIT_RESET_RX.search(msg)
+    if m:
+        hh, mm, ap, zone = int(m.group(1)) % 12, int(m.group(2) or 0), m.group(3).lower(), m.group(4)
+        hh += 12 if ap == "pm" else 0
+        try:
+            tz = zoneinfo.ZoneInfo(zone) if zone else None
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
+            tz = None
+        if mm < 60:
+            t = datetime.datetime.fromtimestamp(now, tz).replace(hour=hh, minute=mm, second=0,
+                                                                  microsecond=0)
+            if t.timestamp() <= now:
+                t += datetime.timedelta(days=1)
+            return int(min(t.timestamp(), now + LIMIT_MAX_S))
+    return int(now + LIMIT_DEFAULT_S)
+
+
+def limit_file(w):
+    return os.path.join(env("STATE_DIR", STATE), "LIMIT-ONE", w)
+
+
+def worker_limited(w, now=None):
+    """#676: worker w's own usage limit is not over yet (LIMIT-ONE/W holds
+    the reset epoch; an old or unreadable file counts as over)."""
+    try:
+        with open(limit_file(w)) as f:
+            return int(f.read().strip()) > (now or time.time())
+    except (OSError, ValueError):
+        return False
+
+
 def worker_stopped(w):
-    """#330: STOP-ONE/W exists: start nothing for worker W."""
-    return os.path.exists(os.path.join(env("STATE_DIR", STATE), "STOP-ONE", w))
+    """#330: STOP-ONE/W exists: start nothing for worker W. #676: also
+    while its own usage limit lasts."""
+    return os.path.exists(os.path.join(env("STATE_DIR", STATE), "STOP-ONE", w)) or worker_limited(w)
 
 
 def p0_dir():
@@ -1301,6 +1352,10 @@ class Router:
                         self.act("move", card, where)
                     self.free(card, worker)
                     continue
+                reset = limit_reset(last_message(card), now)
+                if reset:  # #676: the usage limit killed the run, not the card
+                    self.limit_hit(card, worker, pr, reset)
+                    continue
                 open_prs = self.prs(worker, card, since=started)
                 if open_prs is None:
                     continue
@@ -1564,6 +1619,34 @@ class Router:
                        " WHERE card=?", (now, pid, st, card))
         self.act("now", card, worker)
         self.act("status", card, worker)
+
+    def limit_hit(self, card, worker, pr, reset):
+        """#676: a run ended with "You've hit your ... limit". Pause the
+        worker until reset (LIMIT-ONE/W). A fix run is given back (n-1,
+        or one rebase), a card run is no failure: the card stays as is."""
+        print(f"#{card} {worker}: usage limit hit, no start before"
+              f" {time.strftime('%F %T', time.localtime(reset))}; run not counted")
+        if self.dry:
+            return
+        os.makedirs(os.path.dirname(limit_file(worker)), exist_ok=True)
+        with open(limit_file(worker), "w") as f:
+            f.write(str(reset))
+        journal(f"limit: #{card} {worker} hit its usage limit, paused until {reset}")
+        if pr:  # fix run: back to its review row; hand the run back
+            n, = self.c.execute("SELECT n FROM fixes WHERE pr=?", (pr,)).fetchone() or (0,)
+            rb = (self.c.execute("SELECT n FROM rebases WHERE pr=?", (pr,)).fetchone() or [0])[0]
+            if n == MAX_FIXES and rb:  # it was a rebase run (n did not grow)
+                self.c.execute("UPDATE rebases SET n=n-1 WHERE pr=?", (pr,))
+            else:
+                self.c.execute("UPDATE fixes SET n=max(n-1,0) WHERE pr=?", (pr,))
+            # last=0: no FIX_GAP wait, and a newer review is a new ask again
+            self.c.execute("UPDATE fixes SET last=0 WHERE pr=?", (pr,))
+            self.c.execute("UPDATE routes SET state='review' WHERE card=?", (card,))
+        else:
+            self.act("note", card, f"{worker} hit its usage limit; card back to Queued,"
+                                   " not counted as a failure")
+            self.act("move", card, "Queued")
+            self.free(card, worker)
 
     def is_p0(self, x):
         """#547: card x is the P0 card or one of its p0-of-N cards."""

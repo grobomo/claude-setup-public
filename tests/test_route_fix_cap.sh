@@ -95,6 +95,24 @@ setup "$W,\"p0-of-9\"" 2; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr "ci: t
 chk "C10 P0 red CI at cap -> no run (only conflicts bypass)" '[[ $LOG != *start* ]]'
 rm -f "$P0"
 
+# 6 (#676): a fix run killed by the usage limit is not counted
+lim() { # MSG: the fix run ends; its last message is MSG
+  rm -rf "$T/proc"/*; : >"$T/log"; rm -rf "$STATE_DIR/LIMIT-ONE"
+  printf '{"result":"%s"}' "$1" >"$T/out/5.out"; r; }
+setup "$W" 0; pr "ci: tests"; r; : >"$T/log"
+lim "You've hit your weekly limit - resets 7pm (America/Chicago)"
+chk "L1 limit-hit fix run: fix count back to 0" '[[ $(fx) == "0:0 rb=" ]]'
+chk "L2 worker paused: LIMIT-ONE holds a future epoch" '[ "$(cat "$STATE_DIR/LIMIT-ONE/claude2")" -gt "$NOW" ]'
+r
+chk "L3 next tick: no start while limited" '[[ $LOG != *start* ]]'
+echo $((NOW - 5)) >"$STATE_DIR/LIMIT-ONE/claude2"; r
+chk "L4 after the reset time: fix run starts, n=1" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "1:0 rb=" ]]'
+setup "$W" 0; pr "ci: tests"; r; lim "all done, PR pushed"
+chk "L5 normal end: fix count stays 1, no pause" '[[ $(fx) == "1:0 rb=" && ! -e $STATE_DIR/LIMIT-ONE/claude2 ]]'
+setup "$W" 1; pr "ci: tests"; r; lim "You have hit your weekly limit"
+chk "L6 no reset time: paused ~1h, n given back" '[[ $(fx) == "1:0 rb=" ]] && [ "$(cat "$STATE_DIR/LIMIT-ONE/claude2")" -gt "$((NOW + 3000))" ]'
+rm -rf "$T/out/5.out" "$STATE_DIR/LIMIT-ONE"
+
 # 5: merge-sweep wording
 mkdir -p "$T/sweep"
 sh_ gh 'echo "[{\"number\":12,\"headRefName\":\"claude2/5-x\",\"headRefOid\":\"abc\",\"isDraft\":false,\"mergeable\":\"CONFLICTING\",\"mergeStateStatus\":\"DIRTY\",\"statusCheckRollup\":[]}]"'
