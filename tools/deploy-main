@@ -29,7 +29,11 @@
 #  3c #703: a commit subject of the root files that names #N: the
 #    note goes on card N, no "Needs gsu plan" twin; it asks for
 #    a "Covers: #N" line in the gsu plan (watch-gsu-runs.py)
-# Env (tests override): LIVE REMOTE STATE_DIR UNIT_DIR SYSTEMCTL
+#  2b #862: a stale .git/index.lock (older than STALE_LOCK_AGE s,
+#    default 600, held by no process: scan /proc/*/fd) is removed
+#    and logged. A young or held lock skips the run quietly; the
+#    3rd skip in a row alarms.
+# Env (tests override): LIVE STALE_LOCK_AGE REMOTE STATE_DIR UNIT_DIR SYSTEMCTL
 #   HEALTH_CMD ALARM_CMD CARD_CMD NOTE_CMD CARD_REPO BOARD_ENV
 # CARD_REPO defaults to REPO= in BOARD_ENV (the board's config), so
 # the timer opens gsu cards without extra unit settings (#469)
@@ -51,6 +55,8 @@ LOG=$STATE_DIR/deploy-main.log
 REJECTED=$STATE_DIR/deploy-rejected.txt
 LAST=$STATE_DIR/deploy-last-commit.txt
 CARDED=$STATE_DIR/deploy-carded-sets.txt
+LOCKSKIPS=$STATE_DIR/deploy-lock-skips.txt
+STALE_LOCK_AGE=${STALE_LOCK_AGE:-600}
 # Paths that root installs or runs: never applied by this tool.
 ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|modules/network/|modules/claude/claude-user/|modules/vps-builder/|.*sudoers)'
 # #499: never a gsu card for files root does not install here:
@@ -118,6 +124,27 @@ cannot_ff() {
 grep -qx "$new" "$REJECTED" 2>/dev/null && exit 0
 [ "$old" = "$new" ] || git merge-base --is-ancestor "$old" "$new" \
   || { cannot_ff; exit 1; }
+# #862: a killed git command leaves index.lock; nothing removes it
+lock=$(git rev-parse --absolute-git-dir)/index.lock
+if [ -e "$lock" ]; then
+  age=$(( $(date +%s) - $(stat -c %Y "$lock" 2>/dev/null || echo 0) ))
+  held=0
+  for fd in /proc/[0-9]*/fd/*; do
+    [ "$(readlink "$fd" 2>/dev/null)" = "$lock" ] && { held=1; break; }
+  done
+  if [ "$age" -gt "$STALE_LOCK_AGE" ] && [ $held = 0 ]; then
+    rm -f "$lock" && log "removed stale index.lock (age $age s)"
+    rm -f "$LOCKSKIPS"
+  else
+    n=$(( $(cat "$LOCKSKIPS" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" >"$LOCKSKIPS"
+    log "index.lock kept (age $age s, held=$held); skipped run $n"
+    [ "$n" -lt 3 ] && exit 0
+    alarm "index.lock kept for $n runs (age $age s, held=$held)"; exit 1
+  fi
+else
+  rm -f "$LOCKSKIPS"
+fi
 [ -z "$(git status --porcelain --untracked-files=no)" ] \
   || { alarm "live tree has local edits; not deploying $new"; exit 1; }
 
