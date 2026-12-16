@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_sched_triggers.py: "Scheduled tasks" section on the todo page (#832).
 
-sched_triggers: newest first, capped, running/failed kept, no history ok.
+sched_triggers: one row per job, frequent jobs summarised, capped.
 The page: section above the list, empty-state text present, JS fetches
 api/sched-runs; the route returns the runs (fake schedule_data).
 Run: python3 -I test_sched_triggers.py   Prints PASS/FAIL and "failed N".
@@ -21,16 +21,32 @@ def check(name, ok):
 
 
 d = {"jobs": [
-    {"job": "a", "history": [{"at": 100, "ok": True}, {"at": 300, "ok": False}]},
-    {"job": "b", "history": [{"at": 200, "ok": True}, {"at": 400, "ok": None}]},
+    {"job": "a", "history": [{"at": 100000, "ok": True}, {"at": 300000, "ok": False}]},
+    {"job": "b", "history": [{"at": 200000, "ok": True}, {"at": 400000, "ok": None}]},
     {"job": "c"}, {"job": "e", "history": None}]}
-r = app.sched_triggers(d)
-check("newest first", [x["at"] for x in r] == [400, 300, 200, 100])
-check("names + state kept", r[0] == {"job": "b", "at": 400, "ok": None} and r[1]["ok"] is False)
-check("limit", len(app.sched_triggers(d, 2)) == 2 and app.sched_triggers(d, 2)[0]["at"] == 400)
-many = {"jobs": [{"job": "x", "history": [{"at": i, "ok": True} for i in range(50)]}]}
-check("default cap", len(app.sched_triggers(many)) == app.SCHED_TRIG_MAX)
-check("empty", app.sched_triggers({"jobs": []}) == [] and app.sched_triggers({}) == [])
+r = app.sched_triggers(d)["runs"]
+check("one row per job, newest first", [x["at"] for x in r] == [400000, 300000])
+check("names + state kept", r[0] == {"job": "b", "at": 400000, "ok": None} and r[1]["ok"] is False)
+check("limit", len(app.sched_triggers(d, 1)["runs"]) == 1 and app.sched_triggers(d, 1)["runs"][0]["at"] == 400000)
+many = {"jobs": [{"job": "j%d" % i, "history": [{"at": 1000 * i, "ok": True}]} for i in range(30)]}
+check("default cap", len(app.sched_triggers(many)["runs"]) == app.SCHED_TRIG_MAX)
+check("empty", app.sched_triggers({"jobs": []}) == {"runs": [], "frequent": 0, "failed": 0} and app.sched_triggers({})["runs"] == [])
+
+# real shape: a job every minute (20 starts) must not hide the daily job
+now = 1_000_000
+real = {"jobs": [
+    {"job": "run-health-checks", "history": [{"at": now - 60 * i, "ok": True} for i in range(20)]},
+    {"job": "security-digest", "history": [{"at": now - 86400 * i - 5000, "ok": True} for i in range(3)]},
+    {"job": "no-history"}]}
+x = app.sched_triggers(real)
+check("daily job shown", [y["job"] for y in x["runs"]] == ["security-digest"])
+check("frequent job counted, not shown", x["frequent"] == 1 and x["failed"] == 0)
+real["jobs"][0]["history"][0]["ok"] = False
+x = app.sched_triggers(real)
+check("frequent job whose last run failed is shown", [y["job"] for y in x["runs"]] == ["run-health-checks", "security-digest"] and x["failed"] == 1 and x["frequent"] == 1)
+real["jobs"][0]["history"][0]["ok"] = None
+check("frequent job still running stays hidden", [y["job"] for y in app.sched_triggers(real)["runs"]] == ["security-digest"])
+check("page shows a summary line", "frequent job" in app.JS and "all ok" in app.JS)
 
 page = app.PAGE
 i_sec, i_list = page.find('id="schedsec"'), page.find('<ul id="list">')

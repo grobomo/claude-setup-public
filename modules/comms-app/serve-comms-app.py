@@ -1719,17 +1719,33 @@ def schedule_data():
         return _SCHED["d"]
 
 
-SCHED_TRIG_MAX = 10  # #832: entries shown in the top-of-list section
+SCHED_TRIG_MAX = 10  # #832: rows shown in the top-of-list section
+SCHED_FREQ_GAP = 15 * 60  # #832: average gap below this (s) = frequent job
 
 
 def sched_triggers(d, limit=SCHED_TRIG_MAX):
-    """#832: the last `limit` times a scheduled job started, newest
-    first: [{"job", "at" (epoch s), "ok" (True/False/None=running)}]
-    from the jobs' journal history (list-scheduled-jobs.py --json)."""
-    rows = [{"job": j["job"], "at": r["at"], "ok": r["ok"]}
-            for j in d.get("jobs", []) for r in j.get("history") or []]
+    """#832: one row per job (its newest start), newest first:
+    {"runs": [{"job", "at" (epoch s), "ok" (True/False/None=running)}],
+    "frequent": n, "failed": m}. A job whose starts average less than
+    SCHED_FREQ_GAP apart is frequent: left out unless its last run
+    failed (then it is a row and counted in "failed"); the page shows
+    one summary line for them. Data: list-scheduled-jobs.py --json."""
+    rows, freq, failed = [], 0, 0
+    for j in d.get("jobs", []):
+        h = [r for r in j.get("history") or [] if "at" in r]
+        if not h:
+            continue
+        last = max(h, key=lambda r: r["at"])
+        row = {"job": j["job"], "at": last["at"], "ok": last.get("ok")}
+        if len(h) >= 2 and (last["at"] - min(r["at"] for r in h)) / (len(h) - 1) < SCHED_FREQ_GAP:
+            freq += 1
+            if row["ok"] is False:
+                failed += 1
+                rows.append(row)
+            continue
+        rows.append(row)
     rows.sort(key=lambda x: (-x["at"], x["job"]))
-    return rows[:limit]
+    return {"runs": rows[:limit], "frequent": freq, "failed": failed}
 
 
 def sched_when(us):
@@ -3912,8 +3928,8 @@ function p0n(){var s=P0&&P0.card||0;if(P0W&&(P0W.n==s||Date.now()-P0W.t>60000))P
 function p0ui(){var n=p0n(),R=$("p0bar"),k=$("p0b");document.body.classList.toggle("p0pick",PICK);R.textContent="";R.hidden=!(n||PICK);
  if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")+(WK.length?" - "+p0cnt()+" of "+WK.length+" workers on P0":"")));
  if(k){k.textContent=PICK?"Pick a card":n?"P0: #"+n:"P0";k.classList.toggle("on",!!n);k.setAttribute("aria-pressed",!!(n||PICK));k.classList.toggle("busy",!!P0W)}}
-// #832: "Scheduled tasks" at the top: last starts of systemd timers, newest first (GET api/sched-runs).
-function schedget(){fetch("api/sched-runs").then(function(r){return r.json()}).then(function(d){var ul=$("schedl"),rs=d.runs||[];ul.textContent="";rs.forEach(function(x){var li=mk("li"),t=new Date(x.at*1000);li.textContent=x.job+" "+t.toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+(x.ok===false?" FAILED":x.ok===null?" running":"");if(x.ok===false)li.className="bad";ul.appendChild(li)});$("schede").textContent=d.error?"Could not load scheduled tasks":"No scheduled task has run yet";$("schede").hidden=rs.length>0}).catch(function(){})}
+// #832: "Scheduled tasks" at the top: one row per timer job (newest start), frequent jobs as one summary line (GET api/sched-runs).
+function schedget(){fetch("api/sched-runs").then(function(r){return r.json()}).then(function(d){var ul=$("schedl"),rs=d.runs||[];ul.textContent="";rs.forEach(function(x){var li=mk("li"),t=new Date(x.at*1000);li.textContent=x.job+" "+t.toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+(x.ok===false?" FAILED":x.ok===null?" running":"");if(x.ok===false)li.className="bad";ul.appendChild(li)});if(d.frequent){var f=mk("li");f.textContent="+"+d.frequent+" frequent job"+(d.frequent==1?"":"s")+", "+(d.failed?d.failed+" failed":"all ok");ul.appendChild(f)}$("schede").textContent=d.error?"Could not load scheduled tasks":"No scheduled task has run yet";$("schede").hidden=rs.length>0||!!d.frequent}).catch(function(){})}
 schedget();
 function p0get(){fetch("api/p0").then(function(r){return r.json()}).then(function(d){P0=d;p0ui()}).catch(function(){})}
 function p0post(b,n){P0W={n:n,t:Date.now()};p0ui();b.token=T;
@@ -4971,9 +4987,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps(recent_page(int(k.group(1)) if k else 0)))
             if p == "/api/sched-runs":  # #832: recent scheduled-job starts
                 try:
-                    return self.out(200, json.dumps({"runs": sched_triggers(schedule_data())}))
+                    return self.out(200, json.dumps(sched_triggers(schedule_data())))
                 except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as x:
-                    return self.out(200, json.dumps({"runs": [], "error": str(x)[:120]}))
+                    return self.out(200, json.dumps({"runs": [], "frequent": 0, "failed": 0, "error": str(x)[:120]}))
             if p == "/api/p0":  # #383: the app reads STATE/P0 on load
                 return self.out(200, json.dumps(p0_view()))
             if p == "/api/feed":  # #233: Updates feed
