@@ -942,6 +942,12 @@ check "CS15r stale heartbeat (15 min): plain idle line (#555)" '[[ $out == "clau
 printf '{"time":%s,"workers":{"claude3":{"state":"limits"},"claude9":{"state":"limits"}}}' "$now" >"$T/st/router-heartbeat.json"
 out=$(curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print(*[x for x in d['lines'] if x.startswith('claude9')])")
 check "CS15s heartbeat worker without a status file: idle row, not vanished (#614)" '[ "$out" = "claude9: idle since ?" ]'
+# #717: a remote worker's status saved by the router shows its time
+mkdir -p "$T/st/remote-status"
+printf '{"name":"claude9","time":%s,"text":"x"}' "$((now - 3600))" >"$T/st/remote-status/claude9.json"
+out=$(curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print(*[x for x in d['lines'] if x.startswith('claude9')])")
+check "CS15s2 remote-status file: real idle time, not ? (#717)" '[[ $out == "claude9: idle since "[0-9][0-9]:[0-9][0-9] ]]'
+rm -rf "$T/st/remote-status"
 printf 'garbage' >"$T/st/router-heartbeat.json"
 out=$(curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['blocks']))")
 check "CS15t unreadable heartbeat: page still works, no extra rows (#614)" '[ "$out" -ge 1 ]'

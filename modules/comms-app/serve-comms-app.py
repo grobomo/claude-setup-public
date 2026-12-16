@@ -2023,7 +2023,8 @@ def status_blocks():
     #555: an idle block whose worker the router calls "p0-standby" (P0
     active, no P0 part free for it) has "standby": true.
     Unreadable files skipped."""
-    dirs = [os.path.join(STATE, "status")] + [
+    dirs = [os.path.join(STATE, "status"),
+            os.path.join(STATE, "remote-status")] + [  # #717: remote workers
         d for d in os.environ.get("CLAUDE_STATUS_DIRS", "").split(":") if d]
     step, task, order = {}, {}, []
     for d in dirs:

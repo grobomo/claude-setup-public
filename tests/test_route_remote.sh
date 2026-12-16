@@ -71,7 +71,8 @@ if t[0] == "start":
     save(); print(5000 + int(t[2]), 111)
 elif t[0] == "status":
     for u in users:
-        print(json.dumps({"user": u, "status": None, "routes": [
+        sj = rt + "/ssh-status-" + u
+        print(json.dumps({"user": u, "status": open(sj).read() if os.path.exists(sj) else None, "routes": [
             dict(card=int(c), **{k: v for k, v in r.items() if k != "out"}) for c, r in st.get(u, {}).items()]}))
 elif t[0] == "result":
     r = st.get(t[1], {}).get(t[2], {})
@@ -271,6 +272,19 @@ python3 -I -c 'import json,sys
 p=sys.argv[1]; st=json.load(open(p)); st["claude5"]["900000007"]=dict(pid=77,start=1,state="running",rc=None)
 json.dump(st,open(p,"w"))' "$T/remote.json"; cards "$(card 5 Now)"; r
 chk "L1 exam run 900000007 not stopped, a real orphan still is" '[[ $SSH != *"stop claude5 900000007"* && $SSH == *"vps2 stop claude5 5"* ]]'
+
+# M: #717 remote worker status saved for the app
+export ROUTE_REMOTE_STATUS_DIR=$T/rs
+reset; rm -rf "$T/rs"; cards "$(card 5 Queued)"
+printf '{"name":"claude5","time":1765800000.5,"text":"Running tests","extra":"x"}' >"$T/ssh-status-claude5"; r
+chk "M1 remote status saved: name,time,text only, dir 0700" '[ "$(python3 -I -c "import json,sys;print(json.dumps(json.load(open(sys.argv[1])),sort_keys=True))" "$T/rs/claude5.json")" = "{\"name\": \"claude5\", \"text\": \"Running tests\", \"time\": 1765800000.5}" ] && [ "$(stat -c %a "$T/rs")" = 700 ]'
+reset; rm -rf "$T/rs" "$T"/ssh-status-*; cards "$(card 5 Queued)"; r
+chk "M2 no status in the answer: nothing written" '[ ! -e "$T/rs/claude5.json" ]'
+printf '{"name":"../evil","time":1,"text":"x"}' >"$T/ssh-status-claude5"; r
+chk "M3 bad name or garbage ignored" '[ -z "$(ls -A "$T/rs" 2>/dev/null)" ]'
+printf 'garbage' >"$T/ssh-status-claude5"; r
+chk "M3b garbage ignored" '[ -z "$(ls -A "$T/rs" 2>/dev/null)" ]'
+rm -f "$T"/ssh-status-*
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
