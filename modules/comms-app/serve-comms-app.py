@@ -764,10 +764,40 @@ def drop_active(rows, active):
     return [l for l in rows if l.split()[0] not in seen]
 
 
+SHORT_RATIO = 0.5  # #824: a new list under this share of the old one is a partial read
+SHORT_SEEN = [0]   # #824: short lists in a row; the 2nd one is accepted (a real drop)
+
+
+def column_counts(lines):
+    """#824: {"Verify": 7, "Done": 11, ...} of `board list` lines."""
+    out = {}
+    for l in lines:
+        m = re.match(r"#\d+ \[([^\]]+)\]", l)
+        if m:
+            out[m.group(1)] = out.get(m.group(1), 0) + 1
+    return out
+
+
+def keep_old_list(old, new):
+    """#824: True when `new` (text of `board list`) is far shorter than
+    `old` (the cached text) and should not replace it: a partial read
+    once showed 7 Verify and 11 Done cards. The next short list in a
+    row is accepted, so a real mass move still shows."""
+    n_old = sum(1 for l in old.splitlines() if l.startswith("#"))
+    n_new = sum(1 for l in new.splitlines() if l.startswith("#"))
+    if n_old and n_new < n_old * SHORT_RATIO and SHORT_SEEN[0] < 1:
+        SHORT_SEEN[0] += 1
+        return True
+    SHORT_SEEN[0] = 0
+    return False
+
+
 def other_columns():
     """Verify, Pending approval (#455), Parked and the last 20 Done
     cards (#96: a closed issue looked unknown). Cached BOARD_MAX_AGE s, one board call; on
-    failure the old cache is used. Never raises."""
+    failure the old cache is used. #824: so is it when the new list is
+    far shorter (a partial read); every build logs its column counts.
+    Never raises."""
     cache = os.path.join(STATE, "reception-board.txt")
     try:
         fresh = time.time() - os.path.getmtime(cache) < BOARD_MAX_AGE
@@ -778,9 +808,18 @@ def other_columns():
             r = subprocess.run([BOARD, "list", "Verify", "Pending approval", "Parked", "Done"],
                                capture_output=True, text=True, timeout=20)
             if r.returncode == 0:
-                with open(cache + ".tmp", "w", encoding="utf-8") as f:
-                    f.write(r.stdout)
-                os.replace(cache + ".tmp", cache)
+                try:
+                    old = open(cache, encoding="utf-8").read()
+                except OSError:
+                    old = ""
+                keep = keep_old_list(old, r.stdout)
+                print(f"comms-app: board list built: {column_counts(r.stdout.splitlines())}"
+                      f"{' (far shorter than the cache: kept the old one)' if keep else ''}",
+                      file=sys.stderr)
+                if not keep:
+                    with open(cache + ".tmp", "w", encoding="utf-8") as f:
+                        f.write(r.stdout)
+                    os.replace(cache + ".tmp", cache)
         except (OSError, subprocess.SubprocessError):
             pass
     try:
@@ -2858,7 +2897,21 @@ def project_labels():
 
 
 LIST_CACHE = {}  # #86: {"t": time, "asks": ..., "issues": ...}
+OPEN_PAGES = 30   # #824: at most 3000 open issues
 LIST_TTL = 10    # seconds; board statuses are a local file, read every time
+
+
+def open_issues():
+    """#824: every open issue (and PR), 100 per page; one page showed
+    only the newest 100 of ~500. A short page is the last. Capped at
+    OPEN_PAGES pages."""
+    out, page = [], 1
+    while True:
+        got = gh(f"repos/{REPO}/issues?state=open&per_page=100&page={page}") or []
+        out += got
+        if len(got) < 100 or page >= OPEN_PAGES:
+            return out
+        page += 1
 
 
 def github_lists(fresh=False):
@@ -2874,7 +2927,7 @@ def github_lists(fresh=False):
             except RuntimeError as e:
                 out[k] = e
         ts = [threading.Thread(target=get, args=("asks", newest_comments)),
-              threading.Thread(target=get, args=("issues", gh, f"repos/{REPO}/issues?state=open&per_page=100"))]
+              threading.Thread(target=get, args=("issues", open_issues))]
         for t in ts:
             t.start()
         for t in ts:
