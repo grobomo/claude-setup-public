@@ -21,11 +21,14 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
   merged, log "sent back by manager, waiting for a fix push". A new
   push clears it (route-prs compares with the head's commit date).
   #840: one exception, a body-only fix. If the send-back is an
-  auto-review (not model Fixes) whose failed machine checks are all
-  body checks (mutation, lesson, source), the sweep reruns
-  tools/grade-worker-pr N; 7/7 now -> cleared, the PR goes on to the
-  gates (the new body gets a new auto-review). Any other failure
-  (tests, ascii, width, size) or a model fix still needs a push.
+  auto-review whose failed machine checks are all body checks
+  (mutation, lesson, source), the sweep reruns tools/grade-worker-pr
+  N; 7/7 now -> cleared, the PR goes on to the gates. The review's
+  Fixes: list is ignored: the auto-reviewer writes it for every
+  send-back, also lesson-only ones (PRs 621, 623, 625). Safe, since
+  the new body gets a new auto-review (body tag, #635) that repeats
+  any real code fix. Any failed code check (tests, ascii, width,
+  size) still needs a push.
   route-prs fails -> wait (cannot decide). One call per PR that
   reached this step.
 - else tools/self-merge-pr --owner claudeN --saved-review N: the same
@@ -430,9 +433,10 @@ class Sweep:
     def body_fixed(self, n, ask):
         """#840: True if the send-back `ask` is an auto-review whose
         only failed machine checks are body checks and the grader now
-        passes every check. Code failures never clear this way."""
+        passes every check. Code failures never clear this way. The
+        Fixes: list is not read: it is always there."""
         text = str(ask or "")
-        if "[auto-review] changes (PR " not in text or re.search(r"(?m)^Fixes:", text):
+        if "[auto-review] changes (PR " not in text:
             return False
         g = re.search(r"(?m)^\s*grade \d+/\d+: (.*)$", text)
         if not g:

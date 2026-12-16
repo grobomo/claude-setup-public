@@ -334,8 +334,13 @@ reset; ask "grade 6/7: tests FAIL, mutation ok, ascii ok, width ok, lesson ok, s
 t "tests failed: waits, grader not even run" '! merged && grep -q "waiting for a fix push" <<<"$out" && [ ! -e "$T/grade.log" ]'
 reset; ask "grade 5/7: tests FAIL, mutation ok, ascii ok, width ok, lesson FAIL, source ok, size ok"; GRADE_RC=0 go
 t "tests and lesson failed: waits" '! merged && [ ! -e "$T/grade.log" ]'
-reset; ask "$BODYF" "Fixes:\n1. handle the empty case"; GRADE_RC=0 go
-t "review has model fixes: waits" '! merged && [ ! -e "$T/grade.log" ]'
+# real PR 625 review: lesson-only fail, Fixes: about the body
+P625="grade 6/7: tests ok, mutation ok, ascii ok, width ok, lesson FAIL, source ok, size ok"
+F625="Fixes:\n1. Add a line to the PR body naming the lesson file."
+reset; ask "$P625" "$F625"; GRADE_RC=0 go
+t "PR 625 review (lesson FAIL + body Fixes), grade passes: cleared" 'merged && grep -q "body checks only" <<<"$out"'
+reset; ask "$P625" "$F625"; GRADE_RC=1 go
+t "PR 625 review, grade still fails: waits" '! merged && grep -q "waiting for a fix push" <<<"$out"'
 reset; RP_JSON='[{"number":12,"changes":true,"ask":"Please change X.\nlesson FAIL"}]' GRADE_RC=0 go
 t "manager's own comment (not auto-review): waits" '! merged && [ ! -e "$T/grade.log" ]'
 reset; ask "$BODYF"; GRADE_RC=0 go --dry-run
