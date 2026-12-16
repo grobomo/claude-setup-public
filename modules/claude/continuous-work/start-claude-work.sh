@@ -86,15 +86,15 @@ note_limit_from_pane() {
     else
       tz=${TZ:-}
     fi
-    today=$(TZ=$tz date -d "@$now" +%F)
+    today=$(env ${tz:+TZ="$tz"} date -d "@$now" +%F)
     if printf '%s\n' "$rt" | grep -qiE '^[0-9]{1,2}(:[0-9]{2})? ?[ap]m$'; then
-      reset=$(TZ=$tz date -d "$today $rt" +%s 2>/dev/null) || reset=
+      reset=$(env ${tz:+TZ="$tz"} date -d "$today $rt" +%s 2>/dev/null) || reset=
       if [ -n "$reset" ] && [ "$reset" -le "$now" ]; then
         reset=$((reset + 86400))
         [ $((reset - now)) -le 18000 ] || return 0
       fi
     else
-      reset=$(TZ=$tz date -d "$rt" +%s 2>/dev/null) || reset=
+      reset=$(env ${tz:+TZ="$tz"} date -d "$rt" +%s 2>/dev/null) || reset=
       [ -z "$reset" ] || [ "$reset" -gt "$now" ] || return 0
     fi
   fi

@@ -279,6 +279,12 @@ mkcl "You've hit your session limit - resets 7pm (America/Chicago)"; CL_CMD=$T/c
 waitfor 'tm capture-pane -p -t work | grep -q "hit your"'
 out=$(CLAUDE_LIMIT_NOW=$N CL_CMD=$T/cl2 sh "$S")
 check "18k (Zone) is parsed with TZ" 'grep -q ",100,,$(TZ=America/Chicago date -d "2099-01-01 19:00" +%s)$" $CLAUDE_USAGE_CSV'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$CLAUDE_USAGE_CSV"
+N=$(date -u -d "2099-01-01 12:00" +%s)
+mkcl "You've hit your session limit - resets 7pm"; CL_CMD=$T/cl2 sh "$S" >/dev/null
+waitfor 'tm capture-pane -p -t work | grep -q "hit your"'
+out=$(env -u TZ CLAUDE_LIMIT_NOW=$N CL_CMD=$T/cl2 sh "$S")
+check "18l no zone, TZ unset: local time, not UTC" 'grep -q ",100,,$(env -u TZ date -d "2099-01-01 19:00" +%s)$" $CLAUDE_USAGE_CSV'
 unset CLAUDE_USAGE_CSV
 
 # 17 (#107): the scope gets the soft memory cap, and systemd accepts it.
