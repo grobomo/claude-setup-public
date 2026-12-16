@@ -36,10 +36,11 @@ esac
 EOS
   printf '#!/bin/bash\necho "ALARM $*" >>"$W/log"\n' >"$W/alarm"
   printf '#!/bin/bash\necho "CARD $1 :: $2" >>"$W/log"\n' >"$W/card"
-  chmod +x "$W/sysctl" "$W/alarm" "$W/card"
+  printf '#!/bin/bash\necho "NOTE $1 :: $2" >>"$W/log"\n' >"$W/note"
+  chmod +x "$W/sysctl" "$W/alarm" "$W/card" "$W/note"
   export W LIVE=$W/live REMOTE=origin STATE_DIR=$W/state
   export UNIT_DIR=$W/units SYSTEMCTL=$W/sysctl ALARM_CMD=$W/alarm
-  export CARD_CMD=$W/card HEALTH_CMD=
+  export CARD_CMD=$W/card NOTE_CMD=$W/note HEALTH_CMD=
 }
 push() { G add -A && G commit -qm "$1" && G push -q origin main; }
 run() { OUT=$("$S" 2>&1); RC=$?; }
@@ -150,6 +151,16 @@ echo y >>"$W/dev/modules/claude/sudo-window/g.sh"; echo 'echo m' >"$W/dev/m.sh";
 chk "same root file set again later: still one card" '[ $(grep -c "^CARD" $W/log) = 1 ]'
 mkdir -p "$W/dev/modules/hardening"; echo h >"$W/dev/modules/hardening/h.sh"; push r4; run
 chk "a different root file set: a new card" '[ $(grep -c "^CARD" $W/log) = 2 ]'
+# ---- #703: a #N subject comments on that card, no twin card ----
+mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; push "#77 gsu step"; run
+chk "#N subject: note on card 77 with a Covers hint" 'grep -q "^NOTE 77 :: " $W/log && grep -q "Covers: #77" $W/log && grep -q -- "- modules/claude/sudo-window/g.sh" $W/log'
+chk "#N subject: no twin card" '! grep -q "^CARD" $W/log'
+echo y >>"$W/dev/modules/claude/sudo-window/g.sh"; push "#77 again"; run
+chk "same root set again: no second note" '[ $(grep -c "^NOTE" $W/log) = 1 ]'
+mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; push "no number"; run
+chk "no #N subject: the old card, no note" 'grep -q "^CARD Needs gsu plan" $W/log && ! grep -q "^NOTE" $W/log'
+mk; echo y >"$W/dev/a.sh"; push "#78 user-level change"; run
+chk "#N subject but no root file: no note, no card" '! grep -q "^NOTE\|^CARD" $W/log'
 # ---- #442: live tree must be on main ----
 mk; git -C "$W/live" checkout -q -b feat; echo n >"$W/dev/c.sh"; push two; before=$(head_of); run
 chk "feature branch: not deployed, alarm names it" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "ALARM.*on feat, not main" $W/log'

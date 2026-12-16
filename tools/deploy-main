@@ -26,8 +26,11 @@
 #    units back, restart those services again, alarm
 # Alarm = a line in ALARM_FILE (read by the manager's tools) plus
 # ALARM_CMD if set (gets the message as $1).
+#  3c #703: a commit subject of the root files that names #N: the
+#    note goes on card N, no "Needs gsu plan" twin; it asks for
+#    a "Covers: #N" line in the gsu plan (watch-gsu-runs.py)
 # Env (tests override): LIVE REMOTE STATE_DIR UNIT_DIR SYSTEMCTL
-#   HEALTH_CMD ALARM_CMD CARD_CMD CARD_REPO BOARD_ENV
+#   HEALTH_CMD ALARM_CMD CARD_CMD NOTE_CMD CARD_REPO BOARD_ENV
 # CARD_REPO defaults to REPO= in BOARD_ENV (the board's config), so
 # the timer opens gsu cards without extra unit settings (#469)
 set -u
@@ -105,7 +108,24 @@ if [ -n "$root" ] && ! grep -qx "$setid" "$CARDED" 2>/dev/null; then
 Write a gsu plan for:
 $(echo "$root" | sed 's/^/- /')"
   title="Needs gsu plan: ${new:0:8}"
-  if [ -n "${CARD_CMD:-}" ]; then "$CARD_CMD" "$title" "$body"
+  # #703: a commit subject naming #N says whose work this is: comment
+  # on that card, no twin card. The gsu plan gets "Covers: #N" and
+  # the watcher moves the card after the run.
+  cards=$(echo "$root" | xargs git log --format=%s "$last..$new" -- \
+    | grep -oE '#[0-9]+' | sort -u)
+  if [ -n "$cards" ]; then
+    nbody="$body
+Put a line 'Covers: $(echo "$cards" | tr '\n' ' ')' in the gsu plan: the card then moves after a good run."
+    ok=0
+    for c in $cards; do
+      if [ -n "${NOTE_CMD:-}" ]; then "$NOTE_CMD" "${c#\#}" "$nbody" || ok=1
+      elif [ -n "$CARD_REPO" ]; then
+        tag=$("$(dirname "$0")/board" tag 2>/dev/null) || tag="[L4]"
+        gh issue comment "${c#\#}" -R "$CARD_REPO" --body "$tag $(python3 -I "$(dirname "$0")/link_paths.py" <<<"$nbody")" >/dev/null || ok=1
+      else ok=1; fi
+    done
+    [ $ok = 0 ]
+  elif [ -n "${CARD_CMD:-}" ]; then "$CARD_CMD" "$title" "$body"
   elif [ -n "$CARD_REPO" ]; then
     tag=$("$(dirname "$0")/board" tag 2>/dev/null) || tag="[L4]"  # #414
     gh issue create -R "$CARD_REPO" --title "$title" --body "$tag $(python3 -I "$(dirname "$0")/link_paths.py" <<<"$body")" >/dev/null

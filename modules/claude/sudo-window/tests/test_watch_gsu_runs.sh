@@ -126,16 +126,6 @@ printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "boom" >&2\nexit 2\n' >
 out=$(python3 -I "$W" 2>&1); rc=$?
 check "Q4 exit 2 with other text: still a failure" '[ $rc -eq 1 ] && ! grep -q 20261215-110000 "$T/st/gsu-watch-seen"'
 
-# #703: an all-pass run closes the open ask (say --withdraw)
-printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q.w"\n[ "$2" = "--withdraw" ] && exit 0\necho "refused: would hide the open question" >&2\nexit 2\n' > "$T/sec"
-rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen"; : > "$Q.w"
-mk 20261216-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
-out=$(python3 -I "$W" 2>&1); rc=$?
-check "A1 open ask + all steps passed: withdraw note, seen" '[ $rc -eq 0 ] && grep -q "^--withdraw|#8$" "$Q.w" && grep -qx 20261216-100000#8 "$T/st/gsu-watch-seen" && [[ "$out" != *skipped* ]]'
-: > "$Q.w"; mk 20261216-110000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
-out=$(python3 -I "$W" 2>&1)
-check "A2 open ask + skipped steps: no withdraw, note skipped" '! grep -q withdraw "$Q.w" && [[ "$out" == *"note skipped"* ]]'
-
 # #430: a hung secretary must not stall the watcher
 printf '#!/bin/sh\nsleep 30\n' > "$T/sec"
 : > "$Q.g"; rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen"
@@ -161,6 +151,48 @@ mk 20261215-120000 '== step 1 (gsu-run): x\n== step 1 exit 3\n' done-marker
 echo "# Approval queue: 1 card(s) (#451)" > "$T/log/20261215-120000/plan.md"
 run; check "W23 queue plan FAILED run: after RUNID called once, run seen" 'grep -qx "after 20261215-120000" "$Q.after" && [ "$(grep -c 20261215-120000 "$Q.after")" = 1 ] && grep -qx 20261215-120000 "$T/st/gsu-watch-seen"'
 run; check "W23b failed run seen again: no second after" '[ "$(grep -c 20261215-120000 "$Q.after")" = 1 ]'
+
+# --- #703: "Covers: #N" cards: ok run moves them, others comment ---
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\nprintf "%%s|%%s|%%s\\n" "$2" "$3" "$4" >> "$Q.c"\n' > "$T/sec"
+printf '#!/bin/sh\necho "$*" >> "$Q.mv"\n' > "$T/bd"; chmod +x "$T/bd"
+export BOARD_CMD=$T/bd
+rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen" "$Q.c" "$Q.mv"; : > "$Q.c"; : > "$Q.mv"
+mk 20261216-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+printf '# Sudo plan: hooks (#8)\nCovers: #41 #42, #8\n' > "$T/log/20261216-100000/plan.md"
+run; check "V1 ok run: each covered card moved to Queued" 'grep -qx "move 41 Queued" "$Q.mv" && grep -qx "move 42 Queued" "$Q.mv" && grep -qx "move 8 Queued" "$Q.mv" && [ "$(wc -l < "$Q.mv")" = 3 ]'
+check "V1b ok run: one note per card, title card not doubled" 'grep -q "^--no-ask|#41|.*every step passed" "$Q.c" && grep -q "^--no-ask|#42|" "$Q.c" && [ "$(grep -c "^#8|\|^--no-ask|#8|" "$Q.c")" = 1 ]'
+: > "$Q.mv"; run
+check "V1c next pass: no second move" '[ ! -s "$Q.mv" ]'
+
+: > "$Q.c"; : > "$Q.mv"
+mk 20261216-110000 '== step 1 (gsu-run): x\n== step 1 exit 3\n' done-marker
+printf '# Sudo plan: hooks\nCovers: #41\n' > "$T/log/20261216-110000/plan.md"
+run; check "V2 failed run: comment on the card, no move" '! grep -q . "$Q.mv" && grep -q "^--no-ask|#41|.*FAILED: step 1 exit 3.*Still in Pending approval" "$Q.c"'
+
+: > "$Q.c"; : > "$Q.mv"
+mk 20261216-120000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
+printf '# Sudo plan: hooks\nCovers: #41\n' > "$T/log/20261216-120000/plan.md"
+run; check "V3 stopped at a check: comment, no move" '! grep -q . "$Q.mv" && grep -q "^--no-ask|#41|.*stopped at a check" "$Q.c"'
+
+: > "$Q.c"; : > "$Q.mv"
+mk 20261216-130000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+printf '# Sudo plan: hooks\n' > "$T/log/20261216-130000/plan.md"
+run; check "V4 no Covers line: no move, no comment" '! grep -q . "$Q.mv" && ! grep -q . "$Q.c"'
+
+: > "$Q.c"; : > "$Q.mv"
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "refused: would hide the open question" >&2\nexit 2\n' > "$T/sec"
+mk 20261216-140000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+printf '# Sudo plan: hooks\nCovers: #41\n' > "$T/log/20261216-140000/plan.md"
+out=$(python3 -I "$W" 2>&1); rc=$?
+check "V5 open ask: never withdrawn, card still moves, rc 0" '[ $rc -eq 0 ] && grep -qx "move 41 Queued" "$Q.mv" && [[ "$out" == *"note skipped: #41"* ]]'
+
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\nexit 0\n' > "$T/sec"
+printf '#!/bin/sh\nexit 1\n' > "$T/bd"; : > "$Q.mv"
+mk 20261216-150000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+printf '# Sudo plan: hooks\nCovers: #41\n' > "$T/log/20261216-150000/plan.md"
+out=$(python3 -I "$W" 2>&1); rc=$?
+check "V6 move fails: rc 1, run not seen (retried)" '[ $rc -eq 1 ] && ! grep -qx 20261216-150000 "$T/st/gsu-watch-seen"'
+unset BOARD_CMD
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
