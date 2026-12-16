@@ -183,6 +183,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0086: evidence watch for conditions the user cannot catch by hand (#825)](decisions/0086-evidence-watch.md) -- proposed
 - [0087: every Queued card goes to workers unless labeled manager (#830)](decisions/0087-route-all-cards-unless-manager.md) -- proposed
 - [0088: claude6 on VPS2, two workers and a crash-recovery test (#831)](decisions/0088-vps2-two-workers-crash-test.md) -- proposed
+- [0089: CI pulls base images from quay.io and ECR Public, not Docker Hub (#866)](decisions/0089-ci-images-off-docker-hub.md) -- proposed
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065

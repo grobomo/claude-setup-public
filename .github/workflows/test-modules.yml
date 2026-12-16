@@ -4,7 +4,7 @@
 name: test-modules
 on:
   push:
-    paths: ["modules/claude/sudo-window/**", "modules/system/updates/**", "modules/system/packages/**", "modules/system/maintenance/**", "modules/claude/continuous-work/**", "modules/hardening/ssh/**", "modules/hardening/openscap/**", "modules/hardening/selinux/**", "modules/wiki-viewer/**", "modules/claude/claude-user/**", "modules/claude/second-claude-user/**", "modules/vps-builder/**", "modules/claude/usage/**", "modules/network/wireguard/**", "modules/network/private-ca/**", "modules/comms-app/**", "modules/monitoring/heartbeat/**", "modules/monitoring/scheduled-jobs/**", "modules/monitoring/ssh-login-alert/**", "modules/monitoring/vpn-login-alert/**", "modules/monitoring/security-digest/**", "modules/monitoring/token-inventory/**", "modules/monitoring/security-guard/**", "modules/claude/install/**", "modules/claude/lock/**", "modules/claude/research/**", "tools/reddit", "tools/cl", "tools/claude-unattended", "modules/backup/config-snapshot/**", "modules/agent-firewall/**", "modules/browsing/**", "modules/l1-support/**", "modules/remote-workers/**", "tools/board", "tools/deploy-main", "tests/test_deploy_main.sh", "tests/test_board.sh", "tests/test_board_rank.sh", "tools/route-cards-to-workers", "tools/route-prs", "tests/test_route_cards_to_workers.sh", "tools/stop-all-claude", "tests/test_stop_all_claude.sh", "tools/route-start", "tools/worker-alarm", "tests/test_worker_alarm.sh", "tools/dispatch-queued-cards", "tests/test_dispatch_queued_cards.sh", "tools/report-l1-dispatch", "tests/test_report_l1_dispatch.sh", "tests/test_route_adapters.sh", "tests/test_route_remote.sh", "tools/worker_card.py", "tests/test_worker_card.sh", "tools/run-local-tests", "tools/local-tests.conf",  "tools/local-tests.d/**", "tools/install-shellcheck", "tests/test_install_shellcheck.sh", "tests/test_run_local_tests.sh", "tests/test_no_unsafe_user_verify.sh", "tools/secretary", "tests/test_secretary.sh", "tests/test_secretary_repos.sh", "tests/test_secretary_remind.sh", "tests/test_secretary_say.sh", "tests/test_secretary_reactions.sh", "tests/test_secretary_react.sh", "tests/test_secretary_runs.sh", "tools/github-review-report", "tests/test_github_review_report.sh", "tools/grade-worker-pr", "tools/review-worker-pr", "tests/test_review_worker_pr.sh", "wiki/howto/review-worker-prs.md", "tools/draw-shadow-redo", "tests/test_grade_worker_pr.sh", "tools/run-worker-exam", "tests/test_run_worker_exam.sh", "tools/report-worker-signals", "tests/test_report_worker_signals.sh", "tests/test_service_restart_guard.sh", "tools/check-protected-paths", "tests/test_check_protected_paths.sh", "tools/self-merge-pr", "tests/test_self_merge_pr.sh", "tools/select-ci-jobs", "tests/test_select_ci_jobs.sh", ".github/CODEOWNERS", ".github/workflows/test-modules.yml", ".github/workflows/apply-pending-approvals.yml", ".github/workflows/deploy-fleet.yml", ".github/workflows/sign-log-cert.yml", "wiki/queue/**"]
+    paths: ["modules/claude/sudo-window/**", "modules/system/updates/**", "modules/system/packages/**", "modules/system/maintenance/**", "modules/claude/continuous-work/**", "modules/hardening/ssh/**", "modules/hardening/openscap/**", "modules/hardening/selinux/**", "modules/wiki-viewer/**", "modules/claude/claude-user/**", "modules/claude/second-claude-user/**", "modules/vps-builder/**", "modules/claude/usage/**", "modules/network/wireguard/**", "modules/network/private-ca/**", "modules/comms-app/**", "modules/monitoring/heartbeat/**", "modules/monitoring/scheduled-jobs/**", "modules/monitoring/ssh-login-alert/**", "modules/monitoring/vpn-login-alert/**", "modules/monitoring/security-digest/**", "modules/monitoring/token-inventory/**", "modules/monitoring/security-guard/**", "modules/claude/install/**", "modules/claude/lock/**", "modules/claude/research/**", "tools/reddit", "tools/cl", "tools/claude-unattended", "modules/backup/config-snapshot/**", "modules/agent-firewall/**", "modules/browsing/**", "modules/l1-support/**", "modules/remote-workers/**", "tools/board", "tools/deploy-main", "tests/test_deploy_main.sh", "tests/test_board.sh", "tests/test_board_rank.sh", "tools/route-cards-to-workers", "tools/route-prs", "tests/test_route_cards_to_workers.sh", "tools/stop-all-claude", "tests/test_stop_all_claude.sh", "tools/route-start", "tools/worker-alarm", "tests/test_worker_alarm.sh", "tools/dispatch-queued-cards", "tests/test_dispatch_queued_cards.sh", "tools/report-l1-dispatch", "tests/test_report_l1_dispatch.sh", "tests/test_route_adapters.sh", "tests/test_route_remote.sh", "tools/worker_card.py", "tests/test_worker_card.sh", "tools/run-local-tests", "tools/local-tests.conf",  "tools/local-tests.d/**", "tools/install-shellcheck", "tests/test_install_shellcheck.sh", "tests/test_run_local_tests.sh", "tests/test_no_unsafe_user_verify.sh", "tools/secretary", "tests/test_secretary.sh", "tests/test_secretary_repos.sh", "tests/test_secretary_remind.sh", "tests/test_secretary_say.sh", "tests/test_secretary_reactions.sh", "tests/test_secretary_react.sh", "tests/test_secretary_runs.sh", "tools/github-review-report", "tests/test_github_review_report.sh", "tools/grade-worker-pr", "tools/review-worker-pr", "tests/test_review_worker_pr.sh", "wiki/howto/review-worker-prs.md", "tools/draw-shadow-redo", "tests/test_grade_worker_pr.sh", "tools/run-worker-exam", "tests/test_run_worker_exam.sh", "tools/report-worker-signals", "tests/test_report_worker_signals.sh", "tests/test_service_restart_guard.sh", "tools/check-protected-paths", "tests/test_check_protected_paths.sh", "tools/self-merge-pr", "tests/test_self_merge_pr.sh", "tools/select-ci-jobs", "tests/test_select_ci_jobs.sh", "tools/check-workflow-images", "tests/test_check_workflow_images.sh", ".github/CODEOWNERS", ".github/workflows/test-modules.yml", ".github/workflows/apply-pending-approvals.yml", ".github/workflows/deploy-fleet.yml", ".github/workflows/sign-log-cert.yml", ".github/workflows/publish-wiki-pages.yml", "wiki/queue/**"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -103,11 +103,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: almalinux:10.2   # older than current 10.3: updates pending
+          - image: quay.io/almalinuxorg/almalinux:10.2   # older than current 10.3: updates pending
             expect: "1"
-          - image: debian:12
+          - image: public.ecr.aws/docker/library/debian:12
             expect: ""
-          - image: alpine:3.20
+          - image: public.ecr.aws/docker/library/alpine:3.20
             expect: ""
     container: ${{ matrix.image }}
     steps:
@@ -144,6 +144,7 @@ jobs:
       - run: bash tests/test_check_protected_paths.sh
       - run: bash tests/test_self_merge_pr.sh
       - run: bash tests/test_select_ci_jobs.sh
+      - run: bash tests/test_check_workflow_images.sh  # #866
       - run: bash tests/test_service_restart_guard.sh
       - run: bash tests/test_run_local_tests.sh
       - run: bash tests/test_no_unsafe_user_verify.sh
@@ -213,9 +214,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: almalinux:10
+          - image: quay.io/almalinuxorg/almalinux:10
             install: dnf install -y -q openssh-server openssh-clients shadow-utils findutils >/dev/null
-          - image: alpine:3.20
+          - image: public.ecr.aws/docker/library/alpine:3.20
             install: apk add -q bash openssh openssh-server shadow findutils coreutils
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -247,7 +248,7 @@ jobs:
         altarch: ["0", "1"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker run --rm -e FORCE_ALTARCH=${{ matrix.altarch }} -v "$PWD:/w" -w /w almalinux:10.2 sh modules/system/packages/tests/test_install_dev_tools.sh
+      - run: docker run --rm -e FORCE_ALTARCH=${{ matrix.altarch }} -v "$PWD:/w" -w /w quay.io/almalinuxorg/almalinux:10.2 sh modules/system/packages/tests/test_install_dev_tools.sh
 
   podman-man-pages:
     needs: changes
@@ -260,7 +261,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker run --rm -v "$PWD:/w" -w /w almalinux:10.2 sh modules/system/packages/tests/test_install_podman_and_man_pages.sh
+      - run: docker run --rm -v "$PWD:/w" -w /w quay.io/almalinuxorg/almalinux:10.2 sh modules/system/packages/tests/test_install_podman_and_man_pages.sh
 
   maintenance:
     needs: changes
@@ -273,7 +274,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker run --rm -v "$PWD:/w" -w /w almalinux:10.2 sh -c 'dnf -y -q install util-linux shadow-utils >/dev/null && sh modules/system/maintenance/tests/test_run_maintenance.sh'
+      - run: docker run --rm -v "$PWD:/w" -w /w quay.io/almalinuxorg/almalinux:10.2 sh -c 'dnf -y -q install util-linux shadow-utils >/dev/null && sh modules/system/maintenance/tests/test_run_maintenance.sh'
 
   openscap:
     needs: changes
@@ -286,7 +287,7 @@ jobs:
     timeout-minutes: 30
     # Note: with the reference server's limits (--memory 450m --memory-swap 962m) the full
     # scan is OOM-killed (exit 137, 2026-12-06); see modules/hardening/openscap/README.md.
-    container: almalinux:10
+    container: quay.io/almalinuxorg/almalinux:10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: dnf install -y -q time >/dev/null
@@ -306,7 +307,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["almalinux:10", "debian:12", "alpine:3.20"]
+        image: ["quay.io/almalinuxorg/almalinux:10", "public.ecr.aws/docker/library/debian:12", "public.ecr.aws/docker/library/alpine:3.20"]
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -321,7 +322,7 @@ jobs:
       contains(needs.changes.outputs.jobs, '"wiki-viewer"'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    container: almalinux:10
+    container: quay.io/almalinuxorg/almalinux:10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: dnf -y -q install python3-markdown >/dev/null
@@ -340,7 +341,7 @@ jobs:
     timeout-minutes: 5
     strategy:
       matrix:
-        image: ["almalinux:10", "debian:12"]
+        image: ["quay.io/almalinuxorg/almalinux:10", "public.ecr.aws/docker/library/debian:12"]
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -367,7 +368,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["almalinux:10", "debian:12"]
+        image: ["quay.io/almalinuxorg/almalinux:10", "public.ecr.aws/docker/library/debian:12"]
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -550,7 +551,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["almalinux:10", "debian:12", "alpine:3.20"]
+        image: ["quay.io/almalinuxorg/almalinux:10", "public.ecr.aws/docker/library/debian:12", "public.ecr.aws/docker/library/alpine:3.20"]
     container: ${{ matrix.image }}
     steps:
       - name: tools (gpg, curl, python3, bash)
@@ -574,7 +575,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["almalinux:10", "debian:12"]
+        image: ["quay.io/almalinuxorg/almalinux:10", "public.ecr.aws/docker/library/debian:12"]
     container: ${{ matrix.image }}
     steps:
       - name: tools (python3, bash, diffutils)
@@ -599,7 +600,7 @@ jobs:
       fail-fast: false
       matrix:
         mut: ["", "recycle"]   # recycle = mutation: check 5a must fail
-    container: almalinux:10
+    container: quay.io/almalinuxorg/almalinux:10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: dnf -y -q install python3 sudo openssh-server openssh-clients procps-ng util-linux shadow-utils >/dev/null
