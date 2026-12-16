@@ -23,3 +23,5 @@ jobs:
       - run: bash tests/test_route_start_prompt.sh
       - run: bash tests/test_check_wiki_triggers.sh
       - run: bash tests/test_no_orphan_tests.sh  # #561
+      - run: bash tests/test_wiki_numbers.sh      # #674
+      - run: bash tools/check-wiki-numbers        # #674: red on a duplicate number
