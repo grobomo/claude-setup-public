@@ -10,6 +10,8 @@
 5. `setup-worker-account --check USER`.
 Steps 3 and 4 are skipped when already logged in; `--relogin` redoes both.
 
+After adding a step to `setup-worker-account`, re-run it on the live workers (`tools/setup-worker-account USER` locally, `tools/login-remote-worker HOST USER` remotely). Workers set up earlier do not get new steps by themselves. The daily health check `worker-setup-drift` (#758) opens a card when one is behind.
+
 ## Who runs it
 `claude` (it holds the ssh key; HOST is an alias in its `~/.ssh/config`), from a gsu plan, because it needs your terminal: [the plan](gsu-login-vps2-claude5.plan.md).
 
