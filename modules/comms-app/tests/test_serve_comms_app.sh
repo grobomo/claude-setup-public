@@ -650,7 +650,7 @@ FOK=1; FN=""
 for e in pdf txt md log csv json yaml yml conf; do
   raw='hello\n'; [ $e = pdf ] && raw='%PDF-1.4\n%x'
   out=$(fup "doc.$e" "$raw" "$TOK"); n=$(fname "$out" 2>/dev/null)
-  [[ "$out" == *" 200" && "$n" =~ ^files/file-[0-9-]+-[0-9a-f]{6}\.$e$ ]] && grep -q "contents/$n" "$POSTED" && grep -qF "$n" "$PF" || { FOK=0; echo "      type $e: $out"; }
+  if ! { [[ "$out" == *" 200" && "$n" =~ ^files/file-[0-9-]+-[0-9a-f]{6}\.$e$ ]] && grep -q "contents/$n" "$POSTED" && grep -qF "$n" "$PF"; }; then FOK=0; echo "      type $e: $out"; fi
   [ $e = pdf ] && FN=$n
 done
 check "F1 each allowed type (pdf txt md log csv json yaml yml conf) uploads: committed under files/, pending (#774)" '[ $FOK = 1 ]'
@@ -976,7 +976,7 @@ out=$(tl "#555 not on board")
 check "CS12 unknown card unchanged (#441)" '[ "$out" = "claude: #555 not on board" ]'
 # #463: a worker (not the manager, CLAUDE_STATUS_NAME=claude) whose card left Now is idle
 printf '{"name":"claude3","time":%s,"text":"Opening the PR"}' "$now" > "$T/st/status/claude3.json"
-# shellcheck disable=SC2317  # called inside check strings
+# shellcheck disable=SC2317,SC2329  # called inside check strings
 w3() { printf '{"time":%s,"task":"%s"}' "$now" "$1" > "$T/st/status/claude3.task"; curl -s -o /dev/null $U/api/list; curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); b=[x for x in d['blocks'] if x['name']=='claude3'][0]; print(b['task'], '|', b['step'], '|', bool(b['idle']), '|', [x for x in d['lines'] if x.startswith('claude3')][0][:19])"; }
 out=$(w3 "#77 Opening the PR")
 check "CS13 worker card in Verify -> idle, no task (#463)" '[ "$out" = " |  | True | claude3: idle since" ]'
@@ -1037,7 +1037,7 @@ check "CS5 bad task file: step line only (#132)" '[ "$(curl -s $U/api/status | p
 rm -r "$T/st/status" "$T/st2"
 check "CS3 status: no dirs -> empty list (#132); stop off (#250)" '[ "$(curl -s $U/api/status | python3 -c "import json,sys;d=json.load(sys.stdin);print(d[\"lines\"],d[\"blocks\"],d[\"stop\"][\"on\"])")" = "[] [] False" ]' 
 # #436: pending steps (secretary pending) in the status
-# shellcheck disable=SC2317  # called inside check strings
+# shellcheck disable=SC2317,SC2329  # called inside check strings
 pj() { curl -s $U/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps(d[\"pending\"]), [x for x in d[\"lines\"] if \"gsu\" in x or \"deploy\" in x])"; }
 check "PN1 no runs table: pending empty, status still loads (#436)" '[ "$(pj)" = "[] []" ]'
 sq "create table runs(id integer primary key, run_repo text, run_id integer, repo text, issue integer, last text, created text, done integer default 0)"
@@ -1051,7 +1051,7 @@ check "PN4 finished steps disappear (#436)" '[ "$(pj)" = "[] []" ]'
 check "PN5 app.js draws a Pending block, redraws on change (#436)" 'J=$(curl -s $U/app.js); [[ "$J" == *"P=d.pending||[],A=d.alarm,k=JSON.stringify([B,d.stop,P,A])"* && "$J" == *"el(\"div\",\"cb pend\")"* ]]'
 # #504: worker alarm row, from the REAL tools/worker-alarm show on a
 # fixture heartbeat; settings come from the router's env file (WAE)
-# shellcheck disable=SC2317  # called inside check strings
+# shellcheck disable=SC2317,SC2329  # called inside check strings
 al() { curl -s $U/api/status | python3 -c "import json,sys; a=json.load(sys.stdin)['alarm']; print(a['state'], '|', ' / '.join(a['lines'])[:40])"; }
 WAE=$T/claude-wake.env; HB=$T/st/router-heartbeat.json; rm -f "$T/st/STOP-ALL"
 check "WA1 no router env file: off, not a false OK (#504)" '[ "$(al)" = "off | router off (ROUTE_ENABLED)" ]'

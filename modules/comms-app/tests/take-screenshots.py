@@ -2112,7 +2112,7 @@ def chat_pictures(browser):
     until(page, "document.getElementById('msg').textContent")
     busy = page.evaluate("[document.getElementById('msg').textContent,"
                          "document.getElementById('qsend').disabled]")
-    if busy != ["sending 2 pictures...", True] or not held:
+    if busy != ["sending 2 attachments...", True] or not held:
         fail("#509 busy state: %r held=%d" % (busy, len(held)))
     if posts and (len(posts[0]["pngs"]) != 2 or posts[0]["text"] != "what is this?"):
         fail("#509 request body: %d pngs, text %r" % (len(posts[0]["pngs"]), posts[0]["text"]))
