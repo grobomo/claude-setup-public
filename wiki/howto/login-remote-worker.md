@@ -13,6 +13,13 @@ Steps 3 and 4 are skipped when already logged in; `--relogin` redoes both.
 ## Who runs it
 `claude` (it holds the ssh key; HOST is an alias in its `~/.ssh/config`), from a gsu plan, because it needs your terminal: [the plan](gsu-login-vps2-claude5.plan.md).
 
+## Stop and resume a remote worker
+1. Stop one worker: `tools/stop-all-claude --only NAME` (for example `--only claude5`), or the same from the app.
+2. Resume: tap Resume in the app (the same as `--only NAME --resume`).
+3. Check: the worker's `.status` file under STATE/STOP-ONE says "resumed".
+
+Known gap (#630): stop on a remote worker does not save its work first. Uncommitted changes and unpushed commits on VPS2 stay there until the card runs again. Until #630 is fixed, let a remote card finish, or accept the loss.
+
 ## Secrets
 Both tokens are typed or pasted at the remote terminal and handled by the two login scripts. The tool never reads, logs or stores them; they are not in argv, env or any file here. gsu-ask saves output only, never typed input.
 
