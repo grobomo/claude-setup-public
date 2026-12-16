@@ -299,5 +299,17 @@ printf 'garbage' >"$T/ssh-status-claude5"; r
 chk "M3b garbage ignored" '[ -z "$(ls -A "$T/rs" 2>/dev/null)" ]'
 rm -f "$T"/ssh-status-*
 
+# N: #797 this server's load stops local workers only
+host() { printf 'MemTotal: 2000000 kB\nMemAvailable: %s kB\n' "$1" >"$T/meminfo"; echo "$2 0.1 0.1 1/100 1" >"$T/loadavg"; }
+reset; printf 'local claude2 1\nvps2 claude5 1\n' >"$T/roster"; cards "$(card 5 Queued)" "$(card 6 Queued)"; host 1500000 50; r
+chk "N1 load 50: remote claude5 starts" '[[ $SSH == *"vps2 start claude5"* ]] && [ "$(starts)" = 1 ]'
+chk "N2 load 50: local claude2 does not, reason names local" '[[ $LOG != *"start claude2"* ]] && [[ $OUT == *"claude2: local busy: load high (50.0)"* ]]'
+reset; printf 'local claude2 1\nvps2 claude5 1\n' >"$T/roster"; cards "$(card 5 Queued)" "$(card 6 Queued)"; host 100000 0.1; r
+chk "N3 low local memory: same, remote starts" '[[ $SSH == *"vps2 start claude5"* ]] && [[ $OUT == *"local busy: low on memory"* ]] && [[ $LOG != *"start claude2"* ]]'
+reset; printf 'local claude2 1\nvps2 claude5 1\n' >"$T/roster"; cards "$(card 5 Queued)" "$(card 6 Queued)"; host 1500000 0.1
+export ROUTE_MAX_5H=80; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r; unset ROUTE_MAX_5H
+chk "N4 account limits still stop everyone" '[[ $OUT == *"limits high"* ]] && [ "$(starts)" = 0 ] && [[ $LOG != *"start claude2"* ]]'
+host 1500000 0.1
+
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
