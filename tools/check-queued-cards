@@ -15,7 +15,9 @@ QUEUE_CHECK_ENABLED=1 (claude-wake.env). Two checks per tick:
 One plain-language line per action on stdout. STOP-ALL set -> nothing.
 A CLOSED card (cards-json `state`) outside Done is moved to Done and
 never alerted or verified (#592).
-Cards with the label `blocked` or `parked` are not alerted.
+Cards with the label `blocked` or `parked` are not alerted. Neither is
+a parent card with an open sub-card (an OPEN card titled "(part of #N)";
+the router skips it too, #655): no worker takes it by design (#675).
 Exit: 0 done, 1 could not read board or PRs, 2 usage or no repo.
 Env: REPO (default PUBLIC_REPO= in board.env), GH (gh), BOARD,
 SECRETARY, CARDS_CMD (prints board cards-json), STATE_DIR,
@@ -32,6 +34,19 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 WORKER_LABEL = "worker-ok"
 SKIP_LABELS = ("blocked", "parked")
+# Same test as open_parents() in route-cards-to-workers (#655).
+PART_OF = re.compile(r"\(part of #(\d+)\)")
+
+
+def open_parents(cards):
+    """{parent: [open sub-card numbers]}; whole-number match."""
+    out = {}
+    for x in cards:
+        if x.get("state") != "OPEN":
+            continue
+        for m in PART_OF.finditer(str(x.get("title") or "")):
+            out.setdefault(int(m.group(1)), []).append(x["number"])
+    return out
 
 
 def env(k, d):
@@ -131,6 +146,7 @@ class Check:
             log(f"cannot list merged PRs (gh rc {rc})")
             return 1
         merged = merged_by_card(prs)
+        parents = open_parents(cards)
         keep = {}
         for c in cards:
             n = c.get("number")
@@ -150,6 +166,8 @@ class Check:
                 continue
             if any(x in labels for x in SKIP_LABELS):
                 continue
+            if n in parents:
+                continue  # #675: parent of open sub-cards, never alerted
             w = self.waiting.get(str(n)) or {"since": self.now, "alerted": False}
             if not w["alerted"] and self.now - w["since"] >= self.hours * 3600:
                 if self.alert(n, self.now - w["since"]):

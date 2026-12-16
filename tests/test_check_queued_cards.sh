@@ -112,6 +112,21 @@ t "#592 dry run: would move, no call" '[ ! -e "$T/board.log" ] && grep -q "would
 BOARD_RC=1 go
 t "#592 move fails: reported, exit 0" '[ $rc = 0 ] && grep -q "move failed" <<<"$out"'
 
+# #675: a parent with an open sub-card is never alerted
+reset
+echo '[{"number":636,"status":"Queued","state":"OPEN","title":"Big","labels":[]},
+      {"number":63,"status":"Queued","state":"OPEN","title":"Small","labels":[]},
+      {"number":660,"status":"Now","state":"OPEN","title":"X (part of #636)","labels":[]}]' >"$T/cards.json"
+go
+NOW=$((1000000+9000)) go
+t "#675 parent of open sub-card: no alert" '! grep -q "#636" "$T/say.log"'
+t "#675 #63 is not matched by #636" 'says 1 && grep -q "#63 " "$T/say.log"'
+echo '[{"number":636,"status":"Queued","state":"OPEN","title":"Big","labels":[]},
+      {"number":660,"status":"Done","state":"CLOSED","title":"X (part of #636)","labels":[]}]' >"$T/cards.json"
+NOW=$((1000000+20000)) go
+NOW=$((1000000+30000)) go
+t "#675 sub-card closed: parent alerts again" 'grep -q "#636" "$T/say.log"'
+
 reset; touch "$T/st/STOP-ALL"; go
 t "STOP-ALL: nothing" '[ $rc = 0 ] && [ ! -e "$T/gh.log" ]'
 reset; echo oops >"$T/cards.json"; go
