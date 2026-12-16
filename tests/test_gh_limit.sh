@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Tests #669: secondary-rate-limit backoff (tools/gh_limit.py), the shared
+# cards-json copy (tools/board), tools/gh-limit-check. Fake gh, no network, no sleeping.
+# Usage: bash tests/test_gh_limit.sh
+# shellcheck disable=SC2016,SC2034
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT INT TERM
+export GH_LIMIT_DIR=$T/state GH_LIMIT_SLEEP_LOG=$T/sleeps GH=$T/gh BOARD_CONFIG=$T/board.env
+export BOARD_SEEN=$T/seen.json BOARD_SNAPSHOT=$T/snap SECRETARY_DB=$T/none.db STATE_DIR=$T/sd
+mkdir -p "$T/sd"
+printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fail=$fail; fi; }
+n() { wc -l < "$1" 2>/dev/null || echo 0; }
+
+# Fake gh: counts calls in $T/count; FAKE_LIMIT=N: first N calls answer 403 secondary limit.
+cat > "$T/gh" <<'STUB'
+#!/usr/bin/env python3
+import json, os, sys
+T = os.path.dirname(os.path.abspath(__file__))
+c = int(open(T + "/count").read()) if os.path.exists(T + "/count") else 0
+open(T + "/count", "w").write(str(c + 1))
+a = sys.argv[1:]
+if c < int(os.environ.get("FAKE_LIMIT", "0")):
+    print("gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403) " + os.environ.get("FAKE_HINT", ""), file=sys.stderr); sys.exit(1)
+if a[:2] == ["api", "rate_limit"]:
+    print(json.dumps({"resources": {"graphql": {"limit": 5000, "remaining": int(os.environ.get("FAKE_REMAIN", "4000"))}}}))
+elif a[:2] == ["api", "graphql"]:
+    q = a[a.index("-f") + 1]
+    items = {"items": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
+        {"id": "I1", "updatedAt": "x", "content": {"number": 7, "title": "t", "state": "OPEN", "labels": {"nodes": []}},
+         "fieldValueByName": {"name": "Queued"}}]}}
+    print(json.dumps({"data": {"viewer": {"projectV2": items}}}))
+elif a[:2] == ["issue", "view"]:
+    print("OPEN")
+STUB
+chmod +x "$T/gh"
+reset() { rm -rf "$T/count" "$T/sleeps" "$T/state"; }
+py() { python3 -I -c "import sys; sys.path.insert(0, '$ROOT/tools'); import gh_limit as g; r = g.run(['$T/gh', 'issue', 'view', '1'], caller='t'); print(r.returncode, r.stdout.strip(), r.stderr.strip()[:60])"; }
+
+reset; out=$(py)
+check "GL1 no limit: one call, no sleep" '[ "$(cat $T/count)" = 1 ] && [ ! -e $T/sleeps ] && [ "${out%% *}" = 0 ]'
+
+reset; out=$(FAKE_LIMIT=1 py)
+check "GL2 one 403: sleeps 60-90 s (jitter), retries once, then ok" '[ "$(cat $T/count)" = 2 ] && [ "${out%% *}" = 0 ] && awk "{exit !(\$1>=60 && \$1<=90)}" $T/sleeps'
+
+reset; out=$(FAKE_LIMIT=99 py)
+check "GL3 storm: always 403 -> 3 calls only (not endless), 2 sleeps, doubling, rc 1" '[ "$(cat $T/count)" = 3 ] && [ "$(n $T/sleeps)" = 2 ] && [ "${out%% *}" = 1 ] && awk "NR==2{exit !(\$1>=120)}" $T/sleeps'
+
+reset; out=$(FAKE_LIMIT=1 FAKE_HINT="retry-after: 30" py)
+check "GL4 honors retry-after 30 (30-45 s, not 60)" 'awk "{exit !(\$1>=30 && \$1<=45)}" $T/sleeps'
+
+# the block is shared: after GL3 a new process fails fast or waits; it must not call gh while blocked longer than the cap
+reset; FAKE_LIMIT=99 py >/dev/null; c0=$(cat "$T/count"); : > "$T/sleeps"
+out=$(GH_LIMIT_MAX_SLEEP=5 py)
+check "GL5 another tool during the block: rc 75, no gh call" '[ "${out%% *}" = 75 ] && [ "$(cat $T/count)" = "$c0" ]'
+
+check "GL6 hit is logged for the health check" '[ "$(n $T/state/hits.tsv)" = 3 ]'
+
+# health check
+reset; out=$(FAKE_LIMIT=99 py >/dev/null; bash -c "$ROOT/tools/gh-limit-check" 2>&1); rc=$?
+check "GL7 gh-limit-check warns after a hit (rc 1)" '[ $rc = 1 ] && echo "$out" | grep -q "secondary rate limit hit"'
+reset; out=$(FAKE_REMAIN=900 "$ROOT/tools/gh-limit-check" 2>&1); rc=$?
+check "GL8 gh-limit-check warns under 20% remaining" '[ $rc = 1 ] && echo "$out" | grep -q "under 20%"'
+reset; out=$("$ROOT/tools/gh-limit-check" 2>&1); rc=$?
+check "GL9 gh-limit-check ok when fine" '[ $rc = 0 ] && echo "$out" | grep -q "^ok"'
+py >/dev/null; py >/dev/null; out=$("$ROOT/tools/gh-limit-check" --top)
+check "GL10 --top counts calls per caller" 'echo "$out" | grep -q "t  issue view"'
+
+# shared cards-json
+reset; B="python3 -I $ROOT/tools/board"
+$B cards-json >/dev/null; c1=$(cat "$T/count"); out=$($B cards-json); c2=$(cat "$T/count")
+check "GL11 second cards-json within TTL: no new gh call, same JSON" '[ "$c2" = "$c1" ] && echo "$out" | grep -q "\"number\": 7"'
+out=$(BOARD_CARDS_TTL=0 $B cards-json >/dev/null; BOARD_CARDS_TTL=0 $B cards-json >/dev/null); c3=$(cat "$T/count")
+check "GL12 TTL 0: no cache, fetches again" '[ "$c3" -gt "$c2" ]'
+$B cards-json >/dev/null; $B adopt 7 >/dev/null 2>&1; ls "$T/state/cards.json" >/dev/null 2>&1; rc=$?
+check "GL13 a changing board command drops the shared copy" '[ $rc != 0 ]'
+reset; FAKE_LIMIT=1 $B cards-json >/dev/null 2>&1; rc=$?
+check "GL14 board cards-json rides out one secondary-limit 403" '[ $rc = 0 ] && [ -s $T/sleeps ]'
+unset GH_LIMIT_DIR; out=$(GH=$T/gh python3 -I -c "import sys; sys.path.insert(0, '$ROOT/tools'); import gh_limit as g; print(g.ENABLED)")
+check "GL15 fake GH without GH_LIMIT_DIR: state off (tests never touch the real dir)" '[ "$out" = False ]'
+echo "passed $pass failed $fail"; [ "$fail" = 0 ]
