@@ -5,7 +5,14 @@
   dispatch-queued-cards [--dry-run]
 
 One run (the wake timer calls it before the router):
-1. Off switch L1_DISPATCH=0 or STOP-ALL -> nothing.
+1. STOP-ALL -> nothing.
+1a. Adopt (#708): an open issue labelled worker-ok (not blocked)
+   that is not on the board goes on it with ADOPT_CMD (default
+   `board adopt N`, to Queued); log "adopted #N". The router only
+   sees board cards, so a plain `gh issue create --label worker-ok`
+   sat off the board for hours (#630). Runs even with
+   L1_DISPATCH=0: it makes no model call.
+1b. Off switch L1_DISPATCH=0 -> stop here.
 2. Candidates: open cards in Queued without worker-ok, in board
    order (priority, pinned, number). A labelled card is already
    the router's: a worker plans it itself (#275, decision 0050).
@@ -17,12 +24,13 @@ One run (the wake timer calls it before the router):
    0 labelled, 1 no, 4 already has a Plan/Brief -> marker written;
    3 (cap, usage pause, STOP-ALL) -> stop this run, no marker;
    5 (gh error) or anything else -> no marker, tried next run.
---dry-run: print the cards it would send, change nothing.
+--dry-run: print the cards it would adopt and send, change nothing.
 
 Env (tests and config): STATE_DIR, PROJECT_DIR, CARDS_CMD (prints
 [{number,status,prio,pin,state,labels}]), GH_BIN, REPO,
 DISPATCH_CMD (default triage-issue-with-l1 dispatch),
-DISPATCH_PER_RUN, DISPATCH_CALL_TIMEOUT (240 s), L1_DISPATCH.
+DISPATCH_PER_RUN, DISPATCH_CALL_TIMEOUT (240 s), L1_DISPATCH,
+ADOPT_CMD (default tools/board adopt).
 """
 import fcntl
 import hashlib
@@ -38,6 +46,7 @@ STATE = os.environ.get("STATE_DIR") or os.path.join(
 PROJ = os.environ.get("PROJECT_DIR") or os.path.join(HOME, "claude-setup")
 GH = os.environ.get("GH_BIN", "gh")
 LABEL = "worker-ok"
+BLOCKED = "blocked"
 MARKS = os.path.join(STATE, "dispatch")
 
 
@@ -90,13 +99,43 @@ def write_mark(n, h, rc):
     os.replace(tmp, os.path.join(MARKS, str(n)))
 
 
+def labels_of(issue):
+    """gh gives labels as [{name: ...}]; tests may give plain names."""
+    return {x.get("name") if isinstance(x, dict) else x
+            for x in issue.get("labels") or []}
+
+
+def adopt(cards, issues, dry):
+    """#708: open worker-ok issues missing from the board -> Queued.
+    `issues` is the open list, so closed ones never qualify."""
+    on_board = {c["number"] for c in cards}
+    want = sorted(i["number"] for i in issues
+                  if i["number"] not in on_board
+                  and LABEL in labels_of(i) and BLOCKED not in labels_of(i))
+    acmd = os.environ.get("ADOPT_CMD") or os.path.join(
+        PROJ, "tools/board") + " adopt"
+    for n in want:
+        if dry:
+            print(f"would adopt #{n}")
+            continue
+        try:
+            r = subprocess.run(shlex.split(acmd) + [str(n)], timeout=120,
+                               capture_output=True, text=True)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"adopt #{n}: {e}", file=sys.stderr)
+            continue
+        if r.returncode:
+            print(f"adopt #{n}: rc {r.returncode} {r.stderr.strip()[:200]}",
+                  file=sys.stderr)
+        else:
+            print(f"adopted #{n}")
+
+
 def main(argv):
     dry = argv == ["--dry-run"]
     if argv and not dry:
         print("usage: dispatch-queued-cards [--dry-run]", file=sys.stderr)
         return 2
-    if os.environ.get("L1_DISPATCH", "1") == "0":
-        return 0
     if os.path.exists(os.path.join(STATE, "STOP-ALL")):
         return 0
     os.makedirs(STATE, exist_ok=True)
@@ -116,12 +155,15 @@ def main(argv):
             check=True).stdout)
         issues = json.loads(subprocess.run(
             [GH, "issue", "list", "-R", rp, "--state", "open", "--limit",
-             "500", "--json", "number,title,body"], capture_output=True,
+             "500", "--json", "number,title,body,labels"], capture_output=True,
             text=True, timeout=120, check=True).stdout)
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         print(f"dispatch: list failed: {e}", file=sys.stderr)
         return 1
     text = {i["number"]: i for i in issues}
+    adopt(cards, issues, dry)
+    if os.environ.get("L1_DISPATCH", "1") == "0":
+        return 0
     # 0050: a labelled card needs no Brief (the worker plans it)
     pool = [c for c in cards if c.get("status") == "Queued"
             and c.get("state") == "OPEN" and c["number"] in text
