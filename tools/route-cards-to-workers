@@ -1904,7 +1904,11 @@ class Router:
         except (RuntimeError, ValueError, subprocess.SubprocessError, OSError) as e:
             print(f"#{card}: auto-review post failed ({e}); retried next tick")
             return
-        self.c.execute("UPDATE reviews SET posted_at=? WHERE pr=? AND head=?", (now, url, head))
+        # #747: the real post time, not the tick start: the review run
+        # before this took minutes, and body_answers() compares ask times
+        # with posted_at.
+        self.c.execute("UPDATE reviews SET posted_at=? WHERE pr=? AND head=?",
+                       (int(time.time()), url, head))
         print(f"#{card}: auto-review posted on PR {num}")
 
     def leaders(self):
