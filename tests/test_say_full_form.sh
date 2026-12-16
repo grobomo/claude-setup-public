@@ -33,7 +33,7 @@ t "AQ1 approval-queue note says o/board#7" 'grep -q "say --no-ask o/board#7 hell
 rm -f "$SAYLOG"
 
 # approval-queue: no board repo known -> refuse, never a bare #N
-out=$(REPO= python3 -I - "$D/tools/approval-queue" <<'P' 2>&1
+out=$(REPO='' python3 -I - "$D/tools/approval-queue" <<'P' 2>&1
 import importlib.machinery, importlib.util, sys
 l = importlib.machinery.SourceFileLoader("aq", sys.argv[1])
 m = importlib.util.module_from_spec(importlib.util.spec_from_loader("aq", l))
@@ -43,11 +43,16 @@ P
 )
 t "AQ2 approval-queue with no repo: dies, no bare say" '[[ $out == *"set REPO="* ]] && [ ! -e "$SAYLOG" ]'
 
+# approval-queue post: ask goes to OWNER/NAME#N (#768)
+printf '## #12 A card\n' > "$T/plan.md"
+out=$("$D/tools/approval-queue" post "$T/plan.md" 9 2>&1)
+t "AQ3 approval-queue post says o/board#9" \
+  'grep -q -- "say --as claude o/board#9 -F" "$SAYLOG"'
+rm -f "$SAYLOG"
+
 # grep test: no machine caller builds a bare #N for say.
-# Known open caller (needs the board repo plumbed in): follow-up.
-ALLOW="modules/claude/office-watchdog/check-office.py"
 bad=$(cd "$D" && grep -rnI -A1 '"say"' tools modules 2>/dev/null \
-  | grep -vE '/tests?/|^tools/secretary' | grep -vF "$ALLOW" \
+  | grep -vE '/tests?/|^tools/secretary' \
   | grep -E '"say".*(f"#\{|"#" *\+)|^[^ ]+-[0-9]+-[[:space:]]*(f"#\{|"#" *\+)' || true)
 out=$bad
 t "G1 no bare f\"#{..} / \"#\"+ passed to say" '[ -z "$bad" ]'
