@@ -697,6 +697,14 @@ $MK
 
 [auto-review] changes (PR 9, head h9)")]" gv 2026-12-14T05:40:00Z
 chk "P25l route-act auto review (marker line) -> changes (#566)" '[ "$OUT" = True ]'
+CM="[$(cm 2026-12-14T06:00:00Z "[L4 claude] $MK
+Rename X.")]" gv 2026-12-14T05:40:00Z
+chk "P25m speaker tag before marker line -> changes (#746)" '[ "$OUT" = True ]'
+CM="[$(cm 2026-12-14T06:00:00Z "[L4 claude] $MK
+Rename X.")]" gv 2026-12-14T05:40:00Z OPEN ask_at
+chk "P25n speaker tag before marker line -> ask_at set (#746)" '[ "$OUT" != 0 ]'
+CM="[$(cm 2026-12-14T06:00:00Z "see [a] [b] $MK")]" gv 2026-12-14T05:40:00Z
+chk "P25o two tags or text before marker -> no changes (#746)" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK" stranger)]" gv 2026-12-14T05:40:00Z
 chk "P25c marker from another login -> no changes" '[ "$OUT" = False ]'
 CM="[$(cm 2026-12-14T06:00:00Z "$MK
