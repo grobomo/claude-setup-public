@@ -28,6 +28,9 @@
 # live) or a {claudeN} Agent -> refused (exit 1, line
 # unchanged); --take overrides. The #545 timer pulled fresh
 # worker-ok cards into Now and the router skipped them.
+# Also refused: a blocked card whose Agent is not {claude}
+# ("#N is blocked; use --take"); the manager's own blocked
+# card (#742) stays allowed.
 case ${1-} in
   -h|--help) sed -n '2,/^[^#]/p' "$0" | sed '$d;s/^# \{0,1\}//'
              exit 0 ;;
@@ -55,11 +58,14 @@ case $T in "#"[0-9]*)
     MGR=--manager
     case ${CLAUDE_AGENT:-$(id -un)} in claude[2-9]) MGR= ;; esac
     [ -z "$TAKE" ] || MGR=
-    "$B" is-open "$N" $MGR; r=$?
+    WHY=$("$B" is-open "$N" $MGR); r=$?
     case $r in
       0) ;;
       3) echo "doing: could not check #$N; going on" >&2 ;;
-      4) echo "doing: #$N is queued for workers (worker-ok); use --take" >&2
+      4) case $WHY in
+           blocked) echo "doing: #$N is blocked; use --take" >&2 ;;
+           *) echo "doing: #$N is queued for workers (worker-ok); use --take" >&2 ;;
+         esac
          exit 1 ;;
       *) echo "doing: #$N is not an open card; open one first (board add Now \"TITLE\" BODY) or omit #N" >&2
          exit 1 ;;

@@ -717,11 +717,20 @@ printf '#!/bin/sh\ncase "$3" in 5) echo OPEN;; 6) echo CLOSED;;\n 7) echo "Could
 r=""; for n in 5 6 7 8; do GH=$T/gh613 $B is-open $n 2>/dev/null; r="$r$?"; done; out=$r
 check "IO1 is-open: open 0, closed 1, missing 1, gh error 3 (#613)" '[ "$r" = 0113 ]'
 # #818: --manager: 4 for a worker's card (live label or snapshot Agent)
-printf '#!/bin/sh\ncase "$3" in 9) echo "OPEN P1 worker-ok";; 8) echo "HTTP 502" >&2; exit 1;; *) echo "OPEN P1";; esac\n' > "$T/gh818"; chmod +x "$T/gh818"
-printf '#10 [Queued] w {claude2}\n#11 [Now] m {claude} {blocked}\n#12 [Queued] worker-ok in title {claude}\n' > "$T/snap818"
+printf '#!/bin/sh\ncase "$3" in 9) echo "OPEN P1 worker-ok";; 8) echo "HTTP 502" >&2; exit 1;; 11|13|14) echo "OPEN blocked";; *) echo "OPEN P1";; esac\n' > "$T/gh818"; chmod +x "$T/gh818"
+printf '#10 [Queued] w {claude2}\n#11 [Now] m {claude} {blocked}\n#12 [Queued] worker-ok in title {claude}\n#14 [Queued] b {claude3} {blocked}\n' > "$T/snap818"
 r=""; for a in "9" "9 --manager" "10 --manager" "11 --manager" "12 --manager" "8 --manager" "5 --bogus"; do
-  BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open $a >/dev/null 2>&1; r="$r$?"; done; out=$r
+  read -ra args <<< "$a"
+  BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open "${args[@]}" >/dev/null 2>&1; r="$r$?"; done; out=$r
 check "IO2 #818 is-open --manager: label 4, Agent claudeN 4, else 0; gh error 3" '[ "${r:0:6}" = 044003 ] && [ "${r:6}" != 0 ] && [ "${r:6}" != 4 ]'
+# #818 addendum (#703): blocked (live label) and Agent not {claude} -> 4
+o13=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 13 --manager 2>/dev/null); r13=$?
+o14=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 14 --manager 2>/dev/null); r14=$?
+o9=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 9 --manager 2>/dev/null)
+o11=$(BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 11 --manager 2>/dev/null)
+BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open 13 >/dev/null 2>&1; r13p=$?
+out="13:$r13/$o13 14:$r14/$o14 9:$o9 11:$o11 13p:$r13p"
+check "IO3 #818 blocked, no Agent: 4 blocked; {claude}: 0; claudeN: worker-ok; no --manager: 0" '[ "$out" = "13:4/blocked 14:4/worker-ok 9:worker-ok 11: 13p:0" ]'
 # #596: add -F FILE reads the body; a lone path is refused
 printf 'Body from a file\nline two\n' > "$T/body596.txt"
 out=$($B add Queued "T596 file" -F "$T/body596.txt" 2>&1); rc=$?

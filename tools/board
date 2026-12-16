@@ -14,6 +14,8 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     #818 --manager: 4 if open but a
                                     worker's (worker-ok label, live;
                                     or {claudeN} Agent in the snapshot)
+                                    or blocked (live) and not {claude};
+                                    prints the reason (worker-ok|blocked)
   board ensure "TITLE"              #417: print the number of the open card
                                     titled exactly TITLE; none: add it to
                                     Queued first; #598: never a Verify, Parked, Waiting card (tools/doing: a task line
@@ -236,22 +238,29 @@ def gh(*args, parse=False):
     return json.loads(r.stdout) if parse else r.stdout.strip()
 
 
-def snapshot_agent(n):
-    """#818: the worker Agent ("claude2".."claude9") in #n's snapshot
-    line tags, else "". No snapshot: ""."""
+def snapshot_tags(n):
+    """#818: the trailing {tags} of #n's snapshot line, e.g.
+    ["{claude}", "{blocked}"]. No snapshot or no line: []."""
     path = os.environ.get("BOARD_SNAPSHOT") or os.path.expanduser(
         "~/.local/state/claude-setup/board-snapshot.txt")
     try:
         with open(path) as f:
             lines = f.read().splitlines()
     except OSError:
-        return ""
+        return []
     for l in lines:
         if l.split(" ", 1)[0] == f"#{n}":
             m = TAGS_RE.search(l.split("] ", 1)[-1])
-            for t in (m.group(0).split() if m else []):
-                if re.fullmatch(r"\{claude[2-9]\}", t):
-                    return t[1:-1]
+            return m.group(0).split() if m else []
+    return []
+
+
+def snapshot_agent(n):
+    """#818: the worker Agent ("claude2".."claude9") in #n's snapshot
+    line tags, else "". No snapshot: ""."""
+    for t in snapshot_tags(n):
+        if re.fullmatch(r"\{claude[2-9]\}", t):
+            return t[1:-1]
     return ""
 
 
@@ -262,7 +271,10 @@ def is_open(repo, n, manager=False):
     (read live: a raw gh label edit is not in the snapshot yet) or a
     worker Agent in the snapshot. The manager's line must not take it
     (the #545 timer pulled #816 and #817 into Now; the router skipped
-    them)."""
+    them). Also 4 when labeled blocked (live) and the snapshot Agent
+    is not {claude}: the router skips blocked cards, but the manager's
+    own blocked card (#742) stays its own. Prints the reason
+    ("worker-ok" or "blocked") on stdout for tools/doing."""
     try:
         r = gh_limit.run([GH, "issue", "view", n, "-R", repo, "--json",
                           "state,labels", "-q",
@@ -275,6 +287,11 @@ def is_open(repo, n, manager=False):
         st, *labels = r.stdout.split() or [""]
         if st == "OPEN":
             if manager and (WORKER_LABEL in labels or snapshot_agent(n)):
+                print(WORKER_LABEL)
+                return 4
+            if manager and BLOCKED_LABEL in labels \
+                    and "{claude}" not in snapshot_tags(n):
+                print(BLOCKED_LABEL)
                 return 4
             return 0
         print(f"board: #{n} is {st.lower() or 'unknown'}", file=sys.stderr)

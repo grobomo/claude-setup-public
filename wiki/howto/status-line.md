@@ -44,7 +44,11 @@ claude: #132 building status line
    names a worker's card (#818): label
    worker-ok (read live) or Agent
    claudeN -> refused, exit 1, line
-   unchanged; `--take` overrides.
+   unchanged; `--take` overrides. Same
+   for a card labeled blocked whose
+   Agent is not {claude} ("#N is
+   blocked; use --take"); the manager's
+   own blocked card (#742) is allowed.
    `board move N Done` closes an open
    card only if it is an unused ensure
    stub (by-claude, #417 body, no user
