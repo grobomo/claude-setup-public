@@ -651,7 +651,10 @@ def shots(page, mode):
     page.unroute(VRX); page.unroute("**/api/reply")
     page.evaluate('(v)=>{["ok8","ok9"].forEach(k=>localStorage.removeItem(k));'
                   'if(v==null)localStorage.removeItem("list");else localStorage.setItem("list",v)}', vold)
-    page.click("#upd")
+    # A sent reply redrew #list from the fake list (answered()); a
+    # refresh does not redraw when the fetched list equals the cache,
+    # so reload: the page draws the restored list, bell view closed.
+    page.reload(); page.wait_for_selector("#list li")
     # put #1 back (a lower id is Undo) so the next mode sees all
     page.evaluate('fetch("api/feedread",{method:"POST",headers:{"Content-Type":'
                   '"application/json"},body:JSON.stringify({token:'
