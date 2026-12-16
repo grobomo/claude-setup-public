@@ -4,7 +4,10 @@
 # PR 1: protected, no OK. PR 2: protected, OK on head -> allow.
 # PR 3: protected, OK on an older commit. PR 4: clean.
 # PR 5: gh fails -> deny (fail closed). PR 6: rename away from a
-# protected path. Test commands are literal strings.
+# protected path. PR 7: OK, then a send-back comment -> deny (#709).
+# PR 2: send-back, then OK -> allow. PR 8: OK, no comments -> allow.
+# PR 9: comments read fails -> deny. PR 10: OK, send-back, new OK
+# -> allow (the newest OK counts). Test commands are literal strings.
 # shellcheck disable=SC2016
 set -u
 D=$(cd "$(dirname "$0")/../../../.." && pwd)
@@ -21,6 +24,9 @@ cat >"$T/bin/gh" <<'GH'
 H=1111111111111111111111111111111111111111
 OLD=2222222222222222222222222222222222222222
 P=tools/check-protected-paths
+T0=2026-12-16T04:10:00Z T1=2026-12-16T04:14:40Z
+T2=2026-12-16T04:18:58Z C='<!-- manager: changes -->'
+T3=2026-12-16T04:20:00Z
 if [ "$1 $2" = "pr view" ]; then
   n=${3##*/}
   [ "$n" = 5 ] && { echo "boom" >&2; exit 1; }
@@ -34,10 +40,26 @@ case "$4" in
     echo "[[{\"filename\":\"t/x\",\"previous_filename\":\"$P\"}]]" ;;
   */files) echo "[[{\"filename\":\"$P\"}]]" ;;
   repos/o/r/pulls/2/reviews) echo "[[{\"commit_id\":\"$OLD\","\
-"\"body\":\"no\"},{\"commit_id\":\"$H\",\"body\":\"Manager: OK x\"}]]" ;;
+"\"body\":\"no\"},{\"commit_id\":\"$H\",\"body\":\"Manager: OK x\","\
+"\"submitted_at\":\"$T1\"}]]" ;;
+  repos/o/r/pulls/[789]/reviews) echo "[[{\"commit_id\":\"$H\","\
+"\"body\":\"Manager: OK\",\"submitted_at\":\"$T1\"}]]" ;;
   repos/o/r/pulls/3/reviews)
     echo "[[{\"commit_id\":\"$OLD\",\"body\":\"Manager: OK\"}]]" ;;
+  repos/o/r/pulls/10/reviews) echo "[[{\"commit_id\":\"$H\","\
+"\"body\":\"Manager: OK\",\"submitted_at\":\"$T3\"},"\
+"{\"commit_id\":\"$H\",\"body\":\"Manager: OK\","\
+"\"submitted_at\":\"$T1\"}]]" ;;
   */reviews) echo '[[]]' ;;
+  repos/o/r/issues/2/comments)
+    echo "[[{\"body\":\"$C\",\"created_at\":\"$T0\"}]]" ;;
+  repos/o/r/issues/7/comments) echo "[[{\"body\":\"hi\","\
+"\"created_at\":\"$T0\"}],[{\"body\":\"x\\n$C\","\
+"\"created_at\":\"$T2\",\"html_url\":\"u7\"}]]" ;;
+  repos/o/r/issues/10/comments)
+    echo "[[{\"body\":\"$C\",\"created_at\":\"$T2\"}]]" ;;
+  repos/o/r/issues/9/comments) echo nope >&2; exit 1 ;;
+  */comments) echo '[[]]' ;;
   *) exit 1 ;;
 esac
 GH
@@ -56,6 +78,10 @@ run 2 'gh pr merge 3 --squash'
 run 0 'gh pr merge 4 --squash'
 run 2 'gh pr merge 5 --squash'
 run 2 'gh pr merge 6 --squash'
+run 2 'gh pr merge 7 --squash'
+run 0 'gh pr merge 8 --squash'
+run 2 'gh pr merge 9 --squash'
+run 0 'gh pr merge 10 --squash'
 run 2 'gh pr merge --squash -R o/r 1'
 run 0 'gh pr merge -R o/r --squash https://github.com/o/r/pull/4'
 run 2 'git pull && gh pr merge 1 -s --body "ok"'
@@ -91,5 +117,10 @@ m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 1"}}' \
   | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
 case "$m" in *"Manager: OK"*1111111*) echo "ok   message";;
   *) echo "FAIL message: $m"; fail=1;; esac
+# send-back message names the comment URL
+m=$(printf '%s' '{"tool_input":{"command":"gh pr merge 7"}}' \
+  | PATH="$T/bin:$PATH" python3 -I "$M/guard-protected-merge.py" 2>&1)
+case "$m" in *"sent back after the OK (u7)"*) echo "ok   message 7";;
+  *) echo "FAIL message 7: $m"; fail=1;; esac
 echo "fail=$fail"
 [ "$fail" = 0 ]

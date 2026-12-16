@@ -7,6 +7,8 @@ unless the PR's HEAD commit has a review whose body starts with
 "Manager: OK". PR 360 was merged by hand and skipped the gate (#578).
 Decision 0068: the manager may merge protected PRs, after review; the
 user's gate is the gsu run.
+A PR comment with "<!-- manager: changes -->" newer than the newest
+such OK cancels it (#709: PR 489 was merged after a send-back).
 
 Fail closed: when a `gh pr merge` is found and anything needed for the
 check fails (no PR named, gh error, checker missing or rc 2), deny.
@@ -23,11 +25,14 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 CHECKER = os.path.join(ROOT, "tools", "check-protected-paths")
 OK_PREFIX = "Manager: OK"
+# Send-back marker (route-act, deny-raw-gh-comment.py, route-prs).
+SENT_BACK = "<!-- manager: changes -->"
 # Total time budget for all gh calls of one hook run. The hook entry
 # has "timeout": 60 (install-continuous-work.sh). A PreToolUse hook
 # that times out does NOT block the tool call, so we must deny
@@ -105,6 +110,14 @@ def gh(args, cwd):
         raise Deny(f"gh {' '.join(args[:2])}: output is not JSON")
 
 
+def when(ts):
+    """ISO 8601 GitHub time -> aware datetime; Deny if unreadable."""
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        raise Deny(f"unreadable time {ts!r} on a review or comment")
+
+
 def check(sel, repo, cwd):
     """None = allow; else raise Deny(reason)."""
     if not sel or not re.fullmatch(r"[\w./:#-]+", sel):
@@ -139,11 +152,22 @@ def check(sel, repo, cwd):
         raise Deny(f"check-protected-paths failed (rc {r.returncode})")
     hits = [x.split(": ", 1)[-1] for x in r.stdout.splitlines()]
     reviews = gh(["api", "--paginate", "--slurp", f"{api}/reviews"], cwd)
-    for p in reviews or []:
-        for rv in p:
-            if rv.get("commit_id") == head and \
-                    (rv.get("body") or "").lstrip().startswith(OK_PREFIX):
-                return None
+    oks = [when(rv.get("submitted_at")) for p in reviews or [] for rv in p
+           if rv.get("commit_id") == head and
+           (rv.get("body") or "").lstrip().startswith(OK_PREFIX)]
+    if oks:
+        ok_at = max(oks)
+        # A send-back after the OK cancels it (#709, PR 489).
+        cs = gh(["api", "--paginate", "--slurp",
+                 f"repos/{m.group(1)}/issues/{n}/comments"], cwd)
+        for p in cs or []:
+            for c in p:
+                if SENT_BACK in (c.get("body") or "") and \
+                        when(c.get("created_at")) > ok_at:
+                    raise Deny(f"PR {n} was sent back after the OK "
+                               f"({c.get('html_url') or 'comment'}). "
+                               f"Fix, or post a new OK review.")
+        return None
     raise Deny(f"PR {n} touches protected paths ({', '.join(hits[:3])}). "
                f"Review it, then post a PR review starting "
                f"\"{OK_PREFIX}\" on head {head[:7]}, then merge "
