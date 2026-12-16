@@ -1522,6 +1522,8 @@ assert m.feed_summarize(7,2)[0]==404 and m.feed_summarize(8,3)[0]==404 and runs(
 assert m.feed_summarize(9,4)[0]==502 and runs()==2 and '9:4' not in m.sum_state()['sum']  # bad output: not cached, still counted
 os.environ['FEED_SUMMARY_BUDGET']='2'; assert m.feed_summarize(9,4)[0]==429 and runs()==2  # budget used: no run
 assert oct(os.stat(m.sum_path()).st_mode)[-3:]=='600'
+st=m.sum_state(); st['sum']['7:3']['group']='needs-you'; json.dump(st,open(m.sum_path(),'w'))  # #740: stale group
+it={c['n']:c for c in m.feed_items()['items']}; assert it[7]['group']=='fyi' and it[7]['line']=='Asks you: a or b', it
 print('ok')
 PY
 mkdir -p "$T/fs/st"; out=$(CL_RUNS=$T/fs/runs STATE_DIR=$T/fs/st SECRETARY_DB=$T/fs/st/s.db COMMS_REPO=o/r python3 -I "$T/fd/s.py" "$S" 2>&1)
