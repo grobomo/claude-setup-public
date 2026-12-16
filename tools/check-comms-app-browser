@@ -12,7 +12,7 @@
 # Playwright from a pinned venv (the CI pins). Output: the FAIL lines
 # and the summary; paste the FAIL lines in the PR.
 # Exit: 0 passed, 1 a check FAILED, 2 error, 3 skipped (no image, no
-# Playwright, or MemAvailable < CHECK_MIN_MB: say so in the PR, never
+# Playwright, node cannot exec in the image (#694), or MemAvailable < CHECK_MIN_MB: say so in the PR, never
 # force it: an OOM hurts the other workers, #636).
 # --setup: pip-installs the pinned Playwright into PW_VENV (needs
 # network, no sudo) and, if the image is missing, `podman load`s it
@@ -53,6 +53,15 @@ mb=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' \
   "${MEMINFO:-/proc/meminfo}" 2>/dev/null)
 if [ "${mb:-0}" -lt "$min" ]; then
   echo "skipped: MemAvailable ${mb:-?} MB < $min MB (RAM admission, #636); say so in the PR"
+  exit 3
+fi
+# Preflight (#694): in some accounts the kernel refuses to exec many
+# image binaries (ENOENT "required file not found", rc 127) though the
+# files exist. Then the real run only dies with a confusing crash, so
+# say so and skip. Same mount flags as the real run.
+if ! $pm run --rm --network=none -v "$site":/pw:ro,Z "$img" \
+  /pw/playwright/driver/node --version >/dev/null 2>&1; then
+  echo "skipped: node cannot exec in image $img in this account (#694, see wiki/lessons/694-image-exec-enoent.md); say so in the PR"
   exit 3
 fi
 w=$(mktemp -d) || exit 2
