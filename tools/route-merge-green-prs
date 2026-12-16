@@ -32,6 +32,8 @@ refused, and the newest comment newer than the head commit starts
 PR: one secretary alert per head says to run tools/approve-pr N. Also one alert
 per change of the set "open PR that a Queued card waits for"
 ("after #N (PR M)" in the card body).
+#633: a refused auto-review (no OK comment needed) also gets one secretary
+alert per head; tools/approve-pr N then passes it (self-merge-pr).
 One plain-language line per PR on stdout (the wake script appends
 it to claude-work.log). STOP-ALL set -> does nothing.
 Exit: 0 done (also when nothing merged), 1 could not list PRs,
@@ -280,6 +282,27 @@ class Sweep:
         else:
             self.seen[key] = head
 
+    def alert_refused(self, who, n, head, why):
+        """#633: the auto-review refused this head: one alert per head
+        asks the manager to review it and run tools/approve-pr N (the
+        sweep never starts a new review, so nothing else would change)."""
+        key = f"refused:{n}"
+        if self.seen.get(key) == head or self.seen.get(f"ok:{n}") == head:
+            return
+        if os.path.exists(os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
+            return
+        log(f"{who}: auto-review refused; alerting once")
+        if self.dry:
+            return
+        arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: auto-review refused",
+                      f"PR {n}: {why} The router cannot merge it. Review it, then"
+                      f" run tools/approve-pr {n}; the sweep then merges it"
+                      f" (head {head[:7]}).")
+        if arc:
+            log(f"{who}: could not queue the refused alert (rc {arc})")
+        else:
+            self.seen[key] = head
+
     def alert_blockers(self, open_prs):
         """#690: open PRs named by a Queued card as 'after #N (PR M)'."""
         now = time.time()
@@ -380,6 +403,7 @@ class Sweep:
         else:
             if "auto-review refused" in out:
                 self.alert_ok_comment(who, n, head)
+                self.alert_refused(who, n, head, reason(out))
             log(f"{who}: cannot decide yet ({reason(out)}), rc {rc}; next tick")
 
     def run(self):
@@ -401,7 +425,8 @@ class Sweep:
         self.seen = {k: v for k, v in self.seen.items()
                      if k in open_now or k in ("blockers", "blockers_at")
                      or (k.startswith("noroute:") and k[8:] in open_now)
-                     or (k.startswith("ok:") and k[3:] in open_now)}
+                     or (k.startswith("ok:") and k[3:] in open_now)
+                     or (k.startswith("refused:") and k[8:] in open_now)}
         self.save()
         return 0
 
