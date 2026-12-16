@@ -585,7 +585,7 @@ cat >"$T/bin/gh" <<'EOF2'
 if [ "$1 $2" = "pr view" ]; then echo "$*" >"$RT/view-args"
   [ -e "$RT/view.json" ] && cat "$RT/view.json"; exit; fi
 if [ "$1" = api ]; then echo "$*" >"$RT/api-args"; echo apiuser; exit; fi
-echo "$*" >>"$RT/gh-args"
+echo "$*" >>"$RT/gh-args"; echo "${GH_CALLER:-none}" >>"$RT/gh-caller"
 # #353: each line of gh-fails is one bad reply, used up in order
 if [ -s "$RT/gh-fails" ]; then m=$(head -1 "$RT/gh-fails"); sed -i 1d "$RT/gh-fails"
   case $m in empty) exit 0;; cut) echo '[{"number":'; exit 0;;
@@ -596,7 +596,7 @@ echo '[{"number":1,"state":"OPEN","url":"u1","headRefName":"claude2/185-x"},
 {"number":3,"state":"OPEN","url":"u3","headRefName":"claude3/18-z"}]'
 EOF2
 chmod +x "$T/bin/gh"; echo "PUBLIC_REPO=OWNER/PUB" >"$T/board.env"
-export ROUTE_PRS_BACKOFF=0.01
+export ROUTE_PRS_BACKOFF=0.01 ROUTE_PRS_CACHE_TTL=0 ROUTE_PRS_CACHE_DIR=$T/prs-cache
 p() { rm -f "$T/gh-args"; OUT=$(GH=$T/bin/gh BOARD_CONFIG=$T/board.env "$RP" "$@" 2>&1); RC=$?; }
 # #830: route-act unlabel hands the card back: manager label added
 cat >"$T/bin/gh-act" <<'XEOF'
@@ -758,6 +758,22 @@ printf '%s\n' x 504 >"$T/gh-fails"; sed -i 1d "$T/gh-fails"; p claude2 18
 chk "R4 2nd call (open PRs) retried too" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 3 ] && [[ $(tail -1 "$T/gh-args") == *"--state open"* ]]'
 gf 504 504; s=$(date +%s%N); ROUTE_PRS_BACKOFF=0.5 p claude2 18; s=$(( ($(date +%s%N)-s)/1000000 ))
 chk "R5 backoff grows: 0.5s + 1s waits" '[ $RC = 0 ] && [ "$s" -ge 1500 ]'
+rm -f "$T/gh.json" "$T/gh-fails"
+# #836: GH_CALLER names the tool; pr list replies are cached
+rm -f "$T/gh-caller"; p claude2 18
+chk "T1 gh runs with GH_CALLER=route-prs" '[ "$(sort -u "$T/gh-caller")" = route-prs ]'
+export ROUTE_PRS_CACHE_TTL=60
+rm -rf "$T/prs-cache"; p claude3 18; c=$(wc -l <"$T/gh-args")
+rm -f "$T/gh-args"; p claude2 18; p claude3 18; p claude2 18
+chk "T2 warm cache: 3 more lookups -> no gh call" '[ "$c" = 2 ] && [ ! -e "$T/gh-args" ]'
+chk "T2b every worker still gets its own PRs" 'p claude2 18; [[ $OUT == *u2* && $OUT != *u3* ]] && p claude3 18 && [[ $OUT == *u3* && $OUT != *u2* ]]'
+touch -d "2 minutes ago" "$T"/prs-cache/*.json; p claude2 18
+chk "T3 older than the TTL -> asked again" '[ "$(wc -l <"$T/gh-args")" = 1 ]'
+rm -rf "$T/prs-cache"; gf 504 504 504; p claude2 18; rm -f "$T/gh-fails"; p claude2 18
+chk "T4 a failed lookup is not cached" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 1 ]'
+cf=("$T"/prs-cache/*.json); printf 'junk' >"${cf[0]}"; p claude2 18
+chk "T5 a damaged cache file -> asked again" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 1 ]'
+export ROUTE_PRS_CACHE_TTL=0
 rm -f "$T/gh.json" "$T/gh-fails"
 
 # #275: 3 workers, 3 worker-ok cards -> one distinct card each,

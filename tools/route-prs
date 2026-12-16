@@ -54,6 +54,10 @@ R=$(sed -n 's/^PUBLIC_REPO=//p' "$C" 2>/dev/null | tail -1)
 # case (~100s) stays under the router's 120s limit for route-prs.
 # Python runs gh itself: the JSON never goes through argv
 # (MAX_ARG_STRLEN 128 KiB, man 2 execve; rca 0018).
+# #836: GH_CALLER names this tool in the gh call log (inline python
+# has no script name); pr list results are cached for a few seconds.
+export GH_CALLER=route-prs
+# shellcheck disable=SC2016
 python3 -I -c '
 import hashlib, json, os, re, subprocess, sys, time
 from datetime import datetime
@@ -157,6 +161,36 @@ def gh_json(*args):
             time.sleep(wait * 2 ** n)
     sys.exit(1)
 R = sys.argv[3]
+def gh_list(*args):
+    """#836: gh_json for the two `pr list` calls, cached in a file for
+    ROUTE_PRS_CACHE_TTL seconds (default 20, 0 = off). The router asks
+    once per worker and card each tick: ~12 calls/min, all the same
+    answer. Only good replies are cached; written via a temp file and
+    os.replace, so a reader never sees half a file."""
+    ttl = float(os.environ.get("ROUTE_PRS_CACHE_TTL") or 20)
+    d = (os.environ.get("ROUTE_PRS_CACHE_DIR")
+         or os.path.join(os.environ.get("XDG_CACHE_HOME")
+                         or os.path.expanduser("~/.cache"), "claude-setup"))
+    f = os.path.join(d, "route-prs-" + hashlib.sha256(
+        "\0".join(args).encode()).hexdigest()[:16] + ".json")
+    if ttl > 0:
+        try:
+            if time.time() - os.path.getmtime(f) < ttl:
+                with open(f) as h:
+                    return json.load(h)
+        except (OSError, ValueError):
+            pass
+    out = gh_json(*args)
+    if ttl > 0:
+        try:
+            os.makedirs(d, exist_ok=True)
+            t = "%s.%d.tmp" % (f, os.getpid())
+            with open(t, "w") as h:
+                json.dump(out, h)
+            os.replace(t, f)
+        except OSError:
+            pass
+    return out
 def body_tag(body):
     """#635: 8 hex of the PR body; the auto-review file name carries it
     (same rule in review-worker-pr and self-merge-pr)."""
@@ -164,7 +198,7 @@ def body_tag(body):
     return hashlib.sha256(t.encode("utf-8")).hexdigest()[:8]
 if sys.argv[1] == "--open":  # #699
     out = []
-    for x in gh_json("pr", "list", "-R", R, "--state", "open", "-L", "100",
+    for x in gh_list("pr", "list", "-R", R, "--state", "open", "-L", "100",
                      "--json", "number,url,headRefName,headRefOid,body"):
         m = re.fullmatch(r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+",
                          x.get("headRefName") or "")
@@ -177,12 +211,12 @@ if sys.argv[1] == "--open":  # #699
     print(json.dumps(out))
     sys.exit(0)
 p = sys.argv[1] + "/" + sys.argv[2] + "-"
-mine = [x for x in gh_json("pr", "list", "-R", R, "--state", "all",
+mine = [x for x in gh_list("pr", "list", "-R", R, "--state", "all",
                            "-L", "100", "--json", "number,state,url,"
                            "headRefName,headRefOid,mergedAt,body")
         if x["headRefName"].startswith(p)]
 if any(x["state"] == "OPEN" for x in mine):
-    more = {y["number"]: y for y in gh_json(
+    more = {y["number"]: y for y in gh_list(
         "pr", "list", "-R", R, "--state", "open", "-L", "100", "--json",
         "number,mergeable,statusCheckRollup")}
     for x in mine:
