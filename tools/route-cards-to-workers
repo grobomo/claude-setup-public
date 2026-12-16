@@ -432,6 +432,38 @@ def journal(msg):
         print(f"journal not written: {e}")
 
 
+def alert_not_saved(card, worker, res):
+    """#779: a stop whose save failed ("NOT SAVED (why)") queues one
+    secretary alert, at most once per (card, worker, reason): keys in
+    STATE_DIR/not-saved-seen.json (last 200). Never raises: a failed
+    alert is printed, retried at the next such stop, never blocks it."""
+    if not res.startswith("NOT SAVED"):
+        return
+    why = res[len("NOT SAVED"):].strip().removeprefix("(").removesuffix(")") or "unknown"
+    key = f"{card} {worker} {why}"
+    sp = os.path.join(env("STATE_DIR", STATE), "not-saved-seen.json")
+    try:
+        with open(sp, encoding="utf-8") as f:
+            seen = [str(k) for k in json.load(f)]
+    except (OSError, ValueError, TypeError):
+        seen = []
+    if key in seen:
+        return
+    try:
+        run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "alert",
+            f"#{card}: worker {worker} stopped, work NOT SAVED",
+            f"{why}. Uncommitted work may be lost. See RCA 0028.")
+    except (RuntimeError, subprocess.SubprocessError, OSError) as e:
+        print(f"#{card}: NOT SAVED alert not queued ({e})")
+        return
+    try:
+        with open(sp + ".tmp", "w", encoding="utf-8") as f:
+            json.dump((seen + [key])[-200:], f)
+        os.replace(sp + ".tmp", sp)
+    except OSError as e:
+        print(f"not-saved-seen not written: {e}")
+
+
 def stop_file():
     """#250: while this exists, start no worker."""
     return os.path.join(env("STATE_DIR", STATE), "STOP-ALL")
@@ -2129,6 +2161,7 @@ class Router:
                 continue
             if not self.dry:
                 journal(f"{kind}: #{card} {worker} stopped; work: {res}")
+                alert_not_saved(card, worker, res)  # #779
             self.free(card, worker)
             if pick:  # free() does not move the card (#382)
                 self.act("move", card, "Queued")
