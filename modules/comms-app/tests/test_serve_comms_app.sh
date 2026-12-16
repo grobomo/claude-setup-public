@@ -1774,6 +1774,8 @@ out=$(python3 -I "$(dirname "$0")/test_drag_hint.py" 2>&1)
 check "DH1 drag hint clears, drag only from handle (#615, tests/test_drag_hint.py)" '[ "${out##*failed }" = 0 ]'
 out=$(python3 -I "$(dirname "$0")/test_sticky_ubar.py" 2>&1)
 check "SU1 icon row sticky, alarm on Stop all row (#641, tests/test_sticky_ubar.py)" '[ "${out##*failed }" = 0 ]'
+out=$(python3 -I "$(dirname "$0")/test_header_button_gap.py" 2>&1)
+check "HG1 Back and priority apart, 48 px, 8 px gap (#724, tests/test_header_button_gap.py)" '[ "${out##*failed }" = 0 ]'
 
 out=$(python3 -I "$(dirname "$0")/test_css_lint.py" 2>&1)
 check "CL1 CSS lint: no missing \";\" or colon (#731, tests/test_css_lint.py)" '[ "${out##*failed }" = 0 ]'

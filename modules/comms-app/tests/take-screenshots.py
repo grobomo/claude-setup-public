@@ -808,6 +808,14 @@ def shots(page, mode):
         page.wait_for_timeout(100)
     if len(sent) != 1 or sent[0].get("n") != 2 or sent[0].get("p") != "P1":
         fail("#577 priority menu sent %r" % (sent,))
+    # #724: Back (x) and the priority chip: 48 px each, 8 px apart
+    # (WCAG 2.5.8 spacing; a tap meant for Back must not change P).
+    g = page.evaluate("()=>{const a=document.querySelector('#close')."
+                      "getBoundingClientRect(),b=document.querySelector("
+                      "'#mp').getBoundingClientRect();return [a.width,"
+                      "a.height,b.top-a.bottom,b.left-a.right]}")
+    if min(g[:2]) < 48 or max(g[2:]) < 8:
+        fail("#724 Back (x) %rx%r, gap below %r, right %r" % tuple(g))
     snap("4h-issue-priority")
     page.unroute("**/api/prio")
     page.click("#back"); page.wait_for_selector("#list li")
