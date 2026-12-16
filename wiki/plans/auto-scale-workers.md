@@ -135,7 +135,8 @@ D. earlyoom: rule 6 review, gsu plan, install, config in repo.
    Done: #661 (PR 460), installed by gsu 2026-12-15.
 E. App: show "waiting for RAM" on the board. Done: #875
    (ram_wait in serve-comms-app.py: last admission row says
-   refused for RAM -> line on the top Queued worker-ok card).
+   refused for RAM -> line on the top Queued card
+   without a manager or blocked label).
 
 ## Open questions (for the manager)
 1. Is 2.4 GB the permanent size, or will the server grow?
