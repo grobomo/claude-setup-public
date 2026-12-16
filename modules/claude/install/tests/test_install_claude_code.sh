@@ -22,6 +22,7 @@ stub claude 'echo "9.9.9 (Claude Code)"'
 stub verify 'exit ${VERIFY_RC:-0}'
 osr() { printf 'NAME=x\nID=%s\nID_LIKE="%s"\n' "$1" "$2" > "$T/os"; }
 export PATH=$B:$PATH OS_RELEASE=$T/os ROOT=$T/root VERIFY_CMD=$B/verify ASSUME_ROOT=1
+unset SUDO_USER  # hermetic: the host may run us under sudo (#769)
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 run() { rm -rf "$ROOT" "$LOG"; out=$(sh "$S" "$@" 2>&1); rc=$?; }
