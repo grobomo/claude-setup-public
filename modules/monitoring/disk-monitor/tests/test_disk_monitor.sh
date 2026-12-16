@@ -85,6 +85,60 @@ python3 -I "$D/check-disk-usage.py" --warn 80 --urgent 70 \
   --state "$T/x.json" >/dev/null 2>&1
 check "bad thresholds: exit 2" '[ $? = 2 ]'
 
+# --- growth rate and time to full (#755) ---------------------------
+cat > "$T/df2" <<'EOF2'
+#!/bin/sh
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/x 100000000 $(cat "$USED_FILE") 50000000 $(cat "$PCT_FILE")% /"
+EOF2
+chmod +x "$T/df2"
+export USED_FILE="$T/used"
+# grow STATE_NAME: run at hourly steps; args: pct then used-KB list
+gr() {  # gr PCT USED_KB HOURS_AGO
+  echo "$1" > "$PCT_FILE"; echo "$2" > "$USED_FILE"
+  DISK_DF="$T/df2" DISK_NOW=$((1000000 + $3 * 3600)) \
+    python3 -I "$D/check-disk-usage.py" --warn 70 --urgent 80 \
+    --critical 90 --rearm 65 --state "$T/g.json"
+}
+: > "$CARD_LOG"; rm -f "$T/g.json"
+out=$(gr 50 1000000 0)
+check "first sample: growth n/a" 'echo "$out" | grep -q "growth n/a, xz"'
+out=$(gr 50 1000000 2)
+check "steady: not growing, no card" \
+  'echo "$out" | grep -q "not growing" && [ "$(cards)" = 0 ]'
+out=$(gr 50 900000 3)
+check "shrinking: no estimate, no card" \
+  'echo "$out" | grep -q "not growing" && ! echo "$out" | grep -q "full in" && [ "$(cards)" = 0 ]'
+rm -f "$T/g.json"; gr 66 1000000 0 >/dev/null
+out=$(gr 67 7000000 2)
+check "fast growth: rate and ETA in the line" \
+  'echo "$out" | grep -q "growing 2930 MB/h, full in about 17 h"'
+check "fast growth below 80%: urgent P1 card" \
+  '[ "$(cards)" = 1 ] && grep -q "^Urgent: Disk at 67%|.*Trend: growing 2930 MB/h, full in about 17 h.*|--label|P1|$" "$CARD_LOG"'
+out=$(gr 68 9000000 3)
+check "still fast: no repeat card" \
+  '[ "$(cards)" = 1 ] && echo "$out" | grep -q "level 2->2 (no card)"'
+rm -f "$T/g.json"; : > "$CARD_LOG"; gr 66 1000000 0 >/dev/null
+gr 66 1100000 2 >/dev/null
+check "slow growth (ETA over 24 h): no card" '[ "$(cards)" = 0 ]'
+rm -f "$T/g.json"; gr 40 1000000 0 >/dev/null
+gr 40 9000000 2 >/dev/null
+check "fast growth below re-arm: no card" '[ "$(cards)" = 0 ]'
+rm -f "$T/g.json"
+for h in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28; do
+  gr 50 1000000 "$h" >/dev/null
+done
+check "samples: 24 h window kept, bounded" \
+  'python3 -I -c "import json,sys; n=len(json.load(open(sys.argv[1]))[\"samples\"]); sys.exit(not 20<=n<=26)" "$T/g.json"'
+# old state file {level,pct}: migrates
+echo '{"level": 1, "pct": 72}' > "$T/g.json"; : > "$CARD_LOG"
+out=$(gr 72 1000000 0); rc=$?
+check "old state file: reads, no crash, level kept" \
+  '[ $rc = 0 ] && echo "$out" | grep -q "level 1->1 (no card) growth n/a" && grep -q samples "$T/g.json"'
+echo '{"level": 1, "samples": [["x"], 5, [1,2,3], null]}' > "$T/g.json"
+out=$(gr 72 1000000 0)
+check "garbage samples: ignored" 'echo "$out" | grep -q "growth n/a"'
+
 # --- scratch cleanup ----------------------------------------------
 B="$T/base"; S="$T/sessions"; mkdir -p "$B/proj" "$B/other" "$S"
 U1=11111111-1111-4111-8111-111111111111   # old: delete
