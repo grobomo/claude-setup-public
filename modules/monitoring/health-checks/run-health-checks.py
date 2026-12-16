@@ -38,7 +38,11 @@ No twins (#737): the card number is kept after the move to Verify. The
 next ok -> fail checks `board is-open N` (HEALTH_BOARD_CMD in tests):
 open -> a comment on N (HEALTH_SAY_CMD, default tools/secretary say)
 and `board move N Queued`, no new card; closed -> a new card; gh
-failing -> nothing changes, retried next run. The secretary refusing
+failing -> nothing changes, retried next run. No twins after a timeout
+(#865): before every add and after a failed one, an OPEN issue titled
+exactly "P1 health: NAME failing" (gh issue list --label P1;
+HEALTH_FIND_CMD in tests) is reused: its number kept, `board adopt N`,
+no add. Lookup failing -> no add, retried next run. The secretary refusing
 the comment (open ask on N, #804) -> one log line, card left as is,
 no retry until the check passes and fails again.
 
@@ -84,7 +88,8 @@ carrying the line "Auto-fix: ID".
 Usage: run-health-checks.py          run what is due now
        run-health-checks.py --list   each check, period and slot
 Env for tests: HEALTH_NOW (epoch seconds), HEALTH_CONF,
-HEALTH_SYSTEMCTL, HEALTH_QUEUE_CMD, HEALTH_UNITS_DIR, HEALTH_RECHECK, SHIP_PROC_ROOT.
+HEALTH_SYSTEMCTL, HEALTH_QUEUE_CMD, HEALTH_UNITS_DIR, HEALTH_RECHECK, SHIP_PROC_ROOT,
+HEALTH_FIND_CMD, HEALTH_ADD_TIMEOUT (#865).
 Exit: 0 ok, 2 manifest errors (the valid lines still ran).
 """
 import fcntl, json, os, re, shlex, signal, subprocess, sys, time, zlib
@@ -94,7 +99,7 @@ BOARD_AS = "L4 health-checks"
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from board_repo import full_ref  # noqa: E402  (#768)
+from board_repo import board_repo, full_ref  # noqa: E402  (#768, #865)
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 EVERY = re.compile(r"([1-9][0-9]*)([mh])")
 UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9@._-]*\.service")
@@ -458,14 +463,14 @@ def open_card(c, text, note="", fixed=False):
         labels = ["--label", "P1"]
     try:
         r = subprocess.run(base + [title, body] + labels, capture_output=True,
-                           text=True, timeout=60, stdin=subprocess.DEVNULL,
+                           text=True, stdin=subprocess.DEVNULL,
+                           timeout=float(env("HEALTH_ADD_TIMEOUT") or 60),  # #865 tests
                            env=dict(os.environ, BOARD_AS=BOARD_AS))
     except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"{c['name']}: card not opened ({e}); retry next run", file=sys.stderr)
+        print(f"{c['name']}: card add failed ({e})", file=sys.stderr)
         return False
     if r.returncode != 0:
-        print(f"{c['name']}: card not opened ({r.stderr.strip()[:200]}); retry next run",
-              file=sys.stderr)
+        print(f"{c['name']}: card add failed ({r.stderr.strip()[:200]})", file=sys.stderr)
     if r.returncode == 0 and not fixed:
         # `board add` prints "Queued: #N TITLE" (#599): keep N so the
         # card can be moved to Verify when the check passes.
@@ -523,6 +528,55 @@ def reuse_card(c, st, text):
     return True
 
 
+def find_open_card(c):
+    """#865: a `board add` that timed out may still have made the card
+    (#856, #858, #859: three tries, three cards). Look for an OPEN issue
+    titled exactly like this check's P1 card before every add and after
+    a failed one. gh, not cards-json: the issue exists before it is on
+    the board. Returns its number, "" (none) or None (lookup failed:
+    the caller adds nothing; a twin is worse than a late alert)."""
+    title = f"P1 health: {c['name']} failing"
+    cmd = os.environ.get("HEALTH_FIND_CMD")
+    repo = board_repo()
+    if cmd:
+        argv = shlex.split(cmd)
+    elif repo:
+        argv = ["gh", "issue", "list", "-R", repo, "--state", "open", "--label", "P1",
+                "--json", "number,title", "--limit", "200"]
+    else:
+        print(f"{c['name']}: no board repo: set REPO= in board.env; retry next run",
+              file=sys.stderr)
+        return None
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
+        if r.returncode != 0:
+            raise OSError(f"exit {r.returncode}: {r.stderr.strip()[:100]}")
+        rows = json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        print(f"{c['name']}: open-card lookup failed ({e}); retry next run", file=sys.stderr)
+        return None
+    found = sorted(int(x["number"]) for x in rows
+                   if isinstance(x, dict) and x.get("title") == title
+                   and str(x.get("number", "")).isdigit())
+    return str(found[0]) if found else ""
+
+
+def adopt_found(c, n):
+    """#865: the found card may have missed the board (the add can time
+    out between issue create and project add). `board adopt N` puts it
+    on (no-op if it is there); best effort, the number is kept anyway."""
+    board = shlex.split(os.environ.get("HEALTH_BOARD_CMD") or "") or [
+        os.path.join(ROOT, "tools", "board")]
+    print(f"{c['name']}: open card #{n} already exists (an earlier add timed out?);"
+          " reused, no new card (#865)", file=sys.stderr)
+    try:
+        subprocess.run(board + ["adopt", n], capture_output=True, text=True, timeout=60,
+                       stdin=subprocess.DEVNULL, env=dict(os.environ, BOARD_AS=BOARD_AS))
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def open_p1(c, st, text, note):
     reused = reuse_card(c, st, text)
     if reused is None:
@@ -531,7 +585,22 @@ def open_p1(c, st, text, note):
         st["verify_tries"] = 0
         st.pop("verified", None)
         return True
-    ok = open_card(c, text, note)
+    found = find_open_card(c)
+    if found is None:
+        return False
+    ok = bool(found)
+    if found:
+        adopt_found(c, found)
+        c["card_n"] = found
+    else:
+        ok = open_card(c, text, note)
+        if not ok:
+            found = find_open_card(c)  # the failed add may have made it
+            if found:
+                adopt_found(c, found)
+                c["card_n"], ok = found, True
+            elif found == "":
+                print(f"{c['name']}: card not opened; retry next run", file=sys.stderr)
     if ok:
         st["card_n"] = c.pop("card_n", None)  # None: card number unknown
         st["verify_tries"] = 0
