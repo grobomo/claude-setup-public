@@ -39,6 +39,9 @@ set -u
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 S=${WORK_SESSION:-}
 P=${PROJECT_DIR:-$HOME/claude-setup}
+# #820: gh shim first on PATH: every gh call of the router, secretary and
+# the other tools run from here is logged (tools/gh-limit-check --top).
+[ -x "$P/tools/gh-shim/gh" ] && PATH=$P/tools/gh-shim:$PATH && export PATH
 B=${BOARD_CMD-$P/tools/board}
 Q=${IDLE_QUIET_SECS:-90}
 IDLE=$ST/claude-idle

@@ -22,10 +22,31 @@ What the tools do now:
   top callers of the last 24 h (step 1 of the card).
 - Test: `bash tests/test_gh_limit.sh` (fake gh, no sleeping).
 
-Not done yet (split): the other tools still call gh directly (route-prs,
-route-cards-to-workers helpers, secretary, doing, read-card). Move each to
-`gh_limit.run` and read `--top` after a day to pick the worst. Then run
-`gh-limit-check` from the status block or a timer.
+## Log every gh call: the gh shim (#820)
+
+`tools/gh-shim/gh` is a tiny `gh` placed first on PATH. It appends a row
+(time, calling script, first two gh words) to the same calls.tsv, then
+`exec`s the real gh: same args, stdin, stdout, stderr and exit code. So
+every tool that runs `gh` is counted, with no change to the tool.
+- Real gh: the next `gh` on PATH that is not the shim itself (realpath
+  compare, so no self-loop), or `GH_REAL`. None found: exit 127.
+- Caller: the script named in the parent's /proc cmdline (bash x.sh,
+  python3 x.py); else the parent's program name.
+- `gh_limit.run` already logs; it sets `GH_SHIM_SKIP=1` so a call is
+  not counted twice.
+- Where it is on PATH: wake-idle-claude.sh (claude-wake timer: router,
+  secretary, merge sweep and everything they start), route-start (worker
+  `claude -p`; the worker logs to its own home's state dir), and
+  start-claude-work.sh (the interactive Claude session).
+- Not covered: services that set `GH=%h/.local/bin/gh` (absolute path,
+  e.g. sweep-needs-you, archive-done-cards, comms-app) and units that
+  do not go through these three scripts. Add the shim dir to that
+  unit's PATH and drop its GH line to count them.
+- After a day: `tools/gh-limit-check --top` shows who calls most.
+- Test: `bash tests/test_gh_shim.sh`.
+
+Still open: move the heavy callers to `gh_limit.run` (retry/backoff),
+and run `gh-limit-check` from the status block or a timer.
 
 ## Slow board reads (#792)
 

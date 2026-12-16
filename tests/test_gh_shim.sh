@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Tests #820: tools/gh-shim/gh logs each gh call, then runs the real gh.
+# Fake real gh, no network. Usage: bash tests/test_gh_shim.sh
+# shellcheck disable=SC2016,SC2034
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT INT TERM
+SHIM=$ROOT/tools/gh-shim
+export GH_LIMIT_DIR=$T/state
+unset GH GH_REAL GH_SHIM_SKIP
+mkdir -p "$T/real"
+cat > "$T/real/gh" <<'STUB'
+#!/bin/sh
+# echo args; "cat": copy stdin; "fail N": exit N
+echo "ARGS:$*"
+[ "$1" = cat ] && cat
+[ "$1" = fail ] && exit "$2"
+exit 0
+STUB
+chmod +x "$T/real/gh"
+P=$SHIM:$T/real:/usr/bin:/bin
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: ${out:-}"; fail=$((fail+1)); fi; }
+LOG=$T/state/calls.tsv
+
+out=$(PATH=$P gh issue view 5 -R x); rc=$?
+check "S1 args pass through unchanged" '[ "$out" = "ARGS:issue view 5 -R x" ] && [ $rc = 0 ]'
+check "S2 one row: epoch, caller, first two args" '[ "$(wc -l < $LOG)" = 1 ] && awk -F"\t" "{exit !(\$1~/^[0-9]+\$/ && NF==3 && \$3==\"issue view\")}" $LOG'
+
+PATH=$P gh fail 7; rc=$?
+check "S3 exit code 7 kept" '[ $rc = 7 ]'
+PATH=$P gh fail 0 >/dev/null; rc=$?
+check "S4 exit code 0 kept" '[ $rc = 0 ]'
+
+out=$(printf 'line1\nline2\n' | PATH=$P gh cat)
+check "S5 stdin reaches the real gh" '[ "$out" = "$(printf "ARGS:cat\nline1\nline2")" ]'
+
+# no self-loop: only the shim on PATH (twice, once via a symlink dir)
+ln -s "$SHIM" "$T/link"
+# PATH has python3 only (CI images have a real gh in /usr/bin)
+mkdir "$T/py"; ln -s "$(command -v python3)" "$T/py/python3"
+out=$(timeout 10 env "PATH=$SHIM:$T/link:$T/py" "$SHIM/gh" api x 2>&1); rc=$?
+check "S6 no real gh: exit 127 at once, no loop" '[ $rc = 127 ] && echo "$out" | grep -q "no real gh"'
+out=$(PATH=$T/link:$P timeout 10 gh api y); rc=$?
+check "S7 shim reached via symlink dir is skipped too" '[ $rc = 0 ] && [ "$out" = "ARGS:api y" ]'
+out=$(timeout 10 env "PATH=$SHIM:$T/py" "GH_REAL=$T/real/gh" gh api z); rc=$?
+check "S8 GH_REAL used when PATH has no gh" '[ $rc = 0 ] && [ "$out" = "ARGS:api z" ]'
+
+# callers: three scripts
+for n in alpha beta gamma; do printf '#!/bin/bash\ngh pr list\n' > "$T/$n"; done
+rm -f "$LOG"
+for n in alpha beta gamma; do PATH=$P bash "$T/$n" >/dev/null; done
+printf 'import subprocess\nsubprocess.run(["gh","repo","view"])\n' > "$T/delta.py"
+PATH=$P python3 "$T/delta.py" >/dev/null
+out=$(cut -f2 "$LOG" | sort | tr '\n' ' ')
+check "S9 callers named (bash and python scripts)" '[ "$out" = "alpha beta delta.py gamma " ]'
+
+out=$(GH_LIMIT_DIR=$T/state PATH=$P python3 "$ROOT/tools/gh-limit-check" --top)
+check "S10 gh-limit-check --top lists them" 'echo "$out" | grep -q alpha && echo "$out" | grep -q delta.py'
+
+# gh_limit.run logs once, not twice (shim told to skip)
+rm -f "$LOG"
+PATH=$P python3 -I -c "import sys; sys.path.insert(0,'$ROOT/tools'); import gh_limit as g; g.run(['gh','issue','view','1'], caller='viaRun')" 
+check "S11 gh_limit.run call is logged once" '[ "$(wc -l < $LOG)" = 1 ] && grep -q viaRun $LOG'
+
+# unwritable log dir must not break the call
+out=$(GH_LIMIT_DIR=/proc/nope/x PATH=$P gh issue view 9); rc=$?
+check "S12 log failure does not break gh" '[ $rc = 0 ] && [ "$out" = "ARGS:issue view 9" ]'
+
+echo "passed $pass, failed $fail"
+[ $fail = 0 ]
