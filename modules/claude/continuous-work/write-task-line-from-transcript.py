@@ -21,7 +21,10 @@ This runs from a timer (task-line-writer.timer, every 5 min):
    snapshot (require-task-line.py card_column; an unknown board
    passes), then it goes through tools/doing (open-issue check +
    board sync-now). Refused: old line kept, reason printed.
-   The model once named "#394", a PR in Verify.
+   The model once named "#394", a PR in Verify. #818: also a
+   worker's card (worker-ok label or claudeN Agent): the
+   manager's last work is often a worker spec, so the model
+   names that card; tools/doing refuses it (no --take here).
 6. #626 resume: the current line's card in Queued (a 15 min idle
    moved it out of Now) -> board sync-now, before any model call.
 

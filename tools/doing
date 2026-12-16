@@ -23,6 +23,11 @@
 # #626: a card another agent's fresh task line leads with
 # is theirs: refused (exit 1, line unchanged); --take
 # (first argument) overrides.
+# #818: the manager (any agent but claude2..9, by CLAUDE_AGENT
+# or login) never takes a worker's card: worker-ok label (read
+# live) or a {claudeN} Agent -> refused (exit 1, line
+# unchanged); --take overrides. The #545 timer pulled fresh
+# worker-ok cards into Now and the router skipped them.
 case ${1-} in
   -h|--help) sed -n '2,/^[^#]/p' "$0" | sed '$d;s/^# \{0,1\}//'
              exit 0 ;;
@@ -47,10 +52,15 @@ esac
 case $T in "#"[0-9]*)
   N=${T#"#"}; N=${N%%[!0-9]*}
   if [ -n "$B" ]; then
-    "$B" is-open "$N"; r=$?
+    MGR=--manager
+    case ${CLAUDE_AGENT:-$(id -un)} in claude[2-9]) MGR= ;; esac
+    [ -z "$TAKE" ] || MGR=
+    "$B" is-open "$N" $MGR; r=$?
     case $r in
       0) ;;
       3) echo "doing: could not check #$N; going on" >&2 ;;
+      4) echo "doing: #$N is queued for workers (worker-ok); use --take" >&2
+         exit 1 ;;
       *) echo "doing: #$N is not an open card; open one first (board add Now \"TITLE\" BODY) or omit #N" >&2
          exit 1 ;;
     esac

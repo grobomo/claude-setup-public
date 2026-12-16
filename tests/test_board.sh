@@ -716,6 +716,12 @@ check "QN7 file has a marker: not doubled" '[ "$(grep -c "<!-- ask:" "$T/say.bod
 printf '#!/bin/sh\ncase "$3" in 5) echo OPEN;; 6) echo CLOSED;;\n 7) echo "Could not resolve to an issue" >&2; exit 1;;\n *) echo "HTTP 502" >&2; exit 1;; esac\n' > "$T/gh613"; chmod +x "$T/gh613"
 r=""; for n in 5 6 7 8; do GH=$T/gh613 $B is-open $n 2>/dev/null; r="$r$?"; done; out=$r
 check "IO1 is-open: open 0, closed 1, missing 1, gh error 3 (#613)" '[ "$r" = 0113 ]'
+# #818: --manager: 4 for a worker's card (live label or snapshot Agent)
+printf '#!/bin/sh\ncase "$3" in 9) echo "OPEN P1 worker-ok";; 8) echo "HTTP 502" >&2; exit 1;; *) echo "OPEN P1";; esac\n' > "$T/gh818"; chmod +x "$T/gh818"
+printf '#10 [Queued] w {claude2}\n#11 [Now] m {claude} {blocked}\n#12 [Queued] worker-ok in title {claude}\n' > "$T/snap818"
+r=""; for a in "9" "9 --manager" "10 --manager" "11 --manager" "12 --manager" "8 --manager" "5 --bogus"; do
+  BOARD_SNAPSHOT=$T/snap818 GH=$T/gh818 $B is-open $a >/dev/null 2>&1; r="$r$?"; done; out=$r
+check "IO2 #818 is-open --manager: label 4, Agent claudeN 4, else 0; gh error 3" '[ "${r:0:6}" = 044003 ] && [ "${r:6}" != 0 ] && [ "${r:6}" != 4 ]'
 # #596: add -F FILE reads the body; a lone path is refused
 printf 'Body from a file\nline two\n' > "$T/body596.txt"
 out=$($B add Queued "T596 file" -F "$T/body596.txt" 2>&1); rc=$?
