@@ -43,11 +43,16 @@ P
 )
 t "AQ2 approval-queue with no repo: dies, no bare say" '[[ $out == *"set REPO="* ]] && [ ! -e "$SAYLOG" ]'
 
+# approval-queue post: ask goes to OWNER/NAME#N (#768)
+printf '## #12 A card\n' > "$T/plan.md"
+out=$("$D/tools/approval-queue" post "$T/plan.md" 9 2>&1)
+t "AQ3 approval-queue post says o/board#9" \
+  'grep -q -- "say --as claude o/board#9 -F" "$SAYLOG"'
+rm -f "$SAYLOG"
+
 # grep test: no machine caller builds a bare #N for say.
-# Known open caller (needs the board repo plumbed in): follow-up.
-ALLOW="modules/claude/office-watchdog/check-office.py"
 bad=$(cd "$D" && grep -rnI -A1 '"say"' tools modules 2>/dev/null \
-  | grep -vE '/tests?/|^tools/secretary' | grep -vF "$ALLOW" \
+  | grep -vE '/tests?/|^tools/secretary' \
   | grep -E '"say".*(f"#\{|"#" *\+)|^[^ ]+-[0-9]+-[[:space:]]*(f"#\{|"#" *\+)' || true)
 out=$bad
 t "G1 no bare f\"#{..} / \"#\"+ passed to say" '[ -z "$bad" ]'
