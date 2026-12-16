@@ -59,5 +59,29 @@ mkdir -p "$T/home/.local/bin"; : > "$T/home/.local/bin/claude"
 stub getent 'echo "u:x:1:1::'"$T"'/home:/bin/sh"'
 PKG_FAIL=1 SUDO_USER=$(id -un) run
 check "13 fallback under sudo: installs as that user, verifies that user's binary" '[ $rc -eq 0 ] && grep -q "^runuser -u $(id -un) -- bash" "$LOG" && grep -q "^verify .*/.local/" "$LOG"'
+# 14-18: native copy retired after a package install (#878), fake HOME
+H=$T/h14
+nh() { rm -rf "$H"; mkdir -p "$H/.local/bin"; echo bin > "$H/.local/bin/claude"; }
+osr almalinux "rhel centos fedora"
+nh; HOME=$H run
+check "14 package install: native claude renamed, autoupdater off" '[ $rc -eq 0 ] && [ ! -e "$H/.local/bin/claude" ] && [ -e "$H/.local/bin/claude-native" ] && grep -q "\"DISABLE_AUTOUPDATER\": \"1\"" "$H/.claude/settings.json"'
+nh; mkdir "$H/.claude"; echo '{"model":"x","env":{"A":"b","DISABLE_AUTOUPDATER":"0"}}' > "$H/.claude/settings.json"; HOME=$H run
+check "15 existing DISABLE_AUTOUPDATER kept; other settings kept" 'grep -q "\"0\"" "$H/.claude/settings.json" && grep -q "\"model\"" "$H/.claude/settings.json" && [ -e "$H/.local/bin/claude-native" ]'
+nh; HOME=$H run; cp "$H/.claude/settings.json" "$T/s1"; HOME=$H run
+check "16 rerun is idempotent" '[ $rc -eq 0 ] && cmp -s "$T/s1" "$H/.claude/settings.json" && [ -e "$H/.local/bin/claude-native" ]'
+nh; HOME=$H run --native
+check "17 --native leaves the copy and settings alone" '[ -e "$H/.local/bin/claude" ] && [ ! -e "$H/.local/bin/claude-native" ] && [ ! -e "$H/.claude/settings.json" ]'
+nh; mkdir "$H/.claude"; echo 'not json' > "$H/.claude/settings.json"; HOME=$H run
+check "18 bad settings.json untouched, warned, exit 0" '[ $rc -eq 0 ] && [ "$(cat "$H/.claude/settings.json")" = "not json" ] && [[ "$out" == *"not usable JSON"* ]]'
+# 19-21: the user's files are touched as the user, never as root (#878 review)
+V=$T/victim
+nh; mkdir "$H/.claude"; echo '{"v":1}' > "$V"; chmod 640 "$V"; ln -s "$V" "$H/.claude/settings.json"
+v0=$(stat -c %u:%a "$V"); HOME=$H run
+check "19 settings.json symlink to a victim: victim and link untouched" '[ $rc -eq 0 ] && [ "$(cat "$V")" = "{\"v\":1}" ] && [ "$(stat -c %u:%a "$V")" = "$v0" ] && [ -L "$H/.claude/settings.json" ] && [[ "$out" == *"is a symlink"* ]]'
+nh; mkdir "$H/.claude"; echo '{}' > "$H/.claude/settings.json"; echo precious > "$V"; ln -s "$V" "$H/.claude/settings.json.tmp"
+HOME=$H run
+check "20 planted settings.json.tmp symlink: victim untouched, settings written" '[ $rc -eq 0 ] && [ "$(cat "$V")" = precious ] && [ "$(stat -c %u:%a "$V")" = "$v0" ] && grep -q "\"DISABLE_AUTOUPDATER\": \"1\"" "$H/.claude/settings.json"'
+rm -rf "${T:?}/home"; mkdir -p "$T/home/.local/bin"; : > "$T/home/.local/bin/claude"; SUDO_USER=$(id -un) run
+check "21 under sudo the user step runs via runuser as that user, no chown" '[ $rc -eq 0 ] && grep -q "^runuser -u $(id -un) -- sh .*retire.sh" "$LOG" && ! grep -Eq "^[[:space:]]*chown " "$S" && [ -e "$T/home/.local/bin/claude-native" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]

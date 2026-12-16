@@ -54,6 +54,11 @@ First time:
     sudo sh install-claude-code.sh --channel latest
     sh install-claude-code.sh --native
 
+After a package install, a leftover native copy at ~/.local/bin/claude is
+renamed claude-native (so it cannot win in PATH) and DISABLE_AUTOUPDATER=1
+is added to ~/.claude/settings.json env if absent. Safe to rerun; `--native`
+does neither.
+
 Package installs do not auto-update: `sudo dnf upgrade claude-code`
 (or apt/apk).
 
