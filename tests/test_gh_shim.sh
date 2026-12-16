@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests #820: tools/gh-shim/gh logs each gh call, then runs the real gh.
 # Fake real gh, no network. Usage: bash tests/test_gh_shim.sh
+# shellcheck disable=SC2016,SC2034
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
