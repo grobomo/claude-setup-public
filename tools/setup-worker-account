@@ -16,13 +16,16 @@
 #   5. clone claude-setup-public; git name/email = USER
 #   6. CLAUDE.md = mine (tools/sync-worker-rules --fix USER)
 #   7. attribution.pr = "" (hide-pr-attribution installer, #538)
-#   8. board Agent option USER (board ensure-agent, #665; runs as me,
+#   8. board.env with REPO= and PUBLIC_REPO= only (#713), so
+#      read-card and doing work for the worker; no tokens
+#   9. board Agent option USER (board ensure-agent, #665; runs as me,
 #      not USER; a failure only warns, route-act retries it)
 # Not here: GitHub token and Claude login (the user does those).
 # Env (tests): RUN (prefix that runs a command as USER; default
 # tools/as-worker USER setup), GH_BIN, REPO_URL (default from
 # PUBLIC_REPO= in board.env), ME (claude), PREP,
-# SKIP_RULES=1 (skip step 6), HIDE=path of the step 7 installer.
+# SKIP_RULES=1 (skip step 6), BOARD_ENV (my board.env, the
+# source of REPO= and PUBLIC_REPO=), HIDE=path of the step 7 installer.
 # Exit: 0 all verify lines OK, 1 a check failed, 2 usage.
 set -u
 check_only=0
@@ -33,12 +36,17 @@ U=$1
 R=$(cd "$(dirname "$0")/.." && pwd)
 read -r -a RUN <<<"${RUN:-$R/tools/as-worker $U setup}"
 GH_BIN=${GH_BIN:-$HOME/.local/bin/gh}
+BOARD_ENV=${BOARD_ENV:-$HOME/.config/claude-setup/board.env}
+cfg() { sed -n "s/^$1=//p" "$BOARD_ENV" 2>/dev/null | tail -1 | tr -d "\"' "; }
+PR=$(cfg PUBLIC_REPO)
+# board repo: REPO= (or env REPO); a one-repo setup has only PUBLIC_REPO
+BR=$(cfg REPO); BR=${BR:-${REPO:-$PR}}
 if [ -z "${REPO_URL:-}" ]; then
   # repo name from config, never hardcoded (published script)
-  PR=$(sed -n 's/^PUBLIC_REPO=//p' "$HOME/.config/claude-setup/board.env" 2>/dev/null | tail -1)
   [ -n "$PR" ] || { echo "no REPO_URL (set it or PUBLIC_REPO= in board.env)" >&2; exit 2; }
   REPO_URL=https://github.com/$PR
 fi
+WANT_ENV="REPO=$BR"$'\n'"PUBLIC_REPO=$PR"
 ME=${ME:-claude}
 PREP=${PREP:-$R/modules/claude/claude-user/prepare-claude-first-run.sh}
 declare -A SRC=(
@@ -97,8 +105,17 @@ os.replace(t, p)' "$HOOK" "$NOTICE_HOOK" || echo "step 3 failed" >&2
 fi
 
 if [ $check_only = 0 ]; then
+  # names only, no token (#713); 600, temp file + rename
+  if [ -n "$BR" ] && [ -n "$PR" ]; then
+    printf '%s\n' "$WANT_ENV" | as sh -c 'umask 077; d=$HOME/.config/claude-setup;
+      mkdir -p "$d" && cat >"$d/.board.env.tmp" &&
+      mv -f "$d/.board.env.tmp" "$d/board.env"' ||
+      echo "step 8 failed" >&2
+  else
+    echo "step 8 skipped: no REPO/PUBLIC_REPO in $BOARD_ENV" >&2
+  fi
   "${BOARD:-$R/tools/board}" ensure-agent "$U" ||
-    echo "step 8 failed: run tools/board ensure-agent $U" >&2
+    echo "step 9 failed: run tools/board ensure-agent $U" >&2
 fi
 
 # verify: one line per check
@@ -116,6 +133,7 @@ ok "P0 notice hook" 'grep -qF "worker-p0-notice.py" <<<"$js"'
 ok "PR attribution hidden" 'as python3 -I -c "import json,os,sys;sys.exit(json.load(open(os.path.expanduser(\"~/.claude/settings.json\"))).get(\"attribution\",{}).get(\"pr\")!=\"\")" 2>/dev/null'
 ok "status dir ACL" 'as sh -c "getfacl -p \$HOME/.local/state/claude-setup/status 2>/dev/null" | grep -q "^default:user:$ME:r--"'
 ok "repo clone" 'as sh -c "git -C \$HOME/claude-setup-public remote get-url origin" 2>/dev/null | grep -qF "$REPO_URL"'
+ok "board repo" '[ "$(as sh -c "cat \$HOME/.config/claude-setup/board.env" 2>/dev/null)" = "$WANT_ENV" ]'
 ok "git name" '[ "$(as git config --global user.name 2>/dev/null)" = "$U" ]'
 [ "${SKIP_RULES:-0}" = 1 ] ||
   ok "CLAUDE.md same as mine" '"$R/tools/sync-worker-rules" "$U" >/dev/null 2>&1'

@@ -29,6 +29,7 @@ Status: reviewed 2026-12-12 (fresh subagent, 12 findings folded in). 2026-12-13:
    - CLAUDE.md via sync-worker-rules --fix;
    - test port base per worker: skipped (2026-12-13); #271 (tests pick a free port) replaces it.
    Done 2026-12-13 by `tools/setup-worker-account USER` (all steps, then OK/FAIL lines; `--check` = verify only).
+   #713: step 8 also writes the worker's ~/.config/claude-setup/board.env (REPO=, PUBLIC_REPO=, no token). Live accounts: no root needed, just re-run `tools/setup-worker-account claudeN` for each worker (idempotent), then check for "OK   board repo".
    Then add the status dir to both comms-app.env (mode 600, restart) and board.env.
 4. Logins, done by the user:
    - a GitHub fine-grained token per worker (claude-setup-public, contents + pull requests, 90-day expiry noted on the board), exact clicks on #262;
