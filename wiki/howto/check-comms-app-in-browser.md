@@ -21,9 +21,9 @@ Paste its FAIL lines (or "passed") in the PR body under "## Browser check". Exit
 
 ## Setup (automatic since #697)
 
-The manager saves the image once: `podman save` of `localhost/claude-browser` to `/var/tmp/claude-browser-image/claude-browser.tar` (644, next to `claude-browser.tar.sha256`; [0076](../decisions/0076-shared-browser-tar-in-var-tmp.md)).
+The manager saves the image once: `podman save` of `localhost/claude-browser` to `/var/tmp/claude-browser-image/claude-browser.tar` (644; the manager sets `BROWSER_TAR_OWNER` and `BROWSER_TAR_SHA256` in the workers' env; [0076](../decisions/0076-shared-browser-tar-in-var-tmp.md)).
 
-Worker accounts need no manual step. When the image or the Playwright venv is missing, a normal run sets it up first and prints one line, e.g. `setup: loaded image, installed playwright`: it checks the sha256 file (refuses on mismatch with "setup: tar checksum mismatch", exit 2), loads the image from `BROWSER_TAR`, and pip-installs the pinned Playwright into `~/.cache/claude-setup/pw-venv` (needs network, no sudo). A lock file (`~/.cache/claude-setup/browser-setup.lock`, flock) keeps parallel runs from both loading; the second one waits up to 10 min, then re-checks.
+Worker accounts need no manual step. When the image or the Playwright venv is missing, a normal run sets it up first and prints one line, e.g. `setup: loaded image, installed playwright`: it checks the tar (dir and tar owned by `BROWSER_TAR_OWNER`, not group/world-writable, sha256 equal to the pinned `BROWSER_TAR_SHA256`; otherwise exit 2, e.g. "setup: tar checksum mismatch"), loads the image from `BROWSER_TAR`, and pip-installs the pinned Playwright into `~/.cache/claude-setup/pw-venv` (needs network, no sudo). A lock file (`~/.cache/claude-setup/browser-setup.lock`, flock) keeps parallel runs from both loading; the second one waits up to 10 min, then re-checks.
 
 It still exits 3 ("skipped", say so in the PR) only when setup cannot work: no readable tar, pip fails, the lock stays held, or RAM admission.
 

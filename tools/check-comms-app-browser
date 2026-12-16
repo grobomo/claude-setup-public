@@ -25,6 +25,9 @@
 # Env/test hooks: PODMAN, CHECK_IMAGE, CHECK_MIN_MB (800), CHECK_MEM
 # (container cap, 700m), MEMINFO, PW_VENV (~/.cache/claude-setup/pw-venv),
 # BROWSER_TAR (/var/tmp/claude-browser-image/claude-browser.tar), PIP_PYTHON (python3).
+# Loading the tar needs BROWSER_TAR_OWNER (user name or uid that owns
+# the dir and tar; neither may be group/world-writable) and
+# BROWSER_TAR_SHA256 (pinned hash, set where workers cannot write).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
@@ -46,10 +49,22 @@ setup() {
   did=
   if ! $pm image exists "$img" 2>/dev/null; then
     [ -r "$tar_" ] || { echo "setup: no image and no $tar_"; return 3; }
-    if [ -r "$tar_.sha256" ]; then  # names are relative to the tar's dir
-      (cd "$(dirname "$tar_")" && sha256sum -c --status "$(basename "$tar_").sha256") ||
-        { echo "setup: tar checksum mismatch"; return 2; }
-    fi
+    # Trust boundary (#693 review): /var/tmp is world-writable, so
+    # check who owns the dir and tar, and pin the hash outside it.
+    own=${BROWSER_TAR_OWNER:-}
+    pin=${BROWSER_TAR_SHA256:-}
+    [ -n "$own" ] || { echo "setup: BROWSER_TAR_OWNER not set"; return 2; }
+    [ -n "$pin" ] || { echo "setup: BROWSER_TAR_SHA256 not set"; return 2; }
+    for f in "$(dirname "$tar_")" "$tar_"; do
+      set -- "$1" $(stat -c '%U %u %a' "$f" 2>/dev/null)
+      [ $# = 4 ] || { echo "setup: cannot stat $f"; return 2; }
+      { [ "$2" = "$own" ] || [ "$3" = "$own" ]; } ||
+        { echo "setup: $f not owned by $own"; return 2; }
+      [ $(( 0$4 & 022 )) = 0 ] ||
+        { echo "setup: $f is group/world-writable"; return 2; }
+    done
+    got=$(sha256sum "$tar_" | cut -d' ' -f1)
+    [ "$got" = "$pin" ] || { echo "setup: tar checksum mismatch"; return 2; }
     $pm load -i "$tar_" >/dev/null || { echo "setup: podman load failed"; return 2; }
     did="loaded image"
   fi

@@ -83,13 +83,25 @@ ok "4c all present: no setup lock taken" "$([ ! -e "$T/setup.lock" ] && echo y)"
 touch "$T/noimage"; rm -f "$T/args"
 t "5 no image, no tar -> skipped rc 3" 3 "setup: no image and no $T/img.tar"
 ok "5a no tar: podman run not called" "$([ ! -e "$T/args" ] && echo y)"
-echo data > "$T/img.tar"; echo "0000000000000000000000000000000000000000000000000000000000000000  img.tar" > "$T/img.tar.sha256"
-t "5b wrong checksum -> refused rc 2" 2 "setup: tar checksum mismatch" --setup
-t "5c wrong checksum, auto-setup -> rc 2" 2 "setup: tar checksum mismatch"
-ok "5d wrong checksum: podman load not called" "$([ ! -e "$T/loaded" ] && echo y)"
-(cd "$T" && sha256sum img.tar > img.tar.sha256)
+echo data > "$T/img.tar"; chmod 644 "$T/img.tar"; chmod 755 "$T"
+export BROWSER_TAR_OWNER=$(id -un)
+GOOD=$(sha256sum "$T/img.tar" | cut -d' ' -f1)
+export BROWSER_TAR_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+t "5b wrong pinned hash -> refused rc 2" 2 "setup: tar checksum mismatch" --setup
+t "5c wrong hash, auto-setup -> rc 2" 2 "setup: tar checksum mismatch"
+ok "5d wrong hash: podman load not called" "$([ ! -e "$T/loaded" ] && echo y)"
+(unset BROWSER_TAR_SHA256; t "5e no pinned hash -> refused rc 2" 2 "BROWSER_TAR_SHA256 not set" --setup)
+(unset BROWSER_TAR_OWNER; t "5f no owner -> refused rc 2" 2 "BROWSER_TAR_OWNER not set" --setup)
+BROWSER_TAR_OWNER=nobody-else t "5g tar owned by someone else -> rc 2" 2 "not owned by nobody-else" --setup
+chmod 664 "$T/img.tar"
+BROWSER_TAR_SHA256=$GOOD t "5h group-writable tar -> rc 2" 2 "img.tar is group/world-writable" --setup
+chmod 644 "$T/img.tar"; chmod 775 "$T"
+BROWSER_TAR_SHA256=$GOOD t "5i group-writable dir -> rc 2" 2 "group/world-writable" --setup
+chmod 755 "$T"
+ok "5j refusals: podman load never called" "$([ ! -e "$T/loaded" ] && echo y)"
+export BROWSER_TAR_SHA256=$GOOD
 t "6 auto-setup loads image, then checks" 0 "^setup: loaded image$"
-ok "6b correct checksum: loaded" "$([ -e "$T/loaded" ] && echo y)"
+ok "6b correct hash: loaded" "$([ -e "$T/loaded" ] && echo y)"
 ok "6c then the check ran" "$(printf %s "$out" | grep -x 'comms-app browser check: passed')"
 touch "$T/noimage"; rm -f "$T/loaded"
 t "6d --setup loads image from tar" 0 "setup ok" --setup
