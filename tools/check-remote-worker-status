@@ -60,8 +60,12 @@ def main():
     if not ro or not ro[0]:
         return 2, ["no remote workers in the roster"]
     workers, host, _ = ro
+    # "local" = this server, not an ssh host (the router skips it too)
+    workers = [w for w in workers if host[w] != "local"]
+    if not workers:
+        return 2, ["no remote workers in the roster"]
     out, bad, down = [], [], []
-    for h in sorted(set(host.values())):
+    for h in sorted({host[w] for w in workers}):
         lines, err = ask(rt, h)
         if err:
             down.append("%s: %s" % (h, err))

@@ -42,6 +42,18 @@ run
 run
 [ $rc = 2 ] && ok "empty roster -> 2" || no "empty roster ($rc: $out)"
 
+# mixed roster: local lines are not ssh hosts
+printf 'local c2 1\nlocal c3 1\nh1.example w1 2\n' >"$T/roster"
+fake 'echo "{\"user\":\"w1\",\"routes\":[],\"status\":{\"s\":1}}"'
+run
+[ $rc = 0 ] && ! grep -q 'ctl@local' "$T/ssh.log" \
+  && grep -q 'ctl@h1.example status' "$T/ssh.log" \
+  && ok "mixed roster: local skipped -> 0" || no "mixed ($rc: $out)"
+
+printf 'local c2 1\n' >"$T/roster"
+run
+[ $rc = 2 ] && ok "only local -> 2" || no "only local ($rc: $out)"
+
 # output cap: 30 workers all null
 for i in $(seq 1 30); do echo "h1.example u$i 1"; done >"$T/roster"
 fake 'for i in $(seq 1 30); do echo "{\"user\":\"u$i\",\"status\":null}"; done'
