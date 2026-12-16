@@ -1564,13 +1564,12 @@ class Router:
         # #374: a manager ask on a head newer than the last fix run's
         # head is a new ask: ONE extra run past MAX_FIXES (n becomes
         # MAX_FIXES + 1, so it can never repeat)
-        extra = (n == MAX_FIXES and p.get("changes") and p.get("fix") in ("", None, "conflict")
-                 and head != fhead)
+        extra = (n == MAX_FIXES and p.get("changes") and head != fhead)
         # #547: a "changes" review newer than the last fix run is a new
         # ask even on the same head. One run per review: the run's start
         # time (last) is then newer than the review, so it cannot repeat.
-        if (n >= MAX_FIXES and p.get("changes") and p.get("fix") in ("", None, "conflict")
-                and (p.get("ask_at") or 0) > last):
+        # Red CI does not matter (#706): the manager's ask still counts.
+        if (n >= MAX_FIXES and p.get("changes") and (p.get("ask_at") or 0) > last):
             extra = True
         # #547, #667: a merge conflict past the cap, on any card, is a
         # rebase: it does not use up MAX_FIXES; MAX_REBASES bounds it.
