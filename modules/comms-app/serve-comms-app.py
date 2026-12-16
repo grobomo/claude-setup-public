@@ -3482,7 +3482,7 @@ CSS += ("#vrev{display:block;width:100%;min-height:44px;margin:.4em 0;background
         ".dk{position:fixed;inset:0;z-index:20;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;padding:.5em;box-sizing:border-box}"
         ".dkhead{display:flex;align-items:center;gap:.6em}.dkhead b{flex:1}.dkpos{color:var(--muted)}"
         ".dkx,.dkb{min-height:44px;min-width:44px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s);font:inherit}"
-        ".dkbody{flex:1;overflow:auto;padding:.4em 0}.dkcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);padding:.7em;touch-action:pan-y;transition:transform .2s}"
+        ".dkbody{flex:1;overflow:auto;padding:.4em 0}.dkcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);padding:.7em;touch-action:none;transition:transform .2s}"
         ".dkcard h3{margin:0 0 .4em;font-size:var(--fs-l)}.dkcard pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:.4em 0}"
         ".dkbar{display:flex;gap:.4em}.dkbar .dkb{flex:1}.dkl{background:var(--danger);color:var(--on-accent)}.dkr{background:var(--yes);color:var(--on-accent)}"
         ".dkpanel{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);padding:.7em;margin:.5em 0}"
@@ -4021,7 +4021,8 @@ function open(o){var cards=o.cards.slice(),n0=cards.length,ov=mk("div","dk"),hd=
   c.addEventListener("touchstart",function(e){if(sheet)return;x0=e.touches[0].clientX;y0=e.touches[0].clientY;dx=dy=0},{passive:true});
   c.addEventListener("touchmove",function(e){if(x0==null)return;dx=e.touches[0].clientX-x0;dy=e.touches[0].clientY-y0;
    if(Math.abs(dx)>8||dy<-8)c.style.transform="translate("+dx+"px,"+Math.min(dy,0)+"px)"},{passive:true});
-  c.addEventListener("touchend",function(){if(x0==null)return;x0=null;c.style.transform="";var d=dir(dx,dy,c.offsetWidth);if(d=="up")skip();else if(d)panel(d)})}
+  c.addEventListener("touchend",function(){if(x0==null)return;x0=null;c.style.transform="";var d=dir(dx,dy,c.offsetWidth);if(d=="up")skip();else if(d)panel(d)});
+  c.addEventListener("touchcancel",function(){x0=null;c.style.transform=""})}
  function panel(side){if(busy||!cards.length||sheet)return;var s=o[side],p=mk("div","dkpanel"),msg=mk("p","dkmsg"),t=null;sheet=p;
   p.appendChild(mk("b","",s.title));
   function go(text){if(busy)return;busy=true;msg.textContent="sending...";var c=cur();

@@ -80,5 +80,8 @@ css = src[src.index("CSS += (\"#vrev"):src.index('\nJS = r"""(function(){')]
 check("deck css: tokens only, 44 px targets, reduced motion",
       not re.search(r"#[0-9a-fA-F]{3,8}\b|font-size:[\d.]+(px|em)", css)
       and css.count("min-height:44px") >= 2 and "prefers-reduced-motion" in css)
+check("card owns vertical drags: touch-action none, touchcancel resets (Chrome sends cancel, not end, for pan-y)",
+      ".dkcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);padding:.7em;touch-action:none" in css
+      and 'c.addEventListener("touchcancel"' in deck)
 print("failed", fails)
 sys.exit(1 if fails else 0)
