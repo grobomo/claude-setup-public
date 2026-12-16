@@ -358,7 +358,7 @@ check "D3 the closing is logged (question options named)" '[[ "$out" == *"decide
 $S relay >/dev/null 2>&1
 check "D4 posted as the manager with the decision prefix" 'grep -qF "repos/o/r/issues/90/comments [L4 claude] Decision (manager'"'"'s call): keep it, it saves a fetch.||(Closes the open question: keep cache / drop cache.)" "$POSTS"'
 out=$($S say --decided '#90' 'again' 2>&1); rc=$?
-check "D5 no open ask left: --decided refused" '[ $rc -eq 2 ] && [ "$(rows 90 o/r)" = 2 ] && [[ "$out" == *"no open question on #90"* ]]'
+check "D5 no open ask left: --decided refused" '[ $rc -eq 2 ] && [ "$(rows 90 o/r)" = 2 ] && [[ "$out" == *"no open question on o/r#90"* ]]'
 $S say '#91' 'Tabs or spaces? <!-- ask: tabs here|spaces here -->' >/dev/null 2>&1
 item k91 91 tabs 2099-01-01T00:00:00Z
 out=$($S say --decided '#91' 'spaces' 2>&1); rc=$?
