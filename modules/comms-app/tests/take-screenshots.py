@@ -709,7 +709,7 @@ def shots(page, mode):
     page.reload()
     page.wait_for_selector("#cstat .cb.pend", state="detached")
     page.unroute("**/api/status*", stp)
-    # #145 (506): pinned #1 hides from the pin block while searching
+    # #145 (506), #646: pinned #1 stays in its group; the pin block hides while searching
     # and the search finds it in the list.
     def pin1(r):
         d = r.fetch().json()
@@ -717,9 +717,74 @@ def shots(page, mode):
     page.route("**/api/list*", pin1); page.reload()
     page.wait_for_selector("#pins li:has-text('old next')")
     O = "#list li:not([hidden]):has-text('old next')"
-    if page.query_selector(O):
-        fail("#145 pinned copy shown without search")
+    # #646: the pinned card stays in its status group with a
+    # "pinned" marker (one list copy, no second duplicate).
+    n = len(page.query_selector_all(O))
+    if n != 1 or not page.query_selector(O + " .pinm"):
+        fail("#646 pinned card in group with marker: %d" % n)
+    # #646 (review): behaviour with one pinned Queued card (#1) and a
+    # pinned Now card (#4): rows per block, search, counts, drag.
+    def cnt(sel):
+        t = page.text_content(sel) or ""
+        m = re.search(r"\((\d+)\)", t)
+        return int(m.group(1)) if m else -1
+    QH = '#list li.grp[data-g="Queued"]>button'
+    NH = "#nowl li.grp>button"
+    def pin14(r):
+        d = r.fetch().json()
+        r.fulfill(json=[dict(i, pin=i["n"] in (1, 4), q=i["n"] == 1,
+                             status="Now" if i["n"] == 4 else i["status"])
+                        for i in d])
+    def pinq(on):
+        def h(r):
+            d = r.fetch().json()
+            r.fulfill(json=[dict(i, pin=on and i["n"] == 1,
+                                 q=i["n"] == 1,
+                                 status="Now" if i["n"] == 4
+                                 else i["status"]) for i in d])
+        return h
+    page.unroute("**/api/list*", pin1)
+    h0 = pinq(False); page.route("**/api/list*", h0); page.reload()
+    page.wait_for_selector(QH)
+    q0 = cnt(QH); n0 = cnt(NH)
+    page.unroute("**/api/list*", h0)
+    h1 = pinq(True); page.route("**/api/list*", h1); page.reload()
+    page.wait_for_selector("#pins li:has-text('old next')")
+    if len(page.query_selector_all(
+            "#pins li:not([hidden]):has-text('old next')")) != 1:
+        fail("#646 not exactly one visible row in Pinned")
+    if len(page.query_selector_all(O)) != 1:
+        fail("#646 not exactly one visible row in Queued")
+    if cnt(QH) != q0 or cnt(NH) != n0 or q0 < 1:
+        fail("#646 counts: Queued %r->%r Now %r->%r"
+             % (q0, cnt(QH), n0, cnt(NH)))
+    if not page.query_selector(O + " .drg"):
+        fail("#646 drag handle missing on the list copy")
+    if page.query_selector("#pins li .pinm"):
+        fail("#646 pinned marker shown in the Pinned block")
+    # pin button works from the list copy (unpin there)
+    if not page.query_selector(O + " .pin"):
+        fail("#646 pin button missing on the list copy")
+    page.unroute("**/api/list*", h1)
+    page.route("**/api/list*", pin14); page.reload()
+    page.wait_for_selector("#nowl li:has-text('P0 next')")
+    if page.query_selector(
+            "#list li:not([hidden]):has-text('P0 next')"):
+        fail("#646 pinned Now card: list copy shown")
+    page.fill("#sq", "P0 next")
+    page.wait_for_selector("#list li:not([hidden]):has-text('P0 next')")
+    m = len(page.query_selector_all(
+        "li:not([hidden]):not(.grp):has-text('P0 next')"))
+    if m != 1:
+        fail("#646 search 'P0 next': %d matches, want 1" % m)
+    page.fill("#sq", "")
+    page.unroute("**/api/list*", pin14)
+    page.route("**/api/list*", pin1); page.reload()
+    page.wait_for_selector("#pins li:has-text('old next')")
     page.fill("#sq", "old next"); page.wait_for_selector(O)
+    if len(page.query_selector_all(
+            "li:not([hidden]):not(.grp):has-text('old next')")) != 1:
+        fail("#646 search 'old next': not exactly one match")
     if not page.is_hidden("#pins"):
         fail("#145 pin block shown while searching")
     snap("4d-pin-search"); page.fill("#sq", "")
