@@ -15,6 +15,7 @@ export ROUTE_HISTORY=$H
 # row TIME ALLOW RUNNING REASON
 row() { printf '{"kind":"admission-shadow","time":%s,"allow":%s,"running":%s,"queued":2,"reason":"%s"}\n' "$@" >> "$H"; }
 oom() { printf '{"kind":"oom-kill","time":%s,"card":%s,"worker":"w"}\n' "$@" >> "$H"; }
+mem() { printf '{"kind":"memory-pressure","time":%s,"avail_mb":%s}\n' "$@" >> "$H"; }
 run() { "$T" --now $NOW "$@"; }
 
 out=$(ROUTE_HISTORY=$tmp/none run); has S0 "$out" "no history file"
@@ -31,14 +32,41 @@ row 1999400 false 2 "count: running 2 >= 2"
 row 1999500 false 2 "count: running 2 >= 2"
 row 1999600 false 2 "no work: none"
 row 1000 false 0 "old: outside window"
+mem 1999050 700   # older than the 1999100 hold, within 120 s
+mem 1999090 333   # newest at or before it
+mem 1999150 111   # after it: must not be used
 out=$(run)
 has S2 "$out" "rows 7: allow 2, hold 5"
 has S3 "$out" "    2 count"
 has S4 "$out" "Real starts 3, gate held 1"
-has S5 "$out" "free 120 MB"
+has S5 "$out" "free 333 MB"
+has S5a "$out" "rows 7: allow 2, hold 5"
 has S5b "$out" "OOM kills (exit 137): 0"
 has S5c "$out" "NOT ready: held 1/3 starts"
 [[ -z $(printf '%s\n' "$out" | awk 'length>38') ]] && ok W38 || no "W38: line too wide"
+# memory row too old (> 120 s) or missing: print ?
+: > "$H"
+mem 1999000 500
+row 1999300 true 0 "ok"
+row 1999400 false 1 "ram: 50 MB free"
+row 1999450 true 2 "ok"
+out=$(run); has M1 "$out" "free ? MB"
+mem 1999390 250
+out=$(run); has M2 "$out" "free 250 MB"
+: > "$H"
+row 1999000 true 0 "ok: ram 900 MB"
+row 1999100 false 0 "ram: 120 MB free after reserve"
+row 1999150 true 1 "ok"
+out=$(run); has M3 "$out" "free ? MB"
+# rebuild the main fixture for the next sections
+: > "$H"
+row 1999000 true 0 "ok: ram 900 MB"
+row 1999100 false 1 "ram: 120 MB free after reserve"
+row 1999200 false 2 "ram: 90 MB free after reserve"
+row 1999300 true 1 "ok: ram 800 MB"
+row 1999400 false 2 "count: running 2 >= 2"
+row 1999500 false 2 "count: running 2 >= 2"
+row 1999600 false 2 "no work: none"
 out=$(run --hours 0.01); has S6 "$out" "rows 0"
 
 # OOM sections

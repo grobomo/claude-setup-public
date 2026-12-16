@@ -6,7 +6,8 @@ part of #636): is it safe to switch the gate from shadow to enforce?
 
 Env: ROUTE_HISTORY (default STATE_DIR/router-history.jsonl).
 Reads rows kind "admission-shadow" (tools/route_admission.py) and
-"oom-kill" (router, exit 137). Output is at most 38 columns wide.
+"oom-kill" (router, exit 137). Free RAM of a held start: avail_mb of
+the newest "memory-pressure" row at or before it (MEM_LOOKBACK_S). Output is at most 38 columns wide.
 Details and the threshold: wiki/howto/router-admission-shadow.md.
 """
 import argparse
@@ -19,16 +20,18 @@ import time
 
 MAX_HELD_PCT = 20   # verdict: hold fewer than this % of real starts
 MAX_FAILSAFE_PCT = 5  # more failsafe rows: the gate had no real data
+MEM_LOOKBACK_S = 120  # memory-pressure row must be this fresh
 OOM_LOOKBACK_S = 600  # newest shadow row before an OOM must be this fresh
 
 
 def load(path, since, until):
-    """(shadow rows, oom rows) in [since, until], sorted by time."""
-    shadow, oom = [], []
+    """(shadow, oom, memory-pressure rows) in [since - lookback, until],
+    sorted by time; memory rows reach back MEM_LOOKBACK_S earlier."""
+    shadow, oom, mem = [], [], []
     try:
         f = open(path, encoding="ascii", errors="replace")
     except OSError:
-        return shadow, oom
+        return shadow, oom, mem
     with f:
         for line in f:
             try:
@@ -36,14 +39,20 @@ def load(path, since, until):
                 t = float(r["time"])
             except (ValueError, KeyError, TypeError):
                 continue
-            if not isinstance(r, dict) or not since <= t <= until:
+            if not isinstance(r, dict) or t > until:
+                continue
+            if r.get("kind") == "memory-pressure" and t >= since - MEM_LOOKBACK_S:
+                if isinstance(r.get("avail_mb"), (int, float)):
+                    mem.append(r)
+                continue
+            if t < since:
                 continue
             if r.get("kind") == "admission-shadow":
                 shadow.append(r)
             elif r.get("kind") == "oom-kill":
                 oom.append(r)
     key = lambda r: r["time"]  # noqa: E731
-    return sorted(shadow, key=key), sorted(oom, key=key)
+    return sorted(shadow, key=key), sorted(oom, key=key), sorted(mem, key=key)
 
 
 def short(reason):
@@ -51,12 +60,16 @@ def short(reason):
     return re.split(r"[:\d]", reason or "?", 1)[0].strip() or "?"
 
 
-def free_mb(reason):
-    m = re.search(r"ram: (-?\d+) MB", reason or "")
-    return m.group(1) if m else "?"
+def avail_before(mem, t):
+    """avail_mb (str) of the newest memory row at or before t, within
+    MEM_LOOKBACK_S; else '?'."""
+    before = [r for r in mem if r["time"] <= t]
+    if before and t - before[-1]["time"] <= MEM_LOOKBACK_S:
+        return str(int(before[-1]["avail_mb"]))
+    return "?"
 
 
-def analyse(shadow, oom):
+def analyse(shadow, oom, mem=()):
     """Pure: the numbers of the report."""
     holds = [r for r in shadow if not r.get("allow")]
     starts = []  # (row that decided, True if the gate held)
@@ -73,7 +86,8 @@ def analyse(shadow, oom):
         "rows": len(shadow), "allow": len(shadow) - len(holds), "hold": len(holds),
         "reasons": collections.Counter(short(r.get("reason")) for r in holds),
         "failsafe": sum(1 for r in shadow if str(r.get("reason", "")).startswith("failsafe")),
-        "starts": len(starts), "blocked": blocked, "ooms": ooms,
+        "starts": len(starts), "blocked": blocked,
+        "blocked_free": [avail_before(mem, r["time"]) for r in blocked], "ooms": ooms,
     }
 
 
@@ -107,8 +121,8 @@ def render(a, hours):
     out += ["", "Top hold reasons"]
     out += [f"  {n:4d} {w[:28]}" for w, n in a["reasons"].most_common(5)] or ["  none"]
     out += ["", f"Real starts {a['starts']}, gate held {len(a['blocked'])}"]
-    for r in a["blocked"][-10:]:
-        out.append(f"  {fmt_time(r['time'])} free {free_mb(r.get('reason'))} MB")
+    for r, free in list(zip(a["blocked"], a["blocked_free"]))[-10:]:
+        out.append(f"  {fmt_time(r['time'])} free {free} MB")
         out.append(f"    {short(r.get('reason'))[:30]}")
     out += ["", f"OOM kills (exit 137): {len(a['ooms'])}"]
     for o, r in a["ooms"][-10:]:
@@ -135,8 +149,8 @@ def main(argv=None):
     if not os.path.exists(path):
         print("no history file")
         return 0
-    shadow, oom = load(path, now - args.hours * 3600, now)
-    print(render(analyse(shadow, oom), f"{args.hours:g}"))
+    shadow, oom, mem = load(path, now - args.hours * 3600, now)
+    print(render(analyse(shadow, oom, mem), f"{args.hours:g}"))
     return 0
 
 
