@@ -632,6 +632,19 @@ out=$(FAKE_SAY_FAIL=1 $B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
 check "QN2 qa-note: say fails -> rc != 0, not marked (#491)" '[ $rc -ne 0 ] && [[ "$out" == *"refused"* ]] && ! grep -q "^92	" "$BOARD_QA.notes"'
 out=$($B qa-note 999 -F "$T/note.txt" 2>&1); rc=$?
 check "QN3 qa-note on a card not in watch: error, nothing said" '[ $rc -ne 0 ] && [[ "$out" == *"not in QA watch"* ]]'
+# #688: qa-note keeps an open ask marker (the secretary refuses to hide it)
+printf 'status\n' > "$T/note.txt"; cp "$T/note.txt" "$T/note.keep"
+out=$($B qa-note 92 -F "$T/note.txt" 2>&1)
+check "QN4 no open ask: text unchanged" '[ "$(cat "$T/say.body")" = status ]'
+$B qa-noted 92 >/dev/null; sed -i '/^92\t/d' "$BOARD_QA.notes"
+icomment 92 "[claude] Which? <!-- ask: a|b -->"
+out=$($B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
+check "QN5 open ask: marker appended, post works" '[ $rc -eq 0 ] && [ "$(cat "$T/say.body")" = "$(printf "status\n<!-- ask: a|b -->")" ] && grep -q "^92	" "$BOARD_QA.notes"'
+check "QN6 the user file is not changed" 'cmp -s "$T/note.txt" "$T/note.keep"'
+$B qa-noted 92 >/dev/null; sed -i '/^92\t/d' "$BOARD_QA.notes"
+printf 'status\n<!-- ask: a|b -->\n' > "$T/note2.txt"
+out=$($B qa-note 92 -F "$T/note2.txt" 2>&1)
+check "QN7 file has a marker: not doubled" '[ "$(grep -c "<!-- ask:" "$T/say.body")" = 1 ]'
 # #613: is-open (tools/doing gate) with its own fake gh
 printf '#!/bin/sh\ncase "$3" in 5) echo OPEN;; 6) echo CLOSED;;\n 7) echo "Could not resolve to an issue" >&2; exit 1;;\n *) echo "HTTP 502" >&2; exit 1;; esac\n' > "$T/gh613"; chmod +x "$T/gh613"
 r=""; for n in 5 6 7 8; do GH=$T/gh613 $B is-open $n 2>/dev/null; r="$r$?"; done; out=$r
