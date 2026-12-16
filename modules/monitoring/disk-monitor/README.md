@@ -1,0 +1,76 @@
+# disk-monitor
+
+Keeps an eye on the root disk and clears the junk Claude leaves behind (#720, steps 8 and 9 of the plan `wiki/plans/disk-under-70.md` (PR #507, part of #719)). No root: three user timers.
+
+- `check-disk-usage`, every 15 min: a card at 70/80/90%.
+- `clean-claude-scratch`, daily: old session scratch dirs.
+- `prune-podman-images`, weekly: dangling images.
+
+## Disk monitor: check-disk-usage.py
+One `df -P /` per run. Levels: 70% warn, 80% urgent, 90% critical. A board card is posted (`tools/board add Queued`, speaker `L4 disk-monitor`) only when the level goes up: "Disk at 72%", "Urgent: Disk at 83%" (label P1), "Critical: Disk at 91%" (label P1). The level is kept in `~/.local/state/claude-setup/disk-monitor.json` and drops back to 0 ("re-armed") only below 65%, so a disk that hovers near 70% gives one card, not one every 15 minutes. A failed post keeps the old level: the next run tries again.
+
+The card lists the 5 biggest readable dirs (`du -xk -d 2 /`, about 5 s here; parents and children both appear, e.g. `/var` and `/var/log`). This account cannot read every dir, so sizes are a floor. Usernames are masked (own home `~`, others `/home/USER`) because cards live on GitHub.
+
+Every run writes one journal line, also when the post fails:
+```
+disk / 81% level 0->2 (card posted)
+disk / 81% level 2->2 (no card)
+disk / 63% level 2->0 (re-armed)
+```
+
+Options (for tests or another disk): `--path`, `--warn`, `--urgent`, `--critical`, `--rearm`, `--state`.
+
+Note: on first install at 81% it posts one urgent card right away. That is intended.
+
+## Cleanup: clean-claude-scratch.py
+Claude Code keeps one scratch dir per session in `/tmp/claude-UID/PROJECT/SESSION-ID` and never removes it (42 of them held about 0.7G, #719). Deletes a dir only when all hold:
+- exactly two levels below `/tmp/claude-UID`, name is a UUID, owned by this account;
+- no symlink at either level (nothing outside the base is touched);
+- the newest file inside is older than 2 days (`--days`, at least 1);
+- its session is not running (`~/.claude/sessions/PID.json` with that `sessionId` and a live PID).
+
+`--dry-run` lists what it would delete and deletes nothing. Last line: `scratch: N deleted, M MB`.
+
+## Podman: prune-podman-images
+`podman image prune -f`: removes dangling (untagged) images of this account only; tagged images and containers stay (`man podman-image-prune`).
+
+## Install (user timers, no root)
+Run as the account whose disk junk it should clean (the manager).
+```
+cd ~/claude-setup
+M=modules/monitoring/disk-monitor
+U=~/.config/systemd/user
+A=check-disk-usage
+B=clean-claude-scratch
+C=prune-podman-images
+cp $M/*.service $M/*.timer $U/
+systemctl --user daemon-reload
+S="systemctl --user enable --now"
+$S $A.timer $B.timer $C.timer
+```
+Check:
+```
+systemctl --user list-timers
+J="journalctl --user -n 3 -u"
+$J check-disk-usage
+$J clean-claude-scratch
+P=$M/clean-claude-scratch.py
+python3 $P --dry-run
+```
+`board` needs `gh` on PATH: the service sets `Environment=PATH=%h/.local/bin:...` (#531).
+
+## Undo
+```
+U=~/.config/systemd/user
+A=check-disk-usage
+B=clean-claude-scratch
+C=prune-podman-images
+S="systemctl --user disable --now"
+$S $A.timer $B.timer $C.timer
+rm $U/$A.* $U/$B.* $U/$C.*
+D=~/.local/state/claude-setup
+rm $D/disk-monitor.json
+```
+
+## Test
+`sh modules/monitoring/disk-monitor/tests/test_disk_monitor.sh` (fake df, du and card command; a temp scratch tree): threshold 10% -> one card, second run -> still one, below re-arm -> re-armed, levels, failed post retried, masking; cleanup dry-run lists only old dirs and skips new, running, non-UUID and symlinked ones. Also run by `tools/run-local-tests`.

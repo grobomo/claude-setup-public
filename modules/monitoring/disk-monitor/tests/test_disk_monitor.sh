@@ -1,0 +1,120 @@
+#!/bin/sh
+# Tests for check-disk-usage.py and clean-claude-scratch.py (#720).
+# Fake df (pct from a file), fake du, fake card command; a temp
+# scratch tree. Never touches the board, /tmp/claude-UID or podman.
+# shellcheck disable=SC2016,SC2034,SC2317  # checks are eval strings
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+fail=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fail=1; }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+
+# --- disk monitor -------------------------------------------------
+cat > "$T/df" <<'EOF'
+#!/bin/sh
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/x 100 50 50 $(cat "$PCT_FILE")% /"
+EOF
+cat > "$T/du" <<EOF
+#!/bin/sh
+printf '9999999\t/\n4194304\t%s/big\n2097152\t/home/someone/x\n1024\t/var\n' "$HOME"
+EOF
+cat > "$T/card" <<'EOF'
+#!/bin/sh
+[ -e "$CARD_FAIL" ] && { echo "boom" >&2; exit 1; }
+printf '%s|' "$@" | tr '\n' ' ' >> "$CARD_LOG"; echo >> "$CARD_LOG"
+EOF
+chmod +x "$T/df" "$T/du" "$T/card"
+export PCT_FILE="$T/pct" CARD_LOG="$T/cards" CARD_FAIL="$T/fail"
+export DISK_DF="$T/df" DISK_DU="$T/du" DISK_CARD_CMD="$T/card"
+: > "$CARD_LOG"
+run() {
+  echo "$1" > "$PCT_FILE"
+  python3 -I "$D/check-disk-usage.py" --warn 10 --urgent 40 \
+    --critical 90 --rearm 5 --state "$T/state.json"
+}
+cards() { wc -l < "$CARD_LOG" | tr -d ' '; }
+
+out=$(run 20)
+check "10%: first run posts one card" '[ "$(cards)" = 1 ]'
+check "journal line names the card" \
+  'echo "$out" | grep -q "disk / 20% level 0->1 (card posted)"'
+check "title Disk at 20%, no P1" \
+  'grep -q "^Disk at 20%|" "$CARD_LOG" && ! grep -q P1 "$CARD_LOG"'
+check "body masks own home as ~" 'grep -q "4.0G ~/big" "$CARD_LOG"'
+check "body masks other homes" \
+  'grep -q "/home/USER/x" "$CARD_LOG" && ! grep -q someone "$CARD_LOG"'
+check "body skips the root line" '! grep -q "G /$" "$CARD_LOG"'
+out=$(run 20)
+check "second run: still one card" '[ "$(cards)" = 1 ]'
+check "second run line says no card" 'echo "$out" | grep -q "1->1 (no card)"'
+run 45 >/dev/null
+check "40%: one urgent card with P1" \
+  '[ "$(cards)" = 2 ] && tail -1 "$CARD_LOG" | grep -q "^Urgent: Disk at 45%|.*|--label|P1|$"'
+run 30 >/dev/null; run 45 >/dev/null
+check "back under urgent and up again: no new card" '[ "$(cards)" = 2 ]'
+out=$(run 7)
+check "under warn, above re-arm: level kept" \
+  'echo "$out" | grep -q "level 2->2 (no card)"'
+out=$(run 4)
+check "below re-arm: re-armed" 'echo "$out" | grep -q "level 2->0 (re-armed)"'
+run 20 >/dev/null
+check "after re-arm: new card" '[ "$(cards)" = 3 ]'
+run 95 >/dev/null
+check "90%: critical card (skips urgent)" \
+  '[ "$(cards)" = 4 ] && tail -1 "$CARD_LOG" | grep -q "^Critical: Disk at 95%"'
+run 4 >/dev/null; touch "$CARD_FAIL"
+out=$(run 20)
+check "failed post: level stays 0" \
+  'echo "$out" | grep -q "level 0->0 (card failed (boom))"'
+rm "$CARD_FAIL"; run 20 >/dev/null
+check "next run retries the post" '[ "$(cards)" = 5 ]'
+python3 -I "$D/check-disk-usage.py" --warn 80 --urgent 70 \
+  --state "$T/x.json" >/dev/null 2>&1
+check "bad thresholds: exit 2" '[ $? = 2 ]'
+
+# --- scratch cleanup ----------------------------------------------
+B="$T/base"; S="$T/sessions"; mkdir -p "$B/proj" "$B/other" "$S"
+U1=11111111-1111-4111-8111-111111111111   # old: delete
+U2=22222222-2222-4222-8222-222222222222   # new: keep
+U3=33333333-3333-4333-8333-333333333333   # old dir, new file: keep
+U4=44444444-4444-4444-8444-444444444444   # old, running: keep
+U5=55555555-5555-4555-8555-555555555555   # old, dead session: delete
+for u in $U1 $U2 $U3 $U4; do mkdir "$B/proj/$u"; echo x > "$B/proj/$u/f"; done
+mkdir "$B/other/$U5" "$B/proj/not-a-uuid"; echo x > "$B/other/$U5/f"
+mkdir -p "$T/target/$U1"; ln -s "$T/target" "$B/link"
+ln -s "$T/target/$U1" "$B/proj/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+old="3 days ago"
+for p in "$B/proj/$U1" "$B/proj/$U3" "$B/proj/$U4" "$B/other/$U5" \
+    "$B/proj/not-a-uuid" "$T/target/$U1"; do
+  touch -d "$old" "$p"
+done
+touch -d "$old" "$B/proj/$U1/f" "$B/proj/$U4/f" "$B/other/$U5/f"
+printf '{"pid": %s, "sessionId": "%s"}\n' $$ $U4 > "$S/1.json"
+printf '{"pid": 999999999, "sessionId": "%s"}\n' $U5 > "$S/2.json"
+echo '{bad json' > "$S/3.json"
+clean() {
+  python3 -I "$D/clean-claude-scratch.py" --base "$B" --sessions "$S" "$@"
+}
+out=$(clean --dry-run)
+want="would delete $B/other/$U5
+would delete $B/proj/$U1"
+check "dry-run lists only the old dirs" \
+  '[ "$(echo "$out" | grep "^would delete /")" = "$want" ]'
+check "dry-run deletes nothing" '[ -d "$B/proj/$U1" ] && [ -d "$B/other/$U5" ]'
+check "dry-run summary" 'echo "$out" | tail -1 | grep -q "^scratch: 2 would delete"'
+out=$(clean)
+check "real run deletes the two old dirs" \
+  '[ ! -e "$B/proj/$U1" ] && [ ! -e "$B/other/$U5" ]'
+check "keeps new, new-file, running, non-uuid" \
+  '[ -d "$B/proj/$U2" ] && [ -d "$B/proj/$U3" ] && [ -d "$B/proj/$U4" ] && [ -d "$B/proj/not-a-uuid" ]'
+check "never follows symlinks" '[ -d "$T/target/$U1" ] && [ -d "$B/proj/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" ]'
+check "real run summary" 'echo "$out" | tail -1 | grep -q "^scratch: 2 deleted"'
+clean --days 0 >/dev/null 2>&1
+check "--days under 1 refused" '[ $? != 0 ] && [ -d "$B/proj/$U2" ]'
+
+[ $fail = 0 ] && echo "all disk-monitor tests passed"
+exit $fail

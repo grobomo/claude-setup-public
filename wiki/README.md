@@ -209,6 +209,7 @@ Plans
 - [setup-earlyoom (OOM killer, #661)](../modules/system/maintenance/README.md)
 - [leak-scan module](../modules/monitoring/leak-scan/README.md)
 - [review-rcas module: weekly RCA review timer (#524)](../modules/monitoring/review-rcas/README.md)
+- [disk-monitor module: disk cards at 70/80/90%, scratch and image cleanup (#720)](../modules/monitoring/disk-monitor/README.md)
 - [Todo board sync (Trello)](plans/todo-board-sync.md)
 - Triage of the first CIS scan (private wiki: plans/cis-scan-triage.md)
 - [PII and secret scan before publishing](plans/pii-scan-ci.md)

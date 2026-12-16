@@ -1,0 +1,11 @@
+[Unit]
+Description=Check how full / is; card at 70/80/90% (claude-setup #720)
+
+[Service]
+Type=oneshot
+# tools/board runs gh by bare name; gh is in ~/.local/bin (#531).
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=5min
+ExecStart=/usr/bin/python3 -I %h/claude-setup/modules/monitoring/disk-monitor/check-disk-usage.py

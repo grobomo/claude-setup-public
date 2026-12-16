@@ -1,0 +1,11 @@
+[Unit]
+Description=Remove dangling podman images of this account (claude-setup #720)
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=10min
+# -f: no prompt. Dangling (untagged) images only; tagged images
+# and containers are kept (podman-image-prune(1)).
+ExecStart=/usr/bin/podman image prune -f
