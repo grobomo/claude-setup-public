@@ -15,6 +15,7 @@ claude/continuous-work/deploy-main claude/continuous-work/github-review
 claude/continuous-work/secretary claude/continuous-work/weekly-process-note
 claude/continuous-work/task-line-writer claude/continuous-work/sweep-needs-you
 claude/continuous-work/queue-ask
+claude/continuous-work/archive-done-cards
 claude/daily-reflection/daily-reflection claude/daily-reflection/label-issue-types
 claude/office-watchdog/office-watchdog
 monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
