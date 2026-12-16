@@ -48,6 +48,12 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     then restart its note interval; if the
                                     post fails: error, nothing marked
   board qa-noted N                  old: only mark; use qa-note instead
+  board qa-backfill [--dry-run]     #678: every open Verify card with no
+                                    QA watch gets one (due in QA_HOURS);
+                                    no "How to test" comment yet: posts
+                                    the standard steps first. --dry-run
+                                    only prints. (board move N Verify
+                                    warns: use verify, it posts steps)
   board block N "WHY"               #410: #N truly waits (PR, other card):
                                     posts WHY (secretary say), adds the
                                     blocked label, tags its snapshot line
@@ -259,6 +265,21 @@ def open_ask_body(repo, number):
     # (reflection cards, #271-273) carries the marker in its body.
     body = gh("api", f"repos/{repo}/issues/{number}", "--jq", ".body")
     return body if ASK in body else None
+
+
+TEST_RX = re.compile(r"^\s*(?:\[[^\]]*\]\s*)?#*\s*how to test", re.I | re.M)
+# #678: steps for a card shipped before #396 asked for them
+BACKFILL_STEPS = ("1. Read the card above: it says what was built.\n"
+                  "2. Check it in the app or on the server where you use it.\n"
+                  "Expected: it works as the card describes.")
+
+
+def has_test_steps(repo, number):
+    """#678: True if a comment on #number holds "How to test" steps
+    (a line starting with it, after an optional speaker tag)."""
+    lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
+               "--jq", ".[] | .body | @json").splitlines()
+    return any(TEST_RX.search(json.loads(l)) for l in lines)
 
 
 def user_spoke_last(repo, number):
@@ -692,6 +713,32 @@ class Board:
                 snapshot_set(n, "Done", it.get("title"))
                 print(f"#{n} -> Done ({QA_CLOSE_NOTE})")
             qa_set(n, None)
+
+    def qa_backfill(self, dry=False):
+        """#678: open Verify cards with no QA watch row (moved there before
+        #593, or in the GitHub app) never auto-close. Give each a row due
+        in QA_HOURS; post the standard test steps first unless the issue
+        already has a "How to test" comment. dry: print only."""
+        have = {r[0] for r in qa_rows()}
+        todo = [i for i in self.items() if i.get("status") == "Verify"
+                and i.get("state") == "OPEN"
+                and str(i.get("content", {}).get("number")) not in have]
+        todo.sort(key=lambda i: i["content"]["number"])
+        due = int(time.time() + qa_hours() * 3600)
+        when = time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(due))
+        for i in todo:
+            n = str(i["content"]["number"])
+            steps = has_test_steps(self.c["REPO"], n)
+            what = "has test steps" if steps else "test steps posted"
+            if dry:
+                print(f"#{n} would get a QA watch (due {when}); "
+                      f"{'has test steps' if steps else 'would post test steps'}")
+                continue
+            if not steps:  # a refusal exits 2 before the row is written
+                self.post_test_steps(n, BACKFILL_STEPS)
+            qa_set(n, (due, "backfill #678"))
+            print(f"#{n} QA watch added (due {when}); {what}")
+        print(f"qa-backfill: {len(todo)} card(s){' (dry run, nothing changed)' if dry else ''}")
 
     def list(self, statuses):
         # #455: skip a status this board lacks (e.g. "Pending approval"
@@ -1304,6 +1351,11 @@ def main(a):
         b.adopt(a[1].lstrip("#"))
     elif cmd == "move" and len(a) in (3, 4) and a[3:] in ([], ["--user-asked"]):
         b.move(a[1].lstrip("#"), a[2], user_asked=len(a) == 4)
+        if a[2].lower() == "verify":  # #678: move posts no test steps
+            print(f"board: warning: use 'board verify {a[1].lstrip('#')} --test FILE' "
+                  "next time: move gives the user no How to test steps", file=sys.stderr)
+    elif cmd == "qa-backfill" and a[1:] in ([], ["--dry-run"]):
+        b.qa_backfill(dry=len(a) == 2)
     elif cmd == "qa-close" and len(a) == 1:
         b.qa_close()
     elif cmd == "verify" and len(a) >= 2 and a[1].lstrip("#").isdigit():
@@ -1320,7 +1372,7 @@ def main(a):
     elif cmd == "lint" and len(a) == 1:
         lint(b)
     else:
-        die("usage: board now|add|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-note|qa-noted|list|cards-json|news|lint (board --help)", 2)
+        die("usage: board now|add|ensure|move|sync-now|agent|verify|block|qa-due|qa-close|qa-backfill|qa-note|qa-noted|list|cards-json|news|lint (board --help)", 2)
     return 0
 
 
