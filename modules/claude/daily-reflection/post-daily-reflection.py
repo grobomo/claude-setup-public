@@ -13,7 +13,7 @@ scorecard, patterns, links to the new cards, cost. Writes DIR/posted so a
 second run posts nothing. Exit 0 ok (or already posted), 2 error.
 Plan: wiki/plans/daily-reflection.md
 """
-import os, re, subprocess, sys
+import json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..", "..")
@@ -58,6 +58,27 @@ def cost(d):
     except OSError:
         return ""
     return lines[-1].split(" ", 2)[2].strip() if lines else ""
+
+
+HIDE = "would hide the open question"
+MARK = re.compile(r"<!--\s*ask:[^>]*-->")
+
+
+def open_marker(target, runner):
+    """#786: the newest ask marker in a comment on TARGET, or ''."""
+    repo, n = target.split("#")
+    r = runner(["gh", "issue", "view", n, "-R", repo, "--json",
+                "comments"])
+    try:
+        bodies = [c.get("body", "") for c in
+                  json.loads(r.stdout)["comments"]]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    for b in reversed(bodies):
+        found = MARK.findall(b)
+        if found:
+            return found[-1]
+    return ""
 
 
 def main(argv, runner=run):
@@ -114,6 +135,14 @@ def main(argv, runner=run):
     with open(path, "w", encoding="utf-8") as f:
         f.write(comment)
     r = runner([SECRETARY, "say", target, "-F", path])
+    if r.returncode != 0 and HIDE in r.stderr:
+        # #786: an open ask (e.g. QA "How to test") on the log issue.
+        # Repeat its marker as the last line, once (secretary's advice).
+        m = open_marker(target, runner)
+        if m:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(f"\n{m}\n")
+            r = runner([SECRETARY, "say", target, "-F", path])
     if r.returncode != 0:
         print(f"error: say: {r.stderr.strip()[-200:]}",
               file=sys.stderr)

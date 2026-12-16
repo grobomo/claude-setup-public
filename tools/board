@@ -750,8 +750,11 @@ class Board:
     def qa_close(self):
         """#167: close each due QA watch whose card still sits in Verify
         (a user reply moves it to Queued first: secretary collect)."""
-        now, by_n = time.time(), None
+        now, by_n, logs = time.time(), None, log_issues(self.c["REPO"])
         for n, due, _ in qa_rows():
+            if n in logs:  # #786: a log issue is not a card
+                qa_set(n, None)
+                continue
             if not due.isdigit() or int(due) > now:
                 continue
             if by_n is None:
@@ -773,7 +776,7 @@ class Board:
         #593, or in the GitHub app) never auto-close. Give each a row due
         in QA_HOURS; post the standard test steps first unless the issue
         already has a "How to test" comment. dry: print only."""
-        have = {r[0] for r in qa_rows()}
+        have = {r[0] for r in qa_rows()} | log_issues(self.c["REPO"])
         todo = [i for i in self.items() if i.get("status") == "Verify"
                 and i.get("state") == "OPEN"
                 and str(i.get("content", {}).get("number")) not in have]
@@ -920,6 +923,26 @@ QA_CLOSE_NOTE = "closed due to no response after 48 hours"  # #167, user's words
 
 def qa_hours():
     return float(os.environ.get("QA_HOURS", "48"))
+
+
+REFLECT_ENV = os.environ.get("REFLECT_ENV", os.path.expanduser(
+    "~/.config/claude-setup/daily-reflection.env"))
+
+
+def log_issues(repo):
+    """#786: numbers of the log issues (REFLECTION_ISSUE, SIGNALS_ISSUE
+    in the daily-reflection env file) in REPO. They are not cards: no
+    QA watch, no auto-close."""
+    out = set()
+    try:
+        with open(REFLECT_ENV) as f:
+            for line in f:
+                m = re.fullmatch(r"(?:REFLECTION|SIGNALS)_ISSUE=([\w.-]+/[\w.-]+)#(\d+)\s*", line)
+                if m and m.group(1) == repo:
+                    out.add(m.group(2))
+    except OSError:
+        pass
+    return out
 
 
 def qa_rows():
