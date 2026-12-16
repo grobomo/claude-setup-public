@@ -19,7 +19,8 @@
 #   8. board.env with REPO= and PUBLIC_REPO= only (#713), so
 #      read-card and doing work for the worker; no tokens
 #   9. board Agent option USER (board ensure-agent, #665; runs as me,
-#      not USER; a failure only warns, route-act retries it)
+#      not USER; a failure only warns, route-act retries it; gh
+#      via tools/gh-shim, then dirname GH_BIN, on PATH, #890)
 # Not here: GitHub token and Claude login (the user does those).
 # Env (tests): RUN (prefix that runs a command as USER; default
 # tools/as-worker USER setup), GH_BIN, REPO_URL (default from
@@ -114,7 +115,10 @@ if [ $check_only = 0 ]; then
   else
     echo "step 8 skipped: no REPO/PUBLIC_REPO in $BOARD_ENV" >&2
   fi
-  "${BOARD:-$R/tools/board}" ensure-agent "$U" ||
+  # gsu runs this via runuser -l: a login PATH, no shim, maybe no
+  # ~/.local/bin (#890). Shim first, then the dir of the real gh.
+  PATH="$R/tools/gh-shim:$(dirname "$GH_BIN"):$PATH" \
+    "${BOARD:-$R/tools/board}" ensure-agent "$U" ||
     echo "step 9 failed: run tools/board ensure-agent $U" >&2
 fi
 

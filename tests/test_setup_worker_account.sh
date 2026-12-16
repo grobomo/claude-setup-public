@@ -9,7 +9,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 failn=0
 t() { if eval "$2"; then pass=$((pass+1)); else failn=$((failn+1)); echo "FAIL: $1"; fi; }
 mkdir -p "$T/home" "$T/src"
-printf '#!/bin/sh\necho fake gh\n' >"$T/src/gh"
+printf '#!/bin/sh\necho fake gh\n' >"$T/src/gh"; chmod +x "$T/src/gh"
 git init -q --bare "$T/repo.git"
 cat >"$T/prep.sh" <<'EOF'
 mkdir -p "$HOME/.claude"
@@ -43,6 +43,16 @@ t "git name" '[ "$(HOME=$T/home git config --global user.name)" = claude3 ]'
 t "second run idempotent" '[ $rc = 0 ] && [ "$(grep -c record-claude-status "$T/home/.claude/settings.json")" = 1 ]'
 rm -f "$T/board.log"; "$S" --check claude3 >/dev/null 2>&1
 t "check-only does not touch the board (#665)" '[ ! -e "$T/board.log" ]'
+# #890: gsu runs this under runuser -l (login PATH, no shim). Step 9
+# must still find gh: the shim first, which runs the real gh (GH_BIN).
+cat >"$T/board" <<EOF
+#!/bin/sh
+command -v gh >"$T/which.log"
+GH_SHIM_SKIP=1 gh >"$T/gh.log" 2>&1
+EOF
+PATH=/usr/bin:/bin "$S" claude3 >/dev/null 2>&1
+t "step 9: gh is the shim under a login PATH (#890)" '[ "$(cat "$T/which.log")" = "$R/tools/gh-shim/gh" ]'
+t "step 9: shim reaches the real gh (#890)" '[ "$(cat "$T/gh.log")" = "fake gh" ]'
 printf '#!/bin/sh\nexit 1\n' >"$T/board"
 out=$("$S" claude3 2>&1); rc=$?
 t "ensure-agent failure only warns (#665)" '[ $rc = 0 ] && grep -q "step 9 failed" <<<"$out"'
