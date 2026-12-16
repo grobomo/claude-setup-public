@@ -87,6 +87,7 @@ How the setup works today, in five points:
 - [RCA 0028: stop-all did not save a remote worker's work](rca/0028-remote-work-not-saved-on-stop.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
+- [Installed copies: repo files copied by installers, and how each re-syncs (#893)](inventory/installed-copies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
 - [Log a server change (changelog repo, one file per row)](howto/log-server-changes.md) (#294)
 - [Apply queued fleet requests with one run](howto/apply-pending-approvals.md) (#453)
