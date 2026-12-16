@@ -20,6 +20,12 @@ Run by wake-idle-claude.sh after the router when MERGE_SWEEP_ENABLED=1
   (a manager changes comment newer than the head commit) -> not
   merged, log "sent back by manager, waiting for a fix push". A new
   push clears it (route-prs compares with the head's commit date).
+  #840: one exception, a body-only fix. If the send-back is an
+  auto-review (not model Fixes) whose failed machine checks are all
+  body checks (mutation, lesson, source), the sweep reruns
+  tools/grade-worker-pr N; 7/7 now -> cleared, the PR goes on to the
+  gates (the new body gets a new auto-review). Any other failure
+  (tests, ascii, width, size) or a model fix still needs a push.
   route-prs fails -> wait (cannot decide). One call per PR that
   reached this step.
 - else tools/self-merge-pr --owner claudeN --saved-review N: the same
@@ -56,7 +62,7 @@ One plain-language line per PR on stdout (the wake script appends
 it to claude-work.log). STOP-ALL set -> does nothing.
 Exit: 0 done (also when nothing merged), 1 could not list PRs,
 2 usage or no repo.
-Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
+Env: GRADE_CMD (#840), PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), GH (gh),
 SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD (tools beside this file),
 STATE_DIR (~/.local/state/claude-setup).
@@ -77,6 +83,7 @@ try:
     import gh_limit  # #669: secondary-rate-limit backoff
 except ImportError:
     gh_limit = None
+BODY_CHECKS = {"mutation", "lesson", "source"}  # #840: grade checks a PR body edit can fix
 BLOCKERS_EVERY = 30 * 60  # #690: seconds between issue-list reads
 OK_PREFIX = "Manager: OK"
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
@@ -176,6 +183,7 @@ class Sweep:
         self.repo, self.dry = repo, dry
         self.gh = env("GH", "gh")
         self.merge = env("SELF_MERGE_CMD", os.path.join(HERE, "self-merge-pr"))
+        self.grade = env("GRADE_CMD", os.path.join(HERE, "grade-worker-pr"))
         self.route_prs = env("ROUTE_PRS_CMD", os.path.join(HERE, "route-prs"))
         self.sec = env("SECRETARY", os.path.join(HERE, "secretary"))
         self.board = env("BOARD", os.path.join(HERE, "board"))
@@ -409,14 +417,32 @@ class Sweep:
         return sorted(out)
 
     def sent_back(self, worker, card, n):
-        """#791: True if the manager asked for changes after the head
-        commit (route-prs "changes"), None if route-prs cannot say."""
+        """#791: the route-prs row of PR n if the manager asked for
+        changes after the head commit ("changes" true), {} if not,
+        None if route-prs cannot say."""
         rc, out = call(self.route_prs, worker, card)
         try:
             rows = json.loads(out) if rc == 0 else None
-            return any(r.get("changes") for r in rows if str(r.get("number")) == n)
+            return next((r for r in rows if str(r.get("number")) == n and r.get("changes")), {})
         except (ValueError, TypeError, AttributeError):
             return None
+
+    def body_fixed(self, n, ask):
+        """#840: True if the send-back `ask` is an auto-review whose
+        only failed machine checks are body checks and the grader now
+        passes every check. Code failures never clear this way."""
+        text = str(ask or "")
+        if "[auto-review] changes (PR " not in text or re.search(r"(?m)^Fixes:", text):
+            return False
+        g = re.search(r"(?m)^\s*grade \d+/\d+: (.*)$", text)
+        if not g:
+            return False
+        failed = set(re.findall(r"(\w+) FAIL", g.group(1)))
+        if not failed or not failed <= BODY_CHECKS:
+            return False
+        # grade-worker-pr reads REPO: the PR repo, only for this call
+        rc, _ = call(f"env REPO={self.repo} {self.grade}", n)
+        return rc == 0
 
     def one(self, pr):
         n, head = str(pr["number"]), pr.get("headRefOid") or ""
@@ -447,7 +473,9 @@ class Sweep:
         if back is None:
             log(f"{who}: cannot read route-prs, not merging; next tick")
             return
-        if back:
+        if back and self.body_fixed(n, back.get("ask")):
+            log(f"{who}: send-back was body checks only, grade now passes: cleared (#840)")
+        elif back:
             log(f"{who}: sent back by manager, waiting for a fix push")
             return
         args = ["--owner", worker, "--saved-review", n]

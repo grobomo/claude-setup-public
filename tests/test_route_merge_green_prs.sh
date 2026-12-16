@@ -315,5 +315,31 @@ t "route-prs fails: not merged, log, exit 0" '! merged && [ $rc = 0 ] && grep -q
 reset; RP_JSON='[{"number":12,"changes":true}]' go --dry-run
 t "sent back, dry run: no merge" '! merged && grep -q "sent back" <<<"$out"'
 
+# #840: a body-only fix clears an auto-review send-back
+# fake grade-worker-pr: GRADE_RC is its exit code
+printf '#!/bin/sh\necho "$REPO $*" >>"%s/grade.log"\nexit "${GRADE_RC:-0}"\n' "$T" >"$T/bin/grade"
+chmod +x "$T/bin/grade"; export GRADE_CMD=$T/bin/grade
+# ask LINE [FIXES]: RP_JSON where the send-back is an auto-review
+ask() {
+  a="[claude] Manager review (auto)\n<!-- manager: changes -->\n\n[auto-review] changes (PR 12, head 0123456)\n\nMachine checks (grade-worker-pr):\n    $1\n${2:-}"
+  RP_JSON=$(python3 -I -c 'import json,sys;print(json.dumps([{"number":12,"changes":True,"ask":sys.argv[1].replace("\\n","\n")}]))' "$a")
+}
+BODYF="grade 4/7: tests ok, mutation FAIL, ascii ok, width ok, lesson FAIL, source ok, size ok"
+reset; ask "$BODYF"; GRADE_RC=0 go
+t "body-only fix, grade 7/7: cleared and merged" 'merged && grep -q "body checks only" <<<"$out"'
+t "body-only fix: grader got the PR repo and number" 'grep -qx "o/p 12" "$T/grade.log"'
+reset; ask "$BODYF"; GRADE_RC=1 go
+t "body checks still fail: waits" '! merged && grep -q "waiting for a fix push" <<<"$out"'
+reset; ask "grade 6/7: tests FAIL, mutation ok, ascii ok, width ok, lesson ok, source ok, size ok"; GRADE_RC=0 go
+t "tests failed: waits, grader not even run" '! merged && grep -q "waiting for a fix push" <<<"$out" && [ ! -e "$T/grade.log" ]'
+reset; ask "grade 5/7: tests FAIL, mutation ok, ascii ok, width ok, lesson FAIL, source ok, size ok"; GRADE_RC=0 go
+t "tests and lesson failed: waits" '! merged && [ ! -e "$T/grade.log" ]'
+reset; ask "$BODYF" "Fixes:\n1. handle the empty case"; GRADE_RC=0 go
+t "review has model fixes: waits" '! merged && [ ! -e "$T/grade.log" ]'
+reset; RP_JSON='[{"number":12,"changes":true,"ask":"Please change X.\nlesson FAIL"}]' GRADE_RC=0 go
+t "manager's own comment (not auto-review): waits" '! merged && [ ! -e "$T/grade.log" ]'
+reset; ask "$BODYF"; GRADE_RC=0 go --dry-run
+t "body-only fix, dry run: would merge, no merge" '! merged && grep -q "would merge" <<<"$out"'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
