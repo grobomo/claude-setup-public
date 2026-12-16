@@ -17,6 +17,8 @@ stderr and exit code, nothing buffered.
   the parent's name.
 - No double count: gh_limit.run logs its own calls and sets GH_SHIM_SKIP=1
   for the child; the shim then only runs gh.
+- GH_CALLER=NAME (#836): use NAME as the caller. For inline code
+  (python3 -c CODE) the parent's argv is the code text, not a name.
 - Logging never breaks a call: any error in it is ignored.
 """
 import os
@@ -40,6 +42,10 @@ def real_gh():
 
 
 def caller():
+    # #836: a caller that runs inline code (python3 -c CODE) names itself.
+    n = os.environ.get("GH_CALLER", "").strip()
+    if n:
+        return os.path.basename(n)[:40] or "?"
     try:
         raw = open(f"/proc/{os.getppid()}/cmdline", "rb").read().split(b"\0")
         argv = [a.decode("utf-8", "replace") for a in raw if a]

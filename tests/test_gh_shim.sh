@@ -69,6 +69,12 @@ printf '#!/bin/bash\ntimeout 10 bash %s\n' "$T/alpha" > "$T/outer-parent"
 rm -f "$LOG"; PATH=$P bash "$T/outer-parent" >/dev/null
 check "S13 parent column: caller alpha <- outer-parent past timeout" 'awk -F"\t" "NF==5 && \$2==\"alpha\" && \$5==\"outer-parent\"{f=1} END{exit !f}" $LOG'
 
+# #836: GH_CALLER names a caller that runs inline code
+rm -f "$LOG"; PATH=$P GH_CALLER=route-prs python3 -I -c 'import subprocess; subprocess.run(["gh","pr","list"])' >/dev/null
+check "S14 GH_CALLER names an inline-code caller" 'awk -F"\t" "NF==5 && \$2==\"route-prs\"{f=1} END{exit !f}" $LOG'
+rm -f "$LOG"; PATH=$P python3 -I -c 'import subprocess; subprocess.run(["gh","pr","list"])' >/dev/null
+check "S15 without GH_CALLER the code text is the name (the bug)" '! awk -F"\t" "\$2==\"route-prs\"{f=1} END{exit !f}" $LOG'
+
 # unwritable log dir must not break the call
 out=$(GH_LIMIT_DIR=/proc/nope/x PATH=$P gh issue view 9); rc=$?
 check "S12 log failure does not break gh" '[ $rc = 0 ] && [ "$out" = "ARGS:issue view 9" ]'
