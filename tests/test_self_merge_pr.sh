@@ -48,7 +48,7 @@ echo "\$*" >>"$T/gh.log"
 case "\$1 \$2" in
   "pr view") case "\$*" in
     *comments*) cat "$T/comments.json" ;;
-    *) cat "$T/pr.json" ;;
+    *) cat "$T/pr.json"; if [ -f "$T/view.err" ]; then cat "$T/view.err" >&2; exit 1; fi ;;
   esac ;;
   "api user") cat "$T/login" ;;
   "pr checks") cat "$T/checks.json"; exit \$(cat "$T/checks.rc") ;;
@@ -58,7 +58,7 @@ case "\$1 \$2" in
 esac
 EOF
 chmod +x "$T/bin/"* "$T/tools/"*
-export PATH=$T/bin:$PATH REPO=o/p LOGNAME=intruder USER=intruder
+export PATH=$T/bin:$PATH PR_REPO=o/p LOGNAME=intruder USER=intruder
 ME=$(id -un)  # the real uid counts, never LOGNAME/USER
 SM=$T/tools/self-merge-pr
 
@@ -94,8 +94,17 @@ t "dry run: says would merge" 'grep -q "would be merged" <<<"$out"'
 
 reset; go; t "usage: exit 4" '[ $rc = 4 ] && ! merged'
 reset; go 12x; t "usage: not a number" '[ $rc = 4 ]'
-reset; REPO='bad repo' go 12
+reset; PR_REPO='bad repo' go 12
 t "bad REPO: exit 2" '[ $rc = 2 ] && ! merged'
+
+# #714: board.env REPO is the card repo; the PR repo is PUBLIC_REPO
+printf 'REPO=o/cards\nPUBLIC_REPO=x/pub\n' >"$T/b714.env"
+reset; PR_REPO='' REPO=other/board BOARD_CONFIG=$T/b714.env go --dry-run 12
+t "#714 REPO ignored: board.env PUBLIC_REPO" '[ $rc = 0 ] && grep -q "^pr view 12 -R x/pub " "$T/gh.log" && ! grep -q -- "-R other/board" "$T/gh.log"'
+reset; PR_REPO='' REPO=other/board PUBLIC_REPO=x/env BOARD_CONFIG=$T/b714.env go --dry-run 12
+t "#714 env PUBLIC_REPO beats board.env" 'grep -q "^pr view 12 -R x/env " "$T/gh.log"'
+reset; echo "Could not resolve to a PullRequest" >"$T/view.err"; go 12; rm -f "$T/view.err"
+t "#714 gh failure names the repo" '[ $rc = 2 ] && grep -q "gh pr view in o/p failed: Could not resolve" <<<"$out"'
 
 # gate 1: the PR
 reset; sed -i 's/OPEN/MERGED/' "$T/pr.json"; go 12

@@ -43,9 +43,9 @@ echo "\$*" >>"$T/board.log"
 exit 0
 EOF
 chmod +x "$T/bin/"* "$T/tools/"*
-export PATH=$T/bin:$PATH REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
+export PATH=$T/bin:$PATH PR_REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
 export GH_LIMIT_DIR=$T/gl
-# the card repo (board.env REPO) differs from the PR repo (REPO above)
+# the card repo (board.env REPO) differs from the PR repo (PR_REPO above)
 printf 'REPO=o/cards\n' >"$T/board.env"; export BOARD_CONFIG=$T/board.env
 export SECRETARY=$T/bin/secretary BOARD=$T/bin/board
 SW=$T/tools/route-merge-green-prs
@@ -173,8 +173,13 @@ t "STOP-ALL: nothing" '[ $rc = 0 ] && [ ! -e "$T/gh.log" ]'
 reset; echo oops >"$T/list.json"; go
 t "gh list broken: exit 1" '[ $rc = 1 ] && ! merged'
 reset; go extra; t "usage: exit 2" '[ $rc = 2 ] && ! merged'
-reset; REPO='bad repo' BOARD_CONFIG=/nonexistent go
+reset; PR_REPO='bad repo' BOARD_CONFIG=/nonexistent go
 t "bad repo: exit 2" '[ $rc = 2 ] && ! merged'
+
+# #714: REPO (card repo) never picks the PR repo
+printf 'REPO=o/cards\nPUBLIC_REPO=x/pub\n' >"$T/b714.env"
+reset; PR_REPO='' REPO=other/board BOARD_CONFIG=$T/b714.env go --dry-run
+t "#714 sweep lists PRs of PUBLIC_REPO" 'grep -q "^pr list -R x/pub " "$T/gh.log" && ! grep -q -- "-R other/board" "$T/gh.log"'
 
 # #690: manager OK as a comment on a PR the router will not merge
 okj() { # $1 comment body, $2 review body (or empty)

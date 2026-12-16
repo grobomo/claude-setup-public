@@ -18,7 +18,8 @@ tools/secretary say, as a trail for humans only (never read back).
 
 Exit: 0 approved, 1 PR not open or head unreadable, 2 file not
 written, 3 approved but the trail comment failed, 4 usage.
-Env: REPO (default PUBLIC_REPO= in board.env), REVIEW_DIR (default
+Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
+REPO, which is the board's card repo (#714), REVIEW_DIR (default
 ~/.local/state/claude-setup/auto-reviews), SECRETARY (default
 tools/secretary next to this file).
 """
@@ -69,9 +70,10 @@ def main(a):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 4
     n = a[0]
-    repo = os.environ.get("REPO") or public_repo()
+    repo = (os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO")
+            or public_repo())  # never REPO: the card repo (#714)
     if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
-        print("not approved: no repo (REPO or PUBLIC_REPO in board.env)")
+        print("not approved: no repo (PR_REPO or PUBLIC_REPO)")
         return 1
     r = subprocess.run(["gh", "pr", "view", n, "-R", repo, "--json",
                         "state,headRefOid"], capture_output=True, text=True)
@@ -81,7 +83,9 @@ def main(a):
         pr = {}
     head = pr.get("headRefOid") if isinstance(pr, dict) else None
     if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
-        print(f"not approved: cannot read the head of PR {n}")
+        why = (r.stderr or "").strip().splitlines()[-1:] or ["no head"]
+        print(f"not approved: cannot read the head of PR {n} in {repo}:"
+              f" {why[0][:200]}")
         return 1
     if pr.get("state") != "OPEN":
         print(f"not approved: PR {n} is not open")

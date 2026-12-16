@@ -35,7 +35,8 @@ The manager grades every merged PR afterwards (tools/grade-worker-pr).
 Output: "gate NAME: ok" per gate passed, then "merged: PR N" or
 "not merged: REASON". Exit: 0 merged (or dry run passed), 1 a gate
 said no, 2 could not decide (retry later), 4 usage.
-Env: REPO (default PUBLIC_REPO= in board.env), REVIEW_DIR (default
+Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
+REPO, which is the board's card repo (#714), REVIEW_DIR (default
 ~/.local/state/claude-setup/auto-reviews, as review-worker-pr).
 """
 import hashlib
@@ -87,7 +88,9 @@ def run(cmd, **kw):
 def gh(*a):
     r = run(["gh", *a])
     if r.returncode:
-        raise Stop(2, f"gh {a[0]} {a[1]} failed: {r.stderr.strip()[:200]}")
+        where = f" in {a[a.index('-R') + 1]}" if "-R" in a[:-1] else ""
+        raise Stop(2, f"gh {a[0]} {a[1]}{where} failed:"
+                   f" {r.stderr.strip()[:200]}")
     return r.stdout
 
 
@@ -244,9 +247,10 @@ def main(a):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 4
     n = a[0]
-    repo = os.environ.get("REPO") or public_repo()
+    repo = (os.environ.get("PR_REPO") or os.environ.get("PUBLIC_REPO")
+            or public_repo())  # never REPO: the card repo (#714)
     if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
-        print("not merged: no repo (REPO or PUBLIC_REPO in board.env)")
+        print("not merged: no repo (PR_REPO or PUBLIC_REPO)")
         return 2
     try:
         head, tag = gate_pr(n, repo, owner or pwd.getpwuid(os.getuid()).pw_name)
