@@ -3910,7 +3910,7 @@ addEventListener("issuecreated",function(){load()});addEventListener("newclosed"
 var BACK=[],HELD=false;
 // #726: the phone's Back (side swipe = browser Back) walks the same
 // steps: issue -> the issue before it -> History -> list, and stays
-// in the app. One history entry per open step (state.cd = steps);
+// in the app. One history entry per open step (state.cd = steps).
 // on-screen closes stay instant and trim the extra entries after.
 // HPEND: our own trim is in flight; its popstate only re-syncs.
 var HD=0,HPEND=false,POP=false;if(history.state&&history.state.cd)history.replaceState(null,"");
