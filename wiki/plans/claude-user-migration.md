@@ -57,6 +57,8 @@ Gap found: known_hosts is not copied. Fixed 2026-12-09
 12/12, break test caught. Note: enable-linger starts the new user's enabled
 timers by itself, so `back` is the step that proves the switch.
 Rollback (admin copies + script) is kept until 7 days after step 5.
+Removal after that: remove-admin-claude-copies.sh via the approval
+queue (#807, wiki/queue/807.steps): check, then apply.
 
 ## Open
 - comms-app binds 10.66.66.1: works for any user (no root port).
