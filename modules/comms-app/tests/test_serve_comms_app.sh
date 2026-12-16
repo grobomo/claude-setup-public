@@ -1773,7 +1773,7 @@ check "DH1 drag hint clears, drag only from handle (#615, tests/test_drag_hint.p
 out=$(python3 -I "$(dirname "$0")/test_sticky_ubar.py" 2>&1)
 check "SU1 icon row sticky, alarm on Stop all row (#641, tests/test_sticky_ubar.py)" '[ "${out##*failed }" = 0 ]'
 out=$(python3 -I "$(dirname "$0")/test_header_button_gap.py" 2>&1)
-check "HG1 Back and priority apart, 44 px, 8 px gap (#724, tests/test_header_button_gap.py)" '[ "${out##*failed }" = 0 ]'
+check "HG1 Back and priority apart, 48 px, 8 px gap (#724, tests/test_header_button_gap.py)" '[ "${out##*failed }" = 0 ]'
 
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
