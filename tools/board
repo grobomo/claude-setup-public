@@ -119,6 +119,11 @@ MARK = "[claude]"
 CARDS_CACHE = os.environ.get("BOARD_CARDS_CACHE", os.path.join(gh_limit.DIR, "cards-v2.json"))
 OLD_CARDS_CACHE = os.path.join(gh_limit.DIR, "cards.json")  # #669 shape, dropped too
 CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED else 0.0
+# #792: a reader with a timeout (start hook, status-now) sets BOARD_STALE_OK=1:
+# `list` then waits at most BOARD_STALE_WAIT s for a refresh and else shows
+# the last copy of any age, labelled "(copy N min old)".
+STALE_OK = os.environ.get("BOARD_STALE_OK") == "1"
+STALE_WAIT = float(os.environ.get("BOARD_STALE_WAIT", "4"))
 READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "--help", "-h")
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
@@ -803,7 +808,9 @@ class Board:
         # Only if none is known: the usual "unknown status" error.
         # #751: first, so a fresh shared copy also fills status_field
         # (zero gh calls; a full fetch took ~13 s and callers time out).
-        items = self.cached_items()
+        items = self.cached_items(stale_ok=STALE_OK)
+        if self.copy_age is not None:  # #792: say it is not fresh
+            print(f"(copy {self.copy_age // 60} min old)")
         opts = {k.lower() for k in self.status_field()[2]}
         known = [s for s in statuses if s.lower() in opts or s.lower() in OLD_QUEUED]
         for s in statuses:
@@ -821,27 +828,68 @@ class Board:
             # the Stop hook reads the trailing {tags} (snap_tags, #423)
             print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{snap_tags(i, p0)}")
 
-    def cached_items(self):
+    copy_age = None  # #792: seconds, set when cached_items served a stale copy
+
+    def read_copy(self, ttl):
+        """The saved copy as items if younger than ttl seconds (None: any
+        age), else None. Sets self.copy_age (#792) when it is older than
+        CARDS_TTL."""
+        try:
+            mt = os.path.getmtime(CARDS_CACHE)
+            if ttl is not None and time.time() - mt >= ttl:
+                return None
+            with open(CARDS_CACHE) as f:
+                d = json.load(f)
+            if isinstance(d, dict) and d.get("v") == CACHE_V:  # older shape: refetch
+                if self._status is None:
+                    self._status = tuple(d["status"])
+                age = int(time.time() - d.get("t", mt))
+                self.copy_age = age if time.time() - mt >= CARDS_TTL else None
+                return [dict(c, content={"number": c["number"]} if c["number"] else {})
+                        for c in d["items"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # missing or bad copy: fetch
+        return None
+
+    def refresh_in_background(self):
+        """#792: start `board cards-json` (it saves the copy) in its own
+        session, unless one still runs; wait up to STALE_WAIT s for it."""
+        lock = CARDS_CACHE + ".refresh"
+        try:
+            with open(lock) as f:
+                os.kill(int(f.read().strip()), 0)
+            return  # one is running: it will save the copy
+        except (OSError, ValueError):
+            pass
+        try:
+            p = subprocess.Popen([sys.executable, "-I", os.path.realpath(__file__), "cards-json"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+            with open(lock, "w") as f:
+                f.write(str(p.pid))
+            p.wait(timeout=STALE_WAIT)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    def cached_items(self, stale_ok=False):
         """#751: all cards (drafts too) as items(rank=True) gives them,
         from the shared copy (#669) while it is younger than CARDS_TTL,
         else fetched and saved. The copy also keeps status_field (1 more
         small query on a fetch), so a fresh `list` needs no gh call.
-        Any board command that changes a card drops the copy (main)."""
-        try:
-            if time.time() - os.path.getmtime(CARDS_CACHE) < CARDS_TTL:
-                with open(CARDS_CACHE) as f:
-                    d = json.load(f)
-                if isinstance(d, dict) and d.get("v") == CACHE_V:  # older shape: refetch
-                    if self._status is None:
-                        self._status = tuple(d["status"])
-                    return [dict(c, content={"number": c["number"]} if c["number"] else {})
-                            for c in d["items"]]
-        except (OSError, ValueError, KeyError, TypeError):
-            pass  # missing or bad copy: fetch
+        A board command that changes a card makes the copy stale (main).
+        #792 stale_ok: a refresh slower than STALE_WAIT s goes on in the
+        background and the last copy of any age is shown; self.copy_age
+        then says how old it is."""
+        got = self.read_copy(CARDS_TTL)
+        if got is None and stale_ok and CARDS_TTL > 0 and os.path.exists(CARDS_CACHE):
+            self.refresh_in_background()
+            got = self.read_copy(None)
+        if got is not None:
+            return got
         items = self.items(rank=True)
         self.status_field()
         if CARDS_TTL > 0:
-            d = {"v": CACHE_V, "status": self._status,
+            d = {"v": CACHE_V, "status": self._status, "t": int(time.time()),
                  "items": [dict(card_row(i), number=(i["content"] or {}).get("number"))
                            for i in items]}
             try:
@@ -1435,11 +1483,14 @@ def main(a):
         return 0 if a else 2
     cmd = a[0]
     if cmd not in READ_ONLY and gh_limit.ENABLED:  # #669: a change makes the shared copy stale
-        for f in (CARDS_CACHE, OLD_CARDS_CACHE):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
+        try:
+            os.utime(CARDS_CACHE, (0, 0))  # #792: stale, but kept as the last copy
+        except OSError:
+            pass
+        try:
+            os.remove(OLD_CARDS_CACHE)
+        except OSError:
+            pass
     if cmd == "qa-due" and len(a) == 1:
         qa_due()
         return 0

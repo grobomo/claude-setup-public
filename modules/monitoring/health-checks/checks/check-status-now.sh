@@ -42,14 +42,15 @@ recent = {str(n) for n, _ in rcs.now_numbers(now - grace)} | set(fresh)
 try:
     p = subprocess.run([board, "list", "Now", "Verify", "Done"],
                        capture_output=True, text=True, timeout=15,
-                       stdin=subprocess.DEVNULL)
+                       stdin=subprocess.DEVNULL,
+                       env=dict(os.environ, BOARD_STALE_OK="1"))  # #792
     if p.returncode:
         raise OSError((p.stderr or p.stdout).strip()[:80] or "exit %d" % p.returncode)
 except (OSError, subprocess.SubprocessError) as e:
     print("skipped: cannot read the board (%s)" % e); sys.exit(0)
 col = {}
 for line in p.stdout.splitlines():
-    m = re.match(r"#(\d+) \[([^]]*)\]", line)
+    m = re.match(r"#(\d+) \[([^]]*)\]", line)  # "(copy N min old)" never matches
     if m: col[m.group(1)] = m.group(2)
 bad = []
 for n, who in sorted(fresh.items(), key=lambda x: int(x[0])):
