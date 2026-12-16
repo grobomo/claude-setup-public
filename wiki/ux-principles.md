@@ -183,6 +183,12 @@ On the list page the icon row (recents clock, updates bell, "Unread only") stick
 
 Test: SU1 runs [test_sticky_ubar.py](../modules/comms-app/tests/test_sticky_ubar.py) (sticky CSS and offsets, chip placed before Stop all, not in the status block); the browser test scrolls the list and checks the row top equals the search bar bottom, and that the chip sits left of the buttons with every button on one row and on screen at 390 px ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
 
+## Urgent one-tap actions float (#844)
+
+A waiting deploy approval is time-sensitive and one tap, so its "Approve: NAME" buttons float at the bottom of the list page instead of sitting at the top: no scroll back up. The bar is capped at 30% of the screen height and scrolls inside (a sticky bar must not eat the reading area, #641). While it shows, the page end gets padding of its height, and the to-top button and toasts lift above it, so nothing hides under it. Empty, it takes no space. Only urgent, rare, one-tap actions float; anything used often goes in a sticky row (#641).
+
+Test: AF1 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) (CSS: fixed, :empty hidden, max-height, offsets); the browser test fakes api/approvals with 1 and 3 runs at 390 px and checks the bar is on screen after scrolling to the end, buttons are 44 px, the last row and #totop are not covered, and an empty bar takes no space ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
+
 ## Chips never break inside a word (#680)
 A status chip gets a minimum width (`flex-basis`) and, when its row is crowded, the full row. Use `overflow-wrap:break-word`, never `anywhere` or `break-all`. Test: at 390 px no chip line splits a word (take-screenshots.py, 7e).
 

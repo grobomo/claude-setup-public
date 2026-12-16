@@ -3791,7 +3791,9 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 .deckv .deckx{align-self:flex-end;min-width:44px;min-height:44px}.deckv .deckm{min-height:1.3em;margin:.2em 0}
 .deckv .deckb{display:flex;gap:.4em}.deckv .deckbtn{flex:1;min-height:44px;border-radius:var(--r-s);border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:1em}
 .deckv .decksum{white-space:pre-wrap;overflow-wrap:anywhere}.deckv .deckquick{display:block;width:100%;margin:.3em 0}.deckv .deckyes{background:var(--yes);color:var(--on-accent);border:0}.deckv .decktx{width:100%;box-sizing:border-box;font-size:1em}
-#approve button{display:block;width:100%;margin:.3em 0;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
+#approve button{display:block;width:100%;margin:.3em 0;min-height:44px;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
+/* #844: a waiting deploy is one tap: the bar floats at the bottom of the list page, max 30% of the screen (#280) */
+#approve:empty{display:none}body.list #approve{position:fixed;left:.5em;right:.5em;bottom:calc(.5em + env(safe-area-inset-bottom));z-index:6;max-height:30vh;max-height:30dvh;overflow-y:auto;background:var(--bg);border-radius:var(--r-s);box-shadow:0 -2px 6px var(--shadow)}html{scroll-padding-bottom:var(--ah,0px)}body.list.hasap{padding-bottom:calc(1em + env(safe-area-inset-bottom) + var(--ah,0px))}body.list.hasap #totop{bottom:calc(1.5em + .5in + var(--ah,0px))}body.hasap #utoast,body.hasap #ftoast{bottom:calc(1em + var(--ah,0px))}
 #usage{display:block;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none}
 /* #446: usage + resource line floats under title and links; opaque bar, text dimmed by color so rows do not show through */
 #vstat{font-size:var(--fs-s);color:var(--muted);margin:0 0 .3em}
@@ -3930,8 +3932,11 @@ $("cexp").checked=CEXP;$("cexp").onchange=function(){CEXP=this.checked;localStor
 function usage(){cstat();p0get();schedget();fetch("api/usage").then(function(r){return r.json()}).then(function(d){return d.text||""}).catch(function(){return ""}).then(function(t){$("usage").textContent=t});fetch("api/statrows").then(function(r){return r.json()}).then(function(d){var b=$("vstat");b.textContent="";(d.rows||[]).forEach(function(x){var e=document.createElement("div");e.textContent=x.k+": "+x.v;b.appendChild(e)})}).catch(function(){})}
 // #68: one button per Actions run waiting for approval; opens
 // GitHub's run page, where "Review deployments" approves it.
+// #844: the bar floats; --ah (its height) lifts the page end, #totop and toasts above it.
+function apbar(){var A=$("approve"),h=A.children.length?A.offsetHeight:0;document.body.classList.toggle("hasap",h>0);document.documentElement.style.setProperty("--ah",h+"px")}
+window.addEventListener("resize",apbar);
 function approve(){fetch("api/approvals").then(function(r){return r.json()}).then(function(d){var A=$("approve");A.textContent="";
- d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)})}).catch(function(){})}
+ d.forEach(function(w){var b=el("button","yes","Approve: "+w.name);b.onclick=function(){window.open(w.url,"_blank","noopener")};A.appendChild(b)});apbar()}).catch(function(){})}
 function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "api/list"+(a.length?"?"+a.join("&"):"")}
 // #133 v7: a refresh drops at once (the saved list, not after the
 // fetch); fresh data that differs is drawn (same data: no redraw,
