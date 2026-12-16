@@ -25,6 +25,7 @@ open(t + "/sstub", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s/slog; echo >>
 for f in ("bstub", "sstub"): os.chmod(t + "/" + f, 0o755)
 os.environ["HEALTH_BOARD_CMD"] = t + "/bstub"
 os.environ["HEALTH_SAY_CMD"] = t + "/sstub"
+os.environ["REPO"] = "o/board"  # #768: never the real board.env
 
 # A sandbox manifest dir with its own checks/.
 m = os.path.join(t, "m"); os.makedirs(m + "/checks")
@@ -612,7 +613,7 @@ open(t + "/res", "w").write("ok"); vrun(201)
 open(t + "/res", "w").write("bad"); out = vrun(202)
 check("28a fail, pass, fail: exactly one card", cardn() == 1, lines(cards))
 check("28b one comment on #77 naming the check",
-      len(lines(t + "/slog")) == 1 and lines(t + "/slog")[0].startswith("#77|")
+      len(lines(t + "/slog")) == 1 and lines(t + "/slog")[0].startswith("o/board#77|")
       and "fl failed again" in lines(t + "/slog")[0], lines(t + "/slog"))
 check("28c one move of #77 back to Queued",
       [l for l in lines(t + "/blog") if l.startswith("move|")] == ["move|77|Queued|"],
@@ -622,9 +623,15 @@ check("28d still failing: no more comments, cards or moves",
       cardn() == 1 and len(lines(t + "/slog")) == 1, (cardn(), lines(t + "/slog")))
 open(t + "/res", "w").write("ok"); vrun(204); vrun(205)
 check("28e passes again: verified again, once", nv() == 2, nv())
+# #768: no board repo known -> no comment (never a bare #N), retried
+os.environ["REPO"] = ""; os.environ["BOARD_CONFIG"] = t + "/none"
+open(t + "/res", "w").write("bad"); out = vrun(206)
+check("28n no board repo: no comment, says why", len(lines(t + "/slog")) == 1
+      and "no board repo" in out and cardn() == 1, (out, lines(t + "/slog")))
+os.environ["REPO"] = "o/board"; del os.environ["BOARD_CONFIG"]
 # the old card was closed meanwhile: a new card is opened
 open(t + "/isopen", "w").write("1")
-open(t + "/res", "w").write("bad"); vrun(206)
+open(t + "/res", "w").write("bad"); vrun(207)
 check("28f card closed: a new card is added", cardn() == 2, lines(cards))
 # gh failing (exit 3): no card, no comment; retried next run
 reset()

@@ -84,6 +84,8 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools"))
+from board_repo import full_ref  # noqa: E402  (#768)
 GRACE_DEFAULT = 5
 WINDOW = 3600  # only look at wakes and starts this recent
 
@@ -434,7 +436,9 @@ def escalate(now, problems, streaks, caps):
         elif a == "item":
             rc, out = send(["add-local", "alert", f"watchdog: {k}"[:200], text])
         elif a == "comment":
-            rc, out = send(["say", "--no-ask", "--as", SPEAKER, f"#{card}", text])
+            ref = full_ref(card)  # #768: never a bare #N (#761 refuses it)
+            rc, out = (send(["say", "--no-ask", "--as", SPEAKER, ref, text]) if ref
+                       else (2, "no board repo: set REPO= in board.env"))
         else:
             try:
                 with open(os.path.join(state_dir(), "ALERT-watchdog"), "a") as f:

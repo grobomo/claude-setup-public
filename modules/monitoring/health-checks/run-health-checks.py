@@ -91,6 +91,8 @@ BOARD_AS = "L4 health-checks"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from board_repo import full_ref  # noqa: E402  (#768)
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 EVERY = re.compile(r"([1-9][0-9]*)([mh])")
 UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9@._-]*\.service")
@@ -495,7 +497,10 @@ def reuse_card(c, st, text):
             return False
         if r.returncode != 0:
             raise OSError(f"is-open exit {r.returncode}")
-        r = subprocess.run(say + [f"#{n}", msg], **kw)
+        ref = full_ref(n)  # #768: OWNER/NAME#N, never a bare #N (#761)
+        if not ref:
+            raise OSError("no board repo: set REPO= in board.env")
+        r = subprocess.run(say + [ref, msg], **kw)
         if r.returncode != 0:
             raise OSError(f"comment exit {r.returncode}: {r.stderr.strip()[:100]}")
         r = subprocess.run(board + ["move", n, "Queued"], **kw)
