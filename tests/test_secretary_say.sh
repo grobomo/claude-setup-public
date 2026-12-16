@@ -368,5 +368,12 @@ out=$($S say --decided '#92' 'Next: <!-- ask: x1|x2 -->' 2>&1); rc=$?
 check "D7 --decided with a new ask marker: refused" '[ $rc -eq 2 ] && [ "$(rows 92 o/r)" = 1 ]'
 out=$(CLAUDE_AGENT=claude3 $S say --decided '#92' 'ship today' 2>&1); rc=$?
 check "D8 a worker cannot use --decided" '[ $rc -eq 2 ] && [ "$(rows 92 o/r)" = 1 ] && [[ "$out" == *"manager"* ]]'
+# #850: open-ask prints the marker of the open ask in the outbox
+out=$($S open-ask o/r#92 2>&1); rc=$?
+check "O1 open-ask prints the open marker from the outbox" '[ $rc -eq 0 ] && [ "$out" = "<!-- ask: ship today|ship monday -->" ]'
+out=$($S open-ask o/r#9 2>&1); rc=$?
+check "O2 no ask on the issue: prints nothing, exit 0" '[ $rc -eq 0 ] && [ -z "$out" ]'
+out=$($S open-ask nonsense 2>&1); rc=$?
+check "O3 bad target refused" '[ $rc -eq 2 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
