@@ -261,6 +261,24 @@ mkcl "You've hit your session limit - resets Jan 1 2099 7pm"; CL_CMD=$T/cl2 sh "
 waitfor 'tm capture-pane -p -t work | grep -q "hit your"'
 out=$(CL_CMD=$T/cl2 sh "$S")
 check "18h live limit: row has the reset epoch" 'grep -Eq "^[0-9]+,100,,4[0-9]{9}$" $CLAUDE_USAGE_CSV'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$CLAUDE_USAGE_CSV"
+N=$(date -u -d "2099-01-01 23:00" +%s)
+mkcl "You've hit your session limit - resets 1am (UTC)"; CL_CMD=$T/cl2 sh "$S" >/dev/null
+waitfor 'tm capture-pane -p -t work | grep -q "hit your"'
+out=$(CLAUDE_LIMIT_NOW=$N CL_CMD=$T/cl2 sh "$S")
+check "18i midnight: 1am seen at 11pm is live (+1 day)" 'grep -q ",100,,$(date -u -d "2099-01-02 01:00" +%s)$" $CLAUDE_USAGE_CSV'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$CLAUDE_USAGE_CSV"
+N=$(date -u -d "2099-01-01 16:00" +%s)
+mkcl "You've hit your session limit - resets 3pm (UTC)"; CL_CMD=$T/cl2 sh "$S" >/dev/null
+waitfor 'tm capture-pane -p -t work | grep -q "hit your"'
+out=$(CLAUDE_LIMIT_NOW=$N CL_CMD=$T/cl2 sh "$S")
+check "18j 3pm seen at 4pm is stale: no row" '[ ! -e $CLAUDE_USAGE_CSV ]'
+reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$CLAUDE_USAGE_CSV"
+N=$(date -u -d "2099-01-01 12:00" +%s)
+mkcl "You've hit your session limit - resets 7pm (America/Chicago)"; CL_CMD=$T/cl2 sh "$S" >/dev/null
+waitfor 'tm capture-pane -p -t work | grep -q "hit your"'
+out=$(CLAUDE_LIMIT_NOW=$N CL_CMD=$T/cl2 sh "$S")
+check "18k (Zone) is parsed with TZ" 'grep -q ",100,,$(TZ=America/Chicago date -d "2099-01-01 19:00" +%s)$" $CLAUDE_USAGE_CSV'
 unset CLAUDE_USAGE_CSV
 
 # 17 (#107): the scope gets the soft memory cap, and systemd accepts it.

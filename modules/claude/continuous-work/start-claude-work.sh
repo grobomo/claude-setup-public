@@ -64,20 +64,39 @@ finish() {
 # not match. No tmux pane or no message: nothing happens.
 # The message stays on screen after the limit resets, so the "resets
 # <time>" part is parsed: a reset already in the past means a stale
-# message and no row; a live one fills the reset field (epoch). Time
-# only ("resets 7pm") is read as today, so a limit that resets after
-# midnight may be skipped by mistake. Unparseable: row without reset.
+# message and no row; a live one fills the reset field (epoch). A
+# trailing "(Zone)" (e.g. America/Chicago) is removed and read as TZ.
+# Time only ("resets 1am") has no date: if that time has passed today,
+# it is tomorrow's, kept only when at most 5 h ahead (the session
+# window), else stale. Unparseable: row without reset.
+# CLAUDE_LIMIT_NOW overrides "now" (tests).
 note_limit_from_pane() {
   txt=$(tm capture-pane -p -t "$S" 2>/dev/null | grep . | tail -n 12) || return 0
   msg=$(printf '%s\n' "$txt" | grep -iE "hit your (weekly |5-hour |session )?limit" | tail -n 1) || return 0
   [ -n "$msg" ] || return 0
   csv=${CLAUDE_USAGE_CSV:-$STATE/usage-limits.csv}
-  now=$(date +%s); reset=
+  now=${CLAUDE_LIMIT_NOW:-$(date +%s)}; reset=
   rt=$(printf '%s\n' "$msg" | sed -nE 's/.*[Rr]esets +([^.]*).*/\1/p' | tr -d ',')
-  if [ -n "$rt" ] && reset=$(date -d "$rt" +%s 2>/dev/null); then
-    [ "$reset" -gt "$now" ] || return 0
-  else
-    reset=
+  zone=$(printf '%s\n' "$rt" | sed -nE 's/.*\(([A-Za-z0-9_\/+-]+)\).*/\1/p')
+  rt=$(printf '%s\n' "$rt" | sed -E 's/ *\([^)]*\)//g; s/ +$//')
+  if [ -n "$rt" ]; then
+    # The zone is only used when it is a real one (date falls back to UTC).
+    if [ -n "$zone" ] && [ -e "/usr/share/zoneinfo/$zone" ]; then
+      tz=$zone
+    else
+      tz=${TZ:-}
+    fi
+    today=$(TZ=$tz date -d "@$now" +%F)
+    if printf '%s\n' "$rt" | grep -qiE '^[0-9]{1,2}(:[0-9]{2})? ?[ap]m$'; then
+      reset=$(TZ=$tz date -d "$today $rt" +%s 2>/dev/null) || reset=
+      if [ -n "$reset" ] && [ "$reset" -le "$now" ]; then
+        reset=$((reset + 86400))
+        [ $((reset - now)) -le 18000 ] || return 0
+      fi
+    else
+      reset=$(TZ=$tz date -d "$rt" +%s 2>/dev/null) || reset=
+      [ -z "$reset" ] || [ "$reset" -gt "$now" ] || return 0
+    fi
   fi
   case "$msg" in
     *[Ww]eekly*) kind=weekly; row="$now,,100,$reset" ;;
