@@ -28,6 +28,9 @@
 # after the router: merges green worker PRs while I am down, #324). Off
 # unless set. Before it, RETARGET_CMD (default tools/retarget-stacked-prs,
 # #516): stacked PRs whose base PR merged -> base main, rebased.
+# REAP_ORPHANS_ENABLED (1: after the router, run REAP_CMD, default
+# tools/reap-worker-orphans: worker processes left by timed-out Bash
+# calls, #810). Off unless set; needs ROUTE_ENABLED=1.
 # QUEUE_CHECK_ENABLED (1: run QUEUE_CMD, default tools/check-queued-cards,
 # after the merge sweep: alerts on Queued cards no worker can take, moves
 # merged ones to Verify, #338). Off unless set.
@@ -175,6 +178,12 @@ if [ "${ROUTE_ENABLED:-}" = 1 ]; then
   R=${ROUTE_CMD-$P/tools/route-cards-to-workers}
   # 960: room for one shadow review (900 s in the router).
   timeout -k 10 960 "$R" >> "$LOG" 2>&1 || log "router failed (rc $?)"
+  # #810: stop worker processes orphaned by timed-out Bash calls.
+  # Off unless REAP_ORPHANS_ENABLED=1; never fails the tick.
+  if [ "${REAP_ORPHANS_ENABLED:-}" = 1 ]; then
+    RP=${REAP_CMD-$P/tools/reap-worker-orphans}
+    timeout -k 5 60 "$RP" >> "$LOG" 2>&1 || log "orphan reap failed (rc $?)"
+  fi
   # #325: keep each heartbeat (one JSON line) for the daily manager
   # scorecard (idle minutes); trimmed to ~2 days of 2-min ticks.
   HBF=${ROUTE_HEARTBEAT:-$ST/router-heartbeat.json}

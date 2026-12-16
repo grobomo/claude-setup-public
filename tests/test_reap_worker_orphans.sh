@@ -1,0 +1,106 @@
+#!/bin/bash
+# Tests for tools/reap-worker-orphans (#810): a fake /proc tree, a
+# fake as-worker that "kills" by removing the fake /proc entry.
+# Usage: bash tests/test_reap_worker_orphans.sh [TOOL]
+# shellcheck disable=SC2016,SC2034
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+TOOL=${1:-$D/tools/reap-worker-orphans}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0; fail=0
+chk() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+UP=100000
+# mkproc PID COMM UID PPID SID AGE_S ARGV...: one fake /proc entry
+mkproc() {
+  local d=$T/proc/$1 st=$(( (UP - $6) * $(getconf CLK_TCK) ))
+  mkdir -p "$d"
+  printf '%s (%s) S %s %s %s 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 %s 0 25600\n' \
+    "$1" "$2" "$4" "$5" "$5" "$st" >"$d/stat"
+  printf 'Name:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$2" "$3" "$3" "$3" "$3" >"$d/status"
+  shift 6; printf '%s\0' "$@" >"$d/cmdline"
+}
+build() {
+  rm -rf "$T/proc"; mkdir -p "$T/proc"; echo "$UP.00 1.00" >"$T/proc/uptime"
+  mkproc 1 systemd 0 0 1 99999 /usr/lib/systemd/systemd
+  mkproc 500 systemd 1000 1 500 99000 /usr/lib/systemd/systemd --user
+  # the worker's own user manager and what runs under it: kept
+  mkproc 600 systemd 2003 1 600 50000 /usr/lib/systemd/systemd --user
+  mkproc 601 "(sd-pam)" 2003 600 600 50000 "(sd-pam)"
+  mkproc 602 dbus-broker 2003 600 602 50000 /usr/bin/dbus-broker
+  mkproc 603 catatonit 2003 600 603 50000 catatonit -P
+  # a live route: leader (claude), sudo, claude -p, its Bash child
+  mkproc 700 as-worker 1000 500 700 3000 bash /x/tools/as-worker claude3 route-810
+  mkproc 701 sudo 0 700 700 3000 sudo -n -u claude3 -- claude -p
+  mkproc 702 claude 2003 701 700 3000 claude -p
+  mkproc 703 bash 2003 702 703 2500 bash -c sleep 9999
+  # old orphan (parent: claude's systemd --user) + child + grandchild
+  mkproc 800 bash 2003 500 800 1980 bash tools/shellcheck-all-shell-files
+  mkproc 801 xargs 2003 800 800 1970 xargs shellcheck
+  mkproc 802 shellcheck 2003 801 800 1960 shellcheck a.sh
+  # young orphan: kept
+  mkproc 900 sleep 2003 500 900 100 sleep 300
+  # old orphan under pid 1 that ignores TERM: needs KILL
+  mkproc 950 python3 2003 1 950 5000 python3 -c loop; : >"$T/proc/950/stubborn"
+  # old, parent pid 1, but in the route's session: kept
+  mkproc 960 node 2003 1 700 3000 node helper
+  # podman pause process and a container monitor + container, both
+  # under claude's systemd --user (real layout, 2026-12-16): kept
+  mkproc 610 catatonit 2003 500 609 50000 catatonit -P
+  mkproc 620 conmon 2003 500 620 5000 /usr/bin/conmon --api-version 1
+  mkproc 621 sleep 2003 620 621 5000 sleep inf
+  # other accounts: not a listed worker, and root: kept
+  mkproc 970 sleep 2004 500 970 5000 sleep 1
+  mkproc 980 sshd 0 1 980 5000 sshd
+}
+cat >"$T/as-worker" <<EOF
+#!/bin/bash
+echo "\$*" >>"$T/aw.log"
+sig=\$4; shift 5
+for p in "\$@"; do
+  [ "\$sig" = -TERM ] && [ -e "$T/proc/\$p/stubborn" ] && continue
+  rm -rf "$T/proc/\$p"
+done
+EOF
+chmod +x "$T/as-worker"
+export ROUTE_PROC=$T/proc ROUTE_WORKERS="claude3 claude9" REAP_WORKER_UIDS="claude3=2003" \
+  AS_WORKER=$T/as-worker REAP_WAIT=1 ROUTE_HISTORY=$T/hist.jsonl
+unset ORPHAN_MIN_AGE ROUTE_REMOTE
+kept="1 500 600 601 602 603 610 620 621 700 701 702 703 900 960 970 980"
+all_kept() { for p in $kept; do [ -d "$T/proc/$p" ] || return 1; done; }
+never_signalled() { for p in $kept; do grep -qw -- "$p" "$T/aw.log" 2>/dev/null && return 1; done; return 0; }
+
+build; rm -f "$T/aw.log" "$T/hist.jsonl"
+out=$(python3 "$TOOL" --dry-run 2>&1); rc=$?
+chk "1 dry-run: lists the 2 old orphans only, signals nothing, no history" \
+  '[ $rc = 0 ] && [ "$(grep -c "^reap-worker-orphans: dry-run claude3" <<<"$out")" = 2 ] && grep -q "pid 800 age 1980s rss 300MB +2 child" <<<"$out" && grep -q "pid 950 " <<<"$out" && [ ! -e "$T/aw.log" ] && [ ! -e "$T/hist.jsonl" ] && all_kept && [ -d "$T/proc/800" ]'
+
+build; rm -f "$T/aw.log" "$T/hist.jsonl"
+out=$(python3 "$TOOL" 2>&1); rc=$?
+chk "2 orphan + descendants get TERM as the worker" \
+  'grep -qx "claude3 reap-orphans kill -TERM -- 800 801 802" "$T/aw.log" && [ ! -d "$T/proc/800" ] && [ ! -d "$T/proc/801" ] && [ ! -d "$T/proc/802" ] && grep -q "stopped claude3 pid 800" <<<"$out"'
+chk "3 TERM ignored: KILL after the wait" \
+  'grep -qx "claude3 reap-orphans kill -KILL -- 950" "$T/aw.log" && [ ! -d "$T/proc/950" ] && grep -q "killed claude3 pid 950" <<<"$out"'
+chk "4 kept: young orphan, route session, own systemd --user and its children, podman, other users" \
+  '[ $rc = 0 ] && all_kept && never_signalled'
+chk "5 history: one orphan-reap row per orphan" \
+  '[ "$(grep -c "\"kind\": \"orphan-reap\"" "$T/hist.jsonl")" = 2 ] && grep -q "\"pid\": 800, \"age_s\": 1980, \"rss_mb\": 300, \"children\": 2, \"result\": \"stopped\"" "$T/hist.jsonl"'
+
+build; rm -f "$T/aw.log"
+out=$(ORPHAN_MIN_AGE=50 python3 "$TOOL" --dry-run 2>&1)
+chk "6 ORPHAN_MIN_AGE=50: the young orphan counts too" 'grep -q "pid 900 age 100s" <<<"$out"'
+
+build; rm -f "$T/aw.log"
+out=$(ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster python3 "$TOOL" --dry-run 2>&1)
+printf 'local claude9 1\nvps2 claude3 1\n' >"$T/roster"
+out2=$(ROUTE_REMOTE=1 ROUTE_ROSTER=$T/roster python3 "$TOOL" --dry-run 2>&1)
+chk "7 roster: only local workers (no file: ROUTE_WORKERS)" \
+  'grep -q "pid 800" <<<"$out" && [ -z "$out2" ]'
+
+out=$(python3 "$TOOL" --bogus 2>&1); rc=$?
+chk "8 unknown option: usage, exit 2" '[ $rc = 2 ] && grep -q usage <<<"$out"'
+
+rm -rf "$T/proc"; out=$(python3 "$TOOL" 2>&1); rc=$?
+chk "9 no /proc: skipped, exit 0" '[ $rc = 0 ] && grep -q skipped <<<"$out"'
+
+echo "passed $pass, failed $fail"
+[ "$fail" = 0 ]

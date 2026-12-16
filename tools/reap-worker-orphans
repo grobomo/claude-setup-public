@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""reap-worker-orphans: stop worker processes that lost their parent (#810).
+
+usage: reap-worker-orphans [--dry-run]
+
+Why: Claude Code starts each Bash tool command in its own session. When
+the call times out, the command lives on with no parent: the kernel
+hands it to the nearest subreaper (the `systemd --user` of the account
+that started the route) or to pid 1. Nothing reaps it; one such
+shellcheck run held 400 MB for 33 min with swap full (#809, #810).
+
+For each local worker (ROUTE_WORKERS, or the "local" lines of the
+roster when ROUTE_REMOTE=1) an ORPHAN is a process of that worker that:
+- has parent pid 1, or a `systemd --user` of ANOTHER account;
+- is not `systemd` or `(sd-pam)` (the worker's own user manager, whose
+  parent is pid 1), nor podman's `catatonit` (pause process) or
+  `conmon` (container monitor): podman double-forks them on purpose, so
+  they also sit under the manager's `systemd --user`;
+- is not in the session of a live route leader
+  ("as-worker WORKER route-N": it and its `claude -p` stay alive);
+- is at least ORPHAN_MIN_AGE seconds old (default 600).
+Children of the worker's own `systemd --user` (dbus-broker, podman
+catatonit, user services) are never orphans: their parent is the
+worker's own manager.
+
+Each orphan and its descendants get SIGTERM, sent as the worker
+(tools/as-worker WORKER reap-orphans kill: only the worker may signal
+its processes); whatever is still there after REAP_WAIT s (10) gets
+SIGKILL. A pid is signalled only while its start time is unchanged (a
+reused pid is left alone). One line per orphan to stdout and one row
+(kind "orphan-reap") to ROUTE_HISTORY. --dry-run prints only.
+
+Exit 0 (also when a kill fails: the next tick tries again), 2 usage.
+Env: ROUTE_PROC (/proc), ROUTE_WORKERS (claude2), ROUTE_REMOTE,
+ROUTE_ROSTER, ORPHAN_MIN_AGE (600), REAP_WAIT (10), AS_WORKER,
+ROUTE_HISTORY (STATE_DIR/router-history.jsonl), STATE_DIR,
+REAP_WORKER_UIDS (tests: "claude3=2003 ..." instead of the passwd file).
+"""
+import json
+import os
+import pwd
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROC = os.environ.get("ROUTE_PROC") or "/proc"
+CLK = os.sysconf("SC_CLK_TCK")
+PAGE = os.sysconf("SC_PAGE_SIZE")
+NAME_RX = r"[a-z_][a-z0-9_-]{0,31}"  # same as tools/route-cards-to-workers
+# Never orphans (comm): the user manager itself, and podman's pause
+# process and container monitor. Podman double-forks those on purpose,
+# so they sit under the manager account's systemd --user too (seen
+# 2026-12-16: every worker's `catatonit -P` had parent claude's manager).
+KEEP = ("systemd", "(sd-pam)", "catatonit", "conmon")
+
+
+def read(path, mode="r"):
+    try:
+        with open(path, mode) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def proc(pid):
+    """dict for /proc/PID or None: comm, ppid, sid, start, rss, uid, argv."""
+    s = read(os.path.join(PROC, pid, "stat"))
+    st = read(os.path.join(PROC, pid, "status")) or ""
+    try:
+        comm = s[s.index("(") + 1:s.rindex(")")]
+        rest = s[s.rindex(")") + 2:].split()
+        m = re.search(r"^Uid:\s+(\d+)", st, re.M)
+        argv = (read(os.path.join(PROC, pid, "cmdline"), "rb") or b"").rstrip(b"\0").split(b"\0")
+        return {"pid": int(pid), "comm": comm, "ppid": int(rest[1]), "sid": int(rest[3]),
+                "start": int(rest[19]), "rss": int(rest[21]) * PAGE, "uid": int(m.group(1)),
+                "argv": [a.decode("utf-8", "replace") for a in argv if a]}
+    except (TypeError, ValueError, IndexError, AttributeError):
+        return None  # gone, or a kernel thread / odd entry
+
+
+def snapshot():
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return {}
+    ps = (proc(n) for n in names if n.isdigit())
+    return {p["pid"]: p for p in ps if p}
+
+
+def uptime():
+    try:
+        return float(read(os.path.join(PROC, "uptime")).split()[0])
+    except (AttributeError, ValueError, IndexError):
+        return None
+
+
+def workers():
+    """Local worker names: roster "local" lines (ROUTE_REMOTE=1), else ROUTE_WORKERS."""
+    if os.environ.get("ROUTE_REMOTE") == "1":
+        p = os.environ.get("ROUTE_ROSTER") or os.path.expanduser("~/.config/claude-setup/workers")
+        text = read(p)
+        if text is not None:
+            ws = [t[1] for t in (ln.split("#")[0].split() for ln in text.splitlines())
+                  if len(t) == 3 and t[0] == "local" and re.fullmatch(NAME_RX, t[1])]
+            if ws:
+                return ws
+    return [w for w in (os.environ.get("ROUTE_WORKERS") or "claude2").split()
+            if re.fullmatch(NAME_RX, w)]
+
+
+def uid_of(name):
+    fake = os.environ.get("REAP_WORKER_UIDS")
+    if fake is not None:
+        m = dict(x.split("=", 1) for x in fake.split() if "=" in x)
+        return int(m[name]) if name in m else None
+    try:
+        return pwd.getpwnam(name).pw_uid
+    except KeyError:
+        return None
+
+
+def route_worker(argv):
+    """Worker name if argv is a route leader (as-worker W route-N), else None.
+
+    The launcher is argv[0] (exec) or argv[1] (bash SCRIPT), like
+    tools/route-stop; the older as-claude2 route-N is claude2's."""
+    for i in (0, 1):
+        a, rest = (argv[i] if len(argv) > i else ""), argv[i + 1:]
+        if a.endswith("/as-worker") and len(rest) >= 2 and re.fullmatch(r"route-\S+", rest[1]):
+            return rest[0]
+        if a.endswith("/as-claude2") and rest and re.fullmatch(r"route-\S+", rest[0]):
+            return "claude2"
+    return None
+
+
+def is_user_manager(p):
+    return p is not None and p["comm"] == "systemd" and "--user" in p["argv"]
+
+
+def find_orphans(ps, worker, uid, now_up, min_age):
+    """[(orphan, [descendants])] for one worker, oldest first."""
+    route_sids = {p["sid"] for p in ps.values() if route_worker(p["argv"]) == worker}
+    kids = {}
+    for p in ps.values():
+        kids.setdefault(p["ppid"], []).append(p)
+    out = []
+    for p in ps.values():
+        if p["uid"] != uid or p["comm"] in KEEP or p["sid"] in route_sids:
+            continue
+        parent = ps.get(p["ppid"])
+        if not (p["ppid"] == 1 or (is_user_manager(parent) and parent["uid"] != uid)):
+            continue
+        age = now_up - p["start"] / CLK
+        if age < min_age:
+            continue
+        desc, todo = [], list(kids.get(p["pid"], []))
+        while todo:
+            c = todo.pop()
+            if c["uid"] == uid:
+                desc.append(c)
+                todo.extend(kids.get(c["pid"], []))
+        out.append((p, desc, age))
+    return sorted(out, key=lambda x: -x[2])
+
+
+def alive(group):
+    """Members of group whose pid still has the same start time."""
+    return [p for p in group if (proc(str(p["pid"])) or {}).get("start") == p["start"]]
+
+
+def send(worker, sig, group):
+    aw = os.environ.get("AS_WORKER") or os.path.join(HERE, "as-worker")
+    pids = [str(p["pid"]) for p in alive(group)]
+    if not pids:
+        return
+    try:
+        subprocess.run([aw, worker, "reap-orphans", "kill", "-" + sig, "--"] + pids,
+                       capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass  # the next tick tries again
+
+
+def history(row):
+    st = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+    path = os.environ.get("ROUTE_HISTORY") or os.path.join(st, "router-history.jsonl")
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError as e:
+        print(f"reap-worker-orphans: history not written: {type(e).__name__}")
+
+
+def clean(text):
+    return "".join(c if " " <= c <= "~" else "?" for c in text)[:80]
+
+
+def main(a):
+    if a not in ([], ["--dry-run"]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    dry = bool(a)
+    now_up = uptime()
+    if now_up is None:
+        print("reap-worker-orphans: no uptime in " + PROC + ": skipped")
+        return 0
+    min_age = float(os.environ.get("ORPHAN_MIN_AGE") or 600)
+    wait = float(os.environ.get("REAP_WAIT") or 10)
+    ps = snapshot()
+    jobs = []
+    for w in workers():
+        uid = uid_of(w)
+        if uid is None:
+            continue
+        for o, desc, age in find_orphans(ps, w, uid, now_up, min_age):
+            jobs.append((w, o, [o] + desc, age))
+    for w, o, group, _ in jobs:
+        if not dry:
+            send(w, "TERM", group)
+    end = time.time() + wait
+    while not dry and time.time() < end and any(alive(g) for _, _, g, _ in jobs):
+        time.sleep(0.5)
+    for w, o, group, age in jobs:
+        result = "dry-run"
+        if not dry:
+            left = alive(group)
+            if left:
+                send(w, "KILL", left)
+                time.sleep(0.5)
+            result = "still-there" if alive(group) else ("killed" if left else "stopped")
+        rss = sum(p["rss"] for p in group) // (1024 * 1024)
+        cmd = clean(" ".join(o["argv"]) or "[" + o["comm"] + "]")
+        print(f"reap-worker-orphans: {result} {w} pid {o['pid']} age {int(age)}s "
+              f"rss {rss}MB +{len(group) - 1} child(ren): {cmd}")
+        if not dry:
+            history({"kind": "orphan-reap", "time": int(time.time()), "worker": w,
+                     "pid": o["pid"], "age_s": int(age), "rss_mb": rss,
+                     "children": len(group) - 1, "result": result, "cmd": cmd})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
