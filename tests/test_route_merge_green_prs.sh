@@ -94,6 +94,28 @@ t "DIRTY: hands back to worker" 'grep -q "conflict, not merged; its worker rebas
 reset; sed -i 's/"MERGEABLE"/"CONFLICTING"/' "$T/list.json"; go
 t "CONFLICTING: no merge" '! merged && grep -q conflict <<<"$out"'
 
+# #698: a conflict is only "its worker rebases it" if the router tracks the card
+hb() { echo '{"time":1,"routes":'"$1"'}' >"$T/st/router-heartbeat.json"; }
+reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[{"card":324,"worker":"claude3","state":"running","pr":""}]'; go
+t "conflict, routed: old message, no alert" 'grep -q "its worker rebases it" <<<"$out" && says 0'
+reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[{"card":999,"worker":"claude3","state":"running","pr":""}]'; go
+t "conflict, no route: log line" '! merged && grep -q "conflict, no route: manager must label worker-ok or close" <<<"$out" && ! grep -q "its worker rebases" <<<"$out"'
+t "conflict, no route: one alert" 'says 1 && grep -q "add-local alert PR 12: conflict, no route" "$T/say.log"'
+go
+t "conflict, same head again: no second alert" 'says 1 && grep -q "already alerted" <<<"$out"'
+HD=$H2; pr; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; go
+t "conflict, new head: alert again" 'says 2'
+go --dry-run
+t "conflict, no route, dry run: no alert" 'says 2'
+reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; echo '{bad' >"$T/st/router-heartbeat.json"; go
+t "conflict, heartbeat unreadable: assume routed" 'says 0 && grep -q "its worker rebases it" <<<"$out"'
+reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[]'; SAY_RC=1 go
+t "conflict, no route, alert fails: retried" 'says 1 && ! grep -q noroute "$T/st/merge-sweep.json"'
+go; t "alert retry: tried again" 'says 2'
+reset; sed -i 's/"CLEAN"/"DIRTY"/' "$T/list.json"; hb '[]'; go
+echo '[]' >"$T/list.json"; go
+t "closed PR: no-route key forgotten" '[ "$(cat "$T/st/merge-sweep.json")" = "{}" ]'
+
 reset; sed -i 's/"isDraft":false/"isDraft":true/' "$T/list.json"; go
 t "draft: skipped" '! merged && grep -q "draft, skipped" <<<"$out" && says 0'
 
