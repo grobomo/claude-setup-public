@@ -165,6 +165,12 @@ The gsu review shows one step per card. Up approves and moves on, down goes back
 
 Test: GS1-GS14 in [test_gsu_review.sh](../modules/comms-app/tests/test_gsu_review.sh); the browser test swipes each way on a 390 px phone, checks the buttons are 44 px and on screen, that back sends nothing and that a denied step blocks the last card ([take-screenshots.py](../modules/comms-app/tests/take-screenshots.py)).
 
+## One deck, many kinds: same moves, same safety (#574)
+
+The Verify review reuses the gsu deck (`deck.js`); a "kind" changes only the words and what each swipe means. Keep the same muscle memory across kinds: down is always back and sends nothing, a swipe that needs words always opens a text box first, and the safe, common answer is the first and green button. A deck that may have nothing in it says so ("No Verify cards to review.") instead of opening blank, and its bell entry hides at 0.
+
+Test: the #574 block in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py): card order, skip sends nothing, left needs text before it posts, "Good, this can be closed" is first and green, each swipe posts the right text, empty deck message.
+
 ## Pick one of a few values: a native select (#577)
 
 The priority chip on the issue page is a native `<select>` (P1-P4), not a custom drop-down. The phone shows its own picker, and keyboard, screen reader and focus work for free. W3C, first rule of ARIA use: "If you can use a native HTML element or attribute with the semantics and behavior you require already built in", use it instead of a re-purposed element with ARIA ([Using ARIA, rule 1](https://www.w3.org/TR/using-aria/#rule1), checked 2026-12-15). The chip keeps its look and gets a 44 px tap area (see Phone first). Picking the same value sends nothing; a failed save puts the old value back and says why. A value with its own flow (P0, #383) shows but is locked.
