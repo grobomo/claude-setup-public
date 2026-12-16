@@ -54,6 +54,7 @@ test_task_line_now_626.sh (one section per path).
 - The gate is the alarm: any future path that leaves the
   line off Now is denied at the next tool call.
 - Lesson: [626-one-writer-per-state](../lessons/626-one-writer-per-state.md).
+- Lesson: [626-column-check-not-owner-check](../lessons/626-column-check-not-owner-check.md).
 
 ## Follow-up: a Now card another agent holds (#626)
 The manager line named #665, a Now card that a worker's task
