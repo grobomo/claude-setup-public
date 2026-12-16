@@ -37,7 +37,7 @@ Writes facts.md, patterns.md and proposals.md under ~/.local/state/claude-setup/
     P=OWNER/PUBLIC
     python3 -I $S $R --pr-repo $P
 
-Scores the manager, not the workers, on the last 24 h. One line each, "- ok:", "- OVER:" (over its limit) or "- no data:":
+Scores the manager, not the workers, on the last 24 h. Time the manager was usage-limited (5h or weekly at 100 %, read from usage-limits.csv, env USAGE_CSV) is cut from secretary item waits and watchdog streaks, and shown as "- info: manager usage-limited N min (weekly|5h)" (#781); no CSV gives "- no data: usage limits" and the old numbers. One line each, "- ok:", "- OVER:" (over its limit) or "- no data:":
 - idle: worker minutes in router state `cap` or `start-fails` (free worker, cards it could take). Source: `router-history.jsonl`, one heartbeat line per router run, appended by `wake-idle-claude.sh`. A gap over 5 min between runs counts 5 min.
 - PR wait: hours since the oldest open worker PR (branch `claudeN/...`, N 2-9) was opened (`gh pr list`). Looked up in `--pr-repo R`, else env `PUBLIC_REPO`, else the board repo (#730); the run passes `PUBLIC_REPO` on.
 - item wait: the longest secretary item wait (created, or due for a reminder, until closed or now) that ran into the window.

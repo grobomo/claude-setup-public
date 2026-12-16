@@ -10,6 +10,9 @@ else env PUBLIC_REPO, else OWNER/REPO (#730).
 - pr: the oldest open worker PR (branch claudeN/...), wait in h;
 - item: the longest wait of any secretary item (created or due
   -> closed, or now if still open);
+- Time the manager was usage-limited (5h or weekly >= 100 %,
+  from usage-limits.csv) is not its fault (#781): it is cut out
+  of item waits and alarm streaks, and shown as an "- info:" line.
 - watchdog: office watchdog alarms in the window (#477), by check
   (top 3), and the longest alarm streak; OVER at 30+ min.
 Prints markdown: one "- ok:", "- OVER:" or "- no data:" line per
@@ -25,11 +28,13 @@ Data (env, tests stub these):
   WATCHDOG_LOG    office watchdog JSON lines
                   (STATE_DIR/watchdog.log)
   L1_LOG          L2 support log, JSON lines (STATE_DIR/l1.log)
+  USAGE_CSV       usage-limits.csv: epoch,5h %,weekly %,weekly
+                  reset epoch (STATE_DIR/usage-limits.csv)
   SCORE_NOW       epoch seconds (default: now)
 Limits (env): SCORE_IDLE_MIN 30, SCORE_PR_HOURS 4,
   SCORE_ITEM_MIN 60, SCORE_ALARM_MIN 30.
 """
-import datetime, json, os, re, shlex, sqlite3, subprocess, sys, time
+import csv, datetime, json, os, re, shlex, sqlite3, subprocess, sys, time
 
 STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
     "~/.local/state/claude-setup")
@@ -71,6 +76,58 @@ def idle_minutes(lines, since, now):
     return {w: s // 60 for w, s in out.items()}
 
 
+def limit_windows(rows, now):
+    """([(start, end, kind)], merged) from usage-limits.csv rows
+    (lists of strings). A window starts at the first row with 5h or
+    weekly >= 100 and ends at the next row below 100 (a weekly
+    window also at its reset epoch, if sooner), else at NOW.
+    Rows with an empty or bad field are skipped (#271)."""
+    pts = []
+    for r in rows:
+        try:
+            t, h5, wk = int(r[0]), float(r[1]), float(r[2])
+        except (ValueError, IndexError):
+            continue
+        try:
+            rs = int(r[3])
+        except (ValueError, IndexError):
+            rs = 0
+        pts.append((t, h5, wk, rs))
+    pts.sort()
+    wins, cur = [], None
+    for t, h5, wk, rs in pts:
+        kind = "weekly" if wk >= 100 else "5h" if h5 >= 100 else None
+        if cur and kind is None:
+            wins.append((cur[0], t, cur[1], cur[2]))
+            cur = None
+        elif kind and not cur:
+            cur = (t, kind, rs)
+        elif kind == "weekly" and cur:
+            cur = (cur[0], "weekly", rs or cur[2])
+    if cur:
+        wins.append((cur[0], now, cur[1], cur[2]))
+    out = []
+    for a, b, k, rs in wins:
+        if k == "weekly" and a < rs < b:
+            b = rs
+        out.append((a, min(b, now), k))
+    merged = []
+    for a, b, _ in sorted(out):
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return out, merged
+
+
+def outside(a, b, merged):
+    """Seconds of [a, b] not inside any merged limit window."""
+    n = max(0, b - a)
+    for x, y in merged:
+        n -= max(0, min(b, y) - max(a, x))
+    return n
+
+
 def iso(ts):
     """'2026-12-13T05:00:00Z' -> epoch seconds."""
     return int(datetime.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")
@@ -87,9 +144,10 @@ def oldest_pr(prs, now):
     return s / 3600, n
 
 
-def longest_item(db, since, now):
+def longest_item(db, since, now, merged=()):
     """(minutes, item id, issue) of the longest secretary wait
-    that was still running after SINCE, or None."""
+    that was still running after SINCE, or None. Time inside the
+    MERGED limit windows does not count."""
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
     try:
         rows = c.execute("SELECT id, issue, COALESCE(due, created),"
@@ -105,7 +163,7 @@ def longest_item(db, since, now):
             continue
         if b < since or a > now:
             continue
-        w = (max(0, b - a) // 60, iid, issue)
+        w = (outside(a, b, merged) // 60, iid, issue)
         best = max(best, w) if best else w
     return best
 
@@ -120,12 +178,13 @@ def check_name(key):
     return p[0] + ":" + p[-1] if p[0] == "remote" else ":".join(p[:2])
 
 
-def watchdog_alarms(lines, since, now):
+def watchdog_alarms(lines, since, now, merged=()):
     """(alarms, {check: n}, longest minutes, bad) from watchdog.log
     lines (events "seen" and "fixed" of check-office.py). An alarm
     is one streak of a key: it starts at its first "seen" in
     [since, now] and ends at "fixed", else at its last "seen".
-    SINCE and NOW are inclusive. bad = lines skipped."""
+    SINCE and NOW are inclusive. Time inside the MERGED limit
+    windows is cut from the streak length. bad = lines skipped."""
     open_, n, by, longest, bad = {}, 0, {}, 0, 0
     for ln in lines:
         if not ln.strip():
@@ -143,7 +202,7 @@ def watchdog_alarms(lines, since, now):
         if ev == "seen":
             if k not in open_ or e.get("streak") == 1:
                 if k in open_:
-                    longest = max(longest, open_[k][1] - open_[k][0])
+                    longest = max(longest, outside(*open_[k], merged))
                 open_[k] = [t, t]
                 n += 1
                 c = check_name(k)
@@ -152,9 +211,9 @@ def watchdog_alarms(lines, since, now):
                 open_[k][1] = t
         elif k in open_:
             a, _ = open_.pop(k)
-            longest = max(longest, t - a)
+            longest = max(longest, outside(a, t, merged))
     for a, b in open_.values():
-        longest = max(longest, b - a)
+        longest = max(longest, outside(a, b, merged))
     return n, by, longest // 60, bad
 
 
@@ -229,11 +288,18 @@ def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
         else:
             out.append(line(o[0] > lim, f"oldest open worker PR "
                             f"#{o[1]} waits {o[0]:.1f} h; limit {lim}"))
+    p = os.environ.get("USAGE_CSV") or os.path.join(
+        STATE, "usage-limits.csv")
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            wins, merged = limit_windows(csv.reader(f), now)
+    except (OSError, csv.Error):
+        wins, merged = None, []
     lim = env_int("SCORE_ITEM_MIN", 60)
     db = os.environ.get("SECRETARY_DB") or os.path.join(
         STATE, "secretary.db")
     try:
-        it = longest_item(db, since, now) if os.path.exists(db) \
+        it = longest_item(db, since, now, merged) if os.path.exists(db) \
             else "none"
     except sqlite3.Error:
         it = "none"
@@ -251,7 +317,7 @@ def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
         STATE, "watchdog.log")
     try:
         with open(p, encoding="utf-8", errors="replace") as f:
-            w = watchdog_alarms(f, since, now)
+            w = watchdog_alarms(f, since, now, merged)
         empty = w[0] == 0 and w[3] == 0 and not os.path.getsize(p)
     except OSError:  # also if the log vanishes after open
         w = None
@@ -279,6 +345,16 @@ def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
         if bad:
             txt += f"; {bad} bad lines skipped"
         out.append(line(False, txt))
+    if wins is None:
+        out.append("- no data: usage limits")
+    else:
+        for k in ("weekly", "5h"):
+            m = sum(max(0, min(b, now) - max(a, since))
+                    for a, b, kk in wins
+                    if kk == k) // 60
+            if m:
+                out.append(f"- info: manager usage-limited {m} min "
+                           f"({k})")
     return "\n".join(out) + "\n"
 
 
