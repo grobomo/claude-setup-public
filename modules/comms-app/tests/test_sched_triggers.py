@@ -56,5 +56,13 @@ check("empty-state text in section", re.search(r'id="schedsec".*?id="schede">No 
 check("title text", "<h2>Scheduled tasks</h2>" in page)
 check("js fetches api/sched-runs and refreshes with usage", 'fetch("api/sched-runs")' in app.JS and "p0get();schedget();" in app.JS)
 check("section hidden in Recent and Updates views", "body.upd #schedsec" in app.CSS and "body.rec #schedsec" in app.CSS)
+# the JS is not run here (no node), so check every helper schedget calls is defined before it (#832: mk was undefined, the .catch hid it)
+i0 = app.JS.find("function schedget(){")
+body = app.JS[i0:app.JS.find("\n", i0)]
+before = app.JS[:i0]
+called = set(re.findall(r"(?<![\w.$])([A-Za-z_$][\w$]*)\(", body)) - {"function", "schedget", "if", "fetch", "Date", "Number", "then", "catch"}
+called = {n for n in called if n in ("mk", "el", "$", "g") or re.search(r"function %s\(" % re.escape(n), app.JS)}
+check("schedget uses el(), not mk()", "mk(" not in body and "el(" in body)
+check("every helper schedget calls is defined before it", i0 > 0 and all(re.search(r"function %s\(|var %s=" % (re.escape(n), re.escape(n)), before) for n in called if n != "$") and ("$(" not in body or re.search(r"function \$\(|var \$=", before) is not None))
 print("failed", fails)
 sys.exit(1 if fails else 0)
