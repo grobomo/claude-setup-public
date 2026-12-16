@@ -60,6 +60,12 @@ check "3 worker: own group only, locked, home 700" '[ "$(id -nG wk1)" = wk1 ] &&
 check "4 ctl: own group only, locked" '[ "$(id -nG ctl)" = ctl ] && passwd -S ctl | grep -qE "^ctl (L|LK) "'
 check "5 linger on" '[ -e /var/lib/systemd/linger/wk1 ]'
 check "6 packages" 'command -v git >/dev/null && command -v tmux >/dev/null && command -v setfacl >/dev/null && command -v tar >/dev/null'
+# 6b EPEL lint tools (#880): EL only, same repo setup as the builder
+if command -v dnf >/dev/null; then
+check "6b shellcheck (EPEL), gpgcheck=1, countme=0" 'rpm -q ShellCheck >/dev/null && command -v shellcheck >/dev/null && grep -q "^gpgcheck=1" /etc/yum.repos.d/epel.repo && ! grep -q "^countme=1" /etc/yum.repos.d/epel.repo'
+else
+check "6b non-EL: EPEL skipped" '! command -v shellcheck >/dev/null'
+fi
 check "7 scripts: root 755, repo bytes" '[ "$(stat -c %a:%U $LX/worker-ctl)" = 755:root ] && same $LX/worker-ctl $RW/worker-ctl && same $LX/worker-launch $RW/worker-launch'
 check "7b login scripts: root 755, repo bytes" '[ "$(stat -c %a:%U $LX/login-github-with-token.sh)" = 755:root ] && same $LX/login-github-with-token.sh $SC/login-github-with-token.sh && same $LX/login-claude-with-setup-token.sh $SC/login-claude-with-setup-token.sh'
 check "8 allow-list = workers" '[ "$(cat /etc/claude-setup/workers.allow)" = wk1 ] && [ "$(stat -c %a:%U /etc/claude-setup/workers.allow)" = 644:root ]'

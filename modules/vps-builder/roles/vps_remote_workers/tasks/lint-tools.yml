@@ -1,0 +1,65 @@
+# Lint tools from EPEL, so a worker's PR passes CI's shellcheck
+# step before it is opened (#880). Same EPEL setup as the
+# builder: modules/system/packages/install-dev-tools.sh (0018).
+# EL hosts only (EPEL is RHEL-family); other distros skip.
+- name: OS family (minimal facts)
+  ansible.builtin.setup:
+    gather_subset: [min]
+  when: ansible_facts.os_family is not defined
+
+- name: EPEL and lint tools (EL only)
+  when: ansible_facts.os_family == 'RedHat'
+  block:
+    # AlmaLinux x86_64_v2 build: AlmaLinux's EPEL rebuild.
+    - name: Is this the AlmaLinux x86_64_v2 build?
+      ansible.builtin.command: rpm -q almalinux-release
+      register: vps_worker_almarel
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: EPEL release package
+      ansible.builtin.package:
+        name: "{{ 'epel-release-almalinux-altarch'
+          if 'x86_64_v2' in vps_worker_almarel.stdout
+          else 'epel-release' }}"
+        state: present
+
+    - name: Look for epel.repo (absent in a fresh dry run)
+      ansible.builtin.stat:
+        path: /etc/yum.repos.d/epel.repo
+      register: vps_worker_epel_repo
+
+    - name: EPEL repo settings
+      when: vps_worker_epel_repo.stat.exists
+      block:
+        # Pin to the minor branch: AlmaLinux sets $stream, which
+        # would select the Kitten branch (10s). $ are dnf vars.
+        - name: Pin altarch EPEL to the minor release
+          ansible.builtin.replace:
+            path: /etc/yum.repos.d/epel.repo
+            regexp: '/\$releasever\$\{stream:\+s\}/'
+            replace: '/$releasever_major.$releasever_minor/'
+          when: "'x86_64_v2' in vps_worker_almarel.stdout"
+
+        - name: No weekly usage ping (countme=0)
+          ansible.builtin.replace:
+            path: /etc/yum.repos.d/epel.repo
+            regexp: '^countme=1'
+            replace: 'countme=0'
+
+        - name: Read epel.repo
+          ansible.builtin.slurp:
+            src: /etc/yum.repos.d/epel.repo
+          register: vps_worker_epel_conf
+
+        - name: EPEL packages are signature-checked
+          ansible.builtin.assert:
+            that: vps_worker_epel_conf.content | b64decode
+              is search('(?m)^gpgcheck=1')
+            fail_msg: epel.repo has no gpgcheck=1, stopping.
+
+        - name: Lint tools from EPEL
+          ansible.builtin.package:
+            name: "{{ vps_worker_epel_packages }}"
+            state: present

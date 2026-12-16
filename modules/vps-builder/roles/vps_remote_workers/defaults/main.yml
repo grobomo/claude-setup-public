@@ -11,10 +11,13 @@ vps_worker_ctl_pubkey_file: ""
 # 955 MB server: one worker at 450M/600M (plan point 7).
 vps_worker_memory_high: 450M
 vps_worker_memory_max: 600M
-# Distro packages only (no EPEL). tar: tools/run-mutation (#624).
+# Distro packages. tar: tools/run-mutation (#624).
 # gh goes in per worker as the
 # hash-checked release binary (wiki/inventory/dependencies.md).
 vps_worker_packages: [git, tmux, acl, tar]
+# From EPEL (EL hosts only), same as the builder: CI lints
+# with shellcheck, so workers lint before a PR (#880).
+vps_worker_epel_packages: [ShellCheck]
 # Fixed paths: worker-ctl has them built in (no overrides).
 vps_worker_libexec: /usr/local/libexec/claude-setup
 vps_worker_allow_file: /etc/claude-setup/workers.allow
