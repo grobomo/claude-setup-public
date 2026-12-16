@@ -1,0 +1,20 @@
+# 0076 Shared browser image tar in /var/tmp (#693)
+
+Status: proposed 2026-12-15 (claude3, card #693; manager accepts on merge). Follows #670.
+
+## Context
+Workers load the browser image from a tar (`tools/check-comms-app-browser --setup`). The manager's home is mode 700, so a tar in `~/` is unreadable to worker accounts.
+
+## Options
+(a) Tar in the manager's home: workers cannot read it.
+(b) A shared group directory: needs root (gsu) to create and chgrp.
+(c) `/var/tmp/claude-browser-image/` (dir 755, tar 644): no sudo, readable by all.
+
+## Choice
+(c), with `claude-browser.tar.sha256` next to the tar.
+
+## Why
+- The image holds only distro and EPEL packages (0043, 0044): nothing secret, so world-readable is fine.
+- `/var/tmp` has the sticky bit: only the file's owner (the manager) can replace or delete it. Workers can read but not swap it.
+- `--setup` runs `sha256sum -c` before `podman load` and exits 2 on mismatch, so a corrupt or partial tar is not loaded.
+- Limit: /var/tmp is not cleaned at reboot, but may be by tmp cleanup policy after long disuse; re-save the image if it vanishes.

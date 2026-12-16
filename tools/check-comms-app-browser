@@ -4,22 +4,27 @@
 # on THIS worktree, before you push. Same script, same FAIL lines.
 #
 #   tools/check-comms-app-browser          # run it (about 1-3 min)
-#   tools/check-comms-app-browser --setup  # once per account
+#   tools/check-comms-app-browser --setup  # optional (#697)
 #
 # Runs in a throwaway, offline (--network=none) container of the #187
 # browser image (localhost/claude-browser), with a read-only copy of
 # your worktree incl. uncommitted files (no .git) and a read-only
 # Playwright from a pinned venv (the CI pins). Output: the FAIL lines
 # and the summary; paste the FAIL lines in the PR.
-# Exit: 0 passed, 1 a check FAILED, 2 error, 3 skipped (no image, no
-# Playwright, node cannot exec in the image (#694), or MemAvailable < CHECK_MIN_MB: say so in the PR, never
-# force it: an OOM hurts the other workers, #636).
-# --setup: pip-installs the pinned Playwright into PW_VENV (needs
+# Exit: 0 passed, 1 a check FAILED, 2 error, 3 skipped (MemAvailable
+# < CHECK_MIN_MB, setup lock held, auto-setup cannot work: no
+# readable BROWSER_TAR, pip failed; or node cannot exec in the image,
+# #694). Say so in the PR, never force it: an OOM hurts the other
+# workers, #636.
+# A normal run sets itself up when the image or the venv is missing
+# (#697; prints "setup: loaded image, installed playwright"), under a
+# flock (CHECK_LOCK, wait CHECK_LOCK_WAIT s, 600).
+# --setup: always pip-installs the pinned Playwright into PW_VENV (needs
 # network, no sudo) and, if the image is missing, `podman load`s it
 # from BROWSER_TAR (saved by the manager: podman save localhost/claude-browser).
 # Env/test hooks: PODMAN, CHECK_IMAGE, CHECK_MIN_MB (800), CHECK_MEM
 # (container cap, 700m), MEMINFO, PW_VENV (~/.cache/claude-setup/pw-venv),
-# BROWSER_TAR (~/claude-browser-image.tar), PIP_PYTHON (python3).
+# BROWSER_TAR (/var/tmp/claude-browser-image/claude-browser.tar), PIP_PYTHON (python3).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
@@ -27,34 +32,67 @@ pm=${PODMAN:-podman}
 img=${CHECK_IMAGE:-localhost/claude-browser}
 min=${CHECK_MIN_MB:-800}
 venv=${PW_VENV:-$HOME/.cache/claude-setup/pw-venv}
-tar_=${BROWSER_TAR:-$HOME/claude-browser-image.tar}
+tar_=${BROWSER_TAR:-/var/tmp/claude-browser-image/claude-browser.tar}
 req=$root/modules/comms-app/tests/playwright-req.txt
-if [ "${1:-}" = --setup ]; then
+have_pw() {
+  site=$(ls -d "$venv"/lib/python3*/site-packages 2>/dev/null | head -n 1)
+  [ -n "$site" ] && [ -d "$site/playwright" ]
+}
+# setup FORCE_PIP: load the image if missing (sha256-checked), pip-install
+# the pinned Playwright if missing or FORCE_PIP=1. Sets $did. Returns
+# 0 ok, 2 error (checksum mismatch, load failed), 3 cannot set up here
+# (no readable tar, pip failed).
+setup() {
+  did=
   if ! $pm image exists "$img" 2>/dev/null; then
-    [ -r "$tar_" ] || { echo "setup: no image and no $tar_"; exit 2; }
-    $pm load -i "$tar_" >/dev/null || { echo "setup: podman load failed"; exit 2; }
+    [ -r "$tar_" ] || { echo "setup: no image and no $tar_"; return 3; }
+    if [ -r "$tar_.sha256" ]; then  # names are relative to the tar's dir
+      (cd "$(dirname "$tar_")" && sha256sum -c --status "$(basename "$tar_").sha256") ||
+        { echo "setup: tar checksum mismatch"; return 2; }
+    fi
+    $pm load -i "$tar_" >/dev/null || { echo "setup: podman load failed"; return 2; }
+    did="loaded image"
   fi
-  ${PIP_PYTHON:-python3} -m venv "$venv" &&
-    "$venv/bin/pip" install -q --only-binary=:all: --require-hashes -r "$req" ||
-    { echo "setup: pip install failed"; exit 2; }
+  if [ "$1" = 1 ] || ! have_pw; then
+    { ${PIP_PYTHON:-python3} -m venv "$venv" &&
+      "$venv/bin/pip" install -q --only-binary=:all: --require-hashes -r "$req"; } >&2 ||
+      { echo "setup: pip install failed"; return 3; }
+    did="${did:+$did, }installed playwright"
+  fi
+  return 0
+}
+if [ "${1:-}" = --setup ]; then
+  setup 1; rc=$?
+  [ "$rc" = 0 ] || exit 2
   echo "setup ok: image $img, playwright in $venv"; exit 0
 fi
 [ $# = 0 ] || { echo "usage: $0 [--setup]"; exit 2; }
-if ! $pm image exists "$img" 2>/dev/null; then
-  echo "skipped: no image $img (run: tools/check-comms-app-browser --setup)"
-  exit 3
-fi
-site=$(ls -d "$venv"/lib/python3*/site-packages 2>/dev/null | head -n 1)
-if [ -z "$site" ] || [ ! -d "$site/playwright" ]; then
-  echo "skipped: no Playwright in $venv (run: tools/check-comms-app-browser --setup)"
-  exit 3
-fi
 mb=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' \
   "${MEMINFO:-/proc/meminfo}" 2>/dev/null)
 if [ "${mb:-0}" -lt "$min" ]; then
   echo "skipped: MemAvailable ${mb:-?} MB < $min MB (RAM admission, #636); say so in the PR"
   exit 3
 fi
+# Auto-setup (#697): a missing image or venv used to mean "skipped"
+# (exit 3), so worker fix runs pushed without the check. Now set up
+# once, under a lock so parallel runs do not both load/pip-install.
+if ! $pm image exists "$img" 2>/dev/null || ! have_pw; then
+  lock=${CHECK_LOCK:-$HOME/.cache/claude-setup/browser-setup.lock}
+  mkdir -p "$(dirname "$lock")" || exit 2
+  exec 9>"$lock" || exit 2
+  if ! flock -w "${CHECK_LOCK_WAIT:-600}" 9; then
+    echo "skipped: setup lock $lock held by another run; say so in the PR"
+    exit 3
+  fi
+  setup 0; rc=$?  # re-checks: the lock holder may have set it up
+  if [ "$rc" != 0 ]; then
+    [ "$rc" = 3 ] && echo "skipped: auto-setup cannot work here; say so in the PR"
+    exit "$rc"
+  fi
+  [ -n "$did" ] && echo "setup: $did"
+  exec 9>&-
+fi
+have_pw || { echo "skipped: no Playwright in $venv after setup"; exit 3; }
 # Preflight (#694): in some accounts the kernel refuses to exec many
 # image binaries (ENOENT "required file not found", rc 127) though the
 # files exist. Then the real run only dies with a confusing crash, so
