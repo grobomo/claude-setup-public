@@ -164,6 +164,9 @@ echo y >>"$W/dev/modules/claude/sudo-window/g.sh"; push "#77 again"; run
 chk "same root set again: no second note" '[ $(grep -c "^NOTE" $W/log) = 1 ]'
 mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; push "no number"; run
 chk "no #N subject: the old card, no note" 'grep -q "^CARD Needs gsu plan" $W/log && ! grep -q "^NOTE" $W/log'
+# squash suffix (#PR) is a PR number, not a card (#744)
+mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; push "#721 Disk: x (part of #719) (#510)"; run
+chk "squash suffix: notes 721 and 719, not 510" 'grep -q "^NOTE 721 " $W/log && grep -q "^NOTE 719 " $W/log && ! grep -q "^NOTE 510 " $W/log && ! grep -q "Covers:.*#510" $W/log'
 mk; echo y >"$W/dev/a.sh"; push "#78 user-level change"; run
 chk "#N subject but no root file: no note, no card" '! grep -q "^NOTE\|^CARD" $W/log'
 # ---- #442: live tree must be on main ----

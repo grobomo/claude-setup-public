@@ -111,9 +111,10 @@ $(echo "$root" | sed 's/^/- /')"
   title="Needs gsu plan: ${new:0:8}"
   # #703: a commit subject naming #N says whose work this is: comment
   # on that card, no twin card. The gsu plan gets "Covers: #N" and
-  # the watcher moves the card after the run.
+  # the watcher moves the card after the run. A squash merge ends
+  # the subject with the PR number " (#510)": not a card (#744).
   cards=$(echo "$root" | xargs git log --format=%s "$last..$new" -- \
-    | grep -oE '#[0-9]+' | sort -u)
+    | sed 's/ (#[0-9]*)$//' | grep -oE '#[0-9]+' | sort -u)
   if [ -n "$cards" ]; then
     nbody="$body
 Put a line 'Covers: $(echo "$cards" | tr '\n' ' ')' in the gsu plan: the card then moves after a good run."
