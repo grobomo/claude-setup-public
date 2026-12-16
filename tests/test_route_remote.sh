@@ -126,7 +126,7 @@ printf 'MemTotal: 2000000 kB\nMemAvailable: 1500000 kB\n' >"$T/meminfo"; echo "0
 
 reset() { rm -rf "$T/routes.db" "$T/log" "$T/ssh.log" "$T/remote.json" "$T"/ssh-* "$T"/refuse-* \
   "$T"/prompt-* "$T/proc"/* "$T/prs"/* "$T/out"/* "$T/state/flags.jsonl" \
-  "$T/sec.log" "$T/sec-fail" "$T/state/not-saved-seen.json"; : >"$T/log"; : >"$T/ssh.log"
+  "$T/sec-fail" "$T/state/not-saved-seen.json"; : >"$T/log"; : >"$T/ssh.log"; : >"$T/sec.log"
   : >"$T/limits.csv"; printf 'vps2 claude5 1\n' >"$T/roster"; }
 card() { printf '{"number":%s,"status":"%s","prio":3,"pin":false,"state":"OPEN","labels":["worker-ok"]}' "$1" "$2"; }
 cards() { local IFS=,; echo "[$*]" >"$T/cards.json"; }
@@ -240,7 +240,7 @@ chk "I3 stop-all, host up: stop sent, row freed, exit 0" '[ $RC = 0 ] && [[ $SSH
 # #630: stop-all saves the remote worker's work before the stop
 J=$T/state/claude-work.log
 # #779: NOT SAVED alerts queued (secretary lines)
-alerts() { cat "$T/sec.log" 2>/dev/null | grep -c "^add-local alert #5: worker claude5 stopped, work NOT SAVED"; }
+alerts() { grep -c "^add-local alert #5: worker claude5 stopped, work NOT SAVED" "$T/sec.log"; }
 reset; rm -f "$J"; cards "$(card 5 Queued)"; r; r --stop-all
 chk "M1 save sent before stop, journal has the result" '[ $RC = 0 ] && [[ $SSH == *"save claude5 5"*"stop claude5 5"* ]] && grep -q "stopped; work: saved: committed" "$J" && [ "$(alerts)" = 0 ]'
 chk "M2 journal never says remote: not saved" '! grep -q "remote: not saved" "$J"'
