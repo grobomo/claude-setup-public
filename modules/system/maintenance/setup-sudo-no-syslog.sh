@@ -1,6 +1,6 @@
 #!/bin/sh
 # setup-sudo-no-syslog.sh v1 (#753, step 5 of
-# wiki/plans/disk-under-70.md, part of #719; decision 0080)
+# wiki/plans/disk-under-70.md, part of #719; decision 0079)
 # Each sudo line is written 3 times: /var/log/sudo.log, syslog
 # (/var/log/secure) and the journal. This keeps sudo.log (the audit
 # copy, plus the I/O logs) and stops the syslog copy for the worker

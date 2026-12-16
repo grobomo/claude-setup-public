@@ -1,5 +1,5 @@
 # Disk: stop sudo's duplicate syslog copy (part of #719)
 # Installs one fixed root-owned script (pinned sha256). apply writes /etc/sudoers.d/claude-setup-no-syslog (Defaults>claude2,claude3,claude4,claude5 !syslog), checked by visudo -cf first, mode 0440. sudo.log and the I/O logs stay. Saves at most the runas-worker share of the 1.4 GB/day in /var/log/secure (all-lines figure; runas share to be measured by an admin). Undo: claude-setup-sudo-no-syslog undo. Decision: wiki/decisions/0079-sudo-no-syslog-for-workers.md
-gsu-file modules/system/maintenance/setup-sudo-no-syslog.sh /usr/local/sbin/claude-setup-sudo-no-syslog e32ee6455b7d5c613a2e57145f03047c6a85e240a1cbdcd4fdd6345ade89c33c
+gsu-file modules/system/maintenance/setup-sudo-no-syslog.sh /usr/local/sbin/claude-setup-sudo-no-syslog c739b5351996927541c19eac5374d6c1b92676db8368aa388f067b452e773466
 /usr/local/sbin/claude-setup-sudo-no-syslog apply
 /usr/local/sbin/claude-setup-sudo-no-syslog check
