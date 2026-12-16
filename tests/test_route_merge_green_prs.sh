@@ -17,7 +17,7 @@ H=0123456789abcdef0123456789abcdef01234567
 H2=fedcba9876543210fedcba9876543210fedcba98
 mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st"
 cp "$D/tools/route-merge-green-prs" "$D/tools/self-merge-pr" \
-  "$D/tools/check-protected-paths" "$T/tools/"
+  "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 # review-worker-pr must never run: the sweep reads saved reviews
 printf '#!/bin/sh\necho ran >>"%s/review.ran"\nexit 2\n' "$T" >"$T/tools/review-worker-pr"
@@ -44,6 +44,7 @@ exit 0
 EOF
 chmod +x "$T/bin/"* "$T/tools/"*
 export PATH=$T/bin:$PATH REPO=o/p REVIEW_DIR=$T/rv STATE_DIR=$T/st
+export GH_LIMIT_DIR=$T/gl
 export SECRETARY=$T/bin/secretary BOARD=$T/bin/board
 SW=$T/tools/route-merge-green-prs
 
@@ -61,6 +62,8 @@ reset() {
   review no-blocking-findings
   echo '{"comments":[],"reviews":[]}' >"$T/comments.json"
 }
+# no per-PR key in the state (blockers_at is the throttle stamp, #690)
+nopr() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));d.pop("blockers_at",0);sys.exit(1 if d else 0)' "$T/st/merge-sweep.json"; }
 go() { out=$("$SW" "$@" 2>&1); rc=$?; }
 merged() { grep -q '^pr merge' "$T/gh.log" 2>/dev/null; }
 says() { [ "$( { wc -l <"$T/say.log"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
@@ -151,12 +154,12 @@ reset; echo '[{"name":"tests","bucket":"fail"}]' >"$T/checks.json"; go
 t "red CI: no merge, one comment" '! merged && says 1'
 
 reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; SAY_RC=1 go
-t "comment fails: retried next tick" 'says 1 && [ "$(cat "$T/st/merge-sweep.json")" = "{}" ]'
+t "comment fails: retried next tick" 'says 1 && nopr'
 go; t "comment retry: posted" 'says 2'
 
 reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
 echo '[]' >"$T/list.json"; go
-t "closed PR: forgotten from state" '[ "$(cat "$T/st/merge-sweep.json")" = "{}" ]'
+t "closed PR: forgotten from state" 'nopr'
 
 reset; sed -i 's#claude3/324-x#feature/324-x#' "$T/list.json"; go
 t "non-worker branch: ignored" '[ $rc = 0 ] && ! grep -q "pr view" "$T/gh.log" && [ -z "$out" ]'
@@ -196,12 +199,22 @@ t "no review, not refused: no alert" '! grep -q "OK is a comment" "$T/say.log"'
 reset; review needs-main-review; okj "Manager: OK"; go --dry-run
 t "dry run: no alert" '! grep -q "OK is a comment" "$T/say.log" 2>/dev/null'
 
+reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; okj "Manager: OK"; go
+t "protected + OK comment: one alert" '[ "$(grep -c "OK is a comment" "$T/say.log")" = 1 ] && ! merged'
+go; t "protected + OK, same head: still one alert" '[ "$(grep -c "OK is a comment" "$T/say.log")" = 1 ]'
+
 # #690: Queued cards that wait for an open PR
 reset; echo '[{"number":653,"status":"Queued"},{"number":700,"status":"Now"}]' >"$T/cards.json"
 echo '[{"number":653,"body":"do it after #650 (PR 12)"},{"number":700,"body":"after #1 (PR 12)"},{"number":654,"body":"after #2 (PR 99)"}]' >"$T/issues.json"
 sed -i 's/"MERGEABLE"/"CONFLICTING"/' "$T/list.json"; go
 t "blockers: one alert naming PR and card" '[ "$(grep -c "PRs blocking Queued cards" "$T/say.log")" = 1 ] && grep -q "PR 12 (waits: #653)" "$T/say.log" && ! grep -q "#700" "$T/say.log"'
-go; t "blockers unchanged: no 2nd alert" '[ "$(grep -c "PRs blocking" "$T/say.log")" = 1 ]'
+go; t "blockers: 2nd run within 30 min: one issue list call" '[ "$(grep -c "^issue list" "$T/gh.log")" = 1 ]'
+python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d.pop("blockers_at");json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"
+go; t "blockers unchanged after throttle: read again, no 2nd alert" '[ "$(grep -c "^issue list" "$T/gh.log")" = 2 ] && [ "$(grep -c "PRs blocking" "$T/say.log")" = 1 ]'
+mkdir -p "$T/gl"; echo $(( $(date +%s) + 600 )) >"$T/gl/blocked-until"
+python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d.pop("blockers_at");json.dump(d,open(p,"w"))' "$T/st/merge-sweep.json"
+go; t "gh backoff active: no issue list call" '[ "$(grep -c "^issue list" "$T/gh.log")" = 2 ]'
+rm -f "$T/gl/blocked-until"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

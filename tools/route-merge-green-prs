@@ -51,6 +51,12 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+try:
+    import gh_limit  # #669: secondary-rate-limit backoff
+except ImportError:
+    gh_limit = None
+BLOCKERS_EVERY = 30 * 60  # #690: seconds between issue-list reads
 OK_PREFIX = "Manager: OK"
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
 
@@ -259,6 +265,12 @@ class Sweep:
 
     def alert_blockers(self, open_prs):
         """#690: open PRs named by a Queued card as 'after #N (PR M)'."""
+        now = time.time()
+        if now - self.seen.get("blockers_at", 0) < BLOCKERS_EVERY:
+            return
+        if gh_limit and gh_limit.blocked_for() > 0:
+            return
+        self.seen["blockers_at"] = now
         rc, out = call(self.board, "cards-json")
         try:
             queued = {c["number"] for c in json.loads(out)
@@ -328,7 +340,7 @@ class Sweep:
             self.seen.pop(n, None)
         elif rc == 1:
             why = reason(out)
-            if "needs-main-review" in why:
+            if "needs-main-review" in why or why.startswith("protected path"):
                 self.alert_ok_comment(who, n, head)
             if self.seen.get(n) == head:
                 log(f"{who}: not merged ({why}); already commented on this commit")
@@ -367,7 +379,7 @@ class Sweep:
         if not self.dry:
             self.alert_blockers({p.get("number") for p in prs})
         self.seen = {k: v for k, v in self.seen.items()
-                     if k in open_now or k == "blockers"
+                     if k in open_now or k in ("blockers", "blockers_at")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)}
         self.save()
