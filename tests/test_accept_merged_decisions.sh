@@ -22,10 +22,49 @@ printf '# 0093: c\n\nStatus: proposed (needs the user'"'"'s yes on #3)\n\nmanage
 printf '# 0094: d\n\nStatus: accepted 2026-12-10 (manager)\n' >"$T/dec/0094-d.md"
 cp -r "$T/dec" "$T/orig"
 
+# --check re-reads each hit on the remote's main (#771). Fake gh: the
+# remote copy of NAME is $T/remote/NAME; a missing one = API error.
+mkdir -p "$T/cbin" "$T/remote"
+cat >"$T/cbin/gh" <<GH
+#!/bin/bash
+echo "\$*" >>"$T/cgh.log"
+pwd >>"$T/cpwd.log"
+f="$T/remote/\$(basename "\${2%%?ref=*}")"
+[ -f "\$f" ] || { echo "HTTP 502 bad gateway" >&2; exit 1; }
+echo "{\"sha\":\"s\",\"content\":\"\$(base64 -w0 <"\$f")\"}"
+GH
+chmod +x "$T/cbin/gh"
+export GH=$T/cbin/gh
+cp "$T/dec"/0091-a.md "$T/dec"/0092-b.md "$T/remote/"
+
 # --check
 out=$("$A" --check "$T/dec"); rc=$?
 t "check: rc 1 with open records" '[ $rc = 1 ]'
 t "check: names exactly 0091 and 0092" 'grep -q "still proposed: 0091, 0092;" <<<"$out"'
+t "check: proposed on both -> --local advice" 'grep -q "run tools/accept-merged-decisions --local" <<<"$out"'
+t "check: asked the remote for each hit" 'grep -q "repos/{owner}/{repo}/contents/wiki/decisions/0091-a.md?ref=main" "$T/cgh.log"'
+# gh needs a git cwd to fill {owner}/{repo}: --check run from / must
+# still call gh inside the decisions folder
+(cd / && "$A" --check "$T/dec" >/dev/null)
+t "check: gh ran inside the folder, not the caller cwd" '[ -s "$T/cpwd.log" ] && ! grep -qvx "$(cd "$T/dec" && pwd -P)" "$T/cpwd.log"'
+# (a) accepted on the remote, tree not pulled
+printf '# 0091: a\n\nStatus: accepted 2026-12-16 (manager, on merge of PR 9); was proposed\n' >"$T/remote/0091-a.md"
+printf '# 0092: b\n\nStatus: accepted 2026-12-16 (manager, on merge of PR 9); was proposed\n' >"$T/remote/0092-b.md"
+out=$("$A" --check "$T/dec"); rc=$?
+t "check (a): remote accepted -> rc 0" '[ $rc = 0 ]'
+t "check (a): says not pulled yet" 'grep -q "^0091: accepted on {owner}/{repo} main; this tree is not pulled yet" <<<"$out"'
+t "check (a): no --local advice" '! grep -q -- "--local" <<<"$out"'
+out=$(DECISIONS_DIR=$T/dec sh "$C"); rc=$?
+t "health check (a): passes on an unpulled tree" '[ $rc = 0 ]'
+# mixed: 0091 flipped remotely, 0092 still proposed there
+cp "$T/dec/0092-b.md" "$T/remote/0092-b.md"
+out=$("$A" --check "$T/dec"); rc=$?
+t "check mixed: only 0092 is a hit" '[ $rc = 1 ] && grep -q "still proposed: 0092;" <<<"$out" && grep -q "^0091: accepted on" <<<"$out"'
+# (c) API fails
+rm -f "$T/remote/0091-a.md"
+out=$("$A" --check "$T/dec"); rc=$?
+t "check (c): API error -> rc 1, reason, hit kept" '[ $rc = 1 ] && grep -q "^0091: cannot read remote: .*502" <<<"$out" && grep -q "still proposed: 0091, 0092;" <<<"$out"'
+cp "$T/dec"/0091-a.md "$T/dec"/0092-b.md "$T/remote/"
 out=$(DECISIONS_DIR=$T/dec sh "$C"); rc=$?
 t "health check: fails on the same records" '[ $rc = 1 ] && grep -q "0091, 0092" <<<"$out"'
 out=$(DECISIONS_DIR=$T/empty-none sh "$C"); rc=$?
