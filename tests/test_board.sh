@@ -609,7 +609,24 @@ check "S4 #568 stub body without by-claude: refused" '[ $rc -ne 0 ] && [ "$(stat
 np=$($B ensure "Install TOTP helper" 2>&1)
 icomment "$np" "[claude] Needs: gsu (no question here)"
 out=$($B move "$np" "Pending approval" 2>&1); rc=$?
-check "PA1 move to Pending approval without a question: accepted" '[ $rc -eq 0 ] && [ "$out" = "#$np -> Pending approval" ] && $B list "Pending approval" | grep -q "^#$np \[Pending approval\]"'
+check "PA1 move to Pending approval without a question: accepted" '[ $rc -eq 0 ] && [ "$(head -n 1 <<<"$out")" = "#$np -> Pending approval" ] && $B list "Pending approval" | grep -q "^#$np \[Pending approval\]"'
+# #683: the move says what stages the plan. A throwaway repo with an
+# origin: steps file on origin/main, only in the work tree, or none.
+QR=$T/qrepo; git init -q --bare "$T/qorigin.git"; git init -q -b main "$QR"
+qg() { git -C "$QR" -c user.name=t -c user.email=t@x "$@"; }
+mkdir -p "$QR/wiki/queue"; printf '# x\n/bin/true\n' > "$QR/wiki/queue/$np.steps"
+qg remote add origin "$T/qorigin.git"; qg add -A; qg commit -qm s; qg push -q origin HEAD:main; qg fetch -q
+$B move "$np" Queued >/dev/null
+out=$(BOARD_QUEUE_REPO=$QR $B move "$np" "Pending approval" 2>&1); rc=$?
+check "PA1q #683 steps on main: 'queue-ask will stage it'" '[ $rc -eq 0 ] && [[ "$out" == *"#$np: wiki/queue/$np.steps is on main: queue-ask will stage it"* ]]'
+qg rm -q "wiki/queue/$np.steps"; qg commit -qm r; qg push -q origin HEAD:main; qg fetch -q
+mkdir -p "$QR/wiki/queue"; printf '# x\n/bin/true\n' > "$QR/wiki/queue/$np.steps"
+$B move "$np" Queued >/dev/null
+out=$(BOARD_QUEUE_REPO=$QR $B move "$np" "Pending approval" 2>&1)
+check "PA1r #683 steps only in the work tree: 'not on origin/main yet'" '[[ "$out" == *"is not on origin/main yet: merge its PR"* ]] && [[ "$out" != *"is on main"* ]]'
+rm "$QR/wiki/queue/$np.steps"; $B move "$np" Queued >/dev/null
+out=$(BOARD_QUEUE_REPO=$QR $B move "$np" "Pending approval" 2>&1)
+check "PA1n #683 no steps file: 'not a gsu card'" '[[ "$out" == *"no wiki/queue/$np.steps: not a gsu card"* ]]'
 check "PA1s #460 move to Pending approval: snapshot line shows it" 'grep -qx "#$np \[Pending approval\] .*" "$T/snap"'
 out=$(LINT_DAYS=0 $B lint 2>&1)
 check "PA2 lint: Pending approval card neither 'asks nothing' nor stale" '[[ "$out" != *"#$np "* ]]'

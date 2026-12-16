@@ -1,0 +1,13 @@
+# Stage the gsu plan and post ONE ask for the Pending approval
+# cards (#683). Triggered by queue-ask.timer. Installed by
+# install-continuous-work.sh.
+[Unit]
+Description=Approval queue: stage plan, post one ask
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/sh %h/claude-setup/modules/claude/continuous-work/run-queue-ask.sh
+Nice=10
+MemoryMax=300M
+TimeoutStartSec=6min

@@ -27,6 +27,9 @@ Cards waiting on a root step sit in "Pending approval". `tools/approval-queue` t
 - Another plan in `sudo-plans/`, or a plan that cannot be built (bad step, no allowlist): nothing is posted, exit 1, one stderr line. Fix it, run again.
 - Queue empty (ask withdrawn) or no gsu card in it: a stale staged plan is removed.
 
+## queue-ask runs by itself (#683)
+`queue-ask.timer` runs `modules/claude/continuous-work/run-queue-ask.sh` every 10 min (REPO from board.env): a card moved to Pending approval with `wiki/queue/N.steps` on main gets its plan staged and the ask posted within 10 minutes. No change -> no new comment. One log line per run (`~/.local/state/claude-setup/queue-ask.log`); a failure gets one secretary alert. `tools/board move N "Pending approval"` prints what will happen: "queue-ask will stage it" (steps on main), "not on origin/main yet: merge its PR" or "not a gsu card". Do not say "plan queued" before the timer posted the ask (#671).
+
 ## Why it is safe
 - The gate is YOU reading the plan on the gsu screen. Root enforces none of the queue rules (audit G2, [review](../reviews/2026-12-15-gsu-batch-audit.md)): the tool runs as Claude's user, and so does everything it checks. Read every line before you type yes.
 - What the tool does to make the plan trustworthy: steps only from `wiki/queue/N.steps` on origin/main, after `git fetch` and a check that origin/main equals `git ls-remote origin main`; `REF`/`REPO_DIR` from the environment are ignored (tests only); `plan` refuses while `sudo-plans/` holds other plans.
