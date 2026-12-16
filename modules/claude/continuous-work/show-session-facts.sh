@@ -21,7 +21,9 @@ if [ ! -t 0 ]; then
 fi
 mkdir -p "$ST"
 case "$src" in
-  startup|clear) echo 0 > "$ST/compactions" ;;
+  startup|clear) echo 0 > "$ST/compactions"
+    # #712: a task line from before this session is not today's work
+    STATE_DIR="$ST" python3 -I "$(dirname "$0")/record-claude-status.py" --session-start 2>/dev/null || : ;;
   compact) echo $(( $(cat "$ST/compactions" 2>/dev/null || echo 0) + 1 )) > "$ST/compactions" ;;
 esac
 # Any ALERT-* file (watchdog, sudo-window audit, ...): fix the cause,

@@ -19,6 +19,7 @@ bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 cat > "$T/fb" <<FB
 #!/bin/sh
 echo "\$*" >> "$T/bcalls"
+[ "\$1 \$2" = "is-open 700" ] && exit 0
 [ "\$1" = is-open ] && exit "\$(cat "$T/open" 2>/dev/null || echo 0)"
 exit 0
 FB
@@ -41,7 +42,7 @@ gate() { # tool -> exit code of the gate
 echo "== R1 writer: only a Now/Queued, open card"
 setline "#77 Old work"; snap "#77 [Now] a" "#88 [Queued] b" "#89 [Waiting on user] c"
 writer "#394 Checking the PR"   # not listed: a PR / Verify card
-[ "$(task)" = "#77 Old work" ] && [ ! -s "$T/bcalls" ] && ok "R1 not listed kept: $out" || bad "R1a $(task) $out"
+[ "$(task)" = "#77 Old work" ] && ! grep -q sync-now "$T/bcalls" && ok "R1 not listed kept: $out" || bad "R1a $(task) $out"
 writer "#89 Asking the user"
 [ "$(task)" = "#77 Old work" ] && ok "R1 Waiting kept: $out" || bad "R1b $(task) $out"
 echo 1 > "$T/open"; writer "#88 Closed one"
@@ -115,6 +116,17 @@ printf '{"time":%s,"task":"#665 Worker job"}' "$now" > "$T/st/status/w5.task"
 [ "$(CLAUDE_STATUS_NAME=w5 python3 -I "$D/record-claude-status.py" --owner 665)" = "" ] && ok "R5 own line is not foreign" || bad "R5f"
 printf '{"name":"w5","time":%s}' "$((now - 1800))" > "$T/st/status/w5.json"
 [ "$(python3 -I "$D/record-claude-status.py" --owner 665)" = "" ] && ok "R5 stale holder ignored" || bad "R5g"
+
+echo "== R6 (#712) writer: a PR under review -> #700 duty line"
+echo 1 > "$T/open"; snap "#77 [Now] a"; setline "#77 Old work"
+writer "#487 Reviewing the PR"
+[ "$(task)" = "#700 Reviewing worker PRs and replies" ] && ok "R6 PR -> duty line: $out" || bad "R6a $(task) $out"
+writer "#481 Reviewing another PR"
+[ "$(task)" = "#700 Reviewing worker PRs and replies" ] && case $out in *"kept duty"*) true ;; *) false ;; esac && ok "R6 duty kept: $out" || bad "R6b $(task) $out"
+setline "#77 Old work"; snap "#77 [Now] a" "#89 [Waiting on user] c"
+writer "#89 Asking the user"
+[ "$(task)" = "#77 Old work" ] && ok "R6 listed card not mapped" || bad "R6c $(task) $out"
+echo 0 > "$T/open"
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
