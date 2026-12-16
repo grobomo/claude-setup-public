@@ -7,7 +7,7 @@ pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
 chmod +x "$T/sec"
-export GSU_PROC=no-such-gsu-proc-$$ GSU_LOGROOT=$T/log SECRETARY=$T/sec STATE_DIR=$T/st Q=$T/q
+export GSU_PROC=no-such-gsu-proc-$$ GSU_LOGROOT=$T/log SECRETARY=$T/sec STATE_DIR=$T/st Q=$T/q REPO=o/board
 mk() {  # mk RUN LOGTEXT [done]
   mkdir -p "$T/log/$1"; printf '%b' "$2" > "$T/log/$1/run.log"
   echo "# Sudo plan: #8 round 3" > "$T/log/$1/plan.md"
@@ -16,13 +16,13 @@ mk() {  # mk RUN LOGTEXT [done]
 run() { out=$(python3 -I "$W" 2>&1); }
 
 mk 20261209-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
-run; check "W1 ok run: one note on the plan's issue (#231)" '[ "$(wc -l < "$T/q")" = 1 ] && grep -q "^#8|gsu run 2026-12-09 10:00 finished .*every step passed" "$T/q"'
+run; check "W1 ok run: one note on the plan's issue (#231)" '[ "$(wc -l < "$T/q")" = 1 ] && grep -q "^o/board#8|gsu run 2026-12-09 10:00 finished .*every step passed" "$T/q"'
 check "W1b finished ok run marked seen" 'grep -q 20261209-100000 "$T/st/gsu-watch-seen"'
 run; check "W1c next pass: no second note" '[ "$(wc -l < "$T/q")" = 1 ]'
 : > "$T/q"
 
 mk 20261209-110000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
-run; check "W2 failed gsu-check is a gate: no fail item, note says skipped" '! grep -q gsu-fail "$T/q" && grep -q "^#8|.*1 step(s) skipped, nothing failed" "$T/q"'
+run; check "W2 failed gsu-check is a gate: no fail item, note says skipped" '! grep -q gsu-fail "$T/q" && grep -q "^o/board#8|.*1 step(s) skipped, nothing failed" "$T/q"'
 : > "$T/q"
 
 mk 20261209-120000 '== step 1 (gsu-run): true\n== step 1 exit 0\n== step 2 (gsu-run): nosuch\nsh: nosuch: not found\n== step 2 exit 127\n'
@@ -84,13 +84,13 @@ out=$(UNIT_DIR=$U NO_SYSTEMCTL=1 sh "$I" undo 2>&1)
 check "I5 undo removes both units" '[ ! -e "$U/$N.service" ] && [ ! -e "$U/$N.timer" ]'
 
 # #231: a failed note is retried, and only for the issue it missed
-printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\n[ "$2" = "#9" ] && [ ! -e "$T/ok9" ] && exit 1\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
+printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\n[ "$2" = "o/board#9" ] && [ ! -e "$T/ok9" ] && exit 1\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
 : > "$T/q"; mk 20261209-210000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
 printf '# Sudo plan: a (#8)\n# Sudo plan: b (#9)\n' > "$T/log/20261209-210000/plan.md"
 export T; run; rc=$?
-check "W20 one note fails: exit 1, run not seen, the other posted" '[ $rc -eq 1 ] && ! grep -qx 20261209-210000 "$T/st/gsu-watch-seen" && grep -q "^#8|" "$T/q"'
+check "W20 one note fails: exit 1, run not seen, the other posted" '[ $rc -eq 1 ] && ! grep -qx 20261209-210000 "$T/st/gsu-watch-seen" && grep -q "^o/board#8|" "$T/q"'
 touch "$T/ok9"; run
-check "W21 retry posts only the missed issue" '[ "$(grep -c "^#8|" "$T/q")" = 1 ] && [ "$(grep -c "^#9|" "$T/q")" = 1 ] && grep -qx 20261209-210000 "$T/st/gsu-watch-seen"'
+check "W21 retry posts only the missed issue" '[ "$(grep -c "^o/board#8|" "$T/q")" = 1 ] && [ "$(grep -c "^o/board#9|" "$T/q")" = 1 ] && grep -qx 20261209-210000 "$T/st/gsu-watch-seen"'
 printf '#!/bin/sh\ncase $1 in gsu-*) echo "$*" >> "$Q.g"; exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\necho "gsu-fail queued: item 1"\n' > "$T/sec"
 
 # #138: the fake secretary hid that the real one refused
@@ -160,19 +160,19 @@ rm -rf "$T/log"; rm -f "$T/st/gsu-watch-seen" "$Q.c" "$Q.mv"; : > "$Q.c"; : > "$
 mk 20261216-100000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
 printf '# Sudo plan: hooks (#8)\nCovers: #41 #42, #8\n' > "$T/log/20261216-100000/plan.md"
 run; check "V1 ok run: each covered card moved to Queued" 'grep -qx "move 41 Queued" "$Q.mv" && grep -qx "move 42 Queued" "$Q.mv" && grep -qx "move 8 Queued" "$Q.mv" && [ "$(wc -l < "$Q.mv")" = 3 ]'
-check "V1b ok run: one note per card, title card not doubled" 'grep -q "^--no-ask|#41|.*every step passed" "$Q.c" && grep -q "^--no-ask|#42|" "$Q.c" && [ "$(grep -c "^#8|\|^--no-ask|#8|" "$Q.c")" = 1 ]'
+check "V1b ok run: one note per card, title card not doubled" 'grep -q "^--no-ask|o/board#41|.*every step passed" "$Q.c" && grep -q "^--no-ask|o/board#42|" "$Q.c" && [ "$(grep -c "^o/board#8|\|^--no-ask|o/board#8|" "$Q.c")" = 1 ]'
 : > "$Q.mv"; run
 check "V1c next pass: no second move" '[ ! -s "$Q.mv" ]'
 
 : > "$Q.c"; : > "$Q.mv"
 mk 20261216-110000 '== step 1 (gsu-run): x\n== step 1 exit 3\n' done-marker
 printf '# Sudo plan: hooks\nCovers: #41\n' > "$T/log/20261216-110000/plan.md"
-run; check "V2 failed run: comment on the card, no move" '! grep -q . "$Q.mv" && grep -q "^--no-ask|#41|.*FAILED: step 1 exit 3.*Still in Pending approval" "$Q.c"'
+run; check "V2 failed run: comment on the card, no move" '! grep -q . "$Q.mv" && grep -q "^--no-ask|o/board#41|.*FAILED: step 1 exit 3.*Still in Pending approval" "$Q.c"'
 
 : > "$Q.c"; : > "$Q.mv"
 mk 20261216-120000 '== step 1 (gsu-check): test -e x\n== step 1 exit 1\n== step 2 skipped (check was fail): y\n' done-marker
 printf '# Sudo plan: hooks\nCovers: #41\n' > "$T/log/20261216-120000/plan.md"
-run; check "V3 stopped at a check: comment, no move" '! grep -q . "$Q.mv" && grep -q "^--no-ask|#41|.*stopped at a check" "$Q.c"'
+run; check "V3 stopped at a check: comment, no move" '! grep -q . "$Q.mv" && grep -q "^--no-ask|o/board#41|.*stopped at a check" "$Q.c"'
 
 : > "$Q.c"; : > "$Q.mv"
 mk 20261216-130000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
@@ -193,6 +193,12 @@ printf '# Sudo plan: hooks\nCovers: #41\n' > "$T/log/20261216-150000/plan.md"
 out=$(python3 -I "$W" 2>&1); rc=$?
 check "V6 move fails: rc 1, run not seen (retried)" '[ $rc -eq 1 ] && ! grep -qx 20261216-150000 "$T/st/gsu-watch-seen"'
 unset BOARD_CMD
+
+# #768: no board repo known -> the note fails (retried), never a bare #N
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "$*" >> "$Q.n"\n' > "$T/sec"
+rm -f "$Q.n"; mk 20261216-160000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
+out=$(REPO= BOARD_CONFIG=$T/none python3 -I "$W" 2>&1); rc=$?
+check "N1 no board repo: no say, rc 1, not seen" '[ ! -e "$Q.n" ] && [ $rc -eq 1 ] && [[ $out == *"no board repo"* ]] && ! grep -qx 20261216-160000 "$T/st/gsu-watch-seen"'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

@@ -30,6 +30,8 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools"))
+from board_repo import full_ref  # noqa: E402  (#768)
 ROOT = os.environ.get("GSU_LOGROOT", "/var/log/claude-sudo-window")
 SEC = os.environ.get("SECRETARY", os.path.join(HERE, "../../../tools/secretary"))
 STATE = os.path.join(os.environ.get("STATE_DIR", os.path.expanduser(
@@ -137,7 +139,13 @@ def post_ok(run, d, lines, seen):
     for n in issues.split():
         if run + n in seen:
             continue
-        r = run_sec("say", n,
+        ref = full_ref(n)  # #768: OWNER/NAME#N, never a bare #N (#761)
+        if not ref:
+            print("watch-gsu-runs: post failed:", n, "no board repo (REPO=)",
+                  file=sys.stderr)
+            ok = False
+            continue
+        r = run_sec("say", ref,
                     f"gsu run {when} finished ({title}): {res}. "
                     "The audit record follows.")
         if r.returncode == 2 and REFUSED in r.stderr:
@@ -206,7 +214,13 @@ def close_covered(run, d, lines, bad, seen, issues):
         if good and n in issues.split():
             seen.add(run + "covers" + n)  # post_ok already noted it
             continue
-        r = run_sec("say", "--no-ask", n, text)
+        ref = full_ref(n)  # #768: OWNER/NAME#N, never a bare #N (#761)
+        if not ref:
+            print("watch-gsu-runs: note failed:", n, "no board repo (REPO=)",
+                  file=sys.stderr)
+            ok = False
+            continue
+        r = run_sec("say", "--no-ask", ref, text)
         if r.returncode == 2 and REFUSED in r.stderr:
             print(f"watch-gsu-runs: note skipped: {n} has an open question",
                   file=sys.stderr)

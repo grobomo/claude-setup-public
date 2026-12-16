@@ -17,7 +17,7 @@ NOW=$(date +%s)
 alarm() { printf '#!/bin/sh\n%s\n' "$1" >"$T/alarm"; chmod +x "$T/alarm"; }
 export WORKER_ALARM_CMD=$T/alarm
 # never the real secretary, even if a test turns escalation on
-export SECRETARY_CMD=$T/fakesec
+export SECRETARY_CMD=$T/fakesec REPO=o/board
 reset() {
   rm -rf "$STATE_DIR" "$TR" "$T/tr"; mkdir -p "$STATE_DIR/status" "$T/tr"
   alarm 'exit 0'
@@ -238,7 +238,7 @@ run
 chk "ON level 2: one secretary item (add-local alert)" '[ "$(items)" = 1 ] && grep -q "^add-local|alert|watchdog: worker:claude2 NO CARDS: none|" "$T/sec.log"'
 chk "ON level 2: no comment yet" '[ "$(says)" = 0 ]'
 run
-chk "ON level 3: comment on #262 as L4 watchdog" 'grep -q "^say|--no-ask|--as|L4 watchdog|#262|Office watchdog: " "$T/sec.log"'
+chk "ON level 3: comment on #262 as L4 watchdog" 'grep -q "^say|--no-ask|--as|L4 watchdog|o/board#262|Office watchdog: " "$T/sec.log"'
 chk "ON level 3: logged escalated" 'grep -q "\"event\": \"escalated\"" "$STATE_DIR/watchdog.log"'
 run; run
 chk "same key within 6 h: capped, still 1 comment, 1 item" '[ "$(says)" = 1 ] && [ "$(items)" = 1 ] && grep -q "\"why\": \"key 6h\"" "$STATE_DIR/watchdog.log"'
@@ -248,12 +248,16 @@ alarm 'exit 0'; run
 chk "clear: fixed logged, nothing sent" '[ "$(says)" = 2 ] && grep -q "\"event\": \"fixed\"" "$STATE_DIR/watchdog.log"'
 NOW=$OLDNOW
 esetup; alarm 'echo "w9 CRASHED: #77 process gone"'; run; run; run
-chk "worker key with #77: comment on the worker card" 'grep -q "^say|--no-ask|--as|L4 watchdog|#77|" "$T/sec.log"'
+chk "worker key with #77: comment on the worker card" 'grep -q "^say|--no-ask|--as|L4 watchdog|o/board#77|" "$T/sec.log"'
+# #768: no board repo known -> no say at all (never a bare #N), logged
+esetup; alarm 'echo "w9 CRASHED: #77 process gone"'
+REPO= BOARD_CONFIG=$T/none run; REPO= BOARD_CONFIG=$T/none run; REPO= BOARD_CONFIG=$T/none run
+chk "no board repo: no say, escalate_failed names it" '[ "$(says)" = 0 ] && grep -q "escalate_failed.*no board repo" "$STATE_DIR/watchdog.log"'
 # manager down: level 2 skips the item and comments at once
 esetup; unhold; run
 chk "manager down level 1: log only" '[ ! -s "$T/sec.log" ]'
 run
-chk "manager down level 2: comment, no item" '[ "$(says)" = 1 ] && [ "$(items)" = 0 ] && grep -q "#262|Office watchdog: no Claude holds" "$T/sec.log"'
+chk "manager down level 2: comment, no item" '[ "$(says)" = 1 ] && [ "$(items)" = 0 ] && grep -q "o/board#262|Office watchdog: no Claude holds" "$T/sec.log"'
 # relay down: ALERT-watchdog, never the outbox
 esetup; sdb "20 0 0"; alarm "echo '$NC'"; run; run
 chk "relay key level 2 -> ALERT-watchdog" 'grep -q "relay:unsent" "$STATE_DIR/ALERT-watchdog"'
