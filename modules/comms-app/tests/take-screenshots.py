@@ -1227,7 +1227,9 @@ def shots(page, mode):
     for n in (1, 3):
         runs = [{"name": "deploy %d" % i, "url": "https://example.test/run/%d" % i}
                 for i in range(n)]
-        page.route("**/api/approvals", lambda r, runs=runs: r.fulfill(json=runs))
+        # bind runs here: a (route, request) handler would turn a
+        # second lambda parameter into the Request object
+        page.route("**/api/approvals", (lambda rs: lambda r: r.fulfill(json=rs))(runs))
         # approve() is private to the app's IIFE: load() calls it
         page.goto(base + "/"); page.wait_for_selector("#list li"); page.wait_for_timeout(400)
         page.evaluate("scrollTo(0,document.body.scrollHeight)"); page.wait_for_timeout(300)
@@ -1250,6 +1252,7 @@ def shots(page, mode):
     if page.evaluate("document.querySelector('#approve').offsetHeight") != 0 or \
        page.evaluate("document.body.classList.contains('hasap')"):
         fail("#844 empty approve bar must take no space")
+    page.unroute("**/api/approvals")  # later scenes: the real endpoint
     page.evaluate("scrollTo(0,0)")
     seen = []
     page.once("dialog", lambda d: (seen.append(d.message), d.dismiss()))
