@@ -79,8 +79,8 @@ out=$(pk '["[claude] q\n<!-- ask: a|b|c|d|e|f -->"]')
 check "E3 6 options -> no Explain first (#420)" '[ "$out" = "question a|b|c|d|e|f 1/1" ]'
 out=$(pk '["[claude] q\n<!-- ask: reply in a comment please -->"]')
 check "E4 free-text hint -> no buttons at all (#420)" '[ "$out" = "question  1/1" ]'
-out=$(python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import ask_rules as r; print("|".join(r.bad_commands("how to test\n  rn x\n```\ngsu y\nls -l\n```\nprose")))' "$ROOT/modules/comms-app")
-check "L1 bad_commands keeps only non-gsu lines (#420, #440)" '[ "$out" = "rn x|ls -l" ]'
+out=$(python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import ask_rules as r; print("|".join(r.bad_commands("how to test\n  git x\n```\ngsu y\nls -l\n```\nprose")))' "$ROOT/modules/comms-app")
+check "L1 bad_commands keeps only non-gsu lines (#420, #440)" '[ "$out" = "git x|ls -l" ]'
 bc() { python3 -I -c 'import sys; sys.path.insert(0,sys.argv[1]); import ask_rules as r; print("|".join(r.bad_commands(sys.argv[2])))' "$ROOT/modules/comms-app" "$1"; }
 out=$(bc $'Shipped.\n```bash\ncd ~/x\ngit pull\n```')
 check "L2 any text: a shell fence is checked (#440)" '[ "$out" = "cd ~/x|git pull" ]'
@@ -92,6 +92,9 @@ out=$(bc $'Report:\n```\nAsks: 415; repeats: 207\nclaude2  busy\na -> b\n```')
 check "L5 bare fence: report/table/diagram pass (#440)" '[ -z "$out" ]'
 out=$(bc $'Run:\n```\ncd ~/x\ngit pull\n```')
 check "L6 bare fence: real commands refused (#440)" '[ "$out" = "cd ~/x|git pull" ]'
+# #784: indented step lines: only commands count
+out=$(bc $'How to test\n1. Open it\n   Expected: a chip shows\n  ls -l\n  sudo x\n  gsu y')
+check "L8 indented prose passes; ls/sudo refused (#784)" '[ "$out" = "ls -l|sudo x" ]'
 # #785: builtins count without PATH (no /usr/bin/type on CI)
 out=$(python3 -I -c 'import sys, shutil; sys.path.insert(0,sys.argv[1]); shutil.which=lambda w: None; import ask_rules as r; print("|".join(r.bad_commands("x\n```\ntype foo\n```")))' "$ROOT/modules/comms-app")
 check "L7 bare fence: type refused, PATH or not (#785)" '[ "$out" = "type foo" ]'
