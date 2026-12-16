@@ -24,7 +24,11 @@ DATE = today. -R default: the repo of the current directory.
 --local: flip FILEs in the working tree (backfill). N and DATE come from
 the commit on HEAD that added the file (squash subject "... (#N)").
 --check: list eligible records in DIR (default wiki/decisions of this
-tree). On main every record is merged, so any hit is a missed flip.
+tree). On main every record is merged, so any hit is a missed flip,
+unless this tree is not pulled yet: each hit is re-read on the
+remote's main (contents API); if it is already flipped there, it is
+reported "not pulled yet" and is no hit (#771). If the read fails the
+hit stays, with "cannot read remote: REASON". Needs GH and network.
 Exit: 0 ok (nothing to do counts), 1 check found records or a flip
 failed, 2 usage.
 Env: GH (gh), ACCEPT_DATE (YYYY-MM-DD, tests).
@@ -156,14 +160,36 @@ def local_mode(files):
     return bad
 
 
-def check_mode(folder):
+def remote_state(gh, repo, name):
+    """'proposed', 'done' (not eligible on the remote's main), or
+    ('error', reason)."""
+    rc, out = run(gh, "api", f"repos/{repo}/contents/wiki/decisions/{name}?ref=main")
+    try:
+        if rc:
+            raise ValueError(out.strip()[:120] or f"rc {rc}")
+        text = base64.b64decode(json.loads(out)["content"]).decode("utf-8")
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        return ("error", str(e) or "unreadable answer")
+    return "proposed" if eligible(text) else "done"
+
+
+def check_mode(folder, repo="{owner}/{repo}"):
+    gh = os.environ.get("GH") or "gh"
     hits = []
     for path in sorted(glob.glob(os.path.join(folder, "[0-9]*.md"))):
         try:
-            if eligible(open(path, encoding="utf-8").read()):
-                hits.append(os.path.basename(path)[:4])
+            if not eligible(open(path, encoding="utf-8").read()):
+                continue
         except OSError:
-            pass
+            continue
+        name = os.path.basename(path)
+        state = remote_state(gh, repo, name)
+        if state == "done":
+            print(f"{name[:4]}: accepted on {repo} main; this tree is not pulled yet")
+            continue
+        if state != "proposed":
+            print(f"{name[:4]}: cannot read remote: {state[1]}")
+        hits.append(name[:4])
     if hits:
         print(f"merged decision(s) still proposed: {', '.join(hits)}; run"
               f" tools/accept-merged-decisions --local on them (#765)")
