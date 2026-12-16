@@ -180,6 +180,28 @@ FRESH_S = 900
 LEAD_NUM = re.compile(r"^#(\d+)")
 
 
+def ended_routes(base):
+    """#778: {NAME: (card, time)} from STATE_DIR/ended/NAME.json, which
+    `route-act release` writes when the router ends a route. Only the
+    manager's own dir, so no write into a worker's files is needed."""
+    out = {}
+    d = os.path.join(os.path.dirname(base), "ended")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return out
+    for n in names:
+        if not n.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(d, n), encoding="utf-8") as f:
+                j = json.load(f)
+            out[n[:-5][:20]] = (int(j["card"]), float(j["time"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
 def now_numbers(now=None):
     """#219: [(number, name)] from fresh task lines, all dirs."""
     base = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser(
@@ -212,8 +234,13 @@ def now_numbers(now=None):
                 continue
             if kt and (name not in task or ktime > task[name][0]):
                 task[name] = (ktime, kt)
+    ended = ended_routes(base)
     for name in order:
         m = LEAD_NUM.match(task.get(name, (0, ""))[1])
+        # #778: a line written before its route ended is dead
+        e = ended.get(name)
+        if m and e and e[0] == int(m.group(1)) and task[name][0] <= e[1]:
+            continue
         if m and now - step[name] <= FRESH_S and (
                 int(m.group(1)), name) not in out:
             out.append((int(m.group(1)), name))

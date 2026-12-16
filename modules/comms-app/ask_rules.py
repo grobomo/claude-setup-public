@@ -126,7 +126,8 @@ USER_COMMANDS = ("gsu",)
 # ```text / ```diff / ```json ... hold output or diagrams to read
 # (CommonMark info string: https://spec.commonmark.org/0.31.2/#info-string).
 SHELL_INFO = ("sh", "bash", "shell", "console", "zsh")
-BUILTINS = ("cd", "export", "source", "sudo", ".")
+# "type": RHEL has /usr/bin/type, Ubuntu not (#785)
+BUILTINS = ("cd", "export", "source", "sudo", ".", "type")
 
 
 def _is_command(word):

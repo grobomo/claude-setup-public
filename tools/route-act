@@ -12,6 +12,7 @@
 #   agent N WORKER    set the Agent field (the tick repairs it, #357)
 #   status N WORKER   refresh WORKER's status line for card N
 #   release N WORKER  remove WORKER's status line if it is N's
+#                     and mark N ended for WORKER (#778)
 #   unlabel N         remove the worker-ok label
 #   reviewpost PR FILE [router, #432] post an auto-review FILE with
 #                     verdict "changes" on PR (PUBLIC_REPO) as a
@@ -144,6 +145,15 @@ case $act in
     status "$n" "$3" ;;
   release)
     [ $# -eq 3 ] || usage; worker "$3"
+    # #778: record that the route ended; --now ignores that worker's
+    # task line for N if it is older (the worker's own file is not ours)
+    E=$(dirname "$S")/ended
+    (umask 077; mkdir -p "$E") && python3 -I -c '
+import json, sys, time
+p = sys.argv[1]
+json.dump({"card": int(sys.argv[2]), "time": time.time()}, open(p + ".tmp", "w"))
+import os; os.replace(p + ".tmp", p)
+' "$E/$3.json" "$n" || echo "route-act: ended mark not written" >&2
     T=$S/$3.task
     if [ -f "$T" ] && python3 -I -c '
 import json, sys

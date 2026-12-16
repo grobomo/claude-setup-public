@@ -136,6 +136,27 @@ nw2() { CLAUDE_STATUS_DIRS="$X:$Y" python3 -I "$H" --now | tr '\n' ,; }
 js c9 "$((now - 2000))" > "$Y/c9.json"
 [ "$(nw2)" = "219 c2," ] && ok || bad "now split stale: $(nw2)"
 
+# #778: an ended route (STATE_DIR/ended/NAME.json) kills that
+# worker's older task line for that card only
+RA=$(cd "$(dirname "$H")/../../.." && pwd)/tools/route-act
+mkdir -p "$T/ended"
+printf '{"time":%s,"task":"#219 Fix"}' "$((now - 60))" > "$X/c2.task"
+js c2 "$now" > "$X/c2.json"; rm -f "$X/c9.json" "$Y/c9.json"
+[ "$(nw | tr '\n' ,)" = "219 c2," ] && ok || bad "778 before: $(nw | tr '\n' ,)"
+printf '{"card":219,"time":%s}' "$now" > "$T/ended/c2.json"
+[ "$(nw | tr '\n' ,)" = "" ] && ok || bad "778 ended hides: $(nw | tr '\n' ,)"
+printf '{"card":5,"time":%s}' "$now" > "$T/ended/c2.json"
+[ "$(nw | tr '\n' ,)" = "219 c2," ] && ok || bad "778 other card: $(nw | tr '\n' ,)"
+printf '{"card":219,"time":%s}' "$((now - 120))" > "$T/ended/c2.json"
+[ "$(nw | tr '\n' ,)" = "219 c2," ] && ok || bad "778 newer line wins: $(nw | tr '\n' ,)"
+# route-act release writes the mark (the worker's file stays)
+rm -f "$T/ended/c2.json"; : > "$BL"
+"$RA" release 219 c2 && ok || bad "778 release rc"
+[ "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["card"])' "$T/ended/c2.json")" = 219 ] && ok || bad "778 mark card"
+[ -f "$X/c2.task" ] && ok || bad "778 worker file touched"
+[ "$(nw | tr '\n' ,)" = "" ] && ok || bad "778 after release: $(nw | tr '\n' ,)"
+rm -rf "$T/ended"
+
 # #712: stale lines at session start / stale resume
 DUTY="#700 Reviewing worker PRs and replies"
 ago() { python3 -c 'import sys,time;print(int(time.time())-int(sys.argv[1]))' "$1"; }
