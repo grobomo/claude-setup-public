@@ -115,7 +115,16 @@ $(echo "$root" | sed 's/^/- /')"
   # the subject with the PR number " (#510)": not a card (#744).
   cards=$(echo "$root" | xargs git log --format=%s "$last..$new" -- \
     | sed 's/ (#[0-9]*)$//' | grep -oE '#[0-9]+' | sort -u)
-  if [ -n "$cards" ]; then
+  # #767: a card whose wiki/queue/N.steps came in this merge has its
+  # plan (the approval queue covers it): no note for that card.
+  named=$cards; cards=
+  for c in $named; do
+    git cat-file -e "$new:wiki/queue/${c#\#}.steps" 2>/dev/null \
+      || cards="$cards$c"$'\n'
+  done
+  cards=${cards%$'\n'}
+  if [ -n "$named" ] && [ -z "$cards" ]; then :  # all skipped: still carded
+  elif [ -n "$cards" ]; then
     nbody="$body
 Put a line 'Covers: $(echo "$cards" | tr '\n' ' ')' in the gsu plan: the card then moves after a good run."
     ok=0
