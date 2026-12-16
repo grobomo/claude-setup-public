@@ -5,7 +5,9 @@ can check (#107, #239, wiki/plans/claude-oversight.md layer 2).
   tools/grade-worker-pr N             # PR N on the public repo
   tools/grade-worker-pr --diff F --body F --files F   # offline (tests)
 
-Checks: tests touched, mutation test reported, ASCII-only added
+Checks: stat and counts (#886: the body's diff stat lists every PR
+file; a "passed N" claim is not below the test file's added check
+calls), tests touched, mutation test reported, ASCII-only added
 lines, 38-column code blocks in added Markdown, lesson or decision
 record touched, a source cited, diff size. Prints one score line,
 then one line per failed check, then a "needs main review" line if
@@ -61,6 +63,45 @@ def gh(*a):
     return r.stdout
 
 
+STAT_ROW = re.compile(r"^[ \t]*(\S+)[ \t]+\|[ \t]+\d+", re.M)
+STAT_SUM = re.compile(r"\b(\d+) files? changed")
+CLAIM = re.compile(r"(?:passed|pass|checks?)\D{0,3}(\d+)\b|\b(\d+)[ \t]+(?:passed|PASS|checks?)\b", re.I)
+
+
+def stat_problem(body, files):
+    """#886: '' if the body has no stat or lists every file."""
+    rows = [r.removeprefix(".../") for r in STAT_ROW.findall(body)]
+    summ = STAT_SUM.search(body)
+    if rows:
+        miss = [f for f in files if not any(f.endswith(r) for r in rows)]
+        if miss:
+            return "stat misses " + ", ".join(miss[:5])
+    elif summ and int(summ.group(1)) != len(files):
+        return f"stat says {summ.group(1)} files, PR has {len(files)}"
+    return ""
+
+
+def count_problem(diff, body):
+    """#886: '' unless a "passed N" claim is below the file's added check calls."""
+    found, cur = {}, ""
+    for ln in diff.splitlines():
+        if ln.startswith("+++ "):
+            cur = ln[6:] if ln.startswith("+++ b/") else ""
+        elif ln.startswith("+") and re.match(r"\+[ \t]*check[ \t]", ln):
+            found[cur] = found.get(cur, 0) + 1
+    found = {f: n for f, n in found.items() if "test" in f}
+    for line in body.splitlines():
+        named = [f for f in found if os.path.basename(f) in line]
+        tgt = named[0] if named else (next(iter(found)) if len(found) == 1 else None)
+        if not tgt:
+            continue
+        for m in CLAIM.finditer(line):
+            n = int(m.group(1) or m.group(2))
+            if n < found[tgt]:
+                return f"{os.path.basename(tgt)}: body claims {n}, found {found[tgt]} check calls"
+    return ""
+
+
 def grade(diff, body, files):
     added, fence, wide, nonascii = 0, False, [], []
     removed, cur = 0, ""
@@ -88,7 +129,10 @@ def grade(diff, body, files):
             nonascii.append(f"{cur}: {text[:40]}")
         if md and fence and len(text) > 38:
             wide.append(f"{cur}: {len(text)} cols")
+    sp, cp = stat_problem(body, files), count_problem(diff, body)
     checks = [
+        ("stat", not sp, sp),
+        ("counts", not cp, cp),
         ("tests", any("test" in f for f in files), "no test file changed"),
         ("mutation", bool(re.search(r"mutation|mutant|break\w* .{0,20}on purpose", body, re.I)),
          "PR body reports no mutation test"),

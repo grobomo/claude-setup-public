@@ -1,7 +1,7 @@
 #!/bin/sh
 # shellcheck disable=SC2015  # ok() never fails
 # Tests for tools/grade-worker-pr (#239). Offline: fixtures for the
-# diff, PR body and file list. A good PR must score 7/7; each broken
+# diff, PR body and file list. A good PR must score 9/9; each broken
 # rule must lower the score and name the rule.
 D=$(cd "$(dirname "$0")/.." && pwd)
 G=${1:-$D/tools/grade-worker-pr}
@@ -33,9 +33,9 @@ EOF
 }
 run() { out=$(python3 "$G" --diff "$T/diff" --body "$T/body" --files "$T/files"); rc=$?; }
 good; run
-[ $rc = 0 ] && echo "$out" | grep -q '^grade 7/7' && ok "good PR -> 7/7" || no "good ($rc: $out)"
+[ $rc = 0 ] && echo "$out" | grep -q '^grade 9/9' && ok "good PR -> 9/9" || no "good ($rc: $out)"
 good; sed -i 's/^+y$/+caf\xc3\xa9/' "$T/diff"; run
-[ $rc = 1 ] && echo "$out" | grep -q '^grade 6/7' && echo "$out" | grep -q 'ascii FAIL' && ok "non-ASCII -> lower" || no "ascii ($rc: $out)"
+[ $rc = 1 ] && echo "$out" | grep -q '^grade 8/9' && echo "$out" | grep -q 'ascii FAIL' && ok "non-ASCII -> lower" || no "ascii ($rc: $out)"
 good; sed -i "s/^+echo short$/+$(printf 'x%.0s' $(seq 39))/" "$T/diff"; run
 echo "$out" | grep -q 'width FAIL' && ok "39-col code line -> width FAIL" || no "width ($out)"
 good; sed -i 's/^+y$/+'"$(printf 'x%.0s' $(seq 60))"'/' "$T/diff"; run
@@ -72,6 +72,30 @@ good; printf 'Mutation: broke it.\n# Title\nSee # and #x and a#1 here.\n' > "$T/
 echo "$out" | grep -q 'source FAIL' && ok "# alone / heading -> source FAIL" || no "heading ($out)"
 good; printf 'Mutation: broke it.\n' > "$T/body"; echo '+# see #45' >> "$T/diff"; run
 echo "$out" | grep -q 'source ok' && ok "#45 in the diff -> source ok" || no "diff ref ($out)"
+# #886: stat and counts. Fixture: tests/test_x.sh gets 3 check calls.
+bodystat() { printf 'Mutation: broke it. See #886.\n wiki/lessons.md | 5 +++\n tests/test_x.sh | 2 +-\n' > "$T/body"; }
+cdiff() { good; printf '+check a\n+  check b\n+check c\n' >> "$T/diff"; }
+cdiff; bodystat; echo "3 passed" >> "$T/body"; run
+echo "$out" | grep -q '^grade 9/9' && ok "full stat + 3 passed -> 9/9" || no "clean ($out)"
+cdiff; bodystat; sed -i '/lessons.md |/d' "$T/body"; run
+echo "$out" | grep -q 'stat: stat misses wiki/lessons.md' && ok "stat row missing a file -> stat FAIL" || no "stat ($out)"
+cdiff; bodystat; sed -i '/ | /d' "$T/body"; echo "3 files changed" > "$T/b2"; cat "$T/b2" >> "$T/body"; run
+echo "$out" | grep -q 'stat FAIL' && ok "'3 files changed' vs 2 files -> stat FAIL" || no "stat sum ($out)"
+cdiff; bodystat; sed -i 's#wiki/lessons.md#.../lessons.md#' "$T/body"; run
+echo "$out" | grep -q 'stat ok' && ok "git-abbreviated path ok" || no "abbrev ($out)"
+cdiff; bodystat; echo "test_x.sh: 2 passed" >> "$T/body"; run
+echo "$out" | grep -q 'counts: test_x.sh: body claims 2, found 3' && ok "claim 2 < 3 checks -> counts FAIL" || no "counts ($out)"
+cdiff; bodystat; echo "4 checks pass" >> "$T/body"; run
+echo "$out" | grep -q 'counts ok' && ok "claim above found -> counts ok" || no "counts high ($out)"
+good; bodystat; echo "1 passed" >> "$T/body"; run
+echo "$out" | grep -q 'counts ok' && ok "no check helper -> counts skipped" || no "skip ($out)"
+# mutants: each check disabled must break its test
+M="$T/mut"; sed 's/^        ("stat", not sp, sp),$/        ("stat", True, sp),/' "$G" > "$M"
+cdiff; bodystat; sed -i '/lessons.md |/d' "$T/body"
+out=$(python3 "$M" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "$out" | grep -q 'stat FAIL' && no "stat mutant survived" || ok "mutant: stat disabled -> caught"
+M2="$T/mut2"; sed 's/^        ("counts", not cp, cp),$/        ("counts", True, cp),/' "$G" > "$M2"
+cdiff; bodystat; echo "2 passed" >> "$T/body"
+out=$(python3 "$M2" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "$out" | grep -q 'counts FAIL' && no "counts mutant survived" || ok "mutant: counts disabled -> caught"
 python3 "$G" --bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad arg -> 2" || no "bad arg ($rc)"
 REPO='' HOME=$T python3 "$G" 7 >/dev/null 2>&1; rc=$?
