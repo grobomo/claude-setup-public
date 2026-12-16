@@ -84,6 +84,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import worker_card  # noqa: E402  shared deny check (#264, 0048)
 import card_images  # noqa: E402  #627: screenshots
+import plan_files  # noqa: E402  #877: paths in a Plan
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
@@ -516,6 +517,18 @@ def hint_only(n):
     return 0
 
 
+def files_only(n):
+    """#877: print the repo paths named in card n's Plan comment, one per
+    line (nothing if no Plan or no path). The router compares them with
+    the cards in Now; it writes no file."""
+    issue = json.loads(gh("issue", "view", n, "-R", config("REPO"), "--json", "comments"))
+    owner = os.environ.get("ROUTE_OWNER") or gh("api", "user", "--jq", ".login").strip()
+    plan = newest(issue.get("comments", []), owner, PLAN)
+    for p in plan_files.plan_files(plan or ""):
+        print(p)
+    return 0
+
+
 def launch(worker, key, text, held_ids=""):
     """Write the prompt and start the worker; print "PID STARTTIME".
     key: the card number, or "split-N" (#556). Files: ROUTE_OUT/KEY.*"""
@@ -560,6 +573,8 @@ def main(a):
     fix = None
     if len(a) == 2 and a[0] == "--hint" and re.fullmatch(r"[0-9]+", a[1]):
         return hint_only(a[1])
+    if len(a) == 2 and a[0] == "--files" and re.fullmatch(r"[0-9]+", a[1]):
+        return files_only(a[1])
     split = len(a) == 4 and a[1] == "--split" and a[2].isdigit() and a[3].isdigit() \
         and 1 <= int(a[3]) <= 10
     if split:

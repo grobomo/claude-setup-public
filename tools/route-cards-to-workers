@@ -1197,6 +1197,9 @@ class Router:
     def __init__(self, dry):
         self.dry = dry
         self.exam_now = ""  # #756: worker whose exam started in this tick
+        self.files = {}  # #877: card -> paths in its Plan, per run
+        self.overlaps = {}  # #877: card -> blocking Now card (0: none)
+        self.now_cards = []  # #877: numbers of cards in Now
         self.hints = {}  # #408: card -> sensitive word ("" none), per run
         self.c, _ = db()
         ro = roster(warn=True)
@@ -2439,7 +2442,34 @@ class Router:
     def may(self, w, x, p0):
         """#382: may worker w start card x (during P0 only P0 cards; #555:
         no release)? #408: a hinted card only goes to a worker with an exam pass."""
-        return (not p0 or p0_card(x, p0)) and self.fits(w, x)
+        return (not p0 or p0_card(x, p0)) and self.fits(w, x) and not self.file_overlap(x)
+
+    def plan_files(self, n):
+        """#877: repo paths in card n's Plan comment, once per run. A failed
+        lookup means no paths (never holds a card)."""
+        if n not in self.files:
+            try:
+                r = subprocess.run(shlex.split(env("ROUTE_FILES_CMD", os.path.join(HERE, "route-start") + " --files"))
+                                   + [str(n)], capture_output=True, text=True, timeout=90)
+                self.files[n] = r.stdout.split() if r.returncode == 0 else []
+            except (OSError, subprocess.SubprocessError):
+                self.files[n] = []
+        return self.files[n]
+
+    def file_overlap(self, x):
+        """#877: number of a card in Now whose Plan names a file that card
+        x's Plan names too (two workers in one file), else 0. No paths on
+        either side: no hold, so a card never starves. Logged once per run."""
+        n = x["number"]
+        if n not in self.overlaps:
+            self.overlaps[n] = 0
+            mine = self.plan_files(n) if self.now_cards else []
+            for m in self.now_cards if mine else []:
+                if m != n and set(mine) & set(self.plan_files(m)):
+                    self.overlaps[n] = m
+                    print(f"#{n} held: file overlap with #{m}")
+                    break
+        return self.overlaps[n]
 
     def fits(self, w, x):
         """#408 (plan workers-do-all-work 6b, decision 0052): False when
@@ -2509,6 +2539,8 @@ class Router:
             if not p0 or (card in by and p0_card(by[card], p0)):  # #555: P0 PRs only
                 waiting[w] = waiting.get(w, 0) + 1
         taken = {n for (n,) in self.c.execute("SELECT card FROM routes")}
+        self.now_cards = sorted(x["number"] for x in cards if x.get("status") == "Now"
+                                and x.get("state") == "OPEN")
         pool = [x for x in cards if x.get("status") == "Queued" and x.get("state") == "OPEN"
                 and for_workers(x) and BLOCKED not in x.get("labels", [])
                 and x["number"] not in taken | self.freed]
@@ -2580,6 +2612,8 @@ class Router:
                 x = next(x for x in pool if self.may(w, x, p0))
                 pool.remove(x)
                 if self.start(w, x, now):
+                    self.now_cards.append(x["number"])  # #877: now in progress
+                    self.overlaps.clear()
                     v["state"] = "busy"
                     break
                 if x["number"] not in self.adopted:  # an adopted PR is no failure

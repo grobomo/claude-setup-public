@@ -122,6 +122,14 @@ echo "hint $*" >>"$RT/log"
 cat "$RT/hint-$2" 2>/dev/null; exit 0
 XEOF
 chmod +x "$T/bin/hint"; export ROUTE_HINT_CMD="$T/bin/hint --hint"
+# #877 fake: paths in card N's Plan = lines of $RT/files-N ("fail": exit 1)
+cat >"$T/bin/files" <<'XEOF'
+#!/bin/bash
+echo "files $*" >>"$RT/log"
+[ "$(cat "$RT/files-$2" 2>/dev/null)" = fail ] && exit 1
+cat "$RT/files-$2" 2>/dev/null; exit 0
+XEOF
+chmod +x "$T/bin/files"; export ROUTE_FILES_CMD="$T/bin/files --files"
 export ROUTE_FLAGS=$T/state/flags.jsonl
 mkdir -p "$T/out"
 # host load/memory (#373): healthy fakes, so the real host never matters
@@ -130,7 +138,7 @@ host() { printf 'MemTotal: 2000000 kB\nMemAvailable: %s kB\n' "$1" >"$T/meminfo"
   echo "$2 1.00 1.00 1/200 999" >"$T/loadavg"; }
 host 1000000 0.50
 
-reset() { rm -f "$T/unblock.log" "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-*
+reset() { rm -f "$T/unblock.log" "$STATE_DIR/P0" "$STATE_DIR/P0-stale" "$T"/actfail-* "$T"/prsfail-* "$T/state/flags.jsonl" "$T/routes.db" "$T/log" "$T/start-fails" "$T/save-fails" "$T/state/claude-work.log" "$T"/fail-* "$T/review.rc" "$T/review.verdict" "$T"/hint-* "$T"/files-*
   rm -rf "$T/proc"/* "$T/prs"/* "$T/out"/*; : >"$T/log"; : >"$T/limits.csv"; }
 card() { # N STATUS PRIO LABELS(comma) [STATE]
   printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s]}' \
@@ -1511,6 +1519,24 @@ chk "EX9 fail row 7 h old: exam retried" '[[ $LOG == *"exam claude5"* ]]'
 reset; ex; exrow s claude6 yes; cards "$(card 5 Queued 3 "$W")"; exr --dry-run
 chk "EX10 dry run shows the exam, starts nothing" '[[ $OUT == *"claude5: no exam pass; exam 231-aborted-run would start"* ]] && [[ $LOG != *"exam claude"* ]]'
 rm -f "$T/sec.log"; ROUTE_EXAM_AUTO=off
+
+# #877: hold a Queued card whose plan files overlap a card in Now
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Now 1 "$W")"
+printf 'tools/route-start\nwiki/a.md\n' >"$T/files-5"; printf 'tools/route-start\n' >"$T/files-6"; r
+chk "O1 overlap with a Now card: held, logged, no start" '[[ $OUT == *"#5 held: file overlap with #6"* ]] && [[ $LOG != *"start claude2 5"* ]]'
+printf 'tools/other\n' >"$T/files-5"; rm -f "$T/routes.db"; : >"$T/log"; r
+chk "O2 different files: starts" '[[ $LOG == *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Now 1 "$W")"; printf 'tools/x\n' >"$T/files-6"; r
+chk "O3 no paths in the candidate plan: no hold (never starve)" '[[ $LOG == *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Now 1 "$W")"; printf 'tools/x\n' >"$T/files-5"; r
+chk "O4 no paths in the Now plan: no hold" '[[ $LOG == *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Now 1 "$W")"; echo tools/x >"$T/files-5"; echo tools/x >"$T/files-6"; echo fail >"$T/files-6"; r
+chk "O5 lookup fails: no hold" '[[ $LOG == *"start claude2 5"* ]]'
+reset; cards "$(card 5 Queued 1 "$W")"; echo tools/x >"$T/files-5"; r
+chk "O6 no Now card: no lookup, no hold" '[[ $LOG == *"start claude2 5"* ]] && [[ $LOG != *"files --files"* ]]'
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 1 "$W")" "$(card 7 Now 1 "$W")"; echo tools/x >"$T/files-5"; echo tools/x >"$T/files-6"; echo tools/y >"$T/files-7"
+ROUTE_WORKERS="claude2 claude3" r
+chk "O7 two overlapping Queued cards, two idle workers: only one starts" '[ "$(grep -c "^start" "$T/log")" = 1 ]'
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
