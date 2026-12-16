@@ -33,6 +33,8 @@ weblog.west-wind.com
 93.184.216.34
 8.8.8.8
 169.254.169.254
+# pasta --map-host-loopback address used by snap-live-app (#653); link-local, fixed
+169.254.1.2
 100.64.0.1
 224.0.1.1
 # URL with user:pass@ the guard must refuse (fake host)

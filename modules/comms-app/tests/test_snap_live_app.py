@@ -125,6 +125,68 @@ rx = re.compile(m.group(1)) if m else re.compile("$^")
 check("T4b2 all four now_why texts pass the check's regex", all(made) and all(rx.match(t) for t in made))
 check("T4b3 other text fails the regex", not rx.match("claude4: thinking") and not rx.match("claude4: PR x waiting for review"))
 
+# 6. container mode (#653): podman stubbed with PODMAN
+import subprocess
+check("T6a loopback URL -> host-loopback address",
+      snap.container_url("http://127.0.0.1:8080/x") == "http://169.254.1.2:8080/x"
+      and snap.container_url("http://localhost/") == "http://169.254.1.2/"
+      and snap.container_url("http://[::1]:9/") == "http://169.254.1.2:9/")
+check("T6b other hosts stay", snap.container_url("http://203.0.113.5:80/") == "http://203.0.113.5:80/")
+
+
+def stub_podman(d, exists_rc=0, run_rc=0, result='RESULT {"fits-390": ["x"]}'):
+    """Logs args to d/pm.log; `image exists` exits exists_rc; `run`
+    writes the PNG into the dir mounted at /out and prints result."""
+    p = os.path.join(d, "podman")
+    with open(p, "w") as f:
+        f.write("""#!/bin/sh
+echo "$*" >> "%(d)s/pm.log"
+[ "$1 $2" = "image exists" ] && exit %(e)s
+out=""; prev=""; last=""
+for a in "$@"; do
+  case "$prev" in -v) case "$a" in *:/out:*) out=${a%%%%:/out:*};; esac;; esac
+  prev=$a; last=$a
+done
+[ %(r)s = 0 ] && [ -n "$out" ] && printf png > "$out/$(basename "$last")"
+echo '%(res)s'
+exit %(r)s
+""" % {"d": d, "e": exists_rc, "r": run_rc, "res": result})
+    os.chmod(p, stat.S_IRWXU)
+    return p
+
+
+def run_tool(d, pm, venv, *extra):
+    env = dict(os.environ, PODMAN=pm, PW_VENV=venv, STATE_DIR=os.path.join(d, "st"))
+    env.pop("SNAP_LOCAL", None)
+    return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "snap-live-app"),
+                           "--force", "--no-cards", "--url", "http://127.0.0.1:8080/", *extra],
+                          capture_output=True, text=True, env=env)
+
+
+with tempfile.TemporaryDirectory() as d:
+    venv = os.path.join(d, "venv")
+    os.makedirs(os.path.join(venv, "lib", "python3.12", "site-packages", "playwright"))
+    r = run_tool(d, stub_podman(d, exists_rc=1), venv)
+    check("T6c no image: exit 3, says skipped, no run", r.returncode == 3
+          and "skipped: no image" in r.stdout and " run " not in open(os.path.join(d, "pm.log")).read())
+    r = run_tool(d, stub_podman(d), os.path.join(d, "novenv"))
+    check("T6d no venv: exit 3, says skipped", r.returncode == 3 and "skipped: no Playwright" in r.stdout)
+    open(os.path.join(d, "pm.log"), "w").close()
+    r = run_tool(d, stub_podman(d), venv)
+    log = open(os.path.join(d, "pm.log")).read()
+    check("T6e container run: PNG saved, failed check reported, exit 1 (--no-cards)",
+          r.returncode == 1 and "FAIL fits-390" in r.stdout and
+          len([f for f in os.listdir(os.path.join(d, "st")) if f.startswith("snap-")]) == 1)
+    check("T6f run flags: pasta host loopback, no caps, venv ro, URL mapped",
+          "--network=pasta:--map-host-loopback,169.254.1.2" in log and "--cap-drop=all" in log
+          and "--security-opt=no-new-privileges" in log and "/pw:ro" in log
+          and "http://169.254.1.2:8080/" in log and "--rm" in log)
+    check("T6g host loopback URL not passed raw", "http://127.0.0.1:8080/" not in log)
+    r = run_tool(d, stub_podman(d, run_rc=1), venv)
+    check("T6h container failure: error, not a silent pass", r.returncode != 0 and r.returncode != 3)
+    r = run_tool(d, stub_podman(d, result="RESULT {}"), venv)
+    check("T6i no failed checks: exit 0", r.returncode == 0 and "0 check(s) failed" in r.stdout)
+
 # 5. browser: fake page with one unboxed worker block
 CSS = """<style>
 [data-w=claude]{background:#eee;border:1px solid #66a}[data-w=claude2]{background:#fee;border:1px solid #a66}
