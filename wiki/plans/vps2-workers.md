@@ -1,4 +1,4 @@
-# Plan: workers on VPS2 (#319) -- now ONE worker (RAM, item 7; 2nd needs 2 GB, #828)
+# Plan: workers on VPS2 (#319) -- two workers (claude5, claude6) as a crash-recovery test, decision 0088 (#831)
 
 Status: live (claude5) after #620 (2026-12-15). Open follow-ups: #623 (exam for remote workers, `tools/run-worker-exam`), #624 (tar on VPS2, role queued), #626 (status JSON for remote workers), #630 (save work on stop, remote WIP). Draft 2026-12-13 CST, revised after a fresh-subagent review (13 findings, all folded in below). User ask (#319): "Can we try two workers" (VPS2), plus "stop all" must stop them too, and the office watchdog (#332) must check them.
 
