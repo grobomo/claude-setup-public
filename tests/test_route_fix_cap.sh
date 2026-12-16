@@ -94,6 +94,14 @@ chk "C9e same ask again: no second run" '[[ $LOG != *start* ]]'
 setup "$W,\"p0-of-9\"" 2; printf '{"card":9,"when":%s}' "$NOW" >"$P0"; pr "ci: tests"; r
 chk "C10 P0 red CI at cap -> no run (only conflicts bypass)" '[[ $LOG != *start* ]]'
 rm -f "$P0"
+# #706: red CI at cap + newer changes review -> ONE run
+setup "$W" 2; pr "ci: tests" "$NOW"; r
+chk "R1 red CI at cap + newer review -> run" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "3:0 rb=" ]]'
+rm -rf "$T/proc"/*; : >"$T/log"; r
+chk "R2 next tick: no second run" '[[ $LOG != *start* ]]'
+# red CI at cap + new head + changes review (#374 clause)
+setup "$W" 2; sql "update fixes set head='h0', last=$((NOW + 5))"; pr "ci: tests" "$((NOW - 9000))"; r
+chk "R3 red CI, new head, changes -> one run" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "3:0 rb=" ]]'
 
 # 6 (#676): a fix run killed by the usage limit is not counted
 lim() { # MSG: the fix run ends; its last message is MSG
