@@ -642,8 +642,11 @@ def shots(page, mode):
     # is purple and titled "Manager". Token values per mode.
     def w2(r):
         d = r.fetch().json()
-        r.fulfill(json=[dict(i, status="Now" if i["n"] == 4 else i["status"],
-                             w="claude2" if i["n"] == 4 else "")
+        # #621: the manager block needs a Now card too, else it is red
+        # ("no Now card"); card 2 is the manager's here, so its block
+        # sits in #nowl above the card, not in #cstat
+        r.fulfill(json=[dict(i, status="Now" if i["n"] in (4, 2) else i["status"],
+                             w={4: "claude2", 2: "claude"}.get(i["n"], ""))
                         for i in d])
     def st2(r):
         r.fulfill(json={"lines": [], "stop": {"on": False, "since": "",
@@ -657,7 +660,7 @@ def shots(page, mode):
     page.wait_for_selector(".cb[data-w=claude2]")
     page.wait_for_timeout(1500)  # reload "drop" ends, all rows in place
     g = page.evaluate("""['#nowl li[data-w=claude2]',
-      '.cb[data-w=claude2]','#cstat .cb[data-w=claude]',
+      '.cb[data-w=claude2]','.cb[data-w=claude]',
       '#list li:not([data-w])'].map(q=>{var e=document.querySelector(q),
       c=getComputedStyle(e);return [c.backgroundColor,c.boxShadow,
       e.textContent.slice(0,12)]})""")
@@ -677,9 +680,11 @@ def shots(page, mode):
     snap("4f-worker-colors")
     # #376: status lines hide while the search has text (spaces
     # only = empty, like the filter) and come back when cleared.
+    # #621: every block sits on its Now card in #nowl here, so #cstat is
+    # empty (not visible); check the manager block wherever it sits.
     c = []
     for q in ("   ", "zebra", ""):
-        page.fill("#sq", q); c.append(page.is_visible("#cstat"))
+        page.fill("#sq", q); c.append(page.is_visible(".cb[data-w=claude]"))
     if c != [True, False, True]:
         fail("#376 status lines on search spaces/text/clear: %r" % c)
     page.unroute("**/api/list*", w2); page.unroute("**/api/status*", st2)
