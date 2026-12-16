@@ -1,0 +1,29 @@
+# Run the comms-app browser check before you push (#670)
+
+CI runs `modules/comms-app/tests/take-screenshots.sh` (Playwright, ~2700 lines of checks) on every comms-app change. A worker has no Chrome, so fixes used to be blind: push, wait 7-20 min, read the FAIL line, push again, and the 2 fix runs (MAX_FIXES) were gone (PR 396, 411, 448, 2026-12-15).
+
+## Rule for workers
+
+Touching anything under `modules/comms-app/`? Before every push run:
+
+```
+tools/check-comms-app-browser
+```
+
+Paste its FAIL lines (or "passed") in the PR body under "## Browser check". Exit 3 = skipped (not enough RAM, or not set up): write the skip line in the PR; do not force it, and never lower `CHECK_MIN_MB`. Exit 1 = a check FAILED: fix it and run again. It takes 1-3 minutes.
+
+## What it does
+
+- Copies your worktree (uncommitted files too, no `.git`) read-only into a throwaway container of the #187 browser image ([0043](../decisions/0043-browser-packages.md), [0044](../decisions/0044-browser-container-built.md)): `--network=none`, 700 MB cap, all capabilities dropped. Same flags as the app-pages shots ([0067](../decisions/0067-app-pages-browser-and-target.md)).
+- Starts the image's headless Chromium and runs the same `take-screenshots.sh` and `take-screenshots.py` as CI. The script connects over the DevTools port when `PW_CDP_URL` is set (`run-in-browser-image.sh` sets it); otherwise it launches Chrome like CI.
+- RAM admission ([#636](../plans/more-workers.md)): skips with a message when `MemAvailable` is under 800 MB.
+- Playwright comes from a venv outside the container, mounted read-only (the image has no Playwright). Pins: `modules/comms-app/tests/playwright-req.txt`, same hashes as CI.
+
+## One-time setup per account
+
+The manager saves the image once: `podman save -o ~/claude-browser-image.tar localhost/claude-browser` (same digest for every worker) and makes the tar readable. Then each worker account runs `tools/check-comms-app-browser --setup` (loads the image from `BROWSER_TAR`, pip-installs the pinned Playwright into `~/.cache/claude-setup/pw-venv`; needs network, no sudo).
+
+## Known limits
+
+- Chromium here is `headless_shell` from EPEL, not Google Chrome as in CI; a rare difference is possible. If CI and this disagree, trust CI and tell the manager.
+- Not run end to end on a real worker account by the author (no podman there): see the PR.

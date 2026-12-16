@@ -2642,7 +2642,11 @@ def p0_mode(browser):
     ctx.close()
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(channel="chrome")
+    # #670: PW_CDP_URL = a Chromium already running (the #187 browser
+    # image, tools/check-comms-app-browser); CI launches Chrome itself.
+    browser = (p.chromium.connect_over_cdp(os.environ["PW_CDP_URL"])
+               if os.environ.get("PW_CDP_URL")
+               else p.chromium.launch(channel="chrome"))
     for mode in ("light", "dark"):
         ctx = browser.new_context(viewport={"width": 390, "height": 844},
                                   color_scheme=mode, locale="en-US",

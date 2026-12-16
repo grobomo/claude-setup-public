@@ -1,0 +1,85 @@
+#!/bin/sh
+# check-comms-app-browser [--setup] (#670): run the comms-app browser
+# check of CI (modules/comms-app/tests/take-screenshots.sh, Playwright)
+# on THIS worktree, before you push. Same script, same FAIL lines.
+#
+#   tools/check-comms-app-browser          # run it (about 1-3 min)
+#   tools/check-comms-app-browser --setup  # once per account
+#
+# Runs in a throwaway, offline (--network=none) container of the #187
+# browser image (localhost/claude-browser), with a read-only copy of
+# your worktree incl. uncommitted files (no .git) and a read-only
+# Playwright from a pinned venv (the CI pins). Output: the FAIL lines
+# and the summary; paste the FAIL lines in the PR.
+# Exit: 0 passed, 1 a check FAILED, 2 error, 3 skipped (no image, no
+# Playwright, or MemAvailable < CHECK_MIN_MB: say so in the PR, never
+# force it: an OOM hurts the other workers, #636).
+# --setup: pip-installs the pinned Playwright into PW_VENV (needs
+# network, no sudo) and, if the image is missing, `podman load`s it
+# from BROWSER_TAR (saved by the manager: podman save localhost/claude-browser).
+# Env/test hooks: PODMAN, CHECK_IMAGE, CHECK_MIN_MB (800), CHECK_MEM
+# (container cap, 700m), MEMINFO, PW_VENV (~/.cache/claude-setup/pw-venv),
+# BROWSER_TAR (~/claude-browser-image.tar), PIP_PYTHON (python3).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/.." && pwd)
+pm=${PODMAN:-podman}
+img=${CHECK_IMAGE:-localhost/claude-browser}
+min=${CHECK_MIN_MB:-800}
+venv=${PW_VENV:-$HOME/.cache/claude-setup/pw-venv}
+tar_=${BROWSER_TAR:-$HOME/claude-browser-image.tar}
+req=$root/modules/comms-app/tests/playwright-req.txt
+if [ "${1:-}" = --setup ]; then
+  if ! $pm image exists "$img" 2>/dev/null; then
+    [ -r "$tar_" ] || { echo "setup: no image and no $tar_"; exit 2; }
+    $pm load -i "$tar_" >/dev/null || { echo "setup: podman load failed"; exit 2; }
+  fi
+  ${PIP_PYTHON:-python3} -m venv "$venv" &&
+    "$venv/bin/pip" install -q --only-binary=:all: --require-hashes -r "$req" ||
+    { echo "setup: pip install failed"; exit 2; }
+  echo "setup ok: image $img, playwright in $venv"; exit 0
+fi
+[ $# = 0 ] || { echo "usage: $0 [--setup]"; exit 2; }
+if ! $pm image exists "$img" 2>/dev/null; then
+  echo "skipped: no image $img (run: tools/check-comms-app-browser --setup)"
+  exit 3
+fi
+site=$(ls -d "$venv"/lib/python3*/site-packages 2>/dev/null | head -n 1)
+if [ -z "$site" ] || [ ! -d "$site/playwright" ]; then
+  echo "skipped: no Playwright in $venv (run: tools/check-comms-app-browser --setup)"
+  exit 3
+fi
+mb=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' \
+  "${MEMINFO:-/proc/meminfo}" 2>/dev/null)
+if [ "${mb:-0}" -lt "$min" ]; then
+  echo "skipped: MemAvailable ${mb:-?} MB < $min MB (RAM admission, #636); say so in the PR"
+  exit 3
+fi
+w=$(mktemp -d) || exit 2
+trap 'rm -rf "$w"' EXIT INT TERM
+mkdir "$w/src" "$w/out"
+# cp, not tar: worker accounts have no tar. No .git.
+for f in $(cd "$root" && ls -A); do
+  [ "$f" = .git ] && continue
+  cp -a "$root/$f" "$w/src/" || { echo "worktree copy failed"; exit 2; }
+done
+$pm run --rm --network=none --memory="${CHECK_MEM:-700m}" --shm-size=256m \
+  --cap-drop=all --cap-add=SYS_CHROOT \
+  --security-opt=no-new-privileges --userns=keep-id \
+  -v "$w/src":/src:ro,Z -v "$w/out":/out:Z -v "$site":/pw:ro,Z \
+  -e HOME=/tmp -e PW_SITE=/pw \
+  -e SHOTS_CMD="sh /src/modules/comms-app/tests/run-in-browser-image.sh" \
+  "$img" bash /src/modules/comms-app/tests/take-screenshots.sh /out \
+  > "$w/log" 2>&1
+rc=$?
+grep -E '^(FAIL|screenshot|[0-9]+ (screenshots|failed))' "$w/log"
+if [ "$rc" = 0 ]; then echo "comms-app browser check: passed"; exit 0; fi
+grep -q '^FAIL' "$w/log" || { echo "--- log tail:"; tail -n 15 "$w/log"; }
+echo "comms-app browser check: FAILED (rc $rc)"
+# Exit 1 only for a real check failure: the check exits 1, prints a
+# FAIL line or a non-zero "N failed check(s)" count, and no crash
+# marker (Traceback, driver exception) is in the log. Anything else
+# (driver/infra crash, rc 126/127, "0 failed") is an error: exit 2.
+if [ "$rc" = 1 ] && ! grep -qE '^(Traceback|Exception:)|error while loading shared' "$w/log" &&
+  grep -qE '^(FAIL |[1-9][0-9]* failed check)' "$w/log"; then exit 1; fi
+exit 2
