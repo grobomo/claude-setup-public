@@ -338,6 +338,7 @@ How-to
 - [Swap the live tree for a git clone](howto/swap-live-tree-to-git-clone.md) -- tools/swap-live-tree: clone, test, pause timers, swap, rollback (#288)
 - [Run a mutation check safely](howto/run-mutation-checks.md) -- tools/run-mutation: mutate a temp copy, never the real tree (#519)
 - [Run the comms-app browser check before you push](howto/check-comms-app-in-browser.md) -- tools/check-comms-app-browser: CI's Playwright check in the offline browser image (#670)
+- [Pin the browser image tar for workers](howto/browser-tar-env.md) -- root-owned /etc pin file + gsu plan so the check may load the shared tar (#715)
 - [Deploy main to the live tree](howto/deploy-main-timer.md) -- tools/deploy-main: pull, health check, roll back (#289)
 - [Draw a sketch, one shape at a time](howto/draw-a-sketch.md) -- tools/sketch-draw: add a shape, redraw all, look, repeat (#350)
 - [The three repos: where things live](howto/three-repos.md) -- read first: setup public, setup private, comms

@@ -1,0 +1,25 @@
+#!/bin/bash
+# write-browser-tar-env: print the pin file that
+# tools/check-comms-app-browser reads (#715):
+#   BROWSER_TAR_OWNER=<owner of dir and tar>
+#   BROWSER_TAR_SHA256=<sha256 of the tar>
+# Owner is read from the tar itself, so no name is in the repo.
+#
+#   tools/write-browser-tar-env [TAR] > FILE
+#
+# Root installs FILE as /etc/claude-setup/browser-tar.env
+# (root:root 644) via a gsu plan: wiki/howto/browser-tar-env.md.
+# Refuses (exit 1): no tar, tar or dir group/world-writable,
+# owners that differ.
+set -eu
+tar_=${1:-/var/tmp/claude-browser-image/claude-browser.tar}
+[ -f "$tar_" ] || { echo "no tar: $tar_" >&2; exit 1; }
+for f in "$(dirname "$tar_")" "$tar_"; do
+  m=$(stat -c %a "$f")
+  [ $(( 0$m & 022 )) = 0 ] || { echo "$f is group/world-writable" >&2; exit 1; }
+done
+own=$(stat -c %U "$tar_")
+[ "$own" = "$(stat -c %U "$(dirname "$tar_")")" ] ||
+  { echo "dir and tar have different owners" >&2; exit 1; }
+printf 'BROWSER_TAR_OWNER=%s\nBROWSER_TAR_SHA256=%s\n' "$own" \
+  "$(sha256sum "$tar_" | cut -d' ' -f1)"
