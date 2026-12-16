@@ -2084,8 +2084,12 @@ def idle_worker(browser):
 def now_count(browser):
     """#643: 5 workers, each with a fresh status block attached above
     its Now card: the header reads "Now (5)", not 10. The reload
-    "drop" leaves class "drop" on the blocks ("cb drop"), so a later
-    filter() (here: a search typed and cleared) must still skip them."""
+    "drop" can leave class "drop" on the blocks ("cb drop"), so a later
+    filter() (here: a search typed and cleared) must still skip them.
+    The class only sticks when no animationend fires (#133 cleanup).
+    Reduced motion (animation:none) makes that certain, and the
+    refresh tap runs drop() after attach() put the blocks in #nowl;
+    a timed wait on the normal animation missed it in CI."""
     ws = ["claude", "claude2", "claude3", "claude4", "claude5"]
     def lst(r):
         # the base fake board has only 3 open cards (#1 #2 #4), so
@@ -2102,7 +2106,8 @@ def now_count(browser):
             "step": "Writing tests", "idle": ""}
             for k, w in enumerate(ws)]})
     ctx = browser.new_context(viewport={"width": 390, "height": 844},
-                              device_scale_factor=2)
+                              device_scale_factor=2,
+                              reduced_motion="reduce")
     ctx.add_init_script("localStorage.setItem('seen2','1')")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"#643: {e}"))
@@ -2110,7 +2115,9 @@ def now_count(browser):
         page.route("**/api/list*", lst); page.route("**/api/status*", sts)
         page.goto(base + "/")
         page.wait_for_selector("#nowl .cb[data-w=claude5]")  # attach()
-        page.wait_for_timeout(1500)  # drop animation ends
+        page.evaluate("document.getElementById('refresh').click()")
+        page.wait_for_selector("#nowl .cb.drop")  # drop() on blocks
+        page.wait_for_timeout(1000)  # list fetch answers, 2nd drop()
         page.fill("#sq", "x"); page.fill("#sq", "")  # re-run filter()
         h = page.evaluate("""[document.querySelector('#nowl .grp')
           .textContent, document.querySelectorAll('#nowl>li:not(.grp)'
