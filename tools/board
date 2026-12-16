@@ -224,7 +224,11 @@ ASK = "<!-- ask:"  # marker in a question comment (the app shows buttons)
 
 
 def open_question(repo, number):
-    """True if Claude's newest word on #number asks the user something:
+    return open_ask_body(repo, number) is not None
+
+
+def open_ask_body(repo, number):
+    """The body carrying the open ask, or None. Claude's newest word on #number asks the user something:
     its latest reply still in the secretary outbox, else the issue's last
     comment, is Claude's and carries the ask marker (#8, 2026-12-08: a card
     must not sit in 'Waiting on user' when nothing is asked)."""
@@ -237,7 +241,7 @@ def open_question(repo, number):
                         " AND (repo=? OR repo IS NULL) ORDER BY id DESC LIMIT 1",
                         (int(number), repo)).fetchone()
         if row:
-            return ASK in row[0]
+            return row[0] if ASK in row[0] else None
     except sqlite3.Error:
         pass  # no queue: GitHub alone decides
     lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments",
@@ -248,13 +252,13 @@ def open_question(repo, number):
     for line in reversed(lines):
         body = json.loads(line)
         if not ours(body):
-            return False
+            return None
         if ASK in body:
-            return True
+            return body
     # No user comment at all: an issue Claude opened as a question
     # (reflection cards, #271-273) carries the marker in its body.
     body = gh("api", f"repos/{repo}/issues/{number}", "--jq", ".body")
-    return ASK in body
+    return body if ASK in body else None
 
 
 def user_spoke_last(repo, number):
@@ -832,8 +836,26 @@ def qa_note(number, path):
         die(f"#{number} is not in QA watch")
     sec = os.environ.get("SECRETARY") or os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "secretary")
-    r = subprocess.run([sec, "say", f"#{number}", "-F", path],
-                       capture_output=True, text=True)
+    # #688: the secretary refuses a comment that would hide an open ask
+    # (its buttons). Keep the marker: append the ask's own marker line to
+    # a copy of the note, never to the user's file.
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    body = open_ask_body(conf()["REPO"], number)
+    m = re.search(r"<!-- ask:.*?-->", body or "")
+    tmp = None
+    if m and ASK not in text:
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
+                                          encoding="utf-8")
+        tmp.write(text.rstrip("\n") + "\n" + m.group(0) + "\n")
+        tmp.close()
+        path = tmp.name
+    try:
+        r = subprocess.run([sec, "say", f"#{number}", "-F", path],
+                           capture_output=True, text=True)
+    finally:
+        if tmp:
+            os.remove(tmp.name)
     if r.returncode:
         die(f"#{number}: secretary say refused the note: "
             f"{(r.stderr or r.stdout).strip()}", 2)
