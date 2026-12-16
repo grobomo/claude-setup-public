@@ -18,12 +18,15 @@ claude/continuous-work/queue-ask
 claude/daily-reflection/daily-reflection claude/office-watchdog/office-watchdog
 monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
 monitoring/heartbeat/send-heartbeat
+monitoring/disk-monitor/check-disk-usage
 monitoring/token-inventory/check-token-inventory
 comms-app/snap-live-app"
 OK="backup/config-snapshot/save-personal-configs
 claude/install/claude-code-verify claude/usage/claude-usage-report
 comms-app/comms-app comms-app/render-private-wiki
 monitoring/heartbeat/check-manager-session
+monitoring/disk-monitor/clean-claude-scratch
+monitoring/disk-monitor/prune-podman-images
 monitoring/leak-scan/scan-all-repos-for-leaks
 monitoring/repo-fingerprints/check-repo-fingerprints
 monitoring/security-digest/post-security-digest

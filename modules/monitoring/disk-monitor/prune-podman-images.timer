@@ -1,0 +1,10 @@
+[Unit]
+Description=Prune dangling podman images weekly (claude-setup #720)
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
