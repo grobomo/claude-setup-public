@@ -2236,21 +2236,20 @@ def network_drop(browser):
     "Load failed"). No unhandledrejection, no client-error POST, the
     cached rows stay, the retry hint shows, and the next refresh
     loads the list again."""
-    posts, lists = [], []
+    posts, lists, stats = [], [], []
     ctx = browser.new_context(viewport={"width": 390, "height": 844},
                               reduced_motion="reduce")
     ctx.add_init_script("localStorage.setItem('seen2','1');"
-                        "window.__ur=0;window.__rt=0;addEventListener("
-                        "'unhandledrejection',function(){window.__ur++});"
-                        "new MutationObserver(function(){if(document."
-                        "querySelector('#cstat .retry'))window.__rt=1})"
-                        ".observe(document,{subtree:true,childList:true})")
+                        "window.__ur=0;addEventListener("
+                        "'unhandledrejection',function(){window.__ur++})")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"#679: {e}"))
     page.on("request", lambda r: posts.append(r.url)
             if r.method == "POST" and "api/client-error" in r.url else None)
     page.on("response", lambda r: lists.append(r.status)
             if "api/list" in r.url else None)
+    page.on("response", lambda r: stats.append(r.status)
+            if "api/status" in r.url else None)
     try:
         page.goto(base + "/"); page.wait_for_selector("#list li")
         n = page.locator("#list li").count()
@@ -2265,13 +2264,21 @@ def network_drop(browser):
             page.wait_for_timeout(100)
         if not hit:
             fail("#679 the list request was never aborted")
-        # the hint can be wiped by a good status answer within ms
-        # (load() also calls cstat()), so an observer records it
+        # load() also calls cstat(); a good api/status answer
+        # redraws #cstat. The hint must survive that: wait for a
+        # status answer that came after the drop, then look.
+        sb = len(stats)
         for _ in range(50):
-            if page.evaluate("window.__rt"):
+            if len(stats) > sb:
                 break
             page.wait_for_timeout(100)
-        if not page.evaluate("window.__rt"):
+        if len(stats) <= sb:
+            fail("#679 no api/status answer after the drop")
+        page.wait_for_timeout(300)  # let the redraw run
+        try:
+            page.wait_for_selector("#cstat .retry", state="visible",
+                                   timeout=3000)
+        except Exception:
             fail("#679 no retry hint after the dropped list fetch")
         page.wait_for_timeout(500)  # let a client-error POST happen
         if page.evaluate("window.__ur"):

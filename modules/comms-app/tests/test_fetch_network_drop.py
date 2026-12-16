@@ -44,6 +44,9 @@ check("load() checks r.ok (HTTP error is reported)", 'if(!r.ok)throw new Error("
 j = src.index("function cstat()")
 cs = src[j:src.index("function cfold", j)]
 check("cstat failure uses the same cretry hint", cs.count("cretry()})}") == 1)
+check("netfail sets LRF (list load failed)", "LRF=1" in body)
+check("cstat redraw puts the hint back while LRF is set", "attach();if(LRF)chint();" in cs)
+check("a good list load clears LRF and the hint", "if(LRF){LRF=0;" in ld)
 check("retry hint has one timer", src.count("CRT=setTimeout") == 1)
 # (a returned promise is caught by its caller: gsupost -> deck.js)
 # every fetch on the home page script has a catch before the next fetch

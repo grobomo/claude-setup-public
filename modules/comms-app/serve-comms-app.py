@@ -3500,11 +3500,15 @@ var CSK="";function cstat(){fetch("api/status").then(function(r){if(!r.ok)throw 
  var one=(d.stop&&d.stop.one||{})[b.name];
  if(one){r(nm+": stopped since "+one.since+(one.state&&one.state!="stopped"?" -- "+one.state+(one.detail?": "+one.detail:""):""));if(T)c.lastChild.insertBefore(rowstop(b.name,one),c.lastChild.firstChild)}
  else if(b.idle){r(nm+(b.standby?": P0 standby, idle since ":": idle since ")+b.idle);if(T){c.lastChild.appendChild(wakeb(b.name));if(!d.stop.on)c.lastChild.insertBefore(rowstop(b.name),c.lastChild.firstChild)}if(b.waits){var wl=el("a","wl","; #"+b.waits+" waits for review");wl.href="#";wl.onclick=function(e){e.preventDefault();e.stopPropagation();var x=document.querySelector('#nowl li[data-n="'+b.waits+'"]');if(x)x.scrollIntoView({block:"center"})};c.lastChild.appendChild(wl)}}else{if(b.at)nm+=" ("+b.at+")";if(b.task){r(nm+": "+b.task);r(b.step)}else r(nm+": "+b.step);if(T&&!d.stop.on)c.firstChild.insertBefore(rowstop(b.name),c.firstChild.firstChild)}if(!one&&!b.idle)c.dataset.on="1";S.appendChild(c)});
- if(P.length){var pc=el("div","cb pend");pc.appendChild(el("div","cr","Pending ("+P.length+"):"));P.forEach(function(x){pc.appendChild(el("div","cr","- "+x))});S.appendChild(pc)}attach();
+ if(P.length){var pc=el("div","cb pend");pc.appendChild(el("div","cr","Pending ("+P.length+"):"));P.forEach(function(x){pc.appendChild(el("div","cr","- "+x))});S.appendChild(pc)}attach();if(LRF)chint();
  if(S.querySelector(".cb")){S.setAttribute("role","button");S.tabIndex=0;S.setAttribute("aria-expanded",S.classList.contains("open"))}else{S.removeAttribute("role");S.removeAttribute("tabindex");S.removeAttribute("aria-expanded")}}).catch(function(){
  cretry()})}
 // #621: keep what is drawn, say so, try again in 5 s (one timer)
-function cretry(){var S=$("cstat");CSK="";if(!S.querySelector(".retry")){var rc=el("div","cb retry");rc.appendChild(el("div","cr","status: retrying"));S.appendChild(rc)}
+// #679: LRF = the list load failed on the network. cstat() redraws #cstat
+// after every good status answer; it puts the hint back while LRF is set,
+// and load() clears LRF when the list arrives.
+var LRF=0;function chint(){var S=$("cstat");if(!S.querySelector(".retry")){var rc=el("div","cb retry");rc.appendChild(el("div","cr","status: retrying"));S.appendChild(rc)}}
+function cretry(){CSK="";chint();
  if(!CRT)CRT=setTimeout(function(){CRT=0;cstat()},5000)}
 // #679: fetch() rejects with a TypeError only when the network fails
 // (Safari: "Load failed"). Swallow that, keep what is drawn, show the
@@ -3512,7 +3516,7 @@ function cretry(){var S=$("cstat");CSK="";if(!S.querySelector(".retry")){var rc=
 // error, bad JSON) is rethrown so client-errors still sees it. The
 // catch sits right after the fetch, so a TypeError thrown later by
 // show() or drop() (a code bug) is not swallowed.
-function netfail(e){if(!(e instanceof TypeError))throw e;cretry()}
+function netfail(e){if(!(e instanceof TypeError))throw e;LRF=1;cretry()}
 function cfold(){var S=$("cstat");if(!document.querySelector(".cb"))return;$("nowl").classList.toggle("open",S.classList.toggle("open"));S.setAttribute("aria-expanded",S.classList.contains("open"))}
 $("nowl").addEventListener("click",function(e){if(e.target.closest&&e.target.closest(".cb"))cfold()});
 $("cstat").onclick=cfold;$("cstat").onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();cfold()}}
@@ -3533,7 +3537,7 @@ function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "
 // as live()), then drop(t) again: rows carry on mid-fall and lines
 // filled in since (usage, status) join the fall.
 function load(fresh){usage();approve();var c=localStorage.getItem("list"),t=performance.now();if(c&&(!fresh||!$("list").children.length))show(JSON.parse(c));if(fresh)drop(t);
- fetch(lq(fresh)).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);return r.json()}).catch(netfail).then(function(d){if(!d)return;var j=JSON.stringify(d);
+ fetch(lq(fresh)).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);return r.json()}).catch(netfail).then(function(d){if(!d)return;if(LRF){LRF=0;var h=$("cstat").querySelector(".retry");if(h)h.remove()}var j=JSON.stringify(d);
  localStorage.setItem("list",j);if(!fresh||j!=c)show(d);if(fresh)drop(t)})}
 // #133: fresh list drops in from above, bottom card first.
 // Only what is on screen falls; rows off screen stay put. v2: the
