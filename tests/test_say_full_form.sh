@@ -33,7 +33,7 @@ t "AQ1 approval-queue note says o/board#7" 'grep -q "say --no-ask o/board#7 hell
 rm -f "$SAYLOG"
 
 # approval-queue: no board repo known -> refuse, never a bare #N
-out=$(REPO= python3 -I - "$D/tools/approval-queue" <<'P' 2>&1
+out=$(REPO='' python3 -I - "$D/tools/approval-queue" <<'P' 2>&1
 import importlib.machinery, importlib.util, sys
 l = importlib.machinery.SourceFileLoader("aq", sys.argv[1])
 m = importlib.util.module_from_spec(importlib.util.spec_from_loader("aq", l))

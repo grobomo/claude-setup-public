@@ -251,7 +251,7 @@ esetup; alarm 'echo "w9 CRASHED: #77 process gone"'; run; run; run
 chk "worker key with #77: comment on the worker card" 'grep -q "^say|--no-ask|--as|L4 watchdog|o/board#77|" "$T/sec.log"'
 # #768: no board repo known -> no say at all (never a bare #N), logged
 esetup; alarm 'echo "w9 CRASHED: #77 process gone"'
-REPO= BOARD_CONFIG=$T/none run; REPO= BOARD_CONFIG=$T/none run; REPO= BOARD_CONFIG=$T/none run
+REPO='' BOARD_CONFIG=$T/none run; REPO='' BOARD_CONFIG=$T/none run; REPO='' BOARD_CONFIG=$T/none run
 chk "no board repo: no say, escalate_failed names it" '[ "$(says)" = 0 ] && grep -q "escalate_failed.*no board repo" "$STATE_DIR/watchdog.log"'
 # manager down: level 2 skips the item and comments at once
 esetup; unhold; run
