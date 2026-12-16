@@ -11,6 +11,7 @@ mkdir -p "$T/venv/lib/python3.12/site-packages/playwright"
 cat > "$T/podman" <<SH
 #!/bin/sh
 case "\$1" in
+rm) echo "\$*" >> "$T/rm.log" ;;
 image) [ ! -e "$T/noimage" ] ;;
 load) rm -f "$T/noimage"; echo loaded > "$T/loaded" ;;
 run) case "\$*" in *"node --version") [ -e "$T/nonode" ] && exit 127; echo v22; exit 0 ;; esac
@@ -18,6 +19,7 @@ run) case "\$*" in *"node --version") [ -e "$T/nonode" ] && exit 127; echo v22; 
   for a in "\$@"; do case "\$a" in *:/src:*) s=\${a%%:/src:*}; ls -A "\$s" > "$T/src.ls"
     [ -e "\$s/WIP.txt" ] && echo wip > "$T/wip" ;; esac; done
   case \$(cat "$T/mode" 2>/dev/null) in
+  hang) echo \$\$ > "$T/hang.pid"; exec sleep 30 ;;
   fail) echo "FAIL #574 fixture timed out"; echo "2 screenshots, 0 page errors"
         echo "1 failed check(s)"; echo "  #574 fixture timed out"; exit 1 ;;
   crash) echo "boom: no chrome"; exit 126 ;;
@@ -60,6 +62,19 @@ ok "1d playwright mounted read-only" "$(grep -x '.*/site-packages:/pw:ro,Z' "$T/
 ok "1e same script as CI" "$(grep -x /src/modules/comms-app/tests/take-screenshots.sh "$T/args")"
 ok "1f copy has uncommitted file" "$([ -e "$T/wip" ] && echo y)"
 ok "1g copy has no .git" "$(grep -qx .git "$T/src.ls" || echo y)"
+# 1h-1k (#863): bounded and named; a killed caller removes it
+ok "1h run has --timeout 300" "$(grep -x -A1 -- --timeout "$T/args" | grep -x 300)"
+ok "1i run has a --name" "$(grep -x -A1 -- --name "$T/args" | grep -x 'claude-browser-check-.*')"
+ok "1j finished run: rm -f also called" "$(grep -q '^rm -f claude-browser-check-' "$T/rm.log" && echo y)"
+echo hang > "$T/mode"; rm -f "$T/rm.log" "$T/hang.pid"
+CHECK_TIMEOUT=77 "$S" >/dev/null 2>&1 & sp=$!
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$T/hang.pid" ] && break; sleep 0.2; done
+ok "1k CHECK_TIMEOUT passed" "$(grep -x 77 "$T/args")"
+kill -TERM "$sp"; wait "$sp" 2>/dev/null; rc=$?
+ok "1l killed caller exits 143" "$([ "$rc" = 143 ] && echo y)"
+nm=$(grep -x 'claude-browser-check-.*' "$T/args")
+ok "1m killed caller: rm -f NAME called" "$(grep -qx "rm -f $nm" "$T/rm.log" && echo y)"
+kill "$(cat "$T/hang.pid")" 2>/dev/null
 echo fail > "$T/mode"
 t "2 FAIL line shown, rc 1" 1 "^FAIL #574 fixture timed out"
 echo crash > "$T/mode"
