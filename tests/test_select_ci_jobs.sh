@@ -50,6 +50,15 @@ t "two files -> union, sorted" \
   '[ "$(sel tools/helper modules/solo/x)" = "jobs=[\"a\",\"solo\"]" ]'
 t "unwatched file is ignored" \
   '[ "$(sel wiki/x.md tools/helper)" = "jobs=[\"a\"]" ]'
+# A tool that reaches a module only by os.path.join (#799).
+mkdir -p "$T/modules/grp/mod2"
+echo 'p = os.path.join(H, "..", "modules", "solo")' >"$T/tools/joiner"
+echo 'q = os.path.join(H, "modules", "grp", "mod2")' >"$T/tools/joiner2"
+sed -i 's|^permissions: {}|  j:\n    steps:\n      - run: tools/joiner; tools/joiner2\npermissions: {}|' "$T/wf/w.yml"
+t "module joined by a tool's os.path.join -> that job too" \
+  '[ "$(sel modules/solo/x.py)" = "jobs=[\"j\",\"solo\"]" ]'
+t "grouped module joined by a tool -> that job too" \
+  '[ "$(sel modules/grp/mod2/x.py)" = "jobs=[\"j\"]" ]'
 ALL='jobs=["*"]'
 t "unclaimed file -> all" \
   '[ "$(sel modules/new/x)" = "$ALL" ]'
@@ -70,6 +79,8 @@ W=$D/.github/workflows/test-modules.yml
 real() { echo "$1" | REPO_ROOT=$D python3 "$SEL" "$W"; }
 t "real: secretary -> secretary job" \
   'real tools/secretary | grep -q "\"secretary\""'
+t "real: ask_rules.py selects secretary (and the comms-app job)" \
+  'real modules/comms-app/ask_rules.py | grep -q "\"secretary\"" && real modules/comms-app/ask_rules.py | grep -q shellcheck'
 t "real: secretary does not run ssh" \
   '! real tools/secretary | grep -q "\"ssh\""'
 t "real: this test -> continuous-work" \

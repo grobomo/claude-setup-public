@@ -12,7 +12,11 @@ How a job's paths are found (no hand-kept list that can rot):
   1. every modules/A/B, tests/... and tools/... path named in the
      job's own YAML text;
   2. the same kinds of paths named inside those test files (one
-     level), so a test's helper tools count too.
+     level), so a test's helper tools count too;
+  3. a module a tool (named by the job or its tests) imports:
+     its modules/ paths count, but no further tools; a module
+     a file reaches with os.path.join(.., "modules", "A")
+     counts like a literal modules/A path (a tool's imports, #799).
 A changed file matches a job when it starts with one of its paths.
 
 Fail OPEN (run everything), because a skipped job looks green:
@@ -33,6 +37,11 @@ ALL = ["*"]
 PATH_RE = re.compile(
     r"(?<![\w./-])(modules/[\w.-]+(?:/[\w.-]+)?|tests/[\w./-]+"
     r"|tools/[\w.-]+)")
+# os.path.join(..., "modules", "A"[, "B"]): a module dir a tool puts on
+# sys.path or reads, which PATH_RE cannot see (#799).
+JOIN_RE = re.compile(
+    r"""["']modules["']\s*,\s*["']([\w.-]+)["']"""
+    r"""(?:\s*,\s*["']([\w.-]+)["'])?""")
 JOB_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
 SELF = "tools/select-ci-jobs"
 
@@ -71,7 +80,10 @@ def module_dir(p, root):
 
 def paths_in(text, root):
     out = set()
-    for p in PATH_RE.findall(text):
+    found = PATH_RE.findall(text)
+    found += ["modules/" + "/".join(g for g in m if g)
+              for m in JOIN_RE.findall(text)]
+    for p in found:
         p = p.rstrip(".")
         if p.startswith("modules/"):
             p = module_dir(p, root)  # whole module dir
@@ -90,6 +102,17 @@ def job_paths(body, root):
             try:
                 with open(f, errors="replace") as fh:
                     found |= paths_in(fh.read(), root)
+            except OSError:
+                pass
+    # A tool the job or its tests name: its module imports count
+    # too (only modules, no further tools: one more level, #799).
+    for p in sorted(found):
+        f = os.path.join(root, p)
+        if p.startswith("tools/") and os.path.isfile(f):
+            try:
+                with open(f, errors="replace") as fh:
+                    found |= {m for m in paths_in(fh.read(), root)
+                              if m.startswith("modules/")}
             except OSError:
                 pass
     # A module dir also covers its tests; a bare prefix like
