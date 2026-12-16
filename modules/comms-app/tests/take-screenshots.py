@@ -1249,8 +1249,9 @@ def shots(page, mode):
             {"name": "claude", "task": "#313 review", "step": "Reading",
              "idle": "", "at": "14:05"},
             {"name": "claude3", "task": "", "step": "", "idle": "12:40",
-             "at": "12:40"}]})
+             "at": "12:40", **woke}]})
     held = []
+    woke = {}  # #826: after the 202 the server sends b.wake
     page.route("**/api/status*", st3)
     page.route("**/api/wake", lambda r: held.append(r))
     # no reload (it would reset the long list the scroll checks need):
@@ -1285,9 +1286,16 @@ def shots(page, mode):
         page.wait_for_timeout(100)
     if not held:
         fail("#313 no second wake request")
+    # #826: the server now reports the wake in /api/status
+    woke["wake"] = "Wake sent, waiting for the router"
     held.pop().fulfill(status=202, json={"ok": True})
-    page.wait_for_timeout(200); g = page.evaluate(wk); snap("7g-wake-sent")
-    if g[0] != "Wake sent" or not g[1]:
+    # #826: the state lives on the server; wait for the row text
+    page.wait_for_selector("#cstat .cb[data-w=claude3] .wkr", timeout=15000)
+    g = page.evaluate("""(() => {var c=document.querySelector(
+      '#cstat .cb[data-w=claude3]');var w=c.querySelector('.wkr');
+      return [w&&w.textContent,c.querySelectorAll('.wkb').length]})()""")
+    snap("7g-wake-sent")
+    if g != ["Wake sent, waiting for the router", 0]:
         fail("#313 sent state: %r" % g)
     # #330: a red square X on the right of every row; asks first (names
     # the Claude), busy at once, sends the name; a stopped row says so
