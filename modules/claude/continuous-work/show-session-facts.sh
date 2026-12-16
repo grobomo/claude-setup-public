@@ -12,6 +12,20 @@ echo "SESSION FACTS ($(date '+%Y-%m-%d %H:%M %Z'))"
 echo "- Mode: assume the user is away; keep working until interrupted."
 
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
+# Weekly usage pace (#783, decision 0083): one line + the mode's rule.
+# Env (tests): PACE_CMD (empty = off).
+PC=${PACE_CMD-$P/tools/usage-pace}
+if [ -n "$PC" ] && pl=$(timeout 5 "$PC" 2>/dev/null) && [ -n "$pl" ]; then
+  wk=$(printf '%s' "$pl" | sed -n 's/.*weekly=\([^ ]*\).*/\1/p')
+  el=$(printf '%s' "$pl" | sed -n 's/.*elapsed=\([^ ]*\).*/\1/p')
+  case "$pl" in *stale*) ex=", data stale" ;; *missing*) ex=", no data" ;; *) ex="" ;; esac
+  echo "- Usage pace: ${pl%% *} (weekly $wk, week $el gone$ex)"
+  case "${pl%% *}" in
+    triage) echo "  Rule: secretary items, merges and FLAGs only; no deep reviews, reflections or own cards; stop when those are empty." ;;
+    lean) echo "  Rule: spending faster than the week passes: give heavy work to workers, keep reviews short, skip optional runs." ;;
+    *) echo "  Rule: normal work." ;;
+  esac
+fi
 # Count context compactions in this session (card #37): the Stop hook
 # suggests a fresh restart at the next logical break once it is >= 1.
 # Hook input (stdin JSON) has "source": startup|resume|clear|compact.

@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""usage-pace: how hard may the manager work, given the weekly usage limit? (#783)
+
+  tools/usage-pace     ->  "MODE weekly=N% elapsed=M%[ stale|missing]"
+
+Reads the newest usable row of usage-limits.csv (written by
+modules/claude/usage/show-claude-statusline.py):
+    epoch,five_hour_pct,seven_day_pct,seven_day_resets_at
+elapsed = share of the 7-day window gone (from the reset epoch).
+Modes (decision wiki/decisions/0083-weekly-usage-pacing.md):
+  triage  weekly >= PACE_TRIAGE (95): secretary items and merges only.
+  lean    weekly > elapsed + PACE_AHEAD (10): spending faster than the
+          week passes; no optional model runs (reflections).
+          Reset time unknown: weekly >= PACE_LEAN (80) instead.
+  ok      otherwise, and whenever the data is missing or stale
+          (newest row older than PACE_STALE_MIN, 120): fail open, never
+          slow the manager down on no evidence.
+Rows with an empty weekly field (a sample at a window reset) are
+skipped (lesson 271). Always exits 0.
+Env (tests): CLAUDE_USAGE_CSV, PACE_NOW (epoch), the thresholds above.
+"""
+import os
+import sys
+import time
+
+CSV = os.environ.get("CLAUDE_USAGE_CSV", os.path.expanduser(
+    "~/.local/state/claude-setup/usage-limits.csv"))
+WEEK = 7 * 24 * 3600
+
+
+def num(name, default):
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return float(default)
+
+
+def last_row():
+    """(epoch, weekly %, reset epoch or None) of the newest usable row."""
+    try:
+        with open(CSV, encoding="utf-8", errors="replace") as f:
+            lines = f.read().split()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        p = line.split(",")
+        if len(p) < 3:
+            continue
+        try:
+            t, wk = int(p[0]), float(p[2])
+        except ValueError:
+            continue
+        try:
+            rs = float(p[3]) if len(p) > 3 and p[3] else None
+        except ValueError:
+            rs = None
+        return t, wk, rs
+    return None
+
+
+def pace(now):
+    row = last_row()
+    if row is None:
+        return "ok weekly=? elapsed=? missing"
+    t, wk, rs = row
+    el = None
+    if rs is not None:
+        el = max(0.0, min(100.0, 100 * (WEEK - (rs - now)) / WEEK))
+    tail = f"weekly={wk:.0f}% elapsed=" + ("?" if el is None else f"{el:.0f}%")
+    if now - t > 60 * num("PACE_STALE_MIN", "120"):
+        return f"ok {tail} stale"
+    if wk >= num("PACE_TRIAGE", "95"):
+        mode = "triage"
+    elif (wk > el + num("PACE_AHEAD", "10")) if el is not None \
+            else wk >= num("PACE_LEAN", "80"):
+        mode = "lean"
+    else:
+        mode = "ok"
+    return f"{mode} {tail}"
+
+
+def main():
+    now = int(os.environ.get("PACE_NOW") or time.time())
+    print(pace(now))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

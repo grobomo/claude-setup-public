@@ -17,6 +17,7 @@ open(os.path.join(r.RCA, "0001-x.md"), "w").write("rca")
 r.LESSONS = os.path.join(t, "lessons.md")
 open(r.LESSONS, "w").write("old\n")
 r.HOOKLOG = os.path.join(t, "hook.log")
+r.PACE = ""  # #783: off unless a test sets a fake
 now = datetime.datetime(2026, 12, 12, 5, 0)
 fails = 0
 
@@ -141,5 +142,17 @@ del os.environ["PUBLIC_REPO"]
 check("#730 run: --pr-repo p/pub reaches the scorer", any(
           c[-2:] == ["--pr-repo", "p/pub"]
           for c, kw in calls[n0:] if "-p" not in c))
+# #783: usage pace lean/triage skips the run; ok or a broken tool runs it
+def boom2(*a, **k): raise AssertionError("ran in lean/triage")
+for mode in ("lean", "triage", "ok"):
+    r.PACE = os.path.join(t, "pace-" + mode)
+    open(r.PACE, "w").write("#!/bin/sh\necho '%s weekly=90%% elapsed=50%%'\n" % mode)
+    os.chmod(r.PACE, 0o755)
+    if mode != "ok":
+        check("pace %s: exit 0, nothing runs (#783)" % mode, r.main(["o/r"], boom2, now) == 0)
+check("pace ok: runs as before (#783)", r.main(["o/r"], fake(), now) == 0)
+r.PACE = os.path.join(t, "no-such-pace")
+check("pace tool missing: runs as before (#783)", r.main(["o/r"], fake(), now) == 0)
+r.PACE = ""
 sys.exit(1 if fails else 0)
 EOF

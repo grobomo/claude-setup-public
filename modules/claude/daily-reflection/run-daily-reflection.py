@@ -12,6 +12,9 @@ Usage: run-daily-reflection.py OWNER/REPO [--days N] [--out DIR]
 Writes DIR/{facts,patterns,proposals}.md and appends the cost of
 each stage to DIR/../costs.log. Posts nothing (dry run is the
 only mode until the posting step is approved and built).
+Skips the whole run (exit 0, says why) under STOP-ALL, and in usage
+pace lean or triage (tools/usage-pace, #783, decision 0083): the
+reflection is optional work, the weekly limit goes to the board first.
 Exit 0 ok, 2 error.
 Plan: wiki/plans/daily-reflection.md
 """
@@ -32,6 +35,8 @@ CLAUDE = os.environ.get("CLAUDE_BIN", "claude")
 # Stop all (#250): while this file exists, start no Claude.
 STOP_ALL = os.path.join(os.environ.get("STATE_DIR") or os.path.expanduser(
     "~/.local/state/claude-setup"), "STOP-ALL")
+# Usage pace (#783): env PACE_CMD (empty = off).
+PACE = os.environ.get("PACE_CMD", os.path.join(ROOT, "tools", "usage-pace"))
 SCOPE = shlex.split(os.environ.get(
     "SCOPE_CMD", "systemd-run --user --scope -q -p MemoryMax=250M"
     " -p MemorySwapMax=100M"))
@@ -127,6 +132,17 @@ def new_lessons(text, old):
     return "\n".join(text.splitlines()[-60:])
 
 
+def pace():
+    """First line of tools/usage-pace, "" when off or failing (fail open)."""
+    if not PACE:
+        return ""
+    try:
+        r = subprocess.run([PACE], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (r.stdout.strip().splitlines() or [""])[0]
+
+
 def gather(repo, days, out, now, runner=run):
     """Write the stage 2 inputs into OUT. Raises RuntimeError."""
     # #366: type labels first, so the counts below use them; a
@@ -220,6 +236,10 @@ def main(argv, runner=run, now=None):
         return 2
     if os.path.exists(STOP_ALL):
         print(f"STOP-ALL set ({STOP_ALL}); skipping")
+        return 0
+    p = pace()
+    if p.split()[:1] in (["lean"], ["triage"]):
+        print(f"usage pace {p}; skipping the model run (#783)")
         return 0
     now = now or datetime.datetime.now()
     out = opts["--out"] or os.path.join(STATE, now.strftime("%F"))

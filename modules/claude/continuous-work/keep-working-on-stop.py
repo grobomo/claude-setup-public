@@ -43,6 +43,9 @@ forces a decision. Still a block.
 #586: any stop is blocked once (per session and task line) when this
 turn ran a git commit or tools/board move/add/ensure and the task line
 (tools/doing) is empty or older than 60 min.
+#783: in usage pace "triage" (tools/usage-pace, decision 0083) any stop
+is allowed once no secretary item, new FLAG or worker PR review waits:
+no board lint, self-review, Queued cards or "keep working" push.
 Fails open: on any error it lets Claude stop and logs the error.
 Log: ~/.cache/claude-setup/work-hooks.log
 """
@@ -224,6 +227,33 @@ def usage_paused():
             return time.time() < int(f.read().split()[0])
     except (OSError, ValueError, IndexError):
         return False
+
+
+def pace_mode():
+    """#783: first word of tools/usage-pace (env PACE_CMD; empty = off):
+    ok, lean or triage. Any error: "ok" (fail open)."""
+    import subprocess
+    cmd = os.environ.get("PACE_CMD")
+    if cmd is None:
+        cmd = os.path.join(HERE, "..", "..", "..", "tools", "usage-pace")
+    if not cmd:
+        return "ok"
+    try:
+        r = subprocess.run([cmd], capture_output=True, text=True, timeout=5)
+        return (r.stdout.split() or ["ok"])[0]
+    except (OSError, subprocess.SubprocessError):
+        return "ok"
+
+
+def mark_idle(last):
+    """Idle flag for wake-idle-claude.sh (removed when a turn starts)."""
+    try:
+        st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
+        os.makedirs(st, exist_ok=True)
+        with open(os.path.join(st, "claude-idle"), "w", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + last.strip()[:300] + "\n")
+    except OSError as e:
+        log(f"idle flag failed: {e}")
 
 
 def board_lint_once():
@@ -676,6 +706,17 @@ def main():
                             + str(x.get("full") or x.get("text") or "")[:300] for x in fl[:10])
             print(json.dumps({"decision": "block", "reason": FLAG_REASON.format(len(fl), lst)}))
             return 0
+        if pace_mode() == "triage":  # #783: near the weekly cap, triage only
+            rv = reviews_waiting(sid)
+            if rv:
+                log(f"{sid} block: triage pace, {len(rv)} worker PR(s) to review")
+                lst = "\n".join(f"#{x.get('card')} {x.get('worker')}: {x['pr']}" for x in rv[:10])
+                print(json.dumps({"decision": "block", "reason": REVIEW_REASON.format(len(rv), lst)}))
+                return 0
+            log(f"{sid} allow: triage pace (weekly cap near), queues empty")
+            ls = [l for l in msg.strip().splitlines() if l.strip()]
+            mark_idle(ls[-1] if ls else "triage pace")
+            return 0
         lint = board_lint_once()
         if lint:  # daily board hygiene, shown once
             log(f"{sid} block: board lint ({len(lint.splitlines())} items)")
@@ -762,13 +803,7 @@ def main():
             if blk:  # #358
                 log(f"{sid} allow: " + BLOCKED_NOTE.format(len(blk)))
             log(f"{sid} allow ({last.strip()[:60]})")
-            try:  # idle flag for wake-idle-claude.sh (removed when a turn starts)
-                st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
-                os.makedirs(st, exist_ok=True)
-                with open(os.path.join(st, "claude-idle"), "w", encoding="utf-8") as f:
-                    f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + last.strip()[:300] + "\n")
-            except OSError as e:
-                log(f"idle flag failed: {e}")
+            mark_idle(last)
             return 0
         with open(os.path.join(HERE, "stop-message.txt"), encoding="utf-8") as f:
             reason = f.read().strip()
