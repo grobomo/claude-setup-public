@@ -30,6 +30,12 @@ is a "FAIL shellcheck: FILE:LINE:COL: ..." line and makes the exit 1;
 a clean run prints "ok   shellcheck N file(s)". Not installed: one
 "skip shellcheck: not installed" line, no failure (rule 8).
 RUN_LOCAL_TESTS_SHELLCHECK=0 turns it off.
+Limits (#887): each file is linted on its own, with a timeout
+(RUN_LOCAL_TESTS_SHELLCHECK_TIMEOUT, default 120 s) and an address-space
+cap (RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB, default 400; 0 = no limit). A
+file that hits one prints "skip shellcheck FILE: too big for this host
+(CI lints it)", not a FAIL; real findings still FAIL. (One run on a
+1900-line file once grew past 690 MB and filled the host swap.)
 Hermetic (#776): each suite runs with HOME, XDG_CONFIG_HOME and
 XDG_STATE_HOME pointing into a fresh empty temp dir (deleted after),
 so no test reads ~/.config/claude-setup (CI has none) or writes the
@@ -141,16 +147,49 @@ def run_shellcheck(files):
         print("skip shellcheck: not installed", flush=True)
         return 0
     try:
-        r = subprocess.run(["shellcheck", "-f", "gcc", "-S", "warning", "--"] + files, cwd=ROOT,
-                           capture_output=True, text=True, errors="replace",
-                           stdin=subprocess.DEVNULL)
-        rc, text = r.returncode, r.stdout + r.stderr
+        tmo = float(os.environ.get("RUN_LOCAL_TESTS_SHELLCHECK_TIMEOUT", "120"))
+        cap = int(float(os.environ.get("RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB", "400")) * 1048576)
+    except ValueError:
+        tmo, cap = 120.0, 400 << 20
+    bad = 0
+    for f in files:
+        bad += shellcheck_one(f, tmo, cap)
+    if not bad:
+        print(f"ok   shellcheck {len(files)} file(s)", flush=True)
+    return bad
+
+
+def shellcheck_one(f, tmo, cap):
+    """Lint one file under a time and memory limit (#887); return failures."""
+    def limit():
+        if cap > 0:
+            import resource
+            resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+        os.setsid()
+    skip = f"skip shellcheck {f}: too big for this host (CI lints it)"
+    try:
+        p = subprocess.Popen(["shellcheck", "-f", "gcc", "-S", "warning", "--", f], cwd=ROOT,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             errors="replace", stdin=subprocess.DEVNULL, preexec_fn=limit)
+        try:
+            text, _ = p.communicate(timeout=tmo if tmo > 0 else None)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                p.kill()
+            p.communicate()
+            print(skip, flush=True)
+            return 0
+        rc = p.returncode
     except Exception as e:
         rc, text = 1, f"runner error: {type(e).__name__}: {e}"
     if rc == 0:
-        print(f"ok   shellcheck {len(files)} file(s)", flush=True)
         return 0
     found = [l for l in text.splitlines() if re.search(r":\d+:\d+: ", l)]
+    if not found and (rc < 0 or re.search(r"out of memory|virtual memory|heap overflow", text)):
+        print(skip, flush=True)
+        return 0
     for l in found or [f"exit {rc}"] + text.splitlines()[-5:]:
         print("FAIL shellcheck: " + l[:200], flush=True)
     return max(len(found), 1)
