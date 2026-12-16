@@ -3022,8 +3022,8 @@ def feed_items():
     for c in by.values():
         k = sums.get(f"{c['n']}:{c['id']}")
         c["sum"] = bool(k)
-        if k:
-            c.update(line=k["line"], group=k["group"])
+        if k:  # #740: a group dropped since (needs-you, #582) keeps the rule group
+            c.update(line=k["line"], group=k["group"] if k.get("group") in FEED_GROUPS else c["group"])
     items = sorted(by.values(), key=lambda c: (FEED_GROUPS.index(c["group"]), -c["id"]))
     return {"items": items, "groups": list(FEED_GROUPS)}
 
