@@ -54,7 +54,7 @@ chmod +x "$T/bin/accept"
 export ACCEPT_CMD=$T/bin/accept
 SW=$T/tools/route-merge-green-prs
 # #791: fake route-prs; RP_JSON is its reply, RP_RC its exit code
-printf '#!/bin/sh\necho "$*" >>"%s/rp.log"\n[ -n "$RP_JSON" ] && echo "$RP_JSON"\nexit "${RP_RC:-0}"\n' "$T" >"$T/bin/route-prs"
+printf '#!/bin/sh\necho "$*" >>"%s/rp.log"\n[ -n "$RP_JSON" ] && printf "%%s\\n" "$RP_JSON"\nexit "${RP_RC:-0}"\n' "$T" >"$T/bin/route-prs"
 chmod +x "$T/bin/route-prs"
 export ROUTE_PRS_CMD=$T/bin/route-prs
 export RP_JSON='[{"number":12,"changes":false}]'
