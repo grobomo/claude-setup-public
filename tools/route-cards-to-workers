@@ -1366,6 +1366,7 @@ class Router:
                 elif open_prs:
                     print(f"#{card} {worker}: waiting for my review ({pr})")
                     if mine:
+                        self.clear_noted(mine)
                         self.wait(card, worker, mine, x, now)
                         self.review(card, mine, now)
                 else:
@@ -1462,6 +1463,14 @@ class Router:
         if r.returncode or not r.stdout.strip():
             return f"no answer: the reader failed (exit {r.returncode})"
         return r.stdout.strip()
+
+    def clear_noted(self, p):
+        """#684: a review-state PR that needs no fix (no red check, no
+        conflict, no manager ask) and is not pending is no longer
+        capped: fixes.noted=0, so the STUCK PR alarm clears, also after
+        a hand push. A new red check past the cap notes it again."""
+        if not self.dry and not p.get("pending"):
+            self.c.execute("UPDATE fixes SET noted=0 WHERE pr=? AND noted=1", (p["url"],))
 
     def wait(self, card, worker, p, x, now):
         """#312: note a PR the manager must review: CI done (not

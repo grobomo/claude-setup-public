@@ -107,4 +107,10 @@ chk "S2 conflict, cap hit: does NOT say worker rebases" '[[ $OUT == *"fix cap hi
 rm -f "$T/routes.db"; sweep
 chk "S3 no router db: old wording" '[[ $OUT == *"its worker rebases it"* ]]'
 
+# 6 (#684): a capped PR that needs no fix any more clears noted
+setup "$W" 2; sql "update fixes set noted=1"; pr ""; r
+chk "N1 green PR, was noted: noted back to 0" '[[ $(fx) == "2:0 rb=" ]]'
+sql "update fixes set noted=1"; pr "ci: tests"; r
+chk "N2 red PR at cap: stays noted" '[[ $(fx) == "2:1 rb=" ]]'
+
 echo "passed $P failed $F"; [ "$F" = 0 ]

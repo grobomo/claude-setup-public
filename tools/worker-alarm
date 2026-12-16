@@ -12,7 +12,8 @@ what already exists and prints one actionable line per problem:
   NO CARDS     worker free, no worker-ok card in Queued
   START FAILS  worker free, every card failed to start
   PR CAP       worker has ROUTE_MAX_OPEN_PRS PRs in review
-  STUCK PR     review row after MAX_FIXES fix runs
+  STUCK PR     review row, fix runs used up and the PR still needs
+               a fix (fixes.noted=1; #684)
   HUNG         running, no status step for HUNG_MIN
   CRASHED      running row, process gone
   LONG         running longer than LONG_MIN
@@ -177,7 +178,8 @@ def rows():
         c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
         r = c.execute("SELECT card, worker, started, pid, st, state, pr FROM routes").fetchall()
         try:
-            fx = dict(c.execute("SELECT pr, n FROM fixes"))
+            fx = {pr: (n, noted) for pr, n, noted in
+                  c.execute("SELECT pr, n, noted FROM fixes")}
         except sqlite3.Error:
             fx = {}
         return r, fx
@@ -247,9 +249,12 @@ def active(now):
         card, w, started, pid, st, state, pr = r
         if w not in workers:
             continue
-        if state == "review" and pr and fx.get(pr, 0) >= MAX_FIXES:
-            a[f"{w}:stuck:{card}"] = (other, f"{w} STUCK PR: #{card} {pr} still failing "
-                                             f"after {MAX_FIXES} fix runs")
+        # #684: n never goes down; noted=1 is set by the router when the cap
+        # is hit and cleared when the PR no longer needs a fix
+        n_fix, noted = fx.get(pr) or (0, 0)
+        if state == "review" and pr and n_fix >= MAX_FIXES and noted:
+            a[f"{w}:stuck:{card}"] = (other, f"{w} STUCK PR: #{card} {pr} still needs a fix "
+                                             f"after {n_fix} fix runs")
         if state != "running":
             continue
         if not pid or start_time(pid) != st:
