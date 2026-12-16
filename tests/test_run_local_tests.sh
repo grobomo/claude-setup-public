@@ -59,7 +59,7 @@ LOCAL_TESTS_CONF=$T/conf4 r_open a/f
 check "T15 suite reading stdin finishes (stdin is /dev/null)" '[ $rc = 0 ] && grep -q "^ok   cat" "$T/o"'
 # T16-T18 (#622): runs niced; one runner at a time; a stuck lock times out
 export RUN_LOCAL_TESTS_LOCK=$T/lock
-unset RUN_LOCAL_TESTS_HELD
+unset RUN_LOCAL_TESTS_HELD RUN_LOCAL_TESTS_WAIT  # CI sets WAIT=0 (#764)
 printf 'a/\tps -o ni= -p $$ > %s/ni\n' "$T" > "$T/conf5"
 LOCAL_TESTS_CONF=$T/conf5 RUN_LOCAL_TESTS_NICE=7 r a/f
 check "T16 suite runs at the set nice value (added to ours, max 19)" '[ "$(tr -d " " < "$T/ni")" = $(( $(nice) + 7 > 19 ? 19 : $(nice) + 7 )) ]'
