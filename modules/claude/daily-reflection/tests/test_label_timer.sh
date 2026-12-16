@@ -19,11 +19,18 @@ grep -q 'enable --now label-issue-types.timer' "$D/install-daily-reflection.sh" 
 if command -v systemd-analyze >/dev/null 2>&1; then
   T=$(mktemp -d)
   cp "$D"/label-issue-types.* "$T/"
+  RC=0
   O=$(systemd-analyze verify "$T/label-issue-types.timer" \
-    "$T/label-issue-types.service" 2>&1 || true)
+    "$T/label-issue-types.service" 2>&1) || RC=$?
   rm -rf "$T"
-  if echo "$O" | grep -i 'label-issue-types.*\(error\|invalid\|unknown\|bad\)' >/dev/null; then
-    echo "$O"; bad "systemd-analyze verify"
+  # Ignore only the known missing-path warnings (the unit
+  # points at the installed copy, absent in a test dir).
+  R=$(echo "$O" | grep -v -i \
+    -e 'is not executable: No such file' \
+    -e 'Failed to .*No such file' \
+    -e '^$' || true)
+  if [ -n "$R" ] || { [ "$RC" -ne 0 ] && [ -z "$O" ]; }; then
+    echo "$O"; bad "systemd-analyze verify (rc=$RC)"
   else ok "systemd-analyze verify"; fi
 else echo "skip systemd-analyze not found"; fi
 exit $F
