@@ -636,6 +636,12 @@ class Board:
                     # a QA watch row came from Verify, not the queue.
                     back = "Verify" if any(r[0] == n for r in qa_rows()) else QUEUED
                 self.set_status(it["id"], back)
+                if back == QUEUED and it.get("agent"):
+                    # #752: a queued card has no owner; a stale Agent
+                    # makes the router skip it for the other workers.
+                    # Verify/Parked keep it (a PR may be in review).
+                    if self.clear_agent(it["id"]):
+                        it["agent"] = None
                 snapshot_set(n, back, it.get("title"), it)
                 print(f"#{n} -> {back} (not active)")
                 moved += 1
