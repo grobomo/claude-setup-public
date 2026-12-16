@@ -2393,7 +2393,11 @@ def ram_wait(now=None):
         if (now or time.time()) - float(row["time"]) > 600 or row.get("allow") is not False:
             return ""
         m = RAM_WAIT.match(str(row.get("reason", "")))
-        return "waiting for RAM (free %s MB, need %s MB)" % m.groups() if m else ""
+        if not m:
+            return ""
+        if row["kind"] == "admission-shadow":  # shadow holds nothing: say so
+            return "RAM low (free %s MB, need %s MB):\nwould wait once admission is on" % m.groups()
+        return "waiting for RAM (free %s MB, need %s MB)" % m.groups()
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return ""
 
@@ -3119,7 +3123,7 @@ def alerts_page():
 
 
 PIN = "pinned"  # #145: label; pins follow the user to any device
-WORKER_OK = "worker-ok"  # #875: label the router starts workers on
+NOT_FOR_WORKERS = ("manager", "blocked")  # #875: the router skips these (decision 0087)
 
 
 def set_pin(num, on):
@@ -3222,10 +3226,11 @@ def issue_list(fresh=False, done=False):
             [rows[k] for k in qi], queue_order.load(STATE), lambda r: r["n"],
             group=lambda r: r["p"])):
         rows[k] = r
-    # #875: the top Queued worker-ok card says why it is not started
+    # #875: the top Queued card the router would pick says why it is not started
     why = ram_wait()
     if why:
-        ok = {i["number"] for i in issues if WORKER_OK in [l.get("name") for l in i.get("labels", [])]}
+        ok = {i["number"] for i in issues
+              if not set(NOT_FOR_WORKERS) & {l.get("name") for l in i.get("labels", [])}}
         top = next((r for r in rows if is_queued_row(r) and r["n"] in ok), None)
         if top:
             top["y"] = why
@@ -3841,7 +3846,7 @@ body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px));z-ind
 #schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 [data-w=claude2]{--wbg:var(--w-red);--wsh:var(--w-red-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}[data-w=claude5]{--wbg:var(--w-black);--wsh:var(--w-black-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wy[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);border-bottom:0;box-shadow:3px 0 0 var(--wsh,transparent);padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin:0 4px 0 0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .wy[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wl{color:var(--link)}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}#cstat .cb.nocard{background:var(--stop);color:var(--on-accent);border-color:var(--stop);box-shadow:none}#cstat .cb.retry{font-style:italic}
 #schedsec{margin:.3em 0;padding:.2em .6em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card)}#schedsec h2{font-size:var(--fs-s);margin:.2em 0;color:var(--muted)}#schedl{list-style:none;margin:0;padding:0;font-size:var(--fs-s)}#schedl li.bad{color:var(--danger-fg)}#schede{margin:.2em 0;color:var(--muted)}#schedsec p[hidden]{display:none}#gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}#chattab:not([hidden]){position:relative}#chattab #chatbadge{position:absolute;top:-.3em;right:-.5em;min-width:1.4em;height:1.4em;line-height:1.4em;border-radius:var(--r-pill);background:var(--stop);color:var(--on-accent);font-size:var(--fs-2xs);text-align:center}#chattab #chatbadge[hidden]{display:none}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}.pinm{flex:none;align-self:center;margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}.pinm+.pin{margin-left:0}
-.hasram{flex-wrap:wrap}.ramw{flex:1 0 100%;font-size:var(--fs-xs);color:var(--muted)}#nowl{margin:0}
+.hasram{flex-wrap:wrap}.ramw{flex:1 0 100%;white-space:pre-line;font-size:var(--fs-xs);color:var(--muted)}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 .pin.busy{animation:pinb .6s ease-in-out infinite alternate}@keyframes pinb{to{transform:scale(1.35)}}@media (prefers-reduced-motion:reduce){.pin.busy,#stopbar button.busy,#nowl .wkb.busy,#cstat .wkb.busy{animation:none}}.okb{flex:none;align-self:center;margin-left:auto;width:1.7em;height:1.7em;padding:.15em;background:none;color:var(--ok);border:2px solid var(--ok);border-radius:var(--r-s);line-height:0;cursor:pointer}.okb svg{width:100%;height:100%}.okb.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bg)}.okb+.pin{margin-left:0}.pin svg{width:1em;height:1em;vertical-align:-.15em}
 #list li,#pins li{transition:background .3s;-webkit-tap-highlight-color:transparent}#list li.tap,#pins li.tap{background:var(--tap);transition:none}.drg{flex:none;align-self:center;min-width:44px;min-height:44px;margin:-11px 0 -11px -.4em;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);touch-action:none;cursor:grab;letter-spacing:-.1em;font-weight:bold}#list li.drag{opacity:.5}#list li.dro{box-shadow:inset 0 3px 0 var(--ok)}#list li.dro.drb{box-shadow:inset 0 -3px 0 var(--ok)}
