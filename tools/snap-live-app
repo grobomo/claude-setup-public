@@ -19,7 +19,7 @@ image (localhost/claude-browser) with the pinned Playwright venv
 (PW_VENV) mounted read-only, like tools/check-comms-app-browser: the
 host needs neither. Exit 3 and "skipped: ..." when image or venv is
 missing. SNAP_LOCAL=1 uses a browser on this host instead (tests).
-Env hooks: PODMAN, SNAP_IMAGE, PW_VENV, SNAP_MEM (500m).
+Env hooks: PODMAN, SNAP_IMAGE, PW_VENV, SNAP_MEM (500m), SNAP_TIMEOUT (300 s).
 
 Env: SNAP_URL (default http://BIND:PORT/ from comms-app.env),
 STATE_DIR (default ~/.local/share/claude-setup/ux-snaps), BOARD_CMD
@@ -32,6 +32,7 @@ import glob
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -318,7 +319,10 @@ def snap(url, png):
         raise Skipped("no Playwright in %s (run: tools/check-comms-app-browser --setup)" % venv)
     d = os.path.dirname(png)
     name = os.path.basename(png)
-    cmd = [pm, "run", "--rm", "--network=pasta:--map-host-loopback," + HOST_LOOP,
+    cname = "snap-live-app-%d" % os.getpid()  # #863: removable by name
+    cmd = [pm, "run", "--rm", "--name", cname,
+           "--timeout", os.environ.get("SNAP_TIMEOUT", "300"),
+           "--network=pasta:--map-host-loopback," + HOST_LOOP,
            "--memory=" + os.environ.get("SNAP_MEM", "500m"), "--shm-size=256m",
            "--cap-drop=all", "--cap-add=SYS_CHROOT",
            "--security-opt=no-new-privileges", "--userns=keep-id",
@@ -329,7 +333,12 @@ def snap(url, png):
     if cf:
         cmd += ["-v", cf + ":/cookie:ro,Z", "-e", "SNAP_COOKIE_FILE=/cookie"]
     cmd += [img, "sh", "-c", IN_IMAGE, "sh", container_url(url), "/out/" + name]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    old = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=310)
+    finally:  # timeout or kill: the client dies, the container must too
+        signal.signal(signal.SIGTERM, old)
+        subprocess.run([pm, "rm", "-f", cname], capture_output=True)
     m = re.search(r"^RESULT (\{.*\})$", r.stdout, re.M)
     if r.returncode != 0 or not m or not os.path.exists(png):
         raise RuntimeError("browser container failed (rc %d): %s"

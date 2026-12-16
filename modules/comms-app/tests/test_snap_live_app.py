@@ -182,6 +182,10 @@ with tempfile.TemporaryDirectory() as d:
           and "--security-opt=no-new-privileges" in log and "/pw:ro" in log
           and "http://169.254.1.2:8080/" in log and "--rm" in log)
     check("T6g host loopback URL not passed raw", "http://127.0.0.1:8080/" not in log)
+    check("T6j (#863) run is named and time-limited",
+          "--name snap-live-app-" in log and "--timeout 300" in log)
+    check("T6k (#863) container removed by name after the run",
+          any(l.startswith("rm -f snap-live-app-") for l in log.splitlines()))
     r = run_tool(d, stub_podman(d, run_rc=1), venv)
     check("T6h container failure: error, not a silent pass", r.returncode != 0 and r.returncode != 3)
     r = run_tool(d, stub_podman(d, result="RESULT {}"), venv)
