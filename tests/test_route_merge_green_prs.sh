@@ -54,7 +54,7 @@ chmod +x "$T/bin/accept"
 export ACCEPT_CMD=$T/bin/accept
 SW=$T/tools/route-merge-green-prs
 # #791: fake route-prs; RP_JSON is its reply, RP_RC its exit code
-printf '#!/bin/sh\necho "$*" >>"%s/rp.log"\n[ -n "$RP_JSON" ] && echo "$RP_JSON"\nexit "${RP_RC:-0}"\n' "$T" >"$T/bin/route-prs"
+printf '#!/bin/sh\necho "$*" >>"%s/rp.log"\n[ -n "$RP_JSON" ] && printf "%%s\\n" "$RP_JSON"\nexit "${RP_RC:-0}"\n' "$T" >"$T/bin/route-prs"
 chmod +x "$T/bin/route-prs"
 export ROUTE_PRS_CMD=$T/bin/route-prs
 export RP_JSON='[{"number":12,"changes":false}]'
@@ -314,6 +314,37 @@ reset; RP_RC=1 go
 t "route-prs fails: not merged, log, exit 0" '! merged && [ $rc = 0 ] && grep -q "cannot read route-prs" <<<"$out"'
 reset; RP_JSON='[{"number":12,"changes":true}]' go --dry-run
 t "sent back, dry run: no merge" '! merged && grep -q "sent back" <<<"$out"'
+
+# #840: a body-only fix clears an auto-review send-back
+# fake grade-worker-pr: GRADE_RC is its exit code
+printf '#!/bin/sh\necho "$REPO $*" >>"%s/grade.log"\nexit "${GRADE_RC:-0}"\n' "$T" >"$T/bin/grade"
+chmod +x "$T/bin/grade"; export GRADE_CMD=$T/bin/grade
+# ask LINE [FIXES]: RP_JSON where the send-back is an auto-review
+ask() {
+  a="[claude] Manager review (auto)\n<!-- manager: changes -->\n\n[auto-review] changes (PR 12, head 0123456)\n\nMachine checks (grade-worker-pr):\n    $1\n${2:-}"
+  RP_JSON=$(python3 -I -c 'import json,sys;print(json.dumps([{"number":12,"changes":True,"ask":sys.argv[1].replace("\\n","\n")}]))' "$a")
+}
+BODYF="grade 4/7: tests ok, mutation FAIL, ascii ok, width ok, lesson FAIL, source ok, size ok"
+reset; ask "$BODYF"; GRADE_RC=0 go
+t "body-only fix, grade 7/7: cleared and merged" 'merged && grep -q "body checks only" <<<"$out"'
+t "body-only fix: grader got the PR repo and number" 'grep -qx "o/p 12" "$T/grade.log"'
+reset; ask "$BODYF"; GRADE_RC=1 go
+t "body checks still fail: waits" '! merged && grep -q "waiting for a fix push" <<<"$out"'
+reset; ask "grade 6/7: tests FAIL, mutation ok, ascii ok, width ok, lesson ok, source ok, size ok"; GRADE_RC=0 go
+t "tests failed: waits, grader not even run" '! merged && grep -q "waiting for a fix push" <<<"$out" && [ ! -e "$T/grade.log" ]'
+reset; ask "grade 5/7: tests FAIL, mutation ok, ascii ok, width ok, lesson FAIL, source ok, size ok"; GRADE_RC=0 go
+t "tests and lesson failed: waits" '! merged && [ ! -e "$T/grade.log" ]'
+# real PR 625 review: lesson-only fail, Fixes: about the body
+P625="grade 6/7: tests ok, mutation ok, ascii ok, width ok, lesson FAIL, source ok, size ok"
+F625="Fixes:\n1. Add a line to the PR body naming the lesson file."
+reset; ask "$P625" "$F625"; GRADE_RC=0 go
+t "PR 625 review (lesson FAIL + body Fixes), grade passes: cleared" 'merged && grep -q "body checks only" <<<"$out"'
+reset; ask "$P625" "$F625"; GRADE_RC=1 go
+t "PR 625 review, grade still fails: waits" '! merged && grep -q "waiting for a fix push" <<<"$out"'
+reset; RP_JSON='[{"number":12,"changes":true,"ask":"Please change X.\nlesson FAIL"}]' GRADE_RC=0 go
+t "manager's own comment (not auto-review): waits" '! merged && [ ! -e "$T/grade.log" ]'
+reset; ask "$BODYF"; GRADE_RC=0 go --dry-run
+t "body-only fix, dry run: would merge, no merge" '! merged && grep -q "would merge" <<<"$out"'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
