@@ -194,6 +194,19 @@ check("13d unreadable loadavg: no new row", len(open(csv).read().splitlines()) =
 open(t + "/ro", "w").close(); os.chmod(t + "/ro", 0o444)
 rc, out = sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=t + "/ro/x")
 check("13e unwritable CSV: check result unchanged (ok, rc 0)", rc == 0 and "load 3.5 ok" in out, out)
+# 13f 30-day cap (#793): rows over 30 days go, newer stay, header stays.
+import datetime
+def ago(d): return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
+cap = t + "/cap.csv"
+open(cap, "w").write("time,load1,load5,load15,cpus,claude,tests\n"
+    + ago(45) + ",9,9,9,2,1,0\n" + ago(31) + ",8,8,8,2,1,0\n"
+    + ago(29) + ",7,7,7,2,1,0\n" + ago(1) + ",6,6,6,2,1,0\n")
+sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=cap)
+rows = open(cap).read().splitlines()
+check("13f CSV cap: 31+ day rows gone, newer + header + new row stay",
+      len(rows) == 4 and rows[0].startswith("time,") and ",7,7,7," in rows[1]
+      and ",6,6,6," in rows[2] and ",1.5,2.5,3.5," in rows[3]
+      and not [f for f in os.listdir(t) if f.startswith("cap.csv.")], str(rows))
 open(t + "/snap", "w").close()
 os.utime(t + "/snap", (time.time() - 900, time.time() - 900))
 rc, out = sh("check-vpn-snapshot.sh", t + "/snap", "600")
