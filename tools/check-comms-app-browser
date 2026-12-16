@@ -28,6 +28,9 @@
 # Loading the tar needs BROWSER_TAR_OWNER (user name or uid that owns
 # the dir and tar; neither may be group/world-writable) and
 # BROWSER_TAR_SHA256 (pinned hash, set where workers cannot write).
+# If unset, both are read from BROWSER_TAR_ENV (default
+# /etc/claude-setup/browser-tar.env; must be root-owned, not
+# group/world-writable; made by tools/write-browser-tar-env, #715).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
@@ -53,6 +56,16 @@ setup() {
     # check who owns the dir and tar, and pin the hash outside it.
     own=${BROWSER_TAR_OWNER:-}
     pin=${BROWSER_TAR_SHA256:-}
+    if [ -z "$own" ] || [ -z "$pin" ]; then  # #715: root-owned pin file
+      pf=${BROWSER_TAR_ENV:-/etc/claude-setup/browser-tar.env}
+      if [ -e "$pf" ]; then
+        set -- "$1" $(stat -c '%u %a' "$pf" 2>/dev/null)
+        { [ $# = 3 ] && [ "$2" = "${BROWSER_TAR_ENV_UID:-0}" ] && [ $(( 0$3 & 022 )) = 0 ]; } ||
+          { echo "setup: $pf not root-owned or writable by others"; return 2; }
+        [ -n "$own" ] || own=$(sed -n 's/^BROWSER_TAR_OWNER=//p' "$pf" | head -n 1)
+        [ -n "$pin" ] || pin=$(sed -n 's/^BROWSER_TAR_SHA256=//p' "$pf" | head -n 1)
+      fi
+    fi
     [ -n "$own" ] || { echo "setup: BROWSER_TAR_OWNER not set"; return 2; }
     [ -n "$pin" ] || { echo "setup: BROWSER_TAR_SHA256 not set"; return 2; }
     for f in "$(dirname "$tar_")" "$tar_"; do

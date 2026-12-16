@@ -118,6 +118,29 @@ ok "7e lock held: no pip install" "$([ ! -e "$T/pipped" ] && echo y)"
 wait
 mv "$T/v2" "$T/venv"
 t "8 bad arg -> rc 2" 2 "usage" --nope
+# 8: pin file instead of env vars (#715)
+unset BROWSER_TAR_OWNER BROWSER_TAR_SHA256
+export BROWSER_TAR_ENV=$T/pin.env BROWSER_TAR_ENV_UID=$(id -u)
+rm -f "$T/loaded"; touch "$T/noimage"
+printf 'BROWSER_TAR_OWNER=%s\nBROWSER_TAR_SHA256=%s\n' "$(id -un)" "$GOOD" > "$T/pin.env"; chmod 644 "$T/pin.env"
+t "8 pin file, no env vars -> loads image" 0 "^setup: loaded image$"
+chmod 666 "$T/pin.env"; rm -f "$T/loaded"; touch "$T/noimage"
+t "8b writable pin file -> rc 2" 2 "not root-owned or writable"
+chmod 644 "$T/pin.env"
+BROWSER_TAR_ENV_UID=0 t "8c pin file owned by someone else -> rc 2" 2 "not root-owned"
+ok "8d refusals: podman load never called" "$([ ! -e "$T/loaded" ] && echo y)"
+sed -i 's/^BROWSER_TAR_SHA256=.*/BROWSER_TAR_SHA256=0000/' "$T/pin.env"
+t "8e wrong hash in pin file -> rc 2" 2 "setup: tar checksum mismatch"
+rm "$T/pin.env"
+t "8f no pin file, no vars -> rc 2" 2 "BROWSER_TAR_OWNER not set"
+unset BROWSER_TAR_ENV BROWSER_TAR_ENV_UID
+# 8g: write-browser-tar-env prints the file
+W=$D/tools/write-browser-tar-env
+want=$(printf 'BROWSER_TAR_OWNER=%s\nBROWSER_TAR_SHA256=%s' "$(id -un)" "$GOOD")
+ok "8g writer output" "$([ "$("$W" "$T/img.tar")" = "$want" ] && echo y)"
+chmod 664 "$T/img.tar"
+ok "8h writer refuses writable tar" "$("$W" "$T/img.tar" >/dev/null 2>&1 || echo y)"
+chmod 644 "$T/img.tar"
 grep -q 'PW_CDP_URL' "$D/modules/comms-app/tests/take-screenshots.py" && echo "ok   9 CDP hook in take-screenshots.py" || { echo "FAIL 9"; fails=$((fails+1)); }
 grep -q 'install .*libatomic' "$D/modules/browsing/Containerfile" && echo "ok   10 Containerfile installs libatomic (Playwright node driver)" || { echo "FAIL 10 no libatomic in Containerfile"; fails=$((fails+1)); }
 # 11: the real image (only where podman and the image exist; needs a rebuild after #670)
