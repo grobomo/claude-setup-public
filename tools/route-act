@@ -148,7 +148,7 @@ case $act in
     # #778: record that the route ended; --now ignores that worker's
     # task line for N if it is older (the worker's own file is not ours)
     E=$(dirname "$S")/ended
-    mkdir -p -m 700 "$E" && python3 -I -c '
+    (umask 077; mkdir -p "$E") && python3 -I -c '
 import json, sys, time
 p = sys.argv[1]
 json.dump({"card": int(sys.argv[2]), "time": time.time()}, open(p + ".tmp", "w"))
