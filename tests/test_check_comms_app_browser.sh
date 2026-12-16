@@ -13,7 +13,8 @@ cat > "$T/podman" <<SH
 case "\$1" in
 image) [ ! -e "$T/noimage" ] ;;
 load) rm -f "$T/noimage"; echo loaded > "$T/loaded" ;;
-run) printf '%s\n' "\$@" > "$T/args"
+run) case "\$*" in *"node --version") [ -e "$T/nonode" ] && exit 127; echo v22; exit 0 ;; esac
+  printf '%s\n' "\$@" > "$T/args"
   for a in "\$@"; do case "\$a" in *:/src:*) s=\${a%%:/src:*}; ls -A "\$s" > "$T/src.ls"
     [ -e "\$s/WIP.txt" ] && echo wip > "$T/wip" ;; esac; done
   case \$(cat "$T/mode" 2>/dev/null) in
@@ -54,10 +55,14 @@ t "3b driver crash after a '0 failed' line, rc 1 -> exit 2, not 1" 2 "Exception:
 echo nodelib > "$T/mode"
 t "3c driver cannot load a library (rc 127) -> exit 2" 2 "libatomic.so.1"
 rm "$T/mode"
+touch "$T/nonode"; rm -f "$T/args"
+t "3d node cannot exec in image -> skipped rc 3" 3 "skipped: node cannot exec"
+ok "3e skipped before the real run" "$([ ! -e "$T/args" ] && echo y)"
+rm "$T/nonode"
 printf 'MemAvailable: 500000 kB\n' > "$T/mem"
 t "4 low RAM -> skipped rc 3, no run" 3 "skipped: MemAvailable 488 MB < 800"
 printf 'MemAvailable: 1500000 kB\n' > "$T/mem"
-rm "$T/args"; CHECK_MIN_MB=9999 "$S" >/dev/null 2>&1
+rm -f "$T/args"; CHECK_MIN_MB=9999 "$S" >/dev/null 2>&1
 ok "4b skipped means podman run not called" "$([ ! -e "$T/args" ] && echo y)"
 touch "$T/noimage" "$T/img.tar"
 t "5 no image -> skipped rc 3" 3 "skipped: no image"
@@ -72,7 +77,8 @@ if command -v podman >/dev/null 2>&1 && podman image exists localhost/claude-bro
   site=$(ls -d "${HOME}"/.cache/claude-setup/pw-venv/lib/python3*/site-packages 2>/dev/null | head -n 1)
   if [ -n "$site" ] && [ -x "$site/playwright/driver/node" ]; then
     podman run --rm --network=none -v "$site":/pw:ro,Z localhost/claude-browser /pw/playwright/driver/node --version >/dev/null 2>&1 \
-      && echo "ok   11 node driver runs in the image" || { echo "FAIL 11 node driver does not run in the image (rebuild it: libatomic)"; fails=$((fails+1)); }
+      && echo "ok   11 node driver runs in the image" || if podman run --rm --network=none -v "$site":/pw:ro,Z localhost/claude-browser /lib64/ld-linux-x86-64.so.2 /pw/playwright/driver/node --version >/dev/null 2>&1; then
+        echo "skip 11 node runs only via ld.so: kernel exec refused in this account (#694)"; else { echo "FAIL 11 node driver does not run in the image (rebuild it: libatomic)"; fails=$((fails+1)); }; fi
   fi
 fi
 [ "$fails" = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }
