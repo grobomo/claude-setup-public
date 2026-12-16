@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(
     __file__)), "lib"))
 from issue_route import route_issue, watch_issue_requests  # noqa: E402
 import safe_route  # noqa: E402
+from now_route import now_list_handler  # noqa: E402
 safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
 base, out = sys.argv[1], sys.argv[2]
@@ -2461,14 +2462,6 @@ def now_count(browser):
     refresh tap runs drop() after attach() put the blocks in #nowl;
     a timed wait on the normal animation missed it in CI."""
     ws = ["claude", "claude2", "claude3", "claude4", "claude5"]
-    def lst(r):
-        # the base fake board has only 3 open cards (#1 #2 #4), so
-        # build 5 from the first row; zip() over d[:5] left claude4/5
-        # without a card and their blocks never reached #nowl (CI)
-        d = r.fetch().json()[0]
-        r.fulfill(json=[dict(d, n=900 + k, title="now card %d" % k,
-                             status="Now", grp="", pin=False, w=w)
-                        for k, w in enumerate(ws)])
     def sts(r):
         r.fulfill(json={"lines": [], "pending": [], "stop": {
             "on": False, "since": "", "state": "", "detail": "",
@@ -2482,7 +2475,16 @@ def now_count(browser):
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"#643: {e}"))
     try:
-        page.route("**/api/list*", lst); page.route("**/api/status*", sts)
+        # the base fake board has only 3 open cards (#1 #2 #4), so
+        # build 5 from the first row; zip() over d[:5] left claude4/5
+        # without a card and their blocks never reached #nowl (CI).
+        # #867: fetched once here, not in the route: the tap's
+        # ?fresh=1 reply must land at once (lib/now_route.py).
+        r0 = page.request.get(base + "/api/list")
+        if not r0.ok:
+            raise RuntimeError("#643 GET /api/list: %s" % r0.status)
+        page.route("**/api/list*", now_list_handler(r0.json()[0], ws))
+        page.route("**/api/status*", sts)
         page.goto(base + "/")
         page.wait_for_selector("#nowl .cb[data-w=claude5]")  # attach()
         page.evaluate("document.getElementById('refresh').click()")
@@ -2786,7 +2788,7 @@ def scrolled_refresh_new_data(browser):
         # (plain api/list) is held meanwhile: it would redraw early.
         page.evaluate("""(async f=>{window.fetch=u=>!/api\\/list/
           .test(u)?f(u):/fresh=1/.test(u)?new Promise(s=>setTimeout(
-          ()=>s(__R),Math.max(0,__t+250-performance.now()))):
+          ()=>s(__R.clone()),Math.max(0,__t+250-performance.now()))):
           new Promise(()=>{});window.__R=await f('api/list?fresh=1');
           return 1})(window.fetch)""")
         page.evaluate("""(()=>{
