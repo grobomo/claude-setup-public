@@ -23,6 +23,8 @@ cat > "$T/gh" <<'STUB'
 import json, os, sys
 S = os.environ["STATE"]
 st = json.load(open(S)) if os.path.exists(S) else {"issues": {}, "items": [], "calls": []}
+AO = st.setdefault("agent_opts", [{"name": "claude", "id": "a1", "color": "GRAY", "description": "first"},
+                                  {"name": "claude2", "id": "a2", "color": "BLUE", "description": ""}])
 a = sys.argv[1:]
 st["calls"].append(a)
 def opt(name): return {"Inbox": "o1", "Now": "o2", "Next": "o3", "Waiting on user": "o4", "Done": "o5", "Verify": "o6", "Queued": "o7", "Pending approval": "o8"}[name]
@@ -36,13 +38,25 @@ if os.environ.get("FAKE_GH_FAIL"): print("fake gh: down", file=sys.stderr); sys.
 if a[:2] == ["api", "graphql"]:
     q = a[a.index("-f") + 1]
     proj = {}
+    if "updateProjectV2Field" in q:  # #665: options OVERWRITE; no id = new option (FAKE_DROP_IDS=1: ids always new)
+        import re
+        new = []
+        for m in re.finditer(r'\{(?:id:"([^"]*)",)?name:("(?:[^"\\]|\\.)*"),color:([A-Z]+),description:("(?:[^"\\]|\\.)*")\}', q):
+            oid = m.group(1) if m.group(1) and not os.environ.get("FAKE_DROP_IDS") else "n%d" % (st.get("nid", 0) + 1)
+            if not (m.group(1) and not os.environ.get("FAKE_DROP_IDS")): st["nid"] = st.get("nid", 0) + 1
+            new.append({"id": oid, "name": json.loads(m.group(2)), "color": m.group(3), "description": json.loads(m.group(4))})
+        alive = {o["id"] for o in new}
+        for i in st["items"]:  # a card whose option id is gone loses its value
+            if i.get("agent") and not any(o["id"] in alive and o["name"] == i["agent"] for o in new): i.pop("agent")
+        st["agent_opts"] = new
+        print(json.dumps({"data": {"updateProjectV2Field": {}}})); json.dump(st, open(S, "w")); sys.exit(0)
     if 'field(name:"Status")' in q:
         proj = {"id": "P1", "field": {"id": "F1", "options": [{"name": n, "id": opt(n)}
                 for n in OPTS]}}
     # #107: Agent field (FAKE_NO_AGENT=1 = project without it)
     if 'field(name:"Agent")' in q:
         proj = {"id": "P1", "field": None if os.environ.get("FAKE_NO_AGENT") else
-                {"id": "FA", "options": [{"name": "claude", "id": "a1"}, {"name": "claude2", "id": "a2"}]}}
+                {"id": "FA", "options": AO}}
     if "items(" in q:
         proj["items"] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
             {"id": i["id"], "updatedAt": i.get("updated", "2026-01-01T00:00:00Z"), "content": {"number": int(i["n"]), "title": st["issues"][i["n"]]["title"], "state": st["issues"][i["n"]].get("state", "OPEN"),
@@ -59,7 +73,7 @@ elif a[:2] == ["project", "item-edit"]:
     for i in st["items"]:
         if i["id"] != arg("--id"): continue
         if arg("--field-id") == "FA" and "--clear" in a: i.pop("agent", None)
-        elif arg("--field-id") == "FA": i["agent"] = {"a1": "claude", "a2": "claude2"}[arg("--single-select-option-id")]
+        elif arg("--field-id") == "FA": i["agent"] = next(o["name"] for o in AO if o["id"] == arg("--single-select-option-id"))
         else: i["status"] = None if "--clear" in a else names[arg("--single-select-option-id")]
 elif a[:2] == ["label", "create"] and a[2] != "by-claude":  # #456
     if a[2] in st.setdefault("labels", []): print("label already exists", file=sys.stderr); json.dump(st, open(S, "w")); sys.exit(1)
@@ -355,6 +369,27 @@ out=$($B agent 91 - 2>&1); rc=$?
 check "AG6 agent N - clears it (#357)" '[ $rc -eq 0 ] && [ "$out" = "#91: agent cleared" ] && [ "$(agent 91)" = - ]'
 out=$(FAKE_NO_AGENT=1 $B agent 91 - 2>&1); rc=$?
 check "AG7 clear, no Agent field: warning, rc 1 (#357)" '[ $rc -eq 1 ] && [[ "$out" == *"no Agent field"* ]]'
+# #665: ensure-agent adds an option without losing ids or card values
+$B agent 91 claude2 >/dev/null
+mut() { python3 -c 'import json,sys; print(sum(1 for c in json.load(open(sys.argv[1]))["calls"] if "updateProjectV2Field" in " ".join(c)))' "$STATE"; }
+opts() { python3 -c 'import json,sys; print(" ".join(o["name"]+":"+o["id"] for o in json.load(open(sys.argv[1]))["agent_opts"]))' "$STATE"; }
+out=$($B ensure-agent claude5 2>&1); rc=$?
+check "EA1 ensure-agent adds the option, keeps ids a1 a2 and the card value (#665)" '[ $rc -eq 0 ] && [[ "$out" == *"added; 2 existing ids kept"* ]] && [[ "$(opts)" == "claude:a1 claude2:a2 claude5:n1" ]] && [ "$(agent 91)" = claude2 ]'
+check "EA2 the old options keep color and description (#665)" 'python3 -c "import json,sys; o=json.load(open(sys.argv[1]))[\"agent_opts\"]; sys.exit(not (o[0][\"color\"]==\"GRAY\" and o[0][\"description\"]==\"first\" and o[1][\"color\"]==\"BLUE\"))" "$STATE"'
+out=$($B agent 91 claude5 2>&1); rc=$?
+check "EA3 the new option can be set on a card (#665)" '[ $rc -eq 0 ] && [ "$(agent 91)" = claude5 ]'
+n=$(mut); out=$($B ensure-agent claude5 2>&1); rc=$?
+check "EA4 second run: exists, no second mutation (#665)" '[ $rc -eq 0 ] && [[ "$out" == *exists* ]] && [ "$(mut)" = "$n" ]'
+out=$($B ensure-agent Claude5 2>&1); rc=$?
+check "EA5 name check is case-insensitive: no change (#665)" '[ "$(mut)" = "$n" ]'
+out=$($B ensure-agent 'x"y' 2>&1); rc=$?
+check "EA6 bad name refused, no mutation (#665)" '[ $rc -ne 0 ] && [[ "$out" == *"bad agent name"* ]] && [ "$(mut)" = "$n" ]'
+out=$(FAKE_NO_AGENT=1 $B ensure-agent claude6 2>&1); rc=$?
+check "EA7 no Agent field: error, no mutation (#665)" '[ $rc -ne 0 ] && [[ "$out" == *"no Agent field"* ]] && [ "$(mut)" = "$n" ]'
+out=$(FAKE_DROP_IDS=1 $B ensure-agent claude6 2>&1); rc=$?
+check "EA8 ids changed by GitHub: loud error (#665)" '[ $rc -ne 0 ] && [[ "$out" == *"option ids changed"* ]]'
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s.pop("agent_opts"); json.dump(s,open(sys.argv[1],"w"))' "$STATE"
+$B agent 91 claude2 >/dev/null
 $B agent 91 claude2 >/dev/null
 $B move 91 Queued >/dev/null; out=$(FAKE_NO_AGENT=1 $B focus 91 2>&1); rc=$?
 check "AG4 no Agent field: warning, focus still moves (#107)" '[ $rc -eq 0 ] && [[ "$out" == *"#91 -> Now (focus)"* && "$out" == *"warning: project has no Agent field"* && "$out" != *"Agent not set"* ]] && $B list Now | grep -q "^#91 "'

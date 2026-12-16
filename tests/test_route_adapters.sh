@@ -618,6 +618,32 @@ unset FAILS_board
 act agent 5 claude2
 t "R6d agent N WORKER -> board agent (#357)" \
   '[ $RC = 0 ] && [ "$LOG" = "board agent 5 claude2" ]'
+# #665: missing Agent option -> ensure-agent, then one retry. The fake
+# board fails "agent" until "ensure-agent" ran (flag file).
+cat >"$T/bin/board2" <<EOF
+#!/bin/bash
+echo "board \$*" >>"$T/act.log"
+case \$1 in
+  ensure-agent) touch "$T/opt"; exit \${FAIL_ENSURE:-0} ;;
+  agent) [ -e "$T/opt" ] ;;
+esac
+EOF
+chmod +x "$T/bin/board2"
+: >"$T/act.log"; rm -f "${T:?}/opt"; OUT=$(BOARD=$T/bin/board2 SECRETARY=$T/bin/secretary STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w "$RA" agent 5 claude5 2>&1); RC=$?; LOG=$(cat "$T/act.log")
+t "R6f agent: option missing -> ensure-agent, then agent again (#665)" \
+  '[ $RC = 0 ] && [ "$LOG" = "board agent 5 claude5
+board ensure-agent claude5
+board agent 5 claude5" ]'
+rm -f "$T/act.log" "$T/opt"
+OUT=$(FAIL_ENSURE=1 BOARD=$T/bin/board2 SECRETARY=$T/bin/secretary STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w "$RA" agent 5 claude5 2>&1); RC=$?; LOG=$(cat "$T/act.log")
+t "R6g agent: ensure-agent fails -> rc 1, no third call (#665)" \
+  '[ $RC != 0 ] && [ "$LOG" = "board agent 5 claude5
+board ensure-agent claude5" ]'
+rm -f "$T/act.log" "$T/opt"
+OUT=$(BOARD=$T/bin/board2 SECRETARY=$T/bin/secretary STATE_DIR=$T/state WORKER_STATUS_DIR=$T/w "$RA" now 5 claude5 2>&1); RC=$?; LOG=$(cat "$T/act.log")
+t "R6h now: option missing -> ensure-agent too, then sync-now (#665)" \
+  '[ $RC = 0 ] && [[ $LOG == *"board ensure-agent claude5"* && $LOG == *"board sync-now" ]]'
+rm -f "$T/act.log" "$T/opt"
 act agent 5 'x;y'
 t "R6e agent: bad worker name refused" '[ $RC = 2 ] && [ -z "$LOG" ]'
 act now 5 claude2

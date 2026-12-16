@@ -38,6 +38,12 @@ repo() {
 worker() {
   [[ ${1:-} =~ ^[a-z0-9]+$ ]] || usage
 }
+# set_agent N W: #665: when the Agent field has no option W (a new
+# worker account), add it (board ensure-agent, idempotent) and retry once.
+set_agent() {
+  "$BOARD" agent "$1" "$2" && return 0
+  "$BOARD" ensure-agent "$2" >&2 && "$BOARD" agent "$1" "$2"
+}
 # status N W [start]: task line first, then the step line
 # (sync-now reads .json for freshness, then .task for the
 # number). #275: the worker's own lines (its status hook and
@@ -126,12 +132,12 @@ case $act in
     status "$n" "$3" start
     # #357: a failed Agent must not keep the card out of Now;
     # the router's next tick sets it (action agent).
-    "$BOARD" agent "$n" "$3" ||
+    set_agent "$n" "$3" ||
       echo "route-act: #$n Agent not set; next tick retries" >&2
     "$BOARD" sync-now ;;
   agent)
     [ $# -eq 3 ] || usage; worker "$3"
-    "$BOARD" agent "$n" "$3" ;;
+    set_agent "$n" "$3" ;;
   status)
     [ $# -eq 3 ] || usage; worker "$3"
     status "$n" "$3" ;;

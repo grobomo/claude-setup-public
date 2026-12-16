@@ -30,6 +30,9 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     (#107: also sets its Agent field to this agent)
   board agent N NAME                set the Agent field of #N by hand (#107)
   board agent N -                   clear it (#357: the router, card handed back)
+  board ensure-agent NAME           #665: add NAME as an option of the Agent field
+                                    if missing (idempotent); keeps the ids of the
+                                    existing options, so no card loses its value
   board adopt N                     put existing issue #N on the board (Queued)
   board verify N [NOTE] --test FILE shipped: #N -> Verify, QA due in QA_HOURS (48).
                                     #396: FILE (or --test-text TEXT) = the
@@ -365,6 +368,45 @@ class Board:
         gh("project", "item-edit", "--id", item_id, "--project-id", f[0],
            "--field-id", f[1], "--single-select-option-id", oid)
         return True
+
+    def ensure_agent(self, name):
+        """#665: add `name` as an option of the single-select Agent field.
+        updateProjectV2Field OVERWRITES the option list (schema text:
+        "provided values overwrite existing options, and existing options
+        should be fetched for partial updates"), and an option input without
+        `id` makes a new option: cards on it lose their value. So send every
+        existing option with its id, color and description, plus the new one
+        without an id (option input `id`: "Include this to preserve the
+        option's identity ... preventing item field values from being
+        cleared"). Then re-read and refuse to call it done if an id is gone."""
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name):
+            die(f"ensure-agent: bad agent name {name!r}")
+        q = 'field(name:"Agent"){...on ProjectV2SingleSelectField{id options{id name color description}}}'
+        f = self.project_query(q).get("field")
+        if not f or not f.get("id"):
+            die("project has no Agent field (#107)")
+        old = f["options"]
+        if any(o["name"].lower() == name for o in old):
+            print(f"agent option {name!r} exists")
+            return 0
+        def lit(o):
+            i = f'id:{json.dumps(o["id"])},' if o.get("id") else ""
+            return "{%sname:%s,color:%s,description:%s}" % (
+                i, json.dumps(o["name"]), o.get("color") or "GRAY", json.dumps(o.get("description") or ""))
+        opts = ",".join(lit(o) for o in old) + "," + lit({"name": name})
+        m = ('mutation{updateProjectV2Field(input:{fieldId:%s,singleSelectOptions:[%s]})'
+             '{projectV2Field{...on ProjectV2SingleSelectField{id}}}}' % (json.dumps(f["id"]), opts))
+        gh("api", "graphql", "-f", "query=" + m)
+        self._fields.pop("Agent", None)
+        new = self.project_query(q)["field"]["options"]
+        have = {o["id"]: o["name"] for o in new}
+        lost = [o["name"] for o in old if have.get(o["id"]) != o["name"]]
+        if lost:
+            die(f"ensure-agent: option ids changed for {', '.join(lost)}: cards may have lost the Agent value")
+        if not any(o["name"] == name for o in new):
+            die(f"ensure-agent: {name!r} not in the field after the update")
+        print(f"agent option {name!r} added; {len(old)} existing ids kept")
+        return 0
 
     def clear_agent(self, item_id):
         """#357: no Claude works the card any more."""
@@ -1376,6 +1418,8 @@ def main(a):
         b.focus([x.lstrip("#") for x in a[1:]])
     elif cmd == "agent" and len(a) == 3 and a[1].lstrip("#").isdigit():
         return b.agent(a[1].lstrip("#"), a[2])
+    elif cmd == "ensure-agent" and len(a) == 2:
+        return b.ensure_agent(a[1])
     elif cmd == "adopt" and len(a) == 2 and a[1].lstrip("#").isdigit():
         b.adopt(a[1].lstrip("#"))
     elif cmd == "move" and len(a) in (3, 4) and a[3:] in ([], ["--user-asked"]):

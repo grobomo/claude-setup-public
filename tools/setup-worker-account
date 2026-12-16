@@ -16,6 +16,8 @@
 #   5. clone claude-setup-public; git name/email = USER
 #   6. CLAUDE.md = mine (tools/sync-worker-rules --fix USER)
 #   7. attribution.pr = "" (hide-pr-attribution installer, #538)
+#   8. board Agent option USER (board ensure-agent, #665; runs as me,
+#      not USER; a failure only warns, route-act retries it)
 # Not here: GitHub token and Claude login (the user does those).
 # Env (tests): RUN (prefix that runs a command as USER; default
 # tools/as-worker USER setup), GH_BIN, REPO_URL (default from
@@ -92,6 +94,11 @@ os.replace(t, p)' "$HOOK" "$NOTICE_HOOK" || echo "step 3 failed" >&2
     echo "step 6 failed" >&2
   # no root needed: the installer only edits the worker's own settings
   as sh -s <"$HIDE" >/dev/null || echo "step 7 failed" >&2
+fi
+
+if [ $check_only = 0 ]; then
+  "${BOARD:-$R/tools/board}" ensure-agent "$U" ||
+    echo "step 8 failed: run tools/board ensure-agent $U" >&2
 fi
 
 # verify: one line per check
