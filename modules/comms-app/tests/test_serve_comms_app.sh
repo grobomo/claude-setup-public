@@ -1659,11 +1659,18 @@ w7=$(apost wake "{\"token\":\"$TOK\",\"name\":\"claude3\"}"); rm -f "$T/st/STOP-
 check "WK6 Stop all on: 503, nothing run" '[ "$w7" = 503 ] && [ "$(wc -l < "$T/wake.log")" = 2 ]'
 printf '{"name":"claude","time":%s,"text":"Busy"}' "$now" > "$T/st/status/claude.json"
 at=$(date -d @"$now" +%H:%M); out=$(curl -s $U/api/status); J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
-check "WK7 header: last activity time on every block; Wake on idle rows only, busy at once, 44 px, no raw color" 'echo "$out" | python3 -c "import json,sys;b={x[\"name\"]:x for x in json.load(sys.stdin)[\"blocks\"]};assert b[\"claude\"][\"at\"]==\"$at\" and b[\"claude2\"][\"at\"]==b[\"claude2\"][\"idle\"]" && [[ "$J" == *"else if(b.idle){r(nm+(b.standby?\": P0 standby, idle since \":\": idle since \")+b.idle+(b.why?\" (\"+b.why+\")\":\"\"));if(T){c.lastChild.appendChild(wakeb(b.name))"* && "$J" == *"else{if(b.at)nm+=\" (\"+b.at+\")\""* && "$J" == *"set(\"Waking...\",true);k.classList.add(\"busy\")"* && "$J" == *"fetch(\"api/wake\""* && "$C" == *"#cstat .wkb{float:right;margin-left:.5em;min-height:44px"* ]]'
+check "WK7 header: last activity time on every block; Wake on idle rows only, busy at once, 44 px, no raw color" 'echo "$out" | python3 -c "import json,sys;b={x[\"name\"]:x for x in json.load(sys.stdin)[\"blocks\"]};assert b[\"claude\"][\"at\"]==\"$at\" and b[\"claude2\"][\"at\"]==b[\"claude2\"][\"idle\"]" && [[ "$J" == *"else if(b.idle){r(nm+(b.standby?\": P0 standby, idle since \":\": idle since \")+b.idle+(b.why?\" (\"+b.why+\")\":\"\"));if(T){c.lastChild.appendChild(b.wake?el(\"span\",\"wkr\",b.wake):wakeb(b.name))"* && "$J" == *"else{if(b.at)nm+=\" (\"+b.at+\")\""* && "$J" == *"set(\"Waking...\",true);k.classList.add(\"busy\")"* && "$J" == *"fetch(\"api/wake\""* && "$C" == *"#cstat .wkb{float:right;margin-left:.5em;min-height:44px"* ]]'
 # #641 fix: the 3 s polls after Stop all / Resume / row stop force a
 # redraw only while their button is busy; forcing it for 2 min wiped
 # other buttons (Wake "Failed (429), retry").
 check "WK8 stop polls force redraw only while busy" 'echo "$J" | grep -q "if(document.querySelector(\"#stopbar button.busy\"))CSK=\"\";cstat()" && echo "$J" | grep -q "if(document.querySelector(\".rsb.busy\"))CSK=\"\";cstat()" && ! echo "$J" | grep -q "{CSK=\"\";cstat();if(++"'
+# #826: button -> text. claude2 was woken in WK3; fake router ticks say what happened.
+HBW=$T/st/router-heartbeat.json; n2=$(date +%s)
+wkt() { curl -s $U/api/status | python3 -c "import json,sys;print({x['name']:x for x in json.load(sys.stdin)['blocks']}['claude2']['wake'])"; }
+rm -f "$HBW"; o1=$(wkt)
+printf '{"time":%s,"workers":{"claude2":{"state":"no-cards"}},"routes":[],"starved":[]}' "$n2" > "$HBW"; o2=$(wkt)
+check "WK9 after the tap: waiting text, then the router's answer (no card)" '[ "$o1" = "Wake sent, waiting for the router" ] && [ "$o2" = "no worker-ok card for claude2" ]'
+check "WK10 UI: result text replaces the button; success redraws at once" '[[ "$J" == *"b.wake?el(\"span\",\"wkr\",b.wake):wakeb(b.name)"* && "$J" == *"set(\"Wake sent\",true);CSK=\"\";cstat()"* ]]'
 rm -r "$T/st/status" "$T/st2" "$WR"
 # #220 link summaries: token, http(s) only, label, log, cap, UI
 lk() { curl -s -w ' %{http_code}' -H 'Content-Type: application/json' -d "$1" "$U/api/lookup"; }
