@@ -978,7 +978,7 @@ def qa_note(number, path):
         tmp.close()
         path = tmp.name
     try:
-        r = subprocess.run([sec, "say", f"#{number}", "-F", path],
+        r = subprocess.run([sec, "say", f"{conf()['REPO']}#{number}", "-F", path],
                            capture_output=True, text=True)
     finally:
         if tmp:
@@ -1162,7 +1162,7 @@ def secretary_say(number, text, what):
     try:
         with os.fdopen(fd, "w") as f:
             f.write(text + "\n")
-        r = subprocess.run([sec, "say", f"#{number}", "-F", path],
+        r = subprocess.run([sec, "say", f"{conf()['REPO']}#{number}", "-F", path],
                            capture_output=True, text=True)
     finally:
         os.unlink(path)

@@ -59,7 +59,7 @@ chmod +x "$T/bin/"*
 fail=0
 t() { # name, expected rc, PR, [checks...]
   rm -f "$T/gh.log" "$T/board.log" "$T/sec.log" "$T/steps.log"
-  out=$(PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
+  out=$(REPO=o/board PATH="$T/bin:$PATH" BOARD="$T/bin/board" SECRETARY="$T/bin/secretary" \
     python3 -I "$T/tools/hand-merge-pr" "$3" 2>&1); rc=$?
   if [ "$rc" = "$2" ]; then echo "ok   $1 (rc $rc)"
   else echo "FAIL $1: want rc $2 got $rc :: $out"; fail=1; fi
@@ -82,7 +82,7 @@ lacks "no verify without OK" board.log "verify"
 t "part of" 0 3
 has "part-of merged" gh.log "pr merge 3"
 lacks "part-of: no verify" board.log "verify"
-has "part-of: note on parent card 50" sec.log "say --no-ask #50"
+has "part-of: note on parent card 50 (full form, #766)" sec.log "say --no-ask o/board#50"
 t "clean PR, no steps" 0 4
 has "no steps -> --no-test" board.log "verify 10 --no-test"
 has "no steps -> alert" sec.log "add-local alert"

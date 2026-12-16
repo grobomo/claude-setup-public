@@ -533,7 +533,7 @@ out=$($B verify 91 2>&1); rc=$?
 check "V1 verify without steps: exit 2, clear error, card unmoved (#396)" '[ $rc -eq 2 ] && [[ "$out" == *"no test steps"* ]] && ! $B list Verify | grep -q "^#91 " && [ ! -s "$BOARD_QA" ]'
 printf 'Open the app.\nYou see X.\n' > "$T/steps.txt"
 out=$($B verify 91 note --test "$T/steps.txt" 2>&1); rc=$?
-check "V2 verify --test: steps posted with ok|problem ask, card -> Verify (#396)" '[ $rc -eq 0 ] && grep -q "^say #91 -F " "$T/say.args" && grep -q "^How to test #91:" "$T/say.body" && grep -q "You see X" "$T/say.body" && grep -q "<!-- ask: ok|problem -->" "$T/say.body" && $B list Verify | grep -q "^#91 "'
+check "V2 verify --test: steps posted with ok|problem ask, card -> Verify (#396)" '[ $rc -eq 0 ] && grep -q "^say OWNER/REPO#91 -F " "$T/say.args" && grep -q "^How to test #91:" "$T/say.body" && grep -q "You see X" "$T/say.body" && grep -q "<!-- ask: ok|problem -->" "$T/say.body" && $B list Verify | grep -q "^#91 "'
 $B move 91 Queued >/dev/null
 out=$($B verify 91 --test-text "How to test: tap Y. <!-- ask: yes|no -->" 2>&1); rc=$?
 check "V3 own heading and ask marker are kept, not doubled" '[ $rc -eq 0 ] && [ "$(grep -c "How to test" "$T/say.body")" = 1 ] && [ "$(grep -c "<!-- ask:" "$T/say.body")" = 1 ]'
@@ -565,7 +565,7 @@ out=$(FAKE_SAY_FAIL=1 $B block 91 "waits on PR 5" 2>&1); rc=$?
 check "K3 secretary refuses: exit 2, no label, snapshot untouched" '[ $rc -eq 2 ] && [ -z "$(labels 91)" ] && ! grep -q "^#91 .*{blocked}" "$T/snap"'
 others=$(grep -v "^#91 " "$T/snap")
 out=$($B block "#91" "waits on  PR 5" 2>&1); rc=$?
-check "K4 block: label, reason posted, snapshot tagged (#410)" '[ $rc -eq 0 ] && [ "$out" = "#91 blocked: waits on PR 5" ] && [ "$(labels 91)" = blocked ] && grep -q "^say #91 -F " "$T/say.args" && grep -qx "Blocked: waits on PR 5" "$T/say.body" && grep -qx "#91 \[Queued\] .* {blocked}" "$T/snap"'
+check "K4 block: label, reason posted, snapshot tagged (#410)" '[ $rc -eq 0 ] && [ "$out" = "#91 blocked: waits on PR 5" ] && [ "$(labels 91)" = blocked ] && grep -q "^say OWNER/REPO#91 -F " "$T/say.args" && grep -qx "Blocked: waits on PR 5" "$T/say.body" && grep -qx "#91 \[Queued\] .* {blocked}" "$T/snap"'
 check "K5 after: hook no longer lists #91 (#410)" '[[ " $(hook_mine) " != *" #91 "* ]]'
 $B block 91 "again" >/dev/null 2>&1
 check "K6 block twice: one {blocked} tag" '[ "$(grep "^#91 " "$T/snap" | grep -o "{blocked}" | wc -l)" = 1 ]'
@@ -686,7 +686,7 @@ check "PA6 list: only unknown names -> the usual error, exit 2" '[ $rc -eq 2 ] &
 # #491: qa-note = say, then mark; a refused say marks nothing.
 printf '92\t%s\tnote card\n' $((now + 47*3600)) >> "$BOARD_QA"; printf 'status\n' > "$T/note.txt"
 out=$($B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
-check "QN1 qa-note: say called with the file, card marked noted" '[ $rc -eq 0 ] && grep -q "^say #92 -F $T/note.txt" "$T/say.args" && grep -q "^92	" "$BOARD_QA.notes"'
+check "QN1 qa-note: say called with the file, card marked noted" '[ $rc -eq 0 ] && grep -q "^say OWNER/REPO#92 -F $T/note.txt" "$T/say.args" && grep -q "^92	" "$BOARD_QA.notes"'
 $B qa-noted 92 >/dev/null; sed -i '/^92\t/d' "$BOARD_QA.notes"
 out=$(FAKE_SAY_FAIL=1 $B qa-note 92 -F "$T/note.txt" 2>&1); rc=$?
 check "QN2 qa-note: say fails -> rc != 0, not marked (#491)" '[ $rc -ne 0 ] && [[ "$out" == *"refused"* ]] && ! grep -q "^92	" "$BOARD_QA.notes"'
@@ -735,7 +735,7 @@ out=$($B add Queued "T655 parent" --label worker-ok 2>&1); par=$(printf '%s' "$o
 out=$($B add Queued "T655 other" --label worker-ok 2>&1); oth=$(printf '%s' "$out" | grep -o '#[0-9]*' | head -1 | tr -d '#')
 rm -f "$T/say.args"
 out=$($B add Queued "T655 phase A (part of #$par)" --label worker-ok 2>&1); rc=$?
-check "PO1 add (part of #P): worker-ok off #P, one note on #P (#655)" '[ $rc -eq 0 ] && [[ "$(labels $par)" != *worker-ok* ]] && grep -q "^say #$par -F " "$T/say.args" && grep -q "worker-ok removed" "$T/say.body"'
+check "PO1 add (part of #P): worker-ok off #P, one note on #P (#655)" '[ $rc -eq 0 ] && [[ "$(labels $par)" != *worker-ok* ]] && grep -q "^say OWNER/REPO#$par -F " "$T/say.args" && grep -q "worker-ok removed" "$T/say.body"'
 check "PO2 the new sub-card keeps its own worker-ok; an unrelated card too" '[[ "$(labels $((oth+1)))" == *worker-ok* ]] && [[ "$(labels $oth)" == *worker-ok* ]]'
 rm -f "$T/say.args"
 out=$($B add Queued "T655 phase B (part of #$par)" 2>&1); rc=$?
@@ -761,7 +761,7 @@ printf '#!/bin/sh\necho "$*" >> "%s/say678.log"\ncat "$4" > "%s/say.body"\n' "$T
 out=$(SECRETARY=$T/sec678 $B qa-backfill 2>&1); rc=$?
 check "QB2 card with a watch: row untouched (#678)" '[ $rc -eq 0 ] && [ "$(grep "^$w	" "$BOARD_QA")" = "$row_w" ] && [[ "$out" != *"#$w "* ]]'
 check "QB3 cards without a watch get one row, due in 48 h (#678)" '[ "$(grep -c "^$s	" "$BOARD_QA")" = 1 ] && [ "$(grep -c "^$x	" "$BOARD_QA")" = 1 ] && [ $(( $(awk -F"\t" -v n=$x "\$1==n{print \$2}" "$BOARD_QA") - $(date +%s) )) -gt 172000 ]'
-check "QB4 steps posted only where none existed, with ok|problem (#678)" '[ "$(grep -c "" "$T/say678.log")" = 1 ] && grep -q "^say #$x -F " "$T/say678.log" && grep -q "^How to test #$x:" "$T/say.body" && grep -q "<!-- ask: ok|problem -->" "$T/say.body"'
+check "QB4 steps posted only where none existed, with ok|problem (#678)" '[ "$(grep -c "" "$T/say678.log")" = 1 ] && grep -q "^say OWNER/REPO#$x -F " "$T/say678.log" && grep -q "^How to test #$x:" "$T/say.body" && grep -q "<!-- ask: ok|problem -->" "$T/say.body"'
 rm -f "$T/say.args"; out=$($B qa-backfill 2>&1)
 check "QB5 second run: nothing to do, nothing posted (#678)" '[[ "$out" == "qa-backfill: 0 card(s)" ]] && [ ! -e "$T/say.args" ]'
 y=$(nof "$($B add Verify "T678 refused" 2>&1)")

@@ -120,6 +120,23 @@ SUDO_LOG_DIR = (TESTING and os.environ.get("SUDO_LOG_DIR")) or \
 RUNID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
+def board_repo():
+    """The board repo OWNER/NAME for `secretary say` (#766): a bare #N is
+    refused when another watched repo has an item with that number.
+    Env REPO, else REPO= in board.env (the file board and secretary use)."""
+    r = os.environ.get("REPO", "")
+    if not r:
+        try:
+            for line in open(os.path.expanduser(
+                    "~/.config/claude-setup/board.env"), encoding="utf-8"):
+                if line.startswith("REPO="):
+                    r = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    return r if re.fullmatch(r"[\w.-]+/[\w.-]+", r) else die(
+        "set REPO=OWNER/NAME (env or board.env)", 2)
+
+
 def die(msg, code=1):
     print(f"approval-queue: {msg}", file=sys.stderr)
     sys.exit(code)
@@ -486,7 +503,7 @@ def note(n, text):
     """A card note that must never block the move (#645): secretary
     refuses even --no-ask while the card has an open ask marker (it
     would hide the buttons). Say so on stderr and go on."""
-    if run(SECRETARY, "say", "--no-ask", f"#{n}", text):
+    if run(SECRETARY, "say", "--no-ask", f"{board_repo()}#{n}", text):
         print(f"#{n} note not posted (open ask?)", file=sys.stderr)
 
 
@@ -722,7 +739,7 @@ def main(a):
                 die("usage: post PLAN ISSUE", 2)
             tmp = rest[0] + ".ask"
             open(tmp, "w").write(text)
-            rc = run(SECRETARY, "say", "--as", "claude", f"#{rest[1].lstrip('#')}", "-F", tmp)
+            rc = run(SECRETARY, "say", "--as", "claude", f"{board_repo()}#{rest[1].lstrip('#')}", "-F", tmp)
             os.unlink(tmp)
             return rc
     elif cmd == "audit" and len(rest) in (1, 2):
