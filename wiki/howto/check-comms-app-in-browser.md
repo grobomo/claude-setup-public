@@ -10,7 +10,7 @@ Touching anything under `modules/comms-app/`? Before every push run:
 tools/check-comms-app-browser
 ```
 
-Paste its FAIL lines (or "passed") in the PR body under "## Browser check". Exit 3 = skipped (not enough RAM, or not set up): write the skip line in the PR; do not force it, and never lower `CHECK_MIN_MB`. Exit 1 = a check FAILED: fix it and run again. It takes 1-3 minutes.
+Paste its FAIL lines (or "passed") in the PR body under "## Browser check". Exit 3 = skipped (not enough RAM, or auto-setup could not work): write the skip line in the PR; do not force it, and never lower `CHECK_MIN_MB`. Exit 1 = a check FAILED: fix it and run again. It takes 1-3 minutes.
 
 ## What it does
 
@@ -19,9 +19,15 @@ Paste its FAIL lines (or "passed") in the PR body under "## Browser check". Exit
 - RAM admission ([#636](../plans/more-workers.md)): skips with a message when `MemAvailable` is under 800 MB.
 - Playwright comes from a venv outside the container, mounted read-only (the image has no Playwright). Pins: `modules/comms-app/tests/playwright-req.txt`, same hashes as CI.
 
-## One-time setup per account
+## Setup (automatic since #697)
 
-The manager saves the image once: `podman save` of `localhost/claude-browser` to `/var/tmp/claude-browser-image/claude-browser.tar` (644, next to `claude-browser.tar.sha256`; [0076](../decisions/0076-shared-browser-tar-in-var-tmp.md)). Then each worker account runs `tools/check-comms-app-browser --setup` (checks the sha256 file, refuses on mismatch with "setup: tar checksum mismatch", loads the image from `BROWSER_TAR`, pip-installs the pinned Playwright into `~/.cache/claude-setup/pw-venv`; needs network, no sudo).
+The manager saves the image once: `podman save` of `localhost/claude-browser` to `/var/tmp/claude-browser-image/claude-browser.tar` (644, next to `claude-browser.tar.sha256`; [0076](../decisions/0076-shared-browser-tar-in-var-tmp.md)).
+
+Worker accounts need no manual step. When the image or the Playwright venv is missing, a normal run sets it up first and prints one line, e.g. `setup: loaded image, installed playwright`: it checks the sha256 file (refuses on mismatch with "setup: tar checksum mismatch", exit 2), loads the image from `BROWSER_TAR`, and pip-installs the pinned Playwright into `~/.cache/claude-setup/pw-venv` (needs network, no sudo). A lock file (`~/.cache/claude-setup/browser-setup.lock`, flock) keeps parallel runs from both loading; the second one waits up to 10 min, then re-checks.
+
+It still exits 3 ("skipped", say so in the PR) only when setup cannot work: no readable tar, pip fails, the lock stays held, or RAM admission.
+
+`tools/check-comms-app-browser --setup` is optional: it does the same and always re-runs the pip install (use it after the pins in `playwright-req.txt` change).
 
 ## Known limits
 

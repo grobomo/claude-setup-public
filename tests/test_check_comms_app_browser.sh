@@ -29,8 +29,22 @@ run) case "\$*" in *"node --version") [ -e "$T/nonode" ] && exit 127; echo v22; 
 esac
 SH
 chmod +x "$T/podman"
+# fake python (#697): "py -m venv DIR" makes DIR/bin/pip, which
+# "installs" playwright, or fails when $T/pipfail exists. Offline.
+cat > "$T/py" <<SH
+#!/bin/sh
+d=\$3; mkdir -p "\$d/bin"
+cat > "\$d/bin/pip" <<P
+#!/bin/sh
+[ -e "$T/pipfail" ] && { echo "pip: no network" >&2; exit 1; }
+mkdir -p "\$d/lib/python3.12/site-packages/playwright"; echo y > "$T/pipped"
+P
+chmod +x "\$d/bin/pip"
+SH
+chmod +x "$T/py"
 printf 'MemAvailable: 1500000 kB\n' > "$T/mem"
 export PODMAN=$T/podman MEMINFO=$T/mem PW_VENV=$T/venv BROWSER_TAR=$T/img.tar
+export PIP_PYTHON=$T/py CHECK_LOCK=$T/setup.lock
 fails=0
 t() { n=$1 want_rc=$2 want=$3; shift 3
   out=$("$S" "$@" 2>&1); rc=$?
@@ -64,16 +78,33 @@ t "4 low RAM -> skipped rc 3, no run" 3 "skipped: MemAvailable 488 MB < 800"
 printf 'MemAvailable: 1500000 kB\n' > "$T/mem"
 rm -f "$T/args"; CHECK_MIN_MB=9999 "$S" >/dev/null 2>&1
 ok "4b skipped means podman run not called" "$([ ! -e "$T/args" ] && echo y)"
-touch "$T/noimage" "$T/img.tar"
-t "5 no image -> skipped rc 3" 3 "skipped: no image"
+ok "4c all present: no setup lock taken" "$([ ! -e "$T/setup.lock" ] && echo y)"
+# 5-7: auto-setup (#697) and --setup
+touch "$T/noimage"; rm -f "$T/args"
+t "5 no image, no tar -> skipped rc 3" 3 "setup: no image and no $T/img.tar"
+ok "5a no tar: podman run not called" "$([ ! -e "$T/args" ] && echo y)"
 echo data > "$T/img.tar"; echo "0000000000000000000000000000000000000000000000000000000000000000  img.tar" > "$T/img.tar.sha256"
 t "5b wrong checksum -> refused rc 2" 2 "setup: tar checksum mismatch" --setup
-ok "5c wrong checksum: podman load not called" "$([ ! -e "$T/loaded" ] && echo y)"
+t "5c wrong checksum, auto-setup -> rc 2" 2 "setup: tar checksum mismatch"
+ok "5d wrong checksum: podman load not called" "$([ ! -e "$T/loaded" ] && echo y)"
 (cd "$T" && sha256sum img.tar > img.tar.sha256)
-t "6 setup loads image from tar" 0 "setup ok" --setup
+t "6 auto-setup loads image, then checks" 0 "^setup: loaded image$"
 ok "6b correct checksum: loaded" "$([ -e "$T/loaded" ] && echo y)"
-rm -f "$T/noimage"; mv "$T/venv" "$T/v2"
-t "7 no playwright -> skipped rc 3" 3 "skipped: no Playwright"
+ok "6c then the check ran" "$(printf %s "$out" | grep -x 'comms-app browser check: passed')"
+touch "$T/noimage"; rm -f "$T/loaded"
+t "6d --setup loads image from tar" 0 "setup ok" --setup
+ok "6e --setup: loaded" "$([ -e "$T/loaded" ] && echo y)"
+mv "$T/venv" "$T/v2"; touch "$T/pipfail"
+t "7 no playwright, pip fails -> skipped rc 3" 3 "setup: pip install failed"
+rm "$T/pipfail"; rm -rf "$T/venv"; touch "$T/noimage"
+t "7b both missing -> one setup line, check runs" 0 "^setup: loaded image, installed playwright$"
+ok "7c playwright from the new venv mounted" "$(grep -x "$T/venv/lib/python3.12/site-packages:/pw:ro,Z" "$T/args")"
+rm -rf "$T/venv"; rm -f "$T/pipped"
+flock "$T/setup.lock" sleep 5 & sleep 0.3
+CHECK_LOCK_WAIT=1 t "7d lock held -> skipped rc 3" 3 "skipped: setup lock"
+ok "7e lock held: no pip install" "$([ ! -e "$T/pipped" ] && echo y)"
+wait
+mv "$T/v2" "$T/venv"
 t "8 bad arg -> rc 2" 2 "usage" --nope
 grep -q 'PW_CDP_URL' "$D/modules/comms-app/tests/take-screenshots.py" && echo "ok   9 CDP hook in take-screenshots.py" || { echo "FAIL 9"; fails=$((fails+1)); }
 grep -q 'install .*libatomic' "$D/modules/browsing/Containerfile" && echo "ok   10 Containerfile installs libatomic (Playwright node driver)" || { echo "FAIL 10 no libatomic in Containerfile"; fails=$((fails+1)); }
