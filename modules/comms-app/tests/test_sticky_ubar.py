@@ -60,8 +60,15 @@ check("chip taps fold/unfold, keyboard too",
 check("chip on = bold", rule("#stopbar .alarm.on")
       == "color:var(--fg);font-weight:bold")
 A = rule("#stopbar .alarm")
-check("chip may shrink so buttons stay on the row",
-      "min-width:0" in A and "flex:1 1 0" in A)
+check("chip has room (12em) but may shrink (#680)",
+      "min-width:0" in A and "flex:1 1 12em" in A)
+check("bar wraps; paused: chip takes the full row (#680)",
+      "flex-wrap:wrap" in rule("#stopbar")
+      and rule("#stopbar.on .alarm") == "flex-basis:100%")
+check("open chip never breaks inside a word (#680)",
+      "overflow-wrap:break-word" in rule("#stopbar .alarm.open .cr")
+      and "anywhere" not in A + rule("#stopbar .alarm.open .cr")
+      and "break-all" not in src.split("#stopbar .alarm")[1][:400])
 check("folded chip lines cut with ...", "text-overflow:ellipsis"
       in rule("#stopbar .alarm .cr"))
 check("buttons stay right", rule("#stopbar>button:first-of-type")
