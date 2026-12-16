@@ -48,11 +48,14 @@ chmod +x "$T/gh"
 B="python3 -I $ROOT/tools/board"
 cnt() { wc -l < "$T/calls" 2>/dev/null || echo 0; }
 
+# shellcheck disable=SC2034  # read inside the eval-ed check strings
 s=$(date +%s.%N); out=$($B lint 2>&1); rc=$?; e=$(date +%s.%N)
+# shellcheck disable=SC2034  # read inside the eval-ed check strings
 c1=$(cnt)
 check "LF1 300-card lint exits 0 in under 5 s" '[ $rc -eq 0 ] && awk "BEGIN{exit !($e - $s < 5)}"'
 # one board read + status field (2 gh) + at most one ask lookup (2 calls) per Waiting card
 check "LF2 gh calls bounded: 2 + 3 per Waiting card (60 cards)" '[ "$c1" -le $((2 + 3 * 60)) ]'
+# shellcheck disable=SC2034  # read inside the eval-ed check strings
 c2=$(cnt); out=$($B lint 2>&1)
 check "LF3 second lint: only the 60 ask lookups (2 calls each), no board read" '[ $(( $(cnt) - c2 )) -le 120 ]'
 check "LF4 no state mismatch reported on a consistent board" '! echo "$out" | grep -q "open but in"'
