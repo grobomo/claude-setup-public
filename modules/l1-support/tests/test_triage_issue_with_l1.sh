@@ -27,6 +27,7 @@ EOF
 cat > "$T/claude" <<EOF
 #!/bin/sh
 printf '%s\n' "\$@" > "$T/args"; cat > "$T/stdin"; ls > "$T/cwdls"
+echo x >> "$T/claude.calls"
 python3 -c 'import json,sys; print(json.dumps({"result": open(sys.argv[1]).read()}))' "$T/answer"
 EOF
 # Fake secretary: appends its args (one call per line).
@@ -36,6 +37,8 @@ printf '%s|' "\$@" >> "$T/sec.log"; echo >> "$T/sec.log"
 # like the real one: remind refuses a time not in the future
 if [ "\$1" = remind ] && [ "\$(date -d "\$3" +%s)" -le "\$(date +%s)" ]; then exit 2; fi
 [ -e "$T/sec.fail" ] && exit 1
+# #704: a refusal like the real "say" (die(..., 2): text on stderr)
+[ -e "$T/sec.refuse" ] && { echo "refused: REFUSEMARK text check" >&2; exit 2; }
 exit 0
 EOF
 # Fake set-issue-priority: logs args, answers with $T/prio.out / $T/prio.rc
@@ -162,6 +165,8 @@ check "D2 own prompt, no tools" 'grep -q "worker_ok" "$T/args" && [ "$(grep -A1 
 check "D3 L2 sees owner comments only" 'grep -q BODYMARK "$T/stdin" && grep -q "note: ok" "$T/stdin" && ! grep -q OTHERMARK "$T/stdin"'
 check "D4 logged as dispatch, labelled" 'dlog | grep -q "\"mode\": \"dispatch\", \"labelled\": true"'
 
+touch "$T/sec.refuse"; dr; rm "$T/sec.refuse"
+check "D5r say refused: stderr text in why (#704)" '[ $rc = 5 ] && dlog | grep -q "\"why\": \"say: exit 2: refused: REFUSEMARK"'
 touch "$T/sec.fail"; dr; rm "$T/sec.fail"
 check "D5 say fails: no label, retry 5" '[ $rc = 5 ] && ! grep -q -- "--add-label" "$T/gh.log" && dlog | grep -q "\"labelled\": false" && dlog | grep -q "\"why\": \"say:"'
 touch "$T/gh.editfail"; dr; rm "$T/gh.editfail"
@@ -263,6 +268,32 @@ GH_BIN="$T/ghp" run pending
 check "P5 two failed tries: given up" '[ -z "$out" ]'
 echo 'x' > "$T/ghp.bad"; GH_BIN=/bin/false run pending
 check "P6 gh error: exit 5, no traceback" '[ $rc = 5 ] && ! echo "$out" | grep -q Traceback'
+
+# --- #704: refusal text logged; refused post retried once; per-run cap ---
+rm -f "$T/st/l1.log" "$T/claude.calls"
+iss "Watchdog failed" "[L4] watchdog failed"
+echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
+touch "$T/sec.refuse"; run '#31'
+check "R1 refused say: exit 1, stderr text in the log error" '[ $rc = 1 ] && tail -1 "$T/st/l1.log" | grep -q "\"error\": \"secretary: exit 2: refused: REFUSEMARK text check\""'
+check "R2 log error has no command text" '! tail -1 "$T/st/l1.log" | grep -q "Suggested priority"'
+GH_BIN="$T/ghp" run pending
+check "R3 one refusal: still pending (one retry)" '[ "$out" = "$(printf "#30\n#31")" ]'
+run '#31'; rm "$T/sec.refuse"
+GH_BIN="$T/ghp" run pending
+check "R4 refused twice: dropped, 2 model calls in all" '[ "$out" = "#30" ] && [ "$(wc -l < "$T/claude.calls")" = 2 ]'
+{ echo "["; for n in $(seq 100 129); do iw $n "[L4] backlog $n" OWNER "" 0 "$NOW"; [ $n = 129 ] || echo ,; done; echo "]"; } > "$T/api.json"
+rm -f "$T/st/l1.log" "$T/claude.calls"
+GH_BIN="$T/ghp" run pending
+refs=$out
+check "L1 30 pending: one run lists 2" '[ "$refs" = "$(printf "#100\n#101")" ]'
+for r in $refs; do run "$r"; done
+check "L2 30 pending: one tick makes 2 model calls" '[ "$(wc -l < "$T/claude.calls")" = 2 ]'
+GH_BIN="$T/ghp" run pending
+check "L3 next tick: the next 2" '[ "$out" = "$(printf "#102\n#103")" ]'
+L1_PENDING_PER_RUN=0 GH_BIN="$T/ghp" run pending
+check "L4 L1_PENDING_PER_RUN=0: none" '[ -z "$out" ] && [ $rc = 0 ]'
+L1_PENDING_PER_RUN=x GH_BIN="$T/ghp" run pending
+check "L5 bad L1_PENDING_PER_RUN: default 2" '[ "$out" = "$(printf "#102\n#103")" ]'
 
 # --- #480: a user question goes to the ask path ---
 echo '{"related":[],"priority":"P2","urgent":false,"answer":"See the wiki."}' > "$T/answer"
