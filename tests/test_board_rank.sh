@@ -5,6 +5,7 @@
 # then number. Fake GraphQL page, no network.
 # Usage: bash tests/test_board_rank.sh
 set -u
+unset BOARD  # #777: the caller's BOARD must not pick the tool under test
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 # #751: list and cards-json share a cache file; off here, so this test
 # never writes the real state dir and each call sees NODES as changed.

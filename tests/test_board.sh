@@ -4,6 +4,7 @@
 # Checks are strings run later by eval (shellcheck cannot see inside).
 # shellcheck disable=SC2016,SC2034
 set -u
+unset QA_HOURS  # #777: a QA_HOURS from the caller changes the due times
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B="python3 -I $ROOT/tools/board"
 T=$(mktemp -d)
