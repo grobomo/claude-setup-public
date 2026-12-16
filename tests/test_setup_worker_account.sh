@@ -17,6 +17,8 @@ f=$HOME/.claude/settings.json
 [ -s "$f" ] || echo '{}' >"$f"
 python3 -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d.setdefault("permissions",{})["defaultMode"]="bypassPermissions";json.dump(d,open(p,"w"))' "$f"
 EOF
+printf 'REPO=own/board\nPUBLIC_REPO=own/pub\nTOKEN=secret\n' >"$T/my-board.env"
+export BOARD_ENV=$T/my-board.env
 export RUN="env HOME=$T/home" GH_BIN=$T/src/gh REPO_URL=$T/repo.git \
   ME=$(id -un) PREP=$T/prep.sh SKIP_RULES=1
 S=$R/tools/setup-worker-account
@@ -43,7 +45,24 @@ rm -f "$T/board.log"; "$S" --check claude3 >/dev/null 2>&1
 t "check-only does not touch the board (#665)" '[ ! -e "$T/board.log" ]'
 printf '#!/bin/sh\nexit 1\n' >"$T/board"
 out=$("$S" claude3 2>&1); rc=$?
-t "ensure-agent failure only warns (#665)" '[ $rc = 0 ] && grep -q "step 8 failed" <<<"$out"'
+t "ensure-agent failure only warns (#665)" '[ $rc = 0 ] && grep -q "step 9 failed" <<<"$out"'
+# #713: worker board.env, names only, read-card works from it
+W=$T/home/.config/claude-setup/board.env
+t "board.env has REPO and PUBLIC_REPO only" '[ "$(cat "$W")" = "REPO=own/board
+PUBLIC_REPO=own/pub" ]'
+t "board.env has no token, mode 600" '! grep -q secret "$W" && [ "$(stat -c %a "$W")" = 600 ]'
+printf '#!/bin/sh\nfor a; do :; done; echo "$a" >"%s/gh.arg"; echo "{\\"title\\":\\"x\\"}"\n' "$T" >"$T/fakegh"; chmod +x "$T/fakegh"
+env -u REPO HOME=$T/home BOARD_CONFIG=$W GH=$T/fakegh python3 -I "$R/tools/read-card" 5 >/dev/null 2>&1
+t "read-card finds repo from worker file" '[ "$(cat "$T/gh.arg")" = "repos/own/board/issues/5" ]'
+BOARD_ENV=$T/none "$S" --check claude3 >/dev/null 2>&1
+t "no REPO/PUBLIC_REPO source -> step skipped, setup ok" 'BOARD_ENV=$T/none "$S" claude3 2>&1 | grep -q "step 8 skipped"'
+printf 'REPO=own/other\nPUBLIC_REPO=own/pub\n' >"$T/my-board.env"
+t "M8 changed repo -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
+"$S" claude3 >/dev/null 2>&1
+t "re-run repairs board.env" '"$S" --check claude3 >/dev/null 2>&1'
+rm "$W"
+t "M9 lost board.env -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
+"$S" claude3 >/dev/null 2>&1
 # mutations: each verify check must notice its own damage
 echo x >>"$T/home/.local/bin/gh"
 t "M1 changed gh -> check fails" '! "$S" --check claude3 >/dev/null 2>&1'
