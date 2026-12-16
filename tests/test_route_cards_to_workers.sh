@@ -484,6 +484,18 @@ chk "V3 head after a changes verdict: waits 5 min" '[[ $LOG != *review* ]] && [[
 rvage5; r
 chk "V3 ... after a changes verdict, 10 min: reviewed (#506)" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:changes"* ]]'
 # a plain re-push (earlier verdict not "changes", no fix run) keeps the 1 h gap
+# #798: checks pending -> held; red -> fix run, no review; green -> reviewed
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+rm -rf "$T/proc/45"; : >"$T/log"
+printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":"","pending":true}]' >"$T/prs/5"; r
+r  # first tick adopts the PR into a review row; second tick may review
+chk "V22 pending checks: no review, says so" '[[ $LOG != *review* ]] && [ -z "$(rv)" ] && [[ $OUT == *"checks pending"* ]]'
+printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":"ci: lint","pending":false}]' >"$T/prs/5"; r
+chk "V23 red checks: no review (fix run owns it)" '[[ $LOG != *review* ]] && [ -z "$(rv)" ]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
+rm -rf "$T/proc/45"; : >"$T/log"
+printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":"","pending":false}]' >"$T/prs/5"; r; r
+chk "V24 green: reviewed" '[[ $LOG == *"review 12"* ]] && [ -n "$(rv)" ]'
 review ""; echo no-blocking-findings >"$T/review.verdict"; r; : >"$T/log"
 rvnow; pr5 OPEN h2 ""; rvage5; r
 chk "V3b plain re-push after 10 min: still waits 1 h" '[[ $LOG != *review* ]] && [[ $OUT == *"1 per card per hour"* ]]'

@@ -1957,6 +1957,9 @@ class Router:
         url, head, num = p["url"], p.get("head") or "", p.get("number")
         if env("ROUTE_REVIEW") == "off" or not head or not str(num).isdigit():
             return
+        if p.get("pending"):  # #798: checks still run: not handed over yet
+            print(f"#{card}: auto-review waits (checks pending, PR {num})")
+            return
         # #635: the review is of head + body: a body-only edit (a waiver
         # sentence) gets a fresh review. key = head, or head-BODYTAG.
         realhead = head
