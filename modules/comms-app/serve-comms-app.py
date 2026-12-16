@@ -1724,28 +1724,28 @@ SCHED_FREQ_GAP = 15 * 60  # #832: average gap below this (s) = frequent job
 
 
 def sched_triggers(d, limit=SCHED_TRIG_MAX):
-    """#832: one row per job (its newest start), newest first:
+    """#832: the trigger feed, one row per run, newest first:
     {"runs": [{"job", "at" (epoch s), "ok" (True/False/None=running)}],
-    "frequent": n, "failed": m}. A job whose starts average less than
-    SCHED_FREQ_GAP apart is frequent: left out unless its last run
-    failed (then it is a row and counted in "failed"); the page shows
-    one summary line for them. Data: list-scheduled-jobs.py --json."""
-    rows, freq, failed = [], 0, 0
+    "frequent": n, "failed": m, "last": newest frequent start or 0}.
+    A job whose starts average less than SCHED_FREQ_GAP apart is
+    frequent: no row per run, one summary line on the page; each failed
+    run of it still is a row (counted in "failed"). Data:
+    list-scheduled-jobs.py --json."""
+    rows, freq, failed, last = [], 0, 0, 0
     for j in d.get("jobs", []):
         h = [r for r in j.get("history") or [] if "at" in r]
         if not h:
             continue
-        last = max(h, key=lambda r: r["at"])
-        row = {"job": j["job"], "at": last["at"], "ok": last.get("ok")}
-        if len(h) >= 2 and (last["at"] - min(r["at"] for r in h)) / (len(h) - 1) < SCHED_FREQ_GAP:
+        top = max(r["at"] for r in h)
+        if len(h) >= 2 and (top - min(r["at"] for r in h)) / (len(h) - 1) < SCHED_FREQ_GAP:
             freq += 1
-            if row["ok"] is False:
-                failed += 1
-                rows.append(row)
-            continue
-        rows.append(row)
+            last = max(last, top)
+            bad = [r for r in h if r.get("ok") is False]
+            failed += bool(bad)
+            h = bad
+        rows += [{"job": j["job"], "at": r["at"], "ok": r.get("ok")} for r in h]
     rows.sort(key=lambda x: (-x["at"], x["job"]))
-    return {"runs": rows[:limit], "frequent": freq, "failed": failed}
+    return {"runs": rows[:limit], "frequent": freq, "failed": failed, "last": last}
 
 
 def sched_when(us):
@@ -3928,8 +3928,8 @@ function p0n(){var s=P0&&P0.card||0;if(P0W&&(P0W.n==s||Date.now()-P0W.t>60000))P
 function p0ui(){var n=p0n(),R=$("p0bar"),k=$("p0b");document.body.classList.toggle("p0pick",PICK);R.textContent="";R.hidden=!(n||PICK);
  if(PICK){R.appendChild(el("span","","Tap the card to make P0"));var c=el("button","","Cancel");c.onclick=function(){PICK=false;p0ui()};R.appendChild(c)}else if(n)R.appendChild(el("span","","All hands: #"+n+(P0&&P0.pending&&P0.card==n?" (waiting for plan)":"")+(WK.length?" - "+p0cnt()+" of "+WK.length+" workers on P0":"")));
  if(k){k.textContent=PICK?"Pick a card":n?"P0: #"+n:"P0";k.classList.toggle("on",!!n);k.setAttribute("aria-pressed",!!(n||PICK));k.classList.toggle("busy",!!P0W)}}
-// #832: "Scheduled tasks" at the top: one row per timer job (newest start), frequent jobs as one summary line (GET api/sched-runs).
-function schedget(){fetch("api/sched-runs").then(function(r){return r.json()}).then(function(d){var ul=$("schedl"),rs=d.runs||[];ul.textContent="";rs.forEach(function(x){var li=mk("li"),t=new Date(x.at*1000);li.textContent=x.job+" "+t.toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+(x.ok===false?" FAILED":x.ok===null?" running":"");if(x.ok===false)li.className="bad";ul.appendChild(li)});if(d.frequent){var f=mk("li");f.textContent="+"+d.frequent+" frequent job"+(d.frequent==1?"":"s")+", "+(d.failed?d.failed+" failed":"all ok");ul.appendChild(f)}$("schede").textContent=d.error?"Could not load scheduled tasks":"No scheduled task has run yet";$("schede").hidden=rs.length>0||!!d.frequent}).catch(function(){})}
+// #832: "Scheduled tasks" at the top: one row per run, frequent jobs as one summary line (GET api/sched-runs).
+function schedget(){fetch("api/sched-runs").then(function(r){return r.json()}).then(function(d){var ul=$("schedl"),rs=d.runs||[];ul.textContent="";rs.forEach(function(x){var li=mk("li"),t=new Date(x.at*1000);li.textContent=x.job+" "+t.toLocaleString([],{weekday:"short",hour:"2-digit",minute:"2-digit"})+(x.ok===false?" FAILED":x.ok===null?" running":"");if(x.ok===false)li.className="bad";ul.appendChild(li)});if(d.frequent){var f=mk("li");f.textContent=d.frequent+" frequent job"+(d.frequent==1?"":"s")+": "+(d.failed?d.failed+" failed":"all ok")+", last "+new Date(d.last*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:false});ul.appendChild(f)}$("schede").textContent=d.error?"Could not load scheduled tasks":"No scheduled task has run yet";$("schede").hidden=rs.length>0||!!d.frequent}).catch(function(){})}
 schedget();
 function p0get(){fetch("api/p0").then(function(r){return r.json()}).then(function(d){P0=d;p0ui()}).catch(function(){})}
 function p0post(b,n){P0W={n:n,t:Date.now()};p0ui();b.token=T;
