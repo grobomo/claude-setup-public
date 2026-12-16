@@ -252,6 +252,19 @@ python3 -I -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d.pop("blocker
 go; t "gh backoff active: no issue list call" '[ "$(grep -c "^issue list" "$T/gh.log")" = 2 ]'
 rm -f "$T/gl/blocked-until"
 
+# #805: protected + valid .ok -> one alert per head
+al() { cat "$T/say.log" 2>/dev/null | grep -c "approved but protected"; }
+reset; rm -f "$T/rv/"*; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "#805 protected, no .ok: no alert" '[ "$(al)" = 0 ]'
+mok12() { echo "manager-ok #12 $HD" >"$T/rv/pr-12-${HD:0:12}.ok"; chmod 600 "$T/rv/pr-12-${HD:0:12}.ok"; }
+mok12; go
+t "#805 protected + .ok: one alert" '[ "$(al)" = 1 ] && grep -q "run tools/hand-merge-pr 12" "$T/say.log" && ! merged'
+go; t "#805 same head: no 2nd alert" '[ "$(al)" = 1 ]'
+HD=$H2; pr; review no-blocking-findings; mok12; go
+t "#805 new head: alerts again" '[ "$(al)" = 2 ]'
+reset; rm -f "$T/rv/"*; mok12; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go --dry-run
+t "#805 dry run: no alert" '[ "$(al)" = 0 ]'
+
 # #732: manager branch PRs merge only with a valid .ok for the head
 mgr() {  # mgr TITLE: PR 12 on branch fix-x, title TITLE, head $HD
   reset; rm -f "$T/rv/"*
@@ -273,7 +286,9 @@ t "manager PR, head moved after .ok: skipped silently" '! merged && ! grep -q "P
 mgr "#507 Fix thing"; mok; chmod 660 "$T/rv/pr-12-${HD:0:12}.ok"; go
 t "manager PR, .ok group-writable: skipped" '! merged'
 mgr "#507 Fix thing"; mok; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
-t "manager PR + .ok, protected: not merged, one log line, no comment" '! merged && [ "$(grep -c "PR 12 (manager)" <<<"$out")" = 1 ] && grep -q "protected path" <<<"$out" && ! grep -q "^say " "$T/say.log" 2>/dev/null'
+t "manager PR + .ok, protected: not merged, one log line, no comment" '! merged && [ "$(grep -c "manager OK but not merged" <<<"$out")" = 1 ] && grep -q "protected path" <<<"$out" && ! grep -q "^say " "$T/say.log" 2>/dev/null'
+t "#805 manager PR + .ok, protected: one alert" '[ "$(al)" = 1 ]'
+go; t "#805 manager PR, same head: still one alert" '[ "$(al)" = 1 ]'
 mgr "#507 Fix thing"; mok; echo '[{"name":"tests","bucket":"fail"}]' >"$T/checks.json"; go
 t "manager PR + .ok, CI red: not merged, no comment" '! merged && ! grep -q "^say " "$T/say.log" 2>/dev/null'
 mgr "#507 Fix thing"; mok; sed -i 's/"MERGEABLE"/"CONFLICTING"/' "$T/list.json"; go

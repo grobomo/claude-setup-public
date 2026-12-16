@@ -44,7 +44,9 @@ alert per head; tools/approve-pr N then passes it (self-merge-pr).
 is also merged, but only with a valid pr-N-HEAD12.ok for its head (the
 file checks of gate 4), green CI and no conflict: self-merge-pr
 --manager-pr. No .ok, draft, conflict or CI pending: silent skip.
-Protected path or red CI: one log line, no PR comment. After the merge:
+Protected path or red CI: one log line, no PR comment (#805: a protected
+path with a valid .ok also queues one secretary alert per head, "run
+tools/hand-merge-pr N"). After the merge:
 a leading "#N" title gets board verify N like a worker PR; a title with
 "(part of #N)" gets a log note only.
 #765: after every merge, tools/accept-merged-decisions N -R REPO flips
@@ -339,6 +341,26 @@ class Sweep:
         else:
             self.seen[key] = head
 
+    def alert_protected(self, who, n, head, why):
+        """#805: gate 3 stopped a PR the manager already approved (valid
+        .ok for this head): one alert per head says to hand-merge it.
+        Without the .ok the old behaviour stays (no alert)."""
+        key = f"protected:{n}"
+        if not why.startswith("protected path") or self.seen.get(key) == head:
+            return
+        if not os.path.exists(os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
+            return
+        log(f"{who}: approved but protected; alerting once")
+        if self.dry:
+            return
+        arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: approved but protected",
+                      f"PR {n}: approved but protected; run tools/hand-merge-pr {n}"
+                      f" (head {head[:7]}).")
+        if arc:
+            log(f"{who}: could not queue the protected alert (rc {arc})")
+        else:
+            self.seen[key] = head
+
     def alert_blockers(self, open_prs):
         """#690: open PRs named by a Queued card as 'after #N (PR M)'."""
         now = time.time()
@@ -446,6 +468,7 @@ class Sweep:
             why = reason(out)
             if "needs-main-review" in why or why.startswith("protected path"):
                 self.alert_ok_comment(who, n, head)
+            self.alert_protected(who, n, head, why)
             if self.seen.get(n) == head:
                 log(f"{who}: not merged ({why}); already commented on this commit")
                 return
@@ -494,6 +517,7 @@ class Sweep:
                 self.verify(who, n, lead.group(1))
         else:
             log(f"{who}: manager OK but not merged ({reason(out)}), rc {rc}; no comment")
+            self.alert_protected(who, n, head, reason(out))
 
     def run(self):
         f = "number,title,headRefName,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup"
@@ -515,7 +539,8 @@ class Sweep:
                      if k in open_now or k in ("blockers", "blockers_at")
                      or (k.startswith("noroute:") and k[8:] in open_now)
                      or (k.startswith("ok:") and k[3:] in open_now)
-                     or (k.startswith("refused:") and k[8:] in open_now)}
+                     or (k.startswith("refused:") and k[8:] in open_now)
+                     or (k.startswith("protected:") and k[10:] in open_now)}
         self.save()
         return 0
 
