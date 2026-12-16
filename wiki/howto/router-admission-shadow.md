@@ -14,7 +14,7 @@ Compare `allow` with `static_allow` over 24 h before enabling it: run `tools/rep
 
 ## Settings (env of the router)
 - `ROUTE_MAX_RUNNING`: unset = `auto`. A number is pinned. `ROUTE_MAX_RUNNING=2` is the kill switch: admission always answers with the static count.
-- `ROUTE_MAX_RUNNING_CAP`: ceiling of `auto` (default 3). A start also needs at least one queued worker-ok card (#808).
+- `ROUTE_MAX_RUNNING_CAP`: ceiling of `auto`. Unset = the number of workers in the roster, min 1 (#816, decision 0085); set = that number. The `ROUTE_MAX_RUNNING=2` kill switch still wins. A start also needs at least one queued worker-ok card (#808).
 - `ROUTE_ADMISSION_STATE`, `ROUTE_HISTORY`: state and log files (defaults in the state dir).
 
 ## Rules (all must hold to allow one more)

@@ -251,6 +251,16 @@ def log_oom_kill(path, now, card, worker):
         print(f"router: oom row not written: {e}")
 
 
+def count_cap(env):
+    """#816: the count ceiling. ROUTE_MAX_RUNNING_CAP wins when set;
+    else the number of workers in the roster (min 1); 3 if the caller
+    gave no worker list."""
+    v = env.get("ROUTE_MAX_RUNNING_CAP")
+    if v:
+        return int(v)
+    return max(1, len(env["workers"])) if env.get("workers") else 3
+
+
 def shadow_tick(now, running, queued, env, root=None):
     """One shadow decision. running: [(worker, started_epoch)] of the
     running routes; queued: count of Queued worker-ok cards; env: dict
@@ -260,7 +270,7 @@ def shadow_tick(now, running, queued, env, root=None):
     sp, hp = env["state_path"], env["history_path"]
     state, warn = _load(sp), []
     mode = parse_max(env.get("ROUTE_MAX_RUNNING"))
-    cap = int(env.get("ROUTE_MAX_RUNNING_CAP") or 3)
+    cap = count_cap(env)
     try:
         mi, ps, deltas, state, extra = gather(state, warn, root)
     except Exception as e:  # noqa: BLE001 - any file shape: fail safe

@@ -205,5 +205,22 @@ _r = [json.loads(x) for x in open(_h)]
 chk("D1 oom-kill rows appended", [x["card"] for x in _r] == [77, 78] and _r[0]["kind"] == "oom-kill", _r)
 ra.log_oom_kill("/proc/nope/h.jsonl", 1, 1, "w")
 chk("D2 unwritable path does not raise", True)
+# #816: count cap follows the roster
+W4 = ["claude2", "claude3", "claude4", "claude5"]
+env16 = dict(env, workers=W4)
+run = lambda n: [("nobody-x", NOW - 999)] * n
+chk("E1 cap unset: cap = 4 workers", ra.count_cap(env16) == 4)
+chk("E2 cap unset, no worker list: 3", ra.count_cap(env) == 3 and ra.count_cap(dict(env, workers=[])) == 3)
+chk("E3 cap env wins", ra.count_cap(dict(env16, ROUTE_MAX_RUNNING_CAP="3")) == 3)
+fake(); r = ra.shadow_tick(NOW + 20000, run(3), 5, env16, cg)
+chk("E4 4 workers, running 3: count passes", r["allow"], r)
+fake(); r = ra.shadow_tick(NOW + 20100, run(4), 5, env16, cg)
+chk("E5 4 workers, running 4: count: running 4 >= 4", not r["allow"] and r["reason"] == "count: running 4 >= 4", r)
+fake(); r = ra.shadow_tick(NOW + 20200, run(3), 5, dict(env16, ROUTE_MAX_RUNNING_CAP="3"), cg)
+chk("E6 cap env 3: fixed 3 holds running 3", not r["allow"] and r["reason"] == "count: running 3 >= 3", r)
+fake(); r = ra.shadow_tick(NOW + 20300, run(2), 5, dict(env16, ROUTE_MAX_RUNNING="2"), cg)
+chk("E7 kill switch 2 beats 4 workers", not r["allow"] and r["reason"].startswith("pinned"), r)
+fake(); r = ra.shadow_tick(NOW + 20400, run(2), 5, dict(env16, ROUTE_MAX_RUNNING="2", ROUTE_MAX_RUNNING_CAP="9"), cg)
+chk("E8 kill switch 2 beats cap 9", not r["allow"] and r["reason"].startswith("pinned"), r)
 print(f"passed {P}, failed {F}"); sys.exit(1 if F else 0)
 PY
