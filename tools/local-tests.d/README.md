@@ -9,3 +9,7 @@ Adding a test: create a NEW file named after it, e.g.
 `my-tool.conf`. Do not append to an existing file: two PRs that
 touch the same file conflict on GitHub (decision 0065). The area
 files (`router.conf`, `board.conf`, ...) hold the older lines.
+
+Every change (#773): a line that starts with a TAB (empty prefix)
+matches every path. `shellcheck-all-773.conf` uses it, so every PR
+(and the local-tests CI job) lints every tracked shell file.

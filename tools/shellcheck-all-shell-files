@@ -1,0 +1,78 @@
+#!/bin/bash
+# Lint EVERY tracked shell file at warning level (#773).
+#
+#   tools/shellcheck-all-shell-files          # lint at -S warning
+#   tools/shellcheck-all-shell-files --list   # print the files only
+#
+# Why: CI had ~46 shellcheck steps with fixed globs; a new file
+# outside them was never linted (#768, #772). This finds the files
+# with git ls-files, never a glob, so a new file is covered at once.
+# Shell file: a tracked regular file (not a symlink) named *.sh, or
+# with no "." in its name and a sh/bash shebang on line 1.
+# Dialect: shellcheck reads the shebang or a "# shellcheck shell="
+# line. A file with neither gets -s sh, the strictest (e.g. a lib
+# that both sh and bash scripts source).
+# Version: the pinned one (tools/install-shellcheck, #329). If the
+# binary on PATH is another version, the pin goes into a temp dir.
+# Notes and style (-S info/style) are out of scope (#773).
+# Env: REPO (repo to scan; default this clone), SHELLCHECK (binary).
+# Exit: 0 clean, 1 findings or error, 2 usage.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+repo=${REPO:-$(dirname "$here")}
+shebang_re='^#![[:space:]]*(/usr)?(/local)?/bin/(env[[:space:]]+)?(ba)?sh([[:space:]]|$)'
+
+# Print "D<TAB>PATH": D=s if the file says its dialect, n if not.
+list_files() {
+  local f p b first has
+  git -C "$repo" ls-files -z | while IFS= read -r -d '' f; do
+    b=${f##*/}
+    case $b in *.sh) ;; *.*) continue ;; esac
+    p=$repo/$f
+    if [ ! -f "$p" ] || [ -L "$p" ]; then continue; fi
+    first=
+    IFS= read -r first < "$p" || true
+    has=n
+    [[ $first =~ $shebang_re ]] && has=s
+    case $b in *.sh) ;; *) [ "$has" = s ] || continue ;; esac
+    [ "$has" = n ] && grep -q '^# shellcheck shell=' "$p" && has=s
+    printf '%s\t%s\n' "$has" "$f"
+  done
+}
+
+case "${1-}" in
+  --list) list_files | cut -f2; exit 0 ;;
+  "") ;;
+  *) sed -n '2,6p' "$0" >&2; exit 2 ;;
+esac
+
+sc=${SHELLCHECK:-shellcheck}
+pin=$(sed -n 's/^SC_VERSION=//p' "$here/install-shellcheck")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+if ! "$sc" --version 2>/dev/null | grep -qx "version: $pin"; then
+  "$here/install-shellcheck" "$work/sc" >&2
+  sc=$work/sc/shellcheck
+fi
+
+files=$(list_files)
+cd "$repo"
+# Batches of 25: one call on all files held ~340 MB on a 2.4 GB
+# server under load; xargs exits non-0 if any batch finds problems.
+# One "FAIL FILE:LINE:COL: LEVEL: TEXT [SCnnnn]" line per finding
+# (-f gcc): tools/run-local-tests shows FAIL lines in its summary.
+lint() {  # D-flag, extra shellcheck args...
+  local d=$1; shift
+  printf '%s\n' "$files" | sed -n "s/^$d\t//p" | tr '\n' '\0' \
+    | xargs -0 -r -n 25 "$sc" -f gcc -S warning "$@"
+}
+rc=0
+{ lint s || rc=1; lint n -s sh || rc=1; } > "$work/out" 2>&1
+sed 's/^/FAIL /' "$work/out"
+n=$(printf '%s\n' "$files" | grep -c . || true)
+if [ "$rc" -eq 0 ]; then
+  echo "ok: shellcheck -S warning clean on $n shell files"
+else
+  echo "FAIL shellcheck -S warning found problems (of $n files)"
+fi
+exit "$rc"
