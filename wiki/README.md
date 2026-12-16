@@ -48,6 +48,7 @@ How the setup works today, in five points:
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
 - [Lesson 808: do not compare a count to a count of a different population](lessons/808-count-vs-other-population.md)
+- [Lesson 842: a shared read needs a TTL longer than the gap](lessons/842-share-read-needs-ttl-longer-than-gap.md)
 - [Router asks for another worker account (#662)](howto/propose-add-worker.md)
 - [Reap worker processes orphaned by timed-out Bash calls (#810)](howto/reap-worker-orphans.md)
 - [UX check inventory (checks run on the live app by tools/snap-live-app, #647)](ux-check-inventory.md)

@@ -167,4 +167,15 @@ check "SW3 hook: slow gh -> stale copy with label, not 'could not read it'" 'ech
 sleep 8  # the background refresh ends (2 slow calls)
 rm "$T/slow"; out=$(BOARD_STALE_OK=1 $B list Now 2>&1)
 check "SW4 after the background refresh the copy is fresh: no label" '! echo "$out" | grep -q "copy" && echo "$out" | grep -q "^#1 "'
+# #842: two tick tools read the board 60 s apart. Default TTL (30 s):
+# two gh reads. BOARD_CARDS_TTL=120 (what they set): one. A write
+# in between: two again (no stale decision).
+$B cards-json >/dev/null; touch -d '60 seconds ago' "$T/state/cards-v2.json"
+a=$(cnt); $B cards-json >/dev/null; b=$(cnt)
+touch -d '60 seconds ago' "$T/state/cards-v2.json"
+BOARD_CARDS_TTL=120 $B cards-json >/dev/null; c=$(cnt)
+BOARD_CARDS_TTL=120 $B now "y" >/dev/null 2>&1; d=$(cnt)
+BOARD_CARDS_TTL=120 $B cards-json >/dev/null; e=$(cnt)
+check "T842 60 s old: TTL 30 refetches, TTL 120 reuses, a write refetches" '[ "$b" -gt "$a" ] && [ "$c" = "$b" ] && [ "$e" -gt "$d" ]'
+
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
