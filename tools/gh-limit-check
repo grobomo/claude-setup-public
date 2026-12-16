@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""gh-limit-check: warn about GitHub rate limits (#669).
+
+  tools/gh-limit-check          WARN (exit 1) when GraphQL remaining is under
+                                20% of its limit, or a secondary-limit hit was
+                                logged in the last hour (tools/gh_limit.py);
+                                else "ok" (exit 0). gh api rate_limit is free.
+  tools/gh-limit-check --top    gh calls per caller and kind in the call log
+                                (the last 24 h), most first.
+Env: GH (gh command), GH_LIMIT_DIR (state dir).
+"""
+import collections
+import json
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import gh_limit
+
+GH = os.environ.get("GH", "gh")
+
+
+def rows(path, since):
+    try:
+        for line in open(path):
+            p = line.rstrip("\n").split("\t")
+            if len(p) >= 2 and p[0].isdigit() and int(p[0]) >= since:
+                yield p
+    except OSError:
+        return
+
+
+def main(a):
+    now = time.time()
+    if a == ["--top"]:
+        c = collections.Counter((p[1], p[2] if len(p) > 2 else "") for p in rows(gh_limit.CALLS_LOG, now - 86400))
+        for (who, kind), n in c.most_common(20):
+            print(f"{n:6d}  {who}  {kind}")
+        return 0
+    if a:
+        print(__doc__)
+        return 2
+    warns = []
+    hits = list(rows(gh_limit.HIT_LOG, now - 3600))
+    if hits:
+        warns.append(f"{len(hits)} secondary rate limit hit(s) in the last hour (last: {hits[-1][1]})")
+    try:
+        r = subprocess.run([GH, "api", "rate_limit"], capture_output=True, text=True, timeout=30)
+        g = json.loads(r.stdout)["resources"]["graphql"]
+        if g["limit"] and g["remaining"] < 0.2 * g["limit"]:
+            warns.append(f"GraphQL remaining {g['remaining']} of {g['limit']} (under 20%)")
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError):
+        warns.append("could not read gh api rate_limit")
+    for w in warns:
+        print("WARN: " + w)
+    if not warns:
+        print("ok: GraphQL quota fine, no secondary-limit hit in the last hour")
+    return 1 if warns else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

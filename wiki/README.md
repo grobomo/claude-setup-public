@@ -44,6 +44,7 @@ How the setup works today, in five points:
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
+- [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
 - [Router asks for another worker account (#662)](howto/propose-add-worker.md)
 - [Glossary: names and levels L1-L4](glossary.md)

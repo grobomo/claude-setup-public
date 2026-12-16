@@ -53,7 +53,10 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     blocked label, tags its snapshot line
                                     {blocked} so the Stop hook skips it now
   board list [STATUS ...]           list cards, e.g. board list Queued Now
-  board cards-json                  #239: every issue card as JSON, for
+  board cards-json                  #669: shared copy, reused CARDS_TTL (30 s,
+                                    env BOARD_CARDS_TTL, 0 = off); board
+                                    commands that change cards drop it
+                                    #239: every issue card as JSON, for
                                     tools/route-cards-to-workers:
                                     [{number,status,prio,pin,state,labels,agent,updated}]
   board news                        user's new comments + cards new on the board
@@ -94,11 +97,16 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from link_paths import linkify  # #418: same links as secretary comments
+import gh_limit  # #669: call log + secondary-rate-limit backoff
 
 CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
 GH = os.environ.get("GH", "gh")
 SEEN = os.environ.get("BOARD_SEEN", os.path.expanduser("~/.local/state/claude-setup/board-seen.json"))
 MARK = "[claude]"
+# #669: shared cards-json copy (seconds; 0 = off) and the commands that only read
+CARDS_CACHE = os.environ.get("BOARD_CARDS_CACHE", os.path.join(gh_limit.DIR, "cards.json"))
+CARDS_TTL = float(os.environ.get("BOARD_CARDS_TTL", "30")) if gh_limit.ENABLED else 0.0
+READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "--help", "-h")
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
 # #299: plus the workers, [L3 claude2] .. [L3 claude9].
@@ -182,7 +190,7 @@ def conf():
 
 
 def gh(*args, parse=False):
-    r = subprocess.run([GH, *args], capture_output=True, text=True, timeout=60)
+    r = gh_limit.run([GH, *args], timeout=60)
     if r.returncode != 0:
         die(f"gh {' '.join(args[:3])} failed: {(r.stderr or r.stdout).strip()[:200]}")
     return json.loads(r.stdout) if parse else r.stdout.strip()
@@ -192,9 +200,8 @@ def is_open(repo, n):
     """#613: 0 open issue, 1 closed or no such issue, 3 gh failed.
     A task line must name a real open card: no work without one."""
     try:
-        r = subprocess.run([GH, "issue", "view", n, "-R", repo, "--json",
-                            "state", "-q", ".state"],
-                           capture_output=True, text=True, timeout=30)
+        r = gh_limit.run([GH, "issue", "view", n, "-R", repo, "--json",
+                          "state", "-q", ".state"], timeout=30)
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"board: gh failed: {e}", file=sys.stderr)
         return 3
@@ -704,13 +711,33 @@ class Board:
             print(f"#{i.get('content', {}).get('number', '?')} [{i.get('status')}] {i.get('title')}{snap_tags(i, p0)}")
 
     def cards_json(self):
-        """#239: issue cards (drafts skipped) as one JSON list."""
-        print(json.dumps([{"number": i["content"]["number"], "status": i["status"],
-                           "prio": i["prio"], "pin": i["pin"], "state": i["state"],
-                           "labels": i["labels"], "agent": i.get("agent"),
-                           "updated": i.get("updated"),  # #382: P0 stale check
-                           "title": i.get("title")}  # #556: split dedupe
-                          for i in self.items(rank=True) if i["content"]]))
+        """#239: issue cards (drafts skipped) as one JSON list.
+        #669: one shared copy for the router, check-queued-cards, unblock-
+        cards and dispatch-queued-cards (each used to fetch the whole
+        project): reused for CARDS_TTL seconds; any board command that
+        changes a card drops it (main)."""
+        try:
+            if time.time() - os.path.getmtime(CARDS_CACHE) < CARDS_TTL:
+                print(open(CARDS_CACHE).read(), end="")
+                return
+        except OSError:
+            pass
+        text = json.dumps([{"number": i["content"]["number"], "status": i["status"],
+                            "prio": i["prio"], "pin": i["pin"], "state": i["state"],
+                            "labels": i["labels"], "agent": i.get("agent"),
+                            "updated": i.get("updated"),  # #382: P0 stale check
+                            "title": i.get("title")}  # #556: split dedupe
+                           for i in self.items(rank=True) if i["content"]]) + "\n"
+        if CARDS_TTL > 0:
+            try:
+                os.makedirs(os.path.dirname(CARDS_CACHE), exist_ok=True)
+                tmp = f"{CARDS_CACHE}.{os.getpid()}"
+                with open(tmp, "w") as f:
+                    f.write(text)
+                os.replace(tmp, CARDS_CACHE)
+            except OSError:
+                pass  # no cache is only slower
+        print(text, end="")
 
 
 # #145: labels + Priority issue field, only for `list` (GraphQL cost)
@@ -733,9 +760,8 @@ P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
 def ensure_label(repo, name):
     """#456: gh issue create fails on a missing label. Create it; an
     existing one ("already exists") is fine, any other error stops."""
-    r = subprocess.run([GH, "label", "create", name, "-R", repo, "-c", "D93F0B",
-                        "-d", "P0 sub-issue (tools/board)"],
-                       capture_output=True, text=True, timeout=60)
+    r = gh_limit.run([GH, "label", "create", name, "-R", repo, "-c", "D93F0B",
+                      "-d", "P0 sub-issue (tools/board)"], timeout=60)
     if r.returncode != 0 and "already exists" not in r.stderr + r.stdout:
         die(f"gh label create {name} failed: {(r.stderr or r.stdout).strip()[:200]}")
 
@@ -1209,6 +1235,11 @@ def main(a):
         print(__doc__)
         return 0 if a else 2
     cmd = a[0]
+    if cmd not in READ_ONLY and gh_limit.ENABLED:  # #669: a change makes the shared copy stale
+        try:
+            os.remove(CARDS_CACHE)
+        except OSError:
+            pass
     if cmd == "qa-due" and len(a) == 1:
         qa_due()
         return 0
