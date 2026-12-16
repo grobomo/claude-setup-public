@@ -1,4 +1,4 @@
-# 870: two gates for one rule drift
+# Lesson: two gates for one rule drift
 
 #830 changed the router to offer any card not labeled manager. route-start kept its own check (needs worker-ok), so the router offered #852 and route-start refused it every tick: a "start-fails" loop, worker idle.
 
