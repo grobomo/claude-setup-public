@@ -54,3 +54,13 @@ test_task_line_now_626.sh (one section per path).
 - The gate is the alarm: any future path that leaves the
   line off Now is denied at the next tool call.
 - Lesson: [626-one-writer-per-state](../lessons/626-one-writer-per-state.md).
+- Lesson: [626-column-check-not-owner-check](../lessons/626-column-check-not-owner-check.md).
+
+## Follow-up: a Now card another agent holds (#626)
+The manager line named #665, a Now card that a worker's task
+line owned, so the app found no Manager Now card. The column
+check ignored who holds the card. Fix: `owner(n)` (record-claude-status.py,
+`--owner N`) = the other agent whose fresh task line leads
+with #n. The writer and tools/doing refuse it (`--take`
+overrides in tools/doing), and the gate denies it. A worker's
+own line still passes. Pinned by section R5 of the same test.

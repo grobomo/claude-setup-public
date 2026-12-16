@@ -184,6 +184,15 @@ def now_numbers(now=None):
     return out
 
 
+def owner(n, now=None):
+    """#626: the OTHER agent whose fresh task line leads with #n,
+    else None. Me = this status name (not counted)."""
+    me = os.environ.get("CLAUDE_STATUS_NAME") or getpass.getuser()
+    me = me[:20]
+    return next((who for k, who in now_numbers(now)
+                 if k == int(n) and who != me), None)
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -214,6 +223,10 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--now"]:
         for k, who in now_numbers():
             print(k, who)
+        sys.exit(0)
+    if sys.argv[1:2] == ["--owner"] and len(sys.argv) == 3:
+        who = owner(sys.argv[2])  # #626: print the other holder
+        print(who or "")
         sys.exit(0)
     if sys.argv[1:] == ["--resume"]:
         sys.exit(resume())
