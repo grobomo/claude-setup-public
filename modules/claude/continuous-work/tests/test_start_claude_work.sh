@@ -18,6 +18,9 @@ export BOOT_TIME=0
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      output: $out"; fail=$((fail+1)); fi; }
 tm() { tmux -L "$TMUX_SOCKET" "$@"; }
+# waitfor COND [N]: poll COND every 0.1 s, up to N tries (default 100 = 10 s).
+# Replaces fixed sleeps: they were flaky under load (#790).
+waitfor() { local i=0; while [ $i -lt "${2:-100}" ] && ! eval "$1" 2>/dev/null; do sleep 0.1; i=$((i+1)); done; }
 # reset_tm: kill stub + tmux, then WAIT until gone (a fixed sleep
 # was flaky under load: test 16 failed in a ship, 2026-12-10).
 reset_tm() { pkill -f "$T/cl" 2>/dev/null; tm kill-server 2>/dev/null; i=0; while [ $i -lt 50 ] && { tm has-session 2>/dev/null || pgrep -f "$T/cl" >/dev/null; }; do sleep 0.2; i=$((i+1)); done; }
@@ -38,7 +41,7 @@ sid() { tm display -p -t work '#{session_id}' 2>/dev/null; }
 
 out=$(sh "$S"); rc=$?
 check "1 lock free: starts session 'work'" '[ $rc -eq 0 ] && [[ "$out" == STARTED* ]] && tm has-session -t work'
-check "2 fresh session (no --continue) with the start prompt" 'sleep 1; ! grep -qx -- "--continue" $T/args && grep -q "Read the SESSION FACTS" $T/args'
+check "2 fresh session (no --continue) with the start prompt" 'waitfor "[ -s \$T/args ]"; ! grep -qx -- "--continue" $T/args && grep -q "Read the SESSION FACTS" $T/args'
 out=$(sh "$S")
 check "3 Claude running (lock held): nothing to do" '[[ "$out" == *"nothing to do"* ]] && [ "$(nstarts)" = 1 ]'
 SID1=$(sid)
@@ -46,25 +49,26 @@ SID1=$(sid)
 # TERM set because CI runners have none and tmux attach then refuses).
 VIEW=""
 if command -v script >/dev/null; then
-  sleep 60 | TERM=xterm script -qc "tmux -L $TMUX_SOCKET attach -t work" /dev/null >/dev/null 2>&1 & VIEW=$!; sleep 1
+  sleep 60 | TERM=xterm script -qc "tmux -L $TMUX_SOCKET attach -t work" /dev/null >/dev/null 2>&1 & VIEW=$!
+  waitfor '[ "$(tm list-clients -t work | wc -l)" = 1 ]'
   check "3a test viewer attached" '[ "$(tm list-clients -t work | wc -l)" = 1 ]'
 else
   echo "SKIP  3a/viewer: no 'script' command"
 fi
-kill "$(stubpid)"; sleep 1
+kill "$(stubpid)"; waitfor '! alive'
 check "3b Claude exited: session stays (dead pane), viewer stays" 'tm has-session -t work && ! alive && { [ -z "$VIEW" ] || [ "$(tm list-clients -t work | wc -l)" = 1 ]; }'
 out=$(sh "$S")
 check "4 Claude died: watchdog starts it again" '[[ "$out" == *STARTED* ]] && [ "$(nstarts)" = 2 ] && alive'
 check "4b same tmux session reused, viewer still attached" '[ "$(sid)" = "$SID1" ] && { [ -z "$VIEW" ] || [ "$(tm list-clients -t work | wc -l)" = 1 ]; }'
 [ -n "$VIEW" ] && { tm detach-client -s work 2>/dev/null; kill $VIEW 2>/dev/null; }
-kill "$(stubpid)"; sleep 1; tm kill-server 2>/dev/null; sleep 1; tm new-session -d -s work sleep 600
+kill "$(stubpid)"; waitfor '! alive'; reset_tm; tm new-session -d -s work sleep 600
 out=$(sh "$S")
 check "5 leftover session without Claude: replaced" '[[ "$out" == *"old tmux session"*STARTED* ]] && [ "$(nstarts)" = 3 ]'
-kill "$(stubpid)"; sleep 1
+kill "$(stubpid)"; waitfor '! alive'
 out=$(sh "$S")
 check "6 4th start within the hour: back-off + alert file" '[[ "$out" == BACKOFF* ]] && [ -s $STATE_DIR/ALERT-claude-work ] && ! alive'
 rm -f "$STATE_DIR/claude-work.starts" "$STATE_DIR/ALERT-claude-work"; tm kill-server 2>/dev/null
-( exec 9>"$CLAUDE_LOCK"; flock -n 9; sleep 5 ) & HOLD=$!; sleep 1
+( exec 9>"$CLAUDE_LOCK"; flock -n 9; : > "$T/held"; sleep 5 ) & HOLD=$!; waitfor '[ -e "$T/held" ]'
 out=$(sh "$S")
 check "7 interactive Claude elsewhere holds lock: no session made" '[[ "$out" == *"nothing to do"* ]] && ! tm has-session -t work 2>/dev/null'
 wait $HOLD
@@ -85,12 +89,12 @@ check "10 fresh pause: not starting" '[[ "$out" == paused* ]] && ! tm has-sessio
 touch -d "2 hours ago" "$STATE_DIR/PAUSE"
 out=$(sh "$S")
 check "11 pause older than 60 min: removed, starts" '[[ "$out" == *"pause expired"*STARTED* ]] && [ ! -e "$STATE_DIR/PAUSE" ]'
-kill "$(stubpid)"; sleep 1
+kill "$(stubpid)"; waitfor '! alive'
 # A renamed bash (not sleep: some systems ship coreutils as one multi-call
 # program that exits when renamed). "; true" keeps bash itself running
 # under the fake name instead of exec-ing sleep.
 cp "$(command -v bash)" "$T/fakednf"; "$T/fakednf" -c 'sleep 30; true' >/dev/null 2>&1 & FD=$!
-sleep 1
+waitfor 'pgrep -x fakednf >/dev/null'
 pgrep -x fakednf >/dev/null || echo "      (setup problem: fake dnf not running)"
 out=$(BUSY_PATTERN=fakednf sh "$S")
 check "12 package manager running: not starting" '[[ "$out" == *"package manager running"* ]] && ! alive'
@@ -98,18 +102,18 @@ kill $FD 2>/dev/null
 # Another Claude (fake name) running without the lock.
 cp "$(command -v bash)" "$T/$CLAUDE_COMM"
 "$T/$CLAUDE_COMM" -c 'sleep 30; true' >/dev/null 2>&1 & OC=$!
-sleep 1
+waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
 out=$(sh "$S")
 check "13 another Claude running (no lock): not starting" '[[ "$out" == *"another Claude is running (pid $OC"* ]] && ! alive'
 out=$(CLAUDE_UID=99999 sh "$S")
 check "13b other user's Claude: ignored, starts" '[[ "$out" == *STARTED* ]]'
-kill "$(stubpid)" 2>/dev/null; sleep 1
+kill "$(stubpid)" 2>/dev/null; waitfor '! alive'
 kill $OC 2>/dev/null
 # Command line "cwfk daemon run", like the real one: bash runs the file
 # named daemon as its script.
 printf 'sleep 30; true\n' > "$T/daemon"
 (cd "$T" && exec "./$CLAUDE_COMM" daemon run >/dev/null 2>&1) & OC=$!
-sleep 1
+waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
 out=$(sh "$S")
 check "14 only a \"claude daemon\" running: starts" '[[ "$out" == *STARTED* ]]'
 kill $OC 2>/dev/null
@@ -165,7 +169,8 @@ out=$("$T/bin/start-work" </dev/null)
 check "H4b back-off does not block a hand start" '[[ "$out" == *"STARTED by hand"* ]] && alive'
 reset_tm
 cp "$(command -v bash)" "$T/$CLAUDE_COMM"
-"$T/$CLAUDE_COMM" -c 'sleep 30; true' >/dev/null 2>&1 & OC=$!; sleep 1
+"$T/$CLAUDE_COMM" -c 'sleep 30; true' >/dev/null 2>&1 & OC=$!
+waitfor '[ "$(cat /proc/$OC/comm)" = $CLAUDE_COMM ]'
 out=$("$T/bin/start-work" </dev/null)
 check "H5 lockless Claude running: hand start refuses, says kill PID" '[[ "$out" == *"kill $OC"* ]] && ! alive'
 kill $OC 2>/dev/null; rm -f "$STATE_DIR/claude-work.starts"
@@ -191,7 +196,7 @@ cat > "$T/cl" <<STUB
 printf '%s\n' "\${XDG_RUNTIME_DIR:-NONE}" "\$PATH" > "$T/env"
 exec sleep 600
 STUB
-out=$(env -i PATH=/usr/bin:/bin HOME="$T/home" RUN_USER_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"); sleep 1
+out=$(env -i PATH=/usr/bin:/bin HOME="$T/home" RUN_USER_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"); waitfor '[ -s "$T/env" ]'
 check "E1 env -i start: session has XDG_RUNTIME_DIR" '[ "$(sed -n 1p $T/env)" = "$T/run" ]'
 check "E2 env -i start: session PATH has ~/.local/bin once" '[ "$(sed -n 2p $T/env | tr : "\n" | grep -cx "$T/home/.local/bin")" = 1 ]'
 reset_tm
@@ -201,12 +206,12 @@ reset_tm
 envrun() { env -i PATH=/usr/bin:/bin HOME="$T/home" XDG_RUNTIME_DIR="$T/run" CLAUDE_LOCK="$CLAUDE_LOCK" STATE_DIR="$STATE_DIR" PROJECT_DIR="$T" TMUX_SOCKET="$TMUX_SOCKET" WORK_SESSION=work CL_CMD="$T/cl" CLAUDE_COMM="$CLAUDE_COMM" BOOT_TIME=0 sh "$S"; }
 reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$T/env"
 env -i PATH=/usr/bin:/bin tmux -L "$TMUX_SOCKET" new-session -d -s other sleep 600
-out=$(envrun); sleep 1
+out=$(envrun); waitfor '[ -s "$T/env" ]'
 check "E3 old bare server, new session: has XDG_RUNTIME_DIR" '[ "$(sed -n 1p $T/env)" = "$T/run" ]'
 # E4: the old session itself was made bare (E3's has the vars from -e)
 reset_tm; rm -f "$STATE_DIR/claude-work.starts" "$T/env"
 env -i PATH=/usr/bin:/bin tmux -L "$TMUX_SOCKET" new-session -d -s work sleep 600
-out=$(envrun); sleep 1
+out=$(envrun); waitfor '[ -s "$T/env" ]'
 check "E4 old bare server, respawn-pane: has XDG_RUNTIME_DIR" '[[ "$out" == *"restarting Claude"* ]] && [ "$(sed -n 1p $T/env)" = "$T/run" ]'
 reset_tm
 
