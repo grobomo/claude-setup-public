@@ -6,6 +6,7 @@
 # so green / pending / DIRTY / protected / review cases go through
 # the same gates a worker's self-merge uses.
 set -u
+unset PUBLIC_REPO  # #777: the caller's PUBLIC_REPO beats board.env in the sweep
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
