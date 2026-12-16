@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2016  # eval strings
+# shellcheck disable=SC2016,SC2034  # eval strings
 # Tests for `approval-queue queue-ask` (#495): ONE ask for the whole
 # queue. Fake gh keeps issues and comments in files (stateful), fake
 # board prints the Pending-approval list from a file. No network.

@@ -74,7 +74,7 @@ for bad in "" "#0" "#x" "1 2" "#4;ls"; do
   # shellcheck disable=SC2086
   out=$($S "$T/s2" send $bad 2>&1); rc=$?; check "S7 bad issue arg '$bad': exit 2, nothing sent" '[ $rc = 2 ] && [ ! -e $LOG/gh.log ] && [ ! -e $LOG/sec.log ]'
 done
-out=$(SKETCH_REPO= HOME=$T/nohome $S "$T/s2" send '#42' 2>&1); rc=$?; check "S8 no SKETCH_REPO: exit 2, nothing sent" '[ $rc = 2 ] && [ ! -e $LOG/gh.log ]'
+out=$(SKETCH_REPO='' HOME=$T/nohome $S "$T/s2" send '#42' 2>&1); rc=$?; check "S8 no SKETCH_REPO: exit 2, nothing sent" '[ $rc = 2 ] && [ ! -e $LOG/gh.log ]'
 out=$(GH_FAIL=1 $S "$T/s2" send '#42' 2>&1); rc=$?; check "S9 upload fails: exit 1, nothing posted" '[ $rc = 1 ] && [ ! -e $LOG/sec.log ]'
 out=$(SEC_FAIL=1 $S "$T/s2" send '#42' 2>&1); rc=$?; check "S10 post fails: exit 1 and says so" '[ $rc = 1 ] && [[ "$out" == *"post failed"* ]]'
 echo "$pass passed, $fail failed"; [ $fail = 0 ]
