@@ -19,11 +19,23 @@ workers and claude keep the CPU, and (b) takes one machine-wide lock,
 RUN_LOCAL_TESTS_LOCK (default /tmp/run-local-tests.lock), so only one
 runner works at a time. It waits up to RUN_LOCAL_TESTS_WAIT seconds
 (default 1800), then runs anyway (a stuck lock must not block a card).
+Shellcheck (#772): after the tests, the changed shell files (*.sh, or
+no extension and a sh/bash shebang; deleted files skipped) go through
+`shellcheck -f gcc`, so CI's shellcheck job fails here first. Flags:
+none, as in most CI steps. The CI steps that add `-s sh` / `-s bash`
+lint files whose shebang or `# shellcheck shell=` line already says
+that shell, so plain shellcheck picks the same dialect. Each finding
+is a "FAIL shellcheck: FILE:LINE:COL: ..." line and makes the exit 1;
+a clean run prints "ok   shellcheck N file(s)". Not installed: one
+"skip shellcheck: not installed" line, no failure (rule 8).
+RUN_LOCAL_TESTS_SHELLCHECK=0 turns it off.
 Output: "ok|FAIL COMMAND", then for a FAIL the exit code and why. Exit: 0 all passed or none to run, 1 a
 test failed, 2 usage or git/conf error.
 """
 import fcntl
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -83,6 +95,52 @@ def commands(paths):
     return cmds
 
 
+SHEBANG = re.compile(r"^#!\s*\S*/(env\s+)?(ba)?sh(\s|$)")
+
+
+def shell_files(paths):
+    """The paths that are existing shell scripts (see the docstring)."""
+    out = []
+    for p in paths:
+        f = os.path.join(ROOT, p)
+        if not os.path.isfile(f):
+            continue  # deleted, or not a file
+        if p.endswith(".sh"):
+            out.append(p)
+        elif "." not in os.path.basename(p):
+            try:
+                with open(f, "rb") as fh:
+                    first = fh.readline(200).decode("utf-8", "replace")
+            except OSError:
+                continue
+            if SHEBANG.match(first):
+                out.append(p)
+    return out
+
+
+def run_shellcheck(files):
+    """Lint FILES; print ok/FAIL/skip lines; return the failure count."""
+    if not files or os.environ.get("RUN_LOCAL_TESTS_SHELLCHECK") == "0":
+        return 0
+    if not shutil.which("shellcheck"):
+        print("skip shellcheck: not installed", flush=True)
+        return 0
+    try:
+        r = subprocess.run(["shellcheck", "-f", "gcc", "--"] + files, cwd=ROOT,
+                           capture_output=True, text=True, errors="replace",
+                           stdin=subprocess.DEVNULL)
+        rc, text = r.returncode, r.stdout + r.stderr
+    except Exception as e:
+        rc, text = 1, f"runner error: {type(e).__name__}: {e}"
+    if rc == 0:
+        print(f"ok   shellcheck {len(files)} file(s)", flush=True)
+        return 0
+    found = [l for l in text.splitlines() if re.search(r":\d+:\d+: ", l)]
+    for l in found or [f"exit {rc}"] + text.splitlines()[-5:]:
+        print("FAIL shellcheck: " + l[:200], flush=True)
+    return max(len(found), 1)
+
+
 def take_lock():
     """Wait for the machine-wide lock; return the open fd (or None)."""
     path = os.environ.get("RUN_LOCAL_TESTS_LOCK", "/tmp/run-local-tests.lock")
@@ -112,7 +170,9 @@ def main(argv):
     if any(a.startswith("-") for a in paths):
         print(__doc__, file=sys.stderr)
         return 2
-    cmds = commands(paths or changed())
+    paths = paths or changed()
+    cmds = commands(paths)
+    sh = shell_files(paths)
     bad = 0
     if cmds and not only_list:
         try:
@@ -148,6 +208,11 @@ def main(argv):
             print(f"       exit {rc}")
             for l in (keep or lines[-5:]):
                 print("       " + l[:200])
+    if only_list:
+        if sh and os.environ.get("RUN_LOCAL_TESTS_SHELLCHECK") != "0":
+            print("shellcheck " + " ".join(sh))
+    else:
+        bad += run_shellcheck(sh)
     return 1 if bad else 0
 
 
