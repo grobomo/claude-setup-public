@@ -284,6 +284,7 @@ done
 # ---- 7b worker bin copies follow their source (#888) ----
 sync_workers() {
   local swa=${SWA_CMD:-$LIVE/tools/setup-worker-account}
+  local SYNC_T=${SYNC_TIMEOUT:-300}
   local wl=${WORKERS_CMD:-$LIVE/modules/monitoring/health-checks/checks/check-worker-setup-drift.sh --list}
   local srcs f host user login rc hit=
   srcs=$("$swa" --list-sources 2>/dev/null) || { log "worker sync: no source list"; return 0; }
@@ -293,12 +294,13 @@ sync_workers() {
   $wl </dev/null 2>/dev/null | while read -r host user login; do
     [ -n "${user:-}" ] || continue
     if [ "$host" = local ]; then
-      "$swa" "$user" </dev/null >/dev/null 2>&1; rc=$?
+      timeout "$SYNC_T" "$swa" "$user" </dev/null >/dev/null 2>&1; rc=$?
     else
       RUN="$LIVE/tools/login-remote-worker --run ${login:-$host} $user" SKIP_RULES=1 \
-        "$swa" "$user" </dev/null >/dev/null 2>&1; rc=$?
+        timeout "$SYNC_T" "$swa" "$user" </dev/null >/dev/null 2>&1; rc=$?
     fi
     if [ $rc = 0 ]; then log "worker sync: $user@$host ok (changed:$hit)"
+    elif [ $rc = 124 ]; then log "WARN worker sync: $user@$host timed out after ${SYNC_T}s"
     else log "WARN worker sync: $user@$host failed (exit $rc)"; fi
   done
 }

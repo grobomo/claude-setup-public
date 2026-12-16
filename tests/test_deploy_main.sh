@@ -246,6 +246,7 @@ wk() {
 #!/bin/bash
 [ "$1" = --list-sources ] && { echo src/rec.py; exit 0; }
 echo "SWA $1 RUN=${RUN:-} SKIP=${SKIP_RULES:-}" >>"$W/log"
+[ "$1" = slow ] && sleep 30
 [ "$1" != bad ]
 EOS
   printf '#!/bin/bash\necho "local c2 local"\necho "bad2 bad vps-x"\necho "vps9-ctl c9 vps9"\n' >"$W/wl"
@@ -260,5 +261,9 @@ chk "one log line per worker, failure only warns" '[ $(grep -c "worker sync:" $W
 chk "failed sync does not block the deploy" '[ "$(head_of)" = "$(G rev-parse HEAD)" ]'
 mk; wk; echo 2 >"$W/dev/a.sh"; push other; run
 chk "unrelated change: no worker re-synced" '[ $RC = 0 ] && ! grep -q "^SWA" $W/log && ! grep -q "worker sync" $W/state/deploy-main.log'
+# a hung setup run is cut off by SYNC_TIMEOUT (#888)
+mk; wk; printf '#!/bin/bash\necho "local slow local"\n' >"$W/wl"; echo 3 >"$W/dev/src/rec.py"; push hang
+SYNC_TIMEOUT=1 run
+chk "hung sync: deploy finishes, timeout logged" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && grep -q "WARN worker sync: slow@local timed out after 1s" $W/state/deploy-main.log'
 unset SWA_CMD WORKERS_CMD
 echo "passed $P, failed $F"; [ $F = 0 ]

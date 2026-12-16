@@ -34,11 +34,11 @@
 set -u
 check_only=0
 list_src=0
-[ "${1:-}" = --list-sources ] && { list_src=1; set -- claude2; }
+[ "${1:-}" = --list-sources ] && { list_src=1; set -- _list; }
 [ "${1:-}" = --check ] && { check_only=1; shift; }
 [ $# -eq 1 ] || { echo "usage: setup-worker-account [--check] USER" >&2; exit 2; }
 U=$1
-[[ $U =~ ^claude[2-9]$ ]] || { echo "bad USER '$U'" >&2; exit 2; }
+[ $list_src = 1 ] || [[ $U =~ ^claude[2-9]$ ]] || { echo "bad USER '$U'" >&2; exit 2; }
 R=$(cd "$(dirname "$0")/.." && pwd)
 read -r -a RUN <<<"${RUN:-$R/tools/as-worker $U setup}"
 GH_BIN=${GH_BIN:-$HOME/.local/bin/gh}
