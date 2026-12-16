@@ -15,6 +15,13 @@ numbers. It allows ONE more start only if all hold:
      younger than YOUNG_S is charged (estimate - its RSS), because it
      has not grown to its peak yet
   6. the user-slice limit (memory.max - memory.current), same charge
+The estimate is capped at the worker slice memory.max (worker_max_mb):
+a worker cannot use more (#702).
+
+Peaks (#702): only worker account slices count (never the manager or
+other users), and a slice's memory.peak is stored only when it changed
+since the last stored value, so one long run is not one sample per
+tick. State from before #702 (peaks of every slice) is dropped once.
 Fail-safe: no PSI, no cgroup v2 or an unreadable file -> the static
 count (2), reason starts with "failsafe". A pinned number
 (ROUTE_MAX_RUNNING=2, the kill switch) always wins: static count.
@@ -96,6 +103,8 @@ def admit(meminfo, psi, oom_deltas, workers, now, cfg):
     if psi["pswpin_delta"] >= g("swapin_max", SWAPIN_MAX):
         return False, f"swap-in {psi['pswpin_delta']} pages >= {g('swapin_max', SWAPIN_MAX)}"
     est = max(g("estimate_mb", ESTIMATE_MB), g("p95_mb") or 0)
+    if g("worker_max_mb"):  # #702: a worker cannot use more than its MemoryMax
+        est = min(est, g("worker_max_mb"))
     young = g("young_s", YOUNG_S)
     charge = sum(max(0, est - w["rss_mb"]) for w in workers if now - w["started"] < young)
     free = meminfo["avail_mb"] - g("reserve_mb", RESERVE_MB) - charge
@@ -145,7 +154,8 @@ def _read_int(path):
 def gather(state, warn, root=None):
     """(meminfo, psi, oom_deltas, new_state, extra) from the real files
     through the #638 reader. None for a part that could not be read
-    (the caller then fails safe). extra: {"peaks": [MB], "headroom": MB}."""
+    (the caller then fails safe). extra: {"peaks": {slice: MB},
+    "headroom": MB}; peaks of every user slice, the caller filters."""
     hc = _health_check()
     rec, _alerts, new = hc.measure(25.0, state.get("hc", {}), warn)
     mi = {"avail_mb": rec["avail_mb"]} if "avail_mb" in rec else None
@@ -156,7 +166,7 @@ def gather(state, warn, root=None):
         ps = {"full_avg60": rec["psi"]["full"]["avg60"], "pswpin_delta": rec["pswpin_delta"]}
     deltas = {n: s.get("oom_kill", 0) + s.get("oom_group_kill", 0)
               for n, s in rec.get("slices", {}).items()}
-    peaks = [s["peak_mb"] for s in rec.get("slices", {}).values() if "peak_mb" in s]
+    peaks = {n: s["peak_mb"] for n, s in rec.get("slices", {}).items() if "peak_mb" in s}
     head = None
     mx = _read_int(os.path.join(root, "user.slice", "memory.max"))
     cur = _read_int(os.path.join(root, "user.slice", "memory.current"))
@@ -173,6 +183,49 @@ def slice_rss_mb(root, uid):
                                   f"user-{uid}.slice", "memory.current")) or 0
 
 
+PEAKS_V = 2  # #702: state version; older peaks counted every user slice
+
+
+def worker_slices(names):
+    """Worker account names -> {"user-UID.slice"}. A name with no local
+    account (a remote worker, a typo) is skipped."""
+    import pwd
+    out = set()
+    for n in names or ():
+        try:
+            out.add(f"user-{pwd.getpwnam(n).pw_uid}.slice")
+        except KeyError:
+            pass
+    return out
+
+
+def new_peaks(state, slice_peaks, workers):
+    """#702: (peaks list, last-seen dict). Keeps only worker slices and
+    appends a peak only when it differs from the last one stored for
+    that slice (memory.peak is a high-water mark: same value = same
+    run). Old state (no peaks_v) is reset with a one-line warning."""
+    if state.get("peaks_v") != PEAKS_V:
+        if state.get("peaks"):
+            print(f"router: admission peaks reset ({len(state['peaks'])} old samples "
+                  "included non-worker slices, #702)")
+        state = {"peaks": [], "peak_seen": {}}
+    seen = dict(state.get("peak_seen") or {})
+    peaks = list(state.get("peaks") or [])
+    for name, mb in sorted((slice_peaks or {}).items()):
+        if name in workers and seen.get(name) != mb:
+            peaks.append(mb)
+            seen[name] = mb
+    return peaks[-200:], seen
+
+
+def worker_max_mb(root, slices):
+    """Smallest numeric memory.max of the worker slices, MB, or None
+    ("max" = no limit, or no file)."""
+    vals = [_read_int(os.path.join(root, "user.slice", s, "memory.max")) for s in slices]
+    vals = [v for v in vals if v]
+    return min(vals) if vals else None
+
+
 def _load(path):
     try:
         with open(path, encoding="ascii") as f:
@@ -186,7 +239,7 @@ def shadow_tick(now, running, queued, env, root=None):
     """One shadow decision. running: [(worker, started_epoch)] of the
     running routes; queued: count of Queued worker-ok cards; env: dict
     (ROUTE_MAX_RUNNING, ROUTE_MAX_RUNNING_CAP, ROUTE_ADMISSION_STATE,
-    ROUTE_HISTORY). Appends one "admission-shadow" row to the history
+    ROUTE_HISTORY, workers: worker account names, #702). Appends one "admission-shadow" row to the history
     and returns it. Never raises: a read error is the fail-safe."""
     sp, hp = env["state_path"], env["history_path"]
     state, warn = _load(sp), []
@@ -199,8 +252,9 @@ def shadow_tick(now, running, queued, env, root=None):
         deltas = {}
         warn.append(f"{type(e).__name__}: {e}"[:100])
     root = root or os.environ.get("CGROUP_ROOT") or "/sys/fs/cgroup"
-    peaks = (state.get("peaks", []) + ((extra or {}).get("peaks") or []))[-200:]
-    state["peaks"] = peaks
+    wslices = worker_slices(env.get("workers"))
+    peaks, seen = new_peaks(state, (extra or {}).get("peaks"), wslices)
+    state.update(peaks=peaks, peak_seen=seen, peaks_v=PEAKS_V)
     workers = []
     for w, started in running:
         try:
@@ -215,7 +269,8 @@ def shadow_tick(now, running, queued, env, root=None):
     state["learned"] = learned
     cfg = {"mode": mode, "cap": max(1, cap), "queued": queued, "last_start": last,
            "learned": state.get("learned"), "p95_mb": p95(peaks) if len(peaks) >= 20 else None,
-           "slice_headroom_mb": (extra or {}).get("headroom")}
+           "slice_headroom_mb": (extra or {}).get("headroom"),
+           "worker_max_mb": worker_max_mb(root, wslices)}
     # learned already holds this tick's OOM: admit must not count it twice
     allow, reason = admit(mi, ps, {}, workers, now, cfg)
     row = {"kind": "admission-shadow", "time": now, "allow": allow, "reason": reason,
