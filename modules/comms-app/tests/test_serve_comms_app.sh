@@ -639,7 +639,7 @@ touch "$GH_NEW"_slowput; rm -f "$POSTED"; up "{\"png\":\"$PNG\",\"token\":\"$TOK
 check "UC1 two pictures at once: both upload, writes one at a time (#342)" '[[ $(cat "$T/u11a") == *" 200" && $(cat "$T/u11b") == *" 200" ]] && [ "$(grep -c /contents/ "$POSTED")" = 2 ]'
 check "U10 big view: X in a circle, top right, 44 px (#143)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"bx=mk(\"button\",\"\",\"x\");bx.className=\"bx\""* && "$J" == *"v.appendChild(bx)"* && "$C" == *"#bigpic .bx{position:absolute;top:calc(.6em + env(safe-area-inset-top));right:.6em;width:44px;height:44px;"*"border-radius:50%"* ]]'
 
-# #774: PDF and text files next to pictures (decision 0097 proposed)
+# #774: PDF and text files next to pictures (decision 0082 proposed)
 fj() { python3 -c 'import base64,json,sys
 n,r,t=sys.argv[1:4]; raw=b"a"*1000001 if r=="@BIG" else r.encode().decode("unicode_escape").encode("latin-1")
 print(json.dumps({"file":base64.b64encode(raw).decode(),"fname":n,"token":t}))' "$@"; }
