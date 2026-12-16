@@ -85,9 +85,9 @@ rm -rf "$STATE_DIR/STOP-ONE"
 issue CLOSED worker-ok owner "$P"; start claude2 5
 t "S1 closed card refused" \
   '[ $RC = 2 ] && [[ $OUT == *"not open"* ]] && [ ! -e $T/a2.args ]'
-issue OPEN other owner "$P"; start claude2 5
-t "S2 no worker-ok label refused" \
-  '[ $RC = 2 ] && [[ $OUT == *"no worker-ok"* ]]'
+issue OPEN manager owner "$P"; start claude2 5
+t "S2 manager label refused (#870: no worker-ok needed)" \
+  '[ $RC = 2 ] && [[ $OUT == *"has a manager label"* ]]'
 issue OPEN worker-ok mallory "$P"; start claude2 5
 waitdone
 t "S3 plan by a non-owner: ignored, worker plans (0050)" \
@@ -102,8 +102,8 @@ t "S4b no plan: PR body starts with ## Plan" \
 issue OPEN worker-ok owner "$P"; ENVX="env ROUTE_OWNER=owner ROUTE_PROMPT_ONLY=1"; start claude5 5
 t "SA12 ROUTE_PROMPT_ONLY: prompt on stdout, no worker, no prompt file" \
   '[ $RC = 0 ] && [[ $OUT == *"step one"* ]] && [ ! -e $T/a2.args ] && [ ! -e $T/out/5.prompt ]'
-issue OPEN other owner "$P"; start claude5 5
-t "SA13 ROUTE_PROMPT_ONLY still refuses an unlabelled card" '[ $RC = 2 ] && [[ $OUT == *"no worker-ok"* ]]'
+issue OPEN manager owner "$P"; start claude5 5
+t "SA13 ROUTE_PROMPT_ONLY still refuses a manager card" '[ $RC = 2 ] && [[ $OUT == *"has a manager label"* ]]'
 ENVX="env ROUTE_OWNER=owner"
 # #382: a branch saved by a stopped run: the prompt says continue on it
 cat >"$T/bin/gh3" <<EOF
@@ -341,8 +341,8 @@ for c in "CLOSED main false claude2/5-x" "OPEN dev false claude2/5-x" \
     '[ $RC = 2 ] && [[ $OUT == *"is not an open claude2/5-"* ]] && [ ! -e $T/a2.args ]'
 done
 prj OPEN main false claude2/5-thing
-issue OPEN other owner "$P"; start claude2 5 --fix $U
-t "F8 --fix still needs the worker-ok label" \
+issue OPEN manager owner "$P"; start claude2 5 --fix $U
+t "F8 --fix still refuses a manager card" \
   '[ $RC != 0 ] && [ ! -e $T/a2.args ]'
 issue OPEN worker-ok owner "$P"; : >"$STATE_DIR/STOP-ALL"
 start claude2 5 --fix $U
