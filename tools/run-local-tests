@@ -30,6 +30,12 @@ is a "FAIL shellcheck: FILE:LINE:COL: ..." line and makes the exit 1;
 a clean run prints "ok   shellcheck N file(s)". Not installed: one
 "skip shellcheck: not installed" line, no failure (rule 8).
 RUN_LOCAL_TESTS_SHELLCHECK=0 turns it off.
+Hermetic (#776): each suite runs with HOME, XDG_CONFIG_HOME and
+XDG_STATE_HOME pointing into a fresh empty temp dir (deleted after),
+so no test reads ~/.config/claude-setup (CI has none) or writes the
+real ~/.local/state. RUN_LOCAL_TESTS_REAL_HOME=1 turns it off. A
+command that truly needs the real HOME (podman's image store) reads
+it from RUN_LOCAL_TESTS_REAL_HOME_DIR.
 Output: "ok|FAIL COMMAND", then for a FAIL the exit code and why. Exit: 0 all passed or none to run, 1 a
 test failed, 2 usage or git/conf error.
 """
@@ -38,6 +44,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 import time
 
@@ -142,6 +149,18 @@ def run_shellcheck(files):
     return max(len(found), 1)
 
 
+def suite_env(home):
+    """The environment for one suite: a temp HOME (#776)."""
+    env = dict(os.environ)
+    env.setdefault("RUN_LOCAL_TESTS_REAL_HOME_DIR", env.get("HOME", ""))
+    if env.get("RUN_LOCAL_TESTS_REAL_HOME") != "1":
+        env.update(HOME=home, XDG_CONFIG_HOME=home + "/.config",
+                   XDG_STATE_HOME=home + "/.local/state",
+                   XDG_CACHE_HOME=home + "/.cache",
+                   XDG_DATA_HOME=home + "/.local/share")
+    return env
+
+
 def take_lock():
     """Wait for the machine-wide lock; return the open fd (or None)."""
     path = os.environ.get("RUN_LOCAL_TESTS_LOCK", "/tmp/run-local-tests.lock")
@@ -194,9 +213,10 @@ def main(argv):
             # `cat`) must see EOF, not hang on the caller's stdin (#610).
             # errors=replace: a suite printing non-UTF-8 bytes used to
             # crash the runner with a traceback and rc=1, no FAIL line (#565).
-            r = subprocess.run(c, shell=True, cwd=ROOT, capture_output=True,
-                               text=True, errors="replace",
-                               stdin=subprocess.DEVNULL)
+            with tempfile.TemporaryDirectory(prefix="rlt-home-") as home:
+                r = subprocess.run(c, shell=True, cwd=ROOT, capture_output=True,
+                                   text=True, errors="replace",
+                                   stdin=subprocess.DEVNULL, env=suite_env(home))
             rc, text = r.returncode, r.stdout + r.stderr
         except Exception as e:
             rc, text = 1, f"runner error: {type(e).__name__}: {e}"

@@ -10,6 +10,8 @@ R=$(cd "$(dirname "$0")/.." && pwd)
 T=${KEEP:-$(mktemp -d)}; [ -n "${KEEP:-}" ] || trap 'rm -rf "$T"' EXIT
 pass=0 failn=0
 t() { if eval "$2"; then pass=$((pass+1)); else failn=$((failn+1)); echo "FAIL: $1"; fi; }
+# no host board.env: give the tool its own (#776)
+printf "REPO=OWNER/NAME\nPUBLIC_REPO=OWNER/NAME\n" >"$T/board.env"; export BOARD_ENV=$T/board.env REPO=OWNER/NAME
 mkdir -p "$T/bin" "$T/home" "$T/lib" "$T/src"
 LOG=$T/ssh.log
 # fake ssh: log argv, find the host after "--", run the rest as the
