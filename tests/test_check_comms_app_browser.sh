@@ -20,6 +20,8 @@ run) printf '%s\n' "\$@" > "$T/args"
   fail) echo "FAIL #574 fixture timed out"; echo "2 screenshots, 0 page errors"
         echo "1 failed check(s)"; echo "  #574 fixture timed out"; exit 1 ;;
   crash) echo "boom: no chrome"; exit 126 ;;
+  pycrash) echo "0 failed check(s)"; echo "Exception: Connection closed"; exit 1 ;;
+  nodelib) echo "node: error while loading shared libraries: libatomic.so.1"; exit 127 ;;
   *) echo "40 screenshots, 0 page errors"; echo "0 failed check(s)" ;;
   esac ;;
 *) exit 9 ;;
@@ -47,6 +49,10 @@ echo fail > "$T/mode"
 t "2 FAIL line shown, rc 1" 1 "^FAIL #574 fixture timed out"
 echo crash > "$T/mode"
 t "3 container error -> rc 2 with log" 2 "boom: no chrome"
+echo pycrash > "$T/mode"
+t "3b driver crash after a '0 failed' line, rc 1 -> exit 2, not 1" 2 "Exception: Connection closed"
+echo nodelib > "$T/mode"
+t "3c driver cannot load a library (rc 127) -> exit 2" 2 "libatomic.so.1"
 rm "$T/mode"
 printf 'MemAvailable: 500000 kB\n' > "$T/mem"
 t "4 low RAM -> skipped rc 3, no run" 3 "skipped: MemAvailable 488 MB < 800"
@@ -60,4 +66,13 @@ rm -f "$T/noimage"; mv "$T/venv" "$T/v2"
 t "7 no playwright -> skipped rc 3" 3 "skipped: no Playwright"
 t "8 bad arg -> rc 2" 2 "usage" --nope
 grep -q 'PW_CDP_URL' "$D/modules/comms-app/tests/take-screenshots.py" && echo "ok   9 CDP hook in take-screenshots.py" || { echo "FAIL 9"; fails=$((fails+1)); }
+grep -q 'install .*libatomic' "$D/modules/browsing/Containerfile" && echo "ok   10 Containerfile installs libatomic (Playwright node driver)" || { echo "FAIL 10 no libatomic in Containerfile"; fails=$((fails+1)); }
+# 11: the real image (only where podman and the image exist; needs a rebuild after #670)
+if command -v podman >/dev/null 2>&1 && podman image exists localhost/claude-browser 2>/dev/null; then
+  site=$(ls -d "${HOME}"/.cache/claude-setup/pw-venv/lib/python3*/site-packages 2>/dev/null | head -n 1)
+  if [ -n "$site" ] && [ -x "$site/playwright/driver/node" ]; then
+    podman run --rm --network=none -v "$site":/pw:ro,Z localhost/claude-browser /pw/playwright/driver/node --version >/dev/null 2>&1 \
+      && echo "ok   11 node driver runs in the image" || { echo "FAIL 11 node driver does not run in the image (rebuild it: libatomic)"; fails=$((fails+1)); }
+  fi
+fi
 [ "$fails" = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }

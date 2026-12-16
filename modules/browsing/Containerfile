@@ -2,7 +2,7 @@
 # (decision 0043). Base pinned by digest.
 FROM docker.io/library/almalinux@sha256:ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375
 RUN dnf -y install epel-release \
- && dnf -y install chromium-headless python3-websockets \
+ && dnf -y install chromium-headless python3-websockets libatomic \
  && dnf clean all \
  && useradd -m -u 1000 browser
 COPY control-browser.py input-browser.py /opt/

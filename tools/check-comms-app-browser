@@ -76,5 +76,10 @@ grep -E '^(FAIL|screenshot|[0-9]+ (screenshots|failed))' "$w/log"
 if [ "$rc" = 0 ]; then echo "comms-app browser check: passed"; exit 0; fi
 grep -q '^FAIL' "$w/log" || { echo "--- log tail:"; tail -n 15 "$w/log"; }
 echo "comms-app browser check: FAILED (rc $rc)"
-[ -n "$(grep -E '^(FAIL|[0-9]+ failed)' "$w/log")" ] && exit 1
+# Exit 1 only for a real check failure: the check exits 1, prints a
+# FAIL line or a non-zero "N failed check(s)" count, and no crash
+# marker (Traceback, driver exception) is in the log. Anything else
+# (driver/infra crash, rc 126/127, "0 failed") is an error: exit 2.
+if [ "$rc" = 1 ] && ! grep -qE '^(Traceback|Exception:)|error while loading shared' "$w/log" &&
+  grep -qE '^(FAIL |[1-9][0-9]* failed check)' "$w/log"; then exit 1; fi
 exit 2
