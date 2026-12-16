@@ -231,7 +231,30 @@ def conf():
     return c
 
 
+# #819: True once this process sent gh a call that may change GitHub;
+# sync-now marks the shared cards copy stale on it (even if it died
+# halfway), so no write is missed by its "moved a card" shortcut.
+WROTE = False
+GH_READS = {"project": {"list", "view", "item-list", "field-list"},
+            "issue": {"view", "list", "status"}, "pr": {"view", "list", "status", "checks", "diff"}}
+
+
+def is_write(args):
+    """#819: may this gh call change GitHub? Unknown calls count as writes."""
+    a = [str(x) for x in args]
+    if a[:1] == ["api"]:  # graphql mutation, or a REST method other than GET
+        if any(re.match(r"query=\s*mutation\b", x) for x in a):
+            return True
+        m = next((a[i + 1] for i, x in enumerate(a[:-1]) if x in ("-X", "--method")), "GET")
+        return m.upper() != "GET"
+    reads = GH_READS.get(a[0] if a else "")
+    return not (reads and len(a) > 1 and a[1] in reads)
+
+
 def gh(*args, parse=False):
+    global WROTE
+    if is_write(args):
+        WROTE = True  # before the call: a timed-out write may still land
     r = gh_limit.run([GH, *args], timeout=60)
     if r.returncode != 0:
         die(f"gh {' '.join(args[:3])} failed: {(r.stderr or r.stdout).strip()[:200]}")
@@ -731,12 +754,15 @@ class Board:
         want = now_numbers(self.c)
         if want is None:
             die("sync-now: could not read the task lines; board unchanged")
+        # #819: one read of the project for the whole run (it was 2-3,
+        # plus focus's own): every column check and focus use it
+        items = self.items(rank=True)
         p0 = read_p0()
         if p0 is not None:
             if str(p0) not in want:
                 waiting = any(str(i.get("content", {}).get("number")) == str(p0)
                               and i.get("status") == "Waiting on user"
-                              for i in self.items())
+                              for i in items)
                 if not waiting:  # #573
                     want[str(p0)] = ""  # no line = no agent to name
         # #380: a stale task line must not pull a card out of Verify
@@ -744,18 +770,26 @@ class Board:
         # #657: same for Pending approval / Waiting on user (the line may
         # still name a card whose ask is out; queue-ask needs it there).
         keep_out = {str(i.get("content", {}).get("number"))
-                     for i in self.items()
+                     for i in items
                      if i.get("status") in SYNC_KEEP_OUT}
         go = [n for n in want if str(n) not in keep_out]
-        self.focus(go, quiet=True, agents=want)
+        try:
+            self.focus(go, quiet=True, agents=want, items=items)
+        finally:
+            # #819: stale only if a write went out (focus's set_status,
+            # set_agent, clear_agent; all via gh()), also when it died
+            # halfway; most runs write nothing and keep the copy fresh.
+            if WROTE:
+                stale_copy()
         print("Now: " + (" ".join(f"#{n}" for n in go) or "(empty)"))
 
-    def focus(self, numbers, quiet=False, agents=None):
+    def focus(self, numbers, quiet=False, agents=None, items=None):
         """#87: the secretary hands over #N: #N -> Now, every other Now card
         -> Queued, so Now shows only what Claude is working on.
         #132: a card pulled in from Verify or Parked goes back there when
         it leaves Now this way (its QA watch or pause still applies)."""
-        items = self.items(rank=True)  # #423: labels + Agent for the tags
+        # #423: labels + Agent for the tags; #819: sync-now passes its read
+        items = self.items(rank=True) if items is None else items
         want = {str(n) for n in numbers}
         prior = prior_load()
         moved = 0
@@ -796,6 +830,7 @@ class Board:
         prior_save(prior)
         if not moved and not quiet:
             print(" ".join(f"#{n}" for n in numbers) + " already Now")
+        return moved
 
     def move(self, number, status, say=True, user_asked=False):
         name, _ = self.option(status)
@@ -1692,6 +1727,20 @@ def add_args(a):
     return (pos, labels) if len(pos) in (2, 3) else None
 
 
+def stale_copy():
+    """#669: a change makes the shared cards copy stale."""
+    if not gh_limit.ENABLED:
+        return
+    try:
+        os.utime(CARDS_CACHE, (0, 0))  # #792: stale, but kept as the last copy
+    except OSError:
+        pass
+    try:
+        os.remove(OLD_CARDS_CACHE)
+    except OSError:
+        pass
+
+
 def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
@@ -1707,15 +1756,10 @@ def main(a):
         Board().time_read()
         return 0
     cmd = a[0]
-    if cmd not in READ_ONLY and gh_limit.ENABLED:  # #669: a change makes the shared copy stale
-        try:
-            os.utime(CARDS_CACHE, (0, 0))  # #792: stale, but kept as the last copy
-        except OSError:
-            pass
-        try:
-            os.remove(OLD_CARDS_CACHE)
-        except OSError:
-            pass
+    gh_limit.SUB = cmd  # #819: the call log names the subcommand
+    # #819: sync-now marks it only when it moved a card (most runs move none)
+    if cmd not in READ_ONLY and cmd != "sync-now":
+        stale_copy()
     if cmd == "qa-due" and len(a) == 1:
         qa_due()
         return 0

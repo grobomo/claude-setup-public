@@ -289,6 +289,10 @@ out=$($B sync-now 2>&1); rc=$?
 check "34h sync-now: listed card -> Now with its agent, other Now -> Queued, unknown #92 ignored (#219)" '[ $rc -eq 0 ] && [[ "$out" == *"#91 -> Now (focus)"* && "$out" == *"#90 -> Queued (not active)"* && "$out" == *"Now: #91 #92"* ]] && [ "$(agent 91)" = claude2 ] && [ "$($B list Now | grep -c "^#")" = 1 ]'
 out=$($B sync-now 2>&1)
 check "34i sync-now again: nothing moves (idempotent)" '[ "$out" = "Now: #91 #92" ]'
+# #819: one project read per sync-now (was 2-3 plus focus's own)
+reads() { python3 -c 'import json,sys; print(sum(1 for c in json.load(open(sys.argv[1]))["calls"] if c[:2]==["api","graphql"] and "items(first" in " ".join(c)))' "$STATE"; }
+r0=$(reads); out=$($B sync-now 2>&1); r1=$(reads)
+check "34z sync-now reads the project items once (#819)" '[ $((r1-r0)) = 1 ] && [ "$out" = "Now: #91 #92" ]'
 # #310: prior memory lost, QA watch row survives: back to Verify
 printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 --no-test t >/dev/null
 $B focus 90 >/dev/null; echo '{}' > "$BOARD_PRIOR"

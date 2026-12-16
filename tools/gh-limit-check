@@ -7,6 +7,11 @@
                                 else "ok" (exit 0). gh api rate_limit is free.
   tools/gh-limit-check --top    gh calls per caller and kind in the call log
                                 (the last 24 h), most first.
+  tools/gh-limit-check --by-parent [MIN]
+                                #819: calls/min per caller, kind, subcommand
+                                and parent program over the last MIN minutes
+                                (default 30), most first. Rows logged before
+                                #819 show "-" and "?".
 Env: GH (gh command), GH_LIMIT_DIR (state dir).
 """
 import collections
@@ -38,6 +43,15 @@ def main(a):
         c = collections.Counter((p[1], p[2] if len(p) > 2 else "") for p in rows(gh_limit.CALLS_LOG, now - 86400))
         for (who, kind), n in c.most_common(20):
             print(f"{n:6d}  {who}  {kind}")
+        return 0
+    if a[:1] == ["--by-parent"] and (len(a) == 1 or (len(a) == 2 and a[1].isdigit() and int(a[1]) > 0)):
+        mins = int(a[1]) if len(a) == 2 else 30
+        c = collections.Counter(
+            (p[1], p[2] if len(p) > 2 else "", p[3] if len(p) > 3 else "-", p[4] if len(p) > 4 else "?")
+            for p in rows(gh_limit.CALLS_LOG, now - mins * 60))
+        print(f"calls/min over the last {mins} min: caller, kind, subcommand <- parent")
+        for (who, kind, sub, par), n in c.most_common(20):
+            print(f"{n / mins:6.1f} {n:6d}  {who}  {kind}  {sub} <- {par}")
         return 0
     if a:
         print(__doc__)

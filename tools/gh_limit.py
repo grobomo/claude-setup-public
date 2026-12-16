@@ -3,8 +3,9 @@
 GitHub's secondary (abuse) limit answers bursts with 403 "secondary rate
 limit" (or 429) even when the quota is fine. Retrying at once makes it
 worse. run() does this:
-  - logs every call (epoch, caller, first two gh args) to CALLS_LOG, so the
-    top callers can be counted (tools/gh-limit-check --top);
+  - logs every call (epoch, caller, first two gh args, the tool's
+    subcommand SUB, the parent program) to CALLS_LOG, so the top callers
+    can be counted (tools/gh-limit-check --top, --by-parent; #819);
   - on a secondary-limit answer: records "blocked until T" in BLOCK_FILE
     (all tools see it), sleeps with jitter (honors "retry-after N" or
     "try again in N seconds" if gh prints it, else 60 s, doubling), retries
@@ -38,6 +39,11 @@ RETRY_RX = re.compile(r"retry-after:?\s*(\d+)|(?:try again|retry)[^0-9]{0,30}?(\
 BASE_WAIT = 60
 MAX_LOG_BYTES = int(os.environ.get("GH_LIMIT_MAX_LOG_BYTES", 1024 * 1024))
 RC_BLOCKED = 75
+SUB = ""  # #819: the calling tool's subcommand (tools/board sets it); "-" if none
+# #819: programs that only start another one: the parent is above them
+WRAPPERS = {"timeout", "env", "flock", "nice", "ionice", "setsid", "stdbuf", "nohup"}
+INTERP_RX = re.compile(r"(python[0-9.]*|bash|sh|dash|zsh|node)$")
+_parent = None
 
 
 def is_secondary(text):
@@ -105,13 +111,65 @@ def wait_for(attempt, hint):
     return base * (1 + random.random() * 0.5)
 
 
-def log_call(caller, args):
-    """One calls.tsv row; used by tools/gh-shim/gh (#820)."""
-    _append(CALLS_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}")
+def _proc(pid):
+    """(ppid, argv) of a process from /proc, or (0, []) if unreadable."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            args = [x.decode(errors="replace") for x in f.read().split(b"\0") if x]
+        return ppid, args
+    except (OSError, ValueError, IndexError):
+        return 0, []
+
+
+def program_name(args):
+    """#819: the program an argv runs: the script for an interpreter
+    (python3 -I tools/board -> board), else argv[0]'s base name. None for
+    a wrapper (timeout, env, ...) or inline code (bash -c, python -c)."""
+    if not args:
+        return None
+    name = os.path.basename(args[0])
+    if name in WRAPPERS:
+        return None
+    if INTERP_RX.fullmatch(name):
+        for a in args[1:]:
+            if a == "-c":
+                return None
+            if not a.startswith("-"):
+                return os.path.basename(a)
+        return None
+    return name
+
+
+def parent_name(pid=None, depth=6):
+    """#819: name of the nearest ancestor that is a real program (skips
+    wrappers and `bash -c`), e.g. route-cards-to-workers, doing, claude.
+    "?" when /proc cannot tell (not Linux, parent gone)."""
+    pid = os.getppid() if pid is None else pid
+    for _ in range(depth):
+        if pid <= 1:
+            return "init"
+        pid, args = _proc(pid)
+        name = program_name(args)
+        if name:
+            return name
+        if not args:
+            break
+    return "?"
+
+
+def log_call(caller, args, sub="-", parent="?"):
+    """One calls.tsv row (#819 format, used by run() and tools/gh-shim/gh,
+    #820): epoch, caller, first two gh args, the tool's subcommand ("-" if
+    none), the caller's parent program ("?" if unknown)."""
+    _append(CALLS_LOG, f"{int(time.time())}\t{caller}\t{' '.join(args[:2])}"
+                       f"\t{sub or '-'}\t{parent or '?'}")
 
 
 def run(argv, timeout=60, caller=None):
     """argv = [gh, ...]. Returns subprocess.CompletedProcess (text)."""
+    global _parent
     caller = caller or os.path.basename(sys.argv[0] or "?")
     cap = float(os.environ.get("GH_LIMIT_MAX_SLEEP", "120"))
     retries = int(os.environ.get("GH_LIMIT_RETRIES", "2"))
@@ -123,7 +181,9 @@ def run(argv, timeout=60, caller=None):
                 f"gh blocked by a GitHub secondary rate limit for {int(b)} more seconds")
         if b > 0:
             _sleep(b)
-        log_call(caller, argv[1:3])
+        if ENABLED and _parent is None:  # #819: once per process
+            _parent = parent_name()
+        log_call(caller, argv[1:3], SUB, _parent)
         # GH_SHIM_SKIP: this row is logged; tools/gh-shim/gh must not add another (#820)
         r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
                            env=dict(os.environ, GH_SHIM_SKIP="1"))

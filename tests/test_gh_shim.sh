@@ -26,7 +26,7 @@ LOG=$T/state/calls.tsv
 
 out=$(PATH=$P gh issue view 5 -R x); rc=$?
 check "S1 args pass through unchanged" '[ "$out" = "ARGS:issue view 5 -R x" ] && [ $rc = 0 ]'
-check "S2 one row: epoch, caller, first two args" '[ "$(wc -l < $LOG)" = 1 ] && awk -F"\t" "{exit !(\$1~/^[0-9]+\$/ && NF==3 && \$3==\"issue view\")}" $LOG'
+check "S2 one row: epoch, caller, first two args, -, parent (#819 format)" '[ "$(wc -l < $LOG)" = 1 ] && awk -F"\t" "{exit !(\$1~/^[0-9]+\$/ && NF==5 && \$3==\"issue view\" && \$4==\"-\")}" $LOG'
 
 PATH=$P gh fail 7; rc=$?
 check "S3 exit code 7 kept" '[ $rc = 7 ]'
@@ -63,6 +63,11 @@ check "S10 gh-limit-check --top lists them" 'echo "$out" | grep -q alpha && echo
 rm -f "$LOG"
 PATH=$P python3 -I -c "import sys; sys.path.insert(0,'$ROOT/tools'); import gh_limit as g; g.run(['gh','issue','view','1'], caller='viaRun')" 
 check "S11 gh_limit.run call is logged once" '[ "$(wc -l < $LOG)" = 1 ] && grep -q viaRun $LOG'
+
+# #819: parent column = the caller's parent, past wrappers (timeout)
+printf '#!/bin/bash\ntimeout 10 bash %s\n' "$T/alpha" > "$T/outer-parent"
+rm -f "$LOG"; PATH=$P bash "$T/outer-parent" >/dev/null
+check "S13 parent column: caller alpha <- outer-parent past timeout" 'awk -F"\t" "NF==5 && \$2==\"alpha\" && \$5==\"outer-parent\"{f=1} END{exit !f}" $LOG'
 
 # unwritable log dir must not break the call
 out=$(GH_LIMIT_DIR=/proc/nope/x PATH=$P gh issue view 9); rc=$?
