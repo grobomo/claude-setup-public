@@ -1,0 +1,18 @@
+# UX check inventory
+
+One line per check on the live comms-app. `tools/snap-live-app` opens the live app at 390x844 (a phone), saves a PNG and runs the **DOM** checks below; a failed check opens one card (label `ux`) titled "UX check failed: NAME (live app)" (no second card while the first is open). **Eyeball** checks are for the manager to look at in the PNG (Saw: line). Grow this list: when a screenshot shows an inconsistency, add a line here and, if a rule can say it, a check in the tool. The test `modules/comms-app/tests/test_snap_live_app.py` keeps this list and the tool's checks equal (decision 0075).
+
+How often: every 6 h, and every 30 min while a card with the label `ux` sits in Verify. The newest 20 PNGs stay in `~/.local/share/claude-setup/ux-snaps/` (state dir, not the repo).
+
+| Check name | Rule | Tested by |
+|---|---|---|
+| `block-has-card` | every Claude block in Now (a worker that is working) has its card row directly under it, incl. the Manager (#626) | DOM |
+| `same-style` | same element = same style: every worker block and card row has a worker color (a missing style is transparent) and all workers share size, padding, border; local and remote workers alike (claude5 is black on purpose, #647) | DOM |
+| `counts-match` | the number in a group header equals the rows shown under it (#643) | DOM |
+| `sticky-bars` | scrolled to the bottom, the title bar is still at the top and the search bar is not under it (#641) | DOM |
+| `no-text-overlap` | neighbouring rows in Now, pinned and the list do not overlap | DOM |
+| `fits-390` | no sideways scroll at 390 px, nothing sticks out on the right (38 columns of text fit) | DOM |
+| `no-empty-gaps` | no gap over 24 px between blocks and rows in Now | DOM |
+| (not a check yet) | colors readable in dark mode; icons the same size; wording the same for the same thing | eyeball |
+
+Not covered: the app behind its login step needs `SNAP_COOKIE_FILE` (see the tool header).

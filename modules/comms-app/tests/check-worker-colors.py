@@ -3,22 +3,23 @@
 
 Usage: check-worker-colors.py < app.css
 
-Each worker color (--w-red, --w-blue, --w-green, --w-purple) is a card
+Each worker color (--w-red, --w-blue, --w-green, --w-purple, --w-black) is a card
 and status-block background, in light (body{}) and dark (body.dark{}).
 Checks, per color and mode (WCAG 2.2 contrast ratio):
   --fg and --muted text on the background   >= 4.5 (SC 1.4.3)
   the shadow (--w-COLOR-sh) on the page --bg >= 3   (SC 1.4.11)
 and that each worker name maps to its color:
-  claude2 red, claude3 blue, claude4 green, claude (manager) purple.
+  claude2 red, claude3 blue, claude4 green, claude (manager) purple,
+  claude5 black (#647: a chosen color, not a missing style).
 Exit 0 ok, 1 findings (one line each).
 Formula: https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
 """
 import re
 import sys
 
-COLORS = ("red", "blue", "green", "purple")
+COLORS = ("red", "blue", "green", "purple", "black")
 WORKERS = {"claude2": "red", "claude3": "blue", "claude4": "green",
-           "claude": "purple"}
+           "claude": "purple", "claude5": "black"}
 
 
 def lum(h):
