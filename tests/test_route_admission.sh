@@ -39,10 +39,10 @@ chk("A3 edge: exactly 450 free allows", a, why)
 # count
 a, why = ra.admit(MI, PSI, {}, [old(), old(), old()], NOW, cfg())
 chk("A4 cap 3 reached", not a and why.startswith("count"), why)
-a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(queued=1))
-chk("A5 never more than queued cards", not a, why)
+a, why = ra.admit(MI, PSI, {}, [old(), old()], NOW, cfg(queued=2))
+chk("A5 running 2, queued 2, cap 3: rule 1 passes (#808)", a, why)
 a, why = ra.admit(MI, PSI, {}, [], NOW, cfg(queued=0))
-chk("A6 floor 1: nothing queued still allows the first", a, why)
+chk("A6 nothing queued: denied no work (#808)", not a and why.startswith("no work"), why)
 # settle
 a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(last_start=NOW - 179))
 chk("A7 settle: 179 s since last start holds", not a and why.startswith("settle"), why)
