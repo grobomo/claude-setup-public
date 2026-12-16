@@ -32,7 +32,10 @@ if "-X" in a:
 p = a[0]
 if os.environ.get("GH_CALLS"):  # #86: lets tests count GitHub reads (cache)
     open(os.environ["GH_CALLS"], "a").write(p.split("?")[0] + "\n")
-if p.startswith("repos/p/q/contents/images/"):  # #125: picture
+if p.startswith("repos/p/q/contents/files/"):  # #774: a stored file
+    import base64
+    print(json.dumps({"content": base64.b64encode(b"%PDF-1.4 fake" if p.endswith(".pdf") else b"hello text\n").decode(), "sha": "abc123"}))
+elif p.startswith("repos/p/q/contents/images/"):  # #125: picture
     import base64, struct, zlib  # real 80x60 PNG (blue): screenshot 12
     def ch(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
     raw = b"".join(b"\0" + b"\x30\x60\xc0" * 80 for _ in range(60))

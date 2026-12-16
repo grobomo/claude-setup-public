@@ -273,6 +273,12 @@ def gh(*args, data=None, status=False):
 
 
 IMG_NAME = re.compile(r"images/[A-Za-z0-9_-]+\.(png|jpg)")
+# #774: files (not pictures): PDF and plain text, in SKETCH_REPO/files/.
+# Checked by extension AND content; never served inline (see /api/file/).
+FILE_TYPES = {"pdf": "application/pdf", "txt": "text/plain", "md": "text/plain",
+              "log": "text/plain", "csv": "text/csv", "json": "application/json",
+              "yaml": "text/plain", "yml": "text/plain", "conf": "text/plain"}
+FILE_NAME = re.compile(r"files/[A-Za-z0-9_-]+\.(pdf|txt|md|log|csv|json|yaml|yml|conf)")
 IMG_CACHE = {}                          # name -> bytes; names never change
 # #336: bound by bytes, not count: 30 pictures of up to 1 MB were
 # up to 30 MB, as much as the whole app, inside the unit's MemoryMax.
@@ -280,10 +286,11 @@ IMG_CACHE_BYTES = 8 * 1024 * 1024
 IMG_CACHE_LOCK = threading.Lock()
 
 
-def picture(name):
-    """#125: bytes of SKETCH_REPO/images/NAME for a thumbnail. Base64
-    from the contents API (up to 1 MB; uploads are capped at 1 MB)."""
-    if not SKETCH_REPO or not IMG_NAME.fullmatch(name):
+def picture(name, pat=IMG_NAME):
+    """#125: bytes of SKETCH_REPO/images/NAME for a thumbnail (#774: or
+    files/NAME with pat=FILE_NAME). Base64 from the contents API (up to
+    1 MB; uploads are capped at 1 MB)."""
+    if not SKETCH_REPO or not pat.fullmatch(name):
         return None
     b = IMG_CACHE.get(name)  # one read: another thread may evict it
     if b is None:
@@ -356,6 +363,36 @@ def validate_image(b64, jpeg_ok=False):
     return 200, raw, ext
 
 
+def validate_file(b64, fname):
+    """#774: decode one file and check extension, size and content.
+    PDF must start with %PDF-; text must be UTF-8 with no NUL byte.
+    Returns (http code, raw bytes or error, extension, safe label)."""
+    base = os.path.basename(str(fname).replace("\\", "/"))
+    ext = base.rsplit(".", 1)[1].lower() if "." in base else ""
+    if ext not in FILE_TYPES:
+        return 400, "file type not allowed (PDF or text only)", "", ""
+    label = re.sub(r"[^\w. -]", "_", base)[:60] or "file." + ext
+    try:
+        raw = base64.b64decode(re.sub(r"^data:[^;,]*;base64,", "", str(b64)), validate=True)
+    except ValueError:
+        return 400, "not base64", "", ""
+    if not raw:
+        return 400, "empty file", "", ""
+    if len(raw) > SKETCH_MAX:
+        return 413, "too big", "", ""
+    if ext == "pdf":
+        if not raw.startswith(b"%PDF-"):
+            return 400, "not a PDF", "", ""
+    else:
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return 400, "not UTF-8 text", "", ""
+        if b"\0" in raw:
+            return 400, "not text (NUL byte)", "", ""
+    return 200, raw, ext, label
+
+
 def check_image(b64, jpeg_ok=False):
     """validate_image plus the repo check, for commits."""
     code, raw, ext = validate_image(b64, jpeg_ok)
@@ -371,7 +408,8 @@ def commit_raw(raw, ext, kind):
     Returns (html_url or path, path in the repo); raises on failure."""
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", SKETCH_REPO):
         raise RuntimeError("SKETCH_REPO not set")
-    name = "images/%s-%s-%s.%s" % (kind, time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2), ext)
+    name = "%s/%s-%s-%s.%s" % ("files" if ext in FILE_TYPES else "images", kind,
+                               time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2), ext)
     with CONTENTS_LOCK:
         r = gh_put_json(f"repos/{SKETCH_REPO}/contents/{name}",
                         {"message": kind + " from the web app (#80, #120)",
@@ -396,7 +434,7 @@ PICS_MAX = 5   # #120: pictures per message
 REPLY_MAX = 60000
 
 
-def save_picture(num, b64s, text, addr=""):
+def save_picture(num, b64s, text, addr="", names=()):
     """#120: commit the pictures (1 to PICS_MAX), then ONE comment on
     issue num with the text and every image. All are checked before
     any is committed, so a bad one stores nothing.
@@ -408,12 +446,23 @@ def save_picture(num, b64s, text, addr=""):
         return 413, "too long"
     if is_claude(text):
         return 400, "bad text"
-    code, urls = commit_pictures(b64s)
-    if code != 200:
-        return code, urls
-    body = tagged(addr, (text + "\n\n" if text else "") + pics_md(urls))
+    md = []
+    if names:  # #774: files (and pictures) already uploaded: names only
+        code, m = pending_md(names)
+        if code != 200:
+            return code, m
+        md.append(m)
+    urls = []
+    if b64s or not names:
+        code, urls = commit_pictures(b64s)
+        if code != 200:
+            return code, urls
+        md.insert(0, pics_md(urls))
+    body = tagged(addr, (text + "\n\n" if text else "") + "\n".join(md))
     gh("-X", "POST", f"repos/{REPO}/issues/{num}/comments", data={"body": body})
-    return 200, urls[0]
+    if names:
+        pending_drop(names)
+    return 200, urls[0] if urls else names[0]
 
 
 def commit_pictures(b64s):
@@ -497,12 +546,34 @@ def upload_picture(b64):
     return 200, name
 
 
+def upload_file(b64, fname):
+    """#774: like upload_picture, for a PDF or text file (files/).
+    Returns (http code, name or error)."""
+    purge_pending()
+    code, raw, ext, label = validate_file(b64, fname)
+    if code != 200:
+        return code, raw
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", SKETCH_REPO):
+        return 503, "SKETCH_REPO not set"
+    name = "files/file-%s-%s.%s" % (time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(3), ext)
+    with CONTENTS_LOCK:
+        r = gh_put_json(f"repos/{SKETCH_REPO}/contents/{name}",
+                        {"message": "file from the web app (#774)",
+                         "content": base64.b64encode(raw).decode()})
+    url = ((r or {}).get("content") or {}).get("html_url") or name
+    with PENDING_LOCK:
+        p = pending_load()
+        p[name] = [time.time(), url, label]
+        pending_save(p)
+    return 200, name
+
+
 def unupload_picture(name):
-    """#143: x on an uploaded picture. Only pending ones (never a
-    picture already in an issue). Returns (http code, message)."""
+    """#143: x on an uploaded picture (#774: or file). Only pending ones
+    (never one already in an issue). Returns (http code, message)."""
     name = str(name)
     with PENDING_LOCK:
-        if not IMG_NAME.fullmatch(name) or name not in pending_load():
+        if not (IMG_NAME.fullmatch(name) or FILE_NAME.fullmatch(name)) or name not in pending_load():
             return 404, "not pending"
     delete_image(name)
     with PENDING_LOCK:
@@ -512,16 +583,19 @@ def unupload_picture(name):
     return 200, "deleted"
 
 
-def pending_urls(names):
-    """#143: urls of pending pictures, all or none.
-    Returns (200, [url, ...]) or (400, error)."""
+def pending_md(names):
+    """#774: markdown for pending pictures AND files (names from
+    /api/upload), all or none. Returns (200, md) or (400, error)."""
     if not isinstance(names, list) or not 1 <= len(names) <= PICS_MAX:
-        return 400, f"1 to {PICS_MAX} pictures"
+        return 400, f"1 to {PICS_MAX} attachments"
     with PENDING_LOCK:
         p = pending_load()
-        if not all(isinstance(n, str) and IMG_NAME.fullmatch(n) and n in p for n in names):
-            return 400, "picture not uploaded"
-        return 200, [p[n][1] for n in names]
+        if not all(isinstance(n, str) and n in p and (IMG_NAME.fullmatch(n) or FILE_NAME.fullmatch(n))
+                   for n in names):
+            return 400, "attachment not uploaded"
+        return 200, "\n".join(
+            f"![picture]({p[n][1]}?raw=true)" if IMG_NAME.fullmatch(n)
+            else f"[{p[n][2] if len(p[n]) > 2 else 'file'}]({p[n][1]})" for n in names)
 
 
 def pending_drop(names):
@@ -967,7 +1041,7 @@ def screen_text(text):
 ROUTE_MAX = 4500                        # chars of turns per hand-over
 
 
-CHAT_PIC_NAME = re.compile(r"chat-[\d-]+-[0-9a-f]+\.(png|jpg)")
+CHAT_PIC_NAME = re.compile(r"chat-[\d-]+-[0-9a-f]+\.(png|jpg|%s)" % "|".join(FILE_TYPES))
 
 
 def chat_pic_links(names):
@@ -3369,7 +3443,7 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
-<div id="frow"><button id="pic" title="Add picture" aria-label="Add picture"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div><div id="ftoast" role="status" hidden></div>
+<div id="frow"><button id="pic" title="Add picture or file" aria-label="Add picture or file"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div><div id="ftoast" role="status" hidden></div>
 <script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
 
 CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}#chatlog button.quote,#cpic,.uclr,.ubtns button,#tsreset{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#utoast,#ftoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden],#ftoast[hidden]{display:none}#ftoast{padding:.7em 1em;width:max-content;max-width:90vw;box-sizing:border-box}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
@@ -3381,7 +3455,12 @@ body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:v
 body.lock{overflow:hidden;position:fixed;width:100%}
 #totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}#totop span{display:none}#totop.wide{width:auto;padding:0 1em;border-radius:var(--r-pill)}#totop.wide span{display:inline;margin-right:.4em}body.list #totop{bottom:calc(1.5em + .5in)}body.list #totop>*{font-size:var(--fs-up2pt)}body.list h1{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 -.5em;padding:.4em .5em}body.hashelp.list h1{margin-right:-.5em;padding-right:3.4em}body.list #sbar{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:.3em .5em}body.list.shide:not(.sup) #sbar{position:relative}body.list #ubar{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px) + var(--sh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:0 .5em}body.list.shide:not(.sup) #ubar{top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px))}body.list #cstat:empty{padding:0}
 #help{position:fixed;top:.25em;right:.25em;z-index:11;width:1.4em;height:1.4em;font-size:var(--fs-2xl);line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px var(--shadow);padding:0}body.hashelp h1{margin-right:2.9em}body.hashelp:not(.list) #hicons{justify-content:flex-end}/* #217: one icon beside ? as on the list */
-body.hashelp #head,body.hashelp #nhead,body.hashelp #shead{padding-right:2.4em}#newbox #npagel{display:flex;align-items:center;gap:.5em}#newbox #npagel[hidden]{display:none}#newbox #npagel input{margin:0;width:1.3em;height:1.3em;flex:none}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:12;background:var(--card);border:1px solid var(--line);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow);display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden],#npics[hidden]{display:none}#npics{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#nrow{display:flex;gap:.4em}#nrow #ncreate{flex:1 1 auto}#npic{display:flex;align-items:center;justify-content:center;gap:.5em;width:100%;margin:.2em 0 .6em;padding:.5em;font-size:var(--fs-l);border:2px dashed var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#bigpic{position:fixed;inset:0;z-index:13;background:var(--scrim-full);display:flex;align-items:center;justify-content:center;touch-action:none;overflow:hidden}#bigpic img{max-width:96%;max-height:96%}#bigpic .bx{position:absolute;top:calc(.6em + env(safe-area-inset-top));right:.6em;width:44px;height:44px;padding:0;border-radius:50%;border:2px solid var(--on-accent);background:var(--on-photo);color:var(--on-accent);font-size:var(--fs-2xl);line-height:1}#npics .up img{opacity:.4}#npics .uperr img{outline:2px solid var(--danger)}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em;display:flex;align-items:center;gap:.6em}#helpmenu svg{flex:none}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:11;background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:0 2px 10px var(--shadow-lg);display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s);padding:.1em .7em;font-size:var(--fs-l)}#chatframe{display:block;flex:1 1 0;min-height:0;height:100%;border:0;width:100%}/* #741: iOS WebKit gave a flex iframe 0 height; explicit min-height/height/display fix it */#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:var(--yes);color:var(--on-accent);padding:.8em 1.6em;border-radius:var(--r-m);font-size:var(--fs-xl)}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
+body.hashelp #head,body.hashelp #nhead,body.hashelp #shead{padding-right:2.4em}#newbox #npagel{display:flex;align-items:center;gap:.5em}#newbox #npagel[hidden]{display:none}#newbox #npagel input{margin:0;width:1.3em;height:1.3em;flex:none}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:12;background:var(--card);border:1px solid var(--line);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow);display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden],#npics[hidden]{display:none}#npics{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#nrow{display:flex;gap:.4em}#nrow #ncreate{flex:1 1 auto}#npic{display:flex;align-items:center;justify-content:center;gap:.5em;width:100%;margin:.2em 0 .6em;padding:.5em;font-size:var(--fs-l);border:2px dashed var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#bigpic{position:fixed;inset:0;z-index:13;background:var(--scrim-full);display:flex;align-items:center;justify-content:center;touch-action:none;overflow:hidden}#bigpic img{max-width:96%;max-height:96%}#bigpic .bx{position:absolute;top:calc(.6em + env(safe-area-inset-top));right:.6em;width:44px;height:44px;padding:0;border-radius:50%;border:2px solid var(--on-accent);background:var(--on-photo);color:var(--on-accent);font-size:var(--fs-2xl);line-height:1}#npics .up img{opacity:.4}#npics .uperr img{outline:2px solid var(--danger)}
+/* #774: a file chip: name, size, x (44 px); .up = uploading */
+.fchip{position:relative;display:flex;align-items:center;gap:.5em;box-sizing:border-box;max-width:100%;min-height:44px;padding:0 44px 0 .6em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:var(--fg)}
+.fchip .fn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fchip small{flex:none;color:var(--muted)}
+.fchip.up{opacity:.4}.fchip.uperr{outline:2px solid var(--danger)}
+#cpics .fchip .fx,.fchip .fx{position:absolute;top:0;right:0;width:44px;height:44px;padding:0;border:0;background:none;color:var(--fg)}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em;display:flex;align-items:center;gap:.6em}#helpmenu svg{flex:none}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:11;background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:0 2px 10px var(--shadow-lg);display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s);padding:.1em .7em;font-size:var(--fs-l)}#chatframe{display:block;flex:1 1 0;min-height:0;height:100%;border:0;width:100%}/* #741: iOS WebKit gave a flex iframe 0 height; explicit min-height/height/display fix it */#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:var(--yes);color:var(--on-accent);padding:.8em 1.6em;border-radius:var(--r-m);font-size:var(--fs-xl)}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
 #chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);text-decoration:none}body.chat{padding-bottom:0;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;box-sizing:border-box}body.chat #cfoot{margin-top:auto}body.chat #chatback{bottom:calc(var(--fh,11em) + .6em)}body.chat #totop{bottom:calc(var(--fh,11em) + 4em)}a{color:var(--link)}
 h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display:flex;justify-content:center;gap:.9em}#wikilink,#sketchlink,#chatlink{font-size:var(--fs-xs);margin-left:.5em}#home{color:inherit;text-decoration:none;padding:.6em 0;margin:-.6em 0}
 #links{position:sticky;top:var(--hh,2.6em);z-index:4;background:var(--bg);margin:-.4em -.5em .4em;padding:0 .5em .2em}#links a{font-size:var(--fs-m);margin:0 1.2em 0 0}
@@ -3664,9 +3743,11 @@ function filter(){$("sclr").hidden=!$("sq").value;var U=localStorage.getItem("un
 // by the server); tap -> GitHub. If it fails, the link text stays.
 var IMGRE=/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/[\w.-]+\/(images\/[\w-]+\.(?:png|jpg))(?:\?raw=true)?$/;
 function links(s){var f=document.createDocumentFragment(),i=0,m,
- re=/https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]|(?:\b([\w.-]+\/[\w.-]+))?#(\d+)\b/g;
+ re=/https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]|(?:\b([\w.-]+\/[\w.-]+))?#(\d+)\b|\[([^\]]{1,80})\]\(https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/[\w.-]+\/(files\/[\w-]+\.[a-z]+)\)/g;
  s=s.replace(/!\[[^\]]*\]\((https:[^)\s]+)\)/g,"$1");
- while((m=re.exec(s))){f.appendChild(document.createTextNode(s.slice(i,m.index)));var a=el("a","",m[0]),g=IMGRE.exec(m[0]);
+ while((m=re.exec(s))){f.appendChild(document.createTextNode(s.slice(i,m.index)));
+  // #774: a file link downloads through the app (never shown inline)
+  if(m[4]){var fa=el("a","fl",m[3]);fa.href="api/file/"+m[4];fa.target="_blank";fa.rel="noopener";f.appendChild(fa);i=re.lastIndex;continue}var a=el("a","",m[0]),g=IMGRE.exec(m[0]);
   if(g){var im=el("img","thumb");im.alt="picture";im.src="api/img/"+g[1];a.textContent="";a.appendChild(im);im.onclick=function(e){e.preventDefault();e.stopPropagation();bigpic(this.src)};
    im.onerror=(function(a,t){return function(){a.textContent=t}})(a,m[0])}
   if(m[2]&&!m[1]){a.href="#";a.onclick=(function(n){return function(e){e.preventDefault();if(n==cur){open_(n);return}if(!$("modal").hidden)BACK.push([cur,$("title").textContent.replace(/^#\d+ /,"")]);open_(n,"")}})(+m[2])}
@@ -3780,14 +3861,20 @@ function react(id,what,b,e){var st=$("box").scrollTop,o=b.textContent,w=b.classN
 function keep(n,text){if(!$("text").value.trim())$("text").value=text;localStorage.setItem("draft"+n,$("text").value)}
 // #120: pictures (up to 5) from the library or the clipboard; each
 // scaled down on the phone (also drops EXIF) to the server's 1 MB limit.
-var PICS=[],PMAX=5;function nopic(){PICS=[];showpics()}
-function showpics(){var b=$("picprev");b.textContent="";b.hidden=!PICS.length;
+var PICS=[],PMAX=5,FILES=[];function nopic(){PICS=[];FILES=[];showpics()}
+function showpics(){var b=$("picprev");b.textContent="";b.hidden=!PICS.length&&!FILES.length;
+ FILES.forEach(function(e){b.appendChild(window.fileKit.chip(e.fname,e.size,e.up?"":"up",function(){FILES.splice(FILES.indexOf(e),1);showpics();e.p.then(function(){if(e.up)fetch("api/unupload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:e.up,token:T})}).catch(function(){})})}))});
  PICS.forEach(function(d,i){var w=el("div","pv"),im=el("img");im.alt="picture "+(i+1);im.src=d;
  var x=el("button","","x");x.title="Remove picture";x.onclick=function(){PICS.splice(i,1);showpics()};
  w.appendChild(im);w.appendChild(x);b.appendChild(w)})}
-function setpic(f){if(!f||!/^image\//.test(f.type))return;// #503: the shared kit (help.js) shrinks
+// #774: a PDF or text file uploads when attached (like #143); send posts its name
+function setfile(f){var K=window.fileKit;if(PICS.length+FILES.length>=PMAX){$("msg").textContent="max "+PMAX+" attachments";return}
+ K.read(f,function(b){var e={fname:f.name,size:f.size,up:""};FILES.push(e);showpics();$("msg").textContent="";
+  e.p=fetch("api/upload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file:b,fname:f.name,token:T})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw d.error||r.status;e.up=d.name})}).catch(function(w){FILES.splice(FILES.indexOf(e),1);$("msg").textContent=f.name+": "+(w&&w.message||w)}).then(showpics)},
+  function(w){$("msg").textContent=w})}
+function setpic(f){if(f&&!/^image\//.test(f.type)){setfile(f);return}if(!f)return;// #503: the shared kit (help.js) shrinks
  window.picShrink(URL.createObjectURL(f),1,function(d){
- if(PICS.length>=PMAX){$("msg").textContent="max "+PMAX+" pictures";return}
+ if(PICS.length+FILES.length>=PMAX){$("msg").textContent="max "+PMAX+" pictures";return}
  PICS.push(d);showpics();$("msg").textContent=""},function(){$("msg").textContent="could not read that picture"})}
 $("pic").onclick=function(){$("picf").click()};
 $("picf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.files[i]);this.value=""};
@@ -3795,20 +3882,22 @@ $("text").addEventListener("paste",function(e){var it=(e.clipboardData||{}).item
  var got=0;for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0){setpic(it[i].getAsFile());got=1}if(got)e.preventDefault()});
 var PEND={},LT=1e9;// #248: sends in flight per issue; LT = message count shown
 function pend(t){var P=el("div","c user pend");P.appendChild(el("small","","user sending..."));P.appendChild(links(t));return P}
-function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null;if(!text.trim()&&!pic)return;var n=cur;
+function send(text){var pic=EDIT===null&&PICS.length?PICS.slice():null,fl=EDIT===null?FILES.filter(function(e){return e.up}).map(function(e){return e.up}):[];
+ if(EDIT===null&&FILES.some(function(e){return!e.up})){$("msg").textContent="a file is still uploading";return}
+ if(!text.trim()&&!pic&&!fl.length)return;var n=cur;
  if(EDIT!==null){var id=EDIT;EDIT=null;$("send").textContent="Send";cleared(n);post("api/edit",{n:n,id:id,body:text,token:T},function(ok){
   if(!ok&&cur==n&&EDIT===null&&!$("text").value){EDIT=id;$("send").textContent="Save edit";$("text").value=text;$("msg").textContent+=": edit kept"}});return}$("msg").textContent="sending...";
  // #101: show the answer and hide the buttons at once, not after the
  // post and reload (~2 s); on failure the bubble goes, text is kept.
  // #248: kept in PEND[n] so a redraw before the comment shows on
  // GitHub does not bring the buttons back; on failure the redraw does.
- var sh=text+(pic?"\n["+pic.length+" picture"+(pic.length>1?"s]":"]"):""),e={text:text.trim(),show:sh,tot:LT,at:Date.now()};
+ var sh=text+(pic?"\n["+pic.length+" picture"+(pic.length>1?"s]":"]"):"")+(fl.length?"\n["+fl.length+" file"+(fl.length>1?"s]":"]"):""),e={text:text.trim(),show:sh,tot:LT,at:Date.now()};
  $("ask").textContent="";e.P=pend(sh);(PEND[n]=PEND[n]||[]).push(e);
  $("comments").appendChild(e.P);$("text").value="";grow();$("box").scrollTop=$("box").scrollHeight;
  function gone(){e.P.remove();PEND[n]=(PEND[n]||[]).filter(function(x){return x!==e});keep(n,text);if(!$("modal").hidden&&cur==n)open_(n,undefined,$("box").scrollTop)}
- fetch(pic?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify(pic?{n:n,text:text,pngs:pic,token:T}:{n:n,text:text,token:T})}).then(function(r){
- if(r.ok){answered(n);if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent="sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
+ fetch(pic||fl.length?"api/picture":"api/reply",{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify(pic||fl.length?{n:n,text:text,pngs:pic||undefined,files:fl.length?fl:undefined,token:T}:{n:n,text:text,token:T})}).then(function(r){
+ if(r.ok){answered(n);FILES=FILES.filter(function(x){return fl.indexOf(x.up)<0});showpics();if(pic&&PICS.length==pic.length&&PICS.every(function(d,i){return d===pic[i]}))nopic();$("msg").textContent="sent";cleared(n);setTimeout(function(){if(!$("text").value.trim())localStorage.removeItem("draft"+n);if(!$("modal").hidden&&cur==n)open_(n);load()},800)}
  else{gone();$("msg").textContent=r.status==413?"too long (max 60000 characters): text kept, shorten it":"failed ("+r.status+"): text kept"+(r.status==403?", reload the page and send again":", send again")}
  }).catch(function(){gone();$("msg").textContent="not sent (app restarting?): text kept, send again"})}
 $("send").onclick=function(){send($("text").value)};
@@ -4029,6 +4118,18 @@ var B=document.body,T=B.dataset.token||"",Y=0,mode="stay",fr=null;
 // issue, chat): scale to 2000 px, PNG, then JPEG shrinking until
 // under 950000 bytes (the server's limit); also drops EXIF.
 // u = object URL, rev = revoke it once loaded; ok(dataUrl) or bad().
+// #774: files (PDF, text) next to pictures: one kit for the three pickers.
+window.fileKit={accept:"image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf",
+ ok:function(f){var e=(/\.([a-z0-9]+)$/i.exec(f.name)||[])[1];return!!e&&/^(pdf|txt|md|log|csv|json|yaml|yml|conf)$/.test(e.toLowerCase())},
+ size:function(n){return n<1024?n+" B":n<1048576?Math.round(n/1024)+" KB":(n/1048576).toFixed(1)+" MB"},
+ // ok(base64) or bad(why in words); the server checks again
+ read:function(f,ok,bad){if(!window.fileKit.ok(f)){bad(f.name+": PDF or text files only");return}
+  if(f.size>1000000){bad(f.name+": too big (max 1 MB)");return}
+  var r=new FileReader();r.onload=function(){ok(String(r.result).replace(/^data:[^,]*,/,""))};r.onerror=function(){bad("could not read "+f.name)};r.readAsDataURL(f)},
+ chip:function(name,size,cls,onx){var c=document.createElement("div"),n=document.createElement("span"),z=document.createElement("small"),x=document.createElement("button");
+  c.className="fchip"+(cls?" "+cls:"");n.className="fn";n.textContent=name;z.textContent=window.fileKit.size(size);
+  x.className="fx";x.textContent="x";x.title="Remove file";x.setAttribute("aria-label","Remove file "+name);x.onclick=onx;
+  c.appendChild(n);c.appendChild(z);c.appendChild(x);return c}};
 window.picShrink=function(u,rev,ok,bad){var im=new Image();im.onerror=bad;
  im.onload=function(){if(rev)URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
  for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
@@ -4063,7 +4164,7 @@ if(h1&&!hi){hi=mk("span","hicons");h1.appendChild(hi)}
 var pm=mk("button","cpmin","_");pan.hidden=true;
 pm.title="Minimize";ph.appendChild(mk("b","","Receptionist"));ph.appendChild(pm);pan.appendChild(ph);
 var nm=mk("div","newmodal"),sent=mk("div","sent","Sent");nm.hidden=true;sent.hidden=true;
-nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="3" placeholder="Details (optional)"></textarea><label id="npagel" hidden><input type="checkbox" id="npage" checked><span>Attach this page (<span id="npagen"></span>)</span></label><label>Priority <select id="nprio"><option selected>Auto</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture</span></button><input id="npicf" type="file" accept="image/*" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
+nm.innerHTML='<div id="newbox"><div id="nhead"><button id="newclose">x</button><h2>New issue</h2></div><input id="ntitle" placeholder="Title" maxlength="200"><textarea id="nbody" rows="3" placeholder="Details (optional)"></textarea><label id="npagel" hidden><input type="checkbox" id="npage" checked><span>Attach this page (<span id="npagen"></span>)</span></label><label>Priority <select id="nprio"><option selected>Auto</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option></select></label><label id="nprojl">Project <select id="nproj"></select></label><div id="npics" hidden></div><button id="npic" title="Add picture or file"><svg viewBox="0 0 24 24" width="1.8em" height="1.8em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg><span>Upload picture or file</span></button><input id="npicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><div id="nrow"><button id="ncreate">Create issue</button></div><p id="nmsg"></p></div>';
 [nm,q,menu,pan,sent].forEach(function(e){B.appendChild(e)})/* #269: nm first: ? and chat stay above it */;B.classList.add("hashelp");
 if(hi&&!B.classList.contains("chat"))hi.appendChild(tab);
 // #215 v2: "?" stays fixed (above sheets, #142/#211) but its center
@@ -4100,13 +4201,19 @@ var PG=null;function pgsnap(){var t=(B.innerText||"").replace(/\n\s*\n+/g,"\n").
  return{where:location.pathname.replace(/^.*\//,"/")+location.hash,t:t.length>4000?t.slice(0,4000)+"\n...":t}}
 function pgmd(){return PG?"\n\n---\nFrom page: `"+PG.where+"`"+(g("npage").checked&&PG.t?"\n<details><summary>Page text</summary>\n\n````\n"+PG.t+"\n````\n</details>":""):""}
 var NP=[];function nshow(){var b=g("npics");b.textContent="";b.hidden=!NP.length;
- NP.forEach(function(e,i){var w=mk("div"),im=mk("img"),x=mk("button","","x");w.className="pv"+(e.name?"":e.err?" uperr":" up");im.alt="picture "+(i+1);im.src=e.d;
+ NP.forEach(function(e,i){if(e.file){b.appendChild(window.fileKit.chip(e.fname,e.size,e.name?"":e.err?"uperr":"up",function(){NP.splice(NP.indexOf(e),1);nshow();e.p.then(function(){if(e.name)nunup(e.name)})}));return}
+ var w=mk("div"),im=mk("img"),x=mk("button","","x");w.className="pv"+(e.name?"":e.err?" uperr":" up");im.alt="picture "+(i+1);im.src=e.d;
  im.onclick=function(){var v=mk("div","bigpic"),bi=mk("img"),bx=mk("button","","x");bx.className="bx";bx.title="Close";bi.src=e.d;bi.alt="picture "+(i+1);v.appendChild(bi);v.appendChild(bx);v.onclick=function(){v.remove()};B.appendChild(v)};
  x.title="Remove picture";x.onclick=function(){NP.splice(NP.indexOf(e),1);nshow();e.p.then(function(){if(e.name)nunup(e.name)})};w.appendChild(im);w.appendChild(x);b.appendChild(w)})}
 function npost(u,o){o.token=T;return fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)}).then(function(r){return r.json().then(function(d){if(!r.ok)throw d.error||r.status;return d})})}
 function nunup(n){npost("api/unupload",{name:n}).catch(function(){})}
 function nup(d){var e={d:d,name:"",err:0};e.p=npost("api/upload",{png:d}).then(function(r){e.name=r.name},function(){e.err=1}).then(nshow);return e}
-function npic(f){if(f&&/^image\//.test(f.type))nimg(URL.createObjectURL(f),1)}
+// #774: a PDF or text file uploads when attached, like a picture
+function nfile(f){var K=window.fileKit;if(NP.length>=5){g("nmsg").textContent="max 5 attachments";return}
+ K.read(f,function(b){var e={file:1,fname:f.name,size:f.size,name:"",err:0};
+  e.p=npost("api/upload",{file:b,fname:f.name}).then(function(r){e.name=r.name},function(w){e.err=1;g("nmsg").textContent=f.name+": "+w}).then(nshow);NP.push(e);nshow();g("nmsg").textContent=""},
+  function(w){g("nmsg").textContent=w})}
+function npic(f){if(!f)return;if(/^image\//.test(f.type))nimg(URL.createObjectURL(f),1);else nfile(f)}
 function nimg(u,rev){// #503: the shared kit shrinks
  window.picShrink(u,rev,function(d){
  if(NP.length>=5){g("nmsg").textContent="max 5 pictures";return}NP.push(nup(d));nshow();g("nmsg").textContent=""},function(){g("nmsg").textContent="could not read that picture"})}
@@ -4126,7 +4233,7 @@ window.openNewIssue=open;fb.onclick=function(){if(!pan.hidden)pm.onclick();open(
 g("newclose").onclick=shut;
 g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textContent="title needed";return}g("nmsg").textContent="creating...";
  var L=NP.slice();Promise.all(L.map(function(e){return e.p})).then(function(){
- if(L.some(function(e){return e.err})){g("nmsg").textContent="a picture did not upload: remove it (x) and add it again";return}
+ if(L.some(function(e){return e.err})){g("nmsg").textContent="an attachment did not upload: remove it (x) and add it again";return}
  fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
  body:g("nbody").value+pgmd(),prio:g("nprio").value,project:g("nproj").value,pics:L.length?L.map(function(e){return e.name}):undefined,token:T})}).then(function(r){return r.json().then(function(d){
  if(!r.ok){g("nmsg").textContent="failed: "+(d.error||r.status);return}
@@ -4338,7 +4445,7 @@ CHAT_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <nav id="links"><a id="todolink" href="./">todos</a> <a id="wikilink" href="wiki/">wiki</a></nav></header><a id="chatback" href="./" aria-label="Back to todos">&lt; todos</a>
 <div id="setmodal" hidden><div id="setbox"><div id="shead"><button id="setclose">x</button><h2>Settings</h2></div><label><input type="checkbox" id="darkmode"> Dark mode</label><label><input type="checkbox" id="chatbtn"> Chat button in the title bar</label><label>Text size <input type="range" id="textsize" min="13" max="27" step="1"></label><button id="tsreset">Follow phone text size</button></div></div>
 <div id="chatlog"></div><div id="cfoot"><textarea id="q" rows="3" maxlength="2000" placeholder="Ask (Enter sends)" enterkeyhint="send"></textarea>
-<span id="cpics" hidden></span><button id="cpic" title="Add picture" aria-label="Add picture">Picture</button><input id="cpicf" type="file" accept="image/*" multiple hidden><button id="qsend">Ask</button><p id="msg"></p></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
+<span id="cpics" hidden></span><button id="cpic" title="Add picture or file" aria-label="Add picture or file">Picture</button><input id="cpicf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="qsend">Ask</button><p id="msg"></p></div><script src="chat.js"></script><script src="top.js"></script><script src="help.js"></script></body></html>"""
 
 CHAT_JS = r"""(function(){
 if(/[?&]embed=1/.test(location.search))document.body.classList.add("embed");// #142
@@ -4364,24 +4471,26 @@ function add(who,t,at){var d=document.createElement("div");d.className="c "+who;
  if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below
 $("chatlog").appendChild(d);d.scrollIntoView()}
 // #243: pictures: paste or Picture button; shrunk to under 950 KB; max 5
-var PICS=[],PMAX=5;
-function showpics(){var b=$("cpics");b.textContent="";b.hidden=!PICS.length;PICS.forEach(function(d,i){var w=document.createElement("span"),im=new Image(),x=document.createElement("button");
+var PICS=[],PMAX=5,DOCS=[];// #774: DOCS = PDF/text files {name,size,data}, sent inline
+function showpics(){var b=$("cpics");b.textContent="";b.hidden=!PICS.length&&!DOCS.length;DOCS.forEach(function(e){b.appendChild(window.fileKit.chip(e.name,e.size,"",function(){DOCS.splice(DOCS.indexOf(e),1);showpics()}))});PICS.forEach(function(d,i){var w=document.createElement("span"),im=new Image(),x=document.createElement("button");
  im.src=d;im.alt="picture "+(i+1);x.textContent="x";x.title="Remove picture";x.setAttribute("aria-label","Remove picture "+(i+1));x.onclick=function(){PICS.splice(i,1);showpics()};w.appendChild(im);w.appendChild(x);b.appendChild(w)});fh()}
-function setpic(f){if(!f||!/^image\//.test(f.type))return;// #503: the shared kit (help.js) shrinks
+function setpic(f){if(f&&!/^image\//.test(f.type)){if(PICS.length+DOCS.length>=PMAX){$("msg").textContent="max "+PMAX+" attachments";return}
+  window.fileKit.read(f,function(b){DOCS.push({name:f.name,size:f.size,data:b});showpics();$("msg").textContent=""},function(w){$("msg").textContent=w});return}
+ if(!f)return;// #503: the shared kit (help.js) shrinks
  window.picShrink(URL.createObjectURL(f),1,function(d){
-  if(PICS.length>=PMAX){$("msg").textContent="max "+PMAX+" pictures";return}
+  if(PICS.length+DOCS.length>=PMAX){$("msg").textContent="max "+PMAX+" pictures";return}
   PICS.push(d);showpics();$("msg").textContent=""},function(){$("msg").textContent="could not read that picture"})}
 $("cpic").onclick=function(){$("cpicf").click()};
 $("cpicf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.files[i]);this.value=""};
 $("q").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[],got=0;
  for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0&&it[i].getAsFile()){setpic(it[i].getAsFile());got=1}
  if(got)e.preventDefault();else if(!/text/.test([].map.call(it,function(x){return x.type}).join()))$("msg").textContent="no picture in that paste: use Picture"});// a paste is never silent (#203)
-function ask(){var q=$("q").value.trim(),P=PICS.slice();if(!q&&!P.length||$("qsend").disabled)return;add("user",(q||"(picture)")+(P.length?" ["+P.length+" picture"+(P.length>1?"s":"")+"]":""));$("q").value="";PICS=[];showpics();
- $("qsend").disabled=true;$("msg").textContent=P.length?"sending "+P.length+" picture"+(P.length>1?"s":"")+"...":"thinking...";
+function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P.length&&!D.length||$("qsend").disabled)return;add("user",(q||"(picture)")+(P.length?" ["+P.length+" picture"+(P.length>1?"s":"")+"]":"")+(D.length?" ["+D.length+" file"+(D.length>1?"s":"")+"]":""));$("q").value="";PICS=[];DOCS=[];showpics();
+ $("qsend").disabled=true;$("msg").textContent=P.length+D.length?"sending "+(P.length+D.length)+" attachment"+(P.length+D.length>1?"s":"")+"...":"thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
- body:JSON.stringify({text:q,pngs:P,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
+ body:JSON.stringify({text:q,pngs:P,docs:D.length?D.map(function(e){return{name:e.name,data:e.data}}):undefined,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
  $("qsend").disabled=false;if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
- else{$("q").value=q;PICS=P;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;PICS=P;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+ else{$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
  d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}
@@ -4481,10 +4590,12 @@ CHAT_JS = CHAT_JS[:CHAT_JS.rindex("})();")] + ";\n" + LINK_JS + CHAT_JS[CHAT_JS.
 class H(http.server.BaseHTTPRequestHandler):
     server_version = "comms-app"
 
-    def out(self, code, body, ctype="application/json", csp=None):
+    def out(self, code, body, ctype="application/json", csp=None, download=None):
         b = body.encode() if isinstance(body, str) else body
         self.send_response(code)
-        self.send_header("Content-Type", ctype if ctype.startswith("image/") else ctype + "; charset=utf-8")
+        self.send_header("Content-Type", ctype if ctype.startswith(("image/", "application/pdf")) else ctype + "; charset=utf-8")
+        if download:  # #774: a file is saved, never shown in the app's origin
+            self.send_header("Content-Disposition", 'attachment; filename="%s"' % download)
         self.send_header("Content-Security-Policy", (csp or CSP) + "; frame-ancestors 'self'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
@@ -4634,6 +4745,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 if b is None:
                     return self.out(404, "not found", "text/plain")
                 return self.out(200, b, "image/png" if p.endswith(".png") else "image/jpeg")
+            if p.startswith("/api/file/"):  # #774: never inline
+                nm = p[len("/api/file/"):]
+                b = picture(nm, FILE_NAME)
+                if b is None:
+                    return self.out(404, "not found", "text/plain")
+                return self.out(200, b, FILE_TYPES[nm.rsplit(".", 1)[1]], download=nm.rsplit("/", 1)[1])
             if p.startswith("/api/md/"):  # #252
                 t = md_file(p[len("/api/md/"):])
                 if t is None:
@@ -4739,6 +4856,15 @@ class H(http.server.BaseHTTPRequestHandler):
                 if code != 200:
                     return self.out(code, json.dumps({"error": raw}))
                 pics.append((raw, ext))
+            docs = d.get("docs") or []  # #774: PDF/text files, inline like pictures
+            if not isinstance(docs, list) or len(docs) + len(pics) > PICS_MAX:
+                return self.out(400, '{"error":"max %d pictures"}' % PICS_MAX)
+            for x in docs:
+                x = x if isinstance(x, dict) else {}
+                code, raw, ext, _ = validate_file(x.get("data", ""), x.get("name", ""))
+                if code != 200:
+                    return self.out(code, json.dumps({"error": raw}))
+                pics.append((raw, ext))
             if not text and not pics:
                 return self.out(400, '{"error":"empty"}')
             code, res = chat(text or "(picture)", str(d.get("sid", "")), pics)
@@ -4751,7 +4877,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.out(code, json.dumps({"ok": True, "url": msg} if code == 200 else {"error": msg}))
         if self.path in ("/api/upload", "/api/unupload"):  # #143
             try:
-                if self.path == "/api/upload":
+                if self.path == "/api/upload" and "file" in d:  # #774
+                    code, msg = upload_file(d.get("file", ""), d.get("fname", ""))
+                elif self.path == "/api/upload":
                     code, msg = upload_picture(d.get("png", ""))
                 else:
                     code, msg = unupload_picture(d.get("name", ""))
@@ -4764,8 +4892,9 @@ class H(http.server.BaseHTTPRequestHandler):
             try:
                 # "pngs": list (#120, up to 5); "png": one (older pages)
                 pics = d["pngs"] if "pngs" in d else [str(d.get("png", ""))]
-                code, msg = save_picture(d.get("n"), pics, str(d.get("text", "")),
-                                         self.client_address[0])
+                names = d.get("files") or []  # #774
+                code, msg = save_picture(d.get("n"), pics if not names or "pngs" in d else [],
+                                         str(d.get("text", "")), self.client_address[0], names)
             except RuntimeError as e:
                 return self.out(502, json.dumps({"error": str(e)}))
             if code == 200:
@@ -4785,10 +4914,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(400, '{"error":"title, priority and project needed"}')
             names = d.get("pics") or []
             if names:  # #143: already uploaded; names only
-                code, urls = pending_urls(names)
+                code, md = pending_md(names)  # #774: pictures and files
                 if code != 200:
-                    return self.out(code, json.dumps({"error": urls}))
-                body = (body + "\n\n" if body.strip() else "") + pics_md(urls)
+                    return self.out(code, json.dumps({"error": md}))
+                body = (body + "\n\n" if body.strip() else "") + md
             if d.get("pngs"):  # #143: pictures in the BODY (a comment would end #149 "new")
                 try:
                     code, urls = commit_pictures(d["pngs"])

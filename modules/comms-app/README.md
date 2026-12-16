@@ -121,6 +121,14 @@ JPEG; under 1 MB; drops EXIF) and shows a preview. Send commits it
 to SKETCH_REPO and posts ONE comment on the issue: your text plus
 the image link. Same SKETCH_REPO setting as the sketch pad.
 
+Files (#774, decision 0082): the same picker also takes a PDF or a
+text file (.txt .md .log .csv .json .yaml .yml .conf), up to 1 MB. It
+shows as a chip (name, size, x), uploads to SKETCH_REPO/files/ when
+attached, and the issue text gets a download link. The server checks
+the extension and the content (PDF starts with %PDF-; text is UTF-8,
+no NUL); HTML, SVG, archives and programs are refused. Files are only
+served as a download (`/api/file/`, attachment + nosniff).
+
 Link summaries (#220, decision 0049): tap a web link in an issue or
 on /chat -> Open / Summarize / Copy. Summarize posts to /api/lookup,
 which runs modules/agent-firewall/summarize-url-quarantined
