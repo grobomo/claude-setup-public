@@ -1,7 +1,6 @@
 #!/bin/bash
 # Offline tests for #809: tools/route-stop --reap kills every process the
-# worker user owns after its route ended, --reap-orphans only old
-# orphans (real processes, no sudo). The worker is modelled by me: the
+# worker user owns after its route ended, except the allow-list (real processes, no sudo). The worker is modelled by me: the
 # fake /proc ($T/proc) holds symlinks to only the test's own pids, so
 # the shell and this script are never candidates.
 # R=path overrides the tool (mutation checks).
@@ -20,7 +19,7 @@ printf '#!/bin/bash\nsleep 301 & wait\n' >"$T/x/as-worker"; chmod +x "$T/x/as-wo
 # a script, not a copy of sleep: on newer coreutils sleep is a multicall binary that picks the tool by its own name; a script's comm is its file name
 printf '#!/bin/bash\nsleep 304 & wait\n' >"$T/x/systemd"; chmod +x "$T/x/systemd"
 MYUID=$(id -u)
-export AS_WORKER=$T/aw ROUTE_STOP_WAIT=1 ROUTE_PROC=$T/proc ROUTE_REAP_UID=$MYUID ROUTE_REAP_AGE=0
+export AS_WORKER=$T/aw ROUTE_STOP_WAIT=1 ROUTE_PROC=$T/proc ROUTE_REAP_UID=$MYUID
 track() { for p in "$@"; do ALL="$ALL $p"; ln -sfn "/proc/$p" "$T/proc/$p"; done; }
 alive_() { [ -d "/proc/$1" ] && [ "$(awk '{sub(/^[^)]*\) /,""); print $1}' /proc/$1/stat)" != Z ]; }
 # spawn CMD in its own session (what Claude Code's Bash tool does), its
@@ -57,13 +56,12 @@ pkill -KILL -P "$A" 2>/dev/null; kill "$A" 2>/dev/null
 C=$(orphan "sleep 305"); track "$C"
 OUT=$(ROUTE_REAP_UID=$(( $(id -u) + 1 )) "$R" --reap claude2 809 1 2>&1)
 chk "T5 other uid: reaped 0, child alive" '[ "$OUT" = "reaped 0" ] && alive_ $C'
-# T6: --reap-orphans: old orphan goes, a young one and a child of a live parent stay
-OUT=$(ROUTE_REAP_AGE=100000 "$R" --reap-orphans claude2 809 2>&1)
-chk "T6 orphan younger than the limit kept" '[ "$OUT" = "reaped 0" ] && alive_ $C'
-sleep 300 & Q=$!; track "$Q"
-OUT=$("$R" --reap-orphans claude2 809 2>&1); sleep 0.3
-chk "T6 old orphan killed; child of a live parent kept" '[ "$OUT" = "reaped 1" ] && ! alive_ $C && alive_ $Q'
-kill "$Q" 2>/dev/null
+# T6: podman plumbing (double-forked, so it looks like an orphan) kept
+printf '#!/bin/bash\nsleep 306 & wait\n' >"$T/x/catatonit"; chmod +x "$T/x/catatonit"
+"$T/x/catatonit" & A=$!; track "$A"; sleep 0.5
+OUT=$("$R" --reap claude2 809 1 2>&1); sleep 0.3
+chk "T6 fake catatonit survives --reap" 'alive_ $A && [ "$OUT" = "reaped 1" ] && ! alive_ $C'
+pkill -KILL -P "$A" 2>/dev/null; kill "$A" 2>/dev/null
 OUT=$("$R" --reap claude9x 809 5 2>&1); rc=$?
 chk "T7 bad worker refused" "[ $rc -ne 0 ]"
 echo "pass=$P fail=$F"; [ "$F" = 0 ]

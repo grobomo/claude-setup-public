@@ -3,7 +3,6 @@
 
 usage: route-stop WORKER CARD PID STARTTIME
        route-stop --reap WORKER CARD PID
-       route-stop --reap-orphans WORKER CARD
 CARD is a number, or split-N for a P0 split run (#556).
 
 PID is the setsid leader that route-start printed (tools/as-worker,
@@ -24,14 +23,13 @@ Code starts every Bash tool command in its own session, so neither the
 group nor the session id finds them. A worker user runs one route at a
 time, so --reap kills every process owned by WORKER (as WORKER), except
 descendants of another live route of that worker, and an allow-list
-(ROUTE_REAP_KEEP: comm prefixes, default systemd, (sd-pam), dbus). It
+(ROUTE_REAP_KEEP: comm prefixes, default systemd, (sd-pam), dbus,
+catatonit, conmon, pasta, slirp4netns, rootlessport: podman double-forks
+these, they are a worker's container plumbing). It
 prints "reaped N" (N found). PID is only logged: nothing depends on it.
---reap-orphans WORKER CARD (while a route runs): the same, but only
-WORKER processes whose parent is pid 1 or a systemd and that are older
-than ROUTE_REAP_AGE seconds (600); prints "reaped N".
 
 Env: AS_WORKER, ROUTE_PROC (/proc), ROUTE_STOP_WAIT (10), ROUTE_REAP_UID,
-ROUTE_REAP_KEEP, ROUTE_REAP_AGE.
+ROUTE_REAP_KEEP.
 """
 import os
 import re
@@ -131,11 +129,11 @@ def worker_uid(worker):
     return pwd.getpwnam(worker).pw_uid
 
 
-def victims(worker, orphans):
+def victims(worker):
     """pids of WORKER's live processes to reap (see the docstring)."""
     uid = worker_uid(worker)
     snap = snapshot()
-    keep = tuple((os.environ.get("ROUTE_REAP_KEEP") or "systemd,(sd-pam),dbus").split(","))
+    keep = tuple((os.environ.get("ROUTE_REAP_KEEP") or "systemd,(sd-pam),dbus,catatonit,conmon,pasta,slirp4netns,rootlessport").split(","))
     # descendants of another live route of this worker stay
     safe = set()
     for p in snap:
@@ -149,23 +147,10 @@ def victims(worker, orphans):
             if p not in safe and v[2] in safe:
                 safe.add(p)
                 grew = True
-    min_age = float(os.environ.get("ROUTE_REAP_AGE") or 600)
-    try:
-        with open("/proc/uptime") as f:
-            up = float(f.read().split()[0])
-    except (OSError, ValueError, IndexError):
-        up = 0.0
-    hz = os.sysconf("SC_CLK_TCK")
     out = []
-    for p, (comm, state, ppid, u, start) in snap.items():
+    for p, (comm, state, _ppid, u, _start) in snap.items():
         if u != uid or state == "Z" or p in safe or p == os.getpid() or comm.startswith(keep):
             continue
-        if orphans:
-            parent = snap.get(ppid)
-            if not (ppid == 1 or (parent and parent[0] == "systemd")):
-                continue
-            if up - start / hz < min_age:
-                continue
         out.append(p)
     return out
 
@@ -176,15 +161,15 @@ def signal_pids(worker, card, pids, sig):
                     *map(str, pids)], capture_output=True, timeout=30)
 
 
-def reap(worker, card, orphans=False):
+def reap(worker, card):
     """Kill the worker's leftover processes; return the count."""
-    left = victims(worker, orphans)
+    left = victims(worker)
     if left:
         signal_pids(worker, card, left, signal.SIGTERM)
         end = time.time() + float(os.environ.get("ROUTE_STOP_WAIT") or 10)
-        while time.time() < end and set(victims(worker, orphans)) & set(left):
+        while time.time() < end and set(victims(worker)) & set(left):
             time.sleep(0.5)
-        rest = sorted(set(victims(worker, orphans)) & set(left))
+        rest = sorted(set(victims(worker)) & set(left))
         if rest:
             signal_pids(worker, card, rest, signal.SIGKILL)
     print(f"reaped {len(left)}")
@@ -195,9 +180,6 @@ def main(a):
     if len(a) == 4 and a[0] == "--reap" and re.fullmatch(r"claude[2-9]", a[1]) \
             and re.fullmatch(r"(split-)?[0-9]+", a[2]) and a[3].isdigit():
         return reap(a[1], a[2])
-    if len(a) == 3 and a[0] == "--reap-orphans" and re.fullmatch(r"claude[2-9]", a[1]) \
-            and re.fullmatch(r"(split-)?[0-9]+", a[2]):
-        return reap(a[1], a[2], orphans=True)
     if len(a) != 4 or not re.fullmatch(r"claude[2-9]", a[0]) or not re.fullmatch(r"(split-)?[0-9]+", a[1]) \
             or not all(x.isdigit() for x in a[2:]):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
