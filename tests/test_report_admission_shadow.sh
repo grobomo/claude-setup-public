@@ -32,7 +32,7 @@ row 1999400 false 2 "count: running 2 >= 2"
 row 1999500 false 2 "count: running 2 >= 2"
 row 1999600 false 2 "no work: none"
 row 1000 false 0 "old: outside window"
-mem 1999050 700   # older than the 1999100 hold, within 120 s
+mem 1999050 700   # older than the 1999100 hold, within 360 s
 mem 1999090 333   # newest at or before it
 mem 1999150 111   # after it: must not be used
 out=$(run)
@@ -44,7 +44,7 @@ has S5a "$out" "rows 7: allow 2, hold 5"
 has S5b "$out" "OOM kills (exit 137): 0"
 has S5c "$out" "NOT ready: held 1/3 starts"
 [[ -z $(printf '%s\n' "$out" | awk 'length>38') ]] && ok W38 || no "W38: line too wide"
-# memory row too old (> 120 s) or missing: print ?
+# memory row too old (> 360 s) or missing: print ?
 : > "$H"
 mem 1999000 500
 row 1999300 true 0 "ok"

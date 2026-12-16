@@ -20,7 +20,7 @@ import time
 
 MAX_HELD_PCT = 20   # verdict: hold fewer than this % of real starts
 MAX_FAILSAFE_PCT = 5  # more failsafe rows: the gate had no real data
-MEM_LOOKBACK_S = 120  # memory-pressure row must be this fresh
+MEM_LOOKBACK_S = 360  # health check writes a row every 5 min
 OOM_LOOKBACK_S = 600  # newest shadow row before an OOM must be this fresh
 
 

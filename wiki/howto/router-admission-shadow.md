@@ -29,7 +29,7 @@ No `/proc/pressure/memory` (kernel without `psi=1`, see lesson 638), cgroup v1 o
 OOM counts come from `measure()` of the #638 health check (`memory.events`, not `.local`), with its own state, so its deltas are not consumed.
 
 ## Report before enforce (#815)
-`tools/report-admission-shadow [--hours N]` (default 24) reads the history (`ROUTE_HISTORY`, else the state dir) and prints, 38 columns wide: rows with allow/hold counts and top hold reasons; real starts the gate would have held (time, free MB: avail_mb of the newest memory-pressure row within 120 s before it, else ?); OOM kills (exit 137) and whether the newest shadow row before each said allow; and a verdict. Read-only.
+`tools/report-admission-shadow [--hours N]` (default 24) reads the history (`ROUTE_HISTORY`, else the state dir) and prints, 38 columns wide: rows with allow/hold counts and top hold reasons; real starts the gate would have held (time, free MB: avail_mb of the newest memory-pressure row within 360 s before it (the check runs every 5 min), else ?); OOM kills (exit 137) and whether the newest shadow row before each said allow; and a verdict. Read-only.
 
 - A real start = `running` rose between two consecutive shadow rows; the earlier row is the decision for it.
 - OOM rows: the router writes kind `oom-kill` when a run ends with exit 137 (before #815 no row existed, so older windows show 0 OOMs).
