@@ -1843,6 +1843,8 @@ out=$(python3 -I "$(dirname "$0")/test_p0_chips.py" 2>&1)
 check "P0C1 P0 chips on Now cards (#544, tests/test_p0_chips.py)" '[ "${out##*failed }" = 0 ]'
 out=$(python3 -I "$(dirname "$0")/test_now_why.py" 2>&1)
 check "NW1 Now card with no running worker shows why (#650, tests/test_now_why.py)" '[ "${out##*failed }" = 0 ]'
+out=$(python3 -I "$(dirname "$0")/test_idle_reason.py" 2>&1)
+check "IR1 idle worker says why: no cards / RAM (#812, tests/test_idle_reason.py)" '[ "${out##*failed }" = 0 ]'
 
 out=$(python3 -I "$(dirname "$0")/test_drag_hint.py" 2>&1)
 check "DH1 drag hint clears, drag only from handle (#615, tests/test_drag_hint.py)" '[ "${out##*failed }" = 0 ]'
