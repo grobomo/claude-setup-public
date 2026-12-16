@@ -76,6 +76,7 @@ How the setup works today, in five points:
 - [RCA 0022: manager task line named a card not in Now](rca/0022-manager-off-now-card.md)
 - [RCA 0023: auto-review blind to a body-only fix (#635)](rca/0023-auto-review-body-only-fix.md)
 - [RCA 0024: status blocks vanish or float away from Now cards](rca/0024-status-blocks-vanish.md)
+- [RCA 0025: user screenshots were never opened by anyone](rca/0025-screenshots-never-read.md)
 - [RCA 0026: daily reflection refused (bare code fence)](rca/0026-reflection-refused-bare-fence.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)

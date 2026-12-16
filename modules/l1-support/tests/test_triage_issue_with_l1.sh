@@ -17,6 +17,7 @@ echo "\$@" >> "$T/gh.log"
 [ "\$2" = edit ] && [ -e "$T/gh.editfail" ] && exit 1
 [ "\$2" = view ] && [ -e "$T/gh.viewfail" ] && exit 1
 case "\$2" in
+  repos/*/contents/images/*) case "\$2" in *bad*) exit 1 ;; esac; echo "\$2" >> "$T/img.log"; printf 'PNG:%s' "\$2" ;;
   repos/*) [ -e "$T/gh.apifail" ] && exit 1; cat "$T/commits.json" ;;
   view) cat "$T/issue.json" ;;
   list) cat "$T/list.json" ;;
@@ -25,7 +26,7 @@ EOF
 # Fake claude: saves args + stdin, answers with $T/answer as result.
 cat > "$T/claude" <<EOF
 #!/bin/sh
-printf '%s\n' "\$@" > "$T/args"; cat > "$T/stdin"
+printf '%s\n' "\$@" > "$T/args"; cat > "$T/stdin"; ls > "$T/cwdls"
 python3 -c 'import json,sys; print(json.dumps({"result": open(sys.argv[1]).read()}))' "$T/answer"
 EOF
 # Fake secretary: appends its args (one call per line).
@@ -52,7 +53,7 @@ export L1_COMMITS_REPO=o/code BOARD_CONFIG=/nonexistent
 python3 -c 'import json; print(json.dumps([{"sha":"abc1234def","commit":{"message":"Fix VPN join steps COMMITMARK\n\nlong body BODYONLY"}}]))' > "$T/commits.json"
 export SCOPE_CMD="" WIKI_DIR="$T/wiki" STATE_DIR="$T/st" REPO=o/r
 run() {
-  rm -f "$T/args" "$T/stdin" "$T/sec.log" "$T/prio.log"
+  rm -f "$T/args" "$T/stdin" "$T/sec.log" "$T/prio.log" "$T/cwdls" "$T/img.log"
   out=$(python3 -I "$S" "$@" 2>&1); rc=$?
 }
 iss() {
@@ -332,6 +333,29 @@ echo 'not json' > "$T/commits.json"; run '#9'
 check "C6 garbage reply: triage still posts" '[ $rc = 0 ] && grep -q "^say|" "$T/sec.log"'
 L1_COMMITS_REPO='' run '#9'
 check "C7 no repo known: triage still posts" '[ $rc = 0 ] && grep -q "^say|" "$T/sec.log"'
+
+# --- #627: screenshots reach L2 as files, Read-only ---
+U=https://github.com/o/pics/blob/main/images
+card "Fix the layout" "see ![p]($U/picture-1-aa.png?raw=true) and ![p]($U/picture-2-bb.png?raw=true) and ![x](https://github.com/evil/pics/blob/main/images/steal-1.png)"
+yes_ans; dr
+check "IM1 dispatch: images downloaded, only the card owner's" '[ $rc = 0 ] && [ "$(wc -l < "$T/img.log")" = 2 ] && ! grep -q evil "$T/img.log" && grep -q "o/pics/contents/images/picture-1-aa.png" "$T/img.log"'
+check "IM2 model cwd holds the files" 'grep -qx picture-1-aa.png "$T/cwdls" && grep -qx picture-2-bb.png "$T/cwdls" && ! grep -q steal "$T/cwdls"'
+check "IM3 tools are exactly Read (and pre-allowed)" '[ "$(grep -A1 -x -- "--tools" "$T/args" | tail -1)" = Read ] && [ "$(grep -A1 -x -- "--allowedTools" "$T/args" | tail -1)" = Read ]'
+check "IM4 prompt: describe each image, never 'could not be read'" 'grep -q "open each with the Read tool" "$T/args" && grep -q "Never say a screenshot could not be read" "$T/args" && grep -q "Files: picture-1-aa.png, picture-2-bb.png" "$T/args"'
+check "IM5 turns allow one Read per image" '[ "$(grep -A1 -x -- "--max-turns" "$T/args" | tail -1)" = 5 ]'
+card "Fix the layout" "see ![p]($U/picture-1-aa.png) and ![p]($U/bad-9.png)"
+yes_ans; dr
+check "IM6 failed download: named in the prompt, still Read-only for the good one" '[ $rc = 0 ] && grep -q "say: image download failed: bad-9.png" "$T/args" && grep -q "Files: picture-1-aa.png\." "$T/args" && ! grep -qx bad-9.png "$T/cwdls"'
+card "Fix the layout" "see ![p]($U/bad-9.png)"
+yes_ans; dr
+check "IM7 all downloads failed: no tools, failure named" '[ "$(grep -A1 -x -- "--tools" "$T/args" | tail -1)" = "" ] && ! grep -qx -- "--allowedTools" "$T/args" && grep -q "image download failed: bad-9.png" "$T/args"'
+card "No pictures" "plain text only"
+yes_ans; dr
+check "IM8 no images: unchanged, no tools, 3 turns, no note" '[ "$(grep -A1 -x -- "--tools" "$T/args" | tail -1)" = "" ] && [ "$(grep -A1 -x -- "--max-turns" "$T/args" | tail -1)" = 3 ] && ! grep -q "Screenshots the user" "$T/args" && [ ! -e "$T/img.log" ]'
+iss "How to join the VPN" "where? ![p]($U/picture-1-aa.png)"
+echo '{"related":[],"priority":"P2","urgent":false,"answer":null}' > "$T/answer"
+run '#9'
+check "IM9 triage path gets the images too" '[ $rc = 0 ] && grep -qx picture-1-aa.png "$T/cwdls" && [ "$(grep -A1 -x -- "--tools" "$T/args" | tail -1)" = Read ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
