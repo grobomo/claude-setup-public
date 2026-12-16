@@ -1,0 +1,23 @@
+#!/bin/bash
+# #762: a new test file or a modules/ change must select the orphan
+# check (#473) in tools/run-local-tests; a README must not.
+D=$(cd "$(dirname "$0")/.." && pwd)
+unset LOCAL_TESTS_CONF
+O="bash tests/test_no_orphan_tests.sh"
+fail=0
+sel() { (cd "$D" && tools/run-local-tests --list "$1") | grep -qxF "$O"; }
+ck() { if sel "$2"; then got=yes; else got=no; fi
+  if [ "$got" = "$1" ]; then echo "ok   $2 -> $got"; else echo "FAIL $2 -> $got (want $1)"; fail=1; fi; }
+ck yes tests/test_brand_new_thing.sh
+ck yes tests/test_x.py
+ck yes modules/foo/bar/thing.sh
+ck yes tools/ci-only-tests.txt
+ck no README.md
+ck no wiki/lessons/762-x.md
+# untracked new test is seen by the orphan check itself
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/tests" "$T/tools/local-tests.d" "$T/.github/workflows"
+git -C "$T" init -q; touch "$T/tools/ci-only-tests.txt" "$T/.github/workflows/test-modules.yml" "$T/tools/local-tests.d/a.conf"
+git -C "$T" add -A; echo > "$T/tests/test_new.sh"
+if D=$T bash "$D/tests/test_no_orphan_tests.sh" 2>&1 | grep -q "orphan test: tests/test_new.sh"; then echo "ok   untracked orphan caught"; else echo "FAIL untracked orphan missed"; fail=1; fi
+exit $fail
