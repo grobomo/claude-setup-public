@@ -3616,9 +3616,11 @@ function lq(f){var a=[];if(f)a.push("fresh=1");if(DONE)a.push("done=1");return "
 // as live()), then drop(t) again: rows carry on mid-fall and lines
 // filled in since (usage, status) join the fall.
 // #796: the cached list is only ever an array; anything else is dropped.
+// A non-ok list reply (401 login, 5xx) is a server state, not a page bug: keep rows and
+// cache, no throw (client-errors would POST it). 5xx retries like a network drop.
 function cl(){var c=localStorage.getItem("list");if(c===null)return null;try{if(Array.isArray(JSON.parse(c)))return c}catch(e){}localStorage.removeItem("list");return null}
 function load(fresh){usage();approve();var c=cl(),t=performance.now();if(c&&(!fresh||!$("list").children.length))show(JSON.parse(c));if(fresh)drop(t);
- fetch(lq(fresh)).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);return r.json()}).catch(netfail).then(function(d){if(!Array.isArray(d))return;if(LRF){LRF=0;var h=$("cstat").querySelector(".retry");if(h)h.remove()}var j=JSON.stringify(d);
+ fetch(lq(fresh)).then(function(r){if(!r.ok){if(r.status>=500){LRF=1;cretry()}return null}return r.json()}).catch(netfail).then(function(d){if(!Array.isArray(d))return;if(LRF){LRF=0;var h=$("cstat").querySelector(".retry");if(h)h.remove()}var j=JSON.stringify(d);
  localStorage.setItem("list",j);if(!fresh||j!=c)show(d);if(fresh)drop(t)})}
 // #133: fresh list drops in from above, bottom card first.
 // Only what is on screen falls; rows off screen stay put. v2: the
