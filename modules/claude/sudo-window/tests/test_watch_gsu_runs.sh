@@ -197,7 +197,7 @@ unset BOARD_CMD
 # #768: no board repo known -> the note fails (retried), never a bare #N
 printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\necho "$*" >> "$Q.n"\n' > "$T/sec"
 rm -f "$Q.n"; mk 20261216-160000 '== step 1 (gsu-run): true\n== step 1 exit 0\n' done-marker
-out=$(REPO= BOARD_CONFIG=$T/none python3 -I "$W" 2>&1); rc=$?
+out=$(REPO='' BOARD_CONFIG=$T/none python3 -I "$W" 2>&1); rc=$?
 check "N1 no board repo: no say, rc 1, not seen" '[ ! -e "$Q.n" ] && [ $rc -eq 1 ] && [[ $out == *"no board repo"* ]] && ! grep -qx 20261216-160000 "$T/st/gsu-watch-seen"'
 
 echo "passed $pass, failed $fail"
