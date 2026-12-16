@@ -13,9 +13,11 @@ if [ "$(id -u)" != 0 ] || { [ ! -f /.dockerenv ] && [ ! -f /run/.containerenv ];
 fi
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
-useradd -m -U -s /bin/sh boss; useradd -m -U -s /bin/sh claude
-B=/home/boss; C=/home/claude
-printf 'USER=boss\nPLANUSER=claude\n' > /etc/claude-sudo-window.conf
+# Own account names: earlier tests in the same CI job leave "boss" and
+# "claude" behind, with an enabled w.timer (that broke CI run 49838048541).
+useradd -m -U -s /bin/sh rmboss; useradd -m -U -s /bin/sh rmclaude
+B=/home/rmboss; C=/home/rmclaude
+printf 'USER=rmboss\nPLANUSER=rmclaude\n' > /etc/claude-sudo-window.conf
 # fake systemctl: a unit is active when its name is in $F/active
 F=$(mktemp -d); export ACT="$F/active"; : > "$ACT"
 printf '#!/bin/sh\nfor a; do u=$a; done\ngrep -qx "$u" "$ACT"\n' > "$F/systemctl"
@@ -39,7 +41,7 @@ kept() { [ "$(cat $C/.config/gh/hosts.yml)" = token ] && [ "$(cat $C/claude-setu
 out=$(sh "$S" bogus 2>&1); rc=$?
 check "1 unknown mode: usage, exit 2" '[ $rc -eq 2 ] && echo "$out" | grep -q Usage'
 out=$(sh "$S" 2>&1); rc=$?
-check "2 check (default, accounts from gsu conf): sizes, nothing removed" '[ $rc -eq 0 ] && echo "$out" | grep -q "Admin boss (/home/boss), Claude claude" && echo "$out" | grep -qE "^~/.config/gh  [0-9.]+[KMG]?$" && echo "$out" | grep -q "^~/claude-setup-private  absent$" && [ -f $B/.config/gh/hosts.yml ]'
+check "2 check (default, accounts from gsu conf): sizes, nothing removed" '[ $rc -eq 0 ] && echo "$out" | grep -q "Admin rmboss (/home/rmboss), Claude rmclaude" && echo "$out" | grep -qE "^~/.config/gh  [0-9.]+[KMG]?$" && echo "$out" | grep -q "^~/claude-setup-private  absent$" && [ -f $B/.config/gh/hosts.yml ]'
 
 mv $C/.config/gh $F/gh
 out=$(sh "$S" check 2>&1); rc=$?
@@ -56,17 +58,17 @@ out=$(sh "$S" check 2>&1); rc=$?
 check "5 admin unit active: refused, nothing removed" '[ $rc -eq 2 ] && echo "$out" | grep -q "still active: w.service" && [ -f $B/.claude/settings.json ]'
 : > "$ACT"
 
-useradd -M -d $C -s /bin/sh twin
-out=$(sh "$S" apply twin claude 2>&1); rc=$?
+useradd -M -d $C -s /bin/sh rmtwin
+out=$(sh "$S" apply rmtwin rmclaude 2>&1); rc=$?
 check "6 ADMIN home = Claude's home: refused, Claude's files kept" '[ $rc -eq 2 ] && echo "$out" | grep -q "home is NAME" && kept'
-out=$(sh "$S" apply claude claude 2>&1); rc=$?
+out=$(sh "$S" apply rmclaude rmclaude 2>&1); rc=$?
 check "7 ADMIN = NAME: refused" '[ $rc -eq 2 ] && kept'
 
 # ~/.config of the admin is a symlink into Claude's ~/.config: the
 # rm of ~/.config/gh would delete CLAUDE's token (the realpath check).
 mv $B/.config $F/bossconfig; ln -s $C/.config $B/.config
 out=$(sh "$S" apply 2>&1); rc=$?
-check "8 item folder outside admin home (realpath): refused, Claude's kept" '[ $rc -eq 2 ] && echo "$out" | grep -q "outside /home/boss" && kept && [ -f $B/.claude/settings.json ]'
+check "8 item folder outside admin home (realpath): refused, Claude's kept" '[ $rc -eq 2 ] && echo "$out" | grep -q "outside /home/rmboss" && kept && [ -f $B/.claude/settings.json ]'
 rm $B/.config; mv $F/bossconfig $B/.config
 
 mkdir $B/.bashrc.d; ln -s $B/claude-setup/personal/aliases.sh $B/.bashrc.d/aliases.sh
