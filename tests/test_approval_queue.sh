@@ -35,6 +35,7 @@ printf '#!/bin/sh\necho "board $*" >> %s/calls\n' "$T" > "$T/board"
 printf '#!/bin/sh\necho "say $*" | tr "\\n" " " >> %s/calls; echo >> %s/calls\n' "$T" "$T" > "$T/sec"
 printf '#!/bin/sh\necho "gh $*" >> %s/calls\n' "$T" > "$T/gh"
 chmod +x "$T/board" "$T/sec" "$T/gh"; export GH=$T/gh
+export REPO=OWNER/NAME  # CI has no board.env (#775)
 
 out=$($Q plan 10 11 12 2>&1); rc=$?; printf '%s\n' "$out" > "$T/plan.md"
 t "1 plan for 3 cards: one header and one gate each" '[ $rc -eq 0 ] && [ "$(grep -c "^## #" "$T/plan.md")" = 3 ] && [ "$(grep -c "^\$ gsu-check " "$T/plan.md")" = 3 ]'
