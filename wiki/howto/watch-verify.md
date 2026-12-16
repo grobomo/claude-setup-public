@@ -16,6 +16,9 @@ tools/watch-verify cancel 797
 - `load>X`: 1-minute load average above X.
 - `ram>X%`: used memory (1 - MemAvailable / MemTotal) above X percent.
 - `worker-paused NAME`: a router journal line "NAME hit its usage limit, paused" newer than the watch.
+- `run-ok RUN_ID`: GitHub Actions run RUN_ID (for example a deploy) ended with success; if it ends any other way the comment says "run failed". The only condition that calls gh, at most once per 5 minutes while such a watch is live.
+
+Optional `--check CMD` on `add`: a tool under `tools/` (no shell, other paths refused). It runs once on a match; its output and exit code go into the evidence.
 - `router-reason TEXT`: a router journal line (claude-work.log) containing TEXT, newer than the watch.
 
 ## What happens

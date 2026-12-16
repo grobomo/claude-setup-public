@@ -62,7 +62,8 @@ check "12 ram 95% used: match" '[ "$(ncalls)" = 1 ] && grep -q "#800" "$CALLS" &
 
 # log based: only lines newer than the watch
 : > "$CALLS"
-export WV_NOW=$(date -u -d '2026-12-16 12:00:00' +%s)
+WV_NOW=$(date -u -d '2026-12-16 12:00:00' +%s)
+export WV_NOW
 run add 801 --when 'worker-paused claude3'
 printf '2026-12-16 11:00:00 limit: #5 claude3 hit its usage limit, paused until x\n' > "$WV_LOG"
 run check
@@ -108,5 +109,42 @@ check "22 unreadable /proc: no match, no crash" '[ $rc -eq 0 ] && [ "$(ncalls)" 
 echo "9 9 9 1/1 1" > "$WV_LOADAVG"; printf '#!/bin/sh\necho "skipped: no image"; exit 3\n' > "$T/snap"
 run check
 check "23 snap skipped: comment still posts, says so" '[ "$(ncalls)" = 1 ] && grep -q "not taken (skipped: no image)" "$CALLS"'
+
+# run-ok: fake gh, polled at most once per 5 minutes
+: > "$CALLS"
+export WV_GH=$T/gh GHCALLS=$T/ghcalls WV_CHECK_DIR=$T/tools
+mkdir -p "$T/tools"; : > "$GHCALLS"
+printf '#!/bin/sh\necho "$*" >> "$GHCALLS"\ncat "$T_GHOUT"\n' > "$T/gh"
+printf '#!/bin/sh\necho "CHECKRAN $*"\nexit 7\n' > "$T/tools/fakecheck"
+chmod +x "$T/gh" "$T/tools/fakecheck"
+export T_GHOUT=$T/ghout
+ngh() { wc -l < "$GHCALLS"; }
+echo '{"status":"in_progress","conclusion":""}' > "$T_GHOUT"
+run add 717 --when 'run-ok 49865053741' --check "$T/tools/fakecheck claude5"
+check "24 run-ok with --check registers" '[ $rc -eq 0 ]'
+run add 718 --when 'run-ok abc'
+check "25 run-ok needs a numeric id" '[ $rc -eq 2 ]'
+run add 718 --when 'run-ok 1' --check /bin/true
+check "26 --check outside the tools dir refused" '[ $rc -eq 2 ] && [[ "$out" == *"not an executable tool"* ]]'
+run add 718 --when 'run-ok 1' --check "$T/tools/../tools/nothere"
+check "27 --check missing tool refused" '[ $rc -eq 2 ]'
+run check
+check "28 run in progress: one gh call, no comment" '[ "$(ngh)" = 1 ] && [ "$(ncalls)" = 0 ] && grep -q "run view 49865053741" "$GHCALLS"'
+export WV_NOW=$((WV_NOW + 120)); run check; run check
+check "29 within 5 min: no second gh call" '[ "$(ngh)" = 1 ]'
+echo '{"status":"completed","conclusion":"success"}' > "$T_GHOUT"
+export WV_NOW=$((WV_NOW + 300)); run check
+check "30 after 5 min: gh polled again, success posts once with check output and exit code" '[ "$(ngh)" = 2 ] && [ "$(ncalls)" = 1 ] && grep -q "#717" "$CALLS" && grep -q "ended with success" "$CALLS" && grep -q "CHECKRAN claude5" "$CALLS" && grep -q "exit code 7" "$CALLS"'
+export WV_NOW=$((WV_NOW + 900)); run check
+check "31 fired watch: no more gh calls, no second comment, check not rerun" '[ "$(ngh)" = 2 ] && [ "$(ncalls)" = 1 ]'
+: > "$CALLS"; : > "$GHCALLS"
+echo '{"status":"completed","conclusion":"failure"}' > "$T_GHOUT"
+run add 719 --when 'run-ok 55' --check "$T/tools/fakecheck"
+run check
+check "32 run failed: comment says run failed, check not run" '[ "$(ncalls)" = 1 ] && grep -q "run failed" "$CALLS" && ! grep -q "CHECKRAN" "$CALLS"'
+: > "$CALLS"; : > "$GHCALLS"
+run add 720 --when 'load>4'
+run check
+check "33 other conditions never call gh" '[ "$(ngh)" = 0 ]'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

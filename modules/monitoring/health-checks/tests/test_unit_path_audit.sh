@@ -22,7 +22,7 @@ monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
 monitoring/heartbeat/send-heartbeat
 monitoring/disk-monitor/check-disk-usage
 monitoring/token-inventory/check-token-inventory
-comms-app/snap-live-app"
+comms-app/snap-live-app comms-app/watch-verify"
 OK="backup/config-snapshot/save-personal-configs
 claude/install/claude-code-verify claude/usage/claude-usage-report
 comms-app/comms-app comms-app/render-private-wiki

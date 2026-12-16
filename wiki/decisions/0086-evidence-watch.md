@@ -15,7 +15,7 @@ Option 3: `tools/watch-verify` with `modules/comms-app/watch-verify.timer`.
 
 ## Why
 - No gh calls in the check, so every minute is cheap: one /proc read, one log tail.
-- The condition set is small and fixed (`load>X`, `ram>X%`, `worker-paused NAME`, `router-reason TEXT`): no user-supplied code runs.
+- The condition set is small and fixed (`load>X`, `ram>X%`, `worker-paused NAME`, `router-reason TEXT`, and `run-ok RUN_ID`, the only one that calls gh, at most once per 5 minutes): no user-supplied code runs. An optional `--check CMD` runs one fixed tool from `tools/` once on a match (no shell; other paths refused).
 - Log-based conditions only count lines newer than the watch, so old events never fire it.
 - The state is saved as "fired" before the comment is sent; a failed post retries the saved evidence, so evidence is captured once.
 - The screenshot reuses `tools/snap-live-app --force --no-cards` (#647); no second browser path.
