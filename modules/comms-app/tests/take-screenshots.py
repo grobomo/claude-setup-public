@@ -2240,8 +2240,11 @@ def network_drop(browser):
     ctx = browser.new_context(viewport={"width": 390, "height": 844},
                               reduced_motion="reduce")
     ctx.add_init_script("localStorage.setItem('seen2','1');"
-                        "window.__ur=0;addEventListener("
-                        "'unhandledrejection',function(){window.__ur++})")
+                        "window.__ur=0;window.__rt=0;addEventListener("
+                        "'unhandledrejection',function(){window.__ur++});"
+                        "new MutationObserver(function(){if(document."
+                        "querySelector('#cstat .retry'))window.__rt=1})"
+                        ".observe(document,{subtree:true,childList:true})")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"#679: {e}"))
     page.on("request", lambda r: posts.append(r.url)
@@ -2262,7 +2265,14 @@ def network_drop(browser):
             page.wait_for_timeout(100)
         if not hit:
             fail("#679 the list request was never aborted")
-        page.wait_for_selector("#cstat .retry", timeout=5000)
+        # the hint can be wiped by a good status answer within ms
+        # (load() also calls cstat()), so an observer records it
+        for _ in range(50):
+            if page.evaluate("window.__rt"):
+                break
+            page.wait_for_timeout(100)
+        if not page.evaluate("window.__rt"):
+            fail("#679 no retry hint after the dropped list fetch")
         page.wait_for_timeout(500)  # let a client-error POST happen
         if page.evaluate("window.__ur"):
             fail("#679 unhandledrejection after a dropped list fetch")
