@@ -3060,11 +3060,12 @@ def p0_mode(browser):
 
 def approve_float(browser):
     """#844: waiting deploys float at the bottom of the list: with 1
-    and 3 runs (fake api/approvals) the bar stays on screen after
+    3 and 6 runs (fake api/approvals) the bar stays on screen after
     scrolling to the end, never covers the last row or the back-to-
     top button, is at most 30% of the screen and scrolls inside,
     and each button is a 44 px tap target. No runs: no bar."""
-    for mode, n in (("light", 1), ("light", 3), ("dark", 3), ("light", 0)):
+    for mode, n in (("light", 1), ("light", 3), ("dark", 3), ("light", 6),
+                    ("light", 0)):
         ctx = browser.new_context(viewport={"width": 390, "height": 844},
                                   color_scheme=mode, locale="en-US")
         ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
@@ -3072,7 +3073,8 @@ def approve_float(browser):
         page.on("pageerror", lambda e: errors.append(f"#844: {e}"))
         runs = [{"name": f"deploy-{i}", "url": "about:blank"}
                 for i in range(1, n + 1)]
-        page.route("**/api/approvals", lambda r, d=runs: r.fulfill(json=d))
+        page.route("**/api/approvals",  # (route, request): bind runs here
+                   (lambda d: lambda r, *_: r.fulfill(json=d))(runs))
         try:
             page.goto(base + "/")
             page.wait_for_selector("#list li")
@@ -3085,9 +3087,12 @@ def approve_float(browser):
             page.wait_for_selector(f"#approve button:nth-child({n})")
             page.evaluate("scrollTo(0,document.body.scrollHeight)")
             page.wait_for_timeout(600)  # scroll handler + totop
-            g = page.evaluate("""(()=>{let r=e=>e&&e.offsetParent?
-              e.getBoundingClientRect():null,L=document.querySelectorAll(
-              '#list>li'),b=document.getElementById('approve');return {
+            # the fake list scrolls under 300 px, so top.js keeps
+            # back-to-top hidden: show it to check where it sits
+            page.evaluate("document.getElementById('totop').hidden=false")
+            g = page.evaluate("""(()=>{let r=e=>e&&e.getClientRects().length?
+              e.getBoundingClientRect():null,L=[...document.querySelectorAll(
+              '#list>li')].filter(e=>e.getClientRects().length),b=document.getElementById('approve');return {
               bar:r(b),last:r(L[L.length-1]),top:r(document.getElementById(
               'totop')),btn:[...b.children].map(x=>x.offsetHeight),
               sh:b.scrollHeight,ch:b.clientHeight,vh:innerHeight}})()""")
@@ -3096,16 +3101,20 @@ def approve_float(browser):
             if not bar or bar["top"] < 0 or bar["bottom"] > g["vh"]:
                 fail(f"{tag}: bar not on screen at the end: {bar}")
                 continue
-            if g["last"] and g["last"]["bottom"] > bar["top"] + 1:
+            if not g["last"]:  # hidden copy rows (#186) skipped
+                fail(f"{tag}: no visible list row")
+            elif g["last"]["bottom"] > bar["top"] + 1:
                 fail(f"{tag}: last row under the bar: {g['last']} {bar}")
-            if g["top"] and g["top"]["bottom"] > bar["top"] + 1:
+            if not g["top"]:  # fixed: offsetParent is null, use rects
+                fail(f"{tag}: back-to-top not shown at the end")
+            elif g["top"]["bottom"] > bar["top"] + 1:
                 fail(f"{tag}: back-to-top under the bar: {g['top']} {bar}")
             if bar["height"] > .3 * g["vh"] + 1:
                 fail(f"{tag}: bar taller than 30%: {bar['height']}")
             if min(g["btn"]) < 44:
                 fail(f"{tag}: tap target under 44 px: {g['btn']}")
-            if n == 3 and g["sh"] <= g["ch"]:
-                print(f"note {tag}: 3 buttons fit, no inner scroll")
+            if n == 6 and g["sh"] <= g["ch"]:
+                fail(f"{tag}: 6 buttons but no inner scroll: {g}")
             page.screenshot(path=os.path.join(
                 out, f"{mode}-17-approve-float-{n}.png"))
         finally:
