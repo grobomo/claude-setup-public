@@ -110,3 +110,15 @@ queue (`wiki/queue/721.steps`, pinned sha256):
   edited stanza shows as changed: expected).
 - Test, real root in a container (CI job `maintenance`):
   `podman run --rm -v "$PWD:/w:Z,ro" -w /w almalinux:10 sh modules/system/maintenance/tests/test_setup_log_rotation.sh`
+
+## Stop sudo's duplicate syslog copy (#753)
+
+`setup-sudo-no-syslog.sh` -> `claude-setup-sudo-no-syslog apply [USER...]|check|undo`
+(`wiki/queue/753.steps`, decision 0079). `apply` writes
+`/etc/sudoers.d/claude-setup-no-syslog`
+(`Defaults>claude2,claude3,claude4,claude5 !syslog`, mode 0440;
+runs AS a worker only; refuses `claude`, root and the gsu window account) after
+`visudo -cf` accepts it, and refuses if sudo has no logfile.
+`sudo.log` and the I/O logs stay; the syslog copy (secure, journal)
+stops. `check` changes nothing. `undo` removes only its own file.
+Test (no root): `sh modules/system/maintenance/tests/test_setup_sudo_no_syslog.sh`.
