@@ -4,5 +4,5 @@
 # the tar or its folder is not owned by that account or is group/world
 # writable, and writes /etc/claude-setup/browser-tar.env (root:root 0644).
 # Redo (ask again) whenever the tar is saved again.
-gsu-file modules/comms-app/pin-browser-tar.sh /usr/local/sbin/claude-pin-browser-tar f8f0c94176d9fc13ddb929d9c82d5043154689f71efd40a0f7b397b110551389
+gsu-file modules/comms-app/pin-browser-tar.sh /usr/local/sbin/claude-pin-browser-tar ab9fd9256669acbb586acc546fc07f54433488b8991190e70375a059596066a6
 /usr/local/sbin/claude-pin-browser-tar

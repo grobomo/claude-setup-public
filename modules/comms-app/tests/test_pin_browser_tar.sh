@@ -29,4 +29,14 @@ out=$(run); rc=$?
 t "6 no conf refused" '[ $rc = 2 ] && [ ! -e $T/o/env ]'
 out=$(PIN_CONF="$T/conf" PIN_TAR="$T/d/t.tar" PIN_OUT="$T/o/env" sh "$S" 2>&1); rc=$?
 t "7 overrides ignored without PIN_TEST (needs real root/paths)" '[ $rc = 2 ] && [ ! -e $T/o/env ]'
+mkdir "$T/bin"; printf '#!/bin/sh\necho 0\n' > "$T/bin/id"; chmod +x "$T/bin/id"
+out=$(PATH="$T/bin:$PATH" PIN_TEST=1 PIN_CONF="$T/conf" PIN_TAR="$T/d/t.tar" PIN_OUT="$T/o/env" sh "$S" 2>&1); rc=$?
+t "8 PIN_TEST overrides refused when root (fake id), nothing written" '[ $rc = 2 ] && [ ! -e $T/o/env ] && echo "$out" | grep -q "as root"'
+printf 'PLANUSER=%s\n' "$me" > "$T/conf"
+mv "$T/d/t.tar" "$T/real.tar"; ln -s "$T/real.tar" "$T/d/t.tar"
+out=$(run); rc=$?
+t "9 symlinked tar refused" '[ $rc = 2 ] && [ ! -e $T/o/env ] && echo "$out" | grep -q symlink'
+rm "$T/d/t.tar"; mv "$T/real.tar" "$T/d/t.tar"; mv "$T/d" "$T/realdir"; ln -s "$T/realdir" "$T/d"
+out=$(run); rc=$?
+t "10 symlinked folder refused" '[ $rc = 2 ] && [ ! -e $T/o/env ] && echo "$out" | grep -q symlink'
 echo "$pass pass, $fail fail"; [ $fail = 0 ]
