@@ -12,6 +12,7 @@ merged: remove the label and post one note naming them. Otherwise
 the card is left alone (no Blocked: comment, no reference, one still
 open, or any lookup failing: fail closed).
 One line per action on stdout. Exit: 0 done, 1 board unreadable, 2 usage.
+One `gh issue list` reads the comments of all blocked cards (#837).
 Env: GH (gh), SECRETARY, CARDS_CMD (prints board cards-json),
 BOARD_CONFIG (board.env with REPO= and PUBLIC_REPO=), REPO, PUBLIC_REPO.
 """
@@ -65,12 +66,26 @@ def blockers(comments):
     return [], []
 
 
+SEEN = {}  # (kind, n) -> bool: one lookup per blocker per run (#837)
+
+
 def done(kind, n, repo, public):
+    if (kind, n) in SEEN:
+        return SEEN[(kind, n)]
     if kind == "pr":
         out = sh(GH + ["pr", "view", str(n), "-R", public, "--json", "state"])
     else:
         out = sh(GH + ["issue", "view", str(n), "-R", repo, "--json", "state"])
-    return json.loads(out)["state"] in ("CLOSED", "MERGED")
+    SEEN[(kind, n)] = json.loads(out)["state"] in ("CLOSED", "MERGED")
+    return SEEN[(kind, n)]
+
+
+def blocked_comments(repo):
+    """#837: {card number: comments} of every open blocked card, in ONE
+    gh call (was one `issue view` per blocked card per tick)."""
+    out = sh(GH + ["issue", "list", "-R", repo, "--label", LABEL, "--state", "open",
+                   "--json", "number,comments", "-L", "500"])
+    return {int(x["number"]): x.get("comments") or [] for x in json.loads(out)}
 
 
 def main(argv):
@@ -87,13 +102,20 @@ def main(argv):
     except (RuntimeError, ValueError, OSError) as e:
         print(f"unblock-cards: board unreadable: {e}", file=sys.stderr)
         return 1
-    for x in cards:
-        if x.get("state") != "OPEN" or LABEL not in x.get("labels", []):
-            continue
+    todo = [x for x in cards if x.get("state") == "OPEN" and LABEL in x.get("labels", [])]
+    if not todo:
+        return 0
+    try:
+        comments = blocked_comments(repo)
+    except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        print(f"unblock-cards: blocked list unreadable: {e}", file=sys.stderr)
+        return 1
+    for x in todo:
         n = x["number"]
         try:
-            out = sh(GH + ["issue", "view", str(n), "-R", repo, "--json", "comments"])
-            iss, prs = blockers(json.loads(out).get("comments", []))
+            if n not in comments:  # not in the list: fail closed
+                raise KeyError("not in the blocked list")
+            iss, prs = blockers(comments[n])
             if not iss and not prs:
                 continue
             if not all(done("issue", i, repo, public) for i in iss) \

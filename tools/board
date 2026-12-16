@@ -852,7 +852,11 @@ class Board:
             die(f"#{number}: no open question for the user (my latest comment has no "
                 f"'{ASK} ...' marker). Ask first, or pick another column.")
         self.set_status(it["id"], name)
-        gh("issue", "close" if name == "Done" else "reopen", "-R", self.c["REPO"], str(number))
+        # #837: the item already says OPEN/CLOSED; call gh only on a change
+        # (19 redundant reopens in 30 min). No state in the item: call as before.
+        want = "CLOSED" if name == "Done" else "OPEN"
+        if it.get("state") != want:
+            gh("issue", "close" if name == "Done" else "reopen", "-R", self.c["REPO"], str(number))
         if say:
             print(f"#{number} -> {name}")
         snapshot_set(number, name, it.get("title"), it)

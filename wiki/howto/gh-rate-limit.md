@@ -59,3 +59,9 @@ Each row of `calls.tsv` now also has the tool's subcommand (`list`, `cards-json`
 `tools/gh-limit-check --by-parent [MIN]` lists calls/min per caller, gh kind, subcommand and parent over the last MIN minutes (default 30), most first. Use it to find the caller to cut, then again after the fix with the same MIN to compare.
 
 `board sync-now` (run by `tools/doing`, the secretary and the task-line hook) now reads the project once per run (it read it 2-3 times, plus once more in focus), and it only marks the shared copy stale when it wrote to the board. Every board write in sync-now is in `focus()` (`set_status`, `set_agent`, `clear_agent`, all `gh project item-edit` through `gh()`); `gh()` sets `WROTE` for any call that is not a known read, and sync-now marks the copy stale in a `finally` when `WROTE` is set, so a run that dies halfway after a write still marks it (test LC12). Before, every sync-now made the next `cards-json` or `list` reader fetch again even when nothing changed.
+
+## Fewer redundant calls (#837)
+
+- `board move` calls `gh issue close` / `reopen` only when the issue state differs from the target (the item already carries OPEN/CLOSED).
+- `tools/unblock-cards` reads the comments of all blocked cards with one `gh issue list --label blocked` per tick (was one `issue view` per blocked card), and looks each blocker up once per run. Left alone: one `issue view` / `pr view` per distinct blocker.
+- The unknown parent of about 3.6 unblock-cards calls/min: the only caller in the repo is `route-cards-to-workers` (its `unblock()` step), so the "?" is most likely that same router started in a way the parent walker cannot name. Not provable from the repo; after deploy, check `tools/gh-limit-check --by-parent 30` for any remaining `unblock-cards` row.
