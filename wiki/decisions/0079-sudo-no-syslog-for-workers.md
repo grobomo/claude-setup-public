@@ -38,7 +38,7 @@ Option 1: `/etc/sudoers.d/claude-setup-no-syslog` with
 - Safety: refuses unless sudo already has a logfile; `visudo -cf`
   before moving in; mode 0440; `check` prints state; `undo` removes
   only its own file.
-- Saving: at most the runas-worker share of 1.0 MB/min in secure (the all-lines figure). Not measurable by a worker (no journal access); an admin runs the grep -c from the PR.
+- Saving: at most the runas-worker share of 1.0 MB/min in secure (the all-lines figure). Not measurable by a worker (no journal access); an admin runs the grep -c from the PR. After gsu applies, re-measure /var/log/secure growth and record the real saving on #753.
 
 ## Limits
 - Assumes the worker accounts are the main writers (they are the
