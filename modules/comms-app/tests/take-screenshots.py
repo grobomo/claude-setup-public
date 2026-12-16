@@ -6,11 +6,13 @@ chat, schedule calendar rows (#513) and grid (#518) views. Uses the installed Ch
 page JavaScript error (listed in OUT_DIR/errors.txt).
 """
 import json, os, re, time, sys
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, Page
 # -I drops the script's folder from sys.path; add our lib/ explicitly
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(
     __file__)), "lib"))
 from issue_route import route_issue, watch_issue_requests  # noqa: E402
+import safe_route  # noqa: E402
+safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
 base, out = sys.argv[1], sys.argv[2]
 errors = []
