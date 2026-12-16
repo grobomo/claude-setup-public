@@ -12,6 +12,9 @@ worse. run() does this:
   - before a call, if the block is still on: sleeps it out when it is
     <= MAX_SLEEP, else fails at once (rc 75), so no tool adds to the storm.
 
+Only stderr is matched (stdout may be card text). Log files over 1 MB are cut
+to their newest half (GH_LIMIT_MAX_LOG_BYTES).
+
 Env: GH_LIMIT_DIR (state dir), GH_LIMIT_RETRIES (2), GH_LIMIT_MAX_SLEEP (120),
 GH_LIMIT_SLEEP_LOG (tests: append the seconds here instead of sleeping).
 """
@@ -33,6 +36,7 @@ HIT_LOG = os.path.join(DIR, "hits.tsv")
 SECONDARY_RX = re.compile(r"secondary rate limit|abuse detection|rate limit exceeded.*retry", re.I)
 RETRY_RX = re.compile(r"retry-after:?\s*(\d+)|(?:try again|retry)[^0-9]{0,30}?(\d+)\s*(?:second|sec)", re.I)
 BASE_WAIT = 60
+MAX_LOG_BYTES = int(os.environ.get("GH_LIMIT_MAX_LOG_BYTES", 1024 * 1024))
 RC_BLOCKED = 75
 
 
@@ -45,11 +49,28 @@ def retry_after(text):
     return int(m.group(1) or m.group(2)) if m else None
 
 
+def _trim(path):
+    """If path is over MAX_LOG_BYTES, keep its newest half (whole lines):
+    write a temp file, then os.replace, so a reader never sees half a file."""
+    if os.path.getsize(path) <= MAX_LOG_BYTES:
+        return
+    with open(path, "rb") as f:
+        f.seek(-(MAX_LOG_BYTES // 2), os.SEEK_END)
+        data = f.read()
+    data = data.split(b"\n", 1)[-1]  # drop the cut first line
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
 def _append(path, line):
     if not ENABLED:
         return
     try:
         os.makedirs(DIR, exist_ok=True)
+        if os.path.exists(path):
+            _trim(path)
         with open(path, "a") as f:
             f.write(line + "\n")
     except OSError:
@@ -99,7 +120,7 @@ def run(argv, timeout=60, caller=None):
             _sleep(b)
         _append(CALLS_LOG, f"{int(time.time())}\t{caller}\t{' '.join(argv[1:3])}")
         r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-        out = (r.stderr or "") + (r.stdout or "")
+        out = r.stderr or ""  # stderr only: a card body in stdout may quote the limit
         if r.returncode == 0 or not is_secondary(out):
             return r
         w = min(wait_for(attempt, retry_after(out)), cap)
