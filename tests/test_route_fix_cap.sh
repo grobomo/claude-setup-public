@@ -101,16 +101,18 @@ lim() { # MSG: the fix run ends; its last message is MSG
   printf '{"result":"%s"}' "$1" >"$T/out/5.out"; r; }
 setup "$W" 0; pr "ci: tests"; r; : >"$T/log"
 lim "You've hit your weekly limit - resets 7pm (America/Chicago)"
-chk "L1 limit-hit fix run: fix count back to 0" '[[ $(fx) == "0:0 rb=" ]]'
-chk "L2 worker paused: LIMIT-ONE holds a future epoch" '[ "$(cat "$STATE_DIR/LIMIT-ONE/claude2")" -gt "$NOW" ]'
+chk "lim-1 limit-hit fix run: fix count back to 0" '[[ $(fx) == "0:0 rb=" ]]'
+chk "lim-2 worker paused: LIMIT-ONE holds a future epoch" '[ "$(cat "$STATE_DIR/LIMIT-ONE/claude2")" -gt "$NOW" ]'
 r
-chk "L3 next tick: no start while limited" '[[ $LOG != *start* ]]'
+chk "lim-3 next tick: no start while limited" '[[ $LOG != *start* ]]'
 echo $((NOW - 5)) >"$STATE_DIR/LIMIT-ONE/claude2"; r
-chk "L4 after the reset time: fix run starts, n=1" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "1:0 rb=" ]]'
+chk "lim-4 after the reset time: fix run starts, n=1" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "1:0 rb=" ]]'
 setup "$W" 0; pr "ci: tests"; r; lim "all done, PR pushed"
-chk "L5 normal end: fix count stays 1, no pause" '[[ $(fx) == "1:0 rb=" && ! -e $STATE_DIR/LIMIT-ONE/claude2 ]]'
+chk "lim-5 normal end: fix count stays 1, no pause" '[[ $(fx) == "1:0 rb=" && ! -e $STATE_DIR/LIMIT-ONE/claude2 ]]'
 setup "$W" 1; pr "ci: tests"; r; lim "You have hit your weekly limit"
-chk "L6 no reset time: paused ~1h, n given back" '[[ $(fx) == "1:0 rb=" ]] && [ "$(cat "$STATE_DIR/LIMIT-ONE/claude2")" -gt "$((NOW + 3000))" ]'
+chk "lim-6 no reset time: paused ~1h, n given back" '[[ $(fx) == "1:0 rb=" ]] && [ "$(cat "$STATE_DIR/LIMIT-ONE/claude2")" -gt "$((NOW + 3000))" ]'
+rm -rf "$STATE_DIR/LIMIT-ONE"; setup "$W" 0; pr "ci: tests"; r; lim "You've hit your weekly limit $(printf '\xc2\xb7') resets 7pm (America/Chicago)"
+chk "lim-7 real text (middle dot): paused to the reset, n given back" '[[ $(fx) == "0:0 rb=" ]] && [ "$(cat "$STATE_DIR/LIMIT-ONE/claude2")" -gt "$NOW" ] && [ "$(cat "$STATE_DIR/LIMIT-ONE/claude2")" -le "$((NOW + 90000))" ]'
 rm -rf "$T/out/5.out" "$STATE_DIR/LIMIT-ONE"
 
 # 5: merge-sweep wording
