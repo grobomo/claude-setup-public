@@ -2,7 +2,9 @@
 """gh shim (#820): log one line per gh call, then run the real gh.
 
 Put this directory FIRST on PATH. Each call appends
-"epoch<TAB>caller<TAB>first two args" to the call log that
+"epoch<TAB>caller<TAB>first two args<TAB>-<TAB>parent" (the #819
+format: no tool subcommand, so "-"; parent = the caller's nearest real
+parent program) to the call log that
 tools/gh-limit-check --top reads (tools/gh_limit.py CALLS_LOG), then
 replaces itself with the real gh (os.execv): same args, stdin, stdout,
 stderr and exit code, nothing buffered.
@@ -57,7 +59,9 @@ def log(args):
     try:
         sys.path.insert(0, os.path.dirname(HERE))
         import gh_limit
-        gh_limit.log_call(caller(), args[:2])
+        cpid = os.getppid()  # the caller; its parent is one step up
+        gh_limit.log_call(caller(), args[:2], "-",
+                          gh_limit.parent_name(gh_limit._proc(cpid)[0]))
     except Exception:
         pass
 

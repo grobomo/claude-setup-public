@@ -47,6 +47,8 @@ if a[:2] == ["api", "graphql"]:
             card(5, None),  # no Status reads as Queued
             {"id": "D", "updatedAt": "u", "fieldValueByName": {"name": "Now"},
              "content": {"title": "draft"}}]}}
+    if os.environ.get("FAKE_NO_DRAFT") and "items" in p:  # #819: sync-now tests
+        p["items"]["nodes"] = [n for n in p["items"]["nodes"] if n["content"].get("number")]
     print(json.dumps({"data": {"viewer": {"projectV2": p}}}))
 STUB
 chmod +x "$T/gh"
@@ -91,6 +93,18 @@ check "LC8 TTL 0: every list fetches, no copy written" '[ "$c10" -ge $((c9+4)) ]
 echo '[]' > "$T/state/cards.json"; $B now "x" >/dev/null 2>&1
 out=$(ls "$T/state")
 check "LC9 a changing command drops the old cards.json too" '[ ! -e "$T/state/cards.json" ]'
+
+# #819: a sync-now that moves nothing keeps the copy fresh (it used to
+# make every next reader refetch); one that moves a card makes it stale
+export BOARD_PRIOR=$T/prior.json BOARD_QA=$T/qa.tsv FAKE_NO_DRAFT=1
+$B list Now >/dev/null; m0=$(stat -c %Y "$T/state/cards-v2.json")
+printf '1 claude2\n' > "$T/now.txt"
+out=$(BOARD_NOW="cat $T/now.txt" $B sync-now 2>&1); m1=$(stat -c %Y "$T/state/cards-v2.json")
+check "LC10 sync-now, nothing to move: copy kept fresh (#819)" '[ "$m1" = "$m0" ] && [ "$m0" != 0 ] && [ "$out" = "Now: #1 #4" ]'
+printf '5 claude\n' > "$T/now.txt"
+out=$(BOARD_NOW="cat $T/now.txt" $B sync-now 2>&1); m2=$(stat -c %Y "$T/state/cards-v2.json")
+check "LC11 sync-now that moves a card: copy stale (#819)" '[ "$m2" = 0 ] && echo "$out" | grep -q "#5 -> Now (focus)"'
+unset FAKE_NO_DRAFT
 
 # #792: slow gh. A reader with BOARD_STALE_OK=1 shows the last copy, labelled,
 # within its timeout; the refresh goes on in the background.

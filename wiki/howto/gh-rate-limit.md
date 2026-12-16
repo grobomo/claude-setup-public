@@ -51,3 +51,11 @@ and run `gh-limit-check` from the status block or a timer.
 ## Slow board reads (#792)
 
 `BOARD_STALE_OK=1 board list ...` (set by the session start hook and the status-now check) waits at most `BOARD_STALE_WAIT` seconds (default 4) for a refresh; if it is slower it prints "(copy N min old)" and the last saved copy, and the refresh finishes in the background. A card-changing command keeps the copy but marks it stale.
+
+## Who calls board (#819)
+
+Each row of `calls.tsv` now also has the tool's subcommand (`list`, `cards-json`, `sync-now`, ...) and the parent program: the nearest ancestor process that is a real program, skipping wrappers (`timeout`, `env`, `flock`, ...) and inline shells (`bash -c`). A script run by an interpreter is named by the script (`python3 -I tools/route-cards-to-workers` -> `route-cards-to-workers`); a command typed by a Claude session shows as `claude`. Rows from before have 3 columns and still count in `--top`.
+
+`tools/gh-limit-check --by-parent [MIN]` lists calls/min per caller, gh kind, subcommand and parent over the last MIN minutes (default 30), most first. Use it to find the caller to cut, then again after the fix with the same MIN to compare.
+
+`board sync-now` (run by `tools/doing`, the secretary and the task-line hook) now reads the project once per run (it read it 2-3 times, plus once more in focus), and it only marks the shared copy stale when it moved a card. Before, every sync-now made the next `cards-json` or `list` reader fetch again even when nothing changed.

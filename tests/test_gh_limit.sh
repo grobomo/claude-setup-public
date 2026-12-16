@@ -91,7 +91,22 @@ reset; mkdir -p "$T/state"; export GH_LIMIT_DIR=$T/state
 for i in $(seq 1 400); do echo "$i	old	issue view" >> "$T/state/calls.tsv"; done
 sz=$(wc -c < "$T/state/calls.tsv"); first=$(tail -n1 "$T/state/calls.tsv")
 out=$(GH_LIMIT_MAX_LOG_BYTES=$((sz-10)) py); sz2=$(wc -c < "$T/state/calls.tsv")
-check "GL17 log over the cap: newest half kept, whole lines, newest line still there" '[ "$sz2" -lt $((sz*6/10)) ] && [ "$sz2" -gt $((sz*4/10)) ] && grep -qF "$first" $T/state/calls.tsv && ! grep -q "^1	old" $T/state/calls.tsv && ! ls $T/state/*.tmp >/dev/null 2>&1 && awk -F"\t" "NF!=3{exit 1}" $T/state/calls.tsv'
+check "GL17 log over the cap: newest half kept, whole lines, newest line still there" '[ "$sz2" -lt $((sz*6/10)) ] && [ "$sz2" -gt $((sz*4/10)) ] && grep -qF "$first" $T/state/calls.tsv && ! grep -q "^1	old" $T/state/calls.tsv && ! ls $T/state/*.tmp >/dev/null 2>&1 && awk -F"\t" "NF!=3 && NF!=5{exit 1}" $T/state/calls.tsv && [ "$(tail -n1 $T/state/calls.tsv | awk -F"\t" "{print NF}")" = 5 ]'
 reset; out=$(py); out=$(py)
 check "GL18 log under the cap is not trimmed" '[ "$(n $T/state/calls.tsv)" = 2 ]'
+
+# #819: who called board: subcommand and parent program in the log
+pn() { python3 -I -c "import sys; sys.path.insert(0, '$ROOT/tools'); import gh_limit as g; print(g.program_name(sys.argv[1:]))" "$@"; }
+out="$(pn python3 -I /x/tools/board list) $(pn /usr/bin/bash /x/tools/doing '#5 x') $(pn timeout -k 10 20 /x/board) $(pn bash -c 'a b') $(pn claude) $(pn env A=1 python3)"
+check "GL19 program_name: script of an interpreter, None for wrappers and -c" '[ "$out" = "board doing None None claude None" ]'
+reset; mkdir -p "$T/bin"
+printf '#!/usr/bin/env bash\ntimeout 20 python3 -I %s cards-json >/dev/null\n' "$ROOT/tools/board" > "$T/bin/route-test-caller"
+chmod +x "$T/bin/route-test-caller"; BOARD_CARDS_TTL=0 "$T/bin/route-test-caller"
+out=$(cat "$T/state/calls.tsv")
+check "GL20 board row: subcommand + parent program past timeout" 'awk -F"\t" "\$2==\"board\" && \$4==\"cards-json\" && \$5==\"route-test-caller\"{f=1} END{exit !f}" $T/state/calls.tsv'
+now=$(date +%s); printf '%s\told\tapi graphql\n' "$now" >> "$T/state/calls.tsv"
+out=$("$ROOT/tools/gh-limit-check" --by-parent 10)
+check "GL21 --by-parent: calls/min per sub and parent; old rows show - <- ?" 'echo "$out" | grep -Eq "^ +0\.[0-9] +[0-9]+  board  api graphql  cards-json <- route-test-caller$" && echo "$out" | grep -q "old  api graphql  - <- ?"'
+out=$("$ROOT/tools/gh-limit-check" --by-parent 0); rc=$?
+check "GL22 --by-parent 0: usage, rc 2" '[ $rc = 2 ]'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
