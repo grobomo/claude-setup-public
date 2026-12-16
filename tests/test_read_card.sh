@@ -33,4 +33,11 @@ out=$("$ROOT/tools/read-card" 2>&1); rc=$?
 check "5 no argument exits 2" '[ $rc -eq 2 ]'
 out=$("$ROOT/tools/read-card" x 2>&1); rc=$?
 check "6 non-number exits 2" '[ $rc -eq 2 ]'
+cat > "$T/gh404" <<'EOS'
+#!/bin/sh
+echo "gh: Not Found (HTTP 404)" >&2; exit 1
+EOS
+chmod +x "$T/gh404"
+out=$(GH=$T/gh404 "$ROOT/tools/read-card" 5 2>&1); rc=$?
+check "7 404 explains the token limit, exit 1 (#713)" '[ $rc -eq 1 ] && [[ "$out" == *"token cannot read the board repo"* ]]'
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]
