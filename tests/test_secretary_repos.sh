@@ -121,5 +121,21 @@ iss o/a 13 "project:b P1"; edit "s['repos']['o/a']['issues'][-1]['hidden'] = Tru
 com o/a 35 13 "comment during the race"
 $S collect >/dev/null
 nx o/a#13; check "6e comment on an issue missing from the list: title + project looked up" '[[ "$out" == *"o/a#13 comment -- t13"*"PROJECT o/b  folder: /work/b"* ]] && [[ "$out" == "ITEM"*"P1"* ]]'
+# #761: a bare #N means the board repo (o/a). When #N's only item is in
+# another watched repo, say refuses and names the full form.
+com o/b 40 77 "question only in project B"
+$S collect >/dev/null
+out=$($S say '#77' 'reply meant for B' 2>&1); rc=$?
+check "8 bare #N, item only in another repo: refused with the full-form hint" '[ $rc -eq 2 ] && [[ "$out" == *"#77 is ambiguous"*"Did you mean o/b#77?"* ]]'
+out=$($S say 'o/b#77' 'reply meant for B' 2>&1); rc=$?
+check "8b the full form is accepted (confirmation names the repo)" '[ $rc -eq 0 ] && [[ "$out" == "reply to o/b#77 queued for GitHub" ]]'
+out=$($S say '#5' 'reply for A' 2>&1); rc=$?
+check "8c bare #N with an item in the board repo too: no hint" '[ $rc -eq 0 ] && [[ "$out" == "reply to o/a#5 queued for GitHub" ]]'
+out=$($S say '#78' 'note on a fresh board issue' 2>&1); rc=$?
+check "8d bare #N with no item anywhere: no hint" '[ $rc -eq 0 ] && [[ "$out" == "reply to o/a#78 queued for GitHub" ]]'
+# an item left from a repo no longer in repos.conf is no hint
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO items(gh_key,kind,issue,title,body,created,status,repo) VALUES(?,?,?,?,?,?,?,?)", ("gone-79","comment",79,"t","b","2099-01-01T00:00:00Z","done","o/gone")); c.commit()' "$SECRETARY_DB"
+out=$($S say '#79' 'note for A' 2>&1); rc=$?
+check "8e bare #N, item only in an unwatched repo: no hint" '[ $rc -eq 0 ] && [[ "$out" == "reply to o/a#79 queued for GitHub" ]]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
