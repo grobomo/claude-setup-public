@@ -3533,7 +3533,7 @@ function load(fresh){usage();approve();var c=localStorage.getItem("list"),t=perf
 // the time gone (negative = already falling), rows done are skipped.
 function drop(t){var k=function(i){return [].slice.call($(i).children)},A=[$("usage"),$("sbar"),$("cstat"),$("ubar")].concat(k("nowl"),k("pins"),k("list")),L=[],h=innerHeight,c=0,g=Math.round(performance.now()-t);
  A.forEach(function(e){e.classList.remove("drop");e.style.animationDelay="";var r=e.getBoundingClientRect();
- if(r.height&&r.bottom>0&&(r.top<h||c<10)){L.push(e);if(e.tagName=="LI"&&e.className!="grp")c++}});
+ if(r.height&&r.bottom>0&&(r.top<h||c<10)){L.push(e);if(e.tagName=="LI"&&!e.classList.contains("grp"))c++}});
  for(var i=0,n=L.length,d=Math.min(60,600/n),w;i<n;i++){w=Math.round((n-1-i)*d)-g;
  if(w<=-(L[i].id=="sbar"?550:400))continue;void L[i].offsetWidth;L[i].style.animationDelay=w+"ms";L[i].classList.add("drop")}}
 // #133 v3: lighter (.4s, small bounce); v4: 60ms apart, Now and
@@ -3631,9 +3631,10 @@ function p0btn(){var k=el("button","","P0");k.id="p0b";k.title="All hands on one
  if(PICK)PICK=false;else if(n){if(confirm("End P0 #"+n+"? Workers go back to normal cards."))p0post({end:true},0);return}else PICK=true;p0ui()};return k}
 function p0pick(n,li){PICK=false;li.classList.add("p0dark");setTimeout(function(){li.classList.remove("p0dark")},1000);p0post({n:n},n)}
 function filter(){$("sclr").hidden=!$("sq").value;var U=localStorage.getItem("unread")=="1",tot=0;var q=$("sq").value.trim().toLowerCase(),L=$("list").children,g=null,n=0,F=folds(),f=false;
- for(var k=0;k<L.length;k++){var li=L[k];if(li.className=="grp"){if(g)ghd(g,n,f);g=li;n=0;f=F.indexOf(li.dataset.g)>=0}
+ for(var k=0;k<L.length;k++){var li=L[k];if(li.classList.contains("grp")){if(g)ghd(g,n,f);g=li;n=0;f=F.indexOf(li.dataset.g)>=0}
  else{var v=q?(!li.dataset.d||SDONE)&&(li.textContent+" "+(li.dataset.b||"")).toLowerCase().indexOf(q)>=0:!li.dataset.pc&&(!li.dataset.d||SHOWD);if(U&&!li.querySelector(".dot"))v=false;li.hidden=!v||f;if(v){n++;tot++}}}if(g)ghd(g,n,f);// #209: unread only, in the Now and pinned blocks too
- ["nowl","pins"].forEach(function(id){var c=$(id).children,m=0,f=!!c[0]&&F.indexOf(c[0].dataset.g)>=0;for(var k=0;k<c.length;k++){if(c[k].className=="grp"||c[k].className=="cb")continue;var w=!U||!!c[k].querySelector(".dot");c[k].hidden=!w||f;if(w){m++;tot++}}for(var k=0;k<c.length;k++)if(c[k].className=="cb")c[k].hidden=!c[k+1]||c[k+1].hidden;if(c[0])ghd(c[0],m,f);$(id).dataset.m=m});$("unone").hidden=!U||!!tot;var ub=$("unread");ub.setAttribute("aria-checked",U?"true":"false");ub.classList.toggle("on",U);
+ ["nowl","pins"].forEach(function(id){var c=$(id).children,m=0,f=!!c[0]&&F.indexOf(c[0].dataset.g)>=0;// #643: count card rows only (li, not the header); drop() adds "drop" to blocks and headers, so match classList, not className
+ for(var k=0;k<c.length;k++){if(c[k].tagName!="LI"||c[k].classList.contains("grp"))continue;var w=!U||!!c[k].querySelector(".dot");c[k].hidden=!w||f;if(w){m++;tot++}}for(var k=0;k<c.length;k++)if(c[k].classList.contains("cb"))c[k].hidden=!c[k+1]||c[k+1].hidden;if(c[0])ghd(c[0],m,f);$(id).dataset.m=m});$("unone").hidden=!U||!!tot;var ub=$("unread");ub.setAttribute("aria-checked",U?"true":"false");ub.classList.toggle("on",U);
 
  // #376: the Claude status lines hide while searching (trimmed q)
  $("cstat").hidden=!!q;$("pins").hidden=!!q||!$("pins").children.length||$("pins").dataset.m=="0";$("nowl").hidden=!!q||!$("nowl").children.length||$("nowl").dataset.m=="0"}
