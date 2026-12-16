@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""check-test-env-leaks: find tests whose result depends on inherited env (#770).
+
+  tools/check-test-env-leaks TEST-FILE...  # only commands naming these files
+  tools/check-test-env-leaks               # every command (slow: hours)
+  tools/check-test-env-leaks --list ...    # print the commands, run nothing
+
+Why (#769, lesson 769): two CI failures in one day came from a test
+inheriting an env var the code under test reads (RUN_LOCAL_TESTS_WAIT=0
+from the CI job; SUDO_USER on the worker server). This runs each test
+command from tools/local-tests.d/*.conf (the run-local-tests map; env
+LOCAL_TESTS_CONF = a file or directory of *.conf, for tests) twice:
+  clean: the variables in ODD removed from the environment
+  odd:   the same variables set to the odd values below
+and reports each command whose pass/fail differs. A test that fails
+both times is not a leak (it is just failing) and is shown as "same".
+Selection: a command runs if one of its words equals a TEST-FILE arg,
+so `tests/test_x.sh` picks `bash tests/test_x.sh`. Each run has a
+timeout of CHECK_ENV_LEAKS_TIMEOUT seconds (default 600; timeout = fail).
+Runs at nice 10, like run-local-tests (#622), one command at a time.
+Output per command: "ok   CMD (same: pass)", "LEAK CMD (clean=pass
+odd=fail)". Exit: 0 no leak, 1 a leak, 2 usage/conf error or no match.
+"""
+import os
+import shlex
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+
+# Odd values from #770: each one was, or could be, inherited by a test.
+ODD = {
+    "RUN_LOCAL_TESTS_WAIT": "0",
+    "RUN_LOCAL_TESTS_HELD": "1",
+    "RUN_LOCAL_TESTS_NICE": "0",
+    "SUDO_USER": "nobody",
+    "REPO": "x/leak",
+    "PUBLIC_REPO": "x/leak",
+    "BOARD": "/nonexistent",
+    "SECRETARY": "/nonexistent",
+    "QA_HOURS": "0",
+}
+
+
+def die(msg):
+    print(f"check-test-env-leaks: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def conf_files():
+    """Same lookup as tools/run-local-tests conf_files()."""
+    env = os.environ.get("LOCAL_TESTS_CONF")
+    d = os.path.join(ROOT, "tools", "local-tests.d")
+    if env and os.path.isdir(env):
+        d, extra = env, []
+    elif env:
+        return [env]
+    else:
+        extra = [os.path.join(ROOT, "tools", "local-tests.conf")]
+    found = sorted(os.path.join(d, f) for f in os.listdir(d)
+                   if f.endswith(".conf")) if os.path.isdir(d) else []
+    return found + [f for f in extra if os.path.exists(f)]
+
+
+def all_commands():
+    files = conf_files()
+    if not files:
+        die("no tools/local-tests.d/*.conf found")
+    cmds = []
+    for conf in files:
+        try:
+            lines = open(conf, encoding="utf-8").read().splitlines()
+        except OSError as e:
+            die(f"cannot read {conf}: {e}")
+        for line in lines:
+            if not line.strip() or line.startswith("#") or "\t" not in line:
+                continue
+            cmd = line.split("\t", 1)[1]
+            if cmd not in cmds:
+                cmds.append(cmd)
+    return cmds
+
+
+def words(cmd):
+    try:
+        return shlex.split(cmd)
+    except ValueError:
+        return cmd.split()
+
+
+def passes(cmd, env, timeout):
+    try:
+        r = subprocess.run(cmd, shell=True, cwd=ROOT, env=env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=timeout)
+        return r.returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def main(argv):
+    only_list = "--list" in argv
+    tests = [a for a in argv if a != "--list"]
+    if any(a.startswith("-") for a in tests):
+        print(__doc__, file=sys.stderr)
+        return 2
+    cmds = all_commands()
+    if tests:
+        want = {os.path.normpath(t) for t in tests}
+        cmds = [c for c in cmds
+                if want & {os.path.normpath(w) for w in words(c)}]
+        if not cmds:
+            die("no conf command names " + " ".join(tests))
+    if only_list:
+        print("\n".join(cmds))
+        return 0
+    try:
+        timeout = float(os.environ.get("CHECK_ENV_LEAKS_TIMEOUT", "600"))
+    except ValueError:
+        die("CHECK_ENV_LEAKS_TIMEOUT must be a number")
+    try:
+        os.nice(10)
+    except OSError:
+        pass
+    clean = {k: v for k, v in os.environ.items() if k not in ODD}
+    odd = dict(clean, **ODD)
+    leaks = 0
+    for c in cmds:
+        a, b = passes(c, clean, timeout), passes(c, odd, timeout)
+        if a == b:
+            print(f"ok   {c} (same: {'pass' if a else 'fail'})", flush=True)
+        else:
+            leaks += 1
+            print(f"LEAK {c} (clean={'pass' if a else 'fail'}"
+                  f" odd={'pass' if b else 'fail'})", flush=True)
+    print(f"{leaks} leak(s) in {len(cmds)} command(s); odd env: "
+          + " ".join(f"{k}={v}" for k, v in ODD.items()))
+    return 1 if leaks else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
