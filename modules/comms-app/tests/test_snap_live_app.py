@@ -155,9 +155,21 @@ exit %(r)s
     return p
 
 
-def run_tool(d, pm, venv, *extra):
-    env = dict(os.environ, PODMAN=pm, PW_VENV=venv, STATE_DIR=os.path.join(d, "st"))
+def meminfo(d, mb):
+    """A fake /proc/meminfo with MemAvailable = mb MB (None: no line)."""
+    p = os.path.join(d, "meminfo-%s" % mb)
+    with open(p, "w") as f:
+        f.write("MemTotal:        8000000 kB\n")
+        if mb is not None:
+            f.write("MemAvailable:    %d kB\n" % (mb * 1024))
+    return p
+
+
+def run_tool(d, pm, venv, *extra, mem=None):
+    env = dict(os.environ, PODMAN=pm, PW_VENV=venv, STATE_DIR=os.path.join(d, "st"),
+               SNAP_MEMINFO=mem or meminfo(d, 4000))  # the runner's RAM must not matter
     env.pop("SNAP_LOCAL", None)
+    env.pop("SNAP_MIN_MB", None)
     return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "snap-live-app"),
                            "--force", "--no-cards", "--url", "http://127.0.0.1:8080/", *extra],
                           capture_output=True, text=True, env=env)
@@ -190,6 +202,33 @@ with tempfile.TemporaryDirectory() as d:
     check("T6h container failure: error, not a silent pass", r.returncode != 0 and r.returncode != 3)
     r = run_tool(d, stub_podman(d, result="RESULT {}"), venv)
     check("T6i no failed checks: exit 0", r.returncode == 0 and "0 check(s) failed" in r.stdout)
+
+    # 7. RAM admission (#868, like check-comms-app-browser #636)
+    st = os.path.join(d, "st")
+    stamp = os.path.join(st, "last-run")
+    os.remove(stamp)
+    pngs = len([f for f in os.listdir(st) if f.startswith("snap-")])
+    open(os.path.join(d, "pm.log"), "w").close()
+    r = run_tool(d, stub_podman(d, result="RESULT {}"), venv, mem=meminfo(d, 799))
+    check("T7a 799 MB: exit 3, says the RAM skip",
+          r.returncode == 3 and "skipped: MemAvailable 799 MB < 800 MB (RAM admission, #636)" in r.stdout)
+    check("T7b low RAM: no podman call at all", open(os.path.join(d, "pm.log")).read() == "")
+    check("T7c low RAM: not marked done (no last-run stamp, no PNG)",
+          not os.path.exists(stamp)
+          and len([f for f in os.listdir(st) if f.startswith("snap-")]) == pngs)
+    r = run_tool(d, stub_podman(d, result="RESULT {}"), venv, mem=meminfo(d, None))
+    check("T7d no MemAvailable line: counts as low, skipped",
+          r.returncode == 3 and "MemAvailable 0 MB" in r.stdout)
+    r = run_tool(d, stub_podman(d, result="RESULT {}"), venv, mem=meminfo(d, 800))
+    check("T7e exactly 800 MB: runs as before, stamp written",
+          r.returncode == 0 and "0 check(s) failed" in r.stdout and os.path.exists(stamp))
+    env = dict(os.environ, PODMAN=stub_podman(d, result="RESULT {}"), PW_VENV=venv,
+               STATE_DIR=st, SNAP_MEMINFO=meminfo(d, 1500), SNAP_MIN_MB="2000")
+    env.pop("SNAP_LOCAL", None)
+    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "snap-live-app"),
+                        "--force", "--no-cards", "--url", "http://127.0.0.1:8080/"],
+                       capture_output=True, text=True, env=env)
+    check("T7f SNAP_MIN_MB raises the limit", r.returncode == 3 and "1500 MB < 2000 MB" in r.stdout)
 
 # 5. browser: fake page with one unboxed worker block
 CSS = """<style>
