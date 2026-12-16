@@ -160,7 +160,13 @@ fi
 # Daily board lint (plan step 5): stale and duplicate cards, written
 # once per day; the Stop hook shows it once (then renames it .shown).
 DAY=$(date +%F)
-if [ "$(cat "$ST/board-lint.day" 2>/dev/null)" != "$DAY" ]; then
+# #841: a failed or timed-out lint left no day stamp and was retried
+# every tick (3.9 gh calls/min). Every attempt now touches board-lint.try;
+# after a failure the next try waits LINT_RETRY_MIN (default 60) minutes.
+LT="$ST/board-lint.try"
+if [ "$(cat "$ST/board-lint.day" 2>/dev/null)" != "$DAY" ] &&
+   [ -z "$(find "$LT" -mmin "-${LINT_RETRY_MIN:-60}" 2>/dev/null)" ]; then
+  touch "$LT"
   if timeout -k 10 20 "$B" lint > "$ST/board-lint.txt.tmp" 2>/dev/null; then
     echo "$DAY" > "$ST/board-lint.day"
     if [ -s "$ST/board-lint.txt.tmp" ]; then mv -f "$ST/board-lint.txt.tmp" "$ST/board-lint.txt"
