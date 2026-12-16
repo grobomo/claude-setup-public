@@ -1012,6 +1012,14 @@ def shots(page, mode):
         fail("#250 not busy at once (or tap opened the lines): %r" % g)
     page.wait_for_selector("#stopbar.on", timeout=15000)
     g = page.evaluate(sb); snap("7e-stop-all-paused")
+    # #680: the chip has the full row above Resume; no mid-word breaks
+    ch = page.evaluate("""(() => {var a=document.querySelector('#stopbar .alarm');
+      if(!a) return null; var b=document.querySelector('#stopbar button');
+      return [a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1,
+        getComputedStyle(a.querySelector('.cr')).overflowWrap,
+        a.scrollWidth <= a.clientWidth + 1]})()""")
+    if ch is not None and ch != [True, "break-word", True]:
+        fail("#680 alarm chip layout at phone width: %r" % ch)
     t = page.inner_text("#stopbar span")
     if g[0] != "Resume" or not t.startswith("Paused since "):
         fail("#250 paused view: %r %r" % (g, t))
