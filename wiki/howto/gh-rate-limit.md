@@ -26,3 +26,7 @@ Not done yet (split): the other tools still call gh directly (route-prs,
 route-cards-to-workers helpers, secretary, doing, read-card). Move each to
 `gh_limit.run` and read `--top` after a day to pick the worst. Then run
 `gh-limit-check` from the status block or a timer.
+
+## Slow board reads (#792)
+
+`BOARD_STALE_OK=1 board list ...` (set by the session start hook and the status-now check) waits at most `BOARD_STALE_WAIT` seconds (default 4) for a refresh; if it is slower it prints "(copy N min old)" and the last saved copy, and the refresh finishes in the background. A card-changing command keeps the copy but marks it stale.

@@ -69,9 +69,10 @@ check "LC4 cards-json reuses the copy list wrote, same JSON as a fetch, no draft
 
 # LC5: a changing command drops the copy; the next list fetches again
 had=$([ -e "$T/state/cards-v2.json" ] && echo y)
-$B now "x" >/dev/null 2>&1; c5=$(cnt); gone=$([ -e "$T/state/cards-v2.json" ] || echo y)
+$B now "x" >/dev/null 2>&1; c5=$(cnt)
+gone=$([ "$(stat -c %Y "$T/state/cards-v2.json")" = 0 ] && echo y)  # #792: kept, but stale
 out=$($B list Now); c6=$(cnt)
-check "LC5 a changing command drops the copy; next list fetches" '[ "$had$gone" = yy ] && [ "$c6" -gt "$c5" ]'
+check "LC5 a changing command makes the copy stale; next list fetches" '[ "$had$gone" = yy ] && [ "$c6" -gt "$c5" ]'
 
 # LC6: an old-shape copy (#669 plain list) or junk: fetch, no crash
 echo '[{"number": 99}]' > "$T/state/cards-v2.json"; c7=$(cnt)
@@ -90,4 +91,30 @@ check "LC8 TTL 0: every list fetches, no copy written" '[ "$c10" -ge $((c9+4)) ]
 echo '[]' > "$T/state/cards.json"; $B now "x" >/dev/null 2>&1
 out=$(ls "$T/state")
 check "LC9 a changing command drops the old cards.json too" '[ ! -e "$T/state/cards.json" ]'
+
+# #792: slow gh. A reader with BOARD_STALE_OK=1 shows the last copy, labelled,
+# within its timeout; the refresh goes on in the background.
+$B list Now >/dev/null  # fresh copy
+python3 - "$T/state/cards-v2.json" <<'PY'
+import json, sys, time
+d = json.load(open(sys.argv[1])); d["t"] = int(time.time()) - 600
+json.dump(d, open(sys.argv[1], "w"))
+PY
+touch -d '2 minutes ago' "$T/state/cards-v2.json"  # older than the 30 s TTL
+sed -i 's|^import json, os, sys$|import json, os, sys, time\nif os.path.exists(os.path.dirname(os.path.abspath(__file__)) + "/slow"): time.sleep(3)|' "$T/gh"
+touch "$T/slow"; export BOARD_STALE_WAIT=1
+s=$(date +%s%N)
+out=$(BOARD_STALE_OK=1 $B list Now 2>&1); e=$(date +%s%N)
+check "SW1 slow gh: stale copy shown with its label, in time" '[ $(( (e - s) / 1000000 )) -lt 2500 ] && [ "$(echo "$out" | head -n 1)" = "(copy 10 min old)" ] && echo "$out" | grep -qx "#1 \[Now\] t1 {claude2} {worker-ok}"'
+# without BOARD_STALE_OK the reader still waits for a full fetch
+s=$(date +%s%N); out=$($B list Now 2>&1); e=$(date +%s%N)
+check "SW2 no BOARD_STALE_OK: waits for the fetch, no label" '[ $(( (e - s) / 1000000 )) -gt 2500 ] && ! echo "$out" | grep -q "copy"'
+# the show-session-facts hook: copy shown, never "could not read it"
+touch -d '2 minutes ago' "$T/state/cards-v2.json"; rm -f "$T/state/cards-v2.json.refresh"
+mkdir -p "$T/p"
+out=$(PROJECT_DIR=$T/p BOARD_CMD="$ROOT/tools/board" sh "$ROOT/modules/claude/continuous-work/show-session-facts.sh" 2>&1)
+check "SW3 hook: slow gh -> stale copy with label, not 'could not read it'" 'echo "$out" | grep -q "(copy [0-9]* min old)" && echo "$out" | grep -q "#1 \[Now\]" && ! echo "$out" | grep -q "could not read"'
+sleep 8  # the background refresh ends (2 slow calls)
+rm "$T/slow"; out=$(BOARD_STALE_OK=1 $B list Now 2>&1)
+check "SW4 after the background refresh the copy is fresh: no label" '! echo "$out" | grep -q "copy" && echo "$out" | grep -q "^#1 "'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]

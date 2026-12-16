@@ -62,5 +62,12 @@ printf 'REPO=o/r\nCLAUDE_STATUS_DIRS=%s\n' "$T/other" > "$T/cfg"
 export BOARD_CONFIG="$T/cfg"
 printf '#5 [Now] five\n#7 [Now] seven\n' > "$B"
 t "9 status dirs from board config" 0 "2 cards, 2 fresh"
+# #792: a stale copy's label line is ignored; the check asks for stale mode
+cat > "$T/board" <<SH
+#!/bin/sh
+[ "\$BOARD_STALE_OK" = 1 ] || { echo "no BOARD_STALE_OK" >&2; exit 1; }
+printf '(copy 5 min old)\n#5 [Now] five\n#7 [Now] seven\n'
+SH
+t "10 stale-copy label line: ok, BOARD_STALE_OK=1 passed" 0 "2 cards, 2 fresh"
 if [ "$fails" != 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"

@@ -79,8 +79,8 @@ $B cards-json >/dev/null; c1=$(cat "$T/count"); out=$($B cards-json); c2=$(cat "
 check "GL11 second cards-json within TTL: no new gh call, same JSON" '[ "$c2" = "$c1" ] && echo "$out" | grep -q "\"number\": 7"'
 out=$(BOARD_CARDS_TTL=0 $B cards-json >/dev/null; BOARD_CARDS_TTL=0 $B cards-json >/dev/null); c3=$(cat "$T/count")
 check "GL12 TTL 0: no cache, fetches again" '[ "$c3" -gt "$c2" ]'
-$B cards-json >/dev/null; $B adopt 7 >/dev/null 2>&1; ls "$T/state/cards-v2.json" >/dev/null 2>&1; rc=$?
-check "GL13 a changing board command drops the shared copy" '[ $rc != 0 ]'
+$B cards-json >/dev/null; $B adopt 7 >/dev/null 2>&1; m=$(stat -c %Y "$T/state/cards-v2.json" 2>/dev/null)
+check "GL13 a changing board command makes the shared copy stale (#792: kept, mtime 0)" '[ "$m" = 0 ]'
 reset; FAKE_LIMIT=1 $B cards-json >/dev/null 2>&1; rc=$?
 check "GL14 board cards-json rides out one secondary-limit 403" '[ $rc = 0 ] && [ -s $T/sleeps ]'
 unset GH_LIMIT_DIR; out=$(GH=$T/gh python3 -I -c "import sys; sys.path.insert(0, '$ROOT/tools'); import gh_limit as g; print(g.ENABLED)")

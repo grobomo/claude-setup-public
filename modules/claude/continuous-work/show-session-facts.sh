@@ -166,16 +166,17 @@ done
 # The user's board (tools/board, decisions 0017, 0041): Now, Waiting,
 # Pending approval (#455: waits for a gsu run or deploy tap), then
 # Queued (all waiting work, by priority). Max 10 s; never fails.
+# #792: BOARD_STALE_OK=1: a slow refresh shows the last copy, "(copy N min old)".
 if [ "${BOARD_CMD+set}" = set ]; then B=$BOARD_CMD
 else B=$P/tools/board; [ -f "$HOME/.config/claude-setup/board.env" ] || B=""; fi
 if [ -n "$B" ]; then
-  if out=$(timeout 10 "$B" list Now "Waiting on user" "Pending approval" Queued 2>&1); then
+  if out=$(BOARD_STALE_OK=1 timeout 10 "$B" list Now "Waiting on user" "Pending approval" Queued 2>&1); then
     echo "- Board (Queued: take the top card by priority):"
     printf '%s\n' "$out" | head -n 25 | cut -c1-100 | sed 's/^/    /'
     # #495: the approval queue count (cards waiting on a gsu run / deploy tap)
     echo "- Approval queue: $(printf '%s\n' "$out" | grep -c '^#[0-9]* \[Pending approval\]') card(s) wait for gsu/deploy"
   else
-    echo "- Board: could not read it ($(printf '%s' "$out" | head -n 1 | cut -c1-80))"
+    echo "- Board: could not read it ($(printf '%s' "$out" | head -n 1 | cut -c1-80 | grep . || echo 'no answer in 10 s, no saved copy'))"
   fi
   # QA watch (#83, wiki/plans/qa-watch.md): local file, no gh calls.
   qa=$(timeout 5 "$B" qa-due 2>/dev/null)
