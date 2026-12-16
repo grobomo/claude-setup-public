@@ -243,6 +243,11 @@ def wiki_file(rel):
 # cap. Browser polls come in parallel (one thread each); at most
 # GH_SLOTS run at once so a burst cannot push the unit over MemoryMax.
 GH_SLOTS = threading.BoundedSemaphore(2)
+# #894: /api/new runs up to 3 gh calls (60 s each). The client gives up
+# after NEW_TIMEOUT_MS (90 s), so the handler's total gh time is bounded
+# by NEW_BUDGET_S (< 90): gh() reads this thread's deadline.
+NEW_BUDGET_S = float(os.environ.get("NEW_BUDGET_S", "80"))
+GH_DEADLINE = threading.local()
 
 
 def gh(*args, data=None, status=False):
@@ -257,9 +262,25 @@ def gh(*args, data=None, status=False):
     if "-X" in args:  # a write: the cached issue list may be stale (#86)
         LIST_CACHE.clear()
         ISSUE_CACHE.clear()
-    with GH_SLOTS:
-        r = subprocess.run([GH, "api", *args], capture_output=True, text=True, timeout=60,
+    limit = 60
+    dl = getattr(GH_DEADLINE, "t", None)  # #894: a request-wide budget
+    if dl is not None:
+        limit = min(limit, dl - time.monotonic())
+        if limit <= 1:
+            raise RuntimeError("server slow: time limit reached")
+    if not GH_SLOTS.acquire(timeout=limit):
+        raise RuntimeError("server slow: time limit reached")
+    try:
+        if dl is not None:  # the wait for a slot used part of the budget
+            limit = min(limit, dl - time.monotonic())
+            if limit <= 1:
+                raise RuntimeError("server slow: time limit reached")
+        r = subprocess.run([GH, "api", *args], capture_output=True, text=True, timeout=limit,
                            input=None if data is None else json.dumps(data))
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("server slow: gh timed out")
+    finally:
+        GH_SLOTS.release()
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[:200])
     if status:  # "HTTP/2.0 200 OK", headers, blank line (CRLF), body
@@ -4281,7 +4302,7 @@ function showpics(){var b=$("picprev");b.textContent="";b.hidden=!PICS.length&&!
 // #774: a PDF or text file uploads when attached (like #143); send posts its name
 function setfile(f){var K=window.fileKit;if(PICS.length+FILES.length>=PMAX){$("msg").textContent="max "+PMAX+" attachments";return}
  K.read(f,function(b){var e={fname:f.name,size:f.size,up:""};FILES.push(e);showpics();$("msg").textContent="";
-  e.p=fetch("api/upload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file:b,fname:f.name,token:T})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw d.error||r.status;e.up=d.name})}).catch(function(w){FILES.splice(FILES.indexOf(e),1);$("msg").textContent=f.name+": "+(w&&w.message||w)}).then(showpics)},
+  e.p=tfetch("api/upload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file:b,fname:f.name,token:T})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw d.error||r.status;e.up=d.name})}).catch(function(w){FILES.splice(FILES.indexOf(e),1);$("msg").textContent=f.name+": "+(w&&w.message||w)}).then(showpics)},
   function(w){$("msg").textContent=w})}
 function setpic(f){if(f&&!/^image\//.test(f.type)){setfile(f);return}if(!f)return;// #503: the shared kit (help.js) shrinks
  window.picShrink(URL.createObjectURL(f),1,function(d){
@@ -4541,6 +4562,10 @@ window.fileKit={accept:"image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf",
   c.className="fchip"+(cls?" "+cls:"");n.className="fn";n.textContent=name;z.textContent=window.fileKit.size(size);
   x.className="fx";x.textContent="x";x.title="Remove file";x.setAttribute("aria-label","Remove file "+name);x.onclick=onx;
   c.appendChild(n);c.appendChild(z);c.appendChild(x);return c}};
+// #894: every phone-facing write has a time limit and an error text
+window.NEW_TIMEOUT_MS=90000;window.TIMEOUT_TEXT="timed out: the server is slow; check the board before you try again";
+window.tfetch=function(u,o){var c=new AbortController(),t=setTimeout(function(){c.abort()},window.NEW_TIMEOUT_MS);o.signal=c.signal;
+ return fetch(u,o).catch(function(e){if(e&&e.name=="AbortError")throw window.TIMEOUT_TEXT;throw e}).then(function(r){clearTimeout(t);return r},function(e){clearTimeout(t);throw e})};
 window.picShrink=function(u,rev,ok,bad){var im=new Image();im.onerror=bad;
  im.onload=function(){if(rev)URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
  for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
@@ -4622,7 +4647,7 @@ var NP=[];function nshow(){var b=g("npics");b.textContent="";b.hidden=!NP.length
  var w=mk("div"),im=mk("img"),x=mk("button","","x");w.className="pv"+(e.name?"":e.err?" uperr":" up");im.alt="picture "+(i+1);im.src=e.d;
  im.onclick=function(){var v=mk("div","bigpic"),bi=mk("img"),bx=mk("button","","x");bx.className="bx";bx.title="Close";bi.src=e.d;bi.alt="picture "+(i+1);v.appendChild(bi);v.appendChild(bx);v.onclick=function(){v.remove()};B.appendChild(v)};
  x.title="Remove picture";x.onclick=function(){NP.splice(NP.indexOf(e),1);nshow();e.p.then(function(){if(e.name)nunup(e.name)})};w.appendChild(im);w.appendChild(x);b.appendChild(w)})}
-function npost(u,o){o.token=T;return fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)}).then(function(r){return r.json().then(function(d){if(!r.ok)throw d.error||r.status;return d})})}
+function npost(u,o){o.token=T;return tfetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)}).then(function(r){return r.json().then(function(d){if(!r.ok)throw d.error||r.status;return d})})}
 function nunup(n){npost("api/unupload",{name:n}).catch(function(){})}
 function nup(d){var e={d:d,name:"",err:0};e.p=npost("api/upload",{png:d}).then(function(r){e.name=r.name},function(){e.err=1}).then(nshow);return e}
 // #774: a PDF or text file uploads when attached, like a picture
@@ -4651,12 +4676,12 @@ g("newclose").onclick=shut;
 g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textContent="title needed";return}g("nmsg").textContent="creating...";
  var L=NP.slice();Promise.all(L.map(function(e){return e.p})).then(function(){
  if(L.some(function(e){return e.err})){g("nmsg").textContent="an attachment did not upload: remove it (x) and add it again";return}
- fetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
+ tfetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
  body:g("nbody").value+pgmd(),prio:g("nprio").value,project:g("nproj").value,pics:L.length?L.map(function(e){return e.name}):undefined,token:T})}).then(function(r){return r.json().then(function(d){
  if(!r.ok){g("nmsg").textContent="failed: "+(d.error||r.status);return}
  g("ntitle").value="";g("nbody").value="";g("nprio").value="Auto";NP=[];nshow();dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
  if(mode=="close"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}
- else g("nmsg").textContent="created #"+d.n})}).catch(function(){g("nmsg").textContent="failed: no connection"})})}})();"""
+ else g("nmsg").textContent="created #"+d.n})}).catch(function(w){g("nmsg").textContent=typeof w=="string"?w:"failed: no connection"})})}})();"""
 
 
 SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -5204,6 +5229,14 @@ class H(http.server.BaseHTTPRequestHandler):
         self.out(404, '{"error":"not found"}')
 
     def do_POST(self):
+        if self.path == "/api/new":  # #894: bound the whole handler
+            GH_DEADLINE.t = time.monotonic() + NEW_BUDGET_S
+        try:
+            return self.post_route()
+        finally:
+            GH_DEADLINE.t = None
+
+    def post_route(self):
         if LOGIN.enabled:
             if self.path == "/api/login":
                 return self.login_post()
