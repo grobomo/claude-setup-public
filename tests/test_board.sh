@@ -294,6 +294,14 @@ printf '91 claude2\n' > "$T/now.txt"; out=$($B sync-now 2>&1)
 check "34j sync-now: lost memory + QA row -> back to Verify (#310)" '[[ "$out" == *"#90 -> Verify (not active)"* ]]'
 : > "$T/now.txt"; out=$($B sync-now 2>&1)
 check "34j sync-now, no task lines: Now emptied" '[[ "$out" == *"#91 -> Queued (not active)"* && "$out" == *"Now: (empty)"* ]] && [ -z "$($B list Now | grep "^#")" ]'
+# #752: back to Queued clears the Agent; Verify keeps it
+printf '91 claude2\n' > "$T/now.txt"; $B sync-now >/dev/null
+check "34r setup: #91 Now with Agent claude2" '[ "$(agent 91)" = claude2 ]'
+: > "$T/now.txt"; $B sync-now >/dev/null
+check "34r sync-now: card back to Queued loses its Agent (#752)" '$B list Queued | grep -q "^#91 " && [ "$(agent 91)" = - ]'
+printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 --no-test t >/dev/null
+$B focus 90 >/dev/null; : > "$T/now.txt"; $B sync-now >/dev/null
+check "34s sync-now: card back to Verify keeps its Agent (#752)" '$B list Verify | grep -q "^#90 " && [ "$(agent 90)" != - ]'
 # #380: a stale task line must not pull a card out of Verify
 printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 >/dev/null
 out=$($B sync-now 2>&1)
