@@ -57,6 +57,7 @@ for f in --network=none --cap-drop=all --security-opt=no-new-privileges --rm; do
   ok "1b run has $f" "$(grep -x -- "$f" "$T/args")"; done
 ok "1c worktree mounted read-only" "$(grep -x '.*:/src:ro,Z' "$T/args")"
 ok "1d playwright mounted read-only" "$(grep -x '.*/site-packages:/pw:ro,Z' "$T/args")"
+ok "1h runs as the caller, owner of /out (#864)" "$(grep -A1 -x -- --user "$T/args" | grep -x "$(id -u):$(id -g)")"
 ok "1e same script as CI" "$(grep -x /src/modules/comms-app/tests/take-screenshots.sh "$T/args")"
 ok "1f copy has uncommitted file" "$([ -e "$T/wip" ] && echo y)"
 ok "1g copy has no .git" "$(grep -qx .git "$T/src.ls" || echo y)"

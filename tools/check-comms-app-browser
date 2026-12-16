@@ -135,6 +135,10 @@ fi
 w=$(mktemp -d) || exit 2
 trap 'rm -rf "$w"' EXIT INT TERM
 mkdir "$w/src" "$w/out"
+# #864: run as YOU (--user): the image's USER "browser" (uid 1000)
+# beats keep-id here (measured on podman 6.1.4, though podman-run(1)
+# says keep-id overrides it), so in any account but uid 1000 the
+# run could not write /out: "[Errno 13] Permission denied".
 # cp, not tar: worker accounts have no tar. No .git.
 for f in $(cd "$root" && ls -A); do
   [ "$f" = .git ] && continue
@@ -143,6 +147,7 @@ done
 $pm run --rm --network=none --memory="${CHECK_MEM:-700m}" --shm-size=256m \
   --cap-drop=all --cap-add=SYS_CHROOT \
   --security-opt=no-new-privileges --userns=keep-id \
+  --user "$(id -u):$(id -g)" \
   -v "$w/src":/src:ro,Z -v "$w/out":/out:Z -v "$site":/pw:ro,Z \
   -e HOME=/tmp -e PW_SITE=/pw \
   -e SHOTS_CMD="sh /src/modules/comms-app/tests/run-in-browser-image.sh" \
