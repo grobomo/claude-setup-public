@@ -1687,7 +1687,8 @@ def lint(b, days=None, now=None):
     import difflib
     days = days if days is not None else int(os.environ.get("LINT_DAYS", "3"))
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    every = [i for i in b.items() if i.get("content", {}).get("number")]
+    # #853: the shared cards copy (#669), not a fresh full read of the board
+    every = [i for i in b.cached_items() if i.get("content", {}).get("number")]
     cards = [i for i in every if i.get("status") != "Done"]
     out = []
     for i in every:
@@ -1704,9 +1705,14 @@ def lint(b, days=None, now=None):
             secs = (now - datetime.datetime.fromisoformat(i["updated"].replace("Z", "+00:00"))).total_seconds()
             if secs > 120:
                 out.append(f"#{n} named by a task line but in [{i.get('status')}], not Now: {i['title']}")
+    # #853: the ask lookups (gh, up to 2 calls each) run 8 at a time
+    from concurrent.futures import ThreadPoolExecutor
+    waiting = [i["content"]["number"] for i in cards if i.get("status") == "Waiting on user"]
+    with ThreadPoolExecutor(8) as ex:
+        asks = dict(zip(waiting, ex.map(lambda n: open_question(b.c["REPO"], n), waiting)))
     for i in cards:
         n = i["content"]["number"]
-        if i.get("status") == "Waiting on user" and not open_question(b.c["REPO"], n):
+        if i.get("status") == "Waiting on user" and not asks[n]:
             out.append(f"#{n} in [Waiting on user] but asks nothing open: {i['title']}")
         if i.get("status") == "Verify" and i.get("state") == "OPEN" \
                 and not any(r[0] == str(n) for r in qa_rows()):
@@ -1718,10 +1724,16 @@ def lint(b, days=None, now=None):
         if age >= days:
             out.append(f"#{i['content']['number']} [{i['status']}] untouched {age} days: {i['title']}")
     norm = lambda t: " ".join("".join(ch.lower() if ch.isalnum() else " " for ch in t or "").split())
+    # #853: normalise each title once; SequenceMatcher keeps seq2 indexed and
+    # the two cheap upper bounds skip nearly every pair (O(n^2) pairs, 300 cards).
+    titles = [norm(i["title"]) for i in cards]
     for x in range(len(cards)):
+        m = difflib.SequenceMatcher(None)
+        m.set_seq2(titles[x])
         for y in range(x + 1, len(cards)):
-            a, c = cards[x], cards[y]
-            if difflib.SequenceMatcher(None, norm(a["title"]), norm(c["title"])).ratio() >= 0.8:
+            m.set_seq1(titles[y])
+            if m.real_quick_ratio() >= 0.8 and m.quick_ratio() >= 0.8 and m.ratio() >= 0.8:
+                a, c = cards[x], cards[y]
                 out.append(f"#{a['content']['number']} and #{c['content']['number']} may be duplicates: "
                            f"{a['title']!r} / {c['title']!r}")
     for line in out:
