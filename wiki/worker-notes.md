@@ -18,3 +18,7 @@ Format: `## YYYY-MM-DD #card: short title`, then two bullets: "- Wrong:" (what w
 ## 2026-12-14 #438, #453: push refused for .github/workflows
 - Wrong: a commit that adds or edits a file under `.github/workflows/` cannot be pushed; worker tokens lack the `workflow` scope, so the card ended in a FLAG with no PR.
 - Rule: keep workflow files out of the commit; put their full YAML in the PR body for the manager to apply (lesson 337).
+
+## 2026-12-15 #670: comms-app changes need the browser check before push
+- Wrong: workers pushed comms-app fixes blind and used up the 2 fix runs on CI round trips.
+- Rule: before pushing anything under `modules/comms-app/`, run `tools/check-comms-app-browser` and paste its FAIL lines (or the skip line) in the PR. See wiki/howto/check-comms-app-in-browser.md.

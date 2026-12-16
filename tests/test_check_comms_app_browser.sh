@@ -1,0 +1,63 @@
+#!/bin/bash
+# Tests for tools/check-comms-app-browser (#670): fake podman, no
+# container. Usage: bash tests/test_check_comms_app_browser.sh
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${TOOL:-$D/tools/check-comms-app-browser}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
+mkdir -p "$T/venv/lib/python3.12/site-packages/playwright"
+# fake podman: image exists unless $T/noimage; load makes it exist;
+# run saves args and the /src listing, then acts by $T/mode.
+cat > "$T/podman" <<SH
+#!/bin/sh
+case "\$1" in
+image) [ ! -e "$T/noimage" ] ;;
+load) rm -f "$T/noimage"; echo loaded > "$T/loaded" ;;
+run) printf '%s\n' "\$@" > "$T/args"
+  for a in "\$@"; do case "\$a" in *:/src:*) s=\${a%%:/src:*}; ls -A "\$s" > "$T/src.ls"
+    [ -e "\$s/WIP.txt" ] && echo wip > "$T/wip" ;; esac; done
+  case \$(cat "$T/mode" 2>/dev/null) in
+  fail) echo "FAIL #574 fixture timed out"; echo "2 screenshots, 0 page errors"
+        echo "1 failed check(s)"; echo "  #574 fixture timed out"; exit 1 ;;
+  crash) echo "boom: no chrome"; exit 126 ;;
+  *) echo "40 screenshots, 0 page errors"; echo "0 failed check(s)" ;;
+  esac ;;
+*) exit 9 ;;
+esac
+SH
+chmod +x "$T/podman"
+printf 'MemAvailable: 1500000 kB\n' > "$T/mem"
+export PODMAN=$T/podman MEMINFO=$T/mem PW_VENV=$T/venv BROWSER_TAR=$T/img.tar
+fails=0
+t() { n=$1 want_rc=$2 want=$3; shift 3
+  out=$("$S" "$@" 2>&1); rc=$?
+  if [ "$rc" = "$want_rc" ] && printf %s "$out" | grep -q -- "$want"; then echo "ok   $n"
+  else echo "FAIL $n (rc=$rc): $out"; fails=$((fails+1)); fi; }
+ok() { if [ "$2" ]; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
+touch "$D/WIP.txt"; trap 'rm -rf "$T" "$D/WIP.txt"' EXIT INT TERM
+t "1 pass -> rc 0" 0 "comms-app browser check: passed"
+for f in --network=none --cap-drop=all --security-opt=no-new-privileges --rm; do
+  ok "1b run has $f" "$(grep -x -- "$f" "$T/args")"; done
+ok "1c worktree mounted read-only" "$(grep -x '.*:/src:ro,Z' "$T/args")"
+ok "1d playwright mounted read-only" "$(grep -x '.*/site-packages:/pw:ro,Z' "$T/args")"
+ok "1e same script as CI" "$(grep -x /src/modules/comms-app/tests/take-screenshots.sh "$T/args")"
+ok "1f copy has uncommitted file" "$([ -e "$T/wip" ] && echo y)"
+ok "1g copy has no .git" "$(grep -qx .git "$T/src.ls" || echo y)"
+echo fail > "$T/mode"
+t "2 FAIL line shown, rc 1" 1 "^FAIL #574 fixture timed out"
+echo crash > "$T/mode"
+t "3 container error -> rc 2 with log" 2 "boom: no chrome"
+rm "$T/mode"
+printf 'MemAvailable: 500000 kB\n' > "$T/mem"
+t "4 low RAM -> skipped rc 3, no run" 3 "skipped: MemAvailable 488 MB < 800"
+printf 'MemAvailable: 1500000 kB\n' > "$T/mem"
+rm "$T/args"; CHECK_MIN_MB=9999 "$S" >/dev/null 2>&1
+ok "4b skipped means podman run not called" "$([ ! -e "$T/args" ] && echo y)"
+touch "$T/noimage" "$T/img.tar"
+t "5 no image -> skipped rc 3" 3 "skipped: no image"
+t "6 setup loads image from tar" 0 "setup ok" --setup
+rm -f "$T/noimage"; mv "$T/venv" "$T/v2"
+t "7 no playwright -> skipped rc 3" 3 "skipped: no Playwright"
+t "8 bad arg -> rc 2" 2 "usage" --nope
+grep -q 'PW_CDP_URL' "$D/modules/comms-app/tests/take-screenshots.py" && echo "ok   9 CDP hook in take-screenshots.py" || { echo "FAIL 9"; fails=$((fails+1)); }
+[ "$fails" = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }
