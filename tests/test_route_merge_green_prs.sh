@@ -53,6 +53,11 @@ printf '#!/bin/sh\necho "$*" >>"%s/acc.log"\necho "accept: wiki/decisions/0099-x
 chmod +x "$T/bin/accept"
 export ACCEPT_CMD=$T/bin/accept
 SW=$T/tools/route-merge-green-prs
+# #791: fake route-prs; RP_JSON is its reply, RP_RC its exit code
+printf '#!/bin/sh\necho "$*" >>"%s/rp.log"\n[ -n "$RP_JSON" ] && echo "$RP_JSON"\nexit "${RP_RC:-0}"\n' "$T" >"$T/bin/route-prs"
+chmod +x "$T/bin/route-prs"
+export ROUTE_PRS_CMD=$T/bin/route-prs
+export RP_JSON='[{"number":12,"changes":false}]'
 
 # pr LIST_EXTRA: one open PR 12 on claude3/324-x, head $HD
 pr() {
@@ -275,6 +280,19 @@ mgr "#507 Fix thing"; mok; go --dry-run
 t "manager PR dry run: no merge, no verify" '! merged && ! grep -q "^verify" "$T/board.log" 2>/dev/null && grep -q "would merge" <<<"$out"'
 mgr "x"; mok; sed -i 's#fix-x#claude3/oddname#' "$T/list.json" "$T/view.json"; go
 t "odd claudeN branch is not a manager branch" '! merged'
+
+# #791: a PR the manager sent back is not merged
+reset; RP_JSON='[{"number":12,"changes":true}]' go
+t "sent back: not merged, logged, no comment" '! merged && grep -q "sent back by manager, waiting for a fix push" <<<"$out" && ! grep -q "not merged at commit" "$T/say.log" 2>/dev/null'
+t "sent back: asked route-prs for this worker and card" 'grep -qx "claude3 324" "$T/rp.log"'
+reset; RP_JSON='[{"number":12,"changes":false}]' go
+t "changes cleared by a push: merged" 'merged'
+reset; RP_JSON='[{"number":99,"changes":true}]' go
+t "another PR sent back: this one merges" 'merged'
+reset; RP_RC=1 go
+t "route-prs fails: not merged, log, exit 0" '! merged && [ $rc = 0 ] && grep -q "cannot read route-prs" <<<"$out"'
+reset; RP_JSON='[{"number":12,"changes":true}]' go --dry-run
+t "sent back, dry run: no merge" '! merged && grep -q "sent back" <<<"$out"'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
