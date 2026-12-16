@@ -181,6 +181,21 @@ check("score: 5 lines; PR 6 h and item 90 min over defaults",
       ["- ok", "- OVER", "- OVER", "- no data", "- no data"]
       and "item 2 (#11); limit 60" in lines[4])
 check("score: gh gets the repo", calls[-1][-2:] == ["-R", "o/r"])
+os.environ.pop("PUBLIC_REPO", None)
+s.score("o/r", 24, NOW, gh("[]"), "p/pub")
+check("#730 pr-repo arg wins", calls[-1][-2:] == ["-R", "p/pub"])
+os.environ["PUBLIC_REPO"] = "e/pub"
+s.score("o/r", 24, NOW, gh("[]"))
+check("#730 env PUBLIC_REPO used", calls[-1][-2:] == ["-R", "e/pub"])
+s.score("o/r", 24, NOW, gh("[]"), "p/pub")
+check("#730 arg beats env", calls[-1][-2:] == ["-R", "p/pub"])
+del os.environ["PUBLIC_REPO"]
+s.score("o/r", 24, NOW, gh("[]"))
+check("#730 neither -> board repo", calls[-1][-2:] == ["-R", "o/r"])
+s.main(["o/r", "--pr-repo", "q/pub"], gh("[]"))
+check("#730 main parses --pr-repo", calls[-1][-2:] == ["-R", "q/pub"])
+check("#730 bad --pr-repo -> 2", s.main(["o/r", "--pr-repo", "x"]) == 2
+      and s.main(["o/r", "--pr-repo"]) == 2)
 os.environ.update(SCORE_IDLE_MIN="5", SCORE_PR_HOURS="5",
                   SCORE_ITEM_MIN="90")
 txt = s.score("o/r", 24, NOW, gh(json.dumps(PRS)))

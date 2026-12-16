@@ -33,10 +33,11 @@ Writes facts.md, patterns.md and proposals.md under ~/.local/state/claude-setup/
 
     S=score-manager.py
     python3 -I $S OWNER/REPO
+    python3 -I $S OWNER/REPO --pr-repo R
 
 Scores the manager, not the workers, on the last 24 h. One line each, "- ok:", "- OVER:" (over its limit) or "- no data:":
 - idle: worker minutes in router state `cap` or `start-fails` (free worker, cards it could take). Source: `router-history.jsonl`, one heartbeat line per router run, appended by `wake-idle-claude.sh`. A gap over 5 min between runs counts 5 min.
-- PR wait: hours since the oldest open worker PR (branch `claudeN/...`, N 2-9) was opened (`gh pr list`).
+- PR wait: hours since the oldest open worker PR (branch `claudeN/...`, N 2-9) was opened (`gh pr list`). Looked up in `--pr-repo R`, else env `PUBLIC_REPO`, else the board repo (#730); the run passes `PUBLIC_REPO` on.
 - item wait: the longest secretary item wait (created, or due for a reminder, until closed or now) that ran into the window.
 - watchdog (#477): office watchdog alarms in the window from `watchdog.log` (written by `office-watchdog/check-office.py`, read only): count, top 3 by check, longest alarm streak. An alarm is one streak of a key, from its first `seen` to `fixed` (or its last `seen`). OVER at 30+ min. A missing or empty log is "- no data: watchdog: no log"; malformed lines are skipped and counted.
 - L2 answers (#501): count of `l1.log` entries (written by `l1-support/triage-issue-with-l1`) with `"auto_ask": true` in the window; info only, never OVER. Env `L1_LOG`. A missing log is "- no data: L2 answers: no log"; malformed lines are skipped and counted.

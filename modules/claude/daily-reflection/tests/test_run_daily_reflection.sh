@@ -79,6 +79,7 @@ def fake(cost=0.5, err=False, facts_rc=0, score_rc=0,
         return o
     return go
 
+os.environ.pop("PUBLIC_REPO", None)
 out = os.path.join(t, "state", "2026-12-12")
 rc = r.main(["o/r"], fake(), now)
 read = lambda n: open(os.path.join(out, n)).read()
@@ -133,5 +134,12 @@ check("facts error -> 2",
 check("bad args -> 2", r.main([], fake(), now) == 2
       and r.main(["o/r", "--days"], fake(), now) == 2
       and r.main(["o/r", "--days", "x"], fake(), now) == 2)
+n0 = len(calls)
+os.environ["PUBLIC_REPO"] = "p/pub"
+r.main(["o/r"], fake(), now)
+del os.environ["PUBLIC_REPO"]
+check("#730 run: --pr-repo p/pub reaches the scorer", any(
+          c[-2:] == ["--pr-repo", "p/pub"]
+          for c, kw in calls[n0:] if "-p" not in c))
 sys.exit(1 if fails else 0)
 EOF
