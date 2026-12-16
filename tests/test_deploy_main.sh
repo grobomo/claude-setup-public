@@ -225,4 +225,17 @@ sq=$(G rev-parse HEAD~1); run
 chk "squashed PR in live: alarm names the repair" '[ $RC = 1 ] && grep -q "ALARM.*same files as main commit $sq.*reset --keep $sq" $W/log'
 mk; echo n >"$W/dev/a.sh"; push two; echo l >"$W/live/l.sh"; git -C "$W/live" add -A; git -C "$W/live" commit -qm local; run
 chk "real local commit: plain alarm, no repair hint" '[ $RC = 1 ] && grep -q "ALARM.*local commits" $W/log && ! grep -q "reset --keep" $W/log'
+# #862: stale index.lock
+LK() { echo "$W/live/.git/index.lock"; }
+mk; echo 2 >"$W/dev/a.sh"; push two; : >"$(LK)"; touch -d '2 hours ago' "$(LK)"; run
+chk "stale lock: removed, logged, deployed" '[ ! -e "$(LK)" ] && grep -q "removed stale index.lock (age" $W/state/deploy-main.log && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && ! grep -q ALARM $W/log'
+mk; echo 2 >"$W/dev/a.sh"; push two; before=$(head_of); : >"$(LK)"; touch -d '2 hours ago' "$(LK)"
+sleep 30 8<"$(LK)" & hp=$!; run; kill $hp
+chk "held lock: kept, quiet skip, no deploy" '[ -e "$(LK)" ] && [ $RC = 0 ] && [ -z "$OUT" ] && ! grep -q ALARM $W/log && [ "$(head_of)" = "$before" ]'
+mk; echo 2 >"$W/dev/a.sh"; push two; before=$(head_of); : >"$(LK)"; run
+chk "young lock: kept, quiet skip, no deploy" '[ -e "$(LK)" ] && [ $RC = 0 ] && [ -z "$OUT" ] && ! grep -q ALARM $W/log && [ "$(head_of)" = "$before" ]'
+run; run
+chk "3rd skipped run: alarm" '[ $RC = 1 ] && [ $(grep -c "^ALARM.*index.lock" $W/log) = 1 ]'
+rm -f "$(LK)"; run
+chk "lock gone: deploys, skip counter reset" '[ "$(head_of)" = "$(G rev-parse HEAD)" ] && [ ! -e $W/state/deploy-lock-skips.txt ]'
 echo "passed $P, failed $F"; [ $F = 0 ]
