@@ -82,6 +82,14 @@ elif t[0] == "stop":
         if r["state"] == "running" and (len(t) < 3 or c == t[2]):
             r["state"] = "killed"
     save(); print(t[2], "stopped")
+elif t[0] == "save":  # #630
+    if os.path.exists(rt + "/ssh-save-down"):
+        sys.exit(255)
+    if os.path.exists(rt + "/ssh-save-old"):  # worker-ctl not updated yet
+        print("worker-ctl: bad command", file=sys.stderr); sys.exit(2)
+    if os.path.exists(rt + "/ssh-save-fail"):
+        print("failed: push"); sys.exit(1)
+    print("saved: committed, pushed 1 commit(s) to claude5/5-x")
 elif t[0] == "sweep":
     if os.path.exists(rt + "/sweep.txt"):
         sys.stdout.write(open(rt + "/sweep.txt").read())
@@ -222,6 +230,18 @@ reset; cards "$(card 5 Queued)"; r; touch "$T/ssh-down"; r --stop-all
 chk "I2 stop-all, host down: exit 1, row kept, says so" '[ $RC = 1 ] && [[ $OUT == *"vps2: unreachable, NOT stopped"* ]] && [ "$(rows)" = "5:claude5:running:5005:111" ]'
 rm -f "$T/ssh-down"; r --stop-all
 chk "I3 stop-all, host up: stop sent, row freed, exit 0" '[ $RC = 0 ] && [[ $SSH == *"vps2 stop claude5 5"* ]] && [ -z "$(rows)" ]'
+
+# #630: stop-all saves the remote worker's work before the stop
+J=$T/state/claude-work.log
+reset; rm -f "$J"; cards "$(card 5 Queued)"; r; r --stop-all
+chk "M1 save sent before stop, journal has the result" '[ $RC = 0 ] && [[ $SSH == *"save claude5 5"*"stop claude5 5"* ]] && grep -q "stopped; work: saved: committed" "$J"'
+chk "M2 journal never says remote: not saved" '! grep -q "remote: not saved" "$J"'
+reset; rm -f "$J"; cards "$(card 5 Queued)"; r; touch "$T/ssh-save-fail"; r --stop-all
+chk "M3 save fails: journalled, still stopped and freed" '[ $RC = 0 ] && [[ $SSH == *"stop claude5 5"* ]] && grep -q "work: NOT SAVED (failed: push)" "$J" && [ -z "$(rows)" ]'
+reset; rm -f "$J"; cards "$(card 5 Queued)"; r; touch "$T/ssh-save-old"; r --stop-all
+chk "M4 old worker-ctl refuses save: journalled, still stopped" '[ $RC = 0 ] && grep -q "NOT SAVED (worker-ctl: bad command)" "$J" && [[ $SSH == *"stop claude5 5"* ]]'
+reset; rm -f "$J"; cards "$(card 5 Queued)"; r; touch "$T/ssh-save-down"; r --stop-all
+chk "M5 host drops at save: journalled, stop still tried" '[[ $SSH == *"stop claude5 5"* ]] && grep -q "NOT SAVED" "$J"'
 
 # #625: stop-one keeps review rows; the user manager is no stray
 reset; cards "$(card 5 Queued)"; r

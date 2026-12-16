@@ -11,6 +11,7 @@ CARD.rc (exit code, written by the run leader when claude ends).
 usage: worker-launch start CARD     (prompt on stdin)
        worker-launch result CARD
        worker-launch stop [CARD]
+       worker-launch save CARD
        worker-launch status
        worker-launch sweep
 
@@ -332,14 +333,41 @@ def sweep():
     return 0
 
 
+SAVE_LIMIT = 20
+
+
+def save(card):
+    """#630: before a stop, commit + push the worker's branch (as
+    tools/save-worker-wip does for a local worker): runs the checkout's
+    tools/save-worker-wip-run as me. Prints one line; 1 = failed."""
+    script = os.path.join(PW.pw_dir, "claude-setup-public/tools/save-worker-wip-run")
+    if not os.access(script, os.X_OK):
+        print("failed: no save script in checkout")
+        return 1
+    try:
+        r = subprocess.run(["timeout", "-k", "2", str(SAVE_LIMIT), "/bin/bash", script,
+                            PW.pw_name, card], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+    except OSError as e:
+        print(f"failed: {e}"[:200])
+        return 1
+    if r.returncode in (124, 137):
+        print(f"failed: timed out after {SAVE_LIMIT}s")
+        return 1
+    print((r.stdout.strip().splitlines() or ["failed: no output"])[-1][:200])
+    return 0 if r.returncode == 0 else 1
+
+
 def main(a):
     if os.getuid() == 0:
         die("not as root")
     if len(a) == 2 and a[0] in ("start", "result", "stop") and re.fullmatch(CARD_RX, a[1]):
         return {"start": start, "result": result, "stop": stop}[a[0]](a[1])
+    if len(a) == 2 and a[0] == "save" and re.fullmatch(CARD_RX, a[1]):
+        return save(a[1])
     if len(a) == 1 and a[0] in ("status", "sweep", "stop"):
         return {"status": status, "sweep": sweep, "stop": stop}[a[0]]()
-    die("usage: worker-launch start|result|stop CARD, or stop|status|sweep")
+    die("usage: worker-launch start|result|stop|save CARD, or stop|status|sweep")
 
 
 if __name__ == "__main__":

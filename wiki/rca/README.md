@@ -61,3 +61,4 @@ PRs still clash, the one merged second renames its file and fixes links.
 - [0024: status blocks vanish or float away from Now cards](0024-status-blocks-vanish.md)
 - [0025: user screenshots were never opened by anyone](0025-screenshots-never-read.md)
 - [0026: daily reflection refused (bare code fence)](0026-reflection-refused-bare-fence.md)
+- [0028: stop-all did not save a remote worker's work](0028-remote-work-not-saved-on-stop.md)

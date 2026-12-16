@@ -15,6 +15,9 @@ Verbs (USER must be in ALLOW, CARD is 1-9 digits):
   result USER CARD   one JSON line: state, rc, .out (256 KB), .err tail
   stop USER [CARD]   stop one route (or all of USER's); refuses a
                      recycled or foreign pid
+  save USER CARD     commit + push the worker's branch before a stop
+                     (runs tools/save-worker-wip-run in its checkout,
+                     #630); prints one line, exit 1 = failed
   sweep              "USER PID STARTTIME COMM" per process of a worker
                      that is in no live route (the router decides)
 
@@ -39,6 +42,7 @@ USER_RX = r"[a-z_][a-z0-9_-]{0,31}"
 CARD_RX = r"[0-9]{1,9}"
 VERBS = {  # verb: allowed token counts after the verb
     "start": (2,), "status": (0, 1), "result": (2,), "stop": (1, 2), "sweep": (0,),
+    "save": (2,),
 }
 
 
@@ -119,6 +123,8 @@ def main():
         return launch(args[0], ["result", args[1]])
     if verb == "stop":
         return launch(args[0], ["stop"] + args[1:], timeout=120)
+    if verb == "save":
+        return launch(args[0], ["save", args[1]], timeout=60)
     users = args or allowed()
     rc = 0
     for u in users:

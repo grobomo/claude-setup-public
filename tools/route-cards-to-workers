@@ -1184,6 +1184,26 @@ class Router:
             print(f"  WARNING: work not saved, stopping anyway: {e}")
             return f"NOT SAVED ({str(e)[:120]})"
 
+    def save_remote(self, h, worker, card, pid, st):
+        """#630: save_wip for a worker on host h: worker-ctl save runs
+        the same save as the worker there. Never raises (a failed save
+        must not keep the worker running); the line goes in the journal."""
+        if self.dry:
+            return "dry-run"
+        if not self.remote_alive(worker, card, pid, st):
+            return "not running"
+        try:
+            r = self.ssh(h, f"save {worker} {card}", tmo=int(env("ROUTE_SSH_TIMEOUT", "60")) + 30)
+        except HostDown as e:
+            print(f"  WARNING: work not saved, stopping anyway: {e}")
+            return f"NOT SAVED ({str(e)[:120]})"
+        line = (r.stdout.strip().splitlines() or [""])[-1][:200]
+        if r.returncode:
+            why = line or r.stderr.strip()[:120] or f"rc={r.returncode}"
+            print(f"  WARNING: work not saved, stopping anyway: {why}")
+            return f"NOT SAVED ({why})"
+        return line or "saved"
+
     def fix_agent(self, card, worker):
         """#357: a running card shows its worker in the Agent field
         (the Stop judge reads it). Repairs a start whose Agent call
@@ -1948,7 +1968,8 @@ class Router:
                 continue  # #555: it saves its own work first
             kind = "p0" if pick else "stop-one" if only else "stop-all"
             print(f"#{card} {worker}: {kind} -> save, stop, free" + (", Queued" if pick else ""))
-            res = "remote: not saved" if h else self.save_wip(worker, card, pid, st)  # #326
+            res = (self.save_remote(h, worker, card, pid, st) if h  # #630
+                   else self.save_wip(worker, card, pid, st))  # #326
             try:
                 self.stop(worker, card, pid, st)
             except HostDown as e:

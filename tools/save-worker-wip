@@ -25,32 +25,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 AW=${AS_WORKER:-$HERE/as-worker}
 LIM=${SAVE_WIP_LIMIT:-20}
 [[ $LIM =~ ^[0-9]+$ ]] || LIM=20
-# runs as the worker; $1 worker, $2 card
-read -r -d '' SCRIPT <<'X'
-cd "${SAVE_WIP_CHECKOUT:-$HOME/claude-setup-public}" 2>/dev/null || { echo "failed: no checkout"; exit 1; }
-b=$(git branch --show-current)
-case $b in "$1/$2-"*) ;; *) echo "clean (branch '$b' is not $1/$2-*)"; exit 0;; esac
-what=
-u=$(git ls-files --others --exclude-standard | wc -l)
-un=; [ "$u" -gt 0 ] && un=", $u untracked not saved"
-if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-  git add -u &&
-    git commit -q --no-verify -m "WIP (stop-all)" || { echo "failed: commit"; exit 1; }
-  what="committed"
-fi
-if git rev-parse -q --verify "refs/remotes/origin/$b" >/dev/null; then
-  base=origin/$b
-else
-  base=origin/main
-fi
-n=$(git rev-list --count "$base..HEAD" 2>/dev/null) || n=1
-if [ "$n" = 0 ]; then
-  echo "clean$un"; exit 0
-fi
-git push -q origin "HEAD:refs/heads/$b" 2>&1 | tail -n 2 | tr '\n' ' '
-[ "${PIPESTATUS[0]}" = 0 ] || { echo "failed: push"; exit 1; }
-echo "saved: ${what:+$what, }pushed $n commit(s) to $b$un"
-X
+# the script that runs as the worker; $1 worker, $2 card (#630: a file,
+# so the remote worker-launch can run the same one)
+SCRIPT=$(cat "$HERE/save-worker-wip-run") || { echo "failed: no run script"; exit 1; }
 out=$(timeout -k 2 "$LIM" "$AW" "$W" "wip-$C" bash -c "$SCRIPT" wip "$W" "$C" 2>&1)
 rc=$?
 if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
