@@ -1,6 +1,6 @@
 # 0082: the app attaches PDF and text files, not only pictures (#774)
 
-Status: proposed 2026-12-16 (claude5, card #774; manager accepts on merge). The rules below were decided by the manager on the card (#559).
+Status: accepted 2026-12-16 (manager, on merge of PR 554); was proposed 2026-12-16 (claude5, card #774; manager accepts on merge). The rules below were decided by the manager on the card (#559).
 
 ## Context
 The app takes pictures only (#120, #143, #243). The user wants to attach a PDF or a text file from the iPhone Files app, the Android picker and a desktop browser (part of #254, asked in #207). A file is the first thing the app stores that a browser could run: HTML or SVG served from the app's origin can run script there.
