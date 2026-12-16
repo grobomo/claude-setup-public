@@ -1241,7 +1241,7 @@ def shots(page, mode):
     if ch is not None and ch != [True, "break-word", True]:
         fail("#680 alarm chip layout at phone width: %r" % ch)
     t = page.inner_text("#stopbar span")
-    if g[0] != "Resume" or not t.startswith("Paused since "):
+    if g[0] != "Resume" or not t.startswith(("Paused since ", "Stopped ")):
         fail("#250 paused view: %r %r" % (g, t))
     page.click("#stopbar button")
     page.wait_for_selector("#stopbar:not(.on)", timeout=15000)

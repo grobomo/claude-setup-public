@@ -2568,6 +2568,7 @@ def stop_state():
     STOP-ALL switch file and stop-all.status (tools/stop-all-claude)."""
     sw = os.path.join(STATE, "STOP-ALL")
     out = {"on": os.path.exists(sw), "since": "", "state": "", "detail": "",
+           "by": "", "when": "",  # #851: who/when for the Stop-all bar
            "one": {},  # #330: {name: {"since", "when", "by", "state", "detail"}}
            "hosts": []}  # #470: "HOST: stopped N" / "HOST: unreachable"
     d = os.path.join(STATE, "STOP-ONE")
@@ -2590,6 +2591,8 @@ def stop_state():
     if out["on"]:
         try:
             out["since"] = time.strftime("%H:%M", time.localtime(os.path.getmtime(sw)))
+            out["when"] = stop_when(os.path.getmtime(sw))
+            out["by"] = stop_by(sw)
         except OSError:
             pass
     try:
@@ -3892,7 +3895,7 @@ function tm(s){var d=new Date(s);if(isNaN(d))return s;return d.toLocaleString([]
 // #250: Stop all / Resume bar; #322: in #stopslot above the search bar. Asks
 // first (it stops every Claude), shows "working..." at once (no
 // optimistic state for a destructive action, ux #145), then polls.
-function stopbar(S,st,ac){var b=el("div","",""),on=st&&st.on,t=on?"Paused since "+st.since+(st.state&&st.state!="stopped"?" -- "+st.state+(st.detail?": "+st.detail:""):""):"";b.id="stopbar";if(on)b.className="on";if(ac)b.appendChild(ac);var sp=el("span","",t);
+function stopbar(S,st,ac){var b=el("div","",""),on=st&&st.on,t=on?(st.by||st.when?"Stopped "+(st.by?"by "+st.by+" ":"")+"at "+(st.when||st.since):"Paused since "+st.since)+(st.state&&st.state!="stopped"?" -- "+st.state+(st.detail?": "+st.detail:""):""):"";b.id="stopbar";if(on)b.className="on";if(ac)b.appendChild(ac);var sp=el("span","",t);
  if(on)(st.hosts||[]).forEach(function(h){sp.appendChild(el("span",/: stopped [0-9]+$/.test(h)?"hl":"hl bad",h))});b.appendChild(sp);
  var k=el("button",on?"res":"",on?"Resume":"Stop all");k.onclick=function(e){e.stopPropagation();if(k.disabled)return;if(!on&&!confirm("Stop every Claude now?"))return;k.disabled=true;k.classList.add("busy");k.textContent=on?"Resuming...":"Stopping...";
  fetch(on?"api/resume":"api/stop-all",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).then(function(r){if(!r.ok)throw r.status;var n=0,i=setInterval(function(){if(document.querySelector("#stopbar button.busy"))CSK="";cstat();if(++n>=40)clearInterval(i)},3000)}).catch(function(x){k.disabled=false;k.classList.remove("busy");k.textContent="Failed ("+x+"), tap to retry"})};
