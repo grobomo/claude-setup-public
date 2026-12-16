@@ -35,5 +35,12 @@ check("meta row clears the floated Back (x), never beside it",
 check("meta row starts 8 px below Back (x)", "margin:8px 0" in mrow)
 check("Back (x) is a 44 x 44 px tap target",
       "min-width:44px" in close and "min-height:44px" in close)
+# Every declaration must be "prop:value": a missing ";" glues two
+# together and the browser drops both (the bug in the first draft).
+decls = [d for d in close.split(";") if d.strip()]
+check("Back (x) rule: each declaration is one prop:value",
+      all(re.fullmatch(r"\s*[a-z-]+:[^:]*", d) for d in decls))
+check("Back (x) rule: color ends with ; before min-width",
+      "var(--bubble);min-width:44px" in close)
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)

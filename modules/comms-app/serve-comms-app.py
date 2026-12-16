@@ -3425,7 +3425,7 @@ body.conv #box{inset:var(--hh,2.6em) 0 0 0;border-radius:0;animation:slidein .25
 /* #133 v7: search bar: heavier, bigger bounce */#sbar.drop{animation:dropbig .55s ease-in backwards}
 @keyframes dropbig{from{transform:translateY(-100vh)}60%{transform:none;animation-timing-function:ease-out}74%{transform:translateY(-.9em);animation-timing-function:ease-in}87%{transform:none;animation-timing-function:ease-out}94%{transform:translateY(-.25em);animation-timing-function:ease-in}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.drop,#sbar.drop{animation:none}}
-body.conv #close{float:left;border:0;background:none;font-size:var(--fs-title);line-height:.8;padding:0 .5em 0 0;color:var(--bubble)min-width:44px;min-height:44px}
+body.conv #close{float:left;border:0;background:none;font-size:var(--fs-title);line-height:.8;padding:0 .5em 0 0;color:var(--bubble);min-width:44px;min-height:44px}
 body.conv .c{border:0;width:fit-content;max-width:80%;border-radius:var(--r-pill);padding:.45em .8em;margin:.35em 0;margin-left:auto;background:var(--bubble);color:var(--on-accent)}
 body.conv .c.claude{margin-left:0;margin-right:auto;background:var(--claude);color:var(--fg)}
 body.conv .c small{opacity:.7}
