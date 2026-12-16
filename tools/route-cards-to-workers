@@ -882,6 +882,28 @@ def usage_high(now):
     return None
 
 
+def save_remote_status(text):
+    """#717: a remote worker's last status ({"name","time","text"}, as
+    worker-ctl status returns it) -> STATE/remote-status/NAME.json, which
+    the app reads like a local status dir. Only those 3 fields are kept.
+    Bad or missing input is ignored. Dir 0700, file replaced atomically."""
+    try:
+        j = json.loads(text)
+        name = str(j["name"])
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,20}", name):
+            return
+        rec = {"name": name, "time": float(j["time"]),
+               "text": " ".join(str(j["text"]).split())[:300]}
+        d = env("ROUTE_REMOTE_STATUS_DIR", os.path.join(STATE, "remote-status"))
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        tmp = os.path.join(d, f".{name}.tmp")
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(rec, f)
+        os.replace(tmp, os.path.join(d, name + ".json"))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+
 class HostDown(Exception):
     """ssh to a remote host failed or timed out: its state is unknown."""
 
@@ -1092,6 +1114,7 @@ class Router:
                     for line in r.stdout.splitlines():
                         j = json.loads(line)
                         out[j["user"]] = {x["card"]: x for x in j["routes"]}
+                        save_remote_status(j.get("status"))  # #717
             except (HostDown, ValueError, KeyError, TypeError) as e:
                 print(f"{host}: unreachable or bad answer ({e})")
                 out = None

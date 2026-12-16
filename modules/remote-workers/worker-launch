@@ -306,11 +306,18 @@ def status():
         st, rc = state_of(c)
         p = read_pid(c) or (None, None)
         routes.append({"card": int(c), "pid": p[0], "start": p[1], "state": st, "rc": rc})
+    # #717: record-claude-status.py writes STATE/status/NAME.json (a
+    # dir); the newest one is this worker's last activity. (Reading
+    # STATE/status as a file always failed: status was always null.)
+    text = None
+    sd = os.path.join(STATE, "status")
     try:
-        with open(os.path.join(STATE, "status"), "rb") as f:
+        js = [os.path.join(sd, n) for n in os.listdir(sd) if n.endswith(".json")]
+        js.sort(key=lambda p: os.stat(p).st_mtime)
+        with open(js[-1], "rb") as f:
             text = f.read(STATUS_CAP).decode("utf-8", "replace")
-    except OSError:
-        text = None
+    except (OSError, IndexError):
+        pass
     print(json.dumps({"user": PW.pw_name, "routes": routes, "status": text}))
     return 0
 
