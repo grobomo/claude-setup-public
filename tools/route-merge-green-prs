@@ -70,15 +70,27 @@ def state_dir():
         env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "claude-setup"))
 
 
-def public_repo():
+def board_conf(key):
+    """KEY from the board's config file (untracked board.env), or ""."""
     p = env("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
     try:
         for line in open(p, encoding="utf-8"):
-            if line.startswith("PUBLIC_REPO="):
+            if line.startswith(key + "="):
                 return line.split("=", 1)[1].strip().strip('"')
     except OSError:
         pass
     return ""
+
+
+def public_repo():
+    return board_conf("PUBLIC_REPO")
+
+
+def review_dir():
+    """Same place self-merge-pr and tools/approve-pr use (#606)."""
+    return env("REVIEW_DIR", os.path.join(
+        env("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+        "claude-setup", "auto-reviews"))
 
 
 def log(msg):
@@ -250,14 +262,19 @@ class Sweep:
 
     def alert_ok_comment(self, who, n, head):
         key = f"ok:{n}"
-        if self.seen.get(key) == head or not self.ok_is_comment(n, head):
+        if self.seen.get(key) == head:
+            return
+        if os.path.exists(os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
+            return  # already approved with tools/approve-pr (#606)
+        if not self.ok_is_comment(n, head):
             return
         log(f"{who}: manager OK is only a comment; alerting once")
         if self.dry:
             return
         arc, _ = call(self.sec, "add-local", "alert", f"PR {n}: OK is a comment",
-                      f"PR {n}: OK is a comment; hand-merge (review + --match-head-commit)."
-                      f" The router will not merge it (head {head[:7]}).")
+                      f"PR {n}: OK is a comment, which the router ignores. Run"
+                      f" tools/approve-pr {n}; the sweep then merges it"
+                      f" (head {head[:7]}).")
         if arc:
             log(f"{who}: could not queue the OK-comment alert (rc {arc})")
         else:
@@ -275,7 +292,10 @@ class Sweep:
         try:
             queued = {c["number"] for c in json.loads(out)
                       if rc == 0 and c.get("status") == "Queued"}
-            rc, out = call(self.gh, "issue", "list", "-R", self.repo, "--state", "open",
+            card_repo = board_conf("REPO")  # cards live in the board's repo
+            if not card_repo:
+                return
+            rc, out = call(self.gh, "issue", "list", "-R", card_repo, "--state", "open",
                            "-L", "300", "--json", "number,body")
             if rc:
                 return
