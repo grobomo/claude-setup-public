@@ -34,3 +34,8 @@ settings.json.bak-statusline); remove
 settings.json.bak-token-env).
 
 Tests: `tests/*.sh` (fakes only, no network; CI).
+
+Blocked session (#795): the status line stops while Claude is blocked by
+the usage limit. The wake check (continuous-work/start-claude-work.sh)
+then reads the work pane and appends `epoch,100,,` (session/5h) or
+`epoch,,100,` (weekly) when it shows "You've hit your ... limit".

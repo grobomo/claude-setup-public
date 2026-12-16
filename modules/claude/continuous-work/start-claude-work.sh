@@ -56,6 +56,56 @@ finish() {
   exit "$1"
 }
 
+# note_limit_from_pane (#795): if the work pane's last lines show Claude
+# Code's "You've hit your [weekly|session|5-hour] limit" message, append
+# "epoch,5h,weekly,reset" to the usage CSV with 100 in the named field
+# (weekly -> weekly; session, 5-hour or bare "limit" -> 5h; the scorer
+# treats both the same). Other limit messages (monthly spend, fast) do
+# not match. No tmux pane or no message: nothing happens.
+# The message stays on screen after the limit resets, so the "resets
+# <time>" part is parsed: a reset already in the past means a stale
+# message and no row; a live one fills the reset field (epoch). A
+# trailing "(Zone)" (e.g. America/Chicago) is removed and read as TZ.
+# Time only ("resets 1am") has no date: if that time has passed today,
+# it is tomorrow's, kept only when at most 5 h ahead (the session
+# window), else stale. Unparseable: row without reset.
+# CLAUDE_LIMIT_NOW overrides "now" (tests).
+note_limit_from_pane() {
+  txt=$(tm capture-pane -p -t "$S" 2>/dev/null | grep . | tail -n 12) || return 0
+  msg=$(printf '%s\n' "$txt" | grep -iE "hit your (weekly |5-hour |session )?limit" | tail -n 1) || return 0
+  [ -n "$msg" ] || return 0
+  csv=${CLAUDE_USAGE_CSV:-$STATE/usage-limits.csv}
+  now=${CLAUDE_LIMIT_NOW:-$(date +%s)}; reset=
+  rt=$(printf '%s\n' "$msg" | sed -nE 's/.*[Rr]esets +([^.]*).*/\1/p' | tr -d ',')
+  zone=$(printf '%s\n' "$rt" | sed -nE 's/.*\(([A-Za-z0-9_\/+-]+)\).*/\1/p')
+  rt=$(printf '%s\n' "$rt" | sed -E 's/ *\([^)]*\)//g; s/ +$//')
+  if [ -n "$rt" ]; then
+    # The zone is only used when it is a real one (date falls back to UTC).
+    if [ -n "$zone" ] && [ -e "/usr/share/zoneinfo/$zone" ]; then
+      tz=$zone
+    else
+      tz=${TZ:-}
+    fi
+    today=$(env ${tz:+TZ="$tz"} date -d "@$now" +%F)
+    if printf '%s\n' "$rt" | grep -qiE '^[0-9]{1,2}(:[0-9]{2})? ?[ap]m$'; then
+      reset=$(env ${tz:+TZ="$tz"} date -d "$today $rt" +%s 2>/dev/null) || reset=
+      if [ -n "$reset" ] && [ "$reset" -le "$now" ]; then
+        reset=$((reset + 86400))
+        [ $((reset - now)) -le 18000 ] || return 0
+      fi
+    else
+      reset=$(env ${tz:+TZ="$tz"} date -d "$rt" +%s 2>/dev/null) || reset=
+      [ -z "$reset" ] || [ "$reset" -gt "$now" ] || return 0
+    fi
+  fi
+  case "$msg" in
+    *[Ww]eekly*) kind=weekly; row="$now,,100,$reset" ;;
+    *) kind=5h; row="$now,100,,$reset" ;;
+  esac
+  echo "$row" >> "$csv" 2>/dev/null || return 0
+  log "limited: $kind"
+}
+
 command -v tmux >/dev/null 2>&1 || { log "ERROR tmux not installed"; exit 1; }
 command -v flock >/dev/null 2>&1 || { log "ERROR flock not installed"; exit 1; }
 
@@ -85,6 +135,10 @@ fi
 
 # Is a Claude running? Test the lock without keeping it.
 if ! flock -n "$LOCK" true; then
+  # A session blocked by the usage limit writes no statusline row, so the
+  # usage CSV has a gap (#795). The pane shows the limit message: log it.
+  # Never fails the wake check: any problem is skipped.
+  note_limit_from_pane || true
   log "ok: a Claude holds the lock; nothing to do"; finish 0
 fi
 

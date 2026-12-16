@@ -236,6 +236,16 @@ check("limits: open window ends at NOW or its reset",
       s.limit_windows([csvrow(H, 5, 100)], NOW)[0][0][1] == NOW and
       s.limit_windows([csvrow(H, 5, 100, 30 * M)], NOW)[0][0][1]
       == NOW - 30 * M)
+# #795: the wake check logs "T,100,," / "T,,100," while blocked
+wins, _ = s.limit_windows([[str(NOW - 70 * M), "", "100", ""],
+                           csvrow(5 * M, 30, 60)], NOW)
+check("limits: blocked row (weekly only) starts the window there",
+      [(k, (b - a) // 60) for a, b, k in wins] == [("weekly", 65)])
+wins, _ = s.limit_windows([[str(NOW - 70 * M), "100", "", ""]], NOW)
+check("limits: blocked row (5h only), open -> runs to NOW",
+      [(k, (b - a) // 60) for a, b, k in wins] == [("5h", 70)])
+check("limits: empty field below 100 is still skipped (#271)",
+      s.limit_windows([[str(NOW - 70 * M), "", "50", ""]], NOW) == ([], []))
 check("limits: no rows -> no windows",
       s.limit_windows([], NOW) == ([], []))
 check("outside: inside, partial, none",
