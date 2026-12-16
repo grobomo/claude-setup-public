@@ -1608,6 +1608,9 @@ class Router:
                     continue
                 if self.rcs.get(card) == 137:  # killed (OOM): not the card's fault
                     print(f"#{card} {worker}: exit 137 (killed, memory) -> Queued, retry later, no failure")
+                    if route_admission is not None and not self.dry:  # #815
+                        route_admission.log_oom_kill(env("ROUTE_HISTORY", os.path.join(
+                            env("STATE_DIR", STATE), "router-history.jsonl")), now, card, worker)
                     self.act("note", card, f"{worker} was killed (exit 137, memory);"
                                            " card back to Queued, not counted as a failure")
                     self.act("move", card, "Queued")

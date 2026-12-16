@@ -128,7 +128,9 @@ A. Research (this card).
 B. Measure: log MemAvailable and worker RSS per tick (no
    behavior change).
 C. Admission gate in route-cards-to-workers, with tests
-   (fake meminfo file) and a mutation check.
+   (fake meminfo file) and a mutation check. Before enforcing,
+   run `tools/report-admission-shadow` (#815, how-to:
+   wiki/howto/router-admission-shadow.md).
 D. earlyoom: rule 6 review, gsu plan, install, config in repo.
 E. App: show "waiting for RAM" on the board.
 

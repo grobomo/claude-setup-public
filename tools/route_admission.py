@@ -238,6 +238,19 @@ def _load(path):
         return {}
 
 
+def log_oom_kill(path, now, card, worker):
+    """#815: one "oom-kill" row (a run ended with exit 137) in the history,
+    so tools/report-admission-shadow can compare it with the gate's
+    decisions. Never raises."""
+    row = {"kind": "oom-kill", "time": now, "card": card, "worker": worker}
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="ascii") as f:
+            f.write(json.dumps(row, sort_keys=True) + "\n")
+    except OSError as e:
+        print(f"router: oom row not written: {e}")
+
+
 def shadow_tick(now, running, queued, env, root=None):
     """One shadow decision. running: [(worker, started_epoch)] of the
     running routes; queued: count of Queued worker-ok cards; env: dict

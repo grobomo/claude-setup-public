@@ -197,5 +197,13 @@ json.dump({"peaks": [1934] * 200}, open(env7["state_path"], "w"))
 fake702(); r = ra.shadow_tick(NOW + 9999, [], 3, env7, cg)
 chk("C8 old poisoned state dropped, worker peak kept", st()["peaks"] == [452], st()["peaks"])
 chk("C9 0 running, 1650 MB free: allow (old code: 1650 < 1934, hold)", r["allow"], r)
+# #815: exit-137 row for tools/report-admission-shadow
+import tempfile
+_h = os.path.join(tempfile.mkdtemp(), "sub", "h.jsonl")
+ra.log_oom_kill(_h, 123, 77, "w"); ra.log_oom_kill(_h, 124, 78, "w")
+_r = [json.loads(x) for x in open(_h)]
+chk("D1 oom-kill rows appended", [x["card"] for x in _r] == [77, 78] and _r[0]["kind"] == "oom-kill", _r)
+ra.log_oom_kill("/proc/nope/h.jsonl", 1, 1, "w")
+chk("D2 unwritable path does not raise", True)
 print(f"passed {P}, failed {F}"); sys.exit(1 if F else 0)
 PY
