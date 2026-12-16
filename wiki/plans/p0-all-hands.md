@@ -1,6 +1,6 @@
 # P0 all-hands mode (#381, from #379)
 
-Status: reviewed 2026-12-14 (fresh Plan subagent, 8 changes folded in). Ready to build.
+Status: done 2026-12-16 (steps 1-5 and P0 v2 PRs A-D built: #382-#386, #457, #467, #554-#556; howto run-a-p0.md).
 
 ## Problem
 

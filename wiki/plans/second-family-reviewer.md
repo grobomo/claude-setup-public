@@ -1,6 +1,6 @@
 # Plan: second-family plan reviewer (#259)
 
-Status: research done, build waits on a user decision. Research: [second-family-reviewer](../research/2026-12-13-second-family-reviewer.md).
+Status: waiting on user: #259 (paid second-vendor account or key, which vendor, OK to vet the CLI). Research done; tools/review-plan-second-family not built.
 
 ## Goal
 

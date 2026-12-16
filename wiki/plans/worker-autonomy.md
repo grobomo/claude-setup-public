@@ -1,6 +1,6 @@
 # Plan: worker autonomy (#275)
 
-Status: built 2026-12-13. Steps 3 (FLAG routing) shipped first; steps 1, 2, 4, 5, 6 in the next ship. Decision: [0050](../decisions/0050-workers-plan-their-own-cards.md).
+Status: done 2026-12-13. All six changes shipped (FLAG routing, no plan gate, prompt rewrite, worker-notes, decision [0050](../decisions/0050-workers-plan-their-own-cards.md)).
 
 ## Goal
 

@@ -2,7 +2,7 @@
 
 Superseded in part (2026-12-13): the "I add worker-ok at triage" gate and the Plan-only start are replaced by [l1-dispatch.md](l1-dispatch.md), decision [0048](../decisions/0048-l1-dispatches-worker-cards.md).
 
-Status: reviewed 2026-12-12 by a fresh subagent (findings folded in below); build next. The user, #239: "I think the secretary should be in charge of routing the work to both you and claude2"; claude3/4 later, then I become manager.
+Status: done 2026-12-14 (steps 1-3, 3a, 3b-0, 3b-1 built: tools/route-cards-to-workers, route-start, route-stop, route-act, route-prs, review-worker-pr). Superseded in part by l1-dispatch.md. Step 4 (post review minutes and rejects on #239 after 10 routed cards) is a report, not checked.
 
 ## Problem
 claude2 sat idle while Queued grew: it got a card only when I remembered to start it (#239). Nothing picked its next card.

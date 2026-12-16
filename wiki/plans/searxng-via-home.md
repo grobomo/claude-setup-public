@@ -1,6 +1,6 @@
 # Plan: SearXNG searches leave from home (#151)
 
-Status: draft 2026-12-11, waiting on the user's answers on #151 (which home box, slower search OK).
+Status: waiting on user: #151 answers (which home box, slower search OK; no always-on box yet). Draft 2026-12-11; nothing built.
 
 ## Goal
 A self-hosted search engine (SearXNG) on the server, whose searches reach Google/Bing from the user's home internet line instead of the server's datacenter address (datacenter addresses get blocked or CAPTCHAs more often -- community opinion, see below).

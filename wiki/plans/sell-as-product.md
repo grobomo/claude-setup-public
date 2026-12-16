@@ -1,5 +1,7 @@
 # Plan: sell the setup as a product (#235)
 
+Status: building: phase 0 done (decision 0055); phase 1 steps 1-5 not built (trademark search, one install command and README per module, Team/Enterprise/API line, fresh-VPS timed install, final PII scan). Phases 2-4 are gated. Audited 2026-12-16.
+
 Ask (user, #235): "Would like to market this todo app as a product to sell". After the research report: "plan deeper".
 
 Facts this rests on (from the #235 report, sources there):

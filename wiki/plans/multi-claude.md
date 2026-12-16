@@ -1,6 +1,6 @@
 # Plan: more than one Claude on the same projects
 
-Status: draft 2026-12-08. Card: claude-comms#68.
+Status: superseded: parked as a draft; later plans built it (more-workers.md, vps2-workers.md, decision 0088). Card #68.
 
 ## Goal (user, #68)
 "you will be responsible for getting VPS deployed and new claude

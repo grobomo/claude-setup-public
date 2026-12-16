@@ -1,5 +1,7 @@
 # Plan (future): secure bulk VPN onboarding (#169)
 
+Status: parked: future idea (#169), no build planned; needs rule 7 research and a decision record first.
+
 Now: each person makes their own key on their device (QuickStart); the admin only adds the public key. The private key never leaves the device.
 
 Future bulk mode, to keep it as safe:

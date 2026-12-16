@@ -1,6 +1,6 @@
 # Plan: setup scripts (fresh server -> working Claude)
 
-Status: draft. Date: 2026-12-06.
+Status: parked: the numbered scripts (scripts/0-bootstrap-root.sh, 1-install-prereqs.sh, 2-claude.sh) do not exist; the work went into modules/vps-builder (Ansible, decision 0029), modules/claude/install and howto/set-up-new-vps.md. Audited 2026-12-16. Was: draft. Date: 2026-12-06.
 Rebuilds this server on a fresh AlmaLinux 10 VPS, and doubles as disaster recovery
 ([decision 0006](../decisions/0006-backup-and-disaster-recovery.md)).
 Every item comes from the server change log (private wiki).

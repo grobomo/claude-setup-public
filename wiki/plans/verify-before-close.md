@@ -1,5 +1,7 @@
 # Plan: verify before close; auto-close after 48 h (#167)
 
+Status: done 2026-12-11 (#167): `board qa-close`, 48 h / 24 h defaults, the Done guard (`--user-asked`), secretary step and session facts are on main (tools/board, run-secretary.sh, tests/test_board.sh).
+
 Ask (user, #167, from #133): "I never close an issue myself; done work goes to Verify. If an issue sits in Verify for 48 hours with no reply, close it with the note 'closed due to no response after 48 hours'."
 
 Today: `board verify N` starts a 24 h watch; when due, the session facts tell Claude to check and `board move N Done` (closes the issue). Nothing stops Claude closing early (#133).

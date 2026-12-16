@@ -1,10 +1,6 @@
 # Plan: new VPN address + friendly name (#89)
 
-Status: 2026-12-09 17:30 CST steps 1-2 done (script v2, tests 23/23,
-[0035](../decisions/0035-dnsmasq-vpn-name.md)). Picked: 10.20.30.x +
-`claude.internal`. Step 3 gsu plan queued behind #8's plan.
-comms-app BIND pinned to the old address in the local env file
-until cut-over (step 4: remove the pin, restart the app).
+Status: done 2026-12-09 (#89): subnet 10.20.30.x and `claude.internal` via dnsmasq (decision 0035). Checked 2026-12-16: wg0 is 10.20.30.1/24, dnsmasq active, comms-app BIND default is 10.20.30.1. Step 4 (phone tunnel edit) is the user's and is not checked here. Related: decision [0031 WireGuard phone VPN](../decisions/0031-wireguard-phone-vpn.md).
 Card: claude-comms#89. Related: decision
 [0031 WireGuard phone VPN](../decisions/0031-wireguard-phone-vpn.md).
 

@@ -1,9 +1,6 @@
 # Plan: secretary queues the user's reactions (#105)
 
-Status: built 2026-12-09 (tools/secretary collect_reactions,
-tests/test_secretary_reactions.sh 7/7, break test caught).
-Live check waits on a real thumbs-down from the user. User asked for it on
-claude-comms#8 ("Yes enable emoji notifications").
+Status: done 2026-12-11 (#105): collect_reactions in tools/secretary, tests/test_secretary_reactions.sh; meanings recalibrated 2026-12-11. Live check waits on a real user reaction.
 
 ## Problem
 `collect` reads `issues/comments?since=T`. A reaction does not

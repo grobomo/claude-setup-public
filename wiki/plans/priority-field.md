@@ -1,6 +1,6 @@
 # Plan: priority from the issue field, default P3 (#134)
 
-Status: all steps done 2026-12-10.
+Status: done 2026-12-10 (all steps).
 
 ## Before
 - Priority = issue labels P0..P4. Unlabelled = P2

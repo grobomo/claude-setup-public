@@ -1,6 +1,6 @@
 # Plan: polite web reader (card #43 part 2)
 
-Status: built 2026-12-07 (card approved by the user earlier).
+Status: done 2026-12-07 (modules/claude/research/web).
 Why: heavy reading must run on the server (user is on a phone), and
 it must never hammer or evade a site.
 

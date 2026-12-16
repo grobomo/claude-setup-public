@@ -1,5 +1,7 @@
 # Plan: social secretary (#191)
 
+Status: building: part 1 done (modules/social-secretary/friends.py + tests); parts 2-4 left (phone page + login, daily timer, Claude summary call). Audited 2026-12-16.
+
 Ask (user, #191): an app for a family member to log talks with friends. A chat bot reviews the notes, summarizes them, and suggests topics. Reminders fire per friend (how often to talk), and ahead of birthdays and other dates. Access over the VPN in a web browser; maybe a private repo for the notes.
 
 ## Facts (checked 2026-12-11)

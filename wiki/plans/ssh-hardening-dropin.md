@@ -1,6 +1,6 @@
 # Plan: sshd hardening drop-in (decision 0016)
 
-Status: steps 1-4 done 2026-12-06 21:55 (CI green, break caught); apply waits on user.
+Status: waiting on user: apply on the server (the harden mode is built, last touched 2026-12-11; I could not confirm it was applied, /etc/ssh is unreadable to me). Audited 2026-12-16. Was: steps 1-4 done 2026-12-06 21:55 (CI green, break caught).
 Was: draft (Claude, 2026-12-06). Build in CI only; the user
 applies on the server (sudo), with a trial.
 

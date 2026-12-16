@@ -1,7 +1,10 @@
 # Plan: security-guard (#258)
 
-Status: draft 2026-12-13; fresh-subagent review done (verdict
-"phase 1 with changes"; all 12 points folded in below).
+Status: building: phase 1 and the heartbeat built (#258, check-security-drift.py,
+15-min timer, health check); phase 2 built for the receptionist chat log only;
+1b only partly (firewall); phase 3 (root scan, needs a user yes), phase 4 (2FA,
+#249) and the comment feeds are not built. Audited 2026-12-16. Plan reviewed
+2026-12-13 by a fresh subagent (12 points folded in below).
 
 ## Goal (user1, #258)
 A service that reviews chats, comments and activity logs, finds

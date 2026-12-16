@@ -1,6 +1,6 @@
 # Plan: worker idle alarm (#275)
 
-Status: phase 1 built 2026-12-13: `tools/worker-alarm` (check, show, ack) and the router heartbeat; data sources changed by [decision 0051](../decisions/0051-alarm-reads-router-heartbeat.md). Since built: the office watchdog ([plan](office-watchdog.md), #481) runs `worker-alarm show` every 5 min, and continuous-work wires it into the Stop hook, the idle wake and session facts. The todo app row was added 2026-12-14 (#504): "Alarm: OK" or the alarm lines, first in the status area. All four places in "Where it shows" are built.
+Status: done 2026-12-15 (#275, #504). `tools/worker-alarm`, router heartbeat, watchdog, Stop hook, session facts and the todo app row are built; decision [0051](../decisions/0051-alarm-reads-router-heartbeat.md). Later phases (auto-merge of green PRs) moved to workers-do-all-work.md.
 
 Goal: no worker sits idle or stuck unnoticed. On 2026-12-13
 claude2 was idle 07:00-08:36 and nothing told the manager.

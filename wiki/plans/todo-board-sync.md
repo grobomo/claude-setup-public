@@ -1,10 +1,6 @@
 # Plan: todo board sync (GitHub Projects or Trello)
 
-Status: option B chosen (decision 0017, 23:14). Board created 23:25:
-private Project #1 "claude-setup board", Status = Inbox | Now | Next |
-Waiting on user | Done, card "Doing now" (issue #1). Open: question 3
-(import scope), then hooks (start hook reads Inbox/Now; Stop hook
-updates the "Doing now" title).
+Status: done 2026-12-16 (option B: tools/board, board hooks, wake-idle-claude.sh and later the comms app are built; the Trello option A was not used). Audited 2026-12-16. Was: option B chosen (decision 0017).
 
 ## Goal (user, 2026-12-06)
 "easily monitor your current todo list" from the phone, like Trello.

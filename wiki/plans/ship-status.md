@@ -1,5 +1,7 @@
 # Plan: ship shows its progress and counts attempts (#188)
 
+Status: done 2026-12-11 (steps 1-3 built in 5d00346a). tools/ship was retired 2026-12-14 (decision 0056); step 4 (local phone-browser tests) was never built and is dropped with it. Audited 2026-12-16.
+
 Ask (user, #188): during long ships the status kept showing the old task, so Claude looked stuck. Approved: (1) ship sets the status while it runs, (2) run the phone-browser tests locally first. For (3), the user wants the attempt count in the status, like "#25: shipping CI, 3rd attempt after browser error for x", and repeated failures should trigger a self-review on their own.
 
 ## Design

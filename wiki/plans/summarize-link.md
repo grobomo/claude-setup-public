@@ -1,6 +1,6 @@
 # Plan: summarize a link with the receptionist (#220)
 
-Status: built 2026-12-13 (option B; see "As built"). Draft 2026-12-12. The user: when I long-press a URL, offer to have the receptionist summarize its content.
+Status: done 2026-12-14 (option B; see "As built"; summarize-url-quarantined and /api/lookup built). Optional long-press not built (needs a phone test). Audited 2026-12-16. Draft 2026-12-12. The user: when I long-press a URL, offer to have the receptionist summarize its content.
 
 ## Facts (checked 2026-12-12)
 - iOS Safari does not fire `contextmenu` on long-press (WebKit bug 213953). A page can only fake it with a touch timer.

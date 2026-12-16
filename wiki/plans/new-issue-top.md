@@ -1,5 +1,7 @@
 # Plan: new issues at the top of Queued (#149)
 
+Status: done 2026-12-11 (#149, `new` flag; sort changed by #244).
+
 Update 2026-12-12 (#244): the user asked for priority first. Queued now sorts by priority, then new first within the same priority; the "new" marker stays.
 
 Problem: Queued sorts by priority. A new

@@ -1,7 +1,6 @@
 # Plan: QA watch before Done (#83)
 
-Status: built 2026-12-09 CST (test_board 50/50, test_work_hooks
-72/72, break-tested; Verify option added, card statuses kept).
+Status: done 2026-12-11 (built 2026-12-09, tests passed; watch now 48 h, #167).
 Card: claude-comms#83.
 
 ## Ask (user, #83)

@@ -1,6 +1,6 @@
 # Plan: private wiki pages (#69 part 2, option c)
 
-Status: steps 1-5 done 2026-12-08 20:00 CST (Claude); history rewrite asked on #69. User chose b+c on #69: "make the
+Status: done 2026-12-08 (steps 1-5, decision 0032). Open, waiting on user: whether to rewrite public history (#69; not planned). User chose b+c on #69: "make the
 gaps private and I'll access the private wiki over wireguard or ssh
 tunnel. There are no IPs leaked now but one day there might be".
 

@@ -1,5 +1,7 @@
 # Plan: receptionist web lookup, quarantined (#117, #220)
 
+Status: building: steps 2, 3 (chat web turn) and 5 left; steps 1 and 4 built. Built: fetch-url-safely (#117 step 1, 2026-12-12) and tap-to-summarize via /api/lookup (#220, decision 0049, 2026-12-13: cap, lock, log). Not built: a web turn when a URL is typed in the chat (no-resume, no-tools, ROUTE skipped), the receptionist prompt and limits-page text.
+
 User choice (#117, 2026-12-12): option a, "quarantined web
 access". Same pattern as Reddit research (decision 0033).
 Reviewed by a fresh subagent (2026-12-12); its MUST items are

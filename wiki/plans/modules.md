@@ -1,6 +1,6 @@
 # Plan: module layout
 
-Status: layout agreed by user 2026-12-06; details below still open.
+Status: building: restic (backup) and firewall module left; layout agreed 2026-12-06. Built: system, hardening/ssh, claude/lock, research, config-snapshot (modules/ dirs).
 
 ## Goal
 
