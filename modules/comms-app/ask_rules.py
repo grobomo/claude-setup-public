@@ -128,12 +128,14 @@ USER_COMMANDS = ("gsu",)
 SHELL_INFO = ("sh", "bash", "shell", "console", "zsh")
 # "type": RHEL has /usr/bin/type, Ubuntu not (#785)
 BUILTINS = ("cd", "export", "source", "sudo", ".", "type")
+# "rn": the phone's ssh alias (iSH), never on PATH here (#800)
+ALIASES = ("rn",)
 
 
 def _is_command(word):
-    """True when word runs as a command: a builtin or on PATH."""
+    """True when word runs as a command: a builtin, alias or on PATH."""
     import shutil
-    return word in BUILTINS or bool(re.fullmatch(r"[\w./~-]+", word)
+    return word in BUILTINS + ALIASES or bool(re.fullmatch(r"[\w./~-]+", word)
                                     and shutil.which(word))
 TEST_STEPS_RX = re.compile(r"(\[[^\]]*\]\s*)?how to test", re.I)
 
