@@ -81,7 +81,7 @@ check "19 settings.json symlink to a victim: victim and link untouched" '[ $rc -
 nh; mkdir "$H/.claude"; echo '{}' > "$H/.claude/settings.json"; echo precious > "$V"; ln -s "$V" "$H/.claude/settings.json.tmp"
 HOME=$H run
 check "20 planted settings.json.tmp symlink: victim untouched, settings written" '[ $rc -eq 0 ] && [ "$(cat "$V")" = precious ] && [ "$(stat -c %u:%a "$V")" = "$v0" ] && grep -q "\"DISABLE_AUTOUPDATER\": \"1\"" "$H/.claude/settings.json"'
-rm -rf "$T/home"; mkdir -p "$T/home/.local/bin"; : > "$T/home/.local/bin/claude"; SUDO_USER=$(id -un) run
+rm -rf "${T:?}/home"; mkdir -p "$T/home/.local/bin"; : > "$T/home/.local/bin/claude"; SUDO_USER=$(id -un) run
 check "21 under sudo the user step runs via runuser as that user, no chown" '[ $rc -eq 0 ] && grep -q "^runuser -u $(id -un) -- sh .*retire.sh" "$LOG" && ! grep -Eq "^[[:space:]]*chown " "$S" && [ -e "$T/home/.local/bin/claude-native" ]'
 echo "---"; echo "passed $pass, failed $fail"
 [ $fail -eq 0 ]
