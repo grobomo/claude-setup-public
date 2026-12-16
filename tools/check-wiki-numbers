@@ -6,7 +6,9 @@ R=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 bad=0
 for d in rca decisions; do
   [ -d "$R/wiki/$d" ] || continue
+  # shellcheck disable=SC2010  # NNNN-name.md files: no odd names
   for n in $(ls "$R/wiki/$d" | grep -E '^[0-9]{4}-' | cut -c1-4 | sort | uniq -d); do
+    # shellcheck disable=SC2010
     echo "FAIL wiki/$d: number $n used twice: $(cd "$R/wiki/$d" && ls | grep "^$n-" | tr '\n' ' ')"
     echo "     Rename one (tools/next-wiki-number wiki/$d) and fix its links."
     bad=1
