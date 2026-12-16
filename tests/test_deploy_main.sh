@@ -84,6 +84,11 @@ echo x >"$W/dev/modules/vps-builder/tests/t.sh"
 echo x >"$W/dev/modules/vps-builder/site.yml"
 push mixed; run
 chk "hardening + vps-builder/site.yml: card, no test files" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/hardening/x.sh" $W/log && grep -q -- "- modules/vps-builder/site.yml" $W/log && ! grep -q -- "tests/t.sh" $W/log'
+# #728: docs in a root module make no card
+mk; mkdir -p "$W/dev/modules/claude/sudo-window"
+echo x >"$W/dev/modules/claude/sudo-window/README.md"
+push docs; run
+chk "README.md in a root module: no card" '! grep -q "^CARD" $W/log'
 # #541: gsu watcher files make no card; install.sh still does
 mk; mkdir -p "$W/dev/modules/claude/sudo-window"
 echo x >"$W/dev/modules/claude/sudo-window/install-watch-gsu-runs.sh"
