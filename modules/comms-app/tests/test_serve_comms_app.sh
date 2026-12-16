@@ -1773,5 +1773,8 @@ check "DH1 drag hint clears, drag only from handle (#615, tests/test_drag_hint.p
 out=$(python3 -I "$(dirname "$0")/test_sticky_ubar.py" 2>&1)
 check "SU1 icon row sticky, alarm on Stop all row (#641, tests/test_sticky_ubar.py)" '[ "${out##*failed }" = 0 ]'
 
+out=$(python3 -I "$(dirname "$0")/test_css_lint.py" 2>&1)
+check "CL1 CSS lint: no missing \";\" or colon (#731, tests/test_css_lint.py)" '[ "${out##*failed }" = 0 ]'
+
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
