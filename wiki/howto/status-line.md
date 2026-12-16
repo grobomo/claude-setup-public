@@ -155,3 +155,10 @@ Then open the todo app: the line shows.
 Tests: `modules/claude/continuous-work/`
 `tests/test_record_claude_status.sh` and
 comms-app tests CS1-CS5.
+
+## An idle worker shows idle, not its last step (#854)
+
+When the router heartbeat (fresh, 10 min) says a worker is free (no-cards,
+host-busy, cap, stopped, stop-all, host-down) and no route of it is running, the
+app shows "idle since HH:MM (reason)" and drops the old task line, even if
+the worker's last step is under 15 minutes old. The manager is never forced idle.

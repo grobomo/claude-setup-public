@@ -2204,12 +2204,15 @@ def status_blocks():
     sb = standby_names(now)
     routes = heartbeat_routes(now)  # #650
     why = idle_reasons(now)  # #812
+    free = free_workers(now)  # #854
     gone = [w for w in known_workers() if w not in step]  # #614
     for name in order:
         t, text = step[name]
         at = time.strftime("%H:%M", time.localtime(t))  # #313: last activity
         idle = now - t > 900
         tk = "" if idle else task.get(name, (0, ""))[1]
+        if name != mgr and name in free:  # #854: its run ended: the task line is old
+            idle, tk = True, ""
         m = re.match(r"#(\d+)\b", tk)
         if m:  # #441: card not in Now -> show its column
             if cols is None:
@@ -2226,7 +2229,7 @@ def status_blocks():
                         if r.get("worker") == name and r.get("state") == "review")
             out.append({"name": name, "task": "", "step": "", "idle": at, "at": at,
                         "standby": name in sb, "waits": rv[0] if rv else 0,
-                        "why": why.get(name, ""),
+                        "why": why.get(name) or free.get(name, ""),
                         "wake": wake_text(name, now)})  # #826
         else:
             out.append({"name": name, "task": tk,
@@ -2267,6 +2270,28 @@ def standby_names(now):
 
 HIST_TAIL = 65536  # #812: bytes read from the end of router-history.jsonl
 IDLE_WHY = {"no-cards": "no cards queued", "host-busy": "waiting for RAM"}
+FREE_WHY = dict(IDLE_WHY, cap="PRs wait for review", stopped="paused",
+                **{"stop-all": "paused", "host-down": "host unreachable"})  # #854
+
+
+def free_workers(now):
+    """#854: {worker: reason} for workers the fresh (10 min) router
+    heartbeat calls free: verdict no-cards, host-busy, cap, stopped,
+    stop-all or host-down, and no running route row. Their last task
+    line is from a run that ended (the app showed "Running tests" on a
+    worker with the alarm "NO CARDS", #846), so the row must say idle.
+    Any error or stale heartbeat -> {}."""
+    try:
+        with open(os.path.join(STATE, "router-heartbeat.json"), encoding="utf-8") as f:
+            hb = json.load(f)
+        if now - float(hb["time"]) > 600:
+            return {}
+        run = {str(r.get("worker")) for r in hb.get("routes") or []
+               if isinstance(r, dict) and r.get("state") == "running"}
+        return {str(w): FREE_WHY[v["state"]] for w, v in hb["workers"].items()
+                if isinstance(v, dict) and v.get("state") in FREE_WHY and str(w) not in run}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
 
 
 def idle_reasons(now=None):
