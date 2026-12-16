@@ -198,6 +198,16 @@ reset; review changes; okj "Manager: OK"; go
 t "plain blocking review: no alert" '! grep -q "OK is a comment" "$T/say.log"'
 reset; rm -f "$T/rv/"*; echo "too big" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.refused"; okj "Manager: OK"; go
 t "auto-review refused: alert" '[ "$(grep -c "OK is a comment" "$T/say.log")" = 1 ]'
+reset; okj "thanks"; rm -f "$T/rv/"*; echo "empty or too long fix" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.refused"; go
+t "#633 refused, no OK comment: one refused alert" '[ "$(grep -c "auto-review refused" "$T/say.log")" = 1 ] && grep -q "run tools/approve-pr 12" "$T/say.log" && ! merged'
+go; t "#633 refused, same head: still one alert" '[ "$(grep -c "auto-review refused" "$T/say.log")" = 1 ]'
+HD=$H2; pr; echo x >"$T/rv/pr-12-${HD:0:12}-e3b0c442.refused"; go; t "#633 refused, new head: alerts again" '[ "$(grep -c "auto-review refused" "$T/say.log")" = 2 ]'
+reset; echo x >"$T/rv/pr-12-${HD:0:12}-e3b0c442.refused"; rm -f "$T/rv/"*.md; echo "manager-ok #12 $HD" >"$T/rv/pr-12-${HD:0:12}.ok"; go
+t "#633 refused + approve-pr file: merged, no alert" 'merged && ! grep -q "auto-review refused" "$T/say.log"'
+reset; rm -f "$T/rv/"*; echo x >"$T/rv/pr-12-${HD:0:12}-e3b0c442.refused"; okj "Manager: OK"; go
+t "#633 refused + OK comment: only the OK alert" '[ "$(grep -c "OK is a comment" "$T/say.log")" = 1 ] && ! grep -q "auto-review refused" "$T/say.log"'
+reset; rm -f "$T/rv/"*; echo x >"$T/rv/pr-12-${HD:0:12}-e3b0c442.refused"; go --dry-run
+t "#633 dry run: no refused alert" '! grep -q "auto-review refused" "$T/say.log" 2>/dev/null'
 reset; rm -f "$T/rv/"*; okj "Manager: OK"; go
 t "no review, not refused: no alert" '! grep -q "OK is a comment" "$T/say.log"'
 reset; review needs-main-review; okj "Manager: OK"; go --dry-run

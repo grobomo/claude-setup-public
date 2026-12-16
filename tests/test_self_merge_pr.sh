@@ -249,6 +249,14 @@ t "#606 .ok does not lift changes" '[ $rc = 1 ] && ! merged'
 nmr; okf; echo '[[{"filename":"tools/review-worker-pr"}]]' >"$T/files.json"; go --owner claude7 --saved-review 12
 t "#606 .ok does not lift protected" '[ $rc = 1 ] && ! merged && grep -q "protected path" <<<"$out"'
 rm -f "$RD"/*
+# #633: a refused auto-review + the .ok file passes; refused alone, or .ok alone with no review, does not
+reset; w2; rm -f "$RD"/*; echo "empty or too long fix" >"$RD/pr-12-${H:0:12}-e3b0c442.refused"; okf; go --owner claude7 --saved-review 12
+t "#633 refused + .ok: merged" '[ $rc = 0 ] && merged'
+reset; w2; rm -f "$RD"/*; echo "empty or too long fix" >"$RD/pr-12-${H:0:12}-e3b0c442.refused"; go --owner claude7 --saved-review 12
+t "#633 refused, no .ok: exit 2, says refused" '[ $rc = 2 ] && ! merged && grep -q "auto-review refused: empty" <<<"$out"'
+reset; w2; rm -f "$RD"/*; okf; go --owner claude7 --saved-review 12
+t "#633 .ok but no review and not refused: exit 2" '[ $rc = 2 ] && ! merged'
+rm -f "$RD"/*
 
 # #606: tools/approve-pr writes that file (0600), then a trail comment
 cp "$D/tools/approve-pr" "$T/tools/"

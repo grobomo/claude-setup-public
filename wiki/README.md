@@ -79,6 +79,7 @@ How the setup works today, in five points:
 - [RCA 0024: status blocks vanish or float away from Now cards](rca/0024-status-blocks-vanish.md)
 - [RCA 0025: user screenshots were never opened by anyone](rca/0025-screenshots-never-read.md)
 - [RCA 0026: daily reflection refused (bare code fence)](rca/0026-reflection-refused-bare-fence.md)
+- [RCA 0027: refused auto-review left a PR stuck](rca/0027-refused-review-stuck-pr.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - Server change log (private wiki: server-changelog.md) -- every change to the reference server, and whether the script covers it
