@@ -18,7 +18,11 @@ usage: worker-launch start CARD     (prompt on stdin)
 start: takes the per-worker lock (flock on routes/.lock, held by the
 run leader for the whole run, so one run per worker; a second start
 exits 3 "busy"), forks a session leader (setsid) that runs
-  bash -lc 'cd ~/claude-setup-public && exec timeout -k 10 3600 claude -p --output-format json'
+  bash -lc 'cd ~/claude-setup-public && exec choom -n 600 -- timeout -k 10 3600 claude -p --output-format json'
+(#814: choom = util-linux, oom_score_adj 600 so the kernel kills a worker
+before the manager; ROUTE_OOM_ADJ=0 or empty = off, bad value = off plus
+a line in CARD.err, no choom = start without it plus a line in CARD.err.
+The sudo rule keeps no environment, so the default 600 applies.)
 with the prompt on stdin, and prints "PID STARTTIME" (/proc stat
 field 22). The leader ignores SIGTERM so it can still write CARD.rc
 after a stop; SIGKILL leaves no rc (result says "killed").
@@ -45,8 +49,35 @@ OUT_CAP = 256 * 1024
 ERR_LINES = 50
 STATUS_CAP = 16 * 1024
 STOP_WAIT = 10
-RUN = ("cd ~/claude-setup-public && exec timeout -k 10 3600"
-       " claude -p --output-format json")
+RUN = "timeout -k 10 3600 claude -p --output-format json"
+HEAD = "cd ~/claude-setup-public && "
+
+
+def oom_adj():
+    """#814 (as route-start, #811): ROUTE_OOM_ADJ (default 600) = the
+    oom_score_adj claude starts with, so the kernel kills a worker
+    before the manager (a process may raise its own value; lowering
+    needs CAP_SYS_RESOURCE: man 5 proc_pid_oom_score_adj). "" or 0 =
+    off. Returns (adj, note): adj is "" (off) or a digit string 1..1000;
+    note is a line for CARD.err ("" if none). Anything else is off."""
+    v = os.environ.get("ROUTE_OOM_ADJ", "600").strip()
+    if v in ("", "0"):
+        return "", ""
+    if v.isdigit() and 0 < int(v) <= 1000:
+        return str(int(v)), ""
+    return "", f"worker-launch: ROUTE_OOM_ADJ={v!r} is not 0..1000: no choom wrap\n"
+
+
+def run_script(adj):
+    """The bash -lc script that starts claude. With adj it runs through
+    `choom -n ADJ --` (util-linux). No choom on PATH: start as before
+    and write one line to stderr (CARD.err); no failure."""
+    if not adj:
+        return f"{HEAD}exec {RUN}"
+    return (f"{HEAD}if command -v choom >/dev/null 2>&1; "
+            f"then exec choom -n {adj} -- {RUN}; "
+            f"else echo 'worker-launch: choom missing, no OOM adjust' >&2; "
+            f"exec {RUN}; fi")
 
 
 def die(msg, rc=2):
@@ -196,10 +227,14 @@ def start(card):
         env = {"HOME": PW.pw_dir, "USER": PW.pw_name, "LOGNAME": PW.pw_name,
                "SHELL": "/bin/bash", "PATH": "/usr/local/bin:/usr/bin:/bin",
                "LANG": "C.UTF-8"}
+        adj, note = oom_adj()
         try:
             with open(path(card, "prompt"), "rb") as i, \
                     open(path(card, "out"), "wb") as o, open(path(card, "err"), "wb") as e:
-                p = subprocess.Popen(["/bin/bash", "-lc", RUN], stdin=i, stdout=o, stderr=e,
+                if note:
+                    e.write(note.encode())
+                    e.flush()
+                p = subprocess.Popen(["/bin/bash", "-lc", run_script(adj)], stdin=i, stdout=o, stderr=e,
                                      cwd=PW.pw_dir, env=env, close_fds=True,
                                      preexec_fn=dfl_signals)
             rc = p.wait()

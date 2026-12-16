@@ -66,7 +66,7 @@ ROUTE_OOM_ADJ (#811: oom_score_adj of the worker's claude, default 600,
 0 or empty = off; started via `choom -n N --`, util-linux; no choom: one
 line in CARD.err, starts as before). Check on a live worker:
 cat /proc/PID/oom_score_adj (the claude PID, from pgrep -u claudeN claude).
-Remote workers (worker-launch, root-installed) are not wrapped yet.
+Remote workers: modules/remote-workers/worker-launch has the same rule (#814).
 """
 import json
 import os

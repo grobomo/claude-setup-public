@@ -120,8 +120,8 @@ starts a worker's claude with `choom -n 600 --` (util-linux). Env
 ROUTE_OOM_ADJ sets the value; 0 or empty turns it off. No choom: one
 line in the run's .err, start as before. Check: `cat
 /proc/PID/oom_score_adj` on a worker claude (600; manager stays 200).
-Not done: remote workers (modules/remote-workers/worker-launch is
-root-installed; wrap its RUN the same way in a follow-up card).
+Remote workers (#814): worker-launch wraps its RUN the same way; it is
+root-installed, so a deploy-fleet request (card 814) reinstalls it.
 
 ## Phases
 A. Research (this card).
