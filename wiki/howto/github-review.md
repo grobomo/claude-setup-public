@@ -23,3 +23,8 @@ secretary item. Plan: [plans/secretary-multi-repo-and-review.md](../plans/secret
    repeats 3+ times). Plan:
    [ask-answer-analytics](../plans/ask-answer-analytics.md).
 8. `tools/secretary done ID` (no text: local item, nothing is posted).
+   Closing the item closes the card: the open card titled exactly
+   "Deep GitHub review" (step 0 of the item opens it with
+   `tools/doing`) is closed with "Review run done (item ID)" and
+   moves to Done by itself (#759, #592). No card: nothing happens;
+   a gh error only warns.
