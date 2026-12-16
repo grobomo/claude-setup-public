@@ -10,15 +10,17 @@ R=${R:-"$D/tools/route-stop"}
 T=$(mktemp -d)
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $OUT"; F=$((F+1)); fi; }
-cleanup() { for p in $ALL; do kill -KILL "$p" 2>/dev/null; done; rm -rf "$T"; }
+cleanup() { for p in $ALL; do pkill -KILL -P "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null; done; rm -rf "$T"; }
 ALL=""
 trap cleanup EXIT
 mkdir -p "$T/proc" "$T/x"
 # the mock as-worker really runs the kill (the real one does it as the worker)
 printf '#!/bin/bash\necho "$*" >>%s/aw.log\nshift 2\n"$@"\n' "$T" >"$T/aw"; chmod +x "$T/aw"
 printf '#!/bin/bash\nsleep 301 & wait\n' >"$T/x/as-worker"; chmod +x "$T/x/as-worker"
-cp /bin/sleep "$T/x/systemd"
-export AS_WORKER=$T/aw ROUTE_STOP_WAIT=1 ROUTE_PROC=$T/proc ROUTE_REAP_UID=$(id -u) ROUTE_REAP_AGE=0
+# a script, not a copy of sleep: on newer coreutils sleep is a multicall binary that picks the tool by its own name; a script's comm is its file name
+printf '#!/bin/bash\nsleep 304 & wait\n' >"$T/x/systemd"; chmod +x "$T/x/systemd"
+MYUID=$(id -u)
+export AS_WORKER=$T/aw ROUTE_STOP_WAIT=1 ROUTE_PROC=$T/proc ROUTE_REAP_UID=$MYUID ROUTE_REAP_AGE=0
 track() { for p in "$@"; do ALL="$ALL $p"; ln -sfn "/proc/$p" "$T/proc/$p"; done; }
 alive_() { [ -d "/proc/$1" ] && [ "$(awk '{sub(/^[^)]*\) /,""); print $1}' /proc/$1/stat)" != Z ]; }
 # spawn CMD in its own session (what Claude Code's Bash tool does), its
@@ -46,10 +48,10 @@ chk "T3 other live route and its child kept, stray killed" '[ "$OUT" = "reaped 1
 kill "$K" "$L" 2>/dev/null
 
 # T4: allow-list (comm prefix) kept
-"$T/x/systemd" 304 & A=$!; track "$A"; sleep 0.2
+"$T/x/systemd" & A=$!; track "$A"; sleep 0.5
 OUT=$("$R" --reap claude2 809 1 2>&1)
 chk "T4 allow-listed comm (systemd) kept" '[ "$OUT" = "reaped 0" ] && alive_ $A'
-kill "$A" 2>/dev/null
+pkill -KILL -P "$A" 2>/dev/null; kill "$A" 2>/dev/null
 
 # T5: another user's processes are never touched
 C=$(orphan "sleep 305"); track "$C"
@@ -63,5 +65,5 @@ OUT=$("$R" --reap-orphans claude2 809 2>&1); sleep 0.3
 chk "T6 old orphan killed; child of a live parent kept" '[ "$OUT" = "reaped 1" ] && ! alive_ $C && alive_ $Q'
 kill "$Q" 2>/dev/null
 OUT=$("$R" --reap claude9x 809 5 2>&1); rc=$?
-chk "T7 bad worker refused" '[ $rc -ne 0 ]'
+chk "T7 bad worker refused" "[ $rc -ne 0 ]"
 echo "pass=$P fail=$F"; [ "$F" = 0 ]
