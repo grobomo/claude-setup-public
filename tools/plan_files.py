@@ -4,18 +4,23 @@ The router holds a Queued card whose plan names a file that a card in
 Now also names (two workers in one file means merge conflicts). Pure
 functions, no I/O. No path found means "no overlap info": never a hold.
 """
+import fnmatch
 import re
 
 # dir/name.ext or dir/sub/name.ext: at least one slash, a dotted last part.
 # Bare names (README.md) are skipped: too many false overlaps.
 _RX = re.compile(r"(?<![\w./@:-])((?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)+[A-Za-z0-9_][A-Za-z0-9_.-]*)")
 _TOP = ("tools", "tests", "wiki", "modules", "docs", ".github", "bin", "lib")
+# Shared append-only index files: git merges them or the conflict is a
+# one-line rebase, so a shared one is never a reason to hold a card.
+SHARED_INDEX = ("wiki/README.md", "wiki/lessons/README.md",
+                "wiki/inventory/*.md", "tools/local-tests.d/*.conf")
 _EXT = re.compile(r"\.[A-Za-z0-9]{1,6}$")
 
 
 def plan_files(text):
     """Sorted set of repo paths in text. A path is kept when it starts
-    with a known top directory, or has a file extension (tools/x is a
+    with a known top directory (SHARED_INDEX paths are dropped), or has a file extension (tools/x is a
     script without one, so tools/ paths need no extension)."""
     out = set()
     for m in _RX.finditer(text or ""):
@@ -28,7 +33,8 @@ def plan_files(text):
         # tools/ and tests/ hold extensionless scripts; elsewhere a
         # path without an extension is a directory, not a file.
         if top in _TOP and (top in ("tools", "tests") or _EXT.search(p)):
-            out.add(p)
+            if not any(fnmatch.fnmatchcase(p, g) for g in SHARED_INDEX):
+                out.add(p)
     return sorted(out)
 
 

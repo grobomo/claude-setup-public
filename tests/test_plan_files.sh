@@ -23,5 +23,10 @@ chk("F4 parent path ignored", p.plan_files("../tools/z"), [])
 chk("F5 empty", p.plan_files(""), [])
 chk("F6 overlap", p.overlap(["tools/a", "tools/b"], ["tools/b"]), ["tools/b"])
 chk("F7 no overlap", p.overlap(["tools/a"], ["tools/b"]), [])
+chk("F8 shared index not an overlap",
+    p.overlap(p.plan_files("Add row to wiki/README.md, tools/a"),
+              p.plan_files("Add row to wiki/README.md, tools/b")), [])
+chk("F9 index globs dropped", p.plan_files("wiki/inventory/projects.md tools/local-tests.d/x.conf wiki/lessons/README.md wiki/plans/a.md"),
+    ["wiki/plans/a.md"])
 sys.exit(1 if bad else 0)
 PY
