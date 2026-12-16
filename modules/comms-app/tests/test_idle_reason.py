@@ -42,6 +42,16 @@ check("host-busy", r.get("claude3") == "waiting for RAM")
 check("busy: no reason", "claude4" not in r)
 put(row(900, a="busy"), row(60, claude2="no-cards"))
 check("only the LAST row counts", app.idle_reasons(now) == {"claude2": "no cards queued"})
+other = [json.dumps({"time": int(now - 5), "kind": "memory-pressure", "psi": 1}),
+         json.dumps({"time": int(now - 2), "kind": "admission-shadow", "queued": 0})]
+put(row(60, claude2="no-cards"), *other)
+check("other row kinds after the workers row are skipped",
+      app.idle_reasons(now) == {"claude2": "no cards queued"})
+put(row(1200, claude2="no-cards"), *other)
+check("quiet check uses the workers row time, not other kinds",
+      app.idle_reasons(now).get("claude2", "").startswith("router quiet since "))
+put(*other)
+check("only other row kinds -> {}", app.idle_reasons(now) == {})
 put(row(1200, claude2="no-cards"))
 q = app.idle_reasons(now).get("claude2", "")
 check("stale row -> router quiet since HH:MM", q.startswith("router quiet since ") and len(q) == 24)

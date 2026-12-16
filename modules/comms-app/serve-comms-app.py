@@ -2196,8 +2196,9 @@ IDLE_WHY = {"no-cards": "no cards queued", "host-busy": "waiting for RAM"}
 
 
 def idle_reasons(now=None):
-    """#812: {worker: reason} for idle workers from the LAST row of
-    router-history.jsonl (tail read only). no-cards -> "no cards
+    """#812: {worker: reason} for idle workers from the LAST row with a
+    "workers" dict in router-history.jsonl (tail read only; rows of
+    other kinds are skipped, and their time is not used). no-cards -> "no cards
     queued", host-busy -> "waiting for RAM", other states -> none.
     A row older than 10 min (router stopped): every worker gets
     "router quiet since HH:MM". Missing or bad file -> {}."""
@@ -2212,7 +2213,8 @@ def idle_reasons(now=None):
                 row = json.loads(ln)
             except ValueError:
                 continue
-            if isinstance(row, dict):
+            # other row kinds (admission-shadow, memory-pressure) have no "workers"
+            if isinstance(row, dict) and isinstance(row.get("workers"), dict):
                 break
             row = None
         if not row:
