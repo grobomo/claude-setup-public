@@ -2,6 +2,7 @@
 """route-stop: stop a worker started by route-start (#239 step 3).
 
 usage: route-stop WORKER CARD PID STARTTIME
+       route-stop --reap WORKER CARD PID
 CARD is a number, or split-N for a P0 split run (#556).
 
 PID is the setsid leader that route-start printed (tools/as-worker,
@@ -15,6 +16,16 @@ when WORKER is claude2).
 Stop: SIGTERM to the group, sent as WORKER (tools/as-worker: only
 the worker can signal its own processes) and as me (the leader);
 then SIGKILL the same way if the group is still there after 10 s.
+--reap (#809): the route has ended (timeout, crash or normal exit), so
+the leader PID is gone, but processes it started can outlive it
+(a timed-out run's run-local-tests and shellcheck held swap full).
+They keep the leader's session id, and the kernel never reuses a pid
+that is still a session id, so every live non-zombie process with
+sid == PID belongs to that route. TERM them (as WORKER and as me),
+KILL after the wait, print "reaped N" (N found; 0 = nothing left).
+`timeout` gives claude its own process group, so the group kill above
+cannot see these; the session can.
+
 Env: AS_WORKER, ROUTE_PROC (/proc), ROUTE_STOP_WAIT (10).
 """
 import os
@@ -85,7 +96,60 @@ def signal_group(worker, card, pgid, sig):
         pass
 
 
+def session_members(sid):
+    """pids of live, non-zombie processes whose session id is sid."""
+    out = []
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return out
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            with open(os.path.join(PROC, n, "stat")) as f:
+                s = f.read()
+            rest = s[s.rindex(")") + 2:].split()
+            if rest[0] != "Z" and int(rest[3]) == sid:
+                out.append(int(n))
+        except (OSError, ValueError, IndexError):
+            continue
+    return out
+
+
+def signal_pids(worker, card, pids, sig):
+    aw = os.environ.get("AS_WORKER") or os.path.join(HERE, "as-worker")
+    subprocess.run([aw, worker, f"route-reap-{card}", "kill", f"-{sig.name[3:]}", "--",
+                    *map(str, pids)], capture_output=True, timeout=30)
+    for p in pids:
+        try:
+            os.kill(p, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def reap(worker, card, pid):
+    """Kill what is left of a finished route's session; return the count."""
+    if route_of(cmdline(pid)):
+        print("route-stop: leader still running: use plain stop", file=sys.stderr)
+        return 2
+    left = session_members(pid)
+    if left:
+        signal_pids(worker, card, left, signal.SIGTERM)
+        end = time.time() + float(os.environ.get("ROUTE_STOP_WAIT") or 10)
+        while time.time() < end and session_members(pid):
+            time.sleep(0.5)
+        rest = session_members(pid)
+        if rest:
+            signal_pids(worker, card, rest, signal.SIGKILL)
+    print(f"reaped {len(left)}")
+    return 0
+
+
 def main(a):
+    if len(a) == 4 and a[0] == "--reap" and re.fullmatch(r"claude[2-9]", a[1]) \
+            and re.fullmatch(r"(split-)?[0-9]+", a[2]) and a[3].isdigit():
+        return reap(a[1], a[2], int(a[3]))
     if len(a) != 4 or not re.fullmatch(r"claude[2-9]", a[0]) or not re.fullmatch(r"(split-)?[0-9]+", a[1]) \
             or not all(x.isdigit() for x in a[2:]):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
