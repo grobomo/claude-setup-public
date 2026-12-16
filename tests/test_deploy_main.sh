@@ -169,6 +169,15 @@ mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude
 chk "squash suffix: notes 721 and 719, not 510" 'grep -q "^NOTE 721 " $W/log && grep -q "^NOTE 719 " $W/log && ! grep -q "^NOTE 510 " $W/log && ! grep -q "Covers:.*#510" $W/log'
 mk; echo y >"$W/dev/a.sh"; push "#78 user-level change"; run
 chk "#N subject but no root file: no note, no card" '! grep -q "^NOTE\|^CARD" $W/log'
+# ---- #767: N.steps in the same merge: no gsu note for that card ----
+mk; mkdir -p "$W/dev/modules/claude/sudo-window" "$W/dev/wiki/queue"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; echo s >"$W/dev/wiki/queue/754.steps"; push "#754 with steps"; run
+chk "N.steps in the merge: no note, no card" '! grep -q "^NOTE\|^CARD" $W/log'
+: >"$W/log"; run
+chk "N.steps skipped: setid recorded, no later post" '! grep -q "^NOTE\|^CARD" $W/log && [ -s $W/state/deploy-carded-sets.txt ]'
+mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; push "#755 no steps"; run
+chk "no N.steps: the note still posts" 'grep -q "^NOTE 755 " $W/log'
+mk; mkdir -p "$W/dev/modules/claude/sudo-window" "$W/dev/wiki/queue"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; echo s >"$W/dev/wiki/queue/754.steps"; push "#754 with #755 mixed"; run
+chk "two cards, one with steps: note only the other" 'grep -q "^NOTE 755 " $W/log && ! grep -q "^NOTE 754 " $W/log && ! grep -q "Covers:.*#754" $W/log'
 # ---- #442: live tree must be on main ----
 mk; git -C "$W/live" checkout -q -b feat; echo n >"$W/dev/c.sh"; push two; before=$(head_of); run
 chk "feature branch: not deployed, alarm names it" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "ALARM.*on feat, not main" $W/log'
