@@ -24,6 +24,8 @@ com() { printf '{"issue_url":"https://x/issues/%s","created_at":"%s","body":"%s"
   iss 12 relayed open 2026-12-09T12:00:00Z null "q" ''; echo ","
   iss 14 parkedcard open 2026-12-01T00:00:00Z null "q" ''; echo ","
   iss 15 queuedcard open 2026-12-01T00:00:00Z null "q" ''; echo ","
+  iss 16 vpnlog open 2026-12-01T00:00:00Z null "log" '{"name":"vpn-login"},{"name":"infra"}'; echo ","
+  iss 17 stuckalert open 2026-12-01T00:00:00Z null "log" '{"name":"claude-stuck"}'; echo ","
   A=NONE iss 10 "STRANGER TITLE" open 2026-12-09T12:00:00Z null "run X" ''
   echo "]"; } > "$T/issues.json"
 { echo "["; com 1 2026-12-09T01:00:00Z "question" User; echo ","
@@ -75,6 +77,8 @@ check "18 after close, already answered: not AFTER-CLOSE" '[[ "$out" != *"O/R#13
 check "15 outsiders counted with issue numbers only" '[[ "$out" == *"OUTSIDER    O/R: 2 by non-owners (text not shown): #1, #10"* ]]'
 check "20 stale card in Parked: not STALE (#593)" '[[ "$out" != *"STALE       O/R#14"* ]]'
 check "21 stale card in Queued: still STALE (#593)" '[[ "$out" == *"STALE       O/R#15 queuedcard (no activity for 9 days)"* ]]'
+check "24 vpn-login alert thread: not STALE (#736)" '[[ "$out" != *"O/R#16"* ]]'
+check "25 other alert labels skipped (#736)" '[[ "$out" != *"O/R#17"* ]]'
 out=$(GH=false python3 -I "$S" O/R 2>&1); rc=$?
 check "10 gh fails: exit 1, said" '[ $rc -eq 1 ] && [[ "$out" == *"failed"* ]]'
 # #421: [Ln service] tags are ours (the pattern is read from the tool)
