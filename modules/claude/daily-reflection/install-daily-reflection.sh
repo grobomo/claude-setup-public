@@ -5,6 +5,7 @@
 # (reuses it on re-run), writes the private env file, turns the
 # timer on. Needs gh (logged in) and claude. Undo:
 #   systemctl --user disable --now daily-reflection.timer
+#   systemctl --user disable --now label-issue-types.timer
 set -eu
 R=${1:-}
 case "$R" in */*) ;; *) echo "Usage: sh $0 OWNER/NAME"; exit 2 ;; esac
@@ -25,7 +26,10 @@ printf 'REFLECTION_REPO=%s\nREFLECTION_ISSUE=%s#%s\n' \
   "$R" "$R" "$N" > "$E"
 chmod 600 "$E"
 cp "$HERE/daily-reflection.service" "$HERE/daily-reflection.timer" \
+  "$HERE/label-issue-types.service" "$HERE/label-issue-types.timer" \
   "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 systemctl --user enable --now daily-reflection.timer
+# #780: hourly type labels so new cards keep up (add-only)
+systemctl --user enable --now label-issue-types.timer
 echo "daily reflection: timer on; issue #$N"
