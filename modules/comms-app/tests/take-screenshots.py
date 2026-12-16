@@ -614,7 +614,10 @@ def shots(page, mode):
     page.click("#cpmin")
     unr.update({"n": 0, "sid": ""})
     page.unroute("**/api/chat-unread"); page.unroute("**/api/chat-seen")
+    # wait for the reload's own list fetch: a late reply would rewrite the
+    # cached list and drop the #574 "ok" mark below (race, not a page bug)
     page.reload(); page.wait_for_selector("#list li")
+    page.wait_for_load_state("networkidle")
     # #574: Verify review deck. List comes from localStorage "list";
     # api/issue and api/reply are mocked. Order lowest number first,
     # duplicates and cards already sent "Good" left out; up skips
