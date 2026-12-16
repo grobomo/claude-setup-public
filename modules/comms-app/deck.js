@@ -18,7 +18,7 @@ var Deck=(function(){
  function dir(dx,dy,min){var ax=Math.abs(dx),ay=Math.abs(dy);if(Math.max(ax,ay)<(min||MIN))return"";
   if(ay>=ax)return dy<0?"up":"down";return dx<0?"left":"right"}
  function h(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
- var GSU={unit:"Step",swipe:{up:"approve",left:"deny",right:"question"},cmd:true,
+ var GSU={unit:"Step",cmd:true,
   buttons:[["Deny","deckdeny","deny"],["Question","deckask","question"],["Approve","deckyes","approve"]],
   forms:{deny:{q:"Why did you deny?"},question:{q:"What is your question?"}},
   names:{approve:"Approved",deny:"Denied",question:"Question sent"}};
@@ -67,7 +67,8 @@ var Deck=(function(){
   V.addEventListener("touchmove",function(e){if(x0==null)return;dx=e.touches[0].clientX-x0;dy=e.touches[0].clientY-y0;C.style.transform="translate("+dx/3+"px,"+dy/3+"px)"},{passive:true});
   V.addEventListener("touchend",function(){if(x0==null)return;x0=null;C.style.transform="";var d=dir(dx,dy);if(!d||F)return;
    if(i>=o.cards.length){if(d=="down")go(i-1);else if(d=="up"&&!K.last)fin();return}
-   if(d=="down")go(i-1);else act(K.swipe[d])});
+   if(o.kind){if(d=="down")go(i-1);else act(K.swipe[d]);return}
+   if(d=="up")act("approve");else if(d=="down")go(i-1);else act(d=="left"?"deny":"question")});
   draw();
   return{go:go,close:close,index:function(){return i}}}
  return{open:open,dir:dir}})();

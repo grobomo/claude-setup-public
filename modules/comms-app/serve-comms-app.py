@@ -3837,7 +3837,7 @@ $("recent").onclick=function(){recset(!recon())};
 var UG={"needs-approval":"Needs approval","needs-decision":"Needs decision","ready-to-test":"Ready to test","shipped":"Shipped","fyi":"FYI"},UP=null;
 function updon(){return document.body.classList.contains("upd")}
 function updset(on){if(on&&recon())recset(false);document.body.classList.toggle("upd",on);var b=$("upd");b.classList.toggle("on",on);b.setAttribute("aria-pressed",on?"true":"false");$("updv").hidden=!on;
- if(on){updflush();$("updl").textContent="";$("uend").textContent="loading...";updload();gsuload(;vfload()}}
+ if(on){updflush();$("updl").textContent="";$("uend").textContent="loading...";updload();gsuload();vfload()}}
 function updappr(its){return its.filter(function(i){return i.group=="needs-approval"}).length}
 function updcount(k){$("updn").textContent=k?String(k):"";$("upd").setAttribute("aria-label","Updates"+(k?", "+k+" new":""))}
 function updload(){fetch("api/feed").then(function(r){return r.json()}).then(function(d){updcount(updappr(d.items));if(updon()){updraw(d);updsum(d.items)}})
