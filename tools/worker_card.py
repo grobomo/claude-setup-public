@@ -16,6 +16,21 @@ hint(issue, extra="") -> the first sensitive word, or "".
 """
 import re
 
+MANAGER = "manager"
+BLOCKED = "blocked"
+
+
+def held_back(names):
+    """#870: why a card is not for workers ("" = it is). THE one rule:
+    the router (offer) and route-start (start) both call it, so they
+    cannot drift. names: label names. No worker-ok needed (#830)."""
+    if MANAGER in names:
+        return MANAGER
+    if BLOCKED in names:
+        return BLOCKED
+    return ""
+
+
 # whole words, any case. "rooted" or "tokenize" do not match.
 SENSITIVE = [
     "sudo", "gsu", "as root", "root user", "/root", "/etc", "~/.ssh",

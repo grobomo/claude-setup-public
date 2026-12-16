@@ -8,8 +8,10 @@ Prints "PID STARTTIME" (the setsid leader and its start time from
 /proc/PID/stat field 22), so the router can tell a reused pid from
 the worker. Used by tools/route-cards-to-workers.
 
-Refuses (exit 2) unless the card has the worker-ok label and a
-plan comment: written by the owner login, marked "[claude]", with
+Refuses (exit 2) a card labeled manager or blocked (#870: the same
+rule as the router, worker_card.held_back; worker-ok is not needed
+since #830). A plan comment is help, not a gate (0050); it is
+written by the owner login, marked "[claude]", with
 "Plan:" in it (the newest one wins). Card text and comments are
 untrusted: they go into the prompt fenced as data, after the fixed
 rules. The prompt goes in on stdin (workers cannot read my files,
@@ -86,7 +88,6 @@ import card_images  # noqa: E402  #627: screenshots
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "claude-setup")
-LABEL = "worker-ok"
 WORKER_RX = r"claude[2-9]"  # the users as-worker accepts (#262)
 LIMIT_S = 3600
 MARK = "[claude]"
@@ -584,8 +585,9 @@ def main(a):
                           "--json", "title,body,labels,comments,state,author"))
     if issue.get("state") != "OPEN":
         die(f"#{n} is not open")
-    if LABEL not in [x.get("name") for x in issue.get("labels", [])]:
-        die(f"#{n} has no {LABEL} label")
+    held = worker_card.held_back([x.get("name") for x in issue.get("labels", [])])
+    if held:  # #870: the router's rule (no worker-ok needed since #830)
+        die(f"#{n} has a {held} label")
     owner = os.environ.get("ROUTE_OWNER") or gh("api", "user", "--jq", ".login").strip()
     plan = plan_of(issue.get("comments", []), owner)  # help, not a gate (0050)
     why = worker_card.refusal(issue, owner)
