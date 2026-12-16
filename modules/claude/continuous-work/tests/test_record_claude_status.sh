@@ -136,5 +136,35 @@ nw2() { CLAUDE_STATUS_DIRS="$X:$Y" python3 -I "$H" --now | tr '\n' ,; }
 js c9 "$((now - 2000))" > "$Y/c9.json"
 [ "$(nw2)" = "219 c2," ] && ok || bad "now split stale: $(nw2)"
 
+# #712: stale lines at session start / stale resume
+DUTY="#700 Reviewing worker PRs and replies"
+ago() { python3 -c 'import sys,time;print(int(time.time())-int(sys.argv[1]))' "$1"; }
+export CLAUDE_STATUS_NAME=claude
+TKM=$T/status/claude.task RM=$T/status/claude.resume
+printf '{"time":%s,"task":"#663 Old"}' "$(ago 9000)" > "$TKM"
+printf '{"time":%s,"task":"#663 Old"}' "$(ago 9000)" > "$RM"
+rs --session-start
+[ "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["task"])' "$TKM")" = "$DUTY" ] && [ ! -f "$RM" ] && ok || bad "712 stale start"
+printf '{"time":%s,"task":"#12 Fresh"}' "$(ago 60)" > "$TKM"
+rs --session-start
+[ "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["task"])' "$TKM")" = "#12 Fresh" ] && ok || bad "712 fresh kept"
+rm -f "$TKM"; rs --session-start
+[ -f "$TKM" ] && ok || bad "712 no line -> duty"
+# a worker name is never touched
+CLAUDE_STATUS_NAME=w9 rs --session-start
+[ ! -f "$T/status/w9.task" ] && ok || bad "712 worker touched"
+# resume: stale -> duty line, fresh -> kept
+printf '{"time":%s,"task":"#663 Old"}' "$(ago 9000)" > "$RM"
+[ "$(rs --resume)" = "$DUTY" ] && ok || bad "712 stale resume"
+printf '{"time":%s,"task":"#12 Fresh"}' "$(ago 60)" > "$RM"
+[ "$(rs --resume)" = "#12 Fresh" ] && ok || bad "712 fresh resume"
+# the SessionStart hook wires it up (startup yes, compact no)
+printf '{"time":%s,"task":"#663 Old"}' "$(ago 9000)" > "$TKM"
+echo '{"source":"compact"}' | HOME=$T sh "$(dirname "$H")/show-session-facts.sh" >/dev/null 2>&1
+grep -q '#663' "$TKM" && ok || bad "712 compact reset"
+echo '{"source":"startup"}' | HOME=$T sh "$(dirname "$H")/show-session-facts.sh" >/dev/null 2>&1
+grep -q '#700' "$TKM" && ok || bad "712 hook startup"
+export CLAUDE_STATUS_NAME=c1
+
 echo "test_record_claude_status: passed $pass, failed $fail"
 [ "$fail" = 0 ]

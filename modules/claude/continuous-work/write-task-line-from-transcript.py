@@ -90,15 +90,36 @@ def resync(cur, runner=subprocess.run):
         return "; sync-now failed"
 
 
-def write(line, runner=subprocess.run):
+def is_issue(n, runner=subprocess.run):
+    """#712: False when #n is a PR or closed (board is-open says no);
+    True when open or unknown (no board, check failed)."""
+    b = board_cmd()
+    if not b:
+        return True
+    try:
+        r = runner([b, "is-open", n], capture_output=True, text=True,
+                   timeout=60, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return r.returncode in (0, 3)
+
+
+def write(line, runner=subprocess.run, cur=""):
     """#626 R1: set the line only if its card may be Now, through
-    tools/doing. Returns the result text."""
+    tools/doing. Returns the result text. #712: a number that is not
+    an open issue (a PR under review) is the manager's PR-review
+    duty: the line becomes status.DUTY_LINE."""
     n = number(line)
     who = gate.owner(n)
     if who:
         return f"#{n} is {who}'s card; kept"
     col = gate.card_column(n)
-    if col is not None and col not in gate.PULLABLE:
+    if col == "" and not is_issue(n, runner):
+        if number(cur) == number(status.DUTY_LINE):
+            return f"#{n} is a PR; kept duty line"
+        line = status.DUTY_LINE
+        n = number(line)
+    elif col is not None and col not in gate.PULLABLE:
         return f"#{n} is not Now or Queued ({col or 'not listed'}); kept"
     try:
         r = runner([os.path.join(TOOLS, "doing"), line],
@@ -228,7 +249,7 @@ def run(runner=subprocess.run, now=None):
         return "card unclear; kept" + note
     if number(line) == number(cur):
         return f"same card #{number(cur)}; kept" + note
-    return write(line) + note
+    return write(line, cur=cur) + note
 
 
 def main():

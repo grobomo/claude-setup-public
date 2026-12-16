@@ -106,6 +106,39 @@ def load_task():
 
 
 HAND_TAIL = "reading your comment"
+# #712: the manager's standing duty card; shown when a saved line is
+# too old to trust (a task left over from before a context reset).
+DUTY_LINE = "#700 Reviewing worker PRs and replies"
+STALE_S = 7200
+MANAGER = "claude"  # status name of the manager (env MANAGER_NAME)
+
+
+def age(p, now=None):
+    """Seconds since the JSON file p was saved; None = no file."""
+    try:
+        with open(p, encoding="utf-8") as f:
+            t = float(json.load(f).get("time"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    return (time.time() if now is None else now) - t
+
+
+def session_start():
+    """#712 (SessionStart startup|clear): the manager's task line or
+    saved resume line older than STALE_S is from an earlier session:
+    drop the resume, show DUTY_LINE. Fresh lines stay. Other names
+    (workers) are never touched."""
+    name, t = status_path(".task")
+    if name != (os.environ.get("MANAGER_NAME") or MANAGER):
+        return 0
+    r = status_path(".resume")[1]
+    a = age(r)
+    if a is not None and a > STALE_S:
+        os.remove(r)
+    a = age(t)
+    if a is None or a > STALE_S:
+        return set_task(DUTY_LINE)
+    return 0
 
 
 def hand(text):
@@ -131,7 +164,10 @@ def resume():
             task = json.load(f).get("task", "")
     except (OSError, ValueError, AttributeError):
         return 0
+    a = age(r)
     os.remove(r)
+    if task and a is not None and a > STALE_S:  # #712: stale
+        task = DUTY_LINE
     set_task(task or "")
     if task:
         print(task)
@@ -228,6 +264,8 @@ if __name__ == "__main__":
         who = owner(sys.argv[2])  # #626: print the other holder
         print(who or "")
         sys.exit(0)
+    if sys.argv[1:] == ["--session-start"]:
+        sys.exit(session_start())
     if sys.argv[1:] == ["--resume"]:
         sys.exit(resume())
     if sys.argv[1:] == ["--current"]:  # #586: secretary next reads it
