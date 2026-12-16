@@ -96,10 +96,10 @@ def markdown(f):
         if t == "none" and not any(c.values()):
             continue
         rows.append(f"{t:<9}{c['open']:>5}{c['new']:>5}{c['closed']:>8}")
-    out = [f"Facts, last {f['days']} day(s)", "```", *rows, "```"]
+    out = [f"Facts, last {f['days']} day(s)", "```text", *rows, "```"]
     if f["median_hours"]:
         out += ["Median hours in a column before", "a move (moves):",
-                "```"]
+                "```text"]
         out += [f"{s[:20]:<20}{h:>8} ({f['moves'][s]})"
                 for s, h in f["median_hours"].items()]
         out.append("```")

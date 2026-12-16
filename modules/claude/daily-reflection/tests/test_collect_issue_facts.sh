@@ -4,7 +4,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 python3 -I - "$HERE/collect-issue-facts.py" <<'PY'
-import datetime as d, importlib.util as u, sys
+import datetime as d, importlib.util as u, sys, os
 s = u.spec_from_file_location("c", sys.argv[1])
 c = u.module_from_spec(s); s.loader.exec_module(c)
 NOW = d.datetime(2026, 12, 12, 12, tzinfo=d.timezone.utc)
@@ -44,6 +44,15 @@ t("window 10d", f7["moves"]["Queued"] == 2)
 m = c.markdown(f)
 t("38 cols in blocks", all(len(x) <= 38 for x in m.splitlines()))
 t("no label row", "none" in m)
+sys.path.insert(0, os.path.join(os.path.dirname(sys.argv[1]), "..", "..", "comms-app"))
+import ask_rules
+t("#629 facts pass the #440 guard", ask_rules.bad_commands(m) == [])
+t("#629 bare fence would be refused",
+  ask_rules.bad_commands(m.replace("```text", "```")) != [])
+t("#629 no bare opening fence", all(
+  x.strip() == "```" or x.startswith("```text") or
+  not x.startswith("```") for x in m.splitlines())
+  and m.count("```text") == m.count("```") // 2)
 t("bad args->2", c.main(["x"], lambda r: I, NOW) == 2)
 t("bad days->2", c.main(["o/r", "--days"], lambda r: I, NOW) == 2)
 def boom(r): raise OSError("no gh")

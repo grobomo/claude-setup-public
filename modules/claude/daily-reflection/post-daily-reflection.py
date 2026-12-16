@@ -117,6 +117,12 @@ def main(argv, runner=run):
     if r.returncode != 0:
         print(f"error: say: {r.stderr.strip()[-200:]}",
               file=sys.stderr)
+        # #629: a refused say was only in the journal; nobody saw it.
+        runner([SECRETARY, "add-local", "alert",
+                f"daily reflection {day}: post refused"[:200],
+                f"The reflection comment for {day} was not posted "
+                f"on {target}: {r.stderr.strip()[-300:]}\nThe text "
+                f"is in {path}."])
         return 2
     with open(mark, "w") as f:
         f.write("\n".join(cards) + "\n")
