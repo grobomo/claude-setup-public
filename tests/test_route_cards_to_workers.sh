@@ -31,6 +31,7 @@ mkproc "4$2" 777 "4$2" bash /x/as-claude2 "route-$2"; echo "4$2 777"
 EOF
 cat >"$T/bin/stop" <<'EOF'
 #!/bin/bash
+[ "$1" = --reap-orphans ] && { echo "orphans $2 $3" >>"$RT/orphans.log"; echo "reaped 0"; exit 0; }
 [ "$1" = --reap ] && { echo "reap $2 $3 $4" >>"$RT/log"; echo "reaped 2"; exit 0; }
 echo "stop $1 $2 $3 $4" >>"$RT/log"; rm -rf "$RT/proc/$3"
 EOF

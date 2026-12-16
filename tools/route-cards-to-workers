@@ -1542,6 +1542,8 @@ class Router:
             if state == "running":
                 if run_ok:
                     print(f"#{card} {worker}: running (pid {pid})")
+                    if not h:
+                        self.reap_left(worker, card, pid, orphans=True)  # #809
                     continue
                 if h and pid and not self.dry:
                     self.fetch_result(worker, card)  # CARD.out for flag(), the exit code
@@ -2087,17 +2089,22 @@ class Router:
                        (int(time.time()), url, head))
         print(f"#{card}: auto-review posted on PR {num}")
 
-    def reap_left(self, worker, card, pid):
-        """#809: the route ended (timeout, crash, normal exit): kill what
-        it left behind in its session. Never raises; one log line."""
+    def reap_left(self, worker, card, pid, orphans=False):
+        """#809: the route ended (timeout, crash, normal exit): kill the
+        worker's leftover processes. While it runs (orphans=True): only
+        old orphans, logged only if some were found. Never raises."""
         if self.dry:
             return
         try:
-            out = run(env("ROUTE_STOP_CMD", os.path.join(HERE, "route-stop")),
-                      "--reap", worker, card, pid).strip()
+            args = ("--reap-orphans", worker, card) if orphans else ("--reap", worker, card, pid)
+            out = run(env("ROUTE_STOP_CMD", os.path.join(HERE, "route-stop")), *args).strip()
         except Exception as e:
             out = f"failed ({str(e)[:100]})"
-        print(f"#{card} {worker}: route ended, leftovers: {out}")
+        if orphans:
+            if out != "reaped 0":
+                print(f"#{card} {worker}: orphans of this route's earlier tools: {out}")
+        else:
+            print(f"#{card} {worker}: route ended, leftovers: {out}")
 
     def leaders(self):
         """(card, worker, pid, st) of my route-N leaders in /proc:

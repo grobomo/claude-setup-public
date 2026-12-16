@@ -3,6 +3,7 @@
 
 usage: route-stop WORKER CARD PID STARTTIME
        route-stop --reap WORKER CARD PID
+       route-stop --reap-orphans WORKER CARD
 CARD is a number, or split-N for a P0 split run (#556).
 
 PID is the setsid leader that route-start printed (tools/as-worker,
@@ -17,16 +18,20 @@ Stop: SIGTERM to the group, sent as WORKER (tools/as-worker: only
 the worker can signal its own processes) and as me (the leader);
 then SIGKILL the same way if the group is still there after 10 s.
 --reap (#809): the route has ended (timeout, crash or normal exit), so
-the leader PID is gone, but processes it started can outlive it
-(a timed-out run's run-local-tests and shellcheck held swap full).
-They keep the leader's session id, and the kernel never reuses a pid
-that is still a session id, so every live non-zombie process with
-sid == PID belongs to that route. TERM them (as WORKER and as me),
-KILL after the wait, print "reaped N" (N found; 0 = nothing left).
-`timeout` gives claude its own process group, so the group kill above
-cannot see these; the session can.
+the leader PID is gone, but processes it started can outlive it (a
+timed-out run's run-local-tests and shellcheck held swap full). Claude
+Code starts every Bash tool command in its own session, so neither the
+group nor the session id finds them. A worker user runs one route at a
+time, so --reap kills every process owned by WORKER (as WORKER), except
+descendants of another live route of that worker, and an allow-list
+(ROUTE_REAP_KEEP: comm prefixes, default systemd, (sd-pam), dbus). It
+prints "reaped N" (N found). PID is only logged: nothing depends on it.
+--reap-orphans WORKER CARD (while a route runs): the same, but only
+WORKER processes whose parent is pid 1 or a systemd and that are older
+than ROUTE_REAP_AGE seconds (600); prints "reaped N".
 
-Env: AS_WORKER, ROUTE_PROC (/proc), ROUTE_STOP_WAIT (10).
+Env: AS_WORKER, ROUTE_PROC (/proc), ROUTE_STOP_WAIT (10), ROUTE_REAP_UID,
+ROUTE_REAP_KEEP, ROUTE_REAP_AGE.
 """
 import os
 import re
@@ -96,9 +101,9 @@ def signal_group(worker, card, pgid, sig):
         pass
 
 
-def session_members(sid):
-    """pids of live, non-zombie processes whose session id is sid."""
-    out = []
+def snapshot():
+    """{pid: (comm, state, ppid, uid, start ticks)} for every pid in PROC."""
+    out = {}
     try:
         names = os.listdir(PROC)
     except OSError:
@@ -108,12 +113,60 @@ def session_members(sid):
             continue
         try:
             with open(os.path.join(PROC, n, "stat")) as f:
-                s = f.read()
-            rest = s[s.rindex(")") + 2:].split()
-            if rest[0] != "Z" and int(rest[3]) == sid:
-                out.append(int(n))
+                st = f.read()
+            comm = st[st.index("(") + 1:st.rindex(")")]
+            rest = st[st.rindex(")") + 2:].split()
+            uid = os.stat(os.path.join(PROC, n)).st_uid
+            out[int(n)] = (comm, rest[0], int(rest[1]), uid, int(rest[19]))
         except (OSError, ValueError, IndexError):
             continue
+    return out
+
+
+def worker_uid(worker):
+    u = os.environ.get("ROUTE_REAP_UID")
+    if u:
+        return int(u)
+    import pwd
+    return pwd.getpwnam(worker).pw_uid
+
+
+def victims(worker, orphans):
+    """pids of WORKER's live processes to reap (see the docstring)."""
+    uid = worker_uid(worker)
+    snap = snapshot()
+    keep = tuple((os.environ.get("ROUTE_REAP_KEEP") or "systemd,(sd-pam),dbus").split(","))
+    # descendants of another live route of this worker stay
+    safe = set()
+    for p in snap:
+        r = route_of(cmdline(p))
+        if r and r[0] == worker and snap[p][1] != "Z":
+            safe.add(p)
+    grew = True
+    while grew:
+        grew = False
+        for p, v in snap.items():
+            if p not in safe and v[2] in safe:
+                safe.add(p)
+                grew = True
+    min_age = float(os.environ.get("ROUTE_REAP_AGE") or 600)
+    try:
+        with open("/proc/uptime") as f:
+            up = float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        up = 0.0
+    hz = os.sysconf("SC_CLK_TCK")
+    out = []
+    for p, (comm, state, ppid, u, start) in snap.items():
+        if u != uid or state == "Z" or p in safe or p == os.getpid() or comm.startswith(keep):
+            continue
+        if orphans:
+            parent = snap.get(ppid)
+            if not (ppid == 1 or (parent and parent[0] == "systemd")):
+                continue
+            if up - start / hz < min_age:
+                continue
+        out.append(p)
     return out
 
 
@@ -121,34 +174,17 @@ def signal_pids(worker, card, pids, sig):
     aw = os.environ.get("AS_WORKER") or os.path.join(HERE, "as-worker")
     subprocess.run([aw, worker, f"route-reap-{card}", "kill", f"-{sig.name[3:]}", "--",
                     *map(str, pids)], capture_output=True, timeout=30)
-    for p in pids:
-        try:
-            os.kill(p, sig)
-        except (ProcessLookupError, PermissionError):
-            pass
 
 
-def reap(worker, card, pid):
-    """Kill what is left of a finished route's session; return the count."""
-    # Any live process under PID: a route (use plain stop) or a reused
-    # number (its session is not ours). Leftovers in the session keep the
-    # number from being reused, so the real case still gets through.
-    try:
-        with open(os.path.join(PROC, str(pid), "stat")) as f:
-            s = f.read()
-        live = s[s.rindex(")") + 2:].split()[0] != "Z"
-    except (OSError, ValueError, IndexError):
-        live = False
-    if live:
-        print(f"route-stop: pid {pid} is still running: refused", file=sys.stderr)
-        return 2
-    left = session_members(pid)
+def reap(worker, card, orphans=False):
+    """Kill the worker's leftover processes; return the count."""
+    left = victims(worker, orphans)
     if left:
         signal_pids(worker, card, left, signal.SIGTERM)
         end = time.time() + float(os.environ.get("ROUTE_STOP_WAIT") or 10)
-        while time.time() < end and session_members(pid):
+        while time.time() < end and set(victims(worker, orphans)) & set(left):
             time.sleep(0.5)
-        rest = session_members(pid)
+        rest = sorted(set(victims(worker, orphans)) & set(left))
         if rest:
             signal_pids(worker, card, rest, signal.SIGKILL)
     print(f"reaped {len(left)}")
@@ -158,7 +194,10 @@ def reap(worker, card, pid):
 def main(a):
     if len(a) == 4 and a[0] == "--reap" and re.fullmatch(r"claude[2-9]", a[1]) \
             and re.fullmatch(r"(split-)?[0-9]+", a[2]) and a[3].isdigit():
-        return reap(a[1], a[2], int(a[3]))
+        return reap(a[1], a[2])
+    if len(a) == 3 and a[0] == "--reap-orphans" and re.fullmatch(r"claude[2-9]", a[1]) \
+            and re.fullmatch(r"(split-)?[0-9]+", a[2]):
+        return reap(a[1], a[2], orphans=True)
     if len(a) != 4 or not re.fullmatch(r"claude[2-9]", a[0]) or not re.fullmatch(r"(split-)?[0-9]+", a[1]) \
             or not all(x.isdigit() for x in a[2:]):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
