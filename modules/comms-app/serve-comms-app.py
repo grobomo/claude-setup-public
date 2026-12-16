@@ -1640,11 +1640,12 @@ HOST_STALE = 600  # #827: remote host numbers older than this show "? (old)"
 
 
 def stat_rows(now=None):
-    """#827: one {"k","v"} row per stat under the token usage line:
-    "this server cpu/ram/disk", then LABEL cpu/ram/disk for each remote
-    host (STATE/host-stats/LABEL.json, written by the router; default
-    label VPS2). A stat that is missing shows "?", one older than
-    HOST_STALE seconds "? (old)". Never raises."""
+    """#827: one {"k","v"} row per server under the token usage line:
+    {"k": "this server", "v": "cpu 12% / ram 40% / disk 55%"}, then one
+    row per remote host (STATE/host-stats/LABEL.json, written by the
+    router; default label VPS2). A missing stat shows "?"; a host whose
+    file is older than HOST_STALE seconds shows one "? (old)". Never
+    raises."""
     now = time.time() if now is None else now
     mine = {}
     try:
@@ -1653,7 +1654,8 @@ def stat_rows(now=None):
             mine[k] = v
     except Exception:
         pass
-    rows = [{"k": f"this server {k}", "v": mine.get(k) or "?"} for k in ("cpu", "ram", "disk")]
+    line = lambda g: " / ".join(f"{k} {g(k)}" for k in ("cpu", "ram", "disk"))
+    rows = [{"k": "this server", "v": line(lambda k: mine.get(k) or "?")}]
     d = os.path.join(STATE, "host-stats")
     try:
         found = sorted(n[:-5] for n in os.listdir(d) if n.endswith(".json"))
@@ -1668,10 +1670,12 @@ def stat_rows(now=None):
         except (OSError, ValueError, KeyError, TypeError):
             old = False
             j = {}
-        for k in ("cpu", "ram", "disk"):
+
+        def val(k):
             v = j.get(k)
             ok = isinstance(v, (int, float)) and not isinstance(v, bool)
-            rows.append({"k": f"{lab} {k}", "v": "? (old)" if old else (f"{v:.0f}%" if ok else "?")})
+            return f"{v:.0f}%" if ok else "?"
+        rows.append({"k": lab, "v": "? (old)" if old else line(val)})
     return rows
 
 
