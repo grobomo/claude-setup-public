@@ -144,7 +144,8 @@ def bad_commands(text):
     Command lines: inside ``` fences with a shell info string, in any
     text; inside bare ``` fences, lines whose first word is a command
     (builtin or on PATH), so reports, tables and diagrams pass; and lines indented 2+ spaces in "How to test" texts
-    (steps written as "  cmd", #420). -> list of offending lines."""
+    whose first word is a command (steps written as "  cmd", #420;
+    an indented "Expected: ..." line is prose, #784). -> list of offending lines."""
     out, fence, cmd, bare = [], False, False, False
     steps = bool(TEST_STEPS_RX.match(text.strip()))
     for line in text.splitlines():
@@ -156,10 +157,10 @@ def bad_commands(text):
             cmd = fence and info in SHELL_INFO
             continue
         w = line.split()[0] if line.split() else ""
-        if bare and _is_command(w):
+        step = (not fence and steps and re.match(r"^ {2,}\S", line))
+        if (bare or step) and _is_command(w):
             pass
-        elif not (cmd or (not fence and steps
-                          and re.match(r"^ {2,}\S", line))):
+        elif not cmd:
             continue
         if w and w not in USER_COMMANDS:
             out.append(" ".join(line.split()))
