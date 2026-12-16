@@ -34,6 +34,26 @@ Plan: wiki/plans/claude-user-migration.md. As root, in order:
   Claude's units on and checked. Any unit not active -> automatic
   rollback. Manual rollback: `sh $W back YOUR_ADMIN_USER`.
 
+The item list (what moves) is `claude-user-items.txt`, shared by
+the copy and the removal script.
+
+## Removing the admin's old copies (#807)
+7 days after the reboot test (plan step 5) the rollback copies in
+the admin's home go. As root, check first (removes nothing):
+
+    R=remove-admin-claude-copies.sh
+    sh $R check YOUR_ADMIN_USER
+    sh $R apply YOUR_ADMIN_USER
+
+check prints one line per item (size or "absent"). It refuses
+(exit 2, nothing removed) if: the two homes are the same, a folder
+of an item resolves outside the admin's home, Claude's account
+lacks a copy, an admin user unit is still enabled or active.
+Shell links (~/.bashrc, ~/.bashrc.d, ~/.tmux.conf) into an item
+are listed; apply refuses until they are real files. With no
+account given, it reads USER= and PLANUSER= from gsu's config
+(the approval queue runs it that way: wiki/queue/807.steps).
+
 ## First run of Claude Code in a new account (#107)
 Pre-answers the first-run screens (onboarding, "trust this
 folder?" for the home dir), so the owner only logs in:

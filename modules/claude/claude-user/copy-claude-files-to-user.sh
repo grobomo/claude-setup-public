@@ -1,5 +1,5 @@
 #!/bin/sh
-# copy-claude-files-to-user.sh v1
+# copy-claude-files-to-user.sh v2
 # Copies Claude's working files from the admin's home into Claude's
 # own account (plan wiki/plans/claude-user-migration.md, step 2), then
 # fixes the home path in config files, symlinks and Claude Code's
@@ -33,11 +33,10 @@ for h in "$AH" "$NH"; do
   case $h in /*[!A-Za-z0-9/_.-]*|""|/) fail "Odd home path: $h" ;; esac
 done
 
-# What moves (relative to the home). Missing ones are skipped.
-ITEMS="claude-setup claude-setup-private .local/state/claude-setup
-.claude .config/claude-setup .config/gh .config/systemd/user
-.local/bin/gh .local/bin/claude-native .local/share/claude
-.ssh/id_ed25519_vps2 .ssh/id_ed25519_vps2.pub"
+# What moves (relative to the home). Missing ones are skipped. The
+# list is shared with remove-admin-claude-copies.sh (#807).
+ITEMS=$(grep -v '^#' "$(dirname "$0")/claude-user-items.txt") ||
+  fail "No item list: claude-user-items.txt next to this script"
 # Config files where the admin's home path is rewritten.
 FIX=".config/claude-setup .config/systemd/user .claude/settings.json
 .claude/CLAUDE.md"

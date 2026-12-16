@@ -1,0 +1,10 @@
+# Remove the admin's old Claude copies (#807)
+# Plan step 5 + 7 days (wiki/plans/claude-user-migration.md). Installs
+# the item list and the script (pinned by sha256), then check, then
+# apply. The script takes ADMIN and Claude's account from
+# /etc/claude-sudo-window.conf (USER=, PLANUSER=): no name in git.
+# check exits 2 on any refusal, so apply never runs after one.
+gsu-file modules/claude/claude-user/claude-user-items.txt /usr/local/share/claude-sudo-window/claude-user-items.txt c61dff30e2f0ec7d7d92790daec1c08254c7555ac30a35d4dc23c0c518f0a871
+gsu-file modules/claude/claude-user/remove-admin-claude-copies.sh /usr/local/sbin/claude-remove-admin-claude-copies 1255ca2e343f7319fcda0812ff85b8e968af5b587a2b474a262986bc5fba5300
+/usr/local/sbin/claude-remove-admin-claude-copies check
+/usr/local/sbin/claude-remove-admin-claude-copies apply
