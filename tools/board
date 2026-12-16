@@ -1652,6 +1652,9 @@ def main(a):
     if "--full" in a:  # #813: skip the delta, fetch every card
         FULL = True
         a = [x for x in a if x != "--full"]
+        if not a:  # `board --full` alone: usage, not a[0] on an empty list
+            print(__doc__)
+            return 2
     if "--time" in a and a[0] == "list":  # #813: dry run, saves nothing
         Board().time_read()
         return 0

@@ -131,4 +131,8 @@ check "D9 fresh copy: no gh call" '[ -z "$c" ]'
 before=$(cksum < "$T/state/cards-v2.json"); reset
 out=$($B list --time)
 check "D10 list --time prints the three timings and saves nothing" 'echo "$out" | grep -q "^light pass: " && echo "$out" | grep -q "^full read" && [ "$before" = "$(cksum < "$T/state/cards-v2.json")" ]'
+
+# D11: `board --full` alone prints usage (status 2), no IndexError
+reset; out=$($B --full 2>&1); rc=$?
+check "D11 board --full alone: usage, exit 2, no traceback" '[ "$rc" = 2 ] && ! echo "$out" | grep -q Traceback'
 echo "passed $pass failed $fail"; [ "$fail" = 0 ]
