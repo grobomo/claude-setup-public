@@ -129,6 +129,14 @@ check "7b state killed, rc null"    'waitdone w1 40 && [ "$(field state)" = kill
 check "7c lock freed by the kill"   '[ "$(rc "start w1 41" "$T/ok")" = 0 ]'
 check "7d stop all of w2"           '[ "$(rc "stop w2")" = 0 ] && grep -q "23 stopped" "$T/o"'
 
+# --- 7b. save (#630): runs the checkout's save script as the worker ---
+check "7b1 save, no script: failed, rc 1" '[ "$(rc "save w1 60")" = 1 ] && grep -q "failed: no save script" "$T/o"'
+S1=/home/w1/claude-setup-public/tools
+runuser -u w1 -- mkdir -p "$S1"
+printf '#!/bin/bash\necho "saved $1 $2"\n' > "$S1/save-worker-wip-run"; chmod 755 "$S1/save-worker-wip-run"; chown w1 "$S1/save-worker-wip-run"
+check "7b2 save runs it as the worker: line, rc 0" '[ "$(rc "save w1 60")" = 0 ] && grep -qx "saved w1 60" "$T/o"'
+check "7b3 save for a user not allowed: refused" '[ "$(rc "save w3 60")" = 2 ]'
+
 # --- 8. forced-command abuse over real ssh ---
 ssh-keygen -A >/dev/null; mkdir -p /run/sshd
 [ -f /etc/pam.d/sshd ] && sed -i 's/^session\s*required\s*pam_loginuid.so/session optional pam_loginuid.so/' /etc/pam.d/sshd
