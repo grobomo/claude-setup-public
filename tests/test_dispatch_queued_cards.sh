@@ -23,9 +23,22 @@ n=\$(echo "\$2" | tr -d '#')
 if [ -e "$T/rc.\$n" ]; then exit "\$(cat "$T/rc.\$n")"; fi
 exit 1
 EOF
-chmod +x "$T/gh" "$T/disp"
+# Fake board adopt (#708): logs N and puts it on the fake board
+# (Queued), like the real one; exits 1 if $T/adopt.fail exists.
+cat > "$T/adopt" <<EOF
+#!/bin/sh
+[ -e "$T/adopt.fail" ] && { echo boom >&2; exit 1; }
+echo "\$1" >> "$T/adopt.log"
+python3 -I -c 'import json,sys
+p=sys.argv[1]; c=json.load(open(p))
+c.append({"number":int(sys.argv[2]),"status":"Queued","prio":3,
+ "pin":False,"state":"OPEN","labels":["worker-ok"]})
+json.dump(c,open(p,"w"))' "$T/cards.json" "\$1"
+EOF
+chmod +x "$T/gh" "$T/disp" "$T/adopt"
 export GH_BIN="$T/gh" REPO=o/r STATE_DIR="$T/st"
 export CARDS_CMD="cat $T/cards.json" DISPATCH_CMD="$T/disp dispatch"
+export ADOPT_CMD="$T/adopt"
 unset L1_DISPATCH DISPATCH_PER_RUN
 run() { rm -f "$T/disp.log"; out=$(python3 -I "$S" "$@" 2>&1); rc=$?; }
 sent() { tr '\n' ' ' < "$T/disp.log" 2>/dev/null; }
@@ -90,5 +103,36 @@ grep -q '"number":5,[^}]*worker-ok' "$T/cards.json" || echo "setup: sed did not 
 run
 check "Q19 labelled card is skipped" '! grep -q "#5" "$T/disp.log" && [ ! -e "$T/st/dispatch/5" ]'
 check "Q20 the rest still go, board order" '[ "$(sent)" = "dispatch #6 dispatch #10 " ]'
+# #708: open worker-ok issues off the board get adopted (Queued).
+# 20 worker-ok off board; 21 worker-ok + blocked; 22 no label;
+# 5 worker-ok but on the board already. (gh lists open only.)
+rm -rf "$T/st/dispatch"
+cp "$T/issues.json" "$T/issues.orig"
+cat > "$T/issues.json" <<'EOF'
+[{"number":5,"title":"A","body":"a","labels":[{"name":"worker-ok"}]},
+ {"number":20,"title":"G","body":"g","labels":[{"name":"worker-ok"}]},
+ {"number":21,"title":"H","body":"h","labels":[{"name":"worker-ok"},{"name":"blocked"}]},
+ {"number":22,"title":"I","body":"i","labels":[]}]
+EOF
+cp "$T/cards.json" "$T/cards.orig"
+arun() { rm -f "$T/adopt.log"; run "$@"; }
+adopted() { tr '\n' ' ' < "$T/adopt.log" 2>/dev/null; }
+arun --dry-run
+check "A1 dry run: says would adopt #20, adopts nothing" 'echo "$out" | grep -q "would adopt #20" && ! echo "$out" | grep -q "#21" && [ ! -e "$T/adopt.log" ]'
+arun
+check "A2 worker-ok off board: adopted once, logged" '[ "$(adopted)" = "20 " ] && echo "$out" | grep -q "^adopted #20$"'
+check "A3 blocked, unlabelled, on-board: left alone" '! echo "$out" | grep -q "adopted #2[12]" && ! echo "$out" | grep -q "adopted #5"'
+check "A4 adopted card is now on the board (Queued)" 'grep -q "\"number\": 20, \"status\": \"Queued\"" "$T/cards.json"'
+arun
+check "A5 second tick: nothing adopted" '[ ! -e "$T/adopt.log" ] && ! echo "$out" | grep -q adopted'
+cp "$T/cards.orig" "$T/cards.json"; L1_DISPATCH=0 arun
+check "A6 L1_DISPATCH=0 still adopts, sends nothing to L2" '[ "$(adopted)" = "20 " ] && [ ! -e "$T/disp.log" ]'
+cp "$T/cards.orig" "$T/cards.json"; mkdir -p "$T/st"; touch "$T/st/STOP-ALL"; arun; rm "$T/st/STOP-ALL"
+check "A7 STOP-ALL: nothing adopted" '[ ! -e "$T/adopt.log" ]'
+touch "$T/adopt.fail"; arun; rm "$T/adopt.fail"
+check "A8 adopt fails: logged, run goes on (rc 0)" '[ $rc = 0 ] && echo "$out" | grep -q "adopt #20: rc 1 boom" && ! echo "$out" | grep -q "^adopted"'
+arun
+check "A9 retried next tick after a failure" '[ "$(adopted)" = "20 " ]'
+cp "$T/issues.orig" "$T/issues.json"; cp "$T/cards.orig" "$T/cards.json"
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
