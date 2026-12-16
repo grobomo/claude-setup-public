@@ -28,6 +28,9 @@
     name: "{{ vps_worker_packages }}"
     state: present
 
+- name: Lint tools (EPEL, EL only)
+  ansible.builtin.include_tasks: lint-tools.yml
+
 # groups: [] + append: false drops any group added by hand,
 # so a worker can never drift into wheel.
 - name: Worker accounts, no extra groups, no password
