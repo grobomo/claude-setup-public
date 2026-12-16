@@ -38,7 +38,9 @@ No twins (#737): the card number is kept after the move to Verify. The
 next ok -> fail checks `board is-open N` (HEALTH_BOARD_CMD in tests):
 open -> a comment on N (HEALTH_SAY_CMD, default tools/secretary say)
 and `board move N Queued`, no new card; closed -> a new card; gh
-failing -> nothing changes, retried next run.
+failing -> nothing changes, retried next run. The secretary refusing
+the comment (open ask on N, #804) -> one log line, card left as is,
+no retry until the check passes and fails again.
 
 Auto-repair (#245, plan: wiki/plans/issue-process-alignment.md): a
 failed check with a FIX runs it before alerting. restart-unit:UNIT is
@@ -501,6 +503,15 @@ def reuse_card(c, st, text):
         if not ref:
             raise OSError("no board repo: set REPO= in board.env")
         r = subprocess.run(say + [ref, msg], **kw)
+        if r.returncode != 0 and "would hide the open question" in r.stderr:
+            # #804: the card has an open ask; the secretary refuses any
+            # plain comment, and the same text would be refused every
+            # minute. The ask is the user's to answer: leave the card as
+            # it is, say so once (the caller marks it carded: no retry
+            # until the check passes and fails again).
+            print(f"{c['name']}: card #{n} has an open question; "
+                  "health comment skipped, card left as is (#804)", file=sys.stderr)
+            return True
         if r.returncode != 0:
             raise OSError(f"comment exit {r.returncode}: {r.stderr.strip()[:100]}")
         r = subprocess.run(board + ["move", n, "Queued"], **kw)

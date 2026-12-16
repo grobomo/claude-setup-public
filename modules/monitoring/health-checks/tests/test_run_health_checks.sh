@@ -678,6 +678,26 @@ os.remove(t + "/isopen"); vrun(213)
 check("28h next run reuses the card: one comment, still one card",
       cardn() == 1 and len(lines(t + "/slog")) == 1, (lines(cards), lines(t + "/slog")))
 
+# #804: the card has an open ask: the secretary refuses the comment.
+# One log line, no move, no retry on the next runs; a new failure
+# episode (pass, then fail) tries once more.
+open(t + "/sstub", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s/slog; echo >> %s/slog\n'
+    'echo "secretary: refused: would hide the open question on o/board#77 (its buttons)" >&2; exit 2\n' % (t, t))
+reset()
+open(t + "/res", "w").write("bad"); vrun(220)
+open(t + "/res", "w").write("ok"); vrun(221)
+open(t + "/res", "w").write("bad"); out = vrun(222)
+out2 = vrun(223) + vrun(224)
+check("28i refused (open ask): one log line, one try, no move, no twin",
+      out.count("open question") == 1 and "open question" not in out2
+      and len(lines(t + "/slog")) == 1 and cardn() == 1
+      and not [l for l in lines(t + "/blog") if l.startswith("move|")],
+      (out, out2, lines(t + "/slog"), lines(t + "/blog")))
+open(t + "/res", "w").write("ok"); vrun(225)
+open(t + "/res", "w").write("bad"); out = vrun(226)
+check("28j next failure episode tries again, once",
+      len(lines(t + "/slog")) == 2 and out.count("open question") == 1, (out, lines(t + "/slog")))
+
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)
 PY
