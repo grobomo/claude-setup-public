@@ -38,11 +38,13 @@ check "S5 stdin reaches the real gh" '[ "$out" = "$(printf "ARGS:cat\nline1\nlin
 
 # no self-loop: only the shim on PATH (twice, once via a symlink dir)
 ln -s "$SHIM" "$T/link"
-out=$(PATH=$SHIM:$T/link:/usr/bin:/bin timeout 10 "$SHIM/gh" api x 2>&1); rc=$?
+# PATH has python3 only (CI images have a real gh in /usr/bin)
+mkdir "$T/py"; ln -s "$(command -v python3)" "$T/py/python3"
+out=$(timeout 10 env "PATH=$SHIM:$T/link:$T/py" "$SHIM/gh" api x 2>&1); rc=$?
 check "S6 no real gh: exit 127 at once, no loop" '[ $rc = 127 ] && echo "$out" | grep -q "no real gh"'
 out=$(PATH=$T/link:$P timeout 10 gh api y); rc=$?
 check "S7 shim reached via symlink dir is skipped too" '[ $rc = 0 ] && [ "$out" = "ARGS:api y" ]'
-out=$(PATH=$SHIM:/usr/bin GH_REAL=$T/real/gh timeout 10 gh api z); rc=$?
+out=$(timeout 10 env "PATH=$SHIM:$T/py" "GH_REAL=$T/real/gh" gh api z); rc=$?
 check "S8 GH_REAL used when PATH has no gh" '[ $rc = 0 ] && [ "$out" = "ARGS:api z" ]'
 
 # callers: three scripts
