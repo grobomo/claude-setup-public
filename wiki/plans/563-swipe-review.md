@@ -20,7 +20,7 @@ The app only PICKS steps. It never runs one and it is not read by `approval-queu
 
 ## Built in the first PR / left for the next
 Built: all of the above, tests GS1-GS14, browser steps.
-Left (split): (a) questions go to the receptionist chat and an unread-reply badge on the chat button (today the question is a card comment); (b) `approval-queue` reading the plan record (today the record is a state file plus one comment per card); (c) step-level filtering of the batch (the plan approval is all-or-nothing).
+Left (split): (a) DONE in #794: questions go to the receptionist chat (the card comment stays as the record) and an unread-reply badge on the chat button; (b) `approval-queue` reading the plan record (today the record is a state file plus one comment per card); (c) step-level filtering of the batch (the plan approval is all-or-nothing).
 
 ## Review
 Plan agreed with the user on #563 (gestures). No separate subagent review was run (worker had none to hand); the manager reviews the PR. Checks: GS1-GS14 in modules/comms-app/tests/test_gsu_review.sh.

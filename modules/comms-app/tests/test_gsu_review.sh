@@ -54,7 +54,7 @@ PY
 check "GS1 data rules: ids, blockers, back keeps answers, edited step resets, empty plan refused" '[ "$out" = ok ]'
 
 # --- server
-mkdir -p "$T/q" "$T/st" "$T/rec"
+mkdir -p "$T/q" "$T/st" "$T/rec" "$T/wiki"
 printf '# Fix thing\n/usr/bin/a one\n/usr/bin/b two\n' > "$T/q/7.steps"
 printf '/usr/bin/c\n' > "$T/q/3.steps"
 cp "$D/fake-gh.py" "$T/gh"; chmod +x "$T/gh"
@@ -72,7 +72,7 @@ chmod +x "$T/claude"
 U=http://127.0.0.1:$TP
 export GH=$T/gh BOARD=$T/board GSU_QUEUE_DIR=$T/q STATE_DIR=$T/st COMMS_REPO=o/r BIND=127.0.0.1 PORT=$TP POSTED=$T/posted \
   COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/none CLAUDE_BIN=$T/claude SCOPE_CMD='' RECEPTION_DIR=$T/rec \
-  CL_ARGS=$T/cl_args CL_RUNS=$T/runs FEED_SUMMARY_BUDGET=3 COMMS_LIVE_DIR=$T/live APPROVE_REPOS=
+  CL_ARGS=$T/cl_args CL_RUNS=$T/runs FEED_SUMMARY_BUDGET=3 COMMS_LIVE_DIR=$T/live APPROVE_REPOS='' WIKI_MD=$T/wiki STEP_CHAT_WAIT=0.2 STEP_CHAT_TRIES=3
 python3 -I "$S" >"$T/log" 2>&1 & PID=$!
 for _ in $(seq 50); do curl -s "$U/" >/dev/null && break; sleep .2; done
 TOK=$(curl -s "$U/" | sed -n 's/.*data-token="\([^"]*\)".*/\1/p')
@@ -107,5 +107,25 @@ post gsu-decide "{\"token\":\"$TOK\",\"id\":\"$S1\",\"d\":\"deny\",\"text\":\"ch
 check "GS12 a later answer drops the plan approval" '[ "$(plan | jq_ "d[\"plan\"] is None")" = True ]'
 check "GS13 state file mode 600; deck.js served; page loads it before app.js" '[ "$(stat -c %a $T/st/gsu-review.json)" = 600 ] && [ "$(curl -s -o /dev/null -w %{http_code} $U/deck.js)" = 200 ] && curl -s $U/ | grep -q "deck.js\"></script><script src=\"app.js\""'
 check "GS14 gesture map is in deck.js: up approve, down back, left deny, right question; plain text only" 'J=$(curl -s $U/deck.js); [[ "$J" == *"if(d==\"up\")act(\"approve\");else if(d==\"down\")go(i-1);else act(d==\"left\"?\"deny\":\"question\")"* ]] && ! grep -q "innerHTML" "$D/../deck.js"'
+# --- #794: a step question also goes to the receptionist chat
+unr() { curl -s "$U/api/chat-unread"; }
+SID=11111111-2222-3333-4444-555555555555
+: > "$T/runs"; : > "$T/posted"; rm -f "$T/st/chat-threads.json"
+check "GS15 nothing unread before any question" '[ "$(unr | jq_ "d[\"n\"]")" = 0 ]'
+post gsu-decide "{\"token\":\"$TOK\",\"id\":\"$S2\",\"d\":\"question\",\"text\":\"why this one\"}" >/dev/null
+for _ in $(seq 40); do [ "$(unr | jq_ "d[\"n\"]")" = 1 ] && break; sleep .25; done; out=$(unr)
+check "GS16 question: card comment kept, chat turn named card and step, unread badge count 1" 'grep -q "question on: why this one" $T/posted && [ "$(echo "$out" | jq_ "d[\"sid\"]")" = $SID ] && python3 -I -c "import json,sys; a=json.load(open(sys.argv[1])); p=a[a.index(\"-p\")+1]; assert \"#7\" in p and \"step 1\" in p and \"/usr/bin/a one\" in p and \"why this one\" in p" $T/cl_args'
+check "GS17 chat thread state file mode 600" '[ "$(stat -c %a $T/st/chat-threads.json)" = 600 ]'
+c=$(post chat-seen "{\"token\":\"$TOK\",\"sid\":\"$SID\"}")
+check "GS18 chat-seen clears the badge; a second call is harmless" '[ "$c" = 200 ] && [ "$(unr | jq_ "d[\"n\"]")" = 0 ] && [ "$(post chat-seen "{\"token\":\"$TOK\",\"sid\":\"$SID\"}")" = 200 ]'
+out=$(post chat-seen "{\"token\":\"$TOK\",\"sid\":\"../x\"}")
+check "GS19 chat-seen refuses a bad session id (400) and a missing token (403)" '[ "$out" = 400 ] && [ "$(post chat-seen "{\"sid\":\"$SID\"}")" = 403 ]'
+post gsu-decide "{\"token\":\"$TOK\",\"id\":\"$S3\",\"d\":\"deny\",\"text\":\"no\"}" >/dev/null; sleep 1
+check "GS20 deny and approve never open a chat turn" '[ "$(unr | jq_ "d[\"n\"]")" = 0 ] && [ "$(wc -l < $T/runs)" = 1 ]'
+post gsu-decide "{\"token\":\"$TOK\",\"id\":\"$S2\",\"d\":\"question\",\"text\":\"and this\"}" >/dev/null
+for _ in $(seq 40); do [ "$(unr | jq_ "d[\"n\"]")" = 1 ] && break; sleep .25; done
+check "GS21 a second question on the same card continues its session (--resume), unread again" '[ "$(unr | jq_ "d[\"n\"]")" = 1 ] && python3 -I -c "import json,sys; a=json.load(open(sys.argv[1])); assert a[a.index(\"--resume\")+1]==sys.argv[2]" $T/cl_args $SID'
+check "GS22 page: unread poll, badge, ?sid= handoff and chat-seen call are in the served JS" 'curl -s $U/help.js | grep -q "api/chat-unread" && curl -s $U/chat.js | grep -q "api/chat-seen" && curl -s $U/chat.js | grep -q "window.history.replaceState"'
+[ -n "$DEBUG_LOG" ] && cat "$T/log"
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

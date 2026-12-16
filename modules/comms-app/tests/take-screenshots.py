@@ -122,7 +122,7 @@ def shots(page, mode):
         cb, rb = page.locator("#chattab").bounding_box(), page.locator("#refresh").bounding_box()
         if abs((cb["y"] + cb["height"] / 2) - (rb["y"] + rb["height"] / 2)) > 1 or abs(cb["height"] - rb["height"]) > 1:
             fail(f"#215 chat button not aligned with refresh: {cb} {rb}")
-        sb, tb = page.locator("#chattab svg").bounding_box(), page.locator("#chattab span").bounding_box()
+        sb, tb = page.locator("#chattab svg").bounding_box(), page.locator("#chattab span:not(#chatbadge)").bounding_box()
         if not sb["x"] + sb["width"] <= tb["x"]:
             fail("#215 chat icon not left of the text")
         if page.evaluate("(h=>h.scrollWidth>h.clientWidth)(document.querySelector('h1'))"):
@@ -591,6 +591,33 @@ def shots(page, mode):
     page.click("#deckv .deckx"); page.wait_for_selector("#deckv", state="detached")
     page.unroute("**/api/gsu-plan"); page.unroute("**/api/gsu-decide")
     page.unroute("**/api/gsu-plan-ok")
+    # #794: unread badge on the chat button for a step-question reply;
+    # opening the chat shows that thread (?sid=) and clears the badge.
+    csid = "11111111-2222-3333-4444-555555555555"
+    unr, seen_calls = {"n": 1, "sid": csid}, []
+    page.route("**/api/chat-unread", lambda r: r.fulfill(json=unr))
+    page.route("**/api/chat-seen", lambda r: (seen_calls.append(1), r.fulfill(json={"ok": True}))[1])
+    page.reload(); page.wait_for_selector("#list li")
+    page.wait_for_selector("#chatbadge:not([hidden])")
+    if page.inner_text("#chatbadge") != "1":
+        fail(f"#794 badge text {page.inner_text('#chatbadge')!r}")
+    snap("20h-chat-unread-badge")
+    page.click("#chattab"); page.wait_for_selector("#chatframe")
+    if "sid=" + csid not in page.get_attribute("#chatframe", "src"):
+        fail("#794 chat did not open the step-question thread")
+    if page.is_visible("#chatbadge"):
+        fail("#794 badge still shown after opening the chat")
+    page.wait_for_timeout(600)
+    if not seen_calls:
+        fail("#794 chat page never told the server the reply was seen")
+    snap("20i-chat-thread-opened")
+    page.click("#cpmin")
+    unr.update({"n": 0, "sid": ""})
+    page.unroute("**/api/chat-unread"); page.unroute("**/api/chat-seen")
+    # wait for the reload's own list fetch: a late reply would rewrite the
+    # cached list and drop the #574 "ok" mark below (race, not a page bug)
+    page.reload(); page.wait_for_selector("#list li")
+    page.wait_for_load_state("networkidle")
     # #574: Verify review deck. List comes from localStorage "list";
     # api/issue and api/reply are mocked. Order lowest number first,
     # duplicates and cards already sent "Good" left out; up skips
