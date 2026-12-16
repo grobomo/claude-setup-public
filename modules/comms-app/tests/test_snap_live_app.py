@@ -273,5 +273,68 @@ if sync_playwright:
         check("T5i why-line naming another worker: fails", "now-why-line" in snap.run_checks(pg))
         b.close()
 
+# 8. app address (#882): same BIND/PORT defaults as serve-comms-app.py
+import http.server
+import socket
+import threading
+import urllib.request
+src = open(os.path.join(ROOT, "modules", "comms-app", "serve-comms-app.py")).read()
+sb = re.search(r'^BIND = os\.environ\.get\("BIND", "([^"]+)"\)', src, re.M).group(1)
+sp = re.search(r'^PORT = int\(os\.environ\.get\("PORT", "(\d+)"\)\)', src, re.M).group(1)
+with tempfile.TemporaryDirectory() as hd:
+    old_home = os.environ.get("HOME")
+    os.environ["HOME"] = hd
+    check("T8a no env file: the server's BIND/PORT defaults, not loopback",
+          snap.default_url() == "http://%s:%s/" % (sb, sp) and sb not in snap.LOOPBACK)
+    os.makedirs(os.path.join(hd, ".config", "claude-setup"))
+    envf = os.path.join(hd, ".config", "claude-setup", "comms-app.env")
+    open(envf, "w").write("BIND=192.0.2.7\nPORT=9\n")
+    check("T8b env file BIND/PORT win", snap.default_url() == "http://192.0.2.7:9/")
+    open(envf, "w").write("BIND=0.0.0.0\n")
+    check("T8c listen-everywhere BIND is dialled as loopback",
+          snap.default_url() == "http://127.0.0.1:%s/" % sp)
+    os.environ["HOME"] = old_home or ""
+
+
+def host_address():
+    """A non-loopback address of this host (None when there is none)."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("192.0.2.1", 9))  # no packet sent; picks the route's source
+        a = s.getsockname()[0]
+        s.close()
+        return a if not a.startswith("127.") else None
+    except OSError:
+        return None
+
+
+addr = host_address()
+if addr:
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"fake app")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer((addr, 0), H)  # not on loopback
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory() as hd:
+        os.makedirs(os.path.join(hd, ".config", "claude-setup"))
+        open(os.path.join(hd, ".config", "claude-setup", "comms-app.env"), "w").write(
+            "BIND=%s\nPORT=%d\n" % (addr, srv.server_address[1]))
+        os.environ["HOME"] = hd
+        u = snap.default_url()
+        os.environ["HOME"] = old_home or ""
+    check("T8d fake non-loopback server: default URL reaches it",
+          u == "http://%s:%d/" % (addr, srv.server_address[1])
+          and urllib.request.urlopen(u, timeout=5).read() == b"fake app")
+    check("T8e the container is given that address unchanged (routed out, no loopback map)",
+          snap.container_url(u) == u)
+    srv.shutdown()
+else:
+    print("skip T8d/T8e: no non-loopback address on this host")
+
 print("%d failed" % len(fails))
 sys.exit(1 if fails else 0)

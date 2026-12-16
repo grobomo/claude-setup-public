@@ -24,7 +24,8 @@ uses a browser on this host instead (tests).
 Env hooks: PODMAN, SNAP_IMAGE, PW_VENV, SNAP_MEM (500m), SNAP_TIMEOUT (300 s),
 SNAP_MIN_MB (800), SNAP_MEMINFO (/proc/meminfo).
 
-Env: SNAP_URL (default http://BIND:PORT/ from comms-app.env),
+Env: SNAP_URL (default http://BIND:PORT/ from comms-app.env, else the
+BIND/PORT defaults of serve-comms-app.py),
 STATE_DIR (default ~/.local/share/claude-setup/ux-snaps), BOARD_CMD
 (default: tools/board next to this file), SNAP_COOKIE_FILE (one line
 NAME=VALUE, mode 600, when the login step is on). A card
@@ -235,8 +236,26 @@ def file_cards(bad, png, d, board=None):
     return made
 
 
+SERVER = os.path.join(HERE, "..", "modules", "comms-app", "serve-comms-app.py")
+
+
+def server_defaults():
+    """(BIND, PORT) defaults read from serve-comms-app.py, the one source
+    (#882). Read as text: importing it would run the server."""
+    try:
+        src = open(SERVER).read()
+    except OSError:
+        src = ""
+    b = re.search(r'^BIND = os\.environ\.get\("BIND", "([^"]+)"\)', src, re.M)
+    p = re.search(r'^PORT = int\(os\.environ\.get\("PORT", "(\d+)"\)\)', src, re.M)
+    return (b.group(1) if b else "127.0.0.1", p.group(1) if p else "8080")
+
+
 def default_url():
-    host, port = "127.0.0.1", "8080"
+    """http://BIND:PORT/ like serve-comms-app.py: comms-app.env first,
+    then the server's own defaults (the app binds the WireGuard address
+    when the env file has no BIND, #882)."""
+    host, port = server_defaults()
     try:
         for line in open(os.path.expanduser("~/.config/claude-setup/comms-app.env")):
             k, _, v = line.strip().partition("=")
@@ -246,6 +265,8 @@ def default_url():
                 port = v
     except OSError:
         pass
+    if host in ("0.0.0.0", "::", ""):  # listens everywhere: connect via loopback
+        host = "127.0.0.1"
     return "http://%s:%s/" % (host, port)
 
 
