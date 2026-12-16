@@ -3,10 +3,10 @@
 The cold board read fetched every project card (631 in 7 pages, 476 of them Verify cards that sit open for days), so archiving Done cards could not reach the target and the time grew with each new Verify card. The work depends on how many cards changed, not on how many exist.
 
 What helps:
-- Keep the last full copy and its times: `t` (last refresh) and `full` (last full fetch). A cold read asks the repo for issues updated since `t` (minus a small slack) in one query, with each issue's project item (Status, Agent, archived flag) and merges them by number.
-- A card that left the project or was archived shows no live item of the board in its issue, so the merge drops it. Anything the delta cannot see (a draft card, a project item removed with no issue update) is fixed by the full refetch once `full` is older than BOARD_FULL_AGE (24 h) or on `--full`. The delta never resets `full`.
-- Any failure of the delta query falls back to the full fetch: the fast path may only ever be an optimisation.
+- Keep the last full copy and its times: `t` (last refresh) and `full` (last full fetch), and per card the project item's `updated` and the issue's `iu`.
+- A cold read makes one cheap pass over all cards with only the small fields (item id, item updatedAt, issue number/state/updatedAt, Status, Agent; a draft's title), then fetches title, labels and Priority only for cards whose item or issue updatedAt differs from the copy, or that are new. A card that left the project or was archived is simply not in the pass.
+- Do not use `issues(filterBy:{since})`: a Status move updates the project item, never the issue (checked live in the first review: issue 15:48, Status 16:13), so a delta by issue time misses every column move. The first version of #813 had this flaw; the fix is the item-time compare.
+- The delta never resets `full`; the full refetch (BOARD_FULL_AGE, 24 h, or `--full`) stays the truth. Any failure of a delta query falls back to the full fetch: the fast path may only ever be an optimisation.
+- `board list --time` is a dry run: it prints the time of the light pass, the heavy fetch of every card and today's full read, and saves nothing.
 
-Assumption to verify live: moving a card between columns bumps the issue's `updatedAt` (the timeline gets a status-changed event). If it does not on this repo, a card moved in the web UI shows its old column until the full refetch; shorten BOARD_FULL_AGE or read the project item times instead.
-
-Check: `bash tests/test_board_delta.sh`.
+Check: `bash tests/test_board_delta.sh` (D2/D3: a card whose Status changed but whose issue did not is refreshed).
