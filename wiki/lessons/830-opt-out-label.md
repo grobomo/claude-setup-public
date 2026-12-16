@@ -1,4 +1,4 @@
-# 830: flip a gate from opt-in to opt-out label
+# Lesson: flip a gate from opt-in to opt-out label (#830)
 
 - Router used "has worker-ok" (opt-in). It now uses "no manager label" (opt-out). Add a small helper (`for_workers`) and use it at every check, never a bare label test.
 - **Lesson:** grep for every use of the old label first; several places (stop-when-gone, idle log, queued list) must flip together or a running card gets stopped.
