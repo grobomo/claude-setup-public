@@ -31,6 +31,12 @@ start() { # extra env as args
 stop() { kill $PID 2>/dev/null; wait $PID 2>/dev/null; }
 st() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 post() { curl -s -i -d "code=$1" "${@:2}" $U/api/login; }
+# #1173: count lines holding token $1 in files $2...; -F -e so a
+# token that starts with "-" (urlsafe base64, 1 in 64) is not an option
+ntok() { cat "${@:2}" 2>/dev/null | grep -c -F -e "$1"; }
+printf 'a\n-Xtok\n' > "$T/neg"
+out=$(ntok -Xtok "$T/neg")$(ntok -Ynone "$T/neg")
+check "L25 token count works for a token starting with -" '[ "$out" = 10 ]'
 
 start LOGIN_SECRET_FILE=$T/secret LOGIN_IDLE_SECS=6
 out=$(st -H 'Accept: text/html' $U/)$(st $U/)
@@ -63,7 +69,7 @@ out=$(st -H "Cookie: comms_session=$CK" -d '{"token":"bad"}' -H 'Content-Type: a
 check "L10 with cookie a POST gets past the gate (then 403 on the app token)" '[ "$out" = 403 ]'
 SF=$T/st/login-sessions.json
 H=$(printf %s "$CK" | sha256sum | cut -d' ' -f1)
-check "L11 session file: mode 600, SHA-256 of token only, never the token" '[ "$(stat -c %a $SF)" = 600 ] && grep -q "$H" $SF && ! grep -q "$CK" $SF'
+check "L11 session file: mode 600, SHA-256 of token only, never the token" '[ "$(stat -c %a $SF)" = 600 ] && grep -q "$H" $SF && [ "$(ntok "$CK" $SF)" = 0 ]'
 stop; start LOGIN_SECRET_FILE=$T/secret LOGIN_IDLE_SECS=6
 out=$(st -H "Cookie: comms_session=$CK" $U/)
 check "L12 restart keeps the session" '[ "$out" = 200 ]'
@@ -84,7 +90,7 @@ out=$(curl -s -i -H "Cookie: comms_session=$CK2" -H "$JH" -d "{\"token\":\"$TK\"
 check "L21 logout: 200 and the cookie is cleared (Max-Age=0)" '[[ "$out" == *" 200 "* && "$out" == *"comms_session=;"* && "$out" == *"Max-Age=0"* ]]'
 out=$(st -H "Cookie: comms_session=$CK2" $U/)$(st -H "Cookie: comms_session=$CK2" -H "$JH" -d "{\"token\":\"$TK\"}" $U/api/logout)
 check "L22 after logout the old cookie gets 401 on a page and on a second logout" '[ "$out" = 401401 ]'
-out=$(grep -c '"logout"' "$T/st/app-audit.jsonl")$(cat "$T/log" "$T/st/app-audit.jsonl" | grep -c "$CK2")
+out=$(grep -c '"logout"' "$T/st/app-audit.jsonl")$(ntok "$CK2" "$T/log" "$T/st/app-audit.jsonl")
 check "L23 audit has one logout line; no cookie in log or audit" '[ "$out" = 10 ]'
 for _ in 1 2 3 4 5; do out=$(post 000000); done
 out=$(post "$(code 0)")
