@@ -7,4 +7,6 @@ Description=Role agents: planner tops up the worker backlog from plans
 [Service]
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# gh finds the repo from the working dir; the default is $HOME, not a checkout (#1006)
+WorkingDirectory=%h/claude-setup/modules/claude/role-agents
 ExecStart=/usr/bin/flock -n %h/.cache/role-agent-planner-run.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/role-agents/refill-backlog-from-plans.py --apply
