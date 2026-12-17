@@ -58,7 +58,7 @@ time.sleep(0.3)
 check("S6 stale cache: refresh runs in background, reply uses old cache", calls == [1])
 
 i = src.index("var LBQ=[]")
-js = src[i:src.index("unread();setInterval", i)]
+js = src[i:src.index("lbpoll();setInterval", i)]
 check("J1 hides after 5000 ms", "setTimeout(lbnext,5000)" in js)
 check("J2 seen kept in localStorage alertseen", 'getItem("alertseen")' in js and 'setItem("alertseen"' in js)
 check("J3 tap opens the issue in the app", "open_(n,\"\")" in js)
@@ -68,6 +68,12 @@ check("J6 banner is role=status, 44px, reduced motion",
       'id="lbanner" type="button" role="status"' in src
       and re.search(r"#lbanner\{[^}]*min-height:44px", src) is not None
       and "prefers-reduced-motion:reduce){#lbanner{animation:none}" in src)
+top = src[src.index('TOP_JS = r"""'):]
+top = top[:top.index('"""', 12)]
+check("J8 banner code is in app.js (has $ and open_), not top.js",
+      src.index("var LBQ=[]") < src.index('TOP_JS = r"""') and "lbanner" not in top)
+check("J9 top.js uses no app.js-only helper ($ or open_)",
+      re.search(r"(?<![\w$])\$\(|\bopen_\(", top) is None)
 check("J7 route exists, GET only", '"/api/alerts-new"' in src)
 print("failed", fails)
 sys.exit(1 if fails else 0)

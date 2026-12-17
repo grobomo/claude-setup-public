@@ -5036,6 +5036,16 @@ $("vfbtn").onclick=function(){vfload();
   show:function(c,set){fetch("api/issue/"+c.n+"?show=50").then(function(r){return r.json()}).then(function(d){set(howto(d.comments||[])||"(no How to test posted yet: open the card)")}).catch(function(){set("(could not load the card)")})},
   onClose:vfload})};
 function updopen(i){BACK=[];open_(i.n,i.title||"")}
+// #1128: banner for new VPN/SSH logins. localStorage "alertseen" = newest
+// alert time seen; empty (first load) = only record it, no banner.
+// The server reads its cache only (api/alerts-new), so a poll is cheap.
+var LBQ=[],LBT=null;
+function lbtext(e){var d=new Date(e.at),t=("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);return "New "+e.kind+" login at "+t+" with key "+e.key}
+function lbnext(){var b=$("lbanner"),e=LBQ.shift();if(!e){b.hidden=true;return}b.textContent=e.text;b.dataset.n=e.n;b.hidden=false;clearTimeout(LBT);LBT=setTimeout(lbnext,5000)}
+function lbadd(ev){if(!ev.length)return;if(ev.length>3)LBQ.push({text:ev.length+" new logins",n:ev[0].n});else ev.forEach(function(e){LBQ.push({text:lbtext(e),n:e.n})});if($("lbanner").hidden)lbnext()}
+$("lbanner").onclick=function(){var n=+this.dataset.n;this.hidden=true;LBQ=[];clearTimeout(LBT);if(n)open_(n,"")};
+function lbpoll(){var s=localStorage.getItem("alertseen")||"";fetch("api/alerts-new?since="+encodeURIComponent(s)).then(function(r){return r.json()}).then(function(d){if(d.latest&&d.latest>s)localStorage.setItem("alertseen",d.latest);lbadd(d.events||[])}).catch(function(){})}
+lbpoll();setInterval(function(){if(!document.hidden)lbpoll()},30000);
 function updmark(its){updflush();var nodes=[];
  its.forEach(function(i){var c=$("updl").querySelector('.ucard[data-n="'+i.n+'"]');if(c&&!c.hidden){c.hidden=true;nodes.push(c)}});
  if(!nodes.length)return;updleft();$("utxt").textContent=nodes.length>1?nodes.length+" cleared":"#"+its[0].n+" cleared";$("utoast").hidden=false;
@@ -5229,16 +5239,6 @@ if(cbx){cbx.checked=!tab.hidden;cbx.onchange=function(){tab.hidden=!this.checked
 // #794: unread badge = a reply to a step question the user has not seen; opening the chat shows that thread and clears it
 var bdg=mk("span","chatbadge"),usid="";bdg.hidden=true;tab.appendChild(bdg);
 function unread(){fetch("api/chat-unread").then(function(r){return r.json()}).then(function(d){usid=d.sid||"";bdg.textContent=d.n>9?"9+":d.n;bdg.hidden=!d.n;tab.title=d.n?"Chat ("+d.n+" unread)":"Chat"}).catch(function(){})}
-// #1128: banner for new VPN/SSH logins. localStorage "alertseen" = newest
-// alert time seen; empty (first load) = only record it, no banner.
-// The server reads its cache only (api/alerts-new), so a poll is cheap.
-var LBQ=[],LBT=null;
-function lbtext(e){var d=new Date(e.at),t=("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);return "New "+e.kind+" login at "+t+" with key "+e.key}
-function lbnext(){var b=$("lbanner"),e=LBQ.shift();if(!e){b.hidden=true;return}b.textContent=e.text;b.dataset.n=e.n;b.hidden=false;clearTimeout(LBT);LBT=setTimeout(lbnext,5000)}
-function lbadd(ev){if(!ev.length)return;if(ev.length>3)LBQ.push({text:ev.length+" new logins",n:ev[0].n});else ev.forEach(function(e){LBQ.push({text:lbtext(e),n:e.n})});if($("lbanner").hidden)lbnext()}
-$("lbanner").onclick=function(){var n=+this.dataset.n;this.hidden=true;LBQ=[];clearTimeout(LBT);if(n)open_(n,"")};
-function lbpoll(){var s=localStorage.getItem("alertseen")||"";fetch("api/alerts-new?since="+encodeURIComponent(s)).then(function(r){return r.json()}).then(function(d){if(d.latest&&d.latest>s)localStorage.setItem("alertseen",d.latest);lbadd(d.events||[])}).catch(function(){})}
-lbpoll();setInterval(function(){if(!document.hidden)lbpoll()},30000);
 unread();setInterval(function(){if(!document.hidden)unread()},30000);document.addEventListener("visibilitychange",function(){if(!document.hidden)unread()});
 function chat(){var u=usid?"&sid="+usid:"";if(usid&&fr){fr.src="chat?embed=1"+u}
  if(!fr){fr=mk("iframe","chatframe");fr.title="Receptionist chat";fr.src="chat?embed=1"+u;pan.appendChild(fr)}
