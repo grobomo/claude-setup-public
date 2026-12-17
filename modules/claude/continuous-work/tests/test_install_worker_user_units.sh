@@ -19,8 +19,8 @@ G
 chmod +x "$T/bin/systemctl"
 fails=0
 chk() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
-run() { : >"$T/sc.log"; HOME=$T/home XDG_CONFIG_HOME= REPO=$T/repo SYSTEMCTL=$T/bin/systemctl sh "$S" >"$T/out"; echo $? >"$T/rc"; }
-U=$T/home/.config/systemd/user
+run() { : >"$T/sc.log"; HOME=$T/home XDG_CONFIG_HOME='' REPO=$T/repo SYSTEMCTL=$T/bin/systemctl sh "$S" >"$T/out"; echo $? >"$T/rc"; }
+export U=$T/home/.config/systemd/user
 run
 chk "real list names clean-own-tmp" 'grep -q "^clean-own-tmp " "$H/worker-user-units.txt"'
 chk "first run: both files copied" 'cmp -s "$U/clean-own-tmp.timer" "$T/repo/modules/system/maintenance/clean-own-tmp.timer" && test -f "$U/clean-own-tmp.service"'
