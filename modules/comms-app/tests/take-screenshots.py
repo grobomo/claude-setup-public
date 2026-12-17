@@ -14,6 +14,7 @@ from issue_route import route_issue, watch_issue_requests  # noqa: E402
 import safe_route  # noqa: E402
 from now_route import now_list_handler  # noqa: E402
 from tap_explain import tap as tap_explain  # noqa: E402
+from look import under_reduced_motion  # noqa: E402
 safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
 # #958: the one phone size; every check uses these
@@ -192,11 +193,10 @@ def shots(page, mode):
             and dl[:nd] == dd and dd == sorted(dd, reverse=True)
             and (nd < 2 or dd[-2] - dd[-1] == 60) and an == "drop"):
         fail("refresh drop: %r" % r)
-    page.emulate_media(reduced_motion="reduce")
-    an = page.evaluate("(()=>{document.getElementById('refresh')"
-                       ".click();return getComputedStyle(document"
-                       ".querySelector('#list>.drop')).animationName})()")
-    page.emulate_media(reduced_motion="no-preference")
+    an = under_reduced_motion(  # lib/look.py, shared with the walker
+        page, "(()=>{document.getElementById('refresh')"
+        ".click();return getComputedStyle(document"
+        ".querySelector('#list>.drop')).animationName})()")
     if an != "none":
         fail("reduce motion still animates: %r" % an)
     # #133: the status lines fall too, after the top card. An empty
@@ -221,10 +221,8 @@ def shots(page, mode):
     if not (r[0] >= 3 and -2 <= r[1] <= 0 and r[3] > r[2]
             and r[4] == "dropbig"):
         fail("#133 v7 drop at once / search bar: %r" % (r,))
-    page.emulate_media(reduced_motion="reduce")
-    an = page.evaluate("getComputedStyle(document.getElementById("
-                       "'sbar')).animationName")
-    page.emulate_media(reduced_motion="no-preference")
+    an = under_reduced_motion(page, "getComputedStyle(document"
+                              ".getElementById('sbar')).animationName")
     if an != "none":
         fail("reduce motion: search bar still animates: %r" % an)
     page.wait_for_timeout(500)  # held fetch answers before v6

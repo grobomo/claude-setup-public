@@ -73,6 +73,27 @@ mapped in `tools/local-tests.d/ux-walker-file-cards-1050.conf`.
   Playwright on the worker host); the manager's browser run covers it.
 - Test: `tests/test_checks_layout.py`; a shrunk button in the fixture fails.
 
+## Look checks (#1056, phase 3)
+
+- `checks_look.py`: rules over the page facts, same shape as the layout
+  checks: `contrast` (4.5:1, #236), `rawtoken` (ROUTE_ENABLED, `${x}`,
+  `{{x}}` in visible text, #955), `undefined` ("undefined", "NaN",
+  "[object Object]"), `motion` (animates under reduced motion, #133),
+  `tap100` (no change within 100 ms of a tap, #145), `console` (console
+  or page errors). `checks_look.py FACTS.json...` prints findings.
+- Facts: `contrast` and `console` come from facts.py (phase 1);
+  `add_look_facts(page, facts)` adds `texts` and `animating`;
+  `measure_tap(page, SEL, facts)` holds the app's `/api/` requests,
+  taps, and records ms to the first DOM change in `taps`.
+- Shared with CI: the reduced-motion steps (emulate, read, restore) are
+  `modules/comms-app/tests/lib/look.py`, imported by take-screenshots.py
+  and checks_look.py. CI has no contrast, raw-token, tap-timing or
+  console-message check in take-screenshots.py, so nothing else moved.
+- Known gap: facts.py has no font size, so large text is held to 4.5:1
+  too (WCAG allows 3:1). Stricter, so it never misses a failure; a
+  false hit is a heading, easy to spot.
+- Test: `tests/test_checks_look.py` (stub page for the browser parts).
+
 ## The LLM step (phase 7, #1051)
 
 Plan: wiki/plans/ux-walker.md (decisions 2, 3, 4, 8). This folder holds the glue that turns a folder of screenshots into UX findings. The walker phases that make the screenshots (page facts, flows) come in other cards; the input here is just a folder.
