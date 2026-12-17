@@ -39,6 +39,12 @@
 /modules/claude/continuous-work/stop-rules/           @REPO-OWNER
 /modules/claude/continuous-work/write-stop-rules-bundle.sh @REPO-OWNER
 
+# Alarm handling and the agent firewall (#1172)
+/modules/claude/office-watchdog/                      @REPO-OWNER
+/tools/worker-alarm                                   @REPO-OWNER
+/modules/agent-firewall/                              @REPO-OWNER
+/tools/board                                          @REPO-OWNER
+
 # CI, branch rules, this list and its checker
 /.github/                                             @REPO-OWNER
 /.gitattributes                                       @REPO-OWNER
