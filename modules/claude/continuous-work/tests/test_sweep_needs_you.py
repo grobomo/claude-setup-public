@@ -134,5 +134,39 @@ check("21 next hour: still one row", len(open(F).read().splitlines()) == 1)
 gh_fail.append(1)
 check("22 GitHub down: exit 1, no row", sw.main([], app, 5000 + 90000) == 1
       and len(open(F).read().splitlines()) == 1)
+
+# Auto-queue (#1111): Waiting cards with no open ask go to Queued.
+FULL = {  # every comment of a card, oldest first (as the API lists them)
+    21: ["[claude] note, no marker"],
+    22: ["[claude] Ship?\n<!-- ask: yes | no -->"],
+    23: ["[claude] Ship?\n<!-- ask: yes | no -->", "[user1] yes"],
+    24: ["[claude] gsu plan, no marker"],
+}
+gh_fail.clear()
+ISSUES[:] = [iss(n, f"c{n}") for n in FULL]
+app.issue_comments = lambda n: [{"body": x} for x in FULL.get(n, [])]
+app.board = lambda full=False, raw=False: {21: "Waiting on user", 22: "Waiting on user",
+                                           23: "Waiting on user", 24: "Pending approval"}
+for f in (F, S):
+    os.path.exists(f) and os.remove(f)
+moved = []
+mv = lambda n: moved.append(n) or True
+sw.main([], app, 10000, mv)
+check("23 first run: nothing moved yet", moved == [])
+sw.main([], app, 10000 + 600, mv)
+check("24 second run 10 min later: still nothing", moved == [])
+sw.main([], app, 10000 + 900, mv)
+check("25 no marker: moved after 2nd run >= 15 min (test 1)", 21 in moved)
+check("26 open ask: not moved (test 2)", 22 not in moved)
+check("27 ask answered by the user: moved (test 3)", 23 in moved)
+check("28 Pending approval, no ask: not moved (test 4)", 24 not in moved)
+check("29 moved cards leave the state", json.load(open(S))["noask"] == {})
+os.remove(S)
+moved.clear()
+sw.main([], app, 20000, mv)
+sw.main(["--dry-run"], app, 20000 + 900, mv)
+check("30 --dry-run: no board call (test 5)", moved == [])
+st, _ = sw.auto_queue([21], {"noask": {"21": 0, "99": 0}}, 100)
+check("31 a card that leaves is forgotten", _["noask"] == {"21": 0} and st == [])
 print("failed", fails)
 sys.exit(1 if fails else 0)
