@@ -2177,6 +2177,54 @@ def search_hides_sched(browser):
         ctx.close()
 
 
+def status_row(browser):
+    """#956: less chrome above the first card at 390x844 (UX walk 1, 4, 13).
+    Closed by default: the first card starts at y <= 300, the alarm stays
+    on the status row (#251); a tap opens the server and Stop all lines.
+    A jump to the status banner is not covered by the sticky bars.
+    While the search box has text the status block is hidden (#908)."""
+    ctx = browser.new_context(plain=True, viewport={"width": 390, "height": 844}, locale="en-US")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"956: {e}"))
+    page.goto(base + "/")
+    page.wait_for_selector("#list li")
+    page.wait_for_selector("#usage .uc")
+    page.wait_for_timeout(1500)
+    m = page.evaluate("""(()=>{var q=function(s){return document.querySelector(s)},
+      L=q('#list li:not(.grp)'),N=q('#nowl li'),F=N&&N.offsetParent?N:L;
+      return [F.getBoundingClientRect().top,q('#sdet').offsetParent===null,
+      q('#usage').getAttribute('aria-expanded'),q('#usage').textContent.length,
+      !!q('#usage .uc')]})()""")
+    if m[0] > 300:
+        fail("#956 first card top %.0f px, over 300: %r" % (m[0], m))
+    if not m[1] or m[2] != "false":
+        fail("#956 status details not folded by default: %r" % m)
+    if not m[4]:
+        fail("#956 alarm chip missing on the status row: %r" % m)
+    page.click("#usage")
+    o = page.evaluate("[document.querySelector('#sdet').offsetParent!==null,document.querySelector('#usage').getAttribute('aria-expanded'),localStorage.getItem('sopen')]")
+    if o != [True, "true", "1"]:
+        fail("#956 tap does not open the status details: %r" % o)
+    page.click("#usage")
+    # finding 4: a jump to the banner leaves it below the sticky bars
+    page.evaluate("document.querySelector('#cstat').scrollIntoView()")
+    page.wait_for_timeout(400)
+    c = page.evaluate("""[document.querySelector('#cstat').getBoundingClientRect().top,
+      document.querySelector('#sbar').getBoundingClientRect().bottom]""")
+    if c[0] < c[1] - 1:
+        fail("#956 sticky bars cover the status banner: %r" % c)
+    page.evaluate("scrollTo(0,0)")
+    # finding 13: search hides the status block, clearing brings it back
+    page.fill("#sq", "zebra")
+    v = page.evaluate("[document.querySelector('#cstat').offsetParent!==null,document.querySelector('#sdet').offsetParent!==null]")
+    if v != [False, False]:
+        fail("#956 status block still shown while searching: %r" % v)
+    page.fill("#sq", "")
+    if not page.is_visible("#cstat"):
+        fail("#956 status banner not back after search is cleared")
+    ctx.close()
+
+
 def file_attach(browser):
     """#774: PDF and text files next to pictures, at phone width.
     Chat: chips with name, size and a 44 px x; a refused type says why;
@@ -3228,6 +3276,16 @@ with sync_playwright() as p:
     browser = (p.chromium.connect_over_cdp(os.environ["PW_CDP_URL"])
                if os.environ.get("PW_CDP_URL")
                else p.chromium.launch(channel="chrome"))
+    # #956: the status details are folded by default; the older checks
+    # click Stop all, P0 and the alarm chip, so their contexts start
+    # with them open. status_row() asks for plain=True (the real default).
+    _nc = browser.new_context
+    def _ctx(plain=False, **kw):
+        c = _nc(**kw)
+        if not plain:
+            c.add_init_script("try{if(localStorage.getItem('sopen')===null)localStorage.setItem('sopen','1')}catch(e){}")
+        return c
+    browser.new_context = _ctx
     _new_context = browser.new_context
     def _ctx_with_timeout(*a, **k):  # #951: every context gets the timeout
         c = _new_context(*a, **k); c.set_default_timeout(SHOT_TIMEOUT_MS); return c
@@ -3281,6 +3339,10 @@ with sync_playwright() as p:
         search_hides_sched(browser)
     except Exception as e:
         fail(f"#908: stopped: {str(e)[:400]}")
+    try:
+        status_row(browser)
+    except Exception as e:
+        fail(f"#956: stopped: {str(e)[:400]}")
     try:
         file_attach(browser)
     except Exception as e:
