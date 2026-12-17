@@ -1,0 +1,342 @@
+#!/usr/bin/python3 -I
+"""report-ci-health: CI health loop (#960, part of #742).
+
+Usage: tools/report-ci-health [--file] [--top N]
+
+Reads the last 7 days of GitHub Actions runs and jobs of CI_REPO (gh api),
+prints per job (key "WORKFLOW / JOB"): runs, failure rate on main, flaky
+count, median and p90 duration, queue wait, and last week's numbers.
+Flaky (arXiv 2602.02307): the same head sha has both a failed and a
+passed attempt of the job (reruns included).
+
+Default is read-only. With --file (the daily timer) it also
+  1. files ONE worker card for the worst job over a threshold (never a
+     twin: an open card that names the job is skipped),
+  2. comments on a closed CI card whose job is still over the threshold
+     and no better than when the card was filed,
+  3. stores today's numbers in STATE_DIR/ci-health.jsonl (the trend).
+Env: CI_REPO (default: the checkout's repo, via gh), REPO (board repo for
+say; else board.env), GH, BOARD, SECRETARY, STATE_DIR, NOW (epoch, tests),
+CI_MAX_RUNS (jobs are fetched per run; default 300).
+Exit 0, 1 gh failed, 2 usage.
+"""
+import json, math, os, re, statistics, subprocess, sys, tempfile, time
+from datetime import datetime, timezone
+
+# Thresholds: the only place (#960). A job over any of them gets a card.
+FLAKY_MIN = 2          # flaky shas in 7 days
+FAIL_RATE_MAX = 10.0   # percent of finished attempts on main
+P90_MAX_MIN = 15.0     # minutes
+MIN_ATTEMPTS = 5       # fewer finished attempts on main: no rate verdict
+DAY = 86400
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = ""   # set by resolve_repos() in main: CI_REPO, else this checkout
+BOARD_REPO = ""
+STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
+    "~/.local/state/claude-setup")
+HIST = os.path.join(STATE, "ci-health.jsonl")
+
+
+def resolve_repos():
+    """CI_REPO (override), else the checkout's own repo via gh; BOARD_REPO
+    (OWNER/NAME of the card repo, for `secretary say`) is env REPO, else
+    REPO= in board.env. No name is hardcoded; fail clearly (#960)."""
+    global REPO, BOARD_REPO
+    ok = lambda x: bool(re.fullmatch(r"[\w.-]+/[\w.-]+", x or ""))
+    REPO = os.environ.get("CI_REPO", "")
+    if not REPO:
+        r = subprocess.run([os.environ.get("GH") or "gh", "repo", "view",
+                            "--json", "nameWithOwner", "-q", ".nameWithOwner"],
+                           capture_output=True, text=True, cwd=HERE)
+        REPO = r.stdout.strip() if r.returncode == 0 else ""
+    if not ok(REPO):
+        raise RuntimeError("no repo: set CI_REPO=OWNER/NAME or run in a checkout gh knows")
+    b = os.environ.get("REPO", "")
+    if not b:
+        try:
+            for line in open(os.path.expanduser(
+                    "~/.config/claude-setup/board.env"), encoding="utf-8"):
+                if line.startswith("REPO="):
+                    b = line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+    BOARD_REPO = b if ok(b) else ""
+
+
+def gh_json(*args):
+    """Run gh api (paginated); return the list of JSON documents."""
+    r = subprocess.run([os.environ.get("GH") or "gh", "api", "--paginate",
+                        *args], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError((r.stderr or r.stdout).strip()[:200])
+    dec, s, out, i = json.JSONDecoder(), r.stdout, [], 0
+    while True:
+        while i < len(s) and s[i].isspace():
+            i += 1
+        if i >= len(s):
+            return out
+        obj, i = dec.raw_decode(s, i)
+        out.append(obj)
+
+
+def ts(s):
+    if not s:
+        return None
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+
+def fetch(now, max_runs):
+    """-> list of job dicts (name, key, sha, branch, outcome, dur, wait,
+    url) for runs created in the last 7 days."""
+    since = datetime.fromtimestamp(now - 7 * DAY, timezone.utc).strftime("%Y-%m-%d")
+    runs = []
+    for doc in gh_json(f"repos/{REPO}/actions/runs", "-X", "GET",
+                       "-f", f"created=>={since}", "-f", "per_page=100"):
+        runs += doc.get("workflow_runs", [])
+    runs = [r for r in runs if r.get("status") == "completed"
+            and (ts(r.get("created_at")) or 0) >= now - 7 * DAY]
+    runs.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+    jobs = []
+    for r in runs[:max_runs]:
+        for doc in gh_json(f"repos/{REPO}/actions/runs/{r['id']}/jobs",
+                           "-X", "GET", "-f", "filter=all", "-f", "per_page=100"):
+            for j in doc.get("jobs", []):
+                c = j.get("conclusion")
+                out = ("pass" if c == "success"
+                       else "fail" if c in ("failure", "timed_out") else None)
+                st, en, cr = (ts(j.get(k)) for k in
+                              ("started_at", "completed_at", "created_at"))
+                jobs.append({
+                    "key": f"{r.get('name', '?')} / {j.get('name', '?')}",
+                    "sha": r.get("head_sha"), "branch": r.get("head_branch"),
+                    "out": out, "url": j.get("html_url") or r.get("html_url"),
+                    "dur": en - st if out and st and en else None,
+                    "wait": st - cr if st and cr and st >= cr else None})
+    return jobs
+
+
+def pct(vals, p):
+    v = sorted(vals)
+    return v[max(0, math.ceil(p * len(v)) - 1)] if v else 0
+
+
+def stats(jobs):
+    """-> {key: numbers} from fetch() rows."""
+    by = {}
+    for j in jobs:
+        by.setdefault(j["key"], []).append(j)
+    res = {}
+    for key, rows in by.items():
+        done = [j for j in rows if j["out"]]
+        main = [j for j in done if j["branch"] == "main"]
+        outs = {}
+        for j in done:
+            outs.setdefault(j["sha"], set()).add(j["out"])
+        durs = [j["dur"] for j in done if j["dur"] is not None]
+        waits = [j["wait"] for j in rows if j["wait"] is not None]
+        mfail = sum(j["out"] == "fail" for j in main)
+        res[key] = {
+            "n": len(done), "main_n": len(main),
+            "fail": round(100 * mfail / len(main), 1) if main else 0.0,
+            "flaky": sum(len(o) == 2 for o in outs.values()),
+            "p50": statistics.median(durs) if durs else 0,
+            "p90": pct(durs, 0.9), "wait": statistics.median(waits) if waits else 0,
+            "links": [j["url"] for j in done if j["out"] == "fail"][:5]}
+    return res
+
+
+def problems(s):
+    """-> [(metric, value, limit text)] over a threshold."""
+    p = []
+    if s["flaky"] >= FLAKY_MIN:
+        p.append(("flaky", s["flaky"], f">= {FLAKY_MIN} in 7 days"))
+    if s["main_n"] >= MIN_ATTEMPTS and s["fail"] > FAIL_RATE_MAX:
+        p.append(("fail", s["fail"], f"> {FAIL_RATE_MAX:g} % on main"))
+    if s["p90"] > P90_MAX_MIN * 60:
+        p.append(("p90", round(s["p90"]), f"> {P90_MAX_MIN:g} min"))
+    return p
+
+
+def worst_first(res):
+    bad = [(k, s) for k, s in res.items() if problems(s)]
+    bad.sort(key=lambda x: (-len(problems(x[1])), -x[1]["flaky"],
+                            -x[1]["fail"], x[0]))
+    return bad
+
+
+def dur(sec):
+    return f"{sec:.0f}s" if sec < 90 else f"{sec / 60:.0f}m"
+
+
+def table(res, prev, top):
+    """38-column text: per job 3 lines, worst first."""
+    order = [k for k, _ in worst_first(res)]
+    order += sorted((k for k in res if k not in order),
+                    key=lambda k: (-res[k]["p90"], k))
+    lines = ["CI health, last 7 days", "-" * 38]
+    for k in order[:top]:
+        s = res[k]
+        flag = "!" if problems(s) else " "
+        lines.append(f"{flag}{k}"[:38])
+        lines.append(f"  runs {s['n']:3d} fail {s['fail']:4.1f}% flaky {s['flaky']:2d}")
+        lines.append(f"  p50 {dur(s['p50'])} p90 {dur(s['p90'])} wait {dur(s['wait'])}")
+        o = prev.get(k)
+        lines.append(f"  was fail {o['fail']:.1f}% flaky {o['flaky']} p90 {dur(o['p90'])}"[:38]
+                     if o else "  was: no data a week ago")
+    if len(order) > top:
+        lines.append(f"... and {len(order) - top} more jobs")
+    return "\n".join(lines)
+
+
+def read_hist():
+    rows = []
+    try:
+        with open(HIST, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return rows
+
+
+def last_week(rows, now):
+    """Latest snapshot at least 6 days old (and under 14)."""
+    best = [r for r in rows if "units" in r and now - 14 * DAY <= r["t"] <= now - 6 * DAY]
+    return max(best, key=lambda r: r["t"])["units"] if best else {}
+
+
+def run_tool(name, *args):
+    exe = os.environ.get(name.upper()) or os.path.join(HERE, name)
+    return subprocess.run([exe, *args], capture_output=True, text=True)
+
+
+def open_titles():
+    r = run_tool("board", "list")
+    if r.returncode:
+        raise RuntimeError("board list failed: " + (r.stderr or r.stdout).strip()[:200])
+    return [ln.lower() for ln in r.stdout.splitlines() if "[done]" not in ln.lower()]
+
+
+def card_text(key, s, probs):
+    what = ", ".join(f"{m} {v}" for m, v, _ in probs)
+    title = f"[L2] Plan: CI: {key}: {what}"
+    body = [f"CI health loop (#960): job '{key}' is over a threshold in the last 7 days.", ""]
+    for m, v, lim in probs:
+        body.append(f"- {m}: {v} (limit {lim})")
+    body += [f"- runs {s['n']}, p50 {dur(s['p50'])}, p90 {dur(s['p90'])}, "
+             f"queue wait {dur(s['wait'])}", "", "Failed runs:"]
+    body += [f"- {u}" for u in s["links"]] or ["- (none)"]
+    body += ["", "Find the cause and fix it (or fix the test). tools/report-ci-health "
+             "checks next week whether the job got better."]
+    return title, "\n".join(body)
+
+
+def file_card(res, rows, now):
+    """File the worst job that has no open card. -> number or None."""
+    titles = open_titles()
+    for key, s in worst_first(res):
+        if any(key.lower() in t for t in titles):
+            continue
+        probs = problems(s)
+        title, body = card_text(key, s, probs)
+        fd, path = tempfile.mkstemp(suffix=".md")
+        with os.fdopen(fd, "w") as f:
+            f.write(body + "\n")
+        try:
+            r = run_tool("board", "add", "Queued", title, "-F", path,
+                         "--label", "worker-ok")
+        finally:
+            os.unlink(path)
+        if r.returncode:
+            raise RuntimeError("board add failed: " + (r.stderr or r.stdout).strip()[:200])
+        m = re.search(r"#(\d+)", r.stdout)
+        num = int(m.group(1)) if m else 0
+        print(f"filed #{num}: {title}")
+        rows.append({"t": now, "filed": {"key": key, "card": num,
+                                         "m": {m_: v for m_, v, _ in probs}}})
+        return num
+    print("nothing to file" if not worst_first(res) else
+          "worst jobs already have an open card")
+    return None
+
+
+def check_closed(res, rows, new, now):
+    """Comment once on each closed CI card whose job did not improve."""
+    done = {r["checked"] for r in rows if "checked" in r}
+    for r in [r for r in rows if "filed" in r]:
+        f = r["filed"]
+        if f["card"] in done or run_tool("board", "is-open", str(f["card"])).returncode == 0:
+            continue
+        s = res.get(f["key"])
+        if s is None:
+            continue
+        cur = {m: v for m, v, _ in problems(s)}
+        same = {m: v for m, v in cur.items() if m in f["m"] and v >= f["m"][m]}
+        if same:
+            text = (f"[L2 ci-health] #{f['card']} is closed but '{f['key']}' did not "
+                    "improve: " + ", ".join(f"{m} {v} (was {f['m'][m]})"
+                                            for m, v in same.items()) + ".")
+            if not BOARD_REPO:
+                raise RuntimeError("no board repo: set REPO=OWNER/NAME (env or board.env)")
+            fd, path = tempfile.mkstemp(suffix=".txt")
+            with os.fdopen(fd, "w") as fh:
+                fh.write(text + "\n")
+            try:
+                x = run_tool("secretary", "say", f"{BOARD_REPO}#{f['card']}", "-F", path)
+            finally:
+                os.unlink(path)
+            if x.returncode:
+                print(f"comment on #{f['card']} failed: {x.stderr.strip()[:100]}",
+                      file=sys.stderr)
+                continue
+            print(f"commented on closed #{f['card']}")
+        new.append({"t": now, "checked": f["card"]})
+
+
+def main(argv):
+    top, do_file, it = 10, False, iter(argv)
+    for a in it:
+        if a == "--file":
+            do_file = True
+        elif a == "--top":
+            try:
+                top = int(next(it, "0"))
+            except ValueError:
+                top = 0
+            if top <= 0:
+                sys.stderr.write(__doc__)
+                return 2
+        else:
+            sys.stderr.write(__doc__)
+            return 2
+    now = int(os.environ.get("NOW") or time.time())
+    try:
+        resolve_repos()
+        res = stats(fetch(now, int(os.environ.get("CI_MAX_RUNS") or 300)))
+    except (RuntimeError, OSError, ValueError) as e:
+        print(f"report-ci-health: gh failed: {e}", file=sys.stderr)
+        return 1
+    rows = read_hist()
+    print(table(res, last_week(rows, now), top))
+    if not do_file:
+        return 0
+    new = []
+    try:
+        check_closed(res, rows, new, now)
+        file_card(res, new, now)
+    except RuntimeError as e:
+        print(f"report-ci-health: {e}", file=sys.stderr)
+    new.append({"t": now, "units": {k: {x: s[x] for x in ("n", "fail", "flaky", "p90")}
+                                    for k, s in res.items()}})
+    os.makedirs(STATE, exist_ok=True)
+    with open(HIST, "a", encoding="utf-8") as f:
+        for r in new:
+            f.write(json.dumps(r) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -201,6 +201,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 Plans
 - [Setup scripts: fresh server -> working Claude](plans/setup-script.md)
 - [Modular VPS builder: secure a new server to our standard](plans/vps-builder.md) -- draft, #68
+- [CI health loop: an agent watches CI and files fixes (#960)](plans/ci-health-loop.md)
 - [Wiki viewer: browse the wiki like Wikipedia from the phone](plans/wiki-viewer.md) -- draft, #69
 - [Multi-Claude: several Claudes on the same projects](plans/multi-claude.md) -- draft, #68
 - [Essence transfer tests: does a second Claude work like me?](plans/essence-transfer-tests.md) -- draft, #68

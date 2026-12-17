@@ -1,0 +1,13 @@
+# Daily CI health loop (#960): measure, file the worst job as a card,
+# check closed CI cards. Triggered by ci-health.timer. Installed by
+# install-continuous-work.sh. Plan: wiki/plans/ci-health-loop.md
+[Unit]
+Description=Report CI health and file a card for the worst job
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/claude-setup/tools/report-ci-health --file
+Nice=10
+MemoryMax=200M
+TimeoutStartSec=10min
