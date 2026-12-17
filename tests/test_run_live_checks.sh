@@ -64,6 +64,11 @@ chk "no section: skipped, logged, silent on card" '! grep -q "#13" $T/log && ech
 chk "unsafe lines refused, nothing removed" '[ -f app.txt ] && [ $(grep -c "FAIL.*refused" $T/log) = 11 ] && ! ls out.txt x jar hdr 2>/dev/null && ! grep -q "tok=x" $T/log && grep -q "^LABEL 14$" $T/log'
 chk "untracked file refused by name" 'grep -q "FAIL grep -q tok secret.env: refused: grep only files tracked" $T/log'
 chk "local curl with allowed flags accepted" 'printf "Live check: curl -sSf -m 2 http://127.0.0.1:9/\n" >"$T/b/c" && python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();sys.exit(l.allowed(\"curl -sSf -m 2 http://127.0.0.1:9/\")[0] is None)" "$S"'
+A() { python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();sys.exit(l.allowed(sys.argv[2])[0] is None)" "$S" "$1"; }
+for c in "grep -nf secret.env app.txt" "grep -ne x app.txt" "grep --file=x app.txt" "grep -A 3 x app.txt" "grep -Z x app.txt" "grep -q x"; do
+  chk "grep refused: $c" '! A "$c"'
+done
+chk "grep accepted: -qF text app.txt" 'A "grep -qF text app.txt"'
 chk "subject without card: ignored" '[ $(grep -c "^live check:" <<<"$OUT") = 4 ]'
 chk "a failure: exit 0 (reports went out)" '[ $RC = 0 ]'
 printf '#!/bin/bash\nsleep 5\n' >tests/t_slow.sh

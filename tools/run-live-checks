@@ -13,7 +13,7 @@ a timeout, as an argv list (no shell). Only read-only shapes are
 allowed (the PR body can be edited after merge, so it must not be
 able to run anything):
   curl [-sSfI combos|-m N] ONE http://127.0.0.1[:port]/ or localhost URL
-  grep [opts] PATTERN FILE...  (FILEs tracked by git; no -r/-e/-f)
+  grep [-qnicvFEwlxHh] PATTERN FILE...  (FILEs tracked by git)
   test -e|-f|-d|-x PATH
   bash tests/X.sh | python3 -I tests/X.py (reviewed repo files)
 A refused line counts as a failure (it says why).
@@ -112,13 +112,20 @@ def allowed(line):
             return argv, None
         return None, "refused: curl reads exactly one http://127.0.0.1 or localhost URL"
     if cmd == "grep":
-        if any(a.startswith(("-f", "--file", "-e", "--regexp", "-r", "-R",
-                             "--recursive", "--dereference-recursive"))
-               for a in args):
-            return None, "refused: grep -e/-f/-r (one pattern, tracked files)"
-        files = [a for a in args if not a.startswith("-")][1:]
+        # allowlist: only value-less flags (combined letters ok),
+        # then exactly one PATTERN, then 1+ tracked files. A
+        # denylist missed combined forms like -nf FILE (#1139).
+        i = 0
+        while i < len(args) and args[i].startswith("-"):
+            if not re.fullmatch(r"-[qnicvFEwlxHh]+", args[i]):
+                return None, f"refused: grep flag {args[i]} not allowed"
+            i += 1
+        rest = args[i:]
+        if len(rest) < 2 or any(a.startswith("-") for a in rest[1:]):
+            return None, "refused: grep [flags] PATTERN FILE..."
+        files = rest[1:]
         tracked = git_files()
-        if files and all(inside(f) and os.path.relpath(
+        if all(inside(f) and os.path.relpath(
                 os.path.realpath(f)) in tracked for f in files):
             return argv, None
         return None, "refused: grep only files tracked in the live tree"
