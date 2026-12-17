@@ -350,6 +350,7 @@ Plans
 - [Sell as a product (#235)](plans/sell-as-product.md) -- phase 0 decided (0055), phase 1 next
 - [Updates feed with an account manager (#233)](plans/updates-feed.md) -- approved, building
 - [Major updates digest, Major level, outage push (#1147)](plans/major-updates-digest.md) -- approved, building
+- [Auto-recall of lessons and decisions (#1147)](plans/auto-recall-notes.md) -- planned
 - [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
 - [Worker autonomy (#275)](plans/worker-autonomy.md) -- built
