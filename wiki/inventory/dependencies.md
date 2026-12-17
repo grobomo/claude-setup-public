@@ -57,7 +57,7 @@ Everything we did not write. One row per component. A component is added only af
 - **Python packages and Go tools:** query OSV (https://osv.dev), no install needed:
   `curl -X POST https://api.osv.dev/v1/query -d '{"package":{"name":"cffi","ecosystem":"PyPI"},"version":"2.1.1"}'`
 - **GitHub repos:** Dependabot vulnerability alerts (enabled on ssh-key-login-setup).
-| DejaVu Sans + Bold (test font) | 2.37 | github.com/dejavu-fonts/dejavu-fonts release (Bitstream Vera / public-domain-style free licence, copy in modules/comms-app/tests/fonts/LICENSE-DejaVu.txt) | files read as fonts only, never executed; pinned in test_test_font.py | tarball `fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7`; DejaVuSans.ttf `7da195a7...8954`; Bold `e6476c1b...7724` (full in test) | comms-app browser check (#1033) | decision in PR #1033; widely packaged font, no code |
+| DejaVu Sans + Bold (test font) | 2.37 | github.com/dejavu-fonts/dejavu-fonts release (Bitstream Vera free licence, copy in modules/comms-app/tests/fonts/LICENSE-DejaVu.txt) | files read as fonts only, never executed; pinned in test_test_font.py | tarball `fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7`; DejaVuSans.ttf `7da195a7...8954`; Bold `e6476c1b...7724` (full in test) | comms-app browser check (#1033) | decision in PR #1033; widely packaged font, no code |
 
 
 ## Check log
