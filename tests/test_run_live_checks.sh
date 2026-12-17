@@ -92,4 +92,20 @@ chk "gh label: -R board repo, not cwd" 'grep -q "^GH issue edit 12 --add-label m
 chk "gh body read: -R PR repo" 'grep -q "^GH pr view -R o/code --json body -q .body 102$" $T/log'
 : >"$T/log"; OUT=$(env -u LABEL_CMD -u CARD_REPO PATH="$T/fg:$PATH" "$S" "$OLD" "$NEW" 2>&1)
 chk "label path never runs gh without -R" '! grep "^GH issue" $T/log | grep -qv -- "-R o/board"'
+# #1193: open ask kept; refused note on a pass is not a failure.
+printf 'Live check: bash tests/t_ok.sh\n' >"$T/b/101"
+printf '#!/bin/bash\n[ "$1" = o/board#11 ] && echo "<!-- ask: q1 -->"\nexit 0\n' >"$T/oa"
+printf '#!/bin/bash\nprintf "SAY %%s :: %%s\\n" "$1" "$2" >>"%s/log"\nexit 2\n' "$T" >"$T/say2"
+chmod +x "$T/oa" "$T/say2"
+: >"$T/log"; OPEN_ASK_CMD=$T/oa "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "open ask: marker is the note's last line" '[ "$(grep -A1 "^SAY o/board#11 ::" $T/log | tail -1)" = "<!-- ask: q1 -->" ]'
+chk "no open ask: message unchanged" '[ "$(grep -A1 "^SAY o/board#12 ::" $T/log | grep -c "ask:")" = 0 ]'
+git commit -q --allow-empty -m "#15 only pass (#105)"; P1=$(git rev-parse HEAD)
+cp "$T/b/101" "$T/b/105"
+OUT=$(SAY_CMD=$T/say2 "$S" "$NEW" "$P1" 2>&1); RC=$?
+chk "pass + say refused: exit 0, logged" '[ $RC = 0 ] && echo "$OUT" | grep -q "card #15: note refused"'
+git commit -q --allow-empty -m "#16 only fail (#106)"; P2=$(git rev-parse HEAD)
+printf 'Live check: bash tests/t_bad.sh\n' >"$T/b/106"
+SAY_CMD=$T/say2 "$S" "$P1" "$P2" >/dev/null 2>&1; RC=$?
+chk "fail + say refused: exit 1" '[ $RC = 1 ]'
 echo "passed $P, failed $F"; [ $F = 0 ]
