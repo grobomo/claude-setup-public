@@ -1,6 +1,6 @@
 # Plan: install prerequisites script
 
-Status: first cut built (#1028): `scripts/install-prereqs.sh` with `--dry-run` and `--check`, tested without root by `tests/test_install_prereqs.sh`. Never run for real yet; real mode untested on a server. Still open: `--check` for steps 1b/3 (updates pending, man page path), a real-server run, and the dev-tools step (modules/system/packages/install-dev-tools.sh). Date: 2026-12-05. Open questions resolved.
+Status: phase 2 built (#1039): `--check` now covers step 1b (`dnf -q check-update`: 0 = PASS, 100 = updates pending, other = dnf error) and step 3 (`man -w sshd_config`), and step 2b runs the dev-tools module (`--dry-run` prints it, `--check` reports its packages). First cut was #1028. All tested without root by `tests/test_install_prereqs.sh` (fakes for dnf, man, rpm, gh, loginctl). Still open: a real-server run of the real mode (needs root, so it is a gsu step for the manager; never tried by a worker). Date: 2026-12-17. Open questions resolved.
 Why: see [decision 0002](../decisions/0002-prereqs-script.md).
 File (when built): `scripts/install-prereqs.sh`
 
@@ -23,8 +23,9 @@ one run, with one password prompt.
 |---|---|---|---|---|
 | 0 | Preflight: right OS, not root, has a terminal, sudo works | read `/etc/os-release`; `[ -t 0 ]`; `sudo -v` (password prompt) | script exits early with a clear message if not | `cat /etc/os-release` output, 2026-12-05 |
 | 1 | Detect dnf 4 vs 5 (the repo-adding syntax differs) | `dnf --version` | prints which one | gh install doc (below) |
-| 1b | Apply all updates (171 pending, 2 critical security, found 2026-12-05) | `sudo dnf upgrade -y` | `dnf -q check-update` exits 0 (nothing pending) | server change log (private wiki) |
+| 1b | Apply all updates (171 pending, 2 critical security, found 2026-12-05) | `sudo dnf upgrade -y` | `dnf -q check-update` exits 0 (nothing pending; 100 = pending, `man dnf`) | server change log (private wiki) |
 | 2 | Install git, podman, tmux, man pages, config-manager plugin | `sudo dnf install -y git podman tmux tar man-db man-pages 'dnf-command(config-manager)'` (tar: missing from the minimal image, found 2026-12-06) | `rpm -q ...` | `dnf info` output, 2026-12-05 |
+| 2b | Install dev tools: EPEL, ShellCheck, gnupg2, git-core (the module keeps its own checks: root, dnf, gpgcheck=1) | `sudo sh modules/system/packages/install-dev-tools.sh` | `rpm -q ShellCheck gnupg2 git-core` | [decision 0018](../decisions/0018-epel-almalinux-altarch.md) |
 | 3 | Restore man pages of installed packages we cite | `sudo dnf reinstall -y openssh-server openssh-clients sudo systemd util-linux` | `man -w sshd_config` prints a path | [decision 0003](../decisions/0003-install-man-pages.md) |
 | 4 | Add GitHub CLI repo | dnf4: `sudo dnf config-manager --add-repo https://cli.github.com/packages/rpm/gh-cli.repo`; dnf5: `sudo dnf config-manager addrepo --from-repofile=<same URL>` | `dnf repolist` lists gh-cli | https://github.com/cli/cli/blob/trunk/docs/install_linux.md |
 | 5 | Install gh. **No `-y`**: script prints the official fingerprints; user compares before accepting the key | `sudo dnf install gh` | `gh --version` | same |
