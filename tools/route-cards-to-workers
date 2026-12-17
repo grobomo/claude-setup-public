@@ -1737,6 +1737,10 @@ class Router:
                 self.c.execute("UPDATE routes SET miss=0 WHERE card=?", (card,))
             gone = x is None or x.get("state") != "OPEN" or not for_workers(x)
             if gone or moved:
+                if x is not None and x.get("state") == "OPEN" and not for_workers(x):
+                    # #1046: the manager took a routed card: loud, not silent
+                    print(f"ERROR #{card} {worker}: route held a card the manager took"
+                          " (label manager); dropping it, re-queue by hand")
                 print(f"#{card} {worker}: card closed, moved or unlabelled -> stop, free")
                 try:
                     self.stop(worker, card, pid, st)

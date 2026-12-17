@@ -284,6 +284,12 @@ for c in "5 Now 3 $MGR" "5 Now 3 $W CLOSED"; do
   chk "C5 card '$c' -> worker stopped, row freed" '[[ $LOG == *"stop claude2 5 45 777"* && $LOG == *"act release 5 claude2"* ]] && [ -z "$(rows)" ]'
 done
 
+# #1046: manager took a routed card: an ERROR line; a closed card: none
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$MGR")"; : >"$T/log"; r
+chk "C6 #1046 routed card taken by the manager: ERROR line" '[[ $OUT == *"ERROR #5 claude2: route held a card the manager took"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W" CLOSED)"; : >"$T/log"; r
+chk "C7 #1046 closed card: no ERROR line" '[[ $OUT != *ERROR* ]]'
+
 # D: Now line and "moved out of Now" (review findings 1, 2)
 reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"
 cards "$(card 5 Now 3 "$W")"; r
