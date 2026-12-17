@@ -10,6 +10,9 @@
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 SRC=$(realpath "${1:-$HERE/claude-sudo-window.sh}")
+if [ -z "${AGW_INNER:-}${GSU_PW_INNER:-}" ] && ! unshare -Urm true 2>/dev/null; then
+  echo "SKIP: no user namespaces here"; exit 0
+fi
 if [ -z "${GSU_PW_INNER:-}" ]; then
   exec env GSU_PW_INNER=1 unshare -Urm bash "$0" "$SRC"
 fi

@@ -35,7 +35,11 @@ if [ -L modules/claude/sudo-window ] &&
 then ok "sudo-window is a symlink to gsu-run"
 else no "folder rename/symlink wrong" ""; fi
 OLD=$(grep -rIn "claude/sudo-window" modules tools tests |
-  grep -v '/tests/test_gsu_wording\.sh:')
+  grep -v '/tests/test_gsu_wording\.sh:' |
+  grep -v '^modules/system/maintenance/setup-sudo-no-syslog\.sh:')
+# ^ root-installed file: editing a comment would raise a gsu
+# approval card for nothing (manager review, PR 859). Fix it
+# together with the next real change to that file.
 if [ -z "$OLD" ]; then ok "no live path names old folder"
 else no "old folder path (#1107):" "$OLD"; fi
 echo "passed $pass, failed $fail"
