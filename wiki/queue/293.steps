@@ -1,5 +1,0 @@
-# gsu: list the worker accounts (#293 stage 2, #603)
-# One run does it all: no config file needed. The script derives
-# PLANUSER (from gsu conf) and the claude<N> worker accounts.
-gsu-file modules/claude/gsu-run/add-gsu-workers.sh /usr/local/sbin/claude-add-gsu-workers e3d9322d9ae330c936bf38cd20a74f7a2998ab0a460e3ecbb70e3b15a9665d6e
-/usr/local/sbin/claude-add-gsu-workers
