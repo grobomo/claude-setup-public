@@ -2437,7 +2437,7 @@ def status_row(browser):
     page.click("#usage")
     page.wait_for_timeout(500)
     t = page.evaluate("[document.querySelector('#sdet').getBoundingClientRect().top,document.querySelector('#sbar').getBoundingClientRect().bottom,innerHeight,scrollY]")
-    snap("4g-alarm-scrolled-open")
+    snap_page(page, "4g-alarm-scrolled-open")
     if not (t[3] < y0 and t[1] - 2 <= t[0] < t[2]):
         fail("#1157 status lines not in view after tap while scrolled down: %r y0=%r" % (t, y0))
     page.evaluate("scrollTo(0,document.documentElement.scrollHeight)")
