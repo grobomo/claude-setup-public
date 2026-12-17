@@ -73,8 +73,8 @@ for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null http://127.0.0.1:$TP/ && 
 U=http://127.0.0.1:$TP
 out=$(curl -s $U/api/list)
 check "1 list: red dots first by P (#108: P0 Next before plain Waiting), then the rest, no PRs" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1]" ]'
-check "2 group: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"grp\"] for i in json.load(sys.stdin)])")" = "['"'"'Needs decision'"'"', '"'"'Needs decision'"'"', '"'"''"'"']" ]'
-check "2b #127: lc = id of Claude's newest comment per issue" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"lc\"] for i in json.load(sys.stdin)])")" = "[504, 503, 502]" ]'
+check "2 group: waiting card (no comment: column), Next card with an open question; not on an answered one" '[ "$(echo "$out" | python3 -c "import json,sys; print([i.get(\"grp\",\"\") for i in json.load(sys.stdin)])")" = "['"'"'Needs decision'"'"', '"'"'Needs decision'"'"', '"'"''"'"']" ]'
+check "2b #127: lc = id of Claude's newest comment per issue" '[ "$(echo "$out" | python3 -c "import json,sys; print([i.get(\"lc\",0) for i in json.load(sys.stdin)])")" = "[504, 503, 502]" ]'
 check "PL1 rows carry the priority; drawn after the dot, before the title (#134)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"p\"] for i in json.load(sys.stdin)])")" = "[0, 3, 3]" ] && [[ "$(curl -s $U/app.js)" == *"\"nodot\"));li.appendChild(el(\"span\",\"pr\",\"P\"+i.p));if(i.new)"* ]]'
 page=$(curl -s $U/)
 check "G1 list rows carry their board status; Next reads as Queued (#87, #141)" '[ "$(echo "$out" | python3 -c "import json,sys; print(\",\".join(i[\"status\"] for i in json.load(sys.stdin)))")" = "Queued,Waiting on user,Queued" ]'
@@ -89,16 +89,16 @@ out=$(sts)
 check "NO1 list: task line #4 -> Now; board-only Now #1 -> Queued (#219)" '[ "$out" = "4Now,2Waiting on user,1Queued" ]'
 out=$(curl -s $U/api/issue/8?show=7 | python3 -c "import json,sys; print(json.load(sys.stdin)[\"status\"])")
 check "NO2 issue detail: same rule, second #8 is not Now, board Queued (#395)" '[ "$out" = "Queued" ]'
-out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i[\"w\"] for i in json.load(sys.stdin)))")
+out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i.get(\"w\",\"\") for i in json.load(sys.stdin)))")
 check "WC1 Now card carries its worker (task line owner), others none (#265)" '[ "$out" = "4:cx,2:,1:" ]'
 # #463: the manager's task line names the worker's card too; the
 # manager's file is read first, the card must still be the worker's
 printf '{"name":"claude","time":%s,"text":"x"}' "$now" > "$SD/claude.json"
 printf '{"time":%s,"task":"#4 reading your comment"}' "$now" > "$SD/claude.task"
-out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i[\"w\"] for i in json.load(sys.stdin)))")
+out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i.get(\"w\",\"\") for i in json.load(sys.stdin)))")
 check "WC1b manager and worker on one card -> worker color (#463)" '[ "$out" = "4:cx,2:,1:" ]'
 printf '{"time":%s,"task":"#2 reading"}' "$now" > "$SD/claude.task"
-out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i[\"w\"] for i in json.load(sys.stdin)))")
+out=$(curl -s $U/api/list | python3 -c "import json,sys; print(\",\".join(str(i[\"n\"])+\":\"+i.get(\"w\",\"\") for i in json.load(sys.stdin)))")
 check "WC1c manager alone on a card -> manager color (#463)" '[ "$out" = "4:cx,2:claude,1:" ]'
 rm -f "$SD/claude.json" "$SD/claude.task"
 printf '{"name":"cx","time":%s,"text":"x"}' $((now-901)) > "$SD/cx.json"
@@ -145,14 +145,14 @@ check "RF5 refresh drops at once: before the fetch, from the saved list; fresh d
 check "RF6 search bar falls too, heavier bounce, still off with reduce motion (#133 v7)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#sbar.drop{animation:dropbig .55s ease-in backwards}"* && "$C" == *"74%{transform:translateY(-.9em)"* ]]'
 check "SR1 no magnifier button: search bar always there (#86)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" != *"id=\"search\""* && "$J" != *"\$(\"search\")"* && "$P" == *"<button id=\"new\" title=\"New issue\">+</button><button id=\"gear\""* ]]'
 check "SR2 search box always shown, above the list (#86)" 'curl -s $U/ | grep -q "<div id=\"sbar\"><input id=\"sq\" type=\"search\"[^>]*><button id=\"sclr\"[^>]*>[^<]*</button></div><div id=\"cstat\"></div><div id=\"ubar\"><button id=\"recent\" [^>]*>.*</svg></button><button id=\"upd\" [^>]*>.*</button><button id=\"unread\" role=\"switch\" aria-checked=\"false\">Unread only</button></div><p id=\"unone\" hidden>Nothing unread</p><div id=\"recv\" hidden><ul id=\"recl\"></ul><p id=\"rend\"></p></div><div id=\"updv\" hidden><button id=\"gsubtn\" type=\"button\" hidden>Review gsu plan</button><button id=\"vfbtn\" type=\"button\" hidden>Review Verify cards</button><div id=\"updl\"></div><p id=\"uend\"></p></div><div id=\"utoast\" role=\"status\" hidden><span id=\"utxt\"></span><button id=\"uundo\" type=\"button\">Undo</button></div><section id=\"schedsec\" aria-label=\"Scheduled tasks\"><h2>Scheduled tasks</h2><ul id=\"schedl\"></ul><p id=\"schede\">No scheduled task has run yet</p></section><ul id=\"nowl\" hidden></ul><ul id=\"pins\" hidden></ul><ul id=\"list\">"'
-check "SR3 search matches issue text too (body, max 2000 chars) (#86)" 'J=$(curl -s $U/app.js); [ "$(echo "$out" | python3 -c "import json,sys; d={i[\"n\"]:i for i in json.load(sys.stdin)}; print(d[4][\"b\"][:13], len(d[4][\"b\"]), d[1][\"b\"])")" = "Zebra details 2000 " ] && [[ "$J" == *"li.dataset.b=i.b"* && "$J" == *"(li.textContent+\" \"+(li.dataset.b||\"\")).toLowerCase().indexOf(q)"* ]]'
+check "SR3 search matches issue text too (body, first 120 chars, #925) (#86)" 'J=$(curl -s $U/app.js); [ "$(echo "$out" | python3 -c "import json,sys; d={i[\"n\"]:i for i in json.load(sys.stdin)}; print(d[4][\"b\"][:13], len(d[4][\"b\"]), d[1][\"b\"])")" = "Zebra details 120 " ] && [[ "$J" == *"li.dataset.b=i.b"* && "$J" == *"(li.textContent+\" \"+(li.dataset.b||\"\")).toLowerCase().indexOf(q)"* ]]'
 check "SR4 typing filters by #n/title, hides empty groups; reload keeps filter" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"sq\").oninput=filter"* && "$J" == *"function filter(){"* && "$J" == *"toLowerCase().indexOf(q)"* && "$J" == *"row(i,L,nw)});NOWD=true;attach();filter();"* ]]'
 n0=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list; n1=$(grep -c . "$T/calls")
 check "SR6 list cached: a 2nd load within 20 s asks GitHub nothing (#86)" '[ "$n1" = "$n0" ]'
 curl -s -o /dev/null $U/api/list?fresh=1; n2=$(grep -c . "$T/calls")
 check "DM1 day/night switch only in settings, not the header (#163)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" != *"id=\"mode\""* && "$P" == *"<div id=\"setmodal\" hidden>"*"<input type=\"checkbox\" id=\"darkmode\"> Dark mode</label>"* && "$J" == *"\$(\"darkmode\").checked=M!=\"light\";\$(\"darkmode\").onchange=function(){document.body.classList.toggle(\"dark\",this.checked);localStorage.setItem(\"mode\",this.checked?\"dark\":\"light\")}"* ]]'
 d0=$(curl -s $U/api/list?done=1); n5=$(grep -c . "$T/calls"); curl -s -o /dev/null $U/api/list?done=1; n6=$(grep -c . "$T/calls")
-check "SD1 done=1: closed issues last as Done, no PRs, not red; plain list has none (#161)" '[ "$(echo "$d0" | python3 -c "import json,sys; d=json.load(sys.stdin); print([i[\"n\"] for i in d], d[-1][\"status\"], bool(d[-1][\"grp\"]), d[-1][\"b\"])")" = "[4, 2, 1, 9] Done False Walrus done" ] && [ "$(curl -s $U/api/list | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1]" ]'
+check "SD1 done=1: closed issues last as Done, no PRs, not red; plain list has none (#161)" '[ "$(echo "$d0" | python3 -c "import json,sys; d=json.load(sys.stdin); print([i[\"n\"] for i in d], d[-1][\"status\"], bool(d[-1].get(\"grp\")), d[-1][\"b\"])")" = "[4, 2, 1, 9] Done False Walrus done" ] && [ "$(curl -s $U/api/list | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1]" ]'
 check "SD2 closed list cached too: 2nd done=1 load reads GitHub 0 times" '[ "$n6" = "$n5" ]'
 check "SD3 settings: show done switch, off by default, saved; list URL asks done=1 (#161)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<input type=\"checkbox\" id=\"showdone\"> Show done issues at the end"* && "$J" == *"var SHOWD=localStorage.getItem(\"done\")==\"1\",SDONE=localStorage.getItem(\"sdone\")!=\"0\",DONE=SHOWD||SDONE;"* && "$J" == *"if(DONE&&!w)load();else filter()"* && "$J" == *"if(DONE)a.push(\"done=1\")"* && "$J" == *"fetch(lq(fresh))"* && "$J" == *"fetch(lq()).then"* ]]'
 check "SD4 search-done box, on by default; filter hides done rows unless searching (#161)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<input type=\"checkbox\" id=\"searchdone\"> Search finds done issues"* && "$J" == *"if(i.status==\"Done\")li.dataset.d=\"1\""* && "$J" == *"var v=q?(!li.dataset.d||SDONE)&&"*":!li.dataset.pc&&(!li.dataset.d||SHOWD)"* ]]'
@@ -160,7 +160,7 @@ check "PN8 pinned card also in its list group, marked; pin block hides while sea
 check "SR7 refresh (?fresh=1) skips the cache: 2 GitHub reads" '[ $((n2-n1)) = 2 ] && curl -s $U/app.js | grep -q "\$(\"refresh\").onclick=function(){load(1)}"'
 # #398: a by-claude card asking in its body (no comment yet) needs you
 touch "$GH_NEW"_bodyask; out=$(curl -s "$U/api/list?fresh=1"); rm -f "$GH_NEW"_bodyask; curl -s -o /dev/null "$U/api/list?fresh=1"
-bd() { echo "$out" | python3 -c "import json,sys; print(sorted({i[\"n\"]: (i[\"grp\"], i[\"lc\"]) for i in json.load(sys.stdin) if i[\"n\"] > 13}.items()))"; }
+bd() { echo "$out" | python3 -c "import json,sys; print(sorted({i[\"n\"]: (i.get(\"grp\",\"\"), i.get(\"lc\",0)) for i in json.load(sys.stdin) if i[\"n\"] > 13}.items()))"; }
 check "BA1 by-claude body ask: dot + issue id as lc; answered, older-than-window or no ask: none (#398)" '[ "$(bd)" = "[(14, ('"'"'Needs decision'"'"', 9014)), (15, ('"'"''"'"', 0)), (16, ('"'"''"'"', 0)), (17, ('"'"''"'"', 0))]" ]'
 check "SR8 phone shows the last list at once, then updates (#86)" 'J=$(curl -s $U/app.js); [[ "$J" == *"var c=cl(),t=performance.now();if(c&&(!fresh||"*"show(JSON.parse(c));"* && "$J" == *"var j=JSON.stringify(d);"*"localStorage.setItem(\"list\",j);"* ]]'
 check "SR5 x in gray circle clears search, shown only with text (#86)" 'P=$(curl -s $U/); C=$(curl -s $U/app.css); J=$(curl -s $U/app.js); [[ "$P" == *"<button id=\"sclr\" title=\"Clear search\" aria-label=\"Clear search\" hidden>"* && "$C" == *"#sclr{position:absolute;right:"*"border-radius:50%;background:var(--gray)"* && "$C" == *"#sq::-webkit-search-cancel-button{-webkit-appearance:none"* && "$J" == *"\$(\"sclr\").onclick=function(){\$(\"sq\").value=\"\";filter();\$(\"sq\").focus()}"* && "$J" == *"\$(\"sclr\").hidden=!\$(\"sq\").value"* ]]'
@@ -1265,10 +1265,10 @@ touch "$T/gh_new"
 printf '#1 [Next] old\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"
 out=$(curl -s "$U/api/list?fresh=1")
 check "NW1 priority first, then new: new P4 after old P3 (#244)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin)])")" = "[4, 2, 1, 5, 6]" ]'
-check "NW2 only the Queued 0-comment card is new (#149)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin) if i[\"new\"]])")" = "[5]" ]'
+check "NW2 only the Queued 0-comment card is new (#149)" '[ "$(echo "$out" | python3 -c "import json,sys; print([i[\"n\"] for i in json.load(sys.stdin) if i.get(\"new\",False)])")" = "[5]" ]'
 # #551: ok|problem (a test prompt) gives no red dot; yes|no does. Card
 # 6 sits in Verify and stays in its Verify group either way.
-dv() { curl -s "$U/api/list?fresh=1" | python3 -c "import json,sys; print([(i[\"grp\"], i[\"status\"]) for i in json.load(sys.stdin) if i[\"n\"]==6])"; }
+dv() { curl -s "$U/api/list?fresh=1" | python3 -c "import json,sys; print([(i.get(\"grp\",\"\"), i[\"status\"]) for i in json.load(sys.stdin) if i[\"n\"]==6])"; }
 echo "OK | Problem" > "$T/gh_new_okprob"; out=$(dv)
 check "OP1 Verify card whose ask is ok|problem: no dot, stays in Verify (#551)" '[ "$out" = "[('"'"''"'"', '"'"'Verify'"'"')]" ]'
 echo "yes | no" > "$T/gh_new_okprob"; out=$(dv)
@@ -1284,12 +1284,12 @@ check "OP3 is_test_prompt: exactly ok|problem, any case or order (#551)" '[ "$ou
 printf '#1 [Done] old\n#2 [Waiting on user] needs you\n#4 [Next] P0 next\n' > "$T/st/board-snapshot.txt"
 cp "$T/board" "$T/board.226"; printf '#!/bin/sh\necho "#6 [Review] x"\n' > "$T/board"
 rm -f "$T/st/reception-board.txt"; out=$(curl -s "$U/api/list?fresh=1"); cp "$T/board.226" "$T/board"
-check "BG4 one block per status; Done, then unknown last (#226)" '[ "$(echo "$out" | python3 -c "import json,sys; h=[i[\"grp\"] or i[\"status\"] for i in json.load(sys.stdin)]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x])")" = "['"'"'Needs decision'"'"', '"'"'Queued'"'"', '"'"'Done'"'"', '"'"'Review'"'"']" ]'
+check "BG4 one block per status; Done, then unknown last (#226)" '[ "$(echo "$out" | python3 -c "import json,sys; h=[i.get(\"grp\",\"\") or i[\"status\"] for i in json.load(sys.stdin)]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x])")" = "['"'"'Needs decision'"'"', '"'"'Queued'"'"', '"'"'Done'"'"', '"'"'Review'"'"']" ]'
 # #455: a Pending approval card (other columns) is its own group,
 # #582: it shows as Needs approval, ahead of Needs decision.
 cp "$T/board" "$T/board.455"; printf '#!/bin/sh\necho "#6 [Pending approval] x"\n' > "$T/board"
 rm -f "$T/st/reception-board.txt"; out=$(curl -s "$U/api/list?fresh=1"); cp "$T/board.455" "$T/board"
-check "BG6 Pending approval reads Needs approval, first, before Needs decision (#455, #582)" '[ "$(echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); h=[i[\"grp\"] or i[\"status\"] for i in d]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x], [i[\"grp\"] for i in d if i[\"n\"]==6])")" = "['"'"'Needs approval'"'"', '"'"'Needs decision'"'"', '"'"'Queued'"'"', '"'"'Done'"'"'] ['"'"'Needs approval'"'"']" ]'
+check "BG6 Pending approval reads Needs approval, first, before Needs decision (#455, #582)" '[ "$(echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); h=[i.get(\"grp\",\"\") or i[\"status\"] for i in d]; print([x for k,x in enumerate(h) if not k or h[k-1]!=x], [i.get(\"grp\",\"\") for i in d if i[\"n\"]==6])")" = "['"'"'Needs approval'"'"', '"'"'Needs decision'"'"', '"'"'Queued'"'"', '"'"'Done'"'"'] ['"'"'Needs approval'"'"']" ]'
 check "BG7 page ORD matches the server ORDER (answered re-slot, #455)" 'J=$(curl -s $U/app.js); [[ "$J" == *"ORD={Now:0,\"Waiting on user\":1,\"Pending approval\":2,Queued:3,Verify:4,Parked:5,Done:6}"* ]]'
 # #582: approval rows get a stronger dot; the bell counts approval items only
 check "NG2 stronger dot for Needs approval rows; bell counts approval items only (#582)" 'J=$(curl -s $U/app.js); C=$(curl -s $U/app.css); [[ "$J" == *"i.grp==\"Needs approval\"?\"dot ap\":\"dot\""* && "$J" == *"updcount(updappr(d.items))"* && "$J" == *"data-g=\"needs-approval\"] .ucard:not([hidden])"* && "$C" == *".dot.ap{"* ]]'
@@ -1360,7 +1360,7 @@ out=$(curl -s $U/api/list); rm -f "$GH_NEW"_pin
 check "PN5 list: pin true only for the pinned issue" 'echo "$out" | python3 -I -c "
 import json,sys
 d=json.load(sys.stdin); r=d if isinstance(d,list) else d[\"items\"]
-p={i[\"n\"]:i[\"pin\"] for i in r}
+p={i[\"n\"]:i.get(\"pin\",False) for i in r}
 assert p[1] is True and not any(v for k,v in p.items() if k!=1), p"'
 # #646: data for one pinned Queued card (#4, fake-gh _pin4); the page draws it in Pinned and in
 # its group, hides the list copy only for Now, and keeps drag on the list copy
@@ -1369,8 +1369,8 @@ check "PQ1 pinned Queued card: pin set, not Now, so a Pinned row and a Queued ro
 import json,sys
 d=json.load(sys.stdin); r=d if isinstance(d,list) else d[\"items\"]
 c=[i for i in r if i[\"n\"]==4][0]
-assert c[\"pin\"] is True and c[\"status\"]==\"Queued\", c
-assert not any(i[\"pin\"] for i in r if i[\"n\"]!=4)"'
+assert c.get(\"pin\") is True and c[\"status\"]==\"Queued\", c
+assert not any(i.get(\"pin\",False) for i in r if i[\"n\"]!=4)"'
 check "PQ2 render: Pinned row for every pin; list copy hidden only for Now; one list row per card (#646)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(pin)row(i,Pn,0);"* && "$J" == *"row(i,L,nw)"* && "$J" != *"row(i,L,pin||nw)"* && "$J" == *"Nw.appendChild(grp(\"Now\"));"* && "$J" == *"row(i,Nw,0)}row(i,L,nw)"* ]]'
 check "PQ3 drag handle only on the list copy, so it shows on a pinned Queued card there (#542, #646)" 'J=$(curl -s $U/app.js); [[ "$J" == *"if(i.q&&T_.id==\"list\"&&!pc){"* && "$J" == *"li.insertBefore(dragb(i),li.firstChild)"* ]]'
 check "PQ4 pin button on every copy; search shows the list copy only, Pinned block hides (#646)" 'J=$(curl -s $U/app.js); [[ "$J" == *"function pinb"* && "$J" == *"q?(!li.dataset.d||SDONE)&&"* && "$J" == *"\$(\"pins\").hidden=!!q"* ]]'
@@ -1836,7 +1836,7 @@ qo() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json
 qlist() { curl -s "$U/api/list?fresh=1" | python3 -I -c "
 import json,sys
 d=json.load(sys.stdin); r=d if isinstance(d,list) else d['items']
-print(' '.join(str(i['n']) for i in r if i['q'])[:15])"; }
+print(' '.join(str(i['n']) for i in r if i.get('q'))[:15])"; }
 rm -f "$T/st/queue-order.json"; touch "$GH_MANY"; before=$(qlist)
 out=$(qo "{\"n\":101,\"before\":100,\"token\":\"wrong\"}")
 check "QO1 queue-order, wrong token: 403, nothing saved" '[ "$out" = 403 ] && [ ! -e "$T/st/queue-order.json" ]'
