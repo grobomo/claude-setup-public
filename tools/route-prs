@@ -33,8 +33,9 @@
 #   head (the router starts one extra run per review).
 # ask (#344): body of the newest such comment (max 4000 chars), ""
 #   if none. route-start puts it in the fix prompt, fenced as data.
-# Owner: ROUTE_OWNER, else gh api user (asked once, only when an
-#   open PR exists).
+# Owner: ROUTE_OWNER, else gh api user (only when an open PR exists),
+#   kept 1 h in STATE_DIR/route-prs-owner (#1167: one call per hour,
+#   not one per route-prs process).
 # route-prs --open (#699): every OPEN PR on a worker branch
 #   (claudeN/CARD-*): [{number,url,head,branch,worker,card,bodytag}].
 #   One light gh call (no checks). The router auto-reviews the ones
@@ -123,14 +124,35 @@ def approved(x):
     return bool(head) and os.path.exists(os.path.join(
         review_dir(), "pr-%s-%s.ok" % (x["number"], head[:12])))
 OWNER = []
+OWNER_TTL = 3600  # #1167: the login never changes; ask gh once an hour
+def owner_file():
+    d = os.environ.get("STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup")
+    return os.path.join(d, "route-prs-owner")
 def owner():
     if not OWNER:
         o = os.environ.get("ROUTE_OWNER") or ""
+        f = owner_file()
+        if not o:
+            try:
+                if time.time() - os.path.getmtime(f) < OWNER_TTL:
+                    o = open(f, encoding="utf-8").read().strip()
+            except OSError:
+                pass
         if not o:
             r = subprocess.run([os.environ.get("GH") or "gh", "api", "user",
                                 "--jq", ".login"],
                                capture_output=True, text=True, timeout=60)
             o = r.stdout.strip() if r.returncode == 0 else ""
+            if o:
+                try:
+                    os.makedirs(os.path.dirname(f), exist_ok=True)
+                    with open(f + ".%d" % os.getpid(), "w", encoding="utf-8") as h:
+                        h.write(o + "\n")
+                    os.replace(f + ".%d" % os.getpid(), f)
+                except OSError:
+                    pass  # no cache is only slower
         OWNER.append(o)
     return OWNER[0]
 def ask(x):

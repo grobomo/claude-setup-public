@@ -154,6 +154,9 @@ STALE_WAIT = float(os.environ.get("BOARD_STALE_WAIT", "4"))
 # a full fetch when the last full one is older than FULL_AGE s, or on --full.
 FULL_AGE = float(os.environ.get("BOARD_FULL_AGE", str(24 * 3600)))
 FULL = False
+# #1167: sync-now skips its reads when one ended this recently with the same inputs
+SYNC_COALESCE = float(os.environ.get("BOARD_SYNC_COALESCE", "60")) if gh_limit.ENABLED else 0.0
+SYNC_STAMP = os.path.join(gh_limit.DIR, "sync-now.stamp")
 READ_ONLY = ("cards-json", "list", "news", "lint", "tag", "is-open", "qa-due", "--help", "-h")
 # #276: every speaker tag tools/secretary may post (its SPEAKERS);
 # a comment starting with one is ours, not the user's.
@@ -823,6 +826,14 @@ class Board:
         if want is None:
             die("sync-now: could not read the task lines; board unchanged")
         p0 = read_p0()
+        # #1167: coalesce. Another sync-now ended in the last SYNC_COALESCE s
+        # with the same task lines and P0, and no board write has dropped
+        # the shared copy since: nothing can have changed, skip the reads.
+        fp = json.dumps([sorted(want.items()), p0])
+        said = self.sync_recent(fp)
+        if said:
+            print(said)  # the same line the earlier run printed
+            return
 
         def plan(items):
             w = dict(want)
@@ -847,7 +858,9 @@ class Board:
         want, go = plan(copy)
         # #968: a Now card inside its grace period counts as wanted
         if not self.needs_focus(set(go) | grace_held(copy, set(go)), copy):
-            print("Now: " + (" ".join(f"#{n}" for n in go) or "(empty)"))
+            line = "Now: " + (" ".join(f"#{n}" for n in go) or "(empty)")
+            self.sync_mark(fp, line)
+            print(line)
             return
         # #819: one read of the project for the whole run (it was 2-3,
         # plus focus's own): every column check and focus use it
@@ -861,7 +874,37 @@ class Board:
             # halfway; most runs write nothing and keep the copy fresh.
             if WROTE:
                 stale_copy()
-        print("Now: " + (" ".join(f"#{n}" for n in go) or "(empty)"))
+        line = "Now: " + (" ".join(f"#{n}" for n in go) or "(empty)")
+        if not WROTE:
+            self.sync_mark(fp, line)
+        print(line)
+
+    @staticmethod
+    def sync_recent(fp):
+        """#1167: the earlier run's output line when the stamp is under SYNC_COALESCE s old, holds
+        this fingerprint, and the shared copy was not made stale since; else ""."""
+        try:
+            if time.time() - os.path.getmtime(SYNC_STAMP) >= SYNC_COALESCE:
+                return ""
+            if os.path.getmtime(CARDS_CACHE) < 1:  # stale_copy: utime 0
+                return ""
+            first, _, line = open(SYNC_STAMP, encoding="utf-8").read().partition("\n")
+            return line if first == fp else ""
+        except OSError:
+            return ""
+
+    @staticmethod
+    def sync_mark(fp, line):
+        if SYNC_COALESCE <= 0 or not gh_limit.ENABLED:
+            return
+        try:
+            os.makedirs(os.path.dirname(SYNC_STAMP), exist_ok=True)
+            tmp = f"{SYNC_STAMP}.{os.getpid()}"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(fp + "\n" + line)
+            os.replace(tmp, SYNC_STAMP)
+        except OSError:
+            pass
 
     @staticmethod
     def needs_focus(go, items):
