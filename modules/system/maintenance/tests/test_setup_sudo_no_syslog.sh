@@ -59,11 +59,17 @@ rm -f "$F"
 ln -s /etc/passwd "$F"
 out=$(run apply); check "symlink target refused" '[ $? -ne 0 ] && [ -L "$F" ]'
 rm -f "$F"
-# real visudo on the generated text (skip if missing)
-if command -v visudo > /dev/null; then
+# real visudo on the generated text. Skip if missing, and skip the
+# Rust rewrite (visudo-rs, default on new Ubuntu): it has no syslog
+# setting (cannot be turned off there) and rejects the line. The
+# script targets classic sudo ("visudo version ..."), as on AlmaLinux (#903).
+if ! command -v visudo > /dev/null; then echo "SKIP  real visudo not installed"
+elif vv=$(visudo --version 2>&1 | head -n 1); ! echo "$vv" | grep -q '^visudo version'; then
+  echo "SKIP  visudo --version: $vv | reason: not classic sudo (visudo-rs has no syslog setting)"
+else
   run apply > /dev/null
-  out=$(visudo -cf "$F"); check "real visudo -cf accepts the file" '[ $? -eq 0 ]'
+  out=$(visudo -cf "$F" 2>&1); check "real visudo -cf accepts the file" '[ $? -eq 0 ]'
   run undo > /dev/null
-else echo "SKIP  real visudo not installed"; fi
+fi
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
