@@ -1,0 +1,31 @@
+#!/bin/bash
+# #1207: every `gh issue comment` / `gh pr comment` call in tools/ and
+# modules/ must be preceded (within 25 lines) by a literal speaker tag
+# that the readers accept ("[claude]", "[L4 name]", ...: the same shape as
+# TAG_RX in tools/secretary and tools/board). A body that starts with
+# $tag must get it from a literal, not from `board tag`: that prints the
+# bare "[L4]", which readers take as the user's own comment (the tag is
+# the only marker, all posts use one account).
+# Usage: bash tests/test_comment_tags.sh   (S=DIR scans DIR instead of the repo)
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-$D}
+RX='\[(claude|router|L2|L[1-4] [a-z][a-z0-9-]*)\]'
+F=0; N=0
+while IFS= read -r f; do
+  while IFS=: read -r ln _; do
+    N=$((N+1))
+    cl=$(sed -n "${ln}p" "$f")
+    if grep -Eq '\$\{?tag\b' <<<"$cl"; then
+      # the body starts with $tag: its last assignment must be a literal tag
+      asg=$(sed -n "1,${ln}p" "$f" | grep -E '(^|[ ;])tag=' | tail -1)
+      grep -Eq "tag=\"$RX" <<<"$asg" && continue
+    else
+      lo=$((ln > 25 ? ln - 25 : 1))
+      grep -Eq "$RX" < <(sed -n "${lo},${ln}p" "$f") && continue
+    fi
+    echo "FAIL  $f:$ln comment without a valid speaker tag (bare [L4]? use \"[L4 name]\")"; F=$((F+1))
+  done < <(grep -nE '(^|[ ({;|])(\$\{GH:-gh\}|gh) (issue|pr) comment +["$A-Za-z0-9-]' "$f" | grep -vE '^[0-9]+: *#')
+done < <(find "$S/tools" "$S/modules" -type f ! -path '*/tests/*' ! -name '*.md' ! -name 'deny-raw-gh-comment.py' ! -name '*.txt' -print0 2>/dev/null | xargs -0 grep -lE '(issue|pr) comment' 2>/dev/null)
+[ "$N" -gt 0 ] || { echo "FAIL  no comment call found: the scan is broken"; F=1; }
+echo "checked $N comment calls, $F bad"
+[ $F = 0 ]
