@@ -336,7 +336,7 @@ Plans
 - [gsu-ask: answer sudo prompts on your screen (#107)](plans/gsu-ask.md) -- approved, needs a sudo install
 - [VPN login alert, 1 min (#169)](plans/vpn-login-alert.md) -- built, needs a sudo install
 - [Schedule view for all timers (#193)](plans/schedule-view.md) -- built (steps 1-3)
-- [Social secretary (#191)](plans/social-secretary.md) -- accepted; part 1 (core logic) built, see modules/social-secretary
+- [Social secretary (#191)](plans/social-secretary.md) -- accepted; parts 1-2 (core logic, phone page) built, see modules/social-secretary
 - [One leak scan for all projects (#205)](plans/leak-scan-all-projects.md) -- building
 - [One source of truth for Now (#219)](plans/one-now-source.md) -- done
 - [Browser live view (#187)](plans/browser-live-view.md) -- done 2026-12-12

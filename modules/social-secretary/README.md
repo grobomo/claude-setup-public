@@ -1,6 +1,6 @@
 # social-secretary: core logic (#191)
 
-Plan: [wiki/plans/social-secretary.md](../../wiki/plans/social-secretary.md). This is part 1: the pure logic, no service yet.
+Plan: [wiki/plans/social-secretary.md](../../wiki/plans/social-secretary.md). Part 1 is the pure logic; part 2 (#1125) is the phone page.
 
 `friends.py` (Python 3, stdlib only) reads one Markdown file per friend from a notes repo and answers: who is due for a talk, which dates are close, search by name, add a note (and commit it), and what the summary call may see (only that friend's file).
 
@@ -23,7 +23,13 @@ Plan: [wiki/plans/social-secretary.md](../../wiki/plans/social-secretary.md). Th
 - A note's text can never forge a heading or header: lines starting with `#` are indented.
 - Real notes never go in this public repo; use made-up friends in examples.
 
+## Phone page (#1125)
+`serve-social-secretary.py`: Today list, search, add a note (type, or use the keyboard's mic). Every route needs a login (TOTP, same gate as the todo app, own cookie). Unlike the todo app the gate cannot be off: no `LOGIN_SECRET_FILE` = the server refuses to start. Only `/login` and `POST /api/login` answer without a session.
+- Environment: `NOTES_DIR` (git repo of friend files), `LOGIN_SECRET_FILE`, `STATE_DIR`, `BIND` (default 127.0.0.1), `PORT` (default 8092), `LOGIN_COOKIE_SECURE=0` for plain http.
+- A saved note is committed in the notes repo; the service user needs a git identity.
+- Test: `python3 -I modules/social-secretary/tests/test_serve.py` (real server, fake code verifier).
+- Not installed: creating the user or container, the notes repo and the service unit is a human step.
+
 ## Not built yet (split into next PRs)
-1. Phone page behind the VPN with its own login (reuse `modules/comms-app/login_gate.py`).
-2. Daily user timer that writes the "Today" list.
-3. Claude summary and topics call (the user's account pays; say so on the page).
+1. Daily user timer that writes the "Today" list.
+2. Claude summary and topics call (the user's account pays; say so on the page).

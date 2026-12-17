@@ -23,7 +23,8 @@ COOKIE = "comms_session"
 
 class LoginGate:
     def __init__(self, secret_file, state_file, verifier, idle, cap,
-                 totp_state=None, clock=time.time):
+                 totp_state=None, clock=time.time, cookie_name=COOKIE):
+        self.cookie_name = cookie_name  # #1125: two apps on one host, two cookies
         self.secret_file = secret_file
         self.enabled = bool(secret_file)
         self.state_file = state_file
@@ -58,7 +59,7 @@ class LoginGate:
             c = http.cookies.SimpleCookie(cookie_header or "")
         except http.cookies.CookieError:
             return ""
-        return c[COOKIE].value if COOKIE in c else ""
+        return c[self.cookie_name].value if self.cookie_name in c else ""
 
     def valid(self, cookie_header):
         """True if the gate is off or the cookie holds a live session."""
@@ -123,7 +124,7 @@ class LoginGate:
 
     def cookie(self, token, secure=True):
         return "%s=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict%s" % (
-            COOKIE, token, int(self.cap), "; Secure" if secure else "")
+            self.cookie_name, token, int(self.cap), "; Secure" if secure else "")
 
 
 LOGIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
