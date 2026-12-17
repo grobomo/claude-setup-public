@@ -64,5 +64,19 @@ reset; rm -f "$T/s/list"; go
 t "U14 blocked list unreadable -> exit 1, nothing changed" '[ $RC = 1 ] && [ "$(edits)" = 0 ]'
 reset; printf '[{"number":5,"comments":[]}]' >"$T/s/list"; go
 t "U15 card missing from the list -> left blocked" '[ "$(edits)" = 0 ] && [[ $OUT == *"left blocked"* ]]'
+# #915: a card blocker in Verify or Done on the board counts as done
+bc() { printf '[{"number":9,"state":"OPEN","labels":["blocked"]},{"number":3,"state":"OPEN","status":"%s","labels":[]},{"number":4,"state":"OPEN","status":"%s","labels":[]}]' "$1" "$2" >"$T/cards.json"; }  # status of #3 #4
+reset; bc Verify Now; cm 9 "$(c 'Blocked: waits on #3')"; st issue 3 OPEN; go
+t "U16 blocker open but in Verify -> lifted, note names it" '[ "$(edits)" = 1 ] && grep -q "Verify/Done: #3" "$T/say.log" && ! grep -q "^issue view 3" "$T/gh.log"'
+reset; bc Done Now; cm 9 "$(c 'Blocked: waits on #3')"; st issue 3 OPEN; go
+t "U17 blocker in Done -> lifted" '[ "$(edits)" = 1 ]'
+for s in Queued Now; do
+reset; bc $s Now; cm 9 "$(c 'Blocked: waits on #3')"; st issue 3 OPEN; go
+t "U18 blocker open in $s -> stays blocked" '[ "$(edits)" = 0 ] && [ ! -e "$T/say.log" ]'
+done
+reset; bc Verify Now; cm 9 "$(c 'Blocked: waits on #3 and #4')"; st issue 3 OPEN; st issue 4 OPEN; go
+t "U19 mixed: one Verify, one Now -> stays blocked" '[ "$(edits)" = 0 ]'
+reset; bc Verify Now; cm 9 "$(c 'Blocked: waits on #3 and #4')"; st issue 4 CLOSED; go
+t "U20 one Verify, one closed -> lifted" '[ "$(edits)" = 1 ] && grep -q "Verify/Done: #3\." "$T/say.log"'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
