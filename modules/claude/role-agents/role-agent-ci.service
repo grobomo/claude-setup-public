@@ -7,5 +7,7 @@ Description=Role agents: CI role trigger (cooldown, pace skip)
 [Service]
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# gh finds the repo from the working dir; the default is $HOME, not a checkout (#1006)
+WorkingDirectory=%h/claude-setup/modules/claude/role-agents
 # flock -n: a run that is still going makes the next one exit at once
 ExecStart=/usr/bin/flock -n %h/.cache/role-agent-ci-run.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/role-agents/trigger-role-agent.py ci
