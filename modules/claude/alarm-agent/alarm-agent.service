@@ -1,0 +1,11 @@
+# L2 triage of watchdog alarms; files cards only when ALARM_AGENT_FILE=1 (#1180).
+# Plan: wiki/plans/alarm-agent.md. Dry run (log only) until card C merges.
+[Unit]
+Description=Alarm agent: L2 triages watchdog alarms
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Filing OFF: set ALARM_AGENT_FILE=1 here once card C has merged
+Environment=ALARM_AGENT_FILE=0
+ExecStart=/usr/bin/flock -n %h/.cache/alarm-agent-run.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/alarm-agent/run-alarm-agent.py
