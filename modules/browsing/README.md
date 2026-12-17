@@ -39,6 +39,7 @@ Exit codes: 0 ok, 3 refused (deny list), 2 error.
 sh tests/test_control_browser.sh
 sh tests/test_start_stop.sh
 sh tests/test_input_browser.sh
+sh tests/test_forward_browser_log.sh
 ```
 All use fakes (no browser needed).
 
@@ -52,7 +53,11 @@ The todo app's Browser live page (`/live`) lets the user tap the frame and type 
 ```
 K is Enter, Tab or Backspace. Exit 0 ok, 2 bad request, 3 refused (no remote address), 4 page changed. Typed text is never logged, only its length. Claude does not use this entry point; it uses `control-browser.py`.
 
+## Log forwarding (#892)
+The log volume is writable by the browser user, so a compromised browser could erase its tracks. `forward-browser-log.sh` copies new log lines to `~/.local/state/claude-setup/browser-actions.jsonl` (mode 600) as a byte copy (never re-parsed, so typed text stays `***`). It runs from a user timer every minute (`sh install-forward-browser-log.sh`; does nothing while there is no container) and at the start of `stop-browser.sh`, before the container is removed.
+
+It reads the volume from the host (`podman unshare` plus the volume directory), not through the container: a compromised container cannot fake what the host reads, and it needs no new rights. It keeps a byte offset and the SHA-256 of the copied prefix in `browser-forward.state`. If the volume file is shorter than the offset or the prefix changed, it writes `browser-log-tamper`, keeps the host copy as it is and copies nothing more. The health check `browser-log-tamper` (alert path: one P1 card) fails while that file exists. After looking into it, `forward-browser-log.sh --accept` clears the alarm and starts a new baseline (the whole current log is appended again after the old copy).
+
 ## Not built yet
 - Click test against the real container (only fakes so far).
-- Log forwarding to the host (the log volume is writable by the browser user).
 - The "Browsing" board.
