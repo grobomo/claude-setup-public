@@ -1479,10 +1479,9 @@ def shots(page, mode):
     page.evaluate("localStorage.removeItem('shide')")
     page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
     # (after #214/#175: the reloads below reset the page height)
-    # #844: waiting deploys float at the top, under the title and links
-    # row, over the usage row: reachable while scrolled, adds no height
-    # (first card does not move), sticky search rows pin below it,
-    # tall bar capped at 30%
+    # #844: waiting deploys float at the top, stacked: title, links,
+    # usage row, bar (top = usage row bottom), search row below it;
+    # reachable while scrolled, tall bar capped at 30%
     for n in (1, 3):
         runs = [{"name": "deploy %d" % i, "url": "https://example.test/run/%d" % i}
                 for i in range(n)]
@@ -1494,12 +1493,12 @@ def shots(page, mode):
         page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)"); page.wait_for_timeout(300)
         a = page.evaluate("""(() => {var A=document.querySelector('#approve').getBoundingClientRect(),
           bs=[...document.querySelectorAll('#approve button')].map(b=>b.getBoundingClientRect().height),
-          h=document.querySelector('body.list h1').getBoundingClientRect(),
+          h=document.querySelector('#usage').getBoundingClientRect(),
           sb=document.querySelector('#sbar').getBoundingClientRect(),
           hp=document.querySelector('#help').getBoundingClientRect(),
           e=document.elementFromPoint(hp.left+hp.width/2,hp.top+hp.height/2);
           return [getComputedStyle(document.querySelector('#approve')).position,
-            A.top >= h.bottom - 1 && A.bottom < innerHeight,
+            Math.abs(A.top - h.bottom) <= 2 && A.bottom < innerHeight,
             Math.min(...bs) >= 44, A.height <= innerHeight * .3 + 1,
             sb.top >= A.bottom - 1, !!e && e.id == 'help']})()""")
         snap("4f-approve-float-%d" % n)

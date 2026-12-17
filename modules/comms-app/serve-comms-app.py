@@ -4252,8 +4252,8 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 .deckv .deckb{display:flex;gap:.6em}.deckv .deckback{flex:0 1 auto;margin-right:.6em;padding:0 1em}/* #957, #724: Back (navigation) apart from Deny/Approve (changes) */.deckv .deckbtn{flex:1;min-height:44px;border-radius:var(--r-s);border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:1em}
 .deckv .decksum{white-space:pre-wrap;overflow-wrap:anywhere}.deckv .deckquick{display:block;width:100%;margin:.3em 0}.deckv .deckyes{background:var(--yes);color:var(--on-accent);border:0}.deckv .decktx{width:100%;box-sizing:border-box;font-size:1em}
 #approve button{display:block;width:100%;margin:.3em 0;min-height:44px;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
-/* #844: a waiting deploy is one tap: the bar floats at the top of the list page, right under the title and links row, over the usage row (it adds no height, so the first card stays put, #956), max 30% of the screen (#280). hh() in top.js makes --uh at least the bar height, so the sticky search rows pin below it. */
-#approve:empty{display:none}body.list #approve{position:fixed;left:.5em;right:.5em;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:6;max-height:30vh;max-height:30dvh;overflow-y:auto;background:var(--bg);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow)}
+/* #844: a waiting deploy is one tap: the bar floats at the top of the list page, right under the usage row (title, links, usage row, bar, search row), max 30% of the screen (#280). --uh stays the usage row height; with a bar, --ah (its height) is added to the search rows' top and to the usage row's bottom margin, so nothing sits under the bar. */
+#approve:empty{display:none}body.list #approve{position:fixed;left:.5em;right:.5em;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px));z-index:6;max-height:30vh;max-height:30dvh;overflow-y:auto;background:var(--bg);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow)}body.list.hasap #usage{margin-bottom:calc(.3em + var(--ah,0px))}body.list.hasap #sbar{top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px) + var(--ah,0px))}body.list.hasap #ubar{top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px) + var(--ah,0px) + var(--sh,0px))}body.list.hasap.shide:not(.sup) #ubar{top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px) + var(--ah,0px))}body.hasap #cstat,body.hasap #sdet{scroll-margin-top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px) + var(--ah,0px) + var(--sh,0px))}
 #usage{display:flex;align-items:center;gap:.6em;width:100%;text-align:left;font:inherit;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none;background:none;border:0;padding:0;min-height:44px;cursor:pointer}#usage .ut{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#usage .uc{flex:none;padding:0 .4em;border-radius:var(--r-s);font-weight:bold}#usage .uc.bad{background:var(--stop);color:var(--on-accent)}#usage .ua{flex:none}#ustats{display:inline-block;font-size:var(--fs-s);min-height:44px;line-height:44px}/* #956: usage, server and alarm lines, the status banner and the Scheduled tasks box fold into the #usage row; tap opens them. The scroll margin is on the two targets, not html: a scroll-padding on html made Playwright scroll the page to reach the sticky refresh button (#196). Searching hides the status block (#908). */body.list:not(.sopen) #sdet,body.list:not(.sopen) #cstat,body.list:not(.sopen) #schedsec{display:none}body.srch #sdet,body.srch #cstat{display:none}#cstat,#sdet{scroll-margin-top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px) + var(--sh,0px))}
 /* #446: usage + resource line floats under title and links; opaque bar, text dimmed by color so rows do not show through */
 #vstat{font-size:var(--fs-s);color:var(--muted);margin:0 0 .3em}
@@ -4417,7 +4417,7 @@ $("usage").onclick=function(){SOP=!SOP;localStorage.setItem("sopen",SOP?"1":"0")
 function usage(){cstat();p0get();schedget();fetch("api/usage").then(function(r){return r.json()}).then(function(d){return d.text||""}).catch(function(){return ""}).then(function(t){UT=t;urow()});fetch("api/statrows").then(function(r){return r.json()}).then(function(d){var b=$("vstat");b.textContent="";(d.rows||[]).forEach(function(x){var e=document.createElement("div");e.textContent=x.k+": "+x.v;b.appendChild(e)})}).catch(function(){})}
 // #68: one button per Actions run waiting for approval; opens
 // GitHub's run page, where "Review deployments" approves it.
-// #844: the bar floats over the usage row; --ah (its height) goes into --uh (top.js hh()).
+// #844: the bar floats under the usage row; --ah (its height) moves the search rows and the usage margin down (css).
 function apbar(){var A=$("approve"),h=A.children.length?A.offsetHeight:0;document.body.classList.toggle("hasap",h>0);document.documentElement.style.setProperty("--ah",h+"px")}
 window.addEventListener("resize",apbar);
 function approve(){fetch("api/approvals").then(function(r){return r.json()}).then(function(d){var A=$("approve");A.textContent="";
@@ -4914,7 +4914,7 @@ b.innerHTML='<span>back to top</span>'+b.innerHTML;
 var Y=scrollY,B=document.body,h=document.querySelector("body.list h1"),lk=document.querySelector("body.list #links"),sb=document.querySelector("body.list #sbar"),us=document.querySelector("body.list #usage");
 // #214: title, links row and search bar all stay on screen,
 // #251: the Claude status lines (#cstat) stick under them
-function hh(){if(h)B.style.setProperty("--hh",h.offsetHeight+"px");if(lk)B.style.setProperty("--lh",lk.offsetHeight+"px");if(us)B.style.setProperty("--uh",Math.max(us.offsetHeight,parseFloat(document.documentElement.style.getPropertyValue("--ah"))||0)+"px");if(sb)B.style.setProperty("--sh",sb.offsetHeight+"px")}
+function hh(){if(h)B.style.setProperty("--hh",h.offsetHeight+"px");if(lk)B.style.setProperty("--lh",lk.offsetHeight+"px");if(us)B.style.setProperty("--uh",us.offsetHeight+"px");if(sb)B.style.setProperty("--sh",sb.offsetHeight+"px")}
 // #182: default follows the phone text size (CSS); the slider is an
 // override saved on this phone; the button goes back to the phone size
 var z=localStorage.getItem("textsize"),r=document.getElementById("textsize"),x=document.getElementById("tsreset");if(z)B.style.fontSize=z+"px";
@@ -4927,7 +4927,7 @@ if(sh){sh.checked=B.classList.contains("shide");sh.onchange=function(){B.classLi
 function s(){var y=scrollY,d=y-Y;b.hidden=y<300;if(y<=0){d=-1}else if(Math.abs(d)<8)return;
 Y=y;b.classList.toggle("wide",d<0);B.classList.toggle("sup",d<0&&y>0)}
 b.onclick=function(){scrollTo({top:0,behavior:"smooth"})};
-addEventListener("scroll",s,{passive:true});addEventListener("resize",hh);if(window.ResizeObserver&&h){var ro=new ResizeObserver(hh);ro.observe(h);var ap=document.getElementById("approve");if(ap)ro.observe(ap);if(us)ro.observe(us);if(sb)ro.observe(sb)}hh();s();B.appendChild(b)})();"""
+addEventListener("scroll",s,{passive:true});addEventListener("resize",hh);if(window.ResizeObserver&&h){var ro=new ResizeObserver(hh);ro.observe(h);if(us)ro.observe(us);if(sb)ro.observe(sb)}hh();s();B.appendChild(b)})();"""
 
 
 # #142: floating "?" on every page: open chat (panel) or submit
