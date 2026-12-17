@@ -2077,6 +2077,32 @@ def until(page, js, tries=100):
         page.wait_for_timeout(100)
     raise Exception("timeout waiting for: " + js[:80])
 
+def search_hides_sched(browser):
+    """#908: while the search box has text the Scheduled tasks box is
+    hidden; clearing (empty text or the x button) shows it again."""
+    for mode in ("light", "dark"):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+                                  color_scheme=mode, locale="en-US")
+        ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e, m=mode: errors.append(f"908 {m}: {e}"))
+        page.goto(base + "/")
+        page.wait_for_selector("#list li")
+        if not page.is_visible("#schedsec"):
+            fail(f"#908 ({mode}): schedsec not visible before search")
+        page.fill("#sq", "zebra")
+        if page.is_visible("#schedsec"):
+            fail(f"#908 ({mode}): schedsec still visible while searching")
+        page.fill("#sq", "")
+        if not page.is_visible("#schedsec"):
+            fail(f"#908 ({mode}): schedsec not back after empty text")
+        page.fill("#sq", "zebra")
+        page.click("#sclr")
+        if not page.is_visible("#schedsec"):
+            fail(f"#908 ({mode}): schedsec not back after x button")
+        ctx.close()
+
+
 def file_attach(browser):
     """#774: PDF and text files next to pictures, at phone width.
     Chat: chips with name, size and a 44 px x; a refused type says why;
@@ -3173,6 +3199,10 @@ with sync_playwright() as p:
         chat_pictures(browser)
     except Exception as e:
         fail(f"#509: stopped: {str(e)[:400]}")
+    try:
+        search_hides_sched(browser)
+    except Exception as e:
+        fail(f"#908: stopped: {str(e)[:400]}")
     try:
         file_attach(browser)
     except Exception as e:
