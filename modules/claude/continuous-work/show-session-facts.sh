@@ -160,7 +160,8 @@ else echo "- Config snapshot: no log yet"; fi
 # are readable by Claude's group). Failed runs: watch-gsu-runs.py.
 # A run.log whose last line is script(1)'s "Script done on ..." has
 # ended (aborted before the audit), so it is not in progress.
-GL=${GSU_LOGROOT:-/var/log/claude-sudo-window}
+GP=$(dirname "$0")/../sudo-window/gsu-path   # new log dir, else old (#1094)
+GL=${GSU_LOGROOT:-$("$GP" log 2>/dev/null || echo /var/log/claude-sudo-window)}
 for d in "$GL"/[0-9]*-[0-9]*; do
   [ -f "$d/audit.md" ] && continue
   [ -n "$(find "$d/run.log" -mmin -360 2>/dev/null)" ] || continue

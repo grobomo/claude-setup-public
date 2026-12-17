@@ -201,5 +201,37 @@ rm -f "$Q.n"; mk 20261216-160000 '== step 1 (gsu-run): true\n== step 1 exit 0\n'
 out=$(REPO='' BOARD_CONFIG=$T/none python3 -I "$W" 2>&1); rc=$?
 check "N1 no board repo: no say, rc 1, not seen" '[ ! -e "$Q.n" ] && [ $rc -eq 1 ] && [[ $out == *"no board repo"* ]] && ! grep -qx 20261216-160000 "$T/st/gsu-watch-seen"'
 
+# #1094: readers take the log dir from gsu-path: new name first, else old
+G=$(dirname "$W")/gsu-path
+SF=$(dirname "$W")/../continuous-work/show-session-facts.sh
+mkroot() {  # mkroot NAME LOGDIR: a fake root tree with one finished run
+  mkdir -p "$T/$1/var/log/$2/20261217-100000"
+  printf '== step 1 (gsu-run): true\n== step 1 exit 0\n' > "$T/$1/var/log/$2/20261217-100000/run.log"
+  echo "# Sudo plan: #8 p" > "$T/$1/var/log/$2/20261217-100000/plan.md"
+  touch "$T/$1/var/log/$2/20261217-100000/audit.md"
+}
+mkroot oldonly claude-sudo-window; mkroot newonly claude-gsu-run
+mkdir -p "$T/both/var/log/claude-sudo-window" "$T/both/var/log/claude-gsu-run" "$T/none"
+gp() { out=$(GSU_PATH_PREFIX=$T/$1 sh "$G" "$2"); }
+gp oldonly log; check "P1 old-only tree: old log dir" '[ "$out" = "$T/oldonly/var/log/claude-sudo-window" ]'
+gp newonly log; check "P2 new-only tree: new log dir" '[ "$out" = "$T/newonly/var/log/claude-gsu-run" ]'
+gp both log;    check "P3 both: new wins" '[ "$out" = "$T/both/var/log/claude-gsu-run" ]'
+gp none log;    check "P4 neither: old name (no change before rename)" '[ "$out" = "$T/none/var/log/claude-sudo-window" ]'
+gp newonly conf; check "P5 conf, neither: old name" '[ "$out" = "$T/newonly/etc/claude-sudo-window.conf" ]'
+gp newonly bin; check "P6 bin kind works" '[ "$out" = "$T/newonly/usr/local/sbin/claude-sudo-window" ]'
+out=$(sh "$G" bogus 2>&1); rc=$?; check "P7 unknown kind: exit 2" '[ $rc -eq 2 ]'
+printf '#!/bin/sh\ncase $1 in gsu-*) exit 0;; esac\nprintf "%%s|%%s\\n" "$2" "$3" >> "$Q"\n' > "$T/sec"
+for t in oldonly newonly; do
+  rm -f "$T/st/gsu-watch-seen"; : > "$T/q"
+  out=$(env -u GSU_LOGROOT GSU_PATH_PREFIX="$T/$t" python3 -I "$W" 2>&1)
+  check "P8 watch-gsu-runs reads $t tree" 'grep -q "gsu run 2026-12-17 10:00 finished" "$T/q"'
+done
+for t in oldonly newonly; do
+  mkdir -p "$T/$t/p"; d=$(ls -d "$T/$t"/var/log/*/20261217-100000)
+  rm -f "$d/audit.md"; touch "$d/run.log"
+  out=$(env -u GSU_LOGROOT GSU_PATH_PREFIX="$T/$t" PROJECT_DIR="$T/$t/p" BOARD_CMD='' SECRETARY_CMD='' sh "$SF" </dev/null 2>&1)
+  check "P9 show-session-facts sees run in $t tree" '[[ $out == *"gsu run IN PROGRESS: $T/$t/var/log/"* ]]'
+done
+
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

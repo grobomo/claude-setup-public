@@ -1,0 +1,21 @@
+#!/bin/sh
+# gsu-path v1 (#1094, plan wiki/plans/gsu-run-rename.md, phase 2
+# step 1). Prints the root-owned path of one gsu run part: the
+# new "gsu-run" name if it exists, else the old "sudo-window"
+# name (also when neither exists, so nothing changes before the
+# rename). Readers call this, so the rename needs no reader edit.
+# Usage: gsu-path bin|share|conf|log
+# Env (tests): GSU_PATH_PREFIX is put in front of every path.
+P=${GSU_PATH_PREFIX:-}
+case ${1:-} in
+  bin)   new=/usr/local/sbin/claude-gsu-run
+         old=/usr/local/sbin/claude-sudo-window ;;
+  share) new=/usr/local/share/claude-gsu-run
+         old=/usr/local/share/claude-sudo-window ;;
+  conf)  new=/etc/claude-gsu-run.conf
+         old=/etc/claude-sudo-window.conf ;;
+  log)   new=/var/log/claude-gsu-run
+         old=/var/log/claude-sudo-window ;;
+  *) echo "usage: gsu-path bin|share|conf|log" >&2; exit 2 ;;
+esac
+if [ -e "$P$new" ]; then echo "$P$new"; else echo "$P$old"; fi

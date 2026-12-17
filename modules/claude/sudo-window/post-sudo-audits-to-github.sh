@@ -28,7 +28,8 @@ mask() {
 ST=${STATE_DIR:-$HOME/.local/state/claude-setup}
 CONFIG=${CONFIG:-$HOME/.config/claude-setup/sudo-window.env}
 AD=$ST/sudo-audits
-ROOT_LOG=${ROOT_LOG:-/var/log/claude-sudo-window}
+GP=$(dirname "$0")/gsu-path   # new log dir, else old (#1094)
+ROOT_LOG=${ROOT_LOG:-$("$GP" log 2>/dev/null || echo /var/log/claude-sudo-window)}
 log() { echo "post-sudo-audits: $*"; logger -t post-sudo-audits "$*" 2>/dev/null || true; }
 
 REPO=""
