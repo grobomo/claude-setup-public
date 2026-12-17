@@ -45,6 +45,18 @@ DRY_RUN_TODAY=2026-12-25 r due
 r book "$OLD" "$NEW"; DRY_RUN_TODAY=2026-12-25 r due
 chk "idempotent: re-run and re-book file nothing more" '[ "$(grep -c BOARD "$T/log")" = 1 ]'
 chk "booked once: one key for card 21" '[ "$(grep -c "\"21:2026-12-20\"" "$T/st.json")" = 1 ]'
+# PR_BODY_CMD unset: the real gh command must carry -R OWNER/NAME (#952)
+mkdir "$T/fb"
+printf '#!/bin/bash\necho "gh $*" >>"%s/ghlog"\nif [ "$1" = repo ]; then echo viewed/repo; else echo "Dry run until: 2026-12-21"; echo "Pass rule: r"; fi\n' "$T" >"$T/fb/gh"
+chmod +x "$T/fb/gh"; : >"$T/ghlog"
+OUT=$(unset PR_BODY_CMD; PR_REPO=o/code PATH=$T/fb:$PATH DRY_RUN_STATE=$T/st2.json python3 -I "$S" book "$OLD" "$NEW" 2>&1)
+chk "no PR_BODY_CMD: gh pr view gets -R o/code" 'grep -q "gh pr view -R o/code --json body -q .body 201" "$T/ghlog"'
+: >"$T/ghlog"
+OUT=$(unset PR_BODY_CMD PR_REPO; PATH=$T/fb:$PATH DRY_RUN_STATE=$T/st3.json python3 -I "$S" book "$OLD" "$NEW" 2>&1)
+chk "no PR_REPO either: -R comes from gh repo view" 'grep -q "gh pr view -R viewed/repo --json" "$T/ghlog"'
+printf '#!/bin/bash\nexit 1\n' >"$T/fb/gh"; : >"$T/ghlog"
+OUT=$(unset PR_BODY_CMD PR_REPO; PATH=$T/fb:$PATH DRY_RUN_STATE=$T/st4.json python3 -I "$S" book "$OLD" "$NEW" 2>&1); RC=$?
+chk "no repo at all: message, exit 1, no bare -R" 'grep -q "no PR repo" <<<"$OUT" && [ $RC = 1 ]'
 # grader warning
 printf '+DRY_RUN=1\n' >"$T/d1"; printf '+echo hello\n' >"$T/d2"
 printf 'Dry run until: 2026-12-20\n' >"$T/bw"; printf 'plain\n' >"$T/bn"; echo tools/x >"$T/f"
