@@ -50,3 +50,85 @@ Plan: Step 5 of the essence-transfer plan is the report. Collect the
 BARE and ESSENCE run results that exist, write the report page in
 wiki/, add a lesson for each reusable finding, and list which runs
 are still missing. Update the plan's Status line.
+
+## plans-to-phases-1
+- title: Plans: add a Phases list to open plans (batch 1 of 4)
+- source: wiki/plans/auto-refill-queue.md
+Plan: The planner (refill-backlog-from-plans.py) reads only a
+numbered list under "## Phases", so these open plans feed no work
+and workers sit idle (2026-12-17 06:25 CST). For each plan below,
+add a "## Phases" section: a numbered list of the steps still to
+build, one worker card each, in build order. Mark a built step
+"built: #N" (merged PR or closed card) so the planner skips it.
+Steps that need gsu, a deploy tap or the user stay out of the list
+(say so in a line under it). Do not change other content; update
+each Status line only if it is wrong. Plans:
+wiki/plans/279-sudo-audit-install-plan.md
+wiki/plans/563-swipe-review.md wiki/plans/backup-and-recovery.md
+wiki/plans/browser-live-view.md wiki/plans/claude2-real-work.md
+wiki/plans/claude-unix-user.md wiki/plans/claude-usage.md
+wiki/plans/claude-user-migration.md
+
+## plans-to-phases-2
+- title: Plans: add a Phases list to open plans (batch 2 of 4)
+- source: wiki/plans/auto-refill-queue.md
+Plan: The planner (refill-backlog-from-plans.py) reads only a
+numbered list under "## Phases", so these open plans feed no work
+and workers sit idle (2026-12-17 06:25 CST). For each plan below,
+add a "## Phases" section: a numbered list of the steps still to
+build, one worker card each, in build order. Mark a built step
+"built: #N" (merged PR or closed card) so the planner skips it.
+Steps that need gsu, a deploy tap or the user stay out of the list
+(say so in a line under it). Do not change other content; update
+each Status line only if it is wrong. Plans:
+wiki/plans/disk-under-70.md wiki/plans/essence-transfer-tests.md
+wiki/plans/fleet-deploy.md wiki/plans/gsu-run-rename.md
+wiki/plans/https-private-ca.md
+wiki/plans/issue-process-alignment.md
+wiki/plans/leak-scan-all-projects.md wiki/plans/level-rename.md
+
+## plans-to-phases-3
+- title: Plans: add a Phases list to open plans (batch 3 of 4)
+- source: wiki/plans/auto-refill-queue.md
+Plan: The planner (refill-backlog-from-plans.py) reads only a
+numbered list under "## Phases", so these open plans feed no work
+and workers sit idle (2026-12-17 06:25 CST). For each plan below,
+add a "## Phases" section: a numbered list of the steps still to
+build, one worker card each, in build order. Mark a built step
+"built: #N" (merged PR or closed card) so the planner skips it.
+Steps that need gsu, a deploy tap or the user stay out of the list
+(say so in a line under it). Do not change other content; update
+each Status line only if it is wrong. Plans:
+wiki/plans/log-forwarding.md wiki/plans/modules.md
+wiki/plans/office-watchdog.md wiki/plans/online-browsing.md
+wiki/plans/private-wiki-pages.md
+wiki/plans/receptionist-chat-pictures.md
+wiki/plans/receptionist-web-lookup.md
+wiki/plans/secure-bulk-vpn-onboarding.md
+
+## plans-to-phases-4
+- title: Plans: add a Phases list to open plans (batch 4 of 4)
+- source: wiki/plans/auto-refill-queue.md
+Plan: The planner (refill-backlog-from-plans.py) reads only a
+numbered list under "## Phases", so these open plans feed no work
+and workers sit idle (2026-12-17 06:25 CST). For each plan below,
+add a "## Phases" section: a numbered list of the steps still to
+build, one worker card each, in build order. Mark a built step
+"built: #N" (merged PR or closed card) so the planner skips it.
+Steps that need gsu, a deploy tap or the user stay out of the list
+(say so in a line under it). Do not change other content; update
+each Status line only if it is wrong. Plans:
+wiki/plans/social-secretary.md wiki/plans/subagent-model-rules.md
+wiki/plans/todo-app-login.md wiki/plans/token-read-audit.md
+wiki/plans/updates-feed.md wiki/plans/vps2-workers.md
+wiki/plans/vps-builder.md wiki/plans/wiki-viewer.md
+wiki/plans/workers-do-all-work.md
+
+## plan-phases-lint
+- title: Plans: check that open plans have a Phases list
+- source: wiki/plans/auto-refill-queue.md
+Plan: Add a check (in the existing wiki checks, with a test) that
+fails when a plan whose Status starts "planned" or "building" has
+no "## Phases" numbered list, so new plans stay visible to the
+planner. Add the rule to wiki/plans/README.md. Run it after the
+plans-to-phases batches merge; until then list misses as a warning.
