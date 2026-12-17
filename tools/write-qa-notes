@@ -11,6 +11,10 @@ note (not the watches that are over: board qa-close handles those):
      "[L3 claude2]" ... are ours; bot accounts are skipped);
    - newer cards whose body says "(from #N)" or "part of #N"
      (ONE gh issue list call for all due cards, not one per card);
+   - #1140: the deploy time of the card's merge (first deploy-main.log
+     "deployed" line after the merged PR), journal errors of the
+     card's units since then (journalctl -p err), user reactions on
+     the card, and open issues labelled "bug" that mention "#N";
    - the card's service: every NAME.service / NAME.timer the card
      names that is a unit in modules/; none named: comms-app.service.
      A long-running service must be active; a oneshot service only
@@ -31,7 +35,8 @@ Exit 0 ok; 1 a card could not be checked or its note was refused
 (the others still run; that card stays due).
 Env (tests): WQN_STATE (state dir, default ~/.local/state/claude-setup),
 WQN_NOW (epoch), WQN_BOARD, WQN_SECRETARY, WQN_SYSTEMCTL (commands),
-WQN_MODULES (modules dir); board's BOARD_CONFIG, BOARD_QA, GH, QA_HOURS,
+WQN_MODULES (modules dir), WQN_JOURNALCTL (command),
+WQN_DEPLOY_LOG (file); board's BOARD_CONFIG, BOARD_QA, GH, QA_HOURS,
 QA_NOTE_HOURS.
 """
 import contextlib
@@ -52,6 +57,10 @@ from zoneinfo import ZoneInfo
 HERE = os.path.dirname(os.path.realpath(__file__))
 BOARD_CMD = os.environ.get("WQN_BOARD", os.path.join(HERE, "board"))
 SEC = os.environ.get("WQN_SECRETARY", os.path.join(HERE, "secretary"))
+JOURNALCTL = os.environ.get("WQN_JOURNALCTL", "journalctl")
+DEPLOY_LOG = os.environ.get("WQN_DEPLOY_LOG") or os.path.join(
+    os.environ.get("WQN_STATE", os.path.expanduser("~/.local/state/claude-setup")),
+    "deploy-main.log")
 SYSTEMCTL = os.environ.get("WQN_SYSTEMCTL", "systemctl")
 MODULES = os.environ.get("WQN_MODULES", os.path.join(HERE, "..", "modules"))
 STATE = os.environ.get("WQN_STATE", os.path.expanduser("~/.local/state/claude-setup"))
@@ -182,14 +191,81 @@ def unit_state(unit):
     return st == "active", st
 
 
-def note_text(n, hours, since, due, units):
+def deploy_time(repo, n):
+    """(epoch or None, text): when the card's merge went live (#1140).
+    The merged PR whose title names #N, then the first deploy-main.log
+    "deployed" line at or after its merge time (log time is local)."""
+    prs = gh_json("pr", "list", "-R", repo, "--state", "merged", "--search",
+                  f"#{n} in:title", "--limit", "10", "--json", "number,title,mergedAt",
+                  "--jq", ".[] | @json")
+    rx = re.compile(r"#%s(?!\d)" % n)
+    prs = [p for p in prs or [] if rx.search(p["title"]) and p.get("mergedAt")]
+    if not prs:
+        return None, "no merged PR found"
+    merged = max(epoch_of(p["mergedAt"]) for p in prs)
+    try:
+        with open(DEPLOY_LOG) as f:
+            for line in f:
+                m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) deployed ", line)
+                if m:
+                    t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+                    if t >= merged:
+                        return t, f"live since {cst(t)}"
+    except OSError:
+        pass
+    return None, f"merged {cst(merged)}, no deploy logged yet"
+
+
+def journal_errors(unit, since):
+    """Lines of priority err or worse in UNIT's journal since SINCE
+    (user manager first, then the system one); None = cannot read."""
+    for scope in (["--user"], []):
+        r = subprocess.run([JOURNALCTL, *scope, "-u", unit, "-p", "err", "-q",
+                            "--no-pager", "--since", f"@{int(since)}"],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            return [l for l in r.stdout.splitlines() if l.strip()]
+    return [] if r.returncode == 0 else None
+
+
+def reactions(repo, n, since):
+    """{content: count} of reactions by non-bots on the card since SINCE."""
+    rows = gh_json("api", "--paginate", f"repos/{repo}/issues/{n}/reactions",
+                   "--jq", ".[] | {content, created_at, login: .user.login,"
+                   " type: .user.type} | @json")
+    out = {}
+    for r in rows or []:
+        if epoch_of(r["created_at"]) > since and r.get("type") != "Bot":
+            out[r["content"]] = out.get(r["content"], 0) + 1
+    return out
+
+
+def open_bugs(n, issues):
+    """[(M, title)]: open issues labelled bug whose title or body names #N."""
+    rx = re.compile(r"#%s(?!\d)" % n)
+    return [(i["number"], i["title"]) for i in issues
+            if i.get("state") == "OPEN" and i["number"] != int(n)
+            and any(l.get("name") == "bug" for l in i.get("labels") or [])
+            and rx.search(f"{i['title']}\n{i.get('body') or ''}")]
+
+
+def note_text(n, hours, since, due, units, deploy="", errs=None, react=None):
+    """Always 9 lines (the card: under 10), whatever the units."""
+    errs = errs or {}
+    react = react or {}
+    svc = ", ".join(f"{u} {w}" for u, w in units)
+    jr = ", ".join(f"{u} {errs.get(u, 0)}" for u, _ in units)
+    rx = ", ".join(f"{k} x{v}" for k, v in sorted(react.items())) or "none"
     lines = [f"QA watch status note, {cst(now())} ({hours} h into the watch;"
              f" it ends {cst(due)}).",
              f"Checked since {cst(since)}:",
+             f"- Deploy: {deploy or 'unknown'}.",
              "- Comments from the user: none.",
-             f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): none."]
-    lines += [f"- Service {u}: {w}." for u, w in units]
-    lines.append("Nothing found; the watch goes on. (tools/write-qa-notes)")
+             f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): none.",
+             "- Open bugs naming this card: none.",
+             f"- Reactions on the card: {rx}.",
+             f"- Services: {svc}. Journal errors since deploy: {jr}.",
+             "Nothing found; the watch goes on. (tools/write-qa-notes)"]
     return "\n".join(lines) + "\n"
 
 
@@ -233,7 +309,7 @@ def run(dry=False):
     oldest = min(c[2] for c in cards)
     day = datetime.datetime.fromtimestamp(oldest, datetime.timezone.utc).strftime("%Y-%m-%d")
     issues = gh_json("issue", "list", "-R", repo, "--state", "all", "--limit", "500",
-                     "--search", f"created:>={day}", "--json", "number,title,body,createdAt",
+                     "--search", f"created:>={day}", "--json", "number,title,body,createdAt,state,labels",
                      "--jq", ".[] | @json")
     if issues is None:
         return 1  # without the follow-up search no card can be called clean
@@ -253,10 +329,18 @@ def run(dry=False):
             continue
         units = [(u, *unit_state(u)) for u in card_units(card[0]["title"],
                                                          card[0]["body"] or "", known)]
+        when, dtext = deploy_time(repo, n)
+        errs = {u: journal_errors(u, when or since) for u, _, _ in units}
+        react = reactions(repo, n, since)
+        bugs = open_bugs(n, issues)
         found = [(f"comment:{c['id']}", f"#{n}: comment {cst(epoch_of(c['created_at']))}:"
                   f" {short(c['body'])}") for c in comments]
         found += [(f"followup:{m}", f"#{n}: follow-up card #{m}: {short(t, 60)}")
                   for m, t in follow[n]]
+        found += [(f"bug:{m}", f"#{n}: open bug #{m}: {short(t, 60)}") for m, t in bugs]
+        found += [(f"journal:{u}", f"#{n}: {len(e)} journal error(s) in {u}"
+                   f" since deploy, last: {short(e[-1], 60)}")
+                  for u, e in errs.items() if e]
         found += [(f"service:{u}:{w}", f"#{n}: {u} is {w}") for u, ok, w in units if not ok]
         if found:
             seen = set(alerted.get(n, []))
@@ -266,7 +350,8 @@ def run(dry=False):
             print(f"#{n}: no note, {len(found)} finding(s)"
                   + ("" if new else " (alerted before)"))
             continue
-        text = note_text(n, hours, since, due, [(u, w) for u, _, w in units])
+        text = note_text(n, hours, since, due, [(u, w) for u, _, w in units],
+                         dtext, {u: len(e or []) for u, e in errs.items()}, react)
         if dry:
             print(f"#{n}: would post:\n{text}")
             continue
