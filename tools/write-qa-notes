@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""write-qa-notes: post the 24 h QA status notes that are due (#1076).
+
+Every Verify card gets a status note every QA_NOTE_HOURS (board qa-due,
+plan wiki/plans/qa-watch.md). The manager used to write nearly the same
+note by hand for each card. This tool does it, for every card due a
+note (not the watches that are over: board qa-close handles those):
+
+1. Evidence since the last note (or the watch start):
+   - comments that are not ours (board's tag rule: "[L4]", "[router]",
+     "[L3 claude2]" ... are ours; bot accounts are skipped);
+   - newer cards whose body says "(from #N)" or "part of #N"
+     (ONE gh issue list call for all due cards, not one per card);
+   - the card's service: every NAME.service / NAME.timer the card
+     names that is a unit in modules/; none named: comms-app.service.
+     A long-running service must be active; a oneshot service only
+     not failed (it ends after each run); a timer active.
+2. All clean: posts the standard note with `board qa-note N -F FILE`
+   (it marks the card noted only when the post worked, #491).
+3. Anything found: posts NO note (the card stays due) and queues ONE
+   secretary alert (add-local alert) listing every finding. A finding
+   is alerted once (state file); the manager looks and writes the
+   note by hand.
+
+  write-qa-notes            run now
+  write-qa-notes --hourly   run only if the last run is >= 55 min old
+                            (run-secretary.sh calls it every 2 min)
+  write-qa-notes --dry-run  print notes and alerts; post nothing
+
+Exit 0 ok; 1 a card could not be checked or its note was refused
+(the others still run; that card stays due).
+Env (tests): WQN_STATE (state dir, default ~/.local/state/claude-setup),
+WQN_NOW (epoch), WQN_BOARD, WQN_SECRETARY, WQN_SYSTEMCTL (commands),
+WQN_MODULES (modules dir); board's BOARD_CONFIG, BOARD_QA, GH, QA_HOURS,
+QA_NOTE_HOURS.
+"""
+import contextlib
+import datetime
+import glob
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from zoneinfo import ZoneInfo
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+BOARD_CMD = os.environ.get("WQN_BOARD", os.path.join(HERE, "board"))
+SEC = os.environ.get("WQN_SECRETARY", os.path.join(HERE, "secretary"))
+SYSTEMCTL = os.environ.get("WQN_SYSTEMCTL", "systemctl")
+MODULES = os.environ.get("WQN_MODULES", os.path.join(HERE, "..", "modules"))
+STATE = os.environ.get("WQN_STATE", os.path.expanduser("~/.local/state/claude-setup"))
+LAST = os.path.join(STATE, "write-qa-notes.last")
+ALERTED = os.path.join(STATE, "write-qa-notes.alerted.json")
+DEFAULT_UNIT = "comms-app.service"
+TZ = ZoneInfo("America/Chicago")  # the card asks for CST times
+HOURLY = 55 * 60  # a 2-min timer: one run about every hour
+UNIT_RX = re.compile(r"\b([a-z0-9][a-z0-9-]*\.(?:service|timer))\b")
+DUE_RX = re.compile(r"^#(\d+) QA note due \((\d+) h in\)")
+
+
+def load_board():
+    """tools/board as a module: same tag rule, QA files, repo, gh log."""
+    loader = importlib.machinery.SourceFileLoader("board_mod", os.path.join(HERE, "board"))
+    spec = importlib.util.spec_from_loader("board_mod", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+B = load_board()
+
+
+def now():
+    return float(os.environ.get("WQN_NOW") or time.time())
+
+
+def cst(epoch):
+    return datetime.datetime.fromtimestamp(epoch, TZ).strftime("%Y-%m-%d %H:%M %Z")
+
+
+def iso(epoch):
+    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def epoch_of(ts):
+    return datetime.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=datetime.timezone.utc).timestamp()
+
+
+def gh_json(*args):
+    """gh via board's gh_limit wrapper; parsed JSON lines, or None on failure."""
+    r = B.gh_limit.run([B.GH, *args], timeout=60)
+    if r.returncode != 0:
+        print(f"write-qa-notes: gh {' '.join(args[:3])} failed: "
+              f"{(r.stderr or r.stdout).strip()[:200]}", file=sys.stderr)
+        return None
+    return [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
+
+
+def due_cards():
+    """[(number, hours_in, since_epoch)] of the cards due a note now."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        B.qa_due()
+    last = dict(B.note_rows())
+    due = {n: d for n, d, _ in B.qa_rows()}
+    out = []
+    for line in buf.getvalue().splitlines():
+        m = DUE_RX.match(line)
+        if not m:
+            continue  # "QA due" = watch over: qa-close's job
+        n = m.group(1)
+        start = int(due[n]) - B.qa_hours() * 3600
+        since = int(last[n]) if last.get(n, "").isdigit() else start
+        out.append((n, int(m.group(2)), since, int(due[n])))
+    return out
+
+
+def ours(body):
+    """board's tag rule ("[L4 claude]", "[router]", "[L3 claude2]" ...)
+    plus a bare "[L1]".."[L4]" (board's issue tag, #412)."""
+    return B.ours(body) or bool(re.match(r"\[L[1-4]\]", body or ""))
+
+
+def user_comments(repo, n, since):
+    rows = gh_json("api", "--paginate", f"repos/{repo}/issues/{n}/comments?since={iso(since)}",
+                   "--jq", ".[] | {id, created_at, body, login: .user.login,"
+                   " type: .user.type} | @json")
+    if rows is None:
+        return None
+    return [c for c in rows
+            if epoch_of(c["created_at"]) > since and not ours(c.get("body"))
+            and c.get("type") != "Bot" and not c.get("login", "").endswith("[bot]")]
+
+
+def followups(cards, issues):
+    """{N: [(M, title)]}: newer cards M created after N's last note whose
+    body says "(from #N)" or "part of #N"."""
+    out = {}
+    for n, _, since, _ in cards:
+        rx = re.compile(r"\(from #%s\)|\bpart of #%s(?!\d)" % (n, n), re.I)
+        out[n] = [(i["number"], i["title"]) for i in issues
+                  if i["number"] > int(n) and epoch_of(i["createdAt"]) > since
+                  and rx.search(i.get("body") or "")]
+    return out
+
+
+def known_units():
+    return {os.path.basename(p) for p in glob.glob(os.path.join(MODULES, "**", "*.*"),
+                                                   recursive=True)
+            if p.endswith((".service", ".timer"))}
+
+
+def card_units(title, body, known):
+    named = [u for u in dict.fromkeys(UNIT_RX.findall(f"{title}\n{body}")) if u in known]
+    return named or [DEFAULT_UNIT]
+
+
+def unit_state(unit):
+    """(ok, words): long-running service active, oneshot not failed,
+    timer active. User manager first, then the system one."""
+    for scope in (["--user"], []):
+        r = subprocess.run([SYSTEMCTL, *scope, "show", unit, "-p", "LoadState",
+                            "-p", "ActiveState", "-p", "Type"],
+                           capture_output=True, text=True)
+        p = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
+        if r.returncode == 0 and p.get("LoadState") not in (None, "", "not-found"):
+            break
+    else:
+        return False, "not installed here"
+    st = p.get("ActiveState", "?")
+    if unit.endswith(".timer"):
+        return st == "active", st
+    if p.get("Type") == "oneshot":
+        return st != "failed", f"{st} (oneshot: runs and ends)" if st != "failed" else st
+    return st == "active", st
+
+
+def note_text(n, hours, since, due, units):
+    lines = [f"QA watch status note, {cst(now())} ({hours} h into the watch;"
+             f" it ends {cst(due)}).",
+             f"Checked since {cst(since)}:",
+             "- Comments from the user: none.",
+             f"- Follow-up cards (body says \"(from #{n})\" or \"part of #{n}\"): none."]
+    lines += [f"- Service {u}: {w}." for u, w in units]
+    lines.append("Nothing found; the watch goes on. (tools/write-qa-notes)")
+    return "\n".join(lines) + "\n"
+
+
+def short(text, k=80):
+    t = " ".join((text or "").split())
+    return t if len(t) <= k else t[:k - 3] + "..."
+
+
+def load_alerted():
+    try:
+        with open(ALERTED) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        json.dump(data, f)
+    os.replace(path + ".tmp", path)
+
+
+def post_note(n, text):
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+        f.write(text)
+    try:
+        r = subprocess.run([BOARD_CMD, "qa-note", n, "-F", f.name],
+                           capture_output=True, text=True)
+    finally:
+        os.remove(f.name)
+    return r.returncode == 0, (r.stderr or r.stdout).strip()
+
+
+def run(dry=False):
+    repo = B.conf()["REPO"]
+    cards = due_cards()
+    if not cards:
+        return 0
+    bad = 0
+    oldest = min(c[2] for c in cards)
+    day = datetime.datetime.fromtimestamp(oldest, datetime.timezone.utc).strftime("%Y-%m-%d")
+    issues = gh_json("issue", "list", "-R", repo, "--state", "all", "--limit", "500",
+                     "--search", f"created:>={day}", "--json", "number,title,body,createdAt",
+                     "--jq", ".[] | @json")
+    if issues is None:
+        return 1  # without the follow-up search no card can be called clean
+    follow = followups(cards, issues)
+    known = known_units()
+    alerted = load_alerted()
+    alerts, keep = [], {}
+    for n, hours, since, due in cards:
+        card = gh_json("api", f"repos/{repo}/issues/{n}", "--jq",
+                       "{title, body} | @json")
+        comments = user_comments(repo, n, since)
+        if card is None or comments is None:
+            print(f"#{n}: could not read the card; skipped, still due")
+            if n in alerted:
+                keep[n] = alerted[n]
+            bad = 1
+            continue
+        units = [(u, *unit_state(u)) for u in card_units(card[0]["title"],
+                                                         card[0]["body"] or "", known)]
+        found = [(f"comment:{c['id']}", f"#{n}: comment {cst(epoch_of(c['created_at']))}:"
+                  f" {short(c['body'])}") for c in comments]
+        found += [(f"followup:{m}", f"#{n}: follow-up card #{m}: {short(t, 60)}")
+                  for m, t in follow[n]]
+        found += [(f"service:{u}:{w}", f"#{n}: {u} is {w}") for u, ok, w in units if not ok]
+        if found:
+            seen = set(alerted.get(n, []))
+            keep[n] = sorted(seen | {k for k, _ in found})
+            new = [line for k, line in found if k not in seen]
+            alerts += new
+            print(f"#{n}: no note, {len(found)} finding(s)"
+                  + ("" if new else " (alerted before)"))
+            continue
+        text = note_text(n, hours, since, due, [(u, w) for u, _, w in units])
+        if dry:
+            print(f"#{n}: would post:\n{text}")
+            continue
+        ok, msg = post_note(n, text)
+        if ok:
+            print(f"#{n}: note posted")
+        else:
+            print(f"#{n}: note refused, still due: {msg[:200]}")
+            bad = 1
+    # Keep alert keys only for cards still due with findings; a card the
+    # manager noted (or that left Verify) starts clean next time.
+    if alerts:
+        body = ("These Verify cards are due their 24 h status note, but"
+                " something new turned up, so no note was posted:\n"
+                + "\n".join(f"- {a}" for a in alerts)
+                + "\nLook at each; then post the note by hand"
+                " (board qa-note N -F FILE) or act on it.")
+        title = f"QA watch: {len({a.split(':')[0] for a in alerts})} card(s) need a look"
+        if dry:
+            print(f"would alert: {title}\n{body}")
+        else:
+            r = subprocess.run([SEC, "add-local", "alert", title, body],
+                               capture_output=True, text=True)
+            if r.returncode:
+                print(f"alert not queued: {(r.stderr or r.stdout).strip()[:200]}")
+                return 1  # keys not saved: the next run tries again
+            print(r.stdout.strip())  # "alert queued: item N"
+    if not dry:
+        save_json(ALERTED, keep)
+    return bad
+
+
+def main(argv):
+    if argv not in ([], ["--hourly"], ["--dry-run"]):
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        print("usage: write-qa-notes [--hourly | --dry-run]", file=sys.stderr)
+        return 2
+    if argv == ["--hourly"]:
+        try:
+            last = float(open(LAST).read().strip())
+        except (OSError, ValueError):
+            last = 0
+        if now() - last < HOURLY:
+            return 0
+        os.makedirs(STATE, exist_ok=True)
+        with open(LAST, "w") as f:  # before the run: a failing gh is not retried every 2 min
+            f.write(f"{int(now())}\n")
+    return run(dry=argv == ["--dry-run"])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

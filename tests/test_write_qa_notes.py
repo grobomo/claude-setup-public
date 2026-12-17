@@ -1,0 +1,254 @@
+"""Tests for tools/write-qa-notes (#1076).
+
+Runs the tool as a process with a fake gh, a fake secretary and a fake
+systemctl; the real tools/board does `qa-note` (so "refused -> not
+marked" is board's real #491 path). Stdlib only, no network.
+Run: python3 -I tests/test_write_qa_notes.py
+"""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOL = os.path.join(HERE, "..", "tools", "write-qa-notes")
+
+# Fake gh: answers from $T/fix.json, logs each call (one line) to $T/gh.log.
+FAKE_GH = r"""#!/usr/bin/env python3
+import json, os, sys
+T = os.path.dirname(os.path.abspath(__file__))
+a = sys.argv[1:]
+open(os.path.join(T, "gh.log"), "a").write(" ".join(a) + "\n")
+fix = json.load(open(os.path.join(T, "fix.json")))
+if a[:2] == ["issue", "list"]:
+    if fix.get("list_fail"):
+        sys.exit("fake gh: list down")
+    for i in fix["issues"]:
+        print(json.dumps(i))
+    sys.exit(0)
+path = [x for x in a if x.startswith("repos/")][0].split("?")[0]
+n = path.split("/")[4]
+jq = a[a.index("--jq") + 1]
+if path.endswith("/comments"):
+    for c in fix["comments"].get(n, []):
+        print(json.dumps(c if "{id" in jq else c["body"]))
+else:
+    print(json.dumps(fix["cards"][n]))
+"""
+
+# Fake secretary: say copies the note to $T/said.N; add-local logs.
+FAKE_SEC = r"""#!/bin/sh
+T=$(dirname "$0")
+case "$1" in
+  say) [ -n "$FAKE_SAY_FAIL" ] && { echo "refused: fake" >&2; exit 2; }
+       n=${2##*#}; cat "$4" > "$T/said.$n"; echo "reply queued" ;;
+  add-local) printf '%s\n%s\n' "$3" "$4" >> "$T/alerts.log"; echo "alert queued: item 7" ;;
+esac
+"""
+
+# Fake systemctl: unit states from $T/units.json (missing = not-found).
+FAKE_SYSTEMCTL = r"""#!/usr/bin/env python3
+import json, os, sys
+T = os.path.dirname(os.path.abspath(__file__))
+a = [x for x in sys.argv[1:] if x != "--user"]
+u = json.load(open(os.path.join(T, "units.json"))).get(a[1])
+if not u:
+    print("LoadState=not-found\nActiveState=inactive\nType=simple"); sys.exit(0)
+print("LoadState=loaded\nActiveState=%s\nType=%s" % (u[0], u[1]))
+"""
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+def ts(epoch):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
+
+
+class WriteQaNotes(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="wqn-")
+        self.addCleanup(shutil.rmtree, self.t)
+        for name, text in (("gh", FAKE_GH), ("secretary", FAKE_SEC),
+                           ("systemctl", FAKE_SYSTEMCTL)):
+            p = os.path.join(self.t, name)
+            with open(p, "w") as f:
+                f.write(text)
+            os.chmod(p, 0o755)
+        for unit in ("comms-app/comms-app.service", "foo/foo-watch.service",
+                     "foo/foo-run.service"):
+            p = os.path.join(self.t, "modules", unit)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "w").close()
+        with open(self.p("board.env"), "w") as f:
+            f.write("REPO=o/r\n")
+        self.now = time.time()
+        # watch started 25 h ago (48 h watch): a note is due, none posted yet
+        self.since = self.now - 25 * 3600
+        self.set_qa(["70"])
+        self.fix = {"issues": [], "comments": {},
+                    "cards": {"70": {"title": "a card", "body": "text"},
+                              "71": {"title": "b card", "body": "text"}}}
+        self.units = {"comms-app.service": ["active", "simple"]}
+
+    def p(self, name):
+        return os.path.join(self.t, name)
+
+    def set_qa(self, cards):
+        with open(self.p("qa.tsv"), "w") as f:
+            for n in cards:
+                f.write(f"{n}\t{int(self.since + 48 * 3600)}\tshipped\n")
+
+    def run_tool(self, *args, **env):
+        with open(self.p("fix.json"), "w") as f:
+            json.dump(self.fix, f)
+        with open(self.p("units.json"), "w") as f:
+            json.dump(self.units, f)
+        e = {"PATH": os.environ["PATH"], "HOME": self.t,
+             "GH": self.p("gh"), "SECRETARY": self.p("secretary"),
+             "WQN_SECRETARY": self.p("secretary"), "WQN_SYSTEMCTL": self.p("systemctl"),
+             "WQN_MODULES": self.p("modules"), "WQN_STATE": self.p("state"),
+             "BOARD_CONFIG": self.p("board.env"), "BOARD_QA": self.p("qa.tsv"),
+             "SECRETARY_DB": self.p("none.db"), "CLAUDE_AGENT": "manager"}
+        e.update(env)
+        return subprocess.run([TOOL, *args], capture_output=True, text=True, env=e)
+
+    def marked(self, n):
+        try:
+            return any(l.split("\t")[0] == n for l in read(self.p("qa.tsv.notes")).splitlines())
+        except OSError:
+            return False
+
+    def alerts(self):
+        try:
+            return read(self.p("alerts.log"))
+        except OSError:
+            return ""
+
+    def comment(self, n, body, age_h=1, login="owner", typ="User", cid=1):
+        self.fix["comments"].setdefault(n, []).append(
+            {"id": cid, "created_at": ts(self.now - age_h * 3600), "body": body,
+             "login": login, "type": typ})
+
+    def test_clean_card_gets_note(self):
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        note = read(self.p("said.70"))
+        self.assertIn("QA watch status note", note)
+        self.assertIn("CST", note)
+        self.assertIn("Service comms-app.service: active", note)
+        self.assertIn('"(from #70)" or "part of #70"): none', note)
+        self.assertTrue(self.marked("70"))
+        self.assertEqual(self.alerts(), "")
+
+    def test_user_reply_alerts_no_note(self):
+        self.comment("70", "this broke again on my phone")
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.p("said.70")))
+        self.assertFalse(self.marked("70"))
+        self.assertIn("#70: comment", self.alerts())
+        self.assertIn("this broke again", self.alerts())
+
+    def test_bot_comments_ignored(self):
+        self.comment("70", "[L4 claude] status note", cid=1)
+        self.comment("70", "[L4] bare tag", cid=6)
+        self.comment("70", "[router] merged", cid=2)
+        self.comment("70", "[L3 claude2] done", cid=3)
+        self.comment("70", "CI passed", login="github-actions[bot]", typ="Bot", cid=4)
+        self.comment("70", "old user words", age_h=30, cid=5)  # before the watch
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(self.p("said.70")))
+        self.assertEqual(self.alerts(), "")
+
+    def test_followup_card_alerts(self):
+        self.fix["issues"] = [
+            {"number": 80, "title": "fix the gap", "body": "[L4] gap (from #70)",
+             "createdAt": ts(self.now - 3600)},
+            {"number": 81, "title": "older split", "body": "part of #70",
+             "createdAt": ts(self.now - 30 * 3600)},  # before the watch: seen already
+            {"number": 82, "title": "other", "body": "part of #700",
+             "createdAt": ts(self.now - 3600)}]
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.p("said.70")))
+        self.assertIn("#70: follow-up card #80", self.alerts())
+        self.assertNotIn("#81", self.alerts())
+        self.assertNotIn("#82", self.alerts())
+
+    def test_qa_note_failure_no_mark(self):
+        r = self.run_tool(FAKE_SAY_FAIL="1")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("#70: note refused, still due", r.stdout)
+        self.assertFalse(self.marked("70"))
+
+    def test_named_service_down_alerts(self):
+        self.fix["cards"]["70"]["body"] = "touches foo-watch.service and x.service"
+        self.units["foo-watch.service"] = ["failed", "simple"]
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("#70: foo-watch.service is failed", self.alerts())
+        self.assertNotIn("x.service", self.alerts())  # not a unit in modules/
+        self.assertNotIn("comms-app", self.alerts())
+
+    def test_oneshot_inactive_is_fine(self):
+        self.fix["cards"]["70"]["body"] = "the foo-run.service timer job"
+        self.units["foo-run.service"] = ["inactive", "oneshot"]
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Service foo-run.service: inactive", read(self.p("said.70")))
+
+    def test_default_service_down_alerts(self):
+        self.units = {}
+        self.run_tool()
+        self.assertIn("#70: comms-app.service is not installed here", self.alerts())
+
+    def test_alert_once_per_finding(self):
+        self.comment("70", "hello?")
+        self.run_tool()
+        self.run_tool()
+        self.assertEqual(self.alerts().count("#70: comment"), 1)
+        self.comment("70", "anyone?", cid=2)
+        self.run_tool()
+        self.assertEqual(self.alerts().count("#70: comment"), 2)
+
+    def test_one_list_call_for_many_cards(self):
+        self.set_qa(["70", "71"])
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        log = open(self.p("gh.log")).read()
+        self.assertEqual(log.count("issue list"), 1)
+        self.assertTrue(self.marked("70") and self.marked("71"))
+
+    def test_list_failure_posts_nothing(self):
+        self.fix["list_fail"] = True
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse(os.path.exists(self.p("said.70")))
+
+    def test_hourly_runs_once_an_hour(self):
+        # a refused note leaves the card due, so an ungated run calls gh
+        self.run_tool("--hourly", FAKE_SAY_FAIL="1")
+        os.remove(self.p("gh.log"))
+        self.run_tool("--hourly", FAKE_SAY_FAIL="1")
+        self.assertFalse(os.path.exists(self.p("gh.log")))
+        later = str(self.now + 3600)
+        self.run_tool("--hourly", WQN_NOW=later, FAKE_SAY_FAIL="1")
+        self.assertTrue(os.path.exists(self.p("gh.log")))
+
+    def test_not_due_does_nothing(self):
+        self.since = self.now - 3600  # 1 h in: no note due
+        self.set_qa(["70"])
+        r = self.run_tool()
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertFalse(os.path.exists(self.p("gh.log")))
+
+
+if __name__ == "__main__":
+    unittest.main()
