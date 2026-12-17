@@ -15,6 +15,14 @@ path = ([x for x in a if x.startswith("repos/")] or [""])[0]
 # #910: issues listed in GONE answer 404 (GET and POST); NET fails GETs
 if any(path.startswith(g + "/") or path == g for g in os.environ.get("GONE", "").split()):
     sys.stderr.write("gh: Not Found (HTTP 404)\n"); sys.exit(1)
+# #1018: REDIRECT="old/name=new/name ..." answers GET repos/old/name
+# with the new full_name, like GitHub's rename redirect; other bare
+# repo GETs answer their own name. GH_LOG records every call.
+if os.environ.get("GH_LOG"):
+    open(os.environ["GH_LOG"], "a").write(" ".join(a) + "\n")
+if path.count("/") == 2 and "POST" not in a and not os.environ.get("NET"):
+    m = dict(x.split("=", 1) for x in os.environ.get("REDIRECT", "").split())
+    print(m.get(path[6:], path[6:])); sys.exit(0)
 if os.environ.get("NET") and "POST" not in a:
     sys.stderr.write("read tcp: connection reset by peer\n"); sys.exit(1)
 if "POST" in a:
@@ -406,6 +414,22 @@ check "N9 dead row: not retried, no line again" '[ $rc -eq 0 ] && [ "$out" = "re
 out=$($S status 2>&1)
 check "N10 status: dead row is not outbox/failing" '[[ "$out" == *"outbox 0, failing no"* ]]'
 unset GONE
+# #1018: a renamed slug that redirects to another repo is refused
+export REDIRECT="old/pub=o/board x/y=X/Y" GH_LOG=$T/ghlog; : > "$GH_LOG"
+out=$($S say 'old/pub#674' "send back" 2>&1); rc=$?
+check "R1 redirecting slug refused, nothing queued (#1018)" '[ $rc -eq 2 ] && [ "$(rows 674 old/pub)" = 0 ] && [ "$(rows 674 o/board)" = 0 ]'
+check "R2 message names both and the fix" '[[ "$out" == *"refused: old/pub redirects to o/board; use o/board"* ]]'
+check "R3 refused before the issue lookup" '! grep -q "repos/old/pub/issues" "$GH_LOG"'
+out=$($S say 'x/y#840' "case only" 2>&1); rc=$?
+check "R4 case-only difference is the same repo: queued" '[ $rc -eq 0 ] && [ "$(rows 840 x/y)" = 1 ]'
+: > "$GH_LOG"
+out=$($S say 'x/y#841' "a" 2>&1; $S say 'x/y#842' "b" 2>&1); rc=$?
+check "R5 canonical slug passes" '[ $rc -eq 0 ] && [ "$(rows 842 x/y)" = 1 ]'
+out=$($S remind 'old/pub#5' 2099-01-01 "later" 2>&1); rc=$?
+check "R6 remind refuses it too" '[ $rc -eq 2 ] && [ "$(rows 5 old/pub)" = 0 ]'
+out=$($S watch-run o/r 77 'old/pub#5' 2>&1); rc=$?
+check "R7 watch-run refuses it too" '[ $rc -eq 2 ] && [[ "$out" == *"redirects to o/board"* ]]'
+unset REDIRECT GH_LOG
 
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
