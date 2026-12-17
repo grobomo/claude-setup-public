@@ -52,5 +52,8 @@ check("browser: banner not covered after a jump",
 check("browser: banner not covered by the bar at the top",
       "#971 search bar covers the status banner" in sr)
 check("browser: search hides the status block", "if v != [False, False]:" in sr)
+check("#links a is a 44 px tap target (#1010)",
+      re.search(r"#links a\{display:inline-block;min-height:44px;line-height:44px", src) is not None)
+
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)

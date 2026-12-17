@@ -2237,6 +2237,10 @@ def status_row(browser):
       !!q('#usage .uc'),q('#cstat').offsetParent===null,q('#schedsec').offsetParent===null]})()""")
     if m[0] > 300:
         fail("#956 first card top %.0f px, over 300: %r" % (m[0], m))
+    # #1010: the wiki / sketch / chat links are 44 px tap targets, with #956 still green
+    lk = page.evaluate("[...document.querySelectorAll('#links a')].map(a=>a.getBoundingClientRect().height)")
+    if len(lk) != 3 or min(lk) < 44:
+        fail("#1010 link row under the title not 44 px high: %r" % lk)
     if not m[1] or m[2] != "false":
         fail("#956 status details not folded by default: %r" % m)
     if not (m[5] and m[6]):
