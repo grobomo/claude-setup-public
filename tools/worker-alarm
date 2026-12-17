@@ -11,6 +11,8 @@ what already exists and prints one actionable line per problem:
                reason, also usage limits; #614)
   NO CARDS     worker free, no worker-ok card in Queued
   START FAILS  worker free, every card failed to start
+  EXAM FAILED  router verdict exam-failed: blocked, needs me (#927)
+  NOT LOGGED IN  verdict login-missing: blocked, needs me (#927)
   PR CAP       worker has ROUTE_MAX_OPEN_PRS PRs in review
   STUCK PR     review row, fix runs used up and the PR still needs
                a fix (fixes.noted=1; #684)
@@ -61,6 +63,14 @@ STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.
                      "claude-setup")
 MAX_FIXES = 2  # same as the router
 ACK_MAX = 60
+# #927: router verdicts that block a worker until the manager acts. Not
+# idle (no ALL IDLE) and not busy: their own alarm names the fix.
+BLOCKED = {
+    "exam-failed": ("EXAM FAILED", "failed its exam; fix the cause, "
+                    "then re-run it (run-worker-exam)"),
+    "login-missing": ("NOT LOGGED IN", "Claude login missing; log in "
+                      "as that worker via gsu"),
+}
 
 
 def env(k, d):
@@ -226,7 +236,7 @@ def active(now):
     running = {r[1] for r in rs if r[0] != "db" and r[5] == "running"}
     if qok and workers and age is not None and age <= dead and all(
             w not in running and (vs.get(w) or {}).get("state")
-            not in ("busy", "p0-standby", "no-cards") for w in workers):
+            not in ("busy", "p0-standby", "no-cards", *BLOCKED) for w in workers):
         a["router:allidle"] = (mins("ALARM_ALLIDLE_MIN", 10),
                                f"ALL IDLE: {len(qok)} worker-ok cards Queued, "
                                "no worker running; check the router verdicts")
@@ -243,6 +253,9 @@ def active(now):
         elif s == "start-fails":
             a[f"{w}:startfails"] = (other, f"{w} START FAILS: {cards or 'cards'} "
                                            "did not start; see the wake log")
+        elif s in BLOCKED:
+            tag, fix = BLOCKED[s]
+            a[f"{w}:blocked"] = (other, f"{w} {tag}: {fix}")
         elif s == "cap":
             a[f"{w}:cap"] = (other, f"{w} PR CAP: its PRs wait for my review")
     for r in rs:

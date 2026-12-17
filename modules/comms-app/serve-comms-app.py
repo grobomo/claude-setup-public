@@ -2358,7 +2358,9 @@ def standby_names(now):
 HIST_TAIL = 65536  # #812: bytes read from the end of router-history.jsonl
 IDLE_WHY = {"no-cards": "no cards queued", "host-busy": "waiting for RAM"}
 FREE_WHY = dict(IDLE_WHY, cap="PRs wait for review", stopped="paused",
-                **{"stop-all": "paused", "host-down": "host unreachable"})  # #854
+                **{"stop-all": "paused", "host-down": "host unreachable",
+                   "exam-failed": "failed exam",
+                   "login-missing": "not logged in"})  # #854, #927
 
 
 def free_workers(now):
@@ -2521,6 +2523,8 @@ WAKE_STATE_TEXT = {  # #826: router verdict -> words for the row
     "cap": "held: PRs wait for review",
     "host-down": "host unreachable",
     "exam": "running its exam",
+    "exam-failed": "failed exam",  # #927
+    "login-missing": "not logged in",
     "start-fails": "no card would start",
 }
 
