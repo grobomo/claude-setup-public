@@ -86,13 +86,13 @@ chk "G19 DECISION from a fix run -> flag + free" '[[ $LOG == *"act unlabel 5"* &
 review ""; printf '[{"number":11,"state":"OPEN","url":"u11","head":"x","fix":"ci: a"},{"number":12,"state":"OPEN","url":"u12","head":"h1","fix":""}]' >"$T/prs/5"; r
 chk "G20 only the route's own PR counts" '[[ $LOG != *start* ]] && [ -z "$(fx)" ]'
 # #275: a fix run waits while the worker runs another card
-review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 3 "$W")"
+review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 3 "$W,\"ci-red-main\"")"
 sql "update routes set state='running' where card=5"; rm -rf "$T/proc/45"
 pr5 OPEN h1 ""; r; pr5 OPEN h1 "ci: build"; : >"$T/log"; r
 chk "G21 worker busy -> fix waits, no 2nd process" '[[ $OUT == *"worker busy"* ]] && [[ $LOG != *"--fix"* ]] && [[ $(rows) == *"9:claude2:running"* ]]'
 # the busy card ends in the same tick and a new card waits: the
 # deferred fix goes first, else new cards starve it (846 skips)
-cards "$(card 5 Now 3 "$W")" "$(card 9 Now 3 "$W")" "$(card 7 Queued 3 "$W")"
+cards "$(card 5 Now 3 "$W")" "$(card 9 Now 3 "$W,\"ci-red-main\"")" "$(card 7 Queued 3 "$W")"
 printf '[{"number":19,"state":"OPEN","url":"u19","head":"g","fix":""}]' >"$T/prs/9"
 rm -rf "$T/proc/49"; : >"$T/log"; r
 chk "G22 worker frees in same tick -> fix before new card" '[[ $LOG == *"start claude2 5 --fix u12"* && $LOG != *"start claude2 7"* ]]'
