@@ -133,6 +133,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0018 EPEL via AlmaLinux x86_64_v2 rebuild, pinned to minor](decisions/0018-epel-almalinux-altarch.md)
 - [0019 Firewall: public zone allows ssh only](decisions/0019-firewall-public-zone-ssh-only.md)
 - [0103 Firewall tool: firewalld, one small script](decisions/0103-firewall-tool-firewalld.md)
+- [0104 Disk monitor reads the system journal](decisions/0104-disk-monitor-reads-system-journal.md)
 - [0105 Major updates: digest, Major level, outage push](decisions/0105-major-updates-digest.md)
 - [0106 Cloud credentials: certificate, short sessions, read-only first](decisions/0106-cloud-credentials-cert-short-sessions.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
