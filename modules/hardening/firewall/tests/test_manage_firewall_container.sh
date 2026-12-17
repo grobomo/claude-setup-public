@@ -9,6 +9,11 @@
 # Checks are strings run later by eval (SC2016, SC2034 expected).
 # shellcheck disable=SC2016,SC2034
 set -u
+# run-local-tests gives a temp HOME; podman needs the real one (image store).
+if [ -n "${RUN_LOCAL_TESTS_REAL_HOME_DIR:-}" ]; then
+  HOME=$RUN_LOCAL_TESTS_REAL_HOME_DIR; export HOME
+  unset XDG_DATA_HOME XDG_CONFIG_HOME XDG_STATE_HOME
+fi
 H=$(cd "$(dirname "$0")/.." && pwd)
 S=${FW_SCRIPT:-$H/manage-firewall.sh}
 BASE=${FW_BASE_IMAGE:-docker.io/almalinux/10-minimal}
