@@ -219,15 +219,15 @@ app.board = lambda full=False, raw=False: {n: "Pending approval" for n in P}
 for f in (F, S):
     os.path.exists(f) and os.remove(f)
 moved, said = [], []
-mv = lambda n, dest="Queued": moved.append(n) or True
+mv = lambda n, dest="Queued": moved.append(n if dest == "Queued" else (n, dest)) or True
 sy = lambda ref: said.append(ref) or True
 sw.main([], app, 30000, mv, sy)
 check("34 1st run: nothing moved, nothing said", moved == [] and said == [])
 sw.main([], app, 30000 + 900, mv, sy)
-check("35 2nd run: only the empty and decision-only cards move",
-      sorted(moved) == [35, 36] and sorted(said) == [f"{app.REPO}#35", f"{app.REPO}#36"])
+check("35 2nd run: empty -> Queued (said), decision-only -> Waiting on user (#1165)",
+      moved == [35, (36, "Waiting on user")] and said == [f"{app.REPO}#35"])
 check("36 kept: steps (a), waiting run (b), deploy queue (b), approval ask (c)",
-      not {31, 32, 33, 34} & set(moved))
+      not {31, 32, 33, 34} & {m if isinstance(m, int) else m[0] for m in moved})
 check("37 moved cards leave the state", json.load(open(S))["nopend"] == {})
 check("38 no-pending text is the card's", sw.NO_PENDING_SAY.startswith("No pending approval found")
       and sw.NO_PENDING_SAY.endswith("back to Queued"))

@@ -206,11 +206,18 @@ def pending_why(n, ask, ev):
 
 
 def pending_no_item(app, issues, st, ev):
-    """Numbers of open Pending approval cards with nothing pending."""
-    return [i["number"] for i in issues
-            if "pull_request" not in i
-            and app.norm_status(st.get(i["number"], "")) == PENDING
-            and not pending_why(i["number"], ask_kind_all(app, i), ev)]
+    """{N: destination} for open Pending approval cards with nothing
+    pending. An open ask of any kind is never "nothing" (#1165): a
+    decision ask goes to Waiting on user, only no ask goes to Queued."""
+    out = {}
+    for i in issues:
+        n = i["number"]
+        if "pull_request" in i or app.norm_status(st.get(n, "")) != PENDING:
+            continue
+        ask = ask_kind_all(app, i)
+        if not pending_why(n, ask, ev):
+            out[n] = "Waiting on user" if ask else "Queued"
+    return out
 
 
 def auto_queue(stale, state, now, key="noask"):
@@ -332,19 +339,22 @@ def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
         try:  # #1115: its own read; a failure moves nothing, keeps the state
             ev = pending_evidence(app)
             empty = pending_no_item(app, issues, app.board(full=True), ev)
-            pmoves, state = auto_queue(empty, state, now, "nopend")
-            for n in empty:
+            pmoves, state = auto_queue(list(empty), state, now, "nopend")
+            for n, dest in empty.items():
+                why = ("no steps, no waiting run, no open ask" if dest == "Queued"
+                       else "open decision ask, no approval marker")
                 if n not in pmoves:
                     print(f"sweep-needs-you: #{n} Pending approval, nothing pending"
                           " (moves on the next run >= 15 min later)"
                           + (" [dry run]" if dry else ""))
                 elif dry:
-                    print(f"sweep-needs-you: #{n} Pending approval -> Queued"
-                          " (no steps, no waiting run, no open ask) [dry run]")
-                elif move(n, "Queued"):
-                    say(f"{app.REPO}#{n}")
-                    print(f"sweep-needs-you: #{n} Pending approval -> Queued"
-                          " (no steps, no waiting run, no open ask)")
+                    print(f"sweep-needs-you: #{n} Pending approval -> {dest}"
+                          f" ({why}) [dry run]")
+                elif move(n, dest):
+                    if dest == "Queued":
+                        say(f"{app.REPO}#{n}")
+                    print(f"sweep-needs-you: #{n} Pending approval -> {dest}"
+                          f" ({why})")
         except (RuntimeError, OSError, ValueError, TypeError, AttributeError) as e:
             print(f"sweep-needs-you: pending approval not checked: {e}", file=sys.stderr)
         cards = needs_you(app)
