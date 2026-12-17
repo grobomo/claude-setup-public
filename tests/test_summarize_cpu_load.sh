@@ -27,4 +27,17 @@ echo "$o" | grep -q '^tests running' && ok "S5 tests group" || no "S5"
 "$S" "$T/none.csv" >/dev/null; [ $? = 1 ] && ok "S7 missing" || no "S7"
 printf 'time,load1\n' >"$T/h.csv"
 "$S" "$T/h.csv" >/dev/null; [ $? = 1 ] && ok "S8 header only" || no "S8"
+# #735: column 8 psi_some300; old 7-column rows show "-"
+cat >"$T/p.csv" <<'C'
+time,load1,load5,load15,cpus,claude,tests,psi_some300
+2026-12-17T01:00:00Z,1.0,1.0,1.0,2,1,0
+2026-12-17T02:00:00Z,6.0,5.0,5.0,2,4,0,50.00
+2026-12-17T02:15:00Z,6.0,5.0,5.0,2,4,0,70.00
+2026-12-17T02:30:00Z,6.0,5.0,5.0,2,4,0,
+C
+o=$("$S" "$T/p.csv")
+echo "$o" | grep -A1 '^claude 4' | tail -1 | grep -q '% 60$' &&
+  ok "S9 psi average" || no "S9 $o"
+echo "$o" | grep -A1 '^claude 1' | tail -1 | grep -q '% -$' &&
+  ok "S10 old row psi -" || no "S10 $o"
 exit $fail

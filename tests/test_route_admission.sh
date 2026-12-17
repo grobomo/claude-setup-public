@@ -127,7 +127,8 @@ def fake(avail_kb=2000000, full=1.0, swin=100, oom=0, psi=True):
 os.environ.update(MEMINFO=pr + "/meminfo", VMSTAT=pr + "/vmstat", PSI_MEMORY=pr + "/psi",
                   CGROUP_ROOT=cg)
 H = T + "/h.jsonl"
-env = {"state_path": T + "/s.json", "history_path": H, "ROUTE_MAX_RUNNING": None}
+env = {"state_path": T + "/s.json", "history_path": H, "ROUTE_MAX_RUNNING": None,
+       "PSI_CPU": T + "/no-cpu-psi"}  # #735: never the host file
 def rows(): return [json.loads(l) for l in open(H)]
 fake()
 r1 = ra.shadow_tick(NOW, [("nobody-x", NOW - 999)], 3, env, cg)
@@ -230,7 +231,8 @@ chk("F1 rate: 400 pages over 1 h = 7/min", ra.swapin_rate(400, NOW, NOW + 3600) 
 chk("F2 rate: short gap counts as 1 min", ra.swapin_rate(5, NOW, NOW + 1) == 5)
 chk("F3 rate: no earlier sample: delta as is", ra.swapin_rate(40, None, NOW) == 40)
 chk("F4 rate: burst in a short gap still trips", ra.swapin_rate(300, NOW, NOW + 60) == 300)
-env5 = {"state_path": T + "/s5.json", "history_path": T + "/h5.jsonl", "ROUTE_MAX_RUNNING": None}
+env5 = {"state_path": T + "/s5.json", "history_path": T + "/h5.jsonl", "ROUTE_MAX_RUNNING": None,
+        "PSI_CPU": T + "/no-cpu-psi"}
 fake(swin=1000); ra.shadow_tick(NOW, [("nobody-x", NOW - 999)], 3, env5, cg)       # baseline
 fake(swin=1400); r = ra.shadow_tick(NOW + 3600, [("nobody-x", NOW - 999)], 3, env5, cg)
 chk("F5 +400 pages after a 1 h gap with RAM free: allowed (was held)", r["allow"], r)
@@ -256,5 +258,22 @@ chk("G6 cfg swapin_psi_min=3: some 2 allowed", a, why)
 fake(swin=1000, full=0.0); ra.shadow_tick(NOW + 9000, [("nobody-x", NOW - 999)], 3, dict(env5, state_path=T + "/s6.json"), cg)
 fake(swin=9000, full=0.0); r = ra.shadow_tick(NOW + 9060, [("nobody-x", NOW - 999)], 3, dict(env5, state_path=T + "/s6.json"), cg)
 chk("G7 gather: real files, some avg60=2 -> held", not r["allow"] and "some avg60 2" in r["reason"], r)
+# #735 rule 4c: CPU PSI some avg300, shadow like the rest
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(cpu_some_avg300=59.9))
+chk("CP1 cpu psi 59.9 < 60: allowed", a, why)
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(cpu_some_avg300=60))
+chk("CP2 cpu psi at 60: held", not a and why == "cpu: psi some avg300 60 >= 60", why)
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(cpu_some_avg300=None))
+chk("CP3 no cpu psi (missing file): rule skipped", a, why)
+a, why = ra.admit(MI, PSI, {}, [old()], NOW, cfg(cpu_some_avg300=70, cpu_psi_max=80))
+chk("CP4 cfg cpu_psi_max=80: 70 allowed", a, why)
+w(T + "/cpu", "some avg10=84.05 avg60=77.04 avg300=65.20 total=1\nfull avg10=0 avg60=0 avg300=0 total=0\n")
+chk("CP5 read_cpu_psi fake file -> 65.2", ra.read_cpu_psi(T + "/cpu") == 65.2)
+chk("CP6 read_cpu_psi missing -> None", ra.read_cpu_psi(T + "/nope") is None)
+w(T + "/bad", "garbage\n")
+chk("CP7 read_cpu_psi no some line -> None", ra.read_cpu_psi(T + "/bad") is None)
+fake(swin=0, full=0.0)
+r = ra.shadow_tick(NOW + 20000, [("nobody-x", NOW - 999)], 3, dict(env5, state_path=T + "/s7.json", PSI_CPU=T + "/cpu"), cg)
+chk("CP8 shadow_tick reads PSI_CPU: held cpu, logged", not r["allow"] and r["reason"].startswith("cpu:") and r["cpu_some300"] == 65.2, r)
 print(f"passed {P}, failed {F}"); sys.exit(1 if F else 0)
 PY

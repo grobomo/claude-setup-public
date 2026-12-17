@@ -16,6 +16,9 @@ numbers. It allows ONE more start only if all hold:
      by the minutes since the last sample (at least 1), so a long gap
      between ticks does not inflate it. The swap-in rule holds only
      if PSI "some" avg60 >= swapin_psi_min too (#945)
+  4c. CPU (#735): PSI cpu "some" avg300 < cpu_psi_max (percent of time
+     tasks waited for a CPU). cfg "cpu_some_avg300" = None (no
+     /proc/pressure/cpu) skips the rule: RAM rules stay the guard
   5. MemAvailable - reserve - ramp-up charge >= estimate; each worker
      younger than YOUNG_S is charged (estimate - its RSS), because it
      has not grown to its peak yet
@@ -50,6 +53,7 @@ SWAPIN_MAX = 200    # pswpin pages per minute (#941: was per tick)
 # had 1 GB+ free). It holds only with a PSI "some" avg60 stall at least
 # this many percent; systemd-oomd also acts on PSI (man systemd-oomd.service).
 SWAPIN_PSI_MIN = 1.0
+CPU_PSI_MAX = 60.0  # #735: cpu some avg300, percent (live was 55-65)
 SETTLE_S = 180      # between two starts
 YOUNG_S = 180       # a worker this young is still growing
 OOM_HOLD_S = 1800   # running-1 for this long after an OOM
@@ -117,6 +121,9 @@ def admit(meminfo, psi, oom_deltas, workers, now, cfg):
     if swin >= g("swapin_max", SWAPIN_MAX) and some >= g("swapin_psi_min", SWAPIN_PSI_MIN):
         return False, (f"swap-in {swin} pages/min >= {g('swapin_max', SWAPIN_MAX)}"
                        f" with psi some avg60 {some:g} >= {g('swapin_psi_min', SWAPIN_PSI_MIN):g}")
+    cpu = g("cpu_some_avg300")
+    if cpu is not None and cpu >= g("cpu_psi_max", CPU_PSI_MAX):
+        return False, f"cpu: psi some avg300 {cpu:g} >= {g('cpu_psi_max', CPU_PSI_MAX):g}"
     est = max(g("estimate_mb", ESTIMATE_MB), g("p95_mb") or 0)
     if g("worker_max_mb"):  # #702: a worker cannot use more than its MemoryMax
         est = min(est, g("worker_max_mb"))
@@ -256,6 +263,20 @@ def worker_max_mb(root, slices):
     return min(vals) if vals else None
 
 
+def read_cpu_psi(path):
+    """#735: "some" avg300 of a PSI file (/proc/pressure/cpu,
+    kernel accounting/psi.rst), or None if missing or unreadable."""
+    try:
+        with open(path, encoding="ascii") as f:
+            for line in f:
+                if line.startswith("some "):
+                    kv = dict(p.split("=", 1) for p in line.split()[1:] if "=" in p)
+                    return float(kv["avg300"])
+    except (OSError, KeyError, ValueError):
+        pass
+    return None
+
+
 def _load(path):
     try:
         with open(path, encoding="ascii") as f:
@@ -323,12 +344,13 @@ def shadow_tick(now, running, queued, env, root=None):
     cfg = {"mode": mode, "cap": max(1, cap), "queued": queued, "last_start": last,
            "learned": state.get("learned"), "p95_mb": p95(peaks) if len(peaks) >= 20 else None,
            "slice_headroom_mb": (extra or {}).get("headroom"),
-           "worker_max_mb": worker_max_mb(root, wslices)}
+           "worker_max_mb": worker_max_mb(root, wslices),
+           "cpu_some_avg300": read_cpu_psi(env.get("PSI_CPU") or "/proc/pressure/cpu")}
     # learned already holds this tick's OOM: admit must not count it twice
     allow, reason = admit(mi, ps, {}, workers, now, cfg)
     row = {"kind": "admission-shadow", "time": now, "allow": allow, "reason": reason,
            "running": len(running), "queued": queued, "static_allow": len(running) < STATIC,
-           "mode": mode, "warn": warn}
+           "mode": mode, "warn": warn, "cpu_some300": cfg["cpu_some_avg300"]}
     accounts = env.get("accounts")
     if accounts is not None:  # #662: RAM says yes, work waits, but every account is busy
         row["accounts"] = accounts

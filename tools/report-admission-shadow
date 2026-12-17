@@ -84,6 +84,7 @@ def parse_hold(reason):
     for rule, pat in (
             ("settle", r"settle: (\d+)s"),
             ("psi", r"psi full avg60 ([\d.]+) >= ([\d.]+)"),
+            ("cpu", r"cpu: psi some avg300 ([\d.]+) >= ([\d.]+)"),
             ("swapin", r"swap-in (\d+) pages(?:/min)? >= (\d+)"),
             ("ram", r"ram: (-?\d+) MB free after reserve and ramp-up < (\d+)")):
         m = re.match(pat, r)
@@ -102,13 +103,13 @@ def swapin_some(reason):
 
 def parse_what_if(text):
     """'settle=60,psi_max=15' -> {"settle": 60.0, "psi_max": 15.0}.
-    Keys: settle (s), psi_max, swapin_max, swapin_psi_min, reserve (MB), estimate (MB)."""
+    Keys: settle (s), psi_max, swapin_max, swapin_psi_min, cpu_psi_max (#735), reserve (MB), estimate (MB)."""
     out = {}
     for part in (text or "").split(","):
         if not part.strip():
             continue
         k, _, v = part.partition("=")
-        if k.strip() not in ("settle", "psi_max", "swapin_max", "swapin_psi_min", "reserve", "estimate"):
+        if k.strip() not in ("settle", "psi_max", "swapin_max", "swapin_psi_min", "cpu_psi_max", "reserve", "estimate"):
             raise ValueError(f"unknown rule {k.strip()!r}")
         out[k.strip()] = float(v)
     return out
@@ -127,6 +128,8 @@ def still_held(reason, wi, some=None):
         return val < wi.get("settle", val + 1)
     if rule == "psi":
         return val >= wi.get("psi_max", lim)
+    if rule == "cpu":
+        return val >= wi.get("cpu_psi_max", lim)
     if rule == "swapin":
         # #945: a row with no logged stall number (older log) stays held
         some = swapin_some(reason) if swapin_some(reason) is not None else some
