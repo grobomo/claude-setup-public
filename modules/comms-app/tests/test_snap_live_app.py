@@ -309,7 +309,70 @@ if sync_playwright:
         check("T5h why-line with no worker color: fails", "now-why-line" in snap.run_checks(pg))
         pg.set_content(page(why("claude: waiting to start", w="claude2")))
         check("T5i why-line naming another worker: fails", "now-why-line" in snap.run_checks(pg))
-        b.close()
+        # #919: rows that arrive late (a slow /api/list)
+        late = lambda ms: ('<ul id="list"></ul><script>setTimeout(function(){'
+                           'document.getElementById("list").innerHTML="<li>#1 row</li>"},%d)</script>' % ms)
+        os.environ["SNAP_LOAD_SECS"] = "3"
+        check("T9a SNAP_LOAD_SECS is read", snap.load_secs() == 3)
+        pg.set_content(late(800))
+        t0 = time.time()
+        check("T9b rows after 0.8 s: wait returns true", snap.wait_for_board(pg, 3) is True)
+        check("T9c ...and does not wait the whole limit", time.time() - t0 < 2.5)
+        check("T9d ...and board-loaded passes", "board-loaded" not in snap.run_checks(pg))
+        pg.set_content(late(60000))
+        t0 = time.time()
+        check("T9e no rows: wait returns false after the limit",
+              snap.wait_for_board(pg, 1.5) is False and time.time() - t0 >= 1.4)
+        check("T9f ...and board-loaded fails", "board-loaded" in snap.run_checks(pg))
+        b.close()  # snap_local starts its own Playwright: not inside this one
+    # whole snap_local against a served page: late rows pass, none fails + PNG saved
+    import http.server, threading
+    class P(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = (CSS + late(1000 if self.path == "/late" else 60000)).encode()
+            self.send_response(200); self.send_header("Content-Type", "text/html")
+            self.end_headers(); self.wfile.write(body)
+        def log_message(self, *a): pass
+    sv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), P)
+    threading.Thread(target=sv.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % sv.server_address[1]
+    os.environ.pop("PW_CDP_URL", None)
+    with tempfile.TemporaryDirectory() as td:
+        out = snap.snap_local(base + "/late", os.path.join(td, "a.png"))
+        check("T9g snap_local: rows after 1 s pass board-loaded", "board-loaded" not in out)
+        os.environ["SNAP_LOAD_SECS"] = "1.5"
+        out = snap.snap_local(base + "/never", os.path.join(td, "b.png"))
+        check("T9h snap_local: no rows -> 'no rows after 1.5 s'",
+              out.get("board-loaded") == ["no rows after 1.5 s"])
+        check("T9i ...and the PNG is still saved", os.path.getsize(os.path.join(td, "b.png")) > 0)
+    sv.shutdown()
+    os.environ.pop("SNAP_LOAD_SECS", None)
+
+# 9. board wait with a stub page (#919): runs without a browser
+class StubPage:
+    """Rows appear after `delay` s; wait_for_selector times out like Playwright."""
+    def __init__(self, delay):
+        self.delay, self.waited = delay, None
+    def wait_for_selector(self, sel, state=None, timeout=None):
+        self.waited = timeout
+        if self.delay is None or self.delay * 1000 > timeout:
+            time.sleep(min(timeout, 300) / 1000.0)
+            raise TimeoutError("timeout")
+        time.sleep(self.delay)
+os.environ.pop("SNAP_LOAD_SECS", None)
+check("T9s default wait is 20 s", snap.load_secs() == 20)
+os.environ["SNAP_LOAD_SECS"] = "7.5"
+check("T9t SNAP_LOAD_SECS sets it", snap.load_secs() == 7.5)
+os.environ["SNAP_LOAD_SECS"] = "junk"
+check("T9u a bad SNAP_LOAD_SECS falls back to 20", snap.load_secs() == 20)
+os.environ.pop("SNAP_LOAD_SECS")
+sp_ = StubPage(0.2)
+check("T9v rows after 0.2 s, limit 2 s: loaded", snap.wait_for_board(sp_, 2) is True and sp_.waited == 2000)
+check("T9w no rows (or later than the limit): not loaded",
+      snap.wait_for_board(StubPage(None), 0.2) is False and snap.wait_for_board(StubPage(5), 0.2) is False)
+src_tool = open(os.path.join(ROOT, "tools", "snap-live-app")).read()
+check("T9y no fixed 2500 ms pause is left", "wait_for_timeout(2500)" not in src_tool)
+check("T9z the limit reaches the container", "SNAP_LOAD_SECS=" in src_tool)
 
 # 8. app address (#882): same BIND/PORT defaults as serve-comms-app.py
 import http.server
