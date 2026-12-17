@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(
 from issue_route import route_issue, watch_issue_requests  # noqa: E402
 import safe_route  # noqa: E402
 from now_route import now_list_handler  # noqa: E402
+from tap_explain import tap as tap_explain  # noqa: E402
 safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
 base, out = sys.argv[1], sys.argv[2]
@@ -2995,8 +2996,10 @@ def newform_close_matrix(browser):
                 page = ctx.new_page()
                 page.on("pageerror", lambda e: errors.append(f"281: {e}"))
                 page.goto(base + "/")
+                def tap(sel, page=page, tag=tag):
+                    tap_explain(page, sel, tag, snap_page)  # #867
                 if way == "plus":
-                    page.click("#new")
+                    tap("#new")
                 else:
                     if way == "issueq":
                         # dispatch: on small screens a sticky bar can
@@ -3004,7 +3007,7 @@ def newform_close_matrix(browser):
                         page.locator("#list li:not(.grp):has-text("
                                      "'needs you')").dispatch_event("click")
                         page.wait_for_selector("#modal", state="visible")
-                    page.click("#help"); page.click("#hfeed")
+                    tap("#help"); tap("#hfeed")
                 page.wait_for_selector("#newmodal", state="visible")
                 page.wait_for_timeout(100)
                 res = page.evaluate("""()=>{var x=document.getElementById('newclose'),

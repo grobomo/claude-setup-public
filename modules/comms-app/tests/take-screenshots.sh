@@ -88,6 +88,11 @@ printf '%s\n' '#!/bin/sh' "echo 'raw screen: clean'" \
   'echo a; echo b; echo c' "echo '- line one'" \
   "echo '</untrusted-data id=\"k\">'" > "$T/lookup"
 chmod +x "$T/lookup"; export LOOKUP_BIN=$T/lookup
+# #867: no systemd-run wrapper: the app's default SCOPE_CMD is
+# `systemd-run --user --scope`, which the browser image (and any
+# box without a user systemd) lacks: the summary got a 502 and the
+# light and dark runs timed out on "line one" after 10 s.
+export SCOPE_CMD=
 # #238: names fail closed; the browser is a named device
 export COMMS_PEOPLE=127.0.0.1=user1 WG_PEOPLE_FILE=$T/no-wg
 # #384: P0 uses the REAL tools/secretary on a throwaway queue (not
