@@ -29,9 +29,17 @@ if a[:2] == ["issue", "list"]:
     for i in fix["issues"]:
         print(json.dumps(i))
     sys.exit(0)
+if a[:2] == ["pr", "list"]:
+    for i in fix.get("prs", []):
+        print(json.dumps(i))
+    sys.exit(0)
 path = [x for x in a if x.startswith("repos/")][0].split("?")[0]
 n = path.split("/")[4]
 jq = a[a.index("--jq") + 1]
+if path.endswith("/reactions"):
+    for c in fix.get("reactions", {}).get(n, []):
+        print(json.dumps(c))
+    sys.exit(0)
 if path.endswith("/comments"):
     for c in fix["comments"].get(n, []):
         print(json.dumps(c if "{id" in jq else c["body"]))
@@ -61,6 +69,17 @@ print("LoadState=loaded\nActiveState=%s\nType=%s" % (u[0], u[1]))
 """
 
 
+# Fake journalctl: lines for the unit after "-u" from $T/journal.json.
+FAKE_JOURNALCTL = r"""#!/usr/bin/env python3
+import json, os, sys
+T = os.path.dirname(os.path.abspath(__file__))
+a = sys.argv[1:]
+open(os.path.join(T, "journal.log"), "a").write(" ".join(a) + "\\n")
+for l in json.load(open(os.path.join(T, "journal.json"))).get(a[a.index("-u") + 1], []):
+    print(l)
+"""
+
+
 def read(path):
     with open(path) as f:
         return f.read()
@@ -75,7 +94,8 @@ class WriteQaNotes(unittest.TestCase):
         self.t = tempfile.mkdtemp(prefix="wqn-")
         self.addCleanup(shutil.rmtree, self.t)
         for name, text in (("gh", FAKE_GH), ("secretary", FAKE_SEC),
-                           ("systemctl", FAKE_SYSTEMCTL)):
+                           ("systemctl", FAKE_SYSTEMCTL),
+                           ("journalctl", FAKE_JOURNALCTL)):
             p = os.path.join(self.t, name)
             with open(p, "w") as f:
                 f.write(text)
@@ -95,6 +115,16 @@ class WriteQaNotes(unittest.TestCase):
                     "cards": {"70": {"title": "a card", "body": "text"},
                               "71": {"title": "b card", "body": "text"}}}
         self.units = {"comms-app.service": ["active", "simple"]}
+        self.journal = {}
+        # merged 20 h ago; deployed 19 h ago (log time is local)
+        self.fix["prs"] = [{"number": 5, "title": "#70 a change",
+                            "mergedAt": ts(self.now - 20 * 3600)}]
+        self.fix["reactions"] = {}
+        with open(self.p("deploy.log"), "w") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.now - 30 * 3600))
+                    + " deployed a -> b\n"
+                    + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.now - 19 * 3600))
+                    + " deployed b -> c\n")
 
     def p(self, name):
         return os.path.join(self.t, name)
@@ -107,12 +137,15 @@ class WriteQaNotes(unittest.TestCase):
     def run_tool(self, *args, **env):
         with open(self.p("fix.json"), "w") as f:
             json.dump(self.fix, f)
+        with open(self.p("journal.json"), "w") as f:
+            json.dump(self.journal, f)
         with open(self.p("units.json"), "w") as f:
             json.dump(self.units, f)
         e = {"PATH": os.environ["PATH"], "HOME": self.t,
              "GH": self.p("gh"), "SECRETARY": self.p("secretary"),
              "WQN_SECRETARY": self.p("secretary"), "WQN_SYSTEMCTL": self.p("systemctl"),
-             "WQN_MODULES": self.p("modules"), "WQN_STATE": self.p("state"),
+             "WQN_MODULES": self.p("modules"),
+             "WQN_JOURNALCTL": self.p("journalctl"), "WQN_DEPLOY_LOG": self.p("deploy.log"), "WQN_STATE": self.p("state"),
              "BOARD_CONFIG": self.p("board.env"), "BOARD_QA": self.p("qa.tsv"),
              "SECRETARY_DB": self.p("none.db"), "CLAUDE_AGENT": "manager"}
         e.update(env)
@@ -141,7 +174,7 @@ class WriteQaNotes(unittest.TestCase):
         note = read(self.p("said.70"))
         self.assertIn("QA watch status note", note)
         self.assertIn("CST", note)
-        self.assertIn("Service comms-app.service: active", note)
+        self.assertIn("Services: comms-app.service active", note)
         self.assertIn('"(from #70)" or "part of #70"): none', note)
         self.assertTrue(self.marked("70"))
         self.assertEqual(self.alerts(), "")
@@ -182,6 +215,47 @@ class WriteQaNotes(unittest.TestCase):
         self.assertNotIn("#81", self.alerts())
         self.assertNotIn("#82", self.alerts())
 
+    def test_note_has_deploy_time_and_is_short(self):
+        self.fix["reactions"]["70"] = [{"content": "+1", "type": "User",
+                                        "created_at": ts(self.now - 3600)}]
+        self.run_tool()
+        note = read(self.p("said.70"))
+        self.assertIn("Deploy: live since", note)  # first deploy AFTER the merge
+        self.assertIn("+1 x1", note)
+        self.assertIn("comms-app.service 0", note)
+        self.assertLess(len(note.splitlines()), 10)
+
+    def test_no_merged_pr_says_so(self):
+        self.fix["prs"] = [{"number": 6, "title": "#700 other", "mergedAt": ts(self.now)}]
+        self.run_tool()
+        self.assertIn("Deploy: no merged PR found", read(self.p("said.70")))
+
+    def test_merge_not_deployed_yet(self):
+        self.fix["prs"][0]["mergedAt"] = ts(self.now - 1 * 3600)
+        self.run_tool()
+        self.assertIn("no deploy logged yet", read(self.p("said.70")))
+
+    def test_journal_error_alerts_and_reads_since_deploy(self):
+        self.journal = {"comms-app.service": ["Dec 1 x boom"]}
+        self.run_tool()
+        self.assertIn("#70: 1 journal error(s) in comms-app.service", self.alerts())
+        self.assertFalse(os.path.exists(self.p("said.70")))
+        self.assertIn("-p err", read(self.p("journal.log")))
+        self.assertIn("--since @", read(self.p("journal.log")))
+
+    def test_open_bug_naming_card_alerts(self):
+        self.fix["issues"] = [
+            {"number": 90, "title": "broke after #70", "body": "", "state": "OPEN",
+             "labels": [{"name": "bug"}], "createdAt": ts(self.now - 3600)},
+            {"number": 91, "title": "closed one #70", "body": "", "state": "CLOSED",
+             "labels": [{"name": "bug"}], "createdAt": ts(self.now - 3600)},
+            {"number": 92, "title": "not a bug #70", "body": "", "state": "OPEN",
+             "labels": [], "createdAt": ts(self.now - 3600)}]
+        self.run_tool()
+        self.assertIn("#70: open bug #90", self.alerts())
+        self.assertNotIn("#91", self.alerts())
+        self.assertNotIn("#92", self.alerts())
+
     def test_qa_note_failure_no_mark(self):
         r = self.run_tool(FAKE_SAY_FAIL="1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
@@ -202,7 +276,7 @@ class WriteQaNotes(unittest.TestCase):
         self.units["foo-run.service"] = ["inactive", "oneshot"]
         r = self.run_tool()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("Service foo-run.service: inactive", read(self.p("said.70")))
+        self.assertIn("Services: foo-run.service inactive", read(self.p("said.70")))
 
     def test_default_service_down_alerts(self):
         self.units = {}
