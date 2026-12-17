@@ -4,9 +4,11 @@
 Only open issues with NO type label are touched, and only with
 `gh issue edit --add-label` (never --remove-label), so a label
 someone set is never replaced. Title keywords first (free);
-Haiku picks for the rest in one call and must answer one of the
-5 types per issue, anything else is skipped. At most --max
-issues (default 50) per run. Plan: wiki/plans/daily-reflection.md
+Haiku picks for the rest, BATCH (50) issues per call, and must
+answer one of the 5 types per issue, anything else is skipped.
+At most --max issues (default 300, so 6 calls) per run; after the
+first failed call no more calls are made (labels already picked
+still apply), so a broken model costs one call (#1060). Plan: wiki/plans/daily-reflection.md
 
 Usage: label-issue-types.py OWNER/REPO [--max N] [--dry-run]
 Prints one line per issue and a summary. Exit 0 ok (also when
@@ -15,6 +17,7 @@ Env: GH (gh path), CLAUDE_BIN, SCOPE_CMD (as the reflection run).
 """
 import json, os, re, shlex, subprocess, sys
 
+BATCH = 50
 TYPES = ("ux", "process", "infra", "research", "bug")
 # Title keywords, first match wins. Kept narrow on purpose: a
 # miss only costs a Haiku line, a wrong hit skews a count.
@@ -103,7 +106,7 @@ def main(argv, runner=run):
     dry = "--dry-run" in args
     if dry:
         args.remove("--dry-run")
-    cap = "50"
+    cap = "300"
     if "--max" in args:
         i = args.index("--max")
         cap = args[i + 1] if i + 1 < len(args) else ""
@@ -130,15 +133,20 @@ def main(argv, runner=run):
             pick[i["number"]], how[i["number"]] = t, "keyword"
     rest = [i for i in todo if i["number"] not in pick]
     cost, note = 0.0, ""
-    if rest:
+    for k in range(0, len(rest), BATCH):
+        chunk = rest[k:k + BATCH]
         try:
-            ans, cost = ask_model(rest, runner)
-            got = parse(ans, {i["number"] for i in rest})
+            ans, c = ask_model(chunk, runner)
+            cost += c
+            got = parse(ans, {i["number"] for i in chunk})
             pick.update(got)
             how.update({n: "haiku" for n in got})
         except (RuntimeError, ValueError, OSError,
                 subprocess.SubprocessError) as e:
-            note = f"model failed ({str(e)[:80]}); keywords only"
+            note = (f"model failed in batch {k // BATCH + 1} "
+                    f"({str(e)[:80]}); stopped, keywords and "
+                    "earlier batches kept")
+            break
     done = 0
     for i in todo:
         n = i["number"]
