@@ -27,13 +27,13 @@ def rule(sel):
 U = rule("body.list #ubar")
 check("#ubar is position:sticky", "position:sticky" in U)
 check("#ubar sits under header+links+usage+search bar",
-      "top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px)"
+      "top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px)"
       " + var(--sh,0px))" in U)
 check("#ubar is opaque, above the list (z-index, background)",
       "z-index:4" in U and "background:var(--bg)" in U)
 check("search bar hidden (shide): #ubar moves up, no gap",
       rule("body.list.shide:not(.sup) #ubar")
-      == "top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px))")
+      == "top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px))")
 check("search bar height is re-measured on resize",
       "if(sb)ro.observe(sb)" in src)
 

@@ -1239,15 +1239,13 @@ def shots(page, mode):
     page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)")
     page.wait_for_selector("#totop:not([hidden])"); snap("7-totop")
     # #266: on the list, 0.5in (48 CSS px) higher than the old
-    # 1.5em spot (#844: plus the floating Approve bar height --ah,
-    # when a deploy waits: #totop sits above the bar), label + arrow 2pt (8/3 px) bigger than before.
+    # 1.5em spot, label + arrow 2pt (8/3 px) bigger than before.
     # Baseline is the button's own font, not the body's: a button
     # gets the browser's default font size (13.33px in Chromium),
     # it does not inherit the 17px body font.
     g = page.evaluate("""(()=>{var b=document.querySelector('#totop'),
       f=parseFloat(getComputedStyle(b).fontSize);
-      var ah=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ah'))||0;
-      return [innerHeight-b.getBoundingClientRect().bottom-1.5*f-ah,
+      return [innerHeight-b.getBoundingClientRect().bottom-1.5*f,
       b.querySelector('svg').getBoundingClientRect().width/1.2-f,
       parseFloat(getComputedStyle(b.querySelector('span')).fontSize)-f]})()""")
     if abs(g[0] - 48) > 1 or abs(g[1] - 8 / 3) > .2 or abs(g[2] - 8 / 3) > .2:
@@ -1503,7 +1501,8 @@ def shots(page, mode):
       document.querySelector('#cstat').getBoundingClientRect().top,
       document.querySelector('#usage').getBoundingClientRect().top,
       document.querySelector('#usage').getBoundingClientRect().bottom,
-      document.querySelector('#usage').textContent.length]"""
+      document.querySelector('#usage').textContent.length,
+      document.querySelector('#approve').offsetHeight]"""
     page.evaluate("scrollTo(0,1200)"); page.wait_for_timeout(300)
     page.evaluate("scrollTo(0,1600)"); page.wait_for_timeout(300)
     g = page.evaluate(hdr); snap("7a-float-down")
@@ -1511,7 +1510,9 @@ def shots(page, mode):
         fail("#214 float on scroll down wrong: %r" % g)
     # #446: the usage + resource line is pinned too: right under the
     # links row (not over it), search bar right under it, on screen.
-    if (g[10] < 10 or abs(g[8] - g[3]) > 2 or abs(g[4] - g[9]) > 2
+    # #844: the fake deploy keeps the Approve bar (g[11] px) between
+    # links and usage, so usage starts g[11] px under the links.
+    if (g[10] < 10 or abs(g[8] - g[3] - g[11]) > 2 or abs(g[4] - g[9]) > 2
             or g[8] > PHONE_H):
         fail("#446 usage line not pinned under links: %r" % g)
     # #400 (was #251): status lines no longer float; working ones sit
@@ -1546,30 +1547,66 @@ def shots(page, mode):
     page.evaluate("localStorage.removeItem('shide')")
     page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
     # (after #214/#175: the reloads below reset the page height)
-    # #844: waiting deploys float at the bottom: reachable while
-    # scrolled, last row and #totop not covered, tall bar capped at 30%
-    for n in (1, 3):
+    # #844: waiting deploys float at the top under title and links;
+    # the usage and search rows sit below the bar (moved by --ah) and
+    # stay tappable; reachable while scrolled, tall bar capped at 30%
+    base_top = None  # first card top with no waiting deploy
+    for n in (0, 1, 3):
         runs = [{"name": "deploy %d" % i, "url": "https://example.test/run/%d" % i}
                 for i in range(n)]
         # bind runs here: a (route, request) handler would turn a
         # second lambda parameter into the Request object
         page.route("**/api/approvals", (lambda rs: lambda r: r.fulfill(json=rs))(runs))
         # approve() is private to the app's IIFE: load() calls it
+        # the main context seeds sopen=1 (status block open): fold it
+        # for the first-card measure, restore it after
+        page.evaluate("localStorage.setItem('sopen','0')")
         page.goto(base + "/"); page.wait_for_selector("#list li"); page.wait_for_timeout(400)
-        page.evaluate("scrollTo(0,document.body.scrollHeight)"); page.wait_for_timeout(300)
+        # at the top first: #956 first card, minus the bar height
+        f = page.evaluate("""(() => {var q=function(s){return document.querySelector(s)},
+          L=q('#list li:not(.grp)'),N=q('#nowl li'),F=N&&N.offsetParent?N:L;
+          return F.getBoundingClientRect().top-q('#approve').offsetHeight})()""")
+        # the bar is out of the flow: the cards sit exactly its height lower
+        # than with no deploy (the absolute 300 px is the #956 check on main)
+        if n == 0:
+            base_top = f
+            page.evaluate("localStorage.setItem('sopen','1')")
+            continue
+        if abs(f - base_top) > 4:
+            fail("#844 with %d waiting deploy(s): first card top minus bar is %.0f px, %.0f without a deploy" % (n, f, base_top))
+        page.evaluate("localStorage.setItem('sopen','1')")
+        # #usage and the search box are not covered by the bar
+        c = page.evaluate("""(() => {return ['usage','sq'].map(function(i){
+          var r=document.getElementById(i).getBoundingClientRect(),
+          e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+          return !!e&&(e.id==i||document.getElementById(i).contains(e))})})()""")
+        if c != [True, True]:
+            fail("#844 bar with %d run(s) covers #usage/#sq at the top: %r" % (n, c))
+        page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)"); page.wait_for_timeout(300)
         a = page.evaluate("""(() => {var A=document.querySelector('#approve').getBoundingClientRect(),
           bs=[...document.querySelectorAll('#approve button')].map(b=>b.getBoundingClientRect().height),
-          L=document.querySelector('#list').lastElementChild,
-          t=document.querySelector('#totop').getBoundingClientRect(),
-          tv=!document.querySelector('#totop').hidden;
+          lk=document.querySelector('#links').getBoundingClientRect(),
+          us=document.querySelector('#usage').getBoundingClientRect(),
+          sb=document.querySelector('#sbar').getBoundingClientRect(),
+          hp=document.querySelector('#help').getBoundingClientRect(),
+          e=document.elementFromPoint(hp.left+hp.width/2,hp.top+hp.height/2);
           return [getComputedStyle(document.querySelector('#approve')).position,
-            Math.abs(A.bottom - innerHeight) < 40 && A.top > 0,
+            Math.abs(A.top - lk.bottom) <= 2 && A.bottom < innerHeight,
             Math.min(...bs) >= 44, A.height <= innerHeight * .3 + 1,
-            L ? L.getBoundingClientRect().bottom <= A.top + 1 : true,
-            !tv || t.bottom <= A.top + 1 || t.top >= A.bottom]})()""")
+            us.top >= A.bottom - 1 && Math.abs(sb.top - us.bottom) < 1,
+            !!e && e.id == 'help']})()""")
         snap("4f-approve-float-%d" % n)
         if a != ["fixed", True, True, True, True, True]:
             fail("#844 approve bar with %d run(s): %r" % (n, a))
+        # real taps while scrolled with the bar up: usage opens, search takes focus
+        ex0 = page.get_attribute("#usage", "aria-expanded")
+        page.click("#usage", timeout=5000)
+        page.click("#sq", timeout=5000)
+        if page.evaluate("document.activeElement.id") != "sq":
+            fail("#844 search box not focused by a tap with %d run(s)" % n)
+        if page.get_attribute("#usage", "aria-expanded") == ex0:
+            fail("#844 usage tap did not toggle the status row with %d run(s)" % n)
+        page.click("#usage", timeout=5000)  # back to the saved state
         page.unroute("**/api/approvals")
     page.route("**/api/approvals", lambda r: r.fulfill(json=[]))
     page.goto(base + "/"); page.wait_for_selector("#list li"); page.wait_for_timeout(400)
@@ -2321,7 +2358,7 @@ def status_row(browser):
     page.wait_for_timeout(1500)
     m = page.evaluate("""(()=>{var q=function(s){return document.querySelector(s)},
       L=q('#list li:not(.grp)'),N=q('#nowl li'),F=N&&N.offsetParent?N:L;
-      return [F.getBoundingClientRect().top,q('#sdet').offsetParent===null,
+      return [F.getBoundingClientRect().top-q('#approve').offsetHeight,q('#sdet').offsetParent===null,
       q('#usage').getAttribute('aria-expanded'),q('#usage').textContent.length,
       !!q('#usage .uc'),q('#cstat').offsetParent===null,q('#schedsec').offsetParent===null]})()""")
     if m[0] > 300:
