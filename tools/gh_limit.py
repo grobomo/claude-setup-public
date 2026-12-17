@@ -26,6 +26,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from atomic_write import write_atomic  # noqa: E402  (#1102)
+
 # A test that swaps gh (GH=fake) must not write the real state dir (call log,
 # block file, board's cards cache): state is off then, unless GH_LIMIT_DIR is set.
 ENABLED = "GH_LIMIT_DIR" in os.environ or "GH" not in os.environ
@@ -195,8 +198,7 @@ def run(argv, timeout=60, caller=None):
         try:
             if ENABLED:
                 os.makedirs(DIR, exist_ok=True)
-                with open(BLOCK_FILE, "w") as f:
-                    f.write(str(time.time() + w))
+                write_atomic(BLOCK_FILE, str(time.time() + w))
         except OSError:
             pass
         # the loop top sleeps out the block we just wrote

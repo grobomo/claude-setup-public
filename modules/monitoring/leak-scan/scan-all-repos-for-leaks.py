@@ -22,6 +22,8 @@ import json, os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(HERE, "..", "..", "..", "tools")
 SCANNER = os.path.join(TOOLS, "scan-for-private-data.py")
+sys.path.insert(0, TOOLS)
+from atomic_write import write_atomic  # noqa: E402  (#1102)
 MODES = os.path.join(TOOLS, "check-file-modes")
 INVENTORY = os.path.join(HERE, "..", "..", "..", "wiki", "inventory",
                          "projects.md")
@@ -65,7 +67,7 @@ def history_findings(gitleaks, repo_dir):
         ign = run(["git", "-C", repo_dir, "show",
                    "HEAD:.gitleaksignore"])
         if ign.returncode == 0:
-            with open(os.path.join(t, ".gitleaksignore"), "w") as f:
+            with open(os.path.join(t, ".gitleaksignore"), "w") as f:  # plain-write: throwaway temp dir
                 f.write(ign.stdout)
         rep = os.path.join(t, "r.json")
         r = run([gitleaks, "git", "--no-banner", "--redact",
@@ -173,8 +175,7 @@ def main(argv, scan_fn=scan, card_fn=None, modes_fn=mode_findings):
     print(f"{len(report)} finding(s):\n{text}")
     old = open(last).read() if os.path.exists(last) else None
     if board and old != text and (card_fn or open_card)(board, report):
-        with open(last, "w") as f:
-            f.write(text)
+        write_atomic(last, text)
     return 1
 
 

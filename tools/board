@@ -132,6 +132,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from link_paths import linkify  # #418: same links as secretary comments
+from atomic_write import write_atomic  # noqa: E402  (#1102)
 import gh_limit  # #669: call log + secondary-rate-limit backoff
 
 CONFIG = os.environ.get("BOARD_CONFIG", os.path.expanduser("~/.config/claude-setup/board.env"))
@@ -1122,7 +1123,7 @@ class Board:
             p = subprocess.Popen([sys.executable, "-I", os.path.realpath(__file__), "cards-json"],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True)
-            with open(lock, "w") as f:
+            with open(lock, "w") as f:  # plain-write: pid lock; a bad one is ignored above
                 f.write(str(p.pid))
             p.wait(timeout=STALE_WAIT)
         except (OSError, subprocess.TimeoutExpired):
@@ -1802,8 +1803,7 @@ def news(b):
     seen.pop("inbox", None)
     seen["since"] = now  # taken before the API call: no gap; ids stop repeats
     os.makedirs(os.path.dirname(SEEN), exist_ok=True)
-    with open(SEEN, "w", encoding="utf-8") as f:
-        json.dump(seen, f)
+    write_atomic(SEEN, json.dumps(seen))
     for line in out:
         print(line)
 
