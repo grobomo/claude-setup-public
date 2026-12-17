@@ -160,4 +160,15 @@ for i in 1 2 3 4 5 6 7 8; do
 done
 chk "B6 8 newer reviews in a row: exactly 3 extra runs" '[ "$runs" = 3 ] && [[ $(fx) == "5:1 rb=" ]]'
 
+# 7 (#1068): a handed-back run releases its own counter (by kind, not by n)
+setup "$W" 2; sql "insert into rebases(pr,n) values('u/pull/12',1)"; pr "ci: tests" "$NOW"; r
+chk "K1 extra fix run with rb=1: n=3, rb=1" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "3:0 rb=1" ]]'
+lim "You've hit your weekly limit - resets 7pm (America/Chicago)"
+chk "K2 extra fix run handed back: fixes 2, rebases still 1" '[[ $(fx) == "2:0 rb=1" ]]'
+rm -rf "$STATE_DIR/LIMIT-ONE"; setup "$W" 3; pr conflict; r
+chk "K3 rebase run at n=3: n stays 3, rb=1" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "3:0 rb=1" ]]'
+lim "You've hit your weekly limit - resets 7pm (America/Chicago)"
+chk "K4 rebase run handed back: rebases 0, fixes still 3" '[[ $(fx) == "3:0 rb=0" ]]'
+rm -rf "$T/out/5.out" "$STATE_DIR/LIMIT-ONE"
+
 echo "passed $P failed $F"; [ "$F" = 0 ]

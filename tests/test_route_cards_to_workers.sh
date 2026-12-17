@@ -529,7 +529,7 @@ rvage; r
 chk "V3b plain re-push after 1 h: reviewed" '[[ $LOG == *"review 12"* ]] && [[ $(rv) == *"u12:h2:0:"* ]]'
 # a fix run on the old head, then a new head: short gap, even if the verdict was not "changes"
 review ""; echo no-blocking-findings >"$T/review.verdict"; r; : >"$T/log"
-sql "insert into fixes values('u12',5,1,0,0,'h1')"
+sql "insert into fixes(pr,card,n,noted,last,head) values('u12',5,1,0,0,'h1')"
 rvnow; pr5 OPEN h2 ""; rvage5; r
 chk "V3c fix run then new head, 10 min: reviewed" '[[ $LOG == *"review 12"* ]]'
 review ""; echo 2 >"$T/review.rc"; r; : >"$T/log"

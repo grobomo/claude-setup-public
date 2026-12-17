@@ -875,6 +875,8 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS splits(id INTEGER PRIMARY KEY AUTOINCREMENT,"
               " key TEXT, card INTEGER, worker TEXT, started INTEGER, pid INTEGER,"
               " st INTEGER, k INTEGER, state TEXT)")
+    if "kind" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
+        c.execute("ALTER TABLE fixes ADD COLUMN kind TEXT")  # #1068: fix|rebase
     cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
     for col in ("st", "miss"):  # step 3 columns
         if col not in cols:
@@ -2056,8 +2058,11 @@ class Router:
             print("  would start a fix run")
             return
         # counted before the start: a start that fails still burns a round
-        self.c.execute("INSERT OR REPLACE INTO fixes(pr, card, n, noted, last, head)"
-                       " VALUES(?,?,?,0,?,?)", (url, card, n if rebase else n + 1, now, head))
+        # #1068: kind says what a hand-back must release (not n: it can be 3-5)
+        self.c.execute("INSERT OR REPLACE INTO fixes(pr, card, n, noted, last, head, kind)"
+                       " VALUES(?,?,?,0,?,?,?)",
+                       (url, card, n if rebase else n + 1, now, head,
+                        "rebase" if rebase else "fix"))
         if rebase:
             self.c.execute("INSERT OR REPLACE INTO rebases(pr, n) VALUES(?,?)", (url, rb + 1))
         try:
@@ -2113,9 +2118,12 @@ class Router:
         fix run is given back (n-1, or one rebase), a card run is no
         failure: the card goes back to Queued."""
         if pr:  # fix run: back to its review row; hand the run back
-            n, = self.c.execute("SELECT n FROM fixes WHERE pr=?", (pr,)).fetchone() or (0,)
+            n, kind = self.c.execute("SELECT n, kind FROM fixes WHERE pr=?",
+                                     (pr,)).fetchone() or (0, None)
             rb = (self.c.execute("SELECT n FROM rebases WHERE pr=?", (pr,)).fetchone() or [0])[0]
-            if n >= MAX_FIXES and rb:  # it was a rebase run (n did not grow)
+            if kind is None:  # row from before #1068: guess as before
+                kind = "rebase" if n >= MAX_FIXES and rb else "fix"
+            if kind == "rebase" and rb:  # #1068: n did not grow
                 self.c.execute("UPDATE rebases SET n=n-1 WHERE pr=?", (pr,))
             else:
                 self.c.execute("UPDATE fixes SET n=max(n-1,0) WHERE pr=?", (pr,))
