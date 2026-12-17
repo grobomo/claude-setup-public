@@ -1,0 +1,11 @@
+# Every 5 minutes: read the review-agent inbox (#1183).
+[Unit]
+Description=Review agent: inbox every 5 minutes
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target
