@@ -93,20 +93,28 @@ rm -rf "$T/st" "$T/plans"/*
 for p in f1 f2 f3 f4 f5; do fx $p planned ""; done
 printf '# b\n## h1\n- title: H1\nPlan: x\n' >"$T/backlog.md"
 r --apply
-chk "P15 2 workers, 1 open entry -> 3 added (target 4)" '[ "$(n_entries)" = 3 ]'
+chk "P15 2 workers, 1 open entry -> 2 added (cap = workers, #1083)" '[ "$(n_entries)" = 2 ]'
 rm -rf "$T/st"; PLANNER_WORKERS=9 r --apply
-chk "P16 5 unbuilt plans, room 17, runner cap: 3 per run" '[ "$(n_entries)" = 3 ]'
-PLANNER_WORKERS=9 PLANNER_NOW=2000000 r --apply
-chk "P16b next run adds the other 2" '[ "$(n_entries)" = 5 ] && [[ $(echo "$OUT" | grep -c ^added) = 2 ]]'
+chk "P16 5 unbuilt plans, 9 workers: cap follows workers, all 5 (#1083)" '[ "$(n_entries)" = 5 ]'
+rm -rf "$T/st"; PLANNER_WORKERS=3 r --apply
+chk "P16b 3 workers, 5 plans, room min(6,3): 3 per run" '[ "$(n_entries)" = 3 ]'
+PLANNER_WORKERS=3 PLANNER_NOW=2000000 r --apply
+chk "P16c next run adds the other 2" '[ "$(n_entries)" = 5 ] && [[ $(echo "$OUT" | grep -c ^added) = 2 ]]'
 rm -rf "$T/st"; PLANNER_WORKERS=1 r --apply
 chk "P17 1 worker, 1 open entry -> 1 added (target 2)" '[ "$(n_entries)" = 1 ]'
 rm -rf "$T/st"; printf '## h2\n- title: H2\nPlan: y\n' >>"$T/backlog.md"; PLANNER_WORKERS=1 r --apply
 chk "P18 open entries >= 2x workers -> nothing to do" '[[ $OUT == *"nothing to do"* ]] && [ ! -e "$T/st/pb.md" ]'
 mkdir -p "$T/st"; echo '{"backlog:h1": 1, "backlog:h2": 1}' >"$T/st/filed.json"; PLANNER_WORKERS=1 r --apply
-chk "P19 filed entries do not count as open" '[ "$(n_entries)" = 2 ]'
+chk "P19 filed entries do not count as open" '[ "$(n_entries)" = 1 ]'
 rm -rf "$T/st"; mkdir -p "$T/st"; touch "$T/st/STOP-ALL"; r --apply
 chk "P20 STOP-ALL: skip" '[[ $OUT == *STOP-ALL* ]] && [ ! -e "$T/st/pb.md" ]'
 rm -rf "$T/st"
 fx f1 planned "@someone ping"; PLANNER_WORKERS=3 r --apply
 chk "P21 @mentions stripped from the entry" 'grep -q "^Plan: Phase 1 of wiki/plans/f1.md" "$T/st/pb.md" && ! grep -q "@someone" "$T/st/pb.md"'
+printf "# b\n" >"$T/backlog.md"; rm -rf "$T/st"; PLANNER_WORKERS=1 r --apply; PLANNER_WORKERS=3 PLANNER_NOW=1000060 r --apply
+chk "P22 within cooldown: skipped" '[[ $OUT == cooldown* ]]'
+PLANNER_WORKERS=3 PLANNER_NOW=1000060 r --apply --starved
+chk "P23 --starved skips the cooldown, adds entries, restamps" '[[ $OUT == added* ]] && [ "$(cat "$T/st/roles/planner/last-run")" = 1000060 ]'
+touch "$T/st/STOP-ALL"; PLANNER_WORKERS=3 r --apply --starved
+chk "P24 --starved still honours STOP-ALL" '[[ $OUT == *STOP-ALL* ]]'
 echo "passed $P failed $F"; [ "$F" = 0 ]
