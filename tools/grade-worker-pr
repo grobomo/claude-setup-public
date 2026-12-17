@@ -98,9 +98,11 @@ def stat_problem(body, files):
     return ""
 
 
-# #926: a stat block line: a row (" path | 3 ++-", " img | Bin ...",
-# not a "| a | 1 |" table) or the summary line.
-STAT_LINE = re.compile(r"^[ \t]*[^|\s].*?[ \t]\|[ \t]+(?:\d+|Bin)\b|^[ \t]*\d+ files? changed")
+# #926: a stat block line, exactly as git prints it: a row (" path | 3 ++-",
+# " img | Bin 0 -> 5 bytes") that ends after the count/graph, or the
+# summary line. Not a "| a | 1 |" table, not prose like "` x | Bin`".
+STAT_LINE = re.compile(r"^[ \t]*[^|\s`][^|`]*[ \t]\|[ \t]+(?:\d+(?:[ \t]+[-+]*)?|Bin[ \t][^|`]*bytes)[ \t]*$"
+                       r"|^[ \t]*\d+ files? changed(?:, \d+ (?:insertion|deletion)s?\([-+]\))*[ \t]*$")
 
 
 def fix_stat(body, stat):
