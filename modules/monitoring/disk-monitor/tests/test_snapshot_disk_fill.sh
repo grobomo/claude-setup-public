@@ -21,7 +21,7 @@ export PCT_FILE="$T/pct" DISK_DF="$T/df" DISK_DU="$T/du" TZ=UTC
 export SNAP_ROOTS="/r1:/r2"
 S="$D/snapshot-disk-fill.py"
 SD="$T/snaps"
-run() { python3 -I "$S" --dir "$SD" "$@"; }
+run() { python3 -I "$S" --dir "$SD"; }
 n() { find "$SD" -name 'snapshot-*.txt' 2>/dev/null | wc -l; }
 # an open 3 MB file held by this shell, found via fake /proc
 mkdir -p "$T/proc/42/fd"; echo c > "$T/proc/42/comm"
