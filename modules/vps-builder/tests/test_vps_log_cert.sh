@@ -53,4 +53,5 @@ check "12 expiring soon: signed again" '[ $rc -eq 0 ] && echo "$out" | grep -q "
 check "13 key kept across re-signs" '[ "$(openssl pkey -in $K -pubout)" = "$K1" ]'
 
 rm -rf "$T"
+sh "$(dirname "$0")/test_vps_log_cert_presigned.sh" || fail=$((fail+1))
 echo "passed $pass, failed $fail"; [ $fail -eq 0 ]

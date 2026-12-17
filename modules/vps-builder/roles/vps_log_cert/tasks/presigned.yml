@@ -1,0 +1,32 @@
+# A cert signed elsewhere is already on the host: use it as given.
+- name: Pre-signed cert and host key exist
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: ["{{ vps_log_presigned_cert }}", "{{ vps_log_key }}"]
+  register: vps_log_pre_stat
+
+- name: Both files are there
+  ansible.builtin.assert:
+    that: vps_log_pre_stat.results | map(attribute='stat.exists') | min
+    fail_msg: "Pre-signed cert {{ vps_log_presigned_cert }} or key {{ vps_log_key }} is missing."
+
+- name: Pre-signed cert matches the key and the fleet CA
+  ansible.builtin.shell: |
+    set -e
+    C={{ vps_log_presigned_cert | quote }}; K={{ vps_log_key | quote }}
+    openssl verify -CAfile {{ vps_log_ca_cert | quote }} "$C" >/dev/null
+    [ "$(openssl x509 -in "$C" -noout -pubkey)" = "$(openssl pkey -in "$K" -pubout)" ]
+  changed_when: false
+  check_mode: false
+  register: vps_log_pre_ok
+  failed_when: false
+
+- name: Refuse a cert that does not match
+  ansible.builtin.assert:
+    that: vps_log_pre_ok.rc == 0
+    fail_msg: "Pre-signed cert does not match key {{ vps_log_key }} or does not verify against the fleet CA."
+
+# The logging role reads vps_log_cert: point it at the given file.
+- name: Logging uses the pre-signed cert
+  ansible.builtin.set_fact:
+    vps_log_cert: "{{ vps_log_presigned_cert }}"
