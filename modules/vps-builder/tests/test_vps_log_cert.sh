@@ -7,7 +7,8 @@
 if [ "$(id -u)" != 0 ] || { [ ! -f /.dockerenv ] && [ ! -f /run/.containerenv ]; }; then
   echo "run as root in a container"; exit 2
 fi
-ROLES=$(cd "$(dirname "$0")/.." && pwd)/roles
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROLES=$(cd "$HERE/.." && pwd)/roles
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; cd "$T" || exit 2
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out" | tail -15; fail=$((fail+1)); fi; }
@@ -53,5 +54,5 @@ check "12 expiring soon: signed again" '[ $rc -eq 0 ] && echo "$out" | grep -q "
 check "13 key kept across re-signs" '[ "$(openssl pkey -in $K -pubout)" = "$K1" ]'
 
 rm -rf "$T"
-sh "$(dirname "$0")/test_vps_log_cert_presigned.sh" || fail=$((fail+1))
+sh "$HERE/test_vps_log_cert_presigned.sh" || fail=$((fail+1))
 echo "passed $pass, failed $fail"; [ $fail -eq 0 ]
