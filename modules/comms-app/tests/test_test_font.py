@@ -49,6 +49,8 @@ check("the font is forced only if the report says so",
       'test_font_script() if report_fonts(browser) else ""' in SRC)
 check("report skips forcing when widths match",
       "abs(native - forced) > 0.5" in SRC)
+check("native width is probed in the app, not on a blank page",
+      'pg.goto(base + "/")\n    native = pg.evaluate' in SRC)
 check("report prints the font line", 'print("font: ' in SRC)
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)

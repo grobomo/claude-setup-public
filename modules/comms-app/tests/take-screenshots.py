@@ -3378,15 +3378,19 @@ def test_font_script():
 
 def report_fonts(browser):
     """#1033: print the font in use and decide if forcing is needed.
-    Probes (on a blank page, no app CSP in the way) the machine's own
-    'sans-serif' and the shipped font. Same width = the machine already
+    Probes the machine's own 'sans-serif' in the app page (same
+    context as the layout checks) and the shipped font on a blank page
+    (the app CSP blocks the data: font there). Same width = the machine already
     uses DejaVu (the CI runner), so forcing would only change the app's
     layout for no gain: returns False. Different width (the local image)
     = force the shipped font: returns True. FAIL if it did not load."""
     ctx = browser.new_context(viewport={"width": 375, "height": 600})
     pg = ctx.new_page()
-    pg.goto("about:blank")
+    # The machine's sans-serif is measured IN THE APP (its lang="en"
+    # picks another face than a blank page: 435.7 vs 495.9 on CI).
+    pg.goto(base + "/")
     native = pg.evaluate(PROBE_JS, [PROBE, "sans-serif"])
+    pg.goto("about:blank")  # no app CSP: the data: font can load
     forced, loaded = 0, []
     try:
         loaded = pg.evaluate("""async (faces) => {
