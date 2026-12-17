@@ -19,7 +19,10 @@ able to run anything):
 A refused line counts as a failure (it says why).
 Pass: one line on the card (SAY_CMD). Fail: output tail on the
 card plus label manager (LABEL_CMD). No section: log line only.
-Env (tests): PR_BODY_CMD SAY_CMD REPO PR_REPO LABEL_CMD CHECK_TIMEOUT CARD_REPO
+An open ask on the card (secretary open-ask, #850) gets its marker
+repeated as the note's last line, so the note keeps the buttons
+(#1193). A refused note on a pass is logged, not a failure.
+Env (tests): PR_BODY_CMD SAY_CMD OPEN_ASK_CMD REPO PR_REPO LABEL_CMD CHECK_TIMEOUT CARD_REPO
 """
 import os
 import re
@@ -179,6 +182,20 @@ def pr_repo():
     return r if REPO_RE.fullmatch(r) else ""
 
 
+def open_ask(ref):
+    """the ask marker of the card's open question, or "" (#1193).
+    Under SAY_CMD (tests) only OPEN_ASK_CMD is asked, never the
+    real secretary."""
+    cmd = os.environ.get("OPEN_ASK_CMD")
+    if not cmd:
+        if os.environ.get("SAY_CMD"):
+            return ""
+        cmd = f"{TOOLS}/secretary open-ask"
+    p = subprocess.run(sh(cmd) + [ref], capture_output=True, text=True)
+    out = p.stdout.strip()
+    return out if p.returncode == 0 and out.startswith("<!-- ask:") else ""
+
+
 def report(card, pr, ok, text):
     say = os.environ.get("SAY_CMD") or f"{TOOLS}/secretary say"
     ref = full_ref(card)  # OWNER/NAME#N; secretary refuses a bare #N (#766)
@@ -190,7 +207,14 @@ def report(card, pr, ok, text):
         msg = f"Live check passed after deploy (PR {prr}#{pr}): {text.count(chr(10)) + 1} check(s) ok."
     else:
         msg = f"Live check FAILED after deploy (PR {prr}#{pr}):\n{text}"
+    marker = open_ask(ref)
+    if marker:
+        msg += "\n" + marker  # keep the open ask's buttons (#1193)
     rc = subprocess.run(sh(say) + [ref, msg]).returncode
+    if ok and rc != 0:
+        # a passing check is not a deploy problem (#1193)
+        print(f"live check: card #{card}: note refused (say exit {rc})")
+        return 0
     if not ok:
         lab = os.environ.get("LABEL_CMD")
         # Always -R: without it gh labels issue N in the cwd repo (#1139).
