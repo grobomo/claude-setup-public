@@ -99,6 +99,37 @@ run "[$(card 4 Now '[]' null $OLD)]"
 check "#1134 no ledger rows: no section" '[ "$out" = "ok: 1 cards checked" ]'
 unset MANAGER_DUTIES_LOG
 
+# ---- #1137: weekly refusal causes ----
+NOW=$(date +%s)
+row() { echo "{\"t\":$1,\"pr\":$2,\"head\":\"$3\",\"check\":\"$4\",\"why\":\"x\"}"; }
+mkdir -p "$T/rv"
+export REVIEW_DIR=$T/rv REFUSALS_LOG=$T/refusals.jsonl
+{ row $((NOW-100)) 1 aaa "empty or too long fix"
+  row $((NOW-200)) 2 bbb "empty or too long fix"
+  row $((NOW-300)) 3 ccc "changes with no fix"
+  row $((NOW-400)) 4 ddd "secret or home-path shape"
+  row $((NOW-500)) 5 eee "more than 5 fixes"
+  row $((NOW-9*86400)) 6 fff "empty or too long fix"
+  echo "garbage line"; } > "$REFUSALS_LOG"
+run "[$(card 4 Now '[]' null $OLD)]"
+check "#1137 week total counts last 7 days only" 'echo "$out" | grep -q "^auto-review refusals this week: 5 (0 later approved by hand)"'
+check "#1137 top 3 by count, ties by name" '[ "$(echo "$out" | grep -c "^  check ")" = 3 ] && echo "$out" | grep -q "^  check .empty or too long fix.: 2 refused, 0 false" && ! echo "$out" | grep -q "secret or home-path shape.: 1"'
+check "#1137 no false refusal: no suggestion" '! echo "$out" | grep -q "suggest:"'
+echo ok > "$T/rv/pr-1-aaa.ok"
+run "[$(card 4 Now '[]' null $OLD)]"
+check "#1137 approved by hand counts as false, suggests the rule" 'echo "$out" | grep -q "2 refused, 1 false" && echo "$out" | grep -q "suggest: look at the .empty or too long fix. rule first: 1 of 2"'
+rm "$T/rv/pr-1-aaa.ok"; echo ok > "$T/rv/pr-3-ccc.ok"; echo ok > "$T/rv/pr-4-ddd.ok"
+run "[$(card 4 Now '[]' null $OLD)]"
+check "#1137 only the top cause with false refusals is suggested" '[ "$(echo "$out" | grep -c "suggest:")" = 1 ] && echo "$out" | grep -q "suggest: look at the .changes with no fix."'
+{ row $((NOW-100)) 4 ddd "secret or home-path shape"; } > "$REFUSALS_LOG"
+run "[$(card 4 Now '[]' null $OLD)]"
+check "#1137 security check is never suggested for loosening" 'echo "$out" | grep -q "suggest: .secret or home-path shape. is a security check, keep it" && ! echo "$out" | grep -q "look at"'
+check "#1137 report never changes the exit code" '[ $rc = 0 ]'
+export REFUSALS_LOG=$T/none-refusals.jsonl
+run "[$(card 4 Now '[]' null $OLD)]"
+check "#1137 no log: no section" '[ "$out" = "ok: 1 cards checked" ]'
+unset REFUSALS_LOG REVIEW_DIR
+
 if [ -z "${MUTANT:-}" ]; then
   mut() { # NAME SED-EXPR
     sed "$2" "$A" > "$T/mut.py"
@@ -110,6 +141,9 @@ if [ -z "${MUTANT:-}" ]; then
   mut "open only" 's/if c.get("state") != "OPEN" or held:/if held:/'
   mut "flag rule" 's/and epoch(c.get("updated")) <= fl.get("t", 0)/and False/'
   mut "off-board rule" 's/for n in sorted(set(issues) - on_board)/for n in []/'
+  mut "refusal window" 's/if not now - 7 \* 86400 < t <= now:/if False:/'
+  mut "false = ok file" 's/-{head}.ok/-{head}.nope/'
+  mut "keep security checks" 's/if chk in KEEP_CHECKS:/if False:/'
   mut "done rows count" 's/fl.get("kind") != "done"/True/'
 fi
 echo "$pass passed, $fail failed"
