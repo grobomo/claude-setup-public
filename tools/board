@@ -744,7 +744,11 @@ class Board:
                     and i.get("content", {}).get("number"):
                 print(i["content"]["number"])
                 return
-        print(self.add(QUEUED, title, STUB_BODY,
+        # #901: opt-out routing (#838): an unlabelled Queued card is the
+        # workers'. A card the manager's own tools make opts out.
+        me = os.environ.get("CLAUDE_AGENT") or getpass.getuser()
+        mine = () if re.fullmatch(r"claude[2-9]", me) else (MANAGER_LABEL,)
+        print(self.add(QUEUED, title, STUB_BODY, labels=mine,
                        quiet=True))
 
     def adopt(self, number):
