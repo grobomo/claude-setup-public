@@ -70,8 +70,12 @@ folded in. `/`, /home, /var and /tmp are one filesystem.
    only after it drops below 65% (no repeat cards). Also
    writes a journal line, in case the post fails.
 9. Cleanup timer (no root, separate from the monitor): delete
-   my session scratch dirs older than 2 days; weekly
-   `podman image prune`.
+   my session scratch dirs older than 2 days, gzip Claude
+   transcripts (`~/.claude/projects/**/*.jsonl`) older than 2
+   days (about 5x smaller; readers take `.jsonl.gz`), purge
+   `~/.cache/pip` when over 50 MB (#1045); weekly
+   `podman image prune`. At 90% the monitor also starts this
+   cleanup once per arming.
 10. Journal: capped at 1G (modules/hardening/logging). Lower
    to 500M only if step 1 says we need it.
 

@@ -35,6 +35,14 @@ export DISK_LOGDIR="$T/log"
 chmod +x "$T/df" "$T/du" "$T/card"
 export PCT_FILE="$T/pct" CARD_LOG="$T/cards" CARD_FAIL="$T/fail"
 export DISK_DF="$T/df" DISK_DU="$T/du" DISK_CARD_CMD="$T/card"
+cat > "$T/clean" <<'EOF2'
+#!/bin/sh
+[ -e "$CLEAN_FAIL" ] && { echo "nope" >&2; exit 1; }
+echo started >> "$CLEAN_LOG"
+EOF2
+chmod +x "$T/clean"
+export DISK_CLEAN_CMD="$T/clean" CLEAN_LOG="$T/cleans" CLEAN_FAIL="$T/cfail"
+: > "$CLEAN_LOG"
 : > "$CARD_LOG"
 run() {
   echo "$1" > "$PCT_FILE"
@@ -139,6 +147,29 @@ echo '{"level": 1, "samples": [["x"], 5, [1,2,3], null]}' > "$T/g.json"
 out=$(gr 72 1000000 0)
 check "garbage samples: ignored" 'echo "$out" | grep -q "growth n/a"'
 
+# --- cleanup start at critical (#1045) ----------------------------
+cs() {
+  echo "$1" > "$PCT_FILE"
+  python3 -I "$D/check-disk-usage.py" --warn 10 --urgent 40 \
+    --critical 90 --rearm 5 --state "$T/cs.json"
+}
+: > "$CLEAN_LOG"; cs 20 >/dev/null
+check "below critical: no cleanup" '[ ! -s "$CLEAN_LOG" ]'
+out=$(cs 95)
+check "critical: cleanup started once" \
+  '[ "$(wc -l < "$CLEAN_LOG" | tr -d " ")" = 1 ] && echo "$out" | grep -q "cleanup started$"'
+cs 95 >/dev/null
+check "critical again: not started twice" \
+  '[ "$(wc -l < "$CLEAN_LOG" | tr -d " ")" = 1 ]'
+cs 4 >/dev/null; cs 95 >/dev/null
+check "after re-arm: started again" \
+  '[ "$(wc -l < "$CLEAN_LOG" | tr -d " ")" = 2 ]'
+cs 4 >/dev/null; touch "$CLEAN_FAIL"; : > "$CLEAN_LOG"
+out=$(cs 95)
+check "failed start: reported" 'echo "$out" | grep -q "cleanup failed (nope)$"'
+rm "$CLEAN_FAIL"; cs 95 >/dev/null
+check "failed start is retried" '[ "$(wc -l < "$CLEAN_LOG" | tr -d " ")" = 1 ]'
+
 # --- scratch cleanup ----------------------------------------------
 B="$T/base"; S="$T/sessions"; mkdir -p "$B/proj" "$B/other" "$S"
 U1=11111111-1111-4111-8111-111111111111   # old: delete
@@ -178,6 +209,59 @@ check "never follows symlinks" '[ -d "$T/target/$U1" ] && [ -d "$B/proj/aaaaaaaa
 check "real run summary" 'echo "$out" | tail -1 | grep -q "^scratch: 2 deleted"'
 clean --days 0 >/dev/null 2>&1
 check "--days under 1 refused" '[ $? != 0 ] && [ -d "$B/proj/$U2" ]'
+
+# --- transcripts and pip cache (#1045) ------------------------------
+P="$T/projects"; PC="$T/pipcache"; mkdir -p "$P/p1/s1/subagents" "$PC"
+for f in a b open fresh new-gz; do
+  seq 1 3000 | sed 's/.*/{"type":"x","n":&,"text":"hello world"}/' > "$P/p1/$f.jsonl"
+done
+cp "$P/p1/a.jsonl" "$P/p1/s1/subagents/agent-1.jsonl"
+echo keep > "$P/p1/notes.txt"
+echo old > "$P/p1/new-gz.jsonl.gz"
+ln -s "$P/p1/a.jsonl" "$P/p1/link.jsonl"
+ln -s "$T/target" "$P/dirlink"
+touch -d "3 days ago" "$P/p1/a.jsonl" "$P/p1/b.jsonl" "$P/p1/open.jsonl" \
+  "$P/p1/new-gz.jsonl" "$P/p1/s1/subagents/agent-1.jsonl" "$P/p1/notes.txt"
+touch -h -d "3 days ago" "$P/p1/link.jsonl"
+cp "$P/p1/a.jsonl" "$T/a.orig"; A_MT=$(stat -c %Y "$P/p1/a.jsonl")
+cat > "$T/pip" <<'EOF2'
+#!/bin/sh
+echo "$@" >> "$PIP_LOG"; rm -rf "$PIP_CACHE_DIR"/*
+EOF2
+chmod +x "$T/pip"; export PIP_LOG="$T/piplog"; : > "$PIP_LOG"
+head -c 2097152 /dev/zero > "$PC/wheel"
+sh -c 'exec 9<"$1"; sleep 60' x "$P/p1/open.jsonl" &
+HOLD=$!
+tclean() {
+  python3 -I "$D/clean-claude-scratch.py" --base "$B" --sessions "$S" \
+    --projects "$P" --pip-cache "$PC" --pip-mb 1 --pip-cmd "$T/pip" "$@"
+}
+out=$(tclean --dry-run)
+check "dry-run: transcripts counted, none changed" \
+  'echo "$out" | grep -q "^transcripts: 3 would gzip" && [ -f "$P/p1/a.jsonl" ] && [ ! -e "$P/p1/a.jsonl.gz" ]'
+check "dry-run: pip not purged" \
+  'echo "$out" | grep -q "pip cache: 2 MB, would purge" && [ ! -s "$PIP_LOG" ]'
+out=$(tclean)
+check "old transcripts gzipped, originals gone" \
+  '[ -f "$P/p1/a.jsonl.gz" ] && [ ! -e "$P/p1/a.jsonl" ] && [ -f "$P/p1/b.jsonl.gz" ] && [ -f "$P/p1/s1/subagents/agent-1.jsonl.gz" ]'
+check "gzip content is identical, mtime kept" \
+  '[ "$(gzip -dc "$P/p1/a.jsonl.gz" | md5sum)" = "$(md5sum < "$T/a.orig")" ] && [ "$(stat -c %Y "$P/p1/a.jsonl.gz")" = "$A_MT" ]'
+check "fresh transcript untouched" '[ -f "$P/p1/fresh.jsonl" ] && [ ! -e "$P/p1/fresh.jsonl.gz" ]'
+check "symlink untouched (not gzipped, not removed)" \
+  '[ -L "$P/p1/link.jsonl" ] && [ ! -e "$P/p1/link.jsonl.gz" ]'
+check "open file untouched" '[ -f "$P/p1/open.jsonl" ] && [ ! -e "$P/p1/open.jsonl.gz" ]'
+check "existing .gz never overwritten" \
+  '[ "$(cat "$P/p1/new-gz.jsonl.gz")" = old ] && [ -f "$P/p1/new-gz.jsonl" ]'
+check "non-jsonl files untouched, no tmp left" \
+  '[ -f "$P/p1/notes.txt" ] && [ -z "$(find "$P" -name "*.tmp")" ]'
+check "transcript summary line" 'echo "$out" | grep -q "^transcripts: 3 gzipped, 0 MB -> 0 MB"'
+check "pip cache purged when over limit" \
+  'echo "$out" | grep -q "pip cache: 2 MB purged" && grep -q "^cache purge$" "$PIP_LOG"'
+check "scratch summary still last" 'echo "$out" | tail -1 | grep -q "^scratch:"'
+: > "$PIP_LOG"; out=$(tclean)
+check "second run: nothing to gzip, pip small: kept" \
+  'echo "$out" | grep -q "^transcripts: 0 gzipped" && echo "$out" | grep -q "pip cache: 0 MB, kept" && [ ! -s "$PIP_LOG" ]'
+kill $HOLD 2>/dev/null
 
 [ $fail = 0 ] && echo "all disk-monitor tests passed"
 exit $fail
