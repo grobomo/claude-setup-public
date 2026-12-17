@@ -743,6 +743,11 @@ def queue_ask(run_url):
                            capture_output=True, text=True)
     finally:
         os.unlink(path)
+    err = (p.stderr or p.stdout).strip()
+    if p.returncode != 0 and "already asked and answered" in err:
+        # #965: the user answered this exact ask; not a failure, no alert
+        print(f"no change ({h}): already asked and answered")
+        return 0
     if p.returncode != 0:  # outbox, [L4] tag, re-ask check: secretary's job
         die(f"secretary say refused: {(p.stderr or p.stdout).strip()[:200]}")
     print(f"posted on #{issue}: {h}")
