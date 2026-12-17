@@ -19,7 +19,7 @@ able to run anything):
 A refused line counts as a failure (it says why).
 Pass: one line on the card (SAY_CMD). Fail: output tail on the
 card plus label manager (LABEL_CMD). No section: log line only.
-Env (tests): PR_BODY_CMD SAY_CMD LABEL_CMD CHECK_TIMEOUT CARD_REPO
+Env (tests): PR_BODY_CMD SAY_CMD REPO PR_REPO LABEL_CMD CHECK_TIMEOUT CARD_REPO
 """
 import os
 import re
@@ -29,6 +29,8 @@ import sys
 
 TIMEOUT = int(os.environ.get("CHECK_TIMEOUT", "60"))
 TOOLS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, TOOLS)
+from board_repo import REPO_RE, full_ref  # noqa: E402
 SUBJ = re.compile(r"^#(\d+) .* \(#(\d+)\)$")
 URL = re.compile(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?(/|$)")
 META = re.compile(r"[;&|<>$`\\\n]")
@@ -166,13 +168,29 @@ def run_checks(lines):
     return ok, "\n".join(text)
 
 
+def pr_repo():
+    """OWNER/NAME of the PR repo (env PR_REPO, else gh); "" if unknown."""
+    r = os.environ.get("PR_REPO", "")
+    if not r:
+        p = subprocess.run(["gh", "repo", "view", "--json", "nameWithOwner",
+                            "-q", ".nameWithOwner"], capture_output=True,
+                           text=True, cwd=os.path.dirname(TOOLS))
+        r = p.stdout.strip() if p.returncode == 0 else ""
+    return r if REPO_RE.fullmatch(r) else ""
+
+
 def report(card, pr, ok, text):
     say = os.environ.get("SAY_CMD") or f"{TOOLS}/secretary say"
+    ref = full_ref(card)  # OWNER/NAME#N; secretary refuses a bare #N (#766)
+    prr = pr_repo()
+    if not ref or not prr:
+        print(f"live check: card #{card}: no board or PR repo, not reported")
+        return 1
     if ok:
-        msg = f"Live check passed after deploy (PR #{pr}): {text.count(chr(10)) + 1} check(s) ok."
+        msg = f"Live check passed after deploy (PR {prr}#{pr}): {text.count(chr(10)) + 1} check(s) ok."
     else:
-        msg = f"Live check FAILED after deploy (PR #{pr}):\n{text}"
-    rc = subprocess.run(sh(say) + [f"#{card}", msg]).returncode
+        msg = f"Live check FAILED after deploy (PR {prr}#{pr}):\n{text}"
+    rc = subprocess.run(sh(say) + [ref, msg]).returncode
     if not ok:
         lab = os.environ.get("LABEL_CMD")
         argv = (sh(lab) + [card]) if lab else [

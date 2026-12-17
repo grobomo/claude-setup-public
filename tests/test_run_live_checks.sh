@@ -56,9 +56,10 @@ printf '#!/bin/bash\nprintf "SAY %%s :: %%s\\n" "$1" "$2" >>"%s/log"\n' "$T" >"$
 printf '#!/bin/bash\necho "LABEL $1" >>"%s/log"\n' "$T" >"$T/label"
 chmod +x "$T/body" "$T/say" "$T/label"
 export PR_BODY_CMD=$T/body SAY_CMD=$T/say LABEL_CMD=$T/label
+export REPO=o/board PR_REPO=o/code
 : >"$T/log"; OUT=$("$S" "$OLD" "$NEW" 2>&1); RC=$?
-chk "pass: one say line, 3 ok, no label" 'grep -q "^SAY #11 :: Live check passed.*#101.*3 check" $T/log && ! grep -q "LABEL 11" $T/log'
-chk "fail: say has output tail and exit" 'grep -q "^SAY #12 :: Live check FAILED" $T/log && grep -q "boom" $T/log && grep -q "exit 3" $T/log'
+chk "pass: one say line, 3 ok, no label" 'grep -q "^SAY o/board#11 :: Live check passed after deploy (PR o/code#101).*3 check" $T/log && ! grep -q "LABEL 11" $T/log'
+chk "fail: say has output tail and exit" 'grep -q "^SAY o/board#12 :: Live check FAILED after deploy (PR o/code#102)" $T/log && grep -q "boom" $T/log && grep -q "exit 3" $T/log'
 chk "fail: card gets manager label" 'grep -q "^LABEL 12$" $T/log'
 chk "no section: skipped, logged, silent on card" '! grep -q "#13" $T/log && echo "$OUT" | grep -q "#103.*no Live check section, skipped"'
 chk "unsafe lines refused, nothing removed" '[ -f app.txt ] && [ $(grep -c "FAIL.*refused" $T/log) = 11 ] && ! ls out.txt x jar hdr 2>/dev/null && ! grep -q "tok=x" $T/log && grep -q "^LABEL 14$" $T/log'
@@ -74,5 +75,7 @@ chk "a failure: exit 0 (reports went out)" '[ $RC = 0 ]'
 printf '#!/bin/bash\nsleep 5\n' >tests/t_slow.sh
 printf 'Live check: bash tests/t_slow.sh\n' >"$T/b/101"
 : >"$T/log"; CHECK_TIMEOUT=1 "$S" "$OLD" "$NEW" >/dev/null 2>&1
-chk "timeout: counted as failure" 'grep -q "^SAY #11 :: Live check FAILED" $T/log && grep -q "no result after 1 s" $T/log'
+chk "timeout: counted as failure" 'grep -q "^SAY o/board#11 :: Live check FAILED" $T/log && grep -q "no result after 1 s" $T/log'
+: >"$T/log"; OUT=$(REPO=bad BOARD_CONFIG=/nonexistent "$S" "$OLD" "$NEW" 2>&1); RC=$?
+chk "no board repo: no bare #N said, exit 1" '! grep -q "^SAY" $T/log && [ $RC = 1 ] && echo "$OUT" | grep -q "not reported"'
 echo "passed $P, failed $F"; [ $F = 0 ]
