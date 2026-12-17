@@ -1,0 +1,1 @@
+Helper, not a test: runs only inside the browser image started by tools/check-comms-app-browser (needs BASE_URL and OUT_DIR args)

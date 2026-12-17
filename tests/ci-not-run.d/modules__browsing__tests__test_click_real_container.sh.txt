@@ -1,0 +1,1 @@
+Needs podman and the localhost/claude-browser image; run by run-local-tests (tools/local-tests.d/click-real-container-1118.conf); workflow files cannot be edited by workers
