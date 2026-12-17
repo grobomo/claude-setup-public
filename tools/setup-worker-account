@@ -17,7 +17,7 @@
 #      ~/.claude/settings.json (merged)
 #   4. status dir; ACLs so claude can read status files only
 #   5. clone claude-setup-public; git name/email = USER
-#   6. CLAUDE.md = mine (tools/sync-worker-rules --fix USER)
+#   6. CLAUDE.md = mine + subagent rules (tools/sync-worker-rules --fix USER)
 #   7. attribution.pr = "" (hide-pr-attribution installer, #538)
 #   8. board.env with REPO= and PUBLIC_REPO= only (#713), so
 #      read-card and doing work for the worker; no tokens
@@ -65,6 +65,8 @@ if [ $list_src = 1 ]; then
   for n in "${!SRC[@]}"; do
     case "${SRC[$n]}" in "$R"/*) echo "${SRC[$n]#"$R"/}" ;; esac
   done | sort
+  # also copied to workers: the rules block appended to CLAUDE.md (step 6)
+  echo modules/claude/subagent-models/worker-rules.md
   exit 0
 fi
 HIDE=${HIDE:-$R/modules/claude/hide-pr-attribution/install-hide-pr-attribution.sh}
