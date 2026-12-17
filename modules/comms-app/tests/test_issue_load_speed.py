@@ -128,6 +128,13 @@ check("S17 prefetch returns at once", time.monotonic() - t < 0.1)
 time.sleep(3 * GH_S * 1.1 + 1.0)
 got = sorted(k[0] for k in app.ISSUE_CACHE)
 check("S18 prefetch warmed needs-decision, Now, Verify, not Queued", got == [11, 12, 13], got)
+# the switch: off, the list load starts no background reads at all
+app.ISSUE_CACHE.clear()
+app.PREFETCH_ON = False
+app.prefetch_issues(rows)
+time.sleep(GH_S * 1.5)
+check("S19 PREFETCH_ISSUES=0: prefetch reads nothing", not app.ISSUE_CACHE, list(app.ISSUE_CACHE))
+app.PREFETCH_ON = True
 lat = sorted(x[0] for x in app.OPEN_LOG)
 print(f"opens in this test: p50 {lat[len(lat)//2]:.2f} s, p90 {lat[int(len(lat)*0.9)]:.2f} s")
 

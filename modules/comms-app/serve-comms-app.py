@@ -3903,6 +3903,7 @@ def feed_read(marks):
 
 ISSUE_STALE_MAX = 600       # #966: a cached copy older than this is not shown, the open waits
 PREFETCH_N, PREFETCH_AGE = 6, 120  # #966: warm this many top cards; skip ones read within 120 s
+PREFETCH_ON = os.environ.get("PREFETCH_ISSUES") != "0"  # #966: PREFETCH_ISSUES=0 turns it off (read-count tests)
 ISSUE_BUSY = set()          # #966: keys being refreshed in the background
 ISSUE_GEN = [0]             # #966: bumped when a write clears the cache
 OPEN_LOG = []               # #966: last opens (seconds, how) for p50/p90 in tests
@@ -3978,6 +3979,8 @@ def prefetch_issues(rows):
     (needs decision/approval, Now, Verify), one at a time in a
     background thread (gh() holds a GH_SLOTS slot per call, so the
     board refresh keeps one). Cards read within PREFETCH_AGE are skipped."""
+    if not PREFETCH_ON:
+        return
     top = [r["n"] for r in rows if r.get("grp")]
     top += [r["n"] for st in ("Now", "Verify") for r in rows if r.get("status") == st and not r.get("grp")]
     todo = []
