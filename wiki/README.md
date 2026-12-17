@@ -202,6 +202,8 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0094: Now cards leave after a 30-minute grace period (#968)](decisions/0094-now-grace-period.md) -- proposed
 - [0095: Remove tools that nothing calls (#1023)](decisions/0095-remove-dead-tools.md) -- proposed
 - [0096: Bound the extra fix runs past MAX_FIXES (#1065)](decisions/0096-bound-extra-fix-runs.md) -- accepted
+- [0097: Open plans need a Phases list (#976)](decisions/0097-plans-need-phases-list.md) -- accepted
+- [0098: Local browser check adopts CI font (#1033)](decisions/0098-local-browser-check-adopts-ci-font.md) -- accepted
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
