@@ -20,7 +20,9 @@ disk / 63% level 2->0 (re-armed)
 
 Growth (#755): each run also saves a sample (time, used KB) in the state file (last 24 h, at most 200). Rate = growth over the last 6 h of samples (needs at least 1 h of data), in MB/h; time to full = free space / rate. The journal line and card body say "growing 120 MB/h, full in about 8 h", "not growing" (steady or shrinking, no estimate) or "growth n/a" (under 1 h of data). If the estimate is under 24 h and use is at least the re-arm level (65%), the card is urgent (P1) even below 80%; levels and re-arm work as before, so no repeat cards. Old state files (`{level,pct}`) load with no samples.
 ```
-disk / 67% level 1->2 (card posted) growing 2930 MB/h, full in about 17 h, xz 1.2G
+disk / 67% level 1->2 (card posted)
+growing 2930 MB/h, full in about
+17 h, xz 1.2G
 ```
 
 Jumps (#1096): one big step must not read as a steady rate (on 2026-12-17 a single +3.4 GB step gave "growing 585 MB/h, full in about 3 h" on a flat disk). A step is a change between two neighbour samples of over 1 GB that is also over 5 times the median rate of all neighbour pairs in the 6 h window. Steps are named and left out of the rate:
