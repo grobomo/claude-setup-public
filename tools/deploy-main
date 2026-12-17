@@ -76,8 +76,9 @@ ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|module
 #  - sudo-window files the user installs and runs (#541, #905): the
 #    gsu watcher, and the GitHub audit record (its installer refuses
 #    root; its user unit runs post-sudo-audits and retire-ran-sudo-
-#    plans from this checkout). The rest of sudo-window is root's.
-NOROOT_RE='(^|/)tests/|\.md$|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/sudo-window/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py|install-sudo-audit-github-record\.sh|post-sudo-audits-to-github\.sh|retire-ran-sudo-plans\.sh)$'
+#    plans from this checkout). gsu-path (#1094): those readers
+#    call it beside them, in this checkout. The rest is root's.
+NOROOT_RE='(^|/)tests/|\.md$|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/sudo-window/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py|install-sudo-audit-github-record\.sh|post-sudo-audits-to-github\.sh|retire-ran-sudo-plans\.sh|gsu-path)$'
 mkdir -p "$STATE_DIR" || exit 1
 log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
 alarm() {
