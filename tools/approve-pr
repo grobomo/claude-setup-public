@@ -2,7 +2,7 @@
 """approve-pr: the manager approves PR N's current head for the merge
 sweep, when its saved auto-review says needs-main-review (#606).
 
-  tools/approve-pr N
+  tools/approve-pr N [--over-changes "reason"]
 
 Reads PR N's head commit with gh, then writes REVIEW_DIR/pr-N-HEAD12.ok
 (mode 0600, first line "manager-ok #N HEAD40"). tools/self-merge-pr
@@ -16,8 +16,16 @@ changes the head, and the file no longer matches: approve again.
 Then it posts "[L4 claude] Manager: OK (head HEAD7)" on the PR through
 tools/secretary say, as a trail for humans only (never read back).
 
+Refuses (exit 5, nothing written, no comment) when the newest saved
+auto-review for this head, REVIEW_DIR/pr-N-HEAD12-*.md, starts with
+"[auto-review] changes": a worker would get an OK over open fixes
+(#907, PR 667). No review file: approves as before. To override on
+purpose, --over-changes "reason" (reason required) approves and the
+trail reads "Manager: OK over auto-review changes: reason".
+
 Exit: 0 approved, 1 PR not open or head unreadable, 2 file not
-written, 3 approved but the trail comment failed, 4 usage.
+written, 3 approved but the trail comment failed, 4 usage, 5 the
+head's auto-review says changes (no --over-changes).
 Env: PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), REVIEW_DIR (default
 ~/.local/state/claude-setup/auto-reviews), SECRETARY (default
@@ -65,7 +73,33 @@ def write_ok(path, text):
     os.replace(tmp, path)
 
 
+def changes_review(d, n, head):
+    """(path, first Fixes line) of the newest saved review of this head
+    when it says changes, else None (#907)."""
+    import glob
+    fs = sorted(glob.glob(os.path.join(
+        glob.escape(d), f"pr-{n}-{head[:12]}-*.md")), key=os.path.getmtime)
+    if not fs:
+        return None
+    try:
+        lines = open(fs[-1], encoding="utf-8", errors="replace").read(
+            ).splitlines()
+    except OSError:
+        return None
+    if not lines or not lines[0].startswith("[auto-review] changes"):
+        return None
+    i = lines.index("Fixes:") if "Fixes:" in lines else -1
+    fix = lines[i + 1].strip() if 0 <= i < len(lines) - 1 else "(none)"
+    return fs[-1], fix
+
+
 def main(a):
+    over = None
+    if len(a) == 3 and a[1] == "--over-changes":
+        over = " ".join(a[2].split())[:200]
+        a = a[:1]
+        if not over:
+            a = []
     if len(a) != 1 or not a[0].isdigit():
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 4
@@ -91,6 +125,12 @@ def main(a):
         print(f"not approved: PR {n} is not open")
         return 1
     d = review_dir()
+    bad = changes_review(d, n, head)
+    if bad and over is None:
+        print(f"not approved: the auto-review of head {head[:7]} says"
+              f" changes: {bad[0]}\nfirst fix: {bad[1]}\n"
+              "fix it, or: --over-changes \"reason\"")
+        return 5
     path = os.path.join(d, f"pr-{n}-{head[:12]}.ok")
     try:
         os.makedirs(d, mode=0o700, exist_ok=True)
@@ -101,7 +141,8 @@ def main(a):
     print(f"approved: PR {n} head {head[:7]} ({path})")
     sec = os.environ.get("SECRETARY") or os.path.join(HERE, "secretary")
     r = subprocess.run([sec, "say", f"{repo}#{n}", "--as", "L4 claude",
-                        f"Manager: OK (head {head[:7]})"])
+                        f"Manager: OK over auto-review changes: {over}"
+                        if bad else f"Manager: OK (head {head[:7]})"])
     if r.returncode:
         print(f"trail comment failed (rc {r.returncode}); the approval"
               " file stands")
