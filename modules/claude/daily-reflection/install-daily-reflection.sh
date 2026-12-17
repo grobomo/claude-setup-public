@@ -22,9 +22,18 @@ if [ -z "$N" ]; then
   N=${U##*/}
   gh issue pin "$N" -R "$R"
 fi
-printf 'REFLECTION_REPO=%s\nREFLECTION_ISSUE=%s#%s\n' \
-  "$R" "$R" "$N" > "$E"
-chmod 600 "$E"
+# #1084: update our two keys in place, keep every other line
+# (e.g. SIGNALS_ISSUE); write a temp file, then mv (atomic).
+TMP=$(mktemp "$E.XXXXXX")
+trap 'rm -f "$TMP"' EXIT
+chmod 600 "$TMP"
+{ [ -f "$E" ] && cat "$E"; true; } | awk -v r="$R" -v i="$R#$N" '
+  /^REFLECTION_REPO=/  { if (!a++) print "REFLECTION_REPO=" r; next }
+  /^REFLECTION_ISSUE=/ { if (!b++) print "REFLECTION_ISSUE=" i; next }
+  { print }
+  END { if (!a) print "REFLECTION_REPO=" r
+        if (!b) print "REFLECTION_ISSUE=" i }' > "$TMP"
+mv "$TMP" "$E"
 cp "$HERE/daily-reflection.service" "$HERE/daily-reflection.timer" \
   "$HERE/label-issue-types.service" "$HERE/label-issue-types.timer" \
   "$HOME/.config/systemd/user/"
