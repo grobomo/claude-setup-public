@@ -1,0 +1,208 @@
+#!/usr/bin/python3 -I
+"""Planner role agent: top up the backlog from plans (#999, phase 5 of #976).
+
+Usage: refill-backlog-from-plans.py [--apply]
+  (no flag)  dry run: print the entries it would write
+  --apply    write them to PLANNER_BACKLOG and stamp the run
+
+Runs only when the backlog has fewer open entries than 2x the worker
+count (open = not filed: wiki/plans/backlog.md plus PLANNER_BACKLOG,
+minus the "backlog:<id>" keys tools/file-standing-card recorded).
+
+Reads plans in wiki/plans/ whose first "Status:" line starts with
+"planned" or "building" and that have a "## Phases" heading with a
+numbered list ("1." "1b." "2." ...). A phase counts as built when its
+item says built/done/merged followed by a #N, e.g. "(built: #996)",
+or the Status paragraph says "phase N ... built" (not "not built"). For
+each plan the FIRST unbuilt phase becomes one backlog entry (id
+plan-STEM-N) starting "Plan:" and naming its source plan. Phases go in
+order: if that entry exists already, or an open card names
+"#PLAN phase N", the plan gives nothing this run.
+
+No LLM: the rules above are exact, so a script is cheaper and has no
+prompt-injection surface. It still uses the runner's caps (title 100,
+body 4000, at most 3 entries per run, @mentions and control chars
+stripped) and the trigger's 30 min cooldown (stamp in
+STATE_DIR/roles/planner/last-run), and skips while STOP-ALL exists.
+
+PLANNER_BACKLOG lives in the state dir, never in the tracked repo
+(#1003). tools/file-standing-card files its entries like backlog.md's.
+
+Env (tests): PLANS_DIR, BACKLOG_LIST, PLANNER_BACKLOG, STANDING_STATE,
+STATE_DIR, ROUTE_BOARD_CMD (default tools/board), PLANNER_WORKERS
+(default: lines in ROUTE_ROSTER ~/.config/claude-setup/workers, else 1),
+PLANNER_NOW (epoch). Exit 0 ok or skipped, 1 board list failed.
+Plan: wiki/plans/auto-refill-queue.md
+"""
+import importlib.machinery, importlib.util, os, re, shlex, subprocess, sys, tempfile, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_loader(
+        name, importlib.machinery.SourceFileLoader(name, path))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+RUN = load(os.path.join(HERE, "run-role-agent.py"), "run_role_agent")
+TRIG = load(os.path.join(HERE, "trigger-role-agent.py"), "trigger_role_agent")
+FSC = load(os.path.join(ROOT, "tools", "file-standing-card"), "file_standing_card")
+
+PLANS = os.environ.get("PLANS_DIR") or os.path.join(ROOT, "wiki", "plans")
+STATE_DIR = RUN.STATE_DIR
+ME = os.path.join(STATE_DIR, "roles", "planner")
+ITEM = re.compile(r"^(\d+[a-z]?)\.\s+(.*)$")
+BUILT = re.compile(r"(?i)\b(built|done|merged)\b[^\n]{0,60}?#\d+")
+
+
+def env(k, d=None):
+    return os.environ.get(k) or d
+
+
+def workers():
+    n = env("PLANNER_WORKERS")
+    if n and n.isdigit():
+        return int(n)
+    p = env("ROUTE_ROSTER", os.path.expanduser("~/.config/claude-setup/workers"))
+    try:
+        with open(p) as f:
+            c = sum(1 for x in f if len(x.split("#")[0].split()) == 3)
+    except OSError:
+        c = 0
+    return c or 1
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def phases(text):
+    """[(label, item text)] of the numbered list under "## Phases"."""
+    m = re.search(r"(?ms)^## Phases[^\n]*\n(.*?)(?=^## |\Z)", text)
+    out = []
+    for line in (m.group(1) if m else "").splitlines():
+        hit = ITEM.match(line)
+        if hit:
+            out.append([hit.group(1), hit.group(2)])
+        elif out and line.strip():
+            out[-1][1] += " " + line.strip()
+    return [(a, " ".join(b.split())) for a, b in out]
+
+
+def status_built(status, label):
+    """Status line says "phase LABEL ... built" (not "not built")."""
+    rx = (r"(?i)\bphases?\s+" + re.escape(label)
+          + r"\b(?:(?!\bphase|\bnot\b)[^;.]){0,60}?\bbuilt\b")
+    return re.search(rx, status) is not None
+
+
+def candidate(path):
+    """(id, key, entry text) for the first unbuilt phase, or None."""
+    text = read(path)
+    # The Status paragraph (it may wrap onto the next lines).
+    st = re.search(r"(?ms)^Status:\s*(.*?)(?=\n\s*\n|\n#|\Z)", text)
+    if not st or not re.match(r"(?i)(planned|building)\b", st.group(1)):
+        return None
+    status = " ".join(st.group(1).split())
+    stem = os.path.basename(path)[:-3]
+    h1 = re.search(r"(?m)^# (?:Plan:\s*)?(.+?)\s*$", text)
+    name = h1.group(1) if h1 else stem
+    card = re.search(r"\(#(\d+)\)", name)
+    name = RUN.clean(re.sub(r"\s*\(#\d+\)", "", name), 60, False)
+    for label, item in phases(text):
+        if BUILT.search(item) or status_built(status, label):
+            continue
+        key = f"#{card.group(1)} phase {label}" if card else f"{stem} phase {label}"
+        src = f"wiki/plans/{stem}.md"
+        title = RUN.clean(f"{name} ({key})", RUN.MAX_TITLE, False)
+        if key not in title:
+            title = RUN.clean(f"Plan {stem} ({key})", RUN.MAX_TITLE, False)
+        body = RUN.clean(
+            f"Plan: Phase {label} of {src} ({key}). Build it as the plan "
+            "says, with its tests, and mark the phase built in the plan "
+            f'("built: #CARD"). Phase text: {item}', RUN.MAX_BODY, False)
+        # A line starting "## " or "- filed:" would break the backlog file.
+        entry = f"## plan-{stem}-{label}\n- title: {title}\n- source: {src}\n{body}\n"
+        return f"plan-{stem}-{label}", key, entry
+    return None
+
+
+def ids(text):
+    return {h.strip() for h in re.findall(r"(?m)^## (.+)$", text)}
+
+
+def write_atomic(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def main(argv):
+    apply = "--apply" in argv
+    if os.path.exists(os.path.join(STATE_DIR, "STOP-ALL")):
+        print("STOP-ALL set; skipping")
+        return 0
+    now = float(env("PLANNER_NOW", "0")) or time.time()
+    stamp = os.path.join(ME, "last-run")
+    try:
+        last = float(read(stamp).strip())
+    except ValueError:
+        last = None
+    if apply and last is not None and now - last < TRIG.COOLDOWN:  # dry runs always look
+        print(f"cooldown: last run {int((now - last) / 60)} min ago; skipping")
+        return 0
+    mine = env("PLANNER_BACKLOG", FSC.PLANNER)
+    tracked, own = read(env("BACKLOG_LIST", FSC.BACKLOG)), read(mine)
+    filed = FSC.load_state()
+    open_n = len(FSC.parse_backlog(tracked, filed)) + len(FSC.parse_backlog(own, filed))
+    room = min(2 * workers() - open_n, RUN.MAX_CARDS)
+    if room <= 0:
+        print(f"backlog has {open_n} open entries (target {2 * workers()}); nothing to do")
+        return 0
+    known = ids(tracked) | ids(own)
+    cands = []
+    for f in sorted(os.listdir(PLANS)) if os.path.isdir(PLANS) else []:
+        c = candidate(os.path.join(PLANS, f)) if f.endswith(".md") else None
+        if c and c[0] not in known:
+            cands.append(c)
+    new = []
+    if cands:
+        cmd = shlex.split(env("ROUTE_BOARD_CMD", os.path.join(ROOT, "tools", "board")))
+        r = subprocess.run(cmd + ["list"], capture_output=True, text=True, timeout=120)
+        if r.returncode:
+            print(f"board list failed: {(r.stderr or r.stdout).strip()[:200]}")
+            return 1
+        cards = r.stdout.lower()
+        for cid, key, entry in cands:
+            # "#976 phase 5" but not "#976 phase 50"
+            if re.search(re.escape(key.lower()) + r"(?![0-9a-z])", cards):
+                print(f"skip {cid}: open card names {key}")
+                continue
+            new.append((cid, entry))
+            if len(new) >= room:
+                break
+    for cid, _ in new:
+        print(("added " if apply else "would add ") + cid)
+    if not new:
+        print("no unbuilt plan phase to add")
+    if apply:
+        if new:
+            sep = "" if not own or own.endswith("\n") else "\n"
+            head = "" if own else "# Planner backlog (#999; written by refill-backlog-from-plans.py)\n"
+            write_atomic(mine, own + sep + head + "".join(e for _, e in new))
+        write_atomic(stamp, f"{now:.0f}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

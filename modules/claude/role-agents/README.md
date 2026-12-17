@@ -2,7 +2,7 @@
 
 Role agents with memory (#978). Plan: wiki/plans/role-agents.md (PR 739, not on main yet)
 
-Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with memory (#984, #986); phase 4, the trigger (#989); phase 5, board filing (#988, below); phase 6, the install script (#991, First-time setup below).
+Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with memory (#984, #986); phase 4, the trigger (#989); phase 5, board filing (#988, below); phase 6, the install script (#991, First-time setup below). Also the planner (#999, phase 5 of wiki/plans/auto-refill-queue.md, below).
 
 ## First-time setup
 
@@ -14,7 +14,7 @@ sh install-role-agents.sh
 ```
 
 1. `--dry-run` prints what it would do and changes nothing.
-2. The install copies the 4 units (watch-ci-failures and role-agent-ci, each .service + .timer) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on both timers.
+2. The install copies the 6 units (watch-ci-failures, role-agent-ci and role-agent-planner, each .service + .timer) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on the 3 timers.
 3. Run twice: the second run changes no file and does not reload.
 4. It refuses while `STATE_DIR/STOP-ALL` exists.
 
@@ -32,7 +32,7 @@ Roll back (works even with STOP-ALL; also dry-runnable):
 sh install-role-agents.sh --uninstall
 ```
 
-It disables both timers, deletes the 4 unit files, reloads. State under `STATE_DIR/roles` is kept.
+It disables the 3 timers, deletes the 6 unit files, reloads. State under `STATE_DIR/roles` is kept.
 
 Test: `sh tests/test_install_role_agents.sh` (fake `systemctl` on `SYSTEMCTL`; install/uninstall order, dry run, idempotence, STOP-ALL).
 
@@ -150,3 +150,19 @@ bash tests/test_file_role_cards.sh
 ```
 
 Leak check: `sh tests/test_no_temp_leak.sh` runs `tests/test_run_role_agent.sh` with an empty `TMPDIR` and fails if anything is left in it (#1000).
+
+## Planner (`refill-backlog-from-plans.py`, #999, no LLM)
+
+Keeps the worker backlog from running dry (phase 5 of wiki/plans/auto-refill-queue.md). Every 30 min (`role-agent-planner.timer`):
+
+1. Skips while `STOP-ALL` exists, or within 30 min of its last run (the trigger's cooldown; stamp `STATE_DIR/roles/planner/last-run`).
+2. Counts open backlog entries: wiki/plans/backlog.md plus `STATE_DIR/backlog-planner.md`, minus the `backlog:<id>` keys tools/file-standing-card recorded. At 2x the worker count (roster lines, else 1) or more: nothing to do.
+3. For each plan in wiki/plans/ whose Status paragraph starts `planned` or `building` and has a numbered list under `## Phases`: the first phase not marked built. Built = the item says built/done/merged then a #N (`(built: #996)`), or the Status paragraph says `phase N ... built` (not `not built`).
+4. Skips it when its entry (`## plan-STEM-N`) is already in either backlog, or an open card names `#PLAN phase N` (`board list`). Phases go in order, so a plan gives at most one entry.
+5. Appends up to 3 entries (runner cap) to `STATE_DIR/backlog-planner.md`, titles cut to 100 and bodies to 4000, @mentions stripped. tools/file-standing-card files them after backlog.md's.
+
+Why no LLM: the rules are exact, so a script is cheaper and has no prompt-injection surface. When a phase merges, mark it in its plan (`built: #CARD`), or the planner proposes it again once its entry is filed and its card closed.
+
+Dry run (no flag) prints what it would add and writes nothing; `--apply` writes. `board list` failing: exit 1, nothing written.
+
+Test: `bash tests/test_refill_backlog_from_plans.sh` (fixture plans, fake board).
