@@ -70,7 +70,8 @@ cat > "$T/m.json" <<M
 M
 echo one > "$T/w/f.txt"
 export GUARD_MANIFEST=$T/m.json GUARD_STATE=$T/st GUARD_ANCHOR_FILE=$T/af.json
-export GUARD_ANCHOR_OWNER_UID=$(id -u)   # test hook: we are not root
+GUARD_ANCHOR_OWNER_UID=$(id -u)   # test hook: we are not root
+export GUARD_ANCHOR_OWNER_UID
 P="python3 -I $D/check-security-drift.py"
 BA=$($P baseline --approved https://example.invalid/1 | sed -n 's/^security-guard anchor: //p')
 out=$($P check --anchor "$BA" 2>&1); rc=$?
