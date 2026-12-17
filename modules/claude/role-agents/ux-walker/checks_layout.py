@@ -151,10 +151,11 @@ def clipped(facts):
 RULES = (tap44, gap48, firstcard, overflow, clipped)
 
 
-def check(facts):
-    """All violations of one page's facts, each once, rule order."""
+def check(facts, rules=None):
+    """All violations of one page's facts, each once, rule order.
+    rules: another rule list (checks_look.py reuses this)."""
     seen, out = set(), []
-    for rule in RULES:
+    for rule in rules or RULES:
         for v in rule(facts):
             k = (v["rule"], v["element"])
             if k not in seen:
@@ -167,12 +168,13 @@ def _slug(s):
     return re.sub(r"[^A-Za-z0-9#._-]+", "-", s).strip("-")[:60] or "x"
 
 
-def findings(page, facts):
-    """Violations as file-ux-cards.py input (kind rule, no fix file)."""
+def findings(page, facts, check_fn=None):
+    """Violations as file-ux-cards.py input (kind rule, no fix file).
+    check_fn: another rule set's check() (checks_look.py reuses this)."""
     return [{"key": "ux:%s:%s:%s" % (_slug(page), v["rule"], _slug(v["element"])),
              "title": ("%s: %s" % (v["rule"], v["msg"]))[:100],
              "body": "Page %s, %s. Principle: %s." % (page, v["msg"], v["principle"]),
-             "kind": "rule"} for v in check(facts)]
+             "kind": "rule"} for v in (check_fn or check)(facts)]
 
 
 def main(argv):
