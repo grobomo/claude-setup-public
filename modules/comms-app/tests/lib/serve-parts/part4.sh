@@ -41,6 +41,12 @@ printf '# router settings\nROUTE_ENABLED="1"\nROUTE_WORKERS=claude2\n' > "$WAE"
 printf '{"time": %s, "workers": {}}' "$(date +%s)" > "$HB"
 check "WA2 fresh heartbeat: OK (#504)" '[ "$(al)" = "ok | " ]'
 printf '{"time": 1, "workers": {}}' > "$HB"
+# #1149 guard: with a fake gh (old PR) on PATH and a fake status file
+# in the default layout, the tool run with the test env stays quiet
+mkdir -p "$T/fakebin" "$T/xdg/claude-setup/status"
+printf '#!/bin/sh\necho "[{\\"number\\":9,\\"createdAt\\":\\"2020-01-01T00:00:00Z\\",\\"headRefName\\":\\"claude2/9-x\\"}]"\n' > "$T/fakebin/gh"; chmod +x "$T/fakebin/gh"
+printf '{"time": 1}' > "$T/xdg/claude-setup/status/claude2.json"
+check "WA2b planted live-like gh and status: no alarm (#1149)" '[ -z "$(PATH=$T/fakebin:$PATH ROUTE_ENABLED=1 ROUTE_WORKERS=claude2 $(dirname "$0")/../../../tools/worker-alarm show 2>&1 | grep -v "ROUTER")" ]'
 check "WA3 stale heartbeat: alarm row names it (#504)" '[[ "$(al)" == "alarm | router ROUTER DEAD: last run "* ]]'
 echo "ALARM_DEAD_MIN=999999999" >> "$WAE"
 check "WA4 threshold read from the router env, no new number (#504)" '[ "$(al)" = "ok | " ]'

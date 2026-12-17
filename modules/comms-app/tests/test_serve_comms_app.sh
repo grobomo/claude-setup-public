@@ -50,6 +50,8 @@ case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
 export GH_NEW=$T/gh_new GH_MANY=$T/gh_many COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_ISSUES=o/alerts#1,o/alerts#2 APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
 export PREFETCH_ISSUES=0  # #966: background issue reads would change the read counts (SR7, LV3)
 export WORKER_ALARM_ENV=$T/claude-wake.env WORKER_ALARM_TTL=0  # #504
+# #1149: worker-alarm must not read live state (its STATE ignores STATE_DIR)
+export XDG_STATE_HOME=$T/xdg ROUTE_DB=$T/st/routes.db WORKER_STATUS_DIR=$T/wstatus ALARM_PRS_CMD="echo []" ALARM_STATE=$T/st/worker-alarm.json ALARM_LOG=$T/st/worker-alarm.log
 # #250: the Stop all tool is a fake that logs its argv
 printf '#!/bin/sh\necho "$*" >> "$STOP_LOG"\n' > "$T/stopall"; chmod +x "$T/stopall"
 export STOP_ALL_CMD=$T/stopall STOP_LOG=$T/stop.log
