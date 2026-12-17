@@ -18,11 +18,11 @@ able to run anything):
   bash tests/X.sh | python3 -I tests/X.py (reviewed repo files)
 A refused line counts as a failure (it says why).
 Pass: one line on the card (SAY_CMD). Fail: output tail on the
-card plus label manager (LABEL_CMD). No section: log line only.
+card plus one Queued deploy card per PR (CARD_CMD, #1211). No section: log line only.
 An open ask on the card (secretary open-ask, #850) gets its marker
 repeated as the note's last line, so the note keeps the buttons
 (#1193). A refused note on a pass is logged, not a failure.
-Env (tests): PR_BODY_CMD SAY_CMD OPEN_ASK_CMD REPO PR_REPO LABEL_CMD CHECK_TIMEOUT CARD_REPO
+Env (tests): PR_BODY_CMD SAY_CMD OPEN_ASK_CMD REPO PR_REPO CARD_CMD ROUTE_BOARD_CMD CHECK_TIMEOUT CARD_REPO
 """
 import os
 import re
@@ -196,6 +196,36 @@ def open_ask(ref):
     return out if p.returncode == 0 and out.startswith("<!-- ask:") else ""
 
 
+def file_deploy_card(card, pr, text):
+    """FAIL: one open Queued deploy+worker-ok card per PR (#1211).
+    CARD_CMD (tests): "CMD list" prints open deploy titles;
+    "CMD add TITLE BODY" files one. Default: gh list, tools/board add."""
+    title = f"Live check failed: #{card} (PR #{pr})"
+    body = f"Live check FAILED after deploy (card #{card}, PR #{pr}):\n{text}"
+    cc = os.environ.get("CARD_CMD")
+    if cc:
+        lst = subprocess.run(sh(cc) + ["list"], capture_output=True, text=True)
+        add = sh(cc) + ["add", title, body]
+    else:
+        crepo = os.environ.get("CARD_REPO") or board_repo()
+        if not REPO_RE.fullmatch(crepo or ""):
+            print(f"live check: card #{card}: no board repo, no deploy card")
+            return 1
+        lst = subprocess.run(
+            ["gh", "issue", "list", "-R", crepo, "--label", "deploy",
+             "--state", "open", "--limit", "200", "--json", "title",
+             "-q", ".[].title"], capture_output=True, text=True)
+        add = [*sh(os.environ.get("ROUTE_BOARD_CMD") or f"{TOOLS}/board"), "add", "Queued", title, body,
+               "--label", "deploy", "--label", "worker-ok"]
+    if lst.returncode != 0:
+        print(f"live check: card #{card}: cannot list deploy cards")
+        return 1
+    if title in lst.stdout.splitlines():
+        print(f"live check: card #{card}: deploy card for PR #{pr} already open")
+        return 0
+    return subprocess.run(add, stdout=subprocess.DEVNULL).returncode
+
+
 def report(card, pr, ok, text):
     say = os.environ.get("SAY_CMD") or f"{TOOLS}/secretary say"
     ref = full_ref(card)  # OWNER/NAME#N; secretary refuses a bare #N (#766)
@@ -216,18 +246,7 @@ def report(card, pr, ok, text):
         print(f"live check: card #{card}: note refused (say exit {rc})")
         return 0
     if not ok:
-        lab = os.environ.get("LABEL_CMD")
-        # Always -R: without it gh labels issue N in the cwd repo (#1139).
-        crepo = os.environ.get("CARD_REPO") or board_repo()
-        if lab:
-            argv = sh(lab) + [card]
-        elif REPO_RE.fullmatch(crepo or ""):
-            argv = ["gh", "issue", "edit", card, "--add-label", "manager",
-                    "-R", crepo]
-        else:
-            print(f"live check: card #{card}: no board repo, not labeled")
-            return 1
-        rc = rc or subprocess.run(argv, stdout=subprocess.DEVNULL).returncode
+        rc = rc or file_deploy_card(card, pr, text)
     return rc
 
 
