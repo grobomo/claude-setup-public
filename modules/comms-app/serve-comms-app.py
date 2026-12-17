@@ -4060,6 +4060,21 @@ padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:v
 #ksend,#qsend{display:block;width:100%;font-size:var(--fs-l);padding:1em;border:0;border-radius:var(--r-s);color:var(--on-accent);background:var(--accent)}#newchat{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}
 #chathdr{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:.3em}#chathdr h1{margin:.3em 0}body.hashelp #chathdr h1{margin-right:2.9em}/* #217: room for ? (id rule beat it) */#todolink{font-size:var(--fs-xs)}body.embed #chathdr nav{display:none}#chathdr #links{position:static;margin:0;padding:0}/* #512: the list's sticky, pulled-up links covered the subtitle */"""
 
+# #940: every worker gets a color without a code change per worker. The five
+# named ones above stay; claude6, claude7, ... take the next palette entry
+# (cycling after four). Rules are emitted for claude6..claude60.
+EXTRA_WCOLORS = [  # name, light bg, light edge, dark bg, dark edge
+    ("teal", "#dff3f1", "#0f6b66", "#17302e", "#3cb8b0"),
+    ("orange", "#fdebd8", "#a85400", "#3d2a14", "#e0902f"),
+    ("pink", "#fde4f1", "#a8196b", "#3d1c2e", "#e0599f"),
+    ("olive", "#efeadb", "#6b5a14", "#2d2a14", "#b5a53a"),
+]
+CSS += ("\nbody{" + "".join("--w-%s:%s;--w-%s-sh:%s;" % (n, lb, n, le) for n, lb, le, _, _ in EXTRA_WCOLORS) + "}"
+        "body.dark{" + "".join("--w-%s:%s;--w-%s-sh:%s;" % (n, db, n, de) for n, _, _, db, de in EXTRA_WCOLORS) + "}"
+        + "".join("[data-w=claude%d]{--wbg:var(--w-%s);--wsh:var(--w-%s-sh)}" % (
+            i, EXTRA_WCOLORS[(i - 6) % len(EXTRA_WCOLORS)][0], EXTRA_WCOLORS[(i - 6) % len(EXTRA_WCOLORS)][0])
+            for i in range(6, 61)))
+
 JS = r"""(function(){
 var T=document.body.dataset.token,cur=0;
 function $(i){return document.getElementById(i)}

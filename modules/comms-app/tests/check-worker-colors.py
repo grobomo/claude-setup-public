@@ -17,9 +17,12 @@ Formula: https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
 import re
 import sys
 
-COLORS = ("red", "blue", "green", "purple", "black")
+COLORS = ("red", "blue", "green", "purple", "black",
+          "teal", "orange", "pink", "olive")
 WORKERS = {"claude2": "red", "claude3": "blue", "claude4": "green",
-           "claude": "purple", "claude5": "black"}
+           "claude": "purple", "claude5": "black",
+           "claude6": "teal", "claude7": "orange", "claude8": "pink",
+           "claude9": "olive"}  # #940: claude6.. get the next color
 
 
 def lum(h):
@@ -68,6 +71,16 @@ def main():
         want = "[data-w=%s]{--wbg:var(--w-%s);--wsh:var(--w-%s-sh)}" % (w, c, c)
         if want not in css:
             bad.append("map missing: " + want)
+    for mode, t in (("light", light), ("dark", dark)):
+        seen = {}
+        for c in COLORS:  # #940: no two worker colors look alike
+            k = (t.get("--w-" + c), t.get("--w-%s-sh" % c))
+            if k in seen:
+                bad.append("%s: %s and %s share a color" % (mode, c, seen[k]))
+            seen[k] = c
+    for n in range(10, 61):  # #940: later workers are styled too
+        if "[data-w=claude%d]{--wbg:var(--w-" % n not in css:
+            bad.append("map missing for claude%d" % n)
     for b in bad:
         print(b)
     return 1 if bad else 0
