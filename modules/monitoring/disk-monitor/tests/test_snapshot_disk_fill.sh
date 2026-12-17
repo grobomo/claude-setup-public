@@ -1,5 +1,6 @@
 #!/bin/sh
 # Tests for snapshot-disk-fill.py (#1198): fake df and du, a temp dir.
+# shellcheck disable=SC2034,SC2317  # checks are eval strings
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
