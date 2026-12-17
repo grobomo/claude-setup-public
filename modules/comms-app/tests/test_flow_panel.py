@@ -63,6 +63,16 @@ empty = {"days": 7, "cycle": {"worker": {"n": 0, "median": None, "p90": None},
          "rework": 0, "verified": 0, "workers": {}}
 h = app.flow_html(empty)
 check("no data wording", h.count("no data") == 4 and "None" not in h)
+# #982: the tool is loaded once, not on every refresh
+import importlib.machinery
+loads = []
+orig = importlib.machinery.SourceFileLoader.exec_module
+importlib.machinery.SourceFileLoader.exec_module = lambda self, m: (loads.append(1), orig(self, m))[1]
+app._FLOW_MOD = None
+m1 = app.flow_compute(NOW)
+m2 = app.flow_compute(NOW + 1)
+importlib.machinery.SourceFileLoader.exec_module = orig
+check("tool loaded once for two refreshes", len(loads) == 1 and app._FLOW_MOD is not None and m1 == m2)
 t = time.time()
 app._FLOW.update(t=0.0, d=None, busy=False)
 os.environ["FLOW_CARDS_FILE"] = T + "/none.json"
