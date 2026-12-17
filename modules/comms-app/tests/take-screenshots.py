@@ -3388,6 +3388,63 @@ def p0_mode(browser):
         fail("#384 Focus button still on the issue page")
     ctx.close()
 
+CI_FONT_WIDTH = 435.7  # #1033: CI log, run 50047093160 (Liberation Sans)
+PROBE = "The quick brown fox jumps over the lazy dog 0123456789"
+PROBE_JS = """(t) => { const s = document.createElement('span');
+  s.style.cssText = 'position:absolute;white-space:nowrap;font:17px sans-serif';
+  s.textContent = t; s.id = 'fontprobe'; document.body.appendChild(s);
+  return s.getBoundingClientRect().width; }"""
+
+
+def font_verdict(width, local):
+    """#1033: (line, is_fail) for the probe width. Every CI layout check
+    is calibrated to CI's font, so the local check must draw the same
+    width; a mismatch is a FAIL there. In CI it only warns (a runner
+    font change must not block every merge): update CI_FONT_WIDTH."""
+    if abs(width - CI_FONT_WIDTH) <= 0.5:
+        return "font: probe width matches CI (%.1f)" % width, False
+    if local:
+        return ("#1033 font: local probe width %.1f, CI draws %.1f: text "
+                "wraps differently, layout results are not CI's (see "
+                "run-in-browser-image.sh)" % (width, CI_FONT_WIDTH)), True
+    return ("font: WARN CI probe width %.1f, pinned %.1f: the runner font "
+            "changed; update CI_FONT_WIDTH" % (width, CI_FONT_WIDTH)), False
+
+
+def report_font(browser):
+    """#1033: print the font Chrome really draws the app in (CDP
+    platform font) and the probe width, in the app page (its lang="en"
+    picks another face than a blank page)."""
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
+                              locale="en-US")
+    pg = ctx.new_page()
+    try:
+        pg.goto(base + "/")
+        width = pg.evaluate(PROBE_JS, PROBE)
+        family = "?"
+        try:
+            cdp = ctx.new_cdp_session(pg)
+            cdp.send("DOM.enable"); cdp.send("CSS.enable")
+            root = cdp.send("DOM.getDocument")["root"]["nodeId"]
+            nid = cdp.send("DOM.querySelector", {"nodeId": root,
+                                                 "selector": "#fontprobe"})["nodeId"]
+            fonts = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": nid})["fonts"]
+            family = ", ".join(f["familyName"] for f in fonts) or "?"
+        except Exception as e:  # the name is a hint; the width decides
+            family = "? (%s)" % str(e).splitlines()[0][:80]
+        print("font: app sans-serif drawn in %s, probe width 17px %.1f (CI %.1f)"
+              % (family, width, CI_FONT_WIDTH), flush=True)
+        line, bad = font_verdict(width, bool(os.environ.get("PW_CDP_URL")))
+        if bad:
+            fail(line)
+        else:
+            print(line, flush=True)
+    except Exception as e:
+        fail("#1033 font: probe failed: %s" % str(e).splitlines()[0])
+    finally:
+        ctx.close()
+
+
 with sync_playwright() as p:
     # #670: PW_CDP_URL = a Chromium already running (the #187 browser
     # image, tools/check-comms-app-browser); CI launches Chrome itself.
@@ -3408,6 +3465,7 @@ with sync_playwright() as p:
     def _ctx_with_timeout(*a, **k):  # #951: every context gets the timeout
         c = _new_context(*a, **k); c.set_default_timeout(SHOT_TIMEOUT_MS); return c
     browser.new_context = _ctx_with_timeout
+    report_font(browser)  # #1033: first line of the log
     for mode in ("light", "dark"):
         ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                                   color_scheme=mode, locale="en-US",
