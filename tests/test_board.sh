@@ -109,6 +109,7 @@ json.dump(st, open(S, "w"))
 print(out)
 STUB
 chmod +x "$T/gh"
+labels() { python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["issues"][sys.argv[2]].get("labels", [])))' "$STATE" "$1"; }
 title() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][sys.argv[2]]["title"])' "$STATE" "$1"; }
 state() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issues"][sys.argv[2]]["state"])' "$STATE" "$1"; }
 
@@ -235,9 +236,19 @@ check "22 named user (user or org): repositoryOwner query, same cards" '[ $rc -e
 # adopt: an issue made outside the board (seen: #53, #56, #57)
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"]["90"]={"title":"made in the GitHub app","state":"OPEN"}; json.dump(s,open(sys.argv[1],"w"))' "$STATE"
 out=$($B adopt 90 2>&1); rc=$?
-check "26 adopt: off-board issue -> Queued" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Queued (adopted)" ] && $B list Queued | grep -q "^#90 \[Queued\]"'
+check "26 adopt: off-board issue -> Queued, manager label (#990)" '[ $rc -eq 0 ] && [ "$out" = "#90 -> Queued (adopted, manager)" ] && $B list Queued | grep -q "^#90 \[Queued\]" && [ "$(labels 90)" = manager ]'
 out=$($B adopt "#90" 2>&1)
 check "27 adopt again: no second card" '[ "$out" = "#90 already on the board" ] && [ "$(python3 -c "import json,sys; print(sum(1 for i in json.load(open(sys.argv[1]))[\"items\"] if i[\"n\"]==\"90\"))" "$STATE")" = 1 ]'
+# #990: adopt follows the #901 opt-out rule (manager_labels)
+mkiss() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"][sys.argv[2]]={"title":"t"+sys.argv[2],"state":"OPEN","labels":sys.argv[3:]}; json.dump(s,open(sys.argv[1],"w"))' "$STATE" "$@"; }
+mkiss 9901 worker-ok; out=$($B adopt 9901 2>&1)
+check "27b adopt worker-ok issue: no manager label (#990)" '[ "$out" = "#9901 -> Queued (adopted)" ] && [ "$(labels 9901)" = worker-ok ]'
+mkiss 9902 manager; out=$($B adopt 9902 2>&1)
+check "27c adopt manager issue: label not added twice (#990)" '[ "$out" = "#9902 -> Queued (adopted)" ] && [ "$(labels 9902)" = manager ]'
+mkiss 9903; out=$(CLAUDE_AGENT=claude3 $B adopt 9903 2>&1)
+check "27d adopt as claude3: no label (#990)" '[ "$out" = "#9903 -> Queued (adopted)" ] && [ -z "$(labels 9903)" ]'
+nc=$(calls | wc -l); out=$($B adopt 9903 2>&1)
+check "27e adopt again as manager: unchanged, no label (#990)" '[ "$out" = "#9903 already on the board" ] && [ -z "$(labels 9903)" ] && ! calls | tail -n +$((nc+1)) | grep -q "^issue edit"'
 check "28 add labels Claude's issues by-claude" 'python3 -c "import json,sys; c=json.load(open(sys.argv[1]))[\"calls\"]; sys.exit(0 if any(x[:2]==[\"issue\",\"create\"] and \"by-claude\" in x for x in c) else 1)" "$STATE"'
 # answered: the user commented on a waiting card
 icomment 90 "[claude] Which? <!-- ask: a|b -->"
@@ -253,9 +264,9 @@ $B move 90 Parked >/dev/null 2>&1 || $B verify 90 --no-test t >/dev/null; out=$(
 check "31 answered on a Verify card: -> Queued (#87)" '[ "$out" = "#90 -> Queued (user answered)" ]'
 $B move 90 Done --user-asked >/dev/null; out=$($B answered 90 2>&1)
 check "32 answered on a Done card: unchanged (review handles it)" '[ "$out" = "#90 unchanged" ]'
-# focus (#87): Now holds only the card being worked on
+# focus (#87): Now holds only the card being worked on (#91 adopted as a worker: no manager label, K1-K4 need none, #990)
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["issues"]["91"]={"title":"other","state":"OPEN"}; json.dump(s,open(sys.argv[1],"w"))' "$STATE"
-$B adopt 91 >/dev/null; $B focus 91 >/dev/null; $B move 90 Queued >/dev/null
+CLAUDE_AGENT=claude3 $B adopt 91 >/dev/null; $B focus 91 >/dev/null; $B move 90 Queued >/dev/null
 out=$($B focus 90 2>&1); rc=$?
 check "33 focus: #90 -> Now, other Now card #91 -> Queued (#87)" '[ $rc -eq 0 ] && [[ "$out" == *"#90 -> Now (focus)"* && "$out" == *"#91 -> Queued (not active)"* ]] && [ "$($B list Now)" = "$($B list Now | grep "^#90 ")" ] && $B list Queued | grep -q "^#91 "'
 out=$($B focus 90 2>&1)
@@ -578,7 +589,6 @@ out=$($B verify 91 --bogus 2>&1); rc=$?
 check "V7 unknown flag: usage, exit 2" '[ $rc -eq 2 ]'
 # #410: block = label + reason + {blocked} in the snapshot at once,
 # so the Stop hook stops listing the card (no 15 min wait).
-labels() { python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["issues"][sys.argv[2]].get("labels", [])))' "$STATE" "$1"; }
 H=$ROOT/modules/claude/continuous-work/keep-working-on-stop.py
 hook_mine() { python3 -I -c 'import importlib.util as u,sys; s=u.spec_from_file_location("h",sys.argv[1]); h=u.module_from_spec(s); s.loader.exec_module(h); print(" ".join(l.split()[0] for l in h.split_worker(open(sys.argv[2]).read().splitlines())[0] if "[Queued]" in l))' "$H" "$T/snap"; }
 $B move 91 Queued >/dev/null

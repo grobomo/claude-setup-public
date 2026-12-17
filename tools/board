@@ -42,6 +42,8 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     if missing (idempotent); keeps the ids of the
                                     existing options, so no card loses its value
   board adopt N                     put existing issue #N on the board (Queued)
+                                    #990: as the manager, adds label
+                                    manager unless worker-ok/manager
   board verify N [NOTE] --test FILE shipped: #N -> Verify, QA due in QA_HOURS (48).
                                     #396: FILE (or --test-text TEXT) = the
                                     "How to test" steps for the user (phone,
@@ -745,23 +747,32 @@ class Board:
                     and i.get("content", {}).get("number"):
                 print(i["content"]["number"])
                 return
-        # #901: opt-out routing (#838): an unlabelled Queued card is the
-        # workers'. A card the manager's own tools make opts out.
-        me = os.environ.get("CLAUDE_AGENT") or getpass.getuser()
-        mine = () if re.fullmatch(r"claude[2-9]", me) else (MANAGER_LABEL,)
-        print(self.add(QUEUED, title, STUB_BODY, labels=mine,
+        print(self.add(QUEUED, title, STUB_BODY, labels=manager_labels(),
                        quiet=True))
 
     def adopt(self, number):
-        """Put an existing issue on the board (Queued) unless it is there."""
+        """Put an existing issue on the board (Queued) unless it is there.
+        #990: same opt-out rule as ensure (#901, manager_labels): run by
+        the manager, an issue with neither worker-ok nor manager gets
+        the manager label, else the router (#830) hands it to a worker.
+        Labelled before item-add: if the label fails, the issue stays
+        off the board and the next adopt tries again."""
         if self.find(number, unarchive=False):  # #802: archived counts
             print(f"#{number} already on the board")
             return
+        tag = ""
+        if manager_labels():
+            have = gh("issue", "view", number, "-R", self.c["REPO"], "--json",
+                      "labels", "-q", ".labels[].name").split()
+            if WORKER_LABEL not in have and MANAGER_LABEL not in have:
+                gh("issue", "edit", number, "-R", self.c["REPO"],
+                   "--add-label", MANAGER_LABEL)
+                tag = ", manager"
         url = f"https://github.com/{self.c['REPO']}/issues/{number}"
         item = gh("project", "item-add", self.c["PROJECT"], *self.p, "--url", url,
                   "--format", "json", parse=True)["id"]
         self.set_status(item, QUEUED)
-        print(f"#{number} -> {QUEUED} (adopted)")
+        print(f"#{number} -> {QUEUED} (adopted{tag})")
 
     def answered(self, number):
         """The user commented on #N: the card goes to Queued (Claude's turn;
@@ -1257,6 +1268,15 @@ MANAGER_LABEL = "manager"  # #830/#838: held for the manager, never routed
 BLOCKED_TAG = "{blocked}"
 PART_OF_RE = re.compile(r"\(part of #(\d+)\)")  # #655
 P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
+
+
+def manager_labels():
+    """#901, #990: opt-out routing (#838): an unlabelled Queued card is
+    the workers'. A card the manager's own tools put on the board opts
+    out: (MANAGER_LABEL,) when run by the manager, () by a worker
+    (claude2..9). One rule for ensure and adopt."""
+    me = os.environ.get("CLAUDE_AGENT") or getpass.getuser()
+    return () if re.fullmatch(r"claude[2-9]", me) else (MANAGER_LABEL,)
 
 
 def ensure_label(repo, name):
