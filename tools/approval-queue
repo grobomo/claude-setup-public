@@ -724,8 +724,12 @@ def queue_text(cards, run, plan=None):
     if c["you"]:  # outside the code block, so GitHub links #N
         body += ["Each you card has its own step:"]
         body += [f"- see #{n}" for n, _ in cards if k[n] == "you"]
+    if not c["gsu"] and not c["deploy"]:  # #1176: info only, no buttons
+        body += ["Nothing to run with gsu: each card has its own step."]
     h = sha("\n".join(body))[:16]
-    body += [f"<!-- {QMARK}{h} -->", ASK_KIND, "<!-- ask: gsu done|hold -->"]
+    body += [f"<!-- {QMARK}{h} -->"]
+    if c["gsu"]:  # #1176: gsu buttons only when a gsu card waits
+        body += [ASK_KIND, "<!-- ask: gsu done|hold -->"]
     return "\n".join(body) + "\n", h
 
 
