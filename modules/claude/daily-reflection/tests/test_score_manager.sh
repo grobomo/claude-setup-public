@@ -83,6 +83,13 @@ PRS = [{"number": 5, "createdAt": "2026-12-13T04:00:00Z",
 check("pr: oldest worker PR, manager branch ignored",
       s.oldest_pr(PRS, NOW) == (6.0, 5))
 check("pr: none", s.oldest_pr(PRS[1:2], NOW) is None)
+# #1063: a PR kept alive by many pushes still waits from its
+# creation (PR 674: 9.6 h); a new push or comment must not reset it
+_p = [{"number": 674, "headRefName": "claude3/844-x",
+       "createdAt": "2026-12-12T23:24:00Z",
+       "updatedAt": "2026-12-13T09:59:00Z"}]
+check("pr: age counts from createdAt, not updatedAt (#1063)",
+      round(s.oldest_pr(_p, NOW)[0], 1) == 10.6)
 
 db = os.path.join(t, "secretary.db")
 c = sqlite3.connect(db)
