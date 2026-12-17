@@ -102,13 +102,16 @@ python3 -I run-role-agent.py ci \
 Phase 4 trigger must call exactly that pipe. Options: `--input FILE` (instead of stdin), `--dry-run` (print, call nothing).
 
 - Re-checks each card (plan decision 8): runner caps and labels (imported from `run-role-agent.py`), no `@mentions`, max 3 cards.
-- Empty or blank `key`: skipped, logged to stderr.
-- Dedup: skipped when the key (lowercased) is inside an open card title, as in `tools/report-ci-health`. So the card title must contain the key.
-- Files `board add Queued TITLE -F BODYFILE` with labels `role:ci`, `manager` and the allowed card labels, then queues one `role` item in `tools/secretary`.
+- Key under 6 chars (or empty): skipped, logged to stderr. Shorter keys match worker names and labels in `board list`.
+- Key not in the title: the title becomes `KEY: TITLE` (cut to 100, key kept), so dedup always matches (code, not the prompt).
+- Dedup: skipped when the key (lowercased) is inside an open card line, as in `tools/report-ci-health`.
+- Files `board add Queued TITLE -F BODYFILE` with labels `role:NAME`, `manager` and the allowed card labels, then queues one `role` item in `tools/secretary`.
 - One line per card in `STATE_DIR/roles/NAME/proposals.jsonl`: time, key, issue (or `"dup": true`).
 - Skips (exit 0) while `STOP-ALL` exists.
 
-Env: `BOARD`, `SECRETARY` (tool paths, tests), `STATE_DIR`.
+`role:NAME` is created first in the board repo (`gh label create --force`, once per run): `board add` needs existing labels.
+
+Env: `BOARD`, `SECRETARY`, `GH` (tool paths, tests), `CI_REPO`, `REPO`, `STATE_DIR`.
 
 ```
 bash tests/test_file_role_cards.sh
