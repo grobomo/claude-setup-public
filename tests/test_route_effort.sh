@@ -49,23 +49,23 @@ go() { rm -f "$T/claude.log"
     [ -s "$T/claude.log" ] && break; sleep 0.2; done; }
 A=$T/claude.log
 go
-check "E1 unset: claude starts, no --effort" \
+check "unset (E1): claude starts, no --effort" \
   '[ -s "$A" ] && ! grep -q -- --effort "$A"'
 go ROUTE_EFFORT=
-check "E2 empty: no --effort" \
+check "empty (E2): no --effort" \
   '[ -s "$A" ] && ! grep -q -- --effort "$A"'
 go ROUTE_EFFORT=low
-check "E3 low: --effort low" \
+check "low (E3): --effort low" \
   'grep -q -- "-p .*--effort low\$" "$A"'
 go ROUTE_EFFORT=Medium
-check "E4 Medium: case folded to medium" \
+check "Medium (E4): case folded to medium" \
   'grep -q -- "--effort medium\$" "$A"'
 go "ROUTE_EFFORT=low; touch $T/pwned"
-check "E5 junk (shell text): no flag, logged, no injection" \
+check "junk (shell text) (E5): no flag, logged, no injection" \
   '[ -s "$A" ] && ! grep -q -- --effort "$A" &&
    [ ! -e "$T/pwned" ] && echo "$out" | grep -q "is not one of"'
 go ROUTE_EFFORT=xhigh ROUTE_OOM_ADJ=
-check "E6 xhigh, choom off: --effort xhigh" \
+check "xhigh, choom off (E6): --effort xhigh" \
   'grep -q -- "--effort xhigh\$" "$A"'
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
