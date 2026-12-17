@@ -26,3 +26,8 @@ Left (split): (a) DONE in #794: questions go to the receptionist chat (the card 
 
 ## Review
 Plan agreed with the user on #563 (gestures). No separate subagent review was run (worker had none to hand); the manager reviews the PR. Checks: GS1-GS14 in modules/comms-app/tests/test_gsu_review.sh.
+
+## Phases
+Parts 1-4 and (a) are built (#794). Left, in order:
+1. (b) `approval-queue` reads the plan record, so the swipe deck and the queue show the same steps (today the record is a state file plus one comment per card). Test: a plan with 2 cards shows the same step ids in both.
+2. (c) Step-level filtering of the batch: an approved step runs even when another step is denied; the plan approval stays all-or-nothing for the "approve all" card. Test: 1 denied of 3 steps leaves 2 runnable; a mutation that ignores the denial is caught.

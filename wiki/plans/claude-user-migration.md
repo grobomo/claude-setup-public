@@ -62,3 +62,6 @@ queue (#807, wiki/queue/807.steps): check, then apply.
 ## Open
 - comms-app binds 10.66.66.1: works for any user (no root port).
 - The admin's ~/.claude/CLAUDE.md (global rules) must be copied too.
+
+## Phases
+Steps 1-5 are built (reboot test passed 2026-12-09). Only the admin-copy removal is left (queue #807, remove-admin-claude-copies.sh): it runs through the approval queue (gsu), so no worker card comes from it.

@@ -25,3 +25,6 @@ A second Claude (Linux user claude2) takes real cards from the same board, and t
 
 ## Undo
 Delete the clone and token; remove the field. Nothing on the server changes outside claude2's home.
+
+## Phases
+Steps 1-2 are built. Steps 3 (pilot card) and 4 (grading report on #107) are done by the manager with claude2's own account, not worker jobs, so nothing is listed.
