@@ -15,6 +15,8 @@ chk() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 export STATE_DIR=$T/state ROUTE_DB=$T/routes.db
 export ROUTE_PROC=$T/proc WORKER_STATUS_DIR=$T/ws
 export ROUTE_ENABLED=1 ROUTE_WORKERS=claude2
+# never read the tester's real wake env file (#937)
+export ALARM_ENV_FILE=$T/no-wake.env
 mkdir -p "$STATE_DIR" "$ROUTE_PROC" "$WORKER_STATUS_DIR"
 T0=1000000; NOW=$T0
 run() { OUT=$(ALARM_NOW=$NOW python3 "$S" "$@" 2>&1); RC=$?; }
@@ -68,6 +70,30 @@ OUT=$(env -u ROUTE_ENABLED ALARM_ENV_FILE="$EF" ALARM_NOW="$NOW" python3 "$S" sh
 chk "A5d env file ROUTE_ENABLED=0: ROUTER OFF" 'has "ROUTER OFF"'
 OUT=$(env -u ROUTE_ENABLED ALARM_ENV_FILE="$T"/none ALARM_NOW="$NOW" python3 "$S" show 2>&1)
 chk "A5e no env file, none in env: ROUTER OFF" 'has "ROUTER OFF"'
+# #937: the office watchdog runs `show` with no wake env (env -i);
+# roster and STATE_DIR must come from the env file, else claude4
+# is not in the roster and its NO CARDS first-seen is pruned
+reset; R=$T/roster; EF=$T/wake.env
+printf 'local claude2 1\nlocal claude4 1\nvps2 claude5 1\n' >"$R"
+printf 'ROUTE_ENABLED=1\nROUTE_REMOTE=1\nROUTE_ROSTER=%s\n' "$R" >"$EF"
+printf '{"time": %s, "workers": {"claude4": {"state": "no-cards"}, "claude5": {"state": "no-cards"}}}' \
+  "$NOW" >"$STATE_DIR/router-heartbeat.json"
+printf '{"seen": {"claude4:nocards": {"first": %s, "shown": 0}}}' \
+  $((NOW-200)) >"$STATE_DIR/worker-alarm.json"
+# the manager's repro: state and heartbeat paths in env, no roster
+wd() { OUT=$(env -i HOME="$T/home" PATH=/usr/bin:/bin ALARM_ENV_FILE="$EF" \
+  STATE_DIR="$STATE_DIR" ROUTE_DB="$ROUTE_DB" ALARM_NOW="$NOW" \
+  python3 -I "$S" show 2>&1); }
+wd
+chk "A8 watchdog env -i: claude4 first-seen kept (#937)" \
+  'grep -q "\"claude4:nocards\": {\"first\": $((T0-200))" "$STATE_DIR/worker-alarm.json"'
+NOW=$((T0+400)); wd
+chk "A8b 400 s later: claude4 NO CARDS (10 min) (#937)" 'has "claude4 NO CARDS: no worker-ok card in Queued (10 min)"'
+chk "A8c remote claude5 not alarmed here (check-office) (#937)" '! has claude5'
+OUT=$(env -i HOME="$T/home" PATH=/usr/bin:/bin ALARM_ENV_FILE="$EF" \
+  STATE_DIR="$STATE_DIR" ROUTE_WORKERS=claude9 ROUTE_REMOTE=0 \
+  ALARM_NOW="$NOW" python3 -I "$S" show 2>&1)
+chk "A8d process env wins over the file (#937)" '! has claude4'
 reset; : >"$STATE_DIR/STOP-ALL"; run
 chk "A6 STOP-ALL: quiet" '[ -z "$OUT" ]'
 reset; hb limits
