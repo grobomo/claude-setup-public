@@ -23,7 +23,7 @@ Full steps: [approval-queue-gsu.md](approval-queue-gsu.md).
 ## Step kinds (wiki/queue/N.steps)
 One step per line, plain words only. Two kinds:
 - `PATH ARG...`: a fixed root script, PATH is a line of `wiki/queue/allowlist.txt`.
-- `gsu-file SRC DEST SHA256` (#462): install a file as root. SRC is a path in the repo, read from origin/main only. SHA256 must equal the hash of that blob on origin/main. DEST must sit under a `file-prefix PREFIX MODE` line of the allowlist (today: /usr/local/sbin/ 0755, /usr/local/share/claude-sudo-window/ 0644, /etc/sudoers.d/ 0440). No `..`.
+- `gsu-file SRC DEST SHA256` (#462): install a file as root. SRC is a path in the repo, read from origin/main only. SHA256 must equal the hash of that blob on origin/main. DEST must sit under a `file-prefix PREFIX MODE` line of the allowlist (see wiki/queue/allowlist.txt for today's list). No `..`. When DEST sits directly in a prefix folder, the gate uses `install -D`, so a new prefix folder is created on first use (#1052); deeper folders are never created.
 - In the plan each file gets a pin line `$ gsu-file NAME SHA PATH` (gsu re-checks the hash at the grant, so a changed checkout is refused) and the card's gate runs `install -o root -g root -m MODE $GSU_FILES/NAME DEST`. Under /etc/sudoers.d/ it runs `visudo -cf` first.
 - When main changes the file, the pinned hash is stale and the plan is refused: update the steps file in a new reviewed PR.
 - Build the plan in the user's checkout (the pin line holds its path).

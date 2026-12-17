@@ -157,5 +157,27 @@ assert hashlib.sha256(open(sys.argv[2],\"rb\").read()).hexdigest() not in open(s
 check "32 sbin symlink: guard finding" '[ $rc -eq 1 ] && grep -q "^root-scan root-scan: /usr/local/sbin/evil-link: symlink" <<<"$out"'
 rm "$R/usr/local/sbin/evil-link"
 
+# #1052: run from /usr/local/sbin the installer reads the fixed folder
+out=$(bash -c 'source "$1"; src_dir /usr/local/sbin; src_dir /x/repo' _ "$D/install-root-scan.sh" 2>&1)
+check "33 src_dir: sbin -> /usr/local/share/claude-guard, repo -> itself" '[ "$out" = "$(printf "/usr/local/share/claude-guard\n/x/repo")" ]'
+out=$(FIXED=$T/evil bash -c 'source "$1"; src_dir /usr/local/sbin' _ "$D/install-root-scan.sh" 2>&1)
+check "34 FIXED from the environment is ignored" '[ "$out" = /usr/local/share/claude-guard ]'
+S=$T/share; mkdir -p "$S"
+for f in claude-guard-root-scan.py claude-guard-root-scan.service claude-guard-root-scan.timer claude-guard.rules; do cp "$D/$f" "$S/"; done
+echo '# fixed-dir copy' >> "$S/claude-guard-root-scan.py"
+inst_fixed() { bash -c 'source "$1"; HERE=/usr/local/sbin; FIXED=$2; main --dest "$3"' _ "$D/install-root-scan.sh" "$1" "$2" 2>&1; }
+I2=$T/inst2; out=$(inst_fixed "$S" "$I2"); rc=$?
+check "35 from sbin: installs the fixed-folder files, not the repo ones" '[ $rc -eq 0 ] && cmp -s "$S/claude-guard-root-scan.py" "$I2/usr/local/sbin/claude-guard-root-scan" && [ -f "$I2/etc/audit/rules.d/claude-guard.rules" ]'
+ln -sf "$T/target" "$S/claude-guard.rules"; I3=$T/inst3
+out=$(inst_fixed "$S" "$I3"); rc=$?
+check "36 symlinked source file: refused, nothing installed" '[ $rc -eq 1 ] && grep -q "claude-guard.rules is a symlink" <<<"$out" && [ ! -e "$I3" ]'
+cp "$D/claude-guard.rules" --remove-destination "$S/"; ln -s "$S" "$T/share-link"
+I5=$T/inst5
+out=$(inst_fixed "$T/share-link" "$I5"); rc=$?
+check "37 symlinked fixed folder: refused, nothing installed" '[ $rc -eq 1 ] && grep -q "share-link is a symlink" <<<"$out" && [ ! -e "$I5" ]'
+I4=$T/inst4; rm "$S/claude-guard-root-scan.timer"
+out=$(inst_fixed "$S" "$I4"); rc=$?
+check "38 missing source file: refused" '[ $rc -eq 1 ] && grep -q "timer is a symlink or not a file" <<<"$out" && [ ! -e "$I4" ]'
+
 echo "root scan: $pass passed, $fail failed"
 [ "$fail" = 0 ]
