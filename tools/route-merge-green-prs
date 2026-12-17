@@ -531,6 +531,9 @@ class Sweep:
             return
         if back and self.body_fixed(n, back.get("ask")):
             log(f"{who}: send-back was body checks only, grade now passes: cleared (#840)")
+        elif (back and "[auto-review] changes (PR " in str(back.get("ask") or "")
+              and os.environ.get("REVIEW_GATE", "advisory") != "block"):
+            log(f"{who}: auto-review asked for changes; advisory (#948), merging on green")
         elif back:
             log(f"{who}: sent back by manager, waiting for a fix push")
             return

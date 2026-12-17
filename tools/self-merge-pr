@@ -18,7 +18,10 @@ first one that fails stops it (fail closed):
 3. No protected path: tools/check-protected-paths (next to this
    file) exits 0 on the PR's files, old names of renames included.
    A missing checker means "not merged" (step 2, #285).
-4. Self-review: tools/review-worker-pr N says no-blocking-findings
+4. Self-review, only with REVIEW_GATE=block (#948, decision 0091:
+   by default a green, unprotected worker PR merges without waiting
+   for the model review; its findings become a follow-up card).
+   tools/review-worker-pr N says no-blocking-findings
    for this head commit. With --saved-review, a saved
    needs-main-review also passes when the manager ran
    tools/approve-pr N for this head (#606): REVIEW_DIR/pr-N-HEAD12.ok,
@@ -278,12 +281,17 @@ def main(a):
         gate_paths(n, repo)
         print("gate protected-paths: ok")
         if mgr:
-            pass  # the .ok file was checked first
-        elif saved:
-            gate_saved_review(n, head, tag)
+            print("gate self-review: ok")  # the .ok was checked first
+        elif os.environ.get("REVIEW_GATE", "advisory") != "block":
+            # #948 (decision 0091): green CI + no protected path is
+            # enough; the review's findings become a follow-up card.
+            print("gate self-review: advisory (#948), not waited on")
         else:
-            gate_review(n, repo, head)
-        print("gate self-review: ok")
+            if saved:
+                gate_saved_review(n, head, tag)
+            else:
+                gate_review(n, repo, head)
+            print("gate self-review: ok")
         if dry:
             print(f"dry run: PR {n} would be merged (head {head[:7]})")
             return 0
