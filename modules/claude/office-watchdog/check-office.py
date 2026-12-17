@@ -62,10 +62,13 @@ Env (tests): STATE_DIR, WATCHDOG_NOW (epoch), CLAUDE_LOCK,
   CLAUDE_STATUS_NAME (default claude), WAKE_GRACE_MIN (5).
 Remote workers (#471, only when ROUTE_REMOTE=1): the roster comes
 from tools/route-cards-to-workers (roster(), not copied); each
-host is asked once per run for worker-ctl's "status" verb over
-ssh (the router's ROUTE_SSH / ROUTE_CTL_USER, BatchMode). A
-running route row whose remote status is not the same running
-pid gives the local CRASHED line. A host that does not answer
+host is asked once per run for worker-ctl's "status" verb through
+the router's ssh() (ROUTE_SSH / ROUTE_CTL_USER, BatchMode;
+HostDown = down, #1116). A running route row whose remote status
+is not the same running pid gives the local CRASHED line; a live
+one gets HUNG (no step for ALARM_HUNG_MIN, 15) and LONG (over
+ALARM_LONG_MIN, 70), the worker-alarm thresholds, from the
+status file's "time" and the route's start (keys without minutes). A host that does not answer
 gives remote:HOST:down, and one "alarm" event per host per hour.
 Never a start, stop or wake. Env: ROUTE_DB (default
 STATE_DIR/routes.db), ROUTE_ROSTER, ROUTE_SSH, ROUTE_CTL_USER,
@@ -253,38 +256,44 @@ def tool_module(name):
 
 
 def host_status(rt, host):
-    """{worker: {card: route}} from worker-ctl status on host, or None
-    when the host did not answer well (ssh failed, timed out, bad JSON)."""
-    argv = (shlex.split(env("ROUTE_SSH", rt.SSH_DEFAULT))
-            + [f"{env('ROUTE_CTL_USER', 'ctl')}@{host}", "status"])
+    """{worker: {"routes": {card: row}, "step": epoch}} from worker-ctl
+    status on host, or None when the host did not answer well (ssh
+    failed, timed out, bad JSON). Asked through the router's ssh()
+    (#470, #1116), so the ssh options and HostDown are the router's.
+    step = the time in the worker's last status file (0 if none)."""
     try:
-        r = subprocess.run(argv, capture_output=True, text=True,
-                           timeout=int(env("ROUTE_SSH_TIMEOUT", "30")))
+        r = rt.ssh(host, "status", tmo=int(env("ROUTE_SSH_TIMEOUT", "30")))
         if r.returncode != 0:
             return None
         out = {}
         for ln in r.stdout.splitlines():
             j = json.loads(ln)
-            out[j["user"]] = {x["card"]: x for x in j["routes"]}
+            step = 0
+            try:
+                step = int(json.loads(j.get("status") or "{}").get("time", 0))
+            except (ValueError, TypeError, AttributeError):
+                pass
+            out[j["user"]] = {"routes": {x["card"]: x for x in j["routes"]},
+                              "step": step}
         return out
-    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+    except (rt.HostDown, OSError, ValueError, KeyError, TypeError):
         return None
 
 
 def running_rows():
-    """(card, worker, pid, st) of every running route row."""
+    """(card, worker, pid, st, started) of every running route row."""
     p = env("ROUTE_DB", os.path.join(state_dir(), "routes.db"))
     if not os.path.exists(p):
         return []
     try:
         c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
-        return c.execute("SELECT card, worker, pid, st FROM routes"
+        return c.execute("SELECT card, worker, pid, st, started FROM routes"
                          " WHERE state='running'").fetchall()
     except sqlite3.Error:
         return []
 
 
-def remote_checks():
+def remote_checks(now):
     """(problems, down hosts). Nothing unless ROUTE_REMOTE=1 and a roster."""
     if env("ROUTE_REMOTE", "") != "1":
         return {}, []
@@ -304,15 +313,27 @@ def remote_checks():
             down.append(h)
             p[f"remote:{h}:down"] = f"host {h} did not answer worker-ctl status"
             continue
-        for card, w, pid, stt in rows:
+        for card, w, pid, stt, started in rows:
             if host.get(w) != h:
                 continue
-            r = (st.get(w) or {}).get(card) or {}
+            ws = st.get(w) or {}
+            r = (ws.get("routes") or {}).get(card) or {}
             if not (pid and r.get("state") == "running"
                     and r.get("pid") == pid and r.get("start") == stt):
                 # same line (and so same key) as a local worker-alarm CRASHED
                 p[f"worker:{w} CRASHED: #{card} process gone, router did not clean up"] = (
                     f"{w} CRASHED: #{card} process gone, router did not clean up")
+                continue
+            # same thresholds as worker-alarm (ALARM_LONG_MIN, ALARM_HUNG_MIN);
+            # the key has no minutes, so the streak survives
+            started = int(started or now)
+            run_s = now - started
+            if run_s > mins_env("ALARM_LONG_MIN", 70):
+                p[f"worker:{w} LONG: #{card}"] = f"{w} LONG: #{card} running {run_s // 60} min"
+            quiet = now - max(int(ws.get("step") or 0), started)
+            if quiet >= mins_env("ALARM_HUNG_MIN", 15):
+                p[f"worker:{w} HUNG: #{card}"] = (
+                    f"{w} HUNG: #{card} no new step for {quiet // 60} min")
     return p, down
 
 
@@ -466,7 +487,7 @@ def run(now):
     if os.path.exists(os.path.join(sd, "STOP-ALL")):
         problems, down = stop_checks(), []
     else:
-        rp, down = remote_checks()
+        rp, down = remote_checks(now)
         problems = {**manager_checks(now), **worker_checks(), **rp, **relay_checks(now)}
     sp = os.path.join(sd, "watchdog-state.json")
     st0 = load(sp)
