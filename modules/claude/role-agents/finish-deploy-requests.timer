@@ -1,0 +1,11 @@
+# Every 15 minutes: finish the newest apply run not handled yet (#1169).
+[Unit]
+Description=Role agents: finish deploy requests every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target
