@@ -2584,7 +2584,10 @@ def calendar_grids(browser):
             # FAILED chip on the row, tap opens, the state is remembered
             top = page.evaluate("document.querySelector('table.grid').getBoundingClientRect().top")
             if top > 400:
-                fail(f"#1009 {tag}: grid top {top:.0f} > 400")
+                parts = page.evaluate("""() => ['body>h1', 'body>a', 'body>p', 'nav.sv', '#sjfold', 'table.grid'].map(q => {
+                    const r = document.querySelector(q).getBoundingClientRect();
+                    return q + ' top ' + Math.round(r.top) + ' h ' + Math.round(r.height)})""")
+                fail(f"#1009 {tag}: grid top {top:.0f} > 400 ({'; '.join(parts)})")
             if page.evaluate("document.getElementById('sjfold').open"):
                 fail(f"#1009 {tag}: list not folded by default")
             chip = page.locator("#sjfold summary .jfbad")
