@@ -1,4 +1,4 @@
-# 927: a new router state needs every reader taught
+# Lesson: a new router state needs every reader taught
 
 **Lesson:** when the router gains a worker state, grep each reader of the
 heartbeat (alarm, app idle reasons, wake text) and add the word to each,
