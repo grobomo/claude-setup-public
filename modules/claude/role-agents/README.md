@@ -14,7 +14,9 @@ sh install-role-agents.sh
 ```
 
 1. `--dry-run` prints what it would do and changes nothing.
-2. The install copies the 8 units (watch-ci-failures, role-agent-ci, role-agent-planner and finish-deploy-requests, each .service + .timer) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on the 4 timers. `finish-deploy-requests.timer` runs `tools/finish-deploy-requests --latest` every 15 min (#1169); its paths are rewritten to the checkout root.
+2. The install copies the 8 units (watch-ci-failures, role-agent-ci, role-agent-planner and finish-deploy-requests, each .service + .timer) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on the 4 timers.
+   `finish-deploy-requests.timer` runs `tools/finish-deploy-requests --latest`
+   every 15 min (#1169); its paths are rewritten to the checkout root.
 3. Run twice: the second run changes no file and does not reload.
 4. It refuses while `STATE_DIR/STOP-ALL` exists.
 
