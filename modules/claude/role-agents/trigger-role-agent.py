@@ -169,7 +169,7 @@ def main(argv):
         log(f"pace {mode}; skipping")
         return 0
     write_atomic(stamp, f"{t:.0f}\n")   # cooldown counts failed runs too
-    ids = {e.get("run_id") for _, e in new}
+    ids = {e["run_id"] for _, e in new if e.get("run_id") is not None}
     log(f"{len(new)} new entr{'y' if len(new) == 1 else 'ies'}; running")
     try:
         ok = run_chain(name, "".join(raw + "\n" for raw, _ in new), d)
