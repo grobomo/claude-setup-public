@@ -277,5 +277,16 @@ chk "unrelated change: no worker re-synced" '[ $RC = 0 ] && ! grep -q "^SWA" $W/
 mk; wk; printf '#!/bin/bash\necho "local slow local"\n' >"$W/wl"; echo 3 >"$W/dev/src/rec.py"; push hang
 SYNC_TIMEOUT=1 run
 chk "hung sync: deploy finishes, timeout logged" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && grep -q "WARN worker sync: slow@local timed out after 1s" $W/state/deploy-main.log'
+# a merge touching modules/comms-app/ runs the UX walk check (#961)
+printf '#!/bin/bash\necho "UXW $*" >>"$W/log"\n' >"$T/uxw"; chmod +x "$T/uxw"
+export UX_WALK_CMD=$T/uxw
+mk; mkdir -p "$W/dev/modules/comms-app"; echo 1 >"$W/dev/modules/comms-app/x.js"; push ui; run
+chk "comms-app changed: ux-walk --deploy-check runs" '[ $RC = 0 ] && grep -q "^UXW --deploy-check$" $W/log'
+mk; echo 2 >"$W/dev/a.sh"; push notui; run
+chk "other change: ux-walk check not run" '[ $RC = 0 ] && ! grep -q "^UXW" $W/log'
+printf '#!/bin/bash\nexit 1\n' >"$T/uxw"
+mk; mkdir -p "$W/dev/modules/comms-app"; echo 1 >"$W/dev/modules/comms-app/x.js"; push ui2; run
+chk "failing ux-walk check: warns, deploy stays" '[ $RC = 0 ] && grep -q "WARN ux-walk" $W/state/deploy-main.log && [ "$(head_of)" = "$(G rev-parse HEAD)" ]'
+unset UX_WALK_CMD
 unset SWA_CMD WORKERS_CMD
 echo "passed $P, failed $F"; [ $F = 0 ]

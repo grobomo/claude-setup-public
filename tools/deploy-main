@@ -22,6 +22,8 @@
 #  3b the diff base is the last commit this tool deployed (state file
 #    deploy-last-commit.txt), so a manual `git pull` (HEAD == new)
 #    still gets its checks and restarts, minus the merge (#466)
+#  7c #961: a merge that touched modules/comms-app/ runs
+#    file-ux-walk-card --deploy-check (UX walk card at >= 300 lines)
 #  8 any failure: git reset --hard to the old commit, put the old
 #    units back, restart those services again, alarm
 # Alarm = a line in ALARM_FILE (read by the manager's tools) plus
@@ -309,6 +311,12 @@ sync_workers() {
   done
 }
 sync_workers || true
+# ---- 7c big UI change: maybe file the UX walk card (#961). A failure
+# only warns; it never rolls back.
+UXW=${UX_WALK_CMD:-$LIVE/tools/file-ux-walk-card}
+if [ -x "$UXW" ] && echo "$files" | grep -q '^modules/comms-app/'; then
+  "$UXW" --deploy-check >>"$LOG" 2>&1 || log "WARN ux-walk check failed"
+fi
 echo "$new" >"$LAST"
 log "deployed $last -> $new"
 echo "deploy-main: $last -> $new"

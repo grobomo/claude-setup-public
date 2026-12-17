@@ -1,0 +1,9 @@
+# File the weekly "UX walk due" manager card (#961). Triggered by
+# ux-walk.timer. Installed by install-continuous-work.sh.
+[Unit]
+Description=File the weekly UX walk card
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/bash %h/claude-setup/tools/file-ux-walk-card --weekly
