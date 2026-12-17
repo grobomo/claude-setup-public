@@ -17,7 +17,7 @@
 # AS (man sudoers, Default_Type). The bulk lines are runs as a
 # worker ("claude : ... USER=claude2"); runs as root keep going to
 # syslog and the journal. Reason: the gsu audit
-# (modules/claude/sudo-window/claude-sudo-window.sh, journalctl
+# (modules/claude/gsu-run/claude-sudo-window.sh, journalctl
 # SYSLOG_IDENTIFIER=sudo, lines of the window account) reads the
 # journal, so the window account ("claude", or USER= in
 # /etc/claude-sudo-window.conf) must NEVER be listed with ":" and no

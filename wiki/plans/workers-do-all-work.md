@@ -26,7 +26,7 @@ So each worker works the way the manager worked last week: it takes a card, plan
 
 A worker that can self-merge and auto-deploy could change its own guards. So these paths are protected. A PR that touches them is never self-merged: it needs the manager's OK (decision 0068; CODEOWNERS plus branch protection), and its PR body says so in its first line.
 
-- modules/claude/sudo-window/** (gsu itself), any sudoers or install path that root runs
+- modules/claude/gsu-run/** (gsu itself), any sudoers or install path that root runs
 - tools/worker_card.py, tools/review-worker-pr, tools/route-*, tools/grade-worker-pr
 - modules/claude/continuous-work/block-sudo-probes.py and the stop rules
 - .github/** (CI and branch rules), CODEOWNERS, this list

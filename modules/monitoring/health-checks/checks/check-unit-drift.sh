@@ -23,7 +23,7 @@ udir=${HOME:?}/.config/systemd/user
 # (the dir above modules/) on purpose; undo that before comparing.
 root=$(cd "$mods/.." && pwd)
 rootre=$(printf %s "$root" | sed 's/[][\.*^$|]/\\&/g')
-inst=${DRIFT_INSTALLERS:-$mods/claude/sudo-window}
+inst=${DRIFT_INSTALLERS:-$mods/claude/gsu-run}
 # Same as Environment=PATH in run-health-checks.service (%h=$HOME).
 rpath=${DRIFT_RENDER_PATH:-$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin}
 bad=0 n=0

@@ -64,7 +64,7 @@ CARDED=$STATE_DIR/deploy-carded-sets.txt
 LOCKSKIPS=$STATE_DIR/deploy-lock-skips.txt
 STALE_LOCK_AGE=${STALE_LOCK_AGE:-600}
 # Paths that root installs or runs: never applied by this tool.
-ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|modules/network/|modules/claude/claude-user/|modules/vps-builder/|.*sudoers)'
+ROOT_RE='^(modules/claude/gsu-run/|modules/hardening/|modules/system/|modules/network/|modules/claude/claude-user/|modules/vps-builder/|.*sudoers)'
 # #499: never a gsu card for files root does not install here:
 #  - any tests/ dir: run by CI or by hand, never installed.
 #  - any .md file (#728): docs; no root installer copies one.
@@ -78,7 +78,7 @@ ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|module
 #    root; its user unit runs post-sudo-audits and retire-ran-sudo-
 #    plans from this checkout). gsu-path (#1094): those readers
 #    call it beside them, in this checkout. The rest is root's.
-NOROOT_RE='(^|/)tests/|\.md$|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/sudo-window/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py|install-sudo-audit-github-record\.sh|post-sudo-audits-to-github\.sh|retire-ran-sudo-plans\.sh|gsu-path)$'
+NOROOT_RE='(^|/)tests/|\.md$|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/gsu-run/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py|install-sudo-audit-github-record\.sh|post-sudo-audits-to-github\.sh|retire-ran-sudo-plans\.sh|gsu-path)$'
 mkdir -p "$STATE_DIR" || exit 1
 log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
 alarm() {

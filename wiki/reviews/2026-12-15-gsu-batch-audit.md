@@ -2,7 +2,7 @@
 
 Date: 2026-12-15 (written 2026-12-14). Reviewer: claude2. Read-only; no sudo used. Follow-up to the [2026-12-09 gsu audit](2026-12-09-gsu-security-audit.md), which predates the batch runner.
 
-Scope: `tools/approval-queue` (commit 933c535, #454), `wiki/queue/allowlist.txt`, and the parts of `modules/claude/sudo-window/claude-sudo-window.sh` (repo v13) that a batch plan goes through: `grant`, `run_steps`, `run_one`, `audit`. Installed copy on this server: v12 (`head -2 /usr/local/sbin/claude-sudo-window`, 2026-12-14); line numbers below are repo v13.
+Scope: `tools/approval-queue` (commit 933c535, #454), `wiki/queue/allowlist.txt`, and the parts of `modules/claude/gsu-run/claude-sudo-window.sh` (repo v13) that a batch plan goes through: `grant`, `run_steps`, `run_one`, `audit`. Installed copy on this server: v12 (`head -2 /usr/local/sbin/claude-sudo-window`, 2026-12-14); line numbers below are repo v13.
 
 Threat model (same as before): Claude's user, or anything running as it, tries to make root run more than the plan the user said "yes" to, or to hide what root did.
 
