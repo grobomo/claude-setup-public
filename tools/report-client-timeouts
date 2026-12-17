@@ -1,0 +1,70 @@
+#!/usr/bin/python3 -I
+"""report-client-timeouts: fetches the phone app gave up on, by hour (#959, part of #947).
+
+Usage: tools/report-client-timeouts [--hours N]
+
+Read-only. Lists the "fetch-fail" lines of client-errors.jsonl (and .1)
+of the last N hours (24), by the hour the fetch STARTED (UTC). The page
+keeps each failure and sends it when a ping works again. Columns:
+all = every one; nop = no api/active ping got through while it waited
+(the request most likely never reached the server); ok = pings
+worked, so the server was slow; off = the phone said navigator.onLine
+false; max = the longest wait in s.
+Env: STATE_DIR (client-errors.jsonl), NOW (epoch, tests).
+Exit 0, 2 usage.
+"""
+import json, os, sys, time
+
+STATE = os.environ.get("STATE_DIR") or os.path.expanduser("~/.local/state/claude-setup")
+
+
+def rows(paths, since):
+    for p in paths:
+        try:
+            lines = open(p, encoding="utf-8").read().splitlines()
+        except OSError:
+            continue
+        for ln in lines:
+            try:
+                r = json.loads(ln)
+            except ValueError:
+                continue
+            if r.get("kind") == "fetch-fail" and r.get("start", 0) / 1000 >= since:
+                yield r
+
+
+def table(recs):
+    by = {}
+    for r in recs:
+        h = time.strftime("%m-%d %H:00", time.gmtime(r["start"] / 1000))
+        b = by.setdefault(h, [0, 0, 0, 0, 0])
+        b[0] += 1
+        b[1] += 0 if r.get("ping") else 1
+        b[2] += 1 if r.get("ping") else 0
+        b[3] += 0 if r.get("online") else 1
+        b[4] = max(b[4], r.get("ms", 0) // 1000)
+    out = ["hour (UTC)    all  nop   ok  off  max", "-" * 37]
+    for h in sorted(by):
+        out.append("%-11s %5d %4d %4d %4d %4d" % ((h,) + tuple(by[h])))
+    if not by:
+        out.append("(none)")
+    out.append("nop = no ping got through (never arrived)")
+    out.append("ok = pings fine (server slow); off = offline")
+    return "\n".join(out)
+
+
+def main(argv):
+    hours = 24
+    if argv[1:2] == ["--hours"] and len(argv) == 3 and argv[2].isdigit():
+        hours = int(argv[2])
+    elif len(argv) > 1:
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        return 2
+    now = float(os.environ.get("NOW") or time.time())
+    f = os.path.join(STATE, "client-errors.jsonl")
+    print(table(rows([f + ".1", f], now - hours * 3600)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
