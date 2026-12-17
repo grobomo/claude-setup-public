@@ -30,6 +30,7 @@ How the setup works today, in five points:
   Never edit an old decision to change it; write a new one that supersedes it.
 - `plans/` -- Plans for scripts and features, written before building them. Rules: [plans/README.md](plans/README.md)
 - `howto/` -- Short, task-focused guides.
+- `legal/` -- Customer-facing terms and consent drafts (not legal advice; need a lawyer).
 - `rca/` -- Root cause analysis per bug fix (tools/ship, which checked it, is retired: 0056).
 - `lessons.md` -- Training manual: reusable patterns and gotchas.
 - `lessons/` -- New lessons, one file each (no shared append point).
@@ -44,6 +45,7 @@ How the setup works today, in five points:
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [UX walk of the todo app at phone width, 2026-12-17 (#950)](ux-walks/2026-12-17-todo-app.md)
+- [Consent page for assisted console setup, draft (#1204)](legal/assisted-setup-consent.md)
 - [Alarm runbook: owner and first action per alarm (#1172)](howto/alarm-runbook.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [The manager duty ledger: count hand duties, weekly view (#1134)](howto/manager-duty-ledger.md)
