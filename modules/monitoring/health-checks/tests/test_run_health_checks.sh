@@ -192,13 +192,13 @@ open(t + "/ps", "w").write("#!/bin/sh\ncat <<'X'\n"
 os.chmod(t + "/ps", 0o755)
 csv = t + "/load.csv"
 open(t + "/load", "w").write("1.5 2.5 3.5 1/100 1\n")
-sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=csv)
-sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=csv)
+sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=csv, PSI_CPU=t + "/nope")
+sh("check-cpu-load.sh", "2", LOADAVG=t + "/load", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=csv, PSI_CPU=t + "/nope")
 rows = open(csv).read().splitlines()
 import re
-check("13c CSV: header once, row = time,l1,l5,l15,cpus,claude,tests",
-      len(rows) == 3 and rows[0] == "time,load1,load5,load15,cpus,claude,tests"
-      and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ,1\.5,2\.5,3\.5,2,2,1", rows[1]), str(rows))
+check("13c CSV: header once, row = time,l1,l5,l15,cpus,claude,tests,psi (#735: empty, no file)",
+      len(rows) == 3 and rows[0] == "time,load1,load5,load15,cpus,claude,tests,psi_some300"
+      and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ,1\.5,2\.5,3\.5,2,2,1,", rows[1]), str(rows))
 rc, out = sh("check-cpu-load.sh", "2", LOADAVG=t + "/nope", NPROC="2", PS_CMD=t + "/ps", LOAD_CSV=csv)
 check("13d unreadable loadavg: no new row", len(open(csv).read().splitlines()) == 3, out)
 open(t + "/ro", "w").close(); os.chmod(t + "/ro", 0o444)
