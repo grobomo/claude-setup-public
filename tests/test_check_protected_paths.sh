@@ -37,7 +37,7 @@ for f in modules/claude/gsu-run/claude-sudo-window.sh \
 done
 
 # ---- not protected ----
-for f in README.md tools/board tools/ship wiki/lessons.md \
+for f in README.md tools/ship wiki/lessons.md \
   modules/claude/continuous-work/claude-wake.timer \
   modules/claude/claude-user/README.md tools/route \
   wiki/plans/other.md xtools/worker_card.py \
