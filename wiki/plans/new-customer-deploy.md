@@ -42,6 +42,14 @@ Phase 2.1 -- consent page, `wiki/legal/assisted-setup-consent.md` (same draft-no
 
 Phase 2.2 -- access design (decision record first, security boundary: needs the user's yes):
 - Least privilege: the customer makes a separate provider sub-user or API token limited to this one server, no billing. Prefer a scoped API token over a web login where the provider has one. If the provider has no such role, the plan says so and falls back to Track 1 for that step.
+- Any provider (user, #1199): the steps are generic. The runner reads a per-provider profile (console URL patterns for "this server's pages", deny-list labels, where the server ID and IP show), kept in the provider appendix. A provider without a profile gets a read-only survey only, until one is written and tested on the fake console.
+- If the customer can only give full account access (root of the provider account, which the user will do for this practice run): allowed, with these extra locks on top of the rest of this phase:
+  - Target lock: before the session the customer names the server (provider server ID + public IP + hostname). Every page and every action re-checks all three on screen; any mismatch stops the session.
+  - URL lock: account, billing, API-key, SSH-key, user/team and any other server's pages are off the allowlist; opening one stops the session (not just a warning).
+  - Deny list is wider: delete, rebuild, reinstall, resize, power off, reset password, root console, snapshots/backups restore, firewall or network changes, new API keys or users.
+  - The first session is the read-only survey only; the customer confirms on the issue that it surveyed the right server before any change session is allowed.
+  - Each change: one plain line naming the server ID, waits for the customer's tap.
+  - The runner is first tested on the fake console with two decoy servers (#1205): it must refuse to touch the decoys.
 - MFA: Claude never holds a TOTP seed or recovery code. The customer logs in and approves the sign-in themselves (or uses the scoped token). Check the provider's terms on automated logins before the first run.
 - Blocked actions: even on allowed pages, a sub-user can rebuild, reinstall, delete, reset or show the root password, or open a root console. Those buttons are on a deny list (by element/label); clicking one stops the session. Only listed actions run.
 - Customer credential path: a real customer cannot run gsu. Design a one-time encrypted drop (customer encrypts to our public key, file read only by the runner user). For this practice run the user uses gsu.
@@ -57,7 +65,7 @@ Phase 2.3 -- audit trail:
 - Secret test: run with a fake password and token, then search every saved file (log, screenshots via OCR, any trace) for them: zero hits.
 - The customer gets the log and screenshots at the end; retention 30 days, then deleted (in the consent page).
 
-Phase 2.4 -- run on VPS B with the user as the customer. Done when: survey + key install + vps-builder run finish, the credential is deleted, the audit log matches the actions, and the user confirms on the issue.
+Phase 2.4 -- run on VPS B with the user as the customer (VPS A stays for Track 1, decided on #1199). Done when: survey + key install + vps-builder run finish, the credential is deleted, the audit log matches the actions, and the user confirms on the issue.
 
 Phase 2.3 tests (fake console page in a container): stop button ends the session within 5 s; an off-list page and a deny-listed button each stop it; the credential is gone after the time box; the secret test passes; the log host copy matches the local log.
 
