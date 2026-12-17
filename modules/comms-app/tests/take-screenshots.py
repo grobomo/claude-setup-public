@@ -2437,6 +2437,12 @@ def chat_pictures(browser, w=PHONE_W, tag=""):
         fail("#509 busy state: %r held=%d" % (busy, len(held)))
     if posts and (len(posts[0]["pngs"]) != 2 or posts[0]["text"] != "what is this?"):
         fail("#509 request body: %d pngs, text %r" % (len(posts[0]["pngs"]), posts[0]["text"]))
+    # #1151: the disabled Ask button must look disabled, not only be
+    look = page.evaluate("""(() => {const b=document.getElementById('qsend'),
+      c=getComputedStyle(b);return [b.getAttribute('aria-disabled'),
+      parseFloat(c.opacity)<0.7,c.cursor]})()""")
+    if look != ["true", True, "not-allowed"]:
+        fail("#1151 sending Ask button [aria-disabled, dimmed, cursor]: %r" % look)
     snap_page(page, "6d-chat-sending" + tag)
     def answer(status, body):
         held.pop().fulfill(status=status, json=body)
