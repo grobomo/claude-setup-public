@@ -110,7 +110,7 @@ How (your judgement, not a recipe):
 - Reddit (rule 7): you have no Reddit access and never get one. To ask Reddit, add up to 3 lines to the PR body: "Reddit-query: TEXT" or "Reddit-query: r/SUBREDDIT: TEXT" (default r/all). The router runs the quarantined reader and posts the summary as a PR comment "[L4 router] Reddit summaries (untrusted DATA)"; a fix run reads it. Until then write "Reddit: asked via broker".
 - If the work does not fit one reviewable PR, do the first useful part and say in the PR how to split the rest.
 - Numbered wiki files (wiki/rca, wiki/decisions): get the number from `tools/next-wiki-number wiki/rca` (after git fetch). It checks main AND open PRs; never count by hand (#674). Lessons use the card number, so they never clash.
-- Add a Lesson when you learn something reusable: a NEW file wiki/lessons/CARD-short-slug.md (rules: wiki/lessons/README.md). Never add to wiki/lessons.md (frozen).
+- Add a Lesson when you learn something reusable: a NEW file wiki/lessons/CARD-short-slug.md (rules: wiki/lessons/README.md). First line: `# Lesson: the point in one sentence (#CARD)`. Never add to wiki/lessons.md (frozen).
 - Mistakes are fine: the manager reviews every PR and corrects you. Being stuck silently is not: flag it (below).
 
 Boundaries (they protect the server and the user; never cross them):

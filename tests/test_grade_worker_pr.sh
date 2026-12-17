@@ -101,6 +101,14 @@ out=$(python3 "$M" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "
 M2="$T/mut2"; sed 's/^        ("counts", not cp, cp),$/        ("counts", True, cp),/' "$G" > "$M2"
 cdiff; bodystat; echo "2 passed" >> "$T/body"
 out=$(python3 "$M2" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "$out" | grep -q 'counts FAIL' && no "counts mutant survived" || ok "mutant: counts disabled -> caught"
+# #934: a new lesson file must start with "# Lesson: "
+ldiff() { good; printf 'diff --git a/wiki/lessons/9-x.md b/wiki/lessons/9-x.md\nnew file mode 100644\n--- /dev/null\n+++ b/wiki/lessons/9-x.md\n@@ -0,0 +1,2 @@\n+%s\n+Text.\n' "$1" >> "$T/diff"; printf 'wiki/lessons/9-x.md\ntests/t.sh\n' > "$T/files"; }
+ldiff '# Lesson: it works (#9)'; run
+echo "$out" | grep -q 'lesson ok' && ok "new lesson '# Lesson:' title -> lesson ok" || no "title ok ($out)"
+ldiff '# 930: it works'; run
+echo "$out" | grep -q 'lesson FAIL' && echo "$out" | grep -q '# Lesson:' && ok "new lesson '# 930:' title -> lesson FAIL" || no "title bad ($out)"
+M6="$T/mut6"; sed 's/ and not titles,/,/' "$G" > "$M6"; cmp -s "$G" "$M6" && no "title mutant not applied"
+out=$(python3 "$M6" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "$out" | grep -q 'lesson FAIL' && no "title mutant survived" || ok "mutant: title check dropped -> caught"
 # preflight (#923): real git repo, draft body refused without lesson/source
 R="$T/repo"; mkdir "$R"; (cd "$R" && git init -q -b main && git config user.email a@b && git config user.name n \
   && echo x > a && git add a && git commit -qm base && git branch origin/main 2>/dev/null; git checkout -qb w \

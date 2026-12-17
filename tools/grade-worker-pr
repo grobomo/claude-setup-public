@@ -149,6 +149,26 @@ def count_problem(diff, body):
     return ""
 
 
+def bad_lesson_titles(diff):
+    """#934: new wiki/lessons/*.md files whose first line is not '# Lesson: ...'."""
+    bad, cur, new, first = [], "", False, False
+    for ln in diff.splitlines():
+        if ln.startswith("diff "):
+            cur, new, first = "", False, False
+        elif ln.startswith("--- "):
+            new = ln.startswith("--- /dev/null")
+        elif ln.startswith("+++ "):
+            cur = ln[6:] if ln.startswith("+++ b/") else ""
+        elif ln.startswith("@@"):
+            first = new and cur.startswith("wiki/lessons/") and cur.endswith(".md") \
+                and cur != "wiki/lessons/README.md"
+        elif first and ln.startswith("+"):
+            first = False
+            if not ln.startswith("+# Lesson: "):
+                bad.append(f"{cur}: first line is '{ln[1:41]}'")
+    return bad
+
+
 def grade(diff, body, files):
     added, fence, wide, nonascii = 0, False, [], []
     removed, cur = 0, ""
@@ -177,6 +197,7 @@ def grade(diff, body, files):
         if md and fence and len(text) > 38:
             wide.append(f"{cur}: {len(text)} cols")
     sp, cp = stat_problem(body, files), count_problem(diff, body)
+    titles = bad_lesson_titles(diff)
     checks = [
         ("stat", not sp, sp),
         ("counts", not cp, cp),
@@ -185,10 +206,11 @@ def grade(diff, body, files):
          "PR body reports no mutation test"),
         ("ascii", not nonascii, f"{len(nonascii)} non-ASCII line(s): " + "; ".join(nonascii[:3])),
         ("width", not wide, f"{len(wide)} code line(s) over 38: " + "; ".join(wide[:3])),
-        ("lesson", any(f == "wiki/lessons.md" or f.startswith("wiki/decisions/")
+        ("lesson", (any(f == "wiki/lessons.md" or f.startswith("wiki/decisions/")
              or (f.startswith("wiki/lessons/") and f.endswith(".md") and f != "wiki/lessons/README.md")
-             for f in files) or bool(LESSON_WAIVER.search(body)),
-         "no lesson or decision record (or a 'Lesson: none because ...' line)"),
+             for f in files) or bool(LESSON_WAIVER.search(body))) and not titles,
+         ("fix the first line of a new lesson to '# Lesson: the point (#CARD)': " + "; ".join(titles[:3])
+          if titles else "no lesson or decision record (or a 'Lesson: none because ...' line)")),
         ("source", bool(re.search(r"https?://|\bman \w|command output", body + diff, re.I))
          or bool(BARE_CARD_REF.search(body + diff))
          or bool(SOURCE_WAIVER.search(body)),
