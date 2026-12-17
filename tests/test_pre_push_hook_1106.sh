@@ -58,6 +58,27 @@ out=$(echo "refs/heads/b $Z refs/heads/b $old" | .githooks/pre-push 2>&1)
 t "branch delete passes" '[ $? = 0 ]'
 reset
 
+# #1194: force push after a rebase tests only the branch's own files
+printf '#!/bin/bash\necho "$@" >%s/seen\n' "$T" >"$T/stub"; chmod +x "$T/stub"
+export PRE_PUSH_RUNNER=$T/stub
+echo 1 >b.txt; git add -A; git commit -qm own
+old=$(git rev-parse HEAD)
+git reset -q --hard origin/main
+echo m >main-only.txt; git add -A; git commit -qm main2
+git update-ref refs/remotes/origin/main HEAD
+git cherry-pick "$old" >/dev/null
+rm -f "$T/seen"; push "$old"
+t "rebase force push: only own files" '[ "$(cat $T/seen)" = b.txt ]'
+reset
+echo 2 >c.txt; git add -A; git commit -qm new
+rm -f "$T/seen"; push
+t "new branch: files since origin/main" '[ "$(cat $T/seen)" = c.txt ]'
+old=$(git rev-parse HEAD); echo 3 >d.txt; git add -A; git commit -qm ff
+rm -f "$T/seen"; push "$old"
+t "fast-forward: only the new commit" '[ "$(cat $T/seen)" = d.txt ]'
+unset PRE_PUSH_RUNNER
+reset
+
 t "enable: sets core.hooksPath" 'tools/enable-pre-push-hook "$R" >/dev/null && [ "$(git config --local core.hooksPath)" = .githooks ]'
 t "enable: second run silent no-op" '[ -z "$(tools/enable-pre-push-hook "$R")" ]'
 t "enable: no .githooks fails" '! tools/enable-pre-push-hook "$T" 2>/dev/null'
