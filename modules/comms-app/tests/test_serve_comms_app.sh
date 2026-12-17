@@ -768,7 +768,7 @@ print(m.reset_day('0', ['1765756800']))" "$S" 2>&1)
 check "US7 reset day is Chicago, not server zone (#447)" '[ "$out" = " -> Sun" ]'
 rm -f "$UC"
 check "US3 usage: no file -> empty text (#114)" '[ "$(curl -s $U/api/usage)" = "{\"text\": \"\"}" ]'
-check "US4 usage line sits above the search bar, filled on load (#114)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<a id=\"usage\" href=\"stats\"></a><div id=\"vstat\"></div><div id=\"stopslot\"></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
+check "US4 usage row sits above the search bar, filled on load (#114, #956)" 'P=$(curl -s $U/); J=$(curl -s $U/app.js); [[ "$P" == *"<button id=\"usage\" type=\"button\" aria-expanded=\"false\" aria-controls=\"sdet\"></button><div id=\"sdet\"><a id=\"ustats\" href=\"stats\">Usage stats</a><div id=\"vstat\"></div><div id=\"stopslot\"></div></div><div id=\"sbar\">"* && "$J" == *"function load(fresh){usage();"* ]]'
 # #323: cpu / ram / disk on the home page
 check "SY1 first call: no cpu yet (no delta), ram 25%, disk % (#323)" '[[ "$(curl -s $U/api/sysstats)" =~ ^\{\"text\":\ \"ram\ 25%\ /\ disk\ [0-9]+%\"\}$ ]]'
 printf 'cpu 125 0 125 850 100 0 0 0\n' > "$T/proc/stat"
@@ -833,7 +833,7 @@ curl -s -D "$T/sh" $U/stats > "$T/stats"
 check "AC12 stats page: html, svg chart, 14 day rows (#139)" 'grep -q "<svg id=\"schart\"" "$T/stats" && [ "$(grep -o "<tr><td>" "$T/stats" | wc -l)" = 14 ]'
 check "AC13 stats today first: 4 min, app 0, gsu 4, 2 runs, 2 acts" 'grep -q "<table id=\"stab\"><tr><th>day</th>.*</tr><tr><td>$td</td><td>4</td><td>0</td><td>4</td><td>2</td><td>2</td></tr><tr><td>$yd</td><td>3</td><td>3</td><td>0</td><td>0</td><td>1</td></tr>" "$T/stats"'
 check "AC14 stats: strict CSP header, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sh" && ! grep -qi "<script>\|style=" "$T/stats"'
-check "AC15 usage line links to /stats" 'curl -s $U/ | grep -q "<a id=\"usage\" href=\"stats\"></a>"'
+check "AC15 usage stats link (in the folded status details) goes to /stats (#956)" 'curl -s $U/ | grep -q "<a id=\"ustats\" href=\"stats\">Usage stats</a>"'
 # #193 step 2: /schedule, every timer grouped, failed first
 SC0=$(wc -l < "$T/sched_calls" 2>/dev/null || echo 0)  # #881: earlier checks (PC8) may have run it already
 curl -s -D "$T/sch" "$U/schedule?v=list" > "$T/sched"; curl -s $U/schedule > "$T/sched_cal"
@@ -1235,7 +1235,7 @@ out=$(curl -s $U/chat.js); P=$(curl -s "$U/chat?token=$TOK" 2>/dev/null)
 check "RC4 chat: #N links to the repo, reply button quotes (#80)" '[[ "$out" == *"function links(s)"* && "$out" == *"d.appendChild(links(t))"* && "$out" == *"function quote(t)"* && "$out" != *"innerHTML"* ]]'
 out=$(curl -s $U/api/approvals)
 check "AP1 waiting runs listed; bad name, unreadable repo, non-GitHub URL left out (#68)" '[ "$out" = "[{\"name\": \"deploy-fleet\", \"url\": \"https://github.com/o/d/actions/runs/9\"}]" ]'
-check "AP2 list shows a button per waiting run, opens GitHub (#68)" 'J=$(curl -s $U/app.js); [[ "$(curl -s $U/)" == *"<div id=\"approve\"></div><a id=\"usage\" href=\"stats\">"* && "$J" == *"function load(fresh){usage();approve();"* && "$J" == *"el(\"button\",\"yes\",\"Approve: \"+w.name)"* && "$J" == *"window.open(w.url,\"_blank\",\"noopener\")"* ]]'
+check "AP2 list shows a button per waiting run, opens GitHub (#68)" 'J=$(curl -s $U/app.js); [[ "$(curl -s $U/)" == *"<div id=\"approve\"></div><button id=\"usage\" type=\"button\""* && "$J" == *"function load(fresh){usage();approve();"* && "$J" == *"el(\"button\",\"yes\",\"Approve: \"+w.name)"* && "$J" == *"window.open(w.url,\"_blank\",\"noopener\")"* ]]'
 check "AB1 answer shows at once, buttons hidden before the post (#101)" 'J=$(curl -s $U/app.js); [[ "$J" == *"\$(\"ask\").textContent=\"\";e.P=pend(sh)"*"fetch(pic||fl.length?\"api/picture\":\"api/reply\""* && "$J" == *"function gone(){e.P.remove();"*"keep(n,text);"* && "$J" == *"function pend(t){var P=el(\"div\",\"c user pend\")"* && "$J" == *"else{gone();"* && "$J" == *".catch(function(){gone();"* ]]'
 out=$(curl -s -D- -o "$T/img" "$U/api/img/images/a-1.png" | grep -i "^content-type" | tr -d "\r")
 check "TH1 picture route returns bytes as image/png (#125)" '[ "$out" = "Content-Type: image/png" ] && [ "$(head -c 4 $T/img | tail -c 3)" = PNG ]'
@@ -1649,7 +1649,7 @@ J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
 check "SA8 UI: one line per host while paused, problems white on the red token (#470)" '[[ "$J" == *"if(on)(st.hosts||[]).forEach(function(h){sp.appendChild(el(\"span\",/: stopped [0-9]+\$/.test(h)?\"hl\":\"hl bad\",h))})"* && "$C" == *"#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent)"* ]]'
 rm -f "$T/st/STOP-ALL" "$T/st/stop-all.status"; out=$(curl -s $U/api/status)
 check "SA4 switch off: no PAUSED line, stop.on false" 'echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);assert not d[\"stop\"][\"on\"] and not any(\"PAUSED\" in l for l in d[\"lines\"])"'
-check "SA6 Stop all slot sits above the search bar, bar is filled into it, not into #cstat (#322)" 'curl -s $U/ | grep -q "<div id=\"stopslot\"></div><div id=\"sbar\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"var SS=\$(\"stopslot\");SS.textContent=\"\";var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);"* ]]'
+check "SA6 Stop all slot (in the status details) sits above the search bar, bar is filled into it, not into #cstat (#322)" 'curl -s $U/ | grep -q "<div id=\"stopslot\"></div></div><div id=\"sbar\">" && J=$(curl -s $U/app.js) && [[ "$J" == *"var SS=\$(\"stopslot\");SS.textContent=\"\";var ac=A&&alarmchip(A);if(T)stopbar(SS,d.stop,ac);"* ]]'
 J=$(curl -s $U/app.js); C=$(curl -s $U/app.css)
 check "SA5 UI: Stop asks first, tap does not fold, busy text at once, red from one var (7.5:1)" '[[ "$J" == *"if(!on&&!confirm(\"Stop every Claude now?\"))return;k.disabled=true;k.classList.add(\"busy\")"* && "$J" == *"k.onclick=function(e){e.stopPropagation()"* && "$J" == *"JSON.stringify([B,d.stop,P,A])"* && "$C" == *"background:var(--stop)"* ]] && [ "$(grep -o "#a32020" <<<"$C" | wc -l)" = 1 ]'
 

@@ -2194,19 +2194,20 @@ def status_row(browser):
       L=q('#list li:not(.grp)'),N=q('#nowl li'),F=N&&N.offsetParent?N:L;
       return [F.getBoundingClientRect().top,q('#sdet').offsetParent===null,
       q('#usage').getAttribute('aria-expanded'),q('#usage').textContent.length,
-      !!q('#usage .uc')]})()""")
+      !!q('#usage .uc'),q('#cstat').offsetParent===null,q('#schedsec').offsetParent===null]})()""")
     if m[0] > 300:
         fail("#956 first card top %.0f px, over 300: %r" % (m[0], m))
     if not m[1] or m[2] != "false":
         fail("#956 status details not folded by default: %r" % m)
+    if not (m[5] and m[6]):
+        fail("#956 status banner or Scheduled box not folded by default: %r" % m)
     if not m[4]:
         fail("#956 alarm chip missing on the status row: %r" % m)
     page.click("#usage")
     o = page.evaluate("[document.querySelector('#sdet').offsetParent!==null,document.querySelector('#usage').getAttribute('aria-expanded'),localStorage.getItem('sopen')]")
     if o != [True, "true", "1"]:
         fail("#956 tap does not open the status details: %r" % o)
-    page.click("#usage")
-    # finding 4: a jump to the banner leaves it below the sticky bars
+    # finding 4 (left open by the tap above): a jump to the banner leaves it below the sticky bars
     page.evaluate("document.querySelector('#cstat').scrollIntoView()")
     page.wait_for_timeout(400)
     c = page.evaluate("""[document.querySelector('#cstat').getBoundingClientRect().top,
@@ -2214,6 +2215,8 @@ def status_row(browser):
     if c[0] < c[1] - 1:
         fail("#956 sticky bars cover the status banner: %r" % c)
     page.evaluate("scrollTo(0,0)")
+    if not page.is_visible("#schedsec"):
+        fail("#956 Scheduled box not shown when the status row is open")
     # finding 13: search hides the status block, clearing brings it back
     page.fill("#sq", "zebra")
     v = page.evaluate("[document.querySelector('#cstat').offsetParent!==null,document.querySelector('#sdet').offsetParent!==null]")

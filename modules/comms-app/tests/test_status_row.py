@@ -24,13 +24,16 @@ check("#sdet holds the stats link, server rows and the stop slot",
       re.search(r'<div id="sdet"><a id="ustats" href="stats">[^<]*</a>'
                 r'<div id="vstat"></div><div id="stopslot"></div></div>', src)
       is not None)
-check("CSS folds #sdet unless body.sopen",
-      re.search(r"body\.list:not\(\.sopen\) #sdet\{display:none\}", src) is not None)
+check("CSS folds #sdet, #cstat and #schedsec unless body.sopen",
+      "body.list:not(.sopen) #sdet,body.list:not(.sopen) #cstat,"
+      "body.list:not(.sopen) #schedsec{display:none}" in src)
 check("CSS hides #sdet and #cstat under body.srch",
       "body.srch #sdet,body.srch #cstat{display:none}" in src)
-check("scroll-padding-top clears the sticky bars",
-      re.search(r"html\{scroll-padding-top:calc\(var\(--hh[^}]*var\(--sh,0px\)\)\}", src)
+check("scroll-margin-top on the jump targets clears the sticky bars",
+      re.search(r"#cstat,#sdet\{scroll-margin-top:calc\(var\(--hh[^}]*var\(--sh,0px\)\)\}", src)
       is not None)
+check("no scroll-padding-top on html (it moved the page for sticky buttons, #196)",
+      "scroll-padding-top" not in src)
 check("the row shows an alarm count chip and a Stopped chip",
       '"Alarm "+n' in src and '"Stopped"' in src)
 check("tap toggles and saves sopen",
