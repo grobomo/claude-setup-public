@@ -2116,7 +2116,7 @@ def shots(page, mode):
         if p == "stats":
             # #936: the Flow panel fills in from a background refresh;
             # at 375 px wide it must fit without sideways scroll
-            page.set_viewport_size({"width": 375, "height": 700})
+            page.set_viewport_size({"width": PHONE_W, "height": 700})
             for _ in range(20):
                 page.goto(base + "/stats")
                 if page.locator("#flow li").count():
@@ -2125,13 +2125,13 @@ def shots(page, mode):
             ft = page.locator("#flow").inner_text() if page.locator("#flow").count() else ""
             if "Cycle, worker cards: median 2.0 h" not in ft or "Workers: busy" not in ft:
                 fail("#936 Flow panel text: %r" % ft)
-            if page.evaluate("document.documentElement.scrollWidth") > 375:
-                fail("#936 /stats wider than 375 px")
+            if page.evaluate("document.documentElement.scrollWidth") > PHONE_W:
+                fail("#936 /stats wider than the phone")
             fb = page.locator("#flow").bounding_box()
-            if fb["x"] < 0 or fb["x"] + fb["width"] > 375:
+            if fb["x"] < 0 or fb["x"] + fb["width"] > PHONE_W:
                 fail("#936 Flow panel off screen: %r" % fb)
             snap("19c-stats-flow-936")
-            page.set_viewport_size({"width": 390, "height": 844})
+            page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
     if mode == "light":
         sketch_picture()
     # #177 (827): an issue link in the activity log opens that
