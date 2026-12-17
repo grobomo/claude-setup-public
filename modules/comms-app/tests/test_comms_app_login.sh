@@ -72,6 +72,20 @@ out=$(st -H "Cookie: comms_session=$CK" $U/)
 check "L13 idle past the limit: session expired" '[ "$out" = 401 ]'
 out=$(cat "$T/log" "$T/st/app-audit.jsonl" 2>/dev/null)
 check "L14 audit has login lines; no code or cookie in log or audit" '[[ "$out" == *"login ok"* && "$out" == *"login bad"* && "$out" != *"$C1"* && "$out" != *"$CK"* ]]'
+# #1127: logout route, button, audit line
+out=$(post "$(code 0)"); CK2=$(echo "$out" | sed -n 's/^[Ss]et-[Cc]ookie: comms_session=\([^;]*\);.*/\1/p' | tr -d '\r')
+page=$(curl -s -H "Cookie: comms_session=$CK2" $U/)
+TK=$(echo "$page" | sed -n 's/.*data-token="\([^"]*\)".*/\1/p' | head -1)
+check "L19 settings has the log out button when the gate is on" '[[ "$page" == *"id=\"logout\""* && -n "$TK" ]]'
+JH='Content-Type: application/json'
+out=$(curl -s -i -H "Cookie: comms_session=$CK2" -H "$JH" -d '{"token":"bad"}' $U/api/logout)
+check "L20 logout with a wrong app token: 403, session lives" '[[ "$out" == *" 403 "* ]] && [ "$(st -H "Cookie: comms_session=$CK2" $U/)" = 200 ]'
+out=$(curl -s -i -H "Cookie: comms_session=$CK2" -H "$JH" -d "{\"token\":\"$TK\"}" $U/api/logout)
+check "L21 logout: 200 and the cookie is cleared (Max-Age=0)" '[[ "$out" == *" 200 "* && "$out" == *"comms_session=;"* && "$out" == *"Max-Age=0"* ]]'
+out=$(st -H "Cookie: comms_session=$CK2" $U/)$(st -H "Cookie: comms_session=$CK2" -H "$JH" -d "{\"token\":\"$TK\"}" $U/api/logout)
+check "L22 after logout the old cookie gets 401 on a page and on a second logout" '[ "$out" = 401401 ]'
+out=$(grep -c '"logout"' "$T/st/app-audit.jsonl")$(cat "$T/log" "$T/st/app-audit.jsonl" | grep -c "$CK2")
+check "L23 audit has one logout line; no cookie in log or audit" '[ "$out" = 10 ]'
 for _ in 1 2 3 4 5; do out=$(post 000000); done
 out=$(post "$(code 0)")
 check "L15 5 wrong codes lock logins: even the right code gets 429" '[[ "$out" == *" 429 "* && "$out" != *"Set-Cookie"* ]]'
@@ -88,6 +102,8 @@ stop
 start
 out=$(st $U/)$(st $U/login)
 check "L18 gate off without LOGIN_SECRET_FILE (the old behaviour); /login is 404" '[ "$out" = 200404 ]'
+out=$(curl -s $U/ | grep -c 'id="logout"')$(st -d '{}' -H 'Content-Type: application/json' $U/api/logout)
+check "L24 gate off: no log out button, logout route 403/404 (nothing to end)" '[ "$out" = 0403 ] || [ "$out" = 0404 ]'
 stop
 echo "---"; echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

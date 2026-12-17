@@ -116,6 +116,19 @@ class LoginGate:
                 return "error", None
         return "ok", tok
 
+    def logout(self, cookie_header):
+        """End the session in this cookie (no-op if unknown)."""
+        tok = self.token_from(cookie_header)
+        if not tok:
+            return
+        with self.lock:
+            if self.sessions.pop(self._hash(tok), None) is not None:
+                self._try_save()
+
+    def clear_cookie(self, secure=True):
+        return "%s=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict%s" % (
+            COOKIE, "; Secure" if secure else "")
+
     def forget_all(self):
         with self.lock:
             self.sessions = {}

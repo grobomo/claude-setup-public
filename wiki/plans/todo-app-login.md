@@ -1,6 +1,6 @@
 # Plan: second login step for the todo app, even on the VPN (#261)
 
-Status: building: step 1 done 2026-12-14 (#261: gate, session store, tests; OFF unless LOGIN_SECRET_FILE is set); step 2 left (audit-log line, log out button: no logout route found); step 3 is the user setup (new-secret, scan, first login). Decisions 1-5 below still need the user. Audited 2026-12-16. Card text (#238, user1): add a second auth step before allowing access to the todo app, even on the VPN.
+Status: building: step 1 done 2026-12-14 (#261: gate, session store, tests; OFF unless LOGIN_SECRET_FILE is set); step 2 left (built: #1127); step 3 is the user setup (new-secret, scan, first login). Decisions 1-5 below still need the user. Audited 2026-12-16. Card text (#238, user1): add a second auth step before allowing access to the todo app, even on the VPN.
 
 ## Why
 Today anyone who can reach the app's VPN address is in. One stolen or shared VPN key (or a phone left unlocked) opens everything, including posting comments as the user. A code from the Authenticator app is something only that phone can make.
@@ -46,7 +46,7 @@ every GET/POST -> cookie valid?
 ## Phases (each one worker-ok card, in this order)
 
 1. Gate, session store and tests, off unless `LOGIN_SECRET_FILE` is set (built: #83).
-2. Audit-log line for each login, failure and logout, and a "log out" button in settings with a logout route that ends the session. Tests: logout then a request = 401; the audit line holds no code; a test that lists all routes still passes.
+2. Audit-log line for each login, failure and logout, and a "log out" button in settings with a logout route that ends the session. Tests: logout then a request = 401; the audit line holds no code; a test that lists all routes still passes. (built: #1127; the login and failure audit lines already came with #83)
 
 Not in this list: step 3 (the user's `new-secret`, scan and first login) and the decisions for the user above.
 
