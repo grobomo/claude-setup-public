@@ -1,6 +1,7 @@
 #!/bin/sh
 # summarize-cpu-load [CSV] (#735 step 2): load vs Claude
-# sessions and test runs, from the health-check CSV
+# sessions and test runs, plus average PSI cpu some avg300
+# (column 8, "-" for old rows without it), from the health-check CSV
 # (modules/monitoring/health-checks/checks/check-cpu-load.sh).
 # Prints at most 38 columns (phone). Read only.
 f=${1:-${LOAD_CSV:-$HOME/.local/state/claude-setup/health-checks/cpu-load.csv}}
@@ -10,6 +11,7 @@ function row(k) {
   c[k]++; s5[k] += $3; s15[k] += $4
   if ($4 > m15[k]) m15[k] = $4
   if ($4 > lim * $5) over[k]++
+  if ($8 ~ /^[0-9.]+$/) { pc[k]++; ps[k] += $8 }
 }
 NR == 1 { next }
 NF < 7 || $4 !~ /^[0-9.]+$/ { next }
@@ -21,8 +23,9 @@ NF < 7 || $4 !~ /^[0-9.]+$/ { next }
 END {
   if (!n) { print "no valid rows"; exit 1 }
   print n " rows"; print first; print last
-  print "(avg5 avg15 max15 %over)"
+  print "(avg5 avg15 max15 %over psi)"
   for (k in key)
-    printf "%-14s n=%d\n  %.1f %.1f %.1f %d%%\n", k, c[k],
-      s5[k]/c[k], s15[k]/c[k], m15[k], 100*over[k]/c[k]
+    printf "%-14s n=%d\n  %.1f %.1f %.1f %d%% %s\n", k, c[k],
+      s5[k]/c[k], s15[k]/c[k], m15[k], 100*over[k]/c[k],
+      pc[k] ? sprintf("%.0f", ps[k]/pc[k]) : "-"
 }' "$f"

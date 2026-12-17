@@ -144,5 +144,17 @@ out=$(run --what-if swapin_psi_min=5); has P3 "$out" "held 1/4 starts"
 has P4 "$out" "Held after what-if"
 [[ -z $(printf '%s\n' "$out" | awk 'length>38') ]] && ok P5 || no "P5: line too wide"
 
+# #735: rule "cpu" parsed, named, and moved by --what-if
+out=$(python3 -I - "$T" <<'PY'
+import sys, importlib.machinery as m
+r = m.SourceFileLoader("ras", sys.argv[1]).load_module()
+why = "cpu: psi some avg300 65.2 >= 60"
+print(r.parse_hold(why), r.short(why))
+print(r.still_held(why, {}), r.still_held(why, r.parse_what_if("cpu_psi_max=70")))
+PY
+)
+has C1 "$out" "('cpu', 65.2, 60.0) cpu"
+has C2 "$out" "True False"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
