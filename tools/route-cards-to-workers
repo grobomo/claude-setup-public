@@ -226,6 +226,11 @@ Env (tests and config):
                   never above the queued worker-ok cards.
   ROUTE_MIN_MEM_MB (350) ROUTE_MAX_LOAD (4 x CPUs) ROUTE_MEMINFO ROUTE_LOADAVG:
                   below / above these no new run, fix or review starts (#373)
+  CHECK_MIN_MB (800) ROUTE_BROWSER_CMD CARD (route-start --browser):
+                  #993 a card that needs the comms-app browser check
+                  ("browser" printed) only goes to a host with at least
+                  CHECK_MIN_MB + 400 MB RAM (local: MemTotal; remote:
+                  mem_mb in worker-ctl status). Unknown = too small.
   ROUTE_REMOTE    "1" = read the roster and drive remote workers
   ROUTE_ROSTER    roster file (~/.config/claude-setup/workers)
   ROUTE_SSH       ssh command prefix (BatchMode, ConnectTimeout=10,
@@ -965,6 +970,17 @@ def host_busy():
     return None
 
 
+def local_mem_mb():
+    """#993: this server's total RAM in MB (MemTotal, proc_meminfo(5)),
+    or None if unreadable."""
+    try:
+        with open(env("ROUTE_MEMINFO", "/proc/meminfo")) as f:
+            m = re.search(r"^MemTotal:\s+(\d+) kB", f.read(), re.M)
+        return int(m.group(1)) // 1024 if m else None
+    except (OSError, ValueError):
+        return None
+
+
 def limits_high(now):
     """The tick-level gate: account limits only (#797). This server's
     load is checked per worker (Router.limits, assign)."""
@@ -1284,6 +1300,9 @@ class Router:
         self.overlaps = {}  # #877: card -> blocking Now card (0: none)
         self.now_cards = []  # #877: numbers of cards in Now
         self.hints = {}  # #408: card -> sensitive word ("" none), per run
+        self.browser = {}  # #993: card -> needs the browser check, per run
+        self.small = set()  # #993: (worker, card) held as host too small, logged once
+        self.mem = {}  # #993: remote HOST -> total RAM MB from its status
         self.c, _ = db()
         ro = roster(warn=True)
         if ro:
@@ -1414,6 +1433,9 @@ class Router:
                         j = json.loads(line)
                         out[j["user"]] = {x["card"]: x for x in j["routes"]}
                         save_remote_status(j.get("status"))  # #717
+                        mb = (j.get("host") or {}).get("mem_mb")  # #993
+                        if type(mb) is int and mb > 0:
+                            self.mem[host] = mb
                         if j.get("host"):  # #827: label VPS2, VPS3.. by roster order
                             hs = [x for x in dict.fromkeys(self.host.values()) if x != "local"]
                             if host in hs:
@@ -2564,7 +2586,44 @@ class Router:
     def may(self, w, x, p0):
         """#382: may worker w start card x (during P0 only P0 cards; #555:
         no release)? #408: a hinted card only goes to a worker with an exam pass."""
-        return (not p0 or p0_card(x, p0)) and self.fits(w, x) and not self.file_overlap(x)
+        return ((not p0 or p0_card(x, p0)) and self.fits(w, x) and not self.file_overlap(x)
+                and not self.too_small(w, x))
+
+    def host_mb(self, w):
+        """#993: total RAM in MB of w's host, or None if unknown (a remote
+        worker-launch older than #993 sends no mem_mb)."""
+        h = self.where(w)
+        if not h:
+            return local_mem_mb()
+        self.rstatus(h)  # cached: room() asked it already
+        return self.mem.get(h)
+
+    def too_small(self, w, x):
+        """#993 (#975): True when card x needs the comms-app browser check
+        and w's host has less than CHECK_MIN_MB + 400 MB RAM, or unknown
+        RAM: the check would always skip there. The card text lookup
+        runs only for such a host, once per card and run; a failed
+        lookup counts as "needs the browser" (fail closed, like fits())."""
+        need = int(env("CHECK_MIN_MB", "800")) + 400
+        mb = self.host_mb(w)
+        if mb is not None and mb >= need:
+            return False
+        n = x["number"]
+        if n not in self.browser:
+            if worker_card.needs_browser({"title": x.get("title")}):
+                self.browser[n] = True
+            else:
+                try:
+                    r = subprocess.run(shlex.split(env("ROUTE_BROWSER_CMD", os.path.join(HERE, "route-start") + " --browser"))
+                                       + [str(n)], capture_output=True, text=True, timeout=90)
+                    self.browser[n] = r.returncode != 0 or r.stdout.strip() == "browser"
+                except (OSError, subprocess.SubprocessError):
+                    self.browser[n] = True
+        if self.browser[n] and (w, n) not in self.small:
+            self.small.add((w, n))
+            print(f"#{n} held for {w}: host too small for the browser check"
+                  f" ({mb if mb is not None else 'unknown'} MB < {need})")
+        return self.browser[n]
 
     def plan_files(self, n):
         """#877: repo paths in card n's Plan comment, once per run. A failed
@@ -2649,7 +2708,7 @@ class Router:
         if par:
             bits.append("%s parent of open sub-cards" % " ".join("#%d" % n for n in par[:8]))
         if held:
-            bits.append("%s held back (P0 or exam gate)" % " ".join("#%d" % n for n in held[:8]))
+            bits.append("%s held back (P0, exam gate, overlap or host RAM)" % " ".join("#%d" % n for n in held[:8]))
         return " (Queued: " + "; ".join(bits) + ")" if bits else ""
 
     def why(self, w, cards, pool, taken, p0, parents):
@@ -2657,7 +2716,8 @@ class Router:
         3 card numbers]]}. Causes (wiki/reports/no-cards-causes.md): A none
         queued, B manager label, C blocked, D parent of open sub-cards,
         E hint and no exam, F file overlap, G P0 on and not a P0 card,
-        H taken or freed. Logging only: built from the lists assign()
+        H taken or freed, J needs the browser check and the host is too
+        small (#993). Logging only: built from the lists assign()
         has; fits() and file_overlap() answers are cached (no new calls)."""
         out = {}
 
@@ -2688,6 +2748,8 @@ class Router:
                 add("E", x["number"])
             elif self.file_overlap(x):
                 add("F", x["number"])
+            elif self.too_small(w, x):
+                add("J", x["number"])
         return out
 
     def assign(self, cards, now, p0=None):

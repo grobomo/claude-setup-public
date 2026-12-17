@@ -7,7 +7,8 @@ Read-only. Sums the time workers spent in state "no-cards" per cause,
 over the last N hours (24), from router-history.jsonl. The router writes
 the causes into each no-cards worker row ("why", #939):
 A none queued, B manager label, C blocked, D parent of open sub-cards,
-E hint and no exam, F file overlap, G P0 on, H taken or freed.
+E hint and no exam, F file overlap, G P0 on, H taken or freed,
+J needs the browser check, host too small (#993).
 One beat can have several causes; each gets the full time, so the
 shares can add up to more than 100 %. "?" = rows from before #939.
 Env: ROUTER_HISTORY (STATE_DIR/router-history.jsonl), NOW (epoch, tests).
@@ -25,6 +26,7 @@ STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
 NAMES = {"A": "none queued", "B": "manager label", "C": "blocked",
          "D": "parent of sub-cards", "E": "hint, no exam",
          "F": "file overlap", "G": "P0 on", "H": "taken/freed",
+         "J": "host RAM, browser",
          "?": "no reason logged"}
 
 

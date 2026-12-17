@@ -123,6 +123,10 @@ for w in claude2 claude5 claude6; do
   printf 's\t1\t%s\tpass=yes\t5s\tpassed 3 failed 0\n' "$w" >>"$EXAM/results/results.tsv"; done
 printf '#!/bin/bash\nexit 0\n' >"$T/bin/hint"; chmod +x "$T/bin/hint"
 export ROUTE_HINT_CMD="$T/bin/hint --hint"
+# #993 fake: card N needs the browser check if $RT/browser-N exists
+# ("fail" in it: the lookup fails); each call logged in browser.log
+printf '#!/bin/bash\necho "$2" >>"$RT/browser.log"\n[ "$(cat "$RT/browser-$2" 2>/dev/null)" = fail ] && exit 1\n[ -e "$RT/browser-$2" ] && echo browser\nexit 0\n' >"$T/bin/browser"
+chmod +x "$T/bin/browser"; export ROUTE_BROWSER_CMD="$T/bin/browser --browser"
 export ROUTE_MEMINFO=$T/meminfo ROUTE_LOADAVG=$T/loadavg
 printf 'MemTotal: 2000000 kB\nMemAvailable: 1500000 kB\n' >"$T/meminfo"; echo "0.1 0.1 0.1 1/100 1" >"$T/loadavg"
 
@@ -324,6 +328,30 @@ reset; printf 'local claude2 1\nvps2 claude5 1\n' >"$T/roster"; cards "$(card 5 
 export ROUTE_MAX_5H=80; echo "$(date +%s),85,10,0" >"$T/limits.csv"; r; unset ROUTE_MAX_5H
 chk "N4 account limits still stop everyone" '[[ $OUT == *"limits high"* ]] && [ "$(starts)" = 0 ] && [[ $LOG != *"start claude2"* ]]'
 host 1500000 0.1
+
+# P: #993 a browser-check card only goes to a host with RAM for it
+# (CHECK_MIN_MB 800 + 400 = 1200 MB; local fake MemTotal 1953 MB)
+bl() { cat "$T/browser.log" 2>/dev/null; }
+pr() { reset; rm -f "$T"/browser-* "$T/browser.log" "$T/hb.json"; printf "%b" "$1" >"$T/roster"; }
+memh() { printf '{"cpu":1,"ram":50,"disk":10,"mem_mb":%s}' "$1" >"$T/ssh-host-claude5"; }
+pr 'vps2 claude5 1\n'; memh 955; touch "$T/browser-5"; cards "$(card 5 Queued)"; r
+chk "P1 small remote host + browser card: not assigned, logged" '[ "$(starts)" = 0 ] && [[ $OUT == *"#5 held for claude5: host too small for the browser check (955 MB < 1200)"* ]]'
+chk "P2 why-code J in the heartbeat" 'grep -q "\"J\": \[1, \[5\]\]" "$T/hb.json"'
+pr 'vps2 claude5 1\n'; memh 955; touch "$T/browser-5"; cards "$(card 5 Queued)" "$(card 6 Queued)"; r
+chk "P3 small host: card with no browser need assigned" '[[ $SSH == *"vps2 start claude5 6"* ]] && [ "$(starts)" = 1 ]'
+pr 'vps2 claude5 1\nlocal claude2 1\n'; memh 955; touch "$T/browser-5"; cards "$(card 5 Queued)"; r
+chk "P4 browser card skips small remote, local worker gets it" '[ "$(starts)" = 0 ] && [[ $LOG == *"start claude2 5 only="* ]]'
+pr 'vps2 claude5 1\n'; memh 4000; touch "$T/browser-5"; cards "$(card 5 Queued)"; r
+chk "P5 big remote host: browser card assigned, no lookup" '[[ $SSH == *"vps2 start claude5 5"* ]] && [ -z "$(bl)" ]'
+pr 'vps2 claude5 1\n'; rm -f "$T"/ssh-host-*; touch "$T/browser-5"; cards "$(card 5 Queued)"; r
+chk "P6 remote RAM unknown (old worker-launch): held" '[ "$(starts)" = 0 ] && [[ $OUT == *"(unknown MB < 1200)"* ]]'
+pr 'vps2 claude5 1\n'; memh 955; echo fail >"$T/browser-5"; cards "$(card 5 Queued)"; r
+chk "P7 lookup fails: held (fail closed)" '[ "$(starts)" = 0 ] && [[ $OUT == *"#5 held for claude5"* ]]'
+pr 'vps2 claude5 1\n'; memh 955; cards '{"number":5,"status":"Queued","prio":3,"pin":false,"state":"OPEN","labels":[],"title":"Fix the browser check"}'; r
+chk "P8 title names it: held with no lookup" '[ "$(starts)" = 0 ] && [ -z "$(bl)" ] && [[ $OUT == *"#5 held for claude5"* ]]'
+pr 'vps2 claude5 1\n'; memh 955; touch "$T/browser-5"; cards "$(card 5 Queued)"; CHECK_MIN_MB=500 r
+chk "P9 CHECK_MIN_MB=500: 955 >= 900, assigned" '[[ $SSH == *"vps2 start claude5 5"* ]]'
+rm -f "$T"/ssh-host-* "$T"/browser-*
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]
