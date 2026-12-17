@@ -57,6 +57,7 @@ const vis = e => !!e.offsetParent && !e.hidden;
 const rows = sel => [...document.querySelectorAll(sel)].filter(vis);
 """
 # The board rows (#919): what the page is waiting for before it is checked.
+SETTLE_SECS = 8   # #929: how long a block may wait for its Now card
 ROWS = "#list li, #pins li, #nowl li"
 CHECKS = {
     "board-loaded": """() => rows('#list li, #pins li, #nowl li').length
@@ -325,6 +326,21 @@ def wait_for_board(page, secs):
         return False
 
 
+def wait_for_blocks(page, secs=SETTLE_SECS):
+    """Wait until the block-has-card check passes (#929). The app moves a
+    block under its Now card only after both /api/status and /api/list
+    arrived, so a snapshot taken in between sees a block with no card.
+    A block that still has none after secs stays a failure. True when
+    the check passed."""
+    try:
+        page.wait_for_function(
+            "(()=>{" + JS_HELPERS + "return (" + CHECKS["block-has-card"]
+            + ")().length===0})()", timeout=secs * 1000)
+        return True
+    except Exception:  # timeout (a real failure), or a page that died
+        return False
+
+
 def snap_local(url, png):
     """Open url read-only at 390x844 with a browser HERE, save png,
     return the failed checks. Runs inside the browser image (--inside)
@@ -349,6 +365,7 @@ def snap_local(url, png):
         secs = load_secs()
         loaded = wait_for_board(page, secs)
         page.wait_for_timeout(500)  # status blocks load by their own fetch
+        wait_for_blocks(page)  # #929: blocks settle under their cards
         bad = run_checks(page)
         if not loaded:  # still save the PNG below
             bad["board-loaded"] = ["no rows after %g s" % secs]

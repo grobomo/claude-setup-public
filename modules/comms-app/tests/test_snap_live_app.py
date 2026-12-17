@@ -324,6 +324,17 @@ if sync_playwright:
         check("T9e no rows: wait returns false after the limit",
               snap.wait_for_board(pg, 1.5) is False and time.time() - t0 >= 1.4)
         check("T9f ...and board-loaded fails", "board-loaded" in snap.run_checks(pg))
+        # #929: a block whose card arrives late settles; one with none still fails
+        blk = lambda ms: ('<ul id="nowl"><div class="cb" data-w="claude2" data-on="1">c</div></ul><script>'
+                          'setTimeout(function(){var l=document.createElement("li");l.dataset.w="claude2";'
+                          'l.textContent="#2";document.getElementById("nowl").appendChild(l)},%d)</script>' % ms)
+        pg.set_content(blk(700))
+        check("T10a card after 0.7 s: wait_for_blocks true", snap.wait_for_blocks(pg, 3) is True)
+        pg.set_content(blk(60000))
+        t0 = time.time()
+        check("T10b card never comes: false after the limit, check still fails",
+              snap.wait_for_blocks(pg, 1.2) is False and time.time() - t0 >= 1.1
+              and "block-has-card" in snap.run_checks(pg))
         b.close()  # snap_local starts its own Playwright: not inside this one
     # whole snap_local against a served page: late rows pass, none fails + PNG saved
     import http.server, threading
@@ -371,6 +382,7 @@ check("T9v rows after 0.2 s, limit 2 s: loaded", snap.wait_for_board(sp_, 2) is 
 check("T9w no rows (or later than the limit): not loaded",
       snap.wait_for_board(StubPage(None), 0.2) is False and snap.wait_for_board(StubPage(5), 0.2) is False)
 src_tool = open(os.path.join(ROOT, "tools", "snap-live-app")).read()
+check("T10c snap_local waits for the blocks before the checks", "wait_for_blocks(page)  # #929" in src_tool and src_tool.find("wait_for_blocks(page)") < src_tool.find("bad = run_checks(page)"))
 check("T9y no fixed 2500 ms pause is left", "wait_for_timeout(2500)" not in src_tool)
 check("T9z the limit reaches the container", "SNAP_LOAD_SECS=" in src_tool)
 
