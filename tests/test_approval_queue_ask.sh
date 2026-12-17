@@ -42,6 +42,7 @@ if a[0] == "add-local":  # #683: run-queue-ask.sh alert -> one line
 if a[1] == "--no-ask":  # card note (#652): keep it, no comment
     open(f"{S}/notes", "a").write(" ".join(a[2:]).replace("\n", " ") + "\n"); sys.exit(0)
 assert a[0] == "say" and a[2] == "-F", a
+if os.environ.get("REFUSE"): sys.exit("secretary: " + os.environ["REFUSE"])
 n = a[1].split("#")[1]
 try: com = json.load(open(f"{S}/comments"))
 except OSError: com = {}
@@ -195,6 +196,16 @@ g add -A && g commit -qm g && g push -q origin HEAD:main && g fetch -q
 printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; rm -f "$T/st/notes"
 out=$(MOVE_FAILS=1 $Q queue-ask 2>&1)
 t "26 move fails: stderr says so, no note, card stays listed" '[[ $out == *"#10 move to Queued failed"* ]] && [ ! -e "$T/st/notes" ] && grep -q "^#10 " "$T/list"'
+
+# --- #965: the secretary's "already answered" is not a failure ---
+printf '# New\n/bin/true n\n' > "$R/wiki/queue/12.steps"
+g add -A && g commit -qm n && g push -q origin HEAD:main && g fetch -q
+printf '%s\n' '#12 [Pending approval] New' > "$T/list"
+export SECRETARY=$T/secretary
+n=$(n_comments); out=$(REFUSE="refused: this question was already asked and answered on o/r#900; use the answer (#420)" $Q queue-ask 2>&1); rc=$?
+t "27 answered refusal: exit 0, no comment" '[ $rc -eq 0 ] && [[ $out == *"already asked and answered"* ]] && [ "$(n_comments)" = "$n" ]'
+out=$(REFUSE="refused: no ask marker" $Q queue-ask 2>&1); rc=$?
+t "28 other refusal still fails" '[ $rc -eq 1 ] && [[ $out == *"secretary say refused"* ]]'
 
 # --- #683: run-queue-ask.sh, the timer's wrapper (REPO from board.env)
 W=$D/modules/claude/continuous-work/run-queue-ask.sh
