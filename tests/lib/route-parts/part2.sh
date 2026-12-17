@@ -242,7 +242,7 @@ chk "P1 only WORKER/CARD- branches, mergedAt passed (#331)" '[ "$OUT" = "[{\"num
 chk "P2 public repo, all states" '[[ $(cat "$T/gh-args") == *"-R OWNER/PUB --state all"* ]]'
 # #353: checks of all 100 PRs in one query -> GitHub 504
 chk "P2b all-PR list: no checks, no mergeable" '[[ $(head -1 "$T/gh-args") == *headRefOid*mergedAt* && $(head -1 "$T/gh-args") != *statusCheckRollup* && $(head -1 "$T/gh-args") != *mergeable* ]]'
-chk "P2c no open PR of mine -> one gh call" '[ "$(wc -l <"$T/gh-args")" = 1 ]'
+chk "P2c no open PR of mine -> two gh calls (all + open, #1091)" '[ "$(wc -l <"$T/gh-args")" = 2 ]'
 p 'a;b' 1
 chk "P3 bad worker name -> exit 2" '[ $RC = 2 ]'
 : >"$T/board.env"; p claude2 18
@@ -260,7 +260,7 @@ gj() { # MERGEABLE ROLLUP-JSON [STATE]: one PR, print its fix
 CR() { printf '{"__typename":"CheckRun","name":"%s","status":"%s","conclusion":"%s"}' "$@"; }
 SC() { printf '{"__typename":"StatusContext","context":"%s","state":"%s"}' "$@"; }
 gj MERGEABLE "[]"
-chk "P5 open PR -> 2nd call: open PRs, mergeable, rollup" '[ "$(wc -l <"$T/gh-args")" = 2 ] && [[ $(tail -1 "$T/gh-args") == *"--state open"*mergeable,statusCheckRollup* ]]'
+chk "P5 open PR -> last call: open PRs, mergeable, rollup" '[ "$(wc -l <"$T/gh-args")" = 3 ] && [[ $(tail -1 "$T/gh-args") == *"--state open"*mergeable,statusCheckRollup* ]]'
 gj MERGEABLE "[$(CR lint COMPLETED FAILURE),$(CR test COMPLETED SUCCESS),$(CR build COMPLETED TIMED_OUT)]"
 chk "P6 red CheckRuns -> ci: sorted names" '[ "$OUT" = "ci: build, lint" ]'
 gj MERGEABLE "[$(SC ext ERROR)]"
@@ -393,13 +393,13 @@ rm -f "$T/view.json"
 # #353: retry with backoff when gh gives a bad reply
 gf() { printf '%s\n' "$@" >"$T/gh-fails"; }
 gj MERGEABLE "[$(CR lint COMPLETED FAILURE)]"; gf empty; p claude2 18
-chk "R1 empty reply once -> retried, right result" '[ $RC = 0 ] && [[ $OUT == *"try 1/3: bad JSON"* && $OUT == *\"fix\":\ \"ci:\ lint\"* ]] && [ "$(wc -l <"$T/gh-args")" = 3 ]'
+chk "R1 empty reply once -> retried, right result" '[ $RC = 0 ] && [[ $OUT == *"try 1/3: bad JSON"* && $OUT == *\"fix\":\ \"ci:\ lint\"* ]] && [ "$(wc -l <"$T/gh-args")" = 4 ]'
 gf cut; p claude2 18
 chk "R2 cut-off JSON once -> retried, exit 0, says why" '[ $RC = 0 ] && [[ $OUT == *"try 1/3: bad JSON"* ]] && [[ $OUT == *\"fix\"* ]]'
 gf 504 504 504; p claude2 18
 chk "R3 3 bad replies -> exit 1, 3 tries, no JSON" '[ $RC = 1 ] && [[ $OUT == *"try 3/3: HTTP 504"* ]] && [ "$(wc -l <"$T/gh-args")" = 3 ] && [[ $OUT != *\"fix\"* ]]'
 printf '%s\n' x 504 >"$T/gh-fails"; sed -i 1d "$T/gh-fails"; p claude2 18
-chk "R4 2nd call (open PRs) retried too" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 3 ] && [[ $(tail -1 "$T/gh-args") == *"--state open"* ]]'
+chk "R4 2nd call (open PRs) retried too" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 4 ] && [[ $(tail -1 "$T/gh-args") == *"--state open"* ]]'
 gf 504 504; s=$(date +%s%N); ROUTE_PRS_BACKOFF=0.5 p claude2 18; s=$(( ($(date +%s%N)-s)/1000000 ))
 chk "R5 backoff grows: 0.5s + 1s waits" '[ $RC = 0 ] && [ "$s" -ge 1500 ]'
 rm -f "$T/gh.json" "$T/gh-fails"
@@ -409,12 +409,12 @@ chk "T1 gh runs with GH_CALLER=route-prs" '[ "$(sort -u "$T/gh-caller")" = route
 export ROUTE_PRS_CACHE_TTL=60
 rm -rf "$T/prs-cache"; p claude3 18; c=$(wc -l <"$T/gh-args")
 rm -f "$T/gh-args"; p claude2 18; p claude3 18; p claude2 18
-chk "T2 warm cache: 3 more lookups -> no gh call" '[ "$c" = 2 ] && [ ! -e "$T/gh-args" ]'
+chk "T2 warm cache: 3 more lookups -> no gh call" '[ "$c" = 3 ] && [ ! -e "$T/gh-args" ]'
 chk "T2b every worker still gets its own PRs" 'p claude2 18; [[ $OUT == *u2* && $OUT != *u3* ]] && p claude3 18 && [[ $OUT == *u3* && $OUT != *u2* ]]'
 touch -d "2 minutes ago" "$T"/prs-cache/*.json; p claude2 18
-chk "T3 older than the TTL -> asked again" '[ "$(wc -l <"$T/gh-args")" = 1 ]'
+chk "T3 older than the TTL -> asked again" '[ "$(wc -l <"$T/gh-args")" = 2 ]'
 rm -rf "$T/prs-cache"; gf 504 504 504; p claude2 18; rm -f "$T/gh-fails"; p claude2 18
-chk "T4 a failed lookup is not cached" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 1 ]'
+chk "T4 a failed lookup is not cached" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 2 ]'
 cf=("$T"/prs-cache/*.json); printf 'junk' >"${cf[0]}"; p claude2 18
 chk "T5 a damaged cache file -> asked again" '[ $RC = 0 ] && [ "$(wc -l <"$T/gh-args")" = 1 ]'
 export ROUTE_PRS_CACHE_TTL=0
