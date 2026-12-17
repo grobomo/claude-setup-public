@@ -115,7 +115,8 @@ def needs_you(app):
         grp = app.card_group(s, asks.get(n, (False, 0))[0])
         if not grp:
             continue
-        text = ask_text(app, recent[0].get(n, []) + [i.get("body") or ""])
+        # whole thread, not the 100-comment window: an older ask still shows
+        text = ask_text(app, thread_bodies(app, i))
         out.append({"n": n, "title": i.get("title", ""), "grp": grp,
                     "ask": text or f"{i.get('title', '')[:60]} (column {s}, no ask marker)"})
     return out
@@ -136,10 +137,14 @@ def waiting_no_ask(app, issues, st):
         bs = thread_bodies(app, i)
         if app.ask_kind(bs):
             continue
-        p = app.ask_rules.rule_question(bs, False)
-        test = p is not None and app.ask_rules.is_test_prompt(p.buttons)
-        out[n] = "Verify" if test else "Queued"
+        out[n] = "Verify" if test_prompt_open(app, bs) else "Queued"
     return out
+
+
+def test_prompt_open(app, bs):
+    """True if the open ask in bs is an ok|problem test prompt (#1088)."""
+    p = app.ask_rules.rule_question(bs, False)
+    return p is not None and app.ask_rules.is_test_prompt(p.buttons)
 
 
 def thread_bodies(app, i):
@@ -150,11 +155,6 @@ def thread_bodies(app, i):
     if app.BY_CLAUDE in [lb.get("name") for lb in i.get("labels", [])]:
         b = b if app.is_claude(b) else "[claude] " + b
     return bs + [b]
-
-
-def ask_kind_all(app, i):
-    """app.ask_kind over thread_bodies."""
-    return app.ask_kind(thread_bodies(app, i))
 
 
 def public_repo(app):
@@ -214,9 +214,12 @@ def pending_no_item(app, issues, st, ev):
         n = i["number"]
         if "pull_request" in i or app.norm_status(st.get(n, "")) != PENDING:
             continue
-        ask = ask_kind_all(app, i)
+        bs = thread_bodies(app, i)
+        ask = app.ask_kind(bs)
         if not pending_why(n, ask, ev):
-            out[n] = "Waiting on user" if ask else "Queued"
+            # an open ok|problem test prompt keeps the test: Verify (#1088)
+            out[n] = ("Waiting on user" if ask else
+                      "Verify" if test_prompt_open(app, bs) else "Queued")
     return out
 
 
@@ -342,6 +345,7 @@ def main(argv, app=None, now=None, move=board_move, say=say_no_pending):
             pmoves, state = auto_queue(list(empty), state, now, "nopend")
             for n, dest in empty.items():
                 why = ("no steps, no waiting run, no open ask" if dest == "Queued"
+                       else "open test prompt" if dest == "Verify"
                        else "open decision ask, no approval marker")
                 if n not in pmoves:
                     print(f"sweep-needs-you: #{n} Pending approval, nothing pending"
