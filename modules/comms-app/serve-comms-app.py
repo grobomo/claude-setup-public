@@ -4047,7 +4047,7 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 .deckv .deckc{flex:1;overflow:auto;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);padding:.8em;margin:.3em 0;touch-action:none}
 .deckv .deckc small{display:block;opacity:.65;margin:.3em 0}.deckv code{display:block;overflow-wrap:anywhere;font-size:var(--fs-s);margin-top:.4em}.deckv summary{min-height:44px;display:flex;align-items:center}
 .deckv .deckx{align-self:flex-end;min-width:44px;min-height:44px}.deckv .deckm{min-height:1.3em;margin:.2em 0}
-.deckv .deckb{display:flex;gap:.4em}.deckv .deckbtn{flex:1;min-height:44px;border-radius:var(--r-s);border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:1em}
+.deckv .deckb{display:flex;gap:.6em}.deckv .deckback{flex:0 1 auto;margin-right:.6em;padding:0 1em}/* #957, #724: Back (navigation) apart from Deny/Approve (changes) */.deckv .deckbtn{flex:1;min-height:44px;border-radius:var(--r-s);border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:1em}
 .deckv .decksum{white-space:pre-wrap;overflow-wrap:anywhere}.deckv .deckquick{display:block;width:100%;margin:.3em 0}.deckv .deckyes{background:var(--yes);color:var(--on-accent);border:0}.deckv .decktx{width:100%;box-sizing:border-box;font-size:1em}
 #approve button{display:block;width:100%;margin:.3em 0;min-height:44px;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
 /* #844: a waiting deploy is one tap: the bar floats at the bottom of the list page, max 30% of the screen (#280) */
@@ -4100,7 +4100,7 @@ color:var(--on-accent);background:var(--accent);box-sizing:border-box}#ncreate{b
 #ask .qn{margin:.4em 0 0;color:var(--muted);font-size:var(--fs-m)}#ask .skip{background:none;color:var(--muted);border:1px solid var(--muted)}#ask .yes{background:var(--yes)}#ask .mid{background:var(--mid)}#ask .no{background:var(--no)}/* #236: green + leaf/bark browns */
 .re{display:flex;flex-wrap:nowrap;gap:.2em}.re button{flex:1 1 auto;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:var(--r-l);margin:.3em 0 0;
 padding:.15em .2em;font-size:var(--fs-s);white-space:nowrap}.re .on{background:var(--chipon);border-color:var(--chosen)}
-.re .more{flex:0 0 2.2em}.menu{display:flex;flex-wrap:wrap;gap:.3em;margin:.3em 0}.menu button{padding:.4em .7em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:var(--fg)}
+.re .more{flex:0 0 2.2em}.menu{display:flex;flex-wrap:wrap;gap:.6em;margin:.3em 0}.menu button{min-height:44px;padding:.4em .7em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:var(--fg)}.menu .mdel{margin-left:auto}/* #957: 44 px taps; Delete set apart from Edit (far end, own row when it wraps) */
 #tools{display:flex;flex-wrap:wrap;gap:.35em;align-items:center;margin:.4em 0}
 #tools button{font-size:1em;padding:.45em .6em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:var(--fg)}
 #tools .sw2{width:2em;height:2em;padding:0}#tools .on{outline:3px solid var(--link)}
@@ -4443,12 +4443,12 @@ function copyText(t){function ok(){$("msg").textContent="copied"}
  if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,old);else old()}
 function menu(x,c){var b=el("button","more","...");b.title="More";b.onclick=function(){
  var m=x.querySelector(".menu");if(m){m.remove();return}m=el("div","menu");
- function it(t,f){var i=el("button","",t);i.onclick=function(){m.remove();f()};m.appendChild(i)}
+ function it(t,f){var i=el("button","",t);i.onclick=function(){m.remove();f()};m.appendChild(i);return i}
  it("Copy",function(){copyText(c.body)});
  it("Reply",function(){$("text").value="> "+c.body.split("\n").join("\n> ")+"\n\n"+$("text").value;$("text").focus();grow()});
  if(c.url)it("GitHub",function(){window.open(c.url,"_blank","noopener")});
  if(c.who=="user"){it("Edit",function(){EDIT=c.id;$("text").value=c.body;$("send").textContent="Save edit";$("text").focus();grow()});
-  if(c.id!="body")it("Delete",function(){if(confirm("Delete this message? It cannot be undone."))post("api/delete",{n:cur,id:c.id,token:T})})}
+  if(c.id!="body")it("Delete",function(){if(confirm("Delete this message? It cannot be undone."))post("api/delete",{n:cur,id:c.id,token:T})}).className="mdel"}
  x.appendChild(m)};return b}
 function post(u,o,f){var n=cur;$("msg").textContent="sending...";fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify(o)}).then(function(r){$("msg").textContent=r.ok?"done":"failed ("+r.status+")";if(f)f(r.ok);if(r.ok&&cur==n)open_(n)}).catch(function(){$("msg").textContent="not sent";if(f)f(false)})}
@@ -4608,7 +4608,7 @@ var VFK={unit:"Card",swipe:{up:"skip",left:"problem",right:"comment"},cmd:false,
  buttons:[["Problem","deckdeny","problem"],["Comment","deckask","comment"],["Skip","decknot","skip"]],
  forms:{problem:{q:"What went wrong?"},comment:{q:"Your comment",quick:[[OKT,"deckyes"],[VFT,"decknot"]]}},
  names:{problem:"Problem sent",comment:"Comment sent"},empty:"No Verify cards to review.",
- last:function(C,B,btn,back,close){C.appendChild(el("b","","All Verify cards seen."));B.appendChild(btn("Back","decknot",back));B.appendChild(btn("Close","deckyes",close))}};
+ last:function(C,B,btn,back,close){C.appendChild(el("b","","All Verify cards seen."));B.appendChild(btn("Back","decknot deckback",back));B.appendChild(btn("Close","deckyes",close))}};
 $("vfbtn").onclick=function(){vfload();
  Deck.open({cards:VFC,kind:VFK,
   ask:function(c,d,t){return vfreply(c.n,d=="problem"?"problem: "+t:t).then(function(){if(t.indexOf(OKT)==0)localStorage.setItem("ok"+c.n,"1");answered(c.n)})},

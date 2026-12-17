@@ -53,13 +53,13 @@ var Deck=(function(){
    var tag=h("small","deckn",i<n?K.unit+" "+(i+1)+" of "+n:"Last card");C.appendChild(tag);
    if(i>=n){if(K.last){K.last(C,B,btn,back,close);return}
     C.appendChild(h("b","","Approve all steps in the gsu plan?"));C.appendChild(h("p","",o.finalText||""));
-    B.appendChild(btn("Back","decknot",back));B.appendChild(btn("Approve plan","deckyes",fin));return}
+    B.appendChild(btn("Back","decknot deckback",back));B.appendChild(btn("Approve plan","deckyes",fin));return}
    var c=o.cards[i];C.appendChild(h("b","","#"+c.n+" "+c.title));
    var L=h("p","decksum",c.line||"Summary loading...");C.appendChild(L);
    if(!c.line&&o.show)o.show(c,function(t){c.line=t;if(o.cards[i]===c)L.textContent=t});
    if(K.cmd){var D=h("details","deckcmd"),S=h("summary","","Exact command");D.appendChild(S);D.appendChild(h("code","",c.cmd));C.appendChild(D)}
    if(A[c.id])C.appendChild(h("small","decka","Your answer: "+K.names[A[c.id].d]));
-   B.appendChild(btn("Back","decknot",back));
+   B.appendChild(btn("Back","decknot deckback",back));
    K.buttons.forEach(function(x){B.appendChild(btn(x[0],x[1],function(){act(x[2])}))})}
   // one finger on the card; touch-action:none in CSS keeps the page still
   var x0=null,y0=0,dx=0,dy=0;
