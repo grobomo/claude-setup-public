@@ -21,6 +21,7 @@ git commit -q --allow-empty -m "#13 none card (#103)"
 git commit -q --allow-empty -m "#14 evil card (#104)"
 git commit -q --allow-empty -m "no card subject"
 NEW=$(git rev-parse HEAD)
+echo 'tok=x' >secret.env  # untracked
 mkdir "$T/b"
 cat >"$T/b/101" <<'B'
 ## Plan
@@ -43,6 +44,12 @@ Live check:
 - curl -s https://example.org/x
 - bash tests/t_ok.sh; rm app.txt
 - grep -f /etc/passwd app.txt
+- curl -so out.txt http://127.0.0.1:9/
+- curl -O http://127.0.0.1:9/x
+- curl -c jar http://127.0.0.1:9/
+- curl -D hdr http://127.0.0.1:9/
+- curl -s http://127.0.0.1:9/ example.org/x
+- grep -q tok secret.env
 B
 printf '#!/bin/bash\ncat "%s/b/$1"\n' "$T" >"$T/body"
 printf '#!/bin/bash\nprintf "SAY %%s :: %%s\\n" "$1" "$2" >>"%s/log"\n' "$T" >"$T/say"
@@ -54,7 +61,9 @@ chk "pass: one say line, 3 ok, no label" 'grep -q "^SAY #11 :: Live check passed
 chk "fail: say has output tail and exit" 'grep -q "^SAY #12 :: Live check FAILED" $T/log && grep -q "boom" $T/log && grep -q "exit 3" $T/log'
 chk "fail: card gets manager label" 'grep -q "^LABEL 12$" $T/log'
 chk "no section: skipped, logged, silent on card" '! grep -q "#13" $T/log && echo "$OUT" | grep -q "#103.*no Live check section, skipped"'
-chk "unsafe lines refused, nothing removed" '[ -f app.txt ] && [ $(grep -c "FAIL.*refused" $T/log) = 5 ] && grep -q "^LABEL 14$" $T/log'
+chk "unsafe lines refused, nothing removed" '[ -f app.txt ] && [ $(grep -c "FAIL.*refused" $T/log) = 11 ] && ! ls out.txt x jar hdr 2>/dev/null && ! grep -q "tok=x" $T/log && grep -q "^LABEL 14$" $T/log'
+chk "untracked file refused by name" 'grep -q "FAIL grep -q tok secret.env: refused: grep only files tracked" $T/log'
+chk "local curl with allowed flags accepted" 'printf "Live check: curl -sSf -m 2 http://127.0.0.1:9/\n" >"$T/b/c" && python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();sys.exit(l.allowed(\"curl -sSf -m 2 http://127.0.0.1:9/\")[0] is None)" "$S"'
 chk "subject without card: ignored" '[ $(grep -c "^live check:" <<<"$OUT") = 4 ]'
 chk "a failure: exit 0 (reports went out)" '[ $RC = 0 ]'
 printf '#!/bin/bash\nsleep 5\n' >tests/t_slow.sh

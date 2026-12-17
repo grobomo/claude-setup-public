@@ -12,8 +12,8 @@ first command; "- " and backticks stripped). Each line is run with
 a timeout, as an argv list (no shell). Only read-only shapes are
 allowed (the PR body can be edited after merge, so it must not be
 able to run anything):
-  curl ... http://127.0.0.1[:port]/... or http://localhost...
-  grep ...           (no -r of /, files inside the live tree)
+  curl [-sSfI combos|-m N] ONE http://127.0.0.1[:port]/ or localhost URL
+  grep [opts] PATTERN FILE...  (FILEs tracked by git; no -r/-e/-f)
   test -e|-f|-d|-x PATH
   bash tests/X.sh | python3 -I tests/X.py (reviewed repo files)
 A refused line counts as a failure (it says why).
@@ -32,6 +32,7 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 SUBJ = re.compile(r"^#(\d+) .* \(#(\d+)\)$")
 URL = re.compile(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?(/|$)")
 META = re.compile(r"[;&|<>$`\\\n]")
+CURL_LONG = ("--silent", "--show-error", "--fail", "--head")
 TEST = re.compile(r"^tests/[\w./-]+\.(sh|py)$|^[\w./-]+/tests/[\w./-]+\.(sh|py)$")
 
 
@@ -63,6 +64,13 @@ def section(body):
     return out
 
 
+def git_files():
+    """tracked files of the live tree (cwd), relative paths."""
+    p = subprocess.run(["git", "ls-files", "-z"], capture_output=True,
+                       text=True)
+    return set(p.stdout.split("\0")) if p.returncode == 0 else set()
+
+
 def inside(path):
     """a relative path that stays inside the cwd (the live tree)."""
     if path.startswith("-"):
@@ -83,21 +91,37 @@ def allowed(line):
         return None, "refused: empty"
     cmd, args = argv[0], argv[1:]
     if cmd == "curl":
-        urls = [a for a in args if "://" in a]
-        bad = [a for a in args
-               if a.startswith(("-o", "--output", "-T", "--upload", "-K",
-                                "--config", "-d", "--data", "-F", "--form"))]
-        if urls and all(URL.match(u) for u in urls) and not bad:
+        # allowlist: flags from CURL_FLAGS (combined letters ok),
+        # -m/--max-time N, then exactly one local URL. No -L: a
+        # redirect could leave localhost.
+        i, urls = 0, []
+        while i < len(args):
+            a = args[i]
+            if a in ("-m", "--max-time") and i + 1 < len(args) \
+                    and re.fullmatch(r"\d+", args[i + 1]):
+                i += 2
+                continue
+            if re.fullmatch(r"-[sSfI]+", a) or a in CURL_LONG:
+                i += 1
+                continue
+            if a.startswith("-"):
+                return None, f"refused: curl flag {a} not allowed"
+            urls.append(a)
+            i += 1
+        if len(urls) == 1 and URL.match(urls[0]):
             return argv, None
-        return None, "refused: curl only reads http://127.0.0.1 or localhost"
+        return None, "refused: curl reads exactly one http://127.0.0.1 or localhost URL"
     if cmd == "grep":
-        if any(a.startswith(("-f", "--file", "-e", "--regexp"))
+        if any(a.startswith(("-f", "--file", "-e", "--regexp", "-r", "-R",
+                             "--recursive", "--dereference-recursive"))
                for a in args):
-            return None, "refused: grep -e/-f (give one pattern)"
+            return None, "refused: grep -e/-f/-r (one pattern, tracked files)"
         files = [a for a in args if not a.startswith("-")][1:]
-        if files and all(inside(f) for f in files):
+        tracked = git_files()
+        if files and all(inside(f) and os.path.relpath(
+                os.path.realpath(f)) in tracked for f in files):
             return argv, None
-        return None, "refused: grep only files in the live tree"
+        return None, "refused: grep only files tracked in the live tree"
     if cmd == "test" and len(args) == 2 and args[0] in ("-e", "-f", "-d", "-x"):
         if inside(args[1]):
             return argv, None
