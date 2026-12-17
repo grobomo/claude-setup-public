@@ -100,6 +100,21 @@ out=$(python3 "$M" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "
 M2="$T/mut2"; sed 's/^        ("counts", not cp, cp),$/        ("counts", True, cp),/' "$G" > "$M2"
 cdiff; bodystat; echo "2 passed" >> "$T/body"
 out=$(python3 "$M2" --diff "$T/diff" --body "$T/body" --files "$T/files"); echo "$out" | grep -q 'counts FAIL' && no "counts mutant survived" || ok "mutant: counts disabled -> caught"
+# preflight (#923): real git repo, draft body refused without lesson/source
+R="$T/repo"; mkdir "$R"; (cd "$R" && git init -q -b main && git config user.email a@b && git config user.name n \
+  && echo x > a && git add a && git commit -qm base && git branch origin/main 2>/dev/null; git checkout -qb w \
+  && mkdir tests && echo 'check a' > tests/test_a.sh && git add tests && git commit -qm w)
+pre() { out=$(cd "$R" && python3 "$1" --preflight "$T/pb" main 2>&1); rc=$?; }
+echo "Mutation test: broke it. Did it." > "$T/pb"; pre "$G"
+[ $rc = 1 ] && echo "$out" | grep -q 'lesson:' && echo "$out" | grep -q 'source:' && echo "$out" | grep -q '^REFUSED' && ok "preflight: no lesson/source -> refused" || no "preflight refuse ($rc: $out)"
+printf 'Mutation test: broke it.\nLesson: none because small.\nSource: none because small.\n' > "$T/pb"; pre "$G"
+[ $rc = 0 ] && ! echo "$out" | grep -q REFUSED && ok "preflight: waiver lines -> passes" || no "preflight waiver ($rc: $out)"
+M3="$T/mut3"; sed 's/^MUST_PASS = .*/MUST_PASS = ()/' "$G" > "$M3"
+echo "Did it." > "$T/pb"; pre "$M3"
+[ $rc = 1 ] && no "preflight mutant survived" || ok "mutant: MUST_PASS emptied -> caught"
+M4="$T/mut4"; sed 's/none because/none becaus/' "$G" > "$M4"
+printf 'Lesson: none because small.\nSource: none because small.\n' > "$T/pb"; pre "$M4"
+[ $rc = 1 ] && ok "mutant: waiver regex broken -> caught" || no "regex mutant survived"
 python3 "$G" --bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad arg -> 2" || no "bad arg ($rc)"
 REPO='' HOME=$T python3 "$G" 7 >/dev/null 2>&1; rc=$?
