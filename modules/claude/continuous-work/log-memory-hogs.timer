@@ -1,0 +1,11 @@
+# Every 2 minutes: log the top memory users if swap/RAM is low (#896).
+[Unit]
+Description=Log memory hogs when swap is nearly full
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

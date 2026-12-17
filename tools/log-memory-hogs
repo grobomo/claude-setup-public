@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""log-memory-hogs: record who uses memory when swap or RAM runs low (#896).
+
+  tools/log-memory-hogs         # run from a timer; log if memory is low
+  tools/log-memory-hogs --fact  # print the one-line session fact, if any
+
+Why: swap filled once and nothing recorded which process did it.
+When SwapFree < 20% of SwapTotal or MemAvailable < 300 MB, append ONE
+jsonl row to OUT: t (epoch), time (HH:MM), mem_avail_mb, swap_used_mb,
+top (8 processes by rss+swap: user, pid, comm, rss_mb, swap_mb) and
+slices (memory.current in MB per user slice). At most one row per 5 min;
+the file rotates to OUT.1 at 1 MB. Read-only on /proc, no root.
+Env (tests): PROC, MEMINFO, SLICES, OUT, NOW, MAX_BYTES, MIN_GAP,
+SWAP_PCT, AVAIL_MB, FACT_AGE.
+"""
+import json, os, pwd, sys, time
+
+E = os.environ.get
+PROC = E("PROC", "/proc")
+MEMINFO = E("MEMINFO", "/proc/meminfo")
+SLICES = E("SLICES", "/sys/fs/cgroup/user.slice")
+OUT = E("OUT", os.path.expanduser("~/.local/state/claude-setup/memory-hogs.jsonl"))
+NOW = int(E("NOW") or time.time())
+MAX_BYTES = int(E("MAX_BYTES", 1000000))
+MIN_GAP = int(E("MIN_GAP", 300))
+SWAP_PCT = int(E("SWAP_PCT", 20))
+AVAIL_MB = int(E("AVAIL_MB", 300))
+FACT_AGE = int(E("FACT_AGE", 3600))
+
+
+def kv(path):
+    d = {}
+    try:
+        for line in open(path):
+            k, _, v = line.partition(":")
+            d[k.strip()] = v.split()[0] if v.split() else ""
+    except OSError:
+        pass
+    return d
+
+
+def mb(kb):
+    return round(int(kb) / 1024)
+
+
+def last_row():
+    try:
+        with open(OUT) as f:
+            lines = f.read().splitlines()
+        return json.loads(lines[-1])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def fact():
+    r = last_row()
+    if not r or NOW - r.get("t", 0) > FACT_AGE or not r.get("top"):
+        return ""
+    p = r["top"][0]
+    return "swap high at %s: top %s (%s) %d MB" % (
+        r["time"], p["comm"], p["user"], p["rss_mb"] + p["swap_mb"])
+
+
+def username(uid):
+    try:
+        return pwd.getpwuid(int(uid)).pw_name
+    except (KeyError, ValueError):
+        return str(uid)
+
+
+def processes():
+    out = []
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return out
+    for n in names:
+        if not n.isdigit():
+            continue
+        s = kv("%s/%s/status" % (PROC, n))
+        if "Name" not in s:
+            continue
+        comm = s["Name"]
+        rss, swap = mb(s.get("VmRSS", 0) or 0), mb(s.get("VmSwap", 0) or 0)
+        out.append({"user": username(s.get("Uid", "?")), "pid": int(n),
+                    "comm": comm, "rss_mb": rss, "swap_mb": swap})
+    out.sort(key=lambda p: -(p["rss_mb"] + p["swap_mb"]))
+    return out[:8]
+
+
+def slices():
+    d = {}
+    try:
+        names = sorted(os.listdir(SLICES))
+    except OSError:
+        return d
+    for n in names:
+        if n.startswith("user-") and n.endswith(".slice"):
+            try:
+                d[n[5:-6]] = round(int(open("%s/%s/memory.current" % (SLICES, n)).read()) / 1048576)
+            except (OSError, ValueError):
+                pass
+    return d
+
+
+def main():
+    if "--fact" in sys.argv[1:]:
+        f = fact()
+        if f:
+            print(f)
+        return 0
+    m = kv(MEMINFO)
+    try:
+        st, sf, av = int(m["SwapTotal"]), int(m["SwapFree"]), int(m["MemAvailable"])
+    except (KeyError, ValueError):
+        return 0
+    low_swap = st > 0 and sf * 100 < st * SWAP_PCT
+    if not (low_swap or av < AVAIL_MB * 1024):
+        return 0
+    r = last_row()
+    if r and 0 <= NOW - r.get("t", 0) < MIN_GAP:
+        return 0
+    row = {"t": NOW, "time": time.strftime("%H:%M", time.localtime(NOW)),
+           "mem_avail_mb": mb(av), "swap_used_mb": mb(st - sf),
+           "top": processes(), "slices": slices()}
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    try:
+        if os.path.getsize(OUT) >= MAX_BYTES:
+            os.replace(OUT, OUT + ".1")
+    except OSError:
+        pass
+    with open(OUT, "a") as f:
+        f.write(json.dumps(row, separators=(",", ":")) + "\n")
+    return 0
+
+
+sys.exit(main())
