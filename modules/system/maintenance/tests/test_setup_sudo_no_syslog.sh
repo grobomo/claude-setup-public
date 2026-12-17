@@ -68,7 +68,7 @@ elif vv=$(visudo --version 2>&1 | head -n 1); ! echo "$vv" | grep -q '^visudo ve
   echo "SKIP  visudo --version: $vv | reason: not classic sudo (visudo-rs has no syslog setting)"
 else
   run apply > /dev/null
-  out=$(visudo -cf "$F"); check "real visudo -cf accepts the file" '[ $? -eq 0 ]'
+  out=$(visudo -cf "$F" 2>&1); check "real visudo -cf accepts the file" '[ $? -eq 0 ]'
   run undo > /dev/null
 fi
 echo "$pass passed, $fail failed"
