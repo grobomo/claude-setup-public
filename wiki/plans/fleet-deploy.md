@@ -1,6 +1,6 @@
 # Plan: deploy to many VPSes safely (#68)
 
-Status: building: step c (move the admin key into the fleet secret; needs the user's yes), step e (howto page; decision 0037 exists) left. Steps a, b, d built (#68). Draft 2026-12-09 CST. Practice target: VPS2. User ask
+Status: building: steps a, b, d built (#68), step e built (#1093). Draft 2026-12-09 CST. Practice target: VPS2. User ask
 (#68): "most secure while relatively convenient; imagine 100
 VPSes; practice on this one and document it."
 
@@ -83,4 +83,4 @@ Step c (move the admin key into the fleet secret) is left out: it needs the user
 1. Step a, role vps_claude_ro_user (built: #68)
 2. Step b, workflow deploy-fleet with environment "fleet" (built: #68)
 3. Step d, log_receiver / log_sender roles (built: #68)
-4. Step e, wiki/howto/deploy-to-many-vpses.md (decision 0037 exists)
+4. Step e, wiki/howto/deploy-to-many-vpses.md (decision 0037 exists) (built: #1093)
