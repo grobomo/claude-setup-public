@@ -14,6 +14,7 @@ How often: every 6 h, and every 30 min while a card with the label `ux` sits in 
 | `no-text-overlap` | neighbouring rows in Now, pinned and the list do not overlap | DOM |
 | `fits-390` | no sideways scroll at 390 px, nothing sticks out on the right (38 columns of text fit) | DOM |
 | `no-empty-gaps` | no gap over 24 px between blocks and rows in Now | DOM |
+| `page-errors` | while the page loads and settles (2.5 s): no script error, no console error, no GET answered 400 or more, no GET that failed (#848) | events |
 | (not a check yet) | colors readable in dark mode; icons the same size; wording the same for the same thing | eyeball |
 
 Not covered: the app behind its login step needs `SNAP_COOKIE_FILE` (see the tool header).
