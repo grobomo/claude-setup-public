@@ -18,6 +18,7 @@ run) case "\$*" in *"node --version") [ -e "$T/nonode" ] && exit 127; echo v22; 
   printf '%s\n' "\$@" > "$T/args"
   for a in "\$@"; do case "\$a" in *:/src:*) s=\${a%%:/src:*}; ls -A "\$s" > "$T/src.ls"
     [ -e "\$s/WIP.txt" ] && echo wip > "$T/wip" ;; esac; done
+  for a in "\$@"; do case "\$a" in *:/out:*) o=\${a%%:/out:*}; echo png > "\$o/shot-1.png" ;; esac; done
   case \$(cat "$T/mode" 2>/dev/null) in
   hang) echo \$\$ > "$T/hang.pid"; exec sleep 30 ;;
   fail) echo "FAIL #574 fixture timed out"; echo "2 screenshots, 0 page errors"
@@ -77,6 +78,22 @@ ok "1l killed caller exits 143" "$([ "$rc" = 143 ] && echo y)"
 nm=$(grep -x 'claude-browser-check-.*' "$T/args")
 ok "1m killed caller: rm -f NAME called" "$(grep -qx "rm -f $nm" "$T/rm.log" && echo y)"
 kill "$(cat "$T/hang.pid")" 2>/dev/null
+echo fail > "$T/mode"
+# 1n-1u (#974): --keep DIR
+rm -f "$T/mode"
+t "1n no --keep: passes, prints no kept line" 0 "passed"
+ok "1n2 no --keep: no kept line, nothing left" "$(printf %s "$out" | grep -q '^kept' || echo y)"
+t "1o --keep copies the png, creates DIR" 0 "kept 1 screenshots in $T/kept/a" --keep "$T/kept/a/"
+ok "1p png is in DIR" "$([ "$(cat "$T/kept/a/shot-1.png")" = png ] && echo y)"
+t "1q --keep non-empty DIR -> refused rc 2" 2 "not an empty directory" --keep "$T/kept/a"
+mkdir "$T/kept/e"; ln -s "$T/kept/e" "$T/kept/link"
+t "1r --keep symlink -> refused rc 2" 2 "is a symlink" --keep "$T/kept/link"
+t "1r2 --keep symlink with slash -> refused" 2 "is a symlink" --keep "$T/kept/link/"
+ok "1r3 symlink target stayed empty" "$([ -z "$(ls -A "$T/kept/e")" ] && echo y)"
+t "1s --keep without DIR -> usage rc 2" 2 "usage:" --keep
+echo fail > "$T/mode"
+t "1t --keep on a failing run still copies, rc 1" 1 "kept 1 screenshots in $T/kept/f" --keep "$T/kept/f"
+ok "1u failed run: png kept" "$([ -f "$T/kept/f/shot-1.png" ] && echo y)"
 echo fail > "$T/mode"
 t "2 FAIL line shown, rc 1" 1 "^FAIL #574 fixture timed out"
 echo crash > "$T/mode"
