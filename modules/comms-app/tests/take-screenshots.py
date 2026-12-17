@@ -1493,7 +1493,8 @@ def shots(page, mode):
     # #844: waiting deploys float at the top under title and links;
     # the usage and search rows sit below the bar (moved by --ah) and
     # stay tappable; reachable while scrolled, tall bar capped at 30%
-    for n in (1, 3):
+    base_top = None  # first card top with no waiting deploy
+    for n in (0, 1, 3):
         runs = [{"name": "deploy %d" % i, "url": "https://example.test/run/%d" % i}
                 for i in range(n)]
         # bind runs here: a (route, request) handler would turn a
@@ -1508,8 +1509,14 @@ def shots(page, mode):
         f = page.evaluate("""(() => {var q=function(s){return document.querySelector(s)},
           L=q('#list li:not(.grp)'),N=q('#nowl li'),F=N&&N.offsetParent?N:L;
           return F.getBoundingClientRect().top-q('#approve').offsetHeight})()""")
-        if f > 300:
-            fail("#956 with %d waiting deploy(s): first card top minus bar %.0f px, over 300" % (n, f))
+        # the bar is out of the flow: the cards sit exactly its height lower
+        # than with no deploy (the absolute 300 px is the #956 check on main)
+        if n == 0:
+            base_top = f
+            page.evaluate("localStorage.setItem('sopen','1')")
+            continue
+        if abs(f - base_top) > 4:
+            fail("#844 with %d waiting deploy(s): first card top minus bar is %.0f px, %.0f without a deploy" % (n, f, base_top))
         page.evaluate("localStorage.setItem('sopen','1')")
         # #usage and the search box are not covered by the bar
         c = page.evaluate("""(() => {return ['usage','sq'].map(function(i){

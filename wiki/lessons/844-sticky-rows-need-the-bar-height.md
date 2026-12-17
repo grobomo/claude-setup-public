@@ -10,3 +10,5 @@
 - A fixed element has `offsetParent` null: do not use it to ask "is it shown".
 - After a rebase, word-diff against main: a "keep mine" resolution can undo a neighbour's change on the same long CSS line.
 - No local Chrome (#694): CI is the only browser; download its artifact (`gh run download RUN -n comms-app-screenshots`) to see the PNGs.
+
+Check relative, not absolute (#844): a fixed 300 px limit on "first card minus bar" failed with 1 and 3 deploys alike (389), so the bar height was right and the page had an unrelated constant. Compare with the same page with no deploy instead: the difference is the thing the CSS controls. If you cannot run the browser here, say so and print the numbers in the FAIL line.
