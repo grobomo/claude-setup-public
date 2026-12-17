@@ -461,10 +461,26 @@ def file_standing_card(cards=(), n=1):
     filed, so the alarm sees "filed" even if the last call said
     "nothing due"."""
     opn = ",".join(str(x["number"]) for x in cards if x.get("state") == "OPEN")
-    filed_any, msg = False, ""
+    filed_any, msg, planned = False, "", False
+    def ask():
+        return run(env("ROUTE_STANDING_CMD", os.path.join(HERE, "file-standing-card")),
+                   "--apply", extra_env={"STANDING_OPEN": opn}).strip()
     for _ in range(max(1, n)):
-        out = run(env("ROUTE_STANDING_CMD", os.path.join(HERE, "file-standing-card")),
-                  "--apply", extra_env={"STANDING_OPEN": opn}).strip()
+        out = ask()
+        if not out.startswith("filed") and not planned:
+            # Decision 0099: nothing due and a worker is idle: refill the
+            # backlog now (once per run), then ask the filer again.
+            planned = True
+            try:
+                pout = run(env("ROUTE_PLANNER_CMD", os.path.join(
+                    HERE, "..", "modules", "claude", "role-agents",
+                    "refill-backlog-from-plans.py")), "--apply", "--starved").strip()
+                journal(f"planner: {pout[:80]}")
+            except Exception as e:  # a failed planner must not stop the filer
+                print(f"planner failed: {e}")
+                journal("planner: failed")
+            else:
+                out = ask()
         m = re.match(r"filed \S+: .*?#(\d+)", out)
         msg = f"standing: filed #{m.group(1)}" if m else (
             f"standing: filed ({out[:80]})" if out.startswith("filed") else f"standing: skip ({out[:80]})")

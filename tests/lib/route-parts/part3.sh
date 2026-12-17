@@ -190,6 +190,12 @@ cat >"$T/bin/standing" <<'XEOF'
 echo "standing $* open=$STANDING_OPEN" >>"$RT/log"; echo "filed x: Queued: #900 Job"
 XEOF
 chmod +x "$T/bin/standing"; export ROUTE_STANDING_CMD=$T/bin/standing
+# #1083: fake planner (never the real one); logs its call
+cat >"$T/bin/planner" <<'XEOF'
+#!/bin/bash
+echo "planner $*" >>"$RT/log"; echo "added plan-x-1"
+XEOF
+chmod +x "$T/bin/planner"; export ROUTE_PLANNER_CMD=$T/bin/planner
 sage 360; reset; cards "$(card 5 Now 3 "$W")"; r
 chk "ST1 starved, nothing queued: standing tool called once with --apply" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
 sage 240; reset; cards "$(card 5 Now 3 "$W")"; r
@@ -231,9 +237,34 @@ S3="$(( $(date +%s) - 360 ))"
 sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
 chk "ST10 3 starved, plenty due: 3 filings, 3 journal lines" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 3 ] && [ "$(grep -c "standing: filed #90[123]" "$WL")" = 3 ]'
 sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=1 ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
-chk "ST11 only 1 due: stops at the first 'nothing due' (2 calls), 1 filed" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 2 ] && [ "$(grep -c "standing: filed" "$WL")" = 1 ] && grep -q "standing: skip (nothing due)" "$WL"'
+chk "ST11 only 1 due: stops at 'nothing due' (2 calls, planner, 1 retry), 1 filed" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 3 ] && [ "$(grep -c "standing: filed" "$WL")" = 1 ] && grep -q "standing: skip (nothing due)" "$WL"'
 sage 360; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-n r
 chk "ST12 1 starved worker: exactly 1 filing" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
+# #1083 (decision 0099): starved + nothing due -> planner once, then the filer again
+sage 360; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=0 ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "PL1 starved, nothing due: planner once with --apply --starved, filer asked again" '[ "$(grep -c "^planner --apply --starved$" <<<"$LOG")" = 1 ] && [ "$(grep -c "^standing --apply" <<<"$LOG")" = 2 ]'
+sage 360; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; r
+chk "PL2 starved, a card was due: planner not called" '[[ $LOG != *planner* ]]'
+sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=0 ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "PL3 3 starved, nothing due: still ONE planner call per run" '[ "$(grep -c "^planner " <<<"$LOG")" = 1 ]'
+sage 240; reset; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=0 ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "PL4 not starved: planner not called" '[[ $LOG != *planner* ]]'
+cat >"$T/bin/planner-fail" <<'XEOF'
+#!/bin/bash
+exit 1
+XEOF
+chmod +x "$T/bin/planner-fail"
+sage 360; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=0 ROUTE_PLANNER_CMD=$T/bin/planner-fail ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "PL5 planner fails: router goes on (journal says skip), no crash" 'grep -q "standing: skip" "$WL"'
+cat >"$T/bin/standing-seq" <<'XEOF'
+#!/bin/bash
+echo "standing $*" >>"$RT/log"
+n=$(cat "$RT/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n >"$RT/n"
+if [ "$n" = 2 ]; then echo "filed x: Queued: #950 Job"; else echo "nothing due"; fi
+XEOF
+chmod +x "$T/bin/standing-seq"
+sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-seq r
+chk "PL6 nothing due, planner, filed, then nothing due again: planner NOT called twice" '[ "$(grep -c "^planner " <<<"$LOG")" = 1 ] && [ "$(grep -c "^standing --apply" <<<"$LOG")" = 3 ]'
 # #997 (#976 phase 3): starved 30+ min and nothing filed -> one alert
 AL=$RT/sec.log; AM=$STATE_DIR/refill-alarm
 al() { grep -c "add-local alert Queue refill failed" "$AL" 2>/dev/null || true; }
