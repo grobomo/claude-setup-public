@@ -8,6 +8,10 @@ Run: python3 -I test_wake_result.py   Prints PASS/FAIL and "failed N".
 """
 import importlib.util, json, os, sys, tempfile, time
 H = os.path.dirname(os.path.abspath(__file__))
+# #944: manager_name() is $CLAUDE_STATUS_NAME or the login name. Pin it,
+# so a worker login (claude2) is not taken for the manager row.
+MGR = "mgr-test"
+os.environ["CLAUDE_STATUS_NAME"] = MGR
 sp = importlib.util.spec_from_file_location("app", os.path.join(H, "..", "serve-comms-app.py"))
 app = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(app)
@@ -64,9 +68,9 @@ check("a later tick does not change a shown result", app.wake_text("claude2", T0
 check("gone after 30 s -> button back", app.wake_text("claude2", T0 + 21 + app.WAKE_SHOW) == "")
 app.WAKE_LAST.clear(); app.WAKE_RES.clear()
 check("never tapped -> no text", app.wake_text("claude2", T0) == "")
-fresh(); app.manager_name = lambda: "claude2"
-check("manager: plain 'Wake sent'", app.wake_text("claude2", T0 + 5) == "Wake sent")
-check("manager: button back after a minute", app.wake_text("claude2", T0 + app.WAKE_GAP + 1) == "")
+fresh(MGR)
+check("manager: plain 'Wake sent'", app.wake_text(MGR, T0 + 5) == "Wake sent")
+check("manager: button back after a minute", app.wake_text(MGR, T0 + app.WAKE_GAP + 1) == "")
 
 # remote idle time from starved.since
 since = T0 - 600
