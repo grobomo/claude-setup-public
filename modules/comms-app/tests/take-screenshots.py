@@ -2387,12 +2387,13 @@ def sched_box_scroll(browser):
         if not (v["fShown"] and v["fBelow"]):
             fail(f"#1119 ({mode}): frequent line not below the list: {v}")
         page.screenshot(path=os.path.join(out, f"{mode}-1119-sched-box.png"))
-        page.evaluate("document.querySelector('#schedl').scrollTop=0")
+        # #1187: a middle place, not 0: a rebuild alone also ends at 0.
+        page.evaluate("document.querySelector('#schedl').scrollTop=40")
         page.wait_for_timeout(100)
         page.click("#refresh")  # load() -> usage() -> schedget(); app JS is in a closure
         page.wait_for_timeout(500)
         v = page.evaluate(js)
-        if v["top"] != 0:
+        if v["top"] != 40:
             fail(f"#1119 ({mode}): refresh moved the user's scroll place: {v}")
         ctx.close()
 
