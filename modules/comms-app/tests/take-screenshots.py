@@ -1512,6 +1512,8 @@ def shots(page, mode):
     # links row (not over it), search bar right under it, on screen.
     # #844: the fake deploy keeps the Approve bar (g[11] px) between
     # links and usage, so usage starts g[11] px under the links.
+    # With no deploy waiting the bar is 0 px (g[11] == 0), so this
+    # is exactly the old #446 check; the bar only adds its height.
     if (g[10] < 10 or abs(g[8] - g[3] - g[11]) > 2 or abs(g[4] - g[9]) > 2
             or g[8] > PHONE_H):
         fail("#446 usage line not pinned under links: %r" % g)
