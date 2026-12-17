@@ -1,4 +1,4 @@
-# 0090: Worker PRs merge on green CI
+# 0091: Worker PRs merge on green CI
 
 Status: accepted (2026-12-16, card #948)
 

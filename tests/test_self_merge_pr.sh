@@ -298,7 +298,7 @@ t "merge refused (new push): exit 2" '[ $rc = 2 ] && grep -q "^not merged" <<<"$
 reset; w2; rm -f "$RD"/*; printf 'secret @ in a fix\n' >"$RD/pr-12-${H:0:12}-e3b0c442.refused"; go --owner claude7 --saved-review 12
 t "#569 saved missing + .refused: reason named" '[ $rc = 2 ] && ! merged && grep -q "auto-review refused: secret @ in a fix" <<<"$out"'
 
-# #948 (decision 0090): default REVIEW_GATE=advisory: green CI and no
+# #948 (decision 0091): default REVIEW_GATE=advisory: green CI and no
 # protected path merge without waiting for (or obeying) the review
 unset REVIEW_GATE
 reset; w2; rm -f "$RD"/*; saved changes; go --owner claude7 --saved-review 12
