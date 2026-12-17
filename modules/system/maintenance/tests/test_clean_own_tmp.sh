@@ -1,0 +1,57 @@
+#!/bin/sh
+# Tests clean-own-tmp.sh (#1142) in a temp dir: fake old entries, a
+# symlink to outside, a live cwd, a registered git worktree.
+# Safe anywhere: changes nothing outside a temp dir.
+# Usage: sh tests/test_clean_own_tmp.sh
+# Checks are strings run by eval (shellcheck cannot see inside).
+# shellcheck disable=SC2016,SC2034
+set -u
+S=$(cd "$(dirname "$0")/.." && pwd)/clean-own-tmp.sh
+T=$(mktemp -d)
+pids=
+trap '[ -z "$pids" ] || kill $pids 2>/dev/null; rm -rf "$T"' EXIT INT TERM
+pass=0 fail=0
+ok() { echo "PASS  $1"; pass=$((pass+1)); }
+no() { echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); }
+chk() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
+OLD=$(date -d '5 days ago' +%Y%m%d%H%M)
+setup() {
+  rm -rf "$T/tmp" "$T/outside" "$T/repo"; mkdir -p "$T/tmp" "$T/outside"
+  echo keep > "$T/outside/precious"
+  mkdir -p "$T/tmp/olddir/sub"; head -c 2048 /dev/zero > "$T/tmp/olddir/sub/f"
+  echo x > "$T/tmp/oldfile"; echo x > "$T/tmp/newfile"
+  mkdir "$T/tmp/oldtop-newinside"; echo x > "$T/tmp/oldtop-newinside/fresh"
+  mkdir "$T/tmp/busy"
+  ln -s "$T/outside" "$T/tmp/link"
+  git init -q "$T/repo" && git -C "$T/repo" commit -q --allow-empty -m i
+  git -C "$T/repo" worktree add -q "$T/tmp/wtlive" 2>/dev/null
+  mkdir "$T/tmp/wtdead"
+  git -C "$T/repo" worktree add -q "$T/tmp/wtgone" 2>/dev/null
+  rm -rf "$T/tmp/wtgone"                  # stale record: prune drops it
+  find "$T/tmp" -mindepth 1 ! -name fresh ! -name newfile -exec touch -h -t "$OLD" {} +
+  touch -h -t "$OLD" "$T/tmp/oldtop-newinside"
+}
+export CLEAN_TMP_DIRS="$T/tmp" CLEAN_TMP_REPOS="$T/repo"
+setup
+(cd "$T/tmp/busy" && exec sleep 300) & pids="$pids $!"
+sleep 0.2; touch -t "$OLD" "$T/tmp/busy"
+out=$(sh "$S" --dry-run 2>&1)
+chk "dry run lists old dir" '[[ $out == *"would delete"*"/olddir"* ]]'
+chk "dry run lists old file" '[[ $out == *"/oldfile"* ]]'
+chk "dry run prints total" '[[ $out == *"would delete 4 entries"* ]]'
+chk "dry run deletes nothing" '[ -d "$T/tmp/olddir" ] && [ -f "$T/tmp/oldfile" ]'
+out=$(sh "$S" 2>&1)
+chk "old dir deleted" '[ ! -e "$T/tmp/olddir" ]'
+chk "old file deleted" '[ ! -e "$T/tmp/oldfile" ]'
+chk "new file kept" '[ -f "$T/tmp/newfile" ]'
+chk "dir with fresh content kept" '[ -f "$T/tmp/oldtop-newinside/fresh" ]'
+chk "live cwd kept" '[ -d "$T/tmp/busy" ]'
+chk "registered worktree kept" '[ -d "$T/tmp/wtlive" ]'
+chk "unregistered old dir deleted" '[ ! -e "$T/tmp/wtdead" ]'
+chk "symlink removed as link" '[ ! -L "$T/tmp/link" ]'
+chk "symlink target untouched" '[ -f "$T/outside/precious" ]'
+chk "stale worktree pruned" '! git -C "$T/repo" worktree list | grep -q wtgone'
+out=$(sh "$S" --days x 2>&1); rc=$?
+chk "bad --days exits 2" '[ $rc = 2 ]'
+echo "passed $pass, failed $fail"
+[ "$fail" = 0 ]
