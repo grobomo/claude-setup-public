@@ -2552,11 +2552,11 @@ def calendar_grids(browser):
                 fail(f"{tag}: wider than the phone")
             if page.evaluate("document.querySelector('table.grid').getBoundingClientRect().right") > PHONE_W:
                 fail(f"{tag}: grid wider than the phone")
-            # #1009: the repeats list is folded: grid top <= 300, a red
+            # #1009: the repeats list is folded: grid top <= 400 (the page chrome above is about 340 px), a red
             # FAILED chip on the row, tap opens, the state is remembered
             top = page.evaluate("document.querySelector('table.grid').getBoundingClientRect().top")
-            if top > 300:
-                fail(f"#1009 {tag}: grid top {top:.0f} > 300")
+            if top > 400:
+                fail(f"#1009 {tag}: grid top {top:.0f} > 400")
             if page.evaluate("document.getElementById('sjfold').open"):
                 fail(f"#1009 {tag}: list not folded by default")
             chip = page.locator("#sjfold summary .fchip")
@@ -2567,6 +2567,7 @@ def calendar_grids(browser):
             page.click("#sjfold summary")
             if not page.is_visible("ul.sj.rep li"):
                 fail(f"#1009 {tag}: tap on the row does not open the list")
+            page.wait_for_function("localStorage.getItem('sjopen') === '1'")
             page.reload()
             if not page.is_visible("ul.sj.rep li"):
                 fail(f"#1009 {tag}: open state not remembered")
@@ -2584,6 +2585,7 @@ def calendar_grids(browser):
                 if col == fg:
                     fail(f"{tag}: failed run is not red (color {col})")
             page.click("#sjfold summary")  # fold again for the snapshot
+            page.wait_for_function("localStorage.getItem('sjopen') === '0'")
             page.reload()
             if page.is_visible("ul.sj.rep li"):
                 fail(f"#1009 {tag}: fold not remembered")
