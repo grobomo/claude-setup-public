@@ -2,8 +2,10 @@
 
 When no standing job in [standing-work.md](standing-work.md) is due,
 `tools/file-standing-card` files the top entry here that has no
-`- filed: #N` line, as a Queued worker-ok card at P4 (user cards at P3
-go first), and then adds that line. Format as standing-work.md, but
+`- filed: #N` line and is not in the state file, as a Queued worker-ok
+card at P4 (user cards at P3 go first), and records it in the state file
+as `backlog:<id>` (#1003; this file is never written by the tool). A
+hand-written `- filed: #N` line means skip this entry. Format as standing-work.md, but
 with no `cadence:`. Each entry names its source plan. Add jobs at the
 bottom; never put secrets or hostnames in them.
 
