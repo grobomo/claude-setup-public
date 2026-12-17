@@ -59,3 +59,12 @@ Status: building: step 2 (read the dry-day log, then turn on WATCHDOG_ESCALATE=1
 
 ## Undo
 `systemctl --user disable --now office-watchdog.timer`; remove the module dir, `roster.py` use stays (harmless), delete watchdog state files.
+
+## Phases (each one worker card, in build order; "built: #N" marks a built step)
+
+1. `check-office.py` in dry mode with M1, M2, M3, M4, the STOP-ALL half-done check and tests (built: #474).
+2. Units, `install-continuous-work.sh` lists and the wake script age check (built: #476, #481).
+3. Escalation ladder and caps, off by default (built: #478).
+4. Remote rows: `check-office.py` reads each remote host through the router's `roster()` and `ssh()` (as `tools/stop-all-claude` does, #470) and checks the remote workers with the same thresholds. Fake-ssh tests: host down, host back, slow answer. Mutant: count an unreachable host as healthy.
+
+Not in the list (need the user or the manager): reading the dry-day log and turning on `WATCHDOG_ESCALATE=1`, and the CI job line (`.github/workflows` is protected).

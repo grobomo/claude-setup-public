@@ -38,3 +38,13 @@ The user, #243 (from the receptionist chat): "paste images into the receptionist
 3. Chat page: thumbnails, busy state, error mapping, history count. Tests (held `page.route`) and 390 px phone screenshots; `#cfoot` still resizes.
 4. Hand-over: `commit_raw`, links in the item, expired file, failed commit (fake gh). Mutant: skip the links.
 5. Ship, screenshots on #243, ask the user to try.
+
+## Phases (each one worker card, in build order; "built: #N" marks a built step)
+
+1. Server and chat page: `validate_image`, `STATE/chat-pics/`, prompt line, `pics` in the log (built: #243).
+2. Shared picture JS kit in `help.js` (built: #503).
+3. Chat page: thumbnails, busy state, error mapping, history count (built: #509).
+4. Hand-over: `commit_raw` and links in the queued item (built: #505).
+5. Phone screenshots (390 px) of the picture flow in the CI screenshot job: attach, busy, error, bubble count. Fix what they show; no other code change planned.
+
+Not in the list: asking the user to try it. The PR's "How to test" does that.

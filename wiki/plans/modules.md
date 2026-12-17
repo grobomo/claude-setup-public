@@ -134,3 +134,10 @@ inventory), CI workflows at the repo root, this plan.
   test the real thing; logs before code; phone-first output; verify before trust.
 - How-tos that belong to a module -> move into that module's `docs/`.
 - User-specific details to keep out of anything that will be public.
+
+## Phases (each one worker card, in build order; "built: #N" marks a built step)
+
+1. Layout, moves and the modules that exist: system, hardening/ssh, claude/lock, research, config-snapshot (built: #42, #43).
+2. `modules/hardening/firewall`: decision record (tool choice: firewalld, with the sources), then the module with README, preflight, plan and `yes`, `status` and `undo` as the module conventions say, and container tests with a deliberate break. Applying it on this server needs sudo and is not part of this phase.
+
+Not in the list: `backup/restic` (the user's choices are pending and it has its own plan, [backup-and-recovery](backup-and-recovery.md)) and anything that applies a module here with sudo.
