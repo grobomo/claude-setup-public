@@ -78,5 +78,18 @@ reset; bc Verify Now; cm 9 "$(c 'Blocked: waits on #3 and #4')"; st issue 3 OPEN
 t "U19 mixed: one Verify, one Now -> stays blocked" '[ "$(edits)" = 0 ]'
 reset; bc Verify Now; cm 9 "$(c 'Blocked: waits on #3 and #4')"; st issue 4 CLOSED; go
 t "U20 one Verify, one closed -> lifted" '[ "$(edits)" = 1 ] && grep -q "Verify/Done: #3\." "$T/say.log"'
+# #1005: a router "Unblocked:" note newer than the newest Blocked: means
+# that reason was used; the label is a new block whose reason is pending
+UN='[L4 router] Unblocked: #3 closed or merged.'
+reset; cm 9 "$(c 'Blocked: waits on #3'),$(c "$UN")"; st issue 3 CLOSED; go
+t "U21 Unblocked note after the old reason, no new one yet -> stays blocked" '[ "$(edits)" = 0 ] && [ ! -e "$T/say.log" ]'
+reset; cm 9 "$(c 'Blocked: waits on #3'),$(c "$UN"),$(c 'Blocked: now waits on #4')"; st issue 3 CLOSED; st issue 4 CLOSED; go
+t "U22 then a new reason naming a done card -> lifted" '[ "$(edits)" = 1 ] && grep -q "Unblocked: #4 " "$T/say.log"'
+reset; cm 9 "$(c 'Blocked: waits on #3'),$(c "$UN"),$(c 'Blocked: now waits on #4')"; st issue 3 CLOSED; st issue 4 OPEN; go
+t "U23 then a new reason naming an open card -> stays blocked" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c 'Blocked: waits on #3'),$(c 'Unblocked: #3 closed or merged.')"; st issue 3 CLOSED; go
+t "U24 untagged Unblocked: line also counts" '[ "$(edits)" = 0 ]'
+reset; cm 9 "$(c 'Blocked: waits on #3'),$(c 'not Unblocked: yet, see #3')"; st issue 3 CLOSED; go
+t "U25 Unblocked: mid-line is not a note -> lifted" '[ "$(edits)" = 1 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
