@@ -215,3 +215,8 @@ Test: [test_idle_no_worker_cards.py](../modules/comms-app/tests/test_idle_no_wor
 While the search box has text, the list page shows the matches and nothing else: the Scheduled tasks box is hidden (body class `srch`, the same pattern as the updates and recent views), and it comes back when the text is empty or the x is tapped. A box above the list pushes the first match down the small screen, and it has nothing to do with the query. Same idea as the updates and recent views, which already hide it.
 
 Test: [test_search_hides_sched.py](../modules/comms-app/tests/test_search_hides_sched.py) checks the CSS rule and the filter() toggle (mutating either is caught); `search_hides_sched` in [take-screenshots.py](../modules/comms-app/tests/take-screenshots.py) types in the box, clears it by text and by the x, in light and dark.
+
+## Plain words, no variable names (#955)
+Text the user reads says what it means in plain words: "Router is off", not "router off (ROUTE_ENABLED)"; "second server", not "VPS2". A variable or setting name may appear only in a tap-for-details place (a title or detail line). An icon button carries a short visible label (Recent, Updates); a button whose list is empty is hidden (a CSS `display` rule beats the `hidden` attribute, so add a `[hidden]` rule); a button is named for what it does ("Hide", not "X"); a card state is a filled chip, never a bordered box that looks like an input.
+
+Test: PW1-PW4 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh) (one per item; WA1 and SR1 check the words). Each was mutated back to the old text and FAILED.

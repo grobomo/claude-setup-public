@@ -54,7 +54,7 @@ check("#cstat no longer holds the alarm line",
 i = src.index("function alarmchip(")
 ch = src[i:src.index("return ac}", i)]
 check("chip keeps 'Alarm: ' lines and the on state",
-      '"Alarm: "+x' in ch and '" on"' in ch)
+      '"Alarm: ")+x' in ch and '" on"' in ch)
 check("chip taps fold/unfold, keyboard too",
       'ac.classList.toggle("open")' in ch and 'e.key=="Enter"' in ch)
 check("chip on = bold", rule("#stopbar .alarm.on")
