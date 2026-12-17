@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash tests/test_scan_for_private_data.sh
       - run: tools/install-shellcheck "$RUNNER_TEMP/sc" && echo "$RUNNER_TEMP/sc" >> "$GITHUB_PATH"  # #329 pin
-      - run: shellcheck tests/test_scan_for_private_data.sh
+      - run: tools/shellcheck-ci tests/test_scan_for_private_data.sh
   # Deny-list scan plus gitleaks on files and full history, via
   # the reusable workflow (#205), scanner taken from this push.
   leaks:
