@@ -42,6 +42,22 @@ echo started >> "$CLEAN_LOG"
 EOF2
 chmod +x "$T/clean"
 export DISK_CLEAN_CMD="$T/clean" CLEAN_LOG="$T/cleans" CLEAN_FAIL="$T/cfail"
+# Fake journalctl (#1096): prints $JDIR/system or $JDIR/user (JSON
+# lines) by scope; $JDIR/deny makes --system fail like a user not in
+# group systemd-journal. Every call's args go to $JDIR/args.
+export JDIR="$T/j" DISK_JOURNAL="$T/journalctl" TZ=UTC
+mkdir "$JDIR"
+cat > "$T/journalctl" <<'EOF3'
+#!/bin/sh
+echo "$*" >> "$JDIR/args"
+case "$*" in
+  *--system*) [ -e "$JDIR/deny" ] && { echo "No journal files were opened due to insufficient permissions." >&2; exit 1; }
+              cat "$JDIR/system" 2>/dev/null ;;
+  *) cat "$JDIR/user" 2>/dev/null ;;
+esac
+exit 0
+EOF3
+chmod +x "$T/journalctl"
 : > "$CLEAN_LOG"
 : > "$CARD_LOG"
 run() {
@@ -169,6 +185,98 @@ out=$(cs 95)
 check "failed start: reported" 'echo "$out" | grep -q "cleanup failed (nope)$"'
 rm "$CLEAN_FAIL"; cs 95 >/dev/null
 check "failed start is retried" '[ "$(wc -l < "$CLEAN_LOG" | tr -d " ")" = 1 ]'
+
+# --- jump vs trend (#1096) ----------------------------------------
+# B = 14:00 UTC. qs STATE PCT: 25 samples, 15 min apart, used KB
+# from the function u(i); prints the last run's line.
+B=1000800
+qs() {
+  rm -f "$T/$1.json"; i=0
+  while [ $i -le 24 ]; do
+    echo "$2" > "$PCT_FILE"; u $i > "$USED_FILE"
+    o=$(DISK_DF="$T/df2" DISK_NOW=$((B + i * 900)) \
+      python3 -I "$D/check-disk-usage.py" --warn 70 --urgent 80 \
+      --critical 90 --rearm 65 --state "$T/$1.json")
+    i=$((i + 1))
+  done
+  echo "$o"
+}
+: > "$CARD_LOG"
+# flat (+50 MB/h) with one +3.4 GB step between 17:45 and 18:00
+u() { echo $((24000000 + $1 * 12800 + ($1 >= 16) * 3565158)); }
+out=$(qs st1 50)
+check "flat+step: jump reported apart from the trend" \
+  'echo "$out" | grep -q "jumped +3.4 GB between 17:45 and 18:00; otherwise growing 48 MB/h, full in about 1019 h"'
+# steady fast growth, 5 GB/h: every 15-min delta is 1.25 GB
+u() { echo $((1000000 + $1 * 1310720)); }
+out=$(qs st2 50)
+check "steady 5 GB/h: a trend, not a jump" \
+  'echo "$out" | grep -q "level 0->0 (ok) growing 5120 MB/h, full in about 10 h" && ! echo "$out" | grep -q jumped'
+# cleanup drop of 3 GB on a flat disk
+u() { echo $((24000000 - ($1 >= 10) * 3145728)); }
+out=$(qs st3 50)
+check "drop: reported as a jump, flat otherwise" \
+  'echo "$out" | grep -q "jumped -3.0 GB between 16:15 and 16:30; otherwise not growing"'
+# steady shrink
+u() { echo $((24000000 - $1 * 50000)); }
+out=$(qs st4 50)
+check "steady shrink: not growing, no jump" \
+  'echo "$out" | grep -q "level 0->0 (ok) not growing" && ! echo "$out" | grep -q jumped'
+check "no cards from jump or trend runs" '[ "$(cards)" = 0 ]'
+
+# --- disk was full between samples (#1096) --------------------------
+jl() {  # jl SECONDS UNITFIELD UNIT MESSAGE: one journal JSON line
+  printf '{"__REALTIME_TIMESTAMP":"%s000000","%s":"%s","MESSAGE":%s}\n' "$@"
+}
+# 16:00:24 UTC = 1008024; base for these runs: 16:15 = 1008900
+{ jl 1008024 _SYSTEMD_UNIT b.service '"write: No space left on device"'
+  jl 1008030 _SYSTEMD_UNIT a.service '"OSError: [Errno 28] x"'
+  jl 1008058 _SYSTEMD_UNIT a.service '"ENOSPC while saving"'
+  jl 1008059 _SYSTEMD_UNIT c.service '"all fine"'; } > "$JDIR/system"
+fr() {  # fr NOW: one run at 30% (below every level)
+  echo 30 > "$PCT_FILE"; echo 1000000 > "$USED_FILE"
+  DISK_DF="$T/df2" DISK_NOW=$1 python3 -I "$D/check-disk-usage.py" \
+    --warn 70 --urgent 80 --critical 90 --rearm 65 --state "$T/f.json"
+}
+: > "$CARD_LOG"; : > "$JDIR/args"
+out=$(fr 1008900)
+check "ENOSPC in journal at 30%: line says / was full" \
+  'echo "$out" | grep -q "level 0->0 (ok) .*, / was full at 16:00 (3 errors, units: a.service, b.service) (card posted)$"'
+check "was-full card: critical title, P1, units in body" \
+  '[ "$(cards)" = 1 ] && grep -q "^Critical: / was full at 16:00|.*units: a.service, b.service.*|--label|P1|$" "$CARD_LOG"'
+check "first run scans the last 15 min, both journals" \
+  'grep -q -- "--system .*--since=@1008000 --until=@1008900" "$JDIR/args" && grep -q -- "--user .*--since=@1008000" "$JDIR/args"'
+: > "$JDIR/args"
+out=$(fr 1009800)
+check "next run scans from the last run" \
+  'grep -q -- "--since=@1008900 --until=@1009800" "$JDIR/args"'
+check "full again within 6 h: no second card" \
+  '[ "$(cards)" = 1 ] && echo "$out" | grep -q "was full at 16:00 (3 errors.*(no card, one sent in the last 6 h)$"'
+out=$(fr $((1008900 + 6 * 3600)))
+check "after 6 h: a new card" '[ "$(cards)" = 2 ]'
+# no ENOSPC: no card, no text
+echo '{"__REALTIME_TIMESTAMP":"1008000000000","MESSAGE":"ok"}' > "$JDIR/system"
+rm -f "$T/f.json"; : > "$CARD_LOG"
+out=$(fr 1008900)
+check "no ENOSPC: no card, no was-full text" \
+  '[ "$(cards)" = 0 ] && ! echo "$out" | grep -q "was full"'
+# system journal not readable: user journal still read
+touch "$JDIR/deny"
+{ jl 1008100 _SYSTEMD_USER_UNIT u.service '[69,78,79,83,80,67]'
+  echo 'not json'; } > "$JDIR/user"
+rm -f "$T/f.json"; : > "$CARD_LOG"
+out=$(fr 1008900); rc=$?
+check "system journal denied: user hit (byte-array msg) found, noted" \
+  '[ $rc = 0 ] && echo "$out" | grep -q "/ was full at 16:01 (1 errors, units: u.service) (card posted), system journal not readable$"'
+# failed post: window kept, next run scans it again and posts
+rm -f "$T/f.json"; : > "$CARD_LOG"; touch "$CARD_FAIL"
+out=$(fr 1008900)
+check "was-full card failed: reported" 'echo "$out" | grep -q "(card failed (boom))"'
+rm -f "$CARD_FAIL"; : > "$JDIR/args"
+out=$(fr 1009800)
+check "after a failed card: same window again, card posted" \
+  'grep -q -- "--since=@1008000 " "$JDIR/args" && [ "$(cards)" = 1 ]'
+rm -f "$JDIR/deny" "$JDIR/user" "$JDIR/system"
 
 # --- scratch cleanup ----------------------------------------------
 B="$T/base"; S="$T/sessions"; mkdir -p "$B/proj" "$B/other" "$S"
