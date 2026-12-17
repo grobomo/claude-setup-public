@@ -12,7 +12,9 @@ printf 'Status: parked: later\n' > "$P/parked.md"
 c() { bash "$D/tools/check-plan-phases" "$@"; }
 out=$(c "$T"); rc=$?
 [ $rc -eq 0 ] && echo "$out" | grep -q '^ok' && ok "good tree passes" || no "good tree passes"
-printf 'Status: planned 2026-12-17\n\n## Phases\n\nsome prose only\n' > "$P/noitems.md"
+printf 'Status: planned 2026-12-17\n\n## Phases\n\n' > "$P/noitems.md"
+printf 'Status: planned x\n\n## Phases\n\nNo worker card comes from it.\n' > "$P/prose.md"
+printf 'Status: building: q\n\n## Phases\n\n1b. **B** sub\n2. next\n' > "$P/sub.md"
 printf 'Status: building: y\n\n## Notes\n\n1. not phases\n' > "$P/nohead.md"
 printf 'Status: building: z\n\n## Phases\n\n## Other\n\n1. wrong section\n' > "$P/wrongsec.md"
 out=$(c "$T"); rc=$?
@@ -20,10 +22,15 @@ out=$(c "$T"); rc=$?
 for n in noitems nohead wrongsec; do
   echo "$out" | grep -q "WARN wiki/plans/$n.md" && ok "warns: $n" || no "warns: $n"
 done
-echo "$out" | grep -qE 'good.md|done.md|parked.md' && no "only open misses listed" || ok "only open misses listed"
+echo "$out" | grep -qE 'good.md|done.md|parked.md|prose.md|sub.md' && no "only open misses listed" || ok "only open misses listed"
 out=$(c --strict "$T"); rc=$?
 [ $rc -eq 1 ] && echo "$out" | grep -q 'FAIL wiki/plans/noitems.md' && ok "strict fails" || no "strict fails"
 printf 'Status: Planned\n\n## Phases (each one card)\n\n1. a\n' > "$P/noitems.md"
 rm "$P/nohead.md" "$P/wrongsec.md"
 c --strict "$T" >/dev/null && ok "heading suffix and case ok" || no "heading suffix and case ok"
+M=$D/tools/run-mutation
+if [ -x "$M" ] && [ -z "$CPP_MUT" ]; then
+  r=$("$M" tools/check-plan-phases.py "(phases(text) or sec.group(1).strip())" "phases(text)" -- env CPP_MUT=1 bash tests/test_check_plan_phases.sh 2>&1)
+  echo "$r" | grep -q '^CAUGHT' && ok "mutation: prose rule caught" || no "mutation: prose rule caught"
+fi
 exit $fail

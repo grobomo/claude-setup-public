@@ -1,27 +1,4 @@
 #!/bin/bash
-# #1075: list open plans (Status starts "planned" or "building")
-# that have no "## Phases" heading followed by a numbered list.
-# The planner reads that list to file worker cards.
-# Usage: tools/check-plan-phases [--strict] [ROOT]
-# Default: misses are a WARNING (exit 0) until the plans-to-phases
-# batches merge. --strict: misses fail (exit 1).
-strict=0
-[ "$1" = --strict ] && { strict=1; shift; }
-R=${1:-$(cd "$(dirname "$0")/.." && pwd)}
-miss=0
-for f in "$R"/wiki/plans/*.md; do
-  [ -f "$f" ] || continue
-  grep -qiE '^Status: *(planned|building)' "$f" || continue
-  # in "## Phases": first numbered line before the next "## "
-  awk '/^## Phases/{p=1; next} /^## /{p=0}
-       p && /^[0-9]+\. /{f=1} END{exit !f}' "$f" && continue
-  echo "$([ $strict -eq 1 ] && echo FAIL || echo WARN) wiki/plans/$(basename "$f"): open plan has no numbered '## Phases' list"
-  miss=$((miss + 1))
-done
-if [ $miss -eq 0 ]; then
-  echo "ok: every open plan has a Phases list"
-else
-  echo "     Add '## Phases' with 1. 2. 3. items (see wiki/plans/README.md)."
-fi
-[ $strict -eq 1 ] && [ $miss -gt 0 ] && exit 1
-exit 0
+# #1075: wrapper; the logic (and the planner's parser) is in
+# check-plan-phases.py. Usage: tools/check-plan-phases [--strict] [ROOT]
+exec python3 -I "$(dirname "$0")/check-plan-phases.py" "$@"
