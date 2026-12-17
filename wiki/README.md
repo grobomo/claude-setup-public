@@ -134,6 +134,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0019 Firewall: public zone allows ssh only](decisions/0019-firewall-public-zone-ssh-only.md)
 - [0103 Firewall tool: firewalld, one small script](decisions/0103-firewall-tool-firewalld.md)
 - [0105 Major updates: digest, Major level, outage push](decisions/0105-major-updates-digest.md)
+- [0106 Cloud credentials: certificate, short sessions, read-only first](decisions/0106-cloud-credentials-cert-short-sessions.md)
 - [0020 sudo window: sudo itself enforces the end time](decisions/0020-sudo-window-notafter-expiry.md) (old name; now "gsu run", see 0030)
 - [0021 gitleaks in CI for secret patterns (proposed)](decisions/0021-gitleaks-in-ci.md)
 - [0022 Secretary replaces per-issue workers](decisions/0022-secretary-replaces-issue-workers.md) -- supersedes 0001
@@ -350,6 +351,7 @@ Plans
 - [Sell as a product (#235)](plans/sell-as-product.md) -- phase 0 decided (0055), phase 1 next
 - [Updates feed with an account manager (#233)](plans/updates-feed.md) -- approved, building
 - [Major updates digest, Major level, outage push (#1147)](plans/major-updates-digest.md) -- approved, building
+- [Cloud credentials for AWS, Azure, GCP (#1158)](plans/cloud-credentials.md) -- planned
 - [Auto-recall of lessons and decisions (#1147)](plans/auto-recall-notes.md) -- planned
 - [Receptionist web lookup, quarantined (#117, #220)](plans/receptionist-web-lookup.md) -- approved, building
 - [Worker idle alarm (#275)](plans/worker-idle-alarm.md) -- phase 1 built
