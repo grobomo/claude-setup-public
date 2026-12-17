@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install-prereqs.sh: first cut (card #1028, plan
+# install-prereqs.sh: first cut (cards #1028, #1039; plan
 # wiki/plans/install-prereqs.md, decision 0002).
 # Installs what a fresh AlmaLinux 10 server needs, one step at a time.
 # Modes:
@@ -76,6 +76,7 @@ detect_dnf() {
 
 # --- steps 1b-6 (sudo) -------------------------------------------------
 pkgs_base="git podman tmux tar man-db man-pages"
+pkgs_dev="ShellCheck gnupg2 git-core"
 
 step_upgrade() { do_cmd sudo dnf upgrade -y; }
 
@@ -83,6 +84,12 @@ step_base() {
   # Existing piece: installs podman, man pages, reinstalls cited pkgs.
   do_cmd sudo sh "$PKG_DIR/install-podman-and-man-pages.sh"
   do_cmd sudo dnf install -y git tmux tar "dnf-command(config-manager)"
+}
+
+step_dev_tools() {
+  # Existing piece (decision 0018): EPEL + ShellCheck, gnupg2, git-core.
+  # It keeps its own checks (root, dnf, gpgcheck=1 in epel.repo).
+  do_cmd sudo sh "$PKG_DIR/install-dev-tools.sh"
 }
 
 step_gh_repo() {
@@ -110,8 +117,19 @@ step_gh_login() {
 
 # --- verification (used by --check and after a real run) --------------
 verify() {
-  local p u
-  for p in $pkgs_base gh; do
+  local p u rc
+  # 1b: dnf check-update exits 0 = none, 100 = pending, else error
+  # (man dnf, check-update). No sudo needed to read.
+  rc=0; dnf -q check-update >/dev/null 2>&1 || rc=$?
+  case "$rc" in
+    0) ok "1b no updates pending" ;;
+    100) bad "1b no updates pending (updates available)" ;;
+    *) bad "1b no updates pending (dnf check-update error $rc)" ;;
+  esac
+  # 3: man pages restored (decision 0003)
+  if [ -n "$(man -w sshd_config 2>/dev/null)" ]; then
+    ok "3 man page sshd_config"; else bad "3 man page sshd_config"; fi
+  for p in $pkgs_base gh $pkgs_dev; do
     if rpm -q "$p" >/dev/null 2>&1; then ok "pkg $p"; else bad "pkg $p"; fi
   done
   if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
@@ -128,6 +146,7 @@ if [ "$MODE" = check ]; then
 else
   step_upgrade
   step_base
+  step_dev_tools
   step_gh_repo
   step_gh_install
   step_linger
