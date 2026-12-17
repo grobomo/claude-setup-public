@@ -24,6 +24,8 @@ case "$1" in
 esac
 FAKEGH
 chmod +x "$GH"
+# RC is read inside the quoted chk expressions (eval), which shellcheck cannot see
+# shellcheck disable=SC2034
 run() { OUT=$(python3 -I "$S" 2>&1); RC=$?; }
 INBOX=$STATE_DIR/roles/ci/inbox.jsonl; SEEN=$STATE_DIR/roles/ci/seen.json
 runs() { # ids...
