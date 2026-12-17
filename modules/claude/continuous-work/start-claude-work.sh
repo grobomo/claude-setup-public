@@ -121,6 +121,14 @@ if [ -e "$STATE/STOP-ALL" ]; then log "STOP-ALL set; not starting"; exit 0; fi
 ME=${CLAUDE_STATUS_NAME:-$(id -un)}
 if [ -e "$STATE/STOP-ONE/$ME" ]; then log "stopped (STOP-ONE/$ME); not starting"; exit 0; fi
 
+# Asleep (#1087): wake-idle-claude.sh ended an idle session (ASLEEP_ENABLED);
+# it removes this file and starts Claude when the user writes. A hand start
+# (start-work) wakes it too.
+if [ -e "$STATE/asleep" ]; then
+  if [ -n "$BYHAND" ]; then rm -f "$STATE/asleep"
+  else log "asleep (idle, all cards wait on the user); not starting"; exit 0; fi
+fi
+
 # Paused (e.g. for updates): honored for PAUSE_MINS, then expires by
 # itself so a forgotten pause cannot stop work for good.
 PAUSE=$STATE/PAUSE
