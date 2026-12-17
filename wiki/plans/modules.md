@@ -1,6 +1,6 @@
 # Plan: module layout
 
-Status: building: restic (backup) and firewall module left; layout agreed 2026-12-06. Built: system, hardening/ssh, claude/lock, research, config-snapshot (modules/ dirs).
+Status: building: restic (backup) left; layout agreed 2026-12-06. Built: hardening/firewall (#1113), system, hardening/ssh, claude/lock, research, config-snapshot (modules/ dirs).
 
 ## Goal
 
@@ -138,6 +138,6 @@ inventory), CI workflows at the repo root, this plan.
 ## Phases (each one worker card, in build order; "built: #N" marks a built step)
 
 1. Layout, moves and the modules that exist: system, hardening/ssh, claude/lock, research, config-snapshot (built: #42, #43).
-2. `modules/hardening/firewall`: decision record (tool choice: firewalld, with the sources), then the module with README, preflight, plan and `yes`, `status` and `undo` as the module conventions say, and container tests with a deliberate break. Applying it on this server needs sudo and is not part of this phase.
+2. (built: #1113) `modules/hardening/firewall`: decision record (tool choice: firewalld, with the sources), then the module with README, preflight, plan and `yes`, `status` and `undo` as the module conventions say, and container tests with a deliberate break. Applying it on this server needs sudo and is not part of this phase.
 
 Not in the list: `backup/restic` (the user's choices are pending and it has its own plan, [backup-and-recovery](backup-and-recovery.md)) and anything that applies a module here with sudo.
