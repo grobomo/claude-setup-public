@@ -3076,6 +3076,8 @@ def project_labels():
 
 LIST_CACHE = {}  # #86: {"t": time, "asks": ..., "issues": ...}
 OPEN_PAGES = 30   # #824: at most 3000 open issues
+LIST_BODY = 120   # #925: list rows carry the first 120 chars of a body (search, no more)
+LIST_KEEP = ("n", "title", "status", "p", "b")  # #925: always sent
 LIST_TTL = 10    # seconds; board statuses are a local file, read every time
 
 
@@ -3116,8 +3118,7 @@ def _fetch_lists():
             raise v
     out["asks"] = open_asks(out["asks"], out["issues"])  # #398: needs the bodies
     c = {"t": time.time(), **out}
-    LIST_CACHE.clear()
-    LIST_CACHE.update(c)
+    LIST_CACHE.update(c)  # #925: no clear() first: a reader never sees it empty
     return c
 
 
@@ -3324,7 +3325,7 @@ def issue_list(fresh=False, done=False):
                      "y": now_why(i["number"], who.get(i["number"], ""), blocks, routes) if s == "Now" else "",  # #650
                      "k": (group_key(s),  # #244: priority, then new
                            prio(i.get("labels", []), i), not new),
-                     "u": i["updated_at"], "b": (i.get("body") or "")[:2000]})
+                     "u": i["updated_at"], "b": (i.get("body") or "")[:LIST_BODY]})
     rows.sort(key=lambda r: r["u"], reverse=True)          # newest activity first ...
     # ... within: red dots first, by P (#108); the rest by column, then P
     rows.sort(key=lambda r: (GROUP_RANK[r["grp"]], r["k"][1]) if r["grp"] else (2,) + r["k"])
@@ -3346,9 +3347,17 @@ def issue_list(fresh=False, done=False):
     if done:  # #161: closed issues last, newest first, never red
         rows += [{"n": i["number"], "title": i["title"], "status": "Done",
                   "grp": "", "lc": 0, "p": prio(i.get("labels", []), i),
-                  "new": False, "pin": False, "w": "", "z": "", "y": "", "q": False, "b": (i.get("body") or "")[:2000]}
+                  "new": False, "pin": False, "w": "", "z": "", "y": "", "q": False, "b": (i.get("body") or "")[:LIST_BODY]}
                  for i in closed_issues(fresh) if "pull_request" not in i]
     return [{k: r[k] for k in ("n", "title", "status", "grp", "lc", "p", "new", "pin", "w", "z", "y", "b", "q")} for r in rows]
+
+
+def list_json(rows):
+    """#925: the /api/list reply. A falsy optional field ("", 0, False)
+    is left out (the client only tests them for truth; ~8 empty keys per
+    row were ~40% of the list) and the JSON is compact."""
+    return json.dumps([{k: v for k, v in r.items() if k in LIST_KEEP or v} for r in rows],
+                      separators=(",", ":"))
 
 
 # #126: the app polls the open issue every 5 s. Tabs share this cache;
@@ -5235,7 +5244,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps(project_labels()))
             if p == "/api/list":
                 q = self.path.partition("?")[2].split("&")
-                return self.out(200, json.dumps(issue_list("fresh=1" in q, "done=1" in q)))
+                return self.out(200, list_json(issue_list("fresh=1" in q, "done=1" in q)))  # #925
             if p == "/api/chat-unread":  # #794
                 with THREADS_LOCK:
                     return self.out(200, json.dumps(chat_threads.summary(chat_threads.load(threads_path()))))
