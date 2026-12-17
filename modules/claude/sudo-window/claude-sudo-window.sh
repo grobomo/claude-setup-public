@@ -268,7 +268,10 @@ run_steps() {
         want=ok; [ "$kind" = gsu-if-fail ] && want=fail
         if [ "$ck" != "$want" ]; then
           echo "== step $i skipped (check was $ck): $cmd" >> "$1/run.log"
-          say "" "step $i skipped (check was $ck): $cmd"; lim=600; own=""; continue
+          # #964: the screen never repeats the command (a fallback that
+          # says FAILED read as a failure); run.log above keeps it.
+          [ "$want" = fail ] && want=fails
+          say "" "step $i not needed (it runs only if the check $want)"; lim=600; own=""; continue
         fi ;;
     esac
     case "$kind" in

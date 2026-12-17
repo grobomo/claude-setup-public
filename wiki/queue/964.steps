@@ -1,0 +1,3 @@
+# gsu screen: a skipped fallback step no longer prints its command (#964, from #559)
+# Installs the fixed claude-sudo-window script as root (root:root 0755). No script runs: the file is only copied. run.log is unchanged.
+gsu-file modules/claude/sudo-window/claude-sudo-window.sh /usr/local/sbin/claude-sudo-window a9b39e5272132f4064f324f7204576cc80b8c6659d0ed07c0ada8c7951583ece
