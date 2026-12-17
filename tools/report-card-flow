@@ -24,9 +24,15 @@ Exit 0, 2 usage, 3 gh failed.
 """
 import datetime, json, os, statistics, subprocess, sys, time
 
+# One reader for router-history.jsonl (#916); -I drops the script dir
+# from sys.path, so add the module dir (as score-manager.py does).
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(
+    _HERE, "..", "modules", "claude", "daily-reflection"))
+from router_history import worker_states  # noqa: E402
+
 STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
     "~/.local/state/claude-setup")
-MAX_GAP = 15 * 60  # a heartbeat counts for at most 15 min
 FLAP = 30 * 60  # A->B->A within 30 min: a flap, not work
 
 QUERY = """query($q:String!,$after:String){search(type:ISSUE,first:50,
@@ -119,27 +125,6 @@ def card_stats(cards, since):
                      if moves[i][2] == moves[i - 1][1]
                      and moves[i][0] - moves[i - 1][0] < FLAP)
     return cyc, wait, verified, rework, back, into_q, out_q, flaps
-
-
-def worker_states(lines, since, now):
-    """{state: seconds} summed over all workers, time-weighted."""
-    beats = {}
-    for line in lines:
-        try:
-            h = json.loads(line)
-            t = int(h["time"])
-        except (ValueError, KeyError, TypeError):
-            continue
-        if since <= t <= now and isinstance(h.get("workers"), dict):
-            beats[t] = h["workers"]
-    tot = {}
-    ks = sorted(beats)
-    for i, t in enumerate(ks):
-        gap = min((ks[i + 1] if i + 1 < len(ks) else now) - t, MAX_GAP)
-        for v in beats[t].values():
-            st = v.get("state") if isinstance(v, dict) else str(v)
-            tot[st] = tot.get(st, 0) + gap
-    return tot
 
 
 def main(argv):
