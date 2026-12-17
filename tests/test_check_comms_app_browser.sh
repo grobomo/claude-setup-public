@@ -47,6 +47,7 @@ chmod +x "$T/py"
 printf 'MemAvailable: 1500000 kB\n' > "$T/mem"
 export PODMAN=$T/podman MEMINFO=$T/mem PW_VENV=$T/venv BROWSER_TAR=$T/img.tar
 export PIP_PYTHON=$T/py CHECK_LOCK=$T/setup.lock
+printf "0.10 0.1 0.1 1/200 9\n" > "$T/load0"; export LOADAVG=$T/load0 NPROC=64  # #951: not busy unless a test says so
 fails=0
 t() { n=$1 want_rc=$2 want=$3; shift 3
   out=$("$S" "$@" 2>&1); rc=$?
@@ -169,4 +170,37 @@ if command -v podman >/dev/null 2>&1 && podman image exists localhost/claude-bro
         echo "skip 11 node runs only via ld.so: kernel exec refused in this account (#694)"; else { echo "FAIL 11 node driver does not run in the image (rebuild it: libatomic)"; fails=$((fails+1)); }; fi
   fi
 fi
+# 12 (#951): busy-server thresholds with fake /proc values
+rm -f "$T/noimage"
+printf '1.50 1.0 1.0 1/200 9\n' > "$T/load"; export NPROC=2 LOADAVG=$T/load
+unset CHECK_TIMEOUT SHOT_TIMEOUT_MS
+t "12 load 1.5 <= 2 CPUs: not busy" 0 "comms-app browser check: passed"
+ok "12a not busy: no busy line" "$(printf %s "$out" | grep -qi '^busy server' || echo y)"
+ok "12b not busy: SHOT_TIMEOUT_MS 30000" "$(grep -x 'SHOT_TIMEOUT_MS=30000' "$T/args")"
+printf '2.01 1.0 1.0 1/200 9\n' > "$T/load"
+LOADAVG=$T/load t "12c load 2.01 > 2 CPUs: busy line" 0 "^busy server (loadavg 2.01 > 2 CPUs): waits 90000 ms, container life 600 s"
+ok "12d busy: SHOT_TIMEOUT_MS 90000" "$(grep -x 'SHOT_TIMEOUT_MS=90000' "$T/args")"
+ok "12e busy: container life 600" "$(grep -x -A1 -- --timeout "$T/args" | grep -x 600)"
+printf '2.00 1.0 1.0 1/200 9\n' > "$T/load"
+LOADAVG=$T/load t "12f load == CPUs: not busy" 0 "comms-app browser check: passed"
+ok "12g equal: no busy line" "$(printf %s "$out" | grep -qi '^busy server' || echo y)"
+printf '0.10 1.0 1.0 1/200 9\n' > "$T/load"
+printf 'MemAvailable: 716800 kB\n' > "$T/mem"
+LOADAVG=$T/load CHECK_MIN_MB=100 t "12h MemAvailable 700 MB == limit: not busy" 0 "comms-app browser check: passed"
+ok "12i equal mem: no busy line" "$(printf %s "$out" | grep -qi '^busy server' || echo y)"
+printf 'MemAvailable: 716799 kB\n' > "$T/mem"
+LOADAVG=$T/load CHECK_MIN_MB=100 t "12j MemAvailable 699 MB < 700: busy" 0 "^busy server (MemAvailable 699 MB < 700 MB)"
+printf 'MemAvailable: 1500000 kB\n' > "$T/mem"
+LOADAVG=$T/load SHOT_TIMEOUT_MS=45000 t "12k caller's SHOT_TIMEOUT_MS kept" 0 "passed"
+ok "12l kept 45000 (not busy)" "$(grep -x 'SHOT_TIMEOUT_MS=45000' "$T/args")"
+# 13: empty log, rc 255 -> a reason, not silence
+cat > "$T/pod255" <<SH
+#!/bin/sh
+case "\$1" in image) exit 0 ;; rm) exit 0 ;; ps) echo claude-browser-check-1 ;;
+run) case "\$*" in *"node --version") exit 0 ;; esac; exit 255 ;; esac
+SH
+chmod +x "$T/pod255"
+PODMAN=$T/pod255 LOADAVG=$T/load t "13 rc 255, empty log -> reason + rc 2" 2 "no output from the container (rc 255)"
+ok "13b names leftover containers" "$(printf %s "$out" | grep -q 'Leftover containers: claude-browser-check-1' && echo y)"
+grep -q 'timeout after' "$D/modules/comms-app/tests/take-screenshots.py" && echo "ok   14 screenshots print load on a timeout" || { echo "FAIL 14"; fails=$((fails+1)); }
 [ "$fails" = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }

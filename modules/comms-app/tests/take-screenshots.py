@@ -17,11 +17,24 @@ from tap_explain import tap as tap_explain  # noqa: E402
 safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
 base, out = sys.argv[1], sys.argv[2]
+# #951: a busy server needs longer waits; tools/check-comms-app-browser sets this.
+SHOT_TIMEOUT_MS = int(os.environ.get("SHOT_TIMEOUT_MS") or 30000)
 errors = []
 fails = []  # every failed check, so one CI run shows all
 
+def busy_now():
+    """loadavg and MemAvailable, to tell a slow server from a bug (#951)."""
+    try:
+        la = open("/proc/loadavg").read().split()[0]
+        mem = [l for l in open("/proc/meminfo") if l.startswith("MemAvailable:")]
+        return "loadavg %s, MemAvailable %d MB" % (la, int(mem[0].split()[1]) // 1024)
+    except (OSError, IndexError, ValueError):
+        return "loadavg/MemAvailable unreadable"
+
 def fail(msg):
     print("FAIL", msg, flush=True); fails.append(str(msg))
+    if "Timeout" in str(msg):  # #951: the selector is in the message
+        print("  timeout after %d ms; %s" % (SHOT_TIMEOUT_MS, busy_now()), flush=True)
 
 def noise_png(w=1600, name="noise.png"):
     """w x w random RGB PNG (1600: ~7.7 MB): too big as PNG at any
@@ -3154,6 +3167,10 @@ with sync_playwright() as p:
     browser = (p.chromium.connect_over_cdp(os.environ["PW_CDP_URL"])
                if os.environ.get("PW_CDP_URL")
                else p.chromium.launch(channel="chrome"))
+    _new_context = browser.new_context
+    def _ctx_with_timeout(*a, **k):  # #951: every context gets the timeout
+        c = _new_context(*a, **k); c.set_default_timeout(SHOT_TIMEOUT_MS); return c
+    browser.new_context = _ctx_with_timeout
     for mode in ("light", "dark"):
         ctx = browser.new_context(viewport={"width": 390, "height": 844},
                                   color_scheme=mode, locale="en-US",

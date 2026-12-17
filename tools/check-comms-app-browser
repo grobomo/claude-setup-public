@@ -22,6 +22,9 @@
 # --setup: always pip-installs the pinned Playwright into PW_VENV (needs
 # network, no sudo) and, if the image is missing, `podman load`s it
 # from BROWSER_TAR (saved by the manager: podman save localhost/claude-browser).
+# Busy server (#951): if the 1-min loadavg > nproc or MemAvailable <
+# BUSY_MB (700), waits get SHOT_TIMEOUT_MS=90000 (30000 otherwise) and
+# the container life 600 s; one log line says so. Hooks: LOADAVG, NPROC.
 # Env/test hooks: PODMAN, CHECK_IMAGE, CHECK_MIN_MB (800), CHECK_MEM
 # (container cap, 700m), CHECK_TIMEOUT (container life, 300 s), MEMINFO, PW_VENV (~/.cache/claude-setup/pw-venv),
 # BROWSER_TAR (/var/tmp/claude-browser-image/claude-browser.tar), PIP_PYTHON (python3).
@@ -132,6 +135,22 @@ if ! $pm run --rm --network=none -v "$site":/pw:ro,Z "$img" \
   echo "skipped: node cannot exec in image $img in this account (#694, see wiki/lessons/694-image-exec-enoent.md); say so in the PR"
   exit 3
 fi
+# Busy server (#951): "Timeout 30000ms exceeded" on a loaded box was
+# a slow server, not a bug. Wait longer instead of failing.
+load=$(cut -d' ' -f1 "${LOADAVG:-/proc/loadavg}" 2>/dev/null)
+ncpu=${NPROC:-$(nproc 2>/dev/null)}
+busy=
+if [ -n "$load" ] && [ -n "${ncpu:-}" ] &&
+  awk -v l="$load" -v n="$ncpu" 'BEGIN { exit !(l + 0 > n + 0) }'; then
+  busy="loadavg $load > $ncpu CPUs"
+elif [ "${mb:-0}" -lt "${BUSY_MB:-700}" ]; then
+  busy="MemAvailable $mb MB < ${BUSY_MB:-700} MB"
+fi
+if [ -n "$busy" ]; then
+  SHOT_TIMEOUT_MS=${SHOT_TIMEOUT_MS:-90000}
+  CHECK_TIMEOUT=${CHECK_TIMEOUT:-600}
+  echo "busy server ($busy): waits $SHOT_TIMEOUT_MS ms, container life $CHECK_TIMEOUT s"
+fi
 w=$(mktemp -d) || exit 2
 # The container must not outlive us (#863): a killed caller (timeout)
 # only kills the podman client, so name the container, bound its life
@@ -158,7 +177,7 @@ $pm run --rm --name "$cname" --timeout "${CHECK_TIMEOUT:-300}" \
   --security-opt=no-new-privileges --userns=keep-id \
   --user "$(id -u):$(id -g)" \
   -v "$w/src":/src:ro,Z -v "$w/out":/out:Z -v "$site":/pw:ro,Z \
-  -e HOME=/tmp -e PW_SITE=/pw \
+  -e HOME=/tmp -e PW_SITE=/pw -e SHOT_TIMEOUT_MS="${SHOT_TIMEOUT_MS:-30000}" \
   -e SHOTS_CMD="sh /src/modules/comms-app/tests/run-in-browser-image.sh" \
   "$img" bash /src/modules/comms-app/tests/take-screenshots.sh /out \
   > "$w/log" 2>&1 &
@@ -166,7 +185,12 @@ wait $!
 rc=$?
 grep -E '^(FAIL|screenshot|[0-9]+ (screenshots|failed))' "$w/log"
 if [ "$rc" = 0 ]; then echo "comms-app browser check: passed"; exit 0; fi
+grep -E '^  timeout after' "$w/log"
 grep -q '^FAIL' "$w/log" || { echo "--- log tail:"; tail -n 15 "$w/log"; }
+# #951: rc 255 with an empty log gave no clue. Say what it can be.
+if [ ! -s "$w/log" ]; then
+  echo "no output from the container (rc $rc): podman failed before the check ran, was killed (OOM, rc 137) or hit --timeout ${CHECK_TIMEOUT:-300} s. MemAvailable now $(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null) MB, loadavg ${load:-?}. Leftover containers: $($pm ps -a --filter name=claude-browser-check --format '{{.Names}}' 2>/dev/null | tr '\n' ' ')"
+fi
 echo "comms-app browser check: FAILED (rc $rc)"
 # Exit 1 only for a real check failure: the check exits 1, prints a
 # FAIL line or a non-zero "N failed check(s)" count, and no crash
