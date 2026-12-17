@@ -509,14 +509,18 @@ def reuse_card(c, st, text):
             raise OSError("no board repo: set REPO= in board.env")
         r = subprocess.run(say + [ref, msg], **kw)
         if r.returncode != 0 and "would hide the open question" in r.stderr:
-            # #804: the card has an open ask; the secretary refuses any
-            # plain comment, and the same text would be refused every
-            # minute. The ask is the user's to answer: leave the card as
-            # it is, say so once (the caller marks it carded: no retry
-            # until the check passes and fails again).
+            # #1014 (was #804: skip and lose the alert, 142x in 24 h):
+            # the card has an open ask (its ok|problem test), but the
+            # check failed again, so that test is no longer true. The
+            # secretary's own way to retire an ask is `say --withdraw`
+            # (posts over it, hides its buttons). The alert goes out as
+            # that comment; the move to Queued below takes the card out
+            # of Verify. If the withdraw fails too, retry next run.
             print(f"{c['name']}: card #{n} has an open question; "
-                  "health comment skipped, card left as is (#804)", file=sys.stderr)
-            return True
+                  "withdrawing it with the alert (#1014)", file=sys.stderr)
+            head = shlex.split(env("HEALTH_SAY_CMD") or "") or [
+                os.path.join(ROOT, "tools", "secretary"), "say"]
+            r = subprocess.run(head + ["--withdraw", ref, "--no-ask", "--as", BOARD_AS, msg], **kw)
         if r.returncode != 0:
             raise OSError(f"comment exit {r.returncode}: {r.stderr.strip()[:100]}")
         r = subprocess.run(board + ["move", n, "Queued"], **kw)

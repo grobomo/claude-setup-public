@@ -684,25 +684,36 @@ os.remove(t + "/isopen"); vrun(213)
 check("28h next run reuses the card: one comment, still one card",
       cardn() == 1 and len(lines(t + "/slog")) == 1, (lines(cards), lines(t + "/slog")))
 
-# #804: the card has an open ask: the secretary refuses the comment.
-# One log line, no move, no retry on the next runs; a new failure
-# episode (pass, then fail) tries once more.
-open(t + "/sstub", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s/slog; echo >> %s/slog\n'
-    'echo "secretary: refused: would hide the open question on o/board#77 (its buttons)" >&2; exit 2\n' % (t, t))
+# #1014 (was #804): the card has an open ask, the secretary refuses a
+# plain comment. The runner retries with `say --withdraw` (the alert
+# goes out, the old ask is retired) and moves the card to Queued.
+# sstub refuses unless --withdraw is among its arguments.
+def ask_stub(withdraw_ok):
+    open(t + "/sstub", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s/slog; echo >> %s/slog\n'
+        'case " $* " in *" --withdraw "*) exit %d;; esac\n'
+        'echo "secretary: refused: would hide the open question on o/board#77 (its buttons)" >&2; exit 2\n'
+        % (t, t, 0 if withdraw_ok else 1))
+ask_stub(True)
 reset()
 open(t + "/res", "w").write("bad"); vrun(220)
 open(t + "/res", "w").write("ok"); vrun(221)
 open(t + "/res", "w").write("bad"); out = vrun(222)
-out2 = vrun(223) + vrun(224)
-check("28i refused (open ask): one log line, one try, no move, no twin",
-      out.count("open question") == 1 and "open question" not in out2
-      and len(lines(t + "/slog")) == 1 and cardn() == 1
-      and not [l for l in lines(t + "/blog") if l.startswith("move|")],
-      (out, out2, lines(t + "/slog"), lines(t + "/blog")))
-open(t + "/res", "w").write("ok"); vrun(225)
-open(t + "/res", "w").write("bad"); out = vrun(226)
-check("28j next failure episode tries again, once",
-      len(lines(t + "/slog")) == 2 and out.count("open question") == 1, (out, lines(t + "/slog")))
+sl = lines(t + "/slog")
+mv = [l for l in lines(t + "/blog") if l.startswith("move|") and "Queued" in l]
+check("28i open ask: alert posted via --withdraw, card moved to Queued, no twin",
+      len(sl) == 2 and "--withdraw" in sl[1] and "failed again" in sl[1]
+      and len(mv) == 1 and cardn() == 1, (out, sl, lines(t + "/blog")))
+# withdraw refused too (gh down): no move, no twin, retried next run
+ask_stub(False)
+reset()
+open(t + "/res", "w").write("bad"); vrun(230)
+open(t + "/res", "w").write("ok"); vrun(231)
+open(t + "/res", "w").write("bad"); out = vrun(232)
+check("28j withdraw fails: no move, no twin, says retry",
+      "retry next run" in out and cardn() == 1
+      and not [l for l in lines(t + "/blog") if l.startswith("move|") and "Queued" in l],
+      (out, lines(t + "/slog"), lines(t + "/blog")))
+open(t + "/sstub", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s/slog; echo >> %s/slog\n' % (t, t))
 
 # 29 (#865) board add times out but made the card: no twin.
 # addto: logs the add, "creates" the card (writes it to found), then
