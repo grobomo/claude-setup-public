@@ -1,8 +1,0 @@
-# Security guard: install the root scan (#1043, #1052)
-# Copies the 4 root-scan files to /usr/local/share/claude-guard (root:root 0644) and the installer to /usr/local/sbin/claude-install-root-scan (0755), all pinned by sha256. Then the installer runs as root: it installs /usr/local/sbin/claude-guard-root-scan, the systemd service + 15-min timer and the audit rules /etc/audit/rules.d/claude-guard.rules, loads the rules, starts the timer and one scan. Undo: claude-install-root-scan --undo. Source: modules/monitoring/security-guard/README.md
-gsu-file modules/monitoring/security-guard/claude-guard-root-scan.py /usr/local/share/claude-guard/claude-guard-root-scan.py d170eb5969259dd22a6e34f60a8ea73fde646a9dbc026df0dc56ff39dd58d87f
-gsu-file modules/monitoring/security-guard/claude-guard-root-scan.service /usr/local/share/claude-guard/claude-guard-root-scan.service 0cb6aa0c39769f47e49b140efb492bb0c6f3f37616e7a3a47577cd8ffa281911
-gsu-file modules/monitoring/security-guard/claude-guard-root-scan.timer /usr/local/share/claude-guard/claude-guard-root-scan.timer 757a6b6c3762a0c473d370eabbc7ab09fed032d21c43744902d16a2904c7e0c2
-gsu-file modules/monitoring/security-guard/claude-guard.rules /usr/local/share/claude-guard/claude-guard.rules 7f5181d9e1a10323035440e70d43f67af55dae13b54259b3956ff42cb2466cd4
-gsu-file modules/monitoring/security-guard/install-root-scan.sh /usr/local/sbin/claude-install-root-scan d118ce734a9d76ba72312e2f98aaf020d7432055069faf6e46d3edf98ecf4f4f
-/usr/local/sbin/claude-install-root-scan

@@ -42,7 +42,7 @@ t "7 installer path rewrite -> no drift" 0 "match"
 printf '[Service]\nExecStart=%s/y\n' "$T" > "$U/x.service"
 t "8 rewrite plus real change -> drift" 1 "^x.service differs\$"
 # --- heredoc-generated units (#897): real installers, temp HOME
-S2=$D/../../claude/sudo-window
+S2=$D/../../claude/gsu-run
 # gh in ~/.local/bin, as on the server; units installed with the
 # health service PATH (#902).
 B=$T/home/.local/bin

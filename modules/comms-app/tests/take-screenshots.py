@@ -2384,13 +2384,13 @@ def file_attach(browser):
     ctx.close()
 
 
-def chat_pictures(browser):
+def chat_pictures(browser, w=PHONE_W, tag=""):
     """#509 (step 3 of #243): pictures on /chat. /api/chat is held
     (page.route keeps the request open), so the busy state can be
     seen; then it is answered with 413, 400, 500 and 200. On every
     error the text and the pictures stay. History shows the count."""
     import json as J
-    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
+    ctx = browser.new_context(viewport={"width": w, "height": PHONE_H},
                               locale="en-US")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"chatpics: {e}"))
@@ -2428,7 +2428,7 @@ def chat_pictures(browser):
                        "parseFloat(document.body.style.getPropertyValue('--fh'))]")
     if abs(fh[0] - fh[1]) > 1:
         fail("#509 --fh does not follow #cfoot: %r" % fh)
-    snap_page(page, "6c-chat-pictures")
+    snap_page(page, "6c-chat-pictures" + tag)
     page.click("#qsend")
     until(page, "document.getElementById('msg').textContent")
     busy = page.evaluate("[document.getElementById('msg').textContent,"
@@ -2437,7 +2437,7 @@ def chat_pictures(browser):
         fail("#509 busy state: %r held=%d" % (busy, len(held)))
     if posts and (len(posts[0]["pngs"]) != 2 or posts[0]["text"] != "what is this?"):
         fail("#509 request body: %d pngs, text %r" % (len(posts[0]["pngs"]), posts[0]["text"]))
-    snap_page(page, "6d-chat-sending")
+    snap_page(page, "6d-chat-sending" + tag)
     def answer(status, body):
         held.pop().fulfill(status=status, json=body)
         until(page, "!document.getElementById('qsend').disabled")
@@ -2452,13 +2452,19 @@ def chat_pictures(browser):
         if want not in got[0] or got[1] != "what is this?" or got[2] != 2:
             fail("#509 error %d: %r" % (status, got))
         if status == 413:
-            snap_page(page, "6e-chat-too-big")
+            snap_page(page, "6e-chat-too-big" + tag)
         page.click("#qsend")
         until(page, "document.getElementById('qsend').disabled")
     sid = "50950950-9509-4509-8509-509509509509"
     got = answer(200, {"answer": "A picture of red.", "sid": sid, "routed": ""})
     if got[1] != "" or got[2] != 0:
         fail("#509 after success text/pictures not cleared: %r" % got)
+    # #1120: one question, three failed sends, one good send: one
+    # "you" bubble with the picture count (a failed send left one each)
+    ub = page.evaluate("[...document.querySelectorAll('#chatlog .c.user')].map(d=>d.textContent)")
+    if len(ub) != 1 or "[2 pictures]" not in ub[0]:
+        fail("#1120 user bubbles after 3 errors + 1 send%s: %r" % (tag, ub))
+    snap_page(page, "6e2-chat-answered" + tag)
     # more than 5: the page says so and keeps 5
     page.set_input_files("#cpicf", pics[:5])
     until(page, "document.querySelectorAll('#cpics img').length==5")
@@ -2469,7 +2475,7 @@ def chat_pictures(browser):
         fail("#509 %d thumbnails after 6 files, want 5" % n)
     ctx.close()
     # history shows the count (pics: N) after a reload
-    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
+    ctx = browser.new_context(viewport={"width": w, "height": PHONE_H},
                               locale="en-US")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"chatpics: {e}"))
@@ -2489,7 +2495,7 @@ def chat_pictures(browser):
       getComputedStyle(b).fontSize==getComputedStyle(document.body).fontSize])""")
     if not rb or any(r[0] < 44 or not r[1] for r in rb):
         fail("#514 reply buttons [height, body font]: %r" % rb)
-    snap_page(page, "6f-chat-history-pictures")
+    snap_page(page, "6f-chat-history-pictures" + tag)
     ctx.close()
 
 def claude_card(browser):
@@ -3511,6 +3517,10 @@ with sync_playwright() as p:
         chat_pictures(browser)
     except Exception as e:
         fail(f"#509: stopped: {str(e)[:400]}")
+    try:  # #1120 (#243 phase 5): the plan's 390 px phone
+        chat_pictures(browser, 390, "-390")
+    except Exception as e:
+        fail(f"#1120: stopped: {str(e)[:400]}")
     try:
         search_hides_sched(browser)
     except Exception as e:

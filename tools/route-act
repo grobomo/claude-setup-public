@@ -33,6 +33,10 @@ S=${STATE_DIR:-$HOME/.local/state/claude-setup}/status
 usage() { sed -n 2,19p "$0" >&2; exit 2; }
 [ $# -ge 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
 act=$1 n=$2
+# #1134: manager duty ledger (counts only a hand run by the manager);
+# the children (board, secretary) must not count it again.
+"$H/duty-ledger" record route-act "$n" >/dev/null 2>&1 || true
+export MANAGER_DUTY_NESTED=1
 repo() {
   R=$(sed -n 's/^REPO=//p' "$C" 2>/dev/null | tail -1)
   [ -n "$R" ] || { echo "route-act: no REPO in $C" >&2; exit 2; }

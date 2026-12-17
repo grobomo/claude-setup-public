@@ -26,5 +26,21 @@ else no "index link lacks the pointer:" "$miss"; fi
 if grep -q '^Names: .*"sudo window".*"gsu run"' "$I"
 then ok "index has the Names note"
 else no "index lacks the Names note" ""; fi
+# #1107: the folder is gsu-run. The old name is only a
+# symlink (user units still use it until step 5), and no
+# live file names the old folder except history.
+if [ -L modules/claude/sudo-window ] &&
+  [ "$(readlink modules/claude/sudo-window)" = gsu-run ] &&
+  [ -d modules/claude/gsu-run ]
+then ok "sudo-window is a symlink to gsu-run"
+else no "folder rename/symlink wrong" ""; fi
+OLD=$(grep -rIn "claude/sudo-window" modules tools tests |
+  grep -v '/tests/test_gsu_wording\.sh:' |
+  grep -v '^modules/system/maintenance/setup-sudo-no-syslog\.sh:')
+# ^ root-installed file: editing a comment would raise a gsu
+# approval card for nothing (manager review, PR 859). Fix it
+# together with the next real change to that file.
+if [ -z "$OLD" ]; then ok "no live path names old folder"
+else no "old folder path (#1107):" "$OLD"; fi
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

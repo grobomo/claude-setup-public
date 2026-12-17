@@ -10,7 +10,7 @@ export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 D=$(cd "$(dirname "$0")/.." && pwd)
 Q=$D/tools/approval-queue
-G=$D/modules/claude/sudo-window/claude-sudo-window.sh
+G=$D/modules/claude/gsu-run/claude-sudo-window.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 export STATE_DIR=$T/state  # never the real deploy-main lock (#776)
@@ -42,7 +42,9 @@ out=$($Q plan 10 11 12 2>&1); rc=$?; printf '%s\n' "$out" > "$T/plan.md"
 t "1 plan for 3 cards: one header and one gate each" '[ $rc -eq 0 ] && [ "$(grep -c "^## #" "$T/plan.md")" = 3 ] && [ "$(grep -c "^\$ gsu-check " "$T/plan.md")" = 3 ]'
 t "2 steps of a card are chained with &&" 'grep -q "^\$ gsu-check $T/bin/good one && $T/bin/good two\$" "$T/plan.md"'
 t "3 only gate lines, no run-private, no sudo" '! grep "^\$ " "$T/plan.md" | grep -vqE "^\\$ gsu-(check|if-ok|if-fail) " && ! grep -q "private\|sudo" "$T/plan.md"'
-t "4 plan lines are at most 80 columns" '! awk "length>80" "$T/plan.md" | grep -q .'
+# width without the fixture temp path: run-local-tests gives each
+# suite a long TMPDIR (#1097), real plans use short tool paths
+t "4 plan lines are at most 80 columns" '! sed "s#$T#T#g" "$T/plan.md" | awk "length>80" | grep -q .'
 
 # the real gsu runs it: cards 10 and 12 ok, 11 fails, 12 STILL runs
 mkdir -p "$T/run"; : > "$T/run/run.log"; cp "$T/plan.md" "$T/run/plan.md"

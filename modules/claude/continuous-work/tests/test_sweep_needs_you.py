@@ -52,11 +52,21 @@ COMMENTS = [  # newest first, as the API call asks
     com(1, 11, "[claude] Merge the two docs pages?\nmore\n<!-- ask: yes | no -->"),
     com(2, 12, "[claude] status note"), com(3, 13, "[claude] note"), com(4, 16, "[claude] x")]
 gh_fail = []
+EV = {"steps": [], "runs": [], "deploys": []}  # #1115: what main and Actions hold
 
 
 def fake_gh(path, *a, **k):
     if gh_fail:
         raise RuntimeError("HTTP 502")
+    if "/contents/wiki/queue/deploy-requests.json" in path:
+        import base64
+        return {"content": base64.b64encode(json.dumps(
+            [{"kind": "deploy-fleet", "card": c} for c in EV["deploys"]]).encode()).decode()}
+    if "/contents/wiki/queue" in path:
+        return [{"name": f"{n}.steps"} for n in EV["steps"]] + [{"name": "allowlist.txt"}]
+    if "/actions/runs" in path:
+        return {"workflow_runs": [{"display_title": t, "head_commit": {"message": m}}
+                                  for t, m in EV["runs"]]}
     return COMMENTS if "/issues/comments" in path else ISSUES
 
 
@@ -134,5 +144,128 @@ check("21 next hour: still one row", len(open(F).read().splitlines()) == 1)
 gh_fail.append(1)
 check("22 GitHub down: exit 1, no row", sw.main([], app, 5000 + 90000) == 1
       and len(open(F).read().splitlines()) == 1)
+
+# Auto-queue (#1111): Waiting cards with no open ask go to Queued.
+FULL = {  # every comment of a card, oldest first (as the API lists them)
+    21: ["[claude] note, no marker"],
+    22: ["[claude] Ship?\n<!-- ask: yes | no -->"],
+    23: ["[claude] Ship?\n<!-- ask: yes | no -->", "[user1] yes"],
+    24: ["[claude] gsu plan, no marker"],
+    25: ["[claude] How to test\n<!-- ask: ok | problem -->"],
+}
+gh_fail.clear()
+EV["steps"] = [24]  # card 24 is Pending approval with a steps file
+ISSUES[:] = [iss(n, f"c{n}") for n in FULL]
+app.issue_comments = lambda n: [{"body": x} for x in FULL.get(n, [])]
+app.board = lambda full=False, raw=False: {21: "Waiting on user", 22: "Waiting on user",
+                                           23: "Waiting on user", 24: "Pending approval",
+                                           25: "Waiting on user"}
+for f in (F, S):
+    os.path.exists(f) and os.remove(f)
+moved = []
+mv = lambda n, d="Queued": moved.append(n if d == "Queued" else (n, d)) or True
+sw.main([], app, 10000, mv)
+check("23 first run: nothing moved yet", moved == [])
+sw.main([], app, 10000 + 600, mv)
+check("24 second run 10 min later: still nothing", moved == [])
+sw.main([], app, 10000 + 900, mv)
+check("25 no marker: moved after 2nd run >= 15 min (test 1)", 21 in moved)
+check("26 open ask: not moved (test 2)", 22 not in moved)
+check("27 ask answered by the user: moved (test 3)", 23 in moved)
+check("28 Pending approval, no ask: not moved (test 4)", 24 not in moved)
+check("28b open ok|problem test prompt: -> Verify, never Queued",
+      (25, "Verify") in moved and 25 not in moved)
+check("29 moved cards leave the state", json.load(open(S))["noask"] == {})
+os.remove(S)
+moved.clear()
+sw.main([], app, 20000, mv)
+sw.main(["--dry-run"], app, 20000 + 900, mv)
+check("30 --dry-run: no board call (test 5)", moved == [])
+st, _ = sw.auto_queue([21], {"noask": {"21": 0, "99": 0}}, 100)
+check("31 a card that leaves is forgotten", _["noask"] == {"21": 0} and st == [])
+# 2 pages of open issues (#1111 review): the Waiting card is on page 2.
+P1 = [iss(n, f"p{n}") for n in range(1100, 1000, -1)]  # a full page
+P2 = [iss(510, "old waiting")]
+pages = []
+
+
+def paged_gh(path, *a, **k):
+    pages.append(path)
+    return P2 if "page=2" in path else (P1 if "page=1" in path else [])
+
+
+app.gh = paged_gh
+FULL[510] = ["[claude] note, no marker"]
+app.board = lambda full=False, raw=False: {510: "Waiting on user"}
+os.path.exists(S) and os.remove(S)
+moved.clear()
+sw.main([], app, 30000, mv)
+sw.main([], app, 30000 + 900, mv)
+check("32 Waiting card on page 2 is read and moved", moved == [510])
+check("33 stops after the short page", not any("page=3" in p for p in pages))
+
+# Pending approval (#1115): a card there needs a real pending item.
+app.gh = fake_gh
+P = {31: "a steps file", 32: "a waiting run", 33: "a deploy-queue run",
+     34: "an approval ask", 35: "nothing", 36: "an ask that is only a decision"}
+FULL = {31: ["[claude] gsu"], 32: ["[claude] deploy"], 33: ["[claude] deploy"],
+        34: ["[claude] Tap?\n<!-- ask: yes | no -->\n<!-- ask-kind: approval -->"],
+        35: ["[claude] nothing here"],
+        36: ["[claude] Pick?\n<!-- ask: a | b -->"]}
+EV.update(steps=[31], runs=[("Deploy", "fix thing (#32)"), ("Deploy", "no number")],
+          deploys=[33])
+ISSUES[:] = [iss(n, P[n]) for n in P]
+app.board = lambda full=False, raw=False: {n: "Pending approval" for n in P}
+for f in (F, S):
+    os.path.exists(f) and os.remove(f)
+moved, said = [], []
+mv = lambda n, dest="Queued": moved.append(n) or True
+sy = lambda ref: said.append(ref) or True
+sw.main([], app, 30000, mv, sy)
+check("34 1st run: nothing moved, nothing said", moved == [] and said == [])
+sw.main([], app, 30000 + 900, mv, sy)
+check("35 2nd run: only the empty and decision-only cards move",
+      sorted(moved) == [35, 36] and sorted(said) == [f"{app.REPO}#35", f"{app.REPO}#36"])
+check("36 kept: steps (a), waiting run (b), deploy queue (b), approval ask (c)",
+      not {31, 32, 33, 34} & set(moved))
+check("37 moved cards leave the state", json.load(open(S))["nopend"] == {})
+check("38 no-pending text is the card's", sw.NO_PENDING_SAY.startswith("No pending approval found")
+      and sw.NO_PENDING_SAY.endswith("back to Queued"))
+os.remove(S)
+moved.clear(); said.clear()
+sw.main([], app, 40000, mv, sy)
+ISSUES[:] = [iss(n, P[n]) for n in P if n != 35]  # #35 left the column: forgotten
+sw.main([], app, 40000 + 900, mv, sy)
+check("39 a card that left the list is not moved", 35 not in moved)
+os.remove(S)
+moved.clear(); said.clear()
+ISSUES[:] = [iss(n, P[n]) for n in P]
+sw.main([], app, 50000, mv, sy)
+sw.main(["--dry-run"], app, 50000 + 900, mv, sy)
+check("40 --dry-run: no board call, no say, no state change",
+      moved == [] and said == [] and "35" in json.load(open(S))["nopend"])
+EV["runs"] = []
+EV["steps"] = []
+gh_fail.clear()
+real = fake_gh
+def broken(path, *a, **k):
+    if "/actions/runs" in path:
+        raise RuntimeError("HTTP 502")
+    return real(path, *a, **k)
+app.gh = broken
+os.remove(S)
+sw.main([], app, 60000, mv, sy)
+sw.main([], app, 60000 + 900, mv, sy)
+check("41 runs unreadable: nothing moved (fail safe)", moved == [] and said == [])
+app.gh = real
+# deploy entry for N and no run waiting yet: still pending (manager starts runs by hand, #717)
+EV.update(steps=[], runs=[], deploys=[35])
+ev = sw.pending_evidence(app)
+check("42 deploy entry, no runs: pending_why is run", sw.pending_why(35, "", ev) == "run")
+os.path.exists(S) and os.remove(S)
+moved.clear(); said.clear()
+sw.main([], app, 70000, mv, sy)
+sw.main([], app, 70000 + 900, mv, sy)
+check("43 deploy entry, no runs: #35 not moved", 35 not in moved and f"{app.REPO}#35" not in said)
 print("failed", fails)
 sys.exit(1 if fails else 0)

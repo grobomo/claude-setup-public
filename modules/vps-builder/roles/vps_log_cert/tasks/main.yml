@@ -1,9 +1,15 @@
-- name: CA cert and key paths are set
+- name: CA cert path is set
   ansible.builtin.assert:
     that:
       - vps_log_ca_cert_src | length > 0
+    fail_msg: "Set vps_log_ca_cert_src (controller path)."
+
+- name: CA key path is set (only when signing here)
+  ansible.builtin.assert:
+    that:
       - vps_log_ca_key_src | length > 0
-    fail_msg: "Set vps_log_ca_cert_src and vps_log_ca_key_src (controller paths)."
+    fail_msg: "Set vps_log_ca_key_src (controller path), or vps_log_presigned_cert."
+  when: vps_log_presigned_cert | length == 0
 
 - name: Is openssl there?
   ansible.builtin.stat:
@@ -40,93 +46,10 @@
     dest: "{{ vps_log_ca_cert }}"
     mode: "0644"
 
-- name: Host key (made here, never copied off)
-  ansible.builtin.command:
-    cmd: openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out {{ vps_log_key }}
-    creates: "{{ vps_log_key }}"
-  register: vps_log_keygen
+- name: Use the pre-signed cert as given
+  ansible.builtin.include_tasks: presigned.yml
+  when: vps_log_presigned_cert | length > 0
 
-# --check (dry run) makes no key, so the tasks that read it are
-# skipped; the dry run says a cert would be signed (#68).
-- name: Dry run without a key yet
-  ansible.builtin.set_fact:
-    vps_log_nokey: "{{ ansible_check_mode and vps_log_keygen is changed }}"
-
-- name: Host key is private
-  ansible.builtin.file:
-    path: "{{ vps_log_key }}"
-    mode: "0600"
-  when: not vps_log_nokey
-
-- name: Would sign a new cert (dry run, no key yet)
-  ansible.builtin.debug:
-    msg: "A real run makes the key and signs a cert."
-  changed_when: true
-  when: vps_log_nokey
-
-- name: Cert is good (CA, key, name, not expiring)
-  ansible.builtin.shell: |
-    set -e
-    C={{ vps_log_cert | quote }}; K={{ vps_log_key | quote }}
-    openssl verify -CAfile {{ vps_log_ca_cert | quote }} "$C" >/dev/null
-    openssl x509 -in "$C" -noout -checkend {{ vps_log_renew_days | int * 86400 }} >/dev/null
-    [ "$(openssl x509 -in "$C" -noout -pubkey)" = "$(openssl pkey -in "$K" -pubout)" ]
-    openssl x509 -in "$C" -noout -ext subjectAltName | grep -qxF "    DNS:{{ vps_log_name }}"
-  register: vps_log_cert_ok
-  changed_when: false
-  failed_when: false
-  check_mode: false
-  when: not vps_log_nokey
-
-- name: Sign a new cert
-  when: not vps_log_nokey and vps_log_cert_ok.rc != 0
-  block:
-    - name: Certificate request (CSR)
-      ansible.builtin.command:
-        cmd: openssl req -new -key {{ vps_log_key }} -subj /CN={{ vps_log_name }}
-      register: vps_log_csr
-      changed_when: false
-      check_mode: false
-
-    - name: Extensions file (controller)
-      ansible.builtin.tempfile:
-        state: file
-      register: vps_log_ext
-      delegate_to: localhost
-      become: false
-
-    - name: Extensions (name, client + server use)
-      ansible.builtin.copy:
-        dest: "{{ vps_log_ext.path }}"
-        content: |
-          subjectAltName=DNS:{{ vps_log_name }}
-          extendedKeyUsage=serverAuth,clientAuth
-          keyUsage=digitalSignature
-          basicConstraints=CA:FALSE
-        mode: "0600"
-      delegate_to: localhost
-      become: false
-
-    - name: Sign with the CA key (controller)
-      ansible.builtin.command:
-        argv: [openssl, x509, -req, -in, /dev/stdin, -CA, "{{ vps_log_ca_cert_src }}",
-               -CAkey, "{{ vps_log_ca_key_src }}", -days, "{{ vps_log_cert_days }}",
-               -sha256, -extfile, "{{ vps_log_ext.path }}"]
-        stdin: "{{ vps_log_csr.stdout }}"
-      register: vps_log_signed
-      changed_when: false
-      delegate_to: localhost
-      become: false
-
-    - name: Remove extensions file
-      ansible.builtin.file:
-        path: "{{ vps_log_ext.path }}"
-        state: absent
-      delegate_to: localhost
-      become: false
-
-    - name: Host cert
-      ansible.builtin.copy:
-        dest: "{{ vps_log_cert }}"
-        content: "{{ vps_log_signed.stdout }}\n"
-        mode: "0644"
+- name: Sign a cert for this host
+  ansible.builtin.include_tasks: sign.yml
+  when: vps_log_presigned_cert | length == 0

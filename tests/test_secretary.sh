@@ -436,6 +436,34 @@ python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELET
 com 602 295 "after the route ended"; $S collect >/dev/null
 out=$($S next)
 check "W5 no route row: comment comes to me" '[[ "$out" == *"after the route ended"* ]]'
+# #1135 (#742 E): rules for a worker's card. Decision words and new
+# issues stay with me; a plain comment goes to the worker, one log line.
+$S defer "$(echo "$out" | sed -n "s/^ITEM \([0-9]*\).*/\1/p")" "done" >/dev/null
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO routes(card,worker,state) VALUES(295,?,?)",("claude3","running")); c.commit()' "$ROUTE_DB"
+rm -f "$T/secretary-routed.log"
+com 610 295 "please also handle the empty case"; $S collect >/dev/null
+check "R1 plain comment on a worker card: not mine" '[ "$($S next)" = "nothing waiting" ]'
+out=$($S answers claude3 2>"$T/r.err")
+check "R2 the worker gets it" '[[ "$out" == *"empty case"* ]]'
+check "R3 one log line for the routed comment" '[ "$(wc -l < "$T/secretary-routed.log")" = 1 ] && grep -q "on #295 to claude3" "$T/secretary-routed.log"'
+for w in approve decide why stop; do
+  com "62$RANDOM" 295 "Please $w this, Thanks"; $S collect >/dev/null
+  out=$($S next)
+  check "R4 decision word '$w': comes to me, not the worker" '[[ "$out" == *"$w this"* ]] && [ "$($S answers claude3)" = "no answers" ]'
+  $S defer "$(echo "$out" | sed -n "s/^ITEM \([0-9]*\).*/\1/p")" "done" >/dev/null
+done
+com "63$RANDOM" 295 "whyever not, stoppage is fine, approved"; $S collect >/dev/null
+check "R5 words only match whole: 'whyever' 'stoppage' 'approved' go to the worker" '[ "$($S next)" = "nothing waiting" ] && [[ "$($S answers claude3)" == *whyever* ]]'
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM routes"); c.commit()' "$ROUTE_DB"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO routes(card,worker,state) VALUES(701,?,?)",("claude3","running")); c.commit()' "$ROUTE_DB"
+iss 701 "new issue number" "no decision here"; $S collect >/dev/null
+out=$($S next)
+check "R6 a new issue stays with me even if its number has a route" '[[ "$out" == *"new issue number"* ]]'
+$S defer "$(echo "$out" | sed -n "s/^ITEM \([0-9]*\).*/\1/p")" "done" >/dev/null
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM routes"); c.commit()' "$ROUTE_DB"
+com "65$RANDOM" 702 "comment on a card with no worker"; $S collect >/dev/null
+out=$($S next)
+check "R7 manager card (no route): comes to me, no log line" '[[ "$out" == *"no worker"* ]] && [ "$(wc -l < "$T/secretary-routed.log")" = 2 ]'
 check "W6 bad worker name refused" '! $S answers root >/dev/null 2>&1'
 # #437: `held WORKER` lists cards with a fresh run item held for the worker
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO routes(card,worker,state) VALUES(295,?,?)",("claude3","review")); c.commit()' "$ROUTE_DB"

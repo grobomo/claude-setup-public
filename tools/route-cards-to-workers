@@ -321,6 +321,12 @@ def env(k, d=""):
     return os.environ.get(k) or d
 
 
+# #1114: run the planner through python3 like its service does; git
+# stores the .py as 100644, so running the path directly fails (EACCES).
+PLANNER_CMD = "/usr/bin/python3 -I " + shlex.quote(os.path.normpath(os.path.join(
+    HERE, "..", "modules", "claude", "role-agents", "refill-backlog-from-plans.py")))
+
+
 def run(cmd, *args, extra_env=None):
     """Run a configured command; stdout text. Raises on failure."""
     r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
@@ -472,9 +478,8 @@ def file_standing_card(cards=(), n=1):
             # backlog now (once per run), then ask the filer again.
             planned = True
             try:
-                pout = run(env("ROUTE_PLANNER_CMD", os.path.join(
-                    HERE, "..", "modules", "claude", "role-agents",
-                    "refill-backlog-from-plans.py")), "--apply", "--starved").strip()
+                pout = run(env("ROUTE_PLANNER_CMD", PLANNER_CMD),
+                           "--apply", "--starved").strip()
                 journal(f"planner: {pout[:80]}")
             except Exception as e:  # a failed planner must not stop the filer
                 print(f"planner failed: {e}")
@@ -734,6 +739,18 @@ def grace_drop(w, card=None):
         os.unlink(grace_path(w))
     except FileNotFoundError:
         pass
+
+
+# #1123 (#245 phase 6, failure point 2): the fixed interrupt list. Only a P0
+# card carrying one of these labels (gsu failure, CI red on main, security
+# alert) stops running workers; any other P0 is routed first but waits.
+INTERRUPT_LABELS = ("gsu-failure", "ci-red-main", "security-alert")
+
+
+def p0_interrupts(cards, p0):
+    """#1123: the P0 card itself has an INTERRUPT_LABELS label."""
+    return any(x["number"] == p0["card"] and set(INTERRUPT_LABELS) & set(x.get("labels", []))
+               for x in cards)
 
 
 def p0_card(x, p0):
@@ -2645,6 +2662,10 @@ class Router:
         p0-of-N card (#555: after its grace; no release); then the stale check."""
         by = {x["number"]: x for x in cards}
         releases_warn()
+        if not p0_interrupts(cards, p0):  # #1123: not on the fixed list: no stop
+            print(f"P0 #{p0['card']}: not on the interrupt list; no worker stopped")
+            self.p0_stale(cards, p0, now)
+            return
 
         def pick(card, worker):
             x = by.get(card)

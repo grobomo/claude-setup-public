@@ -95,6 +95,21 @@ def steps_pending(n):
     return 0
 
 
+
+
+def duty(tool, ref=""):
+    """#1134: one row in the manager duty ledger (tools/duty-ledger
+    decides whether it counts), then mark children as nested so one
+    action is one row. Never fails the caller."""
+    try:
+        subprocess.run([os.path.join(HERE, "duty-ledger"), "record", tool,
+                        str(ref)], timeout=10, check=False,
+                       capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    os.environ["MANAGER_DUTY_NESTED"] = "1"
+
+
 def main(argv):
     if len(argv) != 1 or not argv[0].isdigit():
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -127,6 +142,7 @@ def main(argv):
         print(f"merge failed (rc {rc}): {out.strip()[:200]}", file=sys.stderr)
         return 2
     print(f"merged PR {n}")
+    duty("hand-merge-pr", n)
     acc = env("ACCEPT_CMD", os.path.join(HERE, "accept-merged-decisions"))
     arc, aout = run(acc, n)
     for line in aout.splitlines():

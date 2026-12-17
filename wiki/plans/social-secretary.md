@@ -1,6 +1,6 @@
 # Plan: social secretary (#191)
 
-Status: building: part 1 done (modules/social-secretary/friends.py + tests); parts 2-4 left (phone page + login, daily timer, Claude summary call). Audited 2026-12-16.
+Status: building: parts 1-2 done (friends.py; phone page + login); parts 3-4 left (daily timer, Claude summary call). Audited 2026-12-16.
 
 Ask (user, #191): an app for a family member to log talks with friends. A chat bot reviews the notes, summarizes them, and suggests topics. Reminders fire per friend (how often to talk), and ahead of birthdays and other dates. Access over the VPN in a web browser; maybe a private repo for the notes.
 
@@ -52,7 +52,7 @@ Leaning: 2, if the needs stay small (log, remind, summarize). 1 if a full contac
 ## Phases (each one worker-ok card, in this order)
 
 1. Core logic: `modules/social-secretary/friends.py` + tests (built: #176).
-2. Phone page and login: a small page over friends.py (Today list, search, add note, typed or dictated) behind the login gate pattern of the todo app. Tests: no login = 401 on every route; Today list; search over 50 friends.
+2. Phone page and login: a small page over friends.py (Today list, search, add note, typed or dictated) behind the login gate pattern of the todo app. Tests: no login = 401 on every route; Today list; search over 50 friends. (built: #1125)
 3. Daily timer: unit files and a script that builds the Today list and posts it on the page only (no push messages, answer 2). Tests on the script and a lint of the unit files.
 4. Claude summary call: one `claude -p --model haiku --tools ""` call per friend from the one-file summary input, cached, with a daily budget (the Updates feed pattern, #233). Tests: cache hit makes no call; budget stop.
 
@@ -61,7 +61,8 @@ Not in this list (the user or a gsu window): creating the new user or container,
 ## Build status
 - Part 1 done: `modules/social-secretary/friends.py` + tests (file format, due list, dates, search, add note + commit, one-file summary input).
 - CI: the test runs locally via tools/local-tests.conf. Adding it to .github/workflows/test-modules.yml (path + one run step) needs the workflow token scope; a human does that.
-- Next PRs: (2) phone page + login, (3) daily timer, (4) Claude summary call.
+- Part 2 done (#1125): `serve-social-secretary.py` + `tests/test_serve.py`; the login gate cannot be off here, and `login_gate.py` got a `cookie_name` option so the two apps on one host keep separate cookies.
+- Next PRs: (3) daily timer, (4) Claude summary call.
 
 ## Open questions
 None yet; new ones go on #191.

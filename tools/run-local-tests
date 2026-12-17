@@ -43,6 +43,10 @@ so no test reads ~/.config/claude-setup (CI has none) or writes the
 real ~/.local/state. RUN_LOCAL_TESTS_REAL_HOME=1 turns it off. A
 command that truly needs the real HOME (podman's image store) reads
 it from RUN_LOCAL_TESTS_REAL_HOME_DIR.
+Leaks (#1097): each suite also gets TMPDIR=a fresh empty temp dir. If anything is left in it when the suite ends, the suite FAILs
+with "leaked N temp item(s): NAMES": a test must remove its mktemp
+dirs (`trap 'rm -rf "$T"' EXIT`), else /tmp fills with tmp.* dirs.
+RUN_LOCAL_TESTS_LEAK_CHECK=0 turns the check off.
 Time limit (#806): each suite gets RUN_LOCAL_TESTS_SUITE_TIMEOUT seconds
 (default 900; 0 = no limit). At the limit the suite's whole process
 group is killed and the runner prints "FAIL timeout: SUITE" (a
@@ -198,16 +202,27 @@ def shellcheck_one(f, tmo, cap):
     return max(len(found), 1)
 
 
-def suite_env(home):
+def suite_env(home, tmp):
     """The environment for one suite: a temp HOME (#776)."""
     env = dict(os.environ)
     env.setdefault("RUN_LOCAL_TESTS_REAL_HOME_DIR", env.get("HOME", ""))
+    env["TMPDIR"] = tmp
     if env.get("RUN_LOCAL_TESTS_REAL_HOME") != "1":
         env.update(HOME=home, XDG_CONFIG_HOME=home + "/.config",
                    XDG_STATE_HOME=home + "/.local/state",
                    XDG_CACHE_HOME=home + "/.cache",
                    XDG_DATA_HOME=home + "/.local/share")
     return env
+
+
+def leaked(tmp):
+    """Names left in the suite's TMPDIR (#1097), or []."""
+    if os.environ.get("RUN_LOCAL_TESTS_LEAK_CHECK") == "0":
+        return []
+    try:
+        return sorted(os.listdir(tmp))
+    except OSError:
+        return []
 
 
 def suite_timeout():
@@ -293,8 +308,14 @@ def main(argv):
             # `cat`) must see EOF, not hang on the caller's stdin (#610).
             # errors=replace: a suite printing non-UTF-8 bytes used to
             # crash the runner with a traceback and rc=1, no FAIL line (#565).
-            with tempfile.TemporaryDirectory(prefix="rlt-home-") as home:
-                rc, text, timed_out = run_suite(c, suite_env(home))
+            with tempfile.TemporaryDirectory(prefix="rlt-home-") as home, \
+                    tempfile.TemporaryDirectory(prefix="rlt-tmp-") as tmp:
+                rc, text, timed_out = run_suite(c, suite_env(home, tmp))
+                left = leaked(tmp)
+            if rc == 0 and not timed_out and left:
+                rc = 1
+                text = (f"FAIL leaked {len(left)} temp item(s): "
+                        + " ".join(left[:5]) + (" ..." if len(left) > 5 else ""))
         except Exception as e:
             rc, text = 1, f"runner error: {type(e).__name__}: {e}"
         if timed_out:

@@ -109,6 +109,8 @@ os.replace(t, p)' "$HOOK" "$NOTICE_HOOK" || echo "step 3 failed" >&2
     echo "step 4 failed" >&2
   as sh -c 'cd && { [ -d claude-setup-public/.git ] ||
       git clone -q "$1" claude-setup-public; } &&
+    { [ ! -x claude-setup-public/tools/enable-pre-push-hook ] ||
+      claude-setup-public/tools/enable-pre-push-hook >/dev/null; } &&
     git config --global user.name "$2" &&
     git config --global user.email "$2@users.noreply.example"' _ "$REPO_URL" "$U" ||
     echo "step 5 failed" >&2

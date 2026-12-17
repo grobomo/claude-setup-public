@@ -14,7 +14,8 @@
 # Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 
 # gsu itself, and every script that writes a sudoers rule
-/modules/claude/sudo-window/                          @REPO-OWNER
+/modules/claude/gsu-run/                          @REPO-OWNER
+/modules/claude/sudo-window                          @REPO-OWNER
 /modules/claude/claude-user/create-claude-user.sh     @REPO-OWNER
 /modules/vps-builder/roles/vps_claude_ro_user/        @REPO-OWNER
 /modules/vps-builder/roles/vps_deploy_user/           @REPO-OWNER

@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""duty-ledger: count the manager's hand duties (#1134, plan
+wiki/plans/manager-duties.md card G, part of #742).
+
+  tools/duty-ledger record TOOL [REF]   append one row to the ledger
+  tools/duty-ledger week [NOW_EPOCH]    the weekly count (audit-manager-role)
+
+TOOL is approve-pr, hand-merge-pr, secretary-done, secretary-say,
+board-add, board-move or route-act. REF is the issue or PR number.
+Each row is one JSON line in STATE/manager-duties.jsonl:
+{"t": epoch, "time": ISO UTC, "tool": T, "duty": N, "ref": R}.
+N is env MANAGER_DUTY (1..14, the plan's list) when set, else the
+tool's default (DEFAULT_DUTY below).
+
+A row is written only when ALL hold, else the call does nothing:
+- the login (env CLAUDE_AGENT, else the user name) is not a worker
+  account claude2..9: the same rule as tools/secretary default_speaker;
+- env CLAUDECODE is set: a Claude session ran the tool by hand. The
+  timers (router, sweeps) have none, so automation is not counted;
+- env MANAGER_DUTY_NESTED is not set: a tool that calls another
+  counted tool sets it, so one action is one row (approve-pr calls
+  secretary say).
+Never fails the caller (exit 0 on every record path), never writes to
+GitHub or the board; it only appends to the file.
+Env: MANAGER_DUTIES_LOG (default STATE/manager-duties.jsonl, STATE =
+XDG_STATE_HOME or ~/.local/state, then claude-setup).
+"""
+import datetime
+import getpass
+import json
+import os
+import re
+import sys
+
+DEFAULT_DUTY = {"approve-pr": 1, "hand-merge-pr": 2, "secretary-done": 3,
+                "secretary-say": 3, "board-add": 4, "board-move": 14,
+                "route-act": 14}
+# short words for the weekly report: the plan's list, items 1..14
+NAMES = {1: "PR review the gates refused", 2: "protected-path PR",
+         3: "secretary queue", 4: "vision to plan and cards",
+         5: "flags and router alarms", 6: "live check after deploy",
+         7: "QA note", 8: "gsu plan", 9: "deploy-main ask",
+         10: "repair the automation", 11: "decision record",
+         12: "role card", 13: "role prompt edit", 14: "hand work"}
+
+
+def log_path():
+    return os.environ.get("MANAGER_DUTIES_LOG") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "manager-duties.jsonl")
+
+
+def is_manager():
+    me = os.environ.get("CLAUDE_AGENT") or getpass.getuser()
+    return not re.fullmatch(r"claude[2-9]", me)
+
+
+def duty_of(tool):
+    """MANAGER_DUTY (1..14) wins, else the tool's default, else None."""
+    d = os.environ.get("MANAGER_DUTY", "").strip()
+    if d.isdigit() and 1 <= int(d) <= 14:
+        return int(d)
+    return DEFAULT_DUTY.get(tool)
+
+
+def record(tool, ref="", now=None):
+    """Append one row if the rules in the doc allow it. True if written."""
+    if (not is_manager() or not os.environ.get("CLAUDECODE")
+            or os.environ.get("MANAGER_DUTY_NESTED")):
+        return False
+    duty = duty_of(tool)
+    if duty is None:
+        return False
+    t = int(now if now is not None else datetime.datetime.now(
+        datetime.timezone.utc).timestamp())
+    row = {"t": t, "time": datetime.datetime.fromtimestamp(
+        t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "tool": tool, "duty": duty, "ref": str(ref).lstrip("#")}
+    p = log_path()
+    try:
+        os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
+        fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW,
+                     0o600)
+        try:  # one write call: lines of two tools never interleave
+            os.write(fd, (json.dumps(row) + "\n").encode())
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    return True
+
+
+def rows(path):
+    """Ledger rows as dicts (bad lines skipped). No file: []."""
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                    out.append({"t": int(r["t"]), "duty": int(r["duty"])})
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+def weekly(rs, now):
+    """Report lines for the 7 days up to NOW against the 7 before.
+    [] when there is no row in either week."""
+    week = 7 * 86400
+    cur, prev = {}, {}
+    for r in rs:
+        if now - week < r["t"] <= now:
+            cur[r["duty"]] = cur.get(r["duty"], 0) + 1
+        elif now - 2 * week < r["t"] <= now - week:
+            prev[r["duty"]] = prev.get(r["duty"], 0) + 1
+    if not cur and not prev:
+        return []
+    tc, tp = sum(cur.values()), sum(prev.values())
+    out = [f"duties this week: {tc} manager calls (last week {tp},"
+           f" {tc - tp:+d})"]
+    for d, c in sorted(cur.items(), key=lambda kv: (-kv[1], kv[0]))[:3]:
+        p = prev.get(d, 0)
+        out.append(f"  duty {d} ({NAMES.get(d, '?')}): {c}"
+                   f" (last week {p}, {c - p:+d})")
+    return out
+
+
+def main(a):
+    if a[:1] == ["record"] and len(a) in (2, 3):
+        try:
+            record(a[1], a[2] if len(a) == 3 else "")
+        except Exception:  # a ledger must never break the tool it counts
+            pass
+        return 0
+    if a[:1] == ["week"] and len(a) in (1, 2):
+        now = int(a[1]) if len(a) == 2 and a[1].isdigit() else int(
+            datetime.datetime.now(datetime.timezone.utc).timestamp())
+        print("\n".join(weekly(rows(log_path()), now)))
+        return 0
+    print(__doc__.split("\n\n")[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

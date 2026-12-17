@@ -15,6 +15,8 @@ import os, sys, tempfile
 sys.path.insert(0, sys.argv[1])
 import gsu_review as g
 q = tempfile.mkdtemp()
+import atexit, shutil
+atexit.register(shutil.rmtree, q, True)  # #1097: no leak
 open(q + "/7.steps", "w").write("# Fix thing\n# comment\n/usr/bin/a one\n\n/usr/bin/b two\n")
 open(q + "/3.steps", "w").write("/usr/bin/c\n")
 open(q + "/9.steps", "w").write("caf\xe9\n") if False else None

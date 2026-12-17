@@ -21,13 +21,30 @@ Rules (wiki/plans/more-workers.md step 7):
      issue made with raw `gh issue create` is off the board, so board
      verify/move fail on it until `board adopt N`
 
-Env: BOARD (command, default tools/board next to this file),
+Weekly section (#1134, plan manager-duties.md card G): after the
+result, the manager's hand duties of the last 7 days from the ledger
+(tools/duty-ledger): total, top 3 duties, change vs the week before.
+Printed only when the ledger has rows in those 14 days. Report only:
+it never changes the exit code and never writes anywhere.
+
+Refusal causes (#1137, plan manager-duties.md card A): from
+STATE/refusals.jsonl (tools/review-worker-pr writes a row per refused
+auto-review), the top 3 failed checks of the last 7 days with their
+count and how many were "false": L4 approved that PR head anyway
+(REVIEW_DIR/pr-N-HEAD12.ok exists). For a check with false refusals
+one "suggest:" line says what to look at. Security checks (secret or
+home-path shape, URL, @) are never suggested for loosening. Report
+only, like the duty section; the .ok file is only ever read.
+
+Env: REFUSALS_LOG, REVIEW_DIR (tests), BOARD (command, default tools/board next to this file),
 FLAGS (flag log, default ~/.local/state/claude-setup/worker-flags.jsonl),
 ISSUES (command printing open issues as JSON [{"number": N}], default
 `gh issue list -R REPO --state open`, REPO from the board config
 BOARD_CONFIG, default ~/.config/claude-setup/board.env).
 """
 import datetime
+import importlib.machinery
+import importlib.util
 import json
 import os
 import shlex
@@ -115,6 +132,71 @@ def audit(cards, flags, issues=()):
     return fails
 
 
+def duty_report():
+    """Weekly duty-ledger lines (#1134). Any trouble: no lines."""
+    try:
+        path = os.path.join(HERE, "duty-ledger")
+        ld = importlib.machinery.SourceFileLoader("duty_ledger", path)
+        mod = importlib.util.module_from_spec(
+            importlib.util.spec_from_loader("duty_ledger", ld))
+        ld.exec_module(mod)
+        now = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+        return mod.weekly(mod.rows(mod.log_path()), now)
+    except Exception:
+        return []
+
+
+# checks that guard secrets, leaks and links: the report never suggests
+# loosening them (#1137)
+KEEP_CHECKS = {"secret or home-path shape", "URL outside the repo",
+               "@ in a fix", "non-ASCII or control character"}
+
+
+def refusal_report(now=None):
+    """Weekly refusal-cause lines (#1137). No rows or any trouble: []."""
+    try:
+        now = now if now is not None else datetime.datetime.now(
+            datetime.timezone.utc).timestamp()
+        path = os.environ.get("REFUSALS_LOG") or os.path.join(
+            STATE, "refusals.jsonl")
+        rdir = os.environ.get("REVIEW_DIR") or os.path.join(
+            STATE, "auto-reviews")
+        count, false = {}, {}
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                    t, chk = float(r["t"]), str(r["check"])
+                    pr, head = int(r["pr"]), str(r["head"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if not now - 7 * 86400 < t <= now:
+                    continue
+                count[chk] = count.get(chk, 0) + 1
+                if os.path.exists(os.path.join(rdir, f"pr-{pr}-{head}.ok")):
+                    false[chk] = false.get(chk, 0) + 1
+        if not count:
+            return []
+        out = [f"auto-review refusals this week: {sum(count.values())}"
+               f" ({sum(false.values())} later approved by hand)"]
+        top = sorted(count.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        for chk, c in top:
+            out.append(f"  check '{chk}': {c} refused, {false.get(chk, 0)} false")
+        for chk, c in top:
+            if not false.get(chk):
+                continue
+            if chk in KEEP_CHECKS:
+                out.append(f"  suggest: '{chk}' is a security check, keep it;"
+                           " fix the text that trips it")
+            else:
+                out.append(f"  suggest: look at the '{chk}' rule first:"
+                           f" {false[chk]} of {c} refusals were approved by hand")
+            break  # only the top cause that has false refusals
+        return out
+    except (OSError, ValueError):
+        return []
+
+
 def main():
     cmd = shlex.split(os.environ.get("BOARD") or os.path.join(HERE, "board"))
     try:
@@ -136,6 +218,9 @@ def main():
                        or os.path.join(STATE, "worker-flags.jsonl"))
     fails = audit(cards, flags, issues)
     print("\n".join(fails) if fails else f"ok: {len(cards)} cards checked")
+    report = duty_report() + refusal_report()
+    if report:
+        print("\n".join(report))
     return 1 if fails else 0
 
 

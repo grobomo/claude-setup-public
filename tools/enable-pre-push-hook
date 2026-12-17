@@ -1,0 +1,8 @@
+#!/bin/bash
+# enable-pre-push-hook (#1106): point this clone's hooks at the tracked
+# .githooks dir. Idempotent. Usage: tools/enable-pre-push-hook [REPO_DIR]
+d=${1:-$(cd "$(dirname "$0")/.." && pwd)}
+[ -d "$d/.githooks" ] || { echo "enable-pre-push-hook: no .githooks in $d" >&2; exit 1; }
+cur=$(git -C "$d" config --local --get core.hooksPath)
+[ "$cur" = .githooks ] && exit 0
+git -C "$d" config --local core.hooksPath .githooks && echo "pre-push hook on in $d"

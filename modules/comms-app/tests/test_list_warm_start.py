@@ -37,7 +37,7 @@ app.github_lists()
 check("first request is warm: no wait, no read",
       time.time() - t < 0.1 and len(calls) == 1)
 import inspect
-check("main() calls warm_lists before serving",
-      "warm_lists()" in inspect.getsource(app.main))
+check("main() calls warm_caches before serving",
+      "warm_caches()" in inspect.getsource(app.main))
 print("failed %d" % fails)
 raise SystemExit(1 if fails else 0)

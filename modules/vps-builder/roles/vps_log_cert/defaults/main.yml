@@ -9,3 +9,7 @@ vps_log_renew_days: 30    # sign again this many days before expiry
 vps_log_ca_cert: /etc/pki/tls/certs/fleet-log-ca.crt
 vps_log_cert: /etc/pki/tls/certs/fleet-log.crt
 vps_log_key: /etc/pki/tls/private/fleet-log.key
+# Pre-signed cert (path ON THE HOST). When set, nothing is signed:
+# the cert is used as given (it must match the key at vps_log_key
+# and verify against the fleet CA) and the CA key is not needed.
+vps_log_presigned_cert: ""

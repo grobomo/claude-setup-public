@@ -16,7 +16,7 @@ sudo.log +1.7 MB/min, secure +1.0 MB/min. #721 caps file sizes
    Covers sudo run AS a worker: the bulk lines. Chosen (manager
    review of PR 529).
 2. `Defaults:claude,... !syslog` (invoking-user match). First draft.
-   Rejected: the gsu audit (modules/claude/sudo-window/
+   Rejected: the gsu audit (modules/claude/gsu-run/
    claude-sudo-window.sh, `journalctl SYSLOG_IDENTIFIER=sudo`, lines
    of the account `claude`) would see nothing, so every audit would
    say "no unplanned commands".

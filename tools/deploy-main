@@ -64,7 +64,10 @@ CARDED=$STATE_DIR/deploy-carded-sets.txt
 LOCKSKIPS=$STATE_DIR/deploy-lock-skips.txt
 STALE_LOCK_AGE=${STALE_LOCK_AGE:-600}
 # Paths that root installs or runs: never applied by this tool.
-ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|modules/network/|modules/claude/claude-user/|modules/vps-builder/|.*sudoers)'
+ROOT_RE='^(modules/claude/gsu-run/|modules/hardening/|modules/system/|modules/network/|modules/claude/claude-user/|modules/vps-builder/|.*sudoers)'
+# #1131: vps-builder files Ansible applies to the VPS hosts at a fleet
+# deploy (run-fleet-deploy.sh, GitHub Actions). Never a gsu plan.
+FLEET_RE='^modules/vps-builder/(roles/|site\.yml$|group_vars/|files/|ansible\.cfg$)'
 # #499: never a gsu card for files root does not install here:
 #  - any tests/ dir: run by CI or by hand, never installed.
 #  - any .md file (#728): docs; no root installer copies one.
@@ -72,13 +75,14 @@ ROOT_RE='^(modules/claude/sudo-window/|modules/hardening/|modules/system/|module
 #    apply-approval-requests.py, run-fleet-deploy.sh, sign-log-cert.sh)
 #    or on a remote host (make-log-request.sh, run on the VPS that
 #    asks for a log cert). The rest of vps-builder (roles, site.yml)
-#    is applied by Ansible with root rights, so it still gets a card.
+#    is applied by Ansible to the VPS hosts: FLEET_RE (#1131) gets a
+#    "needs fleet deploy" note, never a gsu plan (it never runs here).
 #  - sudo-window files the user installs and runs (#541, #905): the
 #    gsu watcher, and the GitHub audit record (its installer refuses
 #    root; its user unit runs post-sudo-audits and retire-ran-sudo-
 #    plans from this checkout). gsu-path (#1094): those readers
 #    call it beside them, in this checkout. The rest is root's.
-NOROOT_RE='(^|/)tests/|\.md$|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/sudo-window/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py|install-sudo-audit-github-record\.sh|post-sudo-audits-to-github\.sh|retire-ran-sudo-plans\.sh|gsu-path)$'
+NOROOT_RE='(^|/)tests/|\.md$|^modules/vps-builder/(validate-approval-requests\.py|apply-approval-requests\.py|run-fleet-deploy\.sh|sign-log-cert\.sh|make-log-request\.sh)$|^modules/claude/gsu-run/(install-watch-gsu-runs\.sh|watch-gsu-runs\.py|install-sudo-audit-github-record\.sh|post-sudo-audits-to-github\.sh|retire-ran-sudo-plans\.sh|gsu-path)$'
 mkdir -p "$STATE_DIR" || exit 1
 log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
 alarm() {
@@ -160,15 +164,35 @@ fi
   || { alarm "live tree has local edits; not deploying $new"; exit 1; }
 
 files=$(git diff --name-only "$last" "$new")
-root=$(echo "$files" | grep -E "$ROOT_RE" | grep -vE "$NOROOT_RE")
+# #1107: a pure rename (R100, same content) changes nothing the root
+# install has: drop it. A rename plus an edit lists old and new path.
+rootfiles=$(git diff --name-status -M "$last" "$new" \
+  | awk -F'\t' '$1 == "R100" {next} {for (i=2; i<=NF; i++) print $i}')
+# #1131: vps-builder roles run on the VPS hosts (fleet deploy), never
+# here: they get the fleet text, the rest of ROOT_RE the gsu text.
+root=$(echo "$rootfiles" | grep -E "$ROOT_RE" | grep -vE "$NOROOT_RE" \
+  | grep -vE "$FLEET_RE")
+fleet=$(echo "$rootfiles" | grep -E "$FLEET_RE" | grep -vE "$NOROOT_RE")
 # ---- 3 root-installed changes: a card, not an install ----
-setid=$(echo "$root" | sort | sha256sum | cut -d' ' -f1)
+# open_card KIND FILES: KIND is gsu or fleet
+open_card() {
+local kind=$1 root=$2 setid body title nbody ask
+setid=$(echo "$kind $root" | sort | sha256sum | cut -d' ' -f1)
 if [ -n "$root" ] && ! grep -qx "$setid" "$CARDED" 2>/dev/null; then
   # shellcheck disable=SC2001  # prefix every line, not just the first
-  body="Merged to main ($new) but not applied: root installs these.
+  if [ "$kind" = fleet ]; then
+    body="Merged to main ($new) but not applied: the VPS hosts get this at the next fleet deploy.
+Files:
+$(echo "$root" | sed 's/^/- /')"
+    title="Needs fleet deploy: ${new:0:8}"
+    ask="Add a deploy-requests entry for the fleet workflow (apply-pending-approvals) with \"card\": N, then tap the deploy. These roles never run on this host. The card moves after a good fleet run."
+  else
+    body="Merged to main ($new) but not applied: root installs these.
 Write a gsu plan for:
 $(echo "$root" | sed 's/^/- /')"
-  title="Needs gsu plan: ${new:0:8}"
+    title="Needs gsu plan: ${new:0:8}"
+    ask="Put a line 'Covers: CARDS' in the gsu plan: the card then moves after a good run."
+  fi
   # #703: a commit subject naming #N says whose work this is: comment
   # on that card, no twin card. The gsu plan gets "Covers: #N" and
   # the watcher moves the card after the run. A squash merge ends
@@ -186,7 +210,10 @@ $(echo "$root" | sed 's/^/- /')"
   if [ -n "$named" ] && [ -z "$cards" ]; then :  # all skipped: still carded
   elif [ -n "$cards" ]; then
     nbody="$body
-Put a line 'Covers: $(echo "$cards" | tr '\n' ' ')' in the gsu plan: the card then moves after a good run."
+${ask//CARDS/$(echo "$cards" | tr '\n' ' ')}"
+    [ "$kind" != fleet ] || nbody="$body
+Covers: $(echo "$cards" | tr '\n' ' ')
+$ask"
     ok=0
     for c in $cards; do
       if [ -n "${NOTE_CMD:-}" ]; then "$NOTE_CMD" "${c#\#}" "$nbody" || ok=1
@@ -203,8 +230,11 @@ Put a line 'Covers: $(echo "$cards" | tr '\n' ' ')' in the gsu plan: the card th
   else false; fi
   # shellcheck disable=SC2181  # status of the if-chain above
   if [ $? = 0 ]; then echo "$setid" >>"$CARDED"
-  else alarm "could not open gsu card for $new"; fi
+  else alarm "could not open $kind card for $new"; fi
 fi
+}
+open_card gsu "$root"
+open_card fleet "$fleet"
 
 # put the units of commit $1 back for the installed ones in $2
 sync_units() {

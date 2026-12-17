@@ -1,0 +1,34 @@
+#!/bin/bash
+# pre-push (#1106): run tools/run-local-tests on the files the push adds,
+# so orphan tests and shellcheck warnings fail here, not in CI.
+# Turn on: tools/enable-pre-push-hook (git config core.hooksPath .githooks).
+# Emergency bypass: git push --no-verify (git skips the hook, so it
+# cannot log that; the PR checks still run the same tests).
+# Env: PRE_PUSH_BASE (default origin/main), PRE_PUSH_RUNNER (a test stub).
+ROOT=$(git rev-parse --show-toplevel) || exit 0
+RUNNER=${PRE_PUSH_RUNNER:-$ROOT/tools/run-local-tests}
+BASE=${PRE_PUSH_BASE:-origin/main}
+Z=0000000000000000000000000000000000000000
+files=()
+while read -r _ lsha _ rsha; do
+  [ -n "$lsha" ] && [ "$lsha" != "$Z" ] || continue   # branch delete: nothing to test
+  if [ "$rsha" != "$Z" ] && git cat-file -e "$rsha^{commit}" 2>/dev/null; then
+    range="$rsha..$lsha"
+  else
+    range="$BASE...$lsha"
+  fi
+  while IFS= read -r f; do files+=("$f"); done \
+    < <(git diff --name-only --no-renames "$range" 2>/dev/null)
+done
+[ ${#files[@]} -gt 0 ] || exit 0
+if [ ! -x "$RUNNER" ]; then
+  echo "pre-push: $RUNNER not found or not executable; tests NOT run, push allowed." >&2
+  exit 0
+fi
+out=$("$RUNNER" "${files[@]}" 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+  printf '%s\n' "$out" | grep -v -E '^(ok|skip) ' | head -40 >&2  # FAIL lines and their detail
+  echo "pre-push: tests failed (exit $rc), push refused. Fix them, or in an emergency: git push --no-verify" >&2
+  exit 1
+fi
+exit 0

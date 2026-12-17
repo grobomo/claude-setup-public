@@ -199,7 +199,10 @@ chk("C8 old poisoned state dropped, worker peak kept", st()["peaks"] == [452], s
 chk("C9 0 running, 1650 MB free: allow (old code: 1650 < 1934, hold)", r["allow"], r)
 # #815: exit-137 row for tools/report-admission-shadow
 import tempfile
-_h = os.path.join(tempfile.mkdtemp(), "sub", "h.jsonl")
+import atexit, shutil
+_hd = tempfile.mkdtemp()
+atexit.register(shutil.rmtree, _hd, True)  # #1097: no leak
+_h = os.path.join(_hd, "sub", "h.jsonl")
 ra.log_oom_kill(_h, 123, 77, "w"); ra.log_oom_kill(_h, 124, 78, "w")
 _r = [json.loads(x) for x in open(_h)]
 chk("D1 oom-kill rows appended", [x["card"] for x in _r] == [77, 78] and _r[0]["kind"] == "oom-kill", _r)

@@ -4,4 +4,4 @@ Three readers (session facts, watch-gsu-runs, audit post) each hard-coded the ol
 
 Test the helper on old-only and new-only trees with a prefix env var (`GSU_PATH_PREFIX`), never on the real /var/log.
 
-Check: `GSU_PATH_PREFIX=/tmp/x sh modules/claude/sudo-window/gsu-path log`.
+Check: `GSU_PATH_PREFIX=/tmp/x sh modules/claude/gsu-run/gsu-path log`.

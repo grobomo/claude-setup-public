@@ -6,7 +6,7 @@
 #   tools/write-gsu-install-plan [CHECKOUT] > PLAN.md
 #
 # The plan installs the same three root-owned files as
-# modules/claude/sudo-window/install-claude-sudo-window.sh:
+# modules/claude/gsu-run/install-claude-sudo-window.sh:
 #   /usr/local/sbin/claude-sudo-window             (the tool, 755)
 #   /usr/local/share/claude-sudo-window/commands.sh       (644)
 #   /usr/local/share/claude-sudo-window/user-shortcuts.sh (644)
@@ -33,7 +33,7 @@ die() { echo "write-gsu-install-plan: $*" >&2; exit 1; }
 C=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 C=$(cd "$C" 2>/dev/null && pwd -P) || die "no such folder: ${1:-}"
 REF=${REF:-origin/main}
-M=modules/claude/sudo-window
+M=modules/claude/gsu-run
 case $C in *[[:space:]]*) die "path has white space: $C";; esac
 git -C "$C" rev-parse --git-dir >/dev/null 2>&1 || die "not a git checkout: $C"
 [ -z "$(git -C "$C" status --porcelain -- "$M")" ] \
