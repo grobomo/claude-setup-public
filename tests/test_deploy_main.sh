@@ -112,6 +112,26 @@ echo x >"$W/dev/modules/claude/gsu-run/install-sudo-audit-github-record.sh"
 echo x >"$W/dev/modules/claude/gsu-run/claude-sudo-window.sh"
 push audit2; run
 chk "audit installer + claude-sudo-window.sh: card names the root one only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/gsu-run/claude-sudo-window.sh" $W/log && ! grep -q -- "install-sudo-audit" $W/log'
+# #1107: a 100% rename of a root file is no change: no card
+mk; mkdir -p "$W/seed/modules/claude/old-dir"
+printf 'line1\nline2\nline3\nline4\nline5\n' >"$W/seed/modules/claude/old-dir/r.sh"
+git -C "$W/seed" add -A; git -C "$W/seed" commit -qm root; git -C "$W/seed" push -q "$W/remote.git" HEAD:main
+G pull -q origin main; git -C "$W/live" pull -q origin main
+mkdir -p "$W/dev/modules/claude/gsu-run"
+G mv modules/claude/old-dir/r.sh modules/claude/gsu-run/r.sh
+push rename100; run
+chk "pure rename into a root dir: no card" '! grep -q "^CARD" $W/log'
+chk "pure rename: still deployed" '[ "$(head_of)" = "$(G rev-parse HEAD)" ]'
+# rename plus an edit is a real change: card
+mk; mkdir -p "$W/seed/modules/claude/old-dir"
+printf 'line1\nline2\nline3\nline4\nline5\n' >"$W/seed/modules/claude/old-dir/r.sh"
+git -C "$W/seed" add -A; git -C "$W/seed" commit -qm root; git -C "$W/seed" push -q "$W/remote.git" HEAD:main
+G pull -q origin main; git -C "$W/live" pull -q origin main
+mkdir -p "$W/dev/modules/claude/gsu-run"
+G mv modules/claude/old-dir/r.sh modules/claude/gsu-run/r.sh
+echo extra >>"$W/dev/modules/claude/gsu-run/r.sh"
+push rename_edit; run
+chk "rename plus edit: card names the file" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/gsu-run/r.sh" $W/log'
 # #469: no CARD_CMD/CARD_REPO -> REPO from BOARD_ENV, via gh
 mk; printf 'REPO=o/board\n' >"$W/benv"; mkdir -p "$W/bin"
 printf '#!/bin/bash\necho "GH $*" >>"$W/log"\n' >"$W/bin/gh"; chmod +x "$W/bin/gh"

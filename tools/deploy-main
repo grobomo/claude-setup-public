@@ -160,7 +160,11 @@ fi
   || { alarm "live tree has local edits; not deploying $new"; exit 1; }
 
 files=$(git diff --name-only "$last" "$new")
-root=$(echo "$files" | grep -E "$ROOT_RE" | grep -vE "$NOROOT_RE")
+# #1107: a pure rename (R100, same content) changes nothing the root
+# install has: drop it. A rename plus an edit lists old and new path.
+rootfiles=$(git diff --name-status -M "$last" "$new" \
+  | awk -F'\t' '$1 == "R100" {next} {for (i=2; i<=NF; i++) print $i}')
+root=$(echo "$rootfiles" | grep -E "$ROOT_RE" | grep -vE "$NOROOT_RE")
 # ---- 3 root-installed changes: a card, not an install ----
 setid=$(echo "$root" | sort | sha256sum | cut -d' ' -f1)
 if [ -n "$root" ] && ! grep -qx "$setid" "$CARDED" 2>/dev/null; then
