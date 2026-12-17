@@ -55,3 +55,16 @@ Fake failing check -> repair runs once, verify passes, one post. Repair that fai
 ## Progress
 - 2026-12-13 (claude2, #245 PR 1): the runner's repair column. `checks.conf` has a `FIX` column; `restart-unit:UNIT` is the only action. Two tries 30 s apart, 3 per check per hour, a fixed repair leaves a closed card as the record, a failed one goes into the P1 card. Differences from the plan above: no pinned Health issue (the runner opens cards since #224, so a fix is a closed card); guards from wiki/plans/health-checks.md (allow-list, deny list, unit must be failed/inactive, no ship running) are included. Not yet: `clear-lock` and `rerun` actions (restart-unit also starts a oneshot timer service, so rerun may not be needed), the wake after a failed repair (the P1 card already reaches the secretary), the heartbeat for a dead runner, RCA per fix, and the step 2 loop guard on comms-app.service.
 - Next PRs, each small: (a) a comms-app check that uses `restart-unit:comms-app.service`, plus the step 2 loop guard; (b) RCA-per-fix (wiki/plans/health-checks.md); (c) #239 routing file-overlap rule and L1 limits 1-4.
+
+## Phases
+
+Items 1-4 are built. Items 5-8 are the L1 (now L2) limits, failure points 1-4 above: one small card each.
+
+1. Health runner repair column (built: #245)
+2. Comms-app restart guard (built: #245)
+3. RCA per fix (built: #245)
+4. Routing file-overlap rule (built: #877)
+5. L2 may only reply, label, set priority and move cards; log every action (failure point 1)
+6. Fixed interrupt list: only gsu failure, CI red on main and security alert interrupt a worker (failure point 2)
+7. L2 replies start "From the wiki:" and link the page (failure point 3)
+8. L2 priority changes are commented "P3 -> P2 because ..." (failure point 4)

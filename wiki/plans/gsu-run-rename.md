@@ -42,3 +42,11 @@ New names: `gsu-run` everywhere (`claude-gsu-run`, `/var/log/claude-gsu-run/`, .
 3. gsu run (the user runs it, one step): new installer installs new names; `mv` log dir; old bin, share dir, conf and log dir become symlinks to the new ones; old unit disabled, new unit enabled; rc links of each user repointed. Undo step reverses it. Snapshot test: list every old+new path before/after.
 4. Check: next gsu run logs under the new dir; session facts, watch-gsu-runs, audit post still work.
 5. Dated issue (+30 days): remove the symlinks (another small gsu run).
+
+## Phases
+
+Phase 1 is built (16c50b2). Phase 2 steps 3 (root gsu run), 4 (check after it) and 5 (remove symlinks after 30 days) are left out: they need the user's gsu run.
+
+1. Phase 1, words only (built: #227)
+2. Phase 2 step 1, readers helper (new path first, else old) with tests on old-only and new-only trees
+3. Phase 2 step 2, repo rename to modules/claude/gsu-run/ (names, CI paths, ship-tests.conf, wiki links; shrink the allow-list)
