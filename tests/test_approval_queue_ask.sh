@@ -111,13 +111,24 @@ printf '%s\n' '#30 [Pending approval] A very long card title that goes on and on
 out=$($Q queue-ask --run https://example.invalid/run/1 2>&1); body=$(last); : "$body"
 t "8c whole ask text: every line at most 38 cols" '[[ $body == *"you: 2"* ]] && ! grep -v "^https://\|^<!--" <<<"${body#\[L4 claude\] }" | awk "length>38" | grep -q .'
 
+# #1176: gsu buttons only when a gsu card waits
+printf '%s\n' '#21 [Pending approval] Another deploy' '#30 [Pending approval] A you card' > "$T/list"
+out=$($Q queue-ask 2>&1); body=$(last); : "$body"
+t "8d you-only queue: no ask marker, no kind marker, info line last (#1176)" '[ "$(n_comments)" = 4 ] && [[ $body == *"gsu: 0, deploy: 0, you: 2"* ]] && [[ $body != *"<!-- ask"* ]] && [[ $body == *"Nothing to run with gsu: each card has its own step."*"<!-- queue-ask:"* ]]'
+printf '%s\n' '#20 [Pending approval] Deploy fleet tags' > "$T/list"
+out=$($Q queue-ask 2>&1); body=$(last); : "$body"
+t "8e deploy-only queue: no ask marker, deploy line kept (#1176)" '[ "$(n_comments)" = 5 ] && [[ $body == *"gsu: 0, deploy: 1, you: 0"* ]] && [[ $body != *"<!-- ask"* ]] && [[ $body == *"One deploy tap does the deploy ones."* ]] && [[ $body != *"Nothing to run"* ]]'
+printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"
+out=$($Q queue-ask 2>&1); body=$(last); : "$body"
+t "8f one gsu card: ask marker present, no info line (#1176)" '[ "$(n_comments)" = 6 ] && [[ $body == *"<!-- ask: gsu done|hold -->"* ]] && [[ $body != *"Nothing to run"* ]]'
+
 printf '' > "$T/list"; out=$($Q queue-ask 2>&1)
-t "9 queue empty: ask withdrawn (no ask marker)" '[ "$(n_comments)" = 4 ] && [[ $(last) == *withdrawn* ]] && [[ $(last) != *"<!-- ask:"* ]]'
+t "9 queue empty: ask withdrawn (no ask marker)" '[ "$(n_comments)" = 7 ] && [[ $(last) == *withdrawn* ]] && [[ $(last) != *"<!-- ask:"* ]]'
 out=$($Q queue-ask 2>&1)
-t "10 still empty: no new comment" '[ "$(n_comments)" = 4 ]'
+t "10 still empty: no new comment" '[ "$(n_comments)" = 7 ]'
 
 printf '%s\n' '#10 [Pending approval] TOTP install' > "$T/list"; out=$($Q queue-ask 2>&1)
-t "11 queue refills after withdraw: new ask" '[ "$(n_comments)" = 5 ] && [[ $(last) == *"<!-- ask:"* ]]'
+t "11 queue refills after withdraw: new ask" '[ "$(n_comments)" = 8 ] && [[ $(last) == *"<!-- ask:"* ]]'
 
 # other issue with a similar title is not used (exact title)
 python3 -I -c 'import json,sys; f=sys.argv[1]; v=json.load(open(f)); v[0]["title"]="Approval queue 2"; json.dump(v,open(f,"w"))' "$T/st/issues"
