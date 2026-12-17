@@ -17,7 +17,7 @@ from tap_explain import tap as tap_explain  # noqa: E402
 safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
 # #958: the one phone size; every check uses these
-PHONE_W, PHONE_H = 390, 844
+PHONE_W, PHONE_H = 375, 844
 base, out = sys.argv[1], sys.argv[2]
 # #951: a busy server needs longer waits; tools/check-comms-app-browser sets this.
 SHOT_TIMEOUT_MS = int(os.environ.get("SHOT_TIMEOUT_MS") or 30000)
