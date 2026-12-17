@@ -457,6 +457,7 @@ def file_standing_card(cards=(), n=1):
     line per call: "standing: filed #N" or "standing: skip (REASON)".
     Only ever a worker-ok card (decision 0087)."""
     opn = ",".join(str(x["number"]) for x in cards if x.get("state") == "OPEN")
+    filed_any, msg = False, ""
     for _ in range(max(1, n)):
         out = run(env("ROUTE_STANDING_CMD", os.path.join(HERE, "file-standing-card")),
                   "--apply", extra_env={"STANDING_OPEN": opn}).strip()
@@ -467,6 +468,38 @@ def file_standing_card(cards=(), n=1):
         journal(msg)
         if not out.startswith("filed"):
             break
+        filed_any = True
+    return filed_any, msg
+
+
+def refill_alarm(star, filed, why, now, dry):
+    """#997 (#976 phase 3): a worker starved ALARM_MIN (30) minutes while
+    the filer filed nothing (or failed) -> ONE manager alert "Queue
+    refill failed: WHY". Marker STATE/refill-alarm keeps it to one while
+    the starvation lasts; it goes when nobody is starved that long or the
+    filer files again. Called only after a full assign (stop-all, high
+    limits and a failed board fetch never get here)."""
+    mp = os.path.join(env("STATE_DIR", STATE), "refill-alarm")
+    gap = 60 * int(env("ALARM_MIN", "30"))
+    old = [x for x in star if now - x["since"] >= gap]
+    if filed or not old:
+        if os.path.exists(mp) and not dry:
+            os.remove(mp)
+        return
+    if os.path.exists(mp):
+        return
+    w = old[0]["worker"]
+    mins = (now - old[0]["since"]) // 60
+    print(f"{w}: starved {mins} min, nothing filed ({why}) -> alert")
+    if dry:
+        return
+    run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "alert",
+        f"Queue refill failed: {why}"[:120],
+        f"Worker {w} has had no card for {mins} min and the standing/backlog filer "
+        f"filed nothing: {why}. Refill the queue by hand: file worker-ok cards "
+        f"(#976 phase 3). One alert per starvation; it clears when a card is filed.")
+    with open(mp, "w") as f:
+        f.write(f"{w} {now}\n")
 
 
 def journal(msg):
@@ -3050,7 +3083,13 @@ def main(a):
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []
         if star and not dry and not p0:  # #953, #994: no queued_ok test
-            step("standing", file_standing_card, cards if ok else [], len(star))
+            n_err = len(errors)
+            ok_f, res = step("standing", file_standing_card, cards if ok else [], len(star))
+            filed_any, msg = res if ok_f else (False, "")
+            f_why = msg[len("standing: "):] if ok_f else errors[n_err:][0]
+            step("refill_alarm", refill_alarm, star, filed_any, f_why, int(time.time()), dry)
+        elif not star:
+            step("refill_alarm", refill_alarm, star, False, "", int(time.time()), dry)
     rc = 1 if errors else 0
     qok = queued_ok_cards(cards) if ok else []
     for e in errors:

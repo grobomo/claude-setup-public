@@ -1038,6 +1038,27 @@ sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=1 R
 chk "ST11 only 1 due: stops at the first 'nothing due' (2 calls), 1 filed" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 2 ] && [ "$(grep -c "standing: filed" "$WL")" = 1 ] && grep -q "standing: skip (nothing due)" "$WL"'
 sage 360; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-n r
 chk "ST12 1 starved worker: exactly 1 filing" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
+# #997 (#976 phase 3): starved 30+ min and nothing filed -> one alert
+AL=$RT/sec.log; AM=$STATE_DIR/refill-alarm
+al() { grep -c "add-local alert Queue refill failed" "$AL" 2>/dev/null || true; }
+sage 1860; reset; rm -f "$AL" "$AM"; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL1 starved 31 min, nothing due: one alert naming why" '[ "$(al)" = 1 ] && grep -q "Queue refill failed: skip (open card of the same job)" "$AL"'
+sage 1920; reset; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL2 next run, still starved: no second alert" '[ "$(al)" = 1 ]'
+sage 1980; reset; r
+chk "AL3 filer files again: marker gone" '[ ! -e "$AM" ]'
+sage 1860; reset; rm -f "$AL"; cards "$(card 5 Now 3 "$W")"; : >"$STATE_DIR/STOP-ALL"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL4 stop-all: no alert" '[ ! -e "$AL" ]'
+rm -f "$STATE_DIR/STOP-ALL" "$AM"
+sage 1200; reset; rm -f "$AL"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL5 starved only 20 min: no alert" '[ ! -e "$AL" ]'
+sage 1860; reset; rm -f "$AL" "$AM"; : >"$RT/board-fails"; cat >"$T/bin/standing-err" <<'XEOF'
+#!/bin/bash
+exit 3
+XEOF
+chmod +x "$T/bin/standing-err"; ROUTE_STANDING_CMD=$T/bin/standing-err r; rm -f "$RT/board-fails"
+chk "AL6 filer fails (board add error): alert too" '[ "$(al)" = 1 ]'
+rm -f "$AM"
 # Z: #365 a raising step must not stop the later ones. The driver
 # imports the script, makes one step raise and logs which ran.
 cat >"$T/drive.py" <<'EOF2'
