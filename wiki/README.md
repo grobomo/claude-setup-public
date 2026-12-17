@@ -47,6 +47,7 @@ How the setup works today, in five points:
 - [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
+- [Standing work for idle workers (#953)](plans/standing-work.md) -- the list `tools/file-standing-card` files from
 - [Lesson 808: do not compare a count to a count of a different population](lessons/808-count-vs-other-population.md)
 - [Lesson 842: a shared read needs a TTL longer than the gap](lessons/842-share-read-needs-ttl-longer-than-gap.md)
 - [Router asks for another worker account (#662)](howto/propose-add-worker.md)
@@ -186,6 +187,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0087: every Queued card goes to workers unless labeled manager (#830)](decisions/0087-route-all-cards-unless-manager.md) -- proposed
 - [0088: claude6 on VPS2, two workers and a crash-recovery test (#831)](decisions/0088-vps2-two-workers-crash-test.md) -- proposed
 - [0090: swap-in holds a start only with a PSI stall (#945)](decisions/0090-swapin-needs-psi-stall.md) -- proposed
+- [0092: standing work for starved workers (#953)](decisions/0092-standing-work-for-starved-workers.md) -- proposed
 - [0089: CI pulls base images from quay.io and ECR Public, not Docker Hub (#866)](decisions/0089-ci-images-off-docker-hub.md) -- proposed
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064

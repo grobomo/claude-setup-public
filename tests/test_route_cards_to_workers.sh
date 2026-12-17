@@ -982,6 +982,20 @@ sage 360; r --dry-run; cp "$SS" "$T/ss.dry"
 chk "S4 dry-run: seen file untouched" 'grep -q "claude2" "$T/ss.dry" && [ "$(sv)" = claude2 ]'
 sage 360; cards "$(card 5 Queued 3 "$W")"; r
 chk "S5 worker busy again: cleared, clock gone" '[ -z "$(sv)" ] && [ "$(cat "$SS")" = "{}" ]'
+# #953 a starved worker + nothing queued: file standing work once
+cat >"$T/bin/standing" <<'XEOF'
+#!/bin/bash
+echo "standing $*" >>"$RT/log"; echo "filed x"
+XEOF
+chmod +x "$T/bin/standing"; export ROUTE_STANDING_CMD=$T/bin/standing
+sage 360; reset; cards "$(card 5 Now 3 "$W")"; r
+chk "ST1 starved, nothing queued: standing tool called once with --apply" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
+sage 240; reset; cards "$(card 5 Now 3 "$W")"; r
+chk "ST2 not starved yet: not called" '[[ $LOG != *standing* ]]'
+sage 360; reset; cards "$(card 5 Now 3 "$W")"; r --dry-run
+chk "ST3 dry run: not called" '[[ $LOG != *standing* ]]'
+sage 360; reset; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W,\"blocked\"")"; r
+chk "ST4 a worker-ok card is Queued (blocked): not called" '[[ $LOG != *standing* ]]'
 # Z: #365 a raising step must not stop the later ones. The driver
 # imports the script, makes one step raise and logs which ran.
 cat >"$T/drive.py" <<'EOF2'

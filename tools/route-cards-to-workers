@@ -441,6 +441,15 @@ def starved(verdict, now, dry):
     return out
 
 
+def file_standing_card():
+    """#953: a starved worker and no worker-ok card Queued: file one due
+    standing job (wiki/plans/standing-work.md; at most one per run, the
+    tool keeps the cadence). Only ever a worker-ok card (decision 0087)."""
+    out = run(env("ROUTE_STANDING_CMD", os.path.join(HERE, "file-standing-card")), "--apply")
+    print(f"standing work: {out.strip()}")
+    journal(f"standing work: {out.strip()}")
+
+
 def journal(msg):
     """#326: one line in claude-work.log (stop-all.status is overwritten
     by resume, so this is the lasting record). Never raises."""
@@ -2964,6 +2973,8 @@ def main(a):
     if assigned:  # verdicts are fresh only after a full assign
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []
+        if star and not dry and not queued_ok_cards(cards):  # #953
+            step("standing", file_standing_card)
     rc = 1 if errors else 0
     qok = queued_ok_cards(cards) if ok else []
     for e in errors:
