@@ -64,5 +64,18 @@ run 2 'sudo -iu claude4'
 run 2 'sudo --user=claude9 id'
 run 0 'tools/as-worker claude3 262-a id'
 run 0 'sudo -u claude1 id'
+# user given as a shell variable (#1171)
+run 2 'for w in claude2 claude3; do sudo -n -u $w id; done'
+run 2 'sudo -u "$w" id'
+run 2 'sudo -u ${w} id'
+run 2 'sudo --user=$w id'
+run 2 'sudo --user "$w" id'
+run 2 'sudo -iu $w'
+run 2 'sudo -u claude$n id'
+run 2 'sudo -u claude${n} id'
+run 2 'sudo -u c$x id'
+run 0 'tools/as-worker $w step id'
+run 0 'sudo -n -l -U claude'
+run 0 'echo sudo -u $w'
 if printf 'not json' | python3 -I "$H"; then echo "ok   bad input allowed"; else echo "FAIL bad input"; fail=1; fi
 if [ $fail = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi
