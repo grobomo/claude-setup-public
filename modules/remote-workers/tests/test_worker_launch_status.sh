@@ -21,7 +21,8 @@ printf '{"name":"w","time":2,"text":"new"}' >"$T/status/b.json"
 o=$(status)
 ck "S2 newest status file returned" '[[ $o == *new* && $o != *old* ]]'
 # #827: host cpu/ram/disk percents (0-100), small JSON
-ck "S3 host has cpu, ram, disk as 0-100 ints" 'python3 -I -c "import json,sys;h=json.loads(sys.argv[1])[\"host\"];assert sorted(h)==[\"cpu\",\"disk\",\"ram\"] and all(type(v) is int and 0<=v<=100 for v in h.values())" "$o"'
+# #993: plus mem_mb, the total RAM in MB (an int > 0, not a percent)
+ck "S3 host has cpu, ram, disk as 0-100 ints, mem_mb > 0" 'python3 -I -c "import json,sys;h=json.loads(sys.argv[1])[\"host\"];m=h.pop(\"mem_mb\");assert type(m) is int and m>0 and sorted(h)==[\"cpu\",\"disk\",\"ram\"] and all(type(v) is int and 0<=v<=100 for v in h.values())" "$o"'
 mkdir -p "$T/p"; printf 'MemTotal: 1000 kB\nMemAvailable: 250 kB\n' >"$T/p/meminfo"
 printf 'cpu 100 0 100 800 0 0 0 0\n' >"$T/p/stat"
 h=$(python3 -I -c '
@@ -30,4 +31,11 @@ l = m.SourceFileLoader("wl", sys.argv[1]); s = u.spec_from_loader("wl", l)
 wl = u.module_from_spec(s); l.exec_module(wl)
 wl.PROC = sys.argv[2]; print(wl.host_stats())' "$L" "$T/p")
 ck "S4 fake /proc: ram 75, no cpu (no delta), disk present" '[[ $h == *"ram\": 75"* || $h == *"'"'"'ram'"'"': 75"* ]] && [[ $h != *cpu* ]] && [[ $h == *disk* ]]'
+printf 'MemTotal: 2048000 kB\nMemAvailable: 1024000 kB\n' >"$T/p/meminfo"
+h=$(python3 -I -c '
+import importlib.machinery as m, importlib.util as u, sys
+l = m.SourceFileLoader("wl", sys.argv[1]); s = u.spec_from_loader("wl", l)
+wl = u.module_from_spec(s); l.exec_module(wl)
+wl.PROC = sys.argv[2]; print(wl.host_stats()["mem_mb"])' "$L" "$T/p")
+ck "S5 #993 mem_mb = MemTotal in MB" '[ "$h" = 2000 ]'
 exit $F

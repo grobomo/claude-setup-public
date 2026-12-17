@@ -122,6 +122,9 @@ echo "hint $*" >>"$RT/log"
 cat "$RT/hint-$2" 2>/dev/null; exit 0
 XEOF
 chmod +x "$T/bin/hint"; export ROUTE_HINT_CMD="$T/bin/hint --hint"
+# #993 fake: card N needs the browser check if $RT/browser-N exists
+printf '#!/bin/bash\necho "browser $2" >>"$RT/log"\n[ -e "$RT/browser-$2" ] && echo browser\nexit 0\n' >"$T/bin/browser"
+chmod +x "$T/bin/browser"; export ROUTE_BROWSER_CMD="$T/bin/browser --browser"
 # #877 fake: paths in card N's Plan = lines of $RT/files-N ("fail": exit 1)
 cat >"$T/bin/files" <<'XEOF'
 #!/bin/bash
@@ -1644,6 +1647,14 @@ reset; cards "$(card 31 Queued 1 "$W")"; echo '[{"state":"OPEN","url":"u/pull/9"
 chk "NC8 H: card freed (adopted PR)" '[ "$(whyj)" = "no-cards {\"H\": [1, [31]]}" ]'
 reset; cards "$(card 5 Queued 1 "$W")"; r
 chk "NC9 a started worker has no why key" '[ "$(whyj)" = "busy null" ]'
+
+# BR: #993 a browser-check card needs CHECK_MIN_MB + 400 MB on a local host
+reset; rm -f "$T"/browser-*; touch "$T/browser-5"; cards "$(card 5 Queued 1 "$W")"; r
+chk "BR1 local 1953 MB: browser card assigned, no lookup" '[[ $LOG == *"start claude2 5"* ]] && [[ $LOG != *"browser 5"* ]]'
+reset; touch "$T/browser-5"; cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 2 "$W")"
+printf 'MemTotal: 978000 kB\nMemAvailable: 900000 kB\n' >"$T/meminfo"; r
+chk "BR2 local 955 MB: browser card held, the other one starts" '[[ $OUT == *"#5 held for claude2: host too small for the browser check (955 MB < 1200)"* ]] && [[ $LOG == *"start claude2 6"* ]] && [[ $LOG != *"start claude2 5"* ]]'
+host 1000000 0.50; rm -f "$T"/browser-*
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

@@ -256,6 +256,17 @@ t "S27 --hint: word on stdout, no process, no hint file" \
 cards t "plain card" owner "owner|$P"
 start --hint 5
 t "S27b --hint: no word -> empty output, rc 0" '[ $RC = 0 ] && [ -z "$OUT" ]'
+# #993: --browser prints "browser" if the card or Plan needs the check
+cards t "run check-comms-app-browser" owner "owner|$P"
+start --browser 5
+t "S27c --browser: body names it -> browser, no process" \
+  '[ $RC = 0 ] && [ "$OUT" = browser ] && [ ! -e $T/a2.args ]'
+cards t b owner "owner|[claude] Plan: edit modules/comms-app/app.js"
+start --browser 5
+t "S27d --browser: comms-app path in the Plan -> browser" '[ $RC = 0 ] && [ "$OUT" = browser ]'
+cards t "plain card" owner "owner|$P"
+start --browser 5
+t "S27e --browser: plain card -> empty, rc 0" '[ $RC = 0 ] && [ -z "$OUT" ]'
 # start() wipes $T/out, so keep the old hint in its own dir
 cards t b owner "owner|$B"; mkdir -p "$T/out2"
 echo "sensitive: sudo" >"$T/out2/5.hint"

@@ -13,6 +13,12 @@ hint(issue, extra="") -> the first sensitive word, or "".
   user's gsu yes for root work, and protected paths for the guards.
   issue: gh issue JSON with title, body, author (optional).
   Checks title + body + `extra` (the brief or plan text).
+needs_browser(issue, extra="") -> True if the card needs the
+  comms-app browser check (#993): its text names
+  check-comms-app-browser, "browser check", the comms app UI, or a
+  path under modules/comms-app/ (worker-notes #670: such changes
+  run the check before push). The router keeps these cards off
+  hosts with too little RAM for the check.
 """
 import re
 
@@ -60,3 +66,13 @@ def refusal(issue, owner):
 def hint(issue, extra=""):
     m = _RX.search(card_text(issue) + "\n" + (extra or ""))
     return m.group(1) if m else ""
+
+
+# #993: the browser check (tools/check-comms-app-browser) needs RAM
+_BROWSER_RX = re.compile(
+    r"check-comms-app-browser|browser[ -]check|comms[ -]app[ -](?:ui|web ?page)\b"
+    r"|modules/comms-app/", re.I)
+
+
+def needs_browser(issue, extra=""):
+    return bool(_BROWSER_RX.search(card_text(issue) + "\n" + (extra or "")))
