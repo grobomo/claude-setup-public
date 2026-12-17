@@ -61,6 +61,14 @@ path with a valid .ok also queues one secretary alert per head, "run
 tools/hand-merge-pr N"). After the merge:
 a leading "#N" title gets board verify N like a worker PR; a title with
 "(part of #N)" gets a log note only.
+#949: after a worker PR merges, if its saved review of the merged
+head (REVIEW_DIR/pr-N-HEAD12-*.md, newest) starts "[auto-review]
+changes", one Queued worker-ok card "Review follow-up: PR N (part
+of #CARD)" gets the Fixes: list (decision 0091: the review only
+advises, its findings must not be lost). Fixes whose first sentence
+names the "PR body" are dropped (the body no longer matters); none
+left -> no card. Once per PR (review-followups.json in STATE_DIR);
+board add failing -> log line + secretary alert, merge still counts.
 #765: after every merge, tools/accept-merged-decisions N -R REPO flips
 the decision records the PR added with "manager accepts on merge" to
 accepted (one commit on main each); a failure is a log line only.
@@ -71,8 +79,9 @@ Exit: 0 done (also when nothing merged), 1 could not list PRs,
 Env: GRADE_CMD (#840), PR_REPO, else PUBLIC_REPO (env, then board.env); never
 REPO, which is the board's card repo (#714), GH (gh),
 SELF_MERGE_CMD, ROUTE_PRS_CMD, SECRETARY, BOARD, ACCEPT_CMD (tools beside this file),
-STATE_DIR (~/.local/state/claude-setup).
+STATE_DIR (~/.local/state/claude-setup), REVIEW_DIR.
 """
+import glob
 import json
 import os
 import re
@@ -188,6 +197,25 @@ def manager_section(body):
     return section_of(body, r"needs the manager\b", 2)
 
 
+def code_fixes(text):
+    """#949: the Fixes: items of a saved review that still matter after
+    the merge. An item whose first sentence names the "PR body" (stat
+    block, lesson line, evidence wording) is dropped: the body of a
+    merged PR no longer matters. Unsure items are kept."""
+    lines = (text or "").splitlines()
+    if "Fixes:" not in lines:
+        return []
+    out = []
+    for line in lines[lines.index("Fixes:") + 1:]:
+        m = re.match(r"\s*[0-9]+\.\s+(.*\S)", line)
+        if not m:
+            break
+        first = re.split(r"\.\s", m.group(1), maxsplit=1)[0]
+        if not re.search(r"\bPR body\b", first, re.I):
+            out.append(m.group(1))
+    return out
+
+
 def part_of(title):
     """Card number N if the PR title says "(part of #N)": more work is left, so the card stays open."""
     m = re.search(r"\(part of #([0-9]+)\)", title or "")
@@ -287,6 +315,58 @@ class Sweep:
         finally:
             os.unlink(path)
         log(f"{who}: manager step card " + ("opened" if not arc else f"FAILED (rc {arc})"))
+
+    def followup(self, who, n, card, head):
+        """#949: a merged PR whose saved review says changes gets one
+        Queued worker-ok card with the code/doc fixes, once per PR."""
+        path = os.path.join(state_dir(), "review-followups.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                done = json.load(f)
+            if not isinstance(done, list):
+                done = []
+        except (OSError, ValueError):
+            done = []
+        if n in done:
+            return
+        fs = sorted(glob.glob(os.path.join(glob.escape(review_dir()),
+                                           f"pr-{n}-{head[:12]}-*.md")),
+                    key=os.path.getmtime)
+        try:
+            text = open(fs[-1], encoding="utf-8", errors="replace").read() if fs else ""
+        except OSError:
+            text = ""
+        if text.startswith("[auto-review] changes"):
+            fixes = code_fixes(text)
+            if not fixes:
+                log(f"{who}: review said changes, PR body fixes only; no follow-up card")
+            else:
+                title = f"Review follow-up: PR {n} (part of #{card})"
+                fd, tmp = tempfile.mkstemp(prefix="merge-sweep-followup-")
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        f.write("Fixes from the auto-review of the merged PR"
+                                f" (head {head[:7]}):\n\n"
+                                + "".join(f"{i}. {x}\n" for i, x in enumerate(fixes, 1))
+                                + f"\nFrom https://github.com/{self.repo}/pull/{n}"
+                                " (merged; the review only advises, decision 0091).\n")
+                    arc, _ = call(self.board, "add", "Queued", title, "-F", tmp,
+                                  "--label", "worker-ok")
+                finally:
+                    os.unlink(tmp)
+                if arc:
+                    log(f"{who}: review follow-up card FAILED (rc {arc}); findings"
+                        f" are in the saved review of PR {n}")
+                    call(self.sec, "add-local", "alert", f"PR {n}: follow-up card failed",
+                         f"PR {n} merged with auto-review changes, but board add"
+                         f" failed (rc {arc}). Open the card by hand: {title}.")
+                else:
+                    log(f"{who}: review follow-up card opened ({len(fixes)} fixes)")
+        done.append(n)
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(done[-500:], f)
+        os.replace(path + ".tmp", path)
 
     def accept(self, who, n):
         """#765: flip decision records the PR added with 'manager
@@ -546,6 +626,7 @@ class Sweep:
             log(f"{who}: all gates passed, merged")
             self.accept(who, n)
             self.manager_step(who, n, pr.get("title") or "")
+            self.followup(who, n, card, head)
             part = part_of(pr.get("title"))
             if part:
                 log(f"{who}: merged; no card verified (part of #{part}: the card stays open)")
