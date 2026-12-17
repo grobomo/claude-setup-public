@@ -173,6 +173,7 @@ def bad_lesson_titles(diff):
     return bad
 
 
+DRY_ADD = re.compile(r"(?mi)^\+.*(\bDRY_RUN\b|--dry-run|dry[ -]run (mode|by default))")
 LIST_ITEM = re.compile(r"\s*([-*+]|\d+[.)])\s")
 
 
@@ -243,6 +244,9 @@ def grade(diff, body, files):
     ok = sum(1 for _, p, _ in checks if p)
     out = [f"grade {ok}/{len(checks)}: " + ", ".join(n + (" ok" if p else " FAIL") for n, p, _ in checks)]
     out += [f"  {n}: {why}" for n, p, why in checks if not p]
+    if DRY_ADD.search(diff) and not re.search(r"(?mi)^\W*dry run until:\s*\S", body):
+        out.append("warning: the diff adds a dry-run mode but the body has no "
+                   "'Dry run until: YYYY-MM-DD' line (wiki/howto/dry-run-rollouts.md)")
     guard = [f for f in files if f.startswith(".github/")
              or re.match(r"(.*/)?(check|scan)-[^/]*$", f)]
     if guard:

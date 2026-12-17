@@ -1,0 +1,7 @@
+[Unit]
+Description=File "Dry run over" cards for ended dry runs (#1197)
+
+[Service]
+Type=oneshot
+ExecStart=%h/claude-setup/tools/dry-run-reminder due
+Nice=10
