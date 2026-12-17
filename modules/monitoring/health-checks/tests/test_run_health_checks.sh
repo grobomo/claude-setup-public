@@ -6,7 +6,7 @@ set -eu
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
-exec python3 -I - "$D" "$T" <<'PY'
+python3 -I - "$D" "$T" <<'PY'
 import fcntl, json, os, re, subprocess, sys, time, zlib
 d, t = sys.argv[1], sys.argv[2]
 R = os.path.join(d, "run-health-checks.py")
@@ -158,6 +158,10 @@ env = dict(os.environ); env.pop("HEALTH_CONF", None)
 p = subprocess.run([sys.executable, "-I", R, "--list"], capture_output=True, text=True)
 check("11 real checks.conf: no errors", p.returncode == 0 and p.stderr == ""
       and len(p.stdout.splitlines()) >= 3, p.stdout + p.stderr)
+# 11b #1037: app-pages is on, every 6 h, with TIMEOUT=90.
+ap = [l for l in p.stdout.splitlines() if l.split()[:1] == ["app-pages"]]
+check("11b app-pages listed: 6h, TIMEOUT=90",
+      len(ap) == 1 and "6h" in ap[0] and "90" in ap[0], p.stdout)
 
 # 12-14 the check scripts, with fake inputs.
 c = os.path.join(d, "checks")
@@ -684,25 +688,36 @@ os.remove(t + "/isopen"); vrun(213)
 check("28h next run reuses the card: one comment, still one card",
       cardn() == 1 and len(lines(t + "/slog")) == 1, (lines(cards), lines(t + "/slog")))
 
-# #804: the card has an open ask: the secretary refuses the comment.
-# One log line, no move, no retry on the next runs; a new failure
-# episode (pass, then fail) tries once more.
-open(t + "/sstub", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s/slog; echo >> %s/slog\n'
-    'echo "secretary: refused: would hide the open question on o/board#77 (its buttons)" >&2; exit 2\n' % (t, t))
+# #1014 (was #804): the card has an open ask, the secretary refuses a
+# plain comment. The runner retries with `say --withdraw` (the alert
+# goes out, the old ask is retired) and moves the card to Queued.
+# sstub refuses unless --withdraw is among its arguments.
+def ask_stub(withdraw_ok):
+    open(t + "/sstub", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s/slog; echo >> %s/slog\n'
+        'case " $* " in *" --withdraw "*) exit %d;; esac\n'
+        'echo "secretary: refused: would hide the open question on o/board#77 (its buttons)" >&2; exit 2\n'
+        % (t, t, 0 if withdraw_ok else 1))
+ask_stub(True)
 reset()
 open(t + "/res", "w").write("bad"); vrun(220)
 open(t + "/res", "w").write("ok"); vrun(221)
 open(t + "/res", "w").write("bad"); out = vrun(222)
-out2 = vrun(223) + vrun(224)
-check("28i refused (open ask): one log line, one try, no move, no twin",
-      out.count("open question") == 1 and "open question" not in out2
-      and len(lines(t + "/slog")) == 1 and cardn() == 1
-      and not [l for l in lines(t + "/blog") if l.startswith("move|")],
-      (out, out2, lines(t + "/slog"), lines(t + "/blog")))
-open(t + "/res", "w").write("ok"); vrun(225)
-open(t + "/res", "w").write("bad"); out = vrun(226)
-check("28j next failure episode tries again, once",
-      len(lines(t + "/slog")) == 2 and out.count("open question") == 1, (out, lines(t + "/slog")))
+sl = lines(t + "/slog")
+mv = [l for l in lines(t + "/blog") if l.startswith("move|") and "Queued" in l]
+check("28i open ask: alert posted via --withdraw, card moved to Queued, no twin",
+      len(sl) == 2 and "--withdraw" in sl[1] and "failed again" in sl[1]
+      and len(mv) == 1 and cardn() == 1, (out, sl, lines(t + "/blog")))
+# withdraw refused too (gh down): no move, no twin, retried next run
+ask_stub(False)
+reset()
+open(t + "/res", "w").write("bad"); vrun(230)
+open(t + "/res", "w").write("ok"); vrun(231)
+open(t + "/res", "w").write("bad"); out = vrun(232)
+check("28j withdraw fails: no move, no twin, says retry",
+      "retry next run" in out and cardn() == 1
+      and not [l for l in lines(t + "/blog") if l.startswith("move|") and "Queued" in l],
+      (out, lines(t + "/slog"), lines(t + "/blog")))
+open(t + "/sstub", "w").write('#!/bin/sh\nprintf "%%s|" "$@" >> %s/slog; echo >> %s/slog\n' % (t, t))
 
 # 29 (#865) board add times out but made the card: no twin.
 # addto: logs the add, "creates" the card (writes it to found), then
@@ -760,6 +775,43 @@ check("29g lookup failing: no add, not carded, says retry",
 os.remove(t + "/findrc"); trun(331, card="/card2 Queued")
 check("29h lookup back: the retry adds one card",
       cardn() == 1 and json.load(open(STATE))["tw"].get("card_n") == "77", lines(cards))
+
+# 30 #1025: a failed check is re-run hourly (cap: its period), not only
+#   in its slot; --run NAME runs one check now.
+for f in ("found", "findrc", "cardfail"):
+    if os.path.exists(t + "/" + f): os.remove(t + "/" + f)
+if os.path.exists(STATE): os.remove(STATE)
+conf("flaky 24h card - flaky.sh\nokay 24h log - okay.sh\n")
+sd = slot("flaky", 1440); b = 1440 * 100 + sd
+open(t + "/res", "w").write("bad"); run(b)
+rc, out = run(b + 59)
+check("30a failed 24h check: not re-run after 59 min", "flaky:" not in out, out)
+open(t + "/res", "w").write("ok")
+rc, out = run(b + 60)
+st = json.load(open(STATE))["flaky"]
+check("30b failed 24h check: re-run after 60 min, fix clears it",
+      "flaky: ok" in out and "recovered" in out and st["status"] == "ok", out)
+rc, out = run(b + 120)
+check("30c passing 24h check: no hourly re-run", "flaky:" not in out, out)
+# 30d --run NAME: only that entry changes, result printed, rc 0/1
+st0 = {"okay": {"status": "ok", "last_min": 5, "text": "old"},
+       "flaky": {"status": "fail", "last_min": 5, "text": "x", "carded": True},
+       "gone": {"status": "ok"}}
+json.dump(st0, open(STATE, "w"))
+open(t + "/res", "w").write("bad")
+rc, out = run(b + 200, "--run", "flaky")
+st = json.load(open(STATE))
+check("30d --run NAME: runs it now, prints, rc 1 on fail, only its entry changes",
+      rc == 1 and "flaky: FAIL: flaky says bad" in out and st["okay"] == st0["okay"]
+      and st["gone"] == st0["gone"] and st["flaky"]["last_min"] == b + 200, (rc, out, st))
+open(t + "/res", "w").write("ok")
+rc, out = run(b + 201, "--run", "flaky")
+check("30e --run NAME passing: rc 0, status ok", rc == 0
+      and json.load(open(STATE))["flaky"]["status"] == "ok", (rc, out))
+rc, out = run(b + 202, "--run", "nosuch")
+check("30f --run unknown NAME: exit 2, says so, state untouched",
+      rc == 2 and "unknown check: nosuch" in out
+      and json.load(open(STATE))["flaky"]["last_min"] == b + 201, (rc, out))
 
 print("---"); print("failed", fails)
 sys.exit(1 if fails else 0)

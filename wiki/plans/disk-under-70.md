@@ -70,8 +70,12 @@ folded in. `/`, /home, /var and /tmp are one filesystem.
    only after it drops below 65% (no repeat cards). Also
    writes a journal line, in case the post fails.
 9. Cleanup timer (no root, separate from the monitor): delete
-   my session scratch dirs older than 2 days; weekly
-   `podman image prune`.
+   my session scratch dirs older than 2 days, gzip Claude
+   transcripts (`~/.claude/projects/**/*.jsonl`) older than 2
+   days (about 5x smaller; readers take `.jsonl.gz`), purge
+   `~/.cache/pip` when over 50 MB (#1045); weekly
+   `podman image prune`. At 90% the monitor also starts this
+   cleanup once per arming.
 10. Journal: capped at 1G (modules/hardening/logging). Lower
    to 500M only if step 1 says we need it.
 
@@ -118,3 +122,18 @@ the server, then 6 months in cold storage off the server
 
 Steps 1-7 run as root, so they go to "Pending approval"
 as gsu plans. Steps 5 and 6 change the audit trail.
+
+## Phases
+
+Steps 1-10 are built; the planner has nothing left here. Step 11 (cold storage) is left out: it waits on the backup server.
+
+1. Measure the disk (built: #719)
+2. Rotate sudo.log (built: #719)
+3. Rotate secure (built: #719)
+4. Run logrotate hourly (built: #719)
+5. Stop the triple copy of sudo lines (built: #719)
+6. sudo-io retention (built: #719)
+7. tmpfiles.d age rule for /tmp and /var/tmp (built: #719)
+8. Disk monitor (built: #719)
+9. Cleanup timer (built: #719)
+10. Journal cap (built: #719)

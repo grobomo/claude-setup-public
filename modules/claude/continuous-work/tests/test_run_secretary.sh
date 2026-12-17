@@ -41,7 +41,13 @@ open(os.environ["T"] + "/l1.ran", "a").write(sys.argv[1] + "\n")
 if sys.argv[1] == "#66": print("L2 failed: model failed: exit 1", file=sys.stderr); sys.exit(1)
 if sys.argv[1] == "#67": print("skipped: daily cap 30 reached", file=sys.stderr); sys.exit(3)
 F
-export T BOARD=$T/board L1=$T/l1
+cat > "$T/qn" <<'F'
+import os, sys
+open(os.environ["T"] + "/qn.ran", "a").write(" ".join(sys.argv[1:]) + "\n")
+if os.environ.get("F_QN_FAIL"): print("write-qa-notes: gh down", file=sys.stderr); sys.exit(1)
+if os.environ.get("F_QN"): print(os.environ["F_QN"])
+F
+export T BOARD=$T/board L1=$T/l1 QANOTES=$T/qn
 export SECRETARY=$T/sec STATE_DIR=$T/st LOG=$T/st/work.log RETRY_SLEEP=0
 mkdir -p "$T/st"
 sh "$D/run-secretary.sh"; rc=$?
@@ -68,6 +74,15 @@ F_QA="#9 -> Done (closed due to no response after 48 hours)" sh "$D/run-secretar
 check "9 closed cards logged" 'tail -n 1 $LOG | grep -q "secretary: qa-close: #9 -> Done"'
 F_QA_FAIL=1 sh "$D/run-secretary.sh"; rc=$?
 check "10 qa-close fails: exit 1, logged" '[ $rc -eq 1 ] && tail -n 1 $LOG | grep -q "qa-close FAILED: board: gh failed"'
+# #1076: write-qa-notes --hourly after a good collect; output logged.
+rm -f "$T/qn.ran"; F_COLLECT_FAIL=1 sh "$D/run-secretary.sh"
+check "QN1 collect failed: write-qa-notes not run" '[ ! -e "$T/qn.ran" ]'
+n0=$(grep -c . "$LOG"); sh "$D/run-secretary.sh"; rc=$?
+check "QN2 runs with --hourly, quiet when nothing posted" '[ $rc -eq 0 ] && [ "$(cat "$T/qn.ran")" = --hourly ] && [ "$(grep -c . $LOG)" = "$n0" ]'
+F_QN="$(printf '#70: note posted\nalert queued: item 7')" sh "$D/run-secretary.sh"
+check "QN3 notes and alert logged, one line" 'tail -n 1 $LOG | grep -q "secretary: qa-notes: #70: note posted;alert queued: item 7$"'
+F_QN_FAIL=1 sh "$D/run-secretary.sh" 2>/dev/null; rc=$?
+check "QN4 write-qa-notes fails: exit 1, logged" '[ $rc -eq 1 ] && tail -n 1 $LOG | grep -q "qa-notes FAILED: write-qa-notes: gh down"'
 # #172: L2 (support agent; env var L1=) runs once per NEW issue (not comments), any repo prefix.
 rm -f "$T/l1.ran"; F_COLLECT="$(printf 'o/a: queued 2: #190 new issue, #12 comment\no/b: queued 1: #3 new issue')" sh "$D/run-secretary.sh"
 check "11 L2 per new issue, repo kept (#172)" '[ "$(cat "$T/l1.ran")" = "$(printf "o/a#190\no/b#3")" ]'

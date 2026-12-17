@@ -4,7 +4,7 @@ chart, plus a one-time alert per weekly-limit level (#72; plan
 wiki/plans/claude-usage.md).
 
 Sources (all local, no network except the alert):
-- Session logs ~/.claude/projects/*/**/*.jsonl: every reply carries
+- Session logs ~/.claude/projects/*/**/*.jsonl (or .jsonl.gz): every reply carries
   message.usage (input, cache write, cache read, output tokens). Same
   message id twice (streaming copies) counts once.
 - usage-limits.csv from show-claude-statusline.py: weekly % over time.
@@ -18,7 +18,7 @@ Usage: report-claude-usage.py OUT_DIR [--alert OWNER/REPO#N]
 Env: CLAUDE_PROJECTS, CLAUDE_USAGE_CSV, SECRETARY_DB, USAGE_ALERT_STATE, GH, TZ.
 Exit: 0 ok, 1 alert post failed, 2 usage.
 """
-import calendar, collections, glob, json, os, sqlite3, statistics, subprocess, sys, time
+import calendar, collections, glob, gzip, json, os, sqlite3, statistics, subprocess, sys, time
 TAG = "[L4 usage]"  # #434: own speaker tag (board tag L4 usage)
 
 PROJ = os.environ.get("CLAUDE_PROJECTS", os.path.expanduser("~/.claude/projects"))
@@ -35,9 +35,13 @@ DAYS = 21
 def daily():
     """Returns ({day: Counter}, [(utc_epoch, cache_read)] per reply)."""
     day, seen, reps = collections.defaultdict(collections.Counter), set(), []
-    for f in glob.glob(os.path.join(PROJ, "**", "*.jsonl"), recursive=True):
+    # *.jsonl.gz: old transcripts gzipped by clean-claude-scratch (#1045)
+    files = [f for ext in ("*.jsonl", "*.jsonl.gz") for f in glob.glob(
+        os.path.join(PROJ, "**", ext), recursive=True)]
+    for f in files:
         try:
-            fh = open(f, errors="replace")
+            fh = (gzip.open(f, "rt", errors="replace") if f.endswith(".gz")
+                  else open(f, errors="replace"))
         except OSError:
             continue
         with fh:

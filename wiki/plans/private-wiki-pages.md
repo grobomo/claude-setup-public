@@ -43,3 +43,13 @@ Old versions of the moved pages stay in the public repo's history
 (and its Pages builds). Removing them means rewriting the public
 history (force push): hard to undo, breaks existing links. My view:
 not needed now (the scan found no IPs, secrets or names), but ask.
+
+## Phases (each one worker card, in build order; "built: #N" marks a built step)
+
+1. Private folder pushed by `save-personal-configs.py` (built: #69).
+2. The two pages moved, public links turned into plain text (built: #69).
+3. Rules, README, session facts and vps-builder files point to the private path; decision 0032 (built: #69).
+4. Private copy in the web app: `render-private-wiki` merges public and private pages (built: #69).
+5. Tests: merged render shows both, public wiki has no moved page or link, private-data scan clean (built: #69).
+
+Nothing is left to build. Not in the list: rewriting the public history, which is the user's call (#69).

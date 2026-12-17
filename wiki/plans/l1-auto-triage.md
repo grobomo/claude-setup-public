@@ -4,7 +4,7 @@ Status: done 2026-12-15 (#240). Step 1 built (tools/set-issue-priority, `L1_SET_
 
 ## Today (checked 2026-12-13)
 - `modules/l1-support/triage-issue-with-l1` (quarantined Sonnet) posts "[L1] Suggested priority Px" plus related issues; run-secretary.sh calls it for each new user issue.
-- The Priority issue field is set by hand (or by the app's new-issue form; default P3 until #500, now Auto). `tools/copy-priority-labels-to-field` already holds the `setIssueFieldValue` call and the "never overwrite" rule.
+- The Priority issue field is set by hand (or by the app's new-issue form; default P3 until #500, now Auto). the removed `tools/copy-priority-labels-to-field` (#1023, see git history) held the `setIssueFieldValue` call and the "never overwrite" rule.
 - Worker briefs (#239 route-start needs a "[claude] Plan:" comment) are written by me for every card.
 
 ## Step 1: L1 sets the priority

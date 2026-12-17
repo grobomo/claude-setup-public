@@ -13,6 +13,13 @@ to 0 ("re-armed") only when use falls below --rearm, so a disk that
 hovers around 70% posts one card, not one every 15 min. A failed
 post keeps the old level, so the next run tries again.
 
+Cleanup at critical (#1045): the first run at or above --critical
+in each arming also starts clean-claude-scratch.service (user unit,
+`systemctl --user start --no-block`), whether or not the card post
+worked. The state file keeps "cleaned"; it clears at re-arm. A failed
+start is retried on the next run. Env DISK_CLEAN_CMD replaces the
+command (tests).
+
 Every run prints one line (the journal copy, in case the post fails):
   disk / 81% level 1->1 (no card)
 The card body lists the 5 biggest dirs (`du -xk -d 2 PATH`, readable
@@ -104,6 +111,21 @@ def growth(samples, free_kb):
     return f"growing {mb_h:.0f} MB/h, full in about {eta:.0f} h", eta
 
 
+def start_cleanup():
+    """Start the cleanup service; returns "started" or "failed (why)"."""
+    cmd = shlex.split(os.environ.get("DISK_CLEAN_CMD") or
+                      "systemctl --user start --no-block "
+                      "clean-claude-scratch.service")
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"failed ({e})"
+    if r.returncode != 0:
+        return f"failed ({r.stderr.strip()[:100]})"
+    return "started"
+
+
 def mask(p):
     home = os.path.expanduser("~")
     if p == home or p.startswith(home + "/"):
@@ -190,11 +212,12 @@ def main():
         die("need --rearm <= --warn <= --urgent <= --critical")
     pct, used, free = read_df(a.path)
     t = float(os.environ.get("DISK_NOW") or time.time())
-    old, raw = 0, None  # first run or a bad file: armed, no samples
+    old, raw, cleaned = 0, None, False  # first run or bad file: armed
     try:
         with open(a.state) as f:
             st = json.load(f)
         old, raw = int(st.get("level", 0)), st.get("samples")
+        cleaned = st.get("cleaned") is True
     except (OSError, ValueError, AttributeError, TypeError):
         pass
     samples = clean_samples(raw, t) + [[t, used]]
@@ -203,21 +226,27 @@ def main():
         else 1 if pct >= a.warn else 0
     if eta is not None and eta < 24 and pct >= a.rearm:
         now = max(now, 2)
-    new, note = old, "no card"
+    new, note, extra = old, "no card", ""
     if pct < a.rearm:
         new = 0
         note = "re-armed" if old else "ok"
+        cleaned = False
     elif now > old:
         note = post_card(now, pct, a, trend)
         if note == "card posted":
             new = now
+    if pct >= a.critical and not cleaned:
+        res = start_cleanup()
+        cleaned = res == "started"
+        extra = f", cleanup {res}"
     os.makedirs(os.path.dirname(a.state) or ".", exist_ok=True)
     tmp = a.state + ".tmp"
     with open(tmp, "w") as f:
-        json.dump({"level": new, "pct": pct, "samples": samples}, f)
+        json.dump({"level": new, "pct": pct, "samples": samples,
+                   "cleaned": cleaned}, f)
     os.replace(tmp, a.state)
     print(f"disk {a.path} {pct}% level {old}->{new} ({note}) "
-          f"{trend}, xz {log_archive_size()}")
+          f"{trend}, xz {log_archive_size()}{extra}")
 
 
 if __name__ == "__main__":

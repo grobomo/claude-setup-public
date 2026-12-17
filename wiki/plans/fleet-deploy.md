@@ -75,3 +75,12 @@ e. Docs: wiki/howto/deploy-to-many-vpses.md + decision record.
 - No existing project found that does the whole thing; build
   from plain Ansible + one workflow (nothing new to vet
   except ansible-core from the distro/pip, rule 6 at step b).
+
+## Phases
+
+Step c (move the admin key into the fleet secret) is left out: it needs the user's yes. Letters are the steps above.
+
+1. Step a, role vps_claude_ro_user (built: #68)
+2. Step b, workflow deploy-fleet with environment "fleet" (built: #68)
+3. Step d, log_receiver / log_sender roles (built: #68)
+4. Step e, wiki/howto/deploy-to-many-vpses.md (decision 0037 exists)

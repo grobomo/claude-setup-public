@@ -19,10 +19,14 @@ never reverts anything (plan: wiki/plans/security-guard.md).
 Env: GUARD_MANIFEST (default: manifest.json next to this script),
 GUARD_STATE (default ~/.local/state/claude-setup/security-guard),
 GUARD_ANCHOR (anchor sha256 when --anchor is not given),
+GUARD_REQUIRE_2FA=1 (#1053: the root-written anchor file is a must).
+The anchor file path and owner are fixed in code (ANCHOR_FILE, ANCHOR_UID):
+no env var can move them, as the user could set one with
+`systemctl --user set-environment`. Tests set the module constants.
 GUARD_CHATS (chat log, default <receptionist state>/receptionist-chats.jsonl),
 GUARD_SAY (command to post a summary; default tools/secretary say).
 """
-import hashlib, json, os, re, subprocess, sys, time
+import hashlib, json, os, re, stat, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "agent-firewall"))
 import agent_firewall  # noqa: E402  shared #80 screen (decision 0033)
@@ -95,7 +99,70 @@ def apply_filter(kind, raw):
                     continue
                 out.add(f[3])
         return "\n".join(sorted(out))
+    if kind == "scopes":
+        # `gh api -i user`: keep the x-oauth-scopes header, names only
+        # (the body has account details; never kept). Fine-grained
+        # tokens send no header: that is a value too (#258 1b).
+        for l in text.splitlines():
+            if l.lower().startswith("x-oauth-scopes:"):
+                return "\n".join(sorted(x.strip() for x in l.split(":", 1)[1].split(",") if x.strip()))
+            if not l.strip():
+                break  # end of headers
+        return "(no x-oauth-scopes header)"
+    if kind == "rootscan":
+        return rootscan_value(json.loads(text))
     raise ValueError("unknown filter " + kind)
+
+
+# #258 phase 3: root-scan.json, written by the root timer
+# (claude-guard-root-scan.py). Its time, audit hits and errors change
+# every run, so they are not hashed; they are checked by rootscan_problems.
+ROOT_SCAN_MAX_AGE = 3600
+ROOT_SCAN_VOLATILE = ("time", "audit", "errors")
+
+
+def rootscan_value(d):
+    """Summary line (shown in drift details) + canonical stable part."""
+    rights = d.get("rights") or {}
+    # most telling first: the guard cuts detail lines at 80 chars
+    summ = "nopasswd %s all %s sudoers=%d visudo=%s wheel=%s" % (
+        ",".join("%s:%s" % (u, (r or {}).get("nopasswd", "?")) for u, r in sorted(rights.items())),
+        ",".join("%s:%s" % (u, (r or {}).get("all", "?")) for u, r in sorted(rights.items())),
+        len(d.get("sudoers") or {}), "ok" if d.get("visudo_ok") else "FAIL",
+        ",".join(d.get("wheel") or []))
+    keep = {k: v for k, v in d.items() if k not in ROOT_SCAN_VOLATILE}
+    return summ + "\n" + canon(keep)
+
+
+def rootscan_problems(e, now=None):
+    """Findings that hold even when the baseline has them: stale file,
+    visudo fail, a sudoers file sudo would skip, a symlink or other
+    non-regular entry in /usr/local/sbin, audit hits, scan errors."""
+    try:
+        with open(os.path.expanduser(e["path"])) as f:
+            d = json.load(f)
+    except Exception:
+        return []  # unreadable is reported by the drift loop
+    n, out = e["name"], []
+    age = (now or time.time()) - (d.get("time") or 0)
+    if age > ROOT_SCAN_MAX_AGE:
+        out.append(("root-scan-stale", n, "root-scan.json is %d min old (timer stopped?)" % (age // 60)))
+    if not d.get("visudo_ok"):
+        out.append(("root-scan", n, "visudo -c failed: sudoers syntax broken"))
+    for path, info in sorted((d.get("sudoers") or {}).items()):
+        if (info or {}).get("bad"):
+            out.append(("root-scan", n, "%s mode %s owner %s: %s" % (
+                path, info.get("mode"), info.get("owner"), info["bad"])))
+    for b in d.get("sbin_bad") or []:
+        out.append(("root-scan", n, "/usr/local/sbin/" + b))
+    a = d.get("audit") or {}
+    if a.get("count"):
+        who = ", ".join("%s via %s x%s" % (x.get("auid"), x.get("exe"), x.get("n"))
+                        for x in a.get("by") or [])
+        out.append(("root-change", n, "%d audited change(s): %s" % (a["count"], who)))
+    if d.get("errors"):
+        out.append(("root-scan", n, "scan errors: " + "; ".join(d["errors"])))
+    return out
 
 
 def read_entry(e):
@@ -126,6 +193,8 @@ def snapshot():
             snap[e["name"]] = {"skipped": err}
         elif err:
             snap[e["name"]] = {"error": err}
+            if e.get("if_readable"):
+                snap[e["name"]]["if_readable"] = True
         else:
             snap[e["name"]] = {"hash": sha(val), "show": scrub(val, 400) if e.get("show") else None}
     return snap
@@ -182,13 +251,52 @@ def cmd_baseline(url):
     bad = [n for n, v in snap.items() if "error" in v]
     print("security-guard anchor: " + anchor)
     for n in bad:
-        print("warning: %s unreadable: %s" % (n, snap[n]["error"]))
+        note = " (if_readable: not checked until readable)" if snap[n].get("if_readable") else ""
+        print("warning: %s unreadable: %s%s" % (n, snap[n]["error"], note))
     return 0
+
+
+ANCHOR_FILE = "/var/lib/claude-guard-anchor/anchor.json"
+ANCHOR_UID = 0  # root; written by claude-guard-approve-anchor after a TOTP approval
+
+
+def trusted_anchor(path=None, want_uid=None):
+    """(anchor, problem). Phase 4 (#1053): the 2FA-approved anchor,
+    written by claude-guard-approve-anchor as root. (None, None) when
+    no such file exists (phase 1 mode) unless GUARD_REQUIRE_2FA=1."""
+    p = ANCHOR_FILE if path is None else path
+    want_uid = ANCHOR_UID if want_uid is None else want_uid
+    try:
+        st = os.lstat(p)
+    except FileNotFoundError:
+        if os.environ.get("GUARD_REQUIRE_2FA") == "1":
+            return None, "2FA required but no approved anchor file"
+        return None, None
+    except OSError as x:
+        return None, "anchor file: %s" % type(x).__name__
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != want_uid or st.st_mode & 0o022:
+        return None, "anchor file not a plain file owned by root, or writable"
+    try:
+        with open(p) as f:
+            a = json.load(f)["anchor"]
+        if not re.fullmatch(r"[0-9a-f]{64}", a):
+            raise ValueError("bad anchor")
+        return a, None
+    except Exception as x:
+        return None, "anchor file unreadable: %s" % type(x).__name__
 
 
 def find_drift(anchor):
     """List of (kind, name, detail)."""
     out = []
+    tanchor, tprob = trusted_anchor()
+    if tprob:
+        out.append(("anchor-2fa", "*", tprob))
+    if tanchor:
+        if anchor and anchor != tanchor:
+            out.append(("anchor-unapproved", "*",
+                        "configured anchor %s has no 2FA approval" % anchor[:12]))
+        anchor = tanchor  # only the approved anchor counts
     p = os.path.join(state_dir(), "baseline.json")
     try:
         with open(p, "rb") as f:
@@ -208,7 +316,11 @@ def find_drift(anchor):
         elif b is None:
             out.append(("unbaselined", name, "new entry, not in baseline"))
         elif "error" in c:
-            out.append(("unreadable", name, c["error"]))
+            # if_readable (#258 1b): root-only files this user may never
+            # read. Unreadable at baseline AND now = nothing to compare
+            # (phase 3 reads it as root). Readable then, not now = finding.
+            if not (c.get("if_readable") and "error" in b):
+                out.append(("unreadable", name, c["error"]))
         elif "skipped" in c:
             continue
         elif c.get("hash") != b.get("hash"):
@@ -216,6 +328,9 @@ def find_drift(anchor):
             if c.get("show"):
                 d += " now: " + c["show"]
             out.append(("drift", name, d))
+    for e in load_manifest():
+        if e.get("filter") == "rootscan":
+            out += rootscan_problems(e)
     return out
 
 

@@ -14,6 +14,7 @@ from issue_route import route_issue, watch_issue_requests  # noqa: E402
 import safe_route  # noqa: E402
 from now_route import now_list_handler  # noqa: E402
 from tap_explain import tap as tap_explain  # noqa: E402
+from look import under_reduced_motion  # noqa: E402
 safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
 # #958: the one phone size; every check uses these
@@ -192,11 +193,10 @@ def shots(page, mode):
             and dl[:nd] == dd and dd == sorted(dd, reverse=True)
             and (nd < 2 or dd[-2] - dd[-1] == 60) and an == "drop"):
         fail("refresh drop: %r" % r)
-    page.emulate_media(reduced_motion="reduce")
-    an = page.evaluate("(()=>{document.getElementById('refresh')"
-                       ".click();return getComputedStyle(document"
-                       ".querySelector('#list>.drop')).animationName})()")
-    page.emulate_media(reduced_motion="no-preference")
+    an = under_reduced_motion(  # lib/look.py, shared with the walker
+        page, "(()=>{document.getElementById('refresh')"
+        ".click();return getComputedStyle(document"
+        ".querySelector('#list>.drop')).animationName})()")
     if an != "none":
         fail("reduce motion still animates: %r" % an)
     # #133: the status lines fall too, after the top card. An empty
@@ -221,10 +221,8 @@ def shots(page, mode):
     if not (r[0] >= 3 and -2 <= r[1] <= 0 and r[3] > r[2]
             and r[4] == "dropbig"):
         fail("#133 v7 drop at once / search bar: %r" % (r,))
-    page.emulate_media(reduced_motion="reduce")
-    an = page.evaluate("getComputedStyle(document.getElementById("
-                       "'sbar')).animationName")
-    page.emulate_media(reduced_motion="no-preference")
+    an = under_reduced_motion(page, "getComputedStyle(document"
+                              ".getElementById('sbar')).animationName")
     if an != "none":
         fail("reduce motion: search bar still animates: %r" % an)
     page.wait_for_timeout(500)  # held fetch answers before v6
@@ -376,6 +374,16 @@ def shots(page, mode):
     page.mouse.up()
     if not page.is_hidden("#modal"):
         fail("#168 hold 1 s did not go to the list")
+    # #1012: at 375 px the title is one line (one client rect for its
+    # text) and the header buttons stay inside the screen.
+    g = page.evaluate("""(()=>{var h=document.getElementById('home'),
+      r=document.createRange();r.selectNodeContents(h.firstChild);
+      var b=document.getElementById('hicons').getBoundingClientRect();
+      return [r.getClientRects().length,
+        Math.max.apply(null,[].map.call(document.querySelectorAll('#hicons button:not([hidden])'),
+          e=>e.getBoundingClientRect().right)), innerWidth]})()""")
+    if g[0] != 1 or g[1] > g[2]:
+        fail("#1012 title not one line or buttons off screen: %r" % g)
     # #208: the "Claude todo" title shows dimmed above a sheet; a tap
     # on it goes to the list from an issue (stack cleared) and from
     # the new-issue form. Tap the strip between title top and sheet.
@@ -2183,6 +2191,30 @@ def shots(page, mode):
     if rows() != 50:
         fail(f"#283 first page has {rows()} rows, want 50")
     snap("20c-activity-first-page")
+    # #1047: Alerts = newest comments of fixed issues
+    page.goto(base + "/alerts")
+    if page.locator("#alerts li").count() != 50:
+        fail("#1047 /alerts does not list 50 comments")
+    snap("1047-alerts")
+    # #1011: plain words, and both tables fit 375 px with no sideways
+    # scroll; the address column is hidden on a phone
+    page.set_viewport_size({"width": PHONE_W, "height": 700})
+    for path, tab in (("activity", "#atab"), ("stats", "#stab")):
+        page.goto(base + "/" + path)
+        if page.evaluate("document.documentElement.scrollWidth") > PHONE_W:
+            fail(f"#1011 /{path} wider than the phone")
+        tb = page.locator(tab).bounding_box()
+        if tb["x"] < 0 or tb["x"] + tb["width"] > PHONE_W:
+            fail(f"#1011 {tab} off screen: {tb!r}")
+        txt = page.locator(tab).inner_text()
+        for bad in ("feedread", "unreact", "gsu", "acts"):
+            if bad in txt.split("\n")[0] or (path == "activity" and bad in txt):
+                fail(f"#1011 jargon {bad!r} in {tab}")
+    if page.locator("#atab th.ip:visible, #atab td.ip:visible").count():
+        fail("#1011 address column visible at 375 px")
+    snap("20b-activity-375-1011")
+    page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
+    page.goto(base + "/activity")
     # one scroll to the end loads one page; scroll again until the end
     # (no wait_for_function: CSP0 forbids it)
     page.locator("#aend").scroll_into_view_if_needed()
@@ -2267,6 +2299,10 @@ def status_row(browser):
       !!q('#usage .uc'),q('#cstat').offsetParent===null,q('#schedsec').offsetParent===null]})()""")
     if m[0] > 300:
         fail("#956 first card top %.0f px, over 300: %r" % (m[0], m))
+    # #1010: the wiki / sketch / chat links are 44 px tap targets, with #956 still green
+    lk = page.evaluate("[...document.querySelectorAll('#links a')].map(a=>a.getBoundingClientRect().height)")
+    if len(lk) != 3 or min(lk) < 44:
+        fail("#1010 link row under the title not 44 px high: %r" % lk)
     if not m[1] or m[2] != "false":
         fail("#956 status details not folded by default: %r" % m)
     if not (m[5] and m[6]):
@@ -2582,6 +2618,31 @@ def calendar_grids(browser):
                 fail(f"{tag}: wider than the phone")
             if page.evaluate("document.querySelector('table.grid').getBoundingClientRect().right") > PHONE_W:
                 fail(f"{tag}: grid wider than the phone")
+            # #1009: the repeats list is folded: grid top <= 400 (the page chrome above is about 340 px), a red
+            # FAILED chip on the row, tap opens, the state is remembered
+            top = page.evaluate("document.querySelector('table.grid').getBoundingClientRect().top")
+            if top > 400:
+                parts = page.evaluate("""() => ['body>h1', 'body>a', 'body>p', 'nav.sv', '#sjfold', 'table.grid'].map(q => {
+                    const r = document.querySelector(q).getBoundingClientRect();
+                    return q + ' top ' + Math.round(r.top) + ' h ' + Math.round(r.height)})""")
+                fail(f"#1009 {tag}: grid top {top:.0f} > 400 ({'; '.join(parts)})")
+            if page.evaluate("document.getElementById('sjfold').open"):
+                fail(f"#1009 {tag}: list not folded by default")
+            chip = page.locator("#sjfold summary .jfbad")
+            if chip.count() != 1 or "FAILED" not in chip.inner_text():
+                fail(f"#1009 {tag}: no FAILED chip on the folded row")
+            elif chip.evaluate("e => getComputedStyle(e).color") == page.evaluate("getComputedStyle(document.body).color"):
+                fail(f"#1009 {tag}: FAILED chip is not red")
+            page.click("#sjfold summary")
+            if not page.is_visible("ul.sj.rep li"):
+                fail(f"#1009 {tag}: tap on the row does not open the list")
+            for _ in range(30):  # poll by evaluate: CSP blocks wait_for_function (#120)
+                if page.evaluate("localStorage.getItem('sjopen')") == '1':
+                    break
+                page.wait_for_timeout(100)
+            page.reload()
+            if not page.is_visible("ul.sj.rep li"):
+                fail(f"#1009 {tag}: open state not remembered")
             # failed run: the word FAILED and a colour unlike the text
             bad = page.locator("ul.rep li.bad, table.grid td.bad a")
             if bad.count() < 1:
@@ -2595,6 +2656,14 @@ def calendar_grids(browser):
                 fg = page.evaluate("getComputedStyle(document.body).color")
                 if col == fg:
                     fail(f"{tag}: failed run is not red (color {col})")
+            page.click("#sjfold summary")  # fold again for the snapshot
+            for _ in range(30):  # poll by evaluate: CSP blocks wait_for_function (#120)
+                if page.evaluate("localStorage.getItem('sjopen')") == '0':
+                    break
+                page.wait_for_timeout(100)
+            page.reload()
+            if page.is_visible("ul.sj.rep li"):
+                fail(f"#1009 {tag}: fold not remembered")
             snap_page(page, f"{mode}-27{'abc'[i]}-calendar-{v}")
             # later then earlier: the same window again
             before = page.inner_text("body")
@@ -3349,6 +3418,63 @@ def p0_mode(browser):
         fail("#384 Focus button still on the issue page")
     ctx.close()
 
+CI_FONT_WIDTH = 435.7  # #1033: CI log, run 50047093160 (Liberation Sans)
+PROBE = "The quick brown fox jumps over the lazy dog 0123456789"
+PROBE_JS = """(t) => { const s = document.createElement('span');
+  s.style.cssText = 'position:absolute;white-space:nowrap;font:17px sans-serif';
+  s.textContent = t; s.id = 'fontprobe'; document.body.appendChild(s);
+  return s.getBoundingClientRect().width; }"""
+
+
+def font_verdict(width, local):
+    """#1033: (line, is_fail) for the probe width. Every CI layout check
+    is calibrated to CI's font, so the local check must draw the same
+    width; a mismatch is a FAIL there. In CI it only warns (a runner
+    font change must not block every merge): update CI_FONT_WIDTH."""
+    if abs(width - CI_FONT_WIDTH) <= 0.5:
+        return "font: probe width matches CI (%.1f)" % width, False
+    if local:
+        return ("#1033 font: local probe width %.1f, CI draws %.1f: text "
+                "wraps differently, layout results are not CI's (see "
+                "run-in-browser-image.sh)" % (width, CI_FONT_WIDTH)), True
+    return ("font: WARN CI probe width %.1f, pinned %.1f: the runner font "
+            "changed; update CI_FONT_WIDTH" % (width, CI_FONT_WIDTH)), False
+
+
+def report_font(browser):
+    """#1033: print the font Chrome really draws the app in (CDP
+    platform font) and the probe width, in the app page (its lang="en"
+    picks another face than a blank page)."""
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
+                              locale="en-US")
+    pg = ctx.new_page()
+    try:
+        pg.goto(base + "/")
+        width = pg.evaluate(PROBE_JS, PROBE)
+        family = "?"
+        try:
+            cdp = ctx.new_cdp_session(pg)
+            cdp.send("DOM.enable"); cdp.send("CSS.enable")
+            root = cdp.send("DOM.getDocument")["root"]["nodeId"]
+            nid = cdp.send("DOM.querySelector", {"nodeId": root,
+                                                 "selector": "#fontprobe"})["nodeId"]
+            fonts = cdp.send("CSS.getPlatformFontsForNode", {"nodeId": nid})["fonts"]
+            family = ", ".join(f["familyName"] for f in fonts) or "?"
+        except Exception as e:  # the name is a hint; the width decides
+            family = "? (%s)" % str(e).splitlines()[0][:80]
+        print("font: app sans-serif drawn in %s, probe width 17px %.1f (CI %.1f)"
+              % (family, width, CI_FONT_WIDTH), flush=True)
+        line, bad = font_verdict(width, bool(os.environ.get("PW_CDP_URL")))
+        if bad:
+            fail(line)
+        else:
+            print(line, flush=True)
+    except Exception as e:
+        fail("#1033 font: probe failed: %s" % str(e).splitlines()[0])
+    finally:
+        ctx.close()
+
+
 with sync_playwright() as p:
     # #670: PW_CDP_URL = a Chromium already running (the #187 browser
     # image, tools/check-comms-app-browser); CI launches Chrome itself.
@@ -3369,6 +3495,7 @@ with sync_playwright() as p:
     def _ctx_with_timeout(*a, **k):  # #951: every context gets the timeout
         c = _new_context(*a, **k); c.set_default_timeout(SHOT_TIMEOUT_MS); return c
     browser.new_context = _ctx_with_timeout
+    report_font(browser)  # #1033: first line of the log
     for mode in ("light", "dark"):
         ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                                   color_scheme=mode, locale="en-US",

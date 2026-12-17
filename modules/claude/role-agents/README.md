@@ -2,7 +2,39 @@
 
 Role agents with memory (#978). Plan: wiki/plans/role-agents.md (PR 739, not on main yet)
 
-Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with memory (#984, #986); phase 4, the trigger (#989); phase 5, board filing (#988, below).
+Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with memory (#984, #986); phase 4, the trigger (#989); phase 5, board filing (#988, below); phase 6, the install script (#991, First-time setup below). Also the planner (#999, phase 5 of wiki/plans/auto-refill-queue.md, below).
+
+## First-time setup
+
+User level, no root. Run from this checkout.
+
+```
+sh install-role-agents.sh --dry-run
+sh install-role-agents.sh
+```
+
+1. `--dry-run` prints what it would do and changes nothing.
+2. The install copies the 6 units (watch-ci-failures, role-agent-ci and role-agent-planner, each .service + .timer) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on the 3 timers.
+3. Run twice: the second run changes no file and does not reload.
+4. It refuses while `STATE_DIR/STOP-ALL` exists.
+
+Check:
+
+```
+systemctl --user list-timers \
+  'watch-ci-*' 'role-agent-*'
+journalctl --user -u watch-ci-failures
+```
+
+Roll back (works even with STOP-ALL; also dry-runnable):
+
+```
+sh install-role-agents.sh --uninstall
+```
+
+It disables the 3 timers, deletes the 6 unit files, reloads. State under `STATE_DIR/roles` is kept.
+
+Test: `sh tests/test_install_role_agents.sh` (fake `systemctl` on `SYSTEMCTL`; install/uninstall order, dry run, idempotence, STOP-ALL).
 
 ## Runner
 
@@ -22,7 +54,7 @@ The agent answers `{"cards": [{"key", "title", "body", "labels"}], "summary": ".
 
 - cuts titles to 100 chars and bodies to 4000;
 - strips `@mentions` and control characters;
-- keeps only labels `role:ci`, `ci`, `flake`, `infra`;
+- keeps only labels `role:ci`, `ci`, `flake`, `infra` (per role: see `ROLE_CFG`; role `ux` keeps `role:ux`, `judgment`, see `ux-walker/README.md`);
 - keeps at most 3 cards; drops a card whose title or key is empty.
 
 It prints the cleaned cards and the memory it wrote (or would write) as JSON.
@@ -62,7 +94,7 @@ Rules:
 
 Env: `CI_REPO` (OWNER/NAME; default the checkout's repo via gh, like `tools/report-ci-health`), `STATE_DIR` (default `~/.local/state/claude-setup`), `GH` (tests).
 
-The `.service` and `.timer` here are NOT installed or enabled yet; phase 6 of #978 adds the install script. To look by hand: `CI_REPO=OWNER/NAME python3 -I watch-ci-failures.py` (writes the state files).
+The `.service` and `.timer` here are installed by `install-role-agents.sh` (see First-time setup). To look by hand: `CI_REPO=OWNER/NAME python3 -I watch-ci-failures.py` (writes the state files).
 
 Test: `bash tests/test_watch_ci_failures.sh` (fake `GH`, offline).
 
@@ -84,9 +116,11 @@ Every 10 min (`role-agent-ci.timer`). Steps, in order:
 
 Only when the runner (and the filer, if present) exits 0 are the entries marked `"triaged": TIME`. inbox.jsonl is re-read and rewritten atomically, so entries the watcher added meanwhile stay (a rewrite in the same instant as an append can still lose it; the watcher would not re-add it, which is rare and acceptable). Triaged entries older than 7 days are dropped. Any failure: entries stay untriaged, retry after the cooldown. A filer failure also leaves them untriaged; the filer dedups (plan decision 6), so a retry is safe.
 
+Per-role cooldown (#1057): `ROLE_COOLDOWN` in the script maps an inbox entry's `source` to a wait. Role `ux`: `weekly` 7 days, `deploy` 1 day; with several new entries the shortest wait counts. Other roles keep 30 min. A runner that exits 3 means "skipped: RAM": the trigger logs `skipped: RAM`, gives the stamp back, leaves the entries untriaged and exits 0, so the next tick retries. Entries for `ux` come from `tools/file-ux-walk-card` (`--weekly`, and `--deploy-check` at 300+ lines); the hourly `ux-walk-trigger` units (continuous-work, installed by `install-continuous-work.sh`) run the trigger, only once `roles/ux.md` exists.
+
 Env (tests): `ROLE_RUNNER`, `ROLE_FILER`, `PACE_CMD` (empty = no pace check), `TRIGGER_NOW`, `STATE_DIR`.
 
-The `role-agent-ci.service` and `.timer` are NOT installed or enabled yet (phase 6).
+The `role-agent-ci` units are installed by `install-role-agents.sh`.
 
 The role itself is `roles/ci.md` (decisions 4 and 5 of the plan).
 
@@ -116,3 +150,21 @@ Env: `BOARD`, `SECRETARY`, `GH` (tool paths, tests), `CI_REPO`, `REPO`, `STATE_D
 ```
 bash tests/test_file_role_cards.sh
 ```
+
+Leak check: `sh tests/test_no_temp_leak.sh` runs `tests/test_run_role_agent.sh` with an empty `TMPDIR` and fails if anything is left in it (#1000).
+
+## Planner (`refill-backlog-from-plans.py`, #999, no LLM)
+
+Keeps the worker backlog from running dry (phase 5 of wiki/plans/auto-refill-queue.md). Every 30 min (`role-agent-planner.timer`):
+
+1. Skips while `STOP-ALL` exists, or within 25 min of its last run (the trigger's 30 min cooldown minus 5 min slack, so the 30 min timer is not skipped every other tick, #1077; stamp `STATE_DIR/roles/planner/last-run`).
+2. Counts open backlog entries: wiki/plans/backlog.md plus `STATE_DIR/backlog-planner.md`, minus the `backlog:<id>` keys tools/file-standing-card recorded. At 2x the worker count (roster lines, else 1) or more: nothing to do.
+3. For each plan in wiki/plans/ whose Status paragraph starts `planned` or `building` and has a numbered list under `## Phases`: the first phase not marked built. Built = the item says built/done/merged then a #N (`(built: #996)`), or the Status paragraph says `phase N ... built` (not `not built`).
+4. Skips it when its entry (`## plan-STEM-N`) is already in either backlog, or an open card names `#PLAN phase N` (`board list`). Phases go in order, so a plan gives at most one entry.
+5. Appends up to 3 entries (runner cap) to `STATE_DIR/backlog-planner.md`, titles cut to 100 and bodies to 4000, @mentions stripped. tools/file-standing-card files them after backlog.md's.
+
+Why no LLM: the rules are exact, so a script is cheaper and has no prompt-injection surface. When a phase merges, mark it in its plan (`built: #CARD`), or the planner proposes it again once its entry is filed and its card closed.
+
+Dry run (no flag) prints what it would add and writes nothing; `--apply` writes. `board list` failing: exit 1, nothing written.
+
+Test: `bash tests/test_refill_backlog_from_plans.sh` (fixture plans, fake board).

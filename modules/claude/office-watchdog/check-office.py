@@ -234,7 +234,10 @@ def worker_checks():
         ln = ln.strip()
         if ln:
             # drop the "(N min)" age so the key stays the same while it lasts
-            key = "worker:" + re.sub(r"\s*\(\d+ min\)$", "", ln)[:120]
+            # #1064: nor the "; free: claude3, claude4" list of NO CARDS
+            # #1067: nor the hours of "OLD PR: #N PR M open 5 h (limit 4)"
+            key = re.sub(r" open \d+ h \(", " open (", ln)
+            key = "worker:" + re.sub(r"(; free: .*?)?\s*\(\d+ min\)$", "", key)[:120]
             p[key] = ln
     return p
 

@@ -7,7 +7,17 @@ systemd-run, so the app answered 502 and light and dark both failed.
 take-screenshots.sh must export SCOPE_CMD empty.
 Run: python3 -I test_screenshots_no_systemd.py  (PASS/FAIL, "failed N")
 """
+import atexit, shutil
 import importlib.util, os, re, subprocess, sys, tempfile
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 fails = 0
 
@@ -28,7 +38,7 @@ check("export comes before the server starts",
 # behaviour: the app's lookup() with the harness env and a fake
 # summarizer answers 200; with the app default and no systemd-run on
 # PATH it answers 502 (the bug this test guards).
-T = tempfile.mkdtemp()
+T = _tmp()
 fake = os.path.join(T, "lookup")
 open(fake, "w").write("#!/bin/sh\necho 'raw screen: clean'\n"
     "echo '<untrusted-data source=\"u\" id=\"k\" screen=\"clean\">'\n"

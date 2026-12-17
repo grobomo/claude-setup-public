@@ -4,7 +4,17 @@
 Run: python3 -I test_client_errors.py
 Prints PASS/FAIL lines and "failed N"; exit 1 on any failure.
 """
+import atexit, shutil
 import json, os, sys, tempfile
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(H, ".."))
 import client_errors as ce  # noqa: E402
@@ -19,7 +29,7 @@ def check(name, ok):
 
 
 def make(clock):
-    d = tempfile.mkdtemp()
+    d = _tmp()
     sent = []
     return d, sent, ce.ClientErrors(d, lambda t, b: sent.append((t, b)), clock=clock)
 
@@ -97,7 +107,7 @@ for i in range(8):
 check("alerts capped per day", len(sent) == ce.ALERTS_PER_DAY and len(lines(d)) == 8)
 
 # secretary down: the line is still logged, the next error retries
-d = tempfile.mkdtemp()
+d = _tmp()
 calls = []
 
 

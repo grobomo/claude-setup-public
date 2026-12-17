@@ -43,6 +43,13 @@ every GET/POST -> cookie valid?
 2. Audit-log line + settings "log out" button.
 3. User's setup: `new-secret`, scan, first login. No sudo needed.
 
+## Phases (each one worker-ok card, in this order)
+
+1. Gate, session store and tests, off unless `LOGIN_SECRET_FILE` is set (built: #83).
+2. Audit-log line for each login, failure and logout, and a "log out" button in settings with a logout route that ends the session. Tests: logout then a request = 401; the audit line holds no code; a test that lists all routes still passes.
+
+Not in this list: step 3 (the user's `new-secret`, scan and first login) and the decisions for the user above.
+
 ## Tests and undo
 Mutations to run when built: gate removed from `do_POST`, cookie flag dropped, session never expires. Undo: delete the gate lines and the login files; nothing else depends on them.
 

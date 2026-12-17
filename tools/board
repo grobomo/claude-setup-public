@@ -307,6 +307,25 @@ def snapshot_agent(n):
     return ""
 
 
+def routed_worker(n):
+    """#1046: the worker routes.db holds #n for (any state), or "".
+    Read-only; a missing or unreadable db means no route."""
+    import sqlite3
+    path = os.environ.get("ROUTE_DB") or os.path.expanduser(
+        "~/.local/state/claude-setup/routes.db")
+    if not os.path.exists(path):
+        return ""
+    try:
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            row = c.execute("SELECT worker FROM routes WHERE card=?", (int(n),)).fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return ""
+    return str(row[0] or "worker") if row else ""
+
+
 def is_open(repo, n, manager=False):
     """#613: 0 open issue, 1 closed or no such issue, 3 gh failed.
     A task line must name a real open card: no work without one.
@@ -321,7 +340,10 @@ def is_open(repo, n, manager=False):
     #838 (opt-out routing, #830): the label manager (live) or the
     {claude} tag (snapshot) makes it the manager's card: 0, even
     when blocked. A Queued card without them is a worker card (the
-    router hands it to a worker): 4 "worker-ok"."""
+    router hands it to a worker): 4 "worker-ok".
+    #1046: --manager also gives 4 "routed to WORKER" when routes.db has
+    a row for the card, before the manager-label check: a held card the
+    manager took moved to Now, and the router later dropped the route."""
     try:
         r = gh_limit.run([GH, "issue", "view", n, "-R", repo, "--json",
                           "state,labels", "-q",
@@ -333,6 +355,10 @@ def is_open(repo, n, manager=False):
     if r.returncode == 0:
         st, *labels = r.stdout.split() or [""]
         if st == "OPEN":
+            w = routed_worker(n) if manager else ""
+            if w:  # #1046: a route holds it, even when labeled manager
+                print(f"routed to {w}")
+                return 4
             if manager and (MANAGER_LABEL in labels
                             or "{claude}" in snapshot_tags(n)):
                 return 0
@@ -1782,6 +1808,21 @@ def news(b):
         print(line)
 
 
+def sibling_titles(a, b):
+    """#1002: two different titles that are planned sibling steps, not
+    duplicates: the same "part of #N", differing "N/M" counters, or two
+    "UX check failed: ..." cards (they differ in the check name)."""
+    if a == b:
+        return False
+    pa, pb = re.search(r"part of #(\d+)", a), re.search(r"part of #(\d+)", b)
+    if pa and pb and pa.group(1) == pb.group(1):
+        return True
+    ca, cb = re.findall(r"\b\d+/\d+\b", a), re.findall(r"\b\d+/\d+\b", b)
+    if ca and cb and ca != cb:
+        return True
+    return a.startswith("UX check failed:") and b.startswith("UX check failed:")
+
+
 def lint(b, days=None, now=None):
     """Board hygiene (plan step 5): open cards in Now/Waiting untouched
     for LINT_DAYS (3) days, pairs of open cards with near-equal titles, and
@@ -1796,6 +1837,8 @@ def lint(b, days=None, now=None):
     every = [i for i in b.cached_items() if i.get("content", {}).get("number")]
     cards = [i for i in every if i.get("status") != "Done"]
     out = []
+    logs = log_issues(b.c["REPO"])  # #1002: log issues have no QA watch
+    watched = {r[0] for r in qa_rows()}
     for i in every:
         done, st = i.get("status") == "Done", i.get("state")
         if st in ("OPEN", "CLOSED") and (st == "CLOSED") != done:
@@ -1820,7 +1863,7 @@ def lint(b, days=None, now=None):
         if i.get("status") == "Waiting on user" and not asks[n]:
             out.append(f"#{n} in [Waiting on user] but asks nothing open: {i['title']}")
         if i.get("status") == "Verify" and i.get("state") == "OPEN" \
-                and not any(r[0] == str(n) for r in qa_rows()):
+                and str(n) not in watched and str(n) not in logs:
             out.append(f"#{n} in [Verify] with no QA watch: {i['title']}")
         # #141: Queued cards wait by design (ordered by priority): not stale.
         if i.get("status") not in ("Now", "Waiting on user") or not i.get("updated"):
@@ -1839,6 +1882,8 @@ def lint(b, days=None, now=None):
             m.set_seq1(titles[y])
             if m.real_quick_ratio() >= 0.8 and m.quick_ratio() >= 0.8 and m.ratio() >= 0.8:
                 a, c = cards[x], cards[y]
+                if sibling_titles(a["title"] or "", c["title"] or ""):
+                    continue
                 out.append(f"#{a['content']['number']} and #{c['content']['number']} may be duplicates: "
                            f"{a['title']!r} / {c['title']!r}")
     for line in out:

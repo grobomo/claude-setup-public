@@ -168,11 +168,11 @@ SKETCH_REPO = os.environ.get("SKETCH_REPO", "")
 # per waiting run that opens its GitHub page ("Review deployments").
 APPROVE_REPOS = [r for r in os.environ.get("APPROVE_REPOS", "").split(",")
                  if re.fullmatch(r"[\w.-]+/[\w.-]+", r)]
-# #402: private repo whose OPEN issues are alerts (SSH login etc.);
-# name from untracked config (comms-app.env). Unset = empty list.
-ALERTS_REPO = os.environ.get("ALERTS_REPO", "")
-if not re.fullmatch(r"[\w.-]+/[\w.-]+", ALERTS_REPO):
-    ALERTS_REPO = ""
+# #1047: alerts are COMMENTS on fixed issues (SSH/VPN login alerts),
+# not new issues. ALERTS_ISSUES=OWNER/REPO#N,OWNER/REPO#N from untracked
+# config (comms-app.env). Unset = empty list. (#402 had ALERTS_REPO.)
+ALERTS_ISSUES = [t for t in os.environ.get("ALERTS_ISSUES", "").split(",")
+                 if re.fullmatch(r"[\w.-]+/[\w.-]+#\d+", t)]
 SECRETARY = os.environ.get("SECRETARY", os.path.expanduser("~/claude-setup/tools/secretary"))
 # GitHub's contents API returns the base64 "content" only for files up
 # to 1 MB (docs.github.com/en/rest/repos/contents), so Claude can fetch it.
@@ -1444,6 +1444,30 @@ def audit_read(p=None):
 
 AUDIT_PAGE = 50
 
+# #1011: the log keeps the raw action word; the page shows plain words.
+ACTION_WORDS = {
+    "new": "Added an issue", "edit": "Edited an issue", "delete": "Deleted an issue",
+    "comment": "Wrote a comment", "react": "Reacted", "unreact": "Removed a reaction",
+    "feedread": "Read an update", "pin": "Pinned", "unpin": "Unpinned",
+    "p0": "Made P0", "p0 end": "Ended P0", "queue-order": "Changed the queue order",
+    "picture": "Added a picture", "lookup": "Looked up a link",
+    "login ok": "Signed in", "stop-all": "Stopped all Claudes",
+    "resume": "Resumed all Claudes", "gsu-plan-ok": "Approved the admin plan",
+    "browser tap": "Tapped in the browser view", "browser keys": "Typed in the browser view"}
+ACTION_PREFIX = (("login ", "Sign-in failed: "), ("prio ", "Set priority "),
+                 ("stop-one ", "Stopped "), ("resume-one ", "Resumed "),
+                 ("wake ", "Woke "), ("browser ", "Browser view: "), ("gsu-", "Admin plan step: "), ("name: ", "Name changed: "))
+
+
+def action_words(a):
+    """#1011: raw audit action -> plain words. Unknown: the raw text."""
+    if a in ACTION_WORDS:
+        return ACTION_WORDS[a]
+    for pre, w in ACTION_PREFIX:
+        if a.startswith(pre):
+            return w + a[len(pre):]
+    return a
+
 
 def activity_rows(before=None):
     """#283: one page of audit lines, newest first. before = how many
@@ -1457,6 +1481,7 @@ def activity_rows(before=None):
     rows = [{"when": time.strftime("%m-%d %H:%M", time.localtime(e["t"])),
              "who": str(e.get("who", "?")), "ip": str(e.get("ip", "")),
              "action": str(e.get("action", "")),
+             "did": action_words(str(e.get("action", ""))),
              "n": e["n"] if isinstance(e.get("n"), int) and not isinstance(e.get("n"), bool) else None}
             for e in reversed(lines[start:end])]
     return rows, (start if start > 0 else None)
@@ -1467,13 +1492,13 @@ def activity_page():
     older pages when the end scrolls into view."""
     items, nxt = activity_rows()
     rows = "".join(
-        "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+        '<tr><td>{}</td><td>{}</td><td class="ip">{}</td><td>{}</td><td>{}</td></tr>'.format(
             html.escape(e["when"]), html.escape(e["who"]), html.escape(e["ip"]),
-            html.escape(e["action"]),
+            html.escape(e["did"]),
             f'<a href="./?open={e["n"]}">#{e["n"]}</a>' if e["n"] is not None else "")
         for e in items)
     return ACTIVITY_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), days=AUDIT_DAYS,
-                                rows=rows or '<tr><td colspan="5">nothing yet</td></tr>',
+                                rows=rows or '<tr><td colspan="5">Nothing yet</td></tr>',
                                 nxt="" if nxt is None else nxt,
                                 end="" if nxt is not None else "End of log" if items else "")
 
@@ -2143,6 +2168,17 @@ def sched_strip(reps):
         for j in reps) + "</ul>"
 
 
+def sched_fold(reps):
+    """#1009: the repeats list folded into one row (grid first on a
+    phone); a failed job stays on the row as a red chip with the word."""
+    if not reps:
+        return ""
+    bad = sum(1 for j in reps if j["failed"])
+    chip = f' <b class="jfbad">{bad} FAILED</b>' if bad else ""
+    return (f'<details id="sjfold" class="jf"><summary>{len(reps)} repeating job{"" if len(reps) == 1 else "s"}'
+            f'{chip}</summary>{sched_strip(reps)}</details>')
+
+
 def sched_nav(view, start, edges):
     """earlier / now / later links; every from= is a window start."""
     prev = max(0, sched_slots(view, start, -1)[0])
@@ -2270,8 +2306,7 @@ def sched_grid(d, view, frm, now):
                  for a, b in zip(edges, edges[1:])]
         tab = '<table class="grid yr">' + "".join(f"<tr>{''.join(cells[i:i + 3])}</tr>" for i in range(0, 12, 3)) + "</table>"
         span = F("%Y", L(start))
-    return (f'<p>{span}. Runs per cell; tap a cell to zoom in. "-" is none, "!" a failed job.</p>'
-            + sched_strip(reps) + tab + f'<p class="snav">{sched_nav(view, start, edges)}</p>')
+    return (sched_fold(reps) + tab + f'<p>{span}. Tap a cell to zoom in; "!" is a failed job.</p><p class="snav">{sched_nav(view, start, edges)}</p>')
 
 
 def sched_list(d):
@@ -3381,39 +3416,57 @@ def closed_issues(fresh=False):
 ALERTS_CACHE = {}
 
 
+def alert_comments(target):
+    """Newest comments (up to 50) of one REPO#N: GitHub lists comments
+    oldest first with no sort option, so read the last page (and the one
+    before it when the last is short)."""
+    repo, n = target.split("#")
+    meta = gh(f"repos/{repo}/issues/{n}") or {}
+    pages = max(1, -(-int(meta.get("comments") or 0) // 50))
+    got = []
+    for pg in (pages, pages - 1):
+        if pg < 1 or len(got) >= 50:
+            break
+        got += gh(f"repos/{repo}/issues/{n}/comments?per_page=50&page={pg}") or []
+    return [{"target": target, "body": str(c.get("body") or ""),
+             "url": c.get("html_url") or "", "at": str(c.get("created_at") or "")}
+            for c in got]
+
+
 def alerts():
-    """#402: open issues of ALERTS_REPO, newest first: [{n, title, url,
-    at}]. Read-only. state=open is asked of GitHub; a closed issue or
-    a PR is dropped here too. Kept LIST_TTL s like the issue list."""
-    if not ALERTS_REPO:
+    """#1047: newest comments of the ALERTS_ISSUES targets, newest
+    first, up to 50: [{target, body, url, at}]. Read-only. Kept
+    LIST_TTL s like the issue list."""
+    if not ALERTS_ISSUES:
         return []
     c = ALERTS_CACHE.copy()
     if c and time.time() - c["t"] <= LIST_TTL:
         return c["out"]
-    d = gh(f"repos/{ALERTS_REPO}/issues?state=open&sort=created"
-           "&direction=desc&per_page=50") or []
-    out = [{"n": i["number"], "title": str(i.get("title") or ""),
-            "url": i.get("html_url") or "", "at": str(i.get("created_at") or "")}
-           for i in d if i.get("state", "open") == "open" and "pull_request" not in i]
+    out = []
+    for t in ALERTS_ISSUES:
+        out += alert_comments(t)
     out.sort(key=lambda a: a["at"], reverse=True)
+    out = out[:50]
     ALERTS_CACHE.update(t=time.time(), out=out)
     return out
 
 
 def alerts_page():
-    """#402: server-rendered list, no script. Each row opens the issue
-    on GitHub (https://github.com/ links only)."""
+    """#1047: server-rendered list, no script. Each row shows the first
+    line of the comment and opens it on GitHub (https://github.com/
+    links only)."""
     try:
         items, err = alerts(), ""
     except RuntimeError as e:
         items, err = [], "Could not read alerts: " + str(e)
     rows = "".join(
-        '<li><a href="{}">{}</a> <small>{}</small></li>'.format(
+        '<li><a href="{}">{}</a> <small>{} {}</small></li>'.format(
             html.escape(a["url"], quote=True) if a["url"].startswith("https://github.com/") else "#",
-            html.escape(a["title"]), html.escape(a["at"][:16].replace("T", " ")))
+            html.escape((a["body"].strip().split("\n") or [""])[0][:200] or "(empty)"),
+            html.escape(a["at"][:16].replace("T", " ")), html.escape(a["target"]))
         for a in items)
     note = html.escape(err) if err else "" if items else (
-        "No open alerts." if ALERTS_REPO else "Alerts repo not set (ALERTS_REPO).")
+        "No alerts yet." if ALERTS_ISSUES else "Alerts not set (ALERTS_ISSUES).")
     return ALERTS_PAGE.format(csp=PAGE_CSP, token=html.escape(TOKEN), rows=rows, note=note)
 
 
@@ -4233,7 +4286,7 @@ html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
 input,textarea,select{font-size:var(--fs-input)!important}
 body{font:17px/1.4 sans-serif;margin:0;padding:.5em;background:var(--bg);color:var(--fg)}@supports (font:-apple-system-body){@media (hover:none){html{font:-apple-system-body}body{font-size:1em;font-family:sans-serif}}}#textsize{width:100%;min-height:44px}#tsreset,#cpic,#chatlog button.quote{padding:0 1em}
 body.lock{overflow:hidden;position:fixed;width:100%}
-#totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}#totop span{display:none}#totop.wide{width:auto;padding:0 1em;border-radius:var(--r-pill)}#totop.wide span{display:inline;margin-right:.4em}body.list #totop{bottom:calc(1.5em + .5in)}body.list #totop>*{font-size:var(--fs-up2pt)}body.list h1{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 -.5em;padding:.4em .5em}body.hashelp.list h1{margin-right:-.5em;padding-right:3.4em}body.list #sbar{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:.2em .5em}body.list.shide:not(.sup) #sbar{position:relative}body.list #ubar{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px) + var(--sh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:0 .5em}body.list.shide:not(.sup) #ubar{top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px))}body.list #cstat:empty{padding:0}
+#totop{position:fixed;right:1em;bottom:1.5em;z-index:5;width:2.6em;height:2.6em;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);padding:0;display:flex;align-items:center;justify-content:center}#totop[hidden]{display:none}#totop span{display:none}#totop.wide{width:auto;padding:0 1em;border-radius:var(--r-pill)}#totop.wide span{display:inline;margin-right:.4em}body.list #totop{bottom:calc(1.5em + .5in)}body.list #totop>*{font-size:var(--fs-up2pt)}body.list{padding-top:0}body.list h1{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 -.5em;padding:2px .5em .4em}/* #1042: the 2px sits in the sticky title, so the icons keep it when scrolled and ? stays level (#215) */body.hashelp.list h1{margin-right:-.5em;padding-right:max(3.4em,56px)}body.list #hicons{flex:1 1 auto;flex-wrap:wrap;gap:.9em .5em}/* #1042: icons wrap before they run under ? */body.list #sbar{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:0 .5em .2em}body.list.shide:not(.sup) #sbar{position:relative}body.list #ubar{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px) + var(--sh,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:0 .5em}body.list.shide:not(.sup) #ubar{top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px))}body.list #cstat:empty{padding:0}
 #help{position:fixed;top:.25em;right:.25em;z-index:11;width:1.4em;height:1.4em;font-size:var(--fs-2xl);line-height:1;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:bold;box-shadow:0 2px 6px var(--shadow);padding:0}body.hashelp h1{margin-right:2.9em}body.hashelp:not(.list) #hicons{justify-content:flex-end}/* #217: one icon beside ? as on the list */
 body.hashelp #head,body.hashelp #nhead,body.hashelp #shead{padding-right:2.4em}#newbox #npagel{display:flex;align-items:center;gap:.5em}#newbox #npagel[hidden]{display:none}#newbox #npagel input{margin:0;width:1.3em;height:1.3em;flex:none}#helpmenu{position:fixed;top:2.8em;right:.4em;z-index:12;background:var(--card);border:1px solid var(--line);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow);display:flex;flex-direction:column}#helpmenu[hidden],#chatpanel[hidden],#sent[hidden],#npics[hidden]{display:none}#npics{display:flex;flex-wrap:wrap;gap:.6em;margin:.4em 0}#nrow{display:flex;gap:.4em}#nrow #ncreate{flex:1 1 auto}#npic{display:flex;align-items:center;justify-content:center;gap:.5em;width:100%;margin:.2em 0 .6em;padding:.5em;font-size:var(--fs-l);border:2px dashed var(--line);border-radius:var(--r-m);background:var(--card);color:var(--fg)}#bigpic{position:fixed;inset:0;z-index:13;background:var(--scrim-full);display:flex;align-items:center;justify-content:center;touch-action:none;overflow:hidden}#bigpic img{max-width:96%;max-height:96%}#bigpic .bx{position:absolute;top:calc(.6em + env(safe-area-inset-top));right:.6em;width:44px;height:44px;padding:0;border-radius:50%;border:2px solid var(--on-accent);background:var(--on-photo);color:var(--on-accent);font-size:var(--fs-2xl);line-height:1}#npics .up img{opacity:.4}#npics .uperr img{outline:2px solid var(--danger)}
 /* #774: a file chip: name, size, x (44 px); .up = uploading */
@@ -4242,8 +4295,8 @@ body.hashelp #head,body.hashelp #nhead,body.hashelp #shead{padding-right:2.4em}#
 .fchip.up{opacity:.4}.fchip.uperr{outline:2px solid var(--danger)}
 #cpics .fchip .fx,.fchip .fx{position:absolute;top:0;right:0;width:44px;height:44px;padding:0;border:0;background:none;color:var(--fg)}#helpmenu button{background:none;border:0;color:var(--fg);padding:.7em 1em;text-align:left;font-size:1em;display:flex;align-items:center;gap:.6em}#helpmenu svg{flex:none}#chatpanel{position:fixed;top:2.8em;right:.4em;left:.4em;bottom:.4em;z-index:11;background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:0 2px 10px var(--shadow-lg);display:flex;flex-direction:column}#cphead{display:flex;align-items:center;gap:.4em;padding:.3em .5em;border-bottom:1px solid var(--line)}#cphead b{flex:1}#cphead button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-s);padding:.1em .7em;font-size:var(--fs-l)}#chatframe{display:block;flex:1 1 0;min-height:0;height:100%;border:0;width:100%}/* #741: iOS WebKit gave a flex iframe 0 height; explicit min-height/height/display fix it */#sent{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);z-index:12;background:var(--yes);color:var(--on-accent);padding:.8em 1.6em;border-radius:var(--r-m);font-size:var(--fs-xl)}body.embed h1,body.embed #chatback,body.embed #totop{display:none}body.embed{padding-bottom:1em}
 #chatback{position:fixed;right:1em;bottom:1.5em;z-index:5;padding:.6em 1em;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg);box-shadow:0 2px 6px var(--shadow);text-decoration:none}body.chat{padding-bottom:0;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;box-sizing:border-box}body.chat #cfoot{margin-top:auto}body.chat #chatback{bottom:calc(var(--fh,11em) + .6em)}body.chat #totop{bottom:calc(var(--fh,11em) + 4em)}a{color:var(--link)}
-h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display:flex;justify-content:center;gap:.9em}#wikilink,#sketchlink,#chatlink{font-size:var(--fs-xs);margin-left:.5em}#home{color:inherit;text-decoration:none;padding:.6em 0;margin:-.6em 0}
-#links{position:sticky;top:var(--hh,2.6em);z-index:4;background:var(--bg);margin:-.4em -.5em .4em;padding:0 .5em .2em}#links a{font-size:var(--fs-m);margin:0 1.2em 0 0}
+h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display:flex;justify-content:center;gap:.9em}#wikilink,#sketchlink,#chatlink{font-size:var(--fs-xs);margin-left:.5em}#home{color:inherit;text-decoration:none;padding:.6em 0;margin:-.6em 0;white-space:nowrap}/* #1012: one line at 375 px (nowrap only: overflow/ellipsis moved the header on CI fonts) */
+#links{position:sticky;top:var(--hh,2.6em);z-index:4;background:var(--bg);margin:-.4em -.5em 0;padding:0 .5em}#links a{display:inline-block;min-height:44px;line-height:44px;font-size:var(--fs-m);margin:0 .6em 0 0;padding:0 .6em}
 #gsubtn[hidden],#vfbtn[hidden]{display:none}#gsubtn,#vfbtn{display:block;width:100%;min-height:44px;margin:.3em 0;font-size:1em;border-radius:var(--r-s)}
 .deckv{position:fixed;inset:0;z-index:20;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;padding:.5em;touch-action:none;overflow:hidden}
 .deckv .deckc{flex:1;overflow:auto;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);padding:.8em;margin:.3em 0;touch-action:none}
@@ -4254,14 +4307,14 @@ h1{font-size:var(--fs-xl);display:flex;align-items:center}#hicons{flex:1;display
 #approve button{display:block;width:100%;margin:.3em 0;min-height:44px;padding:.6em;font-size:1em;background:var(--yes);color:var(--on-accent);border:0;border-radius:var(--r-s)}
 /* #844: a waiting deploy is one tap: the bar floats at the top of the list page, right under title and links, max 30% of the screen (#280). It covers no control: the usage row and the search rows sit below it, moved down by the bar height --ah (margin and sticky tops, no body padding). */
 #approve:empty{display:none}body.list #approve{position:fixed;left:.5em;right:.5em;top:calc(var(--hh,2.6em) + var(--lh,0px));z-index:6;max-height:30vh;max-height:30dvh;overflow-y:auto;background:var(--bg);border-radius:var(--r-s);box-shadow:0 2px 6px var(--shadow)}body.list.hasap #usage{margin-top:var(--ah,0px)}
-#usage{display:flex;align-items:center;gap:.6em;width:100%;text-align:left;font:inherit;font-size:var(--fs-s);opacity:.65;margin:.2em 0 .3em;color:inherit;text-decoration:none;background:none;border:0;padding:0;min-height:44px;cursor:pointer}#usage .ut{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#usage .uc{flex:none;padding:0 .4em;border-radius:var(--r-s);font-weight:bold}#usage .uc.bad{background:var(--stop);color:var(--on-accent)}#usage .ua{flex:none}#ustats{display:inline-block;font-size:var(--fs-s);min-height:44px;line-height:44px}/* #956: usage, server and alarm lines, the status banner and the Scheduled tasks box fold into the #usage row; tap opens them. The scroll margin is on the two targets, not html: a scroll-padding on html made Playwright scroll the page to reach the sticky refresh button (#196). Searching hides the status block (#908). */body.list:not(.sopen) #sdet,body.list:not(.sopen) #cstat,body.list:not(.sopen) #schedsec{display:none}body.srch #sdet,body.srch #cstat{display:none}#cstat,#sdet{scroll-margin-top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px) + var(--uh,0px) + var(--sh,0px))}
+#usage{display:flex;align-items:center;gap:.6em;width:100%;text-align:left;font:inherit;font-size:var(--fs-s);opacity:.65;margin:0;color:inherit;text-decoration:none;background:none;border:0;padding:0;min-height:44px;cursor:pointer}#usage .ut{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#usage .uc{flex:none;padding:0 .4em;border-radius:var(--r-s);font-weight:bold}#usage .uc.bad{background:var(--stop);color:var(--on-accent)}#usage .ua{flex:none}#ustats{display:inline-block;font-size:var(--fs-s);min-height:44px;line-height:44px}/* #956: usage, server and alarm lines, the status banner and the Scheduled tasks box fold into the #usage row; tap opens them. The scroll margin is on the two targets, not html: a scroll-padding on html made Playwright scroll the page to reach the sticky refresh button (#196). Searching hides the status block (#908). */body.list:not(.sopen) #sdet,body.list:not(.sopen) #cstat,body.list:not(.sopen) #schedsec{display:none}body.srch #sdet,body.srch #cstat{display:none}#cstat,#sdet{scroll-margin-top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--uh,0px) + var(--sh,0px))}
 /* #446: usage + resource line floats under title and links; opaque bar, text dimmed by color so rows do not show through */
 #vstat{font-size:var(--fs-s);color:var(--muted);margin:0 0 .3em}
 body.list #usage{position:sticky;top:calc(var(--hh,2.6em) + var(--lh,0px) + var(--ah,0px));z-index:4;background:var(--bg);margin:0 -.5em;padding:0 .5em;opacity:1;color:var(--muted)}body.list #usage:empty{padding:0}
 #cstat{font-size:var(--fs-m);color:var(--muted);margin:.2em 0;white-space:pre-line;overflow-wrap:anywhere;max-height:30vh;overflow-y:auto;cursor:pointer}#cstat.open{max-height:60vh}#cstat .cb+.cb{border-top:1px solid var(--line)}#stopbar .alarm{flex:1 1 10em;min-width:0;font-size:var(--fs-m);color:var(--muted);cursor:pointer}#stopbar .alarm.on{color:var(--fg);font-weight:bold}#stopbar .alarm .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#stopbar .alarm.open .cr{white-space:normal;overflow-wrap:break-word}#stopbar.on .alarm{flex-basis:100%}#stopbar span:empty{display:none}#stopbar>button:first-of-type{margin-left:auto}#cstat .cr,#nowl .cr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cstat.open .cr,#nowl.open .cr{white-space:normal}#stopslot:empty{display:none}#stopbar{display:flex;flex-wrap:wrap;align-items:center;gap:.5em;padding:.2em 0}#stopbar span{flex:1;white-space:normal}#stopbar .hl{display:block;width:fit-content;font-weight:normal}#stopbar .hl.bad{padding:0 .3em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-weight:bold}#nowl .rsb,#cstat .rsb{float:right;margin:-.3em 0 -.3em .1em;min-width:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--on-accent);font-size:1em;font-weight:bold}#nowl .rsb:not(.res)::before,#cstat .rsb:not(.res)::before{content:"";display:block;width:1.7em;height:1.7em;margin:auto;border-radius:var(--r-s);background:linear-gradient(90deg,transparent 25%,var(--on-accent) 25% 41.7%,transparent 41.7% 58.3%,var(--on-accent) 58.3% 75%,transparent 75%) center/100% 58.3% no-repeat var(--stop)}#nowl .rsb.res,#cstat .rsb.res{background:var(--yes);padding:0 1em;margin:0 0 0 .5em}#nowl .rsb.res.busy,#cstat .rsb.res.busy,#nowl .rsb.busy:not(.res)::before,#cstat .rsb.busy:not(.res)::before{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb,#cstat .wkr{float:right;margin-left:.5em;color:var(--fg)}#cstat .wkb{float:right;margin-left:.5em;min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--yes);color:var(--on-accent);font-size:1em}#nowl .wkb.busy,#cstat .wkb.busy{animation:pinb .6s ease-in-out infinite alternate}#nowl .wkb:disabled:not(.busy),#cstat .wkb:disabled:not(.busy){background:transparent;color:var(--fg);border:1px solid var(--line)}#stopbar button{min-height:44px;padding:0 1em;border:0;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:1em}#stopbar button.res{background:var(--yes)}#stopbar button.busy{opacity:.7;animation:pinb .6s ease-in-out infinite alternate}#stopbar.on span{color:var(--fg);font-weight:bold}#stopbar #p0b{background:none;border:2px solid var(--stop);color:var(--fg)}#stopbar #p0b.on{background:var(--stop);color:var(--on-accent)}h1:has(#p0bar:not([hidden])){flex-wrap:wrap}#p0bar{flex:1 0 100%;display:flex;align-items:center;gap:.5em;margin-top:.3em;padding:.1em .5em;border-radius:var(--r-s);background:var(--stop);color:var(--on-accent);font-size:var(--fs-xs);font-weight:bold}#p0bar[hidden]{display:none}#p0bar button{min-height:44px;margin-left:auto;padding:0 1em;background:none;border:1px solid var(--on-accent);border-radius:var(--r-s);color:inherit;font:inherit}body.p0pick #nowl li,body.p0pick #pins li,body.p0pick #list li{cursor:crosshair}#nowl li.p0dark,#pins li.p0dark,#list li.p0dark{filter:brightness(.55);transition:none}
-#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#flow ul{padding-left:1.2em;margin:.2em 0 1em}#flow h2{font-size:1em;margin:.8em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
+#schart{width:100%;max-width:40em;display:block}.sj{list-style:none;padding:0;margin:0 0 .8em}.sj li{padding:.35em 0;border-bottom:1px solid var(--line)}.sj small,.sj .why{opacity:.7}.sj li.bad b{color:var(--danger-fg)}.serr{color:var(--danger-fg)}.sv a,.snav a,body.stats>a:first-of-type,#ustats{display:inline-block;min-height:44px;line-height:44px;padding:0 .5em}body.stats>a:first-of-type{margin-left:-.5em}.sv a[aria-current]{font-weight:bold;text-decoration:none}.sched .none{opacity:.6;margin:.4em 0}.grid{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}.grid th{font-size:var(--fs-xs);font-weight:normal;opacity:.7}.grid td{padding:0;border:1px solid var(--line)}.grid td a{display:block;min-height:44px;line-height:1.2;padding:.2em 0;text-decoration:none}.grid td.z a{opacity:.5}.grid td.bad a{color:var(--danger-fg);font-weight:bold}.grid.yr td a{min-height:64px}.sj.rep{position:sticky;top:0;background:var(--bg)}.jf summary{min-height:44px;line-height:44px;cursor:pointer}.jf .jfbad{color:var(--danger-fg)}.sj .more a{display:inline-block;min-height:44px;line-height:44px}.sched h2{font-size:1em;margin:1em 0 .2em}#flow ul{padding-left:1.2em;margin:.2em 0 1em}#flow h2{font-size:1em;margin:.8em 0 .2em}#stab{border-collapse:collapse}#stab td,#stab th{padding:.1em .5em;text-align:right}
 [data-w=claude2]{--wbg:var(--w-gold);--wsh:var(--w-gold-sh)}[data-w=claude3]{--wbg:var(--w-blue);--wsh:var(--w-blue-sh)}[data-w=claude4]{--wbg:var(--w-green);--wsh:var(--w-green-sh)}[data-w=claude]{--wbg:var(--w-purple);--wsh:var(--w-purple-sh)}[data-w=claude5]{--wbg:var(--w-black);--wsh:var(--w-black-sh)}li[data-w],.cb[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);box-shadow:3px 3px 0 var(--wsh,transparent);border-radius:var(--r-s);margin:0 4px 6px 0}#cstat .cb[data-w]{padding:.1em .4em}#nowl .cb[data-w]{padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin-bottom:0;border-bottom:0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .cb[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wy[data-w]{background:var(--wbg,transparent);border:1px solid var(--wsh,transparent);border-bottom:0;box-shadow:3px 0 0 var(--wsh,transparent);padding:.1em .4em;font-size:var(--fs-m);color:var(--muted);overflow-wrap:anywhere;margin:0 4px 0 0;border-radius:var(--r-s) var(--r-s) 0 0}#nowl .wy[data-w]+li[data-w]{border-top-left-radius:0;border-top-right-radius:0}#nowl .wl{color:var(--link)}#cstat .cb+.cb[data-w]{border-top:1px solid var(--wsh,transparent)}/* #543: tighter Now view; rows keep a 44 px tap height */#nowl li{padding:.35em .4em;min-height:44px;box-sizing:border-box}#nowl li[data-w]{margin-bottom:3px}#nowl .cb .cr{line-height:1.2}#cstat .cb.nocard{background:var(--stop);color:var(--on-accent);border-color:var(--stop);box-shadow:none}#cstat .cb.retry{font-style:italic}
-#schedsec{margin:.3em 0;padding:.2em .6em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card)}#schedsec h2{font-size:var(--fs-s);margin:.2em 0;color:var(--muted)}#schedl{list-style:none;margin:0;padding:0;font-size:var(--fs-s)}#schedl li.bad{color:var(--danger-fg)}#schede{margin:.2em 0;color:var(--muted)}#schedsec p[hidden]{display:none}#gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}#chattab:not([hidden]){position:relative}#chattab #chatbadge{position:absolute;top:-.3em;right:-.5em;min-width:1.4em;height:1.4em;line-height:1.4em;border-radius:var(--r-pill);background:var(--stop);color:var(--on-accent);font-size:var(--fs-2xs);text-align:center}#chattab #chatbadge[hidden]{display:none}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.3em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}.pinm{flex:none;align-self:center;margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}.pinm+.pin{margin-left:0}
+#schedsec{margin:.3em 0;padding:.2em .6em;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card)}#schedsec h2{font-size:var(--fs-s);margin:.2em 0;color:var(--muted)}#schedl{list-style:none;margin:0;padding:0;font-size:var(--fs-s)}#schedl li.bad{color:var(--danger-fg)}#schede{margin:.2em 0;color:var(--muted)}#schedsec p[hidden]{display:none}#gear[hidden]{display:none}#new,#refresh,#gear,#chattab{font-size:var(--fs-2xl);line-height:1;background:none;border:0;color:inherit;padding:0;width:1.1em;height:1.1em;display:flex;align-items:center;justify-content:center}#chattab{width:auto;gap:.25em}#chattab[hidden]{display:none}#chattab svg{width:1em;height:1em}#chattab span{font-size:var(--fs-2xs)}#chattab:not([hidden]){position:relative}#chattab #chatbadge{position:absolute;top:-.3em;right:-.5em;min-width:1.4em;height:1.4em;line-height:1.4em;border-radius:var(--r-pill);background:var(--stop);color:var(--on-accent);font-size:var(--fs-2xs);text-align:center}#chattab #chatbadge[hidden]{display:none}/* #215: text at title size (1/1.6) */#sclr{position:absolute;right:1em;top:50%;transform:translateY(-50%);width:1.4em;height:1.4em;padding:0;border:0;border-radius:50%;background:var(--gray);color:var(--on-accent);font-size:var(--fs-s);line-height:1.4em;text-align:center}#sclr[hidden]{display:none}#sq::-webkit-search-cancel-button{-webkit-appearance:none}#sbar input{padding-right:2.2em!important;width:100%;box-sizing:border-box;font-size:var(--fs-input);padding:.5em;margin:.2em 0;border:1px solid var(--line);border-radius:var(--r-s);background:var(--card);color:inherit}#list li[hidden],#pins li[hidden]{display:none}.pinm{flex:none;align-self:center;margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}.pinm+.pin{margin-left:0}
 .hasram{flex-wrap:wrap}.ramw{flex:1 0 100%;white-space:pre-line;font-size:var(--fs-xs);color:var(--muted)}#nowl{margin:0}
 ul{list-style:none;padding:0}li{padding:.8em .4em;border-bottom:1px solid var(--line);display:flex;gap:.5em}#pins{border-bottom:1px solid var(--line);margin:0}.pin{flex:none;margin-left:auto;background:none;border:0;padding:0 .3em;color:var(--muted);opacity:.45;cursor:pointer}.pin.on{opacity:1;color:inherit}
 /* #963: a long unbroken word in a title must wrap, not push the pin off the right edge */#nowl li>span:not([class]),#pins li>span:not([class]),#list li>span:not([class]){min-width:0;overflow-wrap:anywhere}
@@ -5083,7 +5136,10 @@ g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textCont
  if(!r.ok){g("nmsg").textContent="failed: "+(d.error||r.status);return}
  g("ntitle").value="";g("nbody").value="";g("nprio").value="Auto";NP=[];nshow();dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
  if(mode=="close"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}
- else g("nmsg").textContent="created #"+d.n})}).catch(function(w){g("nmsg").textContent=typeof w=="string"?w:"failed: no connection"})})}})();"""
+ else g("nmsg").textContent="created #"+d.n})}).catch(function(w){g("nmsg").textContent=typeof w=="string"?w:"failed: no connection"})})}})();
+// #1009: the Schedule grid views fold the repeats list; remembered like #usage (#956)
+var jf=document.getElementById("sjfold");if(jf){jf.open=localStorage.getItem("sjopen")=="1";jf.querySelector("summary").addEventListener("click",function(){localStorage.setItem("sjopen",jf.open?"0":"1")})}
+"""
 
 
 SKETCH_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -5168,10 +5224,10 @@ STATS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <title>Your time</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark stats"><h1>Your time</h1><a href="./">&lt; todos</a>
 <p id="stoday">Today: {today}</p>
-<p>Last 14 days, minutes. Solid: app. Faded: gsu. Top = {top} min.</p>
+<p>Last 14 days, minutes. Solid: in the app. Faded: admin runs (gsu). Top = {top} min.</p>
 <svg id="schart" viewBox="0 0 {w} {vh}" role="img" aria-label="Minutes per day">{bars}</svg>
 {flow}
-<table id="stab"><tr><th>day</th><th>min</th><th>app</th><th>gsu</th><th>runs</th><th>acts</th></tr>{rows}</table>
+<table id="stab"><tr><th>Day</th><th>Total min</th><th>In app min</th><th>Admin min</th><th>Admin runs</th><th>Taps</th></tr>{rows}</table>
 <script src="help.js"></script></body></html>"""
 LIVE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5234,13 +5290,14 @@ $("lsec").onchange = e => { tx.type = e.target.checked ? "password" : "text"; };
 tick(); setInterval(tick, 1000);
 })();
 """
+CSS += "#stab,#atab{width:100%;border-collapse:collapse}#stab th,#stab td,#atab th,#atab td{padding:.3em .25em;text-align:left;overflow-wrap:anywhere;vertical-align:top}@media(max-width:600px){#atab .ip{display:none}}"
 CSS += "#limg{display:block;max-width:100%;cursor:crosshair}#lin{margin-top:.6em}#ltext{width:100%;box-sizing:border-box;min-height:44px;font:inherit}#lbtns{display:flex;flex-wrap:wrap;gap:.4em;margin-top:.4em}#lbtns button{min-height:44px;min-width:64px;font:inherit}#lin label{display:block;min-height:44px;line-height:44px}"
 ALERTS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Alerts</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark stats"><h1>Alerts</h1><a href="./">&lt; todos</a>
-<p>Open alert issues, newest first. Tap one to open it on GitHub.</p>
+<p>Latest login alerts, newest first. Tap one to open it on GitHub.</p>
 <ul id="alerts">{rows}</ul><p id="anote">{note}</p>
 <script src="help.js"></script></body></html>"""
 ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -5249,7 +5306,7 @@ ACTIVITY_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <title>Activity</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark stats"><h1>Activity</h1><a href="./">&lt; todos</a>
 <p>Who did what in the app: newest first, kept {days} days. No message text.</p>
-<table id="atab"><tr><th>when</th><th>who</th><th>from</th><th>did</th><th>issue</th></tr>{rows}</table>
+<table id="atab"><tr><th>When</th><th>Who</th><th class="ip">Device address</th><th>What</th><th>Issue</th></tr>{rows}</table>
 <p id="aend" data-next="{nxt}">{end}</p>
 <script src="activity.js"></script><script src="help.js"></script></body></html>"""
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "deck.js"), encoding="utf-8") as _f:
@@ -5258,7 +5315,7 @@ ACTIVITY_JS = r"""(function(){
 // #283: older rows load when the end of the log scrolls into view.
 var t=document.getElementById("atab"),e=document.getElementById("aend"),busy=false;
 function td(tr,x){var c=document.createElement("td");c.textContent=x;tr.appendChild(c);return c}
-function row(r){var tr=document.createElement("tr");td(tr,r.when);td(tr,r.who);td(tr,r.ip);td(tr,r.action);var c=td(tr,"");
+function row(r){var tr=document.createElement("tr");td(tr,r.when);td(tr,r.who);td(tr,r.ip).className="ip";td(tr,r.did||r.action);var c=td(tr,"");
  if(r.n!==null){var a=document.createElement("a");a.href="./?open="+r.n;a.textContent="#"+r.n;c.appendChild(a)}t.appendChild(tr)}
 function more(){var nx=e.dataset.next;if(busy||nx==="")return;
  busy=true;e.textContent="loading...";
@@ -5277,7 +5334,7 @@ SCHEDULE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>Schedule</title><link rel="stylesheet" href="app.css"></head>
 <body data-token="{token}" class="dark stats sched"><h1>Schedule</h1><a href="./">&lt; todos</a>
-<p>{n} scheduled jobs (systemd timers). Times: server local.</p>{err}
+<p>{n} timers, server time.</p>{err}
 <nav class="sv">{tabs}</nav>
 {body}
 <script src="help.js"></script></body></html>"""

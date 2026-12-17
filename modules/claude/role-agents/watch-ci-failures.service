@@ -1,11 +1,13 @@
 # Watch CI for failed runs and queue them in the role inbox (no LLM, #983).
 # Triggered by watch-ci-failures.timer. Plan: wiki/plans/role-agents.md
-# Not installed or enabled yet: phase 6 of #978 adds the install script.
+# Installed by install-role-agents.sh (#991).
 [Unit]
 Description=Role agents: CI failure watcher (no LLM)
 
 [Service]
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# gh finds the repo from the working dir; the default is $HOME, not a checkout (#1006)
+WorkingDirectory=%h/claude-setup/modules/claude/role-agents
 # flock -n: a run that is still going makes the next one exit at once
 ExecStart=/usr/bin/flock -n %h/.cache/watch-ci-failures-run.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/role-agents/watch-ci-failures.py

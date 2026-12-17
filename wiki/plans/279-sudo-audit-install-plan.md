@@ -24,3 +24,6 @@ Notes:
 - Check afterwards: `sha256sum /usr/local/sbin/claude-sudo-window`
   equals SHA.
 - Undo: re-run with the previous commit's file.
+
+## Phases
+This plan is one gsu run that needs the user's yes, so no worker card comes from it. The code fix is merged (2026-12-14); only the sudo run is left.

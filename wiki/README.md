@@ -28,7 +28,7 @@ How the setup works today, in five points:
 
 - `decisions/` -- Decision records. One file per decision: context, options, choice, why.
   Never edit an old decision to change it; write a new one that supersedes it.
-- `plans/` -- Plans for scripts and features, written before building them.
+- `plans/` -- Plans for scripts and features, written before building them. Rules: [plans/README.md](plans/README.md)
 - `howto/` -- Short, task-focused guides.
 - `rca/` -- Root cause analysis per bug fix (tools/ship, which checked it, is retired: 0056).
 - `lessons.md` -- Training manual: reusable patterns and gotchas.
@@ -51,7 +51,9 @@ How the setup works today, in five points:
 - [Backlog of one-time worker jobs (#995)](plans/backlog.md) -- `tools/file-standing-card` files the top unfiled entry (P4) when no standing job is due
 - [Standing work for idle workers (#953)](plans/standing-work.md) -- the list `tools/file-standing-card` files from
 - [Refill the worker queue automatically (#976)](plans/auto-refill-queue.md) -- standing gate fix, backlog, alarm, planner agent, idle metric
+- [Lesson 1065: bound the exception to a cap too](lessons/1065-bound-every-retry-path.md)
 - [Lesson 966: stale-while-revalidate for the issue cache](lessons/966-stale-while-revalidate.md)
+- [Lesson 1012: nowrap keeps a flex title on one line](lessons/1012-flex-title-nowrap.md)
 - [Lesson 808: do not compare a count to a count of a different population](lessons/808-count-vs-other-population.md)
 - [Lesson 842: a shared read needs a TTL longer than the gap](lessons/842-share-read-needs-ttl-longer-than-gap.md)
 - [Router asks for another worker account (#662)](howto/propose-add-worker.md)
@@ -62,6 +64,7 @@ How the setup works today, in five points:
 - [TODO: moved to the project board](todo.md)
 - [Ideas and future projects](ideas.md)
 - [Report: why workers sit in no-cards (#935)](reports/no-cards-causes.md)
+- [Report: essence transfer tests, step 5 (#1029)](reports/essence-transfer-report.md)
 - [Root cause analyses: one page per bug](rca/README.md)
 - [RCA 0001: secretary since mark stuck](rca/0001-secretary-since-mark-stuck.md)
 - [RCA 0002: log roles passed an empty CA path](rca/0002-log-role-ca-cert-empty.md)
@@ -91,6 +94,7 @@ How the setup works today, in five points:
 - [RCA 0026: daily reflection refused (bare code fence)](rca/0026-reflection-refused-bare-fence.md)
 - [RCA 0027: refused auto-review left a PR stuck](rca/0027-refused-review-stuck-pr.md)
 - [RCA 0028: stop-all did not save a remote worker's work](rca/0028-remote-work-not-saved-on-stop.md)
+- [RCA 0029: worker PR open 9.6 h, scorecard limit 4 h (#1063)](rca/0029-worker-pr-open-9h.md)
 - [Projects Claude owns](inventory/projects.md)
 - [Dependencies: trusted components, hashes, vulnerability checks](inventory/dependencies.md)
 - [Installed copies: repo files copied by installers, and how each re-syncs (#893)](inventory/installed-copies.md)
@@ -196,6 +200,12 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0089: CI pulls base images from quay.io and ECR Public, not Docker Hub (#866)](decisions/0089-ci-images-off-docker-hub.md) -- proposed
 - [0091: Worker PRs merge on green CI (#948)](decisions/0091-merge-on-green-ci.md) -- accepted
 - [0094: Now cards leave after a 30-minute grace period (#968)](decisions/0094-now-grace-period.md) -- proposed
+- [0095: Remove tools that nothing calls (#1023)](decisions/0095-remove-dead-tools.md) -- proposed
+- [0096: Bound the extra fix runs past MAX_FIXES (#1065)](decisions/0096-bound-extra-fix-runs.md) -- accepted
+- [0097: Open plans need a Phases list (#976)](decisions/0097-plans-need-phases-list.md) -- accepted
+- [0098: Local browser check adopts CI font (#1033)](decisions/0098-local-browser-check-adopts-ci-font.md) -- accepted
+- [0099: Planner refills on starvation](decisions/0099-planner-refills-on-starvation.md) -- accepted
+- [0100: CPU load follows sessions](decisions/0100-cpu-load-scales-with-sessions.md) -- accepted
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
@@ -316,7 +326,7 @@ Plans
 - [Now group above pinned (#186)](plans/now-above-pinned.md) -- live
 - [Author tags on issues and comments (#190)](plans/author-tags.md) -- live
 - [Ship attempt counter and self-review (#188)](plans/ship-status.md) -- shipped with this change
-- [Daily reflection on issues (#206)](plans/daily-reflection.md) -- planned
+- [Daily reflection on issues (#206)](plans/daily-reflection.md) -- built
 - [Browser with your logins (#187)](plans/online-browsing.md) -- built; login view next
 - [HTTPS via a private CA (#183)](plans/https-private-ca.md) -- agreed; root key on the phone (0046)
 - [gsu-ask: answer sudo prompts on your screen (#107)](plans/gsu-ask.md) -- approved, needs a sudo install
@@ -344,6 +354,8 @@ Plans
 - [Sudo plan: install fixed audit (#279)](plans/279-sudo-audit-install-plan.md) -- written, not run
 - [Disk under 70% (#719)](plans/disk-under-70.md) -- reviewed; monitor to a worker, root steps need gsu
 - [Role agents with memory (#978)](plans/role-agents.md) -- draft; timer-run roles, wrapper-owned memory, CI role first
+- [UX walker role agent (#1038)](plans/ux-walker.md) -- building (phase 1 built: #1044); walks the app at phone size, rule checks first, Haiku second, max 3 P4 cards per run
+- [ux-walker module README (#1044, #1050)](../modules/claude/role-agents/ux-walker/README.md) -- phase 1: facts.py page facts; phase 8: file-ux-cards.py, seen.json, dedup, labels
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 
 Research

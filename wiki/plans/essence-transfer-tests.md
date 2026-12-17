@@ -1,6 +1,6 @@
 # Plan: essence transfer tests (does a second Claude work like me?)
 
-Status: building: steps 4 (BARE/ESSENCE runs on the second Claude; runner built), 5 (report, lessons) left. Draft 2026-12-08 22:45 CST; step 1 built earlier that evening
+Status: building: step 4 (BARE/ESSENCE runs on the second Claude; runner built, no run result found) left; step 5 report skeleton written 2026-12-17 ([report](../reports/essence-transfer-report.md), #1029), scores wait for step 4. Draft 2026-12-08 22:45 CST; step 1 built earlier that evening
 (`modules/essence-tests`, now 24/24, break tests caught). Step 2 done
 2026-12-08 23:19 CST: ME baseline 8/8, 8/9, 8/8, 7/7 (results private).
 Step 3 done 2026-12-09 03:20 CST: `make-essence-bundle.sh`, 17/17,
@@ -75,3 +75,11 @@ Safety: VPS2 runs in a throwaway folder; deny `git push`, `gh`,
    `pack-essence-runs-for-local-user.sh` (13 tests) packs the runs,
    one gsu step runs them as the second user.
 5. Report on #68; lessons; decide what else the essence needs.
+
+## Phases
+
+Steps 4 and 5 are left out: step 4 needs the second Claude user (one gsu step) and step 5 needs its scores. Step 5 skeleton: #1029.
+
+1. compare-claude-runs and its tests (built: #68)
+2. Task files, per-task checks, ME baseline (built: #68)
+3. Essence bundle script and test (built: #68)

@@ -75,3 +75,13 @@ Changed from the draft after the review by a fresh subagent:
 - Page: the new frame is swapped in only once loaded, so a tap maps to what is on screen; text box is `type=password` with "Hide (password)" ticked by default; box cleared after Send.
 Tests: `modules/browsing/tests/test_input_browser.sh` (mapping, address rule, stale, secret-leak check on log/stdout/stderr), comms-app BT1-BT9 (428 ok), mutants caught (origin, stale, length, off, rate, lock release, argv). CI screenshot run taps and types on `/live` with a fake input command (`21-live-input-187.png`).
 Open: a click test against the real container (review item 12); runs only where the browser image is built.
+
+## Phases (each one worker card, in build order; "built: #N" marks a built step)
+
+1. Container, control script, start and stop with the kill switch (built: #187).
+2. Deny list for URLs and buy/pay buttons; the user presses Buy, decision 0045 (built: #187).
+3. Login view: taps and typing from the phone with `input-browser.py` (built: #187).
+4. Copy the action log to the host, alarm on tamper (built: #892).
+5. Click test against the real container: a test in `modules/browsing/tests/` that starts the image, clicks a harmless page and a deny button, and checks the log. It skips with one line where the image is not built. Mutant: deny check off.
+
+Not in the list (needs the user): creating the "Browsing" board.

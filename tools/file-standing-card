@@ -16,10 +16,13 @@ and recorded in the state file as "backlog:<id>" (#1003: backlog.md is
 tracked and stays untouched; a hand-written "- filed: #N" line still
 means skip). Cards are P4
 so user cards (P3) go first.
+#999 (phase 5 of #976): entries the planner role agent writes to
+PLANNER_BACKLOG (state dir, not tracked) are read after backlog.md.
 
-Env (tests fake these): STANDING_LIST (the list), BACKLOG_LIST, STANDING_STATE
+Env (tests fake these): STANDING_LIST (the list), BACKLOG_LIST, PLANNER_BACKLOG, STANDING_STATE
 (json: id -> epoch filed), STANDING_NOW (epoch), ROUTE_BOARD_CMD
-(default tools/board). Never uses the manager label (decision 0087).
+(default tools/board), STANDING_OPEN (comma list of open card numbers:
+a job whose last-filed card is still open is skipped, #994). Never uses the manager label (decision 0087).
 """
 import json, os, re, shlex, subprocess, sys, tempfile, time
 
@@ -28,6 +31,7 @@ LIST = os.environ.get("STANDING_LIST") or os.path.join(HERE, "..", "wiki", "plan
 STATE_DIR = os.environ.get("STATE_DIR") or os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-setup")
 BACKLOG = os.environ.get("BACKLOG_LIST") or os.path.join(HERE, "..", "wiki", "plans", "backlog.md")
+PLANNER = os.environ.get("PLANNER_BACKLOG") or os.path.join(STATE_DIR, "backlog-planner.md")
 STATE = os.environ.get("STANDING_STATE") or os.path.join(STATE_DIR, "standing-filed.json")
 LABEL = "worker-ok"
 PRIO = "P4"  # #995: below user cards (P3)
@@ -73,11 +77,15 @@ def load_state():
         return {}
 
 
-def due(items, state, now):
-    """The first item never filed or filed >= its cadence ago."""
+def due(items, state, now, open_cards=()):
+    """The first item never filed or filed >= its cadence ago, whose
+    last-filed card (state "ID@card") is not still open (#994)."""
     for it in items:
-        if now - state.get(it["id"], -10**12) >= it["cadence_s"]:
-            return it
+        if now - state.get(it["id"], -10**12) < it["cadence_s"]:
+            continue
+        if state.get(it["id"] + "@card") in open_cards:
+            continue
+        return it
     return None
 
 
@@ -99,16 +107,20 @@ def main(argv):
         print(f"standing list unreadable: {e}")
         return 1
     state = load_state()
-    it = due(items, state, now)
+    open_cards = {int(x) for x in re.findall(r"\d+", os.environ.get("STANDING_OPEN", ""))}
+    it = due(items, state, now, open_cards)
     backlog = False
     if not it:
-        try:
-            with open(BACKLOG, encoding="utf-8") as f:
-                todo = parse_backlog(f.read(), state)
-        except OSError:
-            todo = []
+        todo = []
+        for path in (BACKLOG, PLANNER):  # #999: hand-written first
+            try:
+                with open(path, encoding="utf-8") as f:
+                    todo += parse_backlog(f.read(), state)
+            except OSError:
+                pass
         if not todo:
-            print("nothing due")
+            late = [i for i in items if now - state.get(i["id"], -10**12) >= i["cadence_s"]]
+            print("open card of the same job" if late else "nothing due")
             return 0
         it, backlog = todo[0], True
     if not apply:
@@ -121,6 +133,9 @@ def main(argv):
         print(f"board add failed: {r.stderr.strip()[:200]}")
         return 1
     state[("backlog:" if backlog else "") + it["id"]] = now
+    m = re.search(r"#(\d+)", r.stdout)
+    if m and not backlog:
+        state[it["id"] + "@card"] = int(m.group(1))
     save_state(state)
     print(f"filed {it['id']}: {r.stdout.strip()[:100]}")
     return 0

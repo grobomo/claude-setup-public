@@ -2,6 +2,11 @@
 
 One manifest, one timer (#224, plan: [wiki/plans/health-checks.md](../../../wiki/plans/health-checks.md)). `checks.conf` lists each check, how often it runs and what a failure does. `run-health-checks.timer` fires every minute and runs only the checks that are due. A check that starts failing opens one P1 card on the board (`tools/board add Queued ... --label P1`); it opens no more cards until it has passed once. No twins (#737): the runner keeps the card number after it moves the card to Verify. When the check fails again and `board is-open N` says the card is still open, it posts a comment on N (time and check text) and moves it back to Queued instead of adding a card. Card closed: a new one is opened. `gh` failing: nothing changes and the next run retries (tests stub `HEALTH_BOARD_CMD` and `HEALTH_SAY_CMD`).
 
+## Re-check after a fix (#1025)
+A failed check does not wait for its next slot: while its status is `fail` it is also due 60 minutes after its last run (or after its own period, if that is shorter), until it passes. So a fix clears a daily check's alert within the hour, and the pass moves its card to Verify as usual. Cost: a failing slow check (e.g. `worker-setup-drift`, timeout 600 s) runs hourly instead of daily until fixed; other checks wait while it runs, as they already do at its slot.
+
+To clear it right away after a hand fix, run one check now: `python3 run-health-checks.py --run NAME`. It takes the same lock as the timer (waits if a timer pass is going), runs NAME with its timeout, auto-fix and card rules, prints the result and updates only NAME's entry in `health.json`. Exit 0 passed, 1 failed, 2 unknown NAME (`--list` shows the names). Tests: 30a-f in `tests/test_run_health_checks.sh`.
+
 
 ## Timeout per check (#532)
 Each check may run 20 s; then the runner kills its whole process group (so a background child cannot keep it alive) and the check fails with "timed out after N s". A slower check sets its own limit with a `TIMEOUT=SECONDS` token among its ARGS, e.g. `app-pages 6h card - SCRIPT TIMEOUT=300`. The runner takes the token out; the script never sees it. Whole seconds, 1 to 900; any other value (0, 901, 2.5, twice) makes the line a manifest error: `--list` names it and the line is skipped. `--list` shows each check's timeout. Checks run one after another, and a run that is still going makes the next minute skip, so a long timeout delays the other checks; the unit's outer stop (`TimeoutStartSec=30min`) sits above the 900 s maximum.
@@ -36,6 +41,7 @@ The check `decisions-accepted` (every 24h, `checks/check-decisions-accepted.sh`)
 ## First checks
 - `disk-memory`, every 15m: / and home at most 90% full, RAM at most 90% used.
 - `cpu-load`, every 15m: 15-minute load at most 2 per CPU. Each run also appends one row to `~/.local/state/claude-setup/health-checks/cpu-load.csv` (#735): `time,load1,load5,load15,cpus,claude,tests` (Claude processes, running `tools/run-local-tests`). Data for a later decision on the limit or a CPU admission gate; a logging error never changes the check result, and an unreadable `/proc/loadavg` writes no row. The file keeps 30 days of rows (#793): each run drops older ones (temp file + rename), so it stays near 180 KB. Test: 13c-f in `tests/test_run_health_checks.sh`.
+- Read that CSV (#735): `tools/summarize-cpu-load [CSV]` prints rows, time span, and per Claude-session count and tests-running group the average 5-min load, average and max 15-min load, and the share of rows over the limit (`MAX_PER_CPU`, default 2). Test: `tests/test_summarize_cpu_load.sh`.
 - `vpn-snapshot`, every 1h: the WireGuard handshake snapshot (read by the VPN login alert) is under 10 min old.
 - `rca-missing`, every 1h (#523): see above.
 - `app-port`, every 5m (#530): see restart-app above.

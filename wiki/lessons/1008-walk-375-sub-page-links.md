@@ -1,0 +1,3 @@
+# Lesson: a 375 px walk finds plain text links under 44 px; fix the page-level ones, card the ones that change the header (#1008)
+
+Walked the todo app from the CI screenshots (375x844, run of 2026-12-17, #950: no local browser, RAM under 800 MB, so sizes read off pictures are unverified). The "< todos" back link on Stats, Activity, Alerts, Live and Schedule and the "Usage stats" link were plain inline text, about 20 px high; the Schedule range links already had 44 px. Fixed with one CSS rule. The "wiki / sketch / chat" row under the title is also small, but making it 44 px adds chrome above the first card, which #956 removed on purpose, so it is a card, not a quick fix. Check: UW1 in test_serve_comms_app.sh.

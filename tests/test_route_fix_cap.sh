@@ -142,4 +142,33 @@ chk "N1 green PR, was noted: noted back to 0" '[[ $(fx) == "2:0 rb=" ]]'
 sql "update fixes set noted=1"; pr "ci: tests"; r
 chk "N2 red PR at cap: stays noted" '[[ $(fx) == "2:1 rb=" ]]'
 
+# 7 (#1065, RCA 0029): extra runs past the cap are bounded (MAX_FIXES + 3)
+setup "$W" 4; pr "" "$((NOW + 60))"; r
+chk "B1 n=4 (2nd extra) + newer review -> run, n=5" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "5:0 rb=" ]]'
+setup "$W" 5; pr "" "$((NOW + 60))"; r
+chk "B2 n=5 (bound) + newer changes review -> NO run" '[[ $LOG != *start* && $(fx) == "5:1 rb=" ]]'
+chk "B3 ...item says take over or split" '[[ $SEC == *"take over or split"* ]]'
+setup "$W" 5; sql "update fixes set head='h0'"; pr "ci: tests" "$((NOW + 60))"; r
+chk "B4 n=5, new head + changes -> still NO run" '[[ $LOG != *start* ]]'
+setup "$W" 5; pr conflict; r
+chk "B5 n=5: a conflict is still a rebase run" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "5:0 rb=1" ]]'
+# a PR that keeps getting newer reviews: total runs stop at the bound
+setup "$W" 2; runs=0
+for i in 1 2 3 4 5 6 7 8; do
+  rm -rf "$T/proc"/*; : >"$T/log"; pr "" "$((NOW + 100 * i))"; sql "update fixes set last=$((NOW + 100 * i - 3000))"; r
+  [[ $LOG == *start* ]] && runs=$((runs+1))
+done
+chk "B6 8 newer reviews in a row: exactly 3 extra runs" '[ "$runs" = 3 ] && [[ $(fx) == "5:1 rb=" ]]'
+
+# 7 (#1068): a handed-back run releases its own counter (by kind, not by n)
+setup "$W" 2; sql "insert into rebases(pr,n) values('u/pull/12',1)"; pr "ci: tests" "$NOW"; r
+chk "K1 extra fix run with rb=1: n=3, rb=1" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "3:0 rb=1" ]]'
+lim "You've hit your weekly limit - resets 7pm (America/Chicago)"
+chk "K2 extra fix run handed back: fixes 2, rebases still 1" '[[ $(fx) == "2:0 rb=1" ]]'
+rm -rf "$STATE_DIR/LIMIT-ONE"; setup "$W" 3; pr conflict; r
+chk "K3 rebase run at n=3: n stays 3, rb=1" '[[ $LOG == *"start claude2 5 --fix"* && $(fx) == "3:0 rb=1" ]]'
+lim "You've hit your weekly limit - resets 7pm (America/Chicago)"
+chk "K4 rebase run handed back: rebases 0, fixes still 3" '[[ $(fx) == "3:0 rb=0" ]]'
+rm -rf "$T/out/5.out" "$STATE_DIR/LIMIT-ONE"
+
 echo "passed $P failed $F"; [ "$F" = 0 ]

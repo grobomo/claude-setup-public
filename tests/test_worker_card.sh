@@ -71,5 +71,35 @@ PY3
 if [ "$hw" = "SUDO" ]; then echo "ok   H1 hint names the word"
   pass=$((pass+1))
 else echo "FAIL H1 (got $hw)"; fail=$((fail+1)); fi
+# #993: needs_browser(): the card needs the comms-app browser check
+nb() { # NAME EXPECT(yes|no) TITLE BODY [EXTRA]
+  r=$(python3 -I - "$W" "${@:3}" <<'PY4'
+import sys
+sys.path.insert(0, sys.argv[1])
+import worker_card as w
+ex = sys.argv[4] if len(sys.argv) > 4 else ""
+i = {"title": sys.argv[2], "body": sys.argv[3]}
+print("yes" if w.needs_browser(i, ex) else "no")
+PY4
+)
+  if [ "$r" = "$2" ]; then echo "ok   $1"
+    pass=$((pass+1))
+  else echo "FAIL $1 (got $r)"; fail=$((fail+1)); fi
+}
+nb "B1 plain card" no "Bigger font" "make it 18px"
+nb "B2 tool name in body" yes "x" \
+  "run tools/check-comms-app-browser"
+nb "B3 browser check, any case" yes \
+  "Add a Browser Check" "b"
+nb "B4 browser-check" yes "x" "a browser-check run"
+nb "B5 comms app UI" yes "Comms app UI: button" "b"
+nb "B6 comms-app web page" yes "x" \
+  "the comms-app web page"
+nb "B7 comms-app path in plan" yes "x" "b" \
+  "edit modules/comms-app/app.js"
+nb "B8 comms app, no UI" no \
+  "comms app server log rotation" "b"
+nb "B9 browser alone" no "x" "open a browser tab"
+nb "B10 no title or body" no "" ""
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

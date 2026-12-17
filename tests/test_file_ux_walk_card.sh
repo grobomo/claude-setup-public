@@ -61,5 +61,54 @@ chk "--mark-done bad commit fails" '[ $RC = 1 ]'
 echo "Other card" >"$OPENF"; : >"$ADDLOG"; rm -f "$ST/ux-walk-last"
 run --weekly
 chk "an unrelated open card does not block" '[ "$(adds)" = 1 ]'
+# the walker inbox (#1057): weekly and deploy reach roles/ux/inbox.jsonl
+IN=$ST/roles/ux/inbox.jsonl
+n() { grep -c "\"source\": \"$1\"" "$IN" 2>/dev/null || true; }
+rm -rf "$ST/roles" "$ST/ux-walk-last" "$ST/ux-walk-pending"; : >"$OPENF"
+run --deploy-check
+chk "inbox: deploy-check seeding queues nothing" '[ ! -e "$IN" ]'
+lines 299
+run --deploy-check
+chk "inbox: 299 lines (below 300) queues nothing" '[ ! -e "$IN" ]'
+lines 1
+run --deploy-check
+chk "inbox: 300 lines queues one deploy entry, untriaged, valid JSON" '[ "$(n deploy)" = 1 ] && python3 -I -c "import json,sys; e=json.loads(open(sys.argv[1]).readline()); assert e[\"triaged\"] is False and e[\"run_id\"].startswith(\"deploy-\") and e[\"source\"]==\"deploy\"" "$IN"'
+echo "UX walk due (part of #914)" >"$OPENF"
+run --deploy-check
+chk "inbox: a 2nd deploy-check (walk not done, card open) adds none, files no card" '[ "$(n deploy)" = 1 ] && [ "$(adds)" = 2 ]'
+: >"$OPENF"
+run --weekly
+chk "inbox: weekly queues a weekly entry next to it" '[ "$(n weekly)" = 1 ] && [ "$(n deploy)" = 1 ]'
+rm -f "$IN"; echo "UX walk due (part of #914)" >"$OPENF"
+run --weekly
+chk "inbox: weekly queues even while a card is open" '[ "$(n weekly)" = 1 ]'
+sed -i "s/\"triaged\": false/\"triaged\": \"x\"/" "$IN"
+run --weekly
+chk "inbox: after the walk ran (triaged), the next weekly queues again" '[ "$(n weekly)" = 2 ]'
+rm -f "$IN"
+run --weekly --dry-run
+chk "inbox: dry run queues nothing" '[ ! -e "$IN" ] && echo "$OUT" | grep -q "would queue"'
+# the walker run advances LAST (#1066): real trigger, fake runner
+TR=$D/modules/claude/role-agents/trigger-role-agent.py
+printf '#!/bin/bash\ncat >/dev/null; exit "${FAKE_RC:-0}"\n' >"$T/runner"; chmod +x "$T/runner"
+trig() { OUT=$(STATE_DIR=$ST ROLE_RUNNER=$T/runner ROLE_FILER=/nonexistent PACE_CMD='' FAKE_RC=${1:-0} python3 -I "$TR" ux 2>&1); }
+rm -rf "$ST/roles" "$ST/ux-walk-pending"; : >"$OPENF"
+git -C "$R" rev-parse HEAD >"$ST/ux-walk-last"
+lines 300; HEADC=$(git -C "$R" rev-parse HEAD)
+export HEADC  # read only inside single-quoted chk strings (SC2034)
+run --deploy-check; : >"$ADDLOG"
+trig 3
+chk "last: RAM skip (rc 3) leaves LAST alone" '[ "$(cat $ST/ux-walk-last)" != "$HEADC" ]'
+trig 0
+chk "last: walker ok -> LAST = queued head" '[ "$(cat $ST/ux-walk-last)" = "$HEADC" ]'
+run --deploy-check
+chk "last: next deploy-check queues nothing, files no card" '[ "$(n deploy)" = 1 ] && [ "$(adds)" = 0 ] && echo "$OUT" | grep -q "< 300"'
+# card path unchanged: a card filed now is promoted when closed
+lines 300; run --weekly
+chk "last: weekly still files the card, pending set" '[ "$(adds)" = 1 ] && [ -s "$ST/ux-walk-pending" ]'
+# the walker walked a newer commit than the card; closing the card must not move LAST back
+lines 1; NEWC=$(git -C "$R" rev-parse HEAD); echo "$NEWC" >"$ST/ux-walk-last"; export NEWC
+run --deploy-check
+chk "last: closed card never moves LAST back" '[ "$(cat $ST/ux-walk-last)" = "$NEWC" ] && [ ! -e "$ST/ux-walk-pending" ]'
 echo "---"; echo "passed $P, failed $F"
 [ $F -eq 0 ]

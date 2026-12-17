@@ -2,8 +2,8 @@
 
 Status: building: phase 1 and the heartbeat built (#258, check-security-drift.py,
 15-min timer, health check); phase 2 built for the receptionist chat log only;
-1b only partly (firewall); phase 3 (root scan, needs a user yes), phase 4 (2FA,
-#249) and the comment feeds are not built. Audited 2026-12-16. Plan reviewed
+1b built (#1030); phase 3 built (#1035), install waits for a user yes; phase 4 (2FA,
+#249) built (#1053), not installed; the comment feeds are not built. Audited 2026-12-16. Plan reviewed
 2026-12-13 by a fresh subagent (12 points folded in below).
 
 ## Goal (user1, #258)
@@ -68,6 +68,9 @@ chat that tries to move a security boundary without 2FA approval
    visibility` per repo in inventory), gh token scopes (header
    `x-oauth-scopes`, names only). Tests: planted public repo in a
    fake gh, extra scope, changed zone file.
+   built: #1030 (root-only files marked if_readable: skipped
+   while unreadable since baseline, a finding if they become
+   unreadable later).
 2. Intent hint digest (design point 5). BUILT for the receptionist chat log (#258 PR); comment feeds still open. Tests: phrase hit gives
    one digest line; same item twice = one line; cap holds; hit +
    drift raises severity.
@@ -104,9 +107,24 @@ chat that tries to move a security boundary without 2FA approval
      finding with auid, remove it.
    - Undo: disable timer, remove script, rules file,
      /var/lib/claude-guard; `augenrules --load`.
+   built: #1035 (script, units, audit rules, installer with
+   --undo, guard reader, 27 tests). Not installed: the install
+   (gsu-file) waits for the sudo plan + user1 yes.
 4. 2FA approvals (#249): a new baseline anchor counts only with a
    TOTP code checked by a root-owned verifier. Revert only after
    that, and only if user1 asks.
+   built: #1053 (`claude-guard-approve-anchor.py`: `text` prints
+   "security-guard baseline anchor SHA" to approve; `accept` runs as
+   root, calls `approve.py check --consume` for that exact text, then
+   writes `/var/lib/claude-guard-anchor/anchor.json` root 644. The
+   guard trusts only that file when it exists (`anchor-unapproved`
+   if --anchor/env differs, `anchor-2fa` if the file is unsafe or, with
+   GUARD_REQUIRE_2FA=1, missing); the installer refuses another anchor.
+   21 tests with a fake approve tool.) Not installed: needs the totp
+   install (#249 part 2), a sudo plan and the user's yes. Limit: the
+   timer's env/units are user-owned, so a guard rewired to ignore the
+   file shows only as drift in the timer/unit entries. Revert stays
+   unbuilt.
 
 ## Order
 1 -> 1b -> 3 (after yes) -> 2 -> 4. Root scan before intent

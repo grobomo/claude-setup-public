@@ -16,9 +16,9 @@ Counts per type label (ux, process, infra, research, bug), closed and reopened c
     S=label-issue-types.py
     python3 -I $S OWNER/REPO --dry-run
 
-Gives open issues with no type label one of ux, process, infra, research, bug, so the counts above are real. Never replaces a label: it skips any issue that has a type label and only runs `gh issue edit --add-label`. Title keywords first (free, e.g. `crash|fails|broke` gives bug), then one Haiku call (`claude-haiku-5-5`, no tools) for the rest; an answer that is not exactly `N TYPE` with one of the 5 types is skipped. At most 50 issues per run (`--max N`). The reflection run calls it first and keeps its output in DATE/labels.txt; a failure there never stops the run. The 5 labels must exist in the repo (plan step 1); a missing one shows as a `fail #N` line. Exit 0 ok, 2 error.
+Gives open issues with no type label one of ux, process, infra, research, bug, so the counts above are real. Never replaces a label: it skips any issue that has a type label and only runs `gh issue edit --add-label`. Title keywords first (free, e.g. `crash|fails|broke` gives bug), then Haiku calls (`claude-haiku-5-5`, no tools, 50 issues per call, each capped at $0.3; the run stops after the first failed call) for the rest; an answer that is not exactly `N TYPE` with one of the 5 types is skipped. At most 300 issues per run (`--max N`, #1060). The reflection run calls it first and keeps its output in DATE/labels.txt; a failure there never stops the run. The 5 labels must exist in the repo (plan step 1); a missing one shows as a `fail #N` line. Exit 0 ok, 2 error.
 
-Hourly run (#780): `label-issue-types.timer` (`OnCalendar=hourly`, `RandomizedDelaySec=300`) starts `label-issue-types.service`, which runs the script with `--max 50` and the same default `SCOPE_CMD` memory limit. The daily call stays. Add-only, so labels people set are safe. Installed by `install-daily-reflection.sh`. Output: `journalctl --user -u label-issue-types`; look for "model failed" lines. Undo: `systemctl --user disable --now label-issue-types.timer`.
+Hourly run (#780): `label-issue-types.timer` (`OnCalendar=hourly`, `RandomizedDelaySec=300`) starts `label-issue-types.service`, which runs the script with `--max 300` and the same default `SCOPE_CMD` memory limit. The daily call stays. Add-only, so labels people set are safe. Installed by `install-daily-reflection.sh`. Output: `journalctl --user -u label-issue-types`; look for "model failed" lines. Undo: `systemctl --user disable --now label-issue-types.timer`.
 
 ## Stages 2-3: patterns and proposals (models)
 
@@ -31,6 +31,8 @@ Gathers the day's inputs into a work folder (facts, new RCAs, new lessons, Stop-
 
 Writes facts.md, patterns.md and proposals.md under ~/.local/state/claude-setup/reflection/DATE/, and appends both costs to costs.log there. Posts nothing itself (see Posting). Budget caps: $1 (stage 2), $2 (stage 3); a dry run cost about $0.54. Exit 0 ok, 2 error.
 
+Cost check (#1027): `tools/report-reflection-cost --days 7` reads costs.log and the day folders: runs ok, failed and skipped, mean and max per stage against these caps, the total, then a verdict (OVER at 80% of a cap or after a failed run).
+
 ## Manager scorecard (#325)
 
     S=score-manager.py
@@ -40,7 +42,7 @@ Writes facts.md, patterns.md and proposals.md under ~/.local/state/claude-setup/
     python3 -I $S $R --pr-repo $P
 
 Scores the manager, not the workers, on the last 24 h. Time the manager was usage-limited (5h or weekly at 100 %, read from usage-limits.csv, env USAGE_CSV) is cut from secretary item waits and watchdog streaks, and shown as "- info: manager usage-limited N min (weekly|5h)" (#781); no CSV gives "- no data: usage limits" and the old numbers. One line each, "- ok:", "- OVER:" (over its limit) or "- no data:":
-- idle: worker minutes in router state `cap` or `start-fails` (free worker, cards it could take). Source: `router-history.jsonl`, one heartbeat line per router run, appended by `wake-idle-claude.sh`. A gap over 5 min between runs counts 5 min.
+- idle: worker minutes in router state `cap` or `start-fails` (free worker, cards it could take), only while `queued_ok` is not empty (#1061). Source: `router-history.jsonl`, one heartbeat line per router run, appended by `wake-idle-claude.sh`. A gap over 5 min between runs counts 5 min.
 - starved: share of worker time in state `no-cards` (free worker, nothing it may take), same file, read by `router_history.py` (a beat counts at most 15 min). OVER above `SCORE_STARVE_PCT` (20) percent; "no data" without history (#916).
 - PR wait: hours since the oldest open worker PR (branch `claudeN/...`, N 2-9) was opened (`gh pr list`). Looked up in `--pr-repo R`, else env `PUBLIC_REPO`, else the board repo (#730); the run passes `PUBLIC_REPO` on.
 - item wait: the longest secretary item wait (created, or due for a reminder, until closed or now) that ran into the window.
@@ -49,7 +51,7 @@ Scores the manager, not the workers, on the last 24 h. Time the manager was usag
 
 Limits (env): `SCORE_IDLE_MIN` 30, `SCORE_PR_HOURS` 4, `SCORE_ITEM_MIN` 60, `SCORE_ALARM_MIN` 30. Starting values; tune them after a week. The reflection run writes it to DATE/scorecard.md (stage 2 reads it too); the post step adds it to the comment and turns each "- OVER:" line into a "Reflection: scorecard: ..." card in Queued (for the manager, no ask).
 
-Known gap: `cap` is counted as idle even when no worker-ok card is queued (the heartbeat does not carry the queue length). The router is a protected path; adding a `queued` count there is a separate change.
+Idle counts a beat only when its `queued_ok` list (the heartbeat) is not empty: no worker-ok card queued means nothing was waiting (#1061). Old rows without the key count as before.
 
 ## Posting
 

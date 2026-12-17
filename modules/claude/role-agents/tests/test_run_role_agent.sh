@@ -12,12 +12,12 @@ open(os.environ["FAKE_LOG"], "w").write(
     json.dumps({"argv": sys.argv[1:], "stdin": sys.stdin.read()}))
 res = open(os.environ["FAKE_OUT"]).read()
 if os.environ.get("FAKE_ERR"):
-    print(json.dumps({"is_error": True, "subtype": "error_max_turns"}))
+    print(json.dumps({"is_error": True, "subtype": os.environ["FAKE_ERR"]}))
 else:
     print(json.dumps({"result": res, "total_cost_usd": 0.01}))
 PY
 chmod +x "$T/fake"
-exec python3 -I - "$D" "$T" <<'EOF'
+python3 -I - "$D" "$T" <<'EOF'
 import io, json, os, subprocess, sys
 d, t = sys.argv[1], sys.argv[2]
 fails = 0
@@ -78,9 +78,9 @@ r, o = run({"cards": "x", "summary": "s", "journal": {}})
 check("wrong shape: exit 2", r.returncode == 2)
 r, o = run({"cards": [{"title": "x"}], "summary": "s", "journal": {}})
 check("card missing fields: exit 2", r.returncode == 2)
-r, o = run("x", FAKE_ERR="1")
+r, o = run("x", FAKE_ERR="error_during_execution")
 check("claude error: exit 2", r.returncode == 2
-      and "error_max_turns" in r.stderr)
+      and "error_during_execution" in r.stderr)
 r, o = run("```json\n" + json.dumps(ans(card())) + "\n```")
 check("fenced JSON accepted", r.returncode == 0 and len(o["cards"]) == 1)
 
@@ -185,7 +185,7 @@ check("journal written once, YYYY-MM-DD-HHMMSS.json",
           r"journal/\d{4}-\d\d-\d\d-\d{6}\.json", jf[0]))
 check("journal cleaned", e == {
     "status": "red", "last_action": "x" * 4000, "next_action": "rerun",
-    "blockers": ["quota"],
+    "blockers": ["quota"], "cost_usd": 0.01,
     "failures": [{"run": 123, "class": "flake"},
                  {"run": "456", "class": "main-regression"}]})
 

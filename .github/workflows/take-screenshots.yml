@@ -6,7 +6,7 @@ name: take-screenshots
 on:
   push:
     branches: [main]  # PRs run via pull_request (#271)
-    paths: ["modules/comms-app/**", ".github/workflows/take-screenshots.yml"]
+    # no paths (#1069): every main push is a baseline (#1042)
   pull_request:
     paths: ["modules/comms-app/**", ".github/workflows/take-screenshots.yml"]
   workflow_dispatch:

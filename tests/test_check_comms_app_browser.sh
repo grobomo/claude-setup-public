@@ -19,6 +19,7 @@ run) case "\$*" in *"node --version") [ -e "$T/nonode" ] && exit 127; echo v22; 
   for a in "\$@"; do case "\$a" in *:/src:*) s=\${a%%:/src:*}; ls -A "\$s" > "$T/src.ls"
     [ -e "\$s/WIP.txt" ] && echo wip > "$T/wip" ;; esac; done
   for a in "\$@"; do case "\$a" in *:/out:*) o=\${a%%:/out:*}; echo png > "\$o/shot-1.png" ;; esac; done
+  case "\$*" in *SHOTS_PY=/src/*) echo "script output line"; echo '{}' > "\$o/list.json"; ln -s /etc/passwd "\$o/evil" ;; esac
   case \$(cat "$T/mode" 2>/dev/null) in
   hang) echo \$\$ > "$T/hang.pid"; exec sleep 30 ;;
   fail) echo "FAIL #574 fixture timed out"; echo "2 screenshots, 0 page errors"
@@ -219,5 +220,31 @@ SH
 chmod +x "$T/pod255"
 PODMAN=$T/pod255 LOADAVG=$T/load t "13 rc 255, empty log -> reason + rc 2" 2 "no output from the container (rc 255)"
 ok "13b names leftover containers" "$(printf %s "$out" | grep -q 'Leftover containers: claude-browser-check-1' && echo y)"
+# 15 (#1044): --run SCRIPT DIR
+LOADAVG=$T/load0; rm -f "$T/mode"
+R=modules/claude/role-agents/ux-walker/facts.py
+t "15 --run: whole script output shown, rc 0" 0 "^script output line" --run "$R" "$T/run/a"
+ok "15b --run passes SHOTS_PY=/src/SCRIPT" "$(grep -x "SHOTS_PY=/src/$R" "$T/args")"
+ok "15c --run passes SHOTS_ONLY=1" "$(grep -x 'SHOTS_ONLY=1' "$T/args")"
+ok "15d --run keeps json and png" "$([ -f "$T/run/a/list.json" ] && [ -f "$T/run/a/shot-1.png" ] && echo y)"
+ok "15e --run: kept line counts 2 files" "$(printf %s "$out" | grep -x "kept 2 files in $T/run/a")"
+ok "15f --run: symlink in /out not copied" "$([ ! -e "$T/run/a/evil" ] && [ ! -L "$T/run/a/evil" ] && echo y)"
+"$S" >/dev/null 2>&1
+ok "15g no --run: SHOTS_PY and SHOTS_ONLY empty" "$(grep -qx 'SHOTS_PY=' "$T/args" && grep -qx 'SHOTS_ONLY=' "$T/args" && echo y)"
+rm -f "$T/args"
+t "15h --run absolute path -> refused rc 2" 2 "must be a path inside the repo" --run /etc/passwd "$T/run/b"
+t "15i --run with .. -> refused rc 2" 2 "must be a path inside the repo" --run tools/../../x "$T/run/b"
+t "15j --run missing file -> rc 2" 2 "no file nope.py" --run nope.py "$T/run/b"
+t "15k --run without DIR -> usage rc 2" 2 "usage:" --run "$R"
+t "15l --run non-empty DIR -> refused rc 2" 2 "not an empty directory" --run "$R" "$T/run/a"
+ok "15m refusals: podman run not called" "$([ ! -e "$T/args" ] && echo y)"
+# 15n-15p (#1044): the container side of --run, with a fake Chrome and curl
+mkdir -p "$T/bin"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/curl"
+printf '#!/bin/sh\nexec sleep 5\n' > "$T/bin/chrome"; chmod +x "$T/bin/curl" "$T/bin/chrome"
+printf 'import os, sys\nprint("ran", sys.argv[1:], os.environ["PW_CDP_URL"])\n' > "$T/s.py"
+o=$(PATH=$T/bin:$PATH CHROME=$T/bin/chrome SHOTS_PY=$T/s.py sh "$D/modules/comms-app/tests/run-in-browser-image.sh" http://u /o 2>&1)
+ok "15n run-in-browser-image.sh runs SHOTS_PY with URL, OUT, CDP" "$(printf %s "$o" | grep -xF "ran ['http://u', '/o'] http://127.0.0.1:9222")"
+ok "15o take-screenshots.sh stops after the script on SHOTS_ONLY" "$(grep -qx '\[ -n "\${SHOTS_ONLY:-}" \] && exit \$rc' "$D/modules/comms-app/tests/take-screenshots.sh" && echo y)"
+ok "15p take-screenshots.sh runs the facts test (CI)" "$(grep -q 'ux-walker/tests/test_facts.py' "$D/modules/comms-app/tests/take-screenshots.sh" && echo y)"
 grep -q 'timeout after' "$D/modules/comms-app/tests/take-screenshots.py" && echo "ok   14 screenshots print load on a timeout" || { echo "FAIL 14"; fails=$((fails+1)); }
 [ "$fails" = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }

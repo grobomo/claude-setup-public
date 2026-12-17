@@ -1,0 +1,5 @@
+# Lesson: an "idle while cards were queued" metric must read the queue, not guess it (#1061)
+
+The scorecard counted every beat in router state `cap` or `start-fails` as "idle while worker-ok cards were queued", but `cap` also happens when no worker-ok card exists (a host at its limit, 3 PRs waiting for review). The README listed this as a known gap, and the 2026-12-17 scorecard went OVER (89 min). The heartbeat already carried `queued_ok` (open worker-ok cards) and wake-idle-claude.sh stores the whole heartbeat in router-history.jsonl, so no router change was needed: a beat now counts only when `queued_ok` is not empty (old rows without the key count as before).
+
+Check: wiki says the name of the claim; test the claim's own condition. `tests/test_score_manager.sh` has a cap beat with `queued_ok: []` (0 min) and one with `[7]` (4 min). Limit: raw history of 2026-12-17 was not on the worker server, so I could not prove this was the whole 89 min; a real idle from a host limit or review cap with cards queued still counts, as it should.

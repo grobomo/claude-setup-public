@@ -7,7 +7,7 @@ if [ "$(id -u)" != 0 ] || { [ ! -f /.dockerenv ] && [ ! -f /run/.containerenv ];
   echo "run as root in a container"; exit 2
 fi
 ROLES=$(cd "$(dirname "$0")/.." && pwd)/roles
-T=$(mktemp -d); cd "$T" || exit 2
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; cd "$T" || exit 2
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out" | tail -15; fail=$((fail+1)); fi; }
 # Log groups exist on real servers (systemd); not in slim images.

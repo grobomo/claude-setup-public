@@ -1,0 +1,78 @@
+#!/bin/sh
+# Tests for install-role-agents.sh (#991): fake systemctl logs calls.
+set -eu
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-$D/install-role-agents.sh}
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+cat > "$T/systemctl" <<'SH'
+#!/bin/sh
+echo "$*" >> "$LOG"
+SH
+chmod +x "$T/systemctl"
+export SYSTEMCTL=$T/systemctl LOG=$T/log
+export UNIT_DIR=$T/units STATE_DIR=$T/state
+mkdir -p "$STATE_DIR"
+fails=0
+ck() { # ck NAME CONDITION-exit-code
+  if [ "$2" -eq 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fails=1; fi
+}
+t() { "$@" >/dev/null 2>&1 && return 0 || return 1; }
+
+# dry run: no systemctl, no files
+sh "$S" --dry-run >/dev/null
+if [ ! -e "$LOG" ] && [ ! -e "$UNIT_DIR" ]; then r=0; else r=1; fi; ck "dry-run calls nothing" $r
+
+# install: order and content
+sh "$S" >/dev/null
+cat > "$T/want" <<'W'
+--user daemon-reload
+--user enable --now watch-ci-failures.timer
+--user enable --now role-agent-ci.timer
+--user enable --now role-agent-planner.timer
+W
+if cmp -s "$LOG" "$T/want"; then r=0; else r=1; fi; ck "install order" $r
+if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 6 ]; then r=0; else r=1; fi; ck "6 unit files" $r
+if grep -q "ExecStart=.*$D/watch-ci-failures.py" "$UNIT_DIR/watch-ci-failures.service"; then r=0; else r=1; fi; ck "path rewritten" $r
+if ! grep -q '%h/claude-setup/' "$UNIT_DIR"/*.service; then r=0; else r=1; fi; ck "no old path left" $r
+# #1006: no WorkingDirectory = cwd is $HOME, gh finds no repo
+for u in "$D"/*.service; do
+  n=$(basename "$u")
+  if grep -q '^WorkingDirectory=%h/claude-setup/modules/claude/role-agents$' "$u"; then r=0; else r=1; fi
+  ck "$n ships WorkingDirectory" $r
+  if grep -q "^WorkingDirectory=$D\$" "$UNIT_DIR/$n"; then r=0; else r=1; fi
+  ck "$n WorkingDirectory rewritten" $r
+done
+
+# second install: files unchanged, no daemon-reload
+: > "$LOG"
+cp -p "$UNIT_DIR/role-agent-ci.timer" "$T/before"
+sleep 1
+sh "$S" >/dev/null
+if ! grep -q daemon-reload "$LOG"; then r=0; else r=1; fi; ck "2nd install: no reload" $r
+if [ -n "$(find "$UNIT_DIR/role-agent-ci.timer" -newer "$T/before")" ]; then r=1; else r=0; fi
+ck "2nd install: files untouched" $r
+
+# STOP-ALL blocks install, not uninstall
+: > "$LOG"; touch "$STATE_DIR/STOP-ALL"
+if ! t sh "$S"; then r=0; else r=1; fi; ck "STOP-ALL refuses install" $r
+if [ ! -s "$LOG" ]; then r=0; else r=1; fi; ck "STOP-ALL: no calls" $r
+
+# uninstall dry run keeps files
+sh "$S" --uninstall --dry-run >/dev/null
+if [ "$(ls "$UNIT_DIR" | wc -l)" -eq 6 ] && [ ! -s "$LOG" ]; then r=0; else r=1; fi; ck "uninstall dry-run" $r
+
+# uninstall: disable first, then remove, then reload
+sh "$S" --uninstall >/dev/null
+cat > "$T/want" <<'W'
+--user disable --now watch-ci-failures.timer
+--user disable --now role-agent-ci.timer
+--user disable --now role-agent-planner.timer
+--user daemon-reload
+W
+if cmp -s "$LOG" "$T/want"; then r=0; else r=1; fi; ck "uninstall order" $r
+if [ -z "$(ls "$UNIT_DIR")" ]; then r=0; else r=1; fi; ck "units removed" $r
+
+# bad flag
+if ! t sh "$S" --bogus; then r=0; else r=1; fi; ck "bad flag rejected" $r
+exit $fails

@@ -9,7 +9,7 @@ grep -q '^OnCalendar=hourly$' "$D/label-issue-types.timer" \
   && ok "timer hourly" || bad "timer not hourly"
 grep -q '^RandomizedDelaySec=300$' "$D/label-issue-types.timer" \
   && ok "timer jitter" || bad "timer jitter"
-grep -q 'label-issue-types.py ${REFLECTION_REPO} --max 50$' \
+grep -q 'label-issue-types.py ${REFLECTION_REPO} --max 300$' \
   "$D/label-issue-types.service" \
   && ok "service runs script" || bad "service ExecStart"
 grep -q 'enable --now label-issue-types.timer' "$D/install-daily-reflection.sh" \
@@ -17,7 +17,7 @@ grep -q 'enable --now label-issue-types.timer' "$D/install-daily-reflection.sh" 
   "$D/install-daily-reflection.sh" \
   && ok "installer handles both" || bad "installer misses units"
 if command -v systemd-analyze >/dev/null 2>&1; then
-  T=$(mktemp -d)
+  T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
   cp "$D"/label-issue-types.* "$T/"
   RC=0
   O=$(systemd-analyze verify "$T/label-issue-types.timer" \

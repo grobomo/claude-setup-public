@@ -8,16 +8,24 @@ Reads STATE_DIR/roles/NAME/inbox.jsonl (written by the watcher) and
 picks the entries that are not triaged yet. Then, in order:
   1. nothing new: exit 0, no output;
   2. STATE_DIR/STOP-ALL exists: skip;
-  3. the last run started under 30 min ago (stamp file last-run): skip;
+  3. the last run started under the cooldown ago (stamp file last-run):
+     skip. 30 min, except a role in ROLE_COOLDOWN: ux waits 7 days for a
+     "weekly" entry and 1 day for a "deploy" entry (#1057); with several
+     new entries the shortest wait counts;
   4. tools/usage-pace says lean or triage: log "pace MODE; skipping";
   5. write the stamp, run run-role-agent.py NAME with the new entries
      (JSON lines) on stdin, keep its stdout in last-output.json and pipe
      it to file-role-cards.py NAME (log "no filer yet" if that file
      does not exist yet, phase 5).
+A runner that exits 3 means "skipped: RAM" (#1057): log it, give the
+cooldown stamp back, leave the entries untriaged; the next tick retries.
 Only when the runner exits 0 (and the filer, if present, too) the
 entries are marked "triaged": TIME. inbox.jsonl is rewritten
 atomically; triaged entries older than 7 days are dropped. A failure
 leaves the entries untriaged; the next run after the cooldown retries.
+For ux (#1066) an ok run also writes the "head" commit of the newest
+new entry to STATE_DIR/ux-walk-last (atomic): that walk is done, so
+file-ux-walk-card counts changes from there.
 Exit 0 always, except 2 for a bad NAME or usage.
 Env (tests): STATE_DIR, ROLE_RUNNER, ROLE_FILER (programs, default the
 scripts next to this file), PACE_CMD (default tools/usage-pace; empty =
@@ -29,7 +37,11 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 COOLDOWN = 30 * 60
-KEEP = 7 * 24 * 3600
+DAY = 24 * 3600
+# per role: entry "source" -> cooldown seconds (roles not listed: COOLDOWN)
+ROLE_COOLDOWN = {"ux": {"weekly": 7 * DAY, "deploy": 1 * DAY}}
+RAM_SKIP = 3        # runner exit code: low RAM, not a failure
+KEEP = 7 * DAY
 STATE_DIR = os.environ.get("STATE_DIR") or os.path.expanduser(
     "~/.local/state/claude-setup")
 PACE = os.environ.get("PACE_CMD", os.path.join(ROOT, "tools", "usage-pace"))
@@ -112,14 +124,39 @@ def mark_triaged(inbox, ids, t):
     write_atomic(inbox, "".join(x + "\n" for x in out))
 
 
+def cooldown_for(name, entries):
+    """Seconds to wait since the last run: the shortest wait of the new
+    entries (any one of them may start a run)."""
+    table = ROLE_COOLDOWN.get(name)
+    if not table:
+        return COOLDOWN
+    return min(table.get(e.get("source"), COOLDOWN) for e in entries)
+
+
+def record_walk(name, new):
+    """ux, run ok: the newest entry's head commit is the last walk."""
+    if name != "ux":
+        return
+    heads = [e.get("head") for _, e in new
+             if isinstance(e.get("head"), str)
+             and re.fullmatch(r"[0-9a-f]{40}", e["head"])]
+    if heads:
+        write_atomic(os.path.join(STATE_DIR, "ux-walk-last"), heads[-1] + "\n")
+        log(f"last walk is now {heads[-1][:8]}")
+
+
 def run_chain(name, text, d):
-    """Runner, then filer. True when the entries may be marked."""
+    """Runner, then filer. True when the entries may be marked; "ram"
+    when the runner skipped for low RAM."""
     runner = os.environ.get("ROLE_RUNNER") or os.path.join(
         HERE, "run-role-agent.py")
     cmd = [runner] if os.environ.get("ROLE_RUNNER") else [
         sys.executable, "-I", runner]
     r = subprocess.run(cmd + [name], input=text, capture_output=True,
                        text=True, timeout=1200)
+    if r.returncode == RAM_SKIP:
+        log("skipped: RAM; entries stay untriaged, next tick retries")
+        return "ram"
     if r.returncode:
         log(f"runner failed rc={r.returncode}: "
             f"{r.stderr.strip()[-200:]}; entries stay untriaged")
@@ -161,8 +198,10 @@ def main(argv):
             last = float(f.read().strip())
     except (OSError, ValueError):
         last = None
-    if last is not None and t - last < COOLDOWN:
-        log(f"cooldown: last run {int((t - last) / 60)} min ago; skipping")
+    cd = cooldown_for(name, [e for _, e in new])
+    if last is not None and t - last < cd:
+        log(f"cooldown: last run {int((t - last) / 60)} min ago "
+            f"(wait {int(cd / 60)} min); skipping")
         return 0
     mode = pace_mode()
     if mode in ("lean", "triage"):
@@ -176,8 +215,15 @@ def main(argv):
     except (OSError, subprocess.SubprocessError) as e:
         log(f"error: {e}; entries stay untriaged")
         return 0
+    if ok == "ram":
+        if last is None:
+            os.remove(stamp)
+        else:
+            write_atomic(stamp, f"{last:.0f}\n")
+        return 0
     if ok:
         mark_triaged(inbox, ids, t)
+        record_walk(name, new)
         log(f"marked {len(ids)} triaged")
     return 0
 

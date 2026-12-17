@@ -180,10 +180,13 @@ printf '# Nosrc\ngsu-file src/nope /usr/local/sbin/x %s\n' "$H" > "$R/wiki/queue
 printf '# Dots\ngsu-file src/tool /usr/local/sbin/../../etc/x %s\n' "$H" > "$R/wiki/queue/45.steps"
 printf '# Dots2\ngsu-file ../x /usr/local/sbin/x %s\n' "$H" > "$R/wiki/queue/46.steps"
 printf '# Wrongprefix\ngsu-file src/tool /usr/local/sbinx/x %s\n' "$H" > "$R/wiki/queue/47.steps"
+printf '# Deeper\ngsu-file src/tool /usr/local/sbin/sub/x %s\n' "$H" > "$R/wiki/queue/48.steps"
 g add -A && g commit -qm files && g push -q -f origin HEAD:main && g fetch -q
 out=$($Q plan 40 41 2>&1); rc=$?; printf '%s\n' "$out" > "$T/fp.md"
 t "22 file plan builds and shows both hashes" '[ $rc -eq 0 ] && grep -q "^\$ gsu-file c40f1 $H .*/src/tool\$" "$T/fp.md" && grep -q "^\$ gsu-file c40f2 $HR .*/src/rule\$" "$T/fp.md"'
-t "23 file gate: install with mode, visudo only for sudoers.d" 'grep -qF "\$ gsu-check install -o root -g root -m 0755 \$GSU_FILES/c40f1 /usr/local/sbin/tool && visudo -cf \$GSU_FILES/c40f2 && install -o root -g root -m 0440 \$GSU_FILES/c40f2 /etc/sudoers.d/rule" "$T/fp.md"'
+t "23 file gate: install with mode, visudo only for sudoers.d" 'grep -qF "\$ gsu-check install -D -o root -g root -m 0755 \$GSU_FILES/c40f1 /usr/local/sbin/tool && visudo -cf \$GSU_FILES/c40f2 && install -D -o root -g root -m 0440 \$GSU_FILES/c40f2 /etc/sudoers.d/rule" "$T/fp.md"'
+out=$($Q plan 48 2>&1)
+t "23b #1052: -D only when DEST's folder is the prefix itself" '[[ $out == *"install -o root -g root -m 0755 \$GSU_FILES/c48f1 /usr/local/sbin/sub/x"* ]] && [[ $out != *"install -D"* ]]'
 t "24 pin names are unique per card" '[ "$(grep "^\$ gsu-file " "$T/fp.md" | awk "{print \$3}" | sort | uniq -d | wc -l)" = 0 ]'
 for c in "42:sha256 differs" "43:not under a file-prefix" "44:not on origin/main" "45:plain absolute path" "46:plain path in the repo" "47:not under a file-prefix"; do
   out=$($Q plan "${c%%:*}" 2>&1); rc=$?
@@ -296,5 +299,19 @@ t "50 first fetch fails (race), the retry succeeds" '[ -e "$T/failed" ] && [ $rc
 rm -f "$T/failed"; printf '#!/bin/sh\necho nope >&2; exit 1\n' > "$T/shim/git"
 out=$(PATH=$T/shim:$PATH $Q plan 11 2>&1); rc=$?
 t "51 both fetches fail -> refused with the git error" '[ $rc -ne 0 ] && [[ $out == *"git fetch failed: nope"* ]]'
+
+# #1078: the queue and the app's swipe deck show the same step ids
+out=$($Q steps 10 11 2>&1); rc=$?
+# the deck reads a folder; give it the files of REF (the worktree moved on)
+mkdir -p "$T/deckq"; for n in 10 11; do g show origin/main:wiki/queue/$n.steps > "$T/deckq/$n.steps"; done
+deck=$(python3 -I -c '
+import sys; sys.path.insert(0, sys.argv[1])
+import gsu_review as g
+for s in g.read_steps(sys.argv[2], [10, 11]): print(s["id"], s["cmd"])
+' "$D/modules/comms-app" "$T/deckq")
+t "52 steps: 2 cards, same ids as the deck" '[ $rc -eq 0 ] && [ "$(echo "$out" | wc -l)" -ge 3 ] && [ "$out" = "$deck" ]'
+t "53 step ids are N:K:SHA8" 'echo "$out" | grep -qE "^10:1:[0-9a-f]{8} " && echo "$out" | grep -qE "^11:2:[0-9a-f]{8} "'
+out=$($Q steps 99 2>&1); rc=$?
+t "54 steps: a card without steps is refused" '[ $rc -ne 0 ]'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

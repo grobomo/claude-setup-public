@@ -41,7 +41,7 @@ n=$(find "$d" -maxdepth 1 -name '*.png' | wc -l)
 if [ "$n" -eq 0 ]; then
   echo "app-pages: no screenshots (${err:-no output})"; exit 1
 fi
-export ROOT="$here/../../../.." OUT="$d" SHOT_LINE="$err"
+export ROOT="$here/../../../.." OUT="$d" SHOT_LINE="$err" APP_URL="$url"
 python3 -I -B -c '
 import datetime, importlib.util, os, sys
 root, out = os.environ["ROOT"], os.environ["OUT"]
@@ -55,7 +55,10 @@ prompt = ("You check screenshots of a phone web app for breakage. "
     + ". The file name is the page. Broken means: a blank page, "
     "error text (exception, traceback, 404, 500, \"error\"), or "
     "controls that overlap or are cut off. Empty lists are fine. "
-    "Answer with exactly one line and nothing else: OK, or "
+    + ("The data is fake sample data: failed jobs, alerts and "
+       "other bad news it shows are content, not breakage. "
+       if os.environ.get("APP_URL") == "sample" else "")  # #1037
+    + "Answer with exactly one line and nothing else: OK, or "
     "BROKEN: PAGE: REASON (the first broken page, reason in under "
     "12 words).")
 try:

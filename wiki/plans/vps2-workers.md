@@ -1,6 +1,6 @@
 # Plan: workers on VPS2 (#319) -- two workers (claude5, claude6) as a crash-recovery test, decision 0088 (#831)
 
-Status: building: steps 6 and 7 left. Live (claude5) after #620 (2026-12-15). Left: office watchdog for remote hosts and remote WIP save on stop (#630), a live stop-all test, exam and pilot (#623 exam tool built). Other follow-ups: #624 (tar on VPS2), #626 (status JSON). Draft 2026-12-13 CST, revised after a fresh-subagent review. User ask (#319): "Can we try two workers" (VPS2), plus "stop all" must stop them too, and the office watchdog (#332) must check them.
+Status: building: step 7 left. Live (claude5) after #620 (2026-12-15). Built since: office watchdog for remote hosts (#471) and remote WIP save on stop (#630). Left (live, not a worker card): a live stop-all test, exam and pilot (#623 exam tool built). Other follow-ups: #624 (tar on VPS2), #626 (status JSON). Draft 2026-12-13 CST, revised after a fresh-subagent review. User ask (#319): "Can we try two workers" (VPS2), plus "stop all" must stop them too, and the office watchdog (#332) must check them.
 
 ## Facts (checked 2026-12-13 23:20 CST over ssh as `claude` on VPS2)
 - AlmaLinux 10.3, 1 CPU, 955 MB RAM (637 MB available idle), 1024 MB swap (exists already), 17 GB free disk.
@@ -34,6 +34,17 @@ Status: building: steps 6 and 7 left. Live (claude5) after #620 (2026-12-15). Le
 5. Setup as each worker (clone, git identity, rules, board.env) = `setup-worker-account` run remotely, then `--check`. Done inside `login-remote-worker` (#468); rules sync and board.env are not needed remotely (see wiki/howto/login-remote-worker.md).
 6. Stop-all and watchdog (#332) read the roster; stop-all shows per-host results ("VPS2: unreachable" in red). Test stop-all against a live remote worker before any pilot. Stop-all part done (#470: `tools/stop-all-claude` shares the router's `roster()` and `ssh()`; a down host is reported and no longer blocks the local stop; remote WIP is not saved yet). Open: watchdog (#332), the live test.
 7. Exam (`tools/run-worker-exam`) and one pilot card each with `ROUTE_REMOTE=1`, then they join the roster for real.
+
+## Phases (each one worker-ok card, in this order)
+
+1. `worker-ctl`, launcher and tests (built: #185).
+2. Router changes behind `ROUTE_REMOTE` (built: #433).
+3. Role `vps_remote_workers` (built: #185).
+4. Tooling for tokens and logins (built: #468).
+5. Remote account setup inside `login-remote-worker` (built: #468).
+6. Stop-all, office watchdog and remote WIP save (built: #470, #471, #630).
+
+Not in this list (the user, gsu or live remote hosts): the token and Claude login on VPS2 (step 4), the live stop-all test, the exam run and the pilot card per worker (step 7; the exam tool is built, #623). Follow-ups #624 and #626 are their own cards.
 
 ## Risks
 - VPS2 down or ssh broken: host marked down, route row kept, no double start; other workers continue.

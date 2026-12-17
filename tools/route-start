@@ -23,6 +23,8 @@ not refuse (#290, decision 0052): route-start writes ROUTE_OUT/CARD.hint
 ("sensitive: WORD") so that PR is graded first. `route-start --hint
 CARD` only prints the word (#408: the router asks it before choosing
 a worker, so a hinted card goes to an exam-passed worker).
+`route-start --browser CARD` prints "browser" if the card needs the
+comms-app browser check (#993: kept off hosts with too little RAM).
 
 The worker runs as tools/as-worker WORKER route-CARD (logged, audited)
 under `timeout -k 10 3600`, inside its own systemd scope
@@ -647,6 +649,19 @@ def hint_only(n):
     return 0
 
 
+def browser_only(n):
+    """#993: print "browser" if card n needs the comms-app browser check
+    (worker_card.needs_browser over title, body and Plan), else nothing.
+    The router asks this only for a worker on a host too small for the
+    check; it writes no file."""
+    issue = json.loads(gh("issue", "view", n, "-R", config("REPO"),
+                          "--json", "title,body,comments"))
+    owner = os.environ.get("ROUTE_OWNER") or gh("api", "user", "--jq", ".login").strip()
+    plan = plan_of(issue.get("comments", []), owner)
+    print("browser" if worker_card.needs_browser(issue, plan[1] if plan else "") else "")
+    return 0
+
+
 def files_only(n):
     """#877: print the repo paths named in card n's Plan comment, one per
     line (nothing if no Plan or no path). The router compares them with
@@ -705,6 +720,8 @@ def main(a):
         return hint_only(a[1])
     if len(a) == 2 and a[0] == "--files" and re.fullmatch(r"[0-9]+", a[1]):
         return files_only(a[1])
+    if len(a) == 2 and a[0] == "--browser" and re.fullmatch(r"[0-9]+", a[1]):
+        return browser_only(a[1])
     split = len(a) == 4 and a[1] == "--split" and a[2].isdigit() and a[3].isdigit() \
         and 1 <= int(a[3]) <= 10
     if split:

@@ -48,11 +48,24 @@ Each step is one worker card (label worker-ok) with one command whose output pro
    - 5b. The code and tests, including: a worker's window never grants another account.
    - 5c. Install: a gsu plan the user taps (protected path, so the user also reviews the PR).
 6. G4, deny list: the deny check stops refusing worker cards. It becomes a routing hint: prefer a worker that passed the exam, and grade that PR first. The real guards stay: the gsu yes, and protected paths.
-   - 6a, built 2026-12-13 (#290): `worker_card.refusal()` keeps only the author check; `worker_card.hint()` returns the sensitive word. route-start no longer refuses on it and writes `routes/CARD.hint` ("sensitive: WORD") so that PR is graded first. L2 dispatch still says no to such cards (its prompt does too), so they are labelled by hand. Tests: `tests/test_worker_card.sh` R1-R3, H1; `tests/test_route_adapters.sh` S25-S26c.
+   - 6a, built 2026-12-13 (#290): `worker_card.refusal()` keeps only the author check; `worker_card.hint()` returns the sensitive word. route-start no longer refuses on it and writes `routes/CARD.hint` ("sensitive: WORD") so that PR is graded first. L2 dispatch (#1058) no longer refuses on the word either: it passes the word to the model as a fact, and the prompt says no only when the work needs root, /etc, secrets, tokens or publishing. Tests: `tests/test_worker_card.sh` R1-R3, H1; `tests/test_route_adapters.sh` S25-S26c.
    - 6b, built 2026-12-14 (#408): `route-start --hint CARD` prints the sensitive word (no file). The router asks it only for a worker WITHOUT an exam pass (last `results.tsv` row for that worker, column 3 = worker, column 4 = `pass=yes`); a hinted card, or one whose lookup fails, waits for a pass worker. `check()` reviews rows with a `routes/CARD.hint` file first; worker-alarm lists those cards first with `[sensitive: grade first]`. Tests: `tests/test_route_cards_to_workers.sh` HX1-HX9, `tests/test_worker_alarm.sh` S1-S3. Was: the router prefers a worker with an exam pass (`results.tsv`, column 3) for a hinted card, and the review step and worker-alarm list hinted PRs first. Today every worker in ROUTE_WORKERS passed the exam gate (more-workers.md step 5), so 6a alone loses no guard.
 7. G5, changelog: leave the private wiki alone (it holds token and VPN notes). A new private repo holds only the server changelog, one file per row (no conflicts). Each worker pushes there with its own fine-grained token, scoped to that repo only, kept in its own ~/.config (mode 600, checked by tools/check-file-modes).
 8. G6, direct talk: a worker asks the user on the issue with an ask marker. The secretary routes the answer to the worker the router assigned to that card (the router's card-to-worker map, never a tag in the comment text). Test: a spoofed tag does not reroute it. FLAGs stay for "stuck, need L4".
 9. Acceptance and switch: one card runs Queued -> live, including a gsu run, with no L4 step. Then the router stops giving cards to L4. Kill-switch: `ROUTE_L4=1` in board.env puts L4 back on cards if the workers fail.
+
+## Phases (each one worker-ok card, in this order)
+
+1. Identity (built: #276).
+2. Protected paths, CODEOWNERS (built: #275).
+3. Self-merge (built: #275).
+4. Retire tools/ship and the deploy-main timer (built: #275).
+5. gsu per worker, code and tests (built: #292).
+6. Deny list as a routing hint (built: #290, #408).
+7. Changelog repo (built: #294).
+8. Direct talk: a worker asks the user on its card with an ask marker; the secretary routes the answer by the router's card-to-worker map, never by a tag in the comment text. Test: a spoofed tag does not reroute it.
+
+Not in this list (the user or gsu): 5c, the gsu install plan the user taps, and step 9 (acceptance and the switch), which needs a gsu run.
 
 ## Stays with L4 (review finding 6)
 

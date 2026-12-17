@@ -1,0 +1,87 @@
+#!/usr/bin/python3 -I
+"""report-reflection-cost: daily reflection cost vs its caps (#1027).
+
+Usage: tools/report-reflection-cost [--days N]
+
+Read-only. Step 5 of wiki/plans/daily-reflection.md: what the
+reflection model stages cost over the last N days (7), from
+costs.log (one line per successful run, written by
+run-daily-reflection.py: "DATE TIME sonnet X opus Y").
+A day folder with no costs.log line is a failed run (a stage error,
+or a stage cut off at its --max-budget-usd cap); no folder is no run
+(timer off, STOP-ALL, or usage pace lean/triage skipped it).
+Verdict OVER when a stage's max cost reaches 80% of its cap (the
+next bigger day would be cut off) or a run failed; else ok.
+Env: REFLECTION_DIR (STATE_DIR/reflection), TODAY (YYYY-MM-DD, tests).
+Exit 0, 2 usage.
+"""
+import datetime, os, re, sys
+
+STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
+    "~/.local/state/claude-setup")
+# Must match the caps in run-daily-reflection.py main().
+CAPS = {"sonnet": 1.0, "opus": 2.0}
+NEAR = 0.8
+LINE = re.compile(r"^(\d{4}-\d\d-\d\d) \S+ sonnet ([\d.]+) "
+                  r"opus ([\d.]+)\s*$")
+
+
+def main(argv):
+    days = 7
+    if argv:
+        try:
+            ok = len(argv) == 2 and argv[0] == "--days"
+            days = int(argv[1]) if ok else 0
+        except ValueError:
+            days = 0
+        if days <= 0:
+            sys.stderr.write(__doc__)
+            return 2
+    d = os.environ.get("REFLECTION_DIR") or os.path.join(
+        STATE, "reflection")
+    today = datetime.date.fromisoformat(
+        os.environ.get("TODAY") or datetime.date.today().isoformat())
+    window = {(today - datetime.timedelta(i)).isoformat()
+              for i in range(days)}
+    runs = {}  # day -> (sonnet, opus); the last line of a day wins
+    try:
+        with open(os.path.join(d, "costs.log"), encoding="utf-8") as f:
+            for x in f:
+                m = LINE.match(x)
+                if m and m.group(1) in window:
+                    runs[m.group(1)] = (float(m.group(2)),
+                                        float(m.group(3)))
+    except OSError:
+        pass
+    folders = {x for x in window if os.path.isdir(os.path.join(d, x))}
+    failed = sorted(folders - set(runs))
+    print(f"## Reflection cost, last {days} days")
+    print()
+    print(f"runs: {len(runs)} ok, {len(failed)} failed, "
+          f"{len(window - folders - set(runs))} no run")
+    for x in failed:
+        print(f"failed: {x}")
+    over = bool(failed)
+    for i, (k, cap) in enumerate(CAPS.items()):
+        v = [r[i] for r in runs.values()]
+        if not v:
+            continue
+        hi = max(v)
+        near = hi >= NEAR * cap
+        over |= near
+        print(f"{k}: mean ${sum(v) / len(v):.2f}, "
+              f"max ${hi:.2f}/${cap:.0f}")
+        if near:
+            print(f"near cap: {k}")
+    if runs:
+        tot = [sum(r) for r in runs.values()]
+        print(f"per run: mean ${sum(tot) / len(tot):.2f}, "
+              f"max ${max(tot):.2f}")
+        print(f"total: ${sum(tot):.2f}")
+    print("verdict: " + ("OVER" if over else "ok" if runs
+                         else "no data"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

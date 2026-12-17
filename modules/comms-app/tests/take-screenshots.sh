@@ -57,7 +57,8 @@ case "$1" in --resume) rm -f "$STATE_DIR/STOP-ALL"; s=resumed ;;
 printf '{"state":"%s","detail":"x"}' "$s" > "$STATE_DIR/stop-all.status"
 X
 chmod +x "$T/stopall"; export STOP_ALL_CMD=$T/stopall
-export GH_MANY=$T/many GH_NEW=$T/new GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q
+export GH_MANY=$T/many GH_NEW=$T/new GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r APPROVE_REPOS=o/d POSTED=$T/posted SKETCH_REPO=p/q ALERTS_ISSUES=o/alerts#1,o/alerts#2
+# #1037: fake-gh.py serves the o/alerts comments; unset = a false BROKEN.
 # #513: fixed schedule (no live systemd) around Mon 12 Jan 2026
 # 14:00 UTC (take-screenshots.py SCHED_FROM): a 1 min heartbeat
 # (repeats strip), a failed 15 min job, 4 hourly jobs at :00-:03
@@ -121,8 +122,12 @@ for _ in $(seq 20); do curl -s -o /dev/null "http://127.0.0.1:$TP/" && break; sl
 # shellcheck disable=SC2086  # a command line on purpose
 ${SHOTS_CMD:-python3 -I "$H/take-screenshots.py"} "http://127.0.0.1:$TP" "$OUT"; rc=$?
 [ $rc = 0 ] || { echo "server log:"; cat "$T/log"; }
+# SHOTS_ONLY (#1044, check-comms-app-browser --run): only the script
+[ -n "${SHOTS_ONLY:-}" ] && exit $rc
 # #647: the live-app UX checks: unit tests (need a browser), then one
 # informational run of the tool on this fake-data app (no cards, no PNG kept)
 python3 -I "$H/test_snap_live_app.py" || rc=1
+# #1044: UX walker page facts on a static fixture (needs a browser)
+python3 -I "$H/../../claude/role-agents/ux-walker/tests/test_facts.py" || rc=1
 STATE_DIR="$T/snaps" python3 -I "$H/../../../tools/snap-live-app" --url "http://127.0.0.1:$TP/" --no-cards || echo "snap-live-app: informational, not a CI failure"
 exit $rc

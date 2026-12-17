@@ -4,7 +4,7 @@ set -eu
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-exec python3 -I - "$D" "$T" <<'EOF'
+python3 -I - "$D" "$T" <<'EOF'
 import importlib.util, json, os, sqlite3, sys, types
 d, t = sys.argv[1], sys.argv[2]
 spec = importlib.util.spec_from_file_location(
@@ -42,6 +42,16 @@ check("idle: gap capped at 5 min (router off)",
 check("idle: no beat in window -> None",
       s.idle_minutes(L[:1], NOW - 24 * H, NOW) is None)
 
+# #1061: cap with no worker-ok card queued is not idle time
+def_q = lambda ago, q, **w: json.dumps({"time": NOW - ago, "queued_ok": q,
+    "workers": {k: {"state": v} for k, v in w.items()}})
+check("idle: empty queued_ok -> not counted",
+      s.idle_minutes([def_q(240, [], w1="cap")], NOW - 24 * H, NOW)
+      == {"w1": 0})
+check("idle: queued_ok with cards -> counted",
+      s.idle_minutes([def_q(240, [7], w1="cap")], NOW - 24 * H, NOW)
+      == {"w1": 4})
+
 # #916 starved: no-cards share of worker time (15 min cap)
 SL = [beat(600, w1="no-cards", w2="busy"),   # 120 s each
       beat(480, w1="no-cards", w2="busy"),
@@ -73,6 +83,13 @@ PRS = [{"number": 5, "createdAt": "2026-12-13T04:00:00Z",
 check("pr: oldest worker PR, manager branch ignored",
       s.oldest_pr(PRS, NOW) == (6.0, 5))
 check("pr: none", s.oldest_pr(PRS[1:2], NOW) is None)
+# #1063: a PR kept alive by many pushes still waits from its
+# creation (PR 674: 9.6 h); a new push or comment must not reset it
+_p = [{"number": 674, "headRefName": "claude3/844-x",
+       "createdAt": "2026-12-12T23:24:00Z",
+       "updatedAt": "2026-12-13T09:59:00Z"}]
+check("pr: age counts from createdAt, not updatedAt (#1063)",
+      round(s.oldest_pr(_p, NOW)[0], 1) == 10.6)
 
 db = os.path.join(t, "secretary.db")
 c = sqlite3.connect(db)

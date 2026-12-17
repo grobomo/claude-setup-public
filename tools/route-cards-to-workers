@@ -226,6 +226,11 @@ Env (tests and config):
                   never above the queued worker-ok cards.
   ROUTE_MIN_MEM_MB (350) ROUTE_MAX_LOAD (4 x CPUs) ROUTE_MEMINFO ROUTE_LOADAVG:
                   below / above these no new run, fix or review starts (#373)
+  CHECK_MIN_MB (800) ROUTE_BROWSER_CMD CARD (route-start --browser):
+                  #993 a card that needs the comms-app browser check
+                  ("browser" printed) only goes to a host with at least
+                  CHECK_MIN_MB + 400 MB RAM (local: MemTotal; remote:
+                  mem_mb in worker-ctl status). Unknown = too small.
   ROUTE_REMOTE    "1" = read the roster and drive remote workers
   ROUTE_ROSTER    roster file (~/.config/claude-setup/workers)
   ROUTE_SSH       ssh command prefix (BatchMode, ConnectTimeout=10,
@@ -280,6 +285,7 @@ def for_workers(x):
 BLOCKED = "blocked"  # #445: a blocked card is not started
 MAX_FAILS = 2
 MAX_FIXES = 2  # fix runs per PR (step 3a)
+MAX_EXTRA = 3  # #1065: extra runs past MAX_FIXES for new manager asks (RCA 0029)
 MAX_REBASES = 3  # #547, #667: extra conflict runs per PR, any card (not in MAX_FIXES)
 FIX_GAP = 600  # same head: wait this long before another fix run
 WAKE_GAP = 600  # #437: a wake run for the same card: at most one per this long
@@ -441,13 +447,66 @@ def starved(verdict, now, dry):
     return out
 
 
-def file_standing_card():
-    """#953: a starved worker and no worker-ok card Queued: file one due
-    standing job (wiki/plans/standing-work.md; at most one per run, the
-    tool keeps the cadence). Only ever a worker-ok card (decision 0087)."""
-    out = run(env("ROUTE_STANDING_CMD", os.path.join(HERE, "file-standing-card")), "--apply")
-    print(f"standing work: {out.strip()}")
-    journal(f"standing work: {out.strip()}")
+def file_standing_card(cards=(), n=1):
+    """#953: starved workers: file due standing work (wiki/plans/
+    standing-work.md; the tool files one card per call and keeps the
+    cadence). #998: up to N calls, one per starved worker, standing
+    first then backlog (the tool's own order); stop at the first call
+    that files nothing (nothing due or a failure: no point asking again).
+    #994: no queued_ok test (blocked cards and parents made it never
+    run); a job whose last card is still open is skipped. One journal
+    line per call: "standing: filed #N" or "standing: skip (REASON)".
+    Only ever a worker-ok card (decision 0087).
+    #997: returns (filed_any, last_msg): filed_any is True when ANY call
+    filed, so the alarm sees "filed" even if the last call said
+    "nothing due"."""
+    opn = ",".join(str(x["number"]) for x in cards if x.get("state") == "OPEN")
+    filed_any, msg = False, ""
+    for _ in range(max(1, n)):
+        out = run(env("ROUTE_STANDING_CMD", os.path.join(HERE, "file-standing-card")),
+                  "--apply", extra_env={"STANDING_OPEN": opn}).strip()
+        m = re.match(r"filed \S+: .*?#(\d+)", out)
+        msg = f"standing: filed #{m.group(1)}" if m else (
+            f"standing: filed ({out[:80]})" if out.startswith("filed") else f"standing: skip ({out[:80]})")
+        print(msg)
+        journal(msg)
+        if not out.startswith("filed"):
+            break
+        filed_any = True
+    return filed_any, msg
+
+
+def refill_alarm(star, filed, why, now, dry):
+    """#997 (#976 phase 3): a worker starved ALARM_MIN (30) minutes while
+    the filer filed nothing (or failed) -> ONE manager alert "Queue
+    refill failed: WHY". Marker STATE/refill-alarm keeps it to one while
+    the starvation lasts; it goes when nobody is starved that long or the
+    filer files again. Called only after a full assign (stop-all, high
+    limits and a failed board fetch never get here). While P0 is on the
+    step never runs, so an old marker survives until P0 ends (fine: it
+    still means "alerted for this starvation")."""
+    mp = os.path.join(env("STATE_DIR", STATE), "refill-alarm")
+    gap = 60 * int(env("ALARM_MIN", "30"))
+    old = [x for x in star if now - x["since"] >= gap]
+    if filed or not old:
+        if os.path.exists(mp) and not dry:
+            os.remove(mp)
+        return
+    if os.path.exists(mp):
+        return
+    w = old[0]["worker"]
+    mins = (now - old[0]["since"]) // 60
+    print(f"{w}: starved {mins} min, nothing filed ({why}) -> alert")
+    if dry:
+        return
+    run(env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary")), "add-local", "alert",
+        f"Queue refill failed: {why}"[:120],
+        f"Worker {w} has had no card for {mins} min and the standing/backlog filer "
+        f"filed nothing: {why}. The filer is broken or out of work: fix the "
+        f"cause (standing list, backlog, planner); hand-file worker-ok cards "
+        f"only as a stopgap (#976 phase 3). One alert per starvation; it clears when a card is filed.")
+    with open(mp, "w") as f:
+        f.write(f"{w} {now}\n")
 
 
 def journal(msg):
@@ -816,6 +875,8 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS splits(id INTEGER PRIMARY KEY AUTOINCREMENT,"
               " key TEXT, card INTEGER, worker TEXT, started INTEGER, pid INTEGER,"
               " st INTEGER, k INTEGER, state TEXT)")
+    if "kind" not in [r[1] for r in c.execute("PRAGMA table_info(fixes)")]:
+        c.execute("ALTER TABLE fixes ADD COLUMN kind TEXT")  # #1068: fix|rebase
     cols = {r[1] for r in c.execute("PRAGMA table_info(routes)")}
     for col in ("st", "miss"):  # step 3 columns
         if col not in cols:
@@ -963,6 +1024,17 @@ def host_busy():
     if load > float(env("ROUTE_MAX_LOAD", str(4 * (os.cpu_count() or 1)))):
         return f"local busy: load high ({load:.1f})"
     return None
+
+
+def local_mem_mb():
+    """#993: this server's total RAM in MB (MemTotal, proc_meminfo(5)),
+    or None if unreadable."""
+    try:
+        with open(env("ROUTE_MEMINFO", "/proc/meminfo")) as f:
+            m = re.search(r"^MemTotal:\s+(\d+) kB", f.read(), re.M)
+        return int(m.group(1)) // 1024 if m else None
+    except (OSError, ValueError):
+        return None
 
 
 def limits_high(now):
@@ -1284,6 +1356,9 @@ class Router:
         self.overlaps = {}  # #877: card -> blocking Now card (0: none)
         self.now_cards = []  # #877: numbers of cards in Now
         self.hints = {}  # #408: card -> sensitive word ("" none), per run
+        self.browser = {}  # #993: card -> needs the browser check, per run
+        self.small = set()  # #993: (worker, card) held as host too small, logged once
+        self.mem = {}  # #993: remote HOST -> total RAM MB from its status
         self.c, _ = db()
         ro = roster(warn=True)
         if ro:
@@ -1414,6 +1489,9 @@ class Router:
                         j = json.loads(line)
                         out[j["user"]] = {x["card"]: x for x in j["routes"]}
                         save_remote_status(j.get("status"))  # #717
+                        mb = (j.get("host") or {}).get("mem_mb")  # #993
+                        if type(mb) is int and mb > 0:
+                            self.mem[host] = mb
                         if j.get("host"):  # #827: label VPS2, VPS3.. by roster order
                             hs = [x for x in dict.fromkeys(self.host.values()) if x != "local"]
                             if host in hs:
@@ -1662,6 +1740,10 @@ class Router:
                 self.c.execute("UPDATE routes SET miss=0 WHERE card=?", (card,))
             gone = x is None or x.get("state") != "OPEN" or not for_workers(x)
             if gone or moved:
+                if x is not None and x.get("state") == "OPEN" and not for_workers(x):
+                    # #1046: the manager took a routed card: loud, not silent
+                    print(f"ERROR #{card} {worker}: route held a card the manager took"
+                          " (label manager); dropping it, re-queue by hand")
                 print(f"#{card} {worker}: card closed, moved or unlabelled -> stop, free")
                 try:
                     self.stop(worker, card, pid, st)
@@ -1925,6 +2007,9 @@ class Router:
         # Red CI does not matter (#706): the manager's ask still counts.
         if (n >= MAX_FIXES and p.get("changes") and (p.get("ask_at") or 0) > last):
             extra = True
+        # #1065: the extra runs are bounded too. PR 674 got about 12
+        # runs because each new review started one more (RCA 0029).
+        extra = bool(extra) and n < MAX_FIXES + MAX_EXTRA
         # #547, #667: a merge conflict past the cap, on any card, is a
         # rebase: it does not use up MAX_FIXES; MAX_REBASES bounds it.
         # A new manager ask (extra) on a conflicting PR counts too (#667).
@@ -1973,8 +2058,11 @@ class Router:
             print("  would start a fix run")
             return
         # counted before the start: a start that fails still burns a round
-        self.c.execute("INSERT OR REPLACE INTO fixes(pr, card, n, noted, last, head)"
-                       " VALUES(?,?,?,0,?,?)", (url, card, n if rebase else n + 1, now, head))
+        # #1068: kind says what a hand-back must release (not n: it can be 3-5)
+        self.c.execute("INSERT OR REPLACE INTO fixes(pr, card, n, noted, last, head, kind)"
+                       " VALUES(?,?,?,0,?,?,?)",
+                       (url, card, n if rebase else n + 1, now, head,
+                        "rebase" if rebase else "fix"))
         if rebase:
             self.c.execute("INSERT OR REPLACE INTO rebases(pr, n) VALUES(?,?)", (url, rb + 1))
         try:
@@ -2030,9 +2118,12 @@ class Router:
         fix run is given back (n-1, or one rebase), a card run is no
         failure: the card goes back to Queued."""
         if pr:  # fix run: back to its review row; hand the run back
-            n, = self.c.execute("SELECT n FROM fixes WHERE pr=?", (pr,)).fetchone() or (0,)
+            n, kind = self.c.execute("SELECT n, kind FROM fixes WHERE pr=?",
+                                     (pr,)).fetchone() or (0, None)
             rb = (self.c.execute("SELECT n FROM rebases WHERE pr=?", (pr,)).fetchone() or [0])[0]
-            if n == MAX_FIXES and rb:  # it was a rebase run (n did not grow)
+            if kind is None:  # row from before #1068: guess as before
+                kind = "rebase" if n >= MAX_FIXES and rb else "fix"
+            if kind == "rebase" and rb:  # #1068: n did not grow
                 self.c.execute("UPDATE rebases SET n=n-1 WHERE pr=?", (pr,))
             else:
                 self.c.execute("UPDATE fixes SET n=max(n-1,0) WHERE pr=?", (pr,))
@@ -2054,13 +2145,22 @@ class Router:
         """#547: fix runs used up: one secretary item for the manager
         (the caller runs this once, when it sets noted=1)."""
         n = url.rstrip("/").rsplit("/", 1)[-1]
+        used = (self.c.execute("SELECT n FROM fixes WHERE pr=?", (url,)).fetchone() or [0])[0]
         sec = env("ROUTE_SECRETARY_CMD", os.path.join(HERE, "secretary"))
+        if used >= MAX_FIXES + MAX_EXTRA:  # #1065: the hard bound
+            title = f"#{card} PR {n}: fix cap hit, take over or split"
+            body = (f"PR {n} (card #{card}) had {used} fix runs and the router will not"
+                    " start another, even for a new changes review. Take it over (do the"
+                    " change by hand, with a browser if it is layout) or split the card.")
+        else:
+            title = f"#{card} PR {n}: fix cap hit, needs a hand"
+            body = (f"The router used all {MAX_FIXES} fix runs on PR {n} (card #{card}) and"
+                    " will not start another by itself (a conflict gets up to"
+                    f" {MAX_REBASES} rebase runs first). Review it, fix it, or post a new"
+                    f" changes review (that starts one more run, up to {MAX_EXTRA}"
+                    " extra; after that: take over or split the card, #1065).")
         try:
-            run(sec, "add-local", "alert", f"#{card} PR {n}: fix cap hit, needs a hand",
-                f"The router used all {MAX_FIXES} fix runs on PR {n} (card #{card}) and"
-                " will not start another by itself (a conflict gets up to"
-                f" {MAX_REBASES} rebase runs first). Review it, fix it, or post a new"
-                " changes review (that starts one more run).")
+            run(sec, "add-local", "alert", title, body)
         except (RuntimeError, subprocess.SubprocessError, OSError) as e:
             print(f"#{card}: cap secretary item not queued ({e})")
 
@@ -2564,7 +2664,44 @@ class Router:
     def may(self, w, x, p0):
         """#382: may worker w start card x (during P0 only P0 cards; #555:
         no release)? #408: a hinted card only goes to a worker with an exam pass."""
-        return (not p0 or p0_card(x, p0)) and self.fits(w, x) and not self.file_overlap(x)
+        return ((not p0 or p0_card(x, p0)) and self.fits(w, x) and not self.file_overlap(x)
+                and not self.too_small(w, x))
+
+    def host_mb(self, w):
+        """#993: total RAM in MB of w's host, or None if unknown (a remote
+        worker-launch older than #993 sends no mem_mb)."""
+        h = self.where(w)
+        if not h:
+            return local_mem_mb()
+        self.rstatus(h)  # cached: room() asked it already
+        return self.mem.get(h)
+
+    def too_small(self, w, x):
+        """#993 (#975): True when card x needs the comms-app browser check
+        and w's host has less than CHECK_MIN_MB + 400 MB RAM, or unknown
+        RAM: the check would always skip there. The card text lookup
+        runs only for such a host, once per card and run; a failed
+        lookup counts as "needs the browser" (fail closed, like fits())."""
+        need = int(env("CHECK_MIN_MB", "800")) + 400
+        mb = self.host_mb(w)
+        if mb is not None and mb >= need:
+            return False
+        n = x["number"]
+        if n not in self.browser:
+            if worker_card.needs_browser({"title": x.get("title")}):
+                self.browser[n] = True
+            else:
+                try:
+                    r = subprocess.run(shlex.split(env("ROUTE_BROWSER_CMD", os.path.join(HERE, "route-start") + " --browser"))
+                                       + [str(n)], capture_output=True, text=True, timeout=90)
+                    self.browser[n] = r.returncode != 0 or r.stdout.strip() == "browser"
+                except (OSError, subprocess.SubprocessError):
+                    self.browser[n] = True
+        if self.browser[n] and (w, n) not in self.small:
+            self.small.add((w, n))
+            print(f"#{n} held for {w}: host too small for the browser check"
+                  f" ({mb if mb is not None else 'unknown'} MB < {need})")
+        return self.browser[n]
 
     def plan_files(self, n):
         """#877: repo paths in card n's Plan comment, once per run. A failed
@@ -2649,7 +2786,7 @@ class Router:
         if par:
             bits.append("%s parent of open sub-cards" % " ".join("#%d" % n for n in par[:8]))
         if held:
-            bits.append("%s held back (P0 or exam gate)" % " ".join("#%d" % n for n in held[:8]))
+            bits.append("%s held back (P0, exam gate, overlap or host RAM)" % " ".join("#%d" % n for n in held[:8]))
         return " (Queued: " + "; ".join(bits) + ")" if bits else ""
 
     def why(self, w, cards, pool, taken, p0, parents):
@@ -2657,7 +2794,8 @@ class Router:
         3 card numbers]]}. Causes (wiki/reports/no-cards-causes.md): A none
         queued, B manager label, C blocked, D parent of open sub-cards,
         E hint and no exam, F file overlap, G P0 on and not a P0 card,
-        H taken or freed. Logging only: built from the lists assign()
+        H taken or freed, J needs the browser check and the host is too
+        small (#993). Logging only: built from the lists assign()
         has; fits() and file_overlap() answers are cached (no new calls)."""
         out = {}
 
@@ -2688,6 +2826,8 @@ class Router:
                 add("E", x["number"])
             elif self.file_overlap(x):
                 add("F", x["number"])
+            elif self.too_small(w, x):
+                add("J", x["number"])
         return out
 
     def assign(self, cards, now, p0=None):
@@ -2973,8 +3113,15 @@ def main(a):
     if assigned:  # verdicts are fresh only after a full assign
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []
-        if star and not dry and not queued_ok_cards(cards):  # #953
-            step("standing", file_standing_card)
+        if star and not dry and not p0:  # #953, #994: no queued_ok test
+            n_err = len(errors)
+            ok_f, res = step("standing", file_standing_card, cards if ok else [], len(star))
+            filed_any, msg = res if ok_f else (False, "")
+            f_why = msg[len("standing: "):] if ok_f else errors[n_err:][0]
+            step("refill_alarm", refill_alarm, star, filed_any,
+                 f_why, int(time.time()), dry)
+        elif not star:
+            step("refill_alarm", refill_alarm, star, False, "", int(time.time()), dry)
     rc = 1 if errors else 0
     qok = queued_ok_cards(cards) if ok else []
     for e in errors:

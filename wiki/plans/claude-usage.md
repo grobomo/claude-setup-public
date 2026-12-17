@@ -41,3 +41,8 @@ conversation it summarizes", so compacting often is not free.
 3. Haiku subagents for bulk reading (logs, docs): their reads still
    count, but on a cheaper model, and only the summary enters my
    context. Try on web/doc reads first.
+
+## Phases
+Step 1 is built (2026-12-08). Left, in order:
+1. Step 2, idle = asleep: when every card waits on the user, end the session; a no-AI timer checks GitHub and starts a fresh Claude (with a handoff file) only when the user writes. Compare usage on wiki/usage.md. Test: fake "all cards waiting" ends the session once; a user comment starts one.
+2. Step 3, lower effort for routine work: check in the docs how an unattended start can set the effort per session (effortLevel in settings is ignored for this model), then set it for routine cards. Test: the start command carries the setting; a note in wiki/usage.md compares before and after.

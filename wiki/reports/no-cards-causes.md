@@ -39,6 +39,8 @@ F file overlap     "held: overlap"
 G P0 standby       state p0-standby
 H taken/freed      nothing
 I only adopted PR  nothing
+J browser card,    "held for W: host
+  host RAM small     too small" (#993)
 ```
 
 Observations (from code, not from data):
@@ -112,6 +114,7 @@ open_parents, may, fits, file_overlap, beat),
 Fixes 1 and 2 are built. The router writes `why` into each
 no-cards / p0-standby worker row (causes A-H; I, the adopted
 PR, shows as H because the card is freed), and `idle_why`
-names D. Read it with `tools/report-no-cards-causes [--hours N]`
+names D. #993 adds cause J: a card that needs the browser
+check, held off a host with too little RAM. Read it with `tools/report-no-cards-causes [--hours N]`
 (causes overlap: one beat can have several). Re-run this
 report one day after the router restarts.

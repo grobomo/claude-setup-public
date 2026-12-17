@@ -75,6 +75,27 @@ def log(text):
         pass
 
 
+def write_mark(path, text):
+    """Atomic state-mark write (#1049): tmp file, flush, os.replace. A failed
+    write (full disk) keeps the old mark and removes the tmp; open(path, "w")
+    would truncate first and leave an empty mark. True if written."""
+    tmp = path + ".tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+        os.replace(tmp, path)
+        return True
+    except OSError as e:
+        log(f"mark write failed ({os.path.basename(path)}): {e}")
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+
+
 def board_cmd():
     """tools/board, or env BOARD_CMD (tests; empty = off). None = off."""
     cmd = os.environ.get("BOARD_CMD")
@@ -249,9 +270,8 @@ def mark_idle(last):
     """Idle flag for wake-idle-claude.sh (removed when a turn starts)."""
     try:
         st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
-        os.makedirs(st, exist_ok=True)
-        with open(os.path.join(st, "claude-idle"), "w", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + last.strip()[:300] + "\n")
+        write_mark(os.path.join(st, "claude-idle"),
+                   time.strftime("%Y-%m-%d %H:%M:%S ") + last.strip()[:300] + "\n")
     except OSError as e:
         log(f"idle flag failed: {e}")
 
@@ -312,9 +332,7 @@ def idle_restart_reason(data, sid):
             return ""  # asked once already: never loop
     except OSError:
         pass
-    os.makedirs(st, exist_ok=True)
-    with open(mark, "w", encoding="utf-8") as f:
-        f.write(sid + "\n")
+    write_mark(mark, sid + "\n")
     return (f"BIG CONTEXT BEFORE IDLE: {n // 1000}k tokens. Every wake-up would re-read it. "
             "Write the handoff (~/.local/state/claude-setup/handoff.md: done, check "
             "first, next), then run modules/claude/continuous-work/restart-claude-work.sh. "
@@ -358,9 +376,7 @@ def firm_restart_reason(data, sid):
     wait = float(os.environ.get("FIRM_RESTART_REPEAT_MIN", "30")) * 60
     if count >= 2 or (count == 1 and now - last < wait):
         return ""
-    os.makedirs(st, exist_ok=True)
-    with open(mark, "w", encoding="utf-8") as f:
-        f.write(f"{sid} {count + 1} {now:.0f}\n")
+    write_mark(mark, f"{sid} {count + 1} {now:.0f}\n")
     what = f"{n // 1000}k tokens, {comp} compaction(s)"
     log(f"{sid} firm restart ask {count + 1}/2 ({what})")
     return FIRM_ASK.format(" (2nd ask)" if count else "", what,
@@ -415,9 +431,7 @@ def new_flags():
         if r.get("kind") != "done":
             rows.append(r)
     if last:
-        os.makedirs(st, exist_ok=True)
-        with open(mark, "w", encoding="utf-8") as f:
-            f.write(f"{last[0]:.0f}\n{last[1]}\n")
+        write_mark(mark, f"{last[0]:.0f}\n{last[1]}\n")
     return rows
 
 
@@ -451,9 +465,7 @@ def reviews_waiting(sid):
             return []
     except OSError:
         pass
-    os.makedirs(st, exist_ok=True)
-    with open(mark, "w", encoding="utf-8") as f:
-        f.write(key + "\n")
+    write_mark(mark, key + "\n")
     return rv
 
 
@@ -620,9 +632,7 @@ def doing_reason(data, sid):
             return ""
     except OSError:
         pass
-    os.makedirs(st, exist_ok=True)
-    with open(mark, "w", encoding="utf-8") as f:
-        f.write(key + "\n")
+    write_mark(mark, key + "\n")
     did = (["committed"] if "commit" in hits else []) + (
         ["moved cards"] if hits - {"commit"} else [])
     return DOING_REASON.format(f"is {int(age // 60)} min old" if task else "is empty",
@@ -649,7 +659,6 @@ def repeat_count(sid, kind, cards):
     error -> 1 (fail open: the reason is just not prefixed)."""
     try:
         st = os.environ.get("STATE_DIR", os.path.expanduser("~/.local/state/claude-setup"))
-        os.makedirs(st, exist_ok=True)
         path = os.path.join(st, "stop-repeat-" + re.sub(r"[^A-Za-z0-9_-]", "_", sid) + ".json")
         h = hashlib.sha256(cards.encode("utf-8")).hexdigest()[:16]
         now = time.time()
@@ -662,8 +671,7 @@ def repeat_count(sid, kind, cards):
         except (OSError, ValueError, AttributeError, TypeError):
             pass
         times.append(now)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump({"kind": kind, "hash": h, "times": times}, f)
+        write_mark(path, json.dumps({"kind": kind, "hash": h, "times": times}))
         return len(times)
     except Exception:
         return 1
