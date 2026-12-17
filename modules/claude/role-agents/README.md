@@ -2,7 +2,39 @@
 
 Role agents with memory (#978). Plan: wiki/plans/role-agents.md (PR 739, not on main yet)
 
-Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with memory (#984, #986); phase 4, the trigger (#989); phase 5, board filing (#988, below).
+Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with memory (#984, #986); phase 4, the trigger (#989); phase 5, board filing (#988, below); phase 6, the install script (#991, First-time setup below).
+
+## First-time setup
+
+User level, no root. Run from this checkout.
+
+```
+sh install-role-agents.sh --dry-run
+sh install-role-agents.sh
+```
+
+1. `--dry-run` prints what it would do and changes nothing.
+2. The install copies the 4 units (watch-ci-failures and role-agent-ci, each .service + .timer) to `~/.config/systemd/user/`, rewriting the script path to this checkout, runs `systemctl --user daemon-reload`, then `enable --now` on both timers.
+3. Run twice: the second run changes no file and does not reload.
+4. It refuses while `STATE_DIR/STOP-ALL` exists.
+
+Check:
+
+```
+systemctl --user list-timers \
+  'watch-ci-*' 'role-agent-*'
+journalctl --user -u watch-ci-failures
+```
+
+Roll back (works even with STOP-ALL; also dry-runnable):
+
+```
+sh install-role-agents.sh --uninstall
+```
+
+It disables both timers, deletes the 4 unit files, reloads. State under `STATE_DIR/roles` is kept.
+
+Test: `sh tests/test_install_role_agents.sh` (fake `systemctl` on `SYSTEMCTL`; install/uninstall order, dry run, idempotence, STOP-ALL).
 
 ## Runner
 
@@ -62,7 +94,7 @@ Rules:
 
 Env: `CI_REPO` (OWNER/NAME; default the checkout's repo via gh, like `tools/report-ci-health`), `STATE_DIR` (default `~/.local/state/claude-setup`), `GH` (tests).
 
-The `.service` and `.timer` here are NOT installed or enabled yet; phase 6 of #978 adds the install script. To look by hand: `CI_REPO=OWNER/NAME python3 -I watch-ci-failures.py` (writes the state files).
+The `.service` and `.timer` here are installed by `install-role-agents.sh` (see First-time setup). To look by hand: `CI_REPO=OWNER/NAME python3 -I watch-ci-failures.py` (writes the state files).
 
 Test: `bash tests/test_watch_ci_failures.sh` (fake `GH`, offline).
 
@@ -86,7 +118,7 @@ Only when the runner (and the filer, if present) exits 0 are the entries marked 
 
 Env (tests): `ROLE_RUNNER`, `ROLE_FILER`, `PACE_CMD` (empty = no pace check), `TRIGGER_NOW`, `STATE_DIR`.
 
-The `role-agent-ci.service` and `.timer` are NOT installed or enabled yet (phase 6).
+The `role-agent-ci` units are installed by `install-role-agents.sh`.
 
 The role itself is `roles/ci.md` (decisions 4 and 5 of the plan).
 
