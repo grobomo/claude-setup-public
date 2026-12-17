@@ -132,3 +132,23 @@ fails when a plan whose Status starts "planned" or "building" has
 no "## Phases" numbered list, so new plans stay visible to the
 planner. Add the rule to wiki/plans/README.md. Run it after the
 plans-to-phases batches merge; until then list misses as a warning.
+
+## qa-note-auto
+- title: QA watch: tools/write-qa-notes posts the 24 h notes itself
+- source: wiki/plans/qa-watch.md
+Plan: Every day about 26 Verify cards come due a 24 h status note
+(board qa-due), and the manager writes nearly the same note by
+hand (2026-12-17: 27 cards, about 6 min of gh calls). Build
+tools/write-qa-notes (python, tests first) that, for each due card:
+1. collects evidence: comments since the last note by anyone but
+   the bot ("[L4 ...]" prefix = bot); newer cards whose body says
+   "(from #N)" or "part of #N"; the card's module service active
+   (when the card names one, else the comms-app service);
+2. all clean: posts the standard note via board qa-note N -F FILE,
+   saying exactly what was checked and the CST time;
+3. anything found (a user reply, a follow-up card, a service down):
+   posts NO note, adds one secretary alert listing those cards.
+Run it from the secretary timer once an hour (one gh list call for
+the follow-up search, not one per card). Tests: clean card ->
+note; user reply -> alert, no note; follow-up card -> alert; bot
+comments ignored; qa-note failure -> no mark. Add a lesson.
