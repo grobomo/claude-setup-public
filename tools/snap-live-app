@@ -22,7 +22,8 @@ missing, or when MemAvailable is below SNAP_MIN_MB (RAM admission,
 #636, #868; no last-run stamp, so the next tick retries). SNAP_LOCAL=1
 uses a browser on this host instead (tests).
 Env hooks: PODMAN, SNAP_IMAGE, PW_VENV, SNAP_MEM (500m), SNAP_TIMEOUT (300 s),
-SNAP_MIN_MB (800), SNAP_MEMINFO (/proc/meminfo).
+SNAP_MIN_MB (800), SNAP_MEMINFO (/proc/meminfo),
+SNAP_LOAD_SECS (20: how long to wait for the first board row, #919).
 
 Env: SNAP_URL (default http://BIND:PORT/ from comms-app.env, else the
 BIND/PORT defaults of serve-comms-app.py),
@@ -55,7 +56,11 @@ JS_HELPERS = """
 const vis = e => !!e.offsetParent && !e.hidden;
 const rows = sel => [...document.querySelectorAll(sel)].filter(vis);
 """
+# The board rows (#919): what the page is waiting for before it is checked.
+ROWS = "#list li, #pins li, #nowl li"
 CHECKS = {
+    "board-loaded": """() => rows('#list li, #pins li, #nowl li').length
+        ? [] : ['no board rows on the page']""",
     "block-has-card": """() => {
         const p = [];
         for (const c of rows('.cb[data-w][data-on]')) {
@@ -301,6 +306,25 @@ def default_url():
     return "http://%s:%s/" % (host, port)
 
 
+def load_secs():
+    """How long to wait for the board (SNAP_LOAD_SECS, default 20)."""
+    try:
+        v = float(os.environ.get("SNAP_LOAD_SECS") or 20)
+    except ValueError:
+        return 20.0
+    return v if v > 0 else 20.0
+
+
+def wait_for_board(page, secs):
+    """Wait until a board row shows (/api/list can take 7 s on the live
+    server, #919). True when one did, False after secs."""
+    try:
+        page.wait_for_selector(ROWS, state="visible", timeout=secs * 1000)
+        return True
+    except Exception:  # playwright TimeoutError, or a page that died
+        return False
+
+
 def snap_local(url, png):
     """Open url read-only at 390x844 with a browser HERE, save png,
     return the failed checks. Runs inside the browser image (--inside)
@@ -322,8 +346,12 @@ def snap_local(url, png):
         page.route("**/*", lambda r: r.continue_() if r.request.method == "GET"
                    else r.abort())
         page.goto(url)
-        page.wait_for_timeout(2500)  # status blocks and rows load by fetch
+        secs = load_secs()
+        loaded = wait_for_board(page, secs)
+        page.wait_for_timeout(500)  # status blocks load by their own fetch
         bad = run_checks(page)
+        if not loaded:  # still save the PNG below
+            bad["board-loaded"] = ["no rows after %g s" % secs]
         if errs:
             bad["page-errors"] = errs
         page.screenshot(path=png)
@@ -411,6 +439,8 @@ def snap(url, png):
     cf = os.environ.get("SNAP_COOKIE_FILE")
     if cf:
         cmd += ["-v", cf + ":/cookie:ro,Z", "-e", "SNAP_COOKIE_FILE=/cookie"]
+    if os.environ.get("SNAP_LOAD_SECS"):
+        cmd += ["-e", "SNAP_LOAD_SECS=" + os.environ["SNAP_LOAD_SECS"]]
     cmd += [img, "sh", "-c", IN_IMAGE, "sh", container_url(url), "/out/" + name]
     old = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
