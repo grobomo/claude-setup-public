@@ -75,3 +75,11 @@ Safety: VPS2 runs in a throwaway folder; deny `git push`, `gh`,
    `pack-essence-runs-for-local-user.sh` (13 tests) packs the runs,
    one gsu step runs them as the second user.
 5. Report on #68; lessons; decide what else the essence needs.
+
+## Phases
+
+Steps 4 and 5 are left out: step 4 needs the second Claude user (one gsu step) and step 5 needs its scores. Step 5 skeleton: #1029.
+
+1. compare-claude-runs and its tests (built: #68)
+2. Task files, per-task checks, ME baseline (built: #68)
+3. Essence bundle script and test (built: #68)

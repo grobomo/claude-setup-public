@@ -122,3 +122,18 @@ the server, then 6 months in cold storage off the server
 
 Steps 1-7 run as root, so they go to "Pending approval"
 as gsu plans. Steps 5 and 6 change the audit trail.
+
+## Phases
+
+Steps 1-10 are built; the planner has nothing left here. Step 11 (cold storage) is left out: it waits on the backup server.
+
+1. Measure the disk (built: #719)
+2. Rotate sudo.log (built: #719)
+3. Rotate secure (built: #719)
+4. Run logrotate hourly (built: #719)
+5. Stop the triple copy of sudo lines (built: #719)
+6. sudo-io retention (built: #719)
+7. tmpfiles.d age rule for /tmp and /var/tmp (built: #719)
+8. Disk monitor (built: #719)
+9. Cleanup timer (built: #719)
+10. Journal cap (built: #719)

@@ -52,3 +52,13 @@ Revert the commit; callers fall back to the old per-repo job (kept until the new
 ## Open
 - Add trufflehog weekly verified sweep? Needs rule-6 review. Default: later.
 - Set `PII_DENYLIST` on ssh-key-login-setup? This adds a secret to a public repo's settings (secrets are not readable from forks/PRs). Default: yes.
+
+## Phases
+
+Left out: rollout to ssh-key-login-setup (needs a repo secret set by the user's token), and trufflehog (parked, needs a rule-6 review).
+
+1. Reusable workflow scan-for-leaks.yml (built: #205)
+2. tools/check-file-modes (built: #205)
+3. Daily local scan of all repos (built: #1026)
+4. scan-private-data.yml calls the reusable workflow (built: #205)
+5. Haiku review of the daily scan findings (step 5 above); posts one comment only when there are findings

@@ -27,3 +27,9 @@ Only one old name exists ("L1" = support agent), so one pass L1 -> L2 cannot ren
 
 ## Phase 2: identifiers (later, own card)
 Rename the module dir, scripts, env vars and log path to l2 names. The env var `L1=` may be set in a live unit's environment, so readers take the new name first, then the old one, for 30 days. Worth it only if the old ids confuse the user somewhere they look.
+
+## Phases
+
+Phase 2 (identifier rename) is left out: it is optional and waits on a decision whether the old names confuse the user.
+
+1. Phase 1, words and marker (built: #267)

@@ -38,3 +38,16 @@ The phone opens the todo app over `https://` on the VPN address, with no warning
 - Root key location: iSH on the phone (decision 0046, the user on #183).
 - Port 8080: kept for one week next to 8443, then it redirects to https. My call (the user put me in charge of approach): a week lets a stale bookmark still work while the user moves.
 - To verify before step 3: iSH installs openssl with `apk add openssl` (from memory; check the Alpine package index).
+
+## Phases
+
+Everything but the phone test is built. Step 8 (phone test) is left out: it needs the user.
+
+1. Install openssl (built: #183)
+2. make-intermediate-request.sh (built: #183)
+3. make-root-and-sign.sh for iSH (built: #183)
+4. install-intermediate.sh and profile (built: #183)
+5. renew-server-cert.sh and timer (built: #183)
+6. App serves HTTPS with TLS_CERT/TLS_KEY (built: #183)
+7. Tests: chain, name constraint, expiry, TLS (built: #183)
+8. README, howto, wiki index (built: #183)
