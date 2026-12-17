@@ -53,6 +53,14 @@ Urgent tier (#1178): a key at streak WATCHDOG_URGENT_RUNS (48,
 4 h at the 5 min timer) or more sends one more "item": add-local
 alert "watchdog urgent: KEY", once per key per local day (it
 counts in tools/secretary urgent()). Close it with secretary done.
+Alarm agent inbox (#1179, plan alarm-agent Design 1-3, 9): an
+allowlisted key (AGENT_KINDS: STUCK PR, CRASHED, HUNG, LONG,
+START FAILS) at streak WATCHDOG_AGENT_RUNS (6) appends one line
+{key, first, msg} to STATE_DIR/alarm-inbox.jsonl. Keys drop
+"for N min", "running N min", "after N fix runs" (the message
+keeps them). A key in STATE_DIR/alarm-handoffs.json ({key: card},
+the agent's open handoffs) gets no item or comment ("held" event);
+the urgent tier still fires.
 Caps (watchdog-state.json): comment/alert once per key per 6 h;
 3 comments per day (local date) overall. A failed send is logged
 "escalate_failed" and not counted. SECRETARY_CMD (default
@@ -231,6 +239,23 @@ def manager_checks(now):
     return p
 
 
+# #1179 (alarm-agent plan Design 3): counts that change while an alarm
+# lasts; stripped from the key (the message keeps them) so one key
+COUNTS = re.compile(r"\s*\b(?:for \d+ min|running \d+ min|after \d+ fix runs)\b")
+# Design 2: keys the alarm agent may take; the rest stays with L4.
+# Source of truth; wiki/howto/alarm-runbook.md mirrors it.
+AGENT_KINDS = ("STUCK PR", "CRASHED", "HUNG", "LONG", "START FAILS")
+AGENT_RE = re.compile(r"^worker:\S+ (?:" + "|".join(AGENT_KINDS) + r"):")
+
+
+def norm(key):
+    return COUNTS.sub("", key).strip()
+
+
+def agent_key(k):
+    return bool(AGENT_RE.match(k))
+
+
 def worker_checks():
     cmd = env("WORKER_ALARM_CMD", "")
     argv = cmd.split() if cmd else [os.path.join(HERE, "..", "..", "..", "tools", "worker-alarm"), "show"]
@@ -248,7 +273,7 @@ def worker_checks():
             # #1064: nor the "; free: claude3, claude4" list of NO CARDS
             # #1067: nor the hours of "OLD PR: #N PR M open 5 h (limit 4)"
             key = re.sub(r" open \d+ h \(", " open (", ln)
-            key = "worker:" + re.sub(r"(; free: .*?)?\s*\(\d+ min\)$", "", key)[:120]
+            key = "worker:" + norm(re.sub(r"(; free: .*?)?\s*\(\d+ min\)$", "", key))[:120]
             p[key] = ln
     return p
 
@@ -469,8 +494,36 @@ def send(args):
     return r.returncode, (r.stderr or r.stdout).strip()[-200:]
 
 
+def handoffs():
+    """#1179 (Design 9): {key: card} of open alarm-agent handoffs, from
+    STATE_DIR/alarm-handoffs.json (written by the alarm agent, card B).
+    Only allowlisted keys count, so a bad file cannot mute L4 keys."""
+    h = load(os.path.join(state_dir(), "alarm-handoffs.json"))
+    return {k: v for k, v in h.items() if isinstance(k, str) and agent_key(k)}
+
+
+def to_inbox(now, problems, streaks):
+    """#1179 (Design 1): one inbox line per allowlisted key, at streak
+    WATCHDOG_AGENT_RUNS exactly (streaks grow by 1, so once per run of it)."""
+    try:
+        at = int(env("WATCHDOG_AGENT_RUNS", "6"))
+    except ValueError:
+        at = 6
+    for k in sorted(problems):
+        if streaks[k]["n"] != at or not agent_key(k):
+            continue
+        line = json.dumps({"key": k, "first": streaks[k]["first"], "msg": problems[k]})
+        try:
+            with open(os.path.join(state_dir(), "alarm-inbox.jsonl"), "a") as f:
+                f.write(line + "\n")
+            event(now, event="inbox", key=k)
+        except OSError as e:
+            event(now, event="inbox_failed", key=k, why=type(e).__name__)
+
+
 def escalate(now, problems, streaks, caps):
     """Run the ladder; return the new caps {"sent": {key: t}, "day": {...}}."""
+    held = handoffs()
     on = env("WATCHDOG_ESCALATE", "") == "1"
     sent = {k: t for k, t in caps.get("sent", {}).items()
             if isinstance(t, int) and 0 <= now - t < KEY_GAP}  # future t = clock jump: drop
@@ -481,6 +534,9 @@ def escalate(now, problems, streaks, caps):
         n = streaks[k]["n"]
         a = action(k, n, problems)
         if a is None:
+            continue
+        if a in ("item", "comment") and k in held:
+            event(now, event="held", key=k, action=a, card=held[k])
             continue
         card = card_of(k) if a == "comment" else None
         if a != "item" and k in sent:
@@ -569,6 +625,7 @@ def run(now):
     for k in old:
         if k not in problems:
             event(now, event="fixed", key=k)
+    to_inbox(now, problems, streaks)
     caps = escalate(now, problems, streaks, st0.get("caps", {}) if isinstance(st0.get("caps"), dict) else {})
     save(sp, {"streaks": streaks, "remote_alarm": alarms, "caps": caps})
     save(os.path.join(sd, "watchdog.json"),

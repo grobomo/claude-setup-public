@@ -340,6 +340,35 @@ unset WATCHDOG_ESCALATE
 esetup; alarm "echo '$NC'"; presets "$K" 47; run
 chk "OFF: urgent only logged" '[ ! -s "$T/sec.log" ] && grep -q "\"action\": \"urgent\"" "$STATE_DIR/watchdog.log"'
 
+# alarm agent inbox, allowlist, key normalizing, hold (#1179)
+ib() { if [ -f "$STATE_DIR/alarm-inbox.jsonl" ]; then wc -l <"$STATE_DIR/alarm-inbox.jsonl"; else echo 0; fi; }
+SK="worker:claude3 STUCK PR: #12 PR 34 still needs a fix"
+esetup; alarm "echo 'claude3 STUCK PR: #12 PR 34 still needs a fix after 2 fix runs'"; presets "$SK" 4; run
+chk "streak 5 -> no inbox line" '[ "$(ib)" = 0 ]'
+alarm "echo 'claude3 STUCK PR: #12 PR 34 still needs a fix after 3 fix runs'"; run
+chk "streak 6 (count changed) -> one inbox line" '[ "$(ib)" = 1 ]'
+chk "  line has key, first, msg" 'python3 -c "import json,sys; d=json.loads(open(sys.argv[1]).readline()); sys.exit(not (d[\"key\"]==sys.argv[2] and d[\"first\"]==1 and \"after 3 fix runs\" in d[\"msg\"]))" "$STATE_DIR/alarm-inbox.jsonl" "$SK"'
+for _ in $(seq 7 47); do run; done
+chk "streak 7-47 -> no more lines" '[ "$(ib)" = 1 ]'
+esetup; alarm "printf '%s\n' 'claude2 LONG: #5 running 80 min' 'claude2 HUNG: #5 no new step for 20 min'"; run
+chk "LONG key drops running N min" 'grep -q "\"worker:claude2 LONG: #5\"" "$STATE_DIR/watchdog.log"'
+chk "HUNG key drops for N min" 'grep -q "\"worker:claude2 HUNG: #5 no new step\"" "$STATE_DIR/watchdog.log"'
+alarm "printf '%s\n' 'claude2 LONG: #5 running 95 min' 'claude2 HUNG: #5 no new step for 35 min'"; run
+chk "changed counts keep one streak" '[ "$(grep -c "\"streak\": 2" "$STATE_DIR/watchdog.log")" = 2 ]'
+NCK="worker:claude2 NO CARDS: none"
+esetup; alarm "echo '$NC'"; presets "$NCK" 5; run
+chk "L4-only key at streak 6 -> no inbox line" '[ "$(ib)" = 0 ]'
+export WATCHDOG_ESCALATE=1
+esetup; alarm "echo 'claude3 STUCK PR: #12 PR 34 still needs a fix after 3 fix runs'"; presets "$SK" 4
+printf '{"%s": 99}' "$SK" >"$STATE_DIR/alarm-handoffs.json"; run
+chk "open handoff -> comment held" '[ ! -s "$T/sec.log" ] && grep -q "\"event\": \"held\"" "$STATE_DIR/watchdog.log"'
+rm "$STATE_DIR/alarm-handoffs.json"; run
+chk "no handoff -> comment sent" '[ "$(says)" = 1 ]'
+esetup; alarm "echo '$NC'"; presets "$NCK" 4
+printf '{"%s": 99}' "$NCK" >"$STATE_DIR/alarm-handoffs.json"; run
+chk "handoff file cannot hold an L4-only key" '[ "$(says)" = 1 ]'
+unset WATCHDOG_ESCALATE
+
 # overlap
 reset
 exec 8>"$STATE_DIR/watchdog.lock"; flock -n 8
