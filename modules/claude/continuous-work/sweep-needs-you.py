@@ -18,6 +18,15 @@ Dedupe: a flag is written only if it holds a card not flagged in the
 last 24 h. The wait clock starts when the sweep first sees a card
 (the board keeps no "since" time); a card that leaves restarts it.
 
+Auto-queue (#1111): a "Waiting on user" card with no open ask (the
+app's ask_kind over ALL its comments and its body) on 2 runs at least
+AUTO_MIN_S apart goes back to Queued via `tools/board answered N`, so
+the app never shows "Needs decision" with nothing to decide. Two runs
+cover an ask the secretary outbox posts late. A card whose open prompt
+is an ok|problem test prompt (ask_kind skips those, #551) goes to
+Verify instead (`tools/board move N Verify`), so the test is kept.
+Other columns (Pending approval) are never moved.
+
 Usage: sweep-needs-you.py [--dry-run]  (dry run: print, write nothing)
 Env: STATE_DIR, ROUTE_FLAGS (flag file, as tools/route-cards-to-
 workers), COMMS_REPO and GH (as the app). Exit 0, or 1 when GitHub
@@ -36,6 +45,9 @@ MAX_CARDS = 3
 MAX_WAIT_H = 24
 DAY = 86400
 ASK_MAX = 100  # chars of each ask in the flag
+AUTO_MIN_S = 900  # 15 min between the two "no ask" sightings (#1111)
+WAITING = "Waiting on user"
+BOARD = os.path.join(HERE, "..", "..", "..", "tools", "board")
 GSU = re.compile(r"\bgsu\b", re.I)
 
 
@@ -61,11 +73,25 @@ def ask_text(app, bodies):
     return (line[:ASK_MAX] + f" [{opts[:40]}]").strip()
 
 
+def open_issues(app):
+    """Every open issue (and PR), 100 a page, at most 20 pages. Page 1
+    alone missed old cards (#1111 review: 500+ open, page 1 ended at
+    #1013). Same loop as the app's issue_comments."""
+    out, page = [], 1
+    while True:
+        got = app.gh(f"repos/{app.REPO}/issues?state=open"
+                     f"&per_page=100&page={page}") or []
+        out += got
+        if len(got) < 100 or page >= 20:
+            return out
+        page += 1
+
+
 def needs_you(app):
     """[{n, title, grp, ask}] of open cards in Needs approval or Needs
     decision, by the app's own rule (as issue_list builds "grp")."""
     recent = app.newest_comments()
-    issues = app.gh(f"repos/{app.REPO}/issues?state=open&per_page=100")
+    issues = open_issues(app)
     asks = app.open_asks(recent, issues)
     st = app.board(full=True)
     out = []
@@ -81,6 +107,52 @@ def needs_you(app):
         out.append({"n": n, "title": i.get("title", ""), "grp": grp,
                     "ask": text or f"{i.get('title', '')[:60]} (column {s}, no ask marker)"})
     return out
+
+
+def waiting_no_ask(app, issues, st):
+    """{N: "Queued" or "Verify"} for open cards in "Waiting on user"
+    with no open ask: Verify when an ok|problem test prompt is open.
+    Reads every comment (app.issue_comments), not the 100-comment
+    window: there an old answered ask would look open, or a closed
+    one unseen. The body counts as Claude's oldest message on a
+    by-claude card, as in open_asks."""
+    out = {}
+    for i in issues:
+        n = i["number"]
+        if "pull_request" in i or app.norm_status(st.get(n, "")) != WAITING:
+            continue
+        bs = [c.get("body") or "" for c in reversed(app.issue_comments(n))]
+        b = i.get("body") or ""
+        if app.BY_CLAUDE in [lb.get("name") for lb in i.get("labels", [])]:
+            b = b if app.is_claude(b) else "[claude] " + b
+        if app.ask_kind(bs + [b]):
+            continue
+        p = app.ask_rules.rule_question(bs + [b], False)
+        test = p is not None and app.ask_rules.is_test_prompt(p.buttons)
+        out[n] = "Verify" if test else "Queued"
+    return out
+
+
+def auto_queue(stale, state, now):
+    """(numbers to move, new state). state["noask"]: {"N": first time
+    seen with no ask}. Move on a later run >= AUTO_MIN_S after the
+    first sighting; a card that gets an ask or leaves is forgotten.
+    Pure: the tests call it directly."""
+    old = state.get("noask", {})
+    seen = {str(n): old.get(str(n), now) for n in stale}
+    move = [n for n in stale if now - seen[str(n)] >= AUTO_MIN_S]
+    for n in move:
+        del seen[str(n)]
+    return move, {**state, "noask": seen}
+
+
+def board_move(n, dest):
+    """Queued: `tools/board answered N`. Verify: `board move N Verify`
+    (no say: the open test prompt is the message)."""
+    import subprocess
+    cmd = ["answered", str(n)] if dest == "Queued" else ["move", str(n), dest]
+    r = subprocess.run([BOARD] + cmd, capture_output=True, text=True)
+    return r.returncode == 0
 
 
 def sweep(cards, state, now, approval="Needs approval"):
@@ -145,22 +217,36 @@ def save_flag(row):
     write_atomic(p, "\n".join((rows + [json.dumps(row)])[-200:]) + "\n")
 
 
-def main(argv, app=None, now=None):
+def main(argv, app=None, now=None, move=board_move):
     dry = "--dry-run" in argv
     now = time.time() if now is None else now
     app = app or load_app()
-    try:
-        cards = needs_you(app)
-    except (RuntimeError, OSError, ValueError) as e:
-        print(f"sweep-needs-you: cannot read the board: {e}", file=sys.stderr)
-        return 1
     sp = os.path.join(state_dir(), "needs-you-sweep.json")
     try:
         with open(sp, encoding="utf-8") as f:
             state = json.load(f)
     except (OSError, ValueError):
         state = {}
+    try:
+        issues = open_issues(app)
+        stale = waiting_no_ask(app, issues, app.board(full=True))
+        moves, state = auto_queue(list(stale), state, now)
+        for n in stale:
+            if dry and n not in moves:
+                print(f"sweep-needs-you: #{n} Waiting, no open ask"
+                      f" (-> {stale[n]} on the next run >= 15 min later)"
+                      " [dry run]")
+            elif n in moves and (dry or move(n, stale[n])):
+                why = "open test prompt" if stale[n] == "Verify" else "no open ask"
+                print(f"sweep-needs-you: #{n} Waiting -> {stale[n]} ({why})"
+                      + (" [dry run]" if dry else ""))
+        cards = needs_you(app)
+    except (RuntimeError, OSError, ValueError) as e:
+        print(f"sweep-needs-you: cannot read the board: {e}", file=sys.stderr)
+        return 1
+    noask = state.get("noask", {})
     row, state = sweep(cards, state, now, app.NEEDS_APPROVAL)
+    state["noask"] = noask
     print(f"sweep-needs-you: {len(cards)} card(s), "
           + ("flag: " + row["text"] if row else "no flag"))
     if dry:
