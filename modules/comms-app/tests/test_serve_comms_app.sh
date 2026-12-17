@@ -1912,6 +1912,7 @@ check "HG1 Back and priority apart, 48 px, 8 px gap (#724, tests/test_header_but
 out=$(python3 -I "$(dirname "$0")/test_sched_triggers.py" 2>&1)
 check "ST1 Scheduled tasks section above the list, newest first, capped, empty text (#832, tests/test_sched_triggers.py)" '[ "${out##*failed }" = 0 ]'
 
+check "UW1 #1008 sub-page back link and Usage stats link are 44 px tall (375 px UX walk)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.stats>a:first-of-type,#ustats{display:inline-block;min-height:44px;"* ]]'
 out=$(python3 -I "$(dirname "$0")/test_css_lint.py" 2>&1)
 check "CL1 CSS lint: no missing \";\" or colon (#731, tests/test_css_lint.py)" '[ "${out##*failed }" = 0 ]'
 
