@@ -611,7 +611,8 @@ check "59 link_paths filter (deploy-main uses it)" '[ "$out" = "see [wiki/lesson
 before=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["issues"]))' "$STATE")
 n1=$($B ensure "Deep GitHub  review" 2>&1); rc=$?
 check "E1 ensure new: prints only the new number" '[ $rc -eq 0 ] && [ "$n1" = $((before + 1)) ] && [ "$(title "$n1")" = "Deep GitHub review" ] && [ "$(raw "$n1")" = Queued ]'
-check "E2 ensure new: by-claude, tagged, body says why" 'calls | grep "^issue create" | tail -1 | grep -q -- "--label by-claude --body \[L4\] Task line with no issue (#417)."'
+check "E2 ensure new: by-claude, tagged, body says why" 'calls | grep "^issue create" | tail -1 | grep -q -- "--label by-claude --label manager --body \[L4\] Task line with no issue (#417)."'
+check "E2b ensure new as manager: --label manager (#901)" 'calls | grep "^issue create" | tail -1 | grep -q -- "--label by-claude --label manager --body"'
 n2=$($B ensure "Deep GitHub review" 2>&1)
 nissues() { python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["issues"]))' "$STATE"; }
 check "E3 ensure again: same card, no new issue" '[ "$n2" = "$n1" ] && [ "$(nissues)" = "$n1" ]'
@@ -620,6 +621,11 @@ n3=$($B ensure "Deep GitHub review" 2>&1)
 check "E4 closed card: ensure opens a new one" '[ "$n3" = $((n1 + 1)) ]'
 out=$($B ensure "" 2>&1); rc=$?
 check "E5 ensure empty title: usage, exit 2" '[ $rc -eq 2 ]'
+# #901: a worker's ensure makes no manager label; a reuse relabels nothing
+nw=$(CLAUDE_AGENT=claude3 $B ensure "Worker line 901" 2>&1)
+check "E2c ensure new as claude3: no manager label (#901)" 'calls | grep "^issue create" | tail -1 | grep -q -- "--label by-claude --body" && ! calls | grep "^issue create" | tail -1 | grep -q manager'
+nc=$(calls | wc -l); $B ensure "Worker line 901" >/dev/null 2>&1
+check "E2d ensure reuse: no create, no edit (#901)" '! calls | tail -n +$((nc+1)) | grep -qE "^issue (create|edit)"'
 # #598: ensure never reuses a card in Verify/Parked/Waiting on user
 nv=$($B ensure "Verify twin line" 2>&1)
 $B move "$nv" Verify >/dev/null 2>&1 || $B verify "$nv" --no-test t >/dev/null 2>&1
