@@ -3092,31 +3092,64 @@ def open_issues():
         page += 1
 
 
+LIST_STALE = 300  # #920: a copy this old is still shown while a refresh runs
+LIST_LOCK = threading.Lock()
+LIST_BUSY = []    # #920: non-empty while one refresh runs (one at a time)
+
+
+def _fetch_lists():
+    """Read both GitHub lists in parallel; store them in LIST_CACHE."""
+    out = {}
+    def get(k, f, *a):
+        try:
+            out[k] = f(*a)
+        except RuntimeError as e:
+            out[k] = e
+    ts = [threading.Thread(target=get, args=("asks", newest_comments)),
+          threading.Thread(target=get, args=("issues", open_issues))]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    for v in out.values():
+        if isinstance(v, RuntimeError):
+            raise v
+    out["asks"] = open_asks(out["asks"], out["issues"])  # #398: needs the bodies
+    c = {"t": time.time(), **out}
+    LIST_CACHE.clear()
+    LIST_CACHE.update(c)
+    return c
+
+
+def _refresh_in_background():
+    """#920: one background refresh at a time; an error keeps the old copy."""
+    with LIST_LOCK:
+        if LIST_BUSY:
+            return
+        LIST_BUSY.append(1)
+    def run():
+        try:
+            _fetch_lists()
+        except Exception as e:  # noqa: BLE001 - keep serving the old copy
+            print(f"list refresh failed: {e}", file=sys.stderr)
+        finally:
+            LIST_BUSY.clear()
+    threading.Thread(target=run, daemon=True).start()
+
+
 def github_lists(fresh=False):
     """(open_asks(), open issues): two GitHub reads (newest comments,
     open issues), run in parallel and kept LIST_TTL s, so reopening the
-    list does not wait ~2 s each time."""
+    list does not wait ~2 s each time. #920: a copy older than LIST_TTL
+    but younger than LIST_STALE is returned at once and refreshed in
+    the background (the 6 page read took ~7 s on the phone). fresh=1
+    and an empty or very old cache still wait."""
     c = LIST_CACHE.copy()
-    if fresh or not c or time.time() - c["t"] > LIST_TTL:
-        out = {}
-        def get(k, f, *a):
-            try:
-                out[k] = f(*a)
-            except RuntimeError as e:
-                out[k] = e
-        ts = [threading.Thread(target=get, args=("asks", newest_comments)),
-              threading.Thread(target=get, args=("issues", open_issues))]
-        for t in ts:
-            t.start()
-        for t in ts:
-            t.join()
-        for v in out.values():
-            if isinstance(v, RuntimeError):
-                raise v
-        out["asks"] = open_asks(out["asks"], out["issues"])  # #398: needs the bodies
-        c = {"t": time.time(), **out}
-        LIST_CACHE.clear()
-        LIST_CACHE.update(c)
+    age = time.time() - c["t"] if c else None
+    if not fresh and c and age > LIST_TTL and age <= LIST_STALE:
+        _refresh_in_background()
+    elif fresh or not c or age > LIST_TTL:
+        c = _fetch_lists()
     return c["asks"], c["issues"]
 
 
