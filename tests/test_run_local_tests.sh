@@ -192,4 +192,12 @@ PATH=$T/lim:$PATH RUN_LOCAL_TESTS_SHELLCHECK_MEM_MB=0 LOCAL_TESTS_CONF=$T/conf r
 check "T43 MEM_MB=0: no cap, the allocation works" '[ $rc = 0 ] && grep -q "^ok   shellcheck 1 file" "$T/o"'
 sc a/bad.sh a/ok2.sh
 check "T44 finding stays FAIL, other file still checked" '[ $rc = 1 ] && grep -q "^FAIL shellcheck: a/bad.sh:2" "$T/o" && [ "$(wc -l < "$SC_LOG")" = 2 ]'
+# T45-T47 (#1097): a suite that leaves a temp item in its TMPDIR FAILs
+printf 'l/\tmktemp -d\nm/\tmkdir "$(mktemp -d)/x"; rm -rf "$TMPDIR"/*\nn/\ttest -n "$TMPDIR"\n' > "$T/confl"
+LOCAL_TESTS_CONF=$T/confl RUN_LOCAL_TESTS_SHELLCHECK=0 r l/f
+check "T45 leaked mktemp dir: FAIL naming it, exit 1" '[ $rc = 1 ] && grep -q "^FAIL mktemp -d" "$T/o" && grep -q "FAIL leaked 1 temp item(s): tmp\." "$T/o"'
+LOCAL_TESTS_CONF=$T/confl RUN_LOCAL_TESTS_SHELLCHECK=0 r m/f
+check "T46 suite that cleans up: ok" '[ $rc = 0 ] && grep -q "^ok   mkdir" "$T/o"'
+LOCAL_TESTS_CONF=$T/confl RUN_LOCAL_TESTS_SHELLCHECK=0 RUN_LOCAL_TESTS_LEAK_CHECK=0 r l/f
+check "T47 LEAK_CHECK=0 turns the check off" '[ $rc = 0 ]'
 echo "passed $pass, failed $fail"; [ "$fail" = 0 ]
