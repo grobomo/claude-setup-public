@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""finish-deploy-requests: after a good apply-pending-approvals run,
+move each request's card out of Pending approval and retire the
+applied requests (#1166).
+
+  finish-deploy-requests RUN_ID [--dry-run]
+  finish-deploy-requests --latest [--dry-run]
+      --latest: the newest finished run not handled yet (state file).
+
+Green run (conclusion success, no failed job): each request card that is
+OPEN and in Pending approval gets a How-to-test comment (ok|problem
+buttons) and moves to Verify; a card in any other column is untouched.
+Then a PR removes the applied entries (apply=true, and in the file the
+run used) from wiki/queue/deploy-requests.json, like approval-queue
+retire_steps. A run with a failed job: no move, no retire; each request
+card in Pending approval gets a note with the run link.
+A request without "card" is skipped with a warning (and kept).
+Exit: 0 ok, 1 cannot read run/file/board, 2 a step failed, 4 usage.
+Env: GH, BOARD, SECRETARY, DEPLOY_REPO (OWNER/NAME of the fleet
+repo, default: gh repo view), STATE_DIR, REF (default origin/main).
+"""
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from atomic_write import write_atomic  # noqa: E402
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.environ.get("REPO_DIR") or os.path.dirname(HERE)
+FILE = "wiki/queue/deploy-requests.json"
+WORKFLOW = "apply-pending-approvals.yml"
+GOOD = ("success", "skipped")
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+GH, BOARD = env("GH", "gh"), env("BOARD", os.path.join(HERE, "board"))
+SECRETARY = env("SECRETARY", os.path.join(HERE, "secretary"))
+REF = env("REF", "origin/main")
+
+
+def call(cmd, *args, cwd=None):
+    try:
+        r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                           capture_output=True, text=True, timeout=300, cwd=cwd)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+    return r.returncode, r.stdout
+
+
+def git_show(ref):
+    rc, out = call("git", "show", f"{ref}:{FILE}", cwd=ROOT)
+    try:
+        return json.loads(out) if rc == 0 else None
+    except ValueError:
+        return None
+
+
+def repo():
+    r = env("DEPLOY_REPO", "")
+    if not r:
+        rc, out = call(GH, "repo", "view", "--json", "nameWithOwner",
+                       "-q", ".nameWithOwner", cwd=ROOT)
+        r = out.strip() if rc == 0 else ""
+    return r
+
+
+def api(path):
+    rc, out = call(GH, "api", path)
+    try:
+        return json.loads(out) if rc == 0 else None
+    except ValueError:
+        return None
+
+
+def latest_run(rp):
+    d = api(f"repos/{rp}/actions/workflows/{WORKFLOW}/runs?status=completed&per_page=1")
+    runs = (d or {}).get("workflow_runs") or []
+    return str(runs[0]["id"]) if runs else None
+
+
+def cards_of(reqs, label):
+    """Card numbers of requests with apply=true; warn on no card."""
+    out = []
+    for r in reqs:
+        if not r.get("apply"):
+            continue
+        c = r.get("card")
+        if isinstance(c, int):
+            out.append(c)
+        else:
+            print(f"warning: {label}: request without card skipped: "
+                  f"{json.dumps(r)[:80]}", file=sys.stderr)
+    return out
+
+
+def pending(cards):
+    rc, out = call(BOARD, "cards-json")
+    try:
+        by = {c["number"]: c for c in json.loads(out)} if rc == 0 else None
+    except (ValueError, TypeError, KeyError):
+        by = None
+    if by is None:
+        return None
+    return [n for n in cards if n in by and by[n].get("state") == "OPEN"
+            and by[n].get("status") == "Pending approval"]
+
+
+def say(n, text):
+    rc, _ = call(SECRETARY, "say", f"#{n}", text)
+    return rc
+
+
+def howto(n, url):
+    return ("How to test: the fleet deploy for this card ran green "
+            f"({url}).\n\n1. Open the card's feature on the fleet "
+            "workers and check it works as the card says.\n\n"
+            "Tap ok if it works, problem if not. "
+            "<!-- ask: ok|problem -->")
+
+
+def retire(cards, run, dry):
+    """PR that removes the applied entries; never fatal."""
+    cur = git_show(REF)
+    if cur is None:
+        print("retire: cannot read the file on " + REF, file=sys.stderr)
+        return 1
+    keep = [r for r in cur if not (r.get("apply") and r.get("card") in cards)]
+    gone = sorted({r["card"] for r in cur if r not in keep})
+    if not gone:
+        print("retire: nothing left to retire")
+        return 0
+    title = ("Retire applied deploy requests: "
+             + " ".join(f"#{n}" for n in gone))
+    print(f"{title} (PR{' would be opened' if dry else ''})")
+    if dry:
+        return 0
+    br = f"retire-deploy-requests-{run}"
+    rc, out = call("git", "ls-remote", "--heads", "origin", br, cwd=ROOT)
+    if rc == 0 and out.strip():
+        print("retire: branch exists, PR already open")
+        return 0
+    tmp = tempfile.mkdtemp(prefix="retire-deploy-")
+    wt = os.path.join(tmp, "wt")
+    try:
+        body = ("Protected path: needs the manager's OK\n\n"
+                f"Fleet run {run} was green; these requests are applied "
+                "and need not run again (#1166).\n\n"
+                + "\n".join(f"- #{n}" for n in gone))
+        for a in (["worktree", "add", "-q", "--detach", wt, REF],):
+            if call("git", *a, cwd=ROOT)[0]:
+                return 2
+        write_atomic(os.path.join(wt, FILE), json.dumps(keep, indent=2) + "\n")
+        for a in (["add", FILE], ["commit", "-q", "-m", title],
+                  ["push", "-q", "origin", f"HEAD:refs/heads/{br}"]):
+            if call("git", "-C", wt, *a)[0]:
+                print(f"retire: git {a[0]} failed", file=sys.stderr)
+                return 2
+        if call(GH, "pr", "create", "--head", br, "--title",
+                f"{title} (part of #{gone[0]})", "--body", body, cwd=ROOT)[0]:
+            print("retire: gh pr create failed", file=sys.stderr)
+            return 2
+        return 0
+    finally:
+        call("git", "worktree", "remove", "--force", wt, cwd=ROOT)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main(argv):
+    a = list(argv)
+    dry = "--dry-run" in a
+    a = [x for x in a if x != "--dry-run"]
+    rp = repo()
+    if a == ["--latest"]:
+        run = latest_run(rp) if rp else None
+        sf = os.path.join(env("STATE_DIR", os.path.expanduser(
+            "~/.local/state/claude-setup")), "finish-deploy-requests.last")
+        if not run:
+            print("no finished run found", file=sys.stderr)
+            return 1
+        if os.path.exists(sf) and open(sf).read().strip() == run:
+            print(f"run {run} already handled")
+            return 0
+    elif len(a) == 1 and a[0].isdigit():
+        run, sf = a[0], None
+    else:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 4
+    info = api(f"repos/{rp}/actions/runs/{run}")
+    jobs = api(f"repos/{rp}/actions/runs/{run}/jobs?per_page=100")
+    if not info or jobs is None:
+        print("cannot read the run", file=sys.stderr)
+        return 1
+    if info.get("status") != "completed":
+        print(f"run {run} not finished")
+        return 0
+    url = info.get("html_url", f"run {run}")
+    bad = [j.get("name") for j in jobs.get("jobs", [])
+           if j.get("conclusion") not in GOOD]
+    good = info.get("conclusion") == "success" and not bad
+    used = git_show(info.get("head_sha") or REF)
+    if used is None:
+        print("cannot read the requests the run used", file=sys.stderr)
+        return 1
+    cards = sorted(set(cards_of(used, f"run {run}")))
+    todo = pending(cards)
+    if todo is None:
+        print("cannot read the board", file=sys.stderr)
+        return 1
+    rc = 0
+    for n in cards:
+        if n not in todo:
+            print(f"#{n}: not in Pending approval, untouched")
+        elif not good:
+            print(f"#{n}: run not green, note{' (dry)' if dry else ''}")
+            if not dry:
+                call(SECRETARY, "say", "--no-ask", f"#{n}",
+                     f"Fleet run failed ({', '.join(map(str, bad)) or info.get('conclusion')}): "
+                     f"{url}. Still in Pending approval.")
+        else:
+            print(f"#{n}: move to Verify{' (dry)' if dry else ''}")
+            if not dry:
+                if say(n, howto(n, url)):
+                    print(f"#{n}: comment not posted", file=sys.stderr)
+                if call(BOARD, "move", n, "Verify")[0]:
+                    print(f"#{n}: move failed", file=sys.stderr)
+                    rc = 2
+    if good:
+        rc = retire(cards, run, dry) or rc
+    if sf and not dry and rc == 0:
+        os.makedirs(os.path.dirname(sf), exist_ok=True)
+        write_atomic(sf, run + "\n")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
