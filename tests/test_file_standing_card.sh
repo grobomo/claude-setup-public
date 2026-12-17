@@ -1,5 +1,6 @@
 #!/bin/bash
 # Offline tests for tools/file-standing-card (#953). The board is a
+# shellcheck disable=SC2034,SC2016  # RC, LOG are used in eval strings
 # fake that logs its arguments. S=path overrides the script.
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=${S:-"$D/tools/file-standing-card"}
