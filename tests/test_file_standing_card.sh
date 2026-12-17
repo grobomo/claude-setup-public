@@ -74,12 +74,13 @@ printf '# empty\n' >"$T/empty.md"
 export BACKLOG_LIST=$T/backlog.md
 : >"$T/log"; rm -f "$T/st.json"
 STANDING_LIST=$T/empty.md r
-chk "B1 dry run: top unfiled entry (j2; j1 has a filed line), nothing changed" '[[ $OUT == "would file j2: Job 2" ]] && [ ! -s "$T/log" ] && ! grep -q "filed: #900" "$T/backlog.md"'
+chk "B1 dry run: top unfiled entry (j2; j1 has a filed line), nothing changed" '[[ $OUT == "would file j2: Job 2" ]] && [ ! -s "$T/log" ] && [ ! -e "$T/st.json" ]'
+cp "$T/backlog.md" "$T/backlog.orig"
 STANDING_LIST=$T/empty.md r --apply
 chk "B2 apply files j2 as P4 worker-ok Queued card" '[ "$(grep -c ^board "$T/log")" = 1 ] && [[ $LOG == *"[add] [Queued] [Job 2] [Plan: do two] [--label] [worker-ok] [--label] [P4]"* ]]'
-chk "B3 j2 marked filed under its own entry, j3 untouched, j1 kept" 'awk "/^## j2/{a=1} /^## j3/{a=0} a&&/^- filed: #900/{f=1} END{exit !f}" "$T/backlog.md" && [ "$(grep -c "^- filed:" "$T/backlog.md")" = 2 ] && grep -q "^- filed: #50" "$T/backlog.md"'
+chk "B3 backlog.md byte-identical; state has backlog:j2 only" 'cmp -s "$T/backlog.md" "$T/backlog.orig" && grep -q "\"backlog:j2\"" "$T/st.json" && ! grep -q "backlog:j3" "$T/st.json"'
 STANDING_LIST=$T/empty.md r --apply
-chk "B4 next run files j3, not j2 again" '[[ $OUT == "filed j3"* ]] && [[ $LOG == *"[Job 3]"* ]]'
+chk "B4 next run files j3, not j2 again; j1 (hand-written filed line) never" '[[ $OUT == "filed j3"* ]] && [[ $LOG == *"[Job 3]"* ]] && [[ $LOG != *"[Job 1]"* ]] && cmp -s "$T/backlog.md" "$T/backlog.orig"'
 STANDING_LIST=$T/empty.md r --apply
 chk "B5 all filed: nothing due, no card" '[[ $OUT == "nothing due" ]] && [ "$(grep -c ^board "$T/log")" = 2 ]'
 rm -f "$T/st.json"; : >"$T/log"
@@ -88,8 +89,8 @@ chk "B7 a due standing job goes before the backlog, and is P4" '[[ $OUT == "file
 cp "$T/backlog.md" "$T/b2.md"; echo "- filed: #7" >>"$T/b2.md"
 BACKLOG_LIST=$T/none STANDING_LIST=$T/empty.md r
 chk "B8 backlog file missing: nothing due, rc 0" '[[ $OUT == "nothing due" ]] && [ $RC = 0 ]'
-touch "$T/board-fails"; printf '## j9\n- title: T9\nPlan: p9\n' >"$T/b9.md"; cp "$T/b9.md" "$T/b9.orig"
+rm -f "$T/st.json"; touch "$T/board-fails"; printf '## j9\n- title: T9\nPlan: p9\n' >"$T/b9.md"; cp "$T/b9.md" "$T/b9.orig"
 BACKLOG_LIST=$T/b9.md STANDING_LIST=$T/empty.md r --apply
-chk "B9 board failure: rc 1, backlog not marked" '[ $RC = 1 ] && cmp -s "$T/b9.md" "$T/b9.orig"'
+chk "B9 board failure: rc 1, nothing recorded" '[ $RC = 1 ] && cmp -s "$T/b9.md" "$T/b9.orig" && [ ! -e "$T/st.json" ]'
 rm "$T/board-fails"
 echo "passed $P failed $F"; [ "$F" = 0 ]
