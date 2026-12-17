@@ -23,6 +23,9 @@ Only when the runner exits 0 (and the filer, if present, too) the
 entries are marked "triaged": TIME. inbox.jsonl is rewritten
 atomically; triaged entries older than 7 days are dropped. A failure
 leaves the entries untriaged; the next run after the cooldown retries.
+For ux (#1066) an ok run also writes the "head" commit of the newest
+new entry to STATE_DIR/ux-walk-last (atomic): that walk is done, so
+file-ux-walk-card counts changes from there.
 Exit 0 always, except 2 for a bad NAME or usage.
 Env (tests): STATE_DIR, ROLE_RUNNER, ROLE_FILER (programs, default the
 scripts next to this file), PACE_CMD (default tools/usage-pace; empty =
@@ -130,6 +133,18 @@ def cooldown_for(name, entries):
     return min(table.get(e.get("source"), COOLDOWN) for e in entries)
 
 
+def record_walk(name, new):
+    """ux, run ok: the newest entry's head commit is the last walk."""
+    if name != "ux":
+        return
+    heads = [e.get("head") for _, e in new
+             if isinstance(e.get("head"), str)
+             and re.fullmatch(r"[0-9a-f]{40}", e["head"])]
+    if heads:
+        write_atomic(os.path.join(STATE_DIR, "ux-walk-last"), heads[-1] + "\n")
+        log(f"last walk is now {heads[-1][:8]}")
+
+
 def run_chain(name, text, d):
     """Runner, then filer. True when the entries may be marked; "ram"
     when the runner skipped for low RAM."""
@@ -208,6 +223,7 @@ def main(argv):
         return 0
     if ok:
         mark_triaged(inbox, ids, t)
+        record_walk(name, new)
         log(f"marked {len(ids)} triaged")
     return 0
 

@@ -88,5 +88,26 @@ chk "inbox: after the walk ran (triaged), the next weekly queues again" '[ "$(n 
 rm -f "$IN"
 run --weekly --dry-run
 chk "inbox: dry run queues nothing" '[ ! -e "$IN" ] && echo "$OUT" | grep -q "would queue"'
+# the walker run advances LAST (#1066): real trigger, fake runner
+TR=$D/modules/claude/role-agents/trigger-role-agent.py
+printf '#!/bin/bash\ncat >/dev/null; exit "${FAKE_RC:-0}"\n' >"$T/runner"; chmod +x "$T/runner"
+trig() { OUT=$(STATE_DIR=$ST ROLE_RUNNER=$T/runner ROLE_FILER=/nonexistent PACE_CMD= FAKE_RC=${1:-0} python3 -I "$TR" ux 2>&1); }
+rm -rf "$ST/roles" "$ST/ux-walk-pending"; : >"$OPENF"
+git -C "$R" rev-parse HEAD >"$ST/ux-walk-last"
+lines 300; HEADC=$(git -C "$R" rev-parse HEAD)
+run --deploy-check; : >"$ADDLOG"
+trig 3
+chk "last: RAM skip (rc 3) leaves LAST alone" '[ "$(cat $ST/ux-walk-last)" != "$HEADC" ]'
+trig 0
+chk "last: walker ok -> LAST = queued head" '[ "$(cat $ST/ux-walk-last)" = "$HEADC" ]'
+run --deploy-check
+chk "last: next deploy-check queues nothing, files no card" '[ "$(n deploy)" = 1 ] && [ "$(adds)" = 0 ] && echo "$OUT" | grep -q "< 300"'
+# card path unchanged: a card filed now is promoted when closed
+lines 300; run --weekly
+chk "last: weekly still files the card, pending set" '[ "$(adds)" = 1 ] && [ -s "$ST/ux-walk-pending" ]'
+# the walker walked a newer commit than the card; closing the card must not move LAST back
+lines 1; NEWC=$(git -C "$R" rev-parse HEAD); echo "$NEWC" >"$ST/ux-walk-last"
+run --deploy-check
+chk "last: closed card never moves LAST back" '[ "$(cat $ST/ux-walk-last)" = "$NEWC" ] && [ ! -e "$ST/ux-walk-pending" ]'
 echo "---"; echo "passed $P, failed $F"
 [ $F -eq 0 ]

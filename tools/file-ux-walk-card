@@ -23,6 +23,11 @@
 #   (the walker is separate). --deploy-check queues when the threshold is
 #   reached. Never two untriaged entries of one source. The trigger
 #   (trigger-role-agent.py ux) does the cooldown and the run.
+#   Each entry carries "head" (the commit at queue time). When the run
+#   is ok the trigger writes it to ux-walk-last (#1066), so one big
+#   change does not queue a run after every deploy. A RAM skip or a
+#   failed run leaves LAST alone. The card path is unchanged, except
+#   that a closed card never moves LAST back to an older commit.
 # Env (tests): REPO_DIR STATE_DIR THRESHOLD APP_PATH OPEN_CMD ADD_CMD
 #   OPEN_CMD prints the titles of open manager cards, one per line.
 #   ADD_CMD TITLE BODYFILE files the card (default: tools/board add).
@@ -72,15 +77,20 @@ enqueue() {
   if grep -q "\"source\": \"$1\".*\"triaged\": false" "$INBOX" 2>/dev/null; then
     echo "ux-walk: walker already queued ($1)"; return 0
   fi
-  printf '{"run_id": "%s-%s", "source": "%s", "time": "%s", "triaged": false}\n' \
-    "$1" "$(date +%s)" "$1" "$(date -u +%FT%TZ)" >>"$INBOX" || return 1
+  printf '{"run_id": "%s-%s", "source": "%s", "time": "%s", "head": "%s", "triaged": false}\n' \
+    "$1" "$(date +%s)" "$1" "$(date -u +%FT%TZ)" "$head" >>"$INBOX" || return 1
   echo "ux-walk: walker queued ($1)"
 }
 titles=$(open_titles) || { echo "ux-walk: could not list open cards" >&2; exit 1; }
 card_open=0
 printf '%s\n' "$titles" | grep -q '^UX walk due' && card_open=1
 # no open card: a pending walk card was closed -> that walk is done
-if [ $card_open = 0 ] && [ -s "$PENDING" ] && [ $dry = 0 ]; then mv "$PENDING" "$LAST"; fi
+if [ $card_open = 0 ] && [ -s "$PENDING" ] && [ $dry = 0 ]; then
+  # never move LAST back: the walker may have walked a newer commit
+  if [ -s "$LAST" ] && G merge-base --is-ancestor "$(cat "$PENDING")" "$(cat "$LAST")" 2>/dev/null; then
+    rm -f "$PENDING"
+  else mv "$PENDING" "$LAST"; fi
+fi
 if [ "$mode" = --weekly ]; then
   enqueue weekly || exit 1
   if [ $card_open = 1 ]; then echo "ux-walk: a card is already open; no 2nd card"; exit 0; fi
