@@ -36,7 +36,8 @@ Trust rules (review findings of the plan):
   read from REF only, its blob must hash to SHA256, DEST must sit under
   a "file-prefix PREFIX MODE" line of the allowlist. The plan gets a
   pin line ("$ gsu-file NAME SHA PATH": gsu re-checks the hash at the
-  grant) and the gate runs "install -o root -g root -m MODE ...";
+  grant) and the gate runs "install [-D] -o root -g root -m MODE ...";
+  -D (create the folder) only when DEST's folder is the prefix itself;
   under /etc/sudoers.d/ visudo -cf runs first. See
   wiki/howto/approval-queue.md.
 - At most MAX_CARDS (5) cards per plan, lowest number first; the rest
@@ -281,7 +282,11 @@ def file_step(n, k, s, prefixes):
     name = f"c{n}f{k}"
     pin = f"$ gsu-file {name} {want} {root}/{src}"
     f = f"$GSU_FILES/{name}"
-    cmd = f"install -o root -g root -m {mode} {f} {dest}"
+    # -D creates the folder of DEST only when that folder IS an
+    # allowlisted prefix (#1052: a new prefix like /usr/local/share/
+    # claude-guard/ does not exist yet). Deeper folders are never made.
+    d = "-D " if os.path.dirname(dest) + "/" in prefixes else ""
+    cmd = f"install {d}-o root -g root -m {mode} {f} {dest}"
     if dest.startswith("/etc/sudoers.d/"):
         cmd = f"visudo -cf {f} && {cmd}"   # a bad sudoers file locks sudo
     return pin, cmd
