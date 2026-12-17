@@ -25,7 +25,6 @@ cat > "$T/m.json" <<M
 ]}
 M
 export GUARD_MANIFEST=$T/m.json GUARD_STATE=$T/st GUARD_SAY=$T/say SAID=$T/said
-export GUARD_ANCHOR_FILE=$T/no-anchor-file  # #1053: never read the real one
 P="python3 -I $D/check-security-drift.py"
 
 out=$($P check 2>&1); rc=$?

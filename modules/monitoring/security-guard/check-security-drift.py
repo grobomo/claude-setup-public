@@ -19,9 +19,10 @@ never reverts anything (plan: wiki/plans/security-guard.md).
 Env: GUARD_MANIFEST (default: manifest.json next to this script),
 GUARD_STATE (default ~/.local/state/claude-setup/security-guard),
 GUARD_ANCHOR (anchor sha256 when --anchor is not given),
-GUARD_ANCHOR_FILE (default /var/lib/claude-guard-anchor/anchor.json, root
-written by claude-guard-approve-anchor after a TOTP approval, #1053: when
-it exists, only its anchor counts; GUARD_REQUIRE_2FA=1 = file is a must),
+GUARD_REQUIRE_2FA=1 (#1053: the root-written anchor file is a must).
+The anchor file path and owner are fixed in code (ANCHOR_FILE, ANCHOR_UID):
+no env var can move them, as the user could set one with
+`systemctl --user set-environment`. Tests set the module constants.
 GUARD_CHATS (chat log, default <receptionist state>/receptionist-chats.jsonl),
 GUARD_SAY (command to post a summary; default tools/secretary say).
 """
@@ -255,11 +256,16 @@ def cmd_baseline(url):
     return 0
 
 
-def trusted_anchor():
+ANCHOR_FILE = "/var/lib/claude-guard-anchor/anchor.json"
+ANCHOR_UID = 0  # root; written by claude-guard-approve-anchor after a TOTP approval
+
+
+def trusted_anchor(path=None, want_uid=None):
     """(anchor, problem). Phase 4 (#1053): the 2FA-approved anchor,
     written by claude-guard-approve-anchor as root. (None, None) when
     no such file exists (phase 1 mode) unless GUARD_REQUIRE_2FA=1."""
-    p = os.environ.get("GUARD_ANCHOR_FILE") or "/var/lib/claude-guard-anchor/anchor.json"
+    p = ANCHOR_FILE if path is None else path
+    want_uid = ANCHOR_UID if want_uid is None else want_uid
     try:
         st = os.lstat(p)
     except FileNotFoundError:
@@ -268,7 +274,6 @@ def trusted_anchor():
         return None, None
     except OSError as x:
         return None, "anchor file: %s" % type(x).__name__
-    want_uid = int(os.environ.get("GUARD_ANCHOR_OWNER_UID") or 0)  # test hook
     if not stat.S_ISREG(st.st_mode) or st.st_uid != want_uid or st.st_mode & 0o022:
         return None, "anchor file not a plain file owned by root, or writable"
     try:

@@ -4,3 +4,5 @@
 - The root tool reads the user-writable baseline once (no symlink, size cap) and derives both the approval text and the anchor from those same bytes. Reading twice invites a swap between approval and write (TOCTOU).
 - Test hooks that run a fake tool must refuse to run as root.
 - Keep the file out of any directory an `--undo` removes.
+
+**Lesson (review of #805):** the path and owner of the trusted file must be constants in code, not env vars. A user unit's env can be set with `systemctl --user set-environment`, so an env hook is a bypass that changes no unit file. Tests set module constants through `tests/run-guard-with-anchor.py`; check 22 proves env vars have no effect.

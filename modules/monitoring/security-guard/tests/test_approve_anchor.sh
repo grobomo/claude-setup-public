@@ -69,10 +69,11 @@ cat > "$T/m.json" <<M
 {"entries": [{"name": "f", "path": "$T/w/f.txt"}]}
 M
 echo one > "$T/w/f.txt"
-export GUARD_MANIFEST=$T/m.json GUARD_STATE=$T/st GUARD_ANCHOR_FILE=$T/af.json
-GUARD_ANCHOR_OWNER_UID=$(id -u)   # test hook: we are not root
-export GUARD_ANCHOR_OWNER_UID
-P="python3 -I $D/check-security-drift.py"
+export GUARD_MANIFEST=$T/m.json GUARD_STATE=$T/st
+# the guard has no env hook for the anchor file: use the helper
+ME=$(id -u)   # we are not root
+H2="$D/tests/run-guard-with-anchor.py"
+P="python3 -I $H2 $T/af.json $ME"
 BA=$($P baseline --approved https://example.invalid/1 | sed -n 's/^security-guard anchor: //p')
 out=$($P check --anchor "$BA" 2>&1); rc=$?
 check "11 no anchor file, phase 1 mode: clean" '[ $rc -eq 0 ]'
@@ -95,14 +96,21 @@ chmod 666 "$T/af.json"
 out=$($P check 2>&1); rc=$?
 check "17 writable anchor file: finding" '[ $rc -eq 1 ] && grep -q "^anchor-2fa" <<<"$out"'
 chmod 644 "$T/af.json"
-out=$(GUARD_ANCHOR_OWNER_UID=0 $P check 2>&1); rc=$?
+out=$(python3 -I $H2 $T/af.json 0 check 2>&1); rc=$?
 check "18 anchor file not owned by root: finding" '[ $(id -u) = 0 ] || { [ $rc -eq 1 ] && grep -q "^anchor-2fa" <<<"$out"; }'
 echo 'not json' > "$T/af.json"
 out=$($P check 2>&1); rc=$?
 check "19 garbage anchor file: finding" '[ $rc -eq 1 ] && grep -q "^anchor-2fa" <<<"$out"'
 
+# env vars cannot move the anchor file or its owner (review of #805)
+printf '{"anchor": "%s"}' "$BB" > "$T/af.json"
+REAL=/var/lib/claude-guard-anchor/anchor.json
+out=$(GUARD_ANCHOR_FILE=$T/af.json GUARD_ANCHOR_OWNER_UID=$ME GUARD_REQUIRE_2FA=1 \
+  python3 -I $D/check-security-drift.py check --anchor "$BB" 2>&1)
+check "22 env GUARD_ANCHOR_FILE/_OWNER_UID have no effect" '[ -e "$REAL" ] || grep -q "^anchor-2fa .*no approved anchor file" <<<"$out"'
+
 # --- installer ---
-export HOME=$T/home GUARD_NO_SYSTEMCTL=1
+export HOME=$T/home GUARD_NO_SYSTEMCTL=1 GUARD_ANCHOR_FILE=$T/af.json  # installer hook only
 I="sh $D/install-security-guard.sh"
 printf '{"anchor": "%s"}' "$BA" > "$T/af.json"
 out=$($I "$BB" o/r#1 2>&1); rc=$?
