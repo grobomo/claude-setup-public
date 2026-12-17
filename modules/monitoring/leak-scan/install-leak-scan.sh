@@ -40,7 +40,7 @@ mkdir -p "$L"
 if "$L/gitleaks" version 2>/dev/null | grep -qx "$V"; then
   echo " kept: gitleaks $V"
 else
-  T=$(mktemp -d)
+  T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
   F="gitleaks_${V}_linux_x64.tar.gz"
   U="https://github.com/gitleaks/gitleaks/releases/download"
   curl -fsSL --proto '=https' -o "$T/$F" "$U/v$V/$F" ||

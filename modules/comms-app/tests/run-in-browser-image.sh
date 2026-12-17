@@ -7,11 +7,12 @@
 set -u
 H=$(cd "$(dirname "$0")" && pwd)
 cd /tmp || exit 2
+P=$(mktemp -d)  # Chromium profile, removed at exit (#1016)
 ${CHROME:-/usr/lib64/chromium-browser/headless_shell} \
-  --remote-debugging-port=9222 --user-data-dir="$(mktemp -d)" \
+  --remote-debugging-port=9222 --user-data-dir="$P" \
   --no-first-run about:blank >/dev/null 2>&1 &
 c=$!
-trap 'kill $c 2>/dev/null' EXIT INT TERM
+trap 'kill $c 2>/dev/null; wait $c 2>/dev/null; rm -rf "$P"' EXIT INT TERM
 for _ in $(seq 40); do
   curl -s -o /dev/null http://127.0.0.1:9222/json/version && break
   sleep 0.5

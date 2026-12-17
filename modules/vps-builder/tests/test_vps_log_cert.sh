@@ -8,7 +8,7 @@ if [ "$(id -u)" != 0 ] || { [ ! -f /.dockerenv ] && [ ! -f /run/.containerenv ];
   echo "run as root in a container"; exit 2
 fi
 ROLES=$(cd "$(dirname "$0")/.." && pwd)/roles
-T=$(mktemp -d); cd "$T" || exit 2
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; cd "$T" || exit 2
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out" | tail -15; fail=$((fail+1)); fi; }
 mkca() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$1.key" -out "$1.crt" -days 30 -subj "/CN=$1" 2>/dev/null; }

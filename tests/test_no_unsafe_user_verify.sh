@@ -2,7 +2,8 @@
 # No script may run `systemd-analyze --user verify` against the
 # live user bus (#360, lesson 41): it replaces
 # /run/user/UID/systemd/private and `systemctl --user` stops
-# working. Safe form: XDG_RUNTIME_DIR=$(mktemp -d) on the same line.
+# working. Safe form: XDG_RUNTIME_DIR=DIR on the same line, DIR a
+# trap-cleaned mktemp -d (an inline $(mktemp -d) leaks, #1016).
 # The typed-command hook cannot see inside scripts; this can.
 # Also flags `systemd-run --user` in test files (*/tests/*.sh): a
 # test must not touch the live user bus (#363). A line is allowed if
@@ -35,7 +36,7 @@ if [ -n "$bad_run" ]; then
   exit 1
 fi
 if [ -n "$bad" ]; then
-  echo "FAIL: unguarded verify --user (use XDG_RUNTIME_DIR=\$(mktemp -d)):"
+  echo "FAIL: unguarded verify --user (use XDG_RUNTIME_DIR=\$T/xdg, T a trap-cleaned mktemp -d):"
   echo "$bad"
   exit 1
 fi

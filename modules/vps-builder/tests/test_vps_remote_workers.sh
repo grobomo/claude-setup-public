@@ -13,7 +13,7 @@ fi
 HERE=$(cd "$(dirname "$0")/.." && pwd); ROLES=$HERE/roles
 RW=$(cd "$HERE/../remote-workers" && pwd)
 SC=$(cd "$HERE/../claude/second-claude-user" && pwd)
-T=$(mktemp -d); cd "$T" || exit 2
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; cd "$T" || exit 2
 pass=0; fail=0
 # same FILE1 FILE2: identical bytes (no cmp in slim images)
 same() { [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ]; }

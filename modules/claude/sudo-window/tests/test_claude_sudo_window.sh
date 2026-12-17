@@ -28,7 +28,7 @@ check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL 
 # #411: the runner's /etc/skel holds Rust, nvm and more (actions/
 # runner-images install-rust.sh, install-nvm.sh), so useradd -m copied
 # them from a cold disk: 14-88 s per job. Test users need an empty home.
-SKEL=$(mktemp -d)
+SKEL=$(mktemp -d); trap 'rm -rf "$SKEL"' EXIT
 mkuser() { id "$1" >/dev/null 2>&1 || useradd -m -k "$SKEL" "$1"; }
 U=cswtest; mkuser $U
 lap "test user made"

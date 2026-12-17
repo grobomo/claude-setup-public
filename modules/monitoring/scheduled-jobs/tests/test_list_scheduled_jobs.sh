@@ -4,7 +4,7 @@ set -eu
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-exec python3 -I - "$D" "$T" <<'PY'
+python3 -I - "$D" "$T" <<'PY'
 import json, os, re, subprocess, sys
 d, t = sys.argv[1], sys.argv[2]
 S = os.path.join(d, "list-scheduled-jobs.py")

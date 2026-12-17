@@ -19,7 +19,7 @@ useradd -m -U -s /bin/sh rmboss; useradd -m -U -s /bin/sh rmclaude
 B=/home/rmboss; C=/home/rmclaude
 printf 'USER=rmboss\nPLANUSER=rmclaude\n' > /etc/claude-sudo-window.conf
 # fake systemctl: a unit is active when its name is in $F/active
-F=$(mktemp -d); export ACT="$F/active"; : > "$ACT"
+F=$(mktemp -d); trap 'rm -rf "$F"' EXIT; export ACT="$F/active"; : > "$ACT"
 printf '#!/bin/sh\nfor a; do u=$a; done\ngrep -qx "$u" "$ACT"\n' > "$F/systemctl"
 chmod +x "$F/systemctl"; export PATH="$F:$PATH"
 

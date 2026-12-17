@@ -20,5 +20,11 @@ run 0 'systemd-analyze --user calendar "*:00/15"'
 run 0 'grep -n "systemd-analyze --user verify" wiki/lessons.md'
 run 0 'XDG_RUNTIME_DIR="$(mktemp -d)" systemd-analyze --user verify a.timer'
 run 0 'echo ok'
+run 0 'D=$(mktemp -d); XDG_RUNTIME_DIR=$D systemd-analyze --user verify a.timer; rm -rf "$D"'
+# the block message suggests the form that removes its folder (#1016)
+j='{"tool_input":{"command":"systemd-analyze --user verify a.timer"}}'
+m=$(printf '%s' "$j" | python3 -I "$H" 2>&1)
+case $m in *'D=$(mktemp -d); XDG_RUNTIME_DIR=$D '*'rm -rf "$D"'*) echo "ok   message suggests a cleaned-up dir" ;;
+  *) echo "FAIL message suggests a leaking form: $m"; fail=1 ;; esac
 echo "---"; [ "$fail" = 0 ] && echo "all passed" || echo "FAILED"
 [ "$fail" = 0 ]
