@@ -50,6 +50,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from atomic_write import write_atomic  # noqa: E402
+from board_repo import full_ref  # noqa: E402
 DAY = 86400
 TAG = "L2 dispatch"
 PROMPT = (
@@ -105,15 +108,12 @@ def jload(path, default):
 
 
 def jsave(path, v):
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(v, f)
-    os.replace(tmp, path)
+    write_atomic(path, json.dumps(v))
 
 
 def log(**kw):
     kw["time"] = now()
-    with open(os.path.join(agent_dir(), "agent.log"), "a") as f:
+    with open(os.path.join(agent_dir(), "agent.log"), "a") as f:  # plain-write: append-only log
         f.write(json.dumps(kw) + "\n")
 
 
@@ -352,8 +352,9 @@ def is_open(n):
 
 
 def say(card, text):
-    return run(env("SECRETARY_CMD", tool("secretary")),
-               ["say", "--no-ask", "--as", TAG, f"#{card}", text])[0] == 0
+    ref = full_ref(card)  # OWNER/NAME#N: a bare #N could be the wrong repo (#768)
+    return bool(ref) and run(env("SECRETARY_CMD", tool("secretary")),
+                             ["say", "--no-ask", "--as", TAG, ref, text])[0] == 0
 
 
 def file_card(key, v, st, handoffs):
@@ -364,8 +365,7 @@ def file_card(key, v, st, handoffs):
         log(event="would_file", key=key, title=v["title"], cause=v["cause"])
         return True
     path = os.path.join(agent_dir(), "body.tmp")
-    with open(path, "w") as f:
-        f.write(BODY.format(key=key))
+    write_atomic(path, BODY.format(key=key))
     rc, out, err = run(env("BOARD_CMD", tool("board")),
                        ["add", "Queued", "Alarm: " + v["title"], "-F", path,
                         "--label", "worker-ok", "--label", "alarm", "--label", "P1"])
@@ -406,7 +406,7 @@ def main(argv):
     if argv:
         print(__doc__)
         return 0 if argv[0] in ("-h", "--help") else 2
-    lock = open(os.path.join(agent_dir(), "lock"), "w")
+    lock = open(os.path.join(agent_dir(), "lock"), "w")  # plain-write: flock file, no content
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -481,8 +481,7 @@ def main(argv):
         if not done:
             break  # gh or board failed: retry this line next run
         off = i + 1
-        with open(op, "w") as f:
-            f.write(str(off))
+        write_atomic(op, str(off))
         jsave(sp, st)
     jsave(sp, st)
     if filing():

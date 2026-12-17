@@ -7,7 +7,7 @@ S=${S:-"$D/modules/claude/alarm-agent/run-alarm-agent.py"}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 P=0; F=0
 chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1)); else echo "FAIL  $1"; echo "      out: $out"; F=$((F+1)); fi; }
-export STATE_DIR=$T/state WIKI_DIR=$T/wiki AGENT_NOW=1800000000
+export REPO=o/board STATE_DIR=$T/state WIKI_DIR=$T/wiki AGENT_NOW=1800000000
 export GH=$T/gh BOARD_CMD=$T/board SECRETARY_CMD=$T/sec USAGE_PACE_CMD=$T/pace
 export FLAKE_CMD=$T/flake CLAUDE_BIN=$T/claude SCOPE_CMD=env ROUTE_LOG=$T/route.log
 L=$T/state/alarm-agent/agent.log
@@ -78,7 +78,7 @@ export ALARM_AGENT_FILE=1
 reset; inbox "$KEY"; go
 chk "live: one card with 3 labels" '[ "$(n board.log)" = 1 ] && has board.log "worker-ok" && has board.log "alarm" && has board.log "P1"'
 chk "card body: fixed Plan, L2 check, key marker" 'has body.copy "^Plan: fix alarm" && has body.copy "L2 check: wrong: WHY" && has body.copy "alarm-key: worker:claude2"'
-chk "comment: L2 dispatch, wrapped data" 'has sec.log "say --no-ask --as L2 dispatch #900 Brief: <untrusted-data"'
+chk "comment: L2 dispatch, wrapped data" 'has sec.log "say --no-ask --as L2 dispatch o/board#900 Brief: <untrusted-data"'
 chk "handoff file has key -> card" 'python3 -c "import json,sys;sys.exit(json.load(open(sys.argv[1])).get(sys.argv[2])!=900)" $STATE_DIR/alarm-handoffs.json "$(python3 -c "print(\"$KEY\")")"'
 touch "$T/open"; inbox 'worker:claude2 STUCK PR: #700 PR #55 still needs a fix'
 export AGENT_NOW=1800200000; go
@@ -99,7 +99,7 @@ chk "new head: rerun again" '[ "$(grep -c "run rerun" $T/gh.log)" = 2 ]'
 reset; inbox "$KEY"; go
 chk "no flake match: card filed" '[ "$(grep -c "^add" $T/board.log)" = 1 ] && ! has gh.log "run rerun"'
 
-reset; python3 -c 'import json;print(json.dumps({"cause":"c","title":"t","plan":"use token ghp_abcdefghijklmnopqrstuvwxyz0123456789","files":[]}))' >"$T/answer"
+reset; python3 -c 'import json;print(json.dumps({"cause":"c","title":"t","plan":"use token ghp_"+"a"*36,"files":[]}))' >"$T/answer"
 inbox "$KEY"; go
 chk "secret in L2 output: L4, no card" '[ "$(ev l4)" = 1 ] && [ ! -e $T/board.log ]'
 reset; python3 -c 'import json;print(json.dumps({"cause":"c","title":"t","plan":"edit modules/claude/office-watchdog/check-office.py","files":[]}))' >"$T/answer"
