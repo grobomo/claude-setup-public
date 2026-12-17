@@ -1880,6 +1880,8 @@ check "IW1 idle worker says why: no cards / RAM (#812, tests/test_idle_reason.py
 
 out=$(python3 -I "$(dirname "$0")/test_drag_hint.py" 2>&1)
 check "DH1 drag hint clears, drag only from handle (#615, tests/test_drag_hint.py)" '[ "${out##*failed }" = 0 ]'
+out=$(python3 -I "$(dirname "$0")/test_new_issue_timeout.py" 2>&1)
+check "NT1 new issue form time limit (#894, tests/test_new_issue_timeout.py)" '[ "${out##*failed }" = 0 ]'
 out=$(python3 -I "$(dirname "$0")/test_list_error_reply.py" 2>&1)
 check "LE1 error reply is never the list (#796, tests/test_list_error_reply.py)" '[ "${out##*failed }" = 0 ]'
 out=$(python3 -I "$(dirname "$0")/test_sticky_ubar.py" 2>&1)
