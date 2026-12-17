@@ -13,8 +13,10 @@
 # The installers bake `command -v gh/python3` into the units, so
 # render with the PATH the health service runs with (#902), not the
 # caller's: a gh shim first on a shell PATH is not drift.
+# The installers are named in unit-installers.list beside them (#1144;
+# tools/deploy-main reads the same list).
 # Test hooks: HOME (user dir root), DRIFT_MODULES (dir of units),
-# DRIFT_INSTALLERS (dir of the two installers), DRIFT_RENDER_PATH.
+# DRIFT_INSTALLERS (dir of the installers + list), DRIFT_RENDER_PATH.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 mods=${DRIFT_MODULES:-$here/../../..}
@@ -48,7 +50,9 @@ for u in $names; do
 done
 rt=$(mktemp -d)
 trap 'rm -rf "$rt"' EXIT INT TERM
-for i in install-watch-gsu-runs.sh install-sudo-audit-github-record.sh; do
+list=
+[ -f "$inst/unit-installers.list" ] && list=$(grep -v '^#' "$inst/unit-installers.list")
+for i in $list; do
   [ -f "$inst/$i" ] || continue
   mkdir "$rt/$i"
   if ! PATH=$rpath UNIT_DIR="$rt/$i" NO_SYSTEMCTL=1 sh "$inst/$i" >/dev/null 2>&1; then

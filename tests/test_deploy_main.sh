@@ -320,6 +320,25 @@ echo x >"$W/dev/modules/hardening/x.sh"; echo x >"$W/dev/modules/vps-builder/rol
 chk "both kinds: both lines, files in the right one" '[ $(grep -c "^NOTE 1114" $W/log) = 2 ] && grep -q "gsu plan" $W/log && grep -q "next fleet deploy" $W/log && ! grep -A2 "gsu plan" $W/log | grep -q "roles/r/m.yml"'
 mk; mkdir -p "$W/dev/modules/vps-builder/roles/r"; echo x >"$W/dev/modules/vps-builder/roles/r/m.yml"; push nosubject; run
 chk "fleet role, no #N: a Needs fleet deploy card" 'grep -q "^CARD Needs fleet deploy" $W/log && ! grep -q "Needs gsu" $W/log'
+# #1144: installer-made units follow the installer
+GI=modules/claude/gsu-run
+ri() { # live tree has the real installers; unit installed, stale path
+  mk; mkdir -p "$W/dev/$GI" "$W/shim"
+  cp "$D/$GI/install-watch-gsu-runs.sh" "$D/$GI/unit-installers.list" "$W/dev/$GI/"
+  echo x >"$W/dev/$GI/watch-gsu-runs.py"; push inst; run
+  U=$W/units/claude-watch-gsu-runs.service
+  printf '[Service]\nExecStart=/usr/bin/python3 -I /old/dir/watch-gsu-runs.py\n' >"$U"
+  : >"$W/log"
+}
+ri; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; run
+chk "installer changed: unit gets the new path" 'grep -q "$W/live/$GI/watch-gsu-runs.py" $U && grep -q daemon-reload $W/log'
+ri; echo y >"$W/dev/b.txt"; push other; run
+chk "installer not in diff: unit untouched" 'grep -q /old/dir $U'
+ri; printf '#!/bin/sh\n' >"$W/shim/python3"; chmod +x "$W/shim/python3"
+echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; OUT=$(PATH=$W/shim:$PATH "$S" 2>&1)
+chk "shim dir first on PATH: not in the unit" '! grep -q "$W/shim" $U && grep -q "^Environment=PATH=%h/.local/bin" $U'
+ri; rm "$U"; echo '# rename' >>"$W/dev/$GI/install-watch-gsu-runs.sh"; push ren; run
+chk "unit not installed: not created" '[ ! -e "$U" ]'
 unset SWA_CMD WORKERS_CMD
 # #1139 step 7d: live checks get LAST NEW; a failure only warns
 printf '#!/bin/bash\necho "LCK $1 $2" >>"$W/log"; exit 1\n' >"$T/lck"; chmod +x "$T/lck"

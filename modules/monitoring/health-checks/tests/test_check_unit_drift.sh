@@ -47,7 +47,7 @@ S2=$D/../../claude/gsu-run
 # health service PATH (#902).
 B=$T/home/.local/bin
 mkdir -p "$T/inst" "$T/inst.orig" "$B" "$T/shim"
-cp "$S2/install-watch-gsu-runs.sh" "$S2/install-sudo-audit-github-record.sh" "$T/inst/"
+cp "$S2/install-watch-gsu-runs.sh" "$S2/install-sudo-audit-github-record.sh" "$S2/unit-installers.list" "$T/inst/"
 cp "$T/inst/"*.sh "$T/inst.orig/"
 printf '#!/bin/sh\n' > "$B/gh"; chmod +x "$B/gh"
 cp "$B/gh" "$T/shim/gh"

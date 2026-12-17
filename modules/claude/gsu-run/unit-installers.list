@@ -1,0 +1,5 @@
+# Installers that write user units from a heredoc (#1144).
+# One file name per line, same dir as this list.
+# Read by check-unit-drift.sh and tools/deploy-main.
+install-watch-gsu-runs.sh
+install-sudo-audit-github-record.sh
