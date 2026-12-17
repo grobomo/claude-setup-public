@@ -24,7 +24,7 @@ cat > "$T/pace" <<'SH'
 echo "${FAKE_PACE:-ok} weekly=1% elapsed=1%"
 SH
 chmod +x "$T/runner" "$T/filer" "$T/pace"
-exec python3 -I - "$S" "$T" <<'EOF2'
+python3 -I - "$S" "$T" <<'EOF2'
 import json, os, subprocess, sys
 s, t = sys.argv[1], sys.argv[2]
 fails = 0
@@ -162,6 +162,13 @@ check("filer missing: logged, last-output.json written, marked",
       "no filer yet" in out and os.path.exists(lo)
       and json.load(open(lo))["summary_chars"] == 1
       and inbox(st)[0]["triaged"])
+
+# entry without run_id must not be marked (None is not an id)
+env, st, fk = setup([new(1), {"triaged": False, "note": "no id"}])
+rc, out = run(env)
+rows = inbox(st)
+check("no run_id: stays untriaged, the one with an id is marked",
+      rc == 0 and rows[0]["triaged"] and rows[1]["triaged"] is False)
 
 # bad name
 r = subprocess.run([sys.executable, "-I", s, "../x"], capture_output=True)
