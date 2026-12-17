@@ -16,7 +16,7 @@ claude/continuous-work/secretary claude/continuous-work/ux-walk claude/continuou
 claude/continuous-work/task-line-writer claude/continuous-work/sweep-needs-you
 claude/continuous-work/queue-ask
 claude/continuous-work/archive-done-cards
-claude/continuous-work/log-memory-hogs
+claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health
 claude/daily-reflection/daily-reflection claude/daily-reflection/label-issue-types
 claude/office-watchdog/office-watchdog
 monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
