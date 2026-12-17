@@ -1,0 +1,1 @@
+Needs podman and the localhost/claude-video-frames image; it only skips on a runner
