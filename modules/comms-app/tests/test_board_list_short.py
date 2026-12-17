@@ -5,7 +5,17 @@ list, and reads every open issue (#824).
 Fake board script and fake gh. Run: python3 -I test_board_list_short.py
 Prints PASS/FAIL and "failed N".
 """
+import atexit, shutil
 import importlib.util, io, os, stat, sys, tempfile, contextlib
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 sp = importlib.util.spec_from_file_location("app", os.path.join(H, "..", "serve-comms-app.py"))
 app = importlib.util.module_from_spec(sp)
@@ -19,7 +29,7 @@ def check(name, ok):
     fails += 0 if ok else 1
 
 
-d = tempfile.mkdtemp()
+d = _tmp()
 app.STATE = d
 B = os.path.join(d, "board")
 app.BOARD = B

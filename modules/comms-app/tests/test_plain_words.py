@@ -6,9 +6,19 @@ headers carry no bare jargon; the IP column is marked so the narrow
 CSS hides it. Run: python3 -I test_plain_words.py
 Prints PASS/FAIL and "failed N".
 """
+import atexit, shutil
 import importlib.util, os, re, sys, tempfile
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
-os.environ.update(STATE_DIR=tempfile.mkdtemp())
+os.environ.update(STATE_DIR=_tmp())
 sp = importlib.util.spec_from_file_location("app", os.path.join(H, "..", "serve-comms-app.py"))
 app = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(app)

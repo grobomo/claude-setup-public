@@ -7,7 +7,17 @@ P0), "" (no chip). The page draws the chips; no node here, so the
 client part is checked as text. Run: python3 -I test_p0_chips.py
 Prints PASS/FAIL lines and "failed N"; exit 1 on any failure.
 """
+import atexit, shutil
 import importlib.util, json, os, re, sys, tempfile
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(H, "..", "serve-comms-app.py")
 sp = importlib.util.spec_from_file_location("app", SRC)
@@ -37,7 +47,7 @@ check("no P0: no chip", chip(iss(450), None, "Now", "claude2") == "")
 check("not a Now card: no chip", chip(iss(450), 450, "Queued", "") == "")
 
 # issue_list end to end with the state read from a real STATE/P0 file
-st = tempfile.mkdtemp()
+st = _tmp()
 app.STATE = st
 app.board = lambda full=False, raw=False: {450: "Now", 7: "Now", 8: "Now", 9: "Queued"}
 app.now_workers = lambda: {7: "claude2", 8: "claude3"}

@@ -11,7 +11,17 @@ are stubbed with a 1 s sleep. The real handler runs in-process on a
 free port. Run: python3 -I test_new_issue_speed.py
 Prints PASS/FAIL lines and "failed N"; exit 1 on any failure.
 """
+import atexit, shutil
 import http.server, importlib.util, json, os, sys, tempfile, threading, time, urllib.error, urllib.request
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(H, "..", "serve-comms-app.py")
 fails = 0
@@ -23,7 +33,7 @@ def check(name, ok):
     fails += 0 if ok else 1
 
 
-d = tempfile.mkdtemp()
+d = _tmp()
 log = os.path.join(d, "calls")
 fake = os.path.join(d, "gh")
 with open(fake, "w") as f:

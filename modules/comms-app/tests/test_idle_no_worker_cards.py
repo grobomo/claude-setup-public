@@ -2,7 +2,17 @@
 """test_idle_no_worker_cards.py: idle reason counts the queued cards
 workers may not take (#938). Run: python3 -I test_idle_no_worker_cards.py
 """
+import atexit, shutil
 import importlib.util, json, os, sys, tempfile, time
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 sp = importlib.util.spec_from_file_location("app", os.path.join(H, "..", "serve-comms-app.py"))
 app = importlib.util.module_from_spec(sp)
@@ -40,7 +50,7 @@ app.github_lists = boom
 check("error -> 0", app.queued_not_worker_ok() == 0)
 app.github_lists = lambda fresh=False: ({6: ("decision", 1)}, issues)
 
-app.STATE = st = tempfile.mkdtemp()
+app.STATE = st = _tmp()
 os.makedirs(os.path.join(st, "status"))
 os.environ["CLAUDE_STATUS_DIRS"] = ""
 now = time.time()
