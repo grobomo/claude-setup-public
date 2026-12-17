@@ -26,11 +26,16 @@ cat <<J
 [{"number":5,"status":"Pending approval","title":"Approve the thing","labels":[]},
  {"number":6,"status":"Done","title":"User card done","labels":[]},
  {"number":7,"status":"Done","title":"Worker card","labels":["worker-ok"]},
- {"number":8,"status":"Queued","title":"Routine","labels":[]}]
+ {"number":8,"status":"Queued","title":"Routine","labels":[]},
+ {"number":20,"status":"Done","title":"d verdict","labels":["deploy"],"updated":"2026-12-16T10:00:00Z"},
+ {"number":21,"status":"Queued","title":"d fix","labels":["deploy","worker-ok"],"updated":"2026-12-16T11:00:00Z"},
+ {"number":22,"status":"Queued","title":"d l4","labels":["deploy","manager"],"updated":"2026-12-16T11:00:00Z"},
+ {"number":23,"status":"Queued","title":"d old","labels":["deploy","worker-ok"],"updated":"2026-12-10T11:00:00Z"}]
 J
 X
 cat > "$T/gh" <<'X'
 #!/bin/sh
+[ "$1" = pr ] && { echo '[{"createdAt":"2026-12-16T09:00:00Z"},{"createdAt":"2026-12-01T09:00:00Z"}]'; exit 0; }
 echo '[{"conclusion":"failure","createdAt":"2026-12-16T12:00:00Z","url":"https://ci.example/1","displayTitle":"bad merge"}]'
 X
 cat > "$T/secretary" <<'X'
@@ -47,9 +52,10 @@ echo '{"seen":{"claude2:hung:5":{"first":1797400000}}}' > "$S/worker-alarm.json"
 NOW=1797465600
 E="STATE_DIR=$S DIGEST_NOW=$NOW DIGEST_GIT_DIR=$G DIGEST_REF=main BOARD_CMD=$T/board GH_CMD=$T/gh GUARD_SCAN=$T/scan.json PUBLIC_REPO=o/pub REPO=o/board BOARD_CONFIG=/nonexistent SECRETARY_CMD=$T/secretary SAY_OUT=$T/say"
 touch -d "2026-12-16 12:00" "$S/deploy-alarm.txt" "$S/sudo-audits/a.md"
-echo '{"last":1797400000,"board":{"5":"Queued","6":"Verify","7":"Queued"},"p0":null}' > "$S/major-digest.json"
+echo '{"last":1797400000,"board":{"5":"Queued","6":"Verify","7":"Queued","20":"Done"},"p0":null}' > "$S/major-digest.json"
 out=$(env $E "$P" --dry-run)
 want="Digest 18:00 CT (since 23:46 CT)
+deploy agent: 1 verdicts, 1 flips, 1 fix cards, 1 to L4
 
 **Needs you** (1)
 - o/board#5 Approve the thing
@@ -71,13 +77,16 @@ check "1 fixture -> exact digest text" '[ "$out" = "$want" ]'
 check "1b no line over 80 chars" '! echo "$out" | awk "length>80" | grep -q .'
 # empty window
 rm -f "$S/deploy-alarm.txt" "$S/worker-alarm.json" "$S/P0"; rm -rf "$S/sudo-audits"
-echo '{"last":1797440000,"board":{"5":"Pending approval","6":"Done","7":"Done","8":"Queued"},"p0":null}' > "$S/major-digest.json"
+echo '{"last":1797440000,"board":{"5":"Pending approval","6":"Done","7":"Done","8":"Queued","20":"Done"},"p0":null}' > "$S/major-digest.json"
 printf "#!/bin/sh\necho []\n" > "$T/gh0"; chmod +x "$T/gh0"
 E2="$E DIGEST_NOW=1797440100 GH_CMD=$T/gh0"
 out=$(env $E2 "$P" --dry-run 2>&1); echo "$out" | head -5 >/dev/null
 check "2 empty window -> Quiet line (CT)" '[[ "$out" == *"Quiet: nothing major since 10:53 CT"* ]]'
+out=$(env $E2 DIGEST_NOW=1797640100 "$P" --dry-run 2>&1)
+check "2b zero activity in 24 h -> idle line" '[[ "$out" == *"deploy agent: idle"* ]]'
 # unreadable source
 out=$(env $E BOARD_FAIL=1 "$P" --dry-run)
+check "3a unreadable board -> no deploy line, no crash" '[[ "$out" != *"deploy agent:"* ]]'
 check "3 unreadable board -> could not read line" '[[ "$out" == *"- could not read board (boom)"* ]]'
 out=$(env $E GUARD_SCAN=$T/none.json "$P" --dry-run)
 check "3b unreadable guard scan -> could not read" '[[ "$out" == *"could not read security guard scan"* ]]'

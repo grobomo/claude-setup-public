@@ -27,6 +27,7 @@ RULES = {
     "router_note":  ("routine", None),
     "card_move":    ("routine", None),
     "digest":       ("routine", None),
+    "deploy_agent": ("routine", None),  # own line under the header (#1213)
 }
 
 
