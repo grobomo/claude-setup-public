@@ -261,7 +261,8 @@ sync_units() {
 rerender_units() {
   local idir=modules/claude/gsu-run i f b rt hit=
   [ -f "$LIVE/$idir/unit-installers.list" ] || return 0
-  for i in $(grep -v '^#' "$LIVE/$idir/unit-installers.list"); do
+  while read -r i; do
+    case $i in ''|'#'*) continue ;; esac
     [ -f "$LIVE/$idir/$i" ] || continue
     for f in $1; do
       if [ "$f" = "$idir/$i" ] || grep -qF "${f##*/}" "$LIVE/$idir/$i"; then
@@ -277,7 +278,7 @@ rerender_units() {
         break
       fi
     done
-  done
+  done <"$LIVE/$idir/unit-installers.list"
   [ -z "$hit" ] || sc daemon-reload
   return 0
 }

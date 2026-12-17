@@ -50,9 +50,10 @@ for u in $names; do
 done
 rt=$(mktemp -d)
 trap 'rm -rf "$rt"' EXIT INT TERM
-list=
-[ -f "$inst/unit-installers.list" ] && list=$(grep -v '^#' "$inst/unit-installers.list")
-for i in $list; do
+list=/dev/null
+[ -f "$inst/unit-installers.list" ] && list=$inst/unit-installers.list
+while read -r i; do
+  case $i in ''|'#'*) continue ;; esac
   [ -f "$inst/$i" ] || continue
   mkdir "$rt/$i"
   if ! PATH=$rpath UNIT_DIR="$rt/$i" NO_SYSTEMCTL=1 sh "$inst/$i" >/dev/null 2>&1; then
@@ -64,6 +65,6 @@ for i in $list; do
     n=$((n+1))
     cmp -s "$f" "$udir/$u" || { echo "$u differs from $i"; bad=1; }
   done
-done
+done <"$list"
 [ $bad = 0 ] && echo "unit drift: $n installed module units match, no drop-ins"
 exit $bad
