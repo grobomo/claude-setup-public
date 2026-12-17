@@ -18,7 +18,7 @@ Each run folder is reported at most once (state file). A run that
 finished with no failure gets one "finished" note on each issue
 its plan titles name (#231).
 
-Env: GSU_LOGROOT (default /var/log/claude-sudo-window), SECRETARY
+Env: GSU_LOGROOT (default: gsu-path log), SECRETARY
 (default: tools/secretary next to this repo), STATE_DIR, BOARD_CMD
 (tools/board; empty: no card moves).
 Exit: 0 ok (queued or nothing to do), 1 queueing failed.
@@ -32,7 +32,16 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools"))
 from board_repo import full_ref  # noqa: E402  (#768)
-ROOT = os.environ.get("GSU_LOGROOT", "/var/log/claude-sudo-window")
+
+
+def log_root():
+    """Log dir: new name if present, else old (gsu-path, #1094)."""
+    r = subprocess.run([os.path.join(HERE, "gsu-path"), "log"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() or "/var/log/claude-sudo-window"
+
+
+ROOT = os.environ.get("GSU_LOGROOT") or log_root()
 SEC = os.environ.get("SECRETARY", os.path.join(HERE, "../../../tools/secretary"))
 STATE = os.path.join(os.environ.get("STATE_DIR", os.path.expanduser(
     "~/.local/state/claude-setup")), "gsu-watch-seen")

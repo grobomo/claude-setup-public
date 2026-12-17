@@ -1,6 +1,6 @@
 # Plan: rename "sudo window" to "gsu run" (#227)
 
-Status: building: phase 2 steps 1-5 left (readers helper, repo rename, root gsu run, check, symlink removal); phase 1 shipped 2026-12-12 (16c50b2). Phase 2 approved by the user on #227 ("correct mistakes everywhere"); build steps below (2026-12-13).
+Status: building: phase 2 steps 2-5 left (repo rename, root gsu run, check, symlink removal); phase 1 shipped 2026-12-12 (16c50b2). Phase 2 approved by the user on #227 ("correct mistakes everywhere"); build steps below (2026-12-13).
 
 ## What is true today (checked 2026-12-12)
 - 54 files mention "sudo-window" or "sudo window" (about 250 hits); 22 use the phrase "sudo window" in prose: 16 in modules/claude, 9 plans, 2 decisions, comms-app, tools/secretary, wiki pages.
@@ -48,5 +48,5 @@ New names: `gsu-run` everywhere (`claude-gsu-run`, `/var/log/claude-gsu-run/`, .
 Phase 1 is built (16c50b2). Phase 2 steps 3 (root gsu run), 4 (check after it) and 5 (remove symlinks after 30 days) are left out: they need the user's gsu run.
 
 1. Phase 1, words only (built: #227)
-2. Phase 2 step 1, readers helper (new path first, else old) with tests on old-only and new-only trees
+2. Phase 2 step 1, readers helper (new path first, else old) with tests on old-only and new-only trees (built: #1094)
 3. Phase 2 step 2, repo rename to modules/claude/gsu-run/ (names, CI paths, ship-tests.conf, wiki links; shrink the allow-list)
