@@ -84,7 +84,7 @@ def parse_hold(reason):
     for rule, pat in (
             ("settle", r"settle: (\d+)s"),
             ("psi", r"psi full avg60 ([\d.]+) >= ([\d.]+)"),
-            ("swapin", r"swap-in (\d+) pages >= (\d+)"),
+            ("swapin", r"swap-in (\d+) pages(?:/min)? >= (\d+)"),
             ("ram", r"ram: (-?\d+) MB free after reserve and ramp-up < (\d+)")):
         m = re.match(pat, r)
         if m:

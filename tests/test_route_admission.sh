@@ -222,5 +222,19 @@ fake(); r = ra.shadow_tick(NOW + 20300, run(2), 5, dict(env16, ROUTE_MAX_RUNNING
 chk("E7 kill switch 2 beats 4 workers", not r["allow"] and r["reason"].startswith("pinned"), r)
 fake(); r = ra.shadow_tick(NOW + 20400, run(2), 5, dict(env16, ROUTE_MAX_RUNNING="2", ROUTE_MAX_RUNNING_CAP="9"), cg)
 chk("E8 kill switch 2 beats cap 9", not r["allow"] and r["reason"].startswith("pinned"), r)
+# #941: swap-in is a RATE (pages/min), not pages since the last sample
+chk("F1 rate: 400 pages over 1 h = 7/min", ra.swapin_rate(400, NOW, NOW + 3600) == 7)
+chk("F2 rate: short gap counts as 1 min", ra.swapin_rate(5, NOW, NOW + 1) == 5)
+chk("F3 rate: no earlier sample: delta as is", ra.swapin_rate(40, None, NOW) == 40)
+chk("F4 rate: burst in a short gap still trips", ra.swapin_rate(300, NOW, NOW + 60) == 300)
+env5 = {"state_path": T + "/s5.json", "history_path": T + "/h5.jsonl", "ROUTE_MAX_RUNNING": None}
+fake(swin=1000); ra.shadow_tick(NOW, [("nobody-x", NOW - 999)], 3, env5, cg)       # baseline
+fake(swin=1400); r = ra.shadow_tick(NOW + 3600, [("nobody-x", NOW - 999)], 3, env5, cg)
+chk("F5 +400 pages after a 1 h gap with RAM free: allowed (was held)", r["allow"], r)
+fake(swin=3400); r = ra.shadow_tick(NOW + 3660, [("nobody-x", NOW - 999)], 3, env5, cg)
+chk("F6 +2000 pages in 1 min: held, rate in the reason",
+    not r["allow"] and "swap-in 2000 pages/min >= 200" in r["reason"], r)
+a, why = ra.admit(MI, {"full_avg60": 0, "pswpin_delta": 900, "pswpin_per_min": 5}, {}, [old()], NOW, cfg())
+chk("F7 admit judges the rate, not the raw delta", a, why)
 print(f"passed {P}, failed {F}"); sys.exit(1 if F else 0)
 PY

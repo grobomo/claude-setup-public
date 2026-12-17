@@ -19,7 +19,7 @@ Compare `allow` with `static_allow` over 24 h before enabling it: run `tools/rep
 
 ## Rules (all must hold to allow one more)
 1. MemAvailable - 300 MB reserve - ramp-up charge >= estimate (450 MB, or the measured p95 peak if larger). A worker younger than 3 min is charged (estimate - its slice memory).
-2. PSI memory full avg60 < 10, and pswpin delta < 200 pages.
+2. PSI memory full avg60 < 10, and swap-in rate < 200 pages per minute (#941: pswpin delta divided by minutes since the last sample).
 3. 3 min since the last start.
 4. After an OOM kill: running-1 for 30 min, then +1 per quiet hour.
 5. The `user.slice` limit (memory.max - memory.current) leaves room.
