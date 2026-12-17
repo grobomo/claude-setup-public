@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """take-screenshots.py BASE_URL OUT_DIR: phone-size PNGs of comms-app.
 
-Light and dark, 390x844: list, new issue, thread, settings, search (text),
+Light and dark, phone size (PHONE_W x PHONE_H): list, new issue, thread, settings, search (text),
 chat, schedule calendar rows (#513) and grid (#518) views. Uses the installed Chrome (channel="chrome"). Exit 1 on any
 page JavaScript error (listed in OUT_DIR/errors.txt).
 """
@@ -16,6 +16,8 @@ from now_route import now_list_handler  # noqa: E402
 from tap_explain import tap as tap_explain  # noqa: E402
 safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
+# #958: the one phone size; every check uses these
+PHONE_W, PHONE_H = 390, 844
 base, out = sys.argv[1], sys.argv[2]
 # #951: a busy server needs longer waits; tools/check-comms-app-browser sets this.
 SHOT_TIMEOUT_MS = int(os.environ.get("SHOT_TIMEOUT_MS") or 30000)
@@ -62,7 +64,7 @@ def sketch_picture():
     Own context at 3x pixels like a phone (at 1x the photo fits as
     PNG, so the JPEG path never ran); /api/sketch is caught, so no
     item lands in the test secretary queue (SECRETARY)."""
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               device_scale_factor=3, locale="en-US")
     page = ctx.new_page()
     sent = []
@@ -143,7 +145,7 @@ def shots(page, mode):
         if not sb["x"] + sb["width"] <= tb["x"]:
             fail("#215 chat icon not left of the text")
         if page.evaluate("(h=>h.scrollWidth>h.clientWidth)(document.querySelector('h1'))"):
-            fail("#215 title row overflows at 390 px")
+            fail("#215 title row overflows at %d px" % PHONE_W)
     # #68: a button per Actions run waiting for approval (fake o/d)
     page.wait_for_selector("#approve button")
     if page.inner_text("#approve button") != "Approve: deploy-fleet":
@@ -219,7 +221,7 @@ def shots(page, mode):
     # including at least one below the screen. Where each card sits is
     # read BEFORE the click: mid-fall the transform moves it up.
     page.wait_for_timeout(1500)  # earlier drops end, class removed
-    page.set_viewport_size({"width": 390, "height": 250})
+    page.set_viewport_size({"width": PHONE_W, "height": 250})
     page.evaluate("scrollTo(0,0)")
     if page.evaluate("document.querySelectorAll('.drop').length"):
         fail("drop class left over before v6 check")
@@ -230,7 +232,7 @@ def shots(page, mode):
     page.click("#refresh")
     page.wait_for_selector("#list>.drop")
     d = page.evaluate(q + ".map(e=>e.classList.contains('drop'))")
-    page.set_viewport_size({"width": 390, "height": 844})
+    page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
     if len(u) < 3 or len(d) != len(u) or not all(d) or not any(u):
         fail("rows below screen: %r %r" % (u, d))
     # #133: pull-down refresh is a page reload: same drop.
@@ -244,14 +246,14 @@ def shots(page, mode):
         fail("reload: status lines did not drop")
     page.click("#new"); snap("2-new-issue");     # #176: on a short phone screen (browser bars take ~240 px
     # of 844) Create shows without scrolling.
-    page.set_viewport_size({"width": 390, "height": 600})
+    page.set_viewport_size({"width": PHONE_W, "height": 600})
     page.wait_for_timeout(200)
     # worst case: the Project row shown (2+ projects). Set and read in
     # one evaluate: /api/labels may hide it at any moment (race).
     r = page.evaluate("(document.getElementById('nprojl').hidden=false,"
                       "[document.getElementById('ncreate')"
                       ".getBoundingClientRect().bottom,innerHeight])")
-    page.set_viewport_size({"width": 390, "height": 844})
+    page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
     # #203: a paste with no picture is never silent (iPhone case).
     page.evaluate("(()=>{var b=document.getElementById('nbody'),"
                   "e=new Event('paste');e.clipboardData={types:[]};"
@@ -583,7 +585,7 @@ def shots(page, mode):
           'c.dispatchEvent(e)};f("touchstart",x,y);f("touchmove",x+dx,y+dy);f("touchend",null)}')
     for b in page.locator("#deckv button").all():
         bb = b.bounding_box()
-        if bb["height"] < 44 or bb["x"] < 0 or bb["x"] + bb["width"] > 390:
+        if bb["height"] < 44 or bb["x"] < 0 or bb["x"] + bb["width"] > PHONE_W:
             fail(f"#563 deck button {b.inner_text()!r} not 44 px / on screen: {bb}")
     snap("20e-gsu-deck-card")
     page.evaluate(GS, [0, -120])  # up = approve, next card
@@ -678,7 +680,7 @@ def shots(page, mode):
         fail(f"#574 how to test text {hs!r}")
     for b in page.locator("#deckv button").all():
         bb = b.bounding_box()
-        if bb["height"] < 44 or bb["x"] < 0 or bb["x"] + bb["width"] > 390:
+        if bb["height"] < 44 or bb["x"] < 0 or bb["x"] + bb["width"] > PHONE_W:
             fail(f"#574 deck button {b.inner_text()!r} not 44 px / on screen: {bb}")
     snap("20h-verify-deck-card")
     page.evaluate(GS, [0, -120])  # up = skip, nothing sent
@@ -1402,7 +1404,7 @@ def shots(page, mode):
     # #446: the usage + resource line is pinned too: right under the
     # links row (not over it), search bar right under it, on screen.
     if (g[10] < 10 or abs(g[8] - g[3]) > 2 or abs(g[4] - g[9]) > 2
-            or g[8] > 844):
+            or g[8] > PHONE_H):
         fail("#446 usage line not pinned under links: %r" % g)
     # #400 (was #251): status lines no longer float; working ones sit
     # on their Now card, idle ones in plain flow in #cstat.
@@ -1513,12 +1515,12 @@ def shots(page, mode):
     h0 = page.evaluate(hh)
     page.fill("#text", "line\n" * 30)
     h1 = page.evaluate(hh)
-    if not h0 < h1 <= 844 * .3 + 3:
+    if not h0 < h1 <= PHONE_H * .3 + 3:
         fail(f"reply box did not grow to the cap: {h0} -> {h1}")
     snap("10a-tall-reply")
     # #280: even with a tall reply the comments keep room.
     ch = page.evaluate("document.querySelector('#box').getBoundingClientRect().height - document.querySelector('#head').offsetHeight - document.querySelector('#foot').offsetHeight")
-    if ch < 844 * .2:
+    if ch < PHONE_H * .2:
         fail(f"comments area too small with a tall reply: {ch}px")
     page.fill("#text", "")
     if page.evaluate(hh) > h0 + 2:
@@ -1542,7 +1544,7 @@ def shots(page, mode):
     for b in ("#close", "#back"):
         r = page.evaluate("(s=>{const r=document.querySelector(s).getBoundingClientRect();"
                           "return [r.top,r.bottom,r.height]})('%s')" % b)
-        if r[2] == 0 or r[0] < 0 or r[1] > 844:
+        if r[2] == 0 or r[0] < 0 or r[1] > PHONE_H:
             print("NOTE #103: %s not on screen after Send: %r" % (b, r))
     page.click("#back")
     # #101: an ask button hides the buttons and shows the answer at
@@ -2074,7 +2076,7 @@ def shots(page, mode):
         fail(f"#283 seeded rows: {len(big)} shown, {len(set(big))} distinct, want 130")
     if page.inner_text("#aend") != "End of log":
         fail("#283 no end-of-log line")
-    if page.evaluate("document.documentElement.scrollWidth") > 390:
+    if page.evaluate("document.documentElement.scrollWidth") > PHONE_W:
         fail("#283 activity page wider than the phone")
 
 def snap_page(page, name):
@@ -2094,7 +2096,7 @@ def search_hides_sched(browser):
     """#908: while the search box has text the Scheduled tasks box is
     hidden; clearing (empty text or the x button) shows it again."""
     for mode in ("light", "dark"):
-        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+        ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                                   color_scheme=mode, locale="en-US")
         ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
         page = ctx.new_page()
@@ -2123,7 +2125,7 @@ def file_attach(browser):
     file uploads on attach (faked: CI has no GitHub login), the chip
     shows, x asks the server to delete it, Create sends the name."""
     import json as J
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               locale="en-US")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"fileattach: {e}"))
@@ -2160,7 +2162,7 @@ def file_attach(browser):
         fail("#774 chip kept after send")
     ctx.close()
     # new issue form
-    ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="en-US")
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H}, locale="en-US")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"fileattach2: {e}"))
     ups, dels, news = [], [], []
@@ -2196,7 +2198,7 @@ def chat_pictures(browser):
     seen; then it is answered with 413, 400, 500 and 200. On every
     error the text and the pictures stay. History shows the count."""
     import json as J
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               locale="en-US")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"chatpics: {e}"))
@@ -2275,7 +2277,7 @@ def chat_pictures(browser):
         fail("#509 %d thumbnails after 6 files, want 5" % n)
     ctx.close()
     # history shows the count (pics: N) after a reload
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               locale="en-US")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"chatpics: {e}"))
@@ -2302,7 +2304,7 @@ def claude_card(browser):
     # #387: an issue Claude opened (label by-claude, untagged body)
     # shows its body as Claude's left bubble, with the body's ask
     # marker as suggestion buttons (conversation view, phone size).
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               device_scale_factor=2)
     ctx.add_init_script("localStorage.setItem('seen2','1');"
                         "localStorage.setItem('conv','1')")
@@ -2335,7 +2337,7 @@ def calendar_rows(browser):
     job, the page fits the phone, "later" moves the window and
     "< earlier" then shows the very same page text again."""
     for mode in ("light", "dark"):
-        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+        ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                                   color_scheme=mode, locale="en-US")
         ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
         page = ctx.new_page()
@@ -2348,7 +2350,7 @@ def calendar_rows(browser):
             n = page.locator("body.sched h2 + ul.sj > li").count()
             if n < 1:
                 fail(f"#513 {v} ({mode}): no rows with jobs")
-            if page.evaluate("document.documentElement.scrollWidth") > 390:
+            if page.evaluate("document.documentElement.scrollWidth") > PHONE_W:
                 fail(f"#513 {v} ({mode}): wider than the phone")
             snap_page(page, f"{mode}-26{'abcdefg'[i]}-calendar-{v}")
             before = page.inner_text("body")
@@ -2375,7 +2377,7 @@ def calendar_grids(browser):
     plus the word FAILED, tapping a cell opens the finer view at that
     cell's start, and "later" then "earlier" shows the same page."""
     for mode in ("light", "dark"):
-        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+        ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                                   color_scheme=mode, locale="en-US")
         ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
         page = ctx.new_page()
@@ -2390,9 +2392,9 @@ def calendar_grids(browser):
             if page.locator("table.grid td").count() < 12:
                 fail(f"{tag}: no grid cells")
             # nothing wider than the phone: page and grid
-            if page.evaluate("document.documentElement.scrollWidth") > 390:
+            if page.evaluate("document.documentElement.scrollWidth") > PHONE_W:
                 fail(f"{tag}: wider than the phone")
-            if page.evaluate("document.querySelector('table.grid').getBoundingClientRect().right") > 390:
+            if page.evaluate("document.querySelector('table.grid').getBoundingClientRect().right") > PHONE_W:
                 fail(f"{tag}: grid wider than the phone")
             # failed run: the word FAILED and a colour unlike the text
             bad = page.locator("ul.rep li.bad, table.grid td.bad a")
@@ -2443,7 +2445,7 @@ def needs_groups(browser):
     f = os.path.join(os.environ["STATE_DIR"], "board-snapshot.txt")
     old = open(f).read()
     open(f, "w").write(old.replace("#1 [Next]", "#1 [Pending approval]"))
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               device_scale_factor=2)
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"#582: {e}"))
@@ -2475,7 +2477,7 @@ def idle_worker(browser):
         json.dump({"name": "claude2", "time": now, "text": "Opening the PR"}, f)
     with open(os.path.join(st, "claude2.task"), "w") as f:
         json.dump({"time": now, "task": "#2 Opening the PR"}, f)
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               device_scale_factor=2)
     ctx.add_init_script("localStorage.setItem('seen2','1')")
     page = ctx.new_page()
@@ -2508,7 +2510,7 @@ def now_count(browser):
             "one": {}}, "blocks": [{"name": w, "task": "#%d x" % k,
             "step": "Writing tests", "idle": ""}
             for k, w in enumerate(ws)]})
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               device_scale_factor=2,
                               reduced_motion="reduce")
     ctx.add_init_script("localStorage.setItem('seen2','1')")
@@ -2550,7 +2552,7 @@ def network_drop(browser):
     cached rows stay, the retry hint shows, and the next refresh
     loads the list again."""
     posts, lists, stats = [], [], []
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               reduced_motion="reduce")
     ctx.add_init_script("localStorage.setItem('seen2','1');"
                         "window.__ur=0;addEventListener("
@@ -2618,7 +2620,7 @@ def list_error_reply(browser):
     list. A poisoned cache ({"error":..}) is dropped on load. No JS
     error, no client-error POST, the rows stay."""
     posts = []
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               reduced_motion="reduce")
     ctx.add_init_script("localStorage.setItem('seen2','1');")
     page = ctx.new_page()
@@ -2675,7 +2677,7 @@ def live_input(browser):
     t = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     with open(os.path.join(d, "live.json"), "w") as f:
         json.dump({"url": "https://a.example/login", "time": t}, f)
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               locale="en-US", timezone_id="America/Chicago")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"live: {e}"))
@@ -2716,7 +2718,7 @@ def scrolled_refresh(browser):
     stay in view and every one of them falls into place (not only
     the top few). The animations are paused and stepped 100 ms at a
     time (10 frames per second); each frame is saved as a PNG."""
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               locale="en-US", timezone_id="America/Chicago")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"196: {e}"))
@@ -2796,7 +2798,7 @@ def scrolled_refresh_new_data(browser):
     rows in view must still all fall into place, scroll kept. drop()
     re-run is caught (MutationObserver) and every animation paused, so
     the frames are exact (10 per second)."""
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               locale="en-US", timezone_id="America/Chicago")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"196b: {e}"))
@@ -2937,7 +2939,7 @@ def oldest_unread(browser):
         fail(f"#257 unreadAt cases: {got}")
     ctx.close()
     def case(seen, want):
-        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+        ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                                   locale="en-US", timezone_id="America/Chicago")
         lst = json.dumps([{"n": 8, "title": "long", "status": "Queued",
                            "dot": False, "lc": 8146, "p": 1}])
@@ -2990,7 +2992,7 @@ def newform_close(browser):
     Points near every corner of the X (20% in: rounded
     corners do not hit) must hit the X itself, and a tap closes
     the form."""
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               locale="en-US", timezone_id="America/Chicago")
     ctx.add_init_script("localStorage.setItem('textsize','27')")
     page = ctx.new_page()
@@ -3021,8 +3023,8 @@ def newform_close_matrix(browser):
     normal and big text, on small and short screens (#269 only
     covered one path). Each corner area must hit the X, the X must
     lie fully on screen, and a tap closes the form."""
-    sizes = [("390x844", 390, 844), ("320x568", 320, 568),
-             ("844x390", 844, 390), ("390x420", 390, 420)]
+    sizes = [("%dx%d" % (PHONE_W, PHONE_H), PHONE_W, PHONE_H), ("320x568", 320, 568),
+             ("%dx%d" % (PHONE_H, PHONE_W), PHONE_H, PHONE_W), ("%dx420" % PHONE_W, PHONE_W, 420)]
     for tsz in ("17", "27"):
         for sname, w, h in sizes:
             for way in ("plus", "listq", "issueq"):
@@ -3076,7 +3078,7 @@ def p0_mode(browser):
     and a reload keeps it. End asks first, then clears it. The issue
     page has no Focus button any more."""
     import subprocess
-    ctx = browser.new_context(viewport={"width": 390, "height": 844},
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                               locale="en-US", timezone_id="America/Chicago")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"384: {e}"))
@@ -3140,7 +3142,7 @@ def p0_mode(browser):
                        "getComputedStyle(document.body).getPropertyValue('--hh').trim()]")
     if hh[1] != "%dpx" % hh[0]:
         fail("#384 --hh %r is not the title height with the bar %r" % (hh[1], hh[0]))
-    if page.evaluate("document.documentElement.scrollWidth") > 390:
+    if page.evaluate("document.documentElement.scrollWidth") > PHONE_W:
         fail("#384 page wider than the phone with the red bar")
     page.reload()
     page.wait_for_selector(R + ":has-text('All hands: #2')")
@@ -3172,7 +3174,7 @@ with sync_playwright() as p:
         c = _new_context(*a, **k); c.set_default_timeout(SHOT_TIMEOUT_MS); return c
     browser.new_context = _ctx_with_timeout
     for mode in ("light", "dark"):
-        ctx = browser.new_context(viewport={"width": 390, "height": 844},
+        ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                                   color_scheme=mode, locale="en-US",
                                   timezone_id="America/Chicago")
         ctx.add_init_script(f"localStorage.setItem('mode','{mode}')")
