@@ -22,7 +22,7 @@ in `issue_field_values`. See wiki/lessons.md.
    secretary fallback and docs. Tests first. Done.
 2. Field options: nothing to do (they exist on the
    issue field).
-3. Migrate: `tools/copy-priority-labels-to-field`
+3. Migrate: `tools/copy-priority-labels-to-field` (removed by #1023, one-shot, done; see git history)
    (`--dry-run` first). Most urgent P label, else P3;
    never overwrites a set value. Ran 2026-12-10:
    126 set, 1 kept. Labels left in place.

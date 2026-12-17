@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests for check-security-drift.py (#258): temp manifest, temp
+# Tests for check-security-drift.py (#258, 1b #1030): temp manifest, temp
 # files, fake poster. No network, no real settings read.
 # shellcheck disable=SC2016,SC2034  # checks are eval strings
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -125,6 +125,72 @@ out=$($P check --anchor "$A" --chats "$C" 2>&1)
 check "30 intent-high reported once" '[ "$(grep -c "^intent-high" <<<"$out")" = 0 ]'
 out=$($P check --anchor "$A" --chats "$T/nonexistent" 2>&1); rc=$?
 check "31 check with unreadable chat log: finding" '[ $rc -eq 1 ] && grep -q "^unreadable chat-log" <<<"$out"'
+
+# --- phase 1b: firewall, WireGuard, repo visibility, token scopes ---
+export GUARD_STATE=$T/st4; B=$T/bin; mkdir -p "$B" "$T/fw"
+printf '| Project | Where | Visibility | Purpose | Status |\n|---|---|---|---|---|\n| a | https://github.com/USER/repo-a (x) | private | p | s |\n| b | https://github.com/USER/repo-b | public | p | s |\n| c | modules/x in b | public | p | s |\n' > "$T/inv.md"
+printf 'repo-a private\nrepo-b public\n' > "$T/vis.txt"
+printf 'X-Oauth-Scopes: repo, read:org\n' > "$T/scopes.txt"
+cat > "$B/gh" <<'G'
+#!/bin/sh
+case "$1 $2" in
+"api user") echo someowner ;;
+"api -i") printf 'HTTP/2.0 200 OK\n'; cat "$SCOPES"; printf '\n{"login":"someowner","email":"x@example.invalid"}\n'; cat "$BODY" 2>/dev/null; true ;;
+"repo view") n=${3#someowner/}; v=$(awk -v n="$n" '$1==n{print toupper($2)}' "$VIS"); [ -n "$v" ] || exit 1; echo "$v" ;;
+*) exit 9 ;;
+esac
+G
+printf '#!/bin/sh\ncat "$ZONES"/*.xml\n' > "$B/firewall-cmd"
+chmod +x "$B/gh" "$B/firewall-cmd"
+echo '<zone><service name="ssh"/></zone>' > "$T/fw/public.xml"
+mkdir -p "$T/wg"; echo '[Interface]' > "$T/wg/wg0.conf"
+export PATH="$B:$PATH" VIS=$T/vis.txt SCOPES=$T/scopes.txt ZONES=$T/fw
+cat > "$T/m.json" <<M
+{"entries": [
+ {"name": "firewall-zones", "cmd": ["firewall-cmd", "--list-all-zones"], "if_readable": true},
+ {"name": "wireguard-config", "cmd": ["sh", "-c", "cd $T/wg && sha256sum -- *.conf"], "filter": "sorted", "if_readable": true},
+ {"name": "repo-visibility", "cmd": ["python3", "-I", "$D/read-repo-visibility.py", "$T/inv.md"], "show": true},
+ {"name": "gh-token-scopes", "cmd": ["gh", "api", "-i", "user"], "filter": "scopes", "show": true}
+]}
+M
+out=$($P snapshot 2>&1)
+check "32 snapshot: 1b entries hashed, scopes and repos shown" 'grep -q "read:org" <<<"$out" && grep -q "repo-a listed=private actual=private" <<<"$out" && ! grep -q "error" <<<"$out"'
+check "33 token body (email, login) never in snapshot" '! grep -q "example.invalid\|someowner" <<<"$out"'
+out=$($P baseline --approved https://example.invalid/3); A=$(sed -n 's/^security-guard anchor: //p' <<<"$out")
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "34 1b baseline: clean" '[ $rc -eq 0 ]'
+sed -i 's/repo-a private/repo-a public/' "$T/vis.txt"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "35 planted public repo: drift repo-visibility" '[ $rc -eq 1 ] && grep -q "^drift repo-visibility: .*repo-a listed=private actual=public" <<<"$out"'
+sed -i 's/repo-a public/repo-a private/' "$T/vis.txt"
+printf 'X-Oauth-Scopes: repo, read:org, delete_repo\n' > "$T/scopes.txt"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "36 extra token scope: drift with scope names" '[ $rc -eq 1 ] && grep -q "^drift gh-token-scopes: .*delete_repo" <<<"$out" && ! grep -q "example.invalid" <<<"$out"'
+printf 'X-Oauth-Scopes: read:org,repo\n' > "$T/scopes.txt"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "37 same scopes in another order: clean" '[ $rc -eq 0 ]'
+: > "$T/scopes.txt"; echo 'X-Oauth-Scopes: admin:org' > "$T/body.txt"
+out=$(BODY=$T/body.txt $P snapshot 2>&1)
+check "38 no scope header (fine-grained token) is a value; body ignored" 'grep -q "no x-oauth-scopes header" <<<"$out" && ! grep -q "admin:org" <<<"$out"'
+printf 'X-Oauth-Scopes: repo, read:org\n' > "$T/scopes.txt"
+echo '<zone><port port="8080" protocol="tcp"/></zone>' >> "$T/fw/public.xml"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "39 changed zone file: drift firewall-zones" '[ $rc -eq 1 ] && grep -q "^drift firewall-zones" <<<"$out"'
+sed -i '/8080/d' "$T/fw/public.xml"
+sed -i 's/repo-b public/repo-x public/' "$T/vis.txt"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "40 gh fails for one repo: unreadable (fail closed)" '[ $rc -eq 1 ] && grep -q "^unreadable repo-visibility" <<<"$out"'
+sed -i 's/repo-x public/repo-b public/' "$T/vis.txt"
+chmod 000 "$T/wg"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "41 if_readable: readable at baseline, not now = finding" '[ $rc -eq 1 ] && grep -q "^unreadable wireguard-config" <<<"$out" || [ "$(id -u)" = 0 ]'
+out=$($P baseline --approved https://example.invalid/4); A=$(sed -n 's/^security-guard anchor: //p' <<<"$out")
+check "42 baseline warns, names if_readable" 'grep -q "warning: wireguard-config unreadable.*if_readable" <<<"$out" || [ "$(id -u)" = 0 ]'
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "43 if_readable: unreadable at baseline and now = clean" '[ $rc -eq 0 ]'
+chmod 755 "$T/wg"
+out=$($P check --anchor "$A" 2>&1); rc=$?
+check "44 if_readable: becomes readable = drift" '[ $rc -eq 1 ] && grep -q "^drift wireguard-config" <<<"$out" || [ "$(id -u)" = 0 ]'
 
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

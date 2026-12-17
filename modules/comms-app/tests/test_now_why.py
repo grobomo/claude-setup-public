@@ -5,7 +5,17 @@ Fake router heartbeat "routes" + status files; checks now_why, the
 "y" field of issue_list, the idle banner text and the client text.
 Run: python3 -I test_now_why.py   Prints PASS/FAIL and "failed N".
 """
+import atexit, shutil
 import importlib.util, json, os, re, sys, tempfile, time
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(H, "..", "serve-comms-app.py")
 sp = importlib.util.spec_from_file_location("app", SRC)
@@ -40,7 +50,7 @@ check("running card: no reason row", why(602, "claude4", [blk("claude4", "#602 c
 check("running card, no heartbeat: no reason row", why(602, "claude4", [blk("claude4", "#602 coding")], {}) == "")
 check("no worker known: nothing", why(602, "", [], {}) == "")
 
-st = tempfile.mkdtemp()
+st = _tmp()
 os.makedirs(os.path.join(st, "status"))
 app.STATE = st
 now = time.time()

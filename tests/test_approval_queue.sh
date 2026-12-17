@@ -180,10 +180,13 @@ printf '# Nosrc\ngsu-file src/nope /usr/local/sbin/x %s\n' "$H" > "$R/wiki/queue
 printf '# Dots\ngsu-file src/tool /usr/local/sbin/../../etc/x %s\n' "$H" > "$R/wiki/queue/45.steps"
 printf '# Dots2\ngsu-file ../x /usr/local/sbin/x %s\n' "$H" > "$R/wiki/queue/46.steps"
 printf '# Wrongprefix\ngsu-file src/tool /usr/local/sbinx/x %s\n' "$H" > "$R/wiki/queue/47.steps"
+printf '# Deeper\ngsu-file src/tool /usr/local/sbin/sub/x %s\n' "$H" > "$R/wiki/queue/48.steps"
 g add -A && g commit -qm files && g push -q -f origin HEAD:main && g fetch -q
 out=$($Q plan 40 41 2>&1); rc=$?; printf '%s\n' "$out" > "$T/fp.md"
 t "22 file plan builds and shows both hashes" '[ $rc -eq 0 ] && grep -q "^\$ gsu-file c40f1 $H .*/src/tool\$" "$T/fp.md" && grep -q "^\$ gsu-file c40f2 $HR .*/src/rule\$" "$T/fp.md"'
-t "23 file gate: install with mode, visudo only for sudoers.d" 'grep -qF "\$ gsu-check install -o root -g root -m 0755 \$GSU_FILES/c40f1 /usr/local/sbin/tool && visudo -cf \$GSU_FILES/c40f2 && install -o root -g root -m 0440 \$GSU_FILES/c40f2 /etc/sudoers.d/rule" "$T/fp.md"'
+t "23 file gate: install with mode, visudo only for sudoers.d" 'grep -qF "\$ gsu-check install -D -o root -g root -m 0755 \$GSU_FILES/c40f1 /usr/local/sbin/tool && visudo -cf \$GSU_FILES/c40f2 && install -D -o root -g root -m 0440 \$GSU_FILES/c40f2 /etc/sudoers.d/rule" "$T/fp.md"'
+out=$($Q plan 48 2>&1)
+t "23b #1052: -D only when DEST's folder is the prefix itself" '[[ $out == *"install -o root -g root -m 0755 \$GSU_FILES/c48f1 /usr/local/sbin/sub/x"* ]] && [[ $out != *"install -D"* ]]'
 t "24 pin names are unique per card" '[ "$(grep "^\$ gsu-file " "$T/fp.md" | awk "{print \$3}" | sort | uniq -d | wc -l)" = 0 ]'
 for c in "42:sha256 differs" "43:not under a file-prefix" "44:not on origin/main" "45:plain absolute path" "46:plain path in the repo" "47:not under a file-prefix"; do
   out=$($Q plan "${c%%:*}" 2>&1); rc=$?

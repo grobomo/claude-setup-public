@@ -522,6 +522,25 @@ check "25k #783 facts: lean rule (no subagents/research; reviews stay)" '[[ "$o"
 o=$(PROJECT_DIR=$T/p PACE_CMD='' sh "$HERE/show-session-facts.sh")
 check "25j #783 facts: PACE_CMD empty -> no pace line" '[[ "$o" != *"Usage pace"* ]]'
 
+# #1049: a failed mark write (full disk) keeps the old mark; old flags do not return
+export ROUTE_FLAGS=$T/flags2.jsonl
+rm -f "$STATE_DIR/worker-flags-seen"
+fl 400 "handled" -5 > "$ROUTE_FLAGS"
+out=$(stop "$(js 'working')")
+check "26a mark written, flag shown once" '[[ "$out" == *"#400"* ]] && [ -s "$STATE_DIR/worker-flags-seen" ]'
+M1=$(cat "$STATE_DIR/worker-flags-seen")
+fl 401 "fresh" 1 >> "$ROUTE_FLAGS"
+chmod 555 "$STATE_DIR"   # the mark cannot be written now (same effect as a full disk)
+out=$(stop "$(js 'working')")
+chmod 755 "$STATE_DIR"
+check "26b failed write: old mark intact, no tmp left" '[ "$(cat "$STATE_DIR/worker-flags-seen")" = "$M1" ] && [ ! -e "$STATE_DIR/worker-flags-seen.tmp" ]'
+check "26c failed write: new flag shown, handled one not" '[[ "$out" == *"#401"* && "$out" != *"#400"* ]]'
+out=$(stop "$(js 'working')")
+check "26d disk back: only the unmarked flag again, not #400" '[[ "$out" == *"#401"* && "$out" != *"#400"* ]]'
+out=$(stop "$(js 'working')")
+check "26e then quiet" '[[ "$out" != *"WORKER FLAG"* ]]'
+unset ROUTE_FLAGS
+
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"
 [ $fail -eq 0 ]

@@ -54,7 +54,7 @@ The agent answers `{"cards": [{"key", "title", "body", "labels"}], "summary": ".
 
 - cuts titles to 100 chars and bodies to 4000;
 - strips `@mentions` and control characters;
-- keeps only labels `role:ci`, `ci`, `flake`, `infra`;
+- keeps only labels `role:ci`, `ci`, `flake`, `infra` (per role: see `ROLE_CFG`; role `ux` keeps `role:ux`, `judgment`, see `ux-walker/README.md`);
 - keeps at most 3 cards; drops a card whose title or key is empty.
 
 It prints the cleaned cards and the memory it wrote (or would write) as JSON.

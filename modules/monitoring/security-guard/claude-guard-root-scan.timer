@@ -1,0 +1,10 @@
+[Unit]
+Description=Security guard root scan every 15 min (#258)
+
+[Timer]
+OnBootSec=2min
+OnCalendar=*:0/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target

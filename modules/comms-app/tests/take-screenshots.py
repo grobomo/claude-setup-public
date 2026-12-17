@@ -2153,6 +2153,30 @@ def shots(page, mode):
     if rows() != 50:
         fail(f"#283 first page has {rows()} rows, want 50")
     snap("20c-activity-first-page")
+    # #1047: Alerts = newest comments of fixed issues
+    page.goto(base + "/alerts")
+    if page.locator("#alerts li").count() != 50:
+        fail("#1047 /alerts does not list 50 comments")
+    snap("1047-alerts")
+    # #1011: plain words, and both tables fit 375 px with no sideways
+    # scroll; the address column is hidden on a phone
+    page.set_viewport_size({"width": PHONE_W, "height": 700})
+    for path, tab in (("activity", "#atab"), ("stats", "#stab")):
+        page.goto(base + "/" + path)
+        if page.evaluate("document.documentElement.scrollWidth") > PHONE_W:
+            fail(f"#1011 /{path} wider than the phone")
+        tb = page.locator(tab).bounding_box()
+        if tb["x"] < 0 or tb["x"] + tb["width"] > PHONE_W:
+            fail(f"#1011 {tab} off screen: {tb!r}")
+        txt = page.locator(tab).inner_text()
+        for bad in ("feedread", "unreact", "gsu", "acts"):
+            if bad in txt.split("\n")[0] or (path == "activity" and bad in txt):
+                fail(f"#1011 jargon {bad!r} in {tab}")
+    if page.locator("#atab th.ip:visible, #atab td.ip:visible").count():
+        fail("#1011 address column visible at 375 px")
+    snap("20b-activity-375-1011")
+    page.set_viewport_size({"width": PHONE_W, "height": PHONE_H})
+    page.goto(base + "/activity")
     # one scroll to the end loads one page; scroll again until the end
     # (no wait_for_function: CSP0 forbids it)
     page.locator("#aend").scroll_into_view_if_needed()
@@ -2237,6 +2261,10 @@ def status_row(browser):
       !!q('#usage .uc'),q('#cstat').offsetParent===null,q('#schedsec').offsetParent===null]})()""")
     if m[0] > 300:
         fail("#956 first card top %.0f px, over 300: %r" % (m[0], m))
+    # #1010: the wiki / sketch / chat links are 44 px tap targets, with #956 still green
+    lk = page.evaluate("[...document.querySelectorAll('#links a')].map(a=>a.getBoundingClientRect().height)")
+    if len(lk) != 3 or min(lk) < 44:
+        fail("#1010 link row under the title not 44 px high: %r" % lk)
     if not m[1] or m[2] != "false":
         fail("#956 status details not folded by default: %r" % m)
     if not (m[5] and m[6]):

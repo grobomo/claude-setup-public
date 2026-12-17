@@ -1,0 +1,28 @@
+#!/bin/sh
+# summarize-cpu-load [CSV] (#735 step 2): load vs Claude
+# sessions and test runs, from the health-check CSV
+# (modules/monitoring/health-checks/checks/check-cpu-load.sh).
+# Prints at most 38 columns (phone). Read only.
+f=${1:-${LOAD_CSV:-$HOME/.local/state/claude-setup/health-checks/cpu-load.csv}}
+[ -s "$f" ] || { echo "no data: $f"; exit 1; }
+awk -F, -v lim="${MAX_PER_CPU:-2}" '
+function row(k) {
+  c[k]++; s5[k] += $3; s15[k] += $4
+  if ($4 > m15[k]) m15[k] = $4
+  if ($4 > lim * $5) over[k]++
+}
+NR == 1 { next }
+NF < 7 || $4 !~ /^[0-9.]+$/ { next }
+{
+  n++; if (n == 1) first = $1; last = $1
+  k = "claude " $6; row(k); key[k] = 1
+  k = ($7 > 0) ? "tests running" : "no tests"; row(k); key[k] = 1
+}
+END {
+  if (!n) { print "no valid rows"; exit 1 }
+  print n " rows"; print first; print last
+  print "(avg5 avg15 max15 %over)"
+  for (k in key)
+    printf "%-14s n=%d\n  %.1f %.1f %.1f %d%%\n", k, c[k],
+      s5[k]/c[k], s15[k]/c[k], m15[k], 100*over[k]/c[k]
+}' "$f"

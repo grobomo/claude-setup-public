@@ -8,6 +8,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
 export HOME=$T/home GUARD_STATE=$T/st GUARD_NO_SYSTEMCTL=1
+export GUARD_ANCHOR_FILE=$T/no-anchor-file  # #1053: never read the real one
 mkdir -p "$HOME" "$GUARD_STATE"
 echo '{"entries":{}}' > "$GUARD_STATE/baseline.json"
 A=$(sha256sum "$GUARD_STATE/baseline.json" | cut -d' ' -f1)

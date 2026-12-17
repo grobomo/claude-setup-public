@@ -5,7 +5,17 @@ Fake router-history.jsonl: each state, stale row, missing or bad
 file, a huge file (tail read only), idle_text and now_why.
 Run: python3 -I test_idle_reason.py   Prints PASS/FAIL and "failed N".
 """
+import atexit, shutil
 import importlib.util, json, os, sys, tempfile, time
+
+
+def _tmp():
+    """A temp folder removed when the test ends (#1020)."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 H = os.path.dirname(os.path.abspath(__file__))
 sp = importlib.util.spec_from_file_location("app", os.path.join(H, "..", "serve-comms-app.py"))
 app = importlib.util.module_from_spec(sp)
@@ -19,7 +29,7 @@ def check(name, ok):
     fails += 0 if ok else 1
 
 
-app.STATE = d = tempfile.mkdtemp()
+app.STATE = d = _tmp()
 F = os.path.join(d, "router-history.jsonl")
 now = time.time()
 

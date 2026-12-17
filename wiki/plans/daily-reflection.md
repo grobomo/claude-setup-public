@@ -1,6 +1,6 @@
 # Plan: daily reflection on issues (#206)
 
-Status: building: step 5 left (cost check and tuning, was due 2026-12-15; steps 1-4 built, #206). Approved on #206.
+Status: built (steps 1-5, #206, #1027). Cost check 2026-12-17 (#1034): 4 runs in 7 days (first run 2026-12-13), 0 failed, per run mean $0.42, max $0.53, under both caps; no tuning needed. Approved on #206.
 
 Ask (user, #206): "track how many issues are related to UX and
 how many are related to other requests" and "schedule some daily
@@ -86,3 +86,4 @@ as a short "system" block. The 6-hourly deep GitHub review
 - Step 5 (cost check) due 2026-12-15.
 - 2026-12-13 (#325): manager scorecard added to the run and the post (`score-manager.py`, README section "Manager scorecard"): idle worker minutes, oldest worker PR, longest secretary item wait; over-limit lines become Queued cards.
 - 2026-12-14 (#366): the type-label step (section 1, stage 1 Haiku) was never built; 93 of 93 new issues had no type label. Built: `label-issue-types.py`, called first in the reflection run (keywords, then one Haiku call, add-only, 50 per run).
+- 2026-12-17 (#1027): step 5, part 1. Section 3 said costs.log feeds "a log the usage report reads"; nothing read it (`grep costs.log modules/claude/usage` finds nothing). Built `tools/report-reflection-cost [--days N]`: runs ok, failed and skipped, mean and max per stage against the caps ($1 Sonnet, $2 Opus), total, verdict ok, OVER or no data. OVER when a stage reached 80% of its cap or a run failed. Budget used: the per-run caps, since the plan names no daily or weekly figure. A worker cannot read the manager's state folder, so the measured numbers come from the manager running the tool (PR for #1027, "Needs the manager").

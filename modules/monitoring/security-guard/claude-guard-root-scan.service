@@ -1,0 +1,15 @@
+# Root scan for the security guard (#258 phase 3). System unit, root.
+# Writes /var/lib/claude-guard/root-scan.json (hashes, no rule text).
+[Unit]
+Description=Security guard root scan (sudoers, sbin, sshd, wg)
+After=auditd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/claude-guard-root-scan
+StateDirectory=claude-guard
+StateDirectoryMode=0755
+UMask=0022
+PrivateTmp=yes
+ProtectHome=read-only
+Nice=10

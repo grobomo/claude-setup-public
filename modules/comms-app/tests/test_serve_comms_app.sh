@@ -47,7 +47,7 @@ export SCHED_CMD=$T/sched.py SCHED_CALLS=$T/sched_calls
 . "$(dirname "$0")/lib/free_port.sh"
 TP=${TEST_PORT:-$(free_port)}  # #271: OS picks; TEST_PORT overrides
 case $TP in ""|*[!0-9]*) echo "TEST_PORT must be a number" >&2; exit 2;; esac
-export GH_NEW=$T/gh_new GH_MANY=$T/gh_many COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_REPO=o/alerts APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
+export GH_NEW=$T/gh_new GH_MANY=$T/gh_many COMMS_LIVE_DIR=$T/live COMMS_INPUT_CMD=$T/fake-input GH_CALLS=$T/calls GH=$T/gh STATE_DIR=$T/st COMMS_REPO=o/r ALERTS_ISSUES=o/alerts#1,o/alerts#2 APPROVE_REPOS=o/d,bad,o/x BIND=127.0.0.1 PORT=$TP POSTED=$T/posted COMMS_PEOPLE='127.0.0.1=user1' WG_PEOPLE_FILE=$T/no-wg-people CLAUDE_STATUS_DIRS=$T/st2:$T/nodir GSU_LOG_DIR=$T/gsu PROC_DIR=$T/proc
 export PREFETCH_ISSUES=0  # #966: background issue reads would change the read counts (SR7, LV3)
 export WORKER_ALARM_ENV=$T/claude-wake.env WORKER_ALARM_TTL=0  # #504
 # #250: the Stop all tool is a fake that logs its argv
@@ -622,7 +622,7 @@ check "FB2 page checkbox on one line with its text (#212)" 'C=$(curl -s $U/app.c
 check "CB4 no x; _ minimizes; the Settings box shows/hides the chat button, kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); P=$(curl -s $U/); [[ "$J" != *"cpx"* && "$J" == *"pm.onclick=function(){pan.hidden=true}"* && "$J" == *"cbx.onchange=function(){tab.hidden=!this.checked;if(this.checked)localStorage.removeItem(\"chattab\");else localStorage.setItem(\"chattab\",\"off\")}"* && "$J" == *"tab.hidden=localStorage.getItem(\"chattab\")==\"off\""* && "$P" == *"<input type=\"checkbox\" id=\"chatbtn\"> Chat button in the title bar"* && "$C" == *"#chattab[hidden]{display:none}"* ]]' 
 check "UI1 sub-pages: title icons sit beside ?, list stays centered (#217, #162)" 'C=$(curl -s $U/app.css); [[ "$C" == *"body.hashelp:not(.list) #hicons{justify-content:flex-end}"* && "$C" == *"body.hashelp #chathdr h1{margin-right:2.9em}"* && "$C" == *"#hicons{flex:1;display:flex;justify-content:center;gap:.9em}"* ]]'
 check "UI2 settings: each link its own 44 px row; reset button is an outline button (#217)" 'C=$(curl -s $U/app.css); [[ "$C" == *"#actlink,#livelink,#alertlink{display:flex;align-items:center;min-height:44px}"* && "$C" == *".uclr,.ubtns button,#tsreset{min-height:44px;"*"font:inherit"* ]]'
-check "CB5 ? centered on the title icons, room kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"q.style.top=Math.max(2,r.top+r.height/2-q.offsetHeight/2)"* && "$C" == *"body.hashelp h1{margin-right:2.9em}"* && "$C" == *"body.hashelp.list h1{margin-right:-.5em;padding-right:3.4em}"* ]]'
+check "CB5 ? centered on the title icons, room kept (#215)" 'J=$(curl -s $U/help.js); C=$(curl -s $U/app.css); [[ "$J" == *"q.style.top=Math.max(2,r.top+r.height/2-q.offsetHeight/2)"* && "$C" == *"body.hashelp h1{margin-right:2.9em}"* && "$C" == *"body.hashelp.list h1{margin-right:-.5em;padding-right:max(3.4em,56px)}"* ]]'
 check "CB6 ? re-centers when a sheet opens (hidden/class change, #215)" 'J=$(curl -s $U/help.js); [[ "$J" == *'"'"'.observe(B,{attributes:true,subtree:true,attributeFilter:["hidden","class"]})'"'"'* && "$J" == *"alq=requestAnimationFrame"* ]]'
 # #143: upload on attach; Create sends names; x deletes; 24 h purge
 up() { curl -s -w ' %{http_code}' -H 'Content-Type: application/json' -d "$1" "$U/api/$2"; }
@@ -832,7 +832,7 @@ sq "insert into items(id,kind,created) values(95,'chat','$yc')"
 echo "{\"$(date -d yesterday +%F)\": [1, 2, 3]}" > "$AF"
 curl -s -D "$T/sh" $U/stats > "$T/stats"
 check "AC12 stats page: html, svg chart, 14 day rows (#139)" 'grep -q "<svg id=\"schart\"" "$T/stats" && [ "$(grep -o "<tr><td>" "$T/stats" | wc -l)" = 14 ]'
-check "AC13 stats today first: 4 min, app 0, gsu 4, 2 runs, 2 acts" 'grep -q "<table id=\"stab\"><tr><th>day</th>.*</tr><tr><td>$td</td><td>4</td><td>0</td><td>4</td><td>2</td><td>2</td></tr><tr><td>$yd</td><td>3</td><td>3</td><td>0</td><td>0</td><td>1</td></tr>" "$T/stats"'
+check "AC13 stats today first: 4 min, app 0, gsu 4, 2 runs, 2 acts" 'grep -q "<table id=\"stab\"><tr><th>Day</th>.*</tr><tr><td>$td</td><td>4</td><td>0</td><td>4</td><td>2</td><td>2</td></tr><tr><td>$yd</td><td>3</td><td>3</td><td>0</td><td>0</td><td>1</td></tr>" "$T/stats"'
 check "AC14 stats: strict CSP header, no inline script/style" 'grep -qi "^content-security-policy: default-src .none.; script-src .self.; style-src .self." "$T/sh" && ! grep -qi "<script>\|style=" "$T/stats"'
 check "AC15 usage stats link (in the folded status details) goes to /stats (#956)" 'curl -s $U/ | grep -q "<a id=\"ustats\" href=\"stats\">Usage stats</a>"'
 # #193 step 2: /schedule, every timer grouped, failed first
@@ -1425,7 +1425,7 @@ grep -qx '{"t": [0-9]*, "who": "user1", "ip": "127.0.0.1", "action": "react", "n
 grep -q '"action": "pin"' "$A"; rp_=$?
 check "AL4 earlier react and pin were logged (#177)" '[ $ra = 0 ] && [ $rp_ = 0 ]'
 pg=$(curl -s $U/activity)
-check "AL5 /activity: newest first, max 50, issue link; settings links it (#177)" '[[ "$pg" == *"<table id=\"atab\">"* && "$pg" == *"<td>comment</td><td><a href=\"./?open=5\">#5</a>"* ]] && [ "$(echo "$pg" | grep -o "<tr><td>" | wc -l)" -le 50 ] && [ "$(echo "$pg" | grep -o "<tr><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td>" | head -1 | grep -c comment)" = 1 ] && curl -s $U/ | grep -q "<a id=\"actlink\" href=\"activity\">"'
+check "AL5 /activity: newest first, max 50, issue link; settings links it (#177)" '[[ "$pg" == *"<table id=\"atab\">"* && "$pg" == *"<td>Wrote a comment</td><td><a href=\"./?open=5\">#5</a>"* ]] && [ "$(echo "$pg" | grep -o "<tr><td>" | wc -l)" -le 50 ] && [ "$(echo "$pg" | grep -o "<tr><td>[^<]*</td><td>[^<]*</td><td class=\"ip\">[^<]*</td><td>[^<]*</td>" | head -1 | grep -c comment)" = 1 ] && curl -s $U/ | grep -q "<a id=\"actlink\" href=\"activity\">"'
 # #283: paging by cursor; 130 lines appended (issues 1000..1129)
 cp "$A" "$T/audit.pre"; n0=$(wc -l < "$A")
 python3 -c 'import json,time; t=int(time.time()); print("".join(json.dumps({"t": t+i, "who": "user1", "ip": "127.0.0.1", "action": "comment", "n": 1000+i})+"\n" for i in range(130)), end="")' >> "$A"
@@ -1445,11 +1445,11 @@ out="$pgall"; check "AL10 /api/activity pages 50 at a time, newest first, to the
 n1=$(curl -s "$U/activity" | grep -o "data-next=\"[0-9]*\"")
 check "AL11 /activity: 50 rows, cursor for the rest, loads activity.js (#283)" '[ "$n1" = "data-next=\"$((n0+130-50))\"" ] && curl -s $U/activity | grep -q "<script src=\"activity.js\">" && curl -s $U/activity.js | grep -q "api/activity?before="'
 check "AL12 bad cursor: 0 or past the end gives an empty page / newest, no error (#283)" '[ "$(curl -s "$U/api/activity?before=0")" = "{\"rows\": [], \"next\": null}" ] && curl -s "$U/api/activity?before=999999" | grep -q "\"next\": $((n0+130-50))" && [ "$(curl -s -o /dev/null -w %{http_code} "$U/api/activity?before=x")" = 200 ]'
-# #402: Alerts list from the private alerts repo
+# #1047: Alerts = newest comments of fixed issues
 out=$(curl -s $U/api/alerts)
-check "AA1 /api/alerts: open issues only (no closed, no PR), newest first" '[ "$(echo "$out" | python3 -c "import json,sys;print([a[\"n\"] for a in json.load(sys.stdin)])")" = "[5, 3]" ]'
+check "AA1 /api/alerts: 50 newest of 61 comments, newest first, both issues" '[ "$(echo "$out" | python3 -c "import json,sys;d=json.load(sys.stdin);print(len(d),d[0][\"target\"],d[1][\"body\"][:9],d[-1][\"at\"])")" = "50 o/alerts#2 SSH login 2026-12-01T10:11:00Z" ]'
 pg=$(curl -s $U/alerts)
-check "AA2 /alerts: links to GitHub, newest first, title escaped, no closed one" '[[ "$pg" == *"<a href=\"https://github.com/o/alerts/issues/5\">VPN login</a>"* && "$pg" == *"SSH login &lt;b&gt;x&lt;/b&gt;"* && "$pg" != *"old closed"* && "$pg" != *"a PR"* && "${pg%%issues/3*}" == *"issues/5"* ]]'
+check "AA2 /alerts: first line only, escaped, links to the comment, target shown" '[[ "$pg" == *"<a href=\"https://github.com/o/alerts/issues/2#issuecomment-900\">VPN login</a>"* && "$pg" == *"SSH login &lt;b&gt;x&lt;/b&gt; 59</a>"* && "$pg" != *"second line"* && "$pg" == *"o/alerts#1"* && "$pg" != *"issuecomment-110\""* ]]'
 check "AA3 settings links Alerts (#402)" 'curl -s $U/ | grep -q "<a id=\"alertlink\" href=\"alerts\">"'
 cp "$T/audit.pre" "$A"
 mv "$A" "$T/audit.bak"; mkdir "$A"; r4=$(apost reply "{\"n\":5,\"text\":\"x\",\"token\":\"$TOK\"}"); rmdir "$A"; mv "$T/audit.bak" "$A"

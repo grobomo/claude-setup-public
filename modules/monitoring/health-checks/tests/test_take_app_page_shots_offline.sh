@@ -52,6 +52,8 @@ for f in --network=none --memory=600m --cap-drop=all \
   --security-opt=no-new-privileges --userns=keep-id --rm; do
   ok "1c run has $f" "$(grep -x -- "$f" "$T/args")"
 done
+ok "1c2 --user is the caller uid:gid (#864)" \
+  "$(grep -x -A1 -- --user "$T/args" | grep -x "$(id -u):$(id -g)")"
 ok "1d repo copy read-only" "$(grep -x '.*:/src:ro,Z' "$T/args")"
 ok "1e image" "$(grep -x localhost/claude-browser "$T/args")"
 ok "1f sample app script" \

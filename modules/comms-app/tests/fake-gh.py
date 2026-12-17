@@ -42,16 +42,16 @@ elif p.startswith("repos/p/q/contents/images/"):  # #125: picture
     png = b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", 80, 60, 8, 2, 0, 0, 0)) \
         + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")
     print(json.dumps({"content": base64.b64encode(png).decode(), "sha": "abc123"}))
-elif p.startswith("repos/o/alerts/issues?"):  # #402: GitHub honours state=
-    al = [{"number": 3, "title": "SSH login <b>x</b>", "state": "open", "created_at": "2026-12-01T10:00:00Z",
-           "html_url": "https://github.com/o/alerts/issues/3"},
-          {"number": 5, "title": "VPN login", "state": "open", "created_at": "2026-12-03T10:00:00Z",
-           "html_url": "https://github.com/o/alerts/issues/5"},
-          {"number": 4, "title": "old closed alert", "state": "closed", "created_at": "2026-12-02T10:00:00Z",
-           "html_url": "https://github.com/o/alerts/issues/4"},
-          {"number": 6, "title": "a PR", "state": "open", "pull_request": {}, "created_at": "2026-12-04T10:00:00Z",
-           "html_url": "https://github.com/o/alerts/pull/6"}]
-    print(json.dumps([x for x in al if "state=all" in p or x["state"] == "open"]))
+elif p == "repos/o/alerts/issues/1" or p == "repos/o/alerts/issues/2":  # #1047: comment counts
+    print(json.dumps({"comments": 60 if p.endswith("/1") else 1}))
+elif p.startswith("repos/o/alerts/issues/1/comments"):  # #1047: 60 comments, 50 a page, oldest first
+    pg = int((re.search(r"[?&]page=(\d+)", p) or [0, 1])[1])
+    cs = [{"body": "SSH login <b>x</b> %d\nsecond line" % i, "created_at": "2026-12-01T10:%02d:00Z" % i,
+           "html_url": "https://github.com/o/alerts/issues/1#issuecomment-%d" % (100 + i)} for i in range(60)]
+    print(json.dumps(cs[(pg - 1) * 50:pg * 50]))
+elif p.startswith("repos/o/alerts/issues/2/comments"):
+    print(json.dumps([{"body": "VPN login", "created_at": "2026-12-03T10:00:00Z",
+                       "html_url": "https://github.com/o/alerts/issues/2#issuecomment-900"}]))
 elif p.startswith("repos/o/r/issues?state=closed"):  # #161
     print(json.dumps([{"number": 9, "title": "shipped thing", "state": "closed", "labels": [],
                        "updated_at": "2026-01-05T00:00:00Z", "body": "Walrus done"},

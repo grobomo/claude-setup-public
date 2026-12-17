@@ -284,6 +284,12 @@ for c in "5 Now 3 $MGR" "5 Now 3 $W CLOSED"; do
   chk "C5 card '$c' -> worker stopped, row freed" '[[ $LOG == *"stop claude2 5 45 777"* && $LOG == *"act release 5 claude2"* ]] && [ -z "$(rows)" ]'
 done
 
+# #1046: manager took a routed card: an ERROR line; a closed card: none
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$MGR")"; : >"$T/log"; r
+chk "C6 #1046 routed card taken by the manager: ERROR line" '[[ $OUT == *"ERROR #5 claude2: route held a card the manager took"* ]]'
+reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W" CLOSED)"; : >"$T/log"; r
+chk "C7 #1046 closed card: no ERROR line" '[[ $OUT != *ERROR* ]]'
+
 # D: Now line and "moved out of Now" (review findings 1, 2)
 reset; cards "$(card 5 Queued 3 "$W")"; r; : >"$T/log"
 cards "$(card 5 Now 3 "$W")"; r
@@ -1021,6 +1027,50 @@ XEOF
 chmod +x "$T/bin/standing-skip"
 sage 360; reset; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
 chk "ST9 tool skips: journal says skip with the reason" 'grep -q "standing: skip (open card of the same job)" "$WL"'
+# #998: one card per starved worker, not one per run
+cat >"$T/bin/standing-n" <<'XEOF'
+#!/bin/bash
+echo "standing $*" >>"$RT/log"
+n=$(cat "$RT/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n >"$RT/n"
+if [ "$n" -le "${STANDING_DUE:-99}" ]; then echo "filed x: Queued: #$((900+n)) Job"
+else echo "nothing due"; fi
+XEOF
+chmod +x "$T/bin/standing-n"
+sage3() { echo "{\"claude2\": $1, \"claude3\": $1, \"claude4\": $1}" >"$SS"; }
+S3="$(( $(date +%s) - 360 ))"
+sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "ST10 3 starved, plenty due: 3 filings, 3 journal lines" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 3 ] && [ "$(grep -c "standing: filed #90[123]" "$WL")" = 3 ]'
+sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=1 ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "ST11 only 1 due: stops at the first 'nothing due' (2 calls), 1 filed" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 2 ] && [ "$(grep -c "standing: filed" "$WL")" = 1 ] && grep -q "standing: skip (nothing due)" "$WL"'
+sage 360; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "ST12 1 starved worker: exactly 1 filing" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
+# #997 (#976 phase 3): starved 30+ min and nothing filed -> one alert
+AL=$RT/sec.log; AM=$STATE_DIR/refill-alarm
+al() { grep -c "add-local alert Queue refill failed" "$AL" 2>/dev/null || true; }
+sage 1860; reset; rm -f "$AL" "$AM"; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL1 starved 31 min, nothing due: one alert naming why" '[ "$(al)" = 1 ] && grep -q "Queue refill failed: skip (open card of the same job)" "$AL"'
+sage 1920; reset; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL2 next run, still starved: no second alert" '[ "$(al)" = 1 ]'
+sage 1980; reset; r
+chk "AL3 filer files again: marker gone" '[ ! -e "$AM" ]'
+sage 1860; reset; rm -f "$AL"; cards "$(card 5 Now 3 "$W")"; : >"$STATE_DIR/STOP-ALL"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL4 stop-all: no alert" '[ ! -e "$AL" ]'
+rm -f "$STATE_DIR/STOP-ALL" "$AM"
+sage 1200; reset; rm -f "$AL"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL5 starved only 20 min: no alert" '[ ! -e "$AL" ]'
+sage 1860; reset; rm -f "$AL" "$AM"; : >"$RT/board-fails"; cat >"$T/bin/standing-err" <<'XEOF'
+#!/bin/bash
+exit 3
+XEOF
+chmod +x "$T/bin/standing-err"; ROUTE_STANDING_CMD=$T/bin/standing-err r; rm -f "$RT/board-fails"
+chk "AL6 filer fails (board add error): alert too" '[ "$(al)" = 1 ]'
+# AL7: 3 workers starved 31 min, 1 filing then "nothing due": filed_any -> no alert
+S31="$(( $(date +%s) - 1860 ))"
+sage3 "$S31"; reset; rm -f "$AL" "$AM" "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=1 ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "AL7 filed once then nothing due: no alert" '[ ! -e "$AL" ] && [ ! -e "$AM" ]'
+sage 1860; reset; rm -f "$AL" "$AM"; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL8 alert text: fix the cause, hand filing only a stopgap" 'grep -q "fix the cause" "$AL" && grep -q "only as a stopgap" "$AL" && ! grep -q "Refill the queue by hand" "$AL"'
+rm -f "$AM"
 # Z: #365 a raising step must not stop the later ones. The driver
 # imports the script, makes one step raise and logs which ran.
 cat >"$T/drive.py" <<'EOF2'
