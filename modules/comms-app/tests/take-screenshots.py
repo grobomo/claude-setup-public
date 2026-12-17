@@ -3380,9 +3380,17 @@ def report_fonts(browser):
     pg = ctx.new_page()
     pg.goto(base + "/")
     pg.wait_for_selector("body")
-    ok = pg.evaluate("document.fonts.load('17px TestSans').then("
-                     "f => f.length)") if not os.environ.get(
-                         "TEST_NATIVE_FONT") else 1
+    ok = 1
+    if not os.environ.get("TEST_NATIVE_FONT"):
+        try:
+            ok = pg.evaluate("Promise.all(['400','700'].map(w => "
+                             "document.fonts.load(w+' 17px TestSans')))"
+                             ".then(r => r.every(f => f.length))")
+        except Exception as e:
+            ctx.close()
+            fail("#1033 font: loading TestSans was rejected: %s"
+                 % str(e).splitlines()[0])
+            return
     native = pg.evaluate(PROBE_JS, [PROBE, "sans-serif"])
     forced = pg.evaluate(PROBE_JS, [PROBE, "TestSans"])
     body = pg.evaluate("getComputedStyle(document.body).fontFamily")
@@ -3408,6 +3416,10 @@ with sync_playwright() as p:
     _nc = browser.new_context
     _fontjs = test_font_script()
     def _ctx(plain=False, **kw):
+        if _fontjs:
+            # The app CSP (default-src 'none') blocks the data: font;
+            # test contexts bypass it (#1033, run 50022319031).
+            kw.setdefault("bypass_csp", True)
         c = _nc(**kw)
         if _fontjs:
             c.add_init_script(_fontjs)
