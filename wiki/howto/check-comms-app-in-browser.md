@@ -33,7 +33,7 @@ It still exits 3 ("skipped", say so in the PR) only when setup cannot work: no r
 
 ## Same font as CI (#1033)
 
-CI (Ubuntu) and the local image resolve `sans-serif` to different fonts, so text wrapped differently and layout checks (grid top, one-line titles) passed locally but failed in CI. Now every page in take-screenshots.py uses one shipped font (tests/fonts, DejaVu Sans, as `TestSans`), in CI and locally. The log has `font:` lines: the body family, the loaded fonts, and the probe width of the machine's own `sans-serif` next to `TestSans`. A FAIL "TestSans did not load" means the forcing broke. `TEST_NATIVE_FONT=1` turns it off to see the machine's own font.
+CI (Ubuntu) and the local image resolve `sans-serif` to different fonts, so text wrapped differently. take-screenshots.py probes both on a blank page: the machine's own `sans-serif` and the shipped DejaVu Sans (tests/fonts, as `TestSans`). If the widths differ (the local image) it forces `TestSans` on every page; if they match (the CI runner already uses DejaVu) it changes nothing, because forcing there shifted the layout and failed #281 and #956 (run 50023846321). The log has two `font:` lines: loaded fonts with both widths, and whether it forced. A FAIL "TestSans did not load" means the shipped font broke. `TEST_NATIVE_FONT=1` never forces.
 
 ## Known limits
 

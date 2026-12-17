@@ -30,11 +30,12 @@ for fn, h in PIN.items():
     check("font file %s has the pinned hash" % fn, got == h)
 check("font license shipped", os.path.exists(os.path.join(H, "fonts", "LICENSE-DejaVu.txt")))
 
-# Run only test_font_script (the file itself runs a browser on import).
+# Run only test_font_faces/_script (the file itself runs a browser on import).
 tree = ast.parse(SRC)
-fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "test_font_script")
+fn = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+      and n.name in ("test_font_faces", "test_font_script")]
 ns = {"os": os, "FONT_DIR": os.path.join(H, "fonts"), "json": __import__("json")}
-exec(compile(ast.Module([fn], []), "x", "exec"), ns)
+exec(compile(ast.Module(fn, []), "x", "exec"), ns)
 os.environ.pop("TEST_NATIVE_FONT", None)
 js = ns["test_font_script"]()
 check("script defines TestSans from a data: URI",
@@ -44,7 +45,10 @@ check("script forces the font with !important", "!important" in js)
 os.environ["TEST_NATIVE_FONT"] = "1"
 check("TEST_NATIVE_FONT=1 turns it off", ns["test_font_script"]() == "")
 check("every context gets the script", "c.add_init_script(_fontjs)" in SRC)
-check("the report runs before the shots", "    report_fonts(browser)\n" in SRC)
+check("the font is forced only if the report says so",
+      'test_font_script() if report_fonts(browser) else ""' in SRC)
+check("report skips forcing when widths match",
+      "abs(native - forced) > 0.5" in SRC)
 check("report prints the font line", 'print("font: ' in SRC)
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)

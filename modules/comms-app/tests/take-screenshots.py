@@ -3350,18 +3350,23 @@ PROBE_JS = """([t, f]) => { const s = document.createElement('span');
   const w = s.getBoundingClientRect().width; s.remove(); return w; }"""
 
 
+def test_font_faces():
+    """(weight, base64) of the shipped DejaVu Sans files."""
+    import base64
+    return [(wt, base64.b64encode(open(os.path.join(FONT_DIR, fn), "rb").read()).decode())
+            for fn, wt in (("DejaVuSans.ttf", 400), ("DejaVuSans-Bold.ttf", 700))]
+
+
 def test_font_script():
     """#1033: the layout checks must measure the same text widths in CI
     (Ubuntu fonts) and in the local check (the #187 image, other fonts).
     So every page uses ONE shipped font file (tests/fonts, DejaVu Sans)
     instead of whatever 'sans-serif' means on the machine. Set
     TEST_NATIVE_FONT=1 to turn it off (see the machine's own font)."""
-    import base64
     if os.environ.get("TEST_NATIVE_FONT"):
         return ""
     faces = ""
-    for fn, wt in (("DejaVuSans.ttf", 400), ("DejaVuSans-Bold.ttf", 700)):
-        b = base64.b64encode(open(os.path.join(FONT_DIR, fn), "rb").read()).decode()
+    for wt, b in test_font_faces():
         faces += ("@font-face{font-family:TestSans;font-weight:%d;"
                   "src:url(data:font/ttf;base64,%s)}" % (wt, b))
     # No documentElement yet at document start: adoptedStyleSheets works.
@@ -3372,36 +3377,39 @@ def test_font_script():
 
 
 def report_fonts(browser):
-    """#1033: print the font in use, so a CI/local mismatch shows in the
-    log. Two probes: the machine's own 'sans-serif' (differs between CI
-    and the local image, which is why checks passed locally and failed in
-    CI) and the shipped font (FAIL if it did not load)."""
-    ctx = browser.new_context(plain=True, viewport={"width": 375, "height": 600})
+    """#1033: print the font in use and decide if forcing is needed.
+    Probes (on a blank page, no app CSP in the way) the machine's own
+    'sans-serif' and the shipped font. Same width = the machine already
+    uses DejaVu (the CI runner), so forcing would only change the app's
+    layout for no gain: returns False. Different width (the local image)
+    = force the shipped font: returns True. FAIL if it did not load."""
+    ctx = browser.new_context(viewport={"width": 375, "height": 600})
     pg = ctx.new_page()
-    pg.goto(base + "/")
-    pg.wait_for_selector("body")
-    ok = 1
-    if not os.environ.get("TEST_NATIVE_FONT"):
-        try:
-            ok = pg.evaluate("Promise.all(['400','700'].map(w => "
-                             "document.fonts.load(w+' 17px TestSans')))"
-                             ".then(r => r.every(f => f.length))")
-        except Exception as e:
-            ctx.close()
-            fail("#1033 font: loading TestSans was rejected: %s"
-                 % str(e).splitlines()[0])
-            return
+    pg.goto("about:blank")
     native = pg.evaluate(PROBE_JS, [PROBE, "sans-serif"])
-    forced = pg.evaluate(PROBE_JS, [PROBE, "TestSans"])
-    body = pg.evaluate("getComputedStyle(document.body).fontFamily")
-    loaded = pg.evaluate("[...document.fonts].filter(f=>f.status=='loaded')"
-                         ".map(f=>f.family+' '+f.weight)")
-    print("font: body family=%s | loaded=%s" % (body, loaded))
-    print("font: probe width 17px: machine sans-serif=%.1f, TestSans=%.1f"
-          % (native, forced))
+    forced, loaded = 0, []
+    try:
+        loaded = pg.evaluate("""async (faces) => {
+          for (const [w, b64] of faces) {
+            const f = new FontFace('TestSans', 'url(data:font/ttf;base64,'+b64+')', {weight: w});
+            document.fonts.add(await f.load()); }
+          return [...document.fonts].map(f => f.family+' '+f.weight)}""",
+                             [[w, b64] for w, b64 in test_font_faces()])
+        forced = pg.evaluate(PROBE_JS, [PROBE, "TestSans"])
+    except Exception as e:
+        ctx.close()
+        fail("#1033 font: loading TestSans was rejected: %s"
+             % str(e).splitlines()[0])
+        return False
     ctx.close()
-    if not ok:
+    force = abs(native - forced) > 0.5 and not os.environ.get("TEST_NATIVE_FONT")
+    print("font: loaded=%s | probe width 17px: machine sans-serif=%.1f, TestSans=%.1f"
+          % (loaded, native, forced))
+    print("font: %s" % ("forcing TestSans on every page" if force else
+          "machine sans-serif already matches (or TEST_NATIVE_FONT): not forced"))
+    if len(loaded) < 2:
         fail("#1033 font: the shipped TestSans font did not load")
+    return force
 
 
 with sync_playwright() as p:
@@ -3414,7 +3422,7 @@ with sync_playwright() as p:
     # click Stop all, P0 and the alarm chip, so their contexts start
     # with them open. status_row() asks for plain=True (the real default).
     _nc = browser.new_context
-    _fontjs = test_font_script()
+    _fontjs = test_font_script() if report_fonts(browser) else ""
     def _ctx(plain=False, **kw):
         if _fontjs:
             # The app CSP (default-src 'none') blocks the data: font;
@@ -3431,7 +3439,6 @@ with sync_playwright() as p:
     def _ctx_with_timeout(*a, **k):  # #951: every context gets the timeout
         c = _new_context(*a, **k); c.set_default_timeout(SHOT_TIMEOUT_MS); return c
     browser.new_context = _ctx_with_timeout
-    report_fonts(browser)
     for mode in ("light", "dark"):
         ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                                   color_scheme=mode, locale="en-US",
