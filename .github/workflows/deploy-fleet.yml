@@ -19,19 +19,6 @@ on:
         description: "Apply changes (off = dry run)"
         type: boolean
         default: false
-  # #453: apply-pending-approvals.yml calls this (same logic, no copy).
-  workflow_call:
-    inputs:
-      tags:
-        type: string
-        required: true
-      limit:
-        type: string
-        required: false
-        default: ""
-      apply:
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
