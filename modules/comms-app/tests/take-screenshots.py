@@ -838,7 +838,17 @@ def shots(page, mode):
     VT = {}
 
     def vf1(r):
-        d = r.fetch().json()
+        # A reload cancels an in-flight poll; its
+        # fetch then fails ("Response has been
+        # disposed"). Skip it, never raise.
+        try:
+            d = r.fetch().json()
+        except Exception:
+            try:
+                r.abort()
+            except Exception:
+                pass
+            return
         VT.update((i["n"], i["title"]) for i in d)
         r.fulfill(json=[dict(i, status="Verify")
                         if i["n"] == 4 else i
@@ -849,7 +859,10 @@ def shots(page, mode):
     for when in ("fold=[]", "after unfold"):
         if when == "fold=[]":
             page.evaluate('localStorage.setItem("fold","[]")')
-        page.reload(); page.wait_for_selector(VB)
+        with page.expect_response(
+                lambda x: "/api/list" in x.url):
+            page.reload()
+        page.wait_for_selector(VB)
         page.wait_for_timeout(500)
         if page.get_attribute(VB, "aria-expanded") != "false":
             fail(f"#1110 {when}: Verify not folded")
