@@ -42,6 +42,28 @@ check("idle: gap capped at 5 min (router off)",
 check("idle: no beat in window -> None",
       s.idle_minutes(L[:1], NOW - 24 * H, NOW) is None)
 
+# #916 starved: no-cards share of worker time (15 min cap)
+SL = [beat(600, w1="no-cards", w2="busy"),   # 120 s each
+      beat(480, w1="no-cards", w2="busy"),
+      beat(360, w1="busy", w2="busy"),
+      beat(240, w1="busy", w2="busy"),
+      beat(120, w1="busy", w2="busy"),
+      "junk"]
+# 2 workers x 600 s = 1200 s; no-cards = 240 s -> 20 %
+def sv(lines, lim=20):
+    return s.starved_line(lines, NOW - 24 * H, NOW, lim)
+check("starved: known share 20 %, equal is ok",
+      sv(SL) == "- ok: starved: 20 % of worker time no-cards;"
+      " limit 20 %")
+check("starved: over the limit is OVER",
+      sv(SL, 19).startswith("- OVER: starved: 20 %"))
+# a 3 h gap counts 15 min: 900 s no-cards, 60 s busy -> 94 %
+check("starved: 15 min cap on a long gap",
+      "starved: 94 %" in sv([beat(3 * H, w1="no-cards"),
+                             beat(60, w1="busy")], 60))
+check("starved: empty history -> no data",
+      sv([]).startswith("- no data: starved"))
+
 PRS = [{"number": 5, "createdAt": "2026-12-13T04:00:00Z",
         "headRefName": "claude2/5-a"},
        {"number": 6, "createdAt": "2026-12-12T00:00:00Z",
@@ -176,12 +198,12 @@ os.environ.update(ROUTER_HISTORY=hist, SECRETARY_DB=db,
                   SCORE_NOW=str(NOW))
 txt = s.score("o/r", 24, NOW, gh(json.dumps(PRS)))
 lines = txt.splitlines()
-check("score: 5 lines; PR 6 h and item 90 min over defaults",
+check("score: 7 lines; PR 6 h and item 90 min over defaults",
       lines[0] == "## Manager scorecard (24 h)" and
       [x.split(":")[0] for x in lines[2:]] ==
-      ["- ok", "- OVER", "- OVER", "- no data", "- no data",
-       "- no data"]
-      and "item 2 (#11); limit 60" in lines[4])
+      ["- ok", "- ok", "- OVER", "- OVER", "- no data",
+       "- no data", "- no data"]
+      and "item 2 (#11); limit 60" in lines[5])
 check("score: gh gets the repo", calls[-1][-2:] == ["-R", "o/r"])
 os.environ.pop("PUBLIC_REPO", None)
 s.score("o/r", 24, NOW, gh("[]"), "p/pub")
@@ -209,8 +231,8 @@ check("score: limits from env; equal is not over",
 os.environ.update(ROUTER_HISTORY=os.path.join(t, "none"),
                   SECRETARY_DB=os.path.join(t, "none.db"))
 txt = s.score("o/r", 24, NOW, gh("", 1))
-check("score: missing sources -> 6 no-data lines, no OVER",
-      txt.count("- no data:") == 6 and "OVER" not in txt)
+check("score: missing sources -> 7 no-data lines, no OVER",
+      txt.count("- no data:") == 7 and "OVER" not in txt)
 txt = s.score("o/r", 24, NOW, gh('[{"number": 1, "headRefName": "claude2/1-x"}]'))
 check("score: bad PR JSON -> no data",
       "- no data: worker PRs (bad JSON)" in txt)

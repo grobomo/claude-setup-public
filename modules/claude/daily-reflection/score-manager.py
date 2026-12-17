@@ -7,6 +7,8 @@ Worker PRs live in the public repo: look there for --pr-repo R,
 else env PUBLIC_REPO, else OWNER/REPO (#730).
 - idle: minutes workers sat idle while worker-ok cards were
   queued (router states "cap" and "start-fails");
+- starved: share of worker time in router state "no-cards" (free
+  worker, nothing it may take; #916); OVER above SCORE_STARVE_PCT;
 - pr: the oldest open worker PR (branch claudeN/...), wait in h;
 - item: the longest wait of any secretary item (created or due
   -> closed, or now if still open);
@@ -31,10 +33,13 @@ Data (env, tests stub these):
   USAGE_CSV       usage-limits.csv: epoch,5h %,weekly %,weekly
                   reset epoch (STATE_DIR/usage-limits.csv)
   SCORE_NOW       epoch seconds (default: now)
-Limits (env): SCORE_IDLE_MIN 30, SCORE_PR_HOURS 4,
+Limits (env): SCORE_IDLE_MIN 30, SCORE_STARVE_PCT 20, SCORE_PR_HOURS 4,
   SCORE_ITEM_MIN 60, SCORE_ALARM_MIN 30.
 """
 import csv, datetime, json, os, re, shlex, sqlite3, subprocess, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I
+from router_history import worker_states  # noqa: E402
 
 STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
     "~/.local/state/claude-setup")
@@ -251,6 +256,17 @@ def line(over, text):
     return f"- {'OVER' if over else 'ok'}: {text}"
 
 
+def starved_line(lines, since, now, lim):
+    """Score line: % of worker time in "no-cards", or no data."""
+    st = worker_states(lines, since, now)
+    tot = sum(st.values())
+    if not tot:
+        return "- no data: starved workers (no router history)"
+    pct = 100 * st.get("no-cards", 0) / tot
+    return line(pct > lim, f"starved: {pct:.0f} % of worker time "
+                f"no-cards; limit {lim} %")
+
+
 def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
     pr_repo = pr_repo or os.environ.get("PUBLIC_REPO") or repo
     since = now - hours * 3600
@@ -260,9 +276,10 @@ def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
         STATE, "router-history.jsonl")
     try:
         with open(p, encoding="utf-8") as f:
-            idle = idle_minutes(f, since, now)
+            hist = f.readlines()
     except OSError:
-        idle = None
+        hist = []
+    idle = idle_minutes(hist, since, now)
     if idle is None:
         out.append("- no data: idle workers (no router history)")
     else:
@@ -273,6 +290,8 @@ def score(repo, hours, now, runner=subprocess.run, pr_repo=None):
                         f"worker-ok cards were queued"
                         + (f" ({per})" if per else "")
                         + f"; limit {lim}"))
+    out.append(starved_line(hist, since, now,
+                            env_int("SCORE_STARVE_PCT", 20)))
     lim = env_int("SCORE_PR_HOURS", 4)
     cmd = shlex.split(os.environ.get("SCORE_PRS_CMD") or
                       "gh pr list --state open --limit 100 --json "
