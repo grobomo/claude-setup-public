@@ -53,6 +53,8 @@ t "8 mixed: only the bad host" 1 "claude5@down: unreachable
 claude5@vps2: FAIL board repo"
 # roster -> list (no WORKER_LIST): remote lines used, comments skipped
 unset WORKER_LIST
+# no real getent: a host with a local claude5 would add a line (#899)
+export LOCAL_WORKERS_CMD=true
 printf '# c\nvps2 claude5 2\nlocal claude2 1\nbad line\n' > "$T/roster"
 ROUTE_ROSTER="$T/roster" t "9 roster line read" 1 "claude5@vps2: FAIL board repo"
 # -ctl alias: probe and check get the login alias (strip -ctl)
