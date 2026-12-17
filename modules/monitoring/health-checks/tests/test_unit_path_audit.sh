@@ -33,6 +33,7 @@ comms-app/comms-app comms-app/render-private-wiki
 monitoring/heartbeat/check-manager-session
 monitoring/disk-monitor/clean-claude-scratch
 monitoring/disk-monitor/prune-podman-images
+monitoring/disk-monitor/snapshot-disk-fill
 monitoring/leak-scan/scan-all-repos-for-leaks
 monitoring/repo-fingerprints/check-repo-fingerprints
 monitoring/security-digest/post-security-digest
