@@ -379,7 +379,7 @@ def shots(page, mode):
     # #1012: at 375 px the title is one line (one client rect for its
     # text) and the header buttons stay inside the screen.
     g = page.evaluate("""(()=>{var h=document.getElementById('home'),
-      r=document.createRange();r.selectNodeContents(h);
+      r=document.createRange();r.selectNodeContents(h.firstChild);
       var b=document.getElementById('hicons').getBoundingClientRect();
       return [r.getClientRects().length,
         Math.max.apply(null,[].map.call(document.querySelectorAll('#hicons button:not([hidden])'),
