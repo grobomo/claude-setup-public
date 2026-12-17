@@ -42,7 +42,7 @@ Cost check (#1027): `tools/report-reflection-cost --days 7` reads costs.log and 
     python3 -I $S $R --pr-repo $P
 
 Scores the manager, not the workers, on the last 24 h. Time the manager was usage-limited (5h or weekly at 100 %, read from usage-limits.csv, env USAGE_CSV) is cut from secretary item waits and watchdog streaks, and shown as "- info: manager usage-limited N min (weekly|5h)" (#781); no CSV gives "- no data: usage limits" and the old numbers. One line each, "- ok:", "- OVER:" (over its limit) or "- no data:":
-- idle: worker minutes in router state `cap` or `start-fails` (free worker, cards it could take). Source: `router-history.jsonl`, one heartbeat line per router run, appended by `wake-idle-claude.sh`. A gap over 5 min between runs counts 5 min.
+- idle: worker minutes in router state `cap` or `start-fails` (free worker, cards it could take), only while `queued_ok` is not empty (#1061). Source: `router-history.jsonl`, one heartbeat line per router run, appended by `wake-idle-claude.sh`. A gap over 5 min between runs counts 5 min.
 - starved: share of worker time in state `no-cards` (free worker, nothing it may take), same file, read by `router_history.py` (a beat counts at most 15 min). OVER above `SCORE_STARVE_PCT` (20) percent; "no data" without history (#916).
 - PR wait: hours since the oldest open worker PR (branch `claudeN/...`, N 2-9) was opened (`gh pr list`). Looked up in `--pr-repo R`, else env `PUBLIC_REPO`, else the board repo (#730); the run passes `PUBLIC_REPO` on.
 - item wait: the longest secretary item wait (created, or due for a reminder, until closed or now) that ran into the window.
@@ -51,7 +51,7 @@ Scores the manager, not the workers, on the last 24 h. Time the manager was usag
 
 Limits (env): `SCORE_IDLE_MIN` 30, `SCORE_PR_HOURS` 4, `SCORE_ITEM_MIN` 60, `SCORE_ALARM_MIN` 30. Starting values; tune them after a week. The reflection run writes it to DATE/scorecard.md (stage 2 reads it too); the post step adds it to the comment and turns each "- OVER:" line into a "Reflection: scorecard: ..." card in Queued (for the manager, no ask).
 
-Known gap: `cap` is counted as idle even when no worker-ok card is queued (the heartbeat does not carry the queue length). The router is a protected path; adding a `queued` count there is a separate change.
+Idle counts a beat only when its `queued_ok` list (the heartbeat) is not empty: no worker-ok card queued means nothing was waiting (#1061). Old rows without the key count as before.
 
 ## Posting
 
