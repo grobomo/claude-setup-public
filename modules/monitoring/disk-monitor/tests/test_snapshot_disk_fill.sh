@@ -22,7 +22,7 @@ export SNAP_ROOTS="/r1:/r2"
 S="$D/snapshot-disk-fill.py"
 SD="$T/snaps"
 run() { python3 -I "$S" --dir "$SD" "$@"; }
-n() { ls "$SD" 2>/dev/null | grep -c '^snapshot-.*txt$'; }
+n() { find "$SD" -name 'snapshot-*.txt' 2>/dev/null | wc -l; }
 # an open 3 MB file held by this shell, found via fake /proc
 mkdir -p "$T/proc/42/fd"; echo c > "$T/proc/42/comm"
 head -c 3145728 /dev/zero > "$T/held"; ln -s "$T/held" "$T/proc/42/fd/3"
@@ -52,7 +52,7 @@ i=0; while [ $i -lt 25 ]; do
   DISK_NOW=$((1010000 + i * 700)); export DISK_NOW; run >/dev/null; i=$((i+1))
 done
 check "keeps only 20" '[ "$(n)" = 20 ]'
-check "no .tmp left" '[ -z "$(ls "$SD" | grep tmp)" ]'
+check "no .tmp left" '[ -z "$(find "$SD" -name '*.tmp')" ]'
 
 # card links newest snapshot (check-disk-usage.py)
 export DISK_SNAP_DIR="$SD"
