@@ -95,6 +95,16 @@ def apply_filter(kind, raw):
                     continue
                 out.add(f[3])
         return "\n".join(sorted(out))
+    if kind == "scopes":
+        # `gh api -i user`: keep the x-oauth-scopes header, names only
+        # (the body has account details; never kept). Fine-grained
+        # tokens send no header: that is a value too (#258 1b).
+        for l in text.splitlines():
+            if l.lower().startswith("x-oauth-scopes:"):
+                return "\n".join(sorted(x.strip() for x in l.split(":", 1)[1].split(",") if x.strip()))
+            if not l.strip():
+                break  # end of headers
+        return "(no x-oauth-scopes header)"
     raise ValueError("unknown filter " + kind)
 
 
@@ -126,6 +136,8 @@ def snapshot():
             snap[e["name"]] = {"skipped": err}
         elif err:
             snap[e["name"]] = {"error": err}
+            if e.get("if_readable"):
+                snap[e["name"]]["if_readable"] = True
         else:
             snap[e["name"]] = {"hash": sha(val), "show": scrub(val, 400) if e.get("show") else None}
     return snap
@@ -182,7 +194,8 @@ def cmd_baseline(url):
     bad = [n for n, v in snap.items() if "error" in v]
     print("security-guard anchor: " + anchor)
     for n in bad:
-        print("warning: %s unreadable: %s" % (n, snap[n]["error"]))
+        note = " (if_readable: not checked until readable)" if snap[n].get("if_readable") else ""
+        print("warning: %s unreadable: %s%s" % (n, snap[n]["error"], note))
     return 0
 
 
@@ -208,7 +221,11 @@ def find_drift(anchor):
         elif b is None:
             out.append(("unbaselined", name, "new entry, not in baseline"))
         elif "error" in c:
-            out.append(("unreadable", name, c["error"]))
+            # if_readable (#258 1b): root-only files this user may never
+            # read. Unreadable at baseline AND now = nothing to compare
+            # (phase 3 reads it as root). Readable then, not now = finding.
+            if not (c.get("if_readable") and "error" in b):
+                out.append(("unreadable", name, c["error"]))
         elif "skipped" in c:
             continue
         elif c.get("hash") != b.get("hash"):
