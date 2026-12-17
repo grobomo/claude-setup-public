@@ -7,3 +7,5 @@
 - No local Chrome? Download the CI artifact (`gh run download RUN -n comms-app-screenshots`) and look at the PNGs: it showed the cause in one view.
 
 The conversation view has its own fixed title at top 0 (over the bar), so its sheet starts at `--hh - --ah`, not `--hh`. Browser checks written for a title at 0 must expect the bar height (CI #844 fix run 3).
+
+A rebase conflict resolved by "keep mine" can undo a neighbour's change on the same CSS line (here main's #sbar padding .2em became .3em again). After a rebase, word-diff the file against main: only your own changes should show. And a fixed element has `offsetParent` null: do not test it to ask "is it shown" (fix run 4).

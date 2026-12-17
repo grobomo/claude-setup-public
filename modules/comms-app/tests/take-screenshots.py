@@ -1935,6 +1935,14 @@ def shots(page, mode):
     def fill_create():
         page.fill("#ntitle", "help test")
         page.click("#ncreate")
+    # #844: if the next click is blocked, say what covers the ? and
+    # what --ah is (CI is the only browser: #694)
+    cov = page.evaluate("""(()=>{var h=document.querySelector('#help').getBoundingClientRect(),
+      e=document.elementFromPoint(h.left+h.width/2,h.top+h.height/2);
+      return [e?e.outerHTML.slice(0,200):null,
+        document.documentElement.style.getPropertyValue('--ah'),scrollY]})()""")
+    if cov[0] is None or not cov[0].startswith('<button id="help"'):
+        fail("#844 the ? is covered by %r (--ah %r, scrollY %r)" % tuple(cov))
     page.click("#help"); snap("13-help-menu")
     api_new(True)
     # #150: a picked priority must not stick to the next new issue.
