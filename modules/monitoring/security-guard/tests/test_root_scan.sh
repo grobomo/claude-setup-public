@@ -172,11 +172,12 @@ ln -sf "$T/target" "$S/claude-guard.rules"; I3=$T/inst3
 out=$(inst_fixed "$S" "$I3"); rc=$?
 check "36 symlinked source file: refused, nothing installed" '[ $rc -eq 1 ] && grep -q "claude-guard.rules is a symlink" <<<"$out" && [ ! -e "$I3" ]'
 cp "$D/claude-guard.rules" --remove-destination "$S/"; ln -s "$S" "$T/share-link"
-out=$(inst_fixed "$T/share-link" "$I3"); rc=$?
-check "37 symlinked fixed folder: refused, nothing installed" '[ $rc -eq 1 ] && grep -q "share-link is a symlink" <<<"$out" && [ ! -e "$I3" ]'
-rm "$S/claude-guard-root-scan.timer"
-out=$(inst_fixed "$S" "$I3"); rc=$?
-check "38 missing source file: refused" '[ $rc -eq 1 ] && grep -q "timer is a symlink or not a file" <<<"$out" && [ ! -e "$I3" ]'
+I5=$T/inst5
+out=$(inst_fixed "$T/share-link" "$I5"); rc=$?
+check "37 symlinked fixed folder: refused, nothing installed" '[ $rc -eq 1 ] && grep -q "share-link is a symlink" <<<"$out" && [ ! -e "$I5" ]'
+I4=$T/inst4; rm "$S/claude-guard-root-scan.timer"
+out=$(inst_fixed "$S" "$I4"); rc=$?
+check "38 missing source file: refused" '[ $rc -eq 1 ] && grep -q "timer is a symlink or not a file" <<<"$out" && [ ! -e "$I4" ]'
 
 echo "root scan: $pass passed, $fail failed"
 [ "$fail" = 0 ]
