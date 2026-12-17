@@ -27,11 +27,12 @@ open(fake, "w").write(
 app.SCHED = fake
 app.SCHED_TTL = 1
 
-# first call waits (no copy yet)
+# first call does not wait (#1130): warming, one background run
 t = time.time()
-app.schedule_data()
-check("first call waits for the script", time.time() - t >= 4.5)
-check("one run so far", len(open(cnt).read()) == 1)
+r = app.schedule_data()
+check("first call returns at once, warming", time.time() - t < 0.5 and r.get("warming") is True)
+time.sleep(5.5)
+check("one run so far, copy filled", len(open(cnt).read()) == 1 and app._SCHED)
 
 # (a) after the TTL: instant, old copy
 time.sleep(1.2)
