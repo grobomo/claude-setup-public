@@ -1,15 +1,15 @@
-#!/bin/bash
+#!/bin/sh
 # Tests clean-own-tmp.sh (#1142) in a temp dir: fake old entries, a
 # symlink to outside, a live cwd, a registered git worktree.
 # Safe anywhere: changes nothing outside a temp dir.
-# Usage: bash tests/test_clean_own_tmp.sh
+# Usage: sh tests/test_clean_own_tmp.sh
 # Checks are strings run by eval (shellcheck cannot see inside).
 # shellcheck disable=SC2016,SC2034
 set -u
 S=$(cd "$(dirname "$0")/.." && pwd)/clean-own-tmp.sh
 T=$(mktemp -d)
-pids=()
-trap 'kill "${pids[@]}" 2>/dev/null; rm -rf "$T"' EXIT INT TERM
+pids=
+trap '[ -z "$pids" ] || kill $pids 2>/dev/null; rm -rf "$T"' EXIT INT TERM
 pass=0 fail=0
 ok() { echo "PASS  $1"; pass=$((pass+1)); }
 no() { echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); }
@@ -33,14 +33,14 @@ setup() {
 }
 export CLEAN_TMP_DIRS="$T/tmp" CLEAN_TMP_REPOS="$T/repo"
 setup
-(cd "$T/tmp/busy" && exec sleep 300) & pids+=($!)
+(cd "$T/tmp/busy" && exec sleep 300) & pids="$pids $!"
 sleep 0.2; touch -t "$OLD" "$T/tmp/busy"
-out=$(bash "$S" --dry-run 2>&1)
+out=$(sh "$S" --dry-run 2>&1)
 chk "dry run lists old dir" '[[ $out == *"would delete"*"/olddir"* ]]'
 chk "dry run lists old file" '[[ $out == *"/oldfile"* ]]'
 chk "dry run prints total" '[[ $out == *"would delete 4 entries"* ]]'
 chk "dry run deletes nothing" '[ -d "$T/tmp/olddir" ] && [ -f "$T/tmp/oldfile" ]'
-out=$(bash "$S" 2>&1)
+out=$(sh "$S" 2>&1)
 chk "old dir deleted" '[ ! -e "$T/tmp/olddir" ]'
 chk "old file deleted" '[ ! -e "$T/tmp/oldfile" ]'
 chk "new file kept" '[ -f "$T/tmp/newfile" ]'
@@ -51,7 +51,7 @@ chk "unregistered old dir deleted" '[ ! -e "$T/tmp/wtdead" ]'
 chk "symlink removed as link" '[ ! -L "$T/tmp/link" ]'
 chk "symlink target untouched" '[ -f "$T/outside/precious" ]'
 chk "stale worktree pruned" '! git -C "$T/repo" worktree list | grep -q wtgone'
-out=$(bash "$S" --days x 2>&1); rc=$?
+out=$(sh "$S" --days x 2>&1); rc=$?
 chk "bad --days exits 2" '[ $rc = 2 ]'
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

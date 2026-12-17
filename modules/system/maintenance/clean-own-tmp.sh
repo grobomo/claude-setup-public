@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 # clean-own-tmp.sh: delete MY old entries in /tmp and /var/tmp (#1142).
 # Run as each worker (no root, no sudo). Why: workers leave temp
 # worktrees and mktemp dirs much faster than the 10-day tmpfiles rule
@@ -26,40 +26,53 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[[ $days =~ ^[0-9]+$ ]] || { echo "clean-own-tmp: bad --days" >&2; exit 2; }
+case $days in ''|*[!0-9]*) echo "clean-own-tmp: bad --days" >&2; exit 2 ;; esac
 me=$(id -un)
 PROC=${CLEAN_TMP_PROC:-/proc}
+# POSIX sh (CI checks this folder with -s sh): lists are newline-
+# separated strings. Names holding a newline are never deleted
+# (find skips them below), so splitting on newlines is safe.
+nl='
+'
 if [ -n "${CLEAN_TMP_REPOS+x}" ]; then
-  read -r -a repos <<<"$CLEAN_TMP_REPOS"
+  repos=$CLEAN_TMP_REPOS
 else
-  repos=()
-  for g in "$HOME"/*/.git; do [ -e "$g" ] && repos+=("${g%/.git}"); done
+  repos=
+  for g in "$HOME"/*/.git; do [ -e "$g" ] && repos="$repos ${g%/.git}"; done
 fi
-read -r -a dirs <<<"${CLEAN_TMP_DIRS:-/tmp /var/tmp}"
+dirs=${CLEAN_TMP_DIRS:-/tmp /var/tmp}
 
 # Paths to keep: registered worktrees and live cwds of my processes.
-keep=()
-for r in "${repos[@]}"; do
+keep=
+for r in $repos; do
   [ "$dry" = 1 ] || git -C "$r" worktree prune 2>/dev/null
+  wl=$(git -C "$r" worktree list --porcelain 2>/dev/null)
   while IFS= read -r l; do
-    [[ $l == "worktree "* ]] && keep+=("${l#worktree }")
-  done < <(git -C "$r" worktree list --porcelain 2>/dev/null)
+    case $l in "worktree "*) keep="$keep${l#worktree }$nl" ;; esac
+  done <<EOT
+$wl
+EOT
 done
 for c in "$PROC"/[0-9]*/cwd; do
-  p=$(readlink "$c" 2>/dev/null) && keep+=("${p% (deleted)}")
+  p=$(readlink "$c" 2>/dev/null) && keep="$keep${p% (deleted)}$nl"
 done
 held() { # held ENTRY: true if a kept path is ENTRY or inside it
-  local k
-  for k in "${keep[@]}"; do
-    [ "$k" = "$1" ] || [[ $k == "$1"/* ]] && return 0
-  done
+  while IFS= read -r k; do
+    [ -n "$k" ] || continue
+    case $k in "$1"|"$1"/*) return 0 ;; esac
+  done <<EOT
+$keep
+EOT
   return 1
 }
 
 total=0 n=0 skipped=0
-for d in "${dirs[@]}"; do
+for d in $dirs; do
   [ -d "$d" ] || continue
-  while IFS= read -r -d '' e; do
+  list=$(find -P "${d%/}" -mindepth 1 -maxdepth 1 -user "$me" \
+    -mtime +"$days" ! -name "*$nl*" -print 2>/dev/null)
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
     if held "$e"; then skipped=$((skipped+1)); continue; fi
     # anything inside newer than N days: still in use, keep
     if [ -d "$e" ] && [ ! -L "$e" ] &&
@@ -75,7 +88,9 @@ for d in "${dirs[@]}"; do
       echo "deleted ${kb}K $e"
     fi
     total=$((total+kb)) n=$((n+1))
-  done < <(find -P "${d%/}" -mindepth 1 -maxdepth 1 -user "$me" -mtime +"$days" -print0 2>/dev/null)
+  done <<EOT
+$list
+EOT
 done
 verb=deleted; [ "$dry" = 1 ] && verb="would delete"
 echo "clean-own-tmp: $verb $n entries, $((total/1024)) MB; kept $skipped (in use)"
