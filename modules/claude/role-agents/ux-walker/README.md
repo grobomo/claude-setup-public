@@ -59,3 +59,16 @@ item.
 
 `modules/claude/role-agents/tests/test_file_ux_cards.sh` (fake board, secretary and gh),
 mapped in `tools/local-tests.d/ux-walker-file-cards-1050.conf`.
+
+## Layout checks (#1055, phase 2)
+
+- `checks_layout.py`: rules over the page facts (dicts, no browser needed):
+  `tap44`, `gap48`, `firstcard`, `overflow`, `clipped`. Each names its
+  principle and gives a stable key `ux:PAGE:RULE:ELEMENT`. `findings()`
+  returns the input of `file-ux-cards.py`; `checks_layout.py FACTS.json...`
+  prints it and exits 1 when there is a violation.
+- `add_layout_facts(page, facts)` adds two facts facts.py does not collect:
+  `first_card_top` and `clipped`. A missing fact is skipped, not a violation.
+  The JS part needs a browser: it is not run by the unit test here (no
+  Playwright on the worker host); the manager's browser run covers it.
+- Test: `tests/test_checks_layout.py`; a shrunk button in the fixture fails.
