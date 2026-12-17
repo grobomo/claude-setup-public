@@ -12,6 +12,7 @@ trap 'rm -rf "$T"' EXIT INT TERM
 export GH_LIMIT_DIR=$T/state GH=$T/gh BOARD_CONFIG=$T/board.env
 export BOARD_SEEN=$T/seen.json BOARD_SNAPSHOT=$T/snap
 export SECRETARY_DB=$T/none.db STATE_DIR=$T/sd
+export NOW_GRACE_MIN=0 BOARD_GONE=$T/gone.json  # #968: moves at once
 mkdir -p "$T/sd"
 printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
 echo '{"card": 4}' > "$T/sd/P0"  # #589: {p0-active} tag on #4

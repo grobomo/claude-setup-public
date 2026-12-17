@@ -9,8 +9,9 @@
 #    are fine: sync-now leaves those, #380);
 #  - a Now card has had no fresh task line for GRACE_S (default 1800)
 #    seconds. The grace covers sync lag: Now is re-synced at most
-#    every 15 min (wake-idle-claude.sh), so a card can lawfully sit in
-#    Now up to ~15 min after its line went stale.
+#    every 15 min (wake-idle-claude.sh), and sync-now keeps a card 30
+#    min after its line is gone (NOW_GRACE_MIN, #968), so a card can
+#    lawfully sit in Now up to ~45 min; checks.conf passes 3600.
 # Board unreadable (error, timeout) -> ok, output says skipped.
 # Test hooks: STATUS_NOW_BOARD (board command), STATUS_NOW_TIME
 # (epoch s), STATE_DIR (status files), BOARD_CONFIG.

@@ -12,6 +12,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 export BOARD_SNAPSHOT=$T/snap; echo '#7 [Queued] old card' > "$T/snap"
 export BOARD_QA=$T/qa.tsv BOARD_PRIOR=$T/prior.json
+export NOW_GRACE_MIN=0 BOARD_GONE=$T/gone.json  # #968: old tests move at once; 34g* set a grace
 export STATE_DIR=$T/sd0; mkdir -p "$STATE_DIR"  # #553: never the real P0 file
 export REFLECT_ENV=$T/none.env  # #786: never the real env file
 export LINK_REPO=  # #418: no links unless a test asks
@@ -308,6 +309,25 @@ check "34r sync-now: card back to Queued loses its Agent (#752)" '$B list Queued
 printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 --no-test t >/dev/null
 $B focus 90 >/dev/null; : > "$T/now.txt"; $B sync-now >/dev/null
 check "34s sync-now: card back to Verify keeps its Agent (#752)" '$B list Verify | grep -q "^#90 " && [ "$(agent 90)" != - ]'
+# #968: grace period: a Now card leaves only after its line has been
+# gone NOW_GRACE_MIN minutes; a line back in time moves nothing
+edits() { python3 -c 'import json,sys; print(sum(1 for c in json.load(open(sys.argv[1]))["calls"] if c[:2]==["project","item-edit"] and "F1" in c))' "$STATE"; }
+printf '91 claude2\n' > "$T/now.txt"; $B sync-now >/dev/null
+e0=$(edits); : > "$T/now.txt"
+out=$(NOW_GRACE_MIN=30 BOARD_TIME=1000000 $B sync-now 2>&1)
+check "34ga grace: line gone, card stays in Now, no move (#968)" '[ "$out" = "Now: (empty)" ] && $B list Now | grep -q "^#91 " && [ "$(edits)" = "$e0" ] && grep -q "\"91\": 1000000" "$BOARD_GONE"'
+out=$(NOW_GRACE_MIN=30 BOARD_TIME=1001000 $B focus 90 2>&1)
+check "34gb grace: focus elsewhere inside grace keeps #91 Now (#968)" '[[ "$out" != *"#91 ->"* ]] && $B list Now | grep -q "^#91 "'
+out=$(NOW_GRACE_MIN=30 BOARD_TIME=1001100 $B move 90 Verify 2>&1)
+check "34gb2 grace: an explicit move out of Now stays immediate (#968)" '$B list Verify | grep -q "^#90 "'
+printf '91 claude2\n' > "$T/now.txt"
+out=$(NOW_GRACE_MIN=30 BOARD_TIME=1001200 $B sync-now 2>&1)
+check "34gc grace: line back after 20 min, #91 never left Now, gone memory cleared (#968)" '[[ "$out" != *"#91 ->"* ]] && $B list Now | grep -q "^#91 " && [ "$(cat "$BOARD_GONE")" = "{}" ]'
+: > "$T/now.txt"; NOW_GRACE_MIN=30 BOARD_TIME=2000000 $B sync-now >/dev/null
+e0=$(edits); out=$(NOW_GRACE_MIN=30 BOARD_TIME=2001860 $B sync-now 2>&1)
+check "34gd grace: line gone 31 min, exactly one move -> Queued (#968)" '[[ "$out" == *"#91 -> Queued (not active)"* ]] && [ $(( $(edits) - e0 )) = 1 ] && [ -z "$($B list Now | grep "^#")" ]'
+NOW_GRACE_MIN=30 BOARD_TIME=2001900 $B sync-now >/dev/null
+check "34ge grace: next run forgets the moved card (#968)" '[ "$(cat "$BOARD_GONE")" = "{}" ]'
 # #380: a stale task line must not pull a card out of Verify
 printf '90 claude\n' > "$T/now.txt"; $B sync-now >/dev/null; $B verify 90 >/dev/null
 out=$($B sync-now 2>&1)

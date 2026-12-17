@@ -33,6 +33,7 @@ Cards are issues in REPO; the column is the Project's Status field.
                                     (record-claude-status.py --now, all Claudes);
                                     the only way cards enter Now
   board focus N [N ...]             working on #N: -> Now; other Now cards -> Queued
+                                    (#968: after NOW_GRACE_MIN, default 30, minutes)
                                     (or back to Verify/Parked if they came from there)
                                     (#107: also sets its Agent field to this agent)
   board agent N NAME                set the Agent field of #N by hand (#107)
@@ -806,7 +807,8 @@ class Board:
         # live read for the writes (item ids; never act on a stale copy).
         copy = self.cached_items()
         want, go = plan(copy)
-        if not self.needs_focus(go, copy):
+        # #968: a Now card inside its grace period counts as wanted
+        if not self.needs_focus(set(go) | grace_held(copy, set(go)), copy):
             print("Now: " + (" ".join(f"#{n}" for n in go) or "(empty)"))
             return
         # #819: one read of the project for the whole run (it was 2-3,
@@ -838,16 +840,20 @@ class Board:
     def focus(self, numbers, quiet=False, agents=None, items=None):
         """#87: the secretary hands over #N: #N -> Now, every other Now card
         -> Queued, so Now shows only what Claude is working on.
+        #968: a Now card leaves only after its line has been gone for
+        NOW_GRACE_MIN (30) minutes; moves that end work (board move,
+        verify, the router's release) stay immediate.
         #132: a card pulled in from Verify or Parked goes back there when
         it leaves Now this way (its QA watch or pause still applies)."""
         # #423: labels + Agent for the tags; #819: sync-now passes its read
         items = self.items(rank=True) if items is None else items
         want = {str(n) for n in numbers}
+        held = grace_held(items, want)  # #968: no Now -> Queued flaps
         prior = prior_load()
         moved = 0
         for it in items:
             n = str(it.get("content", {}).get("number"))
-            if n not in want and it.get("status") == "Now":
+            if n not in want and it.get("status") == "Now" and n not in held:
                 back = prior.pop(n, None)
                 if back is None:
                     # #310: memory lost (file reset, race): a card with
@@ -1536,6 +1542,55 @@ def prior_drop(number):
     d = prior_load()
     if d.pop(str(number), None) is not None:
         prior_save(d)
+
+
+def now_grace_s():
+    """#968: seconds a Now card keeps its place after its task line is
+    gone (env NOW_GRACE_MIN, default 30; 0 = move at once)."""
+    try:
+        return max(0.0, float(os.environ.get("NOW_GRACE_MIN", "30"))) * 60
+    except ValueError:
+        return 1800.0
+
+
+def gone_path():
+    return os.environ.get("BOARD_GONE") or os.path.expanduser(
+        "~/.local/state/claude-setup/board-now-gone.json")
+
+
+def grace_held(items, want):
+    """#968: the Now cards not in want that stay in Now: their task
+    line went away less than now_grace_s() ago. Remembers, per card,
+    when its line was first seen gone (local file, best effort); a
+    card whose line comes back, or that left Now, is forgotten, so a
+    focus switch inside the grace period moves nothing (no flaps).
+    BOARD_TIME (epoch) is the clock for tests."""
+    grace = now_grace_s()
+    if not grace:
+        return set()
+    now = float(os.environ.get("BOARD_TIME") or time.time())
+    try:
+        with open(gone_path()) as f:
+            old = json.load(f)
+        old = old if isinstance(old, dict) else {}
+    except (OSError, ValueError):
+        old = {}
+    gone = {}
+    for it in items:
+        n = str(it.get("content", {}).get("number"))
+        if n not in want and it.get("status") == "Now":
+            t = old.get(n)
+            gone[n] = t if isinstance(t, (int, float)) else now
+    if gone != old:
+        try:
+            p = gone_path()
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p + ".tmp", "w") as f:
+                json.dump(gone, f)
+            os.replace(p + ".tmp", p)
+        except OSError:
+            pass
+    return {n for n, t in gone.items() if now - t < grace}
 
 
 def secretary_say(number, text, what):

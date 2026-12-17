@@ -37,6 +37,11 @@ cat > "$T/cards.json" <<'J'
   ["2026-12-09T00:00:00Z","","Queued"],
   ["2026-12-09T01:00:00Z","Queued","Now"],
   ["2026-12-09T03:00:00Z","Now","Queued"]]},
+ {"number":6,"title":"old flap (#968)","created":"2026-11-01T00:00:00Z",
+  "closed":null,"labels":[],"moves":[
+  ["2026-11-01T00:00:00Z","","Queued"],
+  ["2026-11-01T01:00:00Z","Queued","Now"],
+  ["2026-11-01T01:10:00Z","Now","Queued"]]},
  {"number":4,"title":"old","created":"2026-11-01T00:00:00Z",
   "closed":null,"labels":[],"moves":[
   ["2026-11-01T00:00:00Z","","Queued"]]}
@@ -55,7 +60,7 @@ has wait "Queued -> Now): median 1.0 h"
 has rework "rework: 1 of 3 verified"
 has rework-card "(33 %): #2"
 has flow "flow: 4 new cards, 3 first reached"
-has flaps "board flaps (a move undone within 30 min): 1"
+has flaps "board flaps (a move undone within 30 min): 1"  # #6 is outside
 has states "worker time: busy 70 %, no-cards 30 %"
 OUT=$(ROUTER_HISTORY=$T/none "$S" --from-json "$T/cards.json")
 has no-history "worker time: no data"
