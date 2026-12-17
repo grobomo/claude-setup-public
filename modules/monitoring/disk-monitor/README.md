@@ -41,7 +41,7 @@ units: a.service, b.service)
 ```
 and a card "Critical: / was full at 04:00" (label P1) is posted, whatever the current %; then no new "was full" card for 6 h (the line still says it). A failed post scans the same window again on the next run. Units are the `_SYSTEMD_UNIT`, `_SYSTEMD_USER_UNIT` or `SYSLOG_IDENTIFIER` of the lines (first 5). Times are server local time.
 
-Journal access: an account outside group `systemd-journal` cannot read the system journal (`journalctl --system` exits 1: "No journal files were opened due to insufficient permissions"). Then the line ends with `system journal not readable` and only the user journal counts. Check with `id`; the admin can add the account with `usermod -aG systemd-journal USER` (`man systemd-journald`, section "Access Control").
+Journal access: an account outside group `systemd-journal` cannot read the system journal (`journalctl --system` exits 1: "No journal files were opened due to insufficient permissions"). Then the line ends with `system journal not readable` and only the user journal counts. Check with `id`; the fix is the root script `add-journal-reader.sh` (installed as `/usr/local/sbin/claude-add-journal-reader`, run through the approval queue; `--undo` reverses it). It adds the gsu PLANUSER account (the one running this timer) to `systemd-journal` (`man systemd-journald`, section "Access Control"; decision 0104).
 
 Options (for tests or another disk): `--path`, `--warn`, `--urgent`, `--critical`, `--rearm`, `--state`.
 
@@ -104,4 +104,4 @@ rm $D/disk-monitor.json
 ```
 
 ## Test
-`sh modules/monitoring/disk-monitor/tests/test_disk_monitor.sh` (fake df, du and card command; a temp scratch tree): threshold 10% -> one card, second run -> still one, below re-arm -> re-armed, levels, failed post retried, masking; jump vs trend (flat+step, steady 5 GB/h, drop, shrink); was-full from a fake journal (card, 6 h quiet, scan window, denied system journal, failed post retried); cleanup dry-run lists only old dirs and skips new, running, non-UUID and symlinked ones. Also run by `tools/run-local-tests`.
+`sh modules/monitoring/disk-monitor/tests/test_disk_monitor.sh` (fake df, du and card command; a temp scratch tree): threshold 10% -> one card, second run -> still one, below re-arm -> re-armed, levels, failed post retried, masking; jump vs trend (flat+step, steady 5 GB/h, drop, shrink); was-full from a fake journal (card, 6 h quiet, scan window, denied system journal, failed post retried); cleanup dry-run lists only old dirs and skips new, running, non-UUID and symlinked ones. Also run by `tools/run-local-tests`. `bash modules/monitoring/disk-monitor/tests/test_add_journal_reader.sh` tests the journal-reader script in a user namespace (adds once, second run no change, `--undo`, refuses root, unknown or odd names, a writable config and arguments).
