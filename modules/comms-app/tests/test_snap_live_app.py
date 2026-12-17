@@ -314,6 +314,14 @@ if sync_playwright:
         check("T5h why-line with no worker color: fails", "now-why-line" in snap.run_checks(pg))
         pg.set_content(page(why("claude: waiting to start", w="claude2")))
         check("T5i why-line naming another worker: fails", "now-why-line" in snap.run_checks(pg))
+        # #932: the Now header counts cards only; why-lines and blocks are not rows
+        hdr = lambda c: ('<li class="grp" data-g="Now"><span class="gc">%d</span></li>' % c)
+        pg.set_content(page(why("claude2: waiting to start")).replace('<ul id="nowl">', '<ul id="nowl">' + hdr(3)))
+        check("T5j Now says 3 with 3 cards + why-line + blocks: counts-match passes",
+              "counts-match" not in snap.run_checks(pg))
+        pg.set_content(page(why("claude2: waiting to start")).replace('<ul id="nowl">', '<ul id="nowl">' + hdr(4)))
+        check("T5k Now says 4 with 3 cards: counts-match fails",
+              snap.run_checks(pg).get("counts-match") == ["Now: says 4, shows 3"])
         # #919: rows that arrive late (a slow /api/list)
         late = lambda ms: ('<ul id="list"></ul><script>setTimeout(function(){'
                            'document.getElementById("list").innerHTML="<li>#1 row</li>"},%d)</script>' % ms)
@@ -388,6 +396,9 @@ check("T9w no rows (or later than the limit): not loaded",
       snap.wait_for_board(StubPage(None), 0.2) is False and snap.wait_for_board(StubPage(5), 0.2) is False)
 src_tool = open(os.path.join(ROOT, "tools", "snap-live-app")).read()
 check("T10c snap_local waits for the blocks before the checks", "wait_for_blocks(page)  # #929" in src_tool and src_tool.find("wait_for_blocks(page)") < src_tool.find("bad = run_checks(page)"))
+cm = snap.CHECKS["counts-match"]
+check("T5s counts-match counts li rows only (#932; browser test: T5j/T5k)",
+      "e.tagName === 'LI' && vis(e)" in cm)
 check("T9y no fixed 2500 ms pause is left", "wait_for_timeout(2500)" not in src_tool)
 check("T9z the limit reaches the container", "SNAP_LOAD_SECS=" in src_tool)
 

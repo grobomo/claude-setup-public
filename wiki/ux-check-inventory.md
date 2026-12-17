@@ -10,7 +10,7 @@ How often: every 6 h, and every 30 min while a card with the label `ux` sits in 
 | `block-has-card` | every Claude block in Now (a worker that is working) has its card row directly under it, incl. the Manager (#626) | DOM |
 | `same-style` | same element = same style: every worker block and card row has a worker color (a missing style is transparent) and all workers share size, padding, border; local and remote workers alike (claude5 is black on purpose, #647) | DOM |
 | `now-why-line` | a Now card whose worker is not running it has a why-line directly above it, in the worker's color, saying exactly one of: "WORKER: PR N waiting for review" (or "the manager's OK"), "WORKER: waiting to start", "WORKER: idle since HH:MM", optionally followed by " (reason)" (#650, #658, #812, #933) | DOM |
-| `counts-match` | the number in a group header equals the rows shown under it (#643) | DOM |
+| `counts-match` | the number in a group header equals the card rows (li) shown under it; why-lines and worker blocks are not rows (#643, #932) | DOM |
 | `sticky-bars` | scrolled to the bottom, the title bar is still at the top and the search bar is not under it (#641) | DOM |
 | `no-text-overlap` | neighbouring rows in Now, pinned and the list do not overlap | DOM |
 | `fits-390` | no sideways scroll at 390 px, nothing sticks out on the right (38 columns of text fit) | DOM |

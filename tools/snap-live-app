@@ -107,7 +107,9 @@ CHECKS = {
           if (!m) continue;
           let n = 0;
           for (let e = g.nextElementSibling; e && !e.classList.contains('grp');
-               e = e.nextElementSibling) if (vis(e)) n++;
+               e = e.nextElementSibling) if (e.tagName === 'LI' && vis(e)) n++;
+          // #932: count card rows (li) only, like the app's filter() (#643);
+          // why-lines (div.wy) and worker blocks (div.cb) are not rows
           if (n !== +m[0]) p.push(g.dataset.g + ': says ' + m[0] + ', shows ' + n);
         }
         return p;
