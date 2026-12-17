@@ -42,6 +42,7 @@
 
 # Alarm handling and the agent firewall (#1172)
 /modules/claude/office-watchdog/                      @REPO-OWNER
+/modules/claude/alarm-agent/                         @REPO-OWNER
 /tools/worker-alarm                                   @REPO-OWNER
 /modules/agent-firewall/                              @REPO-OWNER
 /tools/board                                          @REPO-OWNER
