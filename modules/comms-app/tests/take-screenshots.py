@@ -1436,7 +1436,8 @@ def shots(page, mode):
       document.querySelector('#cstat').getBoundingClientRect().top,
       document.querySelector('#usage').getBoundingClientRect().top,
       document.querySelector('#usage').getBoundingClientRect().bottom,
-      document.querySelector('#usage').textContent.length]"""
+      document.querySelector('#usage').textContent.length,
+      document.querySelector('#approve').offsetHeight]"""
     page.evaluate("scrollTo(0,1200)"); page.wait_for_timeout(300)
     page.evaluate("scrollTo(0,1600)"); page.wait_for_timeout(300)
     g = page.evaluate(hdr); snap("7a-float-down")
@@ -1444,7 +1445,9 @@ def shots(page, mode):
         fail("#214 float on scroll down wrong: %r" % g)
     # #446: the usage + resource line is pinned too: right under the
     # links row (not over it), search bar right under it, on screen.
-    if (g[10] < 10 or abs(g[8] - g[3]) > 2 or abs(g[4] - g[9]) > 2
+    # #844: the fake deploy keeps the Approve bar (g[11] px) between
+    # links and usage, so usage starts g[11] px under the links.
+    if (g[10] < 10 or abs(g[8] - g[3] - g[11]) > 2 or abs(g[4] - g[9]) > 2
             or g[8] > PHONE_H):
         fail("#446 usage line not pinned under links: %r" % g)
     # #400 (was #251): status lines no longer float; working ones sit
@@ -1489,6 +1492,9 @@ def shots(page, mode):
         # second lambda parameter into the Request object
         page.route("**/api/approvals", (lambda rs: lambda r: r.fulfill(json=rs))(runs))
         # approve() is private to the app's IIFE: load() calls it
+        # the main context seeds sopen=1 (status block open): fold it
+        # for the first-card measure, restore it after
+        page.evaluate("localStorage.setItem('sopen','0')")
         page.goto(base + "/"); page.wait_for_selector("#list li"); page.wait_for_timeout(400)
         # at the top first: #956 first card, minus the bar height
         f = page.evaluate("""(() => {var q=function(s){return document.querySelector(s)},
@@ -1496,6 +1502,7 @@ def shots(page, mode):
           return F.getBoundingClientRect().top-q('#approve').offsetHeight})()""")
         if f > 300:
             fail("#956 with %d waiting deploy(s): first card top minus bar %.0f px, over 300" % (n, f))
+        page.evaluate("localStorage.setItem('sopen','1')")
         # #usage and the search box are not covered by the bar
         c = page.evaluate("""(() => {return ['usage','sq'].map(function(i){
           var r=document.getElementById(i).getBoundingClientRect(),
@@ -2255,7 +2262,7 @@ def status_row(browser):
     page.wait_for_timeout(1500)
     m = page.evaluate("""(()=>{var q=function(s){return document.querySelector(s)},
       L=q('#list li:not(.grp)'),N=q('#nowl li'),F=N&&N.offsetParent?N:L;
-      return [F.getBoundingClientRect().top,q('#sdet').offsetParent===null,
+      return [F.getBoundingClientRect().top-q('#approve').offsetHeight,q('#sdet').offsetParent===null,
       q('#usage').getAttribute('aria-expanded'),q('#usage').textContent.length,
       !!q('#usage .uc'),q('#cstat').offsetParent===null,q('#schedsec').offsetParent===null]})()""")
     if m[0] > 300:
