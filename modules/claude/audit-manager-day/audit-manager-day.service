@@ -1,0 +1,12 @@
+[Unit]
+Description=Read-only audit of the manager's last 24 h (#1156)
+
+[Service]
+Type=oneshot
+# MANAGER_LOGIN, AUDITOR_MODEL, AUDITOR_TURNS, AUDITOR_MEMORY
+# (user-specific, not in the repo; written by the installer):
+EnvironmentFile=-%h/.config/claude-setup/audit-manager-day.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/claude-setup/tools/audit-manager-day
+Nice=10
+TimeoutStartSec=30min
