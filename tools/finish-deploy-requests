@@ -29,6 +29,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from atomic_write import write_atomic  # noqa: E402
+from board_repo import full_ref  # noqa: E402
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.environ.get("REPO_DIR") or os.path.dirname(HERE)
@@ -113,8 +114,12 @@ def pending(cards):
             and by[n].get("status") == "Pending approval"]
 
 
-def say(n, text):
-    rc, _ = call(SECRETARY, "say", f"#{n}", text)
+def say(n, text, *flags):
+    ref = full_ref(n)  # OWNER/NAME#N; a bare #N is refused (#766)
+    if not ref:
+        print(f"#{n}: no board repo (REPO), comment skipped")
+        return 1
+    rc, _ = call(SECRETARY, "say", *flags, ref, text)
     return rc
 
 
@@ -221,9 +226,8 @@ def main(argv):
         elif not good:
             print(f"#{n}: run not green, note{' (dry)' if dry else ''}")
             if not dry:
-                call(SECRETARY, "say", "--no-ask", f"#{n}",
-                     f"Fleet run failed ({', '.join(map(str, bad)) or info.get('conclusion')}): "
-                     f"{url}. Still in Pending approval.")
+                say(n, f"Fleet run failed ({', '.join(map(str, bad)) or info.get('conclusion')}): "
+                    f"{url}. Still in Pending approval.", "--no-ask")
         else:
             print(f"#{n}: move to Verify{' (dry)' if dry else ''}")
             if not dry:
