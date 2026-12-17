@@ -177,7 +177,7 @@ reset; raw '{"verdict":"changes","fixes":["see https://github.com/o/p/blob/main/
 t "V repo URL allowed" 'rc 0'
 
 # ---- guard: PRs that change how PRs are judged ----
-for g in wiki/howto/review-worker-prs.md tools/review-worker-pr tools/grade-worker-pr tools/route-start .github/workflows/ci.yml modules/x/check-y.sh tools/scan-z; do
+for g in wiki/howto/review-worker-prs.md tools/review-worker-pr tools/grade-worker-pr tools/route-start .github/workflows/ci.yml modules/x/check-y.sh tools/scan-z modules/review-agent/brief-manager-pr modules/review-agent/prompt.md; do
   reset; prj OPEN claude2/133-refresh tools/a "$g"; run 12
   t "G $g -> needs main review" 'rc 0 && grep -qx "verdict: needs-main-review" "$T/o" && [ ! -e "$T/claude.args" ] && grep -q "$g" "$F"'
 done
