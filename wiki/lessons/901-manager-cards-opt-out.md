@@ -1,4 +1,4 @@
-# 901: cards a manager tool creates must opt out of routing
+# Lesson: cards a manager tool creates must opt out of routing (#901)
 
 Since opt-out routing (#838) an unlabelled Queued card belongs to workers. `board ensure` (used by `tools/doing "phrase"` in scheduled manager runs) made unlabelled cards, so `doing` refused its own card (#900: "queued for workers; use --take") and the router could hand it to a worker.
 
