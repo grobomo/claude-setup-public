@@ -43,6 +43,7 @@ How the setup works today, in five points:
 - [New lessons: one file each (#318)](lessons/README.md) -- list: `tools/list-lessons`
 - [Worker notes: corrections from review (#275)](worker-notes.md) -- workers read it first
 - [UX principles for apps (read before building any UI)](ux-principles.md)
+- [UX walk of the todo app at phone width, 2026-12-17 (#950)](ux-walks/2026-12-17-todo-app.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
 - [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
