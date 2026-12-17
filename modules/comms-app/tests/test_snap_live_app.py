@@ -193,6 +193,19 @@ with tempfile.TemporaryDirectory() as d:
           "--network=pasta:--map-host-loopback,169.254.1.2" in log and "--cap-drop=all" in log
           and "--security-opt=no-new-privileges" in log and "/pw:ro" in log
           and "http://169.254.1.2:8080/" in log and "--rm" in log)
+    check("T6l (#906, as #864) runs as the caller, owner of /out",
+          "--user %d:%d " % (os.getuid(), os.getgid()) in log)
+    # #906 root cause: the two browser tools drifted. Their security and
+    # identity flags must stay the same set (network/memory may differ).
+    # Whole tokens only: --user-data-dir (in IN_IMAGE) is not --user.
+    rx = re.compile(r"(?<!\S)(--(?:cap-[a-z]+|security-opt|userns|user)(?:=[^\s\\]+)?)(?![^\s\\])")
+    run_line = [l for l in log.splitlines() if l.startswith("run ")][0]
+    mine = set(rx.findall(run_line))
+    theirs = set(rx.findall(open(os.path.join(ROOT, "tools", "check-comms-app-browser")).read()))
+    check("T6m (#906) same --user/--userns/--cap/--security-opt flags as check-comms-app-browser",
+          mine == theirs and "--user" in mine)
+    if mine != theirs:
+        print("     snap-live-app %s vs check %s" % (sorted(mine), sorted(theirs)))
     check("T6g host loopback URL not passed raw", "http://127.0.0.1:8080/" not in log)
     check("T6j (#863) run is named and time-limited",
           "--name snap-live-app-" in log and "--timeout 300" in log)

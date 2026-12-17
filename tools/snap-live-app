@@ -367,6 +367,10 @@ def snap(url, png):
            "--memory=" + os.environ.get("SNAP_MEM", "500m"), "--shm-size=256m",
            "--cap-drop=all", "--cap-add=SYS_CHROOT",
            "--security-opt=no-new-privileges", "--userns=keep-id",
+           # #906, same as #864: run as YOU. The image's USER "browser"
+           # (uid 1000) beats keep-id, so any other account could not
+           # write its 0700 /out dir ("[Errno 13] Permission denied").
+           "--user", "%d:%d" % (os.getuid(), os.getgid()),
            "-v", os.path.join(HERE, "snap-live-app") + ":/snap/snap-live-app:ro,Z",
            "-v", sites[0] + ":/pw:ro,Z", "-v", d + ":/out:Z",
            "-e", "HOME=/tmp", "-e", "PW_SITE=/pw"]
