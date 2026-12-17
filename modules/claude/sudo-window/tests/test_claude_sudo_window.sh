@@ -192,6 +192,11 @@ plan '$ gsu-check false\n$ gsu-if-ok touch /etc/csw-ok\n$ gsu-if-fail touch /etc
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "28 gate, check fails: only the if-fail line runs, not a failure" '[ $rc -eq 0 ] && [ ! -e /etc/csw-ok ] && [ -e /etc/csw-fail ] && [[ "$out" == *"check: fail"* ]]'
 rm -f /etc/csw-fail
+# #964: a skipped fallback must not put its text (here FAILED) on the screen
+plan '$ gsu-check true\n$ gsu-if-fail echo QUEUE-RESULT 964 FAILED\n'
+out=$(echo yes | $B grant 1 2>&1); rc=$?; L=$(LD)
+sk=$(printf '%s\n' "$out" | grep 'step 2 ')
+check "28b skipped step: plain line on screen (no command text), run.log keeps it" '[ $rc -eq 0 ] && [[ "$sk" == *"not needed"* ]] && [[ "$sk" != *FAILED* ]] && grep -q "^== step 2 skipped (check was ok): echo QUEUE-RESULT 964 FAILED" "$L/run.log"'
 plan '$ gsu-if-ok touch /etc/csw-ok\n$ gsu-check true\n'
 out=$(echo yes | $B grant 1 2>&1); rc=$?
 check "29 gsu-if with no check above: refused, nothing ran" '[ $rc -eq 1 ] && [ ! -e /etc/csw-ok ] && [[ "$out" == *"needs"* ]]'
