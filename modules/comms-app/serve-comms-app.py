@@ -3142,6 +3142,12 @@ def _refresh_in_background():
     threading.Thread(target=run, daemon=True).start()
 
 
+def warm_lists():
+    """#930: read the lists once at start, so the first page after a
+    restart (a deploy) does not wait for the ~7 s GitHub reads."""
+    _refresh_in_background()
+
+
 def github_lists(fresh=False):
     """(open_asks(), open issues): two GitHub reads (newest comments,
     open issues), run in parallel and kept LIST_TTL s, so reopening the
@@ -5685,6 +5691,7 @@ def main():
     except OSError as e:  # #238: logging must not stop the app
         print(f"serve-comms-app: names log: {e}", file=sys.stderr)
     print(f"serve-comms-app: http://{BIND}:{PORT}/", flush=True)
+    warm_lists()
     tls = tls_server()
     if tls:
         threading.Thread(target=tls.serve_forever, daemon=True).start()
