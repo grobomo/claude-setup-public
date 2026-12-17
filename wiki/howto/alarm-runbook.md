@@ -14,7 +14,7 @@ Owner "manager" means the manager Claude acts; "user" means it goes to Pending a
 ## One worker
 
 - START FAILS (manager): starts for the card fail. Read the route log in `ROUTE_OUT`; fix the cause (login, exam, disk).
-- PR CAP (manager): the worker's PRs wait for review. Review them now ([review-worker-prs](review-worker-prs.md)).
+- PR CAP (manager): the worker's PRs wait for review. Only fires when ROUTE_MAX_OPEN_PRS is set above 0; the default is no cap (#1174, decision 0108). Review them now ([review-worker-prs](review-worker-prs.md)).
 - STUCK PR (manager): fix runs used up. Read the failing check; take the PR over, send a sharper spec, or close it and re-spec the card (example: #844, diagnose first).
 - CRASHED (manager): process gone, router did not clean up. Check the route log; the router frees the row on its next run, else report a router bug.
 - LONG / HUNG (manager): long run or no new step. Look at the worker's last steps; stop it only if it loops.
