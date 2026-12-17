@@ -347,4 +347,14 @@ mk; echo 'echo hi' >"$W/dev/a.sh"; prev=$(G rev-parse HEAD); push lc; run
 chk "7d: live check gets old and new commit" 'grep -q "^LCK $prev $(G rev-parse HEAD)" $W/log'
 chk "7d: failed live check warns, deploy stays" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && grep -q "WARN live check failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
 unset LIVE_CHECK_CMD
+# #1207: the card note via gh carries a speaker tag the readers accept
+mk; mkdir -p "$W/bin" "$W/dev/modules/claude/gsu-run"
+printf '#!/bin/bash\nprintf "GH %%s\\n" "$*" >>"$W/log"\n' >"$W/bin/gh"; chmod +x "$W/bin/gh"
+echo x >"$W/dev/modules/claude/gsu-run/g.sh"; push "#88 gsu step"
+OUT=$(env -u NOTE_CMD CARD_REPO=o/board PATH="$W/bin:$PATH" "$S" 2>&1)
+chk "1207: note via gh starts with [L4 deploy-main] " 'grep -q -- "^GH issue comment 88 -R o/board --body \[L4 deploy-main\] " $W/log'
+chk "1207: secretary ours() accepts the note" 'python3 -I -c "
+import sys,importlib.machinery as m,importlib.util as u
+l=m.SourceFileLoader(\"sec\",sys.argv[1]); sp=u.spec_from_loader(\"sec\",l); x=u.module_from_spec(sp); l.exec_module(x)
+sys.exit(0 if x.ours(sys.argv[2]) and not x.ours(\"[L4] Merged\") else 1)" "$D/tools/secretary" "[L4 deploy-main] Merged to main"'
 echo "passed $P, failed $F"; [ $F = 0 ]
