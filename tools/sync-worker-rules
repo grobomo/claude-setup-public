@@ -10,7 +10,10 @@
 # my ~/.claude/CLAUDE.md with the worker's, read through
 # tools/as-worker (logged). Exit: 0 same, 1 differs or
 # missing, 2 usage or error.
-# Env: RULES (my file), WORKER_RUN (command prefix that runs as the
+# The worker's file is mine plus the subagent-model rules block
+# (modules/claude/subagent-models/worker-rules.md, #1090), built fresh
+# each run, so a re-run changes nothing. Skipped if mine has it already.
+# Env: RULES (my file), BLOCK (the block file), WORKER_RUN (command prefix that runs as the
 # worker; default: tools/as-worker USER rules-sync).
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -23,14 +26,25 @@ case "$#:$user" in
   *) echo "usage: sync-worker-rules [--fix] [claude2..9]" >&2; exit 2 ;;
 esac
 RUN=${WORKER_RUN:-"$D/tools/as-worker $user rules-sync"}
+BLOCK=${BLOCK:-$D/modules/claude/subagent-models/worker-rules.md}
 [ -f "$RULES" ] || { echo "no rules file $RULES" >&2; exit 2; }
-mine=$(sha256sum < "$RULES" | cut -d' ' -f1)
+[ -f "$BLOCK" ] || { echo "no rules block $BLOCK" >&2; exit 2; }
+# WANT = what the worker must have: mine, plus the block unless mine has it
+WANT=$(mktemp) || exit 2
+trap 'rm -f "$WANT"' EXIT
+cat "$RULES" > "$WANT"
+if ! grep -qxF "$(head -n 1 "$BLOCK")" "$RULES"; then
+  [ -n "$(tail -c 1 "$RULES")" ] && echo >> "$WANT"
+  echo >> "$WANT"
+  cat "$BLOCK" >> "$WANT"
+fi
+mine=$(sha256sum < "$WANT" | cut -d' ' -f1)
 # $HOME inside the quotes expands as the worker, on purpose.
 # shellcheck disable=SC2016
 theirs() { $RUN sh -c 'sha256sum < "$HOME/.claude/CLAUDE.md" 2>/dev/null | cut -d" " -f1'; }
 if [ $fix = 1 ]; then
   # shellcheck disable=SC2016
-  $RUN sh -c 'mkdir -p "$HOME/.claude" && cat > "$HOME/.claude/CLAUDE.md.new" && mv "$HOME/.claude/CLAUDE.md.new" "$HOME/.claude/CLAUDE.md"' < "$RULES" \
+  $RUN sh -c 'mkdir -p "$HOME/.claude" && cat > "$HOME/.claude/CLAUDE.md.new" && mv "$HOME/.claude/CLAUDE.md.new" "$HOME/.claude/CLAUDE.md"' < "$WANT" \
     || { echo "copy failed" >&2; exit 2; }
 fi
 t=$(theirs)
