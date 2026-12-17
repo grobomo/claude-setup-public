@@ -31,6 +31,8 @@ Gathers the day's inputs into a work folder (facts, new RCAs, new lessons, Stop-
 
 Writes facts.md, patterns.md and proposals.md under ~/.local/state/claude-setup/reflection/DATE/, and appends both costs to costs.log there. Posts nothing itself (see Posting). Budget caps: $1 (stage 2), $2 (stage 3); a dry run cost about $0.54. Exit 0 ok, 2 error.
 
+Cost check (#1027): `tools/report-reflection-cost --days 7` reads costs.log and the day folders: runs ok, failed and skipped, mean and max per stage against these caps, the total, then a verdict (OVER at 80% of a cap or after a failed run).
+
 ## Manager scorecard (#325)
 
     S=score-manager.py
