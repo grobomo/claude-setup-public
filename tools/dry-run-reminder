@@ -17,7 +17,7 @@ card "Dry run over: #CARD (from #PR)" labelled worker-ok and deploy,
 body = the Pass rule lines + log path. It goes to the deployment
 agent, not the manager (#1175).
 Env (tests): PR_BODY_CMD SAY_CMD BOARD_CMD DRY_RUN_STATE DRY_RUN_TODAY
-PR_REPO CARD_REPO
+PR_REPO REPO (board repo)
 """
 import datetime
 import json

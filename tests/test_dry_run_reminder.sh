@@ -28,7 +28,7 @@ printf '#!/bin/bash\nprintf "SAY %%s :: %%s\\n" "$1" "$2" >>"%s/log"\n' "$T" >"$
 printf '#!/bin/bash\nprintf "BOARD" >>"%s/log"; printf " [%%s]" "$@" >>"%s/log"; echo >>"%s/log"\n' "$T" "$T" "$T" >"$T/board"
 chmod +x "$T/body" "$T/say" "$T/board"
 export PR_BODY_CMD=$T/body SAY_CMD=$T/say BOARD_CMD=$T/board
-export DRY_RUN_STATE=$T/st.json CARD_REPO=o/board PR_REPO=o/code
+export DRY_RUN_STATE=$T/st.json REPO=o/board PR_REPO=o/code
 r() { OUT=$(python3 -I "$S" "$@" 2>&1); RC=$?; }
 : >"$T/log"; r book "$OLD" "$NEW"
 chk "book parses the field and books card 21" 'grep -q "21:2026-12-20" "$T/st.json"'
