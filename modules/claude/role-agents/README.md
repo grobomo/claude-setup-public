@@ -30,8 +30,6 @@ It prints the cleaned cards as JSON. Until phase 5, `--dry-run` and a plain run 
 
 Uses a fake `CLAUDE_BIN`: good output, bad JSON, long title, @mention, unknown label, 5 cards to 3, flags and add-dir, STOP-ALL.
 
-Standing "employee" roles that watch one area and file a few well-argued cards. Plan: `wiki/plans/role-agents.md` (the #978 plan PR). This folder is built in phases; phase 1 is the CI failure watcher (#983).
-
 ## CI failure watcher (`watch-ci-failures.py`, no LLM)
 
 Sees every failed CI run within about 10 minutes and queues it for a later triage run. It never calls Claude.
