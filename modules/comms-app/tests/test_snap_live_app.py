@@ -149,6 +149,9 @@ made = [app.now_why(7, "claude4", [bk], rt(state="review", pr="u/pull/414", user
 check("T4b1 regex found in the check", m is not None)
 rx = re.compile(m.group(1)) if m else re.compile("$^")
 check("T4b2 all four now_why texts pass the check's regex", all(made) and all(rx.match(t) for t in made))
+idle_why = app.now_why(7, "claude4", [dict(bk, why="no cards queued")], {})
+check("T4b4 idle with reason passes the regex", idle_why.endswith("(no cards queued)") and rx.match(idle_why))
+check("T4b5 empty or open reason fails", not rx.match("claude4: idle since 13:12 ()") and not rx.match("claude4: idle since 13:12 (x"))
 check("T4b3 other text fails the regex", not rx.match("claude4: thinking") and not rx.match("claude4: PR x waiting for review"))
 
 # 6. container mode (#653): podman stubbed with PODMAN
@@ -299,7 +302,8 @@ if sync_playwright:
         pg.set_content(page('<div class="cb" data-w="claude2" data-on="1" style="width:900px">w</div>'))
         check("T5d too wide: fits-390 fails", "fits-390" in snap.run_checks(pg))
         for t in ("claude2: PR 414 waiting for review", "claude2: PR 5 waiting for the manager's OK",
-                  "claude2: waiting to start", "claude2: idle since 13:12"):
+                  "claude2: waiting to start", "claude2: idle since 13:12",
+                  "claude2: idle since 20:48 (no cards queued)"):
             pg.set_content(page(why(t)))
             check("T5e good why-line passes: " + t, "now-why-line" not in snap.run_checks(pg))
         pg.set_content(page(why("claude2: thinking hard")))
