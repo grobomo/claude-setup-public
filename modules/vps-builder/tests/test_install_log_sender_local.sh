@@ -4,7 +4,7 @@
 # input checks, and what is handed to ansible (a fake ansible-playbook
 # records its arguments). No ansible or root needed.
 D=$(cd "$(dirname "$0")/.." && pwd)
-T=$(realpath "$(mktemp -d)"); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; T=$(realpath "$T")
 pass=0; fail=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "$out" | tail -8; fail=$((fail+1)); fi; }
 mkdir "$T/bin"
