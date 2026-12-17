@@ -81,6 +81,23 @@ out=$(env $E BOARD_FAIL=1 "$P" --dry-run)
 check "3 unreadable board -> could not read line" '[[ "$out" == *"- could not read board (boom)"* ]]'
 out=$(env $E GUARD_SCAN=$T/none.json "$P" --dry-run)
 check "3b unreadable guard scan -> could not read" '[[ "$out" == *"could not read security guard scan"* ]]'
+# 3c (#1192) one scan fixture per finding kind -> one guard line naming it
+N=1797440100; OK='"time":1797440000,"visudo_ok":true'
+gcase() {  # name, scan json, text the guard line must name
+  echo "$2" > "$T/g.json"
+  out=$(env $E DIGEST_NOW=$N GUARD_SCAN=$T/g.json "$P" --dry-run)
+  want=$3
+  check "3c $1 -> guard line" '[ "$(echo "$out" | grep -c "security guard")" -eq 1 ] && [[ "$out" == *"$want"* ]]'
+}
+gcase "stale scan" '{"time":1797400000,"visudo_ok":true}' "root-scan-stale"
+gcase "visudo false" '{"time":1797440000,"visudo_ok":false}' "visudo -c failed"
+gcase "bad sudoers" '{'"$OK"',"sudoers":{"/etc/sudoers.d/x":{"bad":"world-writable","mode":"666","owner":"u"}}}' "world-writable"
+gcase "sbin_bad" '{'"$OK"',"sbin_bad":["evil-link"]}' "evil-link"
+gcase "audit hits" '{'"$OK"',"audit":{"count":2,"by":[{"auid":"u","exe":"/bin/vi","n":2}]}}' "audited change"
+gcase "scan errors" '{'"$OK"',"errors":["cannot read x"]}' "scan errors"
+echo '{'"$OK"',"errors":[]}' > "$T/g.json"
+out=$(env $E DIGEST_NOW=$N GUARD_SCAN=$T/g.json "$P" --dry-run)
+check "3c clean scan -> no guard line" '[[ "$out" != *"security guard"* ]]'
 # DST: same wall-clock 08:00 CT in summer (CDT) and winter (CST)
 echo '{"last":1782907200}' > "$S/major-digest.json"   # 2026-07-01 12:00 UTC
 out=$(env $E DIGEST_NOW=1782950400 "$P" --dry-run 2>&1 | head -1)
