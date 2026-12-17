@@ -132,7 +132,8 @@ def rootscan_value(d):
 
 def rootscan_problems(e, now=None):
     """Findings that hold even when the baseline has them: stale file,
-    visudo fail, a sudoers file sudo would skip, audit hits, scan errors."""
+    visudo fail, a sudoers file sudo would skip, a symlink or other
+    non-regular entry in /usr/local/sbin, audit hits, scan errors."""
     try:
         with open(os.path.expanduser(e["path"])) as f:
             d = json.load(f)
@@ -148,6 +149,8 @@ def rootscan_problems(e, now=None):
         if (info or {}).get("bad"):
             out.append(("root-scan", n, "%s mode %s owner %s: %s" % (
                 path, info.get("mode"), info.get("owner"), info["bad"])))
+    for b in d.get("sbin_bad") or []:
+        out.append(("root-scan", n, "/usr/local/sbin/" + b))
     a = d.get("audit") or {}
     if a.get("count"):
         who = ", ".join("%s via %s x%s" % (x.get("auid"), x.get("exe"), x.get("n"))

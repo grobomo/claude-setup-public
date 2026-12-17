@@ -132,5 +132,30 @@ check "25 --undo removes every file" '[ $rc -eq 0 ] && [ -z "$(find "$I" -type f
 out=$(bash "$D/install-root-scan.sh" 2>&1); rc=$?
 check "26 live install refuses without root" '[ $rc -eq 1 ] && grep -q "run as root" <<<"$out"'
 
+# #789 review: test hooks are never honored as root
+L="import importlib.util as u; s=u.spec_from_file_location('rs', '$D/claude-guard-root-scan.py'); m=u.module_from_spec(s); s.loader.exec_module(m)"
+out=$(python3 -I -c "$L; print(m.refuse_test_root_as_root(0), m.refuse_test_root_as_root(1000))" 2>&1)
+check "27 refuse_test_root_as_root: uid 0 refused, 1000 not" '[ "$out" = "True False" ]'
+X=$T/asroot; mkdir -p "$X"
+out=$(python3 -I -c "$L; import sys; sys.exit(m.main(['--test-root', '$X'], euid=0))" 2>&1); rc=$?
+check "28 main --test-root as euid 0: exit 2, nothing written" '[ $rc -eq 2 ] && grep -q "refused as root" <<<"$out" && [ -z "$(ls -A "$X")" ]'
+out=$(bash -c 'source "$1"; refuse_dest_as_root 0 && echo r0; refuse_dest_as_root 1000 || echo ok1000' _ "$D/install-root-scan.sh" 2>&1)
+check "29 refuse_dest_as_root: uid 0 refused, 1000 not" '[ "$out" = "$(printf "r0\nok1000")" ]'
+mkdir -p "$X/var/lib/claude-guard"
+out=$(bash -c 'source "$1"; id() { echo 0; }; main --dest "$2" --undo' _ "$D/install-root-scan.sh" "$X" 2>&1); rc=$?
+check "30 installer --dest with id -u 0: exit 2, nothing removed" '[ $rc -eq 2 ] && grep -q "refused as root" <<<"$out" && [ -d "$X/var/lib/claude-guard" ]'
+
+# #789 review: a symlink in sbin is recorded, never followed, and alerts
+echo 'secret target text' > "$T/target"
+ln -s "$T/target" "$R/usr/local/sbin/evil-link"
+$SCAN; out=$($G check --anchor "$A" 2>&1); rc=$?
+check "31 sbin symlink: {link: true}, in sbin_bad, target not hashed" 'python3 -c "
+import json,sys,hashlib; d=json.load(open(sys.argv[1]))
+assert d[\"sbin\"][\"evil-link\"]=={\"link\": True}, d[\"sbin\"]
+assert d[\"sbin_bad\"]==[\"evil-link: symlink\"], d[\"sbin_bad\"]
+assert hashlib.sha256(open(sys.argv[2],\"rb\").read()).hexdigest() not in open(sys.argv[1]).read()" "$J" "$T/target"'
+check "32 sbin symlink: guard finding" '[ $rc -eq 1 ] && grep -q "^root-scan root-scan: /usr/local/sbin/evil-link: symlink" <<<"$out"'
+rm "$R/usr/local/sbin/evil-link"
+
 echo "root scan: $pass passed, $fail failed"
 [ "$fail" = 0 ]

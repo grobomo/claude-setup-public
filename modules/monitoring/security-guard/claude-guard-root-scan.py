@@ -13,7 +13,8 @@ never sudoers rule text (plan: wiki/plans/security-guard.md).
                                          run fake tools from DIR/bin,
                                          write DIR/var/lib/claude-guard
 
-Never reads environment variables: it runs as root.
+Never reads environment variables: it runs as root. Refuses
+--test-root when run as root (it would run DIR/bin/* as root).
 """
 import hashlib, json, os, re, stat, subprocess, sys, time
 
@@ -129,13 +130,25 @@ class Scan:
         return []
 
     def sbin(self):
-        out = {}
+        """name -> sha256 of regular files. lstat, never follow a link:
+        a link is recorded as {"link": true} (target never read) and
+        listed in sbin_bad, like any other non-regular entry."""
+        out, bad = {}, []
         d = self.p(SBIN)
         for n in sorted(os.listdir(d)):
             fp = os.path.join(d, n)
-            if os.path.isfile(fp):
-                with open(fp, "rb") as f:
+            st = os.lstat(fp)
+            if stat.S_ISLNK(st.st_mode):
+                out[n] = {"link": True}
+                bad.append(n + ": symlink")
+            elif stat.S_ISREG(st.st_mode):
+                fd = os.open(fp, os.O_RDONLY | os.O_NOFOLLOW)
+                with os.fdopen(fd, "rb") as f:
                     out[n] = sha(f.read())
+            elif not stat.S_ISDIR(st.st_mode):
+                out[n] = {"type": "other"}
+                bad.append(n + ": not a regular file")
+        self.sbin_bad = bad
         return out
 
     def wg_peers(self):
@@ -185,6 +198,7 @@ class Scan:
             "rights": {u: self.part("rights " + u, lambda u=u: self.rights(u)) for u in users},
             "wheel": self.part("wheel", self.wheel),
             "sbin": self.part("sbin", self.sbin),
+            "sbin_bad": getattr(self, "sbin_bad", None),
             "sshd_t_sha256": None,
             "wg_peers": self.part("wg", self.wg_peers),
             "audit": self.part("audit", self.audit_hits),
@@ -208,7 +222,12 @@ def write(root, data):
     os.replace(tmp, os.path.join(d, "root-scan.json"))
 
 
-def main(a):
+def refuse_test_root_as_root(euid):
+    """--test-root runs DIR/bin/* and writes under DIR: never as root."""
+    return euid == 0
+
+
+def main(a, euid=None):
     root, to_stdout = "", False
     while a:
         if a[0] == "--test-root" and len(a) > 1:
@@ -218,6 +237,9 @@ def main(a):
         else:
             print(__doc__, file=sys.stderr)
             return 2
+    if root and refuse_test_root_as_root(os.geteuid() if euid is None else euid):
+        print("claude-guard-root-scan: --test-root refused as root", file=sys.stderr)
+        return 2
     data = Scan(root).scan()
     if to_stdout:
         print(json.dumps(data, sort_keys=True, indent=1))
