@@ -1282,6 +1282,15 @@ class Router:
                     raise
                 print(f"  WARNING: note refused, routing goes on: {e}")
 
+    def move_ended(self, card, worker, where):
+        """#917: end the worker's route (task line off, ended mark) BEFORE
+        the card moves back. Moving first left the line fresh for a few
+        seconds: any other worker's `doing` ran sync-now, which pulled the
+        card back to Now, and the release then pushed it to Queued again
+        (Now <-> Queued flaps)."""
+        self.act("release", card, worker)
+        self.act("move", card, where)
+
     def prs(self, worker, card, since=None):
         """Open PRs of worker for card, or None when the lookup
         failed. 2026-12-14: one GitHub 504 / cut-off JSON reply
@@ -1595,7 +1604,7 @@ class Router:
                         journal(f"p0: #{card} {worker} ended in its grace (work saved by it)")
                     self.act("note", card, f"{worker} saved its work and stopped for the P0;"
                                            " card back to Queued, not a failure")
-                    self.act("move", card, "Queued")
+                    self.move_ended(card, worker, "Queued")
                     self.free(card, worker)
                     continue
                 q = flag(card)
@@ -1612,7 +1621,7 @@ class Router:
                     if kind == "done":  # #333: nothing to do; card stays put
                         self.act("note", card, f"{worker}: {text}")
                     else:
-                        self.act("move", card, where)
+                        self.move_ended(card, worker, where)
                     self.free(card, worker)
                     continue
                 reset = limit_reset(last_message(card), now)
@@ -1653,14 +1662,14 @@ class Router:
                             env("STATE_DIR", STATE), "router-history.jsonl")), now, card, worker)
                     self.act("note", card, f"{worker} was killed (exit 137, memory);"
                                            " card back to Queued, not counted as a failure")
-                    self.act("move", card, "Queued")
+                    self.move_ended(card, worker, "Queued")
                     self.free(card, worker)
                     continue
                 n = (self.c.execute("SELECT n FROM fails WHERE card=?", (card,)).fetchone() or [0])[0] + 1
                 print(f"#{card} {worker}: ended with no PR (failure {n})")
                 self.act("note", card, f"{worker} ended without a PR (failure {n} of {MAX_FAILS});"
                                        " card back to Queued")
-                self.act("move", card, "Queued")
+                self.move_ended(card, worker, "Queued")
                 if n >= MAX_FAILS:
                     self.act("unlabel", card)
                 if not self.dry:

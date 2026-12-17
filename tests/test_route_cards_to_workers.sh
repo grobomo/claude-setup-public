@@ -240,6 +240,9 @@ chk "C2c cap 4 -> new card starts" '[[ $LOG == *"start claude2 4"* ]]'
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
 rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "C3 crash, no PR -> note + Queued, fail 1" '[[ $LOG == *"note 5 claude2 ended without a PR (failure 1"* && $LOG == *"move 5 Queued"* && $LOG != *unlabel* ]]'
+# #917: release (line off) must come BEFORE the move to Queued, else
+# a sync-now in between pulls the card back to Now (a flap)
+chk "C3x release 5 before move 5 Queued (#917)" '[[ $LOG == *"release 5 claude2"*"move 5 Queued"* ]]'
 chk "C3r ended route -> leftovers reaped, one log line (#809)" '[[ $LOG == *"reap claude2 5 45"* && $OUT == *"#5 claude2: route ended, leftovers: reaped 2"* ]]'
 # #331: a worker that self-merged (#286) before it ended succeeded
 reset; cards "$(card 5 Queued 3 "$W")"; r; cards "$(card 5 Now 3 "$W")"
