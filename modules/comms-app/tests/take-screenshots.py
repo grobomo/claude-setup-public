@@ -2587,7 +2587,7 @@ def calendar_grids(browser):
                 fail(f"#1009 {tag}: grid top {top:.0f} > 400")
             if page.evaluate("document.getElementById('sjfold').open"):
                 fail(f"#1009 {tag}: list not folded by default")
-            chip = page.locator("#sjfold summary .fchip")
+            chip = page.locator("#sjfold summary .jfbad")
             if chip.count() != 1 or "FAILED" not in chip.inner_text():
                 fail(f"#1009 {tag}: no FAILED chip on the folded row")
             elif chip.evaluate("e => getComputedStyle(e).color") == page.evaluate("getComputedStyle(document.body).color"):

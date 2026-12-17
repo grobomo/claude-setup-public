@@ -2306,7 +2306,7 @@ def sched_grid(d, view, frm, now):
                  for a, b in zip(edges, edges[1:])]
         tab = '<table class="grid yr">' + "".join(f"<tr>{''.join(cells[i:i + 3])}</tr>" for i in range(0, 12, 3)) + "</table>"
         span = F("%Y", L(start))
-    return (f'<p>{span}. Runs per cell; tap a cell to zoom in. "-" is none, "!" a failed job.</p>'
+    return (f'<p>{span}. Tap a cell to zoom in; "!" is a failed job.</p>'
             + sched_fold(reps) + tab + f'<p class="snav">{sched_nav(view, start, edges)}</p>')
 
 
