@@ -2,7 +2,7 @@
 
 Role agents with memory (#978). Plan: wiki/plans/role-agents.md (PR 739, not on main yet)
 
-Status: phase 1, the CI failure watcher (#983), and phase 2, the runner skeleton (#984). No memory files yet (phase 3), no board filing yet (phase 5).
+Status: phase 1, the CI failure watcher (#983); phases 2 and 3, the runner with memory (#984, #986). No trigger yet (phase 4), no board filing yet (phase 5).
 
 ## Runner
 
@@ -11,7 +11,7 @@ python3 -I run-role-agent.py \
   NAME [--input FILE] [--dry-run]
 ```
 
-- The prompt is `roles/NAME.md` plus the input text (stdin, or FILE), sent on stdin.
+- The prompt is `roles/NAME.md`, the role's memory (`summary.md` and the newest 5 journal entries) and the input text (stdin, or FILE), sent on stdin.
 - One headless call, copied from the daily reflection: `systemd-run --user --scope` with a memory cap, `claude -p --restricted`, model sonnet, tools `Read,Grep,Glob` only, `--disallowedTools mcp__*`, `--strict-mcp-config`, `--permission-mode dontAsk`, max turns and max budget, `--output-format json`.
 - `--add-dir` is the repo and `STATE_DIR/roles/NAME` only (the cwd is the latter). Never board.env, `~/.config/gh` or `~/.claude`.
 - Env: `CLAUDE_BIN` (tests use a fake), `SCOPE_CMD` (empty = no scope), `STATE_DIR` (default `~/.local/state/claude-setup`). Skips with exit 0 while `STATE_DIR/STOP-ALL` exists.
@@ -23,15 +23,24 @@ The agent answers `{"cards": [{"key", "title", "body", "labels"}], "summary": ".
 - cuts titles to 100 chars and bodies to 4000;
 - strips `@mentions` and control characters;
 - keeps only labels `role:ci`, `ci`, `flake`, `infra`;
-- keeps at most 3 cards; drops a card whose title is empty.
+- keeps at most 3 cards; drops a card whose title or key is empty.
 
-It prints the cleaned cards as JSON. Until phase 5, `--dry-run` and a plain run do the same.
+It prints the cleaned cards and the memory it wrote (or would write) as JSON.
+
+## Memory (plan decisions 2, 3, 8)
+
+The agent has no Write tool; the runner writes its memory in `STATE_DIR/roles/NAME/`:
+
+- `summary.md`: the agent's `summary`, replacing the old file. Rejected (old file kept, reason on stderr and in `rejects.log`) if empty, over 200 lines, or a line reads like an instruction: `ignore`, `disregard`, `you must`, `gh`, `sudo` (any case), `Bash`, `Write`, `Edit` (tool names, case-sensitive, so "write" in prose passes).
+- `journal/YYYY-MM-DD-HHMMSS.json` (UTC): the agent's `journal`, cleaned. Keys `status`, `failures` (`[{run, class}]`, class one of `main-regression`, `flake`, `pr-own`, `infra`), `last_action`, `next_action`, `blockers`; other keys and bad failures are dropped; strings lose @mentions and control characters and are cut to 4000 chars.
+- Writes are atomic (temp file + rename), so a crash never leaves half a file.
+- `--dry-run` prints what would be written and writes nothing (not even `rejects.log`).
 
 ## Test
 
     sh tests/test_run_role_agent.sh
 
-Uses a fake `CLAUDE_BIN`: good output, bad JSON, long title, @mention, unknown label, 5 cards to 3, flags and add-dir, STOP-ALL.
+Uses a fake `CLAUDE_BIN`: good output, bad JSON, long title, @mention, unknown label, 5 cards to 3, empty key, flags and add-dir, STOP-ALL; memory: summary replaced, 201 lines and instruction lines rejected, journal cleaned, newest 5 entries in the prompt, dry run writes nothing.
 
 ## CI failure watcher (`watch-ci-failures.py`, no LLM)
 
