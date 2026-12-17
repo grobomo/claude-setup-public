@@ -83,6 +83,11 @@ import base64, importlib.util, io, os, sys, contextlib
 spec = importlib.util.spec_from_file_location("c", sys.argv[1])
 c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 t, bad = sys.argv[2], 0
+# Private temp dir: count only this test's Chromium profiles (#1142).
+import tempfile
+tempfile.tempdir = os.path.join(t, "tmp"); os.mkdir(tempfile.tempdir)
+def profiles():
+    return [n for n in os.listdir(tempfile.tempdir) if n.startswith("chrome-")]
 def check(name, cond):
     global bad
     print(("ok   " if cond else "FAIL ") + name); bad += not cond
@@ -118,6 +123,7 @@ check("c5 every page, no double slash",
       navs[:2] == ["http://127.0.0.1:5/", "http://127.0.0.1:5/chat"]
       and len(navs) == len(c.PAGES))
 check("c6 Chromium stopped", proc.stopped)
+check("c6b profile dir removed", profiles() == [])
 check("c7 last line", buf.getvalue().strip().splitlines()[-1]
       .startswith("7 pages, peak RAM "))
 page, proc, buf = Page("Page.captureScreenshot"), Proc(), io.StringIO()
@@ -127,6 +133,7 @@ with contextlib.redirect_stdout(buf):
 check("c8 error -> rc 2, one line",
       rc == 2 and buf.getvalue() == "screenshot failed: boom\n")
 check("c9 Chromium stopped on error", proc.stopped)
+check("c9b profile dir removed on error", profiles() == [])
 p = os.path.join(t, "peak"); open(p, "w").write(str(300 * 2**20))
 check("c10 peak from cgroup", c.peak_mb(p) == "300 MB")
 check("c11 no cgroup file", c.peak_mb(p + "x") == "unknown")
