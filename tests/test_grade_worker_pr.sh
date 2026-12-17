@@ -149,6 +149,32 @@ stale; fx "$M5"; grep -q old.sh "$T/pb" && ok "mutant: rewrite skipped -> caught
 M6="$T/mut6"; sed 's/^MUST_PASS = .*/MUST_PASS = ("lesson", "source")/' "$G" > "$M6"
 stale; waive; pre "$M6"
 [ $rc = 0 ] && ok "mutant: stat not must-pass -> caught" || no "must-pass mutant survived"
+# #987: indented code blocks are width-checked too
+L64=$(printf 'x%.0s' $(seq 60))
+mdd() { # BODYLINES...: diff of one new .md, then the usual files
+  { printf 'diff --git a/wiki/n.md b/wiki/n.md\n--- a/wiki/n.md\n+++ b/wiki/n.md\n@@ -0,0 +1,9 @@\n'
+    printf '%s\n' "$@" | sed 's/^/+/'; } > "$T/diff"
+  printf 'wiki/lessons.md\ntests/test_x.sh\n' > "$T/files"
+  echo "Mutation test: x. Source: https://example.org/doc" > "$T/body"; run
+}
+mdd "Intro" "" "    $L64" "" "After"
+echo "$out" | grep -q 'width FAIL' && ok "indented 64-col block -> width FAIL" || no "indented ($out)"
+mdd "Intro" "" "    echo short" "    $L64" "" "After"
+echo "$out" | grep -q 'width FAIL' && ok "long line later in indented block -> FAIL" || no "indented 2 ($out)"
+mdd "Intro" "" "$F" "echo a" "$F" "" "After $L64"
+echo "$out" | grep -q 'width ok' && ok "fenced and split, prose after -> ok" || no "fenced ($out)"
+mdd "- item" "" "    $L64 continued" "" "Plain"
+echo "$out" | grep -q 'width ok' && ok "list continuation -> not flagged" || no "list ($out)"
+mdd "Intro" "    $L64"
+echo "$out" | grep -q 'width ok' && ok "indent without blank before -> not flagged" || no "no blank ($out)"
+mdd "Intro" "" "    code" "" "After $L64"
+echo "$out" | grep -q 'width ok' && ok "prose after indented block -> ok" || no "after ($out)"
+MI="$T/mutI"; sed 's/(fence or icode)/fence/' "$G" > "$MI"
+mdd "Intro" "" "    $L64" "" "After"; out=$(python3 "$MI" --diff "$T/diff" --body "$T/body" --files "$T/files")
+echo "$out" | grep -q 'width ok' && ok "mutant: indented check off -> caught" || no "indent mutant survived"
+MJ="$T/mutJ"; sed 's/ and not in_list:/:/' "$G" > "$MJ"
+mdd "- item" "" "    $L64 continued" "" "Plain"; out=$(python3 "$MJ" --diff "$T/diff" --body "$T/body" --files "$T/files")
+echo "$out" | grep -q 'width FAIL' && ok "mutant: list guard off -> caught" || no "list mutant survived"
 python3 "$G" --bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad arg -> 2" || no "bad arg ($rc)"
 REPO='' HOME=$T python3 "$G" 7 >/dev/null 2>&1; rc=$?

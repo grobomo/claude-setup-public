@@ -32,6 +32,8 @@ exit code. Exit: 0 all pass, 1 some fail,
 2 usage or error.
 Env: REPO (default: PUBLIC_REPO= in ~/.config/claude-setup/board.env,
 the repo worker PRs go to).
+Indented code (4+ spaces or a tab after a blank line, outside fences
+and lists) is checked like a fence (#987).
 Limit: code-block width is judged from the diff hunks only; a hunk
 that starts inside a fence is read as outside it.
 """
@@ -169,17 +171,23 @@ def bad_lesson_titles(diff):
     return bad
 
 
+LIST_ITEM = re.compile(r"\s*([-*+]|\d+[.)])\s")
+
+
 def grade(diff, body, files):
     added, fence, wide, nonascii = 0, False, [], []
+    blank, in_list, icode = False, False, False
     removed, cur = 0, ""
     for ln in diff.splitlines():
         if ln.startswith("+++ "):
             cur, fence = ln[6:] if ln.startswith("+++ b/") else "", False
+            blank, in_list, icode = False, False, False
             continue
         if ln.startswith("--- ") or ln.startswith("diff "):
             continue
         if ln.startswith("@@"):
             fence = False
+            blank, in_list, icode = False, False, False
             continue
         if ln.startswith("-"):
             removed += 1
@@ -188,13 +196,25 @@ def grade(diff, body, files):
         md = cur.endswith(".md")
         if md and text.lstrip().startswith("```"):
             fence = not fence
+            icode = False
             continue
+        indented = bool(re.match(r"( {4}|\t)", text)) and text.strip() != ""
+        if md and not fence:
+            if text.strip() == "":
+                pass
+            elif icode:
+                icode = indented
+            elif indented and blank and not in_list:
+                icode = True
+            elif not indented:
+                in_list = bool(LIST_ITEM.match(text))
+        blank = text.strip() == ""
         if not ln.startswith("+"):
             continue
         added += 1
         if any(ord(ch) > 127 for ch in text):
             nonascii.append(f"{cur}: {text[:40]}")
-        if md and fence and len(text) > 38:
+        if md and (fence or icode) and len(text) > 38:
             wide.append(f"{cur}: {len(text)} cols")
     sp, cp = stat_problem(body, files), count_problem(diff, body)
     titles = bad_lesson_titles(diff)
