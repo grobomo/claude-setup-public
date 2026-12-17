@@ -267,6 +267,14 @@ def shots(page, mode):
     page.click("#newclose")
     page.click("#list li:not(.grp):has-text('needs you')")
     page.wait_for_selector("#comments >> text=c5"); snap("3-thread")
+    # #973: status chip and priority select: one row, equal height, one line.
+    sp = page.evaluate("(()=>{var a=document.getElementById('ms'),"
+                       "b=document.getElementById('mp'),"
+                       "r=a.getBoundingClientRect(),q=b.getBoundingClientRect();"
+                       "return [r.height,q.height,a.scrollWidth>a.clientWidth+1,"
+                       "a.textContent.length,Math.abs(r.top-q.top)]})()")
+    if not sp[3] or abs(sp[0] - sp[1]) > 2 or sp[0] < 44 or sp[2] or sp[4] > 2:
+        fail("#973 status/priority controls differ: %r" % sp)
     # #121: a reaction count must fit its button (no overlap).
     over = page.evaluate("[...document.querySelectorAll('.re button')]"
                          ".filter(b=>b.scrollWidth>b.clientWidth+1)"
