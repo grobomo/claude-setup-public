@@ -12,15 +12,21 @@
 #    every 15 min (wake-idle-claude.sh), and sync-now keeps a card 30
 #    min after its line is gone (NOW_GRACE_MIN, #968), so a card can
 #    lawfully sit in Now up to ~45 min; checks.conf passes 3600.
+#  Exception (#1080): a Now card whose routes.db row says the worker
+#  is done and the PR waits for review (state "review", or a PR set
+#  and state not "running") is not missing a line: by design (#585)
+#  it stays in Now until the PR merges. Counted in the ok line.
+#  routes.db is opened read-only (ROUTE_DB, else the router's path);
+#  missing, locked or odd -> no exception, no crash.
 # Board unreadable (error, timeout) -> ok, output says skipped.
-# Test hooks: STATUS_NOW_BOARD (board command), STATUS_NOW_TIME
+# Test hooks: ROUTE_DB, STATUS_NOW_BOARD (board command), STATUS_NOW_TIME
 # (epoch s), STATE_DIR (status files), BOARD_CONFIG.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 export ROOT="$here/../../../.."
 export GRACE="${1:-1800}"
 exec python3 -I -B -c '
-import importlib.util, os, re, subprocess, sys, time
+import importlib.util, os, re, sqlite3, subprocess, sys, time
 root, grace = os.environ["ROOT"], float(os.environ["GRACE"])
 now = float(os.environ.get("STATUS_NOW_TIME") or time.time())
 board = os.environ.get("STATUS_NOW_BOARD") or root + "/tools/board"
@@ -53,15 +59,36 @@ col = {}
 for line in p.stdout.splitlines():
     m = re.match(r"#(\d+) \[([^]]*)\]", line)  # "(copy N min old)" never matches
     if m: col[m.group(1)] = m.group(2)
+def waiting_for_review():  # #1080: cards whose PR waits, per routes.db
+    p = os.environ.get("ROUTE_DB") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+        "claude-setup", "routes.db")
+    try:
+        if not os.path.exists(p):
+            return set()
+        c = sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=2)
+        try:
+            rows = c.execute("SELECT card, state, pr FROM routes").fetchall()
+        finally:
+            c.close()
+        return {str(r[0]) for r in rows if r[1] == "review"
+                or (r[2] and r[1] != "running")}
+    except (sqlite3.Error, OSError, ValueError):
+        return set()
 bad = []
 for n, who in sorted(fresh.items(), key=lambda x: int(x[0])):
     if col.get(n) not in ("Now", "Verify", "Done"):
         bad.append("#%s (task line of %s) not in Now" % (n, who))
 now_cards = sorted((n for n, s in col.items() if s == "Now"), key=int)
+review = waiting_for_review() if any(n not in recent for n in now_cards) else set()
+waiting = 0
 for n in now_cards:
-    if n not in recent:
+    if n not in recent and n in review:
+        waiting += 1
+    elif n not in recent:
         bad.append("#%s in Now, no task line for %ds" % (n, grace))
 if bad:
     print("status vs Now: " + "; ".join(bad)); sys.exit(1)
-print("Now matches: %d cards, %d fresh task lines" % (len(now_cards), len(fresh)))
+print("Now matches: %d cards, %d fresh task lines%s" % (len(now_cards), len(fresh),
+      ", %d waiting for review" % waiting if waiting else ""))
 '
