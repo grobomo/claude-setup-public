@@ -16,7 +16,6 @@
 # gsu itself, and every script that writes a sudoers rule
 /modules/claude/gsu-run/                          @REPO-OWNER
 /modules/claude/sudo-window                          @REPO-OWNER
-/modules/claude/gsu-run                              @REPO-OWNER
 /modules/claude/claude-user/create-claude-user.sh     @REPO-OWNER
 /modules/vps-builder/roles/vps_claude_ro_user/        @REPO-OWNER
 /modules/vps-builder/roles/vps_deploy_user/           @REPO-OWNER
