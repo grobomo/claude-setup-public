@@ -2,6 +2,9 @@
 # Test scripts/install-prereqs.sh with no root, no sudo, no installs
 # (#1028). Only --dry-run and refusals are run; a fake sudo on PATH
 # would fail the test if the script ever called it for real.
+# rc is only read inside check strings (eval), so
+# shellcheck sees it as unused.
+# shellcheck disable=SC2034
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 S=$D/scripts/install-prereqs.sh
