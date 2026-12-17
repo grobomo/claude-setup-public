@@ -27,7 +27,7 @@ Not changed by #893. Each needs a gsu plan to add a re-sync (for example a root-
 | Source | Destination | Installer | Re-sync today |
 |---|---|---|---|
 | modules/claude/sudo-window/claude-sudo-window.sh, shell/*.sh | /usr/local (sudo-window bin and share dir), /etc/systemd/system | install-claude-sudo-window.sh | none: needs gsu plan |
-| modules/system/maintenance, updates, packages, openscap, claude/install scripts (7 files) | /usr/local/lib/claude-maint | install-claude-maintenance.sh | none: needs gsu plan (a stale copy here runs as root) |
+| modules/system/maintenance, updates, packages, openscap, claude/install scripts (7 files) | /usr/local/lib/claude-maint | install-claude-maintenance.sh | wiki/queue/904.steps (gsu, #904); a stale copy here runs as root |
 | modules/monitoring/ssh-login-alert/copy-sshd-accepted.py, .service, .timer | /usr/local/lib/claude-setup, /etc/systemd/system | install-sshd-accepted-copy.sh | none: needs gsu plan |
 | modules/security/totp totp-verify.py, approve.py | /usr/local/libexec/claude-approve | install-totp-approve.sh | none: needs gsu plan |
 | modules/claude/claude-user, hardening, network, vps-builder files | /etc, /usr/local | their installers (run by root) | deploy-main opens a "needs gsu plan" card when these change (ROOT_RE); no stale-copy alert |
