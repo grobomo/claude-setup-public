@@ -300,4 +300,18 @@ rm -f "$T/failed"; printf '#!/bin/sh\necho nope >&2; exit 1\n' > "$T/shim/git"
 out=$(PATH=$T/shim:$PATH $Q plan 11 2>&1); rc=$?
 t "51 both fetches fail -> refused with the git error" '[ $rc -ne 0 ] && [[ $out == *"git fetch failed: nope"* ]]'
 
+# #1078: the queue and the app's swipe deck show the same step ids
+out=$($Q steps 10 11 2>&1); rc=$?
+# the deck reads a folder; give it the files of REF (the worktree moved on)
+mkdir -p "$T/deckq"; for n in 10 11; do g show origin/main:wiki/queue/$n.steps > "$T/deckq/$n.steps"; done
+deck=$(python3 -I -c '
+import sys; sys.path.insert(0, sys.argv[1])
+import gsu_review as g
+for s in g.read_steps(sys.argv[2], [10, 11]): print(s["id"], s["cmd"])
+' "$D/modules/comms-app" "$T/deckq")
+t "52 steps: 2 cards, same ids as the deck" '[ $rc -eq 0 ] && [ "$(echo "$out" | wc -l)" -ge 3 ] && [ "$out" = "$deck" ]'
+t "53 step ids are N:K:SHA8" 'echo "$out" | grep -qE "^10:1:[0-9a-f]{8} " && echo "$out" | grep -qE "^11:2:[0-9a-f]{8} "'
+out=$($Q steps 99 2>&1); rc=$?
+t "54 steps: a card without steps is refused" '[ $rc -ne 0 ]'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
