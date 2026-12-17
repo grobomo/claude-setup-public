@@ -6,7 +6,7 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/tools" "$T/r/wiki/queue"
-cp "$D/tools/finish-deploy-requests" "$D/tools/atomic_write.py" "$T/tools/"
+cp "$D/tools/finish-deploy-requests" "$D/tools/atomic_write.py" "$D/tools/board_repo.py" "$T/tools/"
 cat >"$T/bin/gh" <<EOF2
 #!/bin/bash
 echo "gh \$*" >>"$T/log"
@@ -42,7 +42,7 @@ run() { # name, jobs conclusion, run conclusion
   : >"$T/log"
   echo "{\"status\":\"completed\",\"conclusion\":\"$3\",\"head_sha\":\"$SHA\",\"html_url\":\"u\"}" >"$T/run.json"
   echo "{\"jobs\":[{\"name\":\"a\",\"conclusion\":\"success\"},{\"name\":\"b\",\"conclusion\":\"$2\"}]}" >"$T/jobs.json"
-  out=$(cd "$T/r" && GH="$T/bin/gh" BOARD="$T/bin/board" SECRETARY="$T/bin/sec" REPO_DIR="$T/r" DEPLOY_REPO=o/p REF=HEAD python3 -I "$T/tools/finish-deploy-requests" 7 ${DRY---dry-run} 2>&1)
+  out=$(cd "$T/r" && GH="$T/bin/gh" BOARD="$T/bin/board" SECRETARY="$T/bin/sec" REPO=${BREPO-o/board} BOARD_CONFIG=/dev/null REPO_DIR="$T/r" DEPLOY_REPO=o/p REF=HEAD python3 -I "$T/tools/finish-deploy-requests" 7 ${DRY---dry-run} 2>&1)
 }
 chk() { if echo "$out$(cat "$T/log")" | grep -q -- "$2"; then echo "ok   $1"; else echo "FAIL $1 :: $out"; fail=1; fi; }
 nochk() { if echo "$out$(cat "$T/log")" | grep -q -- "$2"; then echo "FAIL $1 :: $out"; fail=1; else echo "ok   $1"; fi; }
@@ -60,6 +60,9 @@ chk "live: board move" "board move 651 Verify"
 chk "live: how-to-test comment" "ask: ok|problem"
 run bad2 cancelled failure
 DRY='' run live2 cancelled failure
-chk "live fail: note with run link" "say --no-ask #651"
+chk "live fail: note with run link" "say --no-ask o/board#651"
 nochk "live fail: no board move" "board move"
+BREPO='' DRY='' run norepo cancelled failure
+chk "no repo: skip note" "no board repo"
+nochk "no repo: no say" "^say"
 echo "FAIL=$fail"; exit $fail
