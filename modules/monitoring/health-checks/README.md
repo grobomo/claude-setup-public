@@ -77,6 +77,8 @@ The P1 label must exist in the board repo (`gh label list`).
 
 PATH (#531): the unit sets `Environment=PATH=%h/.local/bin:...`. The runner opens cards with `tools/board`, which runs `gh` by bare name, and `gh` lives in `~/.local/bin`; systemd's default user PATH lacks it, so without the line every card fails with "gh: not found". Check: `systemctl --user show run-health-checks -p Environment` lists the PATH.
 
+The check `login-alert-units` (every 5m, `checks/check-login-alert-units.sh`, #1095) fails when the VPN or SSH login-alert service has been in state `failed` for over 10 min. systemd resets the timestamps each timer run, so the check keeps its own first-seen-failed marker per unit under `~/.local/state/claude-setup/login-alert-failed-since/`. Tests: `tests/test_check_login_alert_units.sh`.
+
 ## Undo
 ```
 T=run-health-checks.timer
@@ -84,5 +86,3 @@ systemctl --user disable --now $T
 U=~/.config/systemd/user
 rm $U/run-health-checks.*
 ```
-
-The check `login-alert-units` (every 5m, `checks/check-login-alert-units.sh`, #1095) fails when the VPN or SSH login-alert service has been in state `failed` for over 10 min. systemd resets the timestamps each timer run, so the check keeps its own first-seen-failed marker per unit under `~/.local/state/claude-setup/login-alert-failed-since/`. Tests: `tests/test_check_login_alert_units.sh`.
