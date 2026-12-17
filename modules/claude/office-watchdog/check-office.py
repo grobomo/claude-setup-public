@@ -394,6 +394,29 @@ def stop_checks():
     return {"stopall:unfinished": "stop did not finish: " + ", ".join(why)} if why else {}
 
 
+def deploy_checks(now):
+    """#1172: lines of STATE_DIR/deploy-alarm.txt (tools/deploy-main
+    alarm(): "YYYY-MM-DD HH:MM:SS deploy-main: MSG", local time) from the
+    last 24 h; key deploy:MSG, so equal messages are one key. Read only."""
+    out = {}
+    try:
+        with open(os.path.join(state_dir(), "deploy-alarm.txt"), errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (?:deploy-main: )?(.+)$", ln)
+        if not m:
+            continue
+        try:
+            t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+        except (ValueError, OverflowError):
+            continue
+        if 0 <= now - t <= 86400:
+            out["deploy:" + m.group(2).strip()[:150]] = "deploy-main alarm: " + m.group(2).strip()[:150]
+    return out
+
+
 def event(now, **kw):
     try:
         with open(os.path.join(state_dir(), "watchdog.log"), "a") as f:
@@ -479,7 +502,24 @@ def escalate(now, problems, streaks, caps):
             sent[k] = now
             if a == "comment":
                 day["n"] = int(day.get("n", 0)) + 1
-    return {"sent": sent, "day": day}
+    # #1172: a key stuck for URGENT_RUNS runs gets one urgent item per day
+    urg = {k: d for k, d in caps.get("urgent", {}).items() if d == today and k in problems} \
+        if isinstance(caps.get("urgent"), dict) else {}
+    lim = int(env("WATCHDOG_URGENT_RUNS", "48"))
+    for k in sorted(problems):
+        if streaks[k]["n"] < lim or k in urg:
+            continue
+        text = (f"Office watchdog: {problems[k]} (key {k}) has lasted {streaks[k]['n']} runs "
+                "in a row. Fix it or close this item (wiki/howto/alarm-runbook.md).")
+        if not on:
+            event(now, event="would_escalate", key=k, action="urgent", card=None)
+            continue
+        rc, out = send(["add-local", "alert", f"watchdog urgent: {k}"[:200], text])
+        event(now, event="escalated" if rc == 0 else "escalate_failed", key=k, action="urgent",
+              card=None, **({} if rc == 0 else {"rc": rc, "out": out}))
+        if rc == 0:
+            urg[k] = today
+    return {"sent": sent, "day": day, "urgent": urg}
 
 
 def run(now):
@@ -488,7 +528,8 @@ def run(now):
         problems, down = stop_checks(), []
     else:
         rp, down = remote_checks(now)
-        problems = {**manager_checks(now), **worker_checks(), **rp, **relay_checks(now)}
+        problems = {**manager_checks(now), **worker_checks(), **rp, **relay_checks(now),
+                    **deploy_checks(now)}
     sp = os.path.join(sd, "watchdog-state.json")
     st0 = load(sp)
     old = st0.get("streaks", {})

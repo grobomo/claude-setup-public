@@ -120,6 +120,15 @@ check "G4 gsu ok: one item on card 8, step gone" '[ "$(echo "$out" | grep -c "gs
 # shellcheck disable=SC2034
 u1=$($S status | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')
 check "G5 the finish is urgent (wake skips the quiet rule)" '[ "$u1" = $((u0 + 1)) ]'
+# shellcheck disable=SC2034
+u2=$($S status | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')
+$S add-local alert "watchdog: other" body >/dev/null 2>&1
+# shellcheck disable=SC2034
+u3=$($S status | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')
+$S add-local alert "watchdog urgent: KEY" body >/dev/null 2>&1
+# shellcheck disable=SC2034
+u4=$($S status | sed -n 's/.*urgent \([0-9]*\),.*/\1/p')
+check "G10 (#1172) urgent counts only 'watchdog urgent:' alerts" '[ "$u3" = "$u2" ] && [ "$u4" = $((u3 + 1)) ]'
 $S gsu-run 20261210-120000 '#8' >/dev/null 2>&1; $S gsu-done 20261210-120000 failed >/dev/null 2>&1
 out=$(items)
 check "G6 gsu failed: no extra item (gsu-fail has its own), step gone" '! echo "$out" | grep -q 20261210 && ! pend | grep -q "^gsu "'

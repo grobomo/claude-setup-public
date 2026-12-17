@@ -311,6 +311,31 @@ fakesec 'exit 0'; : >"$T/sec.log"; run
 chk "  not counted: next run sends" '[ "$(says)" = 1 ]'
 unset WATCHDOG_ESCALATE
 
+# #1172: deploy-alarm.txt lines of the last 24 h are keys
+export WATCHDOG_ESCALATE=1
+dl() { echo "$(stamp $((NOW-$1))) deploy-main: $2" >>"$STATE_DIR/deploy-alarm.txt"; }
+reset; dl $((23*3600)) "disk full"; dl $((25*3600)) "old news"; run
+chk "deploy line 23 h old: key seen" 'has "deploy:disk full"'
+chk "deploy line 25 h old: ignored" '! has "old news"'
+reset; dl 600 "same"; dl 300 "same"; run
+chk "same deploy message twice: one key" '[ "$(grep -c "deploy:same" <<<"$OUT")" = 1 ]'
+# urgent tier: streak N-1 in the state, one run makes N
+UK="worker:claude2 NO CARDS: none"
+ustate() { printf '{"streaks":{"%s":{"n":%s,"first":0}}}' "$UK" "$1" >"$STATE_DIR/watchdog-state.json"; }
+urg() { grep -c '^add-local|alert|watchdog urgent: ' "$T/sec.log"; }
+esetup; alarm "echo '$NC'"; ustate 46; run
+chk "streak 47: no urgent item" '[ "$(urg)" = 0 ]'
+run
+chk "streak 48: one urgent item" '[ "$(urg)" = 1 ] && grep -q "^add-local|alert|watchdog urgent: $UK|" "$T/sec.log"'
+run
+chk "streak 49: still one" '[ "$(urg)" = 1 ]'
+NOW=$((NOW+86400)); run
+chk "next day: one more" '[ "$(urg)" = 2 ]'
+NOW=$((NOW-86400))
+esetup; fakesec 'exit 1'; alarm "echo '$NC'"; ustate 47; run; fakesec 'exit 0'; : >"$T/sec.log"; run
+chk "failed urgent send: tried again next run" '[ "$(urg)" = 1 ]'
+unset WATCHDOG_ESCALATE
+
 # overlap
 reset
 exec 8>"$STATE_DIR/watchdog.lock"; flock -n 8
