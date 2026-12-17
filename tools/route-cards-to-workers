@@ -321,6 +321,12 @@ def env(k, d=""):
     return os.environ.get(k) or d
 
 
+# #1114: run the planner through python3 like its service does; git
+# stores the .py as 100644, so running the path directly fails (EACCES).
+PLANNER_CMD = "/usr/bin/python3 -I " + shlex.quote(os.path.normpath(os.path.join(
+    HERE, "..", "modules", "claude", "role-agents", "refill-backlog-from-plans.py")))
+
+
 def run(cmd, *args, extra_env=None):
     """Run a configured command; stdout text. Raises on failure."""
     r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
@@ -472,9 +478,8 @@ def file_standing_card(cards=(), n=1):
             # backlog now (once per run), then ask the filer again.
             planned = True
             try:
-                pout = run(env("ROUTE_PLANNER_CMD", os.path.join(
-                    HERE, "..", "modules", "claude", "role-agents",
-                    "refill-backlog-from-plans.py")), "--apply", "--starved").strip()
+                pout = run(env("ROUTE_PLANNER_CMD", PLANNER_CMD),
+                           "--apply", "--starved").strip()
                 journal(f"planner: {pout[:80]}")
             except Exception as e:  # a failed planner must not stop the filer
                 print(f"planner failed: {e}")
