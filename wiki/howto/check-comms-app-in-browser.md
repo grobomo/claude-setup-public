@@ -31,6 +31,10 @@ It still exits 3 ("skipped", say so in the PR) only when setup cannot work: no r
 
 `tools/check-comms-app-browser --keep DIR` (#974) copies the screenshots to DIR after the run (pass or fail), so a UX walk can look at DIR/*.png. DIR must be new or empty and not a symlink; without `--keep` the screenshots are deleted on exit.
 
+## Same font as CI (#1033)
+
+CI (Ubuntu) and the local image resolve `sans-serif` to different fonts, so text wrapped differently and layout checks (grid top, one-line titles) passed locally but failed in CI. Now every page in take-screenshots.py uses one shipped font (tests/fonts, DejaVu Sans, as `TestSans`), in CI and locally. The log has `font:` lines: the body family, the loaded fonts, and the probe width of the machine's own `sans-serif` next to `TestSans`. A FAIL "TestSans did not load" means the forcing broke. `TEST_NATIVE_FONT=1` turns it off to see the machine's own font.
+
 ## Known limits
 
 - Chromium here is `headless_shell` from EPEL, not Google Chrome as in CI; a rare difference is possible. If CI and this disagree, trust CI and tell the manager.

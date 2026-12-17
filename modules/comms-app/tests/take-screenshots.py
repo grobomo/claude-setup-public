@@ -3342,6 +3342,60 @@ def p0_mode(browser):
         fail("#384 Focus button still on the issue page")
     ctx.close()
 
+FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+PROBE = "The quick brown fox jumps over the lazy dog 0123456789"
+PROBE_JS = """([t, f]) => { const s = document.createElement('span');
+  s.style.cssText = 'position:absolute;white-space:nowrap;font:17px '+f;
+  s.textContent = t; document.body.appendChild(s);
+  const w = s.getBoundingClientRect().width; s.remove(); return w; }"""
+
+
+def test_font_script():
+    """#1033: the layout checks must measure the same text widths in CI
+    (Ubuntu fonts) and in the local check (the #187 image, other fonts).
+    So every page uses ONE shipped font file (tests/fonts, DejaVu Sans)
+    instead of whatever 'sans-serif' means on the machine. Set
+    TEST_NATIVE_FONT=1 to turn it off (see the machine's own font)."""
+    import base64
+    if os.environ.get("TEST_NATIVE_FONT"):
+        return ""
+    faces = ""
+    for fn, wt in (("DejaVuSans.ttf", 400), ("DejaVuSans-Bold.ttf", 700)):
+        b = base64.b64encode(open(os.path.join(FONT_DIR, fn), "rb").read()).decode()
+        faces += ("@font-face{font-family:TestSans;font-weight:%d;"
+                  "src:url(data:font/ttf;base64,%s)}" % (wt, b))
+    # No documentElement yet at document start: adoptedStyleSheets works.
+    faces += ("*:not(pre):not(code):not(kbd):not(samp)"
+              "{font-family:TestSans,sans-serif!important}")
+    return ("try{const s=new CSSStyleSheet();s.replaceSync(%s);"
+            "document.adoptedStyleSheets=[s]}catch(e){}" % json.dumps(faces))
+
+
+def report_fonts(browser):
+    """#1033: print the font in use, so a CI/local mismatch shows in the
+    log. Two probes: the machine's own 'sans-serif' (differs between CI
+    and the local image, which is why checks passed locally and failed in
+    CI) and the shipped font (FAIL if it did not load)."""
+    ctx = browser.new_context(plain=True, viewport={"width": 375, "height": 600})
+    pg = ctx.new_page()
+    pg.goto(base + "/")
+    pg.wait_for_selector("body")
+    ok = pg.evaluate("document.fonts.load('17px TestSans').then("
+                     "f => f.length)") if not os.environ.get(
+                         "TEST_NATIVE_FONT") else 1
+    native = pg.evaluate(PROBE_JS, [PROBE, "sans-serif"])
+    forced = pg.evaluate(PROBE_JS, [PROBE, "TestSans"])
+    body = pg.evaluate("getComputedStyle(document.body).fontFamily")
+    loaded = pg.evaluate("[...document.fonts].filter(f=>f.status=='loaded')"
+                         ".map(f=>f.family+' '+f.weight)")
+    print("font: body family=%s | loaded=%s" % (body, loaded))
+    print("font: probe width 17px: machine sans-serif=%.1f, TestSans=%.1f"
+          % (native, forced))
+    ctx.close()
+    if not ok:
+        fail("#1033 font: the shipped TestSans font did not load")
+
+
 with sync_playwright() as p:
     # #670: PW_CDP_URL = a Chromium already running (the #187 browser
     # image, tools/check-comms-app-browser); CI launches Chrome itself.
@@ -3352,8 +3406,11 @@ with sync_playwright() as p:
     # click Stop all, P0 and the alarm chip, so their contexts start
     # with them open. status_row() asks for plain=True (the real default).
     _nc = browser.new_context
+    _fontjs = test_font_script()
     def _ctx(plain=False, **kw):
         c = _nc(**kw)
+        if _fontjs:
+            c.add_init_script(_fontjs)
         if not plain:
             c.add_init_script("try{if(localStorage.getItem('sopen')===null)localStorage.setItem('sopen','1')}catch(e){}")
         return c
@@ -3362,6 +3419,7 @@ with sync_playwright() as p:
     def _ctx_with_timeout(*a, **k):  # #951: every context gets the timeout
         c = _new_context(*a, **k); c.set_default_timeout(SHOT_TIMEOUT_MS); return c
     browser.new_context = _ctx_with_timeout
+    report_fonts(browser)
     for mode in ("light", "dark"):
         ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
                                   color_scheme=mode, locale="en-US",
