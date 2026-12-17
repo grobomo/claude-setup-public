@@ -206,6 +206,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0098: Local browser check adopts CI font (#1033)](decisions/0098-local-browser-check-adopts-ci-font.md) -- accepted
 - [0099: Planner refills on starvation](decisions/0099-planner-refills-on-starvation.md) -- accepted
 - [0100: CPU load follows sessions](decisions/0100-cpu-load-scales-with-sessions.md) -- accepted
+- [0101: workers run at low effort by default](decisions/0101-workers-run-at-low-effort.md) -- accepted (#1104)
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065

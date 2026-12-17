@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016,SC2034  # checks are eval-ed strings
 # #1089: route-start adds `--effort LEVEL` to the worker's claude
 # when ROUTE_EFFORT (claude-wake.env) is a level; unset, empty or
-# junk = no flag. Fake gh, as-worker and claude; nothing real runs.
+# junk = no flag; unset = low (#1104). Fake gh, as-worker and claude; nothing real runs.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${ROUTE_START:-$ROOT/tools/route-start}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT INT TERM
@@ -49,7 +49,10 @@ go() { rm -f "$T/claude.log"
     [ -s "$T/claude.log" ] && break; sleep 0.2; done; }
 A=$T/claude.log
 go
-check "unset (E1): claude starts, no --effort" \
+check "unset (E1): routine default, --effort low (#1104)" \
+  'grep -q -- "-p .*--effort low\$" "$A"'
+go ROUTE_EFFORT=off
+check "off (E1b): no --effort" \
   '[ -s "$A" ] && ! grep -q -- --effort "$A"'
 go ROUTE_EFFORT=
 check "empty (E2): no --effort" \
