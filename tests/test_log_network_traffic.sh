@@ -45,6 +45,13 @@ rm -rf "$STATE_DIR"; dev 0 0; run 2026-12-01; dev 249900000000 0; run 2026-12-02
 QUOTA_GB=100 run 2026-12-03; rc=$?
 [ $rc = 3 ] && ok "QUOTA_GB=100: 249.9 GB alerts" || no "custom quota rc $rc"
 
+# virtual interfaces are skipped; IFACES overrides
+vdev() { printf 'h\nh\n    lo: 9 1 0 0 0 0 0 0 9 1 0 0 0 0 0 0\n  eth0: %s 1 0 0 0 0 0 0 %s 1 0 0 0 0 0 0\n   wg0: %s 1 0 0 0 0 0 0 %s 1 0 0 0 0 0 0\n veth1: 5000000000 1 0 0 0 0 0 0 5000000000 1 0 0 0 0 0 0\nbr-ab: 5000000000 1 0 0 0 0 0 0 5000000000 1 0 0 0 0 0 0\n' "$1" "$2" "${3:-0}" "${3:-0}" > "$T/dev"; }
+rm -rf "$STATE_DIR"; vdev 0 0; run 2026-12-01; vdev 1000000000 2000000000; run 2026-12-02
+grep -q 'in_mb=1000 out_mb=2000 month_mb=3000 ' "$T/out" && ok "wg0/veth/br- not counted, only eth0" || no "virtual: $(cat "$T/out")"
+rm -rf "$STATE_DIR"; vdev 0 0; IFACES="eth0 wg0" run 2026-12-01; vdev 1000000000 2000000000 3000000000; IFACES="eth0 wg0" run 2026-12-02
+grep -q 'in_mb=4000 out_mb=5000 ' "$T/out" && ok "IFACES counts only the listed ones" || no "IFACES: $(cat "$T/out")"
+
 # bad input
 PROC_NET_DEV=$T/missing run 2026-12-05; [ $? = 2 ] && ok "missing counters -> 2" || no "missing file"
 QUOTA_GB=abc run 2026-12-05; [ $? = 2 ] && ok "bad QUOTA_GB -> 2" || no "bad quota"

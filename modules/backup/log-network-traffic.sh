@@ -2,11 +2,16 @@
 # log-network-traffic.sh: daily traffic log and quota alert (card #1103,
 # plan wiki/plans/backup-and-recovery.md phase 4, "Bandwidth budget").
 #
-# Reads the byte counters in /proc/net/dev (all interfaces except lo, in +
-# out: the provider counts both). Those counters restart at 0 on reboot, so
+# Reads the byte counters in /proc/net/dev (in + out: the provider counts
+# both). Virtual interfaces are skipped by name (lo, wg*, tun*, tap*, veth*,
+# br-*, virbr*, podman*, docker*, cni*): tunnel and container traffic also
+# crosses the real NIC, so counting both would count it twice. IFACES
+# (space-separated) overrides this: count only those interfaces. Those counters restart at 0 on reboot, so
 # the script keeps the last reading and adds only the difference; a
 # counter lower than the last reading means a reboot, and the whole new
-# value is counted. The month total restarts when the month changes.
+# value is counted. The month total restarts when the month changes. The
+# first run after the 1st of the month may put up to one day of the old
+# month's traffic into the new month: it errs on the safe side.
 #
 # Each run:
 #   - appends one line to the traffic log (date, in, out, month total, percent)
@@ -16,7 +21,7 @@
 #     Below it, the alert file is removed.
 #
 # Env: STATE_DIR (default ~/.local/state/claude-setup), PROC_NET_DEV (tests),
-#   QUOTA_GB (default 500, decimal GB), ALERT_PCT (default 50), NOW (tests:
+#   IFACES (default: all but virtual), QUOTA_GB (default 500, decimal GB), ALERT_PCT (default 50), NOW (tests:
 #   date as YYYY-MM-DD).
 # Files in STATE_DIR: traffic.log, traffic-state, traffic-heartbeat, traffic-alert.
 # Exit: 0 ok; 2 unreadable counters or bad settings; 3 alert.
@@ -34,8 +39,12 @@ case $QUOTA_GB$ALERT_PCT in *[!0-9]*|'') die "QUOTA_GB and ALERT_PCT must be who
 [ -r "$DEV" ] || die "cannot read $DEV"
 
 # Sum receive (field 1) and transmit (field 9) bytes after the "iface:" colon.
-read -r rx tx < <(awk -F: 'NR>2 { n=$1; gsub(/ /,"",n); if (n=="lo") next
-  split($2,f," "); r+=f[1]; t+=f[9] } END { printf "%.0f %.0f\n", r, t }' "$DEV")
+read -r rx tx < <(awk -F: -v only="${IFACES:-}" 'BEGIN { m=split(only,o," "); for (i=1;i<=m;i++) want[o[i]]=1 }
+  NR>2 { n=$1; gsub(/ /,"",n)
+    if (m>0) { if (!(n in want)) next }
+    else if (n ~ /^(lo|wg|tun|tap|veth|br-|virbr|podman|docker|cni)/) next
+    split($2,f," "); r+=f[1]; t+=f[9] }
+  END { printf "%.0f %.0f\n", r, t }' "$DEV")
 case $rx$tx in *[!0-9]*|'') die "no counters found in $DEV" ;; esac
 
 mkdir -p "$STATE_DIR"
