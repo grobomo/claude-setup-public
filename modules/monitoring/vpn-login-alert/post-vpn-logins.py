@@ -68,6 +68,19 @@ def load_state(path):
         return {"__rebuilt_at": mtime}, "VPN state was unreadable; rebuilt"
 
 
+def keep_bad_copy(path):
+    """Hard-link PATH to PATH.bad; PATH itself stays in place, so if the
+    write that follows fails, the next run still sees the bad file and
+    rebuilds from its mtime instead of silently baselining (#1095)."""
+    tmp = path + ".bad.tmp"
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+    os.link(path, tmp)
+    os.replace(tmp, path + ".bad")  # replaces an older .bad too
+
+
 def read_snapshot(path):
     peers = {}
     for line in open(path).read().splitlines():
@@ -163,7 +176,7 @@ def main():
     old.update(peers)
     try:
         if rebuilt:  # only now: a failed post above retries from the same bad file
-            os.replace(state, state + ".bad")
+            keep_bad_copy(state)
         write_atomic(state, json.dumps(old))
     except OSError as e:  # e.g. ENOSPC: old state stays whole, retry next run
         print(f"post-vpn-logins: cannot save state ({e}); old state kept", file=sys.stderr)

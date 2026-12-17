@@ -95,6 +95,12 @@ echo "{\"$A\": $((X-100))}" > "$STATE"; cp "$STATE" "$T/state.before"; : > "$POS
 printf '%s\t%s\n' "$A" $((X+5000)) > "$SNAPSHOT"
 out=$(enospc 2>&1); rc=$?
 check "22 disk full on save: exit 1, old state byte-identical, no .tmp" '[ $rc -eq 1 ] && cmp -s "$STATE" "$T/state.before" && [ ! -e "$STATE.tmp" ] && [[ "$out" == *"No space"* ]]'
+echo "{bad" > "$STATE"; touch -d "@$X" "$STATE"; rm -f "$STATE.bad"; : > "$POSTS"
+printf '%s\t%s\n' "$A" $((X+5000)) > "$SNAPSHOT"
+out=$(enospc 2>&1); rc=$?
+check "22b rebuild + save fails: exit 1, bad state kept in place (#1095)" '[ $rc -eq 1 ] && [ "$(cat "$STATE")" = "{bad" ] && [ ! -e "$STATE.tmp" ] && [[ "$out" == *"cannot save state"* ]]'
+: > "$POSTS"; out=$($P 2>&1); rc=$?
+check "22c next run rebuilds again, not a silent baseline" '[ $rc -eq 0 ] && grep -q "unreadable; rebuilt" "$POSTS" && grep -q "$((X+5000))" "$STATE" && [ -e "$STATE.bad" ]'
 mkdir -p "$T/ro"; echo "{\"$A\": $((X-100))}" > "$T/ro/s.json"; chmod 500 "$T/ro"
 out=$(STATE=$T/ro/s.json $P 2>&1); rc=$?
 if [ "$(id -u)" = 0 ]; then echo "SKIP  23 read-only dir (root)"; else
