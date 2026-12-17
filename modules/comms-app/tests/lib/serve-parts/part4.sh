@@ -38,15 +38,16 @@ al() { curl -s $U/api/status | python3 -c "import json,sys; a=json.load(sys.stdi
 WAE=$T/claude-wake.env; HB=$T/st/router-heartbeat.json; rm -f "$T/st/STOP-ALL"
 check "WA1 no router env file: off, not a false OK (#504)" '[ "$(al)" = "off | Router is off" ]'
 printf '# router settings\nROUTE_ENABLED="1"\nROUTE_WORKERS=claude2\n' > "$WAE"
+WA=$(cd "$(dirname "$S")/../.." && pwd)/tools/worker-alarm
 printf '{"time": %s, "workers": {}}' "$(date +%s)" > "$HB"
-check "WA2 fresh heartbeat: OK (#504)" '[ "$(al)" = "ok | " ]'
+check "WA2 fresh heartbeat: OK even with a fake gh and stale status planted (#504, #1185)" '[ "$(al)" = "ok | " ]'
+# positive control: without the isolation the planted gh IS used,
+# so WA2 would not stay quiet if the isolation broke
+check "WA2b control: without ALARM_PRS_CMD the planted gh is used (#1185)" 'X=$(env -u ALARM_PRS_CMD ALARM_PRS_TTL=0 ROUTE_ENABLED=1 ROUTE_WORKERS=claude2 STATE_DIR=$T/wa2b python3 -I "$WA" show 2>&1); echo "$X" | grep -q "OLD PR: #9"'
+# the tool reads WORKER_STATUS_DIR only for a running route, so no
+# alarm row shows a wrong dir; assert the isolation env directly
+check "WA2c isolation env: status dir and PR cmd are the test's (#1185)" '[ "$WORKER_STATUS_DIR" = "$T/wstatus" ] && [ -f "$WORKER_STATUS_DIR/claude2.json" ] && [ "$ALARM_PRS_CMD" = "echo []" ] && [ "$XDG_STATE_HOME" = "$T/xdg" ]'
 printf '{"time": 1, "workers": {}}' > "$HB"
-# #1149 guard: with a fake gh (old PR) on PATH and a fake status file
-# in the default layout, the tool run with the test env stays quiet
-mkdir -p "$T/fakebin" "$T/xdg/claude-setup/status"
-printf '#!/bin/sh\necho "[{\\"number\\":9,\\"createdAt\\":\\"2020-01-01T00:00:00Z\\",\\"headRefName\\":\\"claude2/9-x\\"}]"\n' > "$T/fakebin/gh"; chmod +x "$T/fakebin/gh"
-printf '{"time": 1}' > "$T/xdg/claude-setup/status/claude2.json"
-check "WA2b planted live-like gh and status: no alarm (#1149)" '[ -z "$(PATH=$T/fakebin:$PATH ROUTE_ENABLED=1 ROUTE_WORKERS=claude2 $(dirname "$0")/../../../tools/worker-alarm show 2>&1 | grep -v "ROUTER")" ]'
 check "WA3 stale heartbeat: alarm row names it (#504)" '[[ "$(al)" == "alarm | router ROUTER DEAD: last run "* ]]'
 echo "ALARM_DEAD_MIN=999999999" >> "$WAE"
 check "WA4 threshold read from the router env, no new number (#504)" '[ "$(al)" = "ok | " ]'
