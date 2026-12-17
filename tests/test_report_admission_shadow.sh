@@ -94,5 +94,33 @@ out=$(run); has V3 "$out" "NOT ready: 6 failsafe rows"
 : > "$H"; row 1999000 true 0 "ok"; row 1999100 true 0 "ok"
 out=$(run); has V4 "$out" "NOT ready: no real starts seen"
 
+# #912: --by-reason and --what-if. 5 held starts: settle 120 s and 10 s,
+# learned ceiling, psi 12, ram 100 MB (est 450); each start = a hold row
+# at running 0 then a row at running 1, then back to 0.
+: > "$H"
+t=1999000
+for r in "settle: 120s since last start" "settle: 10s since last start" \
+         "learned ceiling 1: running 1" "psi full avg60 12 >= 10" \
+         "ram: 100 MB free after reserve and ramp-up < 450"; do
+  mem $((t-5)) 1660
+  row $t false 0 "$r"; row $((t+10)) true 1 "ok"; t=$((t+20))
+  row $t true 0 "ok"; t=$((t+20))
+done
+out=$(run --by-reason)
+has R1 "$out" "Held starts by reason"
+has R2 "$out" "settle"
+has R3 "$out" "  settle          2  1660  1660"
+has R4 "$out" "  ram             1"
+[[ -z $(printf '%s\n' "$out" | awk 'length>38') ]] && ok R5 || no "R5: line too wide"
+out=$(run --what-if settle=60); has W1 "$out" "held 4/5 starts"
+out=$(run --what-if settle=5); has W2 "$out" "held 5/5 starts"
+out=$(run --what-if psi_max=15); has W3 "$out" "held 4/5 starts"
+out=$(run --what-if estimate=90); has W4 "$out" "held 4/5 starts"
+out=$(run --what-if reserve=0); has W5 "$out" "held 5/5 starts"
+out=$(run --what-if reserve=0,estimate=400); has W6 "$out" "held 4/5 starts"
+out=$(run --what-if settle=60,psi_max=15,estimate=90); has W7 "$out" "held 2/5 starts"
+[[ -z $(printf '%s\n' "$out" | awk 'length>38') ]] && ok W8 || no "W8: line too wide"
+out=$(run --what-if bogus=1 2>&1); has W9 "$out" "unknown rule"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
