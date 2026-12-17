@@ -23,7 +23,7 @@ run web1 "$T/key" "$T/crt" 203.0.113.10
 check "5 too few arguments: refused (2)" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
 run 'web1";x' "$T/key" "$T/crt" 203.0.113.10 log1.example.org
 check "6 bad name (quote): refused, ansible not run" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
-run web1 "$T/key" "$T/crt" '1.2.3.4 -e x=1' log1.example.org
+run web1 "$T/key" "$T/crt" '203.0.113.10 -e x=1' log1.example.org
 check "7 bad server address: refused" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
 run web1 "$T/empty" "$T/crt" 203.0.113.10 log1.example.org
 check "8 empty key file: refused" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
@@ -36,4 +36,11 @@ check "11 playbook uses a pre-signed cert and the sender role" \
 check "12 playbook keeps the key root-only (0600)" \
   'grep -A6 "Host key in place" "$D/log-sender-local.yml" | grep -q "mode: \"0600\""'
 check "13 playbook CA cert exists in repo" '[ -s "$D/files/fleet-log-ca.crt" ]'
+ln -s "$T/crt" "$T/lkey"; ln -s "$T/key" "$T/lcrt"
+run web1 "$T/lkey" "$T/crt" 203.0.113.10 log1.example.org
+check "14 symlink key: refused, ansible not run" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
+run web1 "$T/key" "$T/lcrt" 203.0.113.10 log1.example.org
+check "15 symlink cert: refused, ansible not run" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
+run web1 "$T" "$T/crt" 203.0.113.10 log1.example.org
+check "16 key is a directory: refused" '[ $rc -eq 2 ] && [ ! -e "$T/args" ]'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

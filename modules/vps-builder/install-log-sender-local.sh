@@ -24,6 +24,9 @@ printf '%s' "$SRV" | grep -Eqx "$HOSTRE|[0-9A-Fa-f:]+" || die "bad log server ad
 for f in "$KEY" "$CERT"; do
     case $f in /*) ;; *) die "use an absolute path: $f" ;; esac
     printf '%s' "$f" | grep -Eqx '[A-Za-z0-9_./-]+' || die "plain path characters only: $f"
+    # Root copies these files (cert as 0644): a symlink to a root-only file would leak it.
+    [ ! -L "$f" ] || die "symlinks are refused: $f"
+    [ -f "$f" ] || die "not a regular file: $f"
     [ -s "$f" ] || die "missing or empty file: $f"
 done
 HERE=$(cd "$(dirname "$0")" && pwd)
