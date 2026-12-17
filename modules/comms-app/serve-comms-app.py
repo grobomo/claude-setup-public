@@ -1673,16 +1673,18 @@ def sys_stats():
     return " / ".join(parts)
 
 
-HOST_STALE = 600  # #827: remote host numbers older than this show "? (old)"
+HOST_STALE = 600  # #827: older remote numbers -> "no data since HH:MM"
 
 
 def stat_rows(now=None):
     """#827: one {"k","v"} row per server under the token usage line:
     {"k": "this server", "v": "cpu 12% / ram 40% / disk 55%"}, then one
     row per remote host (STATE/host-stats/LABEL.json, written by the
-    router; default label VPS2). A missing stat shows "?"; a host whose
-    file is older than HOST_STALE seconds shows one "? (old)". Never
-    raises."""
+    router; default label VPS2). A missing stat shows "?". A host with
+    no usable data never shows bare "?" (#921): no file or a bad one ->
+    "no data yet"; older than HOST_STALE seconds -> "no data since
+    HH:MM" (with the date if not today); no stat at all -> "no data".
+    Never raises."""
     now = time.time() if now is None else now
     mine = {}
     try:
@@ -1699,20 +1701,25 @@ def stat_rows(now=None):
     except OSError:
         found = []
     for lab in sorted(set(found) | {"VPS2"}):
-        j = {}
         try:
             with open(os.path.join(d, lab + ".json"), encoding="utf-8") as f:
                 j = json.load(f)
-            old = now - float(j["time"]) > HOST_STALE
-        except (OSError, ValueError, KeyError, TypeError):
-            old = False
-            j = {}
+            t = float(j["time"])
+            lt = time.localtime(t)  # rejects nan/inf before it is shown
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            rows.append({"k": lab, "v": "no data yet"})
+            continue
+        if now - t > HOST_STALE:
+            fmt = "%H:%M" if lt[:3] == time.localtime(now)[:3] else "%b %d %H:%M"
+            rows.append({"k": lab, "v": "no data since " + time.strftime(fmt, lt)})
+            continue
 
-        def val(k):
-            v = j.get(k)
-            ok = isinstance(v, (int, float)) and not isinstance(v, bool)
-            return f"{v:.0f}%" if ok else "?"
-        rows.append({"k": lab, "v": "? (old)" if old else line(val)})
+        def ok(v):
+            return isinstance(v, (int, float)) and not isinstance(v, bool)
+        if not any(ok(j.get(k)) for k in ("cpu", "ram", "disk")):
+            rows.append({"k": lab, "v": "no data"})
+            continue
+        rows.append({"k": lab, "v": line(lambda k: f"{j[k]:.0f}%" if ok(j.get(k)) else "?")})
     return rows
 
 
