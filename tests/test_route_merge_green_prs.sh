@@ -40,6 +40,7 @@ cat >"$T/bin/board" <<EOF
 #!/bin/sh
 echo "\$*" >>"$T/board.log"
 [ "\$3" = --test ] && cp "\$4" "$T/steps.txt"
+[ "\$1" = add ] && [ "\$4" = -F ] && cp "\$5" "$T/mstep.txt"
 [ "\$1" = cards-json ] && cat "$T/cards.json"
 exit 0
 EOF
@@ -97,6 +98,13 @@ t "body section: steps are the section only" 'grep -q "tools/foo" "$T/steps.txt"
 t "body section: no alert" '! grep -q add-local "$T/say.log" 2>/dev/null'
 reset; echo '{"body":"## How to test\n\n"}' >"$T/body.json"; go
 t "empty section counts as missing" 'grep -q "^verify 324 --no-test " "$T/board.log" && grep -q add-local "$T/say.log"'
+
+# #911: a body line "#909 ..." is text, not a heading
+reset
+echo '{"body":"## How to test\n\nfirst\n#909 must deploy first\nlast\n\n## Diff\nstat"}' >"$T/body.json"; go
+t "#911 test section keeps a #123 line" 'grep -q "^#909 must deploy first" "$T/steps.txt" && grep -q "^last" "$T/steps.txt" && ! grep -q "stat" "$T/steps.txt"'
+reset; echo '{"body":"## Needs the manager\n\nstep one\n#909 first\nstep two\n\n## Diff\nstat"}' >"$T/body.json"; echo '[]' >"$T/issues.json"; go
+t "#911 manager section keeps a #123 line" 'grep -q "^add Queued Manager step" "$T/board.log" && grep -q "^#909 first" "$T/mstep.txt" && grep -q "^step two" "$T/mstep.txt" && ! grep -q "stat" "$T/mstep.txt"'
 
 # #803: worker PR titled "(part of #N)": merged, card not verified
 reset; sed -i 's|"number":12,|"number":12,"title":"#324 Part one (part of #324)",|' "$T/list.json"; go

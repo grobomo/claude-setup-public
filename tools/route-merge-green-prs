@@ -167,7 +167,7 @@ def section_of(body, head_rx, min_level=1):
     the next heading of the same or higher level; '' if none or empty."""
     got, level = [], None
     for line in (body or "").splitlines():
-        h = re.match(r"\s{0,3}(#{1,6})\s*(.*?)\s*#*\s*$", line)
+        h = re.match(r"\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$", line)
         if level is None:
             if h and len(h.group(1)) >= min_level and re.match(head_rx, h.group(2), re.I):
                 level = len(h.group(1))
