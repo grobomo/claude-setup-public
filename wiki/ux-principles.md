@@ -154,6 +154,10 @@ The secretary refuses the same ask on a second issue within 24 h (#420). Generic
 
 Test: two issues with "merge|problem" and different questions: both post. Same question with other PR numbers: the second is refused.
 
+## When the UX walk runs (#961, part of #914)
+
+The manager walks the todo app on a phone-sized view at two times: once a week (Monday 09:00 Chicago, `ux-walk.timer`), and after big UI changes (a deploy where `modules/comms-app/` changed by 300 or more lines since the last walk). Both only file ONE manager card "UX walk due (part of #914)" with `tools/file-ux-walk-card`; none while one is open. Closing the card marks the walk done. Test: `tests/test_file_ux_walk_card.sh`.
+
 ## Further reading
 
 - [Nielsen's 10 usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) -- "visibility of system status" is the first one.
