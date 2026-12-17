@@ -1,5 +1,6 @@
 #!/bin/sh
 # shellcheck disable=SC2015  # ok() never fails
+# shellcheck disable=SC2016  # literal backticks in PR-body fixtures
 # Tests for tools/grade-worker-pr (#239). Offline: fixtures for the
 # diff, PR body and file list. A good PR must score 9/9; each broken
 # rule must lower the score and name the rule.
@@ -115,6 +116,29 @@ echo "Did it." > "$T/pb"; pre "$M3"
 M4="$T/mut4"; sed 's/none because/none becaus/' "$G" > "$M4"
 printf 'Lesson: none because small.\nSource: none because small.\n' > "$T/pb"; pre "$M4"
 [ $rc = 1 ] && ok "mutant: waiver regex broken -> caught" || no "regex mutant survived"
+# fix-stat (#926): the body's stat block is rewritten from git
+fx() { out=$(cd "$R" && python3 "$1" --fix-stat "$T/pb" main 2>&1); rc=$?; }
+stale() { printf 'Plan.\n| a | 1 |\n## git diff --stat\n%s\n tests/old.sh | 1 +\n 1 file changed, 1 insertion(+)\n%s\n## How to test\n1. x\n' "$F" "$F" > "$T/pb"; }
+stale; fx "$G"
+[ $rc = 0 ] && grep -q '^ tests/test_a.sh | 1 +$' "$T/pb" && ! grep -q old.sh "$T/pb" && [ "$(grep -c "^$F" "$T/pb")" = 2 ] && grep -q '^| a | 1 |$' "$T/pb" && tail -1 "$T/pb" | grep -q '^1. x$' && ok "fix-stat: stale block rewritten in place" || no "fix-stat stale ($rc: $out; $(cat "$T/pb"))"
+printf 'Rows (` x | Bin`) and a | 3 rows here.\nSee path | 3 rows for one.\n\n## How to test\n1. x\n' > "$T/pb"; fx "$G"
+h=$(grep -n '^## git diff --stat' "$T/pb" | cut -d: -f1); t=$(grep -n '^## How to test' "$T/pb" | cut -d: -f1)
+[ $rc = 0 ] && [ -n "$h" ] && [ "$h" -lt "$t" ] && grep -q 'tests/test_a.sh |' "$T/pb" && grep -q '^Rows (` x | Bin`) and a | 3 rows here.$' "$T/pb" && grep -q '^See path | 3 rows for one.$' "$T/pb" && ok "fix-stat: prose kept, block added before How to test" || no "fix-stat missing ($rc: $(cat "$T/pb"))"
+printf 'Plan.\n' > "$T/pb"; fx "$G"
+tail -2 "$T/pb" | head -1 | grep -q 'file changed' && tail -1 "$T/pb" | grep -q "^$F$" && ok "fix-stat: no How to test -> block at the end" || no "fix-stat append ($(cat "$T/pb"))"
+fx "$G"; [ "$(grep -c '^## git diff --stat' "$T/pb")" = 1 ] && ok "fix-stat: second run keeps one block" || no "fix-stat twice ($(cat "$T/pb"))"
+(cd "$R" && python3 "$G" --fix-stat "$T/pb" nosuchbase >/dev/null 2>&1); rc=$?
+[ $rc = 2 ] && ok "fix-stat: bad base -> 2" || no "fix-stat bad base ($rc)"
+waive() { printf 'Mutation: broke it.\nLesson: none because small.\nSource: none because small.\n' >> "$T/pb"; }
+stale; waive; pre "$G"
+[ $rc = 1 ] && echo "$out" | grep -q 'stat: stat misses tests/test_a.sh' && echo "$out" | grep -q 'hint:.*--fix-stat' && ok "preflight: stale stat -> refused with hint" || no "preflight stat ($rc: $out)"
+fx "$G"; pre "$G"
+[ $rc = 0 ] && ok "preflight: after fix-stat -> passes" || no "preflight after fix ($rc: $out)"
+M5="$T/mut5"; sed 's/fh.write(fix_stat(body, r.stdout))/fh.write(body)/' "$G" > "$M5"
+stale; fx "$M5"; grep -q old.sh "$T/pb" && ok "mutant: rewrite skipped -> caught" || no "rewrite mutant survived"
+M6="$T/mut6"; sed 's/^MUST_PASS = .*/MUST_PASS = ("lesson", "source")/' "$G" > "$M6"
+stale; waive; pre "$M6"
+[ $rc = 0 ] && ok "mutant: stat not must-pass -> caught" || no "must-pass mutant survived"
 python3 "$G" --bogus >/dev/null 2>&1; rc=$?
 [ $rc = 2 ] && ok "bad arg -> 2" || no "bad arg ($rc)"
 REPO='' HOME=$T python3 "$G" 7 >/dev/null 2>&1; rc=$?

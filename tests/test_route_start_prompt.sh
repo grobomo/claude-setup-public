@@ -18,5 +18,8 @@ else no "prompt lacks next-wiki-number"; fi
 if grep -qF "FLAG: can't do: WHY" "$P"
 then ok "no-plan prompt tells the worker how to hand back (#830)"
 else no "prompt lacks the can't-do flag"; fi
+if grep -qF 'tools/grade-worker-pr --fix-stat BODYFILE' "$P"
+then ok "prompt runs --fix-stat before preflight (#926)"
+else no "prompt lacks --fix-stat"; fi
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
