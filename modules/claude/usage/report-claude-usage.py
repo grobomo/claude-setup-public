@@ -19,6 +19,8 @@ Env: CLAUDE_PROJECTS, CLAUDE_USAGE_CSV, SECRETARY_DB, USAGE_ALERT_STATE, GH, TZ.
 Exit: 0 ok, 1 alert post failed, 2 usage.
 """
 import calendar, collections, glob, gzip, json, os, sqlite3, statistics, subprocess, sys, time
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402  (#1102)
 TAG = "[L4 usage]"  # #434: own speaker tag (board tag L4 usage)
 
 PROJ = os.environ.get("CLAUDE_PROJECTS", os.path.expanduser("~/.claude/projects"))
@@ -217,8 +219,7 @@ def alert(target, last):
         return 1
     st["sent"] = hit[-1]
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    with open(STATE, "w") as f:
-        json.dump(st, f)
+    write_atomic(STATE, json.dumps(st))
     print(f"report-claude-usage: alert sent ({hit[-1]}%)")
     return 0
 
@@ -253,9 +254,9 @@ def main(argv):
     day, reps = daily()
     rows = sorted(day.items())[-DAYS:]
     wk, last = limits()
-    with open(os.path.join(args[0], "usage-chart.svg"), "w") as f:
+    with open(os.path.join(args[0], "usage-chart.svg"), "w") as f:  # plain-write: page rebuilt every run
         f.write(svg(rows))
-    with open(os.path.join(args[0], "usage.md"), "w") as f:
+    with open(os.path.join(args[0], "usage.md"), "w") as f:  # plain-write: page rebuilt every run
         f.write(page(rows, wk, last, wakes(reps)) + subagent_section())
     print(f"report-claude-usage: {len(rows)} days -> {args[0]}/usage.md")
     return alert(target, last) if target else 0

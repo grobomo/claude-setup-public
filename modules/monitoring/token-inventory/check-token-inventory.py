@@ -31,6 +31,8 @@ import shutil
 import stat
 import subprocess
 import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools"))
+from atomic_write import write_atomic  # noqa: E402  (#1102)
 TAG = "[L4 token-inventory]"  # #434: own speaker tag (board tag L4 token-inventory)
 
 HOME = os.path.expanduser("~")
@@ -171,8 +173,7 @@ def post(target, problems):
         print("check-token-inventory: post failed", file=sys.stderr)
         return 1
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    with open(STATE, "w") as fh:
-        fh.write(key + "\n")
+    write_atomic(STATE, key + "\n")
     return 0
 
 
