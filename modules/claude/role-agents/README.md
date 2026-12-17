@@ -6,7 +6,10 @@ Status: phase 2, the runner skeleton (#984). No memory files yet (phase 3), no b
 
 ## Runner
 
-    python3 -I run-role-agent.py NAME [--input FILE] [--dry-run]
+```
+python3 -I run-role-agent.py \
+  NAME [--input FILE] [--dry-run]
+```
 
 - The prompt is `roles/NAME.md` plus the input text (stdin, or FILE), sent on stdin.
 - One headless call, copied from the daily reflection: `systemd-run --user --scope` with a memory cap, `claude -p --restricted`, model sonnet, tools `Read,Grep,Glob` only, `--disallowedTools mcp__*`, `--strict-mcp-config`, `--permission-mode dontAsk`, max turns and max budget, `--output-format json`.
