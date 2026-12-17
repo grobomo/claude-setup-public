@@ -1,6 +1,6 @@
 # Re-sync stale root maint copies (#904, from #898)
 # Installs the 3 files that differ from the repo into /usr/local/lib/claude-maint (root:root 0755), same as install-claude-maintenance.sh does. No script runs: each file is only copied. The other 4 job scripts already match.
-# run-maintenance v1 -> v2: waits until no Claude CLI runs (not only the lock), and runs the new job claude-code as the user. The 2 new files are that job (install-claude-code.sh) and its check.
+# run-maintenance v1 -> v2: waits until no Claude CLI runs (not only the lock), and runs the new Claude Code update job as the user. The 2 new files are that job (install-claude-code.sh) and its check.
 gsu-file modules/system/maintenance/run-maintenance-while-claude-stopped.sh /usr/local/lib/claude-maint/run-maintenance-while-claude-stopped.sh e66e2ec84b96cb7988e0ce6d73d294efc7d7faf5bbc7ee34b71e5005325cce93
 gsu-file modules/claude/install/install-claude-code.sh /usr/local/lib/claude-maint/install-claude-code.sh 8297b9dea890cc64ff9e97f265b1657db01c468318452b4b067ea38854e30378
 gsu-file modules/claude/install/verify-claude-code-install.sh /usr/local/lib/claude-maint/verify-claude-code-install.sh a5c933247b35b1ebc86e66db49d1ccaf9eaca7dbb2564f7861d1ac22698b0f0e
