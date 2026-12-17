@@ -10,7 +10,7 @@ container's cgroup memory.peak). Exit 0 ok, 2 error.
 Env: CHROME (browser binary), SETTLE (s to wait after load, for
 the pages' own fetch() calls; default 1.5).
 """
-import base64, importlib.util, os, subprocess, sys, tempfile, time
+import base64, importlib.util, os, shutil, subprocess, sys, tempfile, time
 
 PAGES = {"list": "/", "chat": "/chat", "sketch": "/sketch",
          "stats": "/stats", "alerts": "/alerts",
@@ -75,10 +75,13 @@ def main(argv, page_fn=None, start=start_chrome):
     base, out = argv[1].rstrip("/"), argv[2]
     settle = float(os.environ.get("SETTLE", "1.5"))
     proc = None
+    # Chromium profile dir: removed in finally (#1142; it leaked
+    # one dir in /tmp per run before).
+    profile = tempfile.mkdtemp(prefix="chrome-")
     try:
         if page_fn is None:
             page_fn = load_control().Page
-        proc = start(tempfile.mkdtemp(prefix="chrome-"))
+        proc = start(profile)
         n = shoot(connect(page_fn), base, out, settle)
     except Exception as e:  # noqa: BLE001 -- one line for the card
         msg = (str(e).splitlines() or [type(e).__name__])[0]
@@ -91,6 +94,7 @@ def main(argv, page_fn=None, start=start_chrome):
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 proc.kill()
+        shutil.rmtree(profile, ignore_errors=True)
     print("%d pages, peak RAM %s" % (n, peak_mb()))
     return 0
 

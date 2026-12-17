@@ -4,12 +4,12 @@
 # each part alone, so SC2154 (unassigned variable) is off.
 # shellcheck disable=SC2016,SC2034,SC2154
 # worker-ok added on 9 -> P0 mode on the next tick
-cards "$(card 5 Now 3 "$W")" "$(card 7 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; : >"$T/log"; two
+cards "$(card 5 Now 3 "$W")" "$(card 7 Now 3 "$W")" "$(card 9 Queued 0 "$W,\"ci-red-main\"")"; : >"$T/log"; two
 chk "Z24 worker-ok added: P0 mode (stop + hand out)" '[[ $LOG == *"stop claude2 5"* && $LOG == *"stop claude3 7"* && $LOG == *"start claude2 9"* ]]'
 chk "Z25 P0 active: marker gone, no waits line" '[ ! -e "$PP" ] && [[ $OUT != *"waits for worker-ok"* ]]'
 # a p0-of-9 card with worker-ok also starts P0 mode
 reset; rm -f "$PP" "$SL"; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0"')" "$(card 8 Queued 0 "$(lab 9)")"; : >"$T/log"; p0 9; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0","ci-red-main"')" "$(card 8 Queued 0 "$(lab 9)")"; : >"$T/log"; p0 9; r
 chk "Z26 p0-of-9 with worker-ok: P0 mode, not pending" '[[ $LOG == *"stop claude2 5"* && $OUT != *"waits"* ]] && [ ! -e "$SL" ]'
 # secretary down: retried next tick, marker still there for the app
 reset; rm -f "$PP" "$SL"; cards "$(card 9 Queued 0 '"P0"')"; p0 9; : >"$T/sec-fails"; r
@@ -66,7 +66,7 @@ chk "HX7 its LAST row is a fail: no pass again" '[[ $LOG != *start* ]]'
 sed -i '/claude5/d' "$EXAM/results/results.tsv"
 # review order: the hinted PR is graded first although its card is later
 revrows() { # review rows for cards 5 and 9 (one open PR each)
-  reset; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 3 "$W")"; r
+  reset; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 3 "$W,\"ci-red-main\"")"; r
   sql "insert into routes(card,worker,started,pid,state,pr,st,miss) values(5,'claude2',1,0,'review','u12',0,0)"
   sql "insert into routes(card,worker,started,pid,state,pr,st,miss) values(9,'claude2',1,0,'review','u19',0,0)"
   printf '[{"number":12,"state":"OPEN","url":"u12","head":"h1"}]' >"$T/prs/5"
@@ -115,7 +115,7 @@ nsplit() { python3 -I -c 'import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 print(" ".join("%s:%s"%r for r in c.execute("select worker,state from splits order by id")))' "$T/routes.db"; }
 J='```json'
-P9() { cards "$(card 9 Queued 0 "$W")" "$@"; }
+P9() { cards "$(card 9 Queued 0 "$W,\"ci-red-main\"")" "$@"; }
 reset; rm -f "$P0F" "$T"/out/split-9.out; P9; : >"$T/log"; p0 9; three
 chk "SP1 P0 active, 2 workers idle: split run for the first idle one, k=2" '[[ $LOG == *"start claude3 --split 9 2"* && $LOG == *"start claude2 9"* ]] && [ "$(nsplit)" = "claude3:running" ]'
 chk "SP2 own key: no routes row, no branch/PR/fail row for it" '[ "$(rows)" = "9:claude2:running" ]'
@@ -204,18 +204,18 @@ nclean; reset; cards "$(card 5 Queued 3 "$W")"; r; r
 chk "N1 no notices: no as-worker call" '[[ $LOG != *"aw "* ]]'
 # P0 stop: notice is written (clear made to fail so the file stays)
 nclean; reset; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")"; : >"$T/log"; touch "$T/aw-fail-clear"; p0 9 100; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W,\"ci-red-main\"")"; : >"$T/log"; touch "$T/aw-fail-clear"; p0 9 100; r
 chk "N2 P0 stop writes notice: card, key, text" '[[ "$(nj claude2)" == "9 9 100 P0 #9: commi" ]] && [ -f "$NB/claude2" ] && [[ $LOG == *"aw claude2 p0-notice-write"* ]]'
 chk "N2b the stop itself is not blocked by it" '[[ $LOG == *"stop claude2 5"* ]]'
 chk "N2c failed clear: marker kept, warning" '[ -f "$NB/claude2" ] && [[ $OUT == *"not cleared"* ]]'
 # next tick, same P0: worker now starts the P0 card; the notice goes
-rm -f "$T/aw-fail-clear"; : >"$T/log"; cards "$(card 9 Queued 0 "$W")"; r
+rm -f "$T/aw-fail-clear"; : >"$T/log"; cards "$(card 9 Queued 0 "$W,\"ci-red-main\"")"; r
 chk "N3 same P0, worker now on the P0 card: cleared" '[ ! -e "$NB/claude2" ] && [ ! -e "$(NF claude2)" ]'
 # P0 ended (no P0 file): cleared; the .shown copy goes too
 nclean; reset; cards "$(card 5 Queued 3 "$W")"; notice claude2 "9 100"; touch "$(NF claude2).shown"; : >"$T/log"; r
 chk "N4 P0 ended: notice and shown copy removed" '[ ! -e "$NB/claude2" ] && [ ! -e "$(NF claude2)" ] && [ ! -e "$(NF claude2).shown" ]'
 # P0 moved to another card/time: stale key cleared
-nclean; reset; cards "$(card 9 Queued 0 "$W")" "$(card 8 Queued 0 "$W")"; notice claude3 "9 100"; p0 8 200; : >"$T/log"; two
+nclean; reset; cards "$(card 9 Queued 0 "$W,\"ci-red-main\"")" "$(card 8 Queued 0 "$W")"; notice claude3 "9 100"; p0 8 200; : >"$T/log"; two
 chk "N5 another P0 key: stale notice cleared" '[ ! -e "$NB/claude3" ] && [ ! -e "$(NF claude3)" ]'
 # P0 pending (no worker-ok): no P0 mode, notice cleared
 nclean; reset; cards "$(card 9 Queued 0 '"P0"')"; notice claude2 "9 100"; p0 9 100; : >"$T/log"; r
@@ -226,11 +226,11 @@ cards "$(card 5 Now 3 "$(lab 9)")" "$(card 6 Now 3 "$W")" "$(card 9 Queued 0 '"P
 notice claude2 "9 100"; notice claude3 "9 100"; p0 9 100; : >"$T/log"
 ROUTE_WORKERS="claude2 claude3" python3 -I "$S" --dry-run >/dev/null 2>&1
 chk "N7a dry-run sweep touches nothing" '[ -f "$NB/claude2" ] && [ -f "$NB/claude3" ]'
-cards "$(card 5 Now 3 "$(lab 9)")" "$(card 6 Now 3 "$W")" "$(card 9 Now 0 "$W")"
+cards "$(card 5 Now 3 "$(lab 9)")" "$(card 6 Now 3 "$W")" "$(card 9 Now 0 "$W,\"ci-red-main\"")"
 two
 chk "N7 card has p0-of-9: its worker's notice cleared" '[ ! -e "$NB/claude2" ]'
 # launch clears: idle worker with a same-key notice gets the P0 card
-nclean; reset; cards "$(card 9 Queued 0 "$W")"; notice claude2 "9 100"; p0 9 100; : >"$T/log"; r
+nclean; reset; cards "$(card 9 Queued 0 "$W,\"ci-red-main\"")"; notice claude2 "9 100"; p0 9 100; : >"$T/log"; r
 chk "N8 launch clears the notice first" '[[ $LOG == *"aw claude2 p0-notice-clear"*"start claude2 9"* ]]'
 # --stop-all clears every notice
 nclean; reset; cards "$(card 5 Queued 3 "$W")"; notice claude3 "9 100"; : >"$T/log"; r --stop-all
@@ -249,7 +249,7 @@ print(sqlite3.connect(sys.argv[1]).execute("select count(*) from fails").fetchon
 g60() { ROUTE_P0_GRACE_S=60 r "$@"; }
 # claude2 runs 5; P0 9 starts: notice + grace file, no stop yet
 nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; : >"$T/log"; p0 9 100; g60
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W,\"ci-red-main\"")"; : >"$T/log"; p0 9 100; g60
 chk "PG1 P0 stop pass: notice + grace file, not stopped yet" '[[ $LOG == *"aw claude2 p0-notice-write"* && $LOG != *"stop claude2"* && $LOG != *"save "* && $OUT == *"P0 grace, 6"*" s left"* ]] && [ "$(gracej)" = "5 True" ] && [ "$(rows)" = "5:claude2:running" ]'
 : >"$T/log"; g60
 chk "PG2 still in grace: no 2nd notice, no stop" '[[ $LOG != *"p0-notice-write"* && $LOG != *"stop claude2"* ]] && [ -f "$GF" ]'
@@ -259,7 +259,7 @@ chk "PG3 run ended in grace: Queued, no failure, grace file gone" '[[ $OUT == *"
 chk "PG3b same tick: the freed worker gets the P0 card" '[[ $LOG == *"start claude2 9"* ]]'
 # deadline passed and still running -> saved, stopped, Queued
 nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; p0 9 100; g60; gpast; : >"$T/log"; g60
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W,\"ci-red-main\"")"; p0 9 100; g60; gpast; : >"$T/log"; g60
 chk "PG4 after the grace: saved, stopped, Queued, file gone" '[[ $LOG == *"save claude2 5"* && $LOG == *"stop claude2 5"* && $LOG == *"act move 5 Queued"* ]] && [ ! -e "$GF" ]'
 # a grace file of an older run (other start time) does not excuse an end
 nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r
@@ -268,11 +268,11 @@ rm -rf "$T/proc/45"; : >"$T/log"; r
 chk "PG5 grace file of another run: normal failure, stale file swept" '[[ $OUT == *"ended with no PR (failure 1)"* ]] && [ "$(nfail)" = 1 ] && [ ! -e "$GF" ]'
 # dry-run writes no grace file
 nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; p0 9 100; : >"$T/log"; g60 --dry-run
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W,\"ci-red-main\"")"; p0 9 100; : >"$T/log"; g60 --dry-run
 chk "PG6 dry-run: grace said, nothing written" '[[ $OUT == *"P0 grace"* && -z $LOG ]] && [ ! -e "$GF" ]'
 # P0 ends during the grace: not stopped; a later end still counts as P0 stop
 nclean; reset; rm -rf "$STATE_DIR/P0-grace"; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; p0 9 100; g60; rm -f "$P0F"; : >"$T/log"; g60
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W,\"ci-red-main\"")"; p0 9 100; g60; rm -f "$P0F"; : >"$T/log"; g60
 chk "PG7 P0 ended in grace: not stopped, grace kept" '[[ $LOG != *"stop claude2"* ]] && [ -f "$GF" ]'
 rm -rf "$T/proc/45"; : >"$T/log"; g60
 chk "PG7b its run then ends: no failure" '[[ $OUT == *"ended in its P0 grace"* ]] && [ "$(nfail)" = 0 ]'

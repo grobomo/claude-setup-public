@@ -82,6 +82,6 @@ Open: a click test against the real container (review item 12); runs only where 
 2. Deny list for URLs and buy/pay buttons; the user presses Buy, decision 0045 (built: #187).
 3. Login view: taps and typing from the phone with `input-browser.py` (built: #187).
 4. Copy the action log to the host, alarm on tamper (built: #892).
-5. Click test against the real container: a test in `modules/browsing/tests/` that starts the image, clicks a harmless page and a deny button, and checks the log. It skips with one line where the image is not built. Mutant: deny check off.
+5. Click test against the real container: a test in `modules/browsing/tests/` that starts the image, clicks a harmless page and a deny button, and checks the log. It skips with one line where the image is not built. Mutant: deny check off. (built: #1118; the live path could not be run on the worker host, its Chromium does not start there: run it once where the image works)
 
 Not in the list (needs the user): creating the "Browsing" board.

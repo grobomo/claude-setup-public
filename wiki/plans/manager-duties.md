@@ -68,10 +68,12 @@ Restart stays as today: office-watchdog restarts the session; a fresh session re
 ## Cards (all worker-ok, part of #742)
 
 - A: refusal causes: log why each auto-review refused (per check), fix checks that refuse wrongly, and a read-only reviewer role posts a recommendation (approve or send back, with reasons) on the secretary item. No model writes the .ok file (approve-pr:12: approval must not be forgeable).
+  Status: first part done (#1137): review-worker-pr logs each refusal (check name) to STATE/refusals.jsonl; audit-manager-role prints the weekly top 3 causes, how many were later approved by hand (a .ok file for that head = false refusal), and one read-only `suggest:` line for the top cause with false refusals (never for secret, URL, @ or ASCII checks). Still open: fixing a check once a week of real data names one; the reviewer role's approve-or-send-back recommendation (waits on the user's yes, #742).
 - B: flag retry: a script retries a flagged card once when the flag is transient (timeout, rate limit, conflict); others get a read-only role diagnosis and wait for L4.
 - C: scripted live check: after deploy-main applies a merge, run the PR's test steps that a script can run (curl, unit, grep the live tree) and post the result; a failure reopens the card.
 - D: QA note written from data by a script, posted by `board qa-note`.
-- E: secretary routes comments on a worker's card to that worker (L4 copied only on decisions).
+  Status: done (#1140): tools/write-qa-notes (#1076) already posted the note; it now also reads the deploy time (first deploy-main.log line after the merged PR), journal errors of the card's units since then, reactions, and open `bug` issues naming the card. Errors or a bug: no note, an alert. The note stays at 9 lines. No separate `board qa-note-auto` verb: the tool is the one writer.
+- E: secretary routes comments on a worker's card to that worker (L4 copied only on decisions). Status: done (#1135): decision words (approve, decide, why, stop) and new issues stay with the manager; other comments go to the worker, one log line each.
 - F: manager-down digest on the `claude-stuck` issue (counts per duty, oldest first, hourly), and a second alert when the restart cap stops claude-work.
 - G: duty ledger: the tools L4 uses (approve-pr, hand-merge-pr, secretary done/say, board add/move, route-act) append the duty number to a log; audit-manager-role reports the weekly count per duty. Chat-only decisions leave no trace; the ADR count covers them. This is the tracking list.
 

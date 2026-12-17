@@ -15,6 +15,7 @@ mkdir -p "$T/bin"
 printf "REPO=o/r\nPUBLIC_REPO=o/p\n" >"$T/board.env"
 export BOARD_CONFIG=$T/board.env
 export REVIEW_DIR=$T/out ROUTE_OWNER=owner
+export REFUSALS_LOG=$T/refusals.jsonl
 export CLAUDE_BIN=$T/bin/claude GRADE_CMD=$T/bin/grade
 unset REPO
 H=0123456789abcdef0123456789abcdef01234567
@@ -207,6 +208,22 @@ reset; mkdir -p "$T/out"; echo old >"$RF"; run 12
 t "W4 ok run clears an old .refused" 'rc 0 && [ ! -e "$RF" ]'
 reset; mkdir -p "$T/out"; echo old >"$RF"; echo 1 >"$T/claude.rc"; run 12
 t "W5 a later could-not-review (rc 2) drops a stale .refused" 'rc 2 && [ ! -e "$RF" ]'
+
+# ---- #1137: every refusal is logged with the check that refused ----
+rm -f "$REFUSALS_LOG"; reset; raw '{"verdict":"approve","fixes":[]}'; run 12
+t "L1 refusal: one row with pr, head, check" '[ "$(wc -l <"$REFUSALS_LOG")" = 1 ] && python3 -I -c "
+import json,sys
+r=json.loads(open(sys.argv[1]).readline())
+assert r[\"pr\"]==12 and r[\"head\"]==sys.argv[2] and r[\"check\"]==\"verdict not in enum\" and r[\"t\"]>0 and r[\"time\"].endswith(\"Z\"), r
+" "$REFUSALS_LOG" "${H:0:12}"'
+reset; raw '{"verdict":"changes","fixes":["see https://evil.example/x"]}'; run 12
+t "L2 second refusal appends, own check name" '[ "$(wc -l <"$REFUSALS_LOG")" = 2 ] && tail -1 "$REFUSALS_LOG" | grep -q "\"check\": \"URL outside the repo\""'
+reset; run 12
+t "L3 a good review logs nothing" 'rc 0 && [ "$(wc -l <"$REFUSALS_LOG")" = 2 ]'
+reset; raw '{"verdict":"approve","fixes":[]}'; REFUSALS_LOG=$T/nodir/x/y run 12; mkdir -p "$T/ro"; chmod 500 "$T/ro"
+REFUSALS_LOG=$T/ro/sub/log run 12
+t "L4 log not writable: still exit 3, review refused" 'rc 3 && grep -q "review refused" "$T/e"'
+chmod 700 "$T/ro"
 
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]
