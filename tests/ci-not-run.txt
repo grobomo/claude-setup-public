@@ -3,3 +3,4 @@
 # tests/test_ci_runs_module_tests.sh. Lines starting with # are skipped.
 modules/comms-app/tests/run-in-browser-image.sh Helper, not a test: runs only inside the browser image started by tools/check-comms-app-browser (needs BASE_URL and OUT_DIR args)
 modules/video-frames/tests/test_extract_video_frames.sh Needs podman and the localhost/claude-video-frames image; it only skips on a runner
+modules/browsing/tests/test_forward_browser_log.sh Run by run-local-tests (tools/local-tests.d/forward-browser-log-892.conf), not by a test-modules job; workflow files cannot be edited by workers
