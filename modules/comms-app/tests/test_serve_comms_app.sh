@@ -1501,8 +1501,17 @@ r1=$(bp keys "{\"text\":\"$L5\",\"token\":\"$TOK\"}"); r2=$(bp keys "{\"text\":\
 check "BT6 text 501 chars, empty or not a string: 400, not run (#187)" '[ "$r1$r2$r3" = 400400400 ] && [ "$(ni)" = "$n0" ]'
 fresh 60; touch -d "-60 seconds" "$L/live.jpg"; n0=$(ni); r1=$(bp keys "$B"); m1=$(cat "$T/bp.out"); fresh
 check "BT7 browser off: 409, not run (#187)" '[ "$r1" = 409 ] && [[ "$m1" == *"Browser off"* ]] && [ "$(ni)" = "$n0" ]'
-r1=$(bp keys "$B"); r2=$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -H 'Content-Type: application/json' -d "$B" "$U/api/browser-keys")
-check "BT8 two inputs within 200 ms: second 429 (#187)" '[ "$r1" = 200 ] && [ "$r2" = 429 ]'
+# #891: BT8 calls browser_input with fixed clock values, so a slow
+# runner cannot stretch the gap (it flaked over HTTP on busy CI).
+# The handler passes the code through unchanged (BT3).
+gap() { fresh; (cd "$T" && COMMS_INPUT_GAP=$1 COMMS_LIVE_DIR=$L STATE_DIR=$T/u3 COMMS_REPO=o/r GH=$T/gh python3 -I -c "
+import importlib.util,sys; ds=sys.argv[1:]; sys.argv=['x']
+sp=importlib.util.spec_from_file_location('m','$S'); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+k=lambda t: m.browser_input('keys',{'key':'Enter'},'10.8.0.2',now=t)[0]
+print(m.INPUT_GAP, *[k(1e9+d) for d in map(float,ds)])" "${@:2}" 2>&1); }
+o1=$(gap 3 0 0.5 3.1); o2=$(gap "" 0 0.1 0.35)
+bad=""; for v in abc 0 -1 nan inf; do bad="$bad$(gap "$v" 0 | grep -c 'COMMS_INPUT_GAP must be a number > 0')"; done
+check "BT8 gap 3 s: 0.5 s later 429, 3.1 s later 200; default 0.2 s; bad COMMS_INPUT_GAP refused (#187, #891)" '[ "$o1" = "3.0 200 429 200" ] && [ "$o2" = "0.2 200 429 200" ] && [ "$bad" = 11111 ]'
 out=$(cd "$T" && COMMS_LIVE_DIR=$L STATE_DIR=$T/u2 COMMS_REPO=o/r GH=$T/gh COMMS_INPUT_CMD="sleep 3" python3 -I -c "
 import importlib.util,sys; sys.argv=['x']
 sp=importlib.util.spec_from_file_location('m','$S'); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)

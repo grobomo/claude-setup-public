@@ -1478,7 +1478,23 @@ def live_state(now=None):
 INPUT_CMD = shlex.split(os.environ.get("COMMS_INPUT_CMD") or
                         "podman exec -i claude-browser python3 -I /opt/input-browser.py")
 INPUT_LOCK = threading.Lock()   # one input at a time
-INPUT_GAP = 0.2                 # s between inputs (rate limit)
+
+
+def input_gap(raw):
+    """COMMS_INPUT_GAP -> seconds between inputs (default 0.2).
+    Exits on a value that is not a finite number > 0 (#891)."""
+    if raw is None or raw == "":
+        return 0.2
+    try:
+        v = float(raw)
+    except ValueError:
+        v = -1.0
+    if not (v > 0 and v != float("inf")):
+        sys.exit(f"COMMS_INPUT_GAP must be a number > 0, got {raw!r}")
+    return v
+
+
+INPUT_GAP = input_gap(os.environ.get("COMMS_INPUT_GAP"))  # s between inputs (rate limit)
 INPUT_STALE = 3                 # s: a tap on an older frame -> 409
 INPUT_TIMEOUT = 10              # s: no answer -> 504
 INPUT_LAST = [0.0]
