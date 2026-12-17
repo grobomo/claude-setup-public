@@ -29,7 +29,9 @@
 #    "Needs you" asks pile up, #575); queue-ask.service + .timer
 #    (every 10 min: approval-queue queue-ask, #683);
 #    archive-done-cards.service + .timer (daily: board archive-done, #802);
-#    ux-walk.service + .timer (Mon 09:00 Chicago: file the UX walk card, #961).
+#    ux-walk.service + .timer (Mon 09:00 Chicago: file the UX walk card, #961,
+#    and queue the UX walker); ux-walk-trigger.service + .timer (hourly:
+#    run the walker when queued, #1057).
 #    Needs linger (loginctl enable-linger) to run without a login.
 # 3. Links ~/.local/bin/start-work: the user's hand start (#305).
 # Usage:  sh install-continuous-work.sh [install|undo]
@@ -139,22 +141,23 @@ if [ "$CMD" = install ]; then
   ROOT=$(cd "$HERE/../../.." && pwd)
   # office-watchdog (#476): its units live in its own module
   OW=$ROOT/modules/claude/office-watchdog
-  for n in claude-work claude-wake secretary github-review office-watchdog weekly-process-note task-line-writer sweep-needs-you queue-ask archive-done-cards log-memory-hogs ux-walk ci-health; do
+  for n in claude-work claude-wake secretary github-review office-watchdog weekly-process-note task-line-writer sweep-needs-you queue-ask archive-done-cards log-memory-hogs ux-walk ux-walk-trigger ci-health; do
     D=$HERE; [ "$n" = office-watchdog ] && D=$OW
     sed -e "s|%h/claude-setup/modules/claude/continuous-work|$HERE|" \
         -e "s|%h/claude-setup/modules/claude/office-watchdog|$OW|" \
+        -e "s|%h/claude-setup/modules/claude/role-agents|$ROOT/modules/claude/role-agents|" \
         -e "s|%h/claude-setup/tools|$ROOT/tools|" "$D/$n.service" > "$U/$n.service"
     cp "$D/$n.timer" "$U/"
   done
   systemctl --user daemon-reload
   mkdir -p "$HOME/.local/bin"; ln -sfn "$HERE/start-work" "$HOME/.local/bin/start-work"
-  for n in claude-work claude-wake secretary github-review office-watchdog weekly-process-note task-line-writer sweep-needs-you queue-ask archive-done-cards log-memory-hogs ux-walk ci-health; do
+  for n in claude-work claude-wake secretary github-review office-watchdog weekly-process-note task-line-writer sweep-needs-you queue-ask archive-done-cards log-memory-hogs ux-walk ux-walk-trigger ci-health; do
     systemctl --user enable --now "$n.timer" >/dev/null 2>&1
     echo "timer $n: $(systemctl --user is-enabled "$n.timer") / $(systemctl --user is-active "$n.timer")"
   done
 else
-  systemctl --user disable --now claude-work.timer claude-wake.timer secretary.timer github-review.timer office-watchdog.timer weekly-process-note.timer task-line-writer.timer sweep-needs-you.timer queue-ask.timer archive-done-cards.timer log-memory-hogs.timer ux-walk.timer ci-health.timer >/dev/null 2>&1 || true
-  rm -f "$U/claude-work.service" "$U/claude-work.timer" "$U/claude-wake.service" "$U/claude-wake.timer" "$U/secretary.service" "$U/secretary.timer" "$U/github-review.service" "$U/github-review.timer" "$U/office-watchdog.service" "$U/office-watchdog.timer" "$U/weekly-process-note.service" "$U/weekly-process-note.timer" "$U/task-line-writer.service" "$U/task-line-writer.timer" "$U/sweep-needs-you.service" "$U/sweep-needs-you.timer" "$U/queue-ask.service" "$U/queue-ask.timer" "$U/archive-done-cards.service" "$U/archive-done-cards.timer" "$U/log-memory-hogs.service" "$U/log-memory-hogs.timer" "$U/ux-walk.service" "$U/ux-walk.timer" "$U/ci-health.service" "$U/ci-health.timer"
+  systemctl --user disable --now claude-work.timer claude-wake.timer secretary.timer github-review.timer office-watchdog.timer weekly-process-note.timer task-line-writer.timer sweep-needs-you.timer queue-ask.timer archive-done-cards.timer log-memory-hogs.timer ux-walk.timer ux-walk-trigger.timer ci-health.timer >/dev/null 2>&1 || true
+  rm -f "$U/claude-work.service" "$U/claude-work.timer" "$U/claude-wake.service" "$U/claude-wake.timer" "$U/secretary.service" "$U/secretary.timer" "$U/github-review.service" "$U/github-review.timer" "$U/office-watchdog.service" "$U/office-watchdog.timer" "$U/weekly-process-note.service" "$U/weekly-process-note.timer" "$U/task-line-writer.service" "$U/task-line-writer.timer" "$U/sweep-needs-you.service" "$U/sweep-needs-you.timer" "$U/queue-ask.service" "$U/queue-ask.timer" "$U/archive-done-cards.service" "$U/archive-done-cards.timer" "$U/log-memory-hogs.service" "$U/log-memory-hogs.timer" "$U/ux-walk.service" "$U/ux-walk.timer" "$U/ux-walk-trigger.service" "$U/ux-walk-trigger.timer" "$U/ci-health.service" "$U/ci-health.timer"
   systemctl --user daemon-reload
   # only our own link (a file of the user's with that name stays)
   [ "$(readlink "$HOME/.local/bin/start-work" 2>/dev/null)" = "$HERE/start-work" ] && rm -f "$HOME/.local/bin/start-work"

@@ -10,7 +10,8 @@ cat > "$T/runner" <<'SH'
 #!/bin/sh
 cat > "$FAKE/runner-in"
 [ -e "$FAKE/append" ] && echo '{"run_id": 77, "triaged": false}' >> "$STATE_DIR/roles/ci/inbox.jsonl"
-[ -e "$FAKE/runner-fail" ] && { echo boom >&2; exit 3; }
+[ -e "$FAKE/runner-rc" ] && exit "$(cat "$FAKE/runner-rc")"
+[ -e "$FAKE/runner-fail" ] && { echo boom >&2; exit 5; }
 echo '{"cards": [], "summary_chars": 1}'
 SH
 cat > "$T/filer" <<'SH'
@@ -169,6 +170,51 @@ rc, out = run(env)
 rows = inbox(st)
 check("no run_id: stays untriaged, the one with an id is marked",
       rc == 0 and rows[0]["triaged"] and rows[1]["triaged"] is False)
+
+# ux role (#1057): cooldown per entry source, RAM skip
+def ux(entries, last_ago=None, rc=None):
+    env, st, fk = setup([])
+    os.makedirs(f"{st}/roles/ux")
+    with open(f"{st}/roles/ux/inbox.jsonl", "w") as f:
+        for e in entries:
+            f.write(json.dumps(e) + "\n")
+    if last_ago is not None:
+        open(f"{st}/roles/ux/last-run", "w").write(str(NOW - last_ago))
+    if rc is not None:
+        open(fk + "/runner-rc", "w").write(str(rc))
+    r = subprocess.run([sys.executable, "-I", s, "ux"], env=env,
+                       capture_output=True, text=True)
+    ran = os.path.exists(fk + "/runner-in")
+    rows = [json.loads(x) for x in open(f"{st}/roles/ux/inbox.jsonl")]
+    return r.returncode, r.stdout + r.stderr, ran, rows, st
+def wk(i=1): return {"run_id": f"weekly-{i}", "source": "weekly", "triaged": False}
+def dp(i=2): return {"run_id": f"deploy-{i}", "source": "deploy", "triaged": False}
+DAY = 86400
+rc, out, ran, rows, st = ux([wk()], last_ago=6 * DAY)
+check("ux weekly, last run 6 days ago: waits", rc == 0 and not ran and "cooldown" in out)
+rc, out, ran, rows, st = ux([wk()], last_ago=7 * DAY + 60)
+check("ux weekly, last run 7 days + 1 min ago: runs and marks",
+      rc == 0 and ran and rows[0]["triaged"])
+rc, out, ran, rows, st = ux([dp()], last_ago=23 * 3600)
+check("ux deploy, last run 23 h ago: waits", rc == 0 and not ran)
+rc, out, ran, rows, st = ux([dp()], last_ago=25 * 3600)
+check("ux deploy, last run 25 h ago: runs", rc == 0 and ran and rows[0]["triaged"])
+rc, out, ran, rows, st = ux([wk(), dp()], last_ago=2 * DAY)
+check("ux weekly + deploy waiting, 2 days: shortest wait counts, both marked",
+      rc == 0 and ran and all(r["triaged"] for r in rows))
+rc, out, ran, rows, st = ux([wk()])
+check("ux weekly, never ran: runs", rc == 0 and ran)
+rc, out, ran, rows, st = ux([wk()], last_ago=30 * DAY, rc=3)
+check("ux RAM skip (runner rc 3): exit 0, journal line, untriaged, stamp kept",
+      rc == 0 and "skipped: RAM" in out and not rows[0]["triaged"]
+      and open(f"{st}/roles/ux/last-run").read().strip() == str(NOW - 30 * DAY))
+rc, out, ran, rows, st = ux([wk()], rc=3)
+check("ux RAM skip on a first run: no stamp left",
+      rc == 0 and not os.path.exists(f"{st}/roles/ux/last-run"))
+env, st, fk = setup([new(1)])
+open(f"{st}/roles/ci/last-run", "w").write(str(NOW - 31 * 60))
+rc, out = run(env)
+check("ci keeps the 30 min cooldown", rc == 0 and os.path.exists(fk + "/runner-in"))
 
 # bad name
 r = subprocess.run([sys.executable, "-I", s, "../x"], capture_output=True)

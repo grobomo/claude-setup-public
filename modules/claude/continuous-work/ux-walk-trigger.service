@@ -1,0 +1,15 @@
+# Run the UX walker role agent when its inbox has an entry (#1057, part
+# of #914). file-ux-walk-card (ux-walk.service, deploy-main) writes the
+# entry; trigger-role-agent.py ux keeps the cooldown (weekly 7 days,
+# deploy 1 day) and retries after a RAM skip. A no-op until the role
+# file exists (phase 7). Installed by install-continuous-work.sh.
+[Unit]
+Description=UX walker trigger (cooldown, RAM skip)
+ConditionPathExists=%h/claude-setup/modules/claude/role-agents/roles/ux.md
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h/claude-setup/modules/claude/role-agents
+# flock -n: a walk that is still going makes the next tick exit at once
+ExecStart=/usr/bin/flock -n %h/.cache/role-agent-ux-run.lock /usr/bin/python3 -I %h/claude-setup/modules/claude/role-agents/trigger-role-agent.py ux
