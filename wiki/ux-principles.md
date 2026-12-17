@@ -22,7 +22,7 @@ Test: emulate `reduced_motion="reduce"` and check `animationName` is `none`.
 
 ## Phone first
 
-The user reads on a phone. Tap targets at least 44 px ([Apple HIG](https://developer.apple.com/design/tips)); no hover-only controls; nothing that needs a desktop.
+The user reads on a phone. Tap targets at least 44 px ([Apple HIG](https://developer.apple.com/design/tips)); no hover-only controls; nothing that needs a desktop. Plain text links count: the back link on the sub-pages (Stats, Activity, Alerts, Live, Schedule) is 44 px tall (#1008). Test: UW1 in [test_serve_comms_app.sh](../modules/comms-app/tests/test_serve_comms_app.sh).
 
 ## Text boxes grow with the text (#179)
 
