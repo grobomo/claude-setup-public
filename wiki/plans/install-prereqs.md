@@ -1,6 +1,6 @@
 # Plan: install prerequisites script
 
-Status: building: the single `scripts/install-prereqs.sh` is not built (no scripts/ dir); only pieces exist, e.g. modules/system/packages (#38). Date: 2026-12-05. Open questions resolved.
+Status: first cut built (#1028): `scripts/install-prereqs.sh` with `--dry-run` and `--check`, tested without root by `tests/test_install_prereqs.sh`. Never run for real yet; real mode untested on a server. Still open: `--check` for steps 1b/3 (updates pending, man page path), a real-server run, and the dev-tools step (modules/system/packages/install-dev-tools.sh). Date: 2026-12-05. Open questions resolved.
 Why: see [decision 0002](../decisions/0002-prereqs-script.md).
 File (when built): `scripts/install-prereqs.sh`
 
