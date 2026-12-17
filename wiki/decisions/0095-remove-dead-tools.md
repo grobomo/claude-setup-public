@@ -5,12 +5,18 @@ Status: proposed.
 ## Context
 Card #1023 asked for files in tools/ that no other file, timer or doc names, with grep proof. Method: for each tracked file in tools/ (not local-tests.d, which is data read by tools/run-local-tests), `git grep -F` of its name and its module stem, ignoring its own test, its own local-tests.d line, and history pages (lessons, rca, plans, decisions). No timer, unit, module script or workflow names any of the four below; each is named only by its own test and by prose.
 
-| Tool | Callers | Mentions |
-|---|---|---|
-| copy-priority-labels-to-field | none | plans only |
-| check-test-env-leaks | none | lessons 769, 777 |
-| report-idle-minutes | none (score-manager.py has its own idle_minutes) | plan auto-refill-queue |
-| write-gsu-install-plan | none | plan gsu-per-worker (manager runs it by hand) |
+Tools, callers, mentions:
+- copy-priority-labels-to-field:
+  no callers; plans only.
+- check-test-env-leaks:
+  no callers; lessons 769, 777.
+- report-idle-minutes: no callers
+  (score-manager.py has its own
+  idle_minutes); plan
+  auto-refill-queue.
+- write-gsu-install-plan:
+  no callers; plan gsu-per-worker
+  (manager runs it by hand).
 
 ## Options
 1. Delete all four.
