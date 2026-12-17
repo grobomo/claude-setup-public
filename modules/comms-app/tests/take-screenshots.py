@@ -2791,6 +2791,36 @@ def needs_groups(browser):
         open(f, "w").write(old)
 
 
+def page_scripts_load(browser):
+    """#1128: no page script may throw on load (a throw in top.js
+    stopped the rest of the page script and broke every click), and a
+    new-login banner shows on the list page without covering the page
+    for good (it hides itself)."""
+    ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H})
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)[:200]))
+    try:
+        for path in ("/", "/chat", "/sketch", "/alerts"):
+            page.goto(base + path)
+            page.wait_for_timeout(500)
+        if errs:
+            fail(f"#1128 page script threw on load: {errs[:3]}")
+        ev = ('{"latest":"2026-12-17T09:00:00Z","events":[{"kind":"SSH",'
+              '"key":"alice","at":"2026-12-17T09:00:00Z","url":"u","n":1}]}')
+        page.route("**/api/alerts-new*", lambda r: r.fulfill(
+            status=200, content_type="application/json", body=ev))
+        page.add_init_script("localStorage.setItem('alertseen','2026-12-17T08:00:00Z')")
+        page.goto(base + "/")
+        page.wait_for_selector("#lbanner:not([hidden])", timeout=5000)
+        if "alice" not in page.inner_text("#lbanner"):
+            fail("#1128 banner text lacks the key")
+        if errs:
+            fail(f"#1128 page script threw with banner: {errs[:3]}")
+    finally:
+        ctx.close()
+
+
 def idle_worker(browser):
     """#463: a worker whose card left Now (claude2 on #2, Waiting on
     user in the fake board) shows as idle at the top, with no task or
@@ -3651,6 +3681,10 @@ with sync_playwright() as p:
         needs_groups(browser)
     except Exception as e:
         fail(f"#582: stopped: {str(e)[:400]}")
+    try:
+        page_scripts_load(browser)
+    except Exception as e:
+        fail(f"#1128: stopped: {str(e)[:400]}")
     try:
         network_drop(browser)
         list_error_reply(browser)

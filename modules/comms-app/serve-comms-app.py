@@ -3649,6 +3649,52 @@ def alerts():
     return out
 
 
+ALERTS_BUSY = threading.Event()
+
+
+def alert_events(items):
+    """#1128: one event per login line of the VPN/SSH alert comments:
+    [{kind, key, at, url, n}], oldest first. Other comments (warnings,
+    chat) give none. A line looks like "- 2026-12-17 07:59 UTC: **KEY**
+    connected ..."; the time is the comment's created_at (UTC), which
+    the page shows in the phone's local time."""
+    out = []
+    for a in items:
+        m = re.search(r"\b(VPN|SSH) logins?\b", a["body"])
+        if not m:
+            continue
+        n = int(a["target"].rsplit("#", 1)[1]) if "#" in a["target"] else 0
+        for k in re.findall(r"^- .*?\*\*(.+?)\*\*", a["body"], re.M):
+            out.append({"kind": m.group(1), "key": k[:40], "at": a["at"],
+                        "url": a["url"], "n": n})
+    out.sort(key=lambda e: e["at"])
+    return out
+
+
+def alerts_new(since):
+    """#1128: {latest, events newer than SINCE}. Reads ALERTS_CACHE only:
+    a stale cache starts a background refresh, the request never waits
+    for GitHub (#1122). SINCE empty (first load): no events, only latest,
+    so the page records it and shows no banner flood."""
+    c = ALERTS_CACHE.copy()
+    if ALERTS_ISSUES and (not c or time.time() - c["t"] > LIST_TTL) \
+            and not ALERTS_BUSY.is_set():
+        ALERTS_BUSY.set()
+
+        def run():
+            try:
+                alerts()
+            except Exception:
+                pass
+            finally:
+                ALERTS_BUSY.clear()
+        threading.Thread(target=run, daemon=True).start()
+    items = c.get("out", [])
+    latest = max([a["at"] for a in items], default="")
+    ev = [e for e in alert_events(items) if since and e["at"] > since]
+    return {"latest": latest, "events": ev[-20:]}
+
+
 def alerts_page():
     """#1047: server-rendered list, no script. Each row shows the first
     line of the comment and opens it on GitHub (https://github.com/
@@ -4474,10 +4520,10 @@ PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <div id="modal" hidden><div id="box"><div id="head"><button id="close">x</button>
 <h2 id="title"></h2><div id="mrow"><div id="meta"><select id="mp" aria-label="Priority" hidden><option value="0" disabled>P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select><span id="ms"></span></div><span id="mpin"></span><a id="gh" target="_blank" rel="noopener">view in GitHub</a></div></div><div id="comments"></div><div id="ask"></div>
 <div id="foot"><div id="picprev" hidden></div><textarea id="text" rows="2" placeholder="Type an answer"></textarea>
-<div id="frow"><button id="pic" title="Add picture or file" aria-label="Add picture or file"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div><div id="ftoast" role="status" hidden></div>
+<div id="frow"><button id="pic" title="Add picture or file" aria-label="Add picture or file"><svg viewBox="0 0 24 24" width="1.4em" height="1.4em" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></svg></button><input id="picf" type="file" accept="image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf" multiple hidden><button id="send">Send</button></div><button id="back">&lt; Back</button><p id="msg"></p></div></div></div><button id="lbanner" type="button" role="status" hidden></button><button id="lbanner" type="button" role="status" hidden></button><div id="ftoast" role="status" hidden></div>
 <script src="help.js"></script><script src="deck.js"></script><script src="app.js"></script><script src="top.js"></script></body></html>"""
 
-CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}.ulb{font-size:var(--fs-s);margin-left:.3em}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.srch #schedsec,body.upd #schedsec,body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}#chatlog button.quote,#cpic,.uclr,.ubtns button,#tsreset{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#utoast,#ftoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden],#ftoast[hidden]{display:none}#ftoast{padding:.7em 1em;width:max-content;max-width:90vw;box-sizing:border-box}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #schedsec,body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
+CSS = """#ubar{display:flex;justify-content:flex-end;gap:.3em}#recent,#upd{min-width:44px;min-height:44px;background:none;border:0;border-radius:var(--r-s);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}#recent.on,#upd.on{background:var(--chipon)}.ulb{font-size:var(--fs-s);margin-left:.3em}#updn:not(:empty){font-size:var(--fs-s);margin-left:.15em}body.srch #schedsec,body.upd #schedsec,body.upd #nowl,body.upd #pins,body.upd #list,body.upd #unone{display:none!important}.uhead{display:flex;align-items:center;justify-content:space-between}.uhead h3{margin:.4em 0;font-size:1em}#chatlog button.quote,#cpic,.uclr,.ubtns button,#tsreset{min-height:44px;min-width:64px;background:none;border:1px solid var(--line);border-radius:var(--r-s);color:var(--fg);font:inherit}.ucard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);margin:.4em 0;padding:.5em;touch-action:pan-y;transition:transform .2s}.ucard p{margin:.25em 0}.ubtns{display:flex;gap:.5em;justify-content:flex-end;margin-top:.3em}#uend{text-align:center;color:var(--muted)}#lbanner{position:fixed;top:.5em;left:.5em;right:.5em;z-index:60;min-height:44px;padding:.6em .9em;border:1px solid var(--line);border-radius:var(--r-m);background:var(--fg);color:var(--bg);font:inherit;text-align:left;animation:lbin .25s}#lbanner[hidden]{display:none}@keyframes lbin{from{transform:translateY(-100%)}}@media (prefers-reduced-motion:reduce){#lbanner{animation:none}}#utoast,#ftoast{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:0 .3em 0 .9em;border-radius:var(--r-m);display:flex;gap:.6em;align-items:center;z-index:50}#utoast[hidden],#ftoast[hidden]{display:none}#ftoast{padding:.7em 1em;width:max-content;max-width:90vw;box-sizing:border-box}#uundo{min-height:44px;min-width:64px;background:none;border:0;color:inherit;font:inherit;font-weight:bold;text-decoration:underline}@media (prefers-reduced-motion:reduce){.ucard{transition:none}}body.rec #schedsec,body.rec #nowl,body.rec #pins,body.rec #list,body.rec #unone{display:none!important}#recl li{padding:0;display:block}#recl button{display:block;width:100%;min-height:44px;background:none;border:0;color:var(--fg);font:inherit;text-align:left;padding:.6em .4em}#recl small{margin-top:.15em}#rend{text-align:center;color:var(--muted)}#unread{min-height:44px;background:none;border:0;color:var(--fg);font:inherit;display:flex;align-items:center;gap:.5em;padding:0 .2em}#unread::after{content:"";width:2.6em;height:1.5em;border-radius:var(--r-l);background:var(--line) radial-gradient(circle,var(--on-accent) 0 .5em,transparent .55em) no-repeat left .05em center/1.4em 1.4em}#unread.on::after{background-color:var(--stop);background-position:right .05em center}#unone{text-align:center;color:var(--muted)}
 body{--on-accent:#fff;--paper:#fff;--accent:#2f4f7f;--bubble:#2f7cf6;--link:#6a9fe0;--gray:#6b6b6b;--danger:#d33;--danger-fg:#e55;--ok:#4c4;--ok-bg:#1d4d23;--ok-fg:#9d9;--chosen:#9bb;--shadow:#0005;--shadow-lg:#0008;--scrim:#0008;--scrim-full:#000d;--on-photo:#000a;--tap:#0004;--fs-2xs:.7em;--fs-xs:.75em;--fs-s:.85em;--fs-m:.9em;--fs-l:1.1em;--fs-xl:1.2em;--fs-2xl:1.6em;--fs-title:1.8em;--fs-up2pt:calc(1em + 2pt);--fs-input:max(16px,1em);--r-s:.4em;--r-m:.6em;--r-l:.8em;--r-pill:1.2em;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--card:#fff;--claude:#f4f7ff;--chat:var(--claude);--chipon:#e6efff;--yes:#2e5e34;--mid:#7a5535;--no:#5c4033;--stop:#a32020;--w-gold:#fbf0c4;--w-gold-sh:#7a5c00;--w-blue:#e1ebfc;--w-blue-sh:#1a56b0;--w-green:#dff3e2;--w-green-sh:#22702b;--w-purple:#eee4fb;--w-purple-sh:#6a3aaf;--w-black:#f2f2f2;--w-black-sh:#111}
 body.dark{--bg:#15171a;--fg:#e4e6ea;--muted:#9aa0a8;--line:#33373d;--card:#1d2024;--claude:#1f2733;--chat:#2e3540;--chipon:#2a3a52;--w-gold:#3a3010;--w-gold-sh:#d9b43a;--w-blue:#1c2a40;--w-blue-sh:#4a86e0;--w-green:#1b3322;--w-green-sh:#45a552;--w-purple:#2e2342;--w-purple-sh:#9467d8;--w-black:#0b0b0b;--w-black-sh:#9aa0a8}
 html,body{overflow-x:clip;max-width:100%;touch-action:pan-y}
@@ -5080,6 +5126,16 @@ $("vfbtn").onclick=function(){vfload();
   show:function(c,set){fetch("api/issue/"+c.n+"?show=50").then(function(r){return r.json()}).then(function(d){set(howto(d.comments||[])||"(no How to test posted yet: open the card)")}).catch(function(){set("(could not load the card)")})},
   onClose:vfload})};
 function updopen(i){BACK=[];open_(i.n,i.title||"")}
+// #1128: banner for new VPN/SSH logins. localStorage "alertseen" = newest
+// alert time seen; empty (first load) = only record it, no banner.
+// The server reads its cache only (api/alerts-new), so a poll is cheap.
+var LBQ=[],LBT=null;
+function lbtext(e){var d=new Date(e.at),t=("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);return "New "+e.kind+" login at "+t+" with key "+e.key}
+function lbnext(){var b=$("lbanner"),e=LBQ.shift();if(!e){b.hidden=true;return}b.textContent=e.text;b.dataset.n=e.n;b.hidden=false;clearTimeout(LBT);LBT=setTimeout(lbnext,5000)}
+function lbadd(ev){if(!ev.length)return;if(ev.length>3)LBQ.push({text:ev.length+" new logins",n:ev[0].n});else ev.forEach(function(e){LBQ.push({text:lbtext(e),n:e.n})});if($("lbanner").hidden)lbnext()}
+$("lbanner").onclick=function(){var n=+this.dataset.n;this.hidden=true;LBQ=[];clearTimeout(LBT);if(n)open_(n,"")};
+function lbpoll(){var s=localStorage.getItem("alertseen")||"";fetch("api/alerts-new?since="+encodeURIComponent(s)).then(function(r){return r.json()}).then(function(d){if(d.latest&&d.latest>s)localStorage.setItem("alertseen",d.latest);lbadd(d.events||[])}).catch(function(){})}
+lbpoll();setInterval(function(){if(!document.hidden)lbpoll()},30000);
 function updmark(its){updflush();var nodes=[];
  its.forEach(function(i){var c=$("updl").querySelector('.ucard[data-n="'+i.n+'"]');if(c&&!c.hidden){c.hidden=true;nodes.push(c)}});
  if(!nodes.length)return;updleft();$("utxt").textContent=nodes.length>1?nodes.length+" cleared":"#"+its[0].n+" cleared";$("utoast").hidden=false;
@@ -5776,6 +5832,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, stats_page(), "text/html", csp=PAGE_CSP)
             if p == "/alerts":  # #402
                 return self.out(200, alerts_page(), "text/html", csp=PAGE_CSP)
+            if p == "/api/alerts-new":  # #1128
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                since = (q.get("since") or [""])[0][:30]
+                return self.out(200, json.dumps(alerts_new(since)))
             if p == "/api/alerts":  # #402
                 return self.out(200, json.dumps(alerts()))
             if p == "/activity":  # #177
