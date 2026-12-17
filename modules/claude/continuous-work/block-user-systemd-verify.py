@@ -23,7 +23,9 @@ DQUOTE = re.compile(r'"[^"]*"')   # quoted text is data (grep patterns, docs)
 
 MSG = ("BLOCKED: `systemd-analyze --user verify` replaces the user "
        "manager's systemd/private socket (lessons 10, 41). Run it as: "
-       "XDG_RUNTIME_DIR=$(mktemp -d) systemd-analyze --user verify FILE")
+       "D=$(mktemp -d); XDG_RUNTIME_DIR=$D systemd-analyze --user "
+       "verify FILE; rm -rf \"$D\" (an inline $(mktemp -d) leaves a "
+       "folder in /tmp every run, #1016)")
 
 
 def unsafe(command):

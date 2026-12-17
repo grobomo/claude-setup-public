@@ -12,7 +12,7 @@ check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL 
 id boss >/dev/null 2>&1 || useradd -m -U -s /bin/sh boss
 id claude >/dev/null 2>&1 || useradd -m -U -s /bin/sh claude
 mkdir -p /home/claude/claude-setup
-F=$(mktemp -d); export ST="$F/st" LOGF="$F/log"; mkdir -p "$ST"
+F=$(mktemp -d); trap 'rm -rf "$F"' EXIT; export ST="$F/st" LOGF="$F/log"; mkdir -p "$ST"
 # fake systemctl: --user -M USER@ CMD [UNITS]; state = files ST/USER.{en,act}.UNIT
 cat > "$F/systemctl" <<'E'
 #!/bin/sh

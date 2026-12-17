@@ -17,7 +17,7 @@ grep -q 'enable --now label-issue-types.timer' "$D/install-daily-reflection.sh" 
   "$D/install-daily-reflection.sh" \
   && ok "installer handles both" || bad "installer misses units"
 if command -v systemd-analyze >/dev/null 2>&1; then
-  T=$(mktemp -d)
+  T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
   cp "$D"/label-issue-types.* "$T/"
   RC=0
   O=$(systemd-analyze verify "$T/label-issue-types.timer" \

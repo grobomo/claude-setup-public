@@ -6,7 +6,7 @@ set -eu
 D=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
-exec python3 -I - "$D" "$T" <<'PY'
+python3 -I - "$D" "$T" <<'PY'
 import fcntl, json, os, re, subprocess, sys, time, zlib
 d, t = sys.argv[1], sys.argv[2]
 R = os.path.join(d, "run-health-checks.py")

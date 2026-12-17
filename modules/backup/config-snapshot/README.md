@@ -45,7 +45,8 @@ afterwards). Proven by deliberate breaks (scan disabled; deletions ignored).
 
 Gotcha: check unit files with a scratch runtime folder, or `systemd-analyze` breaks
 `systemctl --user` (see the wiki, Lesson 10):
-`XDG_RUNTIME_DIR=$(mktemp -d) systemd-analyze --user verify FILE`
+`D=$(mktemp -d); XDG_RUNTIME_DIR=$D systemd-analyze --user verify FILE; rm -rf "$D"`
+(an inline `$(mktemp -d)` leaves a folder in /tmp every run, #1016)
 
 ## Restore on a new server (card #41)
     python3 restore-personal-configs.py           # dry run: lists changes

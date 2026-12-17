@@ -24,7 +24,7 @@ echo "$@" >> "$FAKE/gh"
 SH
 chmod +x "$T/board" "$T/sec" "$T/gh"
 mkdir "$T/fake"
-exec python3 -I - "$D" "$T" <<'PY'
+python3 -I - "$D" "$T" <<'PY'
 import json, os, subprocess, sys
 d, t = sys.argv[1], sys.argv[2]
 fails = 0
