@@ -53,16 +53,21 @@ Live check:
 B
 printf '#!/bin/bash\ncat "%s/b/$1"\n' "$T" >"$T/body"
 printf '#!/bin/bash\nprintf "SAY %%s :: %%s\\n" "$1" "$2" >>"%s/log"\n' "$T" >"$T/say"
-printf '#!/bin/bash\necho "LABEL $1" >>"%s/log"\n' "$T" >"$T/label"
-chmod +x "$T/body" "$T/say" "$T/label"
-export PR_BODY_CMD=$T/body SAY_CMD=$T/say LABEL_CMD=$T/label
+cat >"$T/card" <<C
+#!/bin/bash
+touch "$T/cards"
+if [ "\$1" = list ]; then cat "$T/cards"; exit 0; fi
+echo "CARD \$2" >>"$T/log"; echo "\$2" >>"$T/cards"
+C
+chmod +x "$T/body" "$T/say" "$T/card"
+export PR_BODY_CMD=$T/body SAY_CMD=$T/say CARD_CMD=$T/card
 export REPO=o/board PR_REPO=o/code
 : >"$T/log"; OUT=$("$S" "$OLD" "$NEW" 2>&1); RC=$?
-chk "pass: one say line, 3 ok, no label" 'grep -q "^SAY o/board#11 :: Live check passed after deploy (PR o/code#101).*3 check" $T/log && ! grep -q "LABEL 11" $T/log'
+chk "pass: one say line, 3 ok, no label" 'grep -q "^SAY o/board#11 :: Live check passed after deploy (PR o/code#101).*3 check" $T/log && ! grep -q "^CARD.*#11" $T/log'
 chk "fail: say has output tail and exit" 'grep -q "^SAY o/board#12 :: Live check FAILED after deploy (PR o/code#102)" $T/log && grep -q "boom" $T/log && grep -q "exit 3" $T/log'
-chk "fail: card gets manager label" 'grep -q "^LABEL 12$" $T/log'
+chk "fail: one deploy card, no twin on rerun" '[ $(grep -c "^CARD Live check failed: #12 (PR #102)$" $T/log) = 1 ] && ! grep -q "^CARD.*#11" $T/log'
 chk "no section: skipped, logged, silent on card" '! grep -q "#13" $T/log && echo "$OUT" | grep -q "#103.*no Live check section, skipped"'
-chk "unsafe lines refused, nothing removed" '[ -f app.txt ] && [ $(grep -c "FAIL.*refused" $T/log) = 11 ] && ! ls out.txt x jar hdr 2>/dev/null && ! grep -q "tok=x" $T/log && grep -q "^LABEL 14$" $T/log'
+chk "unsafe lines refused, nothing removed" '[ -f app.txt ] && [ $(grep -c "FAIL.*refused" $T/log) = 11 ] && ! ls out.txt x jar hdr 2>/dev/null && ! grep -q "tok=x" $T/log && grep -q "^CARD Live check failed: #14 " $T/log'
 chk "untracked file refused by name" 'grep -q "FAIL grep -q tok secret.env: refused: grep only files tracked" $T/log'
 chk "local curl with allowed flags accepted" 'printf "Live check: curl -sSf -m 2 http://127.0.0.1:9/\n" >"$T/b/c" && python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();sys.exit(l.allowed(\"curl -sSf -m 2 http://127.0.0.1:9/\")[0] is None)" "$S"'
 A() { python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();sys.exit(l.allowed(sys.argv[2])[0] is None)" "$S" "$1"; }
@@ -78,7 +83,7 @@ printf 'Live check: bash tests/t_slow.sh\n' >"$T/b/101"
 chk "timeout: counted as failure" 'grep -q "^SAY o/board#11 :: Live check FAILED" $T/log && grep -q "no result after 1 s" $T/log'
 : >"$T/log"; OUT=$(REPO=bad BOARD_CONFIG=/nonexistent "$S" "$OLD" "$NEW" 2>&1); RC=$?
 chk "no board repo: no bare #N said, exit 1" '! grep -q "^SAY" $T/log && [ $RC = 1 ] && echo "$OUT" | grep -q "not reported"'
-# Real gh path (#1139 review): fake gh logs argv; no LABEL_CMD,
+# Real gh path (#1139 review): fake gh logs argv; no CARD_CMD,
 # PR_BODY_CMD or CARD_REPO -> both calls carry an explicit -R.
 mkdir "$T/fg"; cat >"$T/fg/gh" <<G
 #!/bin/bash
@@ -87,11 +92,18 @@ echo "GH \$*" >>"$T/log"
 exit 0
 G
 chmod +x "$T/fg/gh"
-: >"$T/log"; env -u LABEL_CMD -u PR_BODY_CMD -u CARD_REPO PATH="$T/fg:$PATH" "$S" "$OLD" "$NEW" >/dev/null 2>&1
-chk "gh label: -R board repo, not cwd" 'grep -q "^GH issue edit 12 --add-label manager -R o/board$" $T/log'
+printf '#!/bin/bash\necho "BOARD $*" >>"%s/log"\n' "$T" >"$T/fb"; chmod +x "$T/fb"; export ROUTE_BOARD_CMD=$T/fb
+: >"$T/log"; env -u CARD_CMD -u PR_BODY_CMD -u CARD_REPO PATH="$T/fg:$PATH" "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "gh list: -R board repo, deploy label" 'grep -q "^GH issue list -R o/board --label deploy --state open" $T/log'
+chk "board add: Queued, deploy+worker-ok" 'grep -q "^BOARD add Queued Live check failed: #11 (PR #101) " $T/log && grep -q -e "- --label deploy --label worker-ok$" -e "^[^ ]* --label deploy --label worker-ok$" $T/log'
 chk "gh body read: -R PR repo" 'grep -q "^GH pr view -R o/code --json body -q .body 102$" $T/log'
-: >"$T/log"; OUT=$(env -u LABEL_CMD -u CARD_REPO PATH="$T/fg:$PATH" "$S" "$OLD" "$NEW" 2>&1)
-chk "label path never runs gh without -R" '! grep "^GH issue" $T/log | grep -qv -- "-R o/board"'
+: >"$T/log"; OUT=$(env -u CARD_CMD -u CARD_REPO PATH="$T/fg:$PATH" "$S" "$OLD" "$NEW" 2>&1)
+chk "card path never runs gh without -R" '! grep "^GH issue" $T/log | grep -qv -- "-R o/board"'
+# #1211: rerun after a FAIL files no twin; a pass files none.
+: >"$T/cards"; : >"$T/log"
+"$S" "$OLD" "$NEW" >/dev/null 2>&1; "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "rerun: still one card per failed PR" '[ $(grep -c "^CARD Live check failed: #12 " $T/log) = 1 ]'
+chk "pass: never a card" '! grep -q "^CARD.*#11 " $T/log'
 # #1193: open ask kept; refused note on a pass is not a failure.
 printf 'Live check: bash tests/t_ok.sh\n' >"$T/b/101"
 printf '#!/bin/bash\n[ "$1" = o/board#11 ] && echo "<!-- ask: q1 -->"\nexit 0\n' >"$T/oa"
