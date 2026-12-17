@@ -56,6 +56,7 @@ How the setup works today, in five points:
 - [Glossary: names and levels L1-L4](glossary.md)
 - [TODO: moved to the project board](todo.md)
 - [Ideas and future projects](ideas.md)
+- [Report: why workers sit in no-cards (#935)](reports/no-cards-causes.md)
 - [Root cause analyses: one page per bug](rca/README.md)
 - [RCA 0001: secretary since mark stuck](rca/0001-secretary-since-mark-stuck.md)
 - [RCA 0002: log roles passed an empty CA path](rca/0002-log-role-ca-cert-empty.md)
