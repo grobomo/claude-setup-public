@@ -2436,7 +2436,7 @@ def status_row(browser):
     y0 = page.evaluate("scrollY")
     page.click("#usage")
     page.wait_for_timeout(500)
-    t = page.evaluate("[document.querySelector('#sdet').getBoundingClientRect().top,document.querySelector('#sbar').getBoundingClientRect().bottom,innerHeight,scrollY]")
+    t = page.evaluate("[document.querySelector('#sdet').getBoundingClientRect().top,(function(){var b=document.querySelector('#sbar').getBoundingClientRect(),d=document.querySelector('#sdet').getBoundingClientRect();return b.top<=d.top?b.bottom:0})(),innerHeight,scrollY]")  # sbar only covers sdet when it sits above it (at scrollY 0 it is below)
     snap_page(page, "4g-alarm-scrolled-open")
     if not (t[3] < y0 and t[1] - 2 <= t[0] < t[2]):
         fail("#1157 status lines not in view after tap while scrolled down: %r y0=%r" % (t, y0))
