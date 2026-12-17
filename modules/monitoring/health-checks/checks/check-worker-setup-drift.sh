@@ -11,7 +11,9 @@
 # for a local account; replaces the real list), CHECK_CMD (run as
 # CHECK_CMD HOST USER; prints setup-worker-account --check lines),
 # PROBE_CMD (run as PROBE_CMD HOST USER; non-zero = unreachable),
-# ROUTE_ROSTER (roster file).
+# ROUTE_ROSTER (roster file), LOCAL_WORKERS_CMD (prints "local USER"
+# lines for the local accounts; default: the getent passwd claude2-9
+# lines; only used with no WORKER_LIST, #899).
 # --list: print "HOST USER LOGIN" for every worker and exit (the one
 # worker list; tools/deploy-main re-syncs workers from it, #888).
 # Login alias: the roster HOST is often the worker-ctl alias "HOST-ctl"
@@ -24,9 +26,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$here/../../../.." && pwd)
 ROSTER=${ROUTE_ROSTER:-$HOME/.config/claude-setup/workers}
 
+local_workers() {
+  getent passwd 2>/dev/null | sed -n 's/^\(claude[2-9]\):.*/local \1/p'
+}
+
 list() {
   if [ -n "${WORKER_LIST:-}" ]; then cat "$WORKER_LIST" 2>/dev/null; return 0; fi
-  getent passwd 2>/dev/null | sed -n 's/^\(claude[2-9]\):.*/local \1/p'
+  ${LOCAL_WORKERS_CMD:-local_workers}
   [ -r "$ROSTER" ] && awk '{l=""; if (match($0,/#[ \t]*login=[^ \t]+/)) {l=substr($0,RSTART,RLENGTH); sub(/.*login=/,"",l)}
       sub(/#.*/,"")} NF==3 && $1!="local" {print $1, $2, l}' "$ROSTER"
   return 0
