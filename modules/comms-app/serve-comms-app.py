@@ -1967,24 +1967,68 @@ def stats_page():
 SCHED = os.environ.get("SCHED_CMD") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "monitoring",
     "scheduled-jobs", "list-scheduled-jobs.py")
-_SCHED = {}  # {"t": time, "d": data}: 30 s cache
-_SCHED_LOCK = threading.Lock()  # one refresh at a time (#237)
+_SCHED = {}  # {"t": time, "d": data}
+_SCHED_LOCK = threading.Lock()  # guards _SCHED_BUSY and the first fetch
+_SCHED_BUSY = []  # non-empty while one refresh runs (#1122)
+SCHED_TTL = 120  # #1122: the script takes ~20 s; a copy this old is refreshed
+
+
+class slow_step:
+    """#1122: with slow_step("name"): log a line when the block takes
+    over 2 s, so journalctl names the slow step of a slow request."""
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        self.t0 = time.time()
+
+    def __exit__(self, *a):
+        dt = time.time() - self.t0
+        if dt > 2:
+            sys.stderr.write("comms-app: SLOW step %s %.1fs\n" % (self.name, dt))
+        return False
+
+
+def _run_sched():
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+    with slow_step("list-scheduled-jobs"):
+        r = subprocess.run([sys.executable, "-I", SCHED, "--json", "--check-repo", root],
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    if r.returncode not in (0, 1):
+        raise RuntimeError(r.stderr.strip()[-200:] or f"rc {r.returncode}")
+    _SCHED.update(t=time.time(), d=json.loads(r.stdout))
+
+
+def _sched_refresh_bg():
+    """One background refresh at a time; an error keeps the old copy."""
+    with _SCHED_LOCK:
+        if _SCHED_BUSY:
+            return
+        _SCHED_BUSY.append(1)
+
+    def run():
+        try:
+            _run_sched()
+        except Exception as e:  # noqa: BLE001 - keep serving the old copy
+            print(f"comms-app: schedule refresh failed: {e}", file=sys.stderr, flush=True)
+            _SCHED["t"] = time.time() - SCHED_TTL + 15  # retry in 15 s, not at once
+        finally:
+            _SCHED_BUSY.clear()
+    threading.Thread(target=run, daemon=True).start()
 
 
 def schedule_data():
     """#193: jobs from list-scheduled-jobs.py --json (with expanded
-    run times, #237), cached 30 s. The lock keeps parallel requests
-    from each starting the (slow) script."""
-    with _SCHED_LOCK:
-        if _SCHED and time.time() - _SCHED["t"] < 30:
-            return _SCHED["d"]
-        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-        r = subprocess.run([sys.executable, "-I", SCHED, "--json", "--check-repo", root],
-                           capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
-        if r.returncode not in (0, 1):
-            raise RuntimeError(r.stderr.strip()[-200:] or f"rc {r.returncode}")
-        _SCHED.update(t=time.time(), d=json.loads(r.stdout))
-        return _SCHED["d"]
+    run times, #237). #1122: stale-while-revalidate: a copy older than
+    SCHED_TTL is returned at once and refreshed in ONE background
+    thread. Only the very first call (no copy) waits."""
+    if not _SCHED:
+        with _SCHED_LOCK:
+            if not _SCHED:  # parallel first callers wait on the lock, run it once
+                _run_sched()
+    elif time.time() - _SCHED["t"] > SCHED_TTL:
+        _sched_refresh_bg()
+    return _SCHED["d"]
 
 
 SCHED_TRIG_MAX = 10  # #832: rows shown in the top-of-list section
@@ -2551,7 +2595,7 @@ def queued_not_worker_ok():
     label. 0 on any error, so the row keeps the plain text."""
     try:
         st = board(full=True)
-        asks, issues = github_lists()
+        asks, issues = github_lists(cached_only=True)  # #1122
         n = 0
         for i in issues:
             if "pull_request" in i:
@@ -3317,7 +3361,8 @@ def _fetch_lists():
     out = {}
     def get(k, f, *a):
         try:
-            out[k] = f(*a)
+            with slow_step("github " + k):  # #1122
+                out[k] = f(*a)
         except RuntimeError as e:
             out[k] = e
     ts = [threading.Thread(target=get, args=("asks", newest_comments)),
@@ -3358,7 +3403,7 @@ def warm_lists():
     _refresh_in_background()
 
 
-def github_lists(fresh=False):
+def github_lists(fresh=False, cached_only=False):
     """(open_asks(), open issues): two GitHub reads (newest comments,
     open issues), run in parallel and kept LIST_TTL s, so reopening the
     list does not wait ~2 s each time. #920: a copy older than LIST_TTL
@@ -3366,6 +3411,8 @@ def github_lists(fresh=False):
     the background (the 6 page read took ~7 s on the phone). fresh=1
     and an empty or very old cache still wait."""
     c = LIST_CACHE.copy()
+    if cached_only:  # #1122: never a cold fetch; no copy -> empty lists
+        return (c["asks"], c["issues"]) if c else ({}, [])
     age = time.time() - c["t"] if c else None
     if not fresh and c and age > LIST_TTL and age <= LIST_STALE:
         _refresh_in_background()
@@ -6041,6 +6088,8 @@ class H(http.server.BaseHTTPRequestHandler):
         # status code + ms to the response (#103: find slow or failed calls)
         code = a[1] if fmt.startswith('"%s"') and len(a) > 1 else "-"
         ms = int((time.time() - getattr(self, "t0", time.time())) * 1000)
+        if ms > 2000:  # #1122: greppable marker for slow requests
+            sys.stderr.write("comms-app: SLOW request %s %dms\n" % (getattr(self, "path", "-").split("?")[0], ms))
         sys.stderr.write("comms-app: %s %s %s %dms\n" % (getattr(self, "command", "-"),
                          getattr(self, "path", "-").split("?")[0], code, ms))
 
