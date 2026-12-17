@@ -14,7 +14,8 @@ Prints markdown:
 - rework: cards that reached Verify, and how many left Verify
   and were worked again (reached Now) before the next Verify;
 - flow: new cards vs cards first reaching Verify/Done, per day;
-- flaps: moves undone within 30 min (A->B->A), board noise;
+- flaps: moves undone within 30 min (A->B->A) inside the window,
+  board noise;
 - workers: share of worker time by router state (busy, no-cards,
   ...), time-weighted from ROUTER_HISTORY. "no-cards" = a free
   worker with nothing it may take.
@@ -121,8 +122,11 @@ def card_stats(cards, since):
         done = next((t for t, _, b in moves if b in ("Verify", "Done")), None)
         if done and done >= since:
             out_q += 1
+        # #968: only flaps whose undo falls inside the window, like
+        # the other numbers (it counted all history)
         flaps += sum(1 for i in range(1, len(moves))
-                     if moves[i][2] == moves[i - 1][1]
+                     if moves[i][0] >= since
+                     and moves[i][2] == moves[i - 1][1]
                      and moves[i][0] - moves[i - 1][0] < FLAP)
     return cyc, wait, verified, rework, back, into_q, out_q, flaps
 

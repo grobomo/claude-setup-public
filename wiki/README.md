@@ -193,6 +193,7 @@ Levels: before #267 "L1" meant the Sonnet support agent; it is L2 now (L1 recept
 - [0093: red means danger only (#969)](decisions/0093-red-means-danger-only.md) -- accepted
 - [0089: CI pulls base images from quay.io and ECR Public, not Docker Hub (#866)](decisions/0089-ci-images-off-docker-hub.md) -- proposed
 - [0091: Worker PRs merge on green CI (#948)](decisions/0091-merge-on-green-ci.md) -- accepted
+- [0094: Now cards leave after a 30-minute grace period (#968)](decisions/0094-now-grace-period.md) -- proposed
 - [0067 App-pages check: browser and page target (#534)](decisions/0067-app-pages-browser-and-target.md)
 - [0065 Local test map: one file per test (#489)](decisions/0065-local-tests-one-file-per-test.md) -- accepted, supersedes 0064
 - [0064 Union merge for tools/local-tests.conf (#485)](decisions/0064-union-merge-local-tests-conf.md) -- superseded by 0065
