@@ -1879,6 +1879,8 @@ out=$(python3 -I "$(dirname "$0")/test_issue_route.py" 2>&1)
 check "IR1 issue route fetched once, before page.route (#378, tests/test_issue_route.py)" '[ "${out##*failed }" = 0 ]'
 out=$(python3 -I "$(dirname "$0")/test_safe_route.py" 2>&1)
 check "SR1 late route.fulfill is swallowed, guard (#378, tests/test_safe_route.py)" '[ "${out##*failed }" = 0 ]'
+out=$(python3 -I "$(dirname "$0")/test_now_route.py" 2>&1)
+check "NR1 #643 fixture answers api/list at once, no fetch (#867, tests/test_now_route.py)" '[ "${out##*failed }" = 0 ]'
 
 out=$(python3 -I "$(dirname "$0")/test_p0_chips.py" 2>&1)
 check "P0C1 P0 chips on Now cards (#544, tests/test_p0_chips.py)" '[ "${out##*failed }" = 0 ]'
