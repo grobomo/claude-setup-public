@@ -1453,7 +1453,7 @@ chk "R5 a sub-card Now: p0-standby for the idle one, no alert" '[[ $OUT == *"p0-
 pclean; reset; cards "$(card 9 Now 0 "$W")" "$(card 7 Queued 3 "$W")"; p0 9; : >"$T/log"; two
 chk "R6 no sub-cards: not released" '[[ $LOG != *"start claude2 7"* ]] && [ ! -e "$SL" ]'
 # a P0 PR still in review: not over
-pclean; reset; cards "$(card 8 Queued 0 "$(lab 9)")" "$(card 9 Now 0 '"P0"')"; p0 9; r
+pclean; reset; cards "$(card 8 Queued 0 "$(lab 9)")" "$(card 9 Now 0 "$W,\"P0\"")"; p0 9; r
 cards "$(card 8 Verify 0 "$(lab 9)")" "$(card 9 Now 0 '"P0"')" "$(card 7 Queued 3 "$W")"
 echo '[{"state":"OPEN","url":"u/pull/7","fix":""}]' >"$T/prs/8"; : >"$T/log"; two
 chk "R7 P0 PR open (route row review): not released" '[ ! -e "$SL" ] && [[ $LOG != *"start claude3 7"* ]]'
@@ -1587,6 +1587,30 @@ chk "O6 no Now card: no lookup, no hold" '[[ $LOG == *"start claude2 5"* ]] && [
 reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Queued 1 "$W")" "$(card 7 Now 1 "$W")"; echo tools/x >"$T/files-5"; echo tools/x >"$T/files-6"; echo tools/y >"$T/files-7"
 ROUTE_WORKERS="claude2 claude3" r
 chk "O7 two overlapping Queued cards, two idle workers: only one starts" '[ "$(grep -c "^start" "$T/log")" = 1 ]'
+
+# #939: the heartbeat verdict of a no-cards worker says why (causes A-H)
+whyj() { python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))["workers"][sys.argv[2]]
+print(d["state"], json.dumps(d.get("why"), sort_keys=True))' "$HB" "${1:-claude2}"; }
+sub() { printf '{"number":%s,"status":"Queued","prio":1,"pin":false,"state":"OPEN","title":"x (part of #%s)","labels":[%s]}' "$1" "$2" "$W"; }
+reset; cards "$(card 5 Now 1 "$W")"; r
+chk "NC1 A: nothing queued" '[ "$(whyj)" = "no-cards {\"A\": [0, []]}" ]'
+reset; cards "$(card 5 Queued 1 "$MGR")" "$(card 6 Queued 1 "$MGR")" "$(card 7 Queued 1 "$MGR")" "$(card 8 Queued 1 "$MGR")"; r
+chk "NC2 B: manager label, count 4, first 3 numbers" '[ "$(whyj)" = "no-cards {\"B\": [4, [5, 6, 7]]}" ]'
+reset; cards "$(card 5 Queued 1 "$BL")"; r
+chk "NC3 C: blocked" '[ "$(whyj)" = "no-cards {\"C\": [1, [5]]}" ]'
+reset; cards "$(card 5 Queued 1 "$W")" "$(printf '{"number":6,"status":"Now","prio":1,"pin":false,"state":"OPEN","title":"x (part of #5)","labels":[%s]}' "$W")"; r
+chk "NC4 D: parent of an open sub-card; idle line says so" '[ "$(whyj)" = "no-cards {\"D\": [1, [5]]}" ] && [[ $OUT == *"(Queued: #5 parent of open sub-cards)"* ]]'
+reset; echo sudo >"$T/hint-5"; cards "$(card 5 Queued 1 "$W")"; ROUTE_WORKERS=claude5 r
+chk "NC5 E: hint, no exam" '[ "$(whyj claude5)" = "no-cards {\"E\": [1, [5]]}" ]'
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 6 Now 1 "$W")"; echo tools/x >"$T/files-5"; echo tools/x >"$T/files-6"; r
+chk "NC6 F: file overlap" '[ "$(whyj)" = "no-cards {\"F\": [1, [5]]}" ]'
+reset; cards "$(card 5 Queued 1 "$W")" "$(card 9 Now 0 "$W,\"P0\"")"; p0 9; r
+chk "NC7 G: P0 on, normal card waits (p0-standby)" '[ "$(whyj)" = "p0-standby {\"G\": [1, [5]]}" ]'
+reset; cards "$(card 31 Queued 1 "$W")"; echo '[{"state":"OPEN","url":"u/pull/9","fix":""}]' >"$T/prs/31"; r
+chk "NC8 H: card freed (adopted PR)" '[ "$(whyj)" = "no-cards {\"H\": [1, [31]]}" ]'
+reset; cards "$(card 5 Queued 1 "$W")"; r
+chk "NC9 a started worker has no why key" '[ "$(whyj)" = "busy null" ]'
 
 echo "---"; echo "passed $P, failed $F"
 [ "$F" = 0 ]

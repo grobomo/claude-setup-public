@@ -2618,7 +2618,7 @@ class Router:
                 if m and x["number"] == int(m.group(1)) and BLOCKED in x.get("labels", []):
                     x["labels"] = [lb for lb in x["labels"] if lb != BLOCKED]
 
-    def idle_why(self, w, cards, pool, taken, p0):
+    def idle_why(self, w, cards, pool, taken, p0, parents=None):
         """#445: why an idle worker sees "no card" while cards wait in
         Queued: ' (Queued: #5 no worker-ok; #6 held back, ...)'. Only
         for the log line; the heartbeat state is unchanged."""
@@ -2634,9 +2634,52 @@ class Router:
             bits.append("%s manager" % " ".join("#%d" % n for n in miss[:8]))
         if blocked:
             bits.append("%s blocked" % " ".join("#%d" % n for n in blocked[:8]))
+        par = [x["number"] for x in cards if x.get("status") == "Queued"  # #939
+               and x.get("state") == "OPEN" and for_workers(x) and x["number"] in (parents or {})
+               and BLOCKED not in x.get("labels", []) and x["number"] not in taken]
+        if par:
+            bits.append("%s parent of open sub-cards" % " ".join("#%d" % n for n in par[:8]))
         if held:
             bits.append("%s held back (P0 or exam gate)" % " ".join("#%d" % n for n in held[:8]))
         return " (Queued: " + "; ".join(bits) + ")" if bits else ""
+
+    def why(self, w, cards, pool, taken, p0, parents):
+        """#939 (#913): why worker w found no card, as {cause: [count, [first
+        3 card numbers]]}. Causes (wiki/reports/no-cards-causes.md): A none
+        queued, B manager label, C blocked, D parent of open sub-cards,
+        E hint and no exam, F file overlap, G P0 on and not a P0 card,
+        H taken or freed. Logging only: built from the lists assign()
+        has; fits() and file_overlap() answers are cached (no new calls)."""
+        out = {}
+
+        def add(c, n):
+            e = out.setdefault(c, [0, []])
+            e[0] += 1
+            if len(e[1]) < 3:
+                e[1].append(n)
+        queued = sorted((x for x in cards if x.get("status") == "Queued"
+                         and x.get("state") == "OPEN"), key=lambda x: x["number"])
+        if not queued:
+            out["A"] = [0, []]
+        for x in queued:
+            n = x["number"]
+            if not for_workers(x):
+                add("B", n)
+            elif BLOCKED in x.get("labels", []):
+                if n not in taken:
+                    add("C", n)
+            elif n in taken or n in self.freed:
+                add("H", n)
+            elif n in parents:
+                add("D", n)
+        for x in sorted(pool, key=lambda x: x["number"]):
+            if p0 and not p0_card(x, p0):
+                add("G", x["number"])
+            elif not self.fits(w, x):
+                add("E", x["number"])
+            elif self.file_overlap(x):
+                add("F", x["number"])
+        return out
 
     def assign(self, cards, now, p0=None):
         # #275: only a running process makes a worker busy; a PR that
@@ -2720,8 +2763,9 @@ class Router:
             if not any(self.may(w, x, p0) for x in pool):
                 print(f"{w}: idle, " + ("no P0 card to start (P0 #%d): p0-standby" % p0["card"]
                                         if p0 else "no worker-ok card in Queued")
-                      + self.idle_why(w, cards, pool, taken, p0))
+                      + self.idle_why(w, cards, pool, taken, p0, parents))
                 v["state"] = "p0-standby" if p0 else "no-cards"  # #555
+                v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
                 continue
             # a card that will not start (e.g. no Plan comment) must not
             # block the queue: try the next one for this worker (#239)
@@ -2744,6 +2788,7 @@ class Router:
             else:
                 if not v["cards"]:  # only adopted PRs: nothing failed
                     v["state"] = "p0-standby" if p0 else "no-cards"
+                    v["why"] = self.why(w, cards, pool, taken, p0, parents)  # #939
 
     def start(self, w, x, now):
         """True if worker w started on card x."""

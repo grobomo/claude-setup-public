@@ -1,0 +1,75 @@
+#!/usr/bin/python3 -I
+"""report-no-cards-causes: why workers sat in no-cards (#939, part of #913).
+
+Usage: tools/report-no-cards-causes [--hours N]
+
+Read-only. Sums the time workers spent in state "no-cards" per cause,
+over the last N hours (24), from router-history.jsonl. The router writes
+the causes into each no-cards worker row ("why", #939):
+A none queued, B manager label, C blocked, D parent of open sub-cards,
+E hint and no exam, F file overlap, G P0 on, H taken or freed.
+One beat can have several causes; each gets the full time, so the
+shares can add up to more than 100 %. "?" = rows from before #939.
+Env: ROUTER_HISTORY (STATE_DIR/router-history.jsonl), NOW (epoch, tests).
+Exit 0, 2 usage.
+"""
+import os, sys, time
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(
+    _HERE, "..", "modules", "claude", "daily-reflection"))
+from router_history import no_cards_causes  # noqa: E402
+
+STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
+    "~/.local/state/claude-setup")
+NAMES = {"A": "none queued", "B": "manager label", "C": "blocked",
+         "D": "parent of sub-cards", "E": "hint, no exam",
+         "F": "file overlap", "G": "P0 on", "H": "taken/freed",
+         "?": "no reason logged"}
+
+
+def table(by, total):
+    """38-column text table, biggest cause first."""
+    rows = ["cause                 hours  share", "-" * 38]
+    for c, sec in sorted(by.items(), key=lambda x: (-x[1], x[0])):
+        name = f"{c} {NAMES.get(c, 'other')}"[:21]
+        rows.append(f"{name:<21} {sec / 3600:5.1f} {100 * sec / total:5.0f} %")
+    rows.append("-" * 38)
+    rows.append(f"{'no-cards total':<21} {total / 3600:5.1f}")
+    return "\n".join(rows)
+
+
+def main(argv):
+    hours = 24
+    it = iter(argv)
+    for a in it:
+        if a == "--hours":
+            try:
+                hours = int(next(it, "0"))
+            except ValueError:
+                hours = 0
+        else:
+            hours = 0
+    if hours <= 0:
+        sys.stderr.write(__doc__)
+        return 2
+    now = int(os.environ.get("NOW") or time.time())
+    p = os.environ.get("ROUTER_HISTORY") or os.path.join(STATE, "router-history.jsonl")
+    try:
+        with open(p, encoding="utf-8") as f:
+            by, total = no_cards_causes(f, now - hours * 3600, now)
+    except OSError:
+        by, total = {}, 0
+    print(f"## No-cards causes, last {hours} h")
+    print()
+    if not total:
+        print("no no-cards time in the history")
+        return 0
+    print("```")
+    print(table(by, total))
+    print("```")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
