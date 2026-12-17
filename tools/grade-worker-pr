@@ -5,11 +5,19 @@ can check (#107, #239, wiki/plans/claude-oversight.md layer 2).
   tools/grade-worker-pr N             # PR N on the public repo
   tools/grade-worker-pr --diff F --body F --files F   # offline (tests)
   tools/grade-worker-pr --preflight BODYFILE [BASE]   # before gh pr create (#923)
+  tools/grade-worker-pr --fix-stat BODYFILE [BASE]    # rewrite the stat block (#926)
 
 Preflight (#923): grades the draft body in BODYFILE against the diff of
 HEAD vs BASE (default origin/main), prints every FAIL with its fix, and
-exits 1 if the lesson or source check fails (the two workers missed
-four times). Other FAILs are advice and keep exit 0.
+exits 1 if the lesson, source or stat check fails (#923, #926).
+Other FAILs are advice and keep exit 0.
+
+Fix-stat (#926): replaces the body's stat block (the first run of
+"path | N" rows, preferring one with an "N files changed" line) in
+BODYFILE with the real `git diff --stat BASE...HEAD`, in place. No
+block: adds a "## git diff --stat" section before "## How to test"
+(which must stay last), or at the end. Hand-pasted stats went stale
+after fix pushes (PRs 674, 680, 683).
 
 Checks: stat and counts (#886: the body's diff stat lists every PR
 file; a "passed N" claim is not below the test file's added check
@@ -50,7 +58,7 @@ def public_repo():
 
 REPO = os.environ.get("REPO") or public_repo()
 MAX_LINES, MAX_FILES = 400, 15
-MUST_PASS = ("lesson", "source")  # #923: preflight refuses without these
+MUST_PASS = ("lesson", "source", "stat")  # #923, #926: preflight refuses
 # #635: an explicit waiver line in the PR body ("Lesson/source: none
 # because REASON") passes the lesson and/or source check, so the machine
 # check and the reviewer agree. A reason is required.
@@ -88,6 +96,34 @@ def stat_problem(body, files):
     elif summ and int(summ.group(1)) != len(files):
         return f"stat says {summ.group(1)} files, PR has {len(files)}"
     return ""
+
+
+# #926: a stat block line: a row (" path | 3 ++-", " img | Bin ...",
+# not a "| a | 1 |" table) or the summary line.
+STAT_LINE = re.compile(r"^[ \t]*[^|\s].*?[ \t]\|[ \t]+(?:\d+|Bin)\b|^[ \t]*\d+ files? changed")
+
+
+def fix_stat(body, stat):
+    """#926: body with its stat block replaced by stat (git diff --stat)."""
+    lines, runs, i = body.split("\n"), [], 0
+    while i < len(lines):
+        if STAT_LINE.match(lines[i]):
+            j = i
+            while j < len(lines) and STAT_LINE.match(lines[j]):
+                j += 1
+            runs.append((i, j))
+            i = j
+        else:
+            i += 1
+    new = stat.rstrip("\n").split("\n")
+    if runs:
+        a, b = next((r for r in runs if any(STAT_SUM.search(x) for x in lines[r[0]:r[1]])), runs[0])
+        return "\n".join(lines[:a] + new + lines[b:])
+    block = ["## git diff --stat", "", "```"] + new + ["```", ""]
+    at = next((k for k, x in enumerate(lines) if re.match(r"\s{0,3}#{1,6}\s+how to test\b", x, re.I)), None)
+    if at is None:
+        return body.rstrip("\n") + "\n\n" + "\n".join(block)
+    return "\n".join(lines[:at] + block + lines[at:])
 
 
 def count_problem(diff, body):
@@ -177,6 +213,19 @@ def main(a):
         diff = gh("pr", "diff", n, "-R", REPO)
         body = gh("pr", "view", n, "-R", REPO, "--json", "body", "--jq", ".body")
         files = gh("pr", "diff", n, "-R", REPO, "--name-only").split()
+    elif len(a) in (2, 3) and a[0] == "--fix-stat":
+        base = a[2] if len(a) == 3 else "origin/main"
+        try:
+            body = open(a[1], encoding="utf-8").read()
+        except OSError as e:
+            die(f"cannot read body: {e}")
+        r = subprocess.run(["git", "diff", "--stat", base + "...HEAD"], capture_output=True, text=True)
+        if r.returncode or not r.stdout.strip():
+            die("git diff --stat failed or empty: " + r.stderr.strip())
+        with open(a[1], "w", encoding="utf-8") as fh:
+            fh.write(fix_stat(body, r.stdout))
+        print(f"fix-stat: {a[1]} now has the stat of {base}...HEAD")
+        return 0
     elif len(a) in (2, 3) and a[0] == "--preflight":
         base = a[2] if len(a) == 3 else "origin/main"
         rd = lambda p: open(p, encoding="utf-8").read()
@@ -192,6 +241,8 @@ def main(a):
         print(text)
         if must:
             print("REFUSED: fix " + " and ".join(must) + " in the body, then run preflight again")
+            if "stat" in must:
+                print("  hint: tools/grade-worker-pr --fix-stat BODYFILE rewrites the stat block")
             return 1
         return 0
     elif len(a) == 6 and a[0::2] == ["--diff", "--body", "--files"]:
