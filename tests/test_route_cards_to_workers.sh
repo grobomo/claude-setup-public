@@ -1021,6 +1021,23 @@ XEOF
 chmod +x "$T/bin/standing-skip"
 sage 360; reset; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
 chk "ST9 tool skips: journal says skip with the reason" 'grep -q "standing: skip (open card of the same job)" "$WL"'
+# #998: one card per starved worker, not one per run
+cat >"$T/bin/standing-n" <<'XEOF'
+#!/bin/bash
+echo "standing $*" >>"$RT/log"
+n=$(cat "$RT/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n >"$RT/n"
+if [ "$n" -le "${STANDING_DUE:-99}" ]; then echo "filed x: Queued: #$((900+n)) Job"
+else echo "nothing due"; fi
+XEOF
+chmod +x "$T/bin/standing-n"
+sage3() { echo "{\"claude2\": $1, \"claude3\": $1, \"claude4\": $1}" >"$SS"; }
+S3="$(( $(date +%s) - 360 ))"
+sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "ST10 3 starved, plenty due: 3 filings, 3 journal lines" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 3 ] && [ "$(grep -c "standing: filed #90[123]" "$WL")" = 3 ]'
+sage3 "$S3"; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=1 ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "ST11 only 1 due: stops at the first 'nothing due' (2 calls), 1 filed" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 2 ] && [ "$(grep -c "standing: filed" "$WL")" = 1 ] && grep -q "standing: skip (nothing due)" "$WL"'
+sage 360; reset; rm -f "$T/n"; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "ST12 1 starved worker: exactly 1 filing" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
 # Z: #365 a raising step must not stop the later ones. The driver
 # imports the script, makes one step raise and logs which ran.
 cat >"$T/drive.py" <<'EOF2'

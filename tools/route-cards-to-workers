@@ -446,21 +446,27 @@ def starved(verdict, now, dry):
     return out
 
 
-def file_standing_card(cards=()):
-    """#953: a starved worker: file one due standing job (wiki/plans/
-    standing-work.md; at most one per run, the tool keeps the cadence).
+def file_standing_card(cards=(), n=1):
+    """#953: starved workers: file due standing work (wiki/plans/
+    standing-work.md; the tool files one card per call and keeps the
+    cadence). #998: up to N calls, one per starved worker, standing
+    first then backlog (the tool's own order); stop at the first call
+    that files nothing (nothing due or a failure: no point asking again).
     #994: no queued_ok test (blocked cards and parents made it never
     run); a job whose last card is still open is skipped. One journal
     line per call: "standing: filed #N" or "standing: skip (REASON)".
     Only ever a worker-ok card (decision 0087)."""
     opn = ",".join(str(x["number"]) for x in cards if x.get("state") == "OPEN")
-    out = run(env("ROUTE_STANDING_CMD", os.path.join(HERE, "file-standing-card")),
-              "--apply", extra_env={"STANDING_OPEN": opn}).strip()
-    m = re.match(r"filed \S+: .*?#(\d+)", out)
-    msg = f"standing: filed #{m.group(1)}" if m else (
-        f"standing: filed ({out[:80]})" if out.startswith("filed") else f"standing: skip ({out[:80]})")
-    print(msg)
-    journal(msg)
+    for _ in range(max(1, n)):
+        out = run(env("ROUTE_STANDING_CMD", os.path.join(HERE, "file-standing-card")),
+                  "--apply", extra_env={"STANDING_OPEN": opn}).strip()
+        m = re.match(r"filed \S+: .*?#(\d+)", out)
+        msg = f"standing: filed #{m.group(1)}" if m else (
+            f"standing: filed ({out[:80]})" if out.startswith("filed") else f"standing: skip ({out[:80]})")
+        print(msg)
+        journal(msg)
+        if not out.startswith("filed"):
+            break
 
 
 def journal(msg):
@@ -3044,7 +3050,7 @@ def main(a):
         ok_s, sv = step("starved", starved, r.verdict, int(time.time()), dry)
         star = sv if ok_s else []
         if star and not dry and not p0:  # #953, #994: no queued_ok test
-            step("standing", file_standing_card, cards if ok else [])
+            step("standing", file_standing_card, cards if ok else [], len(star))
     rc = 1 if errors else 0
     qok = queued_ok_cards(cards) if ok else []
     for e in errors:
