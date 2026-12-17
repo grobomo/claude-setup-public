@@ -141,16 +141,18 @@ FULL = {  # every comment of a card, oldest first (as the API lists them)
     22: ["[claude] Ship?\n<!-- ask: yes | no -->"],
     23: ["[claude] Ship?\n<!-- ask: yes | no -->", "[user1] yes"],
     24: ["[claude] gsu plan, no marker"],
+    25: ["[claude] How to test\n<!-- ask: ok | problem -->"],
 }
 gh_fail.clear()
 ISSUES[:] = [iss(n, f"c{n}") for n in FULL]
 app.issue_comments = lambda n: [{"body": x} for x in FULL.get(n, [])]
 app.board = lambda full=False, raw=False: {21: "Waiting on user", 22: "Waiting on user",
-                                           23: "Waiting on user", 24: "Pending approval"}
+                                           23: "Waiting on user", 24: "Pending approval",
+                                           25: "Waiting on user"}
 for f in (F, S):
     os.path.exists(f) and os.remove(f)
 moved = []
-mv = lambda n: moved.append(n) or True
+mv = lambda n, d="Queued": moved.append(n if d == "Queued" else (n, d)) or True
 sw.main([], app, 10000, mv)
 check("23 first run: nothing moved yet", moved == [])
 sw.main([], app, 10000 + 600, mv)
@@ -160,6 +162,8 @@ check("25 no marker: moved after 2nd run >= 15 min (test 1)", 21 in moved)
 check("26 open ask: not moved (test 2)", 22 not in moved)
 check("27 ask answered by the user: moved (test 3)", 23 in moved)
 check("28 Pending approval, no ask: not moved (test 4)", 24 not in moved)
+check("28b open ok|problem test prompt: -> Verify, never Queued",
+      (25, "Verify") in moved and 25 not in moved)
 check("29 moved cards leave the state", json.load(open(S))["noask"] == {})
 os.remove(S)
 moved.clear()

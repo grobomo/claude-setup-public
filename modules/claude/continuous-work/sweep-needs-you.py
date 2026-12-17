@@ -22,8 +22,10 @@ Auto-queue (#1111): a "Waiting on user" card with no open ask (the
 app's ask_kind over ALL its comments and its body) on 2 runs at least
 AUTO_MIN_S apart goes back to Queued via `tools/board answered N`, so
 the app never shows "Needs decision" with nothing to decide. Two runs
-cover an ask the secretary outbox posts late. Other columns (Pending
-approval) are never moved.
+cover an ask the secretary outbox posts late. A card whose open prompt
+is an ok|problem test prompt (ask_kind skips those, #551) goes to
+Verify instead (`tools/board move N Verify`), so the test is kept.
+Other columns (Pending approval) are never moved.
 
 Usage: sweep-needs-you.py [--dry-run]  (dry run: print, write nothing)
 Env: STATE_DIR, ROUTE_FLAGS (flag file, as tools/route-cards-to-
@@ -108,12 +110,13 @@ def needs_you(app):
 
 
 def waiting_no_ask(app, issues, st):
-    """Numbers of open cards in "Waiting on user" with no open ask.
+    """{N: "Queued" or "Verify"} for open cards in "Waiting on user"
+    with no open ask: Verify when an ok|problem test prompt is open.
     Reads every comment (app.issue_comments), not the 100-comment
     window: there an old answered ask would look open, or a closed
     one unseen. The body counts as Claude's oldest message on a
     by-claude card, as in open_asks."""
-    out = []
+    out = {}
     for i in issues:
         n = i["number"]
         if "pull_request" in i or app.norm_status(st.get(n, "")) != WAITING:
@@ -122,8 +125,11 @@ def waiting_no_ask(app, issues, st):
         b = i.get("body") or ""
         if app.BY_CLAUDE in [lb.get("name") for lb in i.get("labels", [])]:
             b = b if app.is_claude(b) else "[claude] " + b
-        if not app.ask_kind(bs + [b]):
-            out.append(n)
+        if app.ask_kind(bs + [b]):
+            continue
+        p = app.ask_rules.rule_question(bs + [b], False)
+        test = p is not None and app.ask_rules.is_test_prompt(p.buttons)
+        out[n] = "Verify" if test else "Queued"
     return out
 
 
@@ -140,10 +146,12 @@ def auto_queue(stale, state, now):
     return move, {**state, "noask": seen}
 
 
-def board_answered(n):
-    """Move #n to Queued with tools/board (it keeps Now/Queued/Done)."""
+def board_move(n, dest):
+    """Queued: `tools/board answered N`. Verify: `board move N Verify`
+    (no say: the open test prompt is the message)."""
     import subprocess
-    r = subprocess.run([BOARD, "answered", str(n)], capture_output=True, text=True)
+    cmd = ["answered", str(n)] if dest == "Queued" else ["move", str(n), dest]
+    r = subprocess.run([BOARD] + cmd, capture_output=True, text=True)
     return r.returncode == 0
 
 
@@ -209,7 +217,7 @@ def save_flag(row):
     write_atomic(p, "\n".join((rows + [json.dumps(row)])[-200:]) + "\n")
 
 
-def main(argv, app=None, now=None, move=board_answered):
+def main(argv, app=None, now=None, move=board_move):
     dry = "--dry-run" in argv
     now = time.time() if now is None else now
     app = app or load_app()
@@ -222,13 +230,15 @@ def main(argv, app=None, now=None, move=board_answered):
     try:
         issues = open_issues(app)
         stale = waiting_no_ask(app, issues, app.board(full=True))
-        moves, state = auto_queue(stale, state, now)
+        moves, state = auto_queue(list(stale), state, now)
         for n in stale:
             if dry and n not in moves:
                 print(f"sweep-needs-you: #{n} Waiting, no open ask"
-                      " (moves on the next run >= 15 min later) [dry run]")
-            elif n in moves and (dry or move(n)):
-                print(f"sweep-needs-you: #{n} Waiting -> Queued (no open ask)"
+                      f" (-> {stale[n]} on the next run >= 15 min later)"
+                      " [dry run]")
+            elif n in moves and (dry or move(n, stale[n])):
+                why = "open test prompt" if stale[n] == "Verify" else "no open ask"
+                print(f"sweep-needs-you: #{n} Waiting -> {stale[n]} ({why})"
                       + (" [dry run]" if dry else ""))
         cards = needs_you(app)
     except (RuntimeError, OSError, ValueError) as e:
