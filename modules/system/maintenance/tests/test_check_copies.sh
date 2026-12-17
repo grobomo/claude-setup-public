@@ -9,14 +9,14 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT INT TERM
 cp -r "$R/modules" "$T/modules"
 I=$T/modules/system/maintenance/install-claude-maintenance.sh
-export JOBDIR=$T/inst
+export JOBDIR="$T/inst"
 fails=0
 t() { # name want_rc want_text
   set +e; out=$(sh "$I" --check-copies 2>&1); rc=$?; set -e
   if [ "$rc" = "$2" ] && { [ -z "$3" ] && [ -z "$out" ] || { [ -n "$3" ] && printf %s "$out" | grep -q -- "$3"; }; }
   then echo "ok   $1"; else echo "FAIL $1 (rc=$rc): $out"; fails=$((fails+1)); fi
 }
-fill() { mkdir -p "$JOBDIR"; for f in $(sed -n '/^FILES="/,/"$/p' "$I" | sed 's/^FILES="//;s/"$//'); do cp "$T/modules/${f}" "$JOBDIR/"; done; }
+fill() { mkdir -p "$JOBDIR"; sed -n '/^FILES="/,/"$/p' "$I" | sed 's/^FILES="//;s/"$//' | while read -r f; do [ -n "$f" ] && cp "$T/modules/${f}" "$JOBDIR/"; done; }
 t "1 not installed -> ok" 0 ""
 fill
 t "2 all copies current -> ok" 0 ""
@@ -33,4 +33,4 @@ t "6 unrelated file -> ok" 0 ""
 echo "# change" >> "$T/modules/claude/install/install-claude-code.sh"
 set +e; out=$(COPIES_MODULES="$T/modules" sh "$R/modules/monitoring/health-checks/checks/check-installed-copies.sh" 2>&1); rc=$?; set -e
 if [ $rc = 1 ] && printf %s "$out" | grep -q "install-claude-code.sh differs"; then echo "ok   7 hourly check reports it"; else echo "FAIL 7 (rc=$rc): $out"; fails=$((fails+1)); fi
-[ "$fails" = 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }
+if [ "$fails" = 0 ]; then echo "all ok"; else echo "$fails failed"; exit 1; fi
