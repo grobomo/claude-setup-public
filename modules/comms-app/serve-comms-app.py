@@ -261,6 +261,7 @@ def gh(*args, data=None, status=False):
         args = (*args, "--input", "-")
     if "-X" in args:  # a write: the cached issue list may be stale (#86)
         LIST_CACHE.clear()
+        ISSUE_GEN[0] += 1  # #966: reads in flight must not refill the cache
         ISSUE_CACHE.clear()
     limit = 60
     dl = getattr(GH_DEADLINE, "t", None)  # #894: a request-wide budget
@@ -3902,21 +3903,103 @@ def feed_read(marks):
         feed_save(st)
 
 
-def issue_cached(n, show=5):
+ISSUE_STALE_MAX = 600       # #966: a cached copy older than this is not shown, the open waits
+PREFETCH_N, PREFETCH_AGE = 6, 120  # #966: warm this many top cards; skip ones read within 120 s
+PREFETCH_ON = os.environ.get("PREFETCH_ISSUES") != "0"  # #966: PREFETCH_ISSUES=0 turns it off (read-count tests)
+ISSUE_BUSY = set()          # #966: keys being refreshed in the background
+ISSUE_GEN = [0]             # #966: bumped when a write clears the cache
+OPEN_LOG = []               # #966: last opens (seconds, how) for p50/p90 in tests
+
+
+def issue_log(n, s, how):
+    """#966: every open is logged: seconds and hit (fresh copy), stale
+    (old copy shown, refreshed behind) or miss (waited for GitHub)."""
+    OPEN_LOG.append((s, how))
+    del OPEN_LOG[:-200]
+    print(f"<6>comms-app: issue #{n} opened in {s:.2f} s ({how})", file=sys.stderr)
+
+
+def issue_store(k, d, gen):
+    c = {"t": time.time(), "d": d}
+    with ISSUE_CACHE_LOCK:  # threads: evict one at a time
+        if gen != ISSUE_GEN[0]:  # a write cleared the cache while we read: d may be old
+            return c
+        ISSUE_CACHE.pop(k, None)  # re-insert: dicts keep insertion order, oldest first
+        ISSUE_CACHE[k] = c
+        while len(ISSUE_CACHE) > ISSUE_CACHE_MAX:
+            ISSUE_CACHE.pop(next(iter(ISSUE_CACHE)), None)
+    return c
+
+
+def issue_refresh(n, show):
+    """Read #n from GitHub into the cache; one reader per key at a time."""
     k = (n, show)
+    with ISSUE_CACHE_LOCK:
+        if k in ISSUE_BUSY:
+            return
+        ISSUE_BUSY.add(k)
+        gen = ISSUE_GEN[0]
+    try:
+        issue_store(k, issue(n, show), gen)
+    except Exception as e:  # noqa: BLE001 - background: the old copy stays
+        print(f"<4>comms-app: WARNING refresh of issue #{n} failed: {str(e)[:100]}", file=sys.stderr)
+    finally:
+        with ISSUE_CACHE_LOCK:
+            ISSUE_BUSY.discard(k)
+
+
+def issue_cached(n, show=5):
+    """#966: stale-while-revalidate. A fresh copy is returned; an
+    expired one (under ISSUE_STALE_MAX old) is returned at once and
+    re-read in the background, so the next poll (every 5 s) has it.
+    Only a miss waits for GitHub. A write clears the cache (gh())."""
+    k = (n, show)
+    t0 = time.monotonic()
     c = ISSUE_CACHE.get(k)
-    if not c or time.time() - c["t"] >= issue_ttl():
-        t0 = time.monotonic()
-        c = {"t": time.time(), "d": issue(n, show)}
-        s = time.monotonic() - t0
-        if s >= ISSUE_SLOW_S:  # #947: a slow open names itself in the journal
-            print(f"<4>comms-app: WARNING issue #{n} took {s:.1f} s to load", file=sys.stderr)
-        with ISSUE_CACHE_LOCK:  # threads: evict one at a time
-            ISSUE_CACHE.pop(k, None)  # re-insert: dicts keep insertion order, oldest first
-            ISSUE_CACHE[k] = c
-            while len(ISSUE_CACHE) > ISSUE_CACHE_MAX:
-                ISSUE_CACHE.pop(next(iter(ISSUE_CACHE)), None)
+    age = time.time() - c["t"] if c else None
+    if c and age < issue_ttl():
+        issue_log(n, time.monotonic() - t0, "hit")
+        return c["d"]
+    if c and age < ISSUE_STALE_MAX:
+        threading.Thread(target=issue_refresh, args=(n, show), daemon=True).start()
+        issue_log(n, time.monotonic() - t0, "stale")
+        return c["d"]
+    gen = ISSUE_GEN[0]
+    c = issue_store(k, issue(n, show), gen)
+    s = time.monotonic() - t0
+    issue_log(n, s, "miss")
+    if s >= ISSUE_SLOW_S:  # #947: a slow open names itself in the journal
+        print(f"<4>comms-app: WARNING issue #{n} took {s:.1f} s to load", file=sys.stderr)
     return c["d"]
+
+
+PREFETCH_RUN = threading.Lock()
+
+
+def prefetch_issues(rows):
+    """#966: after the list loads, warm the cache for the top cards
+    (needs decision/approval, Now, Verify), one at a time in a
+    background thread (gh() holds a GH_SLOTS slot per call, so the
+    board refresh keeps one). Cards read within PREFETCH_AGE are skipped."""
+    if not PREFETCH_ON:
+        return
+    top = [r["n"] for r in rows if r.get("grp")]
+    top += [r["n"] for st in ("Now", "Verify") for r in rows if r.get("status") == st and not r.get("grp")]
+    todo = []
+    for n in top[:PREFETCH_N]:
+        c = ISSUE_CACHE.get((n, 5))
+        if not c or time.time() - c["t"] >= PREFETCH_AGE:
+            todo.append(n)
+    if not todo or not PREFETCH_RUN.acquire(blocking=False):
+        return
+
+    def run():
+        try:
+            for n in todo:
+                issue_refresh(n, 5)
+        finally:
+            PREFETCH_RUN.release()
+    threading.Thread(target=run, daemon=True).start()
 
 
 def issue_comments(n):
@@ -5376,7 +5459,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(200, json.dumps(project_labels()))
             if p == "/api/list":
                 q = self.path.partition("?")[2].split("&")
-                return self.out(200, list_json(issue_list("fresh=1" in q, "done=1" in q)))  # #925
+                rows = issue_list("fresh=1" in q, "done=1" in q)
+                prefetch_issues(rows)  # #966
+                return self.out(200, list_json(rows))  # #925
             if p == "/api/chat-unread":  # #794
                 with THREADS_LOCK:
                     return self.out(200, json.dumps(chat_threads.summary(chat_threads.load(threads_path()))))
