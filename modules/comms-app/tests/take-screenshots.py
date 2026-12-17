@@ -2306,6 +2306,58 @@ def search_hides_sched(browser):
         ctx.close()
 
 
+def sched_box_scroll(browser):
+    """#1119: with 20 runs the Scheduled tasks box lists the oldest run
+    first, shows exactly 8 rows and scrolls the rest inside the box,
+    starts at the newest run (also when it was folded and opens later),
+    keeps the user's place after a refresh when they scrolled up, and the
+    frequent-jobs line sits below the scroll area. Light starts folded
+    (tap #usage), dark starts open. api/sched-runs is faked here so the
+    shared sample data stays as it is."""
+    runs = [{"job": "job%02d" % k, "at": 1768226400 - 600 * k, "ok": k != 3}
+            for k in range(20)]  # newest first, like the API
+    reply = json.dumps({"runs": runs, "frequent": 2, "failed": 0,
+                        "last": 1768226400})
+    js = """(()=>{var u=document.querySelector('#schedl'),f=document.querySelector('#schedf'),
+      li=[...u.children],r=u.getBoundingClientRect(),h=li[0].getBoundingClientRect().height;
+      return {n:li.length,first:li[0].textContent.slice(0,5),last:li[li.length-1].textContent.slice(0,5),
+      rows:Math.round(u.clientHeight/h),bottom:u.scrollHeight-u.scrollTop-u.clientHeight,
+      top:u.scrollTop,fBelow:f.getBoundingClientRect().top>=r.bottom-1,fShown:f.offsetParent!==null}})()"""
+    for mode in ("light", "dark"):
+        ctx = browser.new_context(viewport={"width": PHONE_W, "height": PHONE_H},
+                                  color_scheme=mode, locale="en-US")
+        ctx.add_init_script(f"localStorage.setItem('mode','{mode}')"
+                            + (";localStorage.setItem('sopen','1')" if mode == "dark" else ""))
+        page = ctx.new_page()
+        page.route("**/api/sched-runs", lambda r: r.fulfill(
+            status=200, content_type="application/json", body=reply))
+        page.on("pageerror", lambda e, m=mode: errors.append(f"1119 {m}: {e}"))
+        page.goto(base + "/")
+        page.wait_for_selector("#schedl li", state="attached")
+        if not page.is_visible("#schedsec"):
+            page.click("#usage")
+        page.wait_for_selector("#schedsec", state="visible")
+        page.wait_for_timeout(200)
+        v = page.evaluate(js)
+        if v["n"] != 20 or v["first"] != "job19" or v["last"] != "job00":
+            fail(f"#1119 ({mode}): not oldest first: {v}")
+        if v["rows"] != 8:
+            fail(f"#1119 ({mode}): box shows {v['rows']} rows, not 8: {v}")
+        if v["bottom"] > 2:
+            fail(f"#1119 ({mode}): not scrolled to the newest run: {v}")
+        if not (v["fShown"] and v["fBelow"]):
+            fail(f"#1119 ({mode}): frequent line not below the list: {v}")
+        page.screenshot(path=os.path.join(out, f"{mode}-1119-sched-box.png"))
+        page.evaluate("document.querySelector('#schedl').scrollTop=0")
+        page.wait_for_timeout(100)
+        page.evaluate("schedget()")
+        page.wait_for_timeout(500)
+        v = page.evaluate(js)
+        if v["top"] != 0:
+            fail(f"#1119 ({mode}): refresh moved the user's scroll place: {v}")
+        ctx.close()
+
+
 def status_row(browser):
     """#956: less chrome above the first card at 390x844 (UX walk 1, 4, 13).
     Closed by default: the first card starts at y <= 300, the alarm stays
@@ -3580,6 +3632,7 @@ with sync_playwright() as p:
         fail(f"#1120: stopped: {str(e)[:400]}")
     try:
         search_hides_sched(browser)
+        sched_box_scroll(browser)
     except Exception as e:
         fail(f"#908: stopped: {str(e)[:400]}")
     try:
