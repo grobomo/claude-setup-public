@@ -52,6 +52,7 @@ How the setup works today, in five points:
 - [Standing work for idle workers (#953)](plans/standing-work.md) -- the list `tools/file-standing-card` files from
 - [Refill the worker queue automatically (#976)](plans/auto-refill-queue.md) -- standing gate fix, backlog, alarm, planner agent, idle metric
 - [Lesson 966: stale-while-revalidate for the issue cache](lessons/966-stale-while-revalidate.md)
+- [Lesson 1012: nowrap keeps a flex title on one line](lessons/1012-flex-title-nowrap.md)
 - [Lesson 808: do not compare a count to a count of a different population](lessons/808-count-vs-other-population.md)
 - [Lesson 842: a shared read needs a TTL longer than the gap](lessons/842-share-read-needs-ttl-longer-than-gap.md)
 - [Router asks for another worker account (#662)](howto/propose-add-worker.md)
