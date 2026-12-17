@@ -90,7 +90,7 @@ PATH=$T/bin:$PATH SECRETARY=$T/bin/sec REVIEW_DIR=$T/rv BOARD_CONFIG=$T/board.en
 t "approve-pr run by a worker account: no row" '[ "$(rows)" = 0 ]'
 fresh; export XDG_STATE_HOME=$T/state HOME=$T/home
 mkdir -p "$T/home" "$T/state/claude-setup"
-python3 -I "$D/tools/secretary" say >/dev/null 2>&1; python3 -I "$D/tools/secretary" done 4242 >/dev/null 2>&1
+python3 -I "$D/tools/secretary" say >/dev/null 2>&1; python3 -I "$D/tools/secretary" "done" 4242 >/dev/null 2>&1
 t "secretary say / done: rows even when the command then fails" '[ "$(rows)" = 2 ] && grep -q secretary-say "$MANAGER_DUTIES_LOG" && grep -q secretary-done "$MANAGER_DUTIES_LOG"'
 fresh
 printf 'REPO=o/r\n' >"$T/ra.env"
