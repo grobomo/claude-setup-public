@@ -1048,6 +1048,8 @@ def web_turn(text, url):
     Caller holds CHAT_LOCK."""
     if os.environ.get("SUMMARIZE_LINKS", "1") == "0":
         return 404, {"error": "link lookups are off"}
+    if not os.environ.get("WEB_FETCH_STUB_FILE"):  # fetcher not wired:
+        return 501, {"error": "web lookups are not wired yet"}  # no cap use
     os.makedirs(RECEPTION, exist_ok=True)
     wlog = os.path.join(STATE, "receptionist-lookups.jsonl")
     day = time.strftime("%Y-%m-%d")
@@ -1106,7 +1108,9 @@ def chat(text, sid, pics=()):
         return 429, {"error": "busy: one chat at a time, try again"}
     try:
         m = WEB_URL.search(text)
-        if m and not pics:  # a link: isolated web turn
+        # WEB_TURN=1 switches it on (off by default until phase 3, the
+        # real fetcher); off: a link goes to the normal turn as before.
+        if m and not pics and os.environ.get("WEB_TURN") == "1":
             code, res = web_turn(text, m.group(0))
             if code == 200:
                 res["sid"] = sid  # the caller's session stays as it was
