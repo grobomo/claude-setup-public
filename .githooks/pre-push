@@ -12,7 +12,9 @@ Z=0000000000000000000000000000000000000000
 files=()
 while read -r _ lsha _ rsha; do
   [ -n "$lsha" ] && [ "$lsha" != "$Z" ] || continue   # branch delete: nothing to test
-  if [ "$rsha" != "$Z" ] && git cat-file -e "$rsha^{commit}" 2>/dev/null; then
+  # rsha..lsha only when rsha is an ancestor (fast-forward). After a rebase
+  # it is not, and that range would list all of main's changes (#1194).
+  if [ "$rsha" != "$Z" ] && git merge-base --is-ancestor "$rsha" "$lsha" 2>/dev/null; then
     range="$rsha..$lsha"
   else
     range="$BASE...$lsha"
