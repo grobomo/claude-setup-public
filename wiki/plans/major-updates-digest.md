@@ -1,6 +1,6 @@
 # Plan: major updates, twice-daily digest, outage push (#1147)
 
-Status: approved by the user on #1147 (2026-12-17: "1 + 2 at 08:00/18:00", "And 3"). Phase 4 (auditor) waits on the user's pick on #1147.
+Status: phase 1 built in #1153. Approved by the user on #1147 (2026-12-17: "1 + 2 at 08:00/18:00", "And 3"). Phase 4 (auditor) waits on the user's pick on #1147.
 
 ## Goal
 

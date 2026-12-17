@@ -1,0 +1,9 @@
+[Unit]
+Description=Major-updates digest at 08:00 and 18:00 Chicago time (#1153)
+
+[Timer]
+OnCalendar=*-*-* 08,18:00:00 America/Chicago
+Persistent=true
+
+[Install]
+WantedBy=timers.target

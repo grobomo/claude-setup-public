@@ -73,6 +73,19 @@ elif [ -n "$wt" ]; then
 else
   echo "- Office watchdog: not installed"
 fi
+# Major digest (#1153): last success older than DIGEST_MAX_H (13 h) is
+# an alarm, only when its timer is enabled. Env (tests): SYSTEMCTL_CMD.
+if timeout -k 5 5 "${SYSTEMCTL_CMD:-systemctl}" --user is-enabled -q major-digest.timer >/dev/null 2>&1; then
+  DK=$ST/major-digest-ok
+  if [ -f "$DK" ]; then
+    da=$(( ($(date +%s) - $(date -r "$DK" +%s)) / 3600 ))
+    if [ "$da" -gt "${DIGEST_MAX_H:-13}" ]; then
+      echo "- ALARM: major digest last ran $da h ago (limit ${DIGEST_MAX_H:-13} h). Check major-digest.timer and the journal."
+    fi
+  else
+    echo "- ALARM: major digest timer is on but never succeeded (no $DK)."
+  fi
+fi
 [ -e "$ST/PAUSE" ] && echo "- Watchdog paused (file $ST/PAUSE; expires 60 min after it was made)."
 
 # Result of root maintenance run while Claude was stopped
