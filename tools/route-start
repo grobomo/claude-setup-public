@@ -230,18 +230,23 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
 def effort():
-    """#1089 (plan claude-usage.md step 3): ROUTE_EFFORT (claude-wake.env)
-    = the reasoning effort for worker runs, passed as `claude --effort
-    LEVEL` (code.claude.com/docs/en/cli-reference; `claude --help`:
-    low, medium, high, xhigh, max). Unset or "" = off: no flag, the
-    model's default. A flag, not an env var: the run goes through
-    sudo (as-worker), which drops the env (lesson 814). Returns "" or
-    a level; anything else is off, with a log line."""
-    v = os.environ.get("ROUTE_EFFORT", "").strip().lower()
+    """#1089/#1104 (plan claude-usage.md step 3): the reasoning effort
+    for worker runs, passed as `claude --effort LEVEL`
+    (code.claude.com/docs/en/cli-reference; `claude --help`: low,
+    medium, high, xhigh, max). Worker cards are routine, so ROUTE_EFFORT
+    (claude-wake.env) unset = "low" (#1104). ROUTE_EFFORT="" or "off" =
+    no flag, the model's default. A flag, not an env var: the run goes
+    through sudo (as-worker), which drops the env (lesson 814). Returns
+    "" or a level; anything else is off, with a log line."""
+    if "ROUTE_EFFORT" not in os.environ:
+        return "low"
+    v = os.environ["ROUTE_EFFORT"].strip().lower()
+    if v == "off":
+        return ""
     if not v or v in EFFORTS:
         return v
     print(f"route-start: ROUTE_EFFORT={v!r} is not one of "
-          f"{', '.join(EFFORTS)}: no --effort", file=sys.stderr)
+          f"{', '.join(EFFORTS)}, off: no --effort", file=sys.stderr)
     return ""
 
 

@@ -33,15 +33,17 @@ before and after change? Can we track stats in a graph?"
    a fresh Claude. Off unless ASLEEP_ENABLED=1.
 3. Lower effort for routine work (per-session /effort; check how an
    unattended start can set it).
-   BUILT 2026-12-17 (#1089), off: `ROUTE_EFFORT=low` in
+   BUILT 2026-12-17 (#1089), switched on by default in #1104
+   (decision 0101; built: #1104): `ROUTE_EFFORT` in
    claude-wake.env makes tools/route-start start worker runs with
    `claude -p --effort low` (code.claude.com/docs/en/cli-reference).
-   Unset = no flag = the model default (medium on Opus 5.5,
+   Unset = low (#1104); `ROUTE_EFFORT=off` or empty = no flag = the model default (medium on Opus 5.5,
    code.claude.com/docs/en/model-config). Manager session unchanged
    (not routine). Remote workers (worker-launch) not yet: sudo drops
    the env, so it needs its own setting (later card).
    To compare: note worker read/reply and replies/day in the private
-   usage.md before switching on, then 1-2 days after.
+   usage.md before the first run with this change, then 1-2 days
+   after; `ROUTE_EFFORT=off` restores the old behaviour.
 
 ## Experiment: smaller context (user, #72, 2026-12-08)
 Fact: read per reply = context size, avg 160-195k/day (wiki/usage.md).
@@ -60,3 +62,5 @@ conversation it summarizes", so compacting often is not free.
 Step 1 is built (2026-12-08). Left, in order:
 1. Step 2, idle = asleep (built: #1087): when every card waits on the user, end the session; a no-AI timer checks GitHub and starts a fresh Claude (with a handoff file) only when the user writes. Compare usage on wiki/usage.md. Test: fake "all cards waiting" ends the session once; a user comment starts one.
 2. Step 3, lower effort for routine work: check in the docs how an unattended start can set the effort per session (effortLevel in settings is ignored for this model), then set it for routine cards. Test: the start command carries the setting; a note in wiki/usage.md compares before and after.
+
+Phase 2 (step 3) built: #1104.
