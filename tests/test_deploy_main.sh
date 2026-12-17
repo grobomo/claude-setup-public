@@ -321,4 +321,11 @@ chk "both kinds: both lines, files in the right one" '[ $(grep -c "^NOTE 1114" $
 mk; mkdir -p "$W/dev/modules/vps-builder/roles/r"; echo x >"$W/dev/modules/vps-builder/roles/r/m.yml"; push nosubject; run
 chk "fleet role, no #N: a Needs fleet deploy card" 'grep -q "^CARD Needs fleet deploy" $W/log && ! grep -q "Needs gsu" $W/log'
 unset SWA_CMD WORKERS_CMD
+# #1139 step 7d: live checks get LAST NEW; a failure only warns
+printf '#!/bin/bash\necho "LCK $1 $2" >>"$W/log"; exit 1\n' >"$T/lck"; chmod +x "$T/lck"
+export LIVE_CHECK_CMD=$T/lck
+mk; echo 'echo hi' >"$W/dev/a.sh"; prev=$(G rev-parse HEAD); push lc; run
+chk "7d: live check gets old and new commit" 'grep -q "^LCK $prev $(G rev-parse HEAD)" $W/log'
+chk "7d: failed live check warns, deploy stays" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ] && grep -q "WARN live check failed" $W/state/deploy-main.log && ! grep -q ALARM $W/log'
+unset LIVE_CHECK_CMD
 echo "passed $P, failed $F"; [ $F = 0 ]

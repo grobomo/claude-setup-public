@@ -1,0 +1,95 @@
+#!/bin/bash
+# Offline tests for tools/run-live-checks (#1139). A temp git repo
+# is the live tree; PR body, say and label are fakes that log.
+# S=path overrides the script (mutation checks).
+# shellcheck disable=SC2016,SC2034  # checks are eval strings
+D=$(cd "$(dirname "$0")/.." && pwd)
+S=${S:-"$D/tools/run-live-checks"}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P=0; F=0
+chk() { if eval "$2"; then echo "PASS  $1"; P=$((P+1))
+  else echo "FAIL  $1"; echo "      log: $(cat "$T/log")"; F=$((F+1)); fi; }
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.org
+export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.org
+L=$T/live; git init -q -b main "$L"; cd "$L" || exit 1
+mkdir tests; echo 'needle' >app.txt
+printf 'exit 0\n' >tests/t_ok.sh; printf 'echo boom; exit 3\n' >tests/t_bad.sh
+git add -A; git commit -qm base; OLD=$(git rev-parse HEAD)
+git commit -q --allow-empty -m "#11 pass card (#101)"
+git commit -q --allow-empty -m "#12 fail card (#102)"
+git commit -q --allow-empty -m "#13 none card (#103)"
+git commit -q --allow-empty -m "#14 evil card (#104)"
+git commit -q --allow-empty -m "no card subject"
+NEW=$(git rev-parse HEAD)
+echo 'tok=x' >secret.env  # untracked
+mkdir "$T/b"
+cat >"$T/b/101" <<'B'
+## Plan
+x
+## Live check:
+- `grep -q needle app.txt`
+- `bash tests/t_ok.sh`
+- test -f app.txt
+
+## How to test
+1. y
+B
+printf 'Live check: bash tests/t_bad.sh\n' >"$T/b/102"
+printf '## Plan\nno checks here\n' >"$T/b/103"
+cat >"$T/b/104" <<'B'
+## Live check
+Live check:
+- rm -rf app.txt
+- grep root /etc/passwd
+- curl -s https://example.org/x
+- bash tests/t_ok.sh; rm app.txt
+- grep -f /etc/passwd app.txt
+- curl -so out.txt http://127.0.0.1:9/
+- curl -O http://127.0.0.1:9/x
+- curl -c jar http://127.0.0.1:9/
+- curl -D hdr http://127.0.0.1:9/
+- curl -s http://127.0.0.1:9/ example.org/x
+- grep -q tok secret.env
+B
+printf '#!/bin/bash\ncat "%s/b/$1"\n' "$T" >"$T/body"
+printf '#!/bin/bash\nprintf "SAY %%s :: %%s\\n" "$1" "$2" >>"%s/log"\n' "$T" >"$T/say"
+printf '#!/bin/bash\necho "LABEL $1" >>"%s/log"\n' "$T" >"$T/label"
+chmod +x "$T/body" "$T/say" "$T/label"
+export PR_BODY_CMD=$T/body SAY_CMD=$T/say LABEL_CMD=$T/label
+export REPO=o/board PR_REPO=o/code
+: >"$T/log"; OUT=$("$S" "$OLD" "$NEW" 2>&1); RC=$?
+chk "pass: one say line, 3 ok, no label" 'grep -q "^SAY o/board#11 :: Live check passed after deploy (PR o/code#101).*3 check" $T/log && ! grep -q "LABEL 11" $T/log'
+chk "fail: say has output tail and exit" 'grep -q "^SAY o/board#12 :: Live check FAILED after deploy (PR o/code#102)" $T/log && grep -q "boom" $T/log && grep -q "exit 3" $T/log'
+chk "fail: card gets manager label" 'grep -q "^LABEL 12$" $T/log'
+chk "no section: skipped, logged, silent on card" '! grep -q "#13" $T/log && echo "$OUT" | grep -q "#103.*no Live check section, skipped"'
+chk "unsafe lines refused, nothing removed" '[ -f app.txt ] && [ $(grep -c "FAIL.*refused" $T/log) = 11 ] && ! ls out.txt x jar hdr 2>/dev/null && ! grep -q "tok=x" $T/log && grep -q "^LABEL 14$" $T/log'
+chk "untracked file refused by name" 'grep -q "FAIL grep -q tok secret.env: refused: grep only files tracked" $T/log'
+chk "local curl with allowed flags accepted" 'printf "Live check: curl -sSf -m 2 http://127.0.0.1:9/\n" >"$T/b/c" && python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();sys.exit(l.allowed(\"curl -sSf -m 2 http://127.0.0.1:9/\")[0] is None)" "$S"'
+A() { python3 -c "import importlib.machinery as m,sys;l=m.SourceFileLoader(\"r\",sys.argv[1]).load_module();sys.exit(l.allowed(sys.argv[2])[0] is None)" "$S" "$1"; }
+for c in "grep -nf secret.env app.txt" "grep -ne x app.txt" "grep --file=x app.txt" "grep -A 3 x app.txt" "grep -Z x app.txt" "grep -q x"; do
+  chk "grep refused: $c" '! A "$c"'
+done
+chk "grep accepted: -qF text app.txt" 'A "grep -qF text app.txt"'
+chk "subject without card: ignored" '[ $(grep -c "^live check:" <<<"$OUT") = 4 ]'
+chk "a failure: exit 0 (reports went out)" '[ $RC = 0 ]'
+printf '#!/bin/bash\nsleep 5\n' >tests/t_slow.sh
+printf 'Live check: bash tests/t_slow.sh\n' >"$T/b/101"
+: >"$T/log"; CHECK_TIMEOUT=1 "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "timeout: counted as failure" 'grep -q "^SAY o/board#11 :: Live check FAILED" $T/log && grep -q "no result after 1 s" $T/log'
+: >"$T/log"; OUT=$(REPO=bad BOARD_CONFIG=/nonexistent "$S" "$OLD" "$NEW" 2>&1); RC=$?
+chk "no board repo: no bare #N said, exit 1" '! grep -q "^SAY" $T/log && [ $RC = 1 ] && echo "$OUT" | grep -q "not reported"'
+# Real gh path (#1139 review): fake gh logs argv; no LABEL_CMD,
+# PR_BODY_CMD or CARD_REPO -> both calls carry an explicit -R.
+mkdir "$T/fg"; cat >"$T/fg/gh" <<G
+#!/bin/bash
+echo "GH \$*" >>"$T/log"
+[ "\$2" = view ] && printf 'Live check: bash tests/t_bad.sh\n'
+exit 0
+G
+chmod +x "$T/fg/gh"
+: >"$T/log"; env -u LABEL_CMD -u PR_BODY_CMD -u CARD_REPO PATH="$T/fg:$PATH" "$S" "$OLD" "$NEW" >/dev/null 2>&1
+chk "gh label: -R board repo, not cwd" 'grep -q "^GH issue edit 12 --add-label manager -R o/board$" $T/log'
+chk "gh body read: -R PR repo" 'grep -q "^GH pr view -R o/code --json body -q .body 102$" $T/log'
+: >"$T/log"; OUT=$(env -u LABEL_CMD -u CARD_REPO PATH="$T/fg:$PATH" "$S" "$OLD" "$NEW" 2>&1)
+chk "label path never runs gh without -R" '! grep "^GH issue" $T/log | grep -qv -- "-R o/board"'
+echo "passed $P, failed $F"; [ $F = 0 ]
