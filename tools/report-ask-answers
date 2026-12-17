@@ -12,7 +12,9 @@ title that is still open is not made twice.
 
 A question is a "[claude]" comment with an ask marker
 (<!-- ask: a|b -->); its answer is the next non-Claude comment
-on the same issue (a button posts the exact option text, maybe
+on the same issue. A re-post of the same marker with no user comment
+between (a QA status note, #688) is "carried": counted once, at the
+first ask (#981) (a button posts the exact option text, maybe
 with a "Qn/m: " prefix). A +1 reaction on the question with no
 text answer counts as the first option.
 
@@ -91,6 +93,31 @@ def classify(opts, answer):
     return "typed", None
 
 
+def marker_of(c):
+    m = ASK.search(c.get("body") or "")
+    return " ".join(m.group(1).lower().split()) if m else None
+
+
+def carried(cs, i):
+    """#981: is my ask cs[i] a re-post of an earlier ask? Yes when an
+    earlier comment of mine has the same marker and no non-Claude
+    comment came between (a QA status note keeps the buttons)."""
+    mk = marker_of(cs[i])
+    for k in range(i - 1, -1, -1):
+        if not mine(cs[k]):
+            return False
+        if marker_of(cs[k]) == mk:
+            return True
+    return False
+
+
+def buttons_lost(cs, i, j):
+    """A later Claude comment (not a carry of this ask) before the
+    answer: the buttons were no longer on screen."""
+    mk = marker_of(cs[i])
+    return any(mine(d) and marker_of(d) != mk for d in cs[i + 1:j])
+
+
 CLASSES = ("button", "other button", "typed with buttons",
            "no buttons", "no answer")
 WHY = re.compile(r"\b(explain|why|can you|already)\b", re.I)
@@ -116,6 +143,13 @@ def analyse(comments, days, now=None):
             m = ASK.search(body)
             # #440: any of my comments, not only How to test
             bad += [f"#{num} {l}" for l in bad_commands(body)]
+            if m and carried(cs, i):   # #981: counted at the first ask
+                mk = marker_of(c)
+                for h in reversed(asks):
+                    if h["num"] == num and h["marker"] == mk:
+                        h["carries"] += 1
+                        break
+                continue
             if not m:
                 continue
             opts = [o.strip().lower() for o in m.group(1).split("|")]
@@ -123,7 +157,7 @@ def analyse(comments, days, now=None):
                       if not mine(cs[j])), None)
             a = {"num": num, "opts": opts, "at": when(c["created_at"]),
                  "marker": " ".join(m.group(1).lower().split()),
-                 "answer": ""}
+                 "answer": "", "carries": 0}
             if j is None:
                 up = (c.get("reactions") or {}).get("+1", 0)
                 a["cls"] = "button" if up else "no answer"
@@ -134,7 +168,7 @@ def analyse(comments, days, now=None):
                     a["cls"] = "button"
                 elif kind == "other":
                     a["cls"] = "other button"
-                elif any(mine(d) for d in cs[i + 1:j]):
+                elif buttons_lost(cs, i, j):
                     a["cls"] = "no buttons"
                 else:
                     a["cls"] = "typed with buttons"
@@ -154,10 +188,11 @@ def summary(asks, bad):
     n = len(asks)
     cnt = {k: sum(a["cls"] == k for a in asks) for k in CLASSES}
     rep = sum(a["repeat"] for a in asks)
+    car = sum(a["carries"] for a in asks)
     why = sum(bool(WHY.search(a["answer"])) for a in asks
               if a["cls"] in ("typed with buttons", "no buttons"))
     return "\n".join(l[:W] for l in [
-        f"Asks: {n}; repeats (24h): {rep}",
+        f"Asks: {n}; repeats: {rep}; carried: {car}",
         f"button {cnt['button']}, other {cnt['other button']}",
         f"typed+btn {cnt['typed with buttons']}, "
         f"no btn {cnt['no buttons']}",
@@ -229,6 +264,8 @@ def report(comments, days, now=None):
                 continue
             if since and when(c["created_at"]) < since:
                 continue
+            if carried(cs, i):   # #981: counted at the first ask
+                continue
             opts = [o.strip().lower() for o in m.group(1).split("|")]
             j = next((j for j in range(i + 1, len(cs))
                       if not mine(cs[j])), None)
@@ -241,7 +278,7 @@ def report(comments, days, now=None):
             if kind == "typed":
                 # Buttons were on screen only if no later Claude
                 # comment came between the question and the answer.
-                late = any(mine(d) for d in cs[i + 1:j])
+                late = buttons_lost(cs, i, j)
                 kind = "typed-nobtn" if late else "typed-btn"
             n[kind] += 1
             hours.append((when(ans["created_at"])
