@@ -412,6 +412,8 @@ How-to
 - [The three repos: where things live](howto/three-repos.md) -- read first: setup public, setup private, comms
 - [GitHub machine account for Claude](howto/set-up-claude-machine-account.md) -- phone pushes for Claude posts (#6)
 - [QuickStart: join the VPN from your phone](howto/join-the-vpn-quickstart.md) -- for invited users, placeholders (#169)
+- [Customer quickstart (#1203)](howto/customer-quickstart.md) -- set up Claude on your own server, step by step
+- [Terms and risks (#1203)](legal/terms-and-risks.md) -- DRAFT, not legal advice; data flows, no warranty
 - [Set up a new VPS](howto/set-up-new-vps.md) -- add Claude's key in 7 short lines, then the builder (#68)
 - [Deploy to many VPSes safely](howto/deploy-to-many-vpses.md) -- approve-gated workflow, canary then batches (#68)
 - [How the GitHub secretary works](howto/how-the-secretary-works.md) -- #73
