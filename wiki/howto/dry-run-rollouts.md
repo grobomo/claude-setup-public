@@ -10,9 +10,9 @@ Source: user ask on #1175: the manager must not read dry-run logs.
    as plain lines (same style as "Live check:"):
 
         Dry run until: 2026-12-20
-        Pass rule: no ERROR line in the log
-        Pass rule: at least 5 "would do" lines a day
-        Dry run log: PATH_OF_THE_LOG
+        Pass rule: no ERROR line
+        Pass rule: 5+ "would do" lines/day
+        Dry run log: PATH
 
    One day is the usual length. `Pass rule:` is required
    with `Dry run until:`; `Dry run log:` is optional.
