@@ -4,7 +4,7 @@ The comms-app browser check failed "light" and "dark" with a 10 s `wait_for_sele
 
 Fix: `take-screenshots.sh` exports `SCOPE_CMD=` (empty). No-browser test: test_screenshots_no_systemd.py (harness value gives 200; the default without systemd-run gives 502). Mutation: renaming the export is caught.
 
-Also: the #281 matrix used bare `page.click`, which retries 30 s on a covered button and then reports one unreadable timeout. It now taps with 5 s and names the case and the element on top. The real cause of the #281 failure is NOT proven: this account cannot exec the image (#694), so no browser run was possible here.
+Also: the #281 matrix used bare `page.click`, which retries 30 s on a covered button and then reports one unreadable timeout. It now taps through `lib/tap_explain.py` with the full default wait (a short one adds false FAILs under load) and, only after a real failure, names the case and the element on top. Stub-page test: test_tap_explain.py. The real cause of the #281 failure is NOT proven: this account cannot exec the image (#694), so no browser run was possible here.
 
 **Lesson:** a timeout on "wait for text" can be a hidden error reply, not slowness. Before raising a timeout, look at what the server answered (log, status). A harness should set every env var that selects an external wrapper.
 

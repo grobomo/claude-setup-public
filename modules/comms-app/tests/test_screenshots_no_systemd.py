@@ -51,10 +51,10 @@ def run(env_extra):
 # harness value: what take-screenshots.sh exports
 good = run({"SCOPE_CMD": m.group(1) if m else "x"})
 check("empty SCOPE_CMD: summary 200, line one", good.startswith("200") and "line one" in good)
-# default (unset) with no systemd-run on PATH, as in the image
-if subprocess.run(["sh", "-c", "PATH=/nonexistent command -v systemd-run"],
-                  capture_output=True).returncode != 0:
-    bad = run({"PATH": T})  # PATH without systemd-run
-    check("default SCOPE_CMD without systemd-run: 502 (the bug)", bad.startswith("502"))
+# default (unset) with a PATH that holds no systemd-run (PATH is just
+# the temp dir T, so the result never depends on the host)
+bad = run({"PATH": T})
+check("default SCOPE_CMD without systemd-run: 502 (the bug)",
+      bad.startswith("502"))
 print("failed %d" % fails)
 sys.exit(1 if fails else 0)

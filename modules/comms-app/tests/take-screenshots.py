@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(
 from issue_route import route_issue, watch_issue_requests  # noqa: E402
 import safe_route  # noqa: E402
 from now_route import now_list_handler  # noqa: E402
+from tap_explain import tap as tap_explain  # noqa: E402
 safe_route.install(Page)  # #378: every page.route survives a late fulfill
 
 base, out = sys.argv[1], sys.argv[2]
@@ -2996,20 +2997,7 @@ def newform_close_matrix(browser):
                 page.on("pageerror", lambda e: errors.append(f"281: {e}"))
                 page.goto(base + "/")
                 def tap(sel, page=page, tag=tag):
-                    # #867: a covered or moving button made page.click
-                    # retry for 30 s and end the whole matrix with an
-                    # unreadable timeout. Short wait, then say WHICH
-                    # case and WHAT sits on top of the button.
-                    try:
-                        page.click(sel, timeout=5000)
-                    except Exception as e:
-                        top = page.evaluate("""(s)=>{var b=document.querySelector(s);
-                          if(!b)return 'missing';var r=b.getBoundingClientRect(),
-                          e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-                          return (e&&(e.id||e.tagName))+' over '+s+' '
-                            +[r.left,r.top,r.right,r.bottom].map(Math.round)}""", sel)
-                        snap_page(page, "24-newform-close-281")
-                        raise RuntimeError(f"#281 tap {sel} failed ({tag}): {top}; {str(e)[:120]}")
+                    tap_explain(page, sel, tag, snap_page)  # #867
                 if way == "plus":
                     tap("#new")
                 else:
