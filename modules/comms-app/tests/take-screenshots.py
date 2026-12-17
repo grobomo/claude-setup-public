@@ -2431,6 +2431,28 @@ def status_row(browser):
     o = page.evaluate("[document.querySelector('#sdet').offsetParent!==null,document.querySelector('#usage').getAttribute('aria-expanded'),localStorage.getItem('sopen')]")
     if o != [True, "true", "1"]:
         fail("#956 tap does not open the status details: %r" % o)
+    # #1157: opened while scrolled to the bottom: lines come into view; closing does not scroll
+    page.click("#usage")
+    page.evaluate("var z=document.createElement('div');z.id='pad1157';z.style.height='3000px';document.body.appendChild(z);scrollTo(0,document.documentElement.scrollHeight)")
+    page.wait_for_timeout(200)
+    y0 = page.evaluate("scrollY")
+    page.click("#usage")
+    page.wait_for_timeout(500)
+    t = page.evaluate("[document.querySelector('#sdet').getBoundingClientRect().top,(function(){var b=document.querySelector('#sbar').getBoundingClientRect(),d=document.querySelector('#sdet').getBoundingClientRect();return b.top<=d.top?b.bottom:0})(),innerHeight,scrollY]")  # sbar only covers sdet when it sits above it (at scrollY 0 it is below)
+    snap_page(page, "4g-alarm-scrolled-open")
+    if not (t[3] < y0 and t[1] - 2 <= t[0] < t[2]):
+        fail("#1157 status lines not in view after tap while scrolled down: %r y0=%r" % (t, y0))
+    page.evaluate("scrollTo(0,document.documentElement.scrollHeight)")
+    page.wait_for_timeout(200)
+    y1 = page.evaluate("scrollY")
+    page.click("#usage")
+    page.wait_for_timeout(300)
+    if page.evaluate("scrollY") < y1 - 1000:
+        fail("#1157 closing the status row jumped the page")
+    page.click("#usage")  # leave open, as the next check expects
+    if page.evaluate("document.querySelector('#usage').getAttribute('aria-expanded')") != "true":
+        fail("#1157 reopen failed")
+    page.evaluate("document.getElementById('pad1157').remove()")
     # finding 4 (left open by the tap above): a jump to the banner leaves it below the sticky bars
     page.evaluate("document.querySelector('#cstat').scrollIntoView()")
     page.wait_for_timeout(400)

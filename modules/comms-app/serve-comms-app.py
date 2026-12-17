@@ -4710,7 +4710,7 @@ function urow(){var U=$("usage"),n=ALR&&ALR.state!="ok"&&ALR.state!="off"?(ALR.l
  if(!UT&&!ALR&&!STP)return;U.appendChild(el("span","ut",UT));
  if(STP)U.appendChild(el("span","uc bad","Stopped"));if(n)U.appendChild(el("span","uc bad","Alarm "+n));else if(ALR)U.appendChild(el("span","uc","Alarm OK"));
  U.appendChild(el("span","ua",SOP?"\u25b4":"\u25be"))}
-$("usage").onclick=function(){SOP=!SOP;localStorage.setItem("sopen",SOP?"1":"0");urow()};
+$("usage").onclick=function(){SOP=!SOP;localStorage.setItem("sopen",SOP?"1":"0");urow();if(SOP){var d=$("sdet"),r=d.getBoundingClientRect(),m=parseFloat(getComputedStyle(d).scrollMarginTop)||0;if(d.offsetParent&&(r.top<m-1||r.top>innerHeight-44))d.scrollIntoView({block:"start"})}}; /* #1157: opened while scrolled down: bring the lines into view; closing never scrolls */
 function usage(){cstat();p0get();schedget();fetch("api/usage").then(function(r){return r.json()}).then(function(d){return d.text||""}).catch(function(){return ""}).then(function(t){UT=t;urow()});fetch("api/statrows").then(function(r){return r.json()}).then(function(d){var b=$("vstat");b.textContent="";(d.rows||[]).forEach(function(x){var e=document.createElement("div");e.textContent=x.k+": "+x.v;b.appendChild(e)})}).catch(function(){})}
 // #68: one button per Actions run waiting for approval; opens
 // GitHub's run page, where "Review deployments" approves it.
