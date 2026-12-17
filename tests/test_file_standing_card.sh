@@ -54,6 +54,16 @@ chk "F8 board failure: rc 1, nothing recorded (retried next run)" '[ $RC = 1 ] &
 rm "$T/board-fails"
 STANDING_LIST=$T/none r
 chk "F9 list missing: rc 1" '[ $RC = 1 ]'
+# #994: dedup on the last-filed card
+rm -f "$T/st.json"; : >"$T/log"
+STANDING_NOW=2000000 r --apply
+chk "F10 filing records the card number" 'grep -q "\"aa@card\": 900" "$T/st.json"'
+STANDING_NOW=$((2000000 + 8*86400)) STANDING_OPEN=900,5 r --apply
+chk "F11 A due by cadence but card 900 still open: skipped, B filed instead" '[[ $OUT == "filed bb"* ]]'
+STANDING_NOW=$((2000000 + 8*86400 + 10)) STANDING_OPEN=900 r --apply
+chk "F12 only open-card jobs due: says so, files nothing" '[[ $OUT == "open card of the same job" ]]'
+STANDING_NOW=$((2000000 + 8*86400 + 10)) STANDING_OPEN=5 r --apply
+chk "F13 card 900 closed: A filed again" '[[ $OUT == "filed aa"* ]]'
 # #995: backlog (phase 2 of #976). Standing list empty -> backlog used.
 cat >"$T/backlog.md" <<'XEOF'
 # backlog

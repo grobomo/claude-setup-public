@@ -145,6 +145,9 @@ card() { # N STATUS PRIO LABELS(comma) [STATE]
     "$1" "$2" "$3" "${5:-OPEN}" "$4"; }
 cards() { local IFS=,; echo "[$*]" >"$T/cards.json"; }
 W='"worker-ok"'
+tcard() { # N STATUS PRIO LABELS STATE TITLE
+  printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s],"title":"%s"}' \
+    "$1" "$2" "$3" "$5" "$4" "$6"; }
 MGR='"manager"'  # #830: held for the manager
 r() { OUT=$(python3 -I "$S" "$@" 2>&1); RC=$?; LOG=$(cat "$T/log"); }
 rows() { python3 -I -c 'import sqlite3,sys
@@ -985,7 +988,7 @@ chk "S5 worker busy again: cleared, clock gone" '[ -z "$(sv)" ] && [ "$(cat "$SS
 # #953 a starved worker + nothing queued: file standing work once
 cat >"$T/bin/standing" <<'XEOF'
 #!/bin/bash
-echo "standing $*" >>"$RT/log"; echo "filed x"
+echo "standing $* open=$STANDING_OPEN" >>"$RT/log"; echo "filed x: Queued: #900 Job"
 XEOF
 chmod +x "$T/bin/standing"; export ROUTE_STANDING_CMD=$T/bin/standing
 sage 360; reset; cards "$(card 5 Now 3 "$W")"; r
@@ -994,8 +997,27 @@ sage 240; reset; cards "$(card 5 Now 3 "$W")"; r
 chk "ST2 not starved yet: not called" '[[ $LOG != *standing* ]]'
 sage 360; reset; cards "$(card 5 Now 3 "$W")"; r --dry-run
 chk "ST3 dry run: not called" '[[ $LOG != *standing* ]]'
+# #994: the gate is the starved verdict only; blocked cards and parents no longer hide it
+WL=$T/state/claude-work.log
 sage 360; reset; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$W,\"blocked\"")"; r
-chk "ST4 a worker-ok card is Queued (blocked): not called" '[[ $LOG != *standing* ]]'
+chk "ST4 a blocked worker-ok card is Queued: still called, journal says filed #900" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ] && grep -q "standing: filed #900" "$WL"'
+# the 2026-12-17 board: 828 and 843 blocked, 867 a parent with an open sub-card, starved worker
+sage 360; reset; cards "$(card 828 Queued 3 "$W,\"blocked\"")" "$(card 843 Queued 3 "$W,\"blocked\"")" "$(tcard 867 Queued 3 "$W" OPEN "Parent")" "$(tcard 870 Queued 3 "$W,\"blocked\"" OPEN "Phase (part of #867)")"; r
+chk "ST5 the 2026-12-17 board: a standing card is filed, one journal line" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ] && [ "$(grep -c "standing: filed #900" "$WL")" = 1 ]'
+sage 360; reset; cards "$(card 5 Now 3 "$W")" "$(card 6 Queued 3 "$MGR")"; r
+chk "ST6 a card held for the manager (E/F), starved worker: filed" '[ "$(grep -c "^standing --apply" <<<"$LOG")" = 1 ]'
+sage 360; reset; cards "$(card 5 Now 3 "$W")"; printf '{"card":5,"old":1,"who":"u","when":%s}' "$(date +%s)" >"$STATE_DIR/P0"; r
+chk "ST7 P0 on: standing tool not called" '[[ $LOG != *"standing --apply"* ]]'
+rm -f "$STATE_DIR/P0"
+sage 360; reset; cards "$(card 5 Now 3 "$W")" "$(card 77 Queued 3 "$W,\"blocked\"")" "$(card 78 Done 3 "$W" CLOSED)"; r
+chk "ST8 router hands the tool the open card numbers (dedup input), not closed ones" '[[ $LOG == *"standing --apply open=5,77"* ]]'
+cat >"$T/bin/standing-skip" <<'XEOF'
+#!/bin/bash
+echo "open card of the same job"
+XEOF
+chmod +x "$T/bin/standing-skip"
+sage 360; reset; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "ST9 tool skips: journal says skip with the reason" 'grep -q "standing: skip (open card of the same job)" "$WL"'
 # Z: #365 a raising step must not stop the later ones. The driver
 # imports the script, makes one step raise and logs which ran.
 cat >"$T/drive.py" <<'EOF2'
@@ -1489,9 +1511,6 @@ chk "R13 not repeated" '[ "$(wc -l <"$SL")" = 1 ]'
 pclean; rm -f "$P0F"
 
 # #655: a parent card with open "(part of #N)" sub-cards is not routed
-tcard() { # N STATUS PRIO LABELS STATE TITLE
-  printf '{"number":%s,"status":"%s","prio":%s,"pin":false,"state":"%s","labels":[%s],"title":"%s"}' \
-    "$1" "$2" "$3" "$5" "$4" "$6"; }
 reset; cards "$(tcard 636 Queued 0 "$W" OPEN "Research parent")" "$(tcard 638 Queued 2 "$W" OPEN "Phase C (part of #636)")"; r
 chk "SP1 parent with an open sub-card is skipped and logged (#655)" '[[ $OUT == *"#636 skipped: parent of open sub-cards (#638)"* ]] && [[ $LOG != *"start claude2 636"* ]]'
 chk "SP2 the sub-card itself still routes" '[[ $LOG == *"start claude2 638"* ]]'
