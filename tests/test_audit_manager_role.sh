@@ -84,6 +84,21 @@ export ISSUES="cat $T/issues.json"
 echo '[]' > "$T/issues.json"
 
 # mutations: each rule off must fail a test
+# #1134: weekly duty section from the ledger (tools/duty-ledger), report only
+NOWE=$(date +%s)
+printf '{"t": %s, "duty": 1}\n{"t": %s, "duty": 1}\n{"t": %s, "duty": 3}\n{"t": %s, "duty": 1}\n' \
+  $((NOWE-3600)) $((NOWE-7200)) $((NOWE-3600)) $((NOWE-9*86400)) > "$T/duties.jsonl"
+export MANAGER_DUTIES_LOG=$T/duties.jsonl
+run "[$(card 4 Now '[]' null $OLD)]"
+check "#1134 weekly section follows the ok line" '[ $rc = 0 ] && [ "$(echo "$out" | sed -n 1p)" = "ok: 1 cards checked" ] && echo "$out" | sed -n 2p | grep -q "3 manager calls (last week 1, +2)"'
+check "#1134 weekly section: duty 1 first with its change" 'echo "$out" | sed -n 3p | grep -q "duty 1 (.*): 2 (last week 1, +1)"'
+run "[$(card 10 Queued '[]' '"claude"' $OLD)]"
+check "#1134 a FAIL keeps exit 1 with the section after it" '[ $rc = 1 ] && echo "$out" | grep -q "^FAIL #10" && echo "$out" | grep -q "^duties this week"'
+export MANAGER_DUTIES_LOG=$T/none.jsonl
+run "[$(card 4 Now '[]' null $OLD)]"
+check "#1134 no ledger rows: no section" '[ "$out" = "ok: 1 cards checked" ]'
+unset MANAGER_DUTIES_LOG
+
 if [ -z "${MUTANT:-}" ]; then
   mut() { # NAME SED-EXPR
     sed "$2" "$A" > "$T/mut.py"

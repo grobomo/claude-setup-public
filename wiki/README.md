@@ -45,6 +45,7 @@ How the setup works today, in five points:
 - [UX principles for apps (read before building any UI)](ux-principles.md)
 - [UX walk of the todo app at phone width, 2026-12-17 (#950)](ux-walks/2026-12-17-todo-app.md)
 - [Read a card with its reactions (#648)](howto/read-card.md)
+- [The manager duty ledger: count hand duties, weekly view (#1134)](howto/manager-duty-ledger.md)
 - [Evidence watch: verify a card when its condition happens (#825)](howto/watch-verify.md)
 - [GitHub rate limits: backoff, shared cards copy, health check (#669)](howto/gh-rate-limit.md)
 - [Read the router RAM admission log, shadow mode (#660)](howto/router-admission-shadow.md)
