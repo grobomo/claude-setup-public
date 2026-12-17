@@ -168,5 +168,25 @@ sw.main(["--dry-run"], app, 20000 + 900, mv)
 check("30 --dry-run: no board call (test 5)", moved == [])
 st, _ = sw.auto_queue([21], {"noask": {"21": 0, "99": 0}}, 100)
 check("31 a card that leaves is forgotten", _["noask"] == {"21": 0} and st == [])
+# 2 pages of open issues (#1111 review): the Waiting card is on page 2.
+P1 = [iss(n, f"p{n}") for n in range(1100, 1000, -1)]  # a full page
+P2 = [iss(510, "old waiting")]
+pages = []
+
+
+def paged_gh(path, *a, **k):
+    pages.append(path)
+    return P2 if "page=2" in path else (P1 if "page=1" in path else [])
+
+
+app.gh = paged_gh
+FULL[510] = ["[claude] note, no marker"]
+app.board = lambda full=False, raw=False: {510: "Waiting on user"}
+os.path.exists(S) and os.remove(S)
+moved.clear()
+sw.main([], app, 30000, mv)
+sw.main([], app, 30000 + 900, mv)
+check("32 Waiting card on page 2 is read and moved", moved == [510])
+check("33 stops after the short page", not any("page=3" in p for p in pages))
 print("failed", fails)
 sys.exit(1 if fails else 0)

@@ -71,11 +71,25 @@ def ask_text(app, bodies):
     return (line[:ASK_MAX] + f" [{opts[:40]}]").strip()
 
 
+def open_issues(app):
+    """Every open issue (and PR), 100 a page, at most 20 pages. Page 1
+    alone missed old cards (#1111 review: 500+ open, page 1 ended at
+    #1013). Same loop as the app's issue_comments."""
+    out, page = [], 1
+    while True:
+        got = app.gh(f"repos/{app.REPO}/issues?state=open"
+                     f"&per_page=100&page={page}") or []
+        out += got
+        if len(got) < 100 or page >= 20:
+            return out
+        page += 1
+
+
 def needs_you(app):
     """[{n, title, grp, ask}] of open cards in Needs approval or Needs
     decision, by the app's own rule (as issue_list builds "grp")."""
     recent = app.newest_comments()
-    issues = app.gh(f"repos/{app.REPO}/issues?state=open&per_page=100")
+    issues = open_issues(app)
     asks = app.open_asks(recent, issues)
     st = app.board(full=True)
     out = []
@@ -206,7 +220,7 @@ def main(argv, app=None, now=None, move=board_answered):
     except (OSError, ValueError):
         state = {}
     try:
-        issues = app.gh(f"repos/{app.REPO}/issues?state=open&per_page=100")
+        issues = open_issues(app)
         stale = waiting_no_ask(app, issues, app.board(full=True))
         moves, state = auto_queue(stale, state, now)
         for n in stale:
