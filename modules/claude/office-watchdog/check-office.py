@@ -333,10 +333,12 @@ def relay_checks(now):
     try:
         c = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
         try:
-            # same rule as tools/secretary blocked() -> "failing yes"
-            fail = c.execute("SELECT count(*) FROM outbox WHERE sent_at IS NULL AND tries > 0"
+            # same rule as tools/secretary blocked() -> "failing yes";
+            # a dead row (404 three times, #910) is skipped there too
+            live = "sent_at IS NULL AND COALESCE(last_error, '') NOT LIKE 'dead: %'"
+            fail = c.execute("SELECT count(*) FROM outbox WHERE " + live + " AND tries > 0"
                              " AND created < ?", (iso(now - mins_env("RELAY_BLOCK_MIN", 10)),)).fetchone()[0]
-            old = c.execute("SELECT count(*) FROM outbox WHERE sent_at IS NULL"
+            old = c.execute("SELECT count(*) FROM outbox WHERE " + live +
                             " AND created <= ?", (iso(now - mins_env("RELAY_UNSENT_MIN", 15)),)).fetchone()[0]
         finally:
             c.close()

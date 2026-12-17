@@ -16,6 +16,8 @@ if "-X" in a:
     body = [x for x in a if x.startswith("body=")][0][5:]
     st["posted"].append([path, body]); json.dump(st, open(p, "w")); print("{}"); sys.exit(0)
 if path.startswith("user/repos"): print(json.dumps(st["user_repos"])); sys.exit(0)
+if "--jq" in a:  # say's exists check (#910): every issue exists here
+    print(path.rsplit("/", 1)[1]); sys.exit(0)
 r = "/".join(path.split("/")[1:3]); d = st["repos"].get(r)
 if d is None: print("404", file=sys.stderr); sys.exit(1)
 import re

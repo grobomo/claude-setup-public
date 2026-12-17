@@ -11,6 +11,12 @@ cat > "$T/gh" <<'G'
 #!/usr/bin/env python3
 import os, sys
 a = sys.argv[1:]
+path = ([x for x in a if x.startswith("repos/")] or [""])[0]
+# #910: issues listed in GONE answer 404 (GET and POST); NET fails GETs
+if any(path.startswith(g + "/") or path == g for g in os.environ.get("GONE", "").split()):
+    sys.stderr.write("gh: Not Found (HTTP 404)\n"); sys.exit(1)
+if os.environ.get("NET") and "POST" not in a:
+    sys.stderr.write("read tcp: connection reset by peer\n"); sys.exit(1)
 if "POST" in a:
     path = [x for x in a if x.startswith("repos/")][0]
     body = [x for x in a if x.startswith("body=")][0][5:]
@@ -375,5 +381,31 @@ out=$($S open-ask o/r#9 2>&1); rc=$?
 check "O2 no ask on the issue: prints nothing, exit 0" '[ $rc -eq 0 ] && [ -z "$out" ]'
 out=$($S open-ask nonsense 2>&1); rc=$?
 check "O3 bad target refused" '[ $rc -eq 2 ]'
+# #910: say refuses an issue that does not exist; relay stops retrying 404
+export GONE="repos/o/r/issues/831 repos/x/y/issues/831"
+out=$($S say 'x/y#831' "note" 2>&1); rc=$?
+check "N1 404: refused, nothing queued (#910)" '[ $rc -eq 2 ] && [ "$(rows 831 x/y)" = 0 ] && [[ "$out" == *"x/y#831 does not exist"* ]]'
+check "N2 404 names the board repo (REPO), not hard-coded" '[[ "$out" == *"Board cards live in o/r: did you mean o/r#831?"* ]]'
+out=$($S say '#831' "note" 2>&1); rc=$?
+check "N3 404 on the board repo itself: no self-hint" '[ $rc -eq 2 ] && [ "$(rows 831 o/r)" = 0 ] && [[ "$out" != *"Board cards"* ]]'
+out=$($S say 'x/y#832' "note" 2>&1); rc=$?
+check "N4 200: queued, no warning" '[ $rc -eq 0 ] && [ "$(rows 832 x/y)" = 1 ] && [[ "$out" != *warning* ]]'
+out=$(NET=1 $S say 'x/y#833' "note" 2>&1); rc=$?
+check "N5 network error: queued with a warning" '[ $rc -eq 0 ] && [ "$(rows 833 x/y)" = 1 ] && [[ "$out" == *"warning: could not check that x/y#833"* ]]'
+# a row that got queued before the issue vanished (old say, or deleted)
+$S relay >/dev/null 2>&1; : > "$POSTS"
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO outbox(issue, body, created, repo) VALUES(831, ?, ?, ?)", ("lost", "2000-01-01T00:00:00Z", "o/r")); c.commit()' "$SECRETARY_DB"
+$S say 'x/y#834' "fine" >/dev/null 2>&1
+out=$($S relay 2>&1); rc=$?
+check "N6 404 try 1: failed, retried later" '[ $rc -eq 1 ] && [[ "$out" == *"failed 1"* ]] && [[ "$out" != *dead* ]]'
+check "N7 the other rows are sent" 'grep -q "issues/834/comments" "$POSTS"'
+$S relay >/dev/null 2>&1; out=$($S relay 2>&1); rc=$?
+check "N8 404 try 3: one dead line, exit 0 (#910)" '[ $rc -eq 0 ] && [ "$(grep -c "relay: dead: outbox row [0-9]* o/r#831: HTTP 404 after 3 tries" <<<"$out")" = 1 ]'
+out=$($S relay 2>&1); rc=$?
+check "N9 dead row: not retried, no line again" '[ $rc -eq 0 ] && [ "$out" = "relay: sent 0, failed 0" ]'
+out=$($S status 2>&1)
+check "N10 status: dead row is not outbox/failing" '[[ "$out" == *"outbox 0, failing no"* ]]'
+unset GONE
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
