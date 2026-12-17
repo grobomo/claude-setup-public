@@ -277,6 +277,16 @@ class Sweep:
         if vrc:
             log(f"{who}: merged, but board verify #{card} failed (rc {vrc})")
 
+    def steps_pending(self, who, n):
+        """#1099: the PR added wiki/queue/M.steps: card M goes to Pending
+        approval (after verify, so the move is the last word)."""
+        cmd = env("STEPS_PENDING_CMD", os.path.join(HERE, "steps-to-pending"))
+        rc, out = call(cmd, "--pr", n, "-R", self.repo)
+        for line in out.splitlines():
+            log(f"{who}: {line}")
+        if rc:
+            log(f"{who}: steps-to-pending failed (rc {rc})")
+
     def manager_step(self, who, n, title):
         """#911: a merged PR whose body has a 'Needs the manager'
         section gets one manager card, so the step has an owner."""
@@ -632,6 +642,7 @@ class Sweep:
                 log(f"{who}: merged; no card verified (part of #{part}: the card stays open)")
             else:
                 self.verify(who, n, card)
+            self.steps_pending(who, n)  # #1099: after verify, so it wins
             self.seen.pop(n, None)
         elif rc == 1:
             why = reason(out)
@@ -685,6 +696,7 @@ class Sweep:
                        else " (no leading #N in the title)"))
             else:
                 self.verify(who, n, lead.group(1))
+            self.steps_pending(who, n)
         else:
             log(f"{who}: manager OK but not merged ({reason(out)}), rc {rc}; no comment")
             self.alert_protected(who, n, head, reason(out))

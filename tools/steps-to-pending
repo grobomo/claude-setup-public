@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""steps-to-pending: a card with wiki/queue/N.steps on main belongs in
+"Pending approval" (#1099). approval-queue only reads that column, so
+steps merged under another column (PR 840 -> Verify, #749 outside) were
+never shown to the user.
+
+  steps-to-pending --pr N [-R OWNER/REPO] [--dry-run]
+      after PR N merged: for each wiki/queue/M.steps the PR added or
+      changed, move card M to Pending approval.
+  steps-to-pending --scan [--fix] [--ref REF]
+      every wiki/queue/M.steps on REF (default origin/main): warn about
+      each one; with --fix also move the card (board lint runs this
+      without --fix).
+
+Only an OPEN card that is not already in Pending approval or Done is
+touched. A card the board does not list (closed, archived) is skipped.
+Output: one line "#M: ..." per card. Exit: 0 ok (also nothing to do),
+1 could not read the PR, files or board, 2 a move failed, 4 usage.
+Env: GH (gh), BOARD (tools/board), PR_REPO (default repo for --pr).
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(HERE)
+RX = re.compile(r"wiki/queue/(\d+)\.steps")
+SKIP = ("Pending approval", "Done")
+
+
+def env(k, d):
+    return os.environ.get(k) or d
+
+
+def call(cmd, *args, cwd=None):
+    try:
+        r = subprocess.run(shlex.split(cmd) + [str(a) for a in args],
+                           capture_output=True, text=True, timeout=300, cwd=cwd)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+    return r.returncode, r.stdout
+
+
+def pr_numbers(gh, repo, n):
+    """Card numbers of the steps files PR n touched; None: unreadable.
+    A removed steps file does not count (nothing to approve)."""
+    args = ["api", "--paginate", f"repos/{repo}/pulls/{n}/files"] if repo else \
+        ["pr", "view", str(n), "--json", "files"]
+    rc, out = call(gh, *args)
+    if rc:
+        return None
+    try:
+        data = json.loads(out)
+        if isinstance(data, dict):  # gh pr view
+            files = data.get("files") or []
+        else:  # gh api --paginate: a list, or a list of pages
+            files = [f for x in data for f in (x if isinstance(x, list) else [x])]
+        return sorted({m.group(1) for f in files
+                       if f.get("status", "") != "removed"
+                       for m in [RX.fullmatch(f.get("filename") or f.get("path") or "")] if m},
+                      key=int)
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def ref_numbers(ref):
+    rc, out = call("git", "ls-tree", "--name-only", ref, "wiki/queue/", cwd=ROOT)
+    if rc:
+        return None
+    return sorted({m.group(1) for x in out.split() for m in [RX.fullmatch(x)] if m}, key=int)
+
+
+def misplaced(board, numbers):
+    """[(N, status)] of open cards in numbers outside Pending approval/Done;
+    None when the board cannot be read."""
+    rc, out = call(board, "cards-json")
+    try:
+        cards = {str(c["number"]): c for c in json.loads(out)} if rc == 0 else None
+    except (ValueError, TypeError, KeyError):
+        cards = None
+    if cards is None:
+        return None
+    return [(n, cards[n].get("status")) for n in numbers
+            if n in cards and cards[n].get("state") == "OPEN"
+            and cards[n].get("status") not in SKIP]
+
+
+def main(argv):
+    gh, board = env("GH", "gh"), env("BOARD", os.path.join(HERE, "board"))
+    a = list(argv)
+    fix = "--fix" in a or "--pr" in a
+    dry = "--dry-run" in a
+    repo = env("PR_REPO", "")
+    ref = "origin/main"
+    pr = None
+    try:
+        if "-R" in a:
+            repo = a[a.index("-R") + 1]
+        if "--ref" in a:
+            ref = a[a.index("--ref") + 1]
+        if "--pr" in a:
+            pr = a[a.index("--pr") + 1]
+            if not pr.isdigit():
+                raise ValueError
+        elif "--scan" not in a:
+            raise ValueError
+    except (IndexError, ValueError):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 4
+    nums = pr_numbers(gh, repo, pr) if pr else ref_numbers(ref)
+    if nums is None:
+        print("cannot read the steps files", file=sys.stderr)
+        return 1
+    bad = misplaced(board, nums) if nums else []
+    if bad is None:
+        print("cannot read the board", file=sys.stderr)
+        return 1
+    rc = 0
+    for n, st in bad:
+        if not fix or dry:
+            print(f"#{n}: has wiki/queue/{n}.steps but is in [{st}], not Pending approval"
+                  + (" (would move)" if fix else ""))
+            continue
+        mrc, out = call(board, "move", n, "Pending approval")
+        if mrc:
+            print(f"#{n}: move to Pending approval failed (rc {mrc})", file=sys.stderr)
+            rc = 2
+        else:
+            print(f"#{n}: has steps, moved from [{st}] to Pending approval")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
