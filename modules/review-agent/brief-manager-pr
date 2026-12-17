@@ -1,0 +1,117 @@
+#!/usr/bin/python3 -I
+"""Review agent runner (#1183, plan wiki/plans/review-queue-agent.md).
+
+Reads STATE_DIR/review-agent/inbox.jsonl (written by
+tools/route-merge-green-prs for PRs that wait on the manager) and,
+for each (PR, head) not handled yet, logs one line. This card has no
+model call: card B adds the checkout, the agent and the brief.
+
+Gates, in order (each skip keeps the inbox for the next run):
+  1. STATE_DIR/STOP-ALL exists: skip.
+  2. Another run holds the lock (review-agent/run.lock): skip.
+  3. tools/usage-pace first word is not "ok": skip (fails open:
+     no output or an error counts as ok).
+  4. Daily cap: at most CAP (10) items a day (UTC); the rest wait.
+Handled items go to review-agent/done.jsonl {pr, head, day}.
+Env: STATE_DIR, PACE_CMD (empty = no pace check), BRIEF_CAP.
+Exit 0 always except 2 on bad usage.
+"""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+STATE = os.environ.get("STATE_DIR") or os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+    "claude-setup")
+D = os.path.join(STATE, "review-agent")
+PACE = os.environ.get("PACE_CMD", os.path.join(ROOT, "tools", "usage-pace"))
+
+
+def log(msg):
+    print(f"{time.strftime('%F %T')} review-agent: {msg}", flush=True)
+
+
+def lines(path):
+    out = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(e, dict) and e.get("pr") and e.get("head"):
+                    out.append(e)
+    except OSError:
+        pass
+    return out
+
+
+def pace_mode():
+    if not PACE:
+        return "ok"
+    try:
+        r = subprocess.run([PACE], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return "ok"
+    words = (r.stdout.strip().splitlines() or [""])[0].split()
+    return words[0] if words else "ok"
+
+
+def main(argv):
+    if argv:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if os.path.exists(os.path.join(STATE, "STOP-ALL")):
+        log("STOP-ALL set; skipping")
+        return 0
+    os.makedirs(D, mode=0o700, exist_ok=True)
+    lock = open(os.path.join(D, "run.lock"), "w")  # plain-write: lock file, holds no data
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        log("another run holds the lock; skipping")
+        return 0
+    mode = pace_mode()
+    if mode != "ok":
+        log(f"pace {mode}; skipping, inbox kept")
+        return 0
+    try:
+        cap = int(os.environ.get("BRIEF_CAP") or 10)
+    except ValueError:
+        cap = 10
+    day = time.strftime("%F", time.gmtime())
+    done_path = os.path.join(D, "done.jsonl")
+    done = lines(done_path)
+    handled = {(str(e["pr"]), e["head"]) for e in done}
+    used = sum(1 for e in done if e.get("day") == day)
+    todo, seen = [], set()
+    for e in lines(os.path.join(D, "inbox.jsonl")):
+        k = (str(e["pr"]), e["head"])
+        if k not in handled and k not in seen:
+            seen.add(k)
+            todo.append(e)
+    if not todo:
+        return 0
+    with open(done_path, "a", encoding="utf-8") as f:
+        for i, e in enumerate(todo):
+            left = len(todo) - i
+            if used >= cap:
+                log(f"daily cap {cap} reached; {left} item(s) wait,"
+                    " the plain alert stands")
+                break
+            log(f"PR {e['pr']} head {str(e['head'])[:7]}: would brief"
+                f" ({str(e.get('why', ''))[:120]}; CI {e.get('ci', '?')});"
+                " no agent yet (card B)")
+            f.write(json.dumps({"pr": e["pr"], "head": e["head"], "day": day}) + "\n")
+            used += 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

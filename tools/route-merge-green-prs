@@ -72,6 +72,13 @@ board add failing -> log line + secretary alert, merge still counts.
 #765: after every merge, tools/accept-merged-decisions N -R REPO flips
 the decision records the PR added with "manager accepts on merge" to
 accepted (one commit on main each); a failure is a log line only.
+#1183: where the gate says needs-main-review or protected path (exit 1)
+and where the auto-review is refused, one line {pr, head, why, ci, at}
+goes to STATE_DIR/review-agent/inbox.jsonl per (PR, head) for the
+review agent (modules/review-agent). When STATE_DIR/review-agent/
+briefing-on exists (the agent is live), the refused alert waits 30 min
+after that line; a marker review-agent/briefed/pr-N-HEAD12 (the brief
+went out) then replaces it, else it fires as before.
 One plain-language line per PR on stdout (the wake script appends
 it to claude-work.log). STOP-ALL set -> does nothing.
 Exit: 0 done (also when nothing merged), 1 could not list PRs,
@@ -102,6 +109,7 @@ BODY_CHECKS = {"mutation", "lesson", "source"}  # #840: grade checks a PR body e
 BLOCKERS_EVERY = 30 * 60  # #690: seconds between issue-list reads
 OK_PREFIX = "Manager: OK"
 BRANCH_RX = r"(claude[0-9]+)/([0-9]+)-[A-Za-z0-9._-]+"
+BRIEF_HOLD = 30 * 60  # #1183: seconds the refused alert waits for a brief
 
 
 def env(k, d):
@@ -158,6 +166,35 @@ def pending(pr):
         elif c.get("state") in ("PENDING", "EXPECTED"):
             return True
     return False
+
+
+def ci_state(pr):
+    """#1183: "red" if a finished check failed, else "green"."""
+    bad = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"}
+    for c in pr.get("statusCheckRollup") or []:
+        if (c.get("conclusion") or c.get("state") or "").upper() in bad:
+            return "red"
+    return "green"
+
+
+def agent_dir():
+    return os.path.join(state_dir(), "review-agent")
+
+
+def inbox_at(n, head):
+    """#1183: epoch of the inbox line for (PR n, head), or None."""
+    try:
+        with open(os.path.join(agent_dir(), "inbox.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(e, dict) and str(e.get("pr")) == n and e.get("head") == head:
+                    return float(e.get("at") or 0)
+    except OSError:
+        pass
+    return None
 
 
 def reason(out):
@@ -473,6 +510,37 @@ class Sweep:
         else:
             self.seen[key] = head
 
+    def to_inbox(self, who, pr, n, head, why):
+        """#1183: queue (PR, head) for the review agent, once per head.
+        Not inside alert_*: those wait for an OK that may never come."""
+        if self.dry or not head or inbox_at(n, head) is not None:
+            return
+        d = agent_dir()
+        try:
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            with open(os.path.join(d, "inbox.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps({"pr": int(n), "head": head, "why": why[:300],
+                                    "ci": ci_state(pr), "at": int(time.time())}) + "\n")
+            log(f"{who}: queued for the review agent")
+        except OSError as e:
+            log(f"{who}: could not queue for the review agent ({e})")
+
+    def brief_held(self, who, n, head):
+        """#1183: True while the refused alert waits for a brief (agent
+        live, inbox line younger than BRIEF_HOLD, no brief yet)."""
+        d = agent_dir()
+        if not os.path.exists(os.path.join(d, "briefing-on")):
+            return False
+        if os.path.exists(os.path.join(d, "briefed", f"pr-{n}-{head[:12]}")):
+            log(f"{who}: review agent sent a brief; no refused alert")
+            self.seen[f"refused:{n}"] = head
+            return True
+        at = inbox_at(n, head)
+        if at is not None and time.time() - at < BRIEF_HOLD:
+            log(f"{who}: auto-review refused; alert held for the review agent brief")
+            return True
+        return False
+
     def alert_refused(self, who, n, head, why):
         """#633: the auto-review refused this head: one alert per head
         asks the manager to review it and run tools/approve-pr N (the
@@ -481,6 +549,8 @@ class Sweep:
         if self.seen.get(key) == head or self.seen.get(f"ok:{n}") == head:
             return
         if os.path.exists(os.path.join(review_dir(), f"pr-{n}-{head[:12]}.ok")):
+            return
+        if self.brief_held(who, n, head):
             return
         log(f"{who}: auto-review refused; alerting once")
         if self.dry:
@@ -647,6 +717,7 @@ class Sweep:
         elif rc == 1:
             why = reason(out)
             if "needs-main-review" in why or why.startswith("protected path"):
+                self.to_inbox(who, pr, n, head, why)
                 self.alert_ok_comment(who, n, head)
             self.alert_protected(who, n, head, why)
             if self.seen.get(n) == head:
@@ -666,6 +737,7 @@ class Sweep:
                 self.seen[n] = head
         else:
             if "auto-review refused" in out:
+                self.to_inbox(who, pr, n, head, "auto-review refused: " + reason(out))
                 self.alert_ok_comment(who, n, head)
                 self.alert_refused(who, n, head, reason(out))
             log(f"{who}: cannot decide yet ({reason(out)}), rc {rc}; next tick")

@@ -19,7 +19,7 @@ H=0123456789abcdef0123456789abcdef01234567
 H2=fedcba9876543210fedcba9876543210fedcba98
 mkdir -p "$T/bin" "$T/tools" "$T/.github" "$T/rv" "$T/st"
 cp "$D/tools/route-merge-green-prs" "$D/tools/self-merge-pr" \
-  "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$T/tools/"
+  "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$D/tools/atomic_write.py" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 # review-worker-pr must never run: the sweep reads saved reviews
 printf '#!/bin/sh\necho ran >>"%s/review.ran"\nexit 2\n' "$T" >"$T/tools/review-worker-pr"
@@ -68,7 +68,7 @@ pr() {
 }
 review() { printf '[auto-review] %s (PR 12, head %s)\n' "$1" "${HD:0:7}" >"$T/rv/pr-12-${HD:0:12}-e3b0c442.md"; }
 reset() {
-  rm -f "$T"/*.log "$T/review.ran" "$T/body.json" "$T/comments.json" "$T/steps.txt" "$T/rv/"* "$T/st/"*
+  rm -f "$T"/*.log "$T/review.ran" "$T/body.json" "$T/comments.json" "$T/steps.txt" "$T/rv/"*; rm -rf "$T/st/"*
   HD=$H; pr
   echo '[{"name":"tests","bucket":"pass"}]' >"$T/checks.json"
   echo '[[{"filename":"tools/new-tool"}]]' >"$T/files.json"
@@ -413,6 +413,38 @@ t "#949 board add fails: logged, alert, merge still counted" '[ $rc = 0 ] && gre
 export REVIEW_GATE=block
 reset; fixes "$FX"; echo '[]' >"$T/issues.json"; go
 t "#949 REVIEW_GATE=block refuses changes: no merge, no card" '! merged && ! grep -q "Review follow-up" "$T/board.log" 2>/dev/null'
+
+# #1183: review-agent inbox at the merge gate, and the 30-min hold
+export REVIEW_GATE=block
+IB=$T/st/review-agent/inbox.jsonl
+ib() { [ "$( { wc -l <"$IB"; } 2>/dev/null || echo 0)" -eq "$1" ]; }
+reset; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "#1183 protected: one inbox line" 'ib 1 && grep -q "\"pr\": 12, \"head\": \"$H\", \"why\": \"protected path" "$IB" && grep -q "\"ci\": \"green\"" "$IB"'
+go; t "#1183 same head twice: still one line" 'ib 1'
+HD=$H2; pr; review no-blocking-findings; go
+t "#1183 new head: one more line" 'ib 2 && grep -q "$H2" "$IB"'
+reset; review needs-main-review; go
+t "#1183 needs-main-review: one inbox line" 'ib 1 && grep -q needs-main-review "$IB"'
+reset; okj thanks; rm -f "$T/rv/"*; echo x >"$T/rv/pr-12-${HD:0:12}-e3b0c442.refused"; go
+t "#1183 refused: inbox line, alert at once (agent off)" 'ib 1 && grep -q "auto-review refused" "$IB" && grep -q "^add-local alert PR 12: auto-review refused" "$T/say.log"'
+reset; rm -f "$T/rv/"*; echo x >"$T/rv/pr-12-${HD:0:12}-e3b0c442.refused"; go --dry-run
+t "#1183 dry run: no inbox line" 'ib 0'
+reset; pr ',"statusCheckRollup":[{"__typename":"CheckRun","status":"IN_PROGRESS"}]'; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "#1183 CI pending: no inbox line" 'ib 0'
+reset; sed -i 's/"mergeable":"MERGEABLE"/"mergeable":"CONFLICTING"/' "$T/list.json"; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "#1183 conflict: no inbox line" 'ib 0'
+mgr "#507 Fix thing"; echo '[[{"filename":"tools/route-prs"}]]' >"$T/files.json"; go
+t "#1183 manager PR: no inbox line" 'ib 0'
+# agent live (briefing-on): the refused alert waits 30 min for a brief
+refd() { reset; okj thanks; rm -f "$T/rv/"*; echo x >"$T/rv/pr-12-${HD:0:12}-e3b0c442.refused"; mkdir -p "$T/st/review-agent"; : >"$T/st/review-agent/briefing-on"; }
+refd; go
+t "#1183 agent on, fresh line: alert held" '! grep -q "auto-review refused" "$T/say.log" 2>/dev/null && grep -q "alert held for the review agent brief" <<<"$out"'
+sed -i 's/"at": [0-9]*/"at": 1000/' "$IB"; go
+t "#1183 no brief in 30 min: alert fires once" '[ "$(grep -c "auto-review refused" "$T/say.log")" = 1 ]'
+refd; go; mkdir -p "$T/st/review-agent/briefed"; : >"$T/st/review-agent/briefed/pr-12-${HD:0:12}"
+sed -i 's/"at": [0-9]*/"at": 1000/' "$IB"; go
+t "#1183 brief came: no alert, only the brief" '! grep -q "auto-review refused" "$T/say.log" 2>/dev/null && grep -q "review agent sent a brief" <<<"$out"'
+go; t "#1183 brief came, next tick: still no alert" '! grep -q "auto-review refused" "$T/say.log" 2>/dev/null'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

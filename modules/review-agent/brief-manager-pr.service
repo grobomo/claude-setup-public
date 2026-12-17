@@ -1,0 +1,12 @@
+# Review agent: brief PRs that wait on the manager (#1183).
+# Triggered by brief-manager-pr.timer. Plan:
+# wiki/plans/review-queue-agent.md. Card A: logs only, no model.
+[Unit]
+Description=Review agent: brief manager-queue PRs
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h/claude-setup
+# flock -n: a run still going makes the next one exit at once
+ExecStart=/usr/bin/flock -n %h/.cache/brief-manager-pr.lock /usr/bin/python3 -I %h/claude-setup/modules/review-agent/brief-manager-pr
