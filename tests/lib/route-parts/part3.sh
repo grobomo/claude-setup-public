@@ -339,7 +339,7 @@ two() { ROUTE_WORKERS="claude2 claude3" r; }
 # two workers busy on 5 and 6; no P0 file = today's behaviour
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"
 two; two
-cards "$(card 5 Now 3 "$W")" "$(card 6 Now 3 "$W")" "$(card 7 Queued 2 "$W")" "$(card 9 Queued 0 "$W,\"ci-red-main\"")"
+cards "$(card 5 Now 3 "$W")" "$(card 6 Now 3 "$W")" "$(card 7 Queued 2 "$W")" "$(card 9 Queued 0 "$W")"
 two
 chk "Z1 no P0 file: nobody stopped, nothing moved" '[[ $LOG != *"stop "* && $LOG != *"move "* ]]'
 # P0 = 9 (worker-ok, Queued): both drop their card, one gets 9
@@ -349,19 +349,19 @@ chk "Z3 stopped cards moved back to Queued" '[[ $LOG == *"act move 5 Queued"* &&
 chk "Z4 a freed worker gets the P0 card, not its old one" '[[ $LOG == *"start claude2 9"* && $LOG != *"start claude2 5"* && $LOG != *"start claude3 5"* ]]'
 chk "Z4b one P0 card for one worker; normal card 7 waits, other idle" '[ "$(grep -c "^start" "$T/log")" = 1 ] && [[ $LOG != *"start claude3 7"* && $OUT == *"claude3: idle, no P0 card"* ]]'
 # a worker on the P0 card or a p0-of-N card is never stopped
-reset; cards "$(card 9 Queued 0 "$W,\"ci-red-main\"")" "$(card 8 Queued 0 "$(lab 9)")"; two
-cards "$(card 9 Now 0 "$W,\"ci-red-main\"")" "$(card 8 Now 0 "$(lab 9)")"; : >"$T/log"; p0 9; two
+reset; cards "$(card 9 Queued 0 "$W")" "$(card 8 Queued 0 "$(lab 9)")"; two
+cards "$(card 9 Now 0 "$W")" "$(card 8 Now 0 "$(lab 9)")"; : >"$T/log"; p0 9; two
 chk "Z5 workers on the P0 card and on a p0-of-9 card keep going" '[[ $LOG != *"stop "* && $LOG != *"move "* ]]'
 # a label for another P0 (p0-of-4) does not count
 reset; cards "$(card 5 Queued 3 "$(lab 4)")"; r
-cards "$(card 5 Now 3 "$(lab 4)")" "$(card 9 Now 0 "$W,\"ci-red-main\"")"; : >"$T/log"; p0 9; r
+cards "$(card 5 Now 3 "$(lab 4)")" "$(card 9 Now 0 "$W")"; : >"$T/log"; p0 9; r
 chk "Z6 stale p0-of-4 label while P0 is 9: stopped" '[[ $LOG == *"stop claude2 5"* ]]'
 # #555: a release file is ignored (warning); the worker is stopped too
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"; two
-cards "$(card 5 Now 3 "$W")" "$(card 6 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 "$W,\"ci-red-main\"")"
+cards "$(card 5 Now 3 "$W")" "$(card 6 Now 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Queued 0 "$W")"
 mkdir -p "$STATE_DIR/P0-release"; : >"$STATE_DIR/P0-release/claude3"; : >"$T/log"; p0 9; two
 chk "Z7 release file ignored: both stopped, warning" '[[ $LOG == *"stop claude3 6"* && $LOG == *"stop claude2 5"* && $OUT == *"P0-release/ (claude3) ignored"* ]]'
-cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Now 0 "$W,\"ci-red-main\"")"
+cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")" "$(card 7 Queued 3 "$W")" "$(card 9 Now 0 "$W")"
 : >"$T/log"; two
 chk "Z8 release file ignored: no normal card, standby" '[[ $LOG != *"start claude3"* && $OUT == *"claude3: idle, no P0 card to start (P0 #9): p0-standby"* ]]'
 rm -rf "$STATE_DIR/P0-release"
@@ -372,29 +372,21 @@ cards "$(card 5 Now 3 "$W")"; r; : >"$T/log"; p0 9; r
 chk "Z9 a card in review is not stopped or moved" '[ "$(rows)" = "5:claude2:review" ] && [[ $LOG != *"move 5"* ]]'
 # limits high: the stop pass still runs, nothing starts
 reset; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W,\"ci-red-main\"")"
+cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"
 echo "$(date +%s),85,10,0" >"$T/limits.csv"; : >"$T/log"; p0 9; r
 chk "Z10 limits high: stop pass runs, no start" '[[ $LOG == *"stop claude2 5"* && $LOG != *"start"* && $OUT == *"limits high"* ]]'
 # dry-run changes nothing
 reset; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W,\"ci-red-main\"")"; : >"$T/log"; p0 9; r --dry-run
+cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W")"; : >"$T/log"; p0 9; r --dry-run
 chk "Z11 dry-run: says it, does nothing" '[[ $OUT == *"#5 claude2: p0 -> save"* && -z "$LOG" ]] && [ "$(rows)" = "5:claude2:running" ]'
 # save fails: the worker is stopped anyway
 reset; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W,\"ci-red-main\"")"; touch "$T/save-fails"; : >"$T/log"; p0 9; r
+cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W")"; touch "$T/save-fails"; : >"$T/log"; p0 9; r
 chk "Z12 save fails: stopped anyway, card back in Queued" '[[ $OUT == *"NOT SAVED"* || $OUT == *"not saved"* ]] && [[ $LOG == *"stop claude2 5"* && $LOG == *"move 5 Queued"* ]]'
-# #1123: only the fixed interrupt list stops workers
-for L in gsu-failure ci-red-main security-alert; do
-  reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"; two; two
-  cards "$(card 5 Now 3 "$W")" "$(card 6 Now 3 "$W")" "$(card 9 Queued 0 "$W,\"$L\"")"; : >"$T/log"; p0 9; two
-  chk "Z30 P0 with label $L: workers stopped" '[[ $LOG == *"stop claude2 5"* && $LOG == *"stop claude3 6"* ]]'
-done
+# #1143: every P0 stops workers, whatever its labels (no label gate)
 reset; cards "$(card 5 Queued 3 "$W")" "$(card 6 Queued 3 "$W")"; two; two
 cards "$(card 5 Now 3 "$W")" "$(card 6 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; : >"$T/log"; p0 9; two
-chk "Z31 P0 without a listed label: nobody stopped or moved" '[[ $LOG != *"stop "* && $LOG != *"move "* && $OUT == *"not on the interrupt list"* ]]'
-reset; cards "$(card 5 Queued 3 "$W")"; two; two
-cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")" "$(card 8 Queued 0 "$(lab 9),\"ci-red-main\"")"; : >"$T/log"; p0 9; two
-chk "Z32 label on a p0-of-N card only: no stop" '[[ $LOG != *"stop "* ]]'
+chk "Z30 P0 with no labels: workers saved, stopped, moved back" '[[ $LOG == *"save claude2 5"* && $LOG == *"stop claude2 5"* && $LOG == *"save claude3 6"* && $LOG == *"stop claude3 6"* && $LOG == *"move 5 Queued"* ]]'
 # a P0 file that is not JSON: ignored
 reset; cards "$(card 5 Queued 3 "$W")"; r
 cards "$(card 5 Now 3 "$W")"; : >"$T/log"; echo "garbage" >"$P0F"; r
@@ -407,7 +399,7 @@ chk "Z14 STOP-ALL set: no P0 pass, no start" '[[ $OUT == *"STOP-ALL set"* && -z 
 rm -f "$STATE_DIR/STOP-ALL"
 # stale check: flag once per P0
 SF=$STATE_DIR/flags.jsonl
-reset; rm -f "$STATE_DIR/P0-stale"; cards "$(card 9 Now 0 "$W,\"ci-red-main\"")"; p0 9 "$(( $(date +%s) - 600 ))"; r
+reset; rm -f "$STATE_DIR/P0-stale"; cards "$(card 9 Now 0 "$W")"; p0 9 "$(( $(date +%s) - 600 ))"; r
 chk "Z15 fresh P0: no flag" '[ ! -s "$SF" ]'
 p0 9 "$(( $(date +%s) - 8000 ))"; r
 chk "Z16 P0 without update for 2 h: one flag" '[ "$(grep -c p0-stale "$SF")" = 1 ]'

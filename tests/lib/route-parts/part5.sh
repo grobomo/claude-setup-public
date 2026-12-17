@@ -4,28 +4,28 @@
 # each part alone, so SC2154 (unassigned variable) is off.
 # shellcheck disable=SC2016,SC2034,SC2154
 # standby: heartbeat p0-standby, never starved
-reset; rm -f "$HB" "$STATE_DIR/starved-seen.json"; cards "$(card 9 Now 0 "$W,\"ci-red-main\"")"; p0 9; STARVE_MIN=0 r
+reset; rm -f "$HB" "$STATE_DIR/starved-seen.json"; cards "$(card 9 Now 0 "$W")"; p0 9; STARVE_MIN=0 r
 starvedv() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["starved"])' "$HB"; }
 chk "PG8 P0, no P0 card free: heartbeat p0-standby, not starved" '[ "$(hb)" = "p0-standby " ] && [ "$(starvedv)" = "[]" ]'
 rm -f "$P0F"; STARVE_MIN=0 r
 chk "PG8b same worker, no P0: no-cards and starved (control)" '[ "$(hb)" = "no-cards " ] && [[ $(starvedv) == *claude2* ]]'
 # fix runs: only on P0 cards while P0 is active
-review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W,\"ci-red-main\"")"; p0 9; r
+review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W")"; p0 9; r
 chk "PG9 P0 active: fix run on a non-P0 PR held" '[[ $OUT == *"held until P0 #9 ends"* && $LOG != *"--fix"* ]]'
-cards "$(card 5 Now 3 "$(lab 9)")" "$(card 9 Now 0 "$W,\"ci-red-main\"")"; : >"$T/log"; r
+cards "$(card 5 Now 3 "$(lab 9)")" "$(card 9 Now 0 "$W")"; : >"$T/log"; r
 chk "PG10 P0 active: fix run on a p0-of-9 PR starts" '[[ $LOG == *"start claude2 5 --fix u12"* ]]'
 # P0 pending (9 has no worker-ok): fix runs as usual
 review "ci: build"; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 '"P0"')"; p0 9; r
 chk "PG11 P0 pending: fix run not held" '[[ $LOG == *"start claude2 5 --fix u12"* ]]'
 rm -f "$STATE_DIR/P0-pending"
 # wake runs: held too
-review ""; echo 5 >"$T/held"; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W,\"ci-red-main\"")"; p0 9; r
+review ""; echo 5 >"$T/held"; cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 "$W")"; p0 9; r
 chk "PG12 P0 active: wake run on a non-P0 card held" '[[ $OUT == *"wake held until P0 #9 ends"* && $LOG != *"--wake"* ]]'
 rm -f "$T/held"
 # open-PR cap counts only P0 PRs
-review ""; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W,\"ci-red-main\"")"; p0 9; ROUTE_MAX_OPEN_PRS=1 r
+review ""; cards "$(card 5 Now 3 "$W")" "$(card 9 Queued 0 "$W")"; p0 9; ROUTE_MAX_OPEN_PRS=1 r
 chk "PG13 cap 1, one non-P0 PR in review: still gets the P0 card" '[[ $LOG == *"start claude2 9"* ]]'
-review ""; cards "$(card 5 Now 3 "$(lab 9)")" "$(card 9 Queued 0 "$W,\"ci-red-main\"")"; p0 9; ROUTE_MAX_OPEN_PRS=1 r
+review ""; cards "$(card 5 Now 3 "$(lab 9)")" "$(card 9 Queued 0 "$W")"; p0 9; ROUTE_MAX_OPEN_PRS=1 r
 chk "PG14 cap 1, its PR is a P0 PR: cap holds" '[[ $LOG != *"start claude2 9"* && $OUT == *"cap 1"* ]]'
 rm -f "$P0F" "$STATE_DIR/P0-pending"
 
@@ -60,14 +60,14 @@ two
 chk "R3 next tick: alert not repeated" '[ "$(wc -l <"$SL")" = 1 ]'
 # one sub-card still Queued: P0 mode, no alert
 pclean; reset; cards "$(card 5 Queued 3 "$W")"; r
-cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 '"P0","ci-red-main"')" "$(card 8 Verify 0 "$(lab 9)")" "$(card 10 Queued 0 "$(lab 9)")"
+cards "$(card 5 Now 3 "$W")" "$(card 9 Now 0 '"P0"')" "$(card 8 Verify 0 "$(lab 9)")" "$(card 10 Queued 0 "$(lab 9)")"
 : >"$T/log"; p0 9; two
 chk "R4 a sub-card Queued: P0 mode (stop), no alert" '[[ $LOG == *"stop claude2 5"* ]] && [ ! -e "$SL" ] && [ ! -e "$PA" ]'
 # a sub-card Now: still P0
 pclean; reset; cards "$(card 9 Now 0 '"P0"')" "$(card 8 Now 0 "$(lab 9)")" "$(card 7 Queued 3 "$W")"; p0 9; : >"$T/log"; two
 chk "R5 a sub-card Now: p0-standby for the idle one, no alert" '[[ $OUT == *"p0-standby"* ]] && [ ! -e "$SL" ]'
 # no sub-cards at all: not over
-pclean; reset; cards "$(card 9 Now 0 "$W,\"ci-red-main\"")" "$(card 7 Queued 3 "$W")"; p0 9; : >"$T/log"; two
+pclean; reset; cards "$(card 9 Now 0 "$W")" "$(card 7 Queued 3 "$W")"; p0 9; : >"$T/log"; two
 chk "R6 no sub-cards: not released" '[[ $LOG != *"start claude2 7"* ]] && [ ! -e "$SL" ]'
 # a P0 PR still in review: not over
 pclean; reset; cards "$(card 8 Queued 0 "$(lab 9)")" "$(card 9 Now 0 "$W,\"P0\"")"; p0 9; r
@@ -83,7 +83,7 @@ chk "R9 secretary fails: no marker" '[ ! -e "$PA" ] && [[ $OUT == *"alert not qu
 rm -f "$T/sec-fails"; two
 chk "R10 next tick: alert queued" '[ "$(wc -l <"$SL")" = 1 ]'
 # p0-standby for STARVE_MIN raises the alert (once)
-pclean; reset; cards "$(card 9 Now 0 "$W,\"ci-red-main\"")" "$(card 7 Queued 3 "$W")"; p0 9; STARVE_MIN=1 two
+pclean; reset; cards "$(card 9 Now 0 "$W")" "$(card 7 Queued 3 "$W")"; p0 9; STARVE_MIN=1 two
 chk "R11 standby, clock just started: no alert" '[ ! -e "$SL" ]'
 echo "{\"claude3\": $(( $(date +%s) - 120 ))}" >"$STATE_DIR/p0-standby-seen.json"; STARVE_MIN=1 two
 chk "R12 standby for STARVE_MIN: one alert" '[ "$(grep -c "workers idle in p0-standby" "$SL")" = 1 ]'
