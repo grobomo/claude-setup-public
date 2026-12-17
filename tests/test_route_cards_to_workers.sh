@@ -1561,6 +1561,10 @@ lg "Done. Fixed the Not logged in message"
 chk "LG5 the words mid-message: normal failure, no mark" '[ ! -e "$LM" ] && [[ $LOG == *"failure 1"* ]]'
 lg "Not logged in"; ex; cards "$(card 5 Queued 3 "$W")"; ROUTE_WORKERS=claude2 exr
 chk "LG6 exam auto on: the marked worker sits the exam despite its old pass" '[[ $LOG == *"exam claude2 231-aborted-run"* && $LOG != *"start claude2"* ]]'
+sleep 0.5; rm -rf "$STATE_DIR/exam-auto"
+lg "Not logged in"; ex; cards "$(card 5 Queued 3 "$W")"; mkdir -p "$STATE_DIR/STOP-ONE"; : >"$STATE_DIR/STOP-ONE/claude2"; : >"$T/log"; ROUTE_WORKERS=claude2 exr
+chk "LG7 STOP-ONE + login mark: stopped wins, no exam, no start" '[ -e "$LM" ] && [[ $LOG != *"exam claude2"* && $LOG != *"start claude2"* ]] && [ "$(hbst claude2)" = stopped ]'
+rm -rf "$STATE_DIR/STOP-ONE"
 sleep 0.5; rm -rf "$STATE_DIR/LOGIN-MISSING" "$STATE_DIR/exam-auto"; ROUTE_EXAM_AUTO=off; export ROUTE_WORKERS=claude2
 
 # #877: hold a Queued card whose plan files overlap a card in Now
