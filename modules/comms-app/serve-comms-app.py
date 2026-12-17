@@ -5423,7 +5423,7 @@ function add(who,t,at){var d=document.createElement("div");d.className="c "+who;
  var s=document.createElement("small");s.textContent=who=="claude"?"receptionist":who=="update"?"update "+(at||""):"you";d.appendChild(s);
  d.appendChild(links(t));
  if(who!="user"){var b=document.createElement("button");b.className="quote";b.textContent="reply";b.onclick=function(){quote(t)};d.appendChild(document.createElement("br"));d.appendChild(b)}// #144: below
-$("chatlog").appendChild(d);d.scrollIntoView()}
+$("chatlog").appendChild(d);d.scrollIntoView();return d}
 // #243: pictures: paste or Picture button; shrunk to under 950 KB; max 5
 var PICS=[],PMAX=5,DOCS=[];// #774: DOCS = PDF/text files {name,size,data}, sent inline
 function showpics(){var b=$("cpics");b.textContent="";b.hidden=!PICS.length&&!DOCS.length;DOCS.forEach(function(e){b.appendChild(window.fileKit.chip(e.name,e.size,"",function(){DOCS.splice(DOCS.indexOf(e),1);showpics()}))});PICS.forEach(function(d,i){var w=document.createElement("span"),im=new Image(),x=document.createElement("button");
@@ -5439,12 +5439,12 @@ $("cpicf").onchange=function(){for(var i=0;i<this.files.length;i++)setpic(this.f
 $("q").addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[],got=0;
  for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image/")==0&&it[i].getAsFile()){setpic(it[i].getAsFile());got=1}
  if(got)e.preventDefault();else if(!/text/.test([].map.call(it,function(x){return x.type}).join()))$("msg").textContent="no picture in that paste: use Picture"});// a paste is never silent (#203)
-function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P.length&&!D.length||$("qsend").disabled)return;add("user",(q||"(picture)")+(P.length?" ["+P.length+" picture"+(P.length>1?"s":"")+"]":"")+(D.length?" ["+D.length+" file"+(D.length>1?"s":"")+"]":""));$("q").value="";PICS=[];DOCS=[];showpics();
+function ask(){var q=$("q").value.trim(),P=PICS.slice(),D=DOCS.slice();if(!q&&!P.length&&!D.length||$("qsend").disabled)return;var ub=add("user",(q||"(picture)")+(P.length?" ["+P.length+" picture"+(P.length>1?"s":"")+"]":"")+(D.length?" ["+D.length+" file"+(D.length>1?"s":"")+"]":""));$("q").value="";PICS=[];DOCS=[];showpics();
  $("qsend").disabled=true;$("msg").textContent=P.length+D.length?"sending "+(P.length+D.length)+" attachment"+(P.length+D.length>1?"s":"")+"...":"thinking...";
  fetch("api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
  body:JSON.stringify({text:q,pngs:P,docs:D.length?D.map(function(e){return{name:e.name,data:e.data}}):undefined,sid:sid,token:T})}).then(function(r){return r.json().then(function(d){
  $("qsend").disabled=false;if(r.ok){if(d.fresh)shown=0;sid=d.sid;localStorage.setItem("sid",sid);$("msg").textContent=(d.fresh?"new conversation after "+d.fresh+" turns (keeps the chat short; I remember notes, not every word). ":"")+(d.routed?"passed to the secretary ("+d.routed+")":"");add("claude",d.answer);passed(d.routed,new Date().toTimeString().slice(0,5));if(d.routed)setTimeout(poll,3000)}
- else{$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){$("qsend").disabled=false;$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
+ else{ub.remove();$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent=r.status==413?"picture too big: remove one (x) and send again":r.status==400&&/^max /.test(d.error||"")?"max "+PMAX+": remove one (x) and send again":"failed: "+(d.error||r.status)+(P.length?" (text and pictures kept, send again)":" (question kept, send again)")}})}).catch(function(){ub.remove();$("qsend").disabled=false;$("q").value=q;PICS=P;DOCS=D;showpics();$("msg").textContent="not sent (app restarting?): question kept, send again"})}
 // #80 relay: the secretary's progress on this chat (server text, no AI)
 function poll(){if(!sid||document.hidden)return;fetch("api/chat/updates/"+sid).then(function(r){return r.json()}).then(function(d){
  d.events.slice(shown).forEach(function(e){add("update",e.text,e.at)});shown=Math.max(shown,d.events.length)}).catch(function(){})}
