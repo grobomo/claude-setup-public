@@ -40,7 +40,7 @@ def build():
         os.utime(CACHE, (1, 1))
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
-        rows = app.other_columns()
+        rows = app.other_columns(wait=True)
     return rows, err.getvalue()
 
 
