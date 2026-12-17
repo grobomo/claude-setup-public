@@ -76,6 +76,17 @@ check "apply twice: original still the stock one" 'same /var/lib/claude-disk/rsy
 rm -f /var/log/sudo.log*; truncate -s 201M /var/log/sudo.log
 out=$(logrotate -s "$T/state" /etc/logrotate.d/claude-setup-sudo 2>&1); rc=$?
 check "rotate: .gz appears, new sudo.log is 0600 and small" '[ $rc -eq 0 ] && ls /var/log/sudo.log*.gz > /dev/null && [ "$(stat -c "%a %s" /var/log/sudo.log)" = "600 0" ]'
+# --- #1088: two rotations on the same day (dateext) both succeed ---
+# (the main config of the real host has dateext, line 15; same here)
+printf 'dateext\ninclude /etc/logrotate.d/claude-setup-sudo\n' > "$T/main.conf"
+rm -f /var/log/sudo.log*; truncate -s 201M /var/log/sudo.log
+out=$(logrotate -s "$T/state2" "$T/main.conf" 2>&1); rc1=$?
+sleep 1; truncate -s 201M /var/log/sudo.log
+out=$(logrotate -s "$T/state2" "$T/main.conf" 2>&1); rc2=$?
+check "rotate: 2nd rotation same day ok, 2 .gz" '[ $rc1 -eq 0 ] && [ $rc2 -eq 0 ] && [ "$(ls /var/log/sudo.log-*.gz | wc -l)" = 2 ]'
+# old drop-in (no dateformat) is rewritten by apply
+grep -v dateformat /etc/logrotate.d/claude-setup-sudo > "$T/old"; cp "$T/old" /etc/logrotate.d/claude-setup-sudo
+out=$(sh "$S" apply 2>&1); check "apply: rewrites an old drop-in with dateformat" 'grep -qx "    dateformat -%Y%m%d-%s" /etc/logrotate.d/claude-setup-sudo && grep -qx "    dateformat -%Y%m%d-%s" /etc/logrotate.d/claude-setup-secure'
 # a small file is NOT rotated (size rule)
 echo x > /var/log/sudo.log; out=$(logrotate -s "$T/state" /etc/logrotate.d/claude-setup-sudo 2>&1)
 check "rotate: small file left alone" '[ "$(cat /var/log/sudo.log)" = x ]'

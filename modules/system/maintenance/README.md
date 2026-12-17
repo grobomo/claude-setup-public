@@ -96,7 +96,8 @@ queue (`wiki/queue/721.steps`, pinned sha256):
   (root:GROUP 640). Claude reads it without root.
 - `setup-log-rotation.sh` -> `claude-setup-log-rotation apply|check|rollback`.
   `apply` writes `/etc/logrotate.d/claude-setup-sudo` and
-  `claude-setup-secure` (size 200M, rotate 7, compress, create 0600),
+  `claude-setup-secure` (size 200M, rotate 7, compress, `dateformat -%Y%m%d-%s`, create
+  0600; the dateformat is why a 2nd rotation on one day works, #1088),
   removes the `/var/log/secure` line from `/etc/logrotate.d/rsyslog`
   (original saved in `/var/lib/claude-disk/rsyslog.orig`; a second
   stanza for one file makes logrotate fail), adds a

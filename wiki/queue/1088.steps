@@ -1,0 +1,4 @@
+# Disk: re-install the log rotation script with dateformat (#1088, part of #719)
+# Installs the fixed script (root:root 0755), then runs apply: it rewrites the two logrotate drop-ins with "dateformat -%Y%m%d-%s" so a 2nd rotation on one day no longer fails. One-time and expected: the next hourly logrotate run (within 1 h) rotates the 411 MB sudo.log. Undo: claude-setup-log-rotation rollback.
+gsu-file modules/system/maintenance/setup-log-rotation.sh /usr/local/sbin/claude-setup-log-rotation bae851006590225f80a3282314a3b30ea243534301280cc06ec67780a37bac71
+/usr/local/sbin/claude-setup-log-rotation apply
