@@ -1828,7 +1828,8 @@ def lint(b, days=None, now=None):
     for LINT_DAYS (3) days, pairs of open cards with near-equal titles, and
     cards whose issue state does not match the column (closed outside Done,
     open in Done: e.g. closed or reopened in the GitHub app), and open cards
-    in Verify with no QA watch row (#593: qa-close never closes them)."""
+    in Verify with no QA watch row (#593: qa-close never closes them), and
+    open cards with wiki/queue/N.steps on main outside Pending approval (#1099)."""
     import datetime
     import difflib
     days = days if days is not None else int(os.environ.get("LINT_DAYS", "3"))
@@ -1843,6 +1844,21 @@ def lint(b, days=None, now=None):
         done, st = i.get("status") == "Done", i.get("state")
         if st in ("OPEN", "CLOSED") and (st == "CLOSED") != done:
             out.append(f"#{i['content']['number']} {st.lower()} but in [{i.get('status')}]: {i['title']}")
+    # #1099: wiki/queue/N.steps on main but the card is not in Pending
+    # approval: approval-queue never shows those steps (tools/steps-to-pending)
+    try:
+        ls = subprocess.run(["git", "ls-tree", "--name-only", "origin/main", "wiki/queue/"],
+                            capture_output=True, text=True, timeout=30,
+                            cwd=os.path.dirname(os.path.dirname(os.path.realpath(__file__)))).stdout
+    except (OSError, subprocess.SubprocessError):
+        ls = ""
+    with_steps = set(re.findall(r"wiki/queue/(\d+)\.steps", ls))
+    for i in cards:
+        n = i["content"]["number"]
+        if str(n) in with_steps and i.get("state") == "OPEN" \
+                and i.get("status") != "Pending approval":
+            out.append(f"#{n} has wiki/queue/{n}.steps on main but is in [{i.get('status')}], "
+                       f"not Pending approval: board move {n} \"Pending approval\"")
     # #598: a fresh task line names a card that is not in Now (Verify and
     # Parked are kept out by sync-now, #380) and it has sat untouched for
     # 2 minutes: the status line says one card, Now shows another (#583).

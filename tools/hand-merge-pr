@@ -82,6 +82,19 @@ def card_of(title):
     return (m.group(1) if m else part), part
 
 
+def steps_pending(n):
+    """#1099: cards whose N.steps the PR added move to Pending approval."""
+    rc, out = run(env("STEPS_PENDING_CMD", os.path.join(HERE, "steps-to-pending")),
+                  "--pr", n)
+    for line in out.splitlines():
+        print(line)
+    if rc:
+        print(f"steps-to-pending failed (rc {rc}); run: tools/steps-to-pending"
+              f" --pr {n}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv):
     if len(argv) != 1 or not argv[0].isdigit():
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -128,7 +141,7 @@ def main(argv):
             f"hand: part of this card, which "
             f"stays open.")
         print(f"note added on #{part}")
-        return 0
+        return steps_pending(n)
     steps = sweep.test_section(pr.get("body"))
     if steps:
         fd, path = tempfile.mkstemp(prefix="hand-merge-steps-")
@@ -149,6 +162,8 @@ def main(argv):
               f"{vout.strip()[:200]}", file=sys.stderr)
         return 2
     print(f"card #{card} moved to Verify")
+    # #1099: steps files the PR added: those cards wait in Pending approval
+    return steps_pending(n)
     return 0
 
 

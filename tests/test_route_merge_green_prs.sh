@@ -113,6 +113,18 @@ t "#803 worker (part of #N): merged, no verify, note" 'merged && ! grep -q "^ver
 reset; sed -i 's|"number":12,|"number":12,"title":"#324 Whole card",|' "$T/list.json"; go
 t "#803 worker plain title: merged and verified" 'merged && grep -q "^verify 324 " "$T/board.log"'
 
+# #1099: after a merge the sweep runs steps-to-pending --pr N (after verify);
+# not when nothing merged
+printf '#!/bin/sh\necho "$*" >>"%s/sp.log"\n[ "$STEPS_RC" ] && exit "$STEPS_RC"\necho "#324: has steps, moved"\n' "$T" >"$T/bin/steps-to-pending"
+chmod +x "$T/bin/steps-to-pending"; export STEPS_PENDING_CMD=$T/bin/steps-to-pending
+reset; rm -f "$T/sp.log"; go
+t "#1099 merged: steps-to-pending --pr 12 -R o/p" 'merged && grep -qx -- "--pr 12 -R o/p" "$T/sp.log" && grep -q "PR 12 (#324, claude3): #324: has steps, moved" <<<"$out"'
+reset; rm -f "$T/sp.log"; go --dry-run
+t "#1099 dry run: no steps-to-pending" '[ ! -e "$T/sp.log" ]'
+reset; rm -f "$T/sp.log"; STEPS_RC=2 go
+t "#1099 helper fails: merge still counts, logged" 'merged && grep -q "steps-to-pending failed (rc 2)" <<<"$out"'
+unset STEPS_PENDING_CMD
+
 # #911: "Needs the manager" section -> one manager card after merge
 MB='{"body":"## Plan\nx\n\n## Needs the manager\n\nApply the patch below.\n\n### Patch\nYAML\n\n## How to test\n\nstep"}'
 reset; echo "$MB" >"$T/body.json"; echo '[]' >"$T/issues.json"; go

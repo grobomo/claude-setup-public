@@ -18,7 +18,8 @@ mkdir -p "$M" "$T/tools" "$T/.github" "$T/bin"
 cp "$D/modules/claude/continuous-work/guard-protected-merge.py" \
    "$D/modules/claude/continuous-work/block-sudo-probes.py" "$M/"
 cp "$D/tools/hand-merge-pr" "$D/tools/route-merge-green-prs" \
-   "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" "$T/tools/"
+   "$D/tools/check-protected-paths" "$D/tools/gh_limit.py" \
+   "$D/tools/steps-to-pending" "$T/tools/"
 cp "$D/.github/CODEOWNERS" "$T/.github/"
 cat >"$T/bin/gh" <<GH
 #!/bin/bash
@@ -38,6 +39,7 @@ if [ "\$1 \$2" = "pr view" ]; then
       [ "\$n" = 9 ] && t="Plan title: no card"
       s=OPEN; [ "\$n" = 7 ] && s=CLOSED
       python3 -I -c 'import json,sys;print(json.dumps(dict(zip(["title","body","headRefOid","state"],sys.argv[1:]))))' "\$t" "\$b" "\$H" "\$s" ;;
+    *"json files"*) [ "\$n" = 1 ] && echo '{"files":[{"path":"wiki/queue/10.steps"}]}' || echo '{"files":[]}' ;;
     *) echo "{\"number\":\$n,\"headRefOid\":\"\$H\",\"url\":\"https://github.com/o/r/pull/\$n\"}" ;;
   esac
   exit 0
@@ -57,7 +59,7 @@ case "\$4" in
   *) exit 1 ;;
 esac
 GH
-printf '#!/bin/sh\necho "$*" >>"%s/board.log"\ncat "$4" >>"%s/steps.log" 2>/dev/null\nexit 0\n' "$T" "$T" >"$T/bin/board"
+printf '#!/bin/sh\necho "$*" >>"%s/board.log"\ncat "$4" >>"%s/steps.log" 2>/dev/null\n[ "$1" = cards-json ] && echo "[{\\"number\\":10,\\"status\\":\\"Verify\\",\\"state\\":\\"OPEN\\"}]"\nexit 0\n' "$T" "$T" >"$T/bin/board"
 printf '#!/bin/sh\necho "$*" >>"%s/sec.log"\n' "$T" >"$T/bin/secretary"
 printf '#!/bin/sh\necho "accept $*" >>"%s/acc.log"\n' "$T" >"$T/bin/accept"
 chmod +x "$T/bin/"*
@@ -83,6 +85,7 @@ has "squash, delete branch, match head" gh.log "pr merge 1 --squash --delete-bra
 has "verify card 10 with steps" board.log "verify 10 --test"
 has "steps are the How to test text" steps.log "1. Look."
 has "#765 merged: decisions accepted" acc.log "^accept 1$"
+has "#1099 steps in PR: card 10 to Pending approval" board.log "move 10 Pending approval"
 t "no OK review" 1 2
 lacks "#765 not merged: no accept" acc.log "accept"
 lacks "no merge without OK" gh.log "pr merge"
@@ -92,6 +95,7 @@ has "part-of merged" gh.log "pr merge 3"
 lacks "part-of: no verify" board.log "verify"
 has "part-of: note on parent card 50 (full form, #766)" sec.log "say --no-ask o/board#50"
 t "clean PR, no steps" 0 4
+lacks "#1099 PR without steps file: no move" board.log "move"
 has "no steps -> --no-test" board.log "verify 10 --no-test"
 has "no steps -> alert" sec.log "add-local alert"
 t "merge fails" 2 5
