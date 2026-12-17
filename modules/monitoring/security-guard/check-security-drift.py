@@ -19,10 +19,14 @@ never reverts anything (plan: wiki/plans/security-guard.md).
 Env: GUARD_MANIFEST (default: manifest.json next to this script),
 GUARD_STATE (default ~/.local/state/claude-setup/security-guard),
 GUARD_ANCHOR (anchor sha256 when --anchor is not given),
+GUARD_REQUIRE_2FA=1 (#1053: the root-written anchor file is a must).
+The anchor file path and owner are fixed in code (ANCHOR_FILE, ANCHOR_UID):
+no env var can move them, as the user could set one with
+`systemctl --user set-environment`. Tests set the module constants.
 GUARD_CHATS (chat log, default <receptionist state>/receptionist-chats.jsonl),
 GUARD_SAY (command to post a summary; default tools/secretary say).
 """
-import hashlib, json, os, re, subprocess, sys, time
+import hashlib, json, os, re, stat, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "agent-firewall"))
 import agent_firewall  # noqa: E402  shared #80 screen (decision 0033)
@@ -252,9 +256,47 @@ def cmd_baseline(url):
     return 0
 
 
+ANCHOR_FILE = "/var/lib/claude-guard-anchor/anchor.json"
+ANCHOR_UID = 0  # root; written by claude-guard-approve-anchor after a TOTP approval
+
+
+def trusted_anchor(path=None, want_uid=None):
+    """(anchor, problem). Phase 4 (#1053): the 2FA-approved anchor,
+    written by claude-guard-approve-anchor as root. (None, None) when
+    no such file exists (phase 1 mode) unless GUARD_REQUIRE_2FA=1."""
+    p = ANCHOR_FILE if path is None else path
+    want_uid = ANCHOR_UID if want_uid is None else want_uid
+    try:
+        st = os.lstat(p)
+    except FileNotFoundError:
+        if os.environ.get("GUARD_REQUIRE_2FA") == "1":
+            return None, "2FA required but no approved anchor file"
+        return None, None
+    except OSError as x:
+        return None, "anchor file: %s" % type(x).__name__
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != want_uid or st.st_mode & 0o022:
+        return None, "anchor file not a plain file owned by root, or writable"
+    try:
+        with open(p) as f:
+            a = json.load(f)["anchor"]
+        if not re.fullmatch(r"[0-9a-f]{64}", a):
+            raise ValueError("bad anchor")
+        return a, None
+    except Exception as x:
+        return None, "anchor file unreadable: %s" % type(x).__name__
+
+
 def find_drift(anchor):
     """List of (kind, name, detail)."""
     out = []
+    tanchor, tprob = trusted_anchor()
+    if tprob:
+        out.append(("anchor-2fa", "*", tprob))
+    if tanchor:
+        if anchor and anchor != tanchor:
+            out.append(("anchor-unapproved", "*",
+                        "configured anchor %s has no 2FA approval" % anchor[:12]))
+        anchor = tanchor  # only the approved anchor counts
     p = os.path.join(state_dir(), "baseline.json")
     try:
         with open(p, "rb") as f:
