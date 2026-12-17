@@ -1,6 +1,6 @@
 # Plan: the manager's duties, shrunk, and running without the manager (#742)
 
-Status: reviewed by a fresh subagent 2026-12-17 (missing duties, 4 overstated claims, card A unsafe as written; all folded in). Card A's model-approval option waits on the user (security boundary). Builds on [workers-do-all-work.md](workers-do-all-work.md), [role-agents.md](role-agents.md), [auto-refill-queue.md](auto-refill-queue.md) and [route-cards-to-workers.md](route-cards-to-workers.md).
+Status: card F built (#1136: hourly digest edit on the claude-stuck issue; the second alert on the restart cap is the first line of that body, one @mention). Reviewed by a fresh subagent 2026-12-17 (missing duties, 4 overstated claims, card A unsafe as written; all folded in). Card A's model-approval option waits on the user (security boundary). Builds on [workers-do-all-work.md](workers-do-all-work.md), [role-agents.md](role-agents.md), [auto-refill-queue.md](auto-refill-queue.md) and [route-cards-to-workers.md](route-cards-to-workers.md).
 
 ## Goal
 
@@ -74,7 +74,7 @@ Restart stays as today: office-watchdog restarts the session; a fresh session re
 - D: QA note written from data by a script, posted by `board qa-note`.
   Status: done (#1140): tools/write-qa-notes (#1076) already posted the note; it now also reads the deploy time (first deploy-main.log line after the merged PR), journal errors of the card's units since then, reactions, and open `bug` issues naming the card. Errors or a bug: no note, an alert. The note stays at 9 lines. No separate `board qa-note-auto` verb: the tool is the one writer.
 - E: secretary routes comments on a worker's card to that worker (L4 copied only on decisions). Status: done (#1135): decision words (approve, decide, why, stop) and new issues stay with the manager; other comments go to the worker, one log line each.
-- F: manager-down digest on the `claude-stuck` issue (counts per duty, oldest first, hourly), and a second alert when the restart cap stops claude-work.
+- F (built, #1136): manager-down digest on the `claude-stuck` issue (counts per duty, oldest first, hourly edit), and the restart cap shown on its first line with one @mention. Duty 1 counts only the refused / OK-is-a-comment alerts the router queues (a needs-main-review PR with no OK comment queues none yet).
 - G: duty ledger: the tools L4 uses (approve-pr, hand-merge-pr, secretary done/say, board add/move, route-act) append the duty number to a log; audit-manager-role reports the weekly count per duty. Chat-only decisions leave no trace; the ADR count covers them. This is the tracking list.
 
 ## Order

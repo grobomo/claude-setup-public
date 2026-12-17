@@ -33,6 +33,12 @@ on GitHub.
   `claude-stuck` issue, closed when the session is back. GitHub's
   cron runs too rarely for this (twice a day in RCA #303). STOP-ALL
   and a fresh PAUSE are on purpose: no alarm.
+  While the issue is open the server EDITS its body hourly (no new
+  comment) with what waits on the manager: per duty number of
+  wiki/plans/manager-duties.md the count and the oldest age (refused
+  PRs, protected PRs, secretary queue, flagged cards, manager-labelled
+  Queued cards; #1136). If the watchdog hit its restart cap
+  (`ALERT-claude-work`) the first line says so.
 - Alerts @mention and assign the repo owner (GitHub Mobile can push
   on mentions/assignments).
 
