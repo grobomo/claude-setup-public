@@ -29,32 +29,32 @@ check() { # name, python expr over r (list of rows)
   else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi
 }
 H=$T/st/host-stats
-check "no host file: 2 rows, VPS2 'no data yet' (#921)" \
-  'len(r)==2 and r[0]["k"]=="this server" and r[1]=={"k":"VPS2","v":"no data yet"}'
+check "no host file: 2 rows, second server 'no data yet' (#921)" \
+  'len(r)==2 and r[0]["k"]=="this server" and r[1]=={"k":"second server","v":"no data yet"}'
 check "this server row has all three stats" \
   'r[0]["v"].startswith("cpu ") and " / ram 40% / disk " in r[0]["v"]'
 echo '{"time":990,"cpu":12.4,"ram":40,"disk":55}' > "$H/VPS2.json"
 check "fresh host: one line" \
-  'len(r)==2 and r[1]=={"k":"VPS2","v":"cpu 12% / ram 40% / disk 55%"}'
+  'len(r)==2 and r[1]=={"k":"second server","v":"cpu 12% / ram 40% / disk 55%"}'
 echo '{"time":100,"cpu":1,"ram":2,"disk":3}' > "$H/VPS2.json"
 check "stale host: 'no data since HH:MM' (#921)" \
-  'len(r)==2 and r[1]=={"k":"VPS2","v":"no data since 00:01"}'
+  'len(r)==2 and r[1]=={"k":"second server","v":"no data since 00:01"}'
 NOW=200000
 check "stale since another day: date shown (#921)" \
-  'r[1]=={"k":"VPS2","v":"no data since Jan 01 00:01"}'
+  'r[1]=={"k":"second server","v":"no data since Jan 01 00:01"}'
 NOW=1000
 echo '{"time":990,"cpu":"x","ram":null}' > "$H/VPS2.json"
 check "fresh but no stat at all: 'no data' (#921)" \
-  'r[1]=={"k":"VPS2","v":"no data"}'
+  'r[1]=={"k":"second server","v":"no data"}'
 echo '{"time":-Infinity,"cpu":1}' > "$H/VPS2.json"
 check "infinite time: 'no data yet', no crash (#921)" \
-  'r[1]=={"k":"VPS2","v":"no data yet"}'
+  'r[1]=={"k":"second server","v":"no data yet"}'
 echo '{"time":NaN,"cpu":1}' > "$H/VPS2.json"
 check "NaN time: 'no data yet', no crash (#921)" \
-  'r[1]=={"k":"VPS2","v":"no data yet"}'
+  'r[1]=={"k":"second server","v":"no data yet"}'
 echo '[1,2]' > "$H/VPS2.json"
 check "not an object: 'no data yet' (#921)" \
-  'r[1]=={"k":"VPS2","v":"no data yet"}'
+  'r[1]=={"k":"second server","v":"no data yet"}'
 echo '{"time":990,"cpu":5,"disk":true}' > "$H/VPS2.json"
 check "missing and bool stats show ?" \
   'r[1]["v"]=="cpu 5% / ram ? / disk ?"'
@@ -66,6 +66,6 @@ check "no row is ever bare ? for every stat (#921)" \
 echo '{"time":990,"cpu":1,"ram":2,"disk":3}' > "$H/VPS2.json"
 echo '{"time":990,"cpu":7,"ram":8,"disk":9}' > "$H/AAA.json"
 check "extra host: own row, sorted" \
-  '[x["k"] for x in r]==["this server","AAA","VPS2"]'
+  '[x["k"] for x in r]==["this server","AAA","second server"]'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

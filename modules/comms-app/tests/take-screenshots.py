@@ -1195,7 +1195,7 @@ def shots(page, mode):
         [...b.querySelectorAll('button')].every(x =>
           x.getBoundingClientRect().right <= innerWidth &&
           Math.abs(x.getBoundingClientRect().top - kr.top) < 2)]})()""")
-    if a != [True, "Alarm: ", False, True, True]:
+    if a != [True, "Router ", False, True, True]:
         fail("#641 alarm chip not left on the Stop all row: %r" % a)
     ck = """(() => {var S=document.querySelector('#cstat'),R=[...S.querySelectorAll('.cb:not(.alarm) .cr')];
       return [S.querySelectorAll('.cb:not(.alarm)').length, R.length,

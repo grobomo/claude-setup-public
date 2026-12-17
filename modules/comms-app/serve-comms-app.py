@@ -1721,26 +1721,27 @@ def stat_rows(now=None):
     except OSError:
         found = []
     for lab in sorted(set(found) | {"VPS2"}):
+        name = "second server" if lab == "VPS2" else lab
         try:
             with open(os.path.join(d, lab + ".json"), encoding="utf-8") as f:
                 j = json.load(f)
             t = float(j["time"])
             lt = time.localtime(t)  # rejects nan/inf before it is shown
         except (OSError, ValueError, KeyError, TypeError, OverflowError):
-            rows.append({"k": "second server" if lab == "VPS2" else lab,
+            rows.append({"k": name,
                          "v": "no data yet"})
             continue
         if now - t > HOST_STALE:
             fmt = "%H:%M" if lt[:3] == time.localtime(now)[:3] else "%b %d %H:%M"
-            rows.append({"k": lab, "v": "no data since " + time.strftime(fmt, lt)})
+            rows.append({"k": name, "v": "no data since " + time.strftime(fmt, lt)})
             continue
 
         def ok(v):
             return isinstance(v, (int, float)) and not isinstance(v, bool)
         if not any(ok(j.get(k)) for k in ("cpu", "ram", "disk")):
-            rows.append({"k": lab, "v": "no data"})
+            rows.append({"k": name, "v": "no data"})
             continue
-        rows.append({"k": lab, "v": line(lambda k: f"{j[k]:.0f}%" if ok(j.get(k)) else "?")})
+        rows.append({"k": name, "v": line(lambda k: f"{j[k]:.0f}%" if ok(j.get(k)) else "?")})
     return rows
 
 
