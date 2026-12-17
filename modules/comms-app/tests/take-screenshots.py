@@ -1440,9 +1440,7 @@ def shots(page, mode):
     page.evaluate("scrollTo(0,1200)"); page.wait_for_timeout(300)
     page.evaluate("scrollTo(0,1600)"); page.wait_for_timeout(300)
     g = page.evaluate(hdr); snap("7a-float-down")
-    # the title sits below the Approve bar (#844): top = bar height
-    ah = page.evaluate("parseFloat(document.documentElement.style.getPropertyValue('--ah'))||0")
-    if (abs(g[0] - ah) > 1 or abs(g[2] - g[1]) > 2 or g[5] == "wide"):
+    if (abs(g[0]) > 1 or abs(g[2] - g[1]) > 2 or g[5] == "wide"):
         fail("#214 float on scroll down wrong: %r" % g)
     # #446: the usage + resource line is pinned too: right under the
     # links row (not over it), search bar right under it, on screen.
@@ -1467,7 +1465,7 @@ def shots(page, mode):
       document.querySelector('#totop').className,
       document.querySelector('#links').getBoundingClientRect().bottom,
       document.querySelector('#cstat').getBoundingClientRect().top]""")
-    if abs(g[0] - ah) > 1 or g[1] > 0 or g[2] == "wide":
+    if abs(g[0]) > 1 or g[1] > 0 or g[2] == "wide":
         fail("#175 scroll down wrong: %r" % g)
     page.evaluate("scrollTo(0,1400)"); page.wait_for_timeout(300)
     g = page.evaluate("""[document.querySelector('#links').getBoundingClientRect().bottom,
@@ -1481,8 +1479,10 @@ def shots(page, mode):
     page.evaluate("localStorage.removeItem('shide')")
     page.evaluate("scrollTo(0,0)"); page.wait_for_timeout(300)
     # (after #214/#175: the reloads below reset the page height)
-    # #844: waiting deploys float at the top: reachable while
-    # scrolled, header and sticky rows pushed below it, tall bar capped at 30%
+    # #844: waiting deploys float at the top, under the title and links
+    # row, over the usage row: reachable while scrolled, adds no height
+    # (first card does not move), sticky search rows pin below it,
+    # tall bar capped at 30%
     for n in (1, 3):
         runs = [{"name": "deploy %d" % i, "url": "https://example.test/run/%d" % i}
                 for i in range(n)]
@@ -1494,13 +1494,16 @@ def shots(page, mode):
         page.evaluate("document.body.style.minHeight='3000px';scrollTo(0,800)"); page.wait_for_timeout(300)
         a = page.evaluate("""(() => {var A=document.querySelector('#approve').getBoundingClientRect(),
           bs=[...document.querySelectorAll('#approve button')].map(b=>b.getBoundingClientRect().height),
-          h=document.querySelector('body.list h1').getBoundingClientRect();
+          h=document.querySelector('body.list h1').getBoundingClientRect(),
+          sb=document.querySelector('#sbar').getBoundingClientRect(),
+          hp=document.querySelector('#help').getBoundingClientRect(),
+          e=document.elementFromPoint(hp.left+hp.width/2,hp.top+hp.height/2);
           return [getComputedStyle(document.querySelector('#approve')).position,
-            Math.abs(A.top) < 2 && A.bottom < innerHeight,
+            A.top >= h.bottom - 1 && A.bottom < innerHeight,
             Math.min(...bs) >= 44, A.height <= innerHeight * .3 + 1,
-            h.top >= A.bottom - 1]})()""")
+            sb.top >= A.bottom - 1, !!e && e.id == 'help']})()""")
         snap("4f-approve-float-%d" % n)
-        if a != ["fixed", True, True, True, True]:
+        if a != ["fixed", True, True, True, True, True]:
             fail("#844 approve bar with %d run(s): %r" % (n, a))
         page.unroute("**/api/approvals")
     page.route("**/api/approvals", lambda r: r.fulfill(json=[]))
@@ -1935,14 +1938,6 @@ def shots(page, mode):
     def fill_create():
         page.fill("#ntitle", "help test")
         page.click("#ncreate")
-    # #844: if the next click is blocked, say what covers the ? and
-    # what --ah is (CI is the only browser: #694)
-    cov = page.evaluate("""(()=>{var h=document.querySelector('#help').getBoundingClientRect(),
-      e=document.elementFromPoint(h.left+h.width/2,h.top+h.height/2);
-      return [e?e.outerHTML.slice(0,200):null,
-        document.documentElement.style.getPropertyValue('--ah'),scrollY]})()""")
-    if cov[0] is None or not cov[0].startswith('<button id="help"'):
-        fail("#844 the ? is covered by %r (--ah %r, scrollY %r)" % tuple(cov))
     page.click("#help"); snap("13-help-menu")
     api_new(True)
     # #150: a picked priority must not stick to the next new issue.
@@ -3299,9 +3294,7 @@ def p0_mode(browser):
                         text=True, timeout=30).stdout
     if not re.match(r"ITEM \d+ \(1 more waiting\): P0 \S+ p0 -- P0 \S*#2: all hands", nx):
         fail("#384 p0 item not first in the secretary queue: %r" % nx[:200])
-    # #844: --hh is the title height plus the Approve bar (--ah) above it
-    hh = page.evaluate("[document.querySelector('body.list h1').offsetHeight"
-                       "+(parseFloat(document.documentElement.style.getPropertyValue('--ah'))||0),"
+    hh = page.evaluate("[document.querySelector('body.list h1').offsetHeight,"
                        "getComputedStyle(document.body).getPropertyValue('--hh').trim()]")
     if hh[1] != "%dpx" % hh[0]:
         fail("#384 --hh %r is not the title height with the bar %r" % (hh[1], hh[0]))

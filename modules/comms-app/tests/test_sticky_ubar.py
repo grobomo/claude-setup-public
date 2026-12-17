@@ -73,7 +73,5 @@ check("folded chip lines cut with ...", "text-overflow:ellipsis"
       in rule("#stopbar .alarm .cr"))
 check("buttons stay right", rule("#stopbar>button:first-of-type")
       == "margin-left:auto")
-check("locked body: title top 0, not the bar height (#844)",
-      "body.lock.list.hasap h1{top:0}" in src)
 print("failed", fails)
 sys.exit(1 if fails else 0)
