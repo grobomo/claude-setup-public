@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Tests #1208: `board add` with a title ending "(from #N)" takes worker-ok
+# off the parent #N (the sub-card owns the work). Fake gh, no network.
+# Usage: bash tests/test_board_add_from_parent.sh
+# shellcheck disable=SC2016,SC2034  # checks are eval'd strings
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+B="python3 -I $ROOT/tools/board"
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT INT TERM
+export GH_LIMIT_DIR=$T/gl GH=$T/gh BOARD_CONFIG=$T/board.env
+export BOARD_SEEN=$T/seen.json BOARD_SNAPSHOT=$T/snap BOARD_CARDS_TTL=0
+export SECRETARY_DB=$T/none.db STATE_DIR=$T/sd REFLECT_ENV=$T/none.env LINK_REPO=
+export CALLS=$T/calls
+mkdir -p "$T/sd"; : > "$T/snap"
+printf 'REPO=O/R\nPROJECT_OWNER=@me\nPROJECT=1\nDOING=1\n' > "$T/board.env"
+pass=0; fail=0
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; echo "      out: $out"; fail=$((fail+1)); fi; }
+
+# Fake gh: card 50 carries worker-ok, card 51 does not; every call is logged.
+cat > "$T/gh" <<'STUB'
+#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+open(os.environ["CALLS"], "a").write(" ".join(a) + "\n")
+if a[:2] == ["issue", "create"]:
+    print("https://example.invalid/O/R/issues/99")
+elif a[:2] == ["issue", "view"]:
+    print("worker-ok\nby-claude" if a[2] == "50" else "by-claude")
+elif a[:2] == ["project", "item-add"]:
+    print(json.dumps({"id": "I99"}))
+elif a[:2] == ["api", "graphql"]:
+    q = a[a.index("-f") + 1]
+    if 'field(name:"Status")' in q:
+        print(json.dumps({"data": {"viewer": {"projectV2": {"id": "P1", "field": {"id": "F1", "options": [
+            {"name": n, "id": "o" + n[:2]} for n in ("Now", "Queued", "Done", "Verify")]}}}}}))
+    else:
+        print("{}")
+else:
+    print("")
+STUB
+chmod +x "$T/gh"
+
+: > "$CALLS"
+out=$($B add Queued "Child work (from #50)" 2>&1)
+check "1 child of a worker-ok parent: label removed from #50" 'grep -q "^issue edit 50 .*--remove-label worker-ok" "$CALLS"'
+check "2 child add prints the removal line" 'echo "$out" | grep -qxF "parent #50: worker-ok removed (sub-card owns the work)"'
+
+: > "$CALLS"
+out=$($B add Queued "Child work (from #51)" 2>&1)
+check "3 parent without worker-ok: no edit" '! grep -q "^issue edit" "$CALLS" && ! echo "$out" | grep -q "removed"'
+
+: > "$CALLS"
+out=$($B add Queued "Plain card" 2>&1)
+check "4 no (from #N): no issue view or edit" '! grep -q "^issue view" "$CALLS" && ! grep -q "^issue edit" "$CALLS"'
+
+: > "$CALLS"
+out=$($B add Queued "Mentions (from #50) in the middle" 2>&1)
+check "5 (from #N) not at the end: ignored" '! grep -q "^issue edit" "$CALLS"'
+
+echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

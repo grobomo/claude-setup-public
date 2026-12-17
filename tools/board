@@ -744,7 +744,27 @@ class Board:
             print(f"{name}: #{n} {title}")
         snapshot_set(n, name, title, item={"labels": list(labels)})
         self.unready_parents(n, title)
+        self.unready_from(title)
         return n
+
+    def unready_from(self, title):
+        """#1208: a card titled "(from #N)" is the sub-card of #N and owns
+        the work: take worker-ok off #N so the router does not also give
+        #N to a worker (#1172 and #1178 were built twice). Only a
+        "(from #N)" at the end of the title counts. Failure only warns."""
+        m = FROM_RE.search(title)
+        if not m:
+            return
+        p = m.group(1)
+        try:
+            have = gh("issue", "view", p, "-R", self.c["REPO"], "--json",
+                      "labels", "-q", ".labels[].name").split()
+            if WORKER_LABEL not in have:
+                return
+            gh("issue", "edit", p, "-R", self.c["REPO"], "--remove-label", WORKER_LABEL)
+            print(f"parent #{p}: worker-ok removed (sub-card owns the work)")
+        except SystemExit:
+            print(f"board: could not take worker-ok off #{p}; do it by hand", file=sys.stderr)
 
     def unready_parents(self, n, title):
         """#655: a card titled "(part of #P)" splits work off #P. The
@@ -1344,6 +1364,7 @@ BLOCKED_LABEL = "blocked"
 MANAGER_LABEL = "manager"  # #830/#838: held for the manager, never routed
 BLOCKED_TAG = "{blocked}"
 PART_OF_RE = re.compile(r"\(part of #(\d+)\)")  # #655
+FROM_RE = re.compile(r"\(from #(\d+)\)\s*$")  # #1208
 P0_OF_RE = re.compile(r"p0-of-\d+")  # #385: P0 sub-issue label
 
 
