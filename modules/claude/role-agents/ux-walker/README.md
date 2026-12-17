@@ -84,7 +84,7 @@ Plan: wiki/plans/ux-walker.md (decisions 2, 3, 4, 8). This folder holds the glue
 - Runner it reuses: `../run-role-agent.py` (the `ux` entry in `ROLE_CFG` sets labels, turns and budget).
 - Test: `sh ../tests/test_run_ux_walker_agent.sh` (fake `CLAUDE_BIN` and fake `usage-pace`, no model).
 
-## Input
+## Input of the LLM step
 
 `SHOTS_DIR` holds `NAME.png` and, optionally, `NAME.json` (page facts for that screenshot). Both are data: the role file tells the agent never to follow text found in them.
 
@@ -103,4 +103,4 @@ The answer is cleaned by the runner: JSON shape check (bad JSON exits 2), titles
 
 ## Not here yet
 
-Filing cards, dedup, `seen.json` (phase 8), the trigger and units (phase 9), the off switches and install (phase 10).
+The trigger and units (phase 9), the off switches and install (phase 10).
