@@ -1,13 +1,28 @@
 # ux-walker
 
-UX walker role agent (plan: wiki/plans/ux-walker.md, #914). This folder holds
-the parts built so far. Phase 7 (#1051) is the LLM step, phase 8 (#1050) the filing and memory step.
+UX walker role agent (plan: [wiki/plans/ux-walker.md](../../../../wiki/plans/ux-walker.md), #914). Walks the todo app like a user on a phone-sized view and files a few UX cards. This folder holds the parts built so far: phase 1 (#1044) page facts, phase 2 (#1055) layout checks, phase 7 (#1051) the LLM step, phase 8 (#1050) filing and memory.
 
 ## Files
 
 - `file-ux-cards.py`: files the walker's findings as cards. Input is the
   findings JSON, not a browser, so it works without the other phases.
   `file-ux-cards.py [--input FILE] [--dry-run]`.
+
+## Page facts: facts.py (phase 1)
+
+`facts.py BASE_URL OUT_DIR [PATH ...]` opens each PATH (default `/`) at 390x844 and writes `OUT_DIR/NAME.json` and `NAME.png`. The JSON holds raw measurements, no verdicts: tap-target boxes, elements crossing the screen edge, text contrast ratios (WCAG 2 formula) and console errors. The checks of later phases read it.
+
+First run (no live app, no network: a throwaway copy with sample data in the offline browser container):
+
+```
+C=tools/check-comms-app-browser
+F=modules/claude/role-agents/ux-walker
+$C --run $F/facts.py DIR
+```
+
+DIR must be new or empty. Exit 3 "skipped" means the server is short of RAM or cannot run the browser image (see the howto [check-comms-app-in-browser.md](../../../../wiki/howto/check-comms-app-in-browser.md)).
+
+Tests: `python3 -I tests/test_facts.py` (the browser part needs Playwright and a browser; CI runs it from `modules/comms-app/tests/take-screenshots.sh`).
 
 ## Input
 

@@ -31,6 +31,8 @@ It still exits 3 ("skipped", say so in the PR) only when setup cannot work: no r
 
 `tools/check-comms-app-browser --keep DIR` (#974) copies the screenshots to DIR after the run (pass or fail), so a UX walk can look at DIR/*.png. DIR must be new or empty and not a symlink; without `--keep` the screenshots are deleted on exit.
 
+`tools/check-comms-app-browser --run SCRIPT DIR` (#1044) runs another script in the same container against the same sample-data app, instead of the CI screenshot checks: SCRIPT is a repo path (no `..`), called as `python3 -B SCRIPT BASE_URL /out` with `PW_CDP_URL` set. It prints the script's whole output and copies every regular file it wrote to /out into DIR (same rules as `--keep`). The UX walker's page facts use it: `--run modules/claude/role-agents/ux-walker/facts.py DIR` gives DIR/list.json and DIR/list.png.
+
 ## Known limits
 
 - Chromium here is `headless_shell` from EPEL, not Google Chrome as in CI; a rare difference is possible. If CI and this disagree, trust CI and tell the manager.
