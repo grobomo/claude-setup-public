@@ -1,0 +1,106 @@
+#!/usr/bin/python3 -I
+"""find-ci-flake: is this red CI job a known flake? (#1182)
+
+Usage: tools/find-ci-flake PR JOB_NAME
+       tools/find-ci-flake --help
+
+Prints the failing job's first error line on PR, then, if the same job
+name failed with the same first error line on ANOTHER PR in the last
+24 h, one line: "likely flake: PR N, run URL".
+Read-only: only gh api / gh pr view / gh run view. No reruns.
+Env: CI_REPO (OWNER/NAME; default the checkout's repo), GH (gh binary),
+NOW (epoch seconds, tests), FLAKE_MAX_RUNS (runs inspected, default 30).
+Exit 0 ok (also when no flake), 1 gh failed or no failed job, 2 usage.
+"""
+import json, os, re, subprocess, sys, time
+from datetime import datetime
+
+GH = os.environ.get("GH") or "gh"
+DAY = 86400
+ERR = re.compile(r"error|fail|fatal|exception|traceback|not ok", re.I)
+TS = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z\s*")
+
+
+class GhFail(Exception):
+    pass
+
+
+def gh(*a):
+    r = subprocess.run([GH, *a], capture_output=True, text=True)
+    if r.returncode:
+        raise GhFail(f"gh {' '.join(a[:3])} failed: {r.stderr.strip()[:200]}")
+    return r.stdout
+
+
+def api(path):
+    return json.loads(gh("api", path))
+
+
+def epoch(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+
+def first_error(repo, run_id, job):
+    """First error-looking line of the failed log of JOB in run (else the
+    first log line); timestamps stripped. '' when there is no log."""
+    lines = []
+    for ln in gh("run", "view", str(run_id), "--repo", repo, "--log-failed").splitlines():
+        parts = ln.split("\t", 2)
+        if len(parts) == 3 and parts[0] == job:
+            lines.append(TS.sub("", parts[2]).strip())
+    lines = [x for x in lines if x]
+    return next((x for x in lines if ERR.search(x)), lines[0] if lines else "")
+
+
+def failed_job(repo, run_id, job):
+    jobs = api(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+    return any(j["name"] == job and j["conclusion"] == "failure" for j in jobs)
+
+
+def main(argv):
+    if len(argv) == 1 and argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    if len(argv) != 2 or not argv[0].isdigit():
+        print(__doc__, file=sys.stderr)
+        return 2
+    pr, job = int(argv[0]), argv[1]
+    now = float(os.environ.get("NOW") or time.time())
+    cap = int(os.environ.get("FLAKE_MAX_RUNS") or 30)
+    try:
+        repo = os.environ.get("CI_REPO") or gh(
+            "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner").strip()
+        sha = json.loads(gh("pr", "view", str(pr), "--repo", repo,
+                            "--json", "headRefOid"))["headRefOid"]
+        mine = api(f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100")["workflow_runs"]
+        mine = [r for r in mine if r["conclusion"] == "failure"
+                and failed_job(repo, r["id"], job)]
+        if not mine:
+            print(f"no failed job '{job}' on PR {pr}", file=sys.stderr)
+            return 1
+        err = first_error(repo, mine[0]["id"], job)
+        print(f"first error: {err or '(no log)'}")
+        if not err:
+            return 0
+        since = datetime.fromtimestamp(now - DAY).strftime("%Y-%m-%dT%H:%M:%SZ")
+        runs = api(f"repos/{repo}/actions/runs?status=failure&per_page=100"
+                   f"&created=%3E%3D{since}")["workflow_runs"]
+        n = 0
+        for r in runs:
+            others = [p["number"] for p in r.get("pull_requests") or []]
+            if not others or pr in others or now - epoch(r["created_at"]) > DAY:
+                continue
+            if n >= cap:
+                break
+            n += 1
+            if failed_job(repo, r["id"], job) and first_error(repo, r["id"], job) == err:
+                print(f"likely flake: PR {others[0]}, run {r['html_url']}")
+                break
+    except GhFail as e:
+        print(f"find-ci-flake: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
