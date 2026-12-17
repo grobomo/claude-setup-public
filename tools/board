@@ -264,7 +264,11 @@ def gh(*args, parse=False):
     global WROTE
     if is_write(args):
         WROTE = True  # before the call: a timed-out write may still land
-    r = gh_limit.run([GH, *args], timeout=60)
+    try:
+        r = gh_limit.run([GH, *args], timeout=60)
+    finally:
+        if WROTE and is_write(args):
+            stale_copy()  # #1186: stale only after a real write, also on timeout
     if r.returncode != 0:
         die(f"gh {' '.join(args[:3])} failed: {(r.stderr or r.stdout).strip()[:200]}")
     return json.loads(r.stdout) if parse else r.stdout.strip()
@@ -990,7 +994,10 @@ class Board:
         if name == "Waiting on user" and not open_question(self.c["REPO"], number):
             die(f"#{number}: no open question for the user (my latest comment has no "
                 f"'{ASK} ...' marker). Ask first, or pick another column.")
-        self.set_status(it["id"], name)
+        # #1186: already there: no write. Not Queued: a card with no Status
+        # reads as Queued, and the move must still set it (migration, 20b).
+        if it.get("status") != name or name == QUEUED:
+            self.set_status(it["id"], name)
         # #837: the item already says OPEN/CLOSED; call gh only on a change
         # (19 redundant reopens in 30 min). No state in the item: call as before.
         want = "CLOSED" if name == "Done" else "OPEN"
@@ -2026,9 +2033,7 @@ def main(a):
         return 0
     cmd = a[0]
     gh_limit.SUB = cmd  # #819: the call log names the subcommand
-    # #819: sync-now marks it only when it moved a card (most runs move none)
-    if cmd not in READ_ONLY and cmd != "sync-now":
-        stale_copy()
+    # #1186: no up-front stale_copy(): gh() marks it after a real write
     if cmd == "qa-due" and len(a) == 1:
         qa_due()
         return 0
