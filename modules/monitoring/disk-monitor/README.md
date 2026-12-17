@@ -65,6 +65,9 @@ Also, in the same daily run (#1045):
 ## Podman: prune-podman-images
 `podman image prune -f`: removes dangling (untagged) images of this account only; tagged images and containers stay (`man podman-image-prune`).
 
+## Fill snapshot: snapshot-disk-fill.py (#1198)
+The 15-min samples miss a disk that fills and frees between runs, and /tmp is on /. A user timer runs `snapshot-disk-fill.py` every minute (one cheap `df`). At 90% or more, and at most once per 10 min, it writes `~/.local/state/claude-setup/disk-snapshots/snapshot-DATE-TIME.txt` (newest 20 kept): the 15 biggest entries under /tmp, /var/tmp and each /home/*/.cache (`du -x`), then the 10 biggest open files with pid and process name. Only readable paths and processes show; no root needed. Read it with `ls -t DIR | head -1` then `cat`: a big dir or open file names the culprit. A "was full" card (ENOSPC) names the newest snapshot, or says none was saved. Units: `snapshot-disk-fill.service` and `.timer`, installed like the others below.
+
 ## Install (user timers, no root)
 Run as the account whose disk junk it should clean (the manager).
 ```
@@ -74,10 +77,12 @@ U=~/.config/systemd/user
 A=check-disk-usage
 B=clean-claude-scratch
 C=prune-podman-images
+E=snapshot-disk-fill
 cp $M/*.service $M/*.timer $U/
 systemctl --user daemon-reload
 S="systemctl --user enable --now"
 $S $A.timer $B.timer $C.timer
+$S $E.timer
 ```
 Check:
 ```
