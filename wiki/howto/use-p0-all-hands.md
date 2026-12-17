@@ -29,7 +29,7 @@ Tap "P0: #N", then confirm **End P0**. The card gets Priority P1, and `STATE/P0`
 
 - STOP-ALL wins over P0. P0 never starts a run when limits are high.
 - A missing `STATE/P0` means exactly the old behaviour. A file that is not JSON with a `card` number is ignored with a warning.
-- Only the user sets P0, not a worker.
+- Only the user or the manager sets P0, never a worker or an automation (#1143). Whoever sets it adds `gsu-failure`, `ci-red-main` or `security-alert` when running workers must stop.
 
 ## Known gaps
 
