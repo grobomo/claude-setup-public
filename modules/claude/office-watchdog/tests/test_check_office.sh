@@ -109,13 +109,13 @@ chk "after fixed, streak state is empty" 'grep -q "\"streaks\": {}" "$STATE_DIR/
 rsetup() {
   reset
   printf 'example.com w9 2\n' >"$T/roster"
-  python3 - "$T/routes.db" <<'PY'
+  python3 - "$T/routes.db" "${RSTART:-$((NOW-60))}" <<'PY'
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 c.execute("DROP TABLE IF EXISTS routes")
 c.execute("CREATE TABLE routes(card INTEGER UNIQUE, worker TEXT, started INTEGER,"
           " pid INTEGER, state TEXT, pr TEXT, st INTEGER, miss INTEGER)")
-c.execute("INSERT INTO routes VALUES(77,'w9',1,4242,'running',NULL,555,0)")
+c.execute("INSERT INTO routes VALUES(77,'w9',?,4242,'running',NULL,555,0)", (int(sys.argv[2]),))
 c.commit()
 PY
   : >"$T/ssh.log"
@@ -152,6 +152,29 @@ chk "an hour later: second alarm" '[ "$(grep -c "\"event\": \"alarm\"" "$STATE_D
 NOW=$OLDNOW
 rsetup; fakessh 'sleep 5'; ROUTE_SSH_TIMEOUT=1 run
 chk "ssh hangs -> down, run still ends" 'has "remote:example.com:down"'
+# slow answer (#1116): slower than 1 s but inside the timeout = healthy
+rsetup; fakessh "sleep 2; $ALIVE"; ROUTE_SSH_TIMEOUT=10 run
+chk "slow answer inside the timeout: healthy" 'has "0 problem(s)"'
+# host back (#1116): down, then answering again = fixed, and the next
+# outage alarms at once (the hourly gap was reset)
+rsetup; fakessh 'exit 255'; run
+fakessh "$ALIVE"; run
+chk "host back: down key fixed" 'grep -q "\"event\": \"fixed\", \"key\": \"remote:example.com:down\"" "$STATE_DIR/watchdog.log" && has "0 problem(s)"'
+fakessh 'exit 255'; NOW=$((NOW+60)) run; NOW=$OLDNOW
+chk "host down again after back: new alarm at once" '[ "$(grep -c "\"event\": \"alarm\"" "$STATE_DIR/watchdog.log")" = 2 ]'
+# same thresholds as worker-alarm: HUNG at 15 min without a step, LONG over 70
+STEP='\"status\":\"{\\\"time\\\": '
+alive_step() { echo "echo \"{\\\"user\\\":\\\"w9\\\",\\\"routes\\\":[{\\\"card\\\":77,\\\"pid\\\":4242,\\\"start\\\":555,\\\"state\\\":\\\"running\\\"}],\\\"status\\\":\\\"{\\\\\\\"time\\\\\\\": $1}\\\"}\""; }
+RSTART=$((NOW-600)) rsetup; fakessh "$(alive_step $((NOW-60)))"; run
+chk "remote: fresh step, 10 min run: healthy" 'has "0 problem(s)"'
+RSTART=$((NOW-1200)) rsetup; fakessh "$ALIVE"; run
+chk "remote: 20 min, no step: HUNG, key without minutes" 'has "worker:w9 HUNG: #77:" && has "no new step for 20 min"'
+RSTART=$((NOW-1200)) rsetup; fakessh "$(alive_step $((NOW-60)))"; run
+chk "remote: old start but recent step: not hung" 'has "0 problem(s)"'
+RSTART=$((NOW-5000)) rsetup; fakessh "$(alive_step $((NOW-60)))"; run
+chk "remote: 83 min run: LONG" 'has "worker:w9 LONG: #77:" && ! has "HUNG"'
+RSTART=$((NOW-1200)) rsetup; fakessh "$ALIVE"; ALARM_HUNG_MIN=30 run
+chk "remote: ALARM_HUNG_MIN is the shared threshold" 'has "0 problem(s)"'
 rsetup; fakessh 'echo not-json'; run
 chk "bad answer -> down" 'has "remote:example.com:down"'
 # ROUTE_REMOTE unset: no ssh call at all
