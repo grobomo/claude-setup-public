@@ -5,9 +5,17 @@
 # Backs up settings.json; refuses to change a different existing
 # value unless FORCE=1; safe to re-run.
 # Env: CLAUDE_DIR (default ~/.claude), FORCE, SUBAGENT_MODEL.
+# installed-copies: --check-copies (#893): prints "DEST differs from
+#   SRC" and exits 1 if the installed agent file is not the repo file;
+#   not installed = fine. Run hourly by check-installed-copies.sh.
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 C=${CLAUDE_DIR:-$HOME/.claude}
+if [ "${1:-}" = --check-copies ]; then
+  [ -f "$C/agents/scan-files.md" ] || exit 0
+  cmp -s "$H/scan-files.md" "$C/agents/scan-files.md" && exit 0
+  echo "$C/agents/scan-files.md differs from $H/scan-files.md"; exit 1
+fi
 mkdir -p "$C/agents"
 cp "$H/scan-files.md" "$C/agents/scan-files.md"
 echo "agent: $C/agents/scan-files.md"
