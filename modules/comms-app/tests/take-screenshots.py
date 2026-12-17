@@ -305,6 +305,19 @@ def shots(page, mode):
     got = page.evaluate("[...document.querySelectorAll('.menu button')].map(b=>b.textContent)")
     if got != ["Copy", "Reply", "GitHub", "Edit", "Delete"]:
         fail("menu items: %r" % got)
+    # #957 (walk finding 9): menu taps 44 px high, Delete at least
+    # 8 px from Edit (same row: side gap; wrapped: row gap), and the
+    # reaction row still one line (#217).
+    mr = page.evaluate("""(() => {const R=e=>e.getBoundingClientRect(),
+      B=[...document.querySelectorAll('.menu button')],
+      e=R(B[3]),d=R(B[4]),
+      x=[...B[0].closest('.c').querySelectorAll('.re button')].map(b=>R(b).top);
+      return [Math.min(...B.map(b=>R(b).height)),
+        Math.abs(e.top-d.top)<2?d.left-e.right:d.top-e.bottom,
+        Math.max(...x)-Math.min(...x)]})()""")
+    if mr[0] < 44 or mr[1] < 8 or mr[2] > 1:
+        fail("#957 menu: min height %.1f (44), Edit-Delete gap %.1f"
+             " (8), reaction row spread %.1f (one line)" % tuple(mr))
     # #169: Copy over plain http (no navigator.clipboard): the
     # fallback copies the comment text via execCommand("copy").
     page.evaluate("""Object.defineProperty(navigator,'clipboard',
@@ -587,6 +600,16 @@ def shots(page, mode):
         bb = b.bounding_box()
         if bb["height"] < 44 or bb["x"] < 0 or bb["x"] + bb["width"] > PHONE_W:
             fail(f"#563 deck button {b.inner_text()!r} not 44 px / on screen: {bb}")
+    # #957 (walk finding 11, #724): Back and Close (navigation) at
+    # least 8 px from Deny/Approve (changes); Close 44 px high.
+    dg = page.evaluate("""(() => {const R=e=>e.getBoundingClientRect(),
+      q=s=>document.querySelector('#deckv '+s),
+      k=R(q('.deckback')),x=R(q('.deckx')),c=[R(q('.deckdeny')),R(q('.deckyes'))],
+      gap=(a,b)=>Math.max(b.left-a.right,a.left-b.right,b.top-a.bottom,a.top-b.bottom);
+      return [Math.min(...c.map(r=>gap(k,r))),Math.min(...c.map(r=>gap(x,r))),x.height]})()""")
+    if dg[0] < 8 or dg[1] < 8 or dg[2] < 44:
+        fail("#957 deck: Back gap %.1f (8), Close gap %.1f (8),"
+             " Close height %.1f (44)" % tuple(dg))
     snap("20e-gsu-deck-card")
     page.evaluate(GS, [0, -120])  # up = approve, next card
     page.wait_for_selector("text=Step 2 of 2")
