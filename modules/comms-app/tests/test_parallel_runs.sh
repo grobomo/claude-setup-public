@@ -14,7 +14,8 @@ for r in a b; do
   s=$(tail -n 1 "$T/$r")
   case $s in
     "passed "*", failed 0") echo "PASS  run $r: $s";;
-    *) echo "FAIL  run $r: $s"; fail=1;;
+    *) echo "FAIL  run $r: $s"; fail=1
+       grep -A1 '^FAIL' "$T/$r" | sed "s/^/      $r: /";; # #1173
   esac
 done
 if [ $ra -ne 0 ] || [ $rb -ne 0 ]; then echo "FAIL  exit codes $ra $rb"; fail=1; fi
