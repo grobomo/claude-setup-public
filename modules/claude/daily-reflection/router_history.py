@@ -2,8 +2,8 @@
 
 One heartbeat line per router run:
 {"time": EPOCH, "workers": {NAME: {"state": STATE}}}.
-Used by score-manager.py; tools/report-card-flow (#913) can import
-this instead of keeping its own copy.
+Used by score-manager.py; tools/report-card-flow (#913) imports
+it too (one reader, one 15 min cap).
 """
 import json
 
