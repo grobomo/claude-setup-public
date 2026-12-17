@@ -45,10 +45,13 @@ def resolve_repos():
     ok = lambda x: bool(re.fullmatch(r"[\w.-]+/[\w.-]+", x or ""))
     REPO = os.environ.get("CI_REPO", "")
     if not REPO:
-        r = subprocess.run([os.environ.get("GH") or "gh", "repo", "view",
-                            "--json", "nameWithOwner", "-q", ".nameWithOwner"],
-                           capture_output=True, text=True, cwd=HERE)
-        REPO = r.stdout.strip() if r.returncode == 0 else ""
+        try:
+            r = subprocess.run([os.environ.get("GH") or "gh", "repo", "view",
+                                "--json", "nameWithOwner", "-q", ".nameWithOwner"],
+                               capture_output=True, text=True, cwd=HERE)
+            REPO = r.stdout.strip() if r.returncode == 0 else ""
+        except OSError:
+            REPO = ""
     if not ok(REPO):
         raise RuntimeError("no repo: set CI_REPO=OWNER/NAME or run in a checkout gh knows")
     b = os.environ.get("REPO", "")

@@ -88,7 +88,7 @@ echo '{"t":1796817600,"filed":{"key":"ci / unit","card":70,"m":{"flaky":2,"fail"
 echo '{"t":1796817600,"filed":{"key":"ci / slow","card":71,"m":{"p90":2400}}}' >> "$STATE_DIR/ci-health.jsonl"
 touch "$T/open72" "$T/open901"; echo '{"t":1796817600,"filed":{"key":"ci / lint","card":72,"m":{"p90":2400}}}' >> "$STATE_DIR/ci-health.jsonl"
 "$S" --file >/dev/null; OUT=$(cat "$BLOG")
-has say "SAY example/board#70 -F"
+has say "SAY say example/board#70 -F"
 has worse "#70 is closed but 'ci / unit' did not improve: flaky 2 (was 2), fail 28.6 (was 20.0)"
 hasnt improved "#71 is closed"
 hasnt open "#72 is closed"
