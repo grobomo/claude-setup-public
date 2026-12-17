@@ -1058,6 +1058,12 @@ exit 3
 XEOF
 chmod +x "$T/bin/standing-err"; ROUTE_STANDING_CMD=$T/bin/standing-err r; rm -f "$RT/board-fails"
 chk "AL6 filer fails (board add error): alert too" '[ "$(al)" = 1 ]'
+# AL7: 3 workers starved 31 min, 1 filing then "nothing due": filed_any -> no alert
+S31="$(( $(date +%s) - 1860 ))"
+sage3 "$S31"; reset; rm -f "$AL" "$AM" "$T/n"; cards "$(card 5 Now 3 "$W")"; STANDING_DUE=1 ROUTE_WORKERS="claude2 claude3 claude4" ROUTE_STANDING_CMD=$T/bin/standing-n r
+chk "AL7 filed once then nothing due: no alert" '[ ! -e "$AL" ] && [ ! -e "$AM" ]'
+sage 1860; reset; rm -f "$AL" "$AM"; cards "$(card 5 Now 3 "$W")"; ROUTE_STANDING_CMD=$T/bin/standing-skip r
+chk "AL8 alert text: fix the cause, hand filing only a stopgap" 'grep -q "fix the cause" "$AL" && grep -q "only as a stopgap" "$AL" && ! grep -q "Refill the queue by hand" "$AL"'
 rm -f "$AM"
 # Z: #365 a raising step must not stop the later ones. The driver
 # imports the script, makes one step raise and logs which ran.
