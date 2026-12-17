@@ -20,7 +20,7 @@ claude/continuous-work/log-memory-hogs claude/continuous-work/ci-health
 claude/daily-reflection/daily-reflection claude/daily-reflection/label-issue-types claude/audit-manager-day/audit-manager-day
 claude/major-digest/major-digest
 claude/office-watchdog/office-watchdog claude/role-agents/watch-ci-failures claude/role-agents/role-agent-ci
-claude/role-agents/role-agent-planner
+claude/role-agents/role-agent-planner claude/role-agents/finish-deploy-requests
 monitoring/review-rcas/review-rcas monitoring/health-checks/run-health-checks
 monitoring/heartbeat/send-heartbeat
 monitoring/disk-monitor/check-disk-usage

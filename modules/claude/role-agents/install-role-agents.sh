@@ -12,9 +12,12 @@ D=$(cd "$(dirname "$0")" && pwd)
 UNIT_DIR=${UNIT_DIR:-$HOME/.config/systemd/user}
 STATE_DIR=${STATE_DIR:-$HOME/.local/state/claude-setup}
 SYSTEMCTL=${SYSTEMCTL:-systemctl}
-NAMES="watch-ci-failures role-agent-ci role-agent-planner"
+NAMES="watch-ci-failures role-agent-ci role-agent-planner finish-deploy-requests"
 # The shipped units point at ~/claude-setup; use this checkout instead.
 OLD='%h/claude-setup/modules/claude/role-agents'
+# finish-deploy-requests runs tools/ at the repo root (#1169): rewrite that too.
+ROOT=${D%/modules/claude/role-agents}
+OLDROOT='%h/claude-setup'
 
 mode=install
 dry=
@@ -48,7 +51,7 @@ if [ "$mode" = install ]; then
       src=$D/$n.$ext
       dst=$UNIT_DIR/$n.$ext
       [ -f "$src" ] || { echo "missing $src" >&2; exit 1; }
-      new=$(sed "s|$OLD|$D|g" "$src")
+      new=$(sed -e "s|$OLD|$D|g" -e "s|$OLDROOT|$ROOT|g" "$src")
       if [ -f "$dst" ] && [ "$(cat "$dst")" = "$new" ]; then
         echo "same: $dst"
         continue

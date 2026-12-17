@@ -1,0 +1,13 @@
+# After a good apply-pending-approvals run: move request cards to Verify and
+# retire applied requests (#1169, from #1166). Triggered by finish-deploy-requests.timer.
+# Installed by install-role-agents.sh (#991).
+[Unit]
+Description=Role agents: finish deploy requests after a good apply run
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# gh finds the repo from the working dir; the default is $HOME, not a checkout (#1006)
+WorkingDirectory=%h/claude-setup
+# flock -n: a run that is still going makes the next one exit at once
+ExecStart=/usr/bin/flock -n %h/.cache/finish-deploy-requests-run.lock %h/claude-setup/tools/finish-deploy-requests --latest
