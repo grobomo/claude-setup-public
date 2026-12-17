@@ -6,7 +6,6 @@
 # run Chromium on this host.
 # BROWSER_CTL=PATH runs another control script (mutation test).
 set -u
-D=$(cd "$(dirname "$0")/.." && pwd)
 I=${BROWSER_IMAGE:-localhost/claude-browser}
 if ! command -v podman >/dev/null 2>&1 ||
    ! podman image exists "$I" 2>/dev/null; then
@@ -46,7 +45,8 @@ c open "$P" >/dev/null; check "open data page" $?
 c click '#ok' >/dev/null; check "harmless click: exit 0" $?
 c text | grep -q clicked; check "harmless click took effect" $?
 c click '#buy' >/dev/null 2>&1; rc=$?
-[ "$rc" = 3 ]; check "Buy button refused: exit 3 (got $rc)" $?
+if [ "$rc" = 3 ]; then r=0; else r=1; fi
+check "Buy button refused: exit 3 (got $rc)" $r
 L=$(podman exec "$N" cat /home/browser/actions.log)
 echo "$L" | grep '"css": "#ok"' | grep -q '"result": "ok"'
 check "log: harmless click ok" $?
