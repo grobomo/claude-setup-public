@@ -23,7 +23,7 @@ cat "$OPENF" 2>/dev/null; true
 EOS
 chmod +x "$T/add" "$T/open"
 export ADDLOG OPENF
-run() { OUT=$(REPO_DIR=$R STATE_DIR=$ST OPEN_CMD=$T/open ADD_CMD=$T/add "$S" "$@" 2>&1); RC=$?; }
+run() { OUT=$(REPO_DIR=$R STATE_DIR=$ST OPEN_CMD=$T/open ADD_CMD=$T/add "$S" "$@" 2>&1); RC=$?; export RC; }
 adds() { grep -c '^ADD ' "$ADDLOG" 2>/dev/null || true; }
 lines() { # lines N: commit N added lines in comms-app, subject "(#PR)"
   seq 1 "$1" >>"$R/modules/comms-app/a.js"
