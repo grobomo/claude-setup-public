@@ -116,6 +116,8 @@ Every 10 min (`role-agent-ci.timer`). Steps, in order:
 
 Only when the runner (and the filer, if present) exits 0 are the entries marked `"triaged": TIME`. inbox.jsonl is re-read and rewritten atomically, so entries the watcher added meanwhile stay (a rewrite in the same instant as an append can still lose it; the watcher would not re-add it, which is rare and acceptable). Triaged entries older than 7 days are dropped. Any failure: entries stay untriaged, retry after the cooldown. A filer failure also leaves them untriaged; the filer dedups (plan decision 6), so a retry is safe.
 
+Per-role cooldown (#1057): `ROLE_COOLDOWN` in the script maps an inbox entry's `source` to a wait. Role `ux`: `weekly` 7 days, `deploy` 1 day; with several new entries the shortest wait counts. Other roles keep 30 min. A runner that exits 3 means "skipped: RAM": the trigger logs `skipped: RAM`, gives the stamp back, leaves the entries untriaged and exits 0, so the next tick retries. Entries for `ux` come from `tools/file-ux-walk-card` (`--weekly`, and `--deploy-check` at 300+ lines); the hourly `ux-walk-trigger` units (continuous-work, installed by `install-continuous-work.sh`) run the trigger, only once `roles/ux.md` exists.
+
 Env (tests): `ROLE_RUNNER`, `ROLE_FILER`, `PACE_CMD` (empty = no pace check), `TRIGGER_NOW`, `STATE_DIR`.
 
 The `role-agent-ci` units are installed by `install-role-agents.sh`.

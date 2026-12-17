@@ -61,5 +61,32 @@ chk "--mark-done bad commit fails" '[ $RC = 1 ]'
 echo "Other card" >"$OPENF"; : >"$ADDLOG"; rm -f "$ST/ux-walk-last"
 run --weekly
 chk "an unrelated open card does not block" '[ "$(adds)" = 1 ]'
+# the walker inbox (#1057): weekly and deploy reach roles/ux/inbox.jsonl
+IN=$ST/roles/ux/inbox.jsonl
+n() { grep -c "\"source\": \"$1\"" "$IN" 2>/dev/null || true; }
+rm -rf "$ST/roles" "$ST/ux-walk-last" "$ST/ux-walk-pending"; : >"$OPENF"
+run --deploy-check
+chk "inbox: deploy-check seeding queues nothing" '[ ! -e "$IN" ]'
+lines 299
+run --deploy-check
+chk "inbox: 299 lines (below 300) queues nothing" '[ ! -e "$IN" ]'
+lines 1
+run --deploy-check
+chk "inbox: 300 lines queues one deploy entry, untriaged, valid JSON" '[ "$(n deploy)" = 1 ] && python3 -I -c "import json,sys; e=json.loads(open(sys.argv[1]).readline()); assert e[\"triaged\"] is False and e[\"run_id\"].startswith(\"deploy-\") and e[\"source\"]==\"deploy\"" "$IN"'
+echo "UX walk due (part of #914)" >"$OPENF"
+run --deploy-check
+chk "inbox: a 2nd deploy-check (walk not done, card open) adds none, files no card" '[ "$(n deploy)" = 1 ] && [ "$(adds)" = 2 ]'
+: >"$OPENF"
+run --weekly
+chk "inbox: weekly queues a weekly entry next to it" '[ "$(n weekly)" = 1 ] && [ "$(n deploy)" = 1 ]'
+rm -f "$IN"; echo "UX walk due (part of #914)" >"$OPENF"
+run --weekly
+chk "inbox: weekly queues even while a card is open" '[ "$(n weekly)" = 1 ]'
+sed -i "s/\"triaged\": false/\"triaged\": \"x\"/" "$IN"
+run --weekly
+chk "inbox: after the walk ran (triaged), the next weekly queues again" '[ "$(n weekly)" = 2 ]'
+rm -f "$IN"
+run --weekly --dry-run
+chk "inbox: dry run queues nothing" '[ ! -e "$IN" ] && echo "$OUT" | grep -q "would queue"'
 echo "---"; echo "passed $P, failed $F"
 [ $F -eq 0 ]

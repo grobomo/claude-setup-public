@@ -103,4 +103,15 @@ The answer is cleaned by the runner: JSON shape check (bad JSON exits 2), titles
 
 ## Not here yet
 
-The trigger and units (phase 9), the off switches and install (phase 10).
+The off switches and install (phase 10).
+
+## Trigger (phase 9, #1057)
+
+`tools/file-ux-walk-card --weekly` and `--deploy-check` (at 300+ changed
+lines) also write one line `{"run_id", "source": "weekly"|"deploy", "time",
+"triaged": false}` to `STATE_DIR/roles/ux/inbox.jsonl` (never two waiting
+entries of one source; `--dry-run` writes nothing). `trigger-role-agent.py
+ux` runs the walker: cooldown 7 days after a weekly entry, 1 day after a
+deploy entry, exit 0 and retry on the next tick after a RAM skip (runner exit
+3). `ux-walk-trigger.timer` ticks hourly and does nothing until
+`roles/ux.md` exists.

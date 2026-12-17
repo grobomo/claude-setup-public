@@ -1,0 +1,12 @@
+# Hourly: start the UX walker when an entry waits and the cooldown allows
+# (a RAM skip leaves the entry, so the next tick retries) (#1057).
+[Unit]
+Description=UX walker trigger every hour
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

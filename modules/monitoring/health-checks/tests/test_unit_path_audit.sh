@@ -12,7 +12,7 @@ R=${REPO_ROOT:-$(cd "$(dirname "$0")/../../../.." && pwd)}
 WANT='Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin'
 NEEDS="claude/continuous-work/claude-wake claude/continuous-work/claude-work
 claude/continuous-work/deploy-main claude/continuous-work/github-review
-claude/continuous-work/secretary claude/continuous-work/ux-walk claude/continuous-work/weekly-process-note
+claude/continuous-work/secretary claude/continuous-work/ux-walk claude/continuous-work/ux-walk-trigger claude/continuous-work/weekly-process-note
 claude/continuous-work/task-line-writer claude/continuous-work/sweep-needs-you
 claude/continuous-work/queue-ask
 claude/continuous-work/archive-done-cards
