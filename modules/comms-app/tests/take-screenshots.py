@@ -2552,6 +2552,24 @@ def calendar_grids(browser):
                 fail(f"{tag}: wider than the phone")
             if page.evaluate("document.querySelector('table.grid').getBoundingClientRect().right") > PHONE_W:
                 fail(f"{tag}: grid wider than the phone")
+            # #1009: the repeats list is folded: grid top <= 300, a red
+            # FAILED chip on the row, tap opens, the state is remembered
+            top = page.evaluate("document.querySelector('table.grid').getBoundingClientRect().top")
+            if top > 300:
+                fail(f"#1009 {tag}: grid top {top:.0f} > 300")
+            if page.evaluate("document.getElementById('sjfold').open"):
+                fail(f"#1009 {tag}: list not folded by default")
+            chip = page.locator("#sjfold summary .fchip")
+            if chip.count() != 1 or "FAILED" not in chip.inner_text():
+                fail(f"#1009 {tag}: no FAILED chip on the folded row")
+            elif chip.evaluate("e => getComputedStyle(e).color") == page.evaluate("getComputedStyle(document.body).color"):
+                fail(f"#1009 {tag}: FAILED chip is not red")
+            page.click("#sjfold summary")
+            if not page.is_visible("ul.sj.rep li"):
+                fail(f"#1009 {tag}: tap on the row does not open the list")
+            page.reload()
+            if not page.is_visible("ul.sj.rep li"):
+                fail(f"#1009 {tag}: open state not remembered")
             # failed run: the word FAILED and a colour unlike the text
             bad = page.locator("ul.rep li.bad, table.grid td.bad a")
             if bad.count() < 1:
@@ -2565,6 +2583,10 @@ def calendar_grids(browser):
                 fg = page.evaluate("getComputedStyle(document.body).color")
                 if col == fg:
                     fail(f"{tag}: failed run is not red (color {col})")
+            page.click("#sjfold summary")  # fold again for the snapshot
+            page.reload()
+            if page.is_visible("ul.sj.rep li"):
+                fail(f"#1009 {tag}: fold not remembered")
             snap_page(page, f"{mode}-27{'abc'[i]}-calendar-{v}")
             # later then earlier: the same window again
             before = page.inner_text("body")
