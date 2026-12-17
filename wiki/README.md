@@ -341,6 +341,7 @@ Plans
 - [Office watchdog (#332)](plans/office-watchdog.md) -- reviewed; step 1 (dry-mode checker) built, [module](../modules/claude/office-watchdog/README.md)
 - [Sudo plan: install fixed audit (#279)](plans/279-sudo-audit-install-plan.md) -- written, not run
 - [Disk under 70% (#719)](plans/disk-under-70.md) -- reviewed; monitor to a worker, root steps need gsu
+- [Role agents with memory (#978)](plans/role-agents.md) -- draft; timer-run roles, wrapper-owned memory, CI role first
 - [P0 all-hands mode (#381)](plans/p0-all-hands.md) -- steps 1-5 built; supersedes Focus (#282)
 
 Research
