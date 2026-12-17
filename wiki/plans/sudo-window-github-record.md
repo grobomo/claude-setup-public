@@ -1,6 +1,6 @@
 # Plan: one GitHub issue per sudo window
 
-Status: done 2026-12-14 (post-sudo-audits-to-github.sh and install script in modules/claude/sudo-window; audits post as issues). Audited 2026-12-16. Was: built 2026-12-07; waited on the user re-running the root installer. User request 2026-12-06:
+Status: done 2026-12-14 (post-sudo-audits-to-github.sh and install script in modules/claude/gsu-run; audits post as issues). Audited 2026-12-16. Was: built 2026-12-07; waited on the user re-running the root installer. User request 2026-12-06:
 "keep a record of all sudo commands ... each sudo window can be its
 own github issue ... attach the audit report as a issue comment".
 

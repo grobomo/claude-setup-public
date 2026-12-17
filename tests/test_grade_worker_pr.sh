@@ -84,6 +84,9 @@ cdiff; bodystat; sed -i '/ | /d' "$T/body"; echo "3 files changed" > "$T/b2"; ca
 echo "$out" | grep -q 'stat FAIL' && ok "'3 files changed' vs 2 files -> stat FAIL" || no "stat sum ($out)"
 cdiff; bodystat; sed -i 's#wiki/lessons.md#.../lessons.md#' "$T/body"; run
 echo "$out" | grep -q 'stat ok' && ok "git-abbreviated path ok" || no "abbrev ($out)"
+# #1107: a rename row "wiki/{a => b}/x" names the new path
+cdiff; bodystat; sed -i "s#tests/test_x.sh | 2 +-#{old => tests}/test_x.sh | 2 +-#" "$T/body"; run
+echo "$out" | grep -q "stat ok" && ok "rename row {old => new} ok (#1107)" || no "rename ($out)"
 cdiff; bodystat; sed -i "s#tests/test_x.sh | 2 +-#tests/test_x.sh | Bin 0 -> 5 bytes#" "$T/body"; run
 echo "$out" | grep -q "stat ok" && ok "binary stat row (Bin) counts as a row (#950)" || no "bin row ($out)"
 cdiff; bodystat; echo "test_x.sh: 2 passed" >> "$T/body"; run

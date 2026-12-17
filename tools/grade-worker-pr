@@ -80,7 +80,7 @@ def gh(*a):
     return r.stdout
 
 
-STAT_ROW = re.compile(r"^[ \t]*(\S+)[ \t]+\|[ \t]+(?:\d|Bin\b)", re.M)  # #950: binary rows too
+STAT_ROW = re.compile(r"^[ \t]*(\S*\{[^}|]*\}\S*|\S+)[ \t]+\|[ \t]+(?:\d|Bin\b)", re.M)  # #950: binary rows too
 STAT_SUM = re.compile(r"\b(\d+) files? changed")
 # Only: "passed N", "N passed" (word-bounded: "bypass 2" is no claim), "N checks".
 # "check N" is not a claim ("check #886", "check 1 of the card").
@@ -90,6 +90,8 @@ CLAIM = re.compile(r"\bpass(?:ed)?\b\D{0,3}(\d+)\b|\b(\d+)[ \t]+(?:pass(?:ed)?|c
 def stat_problem(body, files):
     """#886: '' if the body has no stat or lists every file."""
     rows = [r.removeprefix(".../") for r in STAT_ROW.findall(body)]
+    # #1107: git shows a rename as "a/{old => new}/b"; keep the new path
+    rows = [re.sub(r"\{[^{}]*? => ([^{}]*)\}", r"\1", r).replace("//", "/") for r in rows]
     summ = STAT_SUM.search(body)
     if rows:
         miss = [f for f in files if not any(f.endswith(r) for r in rows)]

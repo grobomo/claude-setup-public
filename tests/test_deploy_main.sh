@@ -65,8 +65,8 @@ X=1' >"$W/dev/u.service"; echo 'if then' >"$W/dev/a.sh"; push both; run
 chk "rollback restores the old unit file" '[ "$(cat $W/units/u.service)" = "[Service]" ] && grep -q ALARM $W/log'
 mk; echo y >"$W/dev/new.service"; push newunit; run
 chk "unit not installed yet: not created" '[ ! -e $W/units/new.service ]'
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; echo 'if then' >"$W/dev/a.sh"; push root; run
-chk "root path: card opened, names the file" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/sudo-window/g.sh" $W/log'
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"; echo x >"$W/dev/modules/claude/gsu-run/g.sh"; echo 'if then' >"$W/dev/a.sh"; push root; run
+chk "root path: card opened, names the file" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/gsu-run/g.sh" $W/log'
 run
 run; run
 chk "rejected commit: one card, one alarm, no retry" '[ $(grep -c "^CARD" $W/log) = 1 ] && [ $(grep -c "^ALARM" $W/log) = 1 ]'
@@ -85,42 +85,62 @@ echo x >"$W/dev/modules/vps-builder/site.yml"
 push mixed; run
 chk "hardening + vps-builder/site.yml: card, no test files" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/hardening/x.sh" $W/log && grep -q -- "- modules/vps-builder/site.yml" $W/log && ! grep -q -- "tests/t.sh" $W/log'
 # #728: docs in a root module make no card
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"
-echo x >"$W/dev/modules/claude/sudo-window/README.md"
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"
+echo x >"$W/dev/modules/claude/gsu-run/README.md"
 push docs; run
 chk "README.md in a root module: no card" '! grep -q "^CARD" $W/log'
 # #541: gsu watcher files make no card; install.sh still does
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"
-echo x >"$W/dev/modules/claude/sudo-window/install-watch-gsu-runs.sh"
-echo x >"$W/dev/modules/claude/sudo-window/watch-gsu-runs.py"
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"
+echo x >"$W/dev/modules/claude/gsu-run/install-watch-gsu-runs.sh"
+echo x >"$W/dev/modules/claude/gsu-run/watch-gsu-runs.py"
 push gsuw; run
 chk "gsu watcher files only: no card" '! grep -q "^CARD" $W/log'
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"
-echo x >"$W/dev/modules/claude/sudo-window/watch-gsu-runs.py"
-echo x >"$W/dev/modules/claude/sudo-window/install.sh"
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"
+echo x >"$W/dev/modules/claude/gsu-run/watch-gsu-runs.py"
+echo x >"$W/dev/modules/claude/gsu-run/install.sh"
 push gsuw2; run
-chk "watcher + sudo-window/install.sh: card names install.sh only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/sudo-window/install.sh" $W/log && ! grep -q -- "- modules/claude/sudo-window/watch-gsu" $W/log'
+chk "watcher + gsu-run/install.sh: card names install.sh only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/gsu-run/install.sh" $W/log && ! grep -q -- "- modules/claude/gsu-run/watch-gsu" $W/log'
 # #905: audit-record user files make no card; claude-sudo-window.sh does
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"
 for f in install-sudo-audit-github-record.sh post-sudo-audits-to-github.sh retire-ran-sudo-plans.sh gsu-path; do
-  echo x >"$W/dev/modules/claude/sudo-window/$f"
+  echo x >"$W/dev/modules/claude/gsu-run/$f"
 done
 push audit; run
 chk "audit record user files only: no card" '! grep -q "^CARD" $W/log'
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"
-echo x >"$W/dev/modules/claude/sudo-window/install-sudo-audit-github-record.sh"
-echo x >"$W/dev/modules/claude/sudo-window/claude-sudo-window.sh"
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"
+echo x >"$W/dev/modules/claude/gsu-run/install-sudo-audit-github-record.sh"
+echo x >"$W/dev/modules/claude/gsu-run/claude-sudo-window.sh"
 push audit2; run
-chk "audit installer + claude-sudo-window.sh: card names the root one only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/sudo-window/claude-sudo-window.sh" $W/log && ! grep -q -- "install-sudo-audit" $W/log'
+chk "audit installer + claude-sudo-window.sh: card names the root one only" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/gsu-run/claude-sudo-window.sh" $W/log && ! grep -q -- "install-sudo-audit" $W/log'
+# #1107: a 100% rename of a root file is no change: no card
+mk; mkdir -p "$W/seed/modules/claude/old-dir"
+printf 'line1\nline2\nline3\nline4\nline5\n' >"$W/seed/modules/claude/old-dir/r.sh"
+git -C "$W/seed" add -A; git -C "$W/seed" commit -qm root; git -C "$W/seed" push -q "$W/remote.git" HEAD:main
+G pull -q origin main; git -C "$W/live" pull -q origin main
+mkdir -p "$W/dev/modules/claude/gsu-run"
+G mv modules/claude/old-dir/r.sh modules/claude/gsu-run/r.sh
+push rename100; run
+chk "pure rename into a root dir: no card" '! grep -q "^CARD" $W/log'
+chk "pure rename: still deployed" '[ "$(head_of)" = "$(G rev-parse HEAD)" ]'
+# rename plus an edit is a real change: card
+mk; mkdir -p "$W/seed/modules/claude/old-dir"
+printf 'line1\nline2\nline3\nline4\nline5\n' >"$W/seed/modules/claude/old-dir/r.sh"
+git -C "$W/seed" add -A; git -C "$W/seed" commit -qm root; git -C "$W/seed" push -q "$W/remote.git" HEAD:main
+G pull -q origin main; git -C "$W/live" pull -q origin main
+mkdir -p "$W/dev/modules/claude/gsu-run"
+G mv modules/claude/old-dir/r.sh modules/claude/gsu-run/r.sh
+echo extra >>"$W/dev/modules/claude/gsu-run/r.sh"
+push rename_edit; run
+chk "rename plus edit: card names the file" 'grep -q "^CARD Needs gsu plan" $W/log && grep -q -- "- modules/claude/gsu-run/r.sh" $W/log'
 # #469: no CARD_CMD/CARD_REPO -> REPO from BOARD_ENV, via gh
 mk; printf 'REPO=o/board\n' >"$W/benv"; mkdir -p "$W/bin"
 printf '#!/bin/bash\necho "GH $*" >>"$W/log"\n' >"$W/bin/gh"; chmod +x "$W/bin/gh"
-mkdir -p "$W/dev/modules/claude/sudo-window"; echo z >"$W/dev/modules/claude/sudo-window/h.sh"; push root2
+mkdir -p "$W/dev/modules/claude/gsu-run"; echo z >"$W/dev/modules/claude/gsu-run/h.sh"; push root2
 OUT=$(env -u CARD_CMD BOARD_ENV="$W/benv" BOARD_CONFIG="$W/benv" PATH="$W/bin:$PATH" "$S" 2>&1)
 chk "no card env: gh card on the board.env repo" 'grep -q "^GH issue create -R o/board --title Needs gsu plan" $W/log && ! grep -q "could not open gsu card" $W/log'
 echo 'echo fixed' >"$W/dev/a.sh"; push fix; run
 chk "a newer fixed commit is deployed" '[ $RC = 0 ] && [ "$(head_of)" = "$(G rev-parse HEAD)" ]'
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo 'if then' >"$W/dev/modules/claude/sudo-window/g.sh"; push rootbad; run
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"; echo 'if then' >"$W/dev/modules/claude/gsu-run/g.sh"; push rootbad; run
 chk "root file is not syntax-checked (no rollback)" '[ $RC = 0 ] && ! grep -q ALARM $W/log'
 mk; echo e >>"$W/live/a.sh"; echo 'echo n' >"$W/dev/c.sh"; push two; before=$(head_of); run
 chk "local edit: not deployed, alarm" '[ $RC = 1 ] && [ "$(head_of)" = "$before" ] && grep -q "local edits" $W/log'
@@ -161,34 +181,34 @@ chk "HEALTH_CMD fails: service restarted again on rollback" '[ $(grep -c "^resta
 mk; svc; printf '[Service]\nExecStart=/usr/bin/python3 -I %s/app/serve.py\nX=1\n' "$W/live" >"$W/dev/app.service"; printf '[Service]\nExecStart=/usr/bin/python3 -I %s/app/serve.py\nX=1\n' "$W/live" >"$W/dev/app.service"; push unitchg; run
 chk "changed unit file of a running service: restarted" 'grep -qx "restart app.service" $W/log'
 # one card per root file set
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo 'if then' >"$W/dev/modules/claude/sudo-window/g.sh"; echo 'if then' >"$W/dev/a.sh"; push r1; run
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"; echo 'if then' >"$W/dev/modules/claude/gsu-run/g.sh"; echo 'if then' >"$W/dev/a.sh"; push r1; run
 echo 'echo fixed' >"$W/dev/a.sh"; push r2; run
 chk "rejected + newer commit, same root files: one card" '[ $(grep -c "^CARD" $W/log) = 1 ]'
-echo y >>"$W/dev/modules/claude/sudo-window/g.sh"; echo 'echo m' >"$W/dev/m.sh"; push r3; run
+echo y >>"$W/dev/modules/claude/gsu-run/g.sh"; echo 'echo m' >"$W/dev/m.sh"; push r3; run
 chk "same root file set again later: still one card" '[ $(grep -c "^CARD" $W/log) = 1 ]'
 mkdir -p "$W/dev/modules/hardening"; echo h >"$W/dev/modules/hardening/h.sh"; push r4; run
 chk "a different root file set: a new card" '[ $(grep -c "^CARD" $W/log) = 2 ]'
 # ---- #703: a #N subject comments on that card, no twin card ----
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; push "#77 gsu step"; run
-chk "#N subject: note on card 77 with a Covers hint" 'grep -q "^NOTE 77 :: " $W/log && grep -q "Covers: #77" $W/log && grep -q -- "- modules/claude/sudo-window/g.sh" $W/log'
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"; echo x >"$W/dev/modules/claude/gsu-run/g.sh"; push "#77 gsu step"; run
+chk "#N subject: note on card 77 with a Covers hint" 'grep -q "^NOTE 77 :: " $W/log && grep -q "Covers: #77" $W/log && grep -q -- "- modules/claude/gsu-run/g.sh" $W/log'
 chk "#N subject: no twin card" '! grep -q "^CARD" $W/log'
-echo y >>"$W/dev/modules/claude/sudo-window/g.sh"; push "#77 again"; run
+echo y >>"$W/dev/modules/claude/gsu-run/g.sh"; push "#77 again"; run
 chk "same root set again: no second note" '[ $(grep -c "^NOTE" $W/log) = 1 ]'
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; push "no number"; run
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"; echo x >"$W/dev/modules/claude/gsu-run/g.sh"; push "no number"; run
 chk "no #N subject: the old card, no note" 'grep -q "^CARD Needs gsu plan" $W/log && ! grep -q "^NOTE" $W/log'
 # squash suffix (#PR) is a PR number, not a card (#744)
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; push "#721 Disk: x (part of #719) (#510)"; run
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"; echo x >"$W/dev/modules/claude/gsu-run/g.sh"; push "#721 Disk: x (part of #719) (#510)"; run
 chk "squash suffix: notes 721 and 719, not 510" 'grep -q "^NOTE 721 " $W/log && grep -q "^NOTE 719 " $W/log && ! grep -q "^NOTE 510 " $W/log && ! grep -q "Covers:.*#510" $W/log'
 mk; echo y >"$W/dev/a.sh"; push "#78 user-level change"; run
 chk "#N subject but no root file: no note, no card" '! grep -q "^NOTE\|^CARD" $W/log'
 # ---- #767: N.steps in the same merge: no gsu note for that card ----
-mk; mkdir -p "$W/dev/modules/claude/sudo-window" "$W/dev/wiki/queue"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; echo s >"$W/dev/wiki/queue/754.steps"; push "#754 with steps"; run
+mk; mkdir -p "$W/dev/modules/claude/gsu-run" "$W/dev/wiki/queue"; echo x >"$W/dev/modules/claude/gsu-run/g.sh"; echo s >"$W/dev/wiki/queue/754.steps"; push "#754 with steps"; run
 chk "N.steps in the merge: no note, no card" '! grep -q "^NOTE\|^CARD" $W/log'
 : >"$W/log"; run
 chk "N.steps skipped: setid recorded, no later post" '! grep -q "^NOTE\|^CARD" $W/log && [ -s $W/state/deploy-carded-sets.txt ]'
-mk; mkdir -p "$W/dev/modules/claude/sudo-window"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; push "#755 no steps"; run
+mk; mkdir -p "$W/dev/modules/claude/gsu-run"; echo x >"$W/dev/modules/claude/gsu-run/g.sh"; push "#755 no steps"; run
 chk "no N.steps: the note still posts" 'grep -q "^NOTE 755 " $W/log'
-mk; mkdir -p "$W/dev/modules/claude/sudo-window" "$W/dev/wiki/queue"; echo x >"$W/dev/modules/claude/sudo-window/g.sh"; echo s >"$W/dev/wiki/queue/754.steps"; push "#754 with #755 mixed"; run
+mk; mkdir -p "$W/dev/modules/claude/gsu-run" "$W/dev/wiki/queue"; echo x >"$W/dev/modules/claude/gsu-run/g.sh"; echo s >"$W/dev/wiki/queue/754.steps"; push "#754 with #755 mixed"; run
 chk "two cards, one with steps: note only the other" 'grep -q "^NOTE 755 " $W/log && ! grep -q "^NOTE 754 " $W/log && ! grep -q "Covers:.*#754" $W/log'
 # ---- #442: live tree must be on main ----
 mk; git -C "$W/live" checkout -q -b feat; echo n >"$W/dev/c.sh"; push two; before=$(head_of); run

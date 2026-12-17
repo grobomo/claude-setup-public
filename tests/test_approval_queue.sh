@@ -10,7 +10,7 @@ export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 D=$(cd "$(dirname "$0")/.." && pwd)
 Q=$D/tools/approval-queue
-G=$D/modules/claude/sudo-window/claude-sudo-window.sh
+G=$D/modules/claude/gsu-run/claude-sudo-window.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 export STATE_DIR=$T/state  # never the real deploy-main lock (#776)

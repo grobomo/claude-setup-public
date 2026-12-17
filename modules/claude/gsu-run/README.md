@@ -1,4 +1,4 @@
-# claude/sudo-window
+# claude/gsu-run
 
 Time-limited passwordless sudo for Claude, with a plan and an audit.
 Decision: wiki/decisions/0013 (B + D, user-approved 2026-12-06).
