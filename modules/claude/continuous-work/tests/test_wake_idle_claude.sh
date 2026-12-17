@@ -256,6 +256,30 @@ check "R5 heartbeat 1 h old (router stopped): no wake" '[ -f "$IDLE" ] && [ "$(r
 q 1 0 no 9; hb 10 busy "$(pr 600)"; out=$(sh "$S" 2>&1); sleep 1
 check "R6 user items and PRs both: secretary line wins" 'typed | grep -qF "1 item(s) from the user, oldest 9 min" && [ "$(rc_n)" = "$n" ]'
 rm -f "$HB" "$T/secst"
+# #1087 idle = asleep: ends an idle session once; a user item starts a fresh one
+export ASLEEP_ENABLED=1 START_CMD=$T/start
+printf '#!/bin/sh\necho x >> "%s/starts"\n' "$T" > "$T/start"; chmod +x "$T/start"
+tm kill-server 2>/dev/null; tm new-session -d -s work -x 200 -y 20 cat; sleep 1
+q 0 0 no 0; rm -f "$HB" "$STATE_DIR/handoff.md"
+echo "WAITING: user answers" > "$IDLE"
+out=$(sh "$S" 2>&1); sleep 1
+check "Z1 idle 0 min: not asleep yet" '[ -f "$IDLE" ] && [ ! -e "$STATE_DIR/asleep" ] && ! typed | grep -q "/exit"'
+touch -d '40 minutes ago' "$IDLE"
+out=$(sh "$S" 2>&1); sleep 1
+check "Z2 idle 40 min, nothing waits: /exit typed, asleep set, idle gone" 'typed | grep -qF "/exit" && [ -e "$STATE_DIR/asleep" ] && [ ! -f "$IDLE" ]'
+tm kill-server 2>/dev/null; tm new-session -d -s work -x 200 -y 20 cat; sleep 1
+out=$(sh "$S" 2>&1); sleep 1
+check "Z3 asleep, nothing new: no second /exit, no start" '! typed | grep -q "/exit" && [ ! -e "$T/starts" ] && [ -e "$STATE_DIR/asleep" ]'
+q 1 0 no 9
+out=$(sh "$S" 2>&1)
+check "Z4 user wrote: asleep removed, one start, handoff names it" '[ ! -e "$STATE_DIR/asleep" ] && [ "$(wc -l < "$T/starts")" = 1 ] && grep -q "1 item(s) from the user" "$STATE_DIR/handoff.md"'
+out=$(sh "$S" 2>&1)
+check "Z5 awake again: no second start" '[ "$(wc -l < "$T/starts")" = 1 ]'
+q 0 0 no 0; rm -f "$STATE_DIR/handoff.md" "$T/starts"
+echo "WAITING: x" > "$IDLE"; touch -d '40 minutes ago' "$IDLE"
+out=$(ASLEEP_ENABLED= sh "$S" 2>&1)
+check "Z6 switch off: never ends the session" '[ -f "$IDLE" ] && [ ! -e "$STATE_DIR/asleep" ]'
+unset ASLEEP_ENABLED START_CMD
 # Office watchdog age: #481 replaced #476's check; tests are in
 # test_watchdog_age.sh.
 # #338/#373: a plain timeout can hang on a child; always -k

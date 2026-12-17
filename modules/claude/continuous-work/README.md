@@ -19,6 +19,10 @@ Ideas taken from hook-runner and context-reset (user's earlier projects); clutte
 
 The todo app's Wake button writes `~/.local/state/claude-setup/wake-request` and starts `claude-wake.service`. `wake-idle-claude.sh` reads and removes the file on every run; if it is under 10 minutes old and Claude is idle, it types "Wake button (automated wake-up): ..." even with an empty secretary queue. The usual guards still apply (STOP-ALL, idle file, user typing in the last 90 s). A request that finds Claude busy is dropped, not kept for later.
 
+## Idle = asleep (#1087, off unless `ASLEEP_ENABLED=1` in `claude-wake.env`)
+
+An idle Claude re-reads its whole context on every wake-up. When the idle flag is older than `ASLEEP_AFTER_MIN` (30) and nothing waits (no user item, no worker PR to review, no Wake request), `wake-idle-claude.sh` types `/exit` once and writes `STATE_DIR/asleep`. `start-claude-work.sh` does not restart a slept session. Each timer tick (no AI) checks the same wake conditions; when one holds it removes `asleep`, writes `handoff.md` (counts only) and starts a fresh Claude. `start-work` by hand also wakes it. Compare usage before and after on `wiki/usage.md`.
+
 ## Handoff
 
 Before a planned restart or reboot, Claude writes `~/.local/state/claude-setup/handoff.md`
