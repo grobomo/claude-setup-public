@@ -1,0 +1,202 @@
+#!/usr/bin/python3 -I
+"""report-card-flow: how fast cards move, and where workers wait (#913).
+
+Usage: tools/report-card-flow [--days N] [--repo OWNER/NAME]
+       tools/report-card-flow --from-json FILE [--days N]
+
+Read-only. Reads every card (issue) updated in the last N days (7)
+with its Project status history (GitHub timeline events
+ProjectV2ItemStatusChangedEvent), plus the router heartbeat file.
+Prints markdown:
+- cycle: created -> first Verify (median, p90), worker vs manager
+  cards (worker = label worker-ok);
+- queue wait: first Queued -> first Now (median, p90);
+- rework: cards that reached Verify, and how many left Verify
+  and were worked again (reached Now) before the next Verify;
+- flow: new cards vs cards first reaching Verify/Done, per day;
+- flaps: moves undone within 30 min (A->B->A), board noise;
+- workers: share of worker time by router state (busy, no-cards,
+  ...), time-weighted from ROUTER_HISTORY. "no-cards" = a free
+  worker with nothing it may take.
+Env: ROUTER_HISTORY (STATE_DIR/router-history.jsonl), NOW (epoch,
+tests). --from-json: a list of cards as fetch() returns them.
+Exit 0, 2 usage, 3 gh failed.
+"""
+import datetime, json, os, statistics, subprocess, sys, time
+
+STATE = os.environ.get("STATE_DIR") or os.path.expanduser(
+    "~/.local/state/claude-setup")
+MAX_GAP = 15 * 60  # a heartbeat counts for at most 15 min
+FLAP = 30 * 60  # A->B->A within 30 min: a flap, not work
+
+QUERY = """query($q:String!,$after:String){search(type:ISSUE,first:50,
+query:$q,after:$after){pageInfo{hasNextPage endCursor}nodes{... on Issue{
+number title createdAt closedAt labels(first:20){nodes{name}}
+timelineItems(first:100,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]){
+nodes{... on ProjectV2ItemStatusChangedEvent{createdAt previousStatus
+status}}}}}}}"""
+
+
+def ts(s):
+    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+
+def fetch(repo, since):
+    """Cards updated since `since` (epoch), as plain dicts."""
+    day = datetime.datetime.fromtimestamp(since, datetime.timezone.utc)
+    q = f"repo:{repo} is:issue updated:>={day:%Y-%m-%d}"
+    out, after = [], None
+    while True:
+        args = ["gh", "api", "graphql", "-f", "query=" + QUERY, "-f", "q=" + q]
+        if after:
+            args += ["-f", "after=" + after]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            sys.stderr.write(r.stderr)
+            sys.exit(3)
+        s = json.loads(r.stdout)["data"]["search"]
+        for n in s["nodes"]:
+            if not n:
+                continue
+            out.append({
+                "number": n["number"], "title": n["title"],
+                "created": n["createdAt"], "closed": n.get("closedAt"),
+                "labels": [x["name"] for x in n["labels"]["nodes"]],
+                "moves": [(e["createdAt"], e.get("previousStatus") or "",
+                           e.get("status") or "")
+                          for e in n["timelineItems"]["nodes"] if e]})
+        if not s["pageInfo"]["hasNextPage"]:
+            return out
+        after = s["pageInfo"]["endCursor"]
+
+
+def hours(sec):
+    return f"{sec / 3600:.1f} h"
+
+
+def spread(vals):
+    """'median X, p90 Y (n=N)' or 'no data'."""
+    if not vals:
+        return "no data"
+    v = sorted(vals)
+    p90 = v[min(len(v) - 1, int(round(0.9 * (len(v) - 1))))]
+    return f"median {hours(statistics.median(v))}, p90 {hours(p90)} (n={len(v)})"
+
+
+def card_stats(cards, since):
+    cyc = {"worker": [], "manager": []}
+    wait, verified, rework, back = [], 0, 0, []
+    into_q, out_q, flaps = 0, 0, 0
+    for c in cards:
+        moves = sorted((ts(t), a, b) for t, a, b in c["moves"])
+        kind = "worker" if "worker-ok" in c["labels"] else "manager"
+        first_q = next((t for t, _, b in moves if b == "Queued"), None)
+        first_now = next((t for t, _, b in moves if b == "Now"), None)
+        first_v = next((t for t, _, b in moves if b == "Verify"), None)
+        if first_v and first_v >= since:
+            cyc[kind].append(first_v - ts(c["created"]))
+        if first_q and first_now and first_now > first_q and first_now >= since:
+            wait.append(first_now - first_q)
+        if first_v:
+            verified += 1
+            left, redo = False, False
+            for _, a, b in moves:
+                if a == "Verify" and b != "Verify":
+                    left = True
+                elif left and b == "Now":
+                    redo = True
+                elif b == "Verify":
+                    left = False
+            if redo:
+                rework += 1
+                back.append(c["number"])
+        if ts(c["created"]) >= since:
+            into_q += 1
+        done = next((t for t, _, b in moves if b in ("Verify", "Done")), None)
+        if done and done >= since:
+            out_q += 1
+        flaps += sum(1 for i in range(1, len(moves))
+                     if moves[i][2] == moves[i - 1][1]
+                     and moves[i][0] - moves[i - 1][0] < FLAP)
+    return cyc, wait, verified, rework, back, into_q, out_q, flaps
+
+
+def worker_states(lines, since, now):
+    """{state: seconds} summed over all workers, time-weighted."""
+    beats = {}
+    for line in lines:
+        try:
+            h = json.loads(line)
+            t = int(h["time"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if since <= t <= now and isinstance(h.get("workers"), dict):
+            beats[t] = h["workers"]
+    tot = {}
+    ks = sorted(beats)
+    for i, t in enumerate(ks):
+        gap = min((ks[i + 1] if i + 1 < len(ks) else now) - t, MAX_GAP)
+        for v in beats[t].values():
+            st = v.get("state") if isinstance(v, dict) else str(v)
+            tot[st] = tot.get(st, 0) + gap
+    return tot
+
+
+def main(argv):
+    days, repo, src = 7, None, None
+    it = iter(argv)
+    for a in it:
+        if a == "--days":
+            days = int(next(it, "0") or 0)
+        elif a == "--repo":
+            repo = next(it, None)
+        elif a == "--from-json":
+            src = next(it, None)
+        else:
+            sys.stderr.write(__doc__)
+            return 2
+    if days <= 0:
+        sys.stderr.write(__doc__)
+        return 2
+    now = int(os.environ.get("NOW") or time.time())
+    since = now - days * 86400
+    if src:
+        with open(src, encoding="utf-8") as f:
+            cards = json.load(f)
+    else:
+        if not repo:
+            here = os.path.dirname(os.path.abspath(__file__))
+            sys.path.insert(0, here)
+            from board_repo import board_repo  # noqa: E402
+            repo = board_repo()
+        cards = fetch(repo, since)
+    cyc, wait, ver, rew, back, iq, oq, fl = card_stats(cards, since)
+    print(f"## Card flow, last {days} days")
+    print()
+    print(f"- cycle (created -> Verify), worker cards: {spread(cyc['worker'])}")
+    print(f"- cycle, manager cards: {spread(cyc['manager'])}")
+    print(f"- queue wait (Queued -> Now): {spread(wait)}")
+    pct = f"{100 * rew // ver} %" if ver else "no data"
+    tail = (": " + " ".join(f"#{n}" for n in back[:10])) if back else ""
+    print(f"- rework: {rew} of {ver} verified cards went back from Verify ({pct}){tail}")
+    print(f"- flow: {iq} new cards, {oq} first reached Verify/Done"
+          f" ({iq / days:.1f} vs {oq / days:.1f} per day)")
+    print(f"- board flaps (a move undone within 30 min): {fl}")
+    p = os.environ.get("ROUTER_HISTORY") or os.path.join(STATE, "router-history.jsonl")
+    try:
+        with open(p, encoding="utf-8") as f:
+            st = worker_states(f, since, now)
+    except OSError:
+        st = {}
+    total = sum(st.values())
+    if total:
+        parts = ", ".join(f"{k} {100 * v / total:.0f} %"
+                          for k, v in sorted(st.items(), key=lambda x: -x[1]))
+        print(f"- worker time: {parts}")
+    else:
+        print("- worker time: no data (no router history)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
