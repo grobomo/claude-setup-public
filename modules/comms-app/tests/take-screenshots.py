@@ -1440,7 +1440,9 @@ def shots(page, mode):
     page.evaluate("scrollTo(0,1200)"); page.wait_for_timeout(300)
     page.evaluate("scrollTo(0,1600)"); page.wait_for_timeout(300)
     g = page.evaluate(hdr); snap("7a-float-down")
-    if (abs(g[0]) > 1 or abs(g[2] - g[1]) > 2 or g[5] == "wide"):
+    # the title sits below the Approve bar (#844): top = bar height
+    ah = page.evaluate("parseFloat(document.documentElement.style.getPropertyValue('--ah'))||0")
+    if (abs(g[0] - ah) > 1 or abs(g[2] - g[1]) > 2 or g[5] == "wide"):
         fail("#214 float on scroll down wrong: %r" % g)
     # #446: the usage + resource line is pinned too: right under the
     # links row (not over it), search bar right under it, on screen.
@@ -1465,7 +1467,7 @@ def shots(page, mode):
       document.querySelector('#totop').className,
       document.querySelector('#links').getBoundingClientRect().bottom,
       document.querySelector('#cstat').getBoundingClientRect().top]""")
-    if abs(g[0]) > 1 or g[1] > 0 or g[2] == "wide":
+    if abs(g[0] - ah) > 1 or g[1] > 0 or g[2] == "wide":
         fail("#175 scroll down wrong: %r" % g)
     page.evaluate("scrollTo(0,1400)"); page.wait_for_timeout(300)
     g = page.evaluate("""[document.querySelector('#links').getBoundingClientRect().bottom,
@@ -1498,7 +1500,7 @@ def shots(page, mode):
             Math.min(...bs) >= 44, A.height <= innerHeight * .3 + 1,
             h.top >= A.bottom - 1]})()""")
         snap("4f-approve-float-%d" % n)
-        if a != ["fixed", True, True, True, True, True]:
+        if a != ["fixed", True, True, True, True]:
             fail("#844 approve bar with %d run(s): %r" % (n, a))
         page.unroute("**/api/approvals")
     page.route("**/api/approvals", lambda r: r.fulfill(json=[]))

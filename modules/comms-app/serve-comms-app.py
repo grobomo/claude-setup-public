@@ -4283,7 +4283,7 @@ input,textarea,select,#close,#newclose,#setclose{background:var(--card);color:va
 body.conv #modal{background:var(--bg)}#setmodal{z-index:11}/* #211: over the issue header (tie, later in page); #142: ? stays on top (added last) */#newmodal{z-index:11}/* #269: same for the new issue form (help.js adds it before ?) */
 body:has(#newmodal:not([hidden])) #help,body:has(#setmodal:not([hidden])) #help{display:none}/* #972: a form dialog owns the screen: no ? over its x */
 body.conv:has(#modal:not([hidden])) h1{position:fixed;top:0;left:0;right:0;margin:0;z-index:11}
-body.conv #box{inset:var(--hh,2.6em) 0 0 0;border-radius:0;animation:slidein .25s ease-out}
+body.conv #box{inset:calc(var(--hh,2.6em) - var(--ah,0px)) 0 0 0;border-radius:0;animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
 .drop{animation:drop .4s ease-in backwards}
 @keyframes drop{from{transform:translateY(-100vh)}75%{transform:none}87%{transform:translateY(-.25em)}to{transform:none}}
