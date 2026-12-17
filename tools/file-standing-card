@@ -10,7 +10,12 @@ not filed again within its cadence.
   file-standing-card            dry run: say what would be filed
   file-standing-card --apply    file it (board add) and record it
 
-Env (tests fake these): STANDING_LIST (the list), STANDING_STATE
+#995 (phase 2 of #976): when no standing job is due, the top entry of
+wiki/plans/backlog.md without a "- filed: #N" line is filed instead,
+and that line is added (the backlog file is the record). Cards are P4
+so user cards (P3) go first.
+
+Env (tests fake these): STANDING_LIST (the list), BACKLOG_LIST, STANDING_STATE
 (json: id -> epoch filed), STANDING_NOW (epoch), ROUTE_BOARD_CMD
 (default tools/board). Never uses the manager label (decision 0087).
 """
@@ -20,8 +25,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = os.environ.get("STANDING_LIST") or os.path.join(HERE, "..", "wiki", "plans", "standing-work.md")
 STATE_DIR = os.environ.get("STATE_DIR") or os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-setup")
+BACKLOG = os.environ.get("BACKLOG_LIST") or os.path.join(HERE, "..", "wiki", "plans", "backlog.md")
 STATE = os.environ.get("STANDING_STATE") or os.path.join(STATE_DIR, "standing-filed.json")
 LABEL = "worker-ok"
+PRIO = "P4"  # #995: below user cards (P3)
 
 
 def parse(text):
@@ -38,6 +45,30 @@ def parse(text):
         items.append({"id": head.strip(), "cadence_s": secs, "title": title.group(1),
                       "plan": "Plan: " + " ".join(plan.group(1).split())})
     return items
+
+
+def parse_backlog(text):
+    """[{id, title, plan}] of entries with no "- filed: #N" line."""
+    items = []
+    for sec in re.split(r"(?m)^## ", text)[1:]:
+        head, _, rest = sec.partition("\n")
+        title = re.search(r"(?m)^- title:\s*(.+?)\s*$", rest)
+        plan = re.search(r"(?ms)^Plan:\s*(.+?)(?=^- filed:|\Z)", rest)
+        if not (title and plan) or re.search(r"(?m)^- filed:\s*#\d+", rest):
+            continue
+        items.append({"id": head.strip(), "title": title.group(1),
+                      "plan": "Plan: " + " ".join(plan.group(1).split())})
+    return items
+
+
+def mark_filed(text, id_, number):
+    """Add "- filed: #N" at the end of entry id_ (before the next heading)."""
+    parts = re.split(r"(?m)^(?=## )", text)
+    for i, sec in enumerate(parts):
+        if sec.startswith("## ") and sec.split("\n", 1)[0][3:].strip() == id_:
+            parts[i] = sec.rstrip("\n") + f"\n- filed: #{number}\n" + ("\n" if i < len(parts) - 1 else "")
+            break
+    return "".join(parts)
 
 
 def load_state():
@@ -75,20 +106,37 @@ def main(argv):
         return 1
     state = load_state()
     it = due(items, state, now)
+    backlog = False
     if not it:
-        print("nothing due")
-        return 0
+        try:
+            with open(BACKLOG, encoding="utf-8") as f:
+                btext = f.read()
+            todo = parse_backlog(btext)
+        except OSError:
+            todo = []
+        if not todo:
+            print("nothing due")
+            return 0
+        it, backlog = todo[0], True
     if not apply:
         print(f"would file {it['id']}: {it['title']}")
         return 0
     cmd = shlex.split(os.environ.get("ROUTE_BOARD_CMD") or os.path.join(HERE, "board"))
-    r = subprocess.run(cmd + ["add", "Queued", it["title"], it["plan"], "--label", LABEL],
+    r = subprocess.run(cmd + ["add", "Queued", it["title"], it["plan"], "--label", LABEL, "--label", PRIO],
                        capture_output=True, text=True, timeout=120)
     if r.returncode:
         print(f"board add failed: {r.stderr.strip()[:200]}")
         return 1
-    state[it["id"]] = now
-    save_state(state)
+    if backlog:
+        m = re.search(r"#(\d+)", r.stdout)
+        if not m:
+            print("filed, but no card number in board output; backlog not marked")
+            return 1
+        with open(BACKLOG, "w", encoding="utf-8") as f:
+            f.write(mark_filed(btext, it["id"], m.group(1)))
+    else:
+        state[it["id"]] = now
+        save_state(state)
     print(f"filed {it['id']}: {r.stdout.strip()[:100]}")
     return 0
 
