@@ -13,6 +13,7 @@ cat >"$T/bin/gh" <<EOF2
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 [ "\$1" = api ] && { cat "$T/files.json"; exit \${GH_RC:-0}; }
+[ "\$1" = pr ] && { cat "$T/pv.json"; exit 0; }
 exit 1
 EOF2
 cat >"$T/bin/board" <<EOF2
@@ -61,6 +62,14 @@ unmoved "unknown card: no move"
 file wiki/queue/123.steps removed
 run "steps file removed" 0 --pr 7 -R o/p
 unmoved "removed steps: no move"
+# gh pr view (no -R) marks deletions as changeType DELETED (PR 888)
+pv() { printf '{"files":[{"path":"%s","changeType":"%s"}]}' "$1" "$2" >"$T/pv.json"; }
+pv wiki/queue/123.steps DELETED
+run "pr view: steps deleted" 0 --pr 7
+unmoved "pr view deleted: no move"
+pv wiki/queue/123.steps ADDED
+run "pr view: steps added" 0 --pr 7
+moved "pr view added: moved" 123
 file wiki/queue/sub/123.steps
 run "other path" 0 --pr 7 -R o/p
 unmoved "wiki/queue/sub: no move"
