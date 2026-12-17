@@ -27,7 +27,7 @@ i = src.index("window.tfetch=")
 tf = src[i:src.index("window.picShrink=", i)]
 check("tfetch uses an AbortController and a timer", "new AbortController()" in tf and "setTimeout(" in tf and "c.abort()" in tf)
 check("tfetch passes the signal to fetch", "o.signal=c.signal" in tf and "fetch(u,o)" in tf)
-check("tfetch turns AbortError into the timeout text", 'e.name=="AbortError"' in tf and "throw window.TIMEOUT_TEXT" in tf)
+check("tfetch turns AbortError into the timeout text", 'e.name=="AbortError"' in tf and ":window.TIMEOUT_TEXT" in tf)
 check("timeout is 90 s", "window.NEW_TIMEOUT_MS=90000" in src)
 check("timeout text says to check the board",
       'TIMEOUT_TEXT="timed out: the server is slow; check the board before you try again"' in src)

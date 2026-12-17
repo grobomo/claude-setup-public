@@ -1978,6 +1978,42 @@ def shots(page, mode):
     if not page.is_visible("#newmodal"):
         fail("#142 + form closed after create")
     page.click("#newclose"); page.unroute("**/api/new")
+    # #959: a create that times out says "could not reach" when no ping got
+    # through while it waited, else "slow"; one retry with the same cid.
+    def timeout_case(pings_ok, want):
+        seen = []
+        sent = []  # a working ping flushes the kept failure to the log
+        on_req = lambda r: sent.append(r.post_data) if (
+            r.method == "POST" and "api/client-error" in r.url
+            and "fetch-fail" in (r.post_data or "")) else None
+        page.on("request", on_req)
+        page.evaluate("window.NEW_TIMEOUT_MS=1200")
+        page.evaluate("""ok=>{window.POK=0;window.PTRY=0;window.__pi=setInterval(
+            ()=>{window.PTRY=Date.now();if(ok)window.POK=Date.now()},150)}""", pings_ok)
+        page.route("**/api/new", lambda r: seen.append(
+            json.loads(r.request.post_data)["cid"]))  # never answered
+        if not pings_ok:  # the page's own live pings must not get through
+            page.route("**/api/active", lambda r: r.abort())
+        page.click("#new"); fill_create()
+        try:
+            page.wait_for_selector("#nmsg >> text=" + want, timeout=15000)
+        except Exception:
+            fail("#959 no %r after a timeout (pings_ok=%s): %r" % (
+                want, pings_ok, page.inner_text("#nmsg")))
+        page.evaluate("clearInterval(window.__pi)")
+        page.unroute("**/api/new")
+        if not pings_ok:
+            page.unroute("**/api/active")
+        if len(seen) != 2 or seen[0] != seen[1]:
+            fail("#959 retry did not reuse the id: %r" % seen)
+        page.wait_for_timeout(300)
+        page.remove_listener("request", on_req)
+        if not sent and not page.evaluate("JSON.parse(localStorage.getItem('fetchfail')||'[]').length"):
+            fail("#959 the failure was not kept for the log")
+        page.evaluate("localStorage.removeItem('fetchfail')")
+        page.click("#newclose")
+    timeout_case(False, "could not reach the server")
+    timeout_case(True, "timed out: the server is slow")
     page.click("#help"); page.click("#hchat")
     page.wait_for_selector("#chatframe")
     page.frame_locator("#chatframe").locator("#chatlog").wait_for(state="attached")

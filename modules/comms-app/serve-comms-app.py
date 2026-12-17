@@ -1106,6 +1106,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ask_rules  # noqa: E402  #284: one rule table for the buttons
 import login_gate  # noqa: E402  #261: opt-in TOTP login
 import client_errors  # noqa: E402  #110: JS error log
+import repeat_ids  # noqa: E402  #959: same new-issue id, one issue
 import queue_order  # noqa: E402  #542: saved order of Queued cards
 import gsu_review  # noqa: E402  #563: swipe review of gsu steps
 import chat_threads  # noqa: E402  #794: step questions in the chat, unread badge
@@ -2994,6 +2995,7 @@ def client_error_queue(title, body):
 
 
 CLIENT_ERRORS = client_errors.ClientErrors(STATE, client_error_queue)
+REPEAT_IDS = repeat_ids.RepeatIds()
 
 
 def p0_queue(title, body):
@@ -4424,7 +4426,7 @@ $("box").addEventListener("scroll",function(){if(this.scrollTop<=0)earlier()},{p
 var LASTJ="";
 // #139: count minutes in use: visible and touched in the last 5 min.
 var ACT=Date.now();["pointerdown","keydown","scroll"].forEach(function(e){document.addEventListener(e,function(){ACT=Date.now()},{capture:true,passive:true})});
-function active(){if(document.hidden||Date.now()-ACT>300000)return;fetch("api/active",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).catch(function(){})}
+function active(){if(document.hidden||Date.now()-ACT>300000)return;window.PTRY=Date.now();fetch("api/active",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:T})}).then(function(r){if(r.ok){window.POK=Date.now();window.flushFails&&window.flushFails()}}).catch(function(){})}
 function live(){if(document.hidden)return;active();usage();approve();
 fetch(lq()).then(function(r){if(!r.ok)throw new Error("list HTTP "+r.status);return r.json()}).then(function(d){if(!Array.isArray(d))return;var j=JSON.stringify(d);
  if(j!=cl()){localStorage.setItem("list",j);show(d)}}).catch(function(){});liveIssue()}
@@ -4745,8 +4747,20 @@ window.fileKit={accept:"image/*,.pdf,.txt,.md,.log,.csv,.json,.yaml,.yml,.conf",
   c.appendChild(n);c.appendChild(z);c.appendChild(x);return c}};
 // #894: every phone-facing write has a time limit and an error text
 window.NEW_TIMEOUT_MS=90000;window.TIMEOUT_TEXT="timed out: the server is slow; check the board before you try again";
-window.tfetch=function(u,o){var c=new AbortController(),t=setTimeout(function(){c.abort()},window.NEW_TIMEOUT_MS);o.signal=c.signal;
- return fetch(u,o).catch(function(e){if(e&&e.name=="AbortError")throw window.TIMEOUT_TEXT;throw e}).then(function(r){clearTimeout(t);return r},function(e){clearTimeout(t);throw e})};
+window.NOREACH_TEXT="could not reach the server (check your connection)";
+// #959: a failed fetch is told apart: no api/active ping got through while
+// we waited = the request never arrived (not "server slow"), and is kept
+// in localStorage "fetchfail" until a ping works again, then sent to the log.
+window.noteFail=function(u,s,ms,reached){try{var l=JSON.parse(localStorage.getItem("fetchfail")||"[]");
+ l.push({url:String(u).split("?")[0].slice(0,100),start:s,ms:ms,online:navigator.onLine?1:0,ping:reached?1:0});
+ localStorage.setItem("fetchfail",JSON.stringify(l.slice(-10)))}catch(e){}};
+window.flushFails=function(){try{var l=JSON.parse(localStorage.getItem("fetchfail")||"[]");if(!l.length||!T)return;localStorage.removeItem("fetchfail");
+ l.forEach(function(f){fetch("api/client-error",{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({token:T,kind:"fetch-fail",msg:"fetch failed: "+f.url,url:f.url,start:f.start,ms:f.ms,online:f.online,ping:f.ping,page:location.pathname,ua:navigator.userAgent})}).catch(function(){window.noteFail(f.url,f.start,f.ms,f.ping)})})}catch(e){}};
+window.tfetch=function(u,o){var s=Date.now(),c=new AbortController(),t=setTimeout(function(){c.abort()},window.NEW_TIMEOUT_MS);o.signal=c.signal;
+ function bad(e){clearTimeout(t);var ok=window.POK>=s,dead=!ok&&window.PTRY>=s;window.noteFail(u,s,Date.now()-s,ok);
+  if(e&&e.name=="AbortError")throw dead?window.NOREACH_TEXT:window.TIMEOUT_TEXT;throw e}
+ return fetch(u,o).then(function(r){clearTimeout(t);return r},bad)};
 window.picShrink=function(u,rev,ok,bad){var im=new Image();im.onerror=bad;
  im.onload=function(){if(rev)URL.revokeObjectURL(u);var s=Math.min(1,2000/Math.max(im.width,im.height)),d="";
  for(var i=0;i<8;i++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*s));c.height=Math.max(1,Math.round(im.height*s));
@@ -4855,10 +4869,12 @@ g("nbody").addEventListener("paste",function(e){var c=e.clipboardData||{},fs=nfi
 window.openNewIssue=open;fb.onclick=function(){if(!pan.hidden)pm.onclick();open("close")};
 g("newclose").onclick=shut;
 g("ncreate").onclick=function(){if(!g("ntitle").value.trim()){g("nmsg").textContent="title needed";return}g("nmsg").textContent="creating...";
- var L=NP.slice();Promise.all(L.map(function(e){return e.p})).then(function(){
+ var L=NP.slice(),cid=Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+ function go(k){return tfetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
+ body:g("nbody").value+pgmd(),prio:g("nprio").value,project:g("nproj").value,pics:L.length?L.map(function(e){return e.name}):undefined,cid:cid,token:T})}).catch(function(w){if(k)throw w;g("nmsg").textContent="retrying...";return go(1)})}
+ Promise.all(L.map(function(e){return e.p})).then(function(){
  if(L.some(function(e){return e.err})){g("nmsg").textContent="an attachment did not upload: remove it (x) and add it again";return}
- tfetch("api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g("ntitle").value,
- body:g("nbody").value+pgmd(),prio:g("nprio").value,project:g("nproj").value,pics:L.length?L.map(function(e){return e.name}):undefined,token:T})}).then(function(r){return r.json().then(function(d){
+ go(0).then(function(r){return r.json().then(function(d){
  if(!r.ok){g("nmsg").textContent="failed: "+(d.error||r.status);return}
  g("ntitle").value="";g("nbody").value="";g("nprio").value="Auto";NP=[];nshow();dispatchEvent(new CustomEvent("issuecreated",{detail:d.n}));
  if(mode=="close"){shut();sent.hidden=false;setTimeout(function(){sent.hidden=true},1000)}
@@ -5412,10 +5428,13 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/api/new":  # #894: bound the whole handler
             GH_DEADLINE.t = time.monotonic() + NEW_BUDGET_S
+        self.rid = None
         try:
             return self.post_route()
         finally:
             GH_DEADLINE.t = None
+            if self.rid:  # #959: a failed first try frees its id
+                REPEAT_IDS.release(self.rid)
 
     def post_route(self):
         if LOGIN.enabled:
@@ -5556,6 +5575,14 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(502, json.dumps({"error": str(e)}))
             if not title or pval not in ("Auto", "P0", "P1", "P2", "P3", "P4") or not ok_proj:
                 return self.out(400, '{"error":"title, priority and project needed"}')
+            cid = d.get("cid")  # #959: the same id twice = one issue
+            if isinstance(cid, str) and repeat_ids.ID.fullmatch(cid):
+                n0, owner = REPEAT_IDS.claim(cid, NEW_BUDGET_S)
+                if n0 is not None:
+                    return self.out(200, json.dumps({"ok": True, "n": n0, "repeat": True}))
+                if not owner:
+                    return self.out(502, json.dumps({"error": "server slow: the first try is still running; check the board"}))
+                self.rid = cid
             names = d.get("pics") or []
             if names:  # #143: already uploaded; names only
                 code, md = pending_md(names)  # #774: pictures and files
@@ -5579,6 +5606,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if names:
                 pending_drop(names)
             n = (r or {}).get("number")
+            if self.rid and n:
+                REPEAT_IDS.done(self.rid, n)
             self.audit("new", n)
             try:  # #500: Auto = no field; L2 fills an empty one
                 if pval != "Auto":

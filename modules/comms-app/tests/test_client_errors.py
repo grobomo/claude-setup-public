@@ -51,6 +51,17 @@ check("stack cut to 2 KB, msg to 300, controls removed",
       code == 200 and len(r["stack"]) == 2048 and len(r["msg"]) == 300 and "\x00" not in r["msg"] and "\x1b" not in r["msg"])
 check("record has client and time", r["client"] == "a" and r["time"] == t[0])
 
+# #959: a fetch that failed is logged with its fields, and raises no alert
+d, sent, c = make(clock)
+ff = {"kind": "fetch-fail", "msg": "fetch failed: api/new", "url": "api/new", "start": 5, "ms": 90000, "online": 1, "ping": 0}
+code, _ = c.record("a", ff)
+r = lines(d)[0]
+check("fetch-fail keeps kind, url, start, ms, online, ping",
+      code == 200 and (r["kind"], r["url"], r["start"], r["ms"], r["online"], r["ping"]) == ("fetch-fail", "api/new", 5, 90000, 1, 0))
+check("fetch-fail queues no alert", not sent)
+check("fetch-fail with a bad field gives 400", c.record("a", dict(ff, ms="9"))[0] == 400 and c.record("a", dict(ff, ping=True))[0] == 400)
+check("a plain error has no kind and still alerts", c.record("a", good())[0] == 200 and len(sent) == 1 and "kind" not in lines(d)[-1])
+
 # the 11th error from one client in a minute is dropped
 d, sent, c = make(clock)
 codes = [c.record("a", good(line=i))[0] for i in range(11)]

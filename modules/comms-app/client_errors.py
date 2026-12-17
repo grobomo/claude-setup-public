@@ -5,7 +5,8 @@ window.onerror / unhandledrejection. This module checks and caps the
 body, appends one JSON line to STATE/client-errors.jsonl (1 MB cap,
 one .1 rotation), limits each client, and queues at most one
 secretary alert per new error signature a day. No user input is
-sent by the page, only the error. Stdlib only.
+sent by the page, only the error. #959: a fetch that timed out or
+failed is logged too (kind fetch-fail: url, start, ms, online, ping), no alert. Stdlib only.
 """
 import hashlib, json, os, re, threading, time
 
@@ -31,6 +32,17 @@ def clean(body):
         if isinstance(v, bool) or not isinstance(v, int):
             return None
         rec[k] = max(0, min(v, 10**7))
+    if body.get("kind") == "fetch-fail":   # #959: a fetch that timed out or failed
+        rec["kind"] = "fetch-fail"
+        v = body.get("url", "")
+        if not isinstance(v, str):
+            return None
+        rec["url"] = _CTRL.sub("?", v)[:100]
+        for k in ("start", "ms", "online", "ping"):   # start: epoch ms; ping: 1 = an api/active ping got through
+            v = body.get(k, 0)
+            if isinstance(v, bool) or not isinstance(v, int):
+                return None
+            rec[k] = max(0, min(v, 10**14))
     return rec
 
 
@@ -59,7 +71,8 @@ class ClientErrors:
             rec["time"] = int(now)
             rec["client"] = client
             self._append(rec)
-            self._alert(rec, now)
+            if rec.get("kind") != "fetch-fail":   # a network drop is no bug: log only
+                self._alert(rec, now)
         return 200, {"ok": True}
 
     def _append(self, rec):
