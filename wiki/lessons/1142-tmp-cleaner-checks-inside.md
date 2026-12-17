@@ -1,0 +1,3 @@
+# Lesson: an old top-level mtime does not mean a temp dir is unused; check its contents and live cwds too (#1142)
+
+A directory's mtime changes only when entries are added or removed directly in it. A worktree in /tmp can have a 5-day-old top level while files deep inside were written a minute ago, and a process can sit in it as cwd without writing anything. So a cleaner that uses `find -mtime +2` on the top level alone would delete live work. Before deleting, also check `find ENTRY -mtime -N -print -quit` (any fresh content), the cwd links in /proc of your own processes, and `git worktree list` of your repos. Use `find -P` and `rm -rf` (neither follows symlinks) so a link to outside is removed as a link only.

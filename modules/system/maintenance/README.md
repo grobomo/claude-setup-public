@@ -135,3 +135,7 @@ Decision 0040 turned on sudo I/O logs (`log_output`) for the worker accounts; no
 - Test (no root, fake tree and systemctl): `sh tests/test_prune_sudo_io_logs.sh`
 
 Sources: sudoers(5) on this machine (sudo-1.9.17): `iolog_dir` (default /var/log/sudo-io), `iolog_file` (default `%{seq}`), no expiry option. find(1): `-P`, `-mtime`.
+
+## clean-own-tmp.sh (#1142)
+
+Run as each worker (no root): deletes the worker's own top-level entries in /tmp and /var/tmp older than 2 days. Keeps anything with content newer than that, a live cwd of the worker's processes, or a git worktree still registered in one of the worker's repos (`git worktree prune` runs first). Symlinks are never followed. `--dry-run` lists entries and the total. Daily via the user units `clean-own-tmp.service` and `clean-own-tmp.timer`; install per worker: copy both to `~/.config/systemd/user/`, then `systemctl --user enable --now clean-own-tmp.timer`. Test: `bash tests/test_clean_own_tmp.sh`.
