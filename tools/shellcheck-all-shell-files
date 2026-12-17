@@ -57,19 +57,41 @@ fi
 
 files=$(list_files)
 cd "$repo"
-# Batches of 25: one call on all files held ~340 MB on a 2.4 GB
-# server under load; xargs exits non-0 if any batch finds problems.
+# One call per file, under a memory cap and a time cap (#1048): shellcheck
+# on a 1900-line file once took 650 MB and filled the swap of a 2.4 GB
+# server. A file over a cap is one clear FAIL line, not a slowdown.
+# Env: SHELLCHECK_MAX_MB (default 300), SHELLCHECK_MAX_SECS (60).
 # One "FAIL FILE:LINE:COL: LEVEL: TEXT [SCnnnn]" line per finding
 # (-f gcc): tools/run-local-tests shows FAIL lines in its summary.
-lint() {  # D-flag, extra shellcheck args...
-  local d=$1; shift
-  printf '%s\n' "$files" | sed -n "s/^$d\t//p" | tr '\n' '\0' \
-    | xargs -0 -r -n 25 "$sc" -f gcc -S warning "$@"
+max_mb=${SHELLCHECK_MAX_MB:-300}
+max_s=${SHELLCHECK_MAX_SECS:-60}
+peak_max=0; peak_file=
+lint_one() {  # FILE, extra shellcheck args...; sets rc=1 on trouble
+  local f=$1 out crc kb; shift
+  out=$("$here/run-capped" "$max_mb" "$max_s" "$work/peak" \
+        "$sc" -f gcc -S warning "$@" -- "$f" 2>&1) && crc=0 || crc=$?
+  kb=$(cat "$work/peak" 2>/dev/null || echo 0)
+  if [ "$kb" -gt "$peak_max" ]; then peak_max=$kb; peak_file=$f; fi
+  [ "$crc" -eq 0 ] && return 0
+  if [ "$crc" -eq 124 ]; then
+    echo "FAIL shellcheck: $f over $max_s s (split the file)"
+  elif ! grep -q ':[0-9]*:[0-9]*: ' <<<"$out" \
+       && { [ "$crc" -gt 128 ] || grep -q 'out of memory\|virtual memory' <<<"$out"; }; then
+    echo "FAIL shellcheck: $f over $max_mb MB (split the file)"
+  else
+    printf '%s\n' "$out" | sed 's/^/FAIL /'
+  fi
+  rc=1
 }
 rc=0
-{ lint s || rc=1; lint n -s sh || rc=1; } > "$work/out" 2>&1
-sed 's/^/FAIL /' "$work/out"
+{
+  while IFS=$'\t' read -r d f; do
+    if [ "$d" = s ]; then lint_one "$f"; else lint_one "$f" -s sh; fi
+  done <<<"$files"
+} > "$work/out"
+cat "$work/out"
 n=$(printf '%s\n' "$files" | grep -c . || true)
+echo "peak: $((peak_max / 1024)) MB ($peak_file), cap $max_mb MB"
 if [ "$rc" -eq 0 ]; then
   echo "ok: shellcheck -S warning clean on $n shell files"
 else
