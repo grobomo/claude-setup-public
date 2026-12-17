@@ -23,6 +23,24 @@ Growth (#755): each run also saves a sample (time, used KB) in the state file (l
 disk / 67% level 1->2 (card posted) growing 2930 MB/h, full in about 17 h, xz 1.2G
 ```
 
+Jumps (#1096): one big step must not read as a steady rate (on 2026-12-17 a single +3.4 GB step gave "growing 585 MB/h, full in about 3 h" on a flat disk). A step is a change between two neighbour samples of over 1 GB that is also over 5 times the median rate of all neighbour pairs in the 6 h window. Steps are named and left out of the rate:
+```
+jumped +3.4 GB between 03:45 and
+04:15; otherwise growing 48 MB/h,
+full in about 1019 h
+```
+Why "5x the median" and not only "over 1 GB": steady growth of 5 GB/h is 1.25 GB per 15 min; every interval would look like a jump and the real trend would vanish. All-alike steps are a trend. Why not a fit over all samples (least squares, Theil-Sen): a level shift in the middle of the window drags both; removing the step is simpler to explain on a card. Needs at least 3 neighbour pairs to call anything a jump.
+
+Disk was full (#1096): a disk that fills and frees again between two 15-min samples is invisible to `df` (on 2026-12-17 `/` was full for about 30 s at 04:00; samples at 03:45 and 04:15 said 24.0 and 27.4 GB). The programs that hit it log "No space left on device" (errno 28, ENOSPC). So each run also reads the journal since the last run (first run: 15 min; at most 24 h), system and user journal separately, and counts lines with "No space left on device", "ENOSPC" or "Errno 28". If any, the journal line ends with
+```
+/ was full at 04:00 (12 errors,
+units: a.service, b.service)
+(card posted)
+```
+and a card "Critical: / was full at 04:00" (label P1) is posted, whatever the current %; then no new "was full" card for 6 h (the line still says it). A failed post scans the same window again on the next run. Units are the `_SYSTEMD_UNIT`, `_SYSTEMD_USER_UNIT` or `SYSLOG_IDENTIFIER` of the lines (first 5). Times are server local time.
+
+Journal access: an account outside group `systemd-journal` cannot read the system journal (`journalctl --system` exits 1: "No journal files were opened due to insufficient permissions"). Then the line ends with `system journal not readable` and only the user journal counts. Check with `id`; the admin can add the account with `usermod -aG systemd-journal USER` (`man systemd-journald`, section "Access Control").
+
 Options (for tests or another disk): `--path`, `--warn`, `--urgent`, `--critical`, `--rearm`, `--state`.
 
 Note: on first install at 81% it posts one urgent card right away. That is intended.
@@ -84,4 +102,4 @@ rm $D/disk-monitor.json
 ```
 
 ## Test
-`sh modules/monitoring/disk-monitor/tests/test_disk_monitor.sh` (fake df, du and card command; a temp scratch tree): threshold 10% -> one card, second run -> still one, below re-arm -> re-armed, levels, failed post retried, masking; cleanup dry-run lists only old dirs and skips new, running, non-UUID and symlinked ones. Also run by `tools/run-local-tests`.
+`sh modules/monitoring/disk-monitor/tests/test_disk_monitor.sh` (fake df, du and card command; a temp scratch tree): threshold 10% -> one card, second run -> still one, below re-arm -> re-armed, levels, failed post retried, masking; jump vs trend (flat+step, steady 5 GB/h, drop, shrink); was-full from a fake journal (card, 6 h quiet, scan window, denied system journal, failed post retried); cleanup dry-run lists only old dirs and skips new, running, non-UUID and symlinked ones. Also run by `tools/run-local-tests`.

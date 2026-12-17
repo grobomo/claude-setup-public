@@ -43,6 +43,25 @@ of zero or less gives "not growing" (no estimate), too little data
 same no-repeat rules as any other level. Old state files
 ({level,pct} only) load as "no samples".
 
+Jumps (#1096): a step between two neighbour samples (over 1 GB and
+over 5x the median rate of all neighbour pairs in the 6 h) is left out
+of the rate and named: "jumped +3.4 GB between 03:45 and 04:15;
+otherwise growing 48 MB/h, full in about 900 h". So one burst does
+not read as a steady rate, and steady fast growth (all steps alike)
+is still a trend.
+
+Disk was full (#1096): the samples miss a disk that filled and freed
+between two runs. Each run reads the system and the user journal
+(`journalctl --system`, `--user`, JSON) from the last run's time (first
+run: 15 min, at most 24 h) and counts lines with "No space left on
+device", "ENOSPC" or "Errno 28". If any: ", / was full at 04:00 (12
+errors, units: a.service, b.service) (card posted)" at the end of the
+line, and a card "Critical: / was full at 04:00" (P1), at most one per
+6 h, whatever the current %. A failed post scans the same window again
+next run. Without group systemd-journal, --system exits non-zero: the
+line ends ", system journal not readable" and the user journal still
+counts. Env DISK_JOURNAL replaces "journalctl" (tests).
+
 Env (tests): DISK_NOW (epoch seconds), DISK_LOGDIR (default /var/log), DISK_DF (df command, default "df -P"), DISK_DU (default
 "du -xk -d 2"), DISK_CARD_CMD (default "ROOT/tools/board add Queued").
 Exit: 0 ok (also when a card could not be posted: the line says so),
@@ -61,6 +80,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.realpath(__file__)))))
 MAX_SAMPLES = 200
 BOARD_AS = "L4 disk-monitor"
+STEP_KB = 1048576  # a jump is over 1 GB between two samples ...
+STEP_X = 5  # ... and over 5x the median rate (#1096)
+FULL_QUIET = 6 * 3600  # one "was full" card per 6 h
+SCAN_MAX = 86400  # journal scan window cap (first run: 15 min)
 NAMES = {1: "", 2: "Urgent: ", 3: "Critical: "}
 
 
@@ -97,18 +120,110 @@ def clean_samples(raw, now):
     return out[-MAX_SAMPLES:]
 
 
+def hhmm(t):
+    return time.strftime("%H:%M", time.localtime(t))
+
+
+def find_steps(old):
+    """Jumps between neighbour samples: |delta| over STEP_KB and over
+    STEP_X times the median |rate| of all neighbour pairs (#1096)."""
+    pairs = [(a, b) for a, b in zip(old, old[1:]) if b[0] > a[0]]
+    rates = sorted(abs(b[1] - a[1]) / (b[0] - a[0]) for a, b in pairs)
+    if len(rates) < 3:
+        return []  # too few pairs to tell a jump from the trend
+    med = rates[len(rates) // 2]
+    return [(a, b) for a, b in pairs if abs(b[1] - a[1]) > STEP_KB
+            and abs(b[1] - a[1]) / (b[0] - a[0]) > STEP_X * med]
+
+
 def growth(samples, free_kb):
-    """(text, hours to full or None) from samples incl. the newest."""
+    """(text, hours to full or None) from samples incl. the newest.
+    Jumps (find_steps) are reported on their own and left out of the
+    rate, so one +3 GB step is not a steady "585 MB/h" (#1096)."""
     t1, u1 = samples[-1]
     old = [s for s in samples if t1 - s[0] <= 6 * 3600]
     hours = (t1 - old[0][0]) / 3600
     if hours < 1:
         return "growth n/a", None
-    mb_h = (u1 - old[0][1]) / 1024 / hours
+    steps = find_steps(old)
+    jump = sum(b[1] - a[1] for a, b in steps)
+    pre = ""
+    if steps:
+        a, b = steps[-1]
+        more = f" (+{len(steps) - 1} more)" if len(steps) > 1 else ""
+        pre = (f"jumped {(b[1] - a[1]) / 1048576:+.1f} GB between "
+               f"{hhmm(a[0])} and {hhmm(b[0])}{more}; otherwise ")
+    mb_h = (u1 - old[0][1] - jump) / 1024 / hours
     if mb_h <= 0:
-        return "not growing", None
+        return pre + "not growing", None
     eta = free_kb / 1024 / mb_h
-    return f"growing {mb_h:.0f} MB/h, full in about {eta:.0f} h", eta
+    return (pre + f"growing {mb_h:.0f} MB/h, "
+            f"full in about {eta:.0f} h"), eta
+
+
+ENOSPC = re.compile(r"No space left on device|ENOSPC|Errno 28\b", re.I)
+
+
+def scan_journal(since, until):
+    """ENOSPC lines in the journal between two epoch times (#1096).
+    Reads the system and the user journal separately: this account
+    may not be in group systemd-journal, then --system exits non-zero
+    and only the user journal counts. Returns (hits, note): hits is a
+    list of (epoch, unit); note is "" or "system journal not readable".
+    Env DISK_JOURNAL replaces "journalctl" (tests)."""
+    base = shlex.split(os.environ.get("DISK_JOURNAL") or "journalctl")
+    hits, unread = [], []
+    for scope in ("--system", "--user"):
+        cmd = base + [scope, "-q", "--no-pager", "-o", "json",
+                      "--output-fields=MESSAGE,_SYSTEMD_UNIT,"
+                      "_SYSTEMD_USER_UNIT,SYSLOG_IDENTIFIER",
+                      f"--since=@{since:.0f}", f"--until=@{until:.0f}"]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True,
+                               timeout=120, stdin=subprocess.DEVNULL,
+                               errors="replace")
+        except (OSError, subprocess.TimeoutExpired):
+            unread.append(scope[2:])
+            continue
+        if r.returncode != 0:
+            unread.append(scope[2:])
+            continue
+        for line in r.stdout.splitlines():
+            try:
+                e = json.loads(line)
+                msg = e.get("MESSAGE")
+                if isinstance(msg, list):  # non-UTF-8: byte array
+                    msg = bytes(msg).decode("utf-8", "replace")
+                if not isinstance(msg, str) or not ENOSPC.search(msg):
+                    continue
+                t = int(e["__REALTIME_TIMESTAMP"]) / 1e6
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            unit = (e.get("_SYSTEMD_UNIT") or
+                    e.get("_SYSTEMD_USER_UNIT") or
+                    e.get("SYSLOG_IDENTIFIER") or "?")
+            hits.append((t, str(unit)))
+    note = (" and ".join(unread) + " journal not readable"
+            if unread else "")
+    return sorted(hits), note
+
+
+def full_text(hits, path):
+    units = sorted({u for _, u in hits})
+    shown = ", ".join(units[:5]) + (" ..." if len(units) > 5 else "")
+    return (f"{path} was full at {hhmm(hits[0][0])} "
+            f"({len(hits)} errors, units: {shown})")
+
+
+def post_full_card(text, args, trend):
+    body = (f"The journal has \"No space left on device\" (ENOSPC): "
+            f"{text}.\nThe 15-min samples can miss a disk that filled "
+            "and freed again between two runs.\n"
+            f"Trend: {trend}.\n\nBiggest readable dirs:\n\n" +
+            "".join(f"    {r}\n" for r in top_dirs(args.path)) +
+            "\nOpened by check-disk-usage.py (#1096); no new "
+            "\"was full\" card for 6 h.")
+    return run_card(f"Critical: {text.split(' (')[0]}", body, 3)
 
 
 def start_cleanup():
@@ -182,6 +297,10 @@ def post_card(level, pct, args, trend):
             "\nPlan: wiki/plans/disk-under-70.md. Opened by "
             "check-disk-usage.py (#720); no new card until it is above "
             f"the next level, or after it drops below {args.rearm}%.")
+    return run_card(title, body, level)
+
+
+def run_card(title, body, level):
     cmd = os.environ.get("DISK_CARD_CMD")
     base = shlex.split(cmd) if cmd else [
         os.path.join(ROOT, "tools", "board"), "add", "Queued"]
@@ -213,13 +332,19 @@ def main():
     pct, used, free = read_df(a.path)
     t = float(os.environ.get("DISK_NOW") or time.time())
     old, raw, cleaned = 0, None, False  # first run or bad file: armed
+    scanned, full_card = None, 0.0
     try:
         with open(a.state) as f:
             st = json.load(f)
         old, raw = int(st.get("level", 0)), st.get("samples")
         cleaned = st.get("cleaned") is True
+        scanned = st.get("scanned")
+        full_card = float(st.get("full_card") or 0)
     except (OSError, ValueError, AttributeError, TypeError):
         pass
+    if not isinstance(scanned, (int, float)) or \
+            not t - SCAN_MAX <= scanned <= t:
+        scanned = t - 900  # first run or bad value: one timer period
     samples = clean_samples(raw, t) + [[t, used]]
     trend, eta = growth(samples, free)
     now = 3 if pct >= a.critical else 2 if pct >= a.urgent \
@@ -235,6 +360,21 @@ def main():
         note = post_card(now, pct, a, trend)
         if note == "card posted":
             new = now
+    hits, jnote = scan_journal(scanned, t)
+    full = ""
+    if hits:
+        ftext = full_text(hits, a.path)
+        if t - full_card < FULL_QUIET:
+            res = "no card, one sent in the last 6 h"
+        else:
+            res = post_full_card(ftext, a, trend)
+            if res == "card posted":
+                full_card = t
+        full = f", {ftext} ({res})"
+    if not hits or full_card == t or t - full_card < FULL_QUIET:
+        scanned = t  # else the card failed: scan this window again
+    if jnote:
+        full += f", {jnote}"
     if pct >= a.critical and not cleaned:
         res = start_cleanup()
         cleaned = res == "started"
@@ -243,10 +383,11 @@ def main():
     tmp = a.state + ".tmp"
     with open(tmp, "w") as f:
         json.dump({"level": new, "pct": pct, "samples": samples,
-                   "cleaned": cleaned}, f)
+                   "cleaned": cleaned, "scanned": scanned,
+                   "full_card": full_card}, f)
     os.replace(tmp, a.state)
     print(f"disk {a.path} {pct}% level {old}->{new} ({note}) "
-          f"{trend}, xz {log_archive_size()}{extra}")
+          f"{trend}, xz {log_archive_size()}{extra}{full}")
 
 
 if __name__ == "__main__":
